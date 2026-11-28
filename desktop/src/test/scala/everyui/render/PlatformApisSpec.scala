@@ -43,6 +43,24 @@ class PlatformApisSpec extends FxSpec {
       Platform.closing()
       told shouldBe List("blur", "focus", "close")
     }
+    "say its window's focus as the stage has it, and as it was last told without one" in {
+      onStage()
+      try {
+        // read with the stage's own in one turn, the focus a shown window gets coming when it comes
+        val (said, stage) = fx {
+          val window = Host.scene.getWindow
+          Platform.windowFocus(!window.isFocused)
+          (Platform.windowFocused(), window.isFocused)
+        }
+        said shouldBe stage
+        fx(Platform.windowFocus(true))
+      }
+      finally offStage()
+      fx(Platform.windowFocus(false))
+      fx(Platform.windowFocused()) shouldBe false
+      fx(Platform.windowFocus(true))
+      fx(Platform.windowFocused()) shouldBe true
+    }
     "name its time zone as IANA does, and tell a change once as it comes back" in {
       Platform.timeZone() shouldBe java.util.TimeZone.getDefault.getID
       val was = java.util.TimeZone.getDefault

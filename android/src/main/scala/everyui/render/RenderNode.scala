@@ -3098,6 +3098,13 @@ object Platform {
     val manager = Host.activity.getSystemService(Context.CLIPBOARD_SERVICE).asInstanceOf[android.content.ClipboardManager]
     manager.setPrimaryClip(android.content.ClipData.newPlainText("everyui", text))
   }
+  /** `text` on the clipboard, then `done` told whether it was put there: false where the system refused it. */
+  def copyThen(text: String, done: Boolean => Unit): Unit = done(
+    try {
+      copyText(text)
+      true
+    }
+    catch { case _: Exception => false })
   /** `html` and `text` on the clipboard together: an app that takes styled words pastes the HTML, any other the text. */
   def copyRich(html: String, text: String): Unit = {
     val manager = Host.activity.getSystemService(Context.CLIPBOARD_SERVICE).asInstanceOf[android.content.ClipboardManager]
@@ -3178,13 +3185,17 @@ object Platform {
     () => blurrers = blurrers.filterNot(_ eq f)
   }
 
+  /** Whether the app's window has the focus now, as the activity was last told (`onWindowFocusChanged`): not with a
+    * dialog of the system's, the notification shade or another app's window over it. */
+  def windowFocused(): Boolean = windowHasFocus
+
   /** Said by the platform as the window gets the focus (`has`) or loses it; told once each way. */
-  def windowFocus(has: Boolean): Unit = if (has != windowFocused) {
-    windowFocused = has
+  def windowFocus(has: Boolean): Unit = if (has != windowHasFocus) {
+    windowHasFocus = has
     (if (has) focusers else blurrers).foreach(f => f())
   }
 
-  private var windowFocused: Boolean = true
+  private var windowHasFocus: Boolean = true
   private var focusers: List[() => Unit] = Nil
   private var blurrers: List[() => Unit] = Nil
 

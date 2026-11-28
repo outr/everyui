@@ -1872,6 +1872,15 @@ object Platform {
     content.putString(text)
     Clipboard.getSystemClipboard.setContent(content)
   }
+  /** `text` on the clipboard, then `done` told whether it was put there: never with `--clipboard=false`. */
+  def copyThen(text: String, done: Boolean => Unit): Unit =
+    if (Hop.offThread) Hop(() => copyThen(text, done))
+    else if (!clipboard()) done(false)
+    else {
+      val content = new ClipboardContent()
+      content.putString(text)
+      done(try Clipboard.getSystemClipboard.setContent(content) catch { case _: Exception => false })
+    }
   /** `html` and `text` on the clipboard together: an email or a document pastes the HTML, a plain field the text. */
   def copyRich(html: String, text: String): Unit = if (Hop.offThread) Hop(() => copyRich(html, text)) else {
     val content = new ClipboardContent()
@@ -1995,13 +2004,16 @@ object Platform {
     () => blurrers = blurrers.filterNot(_ eq f)
   }
 
+  /** Whether the app's window has the focus now: the stage's own say, or as it last said where there is none. */
+  def windowFocused(): Boolean = Option(Host.scene).flatMap(s => Option(s.getWindow)).fold(windowHasFocus)(_.isFocused)
+
   /** Said by the platform as the window gets the focus (`has`) or loses it; told once each way. */
-  def windowFocus(has: Boolean): Unit = if (has != windowFocused) {
-    windowFocused = has
+  def windowFocus(has: Boolean): Unit = if (has != windowHasFocus) {
+    windowHasFocus = has
     (if (has) focusers else blurrers).foreach(f => f())
   }
 
-  private var windowFocused: Boolean = true
+  private var windowHasFocus: Boolean = true
   private var focusers: List[() => Unit] = Nil
   private var blurrers: List[() => Unit] = Nil
 

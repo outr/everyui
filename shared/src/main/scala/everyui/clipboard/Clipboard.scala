@@ -18,6 +18,15 @@ object Clipboard {
   /** `text` on the clipboard, in place of what was there. */
   def copy(text: String): Unit = Platform.copyText(text)
 
+  /** `text` on the clipboard, as `copy` puts it, then whether it is there: false where the platform has no clipboard
+    * (`copies`) or would not write it, as a browser refuses a window without the focus (`Platform.windowFocused`) or a
+    * copy the person has not allowed. Where it is false, an app offers a Copy button of its own, whose press copies.
+    *
+    * {{{
+    *   Clipboard.copyThen(code).map(copied => copyButton.visible @= !copied).start()
+    * }}} */
+  def copyThen(text: String): Task[Boolean] = Task.async[Boolean](done => Platform.copyThen(text, done))
+
   /** `html` and `text` on the clipboard together, in place of what was there: what is pasted where there are styles
     * (an email, a document) is the HTML, and where there are none (a terminal, a plain field) the text. Where the
     * platform's clipboard holds only text (a browser that will not write HTML), `text` alone. */

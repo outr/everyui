@@ -16,9 +16,9 @@ import everyui.ui
 import reactify.*
 
 /** The platform's own services, one section each, with what each answered written under it and logged
-  * (`[ui] platform save Saved notes.txt`): saving a file, as bytes or from a URL; the clipboard, copied to and read;
-  * a passkey made and signed in with, by a click or from the username field's autofill, with options made here as a
-  * server would (`rp=<domain>` names the site, which Android needs) and the credential's JSON logged whole; push
+  * (`[ui] platform save Saved notes.txt`): saving a file, as bytes or from a URL; the clipboard, copied to (at once,
+  * or 3 s later, as an agent copies, and whether it landed) and read; a passkey made and signed in with, by a click or
+  * from the username field's autofill, with options made here as a server would (`rp=<domain>` names the site, which Android needs) and the credential's JSON logged whole; push
   * notifications, allowed, subscribed to with `vapid=<public key>` (a key of the demo's own otherwise, which nothing
   * can send with), and what arrives while open or is tapped; the app's own notices (tagged "demo", so each replaces the
   * last; one "while away" shows only while the app is out of sight) and its unread badge; where the device is, once and
@@ -51,10 +51,8 @@ class PlatformDemo {
       new Button("Save notes.txt", () => save(), ButtonStyle.Filled),
       new Button("Save a picture from its URL", () => saveUrl())),
     section("The clipboard", Clipboard.readable, pasted)(
-      new Button("Copy a line", () => {
-        Clipboard.copy("Copied from EveryUI")
-        tell(pasted, "copy", "Copied \"Copied from EveryUI\"")
-      }),
+      new Button("Copy a line", () => copyLine()),
+      new Button("Copy a line in 3 s", () => Platform.after(3.0, () => copyLine())),
       new Button("Read the clipboard", () =>
         Clipboard.read().map(t => tell(pasted, "read", t.map(w => "Read \"" + w + "\"").getOrElse("Nothing to read"))).start(),
         ButtonStyle.Filled)),
@@ -122,6 +120,13 @@ class PlatformDemo {
     Column(8.0)((List(TextView(title, 16.0), status) ++ field.toList ++
       List(row, TextView.paragraph(answer(), width, 13.0, Theme.muted())))*)
   }
+
+  // a line copied, and whether it landed: a browser refuses a copy from a window without the focus, as one made
+  // after the person has gone to another window
+  private def copyLine(): Unit = Clipboard.copyThen("Copied from EveryUI").map { copied =>
+    val focus = if (Platform.windowFocused()) "focused" else "not focused"
+    tell(pasted, "copy", (if (copied) "Copied" else "Not copied") + " \"Copied from EveryUI\" (window " + focus + ")")
+  }.start()
 
   private def tell(answer: Var[String], what: String, words: String): Unit = {
     answer @= words

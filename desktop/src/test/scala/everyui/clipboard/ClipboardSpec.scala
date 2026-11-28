@@ -40,6 +40,15 @@ class ClipboardSpec extends FxSpec {
       read() shouldBe Some("everyui clipboard spec")
     }
 
+    "copy, then say it landed" in {
+      var copied: Option[Boolean] = None
+      fx(Clipboard.copyThen("everyui copyThen spec").map(c => copied = Some(c)).start())
+      eventually(copied.nonEmpty) shouldBe true
+      copied shouldBe Some(true)
+      fx(javafx.scene.input.Clipboard.getSystemClipboard.getString) shouldBe "everyui copyThen spec"
+      read() shouldBe Some("everyui copyThen spec")
+    }
+
     "copy HTML and text together" in {
       fx(Clipboard.copyRich("<p><strong>Hi</strong></p>", "Hi"))
       fx(javafx.scene.input.Clipboard.getSystemClipboard.getHtml) shouldBe "<p><strong>Hi</strong></p>"

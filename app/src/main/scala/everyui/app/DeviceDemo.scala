@@ -14,13 +14,14 @@ import reactify.*
   * remote drives it, touch, a keyboard, the app's version and build, its language, the system's light or dark, the
   * safe area and the screen; a button that counts its presses, one that throws as it is pressed and one that throws
   * from a timer, which nothing catches but the platform; the system's services: a copy and a paste through the
-  * clipboard (Copy, Copy rich, Paste), a link opened (Open everyui.com, and Open a scheme nothing has), the text size
-  * the device asks for as it changes, an interpolated string's tab and line break, and a setting and a secret kept
-  * across launches (the launches counted). Each problem is logged as `Errors` hears it:
+  * clipboard (Copy, saying whether it landed, Copy rich, Paste), a link opened (Open everyui.com, and Open a scheme
+  * nothing has), the text size the device asks for as it changes, an interpolated string's tab and line break, and a
+  * setting and a secret kept across launches (the launches counted). Each problem is logged as `Errors` hears it:
   *
   *   [ui] device IOS iPhone remote=false touch=true version=0.1.4 (1) safe=62,0,34,0 screen=402x778
   *   [ui] device pressed 1
   *   [ui] device problem uncaught: RuntimeException: thrown from a timer on purpose
+  *   [ui] device copied true focused true
   *   [ui] device pasted copied\tfrom EveryUI 1
   *   [ui] device text scale 1.0980392156862746
   *   [ui] device launches 2 secret before "secret 1" kept true
@@ -80,7 +81,8 @@ object DeviceDemo {
     pasted.content @= "clipboard " + (if (Clipboard.copies) "on" else "none")
     val copy = new Button("Copy", () => {
       copies @= copies() + 1
-      Clipboard.copy(s"copied\tfrom EveryUI ${copies()}")
+      Clipboard.copyThen(s"copied\tfrom EveryUI ${copies()}").map(c =>
+        Platform.log("device copied " + c.toString + " focused " + Platform.windowFocused().toString)).start()
     })
     val rich = new Button("Copy rich", () => Clipboard.copyMarkdown("**bold** and *leaning* words"))
     val paste = new Button("Paste", () => Clipboard.read().map { t =>

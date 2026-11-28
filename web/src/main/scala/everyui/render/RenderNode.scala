@@ -2507,14 +2507,14 @@ object Platform {
   // the window's own focus, which a page in sight may still not have: another window in front of it, a popup it
   // opened. Focus gone into one of the page's own frames is the page's still (`document.hasFocus`), so a click into a
   // web view is not the window left
-  private var windowFocused: Boolean = dom.document.hasFocus()
-  dom.window.addEventListener("focus", (_: dom.Event) => if (!windowFocused) {
-    windowFocused = true
+  private var windowHasFocus: Boolean = dom.document.hasFocus()
+  dom.window.addEventListener("focus", (_: dom.Event) => if (!windowHasFocus) {
+    windowHasFocus = true
     focusers.foreach(f => f())
   })
   dom.window.addEventListener("blur", (_: dom.Event) => dom.window.setTimeout(() =>
-    if (windowFocused && !dom.document.hasFocus()) {
-      windowFocused = false
+    if (windowHasFocus && !dom.document.hasFocus()) {
+      windowHasFocus = false
       blurrers.foreach(f => f())
     }, 0))
   private var focusers: List[() => Unit] = Nil
@@ -2533,6 +2533,10 @@ object Platform {
     blurrers = blurrers :+ f
     () => blurrers = blurrers.filterNot(_ eq f)
   }
+
+  /** Whether the app's window has the focus now (`document.hasFocus`): a browser writes to the clipboard only for a
+    * page that has it. */
+  def windowFocused(): Boolean = dom.document.hasFocus()
 
   // the network's coming and going, as the browser says it: offline is sure, online only that there is a network
   private val onlineNow = reactify.Var[Boolean](dom.window.navigator.onLine)
@@ -2843,14 +2847,30 @@ object Platform {
   def copyText(text: String): Unit = {
     val clipboard = dom.window.navigator.asInstanceOf[js.Dynamic].clipboard
     if (!js.isUndefined(clipboard)) clipboard.writeText(text)
+    else execCopy(text)
+  }
+  /** `text` on the clipboard, then `done` told whether the browser wrote it: `navigator.clipboard.writeText`'s promise,
+    * and where there is no such API, or it refuses (a window without the focus, a permission not given), the older
+    * `execCommand` copy's answer. */
+  def copyThen(text: String, done: Boolean => Unit): Unit = {
+    val clipboard = dom.window.navigator.asInstanceOf[js.Dynamic].clipboard
+    if (js.isUndefined(clipboard)) done(execCopy(text))
     else {
-      val area = dom.document.createElement("textarea").asInstanceOf[html.TextArea]
-      area.value = text
-      dom.document.body.appendChild(area)
-      area.select()
-      dom.document.execCommand("copy")
-      dom.document.body.removeChild(area)
+      val wrote: js.Function1[js.Any, Unit] = _ => done(true)
+      val refused: js.Function1[js.Any, Unit] = _ => done(execCopy(text))
+      val written = try Some(clipboard.writeText(text)) catch { case _: Throwable => None }
+      written.fold(refused(js.undefined))(_.`then`(wrote, refused))
     }
+  }
+  // the copy of a browser without `navigator.clipboard`: a selected text area copied, and whether it was
+  private def execCopy(text: String): Boolean = {
+    val area = dom.document.createElement("textarea").asInstanceOf[html.TextArea]
+    area.value = text
+    dom.document.body.appendChild(area)
+    area.select()
+    val copied = try dom.document.execCommand("copy") catch { case _: Throwable => false }
+    dom.document.body.removeChild(area)
+    copied
   }
 
   /** The page's path and query (`/runs?state=x`) — what a screen is reached at. */

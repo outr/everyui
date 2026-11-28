@@ -995,6 +995,7 @@ object Platform {
   def beacon(name: String): Unit = uiBeacon(name)
 
   def resumed(): Unit = {
+    sentAway = false
     // a channel brought back by Instant Resume is launched again as the viewer sees it: said again (signedIn)
     if (signedInNow) uiSignedIn()
     resumers.foreach(f => f())
@@ -1026,9 +1027,13 @@ object Platform {
   }
 
   /** Said by the platform when it happens. */
-  def away(): Unit = aways.foreach(f => f())
+  def away(): Unit = {
+    sentAway = true
+    aways.foreach(f => f())
+  }
 
   private var aways: List[() => Unit] = Nil
+  private var sentAway: Boolean = false
 
   /** The app asks before it is left while a guard answers true elsewhere; a TV's Back or Home from the first screen
     * leaves without asking, so nothing is held here. What removes it. */
@@ -1135,6 +1140,8 @@ object Platform {
   /** The words selected, as HTML and as text (`Clipboard.selection`): none here. */
   def selectedRich(): Option[(String, String)] = None
   def copyText(text: String): Unit = ()
+  /** Nothing is copied here: `done` is told false. */
+  def copyThen(text: String, done: Boolean => Unit): Unit = done(false)
   def copyRich(html: String, text: String): Unit = ()
   /** The device keeps its own screen timing here. */
   def keepAwake(on: Boolean): Unit = ()
@@ -1186,6 +1193,12 @@ object Platform {
 
   /** Its focus lost is its going away (`onAway`). */
   def onBlur(f: () => Unit): () => Unit = onAway(f)
+
+  /** Whether the app has the screen now: in front, and not sent away since (`onResume`, `onAway`). */
+  def windowFocused(): Boolean = {
+    uiOnLifecycle(() => resumed(), () => away())
+    !sentAway
+  }
 
   /** Nothing says the app is closed for good here: it is sent away (`onAway`), and ended there. */
   def onClose(f: () => Unit): () => Unit = () => ()

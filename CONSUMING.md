@@ -3358,6 +3358,21 @@ if (Clipboard.readable) paste.event.click.attach(_ => Clipboard.read().map(_.for
 - **iPhone, iPad**: UIPasteboard's text, at once; iOS asks the person first where another app put it there.
 - **Roku, Apple TV**: no clipboard; `readable` and `copies` are false, and a read answers None.
 
+`Clipboard.copyThen(text)` copies as `copy` does and answers, as a `Task[Boolean]`, whether the text landed, so an app
+that copies on its own (an agent's answer put on the clipboard of the device the person is on) can offer a Copy button
+exactly where it did not. A Copy button's press is a click, which a browser lets write.
+
+```scala
+Clipboard.copyThen(answer).map(copied => copyButton.visible @= !copied).start()
+```
+
+- **Web**: `navigator.clipboard.writeText`'s promise. Where there is no such API, or it rejects (most often the window
+  does not have the focus, `Platform.windowFocused`, or the write came from no click or key), the older
+  `execCommand("copy")` is tried and its answer given.
+- **Desktop**: whether JavaFX's clipboard took it (false with `--clipboard=false`).
+- **Android**: true unless the ClipboardManager threw.
+- **iPhone, iPad**: true. **Roku, Apple TV**: false.
+
 `Clipboard.copyRich(html, text)` puts both flavours on it at once: an email or a document pastes the HTML, a terminal
 or a plain field the text (the web's `navigator.clipboard.write` with a `ClipboardItem`, falling back to `writeText`;
 JavaFX's `putHtml` and `putString`; Android's `ClipData.newHtmlText`;
@@ -7422,6 +7437,10 @@ These cover what a web app would otherwise reach the browser for directly, so th
   - **Desktop**: the stage's focus.
   - **Android**: the activity's window focus.
   - **Roku and Apple TV**: the same as `onResume` and `onAway`.
+
+  `Platform.windowFocused()` asks the same now: the web's `document.hasFocus()`, the desktop stage's focused state, the
+  Android activity's window focus as it was last told, and on Roku and Apple TV whether the app is in front, not sent
+  away since. A browser writes to the clipboard only for a focused page (`Clipboard.copyThen`).
 - **Closing.** `Platform.onClose(f)` is told as the window closes for good: the web's `pagehide`, the desktop window
   hidden, or an Android activity finishing. Do only what can be done at once there, such as clearing a liveness mark.
   A page the browser keeps in its back/forward cache may come back (`onResume`). Roku and Apple TV never tell it.

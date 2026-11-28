@@ -849,6 +849,11 @@ object Platform {
   def selectedRich(): Option[(String, String)] = None
   /** `text` on the pasteboard, in place of what was there: nothing on an Apple TV. */
   def copyText(text: String): Unit = if (!tv()) uiClipboardSet(text, "")
+  /** `text` on the pasteboard, then `done` told whether it was put there: false on an Apple TV, which has none. */
+  def copyThen(text: String, done: Boolean => Unit): Unit = if (tv()) done(false) else {
+    uiClipboardSet(text, "")
+    done(true)
+  }
   /** `html` and `text` on the pasteboard together: an app that takes styled words pastes the HTML, any other the
     * text. */
   def copyRich(html: String, text: String): Unit = if (!tv()) uiClipboardSet(text, html)
@@ -904,6 +909,12 @@ object Platform {
 
   /** Its focus lost is its going away (`onAway`). */
   def onBlur(f: () => Unit): () => Unit = onAway(f)
+
+  /** Whether the app has the screen now: active, and not resigned or in the background since (`onResume`, `onAway`). */
+  def windowFocused(): Boolean = {
+    listen()
+    !presence.isAway
+  }
 
   /** Nothing says the app is closed for good here: it is sent away (`onAway`), and ended there. */
   def onClose(f: () => Unit): () => Unit = () => ()
