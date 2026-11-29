@@ -146,7 +146,8 @@ class RenderNode(val sg: Long, val kind: Int) {
   }
 
   // ---- media: Qt Multimedia's QMediaPlayer (FFmpeg underneath: HLS, files, every common codec), its video drawn by
-  // the node, its subtitles handed to EveryUI to draw (the cues) ----
+  // the node, its subtitles handed to EveryUI to draw (the cues), where the build has everyui-qt-media (`QtMedia`);
+  // else a box whose source fails at once ----
   /** Headers the player sends: Qt Multimedia's player takes none of its own, so the address carries what it needs. */
   def setMediaHeaders(headers: Map[String, String]): Unit = ()
   def setMediaSource(url: String): Unit = {
@@ -161,7 +162,7 @@ class RenderNode(val sg: Long, val kind: Int) {
   /** 0 to 1. */
   def setMediaVolume(volume: Double): Unit = f64(Ids.MediaVolume, volume)
   def setMediaRate(rate: Double): Unit = f64(Ids.MediaRate, rate)
-  def mediaRates(): Boolean = true
+  def mediaRates(): Boolean = QtMedia.found.nonEmpty
   /** Whether the media has enough in hand to play to its end without stopping: the player fetches as it plays. */
   def mediaPlaysThrough(): Boolean = true
   def setMediaCenterMix(db: Double): Unit = ()

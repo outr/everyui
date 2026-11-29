@@ -54,7 +54,7 @@ enum eui_event {
   EUI_TIMER = 30, EUI_FRAME, EUI_RESIZE, EUI_WINDOW_FOCUS, EUI_CLOSE, EUI_FIRST_PAINT, EUI_RESERVED_36, EUI_DIALOG,
   EUI_PRESENCE, EUI_SCHEME,
   EUI_LINK = 40, EUI_MEDIA, EUI_PASTE, EUI_PASTE_FILES, EUI_PINCH, EUI_DROP, EUI_SOUND, EUI_POPUP, EUI_RESERVED_48,
-  EUI_WEB_MESSAGE, EUI_WEB_FOCUS, EUI_WEB_REQUEST, EUI_LOCATION
+  EUI_WEB_MESSAGE, EUI_WEB_FOCUS, EUI_WEB_REQUEST, EUI_RESERVED_52
 };
 
 // the window and its loop
@@ -123,8 +123,8 @@ void eui_next_frame(void);
 int32_t eui_clipboard_set(const char *text, const char *html);
 char *eui_clipboard_get(void);
 int32_t eui_open_url(const char *url);
-void eui_keep_awake(int32_t on);
-// mode 0 a file, 1 files, 2 where to save, 3 a folder; filters "label\tpattern ..." a line each; EUI_DIALOG (a: token)
+// Qt's own file dialog, where there is no desktop portal (the program speaks to the portal itself, over D-Bus): mode
+// 0 a file, 1 files, 2 where to save, 3 a folder; filters "label\tpattern ..." a line each; EUI_DIALOG (a: token)
 int32_t eui_file_dialog(uint64_t token, int32_t mode, const char *title, const char *name, const char *filters);
 void eui_file_dialog_close(uint64_t token);
 // what the tray (spoken over D-Bus by the program: a StatusNotifierItem) needs of the layer: the app going on with its
@@ -136,18 +136,20 @@ int32_t *eui_decode(const uint8_t *bytes, size_t length, int32_t *width, int32_t
 void eui_announce(const char *words, int32_t assertive);
 double eui_zone_offset(double ms);
 double eui_zone_next(double ms);
-// words in a language's order; the app's entry in a dock: a progress (0 to 1, below 0 none) and a count (below 0 none)
+// words in a language's order
 int32_t eui_collate(const char *a, const char *b, const char *language);
-void eui_launcher(double progress, int32_t count);
 
 // a player's tracks ("kind\tid\tlanguage\tlabel\tformat\tactive" a line each) and what it says of itself (0 the
 // subtitles now, 1 its last failure, 2 the audio codec, 3 the video codec)
 char *eui_media_tracks(uint64_t node);
 char *eui_media_info(uint64_t node, int32_t field);
 
-// voice audio, 16-bit mono PCM: a capture from the default microphone (EUI_SOUND with a its number and b the frames
+// the optional everyui-qt-media (everyui_qt_media.cpp, Qt Multimedia): its players installed in the tree, before any
+// is made (without it a player is a box, and a source set on it fails at once, EUI_MEDIA "error"); and voice audio,
+// 16-bit mono PCM: a capture from the default microphone (EUI_SOUND with a its number and b the frames
 // waiting, read with eui_audio_read), and an output to the default speakers (EUI_SOUND every 20 ms while it plays, a its
 // number and b the frames played since it opened or was flushed)
+void eui_media_install(void);
 int32_t eui_audio_capturable(void);
 int32_t eui_audio_playable(void);
 uint64_t eui_audio_in(int32_t rate, int32_t *opened);
@@ -166,11 +168,6 @@ void eui_web_run(uint64_t node, const char *script);
 void eui_web_focus(uint64_t node, int32_t on);
 void eui_web_release(uint64_t node);
 void eui_web_reply(uint64_t job, const uint8_t *bytes, size_t length, const char *mime);
-
-// where the device is: 1 the portal, 2 GeoClue, 0 none; a watch started (the only call that asks the person), stopped
-int32_t eui_location_supported(void);
-void eui_location_start(uint64_t token, int32_t precise, double distance);
-void eui_location_stop(uint64_t token);
 
 // test and measure hooks: input to this window's own nodes, never to the system
 int32_t eui_screenshot(const char *path);

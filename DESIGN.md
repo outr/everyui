@@ -1704,17 +1704,34 @@ calls later and share every line of Scala.
   HTTP/2 and WebSockets through libcurl), fabric 1.30.6, scala-java-time. `java.security.SecureRandom`, which Scala
   Native lacks and `UUID.randomUUID` needs, is the module's own over getrandom(2).
 - **The C++ is a resource** (`qt/src/main/resources/scala-native/`): Scala Native compiles and links it with the app,
-  with `pkg-config` flags for Qt6Widgets, Qt6DBus, Qt6Multimedia and Qt6Svg. One class goes through moc (the desktop
-  portal's Response, which QtDBus delivers only to a slot); a resource generator runs Qt's moc on its header.
-  Everything else connects with lambdas. The layer builds without RTTI (Scala Native's flags), so it tells widgets
-  apart by their node's kind, never by `dynamic_cast`.
+  with `pkg-config` flags for Qt6Widgets and Qt6Svg (Qt6Multimedia with `qt/media`, Qt6WebEngineWidgets with
+  `qt/web`). **No moc**: everything connects with lambdas, and nothing of the layer is a QObject with signals or slots
+  of its own. The desktop portal (the file chooser, Inhibit, Location), GeoClue and Unity's LauncherEntry are spoken
+  by the program over EveryUI's own D-Bus client (`everyui.qt.Portal`, the tray's and the windows' client), since
+  QtDBus delivers a signal (the portal's Response) only to a slot, which needs moc, and moc's output is tied to the Qt
+  it came from (`Q_MOC_OUTPUT_REVISION`: 68 in Qt 6.4 and 6.8, 69 in 6.12): a jar carrying it would build against one
+  side of that line only. QDBusVirtualObject is no way round it, as it hears calls to an object, never signals. So the
+  layer links no QtDBus at all (Qt's Gui loads it for its own uses). The layer builds without RTTI (Scala Native's
+  flags), so it tells widgets apart by their node's kind, never by `dynamic_cast`.
+- **Qt 6.4 and later.** The floor is the oldest Qt of the distributions supported: Ubuntu 24.04 LTS (6.4.2; 25.04 has
+  6.8.3), Debian 13 (6.8.2), Fedora (6.11). What came after 6.4 is behind `QT_VERSION` with the nearest older way:
+  the switch role (6.11; a check box before it, with the same checked state), the colour scheme (6.5; the palette's
+  words lighter than its window, and the application's palette changing, before it), `QTimeZone::UTC` (6.5;
+  `QTimeZone::utc()`), announcements (6.8; an alert shown afresh, which a screen reader reads as it appears),
+  precise timers in microseconds (6.8; whole milliseconds before it), the embeds' scheme's FetchApiAllowed (WebEngine
+  6.6; XMLHttpRequest only before it), and `QProcess::setUnixProcessParameters` (6.6), which `eui_spawn` uses to start
+  another window holding none of this one's descriptors: before it, `eui_spawn` forks twice itself, resets the
+  signals, closes every descriptor past the standard three (`close_range`, else one at a time) and tells an exec's
+  failure through a pipe closed on exec. Checked by compiling the layer against Ubuntu 24.04's and Debian 13's own Qt
+  in containers and walking the example's demos there (CONSUMING.md's Qt section).
 - **Threads**: everything runs on the thread that called `eui_init`, but `eui_after`, which any thread may call (a reply
   from libcurl's thread lands through it). `eui_run` is `@blocking`, so the collector never waits on the thread inside
   Qt's loop.
-- **In root's aggregate**, with `everyui-qt` and `everyui-qt-web` (published/qt, published/qt-web), so the release builds,
-  tests and publishes them. Publishing packages NIR and the C++ as resources and links nothing; a link (an app's, the
-  specs') first checks pkg-config for Qt6Widgets, DBus, Multimedia, Svg (WebEngine with embeds) and libcurl, and names
-  any missing. `qt/test` runs offscreen, so root's `test` needs no display of its own; `qt/qtSmoke`, which links the
+- **In root's aggregate**, with `everyui-qt`, `everyui-qt-web` and `everyui-qt-media` (published/qt, published/qt-web,
+  published/qt-media), so the release builds, tests and publishes them. Publishing packages NIR and the C++ as
+  resources and links nothing; a link (an app's, the specs') first checks pkg-config for Qt6Widgets and Svg
+  (Multimedia with players, WebEngine with embeds) and libcurl, and names any missing.
+  `qt/test` runs offscreen, so root's `test` needs no display of its own; `qt/qtSmoke`, which links the
   example and runs twenty demos (about three minutes), stays a task of its own.
 
 ### The ABI (everyui.h)
@@ -1730,8 +1747,9 @@ A node is a number (0: none, or the window); strings are borrowed UTF-8. One cal
 | `eui_select`, `eui_measure_text`, `eui_runs_clear`, `eui_run_add`, `eui_motion` | a selection; words measured as they are drawn; styled runs (links heard as `EUI_LINK`); motion tracks the layer runs |
 | `eui_image_add`, `eui_image_size`, `eui_image_cells` | pictures by a file's path or by their bytes (an SVG kept as its document, drawn sharp at every size) |
 | `eui_listen`, `eui_focus`, `eui_after`, `eui_next_frame` | events, focus, timers from any thread, the frame clock (Wayland's frame callbacks, else a timer at the screen's rate) |
-| `eui_clipboard_set/get`, `eui_open_url`, `eui_keep_awake`, `eui_file_dialog(_close)`, `eui_tray(_menu/_hide)`, `eui_announce`, `eui_zone_offset/next`, `eui_collate`, `eui_launcher` | the platform: QClipboard, QDesktopServices, the portal's Inhibit and FileChooser (else the screensaver's and Qt's own), QSystemTrayIcon, AT-SPI announcements, QTimeZone, QCollator, Unity's LauncherEntry |
-| `eui_media_tracks/info`, `eui_audio_*` | a player's tracks and diagnostics; voice audio in and out (QAudioSource, QAudioSink) |
+| `eui_clipboard_set/get`, `eui_open_url`, `eui_file_dialog(_close)`, `eui_keep_running`, `eui_screen_area`, `eui_popup`, `eui_announce`, `eui_zone_offset/next`, `eui_collate` | the platform: QClipboard, QDesktopServices, Qt's own file dialog where there is no portal, the tray's needs, AT-SPI announcements, QTimeZone, QCollator |
+| `eui_media_tracks/info` | a player's tracks and diagnostics (none, and a failure saying why, without everyui-qt-media) |
+| `eui_media_install`, `eui_audio_*` | everyui-qt-media's: its players put in the tree; voice audio in and out (QAudioSource, QAudioSink) |
 | `eui_snapshot`, `eui_picture`, `eui_free_bytes` | PNGs of a node or the window, and of a picture or figures |
 | `eui_screenshot`, `eui_frames_*`, `eui_calls`, `eui_now`, `eui_test_key/click/type` | test hooks: input to the app's own nodes, never the system's |
 
@@ -1770,14 +1788,25 @@ and the host to it through `runJavaScript`, and a key in its view is the embed's
 found by name (`WebGuest`, Scala Native's reflective instantiation). `monacoQt` and `terminalQt` are the gallery and
 the demo over it.
 
+Players and voice audio are optional the same way: Qt Multimedia (and the FFmpeg or GStreamer under it) is in
+`qt/media` (everyui-qt-media, `qtNative(media = true)`), which a tray or a form leaves out, so its binary needs no
+libQt6Multimedia. The layer's players are behind an interface of its own (`eui::Media` in everyui_qt.h), which
+everyui_qt_media.cpp implements and `eui_media_install` puts in place; the Scala half (`QtMultimedia`: the install,
+the microphone and the speakers, `QtOutput`) is found by name as the guests are (`QtMedia`), the moment the first
+player is made. Without it a video or a sound is a box: a source set on it fails at once (its `error`, its
+diagnostics' failure "no player in this build"), it plays at no other rate, a capture ends unavailable and PCM is
+played unheard (`SilentOutput`), as on a platform without them. The example (`qt`) has it; the Monaco and terminal
+galleries do not, and link without it.
+
 Where the device is (`everyui.location`) comes from the desktop portal's Location, a session the person allows as it
 starts, else GeoClue's client on the system bus. It is opt-in: nothing asks by itself, and declaring a use of it asks
-nothing; only `permit`, `current` and `watch`, which the app calls, start a session (`eui_location_start`), and the
+nothing; only `permit`, `current` and `watch`, which the app calls, start a session (over `Portal`'s buses), and the
 permission is NotAsked until one has this run. No background location and no visits, as on the JavaFX desktop.
-LocationSpec checks it against a fake portal on a D-Bus of its own: nothing asked until the app asks, a fix heard, a
-refusal heard as one. GeoClue's too, on a bus of the spec's own standing in for the system's
-(`DBUS_SYSTEM_BUS_ADDRESS`), its Manager, Client and Location faked: nothing asked, a fix with its altitude and time, a
-refusal.
+PortalSpec checks it against a fake portal on a D-Bus of its own: nothing asked until the app asks, a fix heard, a
+refusal heard as one. GeoClue's too, on a bus of the spec's own standing in for the system's, its Manager, Client and
+Location faked: nothing asked, a fix with its altitude and time, a refusal. The same spec checks the file chooser (its
+options and filters, the paths of its answer, a refusal as nothing), the screen kept awake and let go, and the dock's
+progress; no spec reaches the desktop's own buses (QtLayerSpec points `Portal` at none).
 
 Positions are fractional, as the program gives them: each widget stands on the whole pixel at or before its place
 in the window (its parent's fraction carried down), and the painter draws the rest of it (`Node.ax`, `ownF`); a line's

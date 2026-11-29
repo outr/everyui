@@ -52,6 +52,14 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)   // eui_spawn's own fork and exec
+#include <cerrno>
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace eui {
 
@@ -99,6 +107,15 @@ inline double Z(double v) { return v * zoom; }
 double nowMs() {
   if (!started.isValid()) started.start();
   return started.nsecsElapsed() / 1e6;
+}
+// `f` on the thread that draws after `ms`, by a precise timer: to the microsecond from Qt 6.8, in whole milliseconds
+// before it, which took no finer interval
+template <typename F> void preciseAfter(double ms, F f) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+  QTimer::singleShot(std::chrono::microseconds(int64_t(std::max(ms, 0.0) * 1000)), Qt::PreciseTimer, app, std::move(f));
+#else
+  QTimer::singleShot(std::chrono::milliseconds(std::llround(std::max(ms, 0.0))), Qt::PreciseTimer, app, std::move(f));
+#endif
 }
 // what it is drawn with: its motion's while one moves it, else its own
 double opacityOf(const Node &n) { return n.moveOpacity.value_or(n.opacity); }
@@ -670,7 +687,7 @@ void askTick() {
   static double due = 0;
   due = std::max(due + 1000.0 / std::max(window->screen()->refreshRate(), 1.0), nowMs());
   double wait = due - nowMs();
-  QTimer::singleShot(std::chrono::microseconds(int64_t(std::max(wait, 0.0) * 1000)), Qt::PreciseTimer, app, [] { tick(); });
+  preciseAfter(wait, [] { tick(); });
 }
 
 // ---- placing -----------------------------------------------------------------------------------------------------
@@ -860,11 +877,18 @@ void startMotion(uint64_t id, const QString &spec) {
   refreshMotions();
 }
 
+// a switch: its own role from Qt 6.11; before it a check box, which says the same checked state (EUI_SEMANTIC_STATE)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
+constexpr QAccessible::Role switchRole = QAccessible::Switch;
+#else
+constexpr QAccessible::Role switchRole = QAccessible::CheckBox;
+#endif
+
 QAccessible::Role roleOf(const QString &name) {
   static const QHash<QString, QAccessible::Role> roles = {
       {"button", QAccessible::Button}, {"heading", QAccessible::Heading}, {"link", QAccessible::Link},
       {"img", QAccessible::Graphic}, {"image", QAccessible::Graphic}, {"list", QAccessible::List},
-      {"listitem", QAccessible::ListItem}, {"checkbox", QAccessible::CheckBox}, {"switch", QAccessible::Switch},
+      {"listitem", QAccessible::ListItem}, {"checkbox", QAccessible::CheckBox}, {"switch", switchRole},
       {"textbox", QAccessible::EditableText}, {"dialog", QAccessible::Dialog}, {"alertdialog", QAccessible::AlertMessage},
       {"group", QAccessible::Grouping}, {"progressbar", QAccessible::ProgressBar}, {"tab", QAccessible::PageTab},
       {"tablist", QAccessible::PageTabList}, {"tabpanel", QAccessible::Pane}, {"menu", QAccessible::PopupMenu},
@@ -964,9 +988,13 @@ public:
   QVariant minimumStepSize() const override { return 1; }
 };
 
+// what eui_announce says before Qt 6.8, which has no announcement: an alert of its own
+QWidget *announcer = nullptr;
+
 QAccessibleInterface *accessibleFactory(const QString &, QObject *o) {
   // (by what it is, not by a cast: Scala Native compiles the layer without RTTI)
   if (o == window) return new QAccessibleWidget(window, QAccessible::Window);
+  if (o && o == announcer) return new QAccessibleWidget(announcer, QAccessible::AlertMessage);
   Node *n = node(idOf(o));
   if (n && (n->kind == EUI_BOX || n->kind == EUI_TEXT || n->kind == EUI_IMAGE))
     return new EuiAccessible(static_cast<QWidget *>(o));
@@ -1103,6 +1131,24 @@ QWidget *beneath(QWidget *w, QPointF global) {
   return under == w ? nullptr : under;
 }
 
+// the desktop's scheme, "dark" or "light": Qt's own from 6.5; before it, as the application's palette is, words
+// lighter than the window under them being dark
+QString schemeName() {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+  return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark ? "dark" : "light";
+#else
+  QPalette p = QGuiApplication::palette();
+  return p.color(QPalette::WindowText).lightness() > p.color(QPalette::Window).lightness() ? "dark" : "light";
+#endif
+}
+
+// the scheme told as it changes (EUI_SCHEME): by Qt's colorSchemeChanged from 6.5, before it by the application's
+// palette changing (Input)
+void tellScheme() {
+  QString name = schemeName();
+  emitEvent(0, EUI_SCHEME, 0, 0, &name);
+}
+
 class Input : public QObject {
 public:
   const QEvent *last = nullptr;
@@ -1118,6 +1164,9 @@ public:
   }
 
   bool eventFilter(QObject *o, QEvent *e) override {
+#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+    if (o == app && e->type() == QEvent::ApplicationPaletteChange) tellScheme();
+#endif
     if (!o->isWidgetType()) return false;
     auto *w = static_cast<QWidget *>(o);
     switch (e->type()) {
@@ -1409,13 +1458,17 @@ void onMain(std::function<void()> f) {
   else QMetaObject::invokeMethod(app, std::move(f), Qt::QueuedConnection);
 }
 
-// the players' parts in the tree (everyui_qt_media.cpp)
-QWidget *newPlayer(uint64_t id, bool video);
-bool mediaSetF64(Node &n, int prop, double v);
-bool mediaSetI32(Node &n, int prop, int v);
-bool mediaSetStr(Node &n, int prop, const QString &s);
-bool mediaGetF64(Node &n, int prop, double &out);
-void mediaFree(Node &n);
+Media *media = nullptr;
+
+bool isPlayer(const Node &n) { return n.kind == EUI_VIDEO || n.kind == EUI_AUDIO; }
+
+// a source given a player where the build has none (no everyui-qt-media): it fails at once, as one that cannot play
+void unplayable(uint64_t id) {
+  QTimer::singleShot(0, app, [id] {
+    QString error = "error";
+    if (node(id)) emitEvent(id, EUI_MEDIA, 0, 0, &error);
+  });
+}
 
 }  // namespace eui
 
@@ -1453,10 +1506,9 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   input = new Input;
   app->installEventFilter(input);
   ticks = new Ticks;
-  QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, [](Qt::ColorScheme s) {
-    QString name = s == Qt::ColorScheme::Dark ? "dark" : "light";
-    emitEvent(0, EUI_SCHEME, 0, 0, &name);
-  });
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+  QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, [] { tellScheme(); });
+#endif
   return 0;
 }
 
@@ -1500,18 +1552,68 @@ void eui_window_geometry(int32_t *out) {
   out[4] = window->isVisible() ? 1 : 0;
 }
 
+#if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)
+// QProcess::startDetached with CloseFileDescriptors and ResetSignalHandlers, which Qt has from 6.6: forked twice, so
+// init takes the program over, its signals' handlers and mask reset and every descriptor past the standard three closed
+// before the exec. Whether it ran: a pipe closed on exec says nothing, else why it did not. Between the fork and the
+// exec only what is safe in a child of a threaded process.
+static bool spawnDetached(const QStringList &words) {
+  std::vector<QByteArray> held;
+  for (const QString &w : words) held.push_back(QFile::encodeName(w));
+  std::vector<char *> argv;
+  for (QByteArray &h : held) argv.push_back(h.data());
+  argv.push_back(nullptr);
+  int told[2];
+  if (pipe2(told, O_CLOEXEC) != 0) return false;
+  pid_t child = fork();
+  if (child == 0) {
+    close(told[0]);
+    setsid();
+    if (fork() != 0) _exit(0);
+    struct sigaction none = {};
+    none.sa_handler = SIG_DFL;
+    for (int s = 1; s < NSIG; s++) sigaction(s, &none, nullptr);
+    sigset_t all;
+    sigemptyset(&all);
+    sigprocmask(SIG_SETMASK, &all, nullptr);
+    int keep = told[1];
+    if (syscall(SYS_close_range, 3u, unsigned(keep - 1), 0) != 0 ||
+        syscall(SYS_close_range, unsigned(keep + 1), ~0u, 0) != 0) {
+      for (int fd = 3, last = int(sysconf(_SC_OPEN_MAX)); fd < last; fd++)   // a kernel before 5.9: one at a time
+        if (fd != keep) close(fd);
+    }
+    execvp(argv[0], argv.data());
+    int why = errno;
+    (void)!write(told[1], &why, sizeof why);
+    _exit(127);
+  }
+  close(told[1]);
+  if (child < 0) {
+    close(told[0]);
+    return false;
+  }
+  waitpid(child, nullptr, 0);
+  int why = 0;
+  ssize_t said = read(told[0], &why, sizeof why);
+  close(told[0]);
+  return said == 0;
+}
+#endif
+
 int32_t eui_spawn(const char *command) {
   QStringList words = QString::fromUtf8(command ? command : "").split(QChar(0x1f));
   if (words.isEmpty() || words.first().isEmpty()) return 1;
+  // none of this process's files, sockets or bus connections held open by the other, which would outlive this one
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
   QProcess p;
   p.setProgram(words.takeFirst());
   p.setArguments(words);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
-  // none of this process's files, sockets or bus connections held open by the other, which would outlive this one
   p.setUnixProcessParameters(QProcess::UnixProcessFlag::CloseFileDescriptors |
                              QProcess::UnixProcessFlag::ResetSignalHandlers);
-#endif
   return p.startDetached() ? 0 : 1;
+#else
+  return spawnDetached(words) ? 0 : 1;
+#endif
 }
 
 uint64_t eui_node_new(int32_t kind) {
@@ -1543,7 +1645,10 @@ uint64_t eui_node_new(int32_t kind) {
       break;
     }
     case EUI_VIDEO:
-    case EUI_AUDIO: n->widget = newPlayer(id, kind == EUI_VIDEO); n->widget->setParent(limbo); break;
+    case EUI_AUDIO:   // a box where the build has no players
+      n->widget = media ? media->player(id, kind == EUI_VIDEO) : new EuiBox(limbo);
+      n->widget->setParent(limbo);
+      break;
     default: n->widget = new EuiBox(limbo); break;
   }
   n->widget->setMouseTracking(true);
@@ -1612,7 +1717,7 @@ void eui_node_free(uint64_t id) {
     }
   turned.remove(id);
   stopMotion(id);
-  if (n->kind == EUI_VIDEO || n->kind == EUI_AUDIO) mediaFree(*n);
+  if (media && isPlayer(*n)) media->free(*n);
   semantics.remove(id);
   n->widget->setProperty("eui", QVariant());
   n->widget->hide();
@@ -1636,7 +1741,7 @@ void eui_set_f64(uint64_t id, int32_t prop, double v) {
     return;
   }
   Node *n = node(id);
-  if (!n || mediaSetF64(*n, prop, v)) return;
+  if (!n || (media && media->setF64(*n, prop, v))) return;
   switch (prop) {
     case EUI_X: if (n->x != v) { n->x = v; place(id); } break;
     case EUI_Y: if (n->y != v) { n->y = v; place(id); } break;
@@ -1661,7 +1766,7 @@ void eui_set_f64(uint64_t id, int32_t prop, double v) {
 void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
   count();
   Node *n = node(id);
-  if (!n || mediaSetI32(*n, prop, v)) return;
+  if (!n || (media && media->setI32(*n, prop, v))) return;
   switch (prop) {
     case EUI_VISIBLE: n->visible = v != 0; applyVisible(id); refreshMotions(); break;
     case EUI_CLIP: n->clip = v != 0; place(id); applyEffect(id); break;
@@ -1711,7 +1816,11 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
     return;
   }
   Node *n = node(id);
-  if (!n || mediaSetStr(*n, prop, text)) return;
+  if (!n || (media && media->setStr(*n, prop, text))) return;
+  if (!media && isPlayer(*n) && prop == EUI_MEDIA_SOURCE) {
+    if (!text.isEmpty()) unplayable(id);
+    return;
+  }
   switch (prop) {
     case EUI_TEXT_P:
     case EUI_VALUE:
@@ -1884,7 +1993,7 @@ double eui_get_f64(uint64_t id, int32_t prop) {
   Node *n = node(id);
   if (!n) return 0;
   double out;
-  if (mediaGetF64(*n, prop, out)) return out;
+  if (media && media->getF64(*n, prop, out)) return out;
   switch (prop) {
     case EUI_WIDTH: return n->own.width() / zoom;
     case EUI_HEIGHT: return n->own.height() / zoom;
@@ -1917,7 +2026,7 @@ char *eui_get_str(uint64_t id, int32_t prop) {
   if (id == 0 && prop == EUI_TOOLKIT) s = "Qt " + QString(qVersion());
   else if (id == 0 && prop == EUI_LANGUAGE) s = QLocale::system().bcp47Name();
   else if (id == 0 && prop == EUI_COLOR_SCHEME)
-    s = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark ? "dark" : "light";
+    s = schemeName();
   else if (id == 0 && prop == EUI_ZONE) s = QString::fromUtf8(QTimeZone::systemTimeZoneId());
   else if (id == 0 && prop == EUI_INFO)
     s = QString("Qt %1 Widgets, platform %2, dpr %3, screen %4 at %5 Hz, style %6")
@@ -2001,8 +2110,7 @@ void eui_focus(uint64_t id, int32_t on) {
 void eui_after(double ms, uint64_t token) {
   onMain([ms, token] {
     count();
-    QTimer::singleShot(std::chrono::microseconds(int64_t(std::max(ms, 0.0) * 1000)), Qt::PreciseTimer, app,
-                       [token] { emitEvent(0, EUI_TIMER, double(token), 0); });
+    preciseAfter(ms, [token] { emitEvent(0, EUI_TIMER, double(token), 0); });
   });
 }
 
@@ -2032,21 +2140,52 @@ char *eui_clipboard_get() {
 
 int32_t eui_open_url(const char *url) { return QDesktopServices::openUrl(QUrl(str(url))) ? 0 : 1; }
 
+}  // extern "C"
+
+namespace {
+
+// the instant `ms` after the epoch, in UTC: QTimeZone::UTC from Qt 6.5, its utc() before it
+QDateTime utcAt(double ms) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+  return QDateTime::fromMSecsSinceEpoch(qint64(ms), QTimeZone::UTC);
+#else
+  return QDateTime::fromMSecsSinceEpoch(qint64(ms), QTimeZone::utc());
+#endif
+}
+
+}  // namespace
+
+extern "C" {
+
 double eui_zone_offset(double ms) {
-  return QTimeZone::systemTimeZone().offsetFromUtc(QDateTime::fromMSecsSinceEpoch(qint64(ms), QTimeZone::UTC)) * 1000.0;
+  return QTimeZone::systemTimeZone().offsetFromUtc(utcAt(ms)) * 1000.0;
 }
 
 double eui_zone_next(double ms) {
-  QTimeZone::OffsetData t = QTimeZone::systemTimeZone().nextTransition(QDateTime::fromMSecsSinceEpoch(qint64(ms), QTimeZone::UTC));
+  QTimeZone::OffsetData t = QTimeZone::systemTimeZone().nextTransition(utcAt(ms));
   return t.atUtc.isValid() ? double(t.atUtc.toMSecsSinceEpoch()) : -1;
 }
 
 void eui_announce(const char *words, int32_t assertive) {
   Node *r = node(root);
   if (!r || !QAccessible::isActive()) return;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
   QAccessibleAnnouncementEvent ev(r->widget, str(words));
   ev.setPoliteness(assertive ? QAccessible::AnnouncementPoliteness::Assertive : QAccessible::AnnouncementPoliteness::Polite);
   QAccessible::updateAccessibility(&ev);
+#else
+  // no announcement before Qt 6.8: an alert holding the words, shown afresh, which a screen reader reads as it
+  // appears (polite or assertive alike)
+  (void)assertive;
+  if (!announcer) {
+    announcer = new QWidget(window);
+    announcer->setAttribute(Qt::WA_TransparentForMouseEvents);
+    announcer->setGeometry(0, 0, 1, 1);
+  }
+  announcer->hide();
+  announcer->setAccessibleName(str(words));
+  announcer->show();
+#endif
 }
 
 // ---- test and measure hooks: input sent to this window's own nodes, never to the system ----------------------------
@@ -2145,8 +2284,6 @@ int32_t eui_image_cells(const char *name, int32_t across, int32_t down, int32_t 
 }  // extern "C"
 
 #include <QCollator>
-#include <QDBusConnection>
-#include <QDBusMessage>
 
 extern "C" {
 
@@ -2162,14 +2299,20 @@ int32_t eui_collate(const char *a, const char *b, const char *language) {
   return collator.compare(str(a), str(b));
 }
 
-// what the app's entry in a dock or a task manager shows (Unity's LauncherEntry, which KDE's and GNOME's docks read):
-// a progress from 0 to 1 (below 0 none) and a count (below 0 none)
-void eui_launcher(double progress, int32_t count) {
-  QDBusMessage m = QDBusMessage::createSignal("/com/everyui/launcher", "com.canonical.Unity.LauncherEntry", "Update");
-  QVariantMap p{{"progress", std::clamp(progress, 0.0, 1.0)}, {"progress-visible", progress >= 0},
-                {"count", qint64(std::max(count, 0))}, {"count-visible", count >= 0}};
-  m << ("application://" + QGuiApplication::desktopFileName() + ".desktop") << p;
-  QDBusConnection::sessionBus().send(m);
+// a player's tracks, a line each ("kind\tid\tlanguage\tlabel\tformat\tactive"), as everyui-qt-media's players say;
+// none without them
+char *eui_media_tracks(uint64_t id) {
+  Node *n = node(id);
+  return strdup(media && n ? media->tracks(*n).toUtf8().constData() : "");
+}
+
+// what a player says of itself: field 0 the subtitles' words now, 1 the last failure, 2 the audio's codec, 3 the
+// video's; without players, the failure that there are none
+char *eui_media_info(uint64_t id, int32_t field) {
+  Node *n = node(id);
+  QString none = field == 1 ? QString("no player in this build: Qt Multimedia comes with everyui-qt-media") : QString();
+  QString out = media && n ? media->info(*n, field) : none;
+  return strdup(out.toUtf8().constData());
 }
 
 }  // extern "C"

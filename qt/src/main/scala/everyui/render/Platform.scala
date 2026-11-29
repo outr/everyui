@@ -108,7 +108,7 @@ object Platform {
   def alert(words: String): Unit = Host.str(words)(w => Abi.eui_announce(w, 1))
   /** The screen kept on and the session kept from going idle while `on` (the desktop portal's Inhibit, else the
     * session's screensaver), or let go again. */
-  def keepAwake(on: Boolean): Unit = Abi.eui_keep_awake(if (on) 1 else 0)
+  def keepAwake(on: Boolean): Unit = everyui.qt.Portal.keepAwake(on)
   /** A count of what is new on the app's icon: on its entry in the dock or the task manager (`BusyDisplay`), none for 0. */
   def setBadge(count: Int): Unit = {
     BusyDisplay.count = if (count > 0) count else -1

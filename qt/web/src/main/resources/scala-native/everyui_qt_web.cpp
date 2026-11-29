@@ -13,6 +13,7 @@
 #include <QWebEngineProfile>
 #include <QWebEngineUrlRequestJob>
 #include <QWebEngineUrlScheme>
+#include <QtWebEngineCore/qtwebenginecoreversion.h>
 #include <QWebEngineUrlSchemeHandler>
 #include <QWebEngineView>
 
@@ -90,8 +91,12 @@ extern "C" {
 void eui_web_prepare() {
   QWebEngineUrlScheme s(Scheme);
   s.setSyntax(QWebEngineUrlScheme::Syntax::Host);
-  s.setFlags(QWebEngineUrlScheme::SecureScheme | QWebEngineUrlScheme::LocalAccessAllowed |
-             QWebEngineUrlScheme::CorsEnabled | QWebEngineUrlScheme::FetchApiAllowed);
+  QWebEngineUrlScheme::Flags flags = QWebEngineUrlScheme::SecureScheme | QWebEngineUrlScheme::LocalAccessAllowed |
+                                     QWebEngineUrlScheme::CorsEnabled;
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+  flags |= QWebEngineUrlScheme::FetchApiAllowed;   // fetch() of the site's own files; XMLHttpRequest only before
+#endif
+  s.setFlags(flags);
   QWebEngineUrlScheme::registerScheme(s);
   QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
 }

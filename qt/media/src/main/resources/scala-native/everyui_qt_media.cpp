@@ -1,3 +1,6 @@
+// everyui-qt-media, the Qt backend's players and voice audio over Qt Multimedia, which an app without them leaves out
+// (eui_media_install, called as the program finds them, puts them in the tree).
+//
 // A video or a sound (EUI_VIDEO, EUI_AUDIO): Qt Multimedia's QMediaPlayer (FFmpeg underneath: HLS, files, every
 // common codec) with its audio, video and subtitle tracks; a video's frames drawn by the node's own widget, fitted or
 // covering its box, and the subtitles' words handed to the program, which draws them itself (EUI_MEDIA "cues").
@@ -132,99 +135,93 @@ QString describe(const QMediaMetaData &m) {
   return codec;
 }
 
-}  // namespace
+// Qt Multimedia's players in the tree (Media): a player's properties, its tracks and what it says of itself
+class QtMultimedia : public Media {
+public:
+  QWidget *player(uint64_t id, bool video) override { return new EuiPlayer(id, video); }
 
-QWidget *newPlayer(uint64_t id, bool video) { return new EuiPlayer(id, video); }
-
-bool mediaSetF64(Node &n, int prop, double v) {
-  EuiPlayer *m = playerOf(n);
-  if (!m) return false;
-  switch (prop) {
-    case EUI_MEDIA_VOLUME: m->audio->setVolume(float(std::clamp(v, 0.0, 1.0))); return true;
-    case EUI_MEDIA_RATE: m->player->setPlaybackRate(v); return true;
-    case EUI_MEDIA_POSITION: m->player->setPosition(qint64(v * 1000)); return true;
-    case EUI_MEDIA_START: m->start = v; return true;
-    default: return false;
-  }
-}
-
-bool mediaSetI32(Node &n, int prop, int v) {
-  EuiPlayer *m = playerOf(n);
-  if (!m) return false;
-  switch (prop) {
-    case EUI_MEDIA_PLAYING:
-      m->wanted = v != 0;
-      if (!m->wanted) m->player->pause();
-      else if (m->ready) m->player->play();
-      return true;
-    case EUI_MEDIA_LOOP: m->player->setLoops(v ? QMediaPlayer::Infinite : 1); return true;
-    case EUI_MEDIA_MUTED: m->audio->setMuted(v != 0); return true;
-    case EUI_MEDIA_COVER: m->cover = v != 0; m->update(); return true;
-    default: return false;
-  }
-}
-
-bool mediaSetStr(Node &n, int prop, const QString &s) {
-  EuiPlayer *m = playerOf(n);
-  if (!m) return false;
-  switch (prop) {
-    case EUI_MEDIA_SOURCE: m->open(s); return true;
-    case EUI_MEDIA_LANGUAGES: {   // "audio text"
-      m->wantAudio = s.section(' ', 0, 0);
-      m->wantText = s.section(' ', 1, 1);
-      if (m->ready) m->chooseTracks();
-      return true;
+  bool setF64(Node &n, int prop, double v) override {
+    EuiPlayer *m = playerOf(n);
+    if (!m) return false;
+    switch (prop) {
+      case EUI_MEDIA_VOLUME: m->audio->setVolume(float(std::clamp(v, 0.0, 1.0))); return true;
+      case EUI_MEDIA_RATE: m->player->setPlaybackRate(v); return true;
+      case EUI_MEDIA_POSITION: m->player->setPosition(qint64(v * 1000)); return true;
+      case EUI_MEDIA_START: m->start = v; return true;
+      default: return false;
     }
-    case EUI_MEDIA_TRACK: {   // "audio 2", "text 1", "text off"
-      QString kind = s.section(' ', 0, 0), id = s.section(' ', 1, 1);
-      if (kind == "audio") m->player->setActiveAudioTrack(id.toInt());
-      else if (kind == "text") m->player->setActiveSubtitleTrack(id == "off" ? -1 : id.toInt());
-      else if (kind == "video") m->player->setActiveVideoTrack(id.toInt());
-      if (kind == "text" && id == "off") {
-        m->cues.clear();
-        m->tell("cues");
+  }
+
+  bool setI32(Node &n, int prop, int v) override {
+    EuiPlayer *m = playerOf(n);
+    if (!m) return false;
+    switch (prop) {
+      case EUI_MEDIA_PLAYING:
+        m->wanted = v != 0;
+        if (!m->wanted) m->player->pause();
+        else if (m->ready) m->player->play();
+        return true;
+      case EUI_MEDIA_LOOP: m->player->setLoops(v ? QMediaPlayer::Infinite : 1); return true;
+      case EUI_MEDIA_MUTED: m->audio->setMuted(v != 0); return true;
+      case EUI_MEDIA_COVER: m->cover = v != 0; m->update(); return true;
+      default: return false;
+    }
+  }
+
+  bool setStr(Node &n, int prop, const QString &s) override {
+    EuiPlayer *m = playerOf(n);
+    if (!m) return false;
+    switch (prop) {
+      case EUI_MEDIA_SOURCE: m->open(s); return true;
+      case EUI_MEDIA_LANGUAGES: {   // "audio text"
+        m->wantAudio = s.section(' ', 0, 0);
+        m->wantText = s.section(' ', 1, 1);
+        if (m->ready) m->chooseTracks();
+        return true;
       }
-      return true;
+      case EUI_MEDIA_TRACK: {   // "audio 2", "text 1", "text off"
+        QString kind = s.section(' ', 0, 0), id = s.section(' ', 1, 1);
+        if (kind == "audio") m->player->setActiveAudioTrack(id.toInt());
+        else if (kind == "text") m->player->setActiveSubtitleTrack(id == "off" ? -1 : id.toInt());
+        else if (kind == "video") m->player->setActiveVideoTrack(id.toInt());
+        if (kind == "text" && id == "off") {
+          m->cues.clear();
+          m->tell("cues");
+        }
+        return true;
+      }
+      default: return false;
     }
-    default: return false;
   }
-}
 
-bool mediaGetF64(Node &n, int prop, double &out) {
-  EuiPlayer *m = playerOf(n);
-  if (!m) return false;
-  switch (prop) {
-    case EUI_MEDIA_POSITION: out = m->player->position() / 1000.0; return true;
-    case EUI_MEDIA_DURATION: out = m->player->duration() / 1000.0; return true;
-    case EUI_MEDIA_WAITING: {
-      auto s = m->player->mediaStatus();
-      out = s == QMediaPlayer::LoadingMedia || s == QMediaPlayer::BufferingMedia || s == QMediaPlayer::StalledMedia ? 1 : 0;
-      return true;
+  bool getF64(Node &n, int prop, double &out) override {
+    EuiPlayer *m = playerOf(n);
+    if (!m) return false;
+    switch (prop) {
+      case EUI_MEDIA_POSITION: out = m->player->position() / 1000.0; return true;
+      case EUI_MEDIA_DURATION: out = m->player->duration() / 1000.0; return true;
+      case EUI_MEDIA_WAITING: {
+        auto s = m->player->mediaStatus();
+        out = s == QMediaPlayer::LoadingMedia || s == QMediaPlayer::BufferingMedia || s == QMediaPlayer::StalledMedia ? 1 : 0;
+        return true;
+      }
+      case EUI_MEDIA_VIDEO_WIDTH: out = m->sink ? m->sink->videoSize().width() : 0; return true;
+      case EUI_MEDIA_VIDEO_HEIGHT: out = m->sink ? m->sink->videoSize().height() : 0; return true;
+      default: return false;
     }
-    case EUI_MEDIA_VIDEO_WIDTH: out = m->sink ? m->sink->videoSize().width() : 0; return true;
-    case EUI_MEDIA_VIDEO_HEIGHT: out = m->sink ? m->sink->videoSize().height() : 0; return true;
-    default: return false;
   }
-}
 
-void mediaFree(Node &n) {
-  if (EuiPlayer *m = playerOf(n)) {
-    m->player->stop();
-    m->player->setSource(QUrl());
+  void free(Node &n) override {
+    if (EuiPlayer *m = playerOf(n)) {
+      m->player->stop();
+      m->player->setSource(QUrl());
+    }
   }
-}
 
-}  // namespace eui
-
-using namespace eui;
-
-extern "C" {
-
-// the tracks, a line each: "kind\tid\tlanguage\tlabel\tformat\tactive", kind audio, video or text
-char *eui_media_tracks(uint64_t id) {
-  QString out;
-  if (Node *n = node(id))
-    if (EuiPlayer *m = playerOf(*n)) {
+  // the tracks, a line each: "kind\tid\tlanguage\tlabel\tformat\tactive", kind audio, video or text
+  QString tracks(Node &n) override {
+    QString out;
+    if (EuiPlayer *m = playerOf(n)) {
       auto list = [&](const char *kind, const QList<QMediaMetaData> &tracks, int active) {
         for (int i = 0; i < tracks.size(); i++)
           out += QString("%1\t%2\t%3\t%4\t%5\t%6\n").arg(kind).arg(i).arg(languageOf(tracks[i]))
@@ -235,24 +232,34 @@ char *eui_media_tracks(uint64_t id) {
       list("video", m->player->videoTracks(), m->player->activeVideoTrack());
       list("text", m->player->subtitleTracks(), m->player->activeSubtitleTrack());
     }
-  return strdup(out.toUtf8().constData());
-}
+    return out;
+  }
 
-// what the player says of itself: field 0 the subtitles' words now, 1 the last failure, 2 the audio's codec, 3 the
-// video's
-char *eui_media_info(uint64_t id, int32_t field) {
-  QString out;
-  if (Node *n = node(id))
-    if (EuiPlayer *m = playerOf(*n)) {
-      if (field == 0) out = m->cues;
-      else if (field == 1) out = m->failure;
-      else if (field == 2 || field == 3) {
-        QVariant c = m->player->metaData().value(field == 2 ? QMediaMetaData::AudioCodec : QMediaMetaData::VideoCodec);
-        if (c.isValid()) out = field == 2 ? QMediaFormat::audioCodecName(c.value<QMediaFormat::AudioCodec>())
-                                          : QMediaFormat::videoCodecName(c.value<QMediaFormat::VideoCodec>());
-      }
-    }
-  return strdup(out.toUtf8().constData());
+  // field 0 the subtitles' words now, 1 the last failure, 2 the audio's codec, 3 the video's
+  QString info(Node &n, int field) override {
+    EuiPlayer *m = playerOf(n);
+    if (!m) return QString();
+    if (field == 0) return m->cues;
+    if (field == 1) return m->failure;
+    if (field != 2 && field != 3) return QString();
+    QVariant c = m->player->metaData().value(field == 2 ? QMediaMetaData::AudioCodec : QMediaMetaData::VideoCodec);
+    if (!c.isValid()) return QString();
+    return field == 2 ? QMediaFormat::audioCodecName(c.value<QMediaFormat::AudioCodec>())
+                      : QMediaFormat::videoCodecName(c.value<QMediaFormat::VideoCodec>());
+  }
+};
+
+}  // namespace
+}  // namespace eui
+
+using namespace eui;
+
+extern "C" {
+
+// the players installed in the tree, before any is made (everyui.render.QtMultimedia, as the program finds it)
+void eui_media_install() {
+  static QtMultimedia players;
+  media = &players;
 }
 
 }  // extern "C"

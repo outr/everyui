@@ -147,6 +147,11 @@ object DBusConnection {
   def session(deliver: (() => Unit) => Unit): Option[DBusConnection] =
     sessionPath.flatMap(p => open(p, deliver))
 
+  /** The system bus (`DBUS_SYSTEM_BUS_ADDRESS`, else `/run/dbus/system_bus_socket`), as `session`. */
+  def system(deliver: (() => Unit) => Unit): Option[DBusConnection] =
+    addressed("DBUS_SYSTEM_BUS_ADDRESS").orElse(Some("/run/dbus/system_bus_socket"))
+      .filter(p => new java.io.File(p).exists).flatMap(p => open(p, deliver))
+
   /** The bus at the Unix socket `path`. */
   def open(path: String, deliver: (() => Unit) => Unit): Option[DBusConnection] =
     try {
@@ -164,14 +169,16 @@ object DBusConnection {
     }
     catch { case _: Exception => None }
 
-  private def sessionPath: Option[String] = {
-    val address = Option(System.getenv("DBUS_SESSION_BUS_ADDRESS")).getOrElse("")
-    val named = address.split(';').toList.flatMap { a =>
+  private def sessionPath: Option[String] =
+    addressed("DBUS_SESSION_BUS_ADDRESS").orElse(uid.map(u => "/run/user/" + u + "/bus"))
+      .filter(p => new java.io.File(p).exists)
+
+  // the socket's path in the bus address the environment variable `name` holds ("unix:path=/run/...;...")
+  private def addressed(name: String): Option[String] =
+    Option(System.getenv(name)).getOrElse("").split(';').toList.flatMap { a =>
       if (!a.startsWith("unix:")) Nil
       else a.substring(5).split(',').toList.collect { case kv if kv.startsWith("path=") => kv.substring(5) }
     }.headOption
-    named.orElse(uid.map(u => "/run/user/" + u + "/bus")).filter(p => new java.io.File(p).exists)
-  }
 
   /** This process's user id, from `/proc/self/status` (Linux). */
   def uid: Option[String] =

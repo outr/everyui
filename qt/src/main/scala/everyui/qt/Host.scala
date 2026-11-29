@@ -78,17 +78,18 @@ object Host {
   }
   private val numbered = mutable.LongMap.empty[mutable.Map[Int, List[(Double, Double, String) => Unit]]]
 
-  /** The file chooser (`eui_file_dialog`: the desktop portal's, else Qt's): mode 0 a file, 1 files, 2 where to save
-    * `name`, 3 a folder; `done` told the paths chosen, none where it was cancelled. */
-  def dialog(mode: Int, title: String, name: String, filters: String)(done: List[String] => Unit): Unit = {
-    val token = dialogs.synchronized {
-      val t = nextToken
-      nextToken += 1
-      dialogs(t) = done
-      t
+  /** The file chooser (the desktop portal's, `Portal.choose`, else Qt's own, `eui_file_dialog`): mode 0 a file, 1
+    * files, 2 where to save `name`, 3 a folder; `done` told the paths chosen, none where it was cancelled. */
+  def dialog(mode: Int, title: String, name: String, filters: String)(done: List[String] => Unit): Unit =
+    if (!Portal.choose(mode, title, name, filters)(paths => guard("dialog")(done(paths)))) {
+      val token = dialogs.synchronized {
+        val t = nextToken
+        nextToken += 1
+        dialogs(t) = done
+        t
+      }
+      Zone.acquire { implicit z => Abi.eui_file_dialog(token, mode, toCString(title), toCString(name), toCString(filters)) }
     }
-    Zone.acquire { implicit z => Abi.eui_file_dialog(token, mode, toCString(title), toCString(name), toCString(filters)) }
-  }
   private val dialogs = mutable.LongMap.empty[List[String] => Unit]
 
   def onSelection(node: Long, f: (Int, Int) => Unit): Unit = selections(node) = selections.getOrElse(node, Nil) :+ f
@@ -178,7 +179,7 @@ object Host {
         val paths = words.split('\n').toList.filter(_.nonEmpty)
         dialogs.remove(a.toLong).foreach(f => guard("dialog")(f(paths)))
       case Ids.Close if a == 0.0 => guard("close")(if (closeAsked()) handled = 1)
-      case Ids.WindowFocus | Ids.FirstPaint | Ids.Close | Ids.Resize | Ids.Dialog | Ids.Presence | Ids.Scheme | Ids.Sound | Ids.WebRequest | Ids.Location =>
+      case Ids.WindowFocus | Ids.FirstPaint | Ids.Close | Ids.Resize | Ids.Dialog | Ids.Presence | Ids.Scheme | Ids.Sound | Ids.WebRequest =>
         if (event == Ids.WindowFocus) windowFocused = a != 0.0
         if (event == Ids.FirstPaint) firstPaint = a
         if (event == Ids.Resize) {

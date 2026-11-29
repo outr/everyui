@@ -59,8 +59,15 @@ object Nodes {
     node.setText(glyph)
     node
   }
-  def video(): RenderNode = make(Ids.Video)
-  def audio(): RenderNode = make(Ids.Audio)
+  /** A video or a sound: a player where the build has everyui-qt-media's (`QtMedia`), else a box. */
+  def video(): RenderNode = {
+    QtMedia.prepare()
+    make(Ids.Video)
+  }
+  def audio(): RenderNode = {
+    QtMedia.prepare()
+    make(Ids.Audio)
+  }
 
   /** A picture stretched to its box. */
   def image(uri: String, width: Double, height: Double): RenderNode = {

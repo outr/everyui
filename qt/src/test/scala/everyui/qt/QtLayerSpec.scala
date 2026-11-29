@@ -215,6 +215,9 @@ object QtLayerSpec {
 
   /** The layer started once for every spec, offscreen, its settings in a directory of the run's own. */
   lazy val started: Unit = Zone.acquire { implicit z =>
+    // no bus of the desktop's reached by a spec: PortalSpec gives the portal buses of its own
+    Portal.sessionPath = Some("/nonexistent/everyui-spec-bus")
+    Portal.systemPath = Some("/nonexistent/everyui-spec-bus")
     val home = java.nio.file.Files.createTempDirectory("everyui-qt-spec").toFile
     stdlib.setenv(c"QT_QPA_PLATFORM", c"offscreen", 1)
     stdlib.setenv(c"XDG_CONFIG_HOME", toCString(home.getAbsolutePath), 1)

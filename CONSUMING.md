@@ -17,6 +17,7 @@ Between releases, `sbt publishLocal` in this repository publishes the working tr
 | `"com.outr" %% "everyui-android" % "0.1.0"` | the UI layer over Android's Views, with the network module | JVM (Android) |
 | `"com.outr" %% "everyui-qt" % "0.1.0"` | the UI layer over Qt 6 Widgets (its C++ compiled into the app's link), with the network module | Scala Native (Linux) |
 | `"com.outr" %% "everyui-qt-web" % "0.1.0"` | web guests in embeds on the Qt backend, over Qt WebEngine | Scala Native (Linux) |
+| `"com.outr" %% "everyui-qt-media" % "0.1.0"` | players and voice audio on the Qt backend, over Qt Multimedia | Scala Native (Linux) |
 | `"com.outr" %% "everyui-roku" % "0.1.0"` | the UI layer over SceneGraph, with the network module, for the compiler | JVM (TASTy) |
 | `"com.outr" %% "everyui-tvos" % "0.1.0"` | the UI layer over UIKit, with the network module, for the compiler | JVM (TASTy) |
 | `"com.outr" %% "everyui-network" % "0.1.0"` | HTTP and DurableSocket, with Spice as the core: the web's, and a server's | JVM and Scala.js |
@@ -6317,8 +6318,10 @@ small C ABI (`qt/src/main/resources/scala-native/everyui.h`), which Scala Native
 starts in a fraction of JavaFX's time, in about half its memory, and gives Linux what JavaFX does not: a screen
 reader's tree (AT-SPI), Qt's own fields (IME, selection, the context menu), line heights and text shadows as asked,
 the screen kept awake, and the desktop portal's file chooser. It is published as `everyui-qt` (its Scala as NIR,
-its C++ as resources an app's Scala Native link compiles), with `everyui-qt-web` for embeds; `qt` here is the example
-app over it. Its launcher is `everyui.qt.QtDesktop.launch(args, title, icon, id, relaunch)(run)`, as the JavaFX
+its C++ as resources an app's Scala Native link compiles), with `everyui-qt-media` for players and voice audio and
+`everyui-qt-web` for embeds; `qt` here is the example app over it. It builds and runs on **Qt 6.4 and later**: Ubuntu
+24.04 LTS's Qt 6.4.2 is the oldest supported (Ubuntu 25.04 has 6.8.3, Debian 13 6.8.2, Fedora 6.11).
+Its launcher is `everyui.qt.QtDesktop.launch(args, title, icon, id, relaunch)(run)`, as the JavaFX
 desktop's is `Desktop.launch` (`id` and `relaunch`: Windows on the desktop, below).
 
 An app builds it with sbt-everyui's `EveryUIQtPlugin`, which a Scala Native project enables (it is never on by
@@ -6335,7 +6338,10 @@ lazy val linux = project.in(file("linux"))
   .settings(
     scalaVersion := "3.10.0",
     libraryDependencies += "com.outr" %% "everyui-qt" % everyuiVersion.value,
-    // "com.outr" %% "everyui-qt-web" % everyuiVersion.value as well for embeds (Monaco, the terminal, web pages)
+    // as well, for players and voice audio (VideoView, AudioPlayer, Microphone, PcmPlayer):
+    //   "com.outr" %% "everyui-qt-media" % everyuiVersion.value
+    // and for embeds (Monaco, the terminal, web pages):
+    //   "com.outr" %% "everyui-qt-web" % everyuiVersion.value
     Compile / mainClass := Some("myapp.Main"),   // calls everyui.qt.QtDesktop.launch
     // EveryUI's fonts where the launch reads them: assets/fonts under the working directory (or --assets=dir)
     Compile / nativeLink := (Compile / nativeLink).dependsOn(Def.task {
@@ -6351,38 +6357,57 @@ object Main {
 ```
 
 `sbt linux/nativeLink` writes the binary (`target/out/native0.5/scala-3.10.0/linux/linux`; `nativeConfig ~=
-(_.withBaseName("myapp"))` names it). The plugin sets what the link needs: pkg-config's flags for Qt 6 (Widgets,
-D-Bus, Multimedia, Svg) and libcurl, the C++ layer's options (`-std=c++20 -fPIC`) and `-lstdc++`. The backend's C++
-comes in everyui-qt's jar, Qt's moc output with it, so the build runs no moc. Before a link, `everyuiQtCheck` asks
+(_.withBaseName("myapp"))` names it). The plugin sets what the link needs: pkg-config's flags for Qt 6 (Widgets
+and Svg; Multimedia with everyui-qt-media, WebEngine with everyui-qt-web) and libcurl, the C++ layer's options
+(`-std=c++20 -fPIC`) and `-lstdc++`. The backend's C++ comes in everyui-qt's jar and needs no moc (the desktop portal,
+GeoClue and the dock's progress are spoken over EveryUI's own D-Bus client), so the same jar builds against any Qt
+from 6.4 on. Before a link, `everyuiQtCheck` asks
 pkg-config for each package and fails naming those it does not find ("The Qt backend links Qt6Widgets, … through
 pkg-config, which finds no Qt6Svg, libcurl: install their development packages …"), rather than a compiler error
-naming a header; compiling and publishing need none of them. `everyuiQtWeb`, true where everyui-qt-web is among
-`libraryDependencies`, adds Qt WebEngine to the link and embeds the classpath's resources in the binary (the embeds'
-pages and scripts).
+naming a header; compiling and publishing need none of them. `everyuiQtMedia`, true where everyui-qt-media is among
+`libraryDependencies`, adds Qt Multimedia to the link; `everyuiQtWeb`, true where everyui-qt-web is, adds Qt WebEngine
+and embeds the classpath's resources in the binary (the embeds' pages and scripts).
+
+**A tray app, or any app without video or sound,** depends on `everyui-qt` alone, as above: its binary links Qt's
+Widgets, Gui, Core and Svg and libcurl, and nothing of Qt Multimedia (or the FFmpeg and GStreamer under it), so a user
+needs no more than those installed. Without everyui-qt-media a `VideoView` or an `AudioPlayer` is a box whose source
+fails at once (its `error`, with `diagnostics.failure` "no player in this build: Qt Multimedia comes with
+everyui-qt-media"), `rates` is false, a `Microphone` ends unavailable and `PcmPlayer.supported` is false, its chunks
+over at once, unheard: as on a platform without them.
 
 | Key | What it is |
 |---|---|
+| `everyuiQtMedia` | link Qt Multimedia for players and voice audio: true where everyui-qt-media is a dependency |
 | `everyuiQtWeb` | link Qt WebEngine for embeds, and embed the classpath's resources: true where everyui-qt-web is a dependency |
 | `everyuiQtCheck` | that pkg-config finds every package the link needs, run before each link; it names those it does not |
-| `QtPackages` | the packages by their pkg-config names, and their flags (`QtPackages.flags("--libs", web)`), for a build's own tasks |
+| `QtPackages` | the packages by their pkg-config names, and their flags (`QtPackages.flags("--libs", web, media)`), for a build's own tasks |
 
 The machine that builds needs clang (Scala Native's), pkg-config, and the development packages:
 
-| | Qt 6 base (Widgets, D-Bus) | Multimedia | Svg | WebEngine (with everyui-qt-web) | libcurl |
+| | Qt 6 base (Widgets) | Svg | Multimedia (with everyui-qt-media) | WebEngine (with everyui-qt-web) | libcurl |
 |---|---|---|---|---|---|
-| Arch | `qt6-base` | `qt6-multimedia` | `qt6-svg` | `qt6-webengine` | `curl` |
-| Debian, Ubuntu | `qt6-base-dev` | `qt6-multimedia-dev` | `qt6-svg-dev` | `qt6-webengine-dev` | `libcurl4-openssl-dev` |
-| Fedora | `qt6-qtbase-devel` | `qt6-qtmultimedia-devel` | `qt6-qtsvg-devel` | `qt6-qtwebengine-devel` | `libcurl-devel` |
+| Arch | `qt6-base` | `qt6-svg` | `qt6-multimedia` | `qt6-webengine` | `curl` |
+| Debian, Ubuntu | `qt6-base-dev` | `qt6-svg-dev` | `qt6-multimedia-dev` | `qt6-webengine-dev` | `libcurl4-openssl-dev` |
+| Fedora | `qt6-qtbase-devel` | `qt6-qtsvg-devel` | `qt6-qtmultimedia-devel` | `qt6-qtwebengine-devel` | `libcurl-devel` |
 
 **Shipping.** The binary is the whole app: no JVM, the Scala of the app, EveryUI and its libraries compiled in, with
 Qt and libcurl linked dynamically from the system. A user's machine needs their runtime libraries (Arch the same
-packages; Debian and Ubuntu `libqt6widgets6`, `libqt6dbus6`, `libqt6multimedia6`, `libqt6svg6`,
-`libqt6webenginewidgets6` and `libcurl4`; Fedora `qt6-qtbase`, `qt6-qtmultimedia`, `qt6-qtsvg`, `qt6-qtwebengine`
-and `libcurl`), which a distribution's package names as its dependencies, and the app's `assets/` (its fonts and
+packages; Debian and Ubuntu `libqt6widgets6`, `libqt6svg6` and `libcurl4`, with `libqt6multimedia6` for players and
+`libqt6webenginewidgets6` for embeds; Fedora `qt6-qtbase`, `qt6-qtsvg` and `libcurl`, with `qt6-qtmultimedia` and
+`qt6-qtwebengine`), which a distribution's package names as its dependencies, and the app's `assets/` (its fonts and
 pictures) beside it. Qt is used under the LGPL (v3): linked dynamically, the person can put another build of Qt
 under the app, as the LGPL asks, and the app's own code stays the app's. An AppImage or a Flatpak that carries Qt's
 shared libraries with the app keeps them as separate `.so` files (never linked statically) and carries Qt's licence
 and where its source is.
+
+**Older Qt.** On Qt before 6.11 a switch is a check box to a screen reader (the same checked state); before 6.8 an
+announcement is an alert shown afresh, polite or not, and timers keep whole milliseconds; before 6.6 the embeds'
+pages fetch their own files with XMLHttpRequest only (WebEngine's FetchApiAllowed), and a new window is started by a
+fork of the layer's own, which closes every descriptor as Qt's does from 6.6; before 6.5 the colour scheme is read
+from the palette. Ubuntu 24.04's Qt 6.4 plays through GStreamer: a player needs `gstreamer1.0-plugins-base` and
+`gstreamer1.0-plugins-good` (and `gstreamer1.0-libav` for more codecs), which a desktop install has; without them Qt
+6.4's player fails as it is made (a crash in Qt's own GStreamer backend), so an app with players names them among its
+dependencies there. Qt 6.5 and later play through FFmpeg.
 
 **Memory.** Scala Native's garbage collector (Immix) lets its heap grow toward the machine's memory, as a JVM's does,
 collecting when it must rather than early. An app that wants a ceiling sets one where it is launched, in its
@@ -6397,6 +6422,7 @@ sbt qt/nativeLink                    the example app as a native binary
 sbt "qt/run --demo=widgets"          run it (under xvfb-run, or QT_QPA_PLATFORM=offscreen, to keep it off the display)
 sbt qt/test                          the backend's specs, on Scala Native
 sbt qt/qtSmoke                       the demos walked headless, a screenshot of each in qt/out-smoke
+sbt qtMediaPublished/publishLocal    everyui-qt-media (qtPublished and qtWebPublished: everyui-qt and everyui-qt-web)
 ```
 
 The launch takes the desktop's options (`--size=`, `--position=`, `--freeze=`, `--screenshot=`, `--assets=`, `--path=`,
@@ -6405,7 +6431,15 @@ shot:out.png;quit`. Settings are a file under `XDG_CONFIG_HOME/<app>`, and the s
 `XDG_DATA_HOME/<app>`.
 
 Embeds (everyui-monaco, everyui-terminal) need the optional `qt/web` (everyui-qt-web), over Qt WebEngine: `sbt
-monacoQt/nativeLink` and `terminalQt/nativeLink` build the gallery and the demo with it.
+monacoQt/nativeLink` and `terminalQt/nativeLink` build the gallery and the demo with it. Players and voice audio are in
+the optional `qt/media` (everyui-qt-media), which the example has and the gallery and the demo do not.
+
+The floor is checked in containers of the distributions themselves (podman, no Qt on the host but its own): the
+example's link exported from the host (Scala Native's LLVM IR and every C and C++ source it compiled) is compiled and
+linked again inside `ubuntu:24.04` (Qt 6.4.2, clang 18) and `debian:13` (Qt 6.8.2, clang 19) against their own Qt,
+then the twenty demos are walked under the offscreen platform, a local video played, and a window opened by a second
+launch and taken over; a consumer's tray app, built from the published jars with everyui-qt alone, links there
+without libQt6Multimedia.
 
 ### Windows on the desktop (`everyui.window`)
 

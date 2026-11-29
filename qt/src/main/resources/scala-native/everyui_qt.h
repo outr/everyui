@@ -1,5 +1,6 @@
 // The Qt layer's own declarations, shared by its files (everyui_qt.cpp: the tree, drawing and input;
-// everyui_qt_media.cpp: players; everyui_qt_portal.cpp: the desktop portal). Not part of the ABI (everyui.h).
+// everyui_qt_dialog.cpp: Qt's file dialog) and the optional modules' (everyui-qt-media's everyui_qt_media.cpp: players;
+// everyui-qt-web's everyui_qt_web.cpp: web guests). Not part of the ABI (everyui.h).
 #ifndef EVERYUI_QT_H
 #define EVERYUI_QT_H
 
@@ -104,6 +105,22 @@ bool emitEvent(uint64_t node, int event, double a, double b, const QString *text
 QColor parseColor(const QString &s);
 // `f` on the thread that draws, now if this is it
 void onMain(std::function<void()> f);
+
+// the players (everyui-qt-media's everyui_qt_media.cpp, over Qt Multimedia), where the build has them: installed by
+// eui_media_install before any is made. Without them `media` is null, and a player is a box.
+struct Media {
+  virtual ~Media() = default;
+  virtual QWidget *player(uint64_t id, bool video) = 0;
+  // a property of the player's, set or read: whether it was one
+  virtual bool setF64(Node &n, int prop, double v) = 0;
+  virtual bool setI32(Node &n, int prop, int v) = 0;
+  virtual bool setStr(Node &n, int prop, const QString &s) = 0;
+  virtual bool getF64(Node &n, int prop, double &out) = 0;
+  virtual void free(Node &n) = 0;
+  virtual QString tracks(Node &n) = 0;
+  virtual QString info(Node &n, int field) = 0;
+};
+extern Media *media;
 
 }  // namespace eui
 

@@ -55,10 +55,6 @@ import scala.scalanative.unsafe.*
   def eui_clipboard_set(text: CString, html: CString): CInt = extern
   def eui_clipboard_get(): CString = extern
   def eui_open_url(url: CString): CInt = extern
-  def eui_keep_awake(on: CInt): Unit = extern
-  def eui_location_supported(): CInt = extern
-  def eui_location_start(token: Long, precise: CInt, distance: CDouble): Unit = extern
-  def eui_location_stop(token: Long): Unit = extern
   def eui_file_dialog(token: Long, mode: CInt, title: CString, name: CString, filters: CString): CInt = extern
   def eui_file_dialog_close(token: Long): Unit = extern
   def eui_keep_running(on: CInt): Unit = extern
@@ -69,18 +65,8 @@ import scala.scalanative.unsafe.*
   def eui_zone_offset(ms: CDouble): CDouble = extern
   def eui_zone_next(ms: CDouble): CDouble = extern
   def eui_collate(a: CString, b: CString, language: CString): CInt = extern
-  def eui_launcher(progress: CDouble, count: CInt): Unit = extern
   def eui_media_tracks(node: Long): CString = extern
   def eui_media_info(node: Long, field: CInt): CString = extern
-  def eui_audio_capturable(): CInt = extern
-  def eui_audio_playable(): CInt = extern
-  def eui_audio_in(rate: CInt, opened: Ptr[CInt]): Long = extern
-  def eui_audio_read(capture: Long, out: Ptr[CShort], capacity: CInt): CInt = extern
-  def eui_audio_in_stop(capture: Long): Unit = extern
-  def eui_audio_out(rate: CInt): Long = extern
-  def eui_audio_write(output: Long, samples: Ptr[CShort], frames: CInt, volume: CDouble): Unit = extern
-  def eui_audio_flush(output: Long): Unit = extern
-  def eui_audio_close(output: Long): Unit = extern
 
   def eui_screenshot(path: CString): CInt = extern
   def eui_frames_record(on: CInt): Unit = extern
