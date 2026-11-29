@@ -6,7 +6,7 @@ import everyui.qt.{Host, Ids}
 /** Web guests on Qt WebEngine (everyui_qt_web.cpp), found by name (`WebGuest`): a QWebEngineView filling each embed's
   * node, its site's files the app's own resources (embedded in the binary), served under a scheme of its own. */
 class QtWebGuests extends WebGuests {
-  def prepare(): Unit = WebAbi.eui_web_prepare()
+  def prepare(): Unit = everyui.qt.Abi.eui_share_gl()
 
   def make(node: RenderNode, name: String, site: EmbedSite): WebGuest = {
     QtWebGuests.serve(site)

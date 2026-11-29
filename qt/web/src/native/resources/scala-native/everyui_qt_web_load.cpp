@@ -11,7 +11,6 @@
 
 #include "everyui.h"
 
-#include <QCoreApplication>
 #include <cstdio>
 #include <dlfcn.h>
 #include <sys/mman.h>
@@ -67,11 +66,6 @@ int32_t eui_web_load(const uint8_t *bytes, size_t length) {
     return 1;
   }
   return 0;
-}
-
-// before the application is made, without the library: contexts shared as WebEngine wants
-void eui_web_prepare() {
-  QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
 }
 
 void eui_web_embed(uint64_t node, const char *url, const char *name) { if (embed) embed(node, url, name); }

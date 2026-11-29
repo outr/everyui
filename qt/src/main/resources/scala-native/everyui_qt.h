@@ -113,6 +113,8 @@ EUI_SHARED bool emitEvent(uint64_t node, int event, double a, double b, const QS
 EUI_SHARED QColor parseColor(const QString &s);
 // `f` on the thread that draws, now if this is it
 EUI_SHARED void onMain(std::function<void()> f);
+// `f` as the loop ends, before the application is let go (a module's Qt objects that must go before it)
+EUI_SHARED void onQuit(std::function<void()> f);
 
 // the players (everyui-qt-media's everyui_qt_media.cpp, over Qt Multimedia), where the build has them: installed by
 // eui_media_install before any is made. Without them `media` is null, and a player is a box.

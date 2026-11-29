@@ -63,12 +63,17 @@ enum eui_event {
 // the window and its loop
 int32_t eui_init(const char *app, int32_t width, int32_t height, eui_event_fn callback);
 int32_t eui_load_font(const char *path);
+// the loop, until the window closes or eui_quit; then the window, its nodes and the application let go, so nothing of the
+// layer is called after it (but eui_after from another thread, which is dropped)
 void eui_run(void);
 void eui_quit(void);
 // the window: its size where above 0, and shown (1), hidden (0), brought to the front (2), closed (3) or left (-1)
 void eui_window(int32_t width, int32_t height, int32_t shown);
 // the app's id, before eui_init: its desktop file's name, the windows' Wayland app_id and X11 WM_CLASS
 void eui_app_id(const char *id);
+// before eui_init, where the app has embeds (everyui-qt-web): OpenGL contexts shared, as Qt WebEngine asks of the application
+// it may start in later (its library is loaded only with the first embed)
+void eui_share_gl(void);
 // the window put at x, y on the screen (its frame's corner), where the platform lets an app place it (X11, not Wayland)
 void eui_window_place(int32_t x, int32_t y);
 // where the window is and its content's size, and whether it is shown: x, y, width, height, shown in out[0..4]
@@ -163,10 +168,9 @@ void eui_audio_write(uint64_t output, const int16_t *samples, int32_t frames, do
 void eui_audio_flush(uint64_t output);
 void eui_audio_close(uint64_t output);
 
-// web guests in embeds (the optional qtWeb module: everyui_qt_web.cpp, Qt WebEngine): OpenGL contexts shared before
-// eui_init, a guest in a node (its view made as the node is first shown, the scheme registered before the first), words
-// to it, its focus, let go; its files answered as EUI_WEB_REQUEST asks (a the job)
-void eui_web_prepare(void);
+// web guests in embeds (the optional qtWeb module: everyui_qt_web.cpp, Qt WebEngine): a guest in a node (its view made
+// as the node is first shown, the scheme registered before the first), words to it, its focus, let go; its files
+// answered as EUI_WEB_REQUEST asks (a the job)
 void eui_web_embed(uint64_t node, const char *url, const char *name);
 void eui_web_run(uint64_t node, const char *script);
 void eui_web_focus(uint64_t node, int32_t on);

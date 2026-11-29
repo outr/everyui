@@ -1750,7 +1750,7 @@ found by name; `DBusSocket`, `LocalLock` and `SecureRandom` over POSIX).
 
 | calls | what |
 |---|---|
-| `eui_app_id(id)`, `eui_init(app, w, h, cb)`, `eui_load_font`, `eui_run`, `eui_quit`, `eui_window(w, h, shown)`, `eui_window_place`, `eui_window_geometry`, `eui_spawn` | the window and its loop; shown 0 hidden, 1 shown, 2 to the front, 3 closed; its class (app_id, WM_CLASS), its place, and another window of the app started apart |
+| `eui_app_id(id)`, `eui_share_gl`, `eui_init(app, w, h, cb)`, `eui_load_font`, `eui_run`, `eui_quit`, `eui_window(w, h, shown)`, `eui_window_place`, `eui_window_geometry`, `eui_spawn` | the window and its loop (OpenGL contexts shared before it for a web engine an embed may start; everything let go as the loop ends); shown 0 hidden, 1 shown, 2 to the front, 3 closed; its class (app_id, WM_CLASS), its place, and another window of the app started apart |
 | `eui_node_new(kind)`, `eui_node_free`, `eui_set_root`, `eui_insert`, `eui_append`, `eui_remove` | box, text, image, field, secret, area (lines), video, audio |
 | `eui_set_f64/i32/str`, `eui_get_f64/i32/str`, `eui_free_str` | ~70 properties: place and size, look (paints, border, shadows, focus ring, tint, darken, blur, fade, figures as SVG), words (face, line height, spacing, alignment, direction, outline, gradient), meaning (role, name, description, state), a field's caret and selection, a player's source, tracks, rate, volume, position |
 | `eui_select`, `eui_measure_text`, `eui_runs_clear`, `eui_run_add`, `eui_motion` | a selection; words measured as they are drawn; styled runs (links heard as `EUI_LINK`); motion tracks the layer runs |
@@ -1812,9 +1812,21 @@ program, which the link exports (`--export-dynamic-symbol=_ZN3eui*`: the layer's
 it, a guest's QWebEngineView is made only as its node is first shown (the node's Show event), so an embed made for a
 screen not yet on view starts no web engine; what the app says to it waits as it waited for the page. The scheme is
 registered as the first view is made, before WebEngine's first profile, which is all it needs (registering it before
-the application is only for an engine that starts with the application); `eui_web_prepare`, before the window, only
-shares OpenGL contexts. A machine without WebEngine's runtime runs the app, its embeds empty, with the reason logged,
-where a linked binary did not start at all. The JVM's edition builds the same C++ into its own libeveryui_qt_web.so.
+the application is only for an engine that starts with the application). The OpenGL contexts WebEngine wants shared are
+the core's to set before the window (`eui_share_gl`, from `QtWebGuests.prepare`), so on the JVM as well, whose edition
+builds the same C++ into its own libeveryui_qt_web.so, that library is loaded by the first guest and not at launch. A
+machine without WebEngine's runtime runs the app, its embeds empty, with the reason logged, where a linked binary did
+not start at all.
+
+**The end of the loop (2026-11-29).** `eui_run` lets go of everything once `exec` returns, on the thread that drew: the
+program's callback first (it hears nothing of the teardown), then what the modules gave `onQuit` (the web guests' views,
+their pages with them), the window and every node's widget, and last the QApplication, whose end runs WebEngine's own
+shutdown (its post-routine), joining its threads. Before, the application was never deleted, so WebEngine's GPU thread
+was still running as the process exited, and now and then called into a GL already torn down by the exit's static
+destructors (`_glGetGraphicsResetStatus`, an unhandled SIGSEGV after the window had closed). The Monaco gallery shot
+and quit 600 times, six at once: 6 crashed with WebEngine linked, 5 with it a library, none with this (0 in 1,500); the
+terminal demo on the JVM 200 times, four at once: 4 crashed, then none. Freeing the pages on `aboutToQuit` instead, while the loop still ran, made it crash nearly every time.
+`eui_after` from another thread is dropped once the application is gone (`onMain` holds it under a lock).
 
 Players and voice audio are optional the same way: Qt Multimedia (and the FFmpeg or GStreamer under it) is in
 `qt/media` (everyui-qt-media, `qtNative(media = true)`), which a tray or a form leaves out, so its binary needs no
@@ -1922,7 +1934,8 @@ now an edition of the backend, `everyui-qt-jvm`, rather than a fork of it: **one
   that its GUI thread is the one that made the QApplication.
 - **The libraries.** `libeveryui_qt.so` (Widgets, Gui, Core, Svg), and apart `libeveryui_qt_media.so` (Multimedia)
   and `libeveryui_qt_web.so` (WebEngine), which need it (DT_NEEDED, found by RUNPATH `$ORIGIN`) and are loaded only
-  as their module's class is first used, so a tray app never maps Qt Multimedia. They are built with g++ against Qt
+  as their module's class is first used, so a tray app never maps Qt Multimedia, and a window maps Qt WebEngine only
+  with its first embed. They are built with g++ against Qt
   6.4.2 in a podman container of Ubuntu 24.04 (QtFloor, qt/jvm/floor.Containerfile), each again only when its C++
   changed, and published as everyui-qt-jvm-natives-linux-x86_64 (`/native/linux-x86_64/`; the loader names
   `linux-aarch64` too). Built against the oldest Qt, they reference only `Qt_6.4` symbols and run on every later Qt 6:

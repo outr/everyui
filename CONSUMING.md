@@ -6522,7 +6522,8 @@ lazy val linux = project.in(file("linux"))
 
 **The libraries.** The layer is three shared libraries: `libeveryui_qt.so` (Qt's Widgets, Gui, Core and Svg), and
 apart from it `libeveryui_qt_media.so` (Qt Multimedia) and `libeveryui_qt_web.so` (Qt WebEngine), which need it and
-are loaded only by an app that uses them. `everyuiQtNatives` says where they come from:
+are loaded only by an app that uses them, the web one only as a window makes its first embed.
+`everyuiQtNatives` says where they come from:
 
 | `everyuiQtNatives` | the libraries |
 |---|---|
@@ -6668,6 +6669,9 @@ tray.menu := List(MenuItem("New window", () => Platform.openWindow("/")), …)
   it written as it starts, the rest shared between the windows), Qt's and the desktop theme's libraries about 10, the
   C heap 5, Scala Native's heap 2.4 (its reserve is address space, resident only as it is used), the X server's
   buffer for the window 2, fonts 2, libcurl and OpenSSL 1, the stack 1. An app's own screens and data add to it.
+  On the JVM (everyui-qt-jvm-web, the terminal demo's classes with the serial collector) a window with no embed takes
+  about 155 MB resident and 84 MB its own, where it took about 160 and 95 while its web library, and Qt WebEngine with
+  it, was loaded at launch; with a terminal shown, about 510 and 430 in all, as before.
 
 sbt-everyui writes no Linux desktop entries, so an app writes its own. To get a New Window action in the menu, the
 taskbar and the dock, add these lines (`StartupWMClass` for X11, where the class is matched rather than the file's

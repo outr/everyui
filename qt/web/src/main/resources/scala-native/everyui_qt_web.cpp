@@ -119,6 +119,15 @@ void make(uint64_t id) {
     registerScheme();
     files = new Files;
     QWebEngineProfile::defaultProfile()->installUrlSchemeHandler(Scheme, files);
+    // the views (their pages with them) let go as the loop ends, before the application, whose end stops the engine
+    onQuit([] {
+      for (Guest *g : guests) {
+        delete g->view;
+        g->view = nullptr;
+        g->page = nullptr;
+        g->loaded = false;
+      }
+    });
   }
   g->view = new QWebEngineView(n->widget);
   g->page = new Page(id, QWebEngineProfile::defaultProfile(), g->view);
@@ -148,12 +157,6 @@ void make(uint64_t id) {
 using namespace eui;
 
 extern "C" {
-
-// before the application is made: contexts shared as WebEngine wants (its scheme is registered as the first view is
-// made, before the engine starts)
-void eui_web_prepare() {
-  QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
-}
 
 // a guest in node `id`, its page at `url` (everyui-embed://site/page?embed=id): its view made now if the node is
 // shown, else as it is first shown
@@ -194,7 +197,7 @@ void eui_web_release(uint64_t id) {
     g->follow->deleteLater();
     if (g->view) {
       g->view->setPage(nullptr);
-      g->page->deleteLater();
+      if (g->page) g->page->deleteLater();
       g->view->deleteLater();
     }
     delete g;

@@ -52,6 +52,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)   // eui_spawn's own fork and exec
 #include <cerrno>
 #include <fcntl.h>
@@ -1489,10 +1490,21 @@ QColor parseColor(const QString &s) {
   return QColor();
 }
 
+// the application, guarded from the threads that post to it while eui_run lets it go
+std::mutex appGuard;
+
 void onMain(std::function<void()> f) {
-  if (QThread::currentThread() == app->thread()) f();
-  else QMetaObject::invokeMethod(app, std::move(f), Qt::QueuedConnection);
+  if (app && QThread::currentThread() == app->thread()) {
+    f();
+    return;
+  }
+  std::lock_guard<std::mutex> held(appGuard);
+  if (app) QMetaObject::invokeMethod(app, std::move(f), Qt::QueuedConnection);
 }
+
+std::vector<std::function<void()>> quitting;
+
+void onQuit(std::function<void()> f) { quitting.push_back(std::move(f)); }
 
 Media *media = nullptr;
 
@@ -1559,9 +1571,28 @@ void eui_run() {
   else window->winId();   // its window made, never shown (a tray app)
   window->windowHandle()->installEventFilter(ticks);
   QApplication::exec();
+  // the loop over: what the modules hold of Qt let go of first (a web engine's views and pages), then the widgets, then
+  // the application, whose end stops what it started (WebEngine's threads), so none of them runs on into the process's
+  // exit, as one did now and then (a GPU thread calling into a GL already torn down). The program hears nothing of it.
+  callback = nullptr;
+  for (auto &f : quitting) f();
+  quitting.clear();
+  delete window;
+  window = nullptr;
+  delete limbo;
+  limbo = nullptr;
+  QApplication *ending;
+  {
+    std::lock_guard<std::mutex> held(appGuard);
+    ending = app;
+    app = nullptr;
+  }
+  delete ending;
 }
 
 void eui_quit() { onMain([] { QApplication::quit(); }); }
+
+void eui_share_gl() { QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts); }
 
 void eui_window(int32_t width, int32_t height, int32_t shown) {
   if (width > 0 && height > 0) window->resize(width, height);

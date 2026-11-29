@@ -7,7 +7,6 @@ import scala.scalanative.unsigned.*
   * edition, over the generated externs (`WebLib`), which go on to the web guests' library as it is loaded
   * (`WebLibrary`, by the first call that needs it); the JVM's (web/src/jvm) has the same calls over FFM. */
 object WebAbi {
-  def eui_web_prepare(): Unit = WebLib.eui_web_prepare()
   def eui_web_embed(node: Long, url: String, name: String): Unit = if (WebLibrary.loaded)
     Zone.acquire { implicit z => WebLib.eui_web_embed(node, toCString(url), toCString(name)) }
   def eui_web_run(node: Long, script: String): Unit = if (WebLibrary.loaded)

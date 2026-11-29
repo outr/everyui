@@ -37,6 +37,7 @@ object Abi {
   def eui_load_font(path: String): Int = Zone.acquire { implicit z => Lib.eui_load_font(toCString(path)) }
   def eui_run(): Unit = Lib.eui_run()
   def eui_quit(): Unit = Lib.eui_quit()
+  def eui_share_gl(): Unit = Lib.eui_share_gl()
   def eui_window(width: Int, height: Int, shown: Int): Unit = Lib.eui_window(width, height, shown)
   def eui_app_id(id: String): Unit = Zone.acquire { implicit z => Lib.eui_app_id(toCString(id)) }
   def eui_window_place(x: Int, y: Int): Unit = Lib.eui_window_place(x, y)

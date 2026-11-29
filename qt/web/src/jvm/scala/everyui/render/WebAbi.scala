@@ -6,7 +6,6 @@ import everyui.qt.Frame
   * edition, over the generated FFM bindings (`WebLib`, in libeveryui_qt_web.so, loaded only by an app that has the
   * module); Scala Native's (web/src/native) has the same calls over its externs. */
 object WebAbi {
-  def eui_web_prepare(): Unit = WebLib.eui_web_prepare()
   def eui_web_embed(node: Long, url: String, name: String): Unit = Frame(f => WebLib.eui_web_embed(node, f.str(url), f.str(name)))
   def eui_web_run(node: Long, script: String): Unit = Frame(f => WebLib.eui_web_run(node, f.str(script)))
   def eui_web_focus(node: Long, on: Int): Unit = WebLib.eui_web_focus(node, on)
