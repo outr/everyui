@@ -1931,6 +1931,32 @@ any version agrees on (Scala Native's links against the machine's own Qt, which 
 "Timers cannot be stopped from another thread" as a JVM process ends: its own globals are torn down by `exit()` on the
 JVM launcher's thread, after the window and the loop are gone; 6.12 does not, and nothing is lost.
 
+### Measured (2026-11-29)
+
+The qtjvm spike's harness, rerun against the real module: the spike's screen (text, buttons, fields and a scrolled
+list of 1000 rows, `everyui.spike.QtSpike`) compiled against everyui-qt-jvm, at 1280x800 under Xvfb (xcb), five runs
+of each, medians. The machine was never quiet: other work kept its load at 17 to 35 (about 22 at the median) through
+every run, so the times are high for all five alike; the spike's own runs were at loads of 6 to 9. "qt-native" is the
+spike's Scala Native binary of the same screen (the backend as it was a release ago), "javafx" its JavaFX one.
+
+| | Qt, JVM, Serial | Qt, JVM, G1 | Qt, native image | Qt, Scala Native | JavaFX |
+|---|---|---|---|---|---|
+| first frame | 730 ms | 770 ms | 259 ms | 217 ms | 1048 ms |
+| RSS / PSS idle 10 s | 182 / 139 MB | 233 / 188 MB | 109 / 84 MB | 100 / 75 MB | 364 / 320 MB |
+| RSS / PSS after scrolling | 219 / 176 MB | 199 / 159 MB | 120 / 98 MB | 241 / 218 MB | 436 / 391 MB |
+| CPU idle, 10 s to 40 s | 0.20 % | 0.13 % | 0.07 % | 0.03 % | 0.30 % |
+| scroll frame interval median / p99 / max | 16.61 / 17.80 / 18.1 ms | 16.65 / 17.95 / 93.1 ms | 16.67 / 17.79 / 44.4 ms | 16.69 / 17.56 / 23.8 ms | 16.06 / 16.13 / 16.3 ms |
+| frames over 25 ms | 0 | 4 | 3 | 0 | 0 |
+| the app's work a scroll frame, median / p95 | 1.02 / 2.12 ms | 1.29 / 2.95 ms | 0.83 / 1.88 ms | 0.95 / 1.98 ms | 1.04 / 1.71 ms |
+| collections while scrolling | 36, 29 to 53 ms in all | 4, 15 to 173 ms | | | |
+
+Serial is the JVM's collector to use: many small young collections, each a millisecond or so, where G1 took four of up
+to 173 ms and dropped frames, and G1's heap stays larger idle. The native image starts in Scala Native's time, holds
+about its memory idle and less after scrolling (its heap returned), and does the least work a frame; its worst frame (44 ms
+at the median) is the one number where it trails. JavaFX keeps the steadiest interval (its own pulse, 16.06 ms) but starts
+slowest and holds two to three times the memory. The binary of the example's native image is 92 MB (the libraries, the
+JDK and the app in it), its build about two minutes.
+
 ## Windows on the desktop: one process per window (2026-11-29)
 
 Voidcraft runs in several browser windows across KDE's workspaces and needs the same of its desktop app. The desktop

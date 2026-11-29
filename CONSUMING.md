@@ -6505,10 +6505,11 @@ its loop run on a thread of their own, `everyui-qt`, with a 64 MB stack, which b
 waits on it, and every event comes back on it.
 
 **The collector.** A desktop app's heap is small and its work comes in short bursts, so the **Serial collector**
-(`-XX:+UseSerialGC`) suits it best: the least memory and no collector threads, at pauses of a few milliseconds on a heap
-this size. Measured on the example (DESIGN.md), Serial holds the JVM's resident memory lowest; G1, the JVM's default,
-grows its heap toward a quarter of the machine's memory, so with G1 cap it (`-XX:MaxHeapSize=256m`, or
-`-XX:MaxRAMPercentage=5`) and let it return what it does not use (`-XX:G1PeriodicGCInterval=10000`).
+(`-XX:+UseSerialGC`) suits it best: the least memory and no collector threads, at pauses of a millisecond or so on a
+heap this size. Measured (DESIGN.md), Serial scrolled with no frame over 25 ms and 180 MB resident idle; G1, the JVM's
+default, took pauses of up to 173 ms, dropped frames and held 230 MB, and grows its heap toward a quarter of the
+machine's memory, so with G1 cap it (`-XX:MaxHeapSize=256m`, or `-XX:MaxRAMPercentage=5`) and let it return what it does
+not use (`-XX:G1PeriodicGCInterval=10000`).
 
 **A native image.** With GraalVM 25.3 or later at `GRAALVM_HOME`, `sbt linux/everyuiQtNativeImage` makes a native
 image of the app (`target/native-image/<name>`): the app, the JDK and the Qt layer's libraries (carried in it,
@@ -6527,8 +6528,9 @@ a GraalVM before 25.3: 25.0's downcalls run some hundreds of times slower, or it
   second to its first frame and about 100 MB resident.
 - **Qt on the JVM** (`everyui-qt-jvm`): Linux, for an app that wants the JVM: any Java library (a JDBC driver, a JVM
   SDK), the JIT's throughput on heavy work, the JDK's debuggers and profilers, and no native link in its build. It
-  costs the JVM's start (about 0.6 s to the first frame) and memory (about 250 MB resident), which a native image of
-  it gives back.
+  costs the JVM's start (about 0.7 s to the first frame, against JavaFX's 1 s) and memory (about 180 MB resident
+  with Serial, half JavaFX's), which a native image of it gives back (0.26 s and about 110 MB; DESIGN.md has the
+  measurements).
 
 In EveryUI's own build:
 
