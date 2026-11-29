@@ -80,8 +80,8 @@ object TrayProbe {
         say("notified and badged")
       })
       if (popover) windows(t)
-      if (selfTest) t.platform match {
-        case w: WinTrayIcon => windowsSelfTest(w)
+      if (selfTest) (t.platform match { case w: WaitingTray => w.host; case h => Some(h) }) match {
+        case Some(w: WinTrayIcon) => windowsSelfTest(w)
         case _ => say("selftest: only on Windows")
       }
     }

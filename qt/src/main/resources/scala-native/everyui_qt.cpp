@@ -35,6 +35,7 @@
 #include <QVariantAnimation>
 #include <QPainterPath>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QRawFont>
 #include <QScreen>
 #include <QStyle>
@@ -1424,13 +1425,20 @@ using namespace eui;
 
 extern "C" {
 
+static QByteArray appId;   // eui_app_id: the desktop file's name, else the app's
+
+void eui_app_id(const char *id) { appId = QByteArray(id ? id : ""); }
+
 int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn cb) {
   static int argc = 1;
-  static QByteArray argv0 = QByteArray(name && *name ? name : "everyui");
+  static QByteArray title = QByteArray(name && *name ? name : "everyui");
+  // the id as the program's name: X11's WM_CLASS is made of it, and Wayland's app_id of the desktop file's name
+  static QByteArray argv0 = appId.isEmpty() ? title : appId;
   static char *argv[] = {argv0.data(), nullptr};
   QApplication::setDesktopFileName(QString::fromUtf8(argv0));
   app = new QApplication(argc, argv);
   QApplication::setApplicationName(QString::fromUtf8(argv0));
+  QApplication::setApplicationDisplayName(QString::fromUtf8(title));
   callback = cb;
   QAccessible::installFactory(accessibleFactory);
   window = new EuiWindow;
@@ -1479,6 +1487,31 @@ void eui_window(int32_t width, int32_t height, int32_t shown) {
     leaving = true;
     window->close();
   }
+}
+
+void eui_window_place(int32_t x, int32_t y) { window->move(x, y); }
+
+void eui_window_geometry(int32_t *out) {
+  QRect frame = window->frameGeometry();
+  out[0] = frame.x();
+  out[1] = frame.y();
+  out[2] = window->width();
+  out[3] = window->height();
+  out[4] = window->isVisible() ? 1 : 0;
+}
+
+int32_t eui_spawn(const char *command) {
+  QStringList words = QString::fromUtf8(command ? command : "").split(QChar(0x1f));
+  if (words.isEmpty() || words.first().isEmpty()) return 1;
+  QProcess p;
+  p.setProgram(words.takeFirst());
+  p.setArguments(words);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+  // none of this process's files, sockets or bus connections held open by the other, which would outlive this one
+  p.setUnixProcessParameters(QProcess::UnixProcessFlag::CloseFileDescriptors |
+                             QProcess::UnixProcessFlag::ResetSignalHandlers);
+#endif
+  return p.startDetached() ? 0 : 1;
 }
 
 uint64_t eui_node_new(int32_t kind) {

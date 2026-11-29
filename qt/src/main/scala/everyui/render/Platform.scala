@@ -201,6 +201,8 @@ object Platform {
     case _ => false
   }
 
+  /** A value kept for this window alone, as long as it is open: each window is a process of its own
+    * (`everyui.window.Windows`), so this one's. "" when there is none. */
   def windowSetting(name: String): String = windowSettings.getOrElse(name, "")
   def saveWindowSetting(name: String, value: String): Unit =
     windowSettings = if (value.isEmpty) windowSettings - name else windowSettings + (name -> value)
@@ -244,7 +246,11 @@ object Platform {
   def closing(): Unit = closers.foreach(f => f())
   private var closers: List[() => Unit] = Nil
 
-  def openWindow(path: String): Boolean = false
+  /** A new window of this app at `path` (in the app: `/w/3`, never another site), a process of its own as a browser's
+    * window is (`everyui.window.Windows`): the size of this one and 32 pixels below and to the right of it, where the
+    * window manager lets an app say (X11; under Wayland it chooses). False where the path is not the app's, or no process
+    * started. */
+  def openWindow(path: String): Boolean = everyui.window.Windows.valid(path) && everyui.window.Windows.open(path)
   def richEditing(): Boolean = false
   def safeArea(): everyui.layout.Insets = everyui.layout.Insets.none
   def setEdges(hex: String): Unit = ()

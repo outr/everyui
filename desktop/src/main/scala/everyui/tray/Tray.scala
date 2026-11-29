@@ -61,25 +61,28 @@ object Tray {
       .flatMap(_.body.headOption).contains(true)
 
   /** `icon` in the tray, `tooltip` said under the app's name as a pointer rests on it; None where it cannot be shown
-    * (`supported`). The app goes on with its windows closed while it is there. */
+    * (`supported`). The app goes on with its windows closed while it is there. In a window that is not the primary
+    * (`everyui.window.Windows`) the icon is kept out of the tray, set by the app as ever, until this window takes over
+    * as the primary ends: one icon for the app, however many windows it has. */
   def show(icon: TrayImage, tooltip: String): Option[TrayIcon] = if (!supported) None else {
     val app = everyui.render.Host.app
-    val shown = platform match {
-      case TrayPlatform.Mac => Some(new TrayIcon(app, icon, tooltip, app, MacTray.host))
-      case TrayPlatform.Windows => Some(new TrayIcon(app, icon, tooltip, app, WinTray.host))
-      case TrayPlatform.Linux => connect().map { c =>
-        val name = "org.kde.StatusNotifierItem-" + ProcessHandle.current().pid() + "-" + made.incrementAndGet()
-        c.ask(DBusConnection.Bus, DBusConnection.BusPath, DBusConnection.Bus, "RequestName", "su", List(name, 4))
-        val t = new TrayIcon(name, icon, tooltip, app, i => new SniTray(c, name, i, app))
-        t.platform match {
-          case s: SniTray => s.register()
-          case _ => ()
-        }
-        t
-      }
+    // the platform's own, made as the icon goes into the tray
+    def kept(h: TrayHost): Option[TrayHost] = {
+      javafx.application.Platform.setImplicitExit(false)
+      Some(h)
     }
-    if (shown.nonEmpty) javafx.application.Platform.setImplicitExit(false)
-    shown
+    platform match {
+      case TrayPlatform.Mac => Some(new TrayIcon(app, icon, tooltip, app, i => new WaitingTray(i, j => kept(MacTray.host(j)))))
+      case TrayPlatform.Windows => Some(new TrayIcon(app, icon, tooltip, app, i => new WaitingTray(i, j => kept(WinTray.host(j)))))
+      case TrayPlatform.Linux =>
+        val name = "org.kde.StatusNotifierItem-" + ProcessHandle.current().pid() + "-" + made.incrementAndGet()
+        Some(new TrayIcon(name, icon, tooltip, app, i => new WaitingTray(i, j => connect().flatMap { c =>
+          c.ask(DBusConnection.Bus, DBusConnection.BusPath, DBusConnection.Bus, "RequestName", "su", List(name, 4))
+          val s = new SniTray(c, name, j, app)
+          s.register()
+          kept(s)
+        })))
+    }
   }
 
   // the notifications shown, by their id, with what each action key does
@@ -101,9 +104,11 @@ object Tray {
     * choosing it does), and `clicked` run where the notification itself is clicked. On Linux, through the desktop's
     * notification server (any Linux desktop's, GNOME's included); on Windows, a balloon from the notification area,
     * which Windows 10 and 11 show as a toast, with no buttons (`actions` are left out); on macOS, through the
-    * notification centre where the app runs from a signed .app bundle. Nothing where there is no way to show one. */
+    * notification centre where the app runs from a signed .app bundle. Nothing where there is no way to show one, and
+    * nothing from a window that is not the primary (`everyui.window.Windows`): the primary, which runs the same app and
+    * hears the same server, says it once for all of them. */
   def notify(title: String, body: String, actions: List[(String, () => Unit)] = Nil,
-             clicked: Option[() => Unit] = None): Unit = platform match {
+             clicked: Option[() => Unit] = None): Unit = if (everyui.window.Windows.primary()) platform match {
     case TrayPlatform.Mac => MacTray.notify(title, body, actions, clicked)
     case TrayPlatform.Windows => WinTray.notify(title, body, clicked)
     case TrayPlatform.Linux => notifyOverBus(title, body, actions, clicked)

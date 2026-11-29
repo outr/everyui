@@ -1724,7 +1724,7 @@ A node is a number (0: none, or the window); strings are borrowed UTF-8. One cal
 
 | calls | what |
 |---|---|
-| `eui_init(app, w, h, cb)`, `eui_load_font`, `eui_run`, `eui_quit`, `eui_window(w, h, shown)` | the window and its loop; shown 0 hidden, 1 shown, 2 to the front, 3 closed |
+| `eui_app_id(id)`, `eui_init(app, w, h, cb)`, `eui_load_font`, `eui_run`, `eui_quit`, `eui_window(w, h, shown)`, `eui_window_place`, `eui_window_geometry`, `eui_spawn` | the window and its loop; shown 0 hidden, 1 shown, 2 to the front, 3 closed; its class (app_id, WM_CLASS), its place, and another window of the app started apart |
 | `eui_node_new(kind)`, `eui_node_free`, `eui_set_root`, `eui_insert`, `eui_append`, `eui_remove` | box, text, image, field, secret, area (lines), video, audio |
 | `eui_set_f64/i32/str`, `eui_get_f64/i32/str`, `eui_free_str` | ~70 properties: place and size, look (paints, border, shadows, focus ring, tint, darken, blur, fade, figures as SVG), words (face, line height, spacing, alignment, direction, outline, gradient), meaning (role, name, description, state), a field's caret and selection, a player's source, tracks, rate, volume, position |
 | `eui_select`, `eui_measure_text`, `eui_runs_clear`, `eui_run_add`, `eui_motion` | a selection; words measured as they are drawn; styled runs (links heard as `EUI_LINK`); motion tracks the layer runs |
@@ -1814,6 +1814,77 @@ stay at about 500 (rows taken apart are freed, `Component.dispose`), the picture
 Scala Native's heap held to 32 MB (`GC_MAXIMUM_HEAP_SIZE=32m`) the same scrolling adds 6 MB and runs as well. It is
 the Immix heap growing with garbage up to its ceiling, which by default is the machine's memory, as a JVM's heap grows
 to its own; an app that wants less sets `GC_MAXIMUM_HEAP_SIZE` where it is launched.
+
+## Windows on the desktop: one process per window (2026-11-29)
+
+Voidcraft runs in several browser windows across KDE's workspaces and needs the same of its desktop app. The desktop
+takes the web's model rather than inventing one: **each window is a process of its own**, as each of a browser's
+windows is a page of its own. `Platform.openWindow(path)`, on the web `window.open` at an in-app path, launches the
+app again at that path on the JavaFX desktop and on Qt. Several windows in one process would make every piece of
+state that is one per app today (`ui`, the screen manager, `Platform`'s path, focus, the keymap) one per window. A
+process per window changes none of it, and an app that works in two browser windows works in two desktop windows as
+it is.
+
+- **What the windows share** is what browser windows share: the server, each window's own sockets to it, and the
+  settings files. JavaFX's preferences merge a change across processes. The Qt backend's settings file is now changed
+  under an `flock` beside it and read again when another window has changed it; before, a process's copy was read once
+  and written whole, so two windows would have undone each other's changes.
+- **The primary** owns what the app has one of: the tray icon, notifications, and a second launch.
+  - On Linux the primary is the holder of `<id>.EveryUI` on the session bus, over the tray's own D-Bus client. The
+    launch asks for the name without queueing (`DO_NOT_QUEUE`). If the name is taken and the launch is a plain one,
+    it calls `Open` or `Raise` on `/everyui/Windows` and exits. Otherwise it joins the queue, and the bus's
+    NameAcquired says when it has taken over.
+  - Elsewhere the primary is the holder of an exclusive lock on a file in `$XDG_RUNTIME_DIR/<id>/`, which answers a
+    line on a Unix socket beside it. The others wait on the lock in a thread, and the system lets the lock go however
+    the holder ends. On JavaFX this is the JDK's `FileChannel.lock` and its Unix domain sockets (on Windows 10 and
+    later as well). On Qt it is `flock` and POSIX sockets of its own (qt's `LocalLock`, beside its `DBusSocket`).
+  - Election runs before the toolkit starts, so a launch that hands itself over never opens a window. The other
+    windows' calls are held until the app's thread is up (`Windows.ready`).
+- **The tray in a secondary.** A secondary's `TrayIcon` is real but kept out of the tray (`WaitingTray`): the app sets
+  its Vars as ever. When the window takes over, the platform's own (an SNI item, an NSStatusItem, a notification-area
+  icon) is made and told the icon as it is then, and the app is kept going with its windows closed. So an app's tray
+  code runs unchanged in every window, and the icon moves to the new primary with no code of the app's. Notifications
+  from a secondary are dropped: the primary runs the same app against the same server, and showing them in every
+  window would show each one N times.
+- **A second launch** does what the app chose: open a new window (the default), raise the first, go on as a window of
+  its own, or `Independent`, where there is no primary at all. A check's run (`--freeze=`, `--screenshot=`, `--walk=`)
+  is always independent, so the build's checks, which launch the example side by side on the person's own session bus,
+  never hand themselves to one another. For the same reason the example launches every demo but `windows` as
+  `Independent`.
+- **Identity.** On Qt `setDesktopFileName(id)` gives Wayland's app_id, and the program's name (argv[0]) and
+  application name give X11's WM_CLASS. The application display name is the title, so window titles read as before.
+  On JavaFX the id is Glass's application name (its WM_CLASS), set by reflection through `com.sun.glass.ui`, so it
+  works only where JavaFX is on the class path.
+- **Geometry.** The last window to close keeps its content size and place in the setting `everyui.window`. The next
+  launch opens at that size, and at that place if it is the primary. A new window from `openWindow` opens 32 px below
+  and to the right of the one that opened it (`--position=`). Under Wayland the compositor places every window, and Qt's
+  `move` is ignored there. JavaFX, through XWayland, is placed where asked. KWin puts a new window on the current
+  workspace.
+- **Memory** per window is a whole app's. With `--demo=windows`, two windows under Xvfb and i3: Qt 117 and 118 MB
+  resident, 56 and 57 MB proportional (Qt's libraries are shared between the windows); JavaFX 284 and 228 MB resident,
+  227 and 186 MB proportional (a JVM each, the first the primary). It is the price of the web's model, the one a browser
+  pays per window process, and a reason to prefer the Qt backend for an app opened in many windows.
+- **A window is started apart.** On Qt a window is started through `QProcess::startDetached` with
+  `CloseFileDescriptors` (`eui_spawn`, Qt 6.6 and later), and the backend's own sockets and lock files are opened
+  close-on-exec. Scala Native's `ProcessBuilder` passes every descriptor on: the first check found a window holding
+  the primary's bus connection and its lock, so the primary's end handed nothing over until that window ended too. The
+  JDK closes them itself, so JavaFX starts windows with `ProcessBuilder`, a thread waiting on each.
+
+Checked by `WindowsHarness` (desktop's test sources), on the JavaFX desktop by `WindowsSpec` (forked JVMs) and on Qt by
+`qt/check/QtWindowsCheck.scala` (the linked binary, offscreen). Both run on a private dbus-daemon with a fake panel
+watcher, and then with no bus at all (the lock and the socket). Every process is marked by a `--check=` of the run's
+own, which the windows it opens inherit, and every one is found in `/proc` and stopped at the end. The checks:
+
+- the first launch is the primary and registers the tray item;
+- New window, chosen in that item's DBusMenu, starts a second process at `/w/<pid>-1` with `--path=` and
+  `--new-window`, which is not the primary;
+- a second plain launch exits 0 without showing anything, and the primary opens a window for it;
+- only the primary registered a tray item;
+- killing the primary makes another window the primary, which registers its item and holds the name;
+- that window hears the next plain launch and opens a window for it.
+
+Two windows at `/` and `/w/2` under Xvfb and i3, on each backend, read as their own: the primary and the other, each
+in its path's colour, and both of WM_CLASS `everyui` (xprop), Qt's and JavaFX's alike.
 
 ## IMMEDIATE NEXT STEP
 

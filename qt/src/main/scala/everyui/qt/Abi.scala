@@ -13,6 +13,10 @@ import scala.scalanative.unsafe.*
   @blocking def eui_run(): Unit = extern
   def eui_quit(): Unit = extern
   def eui_window(width: CInt, height: CInt, shown: CInt): Unit = extern
+  def eui_app_id(id: CString): Unit = extern
+  def eui_window_place(x: CInt, y: CInt): Unit = extern
+  def eui_window_geometry(out: Ptr[CInt]): Unit = extern
+  def eui_spawn(command: CString): CInt = extern
 
   def eui_node_new(kind: CInt): Long = extern
   def eui_node_free(node: Long): Unit = extern

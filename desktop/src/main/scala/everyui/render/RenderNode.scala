@@ -1970,10 +1970,11 @@ object Platform {
     case _ => false
   }
 
-  /** A value kept for this window alone: the app has one, so for this run of it. "" when there is none. */
+  /** A value kept for this window alone, as long as it is open: each window is a process of its own
+    * (`everyui.window.Windows`), so this one's. "" when there is none. */
   def windowSetting(name: String): String = windowSettings.getOrElse(name, "")
 
-  /** Keep `value` under `name` for this run; "" forgets it. */
+  /** Keep `value` under `name` for this window; "" forgets it. */
   def saveWindowSetting(name: String, value: String): Unit =
     windowSettings = if (value.isEmpty) windowSettings - name else windowSettings + (name -> value)
 
@@ -2032,8 +2033,10 @@ object Platform {
 
   private var closers: List[() => Unit] = Nil
 
-  /** One window here: a second of the app is not opened. */
-  def openWindow(path: String): Boolean = false
+  /** A new window of this app at `path` (in the app: `/w/3`, never another site), a process of its own as a browser's
+    * window is (`everyui.window.Windows`): the size of this one and 32 pixels below and to the right of it. False where
+    * the path is not the app's, or no process started. */
+  def openWindow(path: String): Boolean = everyui.window.Windows.valid(path) && everyui.window.Windows.open(path)
 
   /** Whether a rich document is edited in place here (everyui.rich.RichTextEditor): not yet, its Markdown instead. */
   def richEditing(): Boolean = false

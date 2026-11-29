@@ -37,17 +37,17 @@ object Tray {
       .flatMap(_.body.headOption).contains(true)
 
   /** `icon` in the tray, `tooltip` what a pointer resting on it says; None where there is no tray. With it shown, the
-    * app goes on when its window closes. */
-  def show(icon: TrayImage, tooltip: String): Option[TrayIcon] = if (!supported) None else connect().map { c =>
+    * app goes on when its window closes. In a window that is not the primary (`everyui.window.Windows`) the icon is
+    * kept out of the tray, set by the app as ever, until this window takes over as the primary ends. */
+  def show(icon: TrayImage, tooltip: String): Option[TrayIcon] = if (!supported) None else {
     val name = "org.kde.StatusNotifierItem-" + scala.scalanative.posix.unistd.getpid() + "-" + made.incrementAndGet()
-    c.ask(DBusConnection.Bus, DBusConnection.BusPath, DBusConnection.Bus, "RequestName", "su", List(name, 4))
-    val t = new TrayIcon(name, icon, tooltip, Host.app, i => new SniTray(c, name, i, Host.app))
-    t.platform match {
-      case s: SniTray => s.register()
-      case _ => ()
-    }
-    everyui.qt.Abi.eui_keep_running(1)
-    t
+    Some(new TrayIcon(name, icon, tooltip, Host.app, i => new WaitingTray(i, j => connect().map { c =>
+      c.ask(DBusConnection.Bus, DBusConnection.BusPath, DBusConnection.Bus, "RequestName", "su", List(name, 4))
+      val s = new SniTray(c, name, j, Host.app)
+      s.register()
+      everyui.qt.Abi.eui_keep_running(1)
+      s
+    })))
   }
 
   // the notifications shown, by their id, with what each action key does
@@ -66,9 +66,10 @@ object Tray {
   }
 
   /** A notification, `title` over `body`, a button for each of `actions` (its words, and what it does), and `clicked`
-    * where a click on the notification itself is heard. It needs no tray. */
+    * where a click on the notification itself is heard. It needs no tray. Nothing from a window that is not the primary
+    * (`everyui.window.Windows`): the primary, running the same app, says it once for all of them. */
   def notify(title: String, body: String, actions: List[(String, () => Unit)] = Nil,
-             clicked: Option[() => Unit] = None): Unit = bus.foreach { b =>
+             clicked: Option[() => Unit] = None): Unit = if (everyui.window.Windows.primary()) bus.foreach { b =>
     val keyed = actions.zipWithIndex.map { case ((label, run), i) => ("a" + i, label, run) }
     val pairs = (clicked.map(_ => List("default", "")).getOrElse(Nil) ++ keyed.flatMap(k => List(k._1, k._2))).toVector
     val runs = keyed.map(k => k._1 -> k._3).toMap ++ clicked.map(c => "default" -> c).toMap

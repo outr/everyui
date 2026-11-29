@@ -64,6 +64,15 @@ void eui_run(void);
 void eui_quit(void);
 // the window: its size where above 0, and shown (1), hidden (0), brought to the front (2), closed (3) or left (-1)
 void eui_window(int32_t width, int32_t height, int32_t shown);
+// the app's id, before eui_init: its desktop file's name, the windows' Wayland app_id and X11 WM_CLASS
+void eui_app_id(const char *id);
+// the window put at x, y on the screen (its frame's corner), where the platform lets an app place it (X11, not Wayland)
+void eui_window_place(int32_t x, int32_t y);
+// where the window is and its content's size, and whether it is shown: x, y, width, height, shown in out[0..4]
+void eui_window_geometry(int32_t *out);
+// a program started apart from this one: its words parted by 0x1f (the unit separator), the program first; this
+// one's output its own, and nothing else of this one's open in it. 0 where it started
+int32_t eui_spawn(const char *command);
 
 // the tree
 uint64_t eui_node_new(int32_t kind);

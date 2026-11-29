@@ -615,8 +615,12 @@ def qtNative(web: Boolean, own: Boolean): Seq[Setting[?]] = {
     // the JavaFX desktop's tray on Linux, compiled here unchanged: its D-Bus client (over qt's own DBusSocket, a POSIX
     // socket), its StatusNotifierItem and DBusMenu
     Compile / unmanagedSources ++= Seq("DBusConnection", "DBusMessage", "DBusPath", "DBusReader", "DBusSignature",
-      "DBusStruct", "DBusVariant", "DBusWire", "DBusWriter", "SniTray", "TrayMenu", "TrayHost", "TrayScreen")
+      "DBusStruct", "DBusVariant", "DBusWire", "DBusWriter", "SniTray", "TrayMenu", "TrayHost", "TrayScreen", "WaitingTray")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "tray" / (n + ".scala")).getAbsoluteFile),
+    // and its windows (everyui.window): the primary chosen over the same bus, or by a lock file and a socket (qt's own
+    // LocalLock, over POSIX calls)
+    Compile / unmanagedSources ++= Seq("Windows", "WindowBus", "WindowLock", "Relaunch")
+      .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "window" / (n + ".scala")).getAbsoluteFile),
     libraryDependencies ++= Seq(
       "com.outr" %% "reactify" % reactifyVersion,
       "com.outr" %% "spice-client-curl" % qtSpiceVersion,
@@ -658,8 +662,9 @@ lazy val qt = (project in file("qt"))
     publish / skip := true,
     Compile / unmanagedSourceDirectories ++= backendSources("qt", spice = true),
     Compile / unmanagedSourceDirectories += (file("app") / "qt" / "src" / "main" / "scala").getAbsoluteFile,   // the example's launcher
-    // and the desktop example's tray demo (`--demo=tray`), the same over this backend's everyui.tray
-    Compile / unmanagedSources += (file("app") / "desktop" / "src" / "main" / "scala" / "everyui" / "desktop" / "TrayDemo.scala").getAbsoluteFile,
+    // and the desktop example's tray and windows demos (`--demo=tray`, `--demo=windows`), the same over this backend
+    Compile / unmanagedSources ++= Seq("TrayDemo.scala", "WindowsDemo.scala")
+      .map(n => (file("app") / "desktop" / "src" / "main" / "scala" / "everyui" / "desktop" / n).getAbsoluteFile),
     Compile / mainClass := Some("everyui.qt.QtApp"),
     // shared specs of plain Scala, run on Scala Native as well, beside the backend's own (QtLayerSpec)
     Test / unmanagedSources ++= Seq("app/PathHistorySpec.scala", "app/PresenceSpec.scala", "app/BusySpec.scala",

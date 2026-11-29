@@ -41,7 +41,7 @@ final class DBusSocket private (fd: CInt) {
 object DBusSocket {
   /** Connected to the Unix socket at `path`; throws where it cannot be. */
   def open(path: String): DBusSocket = {
-    val fd = Posix.socket(1, 1, 0)   // AF_UNIX, SOCK_STREAM
+    val fd = Posix.socket(1, 1 | 524288, 0)   // AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC: never a window this one opens
     if (fd < 0) throw new java.io.IOException("no socket for " + path)
     val address = stackalloc[Byte](110)   // struct sockaddr_un: the family, then the path
     var i = 0
