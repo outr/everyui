@@ -76,6 +76,17 @@ class MenuSheetSpec extends FxSpec {
       // the focus in it, on its first entry, as a dropdown's is
       fx(Focus.focused().collect { case r: MenuRow => r.item.label }) shouldBe Some("Entry 1")
     }
+    "go up as a sheet however long its rows took to make after the finger asked for it" in onScreen { _ =>
+      // made as the finger asks, put up after Pointer.lately has passed (a slow device making many rows)
+      val menu = fx {
+        pressed(finger = true)
+        new Menu(entries(60))
+      }
+      Thread.sleep((Pointer.lately + 100.0).toLong)
+      fx(Pointer.recent) shouldBe false
+      fx(menu.up())
+      fx(menu.isSheet) shouldBe true
+    }
     "drop as ever where it fits, and for a mouse or the keys however tall" in onScreen { button =>
       val short = fx {
         pressed(finger = true)

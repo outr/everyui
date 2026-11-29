@@ -44,6 +44,9 @@ import reactify.*
   *   Menu.below(moreButton, items)
   * }}} */
 class Menu(items: List[MenuItem], title: String = "", private val under: Option[Menu] = None) extends Container {
+  // whether a finger asked for it, read as it is asked for: making its rows can outlast `Pointer.lately` on a slow
+  // device, after which the press that asked would no longer count as just now
+  private val byTouch: Boolean = Menu.touch
   private val points: Double = Menu.textSize()
   private val inset: Double = points * 0.3
   /** As wide as its widest entry asks, and never narrower than `Menu.minWidth`. */
@@ -237,7 +240,7 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
     if (over || !Modal.top.forall(_.kind == "Menu")) Modal.over(this, first, after, dim = dim, centre = centre)
     else Modal.show(this, first, after, dim = dim, centre = centre)
     // a finger's menu too tall for its place, now or once its entries are measured, goes up as a sheet
-    if (Menu.touch) {
+    if (byTouch) {
       val tall = () => if (!sheet() && top() + column.size.height() + inset > room() - Menu.tapRoom()) asSheet()
       follow(column.size.height, (_: Double) => tall())
       tall()
