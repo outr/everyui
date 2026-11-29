@@ -134,6 +134,9 @@ class RenderNode(val sg: SGNode) {
   /** Detach from the parent, if attached. */
   def remove(): Unit = uiRemove(sg)
 
+  /** Done with for good (`Component.dispose`): nothing to let go here, a node no longer held being the runtime's. */
+  def dispose(): Unit = ()
+
   // ---- media: VLCKit's player behind the view (uiMedia, swift/runtime/MediaRuntime.swift) where the app is built
   // with it; a node that is no player, or an app built without VLCKit, plays nothing and says nothing ----
   /** The headers it is opened with: VLC sends a User-Agent, a Referer and a Cookie, and says once of any other that

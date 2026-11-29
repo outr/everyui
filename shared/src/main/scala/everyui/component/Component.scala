@@ -45,6 +45,9 @@ class Component(val node: RenderNode) {
       parent @= None
       Focus.offScreen()
     }
+    // and the backend lets its node go, where something there is the program's alone to free (a widget the Qt
+    // backend made); a no-op where the platform's collector frees what is no longer held
+    node.dispose()
   }
 
   /** Whether this has been taken apart (`dispose`): taking it apart again does nothing. */

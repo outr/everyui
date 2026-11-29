@@ -234,6 +234,9 @@ class RenderNode(val el: html.Element) {
     WebHover.changed()
   }
 
+  /** Done with for good (`Component.dispose`): nothing to let go here, an element no longer held being the collector's. */
+  def dispose(): Unit = ()
+
   // whether it is an `img` (`Nodes.image`)
   private def isImage: Boolean = el.tagName == "IMG"
   def setWidth(width: Double): Unit = {

@@ -188,6 +188,9 @@ class RenderNode(val sg: SGNode) {
   /** Detach from the parent, if attached. */
   def remove(): Unit = uiRemove(sg)
 
+  /** Done with for good (`Component.dispose`): nothing to let go here, a node no longer held being the runtime's. */
+  def dispose(): Unit = ()
+
   // ---- a Video or an Audio node (`Nodes.video`, `Nodes.audio`); SceneGraph has no volume for either and no rate, and a
   // video letterboxes rather than filling its box. An Audio node's sound is routed by its turns (SoundTurns): through
   // the one player SceneGraph plays Audio nodes through, in turn (PlayerStack.device), or as an effect over it ----

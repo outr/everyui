@@ -187,6 +187,9 @@ class RenderNode(val fx: Node) {
     case _ => ()
   }
 
+  /** Done with for good (`Component.dispose`): nothing to let go here, a node no longer held being the collector's. */
+  def dispose(): Unit = ()
+
   def setWidth(width: Double): Unit = if (Hop.needed(this)) Hop(() => setWidth(width)) else {
     explicitWidth = width
     fx match {
