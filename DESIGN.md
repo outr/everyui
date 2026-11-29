@@ -1737,10 +1737,10 @@ Every node is a QWidget at its integer place. A box (EuiBox) paints its backgrou
 figures (QSvgRenderer), and its children's shadows and focus rings; words (EuiText) are a QTextLayout, so what is
 measured is drawn; a field is a frameless QLineEdit, a box of lines a QPlainTextEdit, both asking the program before a
 paste lands. What a widget cannot be on its own (turned, scaled, blurred, darkened, tinted, multiplied, faded at its
-edges, seen through, cut to its rounded corners) its EuiEffect, a QGraphicsEffect, draws offscreen. Lengths are drawn
-times the app's UI scale (`Platform.setUiScale`), and read back in its own units. Input is heard once at the
-application and bubbled up the node chain; a box that lets the pointer through, or through between its children, sends
-it on to what is under it.
+edges, seen through, cut to its rounded corners) its EuiEffect, a QGraphicsEffect, draws offscreen. The window is
+white under what the app draws, as JavaFX's scene is. Lengths are drawn times the app's UI scale
+(`Platform.setUiScale`), and read back in its own units. Input is heard once at the application and bubbled up the
+node chain; a box that lets the pointer through, or through between its children, sends it on to what is under it.
 
 ### Checked
 
@@ -1760,8 +1760,8 @@ once); a touchpad's pixels go as they come.
 
 Known differences from the JavaFX desktop: positions are whole pixels (a widget's); a URL wraps after its `/` as Qt's
 line breaking allows, where JavaFX keeps it whole; a turned or scaled node is drawn so, but the pointer finds it
-where it stands unturned; a box's children are always cut to it (QWidget), so a child placed outside a box that does
-not clip is cut there too.
+where it stands unturned. A box that does not clip grows its widget to hold what of its children spills out of it (a
+QWidget cuts its children to itself), and the pointer goes through that grown part to what is under it.
 
 ## IMMEDIATE NEXT STEP
 

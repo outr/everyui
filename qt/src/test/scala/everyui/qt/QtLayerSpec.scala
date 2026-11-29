@@ -127,6 +127,32 @@ class QtLayerSpec extends AnyWordSpec with Matchers {
     }
   }
 
+  "A box that does not clip" should {
+    "draw what of its children spills out of it, as JavaFX does" in {
+      val outer = Nodes.container()
+      outer.setWidth(40.0)
+      outer.setHeight(40.0)
+      outer.setBackgroundColor("#ffffff")
+      val inner = Nodes.container()
+      inner.setX(20.0)
+      inner.setY(20.0)
+      inner.setWidth(10.0)
+      inner.setHeight(10.0)
+      val spill = Nodes.container()
+      spill.setX(-15.0)
+      spill.setY(-15.0)
+      spill.setWidth(10.0)
+      spill.setHeight(10.0)
+      spill.setBackgroundColor("#ff0000")
+      inner.append(spill)
+      outer.append(inner)
+      var shot: Option[everyui.capture.SnapshotImage] = None
+      everyui.render.SnapshotAccess.node(outer, 1.0, s => shot = s)
+      QtLayerSpec.pixel(shot.get.png, 8, 8) shouldBe 0xffff0000
+      QtLayerSpec.pixel(shot.get.png, 30, 30) shouldBe 0xffffffff
+    }
+  }
+
   "A node disposed of" should {
     "be let go by the layer" in {
       val before = Abi.eui_get_f64(0L, Ids.Live)
@@ -150,6 +176,17 @@ class QtLayerSpec extends AnyWordSpec with Matchers {
 }
 
 object QtLayerSpec {
+  /** The colour of a PNG's pixel, ARGB, as the layer decodes it. */
+  def pixel(png: Array[Byte], x: Int, y: Int): Int = {
+    import scala.scalanative.unsigned.*
+    val w = stackalloc[CInt]()
+    val h = stackalloc[CInt]()
+    val px = Abi.eui_decode(png.at(0), png.length.toCSize, w, h)
+    val at = px(y * !w + x)
+    Abi.eui_free_bytes(px.asInstanceOf[Ptr[Byte]])
+    at
+  }
+
   /** The layer started once for every spec, offscreen, its settings in a directory of the run's own. */
   lazy val started: Unit = Zone.acquire { implicit z =>
     val home = java.nio.file.Files.createTempDirectory("everyui-qt-spec").toFile

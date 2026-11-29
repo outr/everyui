@@ -353,7 +353,7 @@ protected:
     }
     if (n->clip && n->radius > 0) {   // what it holds cut to its rounded corners, smoothly
       QPainterPath round;
-      round.addRoundedRect(QRectF(offset, px.deviceIndependentSize()), Z(n->radius), Z(n->radius));
+      round.addRoundedRect(QRectF(offset + QPoint(n->sx, n->sy), QSizeF(n->own.size())), Z(n->radius), Z(n->radius));
       p->setRenderHint(QPainter::Antialiasing);
       p->setClipPath(round, Qt::IntersectClip);
     }
@@ -405,7 +405,7 @@ protected:
     for (uint64_t cid : n->children) {
       Node *c = node(cid);
       if (!c || !shown(*c)) continue;
-      QRectF at(c->widget->geometry());
+      QRectF at(c->widget->pos() + QPoint(c->sx, c->sy), c->own.size());   // its own box, not what spills from it
       if (c->shadow.on) paintShadow(p, *c, at);
       if (c->ring.isValid()) {   // the focus ring, round the child's own shape, just outside it
         p.setPen(QPen(c->ring, 2.0));
@@ -414,7 +414,7 @@ protected:
         p.drawRoundedRect(at.adjusted(-1.5, -1.5, 1.5, 1.5), r, r);
       }
     }
-    QRectF r = rect();
+    QRectF r = idOf(this) == root ? QRectF(rect()) : QRectF(n->sx, n->sy, n->own.width(), n->own.height());
     if (n->gradient.kind || (n->background.isValid() && n->background.alpha() > 0)) {
       QBrush fill = n->gradient.kind ? brushOf(n->gradient, r) : QBrush(n->background);
       p.setPen(Qt::NoPen);
@@ -656,6 +656,8 @@ void askTick() {
 
 // ---- placing -----------------------------------------------------------------------------------------------------
 
+QRect spilled(const Node &c);
+
 void place(uint64_t id) {
   Node *n = node(id);
   if (!n || id == root) return;
@@ -670,12 +672,35 @@ void place(uint64_t id) {
       h += Z(std::abs(n->textShadow.y) + 2 * n->textShadow.blur);
     }
   }
-  QRect g(int(std::round(Z(n->x + n->moveX))), int(std::round(Z(n->y + n->moveY))), int(std::ceil(std::max(w, 0.0))), int(std::ceil(std::max(h, 0.0))));
+  n->own = QRect(int(std::round(Z(n->x + n->moveX))), int(std::round(Z(n->y + n->moveY))), int(std::ceil(std::max(w, 0.0))),
+                 int(std::ceil(std::max(h, 0.0))));
+  // what of its children spills out of a box that does not clip, its widget grown to hold: JavaFX draws a child past its
+  // box, and a QWidget would cut it there (a slider's value over its thumb)
+  QRect all(0, 0, n->own.width(), n->own.height());
+  if (n->kind == EUI_BOX && !n->clip)
+    for (uint64_t cid : n->children)
+      if (Node *c = node(cid); c && shown(*c)) all |= spilled(*c);
+  int sx = -std::min(0, all.left()), sy = -std::min(0, all.top());
+  QSize size(std::max(all.right() + 1, n->own.width()) + sx, std::max(all.bottom() + 1, n->own.height()) + sy);
+  Node *p = node(n->parent);
+  QRect g(n->own.topLeft() - QPoint(sx, sy) + (p ? QPoint(p->sx, p->sy) : QPoint()), size);
+  bool moved = sx != n->sx || sy != n->sy;
+  n->sx = sx;
+  n->sy = sy;
   if (n->widget->geometry() != g) {
     n->widget->setGeometry(g);
-    if (n->shadow.on || n->ring.isValid()) if (Node *p = node(n->parent)) p->widget->update();
+    if (p && (n->shadow.on || n->ring.isValid())) p->widget->update();
+    // a parent that holds what spills out of it reaches again, where this reaches past its box or did
+    if (p && n->parent != root && p->kind == EUI_BOX && !p->clip && (!QRect(0, 0, p->own.width(), p->own.height()).contains(spilled(*n)) || p->sx || p->sy || p->widget->size() != p->own.size()))
+      place(n->parent);
   }
+  if (moved)
+    for (uint64_t cid : n->children)
+      if (Node *c = node(cid)) c->widget->move(c->own.topLeft() - QPoint(c->sx, c->sy) + QPoint(sx, sy));
 }
+
+// where a node's widget reaches in its parent's box: its own box, and what spills out of it
+QRect spilled(const Node &c) { return QRect(c.own.topLeft() - QPoint(c.sx, c.sy), c.widget->size()); }
 
 void restyle(uint64_t id) {
   Node *n = node(id);
@@ -705,6 +730,7 @@ void applyVisible(uint64_t id) {
   Node *n = node(id);
   if (!n || (!n->parent && id != root)) return;
   n->widget->setVisible(shown(*n));
+  if (Node *p = node(n->parent); p && n->parent != root && p->kind == EUI_BOX && !p->clip) place(n->parent);
   if (n->shadow.on || n->ring.isValid()) if (Node *p = node(n->parent)) p->widget->update();
 }
 
@@ -1002,10 +1028,24 @@ bool listens(uint64_t id, int event) {
 }
 
 // the widget under `global` were `w` not there (nor what it holds)
+// whether the pointer at `global` goes through `w` to what is under it: a box that passes it between its children
+// (Gestures.passBetween), or a box's widget grown to hold what spills from it, where the pointer is past its own box
+bool passes(QWidget *w, QPointF global) {
+  if (w->property("euiBetween").toBool()) return true;
+  Node *n = node(idOf(w));
+  return n && n->kind == EUI_BOX && idOf(w) != root && !n->popup &&
+         !QRect(QPoint(n->sx, n->sy), n->own.size()).contains(w->mapFromGlobal(global).toPoint());
+}
+
 QWidget *beneath(QWidget *w, QPointF global) {
-  w->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-  QWidget *under = window->childAt(window->mapFromGlobal(global).toPoint());
-  w->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+  std::vector<QWidget *> through;
+  QWidget *under = w;
+  while (under && passes(under, global) && through.size() < 32) {   // (each it passes through, set aside a moment)
+    under->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    through.push_back(under);
+    under = under->window()->childAt(under->window()->mapFromGlobal(global).toPoint());
+  }
+  for (QWidget *t : through) t->setAttribute(Qt::WA_TransparentForMouseEvents, false);
   return under == w ? nullptr : under;
 }
 
@@ -1041,7 +1081,7 @@ public:
         auto *m = static_cast<QMouseEvent *>(e);
         if (!ours(w) || seen(m)) return false;
         // a mouse's back and forward buttons are keys, BrowserBack and BrowserForward, and no press on what is under it
-        if (w->property("euiBetween").toBool()) {   // a box the pointer goes through where it holds nothing: what is under it hears it
+        if (passes(w, m->globalPosition())) {   // a box the pointer goes through here: what is under it hears it
           if (QWidget *under = beneath(w, m->globalPosition())) {
             QMouseEvent copy(m->type(), under->mapFromGlobal(m->globalPosition()), m->scenePosition(), m->globalPosition(),
                              m->button(), m->buttons(), m->modifiers());
@@ -1328,6 +1368,11 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   window = new EuiWindow;
   window->resize(width, height);
   window->setAttribute(Qt::WA_OpaquePaintEvent, false);
+  // white under whatever the app draws, as the JavaFX desktop's scene is, whatever the desktop's own scheme
+  QPalette ground = window->palette();
+  ground.setColor(QPalette::Window, Qt::white);
+  window->setPalette(ground);
+  window->setAutoFillBackground(true);
   limbo = new QWidget;
   input = new Input;
   app->installEventFilter(input);
@@ -1428,8 +1473,10 @@ void eui_remove(uint64_t child) {
     k.erase(std::remove(k.begin(), k.end(), child), k.end());
     if (c->shadow.on || c->ring.isValid()) p->widget->update();
   }
+  uint64_t was = c->parent;
   c->parent = 0;
   c->widget->setParent(limbo);
+  if (Node *p = node(was); p && was != root && p->kind == EUI_BOX && !p->clip) place(was);
   refreshMotions();
 }
 
@@ -1514,7 +1561,7 @@ void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
   if (!n || mediaSetI32(*n, prop, v)) return;
   switch (prop) {
     case EUI_VISIBLE: n->visible = v != 0; applyVisible(id); refreshMotions(); break;
-    case EUI_CLIP: n->clip = v != 0; applyEffect(id); break;
+    case EUI_CLIP: n->clip = v != 0; place(id); applyEffect(id); break;
     case EUI_WRAP:
       n->wrap = v != 0;
       n->wrappedAt = -1;
@@ -1736,8 +1783,8 @@ double eui_get_f64(uint64_t id, int32_t prop) {
   double out;
   if (mediaGetF64(*n, prop, out)) return out;
   switch (prop) {
-    case EUI_WIDTH: return n->widget->width() / zoom;
-    case EUI_HEIGHT: return n->widget->height() / zoom;
+    case EUI_WIDTH: return n->own.width() / zoom;
+    case EUI_HEIGHT: return n->own.height() / zoom;
     case EUI_X: return n->x;
     case EUI_Y: return n->y;
     case EUI_ROTATION: return n->rotation;
@@ -2047,19 +2094,22 @@ extern "C" {
 // where none is), as a PNG the caller gives back with eui_free_bytes; null where it has no size
 uint8_t *eui_snapshot(uint64_t id, double scale, int32_t *width, int32_t *height, size_t *length) {
   Node *n = node(id == 0 ? root : id);
-  if (!n || n->widget->width() * scale < 0.5 || n->widget->height() * scale < 0.5) return nullptr;
+  if (!n) return nullptr;
+  // its own box (the window's, for the root), not what spills from it
+  QRect box = id == 0 || id == root ? n->widget->rect() : QRect(QPoint(n->sx, n->sy), n->own.size());
+  if (box.width() * scale < 0.5 || box.height() * scale < 0.5) return nullptr;
   QColor behind = Qt::white;
   for (Node *at = id == 0 ? n : node(n->parent); at; at = node(at->parent))
     if (at->background.isValid() && at->background.alpha() == 255) {
       behind = at->background;
       break;
     }
-  QSize size(std::max(1, int(std::round(n->widget->width() * scale))), std::max(1, int(std::round(n->widget->height() * scale))));
+  QSize size(std::max(1, int(std::round(box.width() * scale))), std::max(1, int(std::round(box.height() * scale))));
   QImage img(size, QImage::Format_ARGB32);
   img.fill(behind);
   QPainter p(&img);
   p.scale(scale, scale);
-  n->widget->render(&p, QPoint(), QRegion(), QWidget::DrawChildren);
+  n->widget->render(&p, QPoint(), QRegion(box), QWidget::DrawChildren);
   p.end();
   *width = size.width();
   *height = size.height();

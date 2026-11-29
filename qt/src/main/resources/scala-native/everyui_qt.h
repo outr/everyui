@@ -85,6 +85,10 @@ struct Node {
   uint64_t listens = 0;   // the events it is heard for, a bit each
   bool pressing = false;
   bool popup = false;   // in a window of its own (eui_popup)
+  // its own box (in its parent's box, pixels), and how far its widget reaches before it, left and up, to hold what of
+  // its children spills out of it (a box that does not clip: a QWidget cuts its children to itself)
+  QRect own;
+  int sx = 0, sy = 0;
 };
 
 extern QApplication *app;
