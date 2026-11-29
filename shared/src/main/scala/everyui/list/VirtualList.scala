@@ -81,7 +81,9 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     * a pointer is used, so that a list a click or a tap put up shows nothing lit. */
   val selectionShown: Var[Boolean] = own(Var(true))
   /** Whether the row a hovering pointer is on, a mouse rather than a finger, is shaded (`ListRow.hovered`): false by
-    * default. */
+    * default. A picker's list, a `RichList`'s and a `VirtualTable`'s say so wherever a pointer is used: the list follows
+    * the pointer over its rows, so no row listens for one (one that did kept its light after a finger's tap, and on
+    * Android took the tap from the list). */
   val hoverShades: Var[Boolean] = own(Var(false))
   /** Whether a finger held on a row shows its tip (`ListRow.tip`) where that opens no menu. None, by default, lets
     * each hold say: a finger's does, on any device, as does any on a touch screen with no pointer of its own (a
@@ -521,6 +523,8 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   // list, by the list's own pointer, so that no row listens for one (a row hearing presses took a finger's tap from the
   // list on Android); none once the pointer leaves, or a finger is put down
   private var hoverKey: Option[String] = None
+  // where that pointer is, in the root's coordinates, so that the row under it is found again as the list scrolls
+  private var hoverY: Option[Double] = None
   private var hoverHeard = false
 
   private def hoverTo(key: Option[String]): Unit = if (key != hoverKey) {
@@ -530,9 +534,18 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
 
   private def heedHover(): Unit = if (!hoverHeard) {
     hoverHeard = true
-    event.pointer.move.attach(e => if (hoverShades()) hoverTo(if (e.finger) None else keyAtPoint(e.y)))
-    event.pointer.leave.attach(_ => hoverTo(None))
-    event.pointer.down.attach(e => if (e.finger) hoverTo(None))
+    event.pointer.move.attach(e => if (hoverShades()) {
+      hoverY = if (e.finger) None else Some(e.y)
+      hoverTo(hoverY.flatMap(keyAtPoint))
+    })
+    event.pointer.leave.attach { _ =>
+      hoverY = None
+      hoverTo(None)
+    }
+    event.pointer.down.attach(e => if (e.finger) {
+      hoverY = None
+      hoverTo(None)
+    })
   }
 
   // the key of the row at `y`, in the root's coordinates, where there is one
@@ -1476,6 +1489,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     refresh()
   }
   offset.attach { _ =>
+    if (hoverShades()) hoverY.foreach(y => hoverKey = keyAtPoint(y))
     refresh()
     tips.scrolled()
   }

@@ -501,6 +501,9 @@ Everywhere else (a desktop browser, the JavaFX desktop, a phone or a tablet) the
   on; typing lights nothing, and Enter chooses that row all the same. One put up by a key (a shortcut, Enter on a
   button) has its row lit at once. A mouse shades the row it rests on; a finger leaves none lit
   (`VirtualList.selectionShown`, `VirtualList.hoverShades`).
+- A rich list's row (`RichList`), a virtual table's (`VirtualTable`) and a data table's that opens (`DataTable.onOpen`)
+  are lit, with a rich row's ⋮ and grip, under a mouse alone: the list (the table's grid) follows the pointer over its
+  rows, so a finger's tap, on a touch laptop as on a phone, leaves no row lit, and a mouse moving brings the light back.
 
 ```scala
 val board = new Container {

@@ -1164,15 +1164,40 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
   // ---- the pointer and the keys ----
 
   // the row (-1 the header) and the column at `e`, if it is on one
-  private def at(e: PointerEvent): Option[(Int, Int)] = {
+  private def at(e: PointerEvent): Option[(Int, Int)] =
+    rowAtY(e.y).flatMap(r => r.columnAt(e.x - r.absoluteLeft).map(c => (r.index, c)))
+
+  // the row drawn at `y`, in the root's coordinates (the header's own above the body's)
+  private def rowAtY(y: Double): Option[DataRow] = {
     val top = head().absoluteTop
-    val target: Option[DataRow] =
-      if (e.y >= top && e.y < top + headHeight()) Some(head())
-      else body.children().collectFirst {
-        case r: DataRow if r.shown() && e.y >= r.absoluteTop && e.y < r.absoluteTop + r.size.height() => r
-      }
-    target.flatMap(r => r.columnAt(e.x - r.absoluteLeft).map(c => (r.index, c)))
+    if (y >= top && y < top + headHeight()) Some(head())
+    else body.children().collectFirst {
+      case r: DataRow if r.shown() && y >= r.absoluteTop && y < r.absoluteTop + r.size.height() => r
+    }
   }
+
+  /** The row a hovering pointer is on (a mouse, never a finger, which rests nowhere), by its index in `cells`, where
+    * rows open and are washed under it (`DataRow`): followed over the grid, so that no row listens for a pointer (one
+    * that did kept its wash after a finger's tap). */
+  private[table] val pointed: Var[Option[Int]] = own(Var(None))
+  // where that pointer is, so that the row under it is found again as the rows scroll under it
+  private var pointedY: Option[Double] = None
+  private var pointing = false
+  private def point(y: Option[Double]): Unit = {
+    pointedY = y
+    val now = y.flatMap(rowAtY).map(_.index).filter(_ >= 0)
+    if (now != pointed()) pointed @= now
+  }
+  private def heedPointed(): Unit = if (!pointing) {
+    pointing = true
+    grid.event.pointer.move.attach(e => point(if (e.finger) None else Some(e.y)))
+    grid.event.pointer.leave.attach(_ => point(None))
+    grid.event.pointer.down.attach(e => if (e.finger) point(None))
+    rows.offset.attach(_ => if (pointedY.nonEmpty) point(pointedY))
+  }
+  // followed once rows open
+  opening.attach(on => if (on) heedPointed())
+  if (opening()) heedPointed()
 
   private def clicked(e: PointerEvent): Unit = at(e).foreach { case (row, c) =>
     ringShown @= false

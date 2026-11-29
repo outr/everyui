@@ -51,7 +51,6 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   private[list] val live: Val[Boolean] = own(Val(look().exists(_.live)))
   /** Whether it shows the item the app has chosen (`RichList.selected`). */
   val chosen: Val[Boolean] = own(Val(item().flatMap(_.item).exists(t => owner.selected().contains(owner.keyOf(t)))))
-  private val hovered: Val[Boolean] = if (Platform.pointerSupport()) event.pointer.over else own(Val(false))
   /** The group this row heads, where it is a group's header. */
   private val group: Val[Option[RichGroup]] = own(Val(item().filter(_.item.isEmpty).flatMap(_.groupHead)))
   /** The header's section, where this row is a section's header. */

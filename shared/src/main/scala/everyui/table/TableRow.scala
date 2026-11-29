@@ -3,7 +3,6 @@ package everyui.table
 import everyui.Color
 import everyui.component.Container
 import everyui.list.{DropPosition, ListRow}
-import everyui.render.Platform
 import reactify.*
 
 /** A row of a `VirtualTable`: a cell for each column, placed along the row by the columns' widths and the table's
@@ -13,10 +12,9 @@ import reactify.*
 class TableRow[T](table: VirtualTable[T]) extends ListRow[T] {
   override private[everyui] def impliedRole: String = "row"
   private var made: Vector[(GridColumn[T], GridCell[T], Container)] = Vector.empty
-  private val hovered: Val[Boolean] = if (Platform.pointerSupport()) event.pointer.over else own(Val(false))
   private val wash = new Container {
     backgroundColor := table.hoverColor()
-    visible := hovered() && item().nonEmpty
+    visible := TableRow.this.hovered() && item().nonEmpty
   }
   wash.size.width := size.width()
   wash.size.height := size.height()

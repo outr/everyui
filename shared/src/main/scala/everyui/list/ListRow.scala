@@ -29,7 +29,7 @@ class ListRow[T] extends Container {
     * accent too (`HighlightRow`'s do). */
   val inUse: Var[Boolean] = own(Var(false))
   /** Whether a hovering pointer (a mouse, never a finger, which rests nowhere) is on it, where its list shades the row
-    * under one (`VirtualList.hoverShades`: a picker's rows, each of which a click chooses). Set by the list, which
+    * under one (`VirtualList.hoverShades`: a picker's rows, a `RichList`'s, a `VirtualTable`'s). Set by the list, which
     * follows the pointer over its rows, so a row hears no pointer of its own. */
   val hovered: Var[Boolean] = own(Var(false))
   /** Words for more than the row shows (`Decoration.tooltip`), which the list shows in a tip as the pointer or the

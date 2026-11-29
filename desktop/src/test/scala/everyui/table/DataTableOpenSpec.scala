@@ -45,8 +45,9 @@ class DataTableOpenSpec extends FxSpec {
   private def key(t: DataTable, k: Key, name: String, shift: Boolean = false): Unit =
     grid(t).event.key.down @= KeyEvent(k, name, shift = shift)
 
-  private def enter(r: DataRow): Unit =
-    r.event.pointer.enter @= PointerEvent(PointerKind.Enter, r.absoluteLeft + 2.0, r.absoluteTop + 2.0)
+  // a mouse over the row: moved over the grid, which follows it over the rows
+  private def enter(t: DataTable, r: DataRow): Unit =
+    grid(t).event.pointer.move @= PointerEvent(PointerKind.Move, r.absoluteLeft + 2.0, r.absoluteTop + 2.0)
 
   // a table whose rows open, and what it opened
   private def opening(): (DataTable, () => Vector[Int]) = {
@@ -153,9 +154,9 @@ class DataTableOpenSpec extends FxSpec {
         fx(grace.cells.map(_.semantics().role).distinct) shouldBe Vector("cell")
         fx(head(t).semantics().role) shouldBe "row"
         fx(head(t).cells.map(_.semantics().role).distinct) shouldBe Vector("columnheader")
-        fx(enter(grace))
+        fx(enter(t, grace))
         fx(grace.backgroundColor()) shouldBe Theme.controlLit()
-        fx(grace.event.pointer.leave @= PointerEvent(PointerKind.Leave, 0.0, 0.0))
+        fx(grid(t).event.pointer.leave @= PointerEvent(PointerKind.Leave, 0.0, 0.0))
         fx(grace.backgroundColor()) should not be Theme.controlLit()
       }
     }
@@ -178,7 +179,7 @@ class DataTableOpenSpec extends FxSpec {
         fx(alan.cells.map(_.semantics().role).distinct) shouldBe Vector("cell")
         val grace = fx(row(t, "Grace"))
         val rest = fx(grace.backgroundColor())
-        fx(enter(grace))
+        fx(enter(t, grace))
         fx(grace.backgroundColor()) shouldBe rest
         fx(key(t, Key.Enter, "Enter"))
         fx(t.opened()) shouldBe None

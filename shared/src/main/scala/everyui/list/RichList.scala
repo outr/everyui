@@ -375,6 +375,9 @@ class RichList[T](val sections: Var[Vector[RichSection[T]]], val keyOf: T => Str
 
   list.selection.multiple @= false
   list.clickActivates @= Some(true)
+  // the row under a mouse lit, its ⋮ and grip shown, by the list, which follows the pointer over its rows (a row listening
+  // for the pointer kept a finger's tap's light)
+  list.hoverShades @= !Platform.remoteNavigation()
   // (an item's action is reached as a header's is: Right onto it, Left back)
   list.keys = (e: KeyEvent) => keyMove(e).orElse(list.currentItem
     .filter(l => !l.empty && !e.shift && !e.ctrl && !e.meta && !e.alt).flatMap { line =>

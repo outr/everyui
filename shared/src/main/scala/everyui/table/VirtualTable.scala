@@ -34,9 +34,11 @@ import reactify.*
   * `selection.keys` holds the rows taken out since. The table cannot list those rows; `chosenCount` counts them, and
   * the app acts on its query (less those keys) on the server. `selectedItems` gives only the chosen rows that are here.
   *
-  * The row under the pointer is washed in `hoverColor`; `rowColor` gives a row a background of the app's (a state of
-  * the item), under the selection's. F2 edits the row's first cell that edits (`GridCell.edits`: a `MenuCell`'s menu).
-  * `footer` is a line of the app's under the rows ("1,902,345 results"). The whole table is mirrored right to left.
+  * The row under a hovering pointer (a mouse, never a finger, which rests nowhere) is washed in `hoverColor`, the list
+  * following the pointer over its rows (`VirtualList.hoverShades`) so that no row listens for one; `rowColor` gives a
+  * row a background of the app's (a state of the item), under the selection's. F2 edits the row's first cell that
+  * edits (`GridCell.edits`: a `MenuCell`'s menu). `footer` is a line of the app's under the rows ("1,902,345 results").
+  * The whole table is mirrored right to left.
   *
   * {{{
   *   val table = new VirtualTable[Commit](commits, _.hash, _.subject, Vector(
@@ -97,6 +99,8 @@ class VirtualTable[T](val items: Var[Vector[T]], val keyOf: T => String, val lab
   val list: VirtualList[T] = new VirtualList[T](rows, keyOf, labelOf, rowHeight, source = source)(() => new TableRow[T](this))
   // a grid to a screen reader, its rows rows
   list.semantics @= everyui.component.types.Semantics("grid")
+  // the row under a mouse washed, by the list (a row listening for the pointer kept a finger's tap's wash)
+  list.hoverShades @= !Platform.remoteNavigation()
   val header: TableHeader[T] = new TableHeader[T](this)
   // a row not come draws a grey bar in each cell itself
   list.placeholder @= None

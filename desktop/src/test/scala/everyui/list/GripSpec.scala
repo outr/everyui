@@ -61,7 +61,7 @@ class GripSpec extends FxSpec {
         fx(hasGrip(r)) shouldBe true
         fx(r.grip.visible()) shouldBe false
         fx(r.title.position.left()) shouldBe before + RichRow.gripRoom
-        fx(r.event.pointer.enter @= PointerEvent(PointerKind.Enter, r.absoluteLeft + 40.0, r.absoluteTop + 10.0))
+        fx(list.list.event.pointer.move @= PointerEvent(PointerKind.Move, r.absoluteLeft + 40.0, r.absoluteTop + 10.0))
         fx(r.grip.visible()) shouldBe true
         fx(r.grip.color()) shouldBe Theme.muted()
         fx(r.title.position.left()) shouldBe before + RichRow.gripRoom
@@ -70,7 +70,7 @@ class GripSpec extends FxSpec {
         fx(r.grip.position.top() + r.grip.size.height() / 2.0) shouldBe fx(r.size.height() / 2.0)
         // the others still rest without one
         fx(gripShows(row(list, "three"))) shouldBe false
-        fx(r.event.pointer.leave @= PointerEvent(PointerKind.Leave, 0.0, 0.0))
+        fx(list.list.event.pointer.leave @= PointerEvent(PointerKind.Leave, 0.0, 0.0))
         fx(r.grip.visible()) shouldBe false
       }
     }
@@ -97,7 +97,7 @@ class GripSpec extends FxSpec {
         fx(list.list.draggable()) shouldBe false
         val r = fx(row(list, "one"))
         fx(r.title.position.left()) shouldBe start - RichRow.gripRoom
-        fx(r.event.pointer.enter @= PointerEvent(PointerKind.Enter, r.absoluteLeft + 40.0, r.absoluteTop + 10.0))
+        fx(list.list.event.pointer.move @= PointerEvent(PointerKind.Move, r.absoluteLeft + 40.0, r.absoluteTop + 10.0))
         fx(gripShows(r)) shouldBe false
         fx(list.query @= "")
         fx(list.list.draggable()) shouldBe true
@@ -123,7 +123,7 @@ class GripSpec extends FxSpec {
         onScreen(list) {
           fx(list.reorders @= true)
           val r = fx(row(list, "two"))
-          fx(r.event.pointer.enter @= PointerEvent(PointerKind.Enter, r.absoluteLeft + 40.0, r.absoluteTop + 10.0))
+          fx(list.list.event.pointer.move @= PointerEvent(PointerKind.Move, r.absoluteLeft + 40.0, r.absoluteTop + 10.0))
           fx(gripShows(r)) shouldBe true
           val left = fx(r.grip.position.left())
           left should be > fx(r.liveBar.position.left() + r.liveBar.size.width())

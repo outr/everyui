@@ -229,10 +229,12 @@ class PagedTableSpec extends FxSpec {
         val r = fx(row(t, 2))
         val wash = fx(r.children().head)
         fx(wash.visible()) shouldBe false
-        fx(r.event.pointer.enter @= PointerEvent(PointerKind.Enter, 0, 0))
+        // a mouse over the row, which the list follows over its rows
+        fx(t.list.event.pointer.move @= PointerEvent(PointerKind.Move, r.absoluteLeft + 20.0,
+          r.absoluteTop + r.size.height() / 2.0))
         fx(wash.visible()) shouldBe true
         fx(wash.backgroundColor()) shouldBe fx(t.hoverColor())
-        fx(r.event.pointer.leave @= PointerEvent(PointerKind.Leave, 0, 0))
+        fx(t.list.event.pointer.leave @= PointerEvent(PointerKind.Leave, 0, 0))
         fx(wash.visible()) shouldBe false
       }
     }
