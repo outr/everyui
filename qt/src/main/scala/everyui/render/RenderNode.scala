@@ -137,6 +137,8 @@ class RenderNode(val sg: Long, val kind: Int) {
   def dispose(): Unit = if (!released) {
     released = true
     if (player) releaseMedia()
+    if (guest.nonEmpty) releaseEmbed()
+    Platform.embedNames.remove(sg)
     Host.forget(sg)
     Abi.eui_node_free(sg)
   }
@@ -202,14 +204,19 @@ class RenderNode(val sg: Long, val kind: Int) {
   def richSelection(): Option[everyui.rich.RichRange] = None
   def releaseWeb(): Unit = ()
 
-  // ---- an embed (everyui.component.Embed): its fallback shows ----
-  def embedId(): String = ""
-  def embedRuntime(): String = ""
-  def embedSend(message: String): Unit = ()
-  def onEmbedMessage(f: String => Unit): Unit = ()
-  def focusEmbed(on: Boolean): Unit = ()
-  def onEmbedFocus(f: Boolean => Unit): Unit = ()
-  def releaseEmbed(): Unit = ()
+  // ---- an embed (everyui.component.Embed, Nodes.embed): a web guest in a web view of its own, where the build has
+  // Qt WebEngine (`WebGuest`); else its fallback shows ----
+  private[render] var guest: Option[WebGuest] = None
+  def embedId(): String = guest.map(_.id).getOrElse("")
+  def embedRuntime(): String = guest.map(_.id).getOrElse("")
+  def embedSend(message: String): Unit = guest.foreach(_.send(message))
+  def onEmbedMessage(f: String => Unit): Unit = guest.foreach(_.hear(f))
+  def focusEmbed(on: Boolean): Unit = guest.foreach(_.focus(on))
+  def onEmbedFocus(f: Boolean => Unit): Unit = guest.foreach(_.onFocus(f))
+  def releaseEmbed(): Unit = {
+    guest.foreach(_.release())
+    guest = None
+  }
 
   /** What to hear and read this in: the first audio track in `audio`'s language, and subtitles in `text`'s, chosen as
     * the tracks are known. */

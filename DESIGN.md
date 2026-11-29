@@ -1758,6 +1758,14 @@ notification it sent (`qt/check/QtTrayCheck.scala`, over the JavaFX desktop's D-
 NeedsAttention, so `TrayIcon.attention` shows nothing of its own yet. A wheel's notch glides over six frames (40 % at
 once); a touchpad's pixels go as they come.
 
+Embeds (`everyui.component.Embed`: everyui-monaco, everyui-terminal) run their web guests in Qt WebEngine, in the
+optional `qt/web` (`qtNative(web = true)`), which only an app with embeds links, as the JavaFX desktop keeps javafx-web
+out of an app without them: a QWebEngineView fills the embed's node, its site's files are the app's own resources
+(embedded in the binary) served under the scheme `everyui-embed://`, the guest speaks to the host through the console
+and the host to it through `runJavaScript`, and a key in its view is the embed's (`Platform.keyEmbed`). The guests are
+found by name (`WebGuest`, Scala Native's reflective instantiation). `monacoQt` and `terminalQt` are the gallery and
+the demo over it.
+
 Known differences from the JavaFX desktop: positions are whole pixels (a widget's); a URL wraps after its `/` as Qt's
 line breaking allows, where JavaFX keeps it whole; a turned or scaled node is drawn so, but the pointer finds it
 where it stands unturned. A box that does not clip grows its widget to hold what of its children spills out of it (a

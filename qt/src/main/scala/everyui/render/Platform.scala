@@ -18,7 +18,10 @@ object Platform {
   /** No web view here, as on the JavaFX desktop. */
   def webViews(): Boolean = false
   def prewarmWeb(): Unit = ()
-  def embeds(): Boolean = false
+  /** Whether a web guest runs in an embed here: where the app was built with Qt WebEngine (`WebGuest`). */
+  def embeds(): Boolean = WebGuest.available
+  // each embed's name, by its node
+  private[render] val embedNames = scala.collection.mutable.LongMap.empty[String]
   def corners(): Boolean = false
   def toCorner(): Boolean = false
 
@@ -496,7 +499,8 @@ object Platform {
   def pointerEvent(): Long = Host.pointerSerial
   def pointerButton(): Int = Host.button
   def pointerFinger(): Boolean = false
-  def keyEmbed(): String = ""
+  /** The embed the key being reported is meant for, "" for none: the one whose web view has the focus. */
+  def keyEmbed(): String = embedNames.getOrElse(Host.keyNode, "")
   def commandKey(): Boolean = false
 
   def onResize(f: () => Unit): Unit = Host.onWindow(Ids.Resize, (_, _, _) => f())

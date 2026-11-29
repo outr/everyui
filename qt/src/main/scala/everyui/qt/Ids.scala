@@ -130,4 +130,7 @@ object Ids {
   final val Sound = 46
   final val Popup = 47
   final val Notice = 48
+  final val WebMessage = 49
+  final val WebFocus = 50
+  final val WebRequest = 51
 }

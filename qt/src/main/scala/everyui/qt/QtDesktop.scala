@@ -34,6 +34,7 @@ object QtDesktop {
     Host.args = args.collect { case a if a.startsWith("--") && a.contains('=') =>
       val eq = a.indexOf('='); a.substring(2, eq) -> a.substring(eq + 1) }.toMap
     Host.drawing = Thread.currentThread()
+    everyui.render.WebGuest.prepare()
     Platform.currentPath = arg("path").getOrElse("")
 
     if (Host.str(title)(t => Abi.eui_init(t, width.toInt, height.toInt, Host.dispatch)) != 0) {

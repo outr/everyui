@@ -23,6 +23,8 @@ object Host {
   var button: Int = 0
   var pointerSerial: Long = -1L
   var modifierBits: Int = 0
+  /** The node of the embed the key being reported is in, 0 for none. */
+  var keyNode: Long = 0L
   var windowFocused: Boolean = false
   var firstPaint: Double = -1.0
   /** Whether the wheel event being reported came from a touchpad, in pixels, rather than a wheel's notches. */
@@ -155,6 +157,7 @@ object Host {
         frameWanted = Vector.empty
         due.foreach(f => guard("frame")(f()))
       case Ids.KeyDown | Ids.KeyUp =>
+        keyNode = node
         modifierBits = a.toInt
         val name = words
         val pressed = event == Ids.KeyDown
@@ -163,7 +166,7 @@ object Host {
       case Ids.PasteFiles =>
         val paths = words.split('\n').toList.filter(_.nonEmpty)
         pastedFiles.get(node).foreach(f => guard("paste")(if (f(paths)) handled = 1))
-      case Ids.Pinch | Ids.Drop | Ids.Popup =>
+      case Ids.Pinch | Ids.Drop | Ids.Popup | Ids.WebMessage | Ids.WebFocus =>
         val said = words
         numbered.get(node).flatMap(_.get(event)).foreach(_.foreach(f => guard("event")(f(a, b, said))))
         handled = 1
@@ -175,7 +178,7 @@ object Host {
         val paths = words.split('\n').toList.filter(_.nonEmpty)
         dialogs.remove(a.toLong).foreach(f => guard("dialog")(f(paths)))
       case Ids.Close if a == 0.0 => guard("close")(if (closeAsked()) handled = 1)
-      case Ids.WindowFocus | Ids.FirstPaint | Ids.Close | Ids.Resize | Ids.Tray | Ids.Dialog | Ids.Presence | Ids.Scheme | Ids.Sound | Ids.Notice =>
+      case Ids.WindowFocus | Ids.FirstPaint | Ids.Close | Ids.Resize | Ids.Tray | Ids.Dialog | Ids.Presence | Ids.Scheme | Ids.Sound | Ids.Notice | Ids.WebRequest =>
         if (event == Ids.WindowFocus) windowFocused = a != 0.0
         if (event == Ids.FirstPaint) firstPaint = a
         if (event == Ids.Resize) {

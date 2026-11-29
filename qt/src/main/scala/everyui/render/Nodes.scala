@@ -8,7 +8,14 @@ object Nodes {
   def form(kind: String): RenderNode = container()
   /** No web view here, as on the JavaFX desktop: a box. */
   def web(bridge: String): RenderNode = container()
-  def embed(name: String, site: everyui.component.EmbedSite): RenderNode = container()
+  /** An embed's box (everyui.component.Embed): a box, holding for a `site` a web view that runs it (WebGuest) where
+    * the build has one, the keys the guest's while the focus is in it (`Platform.keyEmbed`). */
+  def embed(name: String, site: everyui.component.EmbedSite): RenderNode = {
+    val node = container()
+    Platform.embedNames(node.sg) = name
+    if (site != null) node.guest = WebGuest.make(node, name, site)
+    node
+  }
 
   /** The window's content. */
   def root(): RenderNode = {

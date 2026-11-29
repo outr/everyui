@@ -6329,6 +6329,9 @@ The launch takes the desktop's options (`--size=`, `--freeze=`, `--screenshot=`,
 shot:out.png;quit`. Settings are a file under `XDG_CONFIG_HOME/<app>`, and the store and downloads under
 `XDG_DATA_HOME/<app>`.
 
+Embeds (everyui-monaco, everyui-terminal) need the optional `qt/web`, over Qt WebEngine: `sbt monacoQt/nativeLink` and
+`terminalQt/nativeLink` build the gallery and the demo with it.
+
 ### Android
 
 The backend is plain JVM bytecode compiled against android.jar, published as a jar rather than an Android archive (it

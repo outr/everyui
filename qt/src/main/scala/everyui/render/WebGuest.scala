@@ -1,0 +1,40 @@
+package everyui.render
+
+import everyui.component.EmbedSite
+
+import scala.scalanative.reflect.Reflect
+
+/** A web guest running in an embed's node (Nodes.embed): the host's end of its channel.
+  *
+  * Qt WebEngine is a large library (Chromium) not every app wants, so the guests (`QtWebGuests`, in the optional
+  * `qt/web`, which links it) are compiled only into a build that adds them, and found here by name, as the JavaFX
+  * desktop finds its own. Without them `Platform.embeds()` is false and an embed shows its fallback. */
+trait WebGuest {
+  /** The id of the element the guest draws into, which is also its runtime: each embed is a web view of its own. */
+  def id: String
+  def send(message: String): Unit
+  def hear(f: String => Unit): Unit
+  def focus(on: Boolean): Unit
+  def onFocus(f: Boolean => Unit): Unit
+  def release(): Unit
+}
+
+/** What makes guests, where the build has it: prepared before the window is made, then a guest for each embed. */
+trait WebGuests {
+  def prepare(): Unit
+  def make(node: RenderNode, name: String, site: EmbedSite): WebGuest
+}
+
+object WebGuest {
+  private lazy val maker: Option[WebGuests] =
+    Reflect.lookupInstantiatableClass("everyui.render.QtWebGuests").map(_.newInstance().asInstanceOf[WebGuests])
+
+  /** Whether this build can run a web guest. */
+  def available: Boolean = maker.nonEmpty
+
+  /** Before the window: what the web engine must have first (its scheme, shared contexts). */
+  def prepare(): Unit = maker.foreach(_.prepare())
+
+  /** A guest running `site` in `node`, if this build can run one. */
+  def make(node: RenderNode, name: String, site: EmbedSite): Option[WebGuest] = maker.map(_.make(node, name, site))
+}

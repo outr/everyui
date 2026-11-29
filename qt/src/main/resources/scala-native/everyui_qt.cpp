@@ -1072,7 +1072,11 @@ public:
         auto *k = static_cast<QKeyEvent *>(e);
         if (!ours(w) || seen(k)) return false;
         QString name = webKey(k);
-        return emitEvent(0, e->type() == QEvent::KeyPress ? EUI_KEY_DOWN : EUI_KEY_UP, modifierBits(k->modifiers(), k->isAutoRepeat()), 0, &name);
+        // a key in an embed's web view is told with the embed's node (Platform.keyEmbed)
+        uint64_t embed = 0;
+        for (QWidget *p = w; p && !embed; p = p->parentWidget())
+          if (p->property("euiEmbed").isValid()) embed = idOf(p->parentWidget());
+        return emitEvent(embed, e->type() == QEvent::KeyPress ? EUI_KEY_DOWN : EUI_KEY_UP, modifierBits(k->modifiers(), k->isAutoRepeat()), 0, &name);
       }
       case QEvent::MouseButtonPress:
       case QEvent::MouseButtonDblClick:

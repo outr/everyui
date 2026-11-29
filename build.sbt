@@ -600,11 +600,57 @@ lazy val qtFabricVersion = "1.30.6"
 /** What the C++ is compiled and linked with: Qt's modules, by pkg-config's flags for them (none where pkg-config has no
   * Qt, so the build still loads on a machine without it). */
 lazy val qtModules = Seq("Qt6Widgets", "Qt6DBus", "Qt6Multimedia", "Qt6Svg")
-def qtFlags(what: String): Seq[String] = {
+def qtFlags(what: String, more: Seq[String] = Nil): Seq[String] = {
   import scala.sys.process.*
-  scala.util.Try(Process(Seq("pkg-config", what) ++ qtModules).!!.trim.split("\\s+").toSeq.filter(_.nonEmpty)).getOrElse(Nil)
+  scala.util.Try(Process(Seq("pkg-config", what) ++ qtModules ++ more).!!.trim.split("\\s+").toSeq.filter(_.nonEmpty)).getOrElse(Nil)
 }
 @transient val qtSmoke = taskKey[Unit]("Link the Qt backend's example and walk its demos headless, a screenshot of each in qt/out-smoke")
+
+/** The Qt backend's sources, its C++ and what it links, for a project over it: the example (`qt`, whose own they are),
+  * or an app of this build's (the Monaco and terminal galleries); `web` adds Qt WebEngine for web guests in embeds
+  * (qt/web), which an app without embeds does not link. */
+def qtNative(web: Boolean, own: Boolean): Seq[Setting[?]] = {
+  val root = file("qt").getAbsoluteFile
+  val webModules = if (web) Seq("Qt6WebEngineWidgets") else Nil
+  Seq(
+    libraryDependencies ++= Seq(
+      "com.outr" %% "reactify" % reactifyVersion,
+      "com.outr" %% "spice-client-curl" % qtSpiceVersion,
+      "org.typelevel" %% "fabric-io" % qtFabricVersion,
+      "io.github.cquiroz" %% "scala-java-time" % "2.11.0",
+      // built on Scala Native 0.5.10: its test interface is the plugin's own 0.5.13 here, which keeps 0.5.10's
+      ("org.scalatest" %% "scalatest" % "3.2.20" % Test).exclude("org.scala-native", "test-interface_native0.5_3")
+    ),
+    // the two classes QtDBus needs moc for (slots the portal's answer and the notifications' are delivered to), run
+    // through Qt's own moc into the C++ Scala Native compiles
+    Compile / resourceGenerators += Def.task {
+      import scala.sys.process.*
+      val header = root / "src" / "main" / "resources" / "scala-native" / "everyui_qt_portal.h"
+      val out = (Compile / resourceManaged).value / "scala-native" / "moc_everyui_qt_portal.cpp"
+      val moc = scala.util.Try(Process(Seq("pkg-config", "--variable=libexecdir", "Qt6Core")).!!.trim + "/moc").getOrElse("moc")
+      if (!out.exists || out.lastModified < header.lastModified) {
+        IO.createDirectory(out.getParentFile)
+        if (Process(Seq(moc, header.getAbsolutePath, "-o", out.getAbsolutePath, "-f", header.getName)).! != 0)
+          sys.error("moc failed on " + header)
+      }
+      Seq(out)
+    }.taskValue,
+    nativeConfig ~= { c =>
+      val embedded = if (web) c.withEmbedResources(true).withResourceIncludePatterns(Seq("**")) else c
+      embedded.withCompileOptions(c.compileOptions ++ qtFlags("--cflags", webModules))
+        .withCppOptions(c.cppOptions ++ Seq("-std=c++20", "-fPIC"))
+        .withLinkingOptions(c.linkingOptions ++ qtFlags("--libs", webModules) :+ "-lstdc++")
+        .withBaseName("everyui-qt")
+    }
+  ) ++ (if (own) Nil else Seq(
+    Compile / unmanagedSourceDirectories ++= Seq(sharedSources, networkSources, networkBackend("qt"),
+      networkBackend("files"), networkBackend("spice"), networkBackend("fabric"), root / "src" / "main" / "scala"),
+    Compile / unmanagedResourceDirectories += root / "src" / "main" / "resources"
+  )) ++ (if (!web) Nil else Seq(
+    Compile / unmanagedSourceDirectories += root / "web" / "src" / "main" / "scala",
+    Compile / unmanagedResourceDirectories += root / "web" / "src" / "main" / "resources"
+  ))
+}
 
 lazy val qt = (project in file("qt"))
   .enablePlugins(ScalaNativePlugin)
@@ -615,14 +661,6 @@ lazy val qt = (project in file("qt"))
     Compile / unmanagedSourceDirectories += (file("app") / "qt" / "src" / "main" / "scala").getAbsoluteFile,   // the example's launcher
     // and the desktop example's tray demo (`--demo=tray`), the same over this backend's everyui.tray
     Compile / unmanagedSources += (file("app") / "desktop" / "src" / "main" / "scala" / "everyui" / "desktop" / "TrayDemo.scala").getAbsoluteFile,
-    libraryDependencies ++= Seq(
-      "com.outr" %% "reactify" % reactifyVersion,
-      "com.outr" %% "spice-client-curl" % qtSpiceVersion,
-      "org.typelevel" %% "fabric-io" % qtFabricVersion,
-      "io.github.cquiroz" %% "scala-java-time" % "2.11.0",
-      // built on Scala Native 0.5.10: its test interface is the plugin's own 0.5.13 here, which keeps 0.5.10's
-      ("org.scalatest" %% "scalatest" % "3.2.20" % Test).exclude("org.scala-native", "test-interface_native0.5_3")
-    ),
     Compile / mainClass := Some("everyui.qt.QtApp"),
     // shared specs of plain Scala, run on Scala Native as well, beside the backend's own (QtLayerSpec)
     Test / unmanagedSources ++= Seq("app/PathHistorySpec.scala", "app/PresenceSpec.scala", "app/BusySpec.scala",
@@ -655,27 +693,8 @@ lazy val qt = (project in file("qt"))
       }
       if (failed.nonEmpty) sys.error("the Qt smoke walk failed: " + failed.mkString(", "))
     },
-    // the one class QtDBus needs moc for (a slot the portal's answer is delivered to), run through Qt's own moc into the
-    // C++ Scala Native compiles
-    Compile / resourceGenerators += Def.task {
-      import scala.sys.process.*
-      val header = (Compile / resourceDirectory).value / "scala-native" / "everyui_qt_portal.h"
-      val out = (Compile / resourceManaged).value / "scala-native" / "moc_everyui_qt_portal.cpp"
-      val moc = scala.util.Try(Process(Seq("pkg-config", "--variable=libexecdir", "Qt6Core")).!!.trim + "/moc").getOrElse("moc")
-      if (!out.exists || out.lastModified < header.lastModified) {
-        IO.createDirectory(out.getParentFile)
-        if (Process(Seq(moc, header.getAbsolutePath, "-o", out.getAbsolutePath, "-f", header.getName)).! != 0)
-          sys.error("moc failed on " + header)
-      }
-      Seq(out)
-    }.taskValue,
-    nativeConfig ~= { c =>
-      c.withCompileOptions(c.compileOptions ++ qtFlags("--cflags"))
-        .withCppOptions(c.cppOptions ++ Seq("-std=c++20", "-fPIC"))
-        .withLinkingOptions(c.linkingOptions ++ qtFlags("--libs") :+ "-lstdc++")
-        .withBaseName("everyui-qt")
-    }
   )
+  .settings(qtNative(web = false, own = true))
 
 // --- android: the Android Views backend --------------------------------------
 // Native Views (TextView, ImageView, a ViewGroup that positions absolutely) for
@@ -1385,3 +1404,29 @@ lazy val terminalAndroidPublished = (project in file("published/terminal-android
   .settings(name := "everyui-terminal-android",
     description := "A terminal (xterm.js) as an EveryUI component, over everyui-android's web view")
   .settings(embedAndroid(terminalSources, terminalResources))
+
+// --- the Monaco gallery and the terminal demo on the Qt backend: their guests in Qt WebEngine (qt/web) -----------------
+//   sbt monacoQt/nativeLink terminalQt/nativeLink     (run under xvfb-run; `--shot=out.png` saves a frame)
+lazy val monacoQt = (project in file("monaco/qt"))
+  .enablePlugins(ScalaNativePlugin)
+  .settings(
+    name := "everyui-monaco-qt-gallery",
+    publish / skip := true,
+    Compile / unmanagedSourceDirectories ++= Seq(monacoSources, monacoGallerySources,
+      (file("monaco") / "gallery" / "qt" / "src" / "main" / "scala").getAbsoluteFile),
+    Compile / resourceGenerators += monacoResources.taskValue,
+    Compile / mainClass := Some("everyui.monaco.gallery.GalleryQt")
+  )
+  .settings(qtNative(web = true, own = false))
+
+lazy val terminalQt = (project in file("terminal/qt"))
+  .enablePlugins(ScalaNativePlugin)
+  .settings(
+    name := "everyui-terminal-qt-demo",
+    publish / skip := true,
+    Compile / unmanagedSourceDirectories ++= Seq(terminalSources, terminalDemoSources,
+      (file("terminal") / "demo" / "qt" / "src" / "main" / "scala").getAbsoluteFile),
+    Compile / resourceGenerators += terminalResources.taskValue,
+    Compile / mainClass := Some("everyui.terminal.demo.TerminalDemoQt")
+  )
+  .settings(qtNative(web = true, own = false))

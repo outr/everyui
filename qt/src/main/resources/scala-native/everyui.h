@@ -53,7 +53,8 @@ enum eui_event {
   EUI_KEY_DOWN = 20, EUI_KEY_UP,
   EUI_TIMER = 30, EUI_FRAME, EUI_RESIZE, EUI_WINDOW_FOCUS, EUI_CLOSE, EUI_FIRST_PAINT, EUI_TRAY, EUI_DIALOG,
   EUI_PRESENCE, EUI_SCHEME,
-  EUI_LINK = 40, EUI_MEDIA, EUI_PASTE, EUI_PASTE_FILES, EUI_PINCH, EUI_DROP, EUI_SOUND, EUI_POPUP, EUI_NOTICE
+  EUI_LINK = 40, EUI_MEDIA, EUI_PASTE, EUI_PASTE_FILES, EUI_PINCH, EUI_DROP, EUI_SOUND, EUI_POPUP, EUI_NOTICE,
+  EUI_WEB_MESSAGE, EUI_WEB_FOCUS, EUI_WEB_REQUEST
 };
 
 // the window and its loop
@@ -154,6 +155,15 @@ uint64_t eui_audio_out(int32_t rate);
 void eui_audio_write(uint64_t output, const int16_t *samples, int32_t frames, double volume);
 void eui_audio_flush(uint64_t output);
 void eui_audio_close(uint64_t output);
+
+// web guests in embeds (the optional qtWeb module: everyui_qt_web.cpp, Qt WebEngine): the scheme registered before
+// eui_init, a guest in a node, words to it, its focus, let go; its files answered as EUI_WEB_REQUEST asks (a the job)
+void eui_web_prepare(void);
+void eui_web_embed(uint64_t node, const char *url, const char *name);
+void eui_web_run(uint64_t node, const char *script);
+void eui_web_focus(uint64_t node, int32_t on);
+void eui_web_release(uint64_t node);
+void eui_web_reply(uint64_t job, const uint8_t *bytes, size_t length, const char *mime);
 
 // test and measure hooks: input to this window's own nodes, never to the system
 int32_t eui_screenshot(const char *path);
