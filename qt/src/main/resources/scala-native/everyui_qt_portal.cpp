@@ -238,3 +238,147 @@ void eui_keep_awake(int32_t on) {
 }
 
 }  // extern "C"
+
+// ---- where the device is: the portal's Location (a session the person allows), else GeoClue -----------------------
+
+void eui::LocationListener::located(const QDBusObjectPath &, const QVariantMap &location) { if (fix) fix(location); }
+void eui::LocationListener::updated(const QDBusObjectPath &, const QDBusObjectPath &now) { if (moved) moved(now.path()); }
+
+namespace eui {
+namespace {
+
+const char *GeoClue = "org.freedesktop.GeoClue2";
+
+// a watch: its portal session or GeoClue client, and what hears it
+struct Watch {
+  QString session, client;
+  LocationListener *listener = nullptr;
+};
+QHash<uint64_t, Watch> watches;
+
+void tellFix(uint64_t token, double lat, double lon, double accuracy, double altitude, double speed, double heading, double ms) {
+  QString fix = QString("%1 %2 %3 %4 %5 %6 %7").arg(lat, 0, 'f', 8).arg(lon, 0, 'f', 8).arg(accuracy).arg(altitude)
+                    .arg(speed).arg(heading).arg(ms, 0, 'f', 0);
+  emitEvent(0, EUI_LOCATION, double(token), 0, &fix);
+}
+void tellWhy(uint64_t token, const QString &why) { emitEvent(0, EUI_LOCATION, double(token), 1, &why); }
+
+bool hasSystemService(const char *name) {
+  QDBusConnectionInterface *bus = QDBusConnection::systemBus().interface();
+  return bus && (bus->isServiceRegistered(name) || bus->activatableServiceNames().value().contains(name));
+}
+
+// GeoClue's client on the system bus: its desktop id told, its threshold and accuracy, started; each new Location read
+void geoclue(uint64_t token, bool precise, double distance) {
+  QDBusConnection bus = QDBusConnection::systemBus();
+  QDBusMessage got = bus.call(QDBusMessage::createMethodCall(GeoClue, "/org/freedesktop/GeoClue2/Manager",
+                                                             "org.freedesktop.GeoClue2.Manager", "GetClient"), QDBus::Block, 3000);
+  if (got.type() != QDBusMessage::ReplyMessage || got.arguments().isEmpty()) return tellWhy(token, "unavailable");
+  QString client = got.arguments().first().value<QDBusObjectPath>().path();
+  auto set = [&](const char *name, const QVariant &v) {
+    QDBusMessage m = QDBusMessage::createMethodCall(GeoClue, client, "org.freedesktop.DBus.Properties", "Set");
+    m << QString("org.freedesktop.GeoClue2.Client") << QString(name) << QVariant::fromValue(QDBusVariant(v));
+    bus.call(m, QDBus::Block, 3000);
+  };
+  set("DesktopId", QApplication::desktopFileName().isEmpty() ? QApplication::applicationName() : QApplication::desktopFileName());
+  set("DistanceThreshold", uint(std::max(0.0, distance)));
+  set("RequestedAccuracyLevel", uint(precise ? 8 : 4));   // exact, else street
+  auto *l = new LocationListener;
+  l->moved = [token](const QString &at) {
+    QDBusConnection system = QDBusConnection::systemBus();
+    auto get = [&](const char *name) {
+      QDBusMessage m = QDBusMessage::createMethodCall(GeoClue, at, "org.freedesktop.DBus.Properties", "Get");
+      m << QString("org.freedesktop.GeoClue2.Location") << QString(name);
+      QDBusMessage r = system.call(m, QDBus::Block, 3000);
+      return r.arguments().isEmpty() ? QVariant() : r.arguments().first().value<QDBusVariant>().variant();
+    };
+    QDBusArgument stamp = get("Timestamp").value<QDBusArgument>();
+    quint64 s = 0, us = 0;
+    if (stamp.currentType() == QDBusArgument::StructureType) {
+      stamp.beginStructure();
+      stamp >> s >> us;
+      stamp.endStructure();
+    }
+    tellFix(token, get("Latitude").toDouble(), get("Longitude").toDouble(), get("Accuracy").toDouble(),
+            get("Altitude").toDouble(), get("Speed").toDouble(), get("Heading").toDouble(), double(s) * 1000.0 + us / 1000.0);
+  };
+  bus.connect(GeoClue, client, "org.freedesktop.GeoClue2.Client", "LocationUpdated", l, SLOT(updated(QDBusObjectPath,QDBusObjectPath)));
+  watches[token] = {QString(), client, l};
+  QDBusMessage started = bus.call(QDBusMessage::createMethodCall(GeoClue, client, "org.freedesktop.GeoClue2.Client", "Start"), QDBus::Block, 3000);
+  if (started.type() == QDBusMessage::ErrorMessage) tellWhy(token, "denied");
+}
+
+}  // namespace
+}  // namespace eui
+
+extern "C" {
+
+// whether the device can be located at all: the portal's Location, else GeoClue
+int32_t eui_location_supported() {
+  QDBusMessage m = QDBusMessage::createMethodCall(Service, Path, "org.freedesktop.DBus.Properties", "Get");
+  m << QString("org.freedesktop.portal.Location") << QString("version");
+  if (portal() && QDBusConnection::sessionBus().call(m, QDBus::Block, 2000).type() == QDBusMessage::ReplyMessage) return 1;
+  return hasSystemService(GeoClue) ? 2 : 0;
+}
+
+// where the device is, told as it moves (EUI_LOCATION: a the token, text "lat lon accuracy altitude speed heading ms";
+// b 1 with "denied" or "unavailable" where none comes), `distance` metres apart at least: the portal's session, which the
+// person is asked to allow as it starts, else GeoClue's client. Asked only here: nothing asks for it otherwise.
+void eui_location_start(uint64_t token, int32_t precise, double distance) {
+  if (watches.contains(token)) return;
+  if (!portal() || eui_location_supported() != 1) {
+    if (hasSystemService(GeoClue)) geoclue(token, precise, distance);
+    else tellWhy(token, "unsupported");
+    return;
+  }
+  QDBusConnection bus = QDBusConnection::sessionBus();
+  QString sessionToken = "everyui" + QUuid::createUuid().toString(QUuid::Id128);
+  QVariantMap options{{"session_handle_token", sessionToken}, {"distance-threshold", uint(std::max(0.0, distance))},
+                      {"accuracy", uint(precise ? 5 : 3)}};   // exact, else neighbourhood
+  QDBusMessage create = QDBusMessage::createMethodCall(Service, Path, "org.freedesktop.portal.Location", "CreateSession");
+  create << options;
+  QDBusMessage made = bus.call(create, QDBus::Block, 3000);
+  if (made.type() != QDBusMessage::ReplyMessage || made.arguments().isEmpty()) return tellWhy(token, "unavailable");
+  QString session = made.arguments().first().value<QDBusObjectPath>().path();
+  auto *l = new LocationListener;
+  l->fix = [token](const QVariantMap &at) {
+    QVariant stamp = at.value("Timestamp");
+    double ms = QDateTime::currentMSecsSinceEpoch();
+    if (stamp.canConvert<QDBusArgument>()) {
+      const QDBusArgument a = stamp.value<QDBusArgument>();
+      quint64 s = 0, us = 0;
+      a.beginStructure();
+      a >> s >> us;
+      a.endStructure();
+      ms = double(s) * 1000.0 + us / 1000.0;
+    }
+    tellFix(token, at.value("Latitude").toDouble(), at.value("Longitude").toDouble(), at.value("Accuracy").toDouble(),
+            at.value("Altitude", -1.7976931348623157e308).toDouble(), at.value("Speed", -1).toDouble(),
+            at.value("Heading", -1).toDouble(), ms);
+  };
+  bus.connect(Service, Path, "org.freedesktop.portal.Location", "LocationUpdated", l,
+              SLOT(located(QDBusObjectPath,QVariantMap)));
+  watches[token] = {session, QString(), l};
+  QString handle = "everyui" + QUuid::createUuid().toString(QUuid::Id128);
+  PortalRequest *r = request(handle, [token](uint code, const QVariantMap &) {
+    if (code != 0) tellWhy(token, "denied");
+  });
+  QDBusMessage start = QDBusMessage::createMethodCall(Service, Path, "org.freedesktop.portal.Location", "Start");
+  start << QDBusObjectPath(session) << QString() << QVariantMap{{"handle_token", handle}};
+  QDBusMessage started = bus.call(start, QDBus::Block, 3000);
+  if (started.type() == QDBusMessage::ErrorMessage) {
+    r->deleteLater();
+    tellWhy(token, "denied");
+  }
+}
+
+void eui_location_stop(uint64_t token) {
+  Watch w = watches.take(token);
+  if (!w.session.isEmpty())
+    QDBusConnection::sessionBus().asyncCall(QDBusMessage::createMethodCall(Service, w.session, "org.freedesktop.portal.Session", "Close"));
+  if (!w.client.isEmpty())
+    QDBusConnection::systemBus().asyncCall(QDBusMessage::createMethodCall(GeoClue, w.client, "org.freedesktop.GeoClue2.Client", "Stop"));
+  if (w.listener) w.listener->deleteLater();
+}
+
+}  // extern "C"

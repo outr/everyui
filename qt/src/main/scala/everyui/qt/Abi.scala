@@ -51,6 +51,9 @@ import scala.scalanative.unsafe.*
   def eui_clipboard_get(): CString = extern
   def eui_open_url(url: CString): CInt = extern
   def eui_keep_awake(on: CInt): Unit = extern
+  def eui_location_supported(): CInt = extern
+  def eui_location_start(token: Long, precise: CInt, distance: CDouble): Unit = extern
+  def eui_location_stop(token: Long): Unit = extern
   def eui_file_dialog(token: Long, mode: CInt, title: CString, name: CString, filters: CString): CInt = extern
   def eui_file_dialog_close(token: Long): Unit = extern
   def eui_keep_running(on: CInt): Unit = extern
@@ -83,4 +86,6 @@ import scala.scalanative.unsafe.*
   def eui_test_click(node: Long): CInt = extern
   def eui_test_type(node: Long, text: CString): CInt = extern
   def eui_test_point(x: CDouble, y: CDouble): CInt = extern
+  def eui_test_wheel(x: CDouble, y: CDouble, dy: CDouble): CInt = extern
+  def eui_test_pump(ms: CDouble): Unit = extern
 }

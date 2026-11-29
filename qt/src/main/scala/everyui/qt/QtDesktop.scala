@@ -59,6 +59,13 @@ object QtDesktop {
       true
     }
     if (arg("headless").contains("1")) Abi.eui_window(0, 0, 0)
+    // `--measure=1`: how long after the process began the window was first drawn
+    if (arg("measure").contains("1")) Host.onWindow(Ids.FirstPaint, (_, _, _) => {
+      def read(p: String) = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(p)), "UTF-8")
+      val began = read("/proc/self/stat").split(')').last.trim.split(" ")(19).toDouble / 100.0
+      val now = read("/proc/uptime").split(" ")(0).toDouble
+      Platform.log("[measure] first paint " + math.round((now - began) * 1000.0) + " ms after the process began")
+    })
 
     run()
     arg("walk").foreach(QtWalk.start)

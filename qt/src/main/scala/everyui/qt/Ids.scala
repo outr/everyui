@@ -132,4 +132,5 @@ object Ids {
   final val WebMessage = 49
   final val WebFocus = 50
   final val WebRequest = 51
+  final val Location = 52
 }

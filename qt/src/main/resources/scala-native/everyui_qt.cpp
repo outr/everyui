@@ -2308,11 +2308,43 @@ int32_t eui_test_point(double x, double y) {
   QPointF global = r->widget->mapToGlobal(QPointF(x, y));
   QMouseEvent down(QEvent::MouseButtonPress, local, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
   QMouseEvent up(QEvent::MouseButtonRelease, local, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+  static ulong stamp = 0;
+  down.setTimestamp(++stamp);
+  up.setTimestamp(++stamp);
   // handed to the layer's own hearing of input directly: the application's filters run only on the thread Qt takes
   // for its main one, which a spec runner's is not
   input->eventFilter(at, &down);
   input->eventFilter(at, &up);
   return 1;
+}
+
+}  // extern "C"
+
+extern "C" {
+
+// a touchpad's scroll of `dy` pixels at the root's point `x`, `y`, as `eui_test_point` presses (in this window only)
+int32_t eui_test_wheel(double x, double y, double dy) {
+  Node *r = node(root);
+  if (!r) return 0;
+  QWidget *at = r->widget->childAt(QPoint(int(x), int(y)));
+  if (!at) at = r->widget;
+  QPointF local = at->mapFrom(r->widget, QPointF(x, y));
+  QWheelEvent e(local, r->widget->mapToGlobal(QPointF(x, y)), QPoint(0, int(-dy)), QPoint(0, int(-dy * 3)), Qt::NoButton,
+                Qt::NoModifier, Qt::ScrollUpdate, false);
+  static ulong stamp = 0;
+  e.setTimestamp(++stamp);   // each one new to the layer's hearing, which skips an event offered twice
+  return input->eventFilter(at, &e) ? 1 : 0;
+}
+
+}  // extern "C"
+
+extern "C" {
+
+// the layer's events handled for `ms` milliseconds, for a spec with no loop running (D-Bus signals, timers)
+void eui_test_pump(double ms) {
+  QElapsedTimer t;
+  t.start();
+  while (t.elapsed() < qint64(ms)) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
 }
 
 }  // extern "C"

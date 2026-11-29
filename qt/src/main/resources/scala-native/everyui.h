@@ -54,7 +54,7 @@ enum eui_event {
   EUI_TIMER = 30, EUI_FRAME, EUI_RESIZE, EUI_WINDOW_FOCUS, EUI_CLOSE, EUI_FIRST_PAINT, EUI_RESERVED_36, EUI_DIALOG,
   EUI_PRESENCE, EUI_SCHEME,
   EUI_LINK = 40, EUI_MEDIA, EUI_PASTE, EUI_PASTE_FILES, EUI_PINCH, EUI_DROP, EUI_SOUND, EUI_POPUP, EUI_RESERVED_48,
-  EUI_WEB_MESSAGE, EUI_WEB_FOCUS, EUI_WEB_REQUEST
+  EUI_WEB_MESSAGE, EUI_WEB_FOCUS, EUI_WEB_REQUEST, EUI_LOCATION
 };
 
 // the window and its loop
@@ -157,6 +157,11 @@ void eui_web_focus(uint64_t node, int32_t on);
 void eui_web_release(uint64_t node);
 void eui_web_reply(uint64_t job, const uint8_t *bytes, size_t length, const char *mime);
 
+// where the device is: 1 the portal, 2 GeoClue, 0 none; a watch started (the only call that asks the person), stopped
+int32_t eui_location_supported(void);
+void eui_location_start(uint64_t token, int32_t precise, double distance);
+void eui_location_stop(uint64_t token);
+
 // test and measure hooks: input to this window's own nodes, never to the system
 int32_t eui_screenshot(const char *path);
 void eui_frames_record(int32_t on);
@@ -167,6 +172,8 @@ int32_t eui_test_key(const char *name, int32_t pressed);
 int32_t eui_test_click(uint64_t node);
 int32_t eui_test_type(uint64_t node, const char *text);
 int32_t eui_test_point(double x, double y);
+int32_t eui_test_wheel(double x, double y, double dy);
+void eui_test_pump(double ms);
 
 #ifdef __cplusplus
 }

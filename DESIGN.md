@@ -1770,6 +1770,13 @@ and the host to it through `runJavaScript`, and a key in its view is the embed's
 found by name (`WebGuest`, Scala Native's reflective instantiation). `monacoQt` and `terminalQt` are the gallery and
 the demo over it.
 
+Where the device is (`everyui.location`) comes from the desktop portal's Location, a session the person allows as it
+starts, else GeoClue's client on the system bus. It is opt-in: nothing asks by itself, and declaring a use of it asks
+nothing; only `permit`, `current` and `watch`, which the app calls, start a session (`eui_location_start`), and the
+permission is NotAsked until one has this run. No background location and no visits, as on the JavaFX desktop.
+LocationSpec checks it against a fake portal on a D-Bus of its own: nothing asked until the app asks, a fix heard, a
+refusal heard as one. GeoClue's path is not checked here (it is the system bus's).
+
 Positions are fractional, as the program gives them: each widget stands on the whole pixel at or before its place
 in the window (its parent's fraction carried down), and the painter draws the rest of it (`Node.ax`, `ownF`); a line's
 baseline is where the face puts it in the line (`EUI_BASELINE`), as every backend places a line. A box that does not clip grows its
@@ -1778,6 +1785,27 @@ through that grown part to what is under it. A turned or scaled node is found by
 finds widgets unturned, so while any node is turned the layer looks again through each one's transform (`drawnAt`).
 Words are held together after a `/` followed by more (a URL, a path), as JavaFX holds them where Unicode's line
 breaking would break: a word joiner laid there, drawn as nothing (`keepWhole`).
+
+### Measured (release link, 2026-11-28)
+
+`releaseFast` with thin LTO, the example's richlist demo (5000 conversations) at 1280x800, five runs each headless
+(`--measure=1 --walk=…`: `memory`, `frames:on`, `wheel:40:400:150:400`, `frames:log`), medians; the machine loaded by
+other work throughout. The spike's numbers are its own small demo's (text, buttons, fields and a list of 1000 rows),
+so the backend here runs far more (the whole example, Spice, the network module).
+
+| | Qt, Xvfb (xcb) | Qt, offscreen | the spike's Qt (xcb) |
+|---|---|---|---|
+| first paint after the process began | 150 ms (150–160) | 120 ms (120–130) | 269 ms |
+| RSS / PSS idle 10 s | 148 / 122 MB | 121 / 105 MB | 90 / 41 MB |
+| RSS / PSS after 400 frames of scrolling | 255 / 229 MB | 229 / 213 MB | 132 / 87 MB |
+| CPU idle, 10 s to 40 s | 0–10 ms (≤ 0.03 %) | 0–10 ms | — |
+| scroll frame interval median / p99 | 16.68 / 17.54 ms | 16.68 / 17.50 ms | — / 17.84 ms |
+| frames over 25 ms (of 399) | 0 | 0 | 3 |
+| the app's work a scroll frame, median / p95 | 0.50 / 1.12 ms | 0.45 / 1.07 ms | 1.11 / 2.26 ms |
+| binary | 60.4 MB (53.3 stripped, 14.5 gzipped) | | 11.6 MB |
+
+The memory scrolling adds (about 108 MB over 5000 rows) is the next thing to look into: rows taken apart are freed
+(`Component.dispose`), so it is what the layer or Qt keeps (laid-out text, pictures) rather than nodes.
 
 ## IMMEDIATE NEXT STEP
 
