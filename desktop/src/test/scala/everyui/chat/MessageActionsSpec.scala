@@ -96,6 +96,9 @@ class MessageActionsSpec extends FxSpec {
   // (on the FX thread)
   private def labels(): List[String] = menu().map(_.rows.map(_.item.label)).getOrElse(Nil)
   private def choose(label: String): Unit = fx(menu().get.rows.find(_.item.label == label).get.chosen @= (()))
+  // which of the open menu's rows are lit as the focus is (on the FX thread)
+  private def lit(): List[Boolean] =
+    menu().map(_.rows.map(_.backgroundColor() == everyui.menu.MenuRow.fill(focused = true, active = false))).getOrElse(Nil)
 
   private def bar(t: Transcript): MessageActions = t.actions.get
   private def shows(t: Transcript, key: String): Boolean =
@@ -370,6 +373,8 @@ class MessageActionsSpec extends FxSpec {
             fingerTap(more, fx(more.absoluteLeft) + 4.0, fx(more.absoluteTop) + 4.0, climbs)
             eventually(labels() == List("Copy message", "Ignore"))
             fx(labels()) shouldBe List("Copy message", "Ignore")
+            // opened by a finger, nothing in it lit as the focus: that is drawn only for the keys
+            fx(lit()) shouldBe List(false, false)
             // the menu stays up, the buttons by the message it is for
             (1 to 3).foreach(_ => fx(t.list.refresh()))
             fx(menu().nonEmpty) shouldBe true
@@ -402,9 +407,12 @@ class MessageActionsSpec extends FxSpec {
           settle(t)
           val (_, rowTop, _, _) = bubble(t, "m2")
           val (x, y) = fx((t.list.absoluteLeft + 60.0, t.list.absoluteTop + rowTop + 10.0))
+          // the finger put down, then held
+          fx(t.list.event.pointer.heard(t.list.event.pointer.down, PointerKind.Down, x, y))
           fx(t.list.event.pointer.menu @= everyui.event.PointerEvent(PointerKind.Menu, x, y, finger = true))
           eventually(labels() == List("Copy message", "Ignore"))
           fx(labels()) shouldBe List("Copy message", "Ignore")
+          fx(lit()) shouldBe List(false, false)
           // at the press
           val m = fx(menu().get)
           fx(math.abs(m.position.top() - y) < 1.0) shouldBe true
@@ -441,6 +449,8 @@ class MessageActionsSpec extends FxSpec {
         press(KeyCode.ENTER)
         eventually(labels() == List("Copy message", "Ignore"))
         fx(labels()) shouldBe List("Copy message", "Ignore")
+        // opened by a key, its first entry lit at once
+        fx(lit()) shouldBe List(true, false)
         choose("Ignore")
         eventually(chosen == List("Ignore m2"))
         chosen shouldBe List("Ignore m2")

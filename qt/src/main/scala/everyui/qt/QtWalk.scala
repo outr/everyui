@@ -10,6 +10,7 @@ import everyui.render.Platform
   *   wait:1.5      wait that many seconds
   *   key:Tab       a key pressed and released, by the web's name (Enter, ArrowDown, Escape, " ")
   *   type:words    words typed into the field that has the focus, as its own key events
+  *   point:x:y     a press of the primary button at the window's point `x`, `y` and its release (a click)
   *   shot:a.png    the window saved as a PNG
   *   wheel:40:300  a touchpad's scroll of 40 px at the window's middle (or at `:x:y` after), once a frame, 300 times
   *   frames:on     the frames recorded from here; frames:log logs their intervals and the app's work in them
@@ -72,6 +73,9 @@ object QtWalk {
           Abi.eui_test_key(what, 1)
           Abi.eui_test_key(what, 0)
         case "type" => Abi.eui_test_type(0L, what)
+        case "point" =>
+          val at = what.split(':').map(_.toDouble)
+          Abi.eui_test_point(at(0), at(1))
         case "shot" =>
           val saved = Abi.eui_screenshot(what)
           Platform.log("[walk] " + (if (saved == 0) "shot " + what else "shot failed: " + what))

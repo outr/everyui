@@ -487,6 +487,10 @@ Everywhere else (a desktop browser, the JavaFX desktop, a phone or a tablet) the
   by, and Tab starts at the first part.
 - A dialog still takes the focus as it opens, and gives it back as it closes, drawn only while the keys are moving it.
   A tip follows the focus only where it is drawn (`Tooltip.onFocus`).
+- A menu (`Menu`: one dropped from a button, a context menu, a table's row menu, a chat message's ⋮) opened by a click
+  or a tap has the focus on its first entry (or its current choice, half lit as ever) but lights nothing until a key is
+  pressed or the mouse comes onto an entry: the first arrow lights the entry the focus is on (`Focus.revealing`), and
+  the next moves on. One opened by a key (Enter, Space, the menu key, Shift+F10) has its entry lit at once.
 
 ```scala
 val board = new Container {

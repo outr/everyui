@@ -4,6 +4,7 @@ import everyui.Color
 import everyui.component.*
 import everyui.component.types.WhiteSpace
 import everyui.event.Key
+import everyui.focus.Focus
 import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.kit.Mirror
@@ -13,10 +14,12 @@ import everyui.component.types.Semantics
 import reactify.*
 
 /** A row of a [[Menu]], `width` wide: a slot for the tick, the icon or the picture, the label (and its detail under
-  * it), and at the right the shortcut, the note, or the way into a submenu. It lights under the focus, which a pointer
-  * resting on it brings, and stays half lit while it is the menu's current choice (`active`), ringed in the accent
-  * with its words in it; `chosen` hears it clicked or entered, and `opened` the arrow into its submenu. A separator is
-  * a rule. */
+  * it), and at the right the shortcut, the note, or the way into a submenu. It lights under the focus where the focus is
+  * drawn (`focusShown`: the keys moving it, or a remote), and under a mouse resting on it, which brings the focus; a
+  * menu a click or a tap opened, its first entry focused, shows nothing lit until a key or the mouse comes to it, and
+  * the first arrow then lights the entry the focus is on rather than moving on from it (`Focus.revealing`). It stays
+  * half lit while it is the menu's current choice (`active`), ringed in the accent with its words in it; `chosen` hears
+  * it clicked or entered, and `opened` the arrow into its submenu. A separator is a rule. */
 class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => Double = 0.0) extends Container {
   /** A click, a tap or OK on it. */
   val chosen: Channel[Unit] = Channel[Unit]
@@ -25,6 +28,9 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
 
   private val pad: Double = points * 0.85
   private val slot: Double = MenuRow.lead(points) + MenuRow.gap(points)
+  /** Whether a hovering pointer (a mouse, not a finger, which rests nowhere) is on it: coming onto it, or onto it
+    * through the sheet of a submenu opened over its menu (`Menu.pointer`). */
+  private[menu] val pointed: Var[Boolean] = own(Var(false))
   private val ink: Val[Color] = own(Val(
     if (!item.enabled) Theme.muted().withAlpha(0.6) else if (item.danger) Theme.warning()
     else if (item.active) Theme.accentText() else Theme.text()))
@@ -107,7 +113,8 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
       label = item.label, checked = if (item.on.nonEmpty || item.checked.nonEmpty) Some(item.ticked) else None)
     disabled @= !item.enabled
     size.height := words.size.height() + points * 0.9
-    backgroundColor := MenuRow.fill(focused(), item.active)
+    // lit where the focus is drawn, or under the mouse that brought it
+    backgroundColor := MenuRow.fill(focusShown() || (focused() && pointed()), item.active)
     // the current choice ringed in the accent, its words in it too: plainer than a mark before it
     if (item.active) {
       borderWidth @= MenuRow.ring
@@ -140,6 +147,8 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
       case None => ()
     }
     if (item.enabled) {
+      event.pointer.enter.attach(e => pointed @= !e.finger)
+      event.pointer.leave.attach(_ => pointed @= false)
       event.pointer.enter.attach(_ => focus())
       event.click.attach { e =>
         e.consume()
@@ -153,9 +162,11 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
   }
 
   /** Right opens its submenu, where it has one; Space chooses it, as Enter does (one that keeps the menu open is ticked
-    * where it is). */
+    * where it is). The first arrow after a click or a tap lights it where the focus is, out of sight, rather than
+    * moving on from it (`Focus.revealing`). */
   override def keepsKey(key: Key): Boolean =
-    (key == MenuRow.inward && item.submenu.nonEmpty) || (key == Key.Space && item.enabled)
+    (key == MenuRow.inward && item.submenu.nonEmpty) || (key == Key.Space && item.enabled) ||
+      (Focus.revealing && (key == Key.ArrowUp || key == Key.ArrowDown))
 
   override def kind: String = "MenuRow(" + item.label + ")"
 }

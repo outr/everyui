@@ -23,6 +23,11 @@ import reactify.*
   * outside every menu closes them all. An entry that `keepOpen`s (a box ticked, `MenuItem.toggle`) does its work and
   * leaves every menu open, its tick following the app. `dismissed` hears the menus closed with nothing chosen.
   *
+  * Where a pointer is used, a menu a click or a tap opened has the focus on its entry but draws it only once a key is
+  * pressed, as a page draws its focus only for the keys (`Focus.visible`): nothing in it is lit (but the current
+  * choice, half lit) until a key or the mouse comes to an entry, and the first arrow lights the entry the focus is on.
+  * One a key opened, and every menu on a television, has its entry lit at once.
+  *
   * A finger's menu too tall for its place (`Menu.touch`, leaving less than `Menu.tapRoom` to tap outside it) goes up
   * as a sheet from the foot of the screen instead, over a dimmed screen that closes it tapped, with a grip at its top
   * dragged down to close it (a Close button to a screen reader); the rest is a menu's as ever.
@@ -169,7 +174,10 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
     * had it. */
   private[menu] def pointer(x: Double, y: Double, click: Boolean): Boolean =
     if (holds(x, y)) {
-      rows.find(r => r.item.choosable && y >= r.absoluteTop && y < r.absoluteTop + r.size.height()).foreach { row =>
+      val on = rows.find(r => r.item.choosable && y >= r.absoluteTop && y < r.absoluteTop + r.size.height())
+      // lit under the pointer as though it had come onto the row itself
+      rows.foreach(r => r.pointed @= on.exists(_ eq r))
+      on.foreach { row =>
         if (click) {
           closeOpened()
           pointed = Some(row)
@@ -179,7 +187,10 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
       }
       true
     }
-    else under.exists(_.pointer(x, y, click))
+    else {
+      rows.foreach(_.pointed @= false)
+      under.exists(_.pointer(x, y, click))
+    }
 
   /** The entries that can be chosen, in order. */
   def choosable: List[MenuRow] = rows.filter(_.item.choosable)

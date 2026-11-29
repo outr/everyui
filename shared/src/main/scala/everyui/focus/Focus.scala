@@ -671,7 +671,10 @@ object Focus {
     val embed = Platform.keyEmbed()
     if (pressed) used() else everyui.task.Frames.wake()
     val was = moves
+    val hidden = pressed && !visible()
     if (pressed) keyed(event)
+    // (set afresh by every key, so one whose handling threw leaves it to the next)
+    revealed = hidden && visible()
     // heard before anything else might take the key
     val tapped = Keymap.tap(event, pressed, Platform.keyRepeat())
     val taken =
@@ -679,9 +682,17 @@ object Focus {
       else if (embed.nonEmpty) pressed && Keymap.run(event, embed)
       else if (pressed && Keymap.run(event)) true
       else focusKey(key, event, pressed)
+    revealed = false
     if (pressed) movedBy(was)
     taken || Keymap.keepsAlt(event)
   }
+
+  /** Whether the key being handled is the one that brought the focus into sight (`visible`), where a pointer is used:
+    * the first key after a click. What a click put the focus on out of sight (a menu's first entry, the menu opened by
+    * the click) keeps that key to show where the focus is, rather than moving it on from a place never seen
+    * (`MenuRow`). Never where a remote moves the focus, which is always in sight. */
+  def revealing: Boolean = revealed
+  private var revealed = false
 
   // Where a pointer is used, a key that moves the focus or works what has it: the keys are moving the focus from now
   // (`visible`), so it is drawn. Tab from anywhere; the others where something not typed into has the focus (in a

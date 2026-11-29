@@ -5,7 +5,7 @@ import everyui.event.{PointerEvent, PointerKind}
 import everyui.focus.Focus
 import everyui.i18n.Direction
 import everyui.keymap.{Chord, Command}
-import everyui.render.Nodes
+import everyui.render.{Host, Nodes}
 import everyui.{FxSpec, ui}
 
 /** Menus: where they open, the arrows and OK through them, submenus in and out, and the focus given back. */
@@ -319,6 +319,8 @@ class MenuSpec extends FxSpec {
       fx(menu.position.left()) shouldBe 50.0
     }
     "open on its current choice, and keep it half lit while the focus is elsewhere" in onScreen { card =>
+      // opened by the keys, so its focus is drawn
+      fx(Focus.visible @= true)
       val menu = fx(Menu.below(card, List(MenuItem("List"), MenuItem("Grid", active = true), MenuItem("Columns"))))
       def ground(i: Int): String = fx {
         val c = menu.rows(i).backgroundColor()
@@ -368,6 +370,127 @@ class MenuSpec extends FxSpec {
       fx(Modal.showing) shouldBe true
       focusedLabel shouldBe Some("Rename")
       fx(Focus.focused().get.absoluteLeft) should be >= 300.0
+    }
+  }
+
+  // the rows' grounds, lit (the focus drawn, or the mouse on it), half (the current choice) or clear
+  private def grounds(menu: Menu): List[String] = fx(menu.rows.map { r =>
+    val c = r.backgroundColor()
+    if (c == MenuRow.fill(focused = true, active = false)) "lit"
+    else if (c == MenuRow.fill(focused = false, active = true)) "half"
+    else if (c == MenuRow.fill(focused = false, active = false)) "clear"
+    else "other"
+  })
+
+  // a press of the pointer, as a click or a tap opening a menu begins: the keys no longer move the focus (each press
+  // somewhere of its own, so none is taken for the one before climbing on)
+  private var presses = 0
+  private def pressed(finger: Boolean = false): Unit = fx {
+    presses += 1
+    Focus.pointerDown(PointerEvent(PointerKind.Down, 1.0 + presses, 1.0, finger = finger))
+    Focus.pointerUp()
+  }
+
+  private val three = List(MenuItem("One"), MenuItem("Two"), MenuItem("Three"))
+
+  "A menu where a pointer is used" should {
+    "show nothing lit when a click opens it, its first entry focused" in onScreen { card =>
+      pressed()
+      val menu = fx(Menu.below(card, three))
+      focusedLabel shouldBe Some("One")
+      grounds(menu) shouldBe List("clear", "clear", "clear")
+    }
+    "show nothing lit when a finger opens it, at the press" in onScreen { card =>
+      pressed(finger = true)
+      val menu = fx(Menu.at(300.0, 200.0, three))
+      focusedLabel shouldBe Some("One")
+      grounds(menu) shouldBe List("clear", "clear", "clear")
+    }
+    "show its current choice half lit, not as the focus, when a click opens it" in onScreen { card =>
+      pressed()
+      val menu = fx(Menu.below(card, List(MenuItem("List"), MenuItem("Grid", active = true), MenuItem("Columns"))))
+      focusedLabel shouldBe Some("Grid")
+      grounds(menu) shouldBe List("clear", "half", "clear")
+    }
+    "light the entry the focus is on at the first arrow, and move on from there" in onScreen { card =>
+      pressed()
+      val menu = fx(Menu.below(card, three))
+      press("ArrowDown")
+      focusedLabel shouldBe Some("One")
+      grounds(menu) shouldBe List("lit", "clear", "clear")
+      press("ArrowDown")
+      focusedLabel shouldBe Some("Two")
+      grounds(menu) shouldBe List("clear", "lit", "clear")
+      fx(Modal.close())
+      pressed()
+      val again = fx(Menu.below(card, three))
+      press("ArrowUp")
+      focusedLabel shouldBe Some("One")
+      grounds(again) shouldBe List("lit", "clear", "clear")
+      press("ArrowUp")
+      focusedLabel shouldBe Some("Three")
+    }
+    "light its first entry at once when a key opens it" in onScreen { card =>
+      // Enter on what has the focus, a click having hidden it
+      pressed()
+      fx(card.focus())
+      fx(card.event.click.attach(_ => Menu.below(card, three)))
+      press("Enter")
+      val byEnter = fx(Modal.top.collect { case m: Menu => m }.get)
+      focusedLabel shouldBe Some("One")
+      grounds(byEnter) shouldBe List("lit", "clear", "clear")
+      fx(Modal.close())
+      // the menu key (Menu.context), and Shift+F10 as a list or a tab hears it
+      pressed()
+      fx(card.focus())
+      fx(Menu.context(card)(three))
+      press("ContextMenu")
+      val byKey = fx(Modal.top.collect { case m: Menu => m }.get)
+      grounds(byKey) shouldBe List("lit", "clear", "clear")
+      fx(Modal.close())
+      pressed()
+      fx(card.focus())
+      fx(card.event.key.down.attach(k => if (k.name == "F10" && k.shift) Menu.below(card, three)))
+      fx {
+        import javafx.scene.input.{KeyCode, KeyEvent}
+        javafx.event.Event.fireEvent(window, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.F10, true, false, false, false))
+        javafx.event.Event.fireEvent(window, new KeyEvent(KeyEvent.KEY_RELEASED, "", "", KeyCode.F10, true, false, false, false))
+        javafx.event.Event.fireEvent(window, new KeyEvent(KeyEvent.KEY_RELEASED, "", "", KeyCode.SHIFT, false, false, false, false))
+      }
+      val byShift = fx(Modal.top.collect { case m: Menu => m }.get)
+      grounds(byShift) shouldBe List("lit", "clear", "clear")
+    }
+    "light the entry under the mouse, and not one a finger touched" in onScreen { card =>
+      pressed()
+      val menu = fx(Menu.below(card, three))
+      fx(menu.rows(1).event.pointer.enter @= PointerEvent(PointerKind.Enter, 0.0, 0.0))
+      focusedLabel shouldBe Some("Two")
+      grounds(menu) shouldBe List("clear", "lit", "clear")
+      fx(menu.rows(1).event.pointer.leave @= PointerEvent(PointerKind.Leave, 0.0, 0.0))
+      grounds(menu) shouldBe List("clear", "clear", "clear")
+      fx(menu.rows(2).event.pointer.enter @= PointerEvent(PointerKind.Enter, 0.0, 0.0, finger = true))
+      focusedLabel shouldBe Some("Three")
+      grounds(menu) shouldBe List("clear", "clear", "clear")
+    }
+  }
+
+  "A menu on a television" should {
+    "open with its first entry lit, the arrows moving on from it at once" in onScreen { card =>
+      val was = fx(Host.args)
+      fx(Host.args = was + ("remote" -> "true"))
+      try {
+        pressed()
+        val menu = fx(Menu.show(three))
+        focusedLabel shouldBe Some("One")
+        grounds(menu) shouldBe List("lit", "clear", "clear")
+        press("ArrowDown")
+        focusedLabel shouldBe Some("Two")
+        grounds(menu) shouldBe List("clear", "lit", "clear")
+        fx(Modal.close())
+        val current = fx(Menu.below(card, List(MenuItem("List"), MenuItem("Grid", active = true))))
+        focusedLabel shouldBe Some("Grid")
+        grounds(current) shouldBe List("clear", "lit")
+      } finally fx(Host.args = was)
     }
   }
 }
