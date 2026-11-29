@@ -292,7 +292,7 @@ void geoclue(uint64_t token, bool precise, double distance) {
       QDBusMessage r = system.call(m, QDBus::Block, 3000);
       return r.arguments().isEmpty() ? QVariant() : r.arguments().first().value<QDBusVariant>().variant();
     };
-    QDBusArgument stamp = get("Timestamp").value<QDBusArgument>();
+    const QDBusArgument stamp = get("Timestamp").value<QDBusArgument>();   // (const: read, not written)
     quint64 s = 0, us = 0;
     if (stamp.currentType() == QDBusArgument::StructureType) {
       stamp.beginStructure();
