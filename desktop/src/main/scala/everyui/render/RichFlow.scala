@@ -62,10 +62,20 @@ class RichFlow extends TextFlow {
   // given, as JavaFX cannot draw them in order in a fallback face nor wrap them (`RtlText`)
   prefWidthProperty.addListener((_, _, _) => if (Bidi.anyRightToLeft(text)) draw())
 
+  // the runs wrapped a hair wider than the width given: JavaFX wraps a flow at its width, and laid out once before it has
+  // one (where a bounds query reaches it before the first layout pass: each letter on a line of its own), it lays the
+  // runs out again from the pieces it split them into, merged back, which come to a hair more than the words measured
+  // whole; at the width they measured, the last piece went onto a line of its own, cut away under a row that is a line
+  // tall (a picker's row showed the first letter of its name and the tops of the rest). Measured at that width too, so
+  // a line that fits as it is measured fits as it is drawn.
+  override protected def setWidth(value: Double): Unit = super.setWidth(value + RichFlow.slack)
+
   // and where JavaFX must wrap them all the same, at a width narrower than a letter or one they were not broken for, its
   // layout throws: they are laid out on the lines they have
-  override protected def computePrefHeight(width: Double): Double =
-    try super.computePrefHeight(width) catch { case _: ArrayIndexOutOfBoundsException => super.computePrefHeight(-1.0) }
+  override protected def computePrefHeight(width: Double): Double = {
+    val at = if (width >= 0.0) width + RichFlow.slack else width
+    try super.computePrefHeight(at) catch { case _: ArrayIndexOutOfBoundsException => super.computePrefHeight(-1.0) }
+  }
   override protected def layoutChildren(): Unit = {
     try super.layoutChildren() catch { case _: ArrayIndexOutOfBoundsException => () }
     if (marking) shade()
@@ -220,6 +230,10 @@ class RichFlow extends TextFlow {
 }
 
 object RichFlow {
+  /** How much wider than its width a flow wraps (`setWidth`): far more than the rounding of a line's pieces added up,
+    * far less than anything drawn moves by (a line aligned to its end, by as little). */
+  val slack: Double = 0.05
+
   /** The boxes (left, top, width, height) a range's shape is drawn as (`TextFlow.rangeShape`): one for each line it
     * is on, each begun by a move and traced by lines. */
   def boxes(shape: Array[javafx.scene.shape.PathElement]): List[(Double, Double, Double, Double)] = {
