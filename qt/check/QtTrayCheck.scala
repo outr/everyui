@@ -1,6 +1,7 @@
 //> using scala 3.10.0
 // Run: scala-cli run --server=false --classpath "$(cat desktop/out/classpath.txt)" qt/check/QtTrayCheck.scala -- <the linked
-// everyui.qt.QtApp> (sbt desktop/desktopClasspath qt/nativeLink first), from the build's root.
+// everyui.qt.QtApp> (sbt desktop/desktopClasspath qt/nativeLink first), from the build's root; or, for the JVM edition,
+// the command that launches it (java ... -cp <sbt qtJvm/qtJvmClasspath> everyui.qt.QtApp, or a native image of it).
 import everyui.tray.{DBusConnection, DBusMessage, DBusStruct, DBusVariant}
 
 import java.io.File
@@ -10,7 +11,7 @@ import java.io.File
   * sent. Nothing reaches the person's own bus or panel. */
 object QtTrayCheck {
   def main(args: Array[String]): Unit = {
-    val binary = args(0)
+    val command = args.toList
     val dir = new File("/data/storage/everyui-scratch/tray"); dir.mkdirs()
     val path = new File(dir, "qtbus-" + System.nanoTime()).getPath
     val daemon = new ProcessBuilder("dbus-daemon", "--config-file=/usr/share/dbus-1/session.conf", "--nofork",
@@ -43,7 +44,7 @@ object QtTrayCheck {
     }
     own(n, "org.freedesktop.Notifications")
     val log = new File(dir, "qttray.log")
-    val pb = new ProcessBuilder("xvfb-run", "-a", binary, "--demo=tray", "--headless=1", "--assets=assets")
+    val pb = new ProcessBuilder((List("xvfb-run", "-a") ++ command ++ List("--demo=tray", "--headless=1", "--assets=assets"))*)
     pb.environment().put("DBUS_SESSION_BUS_ADDRESS", "unix:path=" + path)
     pb.environment().remove("WAYLAND_DISPLAY")
     pb.redirectErrorStream(true).redirectOutput(log)

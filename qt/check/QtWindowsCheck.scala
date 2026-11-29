@@ -1,7 +1,9 @@
 //> using scala 3.10.0
 // Run: scala-cli run --server=false --classpath "$(cat desktop/out/classpath.txt)" qt/check/QtWindowsCheck.scala
 // desktop/src/test/scala/everyui/window/WindowsHarness.scala desktop/src/test/scala/everyui/tray/PrivateBus.scala --
-// <the linked everyui.qt.QtApp> (sbt desktop/desktopClasspath qt/nativeLink first), from the build's root.
+// <the linked everyui.qt.QtApp> (sbt desktop/desktopClasspath qt/nativeLink first), from the build's root; or, for the
+// JVM edition, the command that launches it: java --enable-native-access=ALL-UNNAMED -Deveryui.qt.lib=<dir> -cp <the
+// class path, sbt qtJvm/qtJvmClasspath> everyui.qt.QtApp (or a native image of it).
 import everyui.window.WindowsHarness
 
 import java.io.File
@@ -12,12 +14,15 @@ import java.io.File
   * its own. Nothing reaches the person's bus, panel or display. Exits 1 on a failure. */
 object QtWindowsCheck {
   def main(args: Array[String]): Unit = {
-    val binary = new File(args(0)).getAbsolutePath
+    val command = args.toList match {
+      case binary :: Nil => List(new File(binary).getAbsolutePath)
+      case launch => launch
+    }
     var failed = 0
     for (headless <- List(false, true); bus <- List(true, false)) {
       println((if (headless) "a headless primary, " else "") +
         (if (bus) "on a session bus" else "with no bus: the lock file and the socket") + ":")
-      val h = new WindowsHarness(List(binary), new File(".").getAbsoluteFile, bus)
+      val h = new WindowsHarness(command, new File(".").getAbsoluteFile, bus)
       def told(what: String, held: Boolean): Unit = {
         println((if (held) "  ok     " else "  FAILED ") + what)
         if (!held) failed += 1

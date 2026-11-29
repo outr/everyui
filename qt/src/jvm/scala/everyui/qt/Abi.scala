@@ -1,0 +1,193 @@
+package everyui.qt
+
+import java.lang.foreign.{MemorySegment, ValueLayout}
+
+/** The render library's C ABI (everyui.h) in Scala's own types, the program's one way to the Qt layer: words as
+  * Strings, bytes and numbers as arrays, and a value the call fills in given as an array it fills. The JVM's edition,
+  * over the FFM bindings generated from the header (`Lib`, whose downcall handles are constants the JIT inlines): words
+  * and out-values go in a `Frame` of the call's, and what the layer makes (words, a PNG, pixels) is copied out and given
+  * back. Scala Native's edition (qt/src/native) has the same calls over its externs, so everything over them is
+  * compiled unchanged on both. */
+object Abi {
+  import ValueLayout.{JAVA_DOUBLE, JAVA_INT, JAVA_LONG}
+
+  // the one callback eui_init is given
+  private val events: Lib.eui_event_fn = (node: Long, event: Int, a: Double, b: Double, text: MemorySegment) =>
+    Host.handle(node, event, a, b, Frame.string(text))
+
+  private def taken(p: MemorySegment): String =
+    if (p.address() == 0L) ""
+    else {
+      val s = Frame.string(p)
+      Lib.eui_free_str(p)
+      s
+    }
+
+  private def copied(p: MemorySegment, n: Long): Array[Byte] = {
+    val out = p.reinterpret(n).toArray(ValueLayout.JAVA_BYTE)
+    Lib.eui_free_bytes(p)
+    out
+  }
+
+  private def ints(from: MemorySegment, to: Array[Int], n: Int): Unit =
+    MemorySegment.copy(from, JAVA_INT, 0L, to, 0, n)
+
+  /** `run` on a thread of its own that becomes Qt's: the window is made there and its loop runs there until the
+    * window closes, every event coming back on it, while this one waits. Its stack is a large one (64 MB), as the JVM's
+    * first thread has by `-Xss`, so a deep chain of reactions is never short of room. */
+  def onGuiThread(run: () => Unit): Unit = {
+    var failed: Throwable = null
+    val t = new Thread(null, () => {
+      try run() catch { case e: Throwable => failed = e }
+    }, "everyui-qt", 64L * 1024L * 1024L)
+    t.start()
+    t.join()
+    if (failed != null) throw failed
+  }
+
+  def eui_init(app: String, width: Int, height: Int): Int = {
+    Frame.gui = Thread.currentThread()
+    Frame(f => Lib.eui_init(f.str(app), width, height, Lib.eui_event_fn(events)))
+  }
+  def eui_load_font(path: String): Int = Frame(f => Lib.eui_load_font(f.str(path)))
+  def eui_run(): Unit = Lib.eui_run()
+  def eui_quit(): Unit = Lib.eui_quit()
+  def eui_window(width: Int, height: Int, shown: Int): Unit = Lib.eui_window(width, height, shown)
+  def eui_app_id(id: String): Unit = Frame(f => Lib.eui_app_id(f.str(id)))
+  def eui_window_place(x: Int, y: Int): Unit = Lib.eui_window_place(x, y)
+  /** Where the window is, its content's size and whether it is shown, into `out(0..4)`. */
+  def eui_window_geometry(out: Array[Int]): Unit = Frame { f =>
+    val o = f.allocate(4L * 5)
+    Lib.eui_window_geometry(o)
+    ints(o, out, 5)
+  }
+  def eui_spawn(command: String): Int = Frame(f => Lib.eui_spawn(f.str(command)))
+
+  inline def eui_node_new(kind: Int): Long = Lib.eui_node_new(kind)
+  inline def eui_node_free(node: Long): Unit = Lib.eui_node_free(node)
+  inline def eui_set_root(node: Long): Unit = Lib.eui_set_root(node)
+  inline def eui_insert(parent: Long, child: Long, index: Int): Unit = Lib.eui_insert(parent, child, index)
+  inline def eui_append(parent: Long, child: Long): Unit = Lib.eui_append(parent, child)
+  inline def eui_remove(child: Long): Unit = Lib.eui_remove(child)
+
+  inline def eui_set_f64(node: Long, prop: Int, v: Double): Unit = Lib.eui_set_f64(node, prop, v)
+  inline def eui_set_i32(node: Long, prop: Int, v: Int): Unit = Lib.eui_set_i32(node, prop, v)
+  def eui_set_str(node: Long, prop: Int, s: String): Unit = Frame(f => Lib.eui_set_str(node, prop, f.str(s)))
+  inline def eui_get_f64(node: Long, prop: Int): Double = Lib.eui_get_f64(node, prop)
+  inline def eui_get_i32(node: Long, prop: Int): Int = Lib.eui_get_i32(node, prop)
+  def eui_get_str(node: Long, prop: Int): String = taken(Lib.eui_get_str(node, prop))
+  inline def eui_select(node: Long, start: Int, end: Int): Unit = Lib.eui_select(node, start, end)
+  /** The words' width and height into `out(0)` and `out(1)`. */
+  def eui_measure_text(node: Long, wrapWidth: Double, out: Array[Double]): Unit = Frame { f =>
+    val o = f.allocate(16L)
+    Lib.eui_measure_text(node, wrapWidth, o, o.asSlice(8L))
+    out(0) = o.getAtIndex(JAVA_DOUBLE, 0L)
+    out(1) = o.getAtIndex(JAVA_DOUBLE, 1L)
+  }
+  def eui_motion(node: Long, tracks: String): Unit = Frame(f => Lib.eui_motion(node, f.str(tracks)))
+  inline def eui_runs_clear(node: Long): Unit = Lib.eui_runs_clear(node)
+  def eui_run_add(node: Long, text: String, family: String, weight: Int, size: Double, flags: Int, color: String,
+                  background: String, letterSpacing: Double, href: String, image: String): Unit = Frame { f =>
+    Lib.eui_run_add(node, f.str(text), f.str(family), weight, size, flags, f.str(color), f.str(background),
+      letterSpacing, f.str(href), f.str(image))
+  }
+
+  def eui_image_add(name: String, bytes: Array[Byte]): Int =
+    Frame(f => Lib.eui_image_add(f.str(name), f.bytes(bytes, bytes.length), bytes.length.toLong))
+  /** The picture's natural size into `out(0)` and `out(1)`; 0 where it has one. */
+  def eui_image_size(name: String, out: Array[Double]): Int = Frame { f =>
+    val o = f.allocate(16L)
+    val r = Lib.eui_image_size(f.str(name), o, o.asSlice(8L))
+    out(0) = o.getAtIndex(JAVA_DOUBLE, 0L)
+    out(1) = o.getAtIndex(JAVA_DOUBLE, 1L)
+    r
+  }
+  def eui_image_cells(name: String, across: Int, down: Int, out: Array[Int]): Int = Frame { f =>
+    val o = f.allocate(4L * out.length)
+    val r = Lib.eui_image_cells(f.str(name), across, down, o)
+    ints(o, out, out.length)
+    r
+  }
+  /** The cache's size in kB, its entries into `entries(0)`. */
+  def eui_image_cache(entries: Array[Int], budget: Double): Double = Frame { f =>
+    val e = f.allocate(4L)
+    val r = Lib.eui_image_cache(e, budget)
+    entries(0) = e.get(JAVA_INT, 0L)
+    r
+  }
+  /** A PNG of the node, its width and height into `size(0)` and `size(1)`; null where none was made. */
+  def eui_snapshot(node: Long, scale: Double, size: Array[Int]): Array[Byte] = Frame { f =>
+    val o = f.allocate(16L)
+    val png = Lib.eui_snapshot(node, scale, o, o.asSlice(4L), o.asSlice(8L))
+    if (png.address() == 0L) null
+    else {
+      ints(o, size, 2)
+      copied(png, o.get(JAVA_LONG, 8L))
+    }
+  }
+  /** A picture's bytes (or an SVG document) drawn `width` by `height` as a PNG; null where it does not draw. */
+  def eui_picture(bytes: Array[Byte], width: Int, height: Int, fit: Int, fill: String): Array[Byte] = Frame { f =>
+    val length = f.allocate(8L)
+    val png = Lib.eui_picture(f.bytes(bytes, bytes.length), bytes.length.toLong, width, height, fit, f.str(fill), length)
+    if (png.address() == 0L) null else copied(png, length.get(JAVA_LONG, 0L))
+  }
+
+  inline def eui_listen(node: Long, event: Int): Unit = Lib.eui_listen(node, event)
+  inline def eui_focus(node: Long, on: Int): Unit = Lib.eui_focus(node, on)
+  inline def eui_after(ms: Double, token: Long): Unit = Lib.eui_after(ms, token)
+  inline def eui_next_frame(): Unit = Lib.eui_next_frame()
+
+  def eui_clipboard_set(text: String, html: String): Int = Frame(f => Lib.eui_clipboard_set(f.str(text), f.str(html)))
+  def eui_clipboard_get(): String = taken(Lib.eui_clipboard_get())
+  def eui_open_url(url: String): Int = Frame(f => Lib.eui_open_url(f.str(url)))
+  def eui_file_dialog(token: Long, mode: Int, title: String, name: String, filters: String): Int =
+    Frame(f => Lib.eui_file_dialog(token, mode, f.str(title), f.str(name), f.str(filters)))
+  def eui_file_dialog_close(token: Long): Unit = Lib.eui_file_dialog_close(token)
+  def eui_keep_running(on: Int): Unit = Lib.eui_keep_running(on)
+  /** The free area of the screen at x, y into `out(0..3)`. */
+  def eui_screen_area(x: Int, y: Int, out: Array[Int]): Unit = Frame { f =>
+    val o = f.allocate(16L)
+    Lib.eui_screen_area(x, y, o)
+    ints(o, out, 4)
+  }
+  def eui_popup(node: Long, x: Int, y: Int, width: Int, height: Int, on: Int): Unit =
+    Lib.eui_popup(node, x, y, width, height, on)
+  /** A picture's pixels (ARGB, row by row), its width and height into `size(0)` and `size(1)`; null where it does not
+    * decode. */
+  def eui_decode(bytes: Array[Byte], size: Array[Int]): Array[Int] = Frame { f =>
+    val o = f.allocate(8L)
+    val px = Lib.eui_decode(f.bytes(bytes, bytes.length), bytes.length.toLong, o, o.asSlice(4L))
+    if (px.address() == 0L) null
+    else {
+      ints(o, size, 2)
+      val out = px.reinterpret(4L * size(0) * size(1)).toArray(JAVA_INT)
+      Lib.eui_free_bytes(px)
+      out
+    }
+  }
+  def eui_announce(words: String, assertive: Int): Unit = Frame(f => Lib.eui_announce(f.str(words), assertive))
+  def eui_zone_offset(ms: Double): Double = Lib.eui_zone_offset(ms)
+  def eui_zone_next(ms: Double): Double = Lib.eui_zone_next(ms)
+  def eui_collate(a: String, b: String, language: String): Int =
+    Frame(f => Lib.eui_collate(f.str(a), f.str(b), f.str(language)))
+  def eui_media_tracks(node: Long): String = taken(Lib.eui_media_tracks(node))
+  def eui_media_info(node: Long, field: Int): String = taken(Lib.eui_media_info(node, field))
+
+  def eui_screenshot(path: String): Int = Frame(f => Lib.eui_screenshot(f.str(path)))
+  def eui_frames_record(on: Int): Unit = Lib.eui_frames_record(on)
+  /** The frames recorded into `out` (four numbers each), how many numbers. */
+  def eui_frames_read(out: Array[Double]): Int = Frame { f =>
+    val o = f.allocate(8L * out.length)
+    val n = Lib.eui_frames_read(o, out.length.toLong)
+    MemorySegment.copy(o, JAVA_DOUBLE, 0L, out, 0, out.length)
+    n.toInt
+  }
+  inline def eui_calls(): Long = Lib.eui_calls()
+  inline def eui_now(): Double = Lib.eui_now()
+  def eui_test_key(name: String, pressed: Int): Int = Frame(f => Lib.eui_test_key(f.str(name), pressed))
+  def eui_test_click(node: Long): Int = Lib.eui_test_click(node)
+  def eui_test_type(node: Long, text: String): Int = Frame(f => Lib.eui_test_type(node, f.str(text)))
+  def eui_test_point(x: Double, y: Double): Int = Lib.eui_test_point(x, y)
+  def eui_test_wheel(x: Double, y: Double, dy: Double): Int = Lib.eui_test_wheel(x, y, dy)
+  def eui_test_pump(ms: Double): Unit = Lib.eui_test_pump(ms)
+}

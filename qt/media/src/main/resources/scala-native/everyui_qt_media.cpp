@@ -19,11 +19,42 @@
 namespace eui {
 namespace {
 
+// a variant's enumerator as its number, -1 where it holds none: read from the variant's bytes where it holds an enum,
+// since QVariant::value<T>() checks the variant's type against the one these headers name, and a library built
+// against Qt 6.4's headers (everyui-qt-jvm-natives) and run on a later Qt is told no, every codec and language reading
+// as none; a number where it holds one (a backend may give it so)
+long long enumerator(const QVariant &v) {
+  if (!v.isValid()) return -1;
+  if (v.metaType().flags() & QMetaType::IsEnumeration) {
+    switch (v.metaType().sizeOf()) {
+      case 1: return *static_cast<const quint8 *>(v.constData());
+      case 2: return *static_cast<const quint16 *>(v.constData());
+      case 8: return *static_cast<const qint64 *>(v.constData());
+      default: return *static_cast<const qint32 *>(v.constData());
+    }
+  }
+  bool ok = false;
+  long long n = v.toLongLong(&ok);
+  return ok ? n : -1;
+}
+
+// a codec's name, from what the player says of it: its enumerator, kept within the enum, or its words
+QString codecName(const QVariant &v, bool audio) {
+  if (!v.isValid()) return QString();
+  if (v.metaType().id() == QMetaType::QString) return v.toString();
+  long long n = enumerator(v);
+  if (audio) return n < 0 || n > int(QMediaFormat::AudioCodec::LastAudioCodec) ? QString()
+    : QMediaFormat::audioCodecName(static_cast<QMediaFormat::AudioCodec>(n));
+  return n < 0 || n > int(QMediaFormat::VideoCodec::LastVideoCodec) ? QString()
+    : QMediaFormat::videoCodecName(static_cast<QMediaFormat::VideoCodec>(n));
+}
+
 QString languageOf(const QMediaMetaData &m) {
   QVariant v = m.value(QMediaMetaData::Language);
   if (!v.isValid()) return QString();
-  QLocale::Language l = v.value<QLocale::Language>();
-  return l == QLocale::AnyLanguage ? QString() : QLocale(l).name().section('_', 0, 0);
+  long long n = enumerator(v);
+  if (n <= int(QLocale::AnyLanguage) || n > int(QLocale::LastLanguage)) return QString();
+  return QLocale(static_cast<QLocale::Language>(n)).name().section('_', 0, 0);
 }
 
 class EuiPlayer : public QWidget {
@@ -130,8 +161,8 @@ EuiPlayer *playerOf(Node &n) { return n.kind == EUI_VIDEO || n.kind == EUI_AUDIO
 QString describe(const QMediaMetaData &m) {
   QString codec;
   QVariant a = m.value(QMediaMetaData::AudioCodec), v = m.value(QMediaMetaData::VideoCodec);
-  if (a.isValid()) codec = QMediaFormat::audioCodecName(a.value<QMediaFormat::AudioCodec>());
-  else if (v.isValid()) codec = QMediaFormat::videoCodecName(v.value<QMediaFormat::VideoCodec>());
+  if (a.isValid()) codec = codecName(a, true);
+  else if (v.isValid()) codec = codecName(v, false);
   return codec;
 }
 
@@ -244,8 +275,7 @@ public:
     if (field != 2 && field != 3) return QString();
     QVariant c = m->player->metaData().value(field == 2 ? QMediaMetaData::AudioCodec : QMediaMetaData::VideoCodec);
     if (!c.isValid()) return QString();
-    return field == 2 ? QMediaFormat::audioCodecName(c.value<QMediaFormat::AudioCodec>())
-                      : QMediaFormat::videoCodecName(c.value<QMediaFormat::VideoCodec>());
+    return codecName(c, field == 2);
   }
 };
 

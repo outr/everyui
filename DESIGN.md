@@ -1853,6 +1853,84 @@ Scala Native's heap held to 32 MB (`GC_MAXIMUM_HEAP_SIZE=32m`) the same scrollin
 the Immix heap growing with garbage up to its ceiling, which by default is the machine's memory, as a JVM's heap grows
 to its own; an app that wants less sets `GC_MAXIMUM_HEAP_SIZE` where it is launched.
 
+## The Qt backend on the JVM: the same Scala, the layer over FFM (2026-11-29)
+
+The qtjvm spike ran the Qt backend on the JVM, its C++ layer a shared library called through the JDK's Foreign
+Function and Memory API, and found it beat JavaFX on every measure (first frame, memory, idle CPU, scroll work). It is
+now an edition of the backend, `everyui-qt-jvm`, rather than a fork of it: **one backend, two editions**.
+
+- **What is shared, and what is an edition's own.** Everything over the ABI is qt/src/main (and qt/web, qt/media),
+  compiled unchanged on both: the tree, Platform, the tray and its D-Bus client, windows, the portal and GeoClue,
+  settings, the players' and the guests' Scala. What differs is each edition's own directory: qt/src/native (Scala
+  Native: `Abi` over the externs, `Os` over POSIX, `DBusSocket`, `LocalLock`, `SecureRandom`) and qt/src/jvm (the JVM:
+  `Abi` over FFM, `Frame`, `QtLibrary`, `Os` over the JDK; the desktop's own `DBusSocket` and `LocalLock`, over the
+  JDK's Unix sockets and file locks, compiled in as the JavaFX desktop has them), and the same for qt/web and qt/media
+  (`WebAbi`, `MediaAbi`). Spice's client is the JDK's (network/jvm), as on the JavaFX desktop, not libcurl.
+- **The bindings are generated** from everyui.h as the build compiles (project/QtAbi.scala): Scala Native's externs,
+  and on the JVM a Java class per module (`Lib`, `MediaLib`, `WebLib`) with a static method per function in C's own
+  types (pointers as MemorySegments). Its downcall handles are unbound (the function's address their first argument),
+  static finals of a nested `Down` that needs no library to be made, so the JIT treats them as constants and inlines
+  the call, and a native image makes them as it builds; the addresses are static-final MemorySegments found as the
+  class is first used. The one callback is one upcall stub to a static method that catches whatever it is given to
+  throw (an exception may not cross back into C) and hands the event to `Host.handle`. A declaration the generator
+  does not read fails the build; each library's exports are checked against the header as it is built.
+- **Words and out-values** go in a `Frame` for the call: on the thread that draws, a slice of one 1 MB scratch
+  segment, a bump allocator marked as the call begins and reset as it ends (a call made from inside a callback ends
+  first, so they unwind in order), and anything larger in an arena of the call's own; on any other thread (only
+  `eui_after` is called from one), a confined arena of the call's own. Words the layer makes are read and given back
+  (`eui_free_str`), PNGs and pixels copied out and freed, as on Scala Native.
+- **The GUI thread.** `Abi.onGuiThread` starts a thread of its own, `everyui-qt`, with a 64 MB stack (as the JVM's
+  first thread has by -Xss; a deep chain of reactions needs room), on which `eui_init` makes the window and `eui_run`
+  runs Qt's loop; `main` waits on it. On Scala Native the program's first thread is it. Qt on Linux needs no more than
+  that its GUI thread is the one that made the QApplication.
+- **The libraries.** `libeveryui_qt.so` (Widgets, Gui, Core, Svg), and apart `libeveryui_qt_media.so` (Multimedia)
+  and `libeveryui_qt_web.so` (WebEngine), which need it (DT_NEEDED, found by RUNPATH `$ORIGIN`) and are loaded only
+  as their module's class is first used, so a tray app never maps Qt Multimedia. They are built with g++ against Qt
+  6.4.2 in a podman container of Ubuntu 24.04 (QtFloor, qt/jvm/floor.Containerfile), each again only when its C++
+  changed, and published as everyui-qt-jvm-natives-linux-x86_64 (`/native/linux-x86_64/`; the loader names
+  `linux-aarch64` too). Built against the oldest Qt, they reference only `Qt_6.4` symbols and run on every later Qt 6:
+  the same files run on the floor's 6.4.2 and the host's 6.12. The loader (`QtLibrary`) takes `-Deveryui.qt.lib`, else
+  copies them out of the class path once into `$XDG_CACHE_HOME/everyui-qt/<hash of the core>/`, writing a file only
+  where it differs, through a temporary file moved into place. sbt-everyui's `EveryUIQtJvmPlugin` adds the natives jar,
+  or with `everyuiQtNatives := "host"` builds the same libraries against the machine's Qt from the C++ the jars carry.
+- **Found by name.** The players and the guests are found as on Scala Native (`Os.made`, an `Instantiable`):
+  `Class.forName` here, Scala Native's reflective instantiation there.
+- **Relaunching.** Another window is the program started again: on Scala Native the binary, here the JVM's own
+  command line as the process says it (`ProcessHandle.info`: java, its options, its class path and the main class),
+  less the app's arguments, or a native image's binary; `eui_spawn` starts it apart from this process as before.
+- **A native image** (GraalVM 25.3 or later; 25.0's downcalls ran some hundreds of times slower, and one build failed
+  with an NPE): the jars carry native-image's metadata (META-INF/native-image): each binding's downcall shapes, the
+  callback's direct upcall and its method, the module's class found by name, and `--initialize-at-build-time` for the
+  `Down` classes, so their handles are made as the image builds. The metadata is generated from everyui.h and committed
+  (qt/src/jvm/resources and its kin), and a compile fails where it is not as the header makes it (`sbt qtJvmMetadata`
+  writes it). The natives jar tells native-image to carry its libraries, which the image copies out as it starts.
+  `QtNativeImage` checks GraalVM's version (its release file) and names it where it is older.
+
+### Checked
+
+`qtJvm/testFull` runs QtLayerSpec, PortalSpec (the portal's chooser, Inhibit, the dock, the location, GeoClue: on
+buses of the spec's own), QtSignInSpec and the shared specs on the JVM, forked, offscreen, with no bus of the
+desktop's (DBUS_SESSION_BUS_ADDRESS at a path that is not there, given as the JVM is started): 101, as on Scala Native,
+where QtSignInSpec runs too. `qtJvm/qtSmoke` walks the twenty demos, and `qtJvm/qtNativeImageSmoke` the same on a
+native image; their screenshots match the Scala Native binary's but for what moves with the clock (a progress ring,
+an elapsed time, a frame mid-animation). QtWindowsCheck and QtTrayCheck take a launch command as well as a binary,
+and pass on the JVM and on the native image as on Scala Native: the primary, openWindow at a path, a plain launch
+handed over (a second JVM started with this one's options and class path), the primary killed and another taking over,
+a headless primary raised and given a window apart, on a private bus and by the lock file; the tray's item, menu,
+notification, attention and click. The Monaco gallery and the terminal demo run their guests in Qt WebEngine on the JVM
+(`monacoQtJvm`, `terminalQtJvm`). In the floor's container (Ubuntu 24.04, Qt 6.4.2, a PulseAudio null sink and source,
+no network, no display) the JVM example walked the twenty demos, played a local video (VP8, its size and codec read
+back), played the audio demo's four players to their ends, and recorded, played back and streamed the voice demo's
+tones. A consumer's app built with sbt-everyui from published jars ran with the prebuilt libraries (copied out of
+the natives jar into its cache) and with `everyuiQtNatives := "host"` (built here against Qt 6.12).
+
+Building the libraries against 6.4 and running them on 6.12 found one thing a same-version build hides: a variant's
+enum (`QVariant::value<QMediaFormat::VideoCodec>()`) reads as none across the two, so a player's codec and its tracks'
+languages were empty; everyui_qt_media.cpp reads the enumerator from the variant's bytes, bounded by the enum, which
+any version agrees on (Scala Native's links against the machine's own Qt, which never met it). Qt 6.4's Gui says
+"Timers cannot be stopped from another thread" as a JVM process ends: its own globals are torn down by `exit()` on the
+JVM launcher's thread, after the window and the loop are gone; 6.12 does not, and nothing is lost.
+
 ## Windows on the desktop: one process per window (2026-11-29)
 
 Voidcraft runs in several browser windows across KDE's workspaces and needs the same of its desktop app. The desktop

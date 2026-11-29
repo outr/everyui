@@ -1,5 +1,8 @@
-// EveryUI's render library ABI: what the program (Scala Native) asks of the layer that draws it. Nothing here names a
-// toolkit: Qt 6 Widgets carries it on Linux (everyui_qt.cpp), and a Win32 or AppKit layer can carry the same calls.
+// EveryUI's render library ABI: what the program (on Scala Native, linked with it; or on the JVM, through FFM, the
+// layer a shared library) asks of the layer that draws it. Nothing here names a toolkit: Qt 6 Widgets carries it on
+// Linux (everyui_qt.cpp), and a Win32 or AppKit layer can carry the same calls. The program's bindings are generated
+// from these declarations (project/QtAbi.scala), so each is written as that reads it: one a statement, of the types
+// used here.
 //
 // A node is a number; 0 is none, or the window. Strings are NUL-terminated UTF-8, borrowed for the call; a string the
 // library returns is the caller's, given back with eui_free_str. Every call is made on the thread that called eui_init,

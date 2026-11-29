@@ -198,6 +198,9 @@ def backendSources(backend: String, spice: Boolean): Seq[File] =
 //   everyui-qt            (Native)     the shared UI layer over Qt 6 Widgets, its C++ as resources, with the network module
 //   everyui-qt-web        (Native)     web guests in embeds on the Qt backend, over Qt WebEngine
 //   everyui-qt-media      (Native)     players and voice audio on the Qt backend, over Qt Multimedia
+//   everyui-qt-jvm        (JVM 22+)    the same Qt backend on the JVM, its C++ a shared library called through FFM
+//   everyui-qt-jvm-web, everyui-qt-jvm-media (JVM 22+)    its embeds' guests, and its players and voice audio
+//   everyui-qt-jvm-natives-linux-x86_64     its libraries, built against Qt 6.4 in a container (QtFloor)
 //   everyui-roku          (JVM, TASTy) the shared UI layer over SceneGraph, with the network module, for the compiler
 //   everyui-tvos          (JVM, TASTy) the shared UI layer over UIKit, with the network module, for the compiler
 //   everyui-compiler      (JVM)        Scala 3 TASTy to BrightScript and Swift, which the sbt plugin runs
@@ -649,9 +652,10 @@ def qtNative(web: Boolean, media: Boolean, own: Boolean): Seq[Setting[?]] = {
 }
 
 /** What of a part of the Qt backend (`part`: qt, qt/web or qt/media) is an edition's own (`edition`: "native" for
-  * Scala Native), beside the sources the editions share (`part`/src/main): its Scala-typed ABI and its calls to the
-  * system (`part`/src/`edition`), and the ABI's externs, generated from everyui.h as the build compiles
-  * (project/QtAbi.scala). */
+  * Scala Native, "jvm" for the JVM), beside the sources the editions share (`part`/src/main): its Scala-typed ABI and
+  * its calls to the system (`part`/src/`edition`), and the ABI's bindings, generated from everyui.h as the build
+  * compiles (project/QtAbi.scala): Scala Native's externs, or the JVM's FFM bindings, a Java class, with their
+  * native-image metadata. */
 def qtEdition(edition: String, part: File): Seq[Setting[?]] = {
   val binding = part.getName match {
     case "web" => QtAbi.webBinding
@@ -661,9 +665,29 @@ def qtEdition(edition: String, part: File): Seq[Setting[?]] = {
   Seq(
     Compile / unmanagedSourceDirectories += part / "src" / edition / "scala",
     Compile / sourceGenerators += Def.task {
-      QtAbi.nativeSources((ThisBuild / baseDirectory).value, binding, (Compile / sourceManaged).value / "qt-abi")
+      val root = (ThisBuild / baseDirectory).value
+      val out = (Compile / sourceManaged).value / "qt-abi"
+      if (edition == "native") QtAbi.nativeSources(root, binding, out) else QtAbi.jvmSources(root, binding, out)
     }.taskValue
-  )
+  ) ++ (if (edition == "native") Nil else Seq(
+    Compile / unmanagedSourceDirectories += part / "src" / edition / "java",
+    // native-image's metadata for the bindings, committed (part/src/jvm/resources) and checked against the header
+    // before a compile: `sbt qtJvmMetadata` writes it anew
+    Compile / unmanagedResourceDirectories += part / "src" / edition / "resources",
+    qtJvmMetadata ++= Def.uncached(QtAbi.write(qtJvmMetadataFiles(part, binding).value)),
+    Compile / compile := Def.uncached((Compile / compile).dependsOn(Def.task {
+      val stale = QtAbi.stale(qtJvmMetadataFiles(part, binding).value)
+      if (stale.nonEmpty) throw new sbt.internal.util.MessageOnlyException("native-image's metadata is not as " +
+        "everyui.h makes it: " + stale.mkString(", ") + " (sbt qtJvmMetadata writes it)")
+    }).value)
+  ))
+}
+
+@transient val qtJvmMetadata = taskKey[Seq[File]]("Write native-image's metadata for the JVM's Qt bindings (qt/src/jvm/resources, and qt/web's and qt/media's), as everyui.h makes it")
+def qtJvmMetadataFiles(part: File, binding: QtAbi.Binding) = Def.task {
+  QtAbi.nativeImageFiles((ThisBuild / baseDirectory).value, binding,
+    if (binding == QtAbi.coreBinding) "everyui-qt-jvm" else "everyui-qt-jvm-" + part.getName,
+    part / "src" / "jvm" / "resources")
 }
 
 lazy val qt = (project in file("qt"))
@@ -687,25 +711,10 @@ lazy val qt = (project in file("qt"))
     // the example's demos walked headless (Qt's offscreen platform: no display is touched, no input but the app's own
     // hooks), a screenshot of each in qt/out-smoke; a demo that ends badly, logs an error or saves no picture fails it
     qtSmoke := {
-      import scala.sys.process.*
       val binary = fileConverter.value.toPath((Compile / nativeLink).value).toFile
-      val root = (ThisBuild / baseDirectory).value
-      val out = baseDirectory.value / "out-smoke"
       val log = streams.value.log
-      IO.delete(out)
-      IO.createDirectory(out)
-      val failed = QtSmoke.demos.filter { demo =>
-        val shot = out / (demo + ".png")
-        val lines = scala.collection.mutable.Buffer.empty[String]
-        val walk = "wait:1.5;key:Tab;key:Tab;wait:0.5;shot:" + shot.getAbsolutePath + ";quit"
-        val code = Process(Seq(binary.getAbsolutePath, "--size=1280x800", "--demo=" + demo,
-          "--assets=" + (root / "assets").getAbsolutePath, "--walk=" + walk), root, "QT_QPA_PLATFORM" -> "offscreen")
-          .!(ProcessLogger(l => lines += l, l => lines += l))
-        val errors = lines.filter(l => l.contains("[ui] ERROR") || l.startsWith("Exception in thread"))
-        val bad = code != 0 || !shot.isFile || errors.nonEmpty
-        log.info((if (bad) "FAILED " else "ok     ") + demo + (if (errors.nonEmpty) ": " + errors.head else ""))
-        bad
-      }
+      val failed = QtSmoke.walk(Seq(binary.getAbsolutePath), (ThisBuild / baseDirectory).value,
+        baseDirectory.value / "out-smoke", log.info(_))
       if (failed.nonEmpty) sys.error("the Qt smoke walk failed: " + failed.mkString(", "))
     },
   )
@@ -1077,7 +1086,8 @@ lazy val root = (project in file("."))
   .aggregate(compiler, compilerApi, reactive, reactiveTest, roku, tvos, desktop, android, webcheck, checks, server, seo,
     web, networkJvm, networkJs, monaco, terminal, sbtEveryui, seoJs, memory,
     desktopPublished, androidPublished, rokuPublished, tvosPublished, monacoDesktopPublished, monacoAndroidPublished,
-    terminalDesktopPublished, terminalAndroidPublished, qt, qtPublished, qtWebPublished, qtMediaPublished)
+    terminalDesktopPublished, terminalAndroidPublished, qt, qtPublished, qtWebPublished, qtMediaPublished,
+    qtJvm, qtJvmPublished, qtJvmWebPublished, qtJvmMediaPublished, qtJvmNativesPublished)
   .settings(
     name := "everyui",
     publish / skip := true,
@@ -1509,3 +1519,245 @@ lazy val qtHeaders = Def.task {
   }
 }
 
+// --- qt on the JVM: the same backend, its C++ layer a shared library called through FFM ---------------------------------
+// Everything over the ABI is qt/src/main (and qt/web, qt/media), compiled unchanged; what differs is an edition's own
+// (qt/src/jvm: the ABI over FFM bindings generated from everyui.h, and the JDK's calls; Scala Native's is qt/src/native).
+// The C++ is built as shared libraries (libeveryui_qt.so, and apart libeveryui_qt_media.so and libeveryui_qt_web.so)
+// against Qt 6.4 in a podman container of Ubuntu 24.04 (QtFloor), so they run on every Qt from 6.4 on, and published as
+// everyui-qt-jvm-natives-<os>-<arch>; an app can build them against its machine's Qt instead (EveryUIQtJvmPlugin). FFM
+// is final from JDK 22, which the JVM editions need (the build runs on 27).
+//
+//   sbt qtJvm/run                       the example on the JVM (under xvfb-run, or with QT_QPA_PLATFORM=offscreen)
+//   sbt qtJvm/test                      the backend's specs on the JVM (QtLayerSpec, PortalSpec, on buses of their own)
+//   sbt qtJvm/qtSmoke                   the demos walked headless on the JVM, screenshots in qt/jvm/out-smoke
+//   sbt qtJvm/qtJvmClasspath            the example's class path, for the checks (qt/check) and a native image
+//   sbt qtJvmNatives/qtJvmLibraries     the libraries, built in the container, in target/qt-jvm-natives
+@transient val qtJvmLibraries = taskKey[File]("Build the Qt layer's shared libraries against Qt 6.4 in a podman container of Ubuntu 24.04 (QtFloor): the directory they are in")
+@transient val qtJvmCheck = taskKey[Unit]("Check the JVM is 22 or later, as FFM needs")
+@transient val qtJvmClasspath = taskKey[File]("The JVM example's runtime class path, one entry a line, in qt/jvm/out/classpath.txt")
+@transient val qtJvmNativeImage = taskKey[File]("A native image of the JVM example (GraalVM 25.3 or later at GRAALVM_HOME), in qt/jvm/out-image")
+@transient val qtNativeImageSmoke = taskKey[Unit]("The demos walked headless on the native image of the JVM example, screenshots in qt/jvm/out-smoke-image")
+
+def qtJvmLibrariesTask = Def.task {
+  val root = (ThisBuild / baseDirectory).value
+  val log = streams.value.log
+  val out = root / "target" / "qt-jvm-natives" / "native" / "linux-x86_64"
+  val libraries = QtFloor.libraries(root, out, root / "target" / "qt-jvm-natives-work", log.info(_))
+  QtFloor.checkExports(root, libraries)
+  out
+}
+
+/** The JVM's version, failing below 22 with what to do. */
+lazy val qtJvmCheckTask = Def.task {
+  val version = sys.props("java.specification.version").split('.').head.toInt
+  if (version < 22) throw new sbt.internal.util.MessageOnlyException("The Qt backend on the JVM calls its C++ through " +
+    "FFM, final from JDK 22, and this build runs on JDK " + version + ": run sbt on JDK 22 or later (27 is EveryUI's)")
+}
+
+/** The Qt backend's sources on the JVM, for a project over it: the example (`qtJvm`), the galleries, or a published
+  * module. As `qtNative`, with the JVM edition of each part (qtEdition "jvm"): the desktop's tray and windows over the
+  * JDK's own sockets and locks (DBusSocket, LocalLock), Spice's JDK client, and the C++ as resources, for an app that
+  * builds the libraries against its machine's Qt. */
+def qtJvmSources(web: Boolean, media: Boolean): Seq[Setting[?]] = {
+  val root = file("qt").getAbsoluteFile
+  Seq(
+    Compile / unmanagedSourceDirectories ++= Seq(sharedSources, networkSources, networkBackend("jvm"),
+      networkBackend("files"), networkBackend("spice"), networkBackend("fabric"), root / "src" / "main" / "scala"),
+    Compile / unmanagedResourceDirectories += root / "src" / "main" / "resources",
+    Compile / unmanagedSources ++= Seq("DBusConnection", "DBusMessage", "DBusPath", "DBusReader", "DBusSignature",
+      "DBusSocket", "DBusStruct", "DBusVariant", "DBusWire", "DBusWriter", "SniTray", "TrayMenu", "TrayHost", "TrayScreen",
+      "WaitingTray").map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "tray" / (n + ".scala")).getAbsoluteFile),
+    Compile / unmanagedSources ++= Seq("Windows", "WindowBus", "WindowLock", "Relaunch", "LocalLock")
+      .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "window" / (n + ".scala")).getAbsoluteFile),
+    libraryDependencies ++= Seq(
+      "com.outr" %% "reactify" % reactifyVersion,
+      "com.outr" %% "spice-client-jvm" % spiceVersion,
+      "org.typelevel" %% "fabric-io" % fabricVersion),
+    excludeDependencies := Nil,
+    javacOptions ++= Seq("--release", "22"),
+    qtJvmMetadata := Nil,
+    qtJvmCheck := qtJvmCheckTask.value,
+    Compile / compile := Def.uncached((Compile / compile).dependsOn(qtJvmCheck).value)
+  ) ++ qtEdition("jvm", root) ++ (if (!web) Nil else Seq(
+    Compile / unmanagedSourceDirectories += root / "web" / "src" / "main" / "scala",
+    Compile / unmanagedResourceDirectories += root / "web" / "src" / "main" / "resources"
+  ) ++ qtEdition("jvm", root / "web")) ++ (if (!media) Nil else Seq(
+    Compile / unmanagedSourceDirectories += root / "media" / "src" / "main" / "scala",
+    Compile / unmanagedResourceDirectories += root / "media" / "src" / "main" / "resources"
+  ) ++ qtEdition("jvm", root / "media"))
+}
+
+/** An app of this build's on the JVM edition, run here: forked, with native access, the libraries the container built
+  * (-Deveryui.qt.lib), and no bus of the desktop's (DBUS_SESSION_BUS_ADDRESS at a path that is not there). */
+def qtJvmApp: Seq[Setting[?]] = Seq(
+  Compile / run / fork := true,
+  run / baseDirectory := (ThisBuild / baseDirectory).value,
+  run / javaOptions ++= Seq("--enable-native-access=ALL-UNNAMED", "-XX:+UseSerialGC",
+    "-Deveryui.qt.lib=" + (qtJvmNatives / qtJvmLibraries).value.getAbsolutePath),
+  run / envVars ++= Map("DBUS_SESSION_BUS_ADDRESS" -> "unix:path=/nonexistent/everyui-qt-jvm-bus")
+)
+
+lazy val qtJvmNatives = (project in file("qt/jvm/natives"))
+  .settings(
+    name := "everyui-qt-jvm-natives-linux-x86_64",
+    publish / skip := true,
+    qtJvmLibraries := qtJvmLibrariesTask.value
+  )
+
+lazy val qtJvm = (project in file("qt/jvm"))
+  .settings(qtJvmSources(web = false, media = true))
+  .settings(qtJvmApp)
+  .settings(
+    name := "everyui-qt-jvm-example",
+    publish / skip := true,
+    Compile / unmanagedSourceDirectories ++= Seq(appSources, demoSources("jvm"), protocolSources,
+      (file("app") / "qt" / "src" / "main" / "scala").getAbsoluteFile),
+    Compile / unmanagedSources ++= Seq("TrayDemo.scala", "WindowsDemo.scala")
+      .map(n => (file("app") / "desktop" / "src" / "main" / "scala" / "everyui" / "desktop" / n).getAbsoluteFile),
+    Compile / mainClass := Some("everyui.qt.QtApp"),
+    // the backend's specs (qt/src/test: QtLayerSpec, PortalSpec) and the shared ones of plain Scala, as on Scala Native,
+    // with the JVM's setup of their environment (qt/src/test/jvm): a forked JVM, offscreen, its settings in a directory
+    // of the run's own, and no bus of the desktop's
+    Test / unmanagedSourceDirectories ++= Seq("scala", "jvm/scala").map(d => (file("qt") / "src" / "test" / d).getAbsoluteFile),
+    Test / unmanagedSources ++= Seq("app/PathHistorySpec.scala", "app/PresenceSpec.scala", "app/BusySpec.scala",
+      "log/RedactSpec.scala", "log/AnsiParserSpec.scala", "log/LogClassifierSpec.scala",
+      "trickplay/BifIndexSpec.scala", "trickplay/Bifs.scala", "event/FlingSpec.scala")
+      .map(n => (file("desktop") / "src" / "test" / "scala" / "everyui" / n).getAbsoluteFile),
+    libraryDependencies += "org.scalatest" %% "scalatest" % "3.2.20" % Test,
+    Test / fork := true,
+    Test / parallelExecution := false,
+    Test / testForkedParallel := false,
+    Test / baseDirectory := (ThisBuild / baseDirectory).value,
+    Test / javaOptions ++= Seq("--enable-native-access=ALL-UNNAMED", "-Xss8m",
+      "-Deveryui.qt.lib=" + (qtJvmNatives / qtJvmLibraries).value.getAbsolutePath),
+    Test / envVars ++= {
+      val home = (target.value / "everyui-qt-jvm-spec-home").getAbsolutePath
+      Map("QT_QPA_PLATFORM" -> "offscreen", "XDG_CONFIG_HOME" -> home, "XDG_DATA_HOME" -> home,
+        "DBUS_SESSION_BUS_ADDRESS" -> "unix:path=/nonexistent/everyui-qt-jvm-bus")
+    },
+    qtJvmClasspath := {
+      val conv = fileConverter.value
+      val cp = (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
+      val out = baseDirectory.value / "out" / "classpath.txt"
+      IO.write(out, cp.mkString("\n"))
+      out
+    },
+    // the example's demos walked headless on the JVM, as qt/qtSmoke walks the native binary's
+    qtSmoke := {
+      val conv = fileConverter.value
+      val cp = (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString).mkString(":")
+      val java = javaHome.value.map(_ / "bin" / "java").getOrElse(file(sys.props("java.home")) / "bin" / "java")
+      val command = Seq(java.getAbsolutePath, "--enable-native-access=ALL-UNNAMED", "-XX:+UseSerialGC",
+        "-Deveryui.qt.lib=" + (qtJvmNatives / qtJvmLibraries).value.getAbsolutePath, "-cp", cp, "everyui.qt.QtApp")
+      val log = streams.value.log
+      val failed = QtSmoke.walk(command, (ThisBuild / baseDirectory).value, baseDirectory.value / "out-smoke", log.info(_))
+      if (failed.nonEmpty) sys.error("the Qt smoke walk on the JVM failed: " + failed.mkString(", "))
+    },
+    // a native image of the example (GraalVM 25.3 or later, GRAALVM_HOME), the libraries in it as everyui-qt-jvm-natives
+    // carries them, and the demos walked on it
+    qtJvmNativeImage := {
+      val conv = fileConverter.value
+      val cp = (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toFile) :+
+        conv.toPath((qtJvmNativesPublished / Compile / packageBin).value).toFile
+      val log = streams.value.log
+      val graal = everyui.sbt.QtNativeImage.graalHome
+      everyui.sbt.QtNativeImage.problem(graal).foreach(p => throw new sbt.internal.util.MessageOnlyException("qtJvmNativeImage: " + p))
+      everyui.sbt.QtNativeImage.build(graal.get, cp, "everyui.qt.QtApp", baseDirectory.value / "out-image" / "everyui-qt-jvm",
+        Nil, log.info(_))
+    },
+    qtNativeImageSmoke := {
+      val image = qtJvmNativeImage.value
+      val log = streams.value.log
+      val failed = QtSmoke.walk(Seq(image.getAbsolutePath), (ThisBuild / baseDirectory).value,
+        baseDirectory.value / "out-smoke-image", log.info(_))
+      if (failed.nonEmpty) sys.error("the Qt smoke walk on the native image failed: " + failed.mkString(", "))
+    }
+  )
+
+// --- the Monaco gallery and the terminal demo on the JVM's Qt backend, their guests in Qt WebEngine ------------------
+//   sbt monacoQtJvm/run terminalQtJvm/run     (under xvfb-run; `--shot=out.png` saves a frame)
+lazy val monacoQtJvm = (project in file("monaco/qt-jvm"))
+  .settings(qtJvmSources(web = true, media = false))
+  .settings(qtJvmApp)
+  .settings(
+    name := "everyui-monaco-qt-jvm-gallery",
+    publish / skip := true,
+    Compile / unmanagedSourceDirectories ++= Seq(monacoSources, monacoGallerySources,
+      (file("monaco") / "gallery" / "qt" / "src" / "main" / "scala").getAbsoluteFile),
+    Compile / resourceGenerators += monacoResources.taskValue,
+    Compile / mainClass := Some("everyui.monaco.gallery.GalleryQt")
+  )
+
+lazy val terminalQtJvm = (project in file("terminal/qt-jvm"))
+  .settings(qtJvmSources(web = true, media = false))
+  .settings(qtJvmApp)
+  .settings(
+    name := "everyui-terminal-qt-jvm-demo",
+    publish / skip := true,
+    Compile / unmanagedSourceDirectories ++= Seq(terminalSources, terminalDemoSources,
+      (file("terminal") / "demo" / "qt" / "src" / "main" / "scala").getAbsoluteFile),
+    Compile / resourceGenerators += terminalResources.taskValue,
+    Compile / mainClass := Some("everyui.terminal.demo.TerminalDemoQt")
+  )
+
+// --- qt on the JVM, published: everyui-qt-jvm (the backend over FFM, with its C++ as resources for an app that builds
+// the libraries itself), everyui-qt-jvm-web and everyui-qt-jvm-media (the optional modules, found by name as on Scala
+// Native), and everyui-qt-jvm-natives-linux-x86_64 (the libraries, built against Qt 6.4). Tested through the example
+// (qtJvm/test, qtJvm/qtSmoke) and the galleries.
+lazy val qtJvmPublished = (project in file("published/qt-jvm"))
+  .settings(published)
+  .settings(qtJvmSources(web = false, media = false))
+  .settings(
+    name := "everyui-qt-jvm",
+    description := "EveryUI's UI layer over Qt 6 Widgets on the JVM (FFM), with the network module",
+    Compile / resourceGenerators += fontResources.taskValue,
+    Compile / resourceGenerators += sharedLicenses.taskValue
+  )
+
+def qtJvmModule(part: String): Seq[Setting[?]] = Seq(
+  Compile / unmanagedSourceDirectories += (file("qt") / part / "src" / "main" / "scala").getAbsoluteFile,
+  Compile / unmanagedResourceDirectories += (file("qt") / part / "src" / "main" / "resources").getAbsoluteFile,
+  Compile / resourceGenerators += qtHeaders.taskValue,
+  javacOptions ++= Seq("--release", "22"),
+  qtJvmMetadata := Nil
+) ++ qtEdition("jvm", (file("qt") / part).getAbsoluteFile)
+
+lazy val qtJvmWebPublished = (project in file("published/qt-jvm-web"))
+  .dependsOn(qtJvmPublished)
+  .settings(published)
+  .settings(qtJvmModule("web"))
+  .settings(
+    name := "everyui-qt-jvm-web",
+    description := "Web guests in EveryUI's embeds on the Qt backend on the JVM, over Qt WebEngine"
+  )
+
+lazy val qtJvmMediaPublished = (project in file("published/qt-jvm-media"))
+  .dependsOn(qtJvmPublished)
+  .settings(published)
+  .settings(qtJvmModule("media"))
+  .settings(
+    name := "everyui-qt-jvm-media",
+    description := "Players and voice audio in EveryUI on the Qt backend on the JVM, over Qt Multimedia"
+  )
+
+lazy val qtJvmNativesPublished = (project in file("published/qt-jvm-natives"))
+  .settings(published)
+  .settings(
+    name := "everyui-qt-jvm-natives-linux-x86_64",
+    description := "The Qt layer of EveryUI's JVM Qt backend for Linux x86-64, built against Qt 6.4: libeveryui_qt.so, " +
+      "libeveryui_qt_media.so and libeveryui_qt_web.so",
+    crossPaths := false,
+    autoScalaLibrary := false,
+    // the libraries under native/linux-x86_64/, and native-image told to carry them
+    Compile / resourceGenerators += Def.task {
+      val from = (qtJvmNatives / qtJvmLibraries).value
+      val to = (Compile / resourceManaged).value
+      val libraries = (from * "*.so").get().map { so =>
+        IO.copyFile(so, to / "native" / "linux-x86_64" / so.getName)
+        to / "native" / "linux-x86_64" / so.getName
+      }
+      val metadata = to / "META-INF" / "native-image" / "com.outr" / name.value / "reachability-metadata.json"
+      IO.write(metadata, "{\n  \"resources\": [\n    { \"glob\": \"native/linux-x86_64/*.so\" }\n  ]\n}\n")
+      libraries :+ metadata
+    }.taskValue
+  )

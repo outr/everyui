@@ -1,0 +1,57 @@
+{
+  "foreign": {
+    "downcalls": [
+      { "returnType": "jint", "parameterTypes": ["void*", "jint", "jint", "void*"] },
+      { "returnType": "jint", "parameterTypes": ["void*"] },
+      { "returnType": "void", "parameterTypes": [] },
+      { "returnType": "void", "parameterTypes": ["jint", "jint", "jint"] },
+      { "returnType": "void", "parameterTypes": ["void*"] },
+      { "returnType": "void", "parameterTypes": ["jint", "jint"] },
+      { "returnType": "jlong", "parameterTypes": ["jint"] },
+      { "returnType": "void", "parameterTypes": ["jlong"] },
+      { "returnType": "void", "parameterTypes": ["jlong", "jlong", "jint"] },
+      { "returnType": "void", "parameterTypes": ["jlong", "jlong"] },
+      { "returnType": "void", "parameterTypes": ["jlong", "jint", "jdouble"] },
+      { "returnType": "void", "parameterTypes": ["jlong", "jint", "jint"] },
+      { "returnType": "void", "parameterTypes": ["jlong", "jint", "void*"] },
+      { "returnType": "jdouble", "parameterTypes": ["jlong", "jint"] },
+      { "returnType": "jint", "parameterTypes": ["jlong", "jint"] },
+      { "returnType": "void*", "parameterTypes": ["jlong", "jint"] },
+      { "returnType": "void", "parameterTypes": ["jlong", "jdouble", "void*", "void*"] },
+      { "returnType": "void", "parameterTypes": ["jlong", "void*"] },
+      { "returnType": "void", "parameterTypes": ["jlong", "void*", "void*", "jint", "jdouble", "jint", "void*", "void*", "jdouble", "void*", "void*"] },
+      { "returnType": "jint", "parameterTypes": ["void*", "void*", "jlong"] },
+      { "returnType": "jint", "parameterTypes": ["void*", "void*", "void*"] },
+      { "returnType": "jdouble", "parameterTypes": ["void*", "jdouble"] },
+      { "returnType": "void*", "parameterTypes": ["jlong", "jdouble", "void*", "void*", "void*"] },
+      { "returnType": "void*", "parameterTypes": ["void*", "jlong", "jint", "jint", "jint", "void*", "void*"] },
+      { "returnType": "void", "parameterTypes": ["jlong", "jint"] },
+      { "returnType": "void", "parameterTypes": ["jdouble", "jlong"] },
+      { "returnType": "jint", "parameterTypes": ["void*", "void*"] },
+      { "returnType": "void*", "parameterTypes": [] },
+      { "returnType": "jint", "parameterTypes": ["jlong", "jint", "void*", "void*", "void*"] },
+      { "returnType": "void", "parameterTypes": ["jint"] },
+      { "returnType": "void", "parameterTypes": ["jint", "jint", "void*"] },
+      { "returnType": "void", "parameterTypes": ["jlong", "jint", "jint", "jint", "jint", "jint"] },
+      { "returnType": "void*", "parameterTypes": ["void*", "jlong", "void*", "void*"] },
+      { "returnType": "void", "parameterTypes": ["void*", "jint"] },
+      { "returnType": "jdouble", "parameterTypes": ["jdouble"] },
+      { "returnType": "void*", "parameterTypes": ["jlong"] },
+      { "returnType": "jlong", "parameterTypes": ["void*", "jlong"] },
+      { "returnType": "jlong", "parameterTypes": [] },
+      { "returnType": "jdouble", "parameterTypes": [] },
+      { "returnType": "jint", "parameterTypes": ["void*", "jint"] },
+      { "returnType": "jint", "parameterTypes": ["jlong"] },
+      { "returnType": "jint", "parameterTypes": ["jlong", "void*"] },
+      { "returnType": "jint", "parameterTypes": ["jdouble", "jdouble"] },
+      { "returnType": "jint", "parameterTypes": ["jdouble", "jdouble", "jdouble"] },
+      { "returnType": "void", "parameterTypes": ["jdouble"] }
+    ],
+    "directUpcalls": [
+      { "class": "everyui.qt.Lib", "method": "eui_event_fnUpcall", "returnType": "jint", "parameterTypes": ["jlong", "jint", "jdouble", "jdouble", "void*"] }
+    ]
+  },
+  "reflection": [
+    { "type": "everyui.qt.Lib", "methods": [{ "name": "eui_event_fnUpcall", "parameterTypes": ["long", "int", "double", "double", "java.lang.foreign.MemorySegment"] }] }
+  ]
+}

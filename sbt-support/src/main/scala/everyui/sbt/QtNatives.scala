@@ -1,0 +1,117 @@
+package everyui.sbt
+
+import java.io.File
+import java.nio.file.Files
+import java.security.MessageDigest
+import scala.sys.process.*
+
+/** The Qt layer's C++ (everyui_qt.cpp and the rest, as everyui-qt's jars carry them) built as shared libraries, for
+  * the Qt backend on the JVM (everyui-qt-jvm), which calls them through FFM: libeveryui_qt.so (Widgets and Svg), and
+  * apart from it libeveryui_qt_media.so (Qt Multimedia) and libeveryui_qt_web.so (Qt WebEngine), which need it (found
+  * beside them, by their $ORIGIN), so an app without players or embeds never loads those Qt libraries.
+  *
+  * Built with g++ and Qt's flags from pkg-config, by a `Shell` that runs each command: here, against the machine's own
+  * Qt (sbt-everyui's EveryUIQtJvmPlugin, for an app that would rather), or in a container of the oldest distribution
+  * supported (EveryUI's own build, for everyui-qt-jvm-natives: Qt 6.4, whose libraries run on every later Qt 6, its ABI
+  * kept within a major version). Each library is built again only when what it is built from has changed. */
+object QtNatives {
+  /** Runs a command (its words), answering its exit code and what it printed. */
+  type Shell = Seq[String] => (Int, String)
+
+  /** Here, on this machine. */
+  val local: Shell = command => {
+    val out = new StringBuilder
+    val code = Process(command).!(ProcessLogger(l => out.append(l).append('\n'), l => out.append(l).append('\n')))
+    (code, out.toString)
+  }
+
+  /** One library: lib`name`.so from `sources` (the .cpp files), its headers in `include`, linking `packages` and the
+    * libraries of ours it `needs`. */
+  final case class Library(name: String, sources: Seq[File], packages: Seq[String], needs: Seq[String])
+
+  /** The core's library from `sources` (the layer's .cpp files, all of them as the jars carry them), and with `media`
+    * and `web` the players' (everyui_qt_media.cpp) and the web guests' (everyui_qt_web.cpp) apart. */
+  def libraries(sources: Seq[File], media: Boolean, web: Boolean): Seq[Library] = {
+    val cpp = sources.filter(_.getName.endsWith(".cpp")).sortBy(_.getName)
+    def named(n: String) = cpp.filter(_.getName == n)
+    Library("everyui_qt", cpp.filterNot(f => f.getName == MediaSource || f.getName == WebSource), QtPackages.qt, Nil) +:
+      ((if (media) Seq(Library("everyui_qt_media", named(MediaSource), QtPackages.qt :+ QtPackages.multimedia, Seq("everyui_qt")))
+        else Nil) ++
+        (if (web) Seq(Library("everyui_qt_web", named(WebSource), QtPackages.qt :+ QtPackages.webEngine, Seq("everyui_qt")))
+          else Nil))
+  }
+
+  val MediaSource = "everyui_qt_media.cpp"
+  val WebSource = "everyui_qt_web.cpp"
+
+  /** The platforms EveryUI publishes the libraries for (everyui-qt-jvm-natives-<platform>). */
+  val published: Set[String] = Set("linux-x86_64")
+
+  /** This machine's directory under /native/ in a natives jar, as everyui.qt.QtLibrary names it: linux-x86_64,
+    * linux-aarch64. */
+  def platform: String = {
+    val os = sys.props.getOrElse("os.name", "").toLowerCase
+    val arch = sys.props.getOrElse("os.arch", "") match {
+      case "amd64" | "x86_64" => "x86_64"
+      case "aarch64" | "arm64" => "aarch64"
+      case other => other
+    }
+    (if (os.startsWith("linux")) "linux" else os.replace(' ', '-')) + "-" + arch
+  }
+
+  /** The C++ options every file is compiled with, beside Qt's flags. */
+  val cppOptions: Seq[String] = QtPackages.cppOptions ++ Seq("-O2", "-g0")
+
+  /** `libraries` built into `out`, their objects under `work`, `include` the headers' directory: each command run by
+    * `shell` with `paths` turning a file here into its path there (a container's mount). Answers the libraries;
+    * throws, with the compiler's words, where one does not build. */
+  def build(libraries: Seq[Library], include: File, out: File, work: File, shell: Shell, paths: File => String,
+            log: String => Unit): Seq[File] = {
+    out.mkdirs()
+    work.mkdirs()
+    def run(command: Seq[String]): String = {
+      val (code, said) = shell(command)
+      if (code != 0) throw new IllegalStateException("QtNatives: " + command.mkString(" ") + " failed (" + code + "):\n" + said)
+      said
+    }
+    val version = run(Seq("pkg-config", "--modversion", "Qt6Core")).trim
+    libraries.map { lib =>
+      val so = new File(out, "lib" + lib.name + ".so")
+      val stamp = new File(work, lib.name + ".stamp")
+      val inputs = (lib.sources ++ Option(include.listFiles()).toSeq.flatten.filter(_.getName.endsWith(".h")).sortBy(_.getName))
+        .map(f => f.getName + ":" + digest(Files.readAllBytes(f.toPath))) ++ lib.packages ++ lib.needs ++ cppOptions :+ version
+      val key = digest(inputs.mkString("\n").getBytes("UTF-8"))
+      if (so.isFile && stamp.isFile && new String(Files.readAllBytes(stamp.toPath), "UTF-8") == key) so
+      else {
+        log("QtNatives: building " + so.getName + " against Qt " + version)
+        val cflags = QtPackages.words(run(Seq("pkg-config", "--cflags") ++ lib.packages))
+        val libs = QtPackages.words(run(Seq("pkg-config", "--libs") ++ lib.packages))
+        val objects = Parallel.map(lib.sources) { src =>
+          val o = new File(work, lib.name + "-" + src.getName.stripSuffix(".cpp") + ".o")
+          run(Seq("g++") ++ cppOptions ++ Seq("-I" + paths(include)) ++ cflags ++ Seq("-c", paths(src), "-o", paths(o)))
+          o
+        }
+        val ours = if (lib.needs.isEmpty) Nil else Seq("-L" + paths(out)) ++ lib.needs.map("-l" + _) :+ "-Wl,-rpath,$ORIGIN"
+        run(Seq("g++", "-shared", "-o", paths(so)) ++ objects.map(paths) ++ ours ++ libs ++ QtPackages.linkOptions ++
+          Seq("-Wl,--no-undefined", "-Wl,--as-needed", "-Wl,-soname,lib" + lib.name + ".so"))
+        Files.write(stamp.toPath, key.getBytes("UTF-8"))
+        so
+      }
+    }
+  }
+
+  /** The eui_ functions `so` defines, by its dynamic symbols (binutils' nm). */
+  def exported(so: File): Set[String] = {
+    val (code, said) = local(Seq("nm", "-D", "--defined-only", so.getPath))
+    if (code != 0) throw new IllegalStateException("QtNatives: nm " + so + " failed:\n" + said)
+    said.linesIterator.map(_.trim.split("\\s+")).collect { case Array(_, "T", name) if name.startsWith("eui_") => name }.toSet
+  }
+
+  /** Whether g++ and pkg-config are here, and what pkg-config does not find of `packages`. */
+  def missing(packages: Seq[String]): Seq[String] =
+    (if (scala.util.Try(Process(Seq("g++", "--version")).!!).isSuccess) Nil else Seq("g++")) ++
+      packages.filterNot(QtPackages.exists)
+
+  private def digest(bytes: Array[Byte]): String =
+    MessageDigest.getInstance("SHA-256").digest(bytes).take(16).map(b => f"${b & 0xff}%02x").mkString
+}

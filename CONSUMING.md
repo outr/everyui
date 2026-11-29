@@ -18,6 +18,9 @@ Between releases, `sbt publishLocal` in this repository publishes the working tr
 | `"com.outr" %% "everyui-qt" % "0.1.0"` | the UI layer over Qt 6 Widgets (its C++ compiled into the app's link), with the network module | Scala Native (Linux) |
 | `"com.outr" %% "everyui-qt-web" % "0.1.0"` | web guests in embeds on the Qt backend, over Qt WebEngine | Scala Native (Linux) |
 | `"com.outr" %% "everyui-qt-media" % "0.1.0"` | players and voice audio on the Qt backend, over Qt Multimedia | Scala Native (Linux) |
+| `"com.outr" %% "everyui-qt-jvm" % "0.1.0"` | the same Qt backend on the JVM, its Qt layer a shared library called through FFM, with the network module | JVM 22+ (Linux) |
+| `"com.outr" %% "everyui-qt-jvm-web"`, `"everyui-qt-jvm-media"` | web guests in embeds, and players and voice audio, on the JVM's Qt backend | JVM 22+ (Linux) |
+| `"com.outr" % "everyui-qt-jvm-natives-linux-x86_64" % "0.1.0"` | the JVM Qt backend's libraries, built against Qt 6.4 (sbt-everyui adds it) | Linux x86-64 |
 | `"com.outr" %% "everyui-roku" % "0.1.0"` | the UI layer over SceneGraph, with the network module, for the compiler | JVM (TASTy) |
 | `"com.outr" %% "everyui-tvos" % "0.1.0"` | the UI layer over UIKit, with the network module, for the compiler | JVM (TASTy) |
 | `"com.outr" %% "everyui-network" % "0.1.0"` | HTTP and DurableSocket, with Spice as the core: the web's, and a server's | JVM and Scala.js |
@@ -6444,6 +6447,104 @@ linked again inside `ubuntu:24.04` (Qt 6.4.2, clang 18) and `debian:13` (Qt 6.8.
 then the twenty demos are walked under the offscreen platform, a local video played, and a window opened by a second
 launch and taken over; a consumer's tray app, built from the published jars with everyui-qt alone, links there
 without libQt6Multimedia.
+
+### The Linux desktop on Qt, on the JVM (`everyui-qt-jvm`)
+
+The Qt backend runs on the JVM as well: the same Scala over the same C++ layer, which here is a shared library the app
+calls through the JDK's Foreign Function and Memory API (FFM) rather than code linked into a native binary. Everything
+above the layer is the Scala Native backend's own code, compiled unchanged: the same `everyui.qt.QtDesktop.launch`,
+the tray and notifications, windows and relaunching, the desktop portal (file chooser, Inhibit, the dock, location)
+and GeoClue, settings, the clipboard, snapshots, sign-in, and, with their modules, players and voice audio and embeds.
+It is published as `everyui-qt-jvm`, with `everyui-qt-jvm-media` and `everyui-qt-jvm-web` beside it as on Scala Native
+(found by name, so an app without them never loads Qt Multimedia or WebEngine), and the layer's libraries as
+`everyui-qt-jvm-natives-linux-x86_64`.
+
+```scala
+// project/plugins.sbt
+addSbtPlugin("com.outr" % "sbt-everyui" % "0.1.68")
+
+// build.sbt
+lazy val linux = project.in(file("linux"))
+  .enablePlugins(EveryUIQtJvmPlugin)
+  .settings(
+    scalaVersion := "3.10.0",
+    libraryDependencies += "com.outr" %% "everyui-qt-jvm" % everyuiVersion.value,
+    // as well, for players and voice audio, and for embeds (Monaco, the terminal, web pages):
+    //   "com.outr" %% "everyui-qt-jvm-media" % everyuiVersion.value
+    //   "com.outr" %% "everyui-qt-jvm-web" % everyuiVersion.value
+    Compile / mainClass := Some("myapp.Main"),   // calls everyui.qt.QtDesktop.launch, as on Scala Native
+    run / javaOptions += "-XX:+UseSerialGC"
+  )
+```
+
+**The libraries.** The layer is three shared libraries: `libeveryui_qt.so` (Qt's Widgets, Gui, Core and Svg), and
+apart from it `libeveryui_qt_media.so` (Qt Multimedia) and `libeveryui_qt_web.so` (Qt WebEngine), which need it and
+are loaded only by an app that uses them. `everyuiQtNatives` says where they come from:
+
+| `everyuiQtNatives` | the libraries |
+|---|---|
+| `"prebuilt"` (the default) | EveryUI's own, in `everyui-qt-jvm-natives-<os>-<arch>` (this machine's, which the plugin adds): built against Qt 6.4.2 in a container of Ubuntu 24.04 LTS, so they run on every Qt from 6.4 on (Qt keeps its ABI within Qt 6; the same files run on 6.4.2 and 6.12) |
+| `"host"` | built by the plugin against this machine's Qt (g++ and pkg-config, from the C++ the everyui-qt-jvm jars carry), into the app's own resources: for a Qt of the distribution's own patches, or an architecture EveryUI does not publish |
+
+Either way they are resources at `/native/<os>-<arch>/` (`linux-x86_64`; `linux-aarch64` is laid out for), copied
+out once into `$XDG_CACHE_HOME/everyui-qt/<hash>/` (`~/.cache` by default) as the app starts; `-Deveryui.qt.lib=<dir>`
+loads them from a directory instead (a distribution's package puts them under `/usr/lib/<app>/`). Without the plugin,
+an app adds `"com.outr" % "everyui-qt-jvm-natives-linux-x86_64" % everyuiVersion` itself and runs with
+`--enable-native-access=ALL-UNNAMED`. A user's machine needs Qt's runtime libraries as for Scala Native (the table
+above), but not libcurl: the network module is Spice over the JDK's own HTTP client, as on the JavaFX desktop.
+
+| Key | What it is |
+|---|---|
+| `everyuiQtNatives` | `"prebuilt"` or `"host"`, above |
+| `everyuiQtJvmMedia`, `everyuiQtJvmWeb` | with `"host"`, build the players' and the web guests' libraries: true where everyui-qt-jvm-media, everyui-qt-jvm-web is a dependency |
+| `everyuiQtJvmCheck` | that the JVM is 22 or later and, with `"host"`, that g++ and pkg-config's Qt packages are here, naming what is not: run before a compile |
+| `everyuiQtNativeImage` | a native image of the app (below) |
+
+**The JDK.** FFM is final from JDK 22, so the app runs on 22 or later (EveryUI builds and tests on 27). The window and
+its loop run on a thread of their own, `everyui-qt`, with a 64 MB stack, which becomes Qt's GUI thread; `main`
+waits on it, and every event comes back on it.
+
+**The collector.** A desktop app's heap is small and its work comes in short bursts, so the **Serial collector**
+(`-XX:+UseSerialGC`) suits it best: the least memory and no collector threads, at pauses of a few milliseconds on a heap
+this size. Measured on the example (DESIGN.md), Serial holds the JVM's resident memory lowest; G1, the JVM's default,
+grows its heap toward a quarter of the machine's memory, so with G1 cap it (`-XX:MaxHeapSize=256m`, or
+`-XX:MaxRAMPercentage=5`) and let it return what it does not use (`-XX:G1PeriodicGCInterval=10000`).
+
+**A native image.** With GraalVM 25.3 or later at `GRAALVM_HOME`, `sbt linux/everyuiQtNativeImage` makes a native
+image of the app (`target/native-image/<name>`): the app, the JDK and the Qt layer's libraries (carried in it,
+copied out as it starts) in one binary, which starts and runs in about the Scala Native binary's time and memory.
+What native-image needs to know of the layer (each downcall's shape, the callback's upcall, the optional modules found
+by name, the bindings' handles made as it builds) comes in the everyui-qt-jvm jars' `META-INF/native-image`, so an app
+adds only what its own code asks by reflection (`everyuiQtNativeImageOptions`). The task fails at once, saying why, on
+a GraalVM before 25.3: 25.0's downcalls run some hundreds of times slower, or its build fails.
+
+**Which to choose.** All three draw a desktop app with the same Scala.
+
+- **JavaFX** (`everyui-desktop`): Windows, macOS and Linux from one jar. On Linux the Qt backends start faster, take
+  less memory and give what JavaFX does not: a screen reader's tree (AT-SPI), Qt's own fields (IME, selection, the
+  context menu), the portal's file chooser.
+- **Qt on Scala Native** (`everyui-qt`): Linux, the smallest and quickest: one binary, no JVM, about a fifth of a
+  second to its first frame and about 100 MB resident.
+- **Qt on the JVM** (`everyui-qt-jvm`): Linux, for an app that wants the JVM: any Java library (a JDBC driver, a JVM
+  SDK), the JIT's throughput on heavy work, the JDK's debuggers and profilers, and no native link in its build. It
+  costs the JVM's start (about 0.6 s to the first frame) and memory (about 250 MB resident), which a native image of
+  it gives back.
+
+In EveryUI's own build:
+
+```
+sbt qtJvmNatives/qtJvmLibraries      the libraries, built against Qt 6.4 in a podman container (target/qt-jvm-natives)
+sbt qtJvm/run                        the example on the JVM (under xvfb-run, or QT_QPA_PLATFORM=offscreen)
+sbt qtJvm/test                       the backend's specs on the JVM, offscreen, on D-Bus buses of their own
+sbt qtJvm/qtSmoke                    the twenty demos walked headless on the JVM, screenshots in qt/jvm/out-smoke
+sbt qtJvm/qtNativeImageSmoke         a native image of the example (GRAALVM_HOME), and the demos walked on it
+sbt monacoQtJvm/run terminalQtJvm/run    the Monaco gallery and the terminal demo, their guests in Qt WebEngine
+```
+
+The libraries are built in a container of Ubuntu 24.04 (`qt/jvm/floor.Containerfile`, made the first time), so
+building EveryUI needs podman; each is built again only when its C++ has changed, and every function each defines is
+checked against everyui.h. The bindings over them are generated from everyui.h as the build compiles (the JVM's FFM
+calls in Java, Scala Native's externs, native-image's metadata), so the two editions call the same ABI.
 
 ### Windows on the desktop (`everyui.window`)
 
