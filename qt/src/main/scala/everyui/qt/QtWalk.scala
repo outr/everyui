@@ -43,7 +43,7 @@ object QtWalk {
       .flatMap(_.split("\\s+").lift(1)).getOrElse("?")
     val stat = read("/proc/self/stat").split(')').last.trim.split(" ")
     val ticks = stat.lift(11).flatMap(_.toLongOption).getOrElse(0L) + stat.lift(12).flatMap(_.toLongOption).getOrElse(0L)
-    "rss " + kb("Rss") + " kB pss " + kb("Pss") + " kB cpu " + (ticks * 10L) + " ms"
+    "rss " + kb("Rss") + " kB pss " + kb("Pss") + " kB cpu " + (ticks * 10L) + " ms nodes " + Abi.eui_get_f64(0L, Ids.Live).toInt
   }
 
   def start(steps: String): Unit = {
