@@ -71,7 +71,7 @@ class TableRow[T](table: VirtualTable[T]) extends ListRow[T] {
   }
 
   backgroundColor := {
-    val fill = ListRow.fill(selected(), current(), active(), drop().contains(DropPosition.Into))
+    val fill = ListRow.fill(selected(), current() && cursorShown(), active(), drop().contains(DropPosition.Into))
     if (fill != Color.Clear) fill else item().flatMap(t => table.rowColor()(t)).getOrElse(Color.Clear)
   }
   children += wash

@@ -15,7 +15,7 @@ class CalendarYear(calendar: Calendar, index: Int, cellWidth: Double, cellHeight
   val year: Val[Int] = own(Val(calendar.yearsFrom() + index))
   private val allowed: Val[Boolean] = own(Val(calendar.min.forall(_.year <= year()) && calendar.max.forall(_.year >= year())))
   private val current: Val[Boolean] = own(Val(year() == calendar.active().year))
-  private val lit: Val[Boolean] = own(Val(allowed() && (focusShown() || event.pointer.over())))
+  private val lit: Val[Boolean] = own(Val(allowed() && (focusShown() || event.pointer.hover())))
   private val pill = new Container
   private val words = new TextView
 

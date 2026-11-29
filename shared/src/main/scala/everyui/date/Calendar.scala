@@ -51,7 +51,7 @@ class Calendar(marks: (CalendarDate, Option[CalendarDate]) => DayMark, choose: C
   /** The day the pointer is over, if any. */
   val pointed: Var[Option[CalendarDate]] = own(Var(None))
   private val focusedDay: Var[Boolean] = own(Var(false))
-  /** The day the pointer is over, else the day with the focus: what a range's preview reaches to. */
+  /** The day the pointer is over, else the day with the focus where it is drawn: what a range's preview reaches to. */
   val pointing: Val[Option[CalendarDate]] = own(Val(pointed().orElse(if (focusedDay()) Some(active()) else None)))
 
   private val cellWidth: Double = width / 7.0
@@ -228,7 +228,9 @@ class Calendar(marks: (CalendarDate, Option[CalendarDate]) => DayMark, choose: C
       }
     }
 
-  private[date] def dayFocused(): Unit = focusedDay @= days.exists(_.focused())
+  // a range's preview reaches to the day with the focus only where the focus is drawn (the keys moving it, or a
+  // remote): a day a click or a tap chose has the focus out of sight, and the month turned by its arrows draws none
+  private[date] def dayFocused(): Unit = focusedDay @= days.exists(_.focusShown())
 
   /** Whether a year cell keeps `e`, as a day cell does. */
   private[date] def keepsYear(e: KeyEvent): Boolean =

@@ -19,7 +19,7 @@ class CalendarDay(calendar: Calendar, index: Int, cellWidth: Double, cellHeight:
   private val allowed: Val[Boolean] = own(Val(calendar.allowed(date())))
   private val mark: Val[DayMark] = own(Val(if (inMonth()) calendar.mark(date()) else DayMark.plain))
   private val today: Val[Boolean] = own(Val(date() == calendar.today))
-  private val lit: Val[Boolean] = own(Val(allowed() && (focusShown() || event.pointer.over())))
+  private val lit: Val[Boolean] = own(Val(allowed() && (focusShown() || event.pointer.hover())))
   private val diameter: Double = math.min(cellWidth, cellHeight) - 4.0
   private val band = new Container
   private val circle = new Container
@@ -64,10 +64,12 @@ class CalendarDay(calendar: Calendar, index: Int, cellWidth: Double, cellHeight:
     e.consume()
     calendar.pick(date())
   }
-  event.pointer.enter.attach(_ => if (inMonth()) calendar.pointed @= Some(date()))
+  // (a mouse's: a finger rests nowhere, and its tap leaves no preview behind)
+  event.pointer.enter.attach(e => if (!e.finger && inMonth()) calendar.pointed @= Some(date()))
   event.pointer.leave.attach(_ => if (calendar.pointed().contains(date())) calendar.pointed @= None)
   event.key.down.attach(e => calendar.dayKey(e))
   focused.attach(_ => calendar.dayFocused())
+  focusShown.attach(_ => calendar.dayFocused())
 
   override def keepsEvent(e: KeyEvent): Boolean = calendar.keepsDay(e)
 
