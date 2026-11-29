@@ -15,6 +15,8 @@ Between releases, `sbt publishLocal` in this repository publishes the working tr
 | `"com.outr" %% "everyui-web" % "0.1.0"` | the UI layer (components, layouts, focus, keymaps, screens, theme, i18n) over the DOM | Scala.js |
 | `"com.outr" %% "everyui-desktop" % "0.1.0"` | the UI layer over JavaFX, with the network module | JVM |
 | `"com.outr" %% "everyui-android" % "0.1.0"` | the UI layer over Android's Views, with the network module | JVM (Android) |
+| `"com.outr" %% "everyui-qt" % "0.1.0"` | the UI layer over Qt 6 Widgets (its C++ compiled into the app's link), with the network module | Scala Native (Linux) |
+| `"com.outr" %% "everyui-qt-web" % "0.1.0"` | web guests in embeds on the Qt backend, over Qt WebEngine | Scala Native (Linux) |
 | `"com.outr" %% "everyui-roku" % "0.1.0"` | the UI layer over SceneGraph, with the network module, for the compiler | JVM (TASTy) |
 | `"com.outr" %% "everyui-tvos" % "0.1.0"` | the UI layer over UIKit, with the network module, for the compiler | JVM (TASTy) |
 | `"com.outr" %% "everyui-network" % "0.1.0"` | HTTP and DurableSocket, with Spice as the core: the web's, and a server's | JVM and Scala.js |
@@ -6306,14 +6308,16 @@ lazy val desktop = project.in(file("desktop"))
   )
 ```
 
-### The Linux desktop on Qt (`qt`, not yet published)
+### The Linux desktop on Qt (`everyui-qt`)
 
 A second desktop backend runs the app as a **Scala Native** binary drawn by **Qt 6 Widgets**: a thin C++ layer behind a
 small C ABI (`qt/src/main/resources/scala-native/everyui.h`), which Scala Native compiles and links with the app. It
 starts in a fraction of JavaFX's time, in about half its memory, and gives Linux what JavaFX does not: a screen
 reader's tree (AT-SPI), Qt's own fields (IME, selection, the context menu), line heights and text shadows as asked,
-the screen kept awake, and the desktop portal's file chooser. It is built in this repository only (`qt`, the example
-app over it); it is not published yet, so an app cannot depend on it.
+the screen kept awake, and the desktop portal's file chooser. It is published as `everyui-qt` (its Scala as NIR,
+its C++ as resources an app's Scala Native link compiles), with `everyui-qt-web` for embeds; `qt` here is the example
+app over it. Its launcher is `everyui.qt.QtDesktop.launch(args, title, icon)(run)`, as the JavaFX desktop's is
+`Desktop.launch`.
 
 It needs Qt 6 (Widgets, D-Bus, Multimedia, Svg) and libcurl, found by `pkg-config`:
 

@@ -1711,7 +1711,11 @@ calls later and share every line of Scala.
 - **Threads**: everything runs on the thread that called `eui_init`, but `eui_after`, which any thread may call (a reply
   from libcurl's thread lands through it). `eui_run` is `@blocking`, so the collector never waits on the thread inside
   Qt's loop.
-- **Not in root's aggregate**: it needs Qt and libcurl's headers, so `sbt test` at the root is as it was.
+- **In root's aggregate**, with `everyui-qt` and `everyui-qt-web` (published/qt, published/qt-web), so the release builds,
+  tests and publishes them. Publishing packages NIR and the C++ as resources and links nothing; a link (an app's, the
+  specs') first checks pkg-config for Qt6Widgets, DBus, Multimedia, Svg (WebEngine with embeds) and libcurl, and names
+  any missing. `qt/test` runs offscreen, so root's `test` needs no display of its own; `qt/qtSmoke`, which links the
+  example and runs twenty demos (about three minutes), stays a task of its own.
 
 ### The ABI (everyui.h)
 

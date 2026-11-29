@@ -195,6 +195,8 @@ def backendSources(backend: String, spice: Boolean): Seq[File] =
 //   everyui-web           (Scala.js)   the shared UI layer over the DOM backend
 //   everyui-desktop       (JVM)        the shared UI layer over JavaFX, with the network module
 //   everyui-android       (JVM)        the shared UI layer over Android's Views, with the network module
+//   everyui-qt            (Native)     the shared UI layer over Qt 6 Widgets, its C++ as resources, with the network module
+//   everyui-qt-web        (Native)     web guests in embeds on the Qt backend, over Qt WebEngine
 //   everyui-roku          (JVM, TASTy) the shared UI layer over SceneGraph, with the network module, for the compiler
 //   everyui-tvos          (JVM, TASTy) the shared UI layer over UIKit, with the network module, for the compiler
 //   everyui-compiler      (JVM)        Scala 3 TASTy to BrightScript and Swift, which the sbt plugin runs
@@ -587,8 +589,8 @@ lazy val desktop = (project in file("desktop"))
 // Scala Native runs the app (the shared layer, reactify, Spice over libcurl); a thin C++ layer over Qt 6 Widgets draws
 // it, behind a small C ABI (qt/src/main/resources/scala-native: everyui.h, which another toolkit's layer can carry too,
 // and everyui_qt.cpp). Scala Native compiles and links the C++ itself, with Qt's flags from pkg-config. Named `qt`
-// rather than `native`, which in this build is the Roku's and tvOS's emitted code (app/native, network/native). Not
-// in root's aggregate: it needs Qt 6 and libcurl's headers, which no other module does.
+// rather than `native`, which in this build is the Roku's and tvOS's emitted code (app/native, network/native).
+// In root's aggregate with its published library (qtPublished, qtWebPublished); a link checks for Qt and libcurl first.
 //
 //   sbt qt/nativeLink                   qt/target/.../everyui-qt, a native binary
 //   sbt "qt/run --demo=widgets"         the example app, under xvfb-run or with QT_QPA_PLATFORM=offscreen here
@@ -605,6 +607,16 @@ def qtFlags(what: String, more: Seq[String] = Nil): Seq[String] = {
   scala.util.Try(Process(Seq("pkg-config", what) ++ qtModules ++ more).!!.trim.split("\\s+").toSeq.filter(_.nonEmpty)).getOrElse(Nil)
 }
 @transient val qtSmoke = taskKey[Unit]("Link the Qt backend's example and walk its demos headless, a screenshot of each in qt/out-smoke")
+
+/** The pkg-config packages the Qt backend links, checked before a link: an error naming each one missing. */
+def qtRequire(more: Seq[String]): Def.Initialize[Task[Unit]] = Def.task {
+  import scala.sys.process.*
+  val wanted = qtModules ++ more :+ "libcurl"
+  val missing = wanted.filterNot(m => scala.util.Try(Process(Seq("pkg-config", "--exists", m)).! == 0).getOrElse(false))
+  if (missing.nonEmpty) sys.error("The Qt backend links " + wanted.mkString(", ") + " through pkg-config, which finds no " +
+    missing.mkString(", ") + ": install their development packages (Qt 6 base, D-Bus, Multimedia, Svg" +
+    (if (more.nonEmpty) ", WebEngine" else "") + ", and libcurl)")
+}
 
 /** The Qt backend's sources, its C++ and what it links, for a project over it: the example (`qt`, whose own they are),
   * or an app of this build's (the Monaco and terminal galleries); `web` adds Qt WebEngine for web guests in embeds
@@ -631,10 +643,14 @@ def qtNative(web: Boolean, own: Boolean): Seq[Setting[?]] = {
       if (!out.exists || out.lastModified < header.lastModified) {
         IO.createDirectory(out.getParentFile)
         if (Process(Seq(moc, header.getAbsolutePath, "-o", out.getAbsolutePath, "-f", header.getName)).! != 0)
-          sys.error("moc failed on " + header)
+          sys.error("Qt's moc did not run on " + header + ": the Qt backend needs Qt 6's development files (qt6-base, with moc and pkg-config's Qt6Core)")
       }
       Seq(out)
     }.taskValue,
+    // a link (the app's, a spec's) needs the C++ libraries: said by name where pkg-config lacks one, before a compiler
+    // error would; compiling and publishing (NIR and the C++ as resources) need none of them
+    Compile / nativeLink := (Compile / nativeLink).dependsOn(qtRequire(webModules)).value,
+    Test / nativeLink := (Test / nativeLink).dependsOn(qtRequire(webModules)).value,
     nativeConfig ~= { c =>
       val embedded = if (web) c.withEmbedResources(true).withResourceIncludePatterns(Seq("**")) else c
       embedded.withCompileOptions(c.compileOptions ++ qtFlags("--cflags", webModules))
@@ -1062,7 +1078,7 @@ lazy val root = (project in file("."))
   .aggregate(compiler, compilerApi, reactive, reactiveTest, roku, tvos, desktop, android, webcheck, checks, server, seo,
     web, networkJvm, networkJs, monaco, terminal, sbtEveryui, seoJs, memory,
     desktopPublished, androidPublished, rokuPublished, tvosPublished, monacoDesktopPublished, monacoAndroidPublished,
-    terminalDesktopPublished, terminalAndroidPublished)
+    terminalDesktopPublished, terminalAndroidPublished, qt, qtPublished, qtWebPublished)
   .settings(
     name := "everyui",
     publish / skip := true,
@@ -1430,3 +1446,44 @@ lazy val terminalQt = (project in file("terminal/qt"))
     Compile / mainClass := Some("everyui.terminal.demo.TerminalDemoQt")
   )
   .settings(qtNative(web = true, own = false))
+
+// --- qt, published: everyui-qt (the backend, with its C++ as resources, which an app's Scala Native link compiles) and
+// everyui-qt-web (web guests in embeds, over Qt WebEngine). Publishing packages their NIR and C++; nothing is linked.
+lazy val qtPublished = (project in file("published/qt"))
+  .enablePlugins(ScalaNativePlugin)
+  .settings(published)
+  .settings(qtNative(web = false, own = false))
+  .settings(
+    name := "everyui-qt",
+    // its code is tested through the example (`qt/test`, `qt/qtSmoke`): no spec binary of its own to link
+    Test / test := Def.uncached(sbt.protocol.testing.TestResult.Passed),
+    Test / testFull := Def.uncached(sbt.protocol.testing.TestResult.Passed),
+    description := "EveryUI's UI layer over Qt 6 Widgets, on Scala Native, with the network module",
+    excludeDependencies := Nil,
+    Compile / resourceGenerators += fontResources.taskValue,
+    Compile / resourceGenerators += sharedLicenses.taskValue
+  )
+
+lazy val qtWebPublished = (project in file("published/qt-web"))
+  .enablePlugins(ScalaNativePlugin)
+  .dependsOn(qtPublished)
+  .settings(published)
+  .settings(
+    name := "everyui-qt-web",
+    // tested through the Monaco gallery and the terminal demo (monacoQt, terminalQt): no spec binary of its own
+    Test / test := Def.uncached(sbt.protocol.testing.TestResult.Passed),
+    Test / testFull := Def.uncached(sbt.protocol.testing.TestResult.Passed),
+    description := "Web guests in EveryUI's embeds on the Qt backend, over Qt WebEngine",
+    excludeDependencies := Nil,
+    Compile / unmanagedSourceDirectories += (file("qt") / "web" / "src" / "main" / "scala").getAbsoluteFile,
+    Compile / unmanagedResourceDirectories += (file("qt") / "web" / "src" / "main" / "resources").getAbsoluteFile,
+    // the core's headers beside its C++, which Scala Native compiles apart from everyui-qt's own
+    Compile / resourceGenerators += Def.task {
+      val from = (ThisBuild / baseDirectory).value / "qt" / "src" / "main" / "resources" / "scala-native"
+      val to = (Compile / resourceManaged).value / "scala-native"
+      Seq("everyui.h", "everyui_qt.h").map { h =>
+        IO.copyFile(from / h, to / h)
+        to / h
+      }
+    }.taskValue
+  )
