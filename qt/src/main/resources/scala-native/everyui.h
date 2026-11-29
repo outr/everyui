@@ -163,8 +163,9 @@ void eui_audio_write(uint64_t output, const int16_t *samples, int32_t frames, do
 void eui_audio_flush(uint64_t output);
 void eui_audio_close(uint64_t output);
 
-// web guests in embeds (the optional qtWeb module: everyui_qt_web.cpp, Qt WebEngine): the scheme registered before
-// eui_init, a guest in a node, words to it, its focus, let go; its files answered as EUI_WEB_REQUEST asks (a the job)
+// web guests in embeds (the optional qtWeb module: everyui_qt_web.cpp, Qt WebEngine): OpenGL contexts shared before
+// eui_init, a guest in a node (its view made as the node is first shown, the scheme registered before the first), words
+// to it, its focus, let go; its files answered as EUI_WEB_REQUEST asks (a the job)
 void eui_web_prepare(void);
 void eui_web_embed(uint64_t node, const char *url, const char *name);
 void eui_web_run(uint64_t node, const char *script);

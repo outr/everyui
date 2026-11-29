@@ -643,13 +643,30 @@ def qtNative(web: Boolean, media: Boolean, own: Boolean): Seq[Setting[?]] = {
       networkBackend("files"), networkBackend("spice"), networkBackend("fabric"), root / "src" / "main" / "scala"),
     Compile / unmanagedResourceDirectories += root / "src" / "main" / "resources"
   )) ++ (if (!web) Nil else Seq(
-    Compile / unmanagedSourceDirectories += root / "web" / "src" / "main" / "scala",
-    Compile / unmanagedResourceDirectories += root / "web" / "src" / "main" / "resources"
-  ) ++ qtEdition("native", root / "web")) ++ (if (!media) Nil else Seq(
+    Compile / unmanagedSourceDirectories += root / "web" / "src" / "main" / "scala"
+  ) ++ qtWebNative ++ qtEdition("native", root / "web")) ++ (if (!media) Nil else Seq(
     Compile / unmanagedSourceDirectories += root / "media" / "src" / "main" / "scala",
     Compile / unmanagedResourceDirectories += root / "media" / "src" / "main" / "resources"
   ) ++ qtEdition("native", root / "media"))
 }
+
+/** qt/web's resources on Scala Native: its own (qt/web/src/native/resources: everyui_qt_web_load.cpp, compiled into
+  * the binary, which opens the web guests' library), and the library's C++ out of scala-native/, where Scala Native
+  * would compile it into the binary, as everyui-qt-web/everyui_qt_web.cpp, which sbt-everyui builds into the library as
+  * an app links (QtWebLibrary). The JVM's edition builds the same C++ into its libeveryui_qt_web.so. */
+lazy val qtWebNative: Seq[Setting[?]] = Seq(
+  Compile / unmanagedResourceDirectories ++= Seq(file("qt") / "web" / "src" / "main" / "resources",
+    file("qt") / "web" / "src" / "native" / "resources").map(_.getAbsoluteFile),
+  Compile / unmanagedResources / excludeFilter := (Compile / unmanagedResources / excludeFilter).value || "everyui_qt_web.cpp",
+  Compile / packageBin / mappings ~= (_.filterNot(_._2 == "scala-native/everyui_qt_web.cpp")),
+  Compile / resourceGenerators += Def.task {
+    val from = (ThisBuild / baseDirectory).value / "qt" / "web" / "src" / "main" / "resources" / "scala-native" /
+      "everyui_qt_web.cpp"
+    val to = (Compile / resourceManaged).value / "everyui-qt-web" / "everyui_qt_web.cpp"
+    IO.copyFile(from, to)
+    Seq(to)
+  }.taskValue
+)
 
 /** What of a part of the Qt backend (`part`: qt, qt/web or qt/media) is an edition's own (`edition`: "native" for
   * Scala Native, "jvm" for the JVM), beside the sources the editions share (`part`/src/main): its Scala-typed ABI and
@@ -706,7 +723,9 @@ lazy val qt = (project in file("qt"))
     // shared specs of plain Scala, run on Scala Native as well, beside the backend's own (QtLayerSpec)
     Test / unmanagedSources ++= Seq("app/PathHistorySpec.scala", "app/PresenceSpec.scala", "app/BusySpec.scala",
       "log/RedactSpec.scala", "log/AnsiParserSpec.scala", "log/LogClassifierSpec.scala",
-      "trickplay/BifIndexSpec.scala", "trickplay/Bifs.scala", "event/FlingSpec.scala")
+      "trickplay/BifIndexSpec.scala", "trickplay/Bifs.scala", "event/FlingSpec.scala",
+      // the scan of the sources' regular expressions, which RegexOnNativeSpec compiles with Native's own regex
+      "regex/RegexLiteral.scala", "regex/NativeRoots.scala")
       .map(n => (file("desktop") / "src" / "test" / "scala" / "everyui" / n).getAbsoluteFile),
     // the example's demos walked headless (Qt's offscreen platform: no display is touched, no input but the app's own
     // hooks), a screenshot of each in qt/out-smoke; a demo that ends badly, logs an error or saves no picture fails it
@@ -1087,7 +1106,8 @@ lazy val root = (project in file("."))
     web, networkJvm, networkJs, monaco, terminal, sbtEveryui, seoJs, memory,
     desktopPublished, androidPublished, rokuPublished, tvosPublished, monacoDesktopPublished, monacoAndroidPublished,
     terminalDesktopPublished, terminalAndroidPublished, qt, qtPublished, qtWebPublished, qtMediaPublished,
-    qtJvm, qtJvmPublished, qtJvmWebPublished, qtJvmMediaPublished, qtJvmNativesPublished)
+    qtJvm, qtJvmPublished, qtJvmWebPublished, qtJvmMediaPublished, qtJvmNativesPublished,
+    monacoQtPublished, terminalQtPublished)
   .settings(
     name := "everyui",
     publish / skip := true,
@@ -1486,9 +1506,9 @@ lazy val qtWebPublished = (project in file("published/qt-web"))
     description := "Web guests in EveryUI's embeds on the Qt backend, over Qt WebEngine",
     excludeDependencies := Nil,
     Compile / unmanagedSourceDirectories += (file("qt") / "web" / "src" / "main" / "scala").getAbsoluteFile,
-    Compile / unmanagedResourceDirectories += (file("qt") / "web" / "src" / "main" / "resources").getAbsoluteFile,
     Compile / resourceGenerators += qtHeaders.taskValue
   )
+  .settings(qtWebNative)
   .settings(qtEdition("native", (file("qt") / "web").getAbsoluteFile))
 
 lazy val qtMediaPublished = (project in file("published/qt-media"))
@@ -1507,6 +1527,37 @@ lazy val qtMediaPublished = (project in file("published/qt-media"))
     Compile / resourceGenerators += qtHeaders.taskValue
   )
   .settings(qtEdition("native", (file("qt") / "media").getAbsoluteFile))
+
+// --- monaco and terminal, published for the Qt backend: their Scala as NIR over everyui-qt-web (a dependency, so an
+// app depends on either alone), with Monaco's or xterm's files as resources under everyui-monaco/<version>/ and
+// everyui-terminal/<version>/, which the app's link embeds in its binary (EveryUIQtPlugin's everyuiQtEmbedded) and
+// qt/web serves as everyui-embed://<site>/<path>. Tested through the gallery and the demo (monacoQt, terminalQt).
+//
+//   sbt monacoQtPublished/publishLocal     everyui-monaco-qt
+//   sbt terminalQtPublished/publishLocal   everyui-terminal-qt
+def embedQt(sources: File, resources: Def.Initialize[Task[Seq[File]]]): Seq[Setting[?]] = Seq(
+  Test / test := Def.uncached(sbt.protocol.testing.TestResult.Passed),
+  Test / testFull := Def.uncached(sbt.protocol.testing.TestResult.Passed),
+  excludeDependencies := Nil,   // the published reactify, as everyui-qt has it
+  Compile / unmanagedSourceDirectories += sources,
+  Compile / resourceGenerators += resources.taskValue
+)
+
+lazy val monacoQtPublished = (project in file("published/monaco-qt"))
+  .enablePlugins(ScalaNativePlugin)
+  .dependsOn(qtWebPublished)
+  .settings(published)
+  .settings(name := "everyui-monaco-qt",
+    description := "Monaco as EveryUI components on the Qt backend, over everyui-qt-web's Qt WebEngine")
+  .settings(embedQt(monacoSources, monacoResources))
+
+lazy val terminalQtPublished = (project in file("published/terminal-qt"))
+  .enablePlugins(ScalaNativePlugin)
+  .dependsOn(qtWebPublished)
+  .settings(published)
+  .settings(name := "everyui-terminal-qt",
+    description := "A terminal (xterm.js) as an EveryUI component on the Qt backend, over everyui-qt-web's Qt WebEngine")
+  .settings(embedQt(terminalSources, terminalResources))
 
 /** The core's headers beside an optional module's C++ (everyui-qt-web's, everyui-qt-media's), which Scala Native
   * compiles apart from everyui-qt's own. */

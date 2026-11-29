@@ -18,9 +18,11 @@ import scala.scalanative.sbtplugin.ScalaNativePlugin.autoImport.*
   *
   * A link first checks pkg-config has each package (`everyuiQtCheck`, which names those it has not). It links Qt's
   * Widgets and Svg; with everyui-qt-media among the dependencies (`everyuiQtMedia`), for players and voice audio, Qt
-  * Multimedia too; with everyui-qt-web (`everyuiQtWeb`), for embeds, Qt WebEngine, and it embeds the classpath's
-  * resources in the binary (the guests' pages and scripts). An app with neither (a tray, a form) links no more than
-  * Widgets, Gui, Core and Svg, and libcurl. */
+  * Multimedia too. With everyui-qt-web (`everyuiQtWeb`), for embeds, it builds the web guests' library against Qt
+  * WebEngine (`everyuiQtWebLibrary`) and embeds it in the binary with the classpath's resources (the guests' pages and
+  * scripts: `everyuiQtEmbedded`), which the program opens as its first guest is made: the binary itself links no Qt
+  * WebEngine. everyui-monaco-qt and everyui-terminal-qt bring everyui-qt-web with them and count as it. An app with
+  * neither (a tray, a form) links no more than Widgets, Gui, Core and Svg, and libcurl. */
 object EveryUIQtPlugin extends AutoPlugin {
   override def requires: Plugins = ScalaNativePlugin && EveryUIPlugin
   override def trigger: PluginTrigger = noTrigger
@@ -28,23 +30,38 @@ object EveryUIQtPlugin extends AutoPlugin {
   object autoImport {
     def QtPackages: everyui.sbt.QtPackages.type = everyui.sbt.QtPackages
 
-    val everyuiQtWeb = settingKey[Boolean]("Link Qt WebEngine, for embeds (everyui-qt-web), and embed the classpath's resources in the binary: true where everyui-qt-web is among libraryDependencies, by default")
+    val everyuiQtWeb = settingKey[Boolean]("Embeds (everyui-qt-web): the web guests' library built against Qt WebEngine and embedded in the binary with the classpath's resources: true where everyui-qt-web, everyui-monaco-qt or everyui-terminal-qt is among libraryDependencies, by default")
+    val everyuiQtEmbedded = settingKey[Seq[String]]("With everyuiQtWeb, the classpath's resources embedded in the binary for the embeds' pages, as Scala Native's glob patterns over a resource's path: all of them (\"**\") by default, Monaco's and xterm.js's files among them")
     val everyuiQtMedia = settingKey[Boolean]("Link Qt Multimedia, for players and voice audio (everyui-qt-media): true where everyui-qt-media is among libraryDependencies, by default")
+    @transient val everyuiQtWebLibrary = taskKey[Seq[File]]("With everyuiQtWeb, the web guests' library (libeveryui_qt_web.so) built against the machine's Qt WebEngine from everyui-qt-web's C++, in a class path directory of its own that a link embeds: none without")
     @transient val everyuiQtCheck = taskKey[Unit]("Check that pkg-config finds Qt 6 (Widgets and Svg, Multimedia with everyuiQtMedia, WebEngine with everyuiQtWeb) and libcurl, naming each it does not: run before every link")
   }
   import autoImport.*
 
-  /** `c` with the Qt layer's C++ options and Qt's and libcurl's flags (Qt Multimedia's with `media`, WebEngine's with
-    * `web`), and with `web` the classpath's resources embedded (everyui-qt-web's guests). */
-  def config(c: NativeConfig, web: Boolean, media: Boolean): NativeConfig = {
-    val embedded = if (web) c.withEmbedResources(true).withResourceIncludePatterns(Seq("**")) else c
-    embedded.withCompileOptions(c.compileOptions ++ QtPackages.flags("--cflags", web, media))
+  /** `c` with the Qt layer's C++ options and Qt's and libcurl's flags (Qt Multimedia's with `media`), and with `web` the
+    * classpath's resources `embedded` matches in the binary (everyui-qt-web's guests' files, and their library's, which
+    * is always) and the Qt layer's functions exported for that library. Never WebEngine's flags: the library links it. */
+  def config(c: NativeConfig, web: Boolean, media: Boolean, embedded: Seq[String] = Seq("**")): NativeConfig = {
+    val withResources =
+      if (web) c.withEmbedResources(true).withResourceIncludePatterns((embedded :+ "everyui-qt-web/**").distinct) else c
+    withResources.withCompileOptions(c.compileOptions ++ QtPackages.flags("--cflags", web = false, media))
       .withCppOptions(c.cppOptions ++ QtPackages.cppOptions)
-      .withLinkingOptions(c.linkingOptions ++ QtPackages.flags("--libs", web, media) ++ QtPackages.linkOptions)
+      .withLinkingOptions(c.linkingOptions ++ QtPackages.flags("--libs", web = false, media) ++ QtPackages.linkOptions ++
+        (if (web) QtWebLibrary.exportOptions else Nil))
   }
 
+  /** everyuiQtWebLibrary as class path entries. */
+  private val webLibrary = Def.task {
+    val conv = fileConverter.value
+    Def.uncached(everyuiQtWebLibrary.value.map(d => Attributed.blank(conv.toVirtualFile(d.toPath): xsbti.HashedVirtualFileRef)))
+  }
+
+  /** The artifacts that bring Qt WebEngine's embeds: everyui-qt-web, and the embeds over it. */
+  val webArtifacts: Set[String] = Set("everyui-qt-web", "everyui-monaco-qt", "everyui-terminal-qt")
+
   override def projectSettings: Seq[Setting[?]] = Seq(
-    everyuiQtWeb := libraryDependencies.value.exists(_.name == "everyui-qt-web"),
+    everyuiQtWeb := libraryDependencies.value.exists(m => webArtifacts(m.name)),
+    everyuiQtEmbedded := Seq("**"),
     everyuiQtMedia := libraryDependencies.value.exists(_.name == "everyui-qt-media"),
     everyuiQtCheck := Def.uncached {
       val (web, media) = (everyuiQtWeb.value, everyuiQtMedia.value)
@@ -56,6 +73,22 @@ object EveryUIQtPlugin extends AutoPlugin {
     // publishing need none of them
     Compile / nativeLink := Def.uncached((Compile / nativeLink).dependsOn(everyuiQtCheck).value),
     Test / nativeLink := Def.uncached((Test / nativeLink).dependsOn(everyuiQtCheck).value),
-    nativeConfig := config(nativeConfig.value, everyuiQtWeb.value, everyuiQtMedia.value)
+    // the web guests' library, on the class path a link embeds from (and nothing else: compiling and publishing need no
+    // Qt WebEngine)
+    everyuiQtWebLibrary := Def.uncached {
+      if (!everyuiQtWeb.value) Nil
+      else {
+        val conv = fileConverter.value
+        val classpath = ((Compile / exportedProducts).value ++ (Compile / dependencyClasspath).value)
+          .map(e => conv.toPath(e.data).toFile)
+        val out = target.value / "everyui-qt-web"
+        // Scala Native's own clang++, which compiles the rest of the Qt layer
+        val clang = Option(nativeConfig.value.clangPP).map(_.toString).filter(_.nonEmpty).getOrElse("clang++")
+        QtWebLibrary.build(classpath, file(clang), out / "classes", out / "work", streams.value.log.info(_)).toSeq
+      }
+    },
+    Compile / fullClasspath := Def.uncached((Compile / fullClasspath).value ++ webLibrary.value),
+    Test / fullClasspath := Def.uncached((Test / fullClasspath).value ++ webLibrary.value),
+    nativeConfig := config(nativeConfig.value, everyuiQtWeb.value, everyuiQtMedia.value, everyuiQtEmbedded.value)
   )
 }

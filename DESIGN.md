@@ -1795,7 +1795,26 @@ out of an app without them: a QWebEngineView fills the embed's node, its site's 
 (embedded in the binary) served under the scheme `everyui-embed://`, the guest speaks to the host through the console
 and the host to it through `runJavaScript`, and a key in its view is the embed's (`Platform.keyEmbed`). The guests are
 found by name (`WebGuest`, through `Os.made`: an `Instantiable`, which Scala Native instantiates reflectively). `monacoQt` and `terminalQt` are the gallery and
-the demo over it.
+the demo over it; `everyui-monaco-qt` and `everyui-terminal-qt` (published/monaco-qt, published/terminal-qt) are
+Monaco and the terminal for an app, each over everyui-qt-web, their files resources the app's link embeds.
+
+**WebEngine starts late (2026-11-29).** A Scala Native binary links no Qt WebEngine. Linked, it was mapped into every
+window at launch, embed or none (their relocations and static data, and FFmpeg's libraries, which WebEngine needs). A
+scratch app with Monaco and a terminal, under Xvfb: a window showing no embed went from 110 MB resident and 62 MB of
+its own (PSS) to 86 and 40; one whose embeds are made but not shown takes 114 and 59 with no WebEngine process, where
+before it ran them all (about 440 MB of its own, as with them shown); a window showing both is the same before and
+after (about 520 MB resident, three WebEngine processes besides, 435 to 455 MB of its own in all). The web guests' layer (everyui_qt_web.cpp)
+is a library apart, libeveryui_qt_web.so, which sbt-everyui builds as an app links (`QtWebLibrary`, against the
+machine's Qt WebEngine, with Scala Native's clang++) and embeds in the binary as a resource; the binary's own
+`eui_web_*` (everyui_qt_web_load.cpp, qt/web's native resources) open it from those bytes (memfd_create, then dlopen
+of /proc/self/fd/N) at the first guest (`WebLibrary`), and go on to it. It calls the Qt layer's functions in the
+program, which the link exports (`--export-dynamic-symbol=_ZN3eui*`: the layer's namespace, nothing of Scala's). Within
+it, a guest's QWebEngineView is made only as its node is first shown (the node's Show event), so an embed made for a
+screen not yet on view starts no web engine; what the app says to it waits as it waited for the page. The scheme is
+registered as the first view is made, before WebEngine's first profile, which is all it needs (registering it before
+the application is only for an engine that starts with the application); `eui_web_prepare`, before the window, only
+shares OpenGL contexts. A machine without WebEngine's runtime runs the app, its embeds empty, with the reason logged,
+where a linked binary did not start at all. The JVM's edition builds the same C++ into its own libeveryui_qt_web.so.
 
 Players and voice audio are optional the same way: Qt Multimedia (and the FFmpeg or GStreamer under it) is in
 `qt/media` (everyui-qt-media, `qtNative(media = true)`), which a tray or a form leaves out, so its binary needs no
@@ -1827,6 +1846,24 @@ through that grown part to what is under it. A turned or scaled node is found by
 finds widgets unturned, so while any node is turned the layer looks again through each one's transform (`drawnAt`).
 Words are held together after a `/` followed by more (a URL, a path), as JavaFX holds them where Unicode's line
 breaking would break: a word joiner laid there, drawn as nothing (`keepWhole`).
+
+### Regular expressions on Scala Native (2026-11-29)
+
+Scala Native's `java.util.regex` is its port of RE2, which runs in linear time and so has no look-ahead `(?=` `(?!`,
+no look-behind `(?<=` `(?<!`, no atomic groups `(?>`, no backreferences `\1` `\k<name>`, no possessive quantifiers
+`a++`, no `\G \R \X` and no flags beyond `i m s d U` (it throws `PatternSyntaxException` as the pattern is compiled),
+and reads a class intersection `[a-z&&[^q]]` as characters. **The rule: no regular expression in code that runs on Scala Native uses one of them.** A pattern that
+needs one is a plain scan of the string instead (spice's URLPath split is one: its `(?<=/)|(?=/)` became a loop).
+Enforced by `everyui.regex.NativeRegexSpec` (desktop/test): it reads every Scala source compiled for Native
+(`NativeRoots`: the shared layer, the network module, qt and its modules, monaco and terminal, the examples, the
+specs run there), finds each string literal handed to a regex call (`"...".r`, `new Regex`, `Pattern.compile`,
+`String`'s `matches`, `replaceAll`, `replaceFirst` and `split`, the pieces of a concatenated or interpolated pattern
+too) and fails naming any that uses one (`RegexLiteral.unsupported`). On Native itself, `RegexOnNativeSpec` (qt/test)
+compiles every whole pattern found with Native's own regex, and checks that what the guard calls refused is refused
+there. None of EveryUI's own patterns needed a rewrite when the guard came; nor did reactify 4.2.5, fabric 1.30.6,
+scribe 3.19.1, rapid 2.9.11, perfolation 1.3.1 or spice 1.10.15 (URLPath fixed before). A pattern a user or an app
+writes at run time is the app's: the log panel's regular-expression search (`LogMatcher`) shows such a pattern as
+broken and matches nothing, on Native as on any platform where it does not compile.
 
 ### Measured (release link, 2026-11-28)
 

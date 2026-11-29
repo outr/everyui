@@ -28,9 +28,11 @@ Between releases, `sbt publishLocal` in this repository publishes the working tr
 | `"com.outr" %% "everyui-monaco" % "0.1.0"` | Monaco as EveryUI components | Scala.js |
 | `"com.outr" %% "everyui-monaco-desktop" % "0.1.0"` | the same, over everyui-desktop's web view | JVM (desktop) |
 | `"com.outr" %% "everyui-monaco-android" % "0.1.0"` | the same, over everyui-android's web view | JVM (Android) |
+| `"com.outr" %% "everyui-monaco-qt" % "0.1.0"` | the same, over everyui-qt-web's Qt WebEngine | Scala Native (Linux) |
 | `"com.outr" %% "everyui-terminal" % "0.1.0"` | a terminal (xterm.js) as an EveryUI component | Scala.js |
 | `"com.outr" %% "everyui-terminal-desktop" % "0.1.0"` | the same, over everyui-desktop's web view | JVM (desktop) |
 | `"com.outr" %% "everyui-terminal-android" % "0.1.0"` | the same, over everyui-android's web view | JVM (Android) |
+| `"com.outr" %% "everyui-terminal-qt" % "0.1.0"` | the same, over everyui-qt-web's Qt WebEngine | Scala Native (Linux) |
 | `"com.outr" %% "everyui-compiler" % "0.1.0"` | Scala 3 TASTy to BrightScript and Swift, run by the plugin | JVM |
 | `"com.outr" %% "everyui-compiler-api" % "0.1.0"` | `@native`, for a facade over a Roku or Apple TV global (comes with everyui-roku and everyui-tvos) | JVM |
 | `addSbtPlugin("com.outr" % "sbt-everyui" % "0.1.0")` | an app's build: web targets, and packaging for every other platform | sbt 2 |
@@ -6377,8 +6379,10 @@ from 6.4 on. Before a link, `everyuiQtCheck` asks
 pkg-config for each package and fails naming those it does not find ("The Qt backend links Qt6Widgets, … through
 pkg-config, which finds no Qt6Svg, libcurl: install their development packages …"), rather than a compiler error
 naming a header; compiling and publishing need none of them. `everyuiQtMedia`, true where everyui-qt-media is among
-`libraryDependencies`, adds Qt Multimedia to the link; `everyuiQtWeb`, true where everyui-qt-web is, adds Qt WebEngine
-and embeds the classpath's resources in the binary (the embeds' pages and scripts).
+`libraryDependencies`, adds Qt Multimedia to the link; `everyuiQtWeb`, true where everyui-qt-web (or everyui-monaco-qt
+or everyui-terminal-qt, which bring it) is, builds the embeds' library against Qt WebEngine and embeds it in the binary
+with the classpath's resources (the embeds' pages and scripts: `everyuiQtEmbedded`, all of them unless the app narrows
+it). The binary itself links no Qt WebEngine (Embeds on Qt, below).
 
 **A tray app, or any app without video or sound,** depends on `everyui-qt` alone, as above: its binary links Qt's
 Widgets, Gui, Core and Svg and libcurl, and nothing of Qt Multimedia (or the FFmpeg and GStreamer under it), so a user
@@ -6390,7 +6394,9 @@ over at once, unheard: as on a platform without them.
 | Key | What it is |
 |---|---|
 | `everyuiQtMedia` | link Qt Multimedia for players and voice audio: true where everyui-qt-media is a dependency |
-| `everyuiQtWeb` | link Qt WebEngine for embeds, and embed the classpath's resources: true where everyui-qt-web is a dependency |
+| `everyuiQtWeb` | embeds: their library built against Qt WebEngine and embedded with the classpath's resources: true where everyui-qt-web, everyui-monaco-qt or everyui-terminal-qt is a dependency |
+| `everyuiQtEmbedded` | the resources embedded with `everyuiQtWeb`, as Scala Native's glob patterns (`Seq("**")`, all, by default); the embeds' library is always |
+| `everyuiQtWebLibrary` | the embeds' library, libeveryui_qt_web.so, built from everyui-qt-web's C++ as a link asks for the class path (rebuilt only when it or Qt changes) |
 | `everyuiQtCheck` | that pkg-config finds every package the link needs, run before each link; it names those it does not |
 | `QtPackages` | the packages by their pkg-config names, and their flags (`QtPackages.flags("--libs", web, media)`), for a build's own tasks |
 
@@ -6442,9 +6448,41 @@ The launch takes the desktop's options (`--size=`, `--position=`, `--freeze=`, `
 shot:out.png;quit`. Settings are a file under `XDG_CONFIG_HOME/<app>`, and the store and downloads under
 `XDG_DATA_HOME/<app>`.
 
-Embeds (everyui-monaco, everyui-terminal) need the optional `qt/web` (everyui-qt-web), over Qt WebEngine: `sbt
-monacoQt/nativeLink` and `terminalQt/nativeLink` build the gallery and the demo with it. Players and voice audio are in
+**Embeds on Qt.** Monaco and the terminal are `everyui-monaco-qt` and `everyui-terminal-qt`, Scala Native artifacts
+over everyui-qt-web. An app adds the one it uses beside everyui-qt, and nothing else:
+
+```scala
+libraryDependencies ++= Seq(
+  "com.outr" %% "everyui-qt" % everyuiVersion.value,
+  "com.outr" %% "everyui-monaco-qt" % everyuiVersion.value,      // MonacoEditor, MonacoDiffEditor
+  "com.outr" %% "everyui-terminal-qt" % everyuiVersion.value)    // Terminal
+```
+
+Each brings everyui-qt-web, and EveryUIQtPlugin sees it (`everyuiQtWeb`): the link embeds Monaco's files
+(`everyui-monaco/0.57.0/`) and xterm.js's (`everyui-terminal/6.0.0/`) in the binary, served to the guest as
+`everyui-embed://<site>/<path>`, so nothing is copied beside it and the binary is still the whole app. The code is the
+same as on the web (Monaco and Terminal, below). The build machine needs Qt WebEngine's development package (the table
+above); a user's, its runtime (`libqt6webenginewidgets6` on Debian and Ubuntu, `qt6-webengine` on Arch,
+`qt6-qtwebengine` on Fedora).
+
+Qt WebEngine is Chromium, and costs a window a few hundred megabytes once it runs, so it starts as late as it can. The
+binary links none of it: its web guests' layer is a library of its own, libeveryui_qt_web.so, which sbt-everyui builds
+against the machine's Qt WebEngine as the app links (`everyuiQtWebLibrary`, with Scala Native's clang++; again only when
+it or Qt changes) and embeds in the binary. The program opens it as its first embed is made. Each embed's web view is
+made only as the embed is first shown, so an editor made for a tab not yet open starts nothing, and what the app says
+to it before then waits for it. Without WebEngine's runtime on the machine the app runs, its embeds empty, and says
+why on its log (a binary that linked WebEngine would not have started).
+
+In EveryUI's own build, `sbt monacoQt/nativeLink` and `terminalQt/nativeLink` build the gallery and the demo, and
+`monacoQtPublished/publishLocal` and `terminalQtPublished/publishLocal` the artifacts. Players and voice audio are in
 the optional `qt/media` (everyui-qt-media), which the example has and the gallery and the demo do not.
+
+**Regular expressions on Qt.** Scala Native's `java.util.regex` is RE2's kind: it has no look-ahead `(?=` `(?!`, no
+look-behind `(?<=` `(?<!`, no backreferences `\1` `\k<name>`, no atomic groups or possessive quantifiers, no `\G \R \X`,
+and no flags but `i m s d U`; such a pattern throws as it is compiled. EveryUI's own code uses none of them (a spec
+keeps it so: DESIGN.md), but a pattern an app writes, or lets its user write, runs on the same regex: the log panel's
+regular-expression search (`LogPanel`, `LogMatcher`) shows such a pattern as not compiling and finds nothing, and an
+app's own patterns on Qt are best written without them (a scan of the string in their place).
 
 The floor is checked in containers of the distributions themselves (podman, no Qt on the host but its own): the
 example's link exported from the host (Scala Native's LLVM IR and every C and C++ source it compiled) is compiled and
@@ -6622,6 +6660,14 @@ tray.menu := List(MenuItem("New window", () => Platform.openWindow("/")), …)
   117 MB resident, of which about 56 MB was its own (PSS), since Qt's libraries are shared between the windows. A
   JavaFX window took 230 to 280 MB resident, 185 to 230 MB its own: each is a JVM. An app's own screens add to both.
   `GC_MAXIMUM_HEAP_SIZE` caps a Qt window's heap, and `-Xmx` a JavaFX window's.
+- **Memory with embeds** (Qt, Scala Native). An app with Monaco and a terminal (everyui-monaco-qt, everyui-terminal-qt),
+  under Xvfb: a window that shows no embed takes 86 MB resident, 40 MB its own (110 and 62 while the binary linked Qt
+  WebEngine, up to 0.1.68); one whose embeds are made but not yet shown, 114 and 59, with no WebEngine process; one
+  showing both, about 520 MB resident with three WebEngine processes beside it, 435 to 455 MB its own in all. So a
+  window pays for Chromium only once it shows an embed. Of the plain window's own 40 MB: the binary about 14 (3.3 of
+  it written as it starts, the rest shared between the windows), Qt's and the desktop theme's libraries about 10, the
+  C heap 5, Scala Native's heap 2.4 (its reserve is address space, resident only as it is used), the X server's
+  buffer for the window 2, fonts 2, libcurl and OpenSSL 1, the stack 1. An app's own screens and data add to it.
 
 sbt-everyui writes no Linux desktop entries, so an app writes its own. To get a New Window action in the menu, the
 taskbar and the dock, add these lines (`StartupWMClass` for X11, where the class is matched rather than the file's
@@ -8603,6 +8649,9 @@ which defines the page's global `define` and `require`: a UMD library loaded aft
 instead of a global. Link the bundle as `ModuleKind.NoModule` (as above), and load such libraries before the first
 editor is made.
 
+**On the Qt backend** (Linux, Scala Native) the artifact is `everyui-monaco-qt`, which brings everyui-qt-web: see
+"Embeds on Qt" in the Qt section.
+
 **Android and the desktop.** Depend on the platform's own artifact beside its backend:
 `"com.outr" %% "everyui-monaco-desktop" % everyuiVersion.value` or `"com.outr" %% "everyui-monaco-android" %
 everyuiVersion.value`. Each is compiled against its backend and carries Monaco's files.
@@ -8665,7 +8714,7 @@ already in the page. The terminal is set in Roboto Mono, the page's own on the w
 monospace face in a web view of its own.
 
 **Android and the desktop.** As Monaco: depend on `everyui-terminal-desktop` or `everyui-terminal-android` at
-`everyuiVersion.value` beside the backend.
+`everyuiVersion.value` beside the backend. On the Qt backend, `everyui-terminal-qt` ("Embeds on Qt" in the Qt section).
 - **Desktop**: the app adds javafx-web.
 - **Android**: the files go into the APK's assets from `everyuiEmbedAssets`, the same task and directory as Monaco's.
 Where no web engine runs (Roku, tvOS, a desktop without javafx-web) a line saying so shows in its place.

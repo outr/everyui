@@ -1,7 +1,10 @@
 // Web guests in embeds (EveryUI's Embed: an editor, a terminal) on Qt WebEngine: a QWebEngineView filling its embed's
 // node, its site's files asked of the program through a scheme of the app's own (everyui-embed://<site>/<path>), the
 // guest's words to the host by the console (javaScriptConsoleMessage), the host's by runJavaScript. Optional: only an
-// app built with the qtWeb module links Qt WebEngine (everyui.render.QtWebGuest finds it).
+// app built with the qtWeb module has it (everyui.render.QtWebGuest finds it). It is a library of its own,
+// libeveryui_qt_web.so, loaded as the first guest is made, so a window that never makes one maps no Qt WebEngine; and
+// the web engine starts later still, with the first view, each made as its node is first shown, so an embed made for
+// a screen not yet on view starts none of it.
 
 #include "everyui_qt.h"
 
@@ -53,21 +56,34 @@ protected:
   }
 };
 
+struct Follow;
+
+// a guest: its view and page once its node has been shown (none until then), what it loads, and what waits for it
 struct Guest {
-  QWebEngineView *view;
-  Page *page;
+  QWebEngineView *view = nullptr;
+  Page *page = nullptr;
+  Follow *follow = nullptr;
+  QString url, name;
   bool loaded = false;
+  bool focus = false;   // the focus, as last asked: given to the view as it is made
   QStringList waiting;
 };
 QHash<uint64_t, Guest *> guests;
 
-// the view follows its node's size, and says when the focus comes into it or leaves it
+void make(uint64_t id);
+
+// the view made as its node is first shown; then the view following the node's size, and the focus coming into the
+// view or leaving it said
 struct Follow : QObject {
   uint64_t id;
   explicit Follow(uint64_t id) : id(id) {}
   bool eventFilter(QObject *o, QEvent *e) override {
     Guest *g = guests.value(id);
     if (!g) return false;
+    if (!g->view) {
+      if (e->type() == QEvent::Show) make(id);
+      return false;
+    }
     if (e->type() == QEvent::Resize && o == g->view->parentWidget()) g->view->setGeometry(g->view->parentWidget()->rect());
     if (e->type() == QEvent::FocusIn || e->type() == QEvent::FocusOut)
       emitEvent(id, EUI_WEB_FOCUS, e->type() == QEvent::FocusIn ? 1 : 0, 0);
@@ -80,15 +96,9 @@ const char *connect = R"((function () {
   window.addEventListener('error', function (e) { console.error('uncaught: ' + e.message); });
 })();)";
 
-}  // namespace
-}  // namespace eui
-
-using namespace eui;
-
-extern "C" {
-
-// before the application is made: the embeds' scheme registered, and contexts shared as WebEngine wants
-void eui_web_prepare() {
+// the embeds' scheme, registered before the web engine starts (its first profile, the first view's); WebEngine asks
+// for it before the application only where the engine starts with the application, which it does not here
+void registerScheme() {
   QWebEngineUrlScheme s(Scheme);
   s.setSyntax(QWebEngineUrlScheme::Syntax::Host);
   QWebEngineUrlScheme::Flags flags = QWebEngineUrlScheme::SecureScheme | QWebEngineUrlScheme::LocalAccessAllowed |
@@ -98,30 +108,27 @@ void eui_web_prepare() {
 #endif
   s.setFlags(flags);
   QWebEngineUrlScheme::registerScheme(s);
-  QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
 }
 
-// a guest in node `id`, its page at `url` (everyui-embed://site/page?embed=id)
-void eui_web_embed(uint64_t id, const char *url, const char *name) {
+// guest `id`'s view, made in its node and its page loading: the web engine started with the first
+void make(uint64_t id) {
+  Guest *g = guests.value(id);
   Node *n = node(id);
-  if (!n || guests.contains(id)) return;
+  if (!g || g->view || !n) return;
   if (!files) {
+    registerScheme();
     files = new Files;
     QWebEngineProfile::defaultProfile()->installUrlSchemeHandler(Scheme, files);
   }
-  auto *g = new Guest;
   g->view = new QWebEngineView(n->widget);
   g->page = new Page(id, QWebEngineProfile::defaultProfile(), g->view);
   g->page->setBackgroundColor(Qt::transparent);
   g->view->setPage(g->page);
   g->view->setContextMenuPolicy(Qt::NoContextMenu);
-  g->view->setProperty("euiEmbed", QString::fromUtf8(name));
+  g->view->setProperty("euiEmbed", g->name);
   g->view->setGeometry(n->widget->rect());
-  auto *follow = new Follow(id);
-  follow->setParent(g->view);
-  n->widget->installEventFilter(follow);
-  g->view->installEventFilter(follow);
-  if (g->view->focusProxy()) g->view->focusProxy()->installEventFilter(follow);
+  g->view->installEventFilter(g->follow);
+  if (g->view->focusProxy()) g->view->focusProxy()->installEventFilter(g->follow);
   QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) {
     Guest *k = guests.value(id);
     if (!k || !ok) return;
@@ -130,9 +137,37 @@ void eui_web_embed(uint64_t id, const char *url, const char *name) {
     for (const QString &js : k->waiting) k->page->runJavaScript(js);
     k->waiting.clear();
   });
-  guests[id] = g;
-  g->view->load(QUrl(QString::fromUtf8(url)));
+  g->view->load(QUrl(g->url));
   g->view->show();
+  if (g->focus) g->view->setFocus(Qt::OtherFocusReason);
+}
+
+}  // namespace
+}  // namespace eui
+
+using namespace eui;
+
+extern "C" {
+
+// before the application is made: contexts shared as WebEngine wants (its scheme is registered as the first view is
+// made, before the engine starts)
+void eui_web_prepare() {
+  QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+}
+
+// a guest in node `id`, its page at `url` (everyui-embed://site/page?embed=id): its view made now if the node is
+// shown, else as it is first shown
+void eui_web_embed(uint64_t id, const char *url, const char *name) {
+  Node *n = node(id);
+  if (!n || guests.contains(id)) return;
+  auto *g = new Guest;
+  g->url = QString::fromUtf8(url);
+  g->name = QString::fromUtf8(name);
+  g->follow = new Follow(id);
+  g->follow->setParent(n->widget);
+  n->widget->installEventFilter(g->follow);
+  guests[id] = g;
+  if (n->widget->isVisible()) make(id);
 }
 
 // words to the guest's channel (everyuiEmbed.receive), held until its page has loaded
@@ -146,6 +181,8 @@ void eui_web_run(uint64_t id, const char *script) {
 
 void eui_web_focus(uint64_t id, int32_t on) {
   if (Guest *g = guests.value(id)) {
+    g->focus = on != 0;
+    if (!g->view) return;
     if (on) g->view->setFocus(Qt::OtherFocusReason);
     else if (Node *r = node(root)) r->widget->setFocus(Qt::OtherFocusReason);
   }
@@ -153,9 +190,13 @@ void eui_web_focus(uint64_t id, int32_t on) {
 
 void eui_web_release(uint64_t id) {
   if (Guest *g = guests.take(id)) {
-    g->view->setPage(nullptr);
-    g->page->deleteLater();
-    g->view->deleteLater();
+    if (Node *n = node(id)) n->widget->removeEventFilter(g->follow);
+    g->follow->deleteLater();
+    if (g->view) {
+      g->view->setPage(nullptr);
+      g->page->deleteLater();
+      g->view->deleteLater();
+    }
     delete g;
   }
 }

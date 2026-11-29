@@ -96,15 +96,19 @@ struct Node {
   QRectF ownF;
 };
 
-extern QApplication *app;
-extern QWidget *window;
-extern uint64_t root;
+// what the optional modules call of the layer, seen from outside it: a module apart (Scala Native's web guests'
+// library, opened as the program runs) finds them in the program, which is built with hidden symbols
+#define EUI_SHARED __attribute__((visibility("default")))
 
-Node *node(uint64_t id);
-bool emitEvent(uint64_t node, int event, double a, double b, const QString *text = nullptr);
-QColor parseColor(const QString &s);
+EUI_SHARED extern QApplication *app;
+EUI_SHARED extern QWidget *window;
+EUI_SHARED extern uint64_t root;
+
+EUI_SHARED Node *node(uint64_t id);
+EUI_SHARED bool emitEvent(uint64_t node, int event, double a, double b, const QString *text = nullptr);
+EUI_SHARED QColor parseColor(const QString &s);
 // `f` on the thread that draws, now if this is it
-void onMain(std::function<void()> f);
+EUI_SHARED void onMain(std::function<void()> f);
 
 // the players (everyui-qt-media's everyui_qt_media.cpp, over Qt Multimedia), where the build has them: installed by
 // eui_media_install before any is made. Without them `media` is null, and a player is a box.
