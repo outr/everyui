@@ -44,8 +44,10 @@ import reactify.*
   * <id> <label>`); `answer=1` presses the first of each group a second on, and `still=1` leaves the conversation as it
   * opens, nothing played. In `queue=1` where the message is sent from is a
   * chip after the files (`Composer.extraChips`), `place=1` to start with one. `tables=1` adds six messages after the
-  * opening's, each with a table, narrow and wide in turn and a link in each, for drags and taps begun on a table. Logs
-  * `chat ok` once built. */
+  * opening's, each with a table, narrow and wide in turn and a link in each, for drags and taps begun on a table.
+  * `more=1` gives each message one ⋮ beside it in place of Copy message, its menu (Copy message, Ignore) the message's
+  * own too, for a finger held on it or the secondary button, as Voidcraft has it; each choice is logged (`chat more
+  * <label> <id>`). Logs `chat ok` once built. */
 object ChatDemo {
   private def you: Participant = Participant("u-you", "You")
   private def sam: Participant = Participant("u-sam", "Sam", Some(Platform.resolvePath("/images/everyui-mark.png")))
@@ -141,6 +143,7 @@ object ChatDemo {
     if (Platform.launchArg("author") == "log")
       chat.onAuthor @= Some((p: AuthorPressed) =>
         Platform.log("chat author " + p.participant.id + " " + p.messageId.getOrElse("-")))
+    if (Platform.launchArg("more") == "1") more(chat)
     ui.children += chat
     chat.focus()
     composer match {
@@ -153,6 +156,24 @@ object ChatDemo {
     if (Platform.launchArg("answer") == "1") Platform.after(1.0, () => answer(chat))
     if (Platform.launchArg("probe") == "1") probe(chat)
     Platform.log("chat ok " + chat.size.width().toInt.toString + "x" + chat.size.height().toInt.toString)
+  }
+
+  // `more=1`: beside each message a ⋮ (More) and nothing else, its menu (Copy message, Ignore) hung under the buttons,
+  // as an app does that gathers its actions in one menu, and the same menu as the message's own (a finger held on it,
+  // the secondary button); each choice logged (`chat more <label> <id>`)
+  private def more(chat: ChatView): Unit = {
+    def items(m: ChatEntry.Message): List[everyui.menu.MenuItem] = List("Copy message", "Ignore").map(label =>
+      everyui.menu.MenuItem(label, () => Platform.log("chat more " + label + " " + m.id)))
+    chat.transcript.messageActions @= { (e: ChatEntry) => e match {
+      case m: ChatEntry.Message => List(MessageAction(MaterialIcon.MoreVert, "More", () =>
+        chat.transcript.actions.foreach(bar =>
+          everyui.menu.Menu.at(bar.absoluteLeft, bar.absoluteTop + bar.size.height() + 4.0, items(m)))))
+      case _ => Nil
+    } }
+    chat.transcript.menu @= { (e: ChatEntry) => e match {
+      case m: ChatEntry.Message => items(m)
+      case _ => Nil
+    } }
   }
 
   // `queue=1`: a Composer whose messages wait while a reply comes (Composer.queueWhileBusy), each reply streaming for

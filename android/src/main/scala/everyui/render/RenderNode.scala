@@ -892,9 +892,12 @@ class RenderNode(val view: View) {
     pressHeld.foreach(r => view.removeCallbacks(r))
     pressHeld = None
   }
-  // a move or the lift of a touch this holds, heard at the root too, as the web's and the desktop's are heard there on
-  // their way up: what follows a drag from the root (Pointers.track: a list's rows under a finger, a scroll's thumb)
-  // heard nothing on Android, where the view a finger goes down on holds the whole touch, and a chat could not be swiped
+  // the press, a move or the lift of a touch this holds, heard at the root too, as the web's and the desktop's are heard
+  // there on their way up: what follows a drag from the root (Pointers.track: a list's rows under a finger, a scroll's
+  // thumb) heard nothing on Android, where the view a finger goes down on holds the whole touch, and a chat could not be
+  // swiped; nor did what listens there for any press (a message's buttons, kept for a press on them as the click lets
+  // the focus go; a drop-down, closed by a press outside it) hear one that landed on a button, so a message's ⋮ did
+  // nothing
   private def toRoot(kind: PointerKind, e: MotionEvent): Unit = {
     val root = RenderNode.rootNode
     if (root != null && !(root eq this)) root.fire(kind, e)
@@ -910,6 +913,8 @@ class RenderNode(val view: View) {
       // what drags itself keeps the drag from a scroll it is in (Android lets go of the ask as the touch ends)
       if (keepsDrag && view.getParent != null) view.getParent.requestDisallowInterceptTouchEvent(true)
       fire(PointerKind.Down, e)
+      // (one it leaves is heard there from what holds it, which takes it)
+      if (!leaves) toRoot(PointerKind.Down, e)
       downAt = (e.getRawX, e.getRawY)
       strayed = false
       pressedLong = false

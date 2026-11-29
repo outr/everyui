@@ -2483,8 +2483,8 @@ enum Touch {
 }
 
 /// A touch's phase ("down", "move", "up", "cancel") at `p`, the root's points, from RootViewController or the drive.
-/// As Android has it: what it went down on hears it to the end (and the root its moves and its lift, for a drag
-/// followed from there); a finger held still on what has a menu asks for it; a drag along a scroll further than a tap
+/// As Android has it: what it went down on hears it to the end (and the root its press, its moves and its lift, as a
+/// page hears them on the web); a finger held still on what has a menu asks for it; a drag along a scroll further than a tap
 /// may is taken by the scroll (what it went down on told it was lifted); and a lift where it went down, no further than
 /// a tap may have strayed, is a click.
 func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
@@ -2499,6 +2499,9 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
         Touch.taken = false
         Touch.held?.cancel()
         pointerFire("down", Touch.target, p)
+        // and the root after it: what listens there for any press (a message's buttons, kept for a press on them as
+        // the click lets the focus go) heard none that landed on a button
+        if Touch.target !== root { pointerFire("down", root, p) }
         if let t = Touch.target, pointerHandlers(t, false)?.kinds["menu"] != nil {
             if UI.button == 2 {
                 Touch.pressedLong = true

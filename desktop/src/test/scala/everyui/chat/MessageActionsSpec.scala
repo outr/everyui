@@ -1,10 +1,11 @@
 package everyui.chat
 
-import everyui.component.{Component, IconButton}
+import everyui.component.{Component, IconButton, Modal}
 import everyui.event.{Pointer, PointerKind}
 import everyui.focus.Focus
 import everyui.font.MaterialIcon
 import everyui.i18n.Direction
+import everyui.menu.{Menu, MenuItem}
 import everyui.render.Host
 import everyui.{FxSpec, ui}
 import javafx.scene.input.{KeyCode, KeyEvent}
@@ -13,7 +14,9 @@ import reactify.*
 /** The buttons beside a message in a transcript, on the desktop's real nodes: shown as the pointer rests on a message and
   * gone once it leaves, beside the bubble on the side away from its edge (mirrored right to left) or on its corner where
   * there is no room, with nothing in the rows moving; Copy message putting the words on the clipboard as they read, with
-  * a tick for a moment; an app's own per message; the keys in and out; nothing where there is no clipboard; and one
+  * a tick for a moment; an app's own per message; the keys in and out; a tap on a phone, and an app's ⋮ opening its
+  * menu from a finger's tap (heard by the button alone, as Android delivered it, or climbing to the page), from the
+  * keys and, as the message's own menu, from a finger held; nothing where there is no clipboard; and one
   * row of buttons, following the rows as they are handed one message after another down 320. What the machine's
   * clipboard held before is put back after. */
 class MessageActionsSpec extends FxSpec {
@@ -74,6 +77,25 @@ class MessageActionsSpec extends FxSpec {
     Pointer.consumed = None
     t.list.event.pointer.heard(t.list.event.pointer.leave, PointerKind.Leave, t.list.absoluteLeft - 10.0, 0.0)
   }
+
+  // a finger put down at `x`, `y` on `c` and lifted, then its click: heard by `c` alone, as Android hands a touch to
+  // the one view it lands on, or climbing to the page as well (`climbs`)
+  private def fingerTap(c: Component, x: Double, y: Double, climbs: Boolean): Unit = fx {
+    Pointer.consumed = None
+    c.event.pointer.heard(c.event.pointer.down, PointerKind.Down, x, y)
+    if (climbs) ui.event.pointer.heard(ui.event.pointer.down, PointerKind.Down, x, y)
+    c.event.pointer.heard(c.event.pointer.up, PointerKind.Up, x, y)
+    if (climbs) ui.event.pointer.heard(ui.event.pointer.up, PointerKind.Up, x, y)
+    c.event.click @= everyui.event.PointerEvent(PointerKind.Click, x, y, finger = true)
+  }
+
+  // what an app's menu on a message offers, each heard as "<label> <message>"
+  private def items(m: ChatEntry.Message, heard: List[String] => Unit): List[MenuItem] =
+    List("Copy message", "Ignore").map(label => MenuItem(label, () => heard(List(label + " " + m.id))))
+  private def menu(): Option[Menu] = Modal.top.collect { case m: Menu => m }
+  // (on the FX thread)
+  private def labels(): List[String] = menu().map(_.rows.map(_.item.label)).getOrElse(Nil)
+  private def choose(label: String): Unit = fx(menu().get.rows.find(_.item.label == label).get.chosen @= (()))
 
   private def bar(t: Transcript): MessageActions = t.actions.get
   private def shows(t: Transcript, key: String): Boolean =
@@ -320,6 +342,109 @@ class MessageActionsSpec extends FxSpec {
           eventually(!bar(t).showing()) shouldBe true
         }
       } finally fx(Host.args = was)
+    }
+
+    "open an app's menu from its ⋮ tapped on a phone, the press heard by the button alone or climbing to the page" in {
+      val was = fx(Host.args)
+      fx(Host.args = was + ("pointer" -> "false"))
+      try {
+        val entries = Var(talk(6))
+        val t = transcript(entries, 360.0)
+        var chosen = List.empty[String]
+        // Voidcraft's: one ⋮ whose menu, hung under the buttons, offers what can be done to the message
+        fx(t.messageActions @= {
+          case m: ChatEntry.Message => List(MessageAction(MaterialIcon.MoreVert, "More", () => t.actions.foreach(b =>
+            Menu.at(b.absoluteLeft, b.absoluteTop + b.size.height() + 4.0, items(m, chosen = _)))))
+          case _ => Nil
+        })
+        onScreen(t) {
+          settle(t)
+          // Android hands a touch to the one view it lands on, and the page heard none of it before the press went to
+          // the root as well; the web and the desktop climb to it
+          List(false, true).foreach { climbs =>
+            val (_, rowTop, _, _) = bubble(t, "m1")
+            fingerTap(t.list, t.list.absoluteLeft + 60.0, t.list.absoluteTop + rowTop + 10.0, climbs)
+            fx(t.list.current @= Some("m1"))
+            eventually(shows(t, "m1")) shouldBe true
+            val more = fx(bar(t).actionButtons.head)
+            fingerTap(more, fx(more.absoluteLeft) + 4.0, fx(more.absoluteTop) + 4.0, climbs)
+            eventually(labels() == List("Copy message", "Ignore"))
+            fx(labels()) shouldBe List("Copy message", "Ignore")
+            // the menu stays up, the buttons by the message it is for
+            (1 to 3).foreach(_ => fx(t.list.refresh()))
+            fx(menu().nonEmpty) shouldBe true
+            fx(shows(t, "m1")) shouldBe true
+            choose("Ignore")
+            eventually(chosen == List("Ignore m1"))
+            chosen shouldBe List("Ignore m1")
+            chosen = Nil
+            fx(while (Modal.showing) Modal.close())
+          }
+        }
+      } finally fx {
+        while (Modal.showing) Modal.close()
+        Host.args = was
+      }
+    }
+
+    "open the same menu from a finger held on a message, where the app gives it as the message's menu" in {
+      val was = fx(Host.args)
+      fx(Host.args = was + ("pointer" -> "false"))
+      try {
+        val entries = Var(talk(6))
+        val t = transcript(entries, 360.0)
+        var chosen = List.empty[String]
+        fx(t.menu @= {
+          case m: ChatEntry.Message => items(m, chosen = _)
+          case _ => Nil
+        })
+        onScreen(t) {
+          settle(t)
+          val (_, rowTop, _, _) = bubble(t, "m2")
+          val (x, y) = fx((t.list.absoluteLeft + 60.0, t.list.absoluteTop + rowTop + 10.0))
+          fx(t.list.event.pointer.menu @= everyui.event.PointerEvent(PointerKind.Menu, x, y, finger = true))
+          eventually(labels() == List("Copy message", "Ignore"))
+          fx(labels()) shouldBe List("Copy message", "Ignore")
+          // at the press
+          val m = fx(menu().get)
+          fx(math.abs(m.position.top() - y) < 1.0) shouldBe true
+          choose("Copy message")
+          eventually(chosen == List("Copy message m2"))
+          chosen shouldBe List("Copy message m2")
+        }
+      } finally fx {
+        while (Modal.showing) Modal.close()
+        Host.args = was
+      }
+    }
+
+    "reach an app's ⋮ by the keys and a screen reader, Enter opening its menu" in {
+      val entries = Var(talk(6))
+      val t = transcript(entries, 800.0)
+      var chosen = List.empty[String]
+      fx(t.messageActions @= {
+        case m: ChatEntry.Message => List(MessageAction(MaterialIcon.MoreVert, "More", () => t.actions.foreach(b =>
+          Menu.at(b.absoluteLeft, b.absoluteTop + b.size.height() + 4.0, items(m, chosen = _)))))
+        case _ => Nil
+      })
+      try onScreen(t) {
+        settle(t)
+        fx(Pointer.usedAt = -1.0e9)
+        fx(t.focus())
+        fx(t.list.current @= Some("m2"))
+        eventually(shows(t, "m2")) shouldBe true
+        fx(bar(t).semantics().role) shouldBe "toolbar"
+        val more = fx(bar(t).actionButtons.head)
+        fx((more.semantics().role, more.semantics().label)) shouldBe ("button", "More")
+        press(KeyCode.RIGHT)
+        eventually(Focus.focused().exists(_ eq more)) shouldBe true
+        press(KeyCode.ENTER)
+        eventually(labels() == List("Copy message", "Ignore"))
+        fx(labels()) shouldBe List("Copy message", "Ignore")
+        choose("Ignore")
+        eventually(chosen == List("Ignore m2"))
+        chosen shouldBe List("Ignore m2")
+      } finally fx(while (Modal.showing) Modal.close())
     }
 
     "show nothing, and make nothing, where there is no clipboard" in {

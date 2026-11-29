@@ -20,8 +20,10 @@ import reactify.*
   * is no room there, on the bubble's corner, above its words. It stays in view while any of the bubble shows.
   *
   * The arrows move along it, and on out of either end, up or down, Escape or Back go back to the transcript. An action
-  * that says what it has `done` shows a tick for a moment, with the words as its tooltip, and has them read out. */
-class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: () => Unit) extends Container {
+  * that says what it has `done` shows a tick for a moment, with the words as its tooltip, and has them read out.
+  * `pressed` is told as a press goes down on one of the buttons, before its click lets the focus go. */
+class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: () => Unit,
+                     pressed: () => Unit = () => ()) extends Container {
   /** The message the actions are for, while they show. */
   val message: Var[Option[ChatEntry.Message]] = own(Var(None))
   // the row showing it, where it is made
@@ -151,6 +153,7 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
     }
     b.focusable := showing()
     b.event.key.down.attach(e => if (e.key == Key.Escape || e.key == Key.Back) list.focus())
+    b.event.pointer.down.attach(_ => pressed())
     b
   }
 

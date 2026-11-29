@@ -693,7 +693,10 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
       val made = new MessageActions(list, () => {
         if (bar.exists(_.holdsFocus)) byKey()
         retarget()
-      }, () => unhover())
+      }, () => unhover(),
+        // a press on one of them, heard there: they stay for their message as its click lets the focus go and what it
+        // does (a menu) takes it, without waiting on the page to hear the press as well, which Android's did not
+        () => pressedBar = true)
       // over the rows, under the spinner and "Jump to latest"
       children @= children().flatMap(c => if (c eq list) List(c, made) else List(c))
       bar = Some(made)
