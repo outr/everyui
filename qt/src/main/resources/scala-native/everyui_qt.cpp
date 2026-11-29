@@ -31,6 +31,7 @@
 #include <QNativeGestureEvent>
 #include <QPainter>
 #include <QParallelAnimationGroup>
+#include <QPointer>
 #include <QSequentialAnimationGroup>
 #include <QVariantAnimation>
 #include <QPainterPath>
@@ -41,6 +42,7 @@
 #include <QStyle>
 #include <QStyleHints>
 #include <QSvgRenderer>
+#include <QTextBoundaryFinder>
 #include <QTextLayout>
 #include <QThread>
 #include <QTimeZone>
@@ -50,6 +52,7 @@
 #include <QWheelEvent>
 #include <QWindow>
 #include <cmath>
+#include <functional>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -125,6 +128,7 @@ QPointF scaleOf(const Node &n) { return n.moveScale.value_or(QPointF(n.scale, n.
 bool shown(const Node &n) { return n.visible && opacityOf(n) > 0; }
 uint64_t idOf(const QObject *o) { return o ? o->property("eui").toULongLong() : 0; }
 QPointF placed(QWidget *w, QPointF p);
+void wordsTouched(uint64_t id);
 bool isEditor(int kind) { return kind == EUI_FIELD || kind == EUI_SECRET || kind == EUI_AREA; }
 QString str(const char *s) { return QString::fromUtf8(s ? s : ""); }
 
@@ -490,10 +494,22 @@ public:
     if (rightToLeft(n) && align != 1) align = 2 - align;
     return (align == 1 ? room / 2 : align == 2 ? room : 0) - line.x();
   }
+  // its words laid out as they are drawn now, at its width
+  void ensure() {
+    Node *n = node(idOf(this));
+    if (!n) return;
+    double wrapAt = n->wrap ? inner(*n) : -1;
+    if (stale || laidAt != wrapAt) {
+      layOut(*n, layout, wrapAt);
+      laidAt = wrapAt;
+      stale = false;
+    }
+  }
   // the link under a point in the widget, "" where there is none
   QString linkAt(QPointF at) {
     Node *n = node(idOf(this));
     if (!n || n->runs.empty()) return QString();
+    ensure();
     at -= n->ownF.topLeft();
     for (int i = 0; i < layout.lineCount(); i++) {
       QTextLine line = layout.lineAt(i);
@@ -510,12 +526,7 @@ protected:
     Node *n = node(idOf(this));
     if (!n) return;
     const Shadow &s = n->textShadow;
-    double wrapAt = n->wrap ? inner(*n) : -1;
-    if (stale || laidAt != wrapAt) {
-      layOut(*n, layout, wrapAt);
-      laidAt = wrapAt;
-      stale = false;
-    }
+    ensure();
     QPainter p(this);
     p.translate(n->ownF.topLeft());   // the fraction of a pixel its place has past its widget's
     p.setOpacity(paintOpacity(*n));
@@ -554,6 +565,18 @@ protected:
       QPen pen(n->outline, Z(n->outlineWidth) * 2);
       pen.setJoinStyle(Qt::RoundJoin);
       p.strokePath(path, pen);
+    }
+    // the words selected with the pointer, lit behind their letters as a browser lights a selection
+    if (n->litTo > n->litFrom) {
+      QColor lit = QGuiApplication::palette().color(QPalette::Highlight);
+      lit.setAlphaF(0.4f);
+      for (int i = 0; i < layout.lineCount(); i++) {
+        QTextLine line = layout.lineAt(i);
+        int from = std::max(n->litFrom, line.textStart()), to = std::min(n->litTo, line.textStart() + line.textLength());
+        if (to <= from) continue;
+        double a = line.cursorToX(from), b = line.cursorToX(to), shift = lineShift(*n, line);
+        p.fillRect(QRectF(std::min(a, b) + shift, line.y(), std::abs(b - a), line.height()), lit);
+      }
     }
     drawLines(p, QPointF(0, 0), n->textGradient.kind ? brushOf(n->textGradient, QRectF(rect())) : QBrush(n->color));
     // inline pictures, where their spaces were laid
@@ -762,6 +785,7 @@ void restyle(uint64_t id) {
     t->stale = true;
     t->update();
     place(id);
+    wordsTouched(id);
   } else if (isEditor(n->kind)) {
     n->widget->setFont(fontOf(*n));
     QPalette pal = n->widget->palette();
@@ -1186,8 +1210,380 @@ void tellScheme() {
   emitEvent(0, EUI_SCHEME, 0, 0, &name);
 }
 
+// ---- words selected with the pointer (Component.selectable) ------------------------------------------------------
+//
+// As a browser selects a page's words: a drag from words that can be selected selects them, across lines and on into
+// the next such words in the tree's order (a chat's messages: VirtualList puts its rows in the order they read as one
+// is pressed); a double click selects a word and a third click the node's words, a drag after either going on by
+// them; Shift with a click carries the selection on to it. Words can be selected where the nearest node over them (or
+// they themselves) that says either is selectable (EUI_SELECTABLE) rather than one that hears a click (a button keeps
+// its words its own), as CSS's user-select is inherited. A press elsewhere lets the selection go, but for one on what
+// hears a click, which leaves it, as a browser's unselectable button does; so do a link pressed, a field taking the
+// focus and words chosen in a field. The selection is lit behind the letters, and read by the program (EUI_WORDS_TEXT,
+// EUI_WORDS_COPY), which copies it.
+
+struct Spot {
+  uint64_t node = 0;
+  int at = 0;   // a place among the node's words as they are laid out
+};
+struct Selecting {
+  Spot anchor, focus;
+  Spot from, to;              // the word, or the node's words, a double or third click chose: a drag from it keeps it
+  int unit = 0;               // what a drag goes on by: 0 letters, 1 words, 2 nodes' words
+  bool dragging = false;
+  double doubled = -1e9;      // when the last double click was, and where, for a third
+  QPointF doubledAt;
+  uint64_t anchorKnown = 0, focusKnown = 0;   // the anchor's and the focus's words as they were: changed, it goes
+  QString anchorWords, focusWords;
+  bool relighting = false;
+} words;
+QSet<uint64_t> lit;   // the text nodes drawn with some of the selection
+
+// the words of a text node as they are laid out (keepWhole's joiners in them, a picture's place a space)
+QString laidText(uint64_t id) {
+  Node *n = node(id);
+  if (!n || n->kind != EUI_TEXT) return QString();
+  auto *t = static_cast<EuiText *>(n->widget);
+  t->ensure();
+  return t->layout.text();
+}
+
+// what a press on `id` meets, as the nearest node over it (or it) that says: words that can be selected (1), something
+// that hears a click (0), or neither (-1)
+int selectability(uint64_t id) {
+  for (uint64_t at = id; at;) {
+    Node *n = node(at);
+    if (!n) return -1;
+    if (n->selectable) return 1;
+    if (n->listens & (uint64_t(1) << EUI_CLICK)) return 0;
+    at = n->parent;
+  }
+  return -1;
+}
+
+// the text nodes under `id` (`over` what the nodes over it say) whose words can be selected, shown, in the tree's order
+void wordsUnder(uint64_t id, int over, std::vector<uint64_t> &out) {
+  Node *n = node(id);
+  if (!n || !shown(*n)) return;
+  int here = n->selectable ? 1 : (n->listens & (uint64_t(1) << EUI_CLICK)) ? 0 : over;
+  if (n->kind == EUI_TEXT) {
+    if (here == 1 && (!n->text.isEmpty() || !n->runs.empty())) out.push_back(id);
+    return;
+  }
+  for (uint64_t c : n->children) wordsUnder(c, here, out);
+}
+
+std::vector<uint64_t> selectableOrder() {
+  std::vector<uint64_t> out;
+  if (node(root)) wordsUnder(root, -1, out);
+  return out;
+}
+
+int indexIn(const std::vector<uint64_t> &order, uint64_t id) {
+  auto at = std::find(order.begin(), order.end(), id);
+  return at == order.end() ? -1 : int(at - order.begin());
+}
+
+bool before(const std::vector<uint64_t> &order, const Spot &a, const Spot &b) {
+  int i = indexIn(order, a.node), j = indexIn(order, b.node);
+  return i < j || (i == j && a.at < b.at);
+}
+
+// a node's own box in the root's coordinates
+QRectF boxOf(const Node &n) { return QRectF(placed(n.widget, n.ownF.topLeft()), n.ownF.size()); }
+
+// the place among a text node's words nearest the root's point `p`: between two letters, or (`on`) the letter under it;
+// on the line across from it, the first above it, and past the last line its end
+int wordsAt(uint64_t id, QPointF p, bool on) {
+  Node *n = node(id);
+  auto *t = static_cast<EuiText *>(n->widget);
+  t->ensure();
+  QPointF q = p - boxOf(*n).topLeft();
+  for (int i = 0; i < t->layout.lineCount(); i++) {
+    QTextLine line = t->layout.lineAt(i);
+    if (q.y() < line.y() + line.height())
+      return line.xToCursor(q.x() - t->lineShift(*n, line), on ? QTextLine::CursorOnCharacter : QTextLine::CursorBetweenCharacters);
+  }
+  return int(t->layout.text().size());
+}
+
+// where among the words `order` holds the root's point `p` falls: in the words under it, else in the last of them it is not before (above it, or
+// across from it and before its start), at the place nearest it there, or at its end where it is below it; at the
+// first one's start where it is before them all
+Spot spotAt(const std::vector<uint64_t> &order, QPointF p, bool on) {
+  Spot s;
+  // the words under it first, whatever the order: a list puts its rows in reading order only once a press is heard
+  for (auto at = order.rbegin(); at != order.rend(); ++at)
+    if (boxOf(*node(*at)).contains(p)) return {*at, wordsAt(*at, p, on)};
+  for (uint64_t id : order) {
+    QRectF b = boxOf(*node(id));
+    if (p.y() < b.top() || (p.y() < b.bottom() && p.x() < b.left())) continue;
+    s = {id, p.y() >= b.bottom() ? int(laidText(id).size()) : wordsAt(id, p, on)};
+  }
+  if (!s.node && !order.empty()) s = {order.front(), 0};
+  return s;
+}
+
+// the word, or the space between words, that the letter at `at` is in
+std::pair<int, int> wordAround(const QString &text, int at) {
+  if (text.isEmpty()) return {0, 0};
+  at = std::clamp(at, 0, int(text.size()) - 1);
+  QTextBoundaryFinder f(QTextBoundaryFinder::Word, text);
+  f.setPosition(at + 1);
+  int start = std::max(0, int(f.toPreviousBoundary()));
+  f.setPosition(at);
+  int end = int(f.toNextBoundary());
+  return {start, end < 0 ? int(text.size()) : end};
+}
+
+// the selection drawn: each text node from the anchor to the focus, in the order the words are, lit as far as the
+// selection holds it; none where the two are one place, or either is gone, or (`touched`: words changed) the words it
+// starts or ends in are no longer those it was made in
+void relight(bool touched = false) {
+  QSet<uint64_t> now;
+  auto changed = [touched](const Spot &s, uint64_t &known, QString &was) {
+    QString laid = laidText(s.node);
+    bool other = touched && known == s.node && was != laid;
+    known = s.node;
+    was = laid;
+    return other;
+  };
+  if (words.anchor.node && words.focus.node) {
+    bool anchorChanged = changed(words.anchor, words.anchorKnown, words.anchorWords);
+    bool focusChanged = changed(words.focus, words.focusKnown, words.focusWords);
+    if (anchorChanged || focusChanged) {
+      words.anchor = words.focus = Spot();
+      words.dragging = false;
+    }
+  }
+  if (words.anchor.node && words.focus.node) {
+    std::vector<uint64_t> order = selectableOrder();
+    int a = indexIn(order, words.anchor.node), f = indexIn(order, words.focus.node);
+    if (a >= 0 && f >= 0) {
+      Spot start = words.anchor, end = words.focus;
+      if (f < a || (f == a && end.at < start.at)) {
+        std::swap(start, end);
+        std::swap(a, f);
+      }
+      for (int i = a; i <= f; i++) {
+        uint64_t id = order[size_t(i)];
+        int length = int(laidText(id).size());
+        int from = i == a ? std::clamp(start.at, 0, length) : 0, to = i == f ? std::clamp(end.at, 0, length) : length;
+        if (to <= from) continue;
+        Node *n = node(id);
+        if (n->litFrom != from || n->litTo != to) {
+          n->litFrom = from;
+          n->litTo = to;
+          n->widget->update();
+        }
+        now.insert(id);
+      }
+    }
+  }
+  for (uint64_t id : lit)
+    if (!now.contains(id))
+      if (Node *n = node(id)) {
+        n->litFrom = n->litTo = 0;
+        n->widget->update();
+      }
+  lit = now;
+}
+
+void letWordsGo() {
+  words.anchor = words.focus = Spot();
+  words.dragging = false;
+  words.unit = 0;
+  relight();
+}
+
+// a node's words changed or were laid out again: the selection drawn again soon, once for all that changed at once
+void wordsTouched(uint64_t id) {
+  if (words.relighting || !(lit.contains(id) || id == words.anchor.node || id == words.focus.node)) return;
+  words.relighting = true;
+  QTimer::singleShot(0, [] {
+    words.relighting = false;
+    relight(true);
+  });
+}
+
+// a node let go: a selection that starts or ends in it goes with it
+void wordsFreed(uint64_t id) {
+  lit.remove(id);
+  if (id == words.anchor.node || id == words.focus.node) letWordsGo();
+}
+
+// a press of the primary button on `target`, at the root's point `p`, its `clicks` (2 a double click, 3 a third):
+// words selected from there, or carried on to there (`shift`), a word chosen or the node's words; else the selection
+// let go, or left
+void wordsPressed(QWidget *target, QPointF p, int clicks, bool shift) {
+  if (target->window() != window) return;
+  if (inEditor(target)) {
+    letWordsGo();
+    return;
+  }
+  uint64_t id = idOf(target);
+  int on = selectability(id);
+  Node *n = node(id);
+  // a link in the words is a click: the selection goes, as a browser's does
+  if (on == 1 && n && n->kind == EUI_TEXT && !n->runs.empty() &&
+      !static_cast<EuiText *>(target)->linkAt(p - placed(target, QPointF(0, 0))).isEmpty())
+    on = -1;
+  if (on < 0) letWordsGo();
+  if (on != 1) return;
+  std::vector<uint64_t> order = selectableOrder();
+  if (order.empty()) return;
+  emitEvent(0, EUI_WORDS_PRESSED, p.x(), p.y());
+  Spot s = spotAt(order, p, clicks >= 2);
+  if (clicks == 2) {
+    auto w = wordAround(laidText(s.node), s.at);
+    words.from = {s.node, w.first};
+    words.to = {s.node, w.second};
+    words.unit = 1;
+    words.doubled = nowMs();
+    words.doubledAt = p;
+  } else if (clicks == 3) {
+    words.from = {s.node, 0};
+    words.to = {s.node, int(laidText(s.node).size())};
+    words.unit = 2;
+    words.doubled = -1e9;
+  } else {
+    words.unit = 0;
+    if (!shift || !words.anchor.node || indexIn(order, words.anchor.node) < 0) words.anchor = s;
+    words.focus = s;
+  }
+  if (words.unit) {
+    words.anchor = words.from;
+    words.focus = words.to;
+  }
+  words.dragging = true;
+  relight();
+}
+
+// the primary button moved held to the root's point `p`: the focus carried there, by letters, words or nodes' words
+void wordsDragged(QPointF p) {
+  std::vector<uint64_t> order = selectableOrder();
+  if (order.empty()) return;
+  Spot s = spotAt(order, p, words.unit != 0);
+  if (!words.unit) words.focus = s;
+  else if (indexIn(order, words.from.node) >= 0) {
+    QString text = laidText(s.node);
+    auto w = wordAround(text, s.at);
+    Spot start = words.unit == 1 ? Spot{s.node, w.first} : Spot{s.node, 0};
+    Spot end = words.unit == 1 ? Spot{s.node, w.second} : Spot{s.node, int(text.size())};
+    if (before(order, start, words.from)) {
+      words.anchor = words.to;
+      words.focus = start;
+    } else if (before(order, words.to, end)) {
+      words.anchor = words.from;
+      words.focus = end;
+    } else {
+      words.anchor = words.from;
+      words.focus = words.to;
+    }
+  }
+  relight();
+}
+
+// the I-beam over words that can be selected, where the app gave them no pointer's shape of its own
+void beamOver(QWidget *w) {
+  Node *n = node(idOf(w));
+  if (!n || n->kind != EUI_TEXT) return;
+  bool beam = selectability(idOf(w)) == 1;
+  if (beam && !w->testAttribute(Qt::WA_SetCursor)) {
+    w->setCursor(Qt::IBeamCursor);
+    w->setProperty("euiBeam", true);
+  } else if (!beam && w->property("euiBeam").toBool()) {
+    w->unsetCursor();
+    w->setProperty("euiBeam", false);
+  }
+}
+
+// the selected words of a text node, piece by piece as it was given them: each piece's words as they read (keepWhole's
+// joiners gone, a picture its words, a custom emoji's :name:) and the run it is in, none for words with no runs
+void selectedPieces(const Node &n, const std::function<void(const QString &, const Run *)> &f) {
+  auto cut = [&](const QString &laid, int start, const Run *r, const QString *picture) {
+    int a = std::max(n.litFrom, start), b = std::min(n.litTo, start + int(laid.size()));
+    if (b <= a) return;
+    QString piece = picture ? *picture : laid.mid(a - start, b - a);
+    piece.remove(QChar(0x2060));
+    if (!piece.isEmpty()) f(piece, r);
+  };
+  if (n.runs.empty()) cut(keepWhole(n.text), 0, nullptr, nullptr);
+  int at = 0;
+  for (const Run &r : n.runs) {
+    QString laid = r.image.isEmpty() ? keepWhole(r.text) : QString(QChar(0x2002));
+    cut(laid, at, &r, r.image.isEmpty() ? nullptr : &r.text);
+    at += int(laid.size());
+  }
+}
+
+// the selection as text: each node's selected words, a line apart
+QString selectedWords() {
+  QString out;
+  if (lit.isEmpty()) return out;
+  bool first = true;
+  for (uint64_t id : selectableOrder())
+    if (lit.contains(id)) {
+      if (!first) out += '\n';
+      first = false;
+      selectedPieces(*node(id), [&](const QString &piece, const Run *) { out += piece; });
+    }
+  return out;
+}
+
+const QChar recordEnd(0x1e), fieldEnd(0x1f);
+
+// the nodes under `id`, which holds none of the selection, that say how they copy: the first such on each way down
+void leftOut(uint64_t id, QString &out) {
+  Node *n = node(id);
+  if (!n || !shown(*n)) return;
+  if (!n->copyAs.isEmpty()) {
+    out += QString("x") + fieldEnd + n->copyAs + recordEnd;
+    return;
+  }
+  for (uint64_t c : n->children) leftOut(c, out);
+}
+
+// the selection's outline under `id`, for the program to copy it as Markdown copies (WordsCopy): each node holding
+// some of it, with what it is when copied (EUI_COPY_AS) and what it holds, and in words the words selected, run by
+// run, with their marks (b bold, i slanted, s struck, c code) and their link; beside them, the nodes that say how they
+// copy and hold none of it, left out (a list's items before the first selected, from which it is numbered). Records
+// end with 0x1e and their fields with 0x1f: "o tag" opens a node, "c" closes it, "w words marks link" are words, and
+// "x tag" is a node left out. Whether `id` holds any of it.
+bool outline(uint64_t id, QString &out) {
+  Node *n = node(id);
+  if (!n || !shown(*n)) return false;
+  if (n->kind == EUI_TEXT) {
+    if (!lit.contains(id)) return false;
+    out += QString("o") + fieldEnd + n->copyAs + recordEnd;
+    selectedPieces(*n, [&](const QString &piece, const Run *r) {
+      QString marks;
+      if (r && r->weight >= 600) marks += 'b';
+      if (r && (r->flags & 1)) marks += 'i';
+      if (r && (r->flags & 4)) marks += 's';
+      if (r && r->family.contains("mono", Qt::CaseInsensitive)) marks += 'c';
+      out += QString("w") + fieldEnd + piece + fieldEnd + marks + fieldEnd + (r ? r->href : QString()) + recordEnd;
+    });
+    out += QString("c") + recordEnd;
+    return true;
+  }
+  std::vector<QString> held(n->children.size());
+  bool any = false;
+  for (size_t i = 0; i < n->children.size(); i++) any = outline(n->children[i], held[i]) || any;
+  if (!any) return false;
+  out += QString("o") + fieldEnd + n->copyAs + recordEnd;
+  for (size_t i = 0; i < n->children.size(); i++) {
+    if (!held[i].isEmpty()) out += held[i];
+    else leftOut(n->children[i], out);
+  }
+  out += QString("c") + recordEnd;
+  return true;
+}
+
+
 class Input : public QObject {
 public:
+  QString linkPressed;   // the link a press of the primary button went down on, which its release follows
   const QEvent *last = nullptr;
   ulong lastTime = 0;
   QEvent::Type lastType = QEvent::None;
@@ -1260,6 +1656,7 @@ public:
       case QEvent::Leave: {
         uint64_t id = idOf(w);
         int ev = e->type() == QEvent::Enter ? EUI_ENTER : EUI_LEAVE;
+        if (ev == EUI_ENTER) beamOver(w);
         if (!listens(id, ev)) return false;
         QPointF rp;
         if (e->type() == QEvent::Enter) rp = placed(w, static_cast<QEnterEvent *>(e)->position());
@@ -1306,6 +1703,8 @@ public:
       }
       case QEvent::FocusIn:
       case QEvent::FocusOut:
+        // a field taking the focus takes the selection, as a browser's does (but not from a drag still selecting)
+        if (e->type() == QEvent::FocusIn && inEditor(w) && words.anchor.node && !words.dragging) letWordsGo();
         if (uint64_t id = idOf(w); id && inEditor(w))
           emitEvent(id, e->type() == QEvent::FocusIn ? EUI_FOCUS_IN : EUI_FOCUS_OUT, 0, 0);
         return false;
@@ -1324,15 +1723,32 @@ public:
     QString t = QString::number(button) + " " + QString::number(++serial);
     const bool press = m->type() == QEvent::MouseButtonPress || m->type() == QEvent::MouseButtonDblClick;
     const bool release = m->type() == QEvent::MouseButtonRelease;
+    // words selected with the pointer, before anything hears the press: a list's row is then not dragged from words
+    if (press && button == 0) {
+      // a press after a double click, close by and soon enough, is a third
+      int clicks = m->type() == QEvent::MouseButtonDblClick ? 2 : 1;
+      if (clicks == 1 && nowMs() - words.doubled < QGuiApplication::styleHints()->mouseDoubleClickInterval() &&
+          (rp - words.doubledAt).manhattanLength() <= QGuiApplication::styleHints()->startDragDistance())
+        clicks = 3;
+      wordsPressed(target, rp, clicks, m->modifiers().testFlag(Qt::ShiftModifier));
+    } else if (m->type() == QEvent::MouseMove && words.dragging) {
+      if (m->buttons() & Qt::LeftButton) wordsDragged(rp);
+      else words.dragging = false;   // let go outside the window
+    } else if (release && button == 0) words.dragging = false;
     if (Node *k = node(idOf(target)); k && k->kind == EUI_TEXT) {   // a link in styled words: followed, and shown as one
       auto *text = static_cast<EuiText *>(target);
       Node *n = node(idOf(target));
       if (n && !n->runs.empty()) {
-        QString href = text->linkAt(m->position());
-        if (release && button == 0 && !href.isEmpty()) emitEvent(idOf(target), EUI_LINK, rp.x(), rp.y(), &href);
+        QString href = text->linkAt(rp - placed(target, QPointF(0, 0)));
+        // followed where it was pressed too: a drag that selected words and ended on it is no click on it
+        if (press && button == 0) linkPressed = href;
+        if (release && button == 0 && !href.isEmpty() && href == linkPressed) emitEvent(idOf(target), EUI_LINK, rp.x(), rp.y(), &href);
         if (m->type() == QEvent::MouseMove) {
           if (!href.isEmpty()) text->setCursor(Qt::PointingHandCursor);
-          else text->unsetCursor();
+          else {
+            text->unsetCursor();
+            beamOver(text);
+          }
         }
       }
     }
@@ -1452,6 +1868,7 @@ void wireEditor(uint64_t id, QWidget *w) {
   auto selected = [id, w] {
     int s, e, c;
     selectionOf(w, s, e, c);
+    if (e > s) letWordsGo();   // words chosen in a field take the selection, as a browser's do
     emitEvent(id, EUI_SELECTION, s, e);
   };
   if (auto *e = qobject_cast<QLineEdit *>(w)) {
@@ -1777,6 +2194,7 @@ void eui_append(uint64_t parent, uint64_t child) { eui_insert(parent, child, -1)
 void eui_node_free(uint64_t id) {
   Node *n = node(id);
   if (!n) return;
+  wordsFreed(id);
   eui_remove(id);
   for (uint64_t cid : n->children)
     if (Node *c = node(cid)) {
@@ -1858,6 +2276,25 @@ void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
     case EUI_ITALIC: if (n->italic != (v != 0)) { n->italic = v != 0; restyle(id); } break;
     case EUI_TAB_SIZE: if (n->tabSize != v) { n->tabSize = v; restyle(id); } break;
     case EUI_HEADING_LEVEL: n->headingLevel = v; break;
+    case EUI_SELECTABLE:
+      n->selectable = v != 0;
+      if (words.anchor.node) relight();
+      break;
+    case EUI_WORDS:   // every word under it selected, from its first words' start to its last's end; or none
+      if (!v) letWordsGo();
+      else {
+        std::vector<uint64_t> under;
+        wordsUnder(id, selectability(n->parent), under);
+        if (under.empty()) letWordsGo();
+        else {
+          words.anchor = {under.front(), 0};
+          words.focus = {under.back(), int(laidText(under.back()).size())};
+          words.unit = 0;
+          words.dragging = false;
+          relight();
+        }
+      }
+      break;
     case EUI_READ_ONLY:
       if (auto *e = qobject_cast<QLineEdit *>(n->widget)) e->setReadOnly(v != 0);
       if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget)) a->setReadOnly(v != 0);
@@ -1974,7 +2411,9 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
     }
     case EUI_DIRECTION: if (n->direction != text) { n->direction = text; restyle(id); } break;
     case EUI_TOOLTIP: n->widget->setToolTip(text); break;
+    case EUI_COPY_AS: n->copyAs = text; break;
     case EUI_CURSOR:
+      n->widget->setProperty("euiBeam", false);   // the app's own shape, which the I-beam does not take back
       if (text.isEmpty() || text == "default" || text == "auto") n->widget->unsetCursor();
       else n->widget->setCursor(text == "pointer" ? Qt::PointingHandCursor : text == "text" ? Qt::IBeamCursor
                                 : text == "grab" ? Qt::OpenHandCursor : text == "grabbing" ? Qt::ClosedHandCursor
@@ -2090,6 +2529,11 @@ int32_t eui_get_i32(uint64_t id, int32_t prop) {
     case EUI_SELECTION_START: return s;
     case EUI_SELECTION_END: return e;
     case EUI_FOCUSED: return n->widget->hasFocus() ? 1 : 0;
+    case EUI_WORDS:   // whether the selection reaches into it
+      for (uint64_t at : lit)
+        for (uint64_t up = at; up; up = node(up) ? node(up)->parent : 0)
+          if (up == id) return 1;
+      return 0;
     default: return 0;
   }
 }
@@ -2102,6 +2546,10 @@ char *eui_get_str(uint64_t id, int32_t prop) {
   else if (id == 0 && prop == EUI_COLOR_SCHEME)
     s = schemeName();
   else if (id == 0 && prop == EUI_ZONE) s = QString::fromUtf8(QTimeZone::systemTimeZoneId());
+  else if (id == 0 && prop == EUI_WORDS_TEXT) s = selectedWords();
+  else if (id == 0 && prop == EUI_WORDS_COPY) {
+    if (!lit.isEmpty()) outline(root, s);
+  }
   else if (id == 0 && prop == EUI_INFO)
     s = QString("Qt %1 Widgets, platform %2, dpr %3, screen %4 at %5 Hz, style %6")
             .arg(qVersion(), QGuiApplication::platformName())
@@ -2292,6 +2740,13 @@ double eui_now() { return nowMs(); }
 int32_t eui_test_key(const char *name, int32_t pressed) {
   QString n = str(name);
   return emitEvent(0, pressed ? EUI_KEY_DOWN : EUI_KEY_UP, 0, 0, &n) ? 1 : 0;
+}
+
+int32_t eui_test_chord(const char *name, int32_t modifiers) {
+  QString n = str(name);
+  int32_t taken = emitEvent(0, EUI_KEY_DOWN, modifiers, 0, &n) ? 1 : 0;
+  emitEvent(0, EUI_KEY_UP, modifiers, 0, &n);
+  return taken;
 }
 
 // a primary click in the middle of the node, as its own press and release (that node only)
@@ -2566,6 +3021,36 @@ int32_t eui_test_point(double x, double y) {
   input->eventFilter(at, &down);
   input->eventFilter(at, &up);
   return 1;
+}
+
+}  // extern "C"
+
+extern "C" {
+
+// the primary button pressed, moved held, released or pressed again (a double click) at the root's point `x`, `y`, to the
+// widget under it, and the move and the release to the one pressed, as Qt's grab of the mouse sends them
+int32_t eui_test_mouse(int32_t kind, double x, double y, int32_t modifiers) {
+  Node *r = node(root);
+  if (!r) return 0;
+  static QPointer<QWidget> pressed;
+  QWidget *at = r->widget->childAt(QPoint(int(x), int(y)));
+  if (!at) at = r->widget;
+  QWidget *target = (kind == 2 || kind == 3) && pressed ? pressed.data() : at;
+  QPointF local = target->mapFrom(r->widget, QPointF(x, y));
+  QEvent::Type type = kind == 1 ? QEvent::MouseButtonPress : kind == 4 ? QEvent::MouseButtonDblClick
+                      : kind == 2 ? QEvent::MouseMove : QEvent::MouseButtonRelease;
+  Qt::KeyboardModifiers held;
+  if (modifiers & 1) held |= Qt::ControlModifier;
+  if (modifiers & 2) held |= Qt::MetaModifier;
+  if (modifiers & 4) held |= Qt::AltModifier;
+  if (modifiers & 8) held |= Qt::ShiftModifier;
+  QMouseEvent e(type, local, r->widget->mapToGlobal(QPointF(x, y)), kind == 2 ? Qt::NoButton : Qt::LeftButton,
+                kind == 3 ? Qt::NoButton : Qt::LeftButton, held);
+  static ulong stamp = 1ul << 30;   // apart from eui_test_point's, so no event of one is taken for one already heard
+  e.setTimestamp(++stamp);
+  if (kind == 1 || kind == 4) pressed = target;
+  if (kind == 3) pressed = nullptr;
+  return input->eventFilter(target, &e) ? 1 : 0;
 }
 
 }  // extern "C"

@@ -154,6 +154,8 @@ object Host {
         val name = words
         val pressed = event == Ids.KeyDown
         keys.foreach(f => guard("key")(if (f(name, pressed)) handled = 1))
+        // Ctrl+C that nothing took: the words selected with the pointer copied, as a browser copies a page's
+        if (handled == 0 && pressed) guard("key")(if (everyui.render.TextSelection.copyKey(name)) handled = 1)
       case Ids.Paste => pastes.get(node).foreach(f => guard("paste")(if (f(words)) handled = 1))
       case Ids.PasteFiles =>
         val paths = words.split('\n').toList.filter(_.nonEmpty)
@@ -170,7 +172,8 @@ object Host {
         val paths = words.split('\n').toList.filter(_.nonEmpty)
         dialogs.remove(a.toLong).foreach(f => guard("dialog")(f(paths)))
       case Ids.Close if a == 0.0 => guard("close")(if (closeAsked()) handled = 1)
-      case Ids.WindowFocus | Ids.FirstPaint | Ids.Close | Ids.Resize | Ids.Dialog | Ids.Presence | Ids.Scheme | Ids.Sound | Ids.WebRequest =>
+      case Ids.WindowFocus | Ids.FirstPaint | Ids.Close | Ids.Resize | Ids.Dialog | Ids.Presence | Ids.Scheme | Ids.Sound | Ids.WebRequest |
+           Ids.WordsPressed =>
         if (event == Ids.WindowFocus) windowFocused = a != 0.0
         if (event == Ids.FirstPaint) firstPaint = a
         if (event == Ids.Resize) {

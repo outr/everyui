@@ -218,7 +218,8 @@ object QtLayerSpec {
     Abi.eui_init("everyui-spec", 800, 600)
     Option(new java.io.File(Host.assets, "fonts").listFiles()).getOrElse(Array.empty[java.io.File])
       .filter(_.getName.endsWith(".ttf")).foreach(f => Abi.eui_load_font(f.getAbsolutePath))
-    rootNode = Nodes.root()
+    // the app's own root (`everyui.ui`), which a view made in a spec (a chat's) reaches for: one window's content for all
+    rootNode = everyui.ui.node
     ()
   }
 }

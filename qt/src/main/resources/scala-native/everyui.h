@@ -32,16 +32,20 @@ enum eui_prop {
   // whole numbers and flags (eui_set_i32, eui_get_i32)
   EUI_VISIBLE = 20, EUI_CLIP, EUI_WRAP, EUI_FONT_WEIGHT, EUI_ITALIC, EUI_SELECTABLE = 26, EUI_READ_ONLY,
   EUI_DISABLED, EUI_HEADING_LEVEL, EUI_CARET, EUI_SELECTION_START, EUI_SELECTION_END, EUI_FOCUSED, EUI_TAB_SIZE, EUI_PASS,
+  // words selected with the pointer: set, every word under the node selected; read, whether the selection reaches into it
+  EUI_WORDS,
   // words (eui_set_str, eui_get_str)
   EUI_TEXT_P = 40, EUI_COLOR, EUI_BACKGROUND, EUI_FONT_FAMILY, EUI_IMAGE_P, EUI_PLACEHOLDER, EUI_TEXT_ALIGN,
   EUI_TOOLTIP, EUI_CURSOR, EUI_A11Y_LABEL, EUI_A11Y_ROLE, EUI_VALUE, EUI_BORDER_COLOR, EUI_SHADOW, EUI_TEXT_SHADOW,
   EUI_TITLE, EUI_INFO, EUI_TOOLKIT, EUI_LANGUAGE, EUI_COLOR_SCHEME,
-  // the window's, read only
-  EUI_LIVE = 60, EUI_ZONE, EUI_REFRESH, EUI_SELECTED,
+  // the window's, read only; the last two the words selected with the pointer, as text and as their outline for a copy
+  EUI_LIVE = 60, EUI_ZONE, EUI_REFRESH, EUI_SELECTED, EUI_WORDS_TEXT, EUI_WORDS_COPY,
   // words: a paint ("linear <angle> <stops>", "radial <x> <y> <radius> <stops>"), "width #hex", "#hex radius", "#hex",
   // "<across 1|2> <start> <end>", an SVG document, "ltr" "rtl" "auto" or "", words, "name=value ...", a picture
   EUI_GRADIENT = 70, EUI_TEXT_GRADIENT, EUI_TEXT_OUTLINE, EUI_FOCUS_RING, EUI_TINT, EUI_FADE, EUI_FIGURES, EUI_DIRECTION,
   EUI_DESCRIPTION, EUI_SEMANTIC_STATE, EUI_ICON, EUI_MULTIPLY,
+  // what a node is when words selected across it are copied (Component.copyAs): an HTML block's tag, or "none"
+  EUI_COPY_AS,
   // a player's: its source (words), languages ("audio text") and a track chosen ("audio 1", "text off"); playing,
   // looping, muted and covering its box (flags); volume, rate, position (seconds: set to seek), where it starts; and,
   // read only, its length, whether it waits for data and its picture's size
@@ -57,7 +61,9 @@ enum eui_event {
   EUI_TIMER = 30, EUI_FRAME, EUI_RESIZE, EUI_WINDOW_FOCUS, EUI_CLOSE, EUI_FIRST_PAINT, EUI_RESERVED_36, EUI_DIALOG,
   EUI_PRESENCE, EUI_SCHEME,
   EUI_LINK = 40, EUI_MEDIA, EUI_PASTE, EUI_PASTE_FILES, EUI_PINCH, EUI_DROP, EUI_SOUND, EUI_POPUP, EUI_RESERVED_48,
-  EUI_WEB_MESSAGE, EUI_WEB_FOCUS, EUI_WEB_REQUEST, EUI_RESERVED_52
+  EUI_WEB_MESSAGE, EUI_WEB_FOCUS, EUI_WEB_REQUEST, EUI_RESERVED_52,
+  // the window's: a press went down on words that can be selected (EUI_SELECTABLE), a selection begun
+  EUI_WORDS_PRESSED
 };
 
 // the window and its loop
@@ -184,9 +190,14 @@ size_t eui_frames_read(double *out, size_t capacity);
 uint64_t eui_calls(void);
 double eui_now(void);
 int32_t eui_test_key(const char *name, int32_t pressed);
+// a key pressed and released with modifiers held (1 Control, 2 Meta, 4 Alt, 8 Shift), as eui_test_key tells it
+int32_t eui_test_chord(const char *name, int32_t modifiers);
 int32_t eui_test_click(uint64_t node);
 int32_t eui_test_type(uint64_t node, const char *text);
 int32_t eui_test_point(double x, double y);
+// the primary button at the root's point x, y: 1 pressed, 2 moved there held, 3 released, 4 pressed again as a double
+// click; with modifiers held (as eui_test_chord), in this window only
+int32_t eui_test_mouse(int32_t kind, double x, double y, int32_t modifiers);
 int32_t eui_test_wheel(double x, double y, double dy);
 void eui_test_pump(double ms);
 

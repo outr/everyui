@@ -129,9 +129,14 @@ object Platform {
 
   /** Whether copyText reaches a clipboard: it does, unless `--clipboard=false` on the launch tries a platform without one. */
   def clipboard(): Boolean = !Host.args.get("clipboard").contains("false")
-  def selectsText(): Boolean = false
-  def selectedText(): String = ""
-  def selectedRich(): Option[(String, String)] = None
+  /** Whether people select text with the pointer (`Component.selectable`, `TextSelection`): as on the web, but for a
+    * television's behaviour (`--remote=true`). */
+  def selectsText(): Boolean = !remoteNavigation()
+  /** The words selected with the pointer, or "". */
+  def selectedText(): String = if (selectsText()) TextSelection.text() else ""
+  /** The words selected as clean HTML and plain prose, where they lie in views that say how they copy
+    * (`Component.copyAs`, `TextSelection`). */
+  def selectedRich(): Option[(String, String)] = if (selectsText()) TextSelection.selection() else None
   def copyText(text: String): Unit = if (clipboard()) Abi.eui_clipboard_set(text, "")
   /** `text` on the clipboard, then `done` told whether it was put there (QClipboard holds it as asked). */
   def copyThen(text: String, done: Boolean => Unit): Unit =

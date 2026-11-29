@@ -43,6 +43,7 @@ object Ids {
   final val Focused = 33
   final val TabSize = 34
   final val Pass = 35
+  final val Words = 36
 
   final val TextP = 40
   final val Color = 41
@@ -68,6 +69,8 @@ object Ids {
   final val Zone = 61
   final val Refresh = 62
   final val Selected = 63
+  final val WordsText = 64
+  final val WordsCopy = 65
   final val GradientP = 70
   final val TextGradient = 71
   final val TextOutline = 72
@@ -80,6 +83,7 @@ object Ids {
   final val SemanticState = 79
   final val Icon = 80
   final val Multiply = 81
+  final val CopyAs = 82
 
   final val MediaSource = 100
   final val MediaLanguages = 101
@@ -132,4 +136,5 @@ object Ids {
   final val WebMessage = 49
   final val WebFocus = 50
   final val WebRequest = 51
+  final val WordsPressed = 53
 }

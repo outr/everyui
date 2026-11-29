@@ -141,10 +141,13 @@ object Abi {
   inline def eui_calls(): Long = Lib.eui_calls()
   inline def eui_now(): Double = Lib.eui_now()
   def eui_test_key(name: String, pressed: Int): Int = Zone.acquire { implicit z => Lib.eui_test_key(toCString(name), pressed) }
+  def eui_test_chord(name: String, modifiers: Int): Int =
+    Zone.acquire { implicit z => Lib.eui_test_chord(toCString(name), modifiers) }
   def eui_test_click(node: Long): Int = Lib.eui_test_click(node)
   def eui_test_type(node: Long, text: String): Int =
     Zone.acquire { implicit z => Lib.eui_test_type(node, toCString(text)) }
   def eui_test_point(x: Double, y: Double): Int = Lib.eui_test_point(x, y)
+  def eui_test_mouse(kind: Int, x: Double, y: Double, modifiers: Int): Int = Lib.eui_test_mouse(kind, x, y, modifiers)
   def eui_test_wheel(x: Double, y: Double, dy: Double): Int = Lib.eui_test_wheel(x, y, dy)
   def eui_test_pump(ms: Double): Unit = Lib.eui_test_pump(ms)
 }

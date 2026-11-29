@@ -11,6 +11,10 @@ import everyui.render.Platform
   *   key:Tab       a key pressed and released, by the web's name (Enter, ArrowDown, Escape, " ")
   *   type:words    words typed into the field that has the focus, as its own key events
   *   point:x:y     a press of the primary button at the window's point `x`, `y` and its release (a click)
+  *   drag:x:y:x2:y2  the primary button pressed at `x`, `y`, moved held to `x2`, `y2` in steps, and let go there
+  *                 (`:8` after, Shift held: the selection carried on); dclick:x:y a double click there, tclick:x:y a third
+  *   chord:c:1     a key pressed and released with modifiers held (1 Control, 2 Meta, 4 Alt, 8 Shift): Ctrl+C
+  *   selected      the words selected with the pointer logged, and what is on the clipboard
   *   shot:a.png    the window saved as a PNG
   *   wheel:40:300  a touchpad's scroll of 40 px at the window's middle (or at `:x:y` after), once a frame, 300 times
   *   frames:on     the frames recorded from here; frames:log logs their intervals and the app's work in them
@@ -73,6 +77,28 @@ object QtWalk {
           Abi.eui_test_key(what, 1)
           Abi.eui_test_key(what, 0)
         case "type" => Abi.eui_test_type(0L, what)
+        case "chord" =>
+          val parts = what.split(':')
+          Abi.eui_test_chord(parts(0), parts.lift(1).flatMap(_.toIntOption).getOrElse(0))
+        case "drag" =>
+          val at = what.split(':').map(_.toDouble)
+          val held = if (at.length > 4) at(4).toInt else 0
+          Abi.eui_test_mouse(1, at(0), at(1), held)
+          (1 to 8).foreach(i => Abi.eui_test_mouse(2, at(0) + (at(2) - at(0)) * i / 8.0, at(1) + (at(3) - at(1)) * i / 8.0, held))
+          Abi.eui_test_mouse(3, at(2), at(3), held)
+        case "dclick" | "tclick" =>
+          val at = what.split(':').map(_.toDouble)
+          Abi.eui_test_mouse(1, at(0), at(1), 0)
+          Abi.eui_test_mouse(3, at(0), at(1), 0)
+          Abi.eui_test_mouse(4, at(0), at(1), 0)
+          Abi.eui_test_mouse(3, at(0), at(1), 0)
+          if (verb == "tclick") {
+            Abi.eui_test_mouse(1, at(0), at(1), 0)
+            Abi.eui_test_mouse(3, at(0), at(1), 0)
+          }
+        case "selected" =>
+          Platform.log("[walk] selected: " + Platform.selectedText().replace("\n", "\\n"))
+          everyui.render.ClipboardAccess.read(c => Platform.log("[walk] clipboard: " + c.getOrElse("").replace("\n", "\\n")))
         case "point" =>
           val at = what.split(':').map(_.toDouble)
           Abi.eui_test_point(at(0), at(1))

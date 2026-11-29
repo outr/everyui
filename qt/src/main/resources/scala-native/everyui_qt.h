@@ -90,6 +90,11 @@ struct Node {
   // (EuiEffect), not at its widget's whole pixels, so what turns into it from past an edge shows no sliver of what is
   // still past it
   bool cutsExactly = false;
+  // words selected with the pointer: whether its words and those under it can be (EUI_SELECTABLE), what it is when they
+  // are copied (EUI_COPY_AS), and, a text node's, the part of its words selected now, drawn lit
+  bool selectable = false;
+  QString copyAs;
+  int litFrom = 0, litTo = 0;
   // its own box (in its parent's box, pixels), and how far its widget reaches before it, left and up, to hold what of
   // its children spills out of it (a box that does not clip: a QWidget cuts its children to itself)
   QRect own;

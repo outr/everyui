@@ -398,11 +398,21 @@ class RenderNode(val sg: Long, val kind: Int) {
   def setTouchDrags(on: Boolean): Unit = ()
   def setTouchScrolls(on: Boolean): Unit = ()
   def setScrolled(at: Double, furthest: Double): Unit = ()
-  /** Words selected with a pointer: not here, as on the JavaFX desktop (`Platform.selectsText`). */
-  def setSelectable(on: Boolean): Unit = ()
-  def selectText(): Unit = ()
-  def holdsSelection(): Boolean = false
-  def setCopyAs(tag: String): Unit = ()
+  /** Its words, and those under it, selected by a drag (a double click's word, a third click's words, Shift and a click
+    * carrying it on) and copied by Ctrl+C, under the I-beam; what answers a click in it keeps its words its own. The
+    * layer selects them and lights them (everyui_qt.cpp), and tells a press on them to `Pointer.pressedText`, so that a
+    * drag of the app's (a list's row) does not start there (`TextSelection`). */
+  def setSelectable(on: Boolean): Unit = {
+    if (on) TextSelection.heard
+    flag(Ids.Selectable, on)
+  }
+  /** Every word in it selected, as the browser's Select All selects a page's. */
+  def selectText(): Unit = flag(Ids.Words, true)
+  /** Whether words are selected and the selection reaches into it. */
+  def holdsSelection(): Boolean = Abi.eui_get_i32(sg, Ids.Words) != 0
+  /** What it is when selected words are copied (`Component.copyAs`), which `TextSelection` reads off the layer's
+    * outline of the selection as a copy is made. */
+  def setCopyAs(tag: String): Unit = words(Ids.CopyAs, tag)
   /** The pointer's shape over it, by CSS's names. */
   def setCursor(name: String): Unit = words(Ids.Cursor, name)
   /** A drawing's figures (everyui.draw.Drawing), as an SVG document the box draws at its size (QSvgRenderer): each
