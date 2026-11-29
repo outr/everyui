@@ -98,7 +98,7 @@ class RenderNode(val sg: Long, val kind: Int) {
   // a line out by), its baseline where that line has it; words that wrap at the face's own spacing, as JavaFX lays out a
   // paragraph; and either at the line the app asked for, where it asked
   private def line(): Unit = if (text || field) {
-    val face = if (fontFamily.isEmpty || wrapping) None else Some(Faces(fontFamily, fontWeight))
+    val face = if (wrapping) None else Some(Faces(fontFamily, fontWeight))   // (Open Sans's line for no family, as on JavaFX)
     f64(Ids.LineHeight, if (ownLineHeight > 0.0) ownLineHeight else face.filter(_ => fontSize > 0.0).map(_.lineHeight(fontSize)).getOrElse(0.0))
     f64(Ids.Baseline, if (ownLineHeight > 0.0) 0.0 else face.filter(_ => fontSize > 0.0).map(_.baseline(fontSize)).getOrElse(0.0))
   }
@@ -125,6 +125,7 @@ class RenderNode(val sg: Long, val kind: Int) {
     else if (!text) 0.0
     else if (wrapping && (explicitWidth > 0.0 || wrapLimit > 0.0))
       math.ceil(Host.measure(sg, if (explicitWidth > 0.0) explicitWidth else wrapLimit)._2)
+    else if (wrapping) math.ceil(Host.measure(sg, -1.0)._2)   // words that wrap measure in whole pixels, as JavaFX's do
     else Host.measure(sg, -1.0)._2
 
   def append(child: RenderNode): Unit = Abi.eui_append(sg, child.sg)
