@@ -163,7 +163,7 @@ object Host {
       case Ids.PasteFiles =>
         val paths = words.split('\n').toList.filter(_.nonEmpty)
         pastedFiles.get(node).foreach(f => guard("paste")(if (f(paths)) handled = 1))
-      case Ids.Pinch | Ids.Drop =>
+      case Ids.Pinch | Ids.Drop | Ids.Popup =>
         val said = words
         numbered.get(node).flatMap(_.get(event)).foreach(_.foreach(f => guard("event")(f(a, b, said))))
         handled = 1
@@ -175,7 +175,7 @@ object Host {
         val paths = words.split('\n').toList.filter(_.nonEmpty)
         dialogs.remove(a.toLong).foreach(f => guard("dialog")(f(paths)))
       case Ids.Close if a == 0.0 => guard("close")(if (closeAsked()) handled = 1)
-      case Ids.WindowFocus | Ids.FirstPaint | Ids.Close | Ids.Resize | Ids.Tray | Ids.Dialog | Ids.Presence | Ids.Scheme | Ids.Sound =>
+      case Ids.WindowFocus | Ids.FirstPaint | Ids.Close | Ids.Resize | Ids.Tray | Ids.Dialog | Ids.Presence | Ids.Scheme | Ids.Sound | Ids.Notice =>
         if (event == Ids.WindowFocus) windowFocused = a != 0.0
         if (event == Ids.FirstPaint) firstPaint = a
         if (event == Ids.Resize) {
@@ -194,10 +194,25 @@ object Host {
           button = parts(0).toIntOption.getOrElse(0)
           if (parts.length > 1) pointerSerial = parts(1).toLongOption.getOrElse(-1L)
         } else pointerSerial = -1L
-        pointers.get(node).flatMap(_.get(event)).foreach(fs => fs.foreach(f => guard("pointer")(f(a, b))))
+        val heard = pointers.get(node).flatMap(_.get(event)).getOrElse(Nil)
+        if (event == Ids.Wheel && !precise && heard.nonEmpty) glide(heard, a, b)
+        else heard.foreach(f => guard("pointer")(f(a, b)))
         if (event == Ids.Wheel) handled = 1
     }
     handled
+  }
+
+  /** A wheel's notch told as a glide over a few frames, most of it at once and less each frame after, as a browser
+    * scrolls smoothly; a touchpad's pixels, already smooth, go as they come. */
+  private def glide(heard: List[(Double, Double) => Unit], dx: Double, dy: Double): Unit = {
+    val shares = List(0.4, 0.25, 0.15, 0.1, 0.06, 0.04)
+    def step(left: List[Double]): Unit = left match {
+      case share :: rest =>
+        heard.foreach(f => guard("pointer")(f(dx * share, dy * share)))
+        if (rest.nonEmpty) nextFrame(() => step(rest))
+      case Nil => ()
+    }
+    step(shares)
   }
 
   /** A site path ("/images/x.png") as a file under the assets; a file URL as its path. */

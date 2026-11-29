@@ -105,6 +105,7 @@ double rotationOf(const Node &n) { return n.moveRotation.value_or(n.rotation); }
 QPointF scaleOf(const Node &n) { return n.moveScale.value_or(QPointF(n.scale, n.scale)); }
 bool shown(const Node &n) { return n.visible && opacityOf(n) > 0; }
 uint64_t idOf(const QObject *o) { return o ? o->property("eui").toULongLong() : 0; }
+QPointF placed(QWidget *w, QPointF p);
 bool isEditor(int kind) { return kind == EUI_FIELD || kind == EUI_SECRET || kind == EUI_AREA; }
 QString str(const char *s) { return QString::fromUtf8(s ? s : ""); }
 
@@ -602,7 +603,7 @@ protected:
     }
     emitEvent(0, EUI_CLOSE, 1, 0);
     QWidget::closeEvent(e);
-    QApplication::quit();
+    if (!tray || !tray->isVisible()) QApplication::quit();   // with a tray icon shown, the app goes on
   }
   void resizeEvent(QResizeEvent *) override {
     if (Node *r = node(root)) r->widget->setGeometry(0, 0, width(), height());
@@ -891,7 +892,7 @@ public:
     uint64_t id = idOf(object());
     Node *k = node(id);
     if (!k || action != pressAction()) return;
-    QPointF c = k->widget->mapTo(node(root)->widget, QPointF(k->widget->width() / 2.0, k->widget->height() / 2.0));
+    QPointF c = placed(k->widget, QPointF(k->widget->width() / 2.0, k->widget->height() / 2.0));
     QString t = "0 " + QString::number(++serial);
     emitEvent(id, EUI_CLICK, c.x(), c.y(), &t);
   }
@@ -972,6 +973,22 @@ bool inEditor(QWidget *w) {
   return qobject_cast<QPlainTextEdit *>(w->parentWidget()) != nullptr;
 }
 
+// whether a widget is in one of the app's windows: the main one, or a popup of its own (eui_popup)
+bool ours(QWidget *w) {
+  QWidget *top = w->window();
+  if (top == window) return true;
+  Node *n = node(idOf(top));
+  return n && n->popup;
+}
+
+// a point in `w` where the program places it: in the root's coordinates, or in a popup's own
+QPointF placed(QWidget *w, QPointF p) {
+  QWidget *top = w->window();
+  if (top != window) return w->mapTo(top, p);
+  Node *r = node(root);
+  return r ? w->mapTo(r->widget, p) : p;
+}
+
 std::vector<uint64_t> chainOf(QWidget *w) {
   std::vector<uint64_t> chain;
   for (; w && w != window && w != limbo; w = w->parentWidget())
@@ -1013,7 +1030,7 @@ public:
       case QEvent::KeyPress:
       case QEvent::KeyRelease: {
         auto *k = static_cast<QKeyEvent *>(e);
-        if (w->window() != window || seen(k)) return false;
+        if (!ours(w) || seen(k)) return false;
         QString name = webKey(k);
         return emitEvent(0, e->type() == QEvent::KeyPress ? EUI_KEY_DOWN : EUI_KEY_UP, modifierBits(k->modifiers(), k->isAutoRepeat()), 0, &name);
       }
@@ -1022,7 +1039,7 @@ public:
       case QEvent::MouseButtonRelease:
       case QEvent::MouseMove: {
         auto *m = static_cast<QMouseEvent *>(e);
-        if (w->window() != window || seen(m)) return false;
+        if (!ours(w) || seen(m)) return false;
         // a mouse's back and forward buttons are keys, BrowserBack and BrowserForward, and no press on what is under it
         if (w->property("euiBetween").toBool()) {   // a box the pointer goes through where it holds nothing: what is under it hears it
           if (QWidget *under = beneath(w, m->globalPosition())) {
@@ -1043,7 +1060,7 @@ public:
       }
       case QEvent::Wheel: {
         auto *m = static_cast<QWheelEvent *>(e);
-        if (w->window() != window || seen(m)) return false;
+        if (!ours(w) || seen(m)) return false;
         return wheel(w, m) || !inEditor(w);
       }
       case QEvent::Enter:
@@ -1052,7 +1069,7 @@ public:
         int ev = e->type() == QEvent::Enter ? EUI_ENTER : EUI_LEAVE;
         if (!listens(id, ev)) return false;
         QPointF rp;
-        if (e->type() == QEvent::Enter) rp = w->mapTo(node(root)->widget, static_cast<QEnterEvent *>(e)->position());
+        if (e->type() == QEvent::Enter) rp = placed(w, static_cast<QEnterEvent *>(e)->position());
         QString t = "0 " + QString::number(++serial);
         emitEvent(id, ev, rp.x(), rp.y(), ev == EUI_ENTER ? &t : nullptr);
         return false;
@@ -1083,8 +1100,8 @@ public:
       }
       case QEvent::NativeGesture: {   // a touchpad's pinch (Wayland, a Mac): EUI_PINCH with how much larger since the last, and where
         auto *g = static_cast<QNativeGestureEvent *>(e);
-        if (w->window() != window) return false;
-        QPointF at = w->mapTo(node(root)->widget, g->position());
+        if (!ours(w)) return false;
+        QPointF at = placed(w, g->position());
         QString where = QString::number(at.x()) + " " + QString::number(at.y());
         for (uint64_t id : chainOf(w))
           if (listens(id, EUI_PINCH)) {
@@ -1107,7 +1124,7 @@ public:
   void pointer(QWidget *target, QMouseEvent *m) {
     Node *r = node(root);
     if (!r) return;
-    QPointF rp = target->mapTo(r->widget, m->position());
+    QPointF rp = placed(target, m->position());
     int button = m->button() == Qt::MiddleButton ? 1 : m->button() == Qt::RightButton ? 2 : 0;
     QString t = QString::number(button) + " " + QString::number(++serial);
     const bool press = m->type() == QEvent::MouseButtonPress || m->type() == QEvent::MouseButtonDblClick;
@@ -1865,53 +1882,6 @@ char *eui_clipboard_get() {
 
 int32_t eui_open_url(const char *url) { return QDesktopServices::openUrl(QUrl(str(url))) ? 0 : 1; }
 
-// a tray icon (a StatusNotifierItem where the desktop has them); EUI_TRAY on activation, a = 0 a click, 1 a middle
-// click, 2 the menu asked for, 3 a menu item chosen (b its id). 0 where it is shown.
-int32_t eui_tray(const char *icon, const char *tooltip) {
-  if (!QSystemTrayIcon::isSystemTrayAvailable()) return 1;
-  if (!tray) {
-    tray = new QSystemTrayIcon(app);
-    QObject::connect(tray, &QSystemTrayIcon::activated, [](QSystemTrayIcon::ActivationReason r) {
-      emitEvent(0, EUI_TRAY, r == QSystemTrayIcon::Context ? 2 : r == QSystemTrayIcon::MiddleClick ? 1 : 0, 0);
-    });
-  }
-  QString path = str(icon);
-  if (QImage *img = images.object(path)) tray->setIcon(QIcon(QPixmap::fromImage(*img)));
-  else tray->setIcon(QIcon(path));
-  tray->setToolTip(str(tooltip));
-  tray->show();
-  return 0;
-}
-
-void eui_tray_hide() {
-  if (tray) tray->hide();
-}
-
-// the tray's menu: a line an item, "id\tlabel\tflags" (flags 1 disabled, 2 checkable, 4 checked, 8 a separator)
-void eui_tray_menu(const char *items) {
-  if (!tray) return;
-  QMenu *menu = tray->contextMenu();
-  if (!menu) {
-    menu = new QMenu;
-    tray->setContextMenu(menu);
-  }
-  menu->clear();
-  for (const QString &line : str(items).split('\n', Qt::SkipEmptyParts)) {
-    QStringList p = line.split('\t');
-    int flags = p.value(2).toInt();
-    if (flags & 8) {
-      menu->addSeparator();
-      continue;
-    }
-    QAction *a = menu->addAction(p.value(1));
-    a->setEnabled(!(flags & 1));
-    a->setCheckable(flags & 2);
-    a->setChecked(flags & 4);
-    double itemId = p.value(0).toDouble();
-    QObject::connect(a, &QAction::triggered, [itemId] { emitEvent(0, EUI_TRAY, 3, itemId); });
-  }
-}
-
 double eui_zone_offset(double ms) {
   return QTimeZone::systemTimeZone().offsetFromUtc(QDateTime::fromMSecsSinceEpoch(qint64(ms), QTimeZone::UTC)) * 1000.0;
 }
@@ -1966,7 +1936,7 @@ int32_t eui_test_click(uint64_t id) {
   Node *n = node(id);
   Node *r = node(root);
   if (!n || !r) return 0;
-  QPointF c = n->widget->mapTo(r->widget, QPointF(n->widget->width() / 2.0, n->widget->height() / 2.0));
+  QPointF c = placed(n->widget, QPointF(n->widget->width() / 2.0, n->widget->height() / 2.0));
   QString t = "0 " + QString::number(++serial);
   int k = 0;
   if (listens(id, EUI_DOWN)) { emitEvent(id, EUI_DOWN, c.x(), c.y(), &t); k++; }
@@ -2125,5 +2095,179 @@ uint8_t *eui_picture(const uint8_t *bytes, size_t length, int32_t width, int32_t
 }
 
 void eui_free_bytes(uint8_t *bytes) { free(bytes); }
+
+}  // extern "C"
+
+#include <QCursor>
+
+namespace eui {
+namespace {
+
+// a popup losing the focus (another window taken, a click outside it): EUI_POPUP on its node
+class PopupWatch : public QObject {
+public:
+  bool eventFilter(QObject *o, QEvent *e) override {
+    if (e->type() == QEvent::WindowDeactivate) emitEvent(idOf(o), EUI_POPUP, 0, 0);
+    return false;
+  }
+};
+PopupWatch *popups = new PopupWatch;
+
+}  // namespace
+}  // namespace eui
+
+// ---- the tray, popups beside it, and notifications ---------------------------------------------------------------
+
+extern "C" {
+
+int32_t eui_tray_available() { return QSystemTrayIcon::isSystemTrayAvailable() ? 1 : 0; }
+
+// the tray icon shown (QSystemTrayIcon: a StatusNotifierItem where the desktop has them, its menu over dbusmenu);
+// EUI_TRAY on it: a 0 a click (text the pointer's place, "x y"), 1 a middle click, 2 the menu asked for, 3 an entry of
+// the menu chosen (b its number). With it shown, closing the window leaves the app running.
+void eui_tray_show() {
+  if (!tray) {
+    tray = new QSystemTrayIcon(app);
+    QObject::connect(tray, &QSystemTrayIcon::activated, [](QSystemTrayIcon::ActivationReason r) {
+      QPoint at = QCursor::pos();
+      QString where = QString::number(at.x()) + " " + QString::number(at.y());
+      emitEvent(0, EUI_TRAY, r == QSystemTrayIcon::Context ? 2 : r == QSystemTrayIcon::MiddleClick ? 1 : 0, 0, &where);
+    });
+  }
+  QApplication::setQuitOnLastWindowClosed(false);
+  tray->show();
+}
+
+// the icon's picture at one size, ARGB pixels row by row: `first` begins it again, else a size is added beside it
+void eui_tray_picture(const int32_t *argb, int32_t width, int32_t height, int32_t first) {
+  static QIcon icon;
+  if (first) icon = QIcon();
+  QImage img(reinterpret_cast<const uchar *>(argb), width, height, width * 4, QImage::Format_ARGB32);
+  icon.addPixmap(QPixmap::fromImage(img.copy()));
+  if (tray) tray->setIcon(icon);
+}
+
+void eui_tray_tip(const char *tip) {
+  if (tray) tray->setToolTip(str(tip));
+}
+
+// the menu: a line an entry, "depth\tnumber\tlabel\tflags" in order (flags: 1 out of use, 2 ticks, 4 ticked, 8 a rule,
+// 16 a submenu, its entries next, one deeper); where its shape is as it was, its words and ticks are changed in
+// place, so an open menu shows them
+void eui_tray_menu(const char *items) {
+  if (!tray) return;
+  struct Entry { int depth, id, flags; QString label; };
+  std::vector<Entry> entries;
+  for (const QString &line : str(items).split('\n', Qt::SkipEmptyParts)) {
+    QStringList p = line.split('\t');
+    entries.push_back({p.value(0).toInt(), p.value(1).toInt(), p.value(3).toInt(), p.value(2)});
+  }
+  static std::vector<std::pair<int, int>> shape;   // each entry's depth and kind, as the menu was made
+  static std::vector<QAction *> made;
+  std::vector<std::pair<int, int>> now;
+  for (const Entry &e : entries) now.push_back({e.depth, e.flags & (8 | 16)});
+  QMenu *menu = tray->contextMenu();
+  if (menu && now == shape && made.size() == entries.size()) {
+    for (size_t i = 0; i < entries.size(); i++) {
+      QAction *a = made[i];
+      if (!a || (entries[i].flags & 8)) continue;
+      a->setText(entries[i].label);
+      a->setEnabled(!(entries[i].flags & 1));
+      a->setCheckable(entries[i].flags & 2);
+      a->setChecked(entries[i].flags & 4);
+    }
+    return;
+  }
+  if (!menu) {
+    menu = new QMenu;
+    tray->setContextMenu(menu);
+  }
+  menu->clear();
+  made.clear();
+  std::vector<QMenu *> at{menu};
+  for (const Entry &e : entries) {
+    while (int(at.size()) > e.depth + 1) at.pop_back();
+    QMenu *into = at.back();
+    if (e.flags & 8) {
+      made.push_back(into->addSeparator());
+      continue;
+    }
+    if (e.flags & 16) {
+      QMenu *sub = into->addMenu(e.label);
+      sub->setEnabled(!(e.flags & 1));
+      made.push_back(sub->menuAction());
+      at.push_back(sub);
+      continue;
+    }
+    QAction *a = into->addAction(e.label);
+    a->setEnabled(!(e.flags & 1));
+    a->setCheckable(e.flags & 2);
+    a->setChecked(e.flags & 4);
+    double id = e.id;
+    QObject::connect(a, &QAction::triggered, [id] { emitEvent(0, EUI_TRAY, 3, id); });
+    made.push_back(a);
+  }
+  shape = now;
+}
+
+// where the icon is on the screen, its middle, where the tray says; 1 where it does not
+int32_t eui_tray_where(int32_t *x, int32_t *y) {
+  if (!tray || !tray->geometry().isValid() || tray->geometry().isEmpty()) return 1;
+  *x = tray->geometry().center().x();
+  *y = tray->geometry().center().y();
+  return 0;
+}
+
+void eui_tray_hide() {
+  if (tray) tray->hide();
+  QApplication::setQuitOnLastWindowClosed(true);
+}
+
+// the free area of the screen at a point (x below 0: the main screen), as x, y, width, height in out[0..3]
+void eui_screen_area(int32_t x, int32_t y, int32_t *out) {
+  QScreen *s = x < 0 ? QGuiApplication::primaryScreen() : QGuiApplication::screenAt(QPoint(x, y));
+  if (!s) s = QGuiApplication::primaryScreen();
+  QRect r = s ? s->availableGeometry() : QRect(0, 0, 1920, 1080);
+  out[0] = r.x();
+  out[1] = r.y();
+  out[2] = r.width();
+  out[3] = r.height();
+}
+
+// a node in a window of its own with no frame, at `x`, `y` on the screen and `width` by `height`, over the others and
+// with the focus (on), or back out of it (off). EUI_POPUP on it as it loses the focus.
+void eui_popup(uint64_t id, int32_t x, int32_t y, int32_t width, int32_t height, int32_t on) {
+  Node *n = node(id);
+  if (!n) return;
+  if (on) {
+    eui_remove(id);
+    if (!n->popup) {
+      n->popup = true;
+      n->widget->setParent(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+      n->widget->installEventFilter(popups);
+    }
+    n->widget->setGeometry(x, y, width, height);
+    n->widget->show();
+    n->widget->raise();
+    n->widget->activateWindow();
+  } else if (n->popup) {
+    n->popup = false;
+    n->widget->removeEventFilter(popups);
+    n->widget->hide();
+    n->widget->setParent(limbo, Qt::Widget);
+  }
+}
+
+// a PNG's (or any picture's) pixels, ARGB row by row, given back with eui_free_bytes; null where they are no picture
+int32_t *eui_decode(const uint8_t *bytes, size_t length, int32_t *width, int32_t *height) {
+  QImage img;
+  if (!img.loadFromData(bytes, int(length))) return nullptr;
+  img = img.convertToFormat(QImage::Format_ARGB32);
+  *width = img.width();
+  *height = img.height();
+  auto *out = static_cast<int32_t *>(malloc(size_t(img.width()) * img.height() * 4));
+  for (int y = 0; y < img.height(); y++) memcpy(out + y * img.width(), img.constScanLine(y), size_t(img.width()) * 4);
+  return out;
+}
 
 }  // extern "C"

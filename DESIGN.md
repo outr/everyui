@@ -1748,6 +1748,16 @@ it on to what is under it.
 release, settings) and shared specs of plain Scala on Scala Native; `qt/qtSmoke` walks twenty demos headless. The
 frozen AnimationExample frame (`--freeze=0.434`) differs from JavaFX's in 0.43 % of its pixels (10 % fuzz).
 
+The tray (`everyui.tray`, the same calls as the JavaFX desktop's) is QSystemTrayIcon: a StatusNotifierItem with its
+menu over dbusmenu (submenus, ticks followed as they change, words and ticks changed in place while it is open), its
+pictures from the icon's pixels at every size, and a left click the app's (`activated`, its popover in a frameless
+window of its own, `eui_popup`). With an icon shown, closing the window leaves the app running. Notifications go to
+the desktop's server over QtDBus, each button heard back (a second moc'd class). Checked on a D-Bus of its own with a
+fake panel and notification server: the item registered, its properties, its menu's layout, an entry chosen and the
+notification it sent (`qt/check/QtTrayCheck.scala`, over the JavaFX desktop's D-Bus client). Qt's tray has no
+NeedsAttention, so `TrayIcon.attention` shows nothing of its own yet. A wheel's notch glides over six frames (40 % at
+once); a touchpad's pixels go as they come.
+
 Known differences from the JavaFX desktop: positions are whole pixels (a widget's); a URL wraps after its `/` as Qt's
 line breaking allows, where JavaFX keeps it whole; a turned or scaled node is drawn so, but the pointer finds it
 where it stands unturned; a box's children are always cut to it (QWidget), so a child placed outside a box that does

@@ -128,4 +128,6 @@ object Ids {
   final val Pinch = 44
   final val Drop = 45
   final val Sound = 46
+  final val Popup = 47
+  final val Notice = 48
 }

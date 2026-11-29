@@ -84,6 +84,7 @@ struct Node {
   std::vector<uint64_t> children;
   uint64_t listens = 0;   // the events it is heard for, a bit each
   bool pressing = false;
+  bool popup = false;   // in a window of its own (eui_popup)
 };
 
 extern QApplication *app;

@@ -613,6 +613,8 @@ lazy val qt = (project in file("qt"))
     publish / skip := true,
     Compile / unmanagedSourceDirectories ++= backendSources("qt", spice = true),
     Compile / unmanagedSourceDirectories += (file("app") / "qt" / "src" / "main" / "scala").getAbsoluteFile,   // the example's launcher
+    // and the desktop example's tray demo (`--demo=tray`), the same over this backend's everyui.tray
+    Compile / unmanagedSources += (file("app") / "desktop" / "src" / "main" / "scala" / "everyui" / "desktop" / "TrayDemo.scala").getAbsoluteFile,
     libraryDependencies ++= Seq(
       "com.outr" %% "reactify" % reactifyVersion,
       "com.outr" %% "spice-client-curl" % qtSpiceVersion,

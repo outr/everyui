@@ -53,7 +53,7 @@ enum eui_event {
   EUI_KEY_DOWN = 20, EUI_KEY_UP,
   EUI_TIMER = 30, EUI_FRAME, EUI_RESIZE, EUI_WINDOW_FOCUS, EUI_CLOSE, EUI_FIRST_PAINT, EUI_TRAY, EUI_DIALOG,
   EUI_PRESENCE, EUI_SCHEME,
-  EUI_LINK = 40, EUI_MEDIA, EUI_PASTE, EUI_PASTE_FILES, EUI_PINCH, EUI_DROP, EUI_SOUND
+  EUI_LINK = 40, EUI_MEDIA, EUI_PASTE, EUI_PASTE_FILES, EUI_PINCH, EUI_DROP, EUI_SOUND, EUI_POPUP, EUI_NOTICE
 };
 
 // the window and its loop
@@ -116,9 +116,20 @@ void eui_keep_awake(int32_t on);
 // mode 0 a file, 1 files, 2 where to save, 3 a folder; filters "label\tpattern ..." a line each; EUI_DIALOG (a: token)
 int32_t eui_file_dialog(uint64_t token, int32_t mode, const char *title, const char *name, const char *filters);
 void eui_file_dialog_close(uint64_t token);
-int32_t eui_tray(const char *icon, const char *tooltip);
+// the tray: an icon (its pictures by their pixels, each size beside the first), its tip, its menu ("depth\tnumber\tlabel\t
+// flags" a line each), where it is; EUI_TRAY on it. A popup: a node in a window of its own, EUI_POPUP as it loses the
+// focus. A notification with its buttons ("key\tlabel" a line each), EUI_NOTICE as one is chosen or it closes.
+int32_t eui_tray_available(void);
+void eui_tray_show(void);
+void eui_tray_picture(const int32_t *argb, int32_t width, int32_t height, int32_t first);
+void eui_tray_tip(const char *tip);
 void eui_tray_menu(const char *items);
+int32_t eui_tray_where(int32_t *x, int32_t *y);
 void eui_tray_hide(void);
+void eui_screen_area(int32_t x, int32_t y, int32_t *out);
+void eui_popup(uint64_t node, int32_t x, int32_t y, int32_t width, int32_t height, int32_t on);
+uint32_t eui_notify(const char *app, const char *title, const char *body, const char *actions);
+int32_t *eui_decode(const uint8_t *bytes, size_t length, int32_t *width, int32_t *height);
 void eui_announce(const char *words, int32_t assertive);
 double eui_zone_offset(double ms);
 double eui_zone_next(double ms);
