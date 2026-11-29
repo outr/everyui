@@ -57,7 +57,10 @@ class HighlightRow[T](text: T => String, spans: T => List[(Int, Int)], detail: T
   under.maxWidth := math.max(0.0, size.width() - under.position.left() - ListRow.inset)
   note.position.left := label.position.left() + label.size.width() + points * 0.8
   note.position.top := label.position.top() + (label.size.height() - note.size.height()) / 2.0
+  // cut to the row as it is sized: its width and its height alike (the list gives it its width first, and a clip at
+  // no height hid the whole row where the platform clips to the rectangle given, as JavaFX does)
   size.width.attach(_ => clipTo(size.width(), size.height()))
+  size.height.attach(_ => clipTo(size.width(), size.height()))
   children ++= lead.toList ++ List(label, note, under)
   // a picker's row is a line tall, its words cut at its end: where they run past it, they are read whole in its tip
   tip := item().filter(_ => note.position.left() + note.size.width() > size.width() - ListRow.inset)

@@ -494,6 +494,11 @@ Everywhere else (a desktop browser, the JavaFX desktop, a phone or a tablet) the
   or a tap has the focus on its first entry (or its current choice, half lit as ever) but lights nothing until a key is
   pressed or the mouse comes onto an entry: the first arrow lights the entry the focus is on (`Focus.revealing`), and
   the next moves on. One opened by a key (Enter, Space, the menu key, Shift+F10) has its entry lit at once.
+- A picker (`FilterPicker`) put up by a click or a tap has its cursor on the first match (or the one in use, ringed as
+  ever) but lights no row until the keys move it: the first arrow lights the row the cursor is on, and the next moves
+  on; typing lights nothing, and Enter chooses that row all the same. One put up by a key (a shortcut, Enter on a
+  button) has its row lit at once. A mouse shades the row it rests on; a finger leaves none lit
+  (`VirtualList.selectionShown`, `VirtualList.hoverShades`).
 
 ```scala
 val board = new Container {

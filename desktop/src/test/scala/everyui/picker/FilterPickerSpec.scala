@@ -77,6 +77,8 @@ class FilterPickerSpec extends FxSpec {
       fx(picker.answered()) shouldBe Some("Fil")
     }
     "hold tens of thousands of matches, making only what shows, and choose with the arrows and Enter" in onScreen { card =>
+      // put up by the keys, so its row is lit and the first arrow moves on (PickerLitSpec has a click's)
+      fx(Focus.visible @= true)
       var chose: List[String] = Nil
       val picker = fx(FilterPicker.show[String](q => Task.pure(names.filter(n => Match.spans(q, n).nonEmpty)),
         identity, identity)(n => chose = chose :+ n))

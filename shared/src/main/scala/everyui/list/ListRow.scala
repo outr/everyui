@@ -28,6 +28,10 @@ class ListRow[T] extends Container {
     * on a faint accent ground, which the cursor's ground covers while it is on the row; a row's words follow it in the
     * accent too (`HighlightRow`'s do). */
   val inUse: Var[Boolean] = own(Var(false))
+  /** Whether a hovering pointer (a mouse, never a finger, which rests nowhere) is on it, where its list shades the row
+    * under one (`VirtualList.hoverShades`: a picker's rows, each of which a click chooses). Set by the list, which
+    * follows the pointer over its rows, so a row hears no pointer of its own. */
+  val hovered: Var[Boolean] = own(Var(false))
   /** Words for more than the row shows (`Decoration.tooltip`), which the list shows in a tip as the pointer or the
     * cursor rests on the row, or a finger is held on it, and gives a screen reader as its description: a row binds it to
     * its item's. None is no tip. A row with a view for its tip (`tipView`) shows that instead, wherever views are drawn:
@@ -57,7 +61,7 @@ class ListRow[T] extends Container {
   override private[everyui] def impliedRole: String = "option"
   semantics := Semantics(selected = Some(selected()))
   backgroundColor := ListRow.fill(selected(), current() && cursorShown(), active(), drop().contains(DropPosition.Into),
-    inUse())
+    inUse(), hovered())
   borderWidth := (if (inUse()) ListRow.inUseRing else if (current() && cursorShown()) 1.0 else 0.0)
   borderColor := Theme.accent()
 
@@ -77,13 +81,15 @@ object ListRow {
   val inUseRing: Double = 1.5
 
   /** A row's background: the accent, faintly, where it is chosen in a list with the focus; the lit control colour where
-    * it is chosen in one without, or under the cursor, or a drop would go into it; the accent, fainter still, where it
-    * is the one in use. */
-  def fill(selected: Boolean, current: Boolean, active: Boolean, into: Boolean, inUse: Boolean = false): Color =
+    * it is chosen in one without, or under the cursor, or a drop would go into it; the lit control colour, lighter, under
+    * a hovering pointer (`hovered`); the accent, fainter still, where it is the one in use. */
+  def fill(selected: Boolean, current: Boolean, active: Boolean, into: Boolean, inUse: Boolean = false,
+           hovered: Boolean = false): Color =
     if (into) Theme.accent().withAlpha(0.45)
     else if (selected && active) Theme.accent().withAlpha(0.3)
     else if (selected) Theme.controlLit()
     else if (current && active) Theme.control()
+    else if (hovered) Theme.controlLit().withAlpha(0.6)
     else if (inUse) Theme.accent().withAlpha(0.12)
     else Color.Clear
 }

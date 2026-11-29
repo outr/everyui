@@ -27,7 +27,12 @@ import reactify.*
   * `focusField` says otherwise).
   *
   * Up and Down (and the page keys) move through the matches from the field, Enter or a click chooses one, which closes
-  * the picker and is heard on `chosen`; Escape, Back or a click outside closes it with nothing chosen. Rows are
+  * the picker and is heard on `chosen`; Escape, Back or a click outside closes it with nothing chosen. Where a pointer
+  * is used, the row under the cursor (the first match, or the one in use) is drawn lit only once the keys move the
+  * focus or the cursor (`lit`), as a menu's entry is: one a click or a tap put up shows nothing lit, and its first
+  * arrow lights the row the cursor is on rather than moving on from it; typing lights nothing, and Enter chooses the
+  * row lit or not. One put up by a key (a shortcut, Enter on a button) is lit at once, and so is every one on a
+  * television. A mouse shades the row it rests on; a finger leaves none lit. Rows are
   * `row`'s: by default the item's `labelOf` with what the query matched lit (`Match.spans`), and `detailOf` after it.
   *
   * Given `segments`, a row of chips over the list narrows the matches to one group (`groupOf`), on top of the query:
@@ -99,6 +104,13 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   private val across = math.min(width, ui.size.width() - 32.0)
   private var asked = 0
   private val keyboard = Platform.keyboardSupport()
+  // whether the arrows in the field have lit the row the cursor is on (the field keeps them, so they bring no focus into
+  // sight: `Focus.visible`)
+  private val arrowed: Var[Boolean] = own(Var(false))
+  /** Whether the row under the cursor, what Enter chooses, is drawn lit: once the keys have moved the focus or the
+    * cursor (`Focus.visible`, or an arrow in the field), and always where a remote moves the focus. Typing in the field
+    * lights nothing. */
+  val lit: Val[Boolean] = own(Val(Platform.remoteNavigation() || Focus.visible() || arrowed()))
 
   val field: TextInput = new TextInput(placeholder, false, across - 16.0) {
     // the matches move under the words while they are typed; on a remote the arrows go down into the list instead
@@ -186,7 +198,9 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   }
   field.event.key.down.attach { k =>
     val at = math.max(0, list.current().map(list.indexOf).getOrElse(0))
-    if (k.key == Key.ArrowDown) list.moveTo(math.min(list.count - 1, at + 1))
+    // the first of them, where nothing is lit, lights the row the cursor is on rather than moving on from it
+    if (FilterPicker.moves(k.key) && !lit()) arrowed @= true
+    else if (k.key == Key.ArrowDown) list.moveTo(math.min(list.count - 1, at + 1))
     else if (k.key == Key.ArrowUp) list.moveTo(math.max(0, at - 1))
     else if (k.key == Key.PageDown) list.moveTo(math.min(list.count - 1, at + FilterPicker.rowsShown))
     else if (k.key == Key.PageUp) list.moveTo(math.max(0, at - FilterPicker.rowsShown))
@@ -198,6 +212,15 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   // click only puts the cursor on a row and a double click opens it)
   list.clickActivates @= Some(true)
   list.inUse @= inUse
+  // the row the cursor is on lit only once the keys have moved it, or with a remote: a picker a click or a tap put up
+  // shows nothing lit (but the one in use, in its ring), the first arrow lighting the row the cursor is on, and Enter
+  // choosing it lit or not; one put up by a key (a shortcut, Enter on a button) has it lit at once
+  list.selectionShown := lit()
+  // a mouse shades the row it rests on, each of which a click chooses; a finger, which rests nowhere, leaves none lit
+  list.hoverShades @= !Platform.remoteNavigation()
+  // the first arrow in the list, where its row was not lit (a phone's picker, put up on the list, and a keyboard's
+  // arrow), lights it rather than moving on (`Focus.revealing`)
+  list.keys = e => if (Focus.revealing && FilterPicker.moves(e.key)) Some(() => ()) else None
   matches.attach(_ => narrow())
   segment.attach(_ => narrow())
   // an option turned over, or the second field's words changed, ask again; the app's query reads them
@@ -276,6 +299,7 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
     * default as the platform and the press that opened it say (`Focus.typesFirst`). */
   def open(initial: String = "", focusField: Boolean = Focus.typesFirst): Unit = {
     typing = focusField
+    arrowed @= false
     position.left := (ui.size.width() - size.width()) / 2.0
     position.top := math.max(16.0, ui.size.height() * 0.12)
     val gone = () => Keymap.global.commands @= Keymap.global.commands().filterNot(c => commands.exists(_ eq c))
@@ -379,6 +403,10 @@ object FilterPicker {
   val debounce: Double = 0.12
   /** How many rows show before the list scrolls. */
   val rowsShown: Int = 12
+
+  /** Whether `key` moves the cursor among the matches: the arrows up and down, and the page keys. */
+  def moves(key: Key): Boolean =
+    key == Key.ArrowUp || key == Key.ArrowDown || key == Key.PageUp || key == Key.PageDown
 
   /** What a tooltip says after an option's name: its chord, " (Alt+C)"; nothing without one. */
   def said(chord: Option[Chord]): String = chord.map(c => " (" + c.label + ")").getOrElse("")

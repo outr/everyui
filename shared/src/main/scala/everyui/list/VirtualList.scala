@@ -76,6 +76,13 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   /** Which items are the one in use, of a "pick one of these" list (the model a conversation runs on, the topic shown):
     * their rows are drawn as it (`ListRow.inUse`), apart from the cursor and the selection. None, by default. */
   val inUse: Var[T => Boolean] = own(Var((_: T) => false))
+  /** Whether the chosen rows are drawn as chosen: true by default. A list whose one chosen row is only where its cursor
+    * is, what Enter takes (a picker's: `everyui.picker.FilterPicker`), draws it only once the keys have moved it, where
+    * a pointer is used, so that a list a click or a tap put up shows nothing lit. */
+  val selectionShown: Var[Boolean] = own(Var(true))
+  /** Whether the row a hovering pointer is on, a mouse rather than a finger, is shaded (`ListRow.hovered`): false by
+    * default. */
+  val hoverShades: Var[Boolean] = own(Var(false))
   /** Whether a finger held on a row shows its tip (`ListRow.tip`) where that opens no menu. None, by default, lets
     * each hold say: a finger's does, on any device, as does any on a touch screen with no pointer of its own (a
     * phone); `Some` says for every hold. */
@@ -509,6 +516,34 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   }
 
   // ---- the pointer ----
+
+  // the key of the row a hovering pointer is on, where the rows shade under it (`hoverShades`): followed over the
+  // list, by the list's own pointer, so that no row listens for one (a row hearing presses took a finger's tap from the
+  // list on Android); none once the pointer leaves, or a finger is put down
+  private var hoverKey: Option[String] = None
+  private var hoverHeard = false
+
+  private def hoverTo(key: Option[String]): Unit = if (key != hoverKey) {
+    hoverKey = key
+    refresh()
+  }
+
+  private def heedHover(): Unit = if (!hoverHeard) {
+    hoverHeard = true
+    event.pointer.move.attach(e => if (hoverShades()) hoverTo(if (e.finger) None else keyAtPoint(e.y)))
+    event.pointer.leave.attach(_ => hoverTo(None))
+    event.pointer.down.attach(e => if (e.finger) hoverTo(None))
+  }
+
+  // the key of the row at `y`, in the root's coordinates, where there is one
+  private def keyAtPoint(y: Double): Option[String] = {
+    val down = y - absoluteTop + offset()
+    if (count == 0 || blank || down < 0.0 || down >= total) None
+    else {
+      val i = indexAt(down)
+      if (i >= 0 && onRow(i, down)) Some(keyAt(i)) else None
+    }
+  }
 
   private var lastClick = -1
   private var lastClickAt = 0.0
@@ -1099,7 +1134,8 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
             row.item @= item
             if (RowTips.has(row)) tips.watch(row)
             if (ownHeights) note(row)
-            row.selected @= everyRow != chosen.contains(key)
+            row.selected @= selectionShown() && (everyRow != chosen.contains(key))
+            row.hovered @= hoverShades() && hoverKey.contains(key)
             row.current @= cursor.contains(key)
             row.active @= lit
             row.cursorShown @= shown
@@ -1434,6 +1470,11 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   follow(Direction.rtl, (_: Boolean) => refresh())
   selection.keys.attach(_ => refresh())
   selection.all.attach(_ => refresh())
+  selectionShown.attach(_ => refresh())
+  hoverShades.attach { on =>
+    if (on) heedHover()
+    refresh()
+  }
   offset.attach { _ =>
     refresh()
     tips.scrolled()
