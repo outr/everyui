@@ -16,6 +16,7 @@ import scala.scalanative.unsigned.*
   *   shot:a.png    the window saved as a PNG
   *   wheel:40:300  a touchpad's scroll of 40 px at the window's middle (or at `:x:y` after), once a frame, 300 times
   *   frames:on     the frames recorded from here; frames:log logs their intervals and the app's work in them
+  *   tree          every component's place and size logged
   *   memory        the process's RSS and PSS logged (/proc/self/smaps_rollup), and its CPU time so far
   *   log:words     a line in the log, to find the place by
   *   quit          the app ends
@@ -43,7 +44,17 @@ object QtWalk {
       .flatMap(_.split("\\s+").lift(1)).getOrElse("?")
     val stat = read("/proc/self/stat").split(')').last.trim.split(" ")
     val ticks = stat.lift(11).flatMap(_.toLongOption).getOrElse(0L) + stat.lift(12).flatMap(_.toLongOption).getOrElse(0L)
-    "rss " + kb("Rss") + " kB pss " + kb("Pss") + " kB cpu " + (ticks * 10L) + " ms nodes " + Abi.eui_get_f64(0L, Ids.Live).toInt
+    val entries = stackalloc[CInt]()
+    val cached = Abi.eui_image_cache(entries, 0.0)
+    "rss " + kb("Rss") + " kB pss " + kb("Pss") + " kB cpu " + (ticks * 10L) + " ms nodes " + Abi.eui_get_f64(0L, Ids.Live).toInt +
+      " pictures " + !entries + " " + cached.toLong + " kB"
+  }
+
+  /** Each component's place and size, logged as a tree (`[tree]` lines), for comparing a screen across backends. */
+  def tree(c: everyui.component.Component, indent: String): Unit = {
+    Platform.log("[tree] " + indent + c.kind + " x=" + c.position.left() + " y=" + c.position.top() + " w=" +
+      c.size.width() + " h=" + c.size.height())
+    c.childComponents.foreach(k => tree(k, indent + "  "))
   }
 
   def start(steps: String): Unit = {
@@ -80,6 +91,8 @@ object QtWalk {
           pause = times / 60.0 + 0.5
         case "frames" if what == "on" => Abi.eui_frames_record(1)
         case "frames" => Platform.log("[measure] " + QtWalk.frames())
+        case "budget" => Abi.eui_image_cache(stackalloc[CInt](), what.toDouble * 1024.0)
+        case "tree" => QtWalk.tree(everyui.ui, "")
         case "memory" => Platform.log("[measure] " + QtWalk.memory())
         case "quit" => Platform.quit()
         case other => Platform.log("[walk] no such step: " + other)

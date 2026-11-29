@@ -2348,3 +2348,15 @@ void eui_test_pump(double ms) {
 }
 
 }  // extern "C"
+
+extern "C" {
+
+// the pictures' cache: what it holds (kB, as counted: each picture's decoded bytes) and how many, its budget set
+// (kB) where above 0
+double eui_image_cache(int32_t *entries, double budget) {
+  if (budget > 0) images.setMaxCost(qsizetype(budget));
+  *entries = int32_t(images.count() + svgs.size());
+  return double(images.totalCost());
+}
+
+}  // extern "C"

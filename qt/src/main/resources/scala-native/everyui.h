@@ -97,6 +97,7 @@ int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length);
 int32_t eui_image_size(const char *name, double *width, double *height);
 // a picture as `across` by `down` cells of its average colour (0xRRGGBB), row by row
 int32_t eui_image_cells(const char *name, int32_t across, int32_t down, int32_t *out);
+double eui_image_cache(int32_t *entries, double budget);
 // pictures made as PNGs (given back with eui_free_bytes): a node (0 the window) at a scale over the background round it;
 // a picture's bytes, or an SVG document, drawn `width` by `height`, fitted and centred where `fit`, over `fill`
 uint8_t *eui_snapshot(uint64_t node, double scale, int32_t *width, int32_t *height, size_t *length);

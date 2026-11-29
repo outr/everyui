@@ -1775,11 +1775,15 @@ starts, else GeoClue's client on the system bus. It is opt-in: nothing asks by i
 nothing; only `permit`, `current` and `watch`, which the app calls, start a session (`eui_location_start`), and the
 permission is NotAsked until one has this run. No background location and no visits, as on the JavaFX desktop.
 LocationSpec checks it against a fake portal on a D-Bus of its own: nothing asked until the app asks, a fix heard, a
-refusal heard as one. GeoClue's path is not checked here (it is the system bus's).
+refusal heard as one. GeoClue's too, on a bus of the spec's own standing in for the system's
+(`DBUS_SYSTEM_BUS_ADDRESS`), its Manager, Client and Location faked: nothing asked, a fix with its altitude and time, a
+refusal.
 
 Positions are fractional, as the program gives them: each widget stands on the whole pixel at or before its place
 in the window (its parent's fraction carried down), and the painter draws the rest of it (`Node.ax`, `ownF`); a line's
-baseline is where the face puts it in the line (`EUI_BASELINE`), as every backend places a line. A box that does not clip grows its
+baseline is where the face puts it in the line (`EUI_BASELINE`), as every backend places a line. A line that does not
+wrap is the face's line tall, Open Sans's where no family is named, and words that wrap measure in whole pixels, as
+JavaFX's do. A box that does not clip grows its
 widget to hold what of its children spills out of it (a QWidget cuts its children to itself), and the pointer goes
 through that grown part to what is under it. A turned or scaled node is found by the pointer where it is drawn: Qt
 finds widgets unturned, so while any node is turned the layer looks again through each one's transform (`drawnAt`).
@@ -1804,8 +1808,12 @@ so the backend here runs far more (the whole example, Spice, the network module)
 | the app's work a scroll frame, median / p95 | 0.50 / 1.12 ms | 0.45 / 1.07 ms | 1.11 / 2.26 ms |
 | binary | 60.4 MB (53.3 stripped, 14.5 gzipped) | | 11.6 MB |
 
-The memory scrolling adds (about 108 MB over 5000 rows) is the next thing to look into: rows taken apart are freed
-(`Component.dispose`), so it is what the layer or Qt keeps (laid-out text, pictures) rather than nodes.
+The memory scrolling adds (about 108 MB over 5000 rows, once, nothing more on the way back) is no leak: the nodes
+stay at about 500 (rows taken apart are freed, `Component.dispose`), the pictures' cache is empty in that demo
+(`memory` says its entries and bytes; its budget, 192 MB of decoded pixels, is counted as the desktop's is), and with
+Scala Native's heap held to 32 MB (`GC_MAXIMUM_HEAP_SIZE=32m`) the same scrolling adds 6 MB and runs as well. It is
+the Immix heap growing with garbage up to its ceiling, which by default is the machine's memory, as a JVM's heap grows
+to its own; an app that wants less sets `GC_MAXIMUM_HEAP_SIZE` where it is launched.
 
 ## IMMEDIATE NEXT STEP
 

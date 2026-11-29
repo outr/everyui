@@ -38,6 +38,7 @@ import scala.scalanative.unsafe.*
   def eui_image_add(name: CString, bytes: Ptr[Byte], length: CSize): CInt = extern
   def eui_image_size(name: CString, width: Ptr[CDouble], height: Ptr[CDouble]): CInt = extern
   def eui_image_cells(name: CString, across: CInt, down: CInt, out: Ptr[CInt]): CInt = extern
+  def eui_image_cache(entries: Ptr[CInt], budget: CDouble): CDouble = extern
   def eui_snapshot(node: Long, scale: CDouble, width: Ptr[CInt], height: Ptr[CInt], length: Ptr[CSize]): Ptr[Byte] = extern
   def eui_picture(bytes: Ptr[Byte], length: CSize, width: CInt, height: CInt, fit: CInt, fill: CString, out: Ptr[CSize]): Ptr[Byte] = extern
   def eui_free_bytes(bytes: Ptr[Byte]): Unit = extern
