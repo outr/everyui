@@ -4,13 +4,10 @@ import everyui.audio.{CaptureEnd, PcmOutput}
 import everyui.qt.{Host, Ids}
 
 import scala.collection.mutable
-import scala.scalanative.reflect.annotation.EnableReflectiveInstantiation
-import scala.scalanative.unsafe.*
 
 /** Players and voice audio over Qt Multimedia (everyui_qt_media.cpp), found by name (`QtMedia`): its players
   * installed in the Qt layer as it is made; the default microphone to record (QAudioSource), the default speakers to
   * play (QAudioSink, `QtOutput`), 16-bit mono PCM both ways. */
-@EnableReflectiveInstantiation
 class QtMultimedia extends QtMedia {
   MediaAbi.eui_media_install()
 
@@ -19,18 +16,18 @@ class QtMultimedia extends QtMedia {
 
   def capture(rate: Int, echoCancellation: Boolean, opened: Int => Unit, heard: Array[Float] => Unit,
               ended: CaptureEnd => Unit): () => Unit = {
-    val runs = stackalloc[CInt]()
+    val runs = new Array[Int](1)
     val id = MediaAbi.eui_audio_in(rate, runs)
     if (id == 0L) {
       Platform.later(() => ended(CaptureEnd.Unavailable))
       () => ()
     }
     else {
-      val deviceRate = !runs
+      val deviceRate = runs(0)
       Platform.later(() => opened(deviceRate))
       QtMultimedia.hearing(id) = waiting => if (waiting > 0) {
         val block = new Array[Short](waiting)
-        val n = MediaAbi.eui_audio_read(id, block.at(0).asInstanceOf[Ptr[CShort]], waiting)
+        val n = MediaAbi.eui_audio_read(id, block, waiting)
         heard(Array.tabulate(n)(i => everyui.audio.Pcm.toFloat(block(i))))
       }
       QtMultimedia.listen()

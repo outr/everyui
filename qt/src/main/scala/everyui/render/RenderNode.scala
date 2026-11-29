@@ -5,8 +5,6 @@ import everyui.PlatformKind
 import everyui.event.PointerKind
 import everyui.qt.{Abi, Host, Ids, Settings}
 
-import scala.scalanative.unsafe.*
-
 /** **The one invention.** The abstract render node, Qt edition: a widget of the Qt layer's (everyui_qt.cpp, behind the
   * C ABI in everyui.h), known by its number, behind the get/set/append surface `Prop` is built against. A box is an
   * EuiBox, words an EuiText laid out by QTextLayout, a picture an EuiImage, a field a QLineEdit, a box of lines a
@@ -178,7 +176,7 @@ class RenderNode(val sg: Long, val kind: Int) {
   def mediaBandwidth(): Long = 0L
   def mediaSize(): (Double, Double) = (Abi.eui_get_f64(sg, Ids.MediaVideoWidth), Abi.eui_get_f64(sg, Ids.MediaVideoHeight))
   /** The subtitles' words now, as the player reads them from the chosen track; EveryUI draws them. */
-  def mediaCues(): String = Host.taken(Abi.eui_media_info(sg, 0))
+  def mediaCues(): String = Abi.eui_media_info(sg, 0)
   def mediaCueList(): List[everyui.component.MediaCue] = Nil
   def mediaRetry(): Option[everyui.component.MediaRetry] = None
   def setNowPlaying(about: everyui.component.NowPlaying): Unit = ()
@@ -231,7 +229,7 @@ class RenderNode(val sg: Long, val kind: Int) {
 
   /** The tracks the player found: its audio, video and subtitles. */
   def mediaTracks(): List[everyui.component.MediaTrack] =
-    Host.taken(Abi.eui_media_tracks(sg)).split('\n').toList.filter(_.nonEmpty).map { line =>
+    Abi.eui_media_tracks(sg).split('\n').toList.filter(_.nonEmpty).map { line =>
       val p = line.split("\t", -1)
       everyui.component.MediaTrack(p(1), p(0), p.lift(2).getOrElse(""), p.lift(3).getOrElse(""), p.lift(4).getOrElse(""))
     }
@@ -259,8 +257,8 @@ class RenderNode(val sg: Long, val kind: Int) {
   private var textChoice = ""
   /** What the player decoded: the sound's and the picture's codecs, the sound tracks, and the last failure. */
   def mediaDiagnostics(): everyui.component.MediaDiagnostics = everyui.component.MediaDiagnostics(
-    Host.taken(Abi.eui_media_info(sg, 2)), Host.taken(Abi.eui_media_info(sg, 3)),
-    mediaTracks().filter(_.kind == "audio").map(_.name).mkString(", "), Host.taken(Abi.eui_media_info(sg, 1)))
+    Abi.eui_media_info(sg, 2), Abi.eui_media_info(sg, 3),
+    mediaTracks().filter(_.kind == "audio").map(_.name).mkString(", "), Abi.eui_media_info(sg, 1))
   /** A track to hear or read, by its id ("" reads none). The text track chosen is the app's choice from then on. */
   def selectMediaTrack(kind: String, id: String): Unit =
     if (kind == "text") {
@@ -433,9 +431,9 @@ class RenderNode(val sg: Long, val kind: Int) {
   /** Its motion (`Component.motion`): each track run by the layer itself (a QVariantAnimation each, repeating), run only
     * while the node is shown in the window, it and everything it is in; stopped, what it moved is the node's own
     * again. */
-  def setMotion(tracks: List[everyui.motion.Track]): Unit = Host.str(tracks.map { t =>
+  def setMotion(tracks: List[everyui.motion.Track]): Unit = Abi.eui_motion(sg, tracks.map { t =>
     t.property + " " + t.seconds + " " + t.delay + " " + t.keys.map(k => k.at.toString + ":" + k.a + ":" + k.b).mkString(" ")
-  }.mkString("\n"))(s => Abi.eui_motion(sg, s))
+  }.mkString("\n"))
   /** A soft shadow under the box, or none for `""`, drawn by the box it is in. */
   def setShadow(x: Double, y: Double, blur: Double, hex: String): Unit =
     words(Ids.Shadow, if (hex.isEmpty) "" else x.toString + " " + y.toString + " " + blur.toString + " " + hex)
@@ -474,11 +472,8 @@ class RenderNode(val sg: Long, val kind: Int) {
       val flags = (if (r.italic) 1 else 0) | (if (r.underline) 2 else 0) | (if (r.strike) 4 else 0) |
         (if (r.letterSpacing.nonEmpty) 8 else 0)
       val family = if (r.family.isEmpty) "" else Faces(r.family, if (r.weight > 0) r.weight else fontWeight).family
-      Zone.acquire { implicit z =>
-        Abi.eui_run_add(sg, toCString(r.text), toCString(family), r.weight, r.size, flags, toCString(r.color),
-          toCString(if (r.mark.nonEmpty) r.mark else r.background), r.letterSpacing.getOrElse(0.0), toCString(r.href),
-          toCString(if (r.image.isEmpty) "" else Host.file(r.image)))
-      }
+      Abi.eui_run_add(sg, r.text, family, r.weight, r.size, flags, r.color, if (r.mark.nonEmpty) r.mark else r.background,
+        r.letterSpacing.getOrElse(0.0), r.href, if (r.image.isEmpty) "" else Host.file(r.image))
       if (r.image.nonEmpty) Pictures.load(r.image)(_ => ())
     }
   }

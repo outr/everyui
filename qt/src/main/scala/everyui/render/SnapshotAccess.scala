@@ -5,9 +5,6 @@ import everyui.capture.SnapshotImage
 import everyui.draw.Figure
 import everyui.qt.Abi
 
-import scala.scalanative.unsafe.*
-import scala.scalanative.unsigned.*
-
 /** Pictures of the app (`everyui.capture.Snapshot`): the Qt layer draws a node, or the window's root, into an image
   * (QWidget::render) over the first solid background round it, and hands it back as a PNG; figures and a picture's
   * bytes are drawn there too (QSvgRenderer, QImage). */
@@ -41,33 +38,15 @@ object SnapshotAccess {
   }
 
   private def taken(node: Long, scale: Double): Option[SnapshotImage] = {
-    val w = stackalloc[CInt]()
-    val h = stackalloc[CInt]()
-    val length = stackalloc[CSize]()
-    val png = Abi.eui_snapshot(node, scale, w, h, length)
-    if (png == null) None else Some(SnapshotImage(bytes(png, length), !w, !h))
+    val size = new Array[Int](2)
+    val png = Abi.eui_snapshot(node, scale, size)
+    if (png == null) None else Some(SnapshotImage(png, size(0), size(1)))
   }
 
   private def drawn(source: Array[Byte], width: Int, height: Int, fit: Boolean, fill: String): Option[SnapshotImage] =
     if (source.isEmpty || width <= 0 || height <= 0) None
     else {
-      val length = stackalloc[CSize]()
-      val png = Zone.acquire { implicit z =>
-        Abi.eui_picture(source.at(0), source.length.toCSize, width, height, if (fit) 1 else 0, toCString(fill), length)
-      }
-      if (png == null) None else Some(SnapshotImage(bytes(png, length), width, height))
+      val png = Abi.eui_picture(source, width, height, if (fit) 1 else 0, fill)
+      if (png == null) None else Some(SnapshotImage(png, width, height))
     }
-
-  // the PNG the layer made, copied out and given back
-  private def bytes(png: Ptr[Byte], length: Ptr[CSize]): Array[Byte] = {
-    val n = (!length).toInt
-    val out = new Array[Byte](n)
-    var i = 0
-    while (i < n) {
-      out(i) = png(i)
-      i += 1
-    }
-    Abi.eui_free_bytes(png)
-    out
-  }
 }

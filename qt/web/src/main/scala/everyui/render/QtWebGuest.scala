@@ -15,11 +15,10 @@ class QtWebGuest(node: RenderNode, name: String, site: EmbedSite) extends WebGue
     if (released) ()
     else if (said == 0.0) listeners.foreach(f => f(text))
     else Platform.log("[embed " + name + "] " + text))
-  Host.str("everyui-embed://" + site.name + "/" + site.page.stripPrefix("/") + "?embed=" + id)(u =>
-    Host.str(name)(n => WebAbi.eui_web_embed(node.sg, u, n)))
+  WebAbi.eui_web_embed(node.sg, "everyui-embed://" + site.name + "/" + site.page.stripPrefix("/") + "?embed=" + id, name)
 
   def send(message: String): Unit = if (!released)
-    Host.str("everyuiEmbed.receive(" + EmbedGuest.quote(message) + ")")(s => WebAbi.eui_web_run(node.sg, s))
+    WebAbi.eui_web_run(node.sg, "everyuiEmbed.receive(" + EmbedGuest.quote(message) + ")")
 
   def hear(f: String => Unit): Unit = listeners = listeners :+ f
 

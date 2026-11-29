@@ -1,10 +1,9 @@
 package everyui.qt
 
 import scala.collection.mutable
-import scala.scalanative.unsafe.*
 
 /** The program's side of the boundary: the launch's arguments, and every handler the render library's events go to.
-  * A C function pointer cannot capture, so the one callback (`dispatch`) finds the handler by node and event. All of it
+  * The one callback the layer is given (`Abi`'s) comes here, which finds the handler by node and event. All of it
   * runs on the thread that draws, but for `after`, which any thread may call (a reply from the network). */
 object Host {
   var app: String = "EveryUI"
@@ -42,21 +41,15 @@ object Host {
   private var nextToken = 1L
   private var frameWanted: Vector[() => Unit] = Vector.empty
 
-  def str[T](s: String)(f: CString => T): T = Zone.acquire { implicit z => f(toCString(s)) }
-  def setStr(node: Long, prop: Int, s: String): Unit = Zone.acquire { implicit z => Abi.eui_set_str(node, prop, toCString(s)) }
-  def getStr(node: Long, prop: Int): String = taken(Abi.eui_get_str(node, prop))
-  /** A string the library made, read and given back. */
-  def taken(c: CString): String = {
-    val s = fromCString(c)
-    Abi.eui_free_str(c)
-    s
-  }
+  def setStr(node: Long, prop: Int, s: String): Unit = Abi.eui_set_str(node, prop, s)
+  def getStr(node: Long, prop: Int): String = Abi.eui_get_str(node, prop)
+
+  private val measured = new Array[Double](2)
 
   /** `(width, height)` of a text node's words, wrapped at `wrap` where above 0. */
   def measure(node: Long, wrap: Double): (Double, Double) = {
-    val out = stackalloc[CDouble](2)
-    Abi.eui_measure_text(node, wrap, out, out + 1)
-    (out(0), out(1))
+    Abi.eui_measure_text(node, wrap, measured)
+    (measured(0), measured(1))
   }
 
   def listenPointer(node: Long, event: Int, f: (Double, Double) => Unit): Unit = {
@@ -88,7 +81,7 @@ object Host {
         dialogs(t) = done
         t
       }
-      Zone.acquire { implicit z => Abi.eui_file_dialog(token, mode, toCString(title), toCString(name), toCString(filters)) }
+      Abi.eui_file_dialog(token, mode, title, name, filters)
     }
   private val dialogs = mutable.LongMap.empty[List[String] => Unit]
 
@@ -143,12 +136,10 @@ object Host {
   private def guard(what: String)(f: => Unit): Unit =
     try f catch { case t: Throwable => everyui.render.Platform.uncaughtHere(what, t) }
 
-  /** Every event the render library reports. */
-  val dispatch: Abi.Callback = (node: Long, event: CInt, a: CDouble, b: CDouble, text: CString) => Host.handle(node, event, a, b, text)
-
-  def handle(node: Long, event: Int, a: Double, b: Double, text: CString): CInt = {
+  /** Every event the render library reports, on the thread that draws: `text` null where it says none. */
+  def handle(node: Long, event: Int, a: Double, b: Double, text: String): Int = {
     var handled = 0
-    def words: String = if (text == null) "" else fromCString(text)
+    def words: String = if (text == null) "" else text
     event match {
       case Ids.Timer =>
         val f = timers.synchronized(timers.remove(a.toLong))
@@ -194,7 +185,7 @@ object Host {
           pointerSerial = -1L
         }
         else if (text != null) {
-          val parts = fromCString(text).split(' ')
+          val parts = text.split(' ')
           button = parts(0).toIntOption.getOrElse(0)
           if (parts.length > 1) pointerSerial = parts(1).toLongOption.getOrElse(-1L)
         } else pointerSerial = -1L

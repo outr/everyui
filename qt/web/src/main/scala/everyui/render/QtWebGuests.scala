@@ -3,13 +3,8 @@ package everyui.render
 import everyui.component.{EmbedGuest, EmbedSite}
 import everyui.qt.{Host, Ids}
 
-import scala.scalanative.reflect.annotation.EnableReflectiveInstantiation
-import scala.scalanative.unsafe.*
-import scala.scalanative.unsigned.*
-
 /** Web guests on Qt WebEngine (everyui_qt_web.cpp), found by name (`WebGuest`): a QWebEngineView filling each embed's
   * node, its site's files the app's own resources (embedded in the binary), served under a scheme of its own. */
-@EnableReflectiveInstantiation
 class QtWebGuests extends WebGuests {
   def prepare(): Unit = WebAbi.eui_web_prepare()
 
@@ -41,7 +36,7 @@ object QtWebGuests {
       else Option(getClass.getResourceAsStream("/" + site.resolve(path))).map(in => try in.readAllBytes() finally in.close())
     }.foreach { bytes =>
       val data = if (bytes.isEmpty) Array[Byte](0) else bytes
-      Zone.acquire { implicit z => WebAbi.eui_web_reply(job, data.at(0), bytes.length.toCSize, toCString(mime(path))) }
+      WebAbi.eui_web_reply(job, data, bytes.length, mime(path))
     }
   }
 

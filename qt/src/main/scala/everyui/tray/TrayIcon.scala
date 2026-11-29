@@ -6,8 +6,6 @@ import everyui.menu.MenuItem
 import reactify.*
 import everyui.qt.Abi
 
-import scala.scalanative.unsafe.*
-
 /** An icon in the desktop's tray (`Tray.show`): what it shows (`icon`, with a dot of `badge` at its corner), what a
   * pointer resting on it says (`title` over `tooltip`), whether it asks to be looked at (`attention`), and its menu of
   * `menu`. A left click opens `popover`, where there is one, beside the icon (`TrayPopover`; `openPopover` opens it
@@ -76,7 +74,7 @@ class TrayIcon private[tray] (val name: String, first: TrayImage, firstTip: Stri
   // the corner of the main screen's free area where the tray's icons are as a rule: the top right on a Linux
   // desktop (GNOME's top bar, most panels)
   private def corner: (Int, Int, Boolean) = {
-    val area = stackalloc[CInt](4)
+    val area = new Array[Int](4)
     Abi.eui_screen_area(-1, -1, area)
     (area(0) + area(2), area(1), false)
   }

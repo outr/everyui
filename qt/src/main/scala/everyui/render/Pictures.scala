@@ -4,9 +4,6 @@ import everyui.network.{HttpCall, NetworkBackend}
 import everyui.qt.{Abi, Host}
 
 import scala.collection.mutable
-import scala.scalanative.unsafe.*
-import scala.scalanative.unsigned.*
-
 /** The pictures nodes show, by the name the Qt layer knows each by: a file's path, read there; or, for one from the
   * network or a `data:` address, the address itself, its bytes handed to the layer (`eui_image_add`, which decodes them
   * once and keeps them in its cache, an SVG as its document). A picture asked for while it is on its way waits for it,
@@ -42,19 +39,18 @@ private[render] object Pictures {
 
   /** The picture's natural size, (0, 0) where it has none to give. */
   def size(name: String): (Double, Double) = {
-    val out = stackalloc[CDouble](2)
-    if (Host.str(name)(n => Abi.eui_image_size(n, out, out + 1)) != 0) (0.0, 0.0) else (out(0), out(1))
+    val out = new Array[Double](2)
+    if (Abi.eui_image_size(name, out) != 0) (0.0, 0.0) else (out(0), out(1))
   }
 
   private def known(name: String): Boolean = {
-    val out = stackalloc[CDouble](2)
-    Host.str(name)(n => Abi.eui_image_size(n, out, out + 1)) == 0
+    Abi.eui_image_size(name, new Array[Double](2)) == 0
   }
 
   // the bytes handed to the layer under `name`: the name, or "" where they are no picture it decodes
   private def added(name: String, bytes: Option[Array[Byte]]): String = bytes match {
     case Some(b) if b.nonEmpty =>
-      val ok = Host.str(name)(n => Abi.eui_image_add(n, b.at(0), b.length.toCSize)) == 0
+      val ok = Abi.eui_image_add(name, b) == 0
       if (ok) name else ""
     case _ => ""
   }

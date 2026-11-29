@@ -40,7 +40,7 @@ object Tray {
     * app goes on when its window closes. In a window that is not the primary (`everyui.window.Windows`) the icon is
     * kept out of the tray, set by the app as ever, until this window takes over as the primary ends. */
   def show(icon: TrayImage, tooltip: String): Option[TrayIcon] = if (!supported) None else {
-    val name = "org.kde.StatusNotifierItem-" + scala.scalanative.posix.unistd.getpid() + "-" + made.incrementAndGet()
+    val name = "org.kde.StatusNotifierItem-" + everyui.qt.Os.pid() + "-" + made.incrementAndGet()
     Some(new TrayIcon(name, icon, tooltip, Host.app, i => new WaitingTray(i, j => connect().map { c =>
       c.ask(DBusConnection.Bus, DBusConnection.BusPath, DBusConnection.Bus, "RequestName", "su", List(name, 4))
       val s = new SniTray(c, name, j, Host.app)

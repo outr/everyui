@@ -4,8 +4,6 @@ import everyui.component.Component
 import everyui.qt.{Abi, Host, Ids}
 import everyui.render.{Nodes, RenderNode}
 
-import scala.scalanative.unsafe.*
-
 /** What a left click on a tray icon opens beside it (`TrayIcon.popover`): the component in a window of its own with no
   * frame, over the theme's surface, kept on the screen the click was on and inside its free area, shut as it loses the
   * focus, with Escape, or with another click. */
@@ -44,7 +42,7 @@ class TrayPopover {
       val h = math.max(1.0, c.size.height())
       b.setWidth(w)
       b.setHeight(h)
-      val area = stackalloc[CInt](4)
+      val area = new Array[Int](4)
       Abi.eui_screen_area(x, y, area)
       val (ax, ay, aw, ah) = (area(0).toDouble, area(1).toDouble, area(2).toDouble, area(3).toDouble)
       val left = if (x > ax + aw / 2.0) x - w else x.toDouble

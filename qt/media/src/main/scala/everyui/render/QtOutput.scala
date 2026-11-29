@@ -2,8 +2,6 @@ package everyui.render
 
 import everyui.audio.PcmOutput
 
-import scala.scalanative.unsafe.*
-
 /** A player's output here: the default speakers at the player's rate (QAudioSink), fed by the Qt layer from what is
   * written; each block's `number` handed to `drained` once the speakers have played past it. */
 final class QtOutput(sampleRate: Int, drained: Long => Unit) extends PcmOutput {
@@ -23,7 +21,7 @@ final class QtOutput(sampleRate: Int, drained: Long => Unit) extends PcmOutput {
   def write(samples: Array[Short], number: Long): Unit =
     if (id == 0L || samples.isEmpty) Platform.later(() => drained(number))
     else {
-      MediaAbi.eui_audio_write(id, samples.at(0).asInstanceOf[Ptr[CShort]], samples.length, gain)
+      MediaAbi.eui_audio_write(id, samples, samples.length, gain)
       written += samples.length
       queued = queued :+ (number -> written)
     }

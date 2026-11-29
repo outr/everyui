@@ -3,9 +3,6 @@ package everyui.tray
 import everyui.Color
 import everyui.qt.Abi
 
-import scala.scalanative.unsafe.*
-import scala.scalanative.unsigned.*
-
 /** A tray icon's picture: `width` by `height` pixels, each ARGB (alpha in the top byte), row by row; with the same
   * picture at other sizes (`alternates`, made with `TrayImage.of`), each platform showing the size it wants (`sized`).
   * A `template` one (`asTemplate`), black where it is drawn and clear elsewhere, macOS colours as its menu bar's text,
@@ -141,15 +138,9 @@ object TrayImage {
 
   /** A PNG's pixels, decoded by the Qt layer. */
   def png(bytes: Array[Byte]): TrayImage = if (bytes.isEmpty) TrayImage(0, 0, Array.empty[Int]) else {
-    val w = stackalloc[CInt]()
-    val h = stackalloc[CInt]()
-    val decoded = Abi.eui_decode(bytes.at(0), bytes.length.toCSize, w, h)
-    if (decoded == null) TrayImage(0, 0, Array.empty[Int])
-    else {
-      val px = Array.tabulate(!w * !h)(i => decoded(i))
-      Abi.eui_free_bytes(decoded.asInstanceOf[Ptr[Byte]])
-      TrayImage(!w, !h, px)
-    }
+    val size = new Array[Int](2)
+    val decoded = Abi.eui_decode(bytes, size)
+    if (decoded == null) TrayImage(0, 0, Array.empty[Int]) else TrayImage(size(0), size(1), decoded)
   }
 
   /** A disc of `colour`, `size` across, its edge smoothed: a plain icon. */

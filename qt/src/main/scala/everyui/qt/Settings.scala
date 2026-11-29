@@ -5,7 +5,6 @@ import fabric.io.{JsonFormatter, JsonParser}
 
 import java.io.File
 import java.nio.file.{Files, StandardCopyOption}
-import scala.scalanative.unsafe.*
 
 /** Values kept across launches (`Platform.setting`, `secret`): one JSON object in a file under the app's own directory
   * in XDG_CONFIG_HOME (~/.config/<app>/settings.json). Each of the app's windows is a process of its own
@@ -68,17 +67,6 @@ object Settings {
   // `f` with the lock beside the file held, which another window waits for in turn
   private def locked(f: => Unit): Unit = {
     val path = new File(directory("config"), "settings.lock").getPath
-    val fd = Zone.acquire { implicit z => Posix.open(toCString(path), 64 | 2 | 524288, 384) }   // O_CREAT | O_RDWR | O_CLOEXEC, 0600
-    try {
-      if (fd >= 0) Posix.flock(fd, 2)   // LOCK_EX
-      f
-    }
-    finally if (fd >= 0) Posix.close(fd)
-  }
-
-  @extern private object Posix {
-    def open(path: CString, flags: CInt, mode: CInt): CInt = extern
-    @blocking def flock(fd: CInt, operation: CInt): CInt = extern
-    def close(fd: CInt): CInt = extern
+    Os.exclusive(path)(f)
   }
 }

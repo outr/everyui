@@ -6,8 +6,6 @@ import everyui.qt.{Abi, Host, Ids, Settings}
 
 import java.io.File
 import java.nio.file.Files
-import scala.scalanative.unsafe.*
-
 /** The platform's services, over the Qt layer and the system: what the JavaFX desktop has, the same way where Qt has
   * it (the clipboard, the system's scheme, its language and time zone, the browser), and where Qt has more, that too
   * (the screen kept awake through the desktop portal, the reader's announcements through AT-SPI). */
@@ -73,7 +71,7 @@ object Platform {
   /** The system's browser (or the app that owns the address) at `url` (QDesktopServices, through the portal where the
     * app is sandboxed), and `done` told whether it was opened. */
   def openUrl(url: String, done: Boolean => Unit = _ => ()): Unit = {
-    val opened = Host.str(url)(u => Abi.eui_open_url(u)) == 0
+    val opened = Abi.eui_open_url(url) == 0
     if (!opened) log("openUrl: nothing opens " + everyui.log.Redact(url))
     done(opened)
   }
@@ -103,9 +101,9 @@ object Platform {
   /** The scheme as the person changes it. */
   def watchColorScheme(f: String => Unit): Unit = Host.onWindow(Ids.Scheme, (_, _, s) => f(s))
   /** `words` read out by a screen reader (AT-SPI's announcement), politely, after what it is saying. */
-  def announce(words: String): Unit = Host.str(words)(w => Abi.eui_announce(w, 0))
+  def announce(words: String): Unit = Abi.eui_announce(words, 0)
   /** At once, over what it is saying. */
-  def alert(words: String): Unit = Host.str(words)(w => Abi.eui_announce(w, 1))
+  def alert(words: String): Unit = Abi.eui_announce(words, 1)
   /** The screen kept on and the session kept from going idle while `on` (the desktop portal's Inhibit, else the
     * session's screensaver), or let go again. */
   def keepAwake(on: Boolean): Unit = everyui.qt.Portal.keepAwake(on)
@@ -134,14 +132,14 @@ object Platform {
   def selectsText(): Boolean = false
   def selectedText(): String = ""
   def selectedRich(): Option[(String, String)] = None
-  def copyText(text: String): Unit = if (clipboard()) Zone.acquire { implicit z => Abi.eui_clipboard_set(toCString(text), toCString("")) }
+  def copyText(text: String): Unit = if (clipboard()) Abi.eui_clipboard_set(text, "")
   /** `text` on the clipboard, then `done` told whether it was put there (QClipboard holds it as asked). */
   def copyThen(text: String, done: Boolean => Unit): Unit =
     if (!clipboard()) done(false)
-    else done(Zone.acquire { implicit z => Abi.eui_clipboard_set(toCString(text), toCString("")) } == 0)
+    else done(Abi.eui_clipboard_set(text, "") == 0)
   /** `html` and `text` on the clipboard together: an email or a document pastes the HTML, a plain field the text. */
   def copyRich(html: String, text: String): Unit =
-    if (clipboard()) Zone.acquire { implicit z => Abi.eui_clipboard_set(toCString(text), toCString(html)) }
+    if (clipboard()) Abi.eui_clipboard_set(text, html)
 
   /** No address bar, but a path all the same: `--path=` to start at a screen, and whatever the app pushes after, kept
     * as a browser keeps its history (`everyui.app.PathHistory`). */
@@ -429,7 +427,7 @@ object Platform {
   /** A face of the app's own, registered with Qt from its file beside EveryUI's. */
   def registerFont(face: Face): Unit = {
     val file = new File(Host.assets, "fonts/" + face.file)
-    if (file.isFile) Host.str(file.getAbsolutePath)(p => Abi.eui_load_font(p))
+    if (file.isFile) Abi.eui_load_font(file.getAbsolutePath)
   }
   def registerColorEmoji(face: Face): Boolean = false
 
@@ -450,7 +448,7 @@ object Platform {
   def freezeSeconds(): Double = Host.freeze
   /** The frozen frame is complete: with `--screenshot=`, saved as a PNG, and the app ends. */
   def frozen(): Unit = if (Host.screenshot.nonEmpty) later(() => {
-    val saved = Host.str(Host.screenshot)(p => Abi.eui_screenshot(p))
+    val saved = Abi.eui_screenshot(Host.screenshot)
     log(if (saved == 0) "screenshot " + Host.screenshot else "screenshot failed (" + saved + ")")
     quit()
   })
@@ -538,7 +536,7 @@ object Platform {
     if (name.isEmpty || across <= 0 || down <= 0) read(Nil)
     else {
       val cells = new Array[Int](across * down)
-      val ok = Host.str(name)(n => Abi.eui_image_cells(n, across, down, cells.at(0)))
+      val ok = Abi.eui_image_cells(name, across, down, cells)
       read(if (ok == 0) cells.toList else Nil)
     }
   }

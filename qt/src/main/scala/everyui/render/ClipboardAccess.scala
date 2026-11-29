@@ -8,5 +8,5 @@ object ClipboardAccess {
   def readable(): Boolean = Platform.clipboard()
 
   def read(done: Option[String] => Unit): Unit =
-    done(if (!readable()) None else Some(Host.taken(Abi.eui_clipboard_get())).filter(_.nonEmpty))
+    done(if (!readable()) None else Some(Abi.eui_clipboard_get()).filter(_.nonEmpty))
 }

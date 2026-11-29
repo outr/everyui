@@ -1739,6 +1739,15 @@ calls later and share every line of Scala.
 A node is a number (0: none, or the window); strings are borrowed UTF-8. One callback,
 `(node, event, a, b, text) -> handled`, carries every event.
 
+The program calls it in Scala's own types (`Abi`, and `MediaAbi` and `WebAbi` in the optional modules): words as
+Strings, bytes and numbers as arrays, a value the call fills in given as an array it fills, and what the layer makes
+(words, a PNG, pixels) copied out and given back. Under them, the externs are generated from everyui.h as the build
+compiles (project/QtAbi.scala: `Lib`, `MediaLib`, `WebLib`, each module taking its own of the declarations), so no
+copy of a declaration can drift from the C; a declaration the generator does not read fails the build, naming it.
+Everything over `Abi` (qt/src/main) names nothing of Scala Native's: what is Scala Native's own is qt/src/native
+(`Abi` over the externs; `Os`, the process's number, a file lock, the command that starts the app again and a class
+found by name; `DBusSocket`, `LocalLock` and `SecureRandom` over POSIX).
+
 | calls | what |
 |---|---|
 | `eui_app_id(id)`, `eui_init(app, w, h, cb)`, `eui_load_font`, `eui_run`, `eui_quit`, `eui_window(w, h, shown)`, `eui_window_place`, `eui_window_geometry`, `eui_spawn` | the window and its loop; shown 0 hidden, 1 shown, 2 to the front, 3 closed; its class (app_id, WM_CLASS), its place, and another window of the app started apart |
@@ -1785,7 +1794,7 @@ optional `qt/web` (`qtNative(web = true)`), which only an app with embeds links,
 out of an app without them: a QWebEngineView fills the embed's node, its site's files are the app's own resources
 (embedded in the binary) served under the scheme `everyui-embed://`, the guest speaks to the host through the console
 and the host to it through `runJavaScript`, and a key in its view is the embed's (`Platform.keyEmbed`). The guests are
-found by name (`WebGuest`, Scala Native's reflective instantiation). `monacoQt` and `terminalQt` are the gallery and
+found by name (`WebGuest`, through `Os.made`: an `Instantiable`, which Scala Native instantiates reflectively). `monacoQt` and `terminalQt` are the gallery and
 the demo over it.
 
 Players and voice audio are optional the same way: Qt Multimedia (and the FFmpeg or GStreamer under it) is in

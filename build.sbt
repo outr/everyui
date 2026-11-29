@@ -635,17 +635,35 @@ def qtNative(web: Boolean, media: Boolean, own: Boolean): Seq[Setting[?]] = {
     everyuiQtWeb := web,
     everyuiQtMedia := media,
     nativeConfig ~= (_.withBaseName("everyui-qt"))
-  ) ++ (if (own) Nil else Seq(
+  ) ++ qtEdition("native", root) ++ (if (own) Nil else Seq(
     Compile / unmanagedSourceDirectories ++= Seq(sharedSources, networkSources, networkBackend("qt"),
       networkBackend("files"), networkBackend("spice"), networkBackend("fabric"), root / "src" / "main" / "scala"),
     Compile / unmanagedResourceDirectories += root / "src" / "main" / "resources"
   )) ++ (if (!web) Nil else Seq(
     Compile / unmanagedSourceDirectories += root / "web" / "src" / "main" / "scala",
     Compile / unmanagedResourceDirectories += root / "web" / "src" / "main" / "resources"
-  )) ++ (if (!media) Nil else Seq(
+  ) ++ qtEdition("native", root / "web")) ++ (if (!media) Nil else Seq(
     Compile / unmanagedSourceDirectories += root / "media" / "src" / "main" / "scala",
     Compile / unmanagedResourceDirectories += root / "media" / "src" / "main" / "resources"
-  ))
+  ) ++ qtEdition("native", root / "media"))
+}
+
+/** What of a part of the Qt backend (`part`: qt, qt/web or qt/media) is an edition's own (`edition`: "native" for
+  * Scala Native), beside the sources the editions share (`part`/src/main): its Scala-typed ABI and its calls to the
+  * system (`part`/src/`edition`), and the ABI's externs, generated from everyui.h as the build compiles
+  * (project/QtAbi.scala). */
+def qtEdition(edition: String, part: File): Seq[Setting[?]] = {
+  val binding = part.getName match {
+    case "web" => QtAbi.webBinding
+    case "media" => QtAbi.mediaBinding
+    case _ => QtAbi.coreBinding
+  }
+  Seq(
+    Compile / unmanagedSourceDirectories += part / "src" / edition / "scala",
+    Compile / sourceGenerators += Def.task {
+      QtAbi.nativeSources((ThisBuild / baseDirectory).value, binding, (Compile / sourceManaged).value / "qt-abi")
+    }.taskValue
+  )
 }
 
 lazy val qt = (project in file("qt"))
@@ -659,6 +677,8 @@ lazy val qt = (project in file("qt"))
     Compile / unmanagedSources ++= Seq("TrayDemo.scala", "WindowsDemo.scala")
       .map(n => (file("app") / "desktop" / "src" / "main" / "scala" / "everyui" / "desktop" / n).getAbsoluteFile),
     Compile / mainClass := Some("everyui.qt.QtApp"),
+    // the specs' setup of their environment, Scala Native's own (qt/src/test/native)
+    Test / unmanagedSourceDirectories += baseDirectory.value / "src" / "test" / "native" / "scala",
     // shared specs of plain Scala, run on Scala Native as well, beside the backend's own (QtLayerSpec)
     Test / unmanagedSources ++= Seq("app/PathHistorySpec.scala", "app/PresenceSpec.scala", "app/BusySpec.scala",
       "log/RedactSpec.scala", "log/AnsiParserSpec.scala", "log/LogClassifierSpec.scala",
@@ -674,9 +694,7 @@ lazy val qt = (project in file("qt"))
       val log = streams.value.log
       IO.delete(out)
       IO.createDirectory(out)
-      val demos = Seq("animation", "widgets", "input", "chat", "markdown", "logs", "tabs", "menus", "charts", "dispose",
-        "richlist", "icons", "sliders", "dates", "colors", "blocks", "typing", "drawer", "panes", "sidebar")
-      val failed = demos.filter { demo =>
+      val failed = QtSmoke.demos.filter { demo =>
         val shot = out / (demo + ".png")
         val lines = scala.collection.mutable.Buffer.empty[String]
         val walk = "wait:1.5;key:Tab;key:Tab;wait:0.5;shot:" + shot.getAbsolutePath + ";quit"
@@ -1461,6 +1479,7 @@ lazy val qtWebPublished = (project in file("published/qt-web"))
     Compile / unmanagedResourceDirectories += (file("qt") / "web" / "src" / "main" / "resources").getAbsoluteFile,
     Compile / resourceGenerators += qtHeaders.taskValue
   )
+  .settings(qtEdition("native", (file("qt") / "web").getAbsoluteFile))
 
 lazy val qtMediaPublished = (project in file("published/qt-media"))
   .enablePlugins(ScalaNativePlugin)
@@ -1477,6 +1496,7 @@ lazy val qtMediaPublished = (project in file("published/qt-media"))
     Compile / unmanagedResourceDirectories += (file("qt") / "media" / "src" / "main" / "resources").getAbsoluteFile,
     Compile / resourceGenerators += qtHeaders.taskValue
   )
+  .settings(qtEdition("native", (file("qt") / "media").getAbsoluteFile))
 
 /** The core's headers beside an optional module's C++ (everyui-qt-web's, everyui-qt-media's), which Scala Native
   * compiles apart from everyui-qt's own. */
@@ -1488,3 +1508,4 @@ lazy val qtHeaders = Def.task {
     to / h
   }
 }
+

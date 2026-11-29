@@ -2,9 +2,6 @@ package everyui.qt
 
 import everyui.render.Platform
 
-import scala.scalanative.unsafe.*
-import scala.scalanative.unsigned.*
-
 /** The app driven through the Qt layer's own hooks (`--walk=`), for a headless check: keys and words go to the app's
   * window alone, never to the system's input. Steps, `;` between them, each after the last has run and the app's
   * frames have settled:
@@ -27,7 +24,7 @@ object QtWalk {
   def frames(): String = {
     val cap = 4 * 4096
     val out = new Array[Double](cap)
-    val n = math.min(Abi.eui_frames_read(out.at(0), cap.toCSize).toInt, cap / 4)
+    val n = math.min(Abi.eui_frames_read(out), cap / 4)
     val starts = (0 until n).map(i => out(i * 4))
     val work = (0 until n).map(i => out(i * 4 + 1)).sorted
     val gaps = starts.sliding(2).collect { case Seq(a, b) => b - a }.toVector.sorted
@@ -44,10 +41,10 @@ object QtWalk {
       .flatMap(_.split("\\s+").lift(1)).getOrElse("?")
     val stat = read("/proc/self/stat").split(')').last.trim.split(" ")
     val ticks = stat.lift(11).flatMap(_.toLongOption).getOrElse(0L) + stat.lift(12).flatMap(_.toLongOption).getOrElse(0L)
-    val entries = stackalloc[CInt]()
+    val entries = new Array[Int](1)
     val cached = Abi.eui_image_cache(entries, 0.0)
     "rss " + kb("Rss") + " kB pss " + kb("Pss") + " kB cpu " + (ticks * 10L) + " ms nodes " + Abi.eui_get_f64(0L, Ids.Live).toInt +
-      " pictures " + !entries + " " + cached.toLong + " kB"
+      " pictures " + entries(0) + " " + cached.toLong + " kB"
   }
 
   /** Each component's place and size, logged as a tree (`[tree]` lines), for comparing a screen across backends. */
@@ -72,11 +69,11 @@ object QtWalk {
       verb match {
         case "wait" => pause = what.toDoubleOption.getOrElse(1.0)
         case "key" =>
-          Host.str(what)(k => Abi.eui_test_key(k, 1))
-          Host.str(what)(k => Abi.eui_test_key(k, 0))
-        case "type" => Host.str(what)(w => Abi.eui_test_type(0L, w))
+          Abi.eui_test_key(what, 1)
+          Abi.eui_test_key(what, 0)
+        case "type" => Abi.eui_test_type(0L, what)
         case "shot" =>
-          val saved = Host.str(what)(p => Abi.eui_screenshot(p))
+          val saved = Abi.eui_screenshot(what)
           Platform.log("[walk] " + (if (saved == 0) "shot " + what else "shot failed: " + what))
         case "log" => Platform.log("[walk] " + what)
         case "wheel" =>
@@ -91,7 +88,7 @@ object QtWalk {
           pause = times / 60.0 + 0.5
         case "frames" if what == "on" => Abi.eui_frames_record(1)
         case "frames" => Platform.log("[measure] " + QtWalk.frames())
-        case "budget" => Abi.eui_image_cache(stackalloc[CInt](), what.toDouble * 1024.0)
+        case "budget" => Abi.eui_image_cache(new Array[Int](1), what.toDouble * 1024.0)
         case "tree" => QtWalk.tree(everyui.ui, "")
         case "memory" => Platform.log("[measure] " + QtWalk.memory())
         case "quit" => Platform.quit()

@@ -5,7 +5,6 @@ import everyui.render.Platform
 import everyui.window.{Relaunch, Windows}
 
 import java.io.File
-import scala.scalanative.unsafe.*
 
 /** The Qt launcher an app's `main` calls: the Qt layer's window, EveryUI's faces registered with it, the app's `run`,
   * then the window's loop until it closes.
@@ -45,19 +44,24 @@ object QtDesktop {
     Host.freeze = arg("freeze").flatMap(_.toDoubleOption).getOrElse(-1.0)
     Host.screenshot = arg("screenshot").getOrElse("")
     Host.assets = new File(arg("assets").getOrElse("assets")).getAbsolutePath
+    Platform.currentPath = arg("path").getOrElse("")
+    // the window made and its loop run on the thread that draws: this one on Scala Native, one of its own on the JVM
+    Abi.onGuiThread(() => started(title, icon, width, height, at, arg, run))
+  }
+
+  private def started(title: String, icon: String, width: Double, height: Double, at: Option[(Int, Int)],
+                      arg: String => Option[String], run: () => Unit): Unit = {
     Host.drawing = Thread.currentThread()
     everyui.render.WebGuest.prepare()
-    Platform.currentPath = arg("path").getOrElse("")
-
-    Host.str(Windows.id)(i => Abi.eui_app_id(i))
-    if (Host.str(title)(t => Abi.eui_init(t, width.toInt, height.toInt, Host.dispatch)) != 0) {
+    Abi.eui_app_id(Windows.id)
+    if (Abi.eui_init(title, width.toInt, height.toInt) != 0) {
       System.err.println("[everyui] the Qt layer did not start")
       System.exit(1)
     }
     at.foreach((x, y) => Abi.eui_window_place(x, y))
     Option(new File(Host.assets, "fonts").listFiles()).getOrElse(Array.empty[File])
       .filter(f => f.getName.endsWith(".ttf") || f.getName.endsWith(".otf"))
-      .foreach(f => Host.str(f.getAbsolutePath)(p => Abi.eui_load_font(p)))
+      .foreach(f => Abi.eui_load_font(f.getAbsolutePath))
     val iconFile = new File(Host.assets, icon)
     if (iconFile.isFile) Host.setStr(0L, Ids.Icon, iconFile.getAbsolutePath)
     Platform.setTitle(title)
@@ -99,7 +103,7 @@ object QtDesktop {
 
   /** Where the window is, its content's size, and whether it is shown. */
   private def geometry: (Int, Int, Int, Int, Boolean) = {
-    val out = stackalloc[CInt](5)
+    val out = new Array[Int](5)
     Abi.eui_window_geometry(out)
     (out(0), out(1), out(2), out(3), out(4) != 0)
   }
@@ -109,10 +113,8 @@ object QtDesktop {
     * its files or sockets open, so that its lock and its bus connection end with it. Whether it started. */
   private def opened(path: String): Boolean = {
     val (x, y, w, h, shown) = geometry
-    val self = try java.nio.file.Files.readSymbolicLink(java.nio.file.Paths.get("/proc/self/exe")).toString
-      catch { case _: Exception => "/proc/self/exe" }
-    val command = Windows.command(List(self), path, if (w > 0 && h > 0) Some((w, h)) else None,
+    val command = Windows.command(Os.self(), path, if (w > 0 && h > 0) Some((w, h)) else None,
       if (shown) Some((x + 32, y + 32)) else None)
-    Host.str(command.mkString("\u001f"))(c => Abi.eui_spawn(c)) == 0
+    Abi.eui_spawn(command.mkString("\u001f")) == 0
   }
 }

@@ -4,9 +4,6 @@ import everyui.render.{Nodes, Platform, RenderNode}
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
-import scala.scalanative.posix.stdlib
-import scala.scalanative.unsafe.*
-
 /** The Qt layer as the backend uses it, without a window on any screen (Qt's offscreen platform): words measured as
   * they are drawn, fields edited, the clipboard, pictures, time zones, the language's order, snapshots and nodes let
   * go. Synchronous: no event loop runs here, so nothing that waits on one is asked. */
@@ -204,30 +201,23 @@ object QtLayerSpec {
   var rootNode: RenderNode = null
   /** The colour of a PNG's pixel, ARGB, as the layer decodes it. */
   def pixel(png: Array[Byte], x: Int, y: Int): Int = {
-    import scala.scalanative.unsigned.*
-    val w = stackalloc[CInt]()
-    val h = stackalloc[CInt]()
-    val px = Abi.eui_decode(png.at(0), png.length.toCSize, w, h)
-    val at = px(y * !w + x)
-    Abi.eui_free_bytes(px.asInstanceOf[Ptr[Byte]])
-    at
+    val size = new Array[Int](2)
+    Abi.eui_decode(png, size)(y * size(0) + x)
   }
 
   /** The layer started once for every spec, offscreen, its settings in a directory of the run's own. */
-  lazy val started: Unit = Zone.acquire { implicit z =>
+  lazy val started: Unit = {
     // no bus of the desktop's reached by a spec: PortalSpec gives the portal buses of its own
     Portal.sessionPath = Some("/nonexistent/everyui-spec-bus")
     Portal.systemPath = Some("/nonexistent/everyui-spec-bus")
     val home = java.nio.file.Files.createTempDirectory("everyui-qt-spec").toFile
-    stdlib.setenv(c"QT_QPA_PLATFORM", c"offscreen", 1)
-    stdlib.setenv(c"XDG_CONFIG_HOME", toCString(home.getAbsolutePath), 1)
-    stdlib.setenv(c"XDG_DATA_HOME", toCString(home.getAbsolutePath), 1)
+    SpecEnvironment.offscreen(home)
     Host.app = "everyui-spec"
     Host.assets = Seq("assets", "../assets").map(new java.io.File(_)).find(_.isDirectory).getOrElse(new java.io.File("assets")).getAbsolutePath
     Host.drawing = Thread.currentThread()
-    Abi.eui_init(c"everyui-spec", 800, 600, Host.dispatch)
+    Abi.eui_init("everyui-spec", 800, 600)
     Option(new java.io.File(Host.assets, "fonts").listFiles()).getOrElse(Array.empty[java.io.File])
-      .filter(_.getName.endsWith(".ttf")).foreach(f => Abi.eui_load_font(toCString(f.getAbsolutePath)))
+      .filter(_.getName.endsWith(".ttf")).foreach(f => Abi.eui_load_font(f.getAbsolutePath))
     rootNode = Nodes.root()
     ()
   }
