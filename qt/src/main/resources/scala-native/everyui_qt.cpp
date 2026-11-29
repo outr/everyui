@@ -280,7 +280,9 @@ QSizeF layOut(const Node &n, QTextLayout &layout, double width) {
     line.setLineWidth(width > 0 ? width : 1e6);
     double natural = n.runs.empty() ? fm.ascent() + fm.descent() : line.ascent() + line.descent();
     double lh = n.lineHeight > 0 ? Z(n.lineHeight) : natural;
-    line.setPosition(QPointF(0, y + (lh - natural) / 2));
+    // the baseline where the program puts it in the line (the face's own, as every backend places a line: Face), else
+    // the line's own height centred in it
+    line.setPosition(QPointF(0, n.baseline > 0 ? y + Z(n.baseline) - line.ascent() : y + (lh - natural) / 2));
     y += lh;
     widest = std::max(widest, line.naturalTextWidth());
   }
@@ -366,7 +368,7 @@ protected:
     }
     if (n->clip && n->radius > 0) {   // what it holds cut to its rounded corners, smoothly
       QPainterPath round;
-      round.addRoundedRect(QRectF(offset + QPoint(n->sx, n->sy), QSizeF(n->own.size())), Z(n->radius), Z(n->radius));
+      round.addRoundedRect(QRectF(QPointF(offset) + n->ownF.topLeft(), n->ownF.size()), Z(n->radius), Z(n->radius));
       p->setRenderHint(QPainter::Antialiasing);
       p->setClipPath(round, Qt::IntersectClip);
     }
@@ -418,7 +420,7 @@ protected:
     for (uint64_t cid : n->children) {
       Node *c = node(cid);
       if (!c || !shown(*c)) continue;
-      QRectF at(c->widget->pos() + QPoint(c->sx, c->sy), c->own.size());   // its own box, not what spills from it
+      QRectF at(QPointF(c->widget->pos()) + c->ownF.topLeft(), c->ownF.size());   // its own box, not what spills from it
       if (c->shadow.on) paintShadow(p, *c, at);
       if (c->ring.isValid()) {   // the focus ring, round the child's own shape, just outside it
         p.setPen(QPen(c->ring, 2.0));
@@ -427,7 +429,7 @@ protected:
         p.drawRoundedRect(at.adjusted(-1.5, -1.5, 1.5, 1.5), r, r);
       }
     }
-    QRectF r = idOf(this) == root ? QRectF(rect()) : QRectF(n->sx, n->sy, n->own.width(), n->own.height());
+    QRectF r = idOf(this) == root ? QRectF(rect()) : n->ownF;
     if (n->gradient.kind || (n->background.isValid() && n->background.alpha() > 0)) {
       QBrush fill = n->gradient.kind ? brushOf(n->gradient, r) : QBrush(n->background);
       p.setPen(Qt::NoPen);
@@ -459,7 +461,7 @@ public:
   double laidAt = -2;
   bool stale = true;
 
-  double inner(const Node &n) { return width() - (n.textShadow.on ? Z(std::abs(n.textShadow.x) + 2 * n.textShadow.blur) : 0); }
+  double inner(const Node &n) { return std::ceil(n.ownF.width()) - (n.textShadow.on ? Z(std::abs(n.textShadow.x) + 2 * n.textShadow.blur) : 0); }
   // where a line starts across the node: aligned in its width, the alignment's ends swapped for words read leftwards
   double lineShift(const Node &n, const QTextLine &line) {
     double room = inner(n) - line.naturalTextWidth();
@@ -471,6 +473,7 @@ public:
   QString linkAt(QPointF at) {
     Node *n = node(idOf(this));
     if (!n || n->runs.empty()) return QString();
+    at -= n->ownF.topLeft();
     for (int i = 0; i < layout.lineCount(); i++) {
       QTextLine line = layout.lineAt(i);
       if (at.y() < line.y() || at.y() > line.y() + line.height()) continue;
@@ -493,6 +496,7 @@ protected:
       stale = false;
     }
     QPainter p(this);
+    p.translate(n->ownF.topLeft());   // the fraction of a pixel its place has past its widget's
     p.setOpacity(paintOpacity(*n));
     p.setRenderHint(QPainter::TextAntialiasing);
     p.setRenderHint(QPainter::Antialiasing);
@@ -560,7 +564,7 @@ protected:
   void paintEvent(QPaintEvent *) override {
     Node *n = node(idOf(this));
     if (!n || (n->pixmap.isNull() && n->svg.isEmpty())) return;
-    QSize want = size() * devicePixelRatioF();
+    QSize want = (n->ownF.size() * devicePixelRatioF()).toSize();   // its own box, its fraction drawn too
     if (scaled.size() != want) {   // drawn at its size once: an SVG from its document, sharp; a raster smoothly scaled
       if (!n->svg.isEmpty()) {
         QImage img(want, QImage::Format_ARGB32_Premultiplied);
@@ -577,10 +581,11 @@ protected:
     if (n->radius > 0) {
       p.setRenderHint(QPainter::Antialiasing);
       QPainterPath clip;
-      clip.addRoundedRect(QRectF(rect()), Z(n->radius), Z(n->radius));
+      clip.addRoundedRect(n->ownF, Z(n->radius), Z(n->radius));
       p.setClipPath(clip);
     }
-    p.drawPixmap(0, 0, scaled);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    p.drawPixmap(n->ownF.topLeft(), scaled);
   }
 };
 
@@ -685,8 +690,16 @@ void place(uint64_t id) {
       h += Z(std::abs(n->textShadow.y) + 2 * n->textShadow.blur);
     }
   }
-  n->own = QRect(int(std::round(Z(n->x + n->moveX))), int(std::round(Z(n->y + n->moveY))), int(std::ceil(std::max(w, 0.0))),
-                 int(std::ceil(std::max(h, 0.0))));
+  // its place in the window, fractional: its widget on the whole pixel at or before it, the fraction drawn by the painter
+  Node *p = node(n->parent);
+  double pax = p && n->parent != root ? p->ax : 0, pay = p && n->parent != root ? p->ay : 0;
+  double ax = pax + Z(n->x + n->moveX), ay = pay + Z(n->y + n->moveY);
+  double fx = ax - std::floor(ax), fy = ay - std::floor(ay);
+  n->own = QRect(int(std::floor(ax) - std::floor(pax)), int(std::floor(ay) - std::floor(pay)),
+                 int(std::ceil(std::max(w, 0.0) + fx)), int(std::ceil(std::max(h, 0.0) + fy)));
+  bool shifted = ax != n->ax || ay != n->ay;
+  n->ax = ax;
+  n->ay = ay;
   // what of its children spills out of a box that does not clip, its widget grown to hold: JavaFX draws a child past its
   // box, and a QWidget would cut it there (a slider's value over its thumb)
   QRect all(0, 0, n->own.width(), n->own.height());
@@ -695,11 +708,15 @@ void place(uint64_t id) {
       if (Node *c = node(cid); c && shown(*c)) all |= spilled(*c);
   int sx = -std::min(0, all.left()), sy = -std::min(0, all.top());
   QSize size(std::max(all.right() + 1, n->own.width()) + sx, std::max(all.bottom() + 1, n->own.height()) + sy);
-  Node *p = node(n->parent);
   QRect g(n->own.topLeft() - QPoint(sx, sy) + (p ? QPoint(p->sx, p->sy) : QPoint()), size);
   bool moved = sx != n->sx || sy != n->sy;
   n->sx = sx;
   n->sy = sy;
+  QRectF ownF(sx + fx, sy + fy, std::max(w, 0.0), std::max(h, 0.0));
+  if (ownF != n->ownF) {
+    n->ownF = ownF;
+    n->widget->update();
+  }
   if (n->widget->geometry() != g) {
     n->widget->setGeometry(g);
     if (p && (n->shadow.on || n->ring.isValid())) p->widget->update();
@@ -707,9 +724,8 @@ void place(uint64_t id) {
     if (p && n->parent != root && p->kind == EUI_BOX && !p->clip && (!QRect(0, 0, p->own.width(), p->own.height()).contains(spilled(*n)) || p->sx || p->sy || p->widget->size() != p->own.size()))
       place(n->parent);
   }
-  if (moved)
-    for (uint64_t cid : n->children)
-      if (Node *c = node(cid)) c->widget->move(c->own.topLeft() - QPoint(c->sx, c->sy) + QPoint(sx, sy));
+  if (moved || shifted)   // its children's places follow from its own
+    for (uint64_t cid : n->children) place(cid);
 }
 
 // where a node's widget reaches in its parent's box: its own box, and what spills out of it
@@ -1603,6 +1619,7 @@ void eui_set_f64(uint64_t id, int32_t prop, double v) {
     case EUI_WRAP_LIMIT: n->wrapLimit = v; place(id); break;
     case EUI_FONT_SIZE: if (n->size != v) { n->size = v; restyle(id); } break;
     case EUI_LINE_HEIGHT: if (n->lineHeight != v) { n->lineHeight = v; restyle(id); } break;
+    case EUI_BASELINE: if (n->baseline != v) { n->baseline = v; restyle(id); } break;
     case EUI_LETTER_SPACING: if (n->letterSpacing != v) { n->letterSpacing = v; restyle(id); } break;
     default: break;
   }

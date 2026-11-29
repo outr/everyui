@@ -26,6 +26,7 @@ object Ids {
   final val BorderWidth = 13
   final val WrapLimit = 14
   final val Darken = 15
+  final val Baseline = 16
 
   final val Visible = 20
   final val Clip = 21

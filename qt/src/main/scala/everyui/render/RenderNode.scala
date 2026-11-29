@@ -100,6 +100,7 @@ class RenderNode(val sg: Long, val kind: Int) {
   private def line(): Unit = if (text || field) {
     val face = if (fontFamily.isEmpty || wrapping) None else Some(Faces(fontFamily, fontWeight))
     f64(Ids.LineHeight, if (ownLineHeight > 0.0) ownLineHeight else face.filter(_ => fontSize > 0.0).map(_.lineHeight(fontSize)).getOrElse(0.0))
+    f64(Ids.Baseline, if (ownLineHeight > 0.0) 0.0 else face.filter(_ => fontSize > 0.0).map(_.baseline(fontSize)).getOrElse(0.0))
   }
 
   /** Always: a node here is measured where it is (only the web's are measured in batches). */

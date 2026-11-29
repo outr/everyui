@@ -60,7 +60,7 @@ struct Node {
   QString text, family, direction;
   std::vector<Run> runs;
   int weight = 400, tabSize = 8;
-  double size = 0, letterSpacing = 0, lineHeight = 0, wrapLimit = 0;
+  double size = 0, letterSpacing = 0, lineHeight = 0, wrapLimit = 0, baseline = 0;
   bool italic = false, wrap = false;
   QColor color = Qt::black;
   int align = 0;   // 0 start, 1 centre, 2 end
@@ -89,6 +89,10 @@ struct Node {
   // its children spills out of it (a box that does not clip: a QWidget cuts its children to itself)
   QRect own;
   int sx = 0, sy = 0;
+  // where its own box is drawn: its place in the window (pixels, fractional, as the program gave it) and its box inside
+  // its widget, which stands on whole pixels, so a fraction is drawn by the painter rather than lost
+  double ax = 0, ay = 0;
+  QRectF ownF;
 };
 
 extern QApplication *app;
