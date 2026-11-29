@@ -436,7 +436,8 @@ lazy val brotli4jVersion = "1.23.0"
 // Aars, RokuChannel, AppleApp) and the tasks that take what they need out of the published backends (everyuiCompiler,
 // everyuiEmitLibraries, everyuiRokuRuntime, everyuiFonts, …). Compiled with sbt 2's own Scala; the helpers in
 // src/main/scala are plain Scala (and brotli4j) an app's build can also compile from source (CONSUMING.md), the plugin in
-// src/plugin/scala needs sbt, Scala.js and ASM. This build compiles both into its own meta-build (project/plugins.sbt).
+// src/plugin/scala needs sbt, Scala.js, Scala Native and ASM. This build compiles both into its own meta-build
+// (project/plugins.sbt).
 lazy val sbtEveryui = (project in file("sbt-support"))
   .enablePlugins(SbtPlugin)
   .settings(published)
@@ -446,6 +447,9 @@ lazy val sbtEveryui = (project in file("sbt-support"))
     scalaVersion := "3.8.4",
     Compile / unmanagedSourceDirectories += baseDirectory.value / "src" / "plugin" / "scala",
     addSbtPlugin("org.scala-js" % "sbt-scalajs" % "1.22.0"),
+    // Scala Native for EveryUIQtPlugin, at this build's own (project/plugins.sbt): nothing of it is enabled but by a
+    // project that enables EveryUIQtPlugin
+    addSbtPlugin("org.scala-native" % "sbt-scala-native" % nativeVersion),
     // asm itself too: asm-tree names it, but a plugin's own dependencies are not always followed that far
     libraryDependencies ++= Seq("org.ow2.asm" % "asm" % "9.10.1", "org.ow2.asm" % "asm-tree" % "9.10.1"),
     // Brotli at its best for a web bundle (WebBundle.precompress) and its fonts (Woff2): Google's encoder, natively
@@ -599,31 +603,14 @@ lazy val desktop = (project in file("desktop"))
 /** The libraries' first releases with Scala Native artifacts (spice-client-curl; fabric-io), for this module alone. */
 lazy val qtSpiceVersion = "1.10.15"
 lazy val qtFabricVersion = "1.30.6"
-/** What the C++ is compiled and linked with: Qt's modules, by pkg-config's flags for them (none where pkg-config has no
-  * Qt, so the build still loads on a machine without it). */
-lazy val qtModules = Seq("Qt6Widgets", "Qt6DBus", "Qt6Multimedia", "Qt6Svg")
-def qtFlags(what: String, more: Seq[String] = Nil): Seq[String] = {
-  import scala.sys.process.*
-  scala.util.Try(Process(Seq("pkg-config", what) ++ qtModules ++ more).!!.trim.split("\\s+").toSeq.filter(_.nonEmpty)).getOrElse(Nil)
-}
 @transient val qtSmoke = taskKey[Unit]("Link the Qt backend's example and walk its demos headless, a screenshot of each in qt/out-smoke")
 
-/** The pkg-config packages the Qt backend links, checked before a link: an error naming each one missing. */
-def qtRequire(more: Seq[String]): Def.Initialize[Task[Unit]] = Def.task {
-  import scala.sys.process.*
-  val wanted = qtModules ++ more :+ "libcurl"
-  val missing = wanted.filterNot(m => scala.util.Try(Process(Seq("pkg-config", "--exists", m)).! == 0).getOrElse(false))
-  if (missing.nonEmpty) sys.error("The Qt backend links " + wanted.mkString(", ") + " through pkg-config, which finds no " +
-    missing.mkString(", ") + ": install their development packages (Qt 6 base, D-Bus, Multimedia, Svg" +
-    (if (more.nonEmpty) ", WebEngine" else "") + ", and libcurl)")
-}
-
-/** The Qt backend's sources, its C++ and what it links, for a project over it: the example (`qt`, whose own they are),
-  * or an app of this build's (the Monaco and terminal galleries); `web` adds Qt WebEngine for web guests in embeds
-  * (qt/web), which an app without embeds does not link. */
+/** The Qt backend's sources and its moc output, for a project over it: the example (`qt`, whose own they are), or an
+  * app of this build's (the Monaco and terminal galleries), which enables sbt-everyui's EveryUIQtPlugin as an app does:
+  * that compiles and links the C++ with Qt's flags and checks for Qt and libcurl before a link. `web` links Qt
+  * WebEngine for web guests in embeds (qt/web), which an app without embeds does not. */
 def qtNative(web: Boolean, own: Boolean): Seq[Setting[?]] = {
   val root = file("qt").getAbsoluteFile
-  val webModules = if (web) Seq("Qt6WebEngineWidgets") else Nil
   Seq(
     // the JavaFX desktop's tray on Linux, compiled here unchanged: its D-Bus client (over qt's own DBusSocket, a POSIX
     // socket), its StatusNotifierItem and DBusMenu
@@ -652,17 +639,8 @@ def qtNative(web: Boolean, own: Boolean): Seq[Setting[?]] = {
       }
       Seq(out)
     }.taskValue,
-    // a link (the app's, a spec's) needs the C++ libraries: said by name where pkg-config lacks one, before a compiler
-    // error would; compiling and publishing (NIR and the C++ as resources) need none of them
-    Compile / nativeLink := (Compile / nativeLink).dependsOn(qtRequire(webModules)).value,
-    Test / nativeLink := (Test / nativeLink).dependsOn(qtRequire(webModules)).value,
-    nativeConfig ~= { c =>
-      val embedded = if (web) c.withEmbedResources(true).withResourceIncludePatterns(Seq("**")) else c
-      embedded.withCompileOptions(c.compileOptions ++ qtFlags("--cflags", webModules))
-        .withCppOptions(c.cppOptions ++ Seq("-std=c++20", "-fPIC"))
-        .withLinkingOptions(c.linkingOptions ++ qtFlags("--libs", webModules) :+ "-lstdc++")
-        .withBaseName("everyui-qt")
-    }
+    everyuiQtWeb := web,
+    nativeConfig ~= (_.withBaseName("everyui-qt"))
   ) ++ (if (own) Nil else Seq(
     Compile / unmanagedSourceDirectories ++= Seq(sharedSources, networkSources, networkBackend("qt"),
       networkBackend("files"), networkBackend("spice"), networkBackend("fabric"), root / "src" / "main" / "scala"),
@@ -674,7 +652,7 @@ def qtNative(web: Boolean, own: Boolean): Seq[Setting[?]] = {
 }
 
 lazy val qt = (project in file("qt"))
-  .enablePlugins(ScalaNativePlugin)
+  .enablePlugins(ScalaNativePlugin, EveryUIQtPlugin)
   .settings(
     name := "everyui-qt-example",   // the example app over the backend
     publish / skip := true,
@@ -1429,7 +1407,7 @@ lazy val terminalAndroidPublished = (project in file("published/terminal-android
 // --- the Monaco gallery and the terminal demo on the Qt backend: their guests in Qt WebEngine (qt/web) -----------------
 //   sbt monacoQt/nativeLink terminalQt/nativeLink     (run under xvfb-run; `--shot=out.png` saves a frame)
 lazy val monacoQt = (project in file("monaco/qt"))
-  .enablePlugins(ScalaNativePlugin)
+  .enablePlugins(ScalaNativePlugin, EveryUIQtPlugin)
   .settings(
     name := "everyui-monaco-qt-gallery",
     publish / skip := true,
@@ -1441,7 +1419,7 @@ lazy val monacoQt = (project in file("monaco/qt"))
   .settings(qtNative(web = true, own = false))
 
 lazy val terminalQt = (project in file("terminal/qt"))
-  .enablePlugins(ScalaNativePlugin)
+  .enablePlugins(ScalaNativePlugin, EveryUIQtPlugin)
   .settings(
     name := "everyui-terminal-qt-demo",
     publish / skip := true,
@@ -1455,7 +1433,7 @@ lazy val terminalQt = (project in file("terminal/qt"))
 // --- qt, published: everyui-qt (the backend, with its C++ as resources, which an app's Scala Native link compiles) and
 // everyui-qt-web (web guests in embeds, over Qt WebEngine). Publishing packages their NIR and C++; nothing is linked.
 lazy val qtPublished = (project in file("published/qt"))
-  .enablePlugins(ScalaNativePlugin)
+  .enablePlugins(ScalaNativePlugin, EveryUIQtPlugin)
   .settings(published)
   .settings(qtNative(web = false, own = false))
   .settings(

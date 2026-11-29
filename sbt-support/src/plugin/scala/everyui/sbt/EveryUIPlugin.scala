@@ -141,7 +141,7 @@ object EveryUIPlugin extends AutoPlugin {
     everyuiVersion := published.getOrElse((ThisBuild / version).value),
     everyuiAppFonts := Nil,
     everyuiFonts := Def.uncached {
-      val fonts = unpack(jar(classpath.value, "everyui-desktop", "everyui-android", "everyui-roku", "everyui-tvos", "everyui-web"),
+      val fonts = unpack(jar(classpath.value, "everyui-desktop", "everyui-qt", "everyui-android", "everyui-roku", "everyui-tvos", "everyui-web"),
         "everyui/fonts", target.value / "everyui-fonts")
       ModuleFiles.appFonts(everyuiAppFonts.value, fonts)
       fonts

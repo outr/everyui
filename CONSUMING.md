@@ -6318,7 +6318,76 @@ its C++ as resources an app's Scala Native link compiles), with `everyui-qt-web`
 app over it. Its launcher is `everyui.qt.QtDesktop.launch(args, title, icon)(run)`, as the JavaFX desktop's is
 `Desktop.launch`.
 
-It needs Qt 6 (Widgets, D-Bus, Multimedia, Svg) and libcurl, found by `pkg-config`:
+An app builds it with sbt-everyui's `EveryUIQtPlugin`, which a Scala Native project enables (it is never on by
+itself, so the app's other projects are as they were). The plugin brings Scala Native's own sbt plugin with it (at the
+release EveryUI builds with, 0.5.13; an app that names `sbt-scala-native` itself gets the newer of the two):
+
+```scala
+// project/plugins.sbt
+addSbtPlugin("com.outr" % "sbt-everyui" % "0.1.63")
+
+// build.sbt
+lazy val linux = project.in(file("linux"))
+  .enablePlugins(ScalaNativePlugin, EveryUIQtPlugin)
+  .settings(
+    scalaVersion := "3.10.0",
+    libraryDependencies += "com.outr" %% "everyui-qt" % everyuiVersion.value,
+    // "com.outr" %% "everyui-qt-web" % everyuiVersion.value as well for embeds (Monaco, the terminal, web pages)
+    Compile / mainClass := Some("myapp.Main"),   // calls everyui.qt.QtDesktop.launch
+    // EveryUI's fonts where the launch reads them: assets/fonts under the working directory (or --assets=dir)
+    Compile / nativeLink := (Compile / nativeLink).dependsOn(Def.task {
+      IO.copyDirectory(everyuiFonts.value, baseDirectory.value / "assets" / "fonts")
+    }).value
+  )
+```
+
+```scala
+object Main {
+  def main(args: Array[String]): Unit = everyui.qt.QtDesktop.launch(args, "My App", "images/icon.png")(() => App.run(Home))
+}
+```
+
+`sbt linux/nativeLink` writes the binary (`target/out/native0.5/scala-3.10.0/linux/linux`; `nativeConfig ~=
+(_.withBaseName("myapp"))` names it). The plugin sets what the link needs: pkg-config's flags for Qt 6 (Widgets,
+D-Bus, Multimedia, Svg) and libcurl, the C++ layer's options (`-std=c++20 -fPIC`) and `-lstdc++`. The backend's C++
+comes in everyui-qt's jar, Qt's moc output with it, so the build runs no moc. Before a link, `everyuiQtCheck` asks
+pkg-config for each package and fails naming those it does not find ("The Qt backend links Qt6Widgets, … through
+pkg-config, which finds no Qt6Svg, libcurl: install their development packages …"), rather than a compiler error
+naming a header; compiling and publishing need none of them. `everyuiQtWeb`, true where everyui-qt-web is among
+`libraryDependencies`, adds Qt WebEngine to the link and embeds the classpath's resources in the binary (the embeds'
+pages and scripts).
+
+| Key | What it is |
+|---|---|
+| `everyuiQtWeb` | link Qt WebEngine for embeds, and embed the classpath's resources: true where everyui-qt-web is a dependency |
+| `everyuiQtCheck` | that pkg-config finds every package the link needs, run before each link; it names those it does not |
+| `QtPackages` | the packages by their pkg-config names, and their flags (`QtPackages.flags("--libs", web)`), for a build's own tasks |
+
+The machine that builds needs clang (Scala Native's), pkg-config, and the development packages:
+
+| | Qt 6 base (Widgets, D-Bus) | Multimedia | Svg | WebEngine (with everyui-qt-web) | libcurl |
+|---|---|---|---|---|---|
+| Arch | `qt6-base` | `qt6-multimedia` | `qt6-svg` | `qt6-webengine` | `curl` |
+| Debian, Ubuntu | `qt6-base-dev` | `qt6-multimedia-dev` | `qt6-svg-dev` | `qt6-webengine-dev` | `libcurl4-openssl-dev` |
+| Fedora | `qt6-qtbase-devel` | `qt6-qtmultimedia-devel` | `qt6-qtsvg-devel` | `qt6-qtwebengine-devel` | `libcurl-devel` |
+
+**Shipping.** The binary is the whole app: no JVM, the Scala of the app, EveryUI and its libraries compiled in, with
+Qt and libcurl linked dynamically from the system. A user's machine needs their runtime libraries (Arch the same
+packages; Debian and Ubuntu `libqt6widgets6`, `libqt6dbus6`, `libqt6multimedia6`, `libqt6svg6`,
+`libqt6webenginewidgets6` and `libcurl4`; Fedora `qt6-qtbase`, `qt6-qtmultimedia`, `qt6-qtsvg`, `qt6-qtwebengine`
+and `libcurl`), which a distribution's package names as its dependencies, and the app's `assets/` (its fonts and
+pictures) beside it. Qt is used under the LGPL (v3): linked dynamically, the person can put another build of Qt
+under the app, as the LGPL asks, and the app's own code stays the app's. An AppImage or a Flatpak that carries Qt's
+shared libraries with the app keeps them as separate `.so` files (never linked statically) and carries Qt's licence
+and where its source is.
+
+**Memory.** Scala Native's garbage collector (Immix) lets its heap grow toward the machine's memory, as a JVM's does,
+collecting when it must rather than early. An app that wants a ceiling sets one where it is launched, in its
+`.desktop` file's `Exec` or a wrapper script: `GC_MAXIMUM_HEAP_SIZE=256m myapp` (and `GC_INITIAL_HEAP_SIZE` for the
+start). Scrolling the rich list demo's 5000 rows adds about 108 MB with no ceiling, and 6 MB under 32 MB, running as
+well (DESIGN.md).
+
+In EveryUI's own build, whose `qt` projects enable the same plugin:
 
 ```
 sbt qt/nativeLink                    the example app as a native binary
@@ -6332,8 +6401,8 @@ The launch takes the desktop's options (`--size=`, `--freeze=`, `--screenshot=`,
 shot:out.png;quit`. Settings are a file under `XDG_CONFIG_HOME/<app>`, and the store and downloads under
 `XDG_DATA_HOME/<app>`.
 
-Embeds (everyui-monaco, everyui-terminal) need the optional `qt/web`, over Qt WebEngine: `sbt monacoQt/nativeLink` and
-`terminalQt/nativeLink` build the gallery and the demo with it.
+Embeds (everyui-monaco, everyui-terminal) need the optional `qt/web` (everyui-qt-web), over Qt WebEngine: `sbt
+monacoQt/nativeLink` and `terminalQt/nativeLink` build the gallery and the demo with it.
 
 ### Android
 
