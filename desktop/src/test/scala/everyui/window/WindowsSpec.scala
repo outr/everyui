@@ -26,10 +26,10 @@ class WindowsSpec extends AnyWordSpec with Matchers {
     "-Djava.util.prefs.userRoot=/data/storage/everyui-scratch/tray/windows-prefs", "-cp", classpath,
     "everyui.desktop.DesktopApp")
 
-  private def run(bus: Boolean): Unit = {
+  private def run(bus: Boolean, headless: Boolean = false): Unit = {
     val h = new WindowsHarness(jvm, new File(".").getAbsoluteFile, bus)
     var failed: List[String] = Nil
-    try h.scenario(60.0) { (what, held) => if (!held) failed = failed :+ what }
+    try (if (headless) h.headless(60.0) else h.scenario(60.0)) { (what, held) => if (!held) failed = failed :+ what }
     finally {
       val clean = h.stop()
       if (!clean) failed = failed :+ "every process stopped"
@@ -67,5 +67,7 @@ class WindowsSpec extends AnyWordSpec with Matchers {
   "The example's windows" should {
     "elect a primary on the session bus, which alone shows the tray, and hand it on as it ends" in run(bus = true)
     "elect one by the lock file and the socket where there is no bus" in run(bus = false)
+    "show nothing of a headless primary as a launch is handed to it, on the bus" in run(bus = true, headless = true)
+    "and by the lock file" in run(bus = false, headless = true)
   }
 }

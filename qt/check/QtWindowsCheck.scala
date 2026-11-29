@@ -6,20 +6,23 @@ import everyui.window.WindowsHarness
 
 import java.io.File
 
-/** The Qt build's windows (`--demo=windows`), the same run as the JavaFX desktop's WindowsSpec: on a bus of the
+/** The Qt build's windows (`--demo=windows`), the same runs as the JavaFX desktop's WindowsSpec: on a bus of the
   * check's own (a fake panel's watcher, the tray read and its New window chosen), then on none (the lock file and the
-  * socket), under Qt's offscreen platform. Nothing reaches the person's bus, panel or display. Exits 1 on a failure. */
+  * socket), under Qt's offscreen platform; and a headless primary (a tray's) launched again, which shows nothing of
+  * its own. Nothing reaches the person's bus, panel or display. Exits 1 on a failure. */
 object QtWindowsCheck {
   def main(args: Array[String]): Unit = {
     val binary = new File(args(0)).getAbsolutePath
     var failed = 0
-    List(true, false).foreach { bus =>
-      println((if (bus) "on a session bus" else "with no bus: the lock file and the socket") + ":")
+    for (headless <- List(false, true); bus <- List(true, false)) {
+      println((if (headless) "a headless primary, " else "") +
+        (if (bus) "on a session bus" else "with no bus: the lock file and the socket") + ":")
       val h = new WindowsHarness(List(binary), new File(".").getAbsoluteFile, bus)
-      try h.scenario(20.0) { (what, held) =>
+      def told(what: String, held: Boolean): Unit = {
         println((if (held) "  ok     " else "  FAILED ") + what)
         if (!held) failed += 1
       }
+      try if (headless) h.headless(20.0)(told) else h.scenario(20.0)(told)
       finally {
         val log = h.logged
         val clean = h.stop()

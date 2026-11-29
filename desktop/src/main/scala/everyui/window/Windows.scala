@@ -30,9 +30,11 @@ object Windows {
   /** The launch's own arguments, which a window it opens is launched with too, less the launcher's. */
   @volatile private[everyui] var args: Seq[String] = Nil
 
-  /** How a backend starts a window at a path ("" the app's own start), and brings its own forward. */
+  /** How a backend starts a window at a path ("" the app's own start), brings its own forward, and says whether its
+    * own is shown (a tray's, or one launched with `--headless=1`, never is until the app shows it). */
   @volatile private[everyui] var open: String => Boolean = _ => false
   @volatile private[everyui] var raise: () => Unit = () => ()
+  @volatile private[everyui] var shown: () => Boolean = () => false
 
   /** The id an app's title makes where it gives none: "Voidcraft Client" is `voidcraft-client`. */
   def idOf(title: String): String = {
@@ -137,13 +139,19 @@ object Windows {
     }
 
   /** What another launch asks of the primary, on the app's thread: a new window (at `path`, "" the app's own start),
-    * or its own brought forward. Whether it was done. */
-  private[window] def asked(what: String, path: String): Boolean = what match {
-    case "raise" =>
-      raise()
-      true
-    case "open" => (path.isEmpty || valid(path)) && open(path)
-    case _ => false
+    * or its own brought forward, where it is shown: a tray's window, never shown, stays hidden, and nothing is raised
+    * (a new window opens apart, and shows nothing of the primary's). Whether it was done. */
+  private[window] def asked(what: String, path: String): Boolean = {
+    val showing = shown()
+    val done = what match {
+      case "raise" =>
+        if (showing) raise()
+        true
+      case "open" => (path.isEmpty || valid(path)) && open(path)
+      case _ => false
+    }
+    everyui.scribe.info("[windows] asked to " + what + ", shown " + showing + " before and " + shown() + " after")
+    done
   }
 
   /** This launch is not the primary, as it begins. */

@@ -1847,10 +1847,13 @@ it is.
   from a secondary are dropped: the primary runs the same app against the same server, and showing them in every
   window would show each one N times.
 - **A second launch** does what the app chose: open a new window (the default), raise the first, go on as a window of
-  its own, or `Independent`, where there is no primary at all. A check's run (`--freeze=`, `--screenshot=`, `--walk=`)
-  is always independent, so the build's checks, which launch the example side by side on the person's own session bus,
-  never hand themselves to one another. For the same reason the example launches every demo but `windows` as
-  `Independent`.
+  its own, or `Independent`, where there is no primary at all. Raising brings forward only a window already shown:
+  a tray's primary, its window never shown (`--headless=1`), shows nothing as a launch is handed to it, where it once
+  showed its blank window over the screen (`Windows.shown`, each backend's; WindowsSpec and QtWindowsCheck check a
+  headless primary raised and asked for a window, its own staying hidden both times).
+  A check's run (`--freeze=`, `--screenshot=`, `--walk=`) is always independent, so the build's checks, which launch
+  the example side by side on the person's own session bus, never hand themselves to one another. For the same reason
+  the example launches every demo but `windows` as `Independent`.
 - **Identity.** On Qt `setDesktopFileName(id)` gives Wayland's app_id, and the program's name (argv[0]) and
   application name give X11's WM_CLASS. The application display name is the title, so window titles read as before.
   On JavaFX the id is Glass's application name (its WM_CLASS), set by reflection through `com.sun.glass.ui`, so it

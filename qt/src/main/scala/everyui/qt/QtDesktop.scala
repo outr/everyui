@@ -65,6 +65,7 @@ object QtDesktop {
     // the app's other windows: one opened beside this, this brought forward, and what they ask of it from now on
     Windows.open = opened
     Windows.raise = () => Abi.eui_window(0, 0, 2)
+    Windows.shown = () => geometry._5
     Windows.ready(Platform.later)
 
     // its focus, which another window in front of it takes; minimised is away, and restored is back (Presence)

@@ -6440,8 +6440,10 @@ tray.menu := List(MenuItem("New window", () => Platform.openWindow("/")), …)
 - **A second launch** (from the menu or the taskbar, with no `--path=` and no `--new-window`) does what `relaunch` says:
   - `NewWindow` (the default): the primary opens a new window at the app's own start, and this launch ends before it
     shows anything. The app keeps one tray icon.
-  - `Raise`: the primary's window is brought forward, or shown where the app runs in the tray alone, and this launch
-    ends. Use it for an app with one window.
+  - `Raise`: the primary's window is brought forward where it is shown, and this launch ends. Use it for an app with
+    one window. A window never shown (a tray app's, or one launched with `--headless=1`) stays hidden: the launch
+    shows and raises nothing (the app may show its window itself, from its tray menu). With `NewWindow` such a primary
+    opens the new window as a process apart, and its own stays hidden.
   - `Separate`: this launch goes on as a window of its own. The first window is still the primary.
   - `Independent`: no primary is chosen. Every launch is an app by itself with its own tray icon, as before. A launch
     with `--freeze=`, `--screenshot=` or `--walk=` (a check's run) is always independent, and remembers nothing.

@@ -6,8 +6,8 @@ package everyui.window
 enum Relaunch {
   /** The running app (its primary) opens a new window, and this launch ends: one tray icon, as many windows as wanted. */
   case NewWindow
-  /** The running app's first window is brought forward (shown, where the app runs in the tray alone), and this launch
-    * ends: an app of one window. */
+  /** The running app's first window is brought forward where it is shown, and this launch ends: an app of one window.
+    * A window never shown (a tray's, or one launched with `--headless=1`) stays hidden: nothing is shown or raised. */
   case Raise
   /** This launch goes on as a window of its own beside the others. The first of them is still the primary. */
   case Separate

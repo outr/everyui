@@ -156,6 +156,34 @@ class WindowsHarness(launch: List[String], root: File, bus: Boolean) {
     }
   }
 
+  private val Asked = """.*\[windows\] asked to (\S+), shown (true|false) before and (true|false) after.*""".r
+
+  /** What the primary was asked by the launches handed to it, and whether its own window was shown before and after. */
+  def asked: List[(String, Boolean, Boolean)] =
+    if (!log.isFile) Nil
+    else Files.readAllLines(log.toPath).asScala.toList.collect { case Asked(what, before, after) =>
+      (what, before == "true", after == "true") }
+
+  /** A tray's primary, its window never shown (`--headless=1`), launched again: a launch handed over to raise it
+    * (`Relaunch.Raise`) shows nothing, neither the primary's hidden window nor one of its own; a plain one
+    * (`Relaunch.NewWindow`) opens a window apart, and the primary's stays hidden. */
+  def headless(seconds: Double)(check: (String, Boolean) => Unit): Unit = {
+    val a = start("--headless=1", "--relaunch=raise")
+    check("a headless launch is the primary", await(seconds)(_.pid == a.pid).exists(_.primary))
+    val b = start("--relaunch=raise")
+    val raised = b.waitFor(seconds.toLong, java.util.concurrent.TimeUnit.SECONDS) && b.exitValue == 0 &&
+      until(seconds)(asked.exists(_._1 == "raise"))
+    Thread.sleep(1500L)
+    check("a launch handed over to raise a headless primary ends, and nothing is shown", raised &&
+      asked.filter(_._1 == "raise") == List(("raise", false, false)) && said.forall(_.pid == a.pid))
+    val c = start()
+    val opened = c.waitFor(seconds.toLong, java.util.concurrent.TimeUnit.SECONDS) && c.exitValue == 0
+    val d = await(seconds)(s => s.pid != a.pid && s.pid != c.pid)
+    check("a plain launch opens a window apart, and the headless primary's stays hidden", opened &&
+      d.exists(w => !w.primary && commandLine(w.pid).contains("--new-window")) &&
+      until(seconds)(asked.exists(_._1 == "open")) && asked.filter(_._1 == "open") == List(("open", false, false)))
+  }
+
   /** What the app logged, for a failure's report. */
   def logged: String = if (log.isFile) new String(Files.readAllBytes(log.toPath), "UTF-8") else ""
 

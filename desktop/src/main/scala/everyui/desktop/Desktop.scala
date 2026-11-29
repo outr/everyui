@@ -97,9 +97,9 @@ object Desktop {
       Windows.open = path => Desktop.opened(stage, path)
       Windows.raise = () => {
         stage.setIconified(false)
-        stage.show()
         stage.toFront()
       }
+      Windows.shown = () => stage.isShowing
       Windows.ready(f => javafx.application.Platform.runLater(() => f()))
       // in the background, its window never shown, and going on with none shown
       if (arg("headless").contains("1")) javafx.application.Platform.setImplicitExit(false) else stage.show()
