@@ -32,7 +32,8 @@ public:
   QImage frame;
   QString source, cues, failure, wantAudio, wantText;
   double start = 0;
-  bool cover = false, wanted = false, ready = false;
+  bool cover = false, ready = false;
+  bool wanted = true;   // playing once it can, as every backend's player is until told otherwise
 
   EuiPlayer(uint64_t id, bool video) : id(id) {
     player = new QMediaPlayer(this);
