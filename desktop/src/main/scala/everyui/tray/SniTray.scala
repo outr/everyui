@@ -7,7 +7,7 @@ import everyui.menu.MenuItem
   * (`TrayMenu`), which KDE, COSMIC, XFCE and others draw, GNOME with its AppIndicator extension. Registered with the
   * panel's watcher, and again each time a new one starts (the panel restarted). */
 private[tray] class SniTray(bus: DBusConnection, name: String, icon: TrayIcon, appTitle: String) extends TrayHost {
-  private val menuServed = new TrayMenu(bus, everyui.render.Host.rtl)
+  private val menuServed = new TrayMenu(bus, everyui.i18n.Direction.rtl())
   private var shown: TrayImage = icon.icon()
   private var badge: Option[Color] = None
   private var title: String = icon.title()

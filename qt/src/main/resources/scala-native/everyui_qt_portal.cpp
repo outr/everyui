@@ -238,34 +238,3 @@ void eui_keep_awake(int32_t on) {
 }
 
 }  // extern "C"
-
-// ---- notifications: the desktop's notification server (org.freedesktop.Notifications), each with its buttons ------
-
-void eui::NoticeListener::invoked(uint id, const QString &key) { emitEvent(0, EUI_NOTICE, double(id), 0, &key); }
-void eui::NoticeListener::closed(uint id, uint) { emitEvent(0, EUI_NOTICE, double(id), 1); }
-
-extern "C" {
-
-// a notification, `title` over `body`, its buttons "key\tlabel" a line each ("default" its own click): its number, 0
-// where none was shown. EUI_NOTICE as a button is chosen (a its number, text the key) and as it closes (b 1).
-uint32_t eui_notify(const char *app, const char *title, const char *body, const char *actions) {
-  static NoticeListener *listener = nullptr;
-  const char *Service = "org.freedesktop.Notifications";
-  QDBusConnection bus = QDBusConnection::sessionBus();
-  if (!listener) {
-    listener = new NoticeListener;
-    bus.connect(Service, "/org/freedesktop/Notifications", Service, "ActionInvoked", listener, SLOT(invoked(uint,QString)));
-    bus.connect(Service, "/org/freedesktop/Notifications", Service, "NotificationClosed", listener, SLOT(closed(uint,uint)));
-  }
-  QStringList pairs;
-  for (const QString &line : QString::fromUtf8(actions).split('\n', Qt::SkipEmptyParts)) {
-    pairs << line.section('\t', 0, 0) << line.section('\t', 1);
-  }
-  QDBusMessage m = QDBusMessage::createMethodCall(Service, "/org/freedesktop/Notifications", Service, "Notify");
-  m << QString::fromUtf8(app) << uint(0) << QString() << QString::fromUtf8(title) << QString::fromUtf8(body) << pairs
-    << QVariantMap() << int(-1);
-  QDBusMessage reply = bus.call(m, QDBus::Block, 3000);
-  return reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty() ? reply.arguments().first().toUInt() : 0;
-}
-
-}  // extern "C"

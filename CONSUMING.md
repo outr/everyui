@@ -2128,8 +2128,7 @@ java --enable-native-access=ALL-UNNAMED -cp <everyui-desktop, its dependencies a
 Built as a native image and run so, it is the check that an image opens a window; run under the agent, it records what
 a window reaches on that platform.
 
-The Qt backend (`qt`) has the same `everyui.tray`, over QSystemTrayIcon and the desktop's notification server; there
-`attention` shows nothing of its own, Qt's tray having no such state.
+The Qt backend (`everyui-qt`) has the same `everyui.tray`: the same Linux code, over a socket of its own.
 
 ### SplitButton (`everyui.menu`)
 

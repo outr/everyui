@@ -1752,15 +1752,15 @@ node chain; a box that lets the pointer through, or through between its children
 release, settings) and shared specs of plain Scala on Scala Native; `qt/qtSmoke` walks twenty demos headless. The
 frozen AnimationExample frame (`--freeze=0.434`) differs from JavaFX's in 0.43 % of its pixels (10 % fuzz).
 
-The tray (`everyui.tray`, the same calls as the JavaFX desktop's) is QSystemTrayIcon: a StatusNotifierItem with its
-menu over dbusmenu (submenus, ticks followed as they change, words and ticks changed in place while it is open), its
-pictures from the icon's pixels at every size, and a left click the app's (`activated`, its popover in a frameless
-window of its own, `eui_popup`). With an icon shown, closing the window leaves the app running. Notifications go to
-the desktop's server over QtDBus, each button heard back (a second moc'd class). Checked on a D-Bus of its own with a
-fake panel and notification server: the item registered, its properties, its menu's layout, an entry chosen and the
-notification it sent (`qt/check/QtTrayCheck.scala`, over the JavaFX desktop's D-Bus client). Qt's tray has no
-NeedsAttention, so `TrayIcon.attention` shows nothing of its own yet. A wheel's notch glides over six frames (40 % at
-once); a touchpad's pixels go as they come.
+The tray (`everyui.tray`, the same calls as the JavaFX desktop's) is the JavaFX desktop's own Linux tray, compiled
+here unchanged: its D-Bus client over a POSIX socket of qt's own (`DBusSocket`, the JVM's SocketChannel behind the same
+seam on the desktop), its StatusNotifierItem (`SniTray`, with NeedsAttention for `attention`) and its DBusMenu, and a
+left click the app's (`activated`, its popover in a frameless window of its own, `eui_popup`). With an icon shown,
+closing the window leaves the app running. Notifications go to the desktop's server over the same client, each button
+heard back. Checked on a D-Bus of its own with a fake panel and notification server (`qt/check/QtTrayCheck.scala`,
+over the JavaFX desktop's D-Bus client): the item registered, its properties, its menu's layout, Notify chosen and the
+notification it sent, Stop chosen and the item's Status NeedsAttention, and a click. A wheel's notch glides over six
+frames (40 % at once); a touchpad's pixels go as they come.
 
 Embeds (`everyui.component.Embed`: everyui-monaco, everyui-terminal) run their web guests in Qt WebEngine, in the
 optional `qt/web` (`qtNative(web = true)`), which only an app with embeds links, as the JavaFX desktop keeps javafx-web

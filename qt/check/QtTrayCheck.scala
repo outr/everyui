@@ -77,9 +77,17 @@ object QtTrayCheck {
           p.ask(dest, menu, "com.canonical.dbusmenu", "Event", "isvu", List(id, "clicked", DBusVariant("s", ""), 0))
           println("notified: " + until(!notified.isEmpty) + " " + notified)
         }
+        // Stop chosen: the demo asks to be looked at (TrayIcon.attention), its Status NeedsAttention
+        entries.find(_._2 == "Stop").foreach { case (id, _) =>
+          p.ask(dest, menu, "com.canonical.dbusmenu", "Event", "isvu", List(id, "clicked", DBusVariant("s", ""), 0))
+          println("attention: " + until(get("Status").exists(_.toString.contains("NeedsAttention"))) + " " + get("Status"))
+        }
+        // a click on the icon, as the panel sends it
+        p.ask(dest, obj, "org.kde.StatusNotifierItem", "Activate", "ii", List(100, 100))
+        println("activated")
       }
     } finally {
-      app.destroy(); app.waitFor()
+      app.descendants().forEach(_.destroy()); app.destroy(); app.waitFor()
       daemon.destroy(); daemon.waitFor()
       new File(path).delete()
       println("--- app log ---"); scala.io.Source.fromFile(log).getLines().take(30).foreach(println)

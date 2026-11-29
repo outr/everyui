@@ -117,7 +117,6 @@ object Ids {
   final val WindowFocus = 33
   final val Close = 34
   final val FirstPaint = 35
-  final val Tray = 36
   final val Dialog = 37
   final val Presence = 38
   final val Scheme = 39
@@ -129,7 +128,6 @@ object Ids {
   final val Drop = 45
   final val Sound = 46
   final val Popup = 47
-  final val Notice = 48
   final val WebMessage = 49
   final val WebFocus = 50
   final val WebRequest = 51

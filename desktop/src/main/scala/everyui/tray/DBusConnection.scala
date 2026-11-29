@@ -1,8 +1,6 @@
 package everyui.tray
 
-import java.net.{StandardProtocolFamily, UnixDomainSocketAddress}
 import java.nio.ByteBuffer
-import java.nio.channels.SocketChannel
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -12,7 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger
   * Hello to. Messages are read on a thread of its own and handed to `deliver` (the JavaFX thread, for an app), where
   * a method call to an `serve`d path is answered, a reply goes to the call that asked for it, and a signal to each
   * `onSignal`. Writes are one at a time from any thread. */
-class DBusConnection private (channel: SocketChannel, deliver: (() => Unit) => Unit) {
+class DBusConnection private (channel: DBusSocket, deliver: (() => Unit) => Unit) {
   private val serials = new AtomicInteger(0)
   private val replies = new ConcurrentHashMap[Int, DBusMessage => Unit]()
   // replies heard on the reading thread itself, by a caller waiting for them (`ask`)
@@ -152,8 +150,7 @@ object DBusConnection {
   /** The bus at the Unix socket `path`. */
   def open(path: String, deliver: (() => Unit) => Unit): Option[DBusConnection] =
     try {
-      val channel = SocketChannel.open(StandardProtocolFamily.UNIX)
-      channel.connect(UnixDomainSocketAddress.of(path))
+      val channel = DBusSocket.open(path)
       if (!authenticate(channel)) {
         channel.close()
         None
@@ -187,7 +184,7 @@ object DBusConnection {
     } catch { case _: Exception => None }
 
   // EXTERNAL: the bus knows who is on the other end of a Unix socket, and takes their id as said
-  private def authenticate(channel: SocketChannel): Boolean = uid.exists { id =>
+  private def authenticate(channel: DBusSocket): Boolean = uid.exists { id =>
     val hex = id.getBytes(StandardCharsets.US_ASCII).map(b => "%02x".format(b)).mkString
     write(channel, "\u0000AUTH EXTERNAL " + hex + "\r\n")
     val answer = line(channel)
@@ -197,12 +194,12 @@ object DBusConnection {
     }
   }
 
-  private def write(channel: SocketChannel, s: String): Unit = {
+  private def write(channel: DBusSocket, s: String): Unit = {
     val b = ByteBuffer.wrap(s.getBytes(StandardCharsets.US_ASCII))
     while (b.hasRemaining) channel.write(b)
   }
 
-  private def line(channel: SocketChannel): String = {
+  private def line(channel: DBusSocket): String = {
     val sb = new StringBuilder
     val one = ByteBuffer.allocate(1)
     var done = false

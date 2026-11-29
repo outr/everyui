@@ -40,7 +40,6 @@
 #include <QStyle>
 #include <QStyleHints>
 #include <QSvgRenderer>
-#include <QSystemTrayIcon>
 #include <QTextLayout>
 #include <QThread>
 #include <QTimeZone>
@@ -67,7 +66,7 @@ QWidget *limbo = nullptr;    // where a node taken from its parent waits: never 
 uint64_t calls = 0, serial = 0;
 long live = 0;
 QElapsedTimer started;
-QSystemTrayIcon *tray = nullptr;
+bool keepRunning = false;   // going on with the window closed (eui_keep_running)
 QCache<QString, QImage> images(192 * 1024);   // pictures given by their bytes, by name; their cost in KB
 QHash<QString, QByteArray> svgs;              // SVG pictures given by their bytes, by name
 
@@ -603,7 +602,7 @@ protected:
     }
     emitEvent(0, EUI_CLOSE, 1, 0);
     QWidget::closeEvent(e);
-    if (!tray || !tray->isVisible()) QApplication::quit();   // with a tray icon shown, the app goes on
+    if (!keepRunning) QApplication::quit();   // with a tray icon shown, the app goes on
   }
   void resizeEvent(QResizeEvent *) override {
     if (Node *r = node(root)) r->widget->setGeometry(0, 0, width(), height());
@@ -2152,7 +2151,6 @@ void eui_free_bytes(uint8_t *bytes) { free(bytes); }
 
 }  // extern "C"
 
-#include <QCursor>
 
 namespace eui {
 namespace {
@@ -2170,111 +2168,14 @@ PopupWatch *popups = new PopupWatch;
 }  // namespace
 }  // namespace eui
 
-// ---- the tray, popups beside it, and notifications ---------------------------------------------------------------
+// ---- popups beside the tray icon (TrayPopover), and what the tray needs of Qt ----------------------------------------
 
 extern "C" {
 
-int32_t eui_tray_available() { return QSystemTrayIcon::isSystemTrayAvailable() ? 1 : 0; }
-
-// the tray icon shown (QSystemTrayIcon: a StatusNotifierItem where the desktop has them, its menu over dbusmenu);
-// EUI_TRAY on it: a 0 a click (text the pointer's place, "x y"), 1 a middle click, 2 the menu asked for, 3 an entry of
-// the menu chosen (b its number). With it shown, closing the window leaves the app running.
-void eui_tray_show() {
-  if (!tray) {
-    tray = new QSystemTrayIcon(app);
-    QObject::connect(tray, &QSystemTrayIcon::activated, [](QSystemTrayIcon::ActivationReason r) {
-      QPoint at = QCursor::pos();
-      QString where = QString::number(at.x()) + " " + QString::number(at.y());
-      emitEvent(0, EUI_TRAY, r == QSystemTrayIcon::Context ? 2 : r == QSystemTrayIcon::MiddleClick ? 1 : 0, 0, &where);
-    });
-  }
-  QApplication::setQuitOnLastWindowClosed(false);
-  tray->show();
-}
-
-// the icon's picture at one size, ARGB pixels row by row: `first` begins it again, else a size is added beside it
-void eui_tray_picture(const int32_t *argb, int32_t width, int32_t height, int32_t first) {
-  static QIcon icon;
-  if (first) icon = QIcon();
-  QImage img(reinterpret_cast<const uchar *>(argb), width, height, width * 4, QImage::Format_ARGB32);
-  icon.addPixmap(QPixmap::fromImage(img.copy()));
-  if (tray) tray->setIcon(icon);
-}
-
-void eui_tray_tip(const char *tip) {
-  if (tray) tray->setToolTip(str(tip));
-}
-
-// the menu: a line an entry, "depth\tnumber\tlabel\tflags" in order (flags: 1 out of use, 2 ticks, 4 ticked, 8 a rule,
-// 16 a submenu, its entries next, one deeper); where its shape is as it was, its words and ticks are changed in
-// place, so an open menu shows them
-void eui_tray_menu(const char *items) {
-  if (!tray) return;
-  struct Entry { int depth, id, flags; QString label; };
-  std::vector<Entry> entries;
-  for (const QString &line : str(items).split('\n', Qt::SkipEmptyParts)) {
-    QStringList p = line.split('\t');
-    entries.push_back({p.value(0).toInt(), p.value(1).toInt(), p.value(3).toInt(), p.value(2)});
-  }
-  static std::vector<std::pair<int, int>> shape;   // each entry's depth and kind, as the menu was made
-  static std::vector<QAction *> made;
-  std::vector<std::pair<int, int>> now;
-  for (const Entry &e : entries) now.push_back({e.depth, e.flags & (8 | 16)});
-  QMenu *menu = tray->contextMenu();
-  if (menu && now == shape && made.size() == entries.size()) {
-    for (size_t i = 0; i < entries.size(); i++) {
-      QAction *a = made[i];
-      if (!a || (entries[i].flags & 8)) continue;
-      a->setText(entries[i].label);
-      a->setEnabled(!(entries[i].flags & 1));
-      a->setCheckable(entries[i].flags & 2);
-      a->setChecked(entries[i].flags & 4);
-    }
-    return;
-  }
-  if (!menu) {
-    menu = new QMenu;
-    tray->setContextMenu(menu);
-  }
-  menu->clear();
-  made.clear();
-  std::vector<QMenu *> at{menu};
-  for (const Entry &e : entries) {
-    while (int(at.size()) > e.depth + 1) at.pop_back();
-    QMenu *into = at.back();
-    if (e.flags & 8) {
-      made.push_back(into->addSeparator());
-      continue;
-    }
-    if (e.flags & 16) {
-      QMenu *sub = into->addMenu(e.label);
-      sub->setEnabled(!(e.flags & 1));
-      made.push_back(sub->menuAction());
-      at.push_back(sub);
-      continue;
-    }
-    QAction *a = into->addAction(e.label);
-    a->setEnabled(!(e.flags & 1));
-    a->setCheckable(e.flags & 2);
-    a->setChecked(e.flags & 4);
-    double id = e.id;
-    QObject::connect(a, &QAction::triggered, [id] { emitEvent(0, EUI_TRAY, 3, id); });
-    made.push_back(a);
-  }
-  shape = now;
-}
-
-// where the icon is on the screen, its middle, where the tray says; 1 where it does not
-int32_t eui_tray_where(int32_t *x, int32_t *y) {
-  if (!tray || !tray->geometry().isValid() || tray->geometry().isEmpty()) return 1;
-  *x = tray->geometry().center().x();
-  *y = tray->geometry().center().y();
-  return 0;
-}
-
-void eui_tray_hide() {
-  if (tray) tray->hide();
-  QApplication::setQuitOnLastWindowClosed(true);
+// whether the app goes on with its window closed (a tray icon shown), or ends with it
+void eui_keep_running(int32_t on) {
+  keepRunning = on != 0;
+  QApplication::setQuitOnLastWindowClosed(!keepRunning);
 }
 
 // the free area of the screen at a point (x below 0: the main screen), as x, y, width, height in out[0..3]

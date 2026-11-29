@@ -625,6 +625,11 @@ def qtNative(web: Boolean, own: Boolean): Seq[Setting[?]] = {
   val root = file("qt").getAbsoluteFile
   val webModules = if (web) Seq("Qt6WebEngineWidgets") else Nil
   Seq(
+    // the JavaFX desktop's tray on Linux, compiled here unchanged: its D-Bus client (over qt's own DBusSocket, a POSIX
+    // socket), its StatusNotifierItem and DBusMenu
+    Compile / unmanagedSources ++= Seq("DBusConnection", "DBusMessage", "DBusPath", "DBusReader", "DBusSignature",
+      "DBusStruct", "DBusVariant", "DBusWire", "DBusWriter", "SniTray", "TrayMenu", "TrayHost", "TrayScreen")
+      .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "tray" / (n + ".scala")).getAbsoluteFile),
     libraryDependencies ++= Seq(
       "com.outr" %% "reactify" % reactifyVersion,
       "com.outr" %% "spice-client-curl" % qtSpiceVersion,
