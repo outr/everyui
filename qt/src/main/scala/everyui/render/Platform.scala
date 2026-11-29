@@ -1,0 +1,563 @@
+package everyui.render
+
+import everyui.font.{Face, Faces}
+import everyui.PlatformKind
+import everyui.qt.{Abi, Host, Ids, Settings}
+
+import java.io.File
+import java.nio.file.Files
+import scala.scalanative.unsafe.*
+
+/** The platform's services, over the Qt layer and the system: what the JavaFX desktop has, the same way where Qt has
+  * it (the clipboard, the system's scheme, its language and time zone, the browser), and where Qt has more, that too
+  * (the screen kept awake through the desktop portal, the reader's announcements through AT-SPI). */
+object Platform {
+  /** The sizes of `nodes` (`MeasuredFeature`'s batch), each read in turn. */
+  def sizesOf(nodes: List[RenderNode]): List[(Double, Double)] = nodes.map(_.getSize())
+
+  /** No web view here, as on the JavaFX desktop. */
+  def webViews(): Boolean = false
+  def prewarmWeb(): Unit = ()
+  def embeds(): Boolean = false
+  def corners(): Boolean = false
+  def toCorner(): Boolean = false
+
+  /** What to do when the app is at the front again after being away: its window restored after it was minimised,
+    * told once and never at launch. Another window in front of it is not away. */
+  def onResume(f: () => Unit): () => Unit = {
+    resumers = resumers :+ f
+    () => resumers = resumers.filterNot(_ eq f)
+  }
+  def resumed(): Unit = resumers.foreach(f => f())
+  private var resumers: List[() => Unit] = Nil
+
+  /** What to do when the app goes away from the front: its window minimised. Returns what stops it being told. */
+  def onAway(f: () => Unit): () => Unit = {
+    aways = aways :+ f
+    () => aways = aways.filterNot(_ eq f)
+  }
+  def away(): Unit = aways.foreach(f => f())
+  private var aways: List[() => Unit] = Nil
+
+  /** The app asks before it is left while `guard` answers true, or any other guard does: here its window's close asks
+    * Stay or Leave (`WindowLeave`). What removes it. */
+  def leaveGuard(guard: () => Boolean): () => Unit = everyui.app.LeaveGuards.add(guard)
+  def leaveGuardWhile(flag: reactify.Val[Boolean]): () => Unit = everyui.app.LeaveGuards.addWhile(flag)
+
+  // (an address's secrets masked, a stream's token with them, whatever is logged: everyui.log.Redact)
+  def log(message: String): Unit = println(everyui.log.Redact("[ui] " + message))
+
+  /** A failure with its cause: the console gets the stack, an address's secrets in it masked as well. */
+  def logError(message: String, t: Throwable): Unit = {
+    println(everyui.log.Redact("[ui] ERROR " + message + ": " + t.toString))
+    System.err.print(everyui.log.Redact(stackOf(t)))
+  }
+
+  def ticks(): Double = System.nanoTime() / 1.0e6
+
+  def imagePath(name: String): String = resolvePath("/images/" + name)
+
+  def kind: PlatformKind = PlatformKind.Desktop
+  /** A window has a pointer and a keyboard; `--pointer=false` on the launch tries a phone's touch, and `--remote=true` or
+    * `--keyboard=false` a TV's behaviour, as on the JavaFX desktop. */
+  def pointerSupport(): Boolean = !Host.args.get("pointer").contains("false")
+  def touchSupport(): Boolean = Host.args.get("pointer").contains("false")
+  def remoteNavigation(): Boolean = Host.args.get("remote").contains("true")
+  def keyboardSupport(): Boolean = !remoteNavigation() && !Host.args.get("keyboard").contains("false")
+
+  /** The shared ScrollContainer scrolls. */
+  def nativeScroll(): Boolean = false
+  /** The system's browser (or the app that owns the address) at `url` (QDesktopServices, through the portal where the
+    * app is sandboxed), and `done` told whether it was opened. */
+  def openUrl(url: String, done: Boolean => Unit = _ => ()): Unit = {
+    val opened = Host.str(url)(u => Abi.eui_open_url(u)) == 0
+    if (!opened) log("openUrl: nothing opens " + everyui.log.Redact(url))
+    done(opened)
+  }
+  def navigate(url: String): Unit = openUrl(url)
+  /** A page's description of itself (`everyui.seo.SEO`): only its title has a place here. */
+  def setSEO(meta: everyui.seo.SEO): Unit = setTitle(meta.title)
+  def drawn(): Unit = ()
+  def measuresInBatches: Boolean = false
+  def beforePaint(f: () => Unit): Unit = f()
+  def afterFirstPaint(f: () => Unit): Unit = f()
+
+  /** The window's title, after what the app at work says of itself there where it asked (`BusyDisplay`). */
+  def setTitle(title: String): Unit = {
+    BusyDisplay.title = title
+    Host.setStr(0L, Ids.Title, BusyDisplay.prefix + title)
+  }
+  def backdropVideo(): Boolean = false
+
+  /** Whether people ask for less motion: no setting of the desktop's is read here, as on the JavaFX desktop. */
+  def reduceMotion(): Boolean = false
+  def watchReduceMotion(f: Boolean => Unit): Unit = ()
+  def systemTextScale(): Double = 1.0
+  def watchTextScale(f: Double => Unit): Unit = ()
+  def timeScale(): Double = 1.0
+  /** "dark" or "light": the desktop's own scheme, as Qt reads it (the portal's, KDE's or GNOME's setting). */
+  def systemColorScheme(): String = Host.getStr(0L, Ids.ColorScheme)
+  /** The scheme as the person changes it. */
+  def watchColorScheme(f: String => Unit): Unit = Host.onWindow(Ids.Scheme, (_, _, s) => f(s))
+  /** `words` read out by a screen reader (AT-SPI's announcement), politely, after what it is saying. */
+  def announce(words: String): Unit = Host.str(words)(w => Abi.eui_announce(w, 0))
+  /** At once, over what it is saying. */
+  def alert(words: String): Unit = Host.str(words)(w => Abi.eui_announce(w, 1))
+  /** The screen kept on and the session kept from going idle while `on` (the desktop portal's Inhibit, else the
+    * session's screensaver), or let go again. */
+  def keepAwake(on: Boolean): Unit = Abi.eui_keep_awake(if (on) 1 else 0)
+  /** A count of what is new on the app's icon: on its entry in the dock or the task manager (`BusyDisplay`), none for 0. */
+  def setBadge(count: Int): Unit = {
+    BusyDisplay.count = if (count > 0) count else -1
+    BusyDisplay.told()
+  }
+  def notificationPermission: reactify.Val[everyui.Permission] = noNotices
+  private val noNotices = reactify.Var[everyui.Permission](everyui.Permission.Refused)
+  def askNotificationPermission(): Unit = ()
+  def showNotice(notice: everyui.push.Notice, onClick: () => Unit): Unit = ()
+  /** Every colour on the screen scaled, channel by channel (1 each leaves it as it is). */
+  def tint(red: Double, green: Double, blue: Double): Boolean = {
+    def channel(v: Double): String = { val h = math.round(math.max(0.0, math.min(1.0, v)) * 255.0).toInt.toHexString; if (h.length < 2) "0" + h else h }
+    Host.setStr(Host.root, Ids.Multiply,
+      if (red >= 0.999 && green >= 0.999 && blue >= 0.999) "" else "#" + channel(red) + channel(green) + channel(blue))
+    true
+  }
+  /** The app named (`NaboTV (tv.nabo.app)`) to the servers its pictures come from, as their User-Agent. */
+  def identify(app: String): Unit = agent = app
+  private[render] var agent: String = ""
+
+  /** Whether copyText reaches a clipboard: it does, unless `--clipboard=false` on the launch tries a platform without one. */
+  def clipboard(): Boolean = !Host.args.get("clipboard").contains("false")
+  def selectsText(): Boolean = false
+  def selectedText(): String = ""
+  def selectedRich(): Option[(String, String)] = None
+  def copyText(text: String): Unit = if (clipboard()) Zone.acquire { implicit z => Abi.eui_clipboard_set(toCString(text), toCString("")) }
+  /** `text` on the clipboard, then `done` told whether it was put there (QClipboard holds it as asked). */
+  def copyThen(text: String, done: Boolean => Unit): Unit =
+    if (!clipboard()) done(false)
+    else done(Zone.acquire { implicit z => Abi.eui_clipboard_set(toCString(text), toCString("")) } == 0)
+  /** `html` and `text` on the clipboard together: an email or a document pastes the HTML, a plain field the text. */
+  def copyRich(html: String, text: String): Unit =
+    if (clipboard()) Zone.acquire { implicit z => Abi.eui_clipboard_set(toCString(text), toCString(html)) }
+
+  /** No address bar, but a path all the same: `--path=` to start at a screen, and whatever the app pushes after, kept
+    * as a browser keeps its history (`everyui.app.PathHistory`). */
+  def path(): String = currentPath
+  def pushPath(path: String): Unit = {
+    paths.push(path)
+    currentPath = path
+  }
+  def onPath(f: String => Unit): Unit = paths.listen(f)
+  private[everyui] var currentPath: String = ""
+  private var history: everyui.app.PathHistory = null
+  private def paths: everyui.app.PathHistory = {
+    if (history == null) history = new everyui.app.PathHistory(currentPath)
+    history
+  }
+
+  def parseMessages(arb: String): Map[String, String] = everyui.i18n.Arb.parse(arb)
+
+  /** A text file under the assets (a translation), by the address `resolvePath` makes, at once; or one at an http(s)
+    * address, fetched and answered on the thread that draws; "" if it is not there. */
+  def readText(path: String, done: String => Unit): Unit =
+    if (path.startsWith("http://") || path.startsWith("https://"))
+      everyui.network.NetworkBackend.http(everyui.network.HttpCall("GET", path, timeout = 30.0)).attempt.map { r =>
+        val text = r.toOption.filter(_.ok).map(_.body).getOrElse("")
+        later(() => done(text))
+      }.start()
+    else done(try new String(Files.readAllBytes(new File(Host.file(path)).toPath), "UTF-8") catch { case _: Exception => "" })
+
+  def fromCodePoint(codePoint: Int): String = new String(Character.toChars(codePoint))
+
+  /** The system's language, as a BCP 47 tag (`en-US`); `--language=` on the launch tries another. */
+  def language(): String = Host.args.getOrElse("language", Host.getStr(0L, Ids.Language))
+  def setLanguage(code: String): Unit = ()
+
+  /** The window's reading direction: every text node and field follows it. */
+  def setDirection(rtl: Boolean): Unit = Host.setStr(0L, Ids.Direction, if (rtl) "rtl" else "ltr")
+
+  /** Back a path, which the app hears (`onPath`): whether there was one. */
+  def historyBack(): Boolean = arrive(paths.back())
+  def replacePath(path: String): Unit = {
+    paths.replace(path)
+    currentPath = path
+  }
+  def historyForward(): Boolean = arrive(paths.forward())
+  private def arrive(step: Option[String]): Boolean = step match {
+    case Some(path) =>
+      currentPath = path
+      paths.tell(path)
+      true
+    case None => false
+  }
+  /** A BrowserBack or BrowserForward nothing in the app took: a path back or forward where the app listens to its path
+    * (`PathHistory.takesBack`). Whether it went. */
+  private[everyui] def untaken(key: String): Boolean = key match {
+    case "BrowserBack" => paths.takesBack && historyBack()
+    case "BrowserForward" => paths.takesForward && historyForward()
+    case _ => false
+  }
+
+  def windowSetting(name: String): String = windowSettings.getOrElse(name, "")
+  def saveWindowSetting(name: String, value: String): Unit =
+    windowSettings = if (value.isEmpty) windowSettings - name else windowSettings + (name -> value)
+  private var windowSettings: Map[String, String] = Map.empty
+
+  /** The time zone the desktop is in, as IANA names it ("America/Chicago"). */
+  def timeZone(): String = Host.getStr(0L, Ids.Zone)
+  def onTimeZone(f: () => Unit): () => Unit = everyui.date.TimeZones.onChange(f)
+
+  def openUrlLater(waiting: String = ""): everyui.app.UrlTarget = new everyui.app.UrlTarget(url => openUrl(url), () => ())
+
+  def marked(name: String, at: Double): Unit = if (launchArg("marks") == "1") log("[mark] " + name + " " + at.toString)
+  def expose(name: String, f: () => String, json: Boolean): Unit = ()
+
+  /** What to do as the app's window gets the focus back from another window in front of it. */
+  def onFocus(f: () => Unit): () => Unit = {
+    focusers = focusers :+ f
+    () => focusers = focusers.filterNot(_ eq f)
+  }
+  /** What to do as the app's window loses the focus to another, though it may still be in sight. */
+  def onBlur(f: () => Unit): () => Unit = {
+    blurrers = blurrers :+ f
+    () => blurrers = blurrers.filterNot(_ eq f)
+  }
+  /** Whether the app's window has the focus now: the window's own say (Qt's active window). */
+  def windowFocused(): Boolean = Abi.eui_get_i32(0L, Ids.Focused) != 0
+  /** Said by the layer as the window gets the focus (`has`) or loses it; told once each way. */
+  def windowFocus(has: Boolean): Unit = if (has != windowHasFocus) {
+    windowHasFocus = has
+    (if (has) focusers else blurrers).foreach(f => f())
+  }
+  private var windowHasFocus: Boolean = true
+  private var focusers: List[() => Unit] = Nil
+  private var blurrers: List[() => Unit] = Nil
+
+  /** What to do as the app is closed for good: only what can be done at once, then and there. */
+  def onClose(f: () => Unit): () => Unit = {
+    closers = closers :+ f
+    () => closers = closers.filterNot(_ eq f)
+  }
+  def closing(): Unit = closers.foreach(f => f())
+  private var closers: List[() => Unit] = Nil
+
+  def openWindow(path: String): Boolean = false
+  def richEditing(): Boolean = false
+  def safeArea(): everyui.layout.Insets = everyui.layout.Insets.none
+  def setEdges(hex: String): Unit = ()
+  def declareColorScheme(on: Boolean): Unit = ()
+
+  /** Which build is running, as the launch says it (`--build=…`); "" where it does not. */
+  def buildId(): String = launchArg("build")
+  def reload(): Boolean = false
+
+  private val onlineNow = reactify.Var[Boolean](true)
+  /** Whether the device has a network: always here, as on the JavaFX desktop; a socket finds out by trying. */
+  def online: reactify.Val[Boolean] = onlineNow
+
+  /** `f` on a thread that does not draw, for work a frame should not wait on; whatever it hands back goes by `later`.
+    * A failure is logged and goes no further. */
+  def offThread(f: () => Unit): Unit = work.execute(() => try f() catch { case t: Throwable => logError("Off the drawing thread", t) })
+  private lazy val work: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor(r => {
+    val thread = new Thread(r, "everyui-work")
+    thread.setDaemon(true)
+    thread
+  })
+  /** Whether this is the thread that draws, the one the window was made on. */
+  def onDrawingThread(): Boolean = Thread.currentThread() eq Host.drawing
+  def readsLater(node: RenderNode): Boolean = false
+
+  /** `f` on the thread that draws, on a later turn of its loop: from any thread. */
+  def later(f: () => Unit): Unit = Host.after(0.0, f)
+  def afterTurn(f: () => Unit): Unit = later(f)
+  /** `f` on the thread that draws once `seconds` have passed (a precise QTimer). */
+  def after(seconds: Double, f: () => Unit): Unit = Host.after(seconds * 1000.0, f)
+
+  /** A value kept across launches (`Settings`: a file in XDG_CONFIG_HOME), or "" when there is none. */
+  def setting(name: String): String = Settings.get(name)
+  def saveSetting(name: String, value: String): Unit = Settings.put(name, value)
+  // nowhere safer than the settings to keep a secret here, as on the JavaFX desktop
+  def secret(name: String): String = setting(name)
+  def saveSecret(name: String, value: String): Unit = saveSetting(name, value)
+  def secretThen(name: String, got: String => Unit): Unit = got(secret(name))
+
+  /** The device's own store of documents (see [[everyui.store.Store]]): a file each under the app's own directory in
+    * XDG_DATA_HOME (~/.local/share/<app>/store/<space>/<key>.json). */
+  private def storeSafe(name: String): String = name.map(c => if (c.isLetterOrDigit || c == '.' || c == '-') c else '_')
+  private def storeDir(space: String): File = {
+    val dir = new File(new File(Settings.directory("data"), "store"), storeSafe(space))
+    dir.mkdirs()
+    dir
+  }
+  private def storeFile(space: String, key: String): File = new File(storeDir(space), storeSafe(key) + ".json")
+
+  def storeGet(space: String, key: String, got: Option[String] => Unit): Unit = got(
+    try {
+      val file = storeFile(space, key)
+      if (!file.isFile) None
+      else {
+        val text = new String(Files.readAllBytes(file.toPath), "UTF-8")
+        if (text.isEmpty) None else Some(text)
+      }
+    } catch { case _: Throwable => None })
+  def storePut(space: String, key: String, value: String, done: () => Unit): Unit = {
+    try Files.write(storeFile(space, key).toPath, value.getBytes("UTF-8")) catch { case _: Throwable => () }
+    done()
+  }
+  def storeDelete(space: String, key: String, done: () => Unit): Unit = {
+    try storeFile(space, key).delete() catch { case _: Throwable => () }
+    done()
+  }
+  def storeKeys(space: String, got: List[String] => Unit): Unit = got(
+    Option(storeDir(space).listFiles()).getOrElse(Array.empty[File]).toList
+      .map(_.getName).filter(_.endsWith(".json")).map(n => n.substring(0, n.length - 5)))
+  def storeClear(space: String, done: () => Unit): Unit = {
+    Option(storeDir(space).listFiles()).getOrElse(Array.empty[File]).foreach(f => try f.delete() catch { case _: Throwable => () })
+    done()
+  }
+
+  def deviceModel(): String = deviceName()
+  def launchesApps(): Boolean = false
+  def deviceProfile(): List[(String, String)] = Nil
+  /** What the machine says of itself (`everyui.perf.Perf.device`): its system, the memory it has and its cores. */
+  def deviceHint(): everyui.perf.DeviceHint = everyui.perf.DeviceHint(
+    model = Some("Linux " + System.getProperty("os.arch", "")),
+    appMemoryMb = memInfo("MemTotal").map(kb => (kb / 1024L).toInt),
+    cores = Some(Runtime.getRuntime.availableProcessors))
+  def memoryLevel(): String = ""
+  /** The share of the machine's memory in use. */
+  def memoryUsedPct(): Int = (for (total <- memInfo("MemTotal"); free <- memInfo("MemAvailable")) yield
+    ((total - free).toDouble * 100.0 / total.toDouble).toInt).getOrElse(-1)
+  /** Its memory in words, for `everyui.perf.FrameLog`: what the process holds, of the machine's. */
+  def memoryNote(): String = {
+    val rss = read("/proc/self/status").linesIterator.find(_.startsWith("VmRSS:"))
+      .flatMap(_.split("\\s+").lift(1)).flatMap(_.toLongOption).getOrElse(0L)
+    "rss " + everyui.perf.FrameLog.megabytes(rss.toDouble * 1024.0) + " of " +
+      memInfo("MemTotal").map(kb => math.round(kb.toDouble / 1024.0).toString).getOrElse("?") + " MB"
+  }
+  private def memInfo(name: String): Option[Long] = read("/proc/meminfo").linesIterator.find(_.startsWith(name + ":"))
+    .flatMap(_.split("\\s+").lift(1)).flatMap(_.toLongOption)
+  private def read(path: String): String = try new String(Files.readAllBytes(new File(path).toPath), "UTF-8") catch { case _: Throwable => "" }
+
+  /** How often the screen the window is on is drawn, in Hz. */
+  def refreshRate(): Double = Abi.eui_get_f64(0L, Ids.Refresh)
+  /** How many errors nothing caught this run has seen: a handler the layer called (a key, a pointer, a frame, a
+    * timer), or a thread's uncaught exception. */
+  def errorsSeen(): Int = {
+    hearUncaught
+    uncaught.get
+  }
+  def turnsCutOff(): Int = 0
+  /** `f` told the message and the stack of every exception nothing catches, as it goes to the console. */
+  def onUncaught(f: (String, String) => Unit): Unit = {
+    hearUncaught
+    uncaughtHooks = uncaughtHooks :+ f
+  }
+  /** An exception out of a handler the layer called (`Host.dispatch`): told, logged, and the app goes on. */
+  private[everyui] def uncaughtHere(what: String, t: Throwable): Unit = {
+    uncaught.incrementAndGet()
+    uncaughtHooks.foreach(f => try f(t.toString, stackOf(t)) catch { case _: Throwable => () })
+    logError("in a " + what, t)
+  }
+  def launchComplete(): Unit = ()
+  def beacon(name: String): Unit = ()
+  def signedIn(on: Boolean): Unit = ()
+  def stackOf(t: Throwable): String = {
+    val out = new java.io.StringWriter
+    t.printStackTrace(new java.io.PrintWriter(out))
+    out.toString
+  }
+  @volatile private var uncaughtHooks: List[(String, String) => Unit] = Nil
+  private val uncaught = new java.util.concurrent.atomic.AtomicInteger(0)
+  private lazy val hearUncaught: Unit = {
+    val before = Thread.getDefaultUncaughtExceptionHandler
+    Thread.setDefaultUncaughtExceptionHandler((thread: Thread, t: Throwable) => {
+      uncaught.incrementAndGet()
+      uncaughtHooks.foreach(f => try f(t.toString, stackOf(t)) catch { case _: Throwable => () })
+      if (before != null) before.uncaughtException(thread, t)
+      else {
+        System.err.print("Exception in thread \"" + thread.getName + "\" ")
+        t.printStackTrace(System.err)
+      }
+    })
+  }
+
+  def screenshot(): String = ""
+  def decodes(codec: String): Boolean = true
+  def decodes(codec: String, container: String, profile: String = "", level: String = "", bitDepth: Int = 0): Boolean =
+    decodes(codec)
+  def canInstallApps(): Boolean = false
+  def openInstallSettings(): Unit = ()
+  def installApp(url: String, progress: Double => Unit, done: Option[String] => Unit): Unit =
+    done(Some("Updates install only on Android"))
+  def collect(): Unit = ()
+  /** Whether `blur` is drawn: it is, but below Full (`everyui.perf.Quality`). */
+  def blurs(): Boolean = everyui.perf.Quality.effects
+  def emoji(): Boolean = true
+  def dictation(): Boolean = false
+  def dictate(heard: (String, Boolean) => Unit, ended: () => Unit): () => Unit = {
+    ended()
+    () => ()
+  }
+  def localAddress(): String = ""
+  def deviceSerial(): String = ""
+  def installStore(): String = ""
+  def appVersion(): Int = 0
+  def appVersionName(): String = ""
+  def captionStyle(): Option[everyui.text.CaptionStyle] = None
+
+  /** The kernel's release ("6.17.2"), as the JVM's os.version has it on Linux. */
+  def osVersion(): String = read("/proc/sys/kernel/osrelease").trim
+  /** The machine's name. */
+  def deviceName(): String = Option(read("/proc/sys/kernel/hostname").trim).filter(_.nonEmpty).getOrElse("Desktop")
+
+  /** A desktop has text fields of its own. */
+  def nativeInput(): Boolean = true
+  def editText(title: String, value: String, secure: Boolean, done: String => Unit): Unit = ()
+  def editField(title: String, value: String, secure: Boolean, autofill: String, numeric: Boolean,
+                done: String => Unit): Unit = editText(title, value, secure, done)
+
+  /** A face of the app's own, registered with Qt from its file beside EveryUI's. */
+  def registerFont(face: Face): Unit = {
+    val file = new File(Host.assets, "fonts/" + face.file)
+    if (file.isFile) Host.str(file.getAbsolutePath)(p => Abi.eui_load_font(p))
+  }
+  def registerColorEmoji(face: Face): Boolean = false
+
+  /** The window in the app's units: its size over the size the app is drawn at (everyui.theme.UiScale). */
+  def screenWidth(): Double = Host.width / everyui.theme.UiScale()
+  def screenHeight(): Double = Host.height / everyui.theme.UiScale()
+  def screenRoom(): Double = Host.width
+  /** Screen pixels to a layout unit: the screen's own scale (2 on a HiDPI display), times the size the app is drawn at. */
+  def pixelRatio(): Double = math.max(1.0, Abi.eui_get_f64(0L, Ids.Scale)) * everyui.theme.UiScale()
+  /** The app drawn `factor` times its size (everyui.theme.UiScale): every node's place, size and words scaled by the
+    * layer from the window's top left, and the pointer's places scaled back. */
+  def setUiScale(factor: Double): Unit = {
+    Host.uiScale = factor
+    Abi.eui_set_f64(0L, Ids.Scale, factor)
+  }
+
+  /** `--freeze=<seconds>`: step the animation that far on a virtual clock and stop. Negative when absent. */
+  def freezeSeconds(): Double = Host.freeze
+  /** The frozen frame is complete: with `--screenshot=`, saved as a PNG, and the app ends. */
+  def frozen(): Unit = if (Host.screenshot.nonEmpty) later(() => {
+    val saved = Host.str(Host.screenshot)(p => Abi.eui_screenshot(p))
+    log(if (saved == 0) "screenshot " + Host.screenshot else "screenshot failed (" + saved + ")")
+    quit()
+  })
+
+  def installedApps(ids: List[String]): List[String] = Nil
+  def findMediaServers(seconds: Double, found: List[everyui.MediaServer] => Unit): Unit = later(() => found(Nil))
+
+  /** `--name=value` on the launch, or "". */
+  def launchArg(name: String): String = Host.args.getOrElse(name, "")
+  def onLaunch(f: Map[String, String] => Unit): () => Unit = {
+    launchers = launchers :+ f
+    () => launchers = launchers.filterNot(_ eq f)
+  }
+  def launched(params: Map[String, String]): Unit = launchers.foreach(f => f(params))
+  private var launchers: List[Map[String, String] => Unit] = Nil
+
+  /** The window closed and the loop ended: the process ends once `main` returns. */
+  def quit(): Unit = Abi.eui_quit()
+
+  /** `millis` since the epoch as local `yyyy-MM-dd HH:mm:ss`, by the zone's offset then (Qt's QTimeZone). */
+  def localDateTime(millis: Long): String = {
+    val t = java.time.LocalDateTime.ofEpochSecond(Math.floorDiv(millis, 1000L), 0,
+      java.time.ZoneOffset.ofTotalSeconds((zoneOffset(millis) / 1000L).toInt))
+    f"${t.getYear}%04d-${t.getMonthValue}%02d-${t.getDayOfMonth}%02d ${t.getHour}%02d:${t.getMinute}%02d:${t.getSecond}%02d"
+  }
+  /** How far the device's clock is ahead of UTC at `millis`, in milliseconds. */
+  def zoneOffset(millis: Long): Long = Abi.eui_zone_offset(millis.toDouble).toLong
+  /** The first moment after `millis` the zone's offset changes, from its rules; Long.MaxValue where it never does. */
+  def zoneChangeAfter(millis: Long): Long = {
+    val next = Abi.eui_zone_next(millis.toDouble)
+    if (next < 0.0) Long.MaxValue else next.toLong
+  }
+
+  def webSocketOrigin(): String = ""
+  /** Where this app's server is, to resolve its relative URLs against: the setting "everyui.origin", else "". */
+  def origin(): String = setting("everyui.origin")
+
+  /** Every key in the window, by the web's name, pressed or released; a BrowserBack or BrowserForward nothing took
+    * steps through the path's history. */
+  def onKey(f: (String, Boolean) => Boolean): Unit = Host.onKey((name, pressed) => {
+    if (pressed && everyui.perf.Perf.on) everyui.perf.Perf.keyed()
+    f(name, pressed) || (pressed && untaken(name))
+  })
+  def modifiers(): everyui.event.Modifiers = {
+    val b = Host.modifierBits
+    everyui.event.Modifiers((b & 1) != 0, (b & 2) != 0, (b & 4) != 0, (b & 8) != 0)
+  }
+  def keyRepeat(): Boolean = (Host.modifierBits & 16) != 0
+  /** Words an input method composes go to the field itself, never as keys. */
+  def keyComposing(): Boolean = false
+  /** Which of the window's pointer events is being reported: the same number for each node one climbs through. */
+  def pointerEvent(): Long = Host.pointerSerial
+  def pointerButton(): Int = Host.button
+  def pointerFinger(): Boolean = false
+  def keyEmbed(): String = ""
+  def commandKey(): Boolean = false
+
+  def onResize(f: () => Unit): Unit = Host.onWindow(Ids.Resize, (_, _, _) => f())
+
+  def random(): Double = math.random()
+  def sqrt(x: Double): Double = math.sqrt(x)
+  def pow(x: Double, y: Double): Double = math.pow(x, y)
+  def sin(x: Double): Double = math.sin(x)
+  def cos(x: Double): Double = math.cos(x)
+
+  /** A site-absolute path: the app's own file under the assets where it has one, else its server's (`address`). */
+  def resolvePath(path: String): String =
+    if (path.startsWith("/") && !path.startsWith("//")) address(path)
+    else "file://" + new File(Host.assets, path).getAbsolutePath
+
+  /** Where `uri` is read from: a site-absolute path (`/api/portrait/3`) is the app's own file under the assets where
+    * it has one, else its server's (`origin`); anything else as it is. */
+  def address(uri: String): String =
+    if (!uri.startsWith("/") || uri.startsWith("//")) uri
+    else {
+      val packaged = new File(Host.assets, uri.stripPrefix("/").takeWhile(c => c != '?' && c != '#'))
+      val server = origin()
+      if (packaged.isFile || server.isEmpty) "file://" + packaged.getAbsolutePath else server.stripSuffix("/") + uri
+    }
+
+  /** The picture at `uri` as `across` by `down` cells, each its average colour (0xRRGGBB, row by row): what words over
+    * it are judged against (`everyui.access.Access`). Nothing where it will not load. */
+  def pictureCells(uri: String, across: Int, down: Int, read: List[Int] => Unit): Unit = Pictures.load(uri) { name =>
+    if (name.isEmpty || across <= 0 || down <= 0) read(Nil)
+    else {
+      val cells = new Array[Int](across * down)
+      val ok = Host.str(name)(n => Abi.eui_image_cells(n, across, down, cells.at(0)))
+      read(if (ok == 0) cells.toList else Nil)
+    }
+  }
+
+  /** Load `uri` and report its natural size (an SVG's own): at once from a file, once it arrives from the network, 0 x 0
+    * if it cannot be had or decoded. */
+  def loadImage(uri: String, loaded: (Double, Double) => Unit): Unit = Pictures.load(uri) { name =>
+    if (name.isEmpty) loaded(0.0, 0.0)
+    else {
+      val (w, h) = Pictures.size(name)
+      loaded(w, h)
+    }
+  }
+
+  /** The bundled faces are registered with Qt at launch. */
+  def loadFont(family: String, weight: Int, loaded: () => Unit): Unit = loaded()
+  def whenFontsReady(f: () => Unit): Unit = f()
+
+  def frameTimings(f: (Double, Double) => Unit): Boolean = false
+  /** Frames on demand (`everyui.task.Frames`): the app asks for each frame it needs, and the window is drawn only when
+    * something changed. */
+  def framesOnDemand(): Boolean = true
+  /** `f` once, on the next tick of the window's frame clock. */
+  def nextFrame(f: () => Unit): Unit = Host.nextFrame(f)
+  def animate(tick: () => Unit): Unit = {
+    def frame(): Unit = {
+      tick()
+      Host.nextFrame(() => frame())
+    }
+    Host.nextFrame(() => frame())
+  }
+}

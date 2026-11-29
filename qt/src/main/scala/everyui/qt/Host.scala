@@ -1,0 +1,206 @@
+package everyui.qt
+
+import scala.collection.mutable
+import scala.scalanative.unsafe.*
+
+/** The program's side of the boundary: the launch's arguments, and every handler the render library's events go to.
+  * A C function pointer cannot capture, so the one callback (`dispatch`) finds the handler by node and event. All of it
+  * runs on the thread that draws, but for `after`, which any thread may call (a reply from the network). */
+object Host {
+  var app: String = "EveryUI"
+  var width: Double = 1920.0
+  var height: Double = 1080.0
+  var assets: String = "assets"
+  var screenshot: String = ""
+  var freeze: Double = -1.0
+  var args: Map[String, String] = Map.empty
+  var root: Long = 0L
+  /** The thread that draws: the one that called `eui_init`. */
+  var drawing: Thread = null
+  val started: Double = Abi.eui_now()
+
+  // the event being reported
+  var button: Int = 0
+  var pointerSerial: Long = -1L
+  var modifierBits: Int = 0
+  var windowFocused: Boolean = false
+  var firstPaint: Double = -1.0
+  /** Whether the wheel event being reported came from a touchpad, in pixels, rather than a wheel's notches. */
+  var precise: Boolean = false
+
+  private val pointers = mutable.LongMap.empty[mutable.Map[Int, List[(Double, Double) => Unit]]]
+  private val heard = mutable.LongMap.empty[mutable.Map[Int, List[String => Unit]]]
+  private val selections = mutable.LongMap.empty[List[(Int, Int) => Unit]]
+  private var keys: List[(String, Boolean) => Boolean] = Nil
+  private val pastes = mutable.LongMap.empty[String => Boolean]
+  private val pastedFiles = mutable.LongMap.empty[List[String] => Boolean]
+  private val windowHeard = mutable.Map.empty[Int, List[(Double, Double, String) => Unit]]
+  // a timer's handler by its token: any thread may add one, so they are locked
+  private val timers = mutable.LongMap.empty[() => Unit]
+  private var nextToken = 1L
+  private var frameWanted: Vector[() => Unit] = Vector.empty
+
+  def str[T](s: String)(f: CString => T): T = Zone.acquire { implicit z => f(toCString(s)) }
+  def setStr(node: Long, prop: Int, s: String): Unit = Zone.acquire { implicit z => Abi.eui_set_str(node, prop, toCString(s)) }
+  def getStr(node: Long, prop: Int): String = taken(Abi.eui_get_str(node, prop))
+  /** A string the library made, read and given back. */
+  def taken(c: CString): String = {
+    val s = fromCString(c)
+    Abi.eui_free_str(c)
+    s
+  }
+
+  /** `(width, height)` of a text node's words, wrapped at `wrap` where above 0. */
+  def measure(node: Long, wrap: Double): (Double, Double) = {
+    val out = stackalloc[CDouble](2)
+    Abi.eui_measure_text(node, wrap, out, out + 1)
+    (out(0), out(1))
+  }
+
+  def listenPointer(node: Long, event: Int, f: (Double, Double) => Unit): Unit = {
+    val m = pointers.getOrElseUpdate(node, mutable.Map.empty)
+    val had = m.getOrElse(event, Nil)
+    m(event) = had :+ f
+    if (had.isEmpty) Abi.eui_listen(node, event)
+  }
+  /** `f` told the text of each `event` on `node` (a value, an action, a focus, a link, a player's news). */
+  def listen(node: Long, event: Int, f: String => Unit): Unit = {
+    val m = heard.getOrElseUpdate(node, mutable.Map.empty)
+    m(event) = m.getOrElse(event, Nil) :+ f
+  }
+  /** `f` told each `event` on `node` with its numbers and words (a pinch, a drop), the layer told to report it. */
+  def onNodeEvent(node: Long, event: Int, f: (Double, Double, String) => Unit): Unit = {
+    val m = numbered.getOrElseUpdate(node, mutable.Map.empty)
+    m(event) = m.getOrElse(event, Nil) :+ f
+    Abi.eui_listen(node, event)
+  }
+  private val numbered = mutable.LongMap.empty[mutable.Map[Int, List[(Double, Double, String) => Unit]]]
+
+  /** The file chooser (`eui_file_dialog`: the desktop portal's, else Qt's): mode 0 a file, 1 files, 2 where to save
+    * `name`, 3 a folder; `done` told the paths chosen, none where it was cancelled. */
+  def dialog(mode: Int, title: String, name: String, filters: String)(done: List[String] => Unit): Unit = {
+    val token = dialogs.synchronized {
+      val t = nextToken
+      nextToken += 1
+      dialogs(t) = done
+      t
+    }
+    Zone.acquire { implicit z => Abi.eui_file_dialog(token, mode, toCString(title), toCString(name), toCString(filters)) }
+  }
+  private val dialogs = mutable.LongMap.empty[List[String] => Unit]
+
+  def onSelection(node: Long, f: (Int, Int) => Unit): Unit = selections(node) = selections.getOrElse(node, Nil) :+ f
+  def onKey(f: (String, Boolean) => Boolean): Unit = keys = keys :+ f
+  /** Asked as the window is about to close: whether it is held (the app asks the person first). */
+  var closeAsked: () => Boolean = () => false
+  /** A paste into `node`, its words before they land: whether `f` took it (the editor pastes them itself where not). */
+  def onPaste(node: Long, f: String => Boolean): Unit = {
+    pastes(node) = f
+    Abi.eui_listen(node, Ids.Paste)
+  }
+  /** The files of a paste into `node` (a picture copied, files copied in a file manager), by their paths: whether `f`
+    * took them. */
+  def onPasteFiles(node: Long, f: List[String] => Boolean): Unit = {
+    pastedFiles(node) = f
+    Abi.eui_listen(node, Ids.PasteFiles)
+  }
+  /** The size the app is drawn at (`Platform.setUiScale`): the window's pixels over layout units. */
+  var uiScale: Double = 1.0
+  def unscaled(v: Double): Double = v / uiScale
+  /** `f` told each of the window's own `event`s (a resize, its focus, its closing, the tray, a dialog's answer). */
+  def onWindow(event: Int, f: (Double, Double, String) => Unit): Unit =
+    windowHeard(event) = windowHeard.getOrElse(event, Nil) :+ f
+
+  /** A node let go: what heard it goes too. */
+  def forget(node: Long): Unit = {
+    pointers.remove(node)
+    heard.remove(node)
+    selections.remove(node)
+    numbered.remove(node)
+    pastes.remove(node)
+    pastedFiles.remove(node)
+  }
+
+  /** `f` on the thread that draws after `ms`, from any thread. */
+  def after(ms: Double, f: () => Unit): Unit = {
+    val token = timers.synchronized {
+      val t = nextToken
+      nextToken += 1
+      timers(t) = f
+      t
+    }
+    Abi.eui_after(ms, token)
+  }
+  /** `f` once, on the next frame of the window's clock. */
+  def nextFrame(f: () => Unit): Unit = {
+    frameWanted = frameWanted :+ f
+    Abi.eui_next_frame()
+  }
+
+  private def guard(what: String)(f: => Unit): Unit =
+    try f catch { case t: Throwable => everyui.render.Platform.uncaughtHere(what, t) }
+
+  /** Every event the render library reports. */
+  val dispatch: Abi.Callback = (node: Long, event: CInt, a: CDouble, b: CDouble, text: CString) => Host.handle(node, event, a, b, text)
+
+  def handle(node: Long, event: Int, a: Double, b: Double, text: CString): CInt = {
+    var handled = 0
+    def words: String = if (text == null) "" else fromCString(text)
+    event match {
+      case Ids.Timer =>
+        val f = timers.synchronized(timers.remove(a.toLong))
+        f.foreach(f => guard("timer")(f()))
+      case Ids.Frame =>
+        val due = frameWanted
+        frameWanted = Vector.empty
+        due.foreach(f => guard("frame")(f()))
+      case Ids.KeyDown | Ids.KeyUp =>
+        modifierBits = a.toInt
+        val name = words
+        val pressed = event == Ids.KeyDown
+        keys.foreach(f => guard("key")(if (f(name, pressed)) handled = 1))
+      case Ids.Paste => pastes.get(node).foreach(f => guard("paste")(if (f(words)) handled = 1))
+      case Ids.PasteFiles =>
+        val paths = words.split('\n').toList.filter(_.nonEmpty)
+        pastedFiles.get(node).foreach(f => guard("paste")(if (f(paths)) handled = 1))
+      case Ids.Pinch | Ids.Drop =>
+        val said = words
+        numbered.get(node).flatMap(_.get(event)).foreach(_.foreach(f => guard("event")(f(a, b, said))))
+        handled = 1
+      case Ids.Selection => selections.getOrElse(node, Nil).foreach(f => guard("selection")(f(a.toInt, b.toInt)))
+      case Ids.ValueE | Ids.Action | Ids.FocusIn | Ids.FocusOut | Ids.Link | Ids.Media =>
+        val said = words
+        heard.get(node).flatMap(_.get(event)).foreach(_.foreach(f => guard("event")(f(said))))
+      case Ids.Dialog if dialogs.contains(a.toLong) =>
+        val paths = words.split('\n').toList.filter(_.nonEmpty)
+        dialogs.remove(a.toLong).foreach(f => guard("dialog")(f(paths)))
+      case Ids.Close if a == 0.0 => guard("close")(if (closeAsked()) handled = 1)
+      case Ids.WindowFocus | Ids.FirstPaint | Ids.Close | Ids.Resize | Ids.Tray | Ids.Dialog | Ids.Presence | Ids.Scheme | Ids.Sound =>
+        if (event == Ids.WindowFocus) windowFocused = a != 0.0
+        if (event == Ids.FirstPaint) firstPaint = a
+        if (event == Ids.Resize) {
+          width = a
+          height = b
+        }
+        val said = words
+        windowHeard.getOrElse(event, Nil).foreach(f => guard("window")(f(a, b, said)))
+      case _ =>
+        if (event == Ids.Wheel) {
+          precise = words == "1"
+          pointerSerial = -1L
+        }
+        else if (text != null) {
+          val parts = fromCString(text).split(' ')
+          button = parts(0).toIntOption.getOrElse(0)
+          if (parts.length > 1) pointerSerial = parts(1).toLongOption.getOrElse(-1L)
+        } else pointerSerial = -1L
+        pointers.get(node).flatMap(_.get(event)).foreach(fs => fs.foreach(f => guard("pointer")(f(a, b))))
+        if (event == Ids.Wheel) handled = 1
+    }
+    handled
+  }
+
+  /** A site path ("/images/x.png") as a file under the assets; a file URL as its path. */
+  def file(uri: String): String =
+    if (uri.startsWith("file://")) uri.drop(7) else if (uri.startsWith("/")) assets + uri else assets + "/" + uri
+}

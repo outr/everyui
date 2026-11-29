@@ -583,6 +583,98 @@ lazy val desktop = (project in file("desktop"))
     }
   )
 
+// --- qt: the Linux desktop backend, Scala Native over Qt 6 Widgets ----------------------------------------------------
+// Scala Native runs the app (the shared layer, reactify, Spice over libcurl); a thin C++ layer over Qt 6 Widgets draws
+// it, behind a small C ABI (qt/src/main/resources/scala-native: everyui.h, which another toolkit's layer can carry too,
+// and everyui_qt.cpp). Scala Native compiles and links the C++ itself, with Qt's flags from pkg-config. Named `qt`
+// rather than `native`, which in this build is the Roku's and tvOS's emitted code (app/native, network/native). Not
+// in root's aggregate: it needs Qt 6 and libcurl's headers, which no other module does.
+//
+//   sbt qt/nativeLink                   qt/target/.../everyui-qt, a native binary
+//   sbt "qt/run --demo=widgets"         the example app, under xvfb-run or with QT_QPA_PLATFORM=offscreen here
+//   sbt qt/test                         the backend's specs, on Scala Native
+//   sbt qt/qtSmoke                      the example's demos walked headless, screenshots in qt/out-smoke
+/** The libraries' first releases with Scala Native artifacts (spice-client-curl; fabric-io), for this module alone. */
+lazy val qtSpiceVersion = "1.10.15"
+lazy val qtFabricVersion = "1.30.6"
+/** What the C++ is compiled and linked with: Qt's modules, by pkg-config's flags for them (none where pkg-config has no
+  * Qt, so the build still loads on a machine without it). */
+lazy val qtModules = Seq("Qt6Widgets", "Qt6DBus", "Qt6Multimedia", "Qt6Svg")
+def qtFlags(what: String): Seq[String] = {
+  import scala.sys.process.*
+  scala.util.Try(Process(Seq("pkg-config", what) ++ qtModules).!!.trim.split("\\s+").toSeq.filter(_.nonEmpty)).getOrElse(Nil)
+}
+@transient val qtSmoke = taskKey[Unit]("Link the Qt backend's example and walk its demos headless, a screenshot of each in qt/out-smoke")
+
+lazy val qt = (project in file("qt"))
+  .enablePlugins(ScalaNativePlugin)
+  .settings(
+    name := "everyui-qt-example",   // the example app over the backend
+    publish / skip := true,
+    Compile / unmanagedSourceDirectories ++= backendSources("qt", spice = true),
+    Compile / unmanagedSourceDirectories += (file("app") / "qt" / "src" / "main" / "scala").getAbsoluteFile,   // the example's launcher
+    libraryDependencies ++= Seq(
+      "com.outr" %% "reactify" % reactifyVersion,
+      "com.outr" %% "spice-client-curl" % qtSpiceVersion,
+      "org.typelevel" %% "fabric-io" % qtFabricVersion,
+      "io.github.cquiroz" %% "scala-java-time" % "2.11.0",
+      // built on Scala Native 0.5.10: its test interface is the plugin's own 0.5.13 here, which keeps 0.5.10's
+      ("org.scalatest" %% "scalatest" % "3.2.20" % Test).exclude("org.scala-native", "test-interface_native0.5_3")
+    ),
+    Compile / mainClass := Some("everyui.qt.QtApp"),
+    // shared specs of plain Scala, run on Scala Native as well, beside the backend's own (QtLayerSpec)
+    Test / unmanagedSources ++= Seq("app/PathHistorySpec.scala", "app/PresenceSpec.scala", "app/BusySpec.scala",
+      "log/RedactSpec.scala", "log/AnsiParserSpec.scala", "log/LogClassifierSpec.scala",
+      "trickplay/BifIndexSpec.scala", "trickplay/Bifs.scala", "event/FlingSpec.scala")
+      .map(n => (file("desktop") / "src" / "test" / "scala" / "everyui" / n).getAbsoluteFile),
+    // the example's demos walked headless (Qt's offscreen platform: no display is touched, no input but the app's own
+    // hooks), a screenshot of each in qt/out-smoke; a demo that ends badly, logs an error or saves no picture fails it
+    qtSmoke := {
+      import scala.sys.process.*
+      val binary = fileConverter.value.toPath((Compile / nativeLink).value).toFile
+      val root = (ThisBuild / baseDirectory).value
+      val out = baseDirectory.value / "out-smoke"
+      val log = streams.value.log
+      IO.delete(out)
+      IO.createDirectory(out)
+      val demos = Seq("animation", "widgets", "input", "chat", "markdown", "logs", "tabs", "menus", "charts", "dispose",
+        "richlist", "icons", "sliders", "dates", "colors", "blocks", "typing", "drawer", "panes", "sidebar")
+      val failed = demos.filter { demo =>
+        val shot = out / (demo + ".png")
+        val lines = scala.collection.mutable.Buffer.empty[String]
+        val walk = "wait:1.5;key:Tab;key:Tab;wait:0.5;shot:" + shot.getAbsolutePath + ";quit"
+        val code = Process(Seq(binary.getAbsolutePath, "--size=1280x800", "--demo=" + demo,
+          "--assets=" + (root / "assets").getAbsolutePath, "--walk=" + walk), root, "QT_QPA_PLATFORM" -> "offscreen")
+          .!(ProcessLogger(l => lines += l, l => lines += l))
+        val errors = lines.filter(l => l.contains("[ui] ERROR") || l.startsWith("Exception in thread"))
+        val bad = code != 0 || !shot.isFile || errors.nonEmpty
+        log.info((if (bad) "FAILED " else "ok     ") + demo + (if (errors.nonEmpty) ": " + errors.head else ""))
+        bad
+      }
+      if (failed.nonEmpty) sys.error("the Qt smoke walk failed: " + failed.mkString(", "))
+    },
+    // the one class QtDBus needs moc for (a slot the portal's answer is delivered to), run through Qt's own moc into the
+    // C++ Scala Native compiles
+    Compile / resourceGenerators += Def.task {
+      import scala.sys.process.*
+      val header = (Compile / resourceDirectory).value / "scala-native" / "everyui_qt_portal.h"
+      val out = (Compile / resourceManaged).value / "scala-native" / "moc_everyui_qt_portal.cpp"
+      val moc = scala.util.Try(Process(Seq("pkg-config", "--variable=libexecdir", "Qt6Core")).!!.trim + "/moc").getOrElse("moc")
+      if (!out.exists || out.lastModified < header.lastModified) {
+        IO.createDirectory(out.getParentFile)
+        if (Process(Seq(moc, header.getAbsolutePath, "-o", out.getAbsolutePath, "-f", header.getName)).! != 0)
+          sys.error("moc failed on " + header)
+      }
+      Seq(out)
+    }.taskValue,
+    nativeConfig ~= { c =>
+      c.withCompileOptions(c.compileOptions ++ qtFlags("--cflags"))
+        .withCppOptions(c.cppOptions ++ Seq("-std=c++20", "-fPIC"))
+        .withLinkingOptions(c.linkingOptions ++ qtFlags("--libs") :+ "-lstdc++")
+        .withBaseName("everyui-qt")
+    }
+  )
+
 // --- android: the Android Views backend --------------------------------------
 // Native Views (TextView, ImageView, a ViewGroup that positions absolutely) for
 // Android phones and Android TV. No Gradle: the SDK's own tools package it —

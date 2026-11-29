@@ -1,0 +1,15 @@
+package everyui.network
+
+import rapid.Task
+import spice.http.WebSocket
+import spice.http.client.{CurlHttpClientImplementation, HttpClient}
+
+/** The Qt backend: Spice's client over libcurl (HTTP/2, WebSocket, TLS), on Scala Native. */
+object NetworkBackend {
+  /** Where relative URLs go when the app names nowhere (`Network.origin`): nowhere, off the web. */
+  def origin(): String = ""
+  SpiceHttp.use(CurlHttpClientImplementation)
+  private lazy val client: HttpClient = SpiceHttp.client(CurlHttpClientImplementation)
+  def webSocket(url: String): WebSocket = SpiceHttp.webSocket(client, url)
+  def http(call: HttpCall): Task[HttpResult] = SpiceHttp.call(client, call)
+}

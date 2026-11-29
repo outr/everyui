@@ -1,0 +1,101 @@
+// The Qt layer's own declarations, shared by its files (everyui_qt.cpp: the tree, drawing and input;
+// everyui_qt_media.cpp: players; everyui_qt_portal.cpp: the desktop portal). Not part of the ABI (everyui.h).
+#ifndef EVERYUI_QT_H
+#define EVERYUI_QT_H
+
+#include "everyui.h"
+
+#include <QApplication>
+#include <QColor>
+#include <QImage>
+#include <QPixmap>
+#include <QString>
+#include <QWidget>
+#include <optional>
+#include <vector>
+
+namespace eui {
+
+struct Shadow {
+  double x = 0, y = 0, blur = 0;
+  QColor color;
+  bool on = false;
+};
+
+// a run of styled words (eui_run_add), drawn in one paragraph
+struct Run {
+  QString text, family, href, image;
+  int weight = 0;
+  double size = 0, letterSpacing = 0;
+  int flags = 0;   // 1 italic, 2 underline, 4 strike, 8 its own letter spacing
+  QColor color, background;
+};
+
+// a paint: none, a colour's gradient across the box by a CSS angle, or a radial one from a centre
+struct Paint {
+  int kind = 0;   // 0 none, 1 linear, 2 radial
+  double angle = 0, x = 0, y = 0, radius = 0;
+  std::vector<std::pair<double, QColor>> stops;
+};
+
+struct Node {
+  QWidget *widget = nullptr;
+  int kind = EUI_BOX;
+  double x = 0, y = 0, w = -1, h = -1, rotation = 0, scale = 1;
+  bool visible = true;
+  // look
+  QColor background, borderColor, tint, ring, multiply;
+  Paint gradient, textGradient;
+  double radius = 0, borderWidth = 0, blur = 0, opacity = 1, darken = 0, ringRadius = 0;
+  Shadow shadow, textShadow;
+  double outlineWidth = 0;
+  QColor outline;
+  bool clip = false;
+  int fadeAcross = 0;   // the edges faded: 0 none, 1 left and right, 2 top and bottom
+  double fadeStart = 0, fadeEnd = 0;
+  QByteArray figures;   // an SVG document the box draws at its size
+  QImage shadowImage;
+  QSize shadowFor;
+  // text
+  QString text, family, direction;
+  std::vector<Run> runs;
+  int weight = 400, tabSize = 8;
+  double size = 0, letterSpacing = 0, lineHeight = 0, wrapLimit = 0;
+  bool italic = false, wrap = false;
+  QColor color = Qt::black;
+  int align = 0;   // 0 start, 1 centre, 2 end
+  std::optional<QSizeF> whole;
+  double wrappedAt = -1;
+  QSizeF wrapped;
+  // a picture
+  QPixmap pixmap;
+  QByteArray svg;   // an SVG picture's document, drawn at the node's size rather than scaled
+  // meaning
+  QString role, label, description;
+  int headingLevel = 0;
+  // what its motion moves (eui_motion): an offset from where it is placed, and in place of its own turn, opacity and
+  // scale while it runs
+  QObject *motion = nullptr;
+  double moveX = 0, moveY = 0;
+  std::optional<double> moveRotation, moveOpacity;
+  std::optional<QPointF> moveScale;
+  // the tree
+  uint64_t parent = 0;
+  std::vector<uint64_t> children;
+  uint64_t listens = 0;   // the events it is heard for, a bit each
+  bool pressing = false;
+};
+
+extern QApplication *app;
+extern QWidget *window;
+extern uint64_t root;
+
+Node *node(uint64_t id);
+bool emitEvent(uint64_t node, int event, double a, double b, const QString *text = nullptr);
+QColor parseColor(const QString &s);
+// `f` on the thread that draws, now if this is it
+void onMain(std::function<void()> f);
+
+}  // namespace eui
+
+#endif

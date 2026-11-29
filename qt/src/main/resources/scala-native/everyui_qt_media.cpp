@@ -1,0 +1,411 @@
+// A video or a sound (EUI_VIDEO, EUI_AUDIO): Qt Multimedia's QMediaPlayer (FFmpeg underneath: HLS, files, every
+// common codec) with its audio, video and subtitle tracks; a video's frames drawn by the node's own widget, fitted or
+// covering its box, and the subtitles' words handed to the program, which draws them itself (EUI_MEDIA "cues").
+
+#include "everyui_qt.h"
+
+#include <QAudioOutput>
+#include <QMediaFormat>
+#include <QMediaMetaData>
+#include <QMediaPlayer>
+#include <QPainter>
+#include <QVideoFrame>
+#include <QVideoSink>
+#include <cstring>
+
+namespace eui {
+namespace {
+
+QString languageOf(const QMediaMetaData &m) {
+  QVariant v = m.value(QMediaMetaData::Language);
+  if (!v.isValid()) return QString();
+  QLocale::Language l = v.value<QLocale::Language>();
+  return l == QLocale::AnyLanguage ? QString() : QLocale(l).name().section('_', 0, 0);
+}
+
+class EuiPlayer : public QWidget {
+public:
+  uint64_t id;
+  QMediaPlayer *player;
+  QAudioOutput *audio;
+  QVideoSink *sink = nullptr;
+  QImage frame;
+  QString source, cues, failure, wantAudio, wantText;
+  double start = 0;
+  bool cover = false, wanted = false, ready = false;
+
+  EuiPlayer(uint64_t id, bool video) : id(id) {
+    player = new QMediaPlayer(this);
+    audio = new QAudioOutput(this);
+    player->setAudioOutput(audio);
+    if (video) {
+      sink = new QVideoSink(this);
+      player->setVideoSink(sink);
+      QObject::connect(sink, &QVideoSink::videoFrameChanged, this, [this](const QVideoFrame &f) {
+        frame = f.toImage();
+        update();
+      });
+      QObject::connect(sink, &QVideoSink::subtitleTextChanged, this, [this](const QString &t) {
+        cues = t;
+        tell("cues");
+      });
+    }
+    QObject::connect(player, &QMediaPlayer::mediaStatusChanged, this, [this](QMediaPlayer::MediaStatus s) {
+      if (s == QMediaPlayer::LoadedMedia || s == QMediaPlayer::BufferedMedia) {
+        if (!ready) {
+          ready = true;
+          if (start > 0) player->setPosition(qint64(start * 1000));
+          chooseTracks();
+          if (wanted) player->play();
+          tell("ready");
+        }
+      } else if (s == QMediaPlayer::EndOfMedia) {
+        if (player->loops() == 1) tell(ready ? "ended" : (failure = "ended without playing", "error"));
+      } else if (s == QMediaPlayer::InvalidMedia) {
+        failure = "invalid media: " + player->errorString();
+        tell("error");
+      }
+    });
+    QObject::connect(player, &QMediaPlayer::errorOccurred, this, [this](QMediaPlayer::Error, const QString &said) {
+      failure = said;
+      tell("error");
+    });
+    QObject::connect(player, &QMediaPlayer::tracksChanged, this, [this] {
+      chooseTracks();
+      tell("tracks");
+    });
+  }
+
+  void tell(const QString &what) { emitEvent(id, EUI_MEDIA, 0, 0, &what); }
+
+  // the tracks in the languages asked for (setMediaLanguages): the first audio track in it, and the first subtitles
+  // in it ("off" none)
+  void chooseTracks() {
+    auto pick = [](const QList<QMediaMetaData> &tracks, const QString &lang) {
+      for (int i = 0; i < tracks.size(); i++)
+        if (languageOf(tracks[i]) == lang) return i;
+      return -1;
+    };
+    if (!wantAudio.isEmpty()) {
+      int i = pick(player->audioTracks(), wantAudio);
+      if (i >= 0) player->setActiveAudioTrack(i);
+    }
+    if (wantText == "off") player->setActiveSubtitleTrack(-1);
+    else if (!wantText.isEmpty()) {
+      int i = pick(player->subtitleTracks(), wantText);
+      if (i >= 0) player->setActiveSubtitleTrack(i);
+    }
+  }
+
+  void open(const QString &url) {
+    if (url == source) return;
+    source = url;
+    ready = false;
+    failure.clear();
+    cues.clear();
+    frame = QImage();
+    player->setSource(url.isEmpty() ? QUrl() : QUrl::fromUserInput(url));
+    update();
+  }
+
+protected:
+  void paintEvent(QPaintEvent *) override {
+    if (frame.isNull()) return;
+    QPainter p(this);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    QSizeF box = size(), pic = frame.size();
+    double k = cover ? std::max(box.width() / pic.width(), box.height() / pic.height())
+                     : std::min(box.width() / pic.width(), box.height() / pic.height());
+    QSizeF shown = pic * k;
+    p.drawImage(QRectF(QPointF((box.width() - shown.width()) / 2, (box.height() - shown.height()) / 2), shown), frame);
+  }
+};
+
+EuiPlayer *playerOf(Node &n) { return n.kind == EUI_VIDEO || n.kind == EUI_AUDIO ? static_cast<EuiPlayer *>(n.widget) : nullptr; }
+
+QString describe(const QMediaMetaData &m) {
+  QString codec;
+  QVariant a = m.value(QMediaMetaData::AudioCodec), v = m.value(QMediaMetaData::VideoCodec);
+  if (a.isValid()) codec = QMediaFormat::audioCodecName(a.value<QMediaFormat::AudioCodec>());
+  else if (v.isValid()) codec = QMediaFormat::videoCodecName(v.value<QMediaFormat::VideoCodec>());
+  return codec;
+}
+
+}  // namespace
+
+QWidget *newPlayer(uint64_t id, bool video) { return new EuiPlayer(id, video); }
+
+bool mediaSetF64(Node &n, int prop, double v) {
+  EuiPlayer *m = playerOf(n);
+  if (!m) return false;
+  switch (prop) {
+    case EUI_MEDIA_VOLUME: m->audio->setVolume(float(std::clamp(v, 0.0, 1.0))); return true;
+    case EUI_MEDIA_RATE: m->player->setPlaybackRate(v); return true;
+    case EUI_MEDIA_POSITION: m->player->setPosition(qint64(v * 1000)); return true;
+    case EUI_MEDIA_START: m->start = v; return true;
+    default: return false;
+  }
+}
+
+bool mediaSetI32(Node &n, int prop, int v) {
+  EuiPlayer *m = playerOf(n);
+  if (!m) return false;
+  switch (prop) {
+    case EUI_MEDIA_PLAYING:
+      m->wanted = v != 0;
+      if (!m->wanted) m->player->pause();
+      else if (m->ready) m->player->play();
+      return true;
+    case EUI_MEDIA_LOOP: m->player->setLoops(v ? QMediaPlayer::Infinite : 1); return true;
+    case EUI_MEDIA_MUTED: m->audio->setMuted(v != 0); return true;
+    case EUI_MEDIA_COVER: m->cover = v != 0; m->update(); return true;
+    default: return false;
+  }
+}
+
+bool mediaSetStr(Node &n, int prop, const QString &s) {
+  EuiPlayer *m = playerOf(n);
+  if (!m) return false;
+  switch (prop) {
+    case EUI_MEDIA_SOURCE: m->open(s); return true;
+    case EUI_MEDIA_LANGUAGES: {   // "audio text"
+      m->wantAudio = s.section(' ', 0, 0);
+      m->wantText = s.section(' ', 1, 1);
+      if (m->ready) m->chooseTracks();
+      return true;
+    }
+    case EUI_MEDIA_TRACK: {   // "audio 2", "text 1", "text off"
+      QString kind = s.section(' ', 0, 0), id = s.section(' ', 1, 1);
+      if (kind == "audio") m->player->setActiveAudioTrack(id.toInt());
+      else if (kind == "text") m->player->setActiveSubtitleTrack(id == "off" ? -1 : id.toInt());
+      else if (kind == "video") m->player->setActiveVideoTrack(id.toInt());
+      if (kind == "text" && id == "off") {
+        m->cues.clear();
+        m->tell("cues");
+      }
+      return true;
+    }
+    default: return false;
+  }
+}
+
+bool mediaGetF64(Node &n, int prop, double &out) {
+  EuiPlayer *m = playerOf(n);
+  if (!m) return false;
+  switch (prop) {
+    case EUI_MEDIA_POSITION: out = m->player->position() / 1000.0; return true;
+    case EUI_MEDIA_DURATION: out = m->player->duration() / 1000.0; return true;
+    case EUI_MEDIA_WAITING: {
+      auto s = m->player->mediaStatus();
+      out = s == QMediaPlayer::LoadingMedia || s == QMediaPlayer::BufferingMedia || s == QMediaPlayer::StalledMedia ? 1 : 0;
+      return true;
+    }
+    case EUI_MEDIA_VIDEO_WIDTH: out = m->sink ? m->sink->videoSize().width() : 0; return true;
+    case EUI_MEDIA_VIDEO_HEIGHT: out = m->sink ? m->sink->videoSize().height() : 0; return true;
+    default: return false;
+  }
+}
+
+void mediaFree(Node &n) {
+  if (EuiPlayer *m = playerOf(n)) {
+    m->player->stop();
+    m->player->setSource(QUrl());
+  }
+}
+
+}  // namespace eui
+
+using namespace eui;
+
+extern "C" {
+
+// the tracks, a line each: "kind\tid\tlanguage\tlabel\tformat\tactive", kind audio, video or text
+char *eui_media_tracks(uint64_t id) {
+  QString out;
+  if (Node *n = node(id))
+    if (EuiPlayer *m = playerOf(*n)) {
+      auto list = [&](const char *kind, const QList<QMediaMetaData> &tracks, int active) {
+        for (int i = 0; i < tracks.size(); i++)
+          out += QString("%1\t%2\t%3\t%4\t%5\t%6\n").arg(kind).arg(i).arg(languageOf(tracks[i]))
+                     .arg(tracks[i].stringValue(QMediaMetaData::Title).replace('\t', ' ')).arg(describe(tracks[i]))
+                     .arg(i == active ? 1 : 0);
+      };
+      list("audio", m->player->audioTracks(), m->player->activeAudioTrack());
+      list("video", m->player->videoTracks(), m->player->activeVideoTrack());
+      list("text", m->player->subtitleTracks(), m->player->activeSubtitleTrack());
+    }
+  return strdup(out.toUtf8().constData());
+}
+
+// what the player says of itself: field 0 the subtitles' words now, 1 the last failure, 2 the audio's codec, 3 the
+// video's
+char *eui_media_info(uint64_t id, int32_t field) {
+  QString out;
+  if (Node *n = node(id))
+    if (EuiPlayer *m = playerOf(*n)) {
+      if (field == 0) out = m->cues;
+      else if (field == 1) out = m->failure;
+      else if (field == 2 || field == 3) {
+        QVariant c = m->player->metaData().value(field == 2 ? QMediaMetaData::AudioCodec : QMediaMetaData::VideoCodec);
+        if (c.isValid()) out = field == 2 ? QMediaFormat::audioCodecName(c.value<QMediaFormat::AudioCodec>())
+                                          : QMediaFormat::videoCodecName(c.value<QMediaFormat::VideoCodec>());
+      }
+    }
+  return strdup(out.toUtf8().constData());
+}
+
+}  // extern "C"
+
+// ---- voice audio: 16-bit mono PCM to and from the system's default devices (QAudioSource, QAudioSink) ------------
+
+#include <QAudioDevice>
+#include <QAudioFormat>
+#include <QAudioSink>
+#include <QAudioSource>
+#include <QMediaDevices>
+#include <QTimer>
+
+namespace eui {
+namespace {
+
+QAudioFormat mono(int rate) {
+  QAudioFormat f;
+  f.setSampleRate(rate);
+  f.setChannelCount(1);
+  f.setSampleFormat(QAudioFormat::Int16);
+  return f;
+}
+
+// a capture: what the microphone gave, held until the program reads it (EUI_SOUND: a its number, b frames waiting)
+struct Capture {
+  QAudioSource *source = nullptr;
+  QIODevice *device = nullptr;
+  QByteArray held;
+};
+
+// an output: what the program wrote, fed to the device as it has room; EUI_SOUND every 20 ms while it plays, a its
+// number and b the frames played since it opened or was flushed
+struct Output {
+  QAudioSink *sink = nullptr;
+  QIODevice *device = nullptr;
+  QByteArray pending;
+  QTimer *timer = nullptr;
+  qint64 base = 0;   // the device's microseconds at the last flush
+  int rate = 0;
+};
+
+QHash<uint64_t, Capture *> captures;
+QHash<uint64_t, Output *> outputs;
+uint64_t lastAudio = 0;
+
+}  // namespace
+}  // namespace eui
+
+using namespace eui;
+
+extern "C" {
+
+int32_t eui_audio_capturable() { return QMediaDevices::defaultAudioInput().isNull() ? 0 : 1; }
+int32_t eui_audio_playable() { return QMediaDevices::defaultAudioOutput().isNull() ? 0 : 1; }
+
+// the default microphone at `rate` (or the nearest it takes): its number, and the rate it runs at; 0 where none opens
+uint64_t eui_audio_in(int32_t rate, int32_t *opened) {
+  QAudioDevice in = QMediaDevices::defaultAudioInput();
+  if (in.isNull()) return 0;
+  QAudioFormat f = mono(rate);
+  if (!in.isFormatSupported(f)) f = mono(in.preferredFormat().sampleRate());
+  auto *c = new Capture;
+  c->source = new QAudioSource(in, f, app);
+  c->device = c->source->start();
+  if (!c->device) {
+    delete c->source;
+    delete c;
+    return 0;
+  }
+  uint64_t id = ++lastAudio;
+  captures[id] = c;
+  QObject::connect(c->device, &QIODevice::readyRead, c->source, [id, c] {
+    c->held += c->device->readAll();
+    emitEvent(0, EUI_SOUND, double(id), double(c->held.size() / 2));
+  });
+  *opened = f.sampleRate();
+  return id;
+}
+
+// up to `capacity` frames of capture `id`, as they came: how many
+int32_t eui_audio_read(uint64_t id, int16_t *out, int32_t capacity) {
+  Capture *c = captures.value(id);
+  if (!c) return 0;
+  int frames = std::min<int>(capacity, int(c->held.size() / 2));
+  memcpy(out, c->held.constData(), size_t(frames) * 2);
+  c->held.remove(0, frames * 2);
+  return frames;
+}
+
+void eui_audio_in_stop(uint64_t id) {
+  if (Capture *c = captures.take(id)) {
+    c->source->stop();
+    c->source->deleteLater();
+    delete c;
+  }
+}
+
+// an output to the default speakers at `rate`: its number, 0 where none opens
+uint64_t eui_audio_out(int32_t rate) {
+  QAudioDevice out = QMediaDevices::defaultAudioOutput();
+  if (out.isNull()) return 0;
+  auto *o = new Output;
+  o->rate = rate;
+  o->sink = new QAudioSink(out, mono(rate), app);
+  o->sink->setBufferSize(rate / 5 * 2);
+  o->device = o->sink->start();
+  if (!o->device) {
+    delete o->sink;
+    delete o;
+    return 0;
+  }
+  uint64_t id = ++lastAudio;
+  outputs[id] = o;
+  o->timer = new QTimer(o->sink);
+  o->timer->setInterval(20);
+  QObject::connect(o->timer, &QTimer::timeout, o->sink, [id, o] {
+    if (!o->pending.isEmpty()) {
+      qint64 room = std::min<qint64>(o->sink->bytesFree(), o->pending.size()) & ~qint64(1);
+      if (room > 0) o->pending.remove(0, o->device->write(o->pending.constData(), room));
+    }
+    double played = double(o->sink->processedUSecs() - o->base) * o->rate / 1e6
+                    - double(o->sink->bufferSize() - o->sink->bytesFree()) / 2;
+    emitEvent(0, EUI_SOUND, double(id), std::max(0.0, played));
+  });
+  o->timer->start();
+  return id;
+}
+
+void eui_audio_write(uint64_t id, const int16_t *samples, int32_t frames, double volume) {
+  Output *o = outputs.value(id);
+  if (!o) return;
+  QByteArray block(reinterpret_cast<const char *>(samples), qsizetype(frames) * 2);
+  auto *s = reinterpret_cast<int16_t *>(block.data());
+  for (int i = 0; i < frames; i++) s[i] = int16_t(std::clamp(int(s[i] * volume), -32768, 32767));
+  o->pending += block;
+}
+
+// silenced at once, everything queued dropped, its count of frames played begun again
+void eui_audio_flush(uint64_t id) {
+  Output *o = outputs.value(id);
+  if (!o) return;
+  o->pending.clear();
+  o->sink->reset();
+  o->device = o->sink->start();
+  o->base = o->sink->processedUSecs();
+}
+
+void eui_audio_close(uint64_t id) {
+  if (Output *o = outputs.take(id)) {
+    o->sink->stop();
+    o->sink->deleteLater();
+    delete o;
+  }
+}
+
+}  // extern "C"

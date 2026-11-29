@@ -1,0 +1,2129 @@
+// EveryUI's render library on Qt 6 Widgets (the ABI: everyui.h).
+//
+// The program owns the tree's meaning; this library owns the widgets. Every container is an EuiBox, a QWidget placed
+// at the program's x and y and size, painting its own look (background or gradient, corners, border, a drawing's
+// figures) and its children's box shadows and focus rings. Text is an EuiText painting a QTextLayout, so what is
+// measured is what is drawn; a picture is an EuiImage; a field a frameless QLineEdit, and a box of lines a frameless
+// QPlainTextEdit, so typing, IME, selection and the context menu are Qt's own. What a widget cannot be by itself
+// (turned, scaled, blurred, darkened, tinted, faded at its edges, seen through) an EuiEffect draws over it. Input is
+// heard once, at the application, and walked up the node chain.
+
+#include "everyui_qt.h"
+
+#include <QAccessibleWidget>
+#include <QCache>
+#include <QClipboard>
+#include <QDesktopServices>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QEnterEvent>
+#include <QFile>
+#include <QFileInfo>
+#include <QDropEvent>
+#include <QFontDatabase>
+#include <QGraphicsEffect>
+#include <QGlyphRun>
+#include <QImageReader>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMimeData>
+#include <QNativeGestureEvent>
+#include <QPainter>
+#include <QParallelAnimationGroup>
+#include <QSequentialAnimationGroup>
+#include <QVariantAnimation>
+#include <QPainterPath>
+#include <QPlainTextEdit>
+#include <QRawFont>
+#include <QScreen>
+#include <QStyle>
+#include <QStyleHints>
+#include <QSvgRenderer>
+#include <QSystemTrayIcon>
+#include <QTextLayout>
+#include <QThread>
+#include <QTimeZone>
+#include <QTimer>
+#include <QToolTip>
+#include <QUrl>
+#include <QWheelEvent>
+#include <QWindow>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+
+namespace eui {
+
+QApplication *app = nullptr;
+QWidget *window = nullptr;
+uint64_t root = 0;
+
+namespace {
+
+eui_event_fn callback = nullptr;
+std::vector<Node *> nodes;   // by number - 1; a freed node's slot is null and its number is not used again
+QWidget *limbo = nullptr;    // where a node taken from its parent waits: never shown, so it never becomes a window
+uint64_t calls = 0, serial = 0;
+long live = 0;
+QElapsedTimer started;
+QSystemTrayIcon *tray = nullptr;
+QCache<QString, QImage> images(192 * 1024);   // pictures given by their bytes, by name; their cost in KB
+QHash<QString, QByteArray> svgs;              // SVG pictures given by their bytes, by name
+
+// the SVG document a picture's name is: given by its bytes, or a file of one; none for any other picture
+QByteArray svgOf(const QString &name) {
+  if (name.isEmpty()) return QByteArray();
+  if (svgs.contains(name)) return svgs.value(name);
+  if (name.endsWith(".svg", Qt::CaseInsensitive)) {
+    QFile f(name);
+    if (f.open(QIODevice::ReadOnly)) return f.readAll();
+  }
+  return QByteArray();
+}
+
+bool frameAsked = false, painted = false, deferredTick = false;
+bool leaving = false;   // the window closing as the program asked, which is not asked again
+bool startHidden = false;   // hidden before the loop ran: never shown by it
+struct Frame { double start, update, paint, end; };
+std::vector<Frame> frames;
+bool recording = false;
+std::optional<Frame> pendingFrame;
+
+inline void count() { calls++; }
+// the size the app is drawn at (eui_set_f64(0, EUI_SCALE)): every length the program gives is drawn that many times over,
+// and every one it reads back is in its own units again
+double zoom = 1;
+inline double Z(double v) { return v * zoom; }
+double nowMs() {
+  if (!started.isValid()) started.start();
+  return started.nsecsElapsed() / 1e6;
+}
+// what it is drawn with: its motion's while one moves it, else its own
+double opacityOf(const Node &n) { return n.moveOpacity.value_or(n.opacity); }
+double rotationOf(const Node &n) { return n.moveRotation.value_or(n.rotation); }
+QPointF scaleOf(const Node &n) { return n.moveScale.value_or(QPointF(n.scale, n.scale)); }
+bool shown(const Node &n) { return n.visible && opacityOf(n) > 0; }
+uint64_t idOf(const QObject *o) { return o ? o->property("eui").toULongLong() : 0; }
+bool isEditor(int kind) { return kind == EUI_FIELD || kind == EUI_SECRET || kind == EUI_AREA; }
+QString str(const char *s) { return QString::fromUtf8(s ? s : ""); }
+
+// "x y blur #hex", or none for ""
+Shadow parseShadow(const QString &s) {
+  Shadow r;
+  QStringList p = s.split(' ', Qt::SkipEmptyParts);
+  if (p.size() < 4) return r;
+  r.x = p[0].toDouble();
+  r.y = p[1].toDouble();
+  r.blur = p[2].toDouble();
+  r.color = parseColor(p[3]);
+  r.on = r.color.isValid();
+  return r;
+}
+
+// "linear <angle> <stops>" or "radial <x> <y> <radius> <stops>", the stops as everyui.Gradient encodes them
+// ("#rrggbbaa at,..."); none for ""
+Paint parsePaint(const QString &s) {
+  Paint p;
+  QStringList head = s.split(' ', Qt::SkipEmptyParts);
+  if (head.size() < 3) return p;
+  int stopsAt = 0;
+  if (head[0] == "linear") {
+    p.kind = 1;
+    p.angle = head[1].toDouble();
+    stopsAt = 2;
+  } else if (head[0] == "radial" && head.size() >= 5) {
+    p.kind = 2;
+    p.x = head[1].toDouble();
+    p.y = head[2].toDouble();
+    p.radius = head[3].toDouble();
+    stopsAt = 4;
+  } else return p;
+  for (const QString &stop : head.mid(stopsAt).join(' ').split(',', Qt::SkipEmptyParts)) {
+    QStringList kv = stop.trimmed().split(' ');
+    if (kv.size() == 2) p.stops.push_back({kv[1].toDouble(), parseColor(kv[0])});
+  }
+  if (p.stops.empty()) p.kind = 0;
+  return p;
+}
+
+// the paint as a brush over `r`: a linear one by a CSS angle (0 up, 90 right), as the JavaFX backend lays it
+QBrush brushOf(const Paint &p, const QRectF &r) {
+  QGradientStops stops;
+  for (auto &[at, c] : p.stops) stops.push_back({std::clamp(at, 0.0, 1.0), c});
+  if (p.kind == 2) {
+    QRadialGradient g(r.topLeft() + QPointF(Z(p.x), Z(p.y)), std::max(0.01, Z(p.radius)));
+    g.setStops(stops);
+    return QBrush(g);
+  }
+  double rad = p.angle * M_PI / 180.0, dx = std::sin(rad) / 2, dy = -std::cos(rad) / 2;
+  QLinearGradient g(r.x() + (0.5 - dx) * r.width(), r.y() + (0.5 - dy) * r.height(),
+                    r.x() + (0.5 + dx) * r.width(), r.y() + (0.5 + dy) * r.height());
+  g.setStops(stops);
+  return QBrush(g);
+}
+
+// a box blur three times over (close to a Gaussian), in place, on a premultiplied image
+void blurImage(QImage &img, int radius) {
+  if (radius < 1) return;
+  const int w = img.width(), h = img.height();
+  std::vector<uint32_t> line(std::max(w, h));
+  auto pass = [&](uint32_t *p, int n, int stride) {
+    for (int k = 0; k < 3; k++) {
+      for (int i = 0; i < n; i++) line[i] = p[i * stride];
+      int sum[4] = {0, 0, 0, 0};
+      auto add = [&](uint32_t c, int sign) {
+        for (int b = 0; b < 4; b++) sum[b] += sign * int((c >> (b * 8)) & 255);
+      };
+      for (int i = -radius; i <= radius; i++) add(line[std::clamp(i, 0, n - 1)], 1);
+      const int span = 2 * radius + 1;
+      for (int i = 0; i < n; i++) {
+        uint32_t c = 0;
+        for (int b = 0; b < 4; b++) c |= uint32_t(sum[b] / span) << (b * 8);
+        p[i * stride] = c;
+        add(line[std::clamp(i - radius, 0, n - 1)], -1);
+        add(line[std::clamp(i + radius + 1, 0, n - 1)], 1);
+      }
+    }
+  };
+  auto *bits = reinterpret_cast<uint32_t *>(img.bits());
+  const int stride = img.bytesPerLine() / 4;
+  for (int y = 0; y < h; y++) pass(bits + y * stride, w, 1);
+  for (int x = 0; x < w; x++) pass(bits + x, h, stride);
+}
+
+// ---- text ----------------------------------------------------------------------------------------------------
+
+QFont fontFor(const QString &family, int weight, bool italic, double size, double letterSpacing) {
+  QFont f;
+  if (!family.isEmpty()) f.setFamilies({family});
+  f.setWeight(QFont::Weight(std::clamp(weight, 100, 900)));
+  f.setItalic(italic);
+  // pixels as points at the window's logical resolution: a fractional size stays fractional
+  f.setPointSizeF(Z(size > 0 ? size : 14.0) * 72.0 / (window ? window->logicalDpiY() : 96.0));
+  f.setHintingPreference(QFont::PreferNoHinting);
+  if (letterSpacing != 0) f.setLetterSpacing(QFont::AbsoluteSpacing, Z(letterSpacing));
+  return f;
+}
+QFont fontOf(const Node &n) { return fontFor(n.family, n.weight, n.italic, n.size, n.letterSpacing); }
+
+bool rightToLeft(const Node &n) {
+  if (n.direction == "rtl") return true;
+  if (n.direction == "auto") return n.text.isRightToLeft();
+  return n.direction.isEmpty() && QGuiApplication::layoutDirection() == Qt::RightToLeft;
+}
+
+// the runs' words as one paragraph, each run's look a format over its range (an inline picture held as a space as
+// wide as the picture, drawn there by the text's paint)
+void runFormats(const Node &n, QString &text, QList<QTextLayout::FormatRange> &formats) {
+  text.clear();
+  for (const Run &r : n.runs) {
+    QTextLayout::FormatRange f;
+    f.start = text.size();
+    QString words = r.image.isEmpty() ? r.text : QString(QChar(0x2002));
+    text += words;
+    f.length = words.size();
+    QFont font = fontFor(r.family.isEmpty() ? n.family : r.family, r.weight > 0 ? r.weight : n.weight,
+                         (r.flags & 1) || n.italic, r.size > 0 ? r.size : n.size, (r.flags & 8) ? r.letterSpacing : n.letterSpacing);
+    if (!r.image.isEmpty()) {
+      double em = Z(r.size > 0 ? r.size : n.size > 0 ? n.size : 14.0) * 1.25;
+      font.setLetterSpacing(QFont::AbsoluteSpacing, em - QFontMetricsF(font).horizontalAdvance(QChar(0x2002)));
+    }
+    QTextCharFormat &c = f.format;
+    c.setFont(font);
+    if (r.color.isValid()) c.setForeground(r.color);
+    if (r.background.isValid()) c.setBackground(r.background);
+    if ((r.flags & 2) || !r.href.isEmpty()) c.setFontUnderline(true);
+    if (r.flags & 4) c.setFontStrikeOut(true);
+    if (!r.href.isEmpty()) {
+      c.setAnchor(true);
+      c.setAnchorHref(r.href);
+    }
+    formats.push_back(f);
+  }
+}
+
+// the words laid out at `width` (on their own lines where it is 0 or less); their size, each line placed
+QSizeF layOut(const Node &n, QTextLayout &layout, double width) {
+  QString text = n.text;
+  QList<QTextLayout::FormatRange> formats;
+  if (!n.runs.empty()) runFormats(n, text, formats);
+  text.replace('\n', QChar::LineSeparator);
+  layout.setText(text);
+  layout.setFont(fontOf(n));
+  layout.setFormats(formats);
+  QTextOption opt;
+  opt.setWrapMode(width > 0 ? QTextOption::WrapAtWordBoundaryOrAnywhere : QTextOption::ManualWrap);
+  opt.setTextDirection(rightToLeft(n) ? Qt::RightToLeft : Qt::LeftToRight);
+  QFontMetricsF fm(layout.font());
+  opt.setTabStopDistance(fm.horizontalAdvance(' ') * std::max(1, n.tabSize));
+  layout.setTextOption(opt);
+  double y = 0, widest = 0;
+  layout.beginLayout();
+  for (;;) {
+    QTextLine line = layout.createLine();
+    if (!line.isValid()) break;
+    line.setLineWidth(width > 0 ? width : 1e6);
+    double natural = n.runs.empty() ? fm.ascent() + fm.descent() : line.ascent() + line.descent();
+    double lh = n.lineHeight > 0 ? Z(n.lineHeight) : natural;
+    line.setPosition(QPointF(0, y + (lh - natural) / 2));
+    y += lh;
+    widest = std::max(widest, line.naturalTextWidth());
+  }
+  layout.endLayout();
+  return QSizeF(widest, y);
+}
+
+QSizeF measure(Node &n, double width) {
+  if (width <= 0) {
+    if (!n.whole) {
+      QTextLayout l;
+      n.whole = layOut(n, l, -1);
+    }
+    return *n.whole;
+  }
+  if (n.wrappedAt != width) {
+    QTextLayout l;
+    n.wrapped = layOut(n, l, width);
+    n.wrappedAt = width;
+  }
+  return n.wrapped;
+}
+
+// ---- what a widget cannot be by itself: turned, scaled, blurred, darkened, tinted, faded, seen through ------------
+
+class EuiEffect : public QGraphicsEffect {
+public:
+  uint64_t id;
+  explicit EuiEffect(uint64_t id) : id(id) {}
+  QRectF boundingRectFor(const QRectF &r) const override {
+    Node *n = node(id);
+    if (!n) return r;
+    QPointF k = scaleOf(*n);
+    double turned = rotationOf(*n) != 0 || k.x() > 1 || k.y() > 1
+                        ? std::max(r.width(), r.height()) * std::max({1.0, k.x(), k.y()}) / 2 : 0;
+    double grow = Z(n->blur) * 2 + turned;
+    return r.adjusted(-grow, -grow, grow, grow);
+  }
+
+protected:
+  void draw(QPainter *p) override {
+    Node *n = node(id);
+    QPoint offset;
+    QPixmap px = sourcePixmap(Qt::LogicalCoordinates, &offset, QGraphicsEffect::NoPad);
+    if (!n || px.isNull()) return;
+    if (n->blur > 0 || n->darken > 0 || n->tint.isValid() || n->multiply.isValid() || n->fadeAcross) {
+      QImage img = px.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+      QPainter ip(&img);
+      QRectF all(0, 0, img.width() / img.devicePixelRatio(), img.height() / img.devicePixelRatio());
+      ip.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+      if (n->tint.isValid()) ip.fillRect(all, n->tint);
+      if (n->darken > 0) ip.fillRect(all, QColor(0, 0, 0, int(std::clamp(n->darken, 0.0, 1.0) * 255)));
+      if (n->multiply.isValid()) {   // every channel scaled (Platform.tint)
+        ip.setCompositionMode(QPainter::CompositionMode_Multiply);
+        ip.fillRect(all, n->multiply);
+        ip.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+      }
+      if (n->fadeAcross) {
+        bool across = n->fadeAcross == 1;
+        double length = std::max(1.0, across ? all.width() : all.height());
+        QLinearGradient g(0, 0, across ? length : 0, across ? 0 : length);
+        g.setColorAt(0, Qt::transparent);
+        g.setColorAt(std::clamp(Z(n->fadeStart) / length, 0.0, 1.0), Qt::black);
+        g.setColorAt(std::clamp(1 - Z(n->fadeEnd) / length, 0.0, 1.0), Qt::black);
+        g.setColorAt(1, Qt::transparent);
+        ip.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+        ip.fillRect(all, g);
+      }
+      ip.end();
+      if (n->blur > 0) blurImage(img, int(std::round(Z(n->blur) / 2 * img.devicePixelRatio())));
+      px = QPixmap::fromImage(img);
+    }
+    p->save();
+    p->setOpacity(p->opacity() * opacityOf(*n));
+    QPointF k = scaleOf(*n);
+    if (rotationOf(*n) != 0 || k != QPointF(1, 1)) {
+      QPointF c = QRectF(offset, px.deviceIndependentSize()).center();
+      p->setRenderHint(QPainter::SmoothPixmapTransform);
+      p->translate(c);
+      p->rotate(rotationOf(*n) * 180.0 / M_PI);
+      p->scale(k.x(), k.y());
+      p->translate(-c);
+    }
+    if (n->clip && n->radius > 0) {   // what it holds cut to its rounded corners, smoothly
+      QPainterPath round;
+      round.addRoundedRect(QRectF(offset, px.deviceIndependentSize()), Z(n->radius), Z(n->radius));
+      p->setRenderHint(QPainter::Antialiasing);
+      p->setClipPath(round, Qt::IntersectClip);
+    }
+    p->drawPixmap(offset, px);
+    p->restore();
+  }
+};
+
+// ---- the widgets -----------------------------------------------------------------------------------------------
+
+void paintShadow(QPainter &p, Node &c, const QRectF &at) {
+  const Shadow &s = c.shadow;
+  int pad = int(std::ceil(Z(s.blur) * 2));
+  QSize want(int(at.width()) + 2 * pad, int(at.height()) + 2 * pad);
+  if (c.shadowImage.isNull() || c.shadowFor != want) {
+    qreal dpr = p.device()->devicePixelRatioF();
+    QImage img(want * dpr, QImage::Format_ARGB32_Premultiplied);
+    img.setDevicePixelRatio(dpr);
+    img.fill(Qt::transparent);
+    QPainter ip(&img);
+    ip.setRenderHint(QPainter::Antialiasing);
+    ip.setPen(Qt::NoPen);
+    ip.setBrush(s.color);
+    ip.drawRoundedRect(QRectF(pad, pad, at.width(), at.height()), Z(c.radius), Z(c.radius));
+    ip.end();
+    blurImage(img, int(std::round(Z(s.blur) / 2 * dpr)));
+    c.shadowImage = img;
+    c.shadowFor = want;
+  }
+  p.drawImage(QPointF(at.x() - pad + Z(s.x), at.y() - pad + Z(s.y)), c.shadowImage);
+}
+
+// the opacity a node paints itself with: none of its own where an effect already applies it
+double paintOpacity(const Node &n) { return n.widget->graphicsEffect() ? 1.0 : opacityOf(n); }
+
+class EuiBox : public QWidget {
+public:
+  using QWidget::QWidget;
+  QSvgRenderer *drawing = nullptr;
+  ~EuiBox() override { delete drawing; }
+
+protected:
+  void paintEvent(QPaintEvent *) override {
+    Node *n = node(idOf(this));
+    if (!n) return;
+    QPainter p(this);
+    p.setOpacity(paintOpacity(*n));
+    p.setRenderHint(QPainter::Antialiasing);
+    for (uint64_t cid : n->children) {
+      Node *c = node(cid);
+      if (!c || !shown(*c)) continue;
+      QRectF at(c->widget->geometry());
+      if (c->shadow.on) paintShadow(p, *c, at);
+      if (c->ring.isValid()) {   // the focus ring, round the child's own shape, just outside it
+        p.setPen(QPen(c->ring, 2.0));
+        p.setBrush(Qt::NoBrush);
+        double r = Z(c->ringRadius > 0 ? c->ringRadius : c->radius) + 1.5;
+        p.drawRoundedRect(at.adjusted(-1.5, -1.5, 1.5, 1.5), r, r);
+      }
+    }
+    QRectF r = rect();
+    if (n->gradient.kind || (n->background.isValid() && n->background.alpha() > 0)) {
+      QBrush fill = n->gradient.kind ? brushOf(n->gradient, r) : QBrush(n->background);
+      p.setPen(Qt::NoPen);
+      p.setBrush(fill);
+      if (n->radius > 0) p.drawRoundedRect(r, Z(n->radius), Z(n->radius));
+      else p.fillRect(r, fill);
+    }
+    if (drawing && drawing->isValid()) {   // in the program's units over the box
+      drawing->setViewBox(QRectF(0, 0, width() / zoom, height() / zoom));
+      drawing->render(&p, r);
+    }
+    if (n->borderWidth > 0 && n->borderColor.isValid()) {
+      double half = Z(n->borderWidth) / 2;
+      p.setPen(QPen(n->borderColor, Z(n->borderWidth)));
+      p.setBrush(Qt::NoBrush);
+      p.drawRoundedRect(r.adjusted(half, half, -half, -half), std::max(0.0, Z(n->radius) - half), std::max(0.0, Z(n->radius) - half));
+    }
+    if (idOf(this) == root && !painted) {
+      painted = true;
+      QTimer::singleShot(0, [] { emitEvent(0, EUI_FIRST_PAINT, nowMs(), 0); });
+    }
+  }
+};
+
+class EuiText : public QWidget {
+public:
+  using QWidget::QWidget;
+  QTextLayout layout;
+  double laidAt = -2;
+  bool stale = true;
+
+  double inner(const Node &n) { return width() - (n.textShadow.on ? Z(std::abs(n.textShadow.x) + 2 * n.textShadow.blur) : 0); }
+  // where a line starts across the node: aligned in its width, the alignment's ends swapped for words read leftwards
+  double lineShift(const Node &n, const QTextLine &line) {
+    double room = inner(n) - line.naturalTextWidth();
+    int align = n.align;
+    if (rightToLeft(n) && align != 1) align = 2 - align;
+    return (align == 1 ? room / 2 : align == 2 ? room : 0) - line.x();
+  }
+  // the link under a point in the widget, "" where there is none
+  QString linkAt(QPointF at) {
+    Node *n = node(idOf(this));
+    if (!n || n->runs.empty()) return QString();
+    for (int i = 0; i < layout.lineCount(); i++) {
+      QTextLine line = layout.lineAt(i);
+      if (at.y() < line.y() || at.y() > line.y() + line.height()) continue;
+      int pos = line.xToCursor(at.x() - lineShift(*n, line), QTextLine::CursorOnCharacter);
+      for (const auto &f : layout.formats())
+        if (pos >= f.start && pos < f.start + f.length && f.format.isAnchor()) return f.format.anchorHref();
+    }
+    return QString();
+  }
+
+protected:
+  void paintEvent(QPaintEvent *) override {
+    Node *n = node(idOf(this));
+    if (!n) return;
+    const Shadow &s = n->textShadow;
+    double wrapAt = n->wrap ? inner(*n) : -1;
+    if (stale || laidAt != wrapAt) {
+      layOut(*n, layout, wrapAt);
+      laidAt = wrapAt;
+      stale = false;
+    }
+    QPainter p(this);
+    p.setOpacity(paintOpacity(*n));
+    p.setRenderHint(QPainter::TextAntialiasing);
+    p.setRenderHint(QPainter::Antialiasing);
+    auto drawLines = [&](QPainter &q, QPointF at, const QBrush &brush) {
+      q.setPen(QPen(brush, 1));
+      for (int i = 0; i < layout.lineCount(); i++) {
+        QTextLine line = layout.lineAt(i);
+        line.draw(&q, at + QPointF(lineShift(*n, line), 0));
+      }
+    };
+    if (s.on) {
+      qreal dpr = devicePixelRatioF();
+      QImage img(size() * dpr, QImage::Format_ARGB32_Premultiplied);
+      img.setDevicePixelRatio(dpr);
+      img.fill(Qt::transparent);
+      QPainter ip(&img);
+      drawLines(ip, QPointF(Z(s.x), Z(s.y)), s.color);
+      ip.end();
+      blurImage(img, int(std::round(Z(s.blur) / 2 * dpr)));
+      p.drawImage(0, 0, img);
+    }
+    if (n->outline.isValid() && n->outlineWidth > 0) {   // the edge laid outside the letters: stroked under the fill
+      QPainterPath path;
+      for (int i = 0; i < layout.lineCount(); i++) {
+        QTextLine line = layout.lineAt(i);
+        for (const QGlyphRun &g : line.glyphRuns()) {
+          QRawFont raw = g.rawFont();
+          auto ids = g.glyphIndexes();
+          auto at = g.positions();
+          for (int k = 0; k < ids.size(); k++)
+            path.addPath(raw.pathForGlyph(ids[k]).translated(at[k] + QPointF(lineShift(*n, line), 0)));
+        }
+      }
+      QPen pen(n->outline, Z(n->outlineWidth) * 2);
+      pen.setJoinStyle(Qt::RoundJoin);
+      p.strokePath(path, pen);
+    }
+    drawLines(p, QPointF(0, 0), n->textGradient.kind ? brushOf(n->textGradient, QRectF(rect())) : QBrush(n->color));
+    // inline pictures, where their spaces were laid
+    int at = 0;
+    for (const Run &r : n->runs) {
+      if (!r.image.isEmpty()) {
+        QImage file;
+        QImage *img = images.object(r.image);
+        if (!img) { file = QImage(r.image); img = &file; }
+        double em = Z(r.size > 0 ? r.size : n->size > 0 ? n->size : 14.0) * 1.25;
+        for (int i = 0; i < layout.lineCount(); i++) {
+          QTextLine line = layout.lineAt(i);
+          if (at < line.textStart() || at >= line.textStart() + line.textLength()) continue;
+          double x = line.cursorToX(at) + lineShift(*n, line);
+          if (!img->isNull()) p.drawImage(QRectF(x, line.y() + (line.height() - em) / 2, em, em), *img);
+        }
+      }
+      at += r.image.isEmpty() ? r.text.size() : 1;
+    }
+  }
+};
+
+class EuiImage : public QWidget {
+public:
+  using QWidget::QWidget;
+  QPixmap scaled;
+
+protected:
+  void paintEvent(QPaintEvent *) override {
+    Node *n = node(idOf(this));
+    if (!n || (n->pixmap.isNull() && n->svg.isEmpty())) return;
+    QSize want = size() * devicePixelRatioF();
+    if (scaled.size() != want) {   // drawn at its size once: an SVG from its document, sharp; a raster smoothly scaled
+      if (!n->svg.isEmpty()) {
+        QImage img(want, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter ip(&img);
+        QSvgRenderer(n->svg).render(&ip, QRectF(QPointF(0, 0), QSizeF(want)));
+        ip.end();
+        scaled = QPixmap::fromImage(img);
+      } else scaled = n->pixmap.scaled(want, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+      scaled.setDevicePixelRatio(devicePixelRatioF());
+    }
+    QPainter p(this);
+    p.setOpacity(paintOpacity(*n));
+    if (n->radius > 0) {
+      p.setRenderHint(QPainter::Antialiasing);
+      QPainterPath clip;
+      clip.addRoundedRect(QRectF(rect()), Z(n->radius), Z(n->radius));
+      p.setClipPath(clip);
+    }
+    p.drawPixmap(0, 0, scaled);
+  }
+};
+
+// the top-level window: closing is the program's to hear, and each paint closes the frame its tick began
+class EuiWindow : public QWidget {
+public:
+  using QWidget::QWidget;
+
+protected:
+  bool event(QEvent *e) override {
+    if (e->type() == QEvent::UpdateRequest) {
+      bool r = QWidget::event(e);
+      if (pendingFrame) {
+        double end = nowMs();
+        Frame f = *pendingFrame;
+        f.paint = end - (f.start + f.update);
+        f.end = end;
+        if (recording) frames.push_back(f);
+        pendingFrame.reset();
+      }
+      return r;
+    }
+    if (e->type() == QEvent::WindowActivate || e->type() == QEvent::WindowDeactivate)
+      emitEvent(0, EUI_WINDOW_FOCUS, e->type() == QEvent::WindowActivate ? 1 : 0, 0);
+    if (e->type() == QEvent::WindowStateChange) emitEvent(0, EUI_PRESENCE, isMinimized() ? 0 : 1, 0);
+    return QWidget::event(e);
+  }
+  // asked first (a 0): the program may hold it, to ask the person (Platform.leaveGuard); then closing for good (a 1)
+  void closeEvent(QCloseEvent *e) override {
+    if (!leaving && emitEvent(0, EUI_CLOSE, 0, 0)) {
+      e->ignore();
+      return;
+    }
+    emitEvent(0, EUI_CLOSE, 1, 0);
+    QWidget::closeEvent(e);
+    QApplication::quit();
+  }
+  void resizeEvent(QResizeEvent *) override {
+    if (Node *r = node(root)) r->widget->setGeometry(0, 0, width(), height());
+    emitEvent(0, EUI_RESIZE, width(), height());
+  }
+};
+
+// one tick of the frame clock: the program's frame, its work timed; the paint it causes closes the frame
+void tick() {
+  if (!frameAsked) return;
+  frameAsked = false;
+  double start = nowMs();
+  if (pendingFrame) {   // a tick that painted nothing
+    if (recording) frames.push_back(*pendingFrame);
+    pendingFrame.reset();
+  }
+  emitEvent(0, EUI_FRAME, start, 0);
+  pendingFrame = Frame{start, nowMs() - start, 0, nowMs()};
+}
+
+// where the frame clock ticks on Wayland: the window's own update requests, paced by the compositor's frame callbacks
+class Ticks : public QObject {
+public:
+  bool eventFilter(QObject *, QEvent *e) override {
+    if (e->type() != QEvent::UpdateRequest || !frameAsked) return false;
+    tick();
+    return true;
+  }
+};
+Ticks *ticks = nullptr;
+
+// X11 has no frame callback for a raster window: a tick at the screen's refresh rate instead, each due a period after
+// the last was due (not after it ran late), as a frame clock keeps time
+void askTick() {
+  if (!painted) {   // ticks come once the window is on screen
+    deferredTick = true;
+    QTimer::singleShot(4, [] { if (deferredTick) { deferredTick = false; askTick(); } });
+    return;
+  }
+  static const bool wayland = QGuiApplication::platformName().startsWith("wayland");
+  if (wayland) {
+    if (QWindow *wh = window->windowHandle()) wh->requestUpdate();
+    return;
+  }
+  static double due = 0;
+  due = std::max(due + 1000.0 / std::max(window->screen()->refreshRate(), 1.0), nowMs());
+  double wait = due - nowMs();
+  QTimer::singleShot(std::chrono::microseconds(int64_t(std::max(wait, 0.0) * 1000)), Qt::PreciseTimer, app, [] { tick(); });
+}
+
+// ---- placing -----------------------------------------------------------------------------------------------------
+
+void place(uint64_t id) {
+  Node *n = node(id);
+  if (!n || id == root) return;
+  double w = n->w > 0 ? Z(n->w) : n->w, h = n->h > 0 ? Z(n->h) : n->h;
+  if (n->kind == EUI_TEXT) {
+    double cw = w > 0 ? w : n->wrap && n->wrapLimit > 0 ? std::min(measure(*n, -1).width(), Z(n->wrapLimit)) : measure(*n, -1).width();
+    double ch = h > 0 ? h : n->wrap ? measure(*n, std::ceil(cw)).height() : measure(*n, -1).height();
+    w = cw;
+    h = ch;
+    if (n->textShadow.on) {   // room for the shadow beside and under the words
+      w += Z(std::abs(n->textShadow.x) + 2 * n->textShadow.blur);
+      h += Z(std::abs(n->textShadow.y) + 2 * n->textShadow.blur);
+    }
+  }
+  QRect g(int(std::round(Z(n->x + n->moveX))), int(std::round(Z(n->y + n->moveY))), int(std::ceil(std::max(w, 0.0))), int(std::ceil(std::max(h, 0.0))));
+  if (n->widget->geometry() != g) {
+    n->widget->setGeometry(g);
+    if (n->shadow.on || n->ring.isValid()) if (Node *p = node(n->parent)) p->widget->update();
+  }
+}
+
+void restyle(uint64_t id) {
+  Node *n = node(id);
+  if (!n) return;
+  n->whole.reset();
+  n->wrappedAt = -1;
+  if (n->kind == EUI_TEXT) {
+    auto *t = static_cast<EuiText *>(n->widget);
+    t->stale = true;
+    t->update();
+    place(id);
+  } else if (isEditor(n->kind)) {
+    n->widget->setFont(fontOf(*n));
+    QPalette pal = n->widget->palette();
+    pal.setColor(QPalette::Text, n->color);
+    QColor ph = n->color;
+    ph.setAlphaF(ph.alphaF() * 0.55f);
+    pal.setColor(QPalette::PlaceholderText, ph);
+    n->widget->setPalette(pal);
+    n->widget->setLayoutDirection(rightToLeft(*n) ? Qt::RightToLeft : Qt::LeftToRight);
+    if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget))
+      a->setTabStopDistance(QFontMetricsF(fontOf(*n)).horizontalAdvance(' ') * std::max(1, n->tabSize));
+  }
+}
+
+void applyVisible(uint64_t id) {
+  Node *n = node(id);
+  if (!n || (!n->parent && id != root)) return;
+  n->widget->setVisible(shown(*n));
+  if (n->shadow.on || n->ring.isValid()) if (Node *p = node(n->parent)) p->widget->update();
+}
+
+// Opacity is the painter's where the node draws alone (a leaf: no offscreen copy); a box with children, a field, or
+// anything turned, scaled, blurred, darkened, tinted or faded is drawn through its EuiEffect, offscreen first.
+void applyEffect(uint64_t id) {
+  Node *n = node(id);
+  if (!n) return;
+  const bool leaf = n->kind == EUI_TEXT || n->kind == EUI_IMAGE || (n->kind == EUI_BOX && n->children.empty());
+  const double o = opacityOf(*n);
+  const bool wanted = n->blur > 0 || n->darken > 0 || n->tint.isValid() || n->multiply.isValid() || n->fadeAcross || rotationOf(*n) != 0 ||
+                      scaleOf(*n) != QPointF(1, 1) || (o > 0 && o < 1 && !leaf) ||
+                      (n->clip && n->radius > 0 && !n->children.empty());
+  if (wanted) {
+    if (!n->widget->graphicsEffect()) n->widget->setGraphicsEffect(new EuiEffect(id));   // (the only effect a node has)
+    else n->widget->graphicsEffect()->update();
+  } else if (n->widget->graphicsEffect()) {
+    n->widget->setGraphicsEffect(nullptr);
+  }
+  applyVisible(id);
+  n->widget->update();
+}
+
+// ---- motion: tracks a node runs on its own, again and again (eui_motion), run only while it is seen --------------
+
+QSet<uint64_t> moving;
+
+// each motion running while its node is shown in the window, it and everything it is in, and paused while not: a
+// spinner taken off the screen, or in a box hidden, keeps no clock ticking
+void refreshMotions() {
+  for (uint64_t id : moving)
+    if (Node *n = node(id))
+      if (auto *g = qobject_cast<QAbstractAnimation *>(n->motion))
+        g->setPaused(!n->widget->isVisible());
+}
+
+// the motion stopped, and what it moved given back to the node's own
+void stopMotion(uint64_t id) {
+  Node *n = node(id);
+  if (!n || !n->motion) return;
+  delete n->motion;
+  n->motion = nullptr;
+  moving.remove(id);
+  n->moveX = n->moveY = 0;
+  n->moveRotation.reset();
+  n->moveOpacity.reset();
+  n->moveScale.reset();
+  place(id);
+  applyEffect(id);
+}
+
+// "property seconds delay at:a:b at:a:b ..." a line a track (position, rotation, opacity, scale), each key at its
+// fraction of the cycle, straight between keys
+void startMotion(uint64_t id, const QString &spec) {
+  stopMotion(id);
+  Node *n = node(id);
+  if (!n || spec.trimmed().isEmpty()) return;
+  auto *all = new QParallelAnimationGroup;
+  for (const QString &line : spec.split('\n', Qt::SkipEmptyParts)) {
+    QStringList p = line.split(' ', Qt::SkipEmptyParts);
+    if (p.size() < 4) continue;
+    QString property = p[0];
+    double seconds = std::max(0.001, p[1].toDouble()), delay = p[2].toDouble();
+    auto *a = new QVariantAnimation;
+    a->setDuration(int(seconds * 1000));
+    a->setLoopCount(-1);
+    for (int i = 3; i < p.size(); i++) {
+      QStringList k = p[i].split(':');
+      if (k.size() == 3) a->setKeyValueAt(std::clamp(k[0].toDouble(), 0.0, 1.0), QPointF(k[1].toDouble(), k[2].toDouble()));
+    }
+    QObject::connect(a, &QVariantAnimation::valueChanged, [id, property](const QVariant &v) {
+      Node *m = node(id);
+      if (!m) return;
+      QPointF at = v.toPointF();
+      if (property == "position") {
+        m->moveX = at.x();
+        m->moveY = at.y();
+        place(id);
+      } else {
+        if (property == "rotation") m->moveRotation = at.x();
+        else if (property == "opacity") m->moveOpacity = at.x();
+        else m->moveScale = at;
+        applyEffect(id);
+      }
+    });
+    if (delay > 0) {
+      auto *later = new QSequentialAnimationGroup;
+      later->addPause(int(delay * 1000));
+      later->addAnimation(a);
+      all->addAnimation(later);
+    } else all->addAnimation(a);
+  }
+  n->motion = all;
+  moving.insert(id);
+  all->start();
+  refreshMotions();
+}
+
+QAccessible::Role roleOf(const QString &name) {
+  static const QHash<QString, QAccessible::Role> roles = {
+      {"button", QAccessible::Button}, {"heading", QAccessible::Heading}, {"link", QAccessible::Link},
+      {"img", QAccessible::Graphic}, {"image", QAccessible::Graphic}, {"list", QAccessible::List},
+      {"listitem", QAccessible::ListItem}, {"checkbox", QAccessible::CheckBox}, {"switch", QAccessible::Switch},
+      {"textbox", QAccessible::EditableText}, {"dialog", QAccessible::Dialog}, {"alertdialog", QAccessible::AlertMessage},
+      {"group", QAccessible::Grouping}, {"progressbar", QAccessible::ProgressBar}, {"tab", QAccessible::PageTab},
+      {"tablist", QAccessible::PageTabList}, {"tabpanel", QAccessible::Pane}, {"menu", QAccessible::PopupMenu},
+      {"menubar", QAccessible::MenuBar}, {"menuitem", QAccessible::MenuItem}, {"grid", QAccessible::Table},
+      {"table", QAccessible::Table}, {"row", QAccessible::Row}, {"cell", QAccessible::Cell},
+      {"gridcell", QAccessible::Cell}, {"columnheader", QAccessible::ColumnHeader}, {"rowheader", QAccessible::RowHeader},
+      {"slider", QAccessible::Slider}, {"radio", QAccessible::RadioButton}, {"radiogroup", QAccessible::Grouping},
+      {"combobox", QAccessible::ComboBox}, {"option", QAccessible::ListItem}, {"listbox", QAccessible::List},
+      {"tree", QAccessible::Tree}, {"treeitem", QAccessible::TreeItem}, {"toolbar", QAccessible::ToolBar},
+      {"tooltip", QAccessible::ToolTip}, {"status", QAccessible::StatusBar}, {"alert", QAccessible::AlertMessage},
+      {"separator", QAccessible::Separator}, {"spinbutton", QAccessible::SpinBox}, {"searchbox", QAccessible::EditableText},
+      {"article", QAccessible::Section}, {"region", QAccessible::Section}, {"navigation", QAccessible::Section},
+      {"main", QAccessible::Section}, {"log", QAccessible::Section}, {"note", QAccessible::Note},
+      {"figure", QAccessible::Graphic}, {"paragraph", QAccessible::Paragraph}, {"form", QAccessible::Form}};
+  return roles.value(name, QAccessible::NoRole);
+}
+
+// a node's state for AT-SPI (EUI_SEMANTIC_STATE): "checked=1 expanded=0 selected=1 disabled=1 busy=1 value=3 min=0 max=10"
+QHash<uint64_t, QHash<QString, double>> semantics;
+
+// a node to AT-SPI: its role, name, description, state and value as the program gave them, else what its kind is
+class EuiAccessible : public QAccessibleWidget, public QAccessibleValueInterface {
+public:
+  explicit EuiAccessible(QWidget *w) : QAccessibleWidget(w) {}
+  Node *self() const { return node(idOf(object())); }
+  QHash<QString, double> said() const { return semantics.value(idOf(object())); }
+  QAccessible::Role role() const override {
+    Node *k = self();
+    if (!k) return QAccessible::Client;
+    QAccessible::Role r = roleOf(k->role);
+    if (r != QAccessible::NoRole) return r;
+    return k->kind == EUI_TEXT ? QAccessible::StaticText : k->kind == EUI_IMAGE ? QAccessible::Graphic : QAccessible::Pane;
+  }
+  QAccessible::State state() const override {
+    QAccessible::State s = QAccessibleWidget::state();
+    Node *k = self();
+    if (!k) return s;
+    auto v = said();
+    if (v.contains("checked")) { s.checkable = true; s.checked = v["checked"] != 0; }
+    if (v.contains("expanded")) { s.expandable = true; s.expanded = v["expanded"] != 0; s.collapsed = v["expanded"] == 0; }
+    if (v.contains("selected")) { s.selectable = true; s.selected = v["selected"] != 0; }
+    if (v.value("disabled") != 0) s.disabled = true;
+    if (v.value("busy") != 0) s.busy = true;
+    if (v.value("invalid") != 0) s.invalid = true;
+    if (v.value("focused") != 0) { s.focusable = true; s.focused = true; }
+    if (k->listens & (uint64_t(1) << EUI_CLICK)) s.focusable = true;
+    return s;
+  }
+  QString text(QAccessible::Text t) const override {
+    Node *k = self();
+    if (!k) return QAccessibleWidget::text(t);
+    if (t == QAccessible::Description) return k->description;
+    if (t != QAccessible::Name) return QAccessibleWidget::text(t);
+    if (!k->label.isEmpty()) return k->label;
+    if (k->kind == EUI_TEXT) return wordsOf(*k);
+    // a control named by what it says (a button, a link, a tab, an item): its words, as ARIA computes the name
+    static const QSet<QString> fromContent = {"button", "link", "tab", "menuitem", "listitem", "row", "cell", "gridcell",
+                                              "checkbox", "radio", "switch", "heading", "option", "treeitem", "columnheader"};
+    return fromContent.contains(k->role) ? words(*k).trimmed() : QString();
+  }
+  static QString wordsOf(const Node &k) {
+    if (k.runs.empty()) return k.text;
+    QString all;
+    for (const Run &r : k.runs) all += r.text;
+    return all;
+  }
+  static QString words(const Node &k) {
+    if (k.kind == EUI_TEXT) return wordsOf(k);
+    QString all;
+    for (uint64_t c : k.children)
+      if (Node *child = node(c); child && child->visible) {
+        QString w = words(*child);
+        if (!w.isEmpty()) all += (all.isEmpty() ? "" : " ") + w;
+      }
+    return all;
+  }
+  QStringList actionNames() const override {
+    Node *k = self();
+    return k && (k->listens & (uint64_t(1) << EUI_CLICK)) ? QStringList{pressAction()} : QStringList{};
+  }
+  void doAction(const QString &action) override {
+    uint64_t id = idOf(object());
+    Node *k = node(id);
+    if (!k || action != pressAction()) return;
+    QPointF c = k->widget->mapTo(node(root)->widget, QPointF(k->widget->width() / 2.0, k->widget->height() / 2.0));
+    QString t = "0 " + QString::number(++serial);
+    emitEvent(id, EUI_CLICK, c.x(), c.y(), &t);
+  }
+  void *interface_cast(QAccessible::InterfaceType t) override {
+    if (t == QAccessible::ValueInterface && said().contains("value")) return static_cast<QAccessibleValueInterface *>(this);
+    return QAccessibleWidget::interface_cast(t);
+  }
+  QVariant currentValue() const override { return said().value("value"); }
+  void setCurrentValue(const QVariant &) override {}
+  QVariant maximumValue() const override { return said().value("max", 100); }
+  QVariant minimumValue() const override { return said().value("min", 0); }
+  QVariant minimumStepSize() const override { return 1; }
+};
+
+QAccessibleInterface *accessibleFactory(const QString &, QObject *o) {
+  // (by what it is, not by a cast: Scala Native compiles the layer without RTTI)
+  if (o == window) return new QAccessibleWidget(window, QAccessible::Window);
+  Node *n = node(idOf(o));
+  if (n && (n->kind == EUI_BOX || n->kind == EUI_TEXT || n->kind == EUI_IMAGE))
+    return new EuiAccessible(static_cast<QWidget *>(o));
+  return nullptr;
+}
+
+// ---- input: heard once, at the application, then walked up the nodes as a browser's events bubble --------------
+
+QString webKey(QKeyEvent *e) {
+  if ((e->modifiers() & Qt::AltModifier) && e->key() == Qt::Key_Left) return "BrowserBack";
+  switch (e->key()) {
+    case Qt::Key_Return: case Qt::Key_Enter: return "Enter";
+    case Qt::Key_Up: return "ArrowUp";
+    case Qt::Key_Down: return "ArrowDown";
+    case Qt::Key_Left: return "ArrowLeft";
+    case Qt::Key_Right: return "ArrowRight";
+    case Qt::Key_Tab: case Qt::Key_Backtab: return "Tab";
+    case Qt::Key_Backspace: return "Backspace";
+    case Qt::Key_Space: return " ";
+    case Qt::Key_PageUp: return "PageUp";
+    case Qt::Key_PageDown: return "PageDown";
+    case Qt::Key_Menu: return "ContextMenu";
+    case Qt::Key_Escape: return "Escape";
+    case Qt::Key_Home: return "Home";
+    case Qt::Key_End: return "End";
+    case Qt::Key_Delete: return "Delete";
+    case Qt::Key_Insert: return "Insert";
+    case Qt::Key_Shift: return "Shift";
+    case Qt::Key_Control: return "Control";
+    case Qt::Key_Alt: return "Alt";
+    case Qt::Key_Meta: return "Meta";
+    case Qt::Key_MediaPlay: return "MediaPlay";
+    case Qt::Key_MediaPause: return "MediaPause";
+    case Qt::Key_MediaTogglePlayPause: return "MediaPlayPause";
+    case Qt::Key_Back: return "BrowserBack";
+    case Qt::Key_Forward: return "BrowserForward";
+    default: break;
+  }
+  if (e->key() >= Qt::Key_F1 && e->key() <= Qt::Key_F24) return "F" + QString::number(e->key() - Qt::Key_F1 + 1);
+  // a letter with Control, Alt or Meta held is named by the letter, as the browser names it
+  if ((e->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && e->key() >= Qt::Key_A && e->key() <= Qt::Key_Z)
+    return QString(QChar(((e->modifiers() & Qt::ShiftModifier) ? 'A' : 'a') + (e->key() - Qt::Key_A)));
+  if (!e->text().isEmpty() && e->text()[0].isPrint()) return e->text();
+  return QKeySequence(e->key()).toString();
+}
+
+double modifierBits(Qt::KeyboardModifiers m, bool repeat) {
+  int b = 0;
+  if (m & Qt::ControlModifier) b |= 1;
+  if (m & Qt::MetaModifier) b |= 2;
+  if (m & Qt::AltModifier) b |= 4;
+  if (m & Qt::ShiftModifier) b |= 8;
+  if (repeat) b |= 16;
+  return b;
+}
+
+// whether a widget is an editor, or the viewport of a box of lines
+bool inEditor(QWidget *w) {
+  if (!w) return false;
+  if (qobject_cast<QLineEdit *>(w) || qobject_cast<QPlainTextEdit *>(w)) return true;
+  return qobject_cast<QPlainTextEdit *>(w->parentWidget()) != nullptr;
+}
+
+std::vector<uint64_t> chainOf(QWidget *w) {
+  std::vector<uint64_t> chain;
+  for (; w && w != window && w != limbo; w = w->parentWidget())
+    if (uint64_t id = idOf(w)) chain.push_back(id);
+  return chain;
+}
+
+bool listens(uint64_t id, int event) {
+  Node *n = node(id);
+  return n && (n->listens & (uint64_t(1) << event));
+}
+
+// the widget under `global` were `w` not there (nor what it holds)
+QWidget *beneath(QWidget *w, QPointF global) {
+  w->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+  QWidget *under = window->childAt(window->mapFromGlobal(global).toPoint());
+  w->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+  return under == w ? nullptr : under;
+}
+
+class Input : public QObject {
+public:
+  const QEvent *last = nullptr;
+  ulong lastTime = 0;
+  QEvent::Type lastType = QEvent::None;
+
+  bool seen(QInputEvent *e) {   // the same event offered again to a parent
+    if (e == last && e->timestamp() == lastTime && e->type() == lastType) return true;
+    last = e;
+    lastTime = e->timestamp();
+    lastType = e->type();
+    return false;
+  }
+
+  bool eventFilter(QObject *o, QEvent *e) override {
+    if (!o->isWidgetType()) return false;
+    auto *w = static_cast<QWidget *>(o);
+    switch (e->type()) {
+      case QEvent::KeyPress:
+      case QEvent::KeyRelease: {
+        auto *k = static_cast<QKeyEvent *>(e);
+        if (w->window() != window || seen(k)) return false;
+        QString name = webKey(k);
+        return emitEvent(0, e->type() == QEvent::KeyPress ? EUI_KEY_DOWN : EUI_KEY_UP, modifierBits(k->modifiers(), k->isAutoRepeat()), 0, &name);
+      }
+      case QEvent::MouseButtonPress:
+      case QEvent::MouseButtonDblClick:
+      case QEvent::MouseButtonRelease:
+      case QEvent::MouseMove: {
+        auto *m = static_cast<QMouseEvent *>(e);
+        if (w->window() != window || seen(m)) return false;
+        // a mouse's back and forward buttons are keys, BrowserBack and BrowserForward, and no press on what is under it
+        if (w->property("euiBetween").toBool()) {   // a box the pointer goes through where it holds nothing: what is under it hears it
+          if (QWidget *under = beneath(w, m->globalPosition())) {
+            QMouseEvent copy(m->type(), under->mapFromGlobal(m->globalPosition()), m->scenePosition(), m->globalPosition(),
+                             m->button(), m->buttons(), m->modifiers());
+            QApplication::sendEvent(under, &copy);
+          }
+          return true;
+        }
+        if (m->button() == Qt::BackButton || m->button() == Qt::ForwardButton) {
+          if (e->type() == QEvent::MouseButtonDblClick) return true;
+          QString name = m->button() == Qt::BackButton ? "BrowserBack" : "BrowserForward";
+          emitEvent(0, e->type() == QEvent::MouseButtonRelease ? EUI_KEY_UP : EUI_KEY_DOWN, modifierBits(m->modifiers(), false), 0, &name);
+          return true;
+        }
+        pointer(w, m);
+        return !inEditor(w);
+      }
+      case QEvent::Wheel: {
+        auto *m = static_cast<QWheelEvent *>(e);
+        if (w->window() != window || seen(m)) return false;
+        return wheel(w, m) || !inEditor(w);
+      }
+      case QEvent::Enter:
+      case QEvent::Leave: {
+        uint64_t id = idOf(w);
+        int ev = e->type() == QEvent::Enter ? EUI_ENTER : EUI_LEAVE;
+        if (!listens(id, ev)) return false;
+        QPointF rp;
+        if (e->type() == QEvent::Enter) rp = w->mapTo(node(root)->widget, static_cast<QEnterEvent *>(e)->position());
+        QString t = "0 " + QString::number(++serial);
+        emitEvent(id, ev, rp.x(), rp.y(), ev == EUI_ENTER ? &t : nullptr);
+        return false;
+      }
+      case QEvent::DragEnter:
+      case QEvent::DragMove:
+      case QEvent::DragLeave:
+      case QEvent::Drop: {   // files dragged onto a node that takes them: EUI_DROP, a 1 over it, 0 gone, 2 dropped (their paths)
+        uint64_t id = idOf(w);
+        if (!listens(id, EUI_DROP)) return false;
+        if (e->type() == QEvent::DragLeave) {
+          emitEvent(id, EUI_DROP, 0, 0);
+          return true;
+        }
+        auto *d = static_cast<QDropEvent *>(e);
+        QStringList paths;
+        for (const QUrl &u : d->mimeData()->urls())
+          if (u.isLocalFile() && QFileInfo(u.toLocalFile()).isFile()) paths << u.toLocalFile();
+        if (paths.isEmpty()) return false;
+        d->acceptProposedAction();
+        if (e->type() == QEvent::DragEnter) emitEvent(id, EUI_DROP, 1, 0);
+        if (e->type() == QEvent::Drop) {
+          QString lines = paths.join('\n');
+          emitEvent(id, EUI_DROP, 0, 0);
+          emitEvent(id, EUI_DROP, 2, 0, &lines);
+        }
+        return true;
+      }
+      case QEvent::NativeGesture: {   // a touchpad's pinch (Wayland, a Mac): EUI_PINCH with how much larger since the last, and where
+        auto *g = static_cast<QNativeGestureEvent *>(e);
+        if (w->window() != window) return false;
+        QPointF at = w->mapTo(node(root)->widget, g->position());
+        QString where = QString::number(at.x()) + " " + QString::number(at.y());
+        for (uint64_t id : chainOf(w))
+          if (listens(id, EUI_PINCH)) {
+            if (g->gestureType() == Qt::ZoomNativeGesture) emitEvent(id, EUI_PINCH, 1.0 + g->value(), 0, &where);
+            else if (g->gestureType() == Qt::EndNativeGesture) emitEvent(id, EUI_PINCH, 0, 1, &where);
+            return true;
+          }
+        return false;
+      }
+      case QEvent::FocusIn:
+      case QEvent::FocusOut:
+        if (uint64_t id = idOf(w); id && inEditor(w))
+          emitEvent(id, e->type() == QEvent::FocusIn ? EUI_FOCUS_IN : EUI_FOCUS_OUT, 0, 0);
+        return false;
+      default:
+        return false;
+    }
+  }
+
+  void pointer(QWidget *target, QMouseEvent *m) {
+    Node *r = node(root);
+    if (!r) return;
+    QPointF rp = target->mapTo(r->widget, m->position());
+    int button = m->button() == Qt::MiddleButton ? 1 : m->button() == Qt::RightButton ? 2 : 0;
+    QString t = QString::number(button) + " " + QString::number(++serial);
+    const bool press = m->type() == QEvent::MouseButtonPress || m->type() == QEvent::MouseButtonDblClick;
+    const bool release = m->type() == QEvent::MouseButtonRelease;
+    if (Node *k = node(idOf(target)); k && k->kind == EUI_TEXT) {   // a link in styled words: followed, and shown as one
+      auto *text = static_cast<EuiText *>(target);
+      Node *n = node(idOf(target));
+      if (n && !n->runs.empty()) {
+        QString href = text->linkAt(m->position());
+        if (release && button == 0 && !href.isEmpty()) emitEvent(idOf(target), EUI_LINK, rp.x(), rp.y(), &href);
+        if (m->type() == QEvent::MouseMove) {
+          if (!href.isEmpty()) text->setCursor(Qt::PointingHandCursor);
+          else text->unsetCursor();
+        }
+      }
+    }
+    for (uint64_t id : chainOf(target)) {
+      Node *n = node(id);
+      if (!n) continue;
+      if (press) {
+        if (listens(id, EUI_DOWN)) emitEvent(id, EUI_DOWN, rp.x(), rp.y(), &t);
+        if (button == 2 && listens(id, EUI_MENU)) emitEvent(id, EUI_MENU, rp.x(), rp.y(), &t);
+        if (button == 0 && (n = node(id))) n->pressing = true;
+      } else if (release) {
+        if (listens(id, EUI_UP)) emitEvent(id, EUI_UP, rp.x(), rp.y(), &t);
+        if (button == 0 && (n = node(id)) && n->pressing) {
+          n->pressing = false;
+          if (listens(id, EUI_CLICK)) emitEvent(id, EUI_CLICK, rp.x(), rp.y(), &t);
+        }
+      } else if (listens(id, EUI_MOVE)) {
+        QString mt = "0 " + QString::number(serial);
+        emitEvent(id, EUI_MOVE, rp.x(), rp.y(), &mt);
+      }
+    }
+  }
+
+  // a wheel's turn in pixels, a touchpad's own where it gives them (text "1" while the fingers or the fling move it,
+  // for EveryUI to scroll smoothly by), a notch 40 px as the browser's line; Shift turns a wheel sideways
+  bool wheel(QWidget *target, QWheelEvent *e) {
+    QPointF d = !e->pixelDelta().isNull() ? -QPointF(e->pixelDelta()) : -QPointF(e->angleDelta()) / 120.0 * 40.0;
+    if ((e->modifiers() & Qt::ShiftModifier) && d.x() == 0) d = QPointF(d.y(), 0);
+    QString precise = !e->pixelDelta().isNull() ? "1" : "0";
+    for (uint64_t id : chainOf(target))
+      if (listens(id, EUI_WHEEL) && emitEvent(id, EUI_WHEEL, d.x(), d.y(), &precise)) return true;
+    return false;
+  }
+};
+Input *input = nullptr;
+
+// ---- editors that ask the program before a paste lands ----------------------------------------------------------
+
+// a paste of `data` into the editor `id`, offered to the program first: its files (copied in a file manager, or a
+// picture, kept as a PNG of the app's own) where it hears them, else its words; whether the program took it
+bool offerPaste(uint64_t id, const QMimeData *data) {
+  if (!data) return false;
+  if (listens(id, EUI_PASTE_FILES)) {
+    QStringList paths;
+    for (const QUrl &u : data->urls())
+      if (u.isLocalFile()) paths << u.toLocalFile();
+    if (paths.isEmpty() && data->hasImage()) {
+      static int pasted = 0;
+      QString path = QDir::temp().filePath(QString("everyui-paste-%1-%2.png").arg(QCoreApplication::applicationPid()).arg(++pasted));
+      if (qvariant_cast<QImage>(data->imageData()).save(path, "PNG")) paths << path;
+    }
+    QString lines = paths.join('\n');
+    if (!paths.isEmpty() && emitEvent(id, EUI_PASTE_FILES, 0, 0, &lines)) return true;
+  }
+  if (listens(id, EUI_PASTE) && data->hasText()) {
+    QString words = data->text();
+    return emitEvent(id, EUI_PASTE, 0, 0, &words);
+  }
+  return false;
+}
+
+class EuiLine : public QLineEdit {
+public:
+  using QLineEdit::QLineEdit;
+
+protected:
+  void keyPressEvent(QKeyEvent *e) override {
+    if (e->matches(QKeySequence::Paste) && offerPaste(idOf(this), QGuiApplication::clipboard()->mimeData())) {
+      e->accept();
+      return;
+    }
+    QLineEdit::keyPressEvent(e);
+  }
+  // the menu's own, its Paste offered to the program first
+  void contextMenuEvent(QContextMenuEvent *e) override {
+    QMenu *menu = createStandardContextMenu();
+    for (QAction *a : menu->actions())
+      if (a->objectName() == "edit-paste") {
+        a->disconnect();
+        QObject::connect(a, &QAction::triggered, this, [this] {
+          if (!offerPaste(idOf(this), QGuiApplication::clipboard()->mimeData())) paste();
+        });
+      }
+    menu->exec(e->globalPos());
+    delete menu;
+  }
+};
+
+class EuiArea : public QPlainTextEdit {
+public:
+  using QPlainTextEdit::QPlainTextEdit;
+
+protected:
+  // every paste and drop comes through here: Ctrl+V, Shift+Insert, the menu's Paste, words dragged in
+  void insertFromMimeData(const QMimeData *data) override {
+    if (!offerPaste(idOf(this), data)) QPlainTextEdit::insertFromMimeData(data);
+  }
+};
+
+// ---- an editor's signals --------------------------------------------------------------------------------------
+
+void selectionOf(QWidget *w, int &start, int &end, int &caret) {
+  start = end = caret = 0;
+  if (auto *e = qobject_cast<QLineEdit *>(w)) {
+    caret = e->cursorPosition();
+    if (e->hasSelectedText()) { start = e->selectionStart(); end = e->selectionEnd(); }
+    else start = end = caret;
+  } else if (auto *a = qobject_cast<QPlainTextEdit *>(w)) {
+    QTextCursor c = a->textCursor();
+    caret = c.position();
+    start = c.selectionStart();
+    end = c.selectionEnd();
+  }
+}
+
+void wireEditor(uint64_t id, QWidget *w) {
+  auto selected = [id, w] {
+    int s, e, c;
+    selectionOf(w, s, e, c);
+    emitEvent(id, EUI_SELECTION, s, e);
+  };
+  if (auto *e = qobject_cast<QLineEdit *>(w)) {
+    QObject::connect(e, &QLineEdit::textChanged, [id](const QString &s) { emitEvent(id, EUI_VALUE_E, 0, 0, &s); });
+    QObject::connect(e, &QLineEdit::returnPressed, [id] { emitEvent(id, EUI_ACTION, 0, 0); });
+    QObject::connect(e, &QLineEdit::selectionChanged, selected);
+    QObject::connect(e, &QLineEdit::cursorPositionChanged, selected);
+  } else if (auto *a = qobject_cast<QPlainTextEdit *>(w)) {
+    QObject::connect(a, &QPlainTextEdit::textChanged, [id, a] { QString s = a->toPlainText(); emitEvent(id, EUI_VALUE_E, 0, 0, &s); });
+    QObject::connect(a, &QPlainTextEdit::selectionChanged, selected);
+    QObject::connect(a, &QPlainTextEdit::cursorPositionChanged, selected);
+  }
+}
+
+}  // namespace
+
+Node *node(uint64_t id) { return id >= 1 && id <= nodes.size() ? nodes[id - 1] : nullptr; }
+
+bool emitEvent(uint64_t n, int event, double a, double b, const QString *text) {
+  if (!callback) return false;
+  if (text) {
+    QByteArray u = text->toUtf8();
+    return callback(n, event, a, b, u.constData()) != 0;
+  }
+  return callback(n, event, a, b, nullptr) != 0;
+}
+
+QColor parseColor(const QString &s) {
+  QString h = s.trimmed();
+  if (h.startsWith('#')) h = h.mid(1);
+  bool ok = false;
+  uint v = h.toUInt(&ok, 16);
+  if (!ok) return QColor();
+  if (h.size() == 6) return QColor((v >> 16) & 255, (v >> 8) & 255, v & 255);
+  if (h.size() == 8) return QColor((v >> 24) & 255, (v >> 16) & 255, (v >> 8) & 255, v & 255);
+  return QColor();
+}
+
+void onMain(std::function<void()> f) {
+  if (QThread::currentThread() == app->thread()) f();
+  else QMetaObject::invokeMethod(app, std::move(f), Qt::QueuedConnection);
+}
+
+// the players' parts in the tree (everyui_qt_media.cpp)
+QWidget *newPlayer(uint64_t id, bool video);
+bool mediaSetF64(Node &n, int prop, double v);
+bool mediaSetI32(Node &n, int prop, int v);
+bool mediaSetStr(Node &n, int prop, const QString &s);
+bool mediaGetF64(Node &n, int prop, double &out);
+void mediaFree(Node &n);
+
+}  // namespace eui
+
+using namespace eui;
+
+// ---- the C ABI ----------------------------------------------------------------------------------------------------
+
+extern "C" {
+
+int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn cb) {
+  static int argc = 1;
+  static QByteArray argv0 = QByteArray(name && *name ? name : "everyui");
+  static char *argv[] = {argv0.data(), nullptr};
+  QApplication::setDesktopFileName(QString::fromUtf8(argv0));
+  app = new QApplication(argc, argv);
+  QApplication::setApplicationName(QString::fromUtf8(argv0));
+  callback = cb;
+  QAccessible::installFactory(accessibleFactory);
+  window = new EuiWindow;
+  window->resize(width, height);
+  window->setAttribute(Qt::WA_OpaquePaintEvent, false);
+  limbo = new QWidget;
+  input = new Input;
+  app->installEventFilter(input);
+  ticks = new Ticks;
+  QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, [](Qt::ColorScheme s) {
+    QString name = s == Qt::ColorScheme::Dark ? "dark" : "light";
+    emitEvent(0, EUI_SCHEME, 0, 0, &name);
+  });
+  return 0;
+}
+
+int32_t eui_load_font(const char *path) { return QFontDatabase::addApplicationFont(str(path)) < 0 ? 1 : 0; }
+
+void eui_run() {
+  if (Node *r = node(root)) {
+    r->widget->setFocusPolicy(Qt::ClickFocus);
+    r->widget->setFocus();
+  }
+  if (!startHidden) window->show();
+  else window->winId();   // its window made, never shown (a tray app)
+  window->windowHandle()->installEventFilter(ticks);
+  QApplication::exec();
+}
+
+void eui_quit() { onMain([] { QApplication::quit(); }); }
+
+void eui_window(int32_t width, int32_t height, int32_t shown) {
+  if (width > 0 && height > 0) window->resize(width, height);
+  if (shown == 0) {
+    startHidden = true;
+    window->hide();
+  }
+  else if (shown == 1) window->show();
+  else if (shown == 2) { window->showNormal(); window->raise(); window->activateWindow(); }
+  else if (shown == 3) {   // closed, as a close the program held and then let go
+    leaving = true;
+    window->close();
+  }
+}
+
+uint64_t eui_node_new(int32_t kind) {
+  count();
+  Node *n = new Node;
+  n->kind = kind;
+  uint64_t id = nodes.size() + 1;
+  switch (kind) {
+    case EUI_TEXT: n->widget = new EuiText(limbo); break;
+    case EUI_IMAGE: n->widget = new EuiImage(limbo); break;
+    case EUI_FIELD:
+    case EUI_SECRET: {
+      auto *e = new EuiLine(limbo);
+      e->setFrame(false);
+      e->setStyleSheet("QLineEdit { background: transparent; border: none; padding: 0; margin: 0; }");
+      e->setTextMargins(0, 0, 0, 0);
+      if (kind == EUI_SECRET) e->setEchoMode(QLineEdit::Password);
+      n->widget = e;
+      break;
+    }
+    case EUI_AREA: {
+      auto *a = new EuiArea(limbo);
+      a->setFrameShape(QFrame::NoFrame);
+      a->setStyleSheet("QPlainTextEdit { background: transparent; border: none; padding: 0; margin: 0; }");
+      a->document()->setDocumentMargin(0);
+      a->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+      a->viewport()->setMouseTracking(true);
+      n->widget = a;
+      break;
+    }
+    case EUI_VIDEO:
+    case EUI_AUDIO: n->widget = newPlayer(id, kind == EUI_VIDEO); n->widget->setParent(limbo); break;
+    default: n->widget = new EuiBox(limbo); break;
+  }
+  n->widget->setMouseTracking(true);
+  if (!isEditor(kind)) n->widget->setFocusPolicy(Qt::NoFocus);
+  nodes.push_back(n);
+  n->widget->setProperty("eui", QVariant::fromValue<qulonglong>(id));
+  live++;
+  if (isEditor(kind)) wireEditor(id, n->widget);
+  return id;
+}
+
+void eui_set_root(uint64_t id) {
+  count();
+  root = id;
+  if (Node *n = node(id)) {
+    n->widget->setParent(window);
+    n->widget->setGeometry(0, 0, window->width(), window->height());
+    n->widget->show();
+  }
+}
+
+void eui_remove(uint64_t child) {
+  count();
+  Node *c = node(child);
+  if (!c || !c->parent) return;
+  if (Node *p = node(c->parent)) {
+    auto &k = p->children;
+    k.erase(std::remove(k.begin(), k.end(), child), k.end());
+    if (c->shadow.on || c->ring.isValid()) p->widget->update();
+  }
+  c->parent = 0;
+  c->widget->setParent(limbo);
+  refreshMotions();
+}
+
+void eui_insert(uint64_t parent, uint64_t child, int32_t index) {
+  count();
+  eui_remove(child);
+  Node *p = node(parent), *c = node(child);
+  if (!p || !c) return;
+  size_t len = p->children.size();
+  size_t at = index < 0 || size_t(index) >= len ? len : size_t(index);
+  c->widget->setParent(p->widget);
+  if (at < len) c->widget->stackUnder(node(p->children[at])->widget);
+  p->children.insert(p->children.begin() + at, child);
+  c->parent = parent;
+  place(child);
+  applyVisible(child);
+  refreshMotions();
+  if (p->children.size() == 1) applyEffect(parent);   // no longer a leaf
+}
+
+void eui_append(uint64_t parent, uint64_t child) { eui_insert(parent, child, -1); }
+
+// let go: taken from its parent, its children left waiting (each is let go on its own), its widget deleted
+void eui_node_free(uint64_t id) {
+  Node *n = node(id);
+  if (!n) return;
+  eui_remove(id);
+  for (uint64_t cid : n->children)
+    if (Node *c = node(cid)) {
+      c->parent = 0;
+      c->widget->setParent(limbo);
+    }
+  stopMotion(id);
+  if (n->kind == EUI_VIDEO || n->kind == EUI_AUDIO) mediaFree(*n);
+  semantics.remove(id);
+  n->widget->setProperty("eui", QVariant());
+  n->widget->hide();
+  n->widget->deleteLater();
+  delete n;
+  nodes[id - 1] = nullptr;
+  live--;
+}
+
+void eui_set_f64(uint64_t id, int32_t prop, double v) {
+  count();
+  if (id == 0 && prop == EUI_SCALE) {   // the size the app is drawn at: every node placed, sized and its words laid out again
+    zoom = v > 0 ? v : 1;
+    for (size_t i = 1; i <= nodes.size(); i++)
+      if (Node *k = node(i)) {
+        k->shadowImage = QImage();
+        restyle(i);
+        place(i);
+        k->widget->update();
+      }
+    return;
+  }
+  Node *n = node(id);
+  if (!n || mediaSetF64(*n, prop, v)) return;
+  switch (prop) {
+    case EUI_X: if (n->x != v) { n->x = v; place(id); } break;
+    case EUI_Y: if (n->y != v) { n->y = v; place(id); } break;
+    case EUI_ROTATION: if (n->rotation != v) { n->rotation = v; applyEffect(id); } break;
+    case EUI_SCALE: if (n->scale != v) { n->scale = v; applyEffect(id); } break;
+    case EUI_WIDTH: if (n->w != v) { n->w = v; place(id); n->widget->update(); } break;
+    case EUI_HEIGHT: if (n->h != v) { n->h = v; place(id); n->widget->update(); } break;
+    case EUI_OPACITY: if (n->opacity != v) { n->opacity = v; applyEffect(id); } break;
+    case EUI_BLUR: if (n->blur != v) { n->blur = v; applyEffect(id); } break;
+    case EUI_DARKEN: if (n->darken != v) { n->darken = v; applyEffect(id); } break;
+    case EUI_RADIUS: n->radius = v; n->shadowImage = QImage(); n->widget->update(); break;
+    case EUI_BORDER_WIDTH: n->borderWidth = v; n->widget->update(); break;
+    case EUI_WRAP_LIMIT: n->wrapLimit = v; place(id); break;
+    case EUI_FONT_SIZE: if (n->size != v) { n->size = v; restyle(id); } break;
+    case EUI_LINE_HEIGHT: if (n->lineHeight != v) { n->lineHeight = v; restyle(id); } break;
+    case EUI_LETTER_SPACING: if (n->letterSpacing != v) { n->letterSpacing = v; restyle(id); } break;
+    default: break;
+  }
+}
+
+void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
+  count();
+  Node *n = node(id);
+  if (!n || mediaSetI32(*n, prop, v)) return;
+  switch (prop) {
+    case EUI_VISIBLE: n->visible = v != 0; applyVisible(id); refreshMotions(); break;
+    case EUI_CLIP: n->clip = v != 0; applyEffect(id); break;
+    case EUI_WRAP:
+      n->wrap = v != 0;
+      n->wrappedAt = -1;
+      if (n->kind == EUI_TEXT) static_cast<EuiText *>(n->widget)->stale = true;
+      if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget)) {
+        a->setLineWrapMode(n->wrap ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+        a->setHorizontalScrollBarPolicy(n->wrap ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
+      }
+      place(id);
+      break;
+    case EUI_FONT_WEIGHT: if (n->weight != v) { n->weight = v; restyle(id); } break;
+    case EUI_ITALIC: if (n->italic != (v != 0)) { n->italic = v != 0; restyle(id); } break;
+    case EUI_TAB_SIZE: if (n->tabSize != v) { n->tabSize = v; restyle(id); } break;
+    case EUI_HEADING_LEVEL: n->headingLevel = v; break;
+    case EUI_READ_ONLY:
+      if (auto *e = qobject_cast<QLineEdit *>(n->widget)) e->setReadOnly(v != 0);
+      if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget)) a->setReadOnly(v != 0);
+      break;
+    case EUI_DISABLED: if (isEditor(n->kind)) n->widget->setEnabled(v == 0); break;
+    case EUI_CARET: eui_select(id, v, v); break;
+    case EUI_PASS:   // 1 the pointer goes through it and all it holds; 2 only where none of what it holds is
+      n->widget->setAttribute(Qt::WA_TransparentForMouseEvents, v == 1);
+      n->widget->setProperty("euiBetween", v == 2);
+      break;
+    default: break;
+  }
+}
+
+void eui_set_str(uint64_t id, int32_t prop, const char *s) {
+  count();
+  QString text = str(s);
+  if (prop == EUI_TITLE) {
+    window->setWindowTitle(text);
+    return;
+  }
+  if (id == 0 && prop == EUI_DIRECTION) {   // the window's reading direction, which words and fields follow
+    QGuiApplication::setLayoutDirection(text == "rtl" ? Qt::RightToLeft : Qt::LeftToRight);
+    for (size_t i = 1; i <= nodes.size(); i++) if (node(i)) restyle(i);
+    return;
+  }
+  if (prop == EUI_ICON) {
+    if (QImage *img = images.object(text)) window->setWindowIcon(QIcon(QPixmap::fromImage(*img)));
+    else window->setWindowIcon(QIcon(text));
+    return;
+  }
+  Node *n = node(id);
+  if (!n || mediaSetStr(*n, prop, text)) return;
+  switch (prop) {
+    case EUI_TEXT_P:
+    case EUI_VALUE:
+      if (n->kind == EUI_TEXT) {
+        if (n->text != text || !n->runs.empty()) { n->text = text; n->runs.clear(); restyle(id); }
+      } else if (auto *e = qobject_cast<QLineEdit *>(n->widget)) {
+        if (e->text() != text) e->setText(text);
+      } else if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget)) {
+        if (a->toPlainText() != text) a->setPlainText(text);
+      }
+      break;
+    case EUI_COLOR: n->color = parseColor(text); restyle(id); break;
+    case EUI_FONT_FAMILY: if (n->family != text) { n->family = text; restyle(id); } break;
+    case EUI_BACKGROUND: n->background = parseColor(text); n->widget->update(); break;
+    case EUI_GRADIENT: n->gradient = parsePaint(text); n->widget->update(); break;
+    case EUI_TEXT_GRADIENT: n->textGradient = parsePaint(text); n->widget->update(); break;
+    case EUI_BORDER_COLOR: n->borderColor = parseColor(text); n->widget->update(); break;
+    case EUI_SHADOW:
+      n->shadow = parseShadow(text);
+      n->shadowImage = QImage();
+      if (Node *p = node(n->parent)) p->widget->update();
+      break;
+    case EUI_TEXT_SHADOW: n->textShadow = parseShadow(text); restyle(id); break;
+    case EUI_TEXT_OUTLINE: {   // "width #hex"
+      QStringList p = text.split(' ', Qt::SkipEmptyParts);
+      n->outlineWidth = p.size() == 2 ? p[0].toDouble() : 0;
+      n->outline = p.size() == 2 ? parseColor(p[1]) : QColor();
+      n->widget->update();
+      break;
+    }
+    case EUI_FOCUS_RING: {   // "#hex radius"
+      QStringList p = text.split(' ', Qt::SkipEmptyParts);
+      n->ring = p.isEmpty() ? QColor() : parseColor(p[0]);
+      n->ringRadius = p.size() > 1 ? p[1].toDouble() : 0;
+      if (Node *parent = node(n->parent)) parent->widget->update();
+      break;
+    }
+    case EUI_TINT: n->tint = parseColor(text); applyEffect(id); break;
+    case EUI_MULTIPLY: n->multiply = parseColor(text); applyEffect(id); break;
+    case EUI_FADE: {   // "across start end": across 1 sideways, 2 up and down
+      QStringList p = text.split(' ', Qt::SkipEmptyParts);
+      n->fadeAcross = p.size() == 3 ? p[0].toInt() : 0;
+      n->fadeStart = p.size() == 3 ? p[1].toDouble() : 0;
+      n->fadeEnd = p.size() == 3 ? p[2].toDouble() : 0;
+      if (n->fadeStart <= 0 && n->fadeEnd <= 0) n->fadeAcross = 0;
+      applyEffect(id);
+      break;
+    }
+    case EUI_FIGURES:
+      if (n->kind == EUI_BOX) {
+        auto *b = static_cast<EuiBox *>(n->widget);
+        delete b->drawing;
+        b->drawing = text.isEmpty() ? nullptr : new QSvgRenderer(text.toUtf8());
+        b->update();
+      }
+      break;
+    case EUI_IMAGE_P:
+      if (n->kind == EUI_IMAGE) {
+        n->svg = svgOf(text);
+        if (text.isEmpty() || !n->svg.isEmpty()) n->pixmap = QPixmap();
+        else if (QImage *img = images.object(text)) n->pixmap = QPixmap::fromImage(*img);
+        else n->pixmap = QPixmap(text);
+        static_cast<EuiImage *>(n->widget)->scaled = QPixmap();
+        n->widget->update();
+      }
+      break;
+    case EUI_PLACEHOLDER:
+      if (auto *e = qobject_cast<QLineEdit *>(n->widget)) e->setPlaceholderText(text);
+      if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget)) a->setPlaceholderText(text);
+      break;
+    case EUI_TEXT_ALIGN: {
+      n->align = text == "center" ? 1 : (text == "end" || text == "right") ? 2 : 0;
+      if (auto *e = qobject_cast<QLineEdit *>(n->widget))
+        e->setAlignment(n->align == 1 ? Qt::AlignHCenter : n->align == 2 ? Qt::AlignRight : Qt::AlignLeft);
+      restyle(id);
+      break;
+    }
+    case EUI_DIRECTION: if (n->direction != text) { n->direction = text; restyle(id); } break;
+    case EUI_TOOLTIP: n->widget->setToolTip(text); break;
+    case EUI_CURSOR:
+      if (text.isEmpty() || text == "default" || text == "auto") n->widget->unsetCursor();
+      else n->widget->setCursor(text == "pointer" ? Qt::PointingHandCursor : text == "text" ? Qt::IBeamCursor
+                                : text == "grab" ? Qt::OpenHandCursor : text == "grabbing" ? Qt::ClosedHandCursor
+                                : text == "not-allowed" ? Qt::ForbiddenCursor : text == "wait" ? Qt::WaitCursor
+                                : text == "progress" ? Qt::BusyCursor : text == "move" ? Qt::SizeAllCursor
+                                : text == "col-resize" || text == "ew-resize" ? Qt::SplitHCursor
+                                : text == "row-resize" || text == "ns-resize" ? Qt::SplitVCursor
+                                : text == "crosshair" ? Qt::CrossCursor : text == "none" ? Qt::BlankCursor : Qt::ArrowCursor);
+      break;
+    case EUI_A11Y_LABEL:
+      n->label = text;
+      n->widget->setAccessibleName(text);
+      if (QAccessible::isActive()) {
+        QAccessibleEvent ev(n->widget, QAccessible::NameChanged);
+        QAccessible::updateAccessibility(&ev);
+      }
+      break;
+    case EUI_A11Y_ROLE: n->role = text; break;
+    case EUI_DESCRIPTION: n->description = text; n->widget->setAccessibleDescription(text); break;
+    case EUI_SEMANTIC_STATE: {   // "name=value ..."
+      QHash<QString, double> st;
+      for (const QString &kv : text.split(' ', Qt::SkipEmptyParts)) {
+        int eq = kv.indexOf('=');
+        if (eq > 0) st[kv.left(eq)] = kv.mid(eq + 1).toDouble();
+      }
+      semantics[id] = st;
+      if (QAccessible::isActive()) {
+        QAccessible::State changed;
+        changed.checked = changed.expanded = changed.selected = changed.disabled = changed.busy = changed.focused = true;
+        QAccessibleStateChangeEvent ev(n->widget, changed);
+        QAccessible::updateAccessibility(&ev);
+        if (st.value("focused") != 0) {
+          QAccessibleEvent focus(n->widget, QAccessible::Focus);
+          QAccessible::updateAccessibility(&focus);
+        }
+      }
+      break;
+    }
+    default: break;
+  }
+}
+
+// the tracks a node runs on its own ("" none): see startMotion
+void eui_motion(uint64_t id, const char *tracks) {
+  count();
+  startMotion(id, str(tracks));
+}
+
+void eui_runs_clear(uint64_t id) {
+  count();
+  if (Node *n = node(id)) {
+    n->runs.clear();
+    n->text.clear();
+    restyle(id);
+  }
+}
+
+void eui_run_add(uint64_t id, const char *text, const char *family, int32_t weight, double size, int32_t flags,
+                 const char *color, const char *background, double letterSpacing, const char *href, const char *image) {
+  count();
+  Node *n = node(id);
+  if (!n) return;
+  Run r;
+  r.text = str(text);
+  r.family = str(family);
+  r.weight = weight;
+  r.size = size;
+  r.flags = flags;
+  r.color = parseColor(str(color));
+  r.background = parseColor(str(background));
+  r.letterSpacing = letterSpacing;
+  r.href = str(href);
+  r.image = str(image);
+  n->runs.push_back(r);
+  n->text += r.image.isEmpty() ? r.text : QString(QChar(0x2002));
+  restyle(id);
+}
+
+double eui_get_f64(uint64_t id, int32_t prop) {
+  count();
+  if (id == 0) {
+    QScreen *s = window->screen();
+    if (prop == EUI_SCALE) return window->devicePixelRatioF();
+    if (prop == EUI_LIVE) return double(live);
+    if (prop == EUI_REFRESH) return s ? s->refreshRate() : 60.0;
+    if (prop == EUI_WIDTH) return s ? s->availableGeometry().width() : 0;
+    if (prop == EUI_HEIGHT) return s ? s->availableGeometry().height() : 0;
+    return 0;
+  }
+  Node *n = node(id);
+  if (!n) return 0;
+  double out;
+  if (mediaGetF64(*n, prop, out)) return out;
+  switch (prop) {
+    case EUI_WIDTH: return n->widget->width() / zoom;
+    case EUI_HEIGHT: return n->widget->height() / zoom;
+    case EUI_X: return n->x;
+    case EUI_Y: return n->y;
+    case EUI_ROTATION: return n->rotation;
+    default: return 0;
+  }
+}
+
+int32_t eui_get_i32(uint64_t id, int32_t prop) {
+  count();
+  if (id == 0) return prop == EUI_FOCUSED && window->isActiveWindow() ? 1 : 0;
+  Node *n = node(id);
+  if (!n) return 0;
+  int s, e, c;
+  selectionOf(n->widget, s, e, c);
+  switch (prop) {
+    case EUI_CARET: return c;
+    case EUI_SELECTION_START: return s;
+    case EUI_SELECTION_END: return e;
+    case EUI_FOCUSED: return n->widget->hasFocus() ? 1 : 0;
+    default: return 0;
+  }
+}
+
+char *eui_get_str(uint64_t id, int32_t prop) {
+  count();
+  QString s;
+  if (id == 0 && prop == EUI_TOOLKIT) s = "Qt " + QString(qVersion());
+  else if (id == 0 && prop == EUI_LANGUAGE) s = QLocale::system().bcp47Name();
+  else if (id == 0 && prop == EUI_COLOR_SCHEME)
+    s = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark ? "dark" : "light";
+  else if (id == 0 && prop == EUI_ZONE) s = QString::fromUtf8(QTimeZone::systemTimeZoneId());
+  else if (id == 0 && prop == EUI_INFO)
+    s = QString("Qt %1 Widgets, platform %2, dpr %3, screen %4 at %5 Hz, style %6")
+            .arg(qVersion(), QGuiApplication::platformName())
+            .arg(window->devicePixelRatioF())
+            .arg(window->screen()->name())
+            .arg(window->screen()->refreshRate())
+            .arg(QApplication::style()->name());
+  else if (Node *n = node(id)) {
+    if (n->kind == EUI_TEXT) s = n->text;
+    else if (auto *e = qobject_cast<QLineEdit *>(n->widget)) s = n->kind == EUI_SECRET && prop == EUI_SELECTED ? QString() : prop == EUI_SELECTED ? e->selectedText() : e->text();
+    else if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget)) s = prop == EUI_SELECTED ? a->textCursor().selectedText().replace(QChar::ParagraphSeparator, '\n') : a->toPlainText();
+  }
+  return strdup(s.toUtf8().constData());
+}
+
+void eui_free_str(char *s) { free(s); }
+
+void eui_select(uint64_t id, int32_t start, int32_t end) {
+  count();
+  Node *n = node(id);
+  if (!n) return;
+  if (auto *e = qobject_cast<QLineEdit *>(n->widget)) {
+    if (start == end) e->setCursorPosition(start);
+    else e->setSelection(start, end - start);
+  } else if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget)) {
+    QTextCursor c = a->textCursor();
+    int len = a->document()->characterCount() - 1;
+    c.setPosition(std::clamp(start, 0, len));
+    c.setPosition(std::clamp(end, 0, len), QTextCursor::KeepAnchor);
+    a->setTextCursor(c);
+  }
+}
+
+void eui_measure_text(uint64_t id, double wrap, double *out_w, double *out_h) {
+  count();
+  Node *n = node(id);
+  QSizeF s = n && n->kind == EUI_TEXT ? measure(*n, wrap > 0 ? Z(wrap) : wrap) / zoom : QSizeF(0, 0);
+  *out_w = s.width();
+  *out_h = s.height();
+}
+
+int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length) {
+  QByteArray data(reinterpret_cast<const char *>(bytes), qsizetype(length));
+  if (QSvgRenderer(data).isValid()) {   // an SVG is kept as its document, drawn at each node's size
+    svgs.insert(str(name), data);
+    return 0;
+  }
+  QImage img;
+  if (!img.loadFromData(data)) return 1;
+  images.insert(str(name), new QImage(img), std::max<qsizetype>(1, img.sizeInBytes() / 1024));
+  return 0;
+}
+
+int32_t eui_image_size(const char *name, double *out_w, double *out_h) {
+  count();
+  QSize s;
+  QByteArray svg = svgOf(str(name));
+  if (!svg.isEmpty()) s = QSvgRenderer(svg).defaultSize();
+  else if (QImage *img = images.object(str(name))) s = img->size();
+  else s = QImageReader(str(name)).size();
+  *out_w = s.isValid() ? s.width() : 0;
+  *out_h = s.isValid() ? s.height() : 0;
+  return s.isValid() ? 0 : 1;
+}
+
+void eui_listen(uint64_t id, int32_t event) {
+  count();
+  if (Node *n = node(id)) {
+    n->listens |= uint64_t(1) << event;
+    if (event == EUI_DROP) n->widget->setAcceptDrops(true);
+  }
+}
+
+void eui_focus(uint64_t id, int32_t on) {
+  count();
+  Node *n = node(on ? id : root);
+  if (n) n->widget->setFocus(Qt::OtherFocusReason);
+}
+
+void eui_after(double ms, uint64_t token) {
+  onMain([ms, token] {
+    count();
+    QTimer::singleShot(std::chrono::microseconds(int64_t(std::max(ms, 0.0) * 1000)), Qt::PreciseTimer, app,
+                       [token] { emitEvent(0, EUI_TIMER, double(token), 0); });
+  });
+}
+
+void eui_next_frame() {
+  count();
+  if (frameAsked) return;
+  frameAsked = true;
+  askTick();
+}
+
+// ---- the platform's services ---------------------------------------------------------------------------------------
+
+int32_t eui_clipboard_set(const char *text, const char *html) {
+  QClipboard *c = QGuiApplication::clipboard();
+  if (!c) return 1;
+  auto *data = new QMimeData;
+  data->setText(str(text));
+  if (html && *html) data->setHtml(str(html));
+  c->setMimeData(data);
+  return c->text() == str(text) ? 0 : 1;
+}
+
+char *eui_clipboard_get() {
+  QClipboard *c = QGuiApplication::clipboard();
+  return strdup(c ? c->text().toUtf8().constData() : "");
+}
+
+int32_t eui_open_url(const char *url) { return QDesktopServices::openUrl(QUrl(str(url))) ? 0 : 1; }
+
+// a tray icon (a StatusNotifierItem where the desktop has them); EUI_TRAY on activation, a = 0 a click, 1 a middle
+// click, 2 the menu asked for, 3 a menu item chosen (b its id). 0 where it is shown.
+int32_t eui_tray(const char *icon, const char *tooltip) {
+  if (!QSystemTrayIcon::isSystemTrayAvailable()) return 1;
+  if (!tray) {
+    tray = new QSystemTrayIcon(app);
+    QObject::connect(tray, &QSystemTrayIcon::activated, [](QSystemTrayIcon::ActivationReason r) {
+      emitEvent(0, EUI_TRAY, r == QSystemTrayIcon::Context ? 2 : r == QSystemTrayIcon::MiddleClick ? 1 : 0, 0);
+    });
+  }
+  QString path = str(icon);
+  if (QImage *img = images.object(path)) tray->setIcon(QIcon(QPixmap::fromImage(*img)));
+  else tray->setIcon(QIcon(path));
+  tray->setToolTip(str(tooltip));
+  tray->show();
+  return 0;
+}
+
+void eui_tray_hide() {
+  if (tray) tray->hide();
+}
+
+// the tray's menu: a line an item, "id\tlabel\tflags" (flags 1 disabled, 2 checkable, 4 checked, 8 a separator)
+void eui_tray_menu(const char *items) {
+  if (!tray) return;
+  QMenu *menu = tray->contextMenu();
+  if (!menu) {
+    menu = new QMenu;
+    tray->setContextMenu(menu);
+  }
+  menu->clear();
+  for (const QString &line : str(items).split('\n', Qt::SkipEmptyParts)) {
+    QStringList p = line.split('\t');
+    int flags = p.value(2).toInt();
+    if (flags & 8) {
+      menu->addSeparator();
+      continue;
+    }
+    QAction *a = menu->addAction(p.value(1));
+    a->setEnabled(!(flags & 1));
+    a->setCheckable(flags & 2);
+    a->setChecked(flags & 4);
+    double itemId = p.value(0).toDouble();
+    QObject::connect(a, &QAction::triggered, [itemId] { emitEvent(0, EUI_TRAY, 3, itemId); });
+  }
+}
+
+double eui_zone_offset(double ms) {
+  return QTimeZone::systemTimeZone().offsetFromUtc(QDateTime::fromMSecsSinceEpoch(qint64(ms), QTimeZone::UTC)) * 1000.0;
+}
+
+double eui_zone_next(double ms) {
+  QTimeZone::OffsetData t = QTimeZone::systemTimeZone().nextTransition(QDateTime::fromMSecsSinceEpoch(qint64(ms), QTimeZone::UTC));
+  return t.atUtc.isValid() ? double(t.atUtc.toMSecsSinceEpoch()) : -1;
+}
+
+void eui_announce(const char *words, int32_t assertive) {
+  Node *r = node(root);
+  if (!r || !QAccessible::isActive()) return;
+  QAccessibleAnnouncementEvent ev(r->widget, str(words));
+  ev.setPoliteness(assertive ? QAccessible::AnnouncementPoliteness::Assertive : QAccessible::AnnouncementPoliteness::Polite);
+  QAccessible::updateAccessibility(&ev);
+}
+
+// ---- test and measure hooks: input sent to this window's own nodes, never to the system ----------------------------
+
+int32_t eui_screenshot(const char *path) {
+  Node *r = node(root);
+  if (!r) return 1;
+  return r->widget->grab().save(str(path), "PNG") ? 0 : 4;
+}
+
+void eui_frames_record(int32_t on) {
+  recording = on != 0;
+  if (recording) frames.clear();
+}
+
+size_t eui_frames_read(double *out, size_t cap) {
+  size_t fit = std::min(cap / 4, frames.size());
+  for (size_t i = 0; i < fit; i++) {
+    out[i * 4] = frames[i].start;
+    out[i * 4 + 1] = frames[i].update;
+    out[i * 4 + 2] = frames[i].paint;
+    out[i * 4 + 3] = frames[i].end;
+  }
+  return frames.size();
+}
+
+uint64_t eui_calls() { return calls; }
+double eui_now() { return nowMs(); }
+
+int32_t eui_test_key(const char *name, int32_t pressed) {
+  QString n = str(name);
+  return emitEvent(0, pressed ? EUI_KEY_DOWN : EUI_KEY_UP, 0, 0, &n) ? 1 : 0;
+}
+
+// a primary click in the middle of the node, as its own press and release (that node only)
+int32_t eui_test_click(uint64_t id) {
+  Node *n = node(id);
+  Node *r = node(root);
+  if (!n || !r) return 0;
+  QPointF c = n->widget->mapTo(r->widget, QPointF(n->widget->width() / 2.0, n->widget->height() / 2.0));
+  QString t = "0 " + QString::number(++serial);
+  int k = 0;
+  if (listens(id, EUI_DOWN)) { emitEvent(id, EUI_DOWN, c.x(), c.y(), &t); k++; }
+  if (listens(id, EUI_UP)) { emitEvent(id, EUI_UP, c.x(), c.y(), &t); k++; }
+  if (listens(id, EUI_CLICK)) { emitEvent(id, EUI_CLICK, c.x(), c.y(), &t); k++; }
+  return k;
+}
+
+// words typed into an editor as its own key events deliver them (the editor's handling, not EveryUI's keys)
+int32_t eui_test_type(uint64_t id, const char *text) {
+  Node *n = node(id != 0 ? id : idOf(QApplication::focusWidget()));
+  if (!n || !isEditor(n->kind)) return 0;
+  for (QChar ch : str(text)) {
+    QKeyEvent down(QEvent::KeyPress, 0, Qt::NoModifier, QString(ch));
+    QKeyEvent up(QEvent::KeyRelease, 0, Qt::NoModifier, QString(ch));
+    QApplication::sendEvent(n->widget, &down);
+    QApplication::sendEvent(n->widget, &up);
+  }
+  return 1;
+}
+
+}  // extern "C"
+
+extern "C" {
+
+// the picture `name` as `across` by `down` cells, each its average colour (0xRRGGBB, row by row), each from an 8 by 8
+// spread of its pixels: what words over it are judged against. 1 where there is no such picture.
+int32_t eui_image_cells(const char *name, int32_t across, int32_t down, int32_t *out) {
+  QString n = str(name);
+  QImage img;
+  QByteArray svg = svgOf(n);
+  if (!svg.isEmpty()) {
+    img = QImage(across * 8, down * 8, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    QSvgRenderer(svg).render(&p);
+  } else if (QImage *held = images.object(n)) img = *held;
+  else img = QImage(n);
+  if (img.isNull() || across <= 0 || down <= 0) return 1;
+  QImage small = img.scaled(across * 8, down * 8, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32);
+  for (int cy = 0; cy < down; cy++)
+    for (int cx = 0; cx < across; cx++) {
+      int r = 0, g = 0, b = 0;
+      for (int j = 0; j < 8; j++)
+        for (int i = 0; i < 8; i++) {
+          QRgb c = small.pixel(cx * 8 + i, cy * 8 + j);
+          r += qRed(c);
+          g += qGreen(c);
+          b += qBlue(c);
+        }
+      out[cy * across + cx] = ((r / 64) << 16) | ((g / 64) << 8) | (b / 64);
+    }
+  return 0;
+}
+
+}  // extern "C"
+
+#include <QCollator>
+#include <QDBusConnection>
+#include <QDBusMessage>
+
+extern "C" {
+
+// `a` against `b` in `language`'s own order (QCollator): below 0, 0 or above
+int32_t eui_collate(const char *a, const char *b, const char *language) {
+  static QString held;
+  static QCollator collator;
+  QString lang = str(language);
+  if (lang != held) {
+    collator = QCollator(QLocale(lang));
+    held = lang;
+  }
+  return collator.compare(str(a), str(b));
+}
+
+// what the app's entry in a dock or a task manager shows (Unity's LauncherEntry, which KDE's and GNOME's docks read):
+// a progress from 0 to 1 (below 0 none) and a count (below 0 none)
+void eui_launcher(double progress, int32_t count) {
+  QDBusMessage m = QDBusMessage::createSignal("/com/everyui/launcher", "com.canonical.Unity.LauncherEntry", "Update");
+  QVariantMap p{{"progress", std::clamp(progress, 0.0, 1.0)}, {"progress-visible", progress >= 0},
+                {"count", qint64(std::max(count, 0))}, {"count-visible", count >= 0}};
+  m << ("application://" + QGuiApplication::desktopFileName() + ".desktop") << p;
+  QDBusConnection::sessionBus().send(m);
+}
+
+}  // extern "C"
+
+#include <QBuffer>
+
+namespace {
+
+uint8_t *pngOf(const QImage &img, size_t *length) {
+  QByteArray png;
+  QBuffer buffer(&png);
+  buffer.open(QIODevice::WriteOnly);
+  img.save(&buffer, "PNG");
+  auto *out = static_cast<uint8_t *>(malloc(size_t(png.size())));
+  memcpy(out, png.constData(), size_t(png.size()));
+  *length = size_t(png.size());
+  return out;
+}
+
+}  // namespace
+
+extern "C" {
+
+// a picture of `node` (0: the whole window), `scale` times its size, over the first solid background round it (white
+// where none is), as a PNG the caller gives back with eui_free_bytes; null where it has no size
+uint8_t *eui_snapshot(uint64_t id, double scale, int32_t *width, int32_t *height, size_t *length) {
+  Node *n = node(id == 0 ? root : id);
+  if (!n || n->widget->width() * scale < 0.5 || n->widget->height() * scale < 0.5) return nullptr;
+  QColor behind = Qt::white;
+  for (Node *at = id == 0 ? n : node(n->parent); at; at = node(at->parent))
+    if (at->background.isValid() && at->background.alpha() == 255) {
+      behind = at->background;
+      break;
+    }
+  QSize size(std::max(1, int(std::round(n->widget->width() * scale))), std::max(1, int(std::round(n->widget->height() * scale))));
+  QImage img(size, QImage::Format_ARGB32);
+  img.fill(behind);
+  QPainter p(&img);
+  p.scale(scale, scale);
+  n->widget->render(&p, QPoint(), QRegion(), QWidget::DrawChildren);
+  p.end();
+  *width = size.width();
+  *height = size.height();
+  return pngOf(img, length);
+}
+
+// `bytes` (a picture, or an SVG document) drawn into a PNG `width` by `height`, in proportion and centred where
+// `fit`, else filling it, over `fill` ("" clear); null where they are no picture
+uint8_t *eui_picture(const uint8_t *bytes, size_t length, int32_t width, int32_t height, int32_t fit, const char *fill, size_t *out) {
+  QByteArray data(reinterpret_cast<const char *>(bytes), qsizetype(length));
+  QImage canvas(width, height, QImage::Format_ARGB32);
+  QColor ground = parseColor(str(fill));
+  canvas.fill(ground.isValid() ? ground : QColor(Qt::transparent));
+  QPainter p(&canvas);
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setRenderHint(QPainter::SmoothPixmapTransform);
+  QSvgRenderer svg(data);
+  QSizeF natural;
+  QImage raster;
+  if (svg.isValid()) natural = svg.defaultSize();
+  else if (raster.loadFromData(data)) natural = raster.size();
+  else return nullptr;
+  QRectF at(0, 0, width, height);
+  if (fit && natural.width() > 0 && natural.height() > 0) {
+    double k = std::min(width / natural.width(), height / natural.height());
+    QSizeF s = natural * k;
+    at = QRectF((width - s.width()) / 2, (height - s.height()) / 2, s.width(), s.height());
+  }
+  if (svg.isValid()) svg.render(&p, at);
+  else p.drawImage(at, raster);
+  p.end();
+  return pngOf(canvas, out);
+}
+
+void eui_free_bytes(uint8_t *bytes) { free(bytes); }
+
+}  // extern "C"

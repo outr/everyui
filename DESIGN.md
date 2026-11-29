@@ -1690,6 +1690,69 @@ What the devices found that brighterscript and the JVM could not (all fixed):
   de-duplicating the whole list on every attach. The Roku runtime's sort and distinct are quadratic, and a screen's
   build attaches hundreds of reactions: NaboTV's sign-in screen went from 4.2 s to 0.9 s on the device.
 
+## The Qt backend: Scala Native over Qt 6 Widgets (2026-11-28)
+
+The Linux desktop's second backend, from the native-desktop spike (Qt beat GTK and JavaFX there on first frame, memory
+and idle CPU, and gave Linux a screen reader's tree). **Scala Native runs the app; a thin C++ layer over Qt 6 Widgets
+draws it, behind a small C ABI.** The ABI names no toolkit, so a Win32 layer or a Swift/AppKit one can carry the same
+calls later and share every line of Scala.
+
+- **Named `qt`**, not `native`: in this build `native` already means the Roku's and tvOS's emitted code (`app/native`,
+  `network/native`, `backendSources("native")`).
+- **Scala 3.10.0 with Scala Native 0.5.13** (sbt-scala-native in the meta-build, enabled only on `qt`), so nothing
+  else in the build moves. The libraries are their Native builds: reactify 4.2.5, Spice 1.10.15 (`spice-client-curl`:
+  HTTP/2 and WebSockets through libcurl), fabric 1.30.6, scala-java-time. `java.security.SecureRandom`, which Scala
+  Native lacks and `UUID.randomUUID` needs, is the module's own over getrandom(2).
+- **The C++ is a resource** (`qt/src/main/resources/scala-native/`): Scala Native compiles and links it with the app,
+  with `pkg-config` flags for Qt6Widgets, Qt6DBus, Qt6Multimedia and Qt6Svg. One class goes through moc (the desktop
+  portal's Response, which QtDBus delivers only to a slot); a resource generator runs Qt's moc on its header.
+  Everything else connects with lambdas. The layer builds without RTTI (Scala Native's flags), so it tells widgets
+  apart by their node's kind, never by `dynamic_cast`.
+- **Threads**: everything runs on the thread that called `eui_init`, but `eui_after`, which any thread may call (a reply
+  from libcurl's thread lands through it). `eui_run` is `@blocking`, so the collector never waits on the thread inside
+  Qt's loop.
+- **Not in root's aggregate**: it needs Qt and libcurl's headers, so `sbt test` at the root is as it was.
+
+### The ABI (everyui.h)
+
+A node is a number (0: none, or the window); strings are borrowed UTF-8. One callback,
+`(node, event, a, b, text) -> handled`, carries every event.
+
+| calls | what |
+|---|---|
+| `eui_init(app, w, h, cb)`, `eui_load_font`, `eui_run`, `eui_quit`, `eui_window(w, h, shown)` | the window and its loop; shown 0 hidden, 1 shown, 2 to the front, 3 closed |
+| `eui_node_new(kind)`, `eui_node_free`, `eui_set_root`, `eui_insert`, `eui_append`, `eui_remove` | box, text, image, field, secret, area (lines), video, audio |
+| `eui_set_f64/i32/str`, `eui_get_f64/i32/str`, `eui_free_str` | ~70 properties: place and size, look (paints, border, shadows, focus ring, tint, darken, blur, fade, figures as SVG), words (face, line height, spacing, alignment, direction, outline, gradient), meaning (role, name, description, state), a field's caret and selection, a player's source, tracks, rate, volume, position |
+| `eui_select`, `eui_measure_text`, `eui_runs_clear`, `eui_run_add`, `eui_motion` | a selection; words measured as they are drawn; styled runs (links heard as `EUI_LINK`); motion tracks the layer runs |
+| `eui_image_add`, `eui_image_size`, `eui_image_cells` | pictures by a file's path or by their bytes (an SVG kept as its document, drawn sharp at every size) |
+| `eui_listen`, `eui_focus`, `eui_after`, `eui_next_frame` | events, focus, timers from any thread, the frame clock (Wayland's frame callbacks, else a timer at the screen's rate) |
+| `eui_clipboard_set/get`, `eui_open_url`, `eui_keep_awake`, `eui_file_dialog(_close)`, `eui_tray(_menu/_hide)`, `eui_announce`, `eui_zone_offset/next`, `eui_collate`, `eui_launcher` | the platform: QClipboard, QDesktopServices, the portal's Inhibit and FileChooser (else the screensaver's and Qt's own), QSystemTrayIcon, AT-SPI announcements, QTimeZone, QCollator, Unity's LauncherEntry |
+| `eui_media_tracks/info`, `eui_audio_*` | a player's tracks and diagnostics; voice audio in and out (QAudioSource, QAudioSink) |
+| `eui_snapshot`, `eui_picture`, `eui_free_bytes` | PNGs of a node or the window, and of a picture or figures |
+| `eui_screenshot`, `eui_frames_*`, `eui_calls`, `eui_now`, `eui_test_key/click/type` | test hooks: input to the app's own nodes, never the system's |
+
+### Drawing
+
+Every node is a QWidget at its integer place. A box (EuiBox) paints its background or gradient, corners, border, its
+figures (QSvgRenderer), and its children's shadows and focus rings; words (EuiText) are a QTextLayout, so what is
+measured is drawn; a field is a frameless QLineEdit, a box of lines a QPlainTextEdit, both asking the program before a
+paste lands. What a widget cannot be on its own (turned, scaled, blurred, darkened, tinted, multiplied, faded at its
+edges, seen through, cut to its rounded corners) its EuiEffect, a QGraphicsEffect, draws offscreen. Lengths are drawn
+times the app's UI scale (`Platform.setUiScale`), and read back in its own units. Input is heard once at the
+application and bubbled up the node chain; a box that lets the pointer through, or through between its children, sends
+it on to what is under it.
+
+### Checked
+
+`qt/test` runs QtLayerSpec (the layer offscreen: words, fields, the clipboard, pictures, zones, collation, snapshots,
+release, settings) and shared specs of plain Scala on Scala Native; `qt/qtSmoke` walks twenty demos headless. The
+frozen AnimationExample frame (`--freeze=0.434`) differs from JavaFX's in 0.43 % of its pixels (10 % fuzz).
+
+Known differences from the JavaFX desktop: positions are whole pixels (a widget's); a URL wraps after its `/` as Qt's
+line breaking allows, where JavaFX keeps it whole; a turned or scaled node is drawn so, but the pointer finds it
+where it stands unturned; a box's children are always cut to it (QWidget), so a child placed outside a box that does
+not clip is cut there too.
+
 ## IMMEDIATE NEXT STEP
 
 **-2. NaboTV, a screen at a time** (app in the NaboTV repo, `app/everyui`). The sign-in screens run on the desktop

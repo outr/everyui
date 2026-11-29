@@ -6303,6 +6303,29 @@ lazy val desktop = project.in(file("desktop"))
   )
 ```
 
+### The Linux desktop on Qt (`qt`, not yet published)
+
+A second desktop backend runs the app as a **Scala Native** binary drawn by **Qt 6 Widgets**: a thin C++ layer behind a
+small C ABI (`qt/src/main/resources/scala-native/everyui.h`), which Scala Native compiles and links with the app. It
+starts in a fraction of JavaFX's time, in about half its memory, and gives Linux what JavaFX does not: a screen
+reader's tree (AT-SPI), Qt's own fields (IME, selection, the context menu), line heights and text shadows as asked,
+the screen kept awake, and the desktop portal's file chooser. It is built in this repository only (`qt`, the example
+app over it); it is not published yet, so an app cannot depend on it.
+
+It needs Qt 6 (Widgets, D-Bus, Multimedia, Svg) and libcurl, found by `pkg-config`:
+
+```
+sbt qt/nativeLink                    the example app as a native binary
+sbt "qt/run --demo=widgets"          run it (under xvfb-run, or QT_QPA_PLATFORM=offscreen, to keep it off the display)
+sbt qt/test                          the backend's specs, on Scala Native
+sbt qt/qtSmoke                       the demos walked headless, a screenshot of each in qt/out-smoke
+```
+
+The launch takes the desktop's options (`--size=`, `--freeze=`, `--screenshot=`, `--assets=`, `--path=`,
+`--headless=1`), and `--walk=` drives the app through the layer's own hooks for a check: `wait:1.5;key:Tab;type:hi;
+shot:out.png;quit`. Settings are a file under `XDG_CONFIG_HOME/<app>`, and the store and downloads under
+`XDG_DATA_HOME/<app>`.
+
 ### Android
 
 The backend is plain JVM bytecode compiled against android.jar, published as a jar rather than an Android archive (it

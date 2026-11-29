@@ -1,0 +1,68 @@
+package everyui.render
+
+import everyui.qt.{Abi, Host, Ids}
+
+/** Backend node factories. */
+object Nodes {
+  def richEditor(): RenderNode = container()
+  def form(kind: String): RenderNode = container()
+  /** No web view here, as on the JavaFX desktop: a box. */
+  def web(bridge: String): RenderNode = container()
+  def embed(name: String, site: everyui.component.EmbedSite): RenderNode = container()
+
+  /** The window's content. */
+  def root(): RenderNode = {
+    val node = make(Ids.Box)
+    Abi.eui_set_root(node.sg)
+    Host.root = node.sg
+    node
+  }
+  /** A paragraph of styled runs (`everyui.component.RichText`): words that draw them. */
+  def richText(): RenderNode = text()
+  /** Words, in the desktop's default ink and face until the app sets its own. */
+  def text(): RenderNode = {
+    val node = make(Ids.Text)
+    node.setColor("#1c1b1f")
+    node
+  }
+  def container(): RenderNode = make(Ids.Box)
+  /** A drawing (everyui.draw.Drawing): a box that draws its figures. */
+  def drawing(): RenderNode = container()
+  /** A field (a QLineEdit), its words hidden for a secret, with no box of its own. */
+  def input(secure: Boolean): RenderNode = {
+    val node = make(if (secure) Ids.Secret else Ids.Field)
+    node.setColor("#1c1b1f")
+    node
+  }
+  /** A box of lines to type in (a QPlainTextEdit), wrapping, with no box of its own. */
+  def textArea(): RenderNode = {
+    val node = make(Ids.Area)
+    node.setColor("#1c1b1f")
+    node.setWhiteSpace("pre-wrap")
+    node
+  }
+  def link(): RenderNode = container()
+  /** A drop-down draws itself here: its node is a line of text. */
+  def select(): RenderNode = text()
+
+  /** A Material Icons glyph, by codepoint, `size` pixels. */
+  def icon(glyph: String, size: Double): RenderNode = {
+    val node = text()
+    node.setFont("Material Icons", 400, size)
+    node.setText(glyph)
+    node
+  }
+  def video(): RenderNode = make(Ids.Video)
+  def audio(): RenderNode = make(Ids.Audio)
+
+  /** A picture stretched to its box. */
+  def image(uri: String, width: Double, height: Double): RenderNode = {
+    val node = make(Ids.Image)
+    node.setWidth(width)
+    node.setHeight(height)
+    node.setImageSource(uri)
+    node
+  }
+
+  private def make(kind: Int): RenderNode = new RenderNode(Abi.eui_node_new(kind), kind)
+}

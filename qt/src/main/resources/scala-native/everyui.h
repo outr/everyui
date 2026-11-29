@@ -1,0 +1,161 @@
+// EveryUI's render library ABI: what the program (Scala Native) asks of the layer that draws it. Nothing here names a
+// toolkit: Qt 6 Widgets carries it on Linux (everyui_qt.cpp), and a Win32 or AppKit layer can carry the same calls.
+//
+// A node is a number; 0 is none, or the window. Strings are NUL-terminated UTF-8, borrowed for the call; a string the
+// library returns is the caller's, given back with eui_free_str. Every call is made on the thread that called eui_init,
+// but for eui_after, which any thread may call. Events come back through the one callback eui_init is given, on that
+// thread too.
+#ifndef EVERYUI_H
+#define EVERYUI_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// (node, event, a, b, text) -> handled. Pointer events: a and b are the point in the root's coordinates and text is
+// "button serial". Keys: text is the web's name for the key and a the modifier bits (1 Control, 2 Meta, 4 Alt, 8
+// Shift); the answer says whether the key was taken. A field's value and a dialog's files come as text.
+typedef int32_t (*eui_event_fn)(uint64_t node, int32_t event, double a, double b, const char *text);
+
+enum eui_kind { EUI_BOX = 0, EUI_TEXT = 1, EUI_IMAGE = 2, EUI_FIELD = 3, EUI_SECRET = 4, EUI_AREA = 5, EUI_VIDEO = 6, EUI_AUDIO = 7 };
+
+enum eui_prop {
+  // numbers (eui_set_f64, eui_get_f64)
+  EUI_X = 1, EUI_Y, EUI_WIDTH, EUI_HEIGHT, EUI_ROTATION, EUI_SCALE, EUI_OPACITY, EUI_RADIUS, EUI_FONT_SIZE,
+  EUI_LINE_HEIGHT, EUI_LETTER_SPACING, EUI_BLUR, EUI_BORDER_WIDTH, EUI_WRAP_LIMIT, EUI_DARKEN,
+  // whole numbers and flags (eui_set_i32, eui_get_i32)
+  EUI_VISIBLE = 20, EUI_CLIP, EUI_WRAP, EUI_FONT_WEIGHT, EUI_ITALIC, EUI_SELECTABLE = 26, EUI_READ_ONLY,
+  EUI_DISABLED, EUI_HEADING_LEVEL, EUI_CARET, EUI_SELECTION_START, EUI_SELECTION_END, EUI_FOCUSED, EUI_TAB_SIZE, EUI_PASS,
+  // words (eui_set_str, eui_get_str)
+  EUI_TEXT_P = 40, EUI_COLOR, EUI_BACKGROUND, EUI_FONT_FAMILY, EUI_IMAGE_P, EUI_PLACEHOLDER, EUI_TEXT_ALIGN,
+  EUI_TOOLTIP, EUI_CURSOR, EUI_A11Y_LABEL, EUI_A11Y_ROLE, EUI_VALUE, EUI_BORDER_COLOR, EUI_SHADOW, EUI_TEXT_SHADOW,
+  EUI_TITLE, EUI_INFO, EUI_TOOLKIT, EUI_LANGUAGE, EUI_COLOR_SCHEME,
+  // the window's, read only
+  EUI_LIVE = 60, EUI_ZONE, EUI_REFRESH, EUI_SELECTED,
+  // words: a paint ("linear <angle> <stops>", "radial <x> <y> <radius> <stops>"), "width #hex", "#hex radius", "#hex",
+  // "<across 1|2> <start> <end>", an SVG document, "ltr" "rtl" "auto" or "", words, "name=value ...", a picture
+  EUI_GRADIENT = 70, EUI_TEXT_GRADIENT, EUI_TEXT_OUTLINE, EUI_FOCUS_RING, EUI_TINT, EUI_FADE, EUI_FIGURES, EUI_DIRECTION,
+  EUI_DESCRIPTION, EUI_SEMANTIC_STATE, EUI_ICON, EUI_MULTIPLY,
+  // a player's: its source (words), languages ("audio text") and a track chosen ("audio 1", "text off"); playing,
+  // looping, muted and covering its box (flags); volume, rate, position (seconds: set to seek), where it starts; and,
+  // read only, its length, whether it waits for data and its picture's size
+  EUI_MEDIA_SOURCE = 100, EUI_MEDIA_LANGUAGES, EUI_MEDIA_TRACK, EUI_MEDIA_PLAYING, EUI_MEDIA_LOOP, EUI_MEDIA_MUTED,
+  EUI_MEDIA_COVER, EUI_MEDIA_VOLUME, EUI_MEDIA_RATE, EUI_MEDIA_POSITION, EUI_MEDIA_START, EUI_MEDIA_DURATION,
+  EUI_MEDIA_WAITING, EUI_MEDIA_VIDEO_WIDTH, EUI_MEDIA_VIDEO_HEIGHT
+};
+
+enum eui_event {
+  EUI_DOWN = 1, EUI_UP, EUI_CLICK, EUI_MOVE, EUI_ENTER, EUI_LEAVE, EUI_WHEEL, EUI_MENU,
+  EUI_VALUE_E = 10, EUI_ACTION, EUI_FOCUS_IN, EUI_FOCUS_OUT, EUI_SELECTION,
+  EUI_KEY_DOWN = 20, EUI_KEY_UP,
+  EUI_TIMER = 30, EUI_FRAME, EUI_RESIZE, EUI_WINDOW_FOCUS, EUI_CLOSE, EUI_FIRST_PAINT, EUI_TRAY, EUI_DIALOG,
+  EUI_PRESENCE, EUI_SCHEME,
+  EUI_LINK = 40, EUI_MEDIA, EUI_PASTE, EUI_PASTE_FILES, EUI_PINCH, EUI_DROP, EUI_SOUND
+};
+
+// the window and its loop
+int32_t eui_init(const char *app, int32_t width, int32_t height, eui_event_fn callback);
+int32_t eui_load_font(const char *path);
+void eui_run(void);
+void eui_quit(void);
+// the window: its size where above 0, and shown (1), hidden (0), brought to the front (2), closed (3) or left (-1)
+void eui_window(int32_t width, int32_t height, int32_t shown);
+
+// the tree
+uint64_t eui_node_new(int32_t kind);
+void eui_node_free(uint64_t node);
+void eui_set_root(uint64_t node);
+void eui_insert(uint64_t parent, uint64_t child, int32_t index);
+void eui_append(uint64_t parent, uint64_t child);
+void eui_remove(uint64_t child);
+
+// properties
+void eui_set_f64(uint64_t node, int32_t prop, double v);
+void eui_set_i32(uint64_t node, int32_t prop, int32_t v);
+void eui_set_str(uint64_t node, int32_t prop, const char *s);
+double eui_get_f64(uint64_t node, int32_t prop);
+int32_t eui_get_i32(uint64_t node, int32_t prop);
+char *eui_get_str(uint64_t node, int32_t prop);
+void eui_free_str(char *s);
+void eui_select(uint64_t node, int32_t start, int32_t end);
+void eui_measure_text(uint64_t node, double wrap, double *width, double *height);
+// styled runs of words, in place of a text node's words (flags: 1 italic, 2 underline, 4 strike, 8 its own letter
+// spacing); a run with a picture is the picture, an em and a quarter square; a link is heard as EUI_LINK
+// the tracks a node runs on its own, a line each: "property seconds delay at:a:b ...", position, rotation, opacity or
+// scale ("" stops them, and what they moved is the node's own again)
+void eui_motion(uint64_t node, const char *tracks);
+void eui_runs_clear(uint64_t node);
+void eui_run_add(uint64_t node, const char *text, const char *family, int32_t weight, double size, int32_t flags,
+                 const char *color, const char *background, double letter_spacing, const char *href, const char *image);
+
+// pictures, by a file's path or by a name given their bytes
+int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length);
+int32_t eui_image_size(const char *name, double *width, double *height);
+// a picture as `across` by `down` cells of its average colour (0xRRGGBB), row by row
+int32_t eui_image_cells(const char *name, int32_t across, int32_t down, int32_t *out);
+// pictures made as PNGs (given back with eui_free_bytes): a node (0 the window) at a scale over the background round it;
+// a picture's bytes, or an SVG document, drawn `width` by `height`, fitted and centred where `fit`, over `fill`
+uint8_t *eui_snapshot(uint64_t node, double scale, int32_t *width, int32_t *height, size_t *length);
+uint8_t *eui_picture(const uint8_t *bytes, size_t length, int32_t width, int32_t height, int32_t fit, const char *fill, size_t *out);
+void eui_free_bytes(uint8_t *bytes);
+
+// input, time and frames
+void eui_listen(uint64_t node, int32_t event);
+void eui_focus(uint64_t node, int32_t on);
+void eui_after(double ms, uint64_t token);
+void eui_next_frame(void);
+
+// the platform's services
+int32_t eui_clipboard_set(const char *text, const char *html);
+char *eui_clipboard_get(void);
+int32_t eui_open_url(const char *url);
+void eui_keep_awake(int32_t on);
+// mode 0 a file, 1 files, 2 where to save, 3 a folder; filters "label\tpattern ..." a line each; EUI_DIALOG (a: token)
+int32_t eui_file_dialog(uint64_t token, int32_t mode, const char *title, const char *name, const char *filters);
+void eui_file_dialog_close(uint64_t token);
+int32_t eui_tray(const char *icon, const char *tooltip);
+void eui_tray_menu(const char *items);
+void eui_tray_hide(void);
+void eui_announce(const char *words, int32_t assertive);
+double eui_zone_offset(double ms);
+double eui_zone_next(double ms);
+// words in a language's order; the app's entry in a dock: a progress (0 to 1, below 0 none) and a count (below 0 none)
+int32_t eui_collate(const char *a, const char *b, const char *language);
+void eui_launcher(double progress, int32_t count);
+
+// a player's tracks ("kind\tid\tlanguage\tlabel\tformat\tactive" a line each) and what it says of itself (0 the
+// subtitles now, 1 its last failure, 2 the audio codec, 3 the video codec)
+char *eui_media_tracks(uint64_t node);
+char *eui_media_info(uint64_t node, int32_t field);
+
+// voice audio, 16-bit mono PCM: a capture from the default microphone (EUI_SOUND with a its number and b the frames
+// waiting, read with eui_audio_read), and an output to the default speakers (EUI_SOUND every 20 ms while it plays, a its
+// number and b the frames played since it opened or was flushed)
+int32_t eui_audio_capturable(void);
+int32_t eui_audio_playable(void);
+uint64_t eui_audio_in(int32_t rate, int32_t *opened);
+int32_t eui_audio_read(uint64_t capture, int16_t *out, int32_t capacity);
+void eui_audio_in_stop(uint64_t capture);
+uint64_t eui_audio_out(int32_t rate);
+void eui_audio_write(uint64_t output, const int16_t *samples, int32_t frames, double volume);
+void eui_audio_flush(uint64_t output);
+void eui_audio_close(uint64_t output);
+
+// test and measure hooks: input to this window's own nodes, never to the system
+int32_t eui_screenshot(const char *path);
+void eui_frames_record(int32_t on);
+size_t eui_frames_read(double *out, size_t capacity);
+uint64_t eui_calls(void);
+double eui_now(void);
+int32_t eui_test_key(const char *name, int32_t pressed);
+int32_t eui_test_click(uint64_t node);
+int32_t eui_test_type(uint64_t node, const char *text);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
