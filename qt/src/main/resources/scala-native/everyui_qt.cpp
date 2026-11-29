@@ -377,14 +377,16 @@ protected:
     p->setOpacity(p->opacity() * opacityOf(*n));
     QPointF k = scaleOf(*n);
     if (rotationOf(*n) != 0 || k != QPointF(1, 1)) {
-      QPointF c = QRectF(offset, px.deviceIndependentSize()).center();
+      // about its own box's middle, as the web and JavaFX turn it: not its widget's, which stands on whole pixels and holds
+      // what spills from it too
+      QPointF c = QPointF(offset) + n->ownF.center();
       p->setRenderHint(QPainter::SmoothPixmapTransform);
       p->translate(c);
       p->rotate(rotationOf(*n) * 180.0 / M_PI);
       p->scale(k.x(), k.y());
       p->translate(-c);
     }
-    if (n->clip && n->radius > 0) {   // what it holds cut to its rounded corners, smoothly
+    if (n->clip && (n->radius > 0 || n->cutsExactly)) {   // what it holds cut to its rounded corners, or its exact edges, smoothly
       QPainterPath round;
       round.addRoundedRect(QRectF(QPointF(offset) + n->ownF.topLeft(), n->ownF.size()), Z(n->radius), Z(n->radius));
       p->setRenderHint(QPainter::Antialiasing);
@@ -781,17 +783,51 @@ void applyVisible(uint64_t id) {
   if (n->shadow.on || n->ring.isValid()) if (Node *p = node(n->parent)) p->widget->update();
 }
 
+void applyEffect(uint64_t id);
+
+// a box that clips: from now on what it holds is cut at its exact edges (Node::cutsExactly)
+void cutExactly(uint64_t id) {
+  Node *n = node(id);
+  if (!n || !n->clip || n->cutsExactly) return;
+  n->cutsExactly = true;
+  applyEffect(id);
+}
+
+// whether a node is small: a ring's half, a dial's hand, a glyph, not a page or a dialog
+bool small(const Node &n) { return n.w > 0 && n.h > 0 && n.w <= 256 && n.h <= 256; }
+
+// every box that clips inside `id`
+void cutInside(uint64_t id) {
+  if (Node *n = node(id))
+    for (uint64_t c : n->children) {
+      cutExactly(c);
+      cutInside(c);
+    }
+}
+
+// a small node turned (a Ring's half turning into view): the boxes that clip it, the one it is in and those in
+// it, cut at their exact edges, so that what they cut away shows no sliver past an edge a fraction of a pixel along
+void cutAround(uint64_t id) {
+  Node *n = node(id);
+  if (!n || !small(*n)) return;
+  cutExactly(n->parent);
+  cutInside(id);
+}
+
 // Opacity is the painter's where the node draws alone (a leaf: no offscreen copy); a box with children, a field, or
 // anything turned, scaled, blurred, darkened, tinted or faded is drawn through its EuiEffect, offscreen first.
 void applyEffect(uint64_t id) {
   Node *n = node(id);
   if (!n) return;
   const bool leaf = n->kind == EUI_TEXT || n->kind == EUI_IMAGE || (n->kind == EUI_BOX && n->children.empty());
-  if (rotationOf(*n) != 0 || scaleOf(*n) != QPointF(1, 1)) turned.insert(id); else turned.remove(id);
+  if (rotationOf(*n) != 0 || scaleOf(*n) != QPointF(1, 1)) {
+    turned.insert(id);
+    if (rotationOf(*n) != 0) cutAround(id);
+  } else turned.remove(id);
   const double o = opacityOf(*n);
   const bool wanted = n->blur > 0 || n->darken > 0 || n->tint.isValid() || n->multiply.isValid() || n->fadeAcross || rotationOf(*n) != 0 ||
                       scaleOf(*n) != QPointF(1, 1) || (o > 0 && o < 1 && !leaf) ||
-                      (n->clip && n->radius > 0 && !n->children.empty());
+                      (n->clip && (n->radius > 0 || n->cutsExactly) && !n->children.empty());
   if (wanted) {
     if (!n->widget->graphicsEffect()) n->widget->setGraphicsEffect(new EuiEffect(id));   // (the only effect a node has)
     else n->widget->graphicsEffect()->update();
@@ -1088,7 +1124,7 @@ bool listens(uint64_t id, int event) {
 
 // the widget under `global` were `w` not there (nor what it holds)
 // the widget drawn at `p` in `parent`, through each turned or scaled node's transform (EuiEffect turns it about its
-// widget's middle): the topmost child whose drawn shape holds it, then within that child; `parent` where none does
+// own box's middle): the topmost child whose drawn shape holds it, then within that child; `parent` where none does
 QWidget *drawnAt(QWidget *parent, QPointF p) {
   const QObjectList &kids = parent->children();
   for (qsizetype i = kids.size() - 1; i >= 0; i--) {
@@ -1096,7 +1132,7 @@ QWidget *drawnAt(QWidget *parent, QPointF p) {
     if (!c || !c->isVisible() || c->isWindow() || c->testAttribute(Qt::WA_TransparentForMouseEvents)) continue;
     QPointF q = p - QPointF(c->pos());
     if (Node *n = node(idOf(c)); n && turned.contains(idOf(c))) {
-      QPointF mid = QRectF(c->rect()).center();
+      QPointF mid = n->ownF.center();
       QPointF k = scaleOf(*n);
       QTransform t;
       t.translate(mid.x(), mid.y());
@@ -1697,6 +1733,7 @@ void eui_insert(uint64_t parent, uint64_t child, int32_t index) {
   if (at < len) c->widget->stackUnder(node(p->children[at])->widget);
   p->children.insert(p->children.begin() + at, child);
   c->parent = parent;
+  if (rotationOf(*c) != 0) cutAround(child);
   place(child);
   applyVisible(child);
   refreshMotions();
@@ -1769,7 +1806,13 @@ void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
   if (!n || (media && media->setI32(*n, prop, v))) return;
   switch (prop) {
     case EUI_VISIBLE: n->visible = v != 0; applyVisible(id); refreshMotions(); break;
-    case EUI_CLIP: n->clip = v != 0; place(id); applyEffect(id); break;
+    case EUI_CLIP:
+      n->clip = v != 0;
+      if (n->clip)   // cut at its exact edges where something small it holds is turned already (cutAround)
+        for (uint64_t c : n->children) if (Node *k = node(c); k && rotationOf(*k) != 0 && small(*k)) n->cutsExactly = true;
+      place(id);
+      applyEffect(id);
+      break;
     case EUI_WRAP:
       n->wrap = v != 0;
       n->wrappedAt = -1;

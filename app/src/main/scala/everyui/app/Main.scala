@@ -48,6 +48,7 @@ import everyui.render.Platform
   *              tick, a turn, a scale, a fade, a slide and a turn replaced by a fade (`stop=`, `again=`; MotionStopDemo)
   *   spinner    a button swapped for a spinner while its work runs (AsyncPress), the work just past spinAfter
   *              (`work=<seconds>`, `probe=1`)
+  *   rings      Ring at four diameters, lit to four fractions, as a pie and thin (RingsDemo), to compare across backends
   *   ambient    endless motions over a still screen, to measure their cost (`motions=5`, `scrolled=1`, `back=<s>`)
   *   leaves     28 leaves falling over the screen and round again past its edge, as NaboTV's seasonal effects (`short=1`
   *              for 4 to 6 s cycles, `still=1` or `ticks=<s>` for a clock that stops; LeavesDemo)
@@ -302,6 +303,7 @@ import everyui.render.Platform
   else if (demo == "browse") BrowseDemo.run()
   else if (demo == "textcut") TextCutDemo.run()
   else if (demo == "spinner") SpinnerDemo.run()
+  else if (demo == "rings") RingsDemo.run()
   else if (demo == "ambient") AmbientDemo.run()
   else if (demo == "leaves") LeavesDemo.run()
   else if (demo == "icons") IconsDemo.run()

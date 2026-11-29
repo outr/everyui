@@ -57,6 +57,10 @@ class Ring(diameter: Double, stroke: Double, fraction: Val[Double], fill: () => 
   private val second = halfRing(left = false)
   first.rotation := math.max(0.0, math.min(0.5, fraction()))
   second.rotation := math.max(0.0, math.min(0.5, fraction() - 0.5))
+  // a half not yet turned into view is not drawn at all: hidden only by its window, a platform that cuts on whole pixels
+  // (Qt's widgets) showed a sliver of it down the middle where the halves meet a fraction of a pixel along
+  first.visible := fraction() > 0.0
+  second.visible := fraction() > 0.5
 
   size.width @= diameter
   size.height @= diameter

@@ -86,6 +86,10 @@ struct Node {
   uint64_t listens = 0;   // the events it is heard for, a bit each
   bool pressing = false;
   bool popup = false;   // in a window of its own (eui_popup)
+  // a box that clips around or inside something small that is turned (cutAround): what it holds is cut at its own edges
+  // (EuiEffect), not at its widget's whole pixels, so what turns into it from past an edge shows no sliver of what is
+  // still past it
+  bool cutsExactly = false;
   // its own box (in its parent's box, pixels), and how far its widget reaches before it, left and up, to hold what of
   // its children spills out of it (a box that does not clip: a QWidget cuts its children to itself)
   QRect own;
