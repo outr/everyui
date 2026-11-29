@@ -1770,10 +1770,12 @@ and the host to it through `runJavaScript`, and a key in its view is the embed's
 found by name (`WebGuest`, Scala Native's reflective instantiation). `monacoQt` and `terminalQt` are the gallery and
 the demo over it.
 
-Known differences from the JavaFX desktop: positions are whole pixels (a widget's); a URL wraps after its `/` as Qt's
-line breaking allows, where JavaFX keeps it whole; a turned or scaled node is drawn so, but the pointer finds it
-where it stands unturned. A box that does not clip grows its widget to hold what of its children spills out of it (a
-QWidget cuts its children to itself), and the pointer goes through that grown part to what is under it.
+Known differences from the JavaFX desktop: positions are whole pixels (a widget's). A box that does not clip grows its
+widget to hold what of its children spills out of it (a QWidget cuts its children to itself), and the pointer goes
+through that grown part to what is under it. A turned or scaled node is found by the pointer where it is drawn: Qt
+finds widgets unturned, so while any node is turned the layer looks again through each one's transform (`drawnAt`).
+Words are held together after a `/` followed by more (a URL, a path), as JavaFX holds them where Unicode's line
+breaking would break: a word joiner laid there, drawn as nothing (`keepWhole`).
 
 ## IMMEDIATE NEXT STEP
 

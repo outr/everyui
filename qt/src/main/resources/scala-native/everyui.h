@@ -166,6 +166,7 @@ double eui_now(void);
 int32_t eui_test_key(const char *name, int32_t pressed);
 int32_t eui_test_click(uint64_t node);
 int32_t eui_test_type(uint64_t node, const char *text);
+int32_t eui_test_point(double x, double y);
 
 #ifdef __cplusplus
 }

@@ -82,4 +82,5 @@ import scala.scalanative.unsafe.*
   def eui_test_key(name: CString, pressed: CInt): CInt = extern
   def eui_test_click(node: Long): CInt = extern
   def eui_test_type(node: Long, text: CString): CInt = extern
+  def eui_test_point(x: CDouble, y: CDouble): CInt = extern
 }

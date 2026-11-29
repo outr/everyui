@@ -83,6 +83,7 @@ QByteArray svgOf(const QString &name) {
 
 bool frameAsked = false, painted = false, deferredTick = false;
 bool leaving = false;   // the window closing as the program asked, which is not asked again
+QSet<uint64_t> turned;   // the nodes drawn turned or scaled (applyEffect): the pointer finds what is drawn (`drawnAt`)
 bool startHidden = false;   // hidden before the loop ran: never shown by it
 struct Frame { double start, update, paint, end; };
 std::vector<Frame> frames;
@@ -213,6 +214,19 @@ bool rightToLeft(const Node &n) {
   return n.direction.isEmpty() && QGuiApplication::layoutDirection() == Qt::RightToLeft;
 }
 
+// words held together where JavaFX holds them and Unicode's line breaking would not: after a slash (a URL, a path)
+// that is followed by more, a word joiner (U+2060, drawn as nothing) keeps the line from breaking there
+QString keepWhole(const QString &s) {
+  if (!s.contains(QChar('/')) && !s.contains(QChar('\\'))) return s;
+  QString out;
+  out.reserve(s.size() + 8);
+  for (qsizetype i = 0; i < s.size(); i++) {
+    out += s[i];
+    if ((s[i] == QChar('/') || s[i] == QChar('\\')) && i + 1 < s.size() && !s[i + 1].isSpace()) out += QChar(0x2060);
+  }
+  return out;
+}
+
 // the runs' words as one paragraph, each run's look a format over its range (an inline picture held as a space as
 // wide as the picture, drawn there by the text's paint)
 void runFormats(const Node &n, QString &text, QList<QTextLayout::FormatRange> &formats) {
@@ -220,7 +234,7 @@ void runFormats(const Node &n, QString &text, QList<QTextLayout::FormatRange> &f
   for (const Run &r : n.runs) {
     QTextLayout::FormatRange f;
     f.start = text.size();
-    QString words = r.image.isEmpty() ? r.text : QString(QChar(0x2002));
+    QString words = r.image.isEmpty() ? keepWhole(r.text) : QString(QChar(0x2002));
     text += words;
     f.length = words.size();
     QFont font = fontFor(r.family.isEmpty() ? n.family : r.family, r.weight > 0 ? r.weight : n.weight,
@@ -245,7 +259,7 @@ void runFormats(const Node &n, QString &text, QList<QTextLayout::FormatRange> &f
 
 // the words laid out at `width` (on their own lines where it is 0 or less); their size, each line placed
 QSizeF layOut(const Node &n, QTextLayout &layout, double width) {
-  QString text = n.text;
+  QString text = keepWhole(n.text);
   QList<QTextLayout::FormatRange> formats;
   if (!n.runs.empty()) runFormats(n, text, formats);
   text.replace('\n', QChar::LineSeparator);
@@ -532,7 +546,7 @@ protected:
           if (!img->isNull()) p.drawImage(QRectF(x, line.y() + (line.height() - em) / 2, em, em), *img);
         }
       }
-      at += r.image.isEmpty() ? r.text.size() : 1;
+      at += r.image.isEmpty() ? keepWhole(r.text).size() : 1;
     }
   }
 };
@@ -739,6 +753,7 @@ void applyEffect(uint64_t id) {
   Node *n = node(id);
   if (!n) return;
   const bool leaf = n->kind == EUI_TEXT || n->kind == EUI_IMAGE || (n->kind == EUI_BOX && n->children.empty());
+  if (rotationOf(*n) != 0 || scaleOf(*n) != QPointF(1, 1)) turned.insert(id); else turned.remove(id);
   const double o = opacityOf(*n);
   const bool wanted = n->blur > 0 || n->darken > 0 || n->tint.isValid() || n->multiply.isValid() || n->fadeAcross || rotationOf(*n) != 0 ||
                       scaleOf(*n) != QPointF(1, 1) || (o > 0 && o < 1 && !leaf) ||
@@ -1027,6 +1042,29 @@ bool listens(uint64_t id, int event) {
 }
 
 // the widget under `global` were `w` not there (nor what it holds)
+// the widget drawn at `p` in `parent`, through each turned or scaled node's transform (EuiEffect turns it about its
+// widget's middle): the topmost child whose drawn shape holds it, then within that child; `parent` where none does
+QWidget *drawnAt(QWidget *parent, QPointF p) {
+  const QObjectList &kids = parent->children();
+  for (qsizetype i = kids.size() - 1; i >= 0; i--) {
+    auto *c = qobject_cast<QWidget *>(kids[i]);
+    if (!c || !c->isVisible() || c->isWindow() || c->testAttribute(Qt::WA_TransparentForMouseEvents)) continue;
+    QPointF q = p - QPointF(c->pos());
+    if (Node *n = node(idOf(c)); n && turned.contains(idOf(c))) {
+      QPointF mid = QRectF(c->rect()).center();
+      QPointF k = scaleOf(*n);
+      QTransform t;
+      t.translate(mid.x(), mid.y());
+      t.rotate(rotationOf(*n) * 180.0 / M_PI);
+      t.scale(k.x(), k.y());
+      t.translate(-mid.x(), -mid.y());
+      q = t.inverted().map(q);
+    }
+    if (QRectF(c->rect()).contains(q)) return drawnAt(c, q);
+  }
+  return parent;
+}
+
 // whether the pointer at `global` goes through `w` to what is under it: a box that passes it between its children
 // (Gestures.passBetween), or a box's widget grown to hold what spills from it, where the pointer is past its own box
 bool passes(QWidget *w, QPointF global) {
@@ -1098,6 +1136,15 @@ public:
           emitEvent(0, e->type() == QEvent::MouseButtonRelease ? EUI_KEY_UP : EUI_KEY_DOWN, modifierBits(m->modifiers(), false), 0, &name);
           return true;
         }
+        // under a turned or scaled node Qt finds the widget where it would stand unturned: the one drawn there is found
+        if (!turned.isEmpty() && !inEditor(w)) {
+          QWidget *top = w->window();
+          QWidget *real = drawnAt(top, top->mapFromGlobal(m->globalPosition()));
+          if (real && real != w) {
+            pointer(real, m, placed(w, m->position()));
+            return true;
+          }
+        }
         pointer(w, m);
         return !inEditor(w);
       }
@@ -1164,10 +1211,12 @@ public:
     }
   }
 
-  void pointer(QWidget *target, QMouseEvent *m) {
+  // the event told to `target` and up its chain, at the root's point `at` (where it is not `target`'s own point: a
+  // target found through a turned or scaled node)
+  void pointer(QWidget *target, QMouseEvent *m, std::optional<QPointF> at = std::nullopt) {
     Node *r = node(root);
     if (!r) return;
-    QPointF rp = placed(target, m->position());
+    QPointF rp = at.value_or(placed(target, m->position()));
     int button = m->button() == Qt::MiddleButton ? 1 : m->button() == Qt::RightButton ? 2 : 0;
     QString t = QString::number(button) + " " + QString::number(++serial);
     const bool press = m->type() == QEvent::MouseButtonPress || m->type() == QEvent::MouseButtonDblClick;
@@ -1512,6 +1561,7 @@ void eui_node_free(uint64_t id) {
       c->parent = 0;
       c->widget->setParent(limbo);
     }
+  turned.remove(id);
   stopMotion(id);
   if (n->kind == EUI_VIDEO || n->kind == EUI_AUDIO) mediaFree(*n);
   semantics.remove(id);
@@ -2163,7 +2213,7 @@ public:
     return false;
   }
 };
-PopupWatch *popups = new PopupWatch;
+PopupWatch *popups = nullptr;   // made with the first popup, on the thread that draws (no QObject before the application)
 
 }  // namespace
 }  // namespace eui
@@ -2199,6 +2249,7 @@ void eui_popup(uint64_t id, int32_t x, int32_t y, int32_t width, int32_t height,
     if (!n->popup) {
       n->popup = true;
       n->widget->setParent(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+      if (!popups) popups = new PopupWatch;
       n->widget->installEventFilter(popups);
     }
     n->widget->setGeometry(x, y, width, height);
@@ -2223,6 +2274,28 @@ int32_t *eui_decode(const uint8_t *bytes, size_t length, int32_t *width, int32_t
   auto *out = static_cast<int32_t *>(malloc(size_t(img.width()) * img.height() * 4));
   for (int y = 0; y < img.height(); y++) memcpy(out + y * img.width(), img.constScanLine(y), size_t(img.width()) * 4);
   return out;
+}
+
+}  // extern "C"
+
+extern "C" {
+
+// a press and a release of the primary button at the root's point `x`, `y`, on the widget Qt finds there, as a mouse's
+// would be (in this window only): the layer's own targeting checked, transforms and all
+int32_t eui_test_point(double x, double y) {
+  Node *r = node(root);
+  if (!r) return 0;
+  QWidget *at = r->widget->childAt(QPoint(int(x), int(y)));
+  if (!at) at = r->widget;
+  QPointF local = at->mapFrom(r->widget, QPointF(x, y));
+  QPointF global = r->widget->mapToGlobal(QPointF(x, y));
+  QMouseEvent down(QEvent::MouseButtonPress, local, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+  QMouseEvent up(QEvent::MouseButtonRelease, local, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+  // handed to the layer's own hearing of input directly: the application's filters run only on the thread Qt takes
+  // for its main one, which a spec runner's is not
+  input->eventFilter(at, &down);
+  input->eventFilter(at, &up);
+  return 1;
 }
 
 }  // extern "C"

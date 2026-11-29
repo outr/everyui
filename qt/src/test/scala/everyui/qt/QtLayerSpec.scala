@@ -153,6 +153,31 @@ class QtLayerSpec extends AnyWordSpec with Matchers {
     }
   }
 
+  "A turned node" should {
+    "be found by the pointer where it is drawn, not where it would stand unturned" in {
+      Abi.eui_window(800, 600, 1)
+      val parent = Nodes.container()
+      parent.setWidth(200.0)
+      parent.setHeight(200.0)
+      val bar = Nodes.container()
+      bar.setX(50.0)
+      bar.setY(90.0)
+      bar.setWidth(100.0)
+      bar.setHeight(20.0)
+      bar.setBackgroundColor("#ff0000")
+      bar.setRotation(math.Pi / 2.0)
+      parent.append(bar)
+      QtLayerSpec.rootNode.append(parent)
+      var clicks = 0
+      bar.onPointer(everyui.event.PointerKind.Click, (_, _) => clicks += 1)
+      Abi.eui_test_point(100.0, 60.0)   // on the bar as drawn, upright: above where it stands
+      clicks shouldBe 1
+      Abi.eui_test_point(60.0, 100.0)   // where it stands, but not where it is drawn
+      clicks shouldBe 1
+      parent.dispose()
+    }
+  }
+
   "A node disposed of" should {
     "be let go by the layer" in {
       val before = Abi.eui_get_f64(0L, Ids.Live)
@@ -176,6 +201,7 @@ class QtLayerSpec extends AnyWordSpec with Matchers {
 }
 
 object QtLayerSpec {
+  var rootNode: RenderNode = null
   /** The colour of a PNG's pixel, ARGB, as the layer decodes it. */
   def pixel(png: Array[Byte], x: Int, y: Int): Int = {
     import scala.scalanative.unsigned.*
@@ -199,7 +225,7 @@ object QtLayerSpec {
     Abi.eui_init(c"everyui-spec", 800, 600, Host.dispatch)
     Option(new java.io.File(Host.assets, "fonts").listFiles()).getOrElse(Array.empty[java.io.File])
       .filter(_.getName.endsWith(".ttf")).foreach(f => Abi.eui_load_font(toCString(f.getAbsolutePath)))
-    Nodes.root()
+    rootNode = Nodes.root()
     ()
   }
 }
