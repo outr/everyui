@@ -70,7 +70,27 @@ class RenderNode(val el: html.Element) {
   def setRotation(radians: Double): Unit = {
     rotation = radians
     transform()
-    if (radians != 0.0) cutExactly()
+    if (radians != 0.0) {
+      cutExactly()
+      el.parentElement match {
+        case box: html.Element => cutAround(box)
+        case _ => ()
+      }
+    }
+  }
+
+  // What cuts around something small that is turned (a Ring's window, seeing only the half ring that turns into it) cuts
+  // at its exact edges by `clip-path` too, as what cuts inside it does (`cutExactly`): `overflow` snapped the window's
+  // edge on the pie's middle to a whole pixel, so an 11 px pie drawn 1.1 times larger, as Voidcraft's rail hangs it past
+  // a tile's corner (its middle 0.05 of a pixel along), showed up to a pixel less of its lit part beside the middle, and
+  // lit 0.05 next to none of it. Where it starts to cut (`setClip`), where what turns is put in it (`append`), and where
+  // what is in it turns.
+  private def cutAround(box: html.Element): Unit = if (box.style.overflow == "hidden" && WebFeatures.clipPath.nonEmpty) {
+    val (w, h) = (px(box.style.width), px(box.style.height))
+    if (w > 0.0 && h > 0.0 && w <= 256.0 && h <= 256.0) {
+      box.style.overflow = ""
+      box.style.setProperty(WebFeatures.clipPath, "inset(0px)")
+    }
   }
 
   // what cuts inside it (`setClip`), where it is small (256 px at most) and turned, as a Ring's half ring cut to its half
@@ -231,10 +251,14 @@ class RenderNode(val el: html.Element) {
 
   // the first of the elements a node keeps after its children (a form's submit button), which children go before
   private[render] var tail: dom.Element = null
-  def append(child: RenderNode): Unit = place(child.el, tail)
+  def append(child: RenderNode): Unit = {
+    place(child.el, tail)
+    if (child.rotation != 0.0) cutAround(el)
+  }
   def insert(child: RenderNode, index: Int): Unit = {
     val before = Option(RenderNode.childAt(el, index)).getOrElse(tail)
     if (before eq child.el) () else place(child.el, before)
+    if (child.rotation != 0.0) cutAround(el)
   }
   // A node already on the page is moved where the browser has a move that keeps it as it is (`moveBefore`): a field
   // moved by insertBefore loses the focus, and with it the menu a password manager had open under it.
@@ -862,6 +886,7 @@ class RenderNode(val el: html.Element) {
     boxClipped = false
     pin(false)
     stack(BoxClip.stacks(WebFeatures.overflowClips))
+    if (RenderNode.holdsTurned(el)) cutAround(el)
   }
   /** Cut to its box by its container (`Container.clipsToBox`): `overflow: clip`, which unlike `hidden` makes no scroll
     * box, so nothing in it is scrolled into sight within it as it takes the focus, and its own shadow is drawn whole.
@@ -1653,6 +1678,14 @@ class RenderNode(val el: html.Element) {
 }
 
 object RenderNode {
+  // whether any child of `box` is turned (its `transform` a rotation other than none), as a Ring's window holds its half ring
+  private[render] def holdsTurned(box: dom.Element): Boolean = {
+    val children = box.children
+    (0 until children.length).exists(i => children(i) match {
+      case e: html.Element => e.style.transform.contains("rotate(") && !e.style.transform.contains("rotate(0rad)")
+      case _ => false
+    })
+  }
   /** `el`'s child at `index` among its children, or null past them: a box of a video's subtitles laid beside it
     * ([[WebCues]]) is not one of them, so the app's children are placed where they would be without it. */
   private[render] def childAt(el: dom.Element, index: Int): dom.Element = {
