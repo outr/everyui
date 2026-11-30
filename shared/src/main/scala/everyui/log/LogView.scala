@@ -630,7 +630,7 @@ class LogView(val options: LogOptions = LogOptions()) extends Container {
 
   // the keys the lines take before the list: copying, sideways, the next match
   list.keys = (e: KeyEvent) => {
-    val primary = if (Platform.commandKey()) e.meta else e.ctrl
+    val primary = e.primary
     if (primary && !e.alt && !e.shift && e.name.toLowerCase == "c" && Clipboard.copies && Platform.selectedText().isEmpty &&
       (!list.selection.isEmpty || list.current().nonEmpty)) Some(() => copySelected())
     else if (e.key == Key.ArrowLeft && !wrap() && scrollX() > 0.0) Some(() => scrollSideways(-advance() * 8.0))

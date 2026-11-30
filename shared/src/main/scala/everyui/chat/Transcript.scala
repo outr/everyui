@@ -767,7 +767,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   // Ctrl or Command+C with no words selected: the message under the cursor, whole (`copyText`); Ctrl or Command+A:
   // every word, as Select all
   private def copyKey(e: KeyEvent): Option[() => Unit] =
-    if (!(if (Platform.commandKey()) e.meta else e.ctrl) || e.alt || e.shift) None
+    if (!e.primary || e.alt || e.shift) None
     else if (e.name.toLowerCase == "a" && Platform.selectsText()) Some(() => list.selectText())
     else if (e.name.toLowerCase != "c" || !Clipboard.copies || Platform.selectedText().nonEmpty) None
     else list.currentItem match {

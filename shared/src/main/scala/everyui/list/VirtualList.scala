@@ -440,7 +440,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
 
   private def own(e: KeyEvent): Option[() => Unit] = if (count == 0 || blank) None else {
     val at = currentAt
-    val keep = primary(e.ctrl, e.meta)
+    val keep = e.primary
     // the arrows with Shift, or the primary modifier to move without selecting; with Alt or the other modifier they are
     // the platform's
     val arrow = !e.alt && !(if (Platform.commandKey()) e.ctrl else e.meta)

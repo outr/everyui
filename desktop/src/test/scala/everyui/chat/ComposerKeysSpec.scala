@@ -8,8 +8,16 @@ import org.scalatest.wordspec.AnyWordSpec
 /** The composer's rules on their own: what each key does in each state, the word a completion replaces and how, and
   * which files a list of types takes. */
 class ComposerKeysSpec extends AnyWordSpec with Matchers {
-  private def key(name: String, ctrl: Boolean = false, shift: Boolean = false, alt: Boolean = false): KeyEvent =
-    KeyEvent(everyui.event.Keys.of(name), name, ctrl = ctrl, shift = shift, alt = alt)
+  private def key(name: String, ctrl: Boolean = false, shift: Boolean = false, alt: Boolean = false,
+                  meta: Boolean = false): KeyEvent =
+    KeyEvent(everyui.event.Keys.of(name), name, ctrl = ctrl, meta = meta, shift = shift, alt = alt)
+
+  /** `f` with the platform a Mac (`mac`) or not, as the desktop tells by the system's name, the name put back after. */
+  private def on[T](mac: Boolean)(f: => T): T = {
+    val was = System.getProperty("os.name")
+    System.setProperty("os.name", if (mac) "Mac OS X" else "Linux")
+    try f finally System.setProperty("os.name", was)
+  }
 
   private val ready = ComposerState(sendable = true)
 
@@ -23,8 +31,26 @@ class ComposerKeysSpec extends AnyWordSpec with Matchers {
       ComposerKeys.action(key("Enter"), ready.copy(touch = true)) shouldBe ComposerAction.Pass
     }
     "send with Primary, a touch screen's keyboard too" in {
-      ComposerKeys.action(key("Enter", ctrl = true), ready) shouldBe ComposerAction.Send
-      ComposerKeys.action(key("Enter", ctrl = true), ready.copy(touch = true)) shouldBe ComposerAction.Send
+      on(mac = false) {
+        ComposerKeys.action(key("Enter", ctrl = true), ready) shouldBe ComposerAction.Send
+        ComposerKeys.action(key("Enter", ctrl = true), ready.copy(touch = true)) shouldBe ComposerAction.Send
+      }
+      on(mac = true) {
+        ComposerKeys.action(key("Enter", meta = true), ready) shouldBe ComposerAction.Send
+        ComposerKeys.action(key("Enter", meta = true), ready.copy(touch = true)) shouldBe ComposerAction.Send
+      }
+    }
+    "not send with the modifier that is not the platform's primary: Ctrl on a Mac, the Windows or Super key elsewhere" in {
+      on(mac = true) {
+        ComposerKeys.action(key("Enter", ctrl = true), ready) shouldBe ComposerAction.Pass
+        ComposerKeys.action(key("Enter", ctrl = true), ready.copy(touch = true)) shouldBe ComposerAction.Pass
+        ComposerKeys.action(key("Enter", ctrl = true, meta = true), ready) shouldBe ComposerAction.Pass
+      }
+      on(mac = false) {
+        ComposerKeys.action(key("Enter", meta = true), ready) shouldBe ComposerAction.Pass
+        ComposerKeys.action(key("Enter", meta = true), ready.copy(touch = true)) shouldBe ComposerAction.Pass
+        ComposerKeys.action(key("Enter", ctrl = true, meta = true), ready) shouldBe ComposerAction.Pass
+      }
     }
     "be kept and do nothing while a reply comes, or out of use" in {
       ComposerKeys.action(key("Enter"), ready.copy(busy = true)) shouldBe ComposerAction.Hold

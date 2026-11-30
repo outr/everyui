@@ -10,7 +10,8 @@ import everyui.text.CompletionKey
   *  - A suggestion, while it shows, is taken by Tab or Right (with no modifier) and put away by Escape. Tab with no
   *    suggestion showing moves the focus on as it always does.
   *  - Enter sends, and Shift+Enter types a new line. Where the keyboard is on the screen (`touch`) Enter types a new
-  *    line too, and the Send button sends. Primary+Enter sends everywhere.
+  *    line too, and the Send button sends. Primary+Enter sends everywhere: Command+Enter on a Mac, Ctrl+Enter
+  *    elsewhere (`KeyEvent.primary`); Ctrl+Enter on a Mac, and the Windows or Super key with Enter elsewhere, do not.
   *  - Enter that ends an input method's composition (`composing`) is the input method's: it never sends.
   *  - While a reply is coming (`busy`) or the composer is out of use, Enter is kept and does nothing: the words stay
   *    as they are to send when the reply is done, and no stray new line is typed into them. Where the composer queues
@@ -21,7 +22,7 @@ import everyui.text.CompletionKey
 object ComposerKeys {
   def action(e: KeyEvent, state: ComposerState, composing: Boolean = false): ComposerAction = {
     val plain = !e.ctrl && !e.meta && !e.alt && !e.shift
-    val primary = (e.ctrl || e.meta) && !e.alt && !e.shift
+    val primary = e.primary && !e.alt && !e.shift
     if (!state.editing || composing) ComposerAction.Pass
     else if (state.completing && CompletionKey.of(e).nonEmpty) CompletionKey.of(e).get match {
       case CompletionKey.Next => ComposerAction.Next
