@@ -163,7 +163,7 @@ class StoredSpec extends FxSpec {
       }
       def run(args: String*): String = {
         val java = System.getProperty("java.home") + "/bin/java"
-        val command = Seq(java, "-cp", classpath, "everyui.store.StoredProbe") ++ args
+        val command = Seq(java, "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-cp", classpath, "everyui.store.StoredProbe") ++ args
         val process = new ProcessBuilder(command*).redirectErrorStream(true).start()
         val out = new String(process.getInputStream.readAllBytes(), "UTF-8")
         process.waitFor(60, TimeUnit.SECONDS) shouldBe true

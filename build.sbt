@@ -28,6 +28,21 @@ ThisBuild / developers := List(
 // must not come along too (R8 refuses a class defined twice)
 ThisBuild / excludeDependencies += ExclusionRule("com.outr", "reactify_3")
 
+// sbt's disk cache, written so that several clones can share one (lowsbt's EVERYUI_SBT_CACHE): each blob and entry
+// renamed into place, and `cleanFull` leaving it (project/SharedDiskCache.scala)
+Global / cacheStores := List(new SharedDiskCache((Global / localCacheDirectory).value.toPath, (Global / fileConverter).value))
+
+// at most six compiles at once: a change of the shared layer compiles it into 26 projects, which all at once held so
+// much that sbt's heap spent most of a cold compile collecting; six took a fifth less CPU in 6.8 GB (DESIGN.md, "Build cost")
+Global / concurrentRestrictions += Tags.limit(Tags.Compile, 6)
+
+/** What a JVM the build forks for specs or a check is given (desktop's, qtJvm's, the compiler's, the galleries'
+  * specs, and qtJvm/scaledTest's, and the web's memory check). With nothing said, a JVM on this 32-core machine
+  * takes a quarter of its memory for a heap and 23 threads to collect it, and the desktop's specs grew to 4.4 GB and
+  * 840 CPU-seconds; bounded, and collected by four threads, 2.2 GB and 475 to 560 (DESIGN.md, "Build cost"). Not C1 alone,
+  * which costs the specs that count allocations (escape analysis is C2's). */
+lazy val forkedJvm: Seq[String] = Seq("-Xmx2g", "-XX:+UseParallelGC", "-XX:ParallelGCThreads=4")
+
 @transient val emitRoku = taskKey[File]("Compile this project, and the libraries it emits with, into a Roku channel")
 
 /** The compiler's runtime classpath, in `compiler/out/classpath.txt`: what an app's build outside this one reads to
@@ -48,6 +63,7 @@ lazy val compiler = (project in file("compiler"))
     libraryDependencies += "org.typelevel" %% "fabric-io" % fabricVersion % Test,
     // SwiftEmitterSpec reads the derived Swift emitter's templates for the runtime functions they call
     Test / fork := true,
+    Test / javaOptions ++= forkedJvm,
     Test / javaOptions +=
       s"-Deveryui.swiftEmitter=${(Compile / sourceManaged).value / "everyui" / "compiler" / "SwiftEmitter.scala"}",
     // SwiftEmitter.scala is derived from RokuEmitter.scala by compiler/swift-derivation.txt
@@ -556,7 +572,7 @@ lazy val desktop = (project in file("desktop"))
     Test / fork := true,
     // a spec that finds something not let go of says what holds it (LeakPaths): the classes loaded, and the JDK's own
     // collections, read by reflection
-    Test / javaOptions ++= Seq("--add-opens=java.base/java.lang=ALL-UNNAMED", "--add-opens=java.base/java.util=ALL-UNNAMED"),
+    Test / javaOptions ++= forkedJvm ++ Seq("--add-opens=java.base/java.lang=ALL-UNNAMED", "--add-opens=java.base/java.util=ALL-UNNAMED"),
     // the specs share one `ui` and one window, so they take turns
     Test / parallelExecution := false,
     Test / testForkedParallel := false,
@@ -687,6 +703,13 @@ lazy val qtWebNative: Seq[Setting[?]] = Seq(
   * its calls to the system (`part`/src/`edition`), and the ABI's bindings, generated from everyui.h as the build
   * compiles (project/QtAbi.scala): Scala Native's externs, or the JVM's FFM bindings, a Java class, with their
   * native-image metadata. */
+/** Scala Native's plugin hands the compiler each source directory's absolute path, to write the NIR's positions
+  * relative to it; the path then keys the compile in sbt's cache, so a clone elsewhere, sharing the cache, compiled
+  * every native project again. Without it the compiler writes them relative to the build's root, the same in every
+  * clone. */
+lazy val portableNir: Seq[Setting[?]] = Seq(Compile, Test).map(c => c / compile / scalacOptions ~=
+  (_.filterNot(_.startsWith("-P:scalanative:positionRelativizationPaths:"))))
+
 def qtEdition(edition: String, part: File): Seq[Setting[?]] = {
   val binding = part.getName match {
     case "web" => QtAbi.webBinding
@@ -700,7 +723,7 @@ def qtEdition(edition: String, part: File): Seq[Setting[?]] = {
       val out = (Compile / sourceManaged).value / "qt-abi"
       if (edition == "native") QtAbi.nativeSources(root, binding, out) else QtAbi.jvmSources(root, binding, out)
     }.taskValue
-  ) ++ (if (edition == "native") Nil else Seq(
+  ) ++ (if (edition == "native") portableNir else Seq(
     Compile / unmanagedSourceDirectories += part / "src" / edition / "java",
     // native-image's metadata for the bindings, committed (part/src/jvm/resources) and checked against the header
     // before a compile: `sbt qtJvmMetadata` writes it anew
@@ -1062,7 +1085,7 @@ def memoryRun(update: Boolean) = Def.task {
   val conv = fileConverter.value
   val cp = (webcheck / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
   val root = (ThisBuild / baseDirectory).value
-  val command = Seq(sys.props("java.home") + "/bin/java", "-cp", cp.mkString(java.io.File.pathSeparator),
+  val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp", cp.mkString(java.io.File.pathSeparator),
     "everyui.webcheck.MemoryCheck", page.getAbsolutePath, (root / "tools" / "memory-baseline-web.md").getAbsolutePath,
     (root / "target" / "memory" / "web.md").getAbsolutePath) ++ (if (update) Seq("--update") else Nil)
   if (scala.sys.process.Process(command, root).! != 0) sys.error("the web's memory is over its baseline (target/memory/web.md)")
@@ -1135,7 +1158,10 @@ lazy val root = (project in file("."))
       val log = streams.value.log
       Icons.make((ThisBuild / baseDirectory).value, m => log.info(m))
     },
-    makeIcons / aggregate := false
+    makeIcons / aggregate := false,
+    // the two tiers of checks, each in one sbt run (project/Landing.scala): `landing [base]` what a change reaches,
+    // `releaseCheck` everything, every spec run
+    commands ++= Seq(Landing.landing, Landing.releaseCheck)
   )
 
 // --- network: HTTP and DurableSocket on every backend, with Spice as the core --
@@ -1250,6 +1276,7 @@ lazy val monacoDesktop = (project in file("monaco/desktop"))
     Compile / run / fork := true,
     run / baseDirectory := (ThisBuild / baseDirectory).value,
     Test / fork := true,
+    Test / javaOptions ++= forkedJvm,
     Test / parallelExecution := false,
     Test / baseDirectory := (ThisBuild / baseDirectory).value
   )
@@ -1367,6 +1394,7 @@ lazy val terminalDesktop = (project in file("terminal/desktop"))
     Compile / run / fork := true,
     run / baseDirectory := (ThisBuild / baseDirectory).value,
     Test / fork := true,
+    Test / javaOptions ++= forkedJvm,
     Test / parallelExecution := false,
     Test / baseDirectory := (ThisBuild / baseDirectory).value
   )
@@ -1561,7 +1589,7 @@ def embedQt(sources: File, resources: Def.Initialize[Task[Seq[File]]]): Seq[Sett
   excludeDependencies := Nil,   // the published reactify, as everyui-qt has it
   Compile / unmanagedSourceDirectories += sources,
   Compile / resourceGenerators += resources.taskValue
-)
+) ++ portableNir
 
 lazy val monacoQtPublished = (project in file("published/monaco-qt"))
   .enablePlugins(ScalaNativePlugin)
@@ -1700,7 +1728,7 @@ lazy val qtJvm = (project in file("qt/jvm"))
     Test / parallelExecution := false,
     Test / testForkedParallel := false,
     Test / baseDirectory := (ThisBuild / baseDirectory).value,
-    Test / javaOptions ++= Seq("--enable-native-access=ALL-UNNAMED", "-Xss8m",
+    Test / javaOptions ++= forkedJvm ++ Seq("--enable-native-access=ALL-UNNAMED", "-Xss8m",
       "-Deveryui.qt.lib=" + (qtJvmNatives / qtJvmLibraries).value.getAbsolutePath),
     Test / envVars ++= {
       val home = (target.value / "everyui-qt-jvm-spec-home").getAbsolutePath

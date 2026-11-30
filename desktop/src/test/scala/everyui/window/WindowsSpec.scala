@@ -22,7 +22,9 @@ class WindowsSpec extends AnyWordSpec with Matchers {
     (urls :+ System.getProperty("java.class.path")).mkString(File.pathSeparator)
   }
 
-  private def jvm: List[String] = List(System.getProperty("java.home") + "/bin/java", "-Dprism.order=sw",
+  // each app a short JVM of its own: one collector thread and the quick compiler, as its few seconds need
+  private def jvm: List[String] = List(System.getProperty("java.home") + "/bin/java", "-XX:+UseSerialGC",
+    "-XX:TieredStopAtLevel=1", "-Dprism.order=sw",
     "-Djava.util.prefs.userRoot=/data/storage/everyui-scratch/tray/windows-prefs", "-cp", classpath,
     "everyui.desktop.DesktopApp")
 

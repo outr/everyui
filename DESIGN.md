@@ -2506,6 +2506,39 @@ focus handling. Run `tools/check.sh --android --device` before each commit.
 
 ## Build / ops notes
 
+- **Checks, in two tiers, each one sbt run** (`project/Landing.scala`; every sbt here through
+  `/data/storage/everyui-scratch/scripts/lowsbt`, which is headless, at nice 19, and gives the JVMs below):
+  - `sbt landing [base]`, before a change lands: every project compiled with its specs (`Test/compile`), then the
+    checks of what the change reaches, from `git diff --name-only` against `base` (where HEAD left origin/master by
+    default) and the uncommitted and untracked files. The shared layer, the example app, reactify, the network module
+    and the assets reach every backend: desktop's, qt's and qtJvm's specs (`testFull`), the web's link, Android's
+    compile, both emitters and the web's memory. A backend's own directory reaches its own checks (qt/ its drawing
+    checks too: both smoke walks and both scaled runs; android/ the R8 APK; published/android the API check; compiler/
+    and swift/ the compiler's specs and the emitters; seo/ its specs); words for people (`*.md`) nothing; a path no rule
+    knows (build.sbt, project/) every check but the release's own.
+  - `sbt releaseCheck`, before every release, in its clone: `clean`, `Test/compile`, every spec (`testFull`), every
+    check `landing` can ask for, and the release's own: the R8 APK, the API check, every published Qt artifact and the
+    galleries' native links. The tier a release is gated on; `landing` never stands in for it.
+  - `testFull`, never `test`, wherever every spec must run: sbt 2's `test` passes over a suite whose result its cache
+    holds, and with one cache for every clone that is any clone's result.
+- **Build cost** (measured 2026-11-30 on the 32-core, 124 GB desktop, CPU-seconds of the whole process tree; the
+  table and the flow are in /data/storage/everyui-scratch/BUILD-FLOW.md):
+  - one disk cache for every clone (`SharedDiskCache`: blobs and entries renamed into place, so two builds writing the
+    same one never show a reader half of it, and `cleanFull` leaves it). A fresh clone's `Test/compile` from it took
+    318 CPU-seconds and 55 s, from nothing 1,902 and 219 s. Scala Native's plugin keyed its compiles on each clone's
+    absolute source paths (`positionRelativizationPaths`), so every native project compiled again in each clone:
+    `portableNir` leaves them out, and its NIR's positions are relative to the build's root instead;
+  - at most six compiles at once (`Tags.Compile`): a cold compile in sbt's 6 GB heap took 1,525 CPU-seconds rather
+    than 1,844, collecting rather than compiling most of the time with all at once;
+  - sbt's JVM in 6 GB with four collector threads (lowsbt), where it had 8 GB and G1's 23: an incremental compile of
+    every backend took the same CPU in half the memory;
+  - the forked specs' JVMs bounded and collected by four threads (`forkedJvm`): desktop/testFull 840 CPU-seconds and a
+    4.4 GB JVM before, 475 to 560 and 2.2 GB after, its specs unchanged. Not C1 alone, which fails the specs that count
+    allocations (escape analysis is C2's);
+  - R8 with four threads and four collector threads, in 3 GB (ToolJava; EveryUI's APK needs 1.5 GB), where it took a
+    quarter of the machine, 16.5 GB, and 995 CPU-seconds; the emitters need 512 MB;
+  - and each sbt run costs 65 to 130 CPU-seconds and 2 to 5 GB before it does anything: a tier is one run.
+
 - sbt: `~/.local/share/coursier/bin/sbt` (NOT on PATH).
 - Scala 3.9.0. The Roku compiler is an in-build project (`compiler/`, with
   `compiler-api/` for `@native`). `<project>/emitRoku` compiles the project and
