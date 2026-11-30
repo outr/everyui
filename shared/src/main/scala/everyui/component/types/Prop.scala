@@ -15,22 +15,43 @@ import scala.util.Success
   * being worked out reads one, which would follow it.
   *
   * A change is heard by a reaction of its own (`PropWrite`) rather than a function attached to it: a component makes a
-  * dozen of these, and each function attached cost a closure, its scope and a reaction wrapping it. */
+  * dozen of these, and each function attached cost a closure, its scope and a reaction wrapping it.
+  *
+  * Written while its component is at rest (`everyui.component.Activity`: a tab not in front, the window away), it keeps
+  * the value and writes nothing out, and is written out once, with its latest value, as the component wakes. */
 class Prop[T](getter: => T, setter: T => Unit, callbacks: (() => Unit)*) extends Var[T]() {
-  private var valueChanging = false
+  // whether it is being pulled back in (`refresh`: 1), and waits to be written out as its component wakes (2): one field
+  // for both, as a component has a dozen of these
+  private var marks: Int = 0
   // (kept as a list, which is nothing where there are none, rather than the arguments as they were passed)
   private val after: List[() => Unit] = if (callbacks.isEmpty) Nil else callbacks.toList
+  /** The component it is a property of (`Component.own`), whose rest it waits for; null for one that never waits. */
+  private[everyui] var owner: everyui.component.Component = null
+  /** Whether it waits to be written out as its component wakes. */
+  private[everyui] def owed: Boolean = marks >= 2
+  private[everyui] def markOwed(on: Boolean): Unit = if (on != owed) marks = if (on) marks + 2 else marks - 2
 
   start(getter)
   reactions += new PropWrite[T](this)
 
-  /** `v` set: written out, unless it is being pulled back in (`refresh`), and the callbacks told. */
-  private[types] def written(v: T): Unit = {
-    if (!valueChanging) {
-      setter(v)
-      // drawn differently: the frame loop runs, if it was idle (Frames)
-      everyui.task.Frames.wake()
+  /** `v` set: written out, unless it is being pulled back in (`refresh`), or its component is at rest (kept for when it
+    * wakes), and the callbacks told. */
+  private[types] def written(v: T): Unit =
+    if (marks % 2 == 1) {
+      if (after.nonEmpty) after.foreach(_())
     }
+    else if (owner != null && (owner.restsUnder != null || owner.restState != null) &&
+      everyui.component.Activity.restsNow(owner))
+      everyui.component.Activity.defer(this)
+    else writeOut(v)
+
+  /** Its latest value written out, as its component wakes. */
+  private[everyui] def writeOwed(): Unit = writeOut(get)
+
+  private def writeOut(v: T): Unit = {
+    setter(v)
+    // drawn differently: the frame loop runs, if it was idle (Frames)
+    everyui.task.Frames.wake()
     if (after.nonEmpty) after.foreach(_())
   }
 
@@ -39,8 +60,8 @@ class Prop[T](getter: => T, setter: T => Unit, callbacks: (() => Unit)*) extends
   }
 
   def refresh(): Unit = {
-    valueChanging = true
+    if (marks % 2 == 0) marks += 1
     try this @= get
-    finally valueChanging = false
+    finally if (marks % 2 == 1) marks -= 1
   }
 }

@@ -24,6 +24,7 @@ class Component(val node: RenderNode) {
   def dispose(): Unit = if (!takenApart) {
     takenApart = true
     Component.gone(this)
+    if (restState != null || restsUnder != null) Activity.disposed(this)
     val undo = cleanups
     cleanups = Nil
     undo.foreach(f => f())
@@ -73,6 +74,12 @@ class Component(val node: RenderNode) {
   private var owned: Array[Val[?]] = null
   private var ownedCount: Int = 0
   def own[V <: Val[?]](v: V): V = {
+    // a property knows what it is of, to wait while that is at rest (`Activity`): not a player's, whose writes are
+    // commands
+    v match {
+      case p: everyui.component.types.Prop[?] => if (!writesWhileResting) p.owner = this
+      case _ => ()
+    }
     if (owned == null) owned = new Array[Val[?]](8)
     else if (ownedCount == owned.length) {
       val more = new Array[Val[?]](owned.length * 2)
@@ -147,15 +154,24 @@ class Component(val node: RenderNode) {
   // whether `visible` has been made: one never made is shown, and a look at whether it is need not make it
   private var visibleMade = false
   private[everyui] def notHidden: Boolean = !visibleMade || visible()
+  /** Whether it is shown (`visible`), read without following it. */
+  private[everyui] def shownNow: Boolean = !visibleMade || visible.get
   /** Whether the platform draws this at all. A component that is not shown keeps its place and its size: it is out of
     * sight, not out of the layout. */
   lazy val visible: Prop[Boolean] = {
     visibleMade = true
-    own(new Prop[Boolean](true, v => {
+    val shown = own(new Prop[Boolean](true, v => {
       node.setVisible(v)
-      if (collapsesMade) roomChanged()
+      if (collapsesMade) {
+        roomChanged()
+        Activity.hide(this, RestCause.Hidden, roomless)
+      }
+      if (activeBelow) Activity.recheck(this)
       everyui.access.LiveRegions.changed()
     }))
+    // written out at once, at rest or not: whether it shows is what puts it to rest, and wakes it (`Activity`)
+    shown.owner = null
+    shown
   }
 
   /** Whether, while it is hidden (`visible` false), it is still laid out where the platform would otherwise drop its
@@ -173,7 +189,10 @@ class Component(val node: RenderNode) {
   lazy val collapses: Var[Boolean] = {
     collapsesMade = true
     val v = own(Plain[Boolean](false))
-    v.attach(_ => roomChanged())
+    v.attach { _ =>
+      roomChanged()
+      Activity.hide(this, RestCause.Hidden, roomless)
+    }
     v
   }
 
@@ -224,6 +243,48 @@ class Component(val node: RenderNode) {
   /** Whether it is the top of a window: the root (`everyui.ui`), a tray's popover. What is under one is in a window,
     * and what is under none is detached. */
   private[everyui] var windowRoot = false
+
+  /** Whether it is on the screen now: in a window, neither it nor anything it is in hidden (`visible`) or kept out of
+    * sight (a tab not in front, a closed card's rows, a folded pane, a screen left for another: `Activity`), and the
+    * window not away (minimised, the page hidden). Worked out once something asks, and from then on only as one of
+    * those changes. An app's polls and timers for what this shows follow it (`whileActive`, `activeEvery`). */
+  def isActive: Val[Boolean] = {
+    if (activeNow == null) {
+      activeNow = own(Plain[Boolean](Activity.activeOf(this)))
+      Activity.watchAbove(this)
+    }
+    activeNow
+  }
+  // `isActive`, once made (a field of its own rather than a lazy one, which cost another)
+  private[everyui] var activeNow: Var[Boolean] = null
+  /** Whether it, or something under it, follows `isActive`: what is walked as what may change it changes. */
+  private[everyui] var activeBelow: Boolean = false
+  /** Where it is kept out of sight itself (`Activity.hide`), why, and what it owes while it rests; null where it is
+    * not. */
+  private[everyui] var restState: Resting = null
+  /** The nearest component above it at rest (`Activity`), whose rest holds what is written to it meanwhile; null where
+    * there is none. */
+  private[everyui] var restsUnder: Resting = null
+  /** Whether what is written to its properties goes to the platform at once, at rest or not: a player's and a web
+    * page's, whose writes are commands (play, pause, load). */
+  private[everyui] def writesWhileResting: Boolean = false
+
+  /** `start` run each time this becomes active (`isActive`), and at once if it is, and what it returns run each time
+    * it stops being active, and as it is taken apart: a feed subscribed to while what it feeds shows. What this returns
+    * ends it.
+    * {{{
+    *   panel.whileActive(() => feed.subscribe(update))
+    * }}} */
+  def whileActive(start: () => (() => Unit)): () => Unit = Activity.whileActive(this, start)
+
+  /** `f` every `seconds` while this is active (`isActive`), the first a period after it starts, and none while it is
+    * not: a poll, which, shown again with one overdue, runs at once, then a period on. Until it is taken apart, or what
+    * this returns is called.
+    * {{{
+    *   clients.activeEvery(3.0)(reload())
+    * }}} */
+  def activeEvery(seconds: Double)(f: => Unit): () => Unit = Activity.every(this, seconds, () => f)
+
   /** Whether it has a motion of its own (`motion`): for what looks at it without making it. */
   private[everyui] def hasMotion: Boolean = ownMotion
   // `tracks` run by the platform where it is in a window and things move at the quality level (none at Minimal:
@@ -904,6 +965,7 @@ object Component {
   def showsWindow(root: Component): Unit = {
     root.windowRoot = true
     showMotions(root, true)
+    Activity.recheck(root)
   }
 
   /** `v` kept at its value and no longer listening to what it was bound to. */

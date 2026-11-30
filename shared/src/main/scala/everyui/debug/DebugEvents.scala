@@ -86,9 +86,43 @@ object DebugEvents {
     everyui.render.DebugProbe.loopReport()
       .foreach(l => Debug.say(DebugCategory.Events, "platform loop", "", List("events" -> l)))
     motions()
+    rests(seconds)
     wakes.clear()
     afters.clear()
     laters.clear()
+  }
+
+  /** `c` gone to rest (`everyui.component.Activity`): what is written to it from now on waits for it to wake. */
+  private[everyui] def wentToRest(c: Component, r: everyui.component.Resting): Unit =
+    Debug.say(DebugCategory.Events, "rest", Debug.owner(c), List("why" -> r.causes))
+
+  /** `c` woken: the writes, reads and layouts asked of it while it rested, and the pieces of them it catches up now,
+    * once each. */
+  private[everyui] def wokeFromRest(c: Component, r: everyui.component.Resting): Unit =
+    Debug.say(DebugCategory.Events, "woke", Debug.owner(c), List("deferred" -> r.deferred.toString,
+      "writes" -> r.props.size.toString, "reads" -> r.measures.size.toString, "layouts" -> r.layouts.size.toString,
+      "after" -> (tenths((everyui.render.Platform.ticks() - r.since) / 1000.0) + "s")))
+
+  /** Each subtree at rest, with what was asked of it in the window (`seconds` long): work for what nobody sees, which a
+    * poll or a feed the app left running out of sight keeps asking for. The busiest twenty, and how many in all. */
+  private def rests(seconds: Double): Unit = {
+    val resting = everyui.component.Activity.restingNow
+    if (resting.nonEmpty) {
+      var total = 0
+      val counted = resting.map { r =>
+        val n = r.deferred - r.reported
+        r.reported = r.deferred
+        total += n
+        (r, n)
+      }.sortBy(-_._2)
+      counted.take(20).foreach { case (r, n) =>
+        Debug.say(DebugCategory.Events, "at rest", Debug.owner(r.root), List("why" -> r.causes,
+          "deferred" -> n.toString, "perSecond" -> tenths(n.toDouble / seconds), "owed" -> r.owed.toString,
+          "since" -> (tenths((everyui.render.Platform.ticks() - r.since) / 1000.0) + "s")))
+      }
+      Debug.say(DebugCategory.Events, "resting", "", List("subtrees" -> resting.size.toString,
+        "deferred" -> total.toString, "perSecond" -> tenths(total.toDouble / seconds)))
+    }
   }
 
   /** Each component under `ui` with a motion of its own, and of those each that cannot be seen, said with why. Walked

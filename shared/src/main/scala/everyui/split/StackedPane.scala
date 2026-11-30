@@ -152,6 +152,9 @@ class StackedPane(heading: String, val content: Component, val collapsed: Var[Bo
   body.size.width := size.width()
   body.size.height := math.max(0.0, size.height() - headerHeight())
   body.visible := body.size.height() > 0.0
+  // folded, what it holds rests, hidden with no room to show in (`Activity`): drawn once as it opens
+  Activity.hide(body, RestCause.Hidden, !body.visible())
+  body.visible.attach(shown => Activity.hide(body, RestCause.Hidden, !shown))
   body.semantics := Semantics.region(title())
   children ++= List(body, header)
 

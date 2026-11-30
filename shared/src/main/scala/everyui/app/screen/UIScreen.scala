@@ -80,13 +80,19 @@ trait UIScreen extends Screen with PathActivation {
     * host. The screens taken out of it let their pictures go (`ImageView.showing`: kept while they fit in
     * `everyui.image.ImageBudget`, so going back to one finds them), and one shown again takes its own up. */
   override protected def activate(): Task[Unit] = {
+    // awake again (`Activity`), what was written to it while it was left written out and laid out, before it shows
+    everyui.component.Activity.hide(container, everyui.component.RestCause.Screen, false)
     // laid out before it is put on the screen: a screen built in a change of screen is laid out at the end of the change,
     // a turn after this, and a television drew it once in between, every part where it was made, at its corner
     everyui.layout.LayoutPass.settle()
     val was = manager.host.children()
     manager.host.children @= was.filter(c => (c eq manager.backdrop) || (c eq manager.washes)) :+ container
     val leaving = was.filter(c => !(c eq manager.backdrop) && !(c eq manager.washes))
-    leaving.foreach(c => if (!(c eq container)) ImageView.showing(c, false, passHidden = true))
+    // each left lets its pictures go, and rests (`Activity`): what changes in it is drawn once, as it is shown again
+    leaving.foreach(c => if (!(c eq container)) {
+      ImageView.showing(c, false, passHidden = true)
+      everyui.component.Activity.hide(c, everyui.component.RestCause.Screen, true)
+    })
     if (shownBefore) ImageView.showing(container, true, passHidden = true)
     shownBefore = true
     super.activate()

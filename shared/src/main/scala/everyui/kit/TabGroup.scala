@@ -144,6 +144,7 @@ class TabGroup[K](owner: TabGroups[K]) extends Container {
       // (the caller's now, and told of if it is left)
       c.keptAside = false
       c.visible @= true
+      Activity.hide(c, RestCause.Tab, false)
       if (current.exists(_ eq c)) current = None
     }
     away = away - k
@@ -208,6 +209,8 @@ class TabGroup[K](owner: TabGroups[K]) extends Container {
     }
     on.foreach(k => if (!owner.sharesGroupContent(k) && owner.keepsMounted(k))
       content.foreach(c => if (!mounted.exists(_ eq c)) mounted = mounted :+ c))
+    // what shows wakes before it is put on the body, and what does not rests (`Activity`)
+    rest(content)
     mounted.foreach(c => c.visible @= content.exists(_ eq c))
     val keep = Vector(empty) ++ mounted ++ content.toVector.filterNot(c => mounted.exists(_ eq c))
     if (body.children().size != keep.size || !body.children().zip(keep).forall { case (a, b) => a eq b })
@@ -230,7 +233,19 @@ class TabGroup[K](owner: TabGroups[K]) extends Container {
       stale = false
       show(tell = false)
     }
-    else current.foreach(c => ImageView.showing(c, !on))
+    else {
+      rest(current)
+      current.foreach(c => ImageView.showing(c, !on))
+    }
+  }
+
+  // each content made here, and the shared view, at rest but what shows (`content`), and that too while the group is
+  // out of sight (`Activity`): what is written to a tab not in front is laid out and drawn once, as it comes to the
+  // front
+  private def rest(content: Option[Component]): Unit = {
+    def behind(c: Component): Boolean = out || !content.exists(_ eq c)
+    made.values.foreach(c => Activity.hide(c, RestCause.Tab, behind(c)))
+    shared.foreach(v => Activity.hide(v, RestCause.Tab, behind(v)))
   }
 
   // whether `k`'s content may be let go, by the groups' say: not one that keeps its place, holds unsaved work, or that

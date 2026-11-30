@@ -19,6 +19,8 @@ import everyui.render.{Nodes, RenderNode}
   * and the app have to agree on it, and neither of them is this layer, so it is named by whoever builds the view. */
 class WebView(bridge: String, supplied: RenderNode = null)
   extends Component(if (supplied != null) supplied else Nodes.web(bridge)) {
+  // its writes are commands (a page to load, a script to run), done at once whether it shows or not (`Activity`)
+  override private[everyui] def writesWhileResting: Boolean = true
   onDispose(() => this.node.releaseWeb())
   this.node.onWebDownload(d => onDownload().fold(d.save())(f => f(d)))
 

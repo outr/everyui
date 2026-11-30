@@ -18,4 +18,8 @@ object ui extends Container(Nodes.root()) with TaskSupport {
   // a size chosen outside the range is taken into it (set again, which comes back here)
   UiScale.factor.attach(f => if (UiScale.chosen() != f) UiScale.factor @= UiScale.chosen())
   everyui.focus.Focus.listen()
+  // the window away (minimised, the page hidden, another app in front): everything in it rests, and is drawn once as it
+  // is back (`Activity`)
+  Platform.onAway(() => everyui.component.Activity.hide(this, everyui.component.RestCause.Window, true))
+  Platform.onResume(() => everyui.component.Activity.hide(this, everyui.component.RestCause.Window, false))
 }

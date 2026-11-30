@@ -14,6 +14,8 @@ import everyui.render.{Nodes, RenderNode}
   * the app chooses `TextOff` or `TextTrack(id)`. `textTrack` is the same choice as an id, where None is the DEVICE's
   * choice and not none: none is `Some("")`, or better `captions @= TextChoice.TextOff`. */
 class VideoView(node: RenderNode = Nodes.video()) extends Component(node) with MediaSupport {
+  // its writes are commands (play, pause, a source to load), done at once whether it shows or not (`Activity`)
+  override private[everyui] def writesWhileResting: Boolean = true
   /** Its player let go for good along with it (MediaSupport.release), and the thumbnails it kept. */
   override def dispose(): Unit = {
     release()

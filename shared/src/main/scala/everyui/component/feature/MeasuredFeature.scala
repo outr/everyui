@@ -12,11 +12,13 @@ import everyui.render.Platform
   * Where the platform reads sizes in batches (the web: `Platform.measuresInBatches`), a refresh is queued and every one
   * asked for in a turn is read together before the frame is drawn — all the reads, then all the sizes set — rather
   * than each read forcing the browser to lay the page out again after the change before it. */
-class MeasuredFeature(private[feature] val component: Component) extends Reaction[Unit] {
+class MeasuredFeature(private[everyui] val component: Component) extends Reaction[Unit] {
   // queued for the turn's batch, and the size its read found, until the batch sets it
   private[feature] var queued: Boolean = false
   private[feature] var readWidth: Double = 0.0
   private[feature] var readHeight: Double = 0.0
+  /** Whether its size is to be read as what it is in wakes (`Activity`). */
+  private[everyui] var owedRead: Boolean = false
   // asked for out of the page and not read since, and read since (`peek`) but not yet set
   private var stale: Boolean = false
   private var peeked: Boolean = false
@@ -62,7 +64,10 @@ class MeasuredFeature(private[feature] val component: Component) extends Reactio
     * put in it in the same turn is then read there, once, with everything else, where reading each node as it was asked
     * for laid the page out again for every read, and again for each container the node went into: a chat's transcript of
     * long answers took seconds to build. */
-  def refresh(): Unit = if (!Platform.measuresInBatches) {
+  def refresh(): Unit = if ((component.restsUnder != null || component.restState != null) &&
+    everyui.component.Activity.restsNow(component))
+    everyui.component.Activity.oweMeasure(this)
+  else if (!Platform.measuresInBatches) {
     // a node on the screen changed from another thread (an app's task) is read on the thread that draws, once the
     // change has been made there (`Platform.readsLater`): read here, it is what it was before
     if (Platform.readsLater(component.node)) Platform.later(() => if (!component.takenApart) refresh())
@@ -89,6 +94,12 @@ class MeasuredFeature(private[feature] val component: Component) extends Reactio
       peeked = true
     }
     if (!peeked) set else if (across) readWidth else readHeight
+  }
+
+  /** Its size read and set now, in the page or out of it, whatever the platform batches (`Activity.catchUp`). */
+  private[everyui] def readNow(): Unit = {
+    read()
+    set()
   }
 
   private[feature] def read(): Unit = {

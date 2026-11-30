@@ -13,6 +13,8 @@ import reactify.Var
   * and plays on from there once the newcomer stops or ends (`everyui.audio.PlayerStack`). A short sound over the
   * others (a cheer, a click) is an [[effect]], which never takes the player. */
 class AudioPlayer(node: RenderNode = Nodes.audio()) extends Component(node) with MediaSupport {
+  // its writes are commands (play, pause, a source to load), done at once whether it shows or not (`Activity`)
+  override private[everyui] def writesWhileResting: Boolean = true
   /** A short sound over whatever else plays, never taking the player from it: set it BEFORE [[source]]. Each time the
     * source is set (or `playing` turned on) it plays once, from its start; it says nothing of its end.
     *

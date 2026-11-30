@@ -71,6 +71,8 @@ class ContainerFeature(val component: Component) extends Plain[Vector[Component]
           c.parent @= None
           // and what moves in it stops: it is in no window
           Component.showMotions(c, false)
+          // and is in no window: not active
+          if (c.activeBelow) everyui.component.Activity.recheck(c)
           // and how wide it was, for its return: out of every container it is drawn nowhere, so its words are not cut
           // or wrapped again for no box, and a kept view put back where it was finds them as it left them
           c.leftWidth = ContainerFeature.widthOf(component)
@@ -92,6 +94,12 @@ class ContainerFeature(val component: Component) extends Plain[Vector[Component]
         i += 1
       }
       component.childListChanged(added, removed)
+      // what came is under what this is under, at rest or not (`Activity`), and active as this is
+      if (added.nonEmpty) everyui.component.Activity.joined(added, component)
+      if (added.exists(_.activeBelow)) {
+        everyui.component.Activity.watchAbove(component)
+        added.foreach(c => if (c.activeBelow) everyui.component.Activity.recheck(c))
+      }
       // what moves in what came runs where this is in a window (`Component.motion`), and stops where it is not
       if (added.exists(_.motionBelow)) {
         Component.motionAbove(component)
@@ -105,8 +113,12 @@ class ContainerFeature(val component: Component) extends Plain[Vector[Component]
       // measuring a rail of cards again for each card added to it took a Roku seconds. What comes back from a container
       // as wide (a kept view put back) has its sizes too, but for what was read out of the page meanwhile: putting back
       // a workspace's views read every word in them again
-      // (nothing, for a container taken apart: it is not measured or laid out again)
-      if (!component.takenApart) {
+      // (nothing, for a container taken apart: it is not measured or laid out again; and for one at rest, not until it
+      // wakes: `Activity`)
+      val resting = (component.restsUnder != null || component.restState != null) &&
+        everyui.component.Activity.restsNow(component)
+      if (resting) everyui.component.Activity.oweChildren(component)
+      else if (!component.takenApart) {
         ContainerFeature.measureAdded(added, from)
         component.measured.refresh()
         component.asContainer.foreach(_.layoutFor("children"))
@@ -119,7 +131,7 @@ class ContainerFeature(val component: Component) extends Plain[Vector[Component]
       shifted = Nil
       // what is on the screen changed: the frame loop runs, if it was idle, and a focus waiting for this finds it
       if (everyui.debug.Debug.perf) everyui.debug.DebugPerf.because(component, "children changed")
-      everyui.task.Frames.wake()
+      if (!resting) everyui.task.Frames.wake()
     }
   }
 

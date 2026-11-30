@@ -31,6 +31,13 @@ object LayoutPass {
     if (Platform.onDrawingThread()) ask(container) else Platform.later(() => ask(container))
 
   private def ask(container: Container): Unit = if (!container.placing && container.laidBy.nonEmpty) {
+    // at rest (a tab not in front, the window away: `Activity`), laid out once it wakes
+    if ((container.restsUnder != null || container.restState != null) && everyui.component.Activity.restsNow(container))
+      everyui.component.Activity.oweLayout(container)
+    else asked(container)
+  }
+
+  private def asked(container: Container): Unit = {
     if (!container.layoutPending) {
       container.layoutPending = true
       pending = container :: pending

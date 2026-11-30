@@ -2538,6 +2538,89 @@ own: `extra` adds members EveryUI does not write and `overrides` replaces ones i
 build where it says the other's job, so the next manifest member an app wants is app code, and one EveryUI comes to
 type later is never written twice.
 
+## Out of sight: activity and rest (2026-11-30)
+
+Matt, through Voidcraft: "inactive tabs should have a different state and not be changing visually until focus is
+given back to them". Voidcraft's Clients panel, open in a tab behind another, built its blocks again every 3 s, about
+360 taken apart in ten minutes, each build measured, laid out and handed to the platform for nothing anyone saw. Two
+parts: a state the app can follow, and what EveryUI itself does for what is out of sight.
+
+**The state, `Component.isActive: Val[Boolean]`.** True only while it is on the screen: in a window (`windowRoot` up
+its chain), neither it nor anything it is in hidden (`visible`) or kept out of sight (`Activity.hide`), and the window
+not away. Named `isActive` rather than `active`, which ListRow (its cursor), Calendar (the date under the cursor) and
+DataTable already have, public on the first two: taking the name would have broken them and any app's row. Lazy, as
+motion is (`motionBelow`): the first read makes its Var and marks it and each container it is in (`activeBelow`), and a
+change that may move it (`visible` written, a child put in or taken out, a subtree hidden or shown, a window root made)
+walks only what is marked, top down, and tells each changed value once the walk is done; marks of what follows nothing
+any more are let go. A component nobody asks about costs a test of a flag in those places. `whileActive(start)` and
+`activeEvery(seconds)(f)` are built on it; `activeEvery` keeps no timer while inactive (a stale one finds its session
+ended and does nothing), and runs one overdue at once as it is active again.
+
+**The drivers.** `Activity.hide(c, cause, on)`, each cause a flag on the component's `Resting` (made only while
+something hides it): `Tab` (TabGroup: every content made but the one in front, and that one too while the group is out
+of sight; a content taken to another group is woken, and the other group decides), `Hidden` (a component hidden while
+it takes no room: `visible` off with `collapses` on, from the two properties' own setters, so a closed SectionCard's row
+holders rest with nothing of SectionCard's own; StackedPane says it for its body, which is 0 tall rather than
+collapsing), `Screen` (UIScreen: the containers it takes out of the host as it activates, woken first thing as it
+activates again, before `LayoutPass.settle`), `Window` (`ui` on `Platform.onAway`/`onResume`, which every backend
+already says through `Presence`). There are no Pages, carousels or drawers in EveryUI's own kinds; an app's own
+switcher calls `Activity.hide` for what it keeps aside. `visible` off alone (keeping its room) makes a component
+inactive but does not rest it: a hidden component keeps its place and its size, so its words changing while hidden
+still move what is beside it, and deferring them would have moved the shown layout.
+
+**Rest, done above the backends.** Each component points at the nearest rest at or above it whose subtree waits
+(`restsUnder`, set by a walk as a subtree goes to rest and as children join a container: `Activity.joined`, a test of
+two nulls where nothing rests). Three points of the shared layer look at it, so every backend (the web, JavaFX,
+Android, Qt on both editions, the Roku and tvOS through the emitters) gets it with nothing of its own:
+
+- `Prop.written`: a property of a component at rest keeps its value, writes nothing out and wakes no frame; it is put
+  once on its rest's list (`owed`), however often it is written after. `visible` never waits (it is what wakes a
+  `Hidden` rest), nor do the players' and WebView's properties (`writesWhileResting`: their writes are commands; a
+  video told to pause as the window goes away must pause). Each Prop learns its component in `Component.own`.
+- `LayoutPass.ask`: a container at rest is put on the list instead of laid out.
+- `MeasuredFeature.refresh`, and a container's children changing (`ContainerFeature.change`): no read, the container
+  noted to measure its children and be laid out as it wakes (`regrown`), and no frame woken.
+
+Waking walks the subtree back to what is above it, then, in one `LayoutPass.batch`, writes each owed property with its
+latest value (`setter(get)` and its callbacks), reads each owed size and each noted container's children
+(`measureUnder`), and lays out each noted container: one pass, before the platform draws (the drivers wake before they
+put the subtree back: TabGroup before the body's children change, UIScreen before its settle, `ui` in the resume
+callback), so nothing stale is ever drawn. Rests nest (a tab in a tab, everything under a window away): each piece
+owed is moved to whatever rest still holds its component (`place`), and written out where none does. A list built
+behind with `replaceMaking` takes its old rows apart while they are owed: past 64 pieces, and twice what was left, those
+of components taken apart are swept, so a rest holds no row it was told of once the row is gone.
+
+`Activity.catchUp(c)` brings a subtree at rest up to date without waking it (writes, reads now rather than with the
+web's batch, layouts), for a size or a node something needs; a size read of something at rest otherwise is the one it
+had as it went to rest. The seams: `Activity.defaults.rests: Policy[Rests]` (one flag per cause, all on; a change
+applies to what is hidden already) and `Activity.changes: Signal[RestChange]` (each subtree going to rest and waking;
+`Handled.Yes` from the intercept as one goes to rest keeps it up to date, though not active).
+
+**Debug.** `--debug=events` says `rest` and `woke` (the writes, reads and layouts asked while at rest, and the pieces
+caught up) as they happen, and in each report every subtree at rest with what came in its window (`at rest`, the
+busiest twenty, and `resting` in all), so work for a hidden tab shows as a steady `deferred`.
+
+**Checked.** ActivitySpec (desktop): `isActive` for the window, a hidden container, the window away, a tab, a folded
+pane and a closed card's row; fifty writes of a tab behind lay out, read and wake nothing and leave the node's words as
+they were, then in front the words are the last, the column laid out once and the width that of the same words
+measured fresh; a list built twenty times behind is laid out once in front, its rows in order; `catchUp`; the
+intercept and the Policy keeping a tab live; `activeEvery` and `whileActive` stopping behind, behind the window away,
+and running an overdue poll at once; the debug lines' counts (20 writes, 2 owed, then `woke` with 2 writes); a write
+allocating what a Prop of nothing does (40 bytes, the reactify Var's own), awake or at rest. ScreenRestSpec: a screen
+left and kept rests, and shows what it was told as Back brings it. BackgroundPanelSpec replays Voidcraft's panel: with
+`activeEvery`, sixty periods behind build nothing and leave `Component.liveNow` where it was, and it builds at once in
+front; with its own timer, twenty builds behind are never measured or placed, and in front it shows the last build
+laid out once. QtActivitySpec (both editions): a tab behind, and everything while the window is away, makes no call
+of the layer (`eui_calls`) for sixty writes, and shows the last of them in front.
+
+**What it costs.** Measured A/B against cf229caf in one sitting (memory/memoryCheck), about 1 % of the web's JS heap
+per case: a TextView 3,727 to 3,771 bytes, a Button 13,089 to 13,180, a Container 3,396 to 3,438, a DataTable of 100 rows
+1,002,266 to 1,012,898. It is a reference on each Prop (its component; its two flags, being pulled back in and owed,
+folded into one Int where it had a Boolean), four fields on Component (`isActive`'s Var made on first ask, a mark,
+what hides it, what it rests under) and one on MeasuredFeature; a Container's owed layout reuses the layout pass's own
+flag and its changed children are kept on the rest's list. The first cut, with a lazy `isActive` and two flags on each
+Container and Prop, cost 1.5 % and took a Button over its budget. A write allocates what a Prop of nothing does.
+
 ## IMMEDIATE NEXT STEP
 
 **-2. NaboTV, a screen at a time** (app in the NaboTV repo, `app/everyui`). The sign-in screens run on the desktop

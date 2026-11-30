@@ -403,6 +403,60 @@ nothing. For motions that stand still, launch it with `--es motionLog 1` (releas
 it logs, under `[motion]`, how many steps ran, whether a step is asked for and whether the app is away, how many
 motions run and why each one set is not running, with the activities' lifecycle and the window's focus as they come.
 
+### Out of sight: what rests (`Component.isActive`, `everyui.component.Activity`)
+
+A component is active (`isActive: Val[Boolean]`) only while it is actually on the screen: in a window, neither it nor
+anything it is in hidden (`visible`) or kept out of sight, and the window not away. Kept out of sight are:
+
+- a tab not in front in its group (`TabGroups`), and every tab of a group hidden by another maximized;
+- what is hidden and takes no room (`visible` off with `collapses` on): a closed `SectionCard`'s rows; a folded
+  `StackedPane`'s content;
+- a screen left for another and kept for Back (`UIScreen`);
+- everything while the window is away (minimised, the page hidden, another app in front: `Platform.onAway`).
+
+`isActive` is worked out once something asks for it, and from then on only as one of those changes, walking only what
+follows it: a component nobody asks about costs nothing. An app stops its own work for what is out of sight with it:
+
+```scala
+clients.activeEvery(3.0)(reload())                 // every 3 s while shown; at once as it is shown again, if one fell due
+chat.whileActive(() => feed.subscribe(update))      // subscribed while shown; what `start` returns unsubscribes
+panel.isActive.attach(on => if (on) refresh())
+```
+
+`activeEvery` sets no timer while its component is not active, and `whileActive` runs what `start` returned as it stops
+being active; both end as the component is taken apart, or as what they return is called.
+
+What is kept out of sight also rests, whatever the app does: a property written to it or anything under it (its words,
+its colours, its place; not `visible`) is kept and not handed to the platform, and a container's children changed, a
+layout asked for and a size to be read are noted, each once however often. As it comes back, before it is drawn, each
+property is written out once with its latest value, what was noted is measured, and everything is laid out in one pass:
+it shows its latest state at once, never a stale frame. Nothing of it reaches the platform meanwhile (Qt's layer is
+called for none of it, the browser and JavaFX are given no node to change and no frame to draw), on every backend,
+since it is done above them. A panel built again every few seconds behind another tab still builds (the app's own
+work), but nothing it builds is measured or laid out until it is in front; poll it with `activeEvery` and it builds
+nothing.
+
+What is hidden but takes its room (`visible` off alone) is not active, but does not rest: its size is part of the
+layout of what is shown. Nor do a player's or a web page's writes wait (`VideoView`, `AudioPlayer`, `WebView`): they
+are commands. A size read of something at rest is as it was when it went to rest; `Activity.catchUp(c)` brings `c` and
+what is under it up to date (written out, measured, laid out) where a size or a node is needed, and it stays at rest.
+`Activity.isResting(c)` says whether it rests now.
+
+Which causes put things to rest is a Policy, and each subtree going to rest is a Signal the app may intercept:
+
+```scala
+Activity.defaults.rests @= Rests(window = false)           // a page hidden keeps drawing (a screen recorder's)
+Activity.changes.intercept @= Some(e =>                     // this tab's canvas kept up to date behind
+  if (e.component eq canvas) Handled.Yes else Handled.No)
+Activity.changes.attach(e => log(e.cause.toString + " " + e.resting))
+```
+
+With `--debug=events`, each report says each subtree at rest with what was asked of it in the window
+(`at rest | <owner> | why=tab deferred=<n> perSecond=<n> owed=<pieces> since=<s>`, the busiest twenty) and in all
+(`resting | | subtrees=<n> deferred=<n>`), and each as it goes to rest (`rest`) and wakes (`woke | <owner> |
+deferred=<n> writes=<n> reads=<n> layouts=<n> after=<s>`): a poll left running behind a tab shows as a steady
+`deferred`.
+
 ## The page
 
 The bundle expects an element with the id `app` (it makes one if there is none) and its faces. With the sbt-everyui
@@ -4250,7 +4304,7 @@ for what is in no container), an address for the network, nothing for a line abo
 | `perf` | `slow frame`, `frames` | A frame `slowMs` or longer: its time, the app's update, the layout passes in it, the words fitted and sizes read (`measure`, which may be inside the layout), the rest the platform's (`draw`), the containers placed and the slowest, and what asked for it: the component whose children changed, the place on the stack a property was set from, a hold, a task, the screen that needs frames. A collection that ran while it did is said with it (`gc=1 in 2836.4ms`: it stopped the thread that draws, so that much of the frame was the collector's). Each window: frames, fps, slow frames, the worst, the averages, the frames a collection held and for how long (`gc=2 frames, 61.0ms`) and the causes counted. |
 | `memory` | `heap`, `components`, `handlers`, `undisposed`, `large …` | The heap in use and its cap, the collections in the window, their time and the longest one (`gc=3 in 41.2ms longest=25.6ms`: the JVM's collections that stopped it, ART's, Scala Native's Immix and Commix; the web's `performance.memory` where Chrome has it, no collections; a Roku's share of its limit), and on Qt the collector (`commix on 4 threads`), the RSS, what the system has swapped out and the page faults so far that read from disk (a long collection with the faults climbing was the swap's: the collector reading back pages the system put out); the components alive, made and disposed of in the window, the kinds alive the most (counted from when memory was turned on), the pictures held; on Qt the nodes with handlers. As they come: each component taken out of its container and neither disposed of nor put back by the end of its turn (a leak suspect), with the path it was taken from; each picture decoded at `largeKb` or more, with the view that holds it; each request or response body and socket frame that large; each file's bytes handed to `Files.source`, `save` or `download`; and an app's own through `Debug.large(kind, bytes, owner, reason)`. |
 | `threads` | `threads` | How many, each pool by its name with how many and what it is for (`rapid-* x8 (rapid's task pool)`, `spice-curl`, `everyui-work`, `Thread (pooled) x8 (Qt's raster painting pool)`, `RenderThread`), those started and ended since the window before, and the busiest by CPU and switches. The JVM's by their whole names, the native ones from /proc; the web, a Roku and an Apple TV say once that they have none to tell. |
-| `events` | `wakeups`, `frame loop`, `frame loop woken`, `timers asked`, `calls posted`, `platform loop`, `motion …` | Wakeups a second (the frame loop woken from idle, timers asked, calls posted) and where each came from; the loop's state (running or idle, holds, frames owed, whether it wants the next); the platform's own loop where it can say (Qt's events by what each was for, a paint by its node with its pixels; Android's main-thread messages by who sent them, and each motion's view in sight or not); each motion started and stopped, and each running that cannot be seen (hidden, outside a box that clips it, outside the window, or in no container), with why. |
+| `events` | `wakeups`, `frame loop`, `frame loop woken`, `timers asked`, `calls posted`, `platform loop`, `motion …`, `at rest`, `resting`, `rest`, `woke` | Wakeups a second (the frame loop woken from idle, timers asked, calls posted) and where each came from; the loop's state (running or idle, holds, frames owed, whether it wants the next); the platform's own loop where it can say (Qt's events by what each was for, a paint by its node with its pixels; Android's main-thread messages by who sent them, and each motion's view in sight or not); each motion started and stopped, and each running that cannot be seen (hidden, outside a box that clips it, outside the window, or in no container), with why. Each subtree at rest (`at rest`, `resting`: a tab not in front, the window away) with the writes, reads and layouts asked of it in the window, and each going to rest (`rest`) and waking (`woke`), with what it caught up ([Out of sight](#out-of-sight-what-rests-componentisactive-everyuicomponentactivity)). |
 | `network` | `request`, `socket open`, `socket closed`, `socket frames` | Through EveryUI's network module (`Network.http`, `Network.webSocket` and the durable sockets over it): each request with its method, address (its query left off), status, ms and bytes sent and heard; each socket opening (with how long it took) and closing; each window, a socket's frames sent and heard, their bytes and the largest. A log's own endpoint (`Network.unobserved`, `RemoteLog`'s) is passed over. |
 | `summary` | `summary` | Every `every` seconds: fps, frames, wakeups a second (with events on), the heap, the components alive, the threads. |
 
