@@ -9,7 +9,7 @@ import reactify.*
 /** A Markdown quote's Copy quote on the Qt backend, driven through the layer's own input (`eui_test_mouse`): not drawn
   * until the pointer comes onto the quote (its Enter told as the layer tells it), drawn then in its top right corner, clear of the words, and a click on it
   * puts the quote's words on the clipboard as plain prose and turns it to a tick. */
-class QtBlockActionsSpec extends AnyWordSpec with Matchers {
+class QtBlockActionsSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
   private def move(x: Double, y: Double): Unit = Abi.eui_test_mouse(2, x, y, 0)

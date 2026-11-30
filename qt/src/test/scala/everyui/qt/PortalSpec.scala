@@ -10,7 +10,7 @@ import org.scalatest.wordspec.AnyWordSpec
   * of the spec's own: the portal's file chooser, its answer read as paths and a refusal as none; the screen kept awake
   * and let go; the dock's progress; and where the device is, nothing asked until the app asks, a session started and
   * its fix heard, a refusal heard as one, and GeoClue where there is no portal. */
-class PortalSpec extends AnyWordSpec with Matchers {
+class PortalSpec extends AnyWordSpec with Matchers with OnQtThread {
   private val dir = new java.io.File("/data/storage/everyui-scratch/tray")
   dir.mkdirs()
   private val path = new java.io.File(dir, "locbus-" + System.nanoTime()).getPath

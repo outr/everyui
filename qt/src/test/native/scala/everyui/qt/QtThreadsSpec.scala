@@ -9,7 +9,7 @@ import org.scalatest.wordspec.AnyWordSpec
   * context, and an app had thousands), on rapid's pool (`rapid-<n>`), spice's curl driver is `spice-curl`, and
   * EveryUI's work off the drawing thread `everyui-work`. Scala Native gives a thread's name to Java alone, so a thread
   * nobody named for the system has the program's own name. */
-class QtThreadsSpec extends AnyWordSpec with Matchers {
+class QtThreadsSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
   /** Each thread's name for the system, but the main one's (a thread gone meanwhile left out). */

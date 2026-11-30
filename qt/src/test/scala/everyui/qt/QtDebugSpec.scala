@@ -11,7 +11,7 @@ import org.scalatest.wordspec.AnyWordSpec
   * effects, posted calls, motions, then its events by what each was for), the handlers per kind of node, the
   * collector's heap with its cap and collections, and the threads by the system's names with what each is for; off,
   * the layer counts nothing. */
-class QtDebugSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
+class QtDebugSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with OnQtThread {
   QtLayerSpec.started
 
   private var heard: List[DebugLine] = Nil

@@ -12,7 +12,7 @@ import org.scalatest.wordspec.AnyWordSpec
   * is that square too, not the whole panel (which, drawn again each step at the screen's rate through its effect, cost
   * Voidcraft a core). What each step leaves on the screen is what a whole repaint draws, at the app's own size and 1.75
   * times larger. A large motion, or one moving across, steps at 60. */
-class QtSpinSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
+class QtSpinSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with OnQtThread {
   QtLayerSpec.started
 
   private val made = scala.collection.mutable.ListBuffer.empty[RenderNode]

@@ -12,7 +12,7 @@ import reactify.*
   * heavier, then lighter; 400 to 500 up to 500, then lighter, then heavier; below 400 lighter, then heavier. Qt takes
   * the nearest, so a semibold 600 of the system's face where it has no SemiBold (Noto Sans: Medium and Bold) was drawn
   * Medium, lighter than the browser's Bold: Voidcraft's badge count "3" looked thin. */
-class QtFontWeightSpec extends AnyWordSpec with Matchers {
+class QtFontWeightSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
   // the window's pixels, ARGB, and its width

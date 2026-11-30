@@ -8,7 +8,7 @@ import org.scalatest.wordspec.AnyWordSpec
 /** A window that shows something and is left alone does nothing: no frames, no timers, no paints, no motion's clock
   * ticking for a node nobody can see. The layer's own count says so (`eui_audit_report`, the idle audit's), over two
   * seconds of its loop run here (`eui_test_pump`). Scala Native's threads are QtThreadsSpec's. */
-class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
+class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with OnQtThread {
   QtLayerSpec.started
 
   private val made = scala.collection.mutable.ListBuffer.empty[RenderNode]

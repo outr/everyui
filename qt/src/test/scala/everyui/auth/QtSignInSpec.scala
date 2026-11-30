@@ -1,7 +1,7 @@
 package everyui.auth
 
 import everyui.async.Task
-import everyui.qt.{Abi, QtLayerSpec}
+import everyui.qt.{Abi, OnQtThread, QtLayerSpec}
 import everyui.render.SignInAccess
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
@@ -12,7 +12,7 @@ import java.net.{Socket, URI}
   * 127.0.0.1 at a port of this sign-in's own, listened for until it comes or the time runs out, the answer handed back
   * on the thread that draws (the layer's own events pumped, as no loop runs in a spec). A browser stands in for the
   * system's, so nothing opens on the screen. */
-class QtSignInSpec extends AnyWordSpec with Matchers {
+class QtSignInSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
   private val callback = SignInCallback(loopback = "/signin")
 

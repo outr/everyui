@@ -14,7 +14,7 @@ import reactify.*
   * the half still turning into view must show no sliver there, though the halves meet a fraction of a pixel along.
   * Its points are read in the screen's pixels, so it holds where the screen has more of them than the window
   * (QT_SCALE_FACTOR 1.25, 1.75 and 2). */
-class QtRingSpec extends AnyWordSpec with Matchers {
+class QtRingSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
   private val lit = "#ff0000"

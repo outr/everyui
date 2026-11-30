@@ -7,7 +7,7 @@ import org.scalatest.wordspec.AnyWordSpec
 /** The Qt layer as the backend uses it, without a window on any screen (Qt's offscreen platform): words measured as
   * they are drawn, fields edited, the clipboard, pictures, time zones, the language's order, snapshots and nodes let
   * go. Synchronous: no event loop runs here, so nothing that waits on one is asked. */
-class QtLayerSpec extends AnyWordSpec with Matchers {
+class QtLayerSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
   private def words(text: String, size: Double = 20.0, weight: Int = 400): RenderNode = {
@@ -205,8 +205,9 @@ object QtLayerSpec {
     Abi.eui_decode(png, size)(y * size(0) + x)
   }
 
-  /** The layer started once for every spec, offscreen, its settings in a directory of the run's own. */
-  lazy val started: Unit = {
+  /** The layer started once for every spec, offscreen, its settings in a directory of the run's own, on the thread the
+    * specs drive it from (OnQtThread). */
+  lazy val started: Unit = OnQtThread.run {
     // no bus of the desktop's reached by a spec: PortalSpec gives the portal buses of its own
     Portal.sessionPath = Some("/nonexistent/everyui-spec-bus")
     Portal.systemPath = Some("/nonexistent/everyui-spec-bus")

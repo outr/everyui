@@ -15,7 +15,7 @@ import reactify.*
   * drawn 1, 1.25, 1.75 and 2 times its size. The baseline is read off the window's pixels, as the row under the lowest
   * row the digits ("12", both flat on it) ink more than half: Qt put it at the face's own baseline unrounded and drew a
   * count a pixel below the browser's at 9 and 12 px, which in a 15 px pill is a pixel off its middle. */
-class QtTextCentreSpec extends AnyWordSpec with Matchers {
+class QtTextCentreSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
   private val fonts = List(9.0, 10.0, 11.0, 12.0)

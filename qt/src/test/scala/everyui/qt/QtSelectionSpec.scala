@@ -14,7 +14,7 @@ import reactify.*
   * third the words of the node, Shift and a click carry it on; Ctrl+C copies them, a Markdown message as Markdown copies
   * (clean HTML and prose: `TextSelection`), and they are lit behind their letters. Driven through the layer's own input
   * (`eui_test_mouse`, `eui_test_chord`), in the window only. */
-class QtSelectionSpec extends AnyWordSpec with Matchers {
+class QtSelectionSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
   private val ctrl = 1
