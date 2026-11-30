@@ -185,6 +185,9 @@ void eui_web_reply(uint64_t job, const uint8_t *bytes, size_t length, const char
 
 // test and measure hooks: input to this window's own nodes, never to the system
 int32_t eui_screenshot(const char *path);
+// the window as it was last put on the screen, its paints come first: what each repaint left, part by part, where
+// eui_screenshot draws it all again
+int32_t eui_test_screen(const char *path);
 void eui_frames_record(int32_t on);
 size_t eui_frames_read(double *out, size_t capacity);
 uint64_t eui_calls(void);

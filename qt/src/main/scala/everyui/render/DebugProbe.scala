@@ -13,12 +13,13 @@ import everyui.qt.{Abi, Host, Os}
   * over its pool, which wakes as the window paints, and the platform's event queue; a thread with the program's own
   * name is nobody's); how many nodes have handlers (`Host.census`); and the layer's own count of its loop
   * (`eui_audit`, `eui_audit_report`): frames ticked, the program's timers fired, renders through an effect (an
-  * offscreen copy: a box seen through, turned, blurred, clipped round), calls posted from other threads, and the
-  * motions running and paused; then every event the loop delivered by what it was for, the most first: a paint by the
-  * node painted (its kind, number, size, words or label, `(moving)`, `(effect)`, the labelled box it is in) with the
-  * pixels it covered, a timer by the class it fired for (QUnifiedTimer: an animation's clock; QWidgetLineControl: a
-  * caret), a posted call, an update request. This was the idle audit (`--idleAudit=1`), which is now `Debug`'s `idle`
-  * categories. */
+  * offscreen copy: a box seen through, turned, blurred, clipped round) with the pixels they drew again and their time,
+  * the motions' steps and their clock's ticks and period, the pixels the window repainted, calls posted from other
+  * threads, and the motions running and paused; then every event the loop delivered by what it was for, the most first:
+  * a paint by the node painted (its kind, number, size, words or label, `(moving)`, `(effect)`, the labelled box it is
+  * in) with the pixels it covered, a timer by the class it fired for (`QTimer motions`: the layer's clock its motions
+  * step by; QWidgetLineControl: a caret), a posted call, an update request. This was the idle audit (`--idleAudit=1`),
+  * which is now `Debug`'s `idle` categories. */
 object DebugProbe {
   /** The categories the environment asks for. */
   def asked(): String = List(sys.env.getOrElse("EVERYUI_DEBUG", ""), sys.props.getOrElse("everyui.debug", ""),

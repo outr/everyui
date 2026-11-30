@@ -1931,7 +1931,8 @@ Voidcraft's desktop app (everyui-qt 0.1.66) sat at 40 to 170 % of a core with no
 - **Qt's raster painting spread over its pool.** The eight `Thread (pooled)` threads are Qt's: from Qt 6 its raster
   engine fills and draws images in bands over the global QThreadPool (seen under gdb: QRasterPaintEngine::fill and
   drawImage calling QThreadPool::start from EuiBox::paintEvent and EuiEffect::draw). They wake as the window paints,
-  and their 900 switches a second each followed the main thread's paints; nothing to fix in them.
+  and their 900 switches a second each followed the main thread's paints. (Most of that was waste after all: the
+  clip paths of the effects, below.)
 
 The idle audit (`--idleAudit=1`, over the layer's `eui_audit` and `eui_audit_report`; since 2026-11-29 debug logging's
 `idle` categories, its Qt part `DebugProbe`) is how an app finds
@@ -1967,6 +1968,96 @@ String beside its own 30, and then the message's text and its UTF-8. Bytes go as
 `FormPart.file`), and whatever is done to them is done off the drawing thread (`Task.off`), as `PickedFile.bytes`
 completes on it. The sign-in's wait for the browser's redirect ran on the drawing thread (`Platform.later` of the wait
 itself, where it meant only the answer): the window froze until the browser came back; it waits on its own thread now.
+
+### Busy marks that turn: what an endless motion costs (2026-11-29)
+
+With the threads fixed, Voidcraft's desktop app (both its windows, an hour on Matt's machine) still came in bursts: 1.4
+to 2.4 % of a core quiet, 110 to 163 % with about 10,000 context switches a second whenever an agent worked anywhere
+in the account. What moved then was its busy marks: a 13 px Spinner on a 17 px disc over a corner of each working
+workspace's tile on the rail, one in each working conversation's row, one in the background bar. `--demo=spinners` is
+that window (ten tiles, six of them busy, a rounded panel of fourteen conversations, three busy, a rounded card of a
+transcript, the bar; `ring=1` puts a turning `Ring` on the tiles), measured under Xvfb on 0.1.71 and after, ten
+seconds of each process's threads from /proc:
+
+| `--demo=spinners`, 10 marks turning | 0.1.71, 1.0 | 0.1.71, 1.75 | now, 1.0 | now, 1.75 |
+| --- | --- | --- | --- | --- |
+| Qt (Scala Native), CPU / switches a second | 14.6 % / 538 | 25.6 % / 2,031 | 1.4 to 3.8 % / 112 to 185 | 2.0 to 5.1 % / 115 to 184 |
+| Qt (JVM), CPU / switches a second | 14.6 % / 494 | 26.0 % / 1,866 | 2.2 % / 141 | 2.5 % / 115 |
+| `ring=1` on Qt (Scala Native), 1.75 | | 17.4 % / 3,396 | | 3.5 % / 114 |
+| JavaFX (its software pipeline under Xvfb) | 19.5 % / 824 | 18.2 % / 812 | 10.9 % / 605 | 12.7 to 14.5 % / 620 to 675 |
+| web (headless Chrome, every process) | 19.7 % / 1,432 | 37.8 % / 1,810 | the same: nothing of EveryUI's to fix | |
+
+(One busy mark alone costs 0.9 % at 1.0 and 1.4 % at 1.75 on Qt; seven cost 1.8 and 2.0 %. The ranges are the same
+build measured again on a machine shared with other work.)
+
+**Why it cost a core on Qt.** Each step drew far more than the mark:
+
+- **The rounded boxes the mark is in, drawn again whole.** A box with a background and rounded corners clips what it
+  holds (`clipsToBox`, 2026-11-04), and Qt's widgets cut only to rectangles, so such a box is drawn through its
+  EuiEffect, offscreen first, then cut smoothly to its corners. `QGraphicsEffect::sourcePixmap` draws the whole widget
+  and everything in it each time, and a widget's source is never cached by Qt (only a graphics item's is). A spinner's
+  step in a row of the conversation panel drew the whole panel offscreen, 280 by 1,016 with its fourteen rows' words,
+  62 times a second: 17.8 million pixels a second for three 12 px glyphs. Now an effect that only cuts, fades or tints
+  draws again only the parts of its widget the window repaints (the painter's system clip, each rectangle of it apart
+  unless they are many or meet), so the panel draws again the squares under its three glyphs.
+- **The mark itself drawn again each step.** A turned node is drawn through its effect too, offscreen and turned; its
+  words were laid out and drawn again at every step. Now its effect keeps the picture it drew (`EuiEffect::kept`, for
+  a node with a motion or a blur whose nodes are boxes, words and pictures, at most 64): kept while the program
+  changes nothing (`looks`, moved on by every call that changes the tree, every event it hears and every input event)
+  and nothing in it moves, and turned as a picture at each step. A still blurred backdrop is not blurred again either.
+- **Qt's thread pool woken for every small cut.** Qt's raster engine spreads an operation of more than about 96 spans
+  over its pool, and a clip path's smoothed edge is many spans a line: the disc under each tile's spinner (cut to its
+  round box) and the panel's corners woke the eight `Thread (pooled)` threads at every step (gdb: QThreadPool::start
+  from QRasterPaintEngine::drawImage from EuiEffect::draw, 490 a second). A small node (256 points or less) is now cut
+  by a mask of its shape, kept, drawn straight with DestinationIn (the same smoothed edge), and a part drawn clear of a
+  box's rounded corners is not cut at all. At 1.75 the switches went from 2,031 a second to about 150.
+- **Every step a relayout.** A step applied the node's effect whole (`applyEffect`), which placed its parent again;
+  a step now only redraws (`lookStepped`), unless it changes what the node is drawn through.
+- **Sixty steps a second, and the effect's reach.** Qt's animations ran on its unified timer at 62.5 Hz (not the
+  screen's 165: that suspicion was the web's and JavaFX's, not Qt's), and a turned node's effect reached half its
+  size again past each side. Motions are now stepped by one clock of the layer's (`motionClock`, a QTimer named
+  `motions`), all on one tick, so every mark in the window is drawn in one paint: at 30 a second while only small
+  motions run (a node 24 points or less turning, breathing or fading in place: a 13 px glyph turning once a second
+  moves under 1.5 px at its edge a step, which reads as smooth as at 60, and Android steps every motion at about 30),
+  at 60 otherwise (a larger node, or one moving across, as a leaf falling). A turned node's effect reaches as far as
+  its farthest corner turned, past its nearest edge, and a pixel.
+
+What is left at 30 steps a second for ten marks is Qt's own repaint (about 0.6 ms a paint: its repaint manager, the
+paints under the marks, the window's flush), 19 ms a second at 1.0 and 26 at 1.75, of which the effects take 7.5 and
+11.6; the window repaints about 3,600 pixels a step (ten 19 px squares), and what the effects draw again offscreen is
+about 4,000.
+
+The idle audit's first line now says it: `effects <n>/s drawing <px>/s in <ms>/s` (what effects drew again offscreen
+and their time), `steps <n>/s on <n> ticks/s` (motions stepped and the clock's ticks), `window painted <px>/s` (the area
+of the root's paints, what the window repainted), and `painting took <ms>/s, stepping <ms>/s`; the motions' clock is
+`timer QTimer motions`, and a paint's pixels are its region's, not its bounding rectangle's. `eui_test_screen` saves
+what the window shows as its repaints left it (QtWalk's `screen:`), where `eui_screenshot` draws it all again. Those
+numbers do not depend on the application's event filter, which in the specs' process counted nothing (QtIdleSpec's
+"no paints" passed with nothing counted; it now reads the first line too).
+
+QtSpinSpec is that window in the layer: nine glyphs turning, three in rows of a rounded panel and six on rounded discs.
+They step on one clock 30 times a second (562 steps a second on 62.5 ticks with the fixes taken out); the window paints
+and the effects draw again offscreen less than a 24 px square per glyph per step (11 million pixels a second offscreen
+with them taken out, against a budget of 324,000); what the screen shows after each step is what a whole repaint draws,
+pixel for pixel, at the app's size and 1.75 times it; and a 48 px node turning, or a small one moving across, steps at
+60. Frame sequences of the demo before and after (spinners and rings, at 1.0 and 1.75) show the same marks turning,
+the discs' and rows' corners whole.
+
+**JavaFX** had the same kind of waste, less of it: a node turning was drawn turned each pulse (words turned are laid out
+again at each angle, a font strike for each: `FTFontFile.createStrike` in its samples), and a small motion changed the
+scene 60 times a second, each change its bounds worked out again up the tree (`Parent.updateBounds`, most of the FX
+thread's samples). A node turning or scaling is now cached as a picture while its motion runs (`CacheHint.ROTATE`, or
+`SCALE_AND_ROTATE`; the app's own `cached` again after), and a small node's motion (24 points or less, given or laid
+out, not moving across) is its keys sampled 30 times a second, each held (`Interpolator.DISCRETE`): 19.5 % to 10.9 % at
+1.0. What is left is JavaFX's: one mark costs as much as ten (10.7 %), its software pipeline (Xvfb has no GPU for its
+es2 one) putting the whole window on the screen at each pulse it renders. MotionPaceSpec: a 16 px node's turn changes
+at most 30 times a second, a 30th of a turn at a time (whatever the load), and a 48 px one's between; each is cached
+while it turns and given back after.
+
+**The web** has none: a motion is the browser's own animation (`animate`), run by its compositor; over four seconds of
+the demo its main thread ran no script, style or layout (0.1 % of a second a second in tasks), and painted nothing. What
+headless Chrome spends is its compositor's software drawing of each frame (about 120 a second there), as it would for
+any animation.
 
 ## The Qt backend on the JVM: the same Scala, the layer over FFM (2026-11-29)
 

@@ -51,6 +51,8 @@ import everyui.render.Platform
   *   rings      Ring at four diameters, lit to four fractions, as a pie and thin (RingsDemo), to compare across backends
   *   pills      counts in small round pills, centred in them, at font sizes 9 to 12 and heights 14 to 20 (PillsDemo), to compare across backends
   *   ambient    endless motions over a still screen, to measure their cost (`motions=5`, `scrolled=1`, `back=<s>`)
+  *   spinners   a desktop app's window while its agents work: busy marks on a rail, in rows and in a bar, to measure their cost
+  *              (`busy=`, `rows=`, `ring=1`; SpinnersDemo)
   *   leaves     28 leaves falling over the screen and round again past its edge, as NaboTV's seasonal effects (`short=1`
   *              for 4 to 6 s cycles, `still=1` or `ticks=<s>` for a clock that stops; LeavesDemo)
   *   icons      a few icons the app names, and every icon (MaterialIcon.all) on "Show all icons": on the web the rest of
@@ -308,6 +310,7 @@ import everyui.render.Platform
   else if (demo == "rings") RingsDemo.run()
   else if (demo == "pills") PillsDemo.run()
   else if (demo == "ambient") AmbientDemo.run()
+  else if (demo == "spinners") SpinnersDemo.run()
   else if (demo == "leaves") LeavesDemo.run()
   else if (demo == "icons") IconsDemo.run()
   else if (demo == "textmeasure") TextMeasureDemo.run()

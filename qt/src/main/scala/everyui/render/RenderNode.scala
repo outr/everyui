@@ -438,9 +438,9 @@ class RenderNode(val sg: Long, val kind: Int) {
   /** Qt keeps its own backing store: nothing to cache. */
   def setCached(cached: Boolean): Unit = ()
   def setMotionOwner(owner: () => String): Unit = ()
-  /** Its motion (`Component.motion`): each track run by the layer itself (a QVariantAnimation each, repeating), run only
-    * while the node is shown in the window, it and everything it is in; stopped, what it moved is the node's own
-    * again. */
+  /** Its motion (`Component.motion`): each track run by the layer itself (stepped on the layer's one clock, repeating),
+    * run only while the node is shown in the window, it and everything it is in; stopped, what it moved is the node's
+    * own again. */
   def setMotion(tracks: List[everyui.motion.Track]): Unit = Abi.eui_motion(sg, tracks.map { t =>
     t.property + " " + t.seconds + " " + t.delay + " " + t.keys.map(k => k.at.toString + ":" + k.a + ":" + k.b).mkString(" ")
   }.mkString("\n"))

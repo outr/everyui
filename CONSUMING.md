@@ -373,7 +373,12 @@ its own node off the screen to bring it back elsewhere (a leaf falling past the 
 On Qt a motion runs only while its node is shown, the window is shown and not minimised, and the place it stands in
 (without what the motion moves it by) is inside what the boxes that clip it show: a spinner in a row scrolled out of
 the transcript rests, and turns again as the row comes back. Its clock otherwise ran at the screen's rate with
-nothing drawn.
+nothing drawn. Every motion steps on one clock of the layer's, all on one tick: 30 times a second while only small ones run (a
+node 24 points or less turning, breathing or fading in place: a busy glyph, a ring), 60 otherwise (a larger node, or
+one moving across). A turning node is turned as a picture of itself, drawn again only when the app changes something,
+and the rounded boxes it is in draw again only the part under it: ten busy marks in a window cost Qt 2 to 5 % of a
+core at 1.75, where they cost 26. JavaFX turns a turning node as a cached picture too (`CacheHint.ROTATE`) and steps a
+small one 30 times a second; the web's motions are the browser's compositor's.
 Android runs no app's animation on its RenderThread, so a motion is stepped on the main
 thread about 30 times a second, whatever the display's rate (an animator stepped at 120 Hz drew 120 whole frames a
 second for one busy glyph), and from Android 15 its view asks for a low frame rate. A turn or a breath reads the same.
@@ -6536,12 +6541,14 @@ with `rapid.NativeThreads.name` from the thread itself, or makes a pool of named
 find what keeps a Qt app busy, launch it with `--idleAudit=1` (or `EVERYUI_IDLE_AUDIT=1` in its environment;
 `--idleEvery=<seconds>` for the period, 5 unless said), which is debug logging's `idle` categories ([Debug
 logging](#debug-logging-everyuidebugdebug)): every period it logs, under `[debug events]` and the rest, the
-layer's own count of the loop (frames, timers, renders through an effect, calls posted from other threads, the
-motions running and what each is for, then every event by what it was for: a paint by its node with the pixels it
-covered, a timer by what it fired for), the app's frames and what wants them, where each `Platform.after` was asked
-from, how many nodes have handlers, the heap and its collections, and each thread by its name with its CPU and
-switches. Off, it costs nothing.
-Qt's own `Thread (pooled)` threads are its raster painting spread over its pool: they wake as the window paints.
+layer's own count of the loop (frames, timers, renders through an effect with the pixels they drew again and their
+time, the motions' steps and their clock's ticks, calls posted from other threads, the pixels the window repainted,
+the time painting and stepping took, the motions running and what each is for, then every event by what it was for:
+a paint by its node with the pixels it covered, a timer by what it fired for), the app's frames and what wants them,
+where each `Platform.after` was asked from, how many nodes have handlers, the heap and its collections, and each
+thread by its name with its CPU and switches. Off, it costs nothing.
+Qt's own `Thread (pooled)` threads are its raster painting spread over its pool: they wake as the window paints a
+large part (the layer cuts small rounded boxes with a kept mask, which keeps them asleep for a busy mark).
 
 **Big files.** A file as base64 in a String costs on Scala Native about 2.7 bytes of heap per byte of the file (a
 String's characters are two bytes each), beside the file's own bytes, and more again where it goes into a JSON message

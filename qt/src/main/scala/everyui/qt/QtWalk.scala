@@ -16,6 +16,7 @@ import everyui.render.Platform
   *   chord:c:1     a key pressed and released with modifiers held (1 Control, 2 Meta, 4 Alt, 8 Shift): Ctrl+C
   *   selected      the words selected with the pointer logged, and what is on the clipboard
   *   shot:a.png    the window saved as a PNG
+  *   screen:a.png  what the screen shows of the window saved, as its repaints left it (shot draws it all again)
   *   wheel:40:300  a touchpad's scroll of 40 px at the window's middle (or at `:x:y` after), once a frame, 300 times
   *   frames:on     the frames recorded from here; frames:log logs their intervals and the app's work in them
   *   tree          every component's place and size logged
@@ -105,6 +106,9 @@ object QtWalk {
         case "shot" =>
           val saved = Abi.eui_screenshot(what)
           Platform.log("[walk] " + (if (saved == 0) "shot " + what else "shot failed: " + what))
+        case "screen" =>
+          val saved = Abi.eui_test_screen(what)
+          Platform.log("[walk] " + (if (saved == 0) "screen " + what else "screen failed: " + what))
         case "log" => Platform.log("[walk] " + what)
         case "wheel" =>
           val n = what.split(':').map(_.toDouble)

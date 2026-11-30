@@ -56,6 +56,8 @@ class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
       val (totals, events) = quiet(2000.0)
       rate(totals, "frames") shouldBe 0.0
       rate(totals, "timers") shouldBe 0.0
+      totals should include("window painted 0 px/s")
+      totals should include("on 0.0 ticks/s")
       events.filter(e => e.contains(" paint ") || e.contains("update request") || e.contains("timer ")) shouldBe Nil
     }
 
@@ -69,7 +71,9 @@ class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
       try {
         val (away, awayEvents) = quiet(1000.0)
         away should include("motions 0 running, 1 paused")
-        awayEvents.filter(e => e.contains("QDefaultAnimationDriver") || e.contains("update request")) shouldBe Nil
+        away should include("steps 0.0/s on 0.0 ticks/s")
+        away should include("window painted 0 px/s")
+        awayEvents.filter(e => e.contains("timer QTimer motions") || e.contains("update request")) shouldBe Nil
 
         spinner.setY(40)   // scrolled back into view
         val (back, _) = quiet(1000.0)

@@ -175,6 +175,7 @@ object Abi {
   def eui_media_info(node: Long, field: Int): String = taken(Lib.eui_media_info(node, field))
 
   def eui_screenshot(path: String): Int = Frame(f => Lib.eui_screenshot(f.str(path)))
+  def eui_test_screen(path: String): Int = Frame(f => Lib.eui_test_screen(f.str(path)))
   def eui_frames_record(on: Int): Unit = Lib.eui_frames_record(on)
   /** The frames recorded into `out` (four numbers each), how many numbers. */
   def eui_frames_read(out: Array[Double]): Int = Frame { f =>

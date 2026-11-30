@@ -269,7 +269,13 @@ class RenderNode(val fx: Node) {
     case _ => ()
   }
   /** JavaFX's cached bitmap of the node. */
-  def setCached(cached: Boolean): Unit = if (Hop.needed(this)) Hop(() => setCached(cached)) else fx.setCache(cached)
+  def setCached(cached: Boolean): Unit = if (Hop.needed(this)) Hop(() => setCached(cached)) else {
+    ownCached = cached
+    if (!turnedAsPicture) fx.setCache(cached)
+  }
+  private var ownCached = false
+  // whether its motion turns or scales it as a picture now (`timelines`)
+  private var turnedAsPicture = false
 
   private var motionTracks: List[everyui.motion.Track] = Nil
   /** The motion's timelines, run only while the node is in a shown window and visible (Motion): made on first use. */
@@ -305,6 +311,11 @@ class RenderNode(val fx: Node) {
         fx.setScaleY(ownScale)
     }
     moving = Nil
+    if (turnedAsPicture) {
+      turnedAsPicture = false
+      fx.setCacheHint(javafx.scene.CacheHint.DEFAULT)
+      fx.setCache(ownCached)
+    }
   }
 
   /** Each track a timeline of the node's own properties, repeating: a position is its translation, on top of the
@@ -314,10 +325,26 @@ class RenderNode(val fx: Node) {
     import javafx.util.Duration
     import everyui.motion.Track
     moving = motionTracks.map(_.property)
+    // turned or scaled, it is drawn once and the picture turned each pulse, as the Qt layer turns its kept picture: words
+    // drawn turned are laid out again at each angle (a font strike each), and a busy glyph cost a pulse's rendering
+    if (moving.exists(p => p == Track.Rotation || p == Track.Scale)) {
+      turnedAsPicture = true
+      fx.setCache(true)
+      fx.setCacheHint(if (moving.contains(Track.Scale)) javafx.scene.CacheHint.SCALE_AND_ROTATE else javafx.scene.CacheHint.ROTATE)
+    }
+    // a small node turning, breathing or fading in place (a busy glyph, a ring 24 points or less) changes 30 times a
+    // second, as the Qt layer and Android step it: each change is the scene's bounds worked out again and a pulse drawn,
+    // and a 13 px glyph a step under 1.5 px along its edge at 30 reads as smooth as at 60
+    // (its size as given, or as laid out where none was: a motion starts before the first layout)
+    val bounds = fx.getLayoutBounds
+    val (w, h) = (if (explicitWidth > 0.0) explicitWidth else bounds.getWidth, if (explicitHeight > 0.0) explicitHeight else bounds.getHeight)
+    val small = w > 0.0 && h > 0.0 && w <= 24.0 && h <= 24.0 &&
+      !motionTracks.exists(_.property == Track.Position)
+    val between = if (small) Interpolator.DISCRETE else Interpolator.LINEAR
     motionTracks.map { track =>
-      val frames = track.keys.map { k =>
+      val frames = (if (small) RenderNode.stepped(track.keys, track.seconds) else track.keys).map { k =>
         val at = Duration.seconds(k.at * track.seconds)
-        def value(p: javafx.beans.value.WritableValue[Number], v: Double) = new KeyValue(p, Double.box(v), Interpolator.LINEAR)
+        def value(p: javafx.beans.value.WritableValue[Number], v: Double) = new KeyValue(p, Double.box(v), between)
         val values = track.property match {
           case Track.Position => List(value(fx.translateXProperty(), k.a), value(fx.translateYProperty(), k.b))
           case Track.Rotation => List(value(fx.rotateProperty(), math.toDegrees(k.a)))
@@ -1155,6 +1182,25 @@ class RenderNode(val fx: Node) {
 }
 
 object RenderNode {
+  /** A track's keys sampled 30 times a second, straight between them, each held until the next (a small node's motion). */
+  private[render] def stepped(keys: List[everyui.motion.Keyframe], seconds: Double): List[everyui.motion.Keyframe] =
+    if (keys.isEmpty) keys
+    else {
+      val sorted = keys.sortBy(_.at)
+      val n = math.max(1, math.round(seconds * 30.0).toInt)
+      (0 to n).toList.map { i =>
+        val f = i.toDouble / n
+        sorted.indexWhere(_.at >= f) match {
+          case -1 => everyui.motion.Keyframe(f, sorted.last.a, sorted.last.b)
+          case 0 => everyui.motion.Keyframe(f, sorted.head.a, sorted.head.b)
+          case j =>
+            val (p, q) = (sorted(j - 1), sorted(j))
+            val t = if (q.at > p.at) (f - p.at) / (q.at - p.at) else 1.0
+            everyui.motion.Keyframe(f, p.a + (q.a - p.a) * t, p.b + (q.b - p.b) * t)
+        }
+      }
+    }
+
   /** How an edge is drawn round a box with corners of `radius`, `width` wide: solid; and, round corners at least half as
     * wide as the edge, its line's joins round. JavaFX strokes an edge as a line along its middle, a rounded box's from
     * the middle of its left side, and joins the line's ends there with a mitre: where a side is no longer than its
