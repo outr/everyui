@@ -34,6 +34,7 @@ object EveryUIQtPlugin extends AutoPlugin {
     val everyuiQtEmbedded = settingKey[Seq[String]]("With everyuiQtWeb, the classpath's resources embedded in the binary for the embeds' pages, as Scala Native's glob patterns over a resource's path: all of them (\"**\") by default, Monaco's and xterm.js's files among them")
     val everyuiQtMedia = settingKey[Boolean]("Link Qt Multimedia, for players and voice audio (everyui-qt-media): true where everyui-qt-media is among libraryDependencies, by default")
     @transient val everyuiQtWebLibrary = taskKey[Seq[File]]("With everyuiQtWeb, the web guests' library (libeveryui_qt_web.so) built against the machine's Qt WebEngine from everyui-qt-web's C++, in a class path directory of its own that a link embeds: none without")
+    val everyuiQtPkgConfig = settingKey[Seq[String]]("How pkg-config is run for Qt's and libcurl's flags and the check before a link: Seq(\"pkg-config\") by default; where nativeConfig's clang++ is not the machine's own (a container's), the same container's, e.g. Seq(\"docker\", \"exec\", \"build\", \"pkg-config\")")
     @transient val everyuiQtCheck = taskKey[Unit]("Check that pkg-config finds Qt 6 (Widgets and Svg, Multimedia with everyuiQtMedia, WebEngine with everyuiQtWeb) and libcurl, naming each it does not: run before every link")
   }
   import autoImport.*
@@ -41,13 +42,14 @@ object EveryUIQtPlugin extends AutoPlugin {
   /** `c` with the Qt layer's C++ options and Qt's and libcurl's flags (Qt Multimedia's with `media`), and with `web` the
     * classpath's resources `embedded` matches in the binary (everyui-qt-web's guests' files, and their library's, which
     * is always) and the Qt layer's functions exported for that library. Never WebEngine's flags: the library links it. */
-  def config(c: NativeConfig, web: Boolean, media: Boolean, embedded: Seq[String] = Seq("**")): NativeConfig = {
+  def config(c: NativeConfig, web: Boolean, media: Boolean, embedded: Seq[String] = Seq("**"),
+             pkgConfig: Seq[String] = QtPackages.pkgConfig): NativeConfig = {
     val withResources =
       if (web) c.withEmbedResources(true).withResourceIncludePatterns((embedded :+ "everyui-qt-web/**").distinct) else c
-    withResources.withCompileOptions(c.compileOptions ++ QtPackages.flags("--cflags", web = false, media))
+    withResources.withCompileOptions(c.compileOptions ++ QtPackages.flags("--cflags", web = false, media, pkgConfig))
       .withCppOptions(c.cppOptions ++ QtPackages.cppOptions)
-      .withLinkingOptions(c.linkingOptions ++ QtPackages.flags("--libs", web = false, media) ++ QtPackages.linkOptions ++
-        (if (web) QtWebLibrary.exportOptions else Nil))
+      .withLinkingOptions(c.linkingOptions ++ QtPackages.flags("--libs", web = false, media, pkgConfig) ++
+        QtPackages.linkOptions ++ (if (web) QtWebLibrary.exportOptions else Nil))
   }
 
   /** everyuiQtWebLibrary as class path entries. */
@@ -63,9 +65,10 @@ object EveryUIQtPlugin extends AutoPlugin {
     everyuiQtWeb := libraryDependencies.value.exists(m => webArtifacts(m.name)),
     everyuiQtEmbedded := Seq("**"),
     everyuiQtMedia := libraryDependencies.value.exists(_.name == "everyui-qt-media"),
+    everyuiQtPkgConfig := QtPackages.pkgConfig,
     everyuiQtCheck := Def.uncached {
-      val (web, media) = (everyuiQtWeb.value, everyuiQtMedia.value)
-      val absent = QtPackages.missing(web, media, QtPackages.exists)
+      val (web, media, pkgConfig) = (everyuiQtWeb.value, everyuiQtMedia.value, everyuiQtPkgConfig.value)
+      val absent = QtPackages.missing(web, media, n => QtPackages.exists(n, pkgConfig))
       // the problem alone, without a stack trace under it
       if (absent.nonEmpty) throw new sbt.internal.util.MessageOnlyException(QtPackages.problem(web, media, absent))
     },
@@ -84,11 +87,13 @@ object EveryUIQtPlugin extends AutoPlugin {
         val out = target.value / "everyui-qt-web"
         // Scala Native's own clang++, which compiles the rest of the Qt layer
         val clang = Option(nativeConfig.value.clangPP).map(_.toString).filter(_.nonEmpty).getOrElse("clang++")
-        QtWebLibrary.build(classpath, file(clang), out / "classes", out / "work", streams.value.log.info(_)).toSeq
+        QtWebLibrary.build(classpath, file(clang), out / "classes", out / "work", streams.value.log.info(_),
+          everyuiQtPkgConfig.value).toSeq
       }
     },
     Compile / fullClasspath := Def.uncached((Compile / fullClasspath).value ++ webLibrary.value),
     Test / fullClasspath := Def.uncached((Test / fullClasspath).value ++ webLibrary.value),
-    nativeConfig := config(nativeConfig.value, everyuiQtWeb.value, everyuiQtMedia.value, everyuiQtEmbedded.value)
+    nativeConfig := config(nativeConfig.value, everyuiQtWeb.value, everyuiQtMedia.value, everyuiQtEmbedded.value,
+      everyuiQtPkgConfig.value)
   )
 }

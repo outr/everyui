@@ -110,7 +110,7 @@ object QtNatives {
   /** Whether g++ and pkg-config are here, and what pkg-config does not find of `packages`. */
   def missing(packages: Seq[String]): Seq[String] =
     (if (scala.util.Try(Process(Seq("g++", "--version")).!!).isSuccess) Nil else Seq("g++")) ++
-      packages.filterNot(QtPackages.exists)
+      packages.filterNot(QtPackages.exists(_))
 
   private def digest(bytes: Array[Byte]): String =
     MessageDigest.getInstance("SHA-256").digest(bytes).take(16).map(b => f"${b & 0xff}%02x").mkString

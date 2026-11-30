@@ -18,14 +18,18 @@ object QtPackages {
   val cppOptions: Seq[String] = Seq("-std=c++20", "-fPIC")
   val linkOptions: Seq[String] = Seq("-lstdc++")
 
+  /** How pkg-config is run: the command and its first words. A build whose compiler is not the machine's own (clang++
+    * in a container of an older distribution) runs the container's, so the flags are the ones that compiler can use. */
+  val pkgConfig: Seq[String] = Seq("pkg-config")
+
   /** Every package a link needs, Qt's and libcurl. */
   def packages(web: Boolean, media: Boolean): Seq[String] =
     qt ++ (if (media) Seq(multimedia) else Nil) ++ (if (web) Seq(webEngine) else Nil) :+ curl
 
   /** pkg-config's flags for `packages` (`--cflags` or `--libs`), or none where it has none of them, so a build still
     * loads (and compiles, and publishes) on a machine without Qt; the check before a link says what is missing. */
-  def flags(what: String, web: Boolean, media: Boolean): Seq[String] =
-    Try(Process(Seq("pkg-config", what) ++ packages(web, media)).!!).toOption.toSeq.flatMap(words)
+  def flags(what: String, web: Boolean, media: Boolean, pkgConfig: Seq[String] = QtPackages.pkgConfig): Seq[String] =
+    Try(Process(pkgConfig ++ Seq(what) ++ packages(web, media)).!!).toOption.toSeq.flatMap(words)
 
   /** pkg-config's output as its words. */
   def words(output: String): Seq[String] = output.trim.split("\\s+").toSeq.filter(_.nonEmpty)
@@ -40,5 +44,6 @@ object QtPackages {
       (if (media) ", Multimedia" else "") + (if (web) ", WebEngine" else "") + ", and libcurl)"
 
   /** Whether pkg-config finds `name`. */
-  def exists(name: String): Boolean = Try(Process(Seq("pkg-config", "--exists", name)).! == 0).getOrElse(false)
+  def exists(name: String, pkgConfig: Seq[String] = QtPackages.pkgConfig): Boolean =
+    Try(Process(pkgConfig ++ Seq("--exists", name)).! == 0).getOrElse(false)
 }

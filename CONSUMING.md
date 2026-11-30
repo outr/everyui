@@ -6401,6 +6401,7 @@ over at once, unheard: as on a platform without them.
 | `everyuiQtEmbedded` | the resources embedded with `everyuiQtWeb`, as Scala Native's glob patterns (`Seq("**")`, all, by default); the embeds' library is always |
 | `everyuiQtWebLibrary` | the embeds' library, libeveryui_qt_web.so, built from everyui-qt-web's C++ as a link asks for the class path (rebuilt only when it or Qt changes) |
 | `everyuiQtCheck` | that pkg-config finds every package the link needs, run before each link; it names those it does not |
+| `everyuiQtPkgConfig` | how pkg-config is run for the flags, the check and the embeds' library (`Seq("pkg-config")` by default). Where `nativeConfig`'s clang++ runs in a container of another distribution (an older Qt to build against), run the same container's: `everyuiQtPkgConfig := Seq("docker", "exec", "qt-build", "pkg-config")`, so its include paths reach its compiler |
 | `QtPackages` | the packages by their pkg-config names, and their flags (`QtPackages.flags("--libs", web, media)`), for a build's own tasks |
 
 The machine that builds needs clang (Scala Native's), pkg-config, and the development packages:

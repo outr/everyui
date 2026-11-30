@@ -33,5 +33,13 @@ class QtPackagesSpec extends AnyWordSpec with Matchers {
       tray should not include "WebEngine"
       tray should not include "Multimedia"
     }
+    "run pkg-config as the build says, a container's where its compiler is one" in {
+      // echo stands in for a command that runs the container's pkg-config: what it is given is what it would be asked
+      QtPackages.flags("--cflags", web = false, media = true, pkgConfig = Seq("echo", "in-container")) shouldBe
+        Seq("in-container", "--cflags", "Qt6Widgets", "Qt6Svg", "Qt6Multimedia", "libcurl")
+      QtPackages.exists("Qt6Widgets", pkgConfig = Seq("true")) shouldBe true
+      QtPackages.exists("Qt6Widgets", pkgConfig = Seq("false")) shouldBe false
+      QtPackages.pkgConfig shouldBe Seq("pkg-config")
+    }
   }
 }

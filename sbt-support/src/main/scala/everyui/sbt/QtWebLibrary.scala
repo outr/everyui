@@ -33,11 +33,12 @@ object QtWebLibrary {
     } else None
   }.collectFirst { case Some(bytes) => bytes }
 
-  /** The library built from `classpath`'s C++ with `compiler` (clang++), into `out` (a class path directory, the
-    * library at `library` under it), the work in `work`: built again only when its sources, Qt or the options have
-    * changed. None where the class path carries no web guests. Throws, with the compiler's words, where it does not
-    * build. */
-  def build(classpath: Seq[File], compiler: File, out: File, work: File, log: String => Unit): Option[File] =
+  /** The library built from `classpath`'s C++ with `compiler` (clang++) and the flags `pkgConfig` gives for Qt (the
+    * same machine's as the compiler's, a container's where that is), into `out` (a class path directory, the library at
+    * `library` under it), the work in `work`: built again only when its sources, Qt or the options have changed. None
+    * where the class path carries no web guests. Throws, with the compiler's words, where it does not build. */
+  def build(classpath: Seq[File], compiler: File, out: File, work: File, log: String => Unit,
+            pkgConfig: Seq[String] = QtPackages.pkgConfig): Option[File] =
     find(classpath, source).map { cpp =>
       val include = new File(work, "include")
       include.mkdirs()
@@ -59,13 +60,13 @@ object QtWebLibrary {
           throw new IllegalStateException("QtWebLibrary: " + command.mkString(" ") + " failed (" + code + "):\n" + said)
         said.toString
       }
-      val cflags = QtPackages.words(run(Seq("pkg-config", "--cflags") ++ packages))
-      val libs = QtPackages.words(run(Seq("pkg-config", "--libs") ++ packages))
+      val cflags = QtPackages.words(run(pkgConfig ++ Seq("--cflags") ++ packages))
+      val libs = QtPackages.words(run(pkgConfig ++ Seq("--libs") ++ packages))
       val command = Seq(compiler.getPath) ++ QtPackages.cppOptions ++
         Seq("-O2", "-g0", "-shared", "-I" + include.getPath) ++ cflags ++ Seq(src.getPath, "-o", so.getPath) ++ libs ++
         QtPackages.linkOptions ++ Seq("-Wl,--as-needed", "-Wl,-soname,libeveryui_qt_web.so")
       val stamp = new File(work, "stamp")
-      val version = run(Seq("pkg-config", "--modversion", QtPackages.webEngine)).trim
+      val version = run(pkgConfig ++ Seq("--modversion", QtPackages.webEngine)).trim
       val key = digest((cpp +: written :+ (command.mkString(" ") + version).getBytes("UTF-8")).flatten.toArray)
       if (!(so.isFile && stamp.isFile && new String(Files.readAllBytes(stamp.toPath), "UTF-8") == key)) {
         log("QtWebLibrary: building " + library + " against Qt WebEngine " + version)
