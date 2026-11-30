@@ -21,7 +21,8 @@ import scala.concurrent.duration.*
   * hot-reload, or an OpenAPI surface go when the framework needs them.
   *
   * `/durable` is a Spice `DurableSocketServer` every backend's `DurableDemo` connects to: a ticker broadcasts an
-  * event four times a second on channel "ticker"; RPC `{"op":"echo","say":…}` answers `{"echo":…}`; `{"op":"drop"}`
+  * event four times a second on channel "ticker" (`--ticker=<ms>` another period: 20 for a reply streamed a token at a
+  * time); RPC `{"op":"echo","say":…}` answers `{"echo":…}`; `{"op":"drop"}`
   * closes the caller's socket a moment after answering, so the client must resume with no gap.
   *
   * `/logs` is a pipeline's log (`LogSample`) every backend's demo=logs can stream (`socket=ws://host:8731/logs`): a
@@ -75,8 +76,10 @@ object WebServer extends StaticHttpServer {
       logSockets.activeSessions.foreach(s => s.listener().disconnect())
     }.flatMap(_ => logDrops(seconds))
 
+  private var tickEvery: Long = 250L
+
   private def ticker(n: Long): Task[Unit] =
-    Task.sleep(250.millis)
+    Task.sleep(tickEvery.millis)
       .flatMap(_ => durable.broadcast("ticker", Tick(n, System.currentTimeMillis())))
       .flatMap(_ => ticker(n + 1L))
 
@@ -134,6 +137,7 @@ object WebServer extends StaticHttpServer {
     WebServer.config.addListeners(HttpServerListener(host = host, port = Some(port)))
     scribe.info(s"everyui: serving $root on http://$host:$port/ — durable sockets at ws://$host:$port/durable")
     WebServer.start().sync()
+    flag("ticker").flatMap(_.toLongOption).filter(_ > 0L).foreach(ms => tickEvery = ms)
     ticker(1L).start()
     logLines(1).start()
     flag("log-drops").map(_.toInt).foreach(s => logDrops(s).start())

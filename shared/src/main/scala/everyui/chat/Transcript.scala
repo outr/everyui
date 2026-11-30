@@ -1183,6 +1183,10 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     wake(0) = None
     kept.values.foreach(_.dispose())
     kept = Map.empty
+    // its day markers' words, bound to the language and the ticker: unbound, or the language (which lives on) held
+    // every transcript ever made, and through it the whole view it was in
+    days.values.foreach(m => Component.unbind(m.text))
+    days = Map.empty
     hidden = Map.empty
     scrolls = Map.empty
   })

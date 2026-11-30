@@ -200,6 +200,11 @@ int32_t eui_test_point(double x, double y);
 int32_t eui_test_mouse(int32_t kind, double x, double y, int32_t modifiers);
 int32_t eui_test_wheel(double x, double y, double dy);
 void eui_test_pump(double ms);
+// the idle audit (the program's IdleAudit): on (1) every event the loop delivers is counted by what it was for, until
+// off (0); a report is what it counted since the last (frames, timers, effects and posted calls a second, motions
+// running and paused, then the events the most first, a line each), given back with eui_free_str
+void eui_audit(int32_t on);
+char *eui_audit_report(void);
 
 #ifdef __cplusplus
 }

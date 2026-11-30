@@ -259,6 +259,7 @@ import everyui.render.Platform
   else if (demo == "composer") ComposerDemo.run()
   else if (demo == "chat") ChatDemo.run()
   else if (demo == "chatperf") ChatPerfDemo.run()
+  else if (demo == "chatsoak") ChatSoakDemo.run()
   else if (demo == "bubbles") BubbleDemo.run()
   else if (demo == "parked") ParkedDemo.run()
   else if (demo == "busy") BusyDemo.run()

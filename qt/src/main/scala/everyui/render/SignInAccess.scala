@@ -31,8 +31,13 @@ object SignInAccess {
     authorize(redirect).map { url =>
       if (url.isEmpty) end(None)
       else {
-        val listening = new Thread(() => Platform.later(() => end(listen(server, base, callback.loopback, minutes))),
-          "everyui-signin")
+        // the wait on its own thread, and only its answer on the one that draws: the wait ran there, the window frozen
+        // until the browser came back
+        val listening = new Thread(() => {
+          everyui.qt.Os.nameThread("everyui-signin")
+          val answer = listen(server, base, callback.loopback, minutes)
+          Platform.later(() => end(answer))
+        }, "everyui-signin")
         listening.setDaemon(true)
         listening.start()
         try opener(url)

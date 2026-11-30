@@ -605,8 +605,12 @@ lazy val desktop = (project in file("desktop"))
 //   sbt "qt/run --demo=widgets"         the example app, under xvfb-run or with QT_QPA_PLATFORM=offscreen here
 //   sbt qt/test                         the backend's specs, on Scala Native
 //   sbt qt/qtSmoke                      the example's demos walked headless, screenshots in qt/out-smoke
-/** The libraries' first releases with Scala Native artifacts (spice-client-curl; fabric-io), for this module alone. */
-lazy val qtSpiceVersion = "1.10.15"
+/** The libraries' releases with Scala Native artifacts (spice-client-curl; fabric-io), for this module alone: spice from
+  * 1.10.16, whose curl driver's thread is named spice-curl for the system and hands what it learns to rapid's pool; and
+  * rapid from 2.9.12, whose started fibers hold no thread while they wait (a thread each before it: an app with its
+  * pictures and requests in hand had thousands) and run on threads named rapid-<n>. */
+lazy val qtSpiceVersion = "1.10.16"
+lazy val qtRapidVersion = "2.9.12"
 lazy val qtFabricVersion = "1.30.6"
 @transient val qtSmoke = taskKey[Unit]("Link the Qt backend's example and walk its demos headless, a screenshot of each in qt/out-smoke")
 
@@ -630,6 +634,7 @@ def qtNative(web: Boolean, media: Boolean, own: Boolean): Seq[Setting[?]] = {
     libraryDependencies ++= Seq(
       "com.outr" %% "reactify" % reactifyVersion,
       "com.outr" %% "spice-client-curl" % qtSpiceVersion,
+      "com.outr" %% "rapid-core" % qtRapidVersion,
       "org.typelevel" %% "fabric-io" % qtFabricVersion,
       "io.github.cquiroz" %% "scala-java-time" % "2.11.0",
       // built on Scala Native 0.5.10: its test interface is the plugin's own 0.5.13 here, which keeps 0.5.10's

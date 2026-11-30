@@ -183,6 +183,8 @@ object Abi {
     MemorySegment.copy(o, JAVA_DOUBLE, 0L, out, 0, out.length)
     n.toInt
   }
+  def eui_audit(on: Int): Unit = Lib.eui_audit(on)
+  def eui_audit_report(): String = taken(Lib.eui_audit_report())
   inline def eui_calls(): Long = Lib.eui_calls()
   inline def eui_now(): Double = Lib.eui_now()
   def eui_test_key(name: String, pressed: Int): Int = Frame(f => Lib.eui_test_key(f.str(name), pressed))

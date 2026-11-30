@@ -138,6 +138,8 @@ object Abi {
   def eui_frames_record(on: Int): Unit = Lib.eui_frames_record(on)
   /** The frames recorded into `out` (four numbers each), how many numbers. */
   def eui_frames_read(out: Array[Double]): Int = Lib.eui_frames_read(out.at(0), out.length.toCSize).toInt
+  def eui_audit(on: Int): Unit = Lib.eui_audit(on)
+  def eui_audit_report(): String = taken(Lib.eui_audit_report())
   inline def eui_calls(): Long = Lib.eui_calls()
   inline def eui_now(): Double = Lib.eui_now()
   def eui_test_key(name: String, pressed: Int): Int = Zone.acquire { implicit z => Lib.eui_test_key(toCString(name), pressed) }

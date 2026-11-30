@@ -1902,6 +1902,68 @@ Scala Native's heap held to 32 MB (`GC_MAXIMUM_HEAP_SIZE=32m`) the same scrollin
 the Immix heap growing with garbage up to its ceiling, which by default is the machine's memory, as a JVM's heap grows
 to its own; an app that wants less sets `GC_MAXIMUM_HEAP_SIZE` where it is launched.
 
+### Idle, threads and the heap of a chat app (2026-11-29)
+
+Voidcraft's desktop app (everyui-qt 0.1.66) sat at 40 to 170 % of a core with nothing on its screen moving, 300 to
+3,559 threads, 0.8 to 1.4 GB resident and 4 to 5 GB swapped, and ran out of a 1 GB heap sending a file. Three things:
+
+- **A thread for every task in hand.** rapid's fiber on Scala Native ran the task inside a `Future` that waited for
+  its result, so a started task kept a thread of Scala's global context for as long as it took; the context is a
+  ForkJoinPool, which meets a worker blocked on a lock's condition with a new thread. Every request on its way and
+  every answer asked of a socket was a thread: 3,559 four minutes after a launch, in futex_wait, every one a stack the
+  collector scans at each collection. A probe of 3,500 parked threads beside an allocating main thread: a collection
+  took 24 ms in place of 3.7, and the stacks held 760 MB more resident. rapid 2.9.12 runs the fiber on its pool and
+  completes a promise from its callback (a waiting fiber holds nothing); spice 1.10.16 is built on it. Scala Native
+  names no thread for the system, so they could not even be told apart: rapid's pool is `rapid-<n>`, its timer
+  `rapid-scheduler`, spice's driver `spice-curl`, and EveryUI's own `everyui-work`, `everyui-lock`, `everyui-window`
+  and `everyui-signin`. QtIdleSpec starts a thousand requests to a server that never answers, a thousand sleeping
+  tasks and a thousand pieces of work off the drawing thread: the threads stay within rapid's pool, and none is
+  unnamed (with spice 1.10.15 and rapid 2.9.11, 34 unnamed threads came in the two seconds).
+- **A motion's clock with nothing to draw.** A motion paused only when its widget was hidden, so a spinner in a row
+  scrolled out of the transcript (a tool call still running) stepped sixty times a second, each step an update
+  request on a widget with nothing in view: the chat demo standing still woke its loop 74 times a second (1 % of a
+  core), 3 times once motions rest out of sight (0.4 %). A motion runs while its node is shown, the window is shown
+  and exposed, and the place it stands in (without what the motion moves it by) meets what its box shows; the check
+  is made once a turn of the loop after anything is placed, shown or hidden, never for the motion's own step.
+- **Qt's raster painting spread over its pool.** The eight `Thread (pooled)` threads are Qt's: from Qt 6 its raster
+  engine fills and draws images in bands over the global QThreadPool (seen under gdb: QRasterPaintEngine::fill and
+  drawImage calling QThreadPool::start from EuiBox::paintEvent and EuiEffect::draw). They wake as the window paints,
+  and their 900 switches a second each followed the main thread's paints; nothing to fix in them.
+
+The idle audit (`--idleAudit=1`, `IdleAudit` over the layer's `eui_audit` and `eui_audit_report`) is how an app finds
+what keeps it busy: an event filter on the application counts every paint by its node, every timer by what it fired
+for, every call posted from another thread and every update request, beside the frames, timers and effect renders
+the layer counts at all times.
+
+A chat soak (`--demo=chatsoak`) measures the rest: two conversations in a `ChatView`, an agent's reply streamed in a
+token per socket event (server/'s ticker at 20 ms, fifty a second over a DurableSocket that the server drops every 30
+seconds), the conversation on screen changed every 15 seconds (its view disposed and a new one made), each kept to
+its last 300 entries, for twelve minutes under Xvfb at Matt's 1.75 scale, then idle, under a 64 MB heap
+(`GC_MAXIMUM_HEAP_SIZE=64m`) to find what grows. Every change of conversation left the whole view behind, about 350
+KB of it: the transcript's day markers bound their words to the language (`Strings.language`, which lives on), and a
+message's view and a tool call's put reactions with `attach` on their entry's `reactions` and `lead`, which the app
+keeps; each held the view and through it the transcript and everything in it. The heap was full three minutes in
+(170 changes), and the collector ran without end (2,000 collections in 20 seconds). The transcript now unbinds its
+markers as it is taken apart, and the views `follow` their entries; ChatViewDisposeSpec (the desktop's) shows six
+views of a conversation with messages, a reaction, a streaming reply and two tool calls let go, where before each was
+held (LeakPaths found the paths above). With that the soak runs its twelve minutes in 64 MB (10 to 15 collections
+each 30 seconds, 200 to 300 ms of them), and 354 changes a second apart leave nothing. Each token costs the drawing
+thread about 1.7 ms (the reply's last block parsed and drawn again, about 100,000 pixels painted) on a machine loaded
+to 70. The threads stay at 19 (11 once it idles, rapid's workers gone), the nodes with handlers at 25, and the timers
+waiting at 1 to 14. Under 1 GB the heap grows to its ceiling all the same, because collections on a loaded machine
+take long enough for Immix to grow rather than collect (`Heap_shouldGrow`; Immix tells no live size, so the audit
+says how far the heap has grown): a chat app's steady heap is tens of megabytes, and one sitting at a gigabyte has a
+ceiling that high. Idle after it, the window costs 10 to 30 ms of a core in 30 seconds: a relative time ticking once
+a second, and the audit's own.
+
+Sending a file as base64 in a JSON message is what ran Voidcraft out of heap: on Scala Native `encodeToString` makes
+the letters as bytes and decodes them once into the String's characters (two bytes each), which is the least a String
+costs there (a String made from characters copies them again), so a 30 MB file is 40 MB of letters and 80 MB of
+String beside its own 30, and then the message's text and its UTF-8. Bytes go as bytes (`bodyBytes`, a multipart
+`FormPart.file`), and whatever is done to them is done off the drawing thread (`Task.off`), as `PickedFile.bytes`
+completes on it. The sign-in's wait for the browser's redirect ran on the drawing thread (`Platform.later` of the wait
+itself, where it meant only the answer): the window froze until the browser came back; it waits on its own thread now.
+
 ## The Qt backend on the JVM: the same Scala, the layer over FFM (2026-11-29)
 
 The qtjvm spike ran the Qt backend on the JVM, its C++ layer a shared library called through the JDK's Foreign

@@ -271,7 +271,7 @@ object Platform {
     * A failure is logged and goes no further. */
   def offThread(f: () => Unit): Unit = work.execute(() => try f() catch { case t: Throwable => logError("Off the drawing thread", t) })
   private lazy val work: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor(r => {
-    val thread = new Thread(r, "everyui-work")
+    val thread = new Thread(() => { everyui.qt.Os.nameThread("everyui-work"); r.run() }, "everyui-work")
     thread.setDaemon(true)
     thread
   })

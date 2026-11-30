@@ -23,6 +23,7 @@ private[window] object LocalLock {
   /** The lock on `file` waited for on a thread of its own, `got` told once this process holds it. */
   def await(file: String, got: () => Unit): Unit = {
     val t = new Thread(() => {
+      everyui.qt.Os.nameThread("everyui-lock")
       val f = synchronized(opened(file))
       if (f >= 0 && Posix.flockWait(f, 2) == 0) {
         synchronized { held = true }
@@ -40,6 +41,7 @@ private[window] object LocalLock {
     val bound = server >= 0 && address(path)((a, n) => Posix.bind(server, a, n)) == 0 && Posix.listen(server, 8) == 0
     if (bound) {
       val t = new Thread(() => {
+        everyui.qt.Os.nameThread("everyui-window")
         var going = true
         while (going) {
           val c = Posix.accept(server, null, null)

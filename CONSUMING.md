@@ -370,6 +370,10 @@ looked at): a spinner taken off the screen and never disposed of stops, one scro
 turns again as it comes back. In sight is read from everywhere the motion takes its view over its cycle, not where it
 is at the moment, and the web reads it from the box the element is in where its motion moves it: a motion that takes
 its own node off the screen to bring it back elsewhere (a leaf falling past the edge and in again at the top) runs on.
+On Qt a motion runs only while its node is shown, the window is shown and not minimised, and the place it stands in
+(without what the motion moves it by) is inside what the boxes that clip it show: a spinner in a row scrolled out of
+the transcript rests, and turns again as the row comes back. Its clock otherwise ran at the screen's rate with
+nothing drawn.
 Android runs no app's animation on its RenderThread, so a motion is stepped on the main
 thread about 30 times a second, whatever the display's rate (an animator stepped at 120 Hz drew 120 whole frames a
 second for one busy glyph), and from Android 15 its view asks for a low frame rate. A turn or a breath reads the same.
@@ -6436,6 +6440,31 @@ collecting when it must rather than early. An app that wants a ceiling sets one 
 `.desktop` file's `Exec` or a wrapper script: `GC_MAXIMUM_HEAP_SIZE=256m myapp` (and `GC_INITIAL_HEAP_SIZE` for the
 start). Scrolling the rich list demo's 5000 rows adds about 108 MB with no ceiling, and 6 MB under 32 MB, running as
 well (DESIGN.md).
+
+**Idle, and threads.** A window left alone does nothing: no frames, no timers, no paints (a relative time on screen,
+"2m", ticks once a second). A motion rests while its node is out of sight (scrolled out of the box that clips it,
+hidden, or in a window hidden or minimised), where its clock ran sixty times a second with nothing drawn. The network
+module runs over spice-client-curl and rapid, from spice 1.10.16 and rapid 2.9.12: before rapid 2.9.12 every started
+task that waited (a request on its way, an answer asked of a socket) kept a thread of its own, so an app with a few
+thousand in hand had a few thousand threads, each a stack the collector scans at every collection (at 3,500 a
+collection took six times as long, and the stacks held 760 MB). Scala Native gives a thread's name to Java alone, so
+EveryUI, rapid and spice name theirs for the system (`everyui-work`, `rapid-<n>`, `spice-curl`); an app names its own
+with `rapid.NativeThreads.name` from the thread itself, or makes a pool of named ones with `NativeThreads.pool`. To
+find what keeps a Qt app busy, launch it with `--idleAudit=1` (or `EVERYUI_IDLE_AUDIT=1` in its environment;
+`--idleEvery=<seconds>` for the period, 5 unless said): every period it logs, under `[idle]`, the layer's own count of
+the loop (frames, timers, renders through an effect, calls posted from other threads, the motions running and what
+each is for, then every event by what it was for: a paint by its node with the pixels it covered, a timer by what it
+fired for), the app's frames and what wants them, where each `Platform.after` was asked from, how many nodes have
+handlers, the heap and its collections, and each thread by its name with its CPU and switches. Off, it costs nothing.
+Qt's own `Thread (pooled)` threads are its raster painting spread over its pool: they wake as the window paints.
+
+**Big files.** A file as base64 in a String costs on Scala Native about 2.7 bytes of heap per byte of the file (a
+String's characters are two bytes each), beside the file's own bytes, and more again where it goes into a JSON message
+(its text, the frame's UTF-8). `java.util.Base64.getEncoder.encodeToString` is already the cheapest way to a String
+there (its letters as bytes, decoded once into the String's own characters); the cost is the String. Send a file as
+its bytes where the server takes them (`HttpCall` with `bodyBytes`, or `HttpCall.multipart` with `FormPart.file`), and
+do whatever is done to its bytes off the drawing thread (`everyui.async.Task.off`): `PickedFile.bytes` completes on the
+thread that draws.
 
 In EveryUI's own build, whose `qt` projects enable the same plugin:
 

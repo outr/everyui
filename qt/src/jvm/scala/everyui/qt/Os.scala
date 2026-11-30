@@ -29,6 +29,20 @@ object Os {
     if (words.endsWith(own)) words.dropRight(own.length) else words.take(words.length - own.length)
   }
 
+  /** What the collector says of its heap: the bytes in use, the collections so far and the time they took, in
+    * nanoseconds (the JDK counts it in milliseconds). */
+  def heap(): (Long, Long, Long) = {
+    val runtime = Runtime.getRuntime
+    val beans = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans
+    var count = 0L
+    var time = 0L
+    beans.forEach(b => { count += math.max(0L, b.getCollectionCount); time += math.max(0L, b.getCollectionTime) })
+    (runtime.totalMemory - runtime.freeMemory, count, time * 1000000L)
+  }
+
+  /** The calling thread named for the system: the JVM names its threads itself. */
+  def nameThread(name: String): Unit = ()
+
   /** The class `name` made, where the build has it: an `Instantiable` of an optional module's. */
   def made[T](name: String): Option[T] =
     try Some(Class.forName(name).getDeclaredConstructor().newInstance().asInstanceOf[T])

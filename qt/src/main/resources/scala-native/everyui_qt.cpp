@@ -51,6 +51,7 @@
 #include <QUrl>
 #include <QWheelEvent>
 #include <QWindow>
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <cstdlib>
@@ -77,6 +78,10 @@ eui_event_fn callback = nullptr;
 std::vector<Node *> nodes;   // by number - 1; a freed node's slot is null and its number is not used again
 QWidget *limbo = nullptr;    // where a node taken from its parent waits: never shown, so it never becomes a window
 uint64_t calls = 0, serial = 0;
+// what the idle audit counts at all times (eui_audit_report): frames ticked, the program's timers fired, offscreen
+// effect renders, and calls posted to this thread from another
+uint64_t tickCount = 0, timerCount = 0, effectCount = 0;
+std::atomic<uint64_t> postCount{0};
 long live = 0;
 QElapsedTimer started;
 bool keepRunning = false;   // going on with the window closed (eui_keep_running)
@@ -95,6 +100,8 @@ QByteArray svgOf(const QString &name) {
 }
 
 bool frameAsked = false, painted = false, deferredTick = false;
+void motionsLater();   // (motion: its own section)
+QObject *tickFilter();   // (the frame clock's, Ticks)
 bool leaving = false;   // the window closing as the program asked, which is not asked again
 QSet<uint64_t> turned;   // the nodes drawn turned or scaled (applyEffect): the pointer finds what is drawn (`drawnAt`)
 bool startHidden = false;   // hidden before the loop ran: never shown by it
@@ -348,6 +355,7 @@ public:
 protected:
   void draw(QPainter *p) override {
     Node *n = node(id);
+    effectCount++;
     QPoint offset;
     QPixmap px = sourcePixmap(Qt::LogicalCoordinates, &offset, QGraphicsEffect::NoPad);
     if (!n || px.isNull()) return;
@@ -655,6 +663,10 @@ protected:
     if (e->type() == QEvent::WindowActivate || e->type() == QEvent::WindowDeactivate)
       emitEvent(0, EUI_WINDOW_FOCUS, e->type() == QEvent::WindowActivate ? 1 : 0, 0);
     if (e->type() == QEvent::WindowStateChange) emitEvent(0, EUI_PRESENCE, isMinimized() ? 0 : 1, 0);
+    // shown, hidden or minimised: its motions run or rest, and as it is exposed or not (Ticks, on its window, which
+    // a window shown before the loop runs has from its first showing)
+    if (e->type() == QEvent::Show && windowHandle() && tickFilter()) windowHandle()->installEventFilter(tickFilter());
+    if (e->type() == QEvent::WindowStateChange || e->type() == QEvent::Show || e->type() == QEvent::Hide) motionsLater();
     return QWidget::event(e);
   }
   // asked first (a 0): the program may hold it, to ask the person (Platform.leaveGuard); then closing for good (a 1)
@@ -682,6 +694,7 @@ void tick() {
     if (recording) frames.push_back(*pendingFrame);
     pendingFrame.reset();
   }
+  tickCount++;
   emitEvent(0, EUI_FRAME, start, 0);
   pendingFrame = Frame{start, nowMs() - start, 0, nowMs()};
 }
@@ -690,12 +703,14 @@ void tick() {
 class Ticks : public QObject {
 public:
   bool eventFilter(QObject *, QEvent *e) override {
+    if (e->type() == QEvent::Expose) motionsLater();   // shown, covered or minimised: its motions run or rest
     if (e->type() != QEvent::UpdateRequest || !frameAsked) return false;
     tick();
     return true;
   }
 };
 Ticks *ticks = nullptr;
+QObject *tickFilter() { return ticks; }
 
 // X11 has no frame callback for a raster window: a tick at the screen's refresh rate instead, each due a period after
 // the last was due (not after it ran late), as a frame clock keeps time
@@ -763,6 +778,7 @@ void place(uint64_t id) {
   }
   if (n->widget->geometry() != g) {
     n->widget->setGeometry(g);
+    motionsLater();
     if (p && (n->shadow.on || n->ring.isValid())) p->widget->update();
     // a parent that holds what spills out of it reaches again, where this reaches past its box or did
     if (p && n->parent != root && p->kind == EUI_BOX && !p->clip && (!QRect(0, 0, p->own.width(), p->own.height()).contains(spilled(*n)) || p->sx || p->sy || p->widget->size() != p->own.size()))
@@ -867,13 +883,37 @@ void applyEffect(uint64_t id) {
 
 QSet<uint64_t> moving;
 
-// each motion running while its node is shown in the window, it and everything it is in, and paused while not: a
-// spinner taken off the screen, or in a box hidden, keeps no clock ticking
+// whether a motion's node is seen: shown, it and everything it is in, some of the place it stands in inside what the
+// boxes that clip it show, and the window on the screen (not minimised, not hidden). Its place without what the motion
+// moves it by, which may carry it out of view and back (a shimmer across a row)
+bool seenMoving(const Node &n) {
+  if (!window || !n.widget->isVisible() || !window->windowHandle() || !window->windowHandle()->isExposed()) return false;
+  Node *p = node(n.parent);
+  if (!p) return !n.widget->visibleRegion().isEmpty();
+  QRect rest = n.widget->geometry().translated(-int(std::lround(Z(n.moveX))), -int(std::lround(Z(n.moveY))));
+  return p->widget->visibleRegion().intersects(rest);
+}
+
+// each motion running while its node is seen, and paused while not: a spinner taken off the screen, in a box hidden,
+// scrolled out of view or cut off by a box that clips it, or in a window minimised, keeps no clock ticking. Its clock
+// otherwise ran at the screen's rate with nothing drawn: a row's spinner scrolled away woke the loop sixty times a
+// second for as long as the app was open
 void refreshMotions() {
   for (uint64_t id : moving)
     if (Node *n = node(id))
       if (auto *g = qobject_cast<QAbstractAnimation *>(n->motion))
-        g->setPaused(!n->widget->isVisible());
+        g->setPaused(!seenMoving(*n));
+}
+
+// refreshMotions once the loop comes round, however many places changed meanwhile (a list scrolled moves every row)
+bool motionsAsked = false, motionStep = false;
+void motionsLater() {
+  if (moving.isEmpty() || motionsAsked || motionStep) return;
+  motionsAsked = true;
+  QTimer::singleShot(0, app, [] {
+    motionsAsked = false;
+    refreshMotions();
+  });
 }
 
 // the motion stopped, and what it moved given back to the node's own
@@ -914,6 +954,7 @@ void startMotion(uint64_t id, const QString &spec) {
       Node *m = node(id);
       if (!m) return;
       QPointF at = v.toPointF();
+      motionStep = true;   // its own step moves it: no check of what is seen for that
       if (property == "position") {
         m->moveX = at.x();
         m->moveY = at.y();
@@ -924,6 +965,7 @@ void startMotion(uint64_t id, const QString &spec) {
         else m->moveScale = at;
         applyEffect(id);
       }
+      motionStep = false;
     });
     if (delay > 0) {
       auto *later = new QSequentialAnimationGroup;
@@ -1931,7 +1973,10 @@ void onMain(std::function<void()> f) {
     return;
   }
   std::lock_guard<std::mutex> held(appGuard);
-  if (app) QMetaObject::invokeMethod(app, std::move(f), Qt::QueuedConnection);
+  if (app) {
+    postCount++;
+    QMetaObject::invokeMethod(app, std::move(f), Qt::QueuedConnection);
+  }
 }
 
 std::vector<std::function<void()>> quitting;
@@ -2654,7 +2699,7 @@ void eui_focus(uint64_t id, int32_t on) {
 void eui_after(double ms, uint64_t token) {
   onMain([ms, token] {
     count();
-    preciseAfter(ms, [token] { emitEvent(0, EUI_TIMER, double(token), 0); });
+    preciseAfter(ms, [token] { timerCount++; emitEvent(0, EUI_TIMER, double(token), 0); });
   });
 }
 
@@ -2758,6 +2803,116 @@ size_t eui_frames_read(double *out, size_t cap) {
 
 uint64_t eui_calls() { return calls; }
 double eui_now() { return nowMs(); }
+
+// ---- the idle audit: what wakes the loop and what it draws, for a window that should be doing nothing ---------------
+
+namespace {
+// each kind of event the loop delivered since the last report, by what it was for: a paint by the node painted, a
+// timer by the class of what it fired for (an animation's clock, a field's caret, a single shot), a call posted from
+// another thread or an update request by its receiver's class; a paint with the pixels it covered
+struct Seen { uint64_t count = 0; double pixels = 0; };
+QHash<QString, Seen> seen;
+uint64_t seenTicks = 0, seenTimers = 0, seenEffects = 0, seenPosts = 0;
+QElapsedTimer seenSince;
+
+QString kindName(int kind) {
+  static const char *names[] = {"box", "text", "image", "field", "secret", "area", "video", "audio"};
+  return kind >= 0 && kind < 8 ? names[kind] : "node";
+}
+
+// a node as the report names it: its kind, number and size, its words or label, whether it moves or is drawn through an
+// effect, and the nearest labelled box it is in
+QString describe(uint64_t id) {
+  Node *n = node(id);
+  if (!n) return "#" + QString::number(id);
+  QString words = !n->label.isEmpty() ? n->label : n->text;
+  if (words.isEmpty() && !n->runs.empty()) words = n->runs.front().text;
+  QString d = kindName(n->kind) + " #" + QString::number(id) + " " + QString::number(n->widget->width()) + "x" +
+              QString::number(n->widget->height());
+  if (!words.isEmpty()) d += " \"" + words.left(32).replace('\n', ' ') + "\"";
+  if (n->motion) d += " (moving)";
+  if (n->widget->graphicsEffect()) d += " (effect)";
+  for (uint64_t p = n->parent; p;) {
+    Node *a = node(p);
+    if (!a) break;
+    if (!a->label.isEmpty()) {
+      d += " in \"" + a->label.left(32) + "\"";
+      break;
+    }
+    p = a->parent;
+  }
+  return d;
+}
+
+class Audit : public QObject {
+public:
+  bool eventFilter(QObject *o, QEvent *e) override {
+    const QEvent::Type t = e->type();
+    QString key;
+    double pixels = 0;
+    if (t == QEvent::Paint) {
+      uint64_t id = idOf(o);
+      key = "paint " + (id ? describe(id) : QString(o->metaObject()->className()));
+      QRect r = static_cast<QPaintEvent *>(e)->rect();
+      pixels = double(r.width()) * r.height();
+    } else if (t == QEvent::Timer) key = QString("timer ") + o->metaObject()->className();
+    else if (t == QEvent::MetaCall) key = QString("posted ") + o->metaObject()->className();
+    else if (t == QEvent::UpdateRequest) key = QString("update request ") + o->metaObject()->className();
+    else return false;
+    Seen &s = seen[key];
+    s.count++;
+    s.pixels += pixels;
+    return false;
+  }
+};
+Audit *audit = nullptr;
+}  // namespace
+
+void eui_audit(int32_t on) {
+  if (on && !audit) {
+    audit = new Audit;
+    app->installEventFilter(audit);
+    seen.clear();
+    seenTicks = tickCount, seenTimers = timerCount, seenEffects = effectCount, seenPosts = postCount;
+    seenSince.start();
+  } else if (!on && audit) {
+    app->removeEventFilter(audit);
+    delete audit;
+    audit = nullptr;
+  }
+}
+
+char *eui_audit_report() {
+  double secs = std::max(0.001, seenSince.isValid() ? seenSince.restart() / 1000.0 : 0.001);
+  if (!seenSince.isValid()) seenSince.start();
+  QStringList runningNow;
+  int running = 0, paused = 0;
+  for (uint64_t id : moving)
+    if (Node *n = node(id))
+      if (auto *g = qobject_cast<QAbstractAnimation *>(n->motion)) {
+        if (g->state() == QAbstractAnimation::Running) {
+          running++;
+          if (runningNow.size() < 6) runningNow << describe(id);
+        }
+        else paused++;
+      }
+  uint64_t posts = postCount;
+  QString out = QString("frames %1/s, timers %2/s, effects %3/s, posted %4/s; motions %5 running, %6 paused\n")
+    .arg((tickCount - seenTicks) / secs, 0, 'f', 1).arg((timerCount - seenTimers) / secs, 0, 'f', 1)
+    .arg((effectCount - seenEffects) / secs, 0, 'f', 1).arg((posts - seenPosts) / secs, 0, 'f', 1).arg(running).arg(paused);
+  for (const QString &m : runningNow) out += "moving " + m + "\n";
+  seenTicks = tickCount, seenTimers = timerCount, seenEffects = effectCount, seenPosts = posts;
+  QList<QPair<QString, Seen>> all;
+  for (auto i = seen.cbegin(); i != seen.cend(); ++i) all.append({i.key(), i.value()});
+  std::sort(all.begin(), all.end(), [](const auto &a, const auto &b) { return a.second.count > b.second.count; });
+  for (qsizetype i = 0; i < std::min<qsizetype>(all.size(), 16); i++) {
+    out += QString::number(all[i].second.count / secs, 'f', 1) + "/s " + all[i].first;
+    if (all[i].second.pixels > 0) out += " (" + QString::number(all[i].second.pixels / secs / 1e6, 'f', 2) + " Mpx/s)";
+    out += "\n";
+  }
+  seen.clear();
+  return strdup(out.toUtf8().constData());
+}
 
 int32_t eui_test_key(const char *name, int32_t pressed) {
   QString n = str(name);

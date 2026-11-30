@@ -117,8 +117,17 @@ object Host {
     pastedFiles.remove(node)
   }
 
+  /** How many nodes have handlers of each sort, and how many timers wait: what the idle audit watches for growth. */
+  def census: String = {
+    val waiting = timers.synchronized(timers.size)
+    "pointers " + pointers.size.toString + ", events " + heard.size.toString + ", numbered " + numbered.size.toString +
+      ", selections " + selections.size.toString + ", timers waiting " + waiting.toString + ", frame callbacks " +
+      frameWanted.size.toString
+  }
+
   /** `f` on the thread that draws after `ms`, from any thread. */
   def after(ms: Double, f: () => Unit): Unit = {
+    if (everyui.render.IdleAudit.on) everyui.render.IdleAudit.after(ms)
     val token = timers.synchronized {
       val t = nextToken
       nextToken += 1

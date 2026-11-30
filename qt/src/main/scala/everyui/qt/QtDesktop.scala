@@ -98,6 +98,7 @@ object QtDesktop {
 
     run()
     arg("walk").foreach(QtWalk.start)
+    everyui.render.IdleAudit.start()
     Abi.eui_run()
   }
 

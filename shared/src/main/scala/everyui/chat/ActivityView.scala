@@ -346,7 +346,7 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
   open.attach(on => place(on))
   place(open())
 
-  a.lead.attach(lead)
+  follow(a.lead, lead)
   a.lead() match {
     case ActivityLead.Person(_) | ActivityLead.Icon(_) => lead(a.lead())
     case _ => ()

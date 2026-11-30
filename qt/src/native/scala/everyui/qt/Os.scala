@@ -29,7 +29,21 @@ object Os {
   def made[T](name: String): Option[T] =
     Reflect.lookupInstantiatableClass(name).map(_.newInstance().asInstanceOf[T])
 
+  /** What the collector says of its heap: its size as far as it has grown (Immix tells no live size), the collections
+    * so far and the nanoseconds they took. */
+  def heap(): (Long, Long, Long) = {
+    import scala.scalanative.runtime.GC
+    (GC.getUsedHeapSize().toLong, GC.getStatsCollectionTotal().toLong, GC.getStatsCollectionDurationTotal().toLong)
+  }
+
+  /** The calling thread named `name` for the system (its first 15 bytes), so `top -H` and /proc tell it apart: Scala
+    * Native gives a thread no name of its own, every one the program's. */
+  def nameThread(name: String): Unit =
+    Zone.acquire { implicit z => Posix.pthread_setname_np(Posix.pthread_self(), toCString(name.take(15))) }
+
   @extern private object Posix {
+    def pthread_self(): CUnsignedLong = extern
+    def pthread_setname_np(thread: CUnsignedLong, name: CString): CInt = extern
     def open(path: CString, flags: CInt, mode: CInt): CInt = extern
     @blocking def flock(fd: CInt, operation: CInt): CInt = extern
     def close(fd: CInt): CInt = extern

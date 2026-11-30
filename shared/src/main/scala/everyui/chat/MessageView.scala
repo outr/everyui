@@ -177,7 +177,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     reacted.children().foldLeft(0.0)((w, c) => w + c.size.width() + 4.0))))
   reacted.size.width := reactedAcross()
   reacted.visible := reactionsShown()
-  m.reactions.attach(_ => pills())
+  follow(m.reactions, (_: Any) => pills())
   // (shown once the transcript shows them, made then)
   private val reacts: Val[Boolean] = own(Val(reacting))
   reacts.attach(_ => pills())
