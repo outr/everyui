@@ -24,11 +24,11 @@ object RokuChannel {
     IO.createDirectory(out)
     log(s"emitRoku: emitting a Roku channel into $out")
     val rc = sys.process.Process(
-      Seq("java", "-cp", compilerClasspath.map(_.getAbsolutePath).mkString(sep), "everyui.compiler.Main") ++
+      ToolJava.command(Seq("-cp", compilerClasspath.map(_.getAbsolutePath).mkString(sep), "everyui.compiler.Main") ++
         (if (allowGaps) Nil else Seq("--strict")) ++
         libraries.map(f => s"--library=${f.getAbsolutePath}") ++
         Seq(classes.getAbsolutePath, classpath.map(_.getAbsolutePath).mkString(sep), out.getAbsolutePath,
-          sourceRoot.getAbsolutePath, title)
+          sourceRoot.getAbsolutePath, title))
     ).!
     // -Deveryui.debugMotion=true: the channel tells its motions from its first launch (Main reads a .txt at its root as a
     // launch parameter, which a sideload's own launch cannot be given)

@@ -53,7 +53,7 @@ object AndroidApk {
             program: Seq[File], manifest: File, resources: File, assets: File, rules: Seq[File], work: File, apk: File,
             versionName: String, versionCode: Int, signing: Signing, desugar: Option[Desugar] = None,
             bundletool: Option[Seq[File]] = None, libraries: Seq[AndroidArchive] = Nil, profileRules: Seq[File] = Nil,
-            baselineProfile: Boolean = true): File = {
+            baselineProfile: Boolean = true, javaOptions: Seq[String] = ToolJava.options): File = {
     val tools = sdk / "build-tools" / buildTools
     val androidJar = sdk / "platforms" / platform / "android.jar"
     IO.delete(work)
@@ -131,12 +131,12 @@ object AndroidApk {
       if (patterns > 0) log(s"AndroidApk: $patterns baseline profile rules with wildcards (*) passed over")
       count > 0
     }
-    exec(Seq("java", "-cp", (tools / "lib" / "d8.jar").toString, "com.android.tools.r8.R8",
+    exec(ToolJava.command(Seq("-cp", (tools / "lib" / "d8.jar").toString, "com.android.tools.r8.R8",
       "--release", "--min-api", minSdk, "--lib", androidJar.toString) ++ desugarArgs ++
       AndroidArchive.rules(rules, libraries).flatMap(r => Seq("--pg-conf", r.toString)) ++
       (if (profiled) Seq("--art-profile", sourceRules.toString, renamedRules.toString) else Nil) ++
       Seq("--pg-map-output", (work / "mapping.txt").toString, "--pg-conf", diagnostics.toString, "--output", dex.toString) ++
-      inputs.map(_.toString))
+      inputs.map(_.toString), javaOptions))
     keepMapping(work / "mapping.txt", apk.getParentFile / "mappings", versionCode, log)
     desugar.foreach { d =>
       val lib = work / "dexlib"
@@ -145,9 +145,9 @@ object AndroidApk {
         log("AndroidApk: warning: no desugar_jdk_libs_configuration jar (Desugar.configuration): its conversions " +
           "(StreamApiFlips, TimeConversions, OptionalConversions) are not dexed, and a framework call handing one of " +
           "those types across fails with NoClassDefFoundError")
-      exec(Seq("java", "-cp", (tools / "lib" / "d8.jar").toString, "com.android.tools.r8.L8", "--release",
+      exec(ToolJava.command(Seq("-cp", (tools / "lib" / "d8.jar").toString, "com.android.tools.r8.L8", "--release",
         "--min-api", minSdk, "--lib", androidJar.toString, "--desugared-lib", d.config.toString,
-        "--output", lib.toString, d.library.toString) ++ d.configuration.map(_.toString).toList)
+        "--output", lib.toString, d.library.toString) ++ d.configuration.map(_.toString).toList, javaOptions))
       // after the program's own dex files, numbered on from them
       val next = (dex * "*.dex").get().size + 1
       (lib * "*.dex").get().sortBy(_.getName).zipWithIndex.foreach { case (f, i) =>
@@ -202,10 +202,10 @@ object AndroidApk {
           out.close()
         }
         IO.delete(apk)
-        exec(Seq("java", "-cp", tool.mkString(java.io.File.pathSeparator), "com.android.tools.build.bundletool.BundleToolMain") ++
+        exec(ToolJava.command(Seq("-cp", tool.mkString(java.io.File.pathSeparator), "com.android.tools.build.bundletool.BundleToolMain") ++
           Seq("build-bundle", "--modules=" + module, "--output=" + apk) ++
           // where Play takes a bundle's profile from, as the Gradle plugin puts it
-          (if (profiled) Seq(prof, profm).map(f => s"--metadata-file=com.android.tools.build.profiles/${f.getName}:$f") else Nil))
+          (if (profiled) Seq(prof, profm).map(f => s"--metadata-file=com.android.tools.build.profiles/${f.getName}:$f") else Nil), javaOptions))
         // a bundle is signed as a jar is, not as an APK: apksigner will not take one
         exec(Seq("jarsigner", "-keystore", signing.keystore.toString, "-storepass:env", "APK_KS_PASS",
           "-keypass:env", "APK_KEY_PASS", "-sigalg", "SHA256withRSA", "-digestalg", "SHA-256", apk.toString, signing.alias),

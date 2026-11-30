@@ -26,11 +26,11 @@ object AppleApp {
     IO.createDirectory(out)
     log(s"emitSwift: emitting Swift into $out")
     val rc = sys.process.Process(
-      Seq("java", "-cp", compilerClasspath.map(_.getAbsolutePath).mkString(sep), "everyui.compiler.Main", "--target=swift") ++
+      ToolJava.command(Seq("-cp", compilerClasspath.map(_.getAbsolutePath).mkString(sep), "everyui.compiler.Main", "--target=swift") ++
         (if (allowGaps) Nil else Seq("--strict")) ++
         libraries.map(f => s"--library=${f.getAbsolutePath}") ++
         Seq(classes.getAbsolutePath, classpath.map(_.getAbsolutePath).mkString(sep), out.getAbsolutePath,
-          sourceRoot.getAbsolutePath, "App")
+          sourceRoot.getAbsolutePath, "App"))
     ).!
     if (rc == 3)
       sys.error("emitSwift: the compiler could not translate everything (listed above); " +
