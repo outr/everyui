@@ -70,6 +70,31 @@ class RenderNode(val el: html.Element) {
   def setRotation(radians: Double): Unit = {
     rotation = radians
     transform()
+    if (radians != 0.0) cutExactly()
+  }
+
+  // what cuts inside it (`setClip`), where it is small (256 px at most) and turned, as a Ring's half ring cut to its half
+  // is: cut at the box's exact edges by `clip-path`, smoothly, rather than by `overflow`, which the browser snaps to whole
+  // pixels as it does not the turned content (an 11 px pie's half reached half a pixel past its middle, a sliver of it
+  // lit down the middle below the centre while the pie was lit less than half of the way), as the Qt layer cuts there
+  // (`cutAround`). Once, as it first turns; an engine without clip-path keeps the cut it had.
+  private var cutExact = false
+  private def cutExactly(): Unit = {
+    val (w, h) = (px(el.style.width), px(el.style.height))
+    if (!cutExact && w > 0.0 && h > 0.0 && w <= 256.0 && h <= 256.0 && WebFeatures.clipPath.nonEmpty) {
+      cutExact = true
+      val inside = el.querySelectorAll("*")
+      var i = 0
+      while (i < inside.length) {
+        inside(i) match {
+          case e: html.Element if e.style.overflow == "hidden" =>
+            e.style.overflow = ""
+            e.style.setProperty(WebFeatures.clipPath, "inset(0px)")
+          case _ => ()
+        }
+        i += 1
+      }
+    }
   }
 
   /** Drawn larger or smaller about its own centre, which is what the browser scales about by default. */

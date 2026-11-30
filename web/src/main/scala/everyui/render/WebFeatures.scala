@@ -44,6 +44,11 @@ object WebFeatures {
   /** The name the page knows `user-select` by: unprefixed from Chromium 54, `-webkit-` before it and in Safari. */
   lazy val userSelect: String = if (css("user-select", "none")) "user-select" else "-webkit-user-select"
 
+  /** The name the page knows `clip-path` by, with a box's inset: unprefixed from Chromium 55, `-webkit-` before it;
+    * "" where it has neither. */
+  lazy val clipPath: String =
+    if (css("clip-path", "inset(0px)")) "clip-path" else if (css("-webkit-clip-path", "inset(0px)")) "-webkit-clip-path" else ""
+
   /** Whether the engine has `overflow: clip` (Chromium 90): asked of `CSS.supports`, or where an engine has none, set
     * on an element and read back (`BoxClip.known`). */
   lazy val overflowClips: Boolean = {

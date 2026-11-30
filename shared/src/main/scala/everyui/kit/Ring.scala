@@ -40,16 +40,21 @@ class Ring(diameter: Double, stroke: Double, fraction: Val[Double], fill: () => 
     }
   }
 
-  /** One half of the box, seeing only what turns into it. */
+  /** One half of the box, seeing only what turns into it: the left half a pixel past the middle, over the right half's
+    * edge. Its half turns into view only once the right half is lit to the end, so what it shows past the middle is lit
+    * where it is drawn; and where the two halves meet a fraction of a pixel along, each cut on its own side, smoothly or
+    * to whole pixels, no seam of the track shows between them (a browser's 11 px pie lit 0.9, drawn 1.5 times larger,
+    * showed one down its middle, the column on the line lit by neither half). */
   private def window(left: Boolean, turning: Container): Container = {
     turning.position.left @= (if (left) 0.0 else -half)
+    val wide = if (left) half + Ring.overlap else half
     val seen = new Container {
-      size.width @= half
+      size.width @= wide
       size.height @= diameter
       position.left @= (if (left) 0.0 else half)
       children += turning
     }
-    seen.clipTo(half, diameter)
+    seen.clipTo(wide, diameter)
     seen
   }
 
@@ -65,4 +70,9 @@ class Ring(diameter: Double, stroke: Double, fraction: Val[Double], fill: () => 
   size.width @= diameter
   size.height @= diameter
   children ++= List(circle(track), window(left = false, first), window(left = true, second))
+}
+
+object Ring {
+  /** How far past the middle the left half sees (`window`). */
+  val overlap: Double = 1.0
 }
