@@ -287,6 +287,24 @@ void runFormats(const Node &n, QString &text, QList<QTextLayout::FormatRange> &f
   }
 }
 
+// where a browser puts the baseline of words in a line `lineHeight` tall (the app's pixels), as Chrome lays one out
+// (font_metrics.cc; checked against it at 1, 1.25, 1.75 and 2 screen pixels to the pixel, sizes 9 to 12): in the screen's
+// pixels, the face's ascent and descent each rounded to whole ones, a system face's descent rounded down taking a pixel
+// from its ascent on a screen of more than one pixel to the pixel (where Chrome places its letters at fractions of one),
+// and the line's leading split about them with the part above rounded down; at the app's own size, made larger by its
+// zoom as the web's root is. Face.baseline is the same line unrounded, which Qt drew a pixel off where it fell between two
+// (a count in a small pill below its middle at 2 to the pixel, where the browser had it on it)
+double webBaseline(const Node &n, const QTextLine &line, double lineHeight) {
+  double d = window ? window->devicePixelRatioF() : 1.0;
+  double ascent = line.ascent() / zoom * d, descent = line.descent() / zoom * d;
+  double a = std::round(ascent), below = std::round(descent);
+  if (n.family.isEmpty() && d > 1 && below < descent && a >= 1) {
+    a--;
+    below++;
+  }
+  return Z((a + std::floor((lineHeight * d - a - below) / 2)) / d);
+}
+
 // the words laid out at `width` (on their own lines where it is 0 or less); their size, each line placed
 QSizeF layOut(const Node &n, QTextLayout &layout, double width) {
   QString text = keepWhole(n.text);
@@ -310,9 +328,9 @@ QSizeF layOut(const Node &n, QTextLayout &layout, double width) {
     line.setLineWidth(width > 0 ? width : 1e6);
     double natural = n.runs.empty() ? fm.ascent() + fm.descent() : line.ascent() + line.descent();
     double lh = n.lineHeight > 0 ? Z(n.lineHeight) : natural;
-    // the baseline where the program puts it in the line (the face's own, as every backend places a line: Face), else
-    // the line's own height centred in it
-    line.setPosition(QPointF(0, n.baseline > 0 ? y + Z(n.baseline) - line.ascent() : y + (lh - natural) / 2));
+    // the baseline where the program puts it in the line (the face's own, as every backend places a line: Face), rounded
+    // as the browser rounds it (webBaseline); else the line's own height centred in it
+    line.setPosition(QPointF(0, n.baseline > 0 ? y + webBaseline(n, line, n.lineHeight) - line.ascent() : y + (lh - natural) / 2));
     y += lh;
     widest = std::max(widest, line.naturalTextWidth());
   }
@@ -491,7 +509,7 @@ class EuiText : public QWidget {
 public:
   using QWidget::QWidget;
   QTextLayout layout;
-  double laidAt = -2;
+  double laidAt = -2, laidRatio = 0;   // (its baseline rounded to the screen's pixels: webBaseline)
   bool stale = true;
 
   double inner(const Node &n) { return std::ceil(n.ownF.width()) - (n.textShadow.on ? Z(std::abs(n.textShadow.x) + 2 * n.textShadow.blur) : 0); }
@@ -507,9 +525,11 @@ public:
     Node *n = node(idOf(this));
     if (!n) return;
     double wrapAt = n->wrap ? inner(*n) : -1;
-    if (stale || laidAt != wrapAt) {
+    double ratio = devicePixelRatioF();
+    if (stale || laidAt != wrapAt || laidRatio != ratio) {
       layOut(*n, layout, wrapAt);
       laidAt = wrapAt;
+      laidRatio = ratio;
       stale = false;
     }
   }

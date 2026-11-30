@@ -1850,9 +1850,12 @@ progress; no spec reaches the desktop's own buses (QtLayerSpec points `Portal` a
 
 Positions are fractional, as the program gives them: each widget stands on the whole pixel at or before its place
 in the window (its parent's fraction carried down), and the painter draws the rest of it (`Node.ax`, `ownF`); a line's
-baseline is where the face puts it in the line (`EUI_BASELINE`), as every backend places a line. A line that does not
-wrap is the face's line tall, Open Sans's where no family is named, and words that wrap measure in whole pixels, as
-JavaFX's do. A box that does not clip grows its
+baseline is where the face puts it in the line (`EUI_BASELINE`), as every backend places a line, rounded to the screen's
+pixels as Chrome rounds it (`webBaseline`: the face's ascent and descent each to whole pixels, a system face's descent
+rounded down taking one from its ascent above one pixel to the pixel, the leading above rounded down), so a count in a
+small pill sits where the web draws it (PillsDemo, QtTextCentreSpec; it sat a screen pixel low at 2 to the pixel). A
+line that does not wrap is the face's line tall, Open Sans's where no family is named, and words that wrap measure in
+whole pixels, as JavaFX's do. A box that does not clip grows its
 widget to hold what of its children spills out of it (a QWidget cuts its children to itself), and the pointer goes
 through that grown part to what is under it. A turned or scaled node is found by the pointer where it is drawn: Qt
 finds widgets unturned, so while any node is turned the layer looks again through each one's transform (`drawnAt`).
