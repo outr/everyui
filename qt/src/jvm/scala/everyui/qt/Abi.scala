@@ -34,23 +34,38 @@ object Abi {
 
   /** `run` on a thread of its own that becomes Qt's: the window is made there and its loop runs there until the
     * window closes, every event coming back on it, while this one waits. Its stack is a large one (64 MB), as the JVM's
-    * first thread has by `-Xss`, so a deep chain of reactions is never short of room. */
+    * first thread has by `-Xss`, so a deep chain of reactions is never short of room.
+    *
+    * The JVM ending meanwhile (a SIGTERM, `System.exit` on another thread) first ends Qt's loop and waits for it, up to
+    * three seconds: it went on to run the libraries' own teardown (C's `exit`) while that thread was still painting, and
+    * Qt crashed in a painter's state (a SIGSEGV in QPainterState, about one launch in 25 sent a SIGTERM mid-motion). */
   def onGuiThread(run: () => Unit): Unit = {
     var failed: Throwable = null
     val t = new Thread(null, () => {
       try run() catch { case e: Throwable => failed = e }
     }, "everyui-qt", 64L * 1024L * 1024L)
+    val ending = new Thread(() => if (looping) {
+      Lib.eui_quit()
+      t.join(3000L)
+    }, "everyui-qt-end")
+    Runtime.getRuntime.addShutdownHook(ending)
     t.start()
     t.join()
+    try Runtime.getRuntime.removeShutdownHook(ending) catch { case _: IllegalStateException => () }   // (ending already)
     if (failed != null) throw failed
   }
+  // whether Qt's loop runs (`eui_run`), which the JVM ending waits out
+  @volatile private var looping = false
 
   def eui_init(app: String, width: Int, height: Int): Int = {
     Frame.gui = Thread.currentThread()
     Frame(f => Lib.eui_init(f.str(app), width, height, Lib.eui_event_fn(events)))
   }
   def eui_load_font(path: String): Int = Frame(f => Lib.eui_load_font(f.str(path)))
-  def eui_run(): Unit = Lib.eui_run()
+  def eui_run(): Unit = {
+    looping = true
+    try Lib.eui_run() finally looping = false
+  }
   def eui_quit(): Unit = Lib.eui_quit()
   def eui_share_gl(): Unit = Lib.eui_share_gl()
   def eui_window(width: Int, height: Int, shown: Int): Unit = Lib.eui_window(width, height, shown)
