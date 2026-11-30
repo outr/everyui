@@ -427,7 +427,8 @@ class RenderNode(val fx: Node) {
         gradient.map(g => new BackgroundFill(g, corners, null))).flatten
       p.setBackground(if (fills.isEmpty) null else new Background(fills*))
       p.setBorder(if (borderColor.isEmpty || borderWidth <= 0.0) null
-        else new Border(new BorderStroke(Color.web(borderColor), BorderStrokeStyle.SOLID, corners, new BorderWidths(borderWidth))))
+        else new Border(new BorderStroke(Color.web(borderColor), RenderNode.edgeStyle(radius, borderWidth), corners,
+          new BorderWidths(borderWidth))))
     case _ => ()
   }
 
@@ -1154,6 +1155,19 @@ class RenderNode(val fx: Node) {
 }
 
 object RenderNode {
+  /** How an edge is drawn round a box with corners of `radius`, `width` wide: solid; and, round corners at least half as
+    * wide as the edge, its line's joins round. JavaFX strokes an edge as a line along its middle, a rounded box's from
+    * the middle of its left side, and joins the line's ends there with a mitre: where a side is no longer than its
+    * corners make it (a circle's, a pill's ends) the side's piece of the line has no length, so no direction, and the
+    * mitre stood out square below the middle of the left side, as far as the edge is wide (a notch at the left of every
+    * pie a Ring draws, its edge as wide as its radius). A round join keeps within the edge wherever the line's own
+    * corners are round, as they are while the box's are at least half as wide as the edge; elsewhere its corners are
+    * square and a mitre draws them. */
+  def edgeStyle(radius: Double, width: Double): BorderStrokeStyle =
+    if (radius > 0.0 && radius >= width / 2.0) roundEdge else BorderStrokeStyle.SOLID
+  private lazy val roundEdge = new BorderStrokeStyle(javafx.scene.shape.StrokeType.INSIDE,
+    javafx.scene.shape.StrokeLineJoin.ROUND, javafx.scene.shape.StrokeLineCap.BUTT, 10.0, 0.0, null)
+
   /** An EveryUI colour as JavaFX paints with it. */
   def paintOf(c: everyui.Color): Color = Color.rgb(c.redInt, c.greenInt, c.blueInt, c.alpha)
 
