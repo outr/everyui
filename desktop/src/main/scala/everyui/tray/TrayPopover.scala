@@ -35,6 +35,8 @@ class TrayPopover {
     c.position.left @= 0.0
     c.position.top @= 0.0
     root.getChildren.add(c.node.fx)
+    // a window of its own: what moves in it runs
+    Component.showsWindow(c)
     val scene = new Scene(root, math.max(1.0, c.size.width()), math.max(1.0, c.size.height()),
       javafx.scene.paint.Color.web(everyui.theme.Theme.surface().toHex))
     val s = new Stage(StageStyle.UNDECORATED)

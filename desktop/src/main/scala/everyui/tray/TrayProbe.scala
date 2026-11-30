@@ -113,6 +113,7 @@ object TrayProbe {
       }
       val root = new javafx.scene.layout.Pane()
       root.getChildren.add(content.node.fx)
+      everyui.component.Component.showsWindow(content)
       val stage = new javafx.stage.Stage()
       stage.setTitle("Tray probe")
       stage.setScene(new javafx.scene.Scene(root, 360.0, 240.0, javafx.scene.paint.Color.web(Theme.surface().toHex)))

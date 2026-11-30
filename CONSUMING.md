@@ -297,6 +297,13 @@ The loop wakes by itself, on the platform's next frame (the same one on the web)
 Motion (`Component.motion`) is run by the platform and needs no frames of the app's. Timers (`Platform.after`,
 `Platform.later`) are not frames either.
 
+A motion runs only while its component is in a window (`Component.inWindow`: under `ui`, or a window of its own such as
+a tray's popover, `Component.showsWindow`). One set on a component in no window (a spinner in a row a list is still
+building, a view kept out of the window) asks nothing of the platform until it is put there, and starts then, however
+deep in what was put there it is; taken out with what it is in, it stops, and starts again as that comes back; moved from
+one container in the window to another, it goes on. With the debug events on (`--debug=events`), `motion started` and
+`motion stopped` are said as the platform is asked, so a list rebuilt out of sight says nothing.
+
 Change what is drawn only on the thread that draws. What a socket, an HTTP call or a pool hands back on a thread of
 its own goes there by `Platform.later` first. On Android a change made elsewhere once stopped the loop for good (its
 frame was asked of that thread's Choreographer, which threw), and every scroll and animation after it stood still;

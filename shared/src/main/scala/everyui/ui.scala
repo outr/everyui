@@ -9,6 +9,7 @@ import everyui.theme.{ScreenFit, UiScale}
   * layer's too (`Focus.listen`). The screen is measured in the app's own units, over the size it is drawn at
   * (`UiScale`): drawn larger, the app has a smaller screen to lay out in. */
 object ui extends Container(Nodes.root()) with TaskSupport {
+  windowRoot = true
   // the size it is drawn at (the size chosen, with the device's text size where it is followed, held to the room the
   // window leaves: `Platform.screenRoom`, never the width read back over the size it decides), and the screen over it
   private val screen = new ScreenFit(UiScale.room, () => UiScale(), () => Platform.screenRoom(),

@@ -28,7 +28,7 @@ class Component(val node: RenderNode) {
     cleanups = Nil
     undo.foreach(f => f())
     // what moves on its own stops: a Roku runs it on the node, which is not coming back
-    if (ownMotion) node.setMotion(Nil)
+    if (motionRuns) runMotion(false, Nil)
     // each property bound to something (`color := Theme.text()`) stops listening to it, so what it is bound to no
     // longer holds it; and the size, which a screen binds to its host's
     var i = ownedCount
@@ -206,17 +206,40 @@ class Component(val node: RenderNode) {
 
   /** Properties moving on their own, run by the platform (see everyui.motion.Track): setting them replaces what was
     * moving, and Nil stops it. What a motion taken away or replaced moved is drawn as the component has it again (its
-    * own `rotation`, `scale`, `opacity` and place), wherever in its cycle it stood, on every platform. */
+    * own `rotation`, `scale`, `opacity` and place), wherever in its cycle it stood, on every platform. The platform runs
+    * it only while the component is in a window (`Component.inWindow`): one set on a component not yet put there (a
+    * spinner in a row a list builds) starts as it is put there, and one taken out stops with it, to start again as it
+    * comes back. */
   lazy val motion: Prop[List[Track]] = own(new Prop[List[Track]](Nil, t => {
     ownMotion = t.nonEmpty
-    node.setMotionOwner(() => everyui.debug.Debug.owner(this))
-    if (everyui.debug.Debug.events) everyui.debug.DebugEvents.motion(this, t)
-    // none at Minimal (`everyui.perf.Quality`)
-    node.setMotion(if (Quality.moves) t else Nil)
+    if (ownMotion) Component.motionAbove(this)
+    runMotion(Component.inWindow(this), t)
   }))
   private var ownMotion = false
-  /** Whether it has a motion of its own running (`motion`): for what looks at it without making it. */
+  // whether the platform runs its motion now
+  private var motionRuns = false
+  /** Whether it, or something under it, has had a motion of its own: what a container walks as what it holds comes into
+    * a window or leaves it (`Component.showMotions`), and only that. */
+  private[everyui] var motionBelow = false
+  /** Whether it is the top of a window: the root (`everyui.ui`), a tray's popover. What is under one is in a window,
+    * and what is under none is detached. */
+  private[everyui] var windowRoot = false
+  /** Whether it has a motion of its own (`motion`): for what looks at it without making it. */
   private[everyui] def hasMotion: Boolean = ownMotion
+  // `tracks` run by the platform where it is in a window and things move at the quality level (none at Minimal:
+  // `everyui.perf.Quality`), else stopped there; nothing asked of the platform for a motion neither running nor to run
+  private def runMotion(shown: Boolean, tracks: List[Track]): Unit = {
+    val run = if (shown && Quality.moves) tracks else Nil
+    if (run.nonEmpty || motionRuns) {
+      if (run.nonEmpty) node.setMotionOwner(() => everyui.debug.Debug.owner(this))
+      if (everyui.debug.Debug.events) everyui.debug.DebugEvents.motion(this, run)
+      node.setMotion(run)
+      motionRuns = run.nonEmpty
+    }
+  }
+  /** Its motion run, or stopped, as it is now in a window or out of it (`shown`), where that changes what runs. */
+  private[everyui] def showMotion(shown: Boolean): Unit =
+    if (ownMotion && shown != motionRuns && (!shown || Quality.moves)) runMotion(shown, motion())
   // whether it has had a shadow or a blur, which a change of `Quality.level` draws again (`requality`)
   private var shadowed = false
   private var blurred = false
@@ -348,7 +371,7 @@ class Component(val node: RenderNode) {
   private[everyui] def requality(): Unit = {
     if (blurred) drawBlur()
     if (shadowed) drawShadow()
-    if (ownMotion) node.setMotion(if (Quality.moves) motion() else Nil)
+    if (ownMotion) runMotion(Component.inWindow(this), motion())
   }
   /** An edge `borderWidth` pixels wide in `borderColor`, drawn inside the box and following its corners, so a border
     * never changes a size. (A Roku Rectangle has no edge to draw.) */
@@ -838,6 +861,49 @@ object Component {
         pending = at.childComponents.toList ::: pending
       }
     }
+  }
+
+  /** Whether `c` is in a window: it, or a container it is in, the top of one (`windowRoot`). */
+  def inWindow(c: Component): Boolean = {
+    var at: Option[Component] = Some(c)
+    var found = false
+    while (!found && at.nonEmpty) {
+      found = at.get.windowRoot
+      at = at.get.parent()
+    }
+    found
+  }
+
+  /** `c` and each container it is in marked as having a motion under it (`motionBelow`), up to one marked already. */
+  private[everyui] def motionAbove(c: Component): Unit = {
+    var at: Option[Component] = Some(c)
+    while (at.nonEmpty && !at.get.motionBelow) {
+      at.get.motionBelow = true
+      at = at.get.parent()
+    }
+  }
+
+  /** Every motion under `root` (and its own) run where `shown` (`root` put in a window) and stopped where not (taken out
+    * of it), walking only what has had a motion under it; and the marks of what has none any more let go, the deepest
+    * first, so it is not walked again. Walked with a list rather than by recursion (a Roku's stack is small). */
+  def showMotions(root: Component, shown: Boolean): Unit = if (root.motionBelow) {
+    var order: List[Component] = Nil
+    var pending: List[Component] = List(root)
+    while (pending.nonEmpty) {
+      val c = pending.head
+      pending = pending.tail
+      order = c :: order
+      c.showMotion(shown)
+      c.childComponents.foreach(k => if (k.motionBelow) pending = k :: pending)
+    }
+    order.foreach(c => c.motionBelow = c.ownMotion || c.childComponents.exists(_.motionBelow))
+  }
+
+  /** `root` made the top of a window of its own that is not under `everyui.ui` (a tray's popover): what is in it is in
+    * a window, and every motion under it runs. */
+  def showsWindow(root: Component): Unit = {
+    root.windowRoot = true
+    showMotions(root, true)
   }
 
   /** `v` kept at its value and no longer listening to what it was bound to. */

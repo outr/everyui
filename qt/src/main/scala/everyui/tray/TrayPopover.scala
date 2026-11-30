@@ -29,6 +29,8 @@ class TrayPopover {
     c.position.left @= 0.0
     c.position.top @= 0.0
     box.append(c.node)
+    // a window of its own: what moves in it runs
+    Component.showsWindow(c)
     frame = Some(box)
     held = Some(c)
     if (!heard) {

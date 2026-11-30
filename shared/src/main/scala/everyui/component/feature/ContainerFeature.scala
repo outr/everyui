@@ -69,6 +69,8 @@ class ContainerFeature(val component: Component) extends Plain[Vector[Component]
           c.leaves(component, old.indexWhere(_ eq c))
           ContainerFeature.forget(component, c)
           c.parent @= None
+          // and what moves in it stops: it is in no window
+          Component.showMotions(c, false)
           // and how wide it was, for its return: out of every container it is drawn nowhere, so its words are not cut
           // or wrapped again for no box, and a kept view put back where it was finds them as it left them
           c.leftWidth = ContainerFeature.widthOf(component)
@@ -90,6 +92,12 @@ class ContainerFeature(val component: Component) extends Plain[Vector[Component]
         i += 1
       }
       component.childListChanged(added, removed)
+      // what moves in what came runs where this is in a window (`Component.motion`), and stops where it is not
+      if (added.exists(_.motionBelow)) {
+        Component.motionAbove(component)
+        val shown = Component.inWindow(component)
+        added.foreach(c => Component.showMotions(c, shown))
+      }
       // what was made before the quality level last changed is drawn as it now has it (`everyui.perf.Quality`)
       if (everyui.perf.Quality.changes > 0)
         added.foreach(c => if (c.drawnAt != everyui.perf.Quality.changes) Component.requality(c))
