@@ -2023,7 +2023,7 @@ build measured again on a machine shared with other work.)
   step in a row of the conversation panel drew the whole panel offscreen, 280 by 1,016 with its fourteen rows' words,
   62 times a second: 17.8 million pixels a second for three 12 px glyphs. Now an effect that only cuts, fades or tints
   draws again only the parts of its widget the window repaints (the painter's system clip, each rectangle of it apart
-  unless they are many or meet), so the panel draws again the squares under its three glyphs.
+  unless they meet), so the panel draws again the squares under its three glyphs.
 - **The mark itself drawn again each step.** A turned node is drawn through its effect too, offscreen and turned; its
   words were laid out and drawn again at every step. Now its effect keeps the picture it drew (`EuiEffect::kept`, for
   a node with a motion or a blur whose nodes are boxes, words and pictures, at most 64): kept while the program
@@ -2094,6 +2094,56 @@ while it turns and given back after.
 the demo its main thread ran no script, style or layout (0.1 % of a second a second in tasks), and painted nothing. What
 headless Chrome spends is its compositor's software drawing of each frame (about 120 a second there), as it would for
 any animation.
+
+### A workspace switch over a faded photo (2026-11-30)
+
+Voidcraft's Qt desktop at 2× (`--debug=perf,events`, switching workspaces) drew frames of 150 to 380 ms whose layout and
+measure took 1 to 10: a spinner row's change 199 ms, a paragraph's 228, a tooltip's 162, and a frame caused only by a
+container out of the window 150. The layer's own count said why: its effects drew 70 to 84 million pixels a second
+offscreen while the window repainted 0.3 to 10 million, the window-sized box holding the photo (`Backdrop`, faded to
+`Theme.surfaceOpacity`) 117 times a second. And 512 spinners were set moving out of any window in fifteen minutes, as
+Voidcraft rebuilt its rows. The causes, and what each is now:
+
+- **The box round every change, offscreen.** An effect drew again only the parts of its widget the window repaints, but
+  took the box round them all where they were more than eight: a dozen spinners about the window, each its own square,
+  made the photo's box and each rounded panel draw nearly all of themselves offscreen at every step. Each part is now
+  drawn apart however many there are; only two that meet are drawn as one (`dirtyIn`).
+- **The photo faded through an offscreen copy.** A box seen through with children was drawn offscreen and then faded,
+  though the photo's box draws nothing of its own and holds one picture. Such a box now lends its opacity to the one
+  thing it holds, which draws itself faded straight onto the window from its picture scaled once to the screen's pixels
+  (`lendsOpacity`; EuiImage's `scaled`, made again only as its size changes).
+- **Every rounded panel offscreen.** A rounded box that clips was drawn through its effect whatever it held, so a
+  panel's change, and a switch of its content, was drawn offscreen and again onto the window, and once more for each
+  rounded box in it. It now has an effect only while something it holds (a child's widget, what its effect draws round
+  it, its shadow, its focus ring) reaches past its rounded corners or its own box (`reachesCorners`, looked at again as
+  what it holds is placed, shown, shadowed or ringed); otherwise it is drawn as any widget is, its own rounded ground
+  being all that is round about it. A radius set after the clip now applies the effect too.
+- **Motions on what is in no window.** A motion was handed to the platform as it was set, wherever the component was.
+  It now runs only while the component is in a window (`Component.inWindow`), starts as what it is in is put in one,
+  and stops as that is taken out (`Component.showMotions`, walking only what has had a motion under it). On Qt a node
+  put in or taken out of the window rests or runs its motion once the loop comes round, not at each insert.
+- **Work charged to what changed nothing.** A frame that changed nothing in the window was charged the next paint of
+  whatever else moved (a spinner's step), and every call into the layer, a read or a change out of the window, made
+  each kept picture stale. Only a change to what is in a window moves `looks` on now, and a frame that made none is
+  closed at once with nothing drawn.
+
+QtPaintSpec is Voidcraft's window in the layer (a photo faded to 0.6 over 1,100 by 700, a rail of tiles with discs, a
+rounded list of conversations, a rounded main panel with a tab bar, a transcript of paragraphs in rounded bubbles and a
+working row, a tooltip with a shadow, ten glyphs turning), read from the layer's count of what it painted and drew
+offscreen, never the clock. Before the fixes:
+ten glyphs turning drew 19.4 million pixels a second offscreen for a window repainting 138,000 (the box round them
+all, at every step), and a switch of the main panel's content 1.36 million offscreen for 504,000 painted. After them:
+26,000 a second (the discs under the rail's glyphs, which reach past their corners), and none. On a machine shared with
+other work, the same build measured back to back: at 1×, painting for the glyphs 78 ms a second before and 23 after, a
+switch 9.9 ms before and 5.9 after; at 2×, 146 and 42 ms a second, and 22.8 and 17.5 ms a switch, what is left the
+words and the photo drawn once at four times the pixels. Its specs: a change over the photo draws nothing offscreen
+and scales no picture; a word's change deep in rounded boxes paints its own square and draws nothing offscreen; the
+glyphs draw offscreen and paint under a small square each a step; a switch draws offscreen at most the rounded boxes'
+corners; what the screen shows is what a whole repaint draws at the app's size and 1.25 and 2 times it; a rounded box
+draws what it holds as a square box draws it, but round its corners; and a spinner in no window sets nothing moving and
+paints nothing until it is put in the window, and stops as it is taken out. MotionWindowSpec (JavaFX) holds the
+motion's rule as the platform is asked: nothing started in no window, once as it is put there however deep, stopped
+and started again with what it is in, nothing again on a move within the window. QtSpinSpec holds as it was.
 
 ## The Qt backend on the JVM: the same Scala, the layer over FFM (2026-11-29)
 

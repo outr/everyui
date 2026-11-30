@@ -105,6 +105,7 @@ QByteArray svgOf(const QString &name) {
 
 bool frameAsked = false, painted = false, deferredTick = false;
 void motionsLater();   // (motion: its own section)
+void relook(uint64_t id);   // (an effect or not: applyEffect's section)
 QObject *tickFilter();   // (the frame clock's, Ticks)
 bool leaving = false;   // the window closing as the program asked, which is not asked again
 QSet<uint64_t> turned;   // the nodes drawn turned or scaled (applyEffect): the pointer finds what is drawn (`drawnAt`)
@@ -114,11 +115,25 @@ std::vector<Frame> frames;
 bool recording = false;
 std::optional<Frame> pendingFrame;
 
-// what is drawn may have changed: every call of the program's that changes the tree, and every event it hears (which may
-// change what the layer draws of its own, a selection lit, a hover), moves it on. A drawing kept of a node (EuiEffect's)
-// is good only while it stands still; a motion's own steps do not move it (stepMotion)
+// what is drawn may have changed: every call of the program's that changes what is in the window, and every event it hears
+// (which may change what the layer draws of its own, a selection lit, a hover), moves it on. A drawing kept of a node
+// (EuiEffect's) is good only while it stands still; a motion's own steps do not move it (stepMotion), nor does what is
+// read, nor a change to what is in no window: rows built for a list out of sight (Voidcraft's, all the time) drew a
+// still blurred backdrop again each time, and a frame that changed nothing in the window waited on a paint of others
 uint64_t looks = 0;
-inline void count() { calls++; looks++; }
+// whether a node is in a window: under the root, or a popup's box (eui_popup), or one of those itself
+bool inWindow(uint64_t id) {
+  for (Node *n = node(id); n; n = node(n->parent))
+    if (n->popup || (root && n == node(root))) return true;
+  return false;
+}
+// a call of the program's, and one that changes `id` (0: the window), moving `looks` on where that is in a window
+inline void count(uint64_t id) {
+  calls++;
+  if (id == 0 || inWindow(id)) looks++;
+}
+// a call of the program's that changes nothing drawn: a read, a node made (in no window yet), a timer
+inline void asked() { calls++; }
 // the size the app is drawn at (eui_set_f64(0, EUI_SCALE)): every length the program gives is drawn that many times over,
 // and every one it reads back is in its own units again
 double zoom = 1;
@@ -442,6 +457,8 @@ double effectPixels = 0;
 double effectMs = 0;
 // what the window repainted (its root's paints' regions), less the pictures taken of it (eui_screenshot)
 double windowPixels = 0;
+// the pictures scaled to their size on the screen since the last report (EuiImage: once, until their size changes)
+uint64_t picturesScaled = 0;
 bool grabbing = false;
 int effectDepth = 0;
 
@@ -454,8 +471,10 @@ bool keepable(const Node &n, int &budget) {
   return true;
 }
 // the parts of a widget its painter is asked to draw (the dirty region the window repaints, in the widget's own
-// coordinates, each to the whole pixels round it), each apart, or as one where they are many or the pixels round two
-// meet (what is seen through it would be drawn there twice): all of it where the painter says nothing of one
+// coordinates, each to the whole pixels round it), each apart, two whose pixels meet (what is seen through them would be
+// drawn there twice) as the box round both: all of it where the painter says nothing of one. Each apart however many
+// there are and however far apart: as the box round them all, a dozen spinners about a window drew a backdrop and the
+// panels over it again offscreen nearly whole at each step (Voidcraft, 2026-11-30)
 std::vector<QRect> dirtyIn(QPainter *p, QWidget *w) {
   QPaintEngine *e = p->paintEngine();
   QRegion clip = e ? e->systemClip() : QRegion();
@@ -463,19 +482,18 @@ std::vector<QRect> dirtyIn(QPainter *p, QWidget *w) {
   QTransform back = p->deviceTransform().inverted(&invertible);
   if (clip.isEmpty() || !invertible) return {w->rect()};
   std::vector<QRect> parts;
-  auto add = [&](const QRect &r) {
-    QRect part = back.mapRect(QRectF(r)).toAlignedRect() & w->rect();
-    if (!part.isEmpty()) parts.push_back(part);
-  };
-  if (clip.rectCount() > 8) add(clip.boundingRect());
-  else for (const QRect &r : clip) add(r);
-  for (size_t i = 0; i < parts.size(); i++)
-    for (size_t j = i + 1; j < parts.size(); j++)
-      if (parts[i].intersects(parts[j])) {
-        parts = {};
-        add(clip.boundingRect());
-        return parts;
-      }
+  for (const QRect &r : clip)
+    if (QRect part = back.mapRect(QRectF(r)).toAlignedRect() & w->rect(); !part.isEmpty()) parts.push_back(part);
+  for (bool met = true; met;) {
+    met = false;
+    for (size_t i = 0; i < parts.size() && !met; i++)
+      for (size_t j = i + 1; j < parts.size() && !met; j++)
+        if (parts[i].intersects(parts[j])) {
+          parts[i] |= parts[j];
+          parts.erase(parts.begin() + j);
+          met = true;
+        }
+  }
   return parts;
 }
 
@@ -510,6 +528,8 @@ QPixmap treated(const Node &n, QPixmap px, QPointF at = QPointF()) {
   if (n.blur > 0) blurImage(img, int(std::round(Z(n.blur) / 2 * img.devicePixelRatio())));
   return QPixmap::fromImage(img);
 }
+
+bool turnsOnItsOwn(const Node &n);   // (motion: its own section)
 
 class EuiEffect : public QGraphicsEffect {
 public:
@@ -594,6 +614,7 @@ protected:
 
 private:
   QPoint keptOrigin;   // where the kept picture is drawn (on the screen's pixels: onGrid)
+
 
   // where a picture of the widget's `part` (its own whole pixels) is drawn: from a whole pixel of the widget's at or
   // before the part's corner that is on a whole pixel of the screen's too (`at`), as far as the part reaches (`device`,
@@ -737,8 +758,14 @@ void paintShadow(QPainter &p, Node &c, const QRectF &at) {
   p.drawImage(QPointF(at.x() - pad + Z(s.x), at.y() - pad + Z(s.y)), c.shadowImage);
 }
 
-// the opacity a node paints itself with: none of its own where an effect already applies it
-double paintOpacity(const Node &n) { return n.widget->graphicsEffect() ? 1.0 : opacityOf(n); }
+bool lendsOpacity(const Node &n);   // (an effect or not: applyEffect's section)
+// the opacity a node paints itself with: none of its own where an effect already applies it, and that of the box it is
+// in where that box lends it its own (lendsOpacity)
+double paintOpacity(const Node &n) {
+  double o = n.widget->graphicsEffect() ? 1.0 : opacityOf(n);
+  if (Node *p = node(n.parent); p && opacityOf(*p) < 1 && !p->widget->graphicsEffect() && lendsOpacity(*p)) o *= opacityOf(*p);
+  return o;
+}
 
 class EuiBox : public QWidget {
 public:
@@ -937,6 +964,7 @@ protected:
     if (!n || (n->pixmap.isNull() && n->svg.isEmpty())) return;
     QSize want = (n->ownF.size() * devicePixelRatioF()).toSize();   // its own box, its fraction drawn too
     if (scaled.size() != want) {   // drawn at its size once: an SVG from its document, sharp; a raster smoothly scaled
+      picturesScaled++;
       if (!n->svg.isEmpty()) {
         QImage img(want, QImage::Format_ARGB32_Premultiplied);
         img.fill(Qt::transparent);
@@ -1016,8 +1044,14 @@ void tick() {
     pendingFrame.reset();
   }
   tickCount++;
+  const uint64_t was = looks;
   emitEvent(0, EUI_FRAME, start, 0);
-  pendingFrame = Frame{start, nowMs() - start, 0, nowMs()};
+  const double end = nowMs();
+  // closed by the paint it causes; one that changed nothing in the window causes none, and is not charged with the next
+  // paint of what else moves (a spinner's step): a frame that changed only rows out of sight took a motion's paint for
+  // its own
+  if (looks != was) pendingFrame = Frame{start, end - start, 0, end};
+  else if (recording) frames.push_back(Frame{start, end - start, 0, end});
 }
 
 // where the frame clock ticks on Wayland: the window's own update requests, paced by the compositor's frame callbacks
@@ -1105,6 +1139,9 @@ void place(uint64_t id) {
     if (p && n->parent != root && p->kind == EUI_BOX && !p->clip && (!QRect(0, 0, p->own.width(), p->own.height()).contains(spilled(*n)) || p->sx || p->sy || p->widget->size() != p->own.size()))
       place(n->parent);
   }
+  // a rounded box that clips cuts what it holds only while something reaches past its corners (reachesCorners)
+  relook(id);
+  relook(n->parent);
   if (moved || shifted)   // its children's places follow from its own
     for (uint64_t cid : n->children) place(cid);
 }
@@ -1176,16 +1213,72 @@ void cutAround(uint64_t id) {
   cutInside(id);
 }
 
-// Opacity is the painter's where the node draws alone (a leaf: no offscreen copy); a box with children, a field, or
-// anything turned, scaled, blurred, darkened, tinted or faded is drawn through its EuiEffect, offscreen first. One whose
-// motion turns or scales it keeps its effect the whole cycle, through the turn's zero too.
-bool turnsOnItsOwn(const Node &n);
+// Opacity is the painter's where the node draws alone (a leaf: no offscreen copy), or lends it to the one thing it holds
+// (lendsOpacity); any other box with children, a rounded box that clips what reaches past its corners (reachesCorners),
+// a field, or anything turned, scaled, blurred, darkened, tinted or faded is drawn through its EuiEffect, offscreen first. One whose motion turns or scales it keeps its effect the whole cycle,
+// through the turn's zero too.
+// whether what a box holds is drawn past its rounded corners, or past its own box where that is a fraction of a pixel
+// inside its widget: a child's widget (all it draws, what spills from it with it) or what its effect draws round it, and
+// its shadow and focus ring, which the box draws. A box that cuts what it holds to its corners cuts nothing where
+// nothing does, and is drawn with no effect, straight onto the window, as any other: a rounded panel was drawn offscreen
+// and then onto the window every time anything in it changed, all of it whenever the window was drawn whole, and again
+// for each rounded box in it (Voidcraft's panels and its transcript's bubbles)
+bool reachesCorners(const Node &n) {
+  const QRectF &o = n.ownF;
+  const double c = std::min({Z(n.radius), o.width() / 2, o.height() / 2});
+  const QRectF bounds(n.widget->rect());
+  // whether pixels at `r` are past its own box, or past one of its rounded corners: the point of `r` nearest that corner
+  // outside the circle that rounds it, by more than the half pixel its smoothed edge takes
+  auto past = [&](QRectF r) {
+    r &= bounds;
+    if (r.isEmpty()) return false;
+    if (!o.contains(r)) return true;
+    if (c <= 0) return false;
+    const QPointF near[] = {r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()};
+    const QPointF centre[] = {{o.left() + c, o.top() + c}, {o.right() - c, o.top() + c},
+                              {o.left() + c, o.bottom() - c}, {o.right() - c, o.bottom() - c}};
+    for (int i = 0; i < 4; i++) {
+      const QPointF d = near[i] - centre[i];
+      if ((i % 2 ? d.x() > 0 : d.x() < 0) && (i < 2 ? d.y() < 0 : d.y() > 0) && std::hypot(d.x(), d.y()) > c - 0.5)
+        return true;
+    }
+    return false;
+  };
+  for (uint64_t id : n.children) {
+    const Node *k = node(id);
+    if (!k || !shown(*k)) continue;
+    QRectF at(k->widget->rect());
+    if (QGraphicsEffect *e = k->widget->graphicsEffect()) at = e->boundingRectFor(at);
+    if (past(at.translated(k->widget->pos()))) return true;
+    const QRectF own(QPointF(k->widget->pos()) + k->ownF.topLeft(), k->ownF.size());
+    if (k->shadow.on) {
+      const double pad = std::ceil(Z(k->shadow.blur) * 2);
+      if (past(own.adjusted(-pad, -pad, pad, pad).translated(Z(k->shadow.x), Z(k->shadow.y)))) return true;
+    }
+    if (k->ring.isValid()) {
+      const double w = (k->ringWidth < 0 ? 2.0 : k->ringWidth) + (k->ringOffset < 0 ? 1.5 : k->ringOffset);
+      if (past(own.adjusted(-w, -w, w, w))) return true;
+    }
+  }
+  return false;
+}
+bool leafNode(const Node &n) { return n.kind == EUI_TEXT || n.kind == EUI_IMAGE || (n.kind == EUI_BOX && n.children.empty()); }
 bool wantsEffect(const Node &n) {
-  const bool leaf = n.kind == EUI_TEXT || n.kind == EUI_IMAGE || (n.kind == EUI_BOX && n.children.empty());
   const double o = opacityOf(n);
   return n.blur > 0 || n.darken > 0 || n.tint.isValid() || n.multiply.isValid() || n.fadeAcross || rotationOf(n) != 0 ||
-         scaleOf(n) != QPointF(1, 1) || turnsOnItsOwn(n) || (o > 0 && o < 1 && !leaf) ||
-         (n.clip && (n.radius > 0 || n.cutsExactly) && !n.children.empty());
+         scaleOf(n) != QPointF(1, 1) || turnsOnItsOwn(n) || (o > 0 && o < 1 && !leafNode(n) && !lendsOpacity(n)) ||
+         (n.clip && !n.children.empty() && (n.cutsExactly || (n.radius > 0 && reachesCorners(n))));
+}
+// whether a box seen through can have what it holds drawn with its opacity, straight onto the window, rather than drawn
+// offscreen and then faded: it draws nothing of its own and holds one thing that draws alone, so nothing of it is drawn
+// over another part of it. A backdrop's picture faded over the window's ground (Voidcraft's, the whole window) was drawn
+// offscreen and faded again under every change over it
+bool lendsOpacity(const Node &n) {
+  if (n.kind != EUI_BOX || n.children.size() != 1 || n.gradient.kind || (n.background.isValid() && n.background.alpha() > 0) ||
+      (n.borderWidth > 0 && n.borderColor.isValid()) || static_cast<EuiBox *>(n.widget)->drawing)
+    return false;
+  const Node *c = node(n.children[0]);
+  return c && leafNode(*c) && !c->shadow.on && !c->ring.isValid() && !wantsEffect(*c);
 }
 void applyEffect(uint64_t id) {
   Node *n = node(id);
@@ -1202,6 +1295,15 @@ void applyEffect(uint64_t id) {
   }
   applyVisible(id);
   n->widget->update();
+  relook(n->parent);   // what it is in may lend it its opacity now, or no longer can, or be reached past its corners
+}
+// a box seen through, or one rounded that cuts what it holds, drawn through its effect or not as what it draws and holds
+// now has it (lendsOpacity, reachesCorners)
+void relook(uint64_t id) {
+  Node *n = node(id);
+  if (n && n->kind == EUI_BOX && (opacityOf(*n) < 1 || (n->clip && n->radius > 0)) &&
+      wantsEffect(*n) != (n->widget->graphicsEffect() != nullptr))
+    applyEffect(id);
 }
 
 // ---- motion: tracks a node runs on its own, again and again (eui_motion), run only while it is seen --------------
@@ -2626,7 +2728,7 @@ int32_t eui_spawn(const char *command) {
 }
 
 uint64_t eui_node_new(int32_t kind) {
-  count();
+  asked();
   Node *n = new Node;
   n->kind = kind;
   uint64_t id = nodes.size() + 1;
@@ -2670,7 +2772,7 @@ uint64_t eui_node_new(int32_t kind) {
 }
 
 void eui_set_root(uint64_t id) {
-  count();
+  count(0);
   root = id;
   if (Node *n = node(id)) {
     n->widget->setParent(window);
@@ -2680,7 +2782,7 @@ void eui_set_root(uint64_t id) {
 }
 
 void eui_remove(uint64_t child) {
-  count();
+  count(child);
   Node *c = node(child);
   if (!c || !c->parent) return;
   if (Node *p = node(c->parent)) {
@@ -2692,11 +2794,12 @@ void eui_remove(uint64_t child) {
   c->parent = 0;
   c->widget->setParent(limbo);
   if (Node *p = node(was); p && was != root && p->kind == EUI_BOX && !p->clip) place(was);
-  refreshMotions();
+  relook(was);
+  motionsLater();
 }
 
 void eui_insert(uint64_t parent, uint64_t child, int32_t index) {
-  count();
+  count(parent);
   eui_remove(child);
   Node *p = node(parent), *c = node(child);
   if (!p || !c) return;
@@ -2709,8 +2812,9 @@ void eui_insert(uint64_t parent, uint64_t child, int32_t index) {
   if (rotationOf(*c) != 0) cutAround(child);
   place(child);
   applyVisible(child);
-  refreshMotions();
+  motionsLater();
   if (p->children.size() == 1) applyEffect(parent);   // no longer a leaf
+  else relook(parent);
 }
 
 void eui_append(uint64_t parent, uint64_t child) { eui_insert(parent, child, -1); }
@@ -2739,7 +2843,7 @@ void eui_node_free(uint64_t id) {
 }
 
 void eui_set_f64(uint64_t id, int32_t prop, double v) {
-  count();
+  count(id);
   if (id == 0 && prop == EUI_SCALE) {   // the size the app is drawn at: every node placed, sized and its words laid out again
     zoom = v > 0 ? v : 1;
     for (size_t i = 1; i <= nodes.size(); i++)
@@ -2763,8 +2867,13 @@ void eui_set_f64(uint64_t id, int32_t prop, double v) {
     case EUI_OPACITY: if (n->opacity != v) { n->opacity = v; applyEffect(id); } break;
     case EUI_BLUR: if (n->blur != v) { n->blur = v; applyEffect(id); } break;
     case EUI_DARKEN: if (n->darken != v) { n->darken = v; applyEffect(id); } break;
-    case EUI_RADIUS: n->radius = v; n->shadowImage = QImage(); n->widget->update(); break;
-    case EUI_BORDER_WIDTH: n->borderWidth = v; n->widget->update(); break;
+    case EUI_RADIUS:
+      n->radius = v;
+      n->shadowImage = QImage();
+      if (n->clip) applyEffect(id);   // what it holds cut to its corners, or no longer
+      else n->widget->update();
+      break;
+    case EUI_BORDER_WIDTH: n->borderWidth = v; n->widget->update(); relook(id); break;
     case EUI_WRAP_LIMIT: n->wrapLimit = v; place(id); break;
     case EUI_FONT_SIZE: if (n->size != v) { n->size = v; restyle(id); } break;
     case EUI_LINE_HEIGHT: if (n->lineHeight != v) { n->lineHeight = v; restyle(id); } break;
@@ -2775,11 +2884,11 @@ void eui_set_f64(uint64_t id, int32_t prop, double v) {
 }
 
 void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
-  count();
+  count(id);
   Node *n = node(id);
   if (!n || (media && media->setI32(*n, prop, v))) return;
   switch (prop) {
-    case EUI_VISIBLE: n->visible = v != 0; applyVisible(id); refreshMotions(); break;
+    case EUI_VISIBLE: n->visible = v != 0; applyVisible(id); relook(n->parent); refreshMotions(); break;
     case EUI_CLIP:
       n->clip = v != 0;
       if (n->clip)   // cut at its exact edges where something small it holds is turned already (cutAround)
@@ -2835,7 +2944,7 @@ void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
 }
 
 void eui_set_str(uint64_t id, int32_t prop, const char *s) {
-  count();
+  count(id);
   QString text = str(s);
   if (prop == EUI_TITLE) {
     window->setWindowTitle(text);
@@ -2870,14 +2979,15 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
       break;
     case EUI_COLOR: n->color = parseColor(text); restyle(id); break;
     case EUI_FONT_FAMILY: if (n->family != text) { n->family = text; restyle(id); } break;
-    case EUI_BACKGROUND: n->background = parseColor(text); n->widget->update(); break;
-    case EUI_GRADIENT: n->gradient = parsePaint(text); n->widget->update(); break;
+    case EUI_BACKGROUND: n->background = parseColor(text); n->widget->update(); relook(id); break;
+    case EUI_GRADIENT: n->gradient = parsePaint(text); n->widget->update(); relook(id); break;
     case EUI_TEXT_GRADIENT: n->textGradient = parsePaint(text); n->widget->update(); break;
-    case EUI_BORDER_COLOR: n->borderColor = parseColor(text); n->widget->update(); break;
+    case EUI_BORDER_COLOR: n->borderColor = parseColor(text); n->widget->update(); relook(id); break;
     case EUI_SHADOW:
       n->shadow = parseShadow(text);
       n->shadowImage = QImage();
       if (Node *p = node(n->parent)) p->widget->update();
+      relook(n->parent);
       break;
     case EUI_TEXT_SHADOW: n->textShadow = parseShadow(text); restyle(id); break;
     case EUI_TEXT_OUTLINE: {   // "width #hex"
@@ -2894,6 +3004,7 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
       n->ringOffset = p.size() > 3 ? p[3].toDouble() : -1;
       n->ringRadius = p.size() > 1 ? p[1].toDouble() : 0;
       if (Node *parent = node(n->parent)) parent->widget->update();
+      relook(n->parent);
       break;
     }
     case EUI_TINT: n->tint = parseColor(text); applyEffect(id); break;
@@ -2913,6 +3024,7 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
         delete b->drawing;
         b->drawing = text.isEmpty() ? nullptr : new QSvgRenderer(text.toUtf8());
         b->update();
+        relook(id);
       }
       break;
     case EUI_IMAGE_P:
@@ -2985,12 +3097,12 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
 
 // the tracks a node runs on its own ("" none): see startMotion
 void eui_motion(uint64_t id, const char *tracks) {
-  count();
+  count(id);
   startMotion(id, str(tracks));
 }
 
 void eui_runs_clear(uint64_t id) {
-  count();
+  count(id);
   if (Node *n = node(id)) {
     n->runs.clear();
     n->text.clear();
@@ -3000,7 +3112,7 @@ void eui_runs_clear(uint64_t id) {
 
 void eui_run_add(uint64_t id, const char *text, const char *family, int32_t weight, double size, int32_t flags,
                  const char *color, const char *background, double letterSpacing, const char *href, const char *image) {
-  count();
+  count(id);
   Node *n = node(id);
   if (!n) return;
   Run r;
@@ -3020,7 +3132,7 @@ void eui_run_add(uint64_t id, const char *text, const char *family, int32_t weig
 }
 
 double eui_get_f64(uint64_t id, int32_t prop) {
-  count();
+  asked();
   if (id == 0) {
     QScreen *s = window->screen();
     if (prop == EUI_SCALE) return window->devicePixelRatioF();
@@ -3045,7 +3157,7 @@ double eui_get_f64(uint64_t id, int32_t prop) {
 }
 
 int32_t eui_get_i32(uint64_t id, int32_t prop) {
-  count();
+  asked();
   if (id == 0 && prop == EUI_SELECTED) {   // whether the field with the focus has words of its own chosen
     QWidget *f = QApplication::focusWidget() ? QApplication::focusWidget() : window->focusWidget();
     int s, e, c;
@@ -3073,7 +3185,7 @@ int32_t eui_get_i32(uint64_t id, int32_t prop) {
 }
 
 char *eui_get_str(uint64_t id, int32_t prop) {
-  count();
+  asked();
   QString s;
   if (id == 0 && prop == EUI_TOOLKIT) s = "Qt " + QString(qVersion());
   else if (id == 0 && prop == EUI_LANGUAGE) s = QLocale::system().bcp47Name();
@@ -3102,7 +3214,7 @@ char *eui_get_str(uint64_t id, int32_t prop) {
 void eui_free_str(char *s) { free(s); }
 
 void eui_select(uint64_t id, int32_t start, int32_t end) {
-  count();
+  count(id);
   Node *n = node(id);
   if (!n) return;
   if (auto *e = qobject_cast<QLineEdit *>(n->widget)) {
@@ -3118,7 +3230,7 @@ void eui_select(uint64_t id, int32_t start, int32_t end) {
 }
 
 void eui_measure_text(uint64_t id, double wrap, double *out_w, double *out_h) {
-  count();
+  asked();
   Node *n = node(id);
   QSizeF s = n && n->kind == EUI_TEXT ? measure(*n, wrap > 0 ? Z(wrap) : wrap) / zoom : QSizeF(0, 0);
   *out_w = s.width();
@@ -3139,7 +3251,7 @@ int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length) {
 }
 
 int32_t eui_image_size(const char *name, double *out_w, double *out_h) {
-  count();
+  asked();
   QSize s;
   QByteArray svg = svgOf(str(name));
   if (!svg.isEmpty()) s = QSvgRenderer(svg).defaultSize();
@@ -3151,7 +3263,7 @@ int32_t eui_image_size(const char *name, double *out_w, double *out_h) {
 }
 
 void eui_listen(uint64_t id, int32_t event) {
-  count();
+  asked();
   if (Node *n = node(id)) {
     n->listens |= uint64_t(1) << event;
     if (event == EUI_DROP) n->widget->setAcceptDrops(true);
@@ -3159,20 +3271,20 @@ void eui_listen(uint64_t id, int32_t event) {
 }
 
 void eui_focus(uint64_t id, int32_t on) {
-  count();
+  count(id);
   Node *n = node(on ? id : root);
   if (n) n->widget->setFocus(Qt::OtherFocusReason);
 }
 
 void eui_after(double ms, uint64_t token) {
   onMain([ms, token] {
-    count();
+    asked();
     preciseAfter(ms, [token] { timerCount++; emitEvent(0, EUI_TIMER, double(token), 0); });
   });
 }
 
 void eui_next_frame() {
-  count();
+  asked();
   if (frameAsked) return;
   frameAsked = true;
   askTick();
@@ -3380,6 +3492,7 @@ void eui_audit(int32_t on) {
     seenTicks = tickCount, seenTimers = timerCount, seenEffects = effectCount, seenPosts = postCount, seenSteps = motionSteps;
     seenMotionTicks = motionTicks;
     effectPixels = windowPixels = paintMs = stepMs = effectMs = 0;
+    picturesScaled = 0;
     seenSince.start();
   } else if (!on && audit) {
     app->removeEventFilter(audit);
@@ -3404,7 +3517,8 @@ char *eui_audit_report() {
       }
   uint64_t posts = postCount;
   QString out = QString("frames %1/s, timers %2/s, effects %3/s drawing %4 px/s in %12 ms/s, steps %5/s on %13 ticks/s every %14 ms, posted %6/s; window painted %7 px/s; "
-                        "motions %8 running, %9 paused; painting took %10 ms/s, stepping %11 ms/s\n")
+                        "motions %8 running, %9 paused; painting took %10 ms/s, stepping %11 ms/s; in all %15 px painted, %16 px "
+                        "drawn offscreen, %17 pictures scaled, %18 ms painting\n")
     .arg((tickCount - seenTicks) / secs, 0, 'f', 1).arg((timerCount - seenTimers) / secs, 0, 'f', 1)
     .arg((effectCount - seenEffects) / secs, 0, 'f', 1).arg(effectPixels / secs, 0, 'f', 0)
     .arg((motionSteps - seenSteps) / secs, 0, 'f', 1).arg((posts - seenPosts) / secs, 0, 'f', 1)
@@ -3412,10 +3526,12 @@ char *eui_audit_report() {
     .arg(paintMs / secs, 0, 'f', 2).arg(stepMs / secs, 0, 'f', 2)
     .arg(effectMs / secs, 0, 'f', 2)
     .arg((motionTicks - seenMotionTicks) / secs, 0, 'f', 1)
-    .arg(motionClock && motionClock->isActive() ? motionClock->interval() : 0);
+    .arg(motionClock && motionClock->isActive() ? motionClock->interval() : 0)
+    .arg(windowPixels, 0, 'f', 0).arg(effectPixels, 0, 'f', 0).arg(picturesScaled).arg(paintMs, 0, 'f', 1);
   seenMotionTicks = motionTicks;
   effectPixels = windowPixels = paintMs = stepMs = effectMs = 0;
   seenSteps = motionSteps;
+  picturesScaled = 0;
   for (const QString &m : runningNow) out += "moving " + m + "\n";
   seenTicks = tickCount, seenTimers = timerCount, seenEffects = effectCount, seenPosts = posts;
   QList<QPair<QString, Seen>> all;

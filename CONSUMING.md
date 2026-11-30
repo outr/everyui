@@ -384,8 +384,11 @@ nothing drawn. Every motion steps on one clock of the layer's, all on one tick: 
 node 24 points or less turning, breathing or fading in place: a busy glyph, a ring), 60 otherwise (a larger node, or
 one moving across). A turning node is turned as a picture of itself, drawn again only when the app changes something,
 and the rounded boxes it is in draw again only the part under it: ten busy marks in a window cost Qt 2 to 5 % of a
-core at 1.75, where they cost 26. JavaFX turns a turning node as a cached picture too (`CacheHint.ROTATE`) and steps a
-small one 30 times a second; the web's motions are the browser's compositor's.
+core at 1.75, where they cost 26. A rounded box that clips is drawn through an offscreen picture only while
+something it holds reaches past its corners, and then only the parts the window repaints, each apart however far apart
+they are; a box seen through that draws nothing of its own and holds one thing (a `Backdrop`'s picture) lends that thing
+its opacity rather than being drawn offscreen. JavaFX turns a turning node as a cached picture too
+(`CacheHint.ROTATE`) and steps a small one 30 times a second; the web's motions are the browser's compositor's.
 Android runs no app's animation on its RenderThread, so a motion is stepped on the main
 thread about 30 times a second, whatever the display's rate (an animator stepped at 120 Hz drew 120 whole frames a
 second for one busy glyph), and from Android 15 its view asks for a low frame rate. A turn or a breath reads the same.
