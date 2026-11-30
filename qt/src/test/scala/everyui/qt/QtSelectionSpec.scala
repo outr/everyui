@@ -206,11 +206,16 @@ class QtSelectionSpec extends AnyWordSpec with Matchers {
           Abi.eui_screenshot(file.getAbsolutePath)
           val size = new Array[Int](2)
           val px = Abi.eui_decode(java.nio.file.Files.readAllBytes(file.toPath), size)
-          // the pixels over the first line's box that are neither white nor grey: lit
-          (20 until 20 + first.size.width().toInt).flatMap(x => (20 until 44).map(y => px(y * size(0) + x))).count { c =>
+          // the pixels over the first line's box that are neither white nor grey: lit, in the app's pixels (the screen's
+          // are `s` to each of the window's 800 across: QT_SCALE_FACTOR)
+          val s = size(0) / 800.0
+          def at(v: Double): Int = math.floor(v * s).toInt
+          val box = (at(20.0) until at(20.0 + first.size.width()))
+            .flatMap(x => (at(20.0) until at(44.0)).map(y => px(y * size(0) + x)))
+          (box.count { c =>
             val (r, g, b) = ((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff)
             b > r + 30
-          }
+          } / (s * s)).round.toInt
         } finally file.delete()
       }
       lit() shouldBe 0

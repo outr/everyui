@@ -11,6 +11,7 @@
 #include "everyui_qt.h"
 
 #include <QAccessibleWidget>
+#include <QBackingStore>
 #include <QCache>
 #include <QClipboard>
 #include <QDesktopServices>
@@ -3187,6 +3188,17 @@ int32_t eui_test_screen(const char *path) {
   if (!window || !window->screen()) return 1;
   QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);   // what is owed painted first
   QCoreApplication::sendPostedEvents(window, QEvent::UpdateRequest);
+  // the window's store, in the screen's pixels, where it is a picture (the raster stores, offscreen's among them): Qt's
+  // offscreen platform grabs only the window's size in its own pixels from it, the top left of the window where the
+  // screen has more pixels than it (QT_SCALE_FACTOR)
+  QPaintDevice *device = window->backingStore() ? window->backingStore()->paintDevice() : nullptr;
+  if (device && device->devType() == QInternal::Image) {
+    const qreal ratio = window->devicePixelRatioF();
+    QImage shown = static_cast<QImage *>(device)->copy(0, 0, qRound(window->width() * ratio),
+                                                      qRound(window->height() * ratio));
+    shown.setDevicePixelRatio(1.0);
+    return !shown.isNull() && shown.save(str(path), "PNG") ? 0 : 4;
+  }
   QPixmap shown = window->screen()->grabWindow(window->winId());
   return !shown.isNull() && shown.save(str(path), "PNG") ? 0 : 4;
 }

@@ -31,13 +31,9 @@ class QtTextCentreSpec extends AnyWordSpec with Matchers {
     } finally file.delete()
   }
 
-  /** Where a browser puts the baseline of `size` px words of `face` in their line, from the line's top (whole pixels). */
-  private def browserBaseline(size: Double): Double = {
-    val face = Faces("Open Sans", 600)
-    val ascent = math.round(face.ascender * size / face.unitsPerEm).toDouble
-    val descent = math.round(face.descender * size / face.unitsPerEm).toDouble
-    ascent + math.floor((face.lineHeight(size) - ascent - descent) / 2.0)
-  }
+  /** Where a browser puts the baseline of `size` px Open Sans in its line, from the line's top, on a screen of `ratio`
+    * pixels to the app's (whole screen pixels: `Face.webBaseline`). */
+  private def browserBaseline(size: Double, ratio: Double): Double = Faces("Open Sans", 600).webBaseline(size, ratio)
 
   // each pill drawn at `zoom`: where its digits' baseline is, against where a browser has it, both in the window's pixels
   private def drawn(zoom: Double): List[(Double, Double, Double)] = {
@@ -69,18 +65,21 @@ class QtTextCentreSpec extends AnyWordSpec with Matchers {
     QtLayerSpec.rootNode.append(page)
     Abi.eui_test_pump(50.0)
     val (pixels, width) = window()
+    // the screen's pixels to each of the window's (QT_SCALE_FACTOR), and to each of the app's
+    val ratio = width / 800.0
+    val scale = zoom * ratio
     val found = pills.map { (size, pill, tall) =>
-      val x0 = math.floor((20.0 + fonts.indexOf(size) * 40.0) * zoom).toInt
-      val x1 = math.ceil((20.0 + fonts.indexOf(size) * 40.0 + pill.size.width()) * zoom).toInt
+      val x0 = math.floor((20.0 + fonts.indexOf(size) * 40.0) * scale).toInt
+      val x1 = math.ceil((20.0 + fonts.indexOf(size) * 40.0 + pill.size.width()) * scale).toInt
       // rows whose darkest pixel is more ink than the pill's blue: the digits' (the page round it is white)
-      val inked = (math.floor(20.0 * zoom).toInt until math.ceil((20.0 + tall) * zoom).toInt).filter { y =>
+      val inked = (math.floor(20.0 * scale).toInt until math.ceil((20.0 + tall) * scale).toInt).filter { y =>
         (x0 until x1).exists { x =>
           val p = pixels(y * width + x)
           ((p >> 16) & 0xff) < 100 && (p & 0xff) < 115
         }
       }
       val top = 20.0 + (tall - Faces("Open Sans", 600).lineHeight(size)) / 2.0
-      (size, inked.lastOption.map(_ + 1.0).getOrElse(-1.0), (top + browserBaseline(size)) * zoom)
+      (size, inked.lastOption.map(_ + 1.0).getOrElse(-1.0), (top + browserBaseline(size, ratio)) * scale)
     }
     page.dispose()
     pills.foreach(_._2.dispose())

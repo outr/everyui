@@ -11,7 +11,9 @@ import reactify.*
   * (a tile's 11 px pie to a 48 px dial), as a pie (its stroke its radius) and as a thin ring, on a page, on a disc that
   * clips, faded, and with the app drawn larger. Each is sampled at the middle of its lit part and of its track, along the
   * stroke, and, lit less than half of the way, down the line between its halves below its middle, where only track is:
-  * the half still turning into view must show no sliver there, though the halves meet a fraction of a pixel along. */
+  * the half still turning into view must show no sliver there, though the halves meet a fraction of a pixel along.
+  * Its points are read in the screen's pixels, so it holds where the screen has more of them than the window
+  * (QT_SCALE_FACTOR 1.25, 1.75 and 2). */
 class QtRingSpec extends AnyWordSpec with Matchers {
   QtLayerSpec.started
 
@@ -66,7 +68,9 @@ class QtRingSpec extends AnyWordSpec with Matchers {
     QtLayerSpec.rootNode.append(page)
     Abi.eui_test_pump(50.0)
     val (pixels, width) = window()
-    def pixel(x: Double, y: Double): Int = pixels(math.floor(y * zoom).toInt * width + math.floor(x * zoom).toInt)
+    // the window's pixels to the app's: its zoom, and the screen's own pixels to each of the window's (QT_SCALE_FACTOR)
+    val scale = zoom * width / 800.0
+    def pixel(x: Double, y: Double): Int = pixels(math.floor(y * scale).toInt * width + math.floor(x * scale).toInt)
     def at(cx: Double, cy: Double, radius: Double, turn: Double): Int = {
       val a = turn * 2.0 * math.Pi
       pixel(cx + radius * math.sin(a), cy - radius * math.cos(a))
@@ -77,7 +81,7 @@ class QtRingSpec extends AnyWordSpec with Matchers {
       val litAt = at(cx, cy, radius, f / 2.0)
       val trackAt = at(cx, cy, radius, f + (1.0 - f) / 2.0)
       // lit less than half of the way, it is all track below its middle, a pixel either side of the line between halves
-      val sliver = if (f >= 0.5) None else (-1 to 1).map(dx => pixel(cx + dx / zoom, cy + radius)).find(red)
+      val sliver = if (f >= 0.5) None else (-1 to 1).map(dx => pixel(cx + dx / scale, cy + radius)).find(red)
       List(
         if (red(litAt)) None else Some(what + ": lit part " + (litAt & 0xffffff).toHexString),
         if (blue(trackAt)) None else Some(what + ": track " + (trackAt & 0xffffff).toHexString),
