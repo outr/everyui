@@ -129,6 +129,8 @@ if $SSH "$MAC" "xcrun simctl list devices" | grep -F "$UDID" | grep -q Booted; t
 step "install + launch ($MODE)"
 ARGS=""
 [ $MODE = freeze ] && ARGS="--freeze=$FREEZE --viewport=1920x1080"
+# live, the frame-rate measurement: the example's animations keep going under it (without, they run once and rest)
+[ $MODE = live ] && ARGS="--fps=1"
 [ -n "${EXTRA_ARGS:-}" ] && ARGS="$ARGS $EXTRA_ARGS"
 SECONDS_TO_RUN=$LIVE_SECONDS
 [ $MODE = freeze ] && SECONDS_TO_RUN=12

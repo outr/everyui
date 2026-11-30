@@ -223,7 +223,7 @@ fi
 
 step "live frame rate and motion (Xvfb, 20 s)"
 # the app runs inside the Xvfb session; two screenshots of that display a second apart must differ
-xvfb-run -a -s "-screen 0 1920x1080x24" bash -c "\"$OUT\" > \"$LOGS/live.log\" 2>&1 & pid=\$!; sleep 8; magick import -window root \"$LOGS/live-1.png\"; sleep 1; magick import -window root \"$LOGS/live-2.png\"; sleep 11; kill \$pid"
+xvfb-run -a -s "-screen 0 1920x1080x24" bash -c "\"$OUT\" --fps=1 > \"$LOGS/live.log\" 2>&1 & pid=\$!; sleep 8; magick import -window root \"$LOGS/live-1.png\"; sleep 1; magick import -window root \"$LOGS/live-2.png\"; sleep 11; kill \$pid"
 if $CHECKS fps "$LOGS/live.log" --samples-min 12 --median-min 59 --min 55 > "$LOGS/fps.log" 2>&1 &&
    $CHECKS motion "$LOGS/live-1.png" "$LOGS/live-2.png" >> "$LOGS/fps.log" 2>&1; then
   pass "$(tail -n 2 "$LOGS/fps.log" | tr '\n' ' ')"

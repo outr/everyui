@@ -9,6 +9,7 @@ import everyui.example.ExampleApp
 import everyui.example.screen.UIExampleScreen
 import everyui.font.GoogleFont
 import everyui.image.Image
+import everyui.render.Platform
 import everyui.task._
 import reactify._
 import everyui.net._
@@ -40,13 +41,13 @@ class AnimationExample extends UIExampleScreen {
               shift += 25.0
             }
 
-            forever(
+            looped(
               sequential(
                 label.position.right.to(container.size.width - 50.0).in(5.seconds).easing(easingFunction),
                 sleep(2.seconds),
-                label.position.left `to` 50.0 `in` 5.seconds `easing` easingFunction,
-                sleep(2.seconds)
-              )
+                label.position.left `to` 50.0 `in` 5.seconds `easing` easingFunction
+              ),
+              between = sleep(2.seconds)
             ).start(this)
 
             container.children += label
@@ -62,7 +63,7 @@ class AnimationExample extends UIExampleScreen {
 
         container.children += imageView
 
-        forever(
+        looped(
           parallel(
             sequential(
               synchronous(imageView.rotation @= 0.0),
@@ -79,4 +80,10 @@ class AnimationExample extends UIExampleScreen {
       }
     }
   }
+
+  /** youi's example animates for ever; here each animation runs once and rests, so the screen left showing asks for no
+    * frames (`everyui.task.Frames`). Measuring the frame rate (`fps=1`, as the live checks launch it) keeps them going,
+    * `between` each time round, so the rate measured is one of motion and two screenshots a second apart differ. */
+  private def looped(moves: Animation, between: Animation = sequential()): Animation =
+    if (Platform.launchArg("fps") == "1") forever(sequential(moves, between)) else moves
 }

@@ -185,7 +185,7 @@ web_live() {
   local seconds=${FPS_SECONDS:-60}
   timeout $(( seconds + 120 )) java --enable-native-access=ALL-UNNAMED --add-modules jdk.incubator.vector \
     -cp "$(cat webcheck/out/classpath.txt)" everyui.webcheck.WebLive \
-    "file://$ROOT/web/out-js/index.html" "$seconds" "$LOGS/web-live.png" "$LOGS/web-live-earlier.png" > "$LOGS/web-live-console.log" 2>&1
+    "file://$ROOT/web/out-js/index.html?fps=1" "$seconds" "$LOGS/web-live.png" "$LOGS/web-live-earlier.png" > "$LOGS/web-live-console.log" 2>&1
   grep -h '\[webcheck\] viewport' "$LOGS/web-live-console.log"
   $CHECKS fps "$LOGS/web-live-console.log" --median-min "${FPS_MEDIAN_MIN:-59.5}" --min "${FPS_MIN:-58.5}" ||
     { echo "--- console:"; tail -n 20 "$LOGS/web-live-console.log"; return 1; }
@@ -319,7 +319,7 @@ android_live() {
   local serial=${ANDROID_SERIAL:-$(adb devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')}
   [ -n "$serial" ] || { echo "no Android emulator on adb"; return 1; }
   adb -s "$serial" logcat -c
-  adb -s "$serial" shell am start -S -n com.outr.everyui/everyui.activity.MainActivity > /dev/null || return 1
+  adb -s "$serial" shell am start -S -n com.outr.everyui/everyui.activity.MainActivity --es fps 1 > /dev/null || return 1
   sleep "${ANDROID_LIVE_SECONDS:-25}"
   adb -s "$serial" exec-out screencap -p > "$LOGS/android-live-1.png"; sleep 1
   adb -s "$serial" exec-out screencap -p > "$LOGS/android-live-2.png"
@@ -350,9 +350,13 @@ roku_shot() {
     curl -s --digest -u "rokudev:$ROKU_PASS" -o "$1" "http://${ROKU_IP:-192.168.1.112}/pkgs/dev.jpg"
 }
 
-# the live build stays on the device afterwards; two screenshots a second apart must differ (the animation moves)
+# the live build stays on the device afterwards; two screenshots a second apart must differ (the animation moves). The
+# channel is launched again with fps=1, the frame-rate measurement, under which the example's animations keep going (a
+# launch without it runs them once and rests)
 roku_fps() {
   $CHECKS roku-install roku/out-roku &&
+    curl -s -o /dev/null -X POST "http://${ROKU_IP:-192.168.1.112}:8060/keypress/Home" && sleep 2 &&
+    curl -s -o /dev/null -X POST "http://${ROKU_IP:-192.168.1.112}:8060/launch/dev?fps=1" &&
     $CHECKS roku-console "${FPS_SECONDS:-60}" "$LOGS/roku-fps-console.log" &&
     $CHECKS fps "$LOGS/roku-fps-console.log" --median-min "${FPS_MEDIAN_MIN:-59.5}" --min "${FPS_MIN:-58.5}" &&
     roku_shot "$LOGS/roku-live-1.jpg" && sleep 1 && roku_shot "$LOGS/roku-live-2.jpg" &&
