@@ -294,12 +294,14 @@ class AvatarStatusSpec extends FxSpec {
           fx(glyph.font.size()) shouldBe points
           fx(glyph.position.left()) shouldBe (outer - ring * 2.0 - points) / 2.0 +- 1e-9
           fx(glyph.position.top()) shouldBe (outer - ring * 2.0 - points) / 2.0 +- 1e-9
-          // drawn there, a glyph's square in the middle of the badge, nothing cutting the badge to the face's box
+          // drawn there, a glyph's square in the middle of the badge, nothing cutting the badge to the face's box: down
+          // the badge, half a pixel at most, where the browser rounds the glyph's line (Face.webBaseline puts a 10.5 px
+          // glyph's baseline at 11, half a pixel below the middle, as the web draws it)
           eventually {
             val b = glyph.node.fx.getBoundsInParent
             val badge = mark.node.fx.getBoundsInParent
             math.abs(b.getMinX + b.getWidth / 2.0 + ring - outer / 2.0) < 0.5 &&
-              math.abs(b.getMinY + b.getHeight / 2.0 + ring - outer / 2.0) < 0.5 &&
+              math.abs(b.getMinY + b.getHeight / 2.0 + ring - outer / 2.0) <= 0.5 + 1e-9 &&
               math.abs(b.getWidth - points) < 0.5 && math.abs(badge.getWidth - outer) < 0.5
           } shouldBe true
           fx(face.clipsToBox()) shouldBe Some(false)

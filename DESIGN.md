@@ -1853,7 +1853,10 @@ in the window (its parent's fraction carried down), and the painter draws the re
 baseline is where the face puts it in the line (`EUI_BASELINE`), as every backend places a line, rounded to the screen's
 pixels as Chrome rounds it (`webBaseline`: the face's ascent and descent each to whole pixels, a system face's descent
 rounded down taking one from its ascent above one pixel to the pixel, the leading above rounded down), so a count in a
-small pill sits where the web draws it (PillsDemo, QtTextCentreSpec; it sat a screen pixel low at 2 to the pixel). A
+small pill sits where the web draws it (PillsDemo, QtTextCentreSpec; it sat a screen pixel low at 2 to the pixel).
+JavaFX places its `Text` by the same rule, written in Scala (`Face.webBaseline`, at the window's output scale, and
+again when the window moves to a screen of another), the system's face from its own ascent and descent as JavaFX lays
+a line of it out (TextCentreSpec: `Face.baseline`, unrounded, was 1.23 px off the web at 1). A
 line that does not wrap is the face's line tall, Open Sans's where no family is named, and words that wrap measure in
 whole pixels, as JavaFX's do. A box that does not clip grows its
 widget to hold what of its children spills out of it (a QWidget cuts its children to itself), and the pointer goes

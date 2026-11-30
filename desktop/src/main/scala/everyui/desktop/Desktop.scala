@@ -75,6 +75,8 @@ object Desktop {
       val iconFile = new File(Host.assets, icon)
       if (iconFile.exists) stage.getIcons.add(new javafx.scene.image.Image(iconFile.toURI.toString))
       stage.setScene(scene)
+      // moved to a screen of another number of pixels to the pixel, words are placed again, rounded to its pixels
+      stage.outputScaleYProperty.addListener((_: javafx.beans.Observable) => Host.rescreened())
       at.foreach { (x, y) =>
         stage.setX(x.toDouble)
         stage.setY(y.toDouble)

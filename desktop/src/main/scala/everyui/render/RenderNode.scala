@@ -1174,11 +1174,22 @@ class RenderNode(val fx: Node) {
   def onMediaEvent(f: String => Unit): Unit = if (Hop.offThread) Hop(() => onMediaEvent(f)) else media.foreach(_.onEvent(f))
   def releaseMedia(): Unit = if (Hop.offThread) Hop(() => releaseMedia()) else media.foreach(_.release())
 
-  /** A `Text` is placed by its baseline: put that where the shared line box has it. */
+  /** A `Text` is placed by its baseline: put that where the shared line box has it, rounded to the screen's pixels as a
+    * browser rounds it (`Face.webBaseline`), so words sit where the web draws them (`Face.baseline`, unrounded, was up
+    * to a pixel and a quarter off it). The system's face, which is no bundled one, is rounded from its own ascent and
+    * descent, as Qt's layer rounds every face from its line's. */
   private def placeY(): Unit = fx match {
-    case _: Text => fx.setLayoutY(top + face.baseline(fontSize))
+    case t: Text =>
+      val ratio = Host.outputScale()
+      fx.setLayoutY(top + (if (fontFamily.nonEmpty) face.webBaseline(fontSize, ratio) else {
+        val (ascent, descent) = Host.metrics(t.getFont)
+        Face.webBaseline(ascent, descent, face.lineHeight(fontSize), ratio, system = true)
+      }))
     case _ => fx.setLayoutY(top)
   }
+
+  /** Placed again for a screen of another number of pixels to the pixel (`Host.rescreened`). */
+  private[render] def rescreened(): Unit = placeY()
 }
 
 object RenderNode {
@@ -1308,6 +1319,38 @@ object Host {
     history
   }
   var scene: Scene = null
+  /** The screen's pixels to each of the window's (2 on a HiDPI display): the window's output scale, the primary
+    * screen's before it has one. */
+  def outputScale(): Double = {
+    val window = if (scene != null) scene.getWindow else null
+    val scale = if (window != null) window.getOutputScaleY else javafx.stage.Screen.getPrimary.getOutputScaleY
+    if (scale > 0.0) scale else 1.0
+  }
+
+  /** The window moved to a screen of another number of pixels to the pixel: every text node's baseline placed again,
+    * rounded to its pixels (`Face.webBaseline`). */
+  def rescreened(): Unit = if (Hop.offThread) Hop(() => rescreened()) else {
+    val nodes = Host.aligned.synchronized(new java.util.ArrayList[RenderNode](Host.aligned))
+    nodes.forEach(_.rescreened())
+  }
+
+  // each font's ascent and descent, as a line of it is laid out here, by its name and size
+  private val fontMetrics = mutable.Map.empty[(String, Double), (Double, Double)]
+  private lazy val metricsProbe = {
+    val t = new Text("Hg")
+    t.setTextOrigin(VPos.BASELINE)
+    t
+  }
+
+  /** `font`'s ascent and descent, in pixels: the box JavaFX lays a line of it out in, about its baseline. */
+  def metrics(font: Font): (Double, Double) = fontMetrics.synchronized {
+    // (locked: a text node is made, and placed, on whatever thread makes it)
+    fontMetrics.getOrElseUpdate((font.getName, font.getSize), {
+      metricsProbe.setFont(font)
+      val bounds = metricsProbe.getLayoutBounds
+      (-bounds.getMinY, bounds.getMaxY)
+    })
+  }
   var root: Pane = null
   var assets: File = new File("assets")
   var freeze: Double = -1.0
