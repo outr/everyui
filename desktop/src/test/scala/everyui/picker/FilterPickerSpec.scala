@@ -77,21 +77,25 @@ class FilterPickerSpec extends FxSpec {
       fx(picker.answered()) shouldBe Some("Fil")
     }
     "hold tens of thousands of matches, making only what shows, and choose with the arrows and Enter" in onScreen { card =>
-      // put up by the keys, so its row is lit and the first arrow moves on (PickerLitSpec has a click's)
-      fx(Focus.visible @= true)
-      var chose: List[String] = Nil
-      val picker = fx(FilterPicker.show[String](q => Task.pure(names.filter(n => Match.spans(q, n).nonEmpty)),
-        identity, identity)(n => chose = chose :+ n))
-      eventually(picker.matches().size == 50000) shouldBe true
-      fx(picker.list.rows.size) should be < 40
-      fx(Focus.focused()) shouldBe Some(picker.field)
-      press("ArrowDown")
-      press("ArrowDown")
-      fx(picker.list.currentItem) shouldBe Some("File2.scala")
-      fx(picker.field.submitted @= picker.field.value())
-      chose shouldBe List("File2.scala")
-      fx(Modal.showing) shouldBe false
-      fx(Focus.focused()) shouldBe Some(card)
+      // put up by the keys, its row lit at once, or by a click, nothing lit: the first arrow moves on either way, the
+      // first match being what Enter chooses unlit (Matt's ruling of 2026-11-30; PickerLitSpec has the lighting)
+      List(true, false).foreach { keys =>
+        fx(Focus.visible @= keys)
+        var chose: List[String] = Nil
+        val picker = fx(FilterPicker.show[String](q => Task.pure(names.filter(n => Match.spans(q, n).nonEmpty)),
+          identity, identity)(n => chose = chose :+ n))
+        eventually(picker.matches().size == 50000) shouldBe true
+        fx(picker.list.rows.size) should be < 40
+        fx(Focus.focused()) shouldBe Some(picker.field)
+        fx(picker.lit()) shouldBe keys
+        press("ArrowDown")
+        press("ArrowDown")
+        fx(picker.list.currentItem) shouldBe Some("File2.scala")
+        fx(picker.field.submitted @= picker.field.value())
+        chose shouldBe List("File2.scala")
+        fx(Modal.showing) shouldBe false
+        fx(Focus.focused()) shouldBe Some(card)
+      }
     }
     "narrow as it is typed, and close on Escape with nothing chosen" in onScreen { card =>
       var chose: List[String] = Nil

@@ -507,8 +507,10 @@ Everywhere else (a desktop browser, the JavaFX desktop, a phone or a tablet) the
   pressed or the mouse comes onto an entry: the first arrow lights the entry the focus is on (`Focus.revealing`), and
   the next moves on. One opened by a key (Enter, Space, the menu key, Shift+F10) has its entry lit at once.
 - A picker (`FilterPicker`) put up by a click or a tap has its cursor on the first match (or the one in use, ringed as
-  ever) but lights no row until the keys move it: the first arrow lights the row the cursor is on, and the next moves
-  on; typing lights nothing, and Enter chooses that row all the same. One put up by a key (a shortcut, Enter on a
+  ever) but lights no row until the keys move it; typing lights nothing, and Enter chooses that row all the same. So
+  that row counts as current: the first arrow (Up, Down, the page keys, from the field or from a phone's list) moves
+  on from it and lights the row it comes to, as a quick open does, where a menu's first arrow only lights its entry
+  (ruled 2026-11-30: one Down and Enter choose the second match). One put up by a key (a shortcut, Enter on a
   button) has its row lit at once. A mouse shades the row it rests on; a finger leaves none lit
   (`VirtualList.selectionShown`, `VirtualList.hoverShades`).
 - A rich list's row (`RichList`), a virtual table's (`VirtualTable`) and a data table's that opens (`DataTable.onOpen`)

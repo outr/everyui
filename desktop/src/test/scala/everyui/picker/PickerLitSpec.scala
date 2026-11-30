@@ -12,8 +12,9 @@ import everyui.theme.Theme
 import everyui.{FxSpec, ui}
 
 /** A picker's row under the cursor drawn lit only once the keys move it, where a pointer is used (Matt's ruling of
-  * 2026-11-29, as a menu's entry is): one a click or a tap put up shows nothing lit, its first arrow lighting the row
-  * the cursor is on and the next moving on, typing lighting nothing and Enter choosing the row all the same; one a key
+  * 2026-11-29): one a click or a tap put up shows nothing lit, typing lighting nothing and Enter choosing the row all
+  * the same, so that the row counts as current and the first arrow moves on from it, lighting the row it comes to
+  * (his ruling of 2026-11-30, as a quick open does; a menu's first arrow only lights its entry); one a key
   * put up is lit at once, a mouse shades the row it rests on and a finger none, and on a television it is as ever. */
 class PickerLitSpec extends FxSpec {
   private val models = Vector("Auto", "Haiku", "Sonnet", "Opus")
@@ -102,25 +103,45 @@ class PickerLitSpec extends FxSpec {
       press("Enter")
       chose shouldBe List("Auto")
     }
-    "light the row the cursor is on at the first arrow, and move on from there" in on() { _ =>
+    "move on from the cursor's row at the first arrow, lighting the row it comes to" in on() { _ =>
       pressed()
       val p = opened(make())
       press("ArrowDown")
-      fx(p.list.current()) shouldBe Some("Auto")
-      grounds(p) shouldBe List("lit", "clear", "clear", "clear")
-      press("ArrowDown")
       fx(p.list.current()) shouldBe Some("Haiku")
+      fx(p.lit()) shouldBe true
       grounds(p) shouldBe List("clear", "lit", "clear", "clear")
+      press("ArrowDown")
+      fx(p.list.current()) shouldBe Some("Sonnet")
+      grounds(p) shouldBe List("clear", "clear", "lit", "clear")
+      press("ArrowUp")
+      fx(p.list.current()) shouldBe Some("Haiku")
       fx(p.close())
+      // Up from the first match stays on it, and lights it
       pressed()
       val again = opened(make())
       press("ArrowUp")
       fx(again.list.current()) shouldBe Some("Auto")
       grounds(again) shouldBe List("lit", "clear", "clear", "clear")
+      fx(again.close())
+      pressed()
+      val paged = opened(make())
       press("PageDown")
-      fx(again.list.current()) shouldBe Some("Opus")
+      fx(paged.list.current()) shouldBe Some("Opus")
+      grounds(paged) shouldBe List("clear", "clear", "clear", "lit")
     }
-    "keep the one in use apart, in its ring, and light it only at the first arrow" in on() { _ =>
+    "choose the second match with one arrow and Enter" in on() { _ =>
+      // Voidcraft's release check: the field focused, the rows listed, one ArrowDown, then Enter opens the second
+      pressed()
+      val p = opened(make())
+      var chose = List.empty[String]
+      fx(p.chosen.attach(t => chose = chose :+ t))
+      fx(Focus.focused()) shouldBe Some(p.field)
+      press("ArrowDown")
+      press("Enter")
+      chose shouldBe List("Haiku")
+      fx(Modal.showing) shouldBe false
+    }
+    "keep the one in use apart, in its ring, and move on from it at the first arrow" in on() { _ =>
       pressed()
       val p = opened(make(_ == "Sonnet"))
       fx(p.list.current()) shouldBe Some("Sonnet")
@@ -128,6 +149,9 @@ class PickerLitSpec extends FxSpec {
       val sonnet = row(p, "Sonnet")
       fx(sonnet.borderWidth()) shouldBe ListRow.inUseRing
       press("ArrowDown")
+      fx(p.list.current()) shouldBe Some("Opus")
+      grounds(p) shouldBe List("clear", "clear", "in use", "lit")
+      press("ArrowUp")
       fx(p.list.current()) shouldBe Some("Sonnet")
       grounds(p) shouldBe List("clear", "clear", "lit", "clear")
     }
@@ -160,18 +184,20 @@ class PickerLitSpec extends FxSpec {
   }
 
   "A picker a finger puts up on a phone" should {
-    "show nothing lit on its list, and light the row at a keyboard's first arrow" in on("pointer" -> "false") { _ =>
+    "show nothing lit on its list, and move on at a keyboard's first arrow" in on("pointer" -> "false") { _ =>
       pressed(finger = true)
       val p = opened(make())
       fx(Focus.focused()) shouldBe Some(p.list)
       fx(p.list.current()) shouldBe Some("Auto")
       grounds(p) shouldBe List("clear", "clear", "clear", "clear")
       press("ArrowDown")
-      fx(p.list.current()) shouldBe Some("Auto")
-      grounds(p) shouldBe List("lit", "clear", "clear", "clear")
-      press("ArrowDown")
       fx(p.list.current()) shouldBe Some("Haiku")
       grounds(p) shouldBe List("clear", "lit", "clear", "clear")
+      press("ArrowDown")
+      fx(p.list.current()) shouldBe Some("Sonnet")
+      grounds(p) shouldBe List("clear", "clear", "lit", "clear")
+      press("Enter")
+      fx(Modal.showing) shouldBe false
     }
   }
 
