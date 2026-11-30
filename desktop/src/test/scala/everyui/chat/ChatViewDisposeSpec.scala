@@ -50,11 +50,14 @@ class ChatViewDisposeSpec extends FxSpec {
       val last = show()
       def count = held.count(_.get() != null)
       // in a window, whose pulse empties JavaFX's list of the nodes changed in the scene, which a scene once in a
-      // window keeps until then (FxSpec.onStage)
+      // window keeps until then (FxSpec.onStage): a pulse asked for, then a collection, until none is held. The bound
+      // is FxSpec's, for what never comes: on a busy machine five seconds passed with the views let go and the pulse
+      // that let them go not yet come before the last collection (all six still held, nothing holding them)
       onStage()
       try {
-        val until = System.currentTimeMillis() + 5000L
+        val until = System.currentTimeMillis() + 10000L
         while (count > 0 && System.currentTimeMillis() < until) {
+          fx(javafx.application.Platform.requestNextPulse())
           fx(())
           System.gc()
           Thread.sleep(50L)
