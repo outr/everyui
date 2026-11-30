@@ -9,7 +9,7 @@ import reactify.Val
 /** One entry of a [[Menu]]: what it says and what choosing it does, with an `icon` before it, a line of `detail` under
   * it, and after it a `shortcut` hint (a chord, as a keymap names it) or a `note`. A `checked` entry shows whether it is
   * on; one with a `submenu` opens it rather than doing anything itself. A disabled one is shown but cannot be chosen;
-  * a `danger` one is drawn in the warning colour; a `separator` is a rule between groups. An `active` entry is the
+  * a `danger` one is drawn in the danger colour, as a dangerous Button and DialogAction are; a `separator` is a rule between groups. An `active` entry is the
   * current choice of a "pick one of these" menu (a view, a sort, a language): the one focused as the menu opens, ringed
   * in the accent with its words in it, and half lit while the focus is elsewhere, so the focus stays the plainest to see.
   *

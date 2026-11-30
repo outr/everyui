@@ -32,7 +32,7 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
     * through the sheet of a submenu opened over its menu (`Menu.pointer`). */
   private[menu] val pointed: Var[Boolean] = own(Var(false))
   private val ink: Val[Color] = own(Val(
-    if (!item.enabled) Theme.muted().withAlpha(0.6) else if (item.danger) Theme.warning()
+    if (!item.enabled) Theme.muted().withAlpha(0.6) else if (item.danger) Theme.dangerText()
     else if (item.active) Theme.accentText() else Theme.text()))
 
   // whether it can be ticked, and so has a tick to show, where it is on
