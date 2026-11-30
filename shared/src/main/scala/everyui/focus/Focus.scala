@@ -747,12 +747,19 @@ object Focus {
     val outside = fenced.exists(f => target.exists(c => !within(c, f.region)))
     val deaf = outside || fenced.exists(f => (key == Key.Enter && !f.presses) || (key == Key.ContextMenu && !f.holds))
     // asked before it hears the key, which may change its mind (a scroll that reaches its end)
-    val kept = pressed && !deaf && target.exists(_.keepsEvent(event))
+    // its kind's keys as commands first (`Component.keysFor`), then what it keeps itself
+    val own = if (pressed && !deaf && target.nonEmpty) target.get.keysFor(event) else None
+    val kept = pressed && !deaf && own.isEmpty && target.exists(_.keepsEvent(event))
     // and one the platform's own field types with or moves its caret by: heard, and then left to the platform
-    val typed = pressed && !deaf && !kept && target.exists(_.typesEvent(event))
+    val typed = pressed && !deaf && own.isEmpty && !kept && target.exists(_.typesEvent(event))
     // and one typed where the focus is in something that takes typing (Container.typeInto) is that's, in its place
-    val entry = if (pressed && !deaf && !kept && !typed) entryFor(target, event) else None
-    if (entry.isEmpty && !deaf) target.foreach { c =>
+    val entry = if (pressed && !deaf && own.isEmpty && !kept && !typed) entryFor(target, event) else None
+    // and one nothing there took, the keys of what it is in, the nearest first (a tab strip's for a tab)
+    val outer =
+      if (pressed && !deaf && own.isEmpty && !kept && !typed && entry.isEmpty && target.nonEmpty) outerKeys(target.get, event)
+      else None
+    val commanded = own.orElse(outer)
+    if (entry.isEmpty && !deaf && commanded.isEmpty) target.foreach { c =>
       if (pressed) c.event.key.down @= event else c.event.key.up @= event
     }
     // OK let go on what it went down on, which is waiting for the release to know whether it was a press or a hold: a
@@ -766,6 +773,12 @@ object Focus {
       true
     }
     else if (!pressed) false
+    // a key a component's keys run is taken, as a kept one is
+    else if (commanded.nonEmpty) {
+      val run = commanded.get
+      run()
+      true
+    }
     // A kept key was consumed by the component it went to, so the platform must leave it alone. Saying otherwise
     // let both act on the same press: Back in the screensaver went to the screensaver, which returned to Home, AND
     // on to the Roku, which closed the channel — one press, two answers, and the app was gone.
@@ -816,6 +829,17 @@ object Focus {
     else if (key == Key.Tab) next()
     else if (key == Key.Back || key == Key.Escape) goBack(key)
     else false
+  }
+
+  // what the keys of the components `c` is in do with `e`, the nearest first
+  private def outerKeys(c: Component, e: KeyEvent): Option[() => Unit] = {
+    var found: Option[() => Unit] = None
+    var at = c.parent()
+    while (found.isEmpty && at.nonEmpty) {
+      found = at.get.keysFor(e)
+      at = at.get.parent()
+    }
+    found
   }
 
   // Alt, Ctrl or Meta held: an arrow the platform has a use for (Back and Forward in a browser, a word or a line along

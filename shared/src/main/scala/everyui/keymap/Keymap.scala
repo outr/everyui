@@ -6,8 +6,9 @@ import reactify.*
 /** Commands and the chords that run them — the keyboard shortcuts of an app, a screen or a part of one.
   *
   * `Keymap.global` is always in force; each screen has its own (`Screen.keymap`), in force only while it is the one
-  * showing, and asked first. A key that runs a command is taken before the focused component or the focus layer hears
-  * of it, and kept from the platform (a browser's own Ctrl+W, say, where the browser lets a page have it).
+  * showing, and asked first; a layer (`layer`: a dialog's, a picker's) is asked before them all while it is up. A
+  * key that runs a command is taken before the focused component or the focus layer hears of it, and kept
+  * from the platform (a browser's own Ctrl+W, say, where the browser lets a page have it).
   *
   * {{{
   *   Keymap.global.add("tab.close", "Close tab", Chord("W", primary = true)) { tabs.closeCurrent() }
@@ -50,8 +51,22 @@ object Keymap {
   /** The showing screen's keymap, as the screen manager says. */
   val shown: Var[() => Option[Keymap]] = Var(() => None)
 
-  /** The keymaps in force, the most particular first: the showing screen's, then the global one. */
-  def active: List[Keymap] = shown()().toList :+ global
+  /** Keymaps put over the screen's while something is up (a dialog, a picker: `layer`), the newest first. */
+  val layers: Var[List[Keymap]] = Var(Nil)
+
+  /** `keymap` in force over the screen's and the global one, and over any layer before it, until the function returned
+    * is called: a dialog's or a picker's own shortcuts while it is up.
+    * {{{
+    *   val off = Keymap.layer(dialogKeys)    // as the dialog opens
+    *   off()                                 // as it closes
+    * }}} */
+  def layer(keymap: Keymap): () => Unit = {
+    layers @= keymap :: layers().filterNot(_ eq keymap)
+    () => layers @= layers().filterNot(_ eq keymap)
+  }
+
+  /** The keymaps in force, the most particular first: the layers, the showing screen's, then the global one. */
+  def active: List[Keymap] = layers() ++ (shown()().toList :+ global)
 
   /** Every command in force, for a list of shortcuts: the showing screen's, then the global ones it does not hide. */
   def listed: List[Command] = {

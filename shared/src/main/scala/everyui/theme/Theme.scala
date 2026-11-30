@@ -1,6 +1,7 @@
 package everyui.theme
 
 import everyui.Color
+import everyui.seam.Token
 import reactify.Var
 
 /** The palette every widget draws from. youi themed through CSS selectors, which only a browser has; here a theme
@@ -22,6 +23,24 @@ object Theme {
     * and no more than its words read over (`MarkdownView.codeOver`; an app can give that its own contrast,
     * `MarkdownView.codeContrast`, or say outright how whole it is, `MarkdownView.codeOpacity`). */
   val surfaceOpacity: Var[Double] = Var(1.0)
+
+  // ---- tokens (`everyui.seam.Token`): design values every kind's defaults read, each starting at today's look ----
+
+  /** How round corners are drawn, by role (`Shape`). */
+  val shape: Token[Shape] = new Token(Shape())
+  /** How much room is left around and between things (`Density`). */
+  val density: Token[Density] = new Token(Density())
+  /** How large words are set, by role (`TypeScale`). */
+  val typeScale: Token[TypeScale] = new Token(TypeScale())
+  /** How strongly raised parts cast their shadows (`Elevation`). */
+  val elevation: Token[Elevation] = new Token(Elevation())
+  /** How the focus is drawn: its ring and fill (`FocusLook`). */
+  val focusLook: Token[FocusLook] = new Token(FocusLook())
+  /** When the cursor of a list, table, picker, menu, tab strip or calendar is drawn lit, and whether a resting mouse
+    * shades a row (`Lighting`): each of those kinds follows it unless given its own (their `lighting`). */
+  val lighting: Token[Lighting] = new Token(Lighting.keys)
+  /** The family code is set in. */
+  val monoFamily: Token[String] = new Token("Roboto Mono")
   /** "dark" or "light": which the palette's background is, by its luminance, followed as the palette changes. What a
     * page declares as its `color-scheme` (the browser's own scrollbars, controls and selection follow it, and a frame
     * of the same scheme is drawn clear over it), and what an app tells the frames it shows. */

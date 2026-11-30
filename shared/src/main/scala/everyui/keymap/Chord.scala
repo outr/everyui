@@ -48,7 +48,7 @@ case class Chord(key: String, primary: Boolean = false, ctrl: Boolean = false, m
         if (meta || (primary && command)) (if (command) "Cmd" else "Meta") else "",
         if (alt) (if (command) "Option" else "Alt") else "",
         if (shift) "Shift" else "").filter(_.nonEmpty)
-      (held :+ (if (key.length == 1) key.toUpperCase else key)).mkString("+")
+      (held :+ (if (key.length == 1) key.toUpperCase else Chord.along(key))).mkString("+")
     }
   }
 }
@@ -94,7 +94,19 @@ object Chord {
     else ""
   }
 
-  /** Whether the platform's name for a key is the key a chord names: the same without case, and "Space" for " ". */
-  def sameKey(name: String, key: String): Boolean =
-    name.toLowerCase == key.toLowerCase || (name == " " && key.toLowerCase == "space")
+  /** Whether the platform's name for a key is the key a chord names: the same without case, "Space" for " ", and the
+    * arrow a direction-relative name stands for (`along`). */
+  def sameKey(name: String, key: String): Boolean = {
+    val k = along(key)
+    name.toLowerCase == k.toLowerCase || (name == " " && k.toLowerCase == "space")
+  }
+
+  /** The arrow a direction-relative key name stands for in the language shown: "Onward" the arrow the words run
+    * towards (ArrowRight, or ArrowLeft right to left), "Backward" the other; any other name is itself. A key a part
+    * mirrors (a tab moved along its bar, a split's handle) is bound by these and mirrors with no work of its own. */
+  def along(key: String): String =
+    if (key.length != 6 && key.length != 8) key
+    else if (key.toLowerCase == "onward") (if (everyui.i18n.Direction.rtl()) "ArrowLeft" else "ArrowRight")
+    else if (key.toLowerCase == "backward") (if (everyui.i18n.Direction.rtl()) "ArrowRight" else "ArrowLeft")
+    else key
 }

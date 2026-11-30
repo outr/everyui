@@ -622,6 +622,11 @@ class Component(val node: RenderNode) {
     * held with it, as a list needs for Shift+Down or Ctrl+A. Asked just before the press reaches `event.key.down`. */
   def keepsEvent(e: KeyEvent): Boolean = keepsKey(e.key)
 
+  /** What `e` does here by this kind's keys as commands (`everyui.seam.Keys`): asked before `keepsEvent` while this
+    * has the focus, and, where nothing in what has the focus takes a key, of each component it is in, the nearest
+    * first. None by default; a kind with keys gives `keys.find(e, this)`. What it gives is run and the key is taken. */
+  def keysFor(e: KeyEvent): Option[() => Unit] = None
+
   /** Whether `e` is a key the platform's own field under this types with or moves its caret by (Enter in a box of
     * lines, the arrows, Backspace), while it is being edited: it reaches `event.key.down` and then the platform, untouched,
     * and the focus layer makes no use of it. Where `keepsEvent` keeps a key, the platform never sees it. */

@@ -1,0 +1,17 @@
+package everyui.theme
+
+/** How round EveryUI draws its corners (`Theme.shape`), by the part's role. A role left None is drawn as EveryUI draws
+  * it today, which for some follows the part's text size (a menu's, a dialog's) or height (a button's pill); `Some`
+  * gives that role's radius outright, in pixels, wherever it is drawn. `scale` multiplies every corner not given
+  * outright: 0 squares them all, 1.5 rounds them half again.
+  *
+  * {{{
+  *   Theme.shape @= Shape(card = Some(10.0), dialog = Some(10.0))     // NaboTV's 10 px cards and dialogs
+  *   Theme.shape @= Shape(scale = 0.0, button = Some(0.0))            // square everything
+  * }}} */
+final case class Shape(card: Option[Double] = None, button: Option[Double] = None, dialog: Option[Double] = None,
+                       chip: Option[Double] = None, menu: Option[Double] = None, field: Option[Double] = None,
+                       overlay: Option[Double] = None, scale: Double = 1.0) {
+  /** The radius of a corner of role `role` that EveryUI draws `own` today. */
+  def corner(role: Option[Double], own: Double): Double = role.getOrElse(own * scale)
+}
