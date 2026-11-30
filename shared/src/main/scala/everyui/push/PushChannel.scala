@@ -17,6 +17,7 @@ case class PushChannel(id: String,
                        description: String = "")
 
 object PushChannel {
-  /** The channel of a push that names none, as before channels could be named. */
-  val default: PushChannel = PushChannel("everyui.push", "Notifications")
+  /** The channel of a push that names none, as before channels could be named: "Notifications" in the language in use
+    * (Words' "system.notifications"; Android names it in the device's). */
+  def default: PushChannel = PushChannel("everyui.push", everyui.i18n.Words("system.notifications"))
 }

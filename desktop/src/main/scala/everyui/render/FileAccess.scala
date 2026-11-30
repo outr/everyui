@@ -166,7 +166,7 @@ object FileAccess {
     val extension = FileTypes.extension(name)
     if (extension.nonEmpty) chooser.getExtensionFilters.addAll(
       new FileChooser.ExtensionFilter("*." + extension, "*." + extension),
-      new FileChooser.ExtensionFilter("All files", "*"))
+      new FileChooser.ExtensionFilter(everyui.i18n.Words("system.allFiles"), "*"))
     Option(chooser.showSaveDialog(if (Host.scene == null) null else Host.scene.getWindow))
   }
 

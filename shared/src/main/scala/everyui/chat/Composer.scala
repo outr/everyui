@@ -120,8 +120,9 @@ class Composer(onSend: Draft => Unit,
     * "+"), files dropped on it are not taken, a paste `pasted` would make a file lands as words, and `pick` does nothing.
     * Files already attached stay until sent or taken off; the app clears `attachments` where it wants them gone. */
   val attachable: Var[Boolean] = own(Var(true))
-  /** What the empty field says. */
-  val placeholder: Var[String] = own(Var("Message"))
+  /** What the empty field says: "Message" in the language in use (Words' "composer.placeholder"), following it, until
+    * the app sets its own. */
+  val placeholder: Var[String] = own(Var(everyui.i18n.Words("composer.placeholder")))
   /** The app's guess at the next message, shown in the empty field (or as a chip) until it is taken or put away. */
   val suggestion: Var[Option[String]] = own(Var(None))
   /** The app's own controls before the field (a model to choose), and after it, before Send (a microphone). */

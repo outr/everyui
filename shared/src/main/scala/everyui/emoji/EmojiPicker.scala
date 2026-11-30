@@ -79,7 +79,8 @@ class EmojiPicker(columns: Int = EmojiPicker.columns) extends Container {
       "❤️", "🏳️").zipWithIndex.map { case (face, i) => i -> face } ++
     groups.map(g => Emoji.customCategory(g) -> CustomEmoji.all().find(_.group == g).map(_.code).getOrElse(""))
   private val tabs: Vector[Container] = tabFaces.map { case (c, face) =>
-    val name = if (c < 0) EmojiWords.recent else if (c >= Emoji.categories.size) groups(c - Emoji.categories.size)
+    val name = if (c < 0) EmojiWords.recent
+      else if (c >= Emoji.categories.size) EmojiWords.group(groups(c - Emoji.categories.size))
       else EmojiWords.category(c)
     new Container {
       private val glyph = CustomEmoji.of(face).map(e => new CustomEmojiView(e, 18.0)).getOrElse(new TextView {

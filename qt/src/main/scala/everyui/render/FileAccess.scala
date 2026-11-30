@@ -146,7 +146,8 @@ object FileAccess {
     * None when the person closes it. A spec puts a file of its own here. */
   private[everyui] var chooseSave: String => (Option[File] => Unit) => Unit = name => chosen => {
     val extension = FileTypes.extension(name)
-    val filters = if (extension.isEmpty) "" else "*." + extension + "\t*." + extension + "\nAll files\t*"
+    val filters = if (extension.isEmpty) "" else "*." + extension + "\t*." + extension + "\n" +
+      everyui.i18n.Words("system.allFiles") + "\t*"
     Host.dialog(2, everyui.i18n.Words.save, name, filters)(paths => chosen(paths.headOption.map(new File(_))))
   }
 

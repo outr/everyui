@@ -20,7 +20,8 @@ case class CustomEmoji(name: String, url: String, group: String = CustomEmoji.de
 }
 
 object CustomEmoji {
-  /** The group one is in unless it is given another. */
+  /** The group one is in unless it is given another: a name to tell it by, which the picker shows as "Custom" in the
+    * language in use (`EmojiWords.group`). */
   val defaultGroup: String = "Custom"
 
   /** The app's own emoji, every component that shows emoji following them: set as the workspace's come in, and again

@@ -92,13 +92,13 @@ object DownloadFile {
     val may = !Platform.remoteNavigation() && NoticeChannels.enabled(manager) &&
       (Build.VERSION.SDK_INT < 33 || Permissions.held("android.permission.POST_NOTIFICATIONS"))
     if (may) {
-      NoticeChannels.ensure(manager, channel, "Downloads", NotificationManager.IMPORTANCE_LOW)
+      NoticeChannels.ensure(manager, channel, PushCopy.word("system.downloads"), NotificationManager.IMPORTANCE_LOW)
       val open = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK)
       val notification = NoticeChannels.builder(context, channel, NotificationManager.IMPORTANCE_LOW)
         .setSmallIcon(android.R.drawable.stat_sys_download_done)
         .setContentTitle(name)
-        .setContentText("Download complete")
+        .setContentText(PushCopy.word("system.downloadComplete"))
         .setAutoCancel(true)
         .setContentIntent(PendingIntent.getActivity(context, uri.hashCode, open,
           PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
@@ -107,6 +107,7 @@ object DownloadFile {
       catch { case t: SecurityException => Platform.log("[web] the download's notification not posted: " + t.getMessage) }
     }
     else Host.activity.runOnUiThread(() =>
-      android.widget.Toast.makeText(context, "Downloaded " + name, android.widget.Toast.LENGTH_SHORT).show())
+      android.widget.Toast.makeText(context, PushCopy.word("system.downloaded").replace("{name}", name),
+        android.widget.Toast.LENGTH_SHORT).show())
   }
 }

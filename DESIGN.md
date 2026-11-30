@@ -1412,6 +1412,10 @@ Text that should follow a language change has to be bound: `TextView.bound(Tr.x)
 passed where a plain `String` is taken is read once, when the component is made, which the Streamer showed on the
 pairing screen's links before they were bound.
 
+EveryUI's own components say nothing in English alone: every word they show or say (a composer's "Message", the image
+viewer's "Download image", a media track's language, the channel of a push that names none) is in `Words` in its
+eleven languages.
+
 Verified on the desktop and the Google TV Streamer: the language screen first on a new device, German, Italian,
 Traditional and Simplified Chinese (the platform fonts fill in the glyphs Roboto lacks), and Arabic mirrored (the pairing
 row, right-aligned labels, a field's caret starting at the right, which needed `android:supportsRtl` in the manifest).

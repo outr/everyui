@@ -16,4 +16,7 @@ object EmojiWords {
   def none: String = word("emoji.none")
   /** A category's name, by its index in `Emoji.categories`. */
   def category(i: Int): String = word("emoji.category" + i.toString)
+  /** A group of the app's own emoji by name: its own, or, for the group one is in unless given another
+    * (`CustomEmoji.defaultGroup`), "Custom" in the language in use. */
+  def group(name: String): String = if (name == CustomEmoji.defaultGroup) word("emoji.custom") else name
 }

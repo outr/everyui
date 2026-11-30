@@ -1,18 +1,22 @@
 package everyui.component
 
+import everyui.i18n.Words
+
 /** One track of what is playing: a language to hear it in, or a language to read it in. `id` is the platform's own
   * name for it (an index, a handle) and is only meaningful to the platform that gave it out; `kind` is "audio" or
   * "text"; `language` is the tag the file carries where it carries one ("en", "fr"), and `label` is what a person
   * should be shown. `format` is what a text track is written in ("SRT", "PGS"), where the platform can say: two
   * English tracks are told apart by it, and a picture subtitle known for what it is. */
 case class MediaTrack(id: String, kind: String, language: String = "", label: String = "", format: String = "") {
-  /** What to call it in a list: what the file said, else the language, else its place — with its format after it
-    * where that is known and not already said ("English (SRT)", "Subtitles (PGS)"). */
+  /** What to call it in a list, in the language in use: what the file said, else the language, else its place — with
+    * its format after it where that is known and not already said ("English (SRT)", "Subtitles (PGS)"). */
   def name: String = {
     val written = if (format.isEmpty) "" else " (" + format + ")"
     if (label.nonEmpty) { if (label.toLowerCase.contains(format.toLowerCase)) label else label + written }
     else if (language.nonEmpty) MediaTrack.languageName(language) + written
-    else if (format.nonEmpty) "Subtitles" + written
+    else if (format.nonEmpty) Words("media.subtitles") + written
+    else if (kind == MediaTrack.Audio) Words("media.audioTrack").replace("{id}", id)
+    else if (kind == MediaTrack.Text) Words("media.textTrack").replace("{id}", id)
     else kind.capitalize + " " + id
   }
 }
@@ -46,9 +50,10 @@ object MediaTrack {
   /** Each language this knows by name, back to its two-letter tag. */
   private val short: Map[String, String] = named.filter(_._1.length == 2).map(e => e._2 -> e._1)
 
-  /** The language in words, where it is one this knows; else the tag it was given. */
+  /** The language in words, in the language in use (Words' "language.fr", …), where it is one this knows; else the tag
+    * it was given. */
   def languageName(tag: String): String = {
     val key = tag.trim.toLowerCase.split("[-_]").headOption.getOrElse("")
-    named.getOrElse(key, tag)
+    named.get(key).flatMap(short.get).map(code => Words("language." + code)).getOrElse(tag)
   }
 }

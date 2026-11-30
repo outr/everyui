@@ -143,7 +143,7 @@ object PushAccess {
                    replies: Vector[String], own: Boolean): Unit = {
     val notify = manager(context)
     val message = kindOf(notify, sent)
-    val channel = message.channel.getOrElse(PushChannel.default)
+    val channel = message.channel.getOrElse(PushChannel.default.copy(name = PushCopy.word("system.notifications")))
     open(notify, channel)
     val id = (message.title + message.body + message.path.getOrElse("") + System.nanoTime().toString).hashCode
     // a conversation's message stacked with its others (not a summary, which lists its group's)

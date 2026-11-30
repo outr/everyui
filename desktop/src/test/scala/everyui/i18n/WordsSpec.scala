@@ -16,11 +16,11 @@ class WordsSpec extends FxSpec {
   private val english = Words.languages("en")
   private val tabs = List("add", "close", "closeOthers", "closeAll", "closeLeft", "closeRight", "openRight", "openDown",
     "moveRight", "moveLeft", "moveDown", "moveUp", "unsplit", "nextGroup", "previousGroup", "maximize", "unmaximize",
-    "none").map("tabs." + _)
+    "none", "closeGroup").map("tabs." + _)
   /** The families of words that were English alone until they were given to Words, and how many each has. */
-  private val families = List("chat." -> 59, "composer." -> 15, "date." -> 28, "emoji." -> 15, "log." -> 22, "table." -> 34,
+  private val families = List("chat." -> 59, "composer." -> 16, "date." -> 28, "emoji." -> 16, "log." -> 22, "table." -> 34,
     "list." -> 2, "color." -> 6, "map." -> 2, "graph." -> 1, "markdown." -> 3, "picker." -> 4, "call." -> 26,
-    "push." -> 2)
+    "push." -> 2, "image." -> 1, "media." -> 3, "language." -> 24, "system." -> 6)
 
   /** The names of a message's arguments: `{n}`, `{n, plural, …}`, not a plural's own branches. */
   private def arguments(message: String): Set[String] = "\\{(\\w+)[,}]".r.findAllMatchIn(message).map(_.group(1)).toSet
@@ -102,11 +102,18 @@ class WordsSpec extends FxSpec {
       families.foreach { case (prefix, n) =>
         withClue(prefix + ": ")(english.keySet.count(_.startsWith(prefix)) shouldBe n)
       }
-      val keys = english.keySet.filter(k => families.exists(f => k.startsWith(f._1)))
+      // the system's words and the languages' names are borrowed more often ("Downloads", "Notifications", "Hindi"),
+      // so they are counted on their own
+      val apart = List("system.", "language.")
+      val keys = english.keySet.filter(k => families.exists(f => k.startsWith(f._1)) && !apart.exists(k.startsWith))
       shipped.filter(_ != "en").foreach { code =>
         val same = keys.filter(k => Words.languages(code)(k) == english(k))
-        // a word or two is the same as the English ("Hex", "Offline", French "Conversation"), never many
-        withClue(code + " same as English " + same + ": ")(same.size should be <= 6)
+        // a word or two is the same as the English ("Hex", "Offline", French "Conversation" and "Message"), never many
+        withClue(code + " same as English " + same + ": ")(same.size should be <= 7)
+        apart.foreach { prefix =>
+          val borrowed = english.keySet.filter(k => k.startsWith(prefix) && Words.languages(code)(k) == english(k))
+          withClue(code + " " + prefix + " same as English " + borrowed + ": ")(borrowed.size should be <= 3)
+        }
       }
     }
     "say every component's words by its key in every language, never the key itself" in {

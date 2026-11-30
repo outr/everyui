@@ -110,7 +110,7 @@ class ImageViewer(sources: List[String], start: Int, closed: () => Unit = () => 
     pill.position.left := (ui.size.width() - pill.size.width()) / 2.0
     pill.position.top := ui.size.height() - 12.0 - pill.size.height()
     val downloading = Var(false)
-    val save = new IconButton(everyui.font.MaterialIcon.Download, "Download image", () => {
+    val save = new IconButton(everyui.font.MaterialIcon.Download, everyui.i18n.Words("image.download"), () => {
       download match {
         case Some(action) => action(index())
         case None if !downloading() =>

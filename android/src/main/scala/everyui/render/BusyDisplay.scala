@@ -100,7 +100,8 @@ object BusyDisplay {
 
   private def ensureChannel(): Unit = if (!channelMade) {
     if (Build.VERSION.SDK_INT >= 26) {
-      val made = new NotificationChannel(channel, "In progress", NotificationManager.IMPORTANCE_LOW)
+      val made = new NotificationChannel(channel, PushCopy.word("system.inProgress"),
+        NotificationManager.IMPORTANCE_LOW)
       made.setShowBadge(false)
       manager.createNotificationChannel(made)
     }

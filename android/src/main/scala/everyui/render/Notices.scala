@@ -53,7 +53,8 @@ object Notices {
       while (taps.size > 100) taps.remove(taps.head._1)
       val context = Host.activity
       val notify = manager
-      NoticeChannels.ensure(notify, channel, "Notifications", NotificationManager.IMPORTANCE_DEFAULT)
+      NoticeChannels.ensure(notify, channel, PushCopy.word("system.notifications"),
+        NotificationManager.IMPORTANCE_DEFAULT)
       val launch = Option(context.getPackageManager.getLaunchIntentForPackage(context.getPackageName))
         .getOrElse(new Intent(Intent.ACTION_MAIN).setPackage(context.getPackageName))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
