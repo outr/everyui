@@ -75,7 +75,8 @@ object ChatEntry {
       * default, which makes nothing. Set, changed or cleared at any time, the message is marked again in place; set
       * while it streams, one is marked once its words have arrived. Where it also asks (`Attention.Asking`), the
       * words under the bubble say how many there are ("2 questions for you") and a press on them (Enter, OK) brings
-      * each into view in turn. Only a message drawn as Markdown (`MessageMarkdown`, the default) shows them. */
+      * each into view in turn. Only a message drawn as Markdown shows them: by default, or by an app's render whose
+      * words hold it (`MessageWords`). */
     def highlights: Var[Vector[MessageHighlight]] = highlightsMade.getOrElse {
       val v: Var[Vector[MessageHighlight]] = Var(Vector.empty)
       highlightsMade = Some(v)

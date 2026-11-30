@@ -34,9 +34,10 @@ import reactify.*
   * actions, Up and Down go between the message, the chips and the actions.
   *
   * Its highlighted passages (`ChatEntry.Message.highlights`) are marked in its words where they are drawn as Markdown
-  * (`MessageMarkdown`). Where it asks too, the words under the bubble count them ("2 questions for you") where they
-  * are the default's, and a press on them (a click, Enter, a remote's OK) brings the next into view (`reveal`), from
-  * the first again after the last, and says it; the forward arrow on the message comes to them before its actions.
+  * (`MessageMarkdown`, or any render's words holding it: `MessageWords`). Where it asks too, the words under the
+  * bubble count them ("2 questions for you") where they are the default's, and a press on them (a click, Enter, a
+  * remote's OK) brings the next into view (`reveal`), from the first again after the last, and says it; the forward
+  * arrow on the message comes to them before its actions.
   *
   * On a phone (`width` under `Transcript.narrow`) everybody else's avatar goes small at the start of the name's line,
   * and the bubble under them takes all the width but the side margins. */
@@ -368,11 +369,9 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
 
   // ---- its highlights: nothing made or bound for a message with none ----
 
-  // the Markdown its words are drawn in, which marks them: a message drawn otherwise marks none
-  private def markdown: Option[everyui.markdown.MarkdownView] = words match {
-    case w: MessageMarkdown => Some(w.view)
-    case _ => None
-  }
+  // the Markdown its words are drawn in, which marks them, wherever the render put it (`MessageWords`): words drawn
+  // otherwise mark none
+  private def markdown: Option[everyui.markdown.MarkdownView] = MessageWords.markdownOf(words)
   private def mark(list: Vector[MessageHighlight]): Unit = markdown.foreach { v =>
     val now = list.map(_.passage)
     if (v.passages() != now) v.passages @= now

@@ -60,7 +60,9 @@ import scala.concurrent.duration.{DurationInt, FiniteDuration}
   * and goes.
   *
   * `render` makes a message's words from its text and the widest they may be: Markdown by default
-  * (`MessageMarkdown.render`), as narrow as a short reply, or plain text (`MessageText.plain`).
+  * (`MessageMarkdown.render`), as narrow as a short reply, or plain text (`MessageText.plain`). A render of the app's
+  * own keeps the mentions and a message's highlights wherever its words hold Markdown: a `MessageMarkdown` or a
+  * `MarkdownView` among what it holds when made, or the one it names by mixing in `MessageWords`.
   *
   * {{{
   *   val entries = Var(Vector.empty[ChatEntry])
@@ -73,20 +75,20 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
                  val loadOlder: Option[() => Task[Vector[ChatEntry]]] = None,
                  val render: (Val[String], Val[Double]) => Component = MessageMarkdown.render) extends Container {
   /** The names a message mentions as "@" and the name ("@Ada", "@Matt Hicks", whatever its case), drawn in the mention
-    * colour on a faint wash where its words are Markdown (`MessageMarkdown`, the default `render`), not in code or a
-    * link (`everyui.markdown.Mentions`): the conversation's people, say, given again as they come and go. */
+    * colour on a faint wash where its words are Markdown (the default `render`, or any holding Markdown:
+    * `MessageWords`), not in code or a link (`everyui.markdown.Mentions`): the conversation's people, say, given again
+    * as they come and go. */
   val mentions: Var[Set[String]] = own(Var(Set.empty[String]))
   /** What a press on a mention does (a click, a tap, or Enter on the paragraph it is in), with whom it names, the
     * entry and the words it was pressed in (`MentionPressed`): none, and a mention is only drawn. */
   val onMention: Var[Option[MentionPressed => Unit]] = own(Var(None))
-  // the words of `entry` as `render` makes them, following `mentions` and `onMention` where they are Markdown
+  // the words of `entry` as `render` makes them, following `mentions` and `onMention` wherever they hold Markdown
+  // (`MessageWords`), not only where they are the default's
   private def words(entry: ChatEntry): (Val[String], Val[Double]) => Component = (text, widest) => {
     val made = render(text, widest)
-    made match {
-      case m: MessageMarkdown =>
-        m.view.mentions := mentions()
-        m.view.onMention := onMention().map(f => (name: String, at: Component) => f(MentionPressed(name, entry, at)))
-      case _ => ()
+    MessageWords.markdownOf(made).foreach { v =>
+      v.mentions := mentions()
+      v.onMention := onMention().map(f => (name: String, at: Component) => f(MentionPressed(name, entry, at)))
     }
     made
   }

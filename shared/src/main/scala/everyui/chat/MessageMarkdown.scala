@@ -20,9 +20,10 @@ import reactify.*
   *     onLink = url => openInBrowser(url)))
   * }}} */
 class MessageMarkdown(text: Val[String], widest: Val[Double], direction: TextDirection = TextDirection.Auto,
-                      onLink: String => Unit = MarkdownView.follow) extends Container {
+                      onLink: String => Unit = MarkdownView.follow) extends Container with MessageWords {
   val view: MarkdownView = new MarkdownView(text(), MarkdownStyle.compact, onLink, direction = direction,
     measures = true, breaks = true)
+  def markdown: Option[MarkdownView] = Some(view)
   view.content := text()
   view.size.width := math.max(1.0, view.natural() match {
     case Some(across) => math.min(widest(), math.ceil(across) + 1.0)
