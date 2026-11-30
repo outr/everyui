@@ -1,13 +1,14 @@
 package everyui.date
 
 import everyui.component.types.Semantics
-import everyui.component.{Container, IconButton, TextInput, TextView}
+import everyui.component.{Container, IconButton, OverlayAsk, OverlayForm, TextInput, TextView}
 import everyui.event.Key
 import everyui.font.MaterialIcon
 import everyui.i18n.Strings
 import everyui.layout.{HorizontalLayout, VerticalLayout}
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
+import everyui.ui
 import reactify.*
 
 /** A time of day in a field, `width` wide: the time as the language writes it on its own clock ("3:30 PM", "15:30"),
@@ -65,9 +66,10 @@ class TimeField(label: => String = DateWords.time, val value: Var[Option[ClockTi
       face.size.width @= across
       face.size.height @= 56.0
       face.radius @= 10.0
-      face.borderWidth := (if (face.focusShown()) 2.5 else 1.0)
-      face.borderColor := (if (face.focusShown()) Theme.accent() else Theme.edge())
-      face.backgroundColor := (if (face.focusShown()) Theme.controlLit() else Theme.raised())
+      face.borderWidth := (if (face.focusShown()) FocusLook.widthOf(2.5) else 1.0)
+      face.borderColor := (if (face.focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.edge())
+      face.backgroundColor :=
+        (if (face.focusShown()) FocusLook.groundOf(Theme.controlLit(), Theme.raised()) else Theme.raised())
       face.semantics := Semantics.button(label + ", " + written(value()))
       caption.position.left @= 14.0
       caption.position.top @= 7.0
@@ -92,8 +94,28 @@ class TimeField(label: => String = DateWords.time, val value: Var[Option[ClockTi
   // written again on the clock of the language it changes to
   follow(Strings.language, (_: everyui.i18n.Language) => if (error().isEmpty) tidy())
 
-  /** The picker, in a dialog, at the time in the field. What the button, Alt+Down and a remote's OK open. */
-  def open(): Unit = TimePicker.pick(label, value(), step).map(_.foreach(t => set(t))).start()
+  /** The picker, in a dialog, at the time in the field, or as its `presentation` says: dropped from the field, the
+    * time set as its wheels turn, or a dialog as a sheet or covering the screen. What the button, Alt+Down and a
+    * remote's OK open. */
+  def open(): Unit = {
+    val f = presentation()(OverlayAsk(OverlayForm.Centred, byTouch, true, ui.size.width()))
+    if (f == OverlayForm.Drop) {
+      val at: Var[Option[ClockTime]] =
+        Var(Some(value().getOrElse(ClockTime.rounded(ClockTime.now(), math.max(1, step)))))
+      val picker = new TimePicker(at, step)
+      at.attach(_.foreach(t => set(t)))
+      DateDialog.drop(line, picker, () => Some(picker.hours))
+    }
+    else TimePicker.pick(label, value(), step, form = if (f == OverlayForm.Centred) None else Some(f))
+      .map(_.foreach(t => set(t))).start()
+  }
+
+  /** How its picker goes up (`OverlayForm`): as the app says (`TimeField.defaults.presentation`: in a dialog), until it
+    * is given its own. */
+  val presentation: everyui.seam.Policy[OverlayAsk => OverlayForm] =
+    own(everyui.seam.Policy.follow(TimeField.defaults.presentation))
+  // whether a finger asked for it, known as it is made (`OverlayAsk.finger`)
+  private val byTouch: Boolean = OverlayAsk.finger
 
   private def set(t: ClockTime): Unit = {
     error @= None
@@ -132,4 +154,13 @@ class TimeField(label: => String = DateWords.time, val value: Var[Option[ClockTi
   }
 
   override def kind: String = "TimeField(" + label + ")"
+}
+
+object TimeField {
+  /** The app's values every time field follows until it is given its own. */
+  object defaults {
+    /** How a time field's picker goes up (`OverlayForm`): in a dialog in the middle of the screen. */
+    val presentation: everyui.seam.Policy[OverlayAsk => OverlayForm] =
+      new everyui.seam.Policy[OverlayAsk => OverlayForm](_ => OverlayForm.Centred)
+  }
 }

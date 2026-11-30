@@ -4,7 +4,7 @@ import everyui.async.Task
 import everyui.component.*
 import everyui.component.types.{Autofill, WhiteSpace}
 import everyui.event.Key
-import everyui.focus.Focus
+import everyui.focus.{FirstArrow, Focus}
 import everyui.font.MaterialIcon
 import everyui.i18n.{Direction, Words}
 import everyui.keymap.{Chord, Command, Keymap}
@@ -110,7 +110,15 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   /** When the row under the cursor is drawn lit, and whether a mouse shades the row it rests on (`Lighting`): as the
     * app says (`Theme.lighting`) until it is given its own. */
   val lighting: Policy[Lighting] = own(Policy.follow(Theme.lighting))
+  /** What the first arrow in the field does while the cursor's row is unlit (`FirstArrow`): as the app says
+    * (`FilterPicker.defaults.firstArrow`: `MovesOn`, as a quick open does), until it is given its own. */
+  val firstArrow: Policy[FirstArrow] = own(Policy.follow(FilterPicker.defaults.firstArrow))
   private val arrowed: Var[Boolean] = own(Var(false))
+  /** How it goes up (`OverlayForm`): as the app says (`FilterPicker.defaults.presentation`: in the middle, a fifth of
+    * the way down), until it is given its own. */
+  val presentation: Policy[OverlayAsk => OverlayForm] = own(Policy.follow(FilterPicker.defaults.presentation))
+  // whether a finger asked for it, known as it is made (`OverlayAsk.finger`)
+  private val byTouch: Boolean = OverlayAsk.finger
   /** Whether the row under the cursor, what Enter chooses, is drawn lit, as its `lighting` says: by
     * default once the keys have moved the focus or the cursor (`Focus.visible`, or an arrow in the field), and always
     * where a remote moves the focus. Typing in the field lights nothing. */
@@ -205,8 +213,11 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
     // the first of them, where nothing is lit, moves on from the cursor's row as the next do, lighting the row it comes
     // to: the cursor's row is what Enter chooses unlit, so it counts as current (as in a quick open; a menu's first
     // arrow only lights its entry)
+    // (or, where its `firstArrow` says `Lights`, the first only lights the cursor's row, as a menu's does)
+    val lights = FilterPicker.moves(k.key) && !lit() && firstArrow() == FirstArrow.Lights
     if (FilterPicker.moves(k.key)) arrowed @= true
-    if (k.key == Key.ArrowDown) list.moveTo(math.min(list.count - 1, at + 1))
+    if (lights) ()
+    else if (k.key == Key.ArrowDown) list.moveTo(math.min(list.count - 1, at + 1))
     else if (k.key == Key.ArrowUp) list.moveTo(math.max(0, at - 1))
     else if (k.key == Key.PageDown) list.moveTo(math.min(list.count - 1, at + FilterPicker.rowsShown))
     else if (k.key == Key.PageUp) list.moveTo(math.max(0, at - FilterPicker.rowsShown))
@@ -309,6 +320,10 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
     val first = if (focusField) field else list
     if (Modal.top.exists(_.kind == kind)) Modal.show(this, first, gone, dim = false, centre = false)
     else Modal.over(this, first, gone, dim = false, centre = false)
+    // or up as its presentation says (`OverlayForm`): a fifth of the way down by default, with nothing to drop from
+    val form = presentation()(OverlayAsk(OverlayForm.Centred, byTouch, true, ui.size.width()))
+    if (form == OverlayForm.Sheet) OverlaySheet.raise(this)
+    else if (form == OverlayForm.Full) OverlaySheet.cover(this)
     // the options' chords ahead of the app's own while it is up, as the keys of what is in front
     if (commands.nonEmpty) Keymap.global.commands @= commands ++ Keymap.global.commands()
     if (words() == initial) ask(initial) else words @= initial
@@ -401,6 +416,15 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
 }
 
 object FilterPicker {
+  /** The app's values every picker follows until it is given its own. */
+  object defaults {
+    /** What the first arrow in a picker a click or a tap put up does (`FirstArrow`): `MovesOn` from the cursor's row,
+      * lighting the one it comes to, by default (Matt's ruling of 2026-11-30, 7fab2019). */
+    val firstArrow: Policy[FirstArrow] = new Policy[FirstArrow](FirstArrow.MovesOn)
+    /** How a picker goes up (`OverlayForm`): `Centred`, in the middle a fifth of the way down the screen. */
+    val presentation: Policy[OverlayAsk => OverlayForm] =
+      new Policy[OverlayAsk => OverlayForm](_ => OverlayForm.Centred)
+  }
   val width: Double = 640.0
   /** How long the typing pauses before the query is asked, in seconds. */
   val debounce: Double = 0.12

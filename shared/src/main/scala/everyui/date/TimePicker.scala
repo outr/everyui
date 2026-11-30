@@ -2,7 +2,7 @@ package everyui.date
 
 import everyui.async.Task
 import everyui.component.types.FontWeight
-import everyui.component.{Container, TextView}
+import everyui.component.{Container, OverlayForm, TextView}
 import everyui.i18n.{DateText, Strings, Words}
 import everyui.theme.Theme
 import reactify.*
@@ -95,11 +95,12 @@ object TimePicker {
     *     .start()
     * }}} */
   def pick(title: String = DateWords.selectTime, initial: Option[ClockTime] = None, step: Int = 5,
-           okLabel: String = Words.ok, cancelLabel: String = Words.cancel): Task[Option[ClockTime]] = {
+           okLabel: String = Words.ok, cancelLabel: String = Words.cancel,
+           form: Option[OverlayForm] = None): Task[Option[ClockTime]] = {
     val start = initial.getOrElse(ClockTime.rounded(ClockTime.now(), math.max(1, step)))
     val value: Var[Option[ClockTime]] = Var(Some(start))
     val picker = new TimePicker(value, step)
     DateDialog.ask[ClockTime](title, picker, picker.size.width(), () => Some(picker.hours), () => value(), okLabel,
-      cancelLabel)
+      cancelLabel, form)
   }
 }

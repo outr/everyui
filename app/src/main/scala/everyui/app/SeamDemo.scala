@@ -152,6 +152,55 @@ object SeamDemo {
     check("lighting", follows && reached && Lighting.keys.lit(true, true) && !Lighting.keys.lit(true, false) &&
       Lighting.focus.lit(true, false))
 
+    // the focus look, the controls' lighting, the first arrow, the presentation and the hand-offs, as an app sets them
+    val tile = new Container {
+      focusable @= true
+      size.width @= 40.0
+      size.height @= 40.0
+    }
+    owner.children += tile
+    everyui.focus.Focus.decorate(tile)
+    val save = new everyui.component.Button("Save")
+    owner.children += save
+    val navy = everyui.Color.fromHex("1a2a4f")
+    Theme.focusLook @= everyui.theme.FocusLook(ring = Some(everyui.Color.fromHex("00e5ff")), fill = Some(navy))
+    Theme.lighting @= Lighting.focus
+    tile.focus()
+    val decorated = tile.backgroundColor() == navy && tile.borderWidth() == 2.5
+    save.focus()
+    check("focus look", decorated && save.backgroundColor() == navy && tile.borderWidth() == 0.0 &&
+      everyui.theme.FocusLook.fillOf(Theme.control()) == navy)
+    Theme.focusLook.reset()
+    Theme.lighting.reset()
+    check("focus look reset", everyui.theme.FocusLook.fillOf(Theme.control()) == Theme.control() &&
+      Lighting.keys.litOn(save) == save.focusShown())
+    val menuFirst = everyui.menu.Menu.defaults.firstArrow()
+    everyui.picker.FilterPicker.defaults.firstArrow @= everyui.focus.FirstArrow.Lights
+    val pickerFirst = everyui.picker.FilterPicker.defaults.firstArrow()
+    everyui.picker.FilterPicker.defaults.firstArrow.reset()
+    check("first arrow", menuFirst == everyui.focus.FirstArrow.Lights &&
+      pickerFirst == everyui.focus.FirstArrow.Lights &&
+      everyui.picker.FilterPicker.defaults.firstArrow() == everyui.focus.FirstArrow.MovesOn)
+    val ask = everyui.component.OverlayAsk(everyui.component.OverlayForm.Drop, true, false, 400.0)
+    val sheeted = everyui.menu.Menu.defaults.presentation()(ask) == everyui.component.OverlayForm.Sheet
+    everyui.date.DateField.defaults.presentation @= (_ => everyui.component.OverlayForm.Full)
+    val full = everyui.date.DateField.defaults.presentation()(ask) == everyui.component.OverlayForm.Full
+    everyui.date.DateField.defaults.presentation.reset()
+    check("presentation", sheeted && full &&
+      everyui.date.DateField.defaults.presentation()(ask) == everyui.component.OverlayForm.Centred)
+    val rail = new Container
+    owner.children += rail
+    rail.focusSuccessor @= everyui.focus.FocusSuccessor.first
+    rail.returnFocus @= everyui.focus.ReturnFocus(_ => Some(save))
+    check("hand-offs", !(rail.focusSuccessor() eq everyui.focus.FocusSuccessor.nearest) &&
+      rail.returnFocus().to(None).exists(_ eq save) &&
+      (Container.defaults.focusSuccessor() eq everyui.focus.FocusSuccessor.nearest))
+    var rested = 0
+    val resting = everyui.focus.Focus.settled.attach(_ => rested += 1)
+    everyui.focus.Focus.settled.emit(save)(_ => ())
+    everyui.focus.Focus.settled.reactions -= resting
+    check("settled", rested == 1)
+
     ui.children -= owner
     owner.dispose()
     Platform.log("seam done: " + failed.toString + " failed")

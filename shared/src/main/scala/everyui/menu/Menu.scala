@@ -2,9 +2,9 @@ package everyui.menu
 
 import everyui.component.*
 import everyui.component.types.{FontWeight, Semantics}
-import everyui.event.{FocusMoves, Key, KeyEvent, Pointer, PointerDrag}
-import everyui.focus.Focus
-import everyui.i18n.{Direction, Words}
+import everyui.event.{FocusMoves, Key, KeyEvent, Pointer}
+import everyui.focus.{FirstArrow, Focus}
+import everyui.i18n.Direction
 import everyui.kit.Mirror
 import everyui.layout.VerticalLayout
 import everyui.render.Platform
@@ -58,8 +58,22 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
     case Some(m) => Policy.follow(m.lighting)
     case None => Policy.follow(Theme.lighting)
   })
+  /** What the first arrow does in it opened by a click or a tap, its entry unlit (`FirstArrow`): as the menu it opened
+    * from says, else as the app does (`Menu.defaults.firstArrow`: `Lights`, the entry the focus is on), until it is
+    * given its own. */
+  val firstArrow: Policy[FirstArrow] = own(under match {
+    case Some(m) => Policy.follow(m.firstArrow)
+    case None => Policy.follow(Menu.defaults.firstArrow)
+  })
+  /** How it goes up (`OverlayForm`), asked as it goes up and again as its entries are measured: as the menu it opened
+    * from says, else as the app does (`Menu.defaults.presentation`: as asked, but a finger's menu too tall for its
+    * place as a sheet), until it is given its own. */
+  val presentation: Policy[OverlayAsk => OverlayForm] = own(under match {
+    case Some(m) => Policy.follow(m.presentation)
+    case None => Policy.follow(Menu.defaults.presentation)
+  })
   val rows: List[MenuRow] =
-    items.map(i => new MenuRow(i, across() - inset * 2.0, points, Menu.widest - inset * 2.0, lighting))
+    items.map(i => new MenuRow(i, across() - inset * 2.0, points, Menu.widest - inset * 2.0, lighting, firstArrow))
   // a menu to a screen reader, named by its title where it has one, its rows its entries
   semantics @= Semantics("menu", label = title)
   private val column = new Container {
@@ -75,9 +89,11 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
   /** Whether it is up as a sheet from the foot of the screen (`Menu.touch`): a finger's menu too tall for its place. */
   def isSheet: Boolean = sheet()
   private val sheet: Var[Boolean] = own(Var(false))
+  // whether it is up covering the screen (`OverlayForm.Full`)
+  private val full: Var[Boolean] = own(Var(false))
   // how far down a drag on its grip has drawn the sheet
   private val pulled: Var[Double] = own(Var(0.0))
-  private val grip: Double = 28.0
+  private val grip: Double = OverlaySheet.grip
   private val top: Val[Double] = own(Val(heading.map(_.size.height() + points * 1.6).getOrElse(inset) +
     (if (sheet()) grip else 0.0)))
   private val scroll = new ScrollContainer {
@@ -87,7 +103,7 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
   // the submenu this opened, while it is up
   private var opened: Option[Menu] = None
 
-  across := (if (sheet()) math.min(ui.size.width(), Menu.sheetWidest()) else
+  across := (if (full()) ui.size.width() else if (sheet()) math.min(ui.size.width(), Menu.sheetWidest()) else
     math.min(math.max(Menu.minWidth(), rows.map(_.natural()).foldLeft(0.0)(math.max) + inset * 2.0), Menu.widest))
   heading.foreach { h =>
     Mirror.place(h, () => size.width(), () => points * 1.2)
@@ -97,8 +113,8 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
   scroll.position.top := top()
   scroll.size.width := across() - inset * 2.0
   // as a sheet, kept `Menu.tapRoom` short of the head of the screen, to be tapped to close it
-  scroll.size.height := math.min(column.size.height(),
-    ui.size.height() - (if (sheet()) Menu.tapRoom() else 16.0) - top() - inset)
+  scroll.size.height := (if (full()) ui.size.height() - top() - inset else math.min(column.size.height(),
+    ui.size.height() - (if (sheet()) Menu.tapRoom() else 16.0) - top() - inset))
   size.width := across()
   size.height := top() + scroll.size.height() + inset
   backgroundColor := Theme.raised()
@@ -245,13 +261,22 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
                        dismissed: () => Unit = () => (), room: () => Double = () => ui.size.height() - 16.0): Unit = {
     val first: Component = choosable.find(_.item.active).orElse(choosable.headOption).getOrElse(this)
     val after = () => if (under.isEmpty && !settled) dismissed()
-    if (over || !Modal.top.forall(_.kind == "Menu")) Modal.over(this, first, after, dim = dim, centre = centre)
-    else Modal.show(this, first, after, dim = dim, centre = centre)
-    // a finger's menu too tall for its place, now or once its entries are measured, goes up as a sheet
-    if (byTouch) {
-      val tall = () => if (!sheet() && top() + column.size.height() + inset > room() - Menu.tapRoom()) asSheet()
-      follow(column.size.height, (_: Double) => tall())
-      tall()
+    // how it goes up, as its presentation says (`OverlayForm`): by default as asked, but a finger's menu too tall for
+    // its place, now or once its entries are measured, as a sheet
+    val asked = if (centre) OverlayForm.Centred else OverlayForm.Drop
+    val form = () => presentation()(OverlayAsk(asked, byTouch,
+      top() + column.size.height() + inset <= room() - Menu.tapRoom(), ui.size.width()))
+    val now = form()
+    // (one dropped that the app puts in the middle goes up as a remote's menu does, over a dimmed screen)
+    val middle = now == OverlayForm.Centred && asked != OverlayForm.Centred
+    if (over || !Modal.top.forall(_.kind == "Menu"))
+      Modal.over(this, first, after, dim = dim || middle, centre = centre || middle)
+    else Modal.show(this, first, after, dim = dim || middle, centre = centre || middle)
+    if (now == OverlayForm.Full) asFull()
+    else {
+      val sheeted = () => if (!sheet() && form() == OverlayForm.Sheet) asSheet()
+      follow(column.size.height, (_: Double) => sheeted())
+      sheeted()
     }
   }
 
@@ -260,41 +285,33 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
     * (or activated, by a screen reader), and the dimmed screen above it tapped to close it. */
   private def asSheet(): Unit = {
     sheet @= true
-    position.left := (ui.size.width() - size.width()) / 2.0
-    position.top := ui.size.height() - size.height() + pulled()
-    // the dialog's sheet under it, which closes the menu tapped, dimmed
-    parent().foreach(_.backgroundColor := Theme.backdrop())
-    val bar = new Container
-    bar.size.width @= 36.0
-    bar.size.height @= 4.0
-    bar.radius @= 2.0
-    bar.backgroundColor := Theme.muted()
-    val handle = new Container
-    handle.size.width := size.width()
-    handle.size.height @= grip
-    handle.semantics @= Semantics.button(Words.close)
-    handle.children += bar
-    bar.position.left := (handle.size.width() - 36.0) / 2.0
-    bar.position.top @= 10.0
-    handle.event.click.attach(_ => Modal.remove(this))
-    // dragged down: closed once further than a quarter of it (or 64), else back up
-    val from: Var[Option[Double]] = handle.own(Var(None))
-    new PointerDrag(handle, (_, y) => {
-      val now = y + handle.absoluteTop
-      if (from().isEmpty) from @= Some(now)
-      pulled @= math.max(0.0, now - from().getOrElse(now))
-    }, () => {
-      from @= None
-      if (pulled() >= math.max(64.0, size.height() / 4.0)) Modal.remove(this)
-      else pulled @= 0.0
-    })
-    children += handle
+    // the one sheet (`OverlaySheet`), its grip in the room kept at the menu's top
+    OverlaySheet.place(this, pulled)
+    children += OverlaySheet.handle(this, pulled)
+  }
+
+  /** Up covering the screen (`OverlayForm.Full`): as wide and as tall as it, at its head, its entries scrolling. */
+  private def asFull(): Unit = {
+    full @= true
+    radius @= 0.0
+    OverlaySheet.cover(this)
   }
 
   override def kind: String = "Menu"
 }
 
 object Menu {
+  /** The app's values every menu follows until it is given its own. */
+  object defaults {
+    /** What the first arrow does in a menu a click or a tap opened (`FirstArrow`): `Lights` the entry the focus is on,
+      * by default (Matt's ruling, 0dc62cda), rather than moving on from a place never seen. */
+    val firstArrow: Policy[FirstArrow] = new Policy[FirstArrow](FirstArrow.Lights)
+    /** How a menu goes up (`OverlayForm`): as it is asked to (dropped from a button or at the pointer, a remote's in
+      * the middle), but a finger's too tall for its place, leaving less than `tapRoom` to tap outside it, up as a sheet
+      * from the foot of the screen (68b22790, 5f2df3f9). */
+    val presentation: Policy[OverlayAsk => OverlayForm] =
+      new Policy[OverlayAsk => OverlayForm](Menu.ownWay)
+  }
   /** How big a menu's words are: a television's app sets it larger once, before it opens any. */
   val textSize: Var[Double] = Var(14.0)
   /** The least width of a menu. */
@@ -314,8 +331,10 @@ object Menu {
     * touch laptop as on a phone), or, with no pointer used just now, the screen is touched and has no fine pointer (a
     * phone's menu opened by the app). Never where a remote moves the focus; a mouse's and the keys' menus drop as
     * ever. */
-  def touch: Boolean = !Platform.remoteNavigation() &&
-    (if (Pointer.recent) Pointer.finger else Platform.touchSupport() && !Platform.pointerSupport())
+  def touch: Boolean = OverlayAsk.finger
+
+  /** EveryUI's own way a menu goes up (`defaults.presentation`). */
+  val ownWay: OverlayAsk => OverlayForm = a => if (a.finger && !a.fits) OverlayForm.Sheet else a.asked
 
   /** A menu in the middle of the screen under `title`, over a dimmed screen: what a remote's menu is. */
   def show(items: List[MenuItem], title: String = "", dismissed: () => Unit = () => ()): Menu = {
@@ -338,13 +357,16 @@ object Menu {
   /** A menu dropped from `anchor`: under it at its start, or over it where below has no room. Closed, it gives the focus
     * back to what had it before the press that opened it, where that press moved the focus to `anchor` (a field's focus,
     * a button pressed for its menu): else to what had it as it opened, `anchor` most often. */
-  def below(anchor: Component, items: List[MenuItem], dismissed: () => Unit = () => ()): Menu = {
+  def below(anchor: Component, items: List[MenuItem], dismissed: () => Unit = () => (),
+            presentation: Option[OverlayAsk => OverlayForm] = None): Menu = {
     // asked before the menu takes the focus, which moves it again
     // (or, where a click takes no focus, let it go from there: Focus.clicked)
     val back = if (Pointer.recent && (Focus.focused().exists(_ eq anchor) ||
       (Focus.focused().isEmpty && !Platform.remoteNavigation()))) FocusMoves.before
       else None
     val menu = new Menu(items)
+    // (one asked to go up its own way, its presentation given before it does)
+    presentation.foreach(p => menu.presentation @= p)
     val left = anchor.absoluteLeft
     val top = anchor.absoluteTop
     val after = top + anchor.size.height() + 4.0

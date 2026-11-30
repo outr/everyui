@@ -3,7 +3,7 @@ package everyui.component
 import everyui.Color
 import everyui.component.types.Semantics
 import everyui.font.MaterialIcon
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A box that is checked or not, its label beside it and a note under it; a click, a tap or Enter flips it. The focus
@@ -62,9 +62,11 @@ class Checkbox(label: String, initial: Boolean = false, note: Option[String] = N
     case Some(d) => d.position.top() + d.size.height() + 8.0
     case None => math.max(line, titleBottom + title.position.top())
   })
-  backgroundColor := (if (focusShown() || event.pointer.over()) Theme.controlLit() else Color.Clear)
-  borderWidth := (if (focusShown()) (if (compact) 2.0 else 2.5) else 0.0)
-  borderColor := Theme.accent()
+  backgroundColor := (if (focusShown())
+    FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Color.Clear)
+    else if (event.pointer.over()) Theme.controlLit() else Color.Clear)
+  borderWidth := (if (focusShown()) FocusLook.widthOf(if (compact) 2.0 else 2.5) else 0.0)
+  borderColor := FocusLook.ringOf(Theme.accent())
   children ++= List(box, title)
   detail.foreach(d => children += d)
   tapSlop @= true

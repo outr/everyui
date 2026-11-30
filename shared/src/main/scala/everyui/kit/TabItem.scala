@@ -10,7 +10,7 @@ import everyui.font.MaterialIcon
 import everyui.layout.HorizontalLayout
 import everyui.menu.{Menu, MenuItem}
 import everyui.render.Platform
-import everyui.theme.{Lighting, Theme}
+import everyui.theme.{FocusLook, Lighting, Theme}
 import reactify.*
 
 /** One tab of a `TabBar`: its label, in the accent and underlined while it is the one shown, lit while focused. A
@@ -136,7 +136,7 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
   focusable @= true
   size.width := row.size.width() + TabItem.padH * 2.0
   size.height @= TabBar.height
-  backgroundColor := (if (lit()) Theme.controlLit() else Color.Clear)
+  backgroundColor := (if (lit()) FocusLook.fillOf(Theme.controlLit()) else Color.Clear)
   row.position.left @= TabItem.padH
   row.position.top := (TabBar.height - row.size.height()) / 2.0
   underline.size.width := size.width()

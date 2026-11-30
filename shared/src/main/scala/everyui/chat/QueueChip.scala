@@ -6,7 +6,7 @@ import everyui.event.{Key, KeyEvent, PointerDrag}
 import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.kit.Mirror
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import everyui.Color
 import reactify.*
 
@@ -47,9 +47,11 @@ class QueueChip(val draft: Draft, edit: () => Unit, remove: () => Unit, keys: Ke
   focusable @= true
   size.height @= QueueChip.height
   radius @= 8.0
-  backgroundColor := (if (focusShown() || event.pointer.over()) Theme.controlLit() else Theme.surface())
-  borderWidth := (if (focusShown()) 2.0 else 1.0)
-  borderColor := (if (focusShown()) Theme.accent() else Theme.border())
+  backgroundColor := (if (focusShown())
+    FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Theme.surface())
+    else if (event.pointer.over()) Theme.controlLit() else Theme.surface())
+  borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 1.0)
+  borderColor := (if (focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.border())
   semantics := Semantics.button(ChatWords.queuedItem(index() + 1, count(), QueueChip.said(draft)) + ". " +
     ChatWords.queuedHelp)
 
@@ -174,13 +176,14 @@ object QueueChip {
     b.radius @= 13.0
     b.tooltip @= tip
     b.semantics @= Semantics.button(tip)
-    b.backgroundColor := (if ((stopOf.nonEmpty && b.focusShown()) || b.event.pointer.over()) Theme.control()
-      else Color.Clear)
+    b.backgroundColor := (if (stopOf.nonEmpty && b.focusShown())
+      FocusLook.groundOf(Theme.control(), if (b.event.pointer.over()) Theme.control() else Color.Clear)
+      else if (b.event.pointer.over()) Theme.control() else Color.Clear)
     icon.color := (if ((stopOf.nonEmpty && b.focusShown()) || b.event.pointer.over()) Theme.text() else Theme.muted())
     stopOf.foreach { chip =>
       b.focusable @= true
-      b.borderWidth := (if (b.focusShown()) 2.0 else 0.0)
-      b.borderColor := Theme.accent()
+      b.borderWidth := (if (b.focusShown()) FocusLook.widthOf(2.0) else 0.0)
+      b.borderColor := FocusLook.ringOf(Theme.accent())
       b.event.key.down.attach(e => if (e.key == Key.Escape) chip.focus())
     }
     icon.position.left @= 5.0

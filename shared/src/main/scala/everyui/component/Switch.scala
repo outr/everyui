@@ -8,7 +8,7 @@ import everyui.i18n.Direction
 import everyui.kit.Mirror
 import everyui.render.Platform
 import everyui.task.*
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 import scala.concurrent.duration.*
@@ -54,9 +54,11 @@ class Switch(label: String = "", val on: Var[Boolean] = Var(false), width: Optio
   // a wrapped label makes it taller, the switch centred beside it
   size.height := math.max(Switch.height, title.size.height() + Switch.pad * 2.0)
   opacity := (if (disabled()) 0.38 else 1.0)
-  backgroundColor := (if (!disabled() && (focusShown() || event.pointer.over())) Theme.controlLit() else Color.Clear)
-  borderWidth := (if (focusShown()) 2.5 else 0.0)
-  borderColor := Theme.accent()
+  backgroundColor := (if (!disabled() && focusShown())
+    FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Color.Clear)
+    else if (!disabled() && event.pointer.over()) Theme.controlLit() else Color.Clear)
+  borderWidth := (if (focusShown()) FocusLook.widthOf(2.5) else 0.0)
+  borderColor := FocusLook.ringOf(Theme.accent())
   semantics := Semantics.switch(label, on())
 
   Mirror.place(title, () => size.width(), () => Switch.pad)

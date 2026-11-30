@@ -3,7 +3,7 @@ package everyui.component
 import everyui.component.feature.FontFeature
 import everyui.render.{Nodes, Platform}
 import everyui.PlatformKinds
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import everyui.component.types.Semantics
 import reactify.*
 
@@ -32,11 +32,20 @@ class Select(options: => List[String]) extends Container {
   /** What a screen reader calls it ("Microphone"), before the option chosen; "" for nothing more than the option. */
   val label: Var[String] = own(Var(""))
   private val inset: Val[Double] = own(Val(if (boxed()) Select.inset else 0.0))
-  // the focus on it a ring in the accent, as on the other controls
-  borderWidth := (if (focusShown()) 2.5 else if (boxed()) 1.0 else 0.0)
-  borderColor := (if (focusShown()) Theme.accent() else Theme.edge())
+  /** How its choices go up (`OverlayForm`) where it draws them itself (not the web's, whose list is the page's own): as
+    * the app says (`Select.defaults.presentation`: `Select.inPlace`, a click stepping to the next choice in place),
+    * until it is given its own; any other goes up as a menu of the choices in the form it answers. */
+  val presentation: everyui.seam.Policy[OverlayAsk => OverlayForm] =
+    own(everyui.seam.Policy.follow(Select.defaults.presentation))
+  // the focus on it a ring in the accent, as on the other controls, lit as the app's lighting says (`Theme.lighting`)
+  // and drawn in its focus look (`Theme.focusLook`)
+  borderWidth := (if (Theme.lighting().litOn(this)) FocusLook.widthOf(2.5) else if (boxed()) 1.0 else 0.0)
+  borderColor := (if (Theme.lighting().litOn(this)) FocusLook.ringOf(Theme.accent()) else Theme.edge())
   radius := (if (boxed()) Select.radius else 0.0)
-  backgroundColor := (if (boxed()) Theme.control() else everyui.Color.Clear)
+  backgroundColor := {
+    val rest = if (boxed()) Theme.control() else everyui.Color.Clear
+    if (Theme.lighting().litOn(this)) FocusLook.groundOf(rest, rest) else rest
+  }
   // the page's select fills the box, its words set in by the browser, so a click anywhere on it opens it and its list
   // lines up with it; elsewhere the words are set in
   field.position.left := (if (native) 0.0 else inset())
@@ -68,7 +77,17 @@ class Select(options: => List[String]) extends Container {
     }
     field.position.middle := size.middle()
     focusable @= true
-    event.click.attach(_ => if (choices().nonEmpty) selected @= (selected() + 1) % choices().size)
+    // a click steps to the next choice; or, where its presentation is the app's (`OverlayForm`), the choices go up as
+    // a menu in the form it says, the chosen one current
+    event.click.attach(_ => if (choices().nonEmpty) {
+      if (presentation() eq Select.inPlace) selected @= (selected() + 1) % choices().size
+      else {
+        val items = choices().zipWithIndex.map { case (words, i) =>
+          everyui.menu.MenuItem(words, () => selected @= i, active = i == selected())
+        }
+        everyui.menu.Menu.below(this, items, presentation = Some(presentation()))
+      }
+    })
     // a button that steps through the choices, named by the one it shows (after its label, where it has one)
     semantics := Semantics.button(
       if (label().isEmpty) "" else label() + ", " + choices().lift(selected()).getOrElse(""))
@@ -77,6 +96,15 @@ class Select(options: => List[String]) extends Container {
 }
 
 object Select {
+  /** EveryUI's own way a select shows its choices: in place, a click stepping to the next (the page's own list on the
+    * web). */
+  val inPlace: OverlayAsk => OverlayForm = _ => OverlayForm.Drop
+  /** The app's values every select follows until it is given its own. */
+  object defaults {
+    /** How a select shows its choices (`OverlayForm`): `inPlace`. */
+    val presentation: everyui.seam.Policy[OverlayAsk => OverlayForm] =
+      new everyui.seam.Policy[OverlayAsk => OverlayForm](Select.inPlace)
+  }
   /** How far a boxed select's words are set in from its edge, and how round its corners are. */
   val inset: Double = 8.0
   val radius: Double = 8.0

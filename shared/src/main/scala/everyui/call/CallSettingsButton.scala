@@ -3,7 +3,7 @@ package everyui.call
 import everyui.component.types.Semantics
 import everyui.component.{Container, MaterialIconView}
 import everyui.font.MaterialIcon
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A round button that opens the call's settings (`open`: `CallSettings.open` with the call or the preview), drawn as
@@ -28,9 +28,11 @@ class CallSettingsButton(open: () => Unit, diameter: Double = 48.0) extends Cont
   size.width @= diameter
   size.height @= diameter
   radius @= diameter / 2.0
-  backgroundColor := (if (lit()) Theme.controlLit() else Theme.raised())
-  borderWidth := (if (focusShown()) 2.5 else 0.0)
-  borderColor := Theme.accent()
+  backgroundColor := (if (focusShown())
+    FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Theme.raised())
+    else if (lit()) Theme.controlLit() else Theme.raised())
+  borderWidth := (if (focusShown()) FocusLook.widthOf(2.5) else 0.0)
+  borderColor := FocusLook.ringOf(Theme.accent())
   semantics := Semantics.button(CallWords.settings)
   children += mark
   event.click.attach { e =>

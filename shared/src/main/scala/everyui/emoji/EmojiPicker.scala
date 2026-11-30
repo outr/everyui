@@ -9,7 +9,7 @@ import everyui.i18n.Direction
 import everyui.kit.SearchField
 import everyui.list.ListRow
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import everyui.ui
 import reactify.*
 
@@ -62,7 +62,8 @@ class EmojiPicker(columns: Int = EmojiPicker.columns) extends Container {
     focusable @= true
     tooltip @= EmojiWords.skinTone
     semantics @= Semantics.button(EmojiWords.skinTone)
-    backgroundColor := (if (focusShown() || event.pointer.over()) Theme.controlLit() else Theme.control())
+    backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.controlLit())
+      else if (event.pointer.over()) Theme.controlLit() else Theme.control())
     glyph.position.center := size.center()
     glyph.position.middle := size.middle()
     children += glyph
@@ -188,7 +189,7 @@ class EmojiPicker(columns: Int = EmojiPicker.columns) extends Container {
     position.top @= (i / columns) * cell
     semantics @= Semantics.button(e.shortcodes.headOption.getOrElse(e.emoji))
     // lit where the arrows are, while the grid has the focus and it is drawn (not on a phone opened on the grid)
-    backgroundColor := (if (lit() == i && cells.focusShown()) Theme.controlLit()
+    backgroundColor := (if (lit() == i && cells.focusShown()) FocusLook.fillOf(Theme.controlLit())
       else if (event.pointer.over()) Theme.control() else everyui.Color.Clear)
     glyph.position.center := size.center()
     glyph.position.middle := size.middle()

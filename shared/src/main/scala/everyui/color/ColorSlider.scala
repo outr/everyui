@@ -4,7 +4,7 @@ import everyui.Color
 import everyui.component.Container
 import everyui.component.types.Semantics
 import everyui.event.{Key, KeyEvent}
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 
 /** One of a picker's sliders, `width` wide: a track through `stops` (over checks, where it runs to see-through), and a
   * thumb at `at` (0 to 1) showing `thumb`'s colour. A press or a drag along it, and Left and Right while it has the
@@ -23,8 +23,8 @@ class ColorSlider(label: String, width: Double, at: => Double, stops: => List[Co
   size.width @= width
   size.height @= ColorSlider.height
   radius @= ColorSlider.height / 2.0
-  borderWidth := (if (focusShown()) 2.0 else 0.0)
-  borderColor := Theme.accent()
+  borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 0.0)
+  borderColor := FocusLook.ringOf(Theme.accent())
   semantics := Semantics("slider", label = label + " " + said)
 
   track.position.left @= inset

@@ -8,7 +8,7 @@ import everyui.focus.Focus
 import everyui.i18n.Direction
 import everyui.kit.Spinner
 import everyui.list.ListRow
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A message in the transcript, `width` wide: a bubble of its words (`render` makes them), at the start edge under the
@@ -233,7 +233,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     made.layout @= Some(everyui.layout.HorizontalLayout(4.0, true))
     made.children ++= List(glyph, said)
     made.radius @= 4.0
-    made.backgroundColor := (if (made.focusShown()) Theme.controlLit() else Color.Clear)
+    made.backgroundColor := (if (made.focusShown()) FocusLook.fillOf(Theme.controlLit()) else Color.Clear)
     made.event.click.attach { e =>
       if (jumps) {
         e.consume()

@@ -3,7 +3,7 @@ package everyui.chat
 import everyui.component.{Container, TextView}
 import everyui.component.types.{FontWeight, Semantics, TextDirection}
 import everyui.event.{Key, KeyEvent}
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** One answer under a message (`QuickReply`): a pill in the theme's accent, edged and lightly washed, its words in the
@@ -34,10 +34,14 @@ class QuickReplyChip(val reply: QuickReply, tall: Boolean, widest: => Double, pr
   words.position.center := size.center()
   words.position.middle := size.middle()
   backgroundColor := (if (pressed()) (if (lit()) Theme.accentLit() else Theme.accent())
+    else if (focusShown())
+      FocusLook.groundOf(Theme.accent().withAlpha(0.2),
+        Theme.accent().withAlpha(if (event.pointer.hover()) 0.2 else 0.08))
     else Theme.accent().withAlpha(if (lit()) 0.2 else 0.08))
   // the focus a ring: the text colour round a filled one, the accent's full strength round the rest
-  borderWidth := (if (focusShown()) 2.5 else 1.0)
-  borderColor := (if (focusShown() && pressed()) Theme.text() else if (focusShown() || pressed()) Theme.accent()
+  borderWidth := (if (focusShown()) FocusLook.widthOf(2.5) else 1.0)
+  borderColor := (if (focusShown() && pressed()) FocusLook.ringOf(Theme.text())
+    else if (focusShown()) FocusLook.ringOf(Theme.accent()) else if (pressed()) Theme.accent()
     else Theme.accent().withAlpha(0.6))
   opacity := (if (dimmed() && !pressed()) QuickReplyChip.faint else 1.0)
   semantics := Semantics.toggle(QuickReply.said(reply), pressed())

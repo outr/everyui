@@ -3,7 +3,7 @@ package everyui.component
 import everyui.Color
 import everyui.component.types.{Plain, Semantics, TextAlign, TextOverflow, WhiteSpace}
 import everyui.font.MaterialIcon
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A pill that does something: the pointer over it or the focus on it lights it; a click, a tap or Enter runs
@@ -61,8 +61,12 @@ class Button(name: String, action: () => Unit = () => (), style: ButtonStyle = B
   val busy: Var[Boolean] = own(Plain[Boolean](false))
 
   // The focus is unmistakable from across a room: a filled button turns to the text colour, anything else gets a ring
-  // in the accent over the lit fill. The pointer resting on it only lights it.
-  private val lit: Val[Boolean] = own(Val(enabled() && (focusShown() || event.pointer.over())))
+  // in the accent over the lit fill, each as the app's focus look says (`Theme.focusLook`); its focus drawn where the
+  // app's lighting says (`Theme.lighting`: by default where the keys moved it, or a remote). The pointer resting on it
+  // only lights it, where the lighting says a resting mouse does.
+  private def keyLit: Boolean = Theme.lighting().litOn(this)
+  private val lit: Val[Boolean] =
+    own(Val(enabled() && (keyLit || (Theme.lighting().hover && event.pointer.over()))))
   private val foreground: Val[Color] = own(Val(
     if (!enabled()) Theme.muted()
     else if (style == ButtonStyle.Filled) Theme.onAccent()
@@ -70,7 +74,8 @@ class Button(name: String, action: () => Unit = () => (), style: ButtonStyle = B
     else if (style == ButtonStyle.Tonal) Theme.text()
     else if (lit() && style == ButtonStyle.Text) Theme.text()
     else Theme.accentText()))
-  private def ringed: Boolean = style != ButtonStyle.Filled && focusShown()
+  // (a filled one rings its focus only where the app's look gives a ring)
+  private def ringed: Boolean = (style != ButtonStyle.Filled || Theme.focusLook().ring.nonEmpty) && keyLit
   private val words: TextView = new TextView {
     content := label()
     font.size @= points
@@ -177,15 +182,20 @@ class Button(name: String, action: () => Unit = () => (), style: ButtonStyle = B
   radius := (if (labelLines() == 1) size.height() / 2.0 else math.min(size.height() / 2.0, points * 1.2))
   backgroundColor := {
     if (style == ButtonStyle.Filled)
-      (if (!enabled()) Theme.control() else if (focusShown()) Theme.text()
+      (if (!enabled()) Theme.control()
+        else if (keyLit) FocusLook.groundOf(Theme.text(), if (danger()) Theme.danger() else Theme.accent())
         else if (danger()) (if (lit()) Theme.danger().withAlpha(0.85) else Theme.danger())
         else if (lit()) Theme.accentLit() else Theme.accent())
-    else if (style == ButtonStyle.Tonal) (if (lit()) Theme.controlLit() else Theme.control())
+    else if (style == ButtonStyle.Tonal)
+      (if (enabled() && keyLit) FocusLook.groundOf(Theme.controlLit(), Theme.control())
+        else if (lit()) Theme.controlLit() else Theme.control())
+    else if (enabled() && keyLit) FocusLook.groundOf(Theme.controlLit(), Color.Clear)
     else if (lit()) Theme.controlLit()
     else Color.Clear
   }
-  borderWidth := (if (ringed) 2.5 else if (style == ButtonStyle.Outlined) 1.0 else 0.0)
-  borderColor := (if (ringed) Theme.accent() else if (danger() && style == ButtonStyle.Outlined) Theme.danger()
+  borderWidth := (if (ringed) FocusLook.widthOf(2.5) else if (style == ButtonStyle.Outlined) 1.0 else 0.0)
+  borderColor := (if (ringed) FocusLook.ringOf(Theme.accent())
+    else if (danger() && style == ButtonStyle.Outlined) Theme.danger()
     else if (lit() && style == ButtonStyle.Outlined) Theme.accent() else Theme.edge())
   tapSlop @= true
   event.click.attach { e =>

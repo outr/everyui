@@ -103,6 +103,8 @@ object Focus {
       }
       marked = now
       now.foreach(remember)
+      // told once it has stayed put a turn, where anything listens (`settled`)
+      if (now.nonEmpty && settled.reactions().nonEmpty) settle()
       // a screen reader (TalkBack) reads out where the focus has landed, and can press it
       now.foreach { c =>
         val press = () => c.event.click @= PointerEvent(PointerKind.Click, centerX(c), centerY(c))
@@ -124,6 +126,24 @@ object Focus {
     }
   }
 
+  /** The focus come to rest on a component: told on a turn of its own after it moved there, once however many moves
+    * came in the same turn (an arrow held, a list built over), and only where it is still there. For work that need
+    * not happen as the focus moves, and on a Roku must not (its stack has little room): a card's preview, a backdrop
+    * following the card, a row read out.
+    * {{{
+    *   Focus.settled.attach(c => backdrop.show(art(c)))
+    * }}} */
+  val settled: everyui.seam.Signal[Component] = new everyui.seam.Signal[Component]
+  // whether a turn is waiting to tell `settled`
+  private var settling = false
+  private def settle(): Unit = if (!settling) {
+    settling = true
+    Platform.later(() => {
+      settling = false
+      focused().filter(showing).foreach(c => settled.emit(c)(_ => ()))
+    })
+  }
+
   /** `c`, marked as drawing its focus in a way of its own (on `focused`, or in a part of it), so no ring is drawn
     * round it for it (`ring`). */
   def ownRing[C <: Component](c: C): C = {
@@ -133,10 +153,38 @@ object Focus {
 
   // a ring in the accent round what the keys focus, where it draws none of its own: an app's own component that
   // never asked whether its focus is shown (`focusShown`) and is not marked as drawing it (`ownRing`); EveryUI's own
-  // kinds draw theirs. Where a remote moves the focus, the app draws it (a TV's screens are made for it).
+  // kinds draw theirs. Where a remote moves the focus, the app draws it (a TV's screens are made for it). Its colour,
+  // width and how far out it sits are the app's focus look's (`Theme.focusLook`), else the platform's own.
   private def ring(c: Component, on: Boolean): Unit =
-    if (!Platform.remoteNavigation() && !c.showsFocus && !c.drawsOwnFocus && !c.takesTyping && Component.appMade(c))
-      c.node.setFocusRing(if (on) everyui.theme.Theme.accent().toHex else "", c.radius())
+    if (!Platform.remoteNavigation() && !c.showsFocus && !c.drawsOwnFocus && !c.takesTyping && Component.appMade(c)) {
+      val look = everyui.theme.Theme.focusLook()
+      c.node.setFocusRing(if (on) everyui.theme.FocusLook.ringOf(everyui.theme.Theme.accent()).toHex else "",
+        c.radius(), look.ringWidth.getOrElse(-1.0), look.ringOffset.getOrElse(-1.0))
+    }
+
+  /** `c` drawn focused in the app's focus look (`Theme.focusLook`), on every platform (a television's too) and
+    * whether or not it reads its own focus: where its focus is lit as the app's lighting says (`Theme.lighting`; by
+    * default where the keys moved it, or a remote), `on` (`c` itself, or a part of it: a card's picture) is ringed on
+    * its edge in the look's ring (`own`, the accent, where the look gives none, as wide as the look says, else 2.5) and
+    * filled in the look's fill where it gives one and `fills`, else left on `ground`. For an app's own component that
+    * would otherwise draw its focus by hand: the platform's ring (`ring`) is not drawn round it as well.
+    * {{{
+    *   Focus.decorate(card)                                          // the card ringed
+    *   Focus.decorate(card, Some(card.poster))                       // its poster ringed
+    *   Focus.decorate(pill, own = () => Theme.text(), ground = () => Theme.accent())   // on the accent, in the words
+    * }}} */
+  def decorate[C <: Component](c: C, on: Option[Component] = None, own: () => everyui.Color = () =>
+    everyui.theme.Theme.accent(), ground: () => everyui.Color = () => everyui.Color.Clear): C = {
+    c.drawsOwnFocus = true
+    val part = on.getOrElse(c)
+    part.borderColor := everyui.theme.FocusLook.ringOf(own())
+    part.borderWidth := (if (everyui.theme.Theme.lighting().litOn(c)) everyui.theme.FocusLook.widthOf(2.5) else 0.0)
+    part.backgroundColor := {
+      val look = everyui.theme.Theme.focusLook()
+      if (look.fills && look.fill.nonEmpty && everyui.theme.Theme.lighting().litOn(c)) look.fill.get else ground()
+    }
+    c
+  }
 
   // how many times the focus has moved, to know whether a press or a key moved it
   private var moves = 0
@@ -490,18 +538,33 @@ object Focus {
         // than whichever part of the screen sits next in its tree
         // (a confined region is looked in, though: what took the place of a row of it rebuilt is the one to have it)
         if (fence().exists(f => (f.region eq box.get) && showing(box.get))) {
-          found = around(box.get, index, child, true)
+          found = handedOn(box.get, gone).orElse(around(box.get, index, child, true))
           steps = 64
         }
         else if ((box.get eq reach) || page()().exists(_ eq box.get) || box.get.parent().exists(_ eq ui)) steps = 64
         else if (showing(box.get) && unhidden(box.get) && within(box.get, reach))
-          found = around(box.get, index, child, laid(box.get))
+          found = handedOn(box.get, gone).orElse(around(box.get, index, child, laid(box.get)))
         child = box.get
       }
       steps += 1
     }
     found
   }
+
+  // what `box` says takes the focus from `gone` (`Container.focusSuccessor`, the app's for every container where it
+  // has none of its own): None for EveryUI's own way, by where it was (`FocusSuccessor.nearest`), and for one that
+  // cannot take it now
+  private def handedOn(box: Component, gone: Component): Option[Component] = box match {
+    case c: Container =>
+      val rule = if (c.handOffs == null) Container.defaults.focusSuccessor() else c.handOffs.successor()
+      if (rule eq FocusSuccessor.nearest) None
+      else rule.pick(c, gone).filter(s => !(s eq gone) && navigable(s) && within(s, area()))
+    case _ => None
+  }
+
+  /** Where the focus lands in `box` by its own say: its entry, else its first that takes the focus
+    * (`FocusSuccessor.first`). */
+  def entryOf(box: Container): Option[Component] = entered(box).flatMap(pick).orElse(candidates(box).headOption)
 
   // whether `box` lays its parts out, which ties them together for the arrows: a container that lays nothing out
   // states no relation between them, and one of them is no more what took the place of another than any part of the

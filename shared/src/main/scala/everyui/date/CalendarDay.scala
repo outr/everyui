@@ -5,7 +5,7 @@ import everyui.component.types.Semantics
 import everyui.component.{Container, TextView}
 import everyui.event.KeyEvent
 import everyui.i18n.{DateText, Direction}
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** One day of a calendar's grid, the `index`th from its first: its number in a circle, filled while it is chosen,
@@ -50,9 +50,13 @@ class CalendarDay(calendar: Calendar, index: Int, cellWidth: Double, cellHeight:
   circle.radius @= diameter / 2.0
   circle.position.left @= (cellWidth - diameter) / 2.0
   circle.position.top @= (cellHeight - diameter) / 2.0
-  circle.backgroundColor := (if (mark().selected) Theme.accent() else if (lit()) Theme.controlLit() else Color.Clear)
-  circle.borderWidth := (if (cursorLit()) 2.5 else if (today()) 1.0 else 0.0)
-  circle.borderColor := (if (cursorLit() && mark().selected) Theme.text() else Theme.accent())
+  circle.backgroundColor := (if (mark().selected) Theme.accent()
+    else if (allowed() && cursorLit()) FocusLook.groundOf(Theme.controlLit(),
+      if (calendar.lighting().hover && event.pointer.hover()) Theme.controlLit() else Color.Clear)
+    else if (lit()) Theme.controlLit() else Color.Clear)
+  circle.borderWidth := (if (cursorLit()) FocusLook.widthOf(2.5) else if (today()) 1.0 else 0.0)
+  circle.borderColor := (if (cursorLit()) FocusLook.ringOf(if (mark().selected) Theme.text() else Theme.accent())
+    else Theme.accent())
 
   number.content := date().day.toString
   number.font.size @= calendar.points

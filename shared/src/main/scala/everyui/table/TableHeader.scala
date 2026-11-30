@@ -7,7 +7,7 @@ import everyui.font.MaterialIcon
 import everyui.i18n.{Direction, Words}
 import everyui.list.{ListRow, Pointers}
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** The headings of a `VirtualTable`: each column's title, an arrow on the one it is sorted by, a click to sort by one
@@ -92,8 +92,9 @@ class TableHeader[T](table: VirtualTable[T]) extends Container {
     cell.focusable @= !Platform.remoteNavigation()
     // a click on it (to sort) leaves the focus where it was, in the rows
     cell.clickLeavesFocus = true
-    // lit while the keys have it
-    cell.backgroundColor := (if (cell.focusShown()) Theme.controlLit() else everyui.Color.Clear)
+    // lit while the keys have it, as its table's lighting says (`VirtualList.lighting`), in the focus look
+    cell.backgroundColor :=
+      (if (table.list.lighting().litOn(cell)) FocusLook.fillOf(Theme.controlLit()) else everyui.Color.Clear)
     cell.event.key.down.attach(e => keyFor(cell, column, act, e).foreach(_()))
   }
 

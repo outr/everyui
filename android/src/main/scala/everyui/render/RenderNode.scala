@@ -1532,21 +1532,24 @@ class RenderNode(val view: View) {
   }
 
   /** A ring in `hex` round the view's edge, where the focus layer draws one for it (`Focus.ring`), as a stroke over
-    * what it draws; "" takes it away. */
-  def setFocusRing(hex: String, radius: Double): Unit = if (Hop.needed(this)) Hop(() => setFocusRing(hex, radius)) else if (android.os.Build.VERSION.SDK_INT >= 23) {
-    if (hex.isEmpty) {
-      if (focusRing != null && (view.getForeground eq focusRing)) view.setForeground(null)
-      focusRing = null
+    * what it draws, `width` wide (3 where negative; a foreground sits inside the view, so `offset` is not drawn); ""
+    * takes it away. */
+  def setFocusRing(hex: String, radius: Double, width: Double, offset: Double): Unit =
+    if (Hop.needed(this)) Hop(() => setFocusRing(hex, radius, width, offset))
+    else if (android.os.Build.VERSION.SDK_INT >= 23) {
+      if (hex.isEmpty) {
+        if (focusRing != null && (view.getForeground eq focusRing)) view.setForeground(null)
+        focusRing = null
+      }
+      else if (view.getForeground == null || (view.getForeground eq focusRing)) {
+        val ring = new android.graphics.drawable.GradientDrawable()
+        // in the app's units, as its edges and corners are (`setBorder`, `setRadius`)
+        ring.setStroke(if (width < 0.0) 3 else math.round(width).toInt, android.graphics.Color.parseColor(hex))
+        ring.setCornerRadius(radius.toFloat)
+        focusRing = ring
+        view.setForeground(ring)
+      }
     }
-    else if (view.getForeground == null || (view.getForeground eq focusRing)) {
-      val ring = new android.graphics.drawable.GradientDrawable()
-      // in the app's units, as its edges and corners are (`setBorder`, `setRadius`)
-      ring.setStroke(3, android.graphics.Color.parseColor(hex))
-      ring.setCornerRadius(radius.toFloat)
-      focusRing = ring
-      view.setForeground(ring)
-    }
-  }
   private var focusRing: android.graphics.drawable.Drawable = null
 
   /** The row under a list's cursor (`VirtualList`), read out by TalkBack as it moves, where it is on. */

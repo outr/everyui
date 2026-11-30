@@ -4,7 +4,7 @@ import everyui.component.Container
 import everyui.component.types.Semantics
 import everyui.event.{Key, KeyEvent}
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import everyui.{Color, Gradient}
 import reactify.*
 
@@ -37,8 +37,8 @@ class ColorArea(hsv: Var[Hsv], width: Double, height: Double) extends Container 
   }
   white.gradient @= Some(Gradient(90.0, Color.White, Color.White.withAlpha(0.0)))
   black.gradient @= Some(Gradient(0.0, Color.Black, Color.Black.withAlpha(0.0)))
-  borderWidth := (if (focusShown()) (if (adjusting()) 3.0 else 2.0) else 0.0)
-  borderColor := Theme.accent()
+  borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) + (if (adjusting()) 1.0 else 0.0) else 0.0)
+  borderColor := FocusLook.ringOf(Theme.accent())
   semantics := Semantics("slider", label = ColorPicker.saturationLabel + " " + ColorText.percent(hsv().saturation) + ", " +
     ColorPicker.valueLabel + " " + ColorText.percent(hsv().value))
   knob.position.left := hsv().saturation * width - ColorThumb.diameter / 2.0

@@ -7,7 +7,7 @@ import everyui.event.{Key, KeyEvent}
 import everyui.font.MaterialIcon
 import everyui.i18n.{Direction, Words}
 import everyui.list.ListRow
-import everyui.theme.{Theme, UiScale}
+import everyui.theme.{FocusLook, Theme, UiScale}
 import reactify.*
 
 /** The size the app is drawn at (`UiScale`), turned down and up: −, the size as a percentage ("100%"), and +, a step at
@@ -44,9 +44,9 @@ class ScaleControl(label: String = "") extends Container {
   radius @= 8.0
   size.width @= ScaleControl.width
   size.height @= ScaleControl.height
-  borderWidth := (if (focusShown()) 2.0 else 1.0)
-  borderColor := (if (focusShown()) Theme.accent() else Theme.edge())
-  backgroundColor := (if (focusShown()) Theme.controlLit() else Theme.raised())
+  borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 1.0)
+  borderColor := (if (focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.edge())
+  backgroundColor := (if (focusShown()) FocusLook.groundOf(Theme.controlLit(), Theme.raised()) else Theme.raised())
   semantics := Semantics.slider(label, SemanticRange(UiScale.chosen(), UiScale.steps().min, UiScale.steps().max,
     UiScale.percent(UiScale.chosen())))
   less.position.left := ListRow.along(0.0, ScaleControl.height, size.width())

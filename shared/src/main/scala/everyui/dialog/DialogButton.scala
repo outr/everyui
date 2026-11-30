@@ -4,7 +4,7 @@ import everyui.Color
 import everyui.component.*
 import everyui.component.types.FontWeight
 import everyui.kit.{AsyncPress, Spinner}
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import everyui.component.types.Semantics
 import reactify.*
 
@@ -33,9 +33,12 @@ class DialogButton(val action: DialogAction, points: Double = 14.0) extends Cont
   semantics @= Semantics.button()
   size.height @= tall
   radius @= points * 0.7
-  borderWidth := (if (focusShown()) 2.5 else 1.0)
-  borderColor := (if (focusShown()) Theme.accent() else if (action.danger) Theme.danger() else Theme.border())
-  backgroundColor := (if (focusShown() || event.pointer.over()) Theme.controlLit() else Color.Clear)
+  borderWidth := (if (focusShown()) FocusLook.widthOf(2.5) else 1.0)
+  borderColor := (if (focusShown()) FocusLook.ringOf(Theme.accent())
+    else if (action.danger) Theme.danger() else Theme.border())
+  backgroundColor := (if (focusShown())
+    FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Color.Clear)
+    else if (event.pointer.over()) Theme.controlLit() else Color.Clear)
   line.position.left := (size.width() - line.size.width()) / 2.0
   line.position.top := (tall - line.size.height()) / 2.0
   spinner.visible @= false

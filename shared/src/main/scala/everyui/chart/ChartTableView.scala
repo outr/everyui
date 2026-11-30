@@ -3,7 +3,7 @@ package everyui.chart
 import everyui.component.{Component, Container, ScrollContainer, TextView}
 import everyui.component.types.{FontWeight, Semantics}
 import everyui.kit.Mirror
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A chart's data as a table (`ChartTable`), in a box that scrolls where it is taller than the room it is given: a
@@ -78,8 +78,8 @@ object ChartTableView {
       size.height := t.size.height() + 4.0
       radius @= 4.0
       focusable @= true
-      borderWidth := (if (focusShown()) 2.0 else 0.0)
-      borderColor := Theme.accent()
+      borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 0.0)
+      borderColor := FocusLook.ringOf(Theme.accent())
       semantics @= Semantics.button()
       override def keepsKey(key: everyui.event.Key): Boolean = key == everyui.event.Key.Space
     }

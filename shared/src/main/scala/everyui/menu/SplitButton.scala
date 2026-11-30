@@ -5,7 +5,7 @@ import everyui.component.types.Semantics
 import everyui.event.Key
 import everyui.font.MaterialIcon
 import everyui.layout.HorizontalLayout
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A button with its alternatives beside it: `main` does the usual thing, and the arrow next to it drops a [[Menu]] of
@@ -33,9 +33,11 @@ class SplitButton(label: String, action: () => Unit, alternatives: => List[MenuI
     size.height := main.size.height()
     size.width := main.size.height() * 0.9
     radius := size.height() / 2.0
-    backgroundColor := (if (focusShown() || event.pointer.over()) Theme.controlLit() else Theme.control())
-    borderWidth := (if (focusShown()) 2.5 else 0.0)
-    borderColor := Theme.accent()
+    backgroundColor := (if (focusShown())
+      FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Theme.control())
+      else if (event.pointer.over()) Theme.controlLit() else Theme.control())
+    borderWidth := (if (focusShown()) FocusLook.widthOf(2.5) else 0.0)
+    borderColor := FocusLook.ringOf(Theme.accent())
     icon.color := Theme.text()
     icon.position.left := (size.width() - icon.size.width()) / 2.0
     icon.position.top := (size.height() - icon.size.height()) / 2.0

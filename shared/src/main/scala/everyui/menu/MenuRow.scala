@@ -4,11 +4,11 @@ import everyui.Color
 import everyui.component.*
 import everyui.component.types.WhiteSpace
 import everyui.event.Key
-import everyui.focus.Focus
+import everyui.focus.{FirstArrow, Focus}
 import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.kit.Mirror
-import everyui.theme.{Lighting, Theme}
+import everyui.theme.{FocusLook, Lighting, Theme}
 import everyui.tooltip.Tooltip
 import everyui.component.types.Semantics
 import reactify.*
@@ -17,11 +17,12 @@ import reactify.*
   * it), and at the right the shortcut, the note, or the way into a submenu. It lights under the focus where the focus is
   * drawn (`focusShown`: the keys moving it, or a remote), and under a mouse resting on it, which brings the focus; a
   * menu a click or a tap opened, its first entry focused, shows nothing lit until a key or the mouse comes to it, and
-  * the first arrow then lights the entry the focus is on rather than moving on from it (`Focus.revealing`). It stays
+  * the first arrow then lights the entry the focus is on rather than moving on from it (`firstArrow`). It stays
   * half lit while it is the menu's current choice (`active`), ringed in the accent with its words in it; `chosen` hears
   * it clicked or entered, and `opened` the arrow into its submenu. A separator is a rule. */
 class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => Double = 0.0,
-              lighting: Val[Lighting] = Theme.lighting) extends Container {
+              lighting: Val[Lighting] = Theme.lighting, firstArrow: Val[FirstArrow] = Menu.defaults.firstArrow)
+  extends Container {
   /** A click, a tap or OK on it. */
   val chosen: Channel[Unit] = Channel[Unit]
   /** The arrow pressed into its submenu. */
@@ -165,10 +166,10 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
 
   /** Right opens its submenu, where it has one; Space chooses it, as Enter does (one that keeps the menu open is ticked
     * where it is). The first arrow after a click or a tap lights it where the focus is, out of sight, rather than
-    * moving on from it (`Focus.revealing`). */
+    * moving on from it (`Focus.revealing`), as its menu's `firstArrow` says (`FirstArrow.Lights`, by default). */
   override def keepsKey(key: Key): Boolean =
     (key == MenuRow.inward && item.submenu.nonEmpty) || (key == Key.Space && item.enabled) ||
-      (Focus.revealing && (key == Key.ArrowUp || key == Key.ArrowDown))
+      (Focus.revealing && firstArrow() == FirstArrow.Lights && (key == Key.ArrowUp || key == Key.ArrowDown))
 
   override def kind: String = "MenuRow(" + item.label + ")"
 }
@@ -189,11 +190,12 @@ object MenuRow {
   def gap(points: Double): Double = points * 0.25
 
   /** A row's ground: lit under the focus; half lit for the menu's current choice (`MenuItem.active`) while the focus is
-    * elsewhere, so that the focus is always the plainest to see; clear otherwise. */
+    * elsewhere, so that the focus is always the plainest to see; clear otherwise. Lit in the app's focus look
+    * (`Theme.focusLook`), the lit control colour where it gives no fill, and half lit in the same. */
   def fill(focused: Boolean, active: Boolean): Color =
-    if (focused) Theme.controlLit()
+    if (focused) FocusLook.fillOf(Theme.controlLit())
     else if (active) {
-      val lit = Theme.controlLit()
+      val lit = FocusLook.fillOf(Theme.controlLit())
       lit.withAlpha(lit.alpha * 0.5)
     }
     else Color.Clear

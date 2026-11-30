@@ -12,7 +12,7 @@ import everyui.keymap.{Chord, Command, Keymap}
 import everyui.kit.Toast
 import everyui.layout.{FlowLayout, HorizontalLayout}
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import everyui.{Color, ui}
 import reactify.*
 
@@ -392,9 +392,11 @@ class Composer(onSend: Draft => Unit,
   chip.size.width := chipWords.size.width() + 44.0
   chip.size.height @= 32.0
   chip.radius @= 16.0
-  chip.borderWidth := (if (chip.focusShown()) 2.0 else 1.0)
-  chip.borderColor := (if (chip.focusShown()) Theme.accent() else Theme.border())
-  chip.backgroundColor := (if (chip.focusShown() || chip.event.pointer.over()) Theme.controlLit() else Theme.raised())
+  chip.borderWidth := (if (chip.focusShown()) FocusLook.widthOf(2.0) else 1.0)
+  chip.borderColor := (if (chip.focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.border())
+  chip.backgroundColor := (if (chip.focusShown())
+    FocusLook.groundOf(Theme.controlLit(), if (chip.event.pointer.over()) Theme.controlLit() else Theme.raised())
+    else if (chip.event.pointer.over()) Theme.controlLit() else Theme.raised())
   chip.semantics := Semantics.button(words.suggestion + ": " + suggestion().getOrElse(""))
   chip.children ++= List(spark, chipWords)
   chip.tapSlop @= true
@@ -410,8 +412,9 @@ class Composer(onSend: Draft => Unit,
   card.size.width := size.width()
   card.radius := cornerRadius()
   card.backgroundColor := Theme.raised()
-  card.borderWidth := (if (dropping() || field.focused()) 2.0 else 1.0)
-  card.borderColor := (if (dropping() || field.focused()) Theme.accent() else Theme.border())
+  card.borderWidth := (if (dropping()) 2.0 else if (field.focused()) FocusLook.widthOf(2.0) else 1.0)
+  card.borderColor := (if (dropping()) Theme.accent()
+    else if (field.focused()) FocusLook.ringOf(Theme.accent()) else Theme.border())
 
   private val trayShown: Val[Boolean] = own(Val(crowded() && trayOpen()))
   /** Whether the row of chips shows: the files, and the app's own (`extraChips`). */

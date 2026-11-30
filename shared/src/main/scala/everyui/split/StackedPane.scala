@@ -9,7 +9,7 @@ import everyui.font.MaterialIcon
 import everyui.kit.Mirror
 import everyui.list.RichAction
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** One pane of a `StackedPanes`: a header (a chevron, its `icon`, its `title` and its `actions`) over its `content`.
@@ -56,10 +56,12 @@ class StackedPane(heading: String, val content: Component, val collapsed: Var[Bo
   val focusIn: Val[Boolean] = own(Val(header.focused() || buttons().exists(_.focused())))
   header.size.width := size.width()
   header.size.height := headerHeight()
-  header.backgroundColor := (if (header.focusShown()) Theme.control() else if (hovered()) Theme.control().withAlpha(0.6)
-    else Color.Clear)
-  header.borderWidth := (if (header.focusShown()) 1.0 else 0.0)
-  header.borderColor := Theme.accent()
+  // its focus lit as the app's lighting says (`Theme.lighting`), in its focus look (`Theme.focusLook`), and a resting
+  // mouse shading it where the lighting says one does
+  header.backgroundColor := (if (Theme.lighting().litOn(header)) FocusLook.groundOf(Theme.control(), Color.Clear)
+    else if (Theme.lighting().hover && hovered()) Theme.control().withAlpha(0.6) else Color.Clear)
+  header.borderWidth := (if (Theme.lighting().litOn(header)) FocusLook.widthOf(1.0) else 0.0)
+  header.borderColor := FocusLook.ringOf(Theme.accent())
   header.semantics := Semantics.disclosure(title(), !collapsed())
 
   private val rule: Container = new Container {

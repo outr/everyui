@@ -3,7 +3,7 @@ package everyui.component
 import everyui.Color
 import everyui.kit.Mirror
 import everyui.layout.VerticalLayout
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** Rows of `T` under a header, each column at its width. A row brightens under the pointer or the focus and
@@ -36,7 +36,8 @@ class Table[T](columns: List[TableColumn[T]], onRow: T => Unit = (_: T) => ()) e
     size.height := math.max(40.0, contentHeight() + 10.0)
     radius @= 6.0
     focusable @= true
-    backgroundColor := (if (focusShown() || event.pointer.over()) Theme.raised() else Color.Clear)
+    backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.raised())
+      else if (event.pointer.over()) Theme.raised() else Color.Clear)
     children ++= place(columns.map(_.cell(value)))
     event.click.attach(_ => onRow(value))
   }

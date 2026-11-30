@@ -3,7 +3,7 @@ package everyui.list
 import everyui.Color
 import everyui.component.Container
 import everyui.component.types.Semantics
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** One row of a `VirtualList`, made once and handed item after item as the list scrolls: bind what it shows to `item`
@@ -63,7 +63,7 @@ class ListRow[T] extends Container {
   backgroundColor := ListRow.fill(selected(), current() && cursorShown(), active(), drop().contains(DropPosition.Into),
     inUse(), hovered())
   borderWidth := (if (inUse()) ListRow.inUseRing else if (current() && cursorShown()) 1.0 else 0.0)
-  borderColor := Theme.accent()
+  borderColor := (if (inUse()) Theme.accent() else FocusLook.ringOf(Theme.accent()))
 
   override def kind: String = "ListRow"
 }
@@ -88,7 +88,7 @@ object ListRow {
     if (into) Theme.accent().withAlpha(0.45)
     else if (selected && active) Theme.accent().withAlpha(0.3)
     else if (selected) Theme.controlLit()
-    else if (current && active) Theme.control()
+    else if (current && active) FocusLook.fillOf(Theme.control())
     else if (hovered) Theme.controlLit().withAlpha(0.6)
     else if (inUse) Theme.accent().withAlpha(0.12)
     else Color.Clear

@@ -4,7 +4,7 @@ import everyui.Color
 import everyui.component.types.Semantics
 import everyui.component.{Container, TextView}
 import everyui.event.KeyEvent
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** One year on a calendar's grid of years, the `index`th of the page: a pill, filled for the year shown, ringed for
@@ -33,9 +33,13 @@ class CalendarYear(calendar: Calendar, index: Int, cellWidth: Double, cellHeight
   pill.radius := pill.size.height() / 2.0
   pill.position.left := (cellWidth - pill.size.width()) / 2.0
   pill.position.top := (cellHeight - pill.size.height()) / 2.0
-  pill.backgroundColor := (if (current()) Theme.accent() else if (lit()) Theme.controlLit() else Color.Clear)
-  pill.borderWidth := (if (cursorLit()) 2.5 else if (year() == calendar.today.year) 1.0 else 0.0)
-  pill.borderColor := (if (cursorLit() && current()) Theme.text() else Theme.accent())
+  pill.backgroundColor := (if (current()) Theme.accent()
+    else if (allowed() && cursorLit()) FocusLook.groundOf(Theme.controlLit(),
+      if (calendar.lighting().hover && event.pointer.hover()) Theme.controlLit() else Color.Clear)
+    else if (lit()) Theme.controlLit() else Color.Clear)
+  pill.borderWidth := (if (cursorLit()) FocusLook.widthOf(2.5) else if (year() == calendar.today.year) 1.0 else 0.0)
+  pill.borderColor :=
+    (if (cursorLit()) FocusLook.ringOf(if (current()) Theme.text() else Theme.accent()) else Theme.accent())
 
   words.content := year().toString
   words.font.size @= calendar.points

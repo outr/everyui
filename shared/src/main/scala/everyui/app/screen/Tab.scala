@@ -2,7 +2,7 @@ package everyui.app.screen
 
 import everyui.Color
 import everyui.component.{Container, TextView}
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import everyui.component.types.Semantics
 import reactify.*
 
@@ -21,7 +21,8 @@ class Tab(label: String, screen: Screen, manager: ScreenManager) extends Contain
   semantics := Semantics("tab", label = label, selected = Some(manager.active().exists(_ eq screen)))
   size.width := text.size.width + 24.0
   size.height := text.size.height + 12.0
-  backgroundColor := (if (focusShown() || event.pointer.over()) Theme.raised() else Color.Clear)
+  backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.raised())
+    else if (event.pointer.over()) Theme.raised() else Color.Clear)
   children += text
   event.click.attach(_ => manager.show(screen).startUnit())
 }

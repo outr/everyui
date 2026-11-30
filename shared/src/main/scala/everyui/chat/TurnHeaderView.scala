@@ -6,7 +6,7 @@ import everyui.component.types.{Semantics, TextDirection, TextOverflow}
 import everyui.font.MaterialIcon
 import everyui.kit.Mirror
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import everyui.tooltip.Tooltip
 import reactify.*
 
@@ -53,9 +53,11 @@ class TurnHeaderView(press: () => Unit) extends Container {
   visible := header().nonEmpty
   size.height @= TurnHeader.height
   radius @= 8.0
-  backgroundColor := (if (focusShown() || event.pointer.over()) Theme.controlLit() else Theme.raised())
-  borderWidth := (if (focusShown()) 2.0 else 1.0)
-  borderColor := (if (focusShown()) Theme.accent() else Theme.border())
+  backgroundColor := (if (focusShown())
+    FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Theme.raised())
+    else if (event.pointer.over()) Theme.controlLit() else Theme.raised())
+  borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 1.0)
+  borderColor := (if (focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.border())
   shadow @= Some(Shadow(0.0, 2.0, 8.0, Color.Black.withAlpha(0.18)))
   focusable @= true
   cursor @= "pointer"

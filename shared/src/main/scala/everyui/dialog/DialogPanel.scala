@@ -117,6 +117,13 @@ class DialogPanel(title: String, body: List[Component], actions: List[DialogActi
   inner.attach(_ => Platform.later(() => fitIn()))
   Platform.later(() => fitIn())
 
+  /** How it goes up (`OverlayForm`): as the app says (`DialogPanel.defaults.presentation`: `Centred`), until it is
+    * given its own. */
+  val presentation: everyui.seam.Policy[OverlayAsk => OverlayForm] =
+    own(everyui.seam.Policy.follow(DialogPanel.defaults.presentation))
+  // whether a finger asked for it, known as it is made (`OverlayAsk.finger`)
+  private val byTouch: Boolean = OverlayAsk.finger
+
   /** The button of the default action, if one is. */
   def defaultButton: Option[DialogButton] = buttons.find(_.action.default)
 
@@ -127,7 +134,13 @@ class DialogPanel(title: String, body: List[Component], actions: List[DialogActi
   def open(focus: Option[Component] = None, after: () => Unit = () => (), over: Boolean = true,
            dismissible: Boolean = true): Unit = {
     val target = focus.orElse(defaultButton).orElse(Focus.candidates(this).headOption).getOrElse(this)
-    if (over) Modal.over(this, target, after, dismissible) else Modal.show(this, target, after, dismissible)
+    // in the middle of the screen, or as its presentation says (`OverlayForm`; a dialog has nothing to drop from)
+    val form = presentation()(OverlayAsk(OverlayForm.Centred, byTouch, true, ui.size.width()))
+    val centre = form == OverlayForm.Centred || form == OverlayForm.Drop
+    if (over) Modal.over(this, target, after, dismissible, centre = centre)
+    else Modal.show(this, target, after, dismissible, centre = centre)
+    if (form == OverlayForm.Sheet) OverlaySheet.raise(this)
+    else if (form == OverlayForm.Full) OverlaySheet.cover(this)
   }
 
   /** Take it down, wherever it is among the dialogs up. */
@@ -137,6 +150,12 @@ class DialogPanel(title: String, body: List[Component], actions: List[DialogActi
 }
 
 object DialogPanel {
+  /** The app's values every dialog follows until it is given its own. */
+  object defaults {
+    /** How a dialog goes up (`OverlayForm`): `Centred`, in the middle of the screen over a dimmed one. */
+    val presentation: everyui.seam.Policy[OverlayAsk => OverlayForm] =
+      new everyui.seam.Policy[OverlayAsk => OverlayForm](_ => OverlayForm.Centred)
+  }
   /** How wide a dialog is unless it says. */
   val width: Double = 480.0
   /** The room kept round a body of controls for their focus rings, and the narrowest a part is made to fit. */

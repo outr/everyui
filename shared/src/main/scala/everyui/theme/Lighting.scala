@@ -13,6 +13,11 @@ package everyui.theme
 final case class Lighting(cursor: (Boolean, Boolean) => Boolean, hover: Boolean = true) {
   /** Whether the cursor is lit, as `cursor` says. */
   def lit(focused: Boolean, keyed: Boolean): Boolean = cursor(focused, keyed)
+  /** Whether `c` is drawn lit with the focus, as `cursor` says of it: the focus on it, drawn as the keys draw it
+    * (`Component.focusShown`). EveryUI's own rule asks only whether its focus is drawn, so a control that is never
+    * focused never makes its `focused`. */
+  def litOn(c: everyui.component.Component): Boolean =
+    if (this eq Lighting.keys) c.focusShown() else cursor(c.focused(), c.focusShown())
 }
 
 object Lighting {

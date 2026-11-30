@@ -553,9 +553,10 @@ class RenderNode(val sg: Long, val kind: Int) {
   private var completionSaid = false
   /** A press takes no focus from a field here: Qt moves it only to a widget that takes it. */
   def holdFocusOnPress(): Unit = ()
-  /** A ring in `hex` round the node, where the focus layer draws one for it (`Focus.ring`), its own shape; "" takes it
-    * away. */
-  def setFocusRing(hex: String, radius: Double): Unit = words(Ids.FocusRing, if (hex.isEmpty) "" else hex + " " + radius.toString)
+  /** A ring in `hex` round the node, where the focus layer draws one for it (`Focus.ring`), its own shape, `width` wide
+    * and `offset` outside it (each Qt's own, 2 and 1.5, where negative); "" takes it away. */
+  def setFocusRing(hex: String, radius: Double, width: Double, offset: Double): Unit = words(Ids.FocusRing,
+    if (hex.isEmpty) "" else hex + " " + radius.toString + " " + width.toString + " " + offset.toString)
   /** A picture's words for a screen reader. */
   def setAlt(text: String): Unit = {
     words(Ids.A11yRole, "img")

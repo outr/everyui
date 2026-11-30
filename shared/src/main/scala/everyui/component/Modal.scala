@@ -193,7 +193,11 @@ object Modal {
       Focus.scope @= (if (covered()) None else ruling())
       // back where it was; or, where that has left the screen meanwhile (a card taken off a row read again under the
       // dialog), on what took its place, rather than on nothing. Not under a cover, whose own screen has the focus
-      if (!covered()) Focus.restore(layer.before)
+      // (or where the panel says it goes back to: `returnFocus`, the app's for every panel with none of its own)
+      if (!covered()) {
+        val rule = if (layer.panel.handOffs == null) Container.defaults.returnFocus() else layer.panel.handOffs.back()
+        Focus.restore(if (rule eq everyui.focus.ReturnFocus.before) layer.before else rule.to(layer.before))
+      }
     }
     let(layer)
     layer.after()

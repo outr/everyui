@@ -9,7 +9,7 @@ import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.kit.Mirror
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** What every chart has: its size, which it fills (`size.width`, `size.height`: give it one, and it follows it); a
@@ -228,8 +228,8 @@ abstract class Chart extends Container {
   // arrows move on from the chart), each said to a screen reader; Enter or Space chooses the mark they are on, or, where
   // none is yet, goes to the first; Escape lets go
   focusable @= !Platform.remoteNavigation()
-  borderWidth := (if (focusShown()) 2.0 else 0.0)
-  borderColor := Theme.accent()
+  borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 0.0)
+  borderColor := FocusLook.ringOf(Theme.accent())
   radius @= 6.0
   focused.attach(f => if (!f && !plot.event.pointer.over()) hovered @= None)
   event.key.down.attach { e =>

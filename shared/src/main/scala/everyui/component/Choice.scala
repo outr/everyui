@@ -1,6 +1,6 @@
 package everyui.component
 
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import everyui.component.types.Semantics
 import reactify.*
 
@@ -22,12 +22,15 @@ class Choice(label: String, chosen: => Boolean, choose: () => Unit) extends Cont
   size.width := text.size.width + 20.0
   size.height := text.size.height + 8.0
   backgroundColor := {
-    if (chosen) (if (focusShown()) Theme.text() else Theme.accent())
-    else if (focusShown() || event.pointer.over()) Theme.controlLit()
+    if (chosen) (if (focusShown()) FocusLook.groundOf(Theme.text(), Theme.accent()) else Theme.accent())
+    else if (focusShown())
+      FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Theme.control())
+    else if (event.pointer.over()) Theme.controlLit()
     else Theme.control()
   }
-  borderWidth := (if (focusShown() && !chosen) 2.5 else 0.0)
-  borderColor := Theme.accent()
+  // (chosen, its focus is its fill: the look's ring is drawn round it as well only where the look gives one)
+  borderWidth := (if (focusShown() && (!chosen || Theme.focusLook().ring.nonEmpty)) FocusLook.widthOf(2.5) else 0.0)
+  borderColor := FocusLook.ringOf(Theme.accent())
   children += text
   tapSlop @= true
   event.click.attach { e =>

@@ -6,7 +6,7 @@ import everyui.event.{Key, KeyEvent}
 import everyui.font.MaterialIcon
 import everyui.i18n.Words
 import everyui.image.Image
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A file waiting to go with a message, in a [[Composer]]: a small picture of it where it is one (else a file's
@@ -81,7 +81,8 @@ class AttachmentChip(val attachment: Attachment, removeLabel: String, remove: ()
     body.tapSlop @= true
     body.cursor @= "pointer"
     body.backgroundColor :=
-      (if (body.focusShown() || body.event.pointer.over()) Theme.controlLit() else everyui.Color.Clear)
+      (if (body.focusShown()) FocusLook.fillOf(Theme.controlLit())
+      else if (body.event.pointer.over()) Theme.controlLit() else everyui.Color.Clear)
     body.semantics @= Semantics.button(previewLabel + " " + attachment.name)
     body.event.click.attach { e =>
       e.consume()

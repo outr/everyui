@@ -2373,6 +2373,30 @@ Token `Theme.lighting` (`Lighting.keys`, today's rule, by default; `Lighting.foc
 that their rows read. Every existing spec of those kinds passes unchanged; `LightingSpec` does the requests app-side:
 the cursor lit after a click on a menu, a table, a picker and a tab strip, hover off, one menu alone.
 
+**Phase 1, lighting, focus look, presentation and hand-offs.** The lighting reaches the controls: a Button, a Select,
+a TimeWheel, a SectionCard's header and rows, a StackedPane's header and a table's headings (by its list's), each
+through `Lighting.litOn(c)`, which with EveryUI's own rule asks only `focusShown`, so a control never focused never
+makes its `focused`. Every built-in focus drawing (about 45 kinds) reads `Theme.focusLook` through
+`FocusLook.ringOf`/`widthOf`/`fillOf`/`groundOf`, each given what the kind drew before, so the default is the old
+drawing exactly; the ring kinds take the ring and the fill under it, the cursor kinds (rows, cells, tabs, a menu's
+entries) the fill only, and a kind whose focus was only a strong fill (a filled button, Send, a chosen choice) draws
+the look's ring only where the look gives a ring colour. `Focus.ring` (the platform's ring round an app's own
+component) takes the colour, the width and the offset (`setFocusRing(hex, radius, width, offset)`, a negative value
+the platform's own; the desktop and Android draw no offset), and `Focus.decorate(c, on, own, ground)` draws the look on
+an app's component on every platform, a television's too: NaboTV's Tile and TheStreams' six rings become a value and a
+call (`FocusLookSpec`). The first arrow in a menu or a picker a click put up is one Policy, `FirstArrow` (`Lights`, a
+menu's; `MovesOn`, a picker's), on `Menu.defaults`/`FilterPicker.defaults` and each instance; MenuRow keeps the arrow
+only where its menu's says `Lights`, which replaces the bare `Focus.revealing` rule. How an overlay goes up is one
+function-valued Policy, `presentation: OverlayAsk => OverlayForm` (`Drop`, `Sheet`, `Centred`, `Full`), on Menu,
+FilterPicker, DateField, TimeField, Select and DialogPanel, with one sheet (`OverlaySheet`: the menu's grip, drag and
+dimmed screen, lifted out; a menu keeps the grip inside its top, anything else on a strip of its own colour over it).
+The defaults are today's ways, the finger read as the overlay is made (5f2df3f9). A Select's `inPlace` default keeps
+its stepping (and the web's own list); any other answer puts its choices up as a menu. Hand-offs: a container's
+`focusSuccessor` (`FocusSuccessor.nearest`, `first`, or the app's function, asked by `Focus.successor` at each
+container on the way out), a panel's `returnFocus` (asked by `Modal` as it closes) and `Focus.settled` (a Signal,
+told a turn after the focus comes to rest, only where something listens); a container's own are made the first time
+one is asked for (`HandOffs`), so a container never given one holds a null.
+
 ### For every future request
 
 Ask in order, and stop at the first yes:

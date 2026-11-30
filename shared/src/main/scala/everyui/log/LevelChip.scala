@@ -3,7 +3,7 @@ package everyui.log
 import everyui.Color
 import everyui.component.{Container, TextView}
 import everyui.component.types.{FontWeight, Semantics}
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A level's chip in a `LogPanel`: shown (`on`, the level's colour) or hidden (faint); a click or OK turns it over. */
@@ -23,10 +23,14 @@ class LevelChip(val level: LogLevel, on: => Boolean, turn: () => Unit) extends C
   size.width := words.size.width() + 16.0
   size.height @= 24.0
   radius @= 12.0
-  borderWidth @= 1.0
-  borderColor := (if (shows()) LevelChip.colour(level).withAlpha(0.6) else Theme.border())
+  // (its focus is its fill: the look's ring is drawn as well only where the look gives one)
+  private def ringed: Boolean = focusShown() && Theme.focusLook().ring.nonEmpty
+  borderWidth := (if (ringed) FocusLook.widthOf(1.0) else 1.0)
+  borderColor := (if (ringed) FocusLook.ringOf(Theme.accent())
+    else if (shows()) LevelChip.colour(level).withAlpha(0.6) else Theme.border())
   backgroundColor := (if (shows()) LevelChip.colour(level).withAlpha(if (focusShown()) 0.3 else 0.14)
-    else if (focusShown() || event.pointer.over()) Theme.controlLit() else Color.Clear)
+    else if (focusShown()) FocusLook.fillOf(Theme.controlLit())
+    else if (event.pointer.over()) Theme.controlLit() else Color.Clear)
   semantics := Semantics.switch(LogLevel.name(level), shows())
   tapSlop @= true
   children += words

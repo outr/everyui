@@ -5,7 +5,7 @@ import everyui.component.types.{FontWeight, SemanticRange, Semantics}
 import everyui.component.{Container, TextView}
 import everyui.event.{Key, KeyEvent}
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** One column of a time picker (`TimePicker`): `count` values, `at` the one chosen, each written by `show`, with the
@@ -32,9 +32,11 @@ class TimeWheel(label: String, count: Int, show: Int => String, val at: Var[Int]
   size.width @= 72.0
   size.height @= row * 3.0
   radius @= 12.0
-  backgroundColor := (if (focusShown()) Theme.controlLit() else Theme.raised())
-  borderWidth := (if (focusShown()) 2.5 else 0.0)
-  borderColor := (if (focusShown()) Theme.accent() else Color.Clear)
+  // its focus lit as the app's lighting says (`Theme.lighting`), in its focus look (`Theme.focusLook`)
+  backgroundColor := (if (Theme.lighting().litOn(this)) FocusLook.groundOf(Theme.controlLit(), Theme.raised())
+    else Theme.raised())
+  borderWidth := (if (Theme.lighting().litOn(this)) FocusLook.widthOf(2.5) else 0.0)
+  borderColor := (if (Theme.lighting().litOn(this)) FocusLook.ringOf(Theme.accent()) else Color.Clear)
   List((before, 0), (now, 1), (after, 2)).foreach { case (t, i) =>
     t.position.left := (size.width() - t.size.width()) / 2.0
     t.position.top := row * i + (row - t.size.height()) / 2.0

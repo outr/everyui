@@ -7,7 +7,7 @@ import everyui.event.Key
 import everyui.layout.VerticalLayout
 import everyui.menu.{Menu, MenuItem}
 import everyui.text.TextRun
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import everyui.tooltip.Tooltip
 import reactify.*
 
@@ -57,7 +57,7 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
   layout @= Some(VerticalLayout(0.0))
   focusable := links().nonEmpty
   radius @= 4.0
-  backgroundColor := (if (focusShown()) Theme.controlLit() else Color.Clear)
+  backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.controlLit()) else Color.Clear)
   inlines.attach(_ => build())
   build()
   if (ctx.measures) {

@@ -406,6 +406,21 @@ class Container(node: RenderNode = Nodes.container()) extends Component(node) {
     * entry. Kept by [[everyui.focus.Focus]]. */
   private[everyui] var remembered: Option[Component] = None
 
+  // its own focus hand-offs, made the first time one is asked for (`focusSuccessor`, `returnFocus`)
+  private[everyui] var handOffs: HandOffs = null
+  private def handOffsMade: HandOffs = {
+    if (handOffs == null) handOffs = new HandOffs(this)
+    handOffs
+  }
+
+  /** Where the focus goes in it when what had it has left the screen (`FocusSuccessor`): as the app says
+    * (`Container.defaults.focusSuccessor`: what took its place, by where it was), until it is given its own. */
+  def focusSuccessor: everyui.seam.Policy[everyui.focus.FocusSuccessor] = handOffsMade.successor
+
+  /** Where the focus goes back to once it closes, put up over the screen (`ReturnFocus`; a dialog, a menu, a picker):
+    * as the app says (`Container.defaults.returnFocus`: back where it was), until it is given its own. */
+  def returnFocus: everyui.seam.Policy[everyui.focus.ReturnFocus] = handOffsMade.back
+
   private var arrival: Option[Component] = None
 
   /** An arrow arriving at this container from outside lands on `target` (onto its focusable part), wherever the focus
@@ -495,3 +510,15 @@ class Container(node: RenderNode = Nodes.container()) extends Component(node) {
   override def childComponents: Vector[Component] = children()
 }
 
+
+object Container {
+  /** The app's values every container follows until it is given its own. */
+  object defaults {
+    /** Where the focus goes in a container when what had it has left the screen (`FocusSuccessor.nearest`). */
+    val focusSuccessor: everyui.seam.Policy[everyui.focus.FocusSuccessor] =
+      new everyui.seam.Policy[everyui.focus.FocusSuccessor](everyui.focus.FocusSuccessor.nearest)
+    /** Where the focus goes back to as what was put up closes (`ReturnFocus.before`). */
+    val returnFocus: everyui.seam.Policy[everyui.focus.ReturnFocus] =
+      new everyui.seam.Policy[everyui.focus.ReturnFocus](everyui.focus.ReturnFocus.before)
+  }
+}

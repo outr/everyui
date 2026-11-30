@@ -8,7 +8,7 @@ import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.layout.{PlacedLayout, VerticalLayout}
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Lighting, Theme}
 import reactify.*
 
 /** A titled group of an app's own rows drawn as one card, so its header reads as the heading of the rows under it
@@ -120,18 +120,21 @@ class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) 
     backgroundColor := (if (sub) Theme.control().withAlpha(Theme.control().alpha * SectionCard.subGround)
       else Color.Clear)
   }
-  /** The light behind the toggle while a hovering pointer or the focus is on it: rounded, inside the card's corners. */
+  /** The light behind the toggle while a hovering pointer or the focus is on it: rounded, inside the card's corners;
+    * the focus lit as the app's lighting says (`Theme.lighting`) and drawn in its focus look (`Theme.focusLook`). */
   private[component] val light: Container = new Container {
     position.left := toggle.position.left() + SectionCard.lightInset
     position.top @= SectionCard.lightInset
     size.width := math.max(0.0, toggle.size.width() - 2.0 * SectionCard.lightInset)
     size.height := math.max(0.0, header.size.height() - 2.0 * SectionCard.lightInset)
     radius @= SectionCard.radius - SectionCard.edge - SectionCard.lightInset
-    backgroundColor := (if (toggles() && toggle.focusShown()) Theme.controlLit()
-      else if (toggles() && toggle.event.pointer.hover()) Theme.control().withAlpha(if (sub) 1.0 else 0.6)
+    backgroundColor := (if (toggles() && Theme.lighting().litOn(toggle))
+        FocusLook.groundOf(Theme.controlLit(), Color.Clear)
+      else if (toggles() && Theme.lighting().hover && toggle.event.pointer.hover())
+        Theme.control().withAlpha(if (sub) 1.0 else 0.6)
       else Color.Clear)
-    borderWidth := (if (toggles() && toggle.focusShown()) 2.0 else 0.0)
-    borderColor := Theme.accent()
+    borderWidth := (if (toggles() && Theme.lighting().litOn(toggle)) FocusLook.widthOf(2.0) else 0.0)
+    borderColor := FocusLook.ringOf(Theme.accent())
   }
   private[component] val chevron: MaterialIconView = new MaterialIconView(MaterialIcon.ExpandMore,
     SectionCard.chevronSize) {
@@ -244,8 +247,8 @@ class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) 
       size.height := math.max(0.0, h.size.height() - SectionCard.lightInset)
       radius @= SectionCard.radius - SectionCard.edge - SectionCard.lightInset
       // (as a list's row is lit: the focus in it as its cursor, a hovering pointer over it fainter)
-      backgroundColor := (if (inside) Color.Clear else if (SectionCard.focusIn(r)) Theme.control()
-        else if (h.event.pointer.hover()) Theme.control().withAlpha(0.6) else Color.Clear)
+      backgroundColor := (if (inside) Color.Clear else if (SectionCard.focusIn(r)) FocusLook.fillOf(Theme.control())
+        else if (Theme.lighting().hover && h.event.pointer.hover()) Theme.control().withAlpha(0.6) else Color.Clear)
     }
     h.size.width := inner()
     h.size.height := r.size.height()
@@ -339,9 +342,13 @@ object SectionCard {
   /** The line a hairline's holder draws. */
   private[component] def lineOf(l: Container): Option[Container] = l.children().headOption.flatMap(_.asContainer)
 
-  /** Whether the focus is drawn on `c` or on something in it, as `Component.focusShown` draws it: always where a
-    * remote moves it, elsewhere while the keys move it. */
-  def focusIn(c: Component): Boolean = (Platform.remoteNavigation() || Focus.visible()) &&
-    Focus.focused().exists(f => within(f, c))
+  /** Whether the focus is drawn lit on `c` or on something in it, as the app's lighting says (`Theme.lighting`): by
+    * default as `Component.focusShown` draws it, always where a remote moves it, elsewhere while the keys move it. */
+  def focusIn(c: Component): Boolean = {
+    val lighting = Theme.lighting()
+    if (lighting eq Lighting.keys)
+      (Platform.remoteNavigation() || Focus.visible()) && Focus.focused().exists(f => within(f, c))
+    else lighting.lit(Focus.focused().exists(f => within(f, c)), Platform.remoteNavigation() || Focus.visible())
+  }
   private def within(f: Component, c: Component): Boolean = (f eq c) || f.parent().exists(p => within(p, c))
 }

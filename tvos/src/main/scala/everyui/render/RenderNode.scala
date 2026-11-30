@@ -511,7 +511,7 @@ class RenderNode(val sg: SGNode) {
   /** A press keeps a field's focus: nothing here takes it. */
   def holdFocusOnPress(): Unit = ()
   /** A ring round what the focus layer focuses: a remote's app draws its own focus. */
-  def setFocusRing(hex: String, radius: Double): Unit = ()
+  def setFocusRing(hex: String, radius: Double, width: Double, offset: Double): Unit = ()
   def setAlt(text: String): Unit = ()
 
   /** "start", "center" or "end", by the reading direction: the app's (`Platform.setDirection`), or the words' own. */

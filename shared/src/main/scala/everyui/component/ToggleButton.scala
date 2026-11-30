@@ -3,7 +3,7 @@ package everyui.component
 import everyui.Color
 import everyui.component.types.{FontWeight, Semantics, TextDirection}
 import everyui.font.MaterialIcon
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A small button that is on or off (`on`, both ways), named `name`, which is its tooltip too: a glyph, or a few
@@ -36,7 +36,9 @@ class ToggleButton(on: Var[Boolean], name: String, glyph: MaterialIcon = Materia
   tooltip @= name
   size.width @= ToggleButton.side
   size.height @= ToggleButton.side
-  backgroundColor := (if (on()) Theme.accent().withAlpha(0.2) else if (lit()) Theme.controlLit() else Color.Clear)
+  backgroundColor := (if (on()) Theme.accent().withAlpha(0.2)
+    else if (focusShown()) FocusLook.fillOf(Theme.controlLit())
+    else if (lit()) Theme.controlLit() else Color.Clear)
   semantics := Semantics.toggle(name, on())
   tapSlop @= true
   children += mark

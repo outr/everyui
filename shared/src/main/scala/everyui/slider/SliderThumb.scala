@@ -2,7 +2,7 @@ package everyui.slider
 
 import everyui.component.{Container, TextView}
 import everyui.event.KeyEvent
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 
 /** Where a slider is set: a disc `SliderThumb.disc` across in `fill`, in the middle of a halo `SliderThumb.halo`
   * across, which lights as the pointer is over it, more while it `lit` (its slider has the focus) or has the focus
@@ -20,8 +20,8 @@ class SliderThumb(fill: => everyui.Color, pressed: => Boolean, lit: => Boolean, 
   radius @= SliderThumb.halo / 2.0
   backgroundColor := Theme.accent().withAlpha(
     if (!enabled) 0.0 else if (pressed) 0.24 else if (lit || focusShown()) SliderThumb.focusGlow else if (event.pointer.over()) 0.08 else 0.0)
-  borderWidth := (if (enabled && (lit || focusShown())) 2.0 else 0.0)
-  borderColor := Theme.accent()
+  borderWidth := (if (enabled && (lit || focusShown())) FocusLook.widthOf(2.0) else 0.0)
+  borderColor := FocusLook.ringOf(Theme.accent())
 
   dot.size.width @= SliderThumb.disc
   dot.size.height @= SliderThumb.disc

@@ -1,14 +1,14 @@
 package everyui.date
 
 import everyui.component.types.Semantics
-import everyui.component.{Component, Container, IconButton, Modal, TextInput, TextView}
+import everyui.component.{Component, Container, IconButton, Modal, OverlayAsk, OverlayForm, TextInput, TextView}
 import everyui.event.Key
 import everyui.focus.Focus
 import everyui.font.MaterialIcon
 import everyui.i18n.{Strings, WeekStart}
 import everyui.layout.{HorizontalLayout, VerticalLayout}
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import everyui.ui
 import reactify.*
 
@@ -80,9 +80,10 @@ class DateField(label: => String = DateWords.date, val value: Var[Option[Calenda
       face.size.width @= across
       face.size.height @= 56.0
       face.radius @= 10.0
-      face.borderWidth := (if (face.focusShown()) 2.5 else 1.0)
-      face.borderColor := (if (face.focusShown()) Theme.accent() else Theme.edge())
-      face.backgroundColor := (if (face.focusShown()) Theme.controlLit() else Theme.raised())
+      face.borderWidth := (if (face.focusShown()) FocusLook.widthOf(2.5) else 1.0)
+      face.borderColor := (if (face.focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.edge())
+      face.backgroundColor :=
+        (if (face.focusShown()) FocusLook.groundOf(Theme.controlLit(), Theme.raised()) else Theme.raised())
       face.semantics := Semantics.button(label + ", " + value().map(d => format.write(d)).getOrElse(""))
       caption.position.left @= 14.0
       caption.position.top @= 7.0
@@ -112,10 +113,20 @@ class DateField(label: => String = DateWords.date, val value: Var[Option[Calenda
     * Alt+Down and a remote's OK open. */
   def open(): Unit = {
     close()
-    if (typing && ui.size.width() >= 600.0)
-      DatePicker.below(line, value(), min, max, firstDay)(d => set(d))
-    else DatePicker.pick(label, value(), min, max, firstDay).map(_.foreach(d => set(d))).start()
+    val f = form()
+    if (f == OverlayForm.Drop) DatePicker.below(line, value(), min, max, firstDay)(d => set(d))
+    else DatePicker.pick(label, value(), min, max, firstDay, form = if (f == OverlayForm.Centred) None else Some(f))
+      .map(_.foreach(d => set(d))).start()
   }
+
+  /** How its calendar goes up (`OverlayForm`): as the app says (`DateField.defaults.presentation`: dropped from the
+    * field where it is typed in and the screen is 600 wide, else in a dialog), until it is given its own. */
+  val presentation: everyui.seam.Policy[OverlayAsk => OverlayForm] =
+    own(everyui.seam.Policy.follow(DateField.defaults.presentation))
+  // whether a finger asked for it, known as it is made (`OverlayAsk.finger`)
+  private val byTouch: Boolean = OverlayAsk.finger
+  private def form(): OverlayForm =
+    presentation()(OverlayAsk(if (typing) OverlayForm.Drop else OverlayForm.Centred, byTouch, true, ui.size.width()))
 
   /** The calendar a press on the field dropped, while it is down: its panel, and what puts it away. */
   private var dropped: Option[(Container, DatePicker)] = None
@@ -125,7 +136,7 @@ class DateField(label: => String = DateWords.date, val value: Var[Option[Calenda
   // calendar is dropped as the button drops it, over the dialog (Modal.over), the focus in it and back on the field as
   // it goes: one dropped beside the caret would be outside the dialog, where the focus and Back do not reach
   private def pressed(): Unit =
-    if (!(typing && ui.size.width() >= 600.0) || (dropped.isEmpty && Modal.showing)) open()
+    if (form() != OverlayForm.Drop || (dropped.isEmpty && Modal.showing)) open()
     else if (dropped.isEmpty) {
       // the date now, not a Var bound to `value`: the picker's choice is its own until a day is chosen
       val now = value()
@@ -237,4 +248,15 @@ class DateField(label: => String = DateWords.date, val value: Var[Option[Calenda
   }
 
   override def kind: String = "DateField(" + label + ")"
+}
+
+object DateField {
+  /** The app's values every date field follows until it is given its own. */
+  object defaults {
+    /** How a date field's calendar goes up (`OverlayForm`): dropped from the field where it is typed in and the screen
+      * is at least 600 wide, else in a dialog in the middle of the screen. */
+    val presentation: everyui.seam.Policy[OverlayAsk => OverlayForm] =
+      new everyui.seam.Policy[OverlayAsk => OverlayForm](a =>
+        if (a.asked == OverlayForm.Drop && a.width >= 600.0) OverlayForm.Drop else OverlayForm.Centred)
+  }
 }

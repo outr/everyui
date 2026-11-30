@@ -786,16 +786,17 @@ class RenderNode(val fx: Node) {
     if (!takes && !holds && fx.getScene != null && !fx.isFocused) fx.requestFocus()
   }
   /** A ring in `hex` round the node, where the focus layer draws one for it (`Focus.ring`), as a hard shadow its own
-    * shape; "" takes it away. A node with an effect of its own (a blur, a tint) keeps it, and draws no ring. */
-  def setFocusRing(hex: String, radius: Double): Unit =
-    if (Hop.needed(this)) Hop(() => setFocusRing(hex, radius))
+    * shape, `width` wide (3 where negative; a shadow sits on the edge, so `offset` is not drawn); "" takes it away. A
+    * node with an effect of its own (a blur, a tint) keeps it, and draws no ring. */
+  def setFocusRing(hex: String, radius: Double, width: Double, offset: Double): Unit =
+    if (Hop.needed(this)) Hop(() => setFocusRing(hex, radius, width, offset))
     else if (hex.isEmpty) {
       if (fx.getEffect eq focusRing) fx.setEffect(null)
       focusRing = null
     }
     else if (fx.getEffect == null || (fx.getEffect eq focusRing)) {
-      focusRing = new javafx.scene.effect.DropShadow(javafx.scene.effect.BlurType.ONE_PASS_BOX, Color.web(hex), 3.0,
-        1.0, 0.0, 0.0)
+      focusRing = new javafx.scene.effect.DropShadow(javafx.scene.effect.BlurType.ONE_PASS_BOX, Color.web(hex),
+        if (width < 0.0) 3.0 else width, 1.0, 0.0, 0.0)
       fx.setEffect(focusRing)
     }
   private var focusRing: javafx.scene.effect.Effect = null

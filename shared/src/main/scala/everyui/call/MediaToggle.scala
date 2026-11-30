@@ -4,7 +4,7 @@ import everyui.Color
 import everyui.component.types.Semantics
 import everyui.component.{Container, MaterialIconView}
 import everyui.font.MaterialIcon
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A round button turning a microphone, a camera or the sound (`device`) on and off (`on`, both ways), as a call's
@@ -35,9 +35,11 @@ class MediaToggle(val on: Var[Boolean], val device: DeviceKind, diameter: Double
   size.width @= diameter
   size.height @= diameter
   radius @= diameter / 2.0
-  backgroundColor := (if (!on()) Theme.danger() else if (lit()) Theme.controlLit() else Theme.raised())
-  borderWidth := (if (focusShown()) 2.5 else 0.0)
-  borderColor := Theme.accent()
+  backgroundColor := (if (!on()) Theme.danger() else if (focusShown())
+    FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Theme.raised())
+    else if (lit()) Theme.controlLit() else Theme.raised())
+  borderWidth := (if (focusShown()) FocusLook.widthOf(2.5) else 0.0)
+  borderColor := FocusLook.ringOf(Theme.accent())
   semantics := Semantics.switch(name, on())
   children += mark
   event.click.attach { e =>

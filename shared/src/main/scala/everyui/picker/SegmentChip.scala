@@ -4,7 +4,7 @@ import everyui.Color
 import everyui.component.{Component, Container, TextView}
 import everyui.component.types.{FontWeight, Semantics}
 import everyui.kit.Mirror
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A segment's chip, over a picker's list: lit in the accent while it is the one `chosen`, an outline otherwise, and
@@ -43,10 +43,10 @@ class SegmentChip(val segment: Segment, chosen: Var[String]) extends Container {
       children += words
   }
   radius @= SegmentChip.height / 2.0
-  borderWidth @= 1.0
-  borderColor := (if (lit) Theme.accent() else if (focusShown()) Theme.accent() else Theme.border())
+  borderWidth := (if (focusShown()) FocusLook.widthOf(1.0) else 1.0)
+  borderColor := (if (lit) Theme.accent() else if (focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.border())
   backgroundColor := (if (lit) (if (focusShown()) Theme.accentLit() else Theme.accent())
-    else if (focusShown()) Theme.controlLit() else Color.Clear)
+    else if (focusShown()) FocusLook.groundOf(Theme.controlLit(), Color.Clear) else Color.Clear)
   tapSlop @= true
   event.click.attach { e =>
     e.consume()

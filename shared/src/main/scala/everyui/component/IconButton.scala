@@ -4,7 +4,7 @@ import everyui.Color
 import everyui.component.types.Semantics
 import everyui.font.MaterialIcon
 import everyui.i18n.Direction
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A glyph that does something, with what it does as its tooltip. While `busy` (its work under way: a queue running)
@@ -43,7 +43,8 @@ class IconButton(glyph: MaterialIcon, tip: => String, action: () => Unit = () =>
   size.width @= 32.0
   size.height @= 32.0
   // its own hover, lighter than the card it may sit on, and the glyph brightens with it
-  backgroundColor := (if (focusShown() || event.pointer.over()) Theme.controlLit() else Color.Clear)
+  backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.controlLit())
+    else if (event.pointer.over()) Theme.controlLit() else Color.Clear)
   icon.color := (if (busy() && everyui.motion.ReduceMotion()) Theme.accent()
     else if (focusShown() || event.pointer.over()) Theme.text() else tint())
   children += icon

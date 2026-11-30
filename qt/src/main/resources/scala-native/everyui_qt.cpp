@@ -761,10 +761,12 @@ protected:
       QRectF at(QPointF(c->widget->pos()) + c->ownF.topLeft(), c->ownF.size());   // its own box, not what spills from it
       if (c->shadow.on) paintShadow(p, *c, at);
       if (c->ring.isValid()) {   // the focus ring, round the child's own shape, just outside it
-        p.setPen(QPen(c->ring, 2.0));
+        // as wide and as far out as the app's focus look says (`FocusLook`), else 2 wide and 1.5 out
+        double w = c->ringWidth < 0 ? 2.0 : c->ringWidth, o = c->ringOffset < 0 ? 1.5 : c->ringOffset;
+        p.setPen(QPen(c->ring, w));
         p.setBrush(Qt::NoBrush);
-        double r = Z(c->ringRadius > 0 ? c->ringRadius : c->radius) + 1.5;
-        p.drawRoundedRect(at.adjusted(-1.5, -1.5, 1.5, 1.5), r, r);
+        double r = Z(c->ringRadius > 0 ? c->ringRadius : c->radius) + o;
+        p.drawRoundedRect(at.adjusted(-o, -o, o, o), r, r);
       }
     }
     QRectF r = idOf(this) == root ? QRectF(rect()) : n->ownF;
@@ -2885,9 +2887,11 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
       n->widget->update();
       break;
     }
-    case EUI_FOCUS_RING: {   // "#hex radius"
+    case EUI_FOCUS_RING: {   // "#hex radius width offset" (a width or offset below 0 is Qt's own)
       QStringList p = text.split(' ', Qt::SkipEmptyParts);
       n->ring = p.isEmpty() ? QColor() : parseColor(p[0]);
+      n->ringWidth = p.size() > 2 ? p[2].toDouble() : -1;
+      n->ringOffset = p.size() > 3 ? p[3].toDouble() : -1;
       n->ringRadius = p.size() > 1 ? p[1].toDouble() : 0;
       if (Node *parent = node(n->parent)) parent->widget->update();
       break;

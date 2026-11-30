@@ -47,7 +47,7 @@ struct Node {
   // look
   QColor background, borderColor, tint, ring, multiply;
   Paint gradient, textGradient;
-  double radius = 0, borderWidth = 0, blur = 0, opacity = 1, darken = 0, ringRadius = 0;
+  double radius = 0, borderWidth = 0, blur = 0, opacity = 1, darken = 0, ringRadius = 0, ringWidth = -1, ringOffset = -1;
   Shadow shadow, textShadow;
   double outlineWidth = 0;
   QColor outline;

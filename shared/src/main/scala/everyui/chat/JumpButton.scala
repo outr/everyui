@@ -5,7 +5,7 @@ import everyui.component.{Container, MaterialIconView, TextView}
 import everyui.component.types.{FontWeight, Semantics}
 import everyui.font.MaterialIcon
 import everyui.list.ListRow
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** The way back down a `Transcript` scrolled up: a small round button with a down arrow, which the transcript keeps in
@@ -48,9 +48,12 @@ class JumpButton(unseen: Val[Int], press: () => Unit) extends Container {
   size.width @= JumpButton.diameter
   size.height @= JumpButton.diameter
   radius @= JumpButton.diameter / 2.0
-  backgroundColor := (if (focusShown() || event.pointer.over()) Theme.controlLit() else Theme.raised())
-  borderWidth @= 1.0
-  borderColor := Theme.border()
+  backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.controlLit())
+    else if (event.pointer.over()) Theme.controlLit() else Theme.raised())
+  // (its focus is its fill: the look's ring is drawn as well only where the look gives one)
+  borderWidth := (if (focusShown() && Theme.focusLook().ring.nonEmpty) FocusLook.widthOf(1.0) else 1.0)
+  borderColor := (if (focusShown() && Theme.focusLook().ring.nonEmpty) FocusLook.ringOf(Theme.accent())
+    else Theme.border())
   shadow @= Some(everyui.Shadow(0.0, 2.0, 8.0, Color.Black.withAlpha(0.3)))
   focusable @= true
   cursor @= "pointer"

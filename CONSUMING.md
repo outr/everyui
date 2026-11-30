@@ -967,6 +967,63 @@ Board.keys.rebind("board.flip", Chord("R"))    // every board
 board.keys.unbind("board.flip")                // this one: F passes on to what it is in
 ```
 
+The controls read the lighting too: a `Button`, a `Select`, a time's wheel, a `SectionCard`'s header, a
+`StackedPane`'s header and a table's headings are lit by `Theme.lighting` (a table's headings by its list's), so
+`Lighting.focus` lights them wherever the app or a click put the focus, and `hover = false` stops a resting mouse
+shading a button, a card's header or a pane's header.
+
+**How the focus is drawn: `Theme.focusLook`.** Every built-in focus drawing reads one `FocusLook`: a field left None is
+each kind's own (a button's 2.5 accent ring, a row's lit fill, a menu's current choice half lit), `Some` gives every
+kind that value. The kinds that ring their focus (buttons, fields' faces, chips, switches, wheels, a card's header)
+take `ring` and `ringWidth`, and `fill` under the ring (`fills = false` keeps their own ground, the ring alone);
+rows, cells, tabs and a menu's entries fill only, in `fill`; a menu's current choice is half lit in it. The ring the
+platform draws round an app's own component (`Focus.ring`: a browser, Qt, the desktop, Android) takes the colour, the
+width and `ringOffset`. An app's component that would draw its focus by hand asks for the look instead, on every
+platform, a television's too:
+
+```scala
+// NaboTV's look, every button, row, menu and tile at once
+Theme.focusLook @= FocusLook(ring = Some(Color.fromHex("00e5ff")), ringWidth = Some(2.5),
+  fill = Some(Color.fromHex("1a2a4f")))
+Focus.decorate(tile)                                         // ringed and filled where its focus is lit
+Focus.decorate(card, on = Some(card.poster))                 // the poster ringed, for the card's focus
+Focus.decorate(pill, own = () => Theme.text(), ground = () => Theme.accent())   // on the accent, ringed in words
+```
+
+**What the first arrow does: `firstArrow`.** In a menu or a picker a click put up, its cursor unlit, the first arrow
+either lights the entry the cursor is on (`FirstArrow.Lights`, a menu's) or moves on from it (`FirstArrow.MovesOn`, a
+picker's: Enter chooses that row lit or not). `Menu.defaults.firstArrow`, `FilterPicker.defaults.firstArrow`, and
+each one's own `firstArrow` (a submenu follows its menu's).
+
+**How it goes up: `presentation`.** A menu, a picker, a date field's calendar, a time field's picker, a select's
+choices and a dialog go up as their `presentation` says, a function of an `OverlayAsk` (the form the call asked for,
+whether a finger opened it, whether it fits where it would drop, the screen's width) to an `OverlayForm`: `Drop`,
+`Sheet` (the one sheet, `OverlaySheet`: from the foot of the screen with a grip to drag it down by), `Centred` or
+`Full`. EveryUI's own ways are the defaults: a menu drops (a finger's too tall for its place as a sheet; a remote's
+centred), a picker is centred a fifth of the way down, a date's calendar drops from the field where it is typed in
+and the screen is 600 wide (else a dialog), a time's picker and a dialog are centred, and a select steps through its
+choices in place (`Select.inPlace`; the web's list is the page's own). Each kind's is `X.defaults.presentation` and
+its instances' `presentation`:
+
+```scala
+Menu.defaults.presentation @= (a => if (a.finger) OverlayForm.Sheet else a.asked)   // every finger's menu a sheet
+DateField.defaults.presentation @= (_ => OverlayForm.Centred)                        // always in a dialog
+select.presentation @= (_ => OverlayForm.Sheet)                                      // its choices as a sheet
+```
+
+**Focus hand-offs.** Where the focus goes when what had it leaves the screen (a rail rebuilt) is a container's
+`focusSuccessor` (`FocusSuccessor.nearest`, what took its place by where it was, by default; `FocusSuccessor.first`;
+or the app's own, given the container and what left); where it goes back as a dialog, a menu or a picker closes is
+its `returnFocus` (`ReturnFocus.before` by default); `Container.defaults` holds the app's for both. `Focus.settled`
+says where the focus came to rest, once, a turn after the moves that brought it: for work that need not happen as the
+focus moves (a backdrop following the card, a preview), and on a Roku must not.
+
+```scala
+rail.focusSuccessor @= FocusSuccessor((box, gone) => cards.find(_.key == keyOf(gone)))   // the same card again
+dialog.returnFocus @= ReturnFocus(_ => Some(list))
+Focus.settled.attach(c => backdrop.show(artOf(c)))
+```
+
 ## General components
 
 Each glyph of the bundled Material Icons is a `lazy val` of `everyui.font.MaterialIcon` (`MaterialIcon.Home`), and

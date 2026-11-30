@@ -4,7 +4,7 @@ import everyui.Color
 import everyui.component.{Component, Container}
 import everyui.component.types.Semantics
 import everyui.list.ListRow
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A row of a `Transcript`, handed entry after entry as it scrolls: it makes the view for the entry it is given (a
@@ -22,7 +22,7 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
   private var madeLeading = false
 
   size.height := view().map(_.size.height()).getOrElse(0.0)
-  backgroundColor := (if (current() && cursorShown()) Theme.accent().withAlpha(0.08) else Color.Clear)
+  backgroundColor := (if (current() && cursorShown()) FocusLook.fillOf(Theme.accent().withAlpha(0.08)) else Color.Clear)
   borderWidth := (if (current() && cursorShown()) 1.0 else 0.0)
 
   // (the list hands a row its place and its item one after the other: a view is made once both are this entry's, not

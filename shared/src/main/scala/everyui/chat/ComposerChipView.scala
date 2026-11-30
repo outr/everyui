@@ -3,7 +3,7 @@ package everyui.chat
 import everyui.component.*
 import everyui.component.types.{Semantics, TextOverflow, WhiteSpace}
 import everyui.font.MaterialIcon
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** One of the app's chips (`ComposerChip`) in a [[Composer]]'s row of attachments, drawn as an `AttachmentChip` is:
@@ -44,7 +44,8 @@ class ComposerChipView(first: ComposerChip, removeLabel: String, usable: => Bool
     focusable @= true
     tapSlop @= true
     cursor @= "pointer"
-    backgroundColor := (if (focusShown() || event.pointer.over()) Theme.controlLit() else everyui.Color.Clear)
+    backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.controlLit())
+      else if (event.pointer.over()) Theme.controlLit() else everyui.Color.Clear)
     semantics := Semantics.button(chip().label)
     tooltip := chip().tooltip.getOrElse(if (name.elided()) chip().label else "")
     children ++= List(tile, name)

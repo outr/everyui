@@ -10,7 +10,7 @@ import everyui.font.MaterialIcon
 import everyui.markdown.{MarkdownStyle, MarkdownView}
 import everyui.render.Platform
 import everyui.task.{PartialAnimate, TaskInstance, sequential, synchronous}
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 import scala.concurrent.duration.*
 
@@ -317,7 +317,7 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
     if (emptyLine()) Color.Clear
     else if (drop().contains(DropPosition.Into)) Theme.accent().withAlpha(0.45)
     else if (chosen()) Theme.accent().withAlpha(if (active()) 0.26 else 0.18)
-    else if (current() && cursorShown()) Theme.control()
+    else if (current() && cursorShown()) FocusLook.fillOf(Theme.control())
     else if (hovered()) Theme.control().withAlpha(0.6)
     else if (live()) RichRow.liveTint()
     else Color.Clear
@@ -351,7 +351,7 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
     radius @= RichRow.blockRadius - 3.0
     backgroundColor := (if (blocks()) lit() else Color.Clear)
     borderWidth := (if (blocks() && current() && cursorShown() && !onAction() && !onButtons()) 1.0 else 0.0)
-    borderColor := Theme.accent()
+    borderColor := FocusLook.ringOf(Theme.accent())
     visible := blocks()
   }
   // a group's title over its blocks: small, muted, in capitals, a little spaced
@@ -416,10 +416,11 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
     tooltip := actionOf().map(_.label).getOrElse("")
     semantics := Semantics.button(actionOf().map(_.label).getOrElse(""))
     visible := actionShows()
-    backgroundColor := (if (focusShown() || event.pointer.over() || onAction()) Theme.controlLit() else Color.Clear)
+    backgroundColor := (if (focusShown() || onAction()) FocusLook.fillOf(Theme.controlLit())
+      else if (event.pointer.over()) Theme.controlLit() else Color.Clear)
     icon.color := (if (focusShown() || event.pointer.over() || onAction()) Theme.text() else tint())
     borderWidth := (if (onAction()) 1.0 else 0.0)
-    borderColor := Theme.accent()
+    borderColor := FocusLook.ringOf(Theme.accent())
   }
   /** The words an open section that holds nothing shows in place of its items (`RichSection.empty`), muted. */
   private[list] lazy val emptyText: TextView = new TextView {
@@ -703,9 +704,10 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
     b.danger @= a.danger
     b.focusable @= false
     val on: Val[Boolean] = b.own(Val(current() && active() && owner.atButton() == i))
-    b.backgroundColor := (if (on() || b.event.pointer.over()) Theme.controlLit() else Color.Clear)
+    b.backgroundColor := (if (on()) FocusLook.fillOf(Theme.controlLit())
+      else if (b.event.pointer.over()) Theme.controlLit() else Color.Clear)
     b.borderWidth := (if (on()) 1.5 else 0.0)
-    b.borderColor := Theme.accent()
+    b.borderColor := FocusLook.ringOf(Theme.accent())
     b.position.left := ListRow.along(textStart() - RichRow.buttonLead + flow().drop(i).headOption.map(_._1).getOrElse(0.0),
       b.size.width(), RichRow.this.size.width())
     b.position.top := barTop() + flow().drop(i).headOption.map(_._2).getOrElse(0.0)

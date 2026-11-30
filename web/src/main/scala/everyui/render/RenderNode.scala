@@ -1252,16 +1252,16 @@ class RenderNode(val el: html.Element) {
     * focuses it no more than before), draws no outline of the browser's (the app draws its own) and scrolls nothing.
     * A field, an editor or an embed takes the page's focus itself, and a frame or a password manager's menu holding
     * it keeps it; once a key being pressed has done what it does (`afterKey`). */
-  /** A ring in `hex` round the element, outside its box, where the focus layer draws one for it (`Focus.ring`); ""
-    * takes it away. */
-  def setFocusRing(hex: String, radius: Double): Unit =
+  /** A ring in `hex` round the element, outside its box, where the focus layer draws one for it (`Focus.ring`), `width`
+    * wide and `offset` outside it (2.5 and 2 where negative); "" takes it away. */
+  def setFocusRing(hex: String, radius: Double, width: Double, offset: Double): Unit =
     if (hex.isEmpty) {
       el.style.removeProperty("outline")
       el.style.removeProperty("outline-offset")
     }
     else {
-      el.style.outline = "2.5px solid " + WebFeatures.colour(hex)
-      el.style.setProperty("outline-offset", "2px")
+      el.style.outline = (if (width < 0.0) "2.5" else width.toString) + "px solid " + WebFeatures.colour(hex)
+      el.style.setProperty("outline-offset", (if (offset < 0.0) "2" else offset.toString) + "px")
     }
 
   def accessibleFocus(click: () => Unit, name: () => String): Unit = RenderNode.afterKey(() => {

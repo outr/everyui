@@ -7,7 +7,7 @@ import everyui.event.Key
 import everyui.font.MaterialIcon
 import everyui.menu.{Menu, MenuItem}
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** The "+" after a `TabBar`'s last tab (`TabBar.addMenu`), as a browser's new-tab button: a muted glyph, as a tab's
@@ -34,7 +34,7 @@ class TabAdd(words: Var[String], items: () => List[MenuItem]) extends Container 
   focusable @= true
   size.width @= TabAdd.width
   size.height @= TabBar.height
-  backgroundColor := (if (focusShown()) Theme.controlLit() else Color.Clear)
+  backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.controlLit()) else Color.Clear)
   tooltip := words()
   // a glyph says nothing to a screen reader: what it does does
   semantics := Semantics.button(words())

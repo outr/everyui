@@ -2,7 +2,7 @@ package everyui.date
 
 import everyui.async.Task
 import everyui.component.types.FontWeight
-import everyui.component.{Component, Container, Modal, TextView}
+import everyui.component.{Component, Container, Modal, OverlayForm, TextView}
 import everyui.i18n.{DateText, Words, WeekStart}
 import everyui.layout.VerticalLayout
 import everyui.theme.Theme
@@ -55,12 +55,12 @@ object DatePicker {
   def pick(title: String = DateWords.selectDate, initial: Option[CalendarDate] = None, min: Option[CalendarDate] = None,
            max: Option[CalendarDate] = None, firstDay: Int = WeekStart.current(),
            today: CalendarDate = CalendarDate.today(), okLabel: String = Words.ok,
-           cancelLabel: String = Words.cancel): Task[Option[CalendarDate]] = {
+           cancelLabel: String = Words.cancel, form: Option[OverlayForm] = None): Task[Option[CalendarDate]] = {
     val value = Var(initial)
     val width = DateDialog.width()
     val picker = new DatePicker(value, min, max, firstDay, today, width)
     DateDialog.ask[CalendarDate](title, picker, width, () => picker.calendar.dayOf(picker.calendar.active()),
-      () => value(), okLabel, cancelLabel)
+      () => value(), okLabel, cancelLabel, form)
   }
 
   /** A calendar in a panel dropped from `anchor` (a field), starting at `initial`: a day chosen closes it and is handed

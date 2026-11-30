@@ -4,7 +4,7 @@ import everyui.Color
 import everyui.component.{Container, MaterialIconView}
 import everyui.component.types.Semantics
 import everyui.font.MaterialIcon
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A [[Composer]]'s round button at the end of its line: Send, filled in the accent while there is something to send;
@@ -30,8 +30,12 @@ class SendButton(sendLabel: => String, stopLabel: => String, points: Double = 36
   glyph.position.left @= points * 0.225
   glyph.position.top @= points * 0.225
   glyph.color := (if (!usable()) Theme.muted() else if (focusShown()) Theme.background() else Theme.onAccent())
-  backgroundColor := (if (!usable()) Theme.control() else if (focusShown()) Theme.text() else if (lit()) Theme.accentLit()
-    else Theme.accent())
+  backgroundColor := (if (!usable()) Theme.control()
+    else if (focusShown()) FocusLook.groundOf(Theme.text(), if (lit()) Theme.accentLit() else Theme.accent())
+    else if (lit()) Theme.accentLit() else Theme.accent())
+  // (its focus is its fill: the look's ring is drawn as well only where the look gives one)
+  borderWidth := (if (usable() && focusShown() && Theme.focusLook().ring.nonEmpty) FocusLook.widthOf(2.5) else 0.0)
+  borderColor := FocusLook.ringOf(Theme.accent())
   tooltip := (if (stopping()) stopLabel else sendLabel)
   semantics := Semantics.button(if (stopping()) stopLabel else sendLabel)
   disabled := !usable()

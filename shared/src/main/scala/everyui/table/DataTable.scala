@@ -18,7 +18,7 @@ import everyui.menu.{Menu, MenuItem}
 import everyui.paging.PagedSource
 import everyui.render.{Gestures, Platform}
 import everyui.seam.Policy
-import everyui.theme.{Lighting, Theme}
+import everyui.theme.{FocusLook, Lighting, Theme}
 import reactify.*
 
 /** A table of rows of words that the person can sort, filter, copy and export: an app's own data (`DataTable(columns,
@@ -349,8 +349,8 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
   private var toolButton: Option[Container] = None
   // the ring round the cell the keys are on, while they move it
   private val ring = new Container {
-    borderWidth @= 2.0
-    borderColor := Theme.accent()
+    borderWidth := FocusLook.widthOf(2.0)
+    borderColor := FocusLook.ringOf(Theme.accent())
     radius @= 2.0
     Gestures.passThrough(node)
   }
@@ -1154,7 +1154,8 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     tapSlop @= true
     tooltip := TableWords.actions
     semantics := Semantics.button(TableWords.actions)
-    backgroundColor := (if (focusShown() || event.pointer.over()) Theme.controlLit()
+    backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.controlLit())
+      else if (event.pointer.over()) Theme.controlLit()
       else if (!barred() && !beside()) Theme.raised() else Color.Clear)
     glyph.color := (if (focusShown() || event.pointer.over()) Theme.text() else Theme.muted())
     glyph.position.left := (DataTable.toolSize - glyph.size.width()) / 2.0

@@ -1,7 +1,7 @@
 package everyui.date
 
 import everyui.async.Task
-import everyui.component.{Component, Container, Modal}
+import everyui.component.{Component, Container, Modal, OverlayForm}
 import everyui.dialog.{DialogAction, DialogPanel}
 import everyui.theme.Theme
 import everyui.{Color, Shadow, ui}
@@ -17,7 +17,7 @@ private[date] object DateDialog {
   /** `body` in a dialog under `title`, answered with what `answer` says once OK is pressed, or None for Cancel, Back,
     * Escape or a click outside, once the dialog has closed and the focus is back. `focus` is where it starts. */
   def ask[T](title: String, body: Component, width: Double, focus: () => Option[Component], answer: () => Option[T],
-             okLabel: String, cancelLabel: String): Task[Option[T]] = {
+             okLabel: String, cancelLabel: String, form: Option[OverlayForm] = None): Task[Option[T]] = {
     var said: Option[T] = None
     var waiting: List[Option[T] => Unit] = Nil
     var done = false
@@ -30,6 +30,8 @@ private[date] object DateDialog {
     }, default = true)
     panel = new DialogPanel(title, List(body), List(cancel, ok),
       wide = math.min(DialogPanel.width, width + points * 2.9 + 8.0))
+    // up as the field that asked says (`OverlayForm`), else as every dialog is
+    form.foreach(f => panel.presentation @= (_ => f))
     panel.open(focus(), after = () => {
       done = true
       val all = waiting
