@@ -132,8 +132,8 @@ object AndroidApk {
       count > 0
     }
     exec(ToolJava.command(Seq("-cp", (tools / "lib" / "d8.jar").toString, "com.android.tools.r8.R8",
-      "--release", "--min-api", minSdk, "--lib", androidJar.toString) ++ desugarArgs ++
-      AndroidArchive.rules(rules, libraries).flatMap(r => Seq("--pg-conf", r.toString)) ++
+      "--release", "--min-api", minSdk, "--lib", androidJar.toString, "--thread-count", ToolJava.r8Threads.toString) ++
+      desugarArgs ++ AndroidArchive.rules(rules, libraries).flatMap(r => Seq("--pg-conf", r.toString)) ++
       (if (profiled) Seq("--art-profile", sourceRules.toString, renamedRules.toString) else Nil) ++
       Seq("--pg-map-output", (work / "mapping.txt").toString, "--pg-conf", diagnostics.toString, "--output", dex.toString) ++
       inputs.map(_.toString), javaOptions))

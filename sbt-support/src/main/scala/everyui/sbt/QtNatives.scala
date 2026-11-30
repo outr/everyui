@@ -75,13 +75,12 @@ object QtNatives {
       said
     }
     val version = run(Seq("pkg-config", "--modversion", "Qt6Core")).trim
+    Files.write(new File(work, "qt-version").toPath, version.getBytes("UTF-8"))
     libraries.map { lib =>
       val so = new File(out, "lib" + lib.name + ".so")
       val stamp = new File(work, lib.name + ".stamp")
-      val inputs = (lib.sources ++ Option(include.listFiles()).toSeq.flatten.filter(_.getName.endsWith(".h")).sortBy(_.getName))
-        .map(f => f.getName + ":" + digest(Files.readAllBytes(f.toPath))) ++ lib.packages ++ lib.needs ++ cppOptions :+ version
-      val key = digest(inputs.mkString("\n").getBytes("UTF-8"))
-      if (so.isFile && stamp.isFile && new String(Files.readAllBytes(stamp.toPath), "UTF-8") == key) so
+      val key = this.key(lib, include, version)
+      if (built(lib, out, work, key)) so
       else {
         log("QtNatives: building " + so.getName + " against Qt " + version)
         val cflags = QtPackages.words(run(Seq("pkg-config", "--cflags") ++ lib.packages))
@@ -97,6 +96,29 @@ object QtNatives {
         Files.write(stamp.toPath, key.getBytes("UTF-8"))
         so
       }
+    }
+  }
+
+  /** What `lib` is built from, against Qt `version`, as one digest: its sources and headers, packages and options. */
+  private def key(lib: Library, include: File, version: String): String = {
+    val inputs = (lib.sources ++ Option(include.listFiles()).toSeq.flatten.filter(_.getName.endsWith(".h")).sortBy(_.getName))
+      .map(f => f.getName + ":" + digest(Files.readAllBytes(f.toPath))) ++ lib.packages ++ lib.needs ++ cppOptions :+ version
+    digest(inputs.mkString("\n").getBytes("UTF-8"))
+  }
+
+  private def built(lib: Library, out: File, work: File, key: String): Boolean = {
+    val stamp = new File(work, lib.name + ".stamp")
+    new File(out, "lib" + lib.name + ".so").isFile && stamp.isFile &&
+      new String(Files.readAllBytes(stamp.toPath), "UTF-8") == key
+  }
+
+  /** Whether `build` would find every one of `libraries` built as they are now, against the Qt it last built with,
+    * without asking the shell anything: a container need not start for libraries already made. */
+  def upToDate(libraries: Seq[Library], include: File, out: File, work: File): Boolean = {
+    val known = new File(work, "qt-version")
+    known.isFile && {
+      val version = new String(Files.readAllBytes(known.toPath), "UTF-8")
+      libraries.forall(lib => built(lib, out, work, key(lib, include, version)))
     }
   }
 

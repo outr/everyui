@@ -14,6 +14,13 @@ object QtFloor {
 
   /** libeveryui_qt.so, libeveryui_qt_media.so and libeveryui_qt_web.so in `out`, built with objects in `work`. */
   def libraries(root: File, out: File, work: File, log: String => Unit): Seq[File] = {
+    val qt = root / "qt"
+    val sources = Seq(qt / "src", qt / "media" / "src", qt / "web" / "src")
+      .flatMap(d => Option((d / "main" / "resources" / "scala-native").listFiles()).toSeq.flatten)
+    val wanted = QtNatives.libraries(sources, media = true, web = true)
+    val include = qt / "src" / "main" / "resources" / "scala-native"
+    // built already, from these sources against the image's Qt: no container (each run of the JVM's specs asks)
+    if (QtNatives.upToDate(wanted, include, out, work)) return wanted.map(l => out / ("lib" + l.name + ".so"))
     if (scala.util.Try(Process(Seq("podman", "--version")).!!).isFailure) {
       throw new MessageOnlyException("qtJvmNatives: podman is not installed. everyui-qt-jvm-natives' libraries are " +
         "built against Qt 6.4 in a podman container of Ubuntu 24.04 (qt/jvm/floor.Containerfile), so that they run on " +
@@ -34,11 +41,7 @@ object QtFloor {
     if (started != 0) throw new MessageOnlyException("qtJvmNatives: the container " + name + " did not start")
     try {
       val shell: QtNatives.Shell = command => QtNatives.local(Seq("nice", "-n", "19", "podman", "exec", name) ++ command)
-      val qt = root / "qt"
-      val sources = Seq(qt / "src", qt / "media" / "src", qt / "web" / "src")
-        .flatMap(d => Option((d / "main" / "resources" / "scala-native").listFiles()).toSeq.flatten)
-      QtNatives.build(QtNatives.libraries(sources, media = true, web = true),
-        qt / "src" / "main" / "resources" / "scala-native", out, work, shell, _.getPath, log)
+      QtNatives.build(wanted, include, out, work, shell, _.getPath, log)
     }
     finally Process(Seq("podman", "rm", "-f", "-t", "0", name)).!(ProcessLogger(_ => (), _ => ()))
   }

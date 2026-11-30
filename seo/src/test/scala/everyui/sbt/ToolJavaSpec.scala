@@ -11,7 +11,7 @@ class ToolJavaSpec extends AnyWordSpec with Matchers {
       val was = sys.props.get("everyui.toolJavaOptions")
       try {
         sys.props.remove("everyui.toolJavaOptions")
-        if (sys.env.get("EVERYUI_TOOL_JAVA_OPTIONS").isEmpty) ToolJava.options shouldBe Seq("-Xmx8g")
+        if (sys.env.get("EVERYUI_TOOL_JAVA_OPTIONS").isEmpty) ToolJava.options shouldBe ToolJava.defaults
         ToolJava.command(Seq("-cp", "d8.jar", "com.android.tools.r8.R8")).take(1) shouldBe Seq("java")
         sys.props("everyui.toolJavaOptions") = "  -Xmx4g   -XX:+UseSerialGC "
         ToolJava.options shouldBe Seq("-Xmx4g", "-XX:+UseSerialGC")
@@ -20,6 +20,20 @@ class ToolJavaSpec extends AnyWordSpec with Matchers {
       } finally {
         sys.props.remove("everyui.toolJavaOptions")
         was.foreach(v => sys.props("everyui.toolJavaOptions") = v)
+      }
+    }
+    "give R8 four threads unless a build says otherwise" in {
+      val was = sys.props.get("everyui.r8Threads")
+      try {
+        sys.props.remove("everyui.r8Threads")
+        if (sys.env.get("EVERYUI_R8_THREADS").isEmpty) ToolJava.r8Threads shouldBe 4
+        sys.props("everyui.r8Threads") = "12"
+        ToolJava.r8Threads shouldBe 12
+        sys.props("everyui.r8Threads") = "none"
+        if (sys.env.get("EVERYUI_R8_THREADS").isEmpty) ToolJava.r8Threads shouldBe 4
+      } finally {
+        sys.props.remove("everyui.r8Threads")
+        was.foreach(v => sys.props("everyui.r8Threads") = v)
       }
     }
   }
