@@ -28,7 +28,7 @@ object Spinner {
     new Container {
       size.width := width
       size.height @= points
-      semantics @= Semantics("progressbar", label = Words.loading)
+      semantics := Semantics("progressbar", label = Words.loading)
       liveRegion @= Live.Polite
       children += spinner
     }

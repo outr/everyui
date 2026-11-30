@@ -24,7 +24,7 @@ class CallSettingsButton(open: () => Unit, diameter: Double = 48.0) extends Cont
 
   focusable @= true
   tapSlop @= true
-  tooltip @= CallWords.settings
+  tooltip := CallWords.settings
   size.width @= diameter
   size.height @= diameter
   radius @= diameter / 2.0

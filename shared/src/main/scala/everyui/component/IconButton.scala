@@ -11,8 +11,9 @@ import reactify.*
   * the glyph breathes (`MaterialIconView.busy`), or, where less motion is asked for, stands still in the accent; its
   * tooltip and its name to a screen reader say it is busy. A `badge` hangs over its corner: a count ("3", "9+") in a
   * pill, or, given "", a dot; it is part of the button, so the pointer over it is over the button, a click on it
-  * presses it, and a screen reader hears one control, the count after its name ("Queue, 3"). */
-class IconButton(glyph: MaterialIcon, tip: String, action: () => Unit = () => (), colour: Option[Color] = None) extends Container {
+  * presses it, and a screen reader hears one control, the count after its name ("Queue, 3"). `tip` is read where it is
+  * said, so words of the language in use (`Words.close`) follow a change of it. */
+class IconButton(glyph: MaterialIcon, tip: => String, action: () => Unit = () => (), colour: Option[Color] = None) extends Container {
   /** The glyph's colour at rest: the theme's muted colour, following the theme, unless `colour` names one. */
   val tint: Var[Color] = own(Var(Theme.muted()))
   colour.foreach(c => tint @= c)

@@ -23,7 +23,7 @@ import reactify.*
   *   val arrived = Var(Option.empty[ClockTime])
   *   new TimeField("Arrived", arrived, step = 15)
   * }}} */
-class TimeField(label: String = DateWords.time, val value: Var[Option[ClockTime]] = Var(None), step: Int = 5,
+class TimeField(label: => String = DateWords.time, val value: Var[Option[ClockTime]] = Var(None), step: Int = 5,
                 width: Double = 320.0, button: Boolean = true, typing: Boolean = !Platform.remoteNavigation())
   extends Container {
   /** What is wrong with what the field holds, if anything: it is not a time. */
@@ -48,6 +48,7 @@ class TimeField(label: String = DateWords.time, val value: Var[Option[ClockTime]
   line.layout @= Some(HorizontalLayout(12.0, middle = true))
   input match {
     case Some(field) =>
+      field.title := label
       field.value @= written(value())
       field.value.attach(t => read(t))
       field.editing.attach(e => if (!e) tidy())
@@ -58,7 +59,7 @@ class TimeField(label: String = DateWords.time, val value: Var[Option[ClockTime]
       line.children += field
     case None =>
       // what a remote works: the time shown as a field shows it, and OK opens the picker
-      val caption = TextView(label, 12.0, Theme.muted())
+      val caption = TextView.bound(label, 12.0, Theme.muted())
       val shown = TextView.bound(written(value()), 16.0)
       face.focusable @= true
       face.size.width @= across

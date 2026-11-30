@@ -68,6 +68,8 @@ import reactify.*
   *    own at the start (`leading`), they and the attach button fold into a "+" that opens them in a row above the
   *    field. `trailing` stays beside Send, so a microphone is always one tap away.
   *  - '''A remote''' (a Roku, an Apple TV): one line, written on the platform's keyboard, with Send beside it.
+  *  - '''Words''' (`words`): what it says on its controls and to a screen reader, in the language in use unless the
+  *    app gives its own (`ComposerWords`), and following a change of it: they are read where they are said.
   *
   * {{{
   *   val composer = new Composer(draft => chat.send(draft.text, draft.attachments), onStop = () => chat.stop(),
@@ -86,7 +88,7 @@ class Composer(onSend: Draft => Unit,
                accept: List[String] = Nil,
                allow: Attachment => Boolean = _ => true,
                maxSize: Option[Long] = None,
-               val words: ComposerWords = ComposerWords(),
+               wordsOf: => ComposerWords = ComposerWords(),
                maxHeight: Double = 200.0,
                val touch: Boolean = Composer.touchScreen(),
                width: Double = 640.0) extends Container {
@@ -123,6 +125,9 @@ class Composer(onSend: Draft => Unit,
   /** What the empty field says: "Message" in the language in use (Words' "composer.placeholder"), following it, until
     * the app sets its own. */
   val placeholder: Var[String] = own(Var(everyui.i18n.Words("composer.placeholder")))
+  /** What it says on its controls and to a screen reader (`ComposerWords`), as the app gave them, read as they are said:
+    * by default, and in whatever the app leaves out, the language in use, following a change of it. */
+  def words: ComposerWords = wordsOf
   /** The app's guess at the next message, shown in the empty field (or as a chip) until it is taken or put away. */
   val suggestion: Var[Option[String]] = own(Var(None))
   /** The app's own controls before the field (a model to choose), and after it, before Send (a microphone). */
@@ -250,8 +255,11 @@ class Composer(onSend: Draft => Unit,
   private val moreButton = aside(new IconButton(MaterialIcon.Add, words.more, () => trayOpen @= !trayOpen()))
   private lazy val emojiButton: IconButton = aside(new IconButton(MaterialIcon.InsertEmoticon,
     everyui.emoji.EmojiWords.emoji, () => everyui.emoji.EmojiPicker.open(emojiButton, emoji => insert(emoji))))
-  private lazy val trayPlus: Button =
-    aside(new Button(words.add, () => openPlus(trayPlus), ButtonStyle.Text, Some(MaterialIcon.Add), 13.0))
+  private lazy val trayPlus: Button = aside {
+    val b = new Button(words.add, () => openPlus(trayPlus), ButtonStyle.Text, Some(MaterialIcon.Add), 13.0)
+    b.label := words.add
+    b
+  }
   private val sendButton = aside(new SendButton(words.send, words.stop))
   private val start = Row(4.0, middle = true)()
   private val end = Row(4.0, middle = true)()

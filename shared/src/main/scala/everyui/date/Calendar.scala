@@ -146,7 +146,7 @@ class Calendar(marks: (CalendarDate, Option[CalendarDate]) => DayMark, choose: C
   yearGrid.position.top @= headerHeight
   yearGrid.size.width @= width
   yearGrid.size.height @= weekdayHeight + rowHeight * 6.0
-  yearGrid.semantics @= Semantics("grid", label = DateWords.chooseYear)
+  yearGrid.semantics := Semantics("grid", label = DateWords.chooseYear)
   yearGrid.visible := choosingYear()
   yearGrid.layout @= Some(VerticalLayout(weekdayHeight / (Calendar.pageYears / Calendar.yearColumns)))
   choosingYear.attach(on => if (on) years.size)

@@ -23,8 +23,8 @@ class Keymap {
   val commands: Var[List[Command]] = Var(Nil)
 
   /** A command, added: `run` runs whenever one of `chords` is pressed while this keymap is in force. An id already
-    * here is replaced. */
-  def add(id: String, label: String, chords: Chord*)(run: => Unit): Command =
+    * here is replaced. `label` is read as it is asked for (`Command.label`), so words of the language follow it. */
+  def add(id: String, label: => String, chords: Chord*)(run: => Unit): Command =
     add(new Command(id, label, chords.toList, () => run))
 
   def add(command: Command): Command = {

@@ -1414,7 +1414,12 @@ pairing screen's links before they were bound.
 
 EveryUI's own components say nothing in English alone: every word they show or say (a composer's "Message", the image
 viewer's "Download image", a media track's language, the channel of a push that names none) is in `Words` in its
-eleven languages.
+eleven languages. And what they say in those words follows a change of language after they are made (2026-11-30): a
+`Command`'s label is read as it is asked for, so the tab menu's commands and a menu entry made of one follow it; an
+`IconButton`'s tip, a `SendButton`'s labels, a date field's and a skip link's label are taken by name and bound; a
+`Composer`'s `words` are read where they are said; and the long-lived tips and screen-reader names are bound
+(`:=`) rather than set once. A label an app gives as words of its own language follows it the same way; one given as
+plain words stays as it was given.
 
 Verified on the desktop and the Google TV Streamer: the language screen first on a new device, German, Italian,
 Traditional and Simplified Chinese (the platform fonts fill in the glyphs Roboto lacks), and Arabic mirrored (the pairing

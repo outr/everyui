@@ -53,8 +53,8 @@ class SearchField(hint: String = everyui.i18n.Words.search, width: Double = 320.
   private val clear = new MaterialIconView(MaterialIcon.Close, 18.0)
   clear.color := Theme.muted()
   clear.visible := value().nonEmpty
-  clear.tooltip @= everyui.i18n.Words.clear
-  clear.semantics @= Semantics.button(everyui.i18n.Words.clear)
+  clear.tooltip := everyui.i18n.Words.clear
+  clear.semantics := Semantics.button(everyui.i18n.Words.clear)
   clear.tapSlop @= true
   clear.event.click.attach { e =>
     e.consume()

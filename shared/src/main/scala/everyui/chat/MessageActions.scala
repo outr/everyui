@@ -77,7 +77,7 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
   borderWidth @= 1.0
   borderColor := Theme.border()
   shadow @= Some(everyui.Shadow(0.0, 1.0, 4.0, Color.Black.withAlpha(0.18)))
-  semantics @= Semantics("toolbar", label = ChatWords.messageActions)
+  semantics := Semantics("toolbar", label = ChatWords.messageActions)
   // out of either end, up or down: back to the message
   List(Key.ArrowLeft, Key.ArrowRight, Key.ArrowUp, Key.ArrowDown).foreach(k => exitFocus(k, list))
   // (made now: the pointer going from the row onto these is still on the message)

@@ -57,6 +57,7 @@ class TabGroup[K](owner: TabGroups[K]) extends Container {
   empty.position.center := body.size.width() / 2.0
   empty.position.middle := body.size.height() / 2.0
   private val closer: Button = new Button(TabGroups.closeGroupWord, () => owner.closeGroup(this), ButtonStyle.Text) {
+    label := TabGroups.closeGroupWord
     visible := keys().isEmpty && keepEmpty().getOrElse(owner.keepEmptyGroups()) && owner.groups().size > 1
   }
   closer.position.center := body.size.width() / 2.0

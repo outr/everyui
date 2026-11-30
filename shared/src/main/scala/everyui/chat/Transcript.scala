@@ -225,13 +225,13 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   spinner.position.left := (size.width() - 18.0) / 2.0
   // (under the turn header, where it shows)
   spinner.position.top := (if (header.visible()) TurnHeader.inset + TurnHeader.height + 8.0 else 8.0)
-  spinner.semantics @= Semantics("status", label = ChatWords.loadingOlder)
+  spinner.semantics := Semantics("status", label = ChatWords.loadingOlder)
 
   list.size.width := size.width()
   list.size.height := size.height()
   list.estimate = (e: ChatEntry) =>
     if (Grouping.isWork(e)) Transcript.workGuess else Transcript.estimate(e, list.size.width() - gutter(), bodyLines())
-  list.semantics @= Semantics("list", label = ChatWords.conversation)
+  list.semantics := Semantics("list", label = ChatWords.conversation)
   size.width @= 400.0
   size.height @= 400.0
   children ++= List(list, header, spinner, jump)

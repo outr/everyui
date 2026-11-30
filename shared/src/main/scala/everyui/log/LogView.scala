@@ -125,7 +125,7 @@ class LogView(val options: LogOptions = LogOptions()) extends Container {
   val list: VirtualList[LogLine] = new VirtualList[LogLine](Var(Vector.empty), _.id.toString, _.text, lineHeight,
     source = Some(rows))(() => new LogRow(this))
   list.placeholder @= None
-  list.semantics @= Semantics("list", label = LogWords.log)
+  list.semantics := Semantics("list", label = LogWords.log)
 
   private val jump: Button = Button.bound(
     if (unseen() > 0) LogWords.newCount(unseen()) else LogWords.jumpToLatest,

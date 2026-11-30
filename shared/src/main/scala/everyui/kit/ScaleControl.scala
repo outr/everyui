@@ -28,7 +28,7 @@ class ScaleControl(label: String = "") extends Container {
     size.width @= ScaleControl.middle
     size.height @= ScaleControl.height
     radius @= 6.0
-    tooltip @= Words.defaultSize
+    tooltip := Words.defaultSize
     backgroundColor := (if (event.pointer.over()) Theme.controlLit() else Color.Clear)
   }
   private val shown = TextView.bound(UiScale.percent(UiScale.chosen()), 14.0)

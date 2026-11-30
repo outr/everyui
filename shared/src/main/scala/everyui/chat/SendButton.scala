@@ -8,8 +8,9 @@ import everyui.theme.Theme
 import reactify.*
 
 /** A [[Composer]]'s round button at the end of its line: Send, filled in the accent while there is something to send;
-  * Stop while a reply is coming (`stopping`). Out of use (`usable` false) it is muted, and a press does nothing. */
-class SendButton(sendLabel: String, stopLabel: String, points: Double = 36.0) extends Container {
+  * Stop while a reply is coming (`stopping`). Out of use (`usable` false) it is muted, and a press does nothing. Its labels are read where they are said, so words of
+  * the language in use follow a change of it. */
+class SendButton(sendLabel: => String, stopLabel: => String, points: Double = 36.0) extends Container {
   /** Whether a press does anything. */
   val usable: Var[Boolean] = own(Var(false))
   /** Whether it stops rather than sends. */

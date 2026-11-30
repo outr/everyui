@@ -34,7 +34,7 @@ import reactify.*
   *   val field = new DateField("Due", due, min = Some(CalendarDate.today()))
   *   new DateField("Born", born, DateFormat.medium, max = Some(CalendarDate.today()))
   * }}} */
-class DateField(label: String = DateWords.date, val value: Var[Option[CalendarDate]] = Var(None),
+class DateField(label: => String = DateWords.date, val value: Var[Option[CalendarDate]] = Var(None),
                 format: DateFormat = DateFormat.numeric, min: Option[CalendarDate] = None,
                 max: Option[CalendarDate] = None, width: Double = 320.0, button: Boolean = true,
                 firstDay: Int = WeekStart.current(), typing: Boolean = !Platform.remoteNavigation()) extends Container {
@@ -58,6 +58,7 @@ class DateField(label: String = DateWords.date, val value: Var[Option[CalendarDa
   line.layout @= Some(HorizontalLayout(12.0, middle = true))
   input match {
     case Some(field) =>
+      field.title := label
       field.value @= value().map(d => format.write(d)).getOrElse("")
       field.value.attach { t =>
         read(t)
@@ -73,7 +74,7 @@ class DateField(label: String = DateWords.date, val value: Var[Option[CalendarDa
       line.children += field
     case None =>
       // what a remote works: the date shown as a field shows it, and OK opens the calendar
-      val caption = TextView(label, 12.0, Theme.muted())
+      val caption = TextView.bound(label, 12.0, Theme.muted())
       val shown = TextView.bound(value().map(d => format.write(d)).getOrElse(""), 16.0)
       face.focusable @= true
       face.size.width @= across

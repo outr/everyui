@@ -56,7 +56,7 @@ class QueueChip(val draft: Draft, edit: () => Unit, remove: () => Unit, keys: Ke
   // the handle, a little wider than its glyph so a finger finds it; a press on it drags rather than edits
   handle.size.width @= 24.0
   handle.size.height := size.height()
-  handle.tooltip @= ChatWords.reorder
+  handle.tooltip := ChatWords.reorder
   gripIcon.color := Theme.muted()
   gripIcon.position.left @= 4.0
   gripIcon.position.middle := handle.size.middle()

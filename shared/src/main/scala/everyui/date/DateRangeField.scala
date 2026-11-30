@@ -20,8 +20,8 @@ import reactify.*
   *   new DateRangeField(period, max = Some(CalendarDate.today()),
   *     presets = List(DatePreset.lastDays("Last 7 days", 7), DatePreset.lastMonth("Last month")))
   * }}} */
-class DateRangeField(val value: Var[Option[DateRange]] = Var(None), startLabel: String = DateWords.start,
-                     endLabel: String = DateWords.end, format: DateFormat = DateFormat.numeric,
+class DateRangeField(val value: Var[Option[DateRange]] = Var(None), startLabel: => String = DateWords.start,
+                     endLabel: => String = DateWords.end, format: DateFormat = DateFormat.numeric,
                      min: Option[CalendarDate] = None, max: Option[CalendarDate] = None,
                      presets: List[DatePreset] = Nil, width: Double = 520.0, firstDay: Int = WeekStart.current(),
                      typing: Boolean = !Platform.remoteNavigation()) extends Container {

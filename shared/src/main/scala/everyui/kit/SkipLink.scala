@@ -17,9 +17,9 @@ import reactify.*
   * {{{
   *   children ++= List(header, sidebar, content, new SkipLink(content))
   * }}} */
-class SkipLink(to: => Component, label: String = Words.skipToContent) extends Container {
+class SkipLink(to: => Component, label: => String = Words.skipToContent) extends Container {
   private val words = new TextView {
-    content @= label
+    content := label
     font.size @= 14.0
     color := Theme.onAccent()
     position.left @= 14.0
@@ -28,7 +28,7 @@ class SkipLink(to: => Component, label: String = Words.skipToContent) extends Co
   tabFirst = true
   focusable @= !Platform.remoteNavigation()
   visible @= !Platform.remoteNavigation()
-  semantics @= Semantics("link", label = label)
+  semantics := Semantics("link", label = label)
   position.left @= 8.0
   position.top @= 8.0
   // no room at all until it has the focus, so no press meant for what is under it lands on it
