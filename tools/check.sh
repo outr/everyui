@@ -329,6 +329,29 @@ android_live() {
     $CHECKS motion "$LOGS/android-live-1.png" "$LOGS/android-live-2.png"
 }
 
+# the example's `demo=rings hung=1` (Voidcraft's rail tiles, an 11 px pie on a disc hung past each tile's corner) at the
+# device's own density and drawn 1.1 times larger, each pie lit as far as its fraction and no further (Checks hung-pies)
+android_rings() {
+  local serial=${ANDROID_SERIAL:-$(adb devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')}
+  [ -n "$serial" ] || { echo "no Android emulator on adb"; return 1; }
+  local dpi scale zoom status=0
+  dpi=$(adb -s "$serial" shell wm density | awk -F': ' '{ d = $2 } END { print d }' | tr -d '\r')
+  scale=$(awk -v d="$dpi" 'BEGIN { print d / 160 }')
+  echo "density: $dpi ($scale pixels to the unit)"
+  for zoom in 1 1.1; do
+    adb -s "$serial" logcat -c
+    adb -s "$serial" shell am start -S -W -n com.outr.everyui/everyui.activity.MainActivity \
+      --es demo rings --es hung 1 --es zoom "$zoom" > /dev/null || return 1
+    sleep 3
+    adb -s "$serial" exec-out screencap -p > "$LOGS/android-rings-$zoom.png"
+    adb -s "$serial" logcat -d -s AndroidRuntime:E > "$LOGS/android-rings-$zoom-crash.log"
+    if grep -q "FATAL" "$LOGS/android-rings-$zoom-crash.log"; then echo "the app crashed"; status=1; fi
+    $CHECKS hung-pies "$LOGS/android-rings-$zoom.png" --scale "$scale" --zoom "$zoom" || status=1
+  done
+  adb -s "$serial" shell am force-stop com.outr.everyui
+  return $status
+}
+
 # ── tvOS ─────────────────────────────────────────────────────────────────────
 
 tvos_frame() { tools/tvos-run.sh --freeze; }
@@ -435,6 +458,7 @@ if [ $ANDROID = 1 ]; then
   if run "Android: APK builds" android-build.log android_build; then
     run "Android: AnimationExample frame" android-frame.log android_frame
     run "Android: live frame rate and motion" android-live.log android_live
+    run "Android: hung pies (demo=rings hung=1)" android-rings.log android_rings
     run "input: Android (probe, D-pad and a tap)" input-android.log input_android
     if [ $DURABLE_SERVER = 1 ]; then run "durable: Android emulator" durable-android.log durable_android; else skip "durable: Android emulator" "no server"; fi
   else

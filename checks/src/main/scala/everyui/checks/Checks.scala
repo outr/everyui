@@ -17,6 +17,7 @@ import scala.util.matching.Regex
   *   faces FONTS_DIR FACES_SCALA             the shared face table repeats the bundled fonts' own metrics
   *   fps LOG [--median-min F] [--min F]      the live frame rate after the last app start meets a floor
   *   motion A.png B.png [--min-fraction F]   two screenshots of a running app differ: at least F of the pixels moved (0.01)
+  *   hung-pies PNG --scale S [--zoom Z]      the example's `demo=rings hung=1` pies drawn right, the app's unit S pixels
   *   gaps CHANNEL_COMPONENTS_DIR             the static gap meter over an emitted Roku channel (0 on every line is clean)
   *   suite-lines RAW OUT                     the latest run of the reactify suite (`RX` lines) from a Roku console capture
   *   android-wait SERIAL OUT                 wait for the app on an Android device to log its frozen frame, then save its log
@@ -40,6 +41,7 @@ object Checks {
         fps(log, opt(rest, "--median-min", 59.5), opt(rest, "--min", 58.5), opt(rest, "--skip", 3.0).toInt, opt(rest, "--samples-min", 20.0).toInt)
       case "gaps" :: dir :: Nil => gaps(dir)
       case "motion" :: a :: b :: rest => motion(a, b, opt(rest, "--min-fraction", 0.01))
+      case "hung-pies" :: png :: rest => hungPies(png, opt(rest, "--scale", 1.0), opt(rest, "--zoom", 1.0))
       case "suite-lines" :: raw :: out :: rest => suiteLines(raw, out, rest.sliding(2, 2).collectFirst { case List("--start", m) => m }.getOrElse("var.initial"))
       case "android-wait" :: serial :: out :: rest =>
         androidWait(serial, out, opt(rest, "--timeout", 90.0), rest.sliding(2, 2).collectFirst { case List("--pattern", p) => p })
@@ -204,6 +206,59 @@ object Checks {
     val fraction = changed.toDouble / (a.getWidth.toLong * a.getHeight)
     println(f"${fraction * 100}%.2f%% of pixels changed between the two screenshots (floor ${minFraction * 100}%.2f%%)")
     if (fraction < minFraction) 1 else 0
+  }
+
+  // ── the hung pies ───────────────────────────────────────────────────────────
+
+  /** The example's `demo=rings hung=1` as a device drew it (a screenshot, the app's units `scale` pixels each, drawn
+    * `zoom` times larger): Voidcraft's rail tiles, each with an 11 px pie on a disc hung past its bottom left corner, lit
+    * 0.05, 0.25, 0.5 and 0.9 (RingsDemo.hungAt), sampled as RingCheck samples a browser's: at the middle of its lit part
+    * and of its track, and below its middle, a pixel either side of the line its halves meet on, where a pie lit less
+    * than half of the way is all track and one lit more all lit. The page is found by its ground (#0f172a), whose top
+    * left corner is the app's, under a status bar or not. */
+  def hungPies(path: String, scale: Double, zoom: Double): Int = {
+    val picture = javax.imageio.ImageIO.read(new File(path))
+    if (picture == null) return fail("could not decode " + path)
+    def rgb(x: Int, y: Int): (Int, Int, Int) = {
+      val c = picture.getRGB(x, y)
+      ((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff)
+    }
+    def ground(x: Int, y: Int): Boolean = {
+      val (r, g, b) = rgb(x, y)
+      math.abs(r - 0x0f) <= 8 && math.abs(g - 0x17) <= 8 && math.abs(b - 0x2a) <= 8
+    }
+    // the first row with the ground across a run of 20 pixels, and where the run starts
+    val origin = (0 until picture.getHeight).iterator.flatMap { y =>
+      (0 until picture.getWidth - 20).find(x => (x until x + 20).forall(ground(_, y))).map(x => (x, y))
+    }.nextOption()
+    origin match {
+      case None => fail("no page of the hung pies in " + path)
+      case Some((ox, oy)) =>
+        val unit = scale * zoom
+        def pixel(x: Double, y: Double): (Int, Int, Int) = rgb(ox + math.floor(x * unit).toInt, oy + math.floor(y * unit).toInt)
+        def red(p: (Int, Int, Int)): Boolean = p._1 > p._3 + 40
+        def blue(p: (Int, Int, Int)): Boolean = p._3 > p._1 + 40
+        def allRed(p: (Int, Int, Int)): Boolean = p._1 >= 200 && p._3 <= 80
+        val d = 11.0
+        val wrong = for {
+          (f, i) <- List(0.05, 0.25, 0.5, 0.9).zipWithIndex
+          problem <- {
+            val (cx, cy, radius) = (40.0 + i * 64.0 + d / 2.0, 65.0 + d / 2.0, d * 0.375)
+            val what = "pie at " + f
+            def at(turn: Double) = pixel(cx + radius * math.sin(turn * 2.0 * math.Pi), cy - radius * math.cos(turn * 2.0 * math.Pi))
+            val below = for (down <- List(0.1, 0.2, 0.3, 0.4); across <- List(-1.0, -0.5, 0.0, 0.5, 1.0))
+              yield (cx + across / unit * (if (f > 0.5) 0.5 else 1.0), cy + d * down)
+            List(
+              Option.when(!red(at(f / 2.0)))(what + ": its lit part is not lit " + at(f / 2.0)),
+              Option.when(!blue(at(f + (1.0 - f) / 2.0)))(what + ": its track is not shown " + at(f + (1.0 - f) / 2.0)),
+              if (f >= 0.5) None else below.find(p => red(pixel(p._1, p._2))).map(p => what + ": lit below its middle at " + p),
+              if (f <= 0.5) None else below.find(p => !allRed(pixel(p._1, p._2))).map(p => what + ": a seam between its halves at " + p)
+            ).flatten
+          }
+        } yield problem
+        println(s"hung pies in $path (page at $ox,$oy, $unit pixels to the unit): " + (if (wrong.isEmpty) "ok" else wrong.mkString("\n  ", "\n  ", "")))
+        if (wrong.isEmpty) 0 else 1
+    }
   }
 
   // ── the gap meter ───────────────────────────────────────────────────────────

@@ -23,7 +23,7 @@ class RingDrawnSpec extends FxSpec {
   private def white(p: Int): Boolean = (p & 0xff) >= 224 && ((p >> 8) & 0xff) >= 224 && ((p >> 16) & 0xff) >= 224
 
   // every ring drawn in a box that `hold` makes of its own, the app drawn `zoom` times its size: what is drawn wrong
-  private def drawn(hold: (RenderNode, Double) => RenderNode, zoom: Double = 1.0): List[String] = {
+  private def drawn(hold: (RenderNode, Double) => RenderNode, zoom: Double = 1.0, inset: Double = 4.0): List[String] = {
     val (rings, page) = fx {
       Platform.setUiScale(zoom)
       val page = Nodes.container()
@@ -40,12 +40,12 @@ class RingDrawnSpec extends FxSpec {
         val x = 20.0 + (side * 4 + column) * 80.0
         val y = 20.0 + row * 80.0
         val box = hold(ring.node, d)
-        box.setX(x - 4.0)
-        box.setY(y - 4.0)
-        box.setWidth(d + 8.0)
-        box.setHeight(d + 8.0)
-        ring.position.left @= 4.0
-        ring.position.top @= 4.0
+        box.setX(x - inset)
+        box.setY(y - inset)
+        box.setWidth(d + inset * 2.0)
+        box.setHeight(d + inset * 2.0)
+        ring.position.left @= inset
+        ring.position.top @= inset
         page.append(box)
         // its centre, its radius along the stroke's middle and its outer radius, and its fraction
         (d, pie, f, x + d / 2.0, y + d / 2.0, if (pie) d * 0.375 else d / 2.0 - stroke / 2.0, ring, box)
@@ -100,6 +100,33 @@ class RingDrawnSpec extends FxSpec {
     box
   }
 
+  // as Voidcraft's rail has it (WorkUsagePie): a 36 px tile rounded 10 that lets what it holds hang out of it, and over
+  // its bottom left corner a disc 2 px wider than the ring all round, cutting what it holds to its round box, hung 2 px
+  // past the tile's left edge and below its bottom; the ring 2 px into the disc (`inset`)
+  private def hung(ring: RenderNode, d: Double): RenderNode = {
+    val box = Nodes.container()
+    val tile = Nodes.container()
+    tile.setX(2.0)
+    tile.setY(2.0 - 25.0)
+    tile.setWidth(36.0)
+    tile.setHeight(36.0)
+    tile.setBackgroundColor("#cccccc")
+    tile.setRadius(10.0)
+    tile.setBoxClip(false, 36.0, 36.0)
+    val disc = Nodes.container()
+    disc.setX(-2.0)
+    disc.setY(23.0)
+    disc.setWidth(d + 4.0)
+    disc.setHeight(d + 4.0)
+    disc.setBackgroundColor("#eeeeee")
+    disc.setRadius(d / 2.0 + 2.0)
+    disc.setBoxClip(true, d + 4.0, d + 4.0)
+    disc.append(ring)
+    tile.append(disc)
+    box.append(tile)
+    box
+  }
+
   "A ring" should {
     "be lit clockwise from the top as far as its fraction, as a pie and thin, at every size" in {
       drawn(plain) shouldBe Nil
@@ -118,6 +145,11 @@ class RingDrawnSpec extends FxSpec {
         disc.append(ring)
         disc
       } shouldBe Nil
+    }
+
+    "be drawn so on a disc hung past the corner of a tile that lets it out, as Voidcraft's rail draws a CPU's pie" in {
+      drawn(hung, inset = 2.0) shouldBe Nil
+      drawn(hung, zoom = 1.1, inset = 2.0) shouldBe Nil
     }
 
     "be drawn so in a box seen through, as one fading in is" in {

@@ -493,6 +493,8 @@ class RenderNode(val view: View) {
     // the picture drawn square over it (Voidcraft's menu pictures, `MenuPictureView`, on a phone)
     view match {
       case i: ImageView => i.setClipToOutline(radius > 0f)
+      // rounded, a box that cuts what it holds cuts to its outline; square again, maybe at its exact edges (cutExactly)
+      case g: ViewGroup if cutTo != null => cutExactly(g)
       case _ => ()
     }
   }
@@ -1081,27 +1083,50 @@ class RenderNode(val view: View) {
   def setClip(width: Double, height: Double): Unit = if (Hop.needed(this)) Hop(() => setClip(width, height)) else view match {
     case g: ViewGroup =>
       ownClip = true
-      clipAtEdge(g, true)
+      clipAtEdge(g, true, width, height)
     case _ => ()
   }
   // cut to its box by its container (`Container.clipsToBox`), as `setClip` cuts it, never undoing a clip of its own
   private var ownClip = false
   def setBoxClip(on: Boolean, width: Double, height: Double): Unit = if (Hop.needed(this)) Hop(() => setBoxClip(on, width, height)) else view match {
-    case g: ViewGroup if !ownClip => clipAtEdge(g, on)
+    case g: ViewGroup if !ownClip => clipAtEdge(g, on, width, height)
     case _ => ()
   }
+  // the box it cuts what it draws to (`clipAtEdge`), or null where it cuts nothing
+  private var cutTo: android.graphics.RectF = null
   // What it draws, its children with it, cut at its own edge, as the web's overflow and the desktop's clip cut it: to
   // its outline, its background's rounded box, or its bounds where it has none. Never by Android's clipChildren, which
   // cuts each child at the child's own edge instead: a badge hanging out of a button in a plain column, in a rail that
   // clips, was cut at the column's edge though the rail had room for it, and showed whole on the web. So a container
   // of ours never clips its children to themselves, clipping or not; another kind of group (a video's frame) keeps its
   // own rule.
-  private def clipAtEdge(g: ViewGroup, on: Boolean): Unit = {
+  private def clipAtEdge(g: ViewGroup, on: Boolean, width: Double, height: Double): Unit = {
     if (g.isInstanceOf[NodeGroup]) {
       g.setClipChildren(false)
       g.setClipToPadding(false)
     }
-    g.setClipToOutline(on)
+    cutTo = if (on) new android.graphics.RectF(0f, 0f, width.toFloat, height.toFloat) else null
+    cutExactly(g)
+  }
+  // A view is laid out on whole units (its layout's sizes are whole numbers), and its outline is its bounds, so a square
+  // box whose edge falls a fraction of a unit along cut up to half a unit past it or short of it: drawn the density's
+  // times larger, more than a pixel on a phone. A Ring's halves are each cut to half its box, 5.5 units for an 11 px pie,
+  // each cut 6, so the lit half ring reached half a unit past the middle and turned with it: on a Pixel Fold (2.625
+  // pixels to the unit) a pie lit 0.05 had its wedge run on below its centre, and one lit 0.25 its quarter half a unit
+  // past it (on 0.1.66, which drew the other half too, a stripe down its whole middle at every fraction). Such a box
+  // (square, its cut not whole) is cut as it draws, at its exact edges (`NodeGroup.cut`); a box cut on whole
+  // units, or rounded, keeps the outline.
+  private def cutExactly(g: ViewGroup): Unit = {
+    def whole(v: Float): Boolean = math.abs(v - math.rint(v)) < 0.001
+    val exact = g match {
+      case _: NodeGroup if cutTo != null && radius == 0f && !(whole(cutTo.right) && whole(cutTo.bottom)) => cutTo
+      case _ => null
+    }
+    g match {
+      case n: NodeGroup => n.cut(exact)
+      case _ => ()
+    }
+    g.setClipToOutline(cutTo != null && exact == null)
   }
   def setTooltip(text: String): Unit = if (Hop.needed(this)) Hop(() => setTooltip(text)) else {
     ownTip = text
@@ -2058,10 +2083,30 @@ final class NodeGroup(context: Context) extends ViewGroup(context) {
 
   private def drawSharp(canvas: android.graphics.Canvas): Unit = super.dispatchDraw(canvas)
 
+  // where it cuts what it draws, its ground with it, at its exact edges (RenderNode.cutExactly), or null
+  private var cutAt: android.graphics.RectF = null
+  private[render] def cut(at: android.graphics.RectF): Unit = if (at != cutAt) {
+    cutAt = at
+    invalidate()
+  }
+
+  override def draw(canvas: android.graphics.Canvas): Unit =
+    if (cutAt == null) super.draw(canvas)
+    else {
+      val saved = canvas.save()
+      canvas.clipRect(cutAt)
+      super.draw(canvas)
+      canvas.restoreToCount(saved)
+    }
+
   override def dispatchDraw(canvas: android.graphics.Canvas): Unit = {
+    // a group drawing nothing of its own is not asked to `draw`, only this
+    val saved = if (cutAt == null) -1 else canvas.save()
+    if (cutAt != null) canvas.clipRect(cutAt)
     if (soft != null && soft.on) soft.draw(canvas) else super.dispatchDraw(canvas)
     // the root's tint, over everything drawn under it (Platform.tint)
     if (Host.tint != null && (this eq Host.root)) canvas.drawPaint(Host.tint)
+    if (saved >= 0) canvas.restoreToCount(saved)
   }
 
   // what is inside changing means the blurred picture of it has to be taken again: Android 8 on says so here, and
