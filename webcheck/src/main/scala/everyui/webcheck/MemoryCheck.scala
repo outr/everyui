@@ -9,12 +9,12 @@ import java.nio.file.{Files, Path, Paths}
 
 /** The web's memory check: each case of the memory page (memory/web, `MemoryPage`) in a headless Chrome, measured over
   * the DevTools protocol, against the baseline. For each case, on a page of its own: the case's rig is put on the
-  * screen and given a step of its units, and the page is let settle and read: the JavaScript heap used, and Blink's,
-  * where the DOM's nodes and styles live (`Runtime.getHeapUsage`), each the least of `collections` readings taken
-  * straight after a collection (`HeapProfiler.collectGarbage`); the DOM nodes and event listeners
-  * (`Performance.getMetrics`); the live components (`Component.liveNow`). Then another step, read again, and the rig
-  * taken apart, read once more. A unit costs the difference between the two steps over the step, so what the first of
-  * them set up once is left out; "components left" is what taking the rig apart did not let go, per unit. Where the
+  * screen and given a step of its units, and the page is let settle (its clips playing) and read: the JavaScript heap
+  * used, and Blink's, where the DOM's nodes and styles live (`Runtime.getHeapUsage`), each the least of `collections`
+  * or more readings taken straight after a collection (`HeapProfiler.collectGarbage`); the DOM nodes and event
+  * listeners (`Performance.getMetrics`); the live components (`Component.liveNow`). Then another step, read again, and
+  * the rig taken apart, read once more. A unit costs the difference between the two steps over the step, so what the
+  * first of them set up once is left out; "components left" is what taking the rig apart did not let go, per unit. Where the
   * case shows a clock (`MemoryRig.tick`), it is moved on `ticks` seconds before the rig is taken apart, each let draw,
   * and the DOM nodes the page made meanwhile counted, per unit and second ("nodes made per tick"; a MutationObserver's
   * added nodes, with what each holds): a line whose time moves on writes its words in place, and makes nothing. So are
@@ -41,12 +41,24 @@ object MemoryCheck extends RapidApp {
   /** How many seconds a case's clock is moved on (`MemoryRig.tick`) while the nodes the page makes are counted. */
   val ticks: Int = 10
 
-  /** How many times each reading collects the garbage and reads the heaps, the least of them kept. A heap read straight
-    * after a collection is what is live, but for what the page allocated between the two: a transcript's clock, which
-    * moves on every second, now and then lands there, and what it allocated (some 25 KB of JavaScript and 400 KB of
-    * Blink's heap in a transcript of 400 messages) is read with the heap until the next collection. One reading in ten
-    * or so was caught that way; the least of four is caught only where all four are. */
+  /** How many times at least each reading collects the garbage and reads the heaps, the least of them kept. A heap read
+    * straight after a collection is what is live, but for what the page allocated between the two: a transcript's
+    * clock, which moves on every second, now and then lands there, and what it allocated (some 25 KB of JavaScript and
+    * 400 KB of Blink's heap in a transcript of 400 messages) is read with the heap until the next collection. One
+    * reading in ten or so was caught that way; the least of four is caught only where all four are. A playing clip
+    * keeps the page busy throughout: its player allocates in Blink's heap as it plays, up to some 350 KB with 8 clips
+    * between a collection and the read after it, and on a loaded machine all four were caught now and then (2 runs in
+    * 20 of the VideoView case read 80,674 and 94,340 bytes a clip where its least is 58,910). So Blink's heap is read
+    * again, up to `most` collections in all, until its least has been read twice (`steady`). The JavaScript heap is
+    * not held so: its first reading after a step is often a few KB under the rest, and never read again. */
   val collections: Int = 4
+
+  /** The most collections a reading takes, waiting for the least of Blink's heap to be read twice. */
+  val most: Int = 24
+
+  /** How near two readings of Blink's heap are to be the same: what is live reads the same within some hundreds of
+    * bytes. */
+  val steady: Double = 1024.0
 
   /** What a measure may move by with nothing changed: a heap read after collecting moves by some tens of kilobytes over
     * a step, which is less per unit the more units a step has; a count does not move. */
@@ -164,20 +176,38 @@ object MemoryCheck extends RapidApp {
     (both(0).asDouble, both(1).asDouble)
   }
 
-  // the page settled, then: the heaps used, the least of `collections` readings each straight after a collection, the
-  // DOM nodes, the listeners, the live components
+  // the page settled, then: the heaps used, the least of each heap's readings straight after a collection
+  // (`collected`), the DOM nodes, the listeners, the live components. Settled is a second, two frames and a turn, after
+  // every clip on the page is playing (each element with a source has data to play on and has begun, `played`), or 30
+  // seconds have gone: a clip loaded by the second reading and not the first would be counted as the second step's
   private def read(browser: RoboBrowser): Task[Vector[Double]] = for {
-    _ <- browser.eval("return new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(" +
-      "() => setTimeout(() => r(0), 100))), 1000))", awaitPromise = true)
-    heaps <- (1 to collections).toList.map(_ => browser.send("HeapProfiler.collectGarbage").flatMap(_ =>
-      browser.send("Runtime.getHeapUsage")).map(h => (h.result.value("usedSize").asDouble,
-      h.result.value("embedderHeapUsedSize").asDouble))).tasks
+    _ <- browser.eval("return new Promise(r => { const until = Date.now() + 30000; const playing = () => " +
+      "Array.from(document.querySelectorAll('video, audio')).every(v => !v.currentSrc || " +
+      "(v.readyState >= 3 && !v.paused && v.played.length > 0)); const settle = () => setTimeout(() => " +
+      "requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => r(0), 100))), 1000); " +
+      "const wait = () => playing() || Date.now() > until ? settle() : setTimeout(wait, 50); wait(); })",
+      awaitPromise = true)
+    heaps <- collected(browser, Vector.empty)
     metrics <- browser.send("Performance.getMetrics")
     live <- browser.eval("return everyuiMemory.live()")
   } yield {
     val named = metrics.result.value("metrics").asVector.map(m => m("name").asString -> m("value").asDouble).toMap
     Vector(heaps.map(_._1).min, heaps.map(_._2).min, named("Nodes"), named("JSEventListeners"),
       live("result")("value").asDouble)
+  }
+
+  // the heaps read straight after a collection, again, until there have been `collections` readings and the least of
+  // Blink's heap has been read twice, or there have been `most`
+  private def collected(browser: RoboBrowser, done: Vector[(Double, Double)]): Task[Vector[(Double, Double)]] = {
+    def twice(heap: Vector[Double]): Boolean = heap.count(_ <= heap.min + steady) >= 2
+    if (done.size >= collections && twice(done.map(_._2))) Task.pure(done)
+    else if (done.size >= most) {
+      println("[memory] the least of Blink's heap read once only in " + most.toString + " collections, and kept")
+      Task.pure(done)
+    }
+    else browser.send("HeapProfiler.collectGarbage").flatMap(_ => browser.send("Runtime.getHeapUsage")).flatMap { h =>
+      collected(browser, done :+ (h.result.value("usedSize").asDouble, h.result.value("embedderHeapUsedSize").asDouble))
+    }
   }
 
   private def text(result: Json): String = result("result")("value").asString
