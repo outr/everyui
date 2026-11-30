@@ -1242,11 +1242,17 @@ object Platform {
 
   /** On a later turn of the render thread, from a fresh stack (a Timer): what a JavaFX runLater or a browser's
     * setTimeout gives, and what keeps a chain of callbacks from nesting into a Roku's small stack. */
-  def later(f: () => Unit): Unit = uiLater(f)
+  def later(f: () => Unit): Unit = {
+    if (everyui.debug.Debug.events) everyui.debug.DebugEvents.later()
+    uiLater(f)
+  }
   /** `f` once what is running now is done: `later` here. */
   def afterTurn(f: () => Unit): Unit = later(f)
   /** `f` once `seconds` have passed, from a Timer of its own. */
-  def after(seconds: Double, f: () => Unit): Unit = uiAfter(seconds, f)
+  def after(seconds: Double, f: () => Unit): Unit = {
+    if (everyui.debug.Debug.events) everyui.debug.DebugEvents.after(seconds)
+    uiAfter(seconds, f)
+  }
 
   /** A packaged file (`pkg:/l10n/app_en.arb`), read at once. */
   def readText(path: String, done: String => Unit): Unit =

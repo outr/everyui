@@ -40,6 +40,20 @@ object Os {
     (runtime.totalMemory - runtime.freeMemory, count, time * 1000000L)
   }
 
+  /** The most the heap may grow to, in bytes (-Xmx). */
+  def heapCap(): Long = Runtime.getRuntime.maxMemory
+
+  /** The JVM's threads by their whole names, with their CPU in ms (/proc names a Java thread by 15 bytes of its
+    * name). */
+  def javaThreads(): List[everyui.debug.DebugThread] = try {
+    val bean = java.lang.management.ManagementFactory.getThreadMXBean
+    bean.getThreadInfo(bean.getAllThreadIds).toList.filter(_ != null).map { t =>
+      val ns = try bean.getThreadCpuTime(t.getThreadId) catch { case _: Throwable => -1L }
+      val ms = if (ns >= 0L) ns.toDouble / 1.0e6 else -1.0
+      everyui.debug.DebugThread(t.getThreadName, t.getThreadId.toString, ms, -1.0)
+    }
+  } catch { case _: Throwable => Nil }
+
   /** The calling thread named for the system: the JVM names its threads itself. */
   def nameThread(name: String): Unit = ()
 

@@ -27,5 +27,7 @@ object NetworkBackend {
 
   private lazy val client: HttpClient = SpiceHttp.client(OkHttpClientImplementation)
   def webSocket(url: String): WebSocket = SpiceHttp.webSocket(client, url)
+  /** A binary frame's bytes, for a diagnostic (`SocketTrace`). */
+  def sizeOf(data: spice.http.BinaryData): Long = SpiceHttp.sizeOf(data)
   def http(call: HttpCall): Task[HttpResult] = SpiceHttp.call(client, call)
 }

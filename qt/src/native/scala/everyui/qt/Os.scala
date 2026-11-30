@@ -36,6 +36,12 @@ object Os {
     (GC.getUsedHeapSize().toLong, GC.getStatsCollectionTotal().toLong, GC.getStatsCollectionDurationTotal().toLong)
   }
 
+  /** The most the collector's heap may grow to, in bytes (GC_MAXIMUM_HEAP_SIZE, or the machine's memory). */
+  def heapCap(): Long = scala.scalanative.runtime.GC.getMaxHeapSize().toLong
+
+  /** No threads of Java's own here: every one is the system's, by the name it is given (`nameThread`). */
+  def javaThreads(): List[everyui.debug.DebugThread] = Nil
+
   /** The calling thread named `name` for the system (its first 15 bytes), so `top -H` and /proc tell it apart: Scala
     * Native gives a thread no name of its own, every one the program's. */
   def nameThread(name: String): Unit =

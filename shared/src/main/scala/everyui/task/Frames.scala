@@ -79,7 +79,7 @@ object Frames {
   private[everyui] var lost: Int = 0
   private[everyui] var failed: Int = 0
 
-  /** For a look at what keeps the loop from idling (Android's `everyui.render.IdleAudit`): the frames run, and those
+  /** For a look at what keeps the loop from idling (`everyui.debug.Debug`'s events): the frames run, and those
     * run one after another since the loop last idled. */
   private[everyui] var stepped: Int = 0
   private[everyui] var streak: Int = 0

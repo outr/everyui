@@ -46,6 +46,12 @@ object SpiceHttp {
     failures = 0
   )
 
+  /** A binary frame's bytes, where they are a buffer's (spice's own frames); -1 where they are not (a browser's Blob). */
+  def sizeOf(data: spice.http.BinaryData): Long = data match {
+    case spice.http.ByteBufferData(bb) => bb.remaining().toLong
+    case _ => -1L
+  }
+
   def webSocket(client: HttpClient, url: String): WebSocket =
     client.implementation.instance(client).webSocket(URL.parse(url), Headers.empty)
 

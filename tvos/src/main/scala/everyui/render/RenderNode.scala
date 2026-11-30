@@ -965,11 +965,17 @@ object Platform {
   /** `f` on the main queue's next turn, once what runs now is done and after what was asked for before it, as
     * every other backend has it (uiLater); it ran at once here, so a step waiting for its component to be put on the
     * screen ran before it was. */
-  def later(f: () => Unit): Unit = uiLater(f)
+  def later(f: () => Unit): Unit = {
+    if (everyui.debug.Debug.events) everyui.debug.DebugEvents.later()
+    uiLater(f)
+  }
   /** `f` once what is running now is done: `later` here. */
   def afterTurn(f: () => Unit): Unit = later(f)
   /** `f` once `seconds` have passed, on the main queue (uiAfter). */
-  def after(seconds: Double, f: () => Unit): Unit = uiAfter(seconds, f)
+  def after(seconds: Double, f: () => Unit): Unit = {
+    if (everyui.debug.Debug.events) everyui.debug.DebugEvents.after(seconds)
+    uiAfter(seconds, f)
+  }
 
   /** An ARB file's messages, parsed by JSONSerialization (uiArbMessages): the Scala parser (everyui.i18n.Arb) took an
     * app's thousands of words minutes here, as it did a Roku most of a minute. */

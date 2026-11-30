@@ -442,8 +442,13 @@ class Container(node: RenderNode = Nodes.container()) extends Component(node) {
       placedIn = everyui.perf.PerfCounters.placedOne(kind, placedIn, askedFor)
       askedFor = ""
     }
+    val timed = everyui.debug.Debug.perf
+    val began = if (timed) everyui.render.Platform.ticks() else 0.0
     try laidBy.foreach(_.layout(this, children()))
-    finally placing = false
+    finally {
+      placing = false
+      if (timed) everyui.debug.DebugPerf.placedOne(this, everyui.render.Platform.ticks() - began)
+    }
   }
 
   // the frame it was last placed in, counted (`PerfCounters`)

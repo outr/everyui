@@ -74,8 +74,8 @@ abstract class EveryUIActivity extends Activity {
     if (!adopted) run()
     // started by a push notification's button that opens the app: Push.acted hears it, the app now listening
     everyui.render.PushAccess.launched(getIntent)
-    // what keeps it busy while nothing moves, logged where the launch asks (`--es idleAudit 1`)
-    everyui.render.IdleAudit.start()
+    // debug logging, where the launch asks (`--es debug perf,memory`, `--es idleAudit 1`)
+    everyui.debug.Debug.launch()
     everyui.render.MotionLog.start(this)
     // the APK's baseline profile, to ART where the installer did not hand it over (ProfileInstall)
     ProfileInstall.later(this)

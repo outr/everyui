@@ -99,7 +99,10 @@ class MeasuredFeature(private[feature] val component: Component) extends Reactio
   // the size read, what has to be done to the node first (`beforeRead`: words cut to fit) done already
   private[feature] def readOnly(): Unit = {
     everyui.perf.PerfCounters.measuredOne()
+    val timed = everyui.debug.Debug.perf
+    val began = if (timed) everyui.render.Platform.ticks() else 0.0
     val (width, height) = component.node.getSize()
+    if (timed) everyui.debug.DebugPerf.measured(everyui.render.Platform.ticks() - began)
     readWidth = width
     readHeight = height
     MeasuredFeature.wasRead(this)
@@ -236,7 +239,11 @@ object MeasuredFeature {
         // read together, the page laid out once for them: those hidden in it shown, those out of it lent, all before
         // any is read (`Platform.sizesOf`), where each read in turn laid it out again after the one before was shown
         // or lent
-        round.zip(Platform.sizesOf(round.map(_.component.node))).foreach { case (m, (width, height)) =>
+        val timed = everyui.debug.Debug.perf
+        val began = if (timed) Platform.ticks() else 0.0
+        val sizes = Platform.sizesOf(round.map(_.component.node))
+        if (timed) everyui.debug.DebugPerf.measured(Platform.ticks() - began)
+        round.zip(sizes).foreach { case (m, (width, height)) =>
           everyui.perf.PerfCounters.measuredOne()
           m.readWidth = width
           m.readHeight = height

@@ -126,6 +126,8 @@ object LayoutPass {
   def flush(): Unit = if (!Platform.onDrawingThread()) Platform.later(() => flush()) else if (!flushing) {
     flushing = true
     everyui.perf.PerfCounters.flushed()
+    val timed = everyui.debug.Debug.perf
+    val began = if (timed) Platform.ticks() else 0.0
     try {
       while (pending.nonEmpty) {
         val depths = pending.map(c => c -> depthOf(c))
@@ -144,7 +146,10 @@ object LayoutPass {
       everyui.access.Access.laidOut()
       // and for what its live parts now say
       everyui.access.LiveRegions.changed()
-    } finally flushing = false
+    } finally {
+      flushing = false
+      if (timed) everyui.debug.DebugPerf.laidOut(Platform.ticks() - began)
+    }
   }
 
   /** Ask for `root` and every container under it, in one pass: the reading direction changed. */

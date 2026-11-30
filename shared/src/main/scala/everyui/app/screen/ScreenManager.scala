@@ -144,6 +144,8 @@ trait ScreenManager extends TaskSupport {
     // with any already kept (`keep`), which an app may have made on its way to choosing the first
     screens = (screen :: others.toList) ++ screens.filterNot(s => (s eq screen) || others.exists(_ eq s))
     ScreenManager.running = Some(this)
+    // debug logging, where the launch or the environment asks for it (`everyui.debug.Debug`)
+    everyui.debug.Debug.launch()
     // everything on the page waits for it to have been painted once: what the server wrote into it (the page as plain
     // HTML) is on the screen first, rather than covered before it was ever drawn (`Platform.afterFirstPaint`)
     Platform.afterFirstPaint(() => start(screen))
@@ -488,7 +490,9 @@ trait ScreenManager extends TaskSupport {
         frame(now - from, worked)
         if (Perf.on) Perf.frame(now - from, worked, now)
         if (FrameLog.on) FrameLog.frame(now - from, worked, now)
+        if (everyui.debug.Debug.any) everyui.debug.Debug.frameEnded(now - from, worked)
       }
+      if (everyui.debug.Debug.perf) everyui.debug.Debug.frameBegan()
       update(if (last < 0.0) 0.0 else (now - from) / 1000.0)
       worked = Platform.ticks() - now
       last = now

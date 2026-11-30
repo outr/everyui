@@ -44,7 +44,7 @@ final class Motion(view: View, make: () => List[ValueAnimator], still: () => Uni
   private var rate = Float.NaN
   // what was last looked at for whether it is in sight (Motion.generation)
   private[render] var looked = -1L
-  /** What the motion is for (`Component.lineage`), for the idle audit. */
+  /** What the motion is for (`Debug.owner`: its path from its screen), for `Debug`'s events. */
   var owner: () => String = () => ""
 
   private val beforeDraw: ViewTreeObserver.OnPreDrawListener = () => {
@@ -75,7 +75,7 @@ final class Motion(view: View, make: () => List[ValueAnimator], still: () => Uni
   }
 
   /** What it is for now, and whether its view is in the window, shown (as the motion reads it: it and everything it is
-    * in visible), in sight and under the app's root: for the idle audit. */
+    * in visible), in sight and under the app's root: for `Debug`'s events. */
   def state: String = owner() + " [attached " + view.isAttachedToWindow.toString + ", shown " + view.isShown.toString +
     ", in sight " + inSight.toString + ", under root " + under(view).toString + "]"
 
@@ -157,7 +157,7 @@ final class Motion(view: View, make: () => List[ValueAnimator], still: () => Uni
       Motion.running += 1
       Motion.live.add(this)
       Motion.step()
-      IdleAudit.motion(true, owner)
+      DebugProbe.motion(true, owner)
       if (MotionLog.on) MotionLog.say("started: " + state)
     }
   }
@@ -168,7 +168,7 @@ final class Motion(view: View, make: () => List[ValueAnimator], still: () => Uni
     Motion.running -= 1
     still()
     Motion.live.remove(this)
-    IdleAudit.motion(false, owner)
+    DebugProbe.motion(false, owner)
     if (MotionLog.on) MotionLog.say("stopped: " + state)
   }
 
@@ -188,9 +188,9 @@ object Motion {
   /** How long after a step the next is asked for, on the frame after that: 33 ms on at 60, 90 or 120 Hz, about 30
     * steps a second. */
   val gapMillis: Long = 25L
-  /** How many nodes' motions are running now, for the idle audit. */
+  /** How many nodes' motions are running now, for `Debug`'s events. */
   var running: Int = 0
-  /** The motions running, for the idle audit to say what each is for and where its view is now. */
+  /** The motions running, for `Debug`'s events to say what each is for and where its view is now. */
   val live: java.util.Set[Motion] = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Motion, java.lang.Boolean])
   /** The motions whose views are in a window, by view, which a box shown or hidden may start or stop, and whose reach a
     * motion in one of their views reads: a view out of one is looked at again as it comes back. */

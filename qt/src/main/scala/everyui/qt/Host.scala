@@ -127,7 +127,10 @@ object Host {
 
   /** `f` on the thread that draws after `ms`, from any thread. */
   def after(ms: Double, f: () => Unit): Unit = {
-    if (everyui.render.IdleAudit.on) everyui.render.IdleAudit.after(ms)
+    // counted for a diagnostic (`Debug`'s events), only while it is on: a call posted (`later`), or a timer
+    if (everyui.debug.Debug.events) {
+      if (ms <= 0.0) everyui.debug.DebugEvents.later() else everyui.debug.DebugEvents.after(ms / 1000.0)
+    }
     val token = timers.synchronized {
       val t = nextToken
       nextToken += 1

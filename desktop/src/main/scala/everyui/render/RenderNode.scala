@@ -2107,11 +2107,17 @@ object Platform {
     * where its changes are on their way to the FX thread (`Hop`), so what it measures here is what it was. */
   def readsLater(node: RenderNode): Boolean = Hop.needed(node)
 
-  def later(f: () => Unit): Unit = javafx.application.Platform.runLater(() => f())
+  def later(f: () => Unit): Unit = {
+    if (everyui.debug.Debug.events) everyui.debug.DebugEvents.later()
+    javafx.application.Platform.runLater(() => f())
+  }
   /** `f` once what is running now is done: `later` here. */
   def afterTurn(f: () => Unit): Unit = later(f)
   /** `f` on the FX thread once `seconds` have passed, on a later turn of it (Timers). */
-  def after(seconds: Double, f: () => Unit): Unit = Timers.after(seconds, f)
+  def after(seconds: Double, f: () => Unit): Unit = {
+    if (everyui.debug.Debug.events) everyui.debug.DebugEvents.after(seconds)
+    Timers.after(seconds, f)
+  }
 
   /** A value kept across launches (the user's preferences store), or "" when there is none. */
   def setting(name: String): String = Host.settings.get(name, "")

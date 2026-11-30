@@ -1930,7 +1930,8 @@ Voidcraft's desktop app (everyui-qt 0.1.66) sat at 40 to 170 % of a core with no
   drawImage calling QThreadPool::start from EuiBox::paintEvent and EuiEffect::draw). They wake as the window paints,
   and their 900 switches a second each followed the main thread's paints; nothing to fix in them.
 
-The idle audit (`--idleAudit=1`, `IdleAudit` over the layer's `eui_audit` and `eui_audit_report`) is how an app finds
+The idle audit (`--idleAudit=1`, over the layer's `eui_audit` and `eui_audit_report`; since 2026-11-29 debug logging's
+`idle` categories, its Qt part `DebugProbe`) is how an app finds
 what keeps it busy: an event filter on the application counts every paint by its node, every timer by what it fired
 for, every call posted from another thread and every update request, beside the frames, timers and effect renders
 the layer counts at all times.
@@ -2142,6 +2143,47 @@ own, which the windows it opens inherit, and every one is found in `/proc` and s
 
 Two windows at `/` and `/w/2` under Xvfb and i3, on each backend, read as their own: the primary and the other, each
 in its path's colour, and both of WM_CLASS `everyui` (xprop), Qt's and JavaFX's alike.
+
+## Debug logging: one system for perf, memory, threads, events and the network (2026-11-29)
+
+Voidcraft asked for opt-in debug logging of performance and memory on every backend, off and free by default, turned
+on by the environment, a launch argument, the web's URL or storage, or at runtime, and forwarded by the app. It is
+`everyui.debug.Debug` in the shared layer, built on what was there rather than beside it:
+
+- **The idle audit became its `idle` categories.** Qt's and Android's `IdleAudit` (`--idleAudit=1`, commit 605def98)
+  are now each backend's `DebugProbe`: what only the platform can say (the stack, the heap and its collections, the
+  threads from /proc, the loop's own count: Qt's `eui_audit`, Android's main-looper messages, how many nodes have
+  handlers). Every backend has one (desktop, web, Android, Qt, Roku, tvOS), so the shared layer asks the same of each;
+  the Roku's and the Apple TV's say what they cannot. `--idleAudit=1` and `EVERYUI_IDLE_AUDIT=1` still work, as
+  `idle` (events, memory, threads, summary), under `[debug …]` rather than `[idle]`.
+- **What the shared layer knows, it says itself.** The frames from the screen manager's loop (as `FrameLog` and `Perf`
+  have them), what asked for each from `Frames`' watcher (the hook the idle audit used) and from the containers whose
+  children change, the layout passes and containers placed (where `PerfCounters` counts), the words fitted and sizes
+  read; the components from `Component.live`'s count, `countKinds` and the undisposed check (`warnUndisposed`'s, which
+  memory turns on for itself), the pictures from `ImageBudget`; the motions by walking `ui` for those with a motion and
+  looking at each one's boxes up to the window, so a motion scrolled out of view is said on every platform, the
+  JavaFX desktop's too, which pauses one only when it is hidden or out of its scene.
+- **The network module meets it in the log's model.** The network module compiles without the UI layer (a server's
+  build of it), so `Network.http` and `Network.webSocket` tell `everyui.log.NetworkTrace` (in `shared/…/log/model`,
+  which both compile), and `Debug` listens there; a socket is watched by a `SocketTrace` made only while it is on.
+- **One line shape.** `DebugLine(category, reason, owner, fields, at)`, logged as `[debug <category>] <reason> |
+  <owner> | k=v …` and fired on `Debug.lines` on the drawing thread (posted there from a network thread). The owner
+  is `Debug.owner(c)`: the showing screen's class, then each component by its class with its label or its place.
+
+**Off costs nothing.** Every hook tests a field (`Debug.perf`, `Debug.events`, …, `NetworkTrace.on`) before anything
+else; no listener is attached and no timer runs until a category is on, and `Frames.watched` is false again once perf
+and events are off. `DebugSpec` measures it on the desktop: the hooks as EveryUI calls them, 200,000 times each, 0
+bytes allocated; 200 changes and posts allocate 22,400 bytes off, 1,180,984 with events on (a stack read for each post),
+and 22,400 off again. `memory/memoryCheck`'s budgets are as they were.
+
+**What it found at once.** The example app's first screen (AnimationExample) runs its frames for as long as it shows,
+its AnimateIn tasks setting positions every frame (`causes=wake from …DerivedPosition.set … AnimateIn.act` on every
+backend), and the web example's the same; the JavaFX desktop has 32 `llvmpipe` threads under Xvfb (the software GL's),
+and Qt eight `Thread (pooled)`; Android's emulator (software GL) drew most frames past 50 ms.
+
+**A Roku emitter gap, worked around.** An object with two methods of one name (`enable(categories: DebugCategory*)`
+and `enable(spec: String)`) called the varargs one for a String on a Roku (its vtable has the name once), and the
+String reached `_distinct` as the list (brs-engine's micro debugger found it); the String one is `enableNamed`.
 
 ## IMMEDIATE NEXT STEP
 

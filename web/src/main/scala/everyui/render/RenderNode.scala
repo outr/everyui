@@ -3080,12 +3080,18 @@ object Platform {
   /** Whether `node` is read on the thread that draws rather than here: never, this being it. */
   def readsLater(node: RenderNode): Boolean = false
 
-  def later(f: () => Unit): Unit = dom.window.setTimeout(() => f(), 0)
+  def later(f: () => Unit): Unit = {
+    if (everyui.debug.Debug.events) everyui.debug.DebugEvents.later()
+    dom.window.setTimeout(() => f(), 0)
+  }
   /** `f` once what is running now is done, before the browser draws (a microtask): what follows from it is drawn in
     * the same frame, where `later` can come after a frame drawn in between. */
   def afterTurn(f: () => Unit): Unit = beforePaint(f)
   /** `f` once `seconds` have passed. */
-  def after(seconds: Double, f: () => Unit): Unit = dom.window.setTimeout(() => f(), seconds * 1000.0)
+  def after(seconds: Double, f: () => Unit): Unit = {
+    if (everyui.debug.Debug.events) everyui.debug.DebugEvents.after(seconds)
+    dom.window.setTimeout(() => f(), seconds * 1000.0)
+  }
 
   /** A value kept across visits (`localStorage`), or "" when there is none. */
   def setting(name: String): String = {

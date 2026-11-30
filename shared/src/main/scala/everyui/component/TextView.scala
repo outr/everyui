@@ -291,7 +291,13 @@ class TextView(node: RenderNode = Nodes.text()) extends Component(node) {
     if (counting) everyui.perf.PerfCounters.textFor = why
     try {
       // what is drawn decides the width: a cut that came from a narrower `maxWidth` changes nothing else
-      if (cut() && announce) measure.trigger()
+      if (everyui.debug.Debug.perf) {
+        val began = Platform.ticks()
+        val cutNow = cut()
+        everyui.debug.DebugPerf.measured(Platform.ticks() - began)
+        if (cutNow && announce) measure.trigger()
+      }
+      else if (cut() && announce) measure.trigger()
     } finally {
       fitting = false
       if (counting) everyui.perf.PerfCounters.textFor = was

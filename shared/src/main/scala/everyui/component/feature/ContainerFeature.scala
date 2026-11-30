@@ -110,6 +110,7 @@ class ContainerFeature(val component: Component) extends Plain[Vector[Component]
       if (added.nonEmpty) everyui.focus.Focus.placed()
       shifted = Nil
       // what is on the screen changed: the frame loop runs, if it was idle, and a focus waiting for this finds it
+      if (everyui.debug.Debug.perf) everyui.debug.DebugPerf.because(component, "children changed")
       everyui.task.Frames.wake()
     }
   }

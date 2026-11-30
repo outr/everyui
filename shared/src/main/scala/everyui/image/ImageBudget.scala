@@ -87,7 +87,9 @@ object ImageBudget {
     * (its box in the app's units times `Platform.pixelRatio`) is said, the first 20 of them: a picture is decoded at
     * its own size, so a 4K backdrop on a 720p page holds nine times the memory it shows. Ask for pictures at the size
     * they are drawn. */
-  private[everyui] def sized(view: ImageView, image: Image): Unit =
+  private[everyui] def sized(view: ImageView, image: Image): Unit = {
+    // a picture decoded large, said with what holds it (`Debug`'s memory)
+    if (everyui.debug.Debug.memory) everyui.debug.DebugMemory.decoded(view, image.width, image.height, image.source)
     if (everyui.perf.FrameLog.on && oversized < oversizedMost) {
       val ratio = Platform.pixelRatio()
       val across = view.size.width() * ratio
@@ -100,6 +102,7 @@ object ImageBudget {
           (if (image.source.length > 160) image.source.substring(0, 160) else image.source))
       }
     }
+  }
 
   /** Every picture kept out of sight let go now: on a warning that memory is short, say. */
   def trim(): Unit = {

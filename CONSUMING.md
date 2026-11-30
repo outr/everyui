@@ -379,11 +379,12 @@ thread about 30 times a second, whatever the display's rate (an animator stepped
 second for one busy glyph), and from Android 15 its view asks for a low frame rate. A turn or a breath reads the same.
 A turning motion (a spinner, a ring) tells accessibility its bounds changed, so `uiautomator dump` finds no idle state
 while one runs; a breathing glyph does not. To find what keeps an Android app
-busy while nothing moves, launch it with `--es idleAudit 1` (release builds too): every five seconds it logs, under
-`[idle]`, the frames the loop ran and what keeps it running (holds, frames owed, the tasks or screen that want them,
-and, once it has run a second without idling, where each wake came from), the motions running, every message the main
-thread ran by who sent it with its time, where each `Platform.after` was asked for, and each thread's CPU. Off, it
-costs nothing. For motions that stand still, launch it with `--es motionLog 1` (release builds too): each second
+busy while nothing moves, launch it with `--es idleAudit 1` (release builds too), which is debug logging's `idle`
+categories ([Debug logging](#debug-logging-everyuidebugdebug)): every five seconds it logs, under `[debug events]`,
+`[debug memory]`, `[debug threads]` and `[debug summary]`, the frames the loop ran and what keeps it running (holds,
+frames owed, what wants them, where each wake came from), the motions running and the main thread's messages by who
+sent them with their time, where each `Platform.after` was asked for, the heap, and each thread's CPU. Off, it costs
+nothing. For motions that stand still, launch it with `--es motionLog 1` (release builds too): each second
 it logs, under `[motion]`, how many steps ran, whether a step is asked for and whether the app is away, how many
 motions run and why each one set is not running, with the activities' lifecycle and the window's focus as they come.
 
@@ -4031,6 +4032,88 @@ overlay or a report of the app's own. While it is on, a picture with more than t
 (`blur=30` a blurred picture behind it, `level=Reduced` at that level, `posters=drawn` posters at the size they are
 drawn on a 1080p TV, 240 by 360, as an app asks its own, where `posters=1` stretches a logo to each card).
 
+### Debug logging (`everyui.debug.Debug`)
+
+What an app costs, logged on every platform when asked: its frames, its memory, its threads, what wakes it and its
+network, each a category on or off of its own. Off, as it is by default, it adds nothing anywhere: no listener, no
+timer, no allocation (`DebugSpec` measures the hooks EveryUI calls on every frame, change and post at 0 bytes over
+200,000 calls each, and a run of changes and posts allocating the same off as it did before it was ever on).
+
+**Turning it on.** Any of:
+
+- the environment, `EVERYUI_DEBUG=perf,memory,threads,events,network,summary` (or `all`), or the system property
+  `everyui.debug` (the desktop, Qt);
+- a launch argument: `--debug=perf,memory` (the desktop, Qt), `?debug=perf` (the web), `--es debug perf,memory`
+  (Android), a Roku's or an Apple TV's launch parameter `debug` (brs-engine: `-k debug=all`);
+- on the web, `localStorage["everyui.debug"] = "perf,memory"`, read at launch;
+- at runtime, `Debug.enable(DebugCategory.Perf)`, `Debug.enableNamed("perf,memory")`, `Debug.disable(...)` (none
+  named: every one), or `Debug.enabled @= Set(...)`.
+
+`--idleAudit=1`, `--es idleAudit 1` and `EVERYUI_IDLE_AUDIT=1` (the idle audit's) are `idle`: events, memory, threads
+and summary. Options go in the same list (`EVERYUI_DEBUG=perf,every=10,slowMs=30`) or as launch arguments of their own:
+`every` (`--debugEvery`, `--idleEvery`: the reports' period, 5 seconds), `slowMs` (`--debugSlowMs`: a slow frame, 50
+ms; 0 says every frame) and `largeKb` (`--debugLargeKb`: a large allocation, 512 KB). `Debug.every`, `slowMs` and
+`largeBytes` are the same at runtime.
+
+**What it says.** Each line goes to the platform's log (stderr, logcat, the browser's console) as `[debug <category>]
+<reason> | <owner> | <fields>`, and to `Debug.lines`. The owner is what the line is about: a component's path from the
+showing screen (`HomeScreen > Transcript#1 > Column#0 > Spinner`: each by its class, with its label where its kind has
+one, `Button(Save)`, else its place among its parent's children; `ui > …` for what is in no screen, `(detached) > …`
+for what is in no container), an address for the network, nothing for a line about the whole app.
+
+| Category | Lines | What they say |
+|---|---|---|
+| `perf` | `slow frame`, `frames` | A frame `slowMs` or longer: its time, the app's update, the layout passes in it, the words fitted and sizes read (`measure`, which may be inside the layout), the rest the platform's (`draw`), the containers placed and the slowest, and what asked for it: the component whose children changed, the place on the stack a property was set from, a hold, a task, the screen that needs frames. Each window: frames, fps, slow frames, the worst, the averages and the causes counted. |
+| `memory` | `heap`, `components`, `handlers`, `undisposed`, `large …` | The heap in use and its cap, the collections in the window and their time (the JVM's, ART's, Scala Native's; the web's `performance.memory` where Chrome has it, no collections; a Roku's share of its limit); the components alive, made and disposed of in the window, the kinds alive the most (counted from when memory was turned on), the pictures held; on Qt the nodes with handlers. As they come: each component taken out of its container and neither disposed of nor put back by the end of its turn (a leak suspect), with the path it was taken from; each picture decoded at `largeKb` or more, with the view that holds it; each request or response body and socket frame that large; each file's bytes handed to `Files.source`, `save` or `download`; and an app's own through `Debug.large(kind, bytes, owner, reason)`. |
+| `threads` | `threads` | How many, each pool by its name with how many and what it is for (`rapid-* x8 (rapid's task pool)`, `spice-curl`, `everyui-work`, `Thread (pooled) x8 (Qt's raster painting pool)`, `RenderThread`), those started and ended since the window before, and the busiest by CPU and switches. The JVM's by their whole names, the native ones from /proc; the web, a Roku and an Apple TV say once that they have none to tell. |
+| `events` | `wakeups`, `frame loop`, `frame loop woken`, `timers asked`, `calls posted`, `platform loop`, `motion …` | Wakeups a second (the frame loop woken from idle, timers asked, calls posted) and where each came from; the loop's state (running or idle, holds, frames owed, whether it wants the next); the platform's own loop where it can say (Qt's events by what each was for, a paint by its node with its pixels; Android's main-thread messages by who sent them, and each motion's view in sight or not); each motion started and stopped, and each running that cannot be seen (hidden, outside a box that clips it, outside the window, or in no container), with why. |
+| `network` | `request`, `socket open`, `socket closed`, `socket frames` | Through EveryUI's network module (`Network.http`, `Network.webSocket` and the durable sockets over it): each request with its method, address (its query left off), status, ms and bytes sent and heard; each socket opening (with how long it took) and closing; each window, a socket's frames sent and heard, their bytes and the largest. A log's own endpoint (`Network.unobserved`, `RemoteLog`'s) is passed over. |
+| `summary` | `summary` | Every `every` seconds: fps, frames, wakeups a second (with events on), the heap, the components alive, the threads. |
+
+A sample, the example app on the Qt backend (Scala Native, offscreen) with `--debug=all`:
+
+```
+[ui] [debug memory] large picture | ui > Header#2 > ImageView#1 | bytes=956.7 KB why=decoded 942x260 from file:///…/logo.png
+[ui] [debug perf] slow frame | AnimationExample | ms=63.6 update=0.9 layout=0.0 measure=0.0 draw=62.7 placed=0 cause=wake from everyui.component.feature.DerivedPosition.set < …
+[ui] [debug summary] summary | fps=40.7 frames=163 wakeups=2.5/s heap=17.1/127933.6 MB components=44 threads=9
+[ui] [debug events] platform loop | events=36.6/s paint box #1 1920x1080 (48.51 Mpx/s)
+[ui] [debug memory] handlers | nodes=pointers 1, events 0, numbered 0, selections 0, timers waiting 1, frame callbacks 1
+[ui] [debug threads] threads | count=9 pools=Thread (pooled) x8 (Qt's raster painting pool), main (everyui-qt) x1 (the program's main thread) busiest=…
+```
+
+Where a stack can be read (the JVM, Scala Native, Scala.js) a cause is the first frames that are the app's or
+EveryUI's components'; a shrunk Android build's are R8's (`cq0.a(:12)`), retraced with that build's mapping, and a
+web release's the optimiser's. A Roku and an Apple TV have no stack to read, and name what asked by kind alone.
+
+**Forwarding it, and a Settings switch.** `Debug.lines` is a `Channel[DebugLine]`, heard on the thread that draws, each
+with its `category`, `reason`, `owner`, `fields` and `at`. Send it on with the app's own log forwarding, and turn
+the platform's log off where the app's own log is enough (`Debug.toLog = false`):
+
+```scala
+import everyui.debug.{Debug, DebugCategory, DebugLine}
+
+// to the app's server through its own log forwarding (RemoteLog keeps to `perMinute` lines; an app's ClientLog the same way)
+val log = new RemoteLog("/api/client/log").install()
+Debug.lines.attach { (l: DebugLine) =>
+  log.info("debug " + Debug.nameOf(l.category) + " " + l.text)
+}
+
+// a Settings switch, kept across launches
+val debugging = Var(Platform.setting("debug") == "1")
+debugging.attach { on =>
+  Platform.saveSetting("debug", if (on) "1" else "")
+  if (on) Debug.enable(DebugCategory.Perf, DebugCategory.Memory, DebugCategory.Summary) else Debug.disable()
+}
+if (debugging()) Debug.enable(DebugCategory.Perf, DebugCategory.Memory, DebugCategory.Summary)
+val toggle = new Switch("Debug logging", debugging)
+```
+
+`Debug.report()` says every category's window at once (a "send a report" button), and `Debug.owner(c)` is a
+component's path as the lines name it. Every line is said while its category is on; keep `every` at a few seconds
+and `slowMs` above the display's frame on a slow device, where every frame of an animation may be slow. Turning
+memory on counts components by kind from then on (`Component.countKinds`), and off again it stops where it did not
+count them already.
+
 ## Relative URLs and the origin
 
 `Network.http` and `Network.webSocket` take relative URLs and resolve them against `Network.origin`:
@@ -6451,11 +6534,13 @@ collection took six times as long, and the stacks held 760 MB). Scala Native giv
 EveryUI, rapid and spice name theirs for the system (`everyui-work`, `rapid-<n>`, `spice-curl`); an app names its own
 with `rapid.NativeThreads.name` from the thread itself, or makes a pool of named ones with `NativeThreads.pool`. To
 find what keeps a Qt app busy, launch it with `--idleAudit=1` (or `EVERYUI_IDLE_AUDIT=1` in its environment;
-`--idleEvery=<seconds>` for the period, 5 unless said): every period it logs, under `[idle]`, the layer's own count of
-the loop (frames, timers, renders through an effect, calls posted from other threads, the motions running and what
-each is for, then every event by what it was for: a paint by its node with the pixels it covered, a timer by what it
-fired for), the app's frames and what wants them, where each `Platform.after` was asked from, how many nodes have
-handlers, the heap and its collections, and each thread by its name with its CPU and switches. Off, it costs nothing.
+`--idleEvery=<seconds>` for the period, 5 unless said), which is debug logging's `idle` categories ([Debug
+logging](#debug-logging-everyuidebugdebug)): every period it logs, under `[debug events]` and the rest, the
+layer's own count of the loop (frames, timers, renders through an effect, calls posted from other threads, the
+motions running and what each is for, then every event by what it was for: a paint by its node with the pixels it
+covered, a timer by what it fired for), the app's frames and what wants them, where each `Platform.after` was asked
+from, how many nodes have handlers, the heap and its collections, and each thread by its name with its CPU and
+switches. Off, it costs nothing.
 Qt's own `Thread (pooled)` threads are its raster painting spread over its pool: they wake as the window paints.
 
 **Big files.** A file as base64 in a String costs on Scala Native about 2.7 bytes of heap per byte of the file (a

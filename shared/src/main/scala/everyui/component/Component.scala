@@ -209,7 +209,8 @@ class Component(val node: RenderNode) {
     * own `rotation`, `scale`, `opacity` and place), wherever in its cycle it stood, on every platform. */
   lazy val motion: Prop[List[Track]] = own(new Prop[List[Track]](Nil, t => {
     ownMotion = t.nonEmpty
-    node.setMotionOwner(() => Component.lineage(this))
+    node.setMotionOwner(() => everyui.debug.Debug.owner(this))
+    if (everyui.debug.Debug.events) everyui.debug.DebugEvents.motion(this, t)
     // none at Minimal (`everyui.perf.Quality`)
     node.setMotion(if (Quality.moves) t else Nil)
   }))
@@ -694,6 +695,16 @@ object Component {
     settleLater()
   }
 
+  /** No more counted by kind from now on (`Debug`'s memory turned off): those counted are still taken off as they are
+    * disposed of, so a count begun again goes on from them. */
+  /** Whether kinds are counted now (`countKinds`). */
+  private[everyui] def countingKinds: Boolean = kinds(0)
+
+  private[everyui] def uncountKinds(): Unit = {
+    kinds(0) = false
+    uncounted(0) = Nil
+  }
+
   /** The components made since `countKinds` and not yet disposed of, counted by `kind` up to any "(" (each
     * `Slider(Volume)` a "Slider"); empty where kinds are not counted. */
   def liveByKind(): Map[String, Int] = {
@@ -711,12 +722,14 @@ object Component {
 
   private def count(c: Component): Unit = {
     counted(0) += 1
+    if (everyui.debug.Debug.memory) everyui.debug.DebugMemory.madeOne()
     if (kinds(0)) uncounted(0) = c :: uncounted(0)
     if (following(0) || kinds(0)) settleLater()
   }
 
   private def uncount(c: Component): Unit = {
     counted(0) -= 1
+    if (everyui.debug.Debug.memory) everyui.debug.DebugMemory.disposedOne()
     if (c.countedAs.nonEmpty) {
       byKind(0) = byKind(0).updated(c.countedAs, byKind(0).getOrElse(c.countedAs, 0) - 1)
       c.countedAs = ""
@@ -774,15 +787,17 @@ object Component {
   }
 
   /** Whether children taken out are looked at again at the turn's end (`warnUndisposed`). */
-  private[everyui] def watchesTakenOut: Boolean = warning(0)
+  private[everyui] def watchesTakenOut: Boolean = warning(0) || everyui.debug.Debug.memory
 
   /** `c` was taken out of `from`, and is in no container: looked at again once the turn is done. What is taken out on
     * a worker is listed from the drawing thread, the only one that lists or looks. */
-  private[everyui] def takenOut(c: Component, from: Component): Unit = if (warning(0) && !c.keptAside) {
-    val line = lineage(from)
-    if (everyui.render.Platform.onDrawingThread()) listTaken(c, line)
-    else everyui.render.Platform.later(() => listTaken(c, line))
-  }
+  private[everyui] def takenOut(c: Component, from: Component): Unit =
+    if ((warning(0) || everyui.debug.Debug.memory) && !c.keptAside) {
+      // where it was taken out of: its path from its screen where `Debug` says it (memory), else its lineage
+      val line = if (everyui.debug.Debug.memory) everyui.debug.Debug.owner(from) else lineage(from)
+      if (everyui.render.Platform.onDrawingThread()) listTaken(c, line)
+      else everyui.render.Platform.later(() => listTaken(c, line))
+    }
 
   private def listTaken(c: Component, from: String): Unit = {
     if (takenThisTurn(0).isEmpty) everyui.render.Platform.later(() => lookAgain())
@@ -796,8 +811,9 @@ object Component {
     taken.foreach { case (c, from) =>
       if (!c.takenApart && c.parent().isEmpty && !c.keptAside && !told.exists(_ eq c)) {
         told = c :: told
-        everyui.scribe.warn("undisposed: " + c.kind + " taken out of " + from + "; dispose() it, or mark it " +
-          "Component.heldAside where it is kept to be put back")
+        if (warning(0)) everyui.scribe.warn("undisposed: " + c.kind + " taken out of " + from + "; dispose() it, or mark " +
+          "it Component.heldAside where it is kept to be put back")
+        if (everyui.debug.Debug.memory) everyui.debug.DebugMemory.undisposed(c, from)
       }
     }
   }

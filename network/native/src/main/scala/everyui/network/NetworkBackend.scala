@@ -42,6 +42,8 @@ object NetworkBackend {
   /** Where relative URLs go when the app names nowhere (`Network.origin`): nowhere, off the web. */
   def origin(): String = ""
   def webSocket(url: String): WebSocket = new PlatformWebSocket(url)
+  /** A binary frame's bytes, for a diagnostic (`SocketTrace`): not told here, where frames are text. */
+  def sizeOf(data: spice.http.BinaryData): Long = -1L
 
   def http(call: HttpCall): Task[HttpResult] = {
     val done = Task.completable[HttpResult]

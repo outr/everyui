@@ -38,7 +38,10 @@ object Files {
     * `data:` address would be too long: an object URL on the web, a file of the app's own on the desktop and Android
     * (a WebView there reads it whatever its sandbox). Held until `release`, which every source wants once it is shown
     * no more. "" where the platform shows none (a Roku, an Apple TV). */
-  def source(bytes: Array[Byte], mime: String): String = FileAccess.source(bytes, mime)
+  def source(bytes: Array[Byte], mime: String): String = {
+    if (everyui.debug.Debug.memory) everyui.debug.Debug.held(bytes.length, "Files.source of " + mime)
+    FileAccess.source(bytes, mime)
+  }
 
   /** Files dropped on `target` from outside the app: `hover` hears true while files are held over it and false once
     * they leave or land, and `dropped` what landed. Nothing happens where files cannot be dropped. */
@@ -51,14 +54,18 @@ object Files {
   /** `bytes` saved as a file, the platform's way: the browser's save picker where it has one (Chromium's), otherwise a
     * download; the desktop's save dialog; Android's document creator. `name` is the name suggested and `mime` its type
     * (by the name's extension when None). Best started from a click, since a browser opens its picker only for one. */
-  def save(bytes: Array[Byte], name: String, mime: Option[String] = None): Task[SaveResult] =
+  def save(bytes: Array[Byte], name: String, mime: Option[String] = None): Task[SaveResult] = {
+    if (everyui.debug.Debug.memory) everyui.debug.Debug.held(bytes.length, "Files.save of " + name)
     Task.async[SaveResult](done => FileAccess.save(bytes, name, mime.getOrElse(FileTypes.of(name)), done))
+  }
 
   /** `bytes` handed to the person as a file at once: on the web straight into the browser's downloads (a Blob), as a
     * web app's Download does, without the save picker `save` opens; elsewhere it is `save` (the desktop's save dialog,
     * Android's document creator), there being no downloads apart from it. */
-  def download(bytes: Array[Byte], name: String, mime: Option[String] = None): Task[SaveResult] =
+  def download(bytes: Array[Byte], name: String, mime: Option[String] = None): Task[SaveResult] = {
+    if (everyui.debug.Debug.memory) everyui.debug.Debug.held(bytes.length, "Files.download of " + name)
     Task.async[SaveResult](done => FileAccess.download(bytes, name, mime.getOrElse(FileTypes.of(name)), done))
+  }
 
   /** What `url` answers with, saved as `save` saves bytes: fetched once the person has chosen where (a browser without
     * a picker downloads it itself). A relative URL is found against `Platform.origin()`, and on the web a URL of

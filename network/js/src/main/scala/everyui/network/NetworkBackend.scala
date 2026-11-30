@@ -13,6 +13,11 @@ object NetworkBackend {
   }
   private lazy val client: HttpClient = SpiceHttp.client(JSHttpClientImplementation)
   def webSocket(url: String): WebSocket = SpiceHttp.webSocket(client, url)
+  /** A binary frame's bytes, for a diagnostic (`SocketTrace`). */
+  def sizeOf(data: spice.http.BinaryData): Long = data match {
+    case spice.http.client.BlobData(blob) => blob.size.toLong
+    case _ => SpiceHttp.sizeOf(data)
+  }
   /** A multipart form goes as the browser's own FormData (`WebForm`); anything else through Spice's client. */
   def http(call: HttpCall): Task[HttpResult] = if (call.parts.nonEmpty) WebForm.send(call) else SpiceHttp.call(client, call)
 }

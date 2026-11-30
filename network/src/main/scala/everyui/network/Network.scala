@@ -42,7 +42,12 @@ object Network {
 
   /** A WebSocket to `url` — `ws://` or `wss://` where the platform has TLS; the Roku's `roStreamSocket` has none. A
     * relative `url` is on the origin (`resolve`), `http` made `ws` and `https` `wss`. */
-  def webSocket(url: String): WebSocket = NetworkBackend.webSocket(socket(url))
+  def webSocket(url: String): WebSocket = {
+    val ws = NetworkBackend.webSocket(socket(url))
+    // watched for a diagnostic, only while one listens (EveryUI's Debug network category)
+    if (everyui.log.NetworkTrace.on) new SocketTrace(url, ws)
+    ws
+  }
 
   private def socket(url: String): String = {
     val full = resolve(url)
@@ -94,8 +99,24 @@ object Network {
       val outcome: Either[Throwable, HttpResult] = result.fold(t => Left(t), value => Right(value))
       val ms = System.currentTimeMillis() - started
       if (observed(call.url)) try observe(call, outcome, ms) catch { case _: Throwable => () }
+      if (everyui.log.NetworkTrace.on && observed(call.url)) try traced(call, outcome, ms) catch { case _: Throwable => () }
       result.fold(t => throw t, value => value)
     }
+  }
+
+  // a request settled, told to a diagnostic (NetworkTrace): its sizes and time, and a body that is large by itself; a
+  // log's own endpoint (`unobserved`) is not, whose send would be told and sent again
+  private def traced(call: HttpCall, outcome: Either[Throwable, HttpResult], ms: Long): Unit = {
+    val address = everyui.log.NetworkTrace.address(call.url)
+    val sent = call.bodyBytes.map(_.length.toDouble).getOrElse(call.body.map(_.length.toDouble).getOrElse(0.0))
+    val got = outcome.fold(_ => 0.0, r => r.bytes.map(_.length.toDouble).getOrElse(r.body.length.toDouble))
+    everyui.log.NetworkTrace.heard("request", call.method + " " + address, List("status" -> outcome.fold(_ => "failed",
+      r => r.status.toString), "ms" -> ms.toString, "sent" -> math.round(sent).toString,
+      "got" -> math.round(got).toString) ++ outcome.fold(t => List("error" -> t.toString), _ => Nil))
+    if (sent >= everyui.log.NetworkTrace.largeBytes)
+      everyui.log.NetworkTrace.large("request body", sent, call.method + " " + address, "sent")
+    if (got >= everyui.log.NetworkTrace.largeBytes)
+      everyui.log.NetworkTrace.large("response body", got, call.method + " " + address, "heard")
   }
 
   private def observed(url: String): Boolean = unobserved.isEmpty || {
