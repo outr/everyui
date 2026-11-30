@@ -379,16 +379,19 @@ class RokuEmitter(
         if (sameName.size <= 1) ""
         else {
           val n = arity(s)
-          val types =
-            if (sameName.count(m => arity(m) == n) <= 1) ""
-            else "_" + s.paramSymss.flatten.filter(_.isTerm).map { p =>
-              val t = try p.tree match { case vd: ValDef => vd.tpt.tpe.typeSymbol.name; case _ => "x" }
-                      catch case _: Throwable => "x"
-              t.filter(c => c.isLetterOrDigit)
-            }.mkString("_")
+          val types = if (sameName.count(m => arity(m) == n) <= 1) "" else paramTypesTag(s)
           "__" + n.toString + types
         }
       }
+
+    /** An overload's parameters' types, for a name of its own beside another of its arity: `_String`, `_Seq` (a
+      * varargs parameter), `_Int_Int`. */
+    def paramTypesTag(s: Symbol): String =
+      "_" + s.paramSymss.flatten.filter(_.isTerm).map { p =>
+        val t = try p.tree match { case vd: ValDef => vd.tpt.tpe.typeSymbol.name; case _ => "x" }
+                catch case _: Throwable => "x"
+        t.filter(c => c.isLetterOrDigit)
+      }.mkString("_")
 
     /** The emitted name of a class/object member, disambiguated if overloaded. */
     def memberName(s: Symbol, name: String): String = brSafe(name) + overloadSuffix(s)
@@ -768,13 +771,21 @@ class RokuEmitter(
       val top = topDecl(s)
       val base = brSafe(top.name)
       val owner = top.owner
-      val arities =
+      val sameName =
         if (owner.exists && userTypeDefs.contains(owner))
           owner.typeRef.baseClasses.filter(userTypeDefs.contains)
             .flatMap(b => try b.declaredMethods.filter(_.name == top.name) catch case _: Throwable => Nil)
-            .map(arityOf).distinct
+            .map(topDecl).distinct
         else Nil
-      val named0 = if (arities.size > 1) base + "__" + arityOf(top) else base
+      val arities = sameName.map(arityOf).distinct
+      // overloads of one arity (`area(scale: Int)` and `area(label: String)`) are told apart by their parameters'
+      // types, as overloadSuffix tells an object's apart: under the arity alone they shared one slot, the second's
+      // implementation in it for both, and each call of either ran it
+      val sameArity = sameName.count(m => arityOf(m) == arityOf(top)) > 1
+      val named0 =
+        if (sameArity) base + "__" + arityOf(top) + paramTypesTag(top)
+        else if (arities.size > 1) base + "__" + arityOf(top)
+        else base
       // A method named like a FIELD of the same object (case class `AnimateIn(easing: Easing)` with
       // `def easing(e)`) would share the field's key and be overwritten by its value.
       val fieldClash = top.isDefDef && owner.exists && userTypeDefs.contains(owner) &&

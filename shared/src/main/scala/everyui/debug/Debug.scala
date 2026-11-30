@@ -15,8 +15,8 @@ import reactify.*
   *  - a launch argument: `--debug=perf,memory` (the desktop, Qt), `?debug=perf` (the web), `--es debug perf` (Android),
   *    a Roku's or an Apple TV's launch parameter `debug`;
   *  - on the web, `localStorage["everyui.debug"]`;
-  *  - at runtime, `Debug.enable(DebugCategory.Perf)`, `Debug.enableNamed("perf,memory")`, `Debug.disable(...)`, or
-  *    `Debug.enabled` set (a Settings switch).
+  *  - at runtime, `Debug.enable(DebugCategory.Perf)`, `Debug.enable("perf,memory")` (`enableNamed`, the same),
+  *    `Debug.disable(...)`, or `Debug.enabled` set (a Settings switch).
   *
   * `--idleAudit=1` and `EVERYUI_IDLE_AUDIT=1` (the idle audit's, Qt's and Android's) are `idle`: events, memory,
   * threads and summary. Options go in the same list or as arguments of their own: `every=<s>` (`--debugEvery`, the
@@ -73,11 +73,14 @@ object Debug {
     option("every", Platform.launchArg("debugEvery"))
     option("slowMs", Platform.launchArg("debugSlowMs"))
     option("largeKb", Platform.launchArg("debugLargeKb"))
-    if (asked.nonEmpty) enableNamed(asked.mkString(","))
+    if (asked.nonEmpty) enable(asked.mkString(","))
   }
 
   /** `categories` on, with those on already. */
   def enable(categories: DebugCategory*): Unit = enabled @= enabled() ++ categories.toSet
+
+  /** The categories `spec` names on, with its options: [[enableNamed]]. */
+  def enable(spec: String): Unit = enableNamed(spec)
 
   /** The categories `spec` names on (`"perf,memory"`, `"all"`, `"idle"`), with its options (`every=10`, `slowMs=30`,
     * `largeKb=256`). A name it does not know is said and passed over. */

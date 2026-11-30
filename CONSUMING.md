@@ -4046,8 +4046,8 @@ timer, no allocation (`DebugSpec` measures the hooks EveryUI calls on every fram
 - a launch argument: `--debug=perf,memory` (the desktop, Qt), `?debug=perf` (the web), `--es debug perf,memory`
   (Android), a Roku's or an Apple TV's launch parameter `debug` (brs-engine: `-k debug=all`);
 - on the web, `localStorage["everyui.debug"] = "perf,memory"`, read at launch;
-- at runtime, `Debug.enable(DebugCategory.Perf)`, `Debug.enableNamed("perf,memory")`, `Debug.disable(...)` (none
-  named: every one), or `Debug.enabled @= Set(...)`.
+- at runtime, `Debug.enable(DebugCategory.Perf)`, `Debug.enable("perf,memory")` (or `Debug.enableNamed`, the same),
+  `Debug.disable(...)` (none named: every one), or `Debug.enabled @= Set(...)`.
 
 `--idleAudit=1`, `--es idleAudit 1` and `EVERYUI_IDLE_AUDIT=1` (the idle audit's) are `idle`: events, memory, threads
 and summary. Options go in the same list (`EVERYUI_DEBUG=perf,every=10,slowMs=30`) or as launch arguments of their own:

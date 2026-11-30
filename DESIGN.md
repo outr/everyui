@@ -2184,9 +2184,14 @@ its AnimateIn tasks setting positions every frame (`causes=wake from …DerivedP
 backend), and the web example's the same; the JavaFX desktop has 32 `llvmpipe` threads under Xvfb (the software GL's),
 and Qt eight `Thread (pooled)`; Android's emulator (software GL) drew most frames past 50 ms.
 
-**A Roku emitter gap, worked around.** An object with two methods of one name (`enable(categories: DebugCategory*)`
-and `enable(spec: String)`) called the varargs one for a String on a Roku (its vtable has the name once), and the
-String reached `_distinct` as the list (brs-engine's micro debugger found it); the String one is `enableNamed`.
+**A Roku emitter gap, since closed.** Two methods of one name (`enable(categories: DebugCategory*)` and
+`enable(spec: String)`) called the varargs one for a String on a Roku, and the String reached `_distinct` as the list
+(brs-engine's micro debugger found it), so the String one was named `enableNamed`. The object model named a vtable slot
+by a method's name and arity alone, so two overloads of one arity shared a slot, the second's implementation in it, and
+every call of either ran that one (the Swift emitter, derived from the Roku's, the same); a slot is now told apart by
+its parameters' types as an object's functions already were (`area__1_Int`, `area__1_String`, `tag__1_Seq`), where
+another overload has its arity (OverloadSpec). `Debug.enable(spec: String)` is back beside `enableNamed`, and the
+launch calls it.
 
 ## IMMEDIATE NEXT STEP
 

@@ -142,6 +142,10 @@ class DebugSpec extends FxSpec {
         Debug.disable(DebugCategory.Perf)
         Debug.perf shouldBe false
         Frames.watched shouldBe false
+        // the String overload beside the varargs one is enableNamed
+        Debug.enable("threads,every=3")
+        Debug.enabled() shouldBe Set(DebugCategory.Memory, DebugCategory.Network, DebugCategory.Threads)
+        Debug.every shouldBe 3.0
         Debug.enabled @= Set(DebugCategory.Summary)
         Debug.summary shouldBe true
         Debug.memory shouldBe false
