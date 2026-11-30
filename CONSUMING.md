@@ -4391,8 +4391,9 @@ and downloads the file otherwise. A status that is not a success saves nothing a
 ## An installable web app
 
 An EveryUI web app can be installed from the browser, to run in a window of its own like any other app. It is opt-in,
-and done by the app's build: `everyui.sbt.WebApp` (plain Scala in this repository's `sbt-support/`) writes a web app
-manifest and a small service worker next to the bundle and links them from its `index.html`.
+and done by the app's build: `everyui.sbt.WebApp` (plain Scala and fabric's JSON, in this repository's
+`sbt-support/`) writes a web app manifest and a small service worker next to the bundle and links them from its
+`index.html`.
 
 It comes with the `sbt-everyui` plugin ([Web builds](#web-builds-javascript-webassembly-or-both)). Call it once the
 bundle is written, with the version `writeTo` answers:
@@ -4431,6 +4432,76 @@ The page must be served over HTTPS (or from `localhost`). Chromium browsers then
 bar; Safari adds it with Add to Dock or Add to Home Screen. In its own window the browser keeps no tabs, so more of the
 chords a browser keeps for itself in a tab (Ctrl+T, Ctrl+N, Ctrl+Tab and others) reach the app's keymap; which ones is
 the browser's own choice and changes between browsers, so try the chords the app relies on in the installed window.
+
+**More of the manifest.** `WebAppManifest` types what EveryUI writes (id, name, short_name, description, start_url,
+scope, display, theme_color, background_color, icons, and share_target where `shareTarget` is given). Anything else
+the manifest can say is the app's, as fabric JSON, without waiting for EveryUI to type it:
+
+- `extra` adds members EveryUI does not write, after its own (by name). One EveryUI writes fails the build, so a
+  member EveryUI comes to write later is never written twice or silently lost.
+- `overrides` replaces members EveryUI writes, in their place, deliberately; `Null` leaves one out. A key EveryUI
+  does not write fails the build (it belongs in `extra`), as does a key in both.
+
+```scala
+import fabric.*
+
+WebAppManifest("Voidcraft", icons = icons,
+  extra = Map("launch_handler" -> obj("client_mode" -> str("navigate-existing")),
+    "categories" -> arr(str("developer"), str("productivity"))),
+  overrides = Map("display" -> str("minimal-ui"), "description" -> Null))
+```
+
+The manifest is checked as `WebApp.write` writes it: anything wrong fails the build with every problem listed.
+
+### A share target (`everyui.share.ShareTarget`)
+
+An installed web app can be a target of the system's share sheet: Android's (Chrome, Edge), ChromeOS's and Windows'.
+`shareTarget` writes the manifest's `share_target` (the Web Share Target spec), and the page reads what was shared with
+`ShareTarget.received`, the same way however it came.
+
+```scala
+import everyui.sbt.{WebShareFiles, WebShareTarget}
+
+// words and links: the browser opens share?title=…&text=…&url=…
+WebAppManifest("MiO", icons = icons, shareTarget = Some(WebShareTarget("share")))
+
+// files as well: POST, multipart/form-data, the files under "files"
+WebAppManifest("MiO", icons = icons,
+  shareTarget = Some(WebShareTarget.files("share", WebShareFiles("files", Seq("image/*", "video/*", ".pdf")))))
+```
+
+`WebShareTarget(action, method, enctype, params)` is the spec's member, typed: `method` is `WebShareMethod.Get` or
+`Post`, `enctype` `WebShareEnctype.FormUrlEncoded` or `Multipart`, and `params` (`WebShareParams`) the names the
+title, text and URL come under (each "title", "text" and "url" unless renamed; "" leaves one out) and the files
+(`WebShareFiles(name, accept)`, each accept a MIME type, `image/*`, `*/*` or an extension). The build fails where a
+browser would ignore the target or the page could not read it: an empty action, another site's, one outside `scope` or
+with a fragment; files other than by POST as multipart (or multipart for GET); a files entry with no name, accepting
+nothing or something that is neither a type nor an extension; two things under one name; a name of `everyui-share`
+(EveryUI's own, below); a target that takes nothing.
+
+`action` is a page of the app (relative to the manifest, "share"), which the app's server answers with the app's page
+as it does every path of the app; the app sees its path as a link, as it sees any.
+
+- **GET** opens `action` with the words in its address. No service worker is involved.
+- **POST** sends a form, which the browser hands the app's service worker (`WebApp.write`'s sw.js). It keeps the
+  title, text, URL and every file of the target's files fields in a cache of its own (`everyui-shared`, which a new
+  version of the app keeps), and answers `303 See Other` to `action?everyui-share=<token>`. A share no page read in
+  an hour is let go with the next one. Without the worker (a browser that refused it) the POST reaches the server.
+
+On the page, `ShareTarget.received` answers what the app was opened to be shared, from either: the address under the
+names the manifest gives (it reads the manifest the page links, so a target written through `extra` or `overrides`
+is read the same way), or what the worker kept for the token. The files are `PickedFile`s, as `Files.pick` hands them.
+It answers once: the names are taken out of the address and the worker's copy is let go, so a reload or a second call
+answers None. Every other platform answers None (no share sheet offers the app).
+
+```scala
+import everyui.share.ShareTarget
+
+ShareTarget.received.map(_.foreach { shared =>
+  shared.url.orElse(shared.text).foreach(composer.insert)     // a browser often sends a link as the text
+  shared.files.foreach(f => f.bytes.map(b => upload(f.name, f.mime, b)).start())
+}).start()
+```
 
 ## Push notifications (`everyui.push`)
 

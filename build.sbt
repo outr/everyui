@@ -416,7 +416,9 @@ lazy val seo = (project in file("seo"))
     // the build's side of the well-known files (sbt-support's AppDomains), checked against the server's
     Test / unmanagedSourceDirectories += (ThisBuild / baseDirectory).value / "sbt-support" / "src" / "main" / "scala",
     libraryDependencies ++= Seq("org.scalatest" %% "scalatest" % "3.2.20" % Test,
-      "com.aayushatharva.brotli4j" % "brotli4j" % brotli4jVersion % Test)
+      "com.aayushatharva.brotli4j" % "brotli4j" % brotli4jVersion % Test,
+      // and the JSON its web app manifest is written in (WebAppManifest)
+      "org.typelevel" %% "fabric-core" % fabricVersion % Test)
   )
 
 // The same for the browser, for a page that writes its own structured data (JsonLd) and head: everyui-seo for
@@ -460,6 +462,9 @@ lazy val sbtEveryui = (project in file("sbt-support"))
     libraryDependencies ++= Seq("org.ow2.asm" % "asm" % "9.10.1", "org.ow2.asm" % "asm-tree" % "9.10.1"),
     // Brotli at its best for a web bundle (WebBundle.precompress) and its fonts (Woff2): Google's encoder, natively
     libraryDependencies += "com.aayushatharva.brotli4j" % "brotli4j" % brotli4jVersion,
+    // fabric's JSON for what an app adds to its web app manifest (WebAppManifest.extra), built for Scala 3.3, which
+    // sbt 2's Scala reads
+    libraryDependencies += "org.typelevel" %% "fabric-core" % fabricVersion,
     // the release the plugin belongs to (everyuiVersion), which fetches the compiler at the same one
     Compile / resourceGenerators += Def.task {
       val out = (Compile / resourceManaged).value / "everyui" / "sbt" / "everyui.properties"

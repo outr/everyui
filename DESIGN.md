@@ -2418,6 +2418,13 @@ Red flags in a change: a field on an item record that only drawing reads; a `cas
 literal size, colour or key in component code; the same rule edited in more than one component; a `val` that reads
 like a default.
 
+The build side follows the same order. A web app as a share target is a platform capability (step 3): one API,
+`everyui.share.ShareTarget.received`, on every platform, written into the manifest by `WebAppManifest.shareTarget` and
+its POST taken by the service worker. The rest of what a manifest can say is a customisation (step 5) with a seam of its
+own: `extra` adds members EveryUI does not write and `overrides` replaces ones it does, as fabric JSON, each failing the
+build where it says the other's job, so the next manifest member an app wants is app code, and one EveryUI comes to
+type later is never written twice.
+
 ## IMMEDIATE NEXT STEP
 
 **-2. NaboTV, a screen at a time** (app in the NaboTV repo, `app/everyui`). The sign-in screens run on the desktop

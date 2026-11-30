@@ -302,6 +302,7 @@ import everyui.render.Platform
   else if (demo == "buttoncost") ButtonCostDemo.run()
   else if (demo == "rtlwrap") RtlWrapDemo.run()
   else if (demo == "captions") CaptionsDemo.run()
+  else if (demo == "share") ShareDemo.run()
   else if (demo == "trickplay") TrickPlayDemo.run()
   else if (demo == "dispose") DisposeDemo.run()
   else if (demo == "browse") BrowseDemo.run()

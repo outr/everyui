@@ -16,12 +16,13 @@ import java.nio.file.Files
   * It writes `manifest.webmanifest`, `sw.js` and `webapp.js` (which registers it) into `out`, and links them from `out/index.html`: the manifest, the theme
   * colour and an Apple touch icon in its head, the service worker's registration before its body ends. The service
   * worker is the least a browser asks for: it answers from the network, keeping what it fetched, so the app still opens
-  * without one; `version` names its cache, so a new bundle starts a new one and the old is let go. Plain Scala, for an
-  * sbt build to compile in (CONSUMING.md). */
+  * without one; `version` names its cache, so a new bundle starts a new one and the old is let go. A manifest with a
+  * share target (`WebAppManifest.shareTarget`) has the worker take its POST shares, files and all (`worker`). Plain
+  * Scala (and fabric's JSON), for an sbt build to compile in (CONSUMING.md). */
 object WebApp {
   def write(out: File, manifest: WebAppManifest, version: String): Unit = {
     Files.write(new File(out, "manifest.webmanifest").toPath, manifest.json.getBytes(UTF_8))
-    Files.write(new File(out, "sw.js").toPath, worker(version).getBytes(UTF_8))
+    Files.write(new File(out, "sw.js").toPath, worker(version, manifest.shareTargetJson).getBytes(UTF_8))
     Files.write(new File(out, "webapp.js").toPath, registration.getBytes(UTF_8))
     val page = new File(out, "index.html")
     Files.write(page.toPath, link(new String(Files.readAllBytes(page.toPath), UTF_8), manifest).getBytes(UTF_8))
@@ -91,14 +92,57 @@ object WebApp {
     * (`everyui.push.Push.tokens`). A notification a page showed itself (`Platform.showNotice`) is answered by the page:
     * a click on it focuses the window that showed it, which the page learnt by asking the worker its id
     * (`{everyui: "client"}`), and hands it the click (`{everyui: "notice", key}`); where that window is not known, every
-    * window of the app is told, the one most recently in front focused, and with none open the app is opened. */
-  def worker(version: String): String =
+    * window of the app is told, the one most recently in front focused, and with none open the app is opened.
+    * And a share target's POST (`shareTarget`, the manifest's share_target where its method is POST): the form's title,
+    * text and URL, under the names its params give, and its files, kept in a cache of their own ("everyui-shared", which a
+    * new version keeps), and the browser sent to the target's action with `everyui-share=<token>` (303 See Other), where
+    * `everyui.share.ShareTarget.received` reads them and lets them go; a share no page read in an hour goes with the
+    * next. */
+  def worker(version: String, shareTarget: Option[fabric.Json] = None): String = {
+    val share = shareTarget.map(WebAppManifest.compact).getOrElse("null")
     s"""const CACHE = 'everyui-$version';
        |self.addEventListener('install', e => e.waitUntil(
        |  caches.open(CACHE).then(c => c.add('./')).catch(() => {}).then(() => self.skipWaiting())));
        |self.addEventListener('activate', e => e.waitUntil(
-       |  caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+       |  caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== SHARED).map(k => caches.delete(k))))
        |    .then(() => self.clients.claim())));
+       |// a share target's POST (WebShareTarget): what was shared, its words and its files, kept in a cache of its own,
+       |// and the target's action opened with everyui-share naming them, for the page to read and let go
+       |// (everyui.share.ShareTarget); one no page read in an hour is let go with the next
+       |const SHARE = $share;
+       |const SHARED = 'everyui-shared';
+       |const SHARED_AT = self.location.origin + '/.everyui-share/';
+       |const SHARE_AT = SHARE && String(SHARE.method || 'GET').toUpperCase() === 'POST'
+       |  ? new URL(SHARE.action || '.', self.location.href) : null;
+       |const sharing = request => {
+       |  if (!SHARE_AT || request.method !== 'POST') return false;
+       |  const at = new URL(request.url);
+       |  return at.origin === SHARE_AT.origin && at.pathname === SHARE_AT.pathname;
+       |};
+       |const share = e => {
+       |  const p = SHARE.params || {};
+       |  const token = Date.now() + '-' + Math.random().toString(36).slice(2);
+       |  const opened = new URL(SHARE_AT.href);
+       |  const word = (form, name) => {
+       |    const v = name ? form.get(String(name)) : null;
+       |    return typeof v === 'string' && v ? v : null;
+       |  };
+       |  e.respondWith(e.request.formData().then(form => caches.open(SHARED).then(cache => {
+       |    const files = [];
+       |    [].concat(p.files || []).filter(f => f && f.name).forEach(f =>
+       |      form.getAll(String(f.name)).forEach(v => { if (typeof v !== 'string') files.push(v); }));
+       |    const kept = { title: word(form, p.title), text: word(form, p.text), url: word(form, p.url),
+       |      files: files.map(f => ({ name: f.name, type: f.type, size: f.size })) };
+       |    const old = Date.now() - 3600000;
+       |    return cache.keys().then(keys => Promise.all(keys
+       |      .filter(k => Number(k.url.slice(SHARED_AT.length).split('-')[0]) < old).map(k => cache.delete(k))))
+       |      .then(() => Promise.all(files.map((f, i) => cache.put(SHARED_AT + token + '/' + i,
+       |        new Response(f, { headers: { 'Content-Type': f.type || 'application/octet-stream' } })))))
+       |      .then(() => cache.put(SHARED_AT + token,
+       |        new Response(JSON.stringify(kept), { headers: { 'Content-Type': 'application/json' } })))
+       |      .then(() => opened.searchParams.set('everyui-share', token));
+       |  })).catch(() => {}).then(() => Response.redirect(opened.href, 303)));
+       |};
        |const unreachable = navigate => navigate
        |  ? new Response('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="3">' +
        |      '<title>Not reachable</title><p style="font:16px system-ui;margin:2em">The server is not reachable. ' +
@@ -106,6 +150,7 @@ object WebApp {
        |  : new Response('', { status: 503, statusText: 'Service Unavailable' });
        |self.addEventListener('fetch', e => {
        |  const request = e.request;
+       |  if (sharing(request)) return share(e);
        |  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
        |  // a video or a sound, or any request for part of a file: the browser's own, streamed and never kept
        |  if (request.headers.has('range') || request.destination === 'video' || request.destination === 'audio') return;
@@ -252,4 +297,5 @@ object WebApp {
        |    list.forEach(c => tell(c, { everyui: 'subscription', subscription: JSON.stringify(s.toJSON()) })))));
        |});
        |""".stripMargin
+  }
 }

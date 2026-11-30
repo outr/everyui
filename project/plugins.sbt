@@ -17,3 +17,6 @@ libraryDependencies += "com.aayushatharva.brotli4j" % "brotli4j" % "1.23.0"
 
 // sbt-pgp, which signs a release for Maven Central (`publishSigned`; publish.sh)
 addSbtPlugin("com.github.sbt" % "sbt-pgp" % "2.3.2")
+
+// fabric's JSON for the web app manifest (WebAppManifest), as the published plugin has it
+libraryDependencies += "org.typelevel" %% "fabric-core" % "1.30.5"
