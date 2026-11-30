@@ -42,7 +42,8 @@ class MarkdownCopyAsSpec extends FxSpec {
         // a code block's language and Copy button left out
         fx(tags(view.children()(4))) shouldBe List("pre", "none", "none")
         fx(tags(view.children()(5))) shouldBe List("table", "tr", "th", "th", "tr", "td", "td")
-        fx(tags(view.children()(6))) shouldBe List("blockquote", "p")
+        // and a quote's Copy quote button
+        fx(tags(view.children()(6))) shouldBe List("blockquote", "none", "p")
       }
     }
 

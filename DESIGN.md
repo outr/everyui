@@ -2301,6 +2301,21 @@ its parameters' types as an object's functions already were (`area__1_Int`, `are
 another overload has its arity (OverloadSpec). `Debug.enable(spec: String)` is back beside `enableNamed`, and the
 launch calls it.
 
+## Component behaviour is a seam plus defaults (2026-11-30)
+
+The principle, as Matt set it when Voidcraft asked for a quote's copy button "like we do for snippets": a component does
+not grow a switch and a special case per behaviour an app asks for. It has a seam, an ordered list of providers an
+app can read, extend, reorder and cut. EveryUI's own behaviour is the first providers on it, built through the same
+seam an app uses, so the defaults prove the seam. The chrome (where the buttons sit, when they show, how big they are
+for a finger, how the keys reach them, what they say when done) belongs to the seam, alike for every provider, so an
+app's action looks and behaves as EveryUI's own do.
+
+Markdown's block actions are the first: `MarkdownView.blockActions` (every view) and `view.blockActions` (one), each a
+list of `MarkdownBlock => List[BlockAction]`. The code block's Copy, which had been a button built into
+`CodeBlockView`, is now `BlockAction.copyCode` on the seam, its look and placement unchanged. A quote's Copy quote is
+`BlockAction.copyQuote`. An app's "Run" on a code block or "Copy as CSV" on a table is one more provider. Nothing is
+kept for a block no provider gives an action, so a plain message pays nothing for the seam.
+
 ## IMMEDIATE NEXT STEP
 
 **-2. NaboTV, a screen at a time** (app in the NaboTV repo, `app/everyui`). The sign-in screens run on the desktop

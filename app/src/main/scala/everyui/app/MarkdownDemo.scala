@@ -1,7 +1,7 @@
 package everyui.app
 
 import everyui.component.{Button, ButtonStyle, Container, Link, Row, ScrollContainer, TextView}
-import everyui.markdown.{MarkdownStyle, MarkdownView}
+import everyui.markdown.{BlockActionButton, MarkdownStyle, MarkdownView, QuoteView}
 import everyui.render.Platform
 import everyui.theme.{Palette, Theme}
 import everyui.ui
@@ -9,7 +9,8 @@ import reactify.*
 
 /** Markdown drawn by EveryUI (`MarkdownView`): a document with every kind of block in a chat's bubble, and the same
   * document streamed in a few characters at a time, as an answer arrives. `theme=light` shows the light palette,
-  * `stream=1` streams from the start, and `at=<characters>` stops the stream there (a frame of it, part written).
+  * `quotes=1` shows quotes and code with their actions (`reveal=1` focusing the first quote's), `stream=1` streams
+  * from the start, and `at=<characters>` stops the stream there (a frame of it, part written).
   * Its `file:` links are the app's own (`Link.handle`), saying what they open on a hover (`Link.describe`). Each
   * stream logs what an append cost:
   *
@@ -131,6 +132,38 @@ object MarkdownDemo {
       "")
   }
 
+  /** Quotes, as a chat's answer has them, beside code: one of a line, one formatted with one inside it, one holding a
+    * list and code (`quotes=1`). */
+  val quotes: String = List(
+    "> One line quoted.",
+    "",
+    "A reply under it.",
+    "",
+    "> A quote with **bold**, *slant*, `code` and a [link](https://everyui.com),",
+    "> over two lines.",
+    ">",
+    "> > And one inside it.",
+    "",
+    "> Steps:",
+    ">",
+    "> - one",
+    "> - two",
+    ">",
+    "> ```sh",
+    "> make all",
+    "> ```",
+    "",
+    "```scala",
+    "val copied = true",
+    "```").mkString("\n")
+
+  // the first quote's first action's button under `c`
+  private def firstQuoteAction(c: everyui.component.Component): Option[BlockActionButton] = c match {
+    case q: QuoteView => q.actionButtons.headOption
+    case k: Container => k.children().toList.flatMap(c => firstQuoteAction(c).toList).headOption
+    case _ => None
+  }
+
   /** `n` with commas between its thousands. */
   private def grouped(n: Int): String =
     if (n < 1000) n.toString else grouped(n / 1000) + "," + (n % 1000 + 1000).toString.substring(1)
@@ -147,7 +180,10 @@ object MarkdownDemo {
       true
     }
     Link.describe("file")(href => Some("Open " + href.stripPrefix("file:") + " in a tab"))
-    val view = new MarkdownView(sample, MarkdownStyle.compact, base = "")
+    // quotes=1: quotes and code, for their actions; reveal=1 brings the focus to the first quote's, so it shows
+    val view = new MarkdownView(if (Platform.launchArg("quotes") == "1") quotes else sample, MarkdownStyle.compact,
+      base = "", breaks = Platform.launchArg("quotes") == "1")
+    if (Platform.launchArg("reveal") == "1") Platform.afterFirstPaint(() => firstQuoteAction(view).foreach(_.focus()))
     val bubble = new Container {
       backgroundColor := Theme.surface()
       radius @= 14.0

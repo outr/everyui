@@ -13,6 +13,8 @@ import reactify.*
   * markers stand on the side the list's words start from: the right for one that reads right to left. */
 class ListView(list: MdBlock.BulletList, ctx: MarkdownContext, width: => Double, depth: Int) extends Container {
   private val style = ctx.style
+  // what its items' blocks are drawn with: inside a list
+  private val inside = ctx.copy(within = BlockKind.List :: ctx.within)
   private val gap = if (list.tight) style.spacing * 0.3 else style.spacing * 0.7
   private var bodies: Vector[Container] = Vector.empty
 
@@ -35,7 +37,7 @@ class ListView(list: MdBlock.BulletList, ctx: MarkdownContext, width: => Double,
       layout @= Some(VerticalLayout(if (list.tight) style.spacing * 0.3 else style.spacing))
     }
     bodies = bodies :+ body
-    body.children ++= it.blocks.map(b => MarkdownBlocks.make(b, ctx, body.size.width(), depth + 1))
+    body.children ++= it.blocks.map(b => MarkdownBlocks.make(b, inside, body.size.width(), depth + 1))
     val mark = marker(it, i)
     row.size.width := size.width()
     row.semantics @= Semantics.listItem

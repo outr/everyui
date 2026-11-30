@@ -1517,8 +1517,58 @@ answer.content := message().text          // may grow token by token while the a
   appended 16 characters at a time costs about 0.7 ms an append on the desktop, and 14 us of that is parsing. A fence
   that has not closed yet shows as a code block so far.
 - Code blocks are coloured for the fence's language (`everyui.kit.Highlight`, which `CodeView(text, points, language)`
-  uses too), scroll sideways rather than wrap, and have a copy button where the platform has a clipboard. Each takes
-  the focus only when there is somewhere to scroll.
+  uses too), scroll sideways rather than wrap, and have a copy button where the platform has a clipboard (an action,
+  below). Each takes the focus only when there is somewhere to scroll.
+- Blocks have actions: buttons in a block's top corner, at the end its words run to. They are the way to customise
+  what a Markdown block offers. `MarkdownView.blockActions` (a `Var` of providers, for every view) and a view's own
+  `blockActions` (made the first time it is asked for; set, the view is drawn again) hold providers in order, each a
+  `MarkdownBlock => List[BlockAction]`, handed every block as it is drawn. A `MarkdownBlock` gives:
+  - its `kind` (`BlockKind`: Paragraph, Heading, Code, Quote, List, Table, Html);
+  - what it is inside, nearest first (`within`);
+  - read as the action runs, so a block still streaming copies what it has come to: its parsed Markdown (`block`, an
+    `MdBlock`) and its words as plain prose (`plain`, as Copy message's text is).
+
+  A `BlockAction` is a glyph, a label (its tooltip and screen-reader name, unless `spoken` says otherwise) and
+  `run(finished)`, which calls `finished(true)` or `finished(false)`, at once or later. Where it worked and the action
+  has `done` words, the glyph is a tick for 1.5 s with them as its tooltip, read out. Its words are read as they
+  show, so words given as `Words` follow a change of language. `BlockAction.now` makes one that runs at once.
+
+  How the buttons show is the same for every block and action:
+  - with a fine pointer, they show while it is over the block or the focus is on one of them, see-through otherwise
+    in room kept for them, so nothing moves and Tab reaches them as any button;
+  - without one (a phone, a remote), they always show, each 44 points square;
+  - they never cover the words: a block with actions is kept clear of them, and is at least as tall as they are;
+  - a code block's always show, in its header, as its Copy always has.
+
+  The defaults are `BlockAction.defaults`:
+  - `BlockAction.copyCode`: a code block's Copy, its code as it is, a terminal's without escapes;
+  - `BlockAction.copyQuote`: an outermost quote's Copy quote, which copies the quote as plain prose: no `>`, no bold or
+    code marks, its paragraphs a blank line apart, a quote inside it as its words, a list in it as "- " items and code
+    in it as its lines (as Copy message gives them), a link as "words (href)".
+
+  Both say "Copied" once `Clipboard.copyThen` says the words are there, and neither shows where the platform has no
+  clipboard (a Roku, an Apple TV). Both are on in a chat's `Transcript` and `MessageMarkdown`. A block no provider
+  gives an action keeps nothing for them. Take a default away, or add your own for any kind of block:
+
+  ```scala
+  import everyui.markdown.{BlockAction, BlockKind, MarkdownBlock, MarkdownView, MdBlock}
+
+  // no Copy quote in this view
+  view.blockActions @= view.blockActions.get.filterNot(_ == BlockAction.copyQuote)
+
+  // in every view: Run on a Scala block (after its Copy), and Copy as CSV on a table
+  MarkdownView.blockActions @= MarkdownView.blockActions.get ++ List(
+    (b: MarkdownBlock) => b.block match {
+      case MdBlock.CodeBlock("scala", code, true) =>
+        List(BlockAction.now(MaterialIcon.PlayArrow, "Run", done = "Started")(() => repl.run(code)))
+      case _ => Nil
+    },
+    (b: MarkdownBlock) =>
+      if (b.kind != BlockKind.Table) Nil
+      else List(BlockAction(MaterialIcon.TableChart, "Copy as CSV",
+        finished => Clipboard.copyThen(csvOf(b.block)).map(finished).start(), done = "Copied"))
+  )
+  ```
   A `diff` (or `patch`) block is coloured by its lines: what was added in the theme's success, what was taken out
   in its danger, a hunk's `@@` header muted, and the lines naming the files (`diff --git`, `---`, `+++`, `index`) bold.
   The palette's extras "code.added", "code.removed" and "code.hunk" change those colours.

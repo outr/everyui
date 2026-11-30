@@ -19,7 +19,7 @@ class WordsSpec extends FxSpec {
     "none", "closeGroup").map("tabs." + _)
   /** The families of words that were English alone until they were given to Words, and how many each has. */
   private val families = List("chat." -> 59, "composer." -> 16, "date." -> 28, "emoji." -> 16, "log." -> 22, "table." -> 34,
-    "list." -> 2, "color." -> 6, "map." -> 2, "graph." -> 1, "markdown." -> 3, "picker." -> 4, "call." -> 26,
+    "list." -> 2, "color." -> 6, "map." -> 2, "graph." -> 1, "markdown." -> 5, "picker." -> 4, "call." -> 26,
     "push." -> 2, "image." -> 1, "media." -> 3, "language." -> 24, "system." -> 6)
 
   /** The names of a message's arguments: `{n}`, `{n, plural, …}`, not a plural's own branches. */
@@ -56,10 +56,11 @@ class WordsSpec extends FxSpec {
     TableWords.revertRows(3), TableWords.rowActions, TableWords.column, TableWords.value,
     RichList.moreLabel, RichList.unreadLabel, ColorPicker.hueLabel, ColorPicker.saturationLabel,
     ColorPicker.valueLabel, ColorPicker.alphaLabel, ColorPicker.hexLabel, ColorPicker.recentLabel,
-    Words("map.zoomIn"), Words("map.zoomOut"), Words("graph.graph"), Words("markdown.copy"), Words("markdown.done"),
-    Words("markdown.notDone"), PickerWords.matchCase, PickerWords.regex, PickerWords.wholeWord,
-    PickerWords.fileMask, CallWords.settings, CallWords.systemDefault, CallWords.speakerChoice, CallWords.testSound,
-    CallWords.processing, CallWords.noiseSuppression, CallWords.echoCancellation, CallWords.autoGain,
+    Words("map.zoomIn"), Words("map.zoomOut"), Words("graph.graph"), Words("markdown.copy"), Words("markdown.copyQuote"),
+    Words("markdown.copied"), Words("markdown.done"), Words("markdown.notDone"), PickerWords.matchCase, PickerWords.regex,
+    PickerWords.wholeWord, PickerWords.fileMask, CallWords.settings, CallWords.systemDefault, CallWords.speakerChoice,
+    CallWords.testSound, CallWords.processing, CallWords.noiseSuppression, CallWords.echoCancellation,
+    CallWords.autoGain,
     CallWords.videoQuality, CallWords.qualityAuto, CallWords.audioOnly, CallWords.micLevel, CallWords.preview,
     CallWords.cameraOff, CallWords.screenOf("Ada"), CallWords.device(DeviceKind.Speaker, 2), Words("push.copied")) ++ {
     val c = ComposerWords()

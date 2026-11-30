@@ -7,11 +7,36 @@ import reactify.*
 /** The component that draws each kind of block (`MarkdownView`), and whether one already drawn can take a block's new
   * content in place. */
 private[markdown] object MarkdownBlocks {
-  /** `block` drawn `width` wide; `depth` is how deep in lists it is. */
-  def make(block: MdBlock, ctx: MarkdownContext, width: => Double, depth: Int = 0): Component = {
+  /** `block` drawn `width` wide; `depth` is how deep in lists it is. A block given actions
+    * (`MarkdownView.blockActions`) has them: a code block and a quote in their own corners, any other framed with them
+    * (`BlockFrame`). */
+  def make(block: MdBlock, ctx: MarkdownContext, width: => Double, depth: Int = 0): Component = block match {
+    case MdBlock.CodeBlock(_, _, _) | MdBlock.Quote(_) | MdBlock.Rule | MdBlock.Definitions(_) =>
+      plain(block, ctx, width, depth)
+    case _ =>
+      // one without actions (a plain message's words) is drawn as it is, keeping nothing for them
+      val now = Var(block)
+      val actions = MarkdownBlocks.actions(MarkdownBlock.kindOf(block).get, ctx, () => now.get)
+      if (actions.isEmpty) plain(block, ctx, width, depth)
+      else new BlockFrame(actions, now, w => plain(block, ctx, w(), depth), width, ctx.rightToLeft(List(block)))
+  }
+
+  // `block` drawn as it is, with what it is when copied
+  private def plain(block: MdBlock, ctx: MarkdownContext, width: => Double, depth: Int): Component = {
     val view = drawn(block, ctx, width, depth)
     view.copyAs @= copyAs(block)
     view
+  }
+
+  /** The actions the providers of `ctx` (`MarkdownView.blockActions`) give a block of `kind`, in their order, the block
+    * read through `current` as they run. */
+  def actions(kind: BlockKind, ctx: MarkdownContext, current: () => MdBlock): List[BlockAction] = {
+    val providers = ctx.blockActions()
+    if (providers.isEmpty) Nil
+    else {
+      val b = new MarkdownBlock(kind, ctx.within, current, ctx.breaks)
+      providers.flatMap(p => p(b))
+    }
   }
 
   /** What `block` is when words selected across it are copied (`Component.copyAs`). */
@@ -55,6 +80,7 @@ private[markdown] object MarkdownBlocks {
     * list or a quote by their words, a block that shows nothing as nothing, and anything else (code, a table, a rule)
     * none, as it takes all the width it is given. */
   def natural(view: Component): Option[Double] = view match {
+    case f: BlockFrame => f.natural()
     case p: ParagraphView => p.natural()
     case l: ListView => l.natural()
     case q: QuoteView => q.natural()
@@ -79,6 +105,10 @@ private[markdown] object MarkdownBlocks {
   /** Whether `view`, drawn for `was`, took `now` in place: a paragraph's or a heading's new words, a code block's new
     * code (in the same language), a table's new rows (under the same header, where the table sorts and filters). */
   def update(view: Component, was: MdBlock, now: MdBlock): Boolean = (view, was, now) match {
+    case (f: BlockFrame, _, _) =>
+      val took = update(f.view, was, now)
+      if (took) f.block @= now
+      took
     case (p: ParagraphView, MdBlock.Paragraph(_), MdBlock.Paragraph(content)) =>
       p.inlines @= content
       true

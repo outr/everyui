@@ -58,10 +58,13 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
   val onMention: Var[Option[(String, Component) => Unit]] = own(Var(None))
   private var stream = new MarkdownStream
   // (a link that is the app's to answer, which only a mention is here, never followed as an address)
-  private val context = MarkdownContext(style, href => if (!everyui.component.RichText.acts(href)) onLink(href),
+  private var context = MarkdownContext(style, href => if (!everyui.component.RichText.acts(href)) onLink(href),
     () => base, direction = direction, measures = measures, breaks = breaks, richTables = () => richTables.get,
     tableLook = () => tableLook.get, mentions = () => mentions(), pressesMentions = () => onMention().nonEmpty,
-    onMention = (name, at) => onMention.get.foreach(_(name, at)))
+    onMention = (name, at) => onMention.get.foreach(_(name, at)),
+    blockActions = MarkdownView.everyView)
+  // what gives its blocks their actions, once the app sets it for this view (`blockActions`)
+  private var actionsMade: Option[Var[List[MarkdownBlock => List[BlockAction]]]] = None
   private var drawn: Vector[MdBlock] = Vector.empty
   // its passages, and which are found, once the app gives some (`passages`)
   private var passagesMade: Option[Var[Vector[Passage]]] = None
@@ -119,6 +122,22 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
     children @= kept
     gone.foreach(_.dispose())
     if (passagesMade.nonEmpty) remark()
+  }
+
+  /** What gives each of its blocks the buttons in its corner (`BlockAction`): providers, in order, each handed a block
+    * (`MarkdownBlock`: what it is, what it is in, its Markdown and its words) and giving it none or more actions.
+    * Until it is set, a view has `MarkdownView.blockActions`'s (by default a code block's Copy and a quote's Copy
+    * quote); set, its blocks are drawn again with its own. Made the first time it is asked for, so a view never given
+    * any keeps nothing for them.
+    * {{{
+    *   view.blockActions @= view.blockActions.get.filterNot(_ == BlockAction.copyQuote)    // no Copy quote here
+    * }}} */
+  def blockActions: Var[List[MarkdownBlock => List[BlockAction]]] = actionsMade.getOrElse {
+    val v = own(Var(MarkdownView.blockActions.get))
+    actionsMade = Some(v)
+    context = context.copy(blockActions = () => v.get)
+    v.attach(_ => redraw())
+    v
   }
 
   // ---- passages: nothing kept for them until the app gives some ----
@@ -189,6 +208,12 @@ object MarkdownView {
   val richTables: Var[Boolean] = Var(true)
   /** How a view made from now on draws its tables (its `tableLook`). */
   val tableLook: Var[TableLook] = Var(TableLook())
+  /** What gives the blocks of every view their actions (`BlockAction`), where a view is not given its own
+    * (`blockActions`): by default `BlockAction.defaults`, a code block's Copy and a quote's Copy quote. An app adds its
+    * own, for any kind of block, or takes one away; changed, the blocks drawn from then on follow it. */
+  val blockActions: Var[List[MarkdownBlock => List[BlockAction]]] = Var(BlockAction.defaults)
+  // what a view not given its own reads them through: one for every view, so a view keeps nothing for them
+  private val everyView: () => List[MarkdownBlock => List[BlockAction]] = () => blockActions.get
 
   /** Markdown `text` laid out `width` wide. */
   def apply(text: String, width: Double, style: MarkdownStyle = MarkdownStyle()): MarkdownView = {

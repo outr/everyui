@@ -5,28 +5,46 @@ import everyui.layout.VerticalLayout
 import reactify.*
 
 /** A block quote of a `MarkdownView`: its blocks, quieter, beside a bar in the quote colour, on the side its words
-  * start from. */
+  * start from. Its actions (`MarkdownView.blockActions`: by default Copy quote, where there is a clipboard) sit in its
+  * top corner at the other side (`BlockActionBar`), in room kept for them beside its words, so they never cover them;
+  * it is at least as tall as they are, words shorter
+  * than them centred beside them. */
 class QuoteView(blocks: List[MdBlock], ctx: MarkdownContext, width: => Double, depth: Int) extends Container {
   private val gap = 14.0
-  private val bar = new Container {
+  private val actions: List[BlockAction] = MarkdownBlocks.actions(BlockKind.Quote, ctx, () => MdBlock.Quote(blocks))
+  private val bar: Option[BlockActionBar] =
+    if (actions.isEmpty) None else Some(new BlockActionBar(actions, this, always = false))
+  // the room kept for the actions beside the words
+  private val room: Double = bar.map(b => b.room).getOrElse(0.0)
+  private val line = new Container {
     size.width @= 3.0
     radius @= 1.5
     backgroundColor := MarkdownView.quoteBar()
   }
   private val body = new Container {
-    size.width := QuoteView.this.size.width() - gap
+    size.width := QuoteView.this.size.width() - gap - room
     layout @= Some(VerticalLayout(ctx.style.spacing))
   }
   size.width := width
-  body.children ++= blocks.map(b => MarkdownBlocks.make(b, ctx.copy(quiet = true), body.size.width(), depth))
-  body.position.left := (if (rtl) 0.0 else gap)
-  bar.position.left := (if (rtl) size.width() - bar.size.width() else 0.0)
-  bar.size.height := body.size.height()
-  size.height := body.size.height()
-  children ++= List(bar, body)
+  private val inside = ctx.copy(quiet = true, within = BlockKind.Quote :: ctx.within)
+  body.children ++= blocks.map(b => MarkdownBlocks.make(b, inside, body.size.width(), depth))
+  body.position.left := (if (rtl) room else gap)
+  line.position.left := (if (rtl) size.width() - line.size.width() else 0.0)
+  bar.foreach(b => b.place(if (rtl) BlockActionBar.inset else size.width() - b.across - BlockActionBar.inset, 0.0))
+  size.height := (if (bar.isEmpty) body.size.height() else math.max(body.size.height(), BlockActionBar.size()))
+  // words shorter than the actions (a quote of a line) beside them, as the code block's label is beside its Copy
+  body.position.top := (size.height() - body.size.height()) / 2.0
+  line.size.height := size.height()
+  // its actions before its words, for the keys as for the eye: Tab reaches them first
+  children ++= List(line) ++ actionButtons ++ List(body)
 
-  /** How wide it would be drawn on its own (see `MarkdownView.natural`): its blocks' widest, past the bar. */
-  val natural: Val[Option[Double]] = own(Val(MarkdownBlocks.widest(body.children().map(MarkdownBlocks.natural)).map(_ + gap)))
+  /** How wide it would be drawn on its own (see `MarkdownView.natural`): its blocks' widest, past the bar and the room
+    * kept for its actions. */
+  val natural: Val[Option[Double]] =
+    own(Val(MarkdownBlocks.widest(body.children().map(MarkdownBlocks.natural)).map(_ + gap + room)))
+
+  /** Its actions' buttons, in order (Copy quote by default). */
+  def actionButtons: Vector[BlockActionButton] = bar.map(_.buttons).getOrElse(Vector.empty)
 
   // whether its words read right to left
   private def rtl: Boolean = ctx.rightToLeft(blocks)

@@ -1,10 +1,8 @@
 package everyui.markdown
 
 import everyui.Color
-import everyui.component.{Container, IconButton, NavigationUrl, RichText, ScrollContainer, TextView}
+import everyui.component.{Container, NavigationUrl, RichText, ScrollContainer, TextView}
 import everyui.component.types.{Semantics, TextDirection, WhiteSpace}
-import everyui.font.MaterialIcon
-import everyui.i18n.Words
 import everyui.kit.Highlight
 import everyui.log.{AnsiText, LogTheme}
 import everyui.render.Platform
@@ -14,8 +12,9 @@ import reactify.*
 
 /** A code block of a `MarkdownView`: its lines kept as they are and coloured for its `language` (`Highlight`), on the
   * code wash, scrolled sideways where a line is longer than `width` rather than wrapped (the arrows scroll it once it
-  * has the focus). Over it, the language's name and a button that copies the code, where the platform has a
-  * clipboard. New code for it (`code`, as an answer streams in) is drawn in place.
+  * has the focus). Over it, the language's name and its actions' buttons (`MarkdownView.blockActions`: by default a
+  * Copy, where the platform has a clipboard), always shown. New code for it (`code`, as an answer streams in) is
+  * drawn in place.
   *
   * A terminal's output (`CodeBlockView.terminal`: its escapes, or a language of "ansi" or "terminal") is drawn as a
   * terminal draws it, its SGR colours and attributes in the theme's terminal palette (`AnsiText`, `LogTheme`) over
@@ -26,10 +25,18 @@ class CodeBlockView(val language: String, source: String, ctx: MarkdownContext, 
   val code: Var[String] = own(Var(source))
   private val pad = 12.0
   private val points = ctx.style.codePoints
-  private val header = if (language.nonEmpty || Platform.clipboard()) 30.0 else 0.0
+  // its actions (`MarkdownView.blockActions`: its Copy, where there is a clipboard), always shown in its header
+  private val actions: List[BlockAction] =
+    MarkdownBlocks.actions(BlockKind.Code, ctx, () => MdBlock.CodeBlock(language, code.get))
+  private val bar: Option[BlockActionBar] =
+    if (actions.isEmpty) None else Some(new BlockActionBar(actions, this, always = true))
+  // a line for the language's name and the actions: as tall as a finger's button where there is no fine pointer
+  private val header =
+    if (bar.nonEmpty && !Platform.pointerSupport()) BlockActionBar.size()
+    else if (language.nonEmpty || bar.nonEmpty) 30.0
+    else 0.0
 
   private val name = TextView(language, points * 0.85, Theme.muted())
-  private val copy = new IconButton(MaterialIcon.ContentCopy, Words("markdown.copy"), () => Platform.copyText(copied))
   private val text = new RichText {
     font.family @= "Roboto Mono"
     font.size @= points
@@ -72,10 +79,7 @@ class CodeBlockView(val language: String, source: String, ctx: MarkdownContext, 
   name.visible @= language.nonEmpty
   // what is over the code is not of it
   name.copyAs @= "none"
-  copy.copyAs @= "none"
-  copy.visible @= Platform.clipboard()
-  copy.position.left := size.width() - copy.size.width() - 4.0
-  copy.position.top @= 0.0
+  bar.foreach(b => b.place(size.width() - b.across - BlockActionBar.inset, 0.0))
   text.position.left @= pad
   text.position.top @= (if (header > 0.0) 0.0 else pad)
   end.position.left := text.position.left() + text.size.width()
@@ -88,9 +92,12 @@ class CodeBlockView(val language: String, source: String, ctx: MarkdownContext, 
   size.height := header + scroll.size.height()
   // a terminal's links go where the view's other links go
   text.follow = href => ctx.press(href, this)
-  children ++= List(scroll, name, copy)
+  children ++= List(scroll, name) ++ actionButtons
 
-  /** What its copy button puts on the clipboard: the code, its escapes taken out where it is a terminal's. */
+  /** Its actions' buttons, in order (its Copy by default). */
+  def actionButtons: Vector[BlockActionButton] = bar.map(_.buttons).getOrElse(Vector.empty)
+
+  /** What its Copy puts on the clipboard: the code, its escapes taken out where it is a terminal's. */
   def copied: String = CodeBlockView.plain(language, code())
 
   override def kind: String = "CodeBlockView(" + language + ")"

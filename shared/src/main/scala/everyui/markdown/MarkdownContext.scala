@@ -8,7 +8,8 @@ import everyui.component.types.TextDirection
   * text is a line break (`breaks`), whether a table sorts, filters, copies and exports (`richTables`), and how a table
   * is drawn (`tableLook`), the names a mention of is drawn as one (`mentions`, read where a line's runs are bound, so
   * they follow it), and what a press on one does (`onMention`, with the name and what it was pressed in; a mention is
-  * pressed only where `pressesMentions`). */
+  * pressed only where `pressesMentions`), what gives each block its actions (`blockActions`), and the
+  * blocks those being drawn are inside, nearest first (`within`). */
 private[everyui] case class MarkdownContext(style: MarkdownStyle, onLink: String => Unit, base: () => String,
                                             quiet: Boolean = false,
                                             direction: TextDirection = TextDirection.Inherit,
@@ -18,7 +19,10 @@ private[everyui] case class MarkdownContext(style: MarkdownStyle, onLink: String
                                             tableLook: () => TableLook = () => TableLook(),
                                             mentions: () => Set[String] = () => Set.empty,
                                             pressesMentions: () => Boolean = () => false,
-                                            onMention: (String, everyui.component.Component) => Unit = (_, _) => ()) {
+                                            onMention: (String, everyui.component.Component) => Unit = (_, _) => (),
+                                            blockActions: () => List[MarkdownBlock => List[BlockAction]] =
+                                              () => BlockAction.defaults,
+                                            within: List[BlockKind] = Nil) {
   /** `href` followed from `at`: a mention's link (`Mentions.href`) answered by `onMention`, anything else by
     * `onLink`. */
   def press(href: String, at: everyui.component.Component): Unit = Mentions.pressed(href) match {
