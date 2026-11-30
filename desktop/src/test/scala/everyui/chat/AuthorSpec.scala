@@ -108,15 +108,15 @@ class AuthorSpec extends FxSpec {
       onScreen(t) {
         settle(t)
         rightClick("s1") shouldBe true
-        menuLabels shouldBe List(ChatWords.copyMessage, "", ChatWords.about("Sam"))
+        menuLabels shouldBe List(ChatWords.copy, ChatWords.copyMessage, ChatWords.selectAll, "", ChatWords.about("Sam"))
         fx(Modal.close())
         rightClick("a1") shouldBe true
-        menuLabels shouldBe List(ChatWords.copyMessage)
+        menuLabels shouldBe List(ChatWords.copy, ChatWords.copyMessage, ChatWords.selectAll)
         fx(Modal.close())
         var heard = List.empty[AuthorPressed]
         fx(t.onAuthor @= Some((p: AuthorPressed) => heard = heard :+ p))
         rightClick("a1") shouldBe true
-        menuLabels shouldBe List(ChatWords.copyMessage, "", ChatWords.about("Ada"))
+        menuLabels shouldBe List(ChatWords.copy, ChatWords.copyMessage, ChatWords.selectAll, "", ChatWords.about("Ada"))
         // chosen with the keys: down past the rule to the author's entry, and OK
         fx(Focus.focused().collect { case r: MenuRow => r }.get.parent().get match {
           case c: Container => c.children().collect { case m: MenuRow if m.item.label == ChatWords.about("Ada") => m.item.action() }

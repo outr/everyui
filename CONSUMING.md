@@ -2544,8 +2544,8 @@ puts the transcript's cursor on the message it lands on, without scrolling. With
 the message under the cursor, as it was written, and Ctrl or Cmd+A selects every message's words. The context menu over
 a message (the secondary button, the menu key, a long press, OK held) is the transcript's own: Copy (the selection,
 while there is one), Copy message and Select all (the words of the entries drawn: those in view and a few either side),
-or Copy message alone where nothing is selected with a pointer (the desktop, Android). It is the app's rather than the
-browser's so that every platform can copy a message whole, the desktop included, which selects no text; the browser's
+or Copy message alone where nothing is selected with a pointer (Android, a television). It is the app's rather than the
+browser's so that every platform can copy a message whole, Android included, which selects no text; the browser's
 own still shows over a link, over an entry the menu offers nothing for (a day's separator, a tool call, the app's
 component), and with Shift held. `menu` changes what it offers:
 
@@ -2710,7 +2710,7 @@ Oracle: Hello…, done"). `body` is a short text under the summary, shown withou
 command run): Markdown drawn as the transcript draws a message's words (its `render`), selectable, and cut to
 `transcript.bodyLines` lines (3); one cut short opens (a click, Enter) to be read whole, details or not. Both are
 reactive, like `summary` and `status`, so a body can arrive as the call settles; with neither, the line is as it was.
-Where the platform selects text (the web), what an opened call shows is selectable too, whoever made it
+Where the platform selects text (the web and the desktop), what an opened call shows is selectable too, whoever made it
 (`ChatEntry.textDetails` or the app's own): a drag across its words selects them, on into the messages around it, and
 a copy keeps their structure (`textDetails` copies its headings as paragraphs and its text as code; a Markdown view's
 blocks as they are tagged). A drag that selects some, or a click among them, opens or closes nothing; a click on the
@@ -8926,14 +8926,15 @@ letter jumps to the next row whose label starts with it. Clicks pick a row, Shif
 Where a remote drives the app (`Platform.remoteNavigation`), `selection.multiple` is off: one row is chosen and it follows
 the cursor.
 
-A row whose words are there to be read (a log line, a message) marks them `selectable`: on the web a drag across them
-selects them, across rows, and Ctrl or Cmd+C copies them, while a plain click still picks the row, and a press on them
-starts no drag of the row (`Pointer.onText`). The rows are put in the order they read as such a press goes down, so a
-selection across rows takes in only those between; `list.selectText()` selects the words of every row drawn. What
-answers a click inside (a button, a chip) stays unselectable. Other platforms select no text and ignore it. The
-secondary button chooses the row under it and fires `menu`; the browser's own menu (Copy, Look Up) is kept away only
-when a handler puts a `Menu` (or any dialog) up for it, or consumes the event, so a list with no menu for a row leaves
-the browser's. Shift with the secondary button always gives the browser's, and a link's is always the browser's.
+A row whose words are there to be read (a log line, a message) marks them `selectable`: on the web and the desktop
+(JavaFX and Qt) a drag across them selects them, across rows, and Ctrl or Cmd+C copies them, while a plain click still
+picks the row, and a press on them starts no drag of the row (`Pointer.onText`). The rows are put in the order they read
+as such a press goes down, so a selection across rows takes in only those between; `list.selectText()` selects the words
+of every row drawn. What answers a click inside (a button, a chip) stays unselectable. Android and the televisions
+select no text and ignore it. The secondary button chooses the row under it and fires `menu`; the browser's own menu
+(Copy, Look Up) is kept away only when a handler puts a `Menu` (or any dialog) up for it, or consumes the event, so a
+list with no menu for a row leaves the browser's. Shift with the secondary button always gives the browser's, and a
+link's is always the browser's.
 
 ```scala
 val line = new TextView { selectable @= true }     // or on a container: everything in it

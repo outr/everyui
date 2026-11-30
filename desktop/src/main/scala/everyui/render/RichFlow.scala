@@ -21,6 +21,20 @@ class RichFlow extends TextFlow {
   /** The words of every run. */
   def text: String = runs.map(_.text).mkString
 
+  /** The runs as they are laid out, each with its words as drawn (a picture is one place among them, standing for its
+    * words): what the places among the flow's words (`hitTest`, `rangeShape`) count. */
+  def laid: List[(TextRun, String)] = drawn.map(d => (d._1, d._2))
+
+  /** The words selected with the pointer lit behind their letters, from one place among the laid-out words to another
+    * (`TextSelection`); none where the two are one. */
+  def setLit(from: Int, to: Int): Unit = if (from != litFrom || to != litTo) {
+    litFrom = from
+    litTo = to
+    behind()
+  }
+  private var litFrom = 0
+  private var litTo = 0
+
   def setRuns(value: List[TextRun], followed: String => Unit): Unit = {
     runs = value
     follow = followed
@@ -111,9 +125,16 @@ class RichFlow extends TextFlow {
       getChildren.addAll(made*)
     }
     drawn = now
-    // a highlighted passage's marks behind its runs while any is marked, drawn as the runs are laid out
-    val marked = now.exists(_._1.mark.nonEmpty)
-    if (marked && !marking) {
+    behind()
+    drawnColour = colour
+    drawnItalic = italic
+  }
+
+  // a highlighted passage's marks behind its runs while any is marked, and the words selected with the pointer lit there
+  // while some are (`setLit`), drawn as the runs are laid out
+  private def behind(): Unit = {
+    val wanted = drawn.exists(_._1.mark.nonEmpty) || litTo > litFrom
+    if (wanted && !marking) {
       if (marks == null) {
         marks = new javafx.scene.Group
         marks.setManaged(false)
@@ -121,12 +142,11 @@ class RichFlow extends TextFlow {
       }
       getChildren.add(0, marks)
     }
-    else if (!marked && marking) getChildren.remove(0)
-    if (marked) requestLayout()
-    drawnColour = colour
-    drawnItalic = italic
+    else if (!wanted && marking) getChildren.remove(0)
+    if (wanted) requestLayout()
   }
-  // the marks of a highlighted passage, behind the runs: made the first time a run is marked
+
+  // the marks of a highlighted passage and the words selected, behind the runs: made the first time either is wanted
   private var marks: javafx.scene.Group = null
   private def marking: Boolean = marks != null && !getChildren.isEmpty && (getChildren.get(0) eq marks)
 
@@ -157,6 +177,11 @@ class RichFlow extends TextFlow {
       at += length
     }
     close(at)
+    if (litTo > litFrom) RichFlow.boxes(rangeShape(litFrom, litTo)).foreach { case (x, y, w, h) =>
+      val lit = new javafx.scene.shape.Rectangle(x, y, w, h)
+      lit.setFill(TextSelection.highlight)
+      shapes += lit
+    }
     marks.getChildren.setAll(shapes.result()*)
   }
 

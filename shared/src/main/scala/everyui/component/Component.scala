@@ -497,11 +497,11 @@ class Component(val node: RenderNode) {
     * them (across lines and on into the next such component, as a chat's messages), Ctrl or Command+C copies them, and
     * a press there is not a list's row dragged (`Pointer.onText`). What answers a click inside it (a button, a chip)
     * stays unselectable, and a plain click does what it did. Where the platform lets people select text (the web and the
-    * Qt desktop, `Platform.selectsText`); elsewhere it changes nothing. */
+    * desktop, `Platform.selectsText`); elsewhere it changes nothing. */
   lazy val selectable: Prop[Boolean] = own(new Prop[Boolean](false, s => node.setSelectable(s)))
   /** What this is when words selected across it are copied: an HTML block's tag — "p", "h1" to "h6", "pre",
     * "blockquote", "ul", "ol" ("ol 3" numbered from 3), "li", "hr", "table", "tr", "th" or "td" — or "none" to be left
-    * out (a list's bullet, a code block's Copy button). Where a selection touches such components, the web and the Qt
+    * out (a list's bullet, a code block's Copy button). Where a selection touches such components, the web and the
     * desktop copy it as clean HTML of those blocks, with the bold, slant, code and links of their words and nothing of
     * their look, and as plain prose (`Clipboard.selection`), in place of the page's own styled copy; "" (the default) is
     * a component with nothing to say, whose words go as a paragraph of their own. Elsewhere no text is selected, and it

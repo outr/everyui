@@ -8,9 +8,10 @@ import everyui.{FxSpec, ui}
 import javafx.scene.input.{KeyCode, KeyEvent}
 import reactify.*
 
-/** Copying from a transcript on the desktop, which selects no text: Ctrl+C copies the message under the cursor, a click
-  * puts the cursor on the entry it lands on, and the context menu offers Copy message over a message and nothing (the
-  * platform's own) over a day's separator. What the machine's clipboard held before is put back after. */
+/** Copying from a transcript on the desktop: Ctrl+C with no words selected copies the message under the cursor, a click
+  * puts the cursor on the entry it lands on, and the context menu offers Copy (the words selected), Copy message and
+  * Select all over a message and nothing (the platform's own) over a day's separator. What the machine's clipboard held
+  * before is put back after. */
 class TranscriptCopySpec extends FxSpec {
   private val ada = Participant("u-ada", "Ada")
   private val me = Participant("u-me", "Me")
@@ -78,8 +79,10 @@ class TranscriptCopySpec extends FxSpec {
         answered shouldBe true
         val labels = fx(Focus.focused().collect { case r: MenuRow => r }.toList.flatMap(r =>
           r.parent().toList.flatMap { case c: Container => c.children(); case _ => Nil }.collect { case m: MenuRow => m.item.label }))
-        labels shouldBe List(ChatWords.copyMessage)
-        fx(Focus.focused().collect { case r: MenuRow => r.item.action() })
+        labels shouldBe List(ChatWords.copy, ChatWords.copyMessage, ChatWords.selectAll)
+        fx(Focus.focused().collect { case r: MenuRow => r }.toList.flatMap(r => r.parent().toList.flatMap {
+          case c: Container => c.children(); case _ => Nil }).collect { case m: MenuRow if m.item.label == ChatWords.copyMessage =>
+          m.item.action() })
         fx(Modal.close())
         eventually(copied == "Bold words, as written") shouldBe true
         // over the day's separator, nothing of the app's: the platform's own

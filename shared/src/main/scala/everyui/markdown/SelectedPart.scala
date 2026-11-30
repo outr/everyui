@@ -1,9 +1,10 @@
-package everyui.render
+package everyui.markdown
 
-/** A part of the outline of the words selected with the pointer, as the Qt layer gives it (EUI_WORDS_COPY): a node,
-  * with what it is when copied (`tag`, `Component.copyAs`), whether it holds any of the selection (`taken`; one that
-  * does not is there only to number a list from its first item selected) and its `parts`; or a `piece` of words
-  * selected, with the marks of the run they are in (b bold, i slanted, s struck, c code) and its link. */
+/** A part of the outline of the words selected with the pointer, as a backend that selects words itself gives it to be
+  * copied (`SelectionCopy`: the Qt layer's EUI_WORDS_COPY, JavaFX's TextSelection): a node, with what it is when copied
+  * (`tag`, `Component.copyAs`), whether it holds any of the selection (`taken`; one that does not is there only to number
+  * a list from its first item selected) and its `parts`; or a `piece` of words selected, with the marks of the run they
+  * are in (b bold, i slanted, s struck, c code) and its link. */
 final case class SelectedPart(piece: Boolean, tag: String, taken: Boolean, parts: List[SelectedPart], words: String,
                               marks: String, href: String)
 

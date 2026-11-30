@@ -56,6 +56,7 @@ class RenderNode(val fx: Node) {
     case t: Text =>
       RtlText.lay(t, text)
       if (textDirection == "auto") applyAlign()
+      TextSelection.touched(t)
     case _ => ()
   }
 
@@ -405,6 +406,7 @@ class RenderNode(val fx: Node) {
       case f: RichFlow =>
         f.setRuns(runs, follow)
         if (textDirection == "auto") applyAlign()
+        TextSelection.touched(f)
       case _ => setPlainRuns(runs)
     }
   }
@@ -459,6 +461,8 @@ class RenderNode(val fx: Node) {
     fx.setPickOnBounds(true)   // a transparent Pane is not hit-tested unless told to be
     // a click made of a press on one thing and a release on another is not one (PressOwner)
     if (kind == PointerKind.Click) PressOwner.mark(fx)
+    // and it is what a press on words inside it meets, which keep their selection (`TextSelection`)
+    if (kind == PointerKind.Click) fx.getProperties.put(TextSelection.clickKey, java.lang.Boolean.TRUE)
     // a click is the primary button's, as a browser's is: the others have their own uses (a menu, a tab closed)
     fx.addEventHandler(kinds(kind), (e: MouseEvent) => if (kind != PointerKind.Click ||
       (e.getButton == MouseButton.PRIMARY && !PressOwner.splits(e))) {
@@ -650,21 +654,30 @@ class RenderNode(val fx: Node) {
   def setTouchScrolls(on: Boolean): Unit = ()
   /** Only a page is read for how far a list has scrolled: nothing to do here. */
   def setScrolled(at: Double, furthest: Double): Unit = ()
-  /** Its words selectable: no text is selected with a pointer here (`Platform.selectsText`). */
-  def setSelectable(on: Boolean): Unit = ()
-  def selectText(): Unit = ()
-  def holdsSelection(): Boolean = false
-  /** What it is when selected words are copied (`Component.copyAs`): no text is selected here, so nothing to do. */
-  def setCopyAs(tag: String): Unit = ()
+  /** Its words, and those under it, selected by a drag (a double click's word, a third click's words, Shift and a click
+    * carrying it on) and copied by Ctrl+C, under the I-beam; what answers a click in it keeps its words its own
+    * (`TextSelection`, which tells a press on them to `Pointer.pressedText`, so that a list's row is not dragged from
+    * there). */
+  def setSelectable(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setSelectable(on)) else TextSelection.setSelectable(fx, on)
+  /** Every word in it selected, as the browser's Select All selects a page's. */
+  def selectText(): Unit = if (Hop.needed(this)) Hop(() => selectText()) else TextSelection.selectAll(fx)
+  /** Whether words are selected and the selection reaches into it. */
+  def holdsSelection(): Boolean = TextSelection.holds(fx)
+  /** What it is when selected words are copied (`Component.copyAs`), which `TextSelection` reads as a copy is made. */
+  def setCopyAs(tag: String): Unit = if (Hop.needed(this)) Hop(() => setCopyAs(tag)) else TextSelection.setCopyAs(fx, tag)
   /** The pointer's shape over it, by its CSS name ("col-resize", "row-resize", "pointer", "text"); "" for the default. */
-  def setCursor(name: String): Unit = if (Hop.needed(this)) Hop(() => setCursor(name)) else fx.setCursor(name match {
-    case "col-resize" | "ew-resize" => javafx.scene.Cursor.H_RESIZE
-    case "row-resize" | "ns-resize" => javafx.scene.Cursor.V_RESIZE
-    case "pointer" => javafx.scene.Cursor.HAND
-    case "text" => javafx.scene.Cursor.TEXT
-    case "move" => javafx.scene.Cursor.MOVE
-    case _ => null
-  })
+  def setCursor(name: String): Unit = if (Hop.needed(this)) Hop(() => setCursor(name)) else {
+    // the app's own shape, which the I-beam over words that can be selected does not take back
+    if (fx.hasProperties) fx.getProperties.remove(TextSelection.beamKey)
+    fx.setCursor(name match {
+      case "col-resize" | "ew-resize" => javafx.scene.Cursor.H_RESIZE
+      case "row-resize" | "ns-resize" => javafx.scene.Cursor.V_RESIZE
+      case "pointer" => javafx.scene.Cursor.HAND
+      case "text" => javafx.scene.Cursor.TEXT
+      case "move" => javafx.scene.Cursor.MOVE
+      case _ => null
+    })
+  }
 
   def setPositionType(name: String): Unit = ()
 
@@ -1664,6 +1677,8 @@ object Nodes {
     val f = if (secure) new PastingPasswordField() else new PastingTextField()
     f.setStyle(RenderNode.fieldStyle("#1c1b1f"))
     f.setFocusTraversable(false)
+    // words chosen in it take the selection made with the pointer, as a browser's do
+    TextSelection.chosenIn(f)
     val node = new RenderNode(f)
     Host.aligned.add(node)
     node.applyAlign()
@@ -1680,6 +1695,7 @@ object Nodes {
   def textArea(): RenderNode = {
     val a = new PastingTextArea()
     a.setWrapText(true)
+    TextSelection.chosenIn(a)
     a.setStyle(RenderNode.fieldStyle("#1c1b1f"))
     a.getStylesheets.add(RenderNode.areaSheet)
     // its scroll bar only once the words run well past the box, never a sliver of thumb for a line not yet grown into
@@ -1865,11 +1881,14 @@ object Platform {
   /** Whether copyText reaches a clipboard: it does, unless `--clipboard=false` on the launch tries a platform without one
     * (a Roku, an Apple TV). */
   def clipboard(): Boolean = !Host.args.get("clipboard").contains("false")
-  /** Whether people select text with a pointer (`Component.selectable`): not here. */
-  def selectsText(): Boolean = false
-  def selectedText(): String = ""
-  /** The words selected, as HTML and as text (`Clipboard.selection`): none here. */
-  def selectedRich(): Option[(String, String)] = None
+  /** Whether people select text with the pointer (`Component.selectable`, `TextSelection`): as on the web, but for a
+    * television's behaviour (`--remote=true`). */
+  def selectsText(): Boolean = !remoteNavigation()
+  /** The words selected with the pointer, or "". */
+  def selectedText(): String = if (selectsText()) TextSelection.text() else ""
+  /** The words selected as clean HTML and plain prose, where they lie in views that say how they copy
+    * (`Component.copyAs`, `TextSelection`). */
+  def selectedRich(): Option[(String, String)] = if (selectsText()) TextSelection.selection() else None
   def copyText(text: String): Unit = if (Hop.offThread) Hop(() => copyText(text)) else {
     val content = new ClipboardContent()
     content.putString(text)
@@ -1967,7 +1986,8 @@ object Platform {
   private[everyui] def untaken(key: String): Boolean = key match {
     case "BrowserBack" => Host.paths.takesBack && historyBack()
     case "BrowserForward" => Host.paths.takesForward && historyForward()
-    case _ => false
+    // Ctrl+C that nothing took: the words selected with the pointer copied, as a browser copies a page's
+    case _ => TextSelection.copyKey(key)
   }
 
   /** A value kept for this window alone, as long as it is open: each window is a process of its own

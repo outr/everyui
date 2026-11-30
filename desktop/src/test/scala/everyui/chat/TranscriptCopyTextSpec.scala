@@ -52,8 +52,9 @@ class TranscriptCopyTextSpec extends FxSpec {
 
   private def menuCopy(t: Transcript, m: ChatEntry.Message): () => Unit = fx {
     val items = t.menu()(m)
-    items.map(_.label) shouldBe List(ChatWords.copyMessage)
-    items.head.action
+    // (Copy, the words selected, and Select all beside it: the desktop selects words)
+    items.map(_.label) shouldBe List(ChatWords.copy, ChatWords.copyMessage, ChatWords.selectAll)
+    items.find(_.label == ChatWords.copyMessage).get.action
   }
 
   private def ctrlC(): Unit = fx {
