@@ -10,8 +10,8 @@ import org.scalatest.wordspec.AnyWordSpec
   * rounded disc. Read from the layer's own count (`eui_audit_report`), not the clock: every motion steps on one clock at
   * 30 a second, the window repaints no more than each glyph's own square, and what the rounded boxes draw again offscreen
   * is that square too, not the whole panel (which, drawn again each step at the screen's rate through its effect, cost
-  * Voidcraft a core). What each step leaves on the screen is what a whole repaint draws, at the app's own size and 1.75
-  * times larger. A large motion, or one moving across, steps at 60. */
+  * Voidcraft a core). What each step leaves on the screen is what a whole repaint draws, at the app's own size and 1.25,
+  * 1.75 and 2 times larger. A large motion, or one moving across, steps at 60. */
 class QtSpinSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with OnQtThread {
   QtLayerSpec.started
 
@@ -125,7 +125,7 @@ class QtSpinSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
     }
 
     "leave on the screen what a whole repaint draws, at the app's size and larger" in {
-      for (zoom <- List(1.0, 1.75)) {
+      for (zoom <- List(1.0, 1.25, 1.75, 2.0)) {
         Platform.setUiScale(zoom)
         for (at <- List(130.0, 170.0, 230.0)) {
           Abi.eui_test_pump(at)

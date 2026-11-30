@@ -19,6 +19,11 @@ class QtTextCentreSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
   private val fonts = List(9.0, 10.0, 11.0, 12.0)
+  // where the pills' tops are: their words' line 4 below, at 32, on a whole pixel of the screen's at every zoom here and
+  // every QT_SCALE_FACTOR the Qt specs are run at (1, 1.25, 1.75, 2: 32 times each product of two is whole), so the
+  // browser's baseline is a whole number of them (at 20 a 1.25 zoom on a 1.25 screen put the line at 37.5 of them, half a
+  // pixel no row of ink can be on)
+  private val pillTop = 28.0
 
   // the window's pixels, ARGB, and its width
   private def window(): (Array[Int], Int) = {
@@ -58,7 +63,7 @@ class QtTextCentreSpec extends AnyWordSpec with Matchers with OnQtThread {
       label.position.left := (pill.size.width() - label.size.width()) / 2.0
       label.position.top := (tall - label.size.height()) / 2.0
       pill.position.left @= 20.0 + i * 40.0
-      pill.position.top @= 20.0
+      pill.position.top @= pillTop
       page.append(pill.node)
       (size, pill, tall)
     }
@@ -72,13 +77,13 @@ class QtTextCentreSpec extends AnyWordSpec with Matchers with OnQtThread {
       val x0 = math.floor((20.0 + fonts.indexOf(size) * 40.0) * scale).toInt
       val x1 = math.ceil((20.0 + fonts.indexOf(size) * 40.0 + pill.size.width()) * scale).toInt
       // rows whose darkest pixel is more ink than the pill's blue: the digits' (the page round it is white)
-      val inked = (math.floor(20.0 * scale).toInt until math.ceil((20.0 + tall) * scale).toInt).filter { y =>
+      val inked = (math.floor(pillTop * scale).toInt until math.ceil((pillTop + tall) * scale).toInt).filter { y =>
         (x0 until x1).exists { x =>
           val p = pixels(y * width + x)
           ((p >> 16) & 0xff) < 100 && (p & 0xff) < 115
         }
       }
-      val top = 20.0 + (tall - Faces("Open Sans", 600).lineHeight(size)) / 2.0
+      val top = pillTop + (tall - Faces("Open Sans", 600).lineHeight(size)) / 2.0
       (size, inked.lastOption.map(_ + 1.0).getOrElse(-1.0), (top + browserBaseline(size, ratio)) * scale)
     }
     page.dispose()
@@ -87,9 +92,11 @@ class QtTextCentreSpec extends AnyWordSpec with Matchers with OnQtThread {
     found
   }
 
-  // what is drawn off the browser's baseline by half a pixel or more
+  // what is drawn on another row than the browser's: its letters' baseline on the screen's row it falls in, half a pixel
+  // or more down to the next (Skia places a line of letters across at fractions of a pixel, and down at whole ones, its
+  // y rounded half up), which with the app drawn larger than its own size may be half way between two
   private def wrong(zoom: Double): List[String] = drawn(zoom).collect {
-    case (size, at, browser) if math.abs(at - browser) >= 0.5 =>
+    case (size, at, browser) if at != math.floor(browser + 0.5 + 1e-6) =>
       size.toInt.toString + " px at " + zoom + ": baseline at " + at + ", the browser's at " + browser
   }
 

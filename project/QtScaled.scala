@@ -1,0 +1,71 @@
+import sbt.*
+import sbt.testing.{Event, EventHandler, Logger as TestLogger, Status, Task as TestTask, TaskDef, TestSelector}
+
+import scala.scalanative.testinterface.adapter.TestAdapter
+import scala.sys.process.*
+
+/** The Qt specs that read the window's pixels, run on a screen of 1, 1.25, 1.75 and 2 pixels to each of the window's
+  * (QT_SCALE_FACTOR), as a desktop at those scales has it (qt/scaledTest on Scala Native, qtJvm/scaledTest on the JVM):
+  * a picture made at a whole pixel of the window's is between two of the screen's at 1.25 and 1.75, which a run at 1
+  * never sees. Each spec draws with the app at its own size and 1.25, 1.75 and 2 times it as well. */
+object QtScaled {
+  val scales: Seq[String] = Seq("1", "1.25", "1.75", "2")
+  val specs: Seq[String] = Seq("QtLayerSpec", "QtRingSpec", "QtSpinSpec", "QtTextCentreSpec", "QtFontSizeSpec",
+    "QtFontWeightSpec", "QtSelectionSpec", "QtBlockActionsSpec").map("everyui.qt." + _)
+
+  /** The specs in the Scala Native test `binary` (`tests` its suites, as sbt found them) at each scale: what failed,
+    * each with its scale. The plugin's own adapter runs the binary, which takes the environment it is given (a test
+    * run of the plugin's own runs it in sbt's). */
+  def native(binary: File, tests: Seq[TestDefinition], log: String => Unit): Seq[String] = scales.flatMap { scale =>
+    log("QT_SCALE_FACTOR=" + scale)
+    // what the binary says (Qt's warnings among it) to the log
+    val said = scala.scalanative.build.Logger(_ => (), _ => (), log, log, log)
+    val adapter = new TestAdapter(TestAdapter.Config().withBinaryFile(binary)
+      .withEnvVars(Map("QT_SCALE_FACTOR" -> scale)).withLogger(said))
+    try {
+      val framework = adapter.loadFrameworks(List(List("org.scalatest.tools.Framework"))).head
+        .getOrElse(sys.error("QtScaled: no ScalaTest in " + binary))
+      val runner = framework.runner(Array.empty, Array.empty, getClass.getClassLoader)
+      val failed = scala.collection.mutable.Buffer.empty[String]
+      val handler: EventHandler = (e: Event) =>
+        if (e.status == Status.Failure || e.status == Status.Error) failed += scale + ": " + e.fullyQualifiedName +
+          (e.selector match {
+            case t: TestSelector => " " + t.testName
+            case _ => ""
+          })
+      val logger = new TestLogger {
+        def ansiCodesSupported(): Boolean = false
+        def error(msg: String): Unit = log(msg)
+        def warn(msg: String): Unit = log(msg)
+        def info(msg: String): Unit = log(msg)
+        def debug(msg: String): Unit = ()
+        def trace(t: Throwable): Unit = log(t.toString)
+      }
+      def run(tasks: Array[TestTask]): Unit = tasks.foreach(t => run(t.execute(handler, Array(logger))))
+      run(runner.tasks(tests.filter(t => specs.contains(t.name))
+        .map(t => new TaskDef(t.name, t.fingerprint, t.explicitlySpecified, t.selectors)).toArray))
+      runner.done()
+      failed.toSeq
+    } finally adapter.close()
+  }
+
+  /** The specs on the JVM at each scale, a JVM forked from `java` with `options`, on `classpath`, in `dir`, with `env`
+    * as the specs' own runs have it: what failed, each with its scale (ScalaTest's own runner, its summary read). */
+  def jvm(java: File, options: Seq[String], classpath: Seq[File], dir: File, env: Map[String, String],
+          log: String => Unit): Seq[String] = scales.flatMap { scale =>
+    log("QT_SCALE_FACTOR=" + scale)
+    val lines = scala.collection.mutable.Buffer.empty[String]
+    val command = Seq(java.getAbsolutePath) ++ options ++ Seq("-cp", classpath.map(_.getAbsolutePath).mkString(":"),
+      "org.scalatest.tools.Runner", "-oW") ++ specs.flatMap(s => Seq("-s", s))
+    val code = Process(command, dir, (env + ("QT_SCALE_FACTOR" -> scale)).toSeq*).!(ProcessLogger({ l =>
+      lines += l
+      log(l)
+    }, { l =>
+      lines += l
+      log(l)
+    }))
+    val failed = lines.filter(_.contains("*** FAILED ***")).map(l => scale + ": " + l.trim).toSeq
+    val passed = lines.exists(_.contains("All tests passed."))
+    if (code != 0 || !passed) failed ++ (if (failed.isEmpty) Seq(scale + ": exit " + code) else Nil) else failed
+  }
+}

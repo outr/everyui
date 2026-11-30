@@ -199,33 +199,46 @@ class QtSelectionSpec extends AnyWordSpec with Matchers with OnQtThread {
       field.focusInput(false)
     }
 
-    "be lit behind their letters while they are selected" in page(lines) { case (_, first, _, _) =>
-      def lit(): Int = {
-        val file = java.io.File.createTempFile("everyui-lit", ".png")
-        try {
-          Abi.eui_screenshot(file.getAbsolutePath)
-          val size = new Array[Int](2)
-          val px = Abi.eui_decode(java.nio.file.Files.readAllBytes(file.toPath), size)
-          // the pixels over the first line's box that are neither white nor grey: lit, in the app's pixels (the screen's
-          // are `s` to each of the window's 800 across: QT_SCALE_FACTOR)
-          val s = size(0) / 800.0
-          def at(v: Double): Int = math.floor(v * s).toInt
-          val box = (at(20.0) until at(20.0 + first.size.width()))
-            .flatMap(x => (at(20.0) until at(44.0)).map(y => px(y * size(0) + x)))
-          (box.count { c =>
-            val (r, g, b) = ((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff)
-            b > r + 30
-          } / (s * s)).round.toInt
-        } finally file.delete()
-      }
-      lit() shouldBe 0
-      drag(21.0, 30.0, 615.0, 30.0)
-      Abi.eui_test_pump(30.0)
-      lit() should be > (first.size.width().toInt * 10)
-      click(700.0, 400.0)
-      Abi.eui_test_pump(30.0)
-      lit() shouldBe 0
+    // with the app drawn larger too: its words laid out larger than they are drawn (Qt's layer, fineOf), each pointer's
+    // place found among them and each lit as drawn
+    for (zoom <- List(1.0, 1.25, 1.75, 2.0)) "be lit behind their letters while they are selected, the app drawn " + zoom + " times its size" in {
+      Platform.setUiScale(zoom)
+      try page(lines) { case (_, first, _, _) => litAt(zoom, first) }
+      finally Platform.setUiScale(1.0)
     }
+  }
+
+  private def litAt(zoom: Double, first: TextView): Unit = {
+    def lit(): Int = {
+      val file = java.io.File.createTempFile("everyui-lit", ".png")
+      try {
+        Abi.eui_screenshot(file.getAbsolutePath)
+        val size = new Array[Int](2)
+        val px = Abi.eui_decode(java.nio.file.Files.readAllBytes(file.toPath), size)
+        // the pixels over the first line's box that are neither white nor grey: lit, in the app's pixels (the screen's
+        // are `s` to each of the app's: the window's 800 across, QT_SCALE_FACTOR, and the app's zoom)
+        val s = size(0) / 800.0 * zoom
+        def at(v: Double): Int = math.floor(v * s).toInt
+        val box = (at(20.0) until at(20.0 + first.size.width()))
+          .flatMap(x => (at(20.0) until at(44.0)).map(y => px(y * size(0) + x)))
+        (box.count { c =>
+          val (r, g, b) = ((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff)
+          b > r + 30
+        } / (s * s)).round.toInt
+      } finally file.delete()
+    }
+    lit() shouldBe 0
+    drag(21.0 * zoom, 30.0 * zoom, math.min(615.0 * zoom, 790.0), 30.0 * zoom)
+    Abi.eui_test_pump(30.0)
+    Platform.selectedText() shouldBe "Hello world"
+    lit() should be > (first.size.width().toInt * 10)
+    // a word chosen by a double click on its letters
+    doubleClick((20.0 + first.size.width() * 0.8) * zoom, 30.0 * zoom)
+    Abi.eui_test_pump(30.0)
+    Platform.selectedText() shouldBe "world"
+    click(700.0, 400.0)
+    Abi.eui_test_pump(30.0)
+    lit() shouldBe 0
   }
 
   "Markdown's words" should {

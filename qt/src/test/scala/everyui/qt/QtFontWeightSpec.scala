@@ -3,7 +3,7 @@ package everyui.qt
 import everyui.Color
 import everyui.component.TextView
 import everyui.component.types.FontWeight
-import everyui.render.Nodes
+import everyui.render.{Nodes, Platform}
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 import reactify.*
@@ -47,37 +47,44 @@ class QtFontWeightSpec extends AnyWordSpec with Matchers with OnQtThread {
       // its own SemiBold where it has one; else the next heavier, its Bold where it has one (as here, Noto Sans)
       drawn should be >= 600
       if (drawn != 600) drawn shouldBe Abi.eui_test_font_weight("", 700, 0)
-      // and so drawn, the same pixels as a bold 700's
-      Abi.eui_window(400, 200, 1)
-      val page = Nodes.container()
-      page.setWidth(400.0)
-      page.setHeight(200.0)
-      page.setBackgroundColor("#ffffff")
-      val counts = List(FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).zipWithIndex.map { (w, i) =>
-        val count = TextView("3", 20.0, Color.Black)
-        count.font.weight @= w
-        count.position.left @= 20.0 + i * 60.0
-        count.position.top @= 20.0
-        page.append(count.node)
-        count
-      }
-      QtLayerSpec.rootNode.append(page)
-      Abi.eui_test_pump(50.0)
-      val (pixels, width) = window()
-      val scale = width / 400.0
-      def crop(i: Int): Vector[Int] = (for {
-        y <- (20.0 * scale).toInt until (60.0 * scale).toInt
-        x <- ((20.0 + i * 60.0) * scale).toInt until ((70.0 + i * 60.0) * scale).toInt
-      } yield pixels(y * width + x) & 0xffffff).toVector
-      // the ink of each: dark pixels
-      def ink(i: Int): Int = crop(i).count(p => (p & 0xff) < 128)
-      page.dispose()
-      counts.foreach(_.dispose())
-      Abi.eui_window(800, 600, 1)
-      if (drawn != 600) {
-        withClue("SemiBold drawn as Bold: ") { crop(1) shouldBe crop(2) }
-        withClue("heavier than Medium: ") { ink(1) should be > ink(0) }
-      }
+      // and so drawn, the same pixels as a bold 700's, with the app drawn larger too
+      for (zoom <- List(1.0, 1.25, 1.75, 2.0)) withClue("the app drawn " + zoom + " times its size: ") { semibold(drawn, zoom) }
+    }
+  }
+
+  private def semibold(drawn: Int, zoom: Double): Unit = {
+    Abi.eui_window(400, 200, 1)
+    Platform.setUiScale(zoom)
+    val page = Nodes.container()
+    page.setWidth(400.0)
+    page.setHeight(200.0)
+    page.setBackgroundColor("#ffffff")
+    val counts = List(FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).zipWithIndex.map { (w, i) =>
+      val count = TextView("3", 20.0, Color.Black)
+      count.font.weight @= w
+      // 64 apart: the same fraction of the screen's pixel at every zoom and QT_SCALE_FACTOR, so the same pixels
+      count.position.left @= 20.0 + i * 64.0
+      count.position.top @= 20.0
+      page.append(count.node)
+      count
+    }
+    QtLayerSpec.rootNode.append(page)
+    Abi.eui_test_pump(50.0)
+    val (pixels, width) = window()
+    val scale = zoom * width / 400.0
+    def crop(i: Int): Vector[Int] = (for {
+      y <- (20.0 * scale).toInt until (60.0 * scale).toInt
+      x <- ((20.0 + i * 64.0) * scale).toInt until ((70.0 + i * 64.0) * scale).toInt
+    } yield pixels(y * width + x) & 0xffffff).toVector
+    // the ink of each: dark pixels
+    def ink(i: Int): Int = crop(i).count(p => (p & 0xff) < 128)
+    page.dispose()
+    counts.foreach(_.dispose())
+    Platform.setUiScale(1.0)
+    Abi.eui_window(800, 600, 1)
+    if (drawn != 600) {
+      withClue("SemiBold drawn as Bold: ") { crop(1) shouldBe crop(2) }
+      withClue("heavier than Medium: ") { ink(1) should be > ink(0) }
     }
   }
 }

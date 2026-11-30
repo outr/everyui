@@ -1870,7 +1870,14 @@ face of is drawn in the face a browser chooses (`cssWeight`, CSS's font matching
 QFontDatabase): Qt took the nearest, so the system's Noto Sans at a semibold 600, with Medium and Bold and no
 SemiBold, was drawn Medium where Chrome draws Bold, a badge's count thinner than the web's (QtFontWeightSpec;
 `QFontInfo::weight` says the weight asked for, so the face's own is read from its style). JavaFX's FontWeights takes
-the same rule (`FontMatch`), where it drew every weight under 600 regular. A
+the same rule (`FontMatch`), where it drew every weight under 600 regular. Words are laid out eight times their size (16
+where that makes a size whole) and drawn that much smaller (`fineOf`): Qt takes a size in points to the whole pixels
+nearest it and has no fractional size of its own, so a 10 px label with the app drawn 1.25 times larger was 13 px, 4 %
+wider than the web's, and a 10.5 px one 11 px at the app's own size; and a face's letters at a small whole size are not
+as wide as its outlines say (Open Sans at 11 px 0.7 % wider, where a browser lays them out by their outlines). Laid out
+larger, a size is the one asked for to an eighth of a pixel and its widths the outlines', measured, drawn, selected and
+found under the pointer alike (QtFontSizeSpec). A field's and a box of lines' words are Qt's own widgets', drawn at the
+whole pixel nearest their size. A
 line that does not wrap is the face's line tall, Open Sans's where no family is named, and words that wrap measure in
 whole pixels, as JavaFX's do. A box that does not clip grows its
 widget to hold what of its children spills out of it (a QWidget cuts its children to itself), and the pointer goes
@@ -2056,9 +2063,21 @@ QtSpinSpec is that window in the layer: nine glyphs turning, three in rows of a 
 They step on one clock 30 times a second (562 steps a second on 62.5 ticks with the fixes taken out); the window paints
 and the effects draw again offscreen less than a 24 px square per glyph per step (11 million pixels a second offscreen
 with them taken out, against a budget of 324,000); what the screen shows after each step is what a whole repaint draws,
-pixel for pixel, at the app's size and 1.75 times it; and a 48 px node turning, or a small one moving across, steps at
-60. Frame sequences of the demo before and after (spinners and rings, at 1.0 and 1.75) show the same marks turning,
-the discs' and rows' corners whole.
+pixel for pixel, at the app's size and 1.25, 1.75 and 2 times it; and a 48 px node turning, or a small one moving
+across, steps at 60. Frame sequences of the demo before and after (spinners and rings, at 1.0 and 1.75) show the same
+marks turning, the discs' and rows' corners whole.
+
+An effect's picture starts on a pixel of the screen's (`onGrid`). The window's pixels are whole, a widget stands on one,
+and on a screen of 1.25 or 1.75 pixels to each of them (QT_SCALE_FACTOR, as a desktop scaled to 175 % has it) most of
+them are between two of the screen's: a widget at 98 is at 122.5. A picture made from a part's own corner, as
+`QGraphicsEffect::sourcePixmap` and the parts above made it, held its pixels half a pixel off the screen's and was drawn
+back between them: smoothed where it is turned, so what each step left of a glyph turning in the panel was softer and
+about a pixel off what a whole repaint draws (237 to 369 pixels apart in QtSpinSpec), and put on the nearest pixel
+where it is not, so a ring on a disc that cuts it had its lit wedge a screen pixel clockwise at 1.25 (QtRingSpec's
+hung case, 0.05 lit reading purple). The picture now starts at a pixel of the widget's at or before the part that is on
+one of the screen's too (every fourth at 1.25 and 1.75), and is drawn there; a fade across is laid from the widget's
+own corner in it. `qt/scaledTest` and `qtJvm/scaledTest` run the specs that read pixels at QT_SCALE_FACTOR 1, 1.25,
+1.75 and 2 (QtScaled), each of them drawing with the app at 1, 1.25, 1.75 and 2 times its size.
 
 **JavaFX** had the same kind of waste, less of it: a node turning was drawn turned each pulse (words turned are laid out
 again at each angle, a font strike for each: `FTFontFile.createStrike` in its samples), and a small motion changed the

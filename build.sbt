@@ -607,6 +607,7 @@ lazy val desktop = (project in file("desktop"))
 //   sbt "qt/run --demo=widgets"         the example app, under xvfb-run or with QT_QPA_PLATFORM=offscreen here
 //   sbt qt/test                         the backend's specs, on Scala Native
 //   sbt qt/qtSmoke                      the example's demos walked headless, screenshots in qt/out-smoke
+//   sbt qt/scaledTest                   the specs that read pixels on a screen of 1, 1.25, 1.75 and 2 to the window's
 /** The libraries' releases with Scala Native artifacts (spice-client-curl; fabric-io), the same as every other module's
   * (spice from 1.10.16 names the curl driver's thread spice-curl for the system and hands what it learns to rapid's
   * pool; rapid from 2.9.12 holds no thread for a started fiber while it waits, and runs them on threads named
@@ -615,6 +616,7 @@ lazy val qtSpiceVersion = spiceVersion
 lazy val qtRapidVersion = rapidVersion
 lazy val qtFabricVersion = "1.30.6"
 @transient val qtSmoke = taskKey[Unit]("Link the Qt backend's example and walk its demos headless, a screenshot of each in qt/out-smoke")
+@transient val scaledTest = taskKey[Unit]("The Qt specs that read the window's pixels at QT_SCALE_FACTOR 1, 1.25, 1.75 and 2 (QtScaled)")
 
 /** The Qt backend's sources, for a project over it: the example (`qt`, whose own they are), or an app of this build's
   * (the Monaco and terminal galleries), which enables sbt-everyui's EveryUIQtPlugin as an app does: that compiles and
@@ -742,6 +744,12 @@ lazy val qt = (project in file("qt"))
       val failed = QtSmoke.walk(Seq(binary.getAbsolutePath), (ThisBuild / baseDirectory).value,
         baseDirectory.value / "out-smoke", log.info(_))
       if (failed.nonEmpty) sys.error("the Qt smoke walk failed: " + failed.mkString(", "))
+    },
+    // the specs that read the window's pixels at each QT_SCALE_FACTOR, the test binary run with it (QtScaled)
+    scaledTest := {
+      val binary = fileConverter.value.toPath((Test / nativeLink).value).toFile
+      val failed = QtScaled.native(binary, (Test / definedTests).value, streams.value.log.info(_))
+      if (failed.nonEmpty) sys.error("the Qt specs failed at a scale: " + failed.mkString(", "))
     },
   )
   .settings(qtNative(web = false, media = true, own = true))
@@ -1588,6 +1596,7 @@ lazy val qtHeaders = Def.task {
 //   sbt qtJvm/run                       the example on the JVM (under xvfb-run, or with QT_QPA_PLATFORM=offscreen)
 //   sbt qtJvm/test                      the backend's specs on the JVM (QtLayerSpec, PortalSpec, on buses of their own)
 //   sbt qtJvm/qtSmoke                   the demos walked headless on the JVM, screenshots in qt/jvm/out-smoke
+//   sbt qtJvm/scaledTest                the specs that read pixels on a screen of 1, 1.25, 1.75 and 2 to the window's
 //   sbt qtJvm/qtJvmClasspath            the example's class path, for the checks (qt/check) and a native image
 //   sbt qtJvmNatives/qtJvmLibraries     the libraries, built in the container, in target/qt-jvm-natives
 @transient val qtJvmLibraries = taskKey[File]("Build the Qt layer's shared libraries against Qt 6.4 in a podman container of Ubuntu 24.04 (QtFloor): the directory they are in")
@@ -1710,6 +1719,15 @@ lazy val qtJvm = (project in file("qt/jvm"))
       val log = streams.value.log
       val failed = QtSmoke.walk(command, (ThisBuild / baseDirectory).value, baseDirectory.value / "out-smoke", log.info(_))
       if (failed.nonEmpty) sys.error("the Qt smoke walk on the JVM failed: " + failed.mkString(", "))
+    },
+    // the specs that read the window's pixels at each QT_SCALE_FACTOR, in a JVM forked as the specs' own (QtScaled)
+    scaledTest := {
+      val conv = fileConverter.value
+      val cp = (Test / fullClasspath).value.map(e => conv.toPath(e.data).toFile)
+      val java = javaHome.value.map(_ / "bin" / "java").getOrElse(file(sys.props("java.home")) / "bin" / "java")
+      val failed = QtScaled.jvm(java, (Test / javaOptions).value, cp, (Test / baseDirectory).value, (Test / envVars).value,
+        streams.value.log.info(_))
+      if (failed.nonEmpty) sys.error("the Qt specs on the JVM failed at a scale: " + failed.mkString(", "))
     },
     // a native image of the example (GraalVM 25.3 or later, GRAALVM_HOME), the libraries in it as everyui-qt-jvm-natives
     // carries them, and the demos walked on it

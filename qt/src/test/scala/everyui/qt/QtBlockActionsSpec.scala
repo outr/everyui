@@ -1,7 +1,7 @@
 package everyui.qt
 
 import everyui.markdown.{BlockActionButton, MarkdownView, QuoteView}
-import everyui.render.{ClipboardAccess, Nodes, RenderNode}
+import everyui.render.{ClipboardAccess, Nodes, Platform, RenderNode}
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 import reactify.*
@@ -29,20 +29,26 @@ class QtBlockActionsSpec extends AnyWordSpec with Matchers with OnQtThread {
     } finally file.delete()
   }
 
-  // the pixels in `b`'s box that are not the white page
-  private def drawn(b: BlockActionButton): Int = {
+  // the pixels in `b`'s box that are not the white page, in the app's pixels (the screen's are `s` to each of them: the
+  // window's 1300 across, QT_SCALE_FACTOR, and the app's zoom)
+  private def drawn(b: BlockActionButton, zoom: Double): Int = {
     val (px, w) = shot()
-    val x0 = b.absoluteLeft.toInt
-    val y0 = b.absoluteTop.toInt
-    (x0 until x0 + b.size.width().toInt).flatMap(x => (y0 until y0 + b.size.height().toInt).map(y => px(y * w + x)))
-      .count(c => (c & 0xffffff) != 0xffffff)
+    val s = w / 1300.0 * zoom
+    def at(v: Double): Int = math.floor(v * s).toInt
+    val inside = (at(b.absoluteLeft) until at(b.absoluteLeft + b.size.width()))
+      .flatMap(x => (at(b.absoluteTop) until at(b.absoluteTop + b.size.height())).map(y => px(y * w + x)))
+    (inside.count(c => (c & 0xffffff) != 0xffffff) / (s * s)).round.toInt
   }
 
   "A Markdown quote" should {
-    "show its Copy quote as the pointer comes onto it, clear of its words, and copy them as plain prose" in {
-      Abi.eui_window(800, 600, 1)
+    // with the app drawn larger too
+    for (zoom <- List(1.0, 1.25, 1.75, 2.0)) "show its Copy quote as the pointer comes onto it, clear of its words, " +
+      "and copy them as plain prose, the app drawn " + zoom + " times its size" in {
+      // wide enough for the quote drawn twice its size
+      Abi.eui_window(1300, 600, 1)
+      Platform.setUiScale(zoom)
       val p = Nodes.container()
-      p.setWidth(800.0)
+      p.setWidth(1300.0)
       p.setHeight(600.0)
       p.setBackgroundColor("#ffffff")
       val md = new MarkdownView("> One **quoted** line.\n\nAfter it.")
@@ -64,15 +70,15 @@ class QtBlockActionsSpec extends AnyWordSpec with Matchers with OnQtThread {
         q.size.height() should be >= b.size.height()
         move(700.0, 400.0)
         Abi.eui_test_pump(30.0)
-        drawn(b) shouldBe 0
+        drawn(b, zoom) shouldBe 0
         // the pointer coming onto the quote draws it: Qt's Enter, which the layer's test input does not make (it hands
         // the layer a move alone), told as the layer tells it
-        move(q.absoluteLeft + 30.0, q.absoluteTop + 8.0)
+        move((q.absoluteLeft + 30.0) * zoom, (q.absoluteTop + 8.0) * zoom)
         q.event.pointer.heard(q.event.pointer.enter, everyui.event.PointerKind.Enter, q.absoluteLeft + 30.0,
           q.absoluteTop + 8.0)
         Abi.eui_test_pump(30.0)
-        drawn(b) should be > 20
-        click(b.absoluteLeft + b.size.width() / 2.0, b.absoluteTop + b.size.height() / 2.0)
+        drawn(b, zoom) should be > 20
+        click((b.absoluteLeft + b.size.width() / 2.0) * zoom, (b.absoluteTop + b.size.height() / 2.0) * zoom)
         Abi.eui_test_pump(30.0)
         var got = ""
         ClipboardAccess.read(c => got = c.getOrElse(""))
@@ -83,6 +89,8 @@ class QtBlockActionsSpec extends AnyWordSpec with Matchers with OnQtThread {
         move(790.0, 590.0)
         q0.foreach(q => q.event.pointer.heard(q.event.pointer.leave, everyui.event.PointerKind.Leave, 790.0, 590.0))
         p.dispose()
+        Platform.setUiScale(1.0)
+        Abi.eui_window(800, 600, 1)
       }
     }
   }

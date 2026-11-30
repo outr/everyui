@@ -6677,6 +6677,7 @@ sbt qt/nativeLink                    the example app as a native binary
 sbt "qt/run --demo=widgets"          run it (under xvfb-run, or QT_QPA_PLATFORM=offscreen, to keep it off the display)
 sbt qt/test                          the backend's specs, on Scala Native
 sbt qt/qtSmoke                       the demos walked headless, a screenshot of each in qt/out-smoke
+sbt qt/scaledTest                    the specs that read pixels, on a screen of 1, 1.25, 1.75 and 2 pixels to the window's
 sbt qtMediaPublished/publishLocal    everyui-qt-media (qtPublished and qtWebPublished: everyui-qt and everyui-qt-web)
 ```
 
@@ -6820,6 +6821,7 @@ sbt qtJvmNatives/qtJvmLibraries      the libraries, built against Qt 6.4 in a po
 sbt qtJvm/run                        the example on the JVM (under xvfb-run, or QT_QPA_PLATFORM=offscreen)
 sbt qtJvm/test                       the backend's specs on the JVM, offscreen, on D-Bus buses of their own
 sbt qtJvm/qtSmoke                    the twenty demos walked headless on the JVM, screenshots in qt/jvm/out-smoke
+sbt qtJvm/scaledTest                 the specs that read pixels on the JVM, at QT_SCALE_FACTOR 1, 1.25, 1.75 and 2
 sbt qtJvm/qtNativeImageSmoke         a native image of the example (GRAALVM_HOME), and the demos walked on it
 sbt monacoQtJvm/run terminalQtJvm/run    the Monaco gallery and the terminal demo, their guests in Qt WebEngine
 ```

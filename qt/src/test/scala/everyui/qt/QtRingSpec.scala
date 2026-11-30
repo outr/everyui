@@ -12,8 +12,8 @@ import reactify.*
   * clips, faded, and with the app drawn larger. Each is sampled at the middle of its lit part and of its track, along the
   * stroke, and, lit less than half of the way, down the line between its halves below its middle, where only track is:
   * the half still turning into view must show no sliver there, though the halves meet a fraction of a pixel along.
-  * Its points are read in the screen's pixels, so it holds where the screen has more of them than the window
-  * (QT_SCALE_FACTOR 1.25, 1.75 and 2). */
+  * Each case is drawn with the app at its own size and 1.25, 1.75 and 2 times it, and its points are read in the screen's
+  * pixels, so it holds where the screen has more of them than the window (QT_SCALE_FACTOR 1.25, 1.75 and 2). */
 class QtRingSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
@@ -37,11 +37,12 @@ class QtRingSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   // every ring drawn in a box that `hold` makes of its own, the app drawn `zoom` times its size: what is drawn wrong
   private def drawn(hold: (RenderNode, Double) => RenderNode, zoom: Double = 1.0, inset: Double = 4.0): List[String] = {
-    Abi.eui_window(800, 600, 1)
+    // wide enough for the rings drawn twice their size
+    Abi.eui_window(1300, 640, 1)
     Platform.setUiScale(zoom)
     val page = Nodes.container()
-    page.setWidth(800.0)
-    page.setHeight(600.0)
+    page.setWidth(1300.0)
+    page.setHeight(640.0)
     page.setBackgroundColor("#ffffff")
     val diameters = List(11.0, 16.0, 24.0, 48.0)
     val fractions = List(0.05, 0.25, 0.5, 0.9)
@@ -69,7 +70,7 @@ class QtRingSpec extends AnyWordSpec with Matchers with OnQtThread {
     Abi.eui_test_pump(50.0)
     val (pixels, width) = window()
     // the window's pixels to the app's: its zoom, and the screen's own pixels to each of the window's (QT_SCALE_FACTOR)
-    val scale = zoom * width / 800.0
+    val scale = zoom * width / 1300.0
     def pixel(x: Double, y: Double): Int = pixels(math.floor(y * scale).toInt * width + math.floor(x * scale).toInt)
     def at(cx: Double, cy: Double, radius: Double, turn: Double): Int = {
       val a = turn * 2.0 * math.Pi
@@ -94,8 +95,13 @@ class QtRingSpec extends AnyWordSpec with Matchers with OnQtThread {
       r._7.dispose()
     }
     Platform.setUiScale(1.0)
+    Abi.eui_window(800, 600, 1)
     wrong
   }
+
+  // so drawn with the app at its own size and 1.25, 1.75 and 2 times it: what is drawn wrong, and at what size
+  private def everyZoom(hold: (RenderNode, Double) => RenderNode, inset: Double = 4.0): List[String] =
+    List(1.0, 1.25, 1.75, 2.0).flatMap(z => drawn(hold, z, inset).map(w => "at " + z + " times, " + w))
 
   private def plain(ring: RenderNode, d: Double): RenderNode = {
     val box = Nodes.container()
@@ -132,7 +138,7 @@ class QtRingSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   "A ring" should {
     "be lit clockwise from the top as far as its fraction, as a pie and thin, at every size" in {
-      drawn(plain) shouldBe Nil
+      everyZoom(plain) shouldBe Nil
     }
 
     "be drawn so with the app drawn larger, its halves meeting a fraction of a pixel along" in {
@@ -140,7 +146,7 @@ class QtRingSpec extends AnyWordSpec with Matchers with OnQtThread {
     }
 
     "be drawn so on a disc that cuts what it holds to its round box, as a tile's pie is" in {
-      drawn { (ring, d) =>
+      everyZoom { (ring, d) =>
         val disc = Nodes.container()
         disc.setBackgroundColor("#eeeeee")
         disc.setRadius(d / 2.0 + 4.0)
@@ -151,12 +157,12 @@ class QtRingSpec extends AnyWordSpec with Matchers with OnQtThread {
     }
 
     "be drawn so on a disc hung past the corner of a tile that lets it out, as Voidcraft's rail draws a CPU's pie" in {
-      drawn(hung, inset = 2.0) shouldBe Nil
+      everyZoom(hung, inset = 2.0) shouldBe Nil
       drawn(hung, zoom = 1.1, inset = 2.0) shouldBe Nil
     }
 
     "be drawn so in a box seen through, as one fading in is" in {
-      drawn { (ring, _) =>
+      everyZoom { (ring, _) =>
         val box = Nodes.container()
         box.setOpacity(0.99)
         box.append(ring)

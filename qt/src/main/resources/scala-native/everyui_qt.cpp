@@ -286,19 +286,37 @@ int cssWeight(const QString &family, int weight, bool italic) {
   return chosen;
 }
 
-QFont fontFor(const QString &family, int weight, bool italic, double size, double letterSpacing) {
+QFont fontFor(const QString &family, int weight, bool italic, double size, double letterSpacing, double fine = 1) {
   QFont f;
   if (!family.isEmpty()) f.setFamilies({family});
   // the face a browser chooses where the family has none of that weight (cssWeight)
   f.setWeight(QFont::Weight(std::clamp(cssWeight(family, std::clamp(weight, 100, 900), italic), 100, 900)));
   f.setItalic(italic);
-  // pixels as points at the window's logical resolution: a fractional size stays fractional
-  f.setPointSizeF(Z(size > 0 ? size : 14.0) * 72.0 / (window ? window->logicalDpiY() : 96.0));
+  // pixels as points at the window's logical resolution, `fine` times over: Qt draws a size in points at the whole
+  // pixels nearest it (fineOf)
+  f.setPointSizeF(Z(size > 0 ? size : 14.0) * fine * 72.0 / (window ? window->logicalDpiY() : 96.0));
   f.setHintingPreference(QFont::PreferNoHinting);
-  if (letterSpacing != 0) f.setLetterSpacing(QFont::AbsoluteSpacing, Z(letterSpacing));
+  if (letterSpacing != 0) f.setLetterSpacing(QFont::AbsoluteSpacing, Z(letterSpacing) * fine);
   return f;
 }
-QFont fontOf(const Node &n) { return fontFor(n.family, n.weight, n.italic, n.size, n.letterSpacing); }
+QFont fontOf(const Node &n, double fine = 1) { return fontFor(n.family, n.weight, n.italic, n.size, n.letterSpacing, fine); }
+
+// how many times larger than it is drawn a node's words are laid out: 8, or 16 where that makes a size whole. Qt takes
+// a size in points to the whole pixels nearest it (QFontDatabase rounds the pixel size it works out, and has no
+// fractional one of its own), so a 10 px label with the app drawn 1.25 times larger was 13 px, not 12.5, 4 % wider and
+// taller than the web's; and a face's letters at a small whole size are not as wide as its outlines say, Open Sans's at
+// 11 px 0.7 % wider and at 20 px 0.6 %, where a browser lays them out by their outlines. Laid out eight times larger, the
+// size is the one asked for to an eighth of a pixel and the widths the outlines' (to 0.01 px over 20 letters), and the
+// words are drawn that much smaller
+double fineOf(const Node &n) {
+  auto whole = [&](double k) {
+    auto at = [&](double size) { double v = Z(size > 0 ? size : 14.0) * k; return std::abs(v - std::round(v)) < 1e-6; };
+    if (!at(n.size)) return false;
+    for (const Run &r : n.runs) if (r.size > 0 && !at(r.size)) return false;
+    return true;
+  };
+  return whole(8) ? 8.0 : 16.0;
+}
 
 bool rightToLeft(const Node &n) {
   if (n.direction == "rtl") return true;
@@ -321,7 +339,7 @@ QString keepWhole(const QString &s) {
 
 // the runs' words as one paragraph, each run's look a format over its range (an inline picture held as a space as
 // wide as the picture, drawn there by the text's paint)
-void runFormats(const Node &n, QString &text, QList<QTextLayout::FormatRange> &formats) {
+void runFormats(const Node &n, QString &text, QList<QTextLayout::FormatRange> &formats, double fine) {
   text.clear();
   for (const Run &r : n.runs) {
     QTextLayout::FormatRange f;
@@ -330,9 +348,9 @@ void runFormats(const Node &n, QString &text, QList<QTextLayout::FormatRange> &f
     text += words;
     f.length = words.size();
     QFont font = fontFor(r.family.isEmpty() ? n.family : r.family, r.weight > 0 ? r.weight : n.weight,
-                         (r.flags & 1) || n.italic, r.size > 0 ? r.size : n.size, (r.flags & 8) ? r.letterSpacing : n.letterSpacing);
+                         (r.flags & 1) || n.italic, r.size > 0 ? r.size : n.size, (r.flags & 8) ? r.letterSpacing : n.letterSpacing, fine);
     if (!r.image.isEmpty()) {
-      double em = Z(r.size > 0 ? r.size : n.size > 0 ? n.size : 14.0) * 1.25;
+      double em = Z(r.size > 0 ? r.size : n.size > 0 ? n.size : 14.0) * 1.25 * fine;
       font.setLetterSpacing(QFont::AbsoluteSpacing, em - QFontMetricsF(font).horizontalAdvance(QChar(0x2002)));
     }
     QTextCharFormat &c = f.format;
@@ -356,9 +374,9 @@ void runFormats(const Node &n, QString &text, QList<QTextLayout::FormatRange> &f
 // and the line's leading split about them with the part above rounded down; at the app's own size, made larger by its
 // zoom as the web's root is. Face.baseline is the same line unrounded, which Qt drew a pixel off where it fell between two
 // (a count in a small pill below its middle at 2 to the pixel, where the browser had it on it)
-double webBaseline(const Node &n, const QTextLine &line, double lineHeight) {
+double webBaseline(const Node &n, const QTextLine &line, double lineHeight, double fine) {
   double d = window ? window->devicePixelRatioF() : 1.0;
-  double ascent = line.ascent() / zoom * d, descent = line.descent() / zoom * d;
+  double ascent = line.ascent() / fine / zoom * d, descent = line.descent() / fine / zoom * d;
   double a = std::round(ascent), below = std::round(descent);
   if (n.family.isEmpty() && d > 1 && below < descent && a >= 1) {
     a--;
@@ -367,14 +385,15 @@ double webBaseline(const Node &n, const QTextLine &line, double lineHeight) {
   return Z((a + std::floor((lineHeight * d - a - below) / 2)) / d);
 }
 
-// the words laid out at `width` (on their own lines where it is 0 or less); their size, each line placed
-QSizeF layOut(const Node &n, QTextLayout &layout, double width) {
+// the words laid out at `width` (on their own lines where it is 0 or less), `fine` times larger than they are drawn
+// (fineOf): their size as drawn, each line placed in the layout's own units
+QSizeF layOut(const Node &n, QTextLayout &layout, double width, double fine) {
   QString text = keepWhole(n.text);
   QList<QTextLayout::FormatRange> formats;
-  if (!n.runs.empty()) runFormats(n, text, formats);
+  if (!n.runs.empty()) runFormats(n, text, formats, fine);
   text.replace('\n', QChar::LineSeparator);
   layout.setText(text);
-  layout.setFont(fontOf(n));
+  layout.setFont(fontOf(n, fine));
   layout.setFormats(formats);
   QTextOption opt;
   opt.setWrapMode(width > 0 ? QTextOption::WrapAtWordBoundaryOrAnywhere : QTextOption::ManualWrap);
@@ -387,30 +406,30 @@ QSizeF layOut(const Node &n, QTextLayout &layout, double width) {
   for (;;) {
     QTextLine line = layout.createLine();
     if (!line.isValid()) break;
-    line.setLineWidth(width > 0 ? width : 1e6);
+    line.setLineWidth(width > 0 ? width * fine : 1e6);
     double natural = n.runs.empty() ? fm.ascent() + fm.descent() : line.ascent() + line.descent();
-    double lh = n.lineHeight > 0 ? Z(n.lineHeight) : natural;
+    double lh = n.lineHeight > 0 ? Z(n.lineHeight) * fine : natural;
     // the baseline where the program puts it in the line (the face's own, as every backend places a line: Face), rounded
     // as the browser rounds it (webBaseline); else the line's own height centred in it
-    line.setPosition(QPointF(0, n.baseline > 0 ? y + webBaseline(n, line, n.lineHeight) - line.ascent() : y + (lh - natural) / 2));
+    line.setPosition(QPointF(0, n.baseline > 0 ? y + webBaseline(n, line, n.lineHeight, fine) * fine - line.ascent() : y + (lh - natural) / 2));
     y += lh;
     widest = std::max(widest, line.naturalTextWidth());
   }
   layout.endLayout();
-  return QSizeF(widest, y);
+  return QSizeF(widest, y) / fine;
 }
 
 QSizeF measure(Node &n, double width) {
   if (width <= 0) {
     if (!n.whole) {
       QTextLayout l;
-      n.whole = layOut(n, l, -1);
+      n.whole = layOut(n, l, -1, fineOf(n));
     }
     return *n.whole;
   }
   if (n.wrappedAt != width) {
     QTextLayout l;
-    n.wrapped = layOut(n, l, width);
+    n.wrapped = layOut(n, l, width, fineOf(n));
     n.wrappedAt = width;
   }
   return n.wrapped;
@@ -460,9 +479,9 @@ std::vector<QRect> dirtyIn(QPainter *p, QWidget *w) {
   return parts;
 }
 
-// a node's pixels tinted, darkened, multiplied, faded at its edges and blurred, as it asks (an image the node's widget
-// size, drawn at `ratio`)
-QPixmap treated(const Node &n, QPixmap px) {
+// a node's pixels tinted, darkened, multiplied, faded at its edges and blurred, as it asks (an image drawn at `ratio`, its
+// widget's corner `at` in it)
+QPixmap treated(const Node &n, QPixmap px, QPointF at = QPointF()) {
   if (!(n.blur > 0 || n.darken > 0 || n.tint.isValid() || n.multiply.isValid() || n.fadeAcross)) return px;
   QImage img = px.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
   QPainter ip(&img);
@@ -477,8 +496,9 @@ QPixmap treated(const Node &n, QPixmap px) {
   }
   if (n.fadeAcross) {
     bool across = n.fadeAcross == 1;
-    double length = std::max(1.0, across ? all.width() : all.height());
-    QLinearGradient g(0, 0, across ? length : 0, across ? 0 : length);
+    const QSizeF box = n.widget->size();
+    double length = std::max(1.0, across ? box.width() : box.height());
+    QLinearGradient g(at, at + QPointF(across ? length : 0, across ? 0 : length));
     g.setColorAt(0, Qt::transparent);
     g.setColorAt(std::clamp(Z(n.fadeStart) / length, 0.0, 1.0), Qt::black);
     g.setColorAt(std::clamp(1 - Z(n.fadeEnd) / length, 0.0, 1.0), Qt::black);
@@ -536,8 +556,9 @@ protected:
     const qreal ratio = p->device()->devicePixelRatio();
     int budget = 64;
     const bool keeps = (n->motion || n->blur > 0) && keepable(*n, budget);
-    if (keeps && !stale && keptAt == looks && keptSize == n->widget->size() && keptRatio == ratio && !kept.isNull()) {
-      show(p, *n, kept, QPointF());
+    if (keeps && !stale && keptAt == looks && keptSize == n->widget->size() && keptRatio == ratio && !kept.isNull() &&
+        onGrid(p, n->widget->rect(), ratio).at == keptOrigin) {
+      show(p, *n, kept, QPointF(keptOrigin));
       return;
     }
     // drawn as it is, not turned, blurred or faded across: only the part the window repaints, so a spinner turning in a
@@ -548,32 +569,69 @@ protected:
       if (parts.empty()) return;
       if (parts.size() > 1 || parts[0] != n->widget->rect()) {
         for (const QRect &part : parts) {
-          QPixmap px(part.size() * ratio);
-          px.setDevicePixelRatio(ratio);
-          px.fill(Qt::transparent);
-          n->widget->render(&px, QPoint(), QRegion(part), QWidget::DrawChildren);
+          Grid g = onGrid(p, part, ratio);
           effectPixels += double(part.width()) * part.height();
-          show(p, *n, treated(*n, px), QPointF(part.topLeft()));
+          show(p, *n, treated(*n, picture(*n, g, ratio), -QPointF(g.at)), QPointF(g.at));
         }
         return;
       }
     }
-    QPoint offset;
-    QPixmap px = sourcePixmap(Qt::LogicalCoordinates, &offset, QGraphicsEffect::NoPad);
+    Grid g = onGrid(p, n->widget->rect(), ratio);
+    QPixmap px = picture(*n, g, ratio);
     if (px.isNull()) return;
     effectPixels += double(n->widget->width()) * n->widget->height();
-    px = treated(*n, px);
+    px = treated(*n, px, -QPointF(g.at));
     if (keeps) {
       kept = px;
       keptAt = looks;
       keptSize = n->widget->size();
       keptRatio = ratio;
+      keptOrigin = g.at;
       stale = false;
     } else if (!kept.isNull()) kept = QPixmap();
-    show(p, *n, px, QPointF(offset));
+    show(p, *n, px, QPointF(g.at));
   }
 
 private:
+  QPoint keptOrigin;   // where the kept picture is drawn (on the screen's pixels: onGrid)
+
+  // where a picture of the widget's `part` (its own whole pixels) is drawn: from a whole pixel of the widget's at or
+  // before the part's corner that is on a whole pixel of the screen's too (`at`), as far as the part reaches (`device`,
+  // the screen's pixels). Where the screen has more pixels than the window (QT_SCALE_FACTOR 1.25) a widget's pixel is
+  // not on one of the screen's (a widget at 98 is at 122.5 of them), and a picture made from the part's own corner, as
+  // Qt's sourcePixmap makes one, was drawn back between the screen's pixels: smoothed where it is turned (a spinner's
+  // glyph softer and a pixel off what a whole repaint draws) and put on the nearest where it is not (a ring cut by a
+  // disc a pixel clockwise). At 1.25 and 1.75 every fourth of the window's pixels is on one of the screen's
+  struct Grid {
+    QPoint at;
+    QRect source;
+    QSize device;
+  };
+  static Grid onGrid(QPainter *p, const QRect &part, qreal ratio) {
+    const QTransform t = p->deviceTransform();
+    QPoint at = part.topLeft();
+    // the painter only scaled by the screen's pixels and moved, as a widget's and an effect's own are
+    if (t.type() <= QTransform::TxScale && qFuzzyCompare(t.m11(), ratio) && qFuzzyCompare(t.m22(), ratio)) {
+      auto onScreen = [&](double origin, int from) {
+        for (int v = from; v > from - 16; v--)
+          if (double d = origin + ratio * v; std::abs(d - std::round(d)) < 1e-3) return v;
+        return from;
+      };
+      at = QPoint(onScreen(t.dx(), part.left()), onScreen(t.dy(), part.top()));
+    }
+    return {at, part, QSize(int(std::ceil((part.right() + 1 - at.x()) * ratio - 1e-3)),
+                            int(std::ceil((part.bottom() + 1 - at.y()) * ratio - 1e-3)))};
+  }
+  // the widget's pixels drawn on those of the screen at `g`
+  static QPixmap picture(const Node &n, const Grid &g, qreal ratio) {
+    if (g.device.isEmpty()) return QPixmap();
+    QPixmap px(g.device);
+    px.setDevicePixelRatio(ratio);
+    px.fill(Qt::transparent);
+    n.widget->render(&px, g.source.topLeft() - g.at, QRegion(g.source), QWidget::DrawChildren);
+    return px;
+  }
+
   // its pixels (all of them, or the part at `at`) drawn faded, turned and scaled about its own box's middle, and cut to
   // its rounded corners or exact edges, as it asks
   void show(QPainter *p, const Node &n, const QPixmap &px, QPointF at) {
@@ -739,12 +797,14 @@ public:
   using QWidget::QWidget;
   QTextLayout layout;
   double laidAt = -2, laidRatio = 0;   // (its baseline rounded to the screen's pixels: webBaseline)
+  double fine = 1;   // its layout's units to the widget's (fineOf): what the layout says is that many times larger
   bool stale = true;
 
   double inner(const Node &n) { return std::ceil(n.ownF.width()) - (n.textShadow.on ? Z(std::abs(n.textShadow.x) + 2 * n.textShadow.blur) : 0); }
-  // where a line starts across the node: aligned in its width, the alignment's ends swapped for words read leftwards
+  // where a line starts across the node, in the layout's units: aligned in its width, the alignment's ends swapped for
+  // words read leftwards
   double lineShift(const Node &n, const QTextLine &line) {
-    double room = inner(n) - line.naturalTextWidth();
+    double room = inner(n) * fine - line.naturalTextWidth();
     int align = n.align;
     if (rightToLeft(n) && align != 1) align = 2 - align;
     return (align == 1 ? room / 2 : align == 2 ? room : 0) - line.x();
@@ -756,7 +816,8 @@ public:
     double wrapAt = n->wrap ? inner(*n) : -1;
     double ratio = devicePixelRatioF();
     if (stale || laidAt != wrapAt || laidRatio != ratio) {
-      layOut(*n, layout, wrapAt);
+      fine = fineOf(*n);
+      layOut(*n, layout, wrapAt, fine);
       laidAt = wrapAt;
       laidRatio = ratio;
       stale = false;
@@ -767,7 +828,7 @@ public:
     Node *n = node(idOf(this));
     if (!n || n->runs.empty()) return QString();
     ensure();
-    at -= n->ownF.topLeft();
+    at = (at - n->ownF.topLeft()) * fine;
     for (int i = 0; i < layout.lineCount(); i++) {
       QTextLine line = layout.lineAt(i);
       if (at.y() < line.y() || at.y() > line.y() + line.height()) continue;
@@ -802,11 +863,13 @@ protected:
       img.setDevicePixelRatio(dpr);
       img.fill(Qt::transparent);
       QPainter ip(&img);
-      drawLines(ip, QPointF(Z(s.x), Z(s.y)), s.color);
+      ip.scale(1 / fine, 1 / fine);
+      drawLines(ip, QPointF(Z(s.x), Z(s.y)) * fine, s.color);
       ip.end();
       blurImage(img, int(std::round(Z(s.blur) / 2 * dpr)));
       p.drawImage(0, 0, img);
     }
+    p.scale(1 / fine, 1 / fine);   // the layout's units: its words laid out larger than they are drawn (fineOf)
     if (n->outline.isValid() && n->outlineWidth > 0) {   // the edge laid outside the letters: stroked under the fill
       QPainterPath path;
       for (int i = 0; i < layout.lineCount(); i++) {
@@ -819,7 +882,7 @@ protected:
             path.addPath(raw.pathForGlyph(ids[k]).translated(at[k] + QPointF(lineShift(*n, line), 0)));
         }
       }
-      QPen pen(n->outline, Z(n->outlineWidth) * 2);
+      QPen pen(n->outline, Z(n->outlineWidth) * 2 * fine);
       pen.setJoinStyle(Qt::RoundJoin);
       p.strokePath(path, pen);
     }
@@ -835,7 +898,12 @@ protected:
         p.fillRect(QRectF(std::min(a, b) + shift, line.y(), std::abs(b - a), line.height()), lit);
       }
     }
-    drawLines(p, QPointF(0, 0), n->textGradient.kind ? brushOf(n->textGradient, QRectF(rect())) : QBrush(n->color));
+    QBrush fill(n->color);
+    if (n->textGradient.kind) {
+      fill = brushOf(n->textGradient, QRectF(rect()));
+      fill.setTransform(QTransform::fromScale(fine, fine));
+    }
+    drawLines(p, QPointF(0, 0), fill);
     // inline pictures, where their spaces were laid
     int at = 0;
     for (const Run &r : n->runs) {
@@ -843,7 +911,7 @@ protected:
         QImage file;
         QImage *img = images.object(r.image);
         if (!img) { file = QImage(r.image); img = &file; }
-        double em = Z(r.size > 0 ? r.size : n->size > 0 ? n->size : 14.0) * 1.25;
+        double em = Z(r.size > 0 ? r.size : n->size > 0 ? n->size : 14.0) * 1.25 * fine;
         for (int i = 0; i < layout.lineCount(); i++) {
           QTextLine line = layout.lineAt(i);
           if (at < line.textStart() || at >= line.textStart() + line.textLength()) continue;
@@ -1741,7 +1809,7 @@ int wordsAt(uint64_t id, QPointF p, bool on) {
   Node *n = node(id);
   auto *t = static_cast<EuiText *>(n->widget);
   t->ensure();
-  QPointF q = p - boxOf(*n).topLeft();
+  QPointF q = (p - boxOf(*n).topLeft()) * t->fine;
   for (int i = 0; i < t->layout.lineCount(); i++) {
     QTextLine line = t->layout.lineAt(i);
     if (q.y() < line.y() + line.height())
