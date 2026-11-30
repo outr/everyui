@@ -21,6 +21,7 @@
 #include <QFileInfo>
 #include <QDropEvent>
 #include <QFontDatabase>
+#include <QFontInfo>
 #include <QGraphicsEffect>
 #include <QGlyphRun>
 #include <QImageReader>
@@ -49,12 +50,14 @@
 #include <QUrl>
 #include <QWheelEvent>
 #include <QWindow>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <functional>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <vector>
 #if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)   // eui_spawn's own fork and exec
 #include <cerrno>
 #include <fcntl.h>
@@ -229,10 +232,64 @@ void blurImage(QImage &img, int radius) {
 
 // ---- text ----------------------------------------------------------------------------------------------------
 
+// the weights each family was asked for at drawn at, by family, weight and slant (cssWeight); forgotten when a font
+// file is loaded, which may add a face to one
+QHash<QString, int> weightsChosen;
+
+// the weight a browser draws `weight` at, of the weights `have` (in order) that a family has faces of (CSS Fonts 4's
+// matching): 400 to 500 tries itself up to 500, then lighter, then heavier; above 500 itself and heavier, then
+// lighter; below 400 itself and lighter, then heavier. `weight` itself where there are none
+int cssMatch(const std::vector<int> &have, int weight) {
+  if (have.empty() || std::find(have.begin(), have.end(), weight) != have.end()) return weight;
+  // the lightest above `from` up to `upTo`, and the heaviest below `from`: -1 where there is none
+  auto heavier = [&](int from, int upTo) { for (int w : have) if (w > from && w <= upTo) return w; return -1; };
+  auto lighter = [&](int from) { int best = -1; for (int w : have) if (w < from) best = w; return best; };
+  int w;
+  if (weight >= 400 && weight <= 500) {
+    w = heavier(weight, 500);
+    if (w < 0) w = lighter(weight);
+    if (w < 0) w = heavier(500, 1000);
+  } else if (weight > 500) {
+    w = heavier(weight, 1000);
+    if (w < 0) w = lighter(weight);
+  } else {
+    w = lighter(weight);
+    if (w < 0) w = heavier(weight, 1000);
+  }
+  return w > 0 ? w : weight;
+}
+
+// the weight of `family` (the system's where it is empty) a browser draws `weight` at, of its faces slanted or upright
+// as asked where it has both (cssMatch). Qt takes the nearest, so a semibold 600 of a system face with no SemiBold
+// (Noto Sans: Medium and Bold) was drawn Medium, lighter than the browser's Bold
+int cssWeight(const QString &family, int weight, bool italic) {
+  const QString key = family + QLatin1Char('|') + QString::number(weight) + (italic ? QStringLiteral("i") : QString());
+  auto hit = weightsChosen.constFind(key);
+  if (hit != weightsChosen.constEnd()) return *hit;
+  // the family drawn: the system's for none, and an alias or a name not installed as Qt resolves it
+  QFont asked;
+  if (!family.isEmpty()) asked.setFamilies({family});
+  const QString name = QFontInfo(asked).family();
+  std::vector<int> all, slanted;
+  for (const QString &style : QFontDatabase::styles(name)) {
+    int w = QFontDatabase::weight(name, style);
+    if (w <= 0) continue;
+    all.push_back(w);
+    if (QFontDatabase::italic(name, style) == italic) slanted.push_back(w);
+  }
+  std::vector<int> &have = slanted.empty() ? all : slanted;
+  std::sort(have.begin(), have.end());
+  have.erase(std::unique(have.begin(), have.end()), have.end());
+  int chosen = cssMatch(have, weight);
+  weightsChosen.insert(key, chosen);
+  return chosen;
+}
+
 QFont fontFor(const QString &family, int weight, bool italic, double size, double letterSpacing) {
   QFont f;
   if (!family.isEmpty()) f.setFamilies({family});
-  f.setWeight(QFont::Weight(std::clamp(weight, 100, 900)));
+  // the face a browser chooses where the family has none of that weight (cssWeight)
+  f.setWeight(QFont::Weight(std::clamp(cssWeight(family, std::clamp(weight, 100, 900), italic), 100, 900)));
   f.setItalic(italic);
   // pixels as points at the window's logical resolution: a fractional size stays fractional
   f.setPointSizeF(Z(size > 0 ? size : 14.0) * 72.0 / (window ? window->logicalDpiY() : 96.0));
@@ -2369,7 +2426,11 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   return 0;
 }
 
-int32_t eui_load_font(const char *path) { looks++; return QFontDatabase::addApplicationFont(str(path)) < 0 ? 1 : 0; }
+int32_t eui_load_font(const char *path) {
+  looks++;
+  weightsChosen.clear();
+  return QFontDatabase::addApplicationFont(str(path)) < 0 ? 1 : 0;
+}
 
 void eui_run() {
   if (Node *r = node(root)) {
@@ -3128,6 +3189,19 @@ int32_t eui_test_screen(const char *path) {
   QCoreApplication::sendPostedEvents(window, QEvent::UpdateRequest);
   QPixmap shown = window->screen()->grabWindow(window->winId());
   return !shown.isNull() && shown.save(str(path), "PNG") ? 0 : 4;
+}
+
+int32_t eui_test_font_weight(const char *family, int32_t weight, int32_t italic) {
+  // the face's own weight, by its style: QFontInfo's weight is the one asked for (600 for Noto Sans Medium)
+  QFontInfo drawn(fontFor(str(family), weight, italic != 0, 14.0, 0));
+  return QFontDatabase::weight(drawn.family(), drawn.styleName());
+}
+
+int32_t eui_test_css_weight(const char *weights, int32_t weight) {
+  std::vector<int> have;
+  for (const QString &w : str(weights).split(QLatin1Char(','), Qt::SkipEmptyParts)) have.push_back(w.toInt());
+  std::sort(have.begin(), have.end());
+  return cssMatch(have, weight);
 }
 
 void eui_frames_record(int32_t on) {

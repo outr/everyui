@@ -188,6 +188,10 @@ int32_t eui_screenshot(const char *path);
 // the window as it was last put on the screen, its paints come first: what each repaint left, part by part, where
 // eui_screenshot draws it all again
 int32_t eui_test_screen(const char *path);
+// the weight of the face `family` (the system's where empty) is drawn in at `weight`, slanted or not (its style's); and the
+// weight a browser chooses of `weights` ("400,700") for `weight`, as the layer chooses a family's (cssMatch)
+int32_t eui_test_font_weight(const char *family, int32_t weight, int32_t italic);
+int32_t eui_test_css_weight(const char *weights, int32_t weight);
 void eui_frames_record(int32_t on);
 size_t eui_frames_read(double *out, size_t capacity);
 uint64_t eui_calls(void);

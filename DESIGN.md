@@ -1856,7 +1856,12 @@ rounded down taking one from its ascent above one pixel to the pixel, the leadin
 small pill sits where the web draws it (PillsDemo, QtTextCentreSpec; it sat a screen pixel low at 2 to the pixel).
 JavaFX places its `Text` by the same rule, written in Scala (`Face.webBaseline`, at the window's output scale, and
 again when the window moves to a screen of another), the system's face from its own ascent and descent as JavaFX lays
-a line of it out (TextCentreSpec: `Face.baseline`, unrounded, was 1.23 px off the web at 1). A
+a line of it out (TextCentreSpec: `Face.baseline`, unrounded, was 1.23 px off the web at 1). A weight a family has no
+face of is drawn in the face a browser chooses (`cssWeight`, CSS's font matching over the family's faces in
+QFontDatabase): Qt took the nearest, so the system's Noto Sans at a semibold 600, with Medium and Bold and no
+SemiBold, was drawn Medium where Chrome draws Bold, a badge's count thinner than the web's (QtFontWeightSpec;
+`QFontInfo::weight` says the weight asked for, so the face's own is read from its style). JavaFX's FontWeights takes
+the same rule (`FontMatch`), where it drew every weight under 600 regular. A
 line that does not wrap is the face's line tall, Open Sans's where no family is named, and words that wrap measure in
 whole pixels, as JavaFX's do. A box that does not clip grows its
 widget to hold what of its children spills out of it (a QWidget cuts its children to itself), and the pointer goes

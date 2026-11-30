@@ -2,13 +2,15 @@ package everyui.text
 
 import everyui.component.{RichText, TextView}
 import everyui.component.types.FontWeight
+import everyui.font.FontMatch
 import everyui.render.FontWeights
 import everyui.{FxSpec, ui}
 import javafx.scene.text.{Font, Text, TextFlow}
 
 /** A weight of 600 is drawn heavier than 400 on the desktop: JavaFX weighs a family as bold or not, and answered
-  * `FontWeight.SEMI_BOLD` with the regular face. It takes the family's lightest face at or above the weight, its bold
-  * where it has no semibold (FontWeights), and Open Sans at 600 is the bundled Open Sans SemiBold. */
+  * `FontWeight.SEMI_BOLD` with the regular face. It takes the family's face a browser chooses (FontMatch: above 500 the
+  * lightest at or above the weight, its bold where it has no semibold; Medium and Light where it has them), and Open
+  * Sans at 600 is the bundled Open Sans SemiBold. */
 class FontWeightSpec extends FxSpec {
   // the label's face, and its width, at `weight`
   private def label(family: String, weight: Int, italic: Boolean = false): (Font, Double) = {
@@ -69,6 +71,32 @@ class FontWeightSpec extends FxSpec {
         weights(2) shouldBe 700
       }
       finally fx(ui.children -= text)
+    }
+
+    "choose among a family's faces as a browser does" in {
+      // above 500 heavier first, then lighter; 400 to 500 up to 500, then lighter, then heavier; below 400 lighter first
+      List(600, 700, 800, 900).map(FontMatch.weight(List(400, 700), _)) shouldBe List(700, 700, 700, 700)
+      List(100, 300, 400, 450, 500).map(FontMatch.weight(List(400, 700), _)) shouldBe List(400, 400, 400, 400, 400)
+      val noto = List(100, 300, 400, 500, 700, 900)
+      List(600, 800, 450, 350, 250, 200).map(FontMatch.weight(noto, _)) shouldBe List(700, 900, 500, 300, 100, 100)
+      FontMatch.weight(List(300, 600), 450) shouldBe 300
+      FontMatch.weight(List(600, 700), 450) shouldBe 600
+      FontMatch.weight(List(100, 400, 500), 600) shouldBe 500
+      FontMatch.weight(Nil, 600) shouldBe 600
+    }
+
+    "draw an installed family's weights in the faces a browser chooses, Medium and Light among them" in {
+      // Noto Sans, where it is installed as on Linux: Medium and Light are families of their own to JavaFX, and it has
+      // no SemiBold, so 600 is its Bold
+      val names = fx(Font.getFamilies).toArray.map(_.toString).toSet
+      if (names("Noto Sans") && names("Noto Sans Medium")) {
+        fx(FontWeights("Noto Sans", 500, false, 16.0).getName) shouldBe "Noto Sans Medium"
+        fx(FontWeights("Noto Sans", 400, false, 16.0).getName) shouldBe "Noto Sans Regular"
+        if (!names("Noto Sans SemiBold")) fx(FontWeights("Noto Sans", 600, false, 16.0).getName) shouldBe "Noto Sans Bold"
+        if (names("Noto Sans Light")) fx(FontWeights("Noto Sans", 300, false, 16.0).getName) shouldBe "Noto Sans Light"
+      }
+      // a face of another width is no choice: Open Sans Condensed Bold is not Open Sans Bold
+      fx(FontWeights("Open Sans", 700, false, 16.0).getName.toLowerCase) should not include "condensed"
     }
 
     "read a face's weight from its name or style" in {
