@@ -2316,6 +2316,65 @@ list of `MarkdownBlock => List[BlockAction]`. The code block's Copy, which had b
 `BlockAction.copyQuote`. An app's "Run" on a code block or "Copy as CSV" on a table is one more provider. Nothing is
 kept for a block no provider gives an action, so a plain message pays nothing for the seam.
 
+## Seams: the kernel, `everyui.seam` (2026-11-30)
+
+Matt asked why small app requests kept needing EveryUI changes. The audit (2026-11-30) found EveryUI's base layer built
+as seams plus defaults (VirtualList's row factory and `emptyView`, VirtualTable's cell per column, `tipView`,
+`Toast.presenter`, `Link.handle`, `Keymap`, the focus hand-offs) and the rich components on top of it not: each drew a
+fixed record, so every new look became a field on the data and a branch in the drawing, and every rule (when a row is
+lit) lived in several kinds at once. The principle now: **a component's behaviour is a seam plus defaults.** EveryUI
+ships its own behaviour as the default value of a seam; the app changes the value, never EveryUI's code. Markdown's
+block actions, above, are the first seam built so and the model for `Actions`: `BlockAction`'s fields are `Action`'s, and
+its providers become `ActionProvider`s (`copy.code`, `copy.quote`) when the chat and Markdown work moves onto the kernel.
+
+`everyui.seam` holds the kernel, built from plain classes, `Var`s, `Channel`s and functions, so the Roku and Swift
+emitters take it with no lowering of their own (`demo=seam` exercises every type, strict on both, and passes in
+brs-engine). Seven kinds, used the same way everywhere:
+
+| Seam | Type | Use it for |
+|---|---|---|
+| **Token** | `Token[T]` on `Theme` (`shape`, `density`, `typeScale`, `elevation`, `focusLook`, `lighting`, `monoFamily`) and `Icons` (roles: `close`, `copy`, `more`, …) | one design value every kind reads, so one change restyles them all. Each starts at today's look: a role left None (`Shape.card`, `FocusLook.ring`) is drawn as EveryUI draws it now, and a scale of 1 changes nothing. |
+| **Policy** | `Policy[T]`: a `Var` following its default until set, again after `reset` | a behaviour, timing, size or rule. The app-wide value is `X.defaults.y` (or a Token), the instance member `y`. **Presenter** (`Presenter[R, A]`) is its function-valued form, EveryUI's own way until the app gives one; **Registry** (`Registry[V]`) its keyed form, entries by a key the content names, each registration undone by the function it returns. |
+| **Part** | `Part[C]`: `render`, `decorate(id)`, `derive(owner)` | what is drawn for one part (a bubble, a cell, a row, a tab). The context `C` carries the item, so a look reads the app's data from it and needs no new field. Replace the drawing, or decorate EveryUI's. |
+| **Slot / Stack** | `Slot[C]` (a Policy of `C => Option[Component]`); `Stack[C]` of `StackItem`s | one place for the app's content (`emptyView`, `lead`, `trailing`), or an ordered set of places that is also the focus order (what is over and under a bubble). EveryUI's own content is items too. |
+| **Actions** | `Action`, `ActionProvider[C]`, `Actions[C]` | what can be done to a part: an ordered list of providers, EveryUI's among them, each added before another, removed by id. `Action.toMenuItem` is the drawn form; `Actions.menu` rules one provider's from the next. |
+| **Keys** | `KeyCommand[C]`, `Keys[C]` (`rebind`, `unbind`, `reset`, `derive`), `Component.keysFor`, `Keymap.layer` | a kind's keys as commands, app-wide on the companion, rebound or unbound per instance. A key goes to the layers (`Keymap.layer`: a dialog's, a picker's), the screen's keymap, the global one, then the focused component's keys, what it keeps itself, and the keys of what it is in, nearest first; a command whose `run` gives None passes the key on. `Chord("Onward")`/`"Backward"` mirror right to left. |
+| **Signal** | `Signal[E]`: a Channel with `emit(e)(own)` and a lazily made `intercept` | the component says what happened; `Handled.Yes` from the app's intercept stops EveryUI's own handling. |
+
+**Nothing set costs nothing.** An instance's Policy, Part, Stack or Actions is owned by its component (`own`), so it
+stops following the app's once the component is disposed (SeamSpec counts the reactions left). Asked with nothing
+set, every seam allocates nothing (SeamCostSpec: 200,000 asks of each, 0 bytes); a Signal makes its intercept only
+when the app asks for it; `memory/memoryCheck` holds every case to its budget.
+
+**The proof: lighting.** The rule for when a row is lit lived separately in ListRow (through VirtualList), TableRow,
+RichRow, FilterPicker, MenuRow, the calendar's days and years, TabItem and DataTable's ring, and five rulings in two
+months each landed in several of them. It is now one value, `Lighting(cursor: (focused, keyed) => Boolean, hover)`, the
+Token `Theme.lighting` (`Lighting.keys`, today's rule, by default; `Lighting.focus` lights wherever the focus is), and a
+`lighting` Policy on VirtualList, FilterPicker, Menu (a submenu follows its parent's), Calendar, TabBar and DataTable
+that their rows read. Every existing spec of those kinds passes unchanged; `LightingSpec` does the requests app-side:
+the cursor lit after a click on a menu, a table, a picker and a tab strip, hover off, one menu alone.
+
+### For every future request
+
+Ask in order, and stop at the first yes:
+
+1. **Can the app already do it?** Point it at the seam or the component, and change nothing.
+2. **Is it wrong on some platform, or against a ruling or the docs?** A core bug: fix it with a spec on every backend.
+3. **Does it need the platform to do something EveryUI cannot reach?** A platform capability: one cross-platform API,
+   with a Presenter where apps may want to replace how it is shown.
+4. **Is it a new structure no composition of existing parts makes?** Core structure: build it with its own seams from
+   its first commit.
+5. **Otherwise it is a customisation.** Never add a field or flag for one app. Pick the seam: a look is a Part (a Token
+   where every kind should change); a button or menu entry is Actions; the app's content in a place is a Slot or Stack;
+   a key is Keys; a rule, size or timing is a Policy; "tell me, or let me handle it" is a Signal; keyed by content is a
+   Registry. Where the component lacks the seam, add it with today's behaviour as its default and the request as the
+   app's own code, in a request-replay spec. What is good for everyone ships as a new default on the same seam; a
+   ruling that changes a default changes the value in `X.defaults` or the Token, never several components.
+
+Red flags in a change: a field on an item record that only drawing reads; a `case` or `if` naming one app's need; a
+literal size, colour or key in component code; the same rule edited in more than one component; a `val` that reads
+like a default.
+
 ## IMMEDIATE NEXT STEP
 
 **-2. NaboTV, a screen at a time** (app in the NaboTV repo, `app/everyui`). The sign-in screens run on the desktop

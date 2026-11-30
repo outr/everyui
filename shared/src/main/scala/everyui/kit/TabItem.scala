@@ -10,7 +10,7 @@ import everyui.font.MaterialIcon
 import everyui.layout.HorizontalLayout
 import everyui.menu.{Menu, MenuItem}
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{Lighting, Theme}
 import reactify.*
 
 /** One tab of a `TabBar`: its label, in the accent and underlined while it is the one shown, lit while focused. A
@@ -33,7 +33,11 @@ import reactify.*
   * the tab. A tab is read as a tab (`Semantics("tab")`), by its words. */
 class TabItem(val key: String, title: String, current: Var[String], closable: Boolean = false,
               close: String => Unit = _ => (), showOnFocus: Boolean = true, firstLead: TabLead = TabLead.None,
-              menu: String => List[MenuItem] = _ => Nil) extends Container {
+              menu: String => List[MenuItem] = _ => Nil, lighting: Val[Lighting] = Theme.lighting)
+  extends Container {
+  /** Whether it is drawn lit with the focus, as its bar's lighting says (`Lighting`): by default where the keys moved
+    * the focus to it, or a remote. */
+  val lit: Val[Boolean] = own(Val(lighting().lit(focused(), focusShown())))
   val label: Var[String] = Var(title)
   /** Whether what the tab shows is at work: a ring turns around its avatar, where it is led by one. */
   val busy: Var[Boolean] = Var(false)
@@ -109,7 +113,7 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
     content := label()
     font.size @= 16.0
     font.weight := (if (selected) FontWeight.Bold else FontWeight.SemiBold)
-    color := (if (selected) Theme.accentText() else if (TabItem.this.focusShown()) Theme.text() else Theme.muted())
+    color := (if (selected) Theme.accentText() else if (TabItem.this.lit()) Theme.text() else Theme.muted())
   }
   /** The close button, on a closable tab. */
   val closeButton: Option[MaterialIconView] = if (!closable) None else Some(new MaterialIconView(MaterialIcon.Close, 16.0) {
@@ -132,7 +136,7 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
   focusable @= true
   size.width := row.size.width() + TabItem.padH * 2.0
   size.height @= TabBar.height
-  backgroundColor := (if (focusShown()) Theme.controlLit() else Color.Clear)
+  backgroundColor := (if (lit()) Theme.controlLit() else Color.Clear)
   row.position.left @= TabItem.padH
   row.position.top := (TabBar.height - row.size.height()) / 2.0
   underline.size.width := size.width()

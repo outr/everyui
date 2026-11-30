@@ -12,7 +12,8 @@ import everyui.kit.{Mirror, SearchField}
 import everyui.layout.{FlowLayout, HorizontalLayout}
 import everyui.list.{ListRow, VirtualList}
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.seam.Policy
+import everyui.theme.{Lighting, Theme}
 import everyui.{Color, Shadow, ui}
 import reactify.*
 
@@ -106,11 +107,14 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   private val keyboard = Platform.keyboardSupport()
   // whether an arrow in the field has moved the cursor, lighting its row (the field keeps the arrows, so they bring no
   // focus into sight: `Focus.visible`)
+  /** When the row under the cursor is drawn lit, and whether a mouse shades the row it rests on (`Lighting`): as the
+    * app says (`Theme.lighting`) until it is given its own. */
+  val lighting: Policy[Lighting] = own(Policy.follow(Theme.lighting))
   private val arrowed: Var[Boolean] = own(Var(false))
-  /** Whether the row under the cursor, what Enter chooses, is drawn lit: once the keys have moved the focus or the
-    * cursor (`Focus.visible`, or an arrow in the field), and always where a remote moves the focus. Typing in the field
-    * lights nothing. */
-  val lit: Val[Boolean] = own(Val(Platform.remoteNavigation() || Focus.visible() || arrowed()))
+  /** Whether the row under the cursor, what Enter chooses, is drawn lit, as its `lighting` says: by
+    * default once the keys have moved the focus or the cursor (`Focus.visible`, or an arrow in the field), and always
+    * where a remote moves the focus. Typing in the field lights nothing. */
+  val lit: Val[Boolean] = own(Val(lighting().lit(true, Platform.remoteNavigation() || Focus.visible() || arrowed())))
 
   val field: TextInput = new TextInput(placeholder, false, across - 16.0) {
     // the matches move under the words while they are typed; on a remote the arrows go down into the list instead
@@ -219,7 +223,7 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   // moving on from it; one put up by a key (a shortcut, Enter on a button) has it lit at once
   list.selectionShown := lit()
   // a mouse shades the row it rests on, each of which a click chooses; a finger, which rests nowhere, leaves none lit
-  list.hoverShades @= !Platform.remoteNavigation()
+  list.hoverShades := !Platform.remoteNavigation() && lighting().hover
   matches.attach(_ => narrow())
   segment.attach(_ => narrow())
   // an option turned over, or the second field's words changed, ask again; the app's query reads them

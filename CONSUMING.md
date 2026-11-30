@@ -907,6 +907,66 @@ results.content := found().size.toString + " results"
 email.invalid := (if (tried() && !valid(email.value())) "Enter an email address" else "")
 ```
 
+## Customising components (`everyui.seam`)
+
+A component's behaviour is a seam plus defaults: EveryUI's own look, keys, actions and rules are the default values of
+seams the app can change, for every component of a kind at once or for one alone, without waiting on EveryUI. The
+kinds of seam are the same everywhere (`everyui.seam`), and the member names follow one rule: the app-wide value is on
+the companion or `Theme` (`X.defaults.y`, `Theme.lighting`), the instance's is `y`, and an instance follows the app's
+until it is given its own.
+
+| Seam | What the app changes | Shape |
+|---|---|---|
+| Token | a design value every kind reads | `Theme.shape`, `density`, `typeScale`, `elevation`, `focusLook`, `lighting`, `monoFamily`; `Icons.close`, `Icons.copy`, … |
+| Policy | a behaviour, timing, size or rule | `x.y @= value`, `x.y.reset()`; a `Presenter` replaces how something is shown, a `Registry` adds entries by key |
+| Part | what is drawn for a part | `part.render @= (ctx => mine(ctx))`, `part.decorate("id") { (ctx, drawn) => … }` |
+| Slot / Stack | the app's content in a place | `slot @= (ctx => Some(view))`; `stack.add(StackItem("id", ctx => …), before = "other")`, `stack.remove("id")` |
+| Actions | buttons and menu entries on a part | `actions.add(ActionProvider("id", ctx => List(Action.now("id", "Words")(() => …))))`, `actions.remove("id")` |
+| Keys | a kind's keys | `X.keys.rebind("id", Chord(…))`, `x.keys.unbind("id")`; a dialog's own shortcuts with `Keymap.layer(keymap)` |
+| Signal | hear what happened, or take it over | `x.chosen.attach(…)`; `x.chosen.intercept @= Some(e => Handled.Yes)` |
+
+Tokens start at today's look: a role left None (`Shape.card`, `FocusLook.ring`, `TypeScale.body`) is drawn as
+EveryUI draws it, and a scale of 1 changes nothing. Set them by platform or by app as the app starts:
+
+```scala
+Theme.shape @= Shape(card = Some(10.0), dialog = Some(10.0))
+if (Platform.remoteNavigation()) Theme.typeScale @= TypeScale.tv
+Icons.close @= MaterialIcon.named("cancel").get
+```
+
+The components move onto these seams a few at a time; where one has its seam, its section here names it. A seam the
+app sets nothing on costs nothing.
+
+**Worked example: when a row is lit.** Every list, table, picker, menu, tab strip and calendar draws its cursor by one
+rule, `Lighting`. EveryUI's own, `Lighting.keys`, lights the cursor only once the keys move it where a pointer is used
+(a menu a click opened shows nothing lit), and always on a television. An app that wants the cursor lit wherever the
+focus is, however it came, says so once, or for one component:
+
+```scala
+Theme.lighting @= Lighting.focus                         // every list, table, picker, menu, tab strip and calendar
+menu.lighting @= Lighting.keys                           // this menu keeps EveryUI's rule (a submenu follows it)
+table.lighting @= Lighting(Lighting.keys.cursor, hover = false)   // and this table shades no row under a mouse
+menu.lighting.reset()                                    // following the app's again
+// or a rule of its own: lit wherever the focus is, but only once the app's tour is done
+Theme.lighting @= Lighting((focused, keyed) => focused && (keyed || tour.done()))
+```
+
+An app's own component takes part the same way: give it a Policy that follows the Token
+(`val lighting = own(Policy.follow(Theme.lighting))`) and keys as commands:
+
+```scala
+object Board {
+  val keys: Keys[Board] = Keys(new KeyCommand[Board]("board.flip", () => Words("board.flip"), List(Chord("F")),
+    b => Some(() => b.flip())))
+}
+class Board extends Container {
+  val keys: Keys[Board] = Board.keys.derive()
+  override def keysFor(e: KeyEvent): Option[() => Unit] = keys.find(e, this)
+}
+Board.keys.rebind("board.flip", Chord("R"))    // every board
+board.keys.unbind("board.flip")                // this one: F passes on to what it is in
+```
+
 ## General components
 
 Each glyph of the bundled Material Icons is a `lazy val` of `everyui.font.MaterialIcon` (`MaterialIcon.Home`), and

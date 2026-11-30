@@ -21,6 +21,8 @@ private[table] class DataRow(table: DataTable, val index: Int, val content: Vect
   private val header = index < 0
   private val look = table.style.look
   private val pad = look.vertical(header)
+  // whether a mouse rests on it, where the table's lighting says a resting mouse washes a row
+  private def washed(): Boolean = table.lighting().hover && table.pointed().contains(index)
   val cells: Vector[RichText] = content.indices.toVector.map(cell)
   // the cells on one line, and a word to a line, where they are measured, until they have been read (`settle`)
   private var lines: Vector[Option[RichText]] =
@@ -56,8 +58,8 @@ private[table] class DataRow(table: DataTable, val index: Int, val content: Vect
   // striped by where it shows
   else backgroundColor := (if (table.selection().contains(index)) ListRow.fill(selected = true, current = false,
     active = table.active(), into = false)
-    else if (table.opening() && table.opened().contains(index)) DataRow.openFill(table.pointed().contains(index))
-    else if (table.opening() && table.pointed().contains(index)) Theme.controlLit()
+    else if (table.opening() && table.opened().contains(index)) DataRow.openFill(washed())
+    else if (table.opening() && washed()) Theme.controlLit()
     else table.rowStates().get(index).flatMap(DataRow.rowTint).getOrElse(look.rowFill(table.stripeOf(index))))
   cells.indices.foreach { c =>
     val cell = cells(c)

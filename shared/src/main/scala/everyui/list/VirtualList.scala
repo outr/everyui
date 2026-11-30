@@ -4,7 +4,8 @@ import everyui.component.{Component, Container}
 import everyui.event.{DragAxis, Flick, Key, KeyEvent, Modifiers, Pointer, PointerEvent, ScrollPress}
 import everyui.i18n.Direction
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.seam.Policy
+import everyui.theme.{Lighting, Theme}
 import reactify.*
 
 /** A list of any length that makes only the rows that can be seen: as it scrolls, a row leaving one end is handed the
@@ -85,6 +86,9 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     * the pointer over its rows, so no row listens for one (one that did kept its light after a finger's tap, and on
     * Android took the tap from the list). */
   val hoverShades: Var[Boolean] = own(Var(false))
+  /** When its cursor is drawn lit (`Lighting`): as the app says (`Theme.lighting`) until it is given its own. Its rows
+    * are lit by it (`ListRow.cursorShown`), and a list that shades the row under a mouse does so where it says. */
+  val lighting: Policy[Lighting] = own(Policy.follow(Theme.lighting))
   /** Whether a finger held on a row shows its tip (`ListRow.tip`) where that opens no menu. None, by default, lets
     * each hold say: a finger's does, on any device, as does any on a touch screen with no pointer of its own (a
     * phone); `Some` says for every hold. */
@@ -1092,7 +1096,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     val everyRow = selection.all()
     val cursor = current()
     val lit = focused()
-    val shown = focusShown()
+    val shown = lighting().lit(lit, focusShown())
     source.foreach(s => if (near >= first) s.showing(first, near))
     val stands = source.nonEmpty && placeholder().nonEmpty
     // a row not come stands in until it does, and the row then takes its place (and back, as rows are let go)
@@ -1478,6 +1482,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   }
   // the cursor drawn as the keys come to move the focus, and no longer once a pointer is put down (Focus.visible)
   if (!Platform.remoteNavigation()) focusShown.attach(_ => refresh())
+  lighting.attach(_ => refresh())
   items.attach(_ => if (!replacing) reindex())
   source.foreach(s => follow(s.changed, (_: Unit) => reindex()))
   follow(Direction.rtl, (_: Boolean) => refresh())

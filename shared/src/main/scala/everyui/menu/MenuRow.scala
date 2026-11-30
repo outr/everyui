@@ -8,7 +8,7 @@ import everyui.focus.Focus
 import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.kit.Mirror
-import everyui.theme.Theme
+import everyui.theme.{Lighting, Theme}
 import everyui.tooltip.Tooltip
 import everyui.component.types.Semantics
 import reactify.*
@@ -20,7 +20,8 @@ import reactify.*
   * the first arrow then lights the entry the focus is on rather than moving on from it (`Focus.revealing`). It stays
   * half lit while it is the menu's current choice (`active`), ringed in the accent with its words in it; `chosen` hears
   * it clicked or entered, and `opened` the arrow into its submenu. A separator is a rule. */
-class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => Double = 0.0) extends Container {
+class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => Double = 0.0,
+              lighting: Val[Lighting] = Theme.lighting) extends Container {
   /** A click, a tap or OK on it. */
   val chosen: Channel[Unit] = Channel[Unit]
   /** The arrow pressed into its submenu. */
@@ -113,8 +114,9 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
       label = item.label, checked = if (item.on.nonEmpty || item.checked.nonEmpty) Some(item.ticked) else None)
     disabled @= !item.enabled
     size.height := words.size.height() + points * 0.9
-    // lit where the focus is drawn, or under the mouse that brought it
-    backgroundColor := MenuRow.fill(focusShown() || (focused() && pointed()), item.active)
+    // lit where the focus is drawn, or under the mouse that brought it, as its lighting says (`Lighting`)
+    backgroundColor :=
+      MenuRow.fill(lighting().lit(focused(), focusShown() || (lighting().hover && pointed())), item.active)
     // the current choice ringed in the accent, its words in it too: plainer than a mark before it
     if (item.active) {
       borderWidth @= MenuRow.ring

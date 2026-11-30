@@ -339,5 +339,6 @@ import everyui.render.Platform
   else if (demo == "reparent") ReparentDemo.run()
   else if (demo == "fill") FillDemo.run()
   else if (demo == "kept") KeptDemo.run()
+  else if (demo == "seam") SeamDemo.run()
   else if (!FullDemos.run(demo)) ExampleApp.main()
 }

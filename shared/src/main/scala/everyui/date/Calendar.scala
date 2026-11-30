@@ -8,7 +8,8 @@ import everyui.font.MaterialIcon
 import everyui.i18n.{DateText, Direction, WeekStart}
 import everyui.layout.{HorizontalLayout, VerticalLayout}
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.seam.Policy
+import everyui.theme.{Lighting, Theme}
 import reactify.*
 
 /** A month on a calendar, `width` wide, in shared EveryUI: its name over the days of the week and a grid of its days,
@@ -49,6 +50,9 @@ class Calendar(marks: (CalendarDate, Option[CalendarDate]) => DayMark, choose: C
   val yearsFrom: Var[Int] = own(Var(Calendar.pageOf(start.year)))
   val activeYear: Var[Int] = own(Var(start.year))
   /** The day the pointer is over, if any. */
+  /** When the day or year with the focus is drawn lit and ringed, and whether a mouse resting on one lights it
+    * (`Lighting`): as the app says (`Theme.lighting`) until it is given its own. */
+  val lighting: Policy[Lighting] = own(Policy.follow(Theme.lighting))
   val pointed: Var[Option[CalendarDate]] = own(Var(None))
   private val focusedDay: Var[Boolean] = own(Var(false))
   /** The day the pointer is over, else the day with the focus where it is drawn: what a range's preview reaches to. */
@@ -72,6 +76,7 @@ class Calendar(marks: (CalendarDate, Option[CalendarDate]) => DayMark, choose: C
   private val header = new Container
   /** The days, a week to a row. */
   val days: List[CalendarDay] = (0 until 42).toList.map(i => new CalendarDay(this, i, cellWidth, rowHeight))
+  lighting.attach(_ => dayFocused())
   private val weeks: List[Container] = (0 until 6).toList.map { w =>
     val row = new Container
     row.layout @= Some(HorizontalLayout(0.0))
@@ -228,9 +233,11 @@ class Calendar(marks: (CalendarDate, Option[CalendarDate]) => DayMark, choose: C
       }
     }
 
-  // a range's preview reaches to the day with the focus only where the focus is drawn (the keys moving it, or a
-  // remote): a day a click or a tap chose has the focus out of sight, and the month turned by its arrows draws none
-  private[date] def dayFocused(): Unit = focusedDay @= days.exists(_.focusShown())
+  // a range's preview reaches to the day with the focus only where its lighting draws it (by default the keys moving
+  // it, or a remote): a day a click or a tap chose has the focus out of sight, and the month turned by its arrows
+  // draws none
+  private[date] def dayFocused(): Unit =
+    focusedDay @= days.exists(d => lighting().lit(d.focused(), d.focusShown()))
 
   /** Whether a year cell keeps `e`, as a day cell does. */
   private[date] def keepsYear(e: KeyEvent): Boolean =

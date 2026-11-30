@@ -8,7 +8,8 @@ import everyui.i18n.{Direction, Words}
 import everyui.kit.Mirror
 import everyui.layout.VerticalLayout
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.seam.Policy
+import everyui.theme.{Lighting, Theme}
 import everyui.{Color, Shadow, ui}
 import reactify.*
 
@@ -51,7 +52,14 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
   private val inset: Double = points * 0.3
   /** As wide as its widest entry asks, and never narrower than `Menu.minWidth`. */
   private val across: Var[Double] = own(Var(Menu.minWidth()))
-  val rows: List[MenuRow] = items.map(i => new MenuRow(i, across() - inset * 2.0, points, Menu.widest - inset * 2.0))
+  /** When its entry with the focus is drawn lit, and whether a mouse resting on one lights it (`Lighting`): as the menu
+    * it opened from says, else as the app does (`Theme.lighting`), until it is given its own. */
+  val lighting: Policy[Lighting] = own(under match {
+    case Some(m) => Policy.follow(m.lighting)
+    case None => Policy.follow(Theme.lighting)
+  })
+  val rows: List[MenuRow] =
+    items.map(i => new MenuRow(i, across() - inset * 2.0, points, Menu.widest - inset * 2.0, lighting))
   // a menu to a screen reader, named by its title where it has one, its rows its entries
   semantics @= Semantics("menu", label = title)
   private val column = new Container {

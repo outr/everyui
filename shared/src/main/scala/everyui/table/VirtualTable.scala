@@ -100,7 +100,7 @@ class VirtualTable[T](val items: Var[Vector[T]], val keyOf: T => String, val lab
   // a grid to a screen reader, its rows rows
   list.semantics @= everyui.component.types.Semantics("grid")
   // the row under a mouse washed, by the list (a row listening for the pointer kept a finger's tap's wash)
-  list.hoverShades @= !Platform.remoteNavigation()
+  list.hoverShades := !Platform.remoteNavigation() && list.lighting().hover
   val header: TableHeader[T] = new TableHeader[T](this)
   // a row not come draws a grey bar in each cell itself
   list.placeholder @= None

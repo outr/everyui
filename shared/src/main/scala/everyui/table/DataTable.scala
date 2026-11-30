@@ -17,7 +17,8 @@ import everyui.markdown.{TableLook, TableWidths}
 import everyui.menu.{Menu, MenuItem}
 import everyui.paging.PagedSource
 import everyui.render.{Gestures, Platform}
-import everyui.theme.Theme
+import everyui.seam.Policy
+import everyui.theme.{Lighting, Theme}
 import reactify.*
 
 /** A table of rows of words that the person can sort, filter, copy and export: an app's own data (`DataTable(columns,
@@ -108,6 +109,10 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
   val sort: Var[Option[ColumnSort]] = own(Var(None))
   /** The words a row must hold to show. */
   val filter: Var[String] = own(Var(""))
+  /** When the ring round the cell the keys are on is drawn, and whether a mouse resting on a row that opens washes it
+    * (`Lighting`): as the app says (`Theme.lighting`) until it is given its own. By default the ring shows only once
+    * the keys have moved the cursor. */
+  val lighting: Policy[Lighting] = own(Policy.follow(Theme.lighting))
   /** The rows chosen, by their index in `cells`. */
   val selection: Var[Set[Int]] = own(Var(Set.empty))
   /** What opens a row, where its rows open something (a detail pane): set, a click on a row or Enter on the one the
@@ -379,7 +384,7 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
   size.height := barHeight() + scroll.size.height()
   children ++= List(twins, scroll, leftShade, rightShade)
 
-  ring.visible := ringShown() && grid.focused()
+  ring.visible := lighting().lit(grid.focused(), ringShown())
   ring.position.left := columnLeft(cursor()._2)
   ring.size.width := columnWidth(cursor()._2)
   ring.position.top := {

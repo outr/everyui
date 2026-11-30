@@ -7,7 +7,8 @@ import everyui.i18n.{Direction, Words}
 import everyui.layout.HorizontalLayout
 import everyui.menu.MenuItem
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.seam.Policy
+import everyui.theme.{Lighting, Theme}
 import reactify.*
 
 /** A strip of tabs on a rule, `width` wide, scrolling along when there are more than fit: a page's sections, an
@@ -40,6 +41,9 @@ class TabBar(current: Var[String], width: => Double, showOnFocus: Boolean = true
     * Shift+F10 or OK held on the tab (`TabItem.openMenu`). The browser's own menu is kept away only from a tab that has
     * one. */
   val tabMenu: Var[String => List[MenuItem]] = Var((_: String) => Nil)
+  /** When the tab with the focus is drawn lit (`Lighting`): as the app says (`Theme.lighting`) until it is given its
+    * own. */
+  val lighting: Policy[Lighting] = own(Policy.follow(Theme.lighting))
   /** A "+" after the last tab that drops this menu, made afresh each time, as a browser's new-tab button: none (no
     * button, the bar as it is without one) by default. It stays at the bar's end while the tabs scroll before it. */
   val addMenu: Var[Option[() => List[MenuItem]]] = Var(None)
@@ -97,7 +101,7 @@ class TabBar(current: Var[String], width: => Double, showOnFocus: Boolean = true
       else scroll.size.width() + TabBar.divider / 2.0 - 0.5)
     backgroundColor := Theme.border()
     visible := trails &&
-      !tabs().lastOption.exists(t => current() == t.key || t.focusShown() || t.pointerOver())
+      !tabs().lastOption.exists(t => current() == t.key || t.lit() || t.pointerOver())
   }
 
   size.width := width
@@ -155,7 +159,7 @@ class TabBar(current: Var[String], width: => Double, showOnFocus: Boolean = true
     * the focus was on that is replaced hands it to the new one. `lead` goes before the label (`TabLead`). */
   def add(key: String, label: String, closable: Boolean = false, at: Int = -1, lead: TabLead = TabLead.None): TabItem = {
     val tab = new TabItem(key, label, current, closable, k => closing @= k, showOnFocus, lead,
-      k => tabMenu()(k))
+      k => tabMenu()(k), lighting)
     tab.event.key.down.attach(k => keyed(key, k))
     val replaced = apply(key)
     val was = tabs().indexWhere(_.key == key)
