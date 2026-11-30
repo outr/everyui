@@ -350,7 +350,7 @@ lazy val networkJs = (project in file("network/js"))
       // spice-core_sjs1 as published locally lists its dependencies by their JVM names (reactify_3 is excluded
       // build-wide, and so in this module's POM): the Scala.js builds of them are named here
       "org.typelevel" %% "fabric-io" % fabricVersion,
-      "com.outr" %% "rapid-core" % "2.9.10",
+      "com.outr" %% "rapid-core" % rapidVersion,
       "com.outr" %% "scribe" % "3.19.1",
       "com.outr" %% "profig" % "3.7.1",
       "com.outr" %% "reactify" % reactifyVersion,
@@ -397,7 +397,9 @@ lazy val roku = (project in file("roku"))
 // example server used it too), so the backend is part of the system rather than
 // a dev-only prop — where API endpoints, WebSocket hot-reload or OpenAPI go
 // when the framework needs them. Consumed from ~/.ivy2/local.
-lazy val spiceVersion = "1.10.13"
+lazy val spiceVersion = "1.10.18"
+// rapid, which spice is built on, for the network module's Scala.js build and Qt's, which name it themselves
+lazy val rapidVersion = "2.9.13"
 // the OkHttp spice-client-okhttp is built on, for the network's tests of it
 lazy val okhttpVersion = "5.5.1"
 
@@ -605,12 +607,12 @@ lazy val desktop = (project in file("desktop"))
 //   sbt "qt/run --demo=widgets"         the example app, under xvfb-run or with QT_QPA_PLATFORM=offscreen here
 //   sbt qt/test                         the backend's specs, on Scala Native
 //   sbt qt/qtSmoke                      the example's demos walked headless, screenshots in qt/out-smoke
-/** The libraries' releases with Scala Native artifacts (spice-client-curl; fabric-io), for this module alone: spice from
-  * 1.10.16, whose curl driver's thread is named spice-curl for the system and hands what it learns to rapid's pool; and
-  * rapid from 2.9.12, whose started fibers hold no thread while they wait (a thread each before it: an app with its
-  * pictures and requests in hand had thousands) and run on threads named rapid-<n>. */
-lazy val qtSpiceVersion = "1.10.16"
-lazy val qtRapidVersion = "2.9.12"
+/** The libraries' releases with Scala Native artifacts (spice-client-curl; fabric-io), the same as every other module's
+  * (spice from 1.10.16 names the curl driver's thread spice-curl for the system and hands what it learns to rapid's
+  * pool; rapid from 2.9.12 holds no thread for a started fiber while it waits, and runs them on threads named
+  * rapid-<n>). */
+lazy val qtSpiceVersion = spiceVersion
+lazy val qtRapidVersion = rapidVersion
 lazy val qtFabricVersion = "1.30.6"
 @transient val qtSmoke = taskKey[Unit]("Link the Qt backend's example and walk its demos headless, a screenshot of each in qt/out-smoke")
 
