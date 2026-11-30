@@ -196,7 +196,7 @@ int32_t eui_test_click(uint64_t node);
 int32_t eui_test_type(uint64_t node, const char *text);
 int32_t eui_test_point(double x, double y);
 // the primary button at the root's point x, y: 1 pressed, 2 moved there held, 3 released, 4 pressed again as a double
-// click; with modifiers held (as eui_test_chord), in this window only
+// click; with modifiers held (as eui_test_chord; 16 the press a finger's, from a touch screen), in this window only
 int32_t eui_test_mouse(int32_t kind, double x, double y, int32_t modifiers);
 int32_t eui_test_wheel(double x, double y, double dy);
 void eui_test_pump(double ms);

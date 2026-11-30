@@ -140,6 +140,65 @@ class QtSelectionSpec extends AnyWordSpec with Matchers {
       copied() shouldBe ""
     }
 
+    "be let go under a press on the page where the window's root hears a click, as on JavaFX, a page's body being no button" in page(lines) { _ =>
+      var heard = 0
+      QtLayerSpec.rootNode.onPointer(everyui.event.PointerKind.Click, (_, _) => heard += 1)
+      drag(21.0, 30.0, 615.0, 30.0)
+      Platform.selectedText() shouldBe "Hello world"
+      click(700.0, 400.0)
+      heard should be > 0
+      Platform.selectedText() shouldBe ""
+    }
+
+    "be let go by a finger's tap, which selects nothing, as on JavaFX" in page(lines) { _ =>
+      val finger = 16
+      drag(21.0, 30.0, 615.0, 30.0)
+      Platform.selectedText() shouldBe "Hello world"
+      click(24.0, 70.0, finger)
+      Platform.selectedText() shouldBe ""
+      drag(21.0, 30.0, 615.0, 30.0, finger)
+      Platform.selectedText() shouldBe ""
+    }
+
+    "be let go once they have left the window, and not come back with them, as on JavaFX" in page(p => (p, lines(p))) {
+      case (p, (holder, _, _, plain)) =>
+        drag(21.0, 30.0, 615.0, 30.0)
+        Platform.selectedText() shouldBe "Hello world"
+        holder.node.remove()
+        plain.selectable @= true   // the selection drawn again while its words are out of the window
+        Abi.eui_test_pump(30.0)
+        Platform.selectedText() shouldBe ""
+        p.append(holder.node)
+        plain.selectable @= false   // and again with them back
+        Abi.eui_test_pump(30.0)
+        Platform.selectedText() shouldBe ""
+    }
+
+    "be left uncopied by Ctrl+C while the field with the focus has words of its own chosen, as on JavaFX" in page { p =>
+      lines(p)
+      val field = Nodes.input(false)
+      field.setX(20.0)
+      field.setY(200.0)
+      field.setWidth(200.0)
+      field.setHeight(30.0)
+      field.setValue("Field words")
+      p.append(field)
+      field
+    } { field =>
+      field.focusInput(true)
+      field.setSelection(0, 5)
+      Abi.eui_test_pump(30.0)
+      drag(21.0, 30.0, 615.0, 30.0)
+      Platform.selectedText() shouldBe "Hello world"
+      copied() should not be "Hello world"
+      // and copied once the field has none chosen
+      field.setCaret(0)
+      Abi.eui_test_pump(30.0)
+      drag(21.0, 30.0, 615.0, 30.0)
+      copied() shouldBe "Hello world"
+      field.focusInput(false)
+    }
+
     "be lit behind their letters while they are selected" in page(lines) { case (_, first, _, _) =>
       def lit(): Int = {
         val file = java.io.File.createTempFile("everyui-lit", ".png")

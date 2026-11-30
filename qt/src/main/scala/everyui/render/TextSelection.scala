@@ -1,7 +1,7 @@
 package everyui.render
 
 import everyui.markdown.{SelectedPart, SelectionCopy}
-import everyui.qt.{Host, Ids}
+import everyui.qt.{Abi, Host, Ids}
 
 /** Words selected with the pointer, Qt edition: the layer selects them (a drag across words that can be selected, a
   * double click's word, a third click's node, Shift and a click carrying it on: everyui_qt.cpp) and lights them; here
@@ -20,11 +20,11 @@ object TextSelection {
   def text(): String = Host.getStr(0L, Ids.WordsText)
 
   /** `name`, pressed now with the modifiers held, copying the words selected where there are any: Ctrl+C, Ctrl+Insert
-    * or the Copy key. Whether it copied them. */
+    * or the Copy key, unless a field with the focus has words of its own chosen to copy. Whether it copied them. */
   def copyKey(name: String): Boolean = {
     val held = Host.modifierBits & 15
     val copies = name == "Copy" || (held == 1 && (name.toLowerCase == "c" || name == "Insert"))
-    copies && Platform.selectsText() && Platform.clipboard() && {
+    copies && Abi.eui_get_i32(0L, Ids.Selected) == 0 && Platform.selectsText() && Platform.clipboard() && {
       val words = text()
       words.nonEmpty && {
         selection() match {

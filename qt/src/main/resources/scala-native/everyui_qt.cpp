@@ -1218,9 +1218,10 @@ void tellScheme() {
 // them; Shift with a click carries the selection on to it. Words can be selected where the nearest node over them (or
 // they themselves) that says either is selectable (EUI_SELECTABLE) rather than one that hears a click (a button keeps
 // its words its own), as CSS's user-select is inherited. A press elsewhere lets the selection go, but for one on what
-// hears a click, which leaves it, as a browser's unselectable button does; so do a link pressed, a field taking the
-// focus and words chosen in a field. The selection is lit behind the letters, and read by the program (EUI_WORDS_TEXT,
-// EUI_WORDS_COPY), which copies it.
+// hears a click, which leaves it, as a browser's unselectable button does (the window's root, heard for a click
+// anywhere, being no button, as a page's body is none); so do a link pressed, a finger's tap, a field taking the focus
+// and words chosen in a field. The selection is lit behind the letters, and read by the program (EUI_WORDS_TEXT,
+// EUI_WORDS_COPY), which copies it, unless the field with the focus has words of its own chosen (EUI_SELECTED).
 
 struct Spot {
   uint64_t node = 0;
@@ -1248,24 +1249,36 @@ QString laidText(uint64_t id) {
   return t->layout.text();
 }
 
-// what a press on `id` meets, as the nearest node over it (or it) that says: words that can be selected (1), something
-// that hears a click (0), or neither (-1)
+// what node `id` says of its own: words that can be selected (1), something that hears a click (0), or neither (-1); the
+// window's root, heard for a click anywhere in it, is no button, as a page's body that hears one is none
+int says(uint64_t id, const Node &n) {
+  if (n.selectable) return 1;
+  return id != root && (n.listens & (uint64_t(1) << EUI_CLICK)) ? 0 : -1;
+}
+
+// what a press on `id` meets, as the nearest node over it (or it) that says
 int selectability(uint64_t id) {
   for (uint64_t at = id; at;) {
     Node *n = node(at);
     if (!n) return -1;
-    if (n->selectable) return 1;
-    if (n->listens & (uint64_t(1) << EUI_CLICK)) return 0;
+    if (int said = says(at, *n); said >= 0) return said;
     at = n->parent;
   }
   return -1;
+}
+
+// whether node `id` is in the window: the root, or held by what is
+bool attached(uint64_t id) {
+  for (uint64_t at = id; at; at = node(at) ? node(at)->parent : 0)
+    if (at == root) return true;
+  return false;
 }
 
 // the text nodes under `id` (`over` what the nodes over it say) whose words can be selected, shown, in the tree's order
 void wordsUnder(uint64_t id, int over, std::vector<uint64_t> &out) {
   Node *n = node(id);
   if (!n || !shown(*n)) return;
-  int here = n->selectable ? 1 : (n->listens & (uint64_t(1) << EUI_CLICK)) ? 0 : over;
+  int said = says(id, *n), here = said >= 0 ? said : over;
   if (n->kind == EUI_TEXT) {
     if (here == 1 && (!n->text.isEmpty() || !n->runs.empty())) out.push_back(id);
     return;
@@ -1337,8 +1350,8 @@ std::pair<int, int> wordAround(const QString &text, int at) {
 }
 
 // the selection drawn: each text node from the anchor to the focus, in the order the words are, lit as far as the
-// selection holds it; none where the two are one place, or either is gone, or (`touched`: words changed) the words it
-// starts or ends in are no longer those it was made in
+// selection holds it; none where the two are one place, or either has left the window, or (`touched`: words changed)
+// the words it starts or ends in are no longer those it was made in
 void relight(bool touched = false) {
   QSet<uint64_t> now;
   auto changed = [touched](const Spot &s, uint64_t &known, QString &was) {
@@ -1351,7 +1364,7 @@ void relight(bool touched = false) {
   if (words.anchor.node && words.focus.node) {
     bool anchorChanged = changed(words.anchor, words.anchorKnown, words.anchorWords);
     bool focusChanged = changed(words.focus, words.focusKnown, words.focusWords);
-    if (anchorChanged || focusChanged) {
+    if (anchorChanged || focusChanged || !attached(words.anchor.node) || !attached(words.focus.node)) {
       words.anchor = words.focus = Spot();
       words.dragging = false;
     }
@@ -1414,8 +1427,8 @@ void wordsFreed(uint64_t id) {
 
 // a press of the primary button on `target`, at the root's point `p`, its `clicks` (2 a double click, 3 a third):
 // words selected from there, or carried on to there (`shift`), a word chosen or the node's words; else the selection
-// let go, or left
-void wordsPressed(QWidget *target, QPointF p, int clicks, bool shift) {
+// let go, or left (`finger`: a finger's tap, which selects nothing)
+void wordsPressed(QWidget *target, QPointF p, int clicks, bool shift, bool finger) {
   if (target->window() != window) return;
   if (inEditor(target)) {
     letWordsGo();
@@ -1424,9 +1437,9 @@ void wordsPressed(QWidget *target, QPointF p, int clicks, bool shift) {
   uint64_t id = idOf(target);
   int on = selectability(id);
   Node *n = node(id);
-  // a link in the words is a click: the selection goes, as a browser's does
-  if (on == 1 && n && n->kind == EUI_TEXT && !n->runs.empty() &&
-      !static_cast<EuiText *>(target)->linkAt(p - placed(target, QPointF(0, 0))).isEmpty())
+  // a link in the words is a click: the selection goes, as a browser's does; and a finger's tap selects nothing
+  if (on == 1 && (finger || (n && n->kind == EUI_TEXT && !n->runs.empty() &&
+                             !static_cast<EuiText *>(target)->linkAt(p - placed(target, QPointF(0, 0))).isEmpty())))
     on = -1;
   if (on < 0) letWordsGo();
   if (on != 1) return;
@@ -1730,7 +1743,9 @@ public:
       if (clicks == 1 && nowMs() - words.doubled < QGuiApplication::styleHints()->mouseDoubleClickInterval() &&
           (rp - words.doubledAt).manhattanLength() <= QGuiApplication::styleHints()->startDragDistance())
         clicks = 3;
-      wordsPressed(target, rp, clicks, m->modifiers().testFlag(Qt::ShiftModifier));
+      const QPointingDevice *by = m->pointingDevice();
+      wordsPressed(target, rp, clicks, m->modifiers().testFlag(Qt::ShiftModifier),
+                   by && by->type() == QInputDevice::DeviceType::TouchScreen);
     } else if (m->type() == QEvent::MouseMove && words.dragging) {
       if (m->buttons() & Qt::LeftButton) wordsDragged(rp);
       else words.dragging = false;   // let go outside the window
@@ -2519,6 +2534,13 @@ double eui_get_f64(uint64_t id, int32_t prop) {
 
 int32_t eui_get_i32(uint64_t id, int32_t prop) {
   count();
+  if (id == 0 && prop == EUI_SELECTED) {   // whether the field with the focus has words of its own chosen
+    QWidget *f = QApplication::focusWidget() ? QApplication::focusWidget() : window->focusWidget();
+    int s, e, c;
+    if (f && !qobject_cast<QLineEdit *>(f) && !qobject_cast<QPlainTextEdit *>(f) && inEditor(f)) f = f->parentWidget();
+    selectionOf(f, s, e, c);
+    return e > s ? 1 : 0;
+  }
   if (id == 0) return prop == EUI_FOCUSED && window->isActiveWindow() ? 1 : 0;
   Node *n = node(id);
   if (!n) return 0;
@@ -3044,8 +3066,12 @@ int32_t eui_test_mouse(int32_t kind, double x, double y, int32_t modifiers) {
   if (modifiers & 2) held |= Qt::MetaModifier;
   if (modifiers & 4) held |= Qt::AltModifier;
   if (modifiers & 8) held |= Qt::ShiftModifier;
+  // a finger's, as Qt makes a mouse's press of a tap on a touch screen
+  static QPointingDevice finger("everyui-test-finger", 1, QInputDevice::DeviceType::TouchScreen,
+                                QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 10, 0);
   QMouseEvent e(type, local, r->widget->mapToGlobal(QPointF(x, y)), kind == 2 ? Qt::NoButton : Qt::LeftButton,
-                kind == 3 ? Qt::NoButton : Qt::LeftButton, held);
+                kind == 3 ? Qt::NoButton : Qt::LeftButton, held,
+                modifiers & 16 ? &finger : QPointingDevice::primaryPointingDevice());
   static ulong stamp = 1ul << 30;   // apart from eui_test_point's, so no event of one is taken for one already heard
   e.setTimestamp(++stamp);
   if (kind == 1 || kind == 4) pressed = target;
