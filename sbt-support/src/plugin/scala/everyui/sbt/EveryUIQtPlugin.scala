@@ -3,7 +3,7 @@ package everyui.sbt
 import sbt.*
 import sbt.Keys.*
 
-import scala.scalanative.build.NativeConfig
+import scala.scalanative.build.{GC, NativeConfig}
 import scala.scalanative.sbtplugin.ScalaNativePlugin
 import scala.scalanative.sbtplugin.ScalaNativePlugin.autoImport.*
 
@@ -36,6 +36,8 @@ object EveryUIQtPlugin extends AutoPlugin {
     @transient val everyuiQtWebLibrary = taskKey[Seq[File]]("With everyuiQtWeb, the web guests' library (libeveryui_qt_web.so) built against the machine's Qt WebEngine from everyui-qt-web's C++, in a class path directory of its own that a link embeds: none without")
     val everyuiQtPkgConfig = settingKey[Seq[String]]("How pkg-config is run for Qt's and libcurl's flags and the check before a link: Seq(\"pkg-config\") by default; where nativeConfig's clang++ is not the machine's own (a container's), the same container's, e.g. Seq(\"docker\", \"exec\", \"build\", \"pkg-config\")")
     @transient val everyuiQtCheck = taskKey[Unit]("Check that pkg-config finds Qt 6 (Widgets and Svg, Multimedia with everyuiQtMedia, WebEngine with everyuiQtWeb) and libcurl, naming each it does not: run before every link")
+    val everyuiQtHeapCap = settingKey[String]("The most the collector's heap may grow to, as GC_MAXIMUM_HEAP_SIZE says it (\"1g\", \"768m\"): the binary puts it in its environment as it starts unless that has GC_MAXIMUM_HEAP_SIZE already, so a launcher's or a person's own wins; \"512m\" by default, \"\" to leave it to the collector (the machine's memory)")
+    val everyuiQtGcThreads = settingKey[Int]("How many threads Commix marks and sweeps with, as GC_NPROCS says it, put in the binary's environment as it starts unless that has GC_NPROCS already (at most the processors less one): 4 by default, 0 to leave it to the collector (the processors less one, at most 8)")
   }
   import autoImport.*
 
@@ -52,6 +54,16 @@ object EveryUIQtPlugin extends AutoPlugin {
         QtPackages.linkOptions ++ (if (web) QtWebLibrary.exportOptions else Nil))
   }
 
+  /** `c` with Commix, Scala Native's parallel collector (it marks on several threads and sweeps beside the program, where
+    * Immix does both alone with the program stopped), and the heap's cap and its threads as defaults the binary sets
+    * in its own environment before its collector starts, unless that has them (the C++ layer's constructor: Scala Native
+    * reads GC_* from the environment as it starts, and a value built in with GarbageCollectorConfig fails the build
+    * under a collector that has no such setting). An app's own `nativeConfig ~= (_.withGC(GC.immix))` after it wins. */
+  def collector(c: NativeConfig, heapCap: String, threads: Int): NativeConfig =
+    c.withGC(GC.commix).withCppOptions(c.cppOptions ++
+      (if (heapCap.nonEmpty) Seq("-DEVERYUI_GC_MAXIMUM_HEAP_SIZE=\"" + heapCap + "\"") else Nil) ++
+      (if (threads > 0) Seq("-DEVERYUI_GC_NPROCS=" + threads.toString) else Nil))
+
   /** everyuiQtWebLibrary as class path entries. */
   private val webLibrary = Def.task {
     val conv = fileConverter.value
@@ -66,6 +78,8 @@ object EveryUIQtPlugin extends AutoPlugin {
     everyuiQtEmbedded := Seq("**"),
     everyuiQtMedia := libraryDependencies.value.exists(_.name == "everyui-qt-media"),
     everyuiQtPkgConfig := QtPackages.pkgConfig,
+    everyuiQtHeapCap := "512m",
+    everyuiQtGcThreads := 4,
     everyuiQtCheck := Def.uncached {
       val (web, media, pkgConfig) = (everyuiQtWeb.value, everyuiQtMedia.value, everyuiQtPkgConfig.value)
       val absent = QtPackages.missing(web, media, n => QtPackages.exists(n, pkgConfig))
@@ -93,7 +107,7 @@ object EveryUIQtPlugin extends AutoPlugin {
     },
     Compile / fullClasspath := Def.uncached((Compile / fullClasspath).value ++ webLibrary.value),
     Test / fullClasspath := Def.uncached((Test / fullClasspath).value ++ webLibrary.value),
-    nativeConfig := config(nativeConfig.value, everyuiQtWeb.value, everyuiQtMedia.value, everyuiQtEmbedded.value,
-      everyuiQtPkgConfig.value)
+    nativeConfig := collector(config(nativeConfig.value, everyuiQtWeb.value, everyuiQtMedia.value,
+      everyuiQtEmbedded.value, everyuiQtPkgConfig.value), everyuiQtHeapCap.value, everyuiQtGcThreads.value)
   )
 }

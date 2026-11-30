@@ -340,12 +340,19 @@ object Platform {
   /** The share of the machine's memory in use. */
   def memoryUsedPct(): Int = (for (total <- memInfo("MemTotal"); free <- memInfo("MemAvailable")) yield
     ((total - free).toDouble * 100.0 / total.toDouble).toInt).getOrElse(-1)
-  /** Its memory in words, for `everyui.perf.FrameLog`: what the process holds, of the machine's. */
+  /** Its memory in words, for `everyui.perf.FrameLog` and `Debug`'s heap line: what the process holds, of the
+    * machine's, what of it the system has swapped out, and the page faults so far that read from disk (the swap among
+    * them): a collection marks and sweeps the whole heap, so one whose pages were swapped out reads them back, and a
+    * count that climbs with a long pause says the pause was the disk's. */
   def memoryNote(): String = {
-    val rss = read("/proc/self/status").linesIterator.find(_.startsWith("VmRSS:"))
+    val status = read("/proc/self/status")
+    def kb(name: String): Long = status.linesIterator.find(_.startsWith(name + ":"))
       .flatMap(_.split("\\s+").lift(1)).flatMap(_.toLongOption).getOrElse(0L)
-    "rss " + everyui.perf.FrameLog.megabytes(rss.toDouble * 1024.0) + " of " +
-      memInfo("MemTotal").map(kb => math.round(kb.toDouble / 1024.0).toString).getOrElse("?") + " MB"
+    val faults = read("/proc/self/stat").split(')').lastOption.map(_.trim.split(' '))
+      .flatMap(_.lift(9)).getOrElse("?")
+    "rss " + everyui.perf.FrameLog.megabytes(kb("VmRSS").toDouble * 1024.0) + " of " +
+      memInfo("MemTotal").map(kb => math.round(kb.toDouble / 1024.0).toString).getOrElse("?") + " MB, swapped " +
+      everyui.perf.FrameLog.megabytes(kb("VmSwap").toDouble * 1024.0) + " MB, " + faults + " faults from disk"
   }
   private def memInfo(name: String): Option[Long] = read("/proc/meminfo").linesIterator.find(_.startsWith(name + ":"))
     .flatMap(_.split("\\s+").lift(1)).flatMap(_.toLongOption)

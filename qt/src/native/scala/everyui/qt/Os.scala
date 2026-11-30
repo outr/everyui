@@ -29,11 +29,25 @@ object Os {
   def made[T](name: String): Option[T] =
     Reflect.lookupInstantiatableClass(name).map(_.newInstance().asInstanceOf[T])
 
-  /** What the collector says of its heap: its size as far as it has grown (Immix tells no live size), the collections
-    * so far and the nanoseconds they took. */
-  def heap(): (Long, Long, Long) = {
-    import scala.scalanative.runtime.GC
-    (GC.getUsedHeapSize().toLong, GC.getStatsCollectionTotal().toLong, GC.getStatsCollectionDurationTotal().toLong)
+  /** The collector's heap as far as it has grown (Immix and Commix tell no live size), in bytes. */
+  def heap(): Long = scala.scalanative.runtime.GC.getUsedHeapSize().toLong
+
+  /** The collections so far and the nanoseconds they took, as the collector counts them: Immix's from the threads
+    * stopped to the world let go, Commix's to its sweep done (which runs beside the program after the stop); -1 with no
+    * collector, `GC.none`. A collection is counted as its marking ends, with every thread stopped (Scala Native's
+    * `scalanative_GC_completedMarkCycle`), so a frame it stopped sees it at once: Commix adds to its own total only when
+    * its sweep is done, a frame or more later. Plain reads, cheap enough for every frame. */
+  def collections(): Long = {
+    val gc = scala.scalanative.meta.LinktimeInfo.garbageCollector
+    if (gc == "immix" || gc == "commix") Hooks.completedMarkCycle.toLong
+    else scala.scalanative.runtime.GC.getStatsCollectionTotal().toLong
+  }
+  def collectedNs(): Long = scala.scalanative.runtime.GC.getStatsCollectionDurationTotal().toLong
+
+  /** The collector the binary was linked with (`immix`, `commix` with the threads it marks and sweeps on, `none`). */
+  def collector(): String = {
+    val gc = scala.scalanative.meta.LinktimeInfo.garbageCollector
+    if (gc == "commix") gc + " on " + sys.env.getOrElse("GC_NPROCS", "its own count of") + " threads" else gc
   }
 
   /** The most the collector's heap may grow to, in bytes (GC_MAXIMUM_HEAP_SIZE, or the machine's memory). */
@@ -46,6 +60,10 @@ object Os {
     * Native gives a thread no name of its own, every one the program's. */
   def nameThread(name: String): Unit =
     Zone.acquire { implicit z => Posix.pthread_setname_np(Posix.pthread_self(), toCString(name.take(15))) }
+
+  @extern private object Hooks {
+    @name("scalanative_GC_completedMarkCycle") var completedMarkCycle: CUnsignedLongLong = extern
+  }
 
   @extern private object Posix {
     def pthread_self(): CUnsignedLong = extern

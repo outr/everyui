@@ -17,19 +17,26 @@ object DebugProbe {
 
   def heap(): DebugHeap = {
     val r = Runtime.getRuntime
-    var count = 0.0
-    var ms = 0.0
-    try java.lang.management.ManagementFactory.getGarbageCollectorMXBeans.forEach { b =>
-      count += math.max(0L, b.getCollectionCount).toDouble
-      ms += math.max(0L, b.getCollectionTime).toDouble
-    }
-    catch {
-      case _: Throwable =>
-        count = -1.0
-        ms = -1.0
-    }
-    DebugHeap((r.totalMemory - r.freeMemory).toDouble, r.maxMemory.toDouble, count, ms, "")
+    DebugHeap((r.totalMemory - r.freeMemory).toDouble, r.maxMemory.toDouble, "")
   }
+
+  /** The collections so far that stopped the program (a concurrent cycle's bean, G1's and ZGC's, is passed over: it runs
+    * beside it), and their ms; -1 where the JVM tells none. */
+  def collections(): Double = beans(_.getCollectionCount)
+  def collectedMs(): Double = beans(_.getCollectionTime)
+
+  private def beans(of: java.lang.management.GarbageCollectorMXBean => Long): Double = try {
+    var sum = 0.0
+    java.lang.management.ManagementFactory.getGarbageCollectorMXBeans.forEach { b =>
+      if (!b.getName.contains("Concurrent") && !b.getName.contains("Cycles")) sum += math.max(0L, of(b)).toDouble
+    }
+    sum
+  } catch { case _: Throwable => -1.0 }
+
+  /** How many threads the process has: /proc/self/task's entries counted without reading each where there is /proc
+    * (the summary's count, every report), else the JVM's. */
+  def threadCount(): Int = Option(new java.io.File("/proc/self/task").list).map(_.length)
+    .getOrElse(java.lang.management.ManagementFactory.getThreadMXBean.getThreadCount)
 
   /** The JVM's threads by their whole names, with the native ones (a driver's, GLib's) Linux has beside them. */
   def threads(): List[DebugThread] = {

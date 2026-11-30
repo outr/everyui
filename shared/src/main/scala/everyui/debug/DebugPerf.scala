@@ -11,7 +11,9 @@ import everyui.task.Frames
   * platform's ("draw": drawing it, and whatever else held the thread), with what asked for it: the first wake,
   * request or hold since the frame before (the component whose children changed, or where on the stack a property was
   * set), or the loop's own wants (a hold out, a task running, a screen that needs frames). A frame `Debug.slowMs` or
-  * longer is said with all that and the container that took longest to place; each window says its frames. */
+  * longer is said with all that and the container that took longest to place, and with `gc=<n> in <ms>ms` where a
+  * collection ran while it did (`DebugGc`: it stopped the thread that draws, so that much of the frame was the
+  * collector's); each window says its frames, and how many a collection held and for how long. */
 object DebugPerf {
   // the frame under way: its layout and measure so far, the containers placed and the slowest of them
   private var layoutMs = 0.0
@@ -32,6 +34,8 @@ object DebugPerf {
   private var layouts = 0.0
   private var measures = 0.0
   private var draws = 0.0
+  private var collected = 0
+  private var collectedMs = 0.0
   private var causes: DebugTally = null
 
   private[debug] def start(): Unit = {
@@ -75,6 +79,8 @@ object DebugPerf {
 
   /** A frame begins: what asked for it is the first ask since the last began, or else what the loop wants it for. */
   private[everyui] def began(): Unit = {
+    // a collection between frames held none
+    DebugGc.look()
     if (asking.nonEmpty) {
       cause = asking
       causeOwner = askingOwner
@@ -100,9 +106,15 @@ object DebugPerf {
 
   /** The frame begun last ended: `ms` from its start to the next's, `updateMs` of it the app's update. */
   private[everyui] def frame(ms: Double, updateMs: Double): Unit = {
+    DebugGc.look()
     // a gap this long is the app having been away, not a frame it drew
     if (ms < 5000.0 && causes != null) {
       val draw = math.max(0.0, ms - updateMs)
+      val gc = DebugGc.found > 0.0
+      if (gc) {
+        collected += 1
+        collectedMs += DebugGc.foundMs
+      }
       frames += 1
       updates += updateMs
       layouts += layoutMs
@@ -118,6 +130,7 @@ object DebugPerf {
         Debug.say(DebugCategory.Perf, if (Debug.slowMs > 0.0) "slow frame" else "frame", owner,
           List("ms" -> tenths(ms), "update" -> tenths(updateMs), "layout" -> tenths(layoutMs),
             "measure" -> tenths(measureMs), "draw" -> tenths(draw), "placed" -> placed.toString, "cause" -> cause) ++
+            (if (gc) List("gc" -> DebugGc.foundText) else Nil) ++
             (if (heaviest == null) Nil
             else List("heaviest" -> (Debug.owner(heaviest) + " " + tenths(heaviestMs) + "ms"))))
       }
@@ -141,6 +154,8 @@ object DebugPerf {
     layouts = 0.0
     measures = 0.0
     draws = 0.0
+    collected = 0
+    collectedMs = 0.0
     if (causes != null) causes.clear()
   }
 
@@ -154,6 +169,7 @@ object DebugPerf {
       Debug.say(DebugCategory.Perf, "frames", "", List("frames" -> frames.toString, "fps" -> tenths(n / seconds),
         "slow" -> slow.toString, "worst" -> tenths(worst), "update" -> tenths(updates / n),
         "layout" -> tenths(layouts / n), "measure" -> tenths(measures / n), "draw" -> tenths(draws / n),
+        "gc" -> (collected.toString + " frames, " + tenths(collectedMs) + "ms"),
         "causes" -> causes.top(4)))
     }
     clearWindow()

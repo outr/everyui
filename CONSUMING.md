@@ -4247,8 +4247,8 @@ for what is in no container), an address for the network, nothing for a line abo
 
 | Category | Lines | What they say |
 |---|---|---|
-| `perf` | `slow frame`, `frames` | A frame `slowMs` or longer: its time, the app's update, the layout passes in it, the words fitted and sizes read (`measure`, which may be inside the layout), the rest the platform's (`draw`), the containers placed and the slowest, and what asked for it: the component whose children changed, the place on the stack a property was set from, a hold, a task, the screen that needs frames. Each window: frames, fps, slow frames, the worst, the averages and the causes counted. |
-| `memory` | `heap`, `components`, `handlers`, `undisposed`, `large …` | The heap in use and its cap, the collections in the window and their time (the JVM's, ART's, Scala Native's; the web's `performance.memory` where Chrome has it, no collections; a Roku's share of its limit); the components alive, made and disposed of in the window, the kinds alive the most (counted from when memory was turned on), the pictures held; on Qt the nodes with handlers. As they come: each component taken out of its container and neither disposed of nor put back by the end of its turn (a leak suspect), with the path it was taken from; each picture decoded at `largeKb` or more, with the view that holds it; each request or response body and socket frame that large; each file's bytes handed to `Files.source`, `save` or `download`; and an app's own through `Debug.large(kind, bytes, owner, reason)`. |
+| `perf` | `slow frame`, `frames` | A frame `slowMs` or longer: its time, the app's update, the layout passes in it, the words fitted and sizes read (`measure`, which may be inside the layout), the rest the platform's (`draw`), the containers placed and the slowest, and what asked for it: the component whose children changed, the place on the stack a property was set from, a hold, a task, the screen that needs frames. A collection that ran while it did is said with it (`gc=1 in 2836.4ms`: it stopped the thread that draws, so that much of the frame was the collector's). Each window: frames, fps, slow frames, the worst, the averages, the frames a collection held and for how long (`gc=2 frames, 61.0ms`) and the causes counted. |
+| `memory` | `heap`, `components`, `handlers`, `undisposed`, `large …` | The heap in use and its cap, the collections in the window, their time and the longest one (`gc=3 in 41.2ms longest=25.6ms`: the JVM's collections that stopped it, ART's, Scala Native's Immix and Commix; the web's `performance.memory` where Chrome has it, no collections; a Roku's share of its limit), and on Qt the collector (`commix on 4 threads`), the RSS, what the system has swapped out and the page faults so far that read from disk (a long collection with the faults climbing was the swap's: the collector reading back pages the system put out); the components alive, made and disposed of in the window, the kinds alive the most (counted from when memory was turned on), the pictures held; on Qt the nodes with handlers. As they come: each component taken out of its container and neither disposed of nor put back by the end of its turn (a leak suspect), with the path it was taken from; each picture decoded at `largeKb` or more, with the view that holds it; each request or response body and socket frame that large; each file's bytes handed to `Files.source`, `save` or `download`; and an app's own through `Debug.large(kind, bytes, owner, reason)`. |
 | `threads` | `threads` | How many, each pool by its name with how many and what it is for (`rapid-* x8 (rapid's task pool)`, `spice-curl`, `everyui-work`, `Thread (pooled) x8 (Qt's raster painting pool)`, `RenderThread`), those started and ended since the window before, and the busiest by CPU and switches. The JVM's by their whole names, the native ones from /proc; the web, a Roku and an Apple TV say once that they have none to tell. |
 | `events` | `wakeups`, `frame loop`, `frame loop woken`, `timers asked`, `calls posted`, `platform loop`, `motion …` | Wakeups a second (the frame loop woken from idle, timers asked, calls posted) and where each came from; the loop's state (running or idle, holds, frames owed, whether it wants the next); the platform's own loop where it can say (Qt's events by what each was for, a paint by its node with its pixels; Android's main-thread messages by who sent them, and each motion's view in sight or not); each motion started and stopped, and each running that cannot be seen (hidden, outside a box that clips it, outside the window, or in no container), with why. |
 | `network` | `request`, `socket open`, `socket closed`, `socket frames` | Through EveryUI's network module (`Network.http`, `Network.webSocket` and the durable sockets over it): each request with its method, address (its query left off), status, ms and bytes sent and heard; each socket opening (with how long it took) and closing; each window, a socket's frames sent and heard, their bytes and the largest. A log's own endpoint (`Network.unobserved`, `RemoteLog`'s) is passed over. |
@@ -6774,11 +6774,30 @@ from the palette. Ubuntu 24.04's Qt 6.4 plays through GStreamer: a player needs 
 6.4's player fails as it is made (a crash in Qt's own GStreamer backend), so an app with players names them among its
 dependencies there. Qt 6.5 and later play through FFmpeg.
 
-**Memory.** Scala Native's garbage collector (Immix) lets its heap grow toward the machine's memory, as a JVM's does,
-collecting when it must rather than early. An app that wants a ceiling sets one where it is launched, in its
-`.desktop` file's `Exec` or a wrapper script: `GC_MAXIMUM_HEAP_SIZE=256m myapp` (and `GC_INITIAL_HEAP_SIZE` for the
-start). Scrolling the rich list demo's 5000 rows adds about 108 MB with no ceiling, and 6 MB under 32 MB, running as
-well (DESIGN.md).
+**Memory and the collector.** An app built with `EveryUIQtPlugin` links Scala Native's Commix, which marks on several
+threads and sweeps beside the program, where Immix (Scala Native's default) does both alone with the program stopped,
+and its binary caps the heap at 512 MB and Commix at 4 threads (at most the processors less one): it puts
+`GC_MAXIMUM_HEAP_SIZE=512m` and `GC_NPROCS=4` in its own environment as it starts, before the collector reads them,
+unless the environment it was started in has them, so a `.desktop` file's `Exec`, a wrapper script or a person's own
+`GC_MAXIMUM_HEAP_SIZE=1g myapp` wins. The build changes them with `everyuiQtHeapCap := "768m"` and
+`everyuiQtGcThreads := 2` (`""` and `0` leave each to the collector: the machine's memory, and the processors less one
+up to 8), and Immix with `nativeConfig ~= (_.withGC(scala.scalanative.build.GC.immix))` after the plugin's settings.
+Programs the app starts inherit the two variables. An app that holds more than about a third of its cap alive collects
+more often near it, and one that holds more than the cap runs out of memory: set the cap to fit (debug logging's
+`memory` line says the heap, its cap, the collections and the longest).
+
+Why a cap: a collection marks every object alive and sweeps the whole heap, and a heap that has grown large is mostly
+garbage nobody touches between collections, which a machine short of memory swaps out; the next collection reads it
+back from disk with every thread stopped. A chat soak (`--demo=chatsoak`, a reply streamed a token per socket event,
+the conversation switched every 15 s, about 200 MB alive) on a machine with 80 GB in swap had one collection of 1.0 to
+4.6 seconds once the heap grew past 512 MB, under Immix and Commix alike, 49,000 page faults from disk in the longest;
+capped at 256 or 512 MB the longest was 26 to 400 ms with Commix and 118 to 785 ms with Immix, and with the machine
+quiet Commix's collections took 10 to 14 ms where Immix's took 35 to 40. DESIGN.md has the table. A chat app's own heap
+is tens of MB, and what it allocates at rest is what its sockets bring: about 420 KB a second for fifty small events
+a second on Scala Native, 540 before spice 1.10.19 (an ack sent ten times a second whatever came in, every frame
+encoded through Scala Native's costly `getBytes`) and fabric 1.30.7 (every number parsed through a BigDecimal); debug
+logging's `perf,memory,summary` adds 5 KB a second. The rich list demo's 5000 rows add about 108 MB with no cap, and 6 MB under
+32 MB, running as well (DESIGN.md).
 
 **Idle, and threads.** A window left alone does nothing: no frames, no timers, no paints (a relative time on screen,
 "2m", ticks once a second). A motion rests while its node is out of sight (scrolled out of the box that clips it,

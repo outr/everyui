@@ -5,19 +5,18 @@ import everyui.image.ImageBudget
 import everyui.perf.FrameLog.{megabytes, tenths}
 
 /** `Debug`'s memory (`DebugCategory.Memory`). Each window says the heap (`DebugProbe.heap`: in use, the most it may
-  * grow to, the collections in the window and their time, and the platform's own words), how many nodes have handlers
-  * where the platform counts them (Qt's), and the components: alive (`Component.liveNow`), made and disposed of in the
-  * window, the kinds alive the most (counted from when memory was turned on, `Component.countKinds`), and the
-  * pictures drawn and kept out of sight. As they come it says each component taken out of its container and, by the
-  * end of that turn, neither disposed of nor put back (a leak suspect: what it was bound to holds it, and all it
-  * holds), with the containers it was taken out of; and each large allocation, `Debug.largeBytes` or more (a picture
-  * decoded, a request's or a socket frame's body, an app's own through `Debug.large`), with what holds it. */
+  * grow to, the collections in the window, their time and the longest (`DebugGc`), and the platform's own words),
+  * how many nodes have handlers where the platform counts them (Qt's), and the components: alive
+  * (`Component.liveNow`), made and disposed of in the window, the kinds alive the most (counted from when memory was
+  * turned on, `Component.countKinds`), and the pictures drawn and kept out of sight. As they come it says each
+  * component taken out of its container and, by the end of that turn, neither disposed of nor put back (a leak
+  * suspect: what it was bound to holds it, and all it holds), with the containers it was taken out of; and each large
+  * allocation, `Debug.largeBytes` or more (a picture decoded, a request's or a socket frame's body, an app's own
+  * through `Debug.large`), with what holds it. */
 object DebugMemory {
   private var made = 0
   private var disposed = 0
   private var suspects = 0
-  private var collections = -1.0
-  private var collectionMs = -1.0
   // whether kinds were counted for this, and are no longer when it stops (an app's own count is left as it is)
   private var kindsOwn = false
 
@@ -26,9 +25,6 @@ object DebugMemory {
     disposed = 0
     kindsOwn = !Component.countingKinds
     Component.countKinds()
-    val heap = everyui.render.DebugProbe.heap()
-    collections = heap.collections
-    collectionMs = heap.collectionMs
   }
 
   private[debug] def stop(): Unit = if (kindsOwn) {
@@ -66,13 +62,11 @@ object DebugMemory {
   /** The heap now, a line's fields. */
   private[debug] def heapFields(): List[(String, String)] = {
     val heap = everyui.render.DebugProbe.heap()
-    val gcs = if (heap.collections >= 0.0 && collections >= 0.0) heap.collections - collections else -1.0
-    val gcMs = if (heap.collectionMs >= 0.0 && collectionMs >= 0.0) heap.collectionMs - collectionMs else -1.0
-    collections = heap.collections
-    collectionMs = heap.collectionMs
+    DebugGc.look()
     List("used" -> (if (heap.used >= 0.0) megabytes(heap.used) + " MB" else "?"),
       "cap" -> (if (heap.cap > 0.0) megabytes(heap.cap) + " MB" else "?")) ++
-      (if (gcs >= 0.0) List("gc" -> (math.round(gcs).toString + " in " + tenths(gcMs) + "ms")) else Nil) ++
+      (if (DebugGc.known) List("gc" -> (math.round(DebugGc.collections).toString + " in " + tenths(DebugGc.collectedMs) +
+        "ms"), "longest" -> (tenths(DebugGc.longest) + "ms")) else Nil) ++
       (if (heap.note.nonEmpty) List("platform" -> heap.note) else Nil)
   }
 

@@ -29,15 +29,27 @@ object Os {
     if (words.endsWith(own)) words.dropRight(own.length) else words.take(words.length - own.length)
   }
 
-  /** What the collector says of its heap: the bytes in use, the collections so far and the time they took, in
-    * nanoseconds (the JDK counts it in milliseconds). */
-  def heap(): (Long, Long, Long) = {
-    val runtime = Runtime.getRuntime
-    val beans = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans
-    var count = 0L
-    var time = 0L
-    beans.forEach(b => { count += math.max(0L, b.getCollectionCount); time += math.max(0L, b.getCollectionTime) })
-    (runtime.totalMemory - runtime.freeMemory, count, time * 1000000L)
+  /** The bytes of the heap in use. */
+  def heap(): Long = Runtime.getRuntime.totalMemory - Runtime.getRuntime.freeMemory
+
+  /** The collections so far that stopped the program and the nanoseconds they took (the JDK counts them in
+    * milliseconds; a concurrent cycle's bean, G1's and ZGC's, is passed over: it runs beside the program). */
+  def collections(): Long = beans(_.getCollectionCount)
+  def collectedNs(): Long = beans(_.getCollectionTime) * 1000000L
+
+  private def beans(of: java.lang.management.GarbageCollectorMXBean => Long): Long = {
+    var sum = 0L
+    java.lang.management.ManagementFactory.getGarbageCollectorMXBeans.forEach { b =>
+      if (!b.getName.contains("Concurrent") && !b.getName.contains("Cycles")) sum += math.max(0L, of(b))
+    }
+    sum
+  }
+
+  /** The JVM's collectors, by their beans' names. */
+  def collector(): String = {
+    val names = scala.collection.mutable.ListBuffer.empty[String]
+    java.lang.management.ManagementFactory.getGarbageCollectorMXBeans.forEach(b => names += b.getName)
+    names.mkString(" + ")
   }
 
   /** The most the heap may grow to, in bytes (-Xmx). */

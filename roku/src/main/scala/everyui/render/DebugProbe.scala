@@ -12,10 +12,14 @@ object DebugProbe {
   def heap(): DebugHeap = {
     val pct = Platform.memoryUsedPct()
     val level = Platform.memoryLevel()
-    DebugHeap(-1.0, -1.0, -1.0, -1.0, (if (pct >= 0) pct.toString + "% of the channel's limit" else "") +
+    DebugHeap(-1.0, -1.0, (if (pct >= 0) pct.toString + "% of the channel's limit" else "") +
       (if (level.nonEmpty) (if (pct >= 0) ", " else "") + "level " + level else ""))
   }
+  /** No collections told: -1. */
+  def collections(): Double = -1.0
+  def collectedMs(): Double = -1.0
   def threads(): List[DebugThread] = Nil
+  def threadCount(): Int = -1
   def threadNote(): String = "a Roku runs the channel on its render thread and Task nodes, which it cannot list"
   def loop(on: Boolean): Unit = ()
   def loopReport(): List[String] = Nil

@@ -28,13 +28,23 @@ object DebugProbe {
   /** Where the call came from: the app's frames, or EveryUI's components'. */
   def caller(): String = DebugStack.pick(new Throwable().getStackTrace.toList.map(_.toString))
 
-  def heap(): DebugHeap = {
-    val (used, collections, ns) = Os.heap()
-    DebugHeap(used.toDouble, Os.heapCap().toDouble, collections.toDouble, ns.toDouble / 1.0e6,
-      Platform.memoryNote())
+  def heap(): DebugHeap = DebugHeap(Os.heap().toDouble, Os.heapCap().toDouble, Os.collector() + ", " + Platform.memoryNote())
+
+  /** The collections so far, and their ms (`Os.collections`); -1 where the collector counts none. */
+  def collections(): Double = {
+    val n = Os.collections()
+    if (n < 0L) -1.0 else n.toDouble
+  }
+  def collectedMs(): Double = {
+    val ns = Os.collectedNs()
+    if (ns < 0L) -1.0 else ns.toDouble / 1.0e6
   }
 
   /** The JVM edition's Java threads by their whole names, and the rest as the system names them. */
+  /** How many threads the process has, the entries of /proc/self/task counted without reading each (the summary's
+    * count, every report: reading every thread's stat and status for it made 750 KB of garbage a report). */
+  def threadCount(): Int = Option(new java.io.File("/proc/self/task").list).map(_.length).getOrElse(-1)
+
   def threads(): List[DebugThread] = {
     val jvm = Os.javaThreads()
     val cut = jvm.map(t => if (t.name.length <= 15) t.name else t.name.take(7) + ".." + t.name.takeRight(6)).toSet

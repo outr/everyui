@@ -68,6 +68,27 @@
 #include <unistd.h>
 #endif
 
+// The collector's defaults on Scala Native (EveryUIQtPlugin's everyuiQtHeapCap and everyuiQtGcThreads, defined as
+// EVERYUI_GC_MAXIMUM_HEAP_SIZE and EVERYUI_GC_NPROCS): put in the environment before main, where Scala Native starts
+// its collector, which reads them there, unless the environment the program was started in has them already, so a
+// launcher's or a person's own GC_MAXIMUM_HEAP_SIZE and GC_NPROCS win. The JVM's edition is built without them.
+#if defined(EVERYUI_GC_MAXIMUM_HEAP_SIZE) || defined(EVERYUI_GC_NPROCS)
+#include <string>
+#include <unistd.h>
+namespace {
+__attribute__((constructor)) void euiCollectorDefaults() {
+#ifdef EVERYUI_GC_MAXIMUM_HEAP_SIZE
+  setenv("GC_MAXIMUM_HEAP_SIZE", EVERYUI_GC_MAXIMUM_HEAP_SIZE, 0);
+#endif
+#ifdef EVERYUI_GC_NPROCS
+  // at most the processors less one, as Commix takes its own default
+  long others = std::max(1L, sysconf(_SC_NPROCESSORS_ONLN) - 1L);
+  setenv("GC_NPROCS", std::to_string(std::min(long(EVERYUI_GC_NPROCS), others)).c_str(), 0);
+#endif
+}
+}  // namespace
+#endif
+
 namespace eui {
 
 QApplication *app = nullptr;

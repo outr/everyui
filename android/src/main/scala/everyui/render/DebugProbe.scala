@@ -27,15 +27,23 @@ object DebugProbe {
 
   def heap(): DebugHeap = {
     val r = Runtime.getRuntime
-    def stat(name: String): Double =
-      try android.os.Debug.getRuntimeStat(name).toDouble catch { case _: Throwable => -1.0 }
-    DebugHeap((r.totalMemory - r.freeMemory).toDouble, r.maxMemory.toDouble, stat("art.gc.gc-count"),
-      stat("art.gc.gc-time"), Platform.memoryNote())
+    DebugHeap((r.totalMemory - r.freeMemory).toDouble, r.maxMemory.toDouble, Platform.memoryNote())
   }
+
+  /** ART's collections so far, and their ms; -1 where it tells none. */
+  def collections(): Double = stat("art.gc.gc-count")
+  def collectedMs(): Double = stat("art.gc.gc-time")
+
+  private def stat(name: String): Double =
+    try android.os.Debug.getRuntimeStat(name).toDouble catch { case _: Throwable => -1.0 }
 
   /** Each thread of the process by its name and id, with the CPU it has used so far (user and system time, ticks
     * of 10 ms) and its context switches. */
   private lazy val self: String = new java.io.File("/proc/self").getCanonicalFile.getName
+
+  /** How many threads the process has, the entries of /proc/self/task counted without reading each (the summary's
+    * count, every report). */
+  def threadCount(): Int = Option(new java.io.File("/proc/self/task").list).map(_.length).getOrElse(-1)
 
   def threads(): List[DebugThread] =
     Option(new java.io.File("/proc/self/task").listFiles).map(_.toList).getOrElse(Nil).flatMap { task =>

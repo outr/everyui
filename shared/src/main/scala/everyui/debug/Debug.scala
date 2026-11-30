@@ -150,6 +150,8 @@ object Debug {
     if (events != wasEvents) { if (events) DebugEvents.start() else DebugEvents.stop() }
     if (network != wasNetwork) { if (network) DebugNetwork.start() else DebugNetwork.stop() }
     if (summary != wasSummary && summary) DebugSummary.start()
+    // the collections, which the frames and the memory report both look at
+    if ((perf || memory) && !(wasPerf || wasMemory)) DebugGc.start()
     // the frame loop's watcher, for perf's causes and events' wakes
     everyui.task.Frames.watched = perf || events
     everyui.task.Frames.watcher = if (perf || events) (kind: String) => asked(kind) else (_: String) => ()
@@ -199,6 +201,7 @@ object Debug {
     if (network) DebugNetwork.report(seconds)
     // the windows' counts begin again
     DebugSummary.window()
+    DebugGc.window()
   }
 
   /** A frame of the screen manager's loop begins (`DebugPerf.began`). */

@@ -2145,6 +2145,69 @@ paints nothing until it is put in the window, and stops as it is taken out. Moti
 motion's rule as the platform is asked: nothing started in no window, once as it is put there however deep, stopped
 and started again with what it is in, nothing again on a move within the window. QtSpinSpec holds as it was.
 
+### Seconds-long collections: the swap, the collector and its cap (2026-11-30)
+
+Voidcraft's desktop (everyui-qt 0.1.74, Immix, `GC_MAXIMUM_HEAP_SIZE=3g`) froze for seconds now and then: frames of
+1,089 and 3,716 ms almost all "draw", and its debug memory line, which counts Scala Native's collections from the
+collector's own totals (`GC.getStatsCollectionTotal`, `getStatsCollectionDurationTotal`), said `gc=1 in 1708.7ms` to
+`gc=1 in 9639.4ms` eleven times in its log, the heap grown to 2 and 2.9 GB with 1.1 to 2.8 GB of the process resident.
+Scala Native's numbers were real all along; most windows said `gc=0` because a heap that large collects rarely.
+
+A chat soak reproduced it: `--demo=chatsoak` streaming a reply a token per DurableSocket event (server/'s
+`--ticker=20`), switching conversation every 15 s, with `ballast=150` (150 MB of small objects held, as an app holds
+its history; about 205 MB alive in all), three minutes under each collector and cap side by side, a heartbeat on the
+thread that draws every 16 ms (`--walk=beat:on`, `beat`) for how late it came, and the collector's own statistics
+(`GC_STATS_FILE`, built with `withStatsEnabled(true)`: Immix's mark, sweep and sync per collection; Commix's stop,
+mark and nullify, its sweep running beside the program). On this machine, with 80 GB in swap and a load of 12 to 50:
+
+| cap | collector | collections | longest | p99 | heartbeat p99 / longest late | RSS |
+|---|---|---|---|---|---|---|
+| 256m | Immix | 25 | 118 ms | 68 ms | 4.2 / 113 ms | 365 MB |
+| 256m | Commix (8 threads) | 14 | 26 ms | 23 ms | 4.6 / 84 ms | 369 MB |
+| 256m | Commix (4) | 14 | 41 ms | 31 ms | 5.0 / 64 ms | 369 MB |
+| 512m | Immix | 5 | 785 ms | 721 ms | 7.1 / 787 ms | 550 MB |
+| 512m | Commix (8) | 5 | 258 ms | 11 ms | 7.7 / 256 ms | 554 MB |
+| 512m | Commix (4) | 5 | 398 ms | 46 ms | 7.8 / 390 ms | 550 MB |
+| 1g | Immix | 5 | 4,090 ms | 120 ms | 9.1 / 4,183 ms | 556 MB |
+| 1g | Commix (8) | 5 | 1,048 ms | 60 ms | 9.2 / 1,061 ms | 570 MB |
+| 1g | Commix (4) | 5 | 1,536 ms | 57 ms | 8.5 / 1,551 ms | 571 MB |
+| 3g | Immix | 5 | 4,555 ms | 37 ms | 5.5 / 4,556 ms | 567 MB |
+| 3g | Commix (8) | 5 | 1,009 ms | 15 ms | 5.3 / 1,090 ms | 574 MB |
+| 3g | Commix (4) | 5 | 1,321 ms | 21 ms | 4.6 / 1,390 ms | 573 MB |
+
+Uncapped past 512 MB the heap grew to 724 MB in each, and one collection in each run took seconds: in Immix's at 3g
+the mark took 4.54 s where the others took 17 to 35 ms, and the process's page faults from disk went from 156 to
+49,295 across it, 40 MB of it swapped (the memory line now says both). The kernel had put the heap's cold pages out to
+swap, and the collection, marking everything alive with every thread stopped, read them back. Commix's parallel marking
+overlaps those reads (a quarter of Immix's stall); a cap keeps the heap small enough to stay resident (256 MB: no stall
+at all, Commix's longest 26 ms). With the machine quiet the same soak at 1g never stalled: Immix 35 to 40 ms a
+collection, Commix 10 to 14. With no collector at all (`GC.none`) the heap only grows, 3.3 MB a second streaming. CPU
+was the same across them (8 to 11 s in the run).
+
+So the Qt plugin links Commix, and its binary caps the heap at 512 MB and Commix at 4 threads unless its environment
+says otherwise: Scala Native reads `GC_*` from the environment as the collector starts in main, so the C++ layer's
+constructor sets them first where they are not set (`setenv(…, 0)`), defined by `everyuiQtHeapCap` and
+`everyuiQtGcThreads`. A value built in with `GarbageCollectorConfig` would do the same, but fails the build under a
+collector that has no such setting (Immix has no thread count), so an app could not switch collector without undoing
+it. 4 threads rather than Commix's own processors less one (up to 8): no measurable loss here, and a desktop shared
+with other work is not all the collector's.
+
+What a chat app allocates at rest is what its sockets bring. Under `GC.none` (whose heap size is every byte
+allocated) the soak allocates 8.5 KB a second with nothing coming in, 540 KB a second with fifty small events a
+second on its DurableSocket, and 3.3 MB a second streaming them into the transcript; debug logging's `perf,memory,
+summary` added 30 KB a second (5 KB now, below), `all` 1.1 MB (every wake and frame said). Probed on Scala Native (spice's curl client, a
+probe spec under `GC.none`), each event cost 13 KB: fabric's parser read every number through a `BigDecimal` and
+built every string in a `StringBuilder` (5.8 KB for a 70-character event, 2.5 KB now); `String.getBytes(UTF_8)` costs
+4.8 KB a call on Scala Native, for every frame sent (124 bytes through spice's own encoder); and the durable socket
+acked the highest sequence every 100 ms whatever came in, a frame written, sent and read by the server ten times a
+second from every idle socket. fabric 1.30.7 and spice 1.10.19 fix those: an event costs 10.1 KB in the probe, and the soak
+at rest with its socket 421 KB a second where it was 540. Debug logging's summary counted the threads by reading
+every thread's stat and status from /proc, 750 KB on the JVM every five seconds; it counts /proc/self/task's entries
+now, and a report of perf, memory and summary costs 115 KB (QtIdleAllocSpec, with a window at rest allocating
+nothing). What is left of an event is rapid's: a started task costs about 1.2 KB a fiber and 0.5 KB a `map` on Scala
+Native (its traces and locks), and streaming, 3.2 MB a second, is the transcript re-parsing and re-laying the reply
+at each token.
+
 ## The Qt backend on the JVM: the same Scala, the layer over FFM (2026-11-29)
 
 The qtjvm spike ran the Qt backend on the JVM, its C++ layer a shared library called through the JDK's Foreign

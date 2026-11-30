@@ -67,10 +67,7 @@ object DebugThreads {
   private def byId(all: List[DebugThread]): Map[String, DebugThread] = all.map(t => (t.name + "#" + t.id) -> t).toMap
 
   /** How many threads the process has now, or -1 where it has none to tell. */
-  private[debug] def countNow(): Int = {
-    val all = everyui.render.DebugProbe.threads()
-    if (all.isEmpty) -1 else all.size
-  }
+  private[debug] def countNow(): Int = everyui.render.DebugProbe.threadCount()
 
   /** The window's threads, `seconds` long. */
   private[debug] def report(seconds: Double): Unit = {

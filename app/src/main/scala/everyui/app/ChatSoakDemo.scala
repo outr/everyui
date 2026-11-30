@@ -22,6 +22,8 @@ import scala.concurrent.duration.DurationInt
   * a model's reply comes to an app (server/'s `--ticker=20` sends fifty a second). After `minutes` (10) of it all
   * stops, and the app idles, which `--idleAudit=1` on the Qt backend reports on (its heap, threads, timers and handlers,
   * and what the loop still does).
+  * With `ballast=<MB>` it first makes that much in small objects, in rows, and holds them the whole run, as an app holds
+  * its history, for the collector to mark at each collection (the soak's own heap is tens of MB).
   * It logs `soak start`, `soak minute <n> replies <r> switches <s> events <e> drops <d>` each minute, and `soak idle`. */
 object ChatSoakDemo {
   private val you = Participant("u-you", "You")
@@ -31,6 +33,8 @@ object ChatSoakDemo {
     "fix, with a spec that holds the window hidden for a second and checks that nothing waits on it.\n\n" +
     "- `Frames.request` asks only while the window is shown\n- the spec runs on every backend\n\n" +
     "```scala\nif (shown) Platform.nextFrame(step)\n```\n")
+  // what `ballast` holds: rows of 64 small arrays, as a history's entries hold their words
+  private var held: Vector[Array[AnyRef]] = Vector.empty
 
   def run(): Unit = {
     def arg(name: String, otherwise: Double): Double = Platform.launchArg(name).toDoubleOption.getOrElse(otherwise)
@@ -38,6 +42,19 @@ object ChatSoakDemo {
     val switchEvery = arg("switch", 15.0)
     val keep = arg("keep", 300.0).toInt
     val until = Platform.ticks() + arg("minutes", 10.0) * 60000.0
+    // about 72 bytes an entry with its share of the row
+    val rows = (arg("ballast", 0.0) * 1048576.0 / (64.0 * 72.0)).toInt
+    var made = 0
+    while (made < rows) {
+      val row = new Array[AnyRef](64)
+      var i = 0
+      while (i < 64) {
+        row(i) = new Array[Byte](48)
+        i += 1
+      }
+      held = held :+ row
+      made += 1
+    }
     ui.backgroundColor := Theme.background()
     val conversations = Vector.fill(2)(Var(Vector.empty[ChatEntry]))
     var current = 0

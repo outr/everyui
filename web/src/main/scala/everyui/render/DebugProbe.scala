@@ -22,12 +22,15 @@ object DebugProbe {
   def heap(): DebugHeap = {
     val nodes = dom.document.getElementsByTagName("*").length.toString + " elements"
     val memory = dom.window.performance.asInstanceOf[js.Dynamic].memory
-    if (js.isUndefined(memory) || memory == null) DebugHeap(-1.0, -1.0, -1.0, -1.0, nodes)
-    else DebugHeap(memory.usedJSHeapSize.asInstanceOf[Double], memory.jsHeapSizeLimit.asInstanceOf[Double], -1.0, -1.0,
-      nodes)
+    if (js.isUndefined(memory) || memory == null) DebugHeap(-1.0, -1.0, nodes)
+    else DebugHeap(memory.usedJSHeapSize.asInstanceOf[Double], memory.jsHeapSizeLimit.asInstanceOf[Double], nodes)
   }
 
+  /** No collections told: -1. */
+  def collections(): Double = -1.0
+  def collectedMs(): Double = -1.0
   def threads(): List[DebugThread] = Nil
+  def threadCount(): Int = -1
   def threadNote(): String = "a page runs the app on its one thread"
   def loop(on: Boolean): Unit = ()
   def loopReport(): List[String] = Nil

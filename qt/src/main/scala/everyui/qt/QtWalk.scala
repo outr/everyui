@@ -19,27 +19,55 @@ import everyui.render.Platform
   *   screen:a.png  what the screen shows of the window saved, as its repaints left it (shot draws it all again)
   *   wheel:40:300  a touchpad's scroll of 40 px at the window's middle (or at `:x:y` after), once a frame, 300 times
   *   frames:on     the frames recorded from here; frames:log logs their intervals and the app's work in them
+  *   beat:on       a heartbeat every 16 ms from here (beat:off stops it); beat logs how late its beats came
   *   tree          every component's place and size logged
   *   memory        the process's RSS and PSS logged (/proc/self/smaps_rollup), and its CPU time so far
   *   log:words     a line in the log, to find the place by
   *   quit          the app ends
   * }}} */
 object QtWalk {
-  /** The frames recorded: their intervals' median and 99th percentile, how many ran over 25 ms, and the app's work in
-    * each (its median and 95th percentile), in milliseconds. */
+  /** The frames recorded: their intervals' median and 99th percentile, how many ran over 25 ms, the app's work in
+    * each (its median and 95th percentile), and each one's length from its start to its painting done (its median,
+    * 99th percentile and longest, and how many took 50 ms or more: a collection that stops the program inside a frame
+    * is in its length), in milliseconds. */
   def frames(): String = {
     val cap = 4 * 4096
     val out = new Array[Double](cap)
     val n = math.min(Abi.eui_frames_read(out), cap / 4)
     val starts = (0 until n).map(i => out(i * 4))
     val work = (0 until n).map(i => out(i * 4 + 1)).sorted
+    val lengths = (0 until n).map(i => out(i * 4 + 3) - out(i * 4)).sorted
     val gaps = starts.sliding(2).collect { case Seq(a, b) => b - a }.toVector.sorted
-    def at(v: Seq[Double], q: Double): String = if (v.isEmpty) "-" else "%.2f".format(v(math.min(v.size - 1, (q * v.size).toInt)))
     "frames " + n + " interval median " + at(gaps, 0.5) + " p99 " + at(gaps, 0.99) + " over25 " + gaps.count(_ > 25.0) +
-      " work median " + at(work, 0.5) + " p95 " + at(work, 0.95)
+      " work median " + at(work, 0.5) + " p95 " + at(work, 0.95) + " length median " + at(lengths, 0.5) +
+      " p99 " + at(lengths, 0.99) + " max " + at(lengths, 1.0) + " over50 " + lengths.count(_ >= 50.0)
   }
 
-  /** The process's RSS and PSS (kB) and its CPU time so far (ms), from /proc. */
+  // the heartbeat running (`beat:on`), a new one replacing it, and how late each beat came
+  private var beating = 0
+  private val late = scala.collection.mutable.ArrayBuffer.empty[Double]
+
+  private def beatFrom(of: Int, asked: Double): Unit = Platform.after(0.016, () => if (of == beating) {
+    val now = Platform.ticks()
+    late += math.max(0.0, now - asked - 16.0)
+    beatFrom(of, now)
+  })
+
+  /** The heartbeat's beats since the last said: a call on the thread that draws asked for every 16 ms, and how late
+    * each came (its median, 99th percentile and longest, and how many were 50 ms or more late), in milliseconds. What
+    * holds the thread holds it: a long handler or paint, or a collection that stops the program, which a window with no
+    * frames of its own (a demo driving its views directly) shows nowhere else. */
+  def beats(): String = {
+    val v = late.toVector.sorted
+    late.clear()
+    "beats " + v.size + " late median " + at(v, 0.5) + " p99 " + at(v, 0.99) + " max " + at(v, 1.0) + " over50 " +
+      v.count(_ >= 50.0)
+  }
+
+  private def at(v: Seq[Double], q: Double): String =
+    if (v.isEmpty) "-" else "%.2f".format(v(math.min(v.size - 1, (q * v.size).toInt)))
+
+  /** The process's RSS and PSS (kB) and its CPU time so far (ms) and page faults that read from disk, from /proc. */
   def memory(): String = {
     def read(p: String) = try new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(p)), "UTF-8")
       catch { case _: Throwable => "" }
@@ -49,7 +77,7 @@ object QtWalk {
     val ticks = stat.lift(11).flatMap(_.toLongOption).getOrElse(0L) + stat.lift(12).flatMap(_.toLongOption).getOrElse(0L)
     val entries = new Array[Int](1)
     val cached = Abi.eui_image_cache(entries, 0.0)
-    "rss " + kb("Rss") + " kB pss " + kb("Pss") + " kB cpu " + (ticks * 10L) + " ms nodes " + Abi.eui_get_f64(0L, Ids.Live).toInt +
+    "rss " + kb("Rss") + " kB pss " + kb("Pss") + " kB cpu " + (ticks * 10L) + " ms faults " + stat.lift(9).getOrElse("?") + " nodes " + Abi.eui_get_f64(0L, Ids.Live).toInt +
       " pictures " + entries(0) + " " + cached.toLong + " kB"
   }
 
@@ -121,6 +149,12 @@ object QtWalk {
           step(times.toInt)
           pause = times / 60.0 + 0.5
         case "frames" if what == "on" => Abi.eui_frames_record(1)
+        case "beat" if what == "on" =>
+          beating += 1
+          late.clear()
+          beatFrom(beating, Platform.ticks())
+        case "beat" if what == "off" => beating += 1
+        case "beat" => Platform.log("[measure] " + QtWalk.beats())
         case "frames" => Platform.log("[measure] " + QtWalk.frames())
         case "budget" => Abi.eui_image_cache(new Array[Int](1), what.toDouble * 1024.0)
         case "tree" => QtWalk.tree(everyui.ui, "")

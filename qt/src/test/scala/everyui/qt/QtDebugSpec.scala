@@ -10,7 +10,9 @@ import org.scalatest.wordspec.AnyWordSpec
   * which `--idleAudit=1` and `EVERYUI_IDLE_AUDIT=1` ask for) say the layer's own count of its loop (frames, timers,
   * effects, posted calls, motions, then its events by what each was for), the handlers per kind of node, the
   * collector's heap with its cap and collections, and the threads by the system's names with what each is for; off,
-  * the layer counts nothing. */
+  * the layer counts nothing. The memory line counts the collections of its window (forced here) with their time and the
+  * longest, and a slow frame a collection ran in says it (`gc=1 in <ms>ms`), Scala Native's collector and the JVM's
+  * alike. */
 class QtDebugSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with OnQtThread {
   QtLayerSpec.started
 
@@ -28,6 +30,12 @@ class QtDebugSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
     Debug.lines.reactions -= listening
     made.foreach(_.dispose())
     Abi.eui_window(0, 0, 0)
+  }
+
+  // a `gc` field's collections and their ms: `<n> in <ms>ms`
+  private def collected(field: String): (Int, Double) = {
+    val words = field.split(" ")
+    (words(0).toInt, words(2).stripSuffix("ms").toDouble)
   }
 
   "Debug on Qt" should {
@@ -74,6 +82,53 @@ class QtDebugSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
       threads.field("count").toInt should be > 0
       DebugProbe.threads().map(_.name).filter(_.nonEmpty) should not be empty
       heard.find(_.reason == "summary").get.field("threads").toInt should be > 0
+      Debug.disable()
+    }
+    "count the collections in the memory line, with their time and the longest" in {
+      Debug.enable(DebugCategory.Memory)
+      Debug.report()
+      val before = DebugProbe.collectedMs()
+      // garbage, collected three times over
+      var made = 0
+      (1 to 3).foreach { _ =>
+        made += Array.fill(100000)(new Array[Byte](64)).length
+        System.gc()
+      }
+      made shouldBe 300000
+      // Commix adds a collection's time as its sweep, beside the program, is done
+      val deadline = System.nanoTime() + 5000000000L
+      while (DebugProbe.collectedMs() <= before && System.nanoTime() < deadline) Abi.eui_test_pump(20.0)
+      heard = Nil
+      Debug.report()
+      Abi.eui_test_pump(50.0)
+      val heap = heard.find(_.reason == "heap").get
+      val (count, ms) = collected(heap.field("gc"))
+      count should be >= 3
+      ms should be > 0.0
+      heap.field("longest").stripSuffix("ms").toDouble should be > 0.0
+      // and none in a window with none
+      heard = Nil
+      Debug.report()
+      Abi.eui_test_pump(50.0)
+      collected(heard.find(_.reason == "heap").get.field("gc"))._1 shouldBe 0
+      Debug.disable()
+    }
+    "say a slow frame a collection held, with the collection" in {
+      Debug.enable(DebugCategory.Perf)
+      heard = Nil
+      Debug.frameBegan()
+      System.gc()
+      Debug.frameEnded(80.0, 1.0)
+      Debug.frameBegan()
+      Debug.frameEnded(80.0, 1.0)
+      Debug.report()
+      Abi.eui_test_pump(50.0)
+      val slow = heard.filter(_.reason == "slow frame")
+      slow.size shouldBe 2
+      // counted as its marking ends: its time may come with the next look (Commix's, as its sweep is done)
+      slow.head.field("gc").split(" ").head shouldBe "1"
+      slow(1).field("gc") shouldBe ""
+      heard.find(_.reason == "frames").get.field("gc") should startWith("1 frames, ")
       Debug.disable()
     }
     "read what the environment asks for" in {

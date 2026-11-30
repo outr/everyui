@@ -413,7 +413,7 @@ lazy val roku = (project in file("roku"))
 // example server used it too), so the backend is part of the system rather than
 // a dev-only prop — where API endpoints, WebSocket hot-reload or OpenAPI go
 // when the framework needs them. Consumed from ~/.ivy2/local.
-lazy val spiceVersion = "1.10.18"
+lazy val spiceVersion = "1.10.19"
 // rapid, which spice is built on, for the network module's Scala.js build and Qt's, which name it themselves
 lazy val rapidVersion = "2.9.13"
 // the OkHttp spice-client-okhttp is built on, for the network's tests of it
@@ -635,7 +635,7 @@ lazy val desktop = (project in file("desktop"))
   * rapid-<n>). */
 lazy val qtSpiceVersion = spiceVersion
 lazy val qtRapidVersion = rapidVersion
-lazy val qtFabricVersion = "1.30.6"
+lazy val qtFabricVersion = "1.30.7"
 @transient val qtSmoke = taskKey[Unit]("Link the Qt backend's example and walk its demos headless, a screenshot of each in qt/out-smoke")
 @transient val scaledTest = taskKey[Unit]("The Qt specs that read the window's pixels at QT_SCALE_FACTOR 1, 1.25, 1.75 and 2 (QtScaled)")
 
