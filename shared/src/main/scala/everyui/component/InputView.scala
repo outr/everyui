@@ -4,6 +4,7 @@ import everyui.component.feature.FontFeature
 import everyui.component.types.{Autofill, PasteAction, Prop, TextDirection, TextRange}
 import everyui.file.PickedFile
 import everyui.render.Nodes
+import everyui.seam.Policy
 import reactify.*
 
 /** The platform's own text field as a component — an `<input>`, a JavaFX `TextField`, an Android `EditText` — so
@@ -79,16 +80,27 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
   val pasted: Var[Option[String => PasteAction]] = own(Var(None))
   /** Where the pictures and files of a paste go, each handed over as a dropped file is (`PickedFile`): a picture copied
     * from a screenshot tool or an image viewer, a file copied in a file manager, and on Android a picture a keyboard
-    * inserts (its GIFs and stickers). A picture with no name of its own is named "pasted-image-1.png" (the number
-    * counting the field's pasted pictures, the extension its type's). The clipboard's words, where it holds some
-    * beside them, still paste as words (`pasted` asked about them as ever). None, the default, takes no pictures or
+    * inserts (its GIFs and stickers). A picture with no name of its own (a screenshot, a bitmap copied, a keyboard's
+    * sticker) is named as `pasteName` says, "Pasted image 2026-11-30 at 13.05.12.png" by default. The clipboard's
+    * words, where it holds some beside them, still paste as words (`pasted` asked about them as ever). None, the default, takes no pictures or
     * files, and a paste of them does what the platform's field does with one (nothing, in a plain field). The web
     * reads them from the paste event, the desktop from JavaFX's clipboard (a picture encoded as a PNG), Android from
     * a paste of a `content:` address and a keyboard's content (`commitContent`); a Roku and an Apple TV have none. A
     * read-only field takes none. */
   val pastedFiles: Var[Option[PickedFile => Unit]] = own(Var(None))
-  // the pictures with no name of their own pasted here so far, for the next one's number
-  private var pictures = 0
+  // this field's own `pasteName`, made only once it is asked for
+  private var naming: Policy[(String, Long) => String] = null
+  /** What a picture pasted with no name of its own is called, from its type and when it was pasted (milliseconds since
+    * the epoch): the app's `InputView.defaults.pasteName` until it is set. A name the paste before it was given too
+    * (another within the second) gets " (2)", " (3)" before its extension. A file copied keeps its own name.
+    * {{{
+    *   InputView.defaults.pasteName @= ((mime, at) => "Screenshot " + LocalClock.dateTime(at) + ".png")   // every field
+    *   notes.pasteName @= ((_, _) => "sketch.png")                                                         // this one
+    * }}} */
+  def pasteName: Policy[(String, Long) => String] = {
+    if (naming == null) naming = own(Policy.follow(InputView.defaults.pasteName))
+    naming
+  }
 
   private def hint(): Unit =
     node.setAutofill(asked().map(Autofill.token).getOrElse(""), section(), fieldName(), passkey(), literal(), numeric())
@@ -147,10 +159,10 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
   node.onPasteFiles(() => pastedFiles().nonEmpty,
     files => pastedFiles().foreach(f => files.foreach(file => f(named(file)))))
 
-  // a file as pasted, a picture with no name of its own named after its number and type
+  // a file as pasted, a picture with no name of its own named as `pasteName` says
   private def named(file: PickedFile): PickedFile = if (file.name.nonEmpty) file else {
-    pictures += 1
-    file.copy(name = PickedFile.pastedName(file.mime, pictures))
+    val f = if (naming == null) InputView.defaults.pasteName() else naming()
+    file.copy(name = PickedFile.unique(f(file.mime, System.currentTimeMillis())))
   }
   node.onSelection((a, b) => {
     val now = TextRange(math.min(a, b), math.max(a, b))
@@ -168,4 +180,14 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
   if (asked().nonEmpty) hint()
 
   override def kind: String = "InputView"
+}
+
+object InputView {
+  /** The app's values every field follows until it is given its own. */
+  object defaults {
+    /** What a picture pasted with no name of its own is called (`InputView.pasteName`): `PickedFile.pastedName`,
+      * "Pasted image 2026-11-30 at 13.05.12.png" on the device's clock. */
+    val pasteName: Policy[(String, Long) => String] =
+      new Policy[(String, Long) => String]((mime, at) => PickedFile.pastedName(mime, at))
+  }
 }

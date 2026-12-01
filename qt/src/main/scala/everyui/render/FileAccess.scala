@@ -31,8 +31,14 @@ object FileAccess {
       if (a == 2.0) dropped(paths.split('\n').toList.filter(_.nonEmpty).map(new File(_)).filter(_.isFile).map(file))
       else hover(a == 1.0))
 
-  /** A file on the disk, by its path, as the shared layer takes one (a paste's files: `RenderNode.onPasteFiles`). */
-  def picked(path: String): Option[PickedFile] = Some(new File(path)).filter(_.isFile).map(file)
+  /** A file on the disk, by its path, as the shared layer takes one (a paste's files: `RenderNode.onPasteFiles`): a
+    * picture the layer kept of a paste (`pasteFile`) with no name, for the field to name (`InputView.pasteName`). */
+  def picked(path: String): Option[PickedFile] = Some(new File(path)).filter(_.isFile).map(f =>
+    if (pasteFile(f)) file(f).copy(name = "") else file(f))
+
+  /** Whether `f` is a picture the layer kept of a paste (a bitmap on the clipboard), named as everyui_qt.cpp's
+    * `offerPaste` names it in the temporary directory: "everyui-paste-<pid>-<n>.png". */
+  def pasteFile(f: File): Boolean = f.getName.matches("everyui-paste-[0-9]+-[0-9]+\\.png")
 
   /** A file on the disk as the shared layer takes one. */
   def file(file: File): PickedFile = {

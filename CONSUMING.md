@@ -3371,9 +3371,11 @@ composer.commands(Keymap.global)            // Primary+Enter sends, Primary+. st
   (`ComposerPaste.longAsFile`; see Pasting below).
 - A picture pasted (a screenshot tool's or an image viewer's copy, a keyboard's sticker) or a file copied in a file
   manager goes with the message as a dropped file does, a chip taken where `accept`, `allow` and `maxSize` agree. A
-  picture with no name of its own is "pasted-image-1.png", numbered on; words on the clipboard beside it still paste as
-  words. `pastedFiles` (`Var[Option[Attachment => Option[Attachment]]]`, None by default: each taken as it is) can take
-  another in its place or refuse one, and `Some(_ => None)` turns it off; none is taken where `attachable` is off.
+  picture with no name of its own is "Pasted image 2026-11-30 at 13.05.12.png" on the device's clock, " (2)" for another
+  within the second (`InputView.defaults.pasteName`, or this composer's `composer.field.pasteName`); words on the
+  clipboard beside it still paste as words. `pastedFiles` (`Var[Option[Attachment => Option[Attachment]]]`, None by
+  default: each taken as it is) can take another in its place or refuse one, and `Some(_ => None)` turns it off; none
+  is taken where `attachable` is off.
 - The app's own chips (`extraChips`, a `Var[List[ComposerChip]]`, none by default) go in the same row, after the files
   and drawn as they are: what is set on the draft rather than sent with it, such as where the message goes or is sent
   from. `ComposerChip(key, icon, label, tooltip = None, onPress, onRemove = None)`: a press on its icon and label (a
@@ -3731,13 +3733,22 @@ field.
 
 `pastedFiles` on an `InputView`, a `TextInput` and a `TextArea` (`Var[Option[PickedFile => Unit]]`, None by default)
 hears each picture and file in a paste, as a `PickedFile`, the type a picker or a drop hands over: its name, size, type
-and bytes, and a picture's preview. A picture with no name of its own (a screenshot, a bitmap an image viewer copied)
-is named "pasted-image-1.png", the number counting the field's pasted pictures and the extension its type's. The
-clipboard's words, where it holds some beside them, still land as words (`pasted` asked about them as ever). Without a
-hook a paste of pictures does what the platform's field does with one, which is nothing; a read-only field takes none.
+and bytes, and a picture's preview. A picture with no name of its own (a screenshot, a bitmap an image viewer copied, a
+keyboard's sticker, the picture Qt keeps of a pasted bitmap) is named "Pasted image 2026-11-30 at 13.05.12.png", in the
+device's local time to the second, with " (2)", " (3)" before the extension for another within the same second, and the
+extension its type's; a file copied keeps its own name. The clipboard's words, where it holds some beside them, still
+land as words (`pasted` asked about them as ever). Without a hook a paste of pictures does what the platform's field
+does with one, which is nothing; a read-only field takes none.
+
+The name is a seam, `pasteName: Policy[(String, Long) => String]`, asked with the type and when it was pasted
+(milliseconds since the epoch): app-wide on `InputView.defaults.pasteName` (`PickedFile.pastedName` by default), and per
+field on an `InputView`, a `TextInput` and a `TextArea`. A name the paste before it was given too gets the " (2)" either
+way (`PickedFile.unique`).
 
 ```scala
 avatarField.pastedFiles @= Some(file => if (file.mime.startsWith("image/")) upload(file.name, file.bytes))
+InputView.defaults.pasteName @= ((mime, at) => "Clip " + LocalClock.dateTime(at) + "." + FileTypes.extensionOf(mime))
+notes.pasteName @= ((_, _) => "sketch.png")
 ```
 
 A `Composer` takes them itself, as chips (`Composer.pastedFiles` above decides what each becomes).
@@ -3750,7 +3761,10 @@ A `Composer` takes them itself, as chips (`Composer.pastedFiles` above decides w
   manager puts beside them as words not landing; else its picture (`getImage`), encoded as a PNG off the FX thread.
 - **Android**: a paste of a `content:` address of a type other than words (a picture shared to the clipboard), read
   whole, its words still landing; and a keyboard's GIFs and stickers, the field telling the keyboard it takes
-  `image/*` (`EditorInfo.contentMimeTypes`) and taking what the keyboard commits (`commitContent`, Android 7.1 on).
+  `image/*` (`EditorInfo.contentMimeTypes`) and taking what the keyboard commits (`commitContent`, Android 7.1 on),
+  with no name of its own whatever its provider calls it.
+- **Qt**: its clipboard's files by their own names, else its picture, kept as a PNG in the temporary directory
+  ("everyui-paste-<pid>-<n>.png", `FileAccess.pasteFile`) and handed over with no name of its own.
 - **Roku, Apple TV**: no pasting, so it is never heard.
 
 ### ColorPicker (`everyui.color`)

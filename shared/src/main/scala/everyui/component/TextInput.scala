@@ -50,6 +50,11 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
   val pasted: Var[Option[String => PasteAction]] = own(Var(None))
   /** Where a paste's pictures and files go (`InputView.pastedFiles`); None takes none. */
   val pastedFiles: Var[Option[PickedFile => Unit]] = own(Var(None))
+  /** What a picture pasted with no name of its own is called (`InputView.pasteName`): the app's
+    * `InputView.defaults.pasteName` until it is set. Where the platform has no field of its own nothing is pasted, and
+    * what it is set to is kept by nothing. */
+  def pasteName: everyui.seam.Policy[(String, Long) => String] = platformField.map(_.pasteName)
+    .getOrElse(new everyui.seam.Policy[(String, Long) => String](InputView.defaults.pasteName()))
   /** Where what is typed in it is completed from (`CompletionSource`): the piece being typed (the whole field, or what
     * lies between its separators) asked about as it changes, and the answers listed under the field, Down and Up
     * moving through them, Enter, Tab, a click or a tap putting the lit one in the piece's place (heard on `completed`),

@@ -2427,7 +2427,8 @@ Input *input = nullptr;
 // ---- editors that ask the program before a paste lands ----------------------------------------------------------
 
 // a paste of `data` into the editor `id`, offered to the program first: its files (copied in a file manager, or a
-// picture, kept as a PNG of the app's own) where it hears them, else its words; whether the program took it
+// picture, kept as a PNG of the app's own) where it hears them, else its words; whether the program took it (the
+// picture named so that FileAccess.pasteFile knows it for a paste with no name of its own)
 bool offerPaste(uint64_t id, const QMimeData *data) {
   if (!data) return false;
   if (listens(id, EUI_PASTE_FILES)) {

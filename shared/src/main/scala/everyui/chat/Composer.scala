@@ -57,7 +57,8 @@ import reactify.*
   *    rather than flooding it. What `accept`, `allow` and `maxSize` refuse is refused as a dropped file is.
   *    A picture pasted (a screenshot, an image viewer's copy, a keyboard's sticker) or a file copied in a file
   *    manager goes with the message as a dropped one does, a picture with no name of its own named
-  *    "pasted-image-1.png"; the words beside it still paste as words, and `pastedFiles` decides what each becomes.
+  *    "Pasted image 2026-11-30 at 13.05.12.png" (`InputView.pasteName`); the words beside it still paste as words,
+  *    and `pastedFiles` decides what each becomes.
   *  - '''Completions''' (`complete`): typing one of `triggers` ('@' for a mention, '/' for a command at the start)
   *    asks the app for completions of what follows it, listed over the composer. Up and Down move through them,
   *    Enter or Tab puts the lit one in place of the word, and Escape closes them. None on a remote.
@@ -140,12 +141,12 @@ class Composer(onSend: Draft => Unit,
     * file is (`longAsFile` for a log or a stack trace). None, the default, lets every paste land. */
   val pasted: Var[Option[String => ComposerPaste]] = own(Var(None))
   /** What a pasted picture or file becomes before it goes with the message (`InputView.pastedFiles`): a screenshot or
-    * a picture copied in an image viewer, named "pasted-image-1.png", or a file copied in a file manager, by its own
-    * name. None, the default, takes each as it is, a chip as a dropped file is; the app's function can take it, take
-    * another in its place (renamed, made smaller), or refuse it (None), and `Some(_ => None)` takes none, a paste of
-    * them then doing nothing. Words on the clipboard beside a picture still paste as words, as `pasted` says. What
-    * `accept`, `allow` and `maxSize` refuse is refused as a dropped file is, with a word saying why; and where files
-    * cannot go (`attachable` off, a remote) none is taken. */
+    * a picture copied in an image viewer, named "Pasted image 2026-11-30 at 13.05.12.png" (`field.pasteName`), or a
+    * file copied in a file manager, by its own name. None, the default, takes each as it is, a chip as a dropped file
+    * is; the app's function can take it, take another in its place (renamed, made smaller), or refuse it (None), and
+    * `Some(_ => None)` takes none, a paste of them then doing nothing. Words on the clipboard beside a picture still
+    * paste as words, as `pasted` says. What `accept`, `allow` and `maxSize` refuse is refused as a dropped file is, with
+    * a word saying why; and where files cannot go (`attachable` off, a remote) none is taken. */
   val pastedFiles: Var[Option[Attachment => Option[Attachment]]] = own(Var(None))
   /** Whether an emoji's name typed between colons (`:tada:`) becomes the emoji as its closing colon is typed, with a
     * list of the emoji whose names start with what follows a colon, after two letters, as completions are listed; and

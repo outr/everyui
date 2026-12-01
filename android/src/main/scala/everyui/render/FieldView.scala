@@ -250,7 +250,9 @@ final class FieldView(context: Context) extends EditText(context) {
   }
 
   /** A keyboard's picture (`InputConnection.commitContent`, Android 7.1 on): read and handed to `pastingFiles` where
-    * the field takes it, with the permission the keyboard grants asked for while it is read; whether it was taken. */
+    * the field takes it, with the permission the keyboard grants asked for while it is read; whether it was taken. It
+    * goes with no name, whatever the keyboard's provider calls it (a hash, a cache file), for the field to name
+    * (`InputView.pasteName`). */
   def committed(content: android.view.inputmethod.InputContentInfo, flags: Int): Boolean =
     if (!writable || !takesFiles || android.os.Build.VERSION.SDK_INT < 25) false
     else {
@@ -259,7 +261,7 @@ final class FieldView(context: Context) extends EditText(context) {
       val description = content.getDescription
       val mime = if (description != null && description.getMimeTypeCount > 0) description.getMimeType(0) else ""
       if (asked) FileAccess.pasted(content.getContentUri, mime, () => if (granted) content.releasePermission())(file =>
-        pastingFiles.foreach(_._2(List(file))))
+        pastingFiles.foreach(_._2(List(file.copy(name = "")))))
       asked
     }
 

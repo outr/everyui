@@ -63,6 +63,11 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
   val pasted: Var[Option[String => PasteAction]] = own(Var(None))
   /** Where a paste's pictures and files go (`InputView.pastedFiles`); None takes none. */
   val pastedFiles: Var[Option[PickedFile => Unit]] = own(Var(None))
+  /** What a picture pasted with no name of its own is called (`InputView.pasteName`): the app's
+    * `InputView.defaults.pasteName` until it is set. Where the platform has no field of its own nothing is pasted, and
+    * what it is set to is kept by nothing. */
+  def pasteName: everyui.seam.Policy[(String, Long) => String] = field.map(_.pasteName)
+    .getOrElse(new everyui.seam.Policy[(String, Long) => String](InputView.defaults.pasteName()))
   /** Where what is typed in it is completed from (`CompletionSource`), as a [[everyui.component.TextInput]]'s is: the
     * piece at the caret (the whole box, or what lies between its separators) asked about as it changes, and the
     * answers listed under the box. While they show, Down and Up move through them, Enter and Tab (a click, a tap) put

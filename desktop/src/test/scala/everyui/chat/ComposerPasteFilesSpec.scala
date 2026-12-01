@@ -15,13 +15,18 @@ import scala.jdk.CollectionConverters.*
 
 /** Pictures and files pasted into a composer, and into a plain field, on the desktop backend's real field, with the
   * clipboard (Xvfb's) set as a screenshot tool or a file manager would set it: a picture a chip named
-  * "pasted-image-1.png", a PNG, its number counting on; words beside it landing as words; a file by its own name, its
+  * "Pasted image 2026-11-30 at 13.05.12.png" on the device's clock, a PNG, " (2)" for another within the second; words beside it landing as words; a file by its own name, its
   * path not landing as words; the app's `pastedFiles` taking another in its place, or none; the composer's size limit
-  * refusing one as a dropped file is; and a plain field's hook hearing them, none taken without one. Whatever the
+  * refusing one as a dropped file is; a plain field's hook hearing them, none taken without one; and the name as the
+  * app says, for every field (`InputView.defaults.pasteName`) or one, a file copied keeping its own. Whatever the
   * clipboard held before is put back after. */
 class ComposerPasteFilesSpec extends FxSpec {
   private var before: Option[java.util.Map[DataFormat, AnyRef]] = None
   private val signature = List(0x89, 0x50, 0x4e, 0x47).map(_.toByte)
+  // a picture's name by when it was pasted, told apart where another came within the second
+  private val stamped = """Pasted image \d{4}-\d{2}-\d{2} at \d{2}\.\d{2}\.\d{2}( \(\d+\))?\.png"""
+  // a moment of the app's clock, the same for every paste that asks it
+  private val at = 1796043912000L
 
   override def beforeAll(): Unit = {
     super.beforeAll()
@@ -111,13 +116,13 @@ class ComposerPasteFilesSpec extends FxSpec {
   }
 
   "A picture pasted into a composer" should {
-    "go with the message as a chip named pasted-image-1.png, a PNG, the next one numbered on" in {
+    "go with the message as a chip named for when it was pasted, a PNG, another in the second numbered" in {
       val c = make()
       copyPicture(4, 3)
       paste(control(c))
       eventually(c.attachments().nonEmpty) shouldBe true
       val first = fx(c.attachments()).head
-      first.name shouldBe "pasted-image-1.png"
+      first.name should fullyMatch regex stamped
       first.mime shouldBe "image/png"
       first.image shouldBe true
       first.preview.nonEmpty shouldBe true
@@ -127,10 +132,16 @@ class ComposerPasteFilesSpec extends FxSpec {
       val decoded = fx(new javafx.scene.image.Image(new java.io.ByteArrayInputStream(bytes)))
       (decoded.getWidth, decoded.getHeight) shouldBe (4.0, 3.0)
       fx(c.text()) shouldBe ""
-      eventually(chips(c) == Vector("pasted-image-1.png")) shouldBe true
-      paste(control(c))
-      eventually(c.attachments().length == 2) shouldBe true
-      fx(c.attachments().map(_.name)) shouldBe List("pasted-image-1.png", "pasted-image-2.png")
+      eventually(chips(c) == Vector(first.name)) shouldBe true
+      // another at the same moment, as the app's clock says it: the same name, told apart
+      fx(InputView.defaults.pasteName @= ((m, _) => PickedFile.pastedName(m, at)))
+      try {
+        paste(control(c))
+        paste(control(c))
+        eventually(c.attachments().length == 3) shouldBe true
+        val base = PickedFile.pastedName("image/png", at).stripSuffix(".png")
+        fx(c.attachments().map(_.name)).drop(1) shouldBe List(base + ".png", base + " (2).png")
+      } finally fx(InputView.defaults.pasteName.reset())
     }
     "leave the words beside it to land as words" in {
       val c = make()
@@ -139,7 +150,7 @@ class ComposerPasteFilesSpec extends FxSpec {
       paste(control(c))
       fx(c.text()) shouldBe "look: the caption"
       eventually(c.attachments().nonEmpty) shouldBe true
-      fx(c.attachments().map(_.name)) shouldBe List("pasted-image-1.png")
+      fx(c.attachments().map(_.name)).head should fullyMatch regex stamped
     }
     "be what the app's pastedFiles makes it, or nothing where it refuses it or takes none" in {
       val c = make()
@@ -151,7 +162,8 @@ class ComposerPasteFilesSpec extends FxSpec {
       copyPicture(2, 2)
       paste(control(c))
       eventually(c.attachments().nonEmpty) shouldBe true
-      asked shouldBe List("pasted-image-1.png")
+      asked.length shouldBe 1
+      asked.head should fullyMatch regex stamped
       fx(c.attachments().map(_.name)) shouldBe List("screenshot.png")
       fx(c.pastedFiles @= Some(a => {
         asked = asked :+ a.name
@@ -213,20 +225,22 @@ class ComposerPasteFilesSpec extends FxSpec {
       ui.children += input
       (input, input.node.fx.asInstanceOf[TextInputControl])
     }
-    "hear each picture pasted, named and numbered, words beside it landing" in {
+    "hear each picture pasted, named for when it was pasted, words beside it landing" in {
       val (input, control) = field()
       var heard = List.empty[PickedFile]
       fx(input.pastedFiles @= Some(f => heard = heard :+ f))
       copyPicture(3, 3, "words")
       paste(control)
       eventually(heard.nonEmpty) shouldBe true
-      heard.map(f => (f.name, f.mime)) shouldBe List("pasted-image-1.png" -> "image/png")
+      heard.map(_.mime) shouldBe List("image/png")
+      heard.head.name should fullyMatch regex stamped
       read(heard.head.bytes).take(4).toList shouldBe signature
       fx(input.text()) shouldBe "words"
       copyPicture(3, 3)
       paste(control)
       eventually(heard.length == 2) shouldBe true
-      heard.last.name shouldBe "pasted-image-2.png"
+      heard.last.name should fullyMatch regex stamped
+      heard.last.name should not be heard.head.name
       fx(input.text()) shouldBe "words"
     }
     "take none without a hook, nor where the field is read-only" in {
@@ -243,6 +257,79 @@ class ComposerPasteFilesSpec extends FxSpec {
       fx(())
       heard shouldBe Nil
       fx(input.text()) shouldBe "words"
+    }
+  }
+
+  "A pasted picture's name" should {
+    def field(): (InputView, TextInputControl) = fx {
+      ui.children.clear()
+      Focus.focused @= None
+      val input = new InputView()
+      input.size.width @= 300.0
+      input.size.height @= 24.0
+      ui.children += input
+      (input, input.node.fx.asInstanceOf[TextInputControl])
+    }
+    "be when it was pasted on the device's clock, to the second, as the platform has it" in {
+      val local = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
+      val expected = "Pasted image " + java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd 'at' HH.mm.ss").format(local)
+      PickedFile.pastedName("image/png", at) shouldBe expected + ".png"
+      PickedFile.pastedName("image/gif", at + 999L) shouldBe expected + ".gif"
+      PickedFile.pastedName("application/pdf", at).startsWith("Pasted file ") shouldBe true
+    }
+    "be told apart from the paste before it with the same name, before its extension" in {
+      PickedFile.unique("Shot 1.png") shouldBe "Shot 1.png"
+      PickedFile.unique("Shot 1.png") shouldBe "Shot 1 (2).png"
+      PickedFile.unique("Shot 1.png") shouldBe "Shot 1 (3).png"
+      PickedFile.unique("Shot 2.png") shouldBe "Shot 2.png"
+      PickedFile.unique("Shot 1.png") shouldBe "Shot 1.png"
+      PickedFile.unique("noext") shouldBe "noext"
+      PickedFile.unique("noext") shouldBe "noext (2)"
+    }
+    "be the app's, for every field and for one, a file copied keeping its own" in {
+      val (input, control) = field()
+      var heard = List.empty[PickedFile]
+      var asked = List.empty[(String, Long)]
+      fx {
+        input.pastedFiles @= Some(f => heard = heard :+ f)
+        InputView.defaults.pasteName @= ((m, t) => {
+          asked = asked :+ (m -> t)
+          "Clip.png"
+        })
+      }
+      try {
+        val before = System.currentTimeMillis()
+        copyPicture(2, 2)
+        paste(control)
+        eventually(heard.nonEmpty) shouldBe true
+        heard.head.name shouldBe "Clip.png"
+        asked.map(_._1) shouldBe List("image/png")
+        asked.head._2 should (be >= before and be <= System.currentTimeMillis())
+        fx(input.pasteName @= ((_, _) => "Sketch.png"))
+        copyPicture(2, 2)
+        paste(control)
+        eventually(heard.length == 2) shouldBe true
+        heard(1).name shouldBe "Sketch.png"
+        fx(input.pasteName.reset())
+        copyPicture(2, 2)
+        paste(control)
+        eventually(heard.length == 3) shouldBe true
+        heard(2).name shouldBe "Clip.png"
+        // a file copied in a file manager goes by its own name, whatever the app names pictures
+        val dir = java.nio.file.Files.createTempDirectory("everyui-paste")
+        val file = dir.resolve("diagram.png").toFile
+        java.nio.file.Files.write(file.toPath, Array[Byte](1, 2, 3))
+        try {
+          copyFile(file)
+          paste(control)
+          eventually(heard.length == 4) shouldBe true
+          heard(3).name shouldBe "diagram.png"
+          asked.length shouldBe 2
+        } finally {
+          file.delete()
+          dir.toFile.delete()
+        }
+      } finally fx(InputView.defaults.pasteName.reset())
     }
   }
 }
