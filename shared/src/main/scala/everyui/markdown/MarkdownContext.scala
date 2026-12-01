@@ -10,7 +10,8 @@ import everyui.component.types.TextDirection
   * is drawn (`tableLook`), the names a mention of is drawn as one (`mentions`, read where a line's runs are bound, so
   * they follow it), and what a press on one does (`onMention`, with the name and what it was pressed in; a mention is
   * pressed only where `pressesMentions`), what gives each block its actions (`blockActions`), and the
-  * blocks those being drawn are inside, nearest first (`within`). */
+  * blocks those being drawn are inside, nearest first (`within`), and where its paragraphs that measure keep the probes
+  * one lets go for the next to measure in (`shelf`: one for each view, none where it does not measure). */
 private[everyui] case class MarkdownContext(style: MarkdownStyle, onLink: String => Unit, base: () => String,
                                             quiet: Boolean = false,
                                             direction: TextDirection = TextDirection.Inherit,
@@ -24,7 +25,8 @@ private[everyui] case class MarkdownContext(style: MarkdownStyle, onLink: String
                                             onMention: (String, everyui.component.Component) => Unit = (_, _) => (),
                                             blockActions: () => List[MarkdownBlock => List[BlockAction]] =
                                               () => BlockAction.defaults,
-                                            within: List[BlockKind] = Nil) {
+                                            within: List[BlockKind] = Nil,
+                                            shelf: everyui.component.ProbeShelf = null) {
   /** `href` followed from `at`: a mention's link (`Mentions.href`) answered by `onMention`, anything else by
     * `onLink`. */
   def press(href: String, at: everyui.component.Component): Unit = Mentions.pressed(href) match {

@@ -15,9 +15,10 @@ import reactify.*
   * number of bytes on the FX thread, everything JavaFX lays out for its line among them (93 KB a token, then 22, now
   * 19); the transcript lays out and measures the growing row alone, however many rows it shows; an entry added to it
   * costs that entry whether it holds 10 or 300 (`VirtualList.reindex` and `Transcript.reshow` take entries added at the
-  * end in place); a new paragraph costs a bounded number of bytes, no more as there are more before it
-  * (`NaturalWidth`); a reply streaming into a tab behind another costs next to nothing and shows all of it as the tab
-  * comes to the front; and words selected in what streamed before stay selected as more comes. */
+  * end in place); a new paragraph costs a bounded number of bytes, its lines measured in the probes a paragraph before
+  * it let go (`ProbeShelf`), and no more as there are more before it (`NaturalWidth`); a reply streaming into a tab
+  * behind another costs next to nothing and shows all of it as the tab comes to the front; and words selected in what
+  * streamed before stay selected as more comes. */
 class StreamCostSpec extends FxSpec {
   private val you = Participant("u-you", "You")
   private val agent = Participant("agent-coder", "Coder")
@@ -200,7 +201,7 @@ class StreamCostSpec extends FxSpec {
       long.toDouble should be < short * 1.15 + 8000.0
     }
 
-    "make a new block of a reply at a bounded cost" in {
+    "make a new block of a reply at a bounded cost, each measured in the probes of one before it" in {
       val entries = Var(history(4))
       val view = chat(entries)
       onScreen(view) {
@@ -208,24 +209,33 @@ class StreamCostSpec extends FxSpec {
         // each token a paragraph more, against a token that only grows the last
         val blocks = (1 to 24).map(i => (1 to i).map(j => "Paragraph " + j + " says a word.").mkString("\n\n")).toVector
         var n = 0
+        // the containers of probes the reply's paragraphs measured in, each once, as the tokens came
+        val boxes = scala.collection.mutable.ArrayBuffer.empty[Container]
         def costs(words: Vector[String]): Vector[Long] = {
           n += 1
           val m = streaming(entries, "b" + n)
           Thread.sleep(200L)
           val id = fx(Thread.currentThread().threadId())
+          boxes.clear()
           val each = words.map { w =>
             fx(())
             val before = bean.getThreadAllocatedBytes(id)
             fx(m.text @= w)
             Thread.sleep(20L)
             fx(())
-            bean.getThreadAllocatedBytes(id) - before
+            val bytes = bean.getThreadAllocatedBytes(id) - before
+            fx(probeBoxes(view, "b" + n)).foreach(b => if (!boxes.exists(_ eq b)) boxes += b)
+            bytes
           }
           fx(m.streaming @= false)
           each
         }
         costs(blocks)
         val made = costs(blocks).drop(4)
+        // (a paragraph measures in a container of probes one before it let go, `ProbeShelf`: a few for 24 paragraphs,
+        // where each made its own; and none is left once the reply rests)
+        val lent = boxes.size
+        eventually(probeBoxes(view, "b" + n).isEmpty) shouldBe true
         val grown = costs((1 to 24).toVector.map(i => "Paragraph one says a word" + " and another" * i + ".")).drop(4)
         def median(v: Vector[Long]): Long = v.sorted.apply(v.size / 2)
         val block = median(made)
@@ -233,11 +243,13 @@ class StreamCostSpec extends FxSpec {
         // (the 5th to 9th paragraphs against the 20th to 24th)
         val early = median(made.take(5))
         val late = median(made.takeRight(5))
-        info(s"a token making a new paragraph: $block bytes on the FX thread (the median), one growing the last: " +
-          s"$token; the 5th to 9th paragraphs $early, the 20th to 24th $late")
-        block should be < 100000L
+        info(s"a token making a new paragraph: $block bytes on the FX thread (the median; 66 KB, then 38), one growing " +
+          s"the last: $token; the 5th to 9th paragraphs $early, the 20th to 24th $late; $lent containers of probes for " +
+          "24 paragraphs")
+        block should be < 50000L
         // and the blocks before it cost nothing more as there are more of them
         late.toDouble should be < early * 1.3 + 4000.0
+        lent should be <= 4
       }
     }
 
@@ -302,4 +314,14 @@ class StreamCostSpec extends FxSpec {
   private def markdownOf(view: ChatView, id: String): Option[MarkdownView] =
     view.transcript.list.rowAt(view.transcript.list.indexOf(id)).flatMap(_.asInstanceOf[ChatRow].message)
       .flatMap(v => MessageWords.markdownOf(v.bubble))
+
+  // the containers of probes in message `id`'s paragraphs (`TextProbes`): what of a paragraph is not a line of words
+  private def probeBoxes(view: ChatView, id: String): Vector[Container] = markdownOf(view, id).toVector.flatMap { md =>
+    def under(c: Component): Vector[Container] = c match {
+      case p: everyui.markdown.ParagraphView => p.children.get.collect { case k: Container => k }
+      case k: Container => k.children.get.flatMap(under)
+      case _ => Vector.empty
+    }
+    under(md)
+  }
 }

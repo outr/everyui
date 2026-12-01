@@ -68,7 +68,9 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
     breaks = breaks, richTables = () => richTables.get,
     tableLook = () => tableLook.get, mentions = () => mentions(), pressesMentions = () => onMention().nonEmpty,
     onMention = (name, at) => onMention.get.foreach(_(name, at)),
-    blockActions = MarkdownView.everyView)
+    blockActions = MarkdownView.everyView, shelf = if (measures) new everyui.component.ProbeShelf else null)
+  // (what its paragraphs left to measure in let go with it)
+  if (measures) onDispose(() => context.shelf.dispose())
   // what gives its blocks their actions, once the app sets it for this view (`blockActions`)
   private var actionsMade: Option[Var[List[MarkdownBlock => List[BlockAction]]]] = None
   private var drawn: Vector[MdBlock] = Vector.empty
@@ -110,6 +112,7 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
   /** `text` shown: the blocks that did not change keep their components, a paragraph or code block that grew takes
     * its new content in place, and the rest are made. */
   private def show(text: String): Unit = {
+    if (context.shelf != null) context.shelf.shown()
     val from = stream.update(text)
     val now = stream.blocks
     val was = drawn

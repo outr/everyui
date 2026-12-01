@@ -2815,7 +2815,9 @@ from its last line. While a message streams, its words are drawn at most once a 
 it, not at all while it is out of sight (a tab behind another, the window away: `isActive`), all of them at once as it
 shows again, and its row's name to a screen reader takes them up at most every `Transcript.nameEvery` seconds (1),
 all of them once it is done. `MarkdownView.measuredTo` bounds how wide a line is measured (a bubble's widest, in a
-`MessageMarkdown`): a line read at least that wide that only grows is not measured again. Entries added at the end of
+`MessageMarkdown`): a line read at least that wide that only grows is not measured again. A paragraph coming into a
+streaming answer measures its lines in the probes one before it let go, where they are: they stay in that paragraph's
+children, hidden and taking no room, until the answer has rested a second. Entries added at the end of
 `entries` (a reply, a message sent) are taken onto what the transcript shows in place, the rows before them, their
 heights and their places kept, so adding one to a transcript of 300 costs what adding it to one of 10 does; entries
 replaced, removed or put in before others show it all again, as before.

@@ -158,6 +158,9 @@ private[markdown] object MarkdownBlocks {
       else {
         if (kept == null) kept = views.take(i)
         if (view != null) gone = view :: gone
+        // (the block before it done changing, as an answer goes on past it: what measures its words let go once read,
+        // for this one to measure in, `ProbeShelf`)
+        if (i > 0 && i - 1 < kept.size) settle(kept(i - 1))
         kept = kept :+ make(now(i))
       }
       i += 1
@@ -173,6 +176,16 @@ private[markdown] object MarkdownBlocks {
     }
     if (kept != null) into.children @= kept
     gone.reverse.foreach(_.dispose())
+  }
+
+  /** `view` done changing, as an answer goes on past it (`ParagraphView.settle`): a paragraph, or the last block in a
+    * list or a quote, as far down as they go (what else holds blocks holds its last one last). */
+  def settle(view: Component): Unit = view match {
+    case f: BlockFrame => settle(f.view)
+    case p: ParagraphView => p.settle()
+    // (a list's last item and a quote's blocks are last in them, under a row and a column of their own)
+    case c: Container => c.children.get.lastOption.foreach(settle)
+    case _ => ()
   }
 
   /** Whether `view`, drawn for `was`, took `now` in place: a paragraph's or a heading's new words, a code block's new

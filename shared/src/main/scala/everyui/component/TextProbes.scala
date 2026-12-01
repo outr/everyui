@@ -16,12 +16,24 @@ import reactify.*
   *
   * Words that keep changing (an answer streaming in, `follow`) keep their probes while they do, each line's runs
   * written into the probe already measuring it, so a line that did not change is not measured again and none is made
-  * again: they are let go once the words have rested for `TextProbes.rest` seconds. */
-private[everyui] class TextProbes(owner: Container) {
+  * again: they are let go once the words have rested for `TextProbes.rest` seconds, or once they are done (`settle`).
+  * Where they share a `shelf` (a view's paragraphs), what one lets go, read, stays where it is, lent to the next to
+  * measure in (`ProbeShelf`): a paragraph coming into an answer writes its lines into the probes one before it made,
+  * rather than making a container and probes of its own and changing its children for them. */
+private[everyui] class TextProbes(owner: Container, shelf: ProbeShelf = null) {
   /** How wide each probe last measured was, in the order they were given: none until every one has been read. */
   val widths: Var[Option[Vector[Double]]] = owner.own(Var[Option[Vector[Double]]](None))
+  // the container the probes measuring now are in: this one's own, in `owner`'s children, or one lent to it (`lent`),
+  // in another's
   private var box: Option[Container] = None
+  private var lent: ProbeSet = null
   private var probes: Vector[RichText] = Vector.empty
+  // what hears each probe read, two for each (`ProbeHeard`): pointed at whatever measures in it now
+  private var heards: Vector[ProbeHeard[?]] = Vector.empty
+  // its own containers it let go of and the shelf keeps where they are, in `owner`'s children, for others
+  private var hosted: List[ProbeSet] = Nil
+  // whether `owner` being taken apart is heard (`gone`): once it lends or borrows a set
+  private var hearsGone = false
   // (the probes being put in place: a platform that reads sizes as they are asked for reads them there)
   private var placing = false
   private val noted: () => Unit = () => ()
@@ -30,9 +42,28 @@ private[everyui] class TextProbes(owner: Container) {
   private var changing = false
   private var resting = false
 
-  /** The container the probes being measured are in, while there are some: whatever `owner` sets its children to
-    * keeps it. */
-  def held: Vector[Component] = box.toVector
+  /** Whether `owner` puts the container in its children itself, with its own, and says so (`placed`): set while it is
+    * made, so that it changes its children once rather than twice. */
+  private[everyui] var waits = false
+
+  /** The container put in place by `owner` (`waits`): the probes read from now on. */
+  def placed(): Unit = check()
+
+  /** The containers of probes in `owner`'s children, while there are some: whatever `owner` sets its children to keeps
+    * them. */
+  def held: Vector[Component] = {
+    var all: Vector[Component] = if (lent == null) box.toVector else Vector.empty
+    var rest = hosted
+    while (rest.nonEmpty) {
+      all = all :+ rest.head.box
+      rest = rest.tail
+    }
+    all
+  }
+
+  /** Whether `c` is one of `held`. */
+  def holds(c: Component): Boolean =
+    (lent == null && box.exists(_ eq c)) || hosted.exists(_.box eq c)
 
   /** `made` measured in place of whatever was being measured; `fresh`, the widths there were forgotten until then (the
     * words are other lines now), else kept until these are read. */
@@ -52,20 +83,23 @@ private[everyui] class TextProbes(owner: Container) {
       placing = true
       try {
         add(made)
-        owner.children += b
+        if (!waits) owner.children += b
       } finally placing = false
-      check()
+      if (!waits) check()
     }
   }
 
   /** `lines` measured, each line's runs in a probe `make` makes: where the words changed within `TextProbes.rest`
     * seconds of the last time, the probes still held take them in place (those whose runs are the same measure
     * nothing again), more made or the last let go as the lines grow or shrink in number, and they are held until the
-    * words rest. `fresh` is as `measure`'s. */
-  def follow(lines: Vector[List[TextRun]], make: List[TextRun] => RichText, fresh: Boolean): Unit = {
+    * words rest. Where none are held and the `shelf` has some to lend, they are measured in where they are, each made
+    * to measure as `make`'s would (`suit`) and given its line. `fresh` is as `measure`'s. */
+  def follow(lines: Vector[List[TextRun]], make: List[TextRun] => RichText, fresh: Boolean,
+             suit: RichText => Unit = TextProbes.asMade): Unit = {
     val now = Platform.ticks()
     changing = now - asked < TextProbes.rest * 1000.0
     asked = now
+    val taken = box.isEmpty && lines.nonEmpty && !owner.takenApart && shelf != null && shelf.lend(this)
     if (box.isEmpty || lines.isEmpty || owner.takenApart) measure(lines.map(make), fresh)
     else {
       // (not let go on the next turn, as it was to be: these words are still to be read)
@@ -74,6 +108,7 @@ private[everyui] class TextProbes(owner: Container) {
       val n = math.min(lines.size, probes.size)
       var i = 0
       while (i < n) {
+        if (taken) suit(probes(i))
         // (a line that is the one it measured, as a streaming answer's lines before its last are, written nothing)
         if (!(probes(i).runs.get eq lines(i))) probes(i).runs @= lines(i)
         i += 1
@@ -81,6 +116,7 @@ private[everyui] class TextProbes(owner: Container) {
       if (probes.size > lines.size) {
         val gone = probes.drop(lines.size)
         probes = probes.take(lines.size)
+        heards = heards.take(lines.size * 2)
         box.get.children @= probes
         gone.foreach(_.dispose())
       }
@@ -88,19 +124,94 @@ private[everyui] class TextProbes(owner: Container) {
         placing = true
         try add(lines.drop(probes.size).map(make)) finally placing = false
       }
-      check()
+      if (!waits) check()
     }
+  }
+
+  /** The words are done changing (a paragraph an answer went on past): the probes let go on the turn after they are
+    * read, as words that do not change have them, rather than once they rest, and lent from the `shelf` to the next.
+    * (Not at once: what they were last given may still be on its way to them in this turn, `check`, and the next to
+    * write into them would put it by, its read never heard.) */
+  def settle(): Unit = if (changing) {
+    changing = false
+    check()
   }
 
   /** Whatever is being measured let go, unread. */
   def dispose(): Unit = drop()
 
+  // whether `owner` has been taken apart
+  private[component] def ownerGone: Boolean = owner.takenApart
+
+  // set `s` lent from the shelf, its probes measured in where they are, in another's children
+  private[component] def borrow(s: ProbeSet): Unit = {
+    hearGone()
+    lent = s
+    box = Some(s.box)
+    probes = s.probes
+    heards = s.heards
+  }
+
+  // set `s`, made here and kept on the shelf, measured in here again as this one's own
+  private[component] def reclaim(s: ProbeSet): Unit = {
+    hosted = hosted.filterNot(_ eq s)
+    box = Some(s.box)
+    probes = s.probes
+    heards = s.heards
+    point(this)
+  }
+
+  // set `s`, lent to this, this one's own now, its host being taken apart: put in `owner`'s children, out of the host's
+  private[component] def inherit(s: ProbeSet): Unit = if (lent eq s) {
+    lent = null
+    placing = true
+    try owner.children += s.box finally placing = false
+  }
+
+  // set `s`, kept by the shelf where it is, let go: out of `owner`'s children, and taken apart
+  private[component] def release(s: ProbeSet): Unit = {
+    hosted = hosted.filterNot(_ eq s)
+    if (!owner.takenApart) owner.children -= s.box
+    s.box.dispose()
+  }
+
+  // `owner` taken apart heard, once: a set lent to it given back, and one it made that is lent to another goes to that one
+  // (`ProbeShelf.hostGone`), any other with it
+  private def hearGone(): Unit = if (!hearsGone) {
+    hearsGone = true
+    owner.onDispose(() => {
+      if (lent != null) drop()
+      val all = hosted
+      hosted = Nil
+      all.foreach(s => shelf.hostGone(s))
+    })
+  }
+
+  // a probe read, as heard (`ProbeHeard`)
+  private[component] def heard(): Unit = check()
+
+  private def point(to: TextProbes): Unit = {
+    var i = 0
+    while (i < heards.size) {
+      heards(i).to = to
+      i += 1
+    }
+  }
+
   // `made` added to the probes, each heard as it is read
   private def add(made: Vector[RichText]): Unit = {
-    made.foreach { p =>
-      p.measured.known.attach(_ => check())
-      p.size.width.attach(_ => check())
+    var hs = heards
+    var i = 0
+    while (i < made.size) {
+      val p = made(i)
+      val known = new ProbeHeard[Boolean](this)
+      val wide = new ProbeHeard[Double](this)
+      p.measured.known.reactions += known
+      p.size.width.reactions += wide
+      hs = hs :+ known :+ wide
+      i += 1
     }
+    heards = hs
     probes = probes ++ made
     box.get.children ++= made
   }
@@ -130,10 +241,9 @@ private[everyui] class TextProbes(owner: Container) {
     def wait(seconds: Double): Unit = Platform.after(seconds, () => {
       val quiet = (Platform.ticks() - asked) / 1000.0
       if (box.isEmpty || owner.takenApart) {
-        // (taken apart with its owner)
+        // (taken apart with its owner, or let go already: `settle`)
         resting = false
-        probes = Vector.empty
-        box = None
+        if (owner.takenApart) drop()
       }
       else if (quiet >= TextProbes.rest) {
         resting = false
@@ -145,13 +255,29 @@ private[everyui] class TextProbes(owner: Container) {
     wait(TextProbes.rest)
   }
 
+  // the probes let go: one lent given back to the shelf; one of its own read kept where it is for others where the
+  // shelf has room, else (or still to be read, or with its owner taken apart) out of the children and taken apart
   private def drop(): Unit = {
     val gone = box
+    val those = probes
+    val hs = heards
+    val was = lent
     probes = Vector.empty
+    heards = Vector.empty
     box = None
-    gone.foreach { b =>
-      owner.children -= b
-      b.dispose()
+    lent = null
+    if (was != null) shelf.back(was, those, hs)
+    else gone.foreach { b =>
+      val kept = if (shelf != null && !b.takenApart && !owner.takenApart && those.nonEmpty &&
+        TextProbes.allRead(those, noted)) shelf.host(this, b, those, hs) else null
+      if (kept != null) {
+        hosted = kept :: hosted
+        hearGone()
+      }
+      else {
+        if (!owner.takenApart) owner.children -= b
+        b.dispose()
+      }
     }
   }
 }
@@ -170,6 +296,9 @@ object TextProbes {
     while (i < probes.size && widths(i) == probes(i).size.width()) i += 1
     i == probes.size
   }
+
+  // a probe taken as it was made
+  private val asMade: RichText => Unit = _ => ()
 
   /** How long, in seconds, words that keep changing must rest before their probes are let go (`TextProbes.follow`). */
   val rest: Double = 1.0

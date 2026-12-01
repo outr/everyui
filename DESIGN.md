@@ -2841,6 +2841,62 @@ StreamCostSpec holds the entry (beside 300 within 15% of beside 10), the new par
 the 20th to 24th no dearer than the 5th to 9th) and tighter budgets for the token (under 30 KB) and the parse (4.5 KB
 early, an eighth of the whole at the end).
 
+### Then: a new paragraph (2026-12-01)
+
+Measured on Native under `GC.none` by a probe of Native specs (the heap around each token that makes a new paragraph
+of a message's words alone, `MessageMarkdown`, and in a chat, the 5th to the 30th; sections of the heap marked through
+the step, a temporary build), and on the JVM by StreamCostSpec. A new paragraph cost 92.8 KB in a message's words and
+101 KB in a chat on Native, 65 KB of the FX thread on the JVM (72 in another run). Where it went (Native, the words):
+- its probes: a container of its own (2.8 KB made, more put in its paragraph's children), a `RichText` probe set as the
+  line is (13 KB made, half of it its properties, each writing out and measuring again), heard by two functions, about
+  30 KB in all with what put them in place; and the paragraph before it, its words done, held its own a second more,
+  then took them out of its children (5.4 KB of a change of children, on the next turn);
+- the paragraph's own values: its links and its lines' runs to measure were values of their own (`links`, `measured`),
+  its focus (a binding of `focusable`, its fill bound to `focusShown`, a key's handler and `focusShown` heard) made for
+  every paragraph though only one with links takes the focus, and its line's colour bound twice (the `RichText`'s
+  `Theme.text()` and the paragraph's own, the same);
+- its children put in twice: its line, then its probes' container after it;
+- `NaturalWidth` let go of every block's width and heard each again at every change of the view's children;
+- the parse: the paragraph before it parsed again (its words, as the last block was, now that a block came after it),
+  and the blocks kept walked for link definitions, as a list made of them, at every block.
+
+What it does now:
+- `ProbeShelf`, one for a view that measures (`MarkdownContext.shelf`): a paragraph's probes, read and done while the
+  view's words stream (shown again within `TextProbes.rest` of the time before), stay where they are, in its children,
+  hidden and taking no room as ever (`ProbeSet`), and are lent to the next paragraph to measure, which writes its lines
+  into them where they are (made to measure as its own would, `suit`: its size and direction) rather than making a
+  container and probes and putting them in its children; two sets are kept (one lent to the paragraph streaming, one
+  for the next), each taken out and taken apart once it has been idle `TextProbes.rest` seconds, or, its paragraph
+  taken apart while lent, handed to the one measuring in it. What hears a probe read (`ProbeHeard`) is pointed at
+  whoever measures in it, rather than a function of each left on it. A paragraph an answer goes on past is done
+  (`MarkdownBlocks.settle`, as `follow` makes the block after it): its probes go on the turn after they are read, not
+  a second after the answer rests. Words shown once (a transcript's messages) keep nothing: their probes go on the turn
+  after they are read, as before;
+- `ParagraphView` works out its links and measures its lines as it lays out its lines (`build`), with no values of
+  their own; makes its focus, fill and keys with its first link (`focusOn`); puts its probes in its children with its
+  lines, in one change (`TextProbes.waits`, `placed`); and binds its line's colour only where it is quiet;
+- `NaturalWidth` keeps hearing the blocks it heard, in order, and hears only those that came (`cut` from the first that
+  is not the one it was);
+- `MarkdownStream` keeps the paragraph that was last as it was, its words not parsed again, where only blank lines and
+  new blocks came after it, and walks the blocks kept for definitions only where the text had some.
+
+After, on Native: a new paragraph 49.5 KB in a message's words (the median; 44.8 at the 5th, 52.5 at the 29th), 59.7 in
+a chat; a token growing a paragraph 6.4 KB (6.8). On the JVM 39 KB of the FX thread (38.5 to 40 over four runs; 65),
+a token growing the last 14 (16.1), a token of the reply 15.5 (18.5), the containers placed for 100 tokens 95 where
+they were 149. The probes' containers for 24 paragraphs streamed: two, where each paragraph made its own.
+
+Left, and why: the paragraph and its line are components, and what they cost is what any costs: a `RichText` made and
+given its size, face size, direction, wrapping and runs (about 12 KB, each property written out and the words measured
+again), a `Container` with a layout (6.8 KB: its height bound to how far its children reach, `contentHeight`), and two
+changes of children (the line put in the paragraph, the paragraph in the view: 5.5 and 7.5 KB, each child watched for
+its size and place and the heights carried up). A new paragraph's cost still rises a little with the paragraphs before
+it (0.3 KB each, to the 30th): each paragraph binds its width to the view's and its runs to the view's mentions, and
+reactify keeps a value's first 32 reactions as a list, added to by a copy (`Reactions.place`); past 32 they are an
+index (`ReactionIndex`), and the rise stops.
+
+StreamCostSpec holds the new paragraph under 50 KB of the FX thread (100 before), and that the paragraphs of a reply
+streamed measure in at most four containers of probes, none left once the reply rests.
+
 ## A box of lines scrolls its own words first (2026-11-30)
 
 Matt's ruling: a scroll over an editable `TextArea` whose words overflow, in a page that scrolls, is its words' until

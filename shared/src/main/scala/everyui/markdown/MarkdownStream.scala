@@ -36,6 +36,7 @@ class MarkdownStream {
     else if (lineGrew(text)) parsed.size - 1
     else {
       val appended = Inlines.at(text, source, 0)
+      val source0 = source.length
       val changed = if (appended) source.length else common(source, text)
       var k = 0
       while (k + 1 < offsets.size && offsets(k + 1) <= changed) k += 1
@@ -44,7 +45,8 @@ class MarkdownStream {
       val start = if (from < offsets.size) offsets(from) else 0
       val lines = Markdown.lines(text.substring(start))
       val run = BlockParser.parse(lines.lines)
-      val before = Markdown.references(kept.toList, Map.empty)
+      // (none where the text had none: the blocks kept are some of those it had, not read again for them at every block)
+      val before = if (refs.isEmpty) refs else Markdown.references(kept.toList, Map.empty)
       val now = Markdown.references(run.blocks.toList, before)
       source = text
       head = null
@@ -58,9 +60,16 @@ class MarkdownStream {
         0
       }
       else {
+        // the paragraph that was last kept as it was where only new blocks came after it, its lines the same (an
+        // answer going on to a new paragraph): its words not parsed again
+        val was = parsed
+        val same = appended && from == was.size - 1 && run.blocks.size > 1 && ((now eq refs) || now == refs) &&
+          MarkdownStream.paragraph(was(from)) && MarkdownStream.paragraph(run.blocks.head) &&
+          MarkdownStream.blank(text, source0, start + lines.starts(run.starts(1)))
         refs = now
         val last = run.blocks.size - 1
-        parsed = kept ++ run.blocks.indices.map(i => if (i == last) resolveLast(run.blocks(i), now)
+        parsed = kept ++ run.blocks.indices.map(i => if (i == 0 && same) was(from)
+          else if (i == last) resolveLast(run.blocks(i), now)
           else Markdown.resolve(run.blocks(i), now))
         offsets = offsets.take(from) ++ run.starts.map(i => start + lines.starts(i))
         from
@@ -118,6 +127,20 @@ class MarkdownStream {
 }
 
 object MarkdownStream {
+  /** Whether `block` is a paragraph. */
+  def paragraph(block: MdBlock): Boolean = block match {
+    case MdBlock.Paragraph(_) => true
+    case _ => false
+  }
+
+  /** Whether `text` from `from` to `until` is blank (line breaks, spaces and tabs), and `from` not past `until`: what
+    * came after a paragraph added nothing to it. */
+  def blank(text: String, from: Int, until: Int): Boolean = from <= until && {
+    var k = from
+    while (k < until && " \t\r\n".indexOf(text.charAt(k)) >= 0) k += 1
+    k == until
+  }
+
   /** Whether `line` starts with a bracket, as a link reference definition's label does. */
   def bracketed(line: String): Boolean = line.nonEmpty && line.charAt(0) == '['
 
