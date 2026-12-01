@@ -270,7 +270,7 @@ class BusyRingSpec extends FxSpec {
         val face = fx(room.childComponents.head.asInstanceOf[Avatar])
         fx(room.size.width()) shouldBe TabItem.face + 2.0 * BusyRing.outset(TabItem.face)
         fx(face.position.left()) shouldBe BusyRing.outset(TabItem.face)
-        val labelAt = fx(plan.childComponents.head.childComponents(1).position.left())
+        val labelAt = fx(plan.rowView.childComponents(1).position.left())
         fx(face.busyRing) shouldBe None
         val before = fx(Motion.running)
         fx {
@@ -281,7 +281,7 @@ class BusyRingSpec extends FxSpec {
         fx(face.tooltip()) shouldBe "Thinking"
         fx(Motion.running) shouldBe before + 1
         // the label stays where it was
-        fx(plan.childComponents.head.childComponents(1).position.left()) shouldBe labelAt
+        fx(plan.rowView.childComponents(1).position.left()) shouldBe labelAt
         fx(plan.busy @= false)
         fx(face.busyRing.exists(_.visible())) shouldBe false
         fx(Motion.running) shouldBe before
@@ -298,7 +298,7 @@ class BusyRingSpec extends FxSpec {
         val bar = fx(new TabBar(shownTab, 900.0, showOnFocus = false))
         val plan = fx(bar.add("plan", "Plan", lead = TabLead.Person(ada)))
         shown(bar) {
-          val row = fx(plan.childComponents.head)
+          val row = fx(plan.rowView)
           val lead = fx(plan.leadView.get)
           val text = fx(row.childComponents(1))
           fx(lead.position.left()) should be > fx(text.position.left() + text.size.width())

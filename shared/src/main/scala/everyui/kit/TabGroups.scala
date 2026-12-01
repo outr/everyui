@@ -652,7 +652,7 @@ class TabGroups[K](val label: K => String, val content: K => Component, val id: 
   /** `tab` (`k` in `g`) dragged by the pointer, onto another group or a group's edge. */
   private[kit] def draggable(g: TabGroup[K], k: K, tab: TabItem): Unit = {
     tab.event.pointer.down.attach { e =>
-      val onClose = tab.closeButton.exists(b => e.x >= b.absoluteLeft && e.x < b.absoluteLeft + b.size.width())
+      val onClose = tab.closeHolds(e.x, e.y)
       if (e.button == PointerEvent.PrimaryButton && !onClose && pressed.isEmpty && barShown()) {
         e.consume()
         press(g, k, e.x, e.y)

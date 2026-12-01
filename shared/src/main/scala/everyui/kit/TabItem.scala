@@ -115,7 +115,7 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
     font.weight := (if (selected) FontWeight.Bold else FontWeight.SemiBold)
     color := (if (selected) Theme.accentText() else if (TabItem.this.lit()) Theme.text() else Theme.muted())
   }
-  /** The close button, on a closable tab. */
+  /** The close button's glyph, on a closable tab (its target, `closeTarget`, the room round it). */
   val closeButton: Option[MaterialIconView] = if (!closable) None else Some(new MaterialIconView(MaterialIcon.Close, 16.0) {
     color := Theme.muted()
     tapSlop @= true
@@ -128,6 +128,23 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
     layout @= Some(HorizontalLayout(6.0, middle = true))
     children := leads().toVector ++ icon().toVector ++ Vector(text) ++ marker().toVector ++ closeButton.toVector
   }
+  // the close target, made once the pointer comes onto it, a press lands in it, the tab has the focus (so Tab reaches
+  // it next) or something asks for it: a tab never pointed at or focused carries none
+  private var closer: TabClose = null
+  private def target(): Option[TabClose] = closeButton.map { b =>
+    if (closer == null) {
+      closer = new TabClose(b, row, label, lighting, () => close(key))
+      children @= closer +: children()
+    }
+    closer
+  }
+  /** The room round the close button that closes the tab (`TabClose`), on a closable tab: a click in it closes, anywhere
+    * else on the tab shows it. */
+  def closeTarget: Option[TabClose] = target()
+  /** Whether `x`, `y` (the window's) is in the close target, made or not. */
+  def closeHolds(x: Double, y: Double): Boolean = closeButton.exists(b => TabClose.holds(b, absoluteTop, x, y))
+  // its lead, icon, words, marker and close button, in a row (for the specs)
+  private[kit] def rowView: Container = row
   private val underline = new Container {
     size.height @= 3.0
     backgroundColor := (if (selected) Theme.accent() else Color.Clear)
@@ -146,7 +163,15 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
   if (showOnFocus) focused.attach(on => if (on && !selected) Platform.later(() => current @= key))
   event.click.attach { e =>
     e.consume()
-    current @= key
+    if (closeHolds(e.x, e.y)) close(key) else current @= key
+  }
+  // the close target lit under a hovering pointer and while pressed, told by the tab, over whose words it lies
+  if (closable) {
+    event.pointer.move.attach(e => if (closer != null || (!e.finger && closeHolds(e.x, e.y))) target().foreach(_.moved(e)))
+    event.pointer.leave.attach(_ => if (closer != null) closer.left())
+    event.pointer.down.attach(e => if (closer != null || closeHolds(e.x, e.y)) target().foreach(_.pressed(e)))
+    event.pointer.up.attach(e => if (closer != null) closer.released(e))
+    focused.attach(on => if (on) target())
   }
   // the middle button closes a closable tab, as a browser's does
   if (closable) event.pointer.middle.attach { e =>

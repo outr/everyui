@@ -1154,6 +1154,13 @@ Beyond the core components (`Button`, `Dialog`, `Table`, `ScrollContainer`, and 
   Home and End go to the first and the last tab, Alt+Shift with the arrow along the bar moves the focused tab one
   place that way (the browser keeps Ctrl+Shift+Page Up and Down for its own tabs), and Delete closes a closable tab
   as its close button does. A closable tab whose `tabMenu` is empty has a menu of Close, so the keys reach it.
+  A closable tab's close button closes from a target round its × (`closeTarget`, a `TabClose`), 24 px square with a
+  fine pointer and 44 without one, over the tab's padding so the tab is no wider: a click in it closes, anywhere else
+  on the tab shows the tab. What it draws is 20 px round the × either way, clear of the words. A hovering pointer over
+  it lights a round plate in `Theme.controlLit` and brightens the glyph, as the bar's `lighting` lets a resting
+  mouse; a press, a finger's too, shows the plate until it lifts, and a finger leaves nothing lit. Tab reaches it after
+  its tab where keys drive the app, ringed as the app's focus look says (`Focus.decorate`), and Enter or Space closes;
+  a remote's arrows pass it. It is made only once the pointer or a press comes to it or its tab has the focus.
   `addMenu` (`Option[() => List[MenuItem]]`, None by default) puts a "+" after the last tab, as a browser's new-tab
   button, that drops the menu it makes afresh each time: just after the last tab, and kept at the bar's end while the
   tabs scroll before it once they overflow (at the left end, right to left). A click, a tap (a 48 px target), Enter,

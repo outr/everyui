@@ -169,6 +169,9 @@ class TabAddSpec extends FxSpec {
         fx(Focus.focused()) shouldBe Some(plus)
         press("ArrowLeft")
         fx(Focus.focused()) shouldBe Some(bar.tabs().last)
+        // Tab by way of the last tab's close button
+        press("Tab")
+        fx(Focus.focused()) shouldBe bar.tabs().last.closeTarget
         press("Tab")
         fx(Focus.focused()) shouldBe Some(plus)
         // Enter, Space and Down each open it, made afresh, and Escape gives the focus back to it

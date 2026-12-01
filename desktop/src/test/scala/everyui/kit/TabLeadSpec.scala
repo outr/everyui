@@ -37,7 +37,7 @@ class TabLeadSpec extends FxSpec {
     tab
   }
 
-  private def row(tab: TabItem): Component = tab.childComponents.head
+  private def row(tab: TabItem): Component = tab.rowView
   private def label(tab: TabItem): TextView = row(tab).childComponents.collectFirst {
     case t: TextView if !t.isInstanceOf[MaterialIconView] => t
   }.get

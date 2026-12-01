@@ -2,6 +2,8 @@ package everyui.app
 
 import everyui.chat.{Avatar, Participant}
 import everyui.component.{Button, TextView}
+import everyui.event.{PointerEvent, PointerKind}
+import everyui.focus.Focus
 import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.keymap.{Chord, Keymap}
@@ -18,8 +20,10 @@ import reactify.*
   * stops them both. `add=1` puts a "+" after the last tab (`TabBar.addMenu`) whose New tab adds one at the end;
   * `busy=0` starts them idle, `theme=light` for the light palette, `rtl=1` to lay it out right to left. N renames Helper
   * to Robot Analyst, then gives Helper a portrait, then neither (`TabItem.lead`); K leads Ada's tab by an icon, then
-  * nothing, then her face; `relead=1` does both each second, four times. Logs `tabs ok` once built, `tabs busy <on>` at
-  * each change, `tabs added <key>` and `tabs lead <key> <what>`. */
+  * nothing, then her face; `relead=1` does both each second, four times. `many=1` adds eight tabs, the last shown, so
+  * the strip overflows; `close=1` puts the pointer over Release plan's close button and Tab on Ada's (`TabClose`). Logs
+  * `tabs ok` once built, `tabs busy <on>` at each change, `tabs added <key>`, `tabs lead <key> <what>` and `tabs close`
+  * with what Tab reached. */
 object TabsDemo {
   def run(): Unit = {
     if (Platform.launchArg("theme") == "light") Theme.palette @= Palette.light
@@ -95,6 +99,20 @@ object TabsDemo {
     toggle.position.top @= TabBar.height + 140.0
     ui.children ++= List(bar, face, said, toggle)
     toggle.focus()
+    // many=1: eight tabs more, the last shown, so the strip overflows and the tab shown is brought into view
+    if (Platform.launchArg("many") == "1") {
+      (1 to 8).foreach(i => bar.add("more-" + i.toString, "Another tab " + i.toString, closable = true))
+      shown @= "more-8"
+    }
+    // close=1: Release plan's close button under a hovering pointer, and Ada's reached by Tab, ringed, for a look at both
+    if (Platform.launchArg("close") == "1") Platform.after(0.5, () => {
+      plan.closeTarget.foreach(t => t.moved(PointerEvent(PointerKind.Move, t.absoluteLeft + t.size.width() / 2.0,
+        t.absoluteTop + t.size.height() / 2.0)))
+      adaTab.focus()
+      Focus.key("Tab", true)
+      Focus.key("Tab", false)
+      Platform.log("tabs close " + Focus.focused().map(_.kind).getOrElse("none"))
+    })
     if (Platform.freezeSeconds() >= 0.0) Platform.after(1.0, () => Platform.frozen())
     Platform.log("tabs ok " + bar.tabs().map(_.key).mkString(","))
   }
