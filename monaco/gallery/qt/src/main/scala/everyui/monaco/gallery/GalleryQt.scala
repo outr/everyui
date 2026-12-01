@@ -8,7 +8,7 @@ import everyui.render.Platform
 object GalleryQt {
   def main(args: Array[String]): Unit =
     QtDesktop.launch(args :+ "--size=1440x900", "everyui-monaco gallery", "images/everyui-mark.png") { () =>
-      Gallery.main()
+      if (Host.args.get("check").contains("input")) MonacoInputCheck.run() else Gallery.main()
       Host.args.get("demo").flatMap(_.toIntOption).foreach(GalleryScreen.choose)
       Host.args.get("shot").foreach { file =>
         Platform.after(Host.args.get("after").flatMap(_.toDoubleOption).getOrElse(8.0), () => {

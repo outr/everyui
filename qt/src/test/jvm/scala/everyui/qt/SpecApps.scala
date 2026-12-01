@@ -5,6 +5,8 @@ package everyui.qt
 object SpecApps {
   /** The example app (everyui.qt.QtApp). */
   def example: Seq[String] = launch("EVERYUI_QT_EXAMPLE_CLASSPATH", "everyui.qt.QtApp")
+  /** The Monaco gallery (everyui.monaco.gallery.GalleryQt). */
+  def monacoGallery: Seq[String] = launch("EVERYUI_QT_MONACO_CLASSPATH", "everyui.monaco.gallery.GalleryQt")
 
   private def launch(name: String, main: String): Seq[String] = sys.env.get(name).filter(_.nonEmpty) match {
     case Some(classpath) =>

@@ -1869,14 +1869,22 @@ The other approaches were weighed and set aside:
 What is lost: a picture behind an embed does not show through a clear guest (it shows its box's colour), and as before
 the boxes' effects (opacity, blur, turning) do not reach the guest's picture.
 
-`QtAirspaceSpec` runs the example (`--demo=airspace`) as a program of its own on an Xvfb of the spec's own, on
-Qt's xcb platform. Only a real platform composes the textures: the specs' offscreen one keeps the raster pixels
-alone, and `QWidget::grab` draws in widget order, so neither would show the bug. It runs at 1 and 1.75 and reads what
-the screen shows (`eui_test_screen` grabs the window from the X server while an embed is shown). Input goes in through
-the window (`eui_test_window_mouse`, `_wheel`, `_type`), so Qt finds what is on top as it does for a person's.
+Input followed the same path. The layer took every press, move and wheel turn over a widget that was not an editor
+(`return !inEditor(w)`), the web view's own among them. So a click never reached a guest, and Monaco placed no caret,
+took no typing (it was never focused) and never scrolled. The terminal typed only because the app gives it the focus
+itself. Over an embed's view (`inEmbed`) the layer now tells the app of the pointer and lets the event go on to the
+guest; the wheel is the guest's alone. The view's focus proxy, made by WebEngine after the view, is followed once it
+exists, so a click into a guest brings the app's focus to its embed.
 
-The Native spec takes the linked example from `Test / test / envVars`; the JVM's takes its class path from
-`Test / envVars`. So `qt/test` links it, and the example now has qt/web (`qtNative(web = true)`, with only its
+`QtAirspaceSpec` and `QtMonacoInputSpec` run the example (`--demo=airspace`) and the Monaco gallery (`--check=input`)
+as programs of their own on an Xvfb of the spec's own, on Qt's xcb platform. Only a real platform composes the
+textures: the specs' offscreen one keeps the raster pixels alone, and `QWidget::grab` draws in widget order, so neither
+would show the bug. They run at 1 and 1.75 and read what the screen shows (`eui_test_screen` grabs the window from the
+X server while an embed is shown). Input goes in through the window (`eui_test_window_mouse`, `_wheel`, `_type`), so Qt
+finds what is on top as it does for a person's.
+
+The Native specs take the linked example and gallery from `Test / test / envVars`; the JVM's take their class paths
+from `Test / envVars`. So `qt/test` links them, and the example now has qt/web (`qtNative(web = true)`, with only its
 own guest page embedded).
 
 **The end of the loop (2026-11-29).** `eui_run` lets go of everything once `exec` returns, on the thread that drew: the

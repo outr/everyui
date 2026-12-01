@@ -162,13 +162,17 @@ struct Follow : QObject {
   }
 };
 
-// guest `g`'s view's own widgets, which Qt WebEngine makes as its page first loads (the picture's): none stacked over
-// the window's other widgets (Qt::WA_AlwaysStackOnTop, which Qt WebEngine sets where the page is seen through), so its
-// picture goes under them, through the hole Qt leaves
+// guest `g`'s view's own widgets, which Qt WebEngine makes as its page first loads (the picture's, the view's focus
+// proxy): none stacked over the window's other widgets (Qt::WA_AlwaysStackOnTop, which Qt WebEngine sets where the
+// page is seen through), so its picture goes under them, through the hole Qt leaves; and each followed, so the focus
+// coming into the proxy (a click in the guest) is said as the view's (the proxy was not there as the view was made, and
+// a guest's click never brought the app's focus to its embed)
 void under(Guest *g) {
   if (!g->view) return;
-  for (QWidget *w : g->view->findChildren<QWidget *>())
+  for (QWidget *w : g->view->findChildren<QWidget *>()) {
     if (w->testAttribute(Qt::WA_AlwaysStackOnTop)) w->setAttribute(Qt::WA_AlwaysStackOnTop, false);
+    w->installEventFilter(g->follow);   // (once: a filter installed again is only moved to the front)
+  }
 }
 
 const char *connect = R"((function () {
@@ -219,7 +223,6 @@ void make(uint64_t id) {
   g->view->setProperty("euiEmbed", g->name);
   g->view->setGeometry(n->widget->rect());
   g->view->installEventFilter(g->follow);
-  if (g->view->focusProxy()) g->view->focusProxy()->installEventFilter(g->follow);
   QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) {
     Guest *k = guests.value(id);
     if (!k) return;

@@ -1022,6 +1022,12 @@ protected:
       const double began = nowMs();
       bool r = QWidget::event(e);
       paintMs += nowMs() - began;
+      // the window's first paint, whatever it painted: the root may paint nothing of its own, covered whole by what it
+      // holds (an embed's web view filling the window), and a walk waiting on the first paint waited for ever
+      if (!painted && node(root)) {
+        painted = true;
+        QTimer::singleShot(0, [] { emitEvent(0, EUI_FIRST_PAINT, nowMs(), 0); });
+      }
       if (pendingFrame) {
         double end = nowMs();
         Frame f = *pendingFrame;
@@ -1751,6 +1757,14 @@ bool inEditor(QWidget *w) {
   return qobject_cast<QPlainTextEdit *>(w->parentWidget()) != nullptr;
 }
 
+// whether a widget is an embed's web view or in one (its picture's widget, which Qt WebEngine makes under it): the
+// pointer and the wheel there are the guest's, as a page's in a browser
+bool inEmbed(QWidget *w) {
+  for (QWidget *p = w; p; p = p->parentWidget())
+    if (p->property("euiEmbed").isValid()) return true;
+  return false;
+}
+
 // whether a widget is in one of the app's windows: the main one, or a popup of its own (eui_popup)
 bool ours(QWidget *w) {
   QWidget *top = w->window();
@@ -2293,6 +2307,12 @@ public:
           emitEvent(0, e->type() == QEvent::MouseButtonRelease ? EUI_KEY_UP : EUI_KEY_DOWN, modifierBits(m->modifiers(), false), 0, &name);
           return true;
         }
+        // in an embed's web view: told to the program as on its embed, and then the guest's, which places its caret, selects
+        // and scrolls by it (taken from it, a guest never heard a click)
+        if (inEmbed(w)) {
+          pointer(w, m);
+          return false;
+        }
         // under a turned or scaled node Qt finds the widget where it would stand unturned: the one drawn there is found
         if (!turned.isEmpty() && !inEditor(w)) {
           QWidget *top = w->window();
@@ -2313,6 +2333,7 @@ public:
       case QEvent::Wheel: {
         auto *m = static_cast<QWheelEvent *>(e);
         if (!ours(w) || seen(m)) return false;
+        if (inEmbed(w)) return false;   // the guest's, as a page in a browser scrolls itself
         return wheel(w, m) || !inEditor(w);
       }
       case QEvent::Enter:

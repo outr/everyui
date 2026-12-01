@@ -786,9 +786,11 @@ lazy val qt = (project in file("qt"))
     // classpath's it embeds
     Compile / unmanagedResourceDirectories += (file("app") / "qt" / "src" / "main" / "resources").getAbsoluteFile,
     everyuiQtEmbedded := Seq("everyui-airspace/**"),
-    // the app the specs run as a program of its own on a display of theirs (QtOnDisplay): the example
+    // the apps the specs run as programs of their own on a display of theirs (QtOnDisplay): the example, and the Monaco
+    // gallery (QtMonacoInputSpec)
     Test / test / envVars := Def.uncached((Test / test / envVars).value ++ Map(
-      "EVERYUI_QT_EXAMPLE" -> fileConverter.value.toPath((Compile / nativeLink).value).toAbsolutePath.toString))
+      "EVERYUI_QT_EXAMPLE" -> fileConverter.value.toPath((Compile / nativeLink).value).toAbsolutePath.toString,
+      "EVERYUI_QT_MONACO" -> fileConverter.value.toPath((monacoQt / Compile / nativeLink).value).toAbsolutePath.toString))
   )
 
 // --- android: the Android Views backend --------------------------------------
@@ -1743,11 +1745,13 @@ lazy val qtJvm = (project in file("qt/jvm"))
       val home = (target.value / "everyui-qt-jvm-spec-home").getAbsolutePath
       Map("QT_QPA_PLATFORM" -> "offscreen", "XDG_CONFIG_HOME" -> home, "XDG_DATA_HOME" -> home,
         "DBUS_SESSION_BUS_ADDRESS" -> "unix:path=/nonexistent/everyui-qt-jvm-bus",
-        // the example's class path, which QtAirspaceSpec runs as a program of its own (SpecApps)
+        // the example's and the Monaco gallery's class paths, which QtAirspaceSpec and QtMonacoInputSpec run as programs
+        // of their own (SpecApps)
         "EVERYUI_QT_EXAMPLE_CLASSPATH" -> {
           val conv = fileConverter.value
           (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString).mkString(":")
-        })
+        },
+        "EVERYUI_QT_MONACO_CLASSPATH" -> monacoQtJvmClasspath.value)
     },
     // the example's own guest (`--demo=airspace`: QtAirspaceSpec)
     Compile / unmanagedResourceDirectories += (file("app") / "qt" / "src" / "main" / "resources").getAbsoluteFile,
@@ -1812,6 +1816,12 @@ lazy val monacoQtJvm = (project in file("monaco/qt-jvm"))
     Compile / resourceGenerators += monacoResources.taskValue,
     Compile / mainClass := Some("everyui.monaco.gallery.GalleryQt")
   )
+
+/** The Monaco gallery's class path on the JVM, for a spec of qtJvm's that runs it as a program of its own. */
+lazy val monacoQtJvmClasspath = Def.task {
+  val conv = fileConverter.value
+  (monacoQtJvm / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString).mkString(":")
+}
 
 lazy val terminalQtJvm = (project in file("terminal/qt-jvm"))
   .settings(qtJvmSources(web = true, media = false))

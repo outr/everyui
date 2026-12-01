@@ -9,7 +9,8 @@ import java.io.File
 /** EveryUI's overlays over an embed, as the screen shows them (the example's `--demo=airspace` on an X display of the
   * spec's own, QtOnDisplay, at 1 and 1.75 screen pixels to the window's): a web guest painting magenta under a dialog,
   * a menu, a toast and a tip, each drawn over the guest where it lies on it, and the sheet a dialog dims the screen
-  * with dimming the guest too. Where the page left itself clear, the colour the embed sits on shows. */
+  * with dimming the guest too. Where the page left itself clear, the colour the embed sits on shows. A click on a menu
+  * over the guest is the menu's, and the guest's again at the same place once it has closed. */
 class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with OnQtThread {
   QtLayerSpec.started
 
@@ -18,6 +19,8 @@ class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll wi
     x.toString + ":" + y.toString
   }
   private val (ex, ey, ew, eh) = AirspaceDemo.embedBox
+  // a click on the menu's first entry, over the guest's magenta
+  private val (cx, cy) = (AirspaceDemo.menuAt._1 + 40.0, AirspaceDemo.menuAt._2 + 22.0)
 
   private def walk(dir: File): String = List(
     "until:airspace up", "point:" + press("Show"), "until:airspace guest ready:90", "wait:1",
@@ -25,7 +28,8 @@ class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll wi
     "point:" + press("Dialog"), "until:airspace shown dialog:10", "screen:" + new File(dir, "dialog.png"),
     "point:" + press("Close"), "wait:0.6",
     "point:" + press("Menu"), "until:airspace shown menu:10", "screen:" + new File(dir, "menu.png"),
-    "point:" + press("Close"), "wait:0.6",
+    "log:first click", "click:" + cx + ":" + cy, "until:airspace chose:10", "wait:0.6",
+    "log:second click", "click:" + cx + ":" + cy, "until:airspace guest down:10", "log:clicked",
     "point:" + press("Toast"), "until:airspace shown toast:10", "screen:" + new File(dir, "toast.png"),
     "point:" + press("Close"), "wait:0.6",
     "point:" + press("Tip"), "until:airspace shown tip:10", "screen:" + new File(dir, "tip.png"),
@@ -100,6 +104,16 @@ class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll wi
       "draw a menu over the guest" in drawnOver("menu", "menu.png")
       "draw a toast over the guest" in drawnOver("toast", "toast.png")
       "draw a tip over the guest" in drawnOver("tip", "tip.png")
+      "give a click on a menu over the guest to the menu, and the next at the same place to the guest" in {
+        val first = ran.after("[walk] log:first click").takeWhile(!_.contains("[walk] log:second click"))
+        val second = ran.after("[walk] log:second click").takeWhile(!_.contains("[walk] log:clicked"))
+        withClue(first.mkString("\n") + "\n--\n" + second.mkString("\n")) {
+          first.exists(_.contains("[ui] airspace chose First")) shouldBe true
+          first.exists(_.contains("[ui] airspace guest down")) shouldBe false
+          second.exists(_.contains("[ui] airspace guest down")) shouldBe true
+          second.exists(_.contains("[ui] airspace chose")) shouldBe false
+        }
+      }
       "leave the guest as it was once every overlay has closed" in {
         val after = shot("after.png")
         magenta(at(after, ex + 30.0, ey + 30.0)) shouldBe true

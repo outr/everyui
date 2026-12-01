@@ -7027,6 +7027,10 @@ why on its log (a binary that linked WebEngine would not have started).
   gradient shows as the average of its stops, so `MonacoEditor(transparent = true)` over a photo shows its box's colour
   on Qt.
 - An embed's picture does not take the effects of the boxes it is in (opacity, blur, turning) on Qt, as before.
+- The pointer and the wheel over an embed belong to its guest. The layer used to take them, so Monaco placed no caret
+  on a click, never scrolled, and, never focused by a click, took no typing. The app still hears a press on the embed.
+- `Ids.FirstPaint` (and so a `--walk=`) comes with the window's first paint of anything. It waited for the root's own
+  paint, which a window filled by an embed never gave.
 - `Platform.log` on Qt writes each line out at once: Scala Native held lines going to a file or a pipe in its buffer,
   and the last a run logged were lost as it ended.
 
