@@ -140,6 +140,8 @@ class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll wi
           said.head(1) should not be "0"
           said.head shouldBe said(1)
           said.head(2) shouldBe "0"
+          // composed through the RHI, its frames swapped without waiting for the screen (eui_share_gl)
+          auto.lines.filter(_.contains("[ui] airspace swap ")).map(_.split(' ').last) shouldBe List("0")
         }
       }
       "leave the guest as it was once every overlay has closed" in {

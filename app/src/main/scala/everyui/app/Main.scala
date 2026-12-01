@@ -53,6 +53,8 @@ import everyui.render.Platform
   *   ambient    endless motions over a still screen, to measure their cost (`motions=5`, `scrolled=1`, `back=<s>`)
   *   spinners   a desktop app's window while its agents work: busy marks on a rail, in rows and in a bar, to measure their cost
   *              (`busy=`, `rows=`, `ring=1`; SpinnersDemo)
+  *   agentwork  Voidcraft's window while an agent works: a picture under translucent panels, a spinner, rings and a
+  *              ticking time, to measure what it draws (`ring=0`, `tick=0`, `busy=0`; AgentWorkDemo)
   *   leaves     28 leaves falling over the screen and round again past its edge, as NaboTV's seasonal effects (`short=1`
   *              for 4 to 6 s cycles, `still=1` or `ticks=<s>` for a clock that stops; LeavesDemo)
   *   icons      a few icons the app names, and every icon (MaterialIcon.all) on "Show all icons": on the web the rest of
@@ -314,6 +316,7 @@ import everyui.render.Platform
   else if (demo == "pills") PillsDemo.run()
   else if (demo == "ambient") AmbientDemo.run()
   else if (demo == "spinners") SpinnersDemo.run()
+  else if (demo == "agentwork") AgentWorkDemo.run()
   else if (demo == "leaves") LeavesDemo.run()
   else if (demo == "icons") IconsDemo.run()
   else if (demo == "textmeasure") TextMeasureDemo.run()

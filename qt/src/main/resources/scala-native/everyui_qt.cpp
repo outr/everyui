@@ -42,6 +42,7 @@
 #include <QScreen>
 #include <QStyle>
 #include <QStyleHints>
+#include <QSurfaceFormat>
 #include <QSvgRenderer>
 #include <QTextBlock>
 #include <QTextBoundaryFinder>
@@ -481,6 +482,10 @@ double effectPixels = 0;
 double effectMs = 0;
 // what the window repainted (its root's paints' regions), less the pictures taken of it (eui_screenshot)
 double windowPixels = 0;
+// what a window composed through the RHI sent the GPU of its pixels: Qt uploads the box round all a frame repainted, so
+// two marks in far corners send nearly the whole window each step (the frame's region, `frameRegion`, while it paints)
+double composedPixels = 0;
+QRegion frameRegion;
 // the pictures scaled to their size on the screen since the last report (EuiImage: once, until their size changes)
 uint64_t picturesScaled = 0;
 bool grabbing = false;
@@ -801,8 +806,10 @@ protected:
   void paintEvent(QPaintEvent *e) override {
     Node *n = node(idOf(this));
     if (!n) return;
-    if (idOf(this) == root && !grabbing)   // the root draws under all of it: what the window repainted
+    if (idOf(this) == root && !grabbing) {   // the root draws under all of it: what the window repainted
       for (const QRect &r : e->region()) windowPixels += double(r.width()) * r.height();
+      frameRegion += e->region();
+    }
     QPainter p(this);
     p.setOpacity(paintOpacity(*n));
     p.setRenderHint(QPainter::Antialiasing);
@@ -1023,6 +1030,14 @@ protected:
       const double began = nowMs();
       bool r = QWidget::event(e);
       paintMs += nowMs() - began;
+      // composed through the RHI (a window with an embed): the box round what the frame repainted went to the GPU
+      if (!frameRegion.isEmpty()) {
+        if (windowHandle() && windowHandle()->surfaceType() != QSurface::RasterSurface) {
+          const QRect all = frameRegion.boundingRect();
+          composedPixels += double(all.width()) * all.height();
+        }
+        frameRegion = QRegion();
+      }
       // the window's first paint, whatever it painted: the root may paint nothing of its own, covered whole by what it
       // holds (an embed's web view filling the window), and a walk waiting on the first paint waited for ever
       if (!painted && node(root)) {
@@ -1348,10 +1363,13 @@ void relook(uint64_t id) {
 // Every motion is stepped by one clock (`motionClock`), all on the same tick, so the steps of every spinner in the
 // window are drawn in one paint. A step turns, scales or fades a node without drawing it again: its effect keeps its
 // picture (EuiEffect::kept) and draws it turned, and the boxes it is in draw again only the part under it. A small node's
-// motion that does not move it across (a busy glyph, a ring 24 points or less, turning, breathing or fading) is stepped
+// motion that does not move it across (a busy glyph, a ring 48 points or less, turning, breathing or fading) is stepped
 // 30 times a second; anything larger, or moving across, at 60, as Qt's own animations were. A 13 px glyph turning once
 // a second moves under 1.5 px at its edge a step at 30, which reads as smooth as at 60, and costs half (Android steps
-// every motion at about 30, CONSUMING.md).
+// every motion at about 30, CONSUMING.md). A busy ring round a 32 px avatar (BusyRing, 40 across) was 24 points past
+// that and ran the clock at 60 for the whole window: in a window composed through the RHI (one with an embed) every
+// frame is the whole window composed again, whatever it repainted, so its rate is what the window costs (Voidcraft,
+// 2026-12-01).
 
 QSet<uint64_t> moving;
 bool motionStep = false;   // a motion's own step under way
@@ -1513,7 +1531,7 @@ void refreshMotions() {
   for (uint64_t id : moving)
     if (Node *n = node(id); n && n->motion) {
       EuiMotion &m = *motionOf(*n);
-      m.smallStep = n->ownF.width() > 0 && n->ownF.height() > 0 && n->ownF.width() <= Z(24) && n->ownF.height() <= Z(24) &&
+      m.smallStep = n->ownF.width() > 0 && n->ownF.height() > 0 && n->ownF.width() <= Z(48) && n->ownF.height() <= Z(48) &&
                     std::none_of(m.tracks.begin(), m.tracks.end(), [](const Track &t) { return t.property == "position"; });
       restMotion(m, !seenMoving(*n));
     }
@@ -2948,11 +2966,24 @@ void eui_quit() { onMain([] { QApplication::quit(); }); }
 // native window's surface only so), on the screen a window that closed and opened again, as WebEngine started. Its
 // library and the engine still load with the first embed; only the window's surface is chosen before it is shown. Not
 // on Qt's offscreen platform (the specs, the smoke walks), which draws to no screen, nor where the person chose
-// (QT_WIDGETS_RHI set)
+// (QT_WIDGETS_RHI set). A frame composed so is swapped without waiting for the screen (a swap interval of 0, as every
+// GL surface's default, `eui_test_swap_interval`): with Qt's default of 1, each swap held the drawing thread until the
+// compositor's next frame (Qt on Wayland waits for its frame callback before the swap), so a window with a spinner
+// turning spent most of each second blocked in its paints (Voidcraft: 795 to 955 ms a second "painting" at 16 to 24
+// frames, its own work waiting behind them). Frames are paced as before: by the motions' clock, and on Wayland by the
+// compositor's frame callbacks, which the window's update requests wait for whatever the swap does
 void eui_share_gl() {
   QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
   if (qgetenv("QT_QPA_PLATFORM") != "offscreen" && !qEnvironmentVariableIsSet("QT_WIDGETS_RHI"))
     qputenv("QT_WIDGETS_RHI", "1");
+  QSurfaceFormat f = QSurfaceFormat::defaultFormat();
+  f.setSwapInterval(0);
+  QSurfaceFormat::setDefaultFormat(f);
+}
+
+// the swap interval the window's surface asks for (QtAirspaceSpec: 0 where it is composed through the RHI)
+int32_t eui_test_swap_interval() {
+  return window && window->windowHandle() ? window->windowHandle()->requestedFormat().swapInterval() : -1;
 }
 
 void eui_window(int32_t width, int32_t height, int32_t shown) {
@@ -3829,7 +3860,7 @@ void eui_audit(int32_t on) {
     seen.clear();
     seenTicks = tickCount, seenTimers = timerCount, seenEffects = effectCount, seenPosts = postCount, seenSteps = motionSteps;
     seenMotionTicks = motionTicks;
-    effectPixels = windowPixels = paintMs = stepMs = effectMs = 0;
+    effectPixels = windowPixels = composedPixels = paintMs = stepMs = effectMs = 0;
     picturesScaled = 0;
     seenSince.start();
   } else if (!on && audit) {
@@ -3854,7 +3885,7 @@ char *eui_audit_report() {
         else paused++;
       }
   uint64_t posts = postCount;
-  QString out = QString("frames %1/s, timers %2/s, effects %3/s drawing %4 px/s in %12 ms/s, steps %5/s on %13 ticks/s every %14 ms, posted %6/s; window painted %7 px/s; "
+  QString out = QString("frames %1/s, timers %2/s, effects %3/s drawing %4 px/s in %12 ms/s, steps %5/s on %13 ticks/s every %14 ms, posted %6/s; window painted %7 px/s, composed %19 px/s; "
                         "motions %8 running, %9 paused; painting took %10 ms/s, stepping %11 ms/s; in all %15 px painted, %16 px "
                         "drawn offscreen, %17 pictures scaled, %18 ms painting\n")
     .arg((tickCount - seenTicks) / secs, 0, 'f', 1).arg((timerCount - seenTimers) / secs, 0, 'f', 1)
@@ -3865,9 +3896,10 @@ char *eui_audit_report() {
     .arg(effectMs / secs, 0, 'f', 2)
     .arg((motionTicks - seenMotionTicks) / secs, 0, 'f', 1)
     .arg(motionClock && motionClock->isActive() ? motionClock->interval() : 0)
-    .arg(windowPixels, 0, 'f', 0).arg(effectPixels, 0, 'f', 0).arg(picturesScaled).arg(paintMs, 0, 'f', 1);
+    .arg(windowPixels, 0, 'f', 0).arg(effectPixels, 0, 'f', 0).arg(picturesScaled).arg(paintMs, 0, 'f', 1)
+    .arg(composedPixels / secs, 0, 'f', 0);
   seenMotionTicks = motionTicks;
-  effectPixels = windowPixels = paintMs = stepMs = effectMs = 0;
+  effectPixels = windowPixels = composedPixels = paintMs = stepMs = effectMs = 0;
   seenSteps = motionSteps;
   picturesScaled = 0;
   for (const QString &m : runningNow) out += "moving " + m + "\n";

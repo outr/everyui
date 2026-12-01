@@ -11,7 +11,7 @@ import org.scalatest.wordspec.AnyWordSpec
   * 30 a second, the window repaints no more than each glyph's own square, and what the rounded boxes draw again offscreen
   * is that square too, not the whole panel (which, drawn again each step at the screen's rate through its effect, cost
   * Voidcraft a core). What each step leaves on the screen is what a whole repaint draws, at the app's own size and 1.25,
-  * 1.75 and 2 times larger. A large motion, or one moving across, steps at 60. */
+  * 1.75 and 2 times larger. A large motion (past 48 points), or one moving across, steps at 60. */
 class QtSpinSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with OnQtThread {
   QtLayerSpec.started
 
@@ -140,7 +140,7 @@ class QtSpinSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
     }
 
     "step a large motion, and one moving across, at 60" in {
-      val big = box(500, 300, 48, 48, "#3366cc")
+      val big = box(500, 300, 64, 64, "#3366cc")
       val across = box(500, 400, 16, 16, "#cc3366")
       page.append(big)
       page.append(across)

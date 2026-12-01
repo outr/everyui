@@ -236,6 +236,9 @@ int32_t eui_test_window_type(const char *text);
 // the window's native id while it is shown (0 where it is not), and how many times its native surface has been let go
 // since it was first made (in `lost`): the same id and none lost across a change, the window was never made again
 uint64_t eui_test_window(int32_t *lost);
+// the swap interval the window's surface asks for: 0 where it is composed through the RHI (eui_share_gl), so its swaps never
+// wait for the screen; -1 before the window is made
+int32_t eui_test_swap_interval(void);
 void eui_test_pump(double ms);
 // the idle audit (the program's IdleAudit): on (1) every event the loop delivers is counted by what it was for, until
 // off (0); a report is what it counted since the last (frames, timers, effects and posted calls a second, motions

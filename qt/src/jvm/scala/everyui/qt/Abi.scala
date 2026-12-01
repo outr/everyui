@@ -233,5 +233,6 @@ object Abi {
     lost(0) = l.get(JAVA_INT, 0L)
     id
   }
+  def eui_test_swap_interval(): Int = Lib.eui_test_swap_interval()
   def eui_test_pump(ms: Double): Unit = Lib.eui_test_pump(ms)
 }

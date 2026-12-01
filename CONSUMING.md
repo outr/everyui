@@ -381,8 +381,12 @@ On Qt a motion runs only while its node is shown, the window is shown and not mi
 (without what the motion moves it by) is inside what the boxes that clip it show: a spinner in a row scrolled out of
 the transcript rests, and turns again as the row comes back. Its clock otherwise ran at the screen's rate with
 nothing drawn. Every motion steps on one clock of the layer's, all on one tick: 30 times a second while only small ones run (a
-node 24 points or less turning, breathing or fading in place: a busy glyph, a ring), 60 otherwise (a larger node, or
-one moving across). A turning node is turned as a picture of itself, drawn again only when the app changes something,
+node 48 points or less turning, breathing or fading in place: a busy glyph, a ring, a `BusyRing` round a 32 px avatar), 60
+otherwise (a larger node, or one moving across). A window with an embed is composed through Qt's RHI, and there every
+frame sends the GPU the box round all it repainted and composes the whole window again, so what a frame costs is set by
+how many there are and how far apart what moves is, not by the pixels painted; its swaps never wait for the screen
+(the drawing thread was held in each one until the compositor's next frame). Debug logging's `platform loop` line says
+it: `window painted <px>/s, composed <px>/s`, the second what went to the GPU. A turning node is turned as a picture of itself, drawn again only when the app changes something,
 and the rounded boxes it is in draw again only the part under it: ten busy marks in a window cost Qt 2 to 5 % of a
 core at 1.75, where they cost 26. A rounded box that clips is drawn through an offscreen picture only while
 something it holds reaches past its corners, and then only the parts the window repaints, each apart however far apart

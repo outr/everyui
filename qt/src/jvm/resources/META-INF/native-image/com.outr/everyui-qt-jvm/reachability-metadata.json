@@ -51,6 +51,7 @@
       { "returnType": "jint", "parameterTypes": ["jdouble", "jdouble", "jdouble", "jdouble"] },
       { "returnType": "jint", "parameterTypes": ["jdouble", "jdouble", "jdouble"] },
       { "returnType": "jlong", "parameterTypes": ["void*"] },
+      { "returnType": "jint", "parameterTypes": [] },
       { "returnType": "void", "parameterTypes": ["jdouble"] }
     ],
     "directUpcalls": [

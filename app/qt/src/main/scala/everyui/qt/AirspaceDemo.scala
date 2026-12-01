@@ -14,7 +14,7 @@ import everyui.ui
   * menu's entry chosen, and `airspace shown <what> <left> <top> <width> <height>` for each overlay put up, its box in
   * the window. With `--auto=1` it runs with no walk, as a launch from the desktop does: the embed shown as the
   * window is drawn, and `airspace window <pid> <native id> <surfaces let go>` logged before and after its page has
-  * drawn, then it ends. */
+  * drawn, and `airspace swap <interval>` (the swap interval its surface asks for: 0), then it ends. */
 object AirspaceDemo {
   /** The guest's site: its page among the example's resources. */
   val site: EmbedSite = EmbedSite("airspace", "everyui-airspace")
@@ -111,6 +111,7 @@ object AirspaceDemo {
       Platform.log("airspace up")
       if (auto) {
         Platform.log("airspace window " + window())
+        Platform.log("airspace swap " + Abi.eui_test_swap_interval().toString)
         embed.visible @= true
       }
     })

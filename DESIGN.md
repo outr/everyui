@@ -2246,6 +2246,53 @@ paints nothing until it is put in the window, and stops as it is taken out. Moti
 motion's rule as the platform is asked: nothing started in no window, once as it is put there however deep, stopped
 and started again with what it is in, nothing again on a move within the window. QtSpinSpec holds as it was.
 
+### A window composed through the RHI: what a frame costs (2026-12-01)
+
+Voidcraft's desktop app (the Qt JVM edition, 0.1.78, KDE Wayland at 1.75, a 2194 by 1464 window) sat at about 74 %
+of a core while an agent worked, its debug lines saying `steps 170.0/s on 15.8 ticks/s every 16 ms`, `painting took
+794.70 ms/s` and, in a quieter window, `painting took 954.72 ms/s` for 24 ticks that repainted 23,000 pixels each.
+What the window repainted was what moved (the photo and the panels only under the marks); what it cost was not.
+Its window has an embed (Monaco), so it is composed through Qt's RHI (OpenGL), as every window of an app with the web
+module is from its first frame since 0.1.79 (`eui_share_gl`), and there a frame costs what the repainted pixels do not
+say:
+
+- **Each swap held the drawing thread.** Qt asks for a swap interval of 1, and on Wayland it emulates that by waiting
+  for the compositor's frame callback before each swap: a paint took most of a frame whatever it drew, and the app's
+  own work (Voidcraft's socket, 115 to 312 calls posted a second) queued behind it, so the clock fell to 16 to 24 ticks.
+  The default surface format now asks for 0 (`eui_share_gl`; `eui_test_swap_interval`, QtAirspaceSpec): frames are
+  paced as before, by the motions' clock and the window's update requests, which on Wayland wait for the frame
+  callbacks whatever the swap does.
+- **Each frame composes the whole window, and sends the GPU the box round all it repainted.** QBackingStoreDefaultCompositor
+  uploads `dirtyRegion.boundingRect()` of the backing store and draws the window again: two marks in far corners send
+  nearly the whole window each step, however small the marks. Measured on a private headless KWin (GPU-backed EGL, 1.75,
+  2194 by 1372): a frame through the RHI costs about 2.2 ms of the drawing thread fixed and about 1 ms more per
+  million pixels of that box (two spinners close together 8.7 % of a core, with a third in the far corner 16.7 %, the
+  same three drawn as plain raster pixels 2.2 %). Splitting a frame into a flush per group of marks costs the fixed
+  part again for each, about what it saves, so the lever is the number of frames: a `BusyRing` round a 32 px avatar
+  (40 across) ran the clock at 60 for the whole window, and in-place motions of nodes up to 48 points (was 24) now step
+  at 30, as a glyph does. Debug logging's line says it: `window painted <px>/s, composed <px>/s` (the boxes uploaded,
+  0 for raster pixels).
+
+`--demo=agentwork` is that window (AgentWorkDemo: a photo under translucent rounded panels, a 12 px spinner on a 14 px
+disc on the rail, a busy ring round the agent's face in the list and in the transcript, a 130 by 28 badge with a
+spinner, how long the agent has been at it ticking each second, and a pill with a spinner in the transcript's far
+corner). On the headless KWin at 1.75, ten seconds each:
+
+| `--demo=agentwork` | before, RHI | now, RHI | before, raster | now, raster |
+| --- | --- | --- | --- | --- |
+| CPU (the process) | 22.8 % | 16.6 % | 6.5 % | 2.9 % |
+| ticks, clock | 59.9/s every 16 ms | 30.3/s every 33 ms | 62.5/s every 16 ms | 30.4/s every 33 ms |
+| painting took | 978 ms/s | 181 ms/s | 60 ms/s | 19 ms/s |
+| effects, drawing offscreen | 304/s, 39,468 px/s | 246/s, 38,799 px/s | 315/s, 40,648 px/s | 246/s, 38,845 px/s |
+| window painted, composed | 207,001 px/s | 122,113, 80.9 million px/s | 215,554 px/s | 122,260, 0 px/s |
+
+With nothing moving (`busy=0`) it does nothing either way: no ticks, no paints, 0.0 to 0.2 % of a core. What is left
+through the RHI is Qt's composition of the whole window at each frame, which only a window drawn without it (no embed;
+the web view in a native child window of its own was set aside, `3ceaedca`) avoids. QtAgentWorkSpec (both editions) is
+that window in the layer: everything that moves on one clock every 33 ms, the ring included; a tick a step and eight
+effects at most; the window and the photo repainted only under the marks and the ring's turned reach; and with nothing
+moving no frames, ticks or paints. The first two fail without the change of rate, at 62.5 ticks every 16 ms and 311
+effects a second, and QtAirspaceSpec's swap interval was 1. QtSpinSpec's large motion is 64 px now.
 ### Seconds-long collections: the swap, the collector and its cap (2026-11-30)
 
 Voidcraft's desktop (everyui-qt 0.1.74, Immix, `GC_MAXIMUM_HEAP_SIZE=3g`) froze for seconds now and then: frames of
