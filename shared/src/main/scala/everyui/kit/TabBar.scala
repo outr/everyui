@@ -111,10 +111,29 @@ class TabBar(current: Var[String], width: => Double, showOnFocus: Boolean = true
   // arriving from elsewhere, the focus lands on the tab being shown rather than the nearest one: a tab can show itself
   // on focus, so the nearest one would be another page
   private def entry(key: String): Unit = apply(key).foreach(entryFocus)
-  current.attach(entry)
-  // the tab shown brought into view, once it is laid out, where there are more than fit
-  current.attach(k => Platform.later(() => apply(k).filter(_.parent().nonEmpty).foreach(t => scroll.reveal(t))))
-  tabs.attach(_ => entry(current()))
+  // the tab shown brought wholly into view, its label and close button with a little room either side (the scroll's
+  // `revealMargin`), where there are more than fit: as it is shown, opened, moved, renamed (the strip changing width)
+  // or the bar narrows. Once it is laid out, on a turn of its own, once however many of these come together. The
+  // scroll ends where what trails the tabs begins, so the tab is never under the "+" or the app's own
+  private var revealing = false
+  private def revealShown(): Unit = if (!revealing) {
+    revealing = true
+    Platform.later(() => {
+      revealing = false
+      if (!takenApart && scroll.content.size.width() > scroll.size.width())
+        apply(current()).filter(_.parent().nonEmpty).foreach(t => scroll.reveal(t))
+    })
+  }
+  current.attach { k =>
+    entry(k)
+    revealShown()
+  }
+  tabs.attach { _ =>
+    entry(current())
+    revealShown()
+  }
+  scroll.content.size.width.attach(_ => revealShown())
+  scroll.size.width.attach(_ => revealShown())
   addMenu.attach(_ => placeAdd())
   placeAdd()
   trailing.attach(placeTrailing)

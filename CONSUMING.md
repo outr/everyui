@@ -1148,7 +1148,9 @@ Beyond the core components (`Button`, `Dialog`, `Table`, `ScrollContainer`, and 
   18 px, and None has neither nor the 6 px gap after it). `leadView` is the view leading it now.
   `tabMenu` (`String => List[MenuItem]`, empty by default) gives a tab a context menu: the secondary button opens it
   at the pointer (keeping the browser's own away only where there is one), the menu key, Shift+F10 and OK held drop it
-  from the tab. The bar is read as a tab list and each tab as a tab, and the tab shown is scrolled into view.
+  from the tab. The bar is read as a tab list and each tab as a tab. Where the tabs overflow, the tab shown is scrolled
+  wholly into view, label and close button with `revealMargin` (16 px) either side, as it is shown, opened, moved or
+  renamed and as the bar narrows, never under the "+" or `trailing`, where the scroll ends.
   Home and End go to the first and the last tab, Alt+Shift with the arrow along the bar moves the focused tab one
   place that way (the browser keeps Ctrl+Shift+Page Up and Down for its own tabs), and Delete closes a closable tab
   as its close button does. A closable tab whose `tabMenu` is empty has a menu of Close, so the keys reach it.
