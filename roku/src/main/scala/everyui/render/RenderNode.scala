@@ -1216,7 +1216,7 @@ object Platform {
   def onClose(f: () => Unit): () => Unit = () => ()
 
   /** One screen, one app: a second window is not opened. */
-  def openWindow(path: String): Boolean = false
+  def openWindow(path: String, geometry: Option[everyui.WindowGeometry] = None): Boolean = false
 
   /** Whether a rich document is edited in place here (everyui.rich.RichTextEditor): not yet, its Markdown instead. */
   def richEditing(): Boolean = false

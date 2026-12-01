@@ -18,6 +18,7 @@ import java.io.File
   *   --screenshot=out.png   with --freeze (or shotafter=), save the frozen frame, then exit
   *   --assets=dir           where images/ and fonts/ are (default: assets)
   *   --path=/somewhere      the path to start at, as a page's address would be
+  *   --maximized            the window shown maximised (its size and place what it is restored to)
   *   --headless=1           no window shown: the app runs in the background (a tray icon)
   *   --new-window           a new window of the running app (a desktop file's New Window action)
   *   --walk=steps           the app driven through the layer's own hooks, never the system's input (QtWalk)
@@ -53,12 +54,15 @@ object QtDesktop {
     Host.screenshot = arg("screenshot").getOrElse("")
     Host.assets = new File(arg("assets").getOrElse("assets")).getAbsolutePath
     content = run
+    maximized = args.contains("--maximized")
     // the window made and its loop run on the thread that draws: this one on Scala Native, one of its own on the JVM
     Abi.onGuiThread(() => started(title, icon, width, height, at, arg, setup, run))
   }
 
   // what makes a window's content: the launch's `run`
   private[qt] var content: () => Unit = () => ()
+  // `--maximized`
+  private var maximized = false
 
   private def started(title: String, icon: String, width: Double, height: Double, at: Option[(Int, Int)],
                       arg: String => Option[String], setup: () => Unit, run: () => Unit): Unit = {
@@ -77,8 +81,8 @@ object QtDesktop {
     if (iconFile.isFile) Host.setStr(0L, Ids.Icon, iconFile.getAbsolutePath)
 
     // what other launches ask of the app from now on: a window opened in this process, the one acting brought forward
-    Windows.open = path => {
-      opened(path)
+    Windows.openAt = (path, geometry) => {
+      opened(path, geometry)
       true
     }
     Windows.raise = () => {
@@ -97,6 +101,8 @@ object QtDesktop {
       Platform.setTitle(title)
     }
     if (arg("headless").contains("1")) Abi.eui_window(first.root, 0, 0, 0)
+    // `--maximized`: shown maximised (its size and place still what it is restored to)
+    if (Host.args.contains("maximized") || QtDesktop.maximized) Abi.eui_window_restore(first.root, 0, 0, 0, 0, 1, 0, "")
     // `--measure=1`: how long after the process began the window was first drawn
     if (arg("measure").contains("1")) first.onWindow(Ids.FirstPaint, (_, _, _) => {
       def read(p: String) = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(p)), "UTF-8")
@@ -109,6 +115,8 @@ object QtDesktop {
       setup()
       run()
     }
+    // its place as it is first shown
+    Platform.later(() => placed(first))
     arg("walk").foreach(QtWalk.start)
     everyui.debug.Debug.launch()
     Abi.eui_run()
@@ -121,6 +129,7 @@ object QtDesktop {
   private[qt] def wire(w: QtWindow): Unit = {
     w.onWindow(Ids.WindowFocus, (a, _, _) => w.facts.focusNow(a != 0.0))
     w.onWindow(Ids.Presence, (a, _, _) => if (a == 0.0) w.presence.hidden() else w.presence.shown())
+    w.onWindow(Ids.Placed, (_, _, _) => placed(w))
     w.onWindow(Ids.Close, (a, _, _) => if (a == 1.0) {
       val (x, y, width, height, _) = geometry(w.root)
       Windows.closed(x, y, width, height)
@@ -136,6 +145,15 @@ object QtDesktop {
     w.window.raiser = () => Abi.eui_window(w.root, 0, 0, 2)
   }
 
+  /** `w`'s place as the layer says it now (`Window.geometry`), told where it changed. */
+  private[qt] def placed(w: QtWindow): Unit = if (w.root != 0L && w.window.isOpen) {
+    val out = new Array[Double](5)
+    Abi.eui_window_frame(w.root, out)
+    val now = Some(everyui.WindowGeometry(out(0).toInt, out(1).toInt, out(2).toInt, out(3).toInt, out(4) != 0.0,
+      Abi.eui_window_screen(w.root)))
+    if (w.window.placed() != now) w.window.placed @= now
+  }
+
   /** Where window `root` is, its content's size, and whether it is shown. */
   private def geometry(root: Long): (Int, Int, Int, Int, Boolean) = {
     val out = new Array[Int](5)
@@ -146,7 +164,7 @@ object QtDesktop {
   /** Another window of the app at `path` ("" its own start), in this process: the size of the window acting and, where
     * that is shown, 32 pixels below and to the right of it; its content made by the launch's `run` with it acting, then
     * shown. The window. */
-  private[qt] def opened(path: String): Window = {
+  private[qt] def opened(path: String, at: Option[everyui.WindowGeometry] = None): Window = {
     val from = QtWindow.current
     val (x, y, width, height, shown) = if (from.root != 0L && from.window.isOpen) geometry(from.root)
       else (0, 0, QtWindow.startWidth.toInt, QtWindow.startHeight.toInt, false)
@@ -155,11 +173,16 @@ object QtDesktop {
     wire(w)
     w.window.within {
       w.window.root
-      if (shown) Abi.eui_window_place(w.root, x + 32, y + 32)
+      at match {
+        // where a session kept it: its size, its place on its screen (else the primary's), maximised or not
+        case Some(g) => Abi.eui_window_restore(w.root, g.x, g.y, g.width, g.height, if (g.maximized) 1 else 0, 1, g.screen)
+        case None => if (shown) Abi.eui_window_place(w.root, x + 32, y + 32)
+      }
       Platform.setTitle(Host.app)
       content()
     }
     Abi.eui_window(w.root, 0, 0, 1)
+    placed(w)
     w.window
   }
 }

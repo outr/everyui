@@ -29,11 +29,13 @@ class WindowsSpec extends AnyWordSpec with Matchers {
     "-Djava.util.prefs.userRoot=/data/storage/everyui-scratch/tray/windows-prefs", "-cp", classpath,
     "everyui.desktop.DesktopApp")
 
-  private def run(bus: Boolean, headless: Boolean = false, closing: Boolean = false, kept: Boolean = false): Unit = {
+  private def run(bus: Boolean, headless: Boolean = false, closing: Boolean = false, kept: Boolean = false,
+                  maximized: Boolean = false): Unit = {
     val h = new WindowsHarness(jvm, new File(".").getAbsoluteFile, bus)
     var failed: List[String] = Nil
     val runs: Double => ((String, Boolean) => Unit) => Unit =
-      if (headless) h.headless else if (closing) h.closing else if (kept) h.kept else h.scenario
+      if (headless) h.headless else if (closing) h.closing else if (kept) h.kept else if (maximized) h.maximized
+      else h.scenario
     try runs(60.0) { (what, held) => if (!held) failed = failed :+ what }
     finally {
       val clean = h.stop()
@@ -67,5 +69,6 @@ class WindowsSpec extends AnyWordSpec with Matchers {
     "and by the lock file" in run(bus = false, headless = true)
     "leave the others working as one closes, and end the process as the last does" in run(bus = false, closing = true)
     "go on with every window closed where the app keeps going" in run(bus = false, kept = true)
+    "show its first window maximised with --maximized" in run(bus = false, maximized = true)
   }
 }

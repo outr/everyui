@@ -236,7 +236,8 @@ object Platform {
     * the launch's `run` with it acting (`everyui.Window`, `QtDesktop`): the size of this one and 32 pixels below and to
     * the right of it, where the window manager lets an app say (X11; under Wayland it chooses). False where the path is
     * not the app's. */
-  def openWindow(path: String): Boolean = everyui.window.Windows.valid(path) && everyui.window.Windows.open(path)
+  def openWindow(path: String, geometry: Option[everyui.WindowGeometry] = None): Boolean =
+    everyui.window.Windows.valid(path) && everyui.window.Windows.openAt(path, geometry)
   def richEditing(): Boolean = false
   def safeArea(): everyui.layout.Insets = everyui.layout.Insets.none
   def setEdges(hex: String): Unit = ()

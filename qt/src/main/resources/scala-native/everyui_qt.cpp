@@ -1132,6 +1132,8 @@ protected:
     if (e->type() == QEvent::WindowActivate || e->type() == QEvent::WindowDeactivate)
       emitEvent(r, EUI_WINDOW_FOCUS, e->type() == QEvent::WindowActivate ? 1 : 0, 0);
     if (e->type() == QEvent::WindowStateChange) emitEvent(r, EUI_PRESENCE, isMinimized() ? 0 : 1, 0);
+    // maximised or restored, or on another screen: its place may have changed (EUI_PLACED)
+    if (e->type() == QEvent::WindowStateChange || e->type() == QEvent::ScreenChangeInternal) emitEvent(r, EUI_PLACED, 0, 0);
     // shown, hidden or minimised: its motions run or rest, and as it is exposed or not (Ticks, on its window, which
     // a window shown before the loop runs has from its first showing)
     if (e->type() == QEvent::Show && windowHandle() && tickFilter()) windowHandle()->installEventFilter(tickFilter());
@@ -1155,7 +1157,9 @@ protected:
   void resizeEvent(QResizeEvent *) override {
     if (Node *n = node(ownRoot())) n->widget->setGeometry(0, 0, width(), height());
     emitEvent(ownRoot(), EUI_RESIZE, width(), height());
+    emitEvent(ownRoot(), EUI_PLACED, 0, 0);
   }
+  void moveEvent(QMoveEvent *) override { emitEvent(ownRoot(), EUI_PLACED, 0, 0); }
 
 private:
   uint64_t ownRoot() const {
@@ -4802,3 +4806,88 @@ void rasterNow() {
 }
 
 }  // namespace eui
+extern "C" {
+
+// ---- a window's place, for a session kept and brought back (eui_window_frame, eui_window_screen, eui_window_restore) ----
+
+// a screen by a name that stays while it is there: its connector's (`DP-1`), else its size and place (`1920x1080+0+0`)
+static QString screenName(QScreen *s) {
+  if (!s) return QString();
+  if (!s->name().isEmpty()) return s->name();
+  const QRect g = s->geometry();
+  return QString("%1x%2+%3+%4").arg(g.width()).arg(g.height()).arg(g.x()).arg(g.y());
+}
+
+void eui_window_frame(uint64_t win, double *out) {
+  Win *w = winOf(win);
+  for (int i = 0; i < 5; i++) out[i] = 0;
+  if (!w) return;
+  if (view && w->top == quickTop) {   // the quick renderer's window: its own
+    QWindow *q = surface->native();
+    const bool wayland = QGuiApplication::platformName().startsWith("wayland");
+    const QRect f = surface->frame();
+    const QSize s = surface->size();
+    out[0] = wayland ? 0 : f.x();
+    out[1] = wayland ? 0 : f.y();
+    out[2] = s.width();
+    out[3] = s.height();
+    out[4] = (q && (q->windowStates() & Qt::WindowMaximized)) || (w->maximize && !surface->visible()) ? 1 : 0;
+    return;
+  }
+  // (a maximised window's place and size restored to are its own, not the screen's: Qt says the normal geometry)
+  const bool maximized = w->top->isMaximized() || (w->maximize && !w->top->isVisible());
+  const QRect normal = w->top->isMaximized() ? w->top->normalGeometry() : w->top->geometry();
+  const QRect frame = w->top->frameGeometry();
+  const bool wayland = QGuiApplication::platformName().startsWith("wayland");
+  out[0] = wayland ? 0 : (w->top->isMaximized() ? normal.x() : frame.x());
+  out[1] = wayland ? 0 : (w->top->isMaximized() ? normal.y() : frame.y());
+  out[2] = normal.width() > 0 ? normal.width() : w->top->width();
+  out[3] = normal.height() > 0 ? normal.height() : w->top->height();
+  out[4] = maximized ? 1 : 0;
+}
+
+char *eui_window_screen(uint64_t win) {
+  Win *w = winOf(win);
+  QScreen *s = w && view && w->top == quickTop ? surface->screen() : w && w->top->screen() ? w->top->screen() : nullptr;
+  if (!s) s = QGuiApplication::primaryScreen();
+  return strdup(screenName(s).toUtf8().constData());
+}
+
+void eui_window_restore(uint64_t win, int32_t x, int32_t y, int32_t width, int32_t height, int32_t maximized,
+                        int32_t placed, const char *screen) {
+  looks++;
+  Win *w = winOf(win);
+  if (!w || w->closed) return;
+  if (view && w->top == quickTop) {   // the quick renderer's window: its size, its place, maximised as it shows
+    if (width > 0 && height > 0) surface->resize(width, height);
+    if (placed && !QGuiApplication::platformName().startsWith("wayland")) surface->move(x, y);
+    w->maximize = maximized != 0;
+    if (QWindow *q = surface->native(); q && w->maximize) q->setWindowStates(q->windowStates() | Qt::WindowMaximized);
+    return;
+  }
+  QWidget *top = w->top;
+  if (width > 0 && height > 0) top->resize(width, height);
+  if (placed && !QGuiApplication::platformName().startsWith("wayland")) {
+    const QString name = QString::fromUtf8(screen ? screen : "");
+    QScreen *on = nullptr;
+    for (QScreen *s : QGuiApplication::screens())
+      if (screenName(s) == name) on = s;
+    if (!on) on = QGuiApplication::primaryScreen();   // the screen it was on is gone: the primary
+    // held on the screen: as much of it as fits, its corner never off the screen's free area
+    if (on) {
+      const QRect free = on->availableGeometry();
+      const int w2 = std::min(top->width(), free.width()), h2 = std::min(top->height(), free.height());
+      if (w2 != top->width() || h2 != top->height()) top->resize(w2, h2);
+      x = std::clamp(x, free.left(), std::max(free.left(), free.right() + 1 - w2));
+      y = std::clamp(y, free.top(), std::max(free.top(), free.bottom() + 1 - h2));
+    }
+    top->move(x, y);
+  }
+  w->maximize = maximized != 0;
+  if (top->isVisible()) {
+    if (w->maximize && !top->isMaximized()) top->showMaximized();
+    else if (!w->maximize && top->isMaximized()) top->showNormal();
+  }
+}
+
+}  // extern "C"

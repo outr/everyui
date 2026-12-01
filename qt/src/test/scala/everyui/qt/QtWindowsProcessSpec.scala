@@ -122,6 +122,13 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
       r.closed.map(_._2).sorted shouldBe List(1, 2, 3, 4)
     }
 
+    "show its first window maximised with --maximized, its place told as it is" in run { r =>
+      r.start("--maximized", "--auto=say")
+      r.until(60.0)(r.lines.exists(_.contains(" geometry "))) shouldBe true
+      val said = r.lines.find(_.contains(" geometry ")).get
+      said.split(" geometry ").last.split(',').lift(4) shouldBe Some("true")
+    }
+
     "go on with every window closed where the app keeps going" in run { r =>
       val a = r.start("--auto=keep,close:1")
       r.until(60.0)(r.closed.exists(_._2 == 1) && r.done.nonEmpty) shouldBe true

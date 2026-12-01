@@ -21,6 +21,8 @@ final class FxWindow private (val window: Window, path: String) {
   private[render] lazy val scale: javafx.scene.transform.Scale = new javafx.scene.transform.Scale(1.0, 1.0, 0.0, 0.0)
   // whether its scene's keys are heard (`Platform.onKey`)
   private[render] var keysHeard: Boolean = false
+  // its place and size as it was last not maximised, which a maximised window is restored to (`Window.geometry`)
+  private[everyui] var normal: Option[(Int, Int, Int, Int)] = None
 }
 
 object FxWindow {

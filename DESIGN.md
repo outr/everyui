@@ -2714,6 +2714,21 @@ one way left to a second process: an app that asks for it gets a process of its 
 primary's hand-over as before (the waiting tray, taking over). It is kept because it is an app's own choice (a second
 profile, a sandbox), not how windows open; `Windows.command`, `Windows.start` and the layer's `eui_spawn` are gone.
 
+**Where a window is** (Voidcraft's addition: its restart brings every window back by path, and they came back at the
+default size and place). `Window.geometry` (`WindowGeometry`: frame corner and content size in logical pixels, maximised,
+the screen by a stable name) is kept by the backends as the window moves, resizes, is maximised or changes screen: on Qt
+the layer says `EUI_PLACED` (moved, resized, its state or screen changed) and the program reads `eui_window_frame` (a
+maximised window's normal geometry, what it is restored to) and `eui_window_screen` (the screen's name, else its size and
+place on the offscreen platform, which names none); on JavaFX the stage's place and maximised and the scene's size,
+the screen by its bounds (JavaFX names none). `Windows.session` gives every window's path and geometry;
+`Platform.openWindow(path, geometry)` (a default parameter on every backend, so every call stays as it was) opens one
+there through `eui_window_restore` (size; place on the named screen, else the primary, clamped to its free area, never
+under Wayland, where a client cannot place itself; maximised as it is shown). `--maximized` shows the first window
+maximised. QtWindowGeometrySpec (both editions): followed as it moves, resizes, is maximised and restored; two windows,
+one maximised, kept and brought back the same (paths and geometry); a window whose screen is gone on the primary, held
+on it. QtWindowsProcessSpec and WindowsSpec: `--maximized`. WindowsInOneSpec (JavaFX): followed as the stage moves and
+resizes, a session of two brought back the same.
+
 **Closing.** A window's close asks its own leave guards (Stay or Leave in it); closed for good, its `onClose` and
 `Platform.onClose` registered in it are told, its manager leaves the frame loop, and its root is taken apart. The last
 window closed ends the app, unless it is kept going: a tray icon, or `Windows.keepRunning(true)`. JavaFX now exits

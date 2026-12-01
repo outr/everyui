@@ -2158,7 +2158,8 @@ object Platform {
   /** A new window of this app at `path` (in the app: `/w/3`, never another site), in this process, its content made by
     * the launch's `run` with it acting (`everyui.Window`, `Desktop`): the size of this one and 32 pixels below and to the
     * right of it. False where the path is not the app's. */
-  def openWindow(path: String): Boolean = everyui.window.Windows.valid(path) && everyui.window.Windows.open(path)
+  def openWindow(path: String, geometry: Option[everyui.WindowGeometry] = None): Boolean =
+    everyui.window.Windows.valid(path) && everyui.window.Windows.openAt(path, geometry)
 
   /** Whether a rich document is edited in place here (everyui.rich.RichTextEditor): not yet, its Markdown instead. */
   def richEditing(): Boolean = false

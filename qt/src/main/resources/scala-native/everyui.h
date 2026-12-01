@@ -62,7 +62,7 @@ enum eui_event {
   EUI_DOWN = 1, EUI_UP, EUI_CLICK, EUI_MOVE, EUI_ENTER, EUI_LEAVE, EUI_WHEEL, EUI_MENU,
   EUI_VALUE_E = 10, EUI_ACTION, EUI_FOCUS_IN, EUI_FOCUS_OUT, EUI_SELECTION,
   EUI_KEY_DOWN = 20, EUI_KEY_UP,
-  EUI_TIMER = 30, EUI_FRAME, EUI_RESIZE, EUI_WINDOW_FOCUS, EUI_CLOSE, EUI_FIRST_PAINT, EUI_RESERVED_36, EUI_DIALOG,
+  EUI_TIMER = 30, EUI_FRAME, EUI_RESIZE, EUI_WINDOW_FOCUS, EUI_CLOSE, EUI_FIRST_PAINT, EUI_PLACED, EUI_DIALOG,
   EUI_PRESENCE, EUI_SCHEME,
   EUI_LINK = 40, EUI_MEDIA, EUI_PASTE, EUI_PASTE_FILES, EUI_PINCH, EUI_DROP, EUI_SOUND, EUI_POPUP, EUI_RESERVED_48,
   EUI_WEB_MESSAGE, EUI_WEB_FOCUS, EUI_WEB_REQUEST, EUI_RESERVED_52,
@@ -103,6 +103,18 @@ uint64_t eui_window_of(uint64_t node);
 // what the system says of a window: its screen's pixels to each of its own, whether it has the focus (1), its screen's
 // refresh rate, whether it is minimised (1) and whether it is shown (1), in out[0..4]
 void eui_window_facts(uint64_t win, double *out);
+// where a window is (its frame's corner on the desktop, logical pixels; 0, 0 under Wayland, which says no place), its
+// content's size, and whether it is maximised (1), in out[0..4]; and the name of the screen it is on (QScreen::name), given
+// back with eui_free_str. EUI_PLACED (its root the node) says either may have changed: moved, resized, maximised or
+// restored, or on another screen
+void eui_window_frame(uint64_t win, double *out);
+char *eui_window_screen(uint64_t win);
+// a window put where a session kept it: its content `width` by `height` where above 0; with `placed`, its frame's corner
+// at x, y on the screen named `screen`, or, where that screen is gone, on the primary screen, and either way held on
+// the screen (never under Wayland, which places every window itself); and maximised, or not, as `maximized` says (as it
+// is shown, where it is not yet)
+void eui_window_restore(uint64_t win, int32_t x, int32_t y, int32_t width, int32_t height, int32_t maximized,
+                        int32_t placed, const char *screen);
 
 // the tree
 uint64_t eui_node_new(int32_t kind);

@@ -77,6 +77,13 @@ final class Window private[everyui] (val number: Int) {
     awayHeard
   }
 
+  private[everyui] lazy val placed: Var[Option[WindowGeometry]] = Var(None)
+  /** Where it is and how large, maximised or not, and on which screen, as it moves, resizes, is maximised or changes
+    * screen (`WindowGeometry`, logical pixels): the desktop's windows (Qt, JavaFX); None on every other platform. With
+    * `Platform.path` read in each window (`w.within(Platform.path())`), a session to bring back later
+    * (`Platform.openWindow(path, Some(geometry))`). */
+  def geometry: Val[Option[WindowGeometry]] = placed
+
   /** How many of the screen's pixels each of its own is: the screen it is on, times the size the app is drawn at. */
   def pixelRatio: Double = within(Platform.pixelRatio())
 

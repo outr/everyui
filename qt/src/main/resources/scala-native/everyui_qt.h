@@ -129,6 +129,7 @@ struct Win {
   bool startHidden = false;   // hidden before it was shown: not shown by the loop (a tray's)
   bool leaving = false;       // closing as the program asked, which is not asked again
   bool closed = false;        // closed for good, to be let go
+  bool maximize = false;      // shown maximised (eui_window_restore, `--maximized`)
 };
 // the windows open, the first made first
 EUI_SHARED extern std::vector<Win *> wins;

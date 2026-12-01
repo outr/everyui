@@ -45,6 +45,9 @@ class WindowsInOneSpec extends FxSpec {
   override def beforeAll(): Unit = {
     super.beforeAll()
     fx {
+      // the toolkit kept as the stages close, as the launcher keeps it (`Desktop.launch`): its last stage shown closing
+      // would otherwise end it, with specs still to run
+      javafx.application.Platform.setImplicitExit(false)
       everyui.ui
       Desktop.content = () => {
         val s = new Shown(Window.current)
@@ -198,6 +201,48 @@ class WindowsInOneSpec extends FxSpec {
       fx(everyui.component.Activity.isResting(inThree)) shouldBe false
       fx(two.within(Platform.resumed()))
       fx(inTwo.isActive()) shouldBe true
+    }
+
+    "follow each window's place as it moves and resizes" in {
+      val stage = fx(FxWindow.of(two).stage)
+      fx {
+        stage.setX(40.0)
+        stage.setY(50.0)
+        stage.setWidth(500.0)
+        stage.setHeight(400.0)
+      }
+      eventually(two.geometry().exists(g => g.x == 40 && g.y == 50 && g.width == FxWindow.of(two).scene.getWidth.round.toInt &&
+        g.height == FxWindow.of(two).scene.getHeight.round.toInt && g.width < 1000)) shouldBe true
+      val first = fx(two.geometry().get)
+      first.maximized shouldBe false
+      first.screen.nonEmpty shouldBe true
+      fx {
+        stage.setX(70.0)
+        stage.setWidth(420.0)
+      }
+      eventually(two.geometry().exists(g => g.x == 70 && g.width < first.width &&
+        g.width == FxWindow.of(two).scene.getWidth.round.toInt)) shouldBe true
+      fx(two.geometry().get.width) should be < first.width
+    }
+
+    "bring a session of windows back with their paths, sizes and places" in {
+      val kept = fx {
+        val s = FxWindow.of(three).stage
+        s.setWidth(300.0)
+        s.setHeight(200.0)
+        s.setX(200.0)
+        s.setY(150.0)
+        Windows.session.filter(p => p._1 != "/" && p._2.nonEmpty)
+      }
+      eventually(three.geometry().exists(g => g.x == 200 && g.width < 400)) shouldBe true
+      val session = fx(List(two, three).map(w => (w.within(Platform.path()), w.geometry())))
+      val back = fx(session.map((path, at) => Desktop.opened(path, at)))
+      eventually(back.forall(_.geometry().nonEmpty)) shouldBe true
+      fx(back.map(w => w.within(Platform.path()))) shouldBe session.map(_._1)
+      fx(back.map(_.geometry().get)) shouldBe session.map(_._2.get)
+      kept.nonEmpty shouldBe true
+      fx(back.foreach(_.close()))
+      eventually(back.forall(!_.isOpen)) shouldBe true
     }
 
     "close one, letting it go, and leave the others working" in {

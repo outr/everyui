@@ -34,13 +34,21 @@ object Windows {
   /** How a backend opens a window at a path ("" the app's own start) in this process, brings the window acting forward,
     * and says whether any of its windows is shown (a tray's, or one launched with `--headless=1`, never is until the app
     * shows it). */
-  @volatile private[everyui] var open: String => Boolean = _ => false
+  @volatile private[everyui] var openAt: (String, Option[everyui.WindowGeometry]) => Boolean = (_, _) => false
+  private[everyui] def open(path: String): Boolean = openAt(path, None)
   @volatile private[everyui] var raise: () => Unit = () => ()
   @volatile private[everyui] var shown: () => Boolean = () => false
 
   /** Whether the app goes on with every window closed: a tray icon keeps it so (`everyui.tray.Tray`), and an app with work
     * of its own to go on with may say so too. Otherwise the last window closed ends it. */
   def keepRunning(on: Boolean): Unit = keeping(on)
+
+  /** Every window open, the first opened first, with the path it shows and where it is (`everyui.Window.geometry`): a
+    * session to keep (in a setting, a file) and bring back as the app starts again, each with
+    * `Platform.openWindow(path, Some(geometry))` (and the first by `--path=`, `--size=`, `--position=` and
+    * `--maximized`). */
+  def session: List[(String, Option[everyui.WindowGeometry])] =
+    everyui.Window.all.map(w => (w.within(everyui.render.Platform.path()), w.geometry()))
   @volatile private[everyui] var keeping: Boolean => Unit = _ => ()
 
   /** The id an app's title makes where it gives none: "Voidcraft Client" is `voidcraft-client`. */

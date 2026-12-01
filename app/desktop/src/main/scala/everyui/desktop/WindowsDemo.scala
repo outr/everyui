@@ -28,7 +28,7 @@ object WindowsDemo {
 
   /** The app's own, once: its tray, whose New window opens another; and with `--auto=`, steps taken a little apart,
     * each logged, for a check to drive the app by (`open:/path` a window opened at a path in the window acting,
-    * `close:<n>` window n closed as its close button closes it, `keep` the app kept going with every window closed). */
+    * `close:<n>` window n closed as its close button closes it, `keep` the app kept going with every window closed, `say` each window's geometry logged). */
   def setup(): Unit = {
     if (Tray.supported) Tray.show(TrayImage.disc(Theme.accent(), 64), "Windows demo").foreach { t =>
       t.menu := List(MenuItem("New window", () => open()), MenuItem.separator, MenuItem("Quit", () => sys.exit(0)))
@@ -40,6 +40,9 @@ object WindowsDemo {
         if (s.startsWith("open:")) Platform.openWindow(s.drop(5))
         else if (s.startsWith("close:")) Window.all.find(_.number.toString == s.drop(6)).foreach(_.close())
         else if (s == "keep") Windows.keepRunning(true)
+        else if (s == "say") Window.all.foreach(w => Platform.log("[windows] pid " + pid + " window " + w.number +
+          " geometry " + w.geometry().fold("none")(g => g.x + "," + g.y + "," + g.width + "," + g.height + "," + g.maximized +
+          "," + g.screen)))
         Platform.after(0.6, () => step(rest))
       case Nil => Platform.log("[windows] pid " + pid + " steps done, open " + Window.all.map(_.number).mkString(" "))
     }

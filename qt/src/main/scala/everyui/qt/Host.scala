@@ -193,7 +193,7 @@ object Host {
         dialogs.remove(a.toLong).foreach(f => guard("dialog")(f(paths)))
       case Ids.Close if a == 0.0 =>
         guard("close")(if ((if (node == 0L) QtWindow.all.headOption else QtWindow.at(node)).exists(_.closeAsked())) handled = 1)
-      case Ids.WindowFocus | Ids.FirstPaint | Ids.Close | Ids.Resize | Ids.Dialog | Ids.Presence | Ids.Scheme | Ids.Sound | Ids.WebRequest |
+      case Ids.WindowFocus | Ids.FirstPaint | Ids.Close | Ids.Resize | Ids.Placed | Ids.Dialog | Ids.Presence | Ids.Scheme | Ids.Sound | Ids.WebRequest |
            Ids.WordsPressed =>
         val said = words
         // a window's own, told it (its root the node), then whatever hears every window's

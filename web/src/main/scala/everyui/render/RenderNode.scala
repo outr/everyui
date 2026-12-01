@@ -3000,7 +3000,7 @@ object Platform {
   /** A new window of this app at `path` (in the app: `/w/3`, never another site), the size of this one and just
     * below and to the right of it. False where it was not opened: refused by the browser (best from a click or a key),
     * or a path that is not the app's; never in an app on a TV (`AppHost`), which has the one window. */
-  def openWindow(path: String): Boolean =
+  def openWindow(path: String, geometry: Option[everyui.WindowGeometry] = None): Boolean =
     if (!path.startsWith("/") || path.startsWith("//")) false
     else if (AppHosts.current.nonEmpty) false
     else {

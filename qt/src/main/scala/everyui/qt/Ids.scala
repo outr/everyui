@@ -125,6 +125,7 @@ object Ids {
   final val WindowFocus = 33
   final val Close = 34
   final val FirstPaint = 35
+  final val Placed = 36
   final val Dialog = 37
   final val Presence = 38
   final val Scheme = 39

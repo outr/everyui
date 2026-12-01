@@ -7372,6 +7372,17 @@ tray.menu := List(MenuItem("New window", () => Platform.openWindow("/")), …)
   whatever `relaunch` says (but `Separate` and `Independent`), and ends.
 - **Size and place.** As a window closes, its content's size and its place are kept (the setting `everyui.window`).
   The next launch opens at that size, and at that place. `--size=` and `--position=` override both.
+- **Where each window is** (`Window.geometry`, a `Val[Option[WindowGeometry]]`): its frame's corner on the desktop and
+  its content's size in logical pixels, whether it is maximised (the size and place are then the ones it goes back to),
+  and its screen by a name that stays while the screen is there (Qt's connector, `DP-1`, else its size and place;
+  JavaFX's bounds, `1920x1080+0+0`). It follows the window as it moves, resizes, is maximised or changes screen. It is
+  None on every other platform. `--maximized` shows the first window maximised.
+- **A session kept and brought back.** `Windows.session` is every window open, the first first, with its path and its
+  geometry: keep it (a setting, a file) as the app goes, and as it starts again open the first with `--path=`, `--size=`,
+  `--position=` and `--maximized`, and each other with `Platform.openWindow(path, Some(geometry))`, which opens it at
+  that size and place, maximised as it was. A window whose screen is gone opens on the primary screen; either way it is
+  held on the screen, as much of it as fits. **The place is honoured on X11, Windows and macOS only**: under Wayland a
+  window cannot know or choose its place (its `x` and `y` read 0), and only its size and being maximised come back.
 - **Window identity.** `id` (default: the title, lowercased with dashes: "Voidcraft Client" becomes
   `voidcraft-client`) is the app's desktop file's name, `<id>.desktop`. A desktop groups the windows under it:
   - Qt: `QGuiApplication::setDesktopFileName(id)` is Wayland's app_id, and the program's name, `id`, is X11's

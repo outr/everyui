@@ -193,6 +193,12 @@ object Abi {
   def eui_window_of(node: Long): Long = Lib.eui_window_of(node)
   /** A window's pixel ratio, focus, refresh rate, minimised and shown, into `out(0..4)`. */
   def eui_window_facts(win: Long, out: Array[Double]): Unit = Lib.eui_window_facts(win, out.at(0))
+  /** A window's corner, content's size and maximised, into `out(0..4)`; and its screen's name. */
+  def eui_window_frame(win: Long, out: Array[Double]): Unit = Lib.eui_window_frame(win, out.at(0))
+  def eui_window_screen(win: Long): String = taken(Lib.eui_window_screen(win))
+  /** A window put where a session kept it (everyui.h). */
+  def eui_window_restore(win: Long, x: Int, y: Int, width: Int, height: Int, maximized: Int, placed: Int, screen: String): Unit =
+    Zone.acquire { implicit z => Lib.eui_window_restore(win, x, y, width, height, maximized, placed, cstr(screen)) }
 
   inline def eui_node_new(kind: Int): Long = Lib.eui_node_new(kind)
   inline def eui_node_free(node: Long): Unit = Lib.eui_node_free(node)

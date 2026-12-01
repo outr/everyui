@@ -22,6 +22,7 @@ import java.io.File
   *   --screenshot=out.png   with --freeze: save the frozen frame, then exit
   *   --assets=dir           where images/ and fonts/ are (default: assets)
   *   --path=/somewhere      the path to start at, as a page's address would be
+  *   --maximized            the window shown maximised (its size and place what it is restored to)
   *   --headless=1           no window shown: the app runs in the background (a tray icon, `everyui.tray.Tray`)
   *   --new-window           a new window of the running app (a desktop file's New Window action)
   * }}}
@@ -78,8 +79,8 @@ object Desktop {
         stage.setY(y.toDouble)
       }
       // what other launches ask of the app from now on: a window opened in this process, the one acting brought forward
-      Windows.open = path => {
-        opened(path)
+      Windows.openAt = (path, geometry) => {
+        opened(path, geometry)
         true
       }
       Windows.raise = () => Option(FxWindow.current.stage).foreach { s =>
@@ -89,6 +90,8 @@ object Desktop {
       Windows.shown = () => Window.all.exists(w => Option(FxWindow.of(w).stage).exists(_.isShowing))
       Windows.keeping = on => everyui.tray.Tray.keeping = on
       Windows.ready(f => javafx.application.Platform.runLater(() => f()))
+      // `--maximized`: shown maximised
+      if (args.contains("--maximized")) stage.setMaximized(true)
       // in the background, its window never shown
       if (!arg("headless").contains("1")) stage.show()
 
@@ -149,22 +152,58 @@ object Desktop {
       stage.toFront()
     }
     everyui.render.Platform.hearIn(w)
+    // its place followed (`Window.geometry`): moved, resized, maximised, on another screen
+    def placed(): Unit = if (w.window.isOpen) {
+      val screen = screenOf(stage.getX, stage.getY, stage.getWidth, stage.getHeight)
+      if (!stage.isMaximized) w.normal = Some((stage.getX.round.toInt, stage.getY.round.toInt, scene.getWidth.round.toInt,
+        scene.getHeight.round.toInt))
+      val (x, y, width, height) = w.normal.getOrElse((stage.getX.round.toInt, stage.getY.round.toInt,
+        scene.getWidth.round.toInt, scene.getHeight.round.toInt))
+      val now = Some(everyui.WindowGeometry(x, y, width, height, stage.isMaximized, screen))
+      if (w.window.placed() != now) w.window.placed @= now
+    }
+    List[javafx.beans.Observable](stage.xProperty, stage.yProperty, stage.maximizedProperty, scene.widthProperty,
+      scene.heightProperty).foreach(_.addListener((_: javafx.beans.Observable) => placed()))
+    stage.addEventHandler(javafx.stage.WindowEvent.WINDOW_SHOWN, (_: javafx.stage.WindowEvent) => placed())
     stage
+  }
+
+  // the screen a window's rectangle is on, by a name that stays while the screen is there: its bounds
+  private def screenOf(x: Double, y: Double, width: Double, height: Double): String = {
+    val on = javafx.stage.Screen.getScreensForRectangle(x, y, math.max(1.0, width), math.max(1.0, height))
+    nameOf(if (on.isEmpty) javafx.stage.Screen.getPrimary else on.get(0))
+  }
+  private def nameOf(s: javafx.stage.Screen): String = {
+    val b = s.getBounds
+    b.getWidth.round.toString + "x" + b.getHeight.round + "+" + b.getMinX.round + "+" + b.getMinY.round
   }
 
   /** Another window of the app at `path` ("" its own start), in this process: the size of the window acting and, where
     * it is shown, 32 pixels below and to the right of it; its content made by the launch's `run` with it acting, then
     * shown. The window. */
-  private[everyui] def opened(path: String): Window = {
+  private[everyui] def opened(path: String, geometry: Option[everyui.WindowGeometry] = None): Window = {
     val from = FxWindow.current
     val was = Option(from.stage).filter(_ => from.window.isOpen)
-    val (width, height) = was.map(s => (s.getScene.getWidth, s.getScene.getHeight)).filter((w, h) => w > 0 && h > 0)
+    val (width, height) = geometry.map(g => (g.width.toDouble, g.height.toDouble)).filter((w, h) => w > 0 && h > 0)
+      .orElse(was.map(s => (s.getScene.getWidth, s.getScene.getHeight)).filter((w, h) => w > 0 && h > 0))
       .getOrElse((1920.0, 1080.0))
     val w = FxWindow.made(path)
     val stage = made(w, width, height)
-    was.filter(_.isShowing).foreach { s =>
-      stage.setX(s.getX + 32.0)
-      stage.setY(s.getY + 32.0)
+    geometry match {
+      // where a session kept it: on its screen, else the primary, held on it; maximised or not
+      case Some(g) =>
+        val screens = javafx.stage.Screen.getScreens
+        var on = javafx.stage.Screen.getPrimary
+        screens.forEach(s => if (nameOf(s) == g.screen) on = s)
+        val free = on.getVisualBounds
+        val fits = (math.min(width, free.getWidth), math.min(height, free.getHeight))
+        stage.setX(math.max(free.getMinX, math.min(g.x.toDouble, free.getMaxX - fits._1)))
+        stage.setY(math.max(free.getMinY, math.min(g.y.toDouble, free.getMaxY - fits._2)))
+        if (g.maximized) stage.setMaximized(true)
+      case None => was.filter(_.isShowing).foreach { s =>
+        stage.setX(s.getX + 32.0)
+        stage.setY(s.getY + 32.0)
+      }
     }
     w.window.within {
       w.window.root

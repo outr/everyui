@@ -178,6 +178,14 @@ class WindowsHarness(launch: List[String], root: File, bus: Boolean) {
       gone && List(1, 2, 3, 4).forall(n => closed.contains((a.pid, n))))
   }
 
+  /** `--maximized`: the first window shown maximised, as its geometry says. */
+  def maximized(seconds: Double)(check: (String, Boolean) => Unit): Unit = {
+    start("--maximized", "--auto=say")
+    val said = until(seconds)(lines.exists(_.contains(" geometry ")))
+    check("--maximized shows the first window maximised", said &&
+      lines.find(_.contains(" geometry ")).exists(_.split(" geometry ").last.split(',').lift(4).contains("true")))
+  }
+
   /** The app kept going with every window closed (`Windows.keepRunning`, as a tray icon keeps it): its last window
     * closed, the process goes on. */
   def kept(seconds: Double)(check: (String, Boolean) => Unit): Unit = {
