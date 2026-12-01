@@ -10,8 +10,9 @@ import everyui.file.PickedFile
 /** An `EditText` that is only a field while it is being edited. Until then it takes no focus and no touches, so
   * Android never hands it the focus by itself (a TV focuses the first focusable view as a window opens, and Google TV
   * brings the keyboard up with it) and a tap goes to the component around it, which starts editing; a read-only one's
-  * touches are its own at once, to be scrolled, and a tap on it gives it the focus itself. It also says when its
-  * on-screen keyboard is put away with Back, which the keyboard takes before the activity ever sees it.
+  * touches are its own at once, to be scrolled, and a tap on it gives it the focus itself, as are those of a box of
+  * lines whose words overflow it (`box`), whose tap then starts editing it. It also says when its on-screen keyboard is
+  * put away with Back, which the keyboard takes before the activity ever sees it.
   *
   * Its pastes are put to the app before they land (`pasting`): its menu's Paste and Paste as plain text, Ctrl+V on a
   * keyboard, and a soft keyboard's Paste key, which all come through `onTextContextMenuItem`; and a soft keyboard's
@@ -84,21 +85,56 @@ final class FieldView(context: Context) extends EditText(context) {
     setTypeface(face)
   }
 
-  /** Whether a drag along it (1 down, 2 across) can still scroll its words `toward` (1 on, -1 back), where its touches
-    * are its own while it is not edited (read-only): a scroll it is in leaves such a drag to it, and takes one at its
-    * end (`NodeGroup.scrollUnder`). */
-  def scrolls(along: Int, toward: Int): Boolean = fixed && getLayout != null && {
+  /** A box of lines (a TextArea's), whose touches are its own at once where its words overflow, so a drag scrolls them
+    * with no tap first (`dispatchTouchEvent`). */
+  var box: Boolean = false
+  /** Whether a drag or a turn of the wheel its words cannot take is kept where they overflow its way
+    * (`ScrollChain.Contain`), rather than going on to the page. */
+  var contained: Boolean = false
+
+  /** Whether a drag along it (1 down, 2 across) is its words' to take `toward` (1 on, -1 back), where its touches are
+    * its own (read-only, being edited, or a box of lines whose words overflow): while they can still go that way, or,
+    * kept (`contained`), wherever they overflow it. A scroll it is in leaves such a drag to it, and takes the next one
+    * past their end (`NodeGroup.scrollUnder`). */
+  def scrolls(along: Int, toward: Int): Boolean = (fixed || editing || box) && getLayout != null && {
+    val most = furthest(along)
+    if (contained) most > 0.5 else everyui.event.DragAxis.goes(at(along), most, toward)
+  }
+
+  /** How far its words are scrolled from their start, down (`along` 1) or across (2), in its own units. */
+  def at(along: Int): Double = if (along == 1) getScrollY.toDouble else (getScrollX - lineLeft).toDouble
+
+  // how far its words can be scrolled down (1) or across (2): 0 where they all show that way
+  private def furthest(along: Int): Double = {
     val layout = getLayout
-    if (along == 1) everyui.event.DragAxis.goes(getScrollY,
-      layout.getHeight - (getHeight - getCompoundPaddingTop - getCompoundPaddingBottom), toward)
+    if (layout == null) 0.0
+    else if (along == 1)
+      math.max(0.0, layout.getHeight - (getHeight - getCompoundPaddingTop - getCompoundPaddingBottom).toDouble)
     else {
-      val lines = 0 until layout.getLineCount
-      val left = if (lines.isEmpty) 0f else lines.map(layout.getLineLeft).min
-      val right = if (lines.isEmpty) 0f else lines.map(layout.getLineRight).max
-      everyui.event.DragAxis.goes(getScrollX - left, right - left - (getWidth - getCompoundPaddingLeft -
-        getCompoundPaddingRight), toward)
+      var right = 0f
+      var line = 0
+      while (line < layout.getLineCount) {
+        right = math.max(right, layout.getLineRight(line))
+        line += 1
+      }
+      math.max(0.0, (right - lineLeft - (getWidth - getCompoundPaddingLeft - getCompoundPaddingRight)).toDouble)
     }
   }
+
+  // where its leftmost line starts (right to left lines start further in)
+  private def lineLeft: Float = {
+    val layout = getLayout
+    var left = Float.MaxValue
+    var line = 0
+    while (layout != null && line < layout.getLineCount) {
+      left = math.min(left, layout.getLineLeft(line))
+      line += 1
+    }
+    if (left == Float.MaxValue) 0f else left
+  }
+
+  // whether its words overflow its box, either way
+  private def overflows: Boolean = furthest(1) > 0.5 || furthest(2) > 0.5
 
   // its words all chosen as it takes the focus (`selectOnFocus`); not as it is given the focus back after it moved
   // (`kept`); and whether it lost the focus just now, as a field taken off the screen does on its way off
@@ -139,9 +175,17 @@ final class FieldView(context: Context) extends EditText(context) {
   private var downAt = (0f, 0f)
   private var strayed = false
 
-  // a read-only field's touches are its own while it is not edited too: a drag scrolls it, and a tap or a long press
-  // gives it the focus (`touched`)
-  override def dispatchTouchEvent(event: MotionEvent): Boolean = (editing || fixed) && {
+  // whether the touch under way is its own as it went down: a box of lines' whose words overflowed then
+  private var owned = false
+
+  // a read-only field's touches are its own while it is not edited too, and a box of lines' where its words overflow: a
+  // drag scrolls it, and a tap or a long press gives it the focus (`touched`)
+  override def dispatchTouchEvent(event: MotionEvent): Boolean = {
+    if (event.getActionMasked == MotionEvent.ACTION_DOWN) owned = box && overflows
+    (editing || fixed || owned) && touch(event)
+  }
+
+  private def touch(event: MotionEvent): Boolean = {
     if (event.getActionMasked == MotionEvent.ACTION_DOWN) {
       downAt = (event.getRawX, event.getRawY)
       strayed = false
@@ -155,15 +199,22 @@ final class FieldView(context: Context) extends EditText(context) {
 
   // a tap that did not scroll it
   override def performClick(): Boolean = {
-    if (fixed && !editing && !strayed) touched()
+    if ((fixed || box) && !editing && !strayed) touched()
     super.performClick()
   }
 
   // a long press, which chooses its words
   override def performLongClick(): Boolean = {
-    if (fixed && !editing) touched()
+    if ((fixed || box) && !editing) touched()
     super.performLongClick()
   }
+
+  // a turn of the wheel its words cannot take goes on to what it is in (Android's own), unless it is kept (`contained`)
+  // where they overflow its way
+  override def onGenericMotionEvent(event: MotionEvent): Boolean = super.onGenericMotionEvent(event) || (contained &&
+    event.getAction == MotionEvent.ACTION_SCROLL &&
+    ((event.getAxisValue(MotionEvent.AXIS_VSCROLL) != 0f && furthest(1) > 0.5) ||
+      (event.getAxisValue(MotionEvent.AXIS_HSCROLL) != 0f && furthest(2) > 0.5)))
 
   // a read-only field not edited given the focus by a touch, which starts editing it (`RenderNode.onInputFocus`), with no
   // keyboard; a bare one, which nothing edits, keeps it till it moves on (`onFocusChanged`)

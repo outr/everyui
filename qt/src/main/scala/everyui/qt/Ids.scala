@@ -27,6 +27,8 @@ object Ids {
   final val WrapLimit = 14
   final val Darken = 15
   final val Baseline = 16
+  final val ScrolledY = 17
+  final val ScrolledX = 18
 
   final val Visible = 20
   final val Clip = 21
@@ -44,6 +46,7 @@ object Ids {
   final val TabSize = 34
   final val Pass = 35
   final val Words = 36
+  final val Contained = 37
 
   final val TextP = 40
   final val Color = 41

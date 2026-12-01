@@ -92,6 +92,7 @@ import everyui.render.Platform
   *   later      Platform.later on a later turn, in order, and 10,000 steps asking for the next one, one deep at most
   *   drawer     a side drawer over a screen, opened from a bar's Menu, its rows made a turn later (`rebuild=1`)
   *   readonly   read-only fields beside an editable one: a share link, a note and a key to choose and copy but not change
+  *   textscroll boxes of lines in a page that scrolls: their words scrolled first, then the page (`contain=1` keeps it)
   *   typing     a field, a search box and a keyboard of the app's own typed into without the platform's keyboard (a Roku's
   *              phone app: ECP's Lit_ keys), each value logged (`probe=1` types itself)
   *   keyboard   the platform's keyboard where a field has none of its own (a Roku, an Apple TV): an email address, a
@@ -291,6 +292,7 @@ import everyui.render.Platform
   else if (demo == "later") LaterDemo.run()
   else if (demo == "drawer") DrawerDemo.run()
   else if (demo == "readonly") ReadOnlyDemo.run()
+  else if (demo == "textscroll") TextScrollDemo.run()
   else if (demo == "typing") TypingDemo.run()
   else if (demo == "keyboard") KeyboardDemo.run()
   else if (demo == "railperf") RailPerfDemo.run()

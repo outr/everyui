@@ -2761,6 +2761,24 @@ StreamCostSpec holds the entry (beside 300 within 15% of beside 10), the new par
 the 20th to 24th no dearer than the 5th to 9th) and tighter budgets for the token (under 30 KB) and the parse (4.5 KB
 early, an eighth of the whole at the end).
 
+## A box of lines scrolls its own words first (2026-11-30)
+
+Matt's ruling: a scroll over an editable `TextArea` whose words overflow, in a page that scrolls, is its words' until
+they are at their end, and only then the page's (scroll chaining, a browser's `overscroll-behavior: auto`). What each
+backend did: the web already did (the browser's own, its page keys too); the desktop did for a mouse's wheel (JavaFX's
+scroll passes on a turn it cannot take) but not on a touch screen, where JavaFX's scroll keeps every turn; Qt gave
+every turn to the page first (the layer offered the wheel up the nodes before the editor), and a mouse's drag choosing
+words dragged the page under them too; Android gave a finger's drag on an editable box to the page (its field took
+touches only while edited, or read-only) and the wheel was already chained; the page keys moved no page anywhere but
+the web. Now every backend chains: the desktop decides each turn before JavaFX's scroll (`PastingTextArea`), Qt's layer
+hands a turn the words can take to the editor and scrolls them under a finger (`fingerOn`), Android's box of lines
+takes a finger where its words overflow (`FieldView.box`, `scrolls`), and a page key that moves neither the caret nor
+the words moves the page (`TextArea`, where EveryUI scrolls the page itself). Read-only boxes and code follow the same
+rule, as a browser's scroll does any box that overflows. It is a Policy, `TextArea.scrollChain` following
+`TextArea.defaults.scrollChain`; `ScrollChain.Contain` keeps a scroll the way the words overflow (per axis, as
+`overscroll-behavior` is). Left as it was: a field shows the end of a value the app gives it on the desktop and
+Android (its caret put there, for typing on), its start on the web and Qt.
+
 ## IMMEDIATE NEXT STEP
 
 **-2. NaboTV, a screen at a time** (app in the NaboTV repo, `app/everyui`). The sign-in screens run on the desktop

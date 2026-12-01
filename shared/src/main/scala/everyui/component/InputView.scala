@@ -116,6 +116,11 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
     * there, edited in the platform's keyboard, so it changes nothing there. */
   lazy val selectOnFocus: Prop[Boolean] = own(new Prop[Boolean](false, s => node.setSelectOnFocus(s)))
 
+  /** How far its words are scrolled from their start, down or (`across`) along their lines, in the app's units: what a
+    * box of lines (`multiline`) shows of words longer or wider than it. 0 where they all show, and where the platform
+    * has no field of its own (a Roku, an Apple TV), whose words do not scroll. */
+  def scrolled(across: Boolean = false): Double = node.scrolled(across)
+
   /** Where the caret is, in characters from the start of `text` (where the platform has no caret, 0). */
   def caret: Int = node.getCaret()
 

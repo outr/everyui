@@ -2,7 +2,7 @@ package everyui.text
 
 import everyui.component.*
 import everyui.component.feature.FontFeature
-import everyui.component.types.{Autofill, PasteAction, Semantics, TextDirection, WhiteSpace}
+import everyui.component.types.{Autofill, PasteAction, ScrollChain, Semantics, TextDirection, WhiteSpace}
 import everyui.event.{Key, KeyEvent}
 import everyui.file.PickedFile
 import everyui.keymap.Chord
@@ -79,6 +79,12 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
   /** Whether its list of completions shows. */
   val completing: Val[Boolean] = completingNow
   private lazy val completingNow: Var[Boolean] = own(Var(false))
+  /** What a scroll over it does once its words are at their end (`ScrollChain`): the app's `TextArea.defaults.scrollChain`
+    * until it is set, `Chain` by default, so the wheel, a touchpad, a finger and the page keys scroll its words first and
+    * then the page it is in; `Contain` keeps them while its words overflow. Read-only and code alike (code's long lines
+    * scroll sideways first the same way). Where the platform has no field of its own (a Roku, an Apple TV) its words do
+    * not scroll, and every scroll is the page's. */
+  val scrollChain: everyui.seam.Policy[ScrollChain] = own(everyui.seam.Policy.follow(TextArea.defaults.scrollChain))
 
   private val native = Platform.nativeInput()
   private val direct = Platform.keyboardSupport()
@@ -143,6 +149,19 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
     event.key.down.attach(k => completer.foreach(_.key(k)))
     completions.attach(s => if (s.nonEmpty && completer.isEmpty) completer = Some(new FieldCompletion(this, input,
       value, editing, completions, completingNow, completed, points, () => if (label().nonEmpty) label() else hint())))
+    // a scroll its words cannot take goes on to the page it is in, or is kept (`scrollChain`); and so does a page key while
+    // it is edited, where the page is EveryUI's to scroll (a browser's does it itself): one that moved neither the
+    // caret nor the words (at their end, or their start) moves the page
+    scrollChain.attach(c => input.node.setScrollContained(c == ScrollChain.Contain))
+    if (scrollChain() == ScrollChain.Contain) input.node.setScrollContained(true)
+    if (!Platform.nativeScroll()) event.key.down.attach { k =>
+      if (editing() && (k.key == Key.PageDown || k.key == Key.PageUp) && scrollChain() == ScrollChain.Chain) {
+        val caret = input.caret
+        val at = input.scrolled()
+        Platform.after(0.0, () => if (input.caret == caret && input.scrolled() == at)
+          TextArea.pageOf(parent()).foreach(_.page(if (k.key == Key.PageDown) 1 else -1)))
+      }
+    }
     children += input
   }
   if (!native) {
@@ -195,6 +214,13 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
 }
 
 object TextArea {
+  /** The app's values every box of lines follows until it is given its own. */
+  object defaults {
+    /** What a scroll over a box does once its words are at their end (`TextArea.scrollChain`): `ScrollChain.Chain`, its
+      * words first and then the page, as a browser has it. */
+    val scrollChain: everyui.seam.Policy[ScrollChain] = new everyui.seam.Policy[ScrollChain](ScrollChain.Chain)
+  }
+
   /** What sends it: Primary+Enter. */
   val submit: Chord = Chord("Enter", primary = true)
   /** The face code is set in (`code`): EveryUI's monospaced one, a Markdown code block's. */
@@ -203,6 +229,13 @@ object TextArea {
   val codeTabs: Int = 4
   // the room a bar that scrolls code sideways takes under its lines (the desktop's is 12, a browser's thin one less)
   private val barRoom: Double = 16.0
+
+  // the page `c` is in, or is: the nearest scroll down that holds it
+  private def pageOf(c: Option[Component]): Option[ScrollContainer] = c match {
+    case Some(s: ScrollContainer) if !s.horizontal => Some(s)
+    case Some(other) => pageOf(other.parent())
+    case None => None
+  }
 
   /** `text` as one letter for each of its lines: measured, as tall as it unwrapped. */
   def rows(text: String): String = {

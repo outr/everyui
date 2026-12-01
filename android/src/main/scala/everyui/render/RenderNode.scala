@@ -1061,7 +1061,12 @@ class RenderNode(val view: View) {
   }
   def setScrollTop(y: Double): Unit = ()
   /** How far the node has scrolled its own overflow: never, here, where the ScrollContainer shifts the content. */
-  def scrolled(horizontal: Boolean): Double = 0.0
+  /** How far the node has scrolled its own overflow: a box of lines its words (`InputView.scrolled`); nothing else, here,
+    * where the ScrollContainer shifts the content. */
+  def scrolled(horizontal: Boolean): Double = view match {
+    case e: FieldView => e.at(if (horizontal) 2 else 1)
+    case _ => 0.0
+  }
   def scrollSmoothly(to: Double, horizontal: Boolean): Unit = ()
   /** Whether the platform draws this: what a scroll has out of sight is not drawn at all. Its place and its size are
     * kept (INVISIBLE, not GONE), since the layout is ours and not the view system's. */
@@ -1450,6 +1455,12 @@ class RenderNode(val view: View) {
     * brings up no keyboard, and TalkBack reads it as a field that cannot be edited (`FieldView.readOnly`). */
   def setReadOnly(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setReadOnly(on)) else view match {
     case e: FieldView => e.readOnly(on)
+    case _ => ()
+  }
+  /** Whether a box of lines keeps a drag or a turn of the wheel its words cannot take where they overflow its way
+    * (`ScrollChain.Contain`), rather than leaving it to the page (`FieldView.contained`). */
+  def setScrollContained(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setScrollContained(on)) else view match {
+    case e: FieldView => e.contained = on
     case _ => ()
   }
   /** Give the field the keyboard (and the soft keyboard where there is no other), or take both away. */
@@ -2142,7 +2153,8 @@ object NodeGroup {
   /** Whether a scroll the way `along` goes (`NodeGroup.scrollsAlong`) that can still go `toward` (`NodeGroup.goes`)
     * lies inside `group` under the point `x`, `y` on the screen, where a finger went down: a list in a dialog's scroll,
     * a panel that scrolls in a list's row; or a page's web view whose page can still scroll `toward` (1 on, -1 back)
-    * along it, or a read-only field whose words can (`FieldView.scrolls`: a note or code to read in a page). A page that
+    * along it, or a field whose words can (`FieldView.scrolls`: a note or code to read in a page, a box of lines being
+    * written in). A page that
     * scrolls keeps the drags along it while it has further to go that way, and one at its end, or
     * one that cannot scroll (a page sized to its box, `overflow: hidden`), leaves them to the scroll it is in: settled
     * as the drag is, so a drag that brings a page to its end stays the page's, and the next one past it is the scroll's.
@@ -2153,7 +2165,7 @@ object NodeGroup {
       group.getChildAt(i) match {
         case page: android.webkit.WebView if page.getVisibility == View.VISIBLE && holds(page, x, y) =>
           toward != 0 && (if (along == 1) page.canScrollVertically(toward) else page.canScrollHorizontally(toward))
-        // a read-only field, whose touches are its own (`FieldView.scrolls`)
+        // a field whose touches are its own (`FieldView.scrolls`: read-only, edited, or a box of lines that overflows)
         case field: FieldView if field.getVisibility == View.VISIBLE && holds(field, x, y) => field.scrolls(along, toward)
         case child: ViewGroup if child.getVisibility == View.VISIBLE && holds(child, x, y) =>
           (child match {
@@ -2897,7 +2909,8 @@ object Nodes {
   def textArea(): RenderNode = {
     val node = input(false)
     node.view match {
-      case e: EditText =>
+      case e: FieldView =>
+        e.box = true
         e.setSingleLine(false)
         e.setInputType(RenderNode.prose | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE)
         e.setGravity(android.view.Gravity.TOP | android.view.Gravity.START)

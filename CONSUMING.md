@@ -2436,6 +2436,36 @@ OK brings up the platform's keyboard. A component that wraps a platform field sa
 `Component.typesEvent`; those keys reach its `event.key.down` and then the platform, untouched. `TextInput` now does
 this too. Before, it kept Backspace, Space and the arrows from its own field while it was being edited.
 
+### A TextArea in a page that scrolls (`scrollChain`, `ScrollChain`)
+
+Matt's ruling (2026-11-30): a scroll over a `TextArea` whose words overflow scrolls its words first, and only once they
+are at their end does it go on to the page it is in, as a browser's `overscroll-behavior: auto` has it. That is the
+wheel, a touchpad, a finger's drag, and the page keys while it is edited (once a page key moves neither the caret nor
+the words, the next moves the page a page). A box whose words all show passes every scroll straight to the page.
+Read-only boxes and `code` do the same (code's long lines scroll sideways first under a sideways turn). The choice is
+a Policy, `scrollChain`, following the app's `TextArea.defaults.scrollChain` (`ScrollChain.Chain`); `ScrollChain.Contain`
+keeps a scroll the way its words overflow in the box, even at their end, as `overscroll-behavior: contain` does.
+
+```scala
+import everyui.component.types.ScrollChain
+
+TextArea.defaults.scrollChain @= ScrollChain.Contain   // every box
+log.scrollChain @= ScrollChain.Contain                 // this one
+log.scrollChain.reset()                                // the app's again
+```
+
+The web is the browser's own (`overscroll-behavior`; its page keys too, which also bring the box's top into view as
+they reveal the caret). The desktop decides each turn before JavaFX's scroll hears it, so a touch screen's drags chain
+too (JavaFX's own scroll keeps every one there). Qt hands a turn the words can take to the editor, Shift's sideways
+turn included, and a finger's drag scrolls the words as a phone's does (a tap puts the caret, a drag never chooses
+words), its first move deciding whether the words or the page have the drag; a mouse's drag in an editor chooses words
+and never drags the page under it. On Android a box whose words overflow takes a finger at once (a tap starts editing
+it, as a tap on the box did), and the page takes the drag that starts with the words at their end; the wheel is
+Android's own. A Roku's and an Apple TV's box does not scroll its words, and every scroll is the page's.
+`InputView.scrolled(across)` says how far a box's words are scrolled (0 where they all show, and on a Roku or an
+Apple TV). `demo=textscroll` shows it, `contain=1` contained; webcheck's `TextScrollCheck` and `tools/check.sh
+--android` drive it in a real Chrome and on an emulator.
+
 ### Code in a TextArea (`code`)
 
 `code @= true` on a `TextArea` shows code as a Markdown code block does, to read (with `readOnly`) or to edit: in

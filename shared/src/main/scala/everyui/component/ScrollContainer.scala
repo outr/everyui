@@ -226,13 +226,12 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
       dragFrom = None
     }
     event.key.down.attach { k =>
-      val along = if (horizontal) size.width() else size.height()
       val on = if (fromRight()) Key.ArrowLeft else if (horizontal) Key.ArrowRight else Key.ArrowDown
       val back = if (fromRight()) Key.ArrowRight else if (horizontal) Key.ArrowLeft else Key.ArrowUp
       if (k.key == on) stride(step())
       else if (k.key == back) stride(-step())
-      else if (k.key == Key.PageDown) scrollBy(along * 0.9)
-      else if (k.key == Key.PageUp) scrollBy(-along * 0.9)
+      else if (k.key == Key.PageDown) page(1)
+      else if (k.key == Key.PageUp) page(-1)
     }
   }
 
@@ -243,6 +242,9 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
 
   private def stride(delta: Double): Unit = glideTo((if (glideRun.nonEmpty) glideAim else offset()) + delta, glide())
 
+  /** A page on (`by` 1) or back (-1), as the page keys move it: nine tenths of what shows, so a line of what showed
+    * still shows. */
+  def page(by: Int): Unit = scrollBy(by * (if (horizontal) size.width() else size.height()) * 0.9)
   def scrollBy(delta: Double): Unit = scrollTo(offset() + delta)
   def scrollTo(to: Double): Unit = {
     if (Platform.nativeScroll()) {

@@ -580,6 +580,8 @@ class RenderNode(val sg: SGNode) {
   /** A field here is only its words, shown, and new ones are asked for by the app (`Platform.editField`), which a
     * read-only field does not do: there is nothing to stop. */
   def setReadOnly(on: Boolean): Unit = ()
+  /** A box of lines here shows its words and does not scroll them: every scroll is the page's. */
+  def setScrollContained(on: Boolean): Unit = ()
   def focusInput(on: Boolean): Unit = ()
 }
 

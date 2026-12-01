@@ -1654,6 +1654,9 @@ class RenderNode(val el: html.Element) {
       case _ => ()
     }
   }
+  /** Whether a box of lines keeps a scroll its words cannot take while they overflow (`ScrollChain.Contain`): the
+    * browser's `overscroll-behavior: contain`, where `auto`, its default, passes it on to the page. */
+  def setScrollContained(on: Boolean): Unit = el.style.setProperty("overscroll-behavior", if (on) "contain" else "")
   private var fieldDisabled: Boolean = false
   private var fieldReadOnly: Boolean = false
   /** Give the field the keyboard, or take it away. */

@@ -29,11 +29,15 @@ enum eui_prop {
   // numbers (eui_set_f64, eui_get_f64)
   EUI_X = 1, EUI_Y, EUI_WIDTH, EUI_HEIGHT, EUI_ROTATION, EUI_SCALE, EUI_OPACITY, EUI_RADIUS, EUI_FONT_SIZE,
   EUI_LINE_HEIGHT, EUI_LETTER_SPACING, EUI_BLUR, EUI_BORDER_WIDTH, EUI_WRAP_LIMIT, EUI_DARKEN, EUI_BASELINE,
+  // read only: how far a box of lines has scrolled its words, down and across (pixels)
+  EUI_SCROLLED_Y, EUI_SCROLLED_X,
   // whole numbers and flags (eui_set_i32, eui_get_i32)
   EUI_VISIBLE = 20, EUI_CLIP, EUI_WRAP, EUI_FONT_WEIGHT, EUI_ITALIC, EUI_SELECTABLE = 26, EUI_READ_ONLY,
   EUI_DISABLED, EUI_HEADING_LEVEL, EUI_CARET, EUI_SELECTION_START, EUI_SELECTION_END, EUI_FOCUSED, EUI_TAB_SIZE, EUI_PASS,
   // words selected with the pointer: set, every word under the node selected; read, whether the selection reaches into it
   EUI_WORDS,
+  // a box of lines keeping a turn of the wheel its words cannot take while they overflow (ScrollChain.Contain)
+  EUI_CONTAINED,
   // words (eui_set_str, eui_get_str)
   EUI_TEXT_P = 40, EUI_COLOR, EUI_BACKGROUND, EUI_FONT_FAMILY, EUI_IMAGE_P, EUI_PLACEHOLDER, EUI_TEXT_ALIGN,
   EUI_TOOLTIP, EUI_CURSOR, EUI_A11Y_LABEL, EUI_A11Y_ROLE, EUI_VALUE, EUI_BORDER_COLOR, EUI_SHADOW, EUI_TEXT_SHADOW,
@@ -201,11 +205,14 @@ int32_t eui_test_key(const char *name, int32_t pressed);
 int32_t eui_test_chord(const char *name, int32_t modifiers);
 int32_t eui_test_click(uint64_t node);
 int32_t eui_test_type(uint64_t node, const char *text);
+// a key that moves a caret (PageUp, PageDown, ArrowUp, ArrowDown, Home, End) pressed and released on an editor, as the
+// keyboard sends it: heard by the layer, then the editor
+int32_t eui_test_press(uint64_t node, const char *name);
 int32_t eui_test_point(double x, double y);
 // the primary button at the root's point x, y: 1 pressed, 2 moved there held, 3 released, 4 pressed again as a double
 // click; with modifiers held (as eui_test_chord; 16 the press a finger's, from a touch screen), in this window only
 int32_t eui_test_mouse(int32_t kind, double x, double y, int32_t modifiers);
-int32_t eui_test_wheel(double x, double y, double dy);
+int32_t eui_test_wheel(double x, double y, double dx, double dy);
 void eui_test_pump(double ms);
 // the idle audit (the program's IdleAudit): on (1) every event the loop delivers is counted by what it was for, until
 // off (0); a report is what it counted since the last (frames, timers, effects and posted calls a second, motions

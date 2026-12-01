@@ -352,6 +352,131 @@ android_rings() {
   return $status
 }
 
+# the example's `demo=textscroll` under a finger and a mouse's wheel (Matt's ruling of 2026-11-30, `TextArea.scrollChain`):
+# each swipe up on the note, and each turn of the wheel over it, scrolls its words while they can go, and only then the
+# page, never both; a swipe on a box whose words all show scrolls the page at once; a tap on the note starts editing it;
+# and with `contain=1` neither a swipe nor a turn on the note ever moves the page. Each box found on the screen by
+# uiautomator, each step read from the demo's log.
+android_textscroll() {
+  local serial=${ANDROID_SERIAL:-$(adb devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')}
+  [ -n "$serial" ] || { echo "no Android emulator on adb"; return 1; }
+  local status=0
+  # the demo launched (with `$1`'s extras), and the last line it logged
+  ts_open() {
+    adb -s "$serial" logcat -c
+    adb -s "$serial" shell am start -S -W -n com.outr.everyui/everyui.activity.MainActivity --es demo textscroll "$@" > /dev/null
+    $CHECKS android-wait "$serial" "$LOGS/android-textscroll-open.log" --pattern "textscroll ok|uncaught|FATAL" --timeout 60
+    sleep 1
+  }
+  ts_said() { sleep 1.2; adb -s "$serial" logcat -d -s everyui:I | grep -oE "textscroll page=.*" | tail -1; }
+  ts_field() { echo "$1" | grep -oE "$2=[^ ]+" | cut -d= -f2; }
+  # the middle of the box whose words begin `$1`, in the screen's pixels, and its height
+  ts_box() {
+    adb -s "$serial" shell uiautomator dump /sdcard/textscroll.xml > /dev/null
+    adb -s "$serial" exec-out cat /sdcard/textscroll.xml | tr '>' '\n' | grep "text=\"$1" |
+      grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 |
+      sed -E 's/bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]"/\1 \2 \3 \4/' |
+      awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2), $4 - $2 }'
+  }
+  # a slow swipe up (down, with `back`) through the middle of the box at `$1 $2`, `$3` high, so it flings nothing
+  ts_swipe() {
+    if [ "${4:-}" = back ]; then adb -s "$serial" shell input swipe "$1" $(($2 - $3 / 4)) "$1" $(($2 + $3 / 4)) 700
+    else adb -s "$serial" shell input swipe "$1" $(($2 + $3 / 4)) "$1" $(($2 - $3 / 4)) 700; fi
+  }
+  # the note's words swiped back to their start (a field shows the end of what it is given, its caret there)
+  ts_start() {
+    local box
+    box=$(ts_box "Line 1 of the note")
+    for _ in $(seq 1 20); do
+      [ "$(ts_field "$(ts_said)" note)" = 0 ] && return 0
+      ts_swipe $box back
+    done
+    [ "$(ts_field "$(ts_said)" note)" = 0 ]
+  }
+  # turns of a mouse wheel over the box at `$1 $2`: `$3` of them, each up (1) or down (-1) by `$4`; what each moved
+  ts_turns() {
+    local moved="" before after w p
+    before=$(ts_said)
+    for _ in $(seq 1 "$3"); do
+      adb -s "$serial" shell input mouse scroll "$1" "$2" --axis "VSCROLL,$4"
+      after=$(ts_said)
+      [ "$(ts_field "$before" note)" != "$(ts_field "$after" note)" ] && w=1 || w=0
+      [ "$(ts_field "$before" page)" != "$(ts_field "$after" page)" ] && p=1 || p=0
+      if [ $w = 1 ] && [ $p = 1 ]; then moved="$moved both"; elif [ $w = 1 ]; then moved="$moved words"
+      elif [ $p = 1 ]; then moved="$moved page"; else moved="$moved none"; fi
+      before=$after
+    done
+    echo $moved
+  }
+  # swipes up on the note until the page moves (at most `$1`): what each moved, "words", "page", "both" or "none"
+  ts_steps() {
+    local most=$1 moved="" box before after w p
+    box=$(ts_box "Line 1 of the note")
+    [ -n "$box" ] || { echo "the note is not on the screen" >&2; return 1; }
+    before=$(ts_said)
+    for _ in $(seq 1 "$most"); do
+      ts_swipe $box
+      after=$(ts_said)
+      [ "$(ts_field "$before" note)" != "$(ts_field "$after" note)" ] && w=1 || w=0
+      [ "$(ts_field "$before" page)" != "$(ts_field "$after" page)" ] && p=1 || p=0
+      if [ $w = 1 ] && [ $p = 1 ]; then moved="$moved both"; elif [ $w = 1 ]; then moved="$moved words"
+      elif [ $p = 1 ]; then moved="$moved page"; else moved="$moved none"; fi
+      before=$after
+      [ $p = 1 ] && break
+    done
+    echo $moved
+  }
+  ts_open
+  local moved words
+  ts_start || { echo "FAILED: the note's words swiped back to their start"; status=1; }
+  moved=$(ts_steps 30)
+  words=$(echo "$moved" | awk '{ n = 0; for (i = 1; i <= NF && $i == "words"; i++) n++; print n }')
+  echo "swipes on the note: $moved"
+  if [ "$words" -gt 2 ] && [ "${moved##* }" = page ] && ! echo "$moved" | grep -q both; then
+    echo "ok: the note's words first, then the page"
+  else echo "FAILED: the note's words first, then the page"; status=1; fi
+  local short said before
+  before=$(ts_said)
+  short=$(ts_box "Two lines")
+  ts_swipe $short
+  said=$(ts_said)
+  if [ "$(ts_field "$said" page)" -gt "$(ts_field "$before" page)" ] && [ "$(ts_field "$said" short)" = 0 ]; then
+    echo "ok: a swipe on a box whose words all show scrolls the page ($said)"
+  else echo "FAILED: a swipe on a box whose words all show scrolls the page ($said)"; status=1; fi
+  # the wheel: the note opens on its words' end (its caret there), so turns up move them, and as many down bring them back
+  # to their end, and the next moves the page
+  ts_open
+  local at up down
+  at=$(ts_box "Line 1 of the note" | awk '{ print $1, $2 }')
+  up=$(ts_turns $at 3 1)
+  down=$(ts_turns $at 4 -1)
+  echo "the wheel over the note: up $up, down $down"
+  if [ "$up" = "words words words" ] && [ "$down" = "words words words page" ]; then
+    echo "ok: the wheel scrolls the note's words first, then the page"
+  else echo "FAILED: the wheel scrolls the note's words first, then the page"; status=1; fi
+  ts_open
+  adb -s "$serial" shell input tap $(ts_box "Line 1 of the note" | awk '{ print $1, $2 }')
+  said=$(ts_said)
+  if [ "$(ts_field "$said" editing)" = Note ]; then echo "ok: a tap on the note starts editing it"
+  else echo "FAILED: a tap on the note starts editing it ($said)"; status=1; fi
+  adb -s "$serial" shell input keyevent KEYCODE_BACK
+  ts_open --es contain 1
+  ts_start || { echo "FAILED: the note's words swiped back to their start, contained"; status=1; }
+  moved=$(ts_steps 24)
+  echo "contained, swipes on the note: $moved"
+  if echo "$moved" | grep -q words && ! echo "$moved" | grep -qE "page|both"; then
+    echo "ok: contained, no swipe on the note moves the page"
+  else echo "FAILED: contained, no swipe on the note moves the page"; status=1; fi
+  down=$(ts_turns $(ts_box "Line 1 of the note" | awk '{ print $1, $2 }') 2 -1)
+  echo "contained, the wheel down at the note's end: $down"
+  if [ "$down" = "none none" ]; then echo "ok: contained, the wheel at the note's end moves nothing"
+  else echo "FAILED: contained, the wheel at the note's end moves nothing"; status=1; fi
+  adb -s "$serial" logcat -d -s AndroidRuntime:E > "$LOGS/android-textscroll-crash.log"
+  if grep -q "FATAL" "$LOGS/android-textscroll-crash.log"; then echo "the app crashed"; status=1; fi
+  adb -s "$serial" shell am force-stop com.outr.everyui
+  return $status
+}
+
 # ── tvOS ─────────────────────────────────────────────────────────────────────
 
 tvos_frame() { tools/tvos-run.sh --freeze; }
@@ -459,6 +584,7 @@ if [ $ANDROID = 1 ]; then
     run "Android: AnimationExample frame" android-frame.log android_frame
     run "Android: live frame rate and motion" android-live.log android_live
     run "Android: hung pies (demo=rings hung=1)" android-rings.log android_rings
+    run "Android: boxes of lines under a finger and the wheel (demo=textscroll)" android-textscroll.log android_textscroll
     run "input: Android (probe, D-pad and a tap)" input-android.log input_android
     if [ $DURABLE_SERVER = 1 ]; then run "durable: Android emulator" durable-android.log durable_android; else skip "durable: Android emulator" "no server"; fi
   else

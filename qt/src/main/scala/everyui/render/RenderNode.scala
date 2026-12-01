@@ -333,7 +333,10 @@ class RenderNode(val sg: Long, val kind: Int) {
   def setEdgeFade(horizontal: Boolean, start: Double, end: Double): Unit =
     words(Ids.Fade, if (start <= 0.0 && end <= 0.0) "" else (if (horizontal) "1 " else "2 ") + start.toString + " " + end.toString)
   def setScrollTop(y: Double): Unit = ()
-  def scrolled(horizontal: Boolean): Double = 0.0
+  /** How far the node has scrolled its own overflow: a box of lines its words (`InputView.scrolled`; down by its lines,
+    * each a line's height); nothing else, where the ScrollContainer shifts the content. */
+  def scrolled(horizontal: Boolean): Double =
+    if (kind != Ids.Area) 0.0 else Abi.eui_get_f64(sg, if (horizontal) Ids.ScrolledX else Ids.ScrolledY)
   def scrollSmoothly(to: Double, horizontal: Boolean): Unit = ()
   def setVisible(visible: Boolean): Unit = flag(Ids.Visible, visible)
   def setLaidOutHidden(on: Boolean): Unit = ()
@@ -651,6 +654,9 @@ class RenderNode(val sg: Long, val kind: Int) {
   def setReaderHidden(hidden: Boolean): Unit = ()
   /** Read-only, or editable again: a field shows its words, which can be chosen and copied, but takes no typing. */
   def setReadOnly(on: Boolean): Unit = flag(Ids.ReadOnly, on)
+  /** Whether a box of lines keeps a turn of the wheel its words cannot take while they overflow (`ScrollChain.Contain`),
+    * rather than the layer passing it on to the page. */
+  def setScrollContained(on: Boolean): Unit = if (kind == Ids.Area) flag(Ids.Contained, on)
   /** Give a field the keyboard, or take it back to the window. */
   def focusInput(on: Boolean): Unit = if (field) Abi.eui_focus(sg, if (on) 1 else 0)
 }

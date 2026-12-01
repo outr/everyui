@@ -86,6 +86,9 @@ struct Node {
   uint64_t listens = 0;   // the events it is heard for, a bit each
   bool pressing = false;
   bool popup = false;   // in a window of its own (eui_popup)
+  // a box of lines that keeps a turn of the wheel its words cannot take while they overflow (EUI_CONTAINED), rather than
+  // passing it on to what it is in
+  bool contained = false;
   // a box that clips around or inside something small that is turned (cutAround): what it holds is cut at its own edges
   // (EuiEffect), not at its widget's whole pixels, so what turns into it from past an edge shows no sliver of what is
   // still past it

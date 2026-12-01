@@ -143,7 +143,7 @@ object QtWalk {
           val (dy, times) = (n(0), n(1))
           val (x, y) = if (n.length >= 4) (n(2), n(3)) else (Host.width / 2.0, Host.height / 2.0)
           def step(left: Int): Unit = if (left > 0) {
-            Abi.eui_test_wheel(x, y, dy)
+            Abi.eui_test_wheel(x, y, 0.0, dy)
             Host.nextFrame(() => step(left - 1))
           }
           step(times.toInt)

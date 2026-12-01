@@ -36,6 +36,7 @@
 #include <QPointer>
 #include <QPainterPath>
 #include <QPlainTextEdit>
+#include <QScrollBar>
 #include <QProcess>
 #include <QRawFont>
 #include <QScreen>
@@ -2224,6 +2225,17 @@ public:
   ulong lastTime = 0;
   QEvent::Type lastType = QEvent::None;
 
+  // a finger on a box of lines (`fingerOn`): its editor, where it went down and was last, the way its drag settled (0 not
+  // yet, 1 down, 2 across), whether its words have the drag, and the part of a line moved and not yet scrolled
+  struct Finger {
+    QPointer<QPlainTextEdit> area;
+    QPointF from, last;
+    int axis = 0;
+    bool words = false;
+    double rest = 0;
+  } finger;
+  bool replaying = false;   // a tap's press handed to its editor (`fingerOn`)
+
   bool seen(QInputEvent *e) {   // the same event offered again to a parent
     if (e == last && e->timestamp() == lastTime && e->type() == lastType) return true;
     last = e;
@@ -2257,6 +2269,7 @@ public:
       case QEvent::MouseMove: {
         auto *m = static_cast<QMouseEvent *>(e);
         if (!ours(w) || seen(m)) return false;
+        if (replaying) return false;   // a finger's tap handed to its editor, already told to the program (`fingerOn`)
         // a mouse's back and forward buttons are keys, BrowserBack and BrowserForward, and no press on what is under it
         if (passes(w, m->globalPosition())) {   // a box the pointer goes through here: what is under it hears it
           if (QWidget *under = beneath(w, m->globalPosition())) {
@@ -2280,6 +2293,11 @@ public:
             pointer(real, m, placed(w, m->position()));
             return true;
           }
+        }
+        if (inEditor(w)) {
+          if (fingerOn(w, m)) return true;
+          // a mouse's drag in an editor chooses its words: what it is in never drags with it (a page under a selection)
+          if (m->type() == QEvent::MouseMove && (m->buttons() & Qt::LeftButton)) return false;
         }
         pointer(w, m);
         return !inEditor(w);
@@ -2411,11 +2429,90 @@ public:
     }
   }
 
+  // A finger on a box of lines (a touch screen's, as Qt makes a mouse's press of it): a drag scrolls its words, as a
+  // phone's does, rather than choosing them, and a tap is the editor's. Put down, it is told to the program (a page under
+  // it may take the drag) but not yet to the editor. Moved further than a tap may, it settles on the way it went: its
+  // words have the drag where they can still go that way (or, kept, `contained`, wherever they overflow it), and it
+  // is a scroll whose lift clicks nothing; else what it is in has it (ScrollChain: their end reached, the next drag is
+  // the page's). Lifted without moving, the editor hears the press and its lift: a tap, which puts the caret there.
+  // Whether the finger's event was taken here.
+  bool fingerOn(QWidget *w, QMouseEvent *m) {
+    const QPointingDevice *by = m->pointingDevice();
+    QPlainTextEdit *a = qobject_cast<QPlainTextEdit *>(w) ? qobject_cast<QPlainTextEdit *>(w)
+                                                          : qobject_cast<QPlainTextEdit *>(w->parentWidget());
+    if (m->type() == QEvent::MouseButtonPress && by && by->type() == QInputDevice::DeviceType::TouchScreen && a) {
+      finger = Finger{a, m->globalPosition(), m->globalPosition()};
+      pointer(w, m);
+      return true;
+    }
+    if (!finger.area || finger.area != a) return false;
+    if (m->type() == QEvent::MouseMove) {
+      QPointF d = m->globalPosition() - finger.from;
+      if (finger.axis == 0) {
+        if (std::max(std::abs(d.x()), std::abs(d.y())) <= QGuiApplication::styleHints()->startDragDistance()) return true;
+        finger.axis = std::abs(d.y()) >= std::abs(d.x()) ? 1 : 2;
+        QScrollBar *bar = finger.axis == 1 ? a->verticalScrollBar() : a->horizontalScrollBar();
+        double toward = -(finger.axis == 1 ? d.y() : d.x());   // a finger going up takes the words on
+        Node *n = node(idOf(a));
+        finger.words = bar->maximum() > bar->minimum() && ((n && n->contained) ||
+          (toward > 0 && bar->value() < bar->maximum()) || (toward < 0 && bar->value() > bar->minimum()));
+        if (finger.words)
+          for (uint64_t id : chainOf(w))
+            if (Node *k = node(id)) k->pressing = false;
+      }
+      if (!finger.words) pointer(w, m);
+      else if (finger.axis == 1) {
+        finger.rest += (finger.last.y() - m->globalPosition().y()) / std::max(1, a->fontMetrics().lineSpacing());
+        int lines = int(finger.rest);
+        finger.rest -= lines;
+        a->verticalScrollBar()->setValue(a->verticalScrollBar()->value() + lines);
+      } else
+        a->horizontalScrollBar()->setValue(a->horizontalScrollBar()->value() +
+          int(std::lround(finger.last.x() - m->globalPosition().x())));
+      finger.last = m->globalPosition();
+      return true;
+    }
+    if (m->type() == QEvent::MouseButtonRelease) {
+      bool tap = finger.axis == 0;
+      finger = Finger{};
+      pointer(w, m);
+      if (!tap) return true;
+      QMouseEvent press(QEvent::MouseButtonPress, m->position(), m->scenePosition(), m->globalPosition(), Qt::LeftButton,
+                        Qt::LeftButton, m->modifiers(), m->pointingDevice());
+      replaying = true;
+      QApplication::sendEvent(w, &press);
+      replaying = false;
+      return false;
+    }
+    return true;
+  }
+
   // a wheel's turn in pixels, a touchpad's own where it gives them (text "1" while the fingers or the fling move it,
-  // for EveryUI to scroll smoothly by), a notch 40 px as the browser's line; Shift turns a wheel sideways
+  // for EveryUI to scroll smoothly by), a notch 40 px as the browser's line; Shift turns a wheel sideways. Over a box of
+  // lines its words take it while they can go its way (Shift's sideways turn moved here, which Qt's own scroll would
+  // take as a page down), and one they cannot take goes on to what it is in, unless the box keeps it where they
+  // overflow its way (`contained`: ScrollChain.Contain); either way the answer is that nothing here took it, and Qt's scroll
+  // has it
   bool wheel(QWidget *target, QWheelEvent *e) {
     QPointF d = !e->pixelDelta().isNull() ? -QPointF(e->pixelDelta()) : -QPointF(e->angleDelta()) / 120.0 * 40.0;
-    if ((e->modifiers() & Qt::ShiftModifier) && d.x() == 0) d = QPointF(d.y(), 0);
+    bool sideways = (e->modifiers() & Qt::ShiftModifier) && d.x() == 0;
+    if (sideways) d = QPointF(d.y(), 0);
+    if (QPlainTextEdit *a = qobject_cast<QPlainTextEdit *>(target) ? qobject_cast<QPlainTextEdit *>(target)
+                                                                 : qobject_cast<QPlainTextEdit *>(target->parentWidget())) {
+      QScrollBar *down = a->verticalScrollBar(), *across = a->horizontalScrollBar();
+      auto goes = [](QScrollBar *bar, double by) {
+        return (by > 0 && bar->value() < bar->maximum()) || (by < 0 && bar->value() > bar->minimum());
+      };
+      if (sideways && goes(across, d.x())) {
+        across->setValue(across->value() + int(std::lround(d.x())));
+        return true;
+      }
+      Node *n = node(idOf(a));
+      if (goes(down, d.y()) || goes(across, d.x()) ||
+          (n && n->contained && ((d.y() != 0 && down->maximum() > down->minimum()) ||
+                                  (d.x() != 0 && across->maximum() > across->minimum()))))
+        return false;
+    }
     QString precise = !e->pixelDelta().isNull() ? "1" : "0";
     for (uint64_t id : chainOf(target))
       if (listens(id, EUI_WHEEL) && emitEvent(id, EUI_WHEEL, d.x(), d.y(), &precise)) return true;
@@ -2955,6 +3052,7 @@ void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
       if (auto *e = qobject_cast<QLineEdit *>(n->widget)) e->setReadOnly(v != 0);
       if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget)) a->setReadOnly(v != 0);
       break;
+    case EUI_CONTAINED: n->contained = v != 0; break;
     case EUI_DISABLED: if (isEditor(n->kind)) n->widget->setEnabled(v == 0); break;
     case EUI_CARET: eui_select(id, v, v); break;
     case EUI_PASS:   // 1 the pointer goes through it and all it holds; 2 only where none of what it holds is
@@ -3174,6 +3272,13 @@ double eui_get_f64(uint64_t id, int32_t prop) {
     case EUI_X: return n->x;
     case EUI_Y: return n->y;
     case EUI_ROTATION: return n->rotation;
+    case EUI_SCROLLED_Y:   // (a box of lines scrolls by its lines)
+      if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget))
+        return a->verticalScrollBar()->value() * a->fontMetrics().lineSpacing() / zoom;
+      return 0;
+    case EUI_SCROLLED_X:
+      if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget)) return a->horizontalScrollBar()->value() / zoom;
+      return 0;
     default: return 0;
   }
 }
@@ -3594,6 +3699,25 @@ int32_t eui_test_click(uint64_t id) {
   return k;
 }
 
+// a key that moves a caret (the page keys, the arrows up and down, Home, End: the web's name for it) pressed and let go
+// on an editor, as the keyboard sends it: heard by the layer first, then by the editor
+int32_t eui_test_press(uint64_t id, const char *name) {
+  Node *n = node(id);
+  if (!n || !isEditor(n->kind)) return 0;
+  for (int key : {Qt::Key_PageUp, Qt::Key_PageDown, Qt::Key_Up, Qt::Key_Down, Qt::Key_Home, Qt::Key_End}) {
+    QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier);
+    if (webKey(&down) != str(name)) continue;
+    QKeyEvent up(QEvent::KeyRelease, key, Qt::NoModifier);
+    static ulong stamp = 0;
+    for (QKeyEvent *k : {&down, &up}) {
+      k->setTimestamp(++stamp);   // each one new to the layer's hearing, which skips an event offered twice
+      if (!input->eventFilter(n->widget, k)) QApplication::sendEvent(n->widget, k);
+    }
+    return 1;
+  }
+  return 0;
+}
+
 // words typed into an editor as its own key events deliver them (the editor's handling, not EveryUI's keys)
 int32_t eui_test_type(uint64_t id, const char *text) {
   Node *n = node(id != 0 ? id : idOf(QApplication::focusWidget()));
@@ -3892,18 +4016,22 @@ int32_t eui_test_mouse(int32_t kind, double x, double y, int32_t modifiers) {
 
 extern "C" {
 
-// a touchpad's scroll of `dy` pixels at the root's point `x`, `y`, as `eui_test_point` presses (in this window only)
-int32_t eui_test_wheel(double x, double y, double dy) {
+// a touchpad's scroll of `dx` and `dy` pixels at the root's point `x`, `y`, as `eui_test_point` presses (in this window
+// only): heard by the layer, and where it took none of it, by the widget there, as Qt would hand it on (a box of lines
+// scrolling its words); whether the layer took it
+int32_t eui_test_wheel(double x, double y, double dx, double dy) {
   Node *r = node(root);
   if (!r) return 0;
   QWidget *at = r->widget->childAt(QPoint(int(x), int(y)));
   if (!at) at = r->widget;
   QPointF local = at->mapFrom(r->widget, QPointF(x, y));
-  QWheelEvent e(local, r->widget->mapToGlobal(QPointF(x, y)), QPoint(0, int(-dy)), QPoint(0, int(-dy * 3)), Qt::NoButton,
-                Qt::NoModifier, Qt::ScrollUpdate, false);
+  QWheelEvent e(local, r->widget->mapToGlobal(QPointF(x, y)), QPoint(int(-dx), int(-dy)), QPoint(int(-dx * 3), int(-dy * 3)),
+                Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
   static ulong stamp = 0;
   e.setTimestamp(++stamp);   // each one new to the layer's hearing, which skips an event offered twice
-  return input->eventFilter(at, &e) ? 1 : 0;
+  if (input->eventFilter(at, &e)) return 1;
+  QApplication::sendEvent(at, &e);
+  return 0;
 }
 
 }  // extern "C"

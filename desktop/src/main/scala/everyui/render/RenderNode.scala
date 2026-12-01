@@ -567,8 +567,12 @@ class RenderNode(val fx: Node) {
   // the rectangle `setClip` cut it to last
   private var clipShape: Option[Rectangle] = None
   def setScrollTop(y: Double): Unit = ()
-  /** How far the node has scrolled its own overflow: never, here, where the ScrollContainer shifts the content. */
-  def scrolled(horizontal: Boolean): Double = 0.0
+  /** How far the node has scrolled its own overflow: a box of lines its words (`InputView.scrolled`); nothing else, here,
+    * where the ScrollContainer shifts the content. */
+  def scrolled(horizontal: Boolean): Double = fx match {
+    case a: javafx.scene.control.TextArea => if (horizontal) a.getScrollLeft else a.getScrollTop
+    case _ => 0.0
+  }
   def scrollSmoothly(to: Double, horizontal: Boolean): Unit = ()
   /** Whether the platform draws this: what a scroll has out of sight is not drawn at all. */
   def setVisible(visible: Boolean): Unit = if (Hop.needed(this)) Hop(() => setVisible(visible)) else if (fx.isVisible != visible) {
@@ -1043,6 +1047,12 @@ class RenderNode(val fx: Node) {
     case field: TextInputControl =>
       fieldReadOnly = on
       field.setEditable(!on && !fieldDisabled)
+    case _ => ()
+  }
+  /** Whether a box of lines keeps a scroll its words cannot take while they overflow (`ScrollChain.Contain`), rather than
+    * passing it on to the page (`PastingTextArea`). */
+  def setScrollContained(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setScrollContained(on)) else fx match {
+    case a: PastingTextArea => a.contained = on
     case _ => ()
   }
   private var fieldDisabled: Boolean = false
