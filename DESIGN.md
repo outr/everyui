@@ -2418,6 +2418,87 @@ at the median) is the one number where it trails. JavaFX keeps the steadiest int
 slowest and holds two to three times the memory. The binary of the example's native image is 92 MB (the libraries, the
 JDK and the app in it), its build about two minutes.
 
+## The Qt bundle: the app carries the current Qt (2026-12-01)
+
+Matt's decision (2026-12-01): the Qt desktop app bundles the **current Qt release** and moves to each new Qt minor,
+so that Qt WebEngine's (Chromium's) security fixes keep coming. There is no LTS pin, and no Flatpak for now.
+`everyuiQtBundle` (sbt-everyui, both editions) lays an app out with that Qt (CONSUMING.md has the layout). The plain
+path, built against the system's Qt from 6.4 up, is unchanged.
+
+- **Qt's own binaries, unmodified.** `QtSdk` reads the online installer's package lists on download.qt.io
+  (`Updates.xml`: the desktop repository, and Qt WebEngine's own extension repository, which now versions it
+  apart from Qt, 6.140.0 beside 6.12.1). It fetches only the archives of the modules wanted, checks each against the
+  SHA-1 Qt publishes beside it, records its SHA-256 and URL, and unpacks it with bsdtar (which keeps the links between
+  a library's names) into a prefix in the cache. The unpacking runs in the bundle's podman image: Ubuntu 24.04 with a
+  compiler, CMake and patchelf, and no Qt at all, so nothing there can be built against any other Qt. The archives are
+  built on RHEL 9 (glibc 2.34) and run on any later distribution. No aqtinstall, no Python: the installer's lists are
+  plain XML.
+- **Built against it.** Qt's pkg-config files name the prefix they were built in, so pkg-config runs over the bundle
+  alone (`PKG_CONFIG_LIBDIR`) with `--define-variable=prefix`. Each Qt library is passed to the link by its path,
+  because Scala Native puts a `-L/usr/lib` of its own ahead of an app's options, and `-lQt6Core` then linked the
+  system's 6.12.0. That failed only through a private symbol of a library it brings in
+  (`QObjectPrivate(QtPrivate_6_12_1)`). libcurl stays the system's. `nativeConfig` is now uncached: its flags are what
+  pkg-config says of the Qt it builds against, which none of its inputs say, and a cached one kept the system's flags
+  after `everyuiQtBundled` was turned on.
+- **Found by relative paths.** The binary's run path is `$ORIGIN/../lib`, set as DT_RPATH rather than RUNPATH. The
+  web guests' library is opened from memory (memfd), so its own `$ORIGIN` means nothing, and it finds Qt WebEngine only
+  by the executable's DT_RPATH, which glibc searches for an object with no RUNPATH. A person replaces a library by
+  replacing its file in `lib/`, which is what the LGPL asks. Qt's libraries are relocatable (their prefix is the
+  directory above the one QtCore is in), so plugins, `QtWebEngineProcess` and its data are found from `lib/` in the JVM
+  too, where `qt.conf` beside `java` could not be. `qt.conf` beside the Scala Native binary and beside
+  `QtWebEngineProcess` says the same. The JVM edition's libraries are built in the same container against the bundle,
+  with run path `$ORIGIN`, and `-Deveryui.qt.lib` names `lib/`.
+- **Only what is needed.** The bundle starts from the program (or the JVM's libraries), the plugins it carries and
+  `QtWebEngineProcess`, and follows their `DT_NEEDED` (a small ELF reader, so no binutils) through Qt's `lib/`. A
+  library of Qt's that nothing needs is never carried. Each one is copied under its soname. What is needed and is not
+  Qt's is logged as the system's part. The platform theme is GTK-free: `xdgdesktopportal` is the launcher's default,
+  and `libqgtk3` is not carried.
+- **fcitx5-qt** is built from its 5.1.17 release (SHA-256 pinned) with `BUILD_ONLY_PLUGIN`, so its D-Bus proxies are
+  compiled in and no fcitx5 library of the system's is needed. CMake's run path named the build's Qt, and a RUNPATH
+  stops the executable's DT_RPATH from applying, so on the JVM it could not find `libQt6WaylandClient` (not loaded on
+  X11). It is now built without one, and patchelf gives it Qt's own plugins' run path, `$ORIGIN/../../lib`. It is
+  built again for each Qt version, or when its recipe changes.
+- **The licence gate reads Qt's SPDX documents.** Since 6.8 every module ships an SPDX document listing each installed
+  file and its licence. The gate looks up every file it takes from Qt and fails any whose licence offers no
+  alternative free of the GPL and Qt's commercial licence. The Wayland compositor's libraries are caught this way
+  (they are in the qtwayland archive), and Charts is caught in the check. A named list (Charts, Data Visualization,
+  Graphs, Virtual Keyboard, Quick 3D, Lottie, Quick Timeline, the compositor, ...) is checked as well, whatever the
+  documents say. Files the documents do not list must be ones the gate knows:
+  - ICU, which is Unicode's licence;
+  - FFmpeg's libraries, which must say "LGPL version 2.1 or later" and be built without `--enable-gpl` or `--enable-nonfree`;
+  - Qt's FFmpeg stubs;
+  - Qt WebEngine's data;
+  - `QtWebEngineProcess`.
+
+  The binary document labels `QtWebEngineProcess` with the build system's default for a program ("Commercial OR
+  GPL-3.0 WITH Qt-GPL-exception"). Its one source file, `src/process/main.cpp`, carries Qt's LGPL, as qtwebengine's
+  source document says, so it is listed as that.
+- **Codecs.** Qt WebEngine's official build has proprietary codecs off, and the gate checks its summary for this.
+  Qt Multimedia's FFmpeg (9.0.2) is an LGPL build and has FFmpeg's own H.264, HEVC and AAC decoders. Those are free
+  software, but the formats are patent-encumbered in some countries. They are carried only by an app with players.
+- **The tray** is EveryUI's own StatusNotifierItem and DBusMenu over D-Bus, in the app's process (`everyui.tray`). It
+  has no Qt of its own and no separate process, so there is nothing to keep out of the bundle.
+- **Not carried.** A JVM: the launcher takes `<bundle>/jre` if the app adds one, else `$JAVA_HOME` or `java`. Qt's
+  translations: nothing in the layer loads a QTranslator. `qml/` imports: nothing loads QML. Qt's TLS plugins: Qt
+  WebEngine has Chromium's network stack.
+- **Checked** (`qtBundleCheck`) in a podman container of Arch Linux with no Qt at all, whose glibc is as new as the
+  build machine's, so the host-linked binary runs there. The example and the Monaco gallery are checked on each edition:
+  - starting on X11, with Qt's Core, the xcb platform and `QtWebEngineProcess` read from `/proc/<pid>/maps` and `/proc/<pid>/exe` as the bundle's;
+  - starting on headless Weston, with the Wayland plugin loaded from the bundle;
+  - the file chooser over xdg-desktop-portal to its GTK backend (seen on the bus with `dbus-monitor`), through a new `pick` walk step;
+  - the portal theme's settings read;
+  - typing with xdotool's XTEST into that Xvfb, reaching Monaco (`--check=input`) through IBus and through fcitx5, each seen handling `ProcessKeyEvent` with its plugin mapped from the bundle;
+  - the gate passing on the four bundles and failing on Qt Charts.
+
+  Each run gets its own Xvfb, session bus and runtime directory. Every check passed in three runs in a row. Chromium's
+  sandbox is off in the container, which gives its processes no user namespaces.
+- **Sizes** (Qt 6.12.1): the example on Scala Native is 452 MB unpacked and 174 MB as .tar.gz, and on the JVM 417 MB
+  and 189 MB. The Monaco gallery is 411 MB and 160 MB, and 398 MB and 183 MB. libQt6WebEngineCore is 196 MB of each,
+  and ICU's data 31 MB.
+- **The Quick renderer** has the bundled Qt's Quick, Qml and QmlModels (Qt WebEngine already needs them), and
+  `everyuiQtQsb` gives the Qt's `qsb` for shaders compiled as the app builds. `qsb` is in the cache (Shader Tools is
+  fetched with every bundle) and is never carried.
+
 ## Windows on the desktop: one process per window (2026-11-29)
 
 Voidcraft runs in several browser windows across KDE's workspaces and needs the same of its desktop app. The desktop

@@ -31,6 +31,16 @@ object QtPackages {
   def flags(what: String, web: Boolean, media: Boolean, pkgConfig: Seq[String] = QtPackages.pkgConfig): Seq[String] =
     Try(Process(pkgConfig ++ Seq(what) ++ packages(web, media)).!!).toOption.toSeq.flatMap(words)
 
+  /** The same, Qt's packages through `qt` (a bundled Qt's pkg-config, QtSdk.pkgConfig) and libcurl through `pkgConfig`
+    * (the system's). */
+  def flags(what: String, web: Boolean, media: Boolean, pkgConfig: Seq[String], qt: Seq[String]): Seq[String] =
+    if (qt == pkgConfig) flags(what, web, media, pkgConfig)
+    else of(what, packages(web, media).filterNot(_ == curl), qt) ++ of(what, Seq(curl), pkgConfig)
+
+  /** pkg-config's flags for `names`, or none where it has none of them. */
+  def of(what: String, names: Seq[String], pkgConfig: Seq[String]): Seq[String] =
+    Try(Process(pkgConfig ++ Seq(what) ++ names).!!).toOption.toSeq.flatMap(words)
+
   /** pkg-config's output as its words. */
   def words(output: String): Seq[String] = output.trim.split("\\s+").toSeq.filter(_.nonEmpty)
 
@@ -42,6 +52,12 @@ object QtPackages {
     "The Qt backend links " + packages(web, media).mkString(", ") + " through pkg-config, which finds no " +
       missing.mkString(", ") + ": install their development packages (Qt 6.4 or later: base, Svg" +
       (if (media) ", Multimedia" else "") + (if (web) ", WebEngine" else "") + ", and libcurl)"
+
+  /** A tool of Qt's (qsb, Shader Tools' shader compiler) in the bin/ of the Qt that `pkgConfig` finds (Qt6Core's
+    * bindir: /usr/lib/qt6/bin on Arch, the bundled Qt's bin/), where it is there. */
+  def tool(name: String, pkgConfig: Seq[String] = QtPackages.pkgConfig): Option[java.io.File] =
+    Try(Process(pkgConfig ++ Seq("--variable=bindir", "Qt6Core")).!!.trim).toOption.filter(_.nonEmpty)
+      .map(d => new java.io.File(d, name)).filter(_.canExecute)
 
   /** Whether pkg-config finds `name`. */
   def exists(name: String, pkgConfig: Seq[String] = QtPackages.pkgConfig): Boolean =

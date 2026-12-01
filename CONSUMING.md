@@ -7191,6 +7191,105 @@ building EveryUI needs podman; each is built again only when its C++ has changed
 checked against everyui.h. The bindings over them are generated from everyui.h as the build compiles (the JVM's FFM
 calls in Java, Scala Native's externs, native-image's metadata), so the two editions call the same ABI.
 
+### Carrying Qt: the bundle (`everyuiQtBundle`)
+
+An app on either Qt edition can ship **with its own Qt**, so it runs the same on a desktop with no Qt, or with an
+older or a patched one. EveryUI bundles the **current Qt release** and moves to each new one as it comes (minor
+releases and patch releases), so Qt WebEngine's Chromium keeps getting its security fixes. There is no long-term-support
+pin, and there is no Flatpak for now. This release bundles **Qt 6.12.1**, with Qt WebEngine 6.140.0.
+
+```scala
+// Scala Native: the binary is linked against the bundled Qt rather than the system's
+lazy val linux = project.in(file("linux"))
+  .enablePlugins(ScalaNativePlugin, EveryUIQtPlugin)
+  .settings(
+    // ... as above ...
+    everyuiQtBundled := true,
+    everyuiQtBundleContact := "sources@example.com"   // who answers a request for the LGPL sources (SOURCE.md)
+  )
+
+// the JVM: nothing to turn on; the bundle builds the Qt layer's libraries against the bundled Qt itself
+lazy val linuxJvm = project.in(file("linux-jvm"))
+  .enablePlugins(EveryUIQtJvmPlugin)
+  .settings(
+    // ... as above ...
+    everyuiQtBundleJavaOptions := Seq("-XX:+UseSerialGC"),
+    everyuiQtBundleContact := "sources@example.com"
+  )
+```
+
+`sbt linux/everyuiQtBundle` (or `linuxJvm/everyuiQtBundle`) writes `target/everyui-qt-bundle/<name>/` and a
+`<name>.tar.gz` beside it. `<name>` is `everyuiQtBundleName`, which is the project's name by default. The person runs
+`<name>/<name>`. The bundle holds:
+
+| Path | What it is |
+|---|---|
+| `<name>` | the launcher. It sets `QT_QPA_PLATFORMTHEME=xdgdesktopportal` (the desktop portal's colour scheme and fonts) unless the person has set their own, then runs the program. On the JVM it runs `java` with the app's jars and `-Deveryui.qt.lib=<bundle>/lib`, from `<bundle>/jre` if the app puts a runtime there, else from `$JAVA_HOME`, else from `java` on the path (JDK 22 or later). |
+| `bin/<name>`, `bin/qt.conf` | the Scala Native binary. Its run path is `$ORIGIN/../lib`, and `qt.conf` says Qt's prefix is the directory above it. |
+| `app/` | the JVM edition's jars, with the app's own classes as a jar. The prebuilt `everyui-qt-jvm-natives` is left out. |
+| `lib/` | the Qt libraries the app needs, unmodified and linked dynamically, each under its soname: Core, Gui, Widgets, Svg, DBus, the xcb and Wayland platforms' libraries, ICU, and, with their modules, Quick, Qml, WebEngine, WebChannel, Positioning and Multimedia with its FFmpeg. On the JVM, `libeveryui_qt*.so` sit here too, built against this Qt, with run path `$ORIGIN`. The bundle takes only what the program, the plugins and Qt WebEngine's process need, by following each file's `DT_NEEDED`. |
+| `plugins/` | the platforms (`wayland`, `xcb`, `offscreen`) and Wayland's shell, decoration and graphics plugins, xcb's GL integrations, the image formats, the SVG icon engine, the input contexts (IBus and compose, which are Qt's own, and fcitx5's, below), the portal's theme, and with players Qt Multimedia's FFmpeg backend. |
+| `libexec/QtWebEngineProcess`, `libexec/qt.conf`, `resources/`, `translations/qtwebengine_locales/` | Qt WebEngine's process, its data and its locales, for an app with embeds |
+| `LICENSES/`, `SOURCE.md` | the licences and the sources, below |
+
+Qt finds its plugins and Qt WebEngine's files from its prefix, which is the directory above `lib/`. Qt's official
+libraries are relocatable, so this holds in a JVM too, where the program is `java`. A person can put another build of
+any library in `lib/` in place of the one there.
+
+**Where Qt comes from.** The Qt Project's official open-source binaries for Linux (x86-64, built on RHEL 9), as the
+online installer fetches them from download.qt.io, used unmodified. `everyuiQtVersion` names the release; it
+defaults to the one this EveryUI was released with, and `everyuiQtLatest` says whether a newer one is out. The binaries
+are fetched once per version into `everyuiQtCache`, which is `$EVERYUI_QT_CACHE` or `~/.cache/everyui/qt`. Only the
+modules the app needs are fetched: base, Svg, Declarative, Wayland, the image formats, Shader Tools and ICU, plus
+WebChannel, Positioning and WebEngine for embeds, and Multimedia for players. Each archive is checked against the
+SHA-1 Qt publishes beside it, and its SHA-256 and URL are recorded in `<cache>/<version>/CHECKSUMS`. The archives are
+unpacked in a podman container (Ubuntu 24.04 with a compiler and CMake, and no Qt), so **building a bundle needs
+podman**. The binary is compiled and linked against that Qt's own headers and libraries (its pkg-config files, with
+each library named by its path), never the system's. Without `everyuiQtBundled` nothing changes: the build is against
+the system's Qt, as before, from 6.4 up.
+
+**fcitx5.** Qt does not ship fcitx5's input context, so the bundle builds it: fcitx5-qt 5.1.17's Qt 6 plugin is built
+from its release sources (SHA-256 pinned) against exactly the bundled Qt, in the same container as the JVM edition's
+libraries. It is built again whenever the Qt version changes, and its run path is that of Qt's own plugins.
+`everyuiQtFcitx5 := false` leaves it out. IBus's input context is Qt's own.
+
+**Licences.** Qt is used under the GNU LGPL v3.
+- `LICENSES/INDEX.txt` lists every file taken from Qt with its licence, as Qt's SPDX documents state it.
+- `LICENSES/sbom/` holds those documents for the modules the bundle carries, including Qt WebEngine's Chromium document with every third party in it.
+- `LICENSES/` also holds the text of every licence they name: SPDX's texts, the documents' own texts for the rest (Chromium's third parties), ICU's licence and fcitx5-qt's licences.
+- `SOURCE.md` names the exact Qt, each module's source archive and the git commit it was built from, the binary archives with their checksums, ICU's, FFmpeg's (with its configuration) and fcitx5-qt's sources, and how to put another Qt in place. It also carries the written offer of the sources, made by `everyuiQtBundleContact`, which defaults to the project's homepage.
+
+**The licence gate.** The gate fails the build if anything the bundle would carry or link is under the GPL or a
+commercial licence alone. That covers Charts, Data Visualization, Graphs, Virtual Keyboard, Quick 3D, Lottie, Quick
+Timeline, the Wayland compositor, and anything else whose SPDX licence offers no LGPL. A file of Qt's that no SPDX
+document lists, and that the gate does not know, fails it too. The gate also fails if Qt WebEngine was built with
+proprietary codecs (Qt's own build says "Proprietary Codecs ... no"), or if FFmpeg was built under the GPL or as
+nonfree; Qt's FFmpeg says "LGPL version 2.1 or later". Qt Shader Tools' `qsb` is GPL with Qt's exception for its
+output. It is a build tool, and the bundle never carries it.
+
+**What a desktop needs besides.** The bundle needs what any desktop has: glibc and libstdc++, X11's and xcb's
+libraries with xkbcommon, Wayland's client libraries, fontconfig and freetype, EGL and GL, D-Bus, GLib, NSS and NSPR,
+ALSA, zlib and zstd. With players it also needs PulseAudio's client library (or PipeWire's stand-in for it) and VA-API.
+The Scala Native edition also needs libcurl. The build logs the exact list. The tray needs nothing more: it is
+EveryUI's own StatusNotifierItem over D-Bus, in the app's process, with no Qt of its own.
+
+**Size.** The example (Widgets, embeds and players) comes to 452 MB unpacked and 174 MB as `.tar.gz` on Scala Native,
+and 417 MB and 189 MB on the JVM (the jars, without a JVM). The Monaco gallery (embeds, no players) comes to 411 MB
+and 160 MB, and 398 MB and 183 MB. Qt WebEngine's Chromium is 196 MB of each. An app without embeds carries no Qt
+WebEngine, Quick or Qml.
+
+**Shaders.** `everyuiQtQsb` is Qt Shader Tools' `qsb` for the Qt the app builds against. With a bundle that is the
+bundled Qt's `bin/qsb` (6.12.1); otherwise it is the system's (pkg-config's `Qt6Core` bindir), if that Qt has Shader
+Tools. Shaders are compiled with it as the app builds.
+
+In EveryUI's own build, `sbt qtBundleCheck` bundles the example and the Monaco gallery on both editions, the native
+ones linked against the bundled Qt. It then checks them in a podman container of Arch Linux with no Qt at all
+(`qt/bundle/check.Containerfile`, `qt/bundle/check.sh`), on displays, buses and runtime directories of their own:
+- each starts from what it carries on X11, with Qt WebEngine's process and every library and plugin of Qt's from the bundle, and on Wayland (a headless Weston);
+- its file chooser goes through xdg-desktop-portal to the portal's GTK backend, and the portal theme reads the portal's settings;
+- words typed on the keyboard in Xvfb reach Monaco's editor through IBus, and then through fcitx5, each input method seen handling the keys;
+- the licence gate passes on the four bundles and fails on Qt Charts.
+
 ### Windows on the desktop (`everyui.window`)
 
 The JavaFX desktop and the Qt backend open more than one window the way the web does: **one process per window**.

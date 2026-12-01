@@ -22,7 +22,11 @@ import scala.scalanative.sbtplugin.ScalaNativePlugin.autoImport.*
   * WebEngine (`everyuiQtWebLibrary`) and embeds it in the binary with the classpath's resources (the guests' pages and
   * scripts: `everyuiQtEmbedded`), which the program opens as its first guest is made: the binary itself links no Qt
   * WebEngine. everyui-monaco-qt and everyui-terminal-qt bring everyui-qt-web with them and count as it. An app with
-  * neither (a tray, a form) links no more than Widgets, Gui, Core and Svg, and libcurl. */
+  * neither (a tray, a form) links no more than Widgets, Gui, Core and Svg, and libcurl.
+  *
+  * Or the app carries its Qt (`everyuiQtBundle`, QtBundle): with `everyuiQtBundled := true` the link is against the Qt
+  * Project's official binaries of the current release (`everyuiQtVersion`, fetched once into `everyuiQtCache`) rather
+  * than the system's, and the binary finds them in the bundle's lib/. The plain path is as it was. */
 object EveryUIQtPlugin extends AutoPlugin {
   override def requires: Plugins = ScalaNativePlugin && EveryUIPlugin
   override def trigger: PluginTrigger = noTrigger
@@ -39,20 +43,36 @@ object EveryUIQtPlugin extends AutoPlugin {
     @transient val everyuiQtCheck = taskKey[Unit]("Check that pkg-config finds Qt 6 (Widgets and Svg, Multimedia with everyuiQtMedia, WebEngine with everyuiQtWeb) and libcurl, naming each it does not: run before every link")
     val everyuiQtHeapCap = settingKey[String]("The most the collector's heap may grow to, as GC_MAXIMUM_HEAP_SIZE says it (\"1g\", \"768m\"): the binary puts it in its environment as it starts unless that has GC_MAXIMUM_HEAP_SIZE already, so a launcher's or a person's own wins; \"512m\" by default, \"\" to leave it to the collector (the machine's memory)")
     val everyuiQtGcThreads = settingKey[Int]("How many threads Commix marks and sweeps with, as GC_NPROCS says it, put in the binary's environment as it starts unless that has GC_NPROCS already (at most the processors less one): 4 by default, 0 to leave it to the collector (the processors less one, at most 8)")
+    // a bundle: the app with the Qt it carries (QtBundle), on either edition
+    val everyuiQtBundled = settingKey[Boolean]("Build the binary against the Qt it carries (the Qt Project's official binaries of everyuiQtVersion, fetched once into everyuiQtCache), not the system's, for everyuiQtBundle: false by default. Its run path is then $ORIGIN/../lib, the bundle's")
+    val everyuiQtVersion = settingKey[String]("The Qt release a bundle carries: the current one when this EveryUI was released (QtSdk.version), by default")
+    val everyuiQtCache = settingKey[File]("Where Qt's binaries, fcitx5-qt and the licence texts are fetched to and built, once a version: $EVERYUI_QT_CACHE, else ~/.cache/everyui/qt, by default")
+    val everyuiQtFcitx5 = settingKey[Boolean]("Carry fcitx5's Qt 6 input context in a bundle, built from fcitx5-qt's sources against the bundled Qt (Fcitx5Qt): true by default")
+    val everyuiQtBundleName = settingKey[String]("A bundle's directory and launcher: the project's name, by default")
+    val everyuiQtBundleContact = settingKey[String]("Where the app's publisher takes a request for the sources of what a bundle carries under the LGPL and GPL (SOURCE.md's written offer): the project's homepage, else its organization's, else its organization's name, by default")
+    @transient val everyuiQtSdk = taskKey[Option[File]]("With everyuiQtBundled, the bundled Qt's prefix, fetched and unpacked into everyuiQtCache unless it is there: None without")
+    @transient val everyuiQtBundle = taskKey[File]("The app laid out with the Qt it carries (QtBundle) in target/everyui-qt-bundle/<everyuiQtBundleName>, and a .tar.gz of it beside: on Scala Native with everyuiQtBundled; on the JVM with the Qt layer built against that Qt in a container")
+    @transient val everyuiQtQsb = taskKey[Option[File]]("Qt Shader Tools' shader compiler (qsb) of the Qt the app builds against, for shaders compiled as it builds: the bundled Qt's (bin/qsb) with everyuiQtBundled, else the system's (pkg-config's Qt6Core bindir), None where that Qt has no Shader Tools")
+    @transient val everyuiQtLatest = taskKey[String]("The newest Qt release on download.qt.io, logged beside the one a bundle carries (everyuiQtVersion), for moving to it")
   }
   import autoImport.*
 
   /** `c` with the Qt layer's C++ options and Qt's and libcurl's flags (Qt Multimedia's with `media`), and with `web` the
     * classpath's resources `embedded` matches in the binary (everyui-qt-web's guests' files, and their library's, which
-    * is always) and the Qt layer's functions exported for that library. Never WebEngine's flags: the library links it. */
+    * is always) and the Qt layer's functions exported for that library. Never WebEngine's flags: the library links it.
+    * With `bundled`, a bundled Qt's prefix (QtSdk), Qt's flags are that Qt's (`qtPkgConfig`) and the binary finds its
+    * libraries in the bundle's lib/ (a DT_RPATH, which the web guests' library, opened from memory, is found by too). */
   def config(c: NativeConfig, web: Boolean, media: Boolean, embedded: Seq[String] = Seq("**"),
-             pkgConfig: Seq[String] = QtPackages.pkgConfig): NativeConfig = {
+             pkgConfig: Seq[String] = QtPackages.pkgConfig, bundled: Option[File] = None): NativeConfig = {
+    val qtPkgConfig = bundled.map(QtSdk.pkgConfig).getOrElse(pkgConfig)
     val withResources =
       if (web) c.withEmbedResources(true).withResourceIncludePatterns((embedded :+ "everyui-qt-web/**").distinct) else c
-    withResources.withCompileOptions(c.compileOptions ++ QtPackages.flags("--cflags", web = false, media, pkgConfig))
+    withResources.withCompileOptions(c.compileOptions ++
+        QtPackages.flags("--cflags", web = false, media, pkgConfig, qtPkgConfig))
       .withCppOptions(c.cppOptions ++ QtPackages.cppOptions)
-      .withLinkingOptions(c.linkingOptions ++ QtPackages.flags("--libs", web = false, media, pkgConfig) ++
-        QtPackages.linkOptions ++ (if (web) QtWebLibrary.exportOptions else Nil))
+      .withLinkingOptions(c.linkingOptions ++ bundled.fold(QtPackages.flags("--libs", web = false, media, pkgConfig))(
+          sdk => QtBundle.byPath(sdk, QtPackages.flags("--libs", web = false, media, pkgConfig, qtPkgConfig))) ++
+        QtPackages.linkOptions ++ (if (web) QtWebLibrary.exportOptions else Nil) ++ bundled.toSeq.flatMap(QtBundle.runPath))
   }
 
   /** `c` with Commix, Scala Native's parallel collector (it marks on several threads and sweeps beside the program, where
@@ -87,9 +107,37 @@ object EveryUIQtPlugin extends AutoPlugin {
     everyuiQtPkgConfig := QtPackages.pkgConfig,
     everyuiQtHeapCap := "512m",
     everyuiQtGcThreads := 4,
+    everyuiQtBundled := false,
+    everyuiQtVersion := QtSdk.version,
+    everyuiQtCache := QtSdk.defaultCache,
+    everyuiQtFcitx5 := true,
+    everyuiQtBundleName := name.value,
+    everyuiQtBundleContact := homepage.value.map(_.toString).orElse(organizationHomepage.value.map(_.toString))
+      .getOrElse(organizationName.value),
+    everyuiQtSdk := Def.uncached {
+      if (!everyuiQtBundled.value) None
+      else Some(QtSdk.fetch(everyuiQtCache.value, everyuiQtVersion.value,
+        QtSdk.modules(everyuiQtWeb.value, everyuiQtMedia.value), streams.value.log.info(_)))
+    },
+    everyuiQtQsb := Def.uncached(QtPackages.tool("qsb",
+      everyuiQtSdk.value.map(QtSdk.pkgConfig).getOrElse(everyuiQtPkgConfig.value))),
+    everyuiQtLatest := Def.uncached(QtSdk.newest(everyuiQtVersion.value, streams.value.log.info(_))),
+    everyuiQtBundle := Def.uncached {
+      val log = streams.value.log
+      val sdk = everyuiQtSdk.value.getOrElse(throw new sbt.internal.util.MessageOnlyException("everyuiQtBundle on " +
+        "Scala Native links the binary against the Qt it carries: set everyuiQtBundled := true"))
+      val binary = fileConverter.value.toPath((Compile / nativeLink).value).toFile
+      val (cache, version) = (everyuiQtCache.value, everyuiQtVersion.value)
+      val fcitx5 = if (everyuiQtFcitx5.value) Some(Fcitx5Qt.build(cache, version, sdk, log.info(_))) else None
+      val webLibrary = everyuiQtWebLibrary.value.map(_ / QtWebLibrary.library).filter(_.isFile)
+      QtBundle.assemble(target.value / "everyui-qt-bundle" / everyuiQtBundleName.value, everyuiQtBundleName.value,
+        cache, sdk, version, Some(binary), None, everyuiQtWeb.value, everyuiQtMedia.value, fcitx5, webLibrary,
+        everyuiQtBundleContact.value, log.info(_)).dir
+    },
     everyuiQtCheck := Def.uncached {
       val (web, media, pkgConfig) = (everyuiQtWeb.value, everyuiQtMedia.value, everyuiQtPkgConfig.value)
-      val absent = QtPackages.missing(web, media, n => QtPackages.exists(n, pkgConfig))
+      val qt = everyuiQtSdk.value.map(QtSdk.pkgConfig).getOrElse(pkgConfig)
+      val absent = QtPackages.missing(web, media, n => QtPackages.exists(n, if (n == QtPackages.curl) pkgConfig else qt))
       // the problem alone, without a stack trace under it
       if (absent.nonEmpty) throw new sbt.internal.util.MessageOnlyException(QtPackages.problem(web, media, absent))
     },
@@ -109,7 +157,7 @@ object EveryUIQtPlugin extends AutoPlugin {
         // Scala Native's own clang++, which compiles the rest of the Qt layer
         val clang = Option(nativeConfig.value.clangPP).map(_.toString).filter(_.nonEmpty).getOrElse("clang++")
         QtWebLibrary.build(classpath, file(clang), out / "classes", out / "work", streams.value.log.info(_),
-          everyuiQtPkgConfig.value).toSeq
+          everyuiQtSdk.value.map(QtSdk.pkgConfig).getOrElse(everyuiQtPkgConfig.value)).toSeq
       }
     },
     // the look at the collector, compiled against the nativelib on the same class path
@@ -121,7 +169,10 @@ object EveryUIQtPlugin extends AutoPlugin {
     },
     Compile / fullClasspath := Def.uncached((Compile / fullClasspath).value ++ webLibrary.value ++ gcProbe.value),
     Test / fullClasspath := Def.uncached((Test / fullClasspath).value ++ webLibrary.value ++ gcProbe.value),
-    nativeConfig := collector(config(nativeConfig.value, everyuiQtWeb.value, everyuiQtMedia.value,
-      everyuiQtEmbedded.value, everyuiQtPkgConfig.value), everyuiQtHeapCap.value, everyuiQtGcThreads.value)
+    // not cached: its flags are what pkg-config says of the Qt it is built against now (the system's, or the bundled
+    // one, which this fetches where nothing has yet), which no input of the task's says
+    nativeConfig := Def.uncached(collector(config(nativeConfig.value, everyuiQtWeb.value, everyuiQtMedia.value,
+      everyuiQtEmbedded.value, everyuiQtPkgConfig.value, everyuiQtSdk.value), everyuiQtHeapCap.value,
+      everyuiQtGcThreads.value))
   )
 }

@@ -19,7 +19,9 @@ import sbt.internal.util.MessageOnlyException
   * libeveryui_qt_media.so with everyui-qt-jvm-media among the dependencies (`everyuiQtMedia`), libeveryui_qt_web.so
   * with everyui-qt-jvm-web (`everyuiQtWeb`). Either way they are on the class path at /native/<os>-<arch>/, copied out
   * once as the app starts (or found where -Deveryui.qt.lib says). `run` is forked with native access enabled.
-  * `everyuiQtNativeImage` makes a native image of the app with GraalVM 25.3 or later (GRAALVM_HOME). */
+  * `everyuiQtNativeImage` makes a native image of the app with GraalVM 25.3 or later (GRAALVM_HOME).
+  * `everyuiQtBundle` lays the app out with the Qt it carries (QtBundle): its jars, and the Qt layer's libraries built
+  * against that Qt, the Qt Project's official binaries of `everyuiQtVersion`, in a podman container. */
 object EveryUIQtJvmPlugin extends AutoPlugin {
   override def requires: Plugins = EveryUIPlugin
   override def trigger: PluginTrigger = noTrigger
@@ -32,6 +34,8 @@ object EveryUIQtJvmPlugin extends AutoPlugin {
     @transient val everyuiQtNativeImage = taskKey[File]("A native image of the app (its Compile / mainClass) with GraalVM 25.3 or later at GRAALVM_HOME, in target/native-image, the Qt layer's libraries carried in it")
     val everyuiQtNativeImageOptions = settingKey[Seq[String]]("native-image's options beside EveryUI's own (the app's own metadata, -H: options)")
     @transient val everyuiQtJvmCheck = taskKey[Unit]("Check the JVM is 22 or later (FFM), and with everyuiQtNatives \"host\" that g++ and pkg-config's Qt packages are here, naming each that is not")
+    @transient val everyuiQtJvmCpp = taskKey[Seq[File]]("The Qt layer's C++ and headers a bundle (everyuiQtBundle) builds its libraries from against the Qt it carries: the everyui-qt-jvm jars', by default")
+    val everyuiQtBundleJavaOptions = settingKey[Seq[String]]("The JVM options a bundle's launcher runs the app with, beside native access and the Qt layer's place: none by default")
   }
   import autoImport.*
   import EveryUIPlugin.autoImport.everyuiVersion
@@ -98,5 +102,75 @@ object EveryUIQtJvmPlugin extends AutoPlugin {
     Compile / compile := Def.uncached((Compile / compile).dependsOn(everyuiQtJvmCheck).value),
     run / fork := true,
     run / javaOptions += "--enable-native-access=ALL-UNNAMED"
+  ) ++ bundleSettings
+
+  import EveryUIQtPlugin.autoImport.{everyuiQtBundle, everyuiQtBundleContact, everyuiQtBundleName, everyuiQtCache,
+    everyuiQtFcitx5, everyuiQtLatest, everyuiQtQsb, everyuiQtVersion}
+
+  /** A bundle of the app with the Qt it carries (QtBundle): its jars in app/, and the Qt layer's libraries built against
+    * that Qt in QtBundleImage's container (their run path $ORIGIN) in lib/ beside Qt's, which the launcher names with
+    * -Deveryui.qt.lib. everyuiQtJvmWeb and everyuiQtJvmMedia say which of them, and which of Qt's modules. A build that
+    * has the C++ elsewhere than in the jars (EveryUI's own) sets everyuiQtJvmCpp and adds these alone. */
+  lazy val bundleSettings: Seq[Setting[?]] = Seq(
+    everyuiQtVersion := QtSdk.version,
+    everyuiQtCache := QtSdk.defaultCache,
+    everyuiQtFcitx5 := true,
+    everyuiQtBundleName := name.value,
+    everyuiQtBundleContact := homepage.value.map(_.toString).orElse(organizationHomepage.value.map(_.toString))
+      .getOrElse(organizationName.value),
+    everyuiQtBundleJavaOptions := Nil,
+    everyuiQtLatest := Def.uncached(QtSdk.newest(everyuiQtVersion.value, streams.value.log.info(_))),
+    // the bundled Qt's, which the JVM edition's bundle is built against
+    everyuiQtQsb := Def.uncached(QtPackages.tool("qsb", QtSdk.pkgConfig(QtSdk.fetch(everyuiQtCache.value,
+      everyuiQtVersion.value, QtSdk.modules(everyuiQtJvmWeb.value, everyuiQtJvmMedia.value), streams.value.log.info(_))))),
+    everyuiQtJvmCpp := Def.uncached {
+      val conv = fileConverter.value
+      sources((Compile / dependencyClasspath).value.map(e => conv.toPath(e.data).toFile),
+        target.value / "everyui-qt-bundle-cpp")
+    },
+    everyuiQtBundle := Def.uncached {
+      val log = streams.value.log
+      val conv = fileConverter.value
+      val (cache, version, web, media) =
+        (everyuiQtCache.value, everyuiQtVersion.value, everyuiQtJvmWeb.value, everyuiQtJvmMedia.value)
+      val sdk = QtSdk.fetch(cache, version, QtSdk.modules(web, media), log.info(_))
+      val cpp = everyuiQtJvmCpp.value
+      val include = cpp.find(_.getName == "everyui.h").map(_.getParentFile).getOrElse(throw new MessageOnlyException(
+        "everyuiQtBundle: no C++ of the Qt layer's (scala-native/everyui.h) in everyuiQtJvmCpp: add everyui-qt-jvm"))
+      val work = target.value / "everyui-qt-bundle-natives"
+      val wanted = QtNatives.libraries(cpp, media, web)
+      val libraries = QtBundleImage.withContainer(work, sdk +: cpp.map(_.getParentFile).distinct, Seq(work), Map.empty,
+          log.info(_)) { shell =>
+        // pkg-config over the bundled Qt alone
+        val overSdk: QtNatives.Shell = c =>
+          if (c.headOption.contains("pkg-config")) shell(QtSdk.pkgConfig(sdk) ++ c.tail) else shell(c)
+        QtNatives.build(wanted, include, work / "lib", work / "objects", overSdk, _.getAbsolutePath, log.info(_),
+          QtBundle.jvmRunPath)
+      }
+      // the app's jars, its own classes and any directory on the class path as jars of their own
+      val jarsDir = work / "jars"
+      IO.delete(jarsDir)
+      val jars = (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toFile)
+        .filterNot(f => f.getName.startsWith("everyui-qt-jvm-natives")).zipWithIndex.map { case (f, i) =>
+          if (f.isDirectory) {
+            val jar = jarsDir / (i.toString + "-" + f.getName + ".jar")
+            IO.zip(Path.allSubpaths(f), jar, None)
+            jar
+          } else f
+        }
+      val unique = jars.groupBy(_.getName).values.flatMap(same => if (same.size == 1) same else same.zipWithIndex.map {
+        case (f, 0) => f
+        case (f, i) =>
+          val renamed = jarsDir / (i.toString + "-" + f.getName)
+          IO.copyFile(f, renamed)
+          renamed
+      }).toSeq
+      val main = (Compile / mainClass).value.getOrElse(throw new MessageOnlyException("everyuiQtBundle: no " +
+        "Compile / mainClass"))
+      val fcitx5 = if (everyuiQtFcitx5.value) Some(Fcitx5Qt.build(cache, version, sdk, log.info(_))) else None
+      QtBundle.assemble(target.value / "everyui-qt-bundle" / everyuiQtBundleName.value, everyuiQtBundleName.value,
+        cache, sdk, version, None, Some(QtBundleJvm(unique, libraries, main, everyuiQtBundleJavaOptions.value)), web,
+        media, fcitx5, Nil, everyuiQtBundleContact.value, log.info(_)).dir
+    }
   )
 }

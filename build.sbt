@@ -1155,6 +1155,7 @@ lazy val checks = (project in file("checks"))
 // A bare setting in sbt 2 is ThisBuild-scoped, and aggregation would then run it in every project at once
 // (racing on the same files), so the task lives on the root project only.
 @transient val makeIcons = taskKey[Unit]("Render every platform's icons from work/logo/svg (needs rsvg-convert)")
+@transient val qtBundleChecks = taskKey[Unit]("The Qt bundles qtBundleCheck made, checked in a container with no Qt, and the licence gate (project/QtBundleCheck.scala)")
 
 lazy val root = (project in file("."))
   .aggregate(compiler, compilerApi, reactive, reactiveTest, roku, tvos, desktop, android, webcheck, checks, server, seo,
@@ -1173,7 +1174,36 @@ lazy val root = (project in file("."))
     makeIcons / aggregate := false,
     // the two tiers of checks, each in one sbt run (project/Landing.scala): `landing [base]` what a change reaches,
     // `releaseCheck` everything, every spec run
-    commands ++= Seq(Landing.landing, Landing.releaseCheck)
+    commands ++= Seq(Landing.landing, Landing.releaseCheck),
+    // the Qt bundle's check (project/QtBundleCheck.scala): `qtBundleCheck` bundles the example and the Monaco gallery
+    // on both editions (the native ones linked against the bundled Qt), one after another, then checks them in a
+    // container with no Qt, and the licence gate
+    commands += Command.command("qtBundleCheck") { s =>
+      "set qt/everyuiQtBundled := true" :: "set monacoQt/everyuiQtBundled := true" :: "qt/everyuiQtBundle" ::
+        "monacoQt/everyuiQtBundle" :: "qtJvm/everyuiQtBundle" :: "monacoQtJvm/everyuiQtBundle" :: "qtBundleChecks" :: s
+    },
+    qtBundleChecks := Def.uncached {
+      val log = streams.value.log
+      def dir(t: File, name: String) = t / "everyui-qt-bundle" / name
+      val bundles = Seq(
+        ("native", dir((qt / target).value, (qt / everyuiQtBundleName).value),
+          dir((monacoQt / target).value, (monacoQt / everyuiQtBundleName).value)),
+        ("jvm", dir((qtJvm / target).value, (qtJvm / everyuiQtBundleName).value),
+          dir((monacoQtJvm / target).value, (monacoQtJvm / everyuiQtBundleName).value)))
+      val all = bundles.flatMap(b => Seq(b._2, b._3))
+      all.filterNot(_.isDirectory).foreach(d => sys.error("qtBundleChecks: no bundle at " + d + ": run qtBundleCheck, " +
+        "which makes them first"))
+      val (cache, version) = ((qt / everyuiQtCache).value, (qt / everyuiQtVersion).value)
+      // sbt's own JVM, 22 or later as the JVM edition needs, for the JVM's bundles (they carry no JVM of their own)
+      val failed = QtBundleCheck.run((ThisBuild / baseDirectory).value, target.value / "qt-bundle-check", bundles,
+        file(sys.props("java.home")), log.info(_)) ++
+        QtBundleCheck.gate(cache, version, everyui.sbt.QtSdk.prefix(cache, version), bundles.flatMap { case (l, e, m) =>
+          Seq((l + " example", QtBundleCheck.taken(e)), (l + " Monaco gallery", QtBundleCheck.taken(m)))
+        }, log.info(_))
+      all.foreach(d => log.info("qtBundleCheck: " + d.getName + ": " + QtBundleCheck.sizes(d)))
+      if (failed.nonEmpty) sys.error("the Qt bundle's check failed:\n  " + failed.mkString("\n  "))
+    },
+    qtBundleChecks / aggregate := false
   )
 
 // --- network: HTTP and DurableSocket on every backend, with Spice as the core --
@@ -1699,6 +1729,17 @@ def qtJvmSources(web: Boolean, media: Boolean): Seq[Setting[?]] = {
   ) ++ qtEdition("jvm", root / "media"))
 }
 
+/** A bundle of an app of this build's on the JVM edition with the Qt it carries (sbt-everyui's everyuiQtBundle, as an
+  * app's), its Qt layer built from the C++ here rather than a jar's: `web` and `media` as the app has them. */
+def qtJvmBundle(web: Boolean, media: Boolean): Seq[Setting[?]] = EveryUIQtJvmPlugin.bundleSettings ++ Seq(
+  everyuiQtJvmWeb := web,
+  everyuiQtJvmMedia := media,
+  everyuiQtBundleJavaOptions := Seq("-XX:+UseSerialGC"),
+  everyuiQtJvmCpp := Def.uncached(Seq("src", "web/src", "media/src")
+    .flatMap(d => Option((file("qt").getAbsoluteFile / d / "main" / "resources" / "scala-native").listFiles()).toSeq.flatten)
+    .filter(f => f.getName.endsWith(".cpp") || f.getName.endsWith(".h")))
+)
+
 /** An app of this build's on the JVM edition, run here: forked, with native access, the libraries the container built
   * (-Deveryui.qt.lib), and no bus of the desktop's (DBUS_SESSION_BUS_ADDRESS at a path that is not there). */
 def qtJvmApp: Seq[Setting[?]] = Seq(
@@ -1719,6 +1760,7 @@ lazy val qtJvmNatives = (project in file("qt/jvm/natives"))
 lazy val qtJvm = (project in file("qt/jvm"))
   .settings(qtJvmSources(web = true, media = true))
   .settings(qtJvmApp)
+  .settings(qtJvmBundle(web = true, media = true))
   .settings(
     name := "everyui-qt-jvm-example",
     publish / skip := true,
@@ -1810,6 +1852,7 @@ lazy val qtJvm = (project in file("qt/jvm"))
 lazy val monacoQtJvm = (project in file("monaco/qt-jvm"))
   .settings(qtJvmSources(web = true, media = false))
   .settings(qtJvmApp)
+  .settings(qtJvmBundle(web = true, media = false))
   .settings(
     name := "everyui-monaco-qt-jvm-gallery",
     publish / skip := true,

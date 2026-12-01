@@ -32,6 +32,7 @@ import everyui.render.Platform
   *   keyin:name:m  the key `name` pressed and released with modifiers `m` (1 Ctrl, 2 Meta, 4 Alt, 8 Shift) as the keyboard
   *                 sends it to what has the focus, heard by the layer first (an embed's web view's too)
   *   side:b:x:y    a mouse's back (`b` 0) or forward (1) button pressed and released at the root's point
+  *   pick          the file chooser opened for a file (the desktop portal's where there is one), what it gives logged
   *   window        the window's native id and how many times its native surface has been let go, logged
   *   quit          the app ends
   * }}} */
@@ -181,6 +182,9 @@ object QtWalk {
         case "side" =>
           val n = what.split(':').map(_.toDouble)
           Abi.eui_test_side(n(0).toInt, n(1), n(2))
+        case "pick" =>
+          everyui.render.FileAccess.pick(Nil, multiple = false, files =>
+            Platform.log("[walk] picked " + files.map(_.name).mkString(",")))
         case "window" =>
           val lost = new Array[Int](1)
           val id = Abi.eui_test_window(lost)

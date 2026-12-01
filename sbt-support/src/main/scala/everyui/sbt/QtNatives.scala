@@ -64,9 +64,10 @@ object QtNatives {
 
   /** `libraries` built into `out`, their objects under `work`, `include` the headers' directory: each command run by
     * `shell` with `paths` turning a file here into its path there (a container's mount). Answers the libraries;
-    * throws, with the compiler's words, where one does not build. */
+    * throws, with the compiler's words, where one does not build. `linkOptions` go to each library's link besides (a
+    * bundle's run path, QtBundle). */
   def build(libraries: Seq[Library], include: File, out: File, work: File, shell: Shell, paths: File => String,
-            log: String => Unit): Seq[File] = {
+            log: String => Unit, linkOptions: Seq[String] = Nil): Seq[File] = {
     out.mkdirs()
     work.mkdirs()
     def run(command: Seq[String]): String = {
@@ -79,7 +80,7 @@ object QtNatives {
     libraries.map { lib =>
       val so = new File(out, "lib" + lib.name + ".so")
       val stamp = new File(work, lib.name + ".stamp")
-      val key = this.key(lib, include, version)
+      val key = this.key(lib, include, version, linkOptions)
       if (built(lib, out, work, key)) so
       else {
         log("QtNatives: building " + so.getName + " against Qt " + version)
@@ -92,7 +93,7 @@ object QtNatives {
         }
         val ours = if (lib.needs.isEmpty) Nil else Seq("-L" + paths(out)) ++ lib.needs.map("-l" + _) :+ "-Wl,-rpath,$ORIGIN"
         run(Seq("g++", "-shared", "-o", paths(so)) ++ objects.map(paths) ++ ours ++ libs ++ QtPackages.linkOptions ++
-          Seq("-Wl,--no-undefined", "-Wl,--as-needed", "-Wl,-soname,lib" + lib.name + ".so"))
+          linkOptions ++ Seq("-Wl,--no-undefined", "-Wl,--as-needed", "-Wl,-soname,lib" + lib.name + ".so"))
         Files.write(stamp.toPath, key.getBytes("UTF-8"))
         so
       }
@@ -100,9 +101,10 @@ object QtNatives {
   }
 
   /** What `lib` is built from, against Qt `version`, as one digest: its sources and headers, packages and options. */
-  private def key(lib: Library, include: File, version: String): String = {
+  private def key(lib: Library, include: File, version: String, linkOptions: Seq[String] = Nil): String = {
     val inputs = (lib.sources ++ Option(include.listFiles()).toSeq.flatten.filter(_.getName.endsWith(".h")).sortBy(_.getName))
-      .map(f => f.getName + ":" + digest(Files.readAllBytes(f.toPath))) ++ lib.packages ++ lib.needs ++ cppOptions :+ version
+      .map(f => f.getName + ":" + digest(Files.readAllBytes(f.toPath))) ++ lib.packages ++ lib.needs ++ cppOptions ++
+      linkOptions :+ version
     digest(inputs.mkString("\n").getBytes("UTF-8"))
   }
 
