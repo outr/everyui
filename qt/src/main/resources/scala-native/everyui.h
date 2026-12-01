@@ -193,6 +193,9 @@ int32_t eui_screenshot(const char *path);
 // the window as it was last put on the screen, its paints come first: what each repaint left, part by part, where
 // eui_screenshot draws it all again
 int32_t eui_test_screen(const char *path);
+// the window as raster draws it, whatever renderer shows it: the quick renderer keeps raster's widgets beside its items
+// (QtQuickParitySpec draws the same tree both ways), and under raster it is eui_screenshot
+int32_t eui_test_raster(const char *path);
 // the weight of the face `family` (the system's where empty) is drawn in at `weight`, slanted or not (its style's); and the
 // weight a browser chooses of `weights` ("400,700") for `weight`, as the layer chooses a family's (cssMatch)
 int32_t eui_test_font_weight(const char *family, int32_t weight, int32_t italic);

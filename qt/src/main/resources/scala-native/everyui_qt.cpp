@@ -9,6 +9,7 @@
 // heard once, at the application, and walked up the node chain.
 
 #include "everyui_qt.h"
+#include "everyui_qt_view.h"
 
 #include <QAccessibleWidget>
 #include <QBackingStore>
@@ -156,6 +157,7 @@ bool inWindow(uint64_t id) {
 inline void count(uint64_t id) {
   calls++;
   if (id == 0 || inWindow(id)) looks++;
+  viewTouched(id);   // (and what the quick renderer draws of it: DESIGN.md)
 }
 // a call of the program's that changes nothing drawn: a read, a node made (in no window yet), a timer
 inline void asked() { calls++; }
@@ -899,15 +901,15 @@ public:
     return QString();
   }
 
-protected:
-  void paintEvent(QPaintEvent *) override {
+  // its words painted by `p`, at its widget's corner, with `opacity` (raster's paint, and the quick renderer's picture
+  // of them: paintWordsNow)
+  void paintWords(QPainter &p, double opacity) {
     Node *n = node(idOf(this));
     if (!n) return;
     const Shadow &s = n->textShadow;
     ensure();
-    QPainter p(this);
     p.translate(n->ownF.topLeft());   // the fraction of a pixel its place has past its widget's
-    p.setOpacity(paintOpacity(*n));
+    p.setOpacity(opacity);
     p.setRenderHint(QPainter::TextAntialiasing);
     p.setRenderHint(QPainter::Antialiasing);
     auto drawLines = [&](QPainter &q, QPointF at, const QBrush &brush) {
@@ -981,6 +983,14 @@ protected:
       }
       at += r.image.isEmpty() ? keepWhole(r.text).size() : 1;
     }
+  }
+
+protected:
+  void paintEvent(QPaintEvent *) override {
+    Node *n = node(idOf(this));
+    if (!n) return;
+    QPainter p(this);
+    paintWords(p, paintOpacity(*n));
   }
 };
 
@@ -1129,7 +1139,7 @@ void askTick() {
   }
   static const bool wayland = QGuiApplication::platformName().startsWith("wayland");
   if (wayland) {
-    if (QWindow *wh = window->windowHandle()) wh->requestUpdate();
+    surface->requestFrame();
     return;
   }
   static double due = 0;
@@ -1458,6 +1468,7 @@ void stepMotion(EuiMotion &m, double now) {
   }
   if (looked) lookStepped(m.id);
   motionStep = false;
+  if (view) view->moved(m.id);
 }
 
 // the one clock every motion steps by: at the small rate while only small motions run, at the full one otherwise, and
@@ -1516,6 +1527,7 @@ void restMotion(EuiMotion &m, bool rest) {
 // boxes that clip it show, and the window on the screen (not minimised, not hidden). Its place without what the motion
 // moves it by, which may carry it out of view and back (a shimmer across a row)
 bool seenMoving(const Node &n) {
+  if (view) return view->seen(n);   // (the quick renderer's window and items)
   if (!window || !n.widget->isVisible() || !window->windowHandle() || !window->windowHandle()->isExposed()) return false;
   Node *p = node(n.parent);
   if (!p) return !n.widget->visibleRegion().isEmpty();
@@ -2054,6 +2066,7 @@ void relight(bool touched = false) {
           n->litFrom = from;
           n->litTo = to;
           n->widget->update();
+          viewTouched(id);
         }
         now.insert(id);
       }
@@ -2064,6 +2077,7 @@ void relight(bool touched = false) {
       if (Node *n = node(id)) {
         n->litFrom = n->litTo = 0;
         n->widget->update();
+        viewTouched(id);
       }
   lit = now;
 }
@@ -2919,6 +2933,13 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   input = new Input;
   app->installEventFilter(input);
   ticks = new Ticks;
+  // the renderer (DESIGN.md: "The Qt layer's two renderers"): raster's widgets, or Qt Quick's items drawn on the GPU,
+  // raster's widgets kept undisplayed beside them as the model of input until D, E and F
+  const QByteArray renderer = qgetenv("EVERYUI_QT_RENDERER");
+  if (renderer == "quick") view = quickView(window);
+  else if (!renderer.isEmpty() && renderer != "raster")
+    qWarning("EVERYUI_QT_RENDERER=%s is no renderer (raster, quick): raster draws", renderer.constData());
+  if (!view) surface = rasterSurface();
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
   QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, [] { tellScheme(); });
 #endif
@@ -2928,7 +2949,9 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
 int32_t eui_load_font(const char *path) {
   looks++;
   weightsChosen.clear();
-  return QFontDatabase::addApplicationFont(str(path)) < 0 ? 1 : 0;
+  const bool added = QFontDatabase::addApplicationFont(str(path)) >= 0;
+  if (view) view->all();
+  return added ? 0 : 1;
 }
 
 void eui_run() {
@@ -2936,9 +2959,9 @@ void eui_run() {
     r->widget->setFocusPolicy(Qt::ClickFocus);
     r->widget->setFocus();
   }
-  if (!startHidden) window->show();
-  else window->winId();   // its window made, never shown (a tray app)
-  window->windowHandle()->installEventFilter(ticks);
+  if (!startHidden) surface->show(1);
+  else surface->native();   // its window made, never shown (a tray app)
+  if (!view) window->windowHandle()->installEventFilter(ticks);
   QApplication::exec();
   // the loop over: what the modules hold of Qt let go of first (a web engine's views and pages), then the widgets, then
   // the application, whose end stops what it started (WebEngine's threads), so none of them runs on into the process's
@@ -2946,6 +2969,10 @@ void eui_run() {
   callback = nullptr;
   for (auto &f : quitting) f();
   quitting.clear();
+  delete view;   // (the quick renderer's window and items, before the nodes' widgets)
+  view = nullptr;
+  delete surface;
+  surface = nullptr;
   delete window;
   window = nullptr;
   delete limbo;
@@ -2988,28 +3015,22 @@ int32_t eui_test_swap_interval() {
 
 void eui_window(int32_t width, int32_t height, int32_t shown) {
   looks++;
-  if (width > 0 && height > 0) window->resize(width, height);
-  if (shown == 0) {
-    startHidden = true;
-    window->hide();
-  }
-  else if (shown == 1) window->show();
-  else if (shown == 2) { window->showNormal(); window->raise(); window->activateWindow(); }
-  else if (shown == 3) {   // closed, as a close the program held and then let go
-    leaving = true;
-    window->close();
-  }
+  if (width > 0 && height > 0) surface->resize(width, height);
+  if (shown == 0) startHidden = true;
+  if (shown == 3) leaving = true;   // closed, as a close the program held and then let go
+  if (shown >= 0) surface->show(shown);
 }
 
-void eui_window_place(int32_t x, int32_t y) { window->move(x, y); }
+void eui_window_place(int32_t x, int32_t y) { surface->move(x, y); }
 
 void eui_window_geometry(int32_t *out) {
-  QRect frame = window->frameGeometry();
+  QRect frame = surface->frame();
+  QSize size = surface->size();
   out[0] = frame.x();
   out[1] = frame.y();
-  out[2] = window->width();
-  out[3] = window->height();
-  out[4] = window->isVisible() ? 1 : 0;
+  out[2] = size.width();
+  out[3] = size.height();
+  out[4] = surface->visible() ? 1 : 0;
 }
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)
@@ -3128,6 +3149,7 @@ void eui_set_root(uint64_t id) {
     n->widget->setGeometry(0, 0, window->width(), window->height());
     n->widget->show();
   }
+  if (view) view->rooted(id);
 }
 
 void eui_remove(uint64_t child) {
@@ -3165,6 +3187,7 @@ void eui_insert(uint64_t parent, uint64_t child, int32_t index) {
   if (p->children.size() == 1) applyEffect(parent);   // no longer a leaf
   else relook(parent);
   backdropChanged();
+  if (view) view->inserted(child);
 }
 
 void eui_append(uint64_t parent, uint64_t child) { eui_insert(parent, child, -1); }
@@ -3184,6 +3207,7 @@ void eui_node_free(uint64_t id) {
   stopMotion(id);
   if (media && isPlayer(*n)) media->free(*n);
   semantics.remove(id);
+  if (view) view->freed(id);
   n->widget->setProperty("eui", QVariant());
   n->widget->hide();
   n->widget->deleteLater();
@@ -3203,6 +3227,7 @@ void eui_set_f64(uint64_t id, int32_t prop, double v) {
         place(i);
         k->widget->update();
       }
+    if (view) view->all();
     return;
   }
   Node *n = node(id);
@@ -3299,16 +3324,19 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
   QString text = str(s);
   if (prop == EUI_TITLE) {
     window->setWindowTitle(text);
+    if (view) surface->title(text);
     return;
   }
   if (id == 0 && prop == EUI_DIRECTION) {   // the window's reading direction, which words and fields follow
     QGuiApplication::setLayoutDirection(text == "rtl" ? Qt::RightToLeft : Qt::LeftToRight);
     for (size_t i = 1; i <= nodes.size(); i++) if (node(i)) restyle(i);
+    if (view) view->all();
     return;
   }
   if (prop == EUI_ICON) {
-    if (QImage *img = images.object(text)) window->setWindowIcon(QIcon(QPixmap::fromImage(*img)));
-    else window->setWindowIcon(QIcon(text));
+    QIcon icon = images.object(text) ? QIcon(QPixmap::fromImage(*images.object(text))) : QIcon(text);
+    window->setWindowIcon(icon);
+    if (view) surface->icon(icon);
     return;
   }
   Node *n = node(id);
@@ -3374,6 +3402,7 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
         auto *b = static_cast<EuiBox *>(n->widget);
         delete b->drawing;
         b->drawing = text.isEmpty() ? nullptr : new QSvgRenderer(text.toUtf8());
+        n->figures = text.toUtf8();
         b->update();
         relook(id);
       }
@@ -3485,8 +3514,8 @@ void eui_run_add(uint64_t id, const char *text, const char *family, int32_t weig
 double eui_get_f64(uint64_t id, int32_t prop) {
   asked();
   if (id == 0) {
-    QScreen *s = window->screen();
-    if (prop == EUI_SCALE) return window->devicePixelRatioF();
+    QScreen *s = surface->screen();
+    if (prop == EUI_SCALE) return surface->ratio();
     if (prop == EUI_LIVE) return double(live);
     if (prop == EUI_REFRESH) return s ? s->refreshRate() : 60.0;
     if (prop == EUI_WIDTH) return s ? s->availableGeometry().width() : 0;
@@ -3523,7 +3552,7 @@ int32_t eui_get_i32(uint64_t id, int32_t prop) {
     selectionOf(f, s, e, c);
     return e > s ? 1 : 0;
   }
-  if (id == 0) return prop == EUI_FOCUSED && window->isActiveWindow() ? 1 : 0;
+  if (id == 0) return prop == EUI_FOCUSED && surface->active() ? 1 : 0;
   Node *n = node(id);
   if (!n) return 0;
   int s, e, c;
@@ -3555,12 +3584,12 @@ char *eui_get_str(uint64_t id, int32_t prop) {
     if (!lit.isEmpty()) outline(root, s);
   }
   else if (id == 0 && prop == EUI_INFO)
-    s = QString("Qt %1 Widgets, platform %2, dpr %3, screen %4 at %5 Hz, style %6")
+    s = QString("Qt %1 %7, platform %2, dpr %3, screen %4 at %5 Hz, style %6")
             .arg(qVersion(), QGuiApplication::platformName())
-            .arg(window->devicePixelRatioF())
-            .arg(window->screen()->name())
-            .arg(window->screen()->refreshRate())
-            .arg(QApplication::style()->name());
+            .arg(surface->ratio())
+            .arg(surface->screen() ? surface->screen()->name() : QString())
+            .arg(surface->screen() ? surface->screen()->refreshRate() : 0.0)
+            .arg(QApplication::style()->name(), surface->describe());
   else if (Node *n = node(id)) {
     if (n->kind == EUI_TEXT) s = n->text;
     else if (auto *e = qobject_cast<QLineEdit *>(n->widget)) s = n->kind == EUI_SECRET && prop == EUI_SELECTED ? QString() : prop == EUI_SELECTED ? e->selectedText() : e->text();
@@ -3720,6 +3749,19 @@ void eui_announce(const char *words, int32_t assertive) {
 int32_t eui_screenshot(const char *path) {
   Node *r = node(root);
   if (!r) return 1;
+  if (view) {   // the quick renderer's window drawn whole
+    QImage all = surface->grab();
+    return !all.isNull() && all.save(str(path), "PNG") ? 0 : 4;
+  }
+  grabbing = true;
+  QPixmap all = r->widget->grab();
+  grabbing = false;
+  return all.save(str(path), "PNG") ? 0 : 4;
+}
+
+int32_t eui_test_raster(const char *path) {
+  Node *r = node(root);
+  if (!r) return 1;
   grabbing = true;
   QPixmap all = r->widget->grab();
   grabbing = false;
@@ -3728,6 +3770,10 @@ int32_t eui_screenshot(const char *path) {
 
 int32_t eui_test_screen(const char *path) {
   if (!window || !window->screen()) return 1;
+  if (view) {   // the quick renderer's window as it was last put on the screen
+    QImage shown = surface->shown();
+    return !shown.isNull() && shown.save(str(path), "PNG") ? 0 : 4;
+  }
   QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);   // what is owed painted first
   QCoreApplication::sendPostedEvents(window, QEvent::UpdateRequest);
   // an embed's web view shown: what the screen shows is composed of the store and the views' own pictures (Qt puts
@@ -4338,7 +4384,8 @@ extern "C" {
 // first made: a window made again or hidden on the way (eui_test_window in everyui.h)
 uint64_t eui_test_window(int32_t *lost) {
   *lost = surfacesLost;
-  return window && window->windowHandle() && window->isVisible() ? uint64_t(window->winId()) : 0;
+  QWindow *w = surface ? surface->native() : nullptr;
+  return w && surface->visible() ? uint64_t(w->winId()) : 0;
 }
 
 // a press (1) or a release (3) of the primary button at the window's point `x`, `y`, handed to the window itself, as
@@ -4452,3 +4499,133 @@ double eui_image_cache(int32_t *entries, double budget) {
 }
 
 }  // extern "C"
+
+// ---- what the renderers ask of the layer (everyui_qt_view.h) and raster's surface -------------------------------------
+
+namespace eui {
+
+Surface *surface = nullptr;
+View *view = nullptr;
+
+double zoomNow() { return zoom; }
+double opacityNow(const Node &n) { return opacityOf(n); }
+double rotationNow(const Node &n) { return rotationOf(n); }
+QPointF scaleNow(const Node &n) { return scaleOf(n); }
+bool shownNow(const Node &n) { return shown(n); }
+bool leafNow(const Node &n) { return leafNode(n); }
+bool lendsOpacityNow(const Node &n) { return lendsOpacity(n); }
+bool reachesCornersNow(const Node &n) { return reachesCorners(n); }
+
+QImage pictureNow(const QString &name) {
+  if (QImage *held = images.object(name)) return *held;
+  return QImage(name);
+}
+
+QByteArray svgNow(const QString &name) { return svgOf(name); }
+void blurNow(QImage &img, int radius) { blurImage(img, radius); }
+
+void paintWordsNow(uint64_t id, QPainter &p) {
+  if (Node *n = node(id); n && n->kind == EUI_TEXT) static_cast<EuiText *>(n->widget)->paintWords(p, 1.0);
+}
+
+void frameDueNow() {
+  if (frameAsked) tick();
+}
+
+// as raster's window closes the frame its tick began as it paints, and says its first paint
+void frameShownNow() {
+  if (!painted && node(root)) {
+    painted = true;
+    QTimer::singleShot(0, [] { emitEvent(0, EUI_FIRST_PAINT, nowMs(), 0); });
+  }
+  if (pendingFrame) {
+    double end = nowMs();
+    Frame f = *pendingFrame;
+    f.paint = end - (f.start + f.update);
+    f.end = end;
+    if (recording) frames.push_back(f);
+    pendingFrame.reset();
+  }
+}
+
+void motionsNow() { motionsLater(); }
+
+bool closingNow() {
+  if (!leaving && emitEvent(0, EUI_CLOSE, 0, 0)) return false;
+  emitEvent(0, EUI_CLOSE, 1, 0);
+  return true;
+}
+
+bool keepsRunningNow() { return keepRunning; }
+
+namespace {
+
+// raster's window: the EuiWindow, its widgets drawn into its backing store
+class RasterSurface : public Surface {
+public:
+  QWindow *native() override {
+    window->winId();
+    return window->windowHandle();
+  }
+  void resize(int width, int height) override { window->resize(width, height); }
+  void show(int shown) override {
+    if (shown == 0) window->hide();
+    else if (shown == 1) window->show();
+    else if (shown == 2) {
+      window->showNormal();
+      window->raise();
+      window->activateWindow();
+    } else if (shown == 3) window->close();
+  }
+  void move(int x, int y) override { window->move(x, y); }
+  QRect frame() override { return window->frameGeometry(); }
+  QSize size() override { return window->size(); }
+  bool visible() override { return window->isVisible(); }
+  bool active() override { return window->isActiveWindow(); }
+  void title(const QString &t) override { window->setWindowTitle(t); }
+  void icon(const QIcon &i) override { window->setWindowIcon(i); }
+  double ratio() override { return window->devicePixelRatioF(); }
+  QScreen *screen() override { return window->screen(); }
+  void requestFrame() override {
+    if (QWindow *wh = window->windowHandle()) wh->requestUpdate();
+  }
+  QImage grab() override {
+    Node *r = node(root);
+    if (!r) return QImage();
+    grabbing = true;
+    QImage all = r->widget->grab().toImage();
+    grabbing = false;
+    return all;
+  }
+  QImage shown() override { return grab(); }
+  QString describe() override { return "Widgets (raster)"; }
+};
+
+}  // namespace
+
+Surface *rasterSurface() { return new RasterSurface; }
+
+// raster takes the window back from a renderer that cannot draw here: its own window shown as it is, the same tree
+void rasterNow() {
+  if (!view) return;
+  View *was = view;
+  view = nullptr;
+  Surface *other = surface;
+  surface = rasterSurface();
+  const bool shownBefore = other && other->visible();
+  const QSize size = other ? other->size() : window->size();
+  window->hide();
+  window->setAttribute(Qt::WA_DontShowOnScreen, false);
+  window->resize(size);
+  if (shownBefore || !startHidden) window->show();
+  if (window->windowHandle()) window->windowHandle()->installEventFilter(ticks);
+  painted = false;
+  // let go once the loop comes round: its window may be in the middle of telling it so
+  QTimer::singleShot(0, [was, other] {
+    delete was;
+    delete other;
+    if (window) window->update();   // (drawn whole, now nothing of the other keeps it from its store)
+  });
+}
+
+}  // namespace eui

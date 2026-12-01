@@ -2545,6 +2545,92 @@ path, built against the system's Qt from 6.4 up, is unchanged.
 - **The Quick renderer** has the bundled Qt's Quick, Qml and QmlModels (Qt WebEngine already needs them), and
   `everyuiQtQsb` gives the Qt's `qsb` for shaders compiled as the app builds. `qsb` is in the cache (Shader Tools is
   fetched with every bundle) and is never carried.
+## The Qt layer's two renderers: raster and Qt Quick (2026-12-01)
+
+Matt's decision of 2026-12-01: the Qt editions get a renderer that draws on the GPU through Qt Quick's scene graph, at
+full parity with the raster one (Qt Widgets), and it becomes the default in 0.1.80; raster stays as the fallback. Both
+sit behind the same ABI (everyui.h), chosen once as the layer starts, so neither the Scala nor an app changes, on Scala
+Native and on the JVM alike. 0.1.80 is made of streams: A the raster's idle fix, B a bundled current Qt, C the Quick
+foundation (this), D editing and input on Quick, E embeds as WebEngineView items, F accessibility on Quick, G several
+windows in one runtime on both renderers, H the parity sweep, after which quick is the default.
+
+- **The switch.** `EVERYUI_QT_RENDERER` is `raster` (the default until H) or `quick`, read once in `eui_init`; any other
+  value is raster, said once on stderr. Quick needs a GPU API (OpenGL, Vulkan; Mesa's llvmpipe will do): where its scene
+  graph comes up as Qt's software adaptation, which draws no custom material, or fails (`sceneGraphError`), the window is
+  the raster's, with the same tree, said once. `EUI_INFO` names the renderer and its graphics API.
+- **One model, two views.** `Node` (everyui_qt.h) is the model: what the program set, and what the layer derives from it
+  (its place in the window `ax`/`ay`, its own box `ownF`, its words measured, its motion's values now). Neither renderer
+  owns it. Each keeps a view of a node: raster a QWidget (`Node::widget`, as before), quick an item (`EuiItem`, a
+  QQuickItem) in the quick view's table, by the node's number.
+- **When quick draws.** Every change the program makes passes one place (`count(id)`), and the layer's own changes call
+  the same hook (`viewTouched(id)`: a motion's step, the selection lit, a picture's bytes come); the app's size, the
+  reading direction and a font loaded touch every node. The view keeps the nodes touched and brings their items up to
+  date in one pass, in its root item's polish, before the scene graph's next frame; `updatePaintNode` then reads the
+  model on the render thread while the GUI thread waits. Nothing is synced for a node in no window.
+- **What an item is.** An item per node, its parent the node's parent's item, stacked in the children's order; at the
+  node's place in its parent, `Z(x + moveX)` and `Z(y + moveY)`, in fractions of a pixel (no whole-pixel widget and
+  fraction inside it, no widget grown to hold what spills: an item draws its children past its bounds); its size its own
+  box (words measured as raster measures them); shown as raster shows it; turned and scaled about its box's middle; its
+  opacity. Its scene-graph nodes, in order:
+  - a box's fill (its colour, or its gradient's ramp, linear by the CSS angle or radial, as `brushOf` lays them), its
+    rounded corners and its border, in one SDF material (`EuiBoxMaterial`, anti-aliased by the distance's own slope at
+    any scale or turn); its figures (an SVG) drawn at the screen's pixels into a texture;
+  - its children's shadows (raster's blurred picture of the box, made once per size, as a texture) and focus rings (the
+    same SDF, a stroke alone), under every child, as raster's EuiBox paints them;
+  - a picture: scaled once to its box in the screen's pixels as raster scales it, cached by picture and size, drawn
+    through the texture material, which cuts it to its rounded corners by the same SDF and tints, darkens, multiplies and
+    fades it in the same pass;
+  - words: drawn by raster's own painting of them (EuiText's `paintWords`: the very glyphs, hinting and placing) into a
+    texture on the screen's pixel grid where the node stands, made again only when the node is touched (not for a
+    motion's step), its quad put on whole pixels of the screen (`snap`) however the boxes it is in move since. Painted
+    twice, on black and on white, and read back as colour and coverage: Qt's raster engine places and blends glyphs
+    otherwise on a picture seen through than on the window's opaque store (a line a fraction of a pixel down was drawn
+    on whole ones), and its blending is linear, so the two recover exactly what raster draws (0 pixels apart at 1,
+    1.25, 1.75 and 2). QSGTextNode was not used: from 6.7 only, it takes a size in whole pixels and draws glyphs scaled
+    in the scene graph blurred, where EveryUI lays words out eight or sixteen times larger and draws them at a fraction
+    of a pixel (`fineOf`). A glyph-atlas node (QRawFont's glyphs at the screen's size, shared across nodes) can replace
+    the picture behind the same item where its memory matters (a long transcript: a texture per paragraph).
+  - a field, a box of lines, a player: their widgets' own paint, until D and E make them items.
+- **Groups, clips and effects.** What raster draws through an EuiEffect, quick draws through the item's layer
+  (QQuickItemLayer, reached by its properties) and an effect item of the layer's own (a C++ `QQmlComponent` that makes an
+  `EuiEffectItem`; no QML engine is made): a box seen through that holds more than one thing (raster's group opacity),
+  a rounded box that clips something reaching past its corners (cut by the SDF, anti-aliased), and tint, darken,
+  multiply, fade and blur on what holds children, and a box that cuts something small turned at its exact edges
+  (raster's `cutsExactly`). A layer's texture starts on a whole pixel of the screen where its item stands, in whole
+  pixels, so it is drawn pixel for pixel; a layer's texture is taken as the frame is drawn, so its first frame is never
+  empty. A rectangular clip is the item's own (`setClip`). Rotation, scale and
+  opacity, motions' too, are the item's transform and opacity: nothing is drawn again for a step.
+- **Shaders** are GLSL 440 in qt/src/main/resources/everyui-qt-quick/, baked with `qsb` (Qt Shader Tools) into packs
+  for OpenGL and GLES, SPIR-V, HLSL and MSL, then into Qt resources by `rcc`, as the link compiles: EveryUIQtPlugin's
+  `everyuiQtShaders` on Scala Native, QtNatives for the JVM edition (in the floor's container, with its Qt 6.4 qsb). A
+  pack baked by a Qt is read by that Qt and later ones. The layer reads them at `:/everyui/quick/`.
+- **Raster's widgets, undisplayed, until D, E and F.** For now quick keeps raster's widget tree beside its items, its
+  top level never shown: it is what input is aimed at (the test hooks, and the window's events handed to it), what
+  editors type into, what QAccessible reads, what `eui_snapshot` draws, and the fallback. D, E and F move each to the
+  items; then quick makes no widget for a node and the tree is raster's alone.
+- **The window model, both renderers'.** A window is a `Surface` (everyui_qt_view.h): its top level (raster's
+  EuiWindow, a QWidget; quick's EuiQuickWindow, a QQuickWindow), its root node, its frame clock (a frame asked, the
+  first paint, the frame open), its size, place, title and icon, its screen's pixels, and a picture of it. The ABI's
+  window calls (`eui_window*`, the window's own properties, the frame clock, the hooks that read the screen) go through
+  it. Today there is one (`surface`), as there is one root.
+- **G on it.** The layer holds a list of surfaces: `eui_init` makes the first, and a new call makes another with its own
+  root. A node's window is the surface whose root it is under (`inWindow` already walks up to a root or a popup), so a
+  change touches that surface's view alone; each surface's frame clock and first paint are its own; the ABI names a
+  window by its root node (0 is the first, so every call today keeps its meaning). The globals that are a window's now
+  (`root`, `window`, `painted`, `frameAsked`, `pendingFrame`, `startHidden`, `leaving`) become the surface's. Raster and
+  quick share all of it; only a surface's top level and its view differ.
+- **Where D, E and F go.** Input arrives at the QQuickWindow and is aimed by the item under the pointer (items stand
+  where raster's widgets stand and turn as they turn, so `QQuickItem::childAt` through each transform finds what
+  `drawnAt` finds), then bubbles up the node chain as `Input` does now. Focus is the window's active focus item. A
+  WebEngineView is an item in the tree, drawn in the scene graph with the rest, so EveryUI's overlays over an embed are
+  items above it, with no native window between. Accessibility is an interface per item, over `Node` as EuiAccessible
+  is, the window's root item its first child.
+- **Checks.** `QtOnDisplay` takes the renderer, so every spec run as a program can run on both. The display specs run
+  with quick on an X display of their own (`qt/quickTest`, `qtJvm/quickTest`: Xvfb through Qt's xcb, GL by Mesa's
+  llvmpipe; Qt's offscreen platform has no GL, and the software adaptation draws no custom material) at 1 and 1.75.
+  `QtQuickParitySpec` draws the same tree both ways in one run, the quick window's pixels against raster's widgets
+  drawn, and holds them to a small tolerance for anti-aliasing, for boxes, corners, borders, gradients, pictures,
+  clips, transforms and words.
 
 ## Windows on the desktop: one process per window (2026-11-29)
 

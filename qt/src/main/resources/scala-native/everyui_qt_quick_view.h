@@ -1,0 +1,84 @@
+// The quick renderer (DESIGN.md: "The Qt layer's two renderers"): an item per node in its QQuickWindow, mirroring the
+// model. Told of every change that may change what a node draws (View), it keeps the nodes touched and brings their
+// items up to date in one pass, in its stage's polish, before the scene graph's next frame.
+#ifndef EVERYUI_QT_QUICK_VIEW_H
+#define EVERYUI_QT_QUICK_VIEW_H
+
+#include "everyui_qt_quick_effect.h"
+#include "everyui_qt_quick_item.h"
+#include "everyui_qt_quick_surface.h"
+#include "everyui_qt_quick_window.h"
+#include "everyui_qt_view.h"
+
+#include <QHash>
+#include <QSet>
+
+namespace eui {
+
+class QuickView : public View {
+public:
+  explicit QuickView(QWidget *model);
+  ~QuickView() override;
+  EuiQuickWindow *const quick;
+  QuickSurface *const surface;
+
+  void touched(uint64_t id) override;
+  void moved(uint64_t id) override;
+  void inserted(uint64_t id) override;
+  void freed(uint64_t id) override;
+  void rooted(uint64_t id) override;
+  void all() override;
+  bool seen(const Node &n) override;
+  // every node touched brought up to date now (the stage's polish, and before a picture of the window)
+  void sync();
+
+  // what keeps raster's widgets, beside the items, from being painted into their window's store: its update
+  // requests, which only a picture asked of them (QWidget::render) does without
+  class Unpainted : public QObject {
+  public:
+    bool eventFilter(QObject *, QEvent *e) override {
+      return e->type() == QEvent::UpdateRequest || e->type() == QEvent::UpdateLater;
+    }
+  } unpainted;
+
+  // the stage the root's item stands on: its polish is the view's sync
+  class Stage : public QQuickItem {
+  public:
+    explicit Stage(QuickView *view) : view(view) {}
+    QuickView *const view;
+
+  protected:
+    void updatePolish() override { view->sync(); }
+  };
+
+private:
+  Stage *stage;
+  EuiEffectComponent effect;
+  QHash<uint64_t, EuiItem *> items;
+  QSet<uint64_t> dirty, stacked, stepped, layers;   // (layers: the items drawn through their layers)
+  uint64_t root = 0;
+  bool everything = false;
+  quint64 pictures = 0;   // the pictures made for items, numbered
+
+  void ask();
+  bool attached(uint64_t id) const;
+  EuiItem *itemOf(uint64_t id);
+  // a node's item brought up to date: put in its parent's, placed, shown, turned, seen through, drawn; and with `deep`
+  // (just put in the window) everything under it
+  void syncNode(uint64_t id, bool deep, QSet<uint64_t> &done);
+  void place(Node &n, EuiItem &it);
+  void restack(uint64_t id);
+  void layer(Node &n, EuiItem &it);
+  void lookOf(Node &n, EuiItem &it);
+  void decorations(Node &n, EuiItem &it);
+  // a picture of the node's own widget painted (`words`: by raster's words' paint, at full opacity), on the screen's
+  // pixels where the node stands now
+  EuiItem::Picture painted(uint64_t id, Node &n, bool words);
+  EuiItem::Picture shadowOf(Node &child, EuiItem &it);
+  EuiEffectItem::Treatment treatment(uint64_t id);
+  void refreshEffect(EuiItem &it);
+};
+
+}  // namespace eui
+
+#endif

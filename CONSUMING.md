@@ -6871,8 +6871,9 @@ object Main {
 ```
 
 `sbt linux/nativeLink` writes the binary (`target/out/native0.5/scala-3.10.0/linux/linux`; `nativeConfig ~=
-(_.withBaseName("myapp"))` names it). The plugin sets what the link needs: pkg-config's flags for Qt 6 (Widgets
-and Svg; Multimedia with everyui-qt-media, WebEngine with everyui-qt-web) and libcurl, the C++ layer's options
+(_.withBaseName("myapp"))` names it). The plugin sets what the link needs: pkg-config's flags for Qt 6 (Widgets,
+Svg and Quick; Multimedia with everyui-qt-media, WebEngine with everyui-qt-web) and libcurl, the quick renderer's
+shaders baked by that Qt's own `qsb` and `rcc` (`everyuiQtShaders`, into a C++ file of Qt resources linked with the app), the C++ layer's options
 (`-std=c++20 -fPIC`) and `-lstdc++`. The backend's C++ comes in everyui-qt's jar and needs no moc (the desktop portal,
 GeoClue and the dock's progress are spoken over EveryUI's own D-Bus client), so the same jar builds against any Qt
 from 6.4 on. Before a link, `everyuiQtCheck` asks
@@ -6897,27 +6898,36 @@ over at once, unheard: as on a platform without them.
 | `everyuiQtWeb` | embeds: their library built against Qt WebEngine and embedded with the classpath's resources: true where everyui-qt-web, everyui-monaco-qt or everyui-terminal-qt is a dependency |
 | `everyuiQtEmbedded` | the resources embedded with `everyuiQtWeb`, as Scala Native's glob patterns (`Seq("**")`, all, by default); the embeds' library is always |
 | `everyuiQtWebLibrary` | the embeds' library, libeveryui_qt_web.so, built from everyui-qt-web's C++ as a link asks for the class path (rebuilt only when it or Qt changes) |
-| `everyuiQtCheck` | that pkg-config finds every package the link needs, run before each link; it names those it does not |
+| `everyuiQtCheck` | that pkg-config finds every package the link needs, and Qt's `qsb` and `rcc` (Qt6Core's `bindir` and `libexecdir`), run before each link; it names those it does not |
+| `everyuiQtShaders` | the quick renderer's shaders (everyui-qt's `everyui-qt-quick/`), baked by `qsb` for OpenGL, GLES, SPIR-V, HLSL and MSL and packed by `rcc`, as a link asks for the class path (again only when they or Qt change) |
 | `everyuiQtPkgConfig` | how pkg-config is run for the flags, the check and the embeds' library (`Seq("pkg-config")` by default). Where `nativeConfig`'s clang++ runs in a container of another distribution (an older Qt to build against), run the same container's: `everyuiQtPkgConfig := Seq("docker", "exec", "qt-build", "pkg-config")`, so its include paths reach its compiler |
 | `QtPackages` | the packages by their pkg-config names, and their flags (`QtPackages.flags("--libs", web, media)`), for a build's own tasks |
 
 The machine that builds needs clang (Scala Native's), pkg-config, and the development packages:
 
-| | Qt 6 base (Widgets) | Svg | Multimedia (with everyui-qt-media) | WebEngine (with everyui-qt-web) | libcurl |
-|---|---|---|---|---|---|
-| Arch | `qt6-base` | `qt6-svg` | `qt6-multimedia` | `qt6-webengine` | `curl` |
-| Debian, Ubuntu | `qt6-base-dev` | `qt6-svg-dev` | `qt6-multimedia-dev` | `qt6-webengine-dev` | `libcurl4-openssl-dev` |
-| Fedora | `qt6-qtbase-devel` | `qt6-qtsvg-devel` | `qt6-qtmultimedia-devel` | `qt6-qtwebengine-devel` | `libcurl-devel` |
+| | Qt 6 base (Widgets, and `rcc`) | Svg | Quick | `qsb` (Shader Tools) | Multimedia (with everyui-qt-media) | WebEngine (with everyui-qt-web) | libcurl |
+|---|---|---|---|---|---|---|---|
+| Arch | `qt6-base` | `qt6-svg` | `qt6-declarative` | `qt6-shadertools` | `qt6-multimedia` | `qt6-webengine` | `curl` |
+| Debian, Ubuntu | `qt6-base-dev`, `qt6-base-dev-tools` | `qt6-svg-dev` | `qt6-declarative-dev` | `qt6-shader-baker` | `qt6-multimedia-dev` | `qt6-webengine-dev` | `libcurl4-openssl-dev` |
+| Fedora | `qt6-qtbase-devel` | `qt6-qtsvg-devel` | `qt6-qtdeclarative-devel` | `qt6-qtshadertools-devel` | `qt6-qtmultimedia-devel` | `qt6-qtwebengine-devel` | `libcurl-devel` |
 
 **Shipping.** The binary is the whole app: no JVM, the Scala of the app, EveryUI and its libraries compiled in, with
 Qt and libcurl linked dynamically from the system. A user's machine needs their runtime libraries (Arch the same
-packages; Debian and Ubuntu `libqt6widgets6`, `libqt6svg6` and `libcurl4`, with `libqt6multimedia6` for players and
-`libqt6webenginewidgets6` for embeds; Fedora `qt6-qtbase`, `qt6-qtsvg` and `libcurl`, with `qt6-qtmultimedia` and
+packages; Debian and Ubuntu `libqt6widgets6`, `libqt6svg6`, `libqt6quick6` and `libcurl4`, with `libqt6multimedia6` for
+players and `libqt6webenginewidgets6` for embeds; Fedora `qt6-qtbase`, `qt6-qtsvg`, `qt6-qtdeclarative` and `libcurl`, with `qt6-qtmultimedia` and
 `qt6-qtwebengine`), which a distribution's package names as its dependencies, and the app's `assets/` (its fonts and
 pictures) beside it. Qt is used under the LGPL (v3): linked dynamically, the person can put another build of Qt
 under the app, as the LGPL asks, and the app's own code stays the app's. An AppImage or a Flatpak that carries Qt's
 shared libraries with the app keeps them as separate `.so` files (never linked statically) and carries Qt's licence
 and where its source is.
+
+**Two renderers.** The layer draws with Qt Widgets' raster painting, or with Qt Quick's scene graph on the GPU, chosen
+as it starts by `EVERYUI_QT_RENDERER`: `raster` (the default for now) or `quick` (DESIGN.md: "The Qt layer's two
+renderers"). The app's code is the same under both. Quick needs a GPU API (OpenGL or Vulkan; Mesa's software llvmpipe
+will do): where Qt Quick comes up as its software adaptation, or cannot start, the window is raster's, said once on
+stderr, and `Platform.info` names the renderer drawing. The quick renderer is still being brought to raster's
+parity: under it today, typing, the pointer and the keyboard reach the app through the test hooks only (stream D), an
+embed's web view and a player are pictures of their widgets (E), and a screen reader reads raster's tree (F).
 
 **Older Qt.** On Qt before 6.11 a switch is a check box to a screen reader (the same checked state); before 6.8 an
 announcement is an alert shown afresh, polite or not, and timers keep whole milliseconds; before 6.6 the embeds'

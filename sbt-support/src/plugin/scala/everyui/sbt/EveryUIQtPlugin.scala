@@ -16,13 +16,14 @@ import scala.scalanative.sbtplugin.ScalaNativePlugin.autoImport.*
   *     .settings(libraryDependencies += "com.outr" %% "everyui-qt" % everyuiVersion.value)
   * }}}
   *
-  * A link first checks pkg-config has each package (`everyuiQtCheck`, which names those it has not). It links Qt's
-  * Widgets and Svg; with everyui-qt-media among the dependencies (`everyuiQtMedia`), for players and voice audio, Qt
-  * Multimedia too. With everyui-qt-web (`everyuiQtWeb`), for embeds, it builds the web guests' library against Qt
+  * A link first checks pkg-config has each package (`everyuiQtCheck`, which names those it has not), and that Qt's qsb
+  * and rcc are there, which bake the quick renderer's shaders into the binary (`everyuiQtShaders`). It links Qt's
+  * Widgets, Svg and Quick; with everyui-qt-media among the dependencies (`everyuiQtMedia`), for players and voice audio,
+  * Qt Multimedia too. With everyui-qt-web (`everyuiQtWeb`), for embeds, it builds the web guests' library against Qt
   * WebEngine (`everyuiQtWebLibrary`) and embeds it in the binary with the classpath's resources (the guests' pages and
   * scripts: `everyuiQtEmbedded`), which the program opens as its first guest is made: the binary itself links no Qt
   * WebEngine. everyui-monaco-qt and everyui-terminal-qt bring everyui-qt-web with them and count as it. An app with
-  * neither (a tray, a form) links no more than Widgets, Gui, Core and Svg, and libcurl.
+  * neither (a tray, a form) links no more than Widgets, Gui, Core, Svg and Quick, and libcurl.
   *
   * Or the app carries its Qt (`everyuiQtBundle`, QtBundle): with `everyuiQtBundled := true` the link is against the Qt
   * Project's official binaries of the current release (`everyuiQtVersion`, fetched once into `everyuiQtCache`) rather
@@ -38,6 +39,7 @@ object EveryUIQtPlugin extends AutoPlugin {
     val everyuiQtEmbedded = settingKey[Seq[String]]("With everyuiQtWeb, the classpath's resources embedded in the binary for the embeds' pages, as Scala Native's glob patterns over a resource's path: all of them (\"**\") by default, Monaco's and xterm.js's files among them")
     val everyuiQtMedia = settingKey[Boolean]("Link Qt Multimedia, for players and voice audio (everyui-qt-media): true where everyui-qt-media is among libraryDependencies, by default")
     @transient val everyuiQtWebLibrary = taskKey[Seq[File]]("With everyuiQtWeb, the web guests' library (libeveryui_qt_web.so) built against the machine's Qt WebEngine from everyui-qt-web's C++, in a class path directory of its own that a link embeds: none without")
+    @transient val everyuiQtShaders = taskKey[Seq[File]]("everyui-qt's quick renderer's shaders baked by Qt's qsb and packed by its rcc into a C++ file of Qt resources, in a class path directory a link compiles (QtShaders): none where the class path carries none")
     @transient val everyuiQtGcProbe = taskKey[Seq[File]]("everyui-qt's look at the collector (what its last collection left in use, DebugHeap.afterGc) as a native library of its own, compiled against the headers and with the defines of the nativelib the app links, in a class path directory a link reads (QtGcProbe): none where the class path has no everyui-qt")
     val everyuiQtPkgConfig = settingKey[Seq[String]]("How pkg-config is run for Qt's and libcurl's flags and the check before a link: Seq(\"pkg-config\") by default; where nativeConfig's clang++ is not the machine's own (a container's), the same container's, e.g. Seq(\"docker\", \"exec\", \"build\", \"pkg-config\")")
     @transient val everyuiQtCheck = taskKey[Unit]("Check that pkg-config finds Qt 6 (Widgets and Svg, Multimedia with everyuiQtMedia, WebEngine with everyuiQtWeb) and libcurl, naming each it does not: run before every link")
@@ -91,6 +93,12 @@ object EveryUIQtPlugin extends AutoPlugin {
     Def.uncached(everyuiQtWebLibrary.value.map(d => Attributed.blank(conv.toVirtualFile(d.toPath): xsbti.HashedVirtualFileRef)))
   }
 
+  /** everyuiQtShaders as class path entries. */
+  private val shaders = Def.task {
+    val conv = fileConverter.value
+    Def.uncached(everyuiQtShaders.value.map(d => Attributed.blank(conv.toVirtualFile(d.toPath): xsbti.HashedVirtualFileRef)))
+  }
+
   /** everyuiQtGcProbe as class path entries. */
   private val gcProbe = Def.task {
     val conv = fileConverter.value
@@ -140,6 +148,12 @@ object EveryUIQtPlugin extends AutoPlugin {
       val absent = QtPackages.missing(web, media, n => QtPackages.exists(n, if (n == QtPackages.curl) pkgConfig else qt))
       // the problem alone, without a stack trace under it
       if (absent.nonEmpty) throw new sbt.internal.util.MessageOnlyException(QtPackages.problem(web, media, absent))
+      // and the tools that bake the quick renderer's shaders, of the same Qt
+      val (container, query) = QtShaders.within(qt)
+      QtShaders.tools(c => QtNatives.local(container ++ c), query).left.foreach { m =>
+        throw new sbt.internal.util.MessageOnlyException("The Qt backend's quick renderer bakes its shaders as it links, " +
+          "with the tools of the Qt that pkg-config finds, and finds no " + m)
+      }
     },
     // a link (the app's, a spec's) says a missing library by name before a compiler error would; compiling and
     // publishing need none of them
@@ -160,6 +174,14 @@ object EveryUIQtPlugin extends AutoPlugin {
           everyuiQtSdk.value.map(QtSdk.pkgConfig).getOrElse(everyuiQtPkgConfig.value)).toSeq
       }
     },
+    // the quick renderer's shaders, baked for the Qt this links against
+    everyuiQtShaders := Def.uncached {
+      val conv = fileConverter.value
+      val classpath = ((Compile / exportedProducts).value ++ (Compile / dependencyClasspath).value)
+        .map(e => conv.toPath(e.data).toFile)
+      QtShaders.build(classpath, target.value / "everyui-qt-shaders",
+        everyuiQtSdk.value.map(QtSdk.pkgConfig).getOrElse(everyuiQtPkgConfig.value), streams.value.log.info(_)).toSeq
+    },
     // the look at the collector, compiled against the nativelib on the same class path
     everyuiQtGcProbe := Def.uncached {
       val conv = fileConverter.value
@@ -167,8 +189,8 @@ object EveryUIQtPlugin extends AutoPlugin {
         .map(e => conv.toPath(e.data).toFile)
       QtGcProbe.build(classpath, target.value / "everyui-qt-gc").toSeq
     },
-    Compile / fullClasspath := Def.uncached((Compile / fullClasspath).value ++ webLibrary.value ++ gcProbe.value),
-    Test / fullClasspath := Def.uncached((Test / fullClasspath).value ++ webLibrary.value ++ gcProbe.value),
+    Compile / fullClasspath := Def.uncached((Compile / fullClasspath).value ++ webLibrary.value ++ gcProbe.value ++ shaders.value),
+    Test / fullClasspath := Def.uncached((Test / fullClasspath).value ++ webLibrary.value ++ gcProbe.value ++ shaders.value),
     // not cached: its flags are what pkg-config says of the Qt it is built against now (the system's, or the bundled
     // one, which this fetches where nothing has yet), which no input of the task's says
     nativeConfig := Def.uncached(collector(config(nativeConfig.value, everyuiQtWeb.value, everyuiQtMedia.value,

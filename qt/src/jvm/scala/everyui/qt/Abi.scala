@@ -191,6 +191,7 @@ object Abi {
 
   def eui_screenshot(path: String): Int = Frame(f => Lib.eui_screenshot(f.str(path)))
   def eui_test_screen(path: String): Int = Frame(f => Lib.eui_test_screen(f.str(path)))
+  def eui_test_raster(path: String): Int = Frame(f => Lib.eui_test_raster(f.str(path)))
   def eui_test_font_weight(family: String, weight: Int, italic: Int): Int =
     Frame(f => Lib.eui_test_font_weight(f.str(family), weight, italic))
   def eui_test_css_weight(weights: String, weight: Int): Int = Frame(f => Lib.eui_test_css_weight(f.str(weights), weight))

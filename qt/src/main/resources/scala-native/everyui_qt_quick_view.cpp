@@ -1,0 +1,494 @@
+// The quick renderer: everyui_qt_quick_view.h.
+#include "everyui_qt_quick_view.h"
+
+#include <QApplication>
+#include <QPainter>
+#include <QSvgRenderer>
+#include <cmath>
+
+namespace eui {
+
+namespace {
+
+bool isEditor(int kind) { return kind == EUI_FIELD || kind == EUI_SECRET || kind == EUI_AREA; }
+
+}  // namespace
+
+QuickView::QuickView(QWidget *model)
+    : quick(new EuiQuickWindow(model)), surface(new QuickSurface(quick, [this] { sync(); })), stage(new Stage(this)) {
+  quick->setColor(Qt::white);   // under whatever the app draws, as raster's window and JavaFX's scene are
+  quick->resize(model->size());
+  quick->setTitle(model->windowTitle());
+  stage->setParentItem(quick->contentItem());
+  EuiEffectItem::treatment = [this](uint64_t id) { return treatment(id); };
+  // a frame on the screen: the frame its tick began closed, and the window's first paint said
+  QObject::connect(quick, &QQuickWindow::frameSwapped, qApp, [] { frameShownNow(); }, Qt::QueuedConnection);
+  // a scene graph that cannot draw here (no GPU API, or Qt's software adaptation, which draws no custom material): the
+  // window is raster's
+  QObject::connect(quick, &QQuickWindow::sceneGraphError, qApp, [](QQuickWindow::SceneGraphError, const QString &m) {
+    qWarning("EveryUI: Qt Quick cannot draw here (%s): raster draws", qPrintable(m));
+    rasterNow();
+  }, Qt::QueuedConnection);
+  QObject::connect(quick, &QQuickWindow::sceneGraphInitialized, qApp, [this] {
+    QSGRendererInterface *r = quick->rendererInterface();
+    if (view == this && r && r->graphicsApi() == QSGRendererInterface::Software) {
+      qWarning("EveryUI: Qt Quick came up as its software adaptation: raster draws");
+      rasterNow();
+    }
+  }, Qt::QueuedConnection);
+}
+
+QuickView::~QuickView() {
+  EuiEffectItem::treatment = nullptr;
+  for (EuiItem *it : items) it->setParentItem(nullptr);
+  qDeleteAll(items);
+  items.clear();
+  delete stage;
+  delete quick;
+}
+
+void QuickView::ask() { stage->polish(); }
+
+void QuickView::touched(uint64_t id) {
+  if (id == 0) id = root;   // the window's own: its size
+  if (!id) return;
+  dirty.insert(id);
+  ask();
+}
+
+void QuickView::moved(uint64_t id) {
+  stepped.insert(id);
+  ask();
+}
+
+void QuickView::inserted(uint64_t id) {
+  stacked.insert(id);
+  touched(id);
+}
+
+void QuickView::freed(uint64_t id) {
+  dirty.remove(id);
+  stepped.remove(id);
+  layers.remove(id);
+  stacked.remove(id);
+  if (id == root) root = 0;
+  if (EuiItem *it = items.take(id)) delete it;   // (its children's items let go of it: each is let go on its own)
+}
+
+void QuickView::rooted(uint64_t id) {
+  if (EuiItem *was = items.value(root); was && root != id) was->setParentItem(nullptr);
+  root = id;
+  touched(id);
+}
+
+void QuickView::all() {
+  everything = true;
+  ask();
+}
+
+bool QuickView::attached(uint64_t id) const {
+  for (Node *n = node(id); n; n = node(n->parent))
+    if (root && n == node(root)) return true;
+  return false;
+}
+
+EuiItem *QuickView::itemOf(uint64_t id) {
+  EuiItem *&it = items[id];
+  if (!it) it = new EuiItem(id);
+  return it;
+}
+
+void QuickView::sync() {
+  if (everything) {
+    for (auto i = items.cbegin(); i != items.cend(); ++i) dirty.insert(i.key());
+    if (root) dirty.insert(root);
+    everything = false;
+  }
+  if (dirty.isEmpty() && stacked.isEmpty() && stepped.isEmpty()) return;
+  QSet<uint64_t> done;
+  const QSet<uint64_t> now = dirty;
+  dirty.clear();
+  for (uint64_t id : now) syncNode(id, false, done);
+  // a motion's steps: placed, turned and faded again, drawn the same
+  for (uint64_t id : stepped)
+    if (Node *n = node(id); n && !done.contains(id) && attached(id))
+      if (EuiItem *it = items.value(id); it && it->parentItem()) {
+        place(*n, *it);
+        if (it->layered) layer(*n, *it);
+        if (n->shadow.on || n->ring.isValid()) done.insert(id);   // (its parent draws its shadow and ring where it is now)
+      }
+  stepped.clear();
+  // every layer kept on the screen's pixels where its item stands now
+  for (uint64_t id : QSet<uint64_t>(layers))
+    if (EuiItem *it = items.value(id); it && !done.contains(id))
+      if (Node *n = node(id); n && it->parentItem()) layer(*n, *it);
+  for (uint64_t id : QSet<uint64_t>(stacked)) restack(id);
+  stacked.clear();
+  // the shadows and focus rings each box draws round its children, once they are all where they are now
+  QSet<uint64_t> decorating;
+  for (uint64_t id : done)
+    if (Node *n = node(id); n && id != root)
+      if (EuiItem *it = items.value(id); it && (it->decorated || n->shadow.on || n->ring.isValid())) {
+        it->decorated = n->shadow.on || n->ring.isValid();
+        decorating.insert(n->parent);
+      }
+  for (uint64_t id : decorating)
+    if (Node *n = node(id); n && attached(id))
+      if (EuiItem *it = items.value(id)) {
+        decorations(*n, *it);
+        it->update();
+      }
+}
+
+void QuickView::syncNode(uint64_t id, bool deep, QSet<uint64_t> &done) {
+  if (done.contains(id)) return;
+  done.insert(id);
+  Node *n = node(id);
+  if (!n) return;
+  if (!attached(id)) {   // out of the window: its item put aside, brought up to date as it comes back
+    if (EuiItem *it = items.value(id); it && it->parentItem()) it->setParentItem(nullptr);
+    return;
+  }
+  QQuickItem *under = stage;
+  if (id != root) {
+    EuiItem *p = items.value(n->parent);
+    if (!p || !p->parentItem()) syncNode(n->parent, false, done);
+    under = items.value(n->parent);
+    if (!under) return;
+  }
+  EuiItem *it = itemOf(id);
+  const bool fresh = it->parentItem() != under;
+  if (fresh) {
+    it->setParentItem(under);
+    stacked.insert(id);
+  }
+  place(*n, *it);
+  lookOf(*n, *it);
+  layer(*n, *it);
+  it->update();
+  if (fresh || deep)   // just put in the window: all it holds, as it is now
+    for (uint64_t c : n->children) syncNode(c, true, done);
+}
+
+// put among its parent's items where it is among the node's children: before the first after it that has an item
+void QuickView::restack(uint64_t id) {
+  Node *n = node(id);
+  EuiItem *it = items.value(id);
+  Node *p = n ? node(n->parent) : nullptr;
+  if (!p || !it || !it->parentItem() || id == root) return;
+  const auto &k = p->children;
+  auto at = std::find(k.begin(), k.end(), id);
+  if (at == k.end()) return;
+  for (auto next = at + 1; next != k.end(); ++next)
+    if (EuiItem *after = items.value(*next); after && after->parentItem() == it->parentItem()) {
+      it->stackBefore(after);
+      return;
+    }
+  for (auto before = at; before != k.begin();)
+    if (EuiItem *prior = items.value(*--before); prior && prior->parentItem() == it->parentItem()) {
+      it->stackAfter(prior);
+      return;
+    }
+}
+
+// where the node stands in its parent, at fractions of a pixel; shown, seen through, turned and scaled about its own
+// box's middle, clipping, as raster draws it
+void QuickView::place(Node &n, EuiItem &it) {
+  const double z = zoomNow();
+  if (&n == node(root)) {
+    it.setPosition(QPointF(0, 0));
+    it.setSize(QSizeF(quick->width(), quick->height()));
+  } else {
+    it.setPosition(QPointF(z * (n.x + n.moveX), z * (n.y + n.moveY)));
+    it.setSize(n.ownF.size());
+  }
+  it.setVisible(shownNow(n));
+  it.setOpacity(opacityNow(n));
+  it.turn->set(QPointF(it.width() / 2, it.height() / 2), rotationNow(n), scaleNow(n));
+  it.setClip(n.clip && &n != node(root) && !(it.layered && it.layerCut >= 0));   // (a layer that cuts clips it)
+}
+
+// drawn apart, through its layer and an effect, where raster draws it through an EuiEffect and the scene graph cannot
+// draw it straight: seen through as a whole (a box that holds more than one thing), cut to its rounded corners where
+// what it holds reaches past them, tinted, darkened, multiplied or faded where it is not words or a picture (which
+// their own pass treats)
+void QuickView::layer(Node &n, EuiItem &it) {
+  const double o = opacityNow(n);
+  const bool group = o > 0 && o < 1 && !leafNow(n) && !lendsOpacityNow(n);
+  // (raster's wantsEffect: a box that cuts something small turned at its exact edges, a fraction of a pixel in, or at
+  // its rounded corners where what it holds reaches past them; a scissor cuts at whole pixels, with no smoothed edge)
+  const bool cut = n.clip && !n.children.empty() && (n.cutsExactly || (n.radius > 0 && reachesCornersNow(n)));
+  const bool picture = n.kind == EUI_TEXT || n.kind == EUI_IMAGE;
+  const bool treats = !picture && (n.tint.isValid() || n.multiply.isValid() || n.darken > 0 || n.fadeAcross);
+  const bool wanted = group || cut || treats;
+  QObject *layer = qvariant_cast<QObject *>(it.property("layer"));
+  if (!layer) return;
+  if (wanted) {
+    // what it holds spilling past it, where it does not clip, as raster's widget grows to hold it
+    const QRectF wanted = n.clip || n.kind != EUI_BOX ? QRectF(QPointF(0, 0), n.ownF.size())
+                                                      : QRectF(-n.ownF.topLeft(), QSizeF(n.widget->size()));
+    // from a whole pixel of the screen where it stands now, in whole pixels, so the layer's picture is drawn pixel for
+    // pixel rather than resampled a fraction of one along (re-aligned each sync: an item it is in may have moved)
+    const double dpr = quick->devicePixelRatio();
+    // (where it or what it is in turns or scales, its pixels are where the turn puts them: none to align to)
+    bool square = true;
+    for (const Node *a = &n; a && square; a = node(a->parent))
+      square = rotationNow(*a) == 0 && scaleNow(*a) == QPointF(1, 1);
+    const QPointF at = (QPointF(n.ax, n.ay) + wanted.topLeft()) * dpr;
+    const QPointF back = square ? QPointF(at.x() - std::floor(at.x() + 1e-6), at.y() - std::floor(at.y() + 1e-6)) : QPointF();
+    const QSize texels(std::max(1, int(std::ceil(wanted.width() * dpr + back.x() - 1e-6))),
+                       std::max(1, int(std::ceil(wanted.height() * dpr + back.y() - 1e-6))));
+    const QRectF rect(wanted.topLeft() - back / dpr, QSizeF(texels) / dpr);
+    it.layerCut = cut ? zoomNow() * n.radius : -1;
+    it.setClip(n.clip && !cut);   // (the layer's own box and its cut clip it)
+    it.layerTreats = treats;
+    if (rect != it.layerRect || !it.layered) {
+      it.layerRect = rect;
+      layer->setProperty("sourceRect", rect);
+      layer->setProperty("textureSize", texels);
+    }
+  }
+  if (wanted != it.layered) {
+    if (wanted) {
+      layer->setProperty("effect", QVariant::fromValue<QQmlComponent *>(&effect));
+      layer->setProperty("smooth", true);
+    }
+    layer->setProperty("enabled", wanted);
+    it.layered = wanted;
+    if (wanted) layers.insert(it.id);
+    else layers.remove(it.id);
+  }
+  if (wanted) refreshEffect(it);
+}
+
+// the effect of an item's layer drawn again: its treatment changed
+void QuickView::refreshEffect(EuiItem &it) {
+  if (!it.parentItem()) return;
+  for (QQuickItem *c : it.parentItem()->childItems()) {
+    if (c == &it) continue;
+    auto *source = qvariant_cast<QQuickItem *>(c->property("source"));
+    if (source && qvariant_cast<QQuickItem *>(source->property("sourceItem")) == &it) c->update();
+  }
+}
+
+EuiEffectItem::Treatment QuickView::treatment(uint64_t id) {
+  EuiEffectItem::Treatment t;
+  Node *n = node(id);
+  EuiItem *it = items.value(id);
+  if (!n || !it) return t;
+  t.own = QRectF(-it->layerRect.topLeft(), n->ownF.size());
+  t.cut = it->layerCut;
+  if (it->layerTreats) {
+    t.tint = n->tint;
+    t.multiply = n->multiply;
+    t.darken = n->darken;
+    t.fadeAcross = n->fadeAcross;
+    t.fadeStart = zoomNow() * n->fadeStart;
+    t.fadeEnd = zoomNow() * n->fadeEnd;
+  }
+  return t;
+}
+
+// what the node draws itself, as raster's widget for it paints
+void QuickView::lookOf(Node &n, EuiItem &it) {
+  EuiItem::Look &l = it.look;
+  const double z = zoomNow();
+  const bool isRoot = &n == node(root);
+  l.own = isRoot ? QRectF(0, 0, quick->width(), quick->height()) : QRectF(QPointF(0, 0), n.ownF.size());
+  const bool box = n.kind == EUI_BOX || ((n.kind == EUI_VIDEO || n.kind == EUI_AUDIO) && !media);
+  l.box = box;
+  if (box) {
+    l.fill = n.background;
+    l.paint = n.gradient;
+    l.radius = z * n.radius;
+    l.borderWidth = z * n.borderWidth;
+    l.border = n.borderColor;
+    // its figures: the SVG in the program's units over its widget, drawn into its own box, as EuiBox draws them
+    if (n.figures.isEmpty()) l.figures = EuiItem::Picture();
+    else {
+      const double dpr = quick->devicePixelRatio();
+      const QString from = QString::fromLatin1(n.figures.toBase64()) + QString(" %1 %2 %3 %4").arg(l.own.width())
+                               .arg(l.own.height()).arg(dpr).arg(z);
+      if (from != it.contentMadeFrom || l.figures.image.isNull()) {
+        QSize size(int(std::ceil(l.own.width() * dpr)), int(std::ceil(l.own.height() * dpr)));
+        QImage img(size.expandedTo(QSize(1, 1)), QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.scale(dpr, dpr);
+        QSvgRenderer drawing(n.figures);
+        drawing.setViewBox(QRectF(0, 0, n.widget->width() / z, n.widget->height() / z));
+        drawing.render(&p, l.own);
+        p.end();
+        l.figures = {img, QRectF(QPointF(0, 0), QSizeF(size) / dpr), ++pictures};
+        it.contentMadeFrom = from;
+      }
+    }
+  }
+  l.content = EuiItem::Picture();
+  l.snapped = false;
+  l.cut = -1;
+  l.tint = l.multiply = QColor();
+  l.darken = l.fadeStart = l.fadeEnd = 0;
+  l.fadeAcross = 0;
+  if (n.kind == EUI_TEXT || n.kind == EUI_IMAGE) {   // treated in their own pass, as raster's effect treats them
+    l.tint = n.tint;
+    l.multiply = n.multiply;
+    l.darken = n.darken;
+    l.fadeAcross = n.fadeAcross;
+    l.fadeStart = z * n.fadeStart;
+    l.fadeEnd = z * n.fadeEnd;
+  }
+  if (n.kind == EUI_TEXT) {
+    l.content = painted(it.id, n, true);
+    l.snapped = true;
+  } else if (n.kind == EUI_IMAGE && (!n.pixmap.isNull() || !n.svg.isEmpty())) {
+    // scaled once to its box in the screen's pixels, an SVG drawn at that size, as EuiImage draws it; cut to its
+    // rounded corners
+    const double dpr = quick->devicePixelRatio();
+    const QSize want = (n.ownF.size() * dpr).toSize();
+    const QString from = QString("%1 %2 %3x%4").arg(n.pixmap.cacheKey()).arg(qHash(n.svg)).arg(want.width()).arg(want.height());
+    if (from != it.contentMadeFrom || it.made.image.isNull()) {
+      QImage img;
+      if (!want.isEmpty()) {
+        if (!n.svg.isEmpty()) {
+          img = QImage(want, QImage::Format_ARGB32_Premultiplied);
+          img.fill(Qt::transparent);
+          QPainter ip(&img);
+          QSvgRenderer(n.svg).render(&ip, QRectF(QPointF(0, 0), QSizeF(want)));
+        } else img = n.pixmap.toImage().scaled(want, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+      }
+      it.made = {img, QRectF(), ++pictures};
+      it.contentMadeFrom = from;
+    }
+    l.content = it.made;
+    l.content.at = QRectF(QPointF(0, 0), n.ownF.size());
+    l.cut = n.radius > 0 ? z * n.radius : -1;
+  } else if (isEditor(n.kind) || ((n.kind == EUI_VIDEO || n.kind == EUI_AUDIO) && media)) {
+    l.content = painted(it.id, n, false);   // their widgets' own paint, until D and E make them items
+    l.snapped = true;
+  }
+  decorations(n, it);
+}
+
+// the shadows and focus rings round its children, which raster's EuiBox paints under them all
+void QuickView::decorations(Node &n, EuiItem &it) {
+  EuiItem::Look &l = it.look;
+  l.shadows.clear();
+  l.rings.clear();
+  const double z = zoomNow();
+  for (uint64_t cid : n.children) {
+    Node *c = node(cid);
+    if (!c || !shownNow(*c)) continue;
+    const QRectF at(QPointF(z * (c->x + c->moveX), z * (c->y + c->moveY)), c->ownF.size());
+    if (c->shadow.on)
+      if (EuiItem *ci = items.value(cid)) l.shadows.push_back(shadowOf(*c, *ci));
+    if (c->ring.isValid()) {   // as wide and as far out as the app's focus look says, else 2 wide and 1.5 out
+      const double w = c->ringWidth < 0 ? 2.0 : c->ringWidth, o = c->ringOffset < 0 ? 1.5 : c->ringOffset;
+      const double r = z * (c->ringRadius > 0 ? c->ringRadius : c->radius) + o;
+      l.rings.push_back({at.adjusted(-o, -o, o, o), r, w, c->ring});
+    }
+  }
+}
+
+// a child's shadow: its rounded box filled and blurred, as raster's paintShadow makes it, once for its size and look
+EuiItem::Picture QuickView::shadowOf(Node &c, EuiItem &ci) {
+  const Shadow &s = c.shadow;
+  const double z = zoomNow(), dpr = quick->devicePixelRatio();
+  const int pad = int(std::ceil(z * s.blur * 2));
+  const QSizeF own = c.ownF.size();
+  const QSize want(int(own.width()) + 2 * pad, int(own.height()) + 2 * pad);
+  const QString from = QString("%1x%2 %3 %4 %5 %6 %7").arg(want.width()).arg(want.height()).arg(dpr).arg(s.color.rgba())
+                           .arg(c.radius).arg(s.blur).arg(z);
+  if (from != ci.shadowMadeFrom || ci.shadow.image.isNull()) {
+    QImage img(want * dpr, QImage::Format_ARGB32_Premultiplied);
+    img.setDevicePixelRatio(dpr);
+    img.fill(Qt::transparent);
+    QPainter ip(&img);
+    ip.setRenderHint(QPainter::Antialiasing);
+    ip.setPen(Qt::NoPen);
+    ip.setBrush(s.color);
+    ip.drawRoundedRect(QRectF(pad, pad, own.width(), own.height()), z * c.radius, z * c.radius);
+    ip.end();
+    blurNow(img, int(std::round(z * s.blur / 2 * dpr)));
+    img.setDevicePixelRatio(1);
+    ci.shadow = {img, QRectF(), ++pictures};
+    ci.shadowMadeFrom = from;
+  }
+  EuiItem::Picture p = ci.shadow;
+  p.at = QRectF(z * (c.x + c.moveX) - pad + z * s.x, z * (c.y + c.moveY) - pad + z * s.y, want.width(), want.height());
+  return p;
+}
+
+// a node's widget painted into a picture on the screen's pixels as they fall where it stands now: the painter as the
+// window's would be at its widget's corner (scaled to the screen's pixels, the fraction of one its corner is past a
+// whole one), so what is painted is what raster paints, pixel for pixel
+EuiItem::Picture QuickView::painted(uint64_t id, Node &n, bool words) {
+  QWidget *w = n.widget;
+  const double dpr = quick->devicePixelRatio();
+  const QPointF corner(n.ax - n.ownF.left(), n.ay - n.ownF.top());   // its widget's, in the window
+  const QPointF device = corner * dpr;
+  const QPointF whole(std::floor(device.x() + 1e-6), std::floor(device.y() + 1e-6));
+  const QPointF f = device - whole;
+  const QSize size(int(std::ceil(w->width() * dpr + f.x())), int(std::ceil(w->height() * dpr + f.y())));
+  if (size.isEmpty()) return EuiItem::Picture();
+  // painted twice on an opaque ground, black and then white, as raster paints onto its window's opaque store: Qt's
+  // raster engine places and blends glyphs otherwise on a picture seen through (a line at a fraction of a pixel down
+  // drawn on whole ones), so what is painted is read back as colour and coverage from the two
+  auto paint = [&](const QColor &ground) {
+    QImage img(size, QImage::Format_RGB32);
+    img.fill(ground);
+    QPainter p(&img);
+    p.translate(f);
+    p.scale(dpr, dpr);
+    if (words) paintWordsNow(id, p);
+    else w->render(&p, QPoint(), QRegion(), QWidget::DrawChildren);
+    p.end();
+    return img;
+  };
+  const QImage onBlack = paint(Qt::black), onWhite = paint(Qt::white);
+  QImage img(size, QImage::Format_ARGB32_Premultiplied);
+  for (int y = 0; y < size.height(); y++) {
+    auto *b = reinterpret_cast<const QRgb *>(onBlack.constScanLine(y));
+    auto *k = reinterpret_cast<const QRgb *>(onWhite.constScanLine(y));
+    auto *out = reinterpret_cast<QRgb *>(img.scanLine(y));
+    for (int x = 0; x < size.width(); x++) {
+      // over black a colour C at coverage a is C·a; over white C·a + 1 − a: a is 1 less the difference
+      const int a = 255 - std::max({qRed(k[x]) - qRed(b[x]), qGreen(k[x]) - qGreen(b[x]), qBlue(k[x]) - qBlue(b[x]), 0});
+      out[x] = qRgba(std::min(qRed(b[x]), a), std::min(qGreen(b[x]), a), std::min(qBlue(b[x]), a), a);
+    }
+  }
+  return {img, QRectF(whole / dpr - QPointF(n.ax, n.ay), QSizeF(size) / dpr), ++pictures};
+}
+
+bool QuickView::seen(const Node &n) {
+  if (!quick->isVisible() || !quick->isExposed() || !root) return false;
+  const double z = zoomNow();
+  // where it stands without what its motion moves it by, which may carry it out of view and back
+  QRectF r(n.ax - z * n.moveX, n.ay - z * n.moveY, n.ownF.width(), n.ownF.height());
+  const Node *top = node(root);
+  for (const Node *a = &n; a != top; a = node(a->parent)) {
+    if (!a || !shownNow(*a)) return false;
+    const Node *p = node(a->parent);
+    if (!p) return false;
+    if (p != top && p->clip) r &= QRectF(p->ax, p->ay, p->ownF.width(), p->ownF.height());
+  }
+  return r.adjusted(-1, -1, 1, 1).intersects(QRectF(0, 0, quick->width(), quick->height()));
+}
+
+// the quick renderer, where Qt Quick can draw with a GPU API here (a software adaptation asked for draws no custom
+// material); its window and raster's widget tree beside it, never on the screen
+View *quickView(QWidget *model) {
+  if (QQuickWindow::sceneGraphBackend() == QLatin1String("software") ||
+      QQuickWindow::graphicsApi() == QSGRendererInterface::Software) {
+    qWarning("EveryUI: Qt Quick is asked for its software adaptation, which draws no custom material: raster draws");
+    return nullptr;
+  }
+  model->setAttribute(Qt::WA_DontShowOnScreen);
+  auto *v = new QuickView(model);
+  model->installEventFilter(&v->unpainted);   // drawn only when asked for a picture of it (render), never to a store
+  surface = v->surface;
+  return v;
+}
+
+}  // namespace eui

@@ -4,13 +4,14 @@ import scala.sys.process.*
 import scala.util.Try
 
 /** What an app on EveryUI's Qt backend (everyui-qt) compiles and links its C++ with, the system's own libraries by
-  * their pkg-config names: Qt 6 (Widgets, which brings Gui and Core, and Svg; Multimedia with `media`, for
-  * everyui-qt-media's players and voice audio; WebEngine with `web`, for everyui-qt-web's embeds) and libcurl, which
-  * Spice's client runs over. Qt 6.4 or later (Ubuntu 24.04 LTS's is the oldest supported). EveryUIQtPlugin passes their
-  * flags to Scala Native's link, and checks they are there before one, naming each that pkg-config does not find
-  * (`missing`, `problem`). */
+  * their pkg-config names: Qt 6 (Widgets, which brings Gui and Core; Svg; Quick, which the quick renderer draws with;
+  * Multimedia with `media`, for everyui-qt-media's players and voice audio; WebEngine with `web`, for everyui-qt-web's
+  * embeds) and libcurl, which Spice's client runs over. Qt 6.4 or later (Ubuntu 24.04 LTS's is the oldest supported).
+  * EveryUIQtPlugin passes their flags to Scala Native's link, and checks they are there before one, naming each that
+  * pkg-config does not find (`missing`, `problem`), and that Qt's qsb and rcc are there to bake the quick renderer's
+  * shaders (QtShaders). */
 object QtPackages {
-  val qt: Seq[String] = Seq("Qt6Widgets", "Qt6Svg")
+  val qt: Seq[String] = Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick")
   val multimedia: String = "Qt6Multimedia"
   val webEngine: String = "Qt6WebEngineWidgets"
   val curl: String = "libcurl"
@@ -50,7 +51,7 @@ object QtPackages {
   /** What a build says where packages are missing: each of them, and what to install. */
   def problem(web: Boolean, media: Boolean, missing: Seq[String]): String =
     "The Qt backend links " + packages(web, media).mkString(", ") + " through pkg-config, which finds no " +
-      missing.mkString(", ") + ": install their development packages (Qt 6.4 or later: base, Svg" +
+      missing.mkString(", ") + ": install their development packages (Qt 6.4 or later: base, Svg, Declarative (Quick)" +
       (if (media) ", Multimedia" else "") + (if (web) ", WebEngine" else "") + ", and libcurl)"
 
   /** A tool of Qt's (qsb, Shader Tools' shader compiler) in the bin/ of the Qt that `pkgConfig` finds (Qt6Core's

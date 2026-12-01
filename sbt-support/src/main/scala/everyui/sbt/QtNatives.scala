@@ -26,15 +26,19 @@ object QtNatives {
   }
 
   /** One library: lib`name`.so from `sources` (the .cpp files), its headers in `include`, linking `packages` and the
-    * libraries of ours it `needs`. */
-  final case class Library(name: String, sources: Seq[File], packages: Seq[String], needs: Seq[String])
+    * libraries of ours it `needs`, and with `shaders` (the quick renderer's GLSL) baked into it (QtShaders). */
+  final case class Library(name: String, sources: Seq[File], packages: Seq[String], needs: Seq[String],
+                           shaders: Seq[File] = Nil)
 
-  /** The core's library from `sources` (the layer's .cpp files, all of them as the jars carry them), and with `media`
-    * and `web` the players' (everyui_qt_media.cpp) and the web guests' (everyui_qt_web.cpp) apart. */
+  /** The core's library from `sources` (the layer's .cpp files, all of them as the jars carry them, and the quick
+    * renderer's shaders, its .vert and .frag files), and with `media` and `web` the players' (everyui_qt_media.cpp) and the
+    * web guests' (everyui_qt_web.cpp) apart. */
   def libraries(sources: Seq[File], media: Boolean, web: Boolean): Seq[Library] = {
     val cpp = sources.filter(_.getName.endsWith(".cpp")).sortBy(_.getName)
+    val shaders = sources.filter(f => f.getName.endsWith(".vert") || f.getName.endsWith(".frag")).sortBy(_.getName)
     def named(n: String) = cpp.filter(_.getName == n)
-    Library("everyui_qt", cpp.filterNot(f => f.getName == MediaSource || f.getName == WebSource), QtPackages.qt, Nil) +:
+    Library("everyui_qt", cpp.filterNot(f => f.getName == MediaSource || f.getName == WebSource), QtPackages.qt, Nil,
+      shaders) +:
       ((if (media) Seq(Library("everyui_qt_media", named(MediaSource), QtPackages.qt :+ QtPackages.multimedia, Seq("everyui_qt")))
         else Nil) ++
         (if (web) Seq(Library("everyui_qt_web", named(WebSource), QtPackages.qt :+ QtPackages.webEngine, Seq("everyui_qt")))
@@ -86,7 +90,14 @@ object QtNatives {
         log("QtNatives: building " + so.getName + " against Qt " + version)
         val cflags = QtPackages.words(run(Seq("pkg-config", "--cflags") ++ lib.packages))
         val libs = QtPackages.words(run(Seq("pkg-config", "--libs") ++ lib.packages))
-        val objects = Parallel.map(lib.sources) { src =>
+        // the quick renderer's shaders, baked by the same Qt's tools, with the rest
+        val baked = if (lib.shaders.isEmpty) Nil else {
+          val (qsb, rcc) = QtShaders.tools(shell, Seq("pkg-config")).fold(m => throw new IllegalStateException(
+            "QtNatives: the quick renderer's shaders are baked with the Qt it builds against, which has no " + m), identity)
+          Seq(QtShaders.bake(lib.shaders.map(f => f.getName -> Files.readAllBytes(f.toPath)),
+            new File(work, lib.name + "-shaders"), shell, paths, qsb, rcc, log))
+        }
+        val objects = Parallel.map(lib.sources ++ baked) { src =>
           val o = new File(work, lib.name + "-" + src.getName.stripSuffix(".cpp") + ".o")
           run(Seq("g++") ++ cppOptions ++ Seq("-I" + paths(include)) ++ cflags ++ Seq("-c", paths(src), "-o", paths(o)))
           o
@@ -102,7 +113,7 @@ object QtNatives {
 
   /** What `lib` is built from, against Qt `version`, as one digest: its sources and headers, packages and options. */
   private def key(lib: Library, include: File, version: String, linkOptions: Seq[String] = Nil): String = {
-    val inputs = (lib.sources ++ Option(include.listFiles()).toSeq.flatten.filter(_.getName.endsWith(".h")).sortBy(_.getName))
+    val inputs = (lib.sources ++ lib.shaders ++ Option(include.listFiles()).toSeq.flatten.filter(_.getName.endsWith(".h")).sortBy(_.getName))
       .map(f => f.getName + ":" + digest(Files.readAllBytes(f.toPath))) ++ lib.packages ++ lib.needs ++ cppOptions ++
       linkOptions :+ version
     digest(inputs.mkString("\n").getBytes("UTF-8"))

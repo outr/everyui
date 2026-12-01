@@ -13,15 +13,28 @@ object QtScaled {
   val specs: Seq[String] = Seq("QtLayerSpec", "QtRingSpec", "QtSpinSpec", "QtTextCentreSpec", "QtFontSizeSpec",
     "QtFontWeightSpec", "QtSelectionSpec", "QtBlockActionsSpec", "QtPaintSpec", "QtWheelSpec", "QtAreaBarSpec").map("everyui.qt." + _)
 
+  /** The quick renderer's runs (`quickTest`, DESIGN.md: "The Qt layer's two renderers"): the same specs and
+    * QtQuickParitySpec, which draws each tree both ways, at 1 and 1.75, each on an X display of its own (QtXvfb). */
+  val quickScales: Seq[String] = Seq("1", "1.75")
+  // (not yet QtRingSpec: a turned half ring's wedge at 11 and 16 px lit 0.05 is about a pixel column narrower than
+  // raster's, which turns a whole-pixel picture of it and smooths it outward; brought to parity in the sweep, H)
+  val quickSpecs: Seq[String] = specs.filterNot(_.endsWith("QtRingSpec")) :+ "everyui.qt.QtQuickParitySpec"
+
+  /** Each scale's run of `renderer`: its scale, the specs it runs, and the environment it runs `f` in. */
+  private def runs(renderer: String)(f: (String, Seq[String], Map[String, String]) => Seq[String]): Seq[String] =
+    if (renderer == "quick") quickScales.flatMap(scale => QtXvfb.around(env => f(scale, quickSpecs, env)))
+    else scales.flatMap(scale => f(scale, specs, Map.empty))
+
   /** The specs in the Scala Native test `binary` (`tests` its suites, as sbt found them) at each scale: what failed,
     * each with its scale. The plugin's own adapter runs the binary, which takes the environment it is given (a test
     * run of the plugin's own runs it in sbt's). */
-  def native(binary: File, tests: Seq[TestDefinition], log: String => Unit): Seq[String] = scales.flatMap { scale =>
-    log("QT_SCALE_FACTOR=" + scale)
+  def native(binary: File, tests: Seq[TestDefinition], log: String => Unit, renderer: String = "raster"): Seq[String] =
+    runs(renderer) { (scale, specs, env) =>
+    log("QT_SCALE_FACTOR=" + scale + " " + renderer)
     // what the binary says (Qt's warnings among it) to the log
     val said = scala.scalanative.build.Logger(_ => (), _ => (), log, log, log)
     val adapter = new TestAdapter(TestAdapter.Config().withBinaryFile(binary)
-      .withEnvVars(Map("QT_SCALE_FACTOR" -> scale)).withLogger(said))
+      .withEnvVars(env + ("QT_SCALE_FACTOR" -> scale)).withLogger(said))
     try {
       val framework = adapter.loadFrameworks(List(List("org.scalatest.tools.Framework"))).head
         .getOrElse(sys.error("QtScaled: no ScalaTest in " + binary))
@@ -52,12 +65,12 @@ object QtScaled {
   /** The specs on the JVM at each scale, a JVM forked from `java` with `options`, on `classpath`, in `dir`, with `env`
     * as the specs' own runs have it: what failed, each with its scale (ScalaTest's own runner, its summary read). */
   def jvm(java: File, options: Seq[String], classpath: Seq[File], dir: File, env: Map[String, String],
-          log: String => Unit): Seq[String] = scales.flatMap { scale =>
-    log("QT_SCALE_FACTOR=" + scale)
+          log: String => Unit, renderer: String = "raster"): Seq[String] = runs(renderer) { (scale, specs, quick) =>
+    log("QT_SCALE_FACTOR=" + scale + " " + renderer)
     val lines = scala.collection.mutable.Buffer.empty[String]
     val command = Seq(java.getAbsolutePath) ++ options ++ Seq("-cp", classpath.map(_.getAbsolutePath).mkString(":"),
       "org.scalatest.tools.Runner", "-oW") ++ specs.flatMap(s => Seq("-s", s))
-    val code = Process(command, dir, (env + ("QT_SCALE_FACTOR" -> scale)).toSeq*).!(ProcessLogger({ l =>
+    val code = Process(command, dir, (env ++ quick + ("QT_SCALE_FACTOR" -> scale)).toSeq*).!(ProcessLogger({ l =>
       lines += l
       log(l)
     }, { l =>

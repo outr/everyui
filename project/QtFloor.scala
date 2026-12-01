@@ -1,4 +1,4 @@
-import everyui.sbt.QtNatives
+import everyui.sbt.{QtNatives, QtShaders}
 import sbt.*
 import sbt.internal.util.MessageOnlyException
 
@@ -10,13 +10,14 @@ import scala.sys.process.*
   * container for the build, which is removed after it. The build's root is mounted at its own path, read only, and the
   * output and work directories writable, so a path means the same inside as out. */
 object QtFloor {
-  val image = "localhost/everyui-qt-floor:24.04"
+  val image = "localhost/everyui-qt-floor:24.04-quick"
 
   /** libeveryui_qt.so, libeveryui_qt_media.so and libeveryui_qt_web.so in `out`, built with objects in `work`. */
   def libraries(root: File, out: File, work: File, log: String => Unit): Seq[File] = {
     val qt = root / "qt"
     val sources = Seq(qt / "src", qt / "media" / "src", qt / "web" / "src")
-      .flatMap(d => Option((d / "main" / "resources" / "scala-native").listFiles()).toSeq.flatten)
+      .flatMap(d => Option((d / "main" / "resources" / "scala-native").listFiles()).toSeq.flatten) ++
+      Option((qt / "src" / "main" / "resources" / QtShaders.directory).listFiles()).toSeq.flatten   // (the quick renderer's)
     val wanted = QtNatives.libraries(sources, media = true, web = true)
     val include = qt / "src" / "main" / "resources" / "scala-native"
     // built already, from these sources against the image's Qt: no container (each run of the JVM's specs asks)

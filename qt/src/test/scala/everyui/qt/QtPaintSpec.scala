@@ -55,6 +55,11 @@ class QtPaintSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
   }
   private val spin = "rotation 1 0 0:0:0 1:6.283:0"
 
+  /** What raster paints, which these count: the quick renderer draws each frame whole on the GPU and paints nothing of
+    * raster's (its own costs are its own spec's). */
+  private def rasters(): Unit =
+    assume(QtOnDisplay.renderer == "raster", "raster's painting is counted here; the quick renderer paints none of it")
+
   /** The layer's report over `ms` of its loop, after a settling pump of its own: its first line. */
   private def report(ms: Double)(change: => Unit = ()): String = {
     Abi.eui_test_pump(300.0)
@@ -241,6 +246,7 @@ class QtPaintSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
 
   "A window over a faded photo" should {
     "draw the photo faded from its picture scaled once, nothing of it offscreen, under a change over it" in {
+      rasters()
       val line = report(400.0) {
         for (i <- 0 until 5) {
           word.setText("A tooltip's words " + i)
@@ -255,6 +261,7 @@ class QtPaintSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
     }
 
     "paint a change in a small node near its own square, nothing offscreen, deep in rounded boxes" in {
+      rasters()
       val area = message.getWidth() * message.getHeight()
       val line = report(300.0)(message.setColor("#ffcc00"))
       withClue(line + " (the words " + area + " px)") {
@@ -264,6 +271,7 @@ class QtPaintSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
     }
 
     "draw offscreen only round the glyphs turning about it, not the box round them all" in {
+      rasters()
       move(true)
       try {
         val line = report(1500.0)()
@@ -280,6 +288,7 @@ class QtPaintSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
     }
 
     "draw offscreen only the rounded boxes' corners as its main panel's content is switched" in {
+      rasters()
       val line = report(300.0)(switch())
       // the main panel and its five bubbles, rounded 12: four corners each, under 14 px square
       val corners = 6 * 4 * 14.0 * 14.0

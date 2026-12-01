@@ -40,11 +40,13 @@ object EveryUIQtJvmPlugin extends AutoPlugin {
   import autoImport.*
   import EveryUIPlugin.autoImport.everyuiVersion
 
-  /** The C++ and headers the everyui-qt-jvm jars carry (scala-native/ in each), taken out into `out`. */
+  /** The C++ and headers the everyui-qt-jvm jars carry (scala-native/ in each), and the quick renderer's shaders
+    * (everyui-qt-quick/), taken out into `out`. */
   def sources(classpath: Seq[File], out: File): Seq[File] = {
     IO.delete(out)
     classpath.filter(f => f.getName.startsWith("everyui-qt-jvm") && f.getName.endsWith(".jar")).flatMap { jar =>
-      val cpp = new SimpleFilter(n => n.startsWith("scala-native/") && (n.endsWith(".cpp") || n.endsWith(".h")))
+      val cpp = new SimpleFilter(n => (n.startsWith("scala-native/") && (n.endsWith(".cpp") || n.endsWith(".h"))) ||
+        n.startsWith(QtShaders.directory + "/"))
       IO.unzip(jar, out, cpp).toSeq
     }
   }

@@ -19,7 +19,8 @@ object Landing {
     "roku/emitRoku", "tvos/emitSwift", "memory/memoryCheck")
 
   /** The Qt checks that draw: what a change of the Qt backend asks for besides its specs. */
-  val qtDrawn: Seq[String] = Seq("qt/qtSmoke", "qtJvm/qtSmoke", "qt/scaledTest", "qtJvm/scaledTest")
+  val qtDrawn: Seq[String] = Seq("qt/qtSmoke", "qtJvm/qtSmoke", "qt/scaledTest", "qtJvm/scaledTest", "qt/quickTest",
+    "qtJvm/quickTest")
 
   /** What only a release, or a change of its own, needs: the shrunk APK, the API check, the published artifacts and
     * the galleries' native links. */

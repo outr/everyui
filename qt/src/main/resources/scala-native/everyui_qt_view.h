@@ -1,0 +1,119 @@
+// The Qt layer's renderers (DESIGN.md: "The Qt layer's two renderers"): the window model both share (Surface), what
+// draws a window's nodes beside raster's widgets (View: Qt Quick's items), and what of the layer they ask for. Not part
+// of the ABI (everyui.h).
+#ifndef EVERYUI_QT_VIEW_H
+#define EVERYUI_QT_VIEW_H
+
+#include "everyui_qt.h"
+
+#include <QIcon>
+#include <QImage>
+#include <QPainter>
+#include <QRect>
+#include <QScreen>
+#include <QString>
+#include <QWindow>
+
+namespace eui {
+
+// a window of the app's: its top level (raster's EuiWindow, a QWidget; quick's EuiQuickWindow, a QQuickWindow), the
+// calls of the ABI that are a window's, and its frame clock. One today (`surface`); several with G, each with its root.
+struct Surface {
+  virtual ~Surface() = default;
+  // its native window, once it has one (the frame clock's update requests, its exposure, its id)
+  virtual QWindow *native() = 0;
+  // its content's size where above 0, and shown (1), hidden (0), brought to the front (2), closed (3)
+  virtual void resize(int width, int height) = 0;
+  virtual void show(int shown) = 0;
+  // put at a point of the screen (its frame's corner), where the platform lets an app place it
+  virtual void move(int x, int y) = 0;
+  // its frame's corner and its content's size, and whether it is shown
+  virtual QRect frame() = 0;
+  virtual QSize size() = 0;
+  virtual bool visible() = 0;
+  virtual bool active() = 0;
+  virtual void title(const QString &title) = 0;
+  virtual void icon(const QIcon &icon) = 0;
+  // the screen's pixels to each of the window's, and its screen
+  virtual double ratio() = 0;
+  virtual QScreen *screen() = 0;
+  // a frame asked of the clock where the platform paces it (Wayland's frame callbacks): an update request
+  virtual void requestFrame() = 0;
+  // the window drawn whole now, in the screen's pixels (eui_screenshot), and as it was last put on the screen
+  // (eui_test_screen)
+  virtual QImage grab() = 0;
+  virtual QImage shown() = 0;
+  // the renderer and its graphics API, as EUI_INFO says them
+  virtual QString describe() = 0;
+};
+
+EUI_SHARED extern Surface *surface;
+
+// what draws a window's nodes other than raster's widgets: told of every change that may change what a node draws,
+// it brings what it draws up to date before its next frame (DESIGN.md)
+struct View {
+  virtual ~View() = default;
+  // a node's look, place, words or children changed (0: the window's own)
+  virtual void touched(uint64_t id) = 0;
+  // moved, turned, scaled or faded by its motion's step: drawn the same, only placed again
+  virtual void moved(uint64_t id) = 0;
+  // put in its parent's children at its place there, or taken out of them
+  virtual void inserted(uint64_t id) = 0;
+  // let go
+  virtual void freed(uint64_t id) = 0;
+  // the window's root
+  virtual void rooted(uint64_t id) = 0;
+  // every node (the app's size, the reading direction, a font loaded)
+  virtual void all() = 0;
+  // whether a node is seen now: in the window, shown with all it is in, the window exposed (motions run only then)
+  virtual bool seen(const Node &n) = 0;
+};
+
+// the view, where it is not raster's own (EVERYUI_QT_RENDERER=quick); null under raster
+EUI_SHARED extern View *view;
+
+inline void viewTouched(uint64_t id) {
+  if (view && id) view->touched(id);
+}
+
+// ---- what the renderers ask of the layer (everyui_qt.cpp) ---------------------------------------------------------
+
+// the app's size (eui_set_f64(0, EUI_SCALE)): every length the program gives drawn that many times over
+EUI_SHARED double zoomNow();
+// what a node is drawn with now: its motion's values while one moves it, else its own
+EUI_SHARED double opacityNow(const Node &n);
+EUI_SHARED double rotationNow(const Node &n);
+EUI_SHARED QPointF scaleNow(const Node &n);
+EUI_SHARED bool shownNow(const Node &n);
+// how raster draws a node: a leaf (words, a picture, a box with nothing in it); a box seen through that lends its
+// opacity to the one leaf it holds rather than being drawn offscreen; a rounded box that clips with something reaching
+// past its corners
+EUI_SHARED bool leafNow(const Node &n);
+EUI_SHARED bool lendsOpacityNow(const Node &n);
+EUI_SHARED bool reachesCornersNow(const Node &n);
+// a picture by its name (given by its bytes, or a file), and an SVG one's document (empty for any other)
+EUI_SHARED QImage pictureNow(const QString &name);
+EUI_SHARED QByteArray svgNow(const QString &name);
+// a box blur three times over, in place, on a premultiplied image (raster's shadows and blur)
+EUI_SHARED void blurNow(QImage &img, int radius);
+// a text node's words painted as raster paints them, at full opacity, the painter at its widget's corner
+EUI_SHARED void paintWordsNow(uint64_t id, QPainter &p);
+// the window's frame clock: a frame due now (the program's tick, where one was asked), and a frame put on the screen
+// (the frame it closes, and the window's first paint)
+EUI_SHARED void frameDueNow();
+EUI_SHARED void frameShownNow();
+// the motions run or rest as what is seen may have changed
+EUI_SHARED void motionsNow();
+// the window asked to close: whether it closes (the program may hold it); and whether the app goes on with it closed
+EUI_SHARED bool closingNow();
+EUI_SHARED bool keepsRunningNow();
+// raster's surface (its EuiWindow), and raster taking the window back from a renderer that cannot draw here
+Surface *rasterSurface();
+void rasterNow();
+// the quick renderer's view and surface, made by eui_init for EVERYUI_QT_RENDERER=quick (everyui_qt_quick_view.cpp):
+// null where Qt Quick cannot draw here, and raster draws
+View *quickView(QWidget *model);
+
+}  // namespace eui
+
+#endif

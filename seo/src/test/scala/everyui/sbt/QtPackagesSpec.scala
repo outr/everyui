@@ -3,16 +3,16 @@ package everyui.sbt
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
-/** What EveryUIQtPlugin links a Qt app with (QtPackages): Qt 6's Widgets and Svg and libcurl, Multimedia only for
+/** What EveryUIQtPlugin links a Qt app with (QtPackages): Qt 6's Widgets, Svg and Quick and libcurl, Multimedia only for
   * players, WebEngine only for embeds, pkg-config's words, and the error naming each package it does not find. */
 class QtPackagesSpec extends AnyWordSpec with Matchers {
   "The Qt backend's packages" should {
-    "be Qt 6's Widgets and Svg, and libcurl, with Multimedia only for players and WebEngine only for embeds" in {
-      QtPackages.packages(web = false, media = false) shouldBe Seq("Qt6Widgets", "Qt6Svg", "libcurl")
-      QtPackages.packages(web = false, media = true) shouldBe Seq("Qt6Widgets", "Qt6Svg", "Qt6Multimedia", "libcurl")
-      QtPackages.packages(web = true, media = false) shouldBe Seq("Qt6Widgets", "Qt6Svg", "Qt6WebEngineWidgets", "libcurl")
+    "be Qt 6's Widgets, Svg and Quick, and libcurl, with Multimedia only for players and WebEngine only for embeds" in {
+      QtPackages.packages(web = false, media = false) shouldBe Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "libcurl")
+      QtPackages.packages(web = false, media = true) shouldBe Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "Qt6Multimedia", "libcurl")
+      QtPackages.packages(web = true, media = false) shouldBe Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "Qt6WebEngineWidgets", "libcurl")
       QtPackages.packages(web = true, media = true) shouldBe
-        Seq("Qt6Widgets", "Qt6Svg", "Qt6Multimedia", "Qt6WebEngineWidgets", "libcurl")
+        Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "Qt6Multimedia", "Qt6WebEngineWidgets", "libcurl")
     }
 
     "read pkg-config's flags as their words" in {
@@ -23,12 +23,12 @@ class QtPackagesSpec extends AnyWordSpec with Matchers {
 
     "name each package pkg-config does not find, and what to install" in {
       val found = Set("Qt6Widgets", "libcurl")
-      QtPackages.missing(web = false, media = false, found) shouldBe Seq("Qt6Svg")
-      QtPackages.missing(web = true, media = true, found) shouldBe Seq("Qt6Svg", "Qt6Multimedia", "Qt6WebEngineWidgets")
-      QtPackages.missing(web = true, media = true, found ++ Set("Qt6Svg", "Qt6Multimedia", "Qt6WebEngineWidgets")) shouldBe Nil
+      QtPackages.missing(web = false, media = false, found) shouldBe Seq("Qt6Svg", "Qt6Quick")
+      QtPackages.missing(web = true, media = true, found) shouldBe Seq("Qt6Svg", "Qt6Quick", "Qt6Multimedia", "Qt6WebEngineWidgets")
+      QtPackages.missing(web = true, media = true, found ++ Set("Qt6Svg", "Qt6Quick", "Qt6Multimedia", "Qt6WebEngineWidgets")) shouldBe Nil
       val said = QtPackages.problem(web = true, media = true, Seq("Qt6Svg", "Qt6WebEngineWidgets"))
       said should include("which finds no Qt6Svg, Qt6WebEngineWidgets:")
-      said should include("Qt 6.4 or later: base, Svg, Multimedia, WebEngine, and libcurl")
+      said should include("Qt 6.4 or later: base, Svg, Declarative (Quick), Multimedia, WebEngine, and libcurl")
       val tray = QtPackages.problem(web = false, media = false, Seq("libcurl"))
       tray should not include "WebEngine"
       tray should not include "Multimedia"
@@ -36,7 +36,7 @@ class QtPackagesSpec extends AnyWordSpec with Matchers {
     "run pkg-config as the build says, a container's where its compiler is one" in {
       // echo stands in for a command that runs the container's pkg-config: what it is given is what it would be asked
       QtPackages.flags("--cflags", web = false, media = true, pkgConfig = Seq("echo", "in-container")) shouldBe
-        Seq("in-container", "--cflags", "Qt6Widgets", "Qt6Svg", "Qt6Multimedia", "libcurl")
+        Seq("in-container", "--cflags", "Qt6Widgets", "Qt6Svg", "Qt6Quick", "Qt6Multimedia", "libcurl")
       QtPackages.exists("Qt6Widgets", pkgConfig = Seq("true")) shouldBe true
       QtPackages.exists("Qt6Widgets", pkgConfig = Seq("false")) shouldBe false
       QtPackages.pkgConfig shouldBe Seq("pkg-config")

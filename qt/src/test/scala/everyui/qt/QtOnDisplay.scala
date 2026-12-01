@@ -17,9 +17,22 @@ object QtOnDisplay {
     def before(to: String): List[String] = lines.takeWhile(l => !l.contains(to))
   }
 
+  /** The renderers an app can draw with (EVERYUI_QT_RENDERER, DESIGN.md: "The Qt layer's two renderers"). */
+  val renderers: Seq[String] = Seq("raster", "quick")
+
+  /** Whether this run of the specs draws with the quick renderer on an X display it started for itself, and named:
+    * `EVERYUI_QT_RENDERER=quick` and `EVERYUI_QT_SPEC_DISPLAY` the very display it is on (QtScaled's quick runs). */
+  def quickRun: Boolean = sys.env.get("EVERYUI_QT_RENDERER").contains("quick") &&
+    sys.env.get("EVERYUI_QT_SPEC_DISPLAY").exists(d => d.nonEmpty && sys.env.get("DISPLAY").contains(d))
+
+  /** The renderer the specs' own layer draws with, and so the apps they run as programs (`run`'s default). */
+  def renderer: String = if (quickRun) "quick" else "raster"
+
   /** `command` with `args` on a display of its own at `scale` (QT_SCALE_FACTOR), its walk `walk` (none for "", as a
-    * person's launch has none), in `dir`, its runtime directory (where the app's lock elects its primary) one of its own. */
-  def run(command: Seq[String], args: Seq[String], walk: String, scale: String, dir: File, seconds: Int = 180): Ran = {
+    * person's launch has none), in `dir`, its runtime directory (where the app's lock elects its primary) one of its own,
+    * drawn by `renderer` (EVERYUI_QT_RENDERER: raster or quick). */
+  def run(command: Seq[String], args: Seq[String], walk: String, scale: String, dir: File, seconds: Int = 180,
+          renderer: String = QtOnDisplay.renderer): Ran = {
     dir.mkdirs()
     val (display, server) = xvfb()
     try {
@@ -33,6 +46,8 @@ object QtOnDisplay {
       env.put("DISPLAY", display)
       env.put("QT_QPA_PLATFORM", "xcb")
       env.put("QT_SCALE_FACTOR", scale)
+      env.put("EVERYUI_QT_RENDERER", renderer)
+      env.remove("EVERYUI_QT_SPEC_DISPLAY")
       env.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/everyui-qt-display-spec-bus")
       List("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME").foreach(v => env.put(v, dir.getAbsolutePath))
       env.put("XDG_RUNTIME_DIR", runtime.getAbsolutePath)

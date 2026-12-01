@@ -113,6 +113,8 @@ class QtSpinSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
     }
 
     "repaint only their own squares, and draw the rounded boxes again only under them" in {
+      // (what raster paints: the quick renderer draws each frame whole on the GPU, and paints nothing of raster's)
+      assume(QtOnDisplay.renderer == "raster", "raster's painting is counted here")
       val (totals, _) = report(2000.0)
       val steps = number(totals, "steps ([0-9.]+)/s") / 9.0
       // a glyph 13 px across turning, with what is smoothed at its edges: under 24 px square a step each
