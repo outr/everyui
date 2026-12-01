@@ -67,6 +67,6 @@ object LiveRegions {
       top = part
       at = part.parent()
     }
-    showing && (top eq everyui.ui)
+    showing && top.isInstanceOf[everyui.WindowRoot]
   }
 }

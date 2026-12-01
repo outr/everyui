@@ -1,0 +1,170 @@
+package everyui
+
+import everyui.render.Platform
+import reactify.*
+
+/** A window of the app, and what is its own: its components (`root`, which `ui` is while it acts), its focus
+  * (`everyui.focus.Focus`, the Focus guard among it), its screens (`ScreenManager.running`), its dialogs, menus, toasts
+  * and tips, its paths and Back (`Platform.path`, `onPath`, `canGoBack`, `back()`), its size, its screen's pixels, its
+  * focus among the system's windows and its being away (`Platform.onAway`: what is in it rests, `Activity`), and the
+  * values kept for it alone (`Platform.windowSetting`). Everything else is the app's, once for all its windows: its
+  * services and its singletons, its settings, its theme and its size (`UiScale`).
+  *
+  * The desktop (Qt, both editions, and JavaFX) opens as many as the app asks for in one process (`Platform.openWindow`,
+  * a launch handed to the running app); every other platform has the one. What acts is `Window.current`: the window an
+  * event came to (a key, a press, its resizing), a timer or a call made later in it, or the one being opened while its
+  * content is made; a component's own is `Component.window`. */
+final class Window private[everyui] (val number: Int) {
+  private var made: WindowRoot = null
+  private var closedYet = false
+
+  /** The backend's own of this window: its node, its scene, what the system says of it. */
+  private[everyui] var platform: AnyRef = null
+
+  /** The top of what is in it: what `ui` is while it acts. */
+  def root: WindowRoot = {
+    if (made == null) made = within(new WindowRoot(this))
+    made
+  }
+
+  /** Whether its root has been made (a window whose content is not made yet has nothing to take apart). */
+  private[everyui] def rooted: Boolean = made != null
+
+  /** Whether it is open: closed for good once its close went through (`Window.closed`). */
+  def isOpen: Boolean = !closedYet
+
+  /** `f` with this window acting (`Window.current`), then the one acting before. */
+  def within[T](f: => T): T = Window.within(this)(f)
+
+  /** Its focus, the keys' way through what is in it (`everyui.focus.Focus` for the window acting). */
+  private[everyui] lazy val focus: everyui.focus.WindowFocus = new everyui.focus.WindowFocus(this)
+  /** The screens it shows (`ScreenManager.running`, as it is the window's). */
+  private[everyui] var screens: Option[everyui.app.screen.ScreenManager] = None
+  /** Its dialogs, its toast, its tip and its coach marks. */
+  private[everyui] lazy val modals: everyui.component.ModalStack = new everyui.component.ModalStack(this)
+  private[everyui] lazy val toasts: everyui.kit.ToastSlot = new everyui.kit.ToastSlot
+  private[everyui] lazy val tips: everyui.tooltip.TipSlot = new everyui.tooltip.TipSlot
+  /** The showing screen's shortcuts (`Keymap.shown`), and those put over them while a dialog is up (`Keymap.layers`). */
+  private[everyui] lazy val keymapShown: Var[() => Option[everyui.keymap.Keymap]] = Var(() => None)
+  private[everyui] lazy val keymapLayers: Var[List[everyui.keymap.Keymap]] = Var(Nil)
+  /** What asks before it closes (`Platform.leaveGuard`). */
+  private[everyui] lazy val guards: everyui.app.WindowGuards = new everyui.app.WindowGuards
+
+  private var focusHeard: Var[Boolean] = null
+  private var awayHeard: Var[Boolean] = null
+
+  /** Whether it has the system's focus: the window in front, typed into. */
+  def focused: Val[Boolean] = {
+    if (focusHeard == null) {
+      focusHeard = Var(within(Platform.windowFocused()))
+      within {
+        Platform.onFocus(() => focusHeard @= true)
+        Platform.onBlur(() => focusHeard @= false)
+      }
+    }
+    focusHeard
+  }
+
+  /** Whether it is away: minimised, the page hidden, another app in front. What is in it rests meanwhile. */
+  def away: Val[Boolean] = {
+    if (awayHeard == null) {
+      awayHeard = Var(false)
+      within {
+        Platform.onAway(() => awayHeard @= true)
+        Platform.onResume(() => awayHeard @= false)
+      }
+    }
+    awayHeard
+  }
+
+  /** How many of the screen's pixels each of its own is: the screen it is on, times the size the app is drawn at. */
+  def pixelRatio: Double = within(Platform.pixelRatio())
+
+  /** Closed, as its own close button closes it (what guards it is asked first: `Platform.leaveGuard`). The last
+    * window closed ends the app unless something keeps it (a tray icon). */
+  def close(): Unit = if (isOpen) closer()
+  /** Brought to the front, shown where it was hidden. */
+  def raise(): Unit = if (isOpen) raiser()
+
+  private[everyui] var closer: () => Unit = () => Platform.quit()
+  private[everyui] var raiser: () => Unit = () => ()
+
+  private var closers: List[() => Unit] = Nil
+  /** `f` as it closes, for good: what is in it is taken apart after. Returns what stops it being told. */
+  def onClose(f: () => Unit): () => Unit = {
+    closers = closers :+ f
+    () => closers = closers.filterNot(_ eq f)
+  }
+
+  private[everyui] def closing(): Unit = {
+    val told = closers
+    closers = Nil
+    told.foreach(f => f())
+  }
+
+  override def toString: String = "Window " + number.toString
+}
+
+object Window {
+  private var opened: List[Window] = Nil
+  private var acting: Window = null
+  private var numbered = 0
+  private var begun = false
+
+  /** The window acting: the one an event came to, a timer or a later call was made in, or one being opened while its
+    * content is made; else the one that last did. The first is made as it is first asked for, as `ui` was. */
+  def current: Window = {
+    if (acting == null) acting = make()
+    acting
+  }
+
+  /** Every window open, the first opened first. */
+  def all: List[Window] = opened
+
+  /** Whether more than one is open: what is told later is told in the window it was asked in. */
+  def many: Boolean = opened.nonEmpty && opened.tail.nonEmpty
+
+  /** The window acting, none (null) before the first is made: what a call made later is told in. */
+  private[everyui] def asked: Window = acting
+
+  /** `f` with `w` acting, then the one acting before it (where that is still open). */
+  def within[T](w: Window)(f: => T): T = {
+    val was = acting
+    acting = w
+    try f
+    finally if (was != null && was.isOpen) acting = was
+  }
+
+  /** A new window, acting from now on (a backend's, as it opens one). */
+  private[everyui] def make(): Window = {
+    numbered += 1
+    val w = new Window(numbered)
+    opened = opened :+ w
+    acting = w
+    w
+  }
+
+  /** An event of `w`'s is being heard: it acts from now on. */
+  private[everyui] def act(w: Window): Unit = if (w != null && w.isOpen) acting = w
+
+  /** `w` closed for good: told (`onClose`), what is in it taken apart, and another acting where it was. */
+  private[everyui] def closed(w: Window): Unit = if (w.isOpen) {
+    within(w) {
+      w.closing()
+      w.screens.foreach(everyui.app.screen.ScreenManager.left)
+      w.screens = None
+      if (w.rooted) w.root.dispose()
+    }
+    w.closedYet = true
+    opened = opened.filterNot(_ eq w)
+    if (acting eq w) acting = if (opened.isEmpty) w else opened.last
+  }
+
+  // what is the app's once, made with its first window's root
+  private[everyui] def started(): Unit = if (!begun) {
+    begun = true
+    // a size chosen outside the range is taken into it (set again, which comes back here)
+    everyui.theme.UiScale.factor.attach(f => if (everyui.theme.UiScale.chosen() != f) everyui.theme.UiScale.factor @= everyui.theme.UiScale.chosen())
+    everyui.focus.Focus.listen()
+  }
+}

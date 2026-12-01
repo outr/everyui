@@ -149,6 +149,7 @@ object Quality {
     moves = !least
     // what is already drawn with them follows too, and what is not on the screen as it comes on
     changes += 1
-    Component.requality(everyui.ui)
+    everyui.Window.current
+    everyui.Window.all.foreach(w => Component.requality(w.root))
   }
 }

@@ -275,7 +275,7 @@ void eui_web_focus(uint64_t id, int32_t on) {
     g->focus = on != 0;
     if (!g->view) return;
     if (on) g->view->setFocus(Qt::OtherFocusReason);
-    else if (Node *r = node(root)) r->widget->setFocus(Qt::OtherFocusReason);
+    else if (Win *w = winOf(id); w && node(w->root)) node(w->root)->widget->setFocus(Qt::OtherFocusReason);   // its window's
   }
 }
 

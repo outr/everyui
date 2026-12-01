@@ -101,7 +101,7 @@ object DragDrop {
     over = None
     targets = Vector.empty
     ghost.foreach { g =>
-      ui.children -= g
+      g.window.root.children -= g
       g.dispose()
     }
     ghost = None

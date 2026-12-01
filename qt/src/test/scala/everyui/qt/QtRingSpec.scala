@@ -38,7 +38,7 @@ class QtRingSpec extends AnyWordSpec with Matchers with OnQtThread {
   // every ring drawn in a box that `hold` makes of its own, the app drawn `zoom` times its size: what is drawn wrong
   private def drawn(hold: (RenderNode, Double) => RenderNode, zoom: Double = 1.0, inset: Double = 4.0): List[String] = {
     // wide enough for the rings drawn twice their size
-    Abi.eui_window(1300, 640, 1)
+    Abi.eui_window(0L, 1300, 640, 1)
     Platform.setUiScale(zoom)
     val page = Nodes.container()
     page.setWidth(1300.0)
@@ -95,7 +95,7 @@ class QtRingSpec extends AnyWordSpec with Matchers with OnQtThread {
       r._7.dispose()
     }
     Platform.setUiScale(1.0)
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
     wrong
   }
 

@@ -13,7 +13,7 @@ import everyui.render.Platform
 import everyui.seo.SEO
 import everyui.task.TaskSupport
 import everyui.theme.Theme
-import everyui.{scribe, ui}
+import everyui.{Window, scribe}
 import reactify.*
 
 import scala.concurrent.duration.*
@@ -36,14 +36,17 @@ trait ScreenManager extends TaskSupport {
   /** What the shown screen says about itself (`Screen.seo`), followed as it changes: the screen changing, or what the
     * screen built it from arriving. */
   private lazy val shownSEO: Val[Option[SEO]] = Val(active().flatMap(Screen.seo))
-  /** Where the screens go: `ui` itself, or a region of it under an app bar. */
-  def host: Container = ui
+  /** The window it shows its screens in: the one acting as it is first asked for (as it runs), each window with its
+    * own manager. */
+  lazy val window: Window = Window.current
+  /** Where the screens go: its window's root (`ui` there), or a region of it under an app bar. */
+  def host: Container = window.root
   /** Behind everything, the whole size of `ui`: the active screen's own `background`, else the theme's, so no screen
     * shows an empty ground. */
   lazy val backdrop: Backdrop = {
     val b = new Backdrop
-    b.size.width := ui.size.width
-    b.size.height := ui.size.height
+    b.size.width := window.root.size.width
+    b.size.height := window.root.size.height
     b.source := (active() match {
       case Some(screen: UIScreen) => screen.background().getOrElse(Theme.backgroundImage())
       case _ => Theme.backgroundImage()
@@ -79,8 +82,8 @@ trait ScreenManager extends TaskSupport {
     * the Flutter app's background does, instead of the washes jumping between two frames while the picture changes. */
   lazy val washes: Container = {
     val c = new Container
-    c.size.width := ui.size.width
-    c.size.height := ui.size.height
+    c.size.width := window.root.size.width
+    c.size.height := window.root.size.height
     // drawn once into a layer of its own, and again only while a blend changes it: every wash is the whole screen, and
     // drawing all three again under every frame of anything else was a good part of a television's GPU time per frame
     c.cached @= true
@@ -136,14 +139,14 @@ trait ScreenManager extends TaskSupport {
   /** Whether the loop needs the next frame for itself: a task moving (the manager's, `ui`'s or the showing screen's),
     * something listening to one of their `delta`s, or the showing screen saying it does (`needsFrames`). Otherwise it
     * idles until something wakes it (`everyui.task.Frames`). */
-  override def needsFrames: Boolean = super.needsFrames || ui.needsFrames || active().exists(_.needsFrames)
+  override def needsFrames: Boolean = super.needsFrames || window.root.needsFrames || active().exists(_.needsFrames)
 
   /** Start on the screen claiming the page's path, or `screen`. Nothing is built until the bundled faces have
     * loaded, so every node is measured with its real font and never a fallback the browser is still replacing. */
   def run(screen: Screen, others: Screen*): Unit = {
     // with any already kept (`keep`), which an app may have made on its way to choosing the first
     screens = (screen :: others.toList) ++ screens.filterNot(s => (s eq screen) || others.exists(_ eq s))
-    ScreenManager.running = Some(this)
+    window.screens = Some(this)
     // debug logging, where the launch or the environment asks for it (`everyui.debug.Debug`)
     everyui.debug.Debug.launch()
     // everything on the page waits for it to have been painted once: what the server wrote into it (the page as plain
@@ -153,28 +156,30 @@ trait ScreenManager extends TaskSupport {
 
   private def start(screen: Screen): Unit = {
     // behind anything an app put in `ui` before running
-    val before = ui.children()
-    ui.children.clear()
-    ui.children ++= List(backdrop, washes)
-    ui.children ++= before
+    val root = window.root
+    val before = root.children()
+    root.children.clear()
+    root.children ++= List(backdrop, washes)
+    root.children ++= before
     if (browserHistory) Platform.onPath(path => arrived(path))
-    Focus.onBack(key => key == Key.Back && back())
+    val focus = window.focus
+    focus.onBack(key => key == Key.Back && back())
     // where the focus goes when it has nowhere else: the showing screen's own default
-    Focus.home @= (() => active() match {
+    focus.home @= (() => active() match {
       case Some(u: UIScreen) => Some(u.defaultFocus())
       case _ => None
     })
-    Focus.page @= (() => active() match {
+    focus.page @= (() => active() match {
       case Some(u: UIScreen) => Some(u.screenRoot)
       case _ => None
     })
     // the showing screen's shortcuts are in force while it shows
-    Keymap.shown @= (() => active().map(_.keymap))
+    window.keymapShown @= (() => active().map(_.keymap))
     // the page's head follows the shown screen's SEO; a screen with none leaves it as it is
     shownSEO.attachAndFire(_.foreach(Platform.setSEO))
     Platform.whenFontsReady(() =>
       load()
-        .flatMap(_ => show(at(URLPath(Platform.path())).getOrElse(screen), push = false))
+        .flatMap(_ => show(at(URLPath(window.within(Platform.path()))).getOrElse(screen), push = false))
         .map { _ =>
           // drawn: whatever the page held in its place until now (a server's plain HTML of it) goes
           Platform.drawn()
@@ -246,7 +251,7 @@ trait ScreenManager extends TaskSupport {
 
   /** The screen being left for `next` goes on the history, with its focus. */
   private def remember(next: Screen): Unit =
-    active().filterNot(_ eq next).foreach(current => backStack = (current, Focus.focused(), shownAt) :: backStack)
+    active().filterNot(_ eq next).foreach(current => backStack = (current, window.focus.focused(), shownAt) :: backStack)
 
   /** Show `screen` with only `under` behind it, whatever came before: Back returns to `under`, at its default focus. A
     * section of an app's shell, which Back leaves for the shell's first screen. `under` itself is shown with nothing
@@ -275,7 +280,7 @@ trait ScreenManager extends TaskSupport {
     else Platform.later(() => serially(() =>
       // still showing and still to be rebuilt (else when it is next shown, or it already has been)
       if (active().exists(_ eq screen) && stale.exists(_ eq screen))
-        change(screen, push = false, Focus.focused()).map(_ => done(()))
+        change(screen, push = false, window.focus.focused()).map(_ => done(()))
       else Task(done(()))))
   }
 
@@ -366,30 +371,30 @@ trait ScreenManager extends TaskSupport {
         dropped.filter(s => s.oneShowing).foreach(s => Platform.after(1.0, () =>
           if (!loaded.exists(_ eq s) && !active().exists(_ eq s) && !backStack.exists(_._1 eq s)) Screen.dispose(s)))
         // what it carried across may have put the focus somewhere of its own
-        val before = Focus.focused()
+        val before = window.focus.focused()
         carry()
-        val carried = Focus.focused().filter(f => !before.exists(_ eq f) && Focus.showing(f))
+        val carried = window.focus.focused().filter(f => !before.exists(_ eq f) && Focus.showing(f))
         screen match {
           case _ if carried.nonEmpty => ()
           // where a pointer is used, the focus is put back only for the keys, and starts only at a field (Focus.starts)
           case u: UIScreen =>
-            val back = if (!Focus.restores) None
+            val back = if (!window.focus.restores) None
               else focus.filter(Focus.showing).orElse(place.flatMap(p => standing(u.screenRoot, p)))
             val start = u.defaultFocus()
             val target = back.getOrElse(start)
-            if (back.isEmpty && !Focus.starts(start, u.startsFocused)) ()
+            if (back.isEmpty && !window.focus.starts(start, u.startsFocused)) ()
             else if (Focus.showing(target)) target.focus()
             else pendingFocus = Some(screen -> target)
-          case _ => if (Focus.restores) focus.filter(Focus.showing).foreach(_.focus())
+          case _ => if (window.focus.restores) focus.filter(Focus.showing).foreach(_.focus())
         }
         // run with `focusAudit`, each screen names what no arrow can reach from where it starts
         if (Platform.launchArg("focusAudit").nonEmpty) Platform.after(2.0, () =>
-          Focus.unreached(ui).foreach(line => Platform.log("[focus-audit] " + screen.getClass.getSimpleName + ": " + line)))
+          Focus.unreached(window.root).foreach(line => Platform.log("[focus-audit] " + screen.getClass.getSimpleName + ": " + line)))
         screen match {
-          case p: PathActivation if push => Platform.pushPath(p.path.value)
+          case p: PathActivation if push => window.within(Platform.pushPath(p.path.value))
           case _ => ()
         }
-        shownAt = Platform.path()
+        shownAt = window.within(Platform.path())
         // how long the screen took to leave the last, build (the first time), lay out and arrive; a slow one is
         // logged loud enough to forward, so a sluggish page in the wild shows up centrally and not only here; with the
         // share of its memory the app is using once it is up (where the platform says), to see where a device ran short
@@ -427,14 +432,15 @@ trait ScreenManager extends TaskSupport {
 
   override def update(delta: Double): Unit = {
     super.update(delta)
-    everyui.util.Clock.update(delta)
-    ui.update(delta)
+    // the clock once a frame, by the first window's manager where several run (`ScreenManager.looping`)
+    if (ScreenManager.clocks(this)) everyui.util.Clock.update(delta)
+    window.root.update(delta)
     pendingFocus.foreach { (screen, target) =>
       if (!active().exists(_ eq screen)) pendingFocus = None
       else if (Focus.showing(target)) {
         // unless the person has already put the focus somewhere on this screen (not where it is only held, the screen
         // itself, for want of anywhere to be)
-        if (Focus.focused().forall(f => !Focus.navigable(f))) target.focus()
+        if (window.focus.focused().forall(f => !Focus.navigable(f))) target.focus()
         pendingFocus = None
       }
     }
@@ -450,7 +456,7 @@ trait ScreenManager extends TaskSupport {
       update(step)
     }
     scribe.info("frozen at " + freezeSeconds.toString + "s")
-    dump(ui, "")
+    dump(window.root, "")
     Platform.frozen()
   }
 
@@ -471,7 +477,9 @@ trait ScreenManager extends TaskSupport {
     * default. */
   protected def frame(ms: Double, updateMs: Double): Unit = ()
 
-  private def live(): Unit = {
+  // one frame loop for the app (`Frames` has one), which this joins: started by the first manager to run, it steps
+  // every window's, each as its window acts
+  private def live(): Unit = if (ScreenManager.join(this)) {
     val reports = reportsFps
     // measuring the frame rate draws every frame, so what is measured is the rate the app holds, not how often it idles
     if (Platform.launchArg("fps") == "1") Frames.hold()
@@ -487,13 +495,14 @@ trait ScreenManager extends TaskSupport {
       if (from > last) everyui.util.Clock.update((from - last) / 1000.0)
       // the frame that has just ended, with the work it began with, and measured where it is (`everyui.perf.Perf`)
       if (last >= 0.0) {
-        frame(now - from, worked)
+        ScreenManager.looping.foreach(m => m.frame(now - from, worked))
         if (Perf.on) Perf.frame(now - from, worked, now)
         if (FrameLog.on) FrameLog.frame(now - from, worked, now)
         if (everyui.debug.Debug.any) everyui.debug.Debug.frameEnded(now - from, worked)
       }
       if (everyui.debug.Debug.perf) everyui.debug.Debug.frameBegan()
-      update(if (last < 0.0) 0.0 else (now - from) / 1000.0)
+      val delta = if (last < 0.0) 0.0 else (now - from) / 1000.0
+      ScreenManager.looping.foreach(m => m.window.within(m.update(delta)))
       worked = Platform.ticks() - now
       last = now
       // a second's count of frames is only ever of frames that ran one after another
@@ -507,7 +516,7 @@ trait ScreenManager extends TaskSupport {
         frames = 0.0
         reported = now
       }
-    }, () => needsFrames, () => if (!ticking && everyui.util.Clock.watched) {
+    }, () => ScreenManager.looping.exists(_.needsFrames), () => if (!ticking && everyui.util.Clock.watched) {
       // idle, with something bound to the clock: a frame when it next moves on, if anything still follows it then
       ticking = true
       Platform.after(everyui.util.Clock.untilTick, () => {
@@ -519,8 +528,27 @@ trait ScreenManager extends TaskSupport {
 }
 
 object ScreenManager {
-  /** The app's screen manager, once it runs: where a [[everyui.component.Link]] to a path looks for its screen. */
-  var running: Option[ScreenManager] = None
+  /** The screen manager of the window acting (`Window.current`), once it runs: where a [[everyui.component.Link]] to a
+    * path looks for its screen. Each window runs its own. */
+  def running: Option[ScreenManager] = Window.current.screens
+  def running_=(m: Option[ScreenManager]): Unit = Window.current.screens = m
+
+  // the managers the app's one frame loop steps, a window's each, the first opened first
+  private[screen] var looping: List[ScreenManager] = Nil
+
+  // `m` stepped by the frame loop from now on, in place of any its window ran before: whether the loop starts afresh
+  // for it, as it does where no other window's runs (one window's manager run again, a spec's, takes the loop over)
+  private[screen] def join(m: ScreenManager): Boolean = {
+    val others = looping.filterNot(x => (x eq m) || (x.window eq m.window))
+    looping = others :+ m
+    others.isEmpty
+  }
+
+  /** `m` stepped no more: its window closed. The loop goes on for the others. */
+  private[everyui] def left(m: ScreenManager): Unit = looping = looping.filterNot(_ eq m)
+
+  // whether `m` moves the clock on as it updates: the first the loop steps, or one not in the loop (frozen, a spec's)
+  private[screen] def clocks(m: ScreenManager): Boolean = looping.isEmpty || (looping.head eq m) || !looping.exists(_ eq m)
 
   /** Show `path`'s screen in the running app. Whether there was one. */
   def navigate(path: String): Boolean = running.exists(_.go(path))

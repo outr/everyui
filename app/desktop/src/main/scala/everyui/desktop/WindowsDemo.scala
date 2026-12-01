@@ -1,41 +1,67 @@
 package everyui.desktop
 
-import everyui.Color
+import everyui.{Color, Window}
 import everyui.component.*
 import everyui.layout.VerticalLayout
 import everyui.menu.MenuItem
 import everyui.render.Platform
 import everyui.theme.Theme
 import everyui.tray.{Tray, TrayImage}
-import everyui.ui
 import everyui.window.Windows
 import reactify.*
 
-/** The app's windows on the desktop (`--demo=windows`): each says its path, its process and whether it is the
-  * primary, in a colour of its path's own; New window (a button, and the tray's menu, which only the primary shows)
-  * opens another at `/w/<n>`. Each window logs itself as it starts and as it becomes the primary
-  * ("[ui] [windows] pid 4242 at /w/1, primary false"), for a check to read. */
+/** The app's windows on the desktop (`--demo=windows`), every one in the one process: each says its path, its window and
+  * the process, in a colour of its path's own; New window (a button, and the tray's menu, which the primary shows)
+  * opens another at `/w/<pid>-<n>`. Each window logs itself as it starts and as its process becomes the primary
+  * ("[ui] [windows] pid 4242 window 2 at /w/4242-1, primary true"), and as it closes ("[ui] [windows] pid 4242 window 2
+  * closed"), for a check to read. `setup` is the app's once (its tray), `run` each window's. */
 object WindowsDemo {
   private val shades = List("#e3f2fd", "#fff3e0", "#e8f5e9", "#f3e5f5", "#fffde7", "#e0f7fa")
+  private lazy val pid = new java.io.File("/proc/self").getCanonicalFile.getName
+  private val opened = Var(0)
 
-  def run(): Unit = {
-    val pid = new java.io.File("/proc/self").getCanonicalFile.getName
-    val path = Platform.path()
-    val opened = Var(0)
-    def open(): Unit = {
-      opened @= opened() + 1
-      val at = "/w/" + pid + "-" + opened()
-      Platform.log("[windows] pid " + pid + " opens " + at + ": " + Platform.openWindow(at))
+  private def open(): Unit = {
+    opened @= opened() + 1
+    val at = "/w/" + pid + "-" + opened()
+    Platform.log("[windows] pid " + pid + " opens " + at + ": " + Platform.openWindow(at))
+  }
+
+  /** The app's own, once: its tray, whose New window opens another; and with `--auto=`, steps taken a little apart,
+    * each logged, for a check to drive the app by (`open:/path` a window opened at a path in the window acting,
+    * `close:<n>` window n closed as its close button closes it, `keep` the app kept going with every window closed). */
+  def setup(): Unit = {
+    if (Tray.supported) Tray.show(TrayImage.disc(Theme.accent(), 64), "Windows demo").foreach { t =>
+      t.menu := List(MenuItem("New window", () => open()), MenuItem.separator, MenuItem("Quit", () => sys.exit(0)))
     }
-    def said(): Unit = Platform.log("[windows] pid " + pid + " at " + (if (path.isEmpty) "/" else path) +
+    val steps = Platform.launchArg("auto").split(',').toList.filter(_.nonEmpty)
+    def step(left: List[String]): Unit = left match {
+      case s :: rest =>
+        Platform.log("[windows] pid " + pid + " step " + s)
+        if (s.startsWith("open:")) Platform.openWindow(s.drop(5))
+        else if (s.startsWith("close:")) Window.all.find(_.number.toString == s.drop(6)).foreach(_.close())
+        else if (s == "keep") Windows.keepRunning(true)
+        Platform.after(0.6, () => step(rest))
+      case Nil => Platform.log("[windows] pid " + pid + " steps done, open " + Window.all.map(_.number).mkString(" "))
+    }
+    if (steps.nonEmpty) Platform.after(1.0, () => step(steps))
+  }
+
+  /** A window's content. */
+  def run(): Unit = {
+    val here = Window.current
+    val root = here.root
+    val path = Platform.path()
+    val where = if (path.isEmpty) "/" else path
+    def said(): Unit = Platform.log("[windows] pid " + pid + " window " + here.number + " at " + where +
       ", primary " + Windows.primary())
     said()
-    Windows.primary.attach(_ => said())
+    Windows.primary.attach(_ => if (here.isOpen) said())
+    here.onClose(() => Platform.log("[windows] pid " + pid + " window " + here.number + " closed"))
 
     val ground = new Container {
-      size.width := ui.size.width()
-      size.height := ui.size.height()
-      backgroundColor @= Color.fromHex(shades(math.abs(path.hashCode) % shades.size))
+      size.width := root.size.width()
+      size.height := root.size.height()
+      backgroundColor @= Color.fromHex(shades(math.abs(where.hashCode) % shades.size))
     }
     val card = new Container {
       position.left @= 48.0
@@ -46,15 +72,11 @@ object WindowsDemo {
       backgroundColor := Theme.surface()
       layout @= Some(VerticalLayout(12.0))
       children ++= List(
-        TextView("Window at " + (if (path.isEmpty) "/" else path), 28.0),
-        TextView("Process " + pid, 16.0, Theme.muted()),
-        TextView.bound(if (Windows.primary()) "The primary window" else "Not the primary", 16.0),
+        TextView("Window at " + where, 28.0),
+        TextView("Window " + here.number + " of process " + pid, 16.0, Theme.muted()),
+        TextView.bound(if (Windows.primary()) "The primary" else "Not the primary", 16.0),
         new Button("New window", () => open()))
     }
-    ui.children ++= List(ground, card)
-
-    if (Tray.supported) Tray.show(TrayImage.disc(Theme.accent(), 64), "Windows demo").foreach { t =>
-      t.menu := List(MenuItem("New window", () => open()), MenuItem.separator, MenuItem("Quit", () => sys.exit(0)))
-    }
+    root.children ++= List(ground, card)
   }
 }

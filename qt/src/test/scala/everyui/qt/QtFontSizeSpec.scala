@@ -34,7 +34,7 @@ class QtFontSizeSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   // each label drawn at `zoom`: its measured width and the width of its ink, both in the app's pixels
   private def drawn(zoom: Double): List[(Double, Double)] = {
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
     Platform.setUiScale(zoom)
     val page = Nodes.container()
     page.setWidth(800.0)

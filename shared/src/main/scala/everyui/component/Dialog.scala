@@ -2,7 +2,6 @@ package everyui.component
 
 import everyui.layout.{HorizontalLayout, VerticalLayout}
 import everyui.theme.Theme
-import everyui.ui
 import reactify.*
 
 /** A dialog: a title, whatever goes in `body` (stacked; it scrolls when taller than the screen leaves room for),
@@ -17,7 +16,7 @@ class Dialog(title: String, width: Double = 440.0) extends Container {
   val buttons: Container = Row(8.0)()
   private val scroll = new ScrollContainer {
     size.width @= width
-    size.height := math.min(body.contentHeight(), ui.size.height() - 220.0)
+    size.height := math.min(body.contentHeight(), window.root.size.height() - 220.0)
     content.size.height := body.contentHeight
     content.children += body
   }

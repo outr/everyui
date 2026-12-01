@@ -159,8 +159,8 @@ class TabGroups[K](val label: K => String, val content: K => Component, val id: 
     visible @= false
   }
   private val catcher: Container = new Container {
-    size.width := ui.size.width()
-    size.height := ui.size.height()
+    size.width := window.root.size.width()
+    size.height := window.root.size.height()
   }
 
   groups @= TabTrees.groups(tree)
@@ -174,7 +174,7 @@ class TabGroups[K](val label: K => String, val content: K => Component, val id: 
   // the strips gone, a drag under way stops and a tab focused gives the focus to what it shows
   barShown.attach(on => if (!on) {
     if (pressed.nonEmpty) {
-      ui.children -= catcher
+      window.root.children -= catcher
       cancelDrag()
     }
     groups().find(g => Focus.focused().exists(c => Focus.within(c, g.bar))).foreach(_.focusTab())
@@ -666,7 +666,7 @@ class TabGroups[K](val label: K => String, val content: K => Component, val id: 
   private[kit] def press(g: TabGroup[K], k: K, x: Double, y: Double): Unit = {
     pressed = Some((g, k, x, y))
     dragging = false
-    ui.children += catcher
+    window.root.children += catcher
   }
   catcher.event.pointer.move.attach(e => dragTo(e.x, e.y))
   catcher.event.pointer.up.attach(e => drop(e.x, e.y))
@@ -691,7 +691,7 @@ class TabGroups[K](val label: K => String, val content: K => Component, val id: 
         children += words
       }
       ghost = Some(tag)
-      ui.children += tag
+      window.root.children += tag
     }
     if (dragging) {
       ghost.foreach { t =>
@@ -705,7 +705,7 @@ class TabGroups[K](val label: K => String, val content: K => Component, val id: 
 
   /** Let go at `x`, `y`: the tab lands where it was lit, or, never dragged, is shown as a click shows it. */
   private[kit] def drop(x: Double, y: Double): Unit = pressed.foreach { case (g, k, _, _) =>
-    ui.children -= catcher
+    window.root.children -= catcher
     if (dragging) {
       landingAt(x, y).foreach { case (to, where, at) =>
         if (where == TabDropZone.Into) move(g, k, to, at)
@@ -728,7 +728,7 @@ class TabGroups[K](val label: K => String, val content: K => Component, val id: 
   }
 
   private def cancelDrag(): Unit = {
-    ghost.foreach(t => ui.children -= t)
+    ghost.foreach(t => window.root.children -= t)
     ghost = None
     pressed = None
     dragging = false
@@ -782,7 +782,7 @@ class TabGroups[K](val label: K => String, val content: K => Component, val id: 
 
   // Escape lets a drag go without moving anything
   private val escape = Focus.onKey(k => if ((k == Key.Escape || k == Key.Back) && pressed.nonEmpty) {
-    ui.children -= catcher
+    window.root.children -= catcher
     cancelDrag()
     true
   } else false)

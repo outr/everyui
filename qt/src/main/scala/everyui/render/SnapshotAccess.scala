@@ -3,7 +3,7 @@ package everyui.render
 import everyui.Color
 import everyui.capture.SnapshotImage
 import everyui.draw.Figure
-import everyui.qt.Abi
+import everyui.qt.{Abi, Host}
 
 /** Pictures of the app (`everyui.capture.Snapshot`): the Qt layer draws a node, or the window's root, into an image
   * (QWidget::render) over the first solid background round it, and hands it back as a PNG; figures and a picture's
@@ -16,7 +16,7 @@ object SnapshotAccess {
   def node(node: RenderNode, scale: Double, done: Option[SnapshotImage] => Unit): Unit = done(taken(node.sg, scale))
 
   /** The window's root at the window's size, over its background. */
-  def window(scale: Double, done: Option[SnapshotImage] => Unit): Unit = done(taken(0L, scale))
+  def window(scale: Double, done: Option[SnapshotImage] => Unit): Unit = done(taken(Host.root, scale))   // the window acting's
 
   /** The figures as a drawing draws them, `width` by `height` at `scale`, over `background` (clear for none). */
   def figures(figures: List[Figure], width: Double, height: Double, scale: Double, background: Option[Color],

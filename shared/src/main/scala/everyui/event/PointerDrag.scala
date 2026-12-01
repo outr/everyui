@@ -1,7 +1,6 @@
 package everyui.event
 
 import everyui.component.{Component, Container}
-import everyui.ui
 
 /** A pointer or a finger dragged across `target`: `place` hears where it is, relative to the target's box, from the
   * press until it lets go, wherever it goes meanwhile, and `end` hears that it let go. While it drags, a sheet over the
@@ -18,10 +17,12 @@ class PointerDrag(target: Component, place: (Double, Double) => Unit, end: () =>
   // put up for each drag and kept between them (held aside), and taken apart with the target, as it follows the
   // screen's size
   private val catcher: Container = Component.heldAside(new Container)
-  catcher.size.width := ui.size.width()
-  catcher.size.height := ui.size.height()
+  // (over the window `target` is in, and put up in it)
+  catcher.size.width := target.window.root.size.width()
+  catcher.size.height := target.window.root.size.height()
+  private var over: Container = null
   target.onDispose(() => {
-    if (grabbed) ui.children -= catcher
+    if (grabbed) over.children -= catcher
     catcher.dispose()
   })
   target.touchDrags @= true
@@ -41,7 +42,8 @@ class PointerDrag(target: Component, place: (Double, Double) => Unit, end: () =>
       everyui.focus.Focus.dragging()
       if (target.focusable() && everyui.focus.Focus.clickFocuses(target) && !target.focused()) target.focus()
       grabbed = true
-      ui.children += catcher
+      over = target.window.root
+      over.children += catcher
       at(e)
     }
 
@@ -54,7 +56,7 @@ class PointerDrag(target: Component, place: (Double, Double) => Unit, end: () =>
     e.consume()
     at(e)
     grabbed = false
-    ui.children -= catcher
+    over.children -= catcher
     end()
   }
 

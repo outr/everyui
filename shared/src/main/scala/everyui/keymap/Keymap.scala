@@ -48,11 +48,12 @@ class Keymap {
 object Keymap {
   /** The app's own shortcuts, in force on every screen. */
   lazy val global: Keymap = new Keymap
-  /** The showing screen's keymap, as the screen manager says. */
-  val shown: Var[() => Option[Keymap]] = Var(() => None)
+  /** The showing screen's keymap in the window acting, as its screen manager says. */
+  def shown: Var[() => Option[Keymap]] = everyui.Window.current.keymapShown
 
-  /** Keymaps put over the screen's while something is up (a dialog, a picker: `layer`), the newest first. */
-  val layers: Var[List[Keymap]] = Var(Nil)
+  /** Keymaps put over the screen's in the window acting while something is up there (a dialog, a picker: `layer`), the
+    * newest first. */
+  def layers: Var[List[Keymap]] = everyui.Window.current.keymapLayers
 
   /** `keymap` in force over the screen's and the global one, and over any layer before it, until the function returned
     * is called: a dialog's or a picker's own shortcuts while it is up.
@@ -61,8 +62,9 @@ object Keymap {
     *   off()                                 // as it closes
     * }}} */
   def layer(keymap: Keymap): () => Unit = {
-    layers @= keymap :: layers().filterNot(_ eq keymap)
-    () => layers @= layers().filterNot(_ eq keymap)
+    val in = layers
+    in @= keymap :: in().filterNot(_ eq keymap)
+    () => in @= in().filterNot(_ eq keymap)
   }
 
   /** The keymaps in force, the most particular first: the layers, the showing screen's, then the global one. */

@@ -90,7 +90,7 @@ class QtSpinSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
   }
 
   override def beforeAll(): Unit = {
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
     Abi.eui_audit(1)
     build()
   }
@@ -99,7 +99,7 @@ class QtSpinSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
     Abi.eui_audit(0)
     Platform.setUiScale(1.0)
     made.foreach(_.dispose())
-    Abi.eui_window(0, 0, 0)
+    Abi.eui_window(0L, 0, 0, 0)
   }
 
   "Small endless motions" should {

@@ -21,7 +21,7 @@ class QtDebugSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
   private val made = scala.collection.mutable.ListBuffer.empty[RenderNode]
 
   override def beforeAll(): Unit = {
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
     Debug.toLog = false
   }
   override def afterAll(): Unit = {
@@ -29,7 +29,7 @@ class QtDebugSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
     Debug.toLog = true
     Debug.lines.reactions -= listening
     made.foreach(_.dispose())
-    Abi.eui_window(0, 0, 0)
+    Abi.eui_window(0L, 0, 0, 0)
   }
 
   // a `gc` field's collections and their ms: `<n> in <ms>ms`

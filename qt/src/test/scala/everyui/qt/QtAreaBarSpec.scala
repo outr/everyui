@@ -29,7 +29,7 @@ class QtAreaBarSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   // `area` at the top of a page that scrolls, at the window's top left, with room under it
   private def inPage(area: TextArea)(test: ScrollContainer => Unit): Unit = {
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
     val below = new Container
     below.size.width @= 800.0
     below.size.height @= 900.0

@@ -64,10 +64,14 @@ object Tray {
     * (`supported`). The app goes on with its windows closed while it is there. In a window that is not the primary
     * (`everyui.window.Windows`) the icon is kept out of the tray, set by the app as ever, until this window takes over
     * as the primary ends: one icon for the app, however many windows it has. */
+  /** Whether an icon is in the tray, which keeps the app going with its windows closed. */
+  @volatile private[everyui] var keeping: Boolean = false
+
   def show(icon: TrayImage, tooltip: String): Option[TrayIcon] = if (!supported) None else {
     val app = everyui.render.Host.app
     // the platform's own, made as the icon goes into the tray
     def kept(h: TrayHost): Option[TrayHost] = {
+      keeping = true
       javafx.application.Platform.setImplicitExit(false)
       Some(h)
     }

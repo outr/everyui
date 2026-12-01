@@ -1,7 +1,6 @@
 package everyui.list
 
 import everyui.component.{Component, ScrollContainer}
-import everyui.ui
 import reactify.*
 
 /** Where the view onto `c` is, down it: the part of `c` that the nearest ScrollContainer it is in scrolling up and down
@@ -25,7 +24,7 @@ private[list] class ViewWindow(c: Component, changed: () => Unit) {
   /** How long the view is: the scroll's height, else the screen's (720 before either has one). */
   def length: Double = {
     val own = scroll.map(_.size.height()).getOrElse(0.0)
-    if (own > 0.0) own else if (ui.size.height() > 0.0) ui.size.height() else 720.0
+    if (own > 0.0) own else if (c.window.root.size.height() > 0.0) c.window.root.size.height() else 720.0
   }
 
   /** The scroll moved by `by` (rows above the view grew or shrank, and what shows is kept where it was). */
@@ -61,7 +60,7 @@ private[list] class ViewWindow(c: Component, changed: () => Unit) {
   def onScreen: Boolean = {
     var at: Component = c
     while (at.parent().nonEmpty) at = at.parent().get
-    at eq ui
+    at.isInstanceOf[everyui.WindowRoot]
   }
 
   private def clear(): Unit = {
@@ -94,7 +93,7 @@ private[list] class ViewWindow(c: Component, changed: () => Unit) {
       }
       at = x.parent()
     }
-    if (scroll.isEmpty) hear(ui.size.height, changed)
+    if (scroll.isEmpty) hear(c.window.root.size.height, changed)
   }
 
   private def rewatch(): Unit = {

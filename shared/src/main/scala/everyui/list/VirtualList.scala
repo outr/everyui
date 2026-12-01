@@ -990,7 +990,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   private def rooted: Boolean = {
     var at: Component = this
     while (at.parent.get.nonEmpty) at = at.parent.get.get
-    at eq everyui.ui
+    at.isInstanceOf[everyui.WindowRoot]
   }
   // each of it and what it is in listened to for being put somewhere, until it is in `ui`: listened to again up the
   // new line as one is put in something that is not

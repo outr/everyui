@@ -26,7 +26,7 @@ class QtIdleAllocSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll w
   }
 
   override def beforeAll(): Unit = {
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
     Debug.toLog = false
     (0 until 12).foreach { i =>
       val row = Nodes.container()
@@ -49,7 +49,7 @@ class QtIdleAllocSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll w
     Debug.disable()
     Debug.toLog = true
     made.foreach(_.dispose())
-    Abi.eui_window(0, 0, 0)
+    Abi.eui_window(0L, 0, 0, 0)
   }
 
   "A window at rest" should {

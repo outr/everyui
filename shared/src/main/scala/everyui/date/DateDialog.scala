@@ -74,10 +74,10 @@ private[date] object DateDialog {
     // lined up with the anchor's start: its right edge in a right-to-left language
     panel.position.left := math.max(8.0, math.min(
       if (everyui.i18n.Direction.rtl()) left + anchor.size.width() - panel.size.width() else left,
-      ui.size.width() - panel.size.width() - 8.0))
+      panel.window.root.size.width() - panel.size.width() - 8.0))
     panel.position.top := {
       val under = top + anchor.size.height() + 4.0
-      if (under + panel.size.height() <= ui.size.height() - 8.0) under
+      if (under + panel.size.height() <= panel.window.root.size.height() - 8.0) under
       else math.max(8.0, top - panel.size.height() - 4.0)
     }
   }

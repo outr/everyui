@@ -39,7 +39,7 @@ class QtHistorySpec extends AnyWordSpec with Matchers with OnQtThread with Befor
   private val alt = 4
 
   private def focusOn(c: Component): Unit = {
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
     everyui.ui.children += c
     c.focus()
     Abi.eui_test_pump(60.0)

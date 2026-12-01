@@ -1,7 +1,7 @@
 package everyui.coach
 
 import everyui.component.{Component, Container}
-import everyui.{Color, PlatformKind, ui}
+import everyui.{Color, PlatformKind, WindowRoot, ui}
 import everyui.draw.{Drawing, Figure, Path}
 import everyui.easing.Easing
 import everyui.event.PointerKind
@@ -43,10 +43,13 @@ class Spotlight(initial: List[Component]) extends Container {
   /** The dim. */
   val shade: Var[Color] = own(Var(Theme.backdrop()))
 
+  // over the window acting as it is made, whichever acts later
+  private[coach] val over: WindowRoot = ui
+
   ringColor := Theme.accent()
   shade := Theme.backdrop()
-  size.width := ui.size.width()
-  size.height := ui.size.height()
+  size.width := over.size.width()
+  size.height := over.size.height()
 
   // the hole round the targets on the screen: empty (all dim) with none showing
   val holeLeft: Val[Double] = own(Val(edge(_.absoluteLeft, least = true)))
@@ -124,7 +127,7 @@ class Spotlight(initial: List[Component]) extends Container {
 
   // whether `c` is on a part of the screen put up before this, and so under the dim
   private def under(c: Component): Boolean = {
-    val all = ui.children()
+    val all = over.children()
     val mine = all.indexWhere(_ eq this)
     val at = all.indexWhere(_ eq Focus.layer(c))
     mine >= 0 && at >= 0 && at < mine
@@ -135,7 +138,7 @@ class Spotlight(initial: List[Component]) extends Container {
   /** Over the screen, fading in. */
   def show(): Spotlight = {
     opacity @= 0.0
-    ui.children += this
+    over.children += this
     Spotlight.up = this :: Spotlight.up
     fading = Some(opacity.to(1.0).in(Spotlight.fade).easing(Easing.cubicInOut).start())
     this
@@ -146,7 +149,7 @@ class Spotlight(initial: List[Component]) extends Container {
     Spotlight.up = Spotlight.up.filterNot(_ eq this)
     fading.foreach(_.cancel())
     fading = Some(sequential(opacity.to(0.0).in(Spotlight.fade).easing(Easing.cubicInOut), synchronous {
-      ui.children -= this
+      over.children -= this
       dispose()
     }).start())
   }
@@ -166,7 +169,11 @@ object Spotlight {
   }
 
   /** Whether a pointer's `kind` at `c`, at `x`, `y`, is heard: not under a spotlight's dim, outside its hole. */
-  def lets(c: Component, kind: PointerKind, x: Double, y: Double): Boolean = up.forall(_.lets(c, kind, x, y))
+  def lets(c: Component, kind: PointerKind, x: Double, y: Double): Boolean =
+    up.isEmpty || {
+      val in = c.window
+      up.forall(s => !(s.over.window eq in) || s.lets(c, kind, x, y))
+    }
 
   /** Whether the platform rounds the hole: it draws curves. */
   def curves: Boolean =

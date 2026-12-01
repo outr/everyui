@@ -77,8 +77,14 @@ int32_t eui_load_font(const char *path);
 // layer is called after it (but eui_after from another thread, which is dropped)
 void eui_run(void);
 void eui_quit(void);
-// the window: its size where above 0, and shown (1), hidden (0), brought to the front (2), closed (3) or left (-1)
-void eui_window(int32_t width, int32_t height, int32_t shown);
+// A window is named by its content's node, its root (0: the first still open). The first is made by eui_init and given
+// its root by eui_set_root; another is made by eui_window_open, its root a node in no window, and is shown by
+// eui_window. Its events (EUI_RESIZE, EUI_WINDOW_FOCUS, EUI_CLOSE, EUI_FIRST_PAINT, EUI_PRESENCE) and a key that came to
+// it are told with its root as the node. Closed for good (EUI_CLOSE, a 1), it is let go once the loop comes round; the
+// last closed ends the loop, unless eui_keep_running.
+// a window: its size where above 0, and shown (1), hidden (0), brought to the front (2), closed (3: as a close the program
+// held and let go; 4: as its close button closes it, the program asked first) or left (-1)
+void eui_window(uint64_t win, int32_t width, int32_t height, int32_t shown);
 // the app's id, before eui_init: its desktop file's name, the windows' Wayland app_id and X11 WM_CLASS
 void eui_app_id(const char *id);
 // before eui_init, where the app has embeds (everyui-qt-web): OpenGL contexts shared, as Qt WebEngine asks of the application
@@ -86,12 +92,17 @@ void eui_app_id(const char *id);
 // Qt's RHI from the first, so the first embed's view does not make it again
 void eui_share_gl(void);
 // the window put at x, y on the screen (its frame's corner), where the platform lets an app place it (X11, not Wayland)
-void eui_window_place(int32_t x, int32_t y);
-// where the window is and its content's size, and whether it is shown: x, y, width, height, shown in out[0..4]
-void eui_window_geometry(int32_t *out);
-// a program started apart from this one: its words parted by 0x1f (the unit separator), the program first; this
-// one's output its own, and nothing else of this one's open in it. 0 where it started
-int32_t eui_spawn(const char *command);
+void eui_window_place(uint64_t win, int32_t x, int32_t y);
+// where a window is and its content's size, and whether it is shown: x, y, width, height, shown in out[0..4]
+void eui_window_geometry(uint64_t win, int32_t *out);
+// another window of the app's, `width` by `height`, its content `root` (a node in no window), made and not yet shown;
+// 0 where it was made
+int32_t eui_window_open(uint64_t root, int32_t width, int32_t height);
+// the root of the window a node is in, 0 for none
+uint64_t eui_window_of(uint64_t node);
+// what the system says of a window: its screen's pixels to each of its own, whether it has the focus (1), its screen's
+// refresh rate, whether it is minimised (1) and whether it is shown (1), in out[0..4]
+void eui_window_facts(uint64_t win, double *out);
 
 // the tree
 uint64_t eui_node_new(int32_t kind);
@@ -189,6 +200,8 @@ void eui_web_release(uint64_t node);
 void eui_web_reply(uint64_t job, const uint8_t *bytes, size_t length, const char *mime);
 
 // test and measure hooks: input to this window's own nodes, never to the system
+// the window the hooks below address, by its root (0, as they start: the first still open)
+void eui_test_target(uint64_t win);
 int32_t eui_screenshot(const char *path);
 // the window as it was last put on the screen, its paints come first: what each repaint left, part by part, where
 // eui_screenshot draws it all again

@@ -143,7 +143,10 @@ class DateField(label: => String = DateWords.date, val value: Var[Option[Calenda
       val picker = new DatePicker(Var(now), min, max, firstDay, CalendarDate.today(), headline = false)
       val panel = DateDialog.panel(picker)
       DateDialog.place(panel, line)
-      ui.children += panel
+      // in the field's window, which its presses and its focus are heard in
+      val root = line.window.root
+      val held = line.window.focus
+      root.children += panel
       dropped = Some(panel -> picker)
       picker.value.attach(v => if (typed.nonEmpty && typed == v) typed = None else v.foreach { d =>
         close()
@@ -151,20 +154,20 @@ class DateField(label: => String = DateWords.date, val value: Var[Option[Calenda
         input.foreach(_.focus())
       })
       // Escape (or Back) puts it away, before anything else hears it
-      val unback = Focus.onBack(_ => {
+      val unback = held.onBack(_ => {
         val was = dropped.nonEmpty
         close()
         was
       })
       // a press anywhere but on it or the field puts it away
-      val pressing = ui.event.pointer.down.attach { e =>
+      val pressing = root.event.pointer.down.attach { e =>
         if (!inside(panel, e.x, e.y) && !inside(line, e.x, e.y)) close()
       }
       // the focus gone somewhere else, by Tab or by the app
-      val leaving = Focus.focused.attach { f =>
+      val leaving = held.focused.attach { f =>
         if (f.exists(c => !Focus.within(c, panel) && !Focus.within(c, line))) close()
       }
-      undrop = List(unback, () => ui.event.pointer.down.reactions -= pressing, () => Focus.focused.reactions -= leaving)
+      undrop = List(unback, () => root.event.pointer.down.reactions -= pressing, () => held.focused.reactions -= leaving)
     }
 
   /** The calendar a press dropped put away, where it is down. */
@@ -173,7 +176,7 @@ class DateField(label: => String = DateWords.date, val value: Var[Option[Calenda
     val stops = undrop
     undrop = Nil
     stops.foreach(f => f())
-    ui.children -= panel
+    panel.window.root.children -= panel
     panel.dispose()
   }
 

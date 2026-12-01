@@ -8,7 +8,7 @@ import java.io.File
   * and the first to get it as the holder ends takes over, the socket with it. */
 private[window] object WindowLock {
   /** As `WindowBus.elect`: false where this launch handed itself over. */
-  def elect(dir: File, ask: Option[String]): Boolean = {
+  def elect(dir: File, ask: Option[(String, String)]): Boolean = {
     val lock = new File(dir, "primary.lock").getPath
     val socket = new File(dir, "primary.socket").getPath
     def serve(): Unit = LocalLock.serve(socket, line => {
@@ -22,7 +22,7 @@ private[window] object WindowLock {
       serve()
       true
     }
-    else if (ask.exists(what => handOver(socket, if (what == "open") "open " else what))) false
+    else if (ask.exists((what, path) => handOver(socket, if (what == "open") "open " + path else what))) false
     else {
       Windows.secondary()
       LocalLock.await(lock, () => {

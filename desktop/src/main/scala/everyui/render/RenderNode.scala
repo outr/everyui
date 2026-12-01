@@ -1327,15 +1327,16 @@ object Host {
   val aligned: java.util.Set[RenderNode] = java.util.Collections.synchronizedSet(
     java.util.Collections.newSetFromMap(new java.util.WeakHashMap[RenderNode, java.lang.Boolean]()))
 
-  /** The path the app is at: `--path=` to start somewhere, then wherever it last pushed. */
-  var path: String = ""
+  /** The path the window acting is at: `--path=` to start somewhere, then wherever it last pushed (`FxWindow`). */
+  def path: String = FxWindow.current.facts.path
+  def path_=(p: String): Unit = FxWindow.current.facts.path = p
   /** The paths it has been at (`Platform.pushPath`), from the one it started at: made when it is first asked for. */
-  private[everyui] var history: everyui.app.PathHistory = null
-  private[everyui] def paths: everyui.app.PathHistory = {
-    if (history == null) history = new everyui.app.PathHistory(path)
-    history
-  }
-  var scene: Scene = null
+  private[everyui] def history: everyui.app.PathHistory = FxWindow.current.facts.history
+  private[everyui] def history_=(h: everyui.app.PathHistory): Unit = FxWindow.current.facts.history = h
+  private[everyui] def paths: everyui.app.PathHistory = FxWindow.current.facts.paths
+  /** The window acting's scene (`FxWindow`). */
+  def scene: Scene = FxWindow.current.scene
+  def scene_=(s: Scene): Unit = FxWindow.current.scene = s
   /** The screen's pixels to each of the window's (2 on a HiDPI display): the window's output scale, the primary
     * screen's before it has one. */
   def outputScale(): Double = {
@@ -1368,7 +1369,9 @@ object Host {
       (-bounds.getMinY, bounds.getMaxY)
     })
   }
-  var root: Pane = null
+  /** The window acting's scene's root, the render root `everyui.ui` is made over (`FxWindow`). */
+  def root: Pane = FxWindow.current.root
+  def root_=(p: Pane): Unit = FxWindow.current.root = p
   var assets: File = new File("assets")
   var freeze: Double = -1.0
   var screenshot: String = ""
@@ -1592,6 +1595,11 @@ object Host {
   /** The root drawn `factor` times its size from its top left, and laid out in the scene over it, so its edges are the
     * window's whether larger or smaller: the scene sizes its root to itself, and is put right whenever it does. */
   def scaleRoot(factor: Double): Unit = if (root != null && scene != null) {
+    val w = FxWindow.current
+    val root = w.root
+    val scene = w.scene
+    val rootScale = w.scale
+    def fitRoot(): Unit = fitted(root, scene, rootScale)
     if (!root.getTransforms.contains(rootScale)) {
       root.getTransforms.add(rootScale)
       // the size each input event begins at, before any node hears it
@@ -1606,8 +1614,7 @@ object Host {
     rootScale.setY(factor)
     fitRoot()
   }
-  private lazy val rootScale = new javafx.scene.transform.Scale(1.0, 1.0, 0.0, 0.0)
-  private def fitRoot(): Unit = {
+  private def fitted(root: Pane, scene: Scene, rootScale: javafx.scene.transform.Scale): Unit = {
     val w = scene.getWidth / rootScale.getX
     val h = scene.getHeight / rootScale.getY
     if (math.abs(root.getWidth - w) > 0.01 || math.abs(root.getHeight - h) > 0.01) root.resize(w, h)
@@ -1865,26 +1872,19 @@ object Platform {
 
   /** What to do when the app is at the front again after being away: its window restored after it was minimised
     * (Desktop.launch), told once and never at launch. Another window in front of it is not away. */
-  def onResume(f: () => Unit): () => Unit = {
-    resumers = resumers :+ f
-    () => resumers = resumers.filterNot(_ eq f)
-  }
+  def onResume(f: () => Unit): () => Unit = facts.onResume(f)
 
-  def resumed(): Unit = resumers.foreach(f => f())
+  def resumed(): Unit = facts.resumed()
 
-  private var resumers: List[() => Unit] = Nil
+  // what the desktop keeps of the window acting (its paths, its values, who hears it): each window its own
+  private def facts: everyui.window.WindowFacts = FxWindow.current.facts
 
   /** What to do when the app goes away from the front: another app has the screen, or the device is going to sleep.
     * A player wants to know, because nobody is watching it now. Returns what stops it being told. */
-  def onAway(f: () => Unit): () => Unit = {
-    aways = aways :+ f
-    () => aways = aways.filterNot(_ eq f)
-  }
+  def onAway(f: () => Unit): () => Unit = facts.onAway(f)
 
   /** Said by the platform when it happens. */
-  def away(): Unit = aways.foreach(f => f())
-
-  private var aways: List[() => Unit] = Nil
+  def away(): Unit = facts.away()
 
   /** The app asks before it is left while `guard` answers true, or any other guard does: here its window's close asks
     * Stay or Leave (WindowLeave). What removes it. */
@@ -2102,13 +2102,7 @@ object Platform {
   def back(): Boolean = historyBack()
   def forward(): Boolean = historyForward()
 
-  private def arrive(step: Option[String]): Boolean = step match {
-    case Some(path) =>
-      Host.path = path
-      Host.paths.tell(path)
-      true
-    case None => false
-  }
+  private def arrive(step: Option[String]): Boolean = facts.arrive(step)
 
   /** A BrowserBack or BrowserForward nothing in the app took, a path back or forward where the app listens to its path
     * (`everyui.app.History.untaken`): whether it went. */
@@ -2118,15 +2112,13 @@ object Platform {
     case _ => TextSelection.copyKey(key)
   }
 
-  /** A value kept for this window alone, as long as it is open: each window is a process of its own
-    * (`everyui.window.Windows`), so this one's. "" when there is none. */
-  def windowSetting(name: String): String = windowSettings.getOrElse(name, "")
+  /** A value kept for the window acting alone, as long as it is open, as a browser window's session storage. "" when
+    * there is none. */
+  def windowSetting(name: String): String = facts.settings.getOrElse(name, "")
 
-  /** Keep `value` under `name` for this window; "" forgets it. */
+  /** Keep `value` under `name` for the window acting; "" forgets it. */
   def saveWindowSetting(name: String, value: String): Unit =
-    windowSettings = if (value.isEmpty) windowSettings - name else windowSettings + (name -> value)
-
-  private var windowSettings: Map[String, String] = Map.empty
+    facts.settings = if (value.isEmpty) facts.settings - name else facts.settings + (name -> value)
 
   /** The time zone the device is in, as IANA names it ("America/Chicago"). */
   def timeZone(): String = java.util.TimeZone.getDefault.getID
@@ -2145,45 +2137,27 @@ object Platform {
 
   /** What to do as the app's window gets the focus back from another window in front of it. What stops it being
     * told. */
-  def onFocus(f: () => Unit): () => Unit = {
-    focusers = focusers :+ f
-    () => focusers = focusers.filterNot(_ eq f)
-  }
+  def onFocus(f: () => Unit): () => Unit = facts.onFocus(f)
 
   /** What to do as the app's window loses the focus to another, though it may still be in sight. */
-  def onBlur(f: () => Unit): () => Unit = {
-    blurrers = blurrers :+ f
-    () => blurrers = blurrers.filterNot(_ eq f)
-  }
+  def onBlur(f: () => Unit): () => Unit = facts.onBlur(f)
 
   /** Whether the app's window has the focus now: the stage's own say, or as it last said where there is none. */
-  def windowFocused(): Boolean = Option(Host.scene).flatMap(s => Option(s.getWindow)).fold(windowHasFocus)(_.isFocused)
+  def windowFocused(): Boolean = Option(Host.scene).flatMap(s => Option(s.getWindow)).fold(facts.focused)(_.isFocused)
 
   /** Said by the platform as the window gets the focus (`has`) or loses it; told once each way. */
-  def windowFocus(has: Boolean): Unit = if (has != windowHasFocus) {
-    windowHasFocus = has
-    (if (has) focusers else blurrers).foreach(f => f())
-  }
+  def windowFocus(has: Boolean): Unit = facts.focusNow(has)
 
-  private var windowHasFocus: Boolean = true
-  private var focusers: List[() => Unit] = Nil
-  private var blurrers: List[() => Unit] = Nil
+  /** What to do as the window acting is closed for good (the app with it, where it is the last). Only what can be done
+    * at once, then and there. What stops it being told. */
+  def onClose(f: () => Unit): () => Unit = facts.onClose(f)
 
-  /** What to do as the app is closed for good. Only what can be done at once, then and there. What stops it being
-    * told. */
-  def onClose(f: () => Unit): () => Unit = {
-    closers = closers :+ f
-    () => closers = closers.filterNot(_ eq f)
-  }
+  /** Said by the platform as the window acting is closed. */
+  def closing(): Unit = facts.closing()
 
-  /** Said by the platform as the app is closed. */
-  def closing(): Unit = closers.foreach(f => f())
-
-  private var closers: List[() => Unit] = Nil
-
-  /** A new window of this app at `path` (in the app: `/w/3`, never another site), a process of its own as a browser's
-    * window is (`everyui.window.Windows`): the size of this one and 32 pixels below and to the right of it. False where
-    * the path is not the app's, or no process started. */
+  /** A new window of this app at `path` (in the app: `/w/3`, never another site), in this process, its content made by
+    * the launch's `run` with it acting (`everyui.Window`, `Desktop`): the size of this one and 32 pixels below and to the
+    * right of it. False where the path is not the app's. */
   def openWindow(path: String): Boolean = everyui.window.Windows.valid(path) && everyui.window.Windows.open(path)
 
   /** Whether a rich document is edited in place here (everyui.rich.RichTextEditor): not yet, its Markdown instead. */
@@ -2223,14 +2197,20 @@ object Platform {
 
   def later(f: () => Unit): Unit = {
     if (everyui.debug.Debug.events) everyui.debug.DebugEvents.later()
-    javafx.application.Platform.runLater(() => f())
+    val told = inWindow(f)
+    javafx.application.Platform.runLater(() => told())
+  }
+  // asked on the FX thread, told in the window acting then (`everyui.Window.current`), whatever acts as it comes
+  private def inWindow(f: () => Unit): () => Unit = {
+    val in = if (javafx.application.Platform.isFxApplicationThread) everyui.Window.asked else null
+    if (in == null) f else () => if (in.isOpen) in.within(f()) else f()
   }
   /** `f` once what is running now is done: `later` here. */
   def afterTurn(f: () => Unit): Unit = later(f)
   /** `f` on the FX thread once `seconds` have passed, on a later turn of it (Timers). */
   def after(seconds: Double, f: () => Unit): Unit = {
     if (everyui.debug.Debug.events) everyui.debug.DebugEvents.after(seconds)
-    Timers.after(seconds, f)
+    Timers.after(seconds, inWindow(f))
   }
 
   /** A value kept across launches (the user's preferences store), or "" when there is none. */
@@ -2510,12 +2490,6 @@ object Platform {
       }
     }
     keysHeard = Some((e: KeyEvent, pressed: Boolean) => hear(e, pressed))
-    // a key let go while the window is not the one in front is never released here
-    def watch(w: javafx.stage.Window): Unit = if (w != null) w.focusedProperty.addListener((_, _, now) => if (!now) down.clear())
-    watch(Host.scene.getWindow)
-    Host.scene.windowProperty.addListener((_, _, w) => watch(w))
-    Host.scene.addEventFilter(KeyEvent.KEY_PRESSED, (e: KeyEvent) => hear(e, true))
-    Host.scene.addEventFilter(KeyEvent.KEY_RELEASED, (e: KeyEvent) => hear(e, false))
     // a mouse's back and forward buttons are keys, BrowserBack (which is Back) and BrowserForward, heard over anything
     // in the window, a web view included, and never an embed's; nor are they a press on what is under the pointer
     def side(e: MouseEvent): Unit = {
@@ -2534,8 +2508,35 @@ object Platform {
         }
       }
     }
-    List(MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED).foreach(kind =>
-      Host.scene.addEventFilter(kind, (e: MouseEvent) => side(e)))
+    sidesHeard = Some((e: MouseEvent) => side(e))
+    hearIn(FxWindow.current)
+  }
+
+  // a mouse's side buttons, as `onKey` hears them
+  private var sidesHeard: Option[MouseEvent => Unit] = None
+  /** The keys and a mouse's side buttons heard in window `w`'s scene, as in every window's, once the app has asked for
+    * them (`onKey`): a window opened in this process hears them from its first. */
+  private[everyui] def hearIn(w: FxWindow): Unit = if (!w.keysHeard && w.scene != null) keysHeard.foreach { h =>
+    w.keysHeard = true
+    val scene = w.scene
+    // a key let go while the window is not the one in front is never released here
+    def watch(s: javafx.stage.Window): Unit = if (s != null) s.focusedProperty.addListener((_, _, now) => if (!now) down.clear())
+    watch(scene.getWindow)
+    scene.windowProperty.addListener((_, _, s) => watch(s))
+    // each heard as the window it came to, acting (a filter of an event's own type is heard before one of all input)
+    scene.addEventFilter(KeyEvent.KEY_PRESSED, (e: KeyEvent) => {
+      everyui.Window.act(w.window)
+      h(e, true)
+    })
+    scene.addEventFilter(KeyEvent.KEY_RELEASED, (e: KeyEvent) => {
+      everyui.Window.act(w.window)
+      h(e, false)
+    })
+    sidesHeard.foreach(side => List(MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED)
+      .foreach(kind => scene.addEventFilter(kind, (e: MouseEvent) => {
+        everyui.Window.act(w.window)
+        side(e)
+      })))
   }
 
   // how the keys are heard, once the app has asked for them (`onKey`): for each window's scene, the main one's and
@@ -2595,6 +2596,7 @@ object Platform {
   def commandKey(): Boolean = sys.props("os.name").toLowerCase.contains("mac")
 
   def onResize(f: () => Unit): Unit = {
+    // the window acting's
     Host.scene.widthProperty.addListener((_: javafx.beans.Observable) => f())
     Host.scene.heightProperty.addListener((_: javafx.beans.Observable) => f())
   }

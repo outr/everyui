@@ -68,16 +68,26 @@ object Abi {
   }
   def eui_quit(): Unit = Lib.eui_quit()
   def eui_share_gl(): Unit = Lib.eui_share_gl()
-  def eui_window(width: Int, height: Int, shown: Int): Unit = Lib.eui_window(width, height, shown)
+  /** A window (by its root, 0 the first open): its size where above 0, and shown (1), hidden (0), raised (2), closed (3). */
+  def eui_window(win: Long, width: Int, height: Int, shown: Int): Unit = Lib.eui_window(win, width, height, shown)
   def eui_app_id(id: String): Unit = Frame(f => Lib.eui_app_id(f.str(id)))
-  def eui_window_place(x: Int, y: Int): Unit = Lib.eui_window_place(x, y)
-  /** Where the window is, its content's size and whether it is shown, into `out(0..4)`. */
-  def eui_window_geometry(out: Array[Int]): Unit = Frame { f =>
+  def eui_window_place(win: Long, x: Int, y: Int): Unit = Lib.eui_window_place(win, x, y)
+  /** Where a window is, its content's size and whether it is shown, into `out(0..4)`. */
+  def eui_window_geometry(win: Long, out: Array[Int]): Unit = Frame { f =>
     val o = f.allocate(4L * 5)
-    Lib.eui_window_geometry(o)
+    Lib.eui_window_geometry(win, o)
     ints(o, out, 5)
   }
-  def eui_spawn(command: String): Int = Frame(f => Lib.eui_spawn(f.str(command)))
+  /** Another window, its content `root`, `width` by `height`, not yet shown: 0 where it was made. */
+  def eui_window_open(root: Long, width: Int, height: Int): Int = Lib.eui_window_open(root, width, height)
+  /** The root of the window `node` is in, 0 for none. */
+  def eui_window_of(node: Long): Long = Lib.eui_window_of(node)
+  /** A window's pixel ratio, focus, refresh rate, minimised and shown, into `out(0..4)`. */
+  def eui_window_facts(win: Long, out: Array[Double]): Unit = Frame { f =>
+    val o = f.allocate(8L * 5)
+    Lib.eui_window_facts(win, o)
+    MemorySegment.copy(o, JAVA_DOUBLE, 0L, out, 0, 5)
+  }
 
   inline def eui_node_new(kind: Int): Long = Lib.eui_node_new(kind)
   inline def eui_node_free(node: Long): Unit = Lib.eui_node_free(node)
@@ -236,4 +246,5 @@ object Abi {
   }
   def eui_test_swap_interval(): Int = Lib.eui_test_swap_interval()
   def eui_test_pump(ms: Double): Unit = Lib.eui_test_pump(ms)
+  def eui_test_target(win: Long): Unit = Lib.eui_test_target(win)
 }

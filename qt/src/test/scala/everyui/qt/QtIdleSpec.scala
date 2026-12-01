@@ -36,13 +36,13 @@ class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
     (what + " ([0-9.]+)/s").r.findFirstMatchIn(line).map(_.group(1).toDouble).getOrElse(-1.0)
 
   override def beforeAll(): Unit = {
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
     Abi.eui_audit(1)
   }
   override def afterAll(): Unit = {
     Abi.eui_audit(0)
     made.foreach(_.dispose())
-    Abi.eui_window(0, 0, 0)
+    Abi.eui_window(0L, 0, 0, 0)
   }
 
   "An idle window" should {
@@ -91,9 +91,9 @@ class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
       Abi.eui_motion(spinner.sg, spin)
       try {
         quiet(500.0)._1 should include("motions 1 running")
-        Abi.eui_window(0, 0, 0)
+        Abi.eui_window(0L, 0, 0, 0)
         quiet(500.0)._1 should include("motions 0 running, 1 paused")
-        Abi.eui_window(0, 0, 1)
+        Abi.eui_window(0L, 0, 0, 1)
         quiet(500.0)._1 should include("motions 1 running")
       } finally Abi.eui_motion(spinner.sg, "")
     }

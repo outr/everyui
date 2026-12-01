@@ -952,7 +952,7 @@ class Composer(onSend: Draft => Unit,
       p.position.top := math.max(8.0, card.absoluteTop - p.size.height() - gap)
       p.chosen.attach(i => choose(i))
       popup = Some(p)
-      ui.children += p
+      card.window.root.children += p
     }
   }
 
@@ -965,7 +965,7 @@ class Composer(onSend: Draft => Unit,
 
   private def drop(): Unit = {
     popup.foreach { p =>
-      ui.children -= p
+      p.window.root.children -= p
       p.dispose()
     }
     popup = None

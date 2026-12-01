@@ -2632,7 +2632,119 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
   drawn, and holds them to a small tolerance for anti-aliasing, for boxes, corners, borders, gradients, pictures,
   clips, transforms and words.
 
-## Windows on the desktop: one process per window (2026-11-29)
+## Several windows in one runtime (2026-12-01)
+
+Voidcraft asked for it and Matt approved it (0.1.80, stream G): every window of a desktop app in one process, where
+since 0.1.64 each was a process of its own ("Windows on the desktop: one process per window", below, now history). A
+process per window changed nothing that was one per app, but each window paid for a whole app (56 MB of its own on Qt,
+a JVM each on JavaFX), shared nothing in memory, and kept its own sockets to the server. Qt (both editions) and the
+JavaFX desktop have it; the web, Android, a Roku and an Apple TV keep the one window, with no change to them but the
+names below.
+
+**The model, `everyui.Window`.** A window is an object of its own: its root (`WindowRoot`, which `ui` is while it acts:
+`def ui = Window.current.root`, a top-level definition where `ui` was an object, so `ui.children`, `import everyui.ui`
+and `ui eq x` read as before), and what is its own. `Window.current` is the window acting: the one an event came to (the
+backend says so as it hands the event on: `Window.act`), the one a timer or `Platform.later` was asked in (on the thread
+that draws: the backend carries it to the call, `Window.asked`), or the one being opened while the launch's `run` makes
+its content (`Window.within`). The first is made as it is first asked for, as `ui` was, so a platform of one window never
+sees another. `Component.window` walks up to a root (no field on every component; a component in none is the window
+acting's). The backend keeps its own of a window on it (`Window.platform`: `QtWindow`, `FxWindow`).
+
+**What became a window's**, each where a global stood, the global now the window acting's:
+- the focus: `object Focus`'s state became `WindowFocus` (a class, one a window, `Window.focus`), and `Focus` forwards
+  to the window acting's, or to a component's own window where it is given one (`focus()`, `admits`, `hears`, `confine`,
+  `dropped`, `restore`); `offScreen` and `placed` look in every window. What is the app's once stays in `Focus`:
+  `activity`, `remotePointer`, `settled`, the looks (`decorate`, `ring`) and the pure walks (`within`, `candidates`).
+  The keys are listened to once (`Focus.listen`), and go to the window they came to;
+- the screens: `ScreenManager.running` is the window acting's (`Window.screens`), and a manager's `window` is the one
+  acting as it is first asked for, its `host` that window's root; its Back, home and page are its window's focus's;
+- the shortcuts in force: `Keymap.shown` and `Keymap.layers` (a closer keeps the window it was opened in);
+- the dialogs (`Modal`'s stack became `ModalStack`, `Window.modals`), the toast (`ToastSlot`), the tip (`TipSlot`), the
+  leave guards (`WindowGuards`), coach marks (`Spotlight` keeps the root it was made over), the pointer followed
+  (`Pointers` hears each window's root), a drag's catcher (`PointerDrag`, the target's window);
+- the paths and their history, the window's values (`windowSetting`), its size, screen, focus among the system's
+  windows, being away and closing: the desktop's backends keep these per window (`everyui.window.WindowFacts`, shared
+  by JavaFX and Qt), and `Platform` reads the window acting's;
+- rest: each root rests on its own window's away (`WindowRoot` hears its window's `onAway` and `onResume`).
+
+Overlays bound to `ui`'s size (a menu's width, a sheet's height, a toast's place) read the root of the window they are in
+(`window.root`, or a root kept as they were made), never `ui` again later: a binding is read again whenever what it
+follows changes, in whatever window acts then. **The frame loop** stays one (`Frames` has one): the first manager to run
+starts it, and it steps every window's manager, each as its window acts; the clock moves once a frame. A manager run
+again in its own window takes the loop over, as before (the specs').
+
+**What stays the app's**, once: settings, `UiScale` (the Qt layer's zoom applies to every node, so the app is drawn at one
+size in all its windows: the size is the person's choice of the app's), the theme, language and direction, the seams,
+`Keymap.global`, the tray and notifications, the network, and the words selected with the pointer (one window's at a
+time, as one page's in a browser: a press in another lets them go).
+
+**The Qt layer's windows** (everyui_qt.h: `Win`). A window is a top level (an `EuiWindow`), the node its content is (its
+root; `Node::top` marks a root), and what of the frame clock and of closing is its own (its first paint, hidden before
+it was shown, closing as the program asked, closed). The ABI names a window by its root (0: the first still open), so
+every call that named the one window keeps its meaning: `eui_window`, `eui_window_place` and `eui_window_geometry` take
+it first; `eui_window_open(root, w, h)` makes another (its content a node in no window), shown by `eui_window`;
+`eui_window_of(node)` says the window a node is in; `eui_window_facts` a window's pixel ratio, focus, refresh rate,
+minimised and shown. The window's events (`EUI_RESIZE`, `EUI_WINDOW_FOCUS`, `EUI_CLOSE`, `EUI_FIRST_PAINT`,
+`EUI_PRESENCE`) and a key that came to it are told with its root as the node, and the program makes that window act
+(`Host.handle`; a pointer's event finds its window by `eui_window_of`, only where more than one is open). The globals
+`window` and `root` are the first window still open, for a call naming 0 and the modules. The frame clock is the app's:
+ticks are paced by the first window that has painted and is shown, and any window's paint closes the frame. A window
+closed for good is told (`EUI_CLOSE` 1, the program taking its content apart), then let go as the loop comes round; the
+last ends the loop unless `eui_keep_running` (Qt's own count of windows is off: `setQuitOnLastWindowClosed(false)`). The
+test hooks address a window chosen by `eui_test_target` (the first by default). `eui_spawn` is gone.
+
+**The window model both renderers share.** `Win` is the window; a renderer's view of it hangs off it. The Qt Quick
+renderer (`everyui_qt_view.h`, landed beside this) keeps one `Surface` and one `View` for the process: as merged, Quick
+draws the first window (`quickTop`: its raster widgets kept undisplayed as before) and every window opened after it is
+raster's; each call naming a window goes to the Quick surface for that window and to the window's own top level for any
+other (`eui_window*`, the title, the frame clock, `eui_test_screen`, `eui_test_window`), and the Quick window's events
+(told with node 0) are the first window's. Quick for every window is the next step (stream H, or C): a `Surface` and a
+`View` per `Win` (`Win::surface`, `Win::view`), made by `quickView` as `eui_init` makes the first and `eui_window_open`
+each after it; `view->touched(id)` and the rest go to the view of the window the node is in (`winOf(id)`); the Quick
+window tells its events with its root, as the raster window does; and closing goes through `closed(w)`, not
+`QApplication::quit`. `Surface`'s calls are already a window's and `View`'s a window's nodes', so the model needs no
+change.
+
+**Launches.** `Platform.openWindow`, a plain launch handed to the running app (`Relaunch.NewWindow`), and a launch with
+`--new-window` or `--path=` (the desktop file's New Window) open the window in the primary's process, the launch ending
+as soon as it has handed itself over; the bus's `Open` and the lock's socket now carry the path. The window is the size
+of the window acting, 32 px below and to the right of it, its content made by the launch's `run` with it acting. The
+launchers take `setup` (once, before the first window's `run`) beside `run` (each window). `Relaunch.Separate` is the
+one way left to a second process: an app that asks for it gets a process of its own beside the primary, with the
+primary's hand-over as before (the waiting tray, taking over). It is kept because it is an app's own choice (a second
+profile, a sandbox), not how windows open; `Windows.command`, `Windows.start` and the layer's `eui_spawn` are gone.
+
+**Closing.** A window's close asks its own leave guards (Stay or Leave in it); closed for good, its `onClose` and
+`Platform.onClose` registered in it are told, its manager leaves the frame loop, and its root is taken apart. The last
+window closed ends the app, unless it is kept going: a tray icon, or `Windows.keepRunning(true)`. JavaFX now exits
+itself (`setImplicitExit(false)` always) as its last window closes, unless the tray keeps it.
+
+**JavaFX.** Each window is a stage, scene and render root of its own (`FxWindow`), and `Host.scene`, `Host.root` and
+`Host.path` read the window acting's (a spec's setting them sets the window acting's). The keys and the side buttons are
+filtered on each window's scene (`Platform.hearIn`), each filter making its window act first: a filter of an event's
+own type runs before one of all input, so the scene's input filter alone came too late for the keys. Its root is drawn at
+the app's size per window (`Host.scaleRoot`, a scale each).
+
+**What it costs.** On a platform of one window: `ui` is a call (`Window.current.root`, two reads), `Focus.focused` one
+more read; no allocation, no field on a component. On the desktop a timer or a later call asked on the thread that draws
+carries its window (a closure each). Memory (Qt, Scala Native, the example's `--demo=windows`, offscreen): one window
+90 MB resident and 56 MB its own; four in one process 117 MB and 82 MB, about 9 MB a window, where a process each was
+56 MB of its own a window.
+
+**Checked.** QtWindowsSpec (both editions, in process): two windows opened beside the first, each its own window of the
+layer's and its own screens (Back, as the keyboard gives it to one, is that one's), focus (Tab, a confined region),
+paths (Alt+Left and Alt+Right, `back()`), dialogs, toasts, menus and tips (put up in their own window, Escape closing the
+one in front), rest (one away writes nothing to the layer while the other draws) and closing (let go, the other working).
+QtWindowsProcessSpec (both editions, the example as a program, no bus): a plain launch and a `--new-window` launch at a
+path handed to the running app and ended, every window in the first process; windows closed and the last ending the
+process; and `keepRunning` going on with none. WindowsInOneSpec (JavaFX, real key and mouse events on each scene) as
+QtWindowsSpec; WindowsSpec (JavaFX, forked JVMs) and qt/check/QtWindowsCheck.scala on a private bus and on the lock: the
+tray's New window, a plain launch and `--new-window` opening in the primary's process, closing, keeping going, a
+headless primary. Before the change, the example on master opened the second launch and the `--new-window` launch as
+processes of their own (three windows, three pids), so each of the process checks' one-process assertions fails there;
+the in-process specs need the window model to exist at all.
+
+## Windows on the desktop: one process per window (2026-11-29) — *history*, replaced by "Several windows in one runtime"
 
 Voidcraft runs in several browser windows across KDE's workspaces and needs the same of its desktop app. The desktop
 takes the web's model rather than inventing one: **each window is a process of its own**, as each of a browser's

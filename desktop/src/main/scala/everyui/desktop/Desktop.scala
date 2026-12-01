@@ -5,13 +5,14 @@ import javafx.scene.layout.Pane
 import javafx.scene.paint.Color
 import javafx.scene.shape.Rectangle
 import javafx.stage.Stage
-import everyui.app.Presence
-import everyui.render.{Host, WindowLeave}
+import everyui.Window
+import everyui.render.{FxWindow, Host, WindowLeave}
 import everyui.window.{Relaunch, Windows}
 
 import java.io.File
 
-/** The desktop launcher an app's `main` calls: a JavaFX window whose scene root is the render root, then `run`.
+/** The desktop launcher an app's `main` calls: a JavaFX window whose scene root is the render root, the app's `setup`
+  * once, then `run` for the window.
   *
   * {{{
   *   --size=1920x1080       the window's content size (default: the last window's as it closed, else 1920x1080)
@@ -21,16 +22,21 @@ import java.io.File
   *   --screenshot=out.png   with --freeze: save the frozen frame, then exit
   *   --assets=dir           where images/ and fonts/ are (default: assets)
   *   --path=/somewhere      the path to start at, as a page's address would be
-  *   --headless=1           no window: the app runs in the background (a tray icon, `everyui.tray.Tray`)
-  *   --new-window           a window of its own, where the app runs already (a desktop file's New Window action)
+  *   --headless=1           no window shown: the app runs in the background (a tray icon, `everyui.tray.Tray`)
+  *   --new-window           a new window of the running app (a desktop file's New Window action)
   * }}}
   *
-  * Every other `--name=value` reaches the app as `Platform.launchArg(name)`, and a window it opens is launched with
-  * them too. `icon` is an image under the assets. `id` is the app's desktop file's name (`<id>.desktop`), which its
+  * Every other `--name=value` reaches the app as `Platform.launchArg(name)`. `icon` is an image under the assets. `id` is the app's desktop file's name (`<id>.desktop`), which its
   * windows are grouped under (X11's WM_CLASS, which JavaFX's windows have under Wayland too, through XWayland); the
   * title makes one where it is "" ("Voidcraft Client" is `voidcraft-client`). `relaunch` is what a launch does where
   * the app runs already (`everyui.window.Windows`): by default the running app opens a new window, and this launch
   * ends there and then, before JavaFX starts.
+  *
+  * Every window of the app is in this process (`everyui.Window`): `Platform.openWindow`, a launch handed to it and the
+  * desktop file's New Window open one beside the window acting, its content made by `run` with it acting
+  * (`Window.current`, which `ui`, `Platform.path` and the focus are of). `setup` is what the app does once, before its
+  * first window's `run`: its services, its tray, its settings. The app ends with its last window, unless a tray icon
+  * keeps it going.
   *
   * `run` is where the app goes on: it runs on JavaFX's thread once the desktop is up. The thread that called `launch`
   * must not wait for it. On macOS in a native image that thread is the process's first, which AppKit, and so JavaFX
@@ -39,7 +45,7 @@ import java.io.File
   * the desktop has not started a few seconds on in that case, `launch` says so. */
 object Desktop {
   def launch(args: Array[String], title: String, icon: String, id: String = "",
-             relaunch: Relaunch = Relaunch.NewWindow)(run: () => Unit): Unit = {
+             relaunch: Relaunch = Relaunch.NewWindow, setup: () => Unit = () => ())(run: () => Unit): Unit = {
     def arg(name: String): Option[String] =
       args.collectFirst { case a if a.startsWith("--" + name + "=") => a.drop(name.length + 3) }
 
@@ -53,82 +59,119 @@ object Desktop {
     Host.freeze = arg("freeze").flatMap(_.toDoubleOption).getOrElse(-1.0)
     Host.screenshot = arg("screenshot").getOrElse("")
     Host.assets = new File(arg("assets").getOrElse("assets"))
-    Host.path = arg("path").getOrElse("")
+    FxWindow.startPath = arg("path").getOrElse("")
+    Desktop.title = title
+    Desktop.icon = icon
+    content = run
 
     val started = new java.util.concurrent.atomic.AtomicBoolean(false)
     if (Desktop.nativeMac) Desktop.watchStart(started)
     javafx.application.Platform.startup(() => {
       started.set(true)
       Desktop.named(Windows.id)
-      val root = new Pane()
-      // The render root is a viewport: content past its edges is clipped, as on every other backend.
-      val clip = new Rectangle()
-      clip.widthProperty.bind(root.widthProperty)
-      clip.heightProperty.bind(root.heightProperty)
-      root.setClip(clip)
-      val scene = new Scene(root, width, height, Color.WHITE)
-      Host.root = root
-      Host.scene = scene
-
-      val stage = new Stage()
-      stage.setTitle(title)
-      val iconFile = new File(Host.assets, icon)
-      if (iconFile.exists) stage.getIcons.add(new javafx.scene.image.Image(iconFile.toURI.toString))
-      stage.setScene(scene)
-      // moved to a screen of another number of pixels to the pixel, words are placed again, rounded to its pixels
-      stage.outputScaleYProperty.addListener((_: javafx.beans.Observable) => Host.rescreened())
+      // the app goes on with no window shown while something keeps it (a tray icon), else ends with its last window
+      javafx.application.Platform.setImplicitExit(false)
+      val first = FxWindow.current
+      val stage = made(first, width, height)
       at.foreach { (x, y) =>
         stage.setX(x.toDouble)
         stage.setY(y.toDouble)
       }
-      WindowLeave.watch(stage)
-      // a window minimised is one nobody is watching, as a page hidden is, and restored is somebody back; another
-      // window in front of it, or its focus lost, is neither
-      val presence = new Presence(() => everyui.render.Platform.away(), () => everyui.render.Platform.resumed())
-      stage.iconifiedProperty.addListener((_, _, iconified) =>
-        if (iconified.booleanValue) presence.hidden() else presence.shown())
-      // its focus, which another window in front of it takes, and its closing, after which nothing of it is left: its
-      // size and place kept for the next launch
-      stage.focusedProperty.addListener((_, _, focused) => everyui.render.Platform.windowFocus(focused.booleanValue))
-      stage.addEventHandler(javafx.stage.WindowEvent.WINDOW_HIDDEN, (_: javafx.stage.WindowEvent) => {
-        Windows.closed(stage.getX.round.toInt, stage.getY.round.toInt, scene.getWidth.round.toInt,
-          scene.getHeight.round.toInt)
-        everyui.render.Platform.closing()
-      })
-      // the app's other windows: one opened beside this, this brought forward, and what they ask of it from now on
-      Windows.open = path => Desktop.opened(stage, path)
-      Windows.raise = () => {
-        stage.setIconified(false)
-        stage.toFront()
+      // what other launches ask of the app from now on: a window opened in this process, the one acting brought forward
+      Windows.open = path => {
+        opened(path)
+        true
       }
-      Windows.shown = () => stage.isShowing
+      Windows.raise = () => Option(FxWindow.current.stage).foreach { s =>
+        s.setIconified(false)
+        s.toFront()
+      }
+      Windows.shown = () => Window.all.exists(w => Option(FxWindow.of(w).stage).exists(_.isShowing))
+      Windows.keeping = on => everyui.tray.Tray.keeping = on
       Windows.ready(f => javafx.application.Platform.runLater(() => f()))
-      // in the background, its window never shown, and going on with none shown
-      if (arg("headless").contains("1")) javafx.application.Platform.setImplicitExit(false) else stage.show()
+      // in the background, its window never shown
+      if (!arg("headless").contains("1")) stage.show()
 
-      run()
+      first.window.within {
+        first.window.root
+        setup()
+        run()
+      }
     })
   }
 
-  /** Another window of the app at `path` ("" its own start): this process's command again (`java` with its options,
-    * or the native image), the size of `stage` and, where it is shown, 32 pixels below and to the right of it. Whether
-    * it started. */
-  private def opened(stage: Stage, path: String): Boolean = {
-    val scene = stage.getScene
-    val size = Some((scene.getWidth.round.toInt, scene.getHeight.round.toInt)).filter((w, h) => w > 0 && h > 0)
-    val at = if (stage.isShowing) Some((stage.getX.round.toInt + 32, stage.getY.round.toInt + 32)) else None
-    Windows.start(Windows.command(self, path, size, at))
+  private var title: String = "EveryUI"
+  private var icon: String = ""
+  // what makes a window's content: the launch's `run`
+  private[everyui] var content: () => Unit = () => ()
+
+  /** `w`'s stage, scene and render root made, `width` by `height`, not shown: its title and icon the app's; moved to a
+    * screen of another number of pixels to the pixel, its words placed again; its close guarded (`WindowLeave`); its
+    * being minimised away and restored back (`Presence`), its focus, and its closing (its size and place kept for the
+    * next launch, the app told and what is in it taken apart; the app ended with its last window, unless something
+    * keeps it going); an event in it making it the window acting; its keys heard. */
+  private def made(w: FxWindow, width: Double, height: Double): Stage = {
+    val root = new Pane()
+    // The render root is a viewport: content past its edges is clipped, as on every other backend.
+    val clip = new Rectangle()
+    clip.widthProperty.bind(root.widthProperty)
+    clip.heightProperty.bind(root.heightProperty)
+    root.setClip(clip)
+    val scene = new Scene(root, width, height, Color.WHITE)
+    w.root = root
+    w.scene = scene
+    val stage = new Stage()
+    w.stage = stage
+    stage.setTitle(title)
+    val iconFile = new File(Host.assets, icon)
+    if (iconFile.exists) stage.getIcons.add(new javafx.scene.image.Image(iconFile.toURI.toString))
+    stage.setScene(scene)
+    stage.outputScaleYProperty.addListener((_: javafx.beans.Observable) => Host.rescreened())
+    WindowLeave.watch(stage, w.window)
+    scene.addEventFilter(javafx.scene.input.InputEvent.ANY, (_: javafx.scene.input.InputEvent) => Window.act(w.window))
+    stage.iconifiedProperty.addListener((_, _, iconified) =>
+      if (iconified.booleanValue) w.presence.hidden() else w.presence.shown())
+    stage.focusedProperty.addListener((_, _, focused) => {
+      if (focused.booleanValue) Window.act(w.window)
+      w.facts.focusNow(focused.booleanValue)
+    })
+    stage.addEventHandler(javafx.stage.WindowEvent.WINDOW_HIDDEN, (_: javafx.stage.WindowEvent) => if (w.window.isOpen) {
+      Windows.closed(stage.getX.round.toInt, stage.getY.round.toInt, scene.getWidth.round.toInt,
+        scene.getHeight.round.toInt)
+      w.window.within(w.facts.closing())
+      Window.closed(w.window)
+      if (Window.all.isEmpty && !everyui.tray.Tray.keeping) javafx.application.Platform.exit()
+    })
+    w.window.closer = () => stage.fireEvent(new javafx.stage.WindowEvent(stage, javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST))
+    w.window.raiser = () => {
+      stage.setIconified(false)
+      stage.show()
+      stage.toFront()
+    }
+    everyui.render.Platform.hearIn(w)
+    stage
   }
 
-  // this process's command, less the app's own arguments: ProcessHandle's say, else `java` with the class path
-  private def self: List[String] = {
-    val info = ProcessHandle.current().info()
-    val own = Windows.args.toList
-    val command = info.command().map[List[String]](c => c :: info.arguments().map[List[String]](_.toList).orElse(Nil))
-      .orElse(Nil)
-    if (command.nonEmpty && command.endsWith(own)) command.dropRight(own.length)
-    else List(System.getProperty("java.home") + File.separator + "bin" + File.separator + "java", "-cp",
-      System.getProperty("java.class.path"), System.getProperty("sun.java.command", "").split(' ').head)
+  /** Another window of the app at `path` ("" its own start), in this process: the size of the window acting and, where
+    * it is shown, 32 pixels below and to the right of it; its content made by the launch's `run` with it acting, then
+    * shown. The window. */
+  private[everyui] def opened(path: String): Window = {
+    val from = FxWindow.current
+    val was = Option(from.stage).filter(_ => from.window.isOpen)
+    val (width, height) = was.map(s => (s.getScene.getWidth, s.getScene.getHeight)).filter((w, h) => w > 0 && h > 0)
+      .getOrElse((1920.0, 1080.0))
+    val w = FxWindow.made(path)
+    val stage = made(w, width, height)
+    was.filter(_.isShowing).foreach { s =>
+      stage.setX(s.getX + 32.0)
+      stage.setY(s.getY + 32.0)
+    }
+    w.window.within {
+      w.window.root
+      content()
+    }
+    stage.show()
+    w.window
   }
 
   // the app's id as Glass's name for it, which its windows' class is made of on Linux (WM_CLASS); JavaFX says "java"

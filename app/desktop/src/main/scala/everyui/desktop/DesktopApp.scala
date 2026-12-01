@@ -10,9 +10,11 @@ import everyui.window.Relaunch
 object DesktopApp {
   def main(args: Array[String]): Unit = {
     val windows = args.contains("--demo=windows")
+    val tray = args.contains("--demo=tray")
     Desktop.launch(args, "EveryUI", "images/everyui-mark.png",
       relaunch = if (!windows) Relaunch.Independent else if (args.contains("--relaunch=raise")) Relaunch.Raise
-        else Relaunch.NewWindow)(() =>
-      if (windows) WindowsDemo.run() else if (args.contains("--demo=tray")) TrayDemo.run() else everyui.app.main())
+        else Relaunch.NewWindow,
+      setup = () => if (windows) WindowsDemo.setup() else if (tray) TrayDemo.run())(() =>
+      if (windows) WindowsDemo.run() else if (tray) () else everyui.app.main())
   }
 }

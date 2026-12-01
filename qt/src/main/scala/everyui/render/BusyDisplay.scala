@@ -19,7 +19,7 @@ object BusyDisplay {
     progress = busy.map(b => b.percent.map(_ / 100.0).getOrElse(0.0)).getOrElse(-1.0)
     told()
     prefix = if (inTitle) Busy.titlePrefix(busy) else ""
-    Host.setStr(0L, Ids.Title, prefix + title)
+    Host.setStr(Host.root, Ids.Title, prefix + title)
   }
   /** The window's title as the app last set it (`Platform.setTitle`). */
   private[render] var title = ""

@@ -44,7 +44,7 @@ class QtSelectionSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   // a white page in the window, what `fill` puts on it, and the page let go after `check`
   private def page[T](fill: RenderNode => T)(check: T => Unit): Unit = {
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
     val p = Nodes.container()
     p.setWidth(800.0)
     p.setHeight(600.0)

@@ -4,7 +4,6 @@ import everyui.component.types.Semantics
 import everyui.event.PointerDrag
 import everyui.i18n.Words
 import everyui.theme.Theme
-import everyui.ui
 import reactify.*
 
 /** The one sheet everything put up as a `Sheet` is (`OverlayForm`): up from the foot of the screen, in the middle of
@@ -19,8 +18,8 @@ object OverlaySheet {
   /** `panel`, up on a sheet of `Modal`'s, placed at the foot of the screen in the middle, drawn down by `pulled`, and
     * the screen over it dimmed. */
   def place(panel: Container, pulled: Val[Double]): Unit = {
-    panel.position.left := (ui.size.width() - panel.size.width()) / 2.0
-    panel.position.top := ui.size.height() - panel.size.height() + pulled()
+    panel.position.left := (panel.window.root.size.width() - panel.size.width()) / 2.0
+    panel.position.top := panel.window.root.size.height() - panel.size.height() + pulled()
     // the dialog's sheet under it, which closes it tapped, dimmed
     panel.parent().foreach(_.backgroundColor := Theme.backdrop())
   }
@@ -71,7 +70,7 @@ object OverlaySheet {
   /** `panel`, already up on a sheet of `Modal`'s (not centred), covering the screen: at its head, in the middle, over a
     * sheet of the screen's own ground. */
   def cover(panel: Container): Unit = {
-    panel.position.left := math.max(0.0, (ui.size.width() - panel.size.width()) / 2.0)
+    panel.position.left := math.max(0.0, (panel.window.root.size.width() - panel.size.width()) / 2.0)
     panel.position.top @= 0.0
     panel.parent().foreach(_.backgroundColor := Theme.background())
   }

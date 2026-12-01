@@ -11,6 +11,8 @@ object Direction {
   def set(rightToLeft: Boolean): Unit = if (rtl() != rightToLeft) {
     rtl @= rightToLeft
     Platform.setDirection(rightToLeft)
-    everyui.ui.relayout()
+    // every window's layouts mirror
+    everyui.Window.current
+    everyui.Window.all.foreach(_.root.relayout())
   }
 }

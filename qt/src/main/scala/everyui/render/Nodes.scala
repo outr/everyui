@@ -17,13 +17,21 @@ object Nodes {
     node
   }
 
-  /** The window's content. */
+  /** A window's content, its root, as `everyui.Window` makes it for the window acting (`QtWindow.current`): the first
+    * root the layer's first window's (made by eui_init), each after it a window of its own (eui_window_open), not shown
+    * until the launcher shows it. */
   def root(): RenderNode = {
     val node = make(Ids.Box)
-    Abi.eui_set_root(node.sg)
-    Host.root = node.sg
+    val w = everyui.qt.QtWindow.current
+    if (!firstRooted) {
+      firstRooted = true
+      Abi.eui_set_root(node.sg)
+    }
+    else Abi.eui_window_open(node.sg, w.width.toInt, w.height.toInt)
+    everyui.qt.QtWindow.rooted(w, node.sg)
     node
   }
+  private var firstRooted = false
   /** A paragraph of styled runs (`everyui.component.RichText`): words that draw them. */
   def richText(): RenderNode = text()
   /** Words, in the desktop's default ink and face until the app sets its own. */

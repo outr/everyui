@@ -42,9 +42,11 @@ class ImageViewer(sources: List[String], start: Int, closed: () => Unit = () => 
   private var clickedAt = -1.0e9
 
   def open(): Unit = {
+    // the window acting, as it opens, whichever acts later
+    val root = ui
     // the whole of the screen, to its edges: the black is the viewer's, and nothing of the app shows beside it
-    def wide: Double = ui.size.width()
-    def tall: Double = ui.size.height()
+    def wide: Double = root.size.width()
+    def tall: Double = root.size.height()
     val view = new ImageView
     // the picture being left, sliding out as the next slides in
     val leaving = new ImageView
@@ -107,8 +109,8 @@ class ImageViewer(sources: List[String], start: Int, closed: () => Unit = () => 
     }
     counter.position.left @= 12.0
     counter.position.top @= 6.0
-    pill.position.left := (ui.size.width() - pill.size.width()) / 2.0
-    pill.position.top := ui.size.height() - 12.0 - pill.size.height()
+    pill.position.left := (root.size.width() - pill.size.width()) / 2.0
+    pill.position.top := root.size.height() - 12.0 - pill.size.height()
     val downloading = Var(false)
     val save = new IconButton(everyui.font.MaterialIcon.Download, everyui.i18n.Words("image.download"), () => {
       download match {
@@ -125,12 +127,12 @@ class ImageViewer(sources: List[String], start: Int, closed: () => Unit = () => 
         case _ => ()
       }
     }, Some(Color.White))
-    save.position.left := ui.size.width() - 44.0
+    save.position.left := root.size.width() - 44.0
     save.position.top @= 12.0
     save.backgroundColor @= Color.Black.withAlpha(0.65)
     val panel = new Container {
-      size.width := ui.size.width()
-      size.height := ui.size.height()
+      size.width := root.size.width()
+      size.height := root.size.height()
       backgroundColor @= Color.Black
       focusable @= true
       touchDrags @= true
@@ -215,8 +217,8 @@ class ImageViewer(sources: List[String], start: Int, closed: () => Unit = () => 
     def refit(): Unit = if (fitW > 0.0) {
       val _ = fit(view.image(), 0.0)
     }
-    panel.follow(ui.size.width, (_: Double) => refit())
-    panel.follow(ui.size.height, (_: Double) => refit())
+    panel.follow(root.size.width, (_: Double) => refit())
+    panel.follow(root.size.height, (_: Double) => refit())
     show(start, 0)
     near(start)
     Modal.over(panel, panel, closed, dim = false)

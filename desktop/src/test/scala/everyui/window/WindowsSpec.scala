@@ -5,8 +5,9 @@ import org.scalatest.wordspec.AnyWordSpec
 
 import java.io.File
 
-/** The app's windows on the JavaFX desktop: what a window is launched with, and the example's windows run as forked
-  * JVMs (`WindowsHarness`), on a bus of the spec's own and on none (the lock file and the socket). */
+/** The app's windows on the JavaFX desktop, every one in one process: the example's windows run as forked JVMs
+  * (`WindowsHarness`), on a bus of the spec's own and on none (the lock file and the socket): launches again handed to
+  * the primary, which opens their windows as its own, windows closed and the process ending with the last. */
 class WindowsSpec extends AnyWordSpec with Matchers {
   // the test JVM loads the specs through a loader of its own, so its classpath is read off the loaders
   private def classpath: String = {
@@ -28,10 +29,12 @@ class WindowsSpec extends AnyWordSpec with Matchers {
     "-Djava.util.prefs.userRoot=/data/storage/everyui-scratch/tray/windows-prefs", "-cp", classpath,
     "everyui.desktop.DesktopApp")
 
-  private def run(bus: Boolean, headless: Boolean = false): Unit = {
+  private def run(bus: Boolean, headless: Boolean = false, closing: Boolean = false, kept: Boolean = false): Unit = {
     val h = new WindowsHarness(jvm, new File(".").getAbsoluteFile, bus)
     var failed: List[String] = Nil
-    try (if (headless) h.headless(60.0) else h.scenario(60.0)) { (what, held) => if (!held) failed = failed :+ what }
+    val runs: Double => ((String, Boolean) => Unit) => Unit =
+      if (headless) h.headless else if (closing) h.closing else if (kept) h.kept else h.scenario
+    try runs(60.0) { (what, held) => if (!held) failed = failed :+ what }
     finally {
       val clean = h.stop()
       if (!clean) failed = failed :+ "every process stopped"
@@ -41,15 +44,6 @@ class WindowsSpec extends AnyWordSpec with Matchers {
   }
 
   "A window's launch" should {
-    "carry the app's own arguments, less the launcher's, with its path, size and place" in {
-      Windows.args = List("--demo=windows", "--size=800x600", "--path=/a", "--headless=1", "--new-window",
-        "--theme=dark", "--walk=key:Tab", "--freeze=1.0")
-      Windows.command(List("/bin/app"), "/w/2", Some((800, 600)), Some((132, 132))) shouldBe List("/bin/app",
-        "--demo=windows", "--theme=dark", "--new-window", "--path=/w/2", "--size=800x600", "--position=132,132")
-      Windows.command(List("java", "-cp", "x", "Main"), "", None, None) shouldBe List("java", "-cp", "x", "Main",
-        "--demo=windows", "--theme=dark", "--new-window")
-      Windows.args = Nil
-    }
     "take only the app's own paths" in {
       List("/", "/w/3", "/a?b=1").forall(Windows.valid) shouldBe true
       List("", "w/3", "//evil.example/x", "https://evil.example", "/a\nb").exists(Windows.valid) shouldBe false
@@ -67,9 +61,11 @@ class WindowsSpec extends AnyWordSpec with Matchers {
   }
 
   "The example's windows" should {
-    "elect a primary on the session bus, which alone shows the tray, and hand it on as it ends" in run(bus = true)
-    "elect one by the lock file and the socket where there is no bus" in run(bus = false)
+    "elect a primary on the session bus, which alone shows the tray, and open every window in it" in run(bus = true)
+    "elect one by the lock file and the socket where there is no bus, every window in it" in run(bus = false)
     "show nothing of a headless primary as a launch is handed to it, on the bus" in run(bus = true, headless = true)
     "and by the lock file" in run(bus = false, headless = true)
+    "leave the others working as one closes, and end the process as the last does" in run(bus = false, closing = true)
+    "go on with every window closed where the app keeps going" in run(bus = false, kept = true)
   }
 }

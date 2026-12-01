@@ -15,9 +15,9 @@ private[window] object WindowBus {
   private val DoNotQueue = 4
   private val PrimaryOwner = 1
 
-  /** This launch's place, `ask` being what it hands over where the app runs already ("open", "raise"; None for
-    * nothing): false where it handed itself over, and so is to end. */
-  def elect(bus: DBusConnection, name: String, ask: Option[String]): Boolean = {
+  /** This launch's place, `ask` being what it hands over where the app runs already ("open" and the path, "raise"; None
+    * for nothing): false where it handed itself over, and so is to end. */
+  def elect(bus: DBusConnection, name: String, ask: Option[(String, String)]): Boolean = {
     bus.serve(Path) { m =>
       (m.interface, m.member) match {
         case (Interface, "Open") => Some(("b", List(Windows.asked("open", m.body.headOption.fold("")(_.toString)))))
@@ -33,8 +33,8 @@ private[window] object WindowBus {
       "RequestName", "su", List(name, flags)).flatMap(_.body.headOption).collect { case n: Int => n }.getOrElse(0)
     if (request(DoNotQueue) == PrimaryOwner) true
     else {
-      val handed = ask.exists { what =>
-        val (member, signature, body) = if (what == "raise") ("Raise", "", Nil) else ("Open", "s", List(""))
+      val handed = ask.exists { (what, path) =>
+        val (member, signature, body) = if (what == "raise") ("Raise", "", Nil) else ("Open", "s", List(path))
         bus.ask(name, Path, Interface, member, signature, body).flatMap(_.body.headOption).contains(true)
       }
       if (handed) {

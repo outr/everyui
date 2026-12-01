@@ -37,7 +37,7 @@ class DialogPanel(title: String, body: List[Component], actions: List[DialogActi
   // wider than the screen less a margin: what it holds is never cut at its edge
   private val widest: Val[Double] = own(Val(body.foldLeft(0.0)((w, c) => math.max(w, c.size.width()))))
   private val across: Val[Double] = own(Val(math.min(math.max(wide, widest() + margin * 2.0 + DialogPanel.ring * 2.0),
-    ui.size.width() - 32.0)))
+    window.root.size.width() - 32.0)))
   private val inner: Val[Double] = own(Val(across() - margin * 2.0))
   private val heading = new TextView {
     content @= title
@@ -90,7 +90,7 @@ class DialogPanel(title: String, body: List[Component], actions: List[DialogActi
   private def actionsTall: Double = if (buttons.isEmpty) 0.0 else row.size.height() + margin
   scroll.position.top := top - slack
   scroll.size.height := math.min(math.min(stack.size.height(), tallest),
-    ui.size.height() - 48.0 - top - actionsTall - margin) + slack * 2.0
+    window.root.size.height() - 48.0 - top - actionsTall - margin) + slack * 2.0
   // the buttons at the right, on as few lines as they fit
   row.size.width := math.min(inner(), buttons.map(_.size.width()).sum + 10.0 * math.max(0, buttons.size - 1) + 1.0)
   row.position.left := (if (Direction.rtl()) margin else margin + inner() - row.size.width())

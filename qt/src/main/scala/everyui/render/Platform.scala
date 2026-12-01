@@ -25,20 +25,15 @@ object Platform {
 
   /** What to do when the app is at the front again after being away: its window restored after it was minimised,
     * told once and never at launch. Another window in front of it is not away. */
-  def onResume(f: () => Unit): () => Unit = {
-    resumers = resumers :+ f
-    () => resumers = resumers.filterNot(_ eq f)
-  }
-  def resumed(): Unit = resumers.foreach(f => f())
-  private var resumers: List[() => Unit] = Nil
+  def onResume(f: () => Unit): () => Unit = facts.onResume(f)
+  def resumed(): Unit = facts.resumed()
 
   /** What to do when the app goes away from the front: its window minimised. Returns what stops it being told. */
-  def onAway(f: () => Unit): () => Unit = {
-    aways = aways :+ f
-    () => aways = aways.filterNot(_ eq f)
-  }
-  def away(): Unit = aways.foreach(f => f())
-  private var aways: List[() => Unit] = Nil
+  def onAway(f: () => Unit): () => Unit = facts.onAway(f)
+  def away(): Unit = facts.away()
+
+  // what the desktop keeps of the window acting (its paths, its values, who hears it): each window its own
+  private def facts: everyui.window.WindowFacts = everyui.qt.QtWindow.current.facts
 
   /** The app asks before it is left while `guard` answers true, or any other guard does: here its window's close asks
     * Stay or Leave (`WindowLeave`). What removes it. */
@@ -95,7 +90,7 @@ object Platform {
   /** The window's title, after what the app at work says of itself there where it asked (`BusyDisplay`). */
   def setTitle(title: String): Unit = {
     BusyDisplay.title = title
-    Host.setStr(0L, Ids.Title, BusyDisplay.prefix + title)
+    Host.setStr(Host.root, Ids.Title, BusyDisplay.prefix + title)
   }
   def backdropVideo(): Boolean = false
 
@@ -128,8 +123,9 @@ object Platform {
   /** Every colour on the screen scaled, channel by channel (1 each leaves it as it is). */
   def tint(red: Double, green: Double, blue: Double): Boolean = {
     def channel(v: Double): String = { val h = math.round(math.max(0.0, math.min(1.0, v)) * 255.0).toInt.toHexString; if (h.length < 2) "0" + h else h }
-    Host.setStr(Host.root, Ids.Multiply,
-      if (red >= 0.999 && green >= 0.999 && blue >= 0.999) "" else "#" + channel(red) + channel(green) + channel(blue))
+    val multiply = if (red >= 0.999 && green >= 0.999 && blue >= 0.999) "" else "#" + channel(red) + channel(green) + channel(blue)
+    // every window's
+    everyui.qt.QtWindow.all.foreach(w => if (w.root != 0L) Host.setStr(w.root, Ids.Multiply, multiply))
     true
   }
   /** The app named (`NaboTV (tv.nabo.app)`) to the servers its pictures come from, as their User-Agent. */
@@ -157,18 +153,13 @@ object Platform {
 
   /** No address bar, but a path all the same: `--path=` to start at a screen, and whatever the app pushes after, kept
     * as a browser keeps its history (`everyui.app.PathHistory`). */
-  def path(): String = currentPath
+  def path(): String = facts.path
   def pushPath(path: String): Unit = {
     paths.push(path)
-    currentPath = path
+    facts.path = path
   }
   def onPath(f: String => Unit): Unit = paths.listen(f)
-  private[everyui] var currentPath: String = ""
-  private var history: everyui.app.PathHistory = null
-  private def paths: everyui.app.PathHistory = {
-    if (history == null) history = new everyui.app.PathHistory(currentPath)
-    history
-  }
+  private def paths: everyui.app.PathHistory = facts.paths
 
   def parseMessages(arb: String): Map[String, String] = everyui.i18n.Arb.parse(arb)
 
@@ -195,16 +186,10 @@ object Platform {
   def historyBack(): Boolean = arrive(paths.back())
   def replacePath(path: String): Unit = {
     paths.replace(path)
-    currentPath = path
+    facts.path = path
   }
   def historyForward(): Boolean = arrive(paths.forward())
-  private def arrive(step: Option[String]): Boolean = step match {
-    case Some(path) =>
-      currentPath = path
-      paths.tell(path)
-      true
-    case None => false
-  }
+  private def arrive(step: Option[String]): Boolean = facts.arrive(step)
   /** A BrowserBack or BrowserForward nothing in the app took: a path back or forward where the app listens to its path
     * (`everyui.app.History.untaken`). Whether it went. */
   private[everyui] def untaken(key: String): Boolean = everyui.app.History.untaken(key, paths)
@@ -218,12 +203,11 @@ object Platform {
   def back(): Boolean = historyBack()
   def forward(): Boolean = historyForward()
 
-  /** A value kept for this window alone, as long as it is open: each window is a process of its own
-    * (`everyui.window.Windows`), so this one's. "" when there is none. */
-  def windowSetting(name: String): String = windowSettings.getOrElse(name, "")
+  /** A value kept for the window acting alone, as long as it is open, as a browser window's session storage. "" when
+    * there is none. */
+  def windowSetting(name: String): String = facts.settings.getOrElse(name, "")
   def saveWindowSetting(name: String, value: String): Unit =
-    windowSettings = if (value.isEmpty) windowSettings - name else windowSettings + (name -> value)
-  private var windowSettings: Map[String, String] = Map.empty
+    facts.settings = if (value.isEmpty) facts.settings - name else facts.settings + (name -> value)
 
   /** The time zone the desktop is in, as IANA names it ("America/Chicago"). */
   def timeZone(): String = Host.getStr(0L, Ids.Zone)
@@ -235,38 +219,23 @@ object Platform {
   def expose(name: String, f: () => String, json: Boolean): Unit = ()
 
   /** What to do as the app's window gets the focus back from another window in front of it. */
-  def onFocus(f: () => Unit): () => Unit = {
-    focusers = focusers :+ f
-    () => focusers = focusers.filterNot(_ eq f)
-  }
+  def onFocus(f: () => Unit): () => Unit = facts.onFocus(f)
   /** What to do as the app's window loses the focus to another, though it may still be in sight. */
-  def onBlur(f: () => Unit): () => Unit = {
-    blurrers = blurrers :+ f
-    () => blurrers = blurrers.filterNot(_ eq f)
-  }
+  def onBlur(f: () => Unit): () => Unit = facts.onBlur(f)
   /** Whether the app's window has the focus now: the window's own say (Qt's active window). */
-  def windowFocused(): Boolean = Abi.eui_get_i32(0L, Ids.Focused) != 0
+  def windowFocused(): Boolean = everyui.qt.QtWindow.current.facts5(1) != 0.0
   /** Said by the layer as the window gets the focus (`has`) or loses it; told once each way. */
-  def windowFocus(has: Boolean): Unit = if (has != windowHasFocus) {
-    windowHasFocus = has
-    (if (has) focusers else blurrers).foreach(f => f())
-  }
-  private var windowHasFocus: Boolean = true
-  private var focusers: List[() => Unit] = Nil
-  private var blurrers: List[() => Unit] = Nil
+  def windowFocus(has: Boolean): Unit = facts.focusNow(has)
 
-  /** What to do as the app is closed for good: only what can be done at once, then and there. */
-  def onClose(f: () => Unit): () => Unit = {
-    closers = closers :+ f
-    () => closers = closers.filterNot(_ eq f)
-  }
-  def closing(): Unit = closers.foreach(f => f())
-  private var closers: List[() => Unit] = Nil
+  /** What to do as the window acting is closed for good (the app with it, where it is the last): only what can be done
+    * at once, then and there. */
+  def onClose(f: () => Unit): () => Unit = facts.onClose(f)
+  def closing(): Unit = facts.closing()
 
-  /** A new window of this app at `path` (in the app: `/w/3`, never another site), a process of its own as a browser's
-    * window is (`everyui.window.Windows`): the size of this one and 32 pixels below and to the right of it, where the
-    * window manager lets an app say (X11; under Wayland it chooses). False where the path is not the app's, or no process
-    * started. */
+  /** A new window of this app at `path` (in the app: `/w/3`, never another site), in this process, its content made by
+    * the launch's `run` with it acting (`everyui.Window`, `QtDesktop`): the size of this one and 32 pixels below and to
+    * the right of it, where the window manager lets an app say (X11; under Wayland it chooses). False where the path is
+    * not the app's. */
   def openWindow(path: String): Boolean = everyui.window.Windows.valid(path) && everyui.window.Windows.open(path)
   def richEditing(): Boolean = false
   def safeArea(): everyui.layout.Insets = everyui.layout.Insets.none
@@ -373,7 +342,7 @@ object Platform {
   private def read(path: String): String = try new String(Files.readAllBytes(new File(path).toPath), "UTF-8") catch { case _: Throwable => "" }
 
   /** How often the screen the window is on is drawn, in Hz. */
-  def refreshRate(): Double = Abi.eui_get_f64(0L, Ids.Refresh)
+  def refreshRate(): Double = everyui.qt.QtWindow.current.facts5(2)
   /** How many errors nothing caught this run has seen: a handler the layer called (a key, a pointer, a frame, a
     * timer), or a thread's uncaught exception. */
   def errorsSeen(): Int = {
@@ -462,13 +431,16 @@ object Platform {
   def screenHeight(): Double = Host.height / everyui.theme.UiScale()
   def screenRoom(): Double = Host.width
   /** Screen pixels to a layout unit: the screen's own scale (2 on a HiDPI display), times the size the app is drawn at. */
-  def pixelRatio(): Double = math.max(1.0, Abi.eui_get_f64(0L, Ids.Scale)) * everyui.theme.UiScale()
+  def pixelRatio(): Double = math.max(1.0, everyui.qt.QtWindow.current.facts5(0)) * everyui.theme.UiScale()
   /** The app drawn `factor` times its size (everyui.theme.UiScale): every node's place, size and words scaled by the
     * layer from the window's top left, and the pointer's places scaled back. */
-  def setUiScale(factor: Double): Unit = {
+  def setUiScale(factor: Double): Unit = if (factor != Host.uiScale || !scaled) {
+    // the app's, every window's: told once, though each window's screen asks
+    scaled = true
     Host.uiScale = factor
     Abi.eui_set_f64(0L, Ids.Scale, factor)
   }
+  private var scaled = false
 
   /** `--freeze=<seconds>`: step the animation that far on a virtual clock and stop. Negative when absent. */
   def freezeSeconds(): Double = Host.freeze
@@ -535,7 +507,7 @@ object Platform {
   def keyEmbed(): String = embedNames.getOrElse(Host.keyNode, "")
   def commandKey(): Boolean = false
 
-  def onResize(f: () => Unit): Unit = Host.onWindow(Ids.Resize, (_, _, _) => f())
+  def onResize(f: () => Unit): Unit = everyui.qt.QtWindow.current.onWindow(Ids.Resize, (_, _, _) => f())
 
   def random(): Double = math.random()
   def sqrt(x: Double): Double = math.sqrt(x)

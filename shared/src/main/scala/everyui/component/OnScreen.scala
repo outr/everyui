@@ -1,6 +1,5 @@
 package everyui.component
 
-import everyui.ui
 
 /** Follows whether `c` is on the screen: in `ui`, through each container it is in, with neither it nor any of them
   * hidden (`visible`). `changed` hears each change of that as it happens, whether `c` itself or a container anywhere
@@ -47,7 +46,7 @@ class OnScreen(c: Component, changed: Boolean => Unit) {
       top = x
       at = x.parent()
     }
-    seen && (top eq ui)
+    seen && top.isInstanceOf[everyui.WindowRoot]
   }
 
   private def look(): Unit = if (!stopped) {

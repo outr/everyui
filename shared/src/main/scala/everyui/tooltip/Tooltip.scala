@@ -8,7 +8,7 @@ import everyui.list.VirtualList
 import everyui.menu.Menu
 import everyui.render.Platform
 import everyui.theme.Theme
-import everyui.{Color, PlatformKind, Shadow, ui}
+import everyui.{Color, PlatformKind, Shadow, Window}
 import reactify.*
 
 /** The one host of every tip: beside a component for as long as the pointer rests on it or the focus is drawn on it
@@ -57,15 +57,10 @@ object Tooltip {
     kind != PlatformKind.Roku && kind != PlatformKind.TvOS && kind != PlatformKind.IOS
   }
 
-  // what is showing (its component and its plate), its context, and what undoes its hooks (Escape, the scrolls, a
-  // press outside)
-  private var showing: Option[(Component, Container)] = None
-  private var context: Option[TipContext] = None
-  private var unhooks: List[() => Unit] = Nil
-  private var asked = 0
-  private var leaving = 0
-  // whose tip is still to come: asked for and not yet shown, none once it shows or is called off
-  private var pending: Option[Component] = None
+  // what is showing (its component and its plate), its context, what undoes its hooks (Escape, the scrolls, a press
+  // outside), and whose is to come: each window's own (`TipSlot`), `target`'s, or the window acting's
+  private def slot(target: Component): TipSlot = target.window.tips
+  private def here: TipSlot = Window.current.tips
 
   /** `target`'s tip, the words `text` says as it shows. */
   def apply(target: Component, text: => String): Unit = rich(target)(() => words(text))
@@ -80,8 +75,9 @@ object Tooltip {
   /** `target`'s own tip (`Component.tipView`, or its `tooltip`'s words) shown now, without waiting, where it is on the
     * screen: for an app's own gesture, and a check. */
   def open(target: Component): Unit = {
-    asked += 1
-    pending = None
+    val s = slot(target)
+    s.asked += 1
+    s.pending = None
     show(target, own(target), target.tipInteractive(), finger = false)
   }
 
@@ -97,7 +93,7 @@ object Tooltip {
     // (a finger lifted leaves it too, on the web: a tip it held up stays its while)
     target.event.pointer.leave.attach { e =>
       if (!e.finger) {
-        if (open() && shownFor.exists(_ eq target)) linger(target) else hideFor(target)
+        if (open() && slot(target).showing.exists(_._1 eq target)) linger(target) else hideFor(target)
       }
     }
     target.event.pointer.down.attach(_ => hideFor(target))
@@ -106,9 +102,10 @@ object Tooltip {
       if (e.finger) {
         val dialogs = Modal.opened
         // (not again where what it is in opened it for the same hold: a list for its row)
-        Platform.later(() => if (Modal.opened == dialogs && !Pointer.menuAnswered && !shownFor.exists(_ eq target)) {
-          asked += 1
-          pending = None
+        Platform.later(() => if (Modal.opened == dialogs && !Pointer.menuAnswered && !slot(target).showing.exists(_._1 eq target)) {
+          val s = slot(target)
+          s.asked += 1
+          s.pending = None
           show(target, make, open(), finger = true)
         })
       }
@@ -116,7 +113,7 @@ object Tooltip {
     // the focus drawn, not merely there: a button a click or a screen focused raises no tip, a key arriving at it does
     target.focusShown.attach { on =>
       if (on && onFocus() && !over()) ask(target, make, open)
-      else if (!on && !over() && !focusInTip) hideFor(target)
+      else if (!on && !over() && !focusInTip(slot(target))) hideFor(target)
     }
     target.onDispose(() => hideFor(target))
   }
@@ -125,9 +122,10 @@ object Tooltip {
     * the cursor rests on it): the words `text` gives, read as it shows, and nothing shown where they are None by then.
     * After `delay`, or at once with `now` (a finger held on it, which has waited already). */
   def askFor(target: Component, text: () => Option[String], now: Boolean = false): Unit = {
-    asked += 1
-    val mine = asked
-    pending = Some(target)
+    val s = slot(target)
+    s.asked += 1
+    val mine = s.asked
+    s.pending = Some(target)
     val make = (_: TipContext) => text().map(words)
     if (now) showIf(target, make, () => false, mine)
     else Platform.after(delay(), () => showIf(target, make, () => false, mine))
@@ -137,90 +135,107 @@ object Tooltip {
     * list's row under its cursor): after `delay`, or at once with `finger`, a finger held on it, which has waited
     * already, and then for `held` seconds, or, where it is interactive, until a press outside it. */
   def askView(target: Component, finger: Boolean = false): Unit = {
-    asked += 1
-    val mine = asked
+    val s = slot(target)
+    s.asked += 1
+    val mine = s.asked
     if (finger) {
-      pending = None
+      s.pending = None
       show(target, own(target), target.tipInteractive(), finger = true)
     }
     else {
-      pending = Some(target)
+      s.pending = Some(target)
       Platform.after(delay(), () => showIf(target, own(target), () => target.tipInteractive(), mine))
     }
   }
 
-  /** The tip showing, taken away, and any still to come, whoever's. */
-  def hide(): Unit = {
-    asked += 1
-    pending = None
-    drop()
+  /** The tip showing, taken away, and any still to come, whoever's, in every window. */
+  def hide(): Unit = Window.all.foreach { w =>
+    if (w.rooted) {
+      val s = w.tips
+      s.asked += 1
+      s.pending = None
+      drop(s)
+    }
   }
 
-  /** Whether a tip is showing, and for what. */
-  def shownFor: Option[Component] = showing.map(_._1)
+  /** Whether a tip is showing in the window acting, and for what. */
+  def shownFor: Option[Component] = here.showing.map(_._1)
 
-  /** The tip showing: its plate, its content inside it. */
-  def plate: Option[Container] = showing.map(_._2)
+  /** The tip showing in the window acting: its plate, its content inside it. */
+  def plate: Option[Container] = here.showing.map(_._2)
 
   /** `target`'s tip taken away, the one showing or the one still to come for it, where it is `target`'s; another's,
     * showing or to come, is left as it is (a paragraph taken apart as a reply streams calls off none but its own). */
   def hideFor(target: Component): Unit = {
-    if (pending.exists(_ eq target)) {
-      asked += 1
-      pending = None
+    val s = slot(target)
+    if (s.pending.exists(_ eq target)) {
+      s.asked += 1
+      s.pending = None
     }
-    if (showing.exists(_._1 eq target)) drop()
+    if (s.showing.exists(_._1 eq target)) drop(s)
   }
 
-  /** Whether a tip is still to come, and for what. */
-  def pendingFor: Option[Component] = pending
+  /** Whether a tip is still to come in the window acting, and for what. */
+  def pendingFor: Option[Component] = here.pending
 
   private def ask(target: Component, make: TipContext => Option[Component], open: () => Boolean): Unit = {
-    asked += 1
-    val mine = asked
-    pending = Some(target)
+    val s = slot(target)
+    s.asked += 1
+    val mine = s.asked
+    s.pending = Some(target)
     Platform.after(delay(), () => showIf(target, make, open, mine))
   }
 
   private def showIf(target: Component, make: TipContext => Option[Component], open: () => Boolean, mine: Int): Unit =
-    if (mine == asked) {
-      pending = None
+    if (mine == slot(target).asked) {
+      slot(target).pending = None
       show(target, make, open(), finger = false)
     }
 
   // whether what has the focus is in the tip showing (an interactive one's link, clicked)
-  private def focusInTip: Boolean = showing.exists(s => Focus.focused().exists(f => Focus.within(f, s._2)))
+  private def focusInTip(in: TipSlot): Boolean =
+    in.showing.exists(s => s._2.window.focus.focused().exists(f => Focus.within(f, s._2)))
 
   // the pointer gone off an interactive tip's component, or off the tip: closed unless it is on the other by `grace`
   private def linger(target: Component): Unit = {
-    leaving += 1
-    val mine = leaving
-    Platform.after(grace(), () => if (mine == leaving) showing.foreach { s =>
-      if ((s._1 eq target) && !s._2.event.pointer.over() && !target.event.pointer.over() && !focusInTip) drop()
+    val in = slot(target)
+    in.leaving += 1
+    val mine = in.leaving
+    Platform.after(grace(), () => if (mine == in.leaving) in.showing.foreach { s =>
+      if ((s._1 eq target) && !s._2.event.pointer.over() && !target.event.pointer.over() && !focusInTip(in)) drop(in)
     })
   }
 
   // the tip showing taken away for good: off the screen, and taken apart, as nothing shows it again
-  private def drop(): Unit = {
-    val undo = unhooks
-    unhooks = Nil
+  private def drop(in: TipSlot): Unit = {
+    val undo = in.unhooks
+    in.unhooks = Nil
     undo.foreach(f => f())
-    showing.foreach { s =>
-      ui.children -= s._2
+    in.showing.foreach { s =>
+      in.root.children -= s._2
       s._2.dispose()
     }
-    showing = None
-    context = None
+    in.showing = None
+    in.context = None
   }
 
   private def show(target: Component, make: TipContext => Option[Component], open: Boolean, finger: Boolean): Unit =
     if (Focus.showing(target)) {
-      drop()
-      val tip = new TipContext(target, maxWidth(), t => if (context.exists(_ eq t)) hide())
+      val in = slot(target)
+      drop(in)
+      val tip = new TipContext(target, maxWidth(), t => if (in.context.exists(_ eq t)) {
+        in.asked += 1
+        in.pending = None
+        drop(in)
+      })
       make(tip).foreach(content => put(target, content, tip, open, finger))
     }
 
   private def put(target: Component, content: Component, tip: TipContext, open: Boolean, finger: Boolean): Unit = {
+    // in the window `target` is in, which keeps it
+    val in = slot(target)
+    val root = target.window.root
+    in.root = root
     val plate = new Container {
       size.width := math.min(content.size.width(), maxWidth()) + 20.0
       size.height := content.size.height() + 12.0
@@ -233,42 +248,42 @@ object Tooltip {
       content.position.top @= 6.0
       children += content
     }
-    val place = () => placed(target, plate, tip)
+    val place = () => placed(target, plate, tip, root)
     place()
     plate.size.width.attach(_ => place())
     plate.size.height.attach(_ => place())
-    plate.follow(ui.size.width, (_: Double) => place())
-    plate.follow(ui.size.height, (_: Double) => place())
-    showing = Some((target, plate))
-    context = Some(tip)
+    plate.follow(root.size.width, (_: Double) => place())
+    plate.follow(root.size.height, (_: Double) => place())
+    in.showing = Some((target, plate))
+    in.context = Some(tip)
     // a press outside an interactive tip a finger opened closes it, and is the tip's: a tap meant nothing else
     if (open && finger) {
       val outside = new Container {
-        size.width := ui.size.width()
-        size.height := ui.size.height()
+        size.width := root.size.width()
+        size.height := root.size.height()
       }
       outside.event.pointer.down.attach(_ => hideFor(target))
-      ui.children += outside
-      unhooks = (() => {
-        ui.children -= outside
+      root.children += outside
+      in.unhooks = (() => {
+        root.children -= outside
         outside.dispose()
-      }) :: unhooks
+      }) :: in.unhooks
     }
-    ui.children += plate
+    root.children += plate
     if (open) {
       plate.event.pointer.over   // (followed from now, for `linger`)
       plate.event.pointer.leave.attach(_ => linger(target))
     }
     else if (finger) {
-      Platform.after(held, () => if (showing.exists(_._2 eq plate)) hideFor(target))
+      Platform.after(held, () => if (in.showing.exists(_._2 eq plate)) hideFor(target))
     }
     // what it is in scrolling closes it
     var inMenu = false
     var at = target.parent()
     while (at.nonEmpty) {
       at.get match {
-        case s: ScrollContainer => unhooks = closing(s.offset, target) :: unhooks
-        case l: VirtualList[?] => unhooks = closing(l.offset, target) :: unhooks
+        case s: ScrollContainer => in.unhooks = closing(s.offset, target) :: in.unhooks
+        case l: VirtualList[?] => in.unhooks = closing(l.offset, target) :: in.unhooks
         case _: Menu => inMenu = true
         case _ => ()
       }
@@ -280,7 +295,7 @@ object Tooltip {
       hideFor(target)
       !inMenu
     }
-    unhooks = Focus.onBack(back) :: unhooks
+    in.unhooks = target.window.focus.onBack(back) :: in.unhooks
   }
 
   // `target`'s tip closed as `offset` moves, until undone
@@ -291,7 +306,7 @@ object Tooltip {
 
   // the plate under its component, centred on it, or over it where under has less room than it needs and over has
   // more, never off the screen
-  private def placed(target: Component, plate: Container, tip: TipContext): Unit = {
+  private def placed(target: Component, plate: Container, tip: TipContext, root: everyui.WindowRoot): Unit = {
     val left = target.absoluteLeft
     // the part of it in view: a row half past the foot of its list has its tip under what shows of it
     var top = target.absoluteTop
@@ -312,13 +327,13 @@ object Tooltip {
     val width = plate.size.width()
     val height = plate.size.height()
     plate.position.left @= math.max(8.0, math.min(left + (target.size.width() - width) / 2.0,
-      ui.size.width() - width - 8.0))
+      root.size.width() - width - 8.0))
     val under = bottom + 6.0
-    val roomUnder = ui.size.height() - 8.0 - under
+    val roomUnder = root.size.height() - 8.0 - under
     val roomOver = top - 6.0 - 8.0
     val side = if (height <= roomUnder || roomUnder >= roomOver) TipSide.Below else TipSide.Above
     plate.position.top @= (
-      if (side == TipSide.Below) math.max(8.0, math.min(under, ui.size.height() - 8.0 - height))
+      if (side == TipSide.Below) math.max(8.0, math.min(under, root.size.height() - 8.0 - height))
       else math.max(8.0, top - height - 6.0))
     if (tip.side() != side) tip.side @= side
   }

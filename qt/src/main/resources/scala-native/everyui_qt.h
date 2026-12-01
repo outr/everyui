@@ -86,6 +86,7 @@ struct Node {
   uint64_t listens = 0;   // the events it is heard for, a bit each
   bool pressing = false;
   bool popup = false;   // in a window of its own (eui_popup)
+  bool top = false;     // a window's content, its root (eui_set_root, eui_window_open)
   // a box of lines that keeps a turn of the wheel its words cannot take while they overflow (EUI_CONTAINED), rather than
   // passing it on to what it is in
   bool contained = false;
@@ -113,8 +114,27 @@ struct Node {
 #define EUI_SHARED __attribute__((visibility("default")))
 
 EUI_SHARED extern QApplication *app;
+// the first of the app's windows still open, and its content's node: what a call naming no window (0) means
 EUI_SHARED extern QWidget *window;
 EUI_SHARED extern uint64_t root;
+
+// A window of the app's (DESIGN.md: "Several windows in one runtime"): its top level (an EuiWindow), the node its
+// content is (its root, 0 until it has one), and what is its own of the frame clock and of closing. The first is made by
+// eui_init, every other by eui_window_open; a window closed for good is let go once the loop comes round. A renderer's
+// view of a window (raster's widgets, Qt Quick's items) is the window's too.
+struct Win {
+  QWidget *top = nullptr;
+  uint64_t root = 0;
+  bool painted = false;       // its first paint said (EUI_FIRST_PAINT)
+  bool startHidden = false;   // hidden before it was shown: not shown by the loop (a tray's)
+  bool leaving = false;       // closing as the program asked, which is not asked again
+  bool closed = false;        // closed for good, to be let go
+};
+// the windows open, the first made first
+EUI_SHARED extern std::vector<Win *> wins;
+// the window a node is in (its root's; 0: the first open), and the window a widget is in; null for none
+EUI_SHARED Win *winOf(uint64_t id);
+EUI_SHARED Win *winAt(const QWidget *w);
 
 EUI_SHARED Node *node(uint64_t id);
 EUI_SHARED bool emitEvent(uint64_t node, int event, double a, double b, const QString *text = nullptr);

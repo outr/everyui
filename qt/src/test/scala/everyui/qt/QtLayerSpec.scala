@@ -152,7 +152,7 @@ class QtLayerSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   "A turned node" should {
     "be found by the pointer where it is drawn, not where it would stand unturned" in {
-      Abi.eui_window(800, 600, 1)
+      Abi.eui_window(0L, 800, 600, 1)
       val parent = Nodes.container()
       parent.setWidth(200.0)
       parent.setHeight(200.0)

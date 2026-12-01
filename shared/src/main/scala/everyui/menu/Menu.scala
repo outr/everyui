@@ -103,8 +103,8 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
   // the submenu this opened, while it is up
   private var opened: Option[Menu] = None
 
-  across := (if (full()) ui.size.width() else if (sheet()) math.min(ui.size.width(), Menu.sheetWidest()) else
-    math.min(math.max(Menu.minWidth(), rows.map(_.natural()).foldLeft(0.0)(math.max) + inset * 2.0), Menu.widest))
+  across := (if (full()) window.root.size.width() else if (sheet()) math.min(window.root.size.width(), Menu.sheetWidest()) else
+    math.min(math.max(Menu.minWidth(), rows.map(_.natural()).foldLeft(0.0)(math.max) + inset * 2.0), Menu.widestIn(window.root)))
   heading.foreach { h =>
     Mirror.place(h, () => size.width(), () => points * 1.2)
     h.position.top := points + (if (sheet()) grip else 0.0)
@@ -113,8 +113,8 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
   scroll.position.top := top()
   scroll.size.width := across() - inset * 2.0
   // as a sheet, kept `Menu.tapRoom` short of the head of the screen, to be tapped to close it
-  scroll.size.height := (if (full()) ui.size.height() - top() - inset else math.min(column.size.height(),
-    ui.size.height() - (if (sheet()) Menu.tapRoom() else 16.0) - top() - inset))
+  scroll.size.height := (if (full()) window.root.size.height() - top() - inset else math.min(column.size.height(),
+    window.root.size.height() - (if (sheet()) Menu.tapRoom() else 16.0) - top() - inset))
   size.width := across()
   size.height := top() + scroll.size.height() + inset
   backgroundColor := Theme.raised()
@@ -238,11 +238,11 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
     sub.position.left := {
       val right = absoluteLeft + size.width() - inset
       val left = absoluteLeft - sub.size.width() + inset
-      val fitsRight = right + sub.size.width() <= ui.size.width() - 8.0
+      val fitsRight = right + sub.size.width() <= sub.window.root.size.width() - 8.0
       if (Direction.rtl()) (if (left >= 8.0 || !fitsRight) math.max(8.0, left) else right)
       else if (fitsRight) right else math.max(8.0, left)
     }
-    sub.position.top := Menu.fit(row.absoluteTop - inset, sub.size.height())
+    sub.position.top := Menu.fit(row.absoluteTop - inset, sub.size.height(), sub.window.root)
     opened = Some(sub)
     openedFrom = Some(row)
     sub.up(over = true)
@@ -258,14 +258,14 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
     * is up with `over` (a submenu), `dim` and `centre`d for a menu in the middle of the screen. A menu opened while another is on top takes its place; one
     * opened from a dialog goes over it, and the dialog is there again once it closes. */
   private[menu] def up(over: Boolean = false, dim: Boolean = false, centre: Boolean = false,
-                       dismissed: () => Unit = () => (), room: () => Double = () => ui.size.height() - 16.0): Unit = {
+                       dismissed: () => Unit = () => (), room: () => Double = () => window.root.size.height() - 16.0): Unit = {
     val first: Component = choosable.find(_.item.active).orElse(choosable.headOption).getOrElse(this)
     val after = () => if (under.isEmpty && !settled) dismissed()
     // how it goes up, as its presentation says (`OverlayForm`): by default as asked, but a finger's menu too tall for
     // its place, now or once its entries are measured, as a sheet
     val asked = if (centre) OverlayForm.Centred else OverlayForm.Drop
     val form = () => presentation()(OverlayAsk(asked, byTouch,
-      top() + column.size.height() + inset <= room() - Menu.tapRoom(), ui.size.width()))
+      top() + column.size.height() + inset <= room() - Menu.tapRoom(), window.root.size.width()))
     val now = form()
     // (one dropped that the app puts in the middle goes up as a remote's menu does, over a dimmed screen)
     val middle = now == OverlayForm.Centred && asked != OverlayForm.Centred
@@ -317,7 +317,8 @@ object Menu {
   /** The least width of a menu. */
   val minWidth: Var[Double] = Var(200.0)
   /** The widest a menu is drawn: the screen's width less a margin each side, its entries wrapping within it. */
-  def widest: Double = math.max(Menu.minWidth(), ui.size.width() - 16.0)
+  def widest: Double = widestIn(ui)
+  private[menu] def widestIn(root: everyui.WindowRoot): Double = math.max(Menu.minWidth(), root.size.width() - 16.0)
   /** How long the pointer rests on an entry with a submenu before it opens, in seconds. */
   val hoverDelay: Var[Double] = Var(0.3)
   /** How much of the head of the screen a menu up as a sheet leaves uncovered, at the least, to be tapped to close it:
@@ -348,8 +349,8 @@ object Menu {
     val menu = new Menu(items)
     // reaching the way the page reads from the pointer: leftward in a right-to-left language
     menu.position.left := math.max(8.0, math.min(if (Direction.rtl()) x - menu.size.width() else x,
-      ui.size.width() - menu.size.width() - 8.0))
-    menu.position.top := fit(y, menu.size.height())
+      menu.window.root.size.width() - menu.size.width() - 8.0))
+    menu.position.top := fit(y, menu.size.height(), menu.window.root)
     menu.up(dismissed = dismissed)
     menu
   }
@@ -372,13 +373,13 @@ object Menu {
     val after = top + anchor.size.height() + 4.0
     // lined up with the anchor's start: its right edge in a right-to-left language
     menu.position.left := math.max(8.0, math.min(if (Direction.rtl()) left + anchor.size.width() - menu.size.width() else left,
-      ui.size.width() - menu.size.width() - 8.0))
+      menu.window.root.size.width() - menu.size.width() - 8.0))
     menu.position.top := {
-      if (after + menu.size.height() <= ui.size.height() - 8.0) after
+      if (after + menu.size.height() <= menu.window.root.size.height() - 8.0) after
       else math.max(8.0, top - menu.size.height() - 4.0)
     }
     // too tall for the room under it or over it, a finger's goes up as a sheet
-    menu.up(dismissed = dismissed, room = () => math.max(ui.size.height() - 8.0 - after, top - 12.0))
+    menu.up(dismissed = dismissed, room = () => math.max(menu.window.root.size.height() - 8.0 - after, top - 12.0))
     back.foreach(b => Modal.returnTo(menu, Some(b)))
     menu
   }
@@ -395,8 +396,8 @@ object Menu {
   }
 
   /** Where a menu `height` tall starting at `y` goes to stay on the screen. */
-  private[menu] def fit(y: Double, height: Double): Double =
-    math.max(8.0, math.min(y, ui.size.height() - height - 8.0))
+  private[menu] def fit(y: Double, height: Double, root: everyui.WindowRoot): Double =
+    math.max(8.0, math.min(y, root.size.height() - height - 8.0))
 
   /** `menu` closed, and each it was opened from. */
   private def closeFrom(menu: Menu): Unit = {

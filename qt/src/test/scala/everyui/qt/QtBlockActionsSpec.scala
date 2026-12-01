@@ -45,7 +45,7 @@ class QtBlockActionsSpec extends AnyWordSpec with Matchers with OnQtThread {
     for (zoom <- List(1.0, 1.25, 1.75, 2.0)) "show its Copy quote as the pointer comes onto it, clear of its words, " +
       "and copy them as plain prose, the app drawn " + zoom + " times its size" in {
       // wide enough for the quote drawn twice its size
-      Abi.eui_window(1300, 600, 1)
+      Abi.eui_window(0L, 1300, 600, 1)
       Platform.setUiScale(zoom)
       val p = Nodes.container()
       p.setWidth(1300.0)
@@ -90,7 +90,7 @@ class QtBlockActionsSpec extends AnyWordSpec with Matchers with OnQtThread {
         q0.foreach(q => q.event.pointer.heard(q.event.pointer.leave, everyui.event.PointerKind.Leave, 790.0, 590.0))
         p.dispose()
         Platform.setUiScale(1.0)
-        Abi.eui_window(800, 600, 1)
+        Abi.eui_window(0L, 800, 600, 1)
       }
     }
   }

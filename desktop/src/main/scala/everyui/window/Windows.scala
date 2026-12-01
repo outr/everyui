@@ -5,12 +5,13 @@ import reactify.*
 
 import java.io.File
 
-/** The app's windows on the desktop (the JavaFX and Qt backends): a process each, as each of a browser's windows is a
-  * page of its own. `Platform.openWindow(path)` launches the app again at `path`, the size of this window and 32 pixels
-  * below and to the right of it. The windows share only what a browser's share: the server, their own sockets to it,
-  * and the settings files. The first launched is the primary: it alone shows the tray icon (`everyui.tray.Tray`) and
-  * notifications, and hears a launch of the app again (`Relaunch`). Where it ends with others open, one of them takes
-  * over and shows the tray in its place (`primary`).
+/** The app's windows on the desktop (the JavaFX and Qt backends): every one in the one process (`everyui.Window`).
+  * `Platform.openWindow(path)` opens one at `path` beside the window acting, the size of it and 32 pixels below and to
+  * the right of it, its content made by the launch's `run`. The process launched first is the primary: it shows the tray
+  * icon (`everyui.tray.Tray`) and notifications, and hears a launch of the app again (`Relaunch`), which it opens as a
+  * window of its own, or raises its window for, as the app chose, while the launch ends. Only a launch the app keeps
+  * apart (`Relaunch.Separate`) runs beside it as a process of its own, and where the primary ends with one open, that
+  * one takes over and shows the tray in its place (`primary`).
   *
   * The primary is chosen by the session bus where there is one (Linux): it holds the well-known name `<id>.EveryUI`,
   * which the bus gives the first to ask and, as each holder goes, the next in line. Elsewhere (macOS, Windows, a Linux
@@ -27,14 +28,20 @@ object Windows {
     * (Wayland's app_id, X11's WM_CLASS), and its primary's name on the bus. */
   @volatile var id: String = "everyui"
 
-  /** The launch's own arguments, which a window it opens is launched with too, less the launcher's. */
+  /** The launch's own arguments. */
   @volatile private[everyui] var args: Seq[String] = Nil
 
-  /** How a backend starts a window at a path ("" the app's own start), brings its own forward, and says whether its
-    * own is shown (a tray's, or one launched with `--headless=1`, never is until the app shows it). */
+  /** How a backend opens a window at a path ("" the app's own start) in this process, brings the window acting forward,
+    * and says whether any of its windows is shown (a tray's, or one launched with `--headless=1`, never is until the app
+    * shows it). */
   @volatile private[everyui] var open: String => Boolean = _ => false
   @volatile private[everyui] var raise: () => Unit = () => ()
   @volatile private[everyui] var shown: () => Boolean = () => false
+
+  /** Whether the app goes on with every window closed: a tray icon keeps it so (`everyui.tray.Tray`), and an app with work
+    * of its own to go on with may say so too. Otherwise the last window closed ends it. */
+  def keepRunning(on: Boolean): Unit = keeping(on)
+  @volatile private[everyui] var keeping: Boolean => Unit = _ => ()
 
   /** The id an app's title makes where it gives none: "Voidcraft Client" is `voidcraft-client`. */
   def idOf(title: String): String = {
@@ -52,34 +59,6 @@ object Windows {
   // a check's run: by itself, and nothing of it remembered
   private def checking: Boolean = args.exists(a => a.startsWith("--freeze=") || a.startsWith("--screenshot=") ||
     a.startsWith("--walk="))
-
-  /** The launcher's own arguments, which a window it opens is given afresh or not at all. */
-  private val launcherOwn = Set("path", "size", "position", "headless", "new-window", "walk", "freeze", "screenshot",
-    "measure")
-
-  /** The command that launches another window of the app at `path` ("" its own start): `self` (the binary, or `java`
-    * and its options), this launch's arguments less the launcher's own, `--new-window`, and the window's path, its
-    * content's size and its place on the screen where known. */
-  private[everyui] def command(self: Seq[String], path: String, size: Option[(Int, Int)],
-                               at: Option[(Int, Int)]): List[String] =
-    self.toList ++ args.filterNot(a => a.startsWith("--") && launcherOwn(a.drop(2).takeWhile(_ != '='))) ++
-      List("--new-window") ++ (if (path.isEmpty) Nil else List("--path=" + path)) ++
-      size.map { case (w, h) => "--size=" + w + "x" + h }.toList ++ at.map { case (x, y) => "--position=" + x + "," + y }
-
-  /** `command` started beside this process, its output with this one's: whether it started. */
-  private[everyui] def start(command: List[String]): Boolean =
-    try {
-      val p = new ProcessBuilder(command*).inheritIO().start()
-      // waited for, so that one which ends before this does is not left behind
-      val reaper = new Thread(() => { p.waitFor(); () }, "everyui-window-reaper")
-      reaper.setDaemon(true)
-      reaper.start()
-      true
-    }
-    catch { case t: Throwable =>
-      everyui.scribe.warn("[windows] a window not opened: " + t)
-      false
-    }
 
   /** The key the last window's size and place are kept under, as it closed. */
   private val Placement = "everyui.window"
@@ -129,18 +108,22 @@ object Windows {
   }
 
   /** The primary chosen, as the launch begins (before its window): false where this launch has handed itself to the
-    * running app (`relaunch`), and so is to end. */
+    * running app, and so is to end. A launch for a new window (`--new-window`, the desktop file's New Window) or at a
+    * path (`--path=`) asks for a window there, whatever `relaunch` says, but where the app keeps its launches apart
+    * (`Relaunch.Separate`); a plain one asks as `relaunch` says. */
   private[everyui] def elect(relaunch: Relaunch): Boolean =
     if (relaunch == Relaunch.Independent || checking) true
     else {
-      val handed = relaunch != Relaunch.Separate && !args.exists(a => a.startsWith("--path=") || a == "--new-window")
-      val ask = if (!handed) None else Some(if (relaunch == Relaunch.Raise) "raise" else "open")
+      val path = arg("path").getOrElse("")
+      val newWindow = args.contains("--new-window") || path.nonEmpty
+      val ask = if (relaunch == Relaunch.Separate) None
+        else Some(if (relaunch == Relaunch.Raise && !newWindow) ("raise", "") else ("open", path))
       DBusConnection.session(deliver).map(b => WindowBus.elect(b, busName, ask)).getOrElse(WindowLock.elect(directory, ask))
     }
 
   /** What another launch asks of the primary, on the app's thread: a new window (at `path`, "" the app's own start),
-    * or its own brought forward, where it is shown: a tray's window, never shown, stays hidden, and nothing is raised
-    * (a new window opens apart, and shows nothing of the primary's). Whether it was done. */
+    * or the window acting brought forward, where one is shown: a tray's window, never shown, stays hidden, and nothing
+    * is raised (a new window opens beside it, and shows nothing of the hidden one). Whether it was done. */
   private[window] def asked(what: String, path: String): Boolean = {
     val showing = shown()
     val done = what match {

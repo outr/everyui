@@ -10,7 +10,6 @@ import everyui.kit.SearchField
 import everyui.list.ListRow
 import everyui.render.Platform
 import everyui.theme.{FocusLook, Theme}
-import everyui.ui
 import reactify.*
 
 /** A grid of emoji to choose from: a field over it searching their names and words (`Emoji.search`), a tab for each
@@ -277,10 +276,10 @@ object EmojiPicker {
     val left = anchor.absoluteLeft
     val top = anchor.absoluteTop
     picker.position.left := math.max(8.0, math.min(if (Direction.rtl()) left + anchor.size.width() - picker.size.width()
-      else left, ui.size.width() - picker.size.width() - 8.0))
+      else left, picker.window.root.size.width() - picker.size.width() - 8.0))
     picker.position.top := {
       val under = top + anchor.size.height() + 4.0
-      if (under + picker.size.height() <= ui.size.height() - 8.0) under
+      if (under + picker.size.height() <= picker.window.root.size.height() - 8.0) under
       else math.max(8.0, top - picker.size.height() - 4.0)
     }
     picker.chosen.attach { emoji =>

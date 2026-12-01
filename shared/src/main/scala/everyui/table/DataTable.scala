@@ -205,7 +205,7 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
   // where only the rows that show are made (`windowed`): each row's height, measured where it was drawn
   private val heights = new RowHeights(DataTable.lineHeight(style))
   // what is drawn at each place: the row there, its cells, and what draws them (a row, or a grey bar a cell)
-  private var window: Map[Int, (Int, Option[Vector[DataCell]], Container)] = Map.empty
+  private var rowsDrawn: Map[Int, (Int, Option[Vector[DataCell]], Container)] = Map.empty
   // the first page's cells, for a server's rows' columns' widths and what each holds
   private var firstRows: Vector[Vector[DataCell]] = Vector.empty
   private var filling = false
@@ -660,7 +660,7 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
 
   /** The row drawn for row `id`, where one is. */
   private def rowOf(id: Int): Option[Container] =
-    if (windowed()) window.values.collectFirst { case w if w._1 == id && w._3.isInstanceOf[DataRow] => w._3 }
+    if (windowed()) rowsDrawn.values.collectFirst { case w if w._1 == id && w._3.isInstanceOf[DataRow] => w._3 }
     else slots.lift(id).flatten
 
   // ---- a long table, or a server's rows: only the rows that show, each where it starts ----
@@ -683,7 +683,7 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
       source.foreach(s => if (n > 0) s.showing(top, foot))
       var next: Map[Int, (Int, Option[Vector[DataCell]], Container)] = Map.empty
       var changed = false
-      window.foreach { case (place, (id, content, drawn)) =>
+      rowsDrawn.foreach { case (place, (id, content, drawn)) =>
         val now = if (place >= first && place <= last) idAt(place) else -1
         if (now == id && now >= 0 && lineOf(id).map(padded) == content) next = next.updated(place, (id, content, drawn))
         else {
@@ -709,10 +709,10 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
         }
         place += 1
       }
-      window = next
+      rowsDrawn = next
       // what is already drawn told again how tall it is, for a measure let go as the rows changed
-      window.foreach { case (p, (_, _, drawn)) => if (drawn.size.height() > 0.0) heights.measure(p, drawn.size.height()) }
-      if (changed) body.children @= window.toVector.sortBy(_._1).map(_._2._3)
+      rowsDrawn.foreach { case (p, (_, _, drawn)) => if (drawn.size.height() > 0.0) heights.measure(p, drawn.size.height()) }
+      if (changed) body.children @= rowsDrawn.toVector.sortBy(_._1).map(_._2._3)
       placeWindow()
     } finally filling = false
   }
@@ -775,14 +775,14 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
 
   /** Each row drawn placed where the rows before it end, the rows as tall as they are together. */
   private def placeWindow(): Unit = {
-    window.foreach { case (p, (_, _, drawn)) => drawn.position.top @= heights.top(p) }
+    rowsDrawn.foreach { case (p, (_, _, drawn)) => drawn.position.top @= heights.top(p) }
     body.size.height @= heights.total
   }
 
   /** The row drawn at `place` measured `height` tall: where it was taken to be another height, those after it move,
     * and where it is above the top of what shows, the scroll with them, so what shows stays still. */
   private def measured(place: Int, drawn: Container, height: Double): Unit =
-    if (height > 0.0 && window.get(place).exists(_._3 eq drawn)) {
+    if (height > 0.0 && rowsDrawn.get(place).exists(_._3 eq drawn)) {
       val above = heights.top(place) + heights.heightOf(place) <= band()._1 + 0.5
       val change = heights.measure(place, height)
       if (change != 0.0) {
@@ -795,8 +795,8 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
 
   /** Everything drawn let go, and every measure with it. */
   private def dropWindow(): Unit = {
-    window.values.foreach(_._3.dispose())
-    window = Map.empty
+    rowsDrawn.values.foreach(_._3.dispose())
+    rowsDrawn = Map.empty
     heights.reset(0)
     if (windowed()) body.children @= Vector.empty
   }
@@ -1329,7 +1329,7 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
 
   // the rows drawn, wherever they are made
   private def drawnRows: Iterable[DataRow] =
-    slots.flatten ++ window.values.collect { case (_, _, r: DataRow) => r }
+    slots.flatten ++ rowsDrawn.values.collect { case (_, _, r: DataRow) => r }
 
   /** Where something `width` wide goes at the rows' start: their left, or their right where the columns run from it. */
   private[table] def rowStart(width: Double): Double = if (mirrored) across() - width else 0.0

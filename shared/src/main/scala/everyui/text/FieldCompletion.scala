@@ -4,7 +4,6 @@ import everyui.chat.{Completion, CompletionAction, CompletionPopup}
 import everyui.component.{Component, InputView}
 import everyui.event.KeyEvent
 import everyui.render.Platform
-import everyui.ui
 import reactify.*
 
 /** A field's list of completions ([[everyui.component.TextInput]]'s and [[TextArea]]'s `completions`), worked for
@@ -91,27 +90,27 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
       lit @= math.max(0, math.min(at, found.length - 1))
       val rows = source().map(_.rows).getOrElse(0)
       var p = new CompletionPopup(found, lit, field.size.width(), points, rows, actions = true)
-      ui.children += p
+      field.window.root.children += p
       // where neither under the field nor over it has room for its rows (a phone with its keyboard up), as many as fit
-      val room = math.max(ui.size.height() - 12.0 - field.absoluteTop - field.size.height(), field.absoluteTop - 12.0)
+      val room = math.max(field.window.root.size.height() - 12.0 - field.absoluteTop - field.size.height(), field.absoluteTop - 12.0)
       val shows = if (rows > 0) math.min(rows, found.length) else found.length
       if (p.size.height() > room && shows > 1) {
         val line = p.rowAt(0).map(_.size.height()).getOrElse(0.0)
         val fit = if (line > 0.0) math.max(1, ((room - (p.size.height() - line * shows)) / line).toInt) else shows
         if (fit < shows) {
-          ui.children -= p
+          field.window.root.children -= p
           p.dispose()
           p = new CompletionPopup(found, lit, field.size.width(), points, fit, actions = true)
-          ui.children += p
+          field.window.root.children += p
         }
       }
       val list = p
-      list.position.left := math.max(0.0, math.min(field.absoluteLeft, ui.size.width() - list.size.width()))
+      list.position.left := math.max(0.0, math.min(field.absoluteLeft, field.window.root.size.width() - list.size.width()))
       list.position.top := {
         val top = field.absoluteTop
         val under = top + field.size.height() + 4.0
         val over = top - list.size.height() - 4.0
-        val below = ui.size.height() - 8.0 - under
+        val below = field.window.root.size.height() - 8.0 - under
         // under it where it fits there, else over it where it fits, else on the side with more room
         if (list.size.height() <= below || (over < 8.0 && below >= top)) under else math.max(8.0, over)
       }
@@ -175,7 +174,7 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
 
   private def drop(): Unit = {
     popup.foreach { p =>
-      ui.children -= p
+      field.window.root.children -= p
       p.dispose()
     }
     popup = None

@@ -8,7 +8,7 @@ import everyui.window.WindowsHarness
 
 import java.io.File
 
-/** The Qt build's windows (`--demo=windows`), the same runs as the JavaFX desktop's WindowsSpec: on a bus of the
+/** The Qt build's windows (`--demo=windows`), every one in one process, the same runs as the JavaFX desktop's WindowsSpec: on a bus of the
   * check's own (a fake panel's watcher, the tray read and its New window chosen), then on none (the lock file and the
   * socket), under Qt's offscreen platform; and a headless primary (a tray's) launched again, which shows nothing of
   * its own. Nothing reaches the person's bus, panel or display. Exits 1 on a failure. */
@@ -28,6 +28,23 @@ object QtWindowsCheck {
         if (!held) failed += 1
       }
       try if (headless) h.headless(20.0)(told) else h.scenario(20.0)(told)
+      finally {
+        val log = h.logged
+        val clean = h.stop()
+        println((if (clean) "  ok     " else "  FAILED ") + "every process stopped")
+        if (!clean) failed += 1
+        if (failed > 0) log.linesIterator.take(60).foreach(l => println("    | " + l))
+      }
+    }
+    for ((what, runs) <- List[(String, WindowsHarness => Double => ((String, Boolean) => Unit) => Unit)](
+      ("windows closed, and the last ending the process", h => h.closing), ("the app kept going with none", h => h.kept))) {
+      println(what + ":")
+      val h = new WindowsHarness(command, new File(".").getAbsoluteFile, false)
+      def told(what: String, held: Boolean): Unit = {
+        println((if (held) "  ok     " else "  FAILED ") + what)
+        if (!held) failed += 1
+      }
+      try runs(h)(20.0)(told)
       finally {
         val log = h.logged
         val clean = h.stop()

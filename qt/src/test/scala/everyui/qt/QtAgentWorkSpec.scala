@@ -155,7 +155,7 @@ class QtAgentWorkSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll w
   private def move(on: Boolean): Unit = marks.foreach(m => Abi.eui_motion(m.sg, if (on) spin else ""))
 
   override def beforeAll(): Unit = {
-    Abi.eui_window(1100, 700, 1)
+    Abi.eui_window(0L, 1100, 700, 1)
     Abi.eui_audit(1)
     build()
     move(true)
@@ -165,7 +165,7 @@ class QtAgentWorkSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll w
     Abi.eui_audit(0)
     page.remove()
     made.foreach(_.dispose())
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
   }
 
   "A window over a photo while an agent works" should {

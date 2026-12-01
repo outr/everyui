@@ -36,8 +36,8 @@ import reactify.*
   *   Toast.show("Archived", action = Some("Undo" -> (() => unarchive(thread))))
   * }}} */
 object Toast {
-  private var showing: Option[Container] = None
-  private var made = 0
+  // the window acting's toast: each window shows its own
+  private def slot: ToastSlot = everyui.Window.current.toasts
   /** The words of every message shown, as it shows: for an app to keep them (its log, its server's), since a message
     * goes after a few seconds whether anybody read it or not. */
   val shown: Channel[String] = Channel[String]
@@ -57,31 +57,33 @@ object Toast {
   /** How far a toast keeps from `topInset` and from what is kept clear. */
   val clearance: Double = 8.0
 
-  // what toasts keep clear of, while each is on the screen
-  private val clear: Var[List[Component]] = Var(Nil)
-
   /** Keep toasts clear of `c` while it is on the screen: a bottom toast rises above it and a top one sits below it,
     * following its size and place. Whether it is at the head or the foot is where its middle is; of several at the
     * foot, a toast clears the highest, and of several at the head, the lowest. It ends as `c` is taken apart
     * (`dispose`), or by the function returned. */
   def keepClear(c: Component): () => Unit = {
-    if (!keepsClear(c)) {
-      clear @= clear() :+ c
-      c.onDispose(() => release(c))
+    val in = c.window.toasts
+    if (!keeps(in, c)) {
+      in.clear @= in.clear() :+ c
+      c.onDispose(() => release(in, c))
     }
-    () => release(c)
+    () => release(in, c)
   }
 
-  private def release(c: Component): Unit = if (keepsClear(c)) clear @= clear().filterNot(_ eq c)
+  private def release(in: ToastSlot, c: Component): Unit = if (keeps(in, c)) in.clear @= in.clear().filterNot(_ eq c)
+  private def keeps(in: ToastSlot, c: Component): Boolean = in.clear().exists(_ eq c)
 
-  /** Whether toasts keep clear of `c` now. */
-  def keepsClear(c: Component): Boolean = clear().exists(_ eq c)
+  /** Whether toasts keep clear of `c` now, in its window. */
+  def keepsClear(c: Component): Boolean = keeps(c.window.toasts, c)
 
   /** Where a toast `height` tall goes down the screen, at its head (`top`) or its foot, `margin` in from that edge,
     * and `clearance` from `topInset` and from what is kept clear (`keepClear`). Read in a binding, it follows them. */
-  def place(height: Double, top: Boolean, margin: Double): Double = {
-    val screen = ui.size.height()
-    val there = clear().filter(c => c.visible() && Focus.showing(c))
+  def place(height: Double, top: Boolean, margin: Double): Double = placeIn(ui, slot, height, top, margin)
+
+  // `place`, in the window whose root is `root`
+  private def placeIn(root: everyui.WindowRoot, in: ToastSlot, height: Double, top: Boolean, margin: Double): Double = {
+    val screen = root.size.height()
+    val there = in.clear().filter(c => c.visible() && Focus.showing(c))
     val heads = there.filter(c => c.absoluteTop + c.size.height() / 2.0 < screen / 2.0)
     val feet = there.filterNot(c => heads.exists(_ eq c))
     val at =
@@ -94,7 +96,7 @@ object Toast {
            action: Option[(String, () => Unit)] = None, tone: ToastTone = ToastTone.Info): Unit = presenter() match {
     case Some(present) =>
       hide()
-      made += 1
+      slot.made += 1
       shown @= words
       everyui.access.LiveRegions.say(words + action.map(a => ". " + a._1).getOrElse(""))
       present(ToastRequest(words, seconds, lasts(words, seconds, action.nonEmpty, tone), top, action, tone))
@@ -109,26 +111,29 @@ object Toast {
 
   private def draw(words: String, seconds: Double, top: Boolean, margin: Double,
                    action: Option[(String, () => Unit)], tone: ToastTone): Unit = {
+    // in the window acting, kept as it was: its timers and its swipe are that window's whatever acts as they come
+    val root = ui
+    val in = slot
     hide()
-    made += 1
-    val mark = made
+    in.made += 1
+    val mark = in.made
     val plate = new Container
     // a close button after the action, where a pointer or a finger is used: what a screen reader closes it with
     val closable = action.nonEmpty && !Platform.remoteNavigation()
     // the action after the words, which does it and takes the message away
     val button: Option[Button] = action.map { case (label, act) =>
       new Button(label, () => {
-        hide()
+        hideIn(in, root)
         act()
       }, ButtonStyle.Text)
     }
     val close: Option[IconButton] =
-      if (closable) Some(new IconButton(MaterialIcon.Close, Words.close, () => gone(plate))) else None
+      if (closable) Some(new IconButton(MaterialIcon.Close, Words.close, () => gone(in, root, plate))) else None
     val tail: List[Component] = button.toList ++ close.toList
     val text = new TextView {
       whiteSpace @= WhiteSpace.Normal
       // (less the room of what follows the words, where something does)
-      size.width := math.min(560.0, ui.size.width() - 160.0 -
+      size.width := math.min(560.0, root.size.width() - 160.0 -
         button.map(b => b.size.width() + 12.0).getOrElse(0.0) - close.map(c => c.size.width() - 8.0).getOrElse(0.0))
       font.size @= 14.0
       color := Theme.text()
@@ -171,12 +176,12 @@ object Toast {
       })
       plate.children += bar
     }
-    plate.position.left := (ui.size.width() - plate.size.width()) / 2.0
-    plate.position.top := place(plate.size.height(), top, margin) + pulled()
+    plate.position.left := (root.size.width() - plate.size.width()) / 2.0
+    plate.position.top := placeIn(root, in, plate.size.height(), top, margin) + pulled()
     // a screen reader's way to close one with no action: it is a button that does
     if (action.isEmpty) {
       plate.semantics @= Semantics.button(words + ". " + Words.close)
-      plate.event.click.attach(_ => if (!dragged()) gone(plate))
+      plate.event.click.attach(_ => if (!dragged()) gone(in, root, plate))
     }
     // a tap closes one with no action, and a swipe toward its edge (further than a third of it, or 24) any
     new PointerDrag(plate, (_, y) => {
@@ -194,32 +199,35 @@ object Toast {
       dragged @= !tapped
       from @= None
       went @= 0.0
-      if (far >= math.max(24.0, plate.size.height() / 3.0)) gone(plate)
-      else if (tapped && action.isEmpty) gone(plate)
+      if (far >= math.max(24.0, plate.size.height() / 3.0)) gone(in, root, plate)
+      else if (tapped && action.isEmpty) gone(in, root, plate)
       else pulled @= 0.0
     }, take = (x, y) => !tail.exists(b => x >= b.position.left() && x < b.position.left() + b.size.width() &&
       y >= b.position.top() && y < b.position.top() + b.size.height()))
-    ui.children += plate
-    showing = Some(plate)
+    root.children += plate
+    in.showing = Some(plate)
     shown @= words
     everyui.access.LiveRegions.say(words + action.map(a => ". " + a._1).getOrElse(""))
     // (and kept while a pointer rests on it)
     val stays = lasts(words, seconds, action.nonEmpty, tone)
-    def expire(): Unit = if (mark == made) {
-      if (plate.event.pointer.hover()) Platform.after(1.0, () => expire()) else hide()
+    def expire(): Unit = if (mark == in.made) {
+      if (plate.event.pointer.hover()) Platform.after(1.0, () => expire()) else hideIn(in, root)
     }
     Platform.after(stays, () => expire())
   }
 
   // `plate` closed, where it is still the one showing
-  private def gone(plate: Container): Unit = if (showing.exists(_ eq plate)) hide()
+  private def gone(in: ToastSlot, root: everyui.WindowRoot, plate: Container): Unit =
+    if (in.showing.exists(_ eq plate)) hideIn(in, root)
 
-  /** The message showing taken away now, and taken apart a turn later. */
-  def hide(): Unit = {
-    showing.foreach { t =>
-      ui.children -= Component.heldAside(t)
+  /** The message showing in the window acting taken away now, and taken apart a turn later. */
+  def hide(): Unit = hideIn(slot, ui)
+
+  private def hideIn(in: ToastSlot, root: everyui.WindowRoot): Unit = {
+    in.showing.foreach { t =>
+      root.children -= Component.heldAside(t)
       Platform.later(() => t.dispose())
     }
-    showing = None
+    in.showing = None
   }
 }

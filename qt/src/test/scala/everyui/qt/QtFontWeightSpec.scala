@@ -53,7 +53,7 @@ class QtFontWeightSpec extends AnyWordSpec with Matchers with OnQtThread {
   }
 
   private def semibold(drawn: Int, zoom: Double): Unit = {
-    Abi.eui_window(400, 200, 1)
+    Abi.eui_window(0L, 400, 200, 1)
     Platform.setUiScale(zoom)
     val page = Nodes.container()
     page.setWidth(400.0)
@@ -81,7 +81,7 @@ class QtFontWeightSpec extends AnyWordSpec with Matchers with OnQtThread {
     page.dispose()
     counts.foreach(_.dispose())
     Platform.setUiScale(1.0)
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
     if (drawn != 600) {
       withClue("SemiBold drawn as Bold: ") { crop(1) shouldBe crop(2) }
       withClue("heavier than Medium: ") { ink(1) should be > ink(0) }

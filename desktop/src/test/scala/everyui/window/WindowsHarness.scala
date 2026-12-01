@@ -8,12 +8,13 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import scala.jdk.CollectionConverters.*
 
 /** The example's windows (`--demo=windows`) checked end to end over a launch command: `java … DesktopApp` for the
-  * JavaFX desktop (WindowsSpec), the linked binary for the Qt backend (qt/check/QtWindowsCheck.scala). Every process
-  * runs on a session bus of the check's own with a panel's watcher played by a connection of its own (`bus`), or on
-  * none, where the lock file and the socket choose the primary; with its own runtime and config directories, and Qt's
-  * offscreen platform. Nothing reaches the desktop's session, its panel or its display. Each process is marked with a
-  * `--check=` of the run's own, which the windows it opens are launched with too, so that every one is found and
-  * stopped at the end, however it was started. */
+  * JavaFX desktop (WindowsSpec), the linked binary or the JVM edition's command for the Qt backend
+  * (qt/check/QtWindowsCheck.scala). Every window of the app is in one process: the harness reads which window each is
+  * and which process it is in from what each logs. Every process runs on a session bus of the check's own with a
+  * panel's watcher played by a connection of its own (`bus`), or on none, where the lock file and the socket choose the
+  * primary; with its own runtime and config directories, and Qt's offscreen platform. Nothing reaches the desktop's
+  * session, its panel or its display. Each process is marked with a `--check=` of the run's own, so that every one is
+  * found and stopped at the end, however it was started. */
 class WindowsHarness(launch: List[String], root: File, bus: Boolean) {
   private val nonce = "windows-" + ProcessHandle.current().pid() + "-" + System.nanoTime()
   private val dir = new File("/data/storage/everyui-scratch/tray/" + nonce)
@@ -55,13 +56,22 @@ class WindowsHarness(launch: List[String], root: File, bus: Boolean) {
     pb.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log)).start()
   }
 
-  /** A window as it said itself: its process, its path, and whether it was the primary. */
-  case class Said(pid: Long, path: String, primary: Boolean)
-  private val Line = """.*\[windows\] pid (\d+) at (\S+), primary (true|false).*""".r
+  /** A window as it said itself: its process, its number there, its path, and whether its process is the primary. */
+  case class Said(pid: Long, window: Int, path: String, primary: Boolean)
+  private val Line = """.*\[windows\] pid (\d+) window (\d+) at (\S+), primary (true|false).*""".r
+  private val Closed = """.*\[windows\] pid (\d+) window (\d+) closed.*""".r
+  private val Done = """.*\[windows\] pid (\d+) steps done, open ?(.*)""".r
 
-  def said: List[Said] =
-    if (!log.isFile) Nil
-    else Files.readAllLines(log.toPath).asScala.toList.collect { case Line(p, at, pr) => Said(p.toLong, at, pr == "true") }
+  private def lines: List[String] = if (!log.isFile) Nil else Files.readAllLines(log.toPath).asScala.toList
+
+  def said: List[Said] = lines.collect { case Line(p, w, at, pr) => Said(p.toLong, w.toInt, at, pr == "true") }
+
+  /** The windows that said they closed, by process and number. */
+  def closed: List[(Long, Int)] = lines.collect { case Closed(p, w) => (p.toLong, w.toInt) }
+
+  /** The windows still open as a process's steps were done, by process. */
+  def done: List[(Long, List[Int])] = lines.collect { case Done(p, open) =>
+    (p.toLong, open.split(' ').toList.filter(_.nonEmpty).map(_.toInt)) }
 
   def until(seconds: Double)(f: => Boolean): Boolean = {
     val end = System.currentTimeMillis() + (seconds * 1000).toLong
@@ -109,79 +119,98 @@ class WindowsHarness(launch: List[String], root: File, bus: Boolean) {
     }
   }
 
-  /** Each check of the run, said to `check` with whether it held: the first launch the primary (in the tray), a window
-    * opened at a path, a launch again handed to the primary, the tray the primary's alone, and the primary's end
-    * handing it to another window, which hears the next launch. */
+  // a launch that ends within `seconds`, as one handed to the primary does, with nothing wrong
+  private def ended(p: Process, seconds: Double): Boolean =
+    p.waitFor(seconds.toLong, java.util.concurrent.TimeUnit.SECONDS) && p.exitValue == 0
+
+  /** Each check of the run, said to `check` with whether it held: the first launch the primary (in the tray); a window
+    * opened from the tray, a plain launch again and a launch with `--new-window` at a path each opened as a window of
+    * the primary's own process, the launches ending; every window in the one process; and the tray the primary's
+    * alone. */
   def scenario(seconds: Double)(check: (String, Boolean) => Unit): Unit = {
     val a = start()
-    val first = await(seconds)(s => s.pid == a.pid && s.path == "/")
-    check("the first launch is the primary", first.exists(_.primary))
+    val first = await(seconds)(s => s.pid == a.pid && s.window == 1 && s.path == "/")
+    check("the first launch is the primary, its first window at /", first.exists(_.primary))
     if (bus) check("the primary shows the tray icon", until(seconds)(items(a.pid).nonEmpty))
 
-    val opened = if (bus) {
+    if (bus) {
       // New window, chosen in the primary's tray menu: Platform.openWindow("/w/<pid>-1")
       val chosen = items(a.pid).headOption.exists(choose(_, "New window"))
       val path = "/w/" + a.pid + "-1"
       val b = await(seconds)(_.path == path)
-      val line = b.map(w => commandLine(w.pid)).getOrElse(Nil)
-      check("openWindow starts a second process at its path, not the primary", chosen &&
-        b.exists(w => w.pid != a.pid && !w.primary) && line.contains("--path=" + path) && line.contains("--new-window"))
-      b.toList
-    } else Nil
+      check("New window in the tray opens a window in the primary's own process, at its path",
+        chosen && b.exists(w => w.pid == a.pid && w.window > 1))
+    }
 
+    val before = said.size
     val c = start()
-    val handed = c.waitFor(seconds.toLong, java.util.concurrent.TimeUnit.SECONDS) && c.exitValue == 0
-    val d = await(seconds)(s => s.path == "/" && s.pid != a.pid)
-    check("a second plain launch hands itself to the primary and ends, and the primary opens a window", handed &&
-      !said.exists(_.pid == c.pid) && d.exists(w => !w.primary && commandLine(w.pid).contains("--new-window")))
+    val handed = ended(c, seconds)
+    val d = await(seconds)(s => s.path == "/" && s.window > 1 && said.indexOf(s) >= before)
+    check("a second plain launch hands itself to the primary and ends, and the primary opens a window of its own",
+      handed && !said.exists(_.pid == c.pid) && d.exists(_.pid == a.pid))
+
+    val e = start("--new-window", "--path=/x/1")
+    val newWindow = ended(e, seconds)
+    val f = await(seconds)(_.path == "/x/1")
+    check("a launch with --new-window hands itself to the primary and ends, and the primary opens a window at its path",
+      newWindow && !said.exists(_.pid == e.pid) && f.exists(w => w.pid == a.pid && w.window > 1))
+
+    check("every window is in the one process", until(seconds)(processes == List(a.pid)) &&
+      said.map(_.pid).distinct == List(a.pid) && said.map(_.window).distinct.size == said.size)
 
     if (bus) {
-      Thread.sleep(1500L)
+      Thread.sleep(1000L)
       check("only the primary registers a tray item", allItems.nonEmpty && allItems.forall(_.contains("-" + a.pid + "-")))
     }
+  }
 
-    // the primary ends: another window takes over
-    a.destroy()
-    a.waitFor(seconds.toLong, java.util.concurrent.TimeUnit.SECONDS)
-    val others = (opened ++ d.toList).map(_.pid).toSet
-    val next = await(seconds)(s => s.primary && others.contains(s.pid))
-    check("the primary's end makes another window the primary", next.nonEmpty)
-    next.foreach { n =>
-      if (bus) check("which shows the tray icon, and holds the name", until(seconds)(items(n.pid).nonEmpty) &&
-        owner.contains(n.pid))
-      val e = start()
-      val again = e.waitFor(seconds.toLong, java.util.concurrent.TimeUnit.SECONDS) && e.exitValue == 0
-      check("and hears the next launch, which it opens a window for", again &&
-        await(seconds)(s => s.path == "/" && !others.contains(s.pid) && s.pid != a.pid && s.pid != e.pid).nonEmpty)
-    }
+  /** Windows closed in one process (the demo's own steps, `--auto=`): a window closed leaves the others working, one
+    * opened after it among them; and the last closed ends the process, with nothing wrong. */
+  def closing(seconds: Double)(check: (String, Boolean) => Unit): Unit = {
+    val a = start("--auto=open:/w/a,open:/w/b,close:2,open:/w/c,close:1,close:3,close:4")
+    val opened = until(seconds)(List("/w/a", "/w/b", "/w/c").forall(p => said.exists(s => s.pid == a.pid && s.path == p)))
+    check("windows open in the one process, beside the first", opened && said.map(_.pid).distinct == List(a.pid))
+    val after = said.find(_.path == "/w/c")
+    check("closing a window leaves the others working: another opens after it, in the same process",
+      until(seconds)(closed.contains((a.pid, 2))) && after.exists(w => w.pid == a.pid && w.window == 4))
+    val gone = ended(a, seconds)
+    check("closing the last window ends the process, with nothing wrong",
+      gone && List(1, 2, 3, 4).forall(n => closed.contains((a.pid, n))))
+  }
+
+  /** The app kept going with every window closed (`Windows.keepRunning`, as a tray icon keeps it): its last window
+    * closed, the process goes on. */
+  def kept(seconds: Double)(check: (String, Boolean) => Unit): Unit = {
+    val a = start("--auto=keep,close:1")
+    val closing = until(seconds)(closed.contains((a.pid, 1)) && done.exists(_._1 == a.pid))
+    Thread.sleep(2000L)
+    check("an app kept going goes on with its last window closed", closing && a.isAlive &&
+      done.find(_._1 == a.pid).exists(_._2.isEmpty))
   }
 
   private val Asked = """.*\[windows\] asked to (\S+), shown (true|false) before and (true|false) after.*""".r
 
-  /** What the primary was asked by the launches handed to it, and whether its own window was shown before and after. */
+  /** What the primary was asked by the launches handed to it, and whether a window of it was shown before and after. */
   def asked: List[(String, Boolean, Boolean)] =
-    if (!log.isFile) Nil
-    else Files.readAllLines(log.toPath).asScala.toList.collect { case Asked(what, before, after) =>
-      (what, before == "true", after == "true") }
+    lines.collect { case Asked(what, before, after) => (what, before == "true", after == "true") }
 
   /** A tray's primary, its window never shown (`--headless=1`), launched again: a launch handed over to raise it
-    * (`Relaunch.Raise`) shows nothing, neither the primary's hidden window nor one of its own; a plain one
-    * (`Relaunch.NewWindow`) opens a window apart, and the primary's stays hidden. */
+    * (`Relaunch.Raise`) shows nothing; a plain one (`Relaunch.NewWindow`) opens a window of its own in the primary's
+    * process, nothing of the hidden one shown before it. */
   def headless(seconds: Double)(check: (String, Boolean) => Unit): Unit = {
     val a = start("--headless=1", "--relaunch=raise")
     check("a headless launch is the primary", await(seconds)(_.pid == a.pid).exists(_.primary))
     val b = start("--relaunch=raise")
-    val raised = b.waitFor(seconds.toLong, java.util.concurrent.TimeUnit.SECONDS) && b.exitValue == 0 &&
-      until(seconds)(asked.exists(_._1 == "raise"))
-    Thread.sleep(1500L)
+    val raised = ended(b, seconds) && until(seconds)(asked.exists(_._1 == "raise"))
+    Thread.sleep(1000L)
     check("a launch handed over to raise a headless primary ends, and nothing is shown", raised &&
-      asked.filter(_._1 == "raise") == List(("raise", false, false)) && said.forall(_.pid == a.pid))
+      asked.filter(_._1 == "raise") == List(("raise", false, false)) && said.forall(s => s.pid == a.pid && s.window == 1))
     val c = start()
-    val opened = c.waitFor(seconds.toLong, java.util.concurrent.TimeUnit.SECONDS) && c.exitValue == 0
-    val d = await(seconds)(s => s.pid != a.pid && s.pid != c.pid)
-    check("a plain launch opens a window apart, and the headless primary's stays hidden", opened &&
-      d.exists(w => !w.primary && commandLine(w.pid).contains("--new-window")) &&
-      until(seconds)(asked.exists(_._1 == "open")) && asked.filter(_._1 == "open") == List(("open", false, false)))
+    val opened = ended(c, seconds)
+    val d = await(seconds)(s => s.window > 1)
+    check("a plain launch opens a window of the primary's own, nothing of the headless one shown before it", opened &&
+      d.exists(_.pid == a.pid) && until(seconds)(asked.exists(_._1 == "open")) &&
+      asked.filter(_._1 == "open") == List(("open", false, true)))
   }
 
   /** What the app logged, for a failure's report. */

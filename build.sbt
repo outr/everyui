@@ -656,7 +656,7 @@ def qtNative(web: Boolean, media: Boolean, own: Boolean): Seq[Setting[?]] = {
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "tray" / (n + ".scala")).getAbsoluteFile),
     // and its windows (everyui.window): the primary chosen over the same bus, or by a lock file and a socket (qt's own
     // LocalLock, over POSIX calls)
-    Compile / unmanagedSources ++= Seq("Windows", "WindowBus", "WindowLock", "Relaunch")
+    Compile / unmanagedSources ++= Seq("Windows", "WindowBus", "WindowLock", "Relaunch", "WindowFacts")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "window" / (n + ".scala")).getAbsoluteFile),
     libraryDependencies ++= Seq(
       "com.outr" %% "reactify" % reactifyVersion,
@@ -1718,7 +1718,7 @@ def qtJvmSources(web: Boolean, media: Boolean): Seq[Setting[?]] = {
     Compile / unmanagedSources ++= Seq("DBusConnection", "DBusMessage", "DBusPath", "DBusReader", "DBusSignature",
       "DBusSocket", "DBusStruct", "DBusVariant", "DBusWire", "DBusWriter", "SniTray", "TrayMenu", "TrayHost", "TrayScreen",
       "WaitingTray").map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "tray" / (n + ".scala")).getAbsoluteFile),
-    Compile / unmanagedSources ++= Seq("Windows", "WindowBus", "WindowLock", "Relaunch", "LocalLock")
+    Compile / unmanagedSources ++= Seq("Windows", "WindowBus", "WindowLock", "Relaunch", "LocalLock", "WindowFacts")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "window" / (n + ".scala")).getAbsoluteFile),
     libraryDependencies ++= Seq(
       "com.outr" %% "reactify" % reactifyVersion,

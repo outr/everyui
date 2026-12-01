@@ -42,7 +42,7 @@ class QtTextCentreSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   // each pill drawn at `zoom`: where its digits' baseline is, against where a browser has it, both in the window's pixels
   private def drawn(zoom: Double): List[(Double, Double, Double)] = {
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
     Platform.setUiScale(zoom)
     val page = Nodes.container()
     page.setWidth(800.0)

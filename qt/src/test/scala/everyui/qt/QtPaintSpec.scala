@@ -196,7 +196,7 @@ class QtPaintSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
   private def move(on: Boolean): Unit = (glyphs ++ mainGlyphs).foreach(g => Abi.eui_motion(g.sg, if (on) spin else ""))
 
   override def beforeAll(): Unit = {
-    Abi.eui_window(1100, 700, 1)
+    Abi.eui_window(0L, 1100, 700, 1)
     Abi.eui_audit(1)
     build()
     Abi.eui_test_pump(300.0)
@@ -207,7 +207,7 @@ class QtPaintSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
     Platform.setUiScale(1.0)
     page.remove()
     made.foreach(_.dispose())
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
   }
 
   // a picture of the window, its pixels ARGB and its width

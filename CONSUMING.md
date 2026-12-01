@@ -7053,7 +7053,7 @@ why on its log (a binary that linked WebEngine would not have started).
 - The first embed no longer remakes the window. A window first drawn with plain pixels was destroyed and made again as
   Qt WebEngine's first view came, so it closed and opened again on the screen; whatever watches the app's window (a
   launcher that starts the app when its window goes) could then launch it again, and the running app opened a second
-  window process (`--new-window`).
+  window (`--new-window`).
 
   Now an app with everyui-qt-web (or everyui-qt-jvm-web) composes its window through Qt's RHI from the start
   (`QT_WIDGETS_RHI=1`, set as the window is prepared unless it is set already; never on the offscreen platform). Qt
@@ -7304,59 +7304,74 @@ ones linked against the bundled Qt. It then checks them in a podman container of
 - words typed on the keyboard in Xvfb reach Monaco's editor through IBus, and then through fcitx5, each input method seen handling the keys;
 - the licence gate passes on the four bundles and fails on Qt Charts.
 
-### Windows on the desktop (`everyui.window`)
+### Windows on the desktop (`everyui.Window`, `everyui.window`)
 
-The JavaFX desktop and the Qt backend open more than one window the way the web does: **one process per window**.
-`Platform.openWindow(path)` launches the app again at an in-app path. The windows share only what a browser's windows
-share: the server, each window's own sockets to it, and the settings files. Nothing passes between them in memory, so
-an app that already works in two browser windows works in two desktop windows unchanged.
+The JavaFX desktop and the Qt backend (both editions) open as many windows as the app asks for, **every one in the
+one process** (since 0.1.80; before it, each window was a process of its own). Each window has its own content, focus,
+screens, dialogs, paths and rest, as each of a browser's windows has its own page; the app's services, its settings and
+its singletons are once for all of them.
 
 ```scala
-Desktop.launch(args, "Voidcraft", "images/icon.png", id = "voidcraft",
-  relaunch = Relaunch.NewWindow)(() => app.run())        // QtDesktop.launch takes the same
+QtDesktop.launch(args, "Voidcraft", "images/icon.png", id = "voidcraft", relaunch = Relaunch.NewWindow,
+  setup = () => app.start())(() => app.window())            // Desktop.launch takes the same
 
 tray.menu := List(MenuItem("New window", () => Platform.openWindow("/")), …)
 ```
 
-- **`openWindow(path)`** starts the same program with the launch's own arguments (`--name=value` of the app's), less
-  the launcher's own, plus `--new-window` and `--path=<path>`. It is the size of this window and 32 pixels below and to
-  the right of it (`--size=`, `--position=`). On Qt the program is the binary itself (`/proc/self/exe`). On JavaFX it
-  is this process's command line (`ProcessHandle`): `java` with its options and class path, or the native image's
-  binary. It returns true once the process has started. As on the web, it takes in-app paths only: a path must start
-  with `/` and never with `//`.
-- **The primary.** The first window launched is the app's primary (`Windows.primary`, a `Val[Boolean]`). It owns what
-  the app has one of: the tray icon, notifications, and what a second launch asks of it.
-  - On Linux the primary is chosen on the session bus. It holds the well-known name `<id>.EveryUI`, and every other
-    window waits in the bus's queue for it.
+- **`setup` and `run`.** `setup` runs once, as the app starts, before its first window's content: its server and
+  sockets, its tray, its settings, anything the app has one of. `run` runs for every window: the first, and each one
+  opened after it, with that window acting (`Window.current`), so the `ui` it fills, the `Platform.path` it reads and the
+  screen manager it runs are that window's. Both run on the thread that draws.
+- **`Platform.openWindow(path)`** opens a window at an in-app path (`/w/3`) in this process, the size of the window
+  acting and 32 pixels below and to the right of it, its content made by `run`. It returns true once the window is up.
+  As on the web, it takes in-app paths only: a path must start with `/` and never with `//`.
+- **`everyui.Window`.** `Window.current` is the window acting: the one an event came to (a key, a press, its resizing),
+  the one a timer or a `Platform.later` was asked in (on the thread that draws), or the one being opened while `run`
+  makes its content. `Component.window` is the window a component is in (one in none yet is the window acting's).
+  `Window.all` lists the windows open. Each has its `root` (what `ui` is while it acts), `focused` and `away` (Vals),
+  `pixelRatio`, `onClose`, `close()` (asking its leave guards first, as its close button does) and `raise()`.
+- **What each window has of its own**: its root and what is in it; the focus (`Focus.focused`, `scope`, `home`, `page`,
+  `visible`, the regions it is confined to, Back's and the keys' handlers: `Focus.onBack`, `onKey`); its screen manager
+  (`ScreenManager.running`, and a manager's `host` is its `window`'s root); the shortcuts of its screen and dialogs
+  (`Keymap.shown`, `Keymap.layers`); its dialogs (`Modal`), menus, toasts (`Toast`, `keepClear`) and tips (`Tooltip`);
+  its paths (`Platform.path`, `pushPath`, `replacePath`, `onPath`, `canGoBack`, `canGoForward`, `back()`, `forward()`,
+  and Alt+Left, Alt+Right and the mouse's side buttons in it); its values (`Platform.windowSetting`,
+  `saveWindowSetting`, kept as long as it is open, as a browser window's session storage); its size and screen
+  (`Platform.screenWidth`, `screenHeight`, `pixelRatio`, `refreshRate`, `onResize`); its focus among the system's
+  windows (`windowFocused`, `onFocus`, `onBlur`); its being away (`onAway`, `onResume`: what is in it rests,
+  `Component.isActive` false, as in a browser's hidden tab); its closing (`Platform.onClose`, `leaveGuard`,
+  `leaveGuardWhile`); and its title (`Platform.setTitle`).
+- **What the app has once**: `setting` and `saveSetting`, `UiScale` (the size the app is drawn at), the theme, the
+  language and direction, `Focus.activity`, `Focus.settled`, the seams and their defaults, `Keymap.global`, the tray,
+  notifications, the clipboard, the network and everything the app keeps in its own objects.
+- **`Platform` calls are the window acting's.** Called from an event, a timer or `run`, that is the window the code is
+  about. A binding read again later (`width := ui.size.width()`) reads `ui` again then, so bind to a root kept as the
+  component was made (`val root = ui`) or to the component's own window (`window.root`), as EveryUI's own overlays do.
+  Work done on another thread and handed back with `Platform.later` is told in the window acting as it runs: carry the
+  window (`val w = Window.current`, then `w.within { … }`) where it matters.
+- **The last window closed ends the app**, unless something keeps it going: a tray icon (`Tray.show`), or
+  `Windows.keepRunning(true)` for an app with work of its own to go on with. Closed, a window's `onClose` (and
+  `Platform.onClose` registered in it) is told, its screen manager stops, and what is in it is taken apart.
+- **The primary.** The first process launched is the app's primary (`Windows.primary`). It shows the tray icon and
+  notifications, and hears a launch of the app again, which ends as soon as it has handed itself over.
+  - On Linux the primary is chosen on the session bus. It holds the well-known name `<id>.EveryUI`.
   - With no session bus (macOS, Windows, a Linux without one) it holds a lock on `primary.lock` in
     `$XDG_RUNTIME_DIR/<id>/` (else `<id>-<user>/` in the temporary directory), and answers on the Unix socket
     `primary.socket` beside it.
-- **Taking over.** When the primary ends, however it ends, the next window in line becomes the primary. On Linux the
-  bus hands it the name; elsewhere it gets the lock. That window's `Windows.primary` turns true, and its tray icon
-  appears.
-- **A second launch** (from the menu or the taskbar, with no `--path=` and no `--new-window`) does what `relaunch` says:
-  - `NewWindow` (the default): the primary opens a new window at the app's own start, and this launch ends before it
-    shows anything. The app keeps one tray icon.
-  - `Raise`: the primary's window is brought forward where it is shown, and this launch ends. Use it for an app with
-    one window. A window never shown (a tray app's, or one launched with `--headless=1`) stays hidden: the launch
-    shows and raises nothing (the app may show its window itself, from its tray menu). With `NewWindow` such a primary
-    opens the new window as a process apart, and its own stays hidden.
-  - `Separate`: this launch goes on as a window of its own. The first window is still the primary.
-  - `Independent`: no primary is chosen. Every launch is an app by itself with its own tray icon, as before. A launch
-    with `--freeze=`, `--screenshot=` or `--walk=` (a check's run) is always independent, and remembers nothing.
-- **The tray in a secondary.** `Tray.show` answers a `TrayIcon` in every window, and the app sets its Vars as ever.
-  Only the primary's is in the tray. A secondary's is kept out of it until that window takes over, then shown as it is
-  at that moment. `Tray.notify` does nothing in a secondary: the primary, which runs the same app and hears the same
-  server, shows each notification once for all the windows. A menu entry runs in the primary, so open a window from
-  it with `openWindow`.
-- **Per window.** `windowSetting` and `saveWindowSetting` belong to the window's process, so they are the window's
-  own. Each window has its own path history (`PathHistory`), as each browser window does. `setting` and
-  `saveSetting` are shared between the windows:
-  - JavaFX's preferences merge each change across processes.
-  - The Qt backend's settings file is changed under a lock and read again whenever another window has changed it.
+- **A second launch** does what `relaunch` says:
+  - `NewWindow` (the default): the primary opens a window of its own at the app's start, and the launch ends before it
+    shows anything.
+  - `Raise`: the primary brings the window acting forward where one is shown, and the launch ends. Use it for an app
+    with one window. A window never shown (a tray app's, or one launched with `--headless=1`) stays hidden.
+  - `Separate`: this launch goes on as a process of its own beside the primary, its own windows in it. Where the
+    primary ends, it takes over (the bus hands it the name, or it gets the lock), and its tray icon appears; until
+    then its `Tray.show` is kept out of the tray, and `Tray.notify` does nothing.
+  - `Independent`: no primary is chosen. Every launch is an app by itself with its own tray icon. A launch with
+    `--freeze=`, `--screenshot=` or `--walk=` (a check's run) is always independent, and remembers nothing.
+  A launch with `--new-window` (the desktop file's New Window) or `--path=` asks the primary for a window at its path
+  whatever `relaunch` says (but `Separate` and `Independent`), and ends.
 - **Size and place.** As a window closes, its content's size and its place are kept (the setting `everyui.window`).
-  The next launch opens at that size, and the primary opens at that place too. A window started with `--new-window`
-  and no `--position=` is placed by the window manager. `--size=` and `--position=` override both.
+  The next launch opens at that size, and at that place. `--size=` and `--position=` override both.
 - **Window identity.** `id` (default: the title, lowercased with dashes: "Voidcraft Client" becomes
   `voidcraft-client`) is the app's desktop file's name, `<id>.desktop`. A desktop groups the windows under it:
   - Qt: `QGuiApplication::setDesktopFileName(id)` is Wayland's app_id, and the program's name, `id`, is X11's
@@ -7367,23 +7382,22 @@ tray.menu := List(MenuItem("New window", () => Platform.openWindow("/")), …)
     `StartupWMClass=java` to the desktop file there, or run with `--add-exports
     javafx.graphics/com.sun.glass.ui=ALL-UNNAMED`.
 - **Workspaces.** Each window is the window manager's like any other. KWin puts a new window on the current
-  workspace, wherever the window that opened it is. Under Wayland the window manager places every window itself: Qt's
-  windows ignore `--position=` there. JavaFX's windows, through XWayland, are placed where asked.
-- **Memory.** Each window is a whole app. With the example's `--demo=windows` under Xvfb, a Qt window took about
-  117 MB resident, of which about 56 MB was its own (PSS), since Qt's libraries are shared between the windows. A
-  JavaFX window took 230 to 280 MB resident, 185 to 230 MB its own: each is a JVM. An app's own screens add to both.
-  `GC_MAXIMUM_HEAP_SIZE` caps a Qt window's heap, and `-Xmx` a JavaFX window's.
+  workspace. Under Wayland the window manager places every window itself: Qt's windows ignore `--position=` there.
+- **Memory.** A window costs what its own content costs, its process and libraries shared with the others. With the
+  example's `--demo=windows` on Qt (Scala Native, offscreen): one window 90 MB resident, 56 MB its own (PSS); four
+  windows in the one process 117 MB resident, 82 MB its own, about 9 MB a window more. As a process each (before
+  0.1.80) every window took the first's 56 MB of its own again. `GC_MAXIMUM_HEAP_SIZE` caps a Qt app's heap, and `-Xmx`
+  a JavaFX app's, now for all its windows together.
 - **Memory with embeds** (Qt, Scala Native). An app with Monaco and a terminal (everyui-monaco-qt, everyui-terminal-qt),
   under Xvfb: a window that shows no embed takes 86 MB resident, 40 MB its own (110 and 62 while the binary linked Qt
   WebEngine, up to 0.1.68); one whose embeds are made but not yet shown, 114 and 59, with no WebEngine process; one
-  showing both, about 520 MB resident with three WebEngine processes beside it, 435 to 455 MB its own in all. So a
-  window pays for Chromium only once it shows an embed. Of the plain window's own 40 MB: the binary about 14 (3.3 of
-  it written as it starts, the rest shared between the windows), Qt's and the desktop theme's libraries about 10, the
-  C heap 5, Scala Native's heap 2.4 (its reserve is address space, resident only as it is used), the X server's
-  buffer for the window 2, fonts 2, libcurl and OpenSSL 1, the stack 1. An app's own screens and data add to it.
-  On the JVM (everyui-qt-jvm-web, the terminal demo's classes with the serial collector) a window with no embed takes
-  about 155 MB resident and 84 MB its own, where it took about 160 and 95 while its web library, and Qt WebEngine with
-  it, was loaded at launch; with a terminal shown, about 510 and 430 in all, as before.
+  showing both, about 520 MB resident with three WebEngine processes beside it, 435 to 455 MB its own in all. So an app
+  pays for Chromium only once it shows an embed, and its windows share it. Of the plain window's own 40 MB: the binary
+  about 14 (3.3 of it written as it starts), Qt's and the desktop theme's libraries about 10, the C heap 5, Scala
+  Native's heap 2.4 (its reserve is address space, resident only as it is used), the X server's buffer for the window
+  2, fonts 2, libcurl and OpenSSL 1, the stack 1. An app's own screens and data add to it. On the JVM
+  (everyui-qt-jvm-web, the terminal demo's classes with the serial collector) a window with no embed takes about 155 MB
+  resident and 84 MB its own; with a terminal shown, about 510 and 430 in all.
 
 sbt-everyui writes no Linux desktop entries, so an app writes its own. To get a New Window action in the menu, the
 taskbar and the dock, add these lines (`StartupWMClass` for X11, where the class is matched rather than the file's
@@ -7404,9 +7418,45 @@ Name=New Window
 Exec=/opt/voidcraft/voidcraft --new-window
 ```
 
-`--new-window` is never handed over: it starts a window of its own, a secondary where the app runs already and the
-primary where it does not. The example's `--demo=windows` shows each window's path, its process and whether it is the
-primary, with New window in the window and in the tray's menu.
+`--new-window` hands itself to the running app, which opens the window in its own process, and ends; where the app
+does not run yet, it starts it. The example's `--demo=windows` shows each window's path, its number and its process,
+with New window in the window and in the tray's menu.
+
+#### Moving to windows in one runtime (0.1.80)
+
+An app that worked in several desktop windows did so because each was a process of its own, so anything it kept in a
+global was one window's. With every window in one process, what is a window's must be kept per window. What to change:
+
+1. **Split the launch.** What the app does once (its server's address, its sockets, its tray, a database, settings
+   read at start) goes in `setup`; what makes a window's content stays in `run`, which now runs for each window.
+   An app that leaves everything in `run` opens a second tray icon and a second connection for its second window.
+2. **No screen manager or screen as an `object`.** `object App extends ScreenManager`, and screens as objects, can be in
+   one window only. Make them classes and make a manager (and its screens) in `run`, for each window; reach the
+   window's own with `ScreenManager.running` (the window acting's) or keep it on what the window's content holds.
+3. **No component kept in a global.** A component is in one window. A panel, a drawer or a cache of views kept in an
+   `object` and put up in each window would be taken from the first as the second shows it. Keep one per window: in
+   what `run` makes, or in a map by `Window` (dropped in `window.onClose`).
+4. **Window state that was a global.** What an app kept for "this window" (Voidcraft's `WindowState`: its id, its
+   layout's keys) was one value a process, so one a window. Now it is a value per `Window`: keep it in what `run` makes,
+   or key it by `Window.current` as `run` starts. `Platform.windowSetting` is per window as before, and so is a new
+   window's: it starts empty.
+5. **Bindings to `ui`.** `ui` is the window acting's root. A binding that reads it again later (`size.width :=
+   ui.size.width()`) may read another window's if something else moves it on while another window acts; bind to a root
+   kept as it was made (`val root = ui`) or to `window.root`.
+6. **Work from other threads.** A socket's reply handed back with `Platform.later` runs in the window acting at that
+   moment. Where the reply is for one window, carry it: `val w = Window.current` as the request goes, then
+   `Platform.later(() => w.within(show(reply)))`.
+7. **Services stay global.** The server's connection, the settings, the theme, the language, `UiScale`, a cache of
+   data: one for the app, read by every window, as before. Push from the server reaches every window's screens through
+   whatever they listen to.
+8. **The last window closes the app.** An app that went on with its window closed (it had a tray icon) still does; one
+   that wants to without a tray says `Windows.keepRunning(true)`. Closing a window takes what is in it apart; what an
+   app did in `Platform.onClose` for "the app ending" is now told as each window closes, the last too.
+9. **Relaunch.** `Relaunch.NewWindow` and `--new-window` open the window in the running app; nothing else is started.
+   `Relaunch.Separate` still starts a process of its own for an app that wants it.
+
+Everything else is unchanged on every platform but the desktop's: the web, Android, a Roku and an Apple TV have the
+one window, `Window.current` is always it, and `ui` is its root as ever.
 
 ### Android
 
@@ -8557,8 +8607,8 @@ These cover what a web app would otherwise reach the browser for directly, so th
   - **Desktop, Roku and Apple TV**: always true.
 - **A window's own settings.** `Platform.windowSetting(name)` and `saveWindowSetting(name, value)` are like `setting`,
   but for this window alone, and they survive a reload of it. On the web this is `sessionStorage`, so two windows of
-  the app each keep their own layout. On the desktop each window is a process of its own (`everyui.window`), so they
-  are the window's for as long as it is open. Android, the Roku and the Apple TV have one window, so they last for this
+  the app each keep their own layout. On the desktop each window of the one process keeps its own (`everyui.Window`),
+  for as long as it is open. Android, the Roku and the Apple TV have one window, so they last for this
   run of the app. Saving "" forgets the value.
 - **The address.** `Platform.replacePath(path)` shows `path` in place of the current history entry, without adding
   one, so a used `/join/<token>` can become `/join` with the token gone from the history. `Platform.historyForward()`
@@ -8618,7 +8668,8 @@ These cover what a web app would otherwise reach the browser for directly, so th
 - **A second window.** `Platform.openWindow(path)` opens the app at an in-app path (`/w/3`) in a new window, the size of
   this one and offset below and to the right. It returns false where nothing opened: the browser refused (open it from
   a click or a key), the path is not the app's, or the platform has one window (Android, Roku, Apple TV). On the
-  JavaFX desktop and Qt it launches the app again, a process per window (Windows on the desktop, `everyui.window`).
+  JavaFX desktop and Qt it opens the window in the running app, its content made by the launch's `run` (Windows on the
+  desktop, `everyui.Window`).
 - **An address that comes later.** `Platform.openUrlLater(waiting = "")` reserves a window during the person's press
   and returns a `UrlTarget`. `go(url)` sends it there once the server answers, and `cancel()` closes it. Each takes
   effect once. Browsers block a window opened after the click, which an OAuth address from the server would otherwise

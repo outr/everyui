@@ -18,7 +18,7 @@ class QtTextScrollSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   // a page 300 high at the window's top left: room above, the box (400 by 120, from 60 down), and more room below
   private def onScreen(words: String)(made: TextArea => Unit)(test: (ScrollContainer, TextArea) => Unit): Unit = {
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
     val area = new TextArea(width = 400.0, minHeight = 120.0)
     area.value @= words
     made(area)

@@ -752,7 +752,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
       // over the rows, under the spinner and "Jump to latest"
       children @= children().flatMap(c => if (c eq list) List(c, made) else List(c))
       bar = Some(made)
-      follow(everyui.ui.event.pointer.down, (e: everyui.event.PointerEvent) => {
+      follow(window.root.event.pointer.down, (e: everyui.event.PointerEvent) => {
         val on = made.showing() && e.x >= made.absoluteLeft && e.x < made.absoluteLeft + made.size.width() &&
           e.y >= made.absoluteTop && e.y < made.absoluteTop + made.size.height()
         if (on != pressedBar) {

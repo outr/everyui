@@ -632,7 +632,7 @@ class Component(val node: RenderNode) {
   lazy val invalid: Prop[String] = own(new Prop[String]("", m => {
     node.setInvalid(m.nonEmpty)
     describe()
-    if (m.nonEmpty && Focus.focused().exists(f => Focus.within(f, this)))
+    if (m.nonEmpty && window.focus.focused().exists(f => Focus.within(f, this)))
       everyui.access.LiveRegions.say(m, Live.Assertive)
   }))
   /** Being updated (a list being filled, a result being worked out): whatever reads the page is told it is not done
@@ -657,7 +657,7 @@ class Component(val node: RenderNode) {
   lazy val focused: Val[Boolean] = focusedNow
   private[everyui] lazy val focusedNow: Var[Boolean] = {
     val here = Var(false)
-    here @= Focus.focused.get.exists(_ eq this) // read once, untracked: it follows the focus layer, not the focus
+    here @= window.focus.focused.get.exists(_ eq this) // read once, untracked: it follows the focus layer, not the focus
     here
   }
   /** Whether the focus here is to be drawn: always, where a remote moves it; elsewhere only while the keys are moving
@@ -669,7 +669,8 @@ class Component(val node: RenderNode) {
   private[everyui] var showsFocus: Boolean = false
   private[everyui] lazy val focusShownNow: Var[Boolean] = {
     val here = Var(false)
-    here @= Focus.focused.get.exists(_ eq this) && Focus.visible.get // read once, untracked, as `focusedNow` is
+    val f = window.focus
+    here @= f.focused.get.exists(_ eq this) && f.visible.get // read once, untracked, as `focusedNow` is
     showsFocus = true
     here
   }
@@ -689,8 +690,22 @@ class Component(val node: RenderNode) {
     * confined and this is outside the region (`Focus.confine`), nor in a dialog waiting under a cover (Modal.covered),
     * which nobody can see. Asked again where it has the focus already, it takes the platform's focus again too
     * (`refocus`). */
-  def focus(): Unit = if (Focus.admits(this) && !Modal.hides(this)) {
-    if (Focus.focused().exists(_ eq this)) refocus() else Focus.focused @= Some(this)
+  def focus(): Unit = {
+    val f = window.focus
+    if (f.admits(this) && !Modal.hides(this)) {
+      if (f.focused().exists(_ eq this)) refocus() else f.focused @= Some(this)
+    }
+  }
+
+  /** The window it is in (`everyui.Window`): the one whose root it is under; one in no window yet is the window
+    * acting's (`Window.current`). */
+  def window: everyui.Window = {
+    var at: Component = this
+    while (at.parent.get.nonEmpty) at = at.parent.get.get
+    at match {
+      case r: everyui.WindowRoot => r.window
+      case _ => everyui.Window.current
+    }
   }
 
   /** The platform's own focus put back on this, which has the focus layer's (`Focus.focused`): a field's caret, lost
@@ -732,10 +747,12 @@ object Component {
   /** A component and those it sits in, as class names from it outward (`Spinner < Container < LoadingOverlay`), six at
     * most: what a platform's diagnostics name a node by. */
   def lineage(c: Component): String = {
-    var names = List(c.getClass.getSimpleName)
+    // (a window's root named `ui`, as it was while it was an object)
+    def named(x: Component): String = if (x.isInstanceOf[everyui.WindowRoot]) "ui" else x.getClass.getSimpleName
+    var names = List(named(c))
     var at = c.parent()
     while (at.nonEmpty && names.size < 6) {
-      names = names :+ at.get.getClass.getSimpleName
+      names = names :+ named(at.get)
       at = at.get.parent()
     }
     names.mkString(" < ")

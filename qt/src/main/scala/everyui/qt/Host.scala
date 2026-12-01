@@ -1,5 +1,7 @@
 package everyui.qt
 
+import everyui.Window
+
 import scala.collection.mutable
 
 /** The program's side of the boundary: the launch's arguments, and every handler the render library's events go to.
@@ -7,13 +9,15 @@ import scala.collection.mutable
   * runs on the thread that draws, but for `after`, which any thread may call (a reply from the network). */
 object Host {
   var app: String = "EveryUI"
-  var width: Double = 1920.0
-  var height: Double = 1080.0
+  /** The window acting's size, in its pixels (`QtWindow`). */
+  def width: Double = QtWindow.current.width
+  def height: Double = QtWindow.current.height
   var assets: String = "assets"
   var screenshot: String = ""
   var freeze: Double = -1.0
   var args: Map[String, String] = Map.empty
-  var root: Long = 0L
+  /** The window acting's root, the layer's name for it. */
+  def root: Long = QtWindow.current.root
   /** The thread that draws: the one that called `eui_init`. */
   var drawing: Thread = null
   val started: Double = Abi.eui_now()
@@ -24,8 +28,8 @@ object Host {
   var modifierBits: Int = 0
   /** The node of the embed the key being reported is in, 0 for none. */
   var keyNode: Long = 0L
-  var windowFocused: Boolean = false
-  var firstPaint: Double = -1.0
+  /** When the window acting first painted, -1 until it has. */
+  def firstPaint: Double = QtWindow.current.firstPaint
   /** Whether the wheel event being reported came from a touchpad, in pixels, rather than a wheel's notches. */
   var precise: Boolean = false
 
@@ -87,8 +91,6 @@ object Host {
 
   def onSelection(node: Long, f: (Int, Int) => Unit): Unit = selections(node) = selections.getOrElse(node, Nil) :+ f
   def onKey(f: (String, Boolean) => Boolean): Unit = keys = keys :+ f
-  /** Asked as the window is about to close: whether it is held (the app asks the person first). */
-  var closeAsked: () => Boolean = () => false
   /** A paste into `node`, its words before they land: whether `f` took it (the editor pastes them itself where not). */
   def onPaste(node: Long, f: String => Boolean): Unit = {
     pastes(node) = f
@@ -103,7 +105,8 @@ object Host {
   /** The size the app is drawn at (`Platform.setUiScale`): the window's pixels over layout units. */
   var uiScale: Double = 1.0
   def unscaled(v: Double): Double = v / uiScale
-  /** `f` told each of the window's own `event`s (a resize, its focus, its closing, the tray, a dialog's answer). */
+  /** `f` told each of `event`, the app's own (the system's scheme, a dialog's answer, a sound, a guest's request) or any
+    * window's (a resize, its focus, its closing, its first paint: `QtWindow.onWindow` hears one window's). */
   def onWindow(event: Int, f: (Double, Double, String) => Unit): Unit =
     windowHeard(event) = windowHeard.getOrElse(event, Nil) :+ f
 
@@ -131,10 +134,13 @@ object Host {
     if (everyui.debug.Debug.events) {
       if (ms <= 0.0) everyui.debug.DebugEvents.later() else everyui.debug.DebugEvents.after(ms / 1000.0)
     }
+    // asked on the thread that draws, told in the window acting then (`Window.current`), whatever acts as it comes
+    val in = if (Thread.currentThread() eq drawing) Window.asked else null
+    val told: () => Unit = if (in == null) f else () => if (in.isOpen) in.within(f()) else f()
     val token = timers.synchronized {
       val t = nextToken
       nextToken += 1
-      timers(t) = f
+      timers(t) = told
       t
     }
     Abi.eui_after(ms, token)
@@ -152,6 +158,8 @@ object Host {
   def handle(node: Long, event: Int, a: Double, b: Double, text: String): Int = {
     var handled = 0
     def words: String = if (text == null) "" else text
+    // the window an event of a node's or of a window's came to acts from now on (`Window.current`)
+    if (node != 0L && Window.many) acting(node)
     event match {
       case Ids.Timer =>
         val f = timers.synchronized(timers.remove(a.toLong))
@@ -183,16 +191,13 @@ object Host {
       case Ids.Dialog if dialogs.contains(a.toLong) =>
         val paths = words.split('\n').toList.filter(_.nonEmpty)
         dialogs.remove(a.toLong).foreach(f => guard("dialog")(f(paths)))
-      case Ids.Close if a == 0.0 => guard("close")(if (closeAsked()) handled = 1)
+      case Ids.Close if a == 0.0 =>
+        guard("close")(if ((if (node == 0L) QtWindow.all.headOption else QtWindow.at(node)).exists(_.closeAsked())) handled = 1)
       case Ids.WindowFocus | Ids.FirstPaint | Ids.Close | Ids.Resize | Ids.Dialog | Ids.Presence | Ids.Scheme | Ids.Sound | Ids.WebRequest |
            Ids.WordsPressed =>
-        if (event == Ids.WindowFocus) windowFocused = a != 0.0
-        if (event == Ids.FirstPaint) firstPaint = a
-        if (event == Ids.Resize) {
-          width = a
-          height = b
-        }
         val said = words
+        // a window's own, told it (its root the node), then whatever hears every window's
+        (if (node == 0L) QtWindow.all.headOption else QtWindow.at(node)).foreach(w => guard("window")(w.told(event, a, b, said)))
         windowHeard.getOrElse(event, Nil).foreach(f => guard("window")(f(a, b, said)))
       case _ =>
         if (event == Ids.Wheel) {
@@ -210,6 +215,12 @@ object Host {
         if (event == Ids.Wheel) handled = 1
     }
     handled
+  }
+
+  // the window `node` is in (a window's root, an embed a key came to, what a pointer is over) acting
+  private def acting(node: Long): Unit = {
+    val w = QtWindow.at(node).orElse(QtWindow.at(Abi.eui_window_of(node)))
+    w.foreach(q => Window.act(q.window))
   }
 
   /** A wheel's notch told as a glide over a few frames, most of it at once and less each frame after, as a browser

@@ -38,7 +38,6 @@
 #include <QPainterPath>
 #include <QPlainTextEdit>
 #include <QScrollBar>
-#include <QProcess>
 #include <QRawFont>
 #include <QScreen>
 #include <QStyle>
@@ -64,14 +63,6 @@
 #include <cstring>
 #include <mutex>
 #include <vector>
-#if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)   // eui_spawn's own fork and exec
-#include <cerrno>
-#include <fcntl.h>
-#include <signal.h>
-#include <sys/syscall.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
 
 // The collector's defaults on Scala Native (EveryUIQtPlugin's everyuiQtHeapCap and everyuiQtGcThreads, defined as
 // EVERYUI_GC_MAXIMUM_HEAP_SIZE and EVERYUI_GC_NPROCS): put in the environment before main, where Scala Native starts
@@ -99,6 +90,32 @@ namespace eui {
 QApplication *app = nullptr;
 QWidget *window = nullptr;
 uint64_t root = 0;
+std::vector<Win *> wins;
+// the window the Qt Quick renderer draws (EVERYUI_QT_RENDERER=quick: the first, its raster widgets kept undisplayed), null
+// under raster; every other window is raster's (DESIGN.md: "Several windows in one runtime")
+QWidget *quickTop = nullptr;
+
+Win *winAt(const QWidget *w) {
+  const QWidget *top = w ? w->window() : nullptr;
+  for (Win *x : wins)
+    if (x->top == top) return x;
+  return nullptr;
+}
+
+Win *winOf(uint64_t id) {
+  if (id == 0) {
+    for (Win *x : wins)
+      if (!x->closed) return x;
+    return nullptr;
+  }
+  for (uint64_t at = id; Node *n = node(at); at = n->parent)
+    if (n->top) {
+      for (Win *x : wins)
+        if (x->root == at) return x;
+      return nullptr;
+    }
+  return nullptr;
+}
 
 namespace {
 
@@ -129,13 +146,29 @@ QByteArray svgOf(const QString &name) {
   return QByteArray();
 }
 
-bool frameAsked = false, painted = false, deferredTick = false;
+bool frameAsked = false, deferredTick = false;
+// whether any window has painted once: the frame clock ticks from then
+bool anyPainted() {
+  for (Win *w : wins)
+    if (w->painted && !w->closed) return true;
+  return false;
+}
+// the first window still open, and its root: what a call naming no window means (`window`, `root`), kept as windows close
+void refirst() {
+  Win *f = winOf(0);
+  window = f ? f->top : nullptr;
+  root = f ? f->root : 0;
+}
+// whether `w` is the top level of one of the app's windows
+bool isTop(const QWidget *w) {
+  for (Win *x : wins)
+    if (x->top == w) return true;
+  return false;
+}
 void motionsLater();   // (motion: its own section)
 void relook(uint64_t id);   // (an effect or not: applyEffect's section)
 QObject *tickFilter();   // (the frame clock's, Ticks)
-bool leaving = false;   // the window closing as the program asked, which is not asked again
 QSet<uint64_t> turned;   // the nodes drawn turned or scaled (applyEffect): the pointer finds what is drawn (`drawnAt`)
-bool startHidden = false;   // hidden before the loop ran: never shown by it
 struct Frame { double start, update, paint, end; };
 std::vector<Frame> frames;
 bool recording = false;
@@ -150,7 +183,7 @@ uint64_t looks = 0;
 // whether a node is in a window: under the root, or a popup's box (eui_popup), or one of those itself
 bool inWindow(uint64_t id) {
   for (Node *n = node(id); n; n = node(n->parent))
-    if (n->popup || (root && n == node(root))) return true;
+    if (n->popup || n->top) return true;
   return false;
 }
 // a call of the program's, and one that changes `id` (0: the window), moving `looks` on where that is in a window
@@ -186,6 +219,7 @@ bool shown(const Node &n) { return n.visible && opacityOf(n) > 0; }
 uint64_t idOf(const QObject *o) { return o ? o->property("eui").toULongLong() : 0; }
 QPointF placed(QWidget *w, QPointF p);
 void wordsTouched(uint64_t id);
+void firstPaint(Win *w);   // (a window's first paint said: its own section)
 bool isEditor(int kind) { return kind == EUI_FIELD || kind == EUI_SECRET || kind == EUI_AREA; }
 QString str(const char *s) { return QString::fromUtf8(s ? s : ""); }
 
@@ -808,7 +842,7 @@ protected:
   void paintEvent(QPaintEvent *e) override {
     Node *n = node(idOf(this));
     if (!n) return;
-    if (idOf(this) == root && !grabbing) {   // the root draws under all of it: what the window repainted
+    if (n->top && !grabbing) {   // a root draws under all of it: what the window repainted
       for (const QRect &r : e->region()) windowPixels += double(r.width()) * r.height();
       frameRegion += e->region();
     }
@@ -829,7 +863,7 @@ protected:
         p.drawRoundedRect(at.adjusted(-o, -o, o, o), r, r);
       }
     }
-    QRectF r = idOf(this) == root ? QRectF(rect()) : n->ownF;
+    QRectF r = n->top ? QRectF(rect()) : n->ownF;
     if (n->gradient.kind || (n->background.isValid() && n->background.alpha() > 0)) {
       QBrush fill = n->gradient.kind ? brushOf(n->gradient, r) : QBrush(n->background);
       p.setPen(Qt::NoPen);
@@ -847,10 +881,7 @@ protected:
       p.setBrush(Qt::NoBrush);
       p.drawRoundedRect(r.adjusted(half, half, -half, -half), std::max(0.0, Z(n->radius) - half), std::max(0.0, Z(n->radius) - half));
     }
-    if (idOf(this) == root && !painted) {
-      painted = true;
-      QTimer::singleShot(0, [] { emitEvent(0, EUI_FIRST_PAINT, nowMs(), 0); });
-    }
+    if (n->top) firstPaint(winAt(this));
   }
 };
 
@@ -1030,6 +1061,41 @@ protected:
 };
 
 // the top-level window: closing is the program's to hear, and each paint closes the frame its tick began
+// `w`'s first paint said, once, on a turn of its own
+void firstPaint(Win *w) {
+  if (!w || w->painted || !node(w->root)) return;
+  w->painted = true;
+  const uint64_t r = w->root;
+  QTimer::singleShot(0, [r] { if (winOf(r)) emitEvent(r, EUI_FIRST_PAINT, nowMs(), 0); });
+}
+
+// `w` let go: out of the list, its content's node no longer a root (in limbo, where the program frees it), its top level
+// deleted
+void letGo(Win *w) {
+  auto at = std::find(wins.begin(), wins.end(), w);
+  if (at == wins.end()) return;
+  wins.erase(at);
+  if (Node *n = node(w->root)) {
+    n->top = false;
+    n->widget->setParent(limbo);
+  }
+  w->top->deleteLater();
+  delete w;
+  refirst();
+}
+
+// `w` closed for good, the program told: the last window open ends the app, unless something keeps it going (a tray
+// icon: eui_keep_running); any other is let go once the loop comes round, the program having let its content go
+void closed(Win *w) {
+  w->closed = true;
+  refirst();
+  bool open = false;
+  for (Win *x : wins)
+    if (!x->closed) open = true;
+  if (!open && !keepRunning) QApplication::quit();
+  else QTimer::singleShot(0, [w] { letGo(w); });
+}
+
 class EuiWindow : public QWidget {
 public:
   using QWidget::QWidget;
@@ -1050,10 +1116,7 @@ protected:
       }
       // the window's first paint, whatever it painted: the root may paint nothing of its own, covered whole by what it
       // holds (an embed's web view filling the window), and a walk waiting on the first paint waited for ever
-      if (!painted && node(root)) {
-        painted = true;
-        QTimer::singleShot(0, [] { emitEvent(0, EUI_FIRST_PAINT, nowMs(), 0); });
-      }
+      firstPaint(winAt(this));
       if (pendingFrame) {
         double end = nowMs();
         Frame f = *pendingFrame;
@@ -1064,9 +1127,11 @@ protected:
       }
       return r;
     }
+    // each told with its window's root, the window it is (DESIGN.md: "Several windows in one runtime")
+    const uint64_t r = ownRoot();
     if (e->type() == QEvent::WindowActivate || e->type() == QEvent::WindowDeactivate)
-      emitEvent(0, EUI_WINDOW_FOCUS, e->type() == QEvent::WindowActivate ? 1 : 0, 0);
-    if (e->type() == QEvent::WindowStateChange) emitEvent(0, EUI_PRESENCE, isMinimized() ? 0 : 1, 0);
+      emitEvent(r, EUI_WINDOW_FOCUS, e->type() == QEvent::WindowActivate ? 1 : 0, 0);
+    if (e->type() == QEvent::WindowStateChange) emitEvent(r, EUI_PRESENCE, isMinimized() ? 0 : 1, 0);
     // shown, hidden or minimised: its motions run or rest, and as it is exposed or not (Ticks, on its window, which
     // a window shown before the loop runs has from its first showing)
     if (e->type() == QEvent::Show && windowHandle() && tickFilter()) windowHandle()->installEventFilter(tickFilter());
@@ -1074,18 +1139,28 @@ protected:
     return QWidget::event(e);
   }
   // asked first (a 0): the program may hold it, to ask the person (Platform.leaveGuard); then closing for good (a 1)
+  // The last window closed ends the app, unless something keeps it going (a tray icon: eui_keep_running); any other
+  // is let go once the loop comes round, the others going on.
   void closeEvent(QCloseEvent *e) override {
-    if (!leaving && emitEvent(0, EUI_CLOSE, 0, 0)) {
+    Win *w = winAt(this);
+    const uint64_t r = w ? w->root : 0;
+    if (!(w && w->leaving) && emitEvent(r, EUI_CLOSE, 0, 0)) {
       e->ignore();
       return;
     }
-    emitEvent(0, EUI_CLOSE, 1, 0);
+    emitEvent(r, EUI_CLOSE, 1, 0);
     QWidget::closeEvent(e);
-    if (!keepRunning) QApplication::quit();   // with a tray icon shown, the app goes on
+    if (w) closed(w);
   }
   void resizeEvent(QResizeEvent *) override {
-    if (Node *r = node(root)) r->widget->setGeometry(0, 0, width(), height());
-    emitEvent(0, EUI_RESIZE, width(), height());
+    if (Node *n = node(ownRoot())) n->widget->setGeometry(0, 0, width(), height());
+    emitEvent(ownRoot(), EUI_RESIZE, width(), height());
+  }
+
+private:
+  uint64_t ownRoot() const {
+    Win *w = winAt(this);
+    return w ? w->root : 0;
   }
 };
 
@@ -1131,19 +1206,31 @@ QObject *tickFilter() { return ticks; }
 
 // X11 has no frame callback for a raster window: a tick at the screen's refresh rate instead, each due a period after
 // the last was due (not after it ran late), as a frame clock keeps time
+// the window the frame clock is paced by: the first open that has painted, shown
+Win *paced() {
+  for (Win *w : wins)
+    if (!w->closed && w->painted && w->top->isVisible()) return w;
+  for (Win *w : wins)
+    if (!w->closed && w->painted) return w;
+  return nullptr;
+}
+
 void askTick() {
-  if (!painted) {   // ticks come once the window is on screen
+  if (!anyPainted()) {   // ticks come once a window is on screen
     deferredTick = true;
     QTimer::singleShot(4, [] { if (deferredTick) { deferredTick = false; askTick(); } });
     return;
   }
   static const bool wayland = QGuiApplication::platformName().startsWith("wayland");
+  Win *by = paced();
   if (wayland) {
-    surface->requestFrame();
+    if (view) surface->requestFrame();   // (the quick renderer's window: its own update requests)
+    else if (QWindow *wh = by ? by->top->windowHandle() : nullptr) wh->requestUpdate();
     return;
   }
   static double due = 0;
-  due = std::max(due + 1000.0 / std::max(window->screen()->refreshRate(), 1.0), nowMs());
+  QScreen *s = by && by->top->screen() ? by->top->screen() : QGuiApplication::primaryScreen();
+  due = std::max(due + 1000.0 / std::max(s ? s->refreshRate() : 60.0, 1.0), nowMs());
   double wait = due - nowMs();
   preciseAfter(wait, [] { tick(); });
 }
@@ -1154,7 +1241,7 @@ QRect spilled(const Node &c);
 
 void place(uint64_t id) {
   Node *n = node(id);
-  if (!n || id == root) return;
+  if (!n || n->top) return;
   double w = n->w > 0 ? Z(n->w) : n->w, h = n->h > 0 ? Z(n->h) : n->h;
   if (n->kind == EUI_TEXT) {
     double cw = w > 0 ? w : n->wrap && n->wrapLimit > 0 ? std::min(measure(*n, -1).width(), Z(n->wrapLimit)) : measure(*n, -1).width();
@@ -1168,7 +1255,7 @@ void place(uint64_t id) {
   }
   // its place in the window, fractional: its widget on the whole pixel at or before it, the fraction drawn by the painter
   Node *p = node(n->parent);
-  double pax = p && n->parent != root ? p->ax : 0, pay = p && n->parent != root ? p->ay : 0;
+  double pax = p && !p->top ? p->ax : 0, pay = p && !p->top ? p->ay : 0;
   double ax = pax + Z(n->x + n->moveX), ay = pay + Z(n->y + n->moveY);
   double fx = ax - std::floor(ax), fy = ay - std::floor(ay);
   n->own = QRect(int(std::floor(ax) - std::floor(pax)), int(std::floor(ay) - std::floor(pay)),
@@ -1198,7 +1285,7 @@ void place(uint64_t id) {
     motionsLater();
     if (p && (n->shadow.on || n->ring.isValid())) p->widget->update();
     // a parent that holds what spills out of it reaches again, where this reaches past its box or did
-    if (p && n->parent != root && p->kind == EUI_BOX && !p->clip && (!QRect(0, 0, p->own.width(), p->own.height()).contains(spilled(*n)) || p->sx || p->sy || p->widget->size() != p->own.size()))
+    if (p && !p->top && p->kind == EUI_BOX && !p->clip && (!QRect(0, 0, p->own.width(), p->own.height()).contains(spilled(*n)) || p->sx || p->sy || p->widget->size() != p->own.size()))
       place(n->parent);
   }
   // a rounded box that clips cuts what it holds only while something reaches past its corners (reachesCorners)
@@ -1238,9 +1325,9 @@ void restyle(uint64_t id) {
 
 void applyVisible(uint64_t id) {
   Node *n = node(id);
-  if (!n || (!n->parent && id != root)) return;
+  if (!n || (!n->parent && !n->top)) return;
   n->widget->setVisible(shown(*n));
-  if (Node *p = node(n->parent); p && n->parent != root && p->kind == EUI_BOX && !p->clip) place(n->parent);
+  if (Node *p = node(n->parent); p && !p->top && p->kind == EUI_BOX && !p->clip) place(n->parent);
   if (n->shadow.on || n->ring.isValid()) if (Node *p = node(n->parent)) p->widget->update();
 }
 
@@ -1526,9 +1613,11 @@ void restMotion(EuiMotion &m, bool rest) {
 // whether a motion's node is seen: shown, it and everything it is in, some of the place it stands in inside what the
 // boxes that clip it show, and the window on the screen (not minimised, not hidden). Its place without what the motion
 // moves it by, which may carry it out of view and back (a shimmer across a row)
+bool ours(QWidget *w);
 bool seenMoving(const Node &n) {
-  if (view) return view->seen(n);   // (the quick renderer's window and items)
-  if (!window || !n.widget->isVisible() || !window->windowHandle() || !window->windowHandle()->isExposed()) return false;
+  if (view && n.widget->window() == quickTop) return view->seen(n);   // (the quick renderer's window and items)
+  QWidget *top = n.widget->window();
+  if (!ours(top) || !n.widget->isVisible() || !top->windowHandle() || !top->windowHandle()->isExposed()) return false;
   Node *p = node(n.parent);
   if (!p) return !n.widget->visibleRegion().isEmpty();
   QRect rest = n.widget->geometry().translated(-int(std::lround(Z(n.moveX))), -int(std::lround(Z(n.moveY))));
@@ -1719,11 +1808,12 @@ public:
 };
 
 // what eui_announce says before Qt 6.8, which has no announcement: an alert of its own
-QWidget *announcer = nullptr;
+QPointer<QWidget> announcer;   // (let go with the window it is in)
 
 QAccessibleInterface *accessibleFactory(const QString &, QObject *o) {
   // (by what it is, not by a cast: Scala Native compiles the layer without RTTI)
-  if (o == window) return new QAccessibleWidget(window, QAccessible::Window);
+  for (Win *w : wins)
+    if (o == w->top) return new QAccessibleWidget(w->top, QAccessible::Window);
   if (o && o == announcer) return new QAccessibleWidget(announcer, QAccessible::AlertMessage);
   Node *n = node(idOf(o));
   if (n && (n->kind == EUI_BOX || n->kind == EUI_TEXT || n->kind == EUI_IMAGE))
@@ -1800,7 +1890,7 @@ bool inEmbed(QWidget *w) {
 // whether a widget is in one of the app's windows: the main one, or a popup of its own (eui_popup)
 bool ours(QWidget *w) {
   QWidget *top = w->window();
-  if (top == window) return true;
+  if (isTop(top)) return true;
   Node *n = node(idOf(top));
   return n && n->popup;
 }
@@ -1808,14 +1898,15 @@ bool ours(QWidget *w) {
 // a point in `w` where the program places it: in the root's coordinates, or in a popup's own
 QPointF placed(QWidget *w, QPointF p) {
   QWidget *top = w->window();
-  if (top != window) return w->mapTo(top, p);
-  Node *r = node(root);
+  Win *in = winAt(top);
+  if (!in) return w->mapTo(top, p);
+  Node *r = node(in->root);
   return r ? w->mapTo(r->widget, p) : p;
 }
 
 std::vector<uint64_t> chainOf(QWidget *w) {
   std::vector<uint64_t> chain;
-  for (; w && w != window && w != limbo; w = w->parentWidget())
+  for (; w && !isTop(w) && w != limbo; w = w->parentWidget())
     if (uint64_t id = idOf(w)) chain.push_back(id);
   return chain;
 }
@@ -1854,7 +1945,7 @@ QWidget *drawnAt(QWidget *parent, QPointF p) {
 bool passes(QWidget *w, QPointF global) {
   if (w->property("euiBetween").toBool()) return true;
   Node *n = node(idOf(w));
-  return n && n->kind == EUI_BOX && idOf(w) != root && !n->popup &&
+  return n && n->kind == EUI_BOX && !n->top && !n->popup &&
          !QRect(QPoint(n->sx, n->sy), n->own.size()).contains(w->mapFromGlobal(global).toPoint());
 }
 
@@ -1917,6 +2008,8 @@ struct Selecting {
   bool relighting = false;
 } words;
 QSet<uint64_t> lit;   // the text nodes drawn with some of the selection
+// the root of the window the selection is in: one window's words at a time, as one page's are in a browser
+uint64_t wordsRoot = 0;
 
 // the words of a text node as they are laid out (keepWhole's joiners in them, a picture's place a space)
 QString laidText(uint64_t id) {
@@ -1931,7 +2024,7 @@ QString laidText(uint64_t id) {
 // window's root, heard for a click anywhere in it, is no button, as a page's body that hears one is none
 int says(uint64_t id, const Node &n) {
   if (n.selectable) return 1;
-  return id != root && (n.listens & (uint64_t(1) << EUI_CLICK)) ? 0 : -1;
+  return !n.top && (n.listens & (uint64_t(1) << EUI_CLICK)) ? 0 : -1;
 }
 
 // what a press on `id` meets, as the nearest node over it (or it) that says
@@ -1948,7 +2041,7 @@ int selectability(uint64_t id) {
 // whether node `id` is in the window: the root, or held by what is
 bool attached(uint64_t id) {
   for (uint64_t at = id; at; at = node(at) ? node(at)->parent : 0)
-    if (at == root) return true;
+    if (at == wordsRoot) return true;
   return false;
 }
 
@@ -1966,7 +2059,7 @@ void wordsUnder(uint64_t id, int over, std::vector<uint64_t> &out) {
 
 std::vector<uint64_t> selectableOrder() {
   std::vector<uint64_t> out;
-  if (node(root)) wordsUnder(root, -1, out);
+  if (node(wordsRoot)) wordsUnder(wordsRoot, -1, out);
   return out;
 }
 
@@ -2109,7 +2202,13 @@ void wordsFreed(uint64_t id) {
 // words selected from there, or carried on to there (`shift`), a word chosen or the node's words; else the selection
 // let go, or left (`finger`: a finger's tap, which selects nothing)
 void wordsPressed(QWidget *target, QPointF p, int clicks, bool shift, bool finger) {
-  if (target->window() != window) return;
+  Win *in = winAt(target);
+  if (!in || in->top != target->window()) return;
+  // a press in another window lets the words selected in the last go
+  if (wordsRoot != in->root) {
+    if (words.anchor.node) letWordsGo();
+    wordsRoot = in->root;
+  }
   if (inEditor(target)) {
     letWordsGo();
     return;
@@ -2274,6 +2373,12 @@ bool outline(uint64_t id, QString &out) {
 }
 
 
+// the root of the window a key or a button that is a key came to (0 for a popup's, which is the first window's)
+uint64_t keyedRoot(QWidget *w) {
+  Win *in = winAt(w);
+  return in ? in->root : 0;
+}
+
 class Input : public QObject {
 public:
   QString linkPressed;   // the link a press of the primary button went down on, which its release follows
@@ -2317,6 +2422,8 @@ public:
         uint64_t embed = 0;
         for (QWidget *p = w; p && !embed; p = p->parentWidget())
           if (p->property("euiEmbed").isValid()) embed = idOf(p->parentWidget());
+        // and any other with its window's root, the window it came to (a popup's: 0)
+        if (!embed) embed = keyedRoot(w);
         return emitEvent(embed, e->type() == QEvent::KeyPress ? EUI_KEY_DOWN : EUI_KEY_UP, modifierBits(k->modifiers(), k->isAutoRepeat()), 0, &name);
       }
       case QEvent::MouseButtonPress:
@@ -2338,7 +2445,7 @@ public:
         if (m->button() == Qt::BackButton || m->button() == Qt::ForwardButton) {
           if (e->type() == QEvent::MouseButtonDblClick) return true;
           QString name = m->button() == Qt::BackButton ? "BrowserBack" : "BrowserForward";
-          emitEvent(0, e->type() == QEvent::MouseButtonRelease ? EUI_KEY_UP : EUI_KEY_DOWN, modifierBits(m->modifiers(), false), 0, &name);
+          emitEvent(keyedRoot(w), e->type() == QEvent::MouseButtonRelease ? EUI_KEY_UP : EUI_KEY_DOWN, modifierBits(m->modifiers(), false), 0, &name);
           return true;
         }
         // in an embed's web view: told to the program as on its embed, and then the guest's, which places its caret, selects
@@ -2909,6 +3016,23 @@ static QByteArray appId;   // eui_app_id: the desktop file's name, else the app'
 
 void eui_app_id(const char *id) { appId = QByteArray(id ? id : ""); }
 
+// a window of the app's made, `width` by `height`, not yet shown: white under whatever the app draws, as the JavaFX
+// desktop's scene is, whatever the desktop's own scheme
+static Win *madeWindow(int32_t width, int32_t height) {
+  Win *w = new Win;
+  w->top = new EuiWindow;
+  w->top->resize(width, height);
+  w->top->setAttribute(Qt::WA_OpaquePaintEvent, false);
+  QPalette ground = w->top->palette();
+  ground.setColor(QPalette::Window, Qt::white);
+  w->top->setPalette(ground);
+  w->top->setAutoFillBackground(true);
+  if (window && !window->windowTitle().isEmpty()) w->top->setWindowTitle(window->windowTitle());
+  if (window && !window->windowIcon().isNull()) w->top->setWindowIcon(window->windowIcon());
+  wins.push_back(w);
+  return w;
+}
+
 int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn cb) {
   static int argc = 1;
   static QByteArray title = QByteArray(name && *name ? name : "everyui");
@@ -2921,14 +3045,9 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   QApplication::setApplicationDisplayName(QString::fromUtf8(title));
   callback = cb;
   QAccessible::installFactory(accessibleFactory);
-  window = new EuiWindow;
-  window->resize(width, height);
-  window->setAttribute(Qt::WA_OpaquePaintEvent, false);
-  // white under whatever the app draws, as the JavaFX desktop's scene is, whatever the desktop's own scheme
-  QPalette ground = window->palette();
-  ground.setColor(QPalette::Window, Qt::white);
-  window->setPalette(ground);
-  window->setAutoFillBackground(true);
+  // the app ends as its last window closes, unless something keeps it going (`closed`), and not by Qt's own count
+  QApplication::setQuitOnLastWindowClosed(false);
+  window = madeWindow(width, height)->top;
   limbo = new QWidget;
   input = new Input;
   app->installEventFilter(input);
@@ -2937,6 +3056,7 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   // raster's widgets kept undisplayed beside them as the model of input until D, E and F
   const QByteArray renderer = qgetenv("EVERYUI_QT_RENDERER");
   if (renderer == "quick") view = quickView(window);
+  if (view) quickTop = window;
   else if (!renderer.isEmpty() && renderer != "raster")
     qWarning("EVERYUI_QT_RENDERER=%s is no renderer (raster, quick): raster draws", renderer.constData());
   if (!view) surface = rasterSurface();
@@ -2955,13 +3075,23 @@ int32_t eui_load_font(const char *path) {
 }
 
 void eui_run() {
-  if (Node *r = node(root)) {
-    r->widget->setFocusPolicy(Qt::ClickFocus);
-    r->widget->setFocus();
+  // every window made before the loop shown, but one hidden before it ran (a tray's), which is made and never shown
+  for (Win *w : std::vector<Win *>(wins)) {
+    if (w->closed) continue;
+    if (Node *r = node(w->root)) {
+      r->widget->setFocusPolicy(Qt::ClickFocus);
+      r->widget->setFocus();
+    }
+    if (view && w->top == quickTop) {   // the quick renderer's window, shown through its surface
+      if (!w->startHidden) surface->show(1);
+      else surface->native();
+      continue;
+    }
+    if (w->startHidden) w->top->winId();
+    else if (w->maximize) w->top->showMaximized();
+    else w->top->show();
+    w->top->windowHandle()->installEventFilter(ticks);
   }
-  if (!startHidden) surface->show(1);
-  else surface->native();   // its window made, never shown (a tray app)
-  if (!view) window->windowHandle()->installEventFilter(ticks);
   QApplication::exec();
   // the loop over: what the modules hold of Qt let go of first (a web engine's views and pages), then the widgets, then
   // the application, whose end stops what it started (WebEngine's threads), so none of them runs on into the process's
@@ -2973,8 +3103,13 @@ void eui_run() {
   view = nullptr;
   delete surface;
   surface = nullptr;
-  delete window;
+  for (Win *w : wins) {
+    delete w->top;
+    delete w;
+  }
+  wins.clear();
   window = nullptr;
+  root = 0;
   delete limbo;
   limbo = nullptr;
   QApplication *ending;
@@ -3013,88 +3148,93 @@ int32_t eui_test_swap_interval() {
   return window && window->windowHandle() ? window->windowHandle()->requestedFormat().swapInterval() : -1;
 }
 
-void eui_window(int32_t width, int32_t height, int32_t shown) {
+void eui_window(uint64_t win, int32_t width, int32_t height, int32_t shown) {
   looks++;
-  if (width > 0 && height > 0) surface->resize(width, height);
-  if (shown == 0) startHidden = true;
-  if (shown == 3) leaving = true;   // closed, as a close the program held and then let go
-  if (shown >= 0) surface->show(shown);
+  Win *w = winOf(win);
+  if (!w || w->closed) return;
+  QWidget *top = w->top;
+  if (view && top == quickTop) {   // the quick renderer's window: shown through its surface, raster's kept undisplayed
+    if (width > 0 && height > 0) surface->resize(width, height);
+    if (shown == 0) w->startHidden = true;
+    if (shown == 3) w->leaving = true;
+    if (shown >= 0) surface->show(shown == 4 ? 3 : shown);
+    return;
+  }
+  if (width > 0 && height > 0) top->resize(width, height);
+  if (shown == 0) {
+    w->startHidden = true;
+    top->hide();
+  }
+  else if (shown == 1) {
+    if (w->maximize) top->showMaximized();
+    else top->show();
+    top->windowHandle()->installEventFilter(ticks);
+  }
+  else if (shown == 2) {
+    top->showNormal();
+    top->raise();
+    top->activateWindow();
+  }
+  else if (shown == 3) {   // closed, as a close the program held and then let go
+    w->leaving = true;
+    top->close();
+  }
+  else if (shown == 4) top->close();   // closed as its close button closes it: the program asked first
 }
 
-void eui_window_place(int32_t x, int32_t y) { surface->move(x, y); }
+void eui_window_place(uint64_t win, int32_t x, int32_t y) {
+  Win *w = winOf(win);
+  if (!w) return;
+  if (view && w->top == quickTop) surface->move(x, y);
+  else w->top->move(x, y);
+}
 
-void eui_window_geometry(int32_t *out) {
-  QRect frame = surface->frame();
-  QSize size = surface->size();
+void eui_window_geometry(uint64_t win, int32_t *out) {
+  Win *w = winOf(win);
+  if (!w) {
+    for (int i = 0; i < 5; i++) out[i] = 0;
+    return;
+  }
+  const bool quick = view && w->top == quickTop;
+  QRect frame = quick ? surface->frame() : w->top->frameGeometry();
+  QSize size = quick ? surface->size() : w->top->size();
   out[0] = frame.x();
   out[1] = frame.y();
   out[2] = size.width();
   out[3] = size.height();
-  out[4] = surface->visible() ? 1 : 0;
+  out[4] = (quick ? surface->visible() : w->top->isVisible()) ? 1 : 0;
 }
 
-#if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)
-// QProcess::startDetached with CloseFileDescriptors and ResetSignalHandlers, which Qt has from 6.6: forked twice, so
-// init takes the program over, its signals' handlers and mask reset and every descriptor past the standard three closed
-// before the exec. Whether it ran: a pipe closed on exec says nothing, else why it did not. Between the fork and the
-// exec only what is safe in a child of a threaded process.
-static bool spawnDetached(const QStringList &words) {
-  std::vector<QByteArray> held;
-  for (const QString &w : words) held.push_back(QFile::encodeName(w));
-  std::vector<char *> argv;
-  for (QByteArray &h : held) argv.push_back(h.data());
-  argv.push_back(nullptr);
-  int told[2];
-  if (pipe2(told, O_CLOEXEC) != 0) return false;
-  pid_t child = fork();
-  if (child == 0) {
-    close(told[0]);
-    setsid();
-    if (fork() != 0) _exit(0);
-    struct sigaction none = {};
-    none.sa_handler = SIG_DFL;
-    for (int s = 1; s < NSIG; s++) sigaction(s, &none, nullptr);
-    sigset_t all;
-    sigemptyset(&all);
-    sigprocmask(SIG_SETMASK, &all, nullptr);
-    int keep = told[1];
-    if (syscall(SYS_close_range, 3u, unsigned(keep - 1), 0) != 0 ||
-        syscall(SYS_close_range, unsigned(keep + 1), ~0u, 0) != 0) {
-      for (int fd = 3, last = int(sysconf(_SC_OPEN_MAX)); fd < last; fd++)   // a kernel before 5.9: one at a time
-        if (fd != keep) close(fd);
-    }
-    execvp(argv[0], argv.data());
-    int why = errno;
-    (void)!write(told[1], &why, sizeof why);
-    _exit(127);
-  }
-  close(told[1]);
-  if (child < 0) {
-    close(told[0]);
-    return false;
-  }
-  waitpid(child, nullptr, 0);
-  int why = 0;
-  ssize_t said = read(told[0], &why, sizeof why);
-  close(told[0]);
-  return said == 0;
+int32_t eui_window_open(uint64_t root, int32_t width, int32_t height) {
+  looks++;
+  Node *n = node(root);
+  if (!n || n->top) return 1;
+  Win *w = madeWindow(width, height);
+  w->root = root;
+  n->top = true;
+  if (n->parent) eui_remove(root);
+  n->widget->setParent(w->top);
+  n->widget->setGeometry(0, 0, w->top->width(), w->top->height());
+  n->widget->setFocusPolicy(Qt::ClickFocus);
+  n->widget->show();
+  refirst();
+  return 0;
 }
-#endif
 
-int32_t eui_spawn(const char *command) {
-  QStringList words = QString::fromUtf8(command ? command : "").split(QChar(0x1f));
-  if (words.isEmpty() || words.first().isEmpty()) return 1;
-  // none of this process's files, sockets or bus connections held open by the other, which would outlive this one
-#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
-  QProcess p;
-  p.setProgram(words.takeFirst());
-  p.setArguments(words);
-  p.setUnixProcessParameters(QProcess::UnixProcessFlag::CloseFileDescriptors |
-                             QProcess::UnixProcessFlag::ResetSignalHandlers);
-  return p.startDetached() ? 0 : 1;
-#else
-  return spawnDetached(words) ? 0 : 1;
-#endif
+uint64_t eui_window_of(uint64_t node) {
+  Win *w = winOf(node);
+  return w && node ? w->root : 0;
+}
+
+void eui_window_facts(uint64_t win, double *out) {
+  Win *w = winOf(win);
+  QWidget *top = w ? w->top : nullptr;
+  QScreen *s = top && top->screen() ? top->screen() : QGuiApplication::primaryScreen();
+  out[0] = top ? top->devicePixelRatioF() : 1.0;
+  out[1] = top && top->isActiveWindow() ? 1 : 0;
+  out[2] = s ? s->refreshRate() : 60.0;
+  out[3] = top && top->isMinimized() ? 1 : 0;
+  out[4] = top && top->isVisible() ? 1 : 0;
 }
 
 uint64_t eui_node_new(int32_t kind) {
@@ -3143,13 +3283,18 @@ uint64_t eui_node_new(int32_t kind) {
 
 void eui_set_root(uint64_t id) {
   count(0);
-  root = id;
+  Win *w = winOf(0);
+  if (!w) return;
+  if (Node *was = node(w->root)) was->top = false;
+  w->root = id;
   if (Node *n = node(id)) {
-    n->widget->setParent(window);
-    n->widget->setGeometry(0, 0, window->width(), window->height());
+    n->top = true;
+    n->widget->setParent(w->top);
+    n->widget->setGeometry(0, 0, w->top->width(), w->top->height());
     n->widget->show();
   }
-  if (view) view->rooted(id);
+  if (view && w->top == quickTop) view->rooted(id);
+  refirst();
 }
 
 void eui_remove(uint64_t child) {
@@ -3164,7 +3309,7 @@ void eui_remove(uint64_t child) {
   uint64_t was = c->parent;
   c->parent = 0;
   c->widget->setParent(limbo);
-  if (Node *p = node(was); p && was != root && p->kind == EUI_BOX && !p->clip) place(was);
+  if (Node *p = node(was); p && !p->top && p->kind == EUI_BOX && !p->clip) place(was);
   relook(was);
   motionsLater();
 }
@@ -3322,9 +3467,11 @@ void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
 void eui_set_str(uint64_t id, int32_t prop, const char *s) {
   count(id);
   QString text = str(s);
-  if (prop == EUI_TITLE) {
-    window->setWindowTitle(text);
-    if (view) surface->title(text);
+  if (prop == EUI_TITLE) {   // the title of the window `id` is in (0: the first)
+    if (Win *w = winOf(id)) {
+      w->top->setWindowTitle(text);
+      if (view && w->top == quickTop) surface->title(text);
+    }
     return;
   }
   if (id == 0 && prop == EUI_DIRECTION) {   // the window's reading direction, which words and fields follow
@@ -3333,9 +3480,10 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
     if (view) view->all();
     return;
   }
-  if (prop == EUI_ICON) {
+  if (prop == EUI_ICON) {   // the app's, every window's
     QIcon icon = images.object(text) ? QIcon(QPixmap::fromImage(*images.object(text))) : QIcon(text);
-    window->setWindowIcon(icon);
+    QApplication::setWindowIcon(icon);
+    for (Win *w : wins) w->top->setWindowIcon(icon);
     if (view) surface->icon(icon);
     return;
   }
@@ -3513,9 +3661,9 @@ void eui_run_add(uint64_t id, const char *text, const char *family, int32_t weig
 
 double eui_get_f64(uint64_t id, int32_t prop) {
   asked();
-  if (id == 0) {
-    QScreen *s = surface->screen();
-    if (prop == EUI_SCALE) return surface->ratio();
+  if (id == 0) {   // the first window's (eui_window_facts has each window's)
+    QScreen *s = view ? surface->screen() : window ? window->screen() : QGuiApplication::primaryScreen();
+    if (prop == EUI_SCALE) return view ? surface->ratio() : window ? window->devicePixelRatioF() : 1.0;
     if (prop == EUI_LIVE) return double(live);
     if (prop == EUI_REFRESH) return s ? s->refreshRate() : 60.0;
     if (prop == EUI_WIDTH) return s ? s->availableGeometry().width() : 0;
@@ -3546,13 +3694,13 @@ double eui_get_f64(uint64_t id, int32_t prop) {
 int32_t eui_get_i32(uint64_t id, int32_t prop) {
   asked();
   if (id == 0 && prop == EUI_SELECTED) {   // whether the field with the focus has words of its own chosen
-    QWidget *f = QApplication::focusWidget() ? QApplication::focusWidget() : window->focusWidget();
+    QWidget *f = QApplication::focusWidget() ? QApplication::focusWidget() : window ? window->focusWidget() : nullptr;
     int s, e, c;
     if (f && !qobject_cast<QLineEdit *>(f) && !qobject_cast<QPlainTextEdit *>(f) && inEditor(f)) f = f->parentWidget();
     selectionOf(f, s, e, c);
     return e > s ? 1 : 0;
   }
-  if (id == 0) return prop == EUI_FOCUSED && surface->active() ? 1 : 0;
+  if (id == 0) return prop == EUI_FOCUSED && (view ? surface->active() : window && window->isActiveWindow()) ? 1 : 0;
   Node *n = node(id);
   if (!n) return 0;
   int s, e, c;
@@ -3581,15 +3729,15 @@ char *eui_get_str(uint64_t id, int32_t prop) {
   else if (id == 0 && prop == EUI_ZONE) s = QString::fromUtf8(QTimeZone::systemTimeZoneId());
   else if (id == 0 && prop == EUI_WORDS_TEXT) s = selectedWords();
   else if (id == 0 && prop == EUI_WORDS_COPY) {
-    if (!lit.isEmpty()) outline(root, s);
+    if (!lit.isEmpty()) outline(wordsRoot, s);
   }
   else if (id == 0 && prop == EUI_INFO)
     s = QString("Qt %1 %7, platform %2, dpr %3, screen %4 at %5 Hz, style %6")
             .arg(qVersion(), QGuiApplication::platformName())
-            .arg(surface->ratio())
-            .arg(surface->screen() ? surface->screen()->name() : QString())
-            .arg(surface->screen() ? surface->screen()->refreshRate() : 0.0)
-            .arg(QApplication::style()->name(), surface->describe());
+            .arg(view ? surface->ratio() : window ? window->devicePixelRatioF() : 1.0)
+            .arg(view && surface->screen() ? surface->screen()->name() : window && window->screen() ? window->screen()->name() : QString())
+            .arg(view && surface->screen() ? surface->screen()->refreshRate() : window && window->screen() ? window->screen()->refreshRate() : 0.0)
+            .arg(QApplication::style()->name(), view ? surface->describe() : QString("Widgets (raster)"));
   else if (Node *n = node(id)) {
     if (n->kind == EUI_TEXT) s = n->text;
     else if (auto *e = qobject_cast<QLineEdit *>(n->widget)) s = n->kind == EUI_SECRET && prop == EUI_SELECTED ? QString() : prop == EUI_SELECTED ? e->selectedText() : e->text();
@@ -3723,7 +3871,9 @@ double eui_zone_next(double ms) {
 }
 
 void eui_announce(const char *words, int32_t assertive) {
-  Node *r = node(root);
+  // in the window in front, else the first
+  Win *front = winAt(QApplication::activeWindow());
+  Node *r = node(front ? front->root : root);
   if (!r || !QAccessible::isActive()) return;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
   QAccessibleAnnouncementEvent ev(r->widget, str(words));
@@ -3734,7 +3884,7 @@ void eui_announce(const char *words, int32_t assertive) {
   // appears (polite or assertive alike)
   (void)assertive;
   if (!announcer) {
-    announcer = new QWidget(window);
+    announcer = new QWidget(r->widget->window());
     announcer->setAttribute(Qt::WA_TransparentForMouseEvents);
     announcer->setGeometry(0, 0, 1, 1);
   }
@@ -3744,10 +3894,32 @@ void eui_announce(const char *words, int32_t assertive) {
 #endif
 }
 
+}  // extern "C"
+
+namespace eui {
+namespace {
+// the window the test hooks address (eui_test_target): its root, 0 the first open
+uint64_t testTarget = 0;
+// that window's top level and root
+QWidget *testTop() {
+  Win *w = winOf(testTarget);
+  return w ? w->top : nullptr;
+}
+uint64_t testRoot() {
+  Win *w = winOf(testTarget);
+  return w ? w->root : 0;
+}
+}  // namespace
+}  // namespace eui
+
+extern "C" {
+
 // ---- test and measure hooks: input sent to this window's own nodes, never to the system ----------------------------
 
+void eui_test_target(uint64_t win) { testTarget = win; }
+
 int32_t eui_screenshot(const char *path) {
-  Node *r = node(root);
+  Node *r = node(testRoot());
   if (!r) return 1;
   if (view) {   // the quick renderer's window drawn whole
     QImage all = surface->grab();
@@ -3769,36 +3941,36 @@ int32_t eui_test_raster(const char *path) {
 }
 
 int32_t eui_test_screen(const char *path) {
-  if (!window || !window->screen()) return 1;
-  if (view) {   // the quick renderer's window as it was last put on the screen
+  if (!testTop() || !testTop()->screen()) return 1;
+  if (view && testTop() == quickTop) {   // the quick renderer's window as it was last put on the screen
     QImage shown = surface->shown();
     return !shown.isNull() && shown.save(str(path), "PNG") ? 0 : 4;
   }
   QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);   // what is owed painted first
-  QCoreApplication::sendPostedEvents(window, QEvent::UpdateRequest);
+  QCoreApplication::sendPostedEvents(testTop(), QEvent::UpdateRequest);
   // an embed's web view shown: what the screen shows is composed of the store and the views' own pictures (Qt puts
   // each view's texture in its place, under the store or over it), which the store alone does not hold; the window's
   // pixels as the system has them, where the platform can read them back (X11)
   if (QGuiApplication::platformName() != QLatin1String("offscreen")) {
-    for (QWidget *w : window->findChildren<QWidget *>())
+    for (QWidget *w : testTop()->findChildren<QWidget *>())
       if (w->property("euiEmbed").isValid() && w->isVisible()) {
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 50);   // the composed frame put up
-        QPixmap shown = window->screen()->grabWindow(window->winId());
+        QPixmap shown = testTop()->screen()->grabWindow(testTop()->winId());
         return !shown.isNull() && shown.save(str(path), "PNG") ? 0 : 4;
       }
   }
   // the window's store, in the screen's pixels, where it is a picture (the raster stores, offscreen's among them): Qt's
   // offscreen platform grabs only the window's size in its own pixels from it, the top left of the window where the
   // screen has more pixels than it (QT_SCALE_FACTOR)
-  QPaintDevice *device = window->backingStore() ? window->backingStore()->paintDevice() : nullptr;
+  QPaintDevice *device = testTop()->backingStore() ? testTop()->backingStore()->paintDevice() : nullptr;
   if (device && device->devType() == QInternal::Image) {
-    const qreal ratio = window->devicePixelRatioF();
-    QImage shown = static_cast<QImage *>(device)->copy(0, 0, qRound(window->width() * ratio),
-                                                      qRound(window->height() * ratio));
+    const qreal ratio = testTop()->devicePixelRatioF();
+    QImage shown = static_cast<QImage *>(device)->copy(0, 0, qRound(testTop()->width() * ratio),
+                                                      qRound(testTop()->height() * ratio));
     shown.setDevicePixelRatio(1.0);
     return !shown.isNull() && shown.save(str(path), "PNG") ? 0 : 4;
   }
-  QPixmap shown = window->screen()->grabWindow(window->winId());
+  QPixmap shown = testTop()->screen()->grabWindow(testTop()->winId());
   return !shown.isNull() && shown.save(str(path), "PNG") ? 0 : 4;
 }
 
@@ -3964,20 +4136,20 @@ char *eui_audit_report() {
 
 int32_t eui_test_key(const char *name, int32_t pressed) {
   QString n = str(name);
-  return emitEvent(0, pressed ? EUI_KEY_DOWN : EUI_KEY_UP, 0, 0, &n) ? 1 : 0;
+  return emitEvent(testRoot(), pressed ? EUI_KEY_DOWN : EUI_KEY_UP, 0, 0, &n) ? 1 : 0;
 }
 
 int32_t eui_test_chord(const char *name, int32_t modifiers) {
   QString n = str(name);
-  int32_t taken = emitEvent(0, EUI_KEY_DOWN, modifiers, 0, &n) ? 1 : 0;
-  emitEvent(0, EUI_KEY_UP, modifiers, 0, &n);
+  int32_t taken = emitEvent(testRoot(), EUI_KEY_DOWN, modifiers, 0, &n) ? 1 : 0;
+  emitEvent(testRoot(), EUI_KEY_UP, modifiers, 0, &n);
   return taken;
 }
 
 // a primary click in the middle of the node, as its own press and release (that node only)
 int32_t eui_test_click(uint64_t id) {
   Node *n = node(id);
-  Node *r = node(root);
+  Node *r = node(testRoot());
   if (!n || !r) return 0;
   QPointF c = placed(n->widget, QPointF(n->widget->width() / 2.0, n->widget->height() / 2.0));
   QString t = "0 " + QString::number(++serial);
@@ -4052,9 +4224,9 @@ int32_t eui_test_area_bar(uint64_t id, int32_t pointer, double *out) {
 // hands a key: its focus widget, an embed's web view among them; the window where nothing has it): heard by the layer, and where it took none, by the widget, as Qt hands it on (a field moving its caret);
 // whether the layer took the press
 int32_t eui_test_keyin(const char *name, int32_t modifiers) {
-  if (!window) return 0;
-  QWidget *to = window->focusWidget();
-  if (!to) to = window;
+  if (!testTop()) return 0;
+  QWidget *to = testTop()->focusWidget();
+  if (!to) to = testTop();
   const QString n = str(name);
   int key = n == "ArrowLeft" ? Qt::Key_Left : n == "ArrowRight" ? Qt::Key_Right : n == "BrowserBack" ? Qt::Key_Back
             : n == "BrowserForward" ? Qt::Key_Forward : n.size() == 1 ? int(n[0].toUpper().unicode()) : 0;
@@ -4078,7 +4250,7 @@ int32_t eui_test_keyin(const char *name, int32_t modifiers) {
 // a mouse's back (`forward` 0) or forward (1) button pressed and released at the root's point `x`, `y`, as eui_test_mouse
 // presses its primary; whether the layer took the press
 int32_t eui_test_side(int32_t forward, double x, double y) {
-  Node *r = node(root);
+  Node *r = node(testRoot());
   if (!r) return 0;
   QWidget *at = r->widget->childAt(QPoint(int(x), int(y)));
   if (!at) at = r->widget;
@@ -4190,7 +4362,7 @@ uint8_t *eui_snapshot(uint64_t id, double scale, int32_t *width, int32_t *height
   Node *n = node(id == 0 ? root : id);
   if (!n) return nullptr;
   // its own box (the window's, for the root), not what spills from it
-  QRect box = id == 0 || id == root ? n->widget->rect() : QRect(QPoint(n->sx, n->sy), n->own.size());
+  QRect box = id == 0 || n->top ? n->widget->rect() : QRect(QPoint(n->sx, n->sy), n->own.size());
   if (box.width() * scale < 0.5 || box.height() * scale < 0.5) return nullptr;
   QColor behind = Qt::white;
   for (Node *at = id == 0 ? n : node(n->parent); at; at = node(at->parent))
@@ -4264,10 +4436,7 @@ PopupWatch *popups = nullptr;   // made with the first popup, on the thread that
 extern "C" {
 
 // whether the app goes on with its window closed (a tray icon shown), or ends with it
-void eui_keep_running(int32_t on) {
-  keepRunning = on != 0;
-  QApplication::setQuitOnLastWindowClosed(!keepRunning);
-}
+void eui_keep_running(int32_t on) { keepRunning = on != 0; }
 
 // the free area of the screen at a point (x below 0: the main screen), as x, y, width, height in out[0..3]
 void eui_screen_area(int32_t x, int32_t y, int32_t *out) {
@@ -4324,7 +4493,7 @@ extern "C" {
 // a press and a release of the primary button at the root's point `x`, `y`, on the widget Qt finds there, as a mouse's
 // would be (in this window only): the layer's own targeting checked, transforms and all
 int32_t eui_test_point(double x, double y) {
-  Node *r = node(root);
+  Node *r = node(testRoot());
   if (!r) return 0;
   QWidget *at = r->widget->childAt(QPoint(int(x), int(y)));
   if (!at) at = r->widget;
@@ -4349,7 +4518,7 @@ extern "C" {
 // the primary button pressed, moved held, released or pressed again (a double click) at the root's point `x`, `y`, to the
 // widget under it, and the move and the release to the one pressed, as Qt's grab of the mouse sends them
 int32_t eui_test_mouse(int32_t kind, double x, double y, int32_t modifiers) {
-  Node *r = node(root);
+  Node *r = node(testRoot());
   if (!r) return 0;
   static QPointer<QWidget> pressed;
   QWidget *at = r->widget->childAt(QPoint(int(x), int(y)));
@@ -4384,16 +4553,19 @@ extern "C" {
 // first made: a window made again or hidden on the way (eui_test_window in everyui.h)
 uint64_t eui_test_window(int32_t *lost) {
   *lost = surfacesLost;
-  QWindow *w = surface ? surface->native() : nullptr;
-  return w && surface->visible() ? uint64_t(w->winId()) : 0;
+  if (view && testTop() == quickTop) {   // the quick renderer's window
+    QWindow *w = surface ? surface->native() : nullptr;
+    return w && surface->visible() ? uint64_t(w->winId()) : 0;
+  }
+  return testTop() && testTop()->windowHandle() && testTop()->isVisible() ? uint64_t(testTop()->winId()) : 0;
 }
 
 // a press (1) or a release (3) of the primary button at the window's point `x`, `y`, handed to the window itself, as
 // the system hands it a mouse's: Qt finds the widget under the point and the layer hears it on its way, so what lies on
 // top there, an overlay or an embed's web view, takes it as it would take a real one (in this window only)
 int32_t eui_test_window_mouse(int32_t kind, double x, double y) {
-  if (!window || !window->windowHandle()) return 0;
-  QWindow *w = window->windowHandle();
+  if (!testTop() || !testTop()->windowHandle()) return 0;
+  QWindow *w = testTop()->windowHandle();
   const QPointF at(x, y);
   QMouseEvent e(kind == 1 ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease, at, at, w->mapToGlobal(at),
                 Qt::LeftButton, kind == 1 ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
@@ -4406,8 +4578,8 @@ int32_t eui_test_window_mouse(int32_t kind, double x, double y) {
 // a wheel's turn of `dy` pixels (a touchpad's, down for more than 0) at the window's point `x`, `y`, handed to the window
 // as eui_test_window_mouse hands a press
 int32_t eui_test_window_wheel(double x, double y, double dy) {
-  if (!window || !window->windowHandle()) return 0;
-  QWindow *w = window->windowHandle();
+  if (!testTop() || !testTop()->windowHandle()) return 0;
+  QWindow *w = testTop()->windowHandle();
   const QPointF at(x, y);
   QWheelEvent e(at, w->mapToGlobal(at), QPoint(0, int(-dy)), QPoint(0, int(-dy * 3)), Qt::NoButton, Qt::NoModifier,
                 Qt::NoScrollPhase, false, Qt::MouseEventSynthesizedBySystem);
@@ -4420,8 +4592,8 @@ int32_t eui_test_window_wheel(double x, double y, double dy) {
 // words typed, a key pressed and released for each character, handed to the window, which gives them to what has the
 // focus as it gives a keyboard's (an embed's web view among them)
 int32_t eui_test_window_type(const char *text) {
-  if (!window || !window->windowHandle()) return 0;
-  QWindow *w = window->windowHandle();
+  if (!testTop() || !testTop()->windowHandle()) return 0;
+  QWindow *w = testTop()->windowHandle();
   for (QChar ch : str(text)) {
     // its key as a keyboard names it, where it has one (a letter, a digit, a space: what a web page reads as `code`)
     const QChar u = ch.toUpper();
@@ -4442,7 +4614,7 @@ extern "C" {
 // only): heard by the layer, and where it took none of it, by the widget there, as Qt would hand it on (a box of lines
 // scrolling its words); whether the layer took it
 int32_t eui_test_wheel(double x, double y, double dx, double dy) {
-  Node *r = node(root);
+  Node *r = node(testRoot());
   if (!r) return 0;
   QWidget *at = r->widget->childAt(QPoint(int(x), int(y)));
   if (!at) at = r->widget;
@@ -4460,7 +4632,7 @@ int32_t eui_test_wheel(double x, double y, double dx, double dy) {
 // touchpad's: as X11 gives it (`pixels` 0, its angle alone), or as Wayland does (the compositor's `pixels` for it beside
 // its angle, with no phase, from no touchpad); whether the layer took it
 int32_t eui_test_notch(double x, double y, double notches, double pixels) {
-  Node *r = node(root);
+  Node *r = node(testRoot());
   if (!r) return 0;
   QWidget *at = r->widget->childAt(QPoint(int(x), int(y)));
   if (!at) at = r->widget;
@@ -4534,10 +4706,7 @@ void frameDueNow() {
 
 // as raster's window closes the frame its tick began as it paints, and says its first paint
 void frameShownNow() {
-  if (!painted && node(root)) {
-    painted = true;
-    QTimer::singleShot(0, [] { emitEvent(0, EUI_FIRST_PAINT, nowMs(), 0); });
-  }
+  firstPaint(quickTop ? winAt(quickTop) : winOf(0));
   if (pendingFrame) {
     double end = nowMs();
     Frame f = *pendingFrame;
@@ -4551,8 +4720,10 @@ void frameShownNow() {
 void motionsNow() { motionsLater(); }
 
 bool closingNow() {
-  if (!leaving && emitEvent(0, EUI_CLOSE, 0, 0)) return false;
-  emitEvent(0, EUI_CLOSE, 1, 0);
+  Win *w = quickTop ? winAt(quickTop) : winOf(0);
+  const uint64_t r = w ? w->root : 0;
+  if (!(w && w->leaving) && emitEvent(r, EUI_CLOSE, 0, 0)) return false;
+  emitEvent(r, EUI_CLOSE, 1, 0);
   return true;
 }
 
@@ -4617,9 +4788,11 @@ void rasterNow() {
   window->hide();
   window->setAttribute(Qt::WA_DontShowOnScreen, false);
   window->resize(size);
-  if (shownBefore || !startHidden) window->show();
+  Win *first = winAt(window);
+  quickTop = nullptr;
+  if (shownBefore || !(first && first->startHidden)) window->show();
   if (window->windowHandle()) window->windowHandle()->installEventFilter(ticks);
-  painted = false;
+  if (first) first->painted = false;
   // let go once the loop comes round: its window may be in the middle of telling it so
   QTimer::singleShot(0, [was, other] {
     delete was;

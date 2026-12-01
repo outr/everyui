@@ -19,7 +19,7 @@ class QtWheelSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   // a page 300 high at the window's top left, 3,000 long
   private def onPage(test: ScrollContainer => Unit): Unit = {
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
     val long = new Container
     long.size.width @= 800.0
     long.size.height @= 3000.0
@@ -83,7 +83,7 @@ class QtWheelSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   "A notch over a box of lines whose words overflow" should {
     "scroll its words first and leave the page, however the platform gives it" in {
-      Abi.eui_window(800, 600, 1)
+      Abi.eui_window(0L, 800, 600, 1)
       val area = new TextArea(width = 400.0, minHeight = 120.0)
       area.value @= (1 to 60).map(i => "line " + i).mkString("\n")
       val below = new Container

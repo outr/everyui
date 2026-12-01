@@ -90,7 +90,7 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
   /** `scene` drawn on a white page over the window, both ways: what differs past anti-aliasing. */
   private def drawn(scene: RenderNode => Unit): List[String] = {
     assume(quick, "the quick renderer draws this run (EVERYUI_QT_RENDERER=quick, qt/quickTest)")
-    Abi.eui_window(800, 600, 1)
+    Abi.eui_window(0L, 800, 600, 1)
     val page = box(QtLayerSpec.rootNode, 0, 0, 800, 600, "#ffffff")
     try {
       scene(page)

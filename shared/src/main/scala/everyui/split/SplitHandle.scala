@@ -69,8 +69,8 @@ class SplitHandle(val vertical: Boolean) extends Container {
 
   // what catches the pointer while it drags, over the whole screen
   private val catcher: Container = new Container {
-    size.width := ui.size.width()
-    size.height := ui.size.height()
+    size.width := window.root.size.width()
+    size.height := window.root.size.height()
     cursor @= (if (vertical) "row-resize" else "col-resize")
   }
 
@@ -86,7 +86,7 @@ class SplitHandle(val vertical: Boolean) extends Container {
     from = at(e)
     grabbed @= true
     dragging = false
-    ui.children += catcher
+    window.root.children += catcher
     pressed @= e
   }
   event.pointer.move.attach(drag)
@@ -129,7 +129,7 @@ class SplitHandle(val vertical: Boolean) extends Container {
 
   private def release(up: Option[PointerEvent]): Unit = if (grabbed()) {
     grabbed @= false
-    ui.children -= catcher
+    window.root.children -= catcher
     up.filter(_ => !dragging).foreach { e =>
       tappedAt = Platform.ticks()
       tap(e)

@@ -314,8 +314,8 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   def open(initial: String = "", focusField: Boolean = Focus.typesFirst): Unit = {
     typing = focusField
     arrowed @= false
-    position.left := (ui.size.width() - size.width()) / 2.0
-    position.top := math.max(16.0, ui.size.height() * 0.12)
+    position.left := (window.root.size.width() - size.width()) / 2.0
+    position.top := math.max(16.0, window.root.size.height() * 0.12)
     val gone = () => Keymap.global.commands @= Keymap.global.commands().filterNot(c => commands.exists(_ eq c))
     val first = if (focusField) field else list
     if (Modal.top.exists(_.kind == kind)) Modal.show(this, first, gone, dim = false, centre = false)
