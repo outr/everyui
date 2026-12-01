@@ -14,11 +14,12 @@ object Grouping {
 
   /** `entries` with a separator before the first entry of each day: `dayOf` says which day an entry falls on (none for
     * one with no time, which takes no separator and changes no day), and `separator` makes the one for a day, which is
-    * asked for again each time (keep them, so a day's separator stays the same entry). */
+    * asked for again each time (keep them, so a day's separator stays the same entry). `after` is the day of what
+    * comes before them, where they go on from entries shown already (none takes a separator for that day). */
   def withDays(entries: Vector[ChatEntry], dayOf: ChatEntry => Option[String],
-               separator: String => ChatEntry): Vector[ChatEntry] = {
+               separator: String => ChatEntry, after: Option[String] = None): Vector[ChatEntry] = {
     var out = Vector.empty[ChatEntry]
-    var last: Option[String] = None
+    var last: Option[String] = after
     entries.foreach { e =>
       val day = dayOf(e)
       if (day.nonEmpty && last != day) out = out :+ separator(day.get)

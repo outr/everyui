@@ -2779,7 +2779,10 @@ from its last line. While a message streams, its words are drawn at most once a 
 it, not at all while it is out of sight (a tab behind another, the window away: `isActive`), all of them at once as it
 shows again, and its row's name to a screen reader takes them up at most every `Transcript.nameEvery` seconds (1),
 all of them once it is done. `MarkdownView.measuredTo` bounds how wide a line is measured (a bubble's widest, in a
-`MessageMarkdown`): a line read at least that wide that only grows is not measured again.
+`MessageMarkdown`): a line read at least that wide that only grows is not measured again. Entries added at the end of
+`entries` (a reply, a message sent) are taken onto what the transcript shows in place, the rows before them, their
+heights and their places kept, so adding one to a transcript of 300 costs what adding it to one of 10 does; entries
+replaced, removed or put in before others show it all again, as before.
 `render = MessageText.plain` shows plain text instead. A screen reader hears a message as it reads, not its Markdown
 (`Transcript.said`, its row's name and what is announced as a message arrives; `MarkdownPlain.spoken`): no fences, no
 `**` or backticks, a link's words without where it goes, a terminal's block (```` ```ansi ````) its words without the

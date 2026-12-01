@@ -24,21 +24,31 @@ case class VerticalLayout(spacing: Double = 0.0, center: Boolean = false) extend
     // the room left down a column with a height of its own, to the children with a `flex`
     val shared = Layout.share(container, children, spacing, across = false)
     var widest = 0.0
-    children.foreach(child => if (!child.roomless && child.size.width() > widest) widest = child.size.width())
+    var i = 0
+    while (i < children.size) {
+      val child = children(i)
+      if (!child.roomless && child.size.width() > widest) widest = child.size.width()
+      i += 1
+    }
     // within the widest child when the container follows its children, else within its own width (given before its
     // layout or after it)
     val inner = if (container.widthIsRun) widest else container.size.width() - pad * 2.0
     val rtl = Direction.rtl()
     var y = pad
-    children.foreach { child =>
-      child.position.left @= (
+    // (in loops, each place written only where it moved: closures over the sums and a boxed number for every child made
+    // objects at every layout, a message's column at every token of an answer streaming in)
+    i = 0
+    while (i < children.size) {
+      val child = children(i)
+      Layout.place(child.position.left,
         if (center) pad + (inner - child.size.width()) / 2.0
         else if (rtl) pad + inner - child.size.width()
         else pad)
-      child.position.top @= y
+      Layout.place(child.position.top, y)
       // a child with no size takes no room and no gap: an optional line is left out of the column entirely
       if (Layout.shows(child) || (shared && child.flexShare > 0.0 && !child.roomless))
         y = y + child.size.height() + spacing
+      i += 1
     }
   }
 }

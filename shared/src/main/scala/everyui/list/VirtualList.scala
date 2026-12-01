@@ -206,7 +206,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
       else if (!ownHeights) index * rowHeight
       else {
         if (topsStale) retop()
-        tops(math.max(0, math.min(index, tops.length - 1)))
+        tops(math.max(0, math.min(index, math.min(shown.length, tops.length - 1))))
       }
     before + math.max(0, math.min(index, count)) * gap()
   }
@@ -242,7 +242,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   // the estimates by place, while the items and the width stay as they are (0 for one not asked yet)
   private var guesses: Array[Double] = new Array[Double](0)
   private def guessAt(i: Int): Double = {
-    if (guesses.length != shown.length) guesses = new Array[Double](shown.length)
+    if (guesses.length < shown.length) guesses = new Array[Double](shown.length)
     if (guesses(i) <= 0.0) guesses(i) = math.max(1.0, estimate(shown(i)))
     guesses(i)
   }
@@ -250,8 +250,9 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   // the rows' tops worked out again from the first that may have moved (`staleFrom`), in place where the rows are as
   // many: the last row growing as a reply streams into it works out one top, not every row's
   private def retop(): Unit = {
-    val from = if (tops.length == shown.length + 1) math.max(0, math.min(staleFrom, shown.length)) else 0
-    if (tops.length != shown.length + 1) tops = new Array[Double](shown.length + 1)
+    // (room for more kept past the end, so that rows added at the end take no new array each)
+    val from = if (tops.length >= shown.length + 1) math.max(0, math.min(staleFrom, shown.length)) else 0
+    if (tops.length < shown.length + 1) tops = new Array[Double](shown.length + 1)
     var i = from
     while (i < shown.length) {
       tops(i + 1) = tops(i) + heights.getOrElse(keyOf(shown(i)), guessAt(i))
@@ -1426,18 +1427,46 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
         case Some((at, t)) => base.patch(math.max(0, math.min(at, base.length)), Vector(t), 0)
         case None => base
       }
-      // made in one go: a Roku's map copies itself for each key added, and 5000 rows added a key at a time took minutes
-      indexes = (0 until shown.length).toVector.map(i => keyOf(shown(i)) -> i).toMap
-      // and the heights of items gone let go: a transcript switched between conversations kept every message it had
-      // drawn
-      if (heights.nonEmpty) heights = heights.filter { case (k, _) => indexes.contains(k) }
-      if (ownHeights) stale(0)
-      guesses = new Array[Double](0)
+      // the items both lead with: a few changed after them (an entry added to a chat) are taken in place, the keys,
+      // heights, guesses and tops of those before kept, so that an entry added to a long transcript costs that entry
+      val same = VirtualList.leading(before, shown)
+      if (before.length + shown.length - same * 2 <= VirtualList.inPlace) {
+        var i = same
+        while (i < before.length) {
+          val key = keyOf(before(i))
+          if (indexes.getOrElse(key, -1) == i) indexes = indexes - key
+          i += 1
+        }
+        i = same
+        while (i < shown.length) {
+          indexes = indexes.updated(keyOf(shown(i)), i)
+          i += 1
+        }
+        i = same
+        while (i < before.length) {
+          val key = keyOf(before(i))
+          if (!indexes.contains(key)) heights = heights - key
+          i += 1
+        }
+        guesses = VirtualList.resized(guesses, shown.length, same)
+        tops = VirtualList.resized(tops, shown.length + 1, same + 1)
+        if (ownHeights) stale(same)
+      }
+      else {
+        // made in one go: a Roku's map copies itself for each key added, and 5000 rows added a key at a time took
+        // minutes
+        indexes = (0 until shown.length).toVector.map(i => keyOf(shown(i)) -> i).toMap
+        // and the heights of items gone let go: a transcript switched between conversations kept every message it had
+        // drawn
+        if (heights.nonEmpty) heights = heights.filter { case (k, _) => indexes.contains(k) }
+        if (ownHeights) stale(0)
+        guesses = new Array[Double](0)
+      }
       // items put in before the rows made, all of them moved on by as many (an earlier page of a chat): each row
       // keeps its item at its new place, where each was handed the item now at its own and made again (a message's
       // words being selected by a drag were made again under the pointer, and the selection went). Items moved any
       // other way are handed to the rows at their places, as before.
-      if (placed.nonEmpty) {
+      if (placed.nonEmpty && same < before.length) {
         val shifts = placed.toList.map { case (i, r) =>
           r.item().map(keyOf).flatMap(indexes.get).map(_ - i).getOrElse(0)
         }
@@ -1592,6 +1621,31 @@ object VirtualList {
   val scrollTick: Double = 0.03
   // how many turns a list waits for the sizes asked for to be read before it takes its rows' heights as they are
   private[list] val settleTries: Int = 8
+  // how many items may change after those two lists lead with for the rest to be kept as they were (`reindex`); more
+  // (a conversation switched, a page of history) and all of it is made again in one go
+  private[list] val inPlace: Int = 16
+
+  /** How many items `a` and `b` start with in common. */
+  private[everyui] def leading[T](a: Vector[T], b: Vector[T]): Int = {
+    val n = math.min(a.length, b.length)
+    var k = 0
+    while (k < n && a(k) == b(k)) k += 1
+    k
+  }
+
+  /** `a` with room for `length`, its first `keep` kept and the rest to `length` 0: `a` itself where it has the room,
+    * else half as long again, so that rows added one at a time take a new array now and then, not each time. */
+  private[list] def resized(a: Array[Double], length: Int, keep: Int): Array[Double] = {
+    val out = if (a.length >= length) a else new Array[Double](math.max(length, a.length + a.length / 2))
+    val kept = math.min(keep, math.min(a.length, length))
+    var i = 0
+    while (i < length) {
+      if (i >= kept) out(i) = 0.0
+      else if (!(out eq a)) out(i) = a(i)
+      i += 1
+    }
+    out
+  }
 
   /** How long, in milliseconds, a list whose rows are as tall as each draws (`measuredRows`: a chat's transcript) spends
     * on a frame making a whole screen of rows (its first, or one it jumps to), where the platform reads sizes as they

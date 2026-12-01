@@ -1,7 +1,8 @@
 package everyui.qt
 
+import scala.scalanative.libc.stdlib.{free, malloc}
 import scala.scalanative.libc.string.memcpy
-import scala.scalanative.runtime.{Intrinsics, RawPtr, toRawPtr}
+import scala.scalanative.runtime.{Intrinsics, RawPtr, fromRawPtr, toRawPtr}
 import scala.scalanative.unsafe.*
 import scala.scalanative.unsigned.*
 
@@ -35,6 +36,80 @@ object Abi {
   // calls a run of styled words, every run of a line at every token of a reply streaming in
   private def cstr(s: String)(using z: Zone): CString = {
     val text = if (s == null) "" else s
+    val out = alloc[Byte](utf8(text) + 1)
+    write(text, toRawPtr(out))
+    out
+  }
+
+  // the words of the calls under way on the drawing thread, in one buffer of C's kept for the program's life, each
+  // call's after those of the calls it is inside (an event the layer tells in a call makes calls of its own) and taken
+  // back as it returns: a call's words cost nothing of the collected heap but the pointer to each, where a zone of its
+  // own (`Zone.acquire`) cost 0.7 KB of it a call in a debug build as apps ship, its sizes' unsigned arithmetic boxed.
+  // Words that do not fit go in a buffer of their own, let go as the outermost call returns, and the room is made as
+  // big as they needed then, up to `roomMost` (words longer than that, a document set whole, always go apart).
+  private var room: RawPtr = null
+  private var roomSize = 0
+  private var used = 0
+  private var depth = 0
+  private var wanted = 0
+  private var spilled: List[RawPtr] = Nil
+  private val roomMost = 65536
+
+  // whether this thread writes its calls' words in the room: the drawing thread's, where the program's calls are made
+  private def roomy: Boolean = Thread.currentThread() eq Host.drawing
+
+  // a call begun: where its words start
+  private def enter(): Int = {
+    if (depth == 0 && wanted > roomSize && roomSize < roomMost) {
+      if (room != null) free(fromRawPtr[Byte](room))
+      roomSize = math.min(roomMost, math.max(4096, wanted * 2))
+      room = toRawPtr(malloc(roomSize.toCSize))
+    }
+    depth += 1
+    used
+  }
+
+  // the call begun at `mark` returned: its words let go
+  private def leave(mark: Int): Unit = {
+    used = mark
+    depth -= 1
+    if (depth == 0 && spilled.nonEmpty) {
+      spilled.foreach(p => free(fromRawPtr[Byte](p)))
+      spilled = Nil
+    }
+  }
+
+  // `s` written into the room for the call under way, as `cstr` writes it: where it is, for a call of `Raw`'s
+  private def put(s: String): RawPtr = {
+    val text = if (s == null) "" else s
+    val n = utf8(text) + 1
+    wanted = math.max(wanted, used + n)
+    val raw =
+      if (room != null && used + n <= roomSize) {
+        val at = Intrinsics.elemRawPtr(room, Intrinsics.castIntToRawSize(used))
+        used += n
+        at
+      }
+      else {
+        val p = toRawPtr(malloc(n.toCSize))
+        spilled = p :: spilled
+        p
+      }
+    write(text, raw)
+    raw
+  }
+
+  // the calls whose words go from the room, each word where it is in it: a `CString` was an object made for each
+  @extern private object Raw {
+    @name("eui_set_str") def setStr(node: Long, prop: CInt, s: RawPtr): Unit = extern
+    @name("eui_motion") def motion(node: Long, tracks: RawPtr): Unit = extern
+    @name("eui_run_add") def runAdd(node: Long, text: RawPtr, family: RawPtr, weight: CInt, size: CDouble, flags: CInt,
+                                    color: RawPtr, background: RawPtr, letterSpacing: CDouble, href: RawPtr,
+                                    image: RawPtr): Unit = extern
+  }
+
+  // how many bytes `text` takes as UTF-8, as `write` writes it
+  private def utf8(text: String): Int = {
     var n = 0
     var i = 0
     while (i < text.length) {
@@ -43,10 +118,13 @@ object Abi {
         else 3)
       i += (if (Abi.paired(text, i)) 2 else 1)
     }
-    val out = alloc[Byte](n + 1)
-    val raw = toRawPtr(out)
+    n
+  }
+
+  // `text` as UTF-8 at `raw`, NUL-terminated
+  private def write(text: String, raw: RawPtr): Unit = {
     var k = 0
-    i = 0
+    var i = 0
     while (i < text.length) {
       val c = text.charAt(i)
       if (c < 0x80) {
@@ -83,7 +161,6 @@ object Abi {
       }
     }
     poke(raw, k, 0)
-    out
   }
 
   // byte `b` at `k` past `raw`, written with nothing made (in a build that does not inline, `Ptr` indexing made a pointer
@@ -121,21 +198,45 @@ object Abi {
   inline def eui_set_f64(node: Long, prop: Int, v: Double): Unit = Lib.eui_set_f64(node, prop, v)
   inline def eui_set_i32(node: Long, prop: Int, v: Int): Unit = Lib.eui_set_i32(node, prop, v)
   def eui_set_str(node: Long, prop: Int, s: String): Unit =
-    Zone.acquire { implicit z => Lib.eui_set_str(node, prop, cstr(s)) }
+    if (roomy) {
+      val mark = enter()
+      try Raw.setStr(node, prop, put(s)) finally leave(mark)
+    }
+    else Zone.acquire { implicit z => Lib.eui_set_str(node, prop, cstr(s)) }
   inline def eui_get_f64(node: Long, prop: Int): Double = Lib.eui_get_f64(node, prop)
   inline def eui_get_i32(node: Long, prop: Int): Int = Lib.eui_get_i32(node, prop)
   def eui_get_str(node: Long, prop: Int): String = taken(Lib.eui_get_str(node, prop))
   inline def eui_select(node: Long, start: Int, end: Int): Unit = Lib.eui_select(node, start, end)
   /** The words' width and height into `out(0)` and `out(1)`. */
   def eui_measure_text(node: Long, wrapWidth: Double, out: Array[Double]): Unit =
-    Lib.eui_measure_text(node, wrapWidth, out.at(0), out.at(1))
-  def eui_motion(node: Long, tracks: String): Unit = Zone.acquire { implicit z => Lib.eui_motion(node, cstr(tracks)) }
+    if (roomy) {
+      Lib.eui_measure_text(node, wrapWidth, measuredAcross, measuredDown)
+      out(0) = !measuredAcross
+      out(1) = !measuredDown
+    }
+    else Lib.eui_measure_text(node, wrapWidth, out.at(0), out.at(1))
+  // where the drawing thread's measures are written, made once (`Array.at` made a pointer for each, twice a measure)
+  private lazy val measuredAcross: Ptr[Double] = malloc(16.toCSize).asInstanceOf[Ptr[Double]]
+  private lazy val measuredDown: Ptr[Double] = measuredAcross + 1
+  def eui_motion(node: Long, tracks: String): Unit =
+    if (roomy) {
+      val mark = enter()
+      try Raw.motion(node, put(tracks)) finally leave(mark)
+    }
+    else Zone.acquire { implicit z => Lib.eui_motion(node, cstr(tracks)) }
   inline def eui_runs_clear(node: Long): Unit = Lib.eui_runs_clear(node)
   def eui_run_add(node: Long, text: String, family: String, weight: Int, size: Double, flags: Int, color: String,
-                  background: String, letterSpacing: Double, href: String, image: String): Unit = Zone.acquire { implicit z =>
-    Lib.eui_run_add(node, cstr(text), cstr(family), weight, size, flags, cstr(color),
-      cstr(background), letterSpacing, cstr(href), cstr(image))
-  }
+                  background: String, letterSpacing: Double, href: String, image: String): Unit =
+    if (roomy) {
+      val mark = enter()
+      try Raw.runAdd(node, put(text), put(family), weight, size, flags, put(color), put(background), letterSpacing,
+        put(href), put(image))
+      finally leave(mark)
+    }
+    else Zone.acquire { implicit z =>
+      Lib.eui_run_add(node, cstr(text), cstr(family), weight, size, flags, cstr(color),
+        cstr(background), letterSpacing, cstr(href), cstr(image))
+    }
 
   def eui_image_add(name: String, bytes: Array[Byte]): Int =
     Zone.acquire { implicit z => Lib.eui_image_add(cstr(name), bytes.at(0), bytes.length.toCSize) }

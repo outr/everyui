@@ -12,10 +12,12 @@ import reactify.*
   * runs, as SeamCostSpec counts, the JIT warmed first) and in work counted, never in time. Its Markdown is parsed from
   * where it can have changed (`MarkdownStream`, `Inlines.resume`), so a token at the end of a long reply costs its last
   * line and a cell for each piece before it, not the whole parsed again; drawn into a transcript it costs a bounded
-  * number of bytes on the FX thread, everything JavaFX lays out for its line among them (93 KB a token before, 22 now);
-  * the transcript lays out and measures the growing row alone, however many rows it shows; a reply streaming into a tab
-  * behind another costs next to nothing and shows all of it as the tab comes to the front; and words selected in what
-  * streamed before stay selected as more comes. */
+  * number of bytes on the FX thread, everything JavaFX lays out for its line among them (93 KB a token, then 22, now
+  * 19); the transcript lays out and measures the growing row alone, however many rows it shows; an entry added to it
+  * costs that entry whether it holds 10 or 300 (`VirtualList.reindex` and `Transcript.reshow` take entries added at the
+  * end in place); a new paragraph costs a bounded number of bytes, no more as there are more before it
+  * (`NaturalWidth`); a reply streaming into a tab behind another costs next to nothing and shows all of it as the tab
+  * comes to the front; and words selected in what streamed before stay selected as more comes. */
 class StreamCostSpec extends FxSpec {
   private val you = Participant("u-you", "You")
   private val agent = Participant("agent-coder", "Coder")
@@ -107,9 +109,9 @@ class StreamCostSpec extends FxSpec {
       }
       info(s"a token parsed: $early bytes in the first half of a ${long.length}-character answer, $late in the " +
         s"second; the whole parsed at once $whole")
-      early should be < 6000L
+      early should be < 4500L
       // the end of a long answer costs its last line and a cell for each piece before it, not the whole parsed again
-      late should be < whole / 4
+      late should be < whole / 8
     }
 
     "cost the FX thread a bounded number of bytes a token in a transcript" in {
@@ -127,8 +129,8 @@ class StreamCostSpec extends FxSpec {
           fx(m.streaming @= false)
           bytes / words.size
         }
-        info(s"a token of the reply: $each bytes on the FX thread, JavaFX's text layout among them (93 KB before)")
-        each should be < 45000L
+        info(s"a token of the reply: $each bytes on the FX thread, JavaFX's text layout among them (93 KB, then 22.5)")
+        each should be < 30000L
       }
     }
 
@@ -165,6 +167,78 @@ class StreamCostSpec extends FxSpec {
       info(s"containers placed and sizes measured streaming 100 tokens: $few beside 2 rows, $many beside 14")
       many._1 shouldBe few._1 +- (few._1 / 10)
       many._2 shouldBe few._2 +- (few._2 / 10)
+    }
+
+
+    "add an entry to a long transcript at the cost of that entry, not of the transcript" in {
+      def added(n: Int): Long = {
+        val entries = Var(history(n))
+        val view = chat(entries)
+        onScreen(view) {
+          eventually(view.transcript.list.rows.nonEmpty) shouldBe true
+          Thread.sleep(300L)
+          var k = 0
+          least { () =>
+            val id = fx(Thread.currentThread().threadId())
+            fx(())
+            val before = bean.getThreadAllocatedBytes(id)
+            (0 until 4).foreach { _ =>
+              k += 1
+              val next = ChatEntry.message("n" + k, you, self = true, "Next?", Some(1790000200000L + k))
+              fx(entries @= entries() :+ next)
+              Thread.sleep(40L)
+              fx(())
+            }
+            (bean.getThreadAllocatedBytes(id) - before) / 4
+          }
+        }
+      }
+      val short = added(10)
+      val long = added(300)
+      info(s"an entry added: $short bytes on the FX thread beside 10 entries, $long beside 300 (494 KB beside 300 " +
+        "before, 266 KB beside 10)")
+      long.toDouble should be < short * 1.15 + 8000.0
+    }
+
+    "make a new block of a reply at a bounded cost" in {
+      val entries = Var(history(4))
+      val view = chat(entries)
+      onScreen(view) {
+        eventually(view.transcript.list.rows.nonEmpty) shouldBe true
+        // each token a paragraph more, against a token that only grows the last
+        val blocks = (1 to 24).map(i => (1 to i).map(j => "Paragraph " + j + " says a word.").mkString("\n\n")).toVector
+        var n = 0
+        def costs(words: Vector[String]): Vector[Long] = {
+          n += 1
+          val m = streaming(entries, "b" + n)
+          Thread.sleep(200L)
+          val id = fx(Thread.currentThread().threadId())
+          val each = words.map { w =>
+            fx(())
+            val before = bean.getThreadAllocatedBytes(id)
+            fx(m.text @= w)
+            Thread.sleep(20L)
+            fx(())
+            bean.getThreadAllocatedBytes(id) - before
+          }
+          fx(m.streaming @= false)
+          each
+        }
+        costs(blocks)
+        val made = costs(blocks).drop(4)
+        val grown = costs((1 to 24).toVector.map(i => "Paragraph one says a word" + " and another" * i + ".")).drop(4)
+        def median(v: Vector[Long]): Long = v.sorted.apply(v.size / 2)
+        val block = median(made)
+        val token = median(grown)
+        // (the 5th to 9th paragraphs against the 20th to 24th)
+        val early = median(made.take(5))
+        val late = median(made.takeRight(5))
+        info(s"a token making a new paragraph: $block bytes on the FX thread (the median), one growing the last: " +
+          s"$token; the 5th to 9th paragraphs $early, the 20th to 24th $late")
+        block should be < 100000L
+        // and the blocks before it cost nothing more as there are more of them
+        late.toDouble should be < early * 1.3 + 4000.0
+      }
     }
 
     "cost next to nothing in a tab behind another, and show all of it as the tab comes to the front" in {

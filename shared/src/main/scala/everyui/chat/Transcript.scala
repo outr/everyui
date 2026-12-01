@@ -465,12 +465,14 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     }
   }
 
-  private def dayOf(e: ChatEntry): Option[String] = dayOfEntry.get(e.id) match {
-    case Some(day) => day
-    case None =>
+  private def dayOf(e: ChatEntry): Option[String] = {
+    val known = dayOfEntry.getOrElse(e.id, null)
+    if (known != null) known
+    else {
       val day = e.time.map(ChatTime.dayOf)
       dayOfEntry = dayOfEntry.updated(e.id, day)
       day
+    }
   }
 
   private def separator(day: String): ChatEntry = days.get(day) match {
@@ -483,11 +485,49 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   }
 
   private var lastIds: Vector[String] = Vector.empty
+  // the entries as last handed, those of them shown (each id once) and their ids together, and whether the days were
+  // marked in them: what entries added at the end are taken onto, in place
+  private var lastHanded: Vector[ChatEntry] = Vector.empty
+  private var lastAll: Vector[ChatEntry] = Vector.empty
+  private var idsHere: Set[String] = Set.empty
+  private var datedWith = false
 
   private def reshow(): Unit = {
+    val handed = entries()
+    val same = VirtualList.leading(lastHanded, handed)
+    val added = if (same == lastHanded.length && lastIds.nonEmpty && datedWith == dayMarkers()) handed.drop(same)
+      else Vector.empty
+    // entries added at the end, none under an id there is: taken onto what shows, so that an entry added to a long
+    // transcript costs that entry, not every entry again
+    if (added.nonEmpty && Transcript.fresh(added, idsHere)) {
+      lastHanded = handed
+      val from = dated.length
+      lastAll = lastAll ++ added
+      dated = if (datedWith) dated ++ Grouping.withDays(added, dayOf, separator, lastDay(lastAll.length - added.length))
+        else dated ++ added
+      added.foreach(e => idsHere = idsHere + e.id)
+      showAll(from - 1)
+      lastIds = lastIds ++ added.map(_.id)
+      if (announces()) added.foreach(announce)
+      pin.entries(lastIds)
+    }
+    else if (!(same == handed.length && same == lastHanded.length)) reshowAll(handed)
+  }
+
+  // the day of the last entry before `until` of those shown that falls on one
+  private def lastDay(until: Int): Option[String] = {
+    var i = until - 1
+    var day: Option[String] = None
+    while (i >= 0 && day.isEmpty) {
+      day = dayOf(lastAll(i))
+      i -= 1
+    }
+    day
+  }
+
+  private def reshowAll(handed: Vector[ChatEntry]): Unit = {
     // one row an id: an entry given twice (a page of history prepended again) is shown once, the first, so one
     // component is never drawn in two rows
-    val handed = entries()
     val handedIds = handed.map(_.id)
     val all = if (handedIds.distinct.length == handedIds.length) handed else {
       Platform.log("transcript: " + (handedIds.length - handedIds.distinct.length).toString +
@@ -496,7 +536,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     }
     // entries replaced by others (another conversation), not added to: their history may go back further again
     if (lastIds.nonEmpty && !all.exists(_.id == lastIds.head)) exhausted @= loadOlder.isEmpty
-    dated = if (dayMarkers()) Grouping.withDays(all, dayOf, separator) else all
+    datedWith = dayMarkers()
+    dated = if (datedWith) Grouping.withDays(all, dayOf, separator) else all
     showAll()
     val ids = all.map(_.id)
     // what arrived after the newest there was is read out; what came before it (earlier history) is not
@@ -505,10 +546,13 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
       if (newest >= 0) all.drop(newest + 1).foreach(announce)
     }
     lastIds = ids
+    lastHanded = handed
+    lastAll = all
+    idsHere = ids.toSet
     pin.entries(ids)
     // what is kept for entries that have gone goes with them
     if (kept.nonEmpty || headed.nonEmpty || dayOfEntry.size > ids.length || scrolls.nonEmpty) {
-      val here = ids.toSet
+      val here = idsHere
       val gone = kept.filter { case (id, _) => !here.contains(id) }
       if (gone.nonEmpty) {
         gone.values.foreach(_.dispose())
@@ -533,9 +577,10 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     }
   }
 
-  private def showAll(): Unit = {
+  // (the separators from `from` on bridged: those before it are between the entries they were)
+  private def showAll(from: Int = 1): Unit = {
     shown @= dated ++ slots.map(_.entry)
-    bridge()
+    bridge(from)
   }
 
   private def slotOf(entry: ChatEntry): Option[WorkingSlot] = slots.find(_.entry eq entry)
@@ -556,9 +601,9 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   }
 
   // a day's separator between two entries of one thread carries its rail on, so that the line runs through it unbroken
-  private def bridge(): Unit = if (days.nonEmpty) {
+  private def bridge(from: Int): Unit = if (days.nonEmpty) {
     val s = shown()
-    var i = 1
+    var i = math.max(1, from)
     while (i < s.length - 1) {
       val e = s(i)
       if (Grouping.isDay(e)) {
@@ -882,6 +927,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   // is asked again); and the places in the list of those that start a turn, in order
   private var turnOf: Map[String, (ChatEntry, Option[TurnHeader])] = Map.empty
   private var starts: Vector[Int] = Vector.empty
+  // the rows `starts` was found in
+  private var startsIn: Vector[ChatEntry] = Vector.empty
 
   private def turnFor(e: ChatEntry, build: ChatEntry => Option[TurnHeader]): Option[TurnHeader] =
     if (Grouping.isDay(e) || Grouping.isWork(e)) None
@@ -898,8 +945,18 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     val all = shown()
     starts = turnHeader() match {
       case None => Vector.empty
-      case Some(build) => all.indices.filter(i => turnFor(all(i), build).nonEmpty).toVector
+      case Some(build) =>
+        // (those among the rows that lead as they did kept: an entry added asks only of itself)
+        val same = VirtualList.leading(startsIn, all)
+        var found = starts.takeWhile(_ < same)
+        var i = same
+        while (i < all.length) {
+          if (turnFor(all(i), build).nonEmpty) found = found :+ i
+          i += 1
+        }
+        found
     }
+    startsIn = if (turnHeader().isEmpty) Vector.empty else all
     if (turnOf.size > all.length) {
       val here = all.map(_.id).toSet
       turnOf = turnOf.filter { case (id, _) => here.contains(id) }
@@ -1134,12 +1191,13 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   shown.attach(_ => restart(), Priority.Low)
   turnHeader.attach { _ =>
     turnOf = Map.empty
+    startsIn = Vector.empty
     restart()
   }
   // (rows drawn at another width are as tall as they now draw: the topmost may be another)
   list.size.width.attach(_ => Platform.later(() => findTurn()), Priority.Low)
   dayMarkers.attach { _ =>
-    reshow()
+    reshowAll(entries())
     list.redecorateAll()
   }
   // (heard before the list lays its rows out for the move, which can draw some at new heights: whether the move
@@ -1198,7 +1256,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     scrolls = Map.empty
   })
   evictAfter.attach(_ => sweep())
-  reshow()
+  reshowAll(entries())
   // (made off the screen, as every transcript is: shown in this turn, it keeps its rows; never shown, they go)
   if (!screen()) away()
   list.scrollTop(list.total)
@@ -1209,6 +1267,23 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
 }
 
 object Transcript {
+  // whether each of `added` has an id of its own: none of `here`, nor another of them
+  private def fresh(added: Vector[ChatEntry], here: Set[String]): Boolean = {
+    var ok = true
+    var i = 0
+    while (ok && i < added.length) {
+      val id = added(i).id
+      ok = !here.contains(id)
+      var j = 0
+      while (ok && j < i) {
+        ok = added(j).id != id
+        j += 1
+      }
+      i += 1
+    }
+    ok
+  }
+
   /** How long what the transcript keeps for an entry may be out of sight before it is let go, unless the app says
     * otherwise (`evictAfter`). */
   val evictDefault: FiniteDuration = 2.minutes
@@ -1295,16 +1370,20 @@ object Transcript {
     while (at <= text.length) {
       var end = text.indexOf('\n', at)
       if (end < 0) end = text.length
-      val line = text.substring(at, end).trim
-      if (line.startsWith("```")) {
+      // the line trimmed where it lies, nothing copied (every entry not drawn yet is guessed)
+      var from = at
+      var to = end
+      while (from < to && text.charAt(from) <= ' ') from += 1
+      while (to > from && text.charAt(to - 1) <= ' ') to -= 1
+      if (to - from >= 3 && text.charAt(from) == '`' && text.charAt(from + 1) == '`' && text.charAt(from + 2) == '`') {
         if (!code) height += 46.0
         code = !code
       }
       else if (code) height += 17.0
-      else if (line.isEmpty) height += 9.0
-      else if (line.startsWith("|")) height += 31.0
-      else if (line.startsWith("![")) height += 220.0
-      else height += 20.0 * math.ceil(line.length / perLine)
+      else if (from == to) height += 9.0
+      else if (text.charAt(from) == '|') height += 31.0
+      else if (to - from >= 2 && text.charAt(from) == '!' && text.charAt(from + 1) == '[') height += 220.0
+      else height += 20.0 * math.ceil((to - from) / perLine)
       at = end + 1
     }
     height

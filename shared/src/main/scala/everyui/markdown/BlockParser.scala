@@ -74,7 +74,7 @@ private[markdown] object BlockParser {
   def dedent(line: String, n: Int): String = {
     var k = 0
     while (k < n && k < line.length && line.charAt(k) == ' ') k += 1
-    line.substring(k)
+    if (k == 0) line else line.substring(k)
   }
 
   /** Whether `line` would end a paragraph running on to it: a fence, a heading, a rule, a quote, HTML, or a list item
@@ -602,7 +602,8 @@ private[markdown] object BlockParser {
       out = dedent(lines(k), lines(k).length) :: out
       k += 1
     }
-    val words = trimEnd(out.reverse.mkString("\n"))
+    // (one line taken as it is: a token growing a paragraph's line had it copied for nothing)
+    val words = trimEnd(if (out.tail.isEmpty) out.head else out.reverse.mkString("\n"))
     if (level > 0) (MdBlock.Heading(level, pending(words)), j + 1)
     else (MdBlock.Paragraph(pending(words)), j)
   }
@@ -610,7 +611,7 @@ private[markdown] object BlockParser {
   private def trimEnd(s: String): String = {
     var k = s.length
     while (k > 0 && (s.charAt(k - 1) == ' ' || s.charAt(k - 1) == '\t')) k -= 1
-    s.substring(0, k)
+    if (k == s.length) s else s.substring(0, k)
   }
 
   private def pending(words: String): List[MdInline] = List(MdInline.Pending(words))

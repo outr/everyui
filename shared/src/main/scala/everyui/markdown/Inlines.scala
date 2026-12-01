@@ -43,7 +43,7 @@ private[markdown] class Inlines(src: String, refs: Map[String, MdReference], res
       c == '&' || c == '\n' || c == '!' ||
       // (a letter that may start a bare link only where it does: each h and w cut the words there, a piece made for
       // each stretch between them and all joined again)
-      (c == 'h' && src.startsWith("http", pos)) || (c == 'w' && src.startsWith("www.", pos))
+      (c == 'h' && Inlines.at(src, "http", pos)) || (c == 'w' && Inlines.at(src, "www.", pos))
     if (special) settle()
     if (!special) {
       if (from < 0) from = pos
@@ -503,7 +503,7 @@ private[markdown] class Inlines(src: String, refs: Map[String, MdReference], res
     * bracket or an emphasis mark: taken as a link. */
   private def bare(): Boolean = {
     val before = if (pos == 0) ' ' else src.charAt(pos - 1)
-    val starts = src.startsWith("https://", pos) || src.startsWith("http://", pos) || src.startsWith("www.", pos)
+    val starts = Inlines.at(src, "https://", pos) || Inlines.at(src, "http://", pos) || Inlines.at(src, "www.", pos)
     if (!starts || !(Inlines.space(before) || before == '*' || before == '_' || before == '~' || before == '(')) false
     else {
       var k = pos
@@ -549,35 +549,57 @@ object Inlines {
   def parse(src: String, refs: Map[String, MdReference]): List[MdInline] =
     if (src.isEmpty) Nil else new Inlines(src, refs).parse()
 
-  /** The pieces of `src`, as `parse` gives them, and where to go on from: where `src` goes on from `mark`'s source
-    * (an answer streaming in), only the words after its last settled line end are parsed, the pieces before it kept.
-    * Whatever is before a line end where no emphasis, link or code is left open, nor anything left as itself for want of
-    * a closer, stays as it is however the words go on. */
-  def resume(src: String, refs: Map[String, MdReference], mark: InlineMark): (List[MdInline], InlineMark) = {
-    val from = if (mark.at > 0 && mark.at < src.length && mark.refs == refs &&
-      Inlines.begins(src, mark.source, mark.at)) mark.at else 0
-    val tail = if (from == 0) src else src.substring(from)
+  /** The pieces of a paragraph's words, `head` (its lines before the last) then `line` (its last), as `parse` gives
+    * them, and where to go on from: where they go on from `mark`'s (an answer streaming in), only the words after its
+    * last settled line end are parsed, the pieces before it kept, and nothing before that is copied. Whatever is before
+    * a line end where no emphasis, link or code is left open, nor anything left as itself for want of a closer, stays
+    * as it is however the words go on. */
+  def resume(head: String, line: String, refs: Map[String, MdReference],
+             mark: InlineMark): (List[MdInline], InlineMark) = {
+    val length = head.length + line.length
+    val from = if (mark.at > 0 && mark.at < length && mark.refs == refs && mark.begins(head, line, mark.at)) mark.at
+      else 0
+    val tail = if (from >= head.length) (if (from == head.length) line else line.substring(from - head.length))
+      else if (line.isEmpty) head.substring(from) else head.substring(from) + line
     val parser = new Inlines(tail, refs, resumable = true)
     val made = if (tail.isEmpty) Nil else parser.parse()
     val before = if (from == 0) Nil else mark.pieces
     parser.settled match {
-      case Some((at, pieces)) => (before ++ made, new InlineMark(src, from + at, before ++ pieces, refs))
-      case None => (before ++ made, if (from == 0) InlineMark.none else new InlineMark(src, from, before, refs))
+      case Some((at, pieces)) => (before ++ made, new InlineMark(head, line, from + at, before ++ pieces, refs))
+      case None => (before ++ made, if (from == 0) InlineMark.none else new InlineMark(head, line, from, before, refs))
     }
   }
 
-  /** Whether `a` and `b` begin with the same `n` characters (both at least as long). */
-  def begins(a: String, b: String, n: Int): Boolean = a.length >= n && b.length >= n && {
+  /** Where `c` is first in `s` from `from`, -1 where it is not, read a character at a time (Scala Native's `indexOf`
+    * made objects for every call). */
+  def find(s: String, c: Char, from: Int): Int = {
+    var k = math.max(0, from)
+    while (k < s.length && s.charAt(k) != c) k += 1
+    if (k < s.length) k else -1
+  }
+
+  /** Where `c` is last in `s`, -1 where it is not, as `find` reads. */
+  def findLast(s: String, c: Char): Int = {
+    var k = s.length - 1
+    while (k >= 0 && s.charAt(k) != c) k -= 1
+    k
+  }
+
+  /** Whether `s` has `prefix` at `pos`, as `startsWith` would say, read a character at a time (Scala Native's
+    * `startsWith` at a place made objects for every call, at every `h` and `w` of every token streaming in). */
+  def at(s: String, prefix: String, pos: Int): Boolean = pos >= 0 && pos + prefix.length <= s.length && {
     var k = 0
-    while (k < n && a.charAt(k) == b.charAt(k)) k += 1
-    k == n
+    while (k < prefix.length && s.charAt(pos + k) == prefix.charAt(k)) k += 1
+    k == prefix.length
   }
 
   /** Whether `c` is punctuation to emphasis: ASCII's, or anything that is neither a letter, a digit nor a space. */
   def punctuation(c: Char): Boolean =
-    punctuationMarks.indexOf(c.toString) >= 0 || (c > '\u007f' && !c.isLetterOrDigit && !c.isWhitespace)
+    Inlines.find(punctuationMarks, c, 0) >= 0 || (c > '\u007f' && !c.isLetterOrDigit && !c.isWhitespace)
 
-  def space(c: Char): Boolean = c == ' ' || c == '\n' || c == '\t' || c == '\u00a0' || c.isWhitespace
+  def space(c: Char): Boolean = c == ' ' || c == '\n' || c == '\t' || c == '\u00a0' ||
+    // (a letter of ASCII told at once: Scala Native's isWhitespace made objects for each)
+    (c > '\u007f' && c.isWhitespace) || c == '\r' || c == '\f' || c == '\u000b' || (c >= '\u001c' && c <= '\u001f')
 
   /** Whether `s` is a URI scheme: a letter, then letters, digits, `+`, `.` and `-`. */
   def scheme(s: String): Boolean = {

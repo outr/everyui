@@ -26,10 +26,11 @@ object Markdown {
     var at = 0
     var going = true
     while (going) {
-      val end = text.indexOf("\n", at)
+      val end = Inlines.find(text, '\n', at)
       val line = if (end < 0) text.substring(at) else text.substring(at, end)
       starts = starts :+ at
-      out = out :+ expand(if (line.endsWith("\r")) line.substring(0, line.length - 1) else line)
+      val ends = line.nonEmpty && line.charAt(line.length - 1) == '\r'
+      out = out :+ expand(if (ends) line.substring(0, line.length - 1) else line)
       if (end < 0) going = false else at = end + 1
     }
     MdLines(out, starts)
@@ -37,7 +38,7 @@ object Markdown {
 
   /** `line` with the tabs among its leading spaces made spaces, to the next multiple of four. */
   private def expand(line: String): String =
-    if (line.indexOf("\t") < 0) line
+    if (Inlines.find(line, '\t', 0) < 0) line
     else {
       var out = ""
       var k = 0

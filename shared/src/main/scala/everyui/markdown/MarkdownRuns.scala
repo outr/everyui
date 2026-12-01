@@ -13,23 +13,31 @@ private[markdown] object MarkdownRuns {
     * text starts a new line too, as a chat's messages have it; "@" and one of `mentions` drawn as a mention, and as a
     * link to the name where it is `pressable` (`Mentions.href`). */
   def parts(content: List[MdInline], points: Double, weight: Int, breaks: Boolean = false,
-            mentions: Set[String] = Set.empty, pressable: Boolean = false): List[MdPart] = {
-    val out = new MarkdownRuns(points, breaks, mentions, pressable)
+            mentions: Set[String] = Set.empty, pressable: Boolean = false,
+            look: RunsLook = RunsLook.now()): List[MdPart] = {
+    val out = new MarkdownRuns(points, breaks, mentions, pressable, look)
     out.add(content, TextRun("", weight = weight))
     out.done()
   }
 
   /** The links in `content`: each one's words and where it goes. */
-  def links(content: List[MdInline]): List[(String, String)] = {
-    var out: List[(String, String)] = Nil
-    content.foreach {
-      case MdInline.Hyperlink(href, _, inside) => out = (MdInline.plain(inside), href) :: out
-      case MdInline.Emphasis(inside) => out = links(inside).reverse ::: out
-      case MdInline.Strong(inside) => out = links(inside).reverse ::: out
-      case MdInline.Strike(inside) => out = links(inside).reverse ::: out
-      case _ => ()
+  def links(content: List[MdInline]): List[(String, String)] = found(content, Nil).reverse
+
+  // the links in `content` before `out`, last first (in a loop: a paragraph's words are looked through at every token)
+  private def found(content: List[MdInline], out: List[(String, String)]): List[(String, String)] = {
+    var all = out
+    var rest = content
+    while (rest.nonEmpty) {
+      all = rest.head match {
+        case MdInline.Hyperlink(href, _, inside) => (MdInline.plain(inside), href) :: all
+        case MdInline.Emphasis(inside) => found(inside, all)
+        case MdInline.Strong(inside) => found(inside, all)
+        case MdInline.Strike(inside) => found(inside, all)
+        case _ => all
+      }
+      rest = rest.tail
     }
-    out.reverse
+    all
   }
 
   /** `c` as a run's colour: `#rrggbb` where it is whole, as it always was, and `#rrggbbaa` where it is not (a code
@@ -39,7 +47,8 @@ private[markdown] object MarkdownRuns {
 }
 
 /** Runs gathered a line at a time (`MarkdownRuns.parts`). */
-private[markdown] class MarkdownRuns(points: Double, breaks: Boolean, mentions: Set[String], pressable: Boolean) {
+private[markdown] class MarkdownRuns(points: Double, breaks: Boolean, mentions: Set[String], pressable: Boolean,
+                                      look: RunsLook) {
   private var lines: List[MdPart] = Nil
   private var line: List[TextRun] = Nil
 
@@ -55,7 +64,7 @@ private[markdown] class MarkdownRuns(points: Double, breaks: Boolean, mentions: 
   }
 
   def add(content: List[MdInline], style: TextRun): Unit =
-    if (mentions.isEmpty && CustomEmoji.all().isEmpty) content.foreach(one(_, style)) else {
+    if (mentions.isEmpty && look.emoji.isEmpty) content.foreach(one(_, style)) else {
     var rest = content
     while (rest.nonEmpty) {
       // words that run on from one piece to the next taken together, so a mention or an emoji's name split between
@@ -81,15 +90,16 @@ private[markdown] class MarkdownRuns(points: Double, breaks: Boolean, mentions: 
   private def text(words: String, style: TextRun): Unit =
     if (mentions.isEmpty || style.href.nonEmpty) pictured(words, style)
     else Mentions.split(words, mentions).foreach { case (part, named) =>
-      if (named) line = style.copy(text = part, color = MarkdownView.mention().toHex,
-        background = MarkdownView.mentionWash().toHexAlpha,
+      if (named) line = style.copy(text = part, color = look.mention,
+        background = look.wash,
         href = if (pressable) Mentions.nameOf(part, mentions).map(Mentions.href).getOrElse("") else "") :: line
       else pictured(part, style)
     }
 
   // words with each of the app's own emoji they name (`CustomEmoji`) as its picture, its name its words
   private def pictured(words: String, style: TextRun): Unit =
-    CustomEmoji.split(words).foreach { case (part, emoji) =>
+    if (look.emoji.isEmpty || words.indexOf(':') < 0) line = style.copy(text = words) :: line
+    else CustomEmoji.split(words).foreach { case (part, emoji) =>
       line = emoji.map(e => style.copy(text = part, image = e.source)).getOrElse(style.copy(text = part)) :: line
     }
 
@@ -102,9 +112,9 @@ private[markdown] class MarkdownRuns(points: Double, breaks: Boolean, mentions: 
     case MdInline.Strong(inside) => add(inside, style.copy(weight = 700))
     case MdInline.Strike(inside) => add(inside, style.copy(strike = true))
     case MdInline.CodeSpan(code) => line = style.copy(text = code, family = "Roboto Mono", size = points * 0.88,
-      background = MarkdownRuns.hex(MarkdownView.codeBackground())) :: line
+      background = look.code) :: line
     case MdInline.Hyperlink(href, title, inside) =>
-      add(inside, style.copy(href = href, title = title, color = MarkdownView.link().toHex, underline = true))
+      add(inside, style.copy(href = href, title = title, color = look.link, underline = true))
     case i: MdInline.Picture =>
       lineEnd()
       lines = MdPart(Nil, Some(i)) :: lines

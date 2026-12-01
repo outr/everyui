@@ -137,14 +137,27 @@ object LayoutPass {
     val began = if (timed) Platform.ticks() else 0.0
     try {
       while (pending.nonEmpty) {
-        val depths = pending.map(c => c -> depthOf(c))
+        // (in loops, in their order: the tuples and lists of a pass made each frame a reply streams in cost more than
+        // the pass)
         var deepest = 0
-        depths.foreach(d => if (d._2 > deepest) deepest = d._2)
-        val level = depths.filter(_._2 == deepest).map(_._1)
-        pending = depths.filter(_._2 != deepest).map(_._1)
-        level.foreach { next =>
-          next.layoutPending = false
-          next.placeNow()
+        var at = pending
+        while (at.nonEmpty) {
+          deepest = math.max(deepest, depthOf(at.head))
+          at = at.tail
+        }
+        var level: List[Container] = Nil
+        var rest: List[Container] = Nil
+        at = pending
+        while (at.nonEmpty) {
+          if (depthOf(at.head) == deepest) level = at.head :: level else rest = at.head :: rest
+          at = at.tail
+        }
+        pending = rest.reverse
+        level = level.reverse
+        while (level.nonEmpty) {
+          level.head.layoutPending = false
+          level.head.placeNow()
+          level = level.tail
         }
       }
       // and, where an app asks, looked over for what now lies over its neighbour

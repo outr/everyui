@@ -19,8 +19,9 @@ class MarkdownStream {
   private var refs: Map[String, MdReference] = Map.empty
   // where the last block's words were parsed up to, where it is a paragraph (`Inlines.resume`)
   private var mark: InlineMark = InlineMark.none
-  // the last block's words as they were parsed, where it is a paragraph; else null
-  private var paragraph: String = null
+  // the last block's lines before its last (each ended by its line break), where it is a paragraph, kept apart from
+  // its last so that a token growing that line copies nothing before it; else null
+  private var head: String = null
 
   /** The document's blocks, as the text last given has them. */
   def blocks: Vector[MdBlock] = parsed
@@ -34,7 +35,7 @@ class MarkdownStream {
     if (text == source) parsed.size
     else if (lineGrew(text)) parsed.size - 1
     else {
-      val appended = text.startsWith(source)
+      val appended = Inlines.at(text, source, 0)
       val changed = if (appended) source.length else common(source, text)
       var k = 0
       while (k + 1 < offsets.size && offsets(k + 1) <= changed) k += 1
@@ -46,7 +47,7 @@ class MarkdownStream {
       val before = Markdown.references(kept.toList, Map.empty)
       val now = Markdown.references(run.blocks.toList, before)
       source = text
-      paragraph = null
+      head = null
       if (now != refs && from > 0) {
         // a new definition may change a link in any block: all of it again
         refs = Map.empty
@@ -67,21 +68,20 @@ class MarkdownStream {
     }
 
   // only the last line of a paragraph that ends the text grown, by words with no line break in them (a token streaming
-  // in): that line parsed alone and put after the paragraph's lines before it, rather than the whole paragraph parsed
-  // again, where alone it is still a paragraph's line and could not make what is before it anything else (a heading's
+  // in): that line parsed alone and put after the paragraph's lines before it, rather than the paragraph parsed again,
+  // where alone it is still a paragraph's line and could not make what is before it anything else (a heading's
   // underline) nor be the start of something (a definition's label is the paragraph's first line). Whether it was.
-  private def lineGrew(text: String): Boolean = paragraph != null && source.nonEmpty && offsets.nonEmpty &&
-    text.length > source.length && source.charAt(source.length - 1) != '\n' && text.startsWith(source) &&
-    text.indexOf("\n", source.length) < 0 && !paragraph.startsWith("[") && {
-      val at = source.lastIndexOf("\n") + 1
-      val before = paragraph.lastIndexOf("\n")
-      before >= 0 && at > offsets.last && {
+  private def lineGrew(text: String): Boolean = head != null && source.nonEmpty && offsets.nonEmpty &&
+    text.length > source.length && source.charAt(source.length - 1) != '\n' && Inlines.at(text, source, 0) &&
+    Inlines.find(text, '\n', source.length) < 0 && !MarkdownStream.bracketed(head) && {
+      val at = Inlines.findLast(source, '\n') + 1
+      at >= offsets.last && {
         val run = BlockParser.parse(Markdown.lines(text.substring(at)).lines)
         run.blocks.size == 1 && (run.blocks.head match {
-          case MdBlock.Paragraph(List(MdInline.Pending(line))) if !MarkdownStream.ruled(line) =>
+          case MdBlock.Paragraph(List(MdInline.Pending(last)))
+            if !MarkdownStream.ruled(last) && !(head.isEmpty && MarkdownStream.bracketed(last)) =>
             source = text
-            parsed = parsed.init :+ resolveLast(MdBlock.Paragraph(List(MdInline.Pending(
-              paragraph.substring(0, before + 1) + line))), refs)
+            parsed = parsed.init :+ words(head, last, refs)
             true
           case _ => false
         })
@@ -92,14 +92,20 @@ class MarkdownStream {
   // answer streaming in a line at a time costs its last lines, not all of it)
   private def resolveLast(block: MdBlock, refs: Map[String, MdReference]): MdBlock = block match {
     case MdBlock.Paragraph(List(MdInline.Pending(source))) =>
-      val (inlines, next) = Inlines.resume(source, refs, mark)
-      mark = next
-      paragraph = source
-      MdBlock.Paragraph(inlines)
+      val k = Inlines.findLast(source, '\n') + 1
+      words(source.substring(0, k), if (k == 0) source else source.substring(k), refs)
     case other =>
       mark = InlineMark.none
-      paragraph = null
+      head = null
       Markdown.resolve(other, refs)
+  }
+
+  // a paragraph of lines `before` (each ended by its line break) then `last`, its words parsed from the mark on
+  private def words(before: String, last: String, refs: Map[String, MdReference]): MdBlock = {
+    val (inlines, next) = Inlines.resume(before, last, refs, mark)
+    mark = next
+    head = before
+    MdBlock.Paragraph(inlines)
   }
 
   /** How many characters `a` and `b` start with in common. */
@@ -112,11 +118,14 @@ class MarkdownStream {
 }
 
 object MarkdownStream {
+  /** Whether `line` starts with a bracket, as a link reference definition's label does. */
+  def bracketed(line: String): Boolean = line.nonEmpty && line.charAt(0) == '['
+
   /** Whether `line` is made only of what a heading's underline or a table's delimiter row is (`=`, `-`, `|`, `:`, spaces
     * and tabs): a line that could make the paragraph before it something else. */
   def ruled(line: String): Boolean = {
     var k = 0
-    while (k < line.length && "|-:= \t".indexOf(line.charAt(k).toString) >= 0) k += 1
+    while (k < line.length && "|-:= \t".indexOf(line.charAt(k)) >= 0) k += 1
     k == line.length
   }
 }

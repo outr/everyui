@@ -88,9 +88,27 @@ private[markdown] object MarkdownBlocks {
     case _ => None
   }
 
-  /** The widest of `widths`, or none where any of them takes all the width there is. */
-  def widest(widths: Seq[Option[Double]]): Option[Double] =
-    if (widths.exists(_.isEmpty)) None else Some(widths.foldLeft(0.0)((w, o) => math.max(w, o.getOrElse(0.0))))
+  /** What says how wide `view` would be drawn on its own, where that can change: none for a block whose width does
+    * not. */
+  def naturalOf(view: Component): Option[Val[Option[Double]]] = view match {
+    case f: BlockFrame => Some(f.natural)
+    case p: ParagraphView => Some(p.natural)
+    case l: ListView => Some(l.natural)
+    case q: QuoteView => Some(q.natural)
+    case _ => None
+  }
+
+  /** How wide `view` would be drawn on its own now (`natural`), read as it is, without following it. */
+  def naturalNow(view: Component): Option[Double] = view match {
+    case f: BlockFrame => f.natural.get
+    case p: ParagraphView => p.natural.get
+    case l: ListView => l.natural.get
+    case q: QuoteView => q.natural.get
+    case c: Container if c.children.get.isEmpty && c.size.height.get <= 0.0 => nothing
+    case _ => None
+  }
+  // the width of a block that shows nothing
+  private val nothing: Option[Double] = Some(0.0)
 
   /** Which way the first letter with a direction of `blocks`' words reads (`Bidi.firstStrong` of `words`), read only as
     * far as that letter: none where none has one. */
@@ -127,51 +145,84 @@ private[markdown] object MarkdownBlocks {
     * answer streaming in) lays out nothing around it but what its new size moves. */
   def follow(into: Container, was: Vector[MdBlock], now: Vector[MdBlock], from: Int, make: MdBlock => Component): Unit = {
     val views = into.children()
-    var kept: Vector[Component] = views.take(from)
-    var gone: Vector[Component] = Vector.empty
+    // the children as they are to be, made only once one of them is not the one there was (a block growing in place,
+    // an answer streaming in, makes nothing)
+    var kept: Vector[Component] = null
+    var gone: List[Component] = Nil
     var i = from
     while (i < now.size) {
-      val view = if (i < was.size && i < views.size) Some(views(i)) else None
-      if (view.nonEmpty && (was(i) == now(i) || update(view.get, was(i), now(i)))) kept = kept :+ view.get
+      val view = if (i < was.size && i < views.size) views(i) else null
+      if (view != null && (was(i) == now(i) || update(view, was(i), now(i)))) {
+        if (kept != null) kept = kept :+ view
+      }
       else {
-        view.foreach(v => gone = gone :+ v)
+        if (kept == null) kept = views.take(i)
+        if (view != null) gone = view :: gone
         kept = kept :+ make(now(i))
       }
       i += 1
     }
-    var j = math.max(now.size, from)
-    while (j < views.size) {
-      gone = gone :+ views(j)
-      j += 1
+    val end = math.max(now.size, from)
+    if (views.size > end) {
+      if (kept == null) kept = views.take(end)
+      var j = end
+      while (j < views.size) {
+        gone = views(j) :: gone
+        j += 1
+      }
     }
-    if (gone.nonEmpty || kept.size != views.size || kept.indices.exists(k => !(kept(k) eq views(k)))) into.children @= kept
-    gone.foreach(_.dispose())
+    if (kept != null) into.children @= kept
+    gone.reverse.foreach(_.dispose())
   }
 
   /** Whether `view`, drawn for `was`, took `now` in place: a paragraph's or a heading's new words, a code block's new
     * code and language, a list's items (numbered and spaced as they were, each item's blocks followed in
     * place, new ones added), a quote's blocks, a table's new rows (under the same header, where the table sorts and
     * filters). */
-  def update(view: Component, was: MdBlock, now: MdBlock): Boolean = (view, was, now) match {
-    case (f: BlockFrame, _, _) =>
+  def update(view: Component, was: MdBlock, now: MdBlock): Boolean = view match {
+    case f: BlockFrame =>
       val took = update(f.view, was, now)
       if (took) f.block @= now
       took
-    case (p: ParagraphView, MdBlock.Paragraph(_), MdBlock.Paragraph(content)) =>
-      p.inlines @= content
-      true
-    case (p: ParagraphView, MdBlock.Heading(a, _), MdBlock.Heading(b, content)) if a == b =>
-      p.inlines @= content
-      true
-    case (c: CodeBlockView, MdBlock.CodeBlock(_, _, _), MdBlock.CodeBlock(language, code, _)) =>
-      c.languageNow @= language
-      c.code @= code
-      true
-    case (l: ListView, _, next: MdBlock.BulletList) => l.take(next)
-    case (q: QuoteView, _, MdBlock.Quote(blocks)) => q.take(blocks)
-    case (t, MdBlock.TableBlock(align, header, _), next: MdBlock.TableBlock)
-      if align == next.align && header == next.header =>
-      everyui.render.TableAccess.update(t, next)
-    case _ => false
+    // (matched one at a time: a tuple of them made for each block at every token)
+    case p: ParagraphView => now match {
+      case MdBlock.Paragraph(content) => was match {
+        case MdBlock.Paragraph(_) =>
+          p.inlines @= content
+          true
+        case _ => false
+      }
+      case MdBlock.Heading(b, content) => was match {
+        case MdBlock.Heading(a, _) if a == b =>
+          p.inlines @= content
+          true
+        case _ => false
+      }
+      case _ => false
+    }
+    case c: CodeBlockView => now match {
+      case MdBlock.CodeBlock(language, code, _) => was match {
+        case MdBlock.CodeBlock(_, _, _) =>
+          c.languageNow @= language
+          c.code @= code
+          true
+        case _ => false
+      }
+      case _ => false
+    }
+    case l: ListView => now match {
+      case next: MdBlock.BulletList => l.take(next)
+      case _ => false
+    }
+    case q: QuoteView => now match {
+      case MdBlock.Quote(blocks) => q.take(blocks)
+      case _ => false
+    }
+    case t => (was, now) match {
+      case (MdBlock.TableBlock(align, header, _), next: MdBlock.TableBlock)
+        if align == next.align && header == next.header =>
+        everyui.render.TableAccess.update(t, next)
+      case _ => false
+    }
   }
 }

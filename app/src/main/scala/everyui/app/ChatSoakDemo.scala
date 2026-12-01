@@ -16,12 +16,13 @@ import scala.concurrent.duration.DurationInt
   * the one on screen every `every` seconds (2 unless given), `token` letters (6) each 50 ms as a model writes, and a
   * message of yours before each; the conversation on screen changed every `switch` seconds (15), its view taken apart
   * (`Component.dispose`) and a new one made, as an app's screen is; each conversation kept to its last `keep` entries
-  * (300), so what it holds stops growing and what still grows is a leak. With `socket=ws://host:8731/durable` (server/'s
-  * endpoint) a durable client takes the server's ticker events the whole time and has the server drop it every `drops`
-  * seconds (20), so it reconnects and resumes; with `stream=socket` too each of its events is the reply's next token, as
-  * a model's reply comes to an app (server/'s `--ticker=20` sends fifty a second). After `minutes` (10) of it all
-  * stops, and the app idles, which `--idleAudit=1` on the Qt backend reports on (its heap, threads, timers and handlers,
-  * and what the loop still does).
+  * (300), so what it holds stops growing and what still grows is a leak. With `history=<n>` each starts with n entries
+  * (none unless given), so that what a reply costs at the end of a long conversation shows from the start. With
+  * `socket=ws://host:8731/durable` (server/'s endpoint) a durable client takes the server's ticker events the whole
+  * time and has the server drop it every `drops` seconds (20), so it reconnects and resumes; with `stream=socket` too
+  * each of its events is the reply's next token, as a model's reply comes to an app (server/'s `--ticker=20` sends
+  * fifty a second). After `minutes` (10) of it all stops, and the app idles, which `--idleAudit=1` on the Qt backend
+  * reports on (its heap, threads, timers and handlers, and what the loop still does).
   * With `ballast=<MB>` it first makes that much in small objects, in rows, and holds them the whole run, as an app holds
   * its history, for the collector to mark at each collection (the soak's own heap is tens of MB).
   * It logs `soak start`, `soak minute <n> replies <r> switches <s> events <e> drops <d>` each minute, and `soak idle`. */
@@ -56,7 +57,12 @@ object ChatSoakDemo {
       made += 1
     }
     ui.backgroundColor := Theme.background()
-    val conversations = Vector.fill(2)(Var(Vector.empty[ChatEntry]))
+    val history = arg("history", 0.0).toInt
+    val conversations = Vector.fill(2)(Var((0 until history).toVector.map[ChatEntry] { i =>
+      val id = "was-" + i.toString
+      if (i % 2 == 0) ChatEntry.message(id, you, self = true, "And the Android side?", Some(Clock.real()))
+      else ChatEntry.message(id, agent, self = false, words, Some(Clock.real()))
+    }))
     var current = 0
     var view: Option[ChatView] = None
     var replies = 0

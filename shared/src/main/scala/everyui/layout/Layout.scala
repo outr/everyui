@@ -18,6 +18,10 @@ trait Layout {
 }
 
 object Layout {
+  /** `v` set to `d` where it is not that already: a place written by a layout that did not move hears nothing, and no
+    * number is boxed for it. */
+  def place(v: reactify.Var[Double], d: Double): Unit = if (v.get != d) v @= d
+
   /** Whether a child takes any room: one with neither width nor height, or hidden and collapsing (`collapses`), is
     * left out of the spacing, so something a screen has nothing to say about leaves no gap where it would have been. */
   def shows(child: Component): Boolean = !child.roomless && (child.size.width() > 0.0 || child.size.height() > 0.0)
@@ -28,10 +32,14 @@ object Layout {
     * where no child has a `flex`, or where the container is sized to its children (it has no room of its own to share,
     * and its size would follow the very child it sized); false then, and the layout is as it always was. */
   def share(container: Container, children: Vector[Component], spacing: Double, across: Boolean): Boolean = {
+    // (in loops: closures over the sums made objects at every layout, a column's at every token of an answer)
     var flexes = 0.0
-    children.foreach { c =>
+    var i = 0
+    while (i < children.size) {
+      val c = children(i)
       val f = c.flexShare
       if (f > 0.0 && !c.roomless) flexes = flexes + f
+      i += 1
     }
     if (flexes <= 0.0 || !owns(container, across)) false
     else {

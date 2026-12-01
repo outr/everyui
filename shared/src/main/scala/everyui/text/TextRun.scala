@@ -36,20 +36,35 @@ object TextRun {
   /** `runs` with each run drawn just as the one before it (in every way but its words, and neither a picture) joined
     * to it: one span or node for a stretch of one style, where code's tokens of one colour came one after another. */
   def merged(runs: List[TextRun]): List[TextRun] = {
-    var out: List[TextRun] = Nil
-    var last: Option[TextRun] = None
-    var joined = false
-    runs.foreach { r =>
-      if (last.exists(l => r.image.isEmpty && l.image.isEmpty && r.copy(text = l.text) == l)) {
-        last = last.map(l => l.copy(text = l.text + r.text))
-        joined = true
-      }
-      else {
-        last.foreach(l => out = l :: out)
-        last = Some(r)
-      }
+    // (nothing made where no two are drawn alike, as a line's runs most often are not: each line of every token of an
+    // answer streaming in passes through here)
+    var rest = runs
+    var any = false
+    while (!any && rest.nonEmpty && rest.tail.nonEmpty) {
+      any = alike(rest.head, rest.tail.head)
+      rest = rest.tail
     }
-    last.foreach(l => out = l :: out)
-    if (joined) out.reverse else runs
+    if (!any) runs
+    else {
+      var out: List[TextRun] = Nil
+      var last = runs.head
+      rest = runs.tail
+      while (rest.nonEmpty) {
+        val r = rest.head
+        if (alike(last, r)) last = last.copy(text = last.text + r.text)
+        else {
+          out = last :: out
+          last = r
+        }
+        rest = rest.tail
+      }
+      (last :: out).reverse
+    }
   }
+
+  // whether `b` is drawn just as `a` in every way but its words, and neither is a picture
+  private[everyui] def alike(a: TextRun, b: TextRun): Boolean = a.image.isEmpty && b.image.isEmpty &&
+    a.family == b.family && a.weight == b.weight && a.italic == b.italic && a.size == b.size && a.color == b.color &&
+    a.background == b.background && a.strike == b.strike && a.href == b.href && a.underline == b.underline &&
+    a.letterSpacing == b.letterSpacing && a.title == b.title && a.mark == b.mark && a.markLine == b.markLine
 }

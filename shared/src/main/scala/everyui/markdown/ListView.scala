@@ -29,11 +29,16 @@ class ListView(list: MdBlock.BulletList, ctx: MarkdownContext, width: => Double,
   children ++= list.items.indices.map(i => item(list.items(i), i))
 
   /** How wide it would be drawn on its own (see `MarkdownView.natural`): its items' widest, past the indent. */
-  val natural: Val[Option[Double]] = own(Val {
-    // (read so that it follows the items added)
-    children()
-    MarkdownBlocks.widest(bodies.flatMap(_.children()).map(MarkdownBlocks.natural)).map(_ + style.indent)
-  })
+  val natural: Val[Option[Double]] =
+    // (none heard where the view does not measure, as none says how wide it is)
+    if (!ctx.measures) own(Var[Option[Double]](None))
+    else {
+      val widths = new NaturalWidth(this, () => bodies, style.indent)
+      widths.follow()
+      // (and again as items are added)
+      children.attach(_ => widths.follow())
+      widths.width
+    }
 
   /** Whether it took `next` in place: numbered, spaced and reading as it was, each of its items a task as it was (or
     * not one), and no fewer items. Each item's blocks are followed in place and new items added. */

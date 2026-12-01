@@ -2689,6 +2689,78 @@ character at a time and in tokens, parses and draws as the whole does (an open f
 on, a table's row in parts, a link and emphasis split across lines, an autolink, a quote, right-to-left words), and
 QtWordsSpec the words reaching the layer on both editions.
 
+### Then: an entry, a token, a block (2026-11-30, later)
+
+Measured as before (the soak on Native under `GC.none`, tokens of 6 against 60 and no reply; with `history=296` for a
+long conversation, kept whole), and with a probe of Native specs under `GC.none` (the heap's growth around each step:
+a token into a chat's reply, a token into a message's words alone, the parse alone, an entry added beside 10 and 300,
+a token that makes a new paragraph, each component made), and gdb's samples of a demo doing one of these for ever.
+
+Where it went:
+- **an entry added** cost the whole transcript again: `VirtualList.reindex` threw away the estimates of every row not
+  drawn and `Transcript.estimate` cut every line of each into a substring to guess it again, made the keys' map anew,
+  worked out every top; `Transcript.reshow` grouped every entry by day again, made its ids, a set of them and the days
+  on them, and the turn header asked every row whether it starts a turn (Native 417 KB beside 10 entries, 1,081 beside
+  300; the soak's reply 2.1 MB on a new conversation, 3.5 on one of 296);
+- **a token** parsed a paragraph's only line whole (`lineGrew` took only a paragraph's later lines, and most chat
+  paragraphs are one line); Scala Native's `String.startsWith` at a place, `indexOf`, `endsWith` and `isWhitespace`
+  made objects at each call (`startsWith` at every `h` and `w`), a zone of its own (`Zone.acquire`) cost 0.7 KB of the
+  heap a call to the layer, its unsigned sizes boxed, and `Array.at` a pointer twice a measure; every line's runs were
+  made again (`MarkdownRuns.parts`), `TextRun.merged` copied each run to compare it with the one before, every line's
+  binding was evaluated again, and the probes and lines were handed runs equal to theirs but made anew, compared field
+  by field (`String.equals` making a pointer on Native); `MarkdownRuns.links`, the layouts' closures and boxed places,
+  `LayoutPass.flush`'s tuples, `measureUnder`'s arrays and `TextProbes.check`'s widths each made their bit;
+- **a line break** in a paragraph made every line's `RichText` again and forgot every width read (a 40-line paragraph
+  123 KB a token, its newlines 1.4 MB);
+- **a block** added: `MarkdownView.natural` read every block's width in one value, and reactify kept a set of all it
+  read, as many as the blocks, made again at every token; each change of a container's children filtered and mapped
+  what came and went.
+
+What it does now:
+- `VirtualList.reindex` takes a few items changed after those the lists lead with in place (`leading`, `inPlace`): the
+  keys, heights, estimates and tops of the rows before kept, the arrays grown half as long again as they fill;
+  `Transcript.reshow` takes entries added at the end with ids of their own onto what it shows (the days from the last
+  one's on, the separators bridged from there), and the turns' starts are kept for the rows that lead as they did;
+  `Transcript.estimate` reads each line where it lies;
+- `MarkdownStream` grows a paragraph's first line in place too, keeps a paragraph as its lines before the last and its
+  last (`head`; `InlineMark` holds both, never joined) so a token copies nothing before its line; `BlockParser` takes a
+  one-line paragraph as it is; `Inlines.at`, `find` and `findLast` read a character at a time, and `space` and
+  `punctuation` tell ASCII at once;
+- `ParagraphRuns` keeps a paragraph's lines up to its last line break at the top (each the very line it was where it is
+  the same) and makes only those after; the look runs read (`RunsLook.now`: the code wash, link and mention colours
+  written out once, the app's emoji) is one value; `ParagraphView` keeps its lines where they are the kind they were,
+  hands each its runs only where they changed (`restyle`), and keeps the widths read as lines are added;
+  `TextRun.merged` compares fields (`alike`); `MarkdownBlocks.follow` makes the children only once one is not the one
+  there was and matches with no tuples;
+- `NaturalWidth` keeps a view's, a list's and a quote's widest by hearing each block's own width (`naturalOf`,
+  `naturalNow`), so a token reads none but its block;
+- Qt: a call's words go into one buffer of C's kept for the program (`Abi.enter`, `put`, `leave`; up to 64 KB, longer
+  words apart), passed where they are (`Raw`), and a measure is written into two places made once;
+- `VerticalLayout`, `Layout.share` and `LayoutPass.flush` run in loops and write a place only where it moved
+  (`Layout.place`); `ContainerFeature.missing` and a change of children make nothing where all or none come or go, and
+  `measureUnder` keeps its small arrays; `TextProbes` writes a probe's runs only where they are other runs, and
+  `check` makes the widths only where one changed.
+
+After, on Native: a token of the soak's reply 12.1 KB (20 at 98f81d57, 149 at efaa98aa by the same reckoning), so at
+fifty a second 0.6 MB a second where it was 7.5; the soak streaming at 1,258 KB a second (1,577; 4,363), 539 of it the
+socket's; a reply 1.6 MB on a new conversation and on one of 296 alike (2.1 and 3.5). The probe: a token of a chat's
+reply 10.4 KB (the median; 20.3 before), of a 40-line paragraph 15.7 (123), the parse of a reply's token 1.2 (4.2);
+an entry added 336 KB beside 10 and 340 beside 300 (417 and 1,081); a token that makes a new paragraph 101 KB (128); a
+message's words made 105 KB (134), a view of one paragraph 60 (74). On the JVM a token is 19 KB of the FX thread
+(22.5), the containers placed and the sizes measured for 100 tokens 149 and 341 (159 and 611), an entry added 234 KB
+beside 10 and 236 beside 300 (266 and 494), a new paragraph 66 KB.
+
+Left, and why: a token at the end of a long multi-line paragraph still costs a list cell for each piece before it (7.5
+KB at the 40th line on Native), since `MdBlock.Paragraph` holds a `List`, which apps match on and which cannot share
+the part before a changed end; what is left of a token (about 10 KB) is spread thin, reactify's bookkeeping for the
+ten or so values evaluated (a set of what each read and the objects of its propagation), `RenderNode.getSize`'s tuple,
+the Qt host's timers; a new paragraph is its components (the view, its line, its probes' container and probe) and the
+change of children each is put in with.
+
+StreamCostSpec holds the entry (beside 300 within 15% of beside 10), the new paragraph (under 100 KB of the FX thread,
+the 20th to 24th no dearer than the 5th to 9th) and tighter budgets for the token (under 30 KB) and the parse (4.5 KB
+early, an eighth of the whole at the end).
+
 ## IMMEDIATE NEXT STEP
 
 **-2. NaboTV, a screen at a time** (app in the NaboTV repo, `app/everyui`). The sign-in screens run on the desktop

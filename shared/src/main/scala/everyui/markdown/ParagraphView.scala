@@ -23,10 +23,12 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
                     weight: Int = 400, markable: Boolean = true) extends Container with Markable {
   /** What it shows. */
   val inlines: Var[List[MdInline]] = own(Var(content))
-  // its lines as runs, worked out once for each change of its words, the theme or the mentions, for everything that
-  // reads them (its lines, their measures, its links)
-  private val parts: Val[List[MdPart]] = own(Val(MarkdownRuns.parts(inlines(), points, weight, ctx.breaks,
-    ctx.mentions(), ctx.pressesMentions())))
+  // its lines as runs, worked out once for each change of its words, the look of its runs or the mentions, for
+  // everything that reads them (its lines, their measures, its links): as its words stream in, only the lines after
+  // the last line break they had (`ParagraphRuns`)
+  private val lineRuns = new ParagraphRuns(points, weight, ctx.breaks)
+  private val parts: Val[Vector[MdPart]] = own(Val(lineRuns(inlines(), RunsLook.now(), ctx.mentions(),
+    ctx.pressesMentions())))
   // its links, and the mentions a press on answers (`MarkdownContext.pressesMentions`), each once
   private val links: Val[List[(String, String)]] = own(Val(MarkdownRuns.links(inlines()) ++
     (if (!ctx.pressesMentions()) Nil
@@ -34,7 +36,7 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
         .filter(r => everyui.component.RichText.acts(r.href)).map(r => (r.text, r.href))
         .foldLeft(List.empty[(String, String)])((out, l) => if (out.exists(_._2 == l._2)) out else out :+ l))))
   // its lines' shape as last made: the picture each holds, none for words
-  private var shape: List[Option[String]] = Nil
+  private var shape: Vector[Option[String]] = Vector.empty
   // where the view measures (`MarkdownContext.measures`): each line again on one line, out of sight, its width kept and
   // what measured it let go
   private lazy val probes: TextProbes = new TextProbes(this)
@@ -46,10 +48,10 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
     * there, and all of it again once they were. As its words change it is as wide as they were until they are read
     * again, or none where they are other lines. */
   val natural: Val[Option[Double]] = own(Val(
-    if (!ctx.measures || pictures()) None else probes.widths().map(_.foldLeft(0.0)((w, l) => math.max(w, l)))))
+    if (!ctx.measures || pictures()) None else probes.widths().map(ParagraphView.widest)))
   // the runs of each line of words, measured where the view measures
   private val measured: Val[Vector[List[TextRun]]] = own(Val(if (!ctx.measures) Vector.empty
-    else parts().toVector.filter(_.image.isEmpty).map(_.runs)))
+    else if (parts().exists(_.image.nonEmpty)) parts().filter(_.image.isEmpty).map(_.runs) else parts().map(_.runs)))
   private var lineCount = -1
   // the lines last measured
   private var lastLines: Vector[List[TextRun]] = Vector.empty
@@ -61,7 +63,7 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
   focusable := links().nonEmpty
   radius @= 4.0
   backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.controlLit()) else Color.Clear)
-  inlines.attach(_ => build())
+  parts.attach(_ => build())
   build()
   if (ctx.measures) {
     measured.attach(measure)
@@ -110,42 +112,51 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
     }
   }
 
-  /** Its lines made again where they are no longer the same lines and pictures; otherwise their words follow
-    * `inlines` where they stand. */
+  /** Its lines kept where they are the same kind as they were (words where there were words, the same picture), their
+    * words following `inlines` where they stand; the rest made, and those past the end taken apart: a line coming
+    * into an answer as it streams makes that line alone. */
   private def build(): Unit = {
     val made = parts()
-    // (compared line by line, nothing made for the lines as they stream in)
-    var was = shape
-    var next = made
-    while (was.nonEmpty && next.nonEmpty && was.head == next.head.image.map(_.src)) {
-      was = was.tail
-      next = next.tail
-    }
-    if (was.nonEmpty || next.nonEmpty) {
+    var keep = 0
+    while (keep < shape.size && keep < made.size && (made(keep).image match {
+      case Some(p) => shape(keep).contains(p.src)
+      case None => shape(keep).isEmpty
+    })) keep += 1
+    if (keep < shape.size || keep < made.size) {
       shape = made.map(_.image.map(_.src))
       pictures @= made.exists(_.image.nonEmpty)
       val old = children().filterNot(c => ctx.measures && probes.held.exists(_ eq c))
-      val lines = made.indices.toVector.map(i => made(i).image match {
+      val lines = old.take(keep) ++ (keep until made.size).map(i => made(i).image match {
         case Some(image) => new MarkdownImage(image, ctx, size.width())
         case None => line(i)
       })
       children @= (if (ctx.measures) lines ++ probes.held else lines)
-      old.foreach(_.dispose())
+      old.drop(keep).foreach(_.dispose())
     }
+    restyle()
   }
 
   // each line's words measured on one line, as they would be drawn on their own: afresh where they are other lines; as
   // they stream in, in the probes measuring them already, only a line that changed measured again (`TextProbes.follow`)
   private def measure(lines: Vector[List[TextRun]]): Unit = {
-    val fresh = lines.size != lineCount
-    lineCount = lines.size
     val was = lastLines
+    // (lines added after those there were, as they were but the last, which may have grown, keep the widths read of
+    // those until the new are read, as a line that grows does: an answer streaming a line at a time has nothing
+    // forgotten)
+    var kept = 0
+    while (kept < was.size && kept < lines.size && lines(kept) == was(kept)) kept += 1
+    val fresh = lines.size != lineCount && !(lineCount > 0 && lines.size > lineCount && kept >= lineCount - 1)
+    lineCount = lines.size
     lastLines = lines
     // (nothing to read where each line is as it was, or read as at least as wide as matters and only grew)
     val cap = ctx.measuredTo()
     val read = probes.widths()
-    val settled = !fresh && was.size == lines.size && read.exists(_.size == lines.size) &&
-      lines.indices.forall(i => lines(i) == was(i) || (read.get(i) >= cap && ParagraphView.grew(was(i), lines(i))))
+    var settled = !fresh && was.size == lines.size && read.exists(_.size == lines.size)
+    var i = 0
+    while (settled && i < lines.size) {
+      settled = lines(i) == was(i) || (read.get(i) >= cap && ParagraphView.grew(was(i), lines(i)))
+      i += 1
+    }
     if (!settled) probes.follow(lines, shown => new RichText {
       whiteSpace @= WhiteSpace.NoWrap
       font.size @= points
@@ -156,17 +167,33 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
   }
 
   def markWords: Vector[String] = if (!markable) Vector.empty
-    else parts().toVector.map(Passages.words)
+    else parts().map(Passages.words)
 
   def mark(spans: Vector[Vector[MarkSpan]]): Unit = marks match {
     case Some(v) => if (v() != spans) v @= spans
     case None => if (spans.exists(_.nonEmpty)) {
-      marks = Some(own(Var(spans)))
-      // its lines bound again, to follow them
-      children().zipWithIndex.foreach {
-        case (r: RichText, i) => r.runs := runsOf(i)
+      val v = own(Var(spans))
+      marks = Some(v)
+      // its lines given them, and again as they change
+      v.attach(_ => restyle())
+      restyle()
+    }
+  }
+
+  // each line of words given its runs where they changed: a line that streamed on, the look of the runs, or the
+  // passages marked in it
+  private def restyle(): Unit = {
+    val lines = children()
+    var i = 0
+    while (i < shape.size && i < lines.size) {
+      lines(i) match {
+        case r: RichText if shape(i).isEmpty =>
+          val now = runsOf(i)
+          val was = r.runs.get
+          if (!(was eq now) && was != now) r.runs @= now
         case _ => ()
       }
+      i += 1
     }
   }
 
@@ -190,13 +217,24 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
     direction @= ctx.direction
     wrapAnywhere @= true
     follow = href => ctx.press(href, this)
-    runs := runsOf(i)
+    runs @= runsOf(i)
   }
 
   override def kind: String = "ParagraphView"
 }
 
 object ParagraphView {
+  /** The widest of `widths`, 0 for none (in a loop: a fold went through an iterator at every token). */
+  def widest(widths: Vector[Double]): Double = {
+    var w = 0.0
+    var i = 0
+    while (i < widths.size) {
+      w = math.max(w, widths(i))
+      i += 1
+    }
+    w
+  }
+
   /** Whether line `now` is line `was` with more words after it: every run as it was but the last, whose words it
     * starts with (the rest as it was), and any more after that. */
   def grew(was: List[TextRun], now: List[TextRun]): Boolean = {
@@ -207,6 +245,6 @@ object ParagraphView {
       b = b.tail
     }
     a.isEmpty || (a.tail.isEmpty && b.nonEmpty && (a.head == b.head ||
-      (b.head.text.startsWith(a.head.text) && a.head.copy(text = b.head.text) == b.head)))
+      (Inlines.at(b.head.text, a.head.text, 0) && TextRun.alike(a.head, b.head))))
   }
 }

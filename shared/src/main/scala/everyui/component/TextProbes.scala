@@ -74,7 +74,8 @@ private[everyui] class TextProbes(owner: Container) {
       val n = math.min(lines.size, probes.size)
       var i = 0
       while (i < n) {
-        probes(i).runs @= lines(i)
+        // (a line that is the one it measured, as a streaming answer's lines before its last are, written nothing)
+        if (!(probes(i).runs.get eq lines(i))) probes(i).runs @= lines(i)
         i += 1
       }
       if (probes.size > lines.size) {
@@ -110,10 +111,9 @@ private[everyui] class TextProbes(owner: Container) {
   // it already read once without them, still in this turn; kept till the next, it is heard again then (an Android
   // phone's chat had a message a letter wide, every letter on a line of its own, from a probe read before its words
   // were in it and let go at once)
-  private def check(): Unit = if (!placing && probes.nonEmpty &&
-    probes.forall(p => p.measured.known() && p.node.textMeasurable(noted))) {
-    val read = probes.map(_.size.width())
-    if (!widths().contains(read)) widths @= Some(read)
+  private def check(): Unit = if (!placing && probes.nonEmpty && TextProbes.allRead(probes, noted)) {
+    // (the widths made again only where one changed: each probe read heard here, at every token of an answer)
+    if (!widths().exists(w => TextProbes.same(w, probes))) widths @= Some(probes.map(_.size.width()))
     if (changing) rest()
     else if (!leaving.exists(b => box.exists(_ eq b))) {
       val those = box
@@ -157,6 +157,20 @@ private[everyui] class TextProbes(owner: Container) {
 }
 
 object TextProbes {
+  // whether every one of `probes` has been read, in its faces
+  private def allRead(probes: Vector[RichText], noted: () => Unit): Boolean = {
+    var i = 0
+    while (i < probes.size && probes(i).measured.known() && probes(i).node.textMeasurable(noted)) i += 1
+    i == probes.size
+  }
+
+  // whether `widths` are what `probes` read
+  private def same(widths: Vector[Double], probes: Vector[RichText]): Boolean = widths.size == probes.size && {
+    var i = 0
+    while (i < probes.size && widths(i) == probes(i).size.width()) i += 1
+    i == probes.size
+  }
+
   /** How long, in seconds, words that keep changing must rest before their probes are let go (`TextProbes.follow`). */
   val rest: Double = 1.0
 }

@@ -52,12 +52,24 @@ class ContainerFeature(val component: Component) extends Plain[Vector[Component]
     // what came from another container, and which: once placed here, it is taken out of that one's list, as a node the
     // DOM appends elsewhere leaves where it was (left listed there, it was "there" to whatever asked, and nothing put it
     // back when its tab came up again)
-    val movers = added.filter(c => c.parent().exists(p => !(p eq component)))
+    // (none looked for where every one added is in no container, as what is made is: the lists of a change made for
+    // each component put together cost more than it did)
+    val movers = if (ContainerFeature.homeless(added)) Vector.empty[Component]
+      else added.filter(c => c.parent().exists(p => !(p eq component)))
     val leftBy = movers.map(_.parent().get)
     // how wide what each comes from was: the container it was last taken out of (a kept view put back), or the one it
     // moves from; -1 where it has been in none
-    val from = added.map(c => if (c.leftWidth >= 0.0) c.leftWidth
-      else c.parent().filter(p => !(p eq component)).map(ContainerFeature.widthOf).getOrElse(-1.0))
+    val from = new Array[Double](added.length)
+    var k = 0
+    while (k < added.length) {
+      val c = added(k)
+      from(k) = if (c.leftWidth >= 0.0) c.leftWidth
+        else c.parent.get match {
+          case Some(p) if !(p eq component) => ContainerFeature.widthOf(p)
+          case _ => -1.0
+        }
+      k += 1
+    }
     shifted = Nil
     LayoutPass.batch {
       removed.foreach { c =>
@@ -344,11 +356,38 @@ object ContainerFeature {
   def same[T](a: T, b: T): Boolean = (a.asInstanceOf[AnyRef] eq b.asInstanceOf[AnyRef]) || a == b
 
   /** What of `from` is not in `in`, by identity: `in` marked, then `from` read. */
-  def missing(from: Vector[Component], in: Vector[Component]): Vector[Component] = {
-    in.foreach(_.listMark = true)
-    val out = from.filterNot(_.listMark)
-    in.foreach(_.listMark = false)
-    out
+  def missing(from: Vector[Component], in: Vector[Component]): Vector[Component] =
+    // (nothing made where all or none of it is: a container's first children, or ones put in at the end)
+    if (from.isEmpty || in.isEmpty) from
+    else {
+      mark(in, true)
+      var gone = 0
+      var i = 0
+      while (i < from.length) {
+        if (!from(i).listMark) gone += 1
+        i += 1
+      }
+      val out = if (gone == 0) Vector.empty[Component]
+        else if (gone == from.length) from
+        else from.filterNot(_.listMark)
+      mark(in, false)
+      out
+    }
+
+  // each of `in` marked, or not
+  private def mark(in: Vector[Component], on: Boolean): Unit = {
+    var i = 0
+    while (i < in.length) {
+      in(i).listMark = on
+      i += 1
+    }
+  }
+
+  // whether each of `added` is in no container
+  private def homeless(added: Vector[Component]): Boolean = {
+    var i = 0
+    while (i < added.length && added(i).parent.get.isEmpty) i += 1
+    i == added.length
   }
 
   /** Whether `list` begins with every one of `start`, in its order. */
@@ -366,7 +405,7 @@ object ContainerFeature {
     * been laid out (`settleReturns`): back in as wide a room, its sizes are as they were, and only what was read out of
     * the page since is read again (`readAgain`); in a room of another width it is measured whole, since words with no
     * width of their own wrap at their box. */
-  private[feature] def measureAdded(added: Vector[Component], from: Vector[Double]): Unit = {
+  private[feature] def measureAdded(added: Vector[Component], from: Array[Double]): Unit = {
     var fresh: List[Component] = Nil
     var i = added.length - 1
     while (i >= 0) {
@@ -434,18 +473,25 @@ object ContainerFeature {
     * walk joined to each one's children, which on a Roku is a copy of the list for every component (a title's page put
     * together a rail at a time walked each rail's cards again for every level it was put in). */
   def measureUnder(roots: List[Component]): Unit = {
-    var stack = new Array[Component](64)
+    // (the arrays of the last walk taken again, where one is not under way: a walk at every token of an answer
+    // streaming in made two)
+    var stack = if (spareStack != null) spareStack else new Array[Component](64)
+    var order = if (spareOrder != null) spareOrder else new Array[Component](64)
+    spareStack = null
+    spareOrder = null
     var depth = 0
-    roots.reverse.foreach { r =>
+    var rest = roots.reverse
+    while (rest.nonEmpty) {
       if (depth == stack.length) stack = grown(stack, depth)
-      stack(depth) = r
+      stack(depth) = rest.head
       depth += 1
+      rest = rest.tail
     }
-    var order = new Array[Component](64)
     var count = 0
     while (depth > 0) {
       depth -= 1
       val c = stack(depth)
+      stack(depth) = null
       c.readAwayBelow = false
       if (count == order.length) order = grown(order, count)
       order(count) = c
@@ -459,11 +505,21 @@ object ContainerFeature {
         i -= 1
       }
     }
+    var made = count
     while (count > 0) {
       count -= 1
       order(count).measured.refresh()
     }
+    // (let go of what it walked, and kept for the next where they are small: a first page's thousands are not held)
+    while (made > 0) {
+      made -= 1
+      order(made) = null
+    }
+    if (stack.length <= 256) spareStack = stack
+    if (order.length <= 256) spareOrder = order
   }
+  private var spareStack: Array[Component] = null
+  private var spareOrder: Array[Component] = null
 
   /** `items`, `count` of them kept, in an array twice as long. */
   private def grown(items: Array[Component], count: Int): Array[Component] = {

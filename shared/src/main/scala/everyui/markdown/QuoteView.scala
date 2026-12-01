@@ -44,7 +44,14 @@ class QuoteView(blocks: List[MdBlock], ctx: MarkdownContext, width: => Double, d
   /** How wide it would be drawn on its own (see `MarkdownView.natural`): its blocks' widest, past the bar and the room
     * kept for its actions. */
   val natural: Val[Option[Double]] =
-    own(Val(MarkdownBlocks.widest(body.children().map(MarkdownBlocks.natural)).map(_ + gap + room)))
+    // (none heard where the view does not measure, as none says how wide it is)
+    if (!ctx.measures) own(Var[Option[Double]](None))
+    else {
+      val quoted = Vector(body)
+      val widths = new NaturalWidth(this, () => quoted, gap + room)
+      widths.follow()
+      widths.width
+    }
 
   /** Its actions' buttons, in order (Copy quote by default). */
   def actionButtons: Vector[BlockActionButton] = bar.map(_.buttons).getOrElse(Vector.empty)

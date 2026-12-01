@@ -95,8 +95,14 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
   /** How wide it would be drawn on its own, where it `measures`: its widest line (a list's and a quote's past their
     * indent), or none where a block takes all the width it is given (code, a table, a rule, a picture), as every block
     * does where it does not measure. */
-  val natural: Val[Option[Double]] = own(Val(
-    if (!measures) None else MarkdownBlocks.widest(children().map(MarkdownBlocks.natural))))
+  val natural: Val[Option[Double]] =
+    if (!measures) own(Var[Option[Double]](None))
+    else {
+      val self = Vector(this)
+      val widths = new NaturalWidth(this, () => self, 0.0)
+      widths.follow()
+      widths.width
+    }
 
   /** The blocks it shows, as parsed. */
   def blocks: Vector[MdBlock] = stream.blocks
