@@ -413,9 +413,9 @@ lazy val roku = (project in file("roku"))
 // example server used it too), so the backend is part of the system rather than
 // a dev-only prop — where API endpoints, WebSocket hot-reload or OpenAPI go
 // when the framework needs them. Consumed from ~/.ivy2/local.
-lazy val spiceVersion = "1.10.19"
+lazy val spiceVersion = "1.10.20"
 // rapid, which spice is built on, for the network module's Scala.js build and Qt's, which name it themselves
-lazy val rapidVersion = "2.9.13"
+lazy val rapidVersion = "2.10.0"
 // the OkHttp spice-client-okhttp is built on, for the network's tests of it
 lazy val okhttpVersion = "5.5.1"
 

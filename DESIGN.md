@@ -2204,9 +2204,13 @@ second from every idle socket. fabric 1.30.7 and spice 1.10.19 fix those: an eve
 at rest with its socket 421 KB a second where it was 540. Debug logging's summary counted the threads by reading
 every thread's stat and status from /proc, 750 KB on the JVM every five seconds; it counts /proc/self/task's entries
 now, and a report of perf, memory and summary costs 115 KB (QtIdleAllocSpec, with a window at rest allocating
-nothing). What is left of an event is rapid's: a started task costs about 1.2 KB a fiber and 0.5 KB a `map` on Scala
-Native (its traces and locks), and streaming, 3.2 MB a second, is the transcript re-parsing and re-laying the reply
-at each token.
+nothing). Streaming, 3.2 MB a second, is the transcript re-parsing and re-laying the reply at each token. rapid
+2.10.0 (spice 1.10.20 built on it) makes a task's trace a constant and a fiber one object with no lock: on Scala Native a
+`map` made and run went from 360 bytes to 84, a started and awaited fiber from 4.0 KB to 0.9 (most of what is left
+Scala Native's ForkJoinPool waking a worker and a thread's park). But rapid was never most of an event: the soak's
+socket events cost 10.6 KB each before it and 10.1 KB after (541 to 514 KB a second at 49.6 events a second, 13.7 at
+rest either way), and on the JVM's edition JFR puts 38% of an event's allocation in fabric's parser, 46% in the JDK's
+socket and strings, 7% in EveryUI, 4% in spice and 4% in rapid.
 
 ## The Qt backend on the JVM: the same Scala, the layer over FFM (2026-11-29)
 
