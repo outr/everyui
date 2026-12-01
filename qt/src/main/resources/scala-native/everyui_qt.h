@@ -123,6 +123,10 @@ EUI_SHARED QColor parseColor(const QString &s);
 EUI_SHARED void onMain(std::function<void()> f);
 // `f` as the loop ends, before the application is let go (a module's Qt objects that must go before it)
 EUI_SHARED void onQuit(std::function<void()> f);
+// `f` as what lies under a box may have changed colour: a box's background or gradient set, or a box put in another
+// (the web guests take the colour they sit on, everyui_qt_web.cpp). Called on the thread that draws, many times a
+// frame at most: `f` defers its work
+EUI_SHARED void onBackdrop(std::function<void()> f);
 
 // the players (everyui-qt-media's everyui_qt_media.cpp, over Qt Multimedia), where the build has them: installed by
 // eui_media_install before any is made. Without them `media` is null, and a player is a box.

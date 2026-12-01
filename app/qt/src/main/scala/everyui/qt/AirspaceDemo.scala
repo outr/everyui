@@ -1,0 +1,92 @@
+package everyui.qt
+
+import everyui.component.{Button, Component, Container, Dialog, Embed, EmbedSite}
+import everyui.menu.{Menu, MenuItem}
+import everyui.render.Platform
+import everyui.ui
+
+/** `--demo=airspace` (the Qt example only): a web guest under EveryUI's overlays, for the check of what is drawn over
+  * an embed and what a click there reaches (QtAirspaceSpec). A rounded panel that clips holds an embed whose page is
+  * magenta on its left and clear on its right (its embed's own colour showing through); the buttons along the top put
+  * up a dialog, a menu, a toast and a tip over the magenta, close them, and show the embed (hidden at first, so the
+  * window is there before the first web view is made). Logs `airspace up` once drawn, `airspace guest ready` once the
+  * guest's page has drawn, `airspace guest down <x> <y>` for a press the guest heard, `airspace chose <item>` for a
+  * menu's entry chosen, and `airspace shown <what> <left> <top> <width> <height>` for each overlay put up, its box in
+  * the window. */
+object AirspaceDemo {
+  /** The guest's site: its page among the example's resources. */
+  val site: EmbedSite = EmbedSite("airspace", "everyui-airspace")
+
+  /** Where each button's press lands, in the window: Dialog, Menu, Toast, Tip, Close, Show. */
+  val buttons: List[String] = List("Dialog", "Menu", "Toast", "Tip", "Close", "Show")
+  def press(name: String): (Double, Double) = (10.0 + 110.0 * buttons.indexOf(name).toDouble + 24.0, 24.0)
+  /** The embed's box in the window, and where the menu is put up. */
+  val embedBox: (Double, Double, Double, Double) = (20.0, 66.0, 860.0, 560.0)
+  val menuAt: (Double, Double) = (60.0, 120.0)
+
+  def run(): Unit = {
+    ui.backgroundColor @= everyui.Color.fromHex("#203040")
+    val panel = new Container
+    panel.position.left @= embedBox._1 - 10.0
+    panel.position.top @= embedBox._2 - 10.0
+    panel.size.width @= embedBox._3 + 20.0
+    panel.size.height @= embedBox._4 + 20.0
+    panel.backgroundColor @= everyui.Color.fromHex("#2a3440")
+    panel.radius @= 16.0
+    panel.clipsToBox @= Some(true)
+    val embed = new Embed("airspace", site)
+    embed.position.left @= 10.0
+    embed.position.top @= 10.0
+    embed.size.width @= embedBox._3
+    embed.size.height @= embedBox._4
+    embed.backgroundColor @= everyui.Color.fromHex("#336699")
+    embed.visible @= false
+    embed.hear { said =>
+      if (said == "ready") Platform.log("airspace guest ready")
+      else Platform.log("airspace guest " + said)
+    }
+    panel.children += embed
+    val tipTarget = new Container
+    tipTarget.position.left @= 100.0
+    tipTarget.position.top @= 400.0
+    tipTarget.size.width @= 40.0
+    tipTarget.size.height @= 40.0
+    tipTarget.tooltip @= "A tip over the embed"
+    tipTarget.tipViewOf(() => everyui.component.TextView("A tip over the embed", 14.0))
+
+    def shown(what: String, c: Component): Unit = Platform.after(0.6, () =>
+      Platform.log("airspace shown " + what + " " + List(c.absoluteLeft, c.absoluteTop, c.size.width(), c.size.height())
+        .map(_.toInt.toString).mkString(" ")))
+    def act(name: String): Unit = name match {
+      case "Dialog" =>
+        val d = new Dialog("Over the embed")
+        val ok = new Button("OK", () => d.close())
+        d.buttons.children += ok
+        d.show(ok)
+        shown("dialog", d)
+      case "Menu" =>
+        val choose = (label: String) => MenuItem(label, () => Platform.log("airspace chose " + label))
+        shown("menu", Menu.at(menuAt._1, menuAt._2, List(choose("First"), choose("Second"), choose("Third"))))
+      case "Toast" =>
+        everyui.kit.Toast.show("A toast over the embed", seconds = 600.0, top = false)
+        shown("toast", ui.children().last)
+      case "Tip" =>
+        everyui.tooltip.Tooltip.open(tipTarget)
+        Platform.after(0.3, () => everyui.tooltip.Tooltip.plate.foreach(p => shown("tip", p)))
+      case "Close" =>
+        everyui.tooltip.Tooltip.hide()
+        everyui.kit.Toast.hide()
+        everyui.component.Modal.top.foreach(t => everyui.component.Modal.remove(t))
+      case "Show" => embed.visible @= true
+      case _ =>
+    }
+    val row = buttons.map { name =>
+      val b = new Button(name, () => act(name))
+      b.position.left @= 10.0 + 110.0 * buttons.indexOf(name).toDouble
+      b.position.top @= 8.0
+      b
+    }
+    ui.children ++= panel :: tipTarget :: row
+    Platform.after(0.5, () => Platform.log("airspace up"))
+  }
+}

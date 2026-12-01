@@ -214,5 +214,15 @@ object Abi {
   def eui_test_point(x: Double, y: Double): Int = Lib.eui_test_point(x, y)
   def eui_test_mouse(kind: Int, x: Double, y: Double, modifiers: Int): Int = Lib.eui_test_mouse(kind, x, y, modifiers)
   def eui_test_wheel(x: Double, y: Double, dx: Double, dy: Double): Int = Lib.eui_test_wheel(x, y, dx, dy)
+  def eui_test_window_mouse(kind: Int, x: Double, y: Double): Int = Lib.eui_test_window_mouse(kind, x, y)
+  def eui_test_window_wheel(x: Double, y: Double, dy: Double): Int = Lib.eui_test_window_wheel(x, y, dy)
+  def eui_test_window_type(text: String): Int = Frame(f => Lib.eui_test_window_type(f.str(text)))
+  /** The window's native id while shown (0 where not), and in `lost(0)` how many times its native surface was let go. */
+  def eui_test_window(lost: Array[Int]): Long = Frame { f =>
+    val l = f.allocate(4L)
+    val id = Lib.eui_test_window(l)
+    lost(0) = l.get(JAVA_INT, 0L)
+    id
+  }
   def eui_test_pump(ms: Double): Unit = Lib.eui_test_pump(ms)
 }

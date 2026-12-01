@@ -1,0 +1,105 @@
+package everyui.qt
+
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/** An app run as a program of its own on an X display of the spec's own (Xvfb, which no person sees and whose input is
+  * the app's own hooks alone), through Qt's X11 platform: what the screen shows of a window holding an embed is
+  * composed by Qt from the window's pixels and the web views' own pictures, which only a real platform does (the
+  * specs' offscreen one keeps the window's pixels alone). No bus of the desktop's (an address that leads nowhere), its
+  * settings, data and cache in `dir`. Driven by its `--walk=` (QtWalk), it ends as the walk quits. */
+object QtOnDisplay {
+  /** What the app said, a line each, and its exit code (-1 where it ran past `seconds` and was stopped). */
+  case class Ran(code: Int, lines: List[String]) {
+    /** The lines from the first with `from` in it on (all where none has). */
+    def after(from: String): List[String] = lines.dropWhile(l => !l.contains(from))
+    /** The lines before the first with `to` in it. */
+    def before(to: String): List[String] = lines.takeWhile(l => !l.contains(to))
+  }
+
+  /** `command` with `args` on a display of its own at `scale` (QT_SCALE_FACTOR), its walk `walk` (none for "", as a
+    * person's launch has none), in `dir`, its runtime directory (where the app's lock elects its primary) one of its own. */
+  def run(command: Seq[String], args: Seq[String], walk: String, scale: String, dir: File, seconds: Int = 180): Ran = {
+    dir.mkdirs()
+    val (display, server) = xvfb()
+    try {
+      val log = new File(dir, "app.log")
+      val pb = new ProcessBuilder((command ++ args ++ (if (walk.isEmpty) Nil else List("--walk=" + walk)))*)
+      // (short: the lock's socket is in it, and a socket's path is at most 108 bytes; a lock and a socket, nothing more)
+      val runtime = java.nio.file.Files.createTempDirectory("eui-rt").toFile
+      java.nio.file.Files.setPosixFilePermissions(runtime.toPath, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
+      val env = pb.environment()
+      env.remove("WAYLAND_DISPLAY")
+      env.put("DISPLAY", display)
+      env.put("QT_QPA_PLATFORM", "xcb")
+      env.put("QT_SCALE_FACTOR", scale)
+      env.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/everyui-qt-display-spec-bus")
+      List("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME").foreach(v => env.put(v, dir.getAbsolutePath))
+      env.put("XDG_RUNTIME_DIR", runtime.getAbsolutePath)
+      pb.redirectErrorStream(true)
+      pb.redirectOutput(log)
+      val app = pb.start()
+      // waited for until it has ended (`isAlive`), a short wait at a time: Scala Native's timed `waitFor` reaps whichever
+      // child ended and can come back before this one has, and a run read its log, and took its display away, half way
+      // through its walk
+      val until = System.nanoTime() + seconds * 1000000000L
+      while (app.isAlive && System.nanoTime() < until) app.waitFor(100L, TimeUnit.MILLISECONDS)
+      val code = if (!app.isAlive) app.exitValue() else {
+        app.destroyForcibly()
+        while (app.isAlive) app.waitFor(100L, TimeUnit.MILLISECONDS)
+        -1
+      }
+      val lines = new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").linesIterator.toList
+      removeAll(runtime)
+      Ran(code, lines)
+    } finally {
+      server.destroy()
+      if (!server.waitFor(10L, TimeUnit.SECONDS)) server.destroyForcibly()
+    }
+  }
+
+  /** The processes running now whose command line holds `mark`: an app's, and any window it opened, which a launch
+    * passes its arguments on to. */
+  def holding(mark: String): List[Long] = Option(new File("/proc").listFiles()).toList.flatten
+    .filter(_.getName.forall(_.isDigit)).filter { p =>
+      try new String(java.nio.file.Files.readAllBytes(new File(p, "cmdline").toPath), "UTF-8").contains(mark)
+      catch { case _: Throwable => false }
+    }.map(_.getName.toLong)
+
+  private def removeAll(f: File): Unit = {
+    Option(f.listFiles()).toList.flatten.foreach(removeAll)
+    f.delete()
+  }
+
+  /** Processes stopped (a check's leftovers). */
+  def stop(pids: List[Long]): Unit = if (pids.nonEmpty)
+    new ProcessBuilder(("kill" :: "-9" :: pids.map(_.toString))*).start().waitFor(10L, TimeUnit.SECONDS)
+
+  /** The assets the example draws with: the build's own. */
+  def assets: String = Seq("assets", "../assets").map(new File(_)).find(_.isDirectory).getOrElse(new File("assets"))
+    .getAbsolutePath
+
+  /** The pixels of `png` (ARGB, a row after another), its width and height, decoded by the layer. */
+  def decode(png: File): (Array[Int], Int, Int) = {
+    val bytes = java.nio.file.Files.readAllBytes(png.toPath)
+    val size = new Array[Int](2)
+    val px = OnQtThread.run(Abi.eui_decode(bytes, size))
+    (px, size(0), size(1))
+  }
+
+  // an X server of the spec's own, on a display no other has: its name, and its process
+  private def xvfb(): (String, Process) = {
+    val tried = (140 until 240).iterator.filter(n => !new File("/tmp/.X11-unix/X" + n).exists && !new File("/tmp/.X" + n + "-lock").exists)
+    while (tried.hasNext) {
+      val n = tried.next()
+      val server = new ProcessBuilder("Xvfb", ":" + n, "-screen", "0", "2600x1700x24", "-nolisten", "tcp", "-noreset")
+        .redirectErrorStream(true).redirectOutput(new File("/dev/null")).start()
+      val socket = new File("/tmp/.X11-unix/X" + n)
+      val until = System.nanoTime() + 10000000000L
+      while (!socket.exists && server.isAlive && System.nanoTime() < until) Thread.sleep(20)
+      if (socket.exists && server.isAlive) return (":" + n, server)
+      server.destroyForcibly()
+    }
+    throw new IllegalStateException("no X display free for Xvfb")
+  }
+}

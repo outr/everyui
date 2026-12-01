@@ -23,6 +23,13 @@ import everyui.render.Platform
   *   tree          every component's place and size logged
   *   memory        the process's RSS and PSS logged (/proc/self/smaps_rollup), and its CPU time so far
   *   log:words     a line in the log, to find the place by
+  *   until:words   wait until the app has logged a line with `words` in it since the walk began (`:seconds` after,
+  *                 60 by default; past them the walk goes on, the wait logged as run out)
+  *   click:x:y     a press and release at the window's point handed to the window as the system hands a mouse's: Qt
+  *                 finds what is on top there, an overlay or an embed's web view (`point` goes to the layer alone)
+  *   wheelat:x:y:dy  a wheel's turn of `dy` pixels handed to the window at its point `x`, `y`, as `click` hands a press
+  *   typein:words  words typed, handed to the window, which gives them to what has the focus (an embed's web view too)
+  *   window        the window's native id and how many times its native surface has been let go, logged
   *   quit          the app ends
   * }}} */
 object QtWalk {
@@ -88,7 +95,11 @@ object QtWalk {
     c.childComponents.foreach(k => tree(k, indent + "  "))
   }
 
+  // what the app has logged since the walk began, for `until`
+  private val logged = scala.collection.mutable.ArrayBuffer.empty[String]
+
   def start(steps: String): Unit = {
+    Platform.heard = line => logged += line
     val list = steps.split(';').toList.map(_.trim).filter(_.nonEmpty)
     // the first once the window is drawn
     if (Host.firstPaint >= 0.0) next(list) else Host.onWindow(Ids.FirstPaint, (_, _, _) => Platform.after(0.5, () => next(list)))
@@ -138,6 +149,33 @@ object QtWalk {
           val saved = Abi.eui_test_screen(what)
           Platform.log("[walk] " + (if (saved == 0) "screen " + what else "screen failed: " + what))
         case "log" => Platform.log("[walk] " + what)
+        case "until" =>
+          val parts = what.split(':')
+          val seconds = if (parts.length > 1) parts.last.toDoubleOption.getOrElse(60.0) else 60.0
+          val words = if (parts.length > 1 && parts.last.toDoubleOption.nonEmpty) parts.init.mkString(":") else what
+          val from = Platform.ticks()
+          def look(): Unit =
+            if (logged.exists(_.contains(words))) {
+              Platform.log("[walk] " + step)
+              next(rest)
+            } else if (Platform.ticks() - from > seconds * 1000.0) {
+              Platform.log("[walk] until ran out: " + words)
+              next(rest)
+            } else Platform.after(0.05, () => look())
+          look()
+          return
+        case "click" =>
+          val at = what.split(':').map(_.toDouble)
+          Abi.eui_test_window_mouse(1, at(0), at(1))
+          Abi.eui_test_window_mouse(3, at(0), at(1))
+        case "wheelat" =>
+          val n = what.split(':').map(_.toDouble)
+          Abi.eui_test_window_wheel(n(0), n(1), n(2))
+        case "typein" => Abi.eui_test_window_type(what)
+        case "window" =>
+          val lost = new Array[Int](1)
+          val id = Abi.eui_test_window(lost)
+          Platform.log("[walk] window " + id.toString + " lost " + lost(0).toString)
         case "wheel" =>
           val n = what.split(':').map(_.toDouble)
           val (dy, times) = (n(0), n(1))

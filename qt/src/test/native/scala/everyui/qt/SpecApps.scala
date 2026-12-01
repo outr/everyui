@@ -1,0 +1,13 @@
+package everyui.qt
+
+/** The apps a spec runs as programs of their own, on a display of the spec's own (QtOnDisplay), on Scala Native: their
+  * linked binaries, which the build names (`Test / test / envVars`). */
+object SpecApps {
+  /** The example app (everyui.qt.QtApp). */
+  def example: Seq[String] = binary("EVERYUI_QT_EXAMPLE")
+
+  private def binary(name: String): Seq[String] = sys.env.get(name).filter(p => new java.io.File(p).isFile) match {
+    case Some(p) => Seq(p)
+    case None => throw new IllegalStateException(name + " names no linked binary: the build sets it (Test / test / envVars)")
+  }
+}

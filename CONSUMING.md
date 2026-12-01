@@ -7013,6 +7013,27 @@ made only as the embed is first shown, so an editor made for a tab not yet open 
 to it before then waits for it. Without WebEngine's runtime on the machine the app runs, its embeds empty, and says
 why on its log (a binary that linked WebEngine would not have started).
 
+**Overlays over embeds, and input in them (0.1.79).** On both editions:
+
+- Everything EveryUI puts over an embed is drawn over it: a dialog and the sheet that dims the screen under it, a menu,
+  a toast, a tip, a picker.
+- A click on an overlay is the overlay's. Once the overlay closes, the same place is the guest's again.
+- Before 0.1.79 a web guest's page was clear, and Qt WebEngine then put the view's picture over the whole window, so
+  every overlay was drawn under the guest wherever the guest painted.
+
+  Now the page is never clear. Its background is the colour the embed sits on: the colours of the embed's own box and
+  of the boxes it is in, laid over the window's white, kept up to date as they change (a theme switch). Where a guest
+  leaves itself clear (a terminal's background), that colour shows. A picture behind an embed does not show, and a
+  gradient shows as the average of its stops, so `MonacoEditor(transparent = true)` over a photo shows its box's colour
+  on Qt.
+- An embed's picture does not take the effects of the boxes it is in (opacity, blur, turning) on Qt, as before.
+- `Platform.log` on Qt writes each line out at once: Scala Native held lines going to a file or a pipe in its buffer,
+  and the last a run logged were lost as it ended.
+
+A `--walk=` has `until:words[:seconds]` (wait for a logged line), `click:x:y`, `wheelat:x:y:dy` and `typein:words`
+(input handed to the window as the system hands it, so an overlay or an embed's web view takes it as it would a
+person's).
+
 In EveryUI's own build, `sbt monacoQt/nativeLink` and `terminalQt/nativeLink` build the gallery and the demo, and
 `monacoQtPublished/publishLocal` and `terminalQtPublished/publishLocal` the artifacts. Players and voice audio are in
 the optional `qt/media` (everyui-qt-media), which the example has and the gallery and the demo do not.

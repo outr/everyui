@@ -46,7 +46,16 @@ object Platform {
   def leaveGuardWhile(flag: reactify.Val[Boolean]): () => Unit = everyui.app.LeaveGuards.addWhile(flag)
 
   // (an address's secrets masked, a stream's token with them, whatever is logged: everyui.log.Redact)
-  def log(message: String): Unit = println(everyui.log.Redact("[ui] " + message))
+  def log(message: String): Unit = {
+    val line = everyui.log.Redact("[ui] " + message)
+    println(line)
+    // out at once: Scala Native holds what goes to a file or a pipe until its buffer fills, and lost the last lines a
+    // run logged where it ended (a check reading them, a journal)
+    System.out.flush()
+    heard(line)
+  }
+  /** What hears each line logged besides the console: a walk waiting for one (`QtWalk`'s `until`). */
+  private[everyui] var heard: String => Unit = _ => ()
 
   /** A failure with its cause: the console gets the stack, an address's secrets in it masked as well. */
   def logError(message: String, t: Throwable): Unit = {

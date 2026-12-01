@@ -213,6 +213,15 @@ int32_t eui_test_point(double x, double y);
 // click; with modifiers held (as eui_test_chord; 16 the press a finger's, from a touch screen), in this window only
 int32_t eui_test_mouse(int32_t kind, double x, double y, int32_t modifiers);
 int32_t eui_test_wheel(double x, double y, double dx, double dy);
+// the primary button pressed (1) or released (3) at the window's point `x`, `y`, handed to the window as the system hands
+// it a mouse's (in this window only): Qt finds what is under the point itself, an overlay or an embed's web view
+int32_t eui_test_window_mouse(int32_t kind, double x, double y);
+// a wheel's turn of `dy` pixels at the window's point, and words typed, handed to the window as the system hands them
+int32_t eui_test_window_wheel(double x, double y, double dy);
+int32_t eui_test_window_type(const char *text);
+// the window's native id while it is shown (0 where it is not), and how many times its native surface has been let go
+// since it was first made (in `lost`): the same id and none lost across a change, the window was never made again
+uint64_t eui_test_window(int32_t *lost);
 void eui_test_pump(double ms);
 // the idle audit (the program's IdleAudit): on (1) every event the loop delivers is counted by what it was for, until
 // off (0); a report is what it counted since the last (frames, timers, effects and posted calls a second, motions

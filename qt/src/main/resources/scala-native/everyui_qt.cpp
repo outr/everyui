@@ -52,6 +52,7 @@
 #include <QUrl>
 #include <QWheelEvent>
 #include <QWindow>
+#include <QPlatformSurfaceEvent>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -1077,9 +1078,16 @@ void tick() {
 }
 
 // where the frame clock ticks on Wayland: the window's own update requests, paced by the compositor's frame callbacks
+// how many times the window's native surface has been let go since it was first made (made again, or hidden): what a
+// check reads across the first embed's view (eui_test_window)
+int surfacesLost = 0;
+
 class Ticks : public QObject {
 public:
   bool eventFilter(QObject *, QEvent *e) override {
+    if (e->type() == QEvent::PlatformSurface &&
+        static_cast<QPlatformSurfaceEvent *>(e)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed)
+      surfacesLost++;
     if (e->type() == QEvent::Expose) motionsLater();   // shown, covered or minimised: its motions run or rest
     if (e->type() != QEvent::UpdateRequest || !frameAsked) return false;
     tick();
@@ -2664,6 +2672,11 @@ std::vector<std::function<void()>> quitting;
 
 void onQuit(std::function<void()> f) { quitting.push_back(std::move(f)); }
 
+// what hears a backdrop change (onBackdrop): none until the web guests' module asks
+std::function<void()> backdropHeard;
+void onBackdrop(std::function<void()> f) { backdropHeard = std::move(f); }
+void backdropChanged() { if (backdropHeard) backdropHeard(); }
+
 Media *media = nullptr;
 
 bool isPlayer(const Node &n) { return n.kind == EUI_VIDEO || n.kind == EUI_AUDIO; }
@@ -2934,6 +2947,7 @@ void eui_insert(uint64_t parent, uint64_t child, int32_t index) {
   motionsLater();
   if (p->children.size() == 1) applyEffect(parent);   // no longer a leaf
   else relook(parent);
+  backdropChanged();
 }
 
 void eui_append(uint64_t parent, uint64_t child) { eui_insert(parent, child, -1); }
@@ -3099,8 +3113,8 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
       break;
     case EUI_COLOR: n->color = parseColor(text); restyle(id); break;
     case EUI_FONT_FAMILY: if (n->family != text) { n->family = text; restyle(id); } break;
-    case EUI_BACKGROUND: n->background = parseColor(text); n->widget->update(); relook(id); break;
-    case EUI_GRADIENT: n->gradient = parsePaint(text); n->widget->update(); relook(id); break;
+    case EUI_BACKGROUND: n->background = parseColor(text); n->widget->update(); relook(id); backdropChanged(); break;
+    case EUI_GRADIENT: n->gradient = parsePaint(text); n->widget->update(); relook(id); backdropChanged(); break;
     case EUI_TEXT_GRADIENT: n->textGradient = parsePaint(text); n->widget->update(); break;
     case EUI_BORDER_COLOR: n->borderColor = parseColor(text); n->widget->update(); relook(id); break;
     case EUI_SHADOW:
@@ -3499,6 +3513,17 @@ int32_t eui_test_screen(const char *path) {
   if (!window || !window->screen()) return 1;
   QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);   // what is owed painted first
   QCoreApplication::sendPostedEvents(window, QEvent::UpdateRequest);
+  // an embed's web view shown: what the screen shows is composed of the store and the views' own pictures (Qt puts
+  // each view's texture in its place, under the store or over it), which the store alone does not hold; the window's
+  // pixels as the system has them, where the platform can read them back (X11)
+  if (QGuiApplication::platformName() != QLatin1String("offscreen")) {
+    for (QWidget *w : window->findChildren<QWidget *>())
+      if (w->property("euiEmbed").isValid() && w->isVisible()) {
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 50);   // the composed frame put up
+        QPixmap shown = window->screen()->grabWindow(window->winId());
+        return !shown.isNull() && shown.save(str(path), "PNG") ? 0 : 4;
+      }
+  }
   // the window's store, in the screen's pixels, where it is a picture (the raster stores, offscreen's among them): Qt's
   // offscreen platform grabs only the window's size in its own pixels from it, the top left of the window where the
   // screen has more pixels than it (QT_SCALE_FACTOR)
@@ -4010,6 +4035,63 @@ int32_t eui_test_mouse(int32_t kind, double x, double y, int32_t modifiers) {
   if (kind == 1 || kind == 4) pressed = target;
   if (kind == 3) pressed = nullptr;
   return input->eventFilter(target, &e) ? 1 : 0;
+}
+
+}  // extern "C"
+
+extern "C" {
+
+// the window's native id now (0 where it has none), and how many times its native surface was let go since it was
+// first made: a window made again or hidden on the way (eui_test_window in everyui.h)
+uint64_t eui_test_window(int32_t *lost) {
+  *lost = surfacesLost;
+  return window && window->windowHandle() && window->isVisible() ? uint64_t(window->winId()) : 0;
+}
+
+// a press (1) or a release (3) of the primary button at the window's point `x`, `y`, handed to the window itself, as
+// the system hands it a mouse's: Qt finds the widget under the point and the layer hears it on its way, so what lies on
+// top there, an overlay or an embed's web view, takes it as it would take a real one (in this window only)
+int32_t eui_test_window_mouse(int32_t kind, double x, double y) {
+  if (!window || !window->windowHandle()) return 0;
+  QWindow *w = window->windowHandle();
+  const QPointF at(x, y);
+  QMouseEvent e(kind == 1 ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease, at, at, w->mapToGlobal(at),
+                Qt::LeftButton, kind == 1 ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+  static ulong stamp = 1ul << 40;   // apart from the other hooks'
+  e.setTimestamp(++stamp);
+  QCoreApplication::sendEvent(w, &e);
+  return e.isAccepted() ? 1 : 0;
+}
+
+// a wheel's turn of `dy` pixels (a touchpad's, down for more than 0) at the window's point `x`, `y`, handed to the window
+// as eui_test_window_mouse hands a press
+int32_t eui_test_window_wheel(double x, double y, double dy) {
+  if (!window || !window->windowHandle()) return 0;
+  QWindow *w = window->windowHandle();
+  const QPointF at(x, y);
+  QWheelEvent e(at, w->mapToGlobal(at), QPoint(0, int(-dy)), QPoint(0, int(-dy * 3)), Qt::NoButton, Qt::NoModifier,
+                Qt::NoScrollPhase, false);
+  static ulong stamp = 1ul << 41;
+  e.setTimestamp(++stamp);
+  QCoreApplication::sendEvent(w, &e);
+  return e.isAccepted() ? 1 : 0;
+}
+
+// words typed, a key pressed and released for each character, handed to the window, which gives them to what has the
+// focus as it gives a keyboard's (an embed's web view among them)
+int32_t eui_test_window_type(const char *text) {
+  if (!window || !window->windowHandle()) return 0;
+  QWindow *w = window->windowHandle();
+  for (QChar ch : str(text)) {
+    // its key as a keyboard names it, where it has one (a letter, a digit, a space: what a web page reads as `code`)
+    const QChar u = ch.toUpper();
+    const int key = (u >= u'A' && u <= u'Z') || (u >= u'0' && u <= u'9') || u == u' ' ? int(u.unicode()) : 0;
+    QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier, QString(ch));
+    QKeyEvent up(QEvent::KeyRelease, key, Qt::NoModifier, QString(ch));
+    QCoreApplication::sendEvent(w, &down);
+    QCoreApplication::sendEvent(w, &up);
+  }
+  return 1;
 }
 
 }  // extern "C"

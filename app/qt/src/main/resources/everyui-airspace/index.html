@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- The airspace check's guest (everyui.qt.AirspaceDemo): magenta on its left, clear on its right, saying when it has
+     drawn and each press it hears. -->
+<script src="everyui-embed.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  #paint { position: absolute; left: 0; top: 0; bottom: 0; width: 70%; background: #ff00ff; }
+</style>
+</head>
+<body>
+<div id="paint"></div>
+<script>
+  var channel = everyuiEmbed.channel('airspace');
+  window.addEventListener('load', function () {
+    requestAnimationFrame(function () { requestAnimationFrame(function () { channel.send('ready'); }); });
+  });
+  document.addEventListener('mousedown', function (e) {
+    channel.send('down ' + Math.round(e.clientX) + ' ' + Math.round(e.clientY));
+  });
+</script>
+</body>
+</html>

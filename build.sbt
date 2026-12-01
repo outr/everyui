@@ -780,7 +780,16 @@ lazy val qt = (project in file("qt"))
       if (failed.nonEmpty) sys.error("the Qt specs failed at a scale: " + failed.mkString(", "))
     },
   )
-  .settings(qtNative(web = false, media = true, own = true))
+  .settings(qtNative(web = true, media = true, own = true))
+  .settings(
+    // the example's own guest (`--demo=airspace`, a web view under its overlays: QtAirspaceSpec), the one page of the
+    // classpath's it embeds
+    Compile / unmanagedResourceDirectories += (file("app") / "qt" / "src" / "main" / "resources").getAbsoluteFile,
+    everyuiQtEmbedded := Seq("everyui-airspace/**"),
+    // the app the specs run as a program of its own on a display of theirs (QtOnDisplay): the example
+    Test / test / envVars := Def.uncached((Test / test / envVars).value ++ Map(
+      "EVERYUI_QT_EXAMPLE" -> fileConverter.value.toPath((Compile / nativeLink).value).toAbsolutePath.toString))
+  )
 
 // --- android: the Android Views backend --------------------------------------
 // Native Views (TextView, ImageView, a ViewGroup that positions absolutely) for
@@ -1705,7 +1714,7 @@ lazy val qtJvmNatives = (project in file("qt/jvm/natives"))
   )
 
 lazy val qtJvm = (project in file("qt/jvm"))
-  .settings(qtJvmSources(web = false, media = true))
+  .settings(qtJvmSources(web = true, media = true))
   .settings(qtJvmApp)
   .settings(
     name := "everyui-qt-jvm-example",
@@ -1733,8 +1742,15 @@ lazy val qtJvm = (project in file("qt/jvm"))
     Test / envVars ++= {
       val home = (target.value / "everyui-qt-jvm-spec-home").getAbsolutePath
       Map("QT_QPA_PLATFORM" -> "offscreen", "XDG_CONFIG_HOME" -> home, "XDG_DATA_HOME" -> home,
-        "DBUS_SESSION_BUS_ADDRESS" -> "unix:path=/nonexistent/everyui-qt-jvm-bus")
+        "DBUS_SESSION_BUS_ADDRESS" -> "unix:path=/nonexistent/everyui-qt-jvm-bus",
+        // the example's class path, which QtAirspaceSpec runs as a program of its own (SpecApps)
+        "EVERYUI_QT_EXAMPLE_CLASSPATH" -> {
+          val conv = fileConverter.value
+          (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString).mkString(":")
+        })
     },
+    // the example's own guest (`--demo=airspace`: QtAirspaceSpec)
+    Compile / unmanagedResourceDirectories += (file("app") / "qt" / "src" / "main" / "resources").getAbsoluteFile,
     qtJvmClasspath := {
       val conv = fileConverter.value
       val cp = (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)

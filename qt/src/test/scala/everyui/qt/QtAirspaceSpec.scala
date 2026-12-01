@@ -1,0 +1,110 @@
+package everyui.qt
+
+import org.scalatest.BeforeAndAfterAll
+import org.scalatest.matchers.should.Matchers
+import org.scalatest.wordspec.AnyWordSpec
+
+import java.io.File
+
+/** EveryUI's overlays over an embed, as the screen shows them (the example's `--demo=airspace` on an X display of the
+  * spec's own, QtOnDisplay, at 1 and 1.75 screen pixels to the window's): a web guest painting magenta under a dialog,
+  * a menu, a toast and a tip, each drawn over the guest where it lies on it, and the sheet a dialog dims the screen
+  * with dimming the guest too. Where the page left itself clear, the colour the embed sits on shows. */
+class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with OnQtThread {
+  QtLayerSpec.started
+
+  private def press(name: String): String = {
+    val (x, y) = AirspaceDemo.press(name)
+    x.toString + ":" + y.toString
+  }
+  private val (ex, ey, ew, eh) = AirspaceDemo.embedBox
+
+  private def walk(dir: File): String = List(
+    "until:airspace up", "point:" + press("Show"), "until:airspace guest ready:90", "wait:1",
+    "screen:" + new File(dir, "base.png"),
+    "point:" + press("Dialog"), "until:airspace shown dialog:10", "screen:" + new File(dir, "dialog.png"),
+    "point:" + press("Close"), "wait:0.6",
+    "point:" + press("Menu"), "until:airspace shown menu:10", "screen:" + new File(dir, "menu.png"),
+    "point:" + press("Close"), "wait:0.6",
+    "point:" + press("Toast"), "until:airspace shown toast:10", "screen:" + new File(dir, "toast.png"),
+    "point:" + press("Close"), "wait:0.6",
+    "point:" + press("Tip"), "until:airspace shown tip:10", "screen:" + new File(dir, "tip.png"),
+    "point:" + press("Close"), "wait:0.6", "screen:" + new File(dir, "after.png"), "quit").mkString(";")
+
+  private def magenta(c: Int): Boolean = {
+    val (r, g, b) = ((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff)
+    r > 225 && g < 40 && b > 225
+  }
+  private def close(c: Int, rgb: Int, by: Int): Boolean =
+    List(16, 8, 0).forall(s => math.abs(((c >> s) & 0xff) - ((rgb >> s) & 0xff)) <= by)
+  private def hex(c: Int): String = "#%06x".format(c & 0xffffff)
+
+  for (scale <- List("1", "1.75")) {
+    s"An embed at a scale of $scale" should {
+      lazy val dir = new File("target/everyui-qt-airspace-spec/" + scale).getAbsoluteFile
+      lazy val ran = {
+        new File(dir, "base.png").delete()
+        QtOnDisplay.run(SpecApps.example, Seq("--demo=airspace", "--size=900x640", "--assets=" + QtOnDisplay.assets),
+          walk(dir), scale, dir)
+      }
+      // a screenshot's pixels and how many of the screen's there are to the window's
+      def shot(name: String): (Array[Int], Int, Double) = {
+        val f = new File(dir, name)
+        withClue(name + " was not saved: " + ran.lines.takeRight(30).mkString("\n")) { f.isFile shouldBe true }
+        val (px, w, _) = QtOnDisplay.decode(f)
+        (px, w, w / 900.0)
+      }
+      def at(s: (Array[Int], Int, Double), x: Double, y: Double): Int =
+        s._1(math.floor(y * s._3).toInt * s._2 + math.floor(x * s._3).toInt)
+      // an overlay's box as the demo logged it
+      def box(what: String): (Double, Double, Double, Double) = {
+        val line = ran.lines.find(_.contains("airspace shown " + what + " "))
+        withClue(what + " was never shown: " + ran.lines.takeRight(30).mkString("\n")) { line.nonEmpty shouldBe true }
+        val n = line.get.split(' ').takeRight(4).map(_.toDouble)
+        (n(0), n(1), n(2), n(3))
+      }
+      // the points inside an overlay's box (its rounded edge kept clear of) where the guest was magenta before it
+      def overGuest(what: String): List[(Double, Double)] = {
+        val (l, t, w, h) = box(what)
+        val base = shot("base.png")
+        val inset = 14.0
+        val points = for (i <- 0 to 6; j <- 0 to 4) yield
+          (l + inset + (w - 2 * inset) * i / 6.0, t + inset + (h - 2 * inset) * j / 4.0)
+        points.toList.filter(p => magenta(at(base, p._1, p._2)))
+      }
+      def drawnOver(what: String, file: String): Unit = {
+        val points = overGuest(what)
+        withClue(what + " lies on the guest's magenta at no point checked: ") { points.size should be >= 3 }
+        val s = shot(file)
+        val under = points.filter(p => magenta(at(s, p._1, p._2)))
+        withClue(what + " is drawn under the guest at " + under.mkString(", ") + ": ") { under shouldBe Nil }
+      }
+
+      "run the demo to its end" in {
+        withClue(ran.lines.takeRight(40).mkString("\n")) {
+          ran.code shouldBe 0
+          ran.lines.exists(_.contains("[walk] until ran out")) shouldBe false
+        }
+      }
+      "show the guest's page, and the colour the embed sits on where the page is clear" in {
+        val base = shot("base.png")
+        magenta(at(base, ex + 30.0, ey + 30.0)) shouldBe true
+        val clear = at(base, ex + ew * 0.9, ey + eh * 0.5)
+        withClue(hex(clear) + ": ") { close(clear, 0x336699, 6) shouldBe true }
+      }
+      "draw a dialog over the guest, and dim the guest with the rest of the screen" in {
+        drawnOver("dialog", "dialog.png")
+        val dimmed = at(shot("dialog.png"), ex + 30.0, ey + 30.0)
+        withClue(hex(dimmed) + ": ") { ((dimmed >> 16) & 0xff) should be < 200 }
+      }
+      "draw a menu over the guest" in drawnOver("menu", "menu.png")
+      "draw a toast over the guest" in drawnOver("toast", "toast.png")
+      "draw a tip over the guest" in drawnOver("tip", "tip.png")
+      "leave the guest as it was once every overlay has closed" in {
+        val after = shot("after.png")
+        magenta(at(after, ex + 30.0, ey + 30.0)) shouldBe true
+        close(at(after, ex + ew * 0.9, ey + eh * 0.5), 0x336699, 6) shouldBe true
+      }
+    }
+  }
+}

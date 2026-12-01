@@ -5,6 +5,14 @@
 // libeveryui_qt_web.so, loaded as the first guest is made, so a window that never makes one maps no Qt WebEngine; and
 // the web engine starts later still, with the first view, each made as its node is first shown, so an embed made for
 // a screen not yet on view starts none of it.
+//
+// A view is drawn under what EveryUI draws over it (a dialog, a menu, a toast, a tip, the sheet a dialog dims the
+// screen with), as anything of the app's own is. Qt draws a web view's picture apart from the window's other widgets
+// and puts it in place as the window goes to the screen: under them, through a hole it leaves for it, or, where the
+// view is seen through (its page's background clear), over all of them, which put every overlay under the guest. So
+// the page is never seen through: its background is the colour the embed sits on (`backdrop`: the boxes' colours
+// under it laid one over another, the window's white under all), kept as those change, and nothing of the view stacks
+// on top (`under`).
 
 #include "everyui_qt.h"
 
@@ -19,6 +27,7 @@
 #include <QtWebEngineCore/qtwebenginecoreversion.h>
 #include <QWebEngineUrlSchemeHandler>
 #include <QWebEngineView>
+#include <QTimer>
 
 namespace eui {
 namespace {
@@ -66,11 +75,72 @@ struct Guest {
   QString url, name;
   bool loaded = false;
   bool focus = false;   // the focus, as last asked: given to the view as it is made
+  QColor backdrop;      // the page's background, as last given
   QStringList waiting;
 };
 QHash<uint64_t, Guest *> guests;
 
 void make(uint64_t id);
+void under(Guest *g);
+
+// `top` laid over `under` (source over), both opaque or not
+QColor over(const QColor &top, const QColor &under) {
+  const double a = top.alphaF(), b = under.alphaF() * (1 - a), out = a + b;
+  if (out <= 0) return QColor(0, 0, 0, 0);
+  auto mix = [&](double t, double u) { return (t * a + u * b) / out; };
+  return QColor::fromRgbF(float(mix(top.redF(), under.redF())), float(mix(top.greenF(), under.greenF())),
+                          float(mix(top.blueF(), under.blueF())), float(out));
+}
+
+// what a box lays down where it has no picture of its own: its background, a gradient's stops averaged
+QColor ground(const Node &n) {
+  if (n.gradient.kind && !n.gradient.stops.empty()) {
+    double r = 0, g = 0, b = 0, a = 0;
+    for (const auto &s : n.gradient.stops) {
+      r += s.second.redF(); g += s.second.greenF(); b += s.second.blueF(); a += s.second.alphaF();
+    }
+    const double k = double(n.gradient.stops.size());
+    return QColor::fromRgbF(float(r / k), float(g / k), float(b / k), float(a / k));
+  }
+  return n.background.isValid() ? n.background : QColor(0, 0, 0, 0);
+}
+
+// the colour embed `id` sits on: the window's white, and over it the ground of every box from the root down to the
+// embed's own, opaque
+QColor backdrop(uint64_t id) {
+  std::vector<const Node *> chain;
+  for (Node *n = node(id); n; n = n->parent ? node(n->parent) : nullptr) chain.push_back(n);
+  QColor c = window ? window->palette().color(QPalette::Window) : QColor(Qt::white);
+  c.setAlpha(255);
+  for (auto it = chain.rbegin(); it != chain.rend(); ++it) c = over(ground(**it), c);
+  c.setAlpha(255);
+  return c;
+}
+
+// each guest's page given the colour its embed sits on now, where that changed
+void restyle() {
+  for (auto it = guests.begin(); it != guests.end(); ++it) {
+    Guest *g = it.value();
+    if (!g->page) continue;
+    QColor c = backdrop(it.key());
+    if (c != g->backdrop) {
+      g->backdrop = c;
+      g->page->setBackgroundColor(c);
+      under(g);
+    }
+  }
+}
+
+// a backdrop changed somewhere (onBackdrop): the pages given their colours once, after what changed it is done
+bool restyling = false;
+void restyleLater() {
+  if (restyling || guests.isEmpty()) return;
+  restyling = true;
+  QTimer::singleShot(0, [] {
+    restyling = false;
+    restyle();
+  });
+}
 
 // the view made as its node is first shown; then the view following the node's size, and the focus coming into the
 // view or leaving it said
@@ -85,11 +155,21 @@ struct Follow : QObject {
       return false;
     }
     if (e->type() == QEvent::Resize && o == g->view->parentWidget()) g->view->setGeometry(g->view->parentWidget()->rect());
+    if (e->type() == QEvent::ChildPolished && o == g->view) under(g);   // its picture's widget made, or made again
     if (e->type() == QEvent::FocusIn || e->type() == QEvent::FocusOut)
       emitEvent(id, EUI_WEB_FOCUS, e->type() == QEvent::FocusIn ? 1 : 0, 0);
     return false;
   }
 };
+
+// guest `g`'s view's own widgets, which Qt WebEngine makes as its page first loads (the picture's): none stacked over
+// the window's other widgets (Qt::WA_AlwaysStackOnTop, which Qt WebEngine sets where the page is seen through), so its
+// picture goes under them, through the hole Qt leaves
+void under(Guest *g) {
+  if (!g->view) return;
+  for (QWidget *w : g->view->findChildren<QWidget *>())
+    if (w->testAttribute(Qt::WA_AlwaysStackOnTop)) w->setAttribute(Qt::WA_AlwaysStackOnTop, false);
+}
 
 const char *connect = R"((function () {
   everyuiEmbed.connect(function (text) { console.debug('\u0001everyui:' + text); });
@@ -119,6 +199,7 @@ void make(uint64_t id) {
     registerScheme();
     files = new Files;
     QWebEngineProfile::defaultProfile()->installUrlSchemeHandler(Scheme, files);
+    onBackdrop(restyleLater);
     // the views (their pages with them) let go as the loop ends, before the application, whose end stops the engine
     onQuit([] {
       for (Guest *g : guests) {
@@ -131,7 +212,8 @@ void make(uint64_t id) {
   }
   g->view = new QWebEngineView(n->widget);
   g->page = new Page(id, QWebEngineProfile::defaultProfile(), g->view);
-  g->page->setBackgroundColor(Qt::transparent);
+  g->backdrop = backdrop(id);
+  g->page->setBackgroundColor(g->backdrop);
   g->view->setPage(g->page);
   g->view->setContextMenuPolicy(Qt::NoContextMenu);
   g->view->setProperty("euiEmbed", g->name);
@@ -140,7 +222,9 @@ void make(uint64_t id) {
   if (g->view->focusProxy()) g->view->focusProxy()->installEventFilter(g->follow);
   QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) {
     Guest *k = guests.value(id);
-    if (!k || !ok) return;
+    if (!k) return;
+    under(k);   // (the view's picture is made as its page first loads)
+    if (!ok) return;
     k->page->runJavaScript(connect);
     k->loaded = true;
     for (const QString &js : k->waiting) k->page->runJavaScript(js);
@@ -149,6 +233,7 @@ void make(uint64_t id) {
   g->view->load(QUrl(g->url));
   g->view->show();
   if (g->focus) g->view->setFocus(Qt::OtherFocusReason);
+  under(g);
 }
 
 }  // namespace

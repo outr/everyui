@@ -1827,6 +1827,58 @@ builds the same C++ into its own libeveryui_qt_web.so, that library is loaded by
 machine without WebEngine's runtime runs the app, its embeds empty, with the reason logged, where a linked binary did
 not start at all.
 
+**Overlays over embeds: the airspace (2026-12-01, Voidcraft's request).** A QWebEngineView draws into a texture (its
+child is a QQuickWidget). Qt composes the window as it flushes:
+
+1. it draws each texture;
+2. it draws the window's raster pixels over the textures, through a transparent hole it leaves in them where each
+   texture widget is;
+3. it draws last any texture whose widget has `Qt::WA_AlwaysStackOnTop`.
+
+Qt WebEngine sets that attribute on its picture's widget where the page's background is clear, and the layer made
+every page clear (so the embed's own colour showed through a terminal's background). So every guest was drawn over
+every widget in the window: dialogs, menus, toasts, tips and pickers were under it wherever it painted. A dialog's
+dimming sheet dimmed the embed's box but not the guest's text.
+
+Measured on Xvfb and on a headless KWin (Wayland, 1.75), with a probe of Qt alone: a clear page stacked on top, an
+opaque page under.
+
+The fix keeps the stacking that already holds for every other widget:
+
+- The page is never clear. Its background is the colour the embed sits on (`backdrop` in everyui_qt_web.cpp): the
+  window's white, and over it each box's background from the root down to the embed's own, a gradient as its stops'
+  average. It is followed through `onBackdrop`, a seam the core calls as a background or gradient is set or a box is
+  moved. It costs a null check until the web module sets it, and is coalesced to one pass a turn.
+- Nothing of the view keeps `WA_AlwaysStackOnTop` (`under`), whenever WebEngine makes or remakes its picture's
+  widget.
+
+The overlays are the app's own nodes, as everywhere, so their focus, input order, scaling and accessibility are
+unchanged.
+
+The other approaches were weighed and set aside:
+
+- **Overlays in native child windows raised over the embed.** On X11 without a compositor such a window cannot be
+  seen through, so a dimming sheet, a shadow and rounded corners would be lost. On Wayland it is a subsurface, which
+  changes how input and focus are found, and each overlay would need its own scaling path.
+- **Overlays in top-level popups (Qt::Popup or ToolTip).** On Wayland a popup is an xdg_popup that grabs input and is
+  placed relative to a parent. A modal sheet covering the window cannot be one, and the focus would leave the window
+  (Focus, Back and the screen reader would all have to follow it).
+- **The embed's frames composited through the scene** (grabbed each frame into a picture the layer draws). This reads
+  every frame back from the GPU and adds a frame of latency to typing in a terminal.
+
+What is lost: a picture behind an embed does not show through a clear guest (it shows its box's colour), and as before
+the boxes' effects (opacity, blur, turning) do not reach the guest's picture.
+
+`QtAirspaceSpec` runs the example (`--demo=airspace`) as a program of its own on an Xvfb of the spec's own, on
+Qt's xcb platform. Only a real platform composes the textures: the specs' offscreen one keeps the raster pixels
+alone, and `QWidget::grab` draws in widget order, so neither would show the bug. It runs at 1 and 1.75 and reads what
+the screen shows (`eui_test_screen` grabs the window from the X server while an embed is shown). Input goes in through
+the window (`eui_test_window_mouse`, `_wheel`, `_type`), so Qt finds what is on top as it does for a person's.
+
+The Native spec takes the linked example from `Test / test / envVars`; the JVM's takes its class path from
+`Test / envVars`. So `qt/test` links it, and the example now has qt/web (`qtNative(web = true)`, with only its
+own guest page embedded).
+
 **The end of the loop (2026-11-29).** `eui_run` lets go of everything once `exec` returns, on the thread that drew: the
 program's callback first (it hears nothing of the teardown), then what the modules gave `onQuit` (the web guests' views,
 their pages with them), the window and every node's widget, and last the QApplication, whose end runs WebEngine's own
