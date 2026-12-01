@@ -2725,6 +2725,11 @@ long for its line is broken only where the room holds a few letters (`TextView.b
 a URL in a narrow column); in less, as the first links in a row too wide for its box are left a pixel by what follows
 them, the words wrap between words alone, each word whole on its line and running past the room, never one letter to a
 line. A `RichText` paragraph wraps to the width it is given, as before.
+A run's picture (`TextRun.image`) whose address has a scheme (`https:`, `file:`, `data:`) is read as it is; a relative
+path is one of the app's own assets on the desktop, Qt and Android, as an `ImageView`'s source is (`Platform.resolvePath`;
+a site-absolute one its asset where it has the file, else its server's), and the web's `<img>` finds it against the
+page. One that cannot be had leaves its square empty, a picture that failed (the desktop threw as the runs were set, for
+any address without a scheme, until 2026-12-01).
 
 A `Button`'s words are one line by default, cut short at its room. `labelLines` lets them wrap within it, the button
 growing as tall as they are and its pill becoming a box with rounded corners, its lines starting where a paragraph's

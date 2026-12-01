@@ -339,9 +339,34 @@ object RichFlow {
   // the runs' pictures by address, loaded once, behind the drawing: a custom emoji is in many messages
   private val pictures = scala.collection.mutable.HashMap.empty[String, javafx.scene.image.Image]
 
-  /** The picture at `uri`, loading in the background the first time it is wanted. */
-  def picture(uri: String): javafx.scene.image.Image =
-    pictures.getOrElseUpdate(uri, new javafx.scene.image.Image(uri, true))
+  /** The picture at `uri`, loading in the background the first time it is wanted. An address that is not a URL is
+    * found as an `ImageView`'s source is (`address`), as the other backends find a run's picture; one that cannot be
+    * had is a picture that failed (`isError`), never an exception out of the runs being set. */
+  def picture(uri: String): javafx.scene.image.Image = pictures.getOrElseUpdate(uri, {
+    val at = address(uri)
+    try new javafx.scene.image.Image(at, true)
+    catch {
+      case t: IllegalArgumentException =>
+        Platform.log("image: " + everyui.log.LoggedAddress(uri) + " cannot be loaded (" +
+          Option(t.getMessage).getOrElse("").replace(at, everyui.log.LoggedAddress(at)) + ")")
+        new javafx.scene.image.Image(new java.io.ByteArrayInputStream(Array.emptyByteArray))
+    }
+  })
+
+  /** Where a run's picture at `uri` is read from: an address with a scheme (`https:`, `file:`, `data:`) as it is,
+    * anything else as an `ImageView`'s source is found (`everyui.image.Image`, `Platform.resolvePath`): a relative
+    * path the app's own asset, a site-absolute one its asset where it has the file, else its server's. */
+  def address(uri: String): String = if (RichFlow.scheme(uri)) uri else Platform.resolvePath(uri)
+
+  /** Whether `uri` begins with a scheme (`https:`, `file:`, `data:`, `jar:`): an address as it is, not a path. */
+  def scheme(uri: String): Boolean = {
+    val colon = uri.indexOf(':')
+    colon > 1 && uri.charAt(0).isLetter && {
+      var k = 1
+      while (k < colon && (uri.charAt(k).isLetterOrDigit || "+.-".indexOf(uri.charAt(k)) >= 0)) k += 1
+      k == colon
+    }
+  }
 
   /** A bundled face (its own italic where it has one) at `size`, or the system's where `family` is none. */
   def font(family: String, weight: Int, italic: Boolean, size: Double): Font =
