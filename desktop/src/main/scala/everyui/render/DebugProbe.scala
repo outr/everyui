@@ -4,7 +4,8 @@ import everyui.debug.{DebugHeap, DebugStack, DebugThread}
 
 /** What the JavaFX desktop tells `everyui.debug.Debug` of itself: the categories asked for in the environment
   * (`EVERYUI_DEBUG`, the system property `everyui.debug`, and the idle audit's `EVERYUI_IDLE_AUDIT=1`, as `idle`);
-  * where a call came from (the stack); the JVM's heap (in use, `-Xmx`) and its collections, every collector's; and the
+  * where a call came from (the stack); the JVM's heap (in use, committed, after the last collection, `-Xmx`) and its collections,
+  * every collector's; and the
   * process's threads: the JVM's by their names with their CPU, and where the system has /proc (Linux) the native ones
   * beside them (a GL driver's, GLib's) with their CPU and switches. JavaFX says nothing of its loop beyond what
   * `Debug` counts itself (the calls posted, the timers asked, the frames). */
@@ -17,8 +18,25 @@ object DebugProbe {
 
   def heap(): DebugHeap = {
     val r = Runtime.getRuntime
-    DebugHeap((r.totalMemory - r.freeMemory).toDouble, r.maxMemory.toDouble, "")
+    DebugHeap((r.totalMemory - r.freeMemory).toDouble, r.maxMemory.toDouble, "", r.totalMemory.toDouble, afterGc())
   }
+
+  /** What the last collection left in use, in bytes: the heap's pools after it, as the collector that ran last says
+    * them (`GcInfo.getMemoryUsageAfterGc`; a young collection's is the old generation as it was, garbage in it and all,
+    * until one collects that); -1 before the first collection and where the JVM says none. */
+  private def afterGc(): Double = try {
+    import scala.jdk.CollectionConverters.*
+    val heapPools = java.lang.management.ManagementFactory.getMemoryPoolMXBeans.asScala
+      .filter(_.getType == java.lang.management.MemoryType.HEAP).map(_.getName).toSet
+    val last = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans.asScala.toList.flatMap {
+      case b: com.sun.management.GarbageCollectorMXBean => Option(b.getLastGcInfo).toList
+      case _ => Nil
+    }
+    if (last.isEmpty) -1.0
+    else last.maxBy(_.getEndTime).getMemoryUsageAfterGc.asScala.collect {
+      case (pool, usage) if heapPools.contains(pool) => usage.getUsed
+    }.sum.toDouble
+  } catch { case _: Throwable => -1.0 }
 
   /** The collections so far that stopped the program (a concurrent cycle's bean, G1's and ZGC's, is passed over: it runs
     * beside it), and their ms; -1 where the JVM tells none. */

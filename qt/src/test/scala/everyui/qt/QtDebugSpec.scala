@@ -75,7 +75,10 @@ class QtDebugSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
       loop.head should include("timers ")
       heard.find(_.reason == "handlers").get.field("nodes") should include("pointers ")
       val heap = heard.find(_.reason == "heap").get
-      heap.field("used") should endWith("MB")
+      // in use where the collector says it (the JVM's; Scala Native's collectors say none), committed always
+      if (Set("immix", "commix", "boehm").exists(Os.collector().startsWith)) heap.field("used") shouldBe "?"
+      else heap.field("used") should endWith("MB")
+      heap.field("committed") should endWith("MB")
       heap.field("cap") should endWith("MB")
       heap.field("gc") should include("ms")
       val threads = heard.find(_.reason == "threads").get

@@ -23,6 +23,10 @@ private[debug] object DebugGc {
   /** Whether the platform counts its collections. */
   def known: Boolean = count >= 0.0
 
+  /** Since the program started, as the last look found them: the collections, and their ms (-1 where not counted). */
+  def total: Double = count
+  def totalMs: Double = ms
+
   /** Counting from now, a window begun. */
   def start(): Unit = {
     look()

@@ -8,7 +8,7 @@ import everyui.debug.{DebugHeap, DebugThread}
 object DebugProbe {
   def asked(): String = ""
   def caller(): String = ""
-  def heap(): DebugHeap = DebugHeap(-1.0, -1.0, "")
+  def heap(): DebugHeap = DebugHeap(-1.0, -1.0, "", -1.0, -1.0)
   /** No collections told: -1. */
   def collections(): Double = -1.0
   def collectedMs(): Double = -1.0

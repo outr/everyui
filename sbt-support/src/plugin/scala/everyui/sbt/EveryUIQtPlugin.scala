@@ -34,6 +34,7 @@ object EveryUIQtPlugin extends AutoPlugin {
     val everyuiQtEmbedded = settingKey[Seq[String]]("With everyuiQtWeb, the classpath's resources embedded in the binary for the embeds' pages, as Scala Native's glob patterns over a resource's path: all of them (\"**\") by default, Monaco's and xterm.js's files among them")
     val everyuiQtMedia = settingKey[Boolean]("Link Qt Multimedia, for players and voice audio (everyui-qt-media): true where everyui-qt-media is among libraryDependencies, by default")
     @transient val everyuiQtWebLibrary = taskKey[Seq[File]]("With everyuiQtWeb, the web guests' library (libeveryui_qt_web.so) built against the machine's Qt WebEngine from everyui-qt-web's C++, in a class path directory of its own that a link embeds: none without")
+    @transient val everyuiQtGcProbe = taskKey[Seq[File]]("everyui-qt's look at the collector (what its last collection left in use, DebugHeap.afterGc) as a native library of its own, compiled against the headers and with the defines of the nativelib the app links, in a class path directory a link reads (QtGcProbe): none where the class path has no everyui-qt")
     val everyuiQtPkgConfig = settingKey[Seq[String]]("How pkg-config is run for Qt's and libcurl's flags and the check before a link: Seq(\"pkg-config\") by default; where nativeConfig's clang++ is not the machine's own (a container's), the same container's, e.g. Seq(\"docker\", \"exec\", \"build\", \"pkg-config\")")
     @transient val everyuiQtCheck = taskKey[Unit]("Check that pkg-config finds Qt 6 (Widgets and Svg, Multimedia with everyuiQtMedia, WebEngine with everyuiQtWeb) and libcurl, naming each it does not: run before every link")
     val everyuiQtHeapCap = settingKey[String]("The most the collector's heap may grow to, as GC_MAXIMUM_HEAP_SIZE says it (\"1g\", \"768m\"): the binary puts it in its environment as it starts unless that has GC_MAXIMUM_HEAP_SIZE already, so a launcher's or a person's own wins; \"512m\" by default, \"\" to leave it to the collector (the machine's memory)")
@@ -68,6 +69,12 @@ object EveryUIQtPlugin extends AutoPlugin {
   private val webLibrary = Def.task {
     val conv = fileConverter.value
     Def.uncached(everyuiQtWebLibrary.value.map(d => Attributed.blank(conv.toVirtualFile(d.toPath): xsbti.HashedVirtualFileRef)))
+  }
+
+  /** everyuiQtGcProbe as class path entries. */
+  private val gcProbe = Def.task {
+    val conv = fileConverter.value
+    Def.uncached(everyuiQtGcProbe.value.map(d => Attributed.blank(conv.toVirtualFile(d.toPath): xsbti.HashedVirtualFileRef)))
   }
 
   /** The artifacts that bring Qt WebEngine's embeds: everyui-qt-web, and the embeds over it. */
@@ -105,8 +112,15 @@ object EveryUIQtPlugin extends AutoPlugin {
           everyuiQtPkgConfig.value).toSeq
       }
     },
-    Compile / fullClasspath := Def.uncached((Compile / fullClasspath).value ++ webLibrary.value),
-    Test / fullClasspath := Def.uncached((Test / fullClasspath).value ++ webLibrary.value),
+    // the look at the collector, compiled against the nativelib on the same class path
+    everyuiQtGcProbe := Def.uncached {
+      val conv = fileConverter.value
+      val classpath = ((Compile / exportedProducts).value ++ (Compile / dependencyClasspath).value)
+        .map(e => conv.toPath(e.data).toFile)
+      QtGcProbe.build(classpath, target.value / "everyui-qt-gc").toSeq
+    },
+    Compile / fullClasspath := Def.uncached((Compile / fullClasspath).value ++ webLibrary.value ++ gcProbe.value),
+    Test / fullClasspath := Def.uncached((Test / fullClasspath).value ++ webLibrary.value ++ gcProbe.value),
     nativeConfig := collector(config(nativeConfig.value, everyuiQtWeb.value, everyuiQtMedia.value,
       everyuiQtEmbedded.value, everyuiQtPkgConfig.value), everyuiQtHeapCap.value, everyuiQtGcThreads.value)
   )

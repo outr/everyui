@@ -29,8 +29,22 @@ object Os {
   def made[T](name: String): Option[T] =
     Reflect.lookupInstantiatableClass(name).map(_.newInstance().asInstanceOf[T])
 
-  /** The collector's heap as far as it has grown (Immix and Commix tell no live size), in bytes. */
-  def heap(): Long = scala.scalanative.runtime.GC.getUsedHeapSize().toLong
+  /** The heap the collector has taken from the system so far (it grows as collections take too long or leave it more
+    * than half full, and never gives back), in bytes. */
+  def committed(): Long = scala.scalanative.runtime.GC.getUsedHeapSize().toLong
+
+  /** The bytes in use now, alive or not yet collected: -1, as Immix, Commix and Boehm say no such figure; with no
+    * collector (`GC.none`) every byte allocated, none ever freed. */
+  def used(): Long =
+    if (scala.scalanative.meta.LinktimeInfo.garbageCollector == "none") scala.scalanative.runtime.GC.getUsedHeapSize().toLong
+    else -1L
+
+  /** What the last collection left in use, in bytes, from Commix's own counts (everyui-qt-gc's `everyui_gc.c`, which
+    * EveryUIQtPlugin compiles against the linked nativelib): the blocks its sweep did not free less the free lines of
+    * those it recycled, so to the collector's 256-byte line, a little over the bytes alive. -1 before the first
+    * collection, and under Immix, Boehm and none, whose counts do not keep it (Immix takes from them as the program
+    * allocates). */
+  def afterGc(): Long = GcProbe.everyui_gc_after_bytes()
 
   /** The collections so far and the nanoseconds they took, as the collector counts them: Immix's from the threads
     * stopped to the world let go, Commix's to its sweep done (which runs beside the program after the stop); -1 with no
@@ -43,6 +57,10 @@ object Os {
     else scala.scalanative.runtime.GC.getStatsCollectionTotal().toLong
   }
   def collectedNs(): Long = scala.scalanative.runtime.GC.getStatsCollectionDurationTotal().toLong
+
+  /** The collections done to their end, Commix's sweep and all (`collections` counts each as its marking ends), -1
+    * with no collector: once it is as many as `collections`, no sweep is running for what the last collection left. */
+  def collectionsDone(): Long = scala.scalanative.runtime.GC.getStatsCollectionTotal().toLong
 
   /** The collector the binary was linked with (`immix`, `commix` with the threads it marks and sweeps on, `none`). */
   def collector(): String = {
@@ -60,6 +78,10 @@ object Os {
     * Native gives a thread no name of its own, every one the program's. */
   def nameThread(name: String): Unit =
     Zone.acquire { implicit z => Posix.pthread_setname_np(Posix.pthread_self(), toCString(name.take(15))) }
+
+  @extern private object GcProbe {
+    def everyui_gc_after_bytes(): CLongLong = extern
+  }
 
   @extern private object Hooks {
     @name("scalanative_GC_completedMarkCycle") var completedMarkCycle: CUnsignedLongLong = extern

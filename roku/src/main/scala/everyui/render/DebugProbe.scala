@@ -13,7 +13,7 @@ object DebugProbe {
     val pct = Platform.memoryUsedPct()
     val level = Platform.memoryLevel()
     DebugHeap(-1.0, -1.0, (if (pct >= 0) pct.toString + "% of the channel's limit" else "") +
-      (if (level.nonEmpty) (if (pct >= 0) ", " else "") + "level " + level else ""))
+      (if (level.nonEmpty) (if (pct >= 0) ", " else "") + "level " + level else ""), -1.0, -1.0)
   }
   /** No collections told: -1. */
   def collections(): Double = -1.0

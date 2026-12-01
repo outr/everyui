@@ -29,13 +29,36 @@ object Os {
     if (words.endsWith(own)) words.dropRight(own.length) else words.take(words.length - own.length)
   }
 
-  /** The bytes of the heap in use. */
-  def heap(): Long = Runtime.getRuntime.totalMemory - Runtime.getRuntime.freeMemory
+  /** The bytes of the heap in use: alive, and garbage not yet collected. */
+  def used(): Long = Runtime.getRuntime.totalMemory - Runtime.getRuntime.freeMemory
+
+  /** The heap the JVM has taken from the system (it gives some back as collections find it unused). */
+  def committed(): Long = Runtime.getRuntime.totalMemory
+
+  /** What the last collection left in use, in bytes: the heap's pools after it, as the JVM's collector that ran last
+    * says them (`GcInfo.getMemoryUsageAfterGc`; a young collection's is the old generation as it was, garbage in it
+    * and all, until one collects that); -1 before the first collection and where the JVM says none (a native image). */
+  def afterGc(): Long = try {
+    import scala.jdk.CollectionConverters.*
+    val heapPools = java.lang.management.ManagementFactory.getMemoryPoolMXBeans.asScala
+      .filter(_.getType == java.lang.management.MemoryType.HEAP).map(_.getName).toSet
+    val last = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans.asScala.toList.flatMap {
+      case b: com.sun.management.GarbageCollectorMXBean => Option(b.getLastGcInfo).toList
+      case _ => Nil
+    }
+    if (last.isEmpty) -1L
+    else last.maxBy(_.getEndTime).getMemoryUsageAfterGc.asScala.collect {
+      case (pool, usage) if heapPools.contains(pool) => usage.getUsed
+    }.sum
+  } catch { case _: Throwable => -1L }
 
   /** The collections so far that stopped the program and the nanoseconds they took (the JDK counts them in
     * milliseconds; a concurrent cycle's bean, G1's and ZGC's, is passed over: it runs beside the program). */
   def collections(): Long = beans(_.getCollectionCount)
   def collectedNs(): Long = beans(_.getCollectionTime) * 1000000L
+
+  /** The collections done to their end: on the JVM each is as it is counted (`collections`). */
+  def collectionsDone(): Long = collections()
 
   private def beans(of: java.lang.management.GarbageCollectorMXBean => Long): Long = {
     var sum = 0L

@@ -4,8 +4,9 @@ import everyui.component.Component
 import everyui.image.ImageBudget
 import everyui.perf.FrameLog.{megabytes, tenths}
 
-/** `Debug`'s memory (`DebugCategory.Memory`). Each window says the heap (`DebugProbe.heap`: in use, the most it may
-  * grow to, the collections in the window, their time and the longest (`DebugGc`), and the platform's own words),
+/** `Debug`'s memory (`DebugCategory.Memory`). Each window says the heap (`DebugProbe.heap`: in use, committed, what the
+  * last collection left, the most it may grow to, the collections in the window, their time and the longest, and those
+  * since the start (`DebugGc`), and the platform's own words),
   * how many nodes have handlers where the platform counts them (Qt's), and the components: alive
   * (`Component.liveNow`), made and disposed of in the window, the kinds alive the most (counted from when memory was
   * turned on, `Component.countKinds`), and the pictures drawn and kept out of sight. As they come it says each
@@ -59,14 +60,19 @@ object DebugMemory {
   private[debug] def large(kind: String, bytes: Double, owner: String, reason: String): Unit =
     Debug.say(DebugCategory.Memory, "large " + kind, owner, List("bytes" -> Debug.bytes(bytes), "why" -> reason))
 
-  /** The heap now, a line's fields. */
+  /** The heap now, a line's fields: `used` (in use now, `?` where the platform does not say), `committed` and `afterGc`
+    * (what the last collection left) where it says them, `cap`, and where it counts its collections those of the
+    * window (`gc`, `longest`) and since the start (`gcTotal`), which a window with none (`gc=0`) still shows. */
   private[debug] def heapFields(): List[(String, String)] = {
     val heap = everyui.render.DebugProbe.heap()
     DebugGc.look()
-    List("used" -> (if (heap.used >= 0.0) megabytes(heap.used) + " MB" else "?"),
-      "cap" -> (if (heap.cap > 0.0) megabytes(heap.cap) + " MB" else "?")) ++
+    List("used" -> (if (heap.used >= 0.0) megabytes(heap.used) + " MB" else "?")) ++
+      (if (heap.committed >= 0.0) List("committed" -> (megabytes(heap.committed) + " MB")) else Nil) ++
+      (if (heap.afterGc >= 0.0) List("afterGc" -> (megabytes(heap.afterGc) + " MB")) else Nil) ++
+      List("cap" -> (if (heap.cap > 0.0) megabytes(heap.cap) + " MB" else "?")) ++
       (if (DebugGc.known) List("gc" -> (math.round(DebugGc.collections).toString + " in " + tenths(DebugGc.collectedMs) +
-        "ms"), "longest" -> (tenths(DebugGc.longest) + "ms")) else Nil) ++
+        "ms"), "longest" -> (tenths(DebugGc.longest) + "ms"), "gcTotal" -> (math.round(DebugGc.total).toString + " in " +
+        tenths(math.max(0.0, DebugGc.totalMs)) + "ms")) else Nil) ++
       (if (heap.note.nonEmpty) List("platform" -> heap.note) else Nil)
   }
 

@@ -22,8 +22,9 @@ object DebugProbe {
   def heap(): DebugHeap = {
     val nodes = dom.document.getElementsByTagName("*").length.toString + " elements"
     val memory = dom.window.performance.asInstanceOf[js.Dynamic].memory
-    if (js.isUndefined(memory) || memory == null) DebugHeap(-1.0, -1.0, nodes)
-    else DebugHeap(memory.usedJSHeapSize.asInstanceOf[Double], memory.jsHeapSizeLimit.asInstanceOf[Double], nodes)
+    if (js.isUndefined(memory) || memory == null) DebugHeap(-1.0, -1.0, nodes, -1.0, -1.0)
+    else DebugHeap(memory.usedJSHeapSize.asInstanceOf[Double], memory.jsHeapSizeLimit.asInstanceOf[Double], nodes,
+      memory.totalJSHeapSize.asInstanceOf[Double], -1.0)
   }
 
   /** No collections told: -1. */

@@ -5,8 +5,8 @@ import everyui.qt.{Abi, Host, Os}
 
 /** What the Qt backend tells `everyui.debug.Debug` of itself, on both editions: the categories asked for in the
   * environment (`EVERYUI_DEBUG`, the system property `everyui.debug`, and the idle audit's `EVERYUI_IDLE_AUDIT=1`, as
-  * `idle`); where a call came from (the stack); the collector's heap (Scala Native's: as far as it has grown, which
-  * it does as collections take too long or leave it more than half full; the JVM's: in use) and its collections; each
+  * `idle`); where a call came from (the stack); the collector's heap (committed, what the last collection
+  * left and, on the JVM, in use: `Os`) and its collections; each
   * thread by the system's name for it, with its CPU and switches (/proc: Scala Native names none, so EveryUI names its
   * own, `everyui-work`, `everyui-lock`, `everyui-window`, `everyui-signin`, rapid its pool and timer, `rapid-<n>`,
   * `rapid-scheduler`, and spice its curl driver, `spice-curl`; Qt's are `Thread (pooled)`, its raster painting spread
@@ -28,7 +28,8 @@ object DebugProbe {
   /** Where the call came from: the app's frames, or EveryUI's components'. */
   def caller(): String = DebugStack.pick(new Throwable().getStackTrace.toList.map(_.toString))
 
-  def heap(): DebugHeap = DebugHeap(Os.heap().toDouble, Os.heapCap().toDouble, Os.collector() + ", " + Platform.memoryNote())
+  def heap(): DebugHeap = DebugHeap(Os.used().toDouble, Os.heapCap().toDouble, Os.collector() + ", " + Platform.memoryNote(),
+    Os.committed().toDouble, Os.afterGc().toDouble)
 
   /** The collections so far, and their ms (`Os.collections`); -1 where the collector counts none. */
   def collections(): Double = {

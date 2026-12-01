@@ -27,7 +27,8 @@ object DebugProbe {
 
   def heap(): DebugHeap = {
     val r = Runtime.getRuntime
-    DebugHeap((r.totalMemory - r.freeMemory).toDouble, r.maxMemory.toDouble, Platform.memoryNote())
+    DebugHeap((r.totalMemory - r.freeMemory).toDouble, r.maxMemory.toDouble, Platform.memoryNote(), r.totalMemory.toDouble,
+      -1.0)
   }
 
   /** ART's collections so far, and their ms; -1 where it tells none. */
