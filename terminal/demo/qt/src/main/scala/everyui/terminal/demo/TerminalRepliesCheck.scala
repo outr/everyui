@@ -14,7 +14,9 @@ import java.io.{InputStream, OutputStream}
   * app joins a terminal to a pty. The program says how long each reply took, `replies <what> <ms>` (`late` past 500 ms),
   * then `replies clean`, or `replies extra` where anything came in the 1.5 s after the last: logged as `[ui] replies
   * ...` for a check reading them (QtTerminalRepliesSpec), and `replies done` as it ends, the app ending with it. With
-  * `--hidden=1` the terminal is hidden once made, and the program starts a second later, out of sight. */
+  * `--hidden=1` the terminal is hidden once made, and the program starts a second later, out of sight. With
+  * `--replay=1` a history holding the three queries is replayed first, and anything sent for it is logged as
+  * `replies stale <length>`. */
 object TerminalRepliesCheck {
   /** The program: bash, each query written and its reply read up to its last character within half a second. */
   val script: String =
@@ -39,15 +41,27 @@ object TerminalRepliesCheck {
     // `--hidden=1`: the terminal made, then hidden, and the program started while it is out of sight, as a terminal in a
     // tab not in front is
     val hidden = Host.args.contains("hidden")
+    // `--replay=1`: a history holding the same three queries replayed (`Terminal.replay`) before the terminal is made and
+    // again once it is, a second before the program starts: anything the terminal sends meanwhile is logged as
+    // `replies stale`, and would reach the program ahead of its own replies
+    val replay = Host.args.contains("replay")
+    val history = "old output \u001b[c\u001b]11;?\u001b\\\u001b[6n\r\n"
+    var running = false
+    if (replay) {
+      term.replay(history)
+      term.onInput.attach(data => if (!running) Platform.log("replies stale " + data.length.toString))
+    }
     var started = false
     term.ready.attach(on => if (on && !started) {
       started = true
       Platform.log("replies ready")
-      if (hidden) {
-        term.visible @= false
-        Platform.after(1.0, () => start(term))
+      if (hidden) term.visible @= false
+      if (replay) term.replay(history)
+      def go(): Unit = {
+        running = true
+        start(term)
       }
-      else start(term)
+      if (hidden || replay) Platform.after(1.0, () => go()) else go()
     })
   }
 

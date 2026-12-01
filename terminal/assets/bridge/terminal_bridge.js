@@ -6,7 +6,7 @@
 // the payload last and taken whole, so it may hold anything. `id` is the terminal's (its embed's id, the element it
 // draws into), so one page (the web's) can serve any number of terminals.
 //
-// From the app: create (the options as JSON), write, options (JSON), fit, focus, blur, paste, clear, reset, selectAll,
+// From the app: create (the options as JSON), write, replay (written with no reply to its queries), options (JSON), fit, focus, blur, paste, clear, reset, selectAll,
 // clearSelection, scrollToBottom, scrollLines (a count), copy, keep (the app's chords, as JSON), dispose.
 // To the app: ready and resize ("cols,rows"), input and binary (what the terminal sends), title, bell, selection (its
 // text), link (an address clicked), copy (the text to put on the clipboard), error.
@@ -81,7 +81,7 @@
     if (bridge.terminals[id]) return;
     var options = JSON.parse(payload || '{}');
     var entry = { term: null, fit: null, waiting: [], keep: options.keep || [], observer: null, disposed: false,
-                  fontSize: options.fontSize, scale: uiScale(), fitFrame: 0, resume: false, id: id };
+                  fontSize: options.fontSize, scale: uiScale(), fitFrame: 0, resume: false, id: id, quiet: 0, live: false };
     bridge.terminals[id] = entry;
     var container = window.everyuiEmbed.container(id);
     if (!container) throw new Error('no element "' + id + '"');
@@ -111,8 +111,8 @@
           event.preventDefault();
           bridge.emit('link', id, uri);
         }));
-      term.onData(function (data) { bridge.emit('input', id, data); });
-      term.onBinary(function (data) { bridge.emit('binary', id, data); });
+      term.onData(function (data) { if (!answering(entry)) bridge.emit('input', id, data); });
+      term.onBinary(function (data) { if (!answering(entry)) bridge.emit('binary', id, data); });
       term.onResize(function (size) { bridge.emit('resize', id, size.cols + ',' + size.rows); });
       term.onTitleChange(function (title) { bridge.emit('title', id, title); });
       term.onBell(function () { bridge.emit('bell', id, ''); });
@@ -240,6 +240,20 @@
     try { entry.fit.fit(); } catch (e) { console.error('[terminalBridge] fit failed', e); }
   }
 
+  // Whether what the terminal sends now is its reply to a query in a history being replayed (Terminal.replay), which
+  // goes nowhere: sent while one is being parsed (entry.quiet), outside any event of the page's (a key, a paste, the
+  // pointer: the person's, which xterm sends as it handles the event, where a reply is made as xterm parses, on a turn
+  // of its own), and not what the app sends through the terminal (entry.live: a paste, an arrow).
+  function answering(entry) {
+    return entry.quiet > 0 && !entry.live && !window.event;
+  }
+
+  // `f` run as the app's own input, sent even while a history is being replayed
+  function live(entry, f) {
+    entry.live = true;
+    try { f(); } finally { entry.live = false; }
+  }
+
   // Width and height can change on separate layout turns. Measure once at the next paint rather than
   // sending both intermediate grids to a remote full-screen program, which clears and repaints on each resize.
   function scheduleFit(entry) {
@@ -297,12 +311,19 @@
   }
 
   handlers['write'] = function (id, data) { withTerminal(id, function (e) { e.term.write(data); }); };
-  handlers['paste'] = function (id, text) { withTerminal(id, function (e) { e.term.paste(text); }); };
+  // a history replayed: drawn, the replies to the queries in it dropped (answering) until xterm has parsed it
+  handlers['replay'] = function (id, data) {
+    withTerminal(id, function (e) {
+      e.quiet++;
+      e.term.write(data, function () { e.quiet--; });
+    });
+  };
+  handlers['paste'] = function (id, text) { withTerminal(id, function (e) { live(e, function () { e.term.paste(text); }); }); };
   handlers['arrow'] = function (id, key) {
     var final = { Up: 'A', Down: 'B', Left: 'D', Right: 'C' }[key];
     if (!final) return;
     withTerminal(id, function (e) {
-      e.term.input('\x1b' + (e.term.modes.applicationCursorKeysMode ? 'O' : '[') + final, true);
+      live(e, function () { e.term.input('\x1b' + (e.term.modes.applicationCursorKeysMode ? 'O' : '[') + final, true); });
     });
   };
   handlers['fit'] = function (id) { withTerminal(id, scheduleFit); };

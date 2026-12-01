@@ -9284,6 +9284,18 @@ at the start of a line, and it says how much it let go in a dim line of its own 
 (`Terminal.dropped`, words an app may change). It waits for the screen without looking again and again, as a Monaco
 editor waits for it too.
 
+**A history replayed.** Where the terminal joins a shell that was already running (what it printed meanwhile, kept for
+a view attaching late, or the screen drawn afresh after a reconnect), write that history with `term.replay(text)`, not
+`write`. It draws the same, but the terminal answers none of the queries in it: a program's device attributes
+(`ESC [ c`), its colour queries (`ESC ] 11 ; ?`), the cursor's place (`ESC [ 6 n`) and the rest were asked long ago,
+and a reply now reaches the program as typed input (fish at its prompt shows them as typed text). What is typed or
+pasted while it is drawn still goes, and a query written after it (`write`) is answered at once. It works the same on
+the web, the desktop, Android and Qt, and before the terminal is made too.
+
+```scala
+case TerminalIs(id, history) => term.reset(); term.replay(history)   // then term.write(...) as the shell's output comes
+```
+
 **Keys.** While it has the focus every key is the program's, Tab, Escape and the arrows included, so no key of its own
 takes the focus out. The app's shortcuts still run inside it exactly where they do inside a Monaco editor: a command
 with `inEmbeds`, a chord left to terminals (`Terminal.keep`, which is `Keymap.embed("terminal", ...)`), a double-tap

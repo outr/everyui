@@ -25,7 +25,8 @@ import reactify.*
   *
   * The terminal is made the first time the box is on the screen with a size, lays its grid out to the box as it
   * changes (`dimensions`, `onResize`), follows the palette (`theme`) and `fontSize`, and keeps `scrollback` lines to
-  * scroll back to with the wheel or a finger. What is written before it is made waits for it.
+  * scroll back to with the wheel or a finger. What is written before it is made waits for it. A history replayed
+  * (`replay`: what a shell printed before the terminal joined it) is drawn without answering the queries in it.
   *
   * **Keys.** While it has the focus every key is the shell's: Ctrl+C is `\u0003`, the arrows their escape sequences,
   * Tab and Escape too, so the focus never leaves it by a key of the terminal's own. The app's shortcuts still run
@@ -72,6 +73,8 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
   var openLinks: Boolean = true
 
   private val waiting = new StringBuilder
+  // how much of `waiting`, from its start, is replayed history (`replay`), written without its queries answered
+  private var quietUntil = 0
   private var made = false
   private var flushing = false
   private var disposed = false
@@ -101,6 +104,21 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
     if (made && !flushing) {
       flushing = true
       Platform.after(0.0, () => flush())
+    }
+  }
+
+  /** `data` written as a program's output that has already been answered: a history replayed as the terminal is
+    * attached to a shell that was running before it (what the shell printed meanwhile, kept for a view joining it
+    * late). It draws as `write` draws it, but the terminal sends no reply to a query in it (DA `ESC [ c`, the colours
+    * `ESC ] 11 ; ?`, the cursor's place `ESC [ 6 n`, any other): the program asked them long ago, and a reply now would
+    * reach it as typed input. What is typed or pasted meanwhile still goes, and a query written after it is answered. */
+  def replay(data: String): Unit = if (live && !disposed && data.nonEmpty) {
+    if (made) say("replay", data)
+    else {
+      // before it is made everything waiting is history that no terminal answered in time: none of it answered
+      waiting.append(data)
+      if (waiting.length > Terminal.waitingMost) trimWaiting()
+      quietUntil = waiting.length
     }
   }
 
@@ -169,16 +187,22 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
     val from = if (line >= 0 && line < waiting.length - 1) line + 1 else cut
     droppedChars += from
     waiting.delete(0, from)
+    quietUntil = math.max(0, quietUntil - from)
   }
 
-  // what was written since the last flush, as one message; anything else said goes after it
+  // what was written since the last flush, as one message (the history replayed before it was made as one of its own,
+  // first); anything else said goes after it
   private def flush(): Unit = {
     flushing = false
     if (waiting.nonEmpty && !disposed) {
-      val data = (if (droppedChars > 0L) Terminal.dropped(droppedChars) else "") + waiting.toString
+      val notice = if (droppedChars > 0L) Terminal.dropped(droppedChars) else ""
+      val quiet = waiting.substring(0, math.min(quietUntil, waiting.length))
+      val rest = waiting.substring(quiet.length)
       droppedChars = 0L
+      quietUntil = 0
       waiting.clear()
-      send(TerminalWire.message("write", id, data))
+      if (quiet.nonEmpty) send(TerminalWire.message("replay", id, notice + quiet))
+      if (rest.nonEmpty) send(TerminalWire.message("write", id, (if (quiet.isEmpty) notice else "") + rest))
     }
   }
 
@@ -228,7 +252,7 @@ object Terminal {
   /** Where the terminal's files are: served next to the app's page on the web (`everyui-terminal/<version>/`, relative
     * to it, or a whole address), read from the classpath on the desktop, and from the APK's assets on Android. */
   var site: EmbedSite = EmbedSite(embedName, "everyui-terminal/" + version, "host.html",
-    List("xterm.js", "addon-fit.js", "addon-web-links.js", "bridge/terminal_bridge.js?v=scrollback-1"))
+    List("xterm.js", "addon-fit.js", "addon-web-links.js", "bridge/terminal_bridge.js?v=replay-1"))
 
   /** How many characters written to a terminal not yet made (one in a tab never shown) wait for it: past it, the
     * oldest half goes, from the start of a line, and the terminal says how much as it is first drawn (`dropped`). The

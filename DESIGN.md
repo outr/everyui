@@ -1876,6 +1876,17 @@ itself. Over an embed's view (`inEmbed`) the layer now tells the app of the poin
 guest; the wheel is the guest's alone. The view's focus proxy, made by WebEngine after the view, is followed once it
 exists, so a click into a guest brings the app's focus to its embed.
 
+A terminal's replies to a program's queries (DA, OSC 11, DSR) go back as promptly here as anywhere: from the output
+written to `onInput` in 2 to 55 ms on both editions, on view or hidden (QtTerminalRepliesSpec), and fish 4.9 in a pty
+had its replies in 20 to 60 ms. Voidcraft's late replies, echoed at fish's prompt, are the ones xterm makes to the
+queries in a history written again (a shell attached late, taken up after a reconnect): they reach a program that
+stopped waiting long ago. `Terminal.replay` writes such a history without them, on every platform, since it is the
+shared bridge: the guest counts the replays being parsed (`quiet`, back down in xterm's write callback, which comes as
+soon as that chunk is parsed, before the next) and drops what the terminal sends meanwhile, unless it is sent inside an
+event of the page (`window.event`: xterm sends a key, a paste or a pointer report as it handles the event, while it
+makes a reply as it parses, in a timer of its own) or by the app through it (`live`: `paste`, `arrow`). A history
+written before the terminal is made is sent as a `replay` of its own, the writes after it as a `write`.
+
 The first view also remade the window. A top-level first shown with raster pixels has its native window destroyed and
 made again when the first texture widget comes (Qt changes a surface's type only so): a new X11 window id, a new
 xdg_toplevel, and the window closing and opening on the screen. `eui_share_gl`, which the web module calls before the
