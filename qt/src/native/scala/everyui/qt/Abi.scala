@@ -1,6 +1,7 @@
 package everyui.qt
 
 import scala.scalanative.libc.string.memcpy
+import scala.scalanative.runtime.{Intrinsics, RawPtr, toRawPtr}
 import scala.scalanative.unsafe.*
 import scala.scalanative.unsigned.*
 
@@ -29,21 +30,86 @@ object Abi {
     out
   }
 
+  // `s` as NUL-terminated UTF-8 in the call's zone (null as ""), encoded here as `getBytes` would (an unpaired
+  // surrogate as "?"): `toCString` went through `getBytes`, whose encoder cost 4.8 KB of the collected heap a call, six
+  // calls a run of styled words, every run of a line at every token of a reply streaming in
+  private def cstr(s: String)(using z: Zone): CString = {
+    val text = if (s == null) "" else s
+    var n = 0
+    var i = 0
+    while (i < text.length) {
+      val c = text.charAt(i)
+      n += (if (c < 0x80) 1 else if (c < 0x800) 2 else if (Abi.paired(text, i)) 4 else if (Character.isSurrogate(c)) 1
+        else 3)
+      i += (if (Abi.paired(text, i)) 2 else 1)
+    }
+    val out = alloc[Byte](n + 1)
+    val raw = toRawPtr(out)
+    var k = 0
+    i = 0
+    while (i < text.length) {
+      val c = text.charAt(i)
+      if (c < 0x80) {
+        poke(raw, k, c)
+        k += 1
+        i += 1
+      }
+      else if (c < 0x800) {
+        poke(raw, k, 0xC0 | (c >> 6))
+        poke(raw, k + 1, 0x80 | (c & 0x3F))
+        k += 2
+        i += 1
+      }
+      else if (Abi.paired(text, i)) {
+        val p = Character.toCodePoint(c, text.charAt(i + 1))
+        poke(raw, k, 0xF0 | (p >> 18))
+        poke(raw, k + 1, 0x80 | ((p >> 12) & 0x3F))
+        poke(raw, k + 2, 0x80 | ((p >> 6) & 0x3F))
+        poke(raw, k + 3, 0x80 | (p & 0x3F))
+        k += 4
+        i += 2
+      }
+      else if (Character.isSurrogate(c)) {
+        poke(raw, k, '?')
+        k += 1
+        i += 1
+      }
+      else {
+        poke(raw, k, 0xE0 | (c >> 12))
+        poke(raw, k + 1, 0x80 | ((c >> 6) & 0x3F))
+        poke(raw, k + 2, 0x80 | (c & 0x3F))
+        k += 3
+        i += 1
+      }
+    }
+    poke(raw, k, 0)
+    out
+  }
+
+  // byte `b` at `k` past `raw`, written with nothing made (in a build that does not inline, `Ptr` indexing made a pointer
+  // for each byte)
+  private def poke(raw: RawPtr, k: Int, b: Int): Unit =
+    Intrinsics.storeByte(Intrinsics.elemRawPtr(raw, Intrinsics.castIntToRawSize(k)), b.toByte)
+
+  // whether `s` holds a surrogate pair at `i`
+  private def paired(s: String, i: Int): Boolean =
+    Character.isHighSurrogate(s.charAt(i)) && i + 1 < s.length && Character.isLowSurrogate(s.charAt(i + 1))
+
   /** `run` on the thread that will draw: this one, the program's first, whose loop runs until the window closes. */
   def onGuiThread(run: () => Unit): Unit = run()
 
   def eui_init(app: String, width: Int, height: Int): Int =
-    Zone.acquire { implicit z => Lib.eui_init(toCString(app), width, height, events) }
-  def eui_load_font(path: String): Int = Zone.acquire { implicit z => Lib.eui_load_font(toCString(path)) }
+    Zone.acquire { implicit z => Lib.eui_init(cstr(app), width, height, events) }
+  def eui_load_font(path: String): Int = Zone.acquire { implicit z => Lib.eui_load_font(cstr(path)) }
   def eui_run(): Unit = Lib.eui_run()
   def eui_quit(): Unit = Lib.eui_quit()
   def eui_share_gl(): Unit = Lib.eui_share_gl()
   def eui_window(width: Int, height: Int, shown: Int): Unit = Lib.eui_window(width, height, shown)
-  def eui_app_id(id: String): Unit = Zone.acquire { implicit z => Lib.eui_app_id(toCString(id)) }
+  def eui_app_id(id: String): Unit = Zone.acquire { implicit z => Lib.eui_app_id(cstr(id)) }
   def eui_window_place(x: Int, y: Int): Unit = Lib.eui_window_place(x, y)
   /** Where the window is, its content's size and whether it is shown, into `out(0..4)`. */
   def eui_window_geometry(out: Array[Int]): Unit = Lib.eui_window_geometry(out.at(0))
-  def eui_spawn(command: String): Int = Zone.acquire { implicit z => Lib.eui_spawn(toCString(command)) }
+  def eui_spawn(command: String): Int = Zone.acquire { implicit z => Lib.eui_spawn(cstr(command)) }
 
   inline def eui_node_new(kind: Int): Long = Lib.eui_node_new(kind)
   inline def eui_node_free(node: Long): Unit = Lib.eui_node_free(node)
@@ -55,7 +121,7 @@ object Abi {
   inline def eui_set_f64(node: Long, prop: Int, v: Double): Unit = Lib.eui_set_f64(node, prop, v)
   inline def eui_set_i32(node: Long, prop: Int, v: Int): Unit = Lib.eui_set_i32(node, prop, v)
   def eui_set_str(node: Long, prop: Int, s: String): Unit =
-    Zone.acquire { implicit z => Lib.eui_set_str(node, prop, toCString(s)) }
+    Zone.acquire { implicit z => Lib.eui_set_str(node, prop, cstr(s)) }
   inline def eui_get_f64(node: Long, prop: Int): Double = Lib.eui_get_f64(node, prop)
   inline def eui_get_i32(node: Long, prop: Int): Int = Lib.eui_get_i32(node, prop)
   def eui_get_str(node: Long, prop: Int): String = taken(Lib.eui_get_str(node, prop))
@@ -63,21 +129,21 @@ object Abi {
   /** The words' width and height into `out(0)` and `out(1)`. */
   def eui_measure_text(node: Long, wrapWidth: Double, out: Array[Double]): Unit =
     Lib.eui_measure_text(node, wrapWidth, out.at(0), out.at(1))
-  def eui_motion(node: Long, tracks: String): Unit = Zone.acquire { implicit z => Lib.eui_motion(node, toCString(tracks)) }
+  def eui_motion(node: Long, tracks: String): Unit = Zone.acquire { implicit z => Lib.eui_motion(node, cstr(tracks)) }
   inline def eui_runs_clear(node: Long): Unit = Lib.eui_runs_clear(node)
   def eui_run_add(node: Long, text: String, family: String, weight: Int, size: Double, flags: Int, color: String,
                   background: String, letterSpacing: Double, href: String, image: String): Unit = Zone.acquire { implicit z =>
-    Lib.eui_run_add(node, toCString(text), toCString(family), weight, size, flags, toCString(color),
-      toCString(background), letterSpacing, toCString(href), toCString(image))
+    Lib.eui_run_add(node, cstr(text), cstr(family), weight, size, flags, cstr(color),
+      cstr(background), letterSpacing, cstr(href), cstr(image))
   }
 
   def eui_image_add(name: String, bytes: Array[Byte]): Int =
-    Zone.acquire { implicit z => Lib.eui_image_add(toCString(name), bytes.at(0), bytes.length.toCSize) }
+    Zone.acquire { implicit z => Lib.eui_image_add(cstr(name), bytes.at(0), bytes.length.toCSize) }
   /** The picture's natural size into `out(0)` and `out(1)`; 0 where it has one. */
   def eui_image_size(name: String, out: Array[Double]): Int =
-    Zone.acquire { implicit z => Lib.eui_image_size(toCString(name), out.at(0), out.at(1)) }
+    Zone.acquire { implicit z => Lib.eui_image_size(cstr(name), out.at(0), out.at(1)) }
   def eui_image_cells(name: String, across: Int, down: Int, out: Array[Int]): Int =
-    Zone.acquire { implicit z => Lib.eui_image_cells(toCString(name), across, down, out.at(0)) }
+    Zone.acquire { implicit z => Lib.eui_image_cells(cstr(name), across, down, out.at(0)) }
   /** The cache's size in kB, its entries into `entries(0)`. */
   def eui_image_cache(entries: Array[Int], budget: Double): Double = Lib.eui_image_cache(entries.at(0), budget)
   /** A PNG of the node, its width and height into `size(0)` and `size(1)`; null where none was made. */
@@ -90,7 +156,7 @@ object Abi {
   def eui_picture(bytes: Array[Byte], width: Int, height: Int, fit: Int, fill: String): Array[Byte] = {
     val length = stackalloc[CSize]()
     val png = Zone.acquire { implicit z =>
-      Lib.eui_picture(bytes.at(0), bytes.length.toCSize, width, height, fit, toCString(fill), length)
+      Lib.eui_picture(bytes.at(0), bytes.length.toCSize, width, height, fit, cstr(fill), length)
     }
     if (png == null) null else copied(png, (!length).toInt)
   }
@@ -101,11 +167,11 @@ object Abi {
   inline def eui_next_frame(): Unit = Lib.eui_next_frame()
 
   def eui_clipboard_set(text: String, html: String): Int =
-    Zone.acquire { implicit z => Lib.eui_clipboard_set(toCString(text), toCString(html)) }
+    Zone.acquire { implicit z => Lib.eui_clipboard_set(cstr(text), cstr(html)) }
   def eui_clipboard_get(): String = taken(Lib.eui_clipboard_get())
-  def eui_open_url(url: String): Int = Zone.acquire { implicit z => Lib.eui_open_url(toCString(url)) }
+  def eui_open_url(url: String): Int = Zone.acquire { implicit z => Lib.eui_open_url(cstr(url)) }
   def eui_file_dialog(token: Long, mode: Int, title: String, name: String, filters: String): Int =
-    Zone.acquire { implicit z => Lib.eui_file_dialog(token, mode, toCString(title), toCString(name), toCString(filters)) }
+    Zone.acquire { implicit z => Lib.eui_file_dialog(token, mode, cstr(title), cstr(name), cstr(filters)) }
   def eui_file_dialog_close(token: Long): Unit = Lib.eui_file_dialog_close(token)
   def eui_keep_running(on: Int): Unit = Lib.eui_keep_running(on)
   /** The free area of the screen at x, y into `out(0..3)`. */
@@ -126,20 +192,20 @@ object Abi {
     }
   }
   def eui_announce(words: String, assertive: Int): Unit =
-    Zone.acquire { implicit z => Lib.eui_announce(toCString(words), assertive) }
+    Zone.acquire { implicit z => Lib.eui_announce(cstr(words), assertive) }
   def eui_zone_offset(ms: Double): Double = Lib.eui_zone_offset(ms)
   def eui_zone_next(ms: Double): Double = Lib.eui_zone_next(ms)
   def eui_collate(a: String, b: String, language: String): Int =
-    Zone.acquire { implicit z => Lib.eui_collate(toCString(a), toCString(b), toCString(language)) }
+    Zone.acquire { implicit z => Lib.eui_collate(cstr(a), cstr(b), cstr(language)) }
   def eui_media_tracks(node: Long): String = taken(Lib.eui_media_tracks(node))
   def eui_media_info(node: Long, field: Int): String = taken(Lib.eui_media_info(node, field))
 
-  def eui_screenshot(path: String): Int = Zone.acquire { implicit z => Lib.eui_screenshot(toCString(path)) }
-  def eui_test_screen(path: String): Int = Zone.acquire { implicit z => Lib.eui_test_screen(toCString(path)) }
+  def eui_screenshot(path: String): Int = Zone.acquire { implicit z => Lib.eui_screenshot(cstr(path)) }
+  def eui_test_screen(path: String): Int = Zone.acquire { implicit z => Lib.eui_test_screen(cstr(path)) }
   def eui_test_font_weight(family: String, weight: Int, italic: Int): Int =
-    Zone.acquire { implicit z => Lib.eui_test_font_weight(toCString(family), weight, italic) }
+    Zone.acquire { implicit z => Lib.eui_test_font_weight(cstr(family), weight, italic) }
   def eui_test_css_weight(weights: String, weight: Int): Int =
-    Zone.acquire { implicit z => Lib.eui_test_css_weight(toCString(weights), weight) }
+    Zone.acquire { implicit z => Lib.eui_test_css_weight(cstr(weights), weight) }
   def eui_frames_record(on: Int): Unit = Lib.eui_frames_record(on)
   /** The frames recorded into `out` (four numbers each), how many numbers. */
   def eui_frames_read(out: Array[Double]): Int = Lib.eui_frames_read(out.at(0), out.length.toCSize).toInt
@@ -147,12 +213,12 @@ object Abi {
   def eui_audit_report(): String = taken(Lib.eui_audit_report())
   inline def eui_calls(): Long = Lib.eui_calls()
   inline def eui_now(): Double = Lib.eui_now()
-  def eui_test_key(name: String, pressed: Int): Int = Zone.acquire { implicit z => Lib.eui_test_key(toCString(name), pressed) }
+  def eui_test_key(name: String, pressed: Int): Int = Zone.acquire { implicit z => Lib.eui_test_key(cstr(name), pressed) }
   def eui_test_chord(name: String, modifiers: Int): Int =
-    Zone.acquire { implicit z => Lib.eui_test_chord(toCString(name), modifiers) }
+    Zone.acquire { implicit z => Lib.eui_test_chord(cstr(name), modifiers) }
   def eui_test_click(node: Long): Int = Lib.eui_test_click(node)
   def eui_test_type(node: Long, text: String): Int =
-    Zone.acquire { implicit z => Lib.eui_test_type(node, toCString(text)) }
+    Zone.acquire { implicit z => Lib.eui_test_type(node, cstr(text)) }
   def eui_test_point(x: Double, y: Double): Int = Lib.eui_test_point(x, y)
   def eui_test_mouse(kind: Int, x: Double, y: Double, modifiers: Int): Int = Lib.eui_test_mouse(kind, x, y, modifiers)
   def eui_test_wheel(x: Double, y: Double, dy: Double): Int = Lib.eui_test_wheel(x, y, dy)

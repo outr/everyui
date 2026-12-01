@@ -56,10 +56,16 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
   /** What a press on a mention does (a click, a tap, or Enter on its paragraph), with the name as `mentions` has it and
     * the words it was pressed in, to show something by: none, and a mention is only drawn, not pressed. */
   val onMention: Var[Option[(String, Component) => Unit]] = own(Var(None))
+  /** Where it `measures`, how wide a line need be read to, read as its lines change: a line read as at least this wide
+    * that only grows (an answer streaming in) is not measured again, its width no longer mattering to whatever reads
+    * `natural` (a chat's bubble, no wider than its widest). Unbounded unless the app says: every line is measured as
+    * it changes. */
+  var measuredTo: () => Double = MarkdownView.unbounded
   private var stream = new MarkdownStream
   // (a link that is the app's to answer, which only a mention is here, never followed as an address)
   private var context = MarkdownContext(style, href => if (!everyui.component.RichText.acts(href)) onLink(href),
-    () => base, direction = direction, measures = measures, breaks = breaks, richTables = () => richTables.get,
+    () => base, direction = direction, measures = measures, measuredTo = () => measuredTo(),
+    breaks = breaks, richTables = () => richTables.get,
     tableLook = () => tableLook.get, mentions = () => mentions(), pressesMentions = () => onMention().nonEmpty,
     onMention = (name, at) => onMention.get.foreach(_(name, at)),
     blockActions = MarkdownView.everyView)
@@ -100,27 +106,9 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
   private def show(text: String): Unit = {
     val from = stream.update(text)
     val now = stream.blocks
-    val views = children()
-    var kept: Vector[Component] = views.take(from)
-    var gone: Vector[Component] = Vector.empty
-    var i = from
-    while (i < now.size) {
-      val was = if (i < drawn.size && i < views.size) Some(views(i)) else None
-      if (was.nonEmpty && (drawn(i) == now(i) || MarkdownBlocks.update(was.get, drawn(i), now(i)))) kept = kept :+ was.get
-      else {
-        was.foreach(v => gone = gone :+ v)
-        kept = kept :+ MarkdownBlocks.make(now(i), context, size.width())
-      }
-      i += 1
-    }
-    var j = math.max(now.size, from)
-    while (j < views.size) {
-      gone = gone :+ views(j)
-      j += 1
-    }
+    val was = drawn
     drawn = now
-    children @= kept
-    gone.foreach(_.dispose())
+    MarkdownBlocks.follow(this, was, now, from, b => MarkdownBlocks.make(b, context, size.width()))
     if (passagesMade.nonEmpty) remark()
   }
 
@@ -204,6 +192,8 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
 }
 
 object MarkdownView {
+  // no bound on how wide a line is measured to (`measuredTo`)
+  private val unbounded: () => Double = () => Double.PositiveInfinity
   /** Whether a view made from now on starts with tables that sort, filter, copy and export (its `richTables`). */
   val richTables: Var[Boolean] = Var(true)
   /** How a view made from now on draws its tables (its `tableLook`). */

@@ -33,7 +33,8 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
       else parts().flatMap(_.runs)
         .filter(r => everyui.component.RichText.acts(r.href)).map(r => (r.text, r.href))
         .foldLeft(List.empty[(String, String)])((out, l) => if (out.exists(_._2 == l._2)) out else out :+ l))))
-  private var shape = ""
+  // its lines' shape as last made: the picture each holds, none for words
+  private var shape: List[Option[String]] = Nil
   // where the view measures (`MarkdownContext.measures`): each line again on one line, out of sight, its width kept and
   // what measured it let go
   private lazy val probes: TextProbes = new TextProbes(this)
@@ -50,6 +51,8 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
   private val measured: Val[Vector[List[TextRun]]] = own(Val(if (!ctx.measures) Vector.empty
     else parts().toVector.filter(_.image.isEmpty).map(_.runs)))
   private var lineCount = -1
+  // the lines last measured
+  private var lastLines: Vector[List[TextRun]] = Vector.empty
   // the passages marked in each line, once there have been some (`mark`): until then nothing is kept for them
   private var marks: Option[Var[Vector[Vector[MarkSpan]]]] = None
 
@@ -111,9 +114,15 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
     * `inlines` where they stand. */
   private def build(): Unit = {
     val made = parts()
-    val now = made.map(p => p.image.map(i => "i" + i.src).getOrElse("t")).mkString("|")
-    if (now != shape) {
-      shape = now
+    // (compared line by line, nothing made for the lines as they stream in)
+    var was = shape
+    var next = made
+    while (was.nonEmpty && next.nonEmpty && was.head == next.head.image.map(_.src)) {
+      was = was.tail
+      next = next.tail
+    }
+    if (was.nonEmpty || next.nonEmpty) {
+      shape = made.map(_.image.map(_.src))
       pictures @= made.exists(_.image.nonEmpty)
       val old = children().filterNot(c => ctx.measures && probes.held.exists(_ eq c))
       val lines = made.indices.toVector.map(i => made(i).image match {
@@ -125,17 +134,25 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
     }
   }
 
-  // each line's words measured on one line, as they would be drawn on their own: afresh where they are other lines
+  // each line's words measured on one line, as they would be drawn on their own: afresh where they are other lines; as
+  // they stream in, in the probes measuring them already, only a line that changed measured again (`TextProbes.follow`)
   private def measure(lines: Vector[List[TextRun]]): Unit = {
     val fresh = lines.size != lineCount
     lineCount = lines.size
-    probes.measure(lines.map(shown => new RichText {
+    val was = lastLines
+    lastLines = lines
+    // (nothing to read where each line is as it was, or read as at least as wide as matters and only grew)
+    val cap = ctx.measuredTo()
+    val read = probes.widths()
+    val settled = !fresh && was.size == lines.size && read.exists(_.size == lines.size) &&
+      lines.indices.forall(i => lines(i) == was(i) || (read.get(i) >= cap && ParagraphView.grew(was(i), lines(i))))
+    if (!settled) probes.follow(lines, shown => new RichText {
       whiteSpace @= WhiteSpace.NoWrap
       font.size @= points
       direction @= ctx.direction
       wrapAnywhere @= true
       runs @= shown
-    }), fresh)
+    }, fresh)
   }
 
   def markWords: Vector[String] = if (!markable) Vector.empty
@@ -177,4 +194,19 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
   }
 
   override def kind: String = "ParagraphView"
+}
+
+object ParagraphView {
+  /** Whether line `now` is line `was` with more words after it: every run as it was but the last, whose words it
+    * starts with (the rest as it was), and any more after that. */
+  def grew(was: List[TextRun], now: List[TextRun]): Boolean = {
+    var a = was
+    var b = now
+    while (a.nonEmpty && a.tail.nonEmpty && b.nonEmpty && a.head == b.head) {
+      a = a.tail
+      b = b.tail
+    }
+    a.isEmpty || (a.tail.isEmpty && b.nonEmpty && (a.head == b.head ||
+      (b.head.text.startsWith(a.head.text) && a.head.copy(text = b.head.text) == b.head)))
+  }
 }

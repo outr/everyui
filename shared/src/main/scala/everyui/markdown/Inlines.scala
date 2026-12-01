@@ -6,7 +6,7 @@ package everyui.markdown
   *
   * Written with a parser's state in fields and loops over indices rather than local functions, which the Roku's
   * compiler does not take. */
-private[markdown] class Inlines(src: String, refs: Map[String, MdReference]) {
+private[markdown] class Inlines(src: String, refs: Map[String, MdReference], resumable: Boolean = false) {
   private var first: Piece = null
   private var last: Piece = null
   private var delimiters: Delimiter = null
@@ -16,6 +16,13 @@ private[markdown] class Inlines(src: String, refs: Map[String, MdReference]) {
   private var words: List[String] = Nil
   private var from = -1
   private var pos = 0
+  // where `resumable`, the last line end where every piece before it is as it will stay, however the words go on
+  // (`InlineMark`): where the next line starts, and the line end's piece; and whether something before here was left
+  // as itself for want of what may yet come (a backtick run or a `<` with no closer, a link's target cut off), which
+  // leaves none
+  private var markAt = -1
+  private var markPiece: Piece = null
+  private var unsure = false
 
   /** The pieces `src` is made of. */
   def parse(): List[MdInline] = {
@@ -25,10 +32,18 @@ private[markdown] class Inlines(src: String, refs: Map[String, MdReference]) {
     collect(first, null)
   }
 
+  /** Where `resumable`, after `parse`: where the words after its last settled line end start, and the pieces before
+    * them; none where there is no such line end. */
+  def settled: Option[(Int, List[MdInline])] =
+    if (markPiece == null) None else Some((markAt, collect(first, markPiece.next)))
+
   private def step(): Unit = {
     val c = src.charAt(pos)
     val special = c == '\\' || c == '`' || c == '*' || c == '_' || c == '~' || c == '[' || c == ']' || c == '<' ||
-      c == '&' || c == '\n' || c == '!' || c == 'h' || c == 'w'
+      c == '&' || c == '\n' || c == '!' ||
+      // (a letter that may start a bare link only where it does: each h and w cut the words there, a piece made for
+      // each stretch between them and all joined again)
+      (c == 'h' && src.startsWith("http", pos)) || (c == 'w' && src.startsWith("www.", pos))
     if (special) settle()
     if (!special) {
       if (from < 0) from = pos
@@ -78,10 +93,13 @@ private[markdown] class Inlines(src: String, refs: Map[String, MdReference]) {
   /** The words gathered so far, as a piece of text. */
   private def flush(): Unit = {
     settle()
-    val text = words.reverse.mkString
+    val text = joined
     if (text.nonEmpty) add(MdInline.Text(text))
     words = Nil
   }
+
+  // the words gathered, in order: most often one stretch, taken as it is
+  private def joined: String = if (words.isEmpty) "" else if (words.tail.isEmpty) words.head else words.reverse.mkString
 
   private def remove(p: Piece): Unit = {
     if (p.prev == null) first = p.next else p.prev.next = p.next
@@ -136,7 +154,7 @@ private[markdown] class Inlines(src: String, refs: Map[String, MdReference]) {
     * next line's leading spaces go. */
   private def lineEnd(hard: Boolean): Unit = {
     settle()
-    val text = words.reverse.mkString
+    val text = joined
     var spaces = 0
     while (spaces < text.length && text.charAt(text.length - 1 - spaces) == ' ') spaces += 1
     words = List(text.substring(0, text.length - spaces))
@@ -144,6 +162,7 @@ private[markdown] class Inlines(src: String, refs: Map[String, MdReference]) {
     add(if (hard || spaces >= 2) MdInline.HardBreak else MdInline.SoftBreak)
     pos += 1
     while (pos < src.length && src.charAt(pos) == ' ') pos += 1
+    if (resumable && brackets == null && !unsure) mark()
   }
 
   // ---- code ----
@@ -162,6 +181,7 @@ private[markdown] class Inlines(src: String, refs: Map[String, MdReference]) {
       }
     }
     if (end < 0) {
+      unsure = true
       say(src.substring(pos, pos + ticks))
       pos += ticks
     }
@@ -213,6 +233,26 @@ private[markdown] class Inlines(src: String, refs: Map[String, MdReference]) {
   /** Match the delimiters above `bottom` into emphasis, strong emphasis and strikethrough, as CommonMark's "process
     * emphasis" does, then take them all off the stack. */
   private def emphasis(bottom: Delimiter): Unit = {
+    pair(bottom)
+    while (delimiters != null && (delimiters ne bottom)) unstack(delimiters)
+  }
+
+  // a line end where what is before it is settled, where it is: the emphasis closed so far matched (each closer finds
+  // the opener it will whatever follows, the closers taken in order), and none left that could open, so nothing after
+  // can reach back into it; the closers left, which nothing will match, taken off the stack as the end would
+  private def mark(): Unit = {
+    pair(null)
+    var d = delimiters
+    while (d != null && !d.canOpen) d = d.prev
+    if (d == null) {
+      while (delimiters != null) unstack(delimiters)
+      markAt = pos
+      markPiece = last
+    }
+  }
+
+  // the delimiters above `bottom` matched (`emphasis`), those left kept
+  private def pair(bottom: Delimiter): Unit = {
     var closer = delimiters
     if (closer eq bottom) closer = null
     else while (closer.prev != null && (closer.prev ne bottom)) closer = closer.prev
@@ -237,7 +277,6 @@ private[markdown] class Inlines(src: String, refs: Map[String, MdReference]) {
         else closer = wrap(found, closer)
       }
     }
-    while (delimiters != null && (delimiters ne bottom)) unstack(delimiters)
   }
 
   private def matches(opener: Delimiter, closer: Delimiter): Boolean =
@@ -337,6 +376,8 @@ private[markdown] class Inlines(src: String, refs: Map[String, MdReference]) {
       }
       brackets = opener.before
       if (end < 0) {
+        // (a target or a label more words may finish)
+        if (pos + 1 < src.length && (src.charAt(pos + 1) == '(' || src.charAt(pos + 1) == '[')) unsure = true
         say("]")
         pos += 1
       }
@@ -452,6 +493,7 @@ private[markdown] class Inlines(src: String, refs: Map[String, MdReference]) {
       pos = end + 1
     }
     else {
+      if (end < 0) unsure = true
       say("<")
       pos += 1
     }
@@ -506,6 +548,30 @@ object Inlines {
   /** The pieces of a paragraph's source `src`, resolving references by `refs` (normalised labels). */
   def parse(src: String, refs: Map[String, MdReference]): List[MdInline] =
     if (src.isEmpty) Nil else new Inlines(src, refs).parse()
+
+  /** The pieces of `src`, as `parse` gives them, and where to go on from: where `src` goes on from `mark`'s source
+    * (an answer streaming in), only the words after its last settled line end are parsed, the pieces before it kept.
+    * Whatever is before a line end where no emphasis, link or code is left open, nor anything left as itself for want of
+    * a closer, stays as it is however the words go on. */
+  def resume(src: String, refs: Map[String, MdReference], mark: InlineMark): (List[MdInline], InlineMark) = {
+    val from = if (mark.at > 0 && mark.at < src.length && mark.refs == refs &&
+      Inlines.begins(src, mark.source, mark.at)) mark.at else 0
+    val tail = if (from == 0) src else src.substring(from)
+    val parser = new Inlines(tail, refs, resumable = true)
+    val made = if (tail.isEmpty) Nil else parser.parse()
+    val before = if (from == 0) Nil else mark.pieces
+    parser.settled match {
+      case Some((at, pieces)) => (before ++ made, new InlineMark(src, from + at, before ++ pieces, refs))
+      case None => (before ++ made, if (from == 0) InlineMark.none else new InlineMark(src, from, before, refs))
+    }
+  }
+
+  /** Whether `a` and `b` begin with the same `n` characters (both at least as long). */
+  def begins(a: String, b: String, n: Int): Boolean = a.length >= n && b.length >= n && {
+    var k = 0
+    while (k < n && a.charAt(k) == b.charAt(k)) k += 1
+    k == n
+  }
 
   /** Whether `c` is punctuation to emphasis: ASCII's, or anything that is neither a letter, a digit nor a space. */
   def punctuation(c: Char): Boolean =

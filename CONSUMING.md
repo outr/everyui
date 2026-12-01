@@ -2774,7 +2774,12 @@ message by the same author now sits straight above it, so nothing on the screen 
 
 A transcript shows each message as Markdown by default (`MessageMarkdown`): as wide as its widest line up to the widest
 a bubble's words may be, so a short reply makes a narrow bubble, with code, a table, a rule or a picture taking all of
-that; the line breaks it was typed with kept; and a streaming message parsed again from its last block alone.
+that; the line breaks it was typed with kept; and a streaming message parsed again from its last block alone, a paragraph
+from its last line. While a message streams, its words are drawn at most once a frame however many tokens come in
+it, not at all while it is out of sight (a tab behind another, the window away: `isActive`), all of them at once as it
+shows again, and its row's name to a screen reader takes them up at most every `Transcript.nameEvery` seconds (1),
+all of them once it is done. `MarkdownView.measuredTo` bounds how wide a line is measured (a bubble's widest, in a
+`MessageMarkdown`): a line read at least that wide that only grows is not measured again.
 `render = MessageText.plain` shows plain text instead. A screen reader hears a message as it reads, not its Markdown
 (`Transcript.said`, its row's name and what is announced as a message arrives; `MarkdownPlain.spoken`): no fences, no
 `**` or backticks, a link's words without where it goes, a terminal's block (```` ```ansi ````) its words without the
@@ -3329,9 +3334,12 @@ Without anything set, a message costs less than it did: its spinner is made only
 measures its width (a bubble as narrow as a short reply) and a table's columns read their words once, out of sight,
 and keep only the number, where each line and each cell had one or two twins kept beside it; on the web a highlighted
 token's colour is a class of the page's, one for each colour, and code between the tokens is words alone, with no span
-of its own; and code that grows as it streams is drawn again from the first run that changed, not whole. Runs drawn
-alike one after another are one run (`TextRun.merged`), and a highlighted block joins tokens of one colour with only
-spaces between them (`Highlight`). Nothing looks different.
+of its own; and code that grows as it streams is drawn again from the first run that changed, not whole. A list, a quote
+and a code block whose language arrives a letter at a time take their new words in place too, never made again; a line
+that grows is measured in the probe already measuring it; and a transcript places its rows again only where one came
+out at another height, writing only what changed. Runs drawn alike one after another are one run (`TextRun.merged`),
+and a highlighted block joins tokens of one colour with only spaces between them (`Highlight`). Nothing looks
+different.
 
 ### Composer (`everyui.chat`)
 

@@ -8,10 +8,13 @@ import reactify.*
   * start from. Its actions (`MarkdownView.blockActions`: by default Copy quote, where there is a clipboard) sit in its
   * top corner at the other side (`BlockActionBar`), in room kept for them beside its words, so they never cover them;
   * it is at least as tall as they are, words shorter
-  * than them centred beside them. */
+  * than them centred beside them. A quote that grows takes its new blocks in place (`take`). */
 class QuoteView(blocks: List[MdBlock], ctx: MarkdownContext, width: => Double, depth: Int) extends Container {
   private val gap = 14.0
-  private val actions: List[BlockAction] = MarkdownBlocks.actions(BlockKind.Quote, ctx, () => MdBlock.Quote(blocks))
+  // its blocks as they are drawn, and which way their first letter with a direction reads
+  private var shown: List[MdBlock] = blocks
+  private var lean: Option[Boolean] = MarkdownBlocks.lean(blocks)
+  private val actions: List[BlockAction] = MarkdownBlocks.actions(BlockKind.Quote, ctx, () => MdBlock.Quote(shown))
   private val bar: Option[BlockActionBar] =
     if (actions.isEmpty) None else Some(new BlockActionBar(actions, this, always = false))
   // the room kept for the actions beside the words
@@ -47,7 +50,22 @@ class QuoteView(blocks: List[MdBlock], ctx: MarkdownContext, width: => Double, d
   def actionButtons: Vector[BlockActionButton] = bar.map(_.buttons).getOrElse(Vector.empty)
 
   // whether its words read right to left
-  private def rtl: Boolean = ctx.rightToLeft(blocks)
+  private def rtl: Boolean = ctx.rightToLeftBy(lean)
+
+  /** Whether it took `next`, its blocks as a quote that grows (an answer streaming in) has them, in place: reading as
+    * it did, its blocks followed as a view's are. */
+  def take(next: List[MdBlock]): Boolean = {
+    val leans = MarkdownBlocks.lean(next)
+    val fits = ctx.rightToLeftBy(leans) == rtl
+    if (fits) {
+      val was = shown
+      shown = next
+      lean = leans
+      MarkdownBlocks.follow(body, was.toVector, next.toVector, 0,
+        b => MarkdownBlocks.make(b, inside, body.size.width(), depth))
+    }
+    fits
+  }
 
   override def kind: String = "QuoteView"
 }

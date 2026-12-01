@@ -21,9 +21,23 @@ class RichFlow extends TextFlow {
   /** The words of every run. */
   def text: String = runs.map(_.text).mkString
 
+  /** Which way its words read by their first letter with a direction (`Bidi.firstStrong`), read run by run. */
+  def firstStrong: Option[Boolean] = {
+    var found: Option[Boolean] = None
+    var rest = runs
+    while (found.isEmpty && rest.nonEmpty) {
+      found = Bidi.firstStrong(rest.head.text)
+      rest = rest.tail
+    }
+    found
+  }
+
+  // whether any run's words have letters that read right to left, read run by run with nothing made
+  private def rightToLeft: Boolean = runs.exists(r => Bidi.anyRightToLeft(r.text))
+
   /** The runs as they are laid out, each with its words as drawn (a picture is one place among them, standing for its
     * words): what the places among the flow's words (`hitTest`, `rangeShape`) count. */
-  def laid: List[(TextRun, String)] = drawn.map(d => (d._1, d._2))
+  def laid: List[(TextRun, String)] = drawn.toList.map(d => (d._1, d._2))
 
   /** The words selected with the pointer lit behind their letters, from one place among the laid-out words to another
     * (`TextSelection`); none where the two are one. */
@@ -74,7 +88,7 @@ class RichFlow extends TextFlow {
 
   // words with right-to-left letters are drawn in a face that has them and broken into lines here, at the width it is
   // given, as JavaFX cannot draw them in order in a fallback face nor wrap them (`RtlText`)
-  prefWidthProperty.addListener((_, _, _) => if (Bidi.anyRightToLeft(text)) draw())
+  prefWidthProperty.addListener((_, _, _) => if (rightToLeft) draw())
 
   // the runs wrapped a hair wider than the width given: JavaFX wraps a flow at its width, and laid out once before it has
   // one (where a bounds query reaches it before the first layout pass: each letter on a line of its own), it lays the
@@ -96,38 +110,68 @@ class RichFlow extends TextFlow {
   }
 
   private def draw(): Unit = {
-    val shown = runs.filter(_.text.nonEmpty)
-    val rtl = Bidi.anyRightToLeft(text)
-    val fonts = shown.map(run => face(run, rtl))
-    val width = getPrefWidth
-    val words = if (rtl && width > 0.0) RtlText.lines(shown.map(_.text).zip(fonts), width) else shown.map(_.text)
-    val now = shown.zip(words).zip(fonts).map(p => (p._1._1, p._1._2, p._2))
+    val rtl = rightToLeft
+    // (after the marks behind them, where there are some)
+    val lead = if (marking) 1 else 0
     // the nodes of the runs that begin as the last did kept, only those from the first that changed made again: code
     // that grows as an answer streams in draws its last lines, not the whole block; a run drawn as the one in its place
     // in every way but its words keeps its node too, its words written into it (a line whose time moves on each second)
-    var kept = 0
-    // (after the marks behind them, where there are some)
-    val lead = if (marking) 1 else 0
-    if (colour == drawnColour && italic == drawnItalic && getChildren.size == drawn.size + lead) {
-      var was = drawn
-      var next = now
-      while (was.nonEmpty && next.nonEmpty && (was.head == next.head || RichFlow.rewordable(was.head, next.head))) {
-        if (was.head != next.head) getChildren.get(lead + kept).asInstanceOf[Text].setText(next.head._2)
-        kept += 1
-        was = was.tail
+    val alike = colour == drawnColour && italic == drawnItalic && getChildren.size == drawn.size + lead
+    if (alike && !rtl && !drawnRtl && family == drawnFamily && weight == drawnWeight && size == drawnSize) {
+      // left to right in the faces they had, the runs kept need nothing worked out again or made for them: a token
+      // streamed into a long paragraph costs its own run
+      var k = 0
+      var next = runs
+      while (k < drawn.size && next.nonEmpty && (next.head.text.isEmpty || next.head == drawn(k)._1)) {
+        if (next.head.text.nonEmpty) k += 1
         next = next.tail
       }
+      var now = drawn.take(k)
+      while (k < drawn.size && next.nonEmpty &&
+        (next.head.text.isEmpty || next.head == drawn(k)._1 || RichFlow.rewordable(drawn(k)._1, next.head))) {
+        val run = next.head
+        if (run.text.nonEmpty) {
+          if (run != drawn(k)._1) getChildren.get(lead + k).asInstanceOf[Text].setText(run.text)
+          now = now :+ (run, run.text, drawn(k)._3)
+          k += 1
+        }
+        next = next.tail
+      }
+      val added = next.filter(_.text.nonEmpty).map(run => (run, run.text, face(run, false)))
+      getChildren.remove(lead + k, getChildren.size)
+      if (added.nonEmpty) getChildren.addAll(added.map(p => if (p._1.image.nonEmpty) picture(p._1, p._3)
+        else piece(p._1, p._2, p._3))*)
+      drawn = now ++ added
     }
-    val made = now.drop(kept).map(p => if (p._1.image.nonEmpty) picture(p._1, p._3) else piece(p._1, p._2, p._3))
-    if (kept == 0) getChildren.setAll(made*)
     else {
-      getChildren.remove(lead + kept, getChildren.size)
-      getChildren.addAll(made*)
+      val shown = runs.filter(_.text.nonEmpty)
+      val fonts = shown.map(run => face(run, rtl))
+      val width = getPrefWidth
+      val words = if (rtl && width > 0.0) RtlText.lines(shown.map(_.text).zip(fonts), width) else shown.map(_.text)
+      val now = shown.zip(words).zip(fonts).map(p => (p._1._1, p._1._2, p._2)).toVector
+      var kept = 0
+      if (alike) {
+        while (kept < drawn.size && kept < now.size && (drawn(kept) == now(kept) || (drawn(kept)._3 == now(kept)._3 &&
+          RichFlow.rewordable(drawn(kept)._1, now(kept)._1)))) {
+          if (drawn(kept) != now(kept)) getChildren.get(lead + kept).asInstanceOf[Text].setText(now(kept)._2)
+          kept += 1
+        }
+      }
+      val made = now.drop(kept).map(p => if (p._1.image.nonEmpty) picture(p._1, p._3) else piece(p._1, p._2, p._3))
+      if (kept == 0) getChildren.setAll(made*)
+      else {
+        getChildren.remove(lead + kept, getChildren.size)
+        getChildren.addAll(made*)
+      }
+      drawn = now
     }
-    drawn = now
     behind()
     drawnColour = colour
     drawnItalic = italic
+    drawnRtl = rtl
+    drawnFamily = family
+    drawnWeight = weight
+    drawnSize = size
   }
 
   // a highlighted passage's marks behind its runs while any is marked, and the words selected with the pointer lit there
@@ -186,9 +230,13 @@ class RichFlow extends TextFlow {
   }
 
   // what the nodes draw (`draw`): each run with its words and face, and the paragraph's colour and slant
-  private var drawn: List[(TextRun, String, Font)] = Nil
+  private var drawn: Vector[(TextRun, String, Font)] = Vector.empty
   private var drawnColour = ""
   private var drawnItalic = false
+  private var drawnRtl = false
+  private var drawnFamily = ""
+  private var drawnWeight = 0
+  private var drawnSize = 0.0
 
   // the face `run` is drawn in: its own, or the paragraph's; for right-to-left words, one that has their letters
   // unless it is the run's own (code)
@@ -284,10 +332,10 @@ object RichFlow {
     out.reverse.filter(b => b._3 > 0.0 && b._4 > 0.0)
   }
 
-  /** Whether `now` (a run, its words and its face) is drawn as `was` in every way but its words, neither a picture: its
-    * node is kept, its words written into it. */
-  def rewordable(was: (TextRun, String, Font), now: (TextRun, String, Font)): Boolean =
-    was._1.image.isEmpty && now._1.image.isEmpty && was._3 == now._3 && was._1.copy(text = now._1.text) == now._1
+  /** Whether run `now` is drawn as `was` in every way but its words, neither a picture: in the same face, its node is
+    * kept, its words written into it. */
+  def rewordable(was: TextRun, now: TextRun): Boolean =
+    was.image.isEmpty && now.image.isEmpty && was.copy(text = now.text) == now
 
   // the runs' pictures by address, loaded once, behind the drawing: a custom emoji is in many messages
   private val pictures = scala.collection.mutable.HashMap.empty[String, javafx.scene.image.Image]

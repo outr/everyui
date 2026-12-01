@@ -92,6 +92,25 @@ private[markdown] object MarkdownBlocks {
   def widest(widths: Seq[Option[Double]]): Option[Double] =
     if (widths.exists(_.isEmpty)) None else Some(widths.foldLeft(0.0)((w, o) => math.max(w, o.getOrElse(0.0))))
 
+  /** Which way the first letter with a direction of `blocks`' words reads (`Bidi.firstStrong` of `words`), read only as
+    * far as that letter: none where none has one. */
+  def lean(blocks: List[MdBlock]): Option[Boolean] = {
+    var found: Option[Boolean] = None
+    var rest = blocks
+    while (found.isEmpty && rest.nonEmpty) {
+      found = rest.head match {
+        case MdBlock.Paragraph(content) => everyui.text.Bidi.firstStrong(MdInline.plain(content))
+        case MdBlock.Heading(_, content) => everyui.text.Bidi.firstStrong(MdInline.plain(content))
+        case MdBlock.Quote(inside) => lean(inside)
+        case MdBlock.BulletList(_, _, _, items) => lean(items.flatMap(_.blocks))
+        case MdBlock.TableBlock(_, header, _) => lean(header.map(c => MdBlock.Paragraph(c)))
+        case _ => None
+      }
+      rest = rest.tail
+    }
+    found
+  }
+
   /** The words of `blocks`, as plain text, for which way they read. */
   def words(blocks: List[MdBlock]): String = blocks.map {
     case MdBlock.Paragraph(content) => MdInline.plain(content)
@@ -102,8 +121,37 @@ private[markdown] object MarkdownBlocks {
     case _ => ""
   }.mkString(" ")
 
+  /** `into`'s blocks, drawn for `was`, brought to `now`: those before `from` kept as they are, each after it kept where
+    * its block is the same or it takes the new one in place (`update`), else made again (`make`), and those past the
+    * end taken apart. Its children are written only where one of them changed, so a block that grows in place (an
+    * answer streaming in) lays out nothing around it but what its new size moves. */
+  def follow(into: Container, was: Vector[MdBlock], now: Vector[MdBlock], from: Int, make: MdBlock => Component): Unit = {
+    val views = into.children()
+    var kept: Vector[Component] = views.take(from)
+    var gone: Vector[Component] = Vector.empty
+    var i = from
+    while (i < now.size) {
+      val view = if (i < was.size && i < views.size) Some(views(i)) else None
+      if (view.nonEmpty && (was(i) == now(i) || update(view.get, was(i), now(i)))) kept = kept :+ view.get
+      else {
+        view.foreach(v => gone = gone :+ v)
+        kept = kept :+ make(now(i))
+      }
+      i += 1
+    }
+    var j = math.max(now.size, from)
+    while (j < views.size) {
+      gone = gone :+ views(j)
+      j += 1
+    }
+    if (gone.nonEmpty || kept.size != views.size || kept.indices.exists(k => !(kept(k) eq views(k)))) into.children @= kept
+    gone.foreach(_.dispose())
+  }
+
   /** Whether `view`, drawn for `was`, took `now` in place: a paragraph's or a heading's new words, a code block's new
-    * code (in the same language), a table's new rows (under the same header, where the table sorts and filters). */
+    * code and language, a list's items (numbered and spaced as they were, each item's blocks followed in
+    * place, new ones added), a quote's blocks, a table's new rows (under the same header, where the table sorts and
+    * filters). */
   def update(view: Component, was: MdBlock, now: MdBlock): Boolean = (view, was, now) match {
     case (f: BlockFrame, _, _) =>
       val took = update(f.view, was, now)
@@ -115,9 +163,12 @@ private[markdown] object MarkdownBlocks {
     case (p: ParagraphView, MdBlock.Heading(a, _), MdBlock.Heading(b, content)) if a == b =>
       p.inlines @= content
       true
-    case (c: CodeBlockView, MdBlock.CodeBlock(_, _, _), MdBlock.CodeBlock(language, code, _)) if c.language == language =>
+    case (c: CodeBlockView, MdBlock.CodeBlock(_, _, _), MdBlock.CodeBlock(language, code, _)) =>
+      c.languageNow @= language
       c.code @= code
       true
+    case (l: ListView, _, next: MdBlock.BulletList) => l.take(next)
+    case (q: QuoteView, _, MdBlock.Quote(blocks)) => q.take(blocks)
     case (t, MdBlock.TableBlock(align, header, _), next: MdBlock.TableBlock)
       if align == next.align && header == next.header =>
       everyui.render.TableAccess.update(t, next)

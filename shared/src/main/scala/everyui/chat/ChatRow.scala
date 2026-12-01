@@ -4,6 +4,7 @@ import everyui.Color
 import everyui.component.{Component, Container}
 import everyui.component.types.Semantics
 import everyui.list.ListRow
+import everyui.render.Platform
 import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
@@ -94,14 +95,56 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
     * is heard after it (`Transcript.describedOf`), which follows it; bound again once what its message asks is made
     * (`ChatEntry.Message.attention`), which it could not follow before. */
   private[chat] def resay(): Unit = {
-    semantics := item().map(e => Semantics("listitem", label = transcript.named(e))).getOrElse(Semantics.Plain)
+    semantics := item().map(e => Semantics("listitem", label = transcript.named(e, heard()))).getOrElse(Semantics.Plain)
     accessibleDescription := item().map(transcript.describedOf).getOrElse("")
   }
+
+  // ---- a message's words in its name: taken up at most every `Transcript.nameEvery` seconds while they stream in ----
+
+  // the words its name says, for a message; the message they are of, and what it was listened to with
+  private val heard: Var[Option[String]] = own(Var(None))
+  private var hearing: Option[ChatEntry.Message] = None
+  private var unhear: () => Unit = () => ()
+  private var due = false
+  private def hear(): Unit = {
+    val m = item() match {
+      case Some(m: ChatEntry.Message) => Some(m)
+      case _ => None
+    }
+    if (!(m.isEmpty && hearing.isEmpty) && !m.exists(x => hearing.exists(_ eq x))) {
+      unhear()
+      unhear = () => ()
+      hearing = m
+      m.foreach { x =>
+        val words = x.text.attach(_ => took(x))
+        val streams = x.streaming.attach(_ => took(x))
+        unhear = () => {
+          x.text.reactions -= words
+          x.streaming.reactions -= streams
+        }
+      }
+      heard @= m.map(_.text())
+    }
+  }
+  // the words taken up at once, or while they stream in once `nameEvery` has passed since they last were
+  private def took(m: ChatEntry.Message): Unit =
+    if (!m.streaming()) heard @= Some(m.text())
+    else if (!due) {
+      due = true
+      Platform.after(Transcript.nameEvery, () => {
+        due = false
+        if (hearing.exists(_ eq m) && !takenApart) heard @= Some(m.text())
+      })
+    }
+  onDispose(() => unhear())
+
   /** Its view made again where its entry now leads its group and did not, or no longer does (`Transcript.regroup`). */
   private[chat] def regroup(): Unit = rebuild()
 
+  hear()
   resay()
   item.attach { _ =>
+    hear()
     rebuild()
     transcript.rowMoved(this)
   }

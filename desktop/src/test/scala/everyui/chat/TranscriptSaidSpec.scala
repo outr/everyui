@@ -38,8 +38,10 @@ class TranscriptSaidSpec extends FxSpec {
   }
 
   // the name its row gives a screen reader
-  private def rowSaid(t: Transcript, key: String): String =
-    fx(t.list.rowAt(t.list.indexOf(key)).get.asInstanceOf[ChatRow].semantics().label)
+  private def rowSaid(t: Transcript, key: String): String = fx(said(t, key))
+  // (on the FX thread)
+  private def said(t: Transcript, key: String): String =
+    t.list.rowAt(t.list.indexOf(key)).get.asInstanceOf[ChatRow].semantics().label
 
   private val build = "Build output:\n\n```ansi\n" + esc + "[2m10:00:01" + esc + "[0m " + esc + "[1;31mERROR" + esc +
     "[0m tests failed\n" + esc + "[32mok" + esc + "[0m " + esc + "]8;;https://ci.example/run/7" + esc + "\\run 7" +
@@ -99,14 +101,25 @@ class TranscriptSaidSpec extends FxSpec {
       try fx(t.said(m)) shouldBe "Ada: " + words finally fx(t.dispose())
     }
 
-    "follow a message's words as they change, as they stream in" in {
+    "follow a message's words as they stream in, at most every nameEvery seconds, and all of them once done" in {
       val m = ChatEntry.message("m", ada, self = false, "**Work", streaming = true)
       val t = transcript(Var(Vector(m)))
       onScreen(t) {
         settle(t)
         rowSaid(t, "m") shouldBe "Ada: **Work"
-        fx(m.text @= "**Working** on `it`")
-        rowSaid(t, "m") shouldBe "Ada: Working on it"
+        // not at every word: once the time has passed, as they are then
+        fx {
+          m.text @= "**Working** on"
+          m.text @= "**Working** on `it`"
+        }
+        rowSaid(t, "m") shouldBe "Ada: **Work"
+        eventually(said(t, "m") == "Ada: Working on it") shouldBe true
+        // and as they are done, at once
+        fx {
+          m.text @= "**Working** on `it`, done."
+          m.streaming @= false
+        }
+        rowSaid(t, "m") shouldBe "Ada: Working on it, done."
       }
     }
 

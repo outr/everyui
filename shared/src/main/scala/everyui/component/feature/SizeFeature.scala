@@ -15,11 +15,11 @@ class SizeFeature(component: Component) {
   private var widthSize: ComponentSize = null
   private var heightSize: ComponentSize = null
   lazy val width: SizeProperty = {
-    widthSize = new ComponentSize(component, across = true)
+    widthSize = ComponentSize(component, across = true)
     widthSize
   }
   lazy val height: SizeProperty = {
-    heightSize = new ComponentSize(component, across = false)
+    heightSize = ComponentSize(component, across = false)
     heightSize
   }
 

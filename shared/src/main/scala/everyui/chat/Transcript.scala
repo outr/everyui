@@ -248,16 +248,20 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     * aside's hint, its body and how it stands; then its rail's `railLabel`, where it has one. A message's words, a
     * summary, an aside and a body are said as they read (`spoken`, `MarkdownLine.words`), not as the Markdown they
     * were written in. */
-  def said(entry: ChatEntry): String = railed(entry, saidOf(entry))
+  def said(entry: ChatEntry): String = railed(entry, saidOf(entry, None))
 
   /** An entry's name to a screen reader, as its row has it: what `said` says, less what may follow a clock (a running
     * tool call's time, in its aside and the aside's hint), which would change the name each second and have a reader
     * say it again as it did. That is its description (`describedOf`), heard after the name, which is kept up to date
     * and not said again as it changes; the rest of the transcript keeps its clocks out of its names already (a
     * message's time, reasoning's and work's). */
-  def named(entry: ChatEntry): String = entry match {
+  def named(entry: ChatEntry): String = named(entry, None)
+
+  /** `named`, with a message's words as `words` gives them where it does (a row's, taken up at most every
+    * `nameEvery` seconds while they stream in) rather than as they are. */
+  private[chat] def named(entry: ChatEntry, words: Option[String]): String = entry match {
     case a: ChatEntry.Activity => railed(a, activitySaid(a, ""))
-    case _ => said(entry)
+    case _ => railed(entry, saidOf(entry, words))
   }
 
   /** What a screen reader hears of an entry after its name (`named`): a tool call's aside and the aside's hint, said as
@@ -279,18 +283,19 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     (if (described.isEmpty) "" else ", " + described) +
     (if (a.body().isEmpty) "" else ": " + spoken(a.body())) + ", " + ActivityView.said(a.status())
 
-  private def saidOf(entry: ChatEntry): String = entry match {
+  private def saidOf(entry: ChatEntry, words: Option[String]): String = entry match {
     case w: ChatEntry.Marker if Grouping.isWork(w) => slotOf(w).map { s =>
       val work = s.working()
       work.who.name + ", " + ChatWords.busy + ", " + work.what
     }.getOrElse("")
     case m: ChatEntry.Message =>
-      val marked = highlightsOf(m)
+      val text = words.getOrElse(m.text())
+      val marked = highlightsOf(m, text)
       val asks = MessageView.label(m.attentionNow).map(MessageView.counted(_, marked.size))
         .getOrElse(Attention.said(m.attentionNow))
       // (where it goes or came from after its author: "Ada, Reply to everyui: …")
       m.author.name + m.directionNow.map(d => ", " + MessageDirection.said(d)).getOrElse("") + ": " +
-        spoken(m.text()) + (if (asks.isEmpty) "" else ", " + asks) +
+        spoken(text) + (if (asks.isEmpty) "" else ", " + asks) +
         marked.map(", " + _.said).mkString
     case a: ChatEntry.Activity => activitySaid(a, describedOf(a))
     case t: ChatEntry.Thinking => t.done().map(d => ChatWords.thoughtFor(ChatTime.span(d))).getOrElse(ChatWords.thinking)
@@ -299,10 +304,10 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   }
 
   // the highlights of `m` found in its words (`ChatEntry.Message.highlights`), in order: none, unless it has some
-  private def highlightsOf(m: ChatEntry.Message): Vector[MessageHighlight] = {
+  private def highlightsOf(m: ChatEntry.Message, text: String): Vector[MessageHighlight] = {
     val all = m.highlightsNow
     if (all.isEmpty || plainText()) Vector.empty
-    else all.zip(everyui.markdown.Passages.found(m.text(), all.map(_.passage))).collect { case (h, true) => h }
+    else all.zip(everyui.markdown.Passages.found(text, all.map(_.passage))).collect { case (h, true) => h }
   }
 
   /** `c`, a part of the entry `entryId`'s view (a highlighted passage), brought into view: left where it is where it
@@ -1239,6 +1244,10 @@ object Transcript {
   val loadAhead: Double = 600.0
   /** The room a revealed passage keeps from the turn header, the view's edges and "Jump to latest". */
   val revealRoom: Double = 16.0
+  /** How often, in seconds, a row's name to a screen reader takes up a message's words while they stream in: each word
+    * read the whole message out as Markdown again, and wrote the platform a new name, a token costing the message.
+    * Once it has streamed in, its name has all of it at once. */
+  val nameEvery: Double = 1.0
   /** How long a press on the turn header glides to the turn's start, in milliseconds. */
   val turnGlide: Long = 250L
   /** Below this width, a phone's: everything in the flow takes all of it but the side margins, the avatar goes small

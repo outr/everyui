@@ -19,24 +19,28 @@ import reactify.*
   * A terminal's output (`CodeBlockView.terminal`: its escapes, or a language of "ansi" or "terminal") is drawn as a
   * terminal draws it, its SGR colours and attributes in the theme's terminal palette (`AnsiText`, `LogTheme`) over
   * any highlighting, an OSC 8 link kept as a link and every other escape dropped; the label is the language the
-  * block was given, none where it was given none, and what is copied is the words without their escapes. */
-class CodeBlockView(val language: String, source: String, ctx: MarkdownContext, width: => Double) extends Container {
+  * block was given, none where it was given none, and what is copied is the words without their escapes.
+  *
+  * Its language can change too (`languageNow`), as the fence's first line streams in a letter at a time. */
+class CodeBlockView(language0: String, source: String, ctx: MarkdownContext, width: => Double) extends Container {
   /** The code it shows. */
   val code: Var[String] = own(Var(source))
+  /** The language it is coloured for, and named in its header. */
+  val languageNow: Var[String] = own(Var(language0))
   private val pad = 12.0
   private val points = ctx.style.codePoints
   // its actions (`MarkdownView.blockActions`: its Copy, where there is a clipboard), always shown in its header
   private val actions: List[BlockAction] =
-    MarkdownBlocks.actions(BlockKind.Code, ctx, () => MdBlock.CodeBlock(language, code.get))
+    MarkdownBlocks.actions(BlockKind.Code, ctx, () => MdBlock.CodeBlock(languageNow.get, code.get))
   private val bar: Option[BlockActionBar] =
     if (actions.isEmpty) None else Some(new BlockActionBar(actions, this, always = true))
   // a line for the language's name and the actions: as tall as a finger's button where there is no fine pointer
-  private val header =
+  private val header: Val[Double] = own(Val(
     if (bar.nonEmpty && !Platform.pointerSupport()) BlockActionBar.size()
-    else if (language.nonEmpty || bar.nonEmpty) 30.0
-    else 0.0
+    else if (languageNow().nonEmpty || bar.nonEmpty) 30.0
+    else 0.0))
 
-  private val name = TextView(language, points * 0.85, Theme.muted())
+  private val name = TextView("", points * 0.85, Theme.muted())
   private val text = new RichText {
     font.family @= "Roboto Mono"
     font.size @= points
@@ -46,7 +50,7 @@ class CodeBlockView(val language: String, source: String, ctx: MarkdownContext, 
     color := Theme.text()
     // code reads left to right whatever the words about it do
     direction @= TextDirection.LeftToRight
-    runs := CodeBlockView.runs(code(), language)
+    runs := CodeBlockView.runs(code(), languageNow())
   }
   // the room after the longest line, as there is before it
   private val end = new Container {
@@ -73,23 +77,24 @@ class CodeBlockView(val language: String, source: String, ctx: MarkdownContext, 
   backgroundColor := (if (MarkdownView.codeOpacity().isEmpty && Theme.surfaceOpacity() >= 1.0) MarkdownView.codeColour()
     else MarkdownView.codeOver(beneath().getOrElse(Color.Black)))
   radius @= 8.0
-  semantics @= Semantics("code", label = language)
+  semantics := Semantics("code", label = languageNow())
   name.position.left @= pad
-  name.position.top := (header - name.size.height()) / 2.0
-  name.visible @= language.nonEmpty
+  name.content := languageNow()
+  name.position.top := (header() - name.size.height()) / 2.0
+  name.visible := languageNow().nonEmpty
   // what is over the code is not of it
   name.copyAs @= "none"
   bar.foreach(b => b.place(size.width() - b.across - BlockActionBar.inset, 0.0))
   text.position.left @= pad
-  text.position.top @= (if (header > 0.0) 0.0 else pad)
+  text.position.top := (if (header() > 0.0) 0.0 else pad)
   end.position.left := text.position.left() + text.size.width()
   scroll.content.children ++= List(text, end)
-  scroll.position.top @= header
+  scroll.position.top := header()
   scroll.size.width := size.width()
   scroll.size.height := text.position.top() + text.size.height() + pad
   // the arrows scroll it only where there is somewhere to scroll to
   scroll.focusable := text.size.width() + pad * 2.0 > scroll.size.width()
-  size.height := header + scroll.size.height()
+  size.height := header() + scroll.size.height()
   // a terminal's links go where the view's other links go
   text.follow = href => ctx.press(href, this)
   children ++= List(scroll, name) ++ actionButtons
@@ -98,9 +103,12 @@ class CodeBlockView(val language: String, source: String, ctx: MarkdownContext, 
   def actionButtons: Vector[BlockActionButton] = bar.map(_.buttons).getOrElse(Vector.empty)
 
   /** What its Copy puts on the clipboard: the code, its escapes taken out where it is a terminal's. */
-  def copied: String = CodeBlockView.plain(language, code())
+  def copied: String = CodeBlockView.plain(languageNow(), code())
 
-  override def kind: String = "CodeBlockView(" + language + ")"
+  /** The language it is coloured for. */
+  def language: String = languageNow()
+
+  override def kind: String = "CodeBlockView(" + languageNow() + ")"
 }
 
 object CodeBlockView {

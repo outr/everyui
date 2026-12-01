@@ -8,6 +8,7 @@ import everyui.focus.Focus
 import everyui.i18n.Direction
 import everyui.kit.Spinner
 import everyui.list.ListRow
+import everyui.render.Platform
 import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
@@ -68,7 +69,31 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   private val header: Container = if (m.self) Row(8.0, middle = true)(when) else Row(8.0, middle = true)(name, when)
   header.visible @= leads
 
-  private val words: Component = render(own(Val(if (m.text().isEmpty && m.streaming()) "…" else m.text())),
+  // the words as they are drawn: as the message has them, but while they stream in taken up once a frame however many
+  // tokens came in it, and not while it is out of sight (a tab behind another, the window away: `isActive`), all that
+  // came taken up at once as it shows again; a token then costs nothing but its own words until it is drawn
+  private val shownWords: Var[String] = own(Var(wordsNow()))
+  private def wordsNow(): String = if (m.text().isEmpty && m.streaming()) "…" else m.text()
+  private var frameDue = false
+  private var watching = false
+  private def took(): Unit =
+    if (!m.streaming()) shownWords @= wordsNow()
+    else {
+      if (!watching) {
+        watching = true
+        isActive.attach(on => if (on) shownWords @= wordsNow())
+      }
+      if (!frameDue && isActive()) {
+        frameDue = true
+        Platform.nextFrame(() => {
+          frameDue = false
+          if (!takenApart && isActive()) shownWords @= wordsNow()
+        })
+      }
+    }
+  follow(m.text, (_: String) => took())
+  follow(m.streaming, (_: Boolean) => took())
+  private val words: Component = render(shownWords,
     own(Val(Transcript.widest(width) - Transcript.padX * 2.0)))
   // there to be read and copied: a drag selects them, on into the next message
   words.selectable @= true

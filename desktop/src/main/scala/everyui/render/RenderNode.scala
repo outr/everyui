@@ -869,7 +869,12 @@ class RenderNode(val fx: Node) {
   private[render] def applyAlign(): Unit = {
     val centred = align == "center"
     // the words' own direction, where they are given one: a text turned right to left takes its left as its start
-    val rtl = everyui.text.Bidi.rightToLeft(textDirection, getText(), Host.rtl)
+    val rtl = if (textDirection != "auto") everyui.text.Bidi.rightToLeft(textDirection, "", Host.rtl)
+      else (fx match {
+        // (a paragraph's runs read one by one, not joined into its words at every change)
+        case f: RichFlow => f.firstStrong
+        case _ => everyui.text.Bidi.firstStrong(getText())
+      }).getOrElse(Host.rtl)
     val right = (align == "end") != rtl
     val turned = textDirection.nonEmpty && rtl
     val orientation = if (textDirection.isEmpty) NodeOrientation.INHERIT

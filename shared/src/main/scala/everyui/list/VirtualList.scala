@@ -133,6 +133,8 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   private[everyui] def keptHeights: Int = heights.size
   private var tops: Array[Double] = Array(0.0)
   private var topsStale = false
+  // the first row whose top may have moved, while `topsStale`
+  private var staleFrom = 0
   private var placed: Map[Int, ListRow[T]] = Map.empty
   private var spare: List[ListRow[T]] = Nil
   private var spareStands: List[ListRow[T]] = Nil
@@ -245,15 +247,23 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     guesses(i)
   }
 
+  // the rows' tops worked out again from the first that may have moved (`staleFrom`), in place where the rows are as
+  // many: the last row growing as a reply streams into it works out one top, not every row's
   private def retop(): Unit = {
-    val next = new Array[Double](shown.length + 1)
-    var i = 0
+    val from = if (tops.length == shown.length + 1) math.max(0, math.min(staleFrom, shown.length)) else 0
+    if (tops.length != shown.length + 1) tops = new Array[Double](shown.length + 1)
+    var i = from
     while (i < shown.length) {
-      next(i + 1) = next(i) + heights.getOrElse(keyOf(shown(i)), guessAt(i))
+      tops(i + 1) = tops(i) + heights.getOrElse(keyOf(shown(i)), guessAt(i))
       i += 1
     }
-    tops = next
     topsStale = false
+    staleFrom = Int.MaxValue
+  }
+  // the tops from row `i` on to be worked out again
+  private def stale(i: Int): Unit = {
+    topsStale = true
+    staleFrom = math.min(staleFrom, math.max(0, i))
   }
 
   // ---- scrolling ----
@@ -414,6 +424,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
       if (i >= 0) {
         shown = shown.updated(i, item)
         if (i < guesses.length) guesses(i) = 0.0
+        stale(i)
       }
       refresh()
       true
@@ -922,9 +933,16 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   // `later` to keep it there: a row above it drawn taller or shorter must not move it)
   // `later` too, once the sizes asked for are all read (MeasuredFeature.settled): until then a row made for an item is a
   // step on the way, a message as tall as its padding with its words still to be read, and the list made more rows to
-  // fill the room it seemed to leave
+  // fill the room it seemed to leave. Kept there, not here: a row on its way to the height it had (a reply streaming
+  // in, its line wrapped at the width it had until the width its new words measure is read) moved every row twice
   private def note(row: ListRow[T]): Unit = if (!everyui.component.feature.MeasuredFeature.settled) later()
-    else if (record(row)) later()
+    else if (moved(row)) later()
+
+  // whether the row is drawn at a height other than the one kept for it
+  private def moved(row: ListRow[T]): Boolean = {
+    val h = row.size.height()
+    h > 0.0 && row.item().exists(t => !heights.get(keyOf(t)).contains(h))
+  }
 
   // the row's height kept, where it has one and it changed
   private def record(row: ListRow[T]): Boolean = {
@@ -937,7 +955,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
         // and one below it nothing at all; where several change, the topmost in view is where the rows move from
         if (held.isEmpty) held = firstShowing()
         heights = heights.updated(key, h)
-        topsStale = true
+        stale(indexes.getOrElse(key, 0))
         true
       }
     }
@@ -1085,10 +1103,9 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     val later = ownHeights && Platform.measuresInBatches && !aheadDue
     // (the rows the source is to fetch are asked for even while the loading view hides them)
     val last = if (blank) -1 else near
-    val leaving = placed.filter { case (i, _) => i < first || i > last }
-    if (leaving.nonEmpty) {
+    if (placed.exists { case (i, _) => i < first || i > last }) {
       shuffled = true
-      leaving.values.foreach(putAway)
+      placed.foreach { case (i, r) => if (i < first || i > last) putAway(r) }
       placed = placed.filter { case (i, _) => i >= first && i <= last }
     }
     var made: List[Component] = Nil
@@ -1145,24 +1162,25 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
             deferred = true
           } else {
             if (handed) handedNow += 1
-            row.size.width @= rowWidth
-            row.position.left @= pad
-            row.index @= at
-            row.item @= item
+            VirtualList.sized(row.size.width, rowWidth)
+            VirtualList.placed(row.position.left, pad)
+            if (row.index.get != at) row.index @= at
+            if (handed) row.item @= item
             if (RowTips.has(row)) tips.watch(row)
             if (ownHeights) note(row)
-            row.selected @= selectionShown() && (everyRow != chosen.contains(key))
-            row.hovered @= hoverShades() && hoverKey.contains(key)
-            row.current @= cursor.contains(key)
-            row.active @= lit
-            row.cursorShown @= shown
-            row.inUse @= item.exists(inUse())
-            row.editing @= editing().contains(key)
-            row.drop @= dropHover().filter(_.target.contains(key)).map(_.position)
-            if (sizedSource) row.size.height @= heightAt(at)
-            else if (!ownHeights) row.size.height @= rowHeight
-            row.position.top @= top(at) - offset()
-            row.visible @= true
+            VirtualList.flag(row.selected, selectionShown() && (everyRow != chosen.contains(key)))
+            VirtualList.flag(row.hovered, hoverShades() && hoverKey.contains(key))
+            VirtualList.flag(row.current, cursor.contains(key))
+            VirtualList.flag(row.active, lit)
+            VirtualList.flag(row.cursorShown, shown)
+            VirtualList.flag(row.inUse, item.exists(inUse()))
+            VirtualList.flag(row.editing, editing().contains(key))
+            if (row.drop.get.nonEmpty || dropHover().nonEmpty)
+              row.drop @= dropHover().filter(_.target.contains(key)).map(_.position)
+            if (sizedSource) VirtualList.sized(row.size.height, heightAt(at))
+            else if (!ownHeights) VirtualList.sized(row.size.height, rowHeight)
+            VirtualList.placed(row.position.top, top(at) - offset())
+            VirtualList.flag(row.visible, true)
           }
         }
       }
@@ -1188,11 +1206,11 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     loadingView().foreach(_.visible @= blank)
     emptyView().foreach(_.visible @= count == 0 && !searching)
     val all = total
-    thumb.visible @= !blank && all > height + 0.5
+    VirtualList.flag(thumb.visible, !blank && all > height + 0.5)
     val length = math.max(24.0, height * height / math.max(1.0, all))
-    thumb.size.height @= length
-    thumb.position.left @= (if (Direction.rtl()) 2.0 else width - 8.0)
-    thumb.position.top @= (if (furthest <= 0.0) 0.0 else offset() / furthest * (height - length))
+    VirtualList.sized(thumb.size.height, length)
+    VirtualList.placed(thumb.position.left, if (Direction.rtl()) 2.0 else width - 8.0)
+    VirtualList.placed(thumb.position.top, if (furthest <= 0.0) 0.0 else offset() / furthest * (height - length))
     node.setScrolled(offset(), furthest)
   }
 
@@ -1249,8 +1267,12 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     } else {
       unsettled = 0
       if (ownHeights) placed.values.foreach(r => if (!r.standsIn) record(r))
-      keepingPlace(())
-      refresh()
+      // (nothing to place again where no row came out at another height: a row's height heard on its way to the
+      // same again, a reply streaming in, placed every row again for nothing)
+      if (!ownHeights || topsStale || held.nonEmpty) {
+        keepingPlace(())
+        refresh()
+      }
     }
   }
   private var unsettled = 0
@@ -1271,7 +1293,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     val anchor = held.orElse(firstShowing())
     held = None
     change
-    if (ownHeights) retop()
+    if (ownHeights && topsStale) retop()
     // set once, where it ends up: whatever follows the scroll hears one move, not a step on the way
     val kept = if (followsEnd()) furthest else aimed.flatMap { case (key, align, covered) => Some(indexOf(key))
       .filter(_ >= 0).map(i => aimAt(i, align, covered)) }.orElse(anchor.flatMap { case (key, dy) =>
@@ -1409,7 +1431,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
       // and the heights of items gone let go: a transcript switched between conversations kept every message it had
       // drawn
       if (heights.nonEmpty) heights = heights.filter { case (k, _) => indexes.contains(k) }
-      topsStale = ownHeights
+      if (ownHeights) stale(0)
       guesses = new Array[Double](0)
       // items put in before the rows made, all of them moved on by as many (an earlier page of a chat): each row
       // keeps its item at its new place, where each was handed the item now at its own and made again (a message's
@@ -1504,7 +1526,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     // end, at once, before the rows are placed for the width)
     if (ownHeights && guesses.length > 0) keepingPlace {
       guesses = new Array[Double](0)
-      topsStale = true
+      stale(0)
     }
     clip()
   }
@@ -1547,6 +1569,16 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
 }
 
 object VirtualList {
+  // a row's property written only where it changes (a size once it has been set): a list placing its rows again as
+  // the last grows, a reply streaming into it, wrote every property of every row each time, each write a value made
+  // and heard, where almost none had changed
+  private[list] def flag(v: Var[Boolean], b: Boolean): Unit = if (v.get != b) v @= b
+  private[list] def placed(v: Var[Double], d: Double): Unit = if (v.get != d) v @= d
+  private[list] def sized(v: Var[Double], d: Double): Unit = v match {
+    case s: everyui.component.types.SizeProperty if !s.explicit => s @= d
+    case _ => if (v.get != d) v @= d
+  }
+
   /** A row's height unless the list says. */
   val rowHeight: Double = 28.0
   /** How long OK is held before it asks for the menu, in seconds. */

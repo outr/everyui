@@ -2621,6 +2621,74 @@ what hides it, what it rests under) and one on MeasuredFeature; a Container's ow
 flag and its changed children are kept on the rest's list. The first cut, with a lazy `isActive` and two flags on each
 Container and Prop, cost 1.5 % and took a Button over its budget. A write allocates what a Prop of nothing does.
 
+## A reply streaming in costs about its own words (2026-11-30)
+
+The chat soak streamed a reply into the transcript at 3.2 MB a second (efaa98aa). Measured per token: on the JVM by
+the FX thread's allocated bytes and JFR's TLAB events (a TLAB of 8 KB, so each event is a sample), on Scala Native by
+the soak under `GC.none` (`--switch=100000`: no conversation changed, so a change's rebuild is not counted), against
+the same soak with the reply streamed in tokens of 60 (fewer tokens for as many replies) and with no reply at all, so
+that what a token costs, what a reply costs and what the socket costs come apart; and where on Native, by sections
+counting the heap around each piece (a temporary build) and by gdb taking the stack of every 301st allocation.
+
+Where a token went, before (Native, debug build as apps ship, about 133 KB a token; the JVM 93 KB on the FX thread,
+0.7 ms):
+- the whole list re-made at every token while a list streamed, and the code block re-made while its fence's language
+  arrived a letter at a time (`MarkdownBlocks.update` took neither in place): about 120 KB each time;
+- the paragraph's measuring probes (`TextProbes`) made again, a `RichText` and its node for every line, at every token,
+  and let go on the next turn;
+- the Qt layer's words: `toCString` went through `getBytes`, whose encoder cost 4.8 KB of the heap a call, six calls a
+  styled run;
+- the row's name to a screen reader, the whole message read out of its Markdown again (`MarkdownPlain.spoken`) and
+  written to the platform at every token;
+- the inline parse cut the words at every `h` and `w` (a bare link's start) and joined them again;
+- every read of a component's size boxed a `Double` (`ComponentSize.get` overrode a generic `get`);
+- `Bidi` made a `Some` for every letter it looked at, and the desktop's `RichFlow` joined all its runs' words to look;
+- the list's rows placed again twice a token: the growing row's height was recorded on its way (its line wrapped at
+  the width its words had until the new width was read) and back, each a settle and every row written again, each
+  property boxed and heard though almost none changed; and the rows' tops worked out again for every entry.
+
+What it does now:
+- `MarkdownBlocks.follow`, shared by `MarkdownView`, `ListView` and `QuoteView`: a block is kept where it is the same,
+  takes its new words in place where it can (a list numbered and spaced as it was, its items followed and new ones
+  added; a quote; a code block's code and language), else is made; the children are written only where one changed;
+- `MarkdownStream` parses only the last block, and a paragraph's last line alone where a token only grows it
+  (`lineGrew`: never a line that could make it a heading or a table, nor a paragraph that may be a definition), its
+  words from their last settled line end (`Inlines.resume`, `InlineMark`: a line end with no emphasis, link or code
+  left open nor anything left as itself for want of a closer, the emphasis closed so far matched there as it would be
+  at the end); `Inlines` cuts at `h` and `w` only where a link may start;
+- `TextProbes.follow`: words that keep changing keep their probes, each line's runs written into the probe already
+  measuring it (an unchanged line measures nothing), let go once the words rest a second (`TextProbes.rest`); a line
+  read at least `MarkdownView.measuredTo` wide (a bubble's widest, in `MessageMarkdown`) that only grows is not
+  measured again (`ParagraphView.grew`);
+- `MessageView` draws a streaming message's words at most once a frame however many tokens come in it, and not while
+  it is out of sight (`isActive`), all of them at once as it shows again;
+- `ChatRow`'s name takes a streaming message's words up at most every `Transcript.nameEvery` seconds, all at once
+  when done;
+- Qt: `Abi.cstr` and `Frame.str` write UTF-8 straight into the call's room, as `getBytes` would (an unpaired
+  surrogate as `?`), with nothing made;
+- `ComponentSize` keeps its value as set (`PeekedSize` only on the web, which peeks); `Bidi` answers with two values
+  made once; `RichFlow` reads its runs' direction run by run and, left to right in the faces they had, keeps the runs
+  that did not change with no face worked out again;
+- `VirtualList` settles a row's height once it is read (`moved`), places its rows again only where one came out at
+  another height, writes a row's property only where it changed, and works out the tops from the first row that may
+  have moved, in place;
+- `ListView` and `QuoteView` read which way they run from their first letter with a direction (`MarkdownBlocks.lean`,
+  `MarkdownContext.rightToLeftBy`), not from all their words joined at every binding.
+
+After: on Native 18 KB a token (133 before), and a reply 2.1 MB (2.5 MB; making its message and the transcript taking
+two more entries, `Transcript.reshow` about 0.47 MB an entry on a transcript of 300, which a token does not touch);
+the soak streaming at 1,577 KB a second (4,363 before, 543 of it the socket's in both; tokens of 60: 1,599 and 2,193).
+On the JVM 22.5 KB a token on the FX thread (93 before), most of it JavaFX laying out the growing line, and 0.25 ms of
+its time (0.7). A token behind a tab costs 1.1 KB; the transcript places 159 containers and measures 611 sizes
+streaming 100 tokens beside 2 rows or 14. A long answer's token at its end parses at about a ninth of the whole
+(10 KB to 89 KB for 2,590 characters): its last line, the paragraph's words joined once and a list cell for each piece
+before it, which `MdBlock.Paragraph`'s `List` keeps.
+
+StreamCostSpec holds it (bytes, the least of three runs; counts), StreamedMarkdownSpec holds that every prefix, a
+character at a time and in tokens, parses and draws as the whole does (an open fence and its language, a list going
+on, a table's row in parts, a link and emphasis split across lines, an autolink, a quote, right-to-left words), and
+QtWordsSpec the words reaching the layer on both editions.
+
 ## IMMEDIATE NEXT STEP
 
 **-2. NaboTV, a screen at a time** (app in the NaboTV repo, `app/everyui`). The sign-in screens run on the desktop
