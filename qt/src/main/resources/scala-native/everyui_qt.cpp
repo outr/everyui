@@ -2516,14 +2516,32 @@ public:
     return true;
   }
 
-  // a wheel's turn in pixels, a touchpad's own where it gives them (text "1" while the fingers or the fling move it,
-  // for EveryUI to scroll smoothly by), a notch 40 px as the browser's line; Shift turns a wheel sideways. Over a box of
-  // lines its words take it while they can go its way (Shift's sideways turn moved here, which Qt's own scroll would
-  // take as a page down), and one they cannot take goes on to what it is in, unless the box keeps it where they
-  // overflow its way (`contained`: ScrollChain.Contain); either way the answer is that nothing here took it, and Qt's scroll
-  // has it
+  // Whether a turn is a touchpad's, in its own pixels, rather than a mouse wheel's notches. Wayland gives a wheel's notch
+  // pixels too (Qt from 6.10: the compositor's 15 or so a notch, which the layer took for a touchpad's, so a notch moved
+  // 15 pixels), and the two are told apart by where they came from: a wheel's is the device's own
+  // (MouseEventNotSynthesized, no phase), a finger's or a continuous source's the system's, in a phase. X11 gives pixels
+  // only for a touchpad (QPointingDevice's TouchPad).
+  static bool smooth(QWheelEvent *e) {
+    if (e->pixelDelta().isNull()) return false;
+    if (e->source() != Qt::MouseEventNotSynthesized || e->phase() != Qt::NoScrollPhase) return true;
+    const QPointingDevice *by = e->pointingDevice();
+    return by && by->type() == QInputDevice::DeviceType::TouchPad;
+  }
+
+  // How far a wheel's notch scrolls, in the window's pixels: Chrome's 100 (its three lines), times the system's lines a
+  // notch over three (QApplication::wheelScrollLines, KDE's and GNOME's own setting; three unless changed). It was 40, a
+  // browser's line, which scrolled a page at less than half Chrome's pace.
+  static double notch() { return 100.0 * std::max(1, QApplication::wheelScrollLines()) / 3.0; }
+
+  // a wheel's turn in pixels: a touchpad's own where it gives them (`smooth`; text "1" while the fingers or the fling
+  // move it, for EveryUI to scroll smoothly by), a mouse wheel's by its notches (`notch`); Shift turns a wheel sideways.
+  // Over a box of lines its words take it while they can go its way (Shift's sideways turn moved here, which Qt's own
+  // scroll would take as a page down), and one they cannot take goes on to what it is in, unless the box keeps it where
+  // they overflow its way (`contained`: ScrollChain.Contain); either way the answer is that nothing here took it, and
+  // Qt's scroll has it
   bool wheel(QWidget *target, QWheelEvent *e) {
-    QPointF d = !e->pixelDelta().isNull() ? -QPointF(e->pixelDelta()) : -QPointF(e->angleDelta()) / 120.0 * 40.0;
+    const bool fine = smooth(e);
+    QPointF d = fine ? -QPointF(e->pixelDelta()) : -QPointF(e->angleDelta()) / 120.0 * notch();
     bool sideways = (e->modifiers() & Qt::ShiftModifier) && d.x() == 0;
     if (sideways) d = QPointF(d.y(), 0);
     if (QPlainTextEdit *a = qobject_cast<QPlainTextEdit *>(target) ? qobject_cast<QPlainTextEdit *>(target)
@@ -2542,7 +2560,7 @@ public:
                                   (d.x() != 0 && across->maximum() > across->minimum()))))
         return false;
     }
-    QString precise = !e->pixelDelta().isNull() ? "1" : "0";
+    QString precise = fine ? "1" : "0";
     for (uint64_t id : chainOf(target))
       if (listens(id, EUI_WHEEL) && emitEvent(id, EUI_WHEEL, d.x(), d.y(), &precise)) return true;
     return false;
@@ -4101,7 +4119,7 @@ int32_t eui_test_window_wheel(double x, double y, double dy) {
   QWindow *w = window->windowHandle();
   const QPointF at(x, y);
   QWheelEvent e(at, w->mapToGlobal(at), QPoint(0, int(-dy)), QPoint(0, int(-dy * 3)), Qt::NoButton, Qt::NoModifier,
-                Qt::NoScrollPhase, false);
+                Qt::NoScrollPhase, false, Qt::MouseEventSynthesizedBySystem);
   static ulong stamp = 1ul << 41;
   e.setTimestamp(++stamp);
   QCoreApplication::sendEvent(w, &e);
@@ -4142,6 +4160,25 @@ int32_t eui_test_wheel(double x, double y, double dx, double dy) {
                 Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
   static ulong stamp = 0;
   e.setTimestamp(++stamp);   // each one new to the layer's hearing, which skips an event offered twice
+  if (input->eventFilter(at, &e)) return 1;
+  QApplication::sendEvent(at, &e);
+  return 0;
+}
+
+// a mouse wheel's turn of `notches` (down for more than 0) at the root's point `x`, `y`, as eui_test_wheel hands a
+// touchpad's: as X11 gives it (`pixels` 0, its angle alone), or as Wayland does (the compositor's `pixels` for it beside
+// its angle, with no phase, from no touchpad); whether the layer took it
+int32_t eui_test_notch(double x, double y, double notches, double pixels) {
+  Node *r = node(root);
+  if (!r) return 0;
+  QWidget *at = r->widget->childAt(QPoint(int(x), int(y)));
+  if (!at) at = r->widget;
+  QPointF local = at->mapFrom(r->widget, QPointF(x, y));
+  QWheelEvent e(local, r->widget->mapToGlobal(QPointF(x, y)), QPoint(0, int(std::lround(-pixels))),
+                QPoint(0, int(std::lround(-notches * 120))), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false,
+                Qt::MouseEventNotSynthesized);
+  static ulong stamp = 1ul << 43;
+  e.setTimestamp(++stamp);
   if (input->eventFilter(at, &e)) return 1;
   QApplication::sendEvent(at, &e);
   return 0;

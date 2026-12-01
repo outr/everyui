@@ -7049,6 +7049,15 @@ why on its log (a binary that linked WebEngine would not have started).
 - `Platform.log` on Qt writes each line out at once: Scala Native held lines going to a file or a pipe in its buffer,
   and the last a run logged were lost as it ended.
 
+**The wheel on Qt (0.1.80).** On both editions a mouse wheel's notch scrolls 100 of the window's pixels, as Chrome's
+does (its three lines), times the desktop's lines a notch over three (`QApplication::wheelScrollLines`, KDE's and
+GNOME's setting). It glides over a few frames, as before. A touchpad's scroll still moves by its own pixels as they
+come. Before 0.1.80 a notch scrolled 40 pixels on X11, and 15 on Wayland: Qt 6.10 and later give a wheel's notch a
+distance of the compositor's beside its angle, and the layer took any such distance for a touchpad's. The two editions
+did the same on the same platform, so the slow edition was the one on Wayland. The layer now tells a wheel from a
+touchpad by where the turn came from (a wheel's own device, in no phase, or the system's, in a phase), not by whether
+it has pixels. A box of lines still scrolls its own words first (`TextArea.scrollChain`), by Qt's lines a notch.
+
 A `--walk=` has `until:words[:seconds]` (wait for a logged line), `click:x:y`, `wheelat:x:y:dy` and `typein:words`
 (input handed to the window as the system hands it, so an overlay or an embed's web view takes it as it would a
 person's), and `window` (the window's native id and how many times its surface was let go).

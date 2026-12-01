@@ -1798,6 +1798,20 @@ over the JavaFX desktop's D-Bus client): the item registered, its properties, it
 notification it sent, Stop chosen and the item's Status NeedsAttention, and a click. A wheel's notch glides over six
 frames (40 % at once); a touchpad's pixels go as they come.
 
+A notch is 100 of the window's pixels, times `QApplication::wheelScrollLines()` over three (2026-12-01, Voidcraft's
+"the JVM edition scrolls much slower than Chrome"). It was 40, a browser's line, where Chrome scrolls three lines, 100
+pixels. And on Wayland it was 15: Qt from 6.10 (the Wayland plugin in qtbase) gives every axis event its compositor's
+distance as `pixelDelta`, a wheel's too, where the plugin before held a wheel's back (`hasPixelDelta`). The layer took
+any `pixelDelta` for a touchpad's and moved by it. The editions did the same on the same platform (QtWheelSpec reads
+40 and 15 on both before the change), so the slow one in the report was the one running on Wayland. What tells them
+apart now is where a turn came from (`smooth` in everyui_qt.cpp): a mouse wheel's is `MouseEventNotSynthesized` with
+no phase, a finger's or a continuous source's on Wayland is the system's and comes in a phase, and X11 gives pixels
+only for a touchpad's (its device a TouchPad; xcb's `rawDelta`, from an increment over 15). A Wayland wheel with a
+high-resolution notch gives its angle in fractions of 120, which the notch's share follows. A box of lines' own scroll
+is still Qt's (three lines a notch, by the angle). QtWheelSpec, both editions and in qt/scaledTest at 1, 1.25, 1.75
+and 2: a notch as X11 and as Wayland give it, two, one back, with the app drawn at 1.75, a touchpad's pixels, and a box
+of lines that overflows taking both kinds before the page.
+
 Embeds (`everyui.component.Embed`: everyui-monaco, everyui-terminal) run their web guests in Qt WebEngine, in the
 optional `qt/web` (`qtNative(web = true)`), which only an app with embeds links, as the JavaFX desktop keeps javafx-web
 out of an app without them: a QWebEngineView fills the embed's node, its site's files are the app's own resources

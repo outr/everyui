@@ -214,6 +214,9 @@ int32_t eui_test_point(double x, double y);
 // click; with modifiers held (as eui_test_chord; 16 the press a finger's, from a touch screen), in this window only
 int32_t eui_test_mouse(int32_t kind, double x, double y, int32_t modifiers);
 int32_t eui_test_wheel(double x, double y, double dx, double dy);
+// a mouse wheel's turn of `notches` (down for more than 0) at the root's point, as X11 gives it (`pixels` 0) or as Wayland
+// does (the compositor's `pixels` for it beside its angle, no phase, no touchpad); whether the layer took it
+int32_t eui_test_notch(double x, double y, double notches, double pixels);
 // the primary button pressed (1) or released (3) at the window's point `x`, `y`, handed to the window as the system hands
 // it a mouse's (in this window only): Qt finds what is under the point itself, an overlay or an embed's web view
 int32_t eui_test_window_mouse(int32_t kind, double x, double y);
