@@ -43,6 +43,7 @@
 #include <QStyle>
 #include <QStyleHints>
 #include <QSvgRenderer>
+#include <QTextBlock>
 #include <QTextBoundaryFinder>
 #include <QTextLayout>
 #include <QThread>
@@ -2621,14 +2622,149 @@ protected:
   }
 };
 
+// The thin bar a box of lines shows over its words where they overflow, as the web's: a rounded handle on a clear track,
+// following the box's own (hidden) bar, which it drags, or pages on a press beside the handle. Painted here rather than
+// by a QScrollBar's style, whose parts the platform's style draws through QPixmapCache (its timer then woke an idle
+// window).
+class EuiThinBar : public QWidget {
+public:
+  EuiThinBar(QScrollBar *of, QWidget *parent) : QWidget(parent), bar(of) {
+    setObjectName("eui-thin-bar");
+    setAttribute(Qt::WA_NoSystemBackground);
+    setCursor(Qt::ArrowCursor);
+    hide();
+  }
+
+  static constexpr int Width = 8;
+
+protected:
+  void paintEvent(QPaintEvent *) override {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(128, 128, 128, 150));
+    p.drawRoundedRect(QRectF(handle()).adjusted(2, 2, -2, -2), 2, 2);
+  }
+
+  void mousePressEvent(QMouseEvent *e) override {
+    const QRect h = handle();
+    if (h.contains(e->position().toPoint())) {
+      grabbed = e->position().y();
+      from = bar->value();
+    } else bar->setValue(bar->value() + (e->position().y() < h.top() ? -bar->pageStep() : bar->pageStep()));
+    e->accept();
+  }
+
+  void mouseMoveEvent(QMouseEvent *e) override {
+    if (grabbed < 0) return;
+    const int room = height() - handle().height();
+    if (room > 0)
+      bar->setValue(from + int(std::lround((e->position().y() - grabbed) * (bar->maximum() - bar->minimum()) / room)));
+    e->accept();
+  }
+
+  void mouseReleaseEvent(QMouseEvent *e) override {
+    grabbed = -1;
+    e->accept();
+  }
+
+private:
+  QScrollBar *bar;
+  double grabbed = -1;
+  int from = 0;
+
+  // the handle: as long against the track as what shows is against the whole, at least 24 high
+  QRect handle() const {
+    const int range = bar->maximum() - bar->minimum();
+    const int page = std::max(1, bar->pageStep());
+    const int length = std::max(24, std::min(height(), int(height() * double(page) / double(range + page))));
+    const int top = range > 0 ? int(std::lround(double(height() - length) * (bar->value() - bar->minimum()) / range)) : 0;
+    return QRect(0, top, width(), length);
+  }
+};
+
+// A box of lines. Its words scroll by Qt's own bar, which is never shown: where they overflow, a thin bar of the layer's
+// (EuiThinBar) is drawn over them as the web's is, only while they scroll or the pointer is over the box, and where they
+// fit there is nothing to scroll. Qt counts whole lines against the box less a pixel
+// (QPlainTextEditPrivate::adjustScrollbars), so a last line as tall as the room left for it, or a pixel or two taller
+// (EveryUI measures a line 20.5 where Qt rounds it to 21), was a line that did not show: one line to scroll, and its bar
+// beside the words (Voidcraft's composer, empty, showed one). Here they fit where their height is within a pixel a line
+// of the box (at most half a line).
 class EuiArea : public QPlainTextEdit {
 public:
-  using QPlainTextEdit::QPlainTextEdit;
+  explicit EuiArea(QWidget *parent) : QPlainTextEdit(parent), thin(new EuiThinBar(verticalScrollBar(), this)) {
+    setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    lingering.setSingleShot(true);
+    lingering.setInterval(900);
+    QObject::connect(&lingering, &QTimer::timeout, this, [this] { reveal(); });
+    QScrollBar *bar = verticalScrollBar();
+    QObject::connect(bar, &QScrollBar::rangeChanged, this, [this](int, int) { fit(); });
+    QObject::connect(bar, &QScrollBar::valueChanged, this, [this](int) {
+      // kept a moment after words a person sees scroll (none for a box hidden, or one with nothing to scroll)
+      if (isVisible() && overflows()) lingering.start();
+      reveal();
+    });
+  }
 
 protected:
   // every paste and drop comes through here: Ctrl+V, Shift+Insert, the menu's Paste, words dragged in
   void insertFromMimeData(const QMimeData *data) override {
     if (!offerPaste(idOf(this), data)) QPlainTextEdit::insertFromMimeData(data);
+  }
+
+  bool event(QEvent *e) override {
+    if (e->type() == QEvent::Enter || e->type() == QEvent::Leave) {
+      over = e->type() == QEvent::Enter;
+      reveal();
+    } else if (e->type() == QEvent::Hide) {
+      over = false;
+      lingering.stop();
+      reveal();
+    }
+    return QPlainTextEdit::event(e);
+  }
+
+  void resizeEvent(QResizeEvent *e) override {
+    QPlainTextEdit::resizeEvent(e);
+    thin->setGeometry(width() - EuiThinBar::Width, 0, EuiThinBar::Width, height());
+  }
+
+private:
+  EuiThinBar *thin;
+  QTimer lingering;   // the thin bar kept a moment after the words last scrolled
+  bool over = false;
+
+  bool overflows() const { return verticalScrollBar()->maximum() > verticalScrollBar()->minimum(); }
+
+  // Qt's count of lines to scroll, put right where the words fit by their height
+  void fit() {
+    QScrollBar *bar = verticalScrollBar();
+    if (bar->maximum() - bar->minimum() == 1 && fits()) {
+      bar->setRange(0, 0);   // (heard here again, as nothing to scroll)
+      return;
+    }
+    reveal();
+  }
+
+  bool fits() const {
+    double words = 0;
+    int lines = 0;
+    for (QTextBlock b = document()->firstBlock(); b.isValid(); b = b.next())
+      if (b.isVisible()) {
+        words += document()->documentLayout()->blockBoundingRect(b).height();
+        lines += std::max(1, b.lineCount());
+      }
+    return words <= viewport()->height() + 1.0 + std::min(double(lines), fontMetrics().lineSpacing() / 2.0);
+  }
+
+  // the thin bar shown where the words overflow, while they scroll or the pointer is over them
+  void reveal() {
+    const bool on = overflows() && (over || lingering.isActive());
+    if (on) {
+      thin->raise();
+      thin->update();
+    }
+    if (thin->isVisible() != on) thin->setVisible(on);
   }
 };
 
@@ -3802,6 +3938,33 @@ int32_t eui_test_type(uint64_t id, const char *text) {
     QApplication::sendEvent(n->widget, &down);
     QApplication::sendEvent(n->widget, &up);
   }
+  return 1;
+}
+
+// what a box of lines shows of its scroll, after the pointer comes over it (`pointer` 1) or leaves it (2), or neither
+// (0): Qt's own bar shown beside its words, how many lines they scroll, the layer's thin bar over them shown, and the
+// height of what shows of them against the height they take (eui_test_area_bar in everyui.h)
+int32_t eui_test_area_bar(uint64_t id, int32_t pointer, double *out) {
+  Node *n = node(id);
+  auto *a = n ? qobject_cast<QPlainTextEdit *>(n->widget) : nullptr;
+  if (!a) return 0;
+  if (pointer == 1 || pointer == 2) {
+    QEvent e(pointer == 1 ? QEvent::Enter : QEvent::Leave);
+    if (pointer == 1) {
+      QEnterEvent enter(QPointF(4, 4), QPointF(4, 4), a->mapToGlobal(QPointF(4, 4)));
+      QApplication::sendEvent(a, &enter);
+    } else QApplication::sendEvent(a, &e);
+  }
+  QScrollBar *bar = a->verticalScrollBar();
+  auto *pill = a->findChild<QWidget *>("eui-thin-bar", Qt::FindDirectChildrenOnly);
+  double words = 0;
+  for (QTextBlock b = a->document()->firstBlock(); b.isValid(); b = b.next())
+    if (b.isVisible()) words += a->document()->documentLayout()->blockBoundingRect(b).height();
+  out[0] = bar->isVisible() ? 1 : 0;
+  out[1] = bar->maximum() - bar->minimum();
+  out[2] = pill && pill->isVisible() ? 1 : 0;
+  out[3] = a->viewport()->height();
+  out[4] = words;
   return 1;
 }
 

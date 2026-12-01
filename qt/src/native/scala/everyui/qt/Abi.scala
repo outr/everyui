@@ -322,6 +322,8 @@ object Abi {
     Zone.acquire { implicit z => Lib.eui_test_type(node, cstr(text)) }
   def eui_test_press(node: Long, name: String): Int =
     Zone.acquire { implicit z => Lib.eui_test_press(node, cstr(name)) }
+  def eui_test_area_bar(node: Long, pointer: Int, out: Array[Double]): Int =
+    Lib.eui_test_area_bar(node, pointer, out.at(0))
   def eui_test_point(x: Double, y: Double): Int = Lib.eui_test_point(x, y)
   def eui_test_mouse(kind: Int, x: Double, y: Double, modifiers: Int): Int = Lib.eui_test_mouse(kind, x, y, modifiers)
   def eui_test_wheel(x: Double, y: Double, dx: Double, dy: Double): Int = Lib.eui_test_wheel(x, y, dx, dy)

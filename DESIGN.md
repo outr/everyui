@@ -2940,6 +2940,29 @@ rule, as a browser's scroll does any box that overflows. It is a Policy, `TextAr
 `overscroll-behavior` is). Left as it was: a field shows the end of a value the app gives it on the desktop and
 Android (its caret put there, for typing on), its start on the web and Qt.
 
+On Qt the box's words decide whether they fit by their height (2026-12-01, Voidcraft: a small grey bar in an empty
+one-line composer at 1.75). QPlainTextEdit counts whole lines from the bottom against its viewport less a pixel
+(`adjustScrollbars`), so a last line exactly as tall as the room for it, or a pixel or two taller, was a line that did
+not show: one line to scroll, and with the vertical policy AsNeeded, Qt's bar. That happened at every scale, not only
+1.75: QtAreaBarSpec read an empty composer's line at 21 in a viewport of 21, and a composer grown to four lines at 84
+in 82 (the composer grows to EveryUI's measure of its lines, 20.5 each, where Qt's layout rounds each to 21). It cost
+more than the bar: the wheel's scroll-first rule saw words that could scroll, so a turn over an empty composer scrolled
+its one line out of sight rather than scrolling the page. `EuiArea` now puts Qt's count right (a range of one line,
+where the words' height is within a pixel a line of the viewport and at most half a line over, is no range) and never
+shows Qt's bar, which took room beside the words. Where they do overflow, a bar of the layer's own sits over their right
+edge (`EuiThinBar`): eight pixels wide, a rounded handle on a clear track, following Qt's bar (its handle drags the
+words, a press beside it pages them), shown while the pointer is over the box or for 0.9 s after words a person sees
+last scrolled, as the web's overlay bars are. It is painted, not a QScrollBar: with a first cut that styled one,
+QtIdleSpec, run after QtAreaBarSpec, saw an idle window woken once by the housekeeping timer of Qt's pixmap cache
+(which a style draws parts of a QScrollBar through) and once by the bar's linger, started for a box being taken away.
+A painted bar goes through no style and no cache, and the linger starts only for words a person sees scroll. The
+horizontal bar of code that does not wrap is Qt's as before (`TextArea.barRoom` keeps room for it). Not done: the thin
+bar does not take the theme's scrollbar colour (`ScrollContainer.scrollbar`, which only the web draws); it is a grey
+that reads on light and dark. QtAreaBarSpec, both editions and qt/scaledTest at 1, 1.25, 1.75 and 2: an empty
+composer, a grown one, a box taller than its lines (no bar, nothing to scroll, a notch over it the page's), and an
+overflowing box and composer (the thin bar under the pointer and while the wheel scrolls its words, before the page;
+never Qt's).
+
 ## IMMEDIATE NEXT STEP
 
 **-2. NaboTV, a screen at a time** (app in the NaboTV repo, `app/everyui`). The sign-in screens run on the desktop

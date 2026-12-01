@@ -7058,6 +7058,15 @@ did the same on the same platform, so the slow edition was the one on Wayland. T
 touchpad by where the turn came from (a wheel's own device, in no phase, or the system's, in a phase), not by whether
 it has pixels. A box of lines still scrolls its own words first (`TextArea.scrollChain`), by Qt's lines a notch.
 
+**A box of lines' scrollbar on Qt (0.1.80).** On both editions a `TextArea` (and a composer's box) whose words fit
+shows no scrollbar and has nothing to scroll, so a wheel turned over it goes to the page. Where its words overflow, a
+thin bar is drawn over their right edge, as the web's, only while they scroll or the pointer is over the box; Qt's
+own bar, which took room beside the words, is never shown. Before 0.1.80 an empty one-line composer showed a small grey
+bar, and a turn of the wheel over it scrolled its one line out of sight instead of scrolling the page. Qt counts whole
+lines against the box less a pixel, so a last line as tall as the room for it, or a pixel or two taller (EveryUI
+measures a line at 20.5 where Qt rounds it to 21), counted as a line that does not show. Words now fit where their
+height is within a pixel a line of the box (at most half a line).
+
 A `--walk=` has `until:words[:seconds]` (wait for a logged line), `click:x:y`, `wheelat:x:y:dy` and `typein:words`
 (input handed to the window as the system hands it, so an overlay or an embed's web view takes it as it would a
 person's), and `window` (the window's native id and how many times its surface was let go).

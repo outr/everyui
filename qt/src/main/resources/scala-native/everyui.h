@@ -209,6 +209,10 @@ int32_t eui_test_type(uint64_t node, const char *text);
 // a key that moves a caret (PageUp, PageDown, ArrowUp, ArrowDown, Home, End) pressed and released on an editor, as the
 // keyboard sends it: heard by the layer, then the editor
 int32_t eui_test_press(uint64_t node, const char *name);
+// what a box of lines shows of its scroll, after the pointer comes over it (`pointer` 1) or leaves it (2), or neither
+// (0), in `out`: Qt's own bar shown beside its words (1), how many lines they scroll, the layer's thin bar over them
+// shown (1), the height of what shows of them and the height they take; 0 for a node that is no box of lines
+int32_t eui_test_area_bar(uint64_t node, int32_t pointer, double *out);
 int32_t eui_test_point(double x, double y);
 // the primary button at the root's point x, y: 1 pressed, 2 moved there held, 3 released, 4 pressed again as a double
 // click; with modifiers held (as eui_test_chord; 16 the press a finger's, from a touch screen), in this window only

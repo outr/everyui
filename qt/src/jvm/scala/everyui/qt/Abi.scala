@@ -211,6 +211,12 @@ object Abi {
   def eui_test_click(node: Long): Int = Lib.eui_test_click(node)
   def eui_test_type(node: Long, text: String): Int = Frame(f => Lib.eui_test_type(node, f.str(text)))
   def eui_test_press(node: Long, name: String): Int = Frame(f => Lib.eui_test_press(node, f.str(name)))
+  def eui_test_area_bar(node: Long, pointer: Int, out: Array[Double]): Int = Frame { f =>
+    val o = f.allocate(8L * out.length)
+    val n = Lib.eui_test_area_bar(node, pointer, o)
+    MemorySegment.copy(o, JAVA_DOUBLE, 0L, out, 0, out.length)
+    n
+  }
   def eui_test_point(x: Double, y: Double): Int = Lib.eui_test_point(x, y)
   def eui_test_mouse(kind: Int, x: Double, y: Double, modifiers: Int): Int = Lib.eui_test_mouse(kind, x, y, modifiers)
   def eui_test_wheel(x: Double, y: Double, dx: Double, dy: Double): Int = Lib.eui_test_wheel(x, y, dx, dy)

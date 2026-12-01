@@ -11,7 +11,7 @@ import scala.sys.process.*
 object QtScaled {
   val scales: Seq[String] = Seq("1", "1.25", "1.75", "2")
   val specs: Seq[String] = Seq("QtLayerSpec", "QtRingSpec", "QtSpinSpec", "QtTextCentreSpec", "QtFontSizeSpec",
-    "QtFontWeightSpec", "QtSelectionSpec", "QtBlockActionsSpec", "QtPaintSpec", "QtWheelSpec").map("everyui.qt." + _)
+    "QtFontWeightSpec", "QtSelectionSpec", "QtBlockActionsSpec", "QtPaintSpec", "QtWheelSpec", "QtAreaBarSpec").map("everyui.qt." + _)
 
   /** The specs in the Scala Native test `binary` (`tests` its suites, as sbt found them) at each scale: what failed,
     * each with its scale. The plugin's own adapter runs the binary, which takes the environment it is given (a test
