@@ -1,0 +1,97 @@
+package everyui.terminal.demo
+
+import everyui.qt.Host
+import everyui.render.Platform
+import everyui.terminal.{Terminal, TerminalOptions}
+import everyui.ui
+
+import java.io.{InputStream, OutputStream}
+
+/** The demo's Qt launcher with `--check=replies`: a terminal filling the window, and in it a program (`script`, run
+  * by bash over pipes) that asks what fish asks as it starts and reads each reply from its input with a timeout: the
+  * terminal's attributes (DA, `ESC [ c`), its background colour (OSC 11, `ESC ] 11 ; ? ESC \`) and the cursor's place
+  * (DSR, `ESC [ 6 n`). What the terminal sends goes to the program's input and what it writes to the terminal, as an
+  * app joins a terminal to a pty. The program says how long each reply took, `replies <what> <ms>` (`late` past 500 ms),
+  * then `replies clean`, or `replies extra` where anything came in the 1.5 s after the last: logged as `[ui] replies
+  * ...` for a check reading them (QtTerminalRepliesSpec), and `replies done` as it ends, the app ending with it. With
+  * `--hidden=1` the terminal is hidden once made, and the program starts a second later, out of sight. */
+object TerminalRepliesCheck {
+  /** The program: bash, each query written and its reply read up to its last character within half a second. */
+  val script: String =
+    """now() { local s=${EPOCHREALTIME/./}; echo $((s / 1000)); }
+      |ask() {
+      |  local start; start=$(now)
+      |  printf "$2"
+      |  if IFS= read -r -d "$3" -t 0.5 reply; then echo "replies $1 $(( $(now) - start ))" >&2
+      |  else echo "replies $1 late" >&2; fi
+      |}
+      |ask da '\033[c' c
+      |ask osc11 '\033]11;?\033\\' '\'
+      |ask dsr '\033[6n' R
+      |if IFS= read -r -t 1.5 -n 1 extra; then echo "replies extra" >&2; else echo "replies clean" >&2; fi
+      |""".stripMargin
+
+  def run(): Unit = {
+    val term = new Terminal(TerminalOptions(fontSize = 13.0))
+    term.size.width := ui.size.width()
+    term.size.height := ui.size.height()
+    ui.children += term
+    // `--hidden=1`: the terminal made, then hidden, and the program started while it is out of sight, as a terminal in a
+    // tab not in front is
+    val hidden = Host.args.contains("hidden")
+    var started = false
+    term.ready.attach(on => if (on && !started) {
+      started = true
+      Platform.log("replies ready")
+      if (hidden) {
+        term.visible @= false
+        Platform.after(1.0, () => start(term))
+      }
+      else start(term)
+    })
+  }
+
+  private def start(term: Terminal): Unit = {
+    val process = new ProcessBuilder("bash", "-c", script).start()
+    val input: OutputStream = process.getOutputStream
+    term.onInput.attach { data =>
+      try {
+        input.write(data.getBytes("UTF-8"))
+        input.flush()
+      } catch { case t: Throwable => Platform.log("replies input failed " + t) }
+    }
+    // the program's output to the terminal as it comes; what it says of the replies logged a line at a time
+    offThread("replies-out", () => {
+      val out: InputStream = process.getInputStream
+      val buffer = new Array[Byte](4096)
+      var n = out.read(buffer)
+      while (n >= 0) {
+        if (n > 0) {
+          val bytes = java.util.Arrays.copyOf(buffer, n)
+          Platform.later(() => term.writeBytes(bytes))
+        }
+        n = out.read(buffer)
+      }
+    })
+    offThread("replies-err", () => {
+      val lines = new java.io.BufferedReader(new java.io.InputStreamReader(process.getErrorStream, "UTF-8"))
+      var line = lines.readLine()
+      while (line != null) {
+        val said = line
+        Platform.later(() => Platform.log(said))
+        line = lines.readLine()
+      }
+      Platform.later(() => {
+        Platform.log("replies done")
+        try input.close() catch { case _: Throwable => () }
+        Platform.quit()
+      })
+    })
+  }
+
+  private def offThread(name: String, f: () => Unit): Unit = {
+    val thread = new Thread(() => f(), name)
+    thread.setDaemon(true)
+    thread.start()
+  }
+}

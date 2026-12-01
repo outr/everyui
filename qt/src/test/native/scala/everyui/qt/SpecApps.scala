@@ -7,6 +7,8 @@ object SpecApps {
   def example: Seq[String] = binary("EVERYUI_QT_EXAMPLE")
   /** The Monaco gallery (everyui.monaco.gallery.GalleryQt). */
   def monacoGallery: Seq[String] = binary("EVERYUI_QT_MONACO")
+  /** The terminal demo (everyui.terminal.demo.TerminalDemoQt). */
+  def terminalDemo: Seq[String] = binary("EVERYUI_QT_TERMINAL")
 
   private def binary(name: String): Seq[String] = sys.env.get(name).filter(p => new java.io.File(p).isFile) match {
     case Some(p) => Seq(p)

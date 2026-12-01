@@ -8,7 +8,7 @@ import everyui.render.Platform
 object TerminalDemoQt {
   def main(args: Array[String]): Unit =
     QtDesktop.launch(args :+ "--size=1280x800", "everyui-terminal", "images/everyui-mark.png") { () =>
-      TerminalDemo.run()
+      if (Host.args.get("check").contains("replies")) TerminalRepliesCheck.run() else TerminalDemo.run()
       Host.args.get("shot").foreach { file =>
         Platform.after(Host.args.get("after").flatMap(_.toDoubleOption).getOrElse(6.0), () => {
           Host.screenshot = file
