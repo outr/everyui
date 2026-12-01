@@ -4,7 +4,7 @@ import javafx.animation.AnimationTimer
 import javafx.geometry.{NodeOrientation, Pos, VPos}
 import javafx.scene.image.{Image, ImageView}
 import javafx.beans.value.{ChangeListener, ObservableValue}
-import javafx.scene.control.{PasswordField, TextArea, TextField, TextInputControl, Tooltip}
+import javafx.scene.control.{PasswordField, TextArea, TextField, TextInputControl}
 import javafx.scene.input.{Clipboard, ClipboardContent, KeyCode, KeyEvent, MouseButton, MouseEvent, ScrollEvent}
 import javafx.scene.shape.{Rectangle, StrokeLineJoin, StrokeType}
 import javafx.scene.layout.{Background, BackgroundFill, Border, BorderStroke, BorderStrokeStyle, BorderWidths, CornerRadii, Pane, Region}
@@ -640,7 +640,8 @@ class RenderNode(val fx: Node) {
       cornerClip = null
     case _ => ()
   }
-  def setTooltip(text: String): Unit = if (Hop.needed(this)) Hop(() => setTooltip(text)) else if (text.nonEmpty) Tooltip.install(fx, new Tooltip(text)) else Tooltip.uninstall(fx, null)
+  /** Its plain tip, made as the pointer first comes over it (`LazyTip`). */
+  def setTooltip(text: String): Unit = if (Hop.needed(this)) Hop(() => setTooltip(text)) else LazyTip.set(fx, text)
   /** What a screen reader hears of it after its name, as JavaFX's help text, with "busy" while it is being updated
     * (`setUpdating`) and "unavailable" while out of use (`setDisabled`). */
   /** No guess at the words' width here: they are measured. */

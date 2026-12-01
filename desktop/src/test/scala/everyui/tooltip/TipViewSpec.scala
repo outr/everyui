@@ -343,15 +343,15 @@ class TipViewSpec extends FxSpec {
       val a = fx(card(100.0, 100.0))
       onScreen(a) {
         fx(a.tooltip @= "Sigil: 5 unread")
-        fx(a.node.fx.getProperties.get("javafx.scene.control.Tooltip")) should not be null
+        fx(everyui.render.LazyTip.words(a.node.fx)) shouldBe "Sigil: 5 unread"
         fx(tipped(a))
-        fx(a.node.fx.getProperties.get("javafx.scene.control.Tooltip")) shouldBe null
+        fx(everyui.render.LazyTip.words(a.node.fx)) shouldBe ""
         fx(a.node.fx.getAccessibleHelp) shouldBe "Sigil: 5 unread"
         fx(a.tooltip @= "Sigil: 6 unread")
         fx(a.node.fx.getAccessibleHelp) shouldBe "Sigil: 6 unread"
         // without its view, the platform's own tip again
         fx(a.tipView @= None)
-        fx(a.node.fx.getProperties.get("javafx.scene.control.Tooltip")) should not be null
+        fx(everyui.render.LazyTip.words(a.node.fx)) shouldBe "Sigil: 6 unread"
         fx(Option(a.node.fx.getAccessibleHelp).getOrElse("")) shouldBe ""
       }
     }

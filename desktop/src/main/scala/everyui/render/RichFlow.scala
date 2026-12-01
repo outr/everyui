@@ -265,8 +265,7 @@ class RichFlow extends TextFlow {
     box.setPrefSize(side, side)
     box.setMaxSize(side, side)
     box.setAccessibleText(run.text)
-    javafx.scene.control.Tooltip.install(box,
-      new javafx.scene.control.Tooltip(if (run.title.nonEmpty) run.title else run.text))
+    LazyTip.set(box, if (run.title.nonEmpty) run.title else run.text)
     if (run.href.nonEmpty) {
       box.setCursor(javafx.scene.Cursor.HAND)
       box.setOnMouseClicked(e => if (e.getButton == javafx.scene.input.MouseButton.PRIMARY) {
@@ -288,7 +287,7 @@ class RichFlow extends TextFlow {
     // what it says on a hover (a link's by `Link.describe`): the platform's tooltip over its letters, and to a screen
     // reader after its words
     if (run.title.nonEmpty) {
-      javafx.scene.control.Tooltip.install(t, new javafx.scene.control.Tooltip(run.title))
+      LazyTip.set(t, run.title)
       t.setAccessibleHelp(run.title)
     }
     if (run.href.nonEmpty) {

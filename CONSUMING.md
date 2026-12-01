@@ -1543,6 +1543,12 @@ from `Decoration.tooltip` (Tree).
 Its own view, where it has one, is `Tooltip.askView(row)` (after the delay, or at once with `finger = true` for a
 finger held, for `Tooltip.held` or, interactive, until a press outside it); a `VirtualList` does both for its rows.
 
+No tip costs anything until it is wanted. A drawn tip (`tipView`) is made as it opens. The platform's plain tip
+(`tooltip`, and a styled run's `title` or picture) is only its words until the pointer first comes over it: the
+desktop makes its JavaFX `Tooltip` then (`LazyTip`; 25 KB of the FX thread a tip where it was made at once, now
+0.8 KB, so a chat message with a time's tip costs 213 KB to add where it cost 238), as JavaFX shows one on a hovering
+pointer alone; the web's `title`, Qt's `setToolTip` and Android's hover tip were made only as shown already.
+
 ### FilterPicker (`everyui.picker`)
 
 A field over the list of what matches it: go to a file, a symbol, a command. Each change to the words asks the app's

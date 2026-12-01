@@ -37,10 +37,7 @@ class LinkDescribeSpec extends FxSpec {
   private def drawn(c: Component): List[(String, String, String)] = texts(c).flatMap { r =>
     val flow = r.node.fx.asInstanceOf[RichFlow]
     (0 until flow.getChildren.size).map(flow.getChildren.get).collect { case t: javafx.scene.text.Text =>
-      val tip = t.getProperties.get("javafx.scene.control.Tooltip") match {
-        case tt: javafx.scene.control.Tooltip => tt.getText
-        case _ => ""
-      }
+      val tip = everyui.render.LazyTip.words(t)
       (t.getText, tip, Option(t.getAccessibleHelp).getOrElse(""))
     }
   }
