@@ -206,12 +206,17 @@ object Platform {
     case None => false
   }
   /** A BrowserBack or BrowserForward nothing in the app took: a path back or forward where the app listens to its path
-    * (`PathHistory.takesBack`). Whether it went. */
-  private[everyui] def untaken(key: String): Boolean = key match {
-    case "BrowserBack" => paths.takesBack && historyBack()
-    case "BrowserForward" => paths.takesForward && historyForward()
-    case _ => false
-  }
+    * (`everyui.app.History.untaken`). Whether it went. */
+  private[everyui] def untaken(key: String): Boolean = everyui.app.History.untaken(key, paths)
+
+  /** Whether there is a path to go back to, or forward to again (`everyui.app.PathHistory`): for an app's own Back and
+    * Forward buttons. */
+  def canGoBack: reactify.Val[Boolean] = paths.canBack
+  def canGoForward: reactify.Val[Boolean] = paths.canForward
+  /** A step back or forward through the paths, as the keys made for it take one (`everyui.app.History`): whether
+    * there was one. */
+  def back(): Boolean = historyBack()
+  def forward(): Boolean = historyForward()
 
   /** A value kept for this window alone, as long as it is open: each window is a process of its own
     * (`everyui.window.Windows`), so this one's. "" when there is none. */
@@ -507,10 +512,12 @@ object Platform {
   /** Where this app's server is, to resolve its relative URLs against: the setting "everyui.origin", else "". */
   def origin(): String = setting("everyui.origin")
 
-  /** Every key in the window, by the web's name, pressed or released; a BrowserBack or BrowserForward nothing took
-    * steps through the path's history. */
-  def onKey(f: (String, Boolean) => Boolean): Unit = Host.onKey((name, pressed) => {
+  /** Every key in the window, by the web's name, pressed or released; a chord of the path history's (Alt+Left: where
+    * nothing that types has the key) by the name of the key made for it, and a BrowserBack or BrowserForward nothing
+    * took steps through the path's history (`everyui.app.History`). */
+  def onKey(f: (String, Boolean) => Boolean): Unit = Host.onKey((key, pressed) => {
     if (pressed && everyui.perf.Perf.on) everyui.perf.Perf.keyed()
+    val name = everyui.app.History.named(key)
     f(name, pressed) || (pressed && untaken(name))
   })
   def modifiers(): everyui.event.Modifiers = {

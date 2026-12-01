@@ -8460,11 +8460,48 @@ These cover what a web app would otherwise reach the browser for directly, so th
   - A Back that nothing in the app took (no dialog, menu, focused component or keymap) goes back one entry before it
     leaves the app, but only for an app that listens to its path (`Platform.onPath`) and has an entry to go back to.
     Otherwise Back leaves the app as before, asking first while it is guarded. On Android this applies to the Back
-    key and to predictive back alike. On the desktop it applies to an untaken BrowserBack or BrowserForward (a
-    mouse's side buttons, Alt+Left).
+    key and to predictive back alike. On the desktop (JavaFX and Qt, both editions) it applies to an untaken
+    BrowserBack or BrowserForward (below).
   - `ScreenManager` uses the platform's history only where it is the browser's (`PlatformKinds.browser`). Elsewhere
     it neither listens to the path nor steps it: Back goes through its own screens, and at the first it leaves the app.
   - Roku and Apple TV keep no history: `historyBack` and `historyForward` are false there.
+- **Back and Forward buttons of the app's own (0.1.80).** `Platform.canGoBack` and `Platform.canGoForward` are
+  reactive (`Val[Boolean]`): whether there is an entry to go back to, or one gone back past to go forward to.
+  `Platform.back()` and `Platform.forward()` step there, the app hearing the path it arrives at (`onPath`), and return
+  whether there was one. On the web they are the browser's history: the Navigation API's `canGoBack` and
+  `canGoForward` where the browser has it, else a count of the app's own entries (each pushed entry holds its place in
+  its state). On Android and the desktop they are the window's `PathHistory`. On a Roku, an Apple TV and a TV's
+  browser app they are false, and `back()` and `forward()` do nothing.
+
+  ```scala
+  val back = new Button(Words.back, () => Platform.back())
+  back.enabled := Platform.canGoBack()
+  ```
+- **Back and Forward keys on the desktop (`everyui.app.History`, 0.1.80).** On the JavaFX desktop and on Qt (both
+  editions) these step through the window's paths as a browser's do, for an app that listens to its path:
+  - a keyboard's own Back and Forward keys, and a mouse's back and forward buttons (BrowserBack, BrowserForward);
+  - Alt+Left and Alt+Right (Cmd+[ and Cmd+] on a Mac), which are BrowserBack and BrowserForward from the key hook on.
+
+  A step happens only where nothing in the app took the key: a dialog closes on Back first, a keymap's chord on
+  BrowserBack runs instead, and a `ScreenManager` goes back through its own screens. A keymap's own chord on Alt+Left
+  or Alt+Right (an app's Previous tab) keeps that key from the history altogether. While something that takes typing
+  has the focus (a field, a `TextArea`, a Monaco editor, a terminal), Alt+Left and Alt+Right are its own (word moves on
+  a Mac, the shell's in a terminal) and step nothing; the keys made for it still step. On Qt a key a web guest leaves
+  unhandled comes back to the app (Qt WebEngine hands it to the embed's box), as in a browser, so an Alt+Left that
+  Monaco has no command for steps back; one it runs a command on, or a terminal sends to its shell, does not. Before
+  0.1.80 Alt+Left was always BrowserBack, a field's and an embed's included, and Alt+Right was nothing.
+
+  The chords are a seam (`everyui.seam.Keys`): rebind them, unbind them, or turn every step by a key off.
+
+  ```scala
+  History.keys.rebind("history.back", Chord("ArrowLeft", ctrl = true, alt = true))
+  History.keys.unbind("history.forward")      // Alt+Right is ArrowRight with Alt again
+  History.steps @= false                       // no key steps; Platform.back() still does
+  ```
+
+  The keys made for it (a keyboard's, a mouse's) are always these, as a browser's are; `steps` turns them off too. On
+  the web the browser has all of these keys itself. Each window keeps its own history (`PathHistory`), as each browser
+  window does.
 - **A second window.** `Platform.openWindow(path)` opens the app at an in-app path (`/w/3`) in a new window, the size of
   this one and offset below and to the right. It returns false where nothing opened: the browser refused (open it from
   a click or a key), the path is not the app's, or the platform has one window (Android, Roku, Apple TV). On the

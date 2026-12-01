@@ -885,6 +885,13 @@ object Platform {
   /** No browser history here: the screen manager keeps its own. */
   def historyForward(): Boolean = false
 
+  /** No path history here: nothing to go back or forward to, and no step. */
+  def canGoBack: reactify.Val[Boolean] = noSteps
+  def canGoForward: reactify.Val[Boolean] = noSteps
+  private val noSteps = reactify.Var[Boolean](false)
+  def back(): Boolean = false
+  def forward(): Boolean = false
+
   /** A value kept for this window alone: the app has one, so for this run of it. "" when there is none. */
   def windowSetting(name: String): String = windowSettings.getOrElse(name, "")
 

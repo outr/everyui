@@ -8,7 +8,9 @@ import java.io.File
 /** Monaco in an embed (the Monaco gallery's `--check=input`, on an X display of the spec's own, QtOnDisplay, at 1 and
   * 1.75 screen pixels to the window's) takes what a person gives it through the window: a click puts its caret where
   * it landed, words typed after it are in its text, and the wheel scrolls it. Each reaches it as the system's would,
-  * handed to the window (`click`, `typein`, `wheelat`), never to the editor directly. */
+  * handed to the window (`click`, `typein`, `wheelat`), never to the editor directly. Alt+Left, Back through the app's
+  * paths elsewhere (everyui.app.History), reaches the editor, which runs its own command on it and so steps nothing; a
+  * mouse's back button over it still steps back (`keyin`, `side`: as the keyboard and the mouse hand them on). */
 class QtMonacoInputSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
@@ -16,7 +18,8 @@ class QtMonacoInputSpec extends AnyWordSpec with Matchers with OnQtThread {
   private val startLength = (1 to 200).map(i => "line " + i.toString).mkString("\n").length
   private val walk = List("until:monaco ready:120", "wait:2", "log:clicking", "click:300:200", "until:monaco caret:15",
     "wait:0.5", "log:typing", "typein:abc", "until:monaco value:15", "wait:0.5", "log:wheeling", "wheelat:300:300:600",
-    "until:monaco scroll:15", "wait:0.5", "quit").mkString(";")
+    "until:monaco scroll:15", "wait:0.5", "log:alting", "keyin:ArrowLeft:4", "until:monaco alt-left:15", "wait:1",
+    "log:siding", "side:0:300:200", "until:monaco path:15", "wait:0.5", "quit").mkString(";")
 
   for (scale <- List("1", "1.75")) {
     s"Monaco at a scale of $scale" should {
@@ -45,6 +48,14 @@ class QtMonacoInputSpec extends AnyWordSpec with Matchers with OnQtThread {
       "scroll by the wheel" in {
         val tops = said("wheeling", "scroll").map(_.toInt)
         withClue(ran.lines.takeRight(30).mkString("\n")) { tops.exists(_ > 0) shouldBe true }
+      }
+      "have Alt+Left where it wants it, and step back by a mouse's back button over it" in {
+        val alt = ran.after("[walk] log:alting").takeWhile(l => !l.contains("[walk] log:siding"))
+        withClue(ran.lines.takeRight(30).mkString("\n")) {
+          alt.exists(_.contains("[ui] monaco alt-left")) shouldBe true
+          alt.exists(_.contains("monaco path")) shouldBe false
+          ran.after("[walk] log:siding").exists(_.contains("monaco path")) shouldBe true
+        }
       }
     }
   }

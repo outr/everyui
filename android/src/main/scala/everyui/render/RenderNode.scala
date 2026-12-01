@@ -3204,6 +3204,14 @@ object Platform {
   /** Forward a path, as `historyBack`. */
   def historyForward(): Boolean = arrive(Host.paths.forward())
 
+  /** Whether there is a path to go back to, or forward to again (`everyui.app.PathHistory`): for an app's own Back and
+    * Forward buttons. */
+  def canGoBack: reactify.Val[Boolean] = Host.paths.canBack
+  def canGoForward: reactify.Val[Boolean] = Host.paths.canForward
+  /** A step back or forward through the paths, as the system's Back takes one: whether there was one. */
+  def back(): Boolean = historyBack()
+  def forward(): Boolean = historyForward()
+
   private def arrive(step: Option[String]): Boolean = step match {
     case Some(path) =>
       Host.path = path

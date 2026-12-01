@@ -1703,8 +1703,9 @@ QAccessibleInterface *accessibleFactory(const QString &, QObject *o) {
 
 // ---- input: heard once, at the application, then walked up the nodes as a browser's events bubble --------------
 
+// a key by the web's name; the keyboard's own Back and Forward as the browser's. Alt+Left is ArrowLeft with Alt held: that
+// it is Back is the program's to say (everyui.app.History, which leaves it to a field or an embed that has the key)
 QString webKey(QKeyEvent *e) {
-  if ((e->modifiers() & Qt::AltModifier) && e->key() == Qt::Key_Left) return "BrowserBack";
   switch (e->key()) {
     case Qt::Key_Return: case Qt::Key_Enter: return "Enter";
     case Qt::Key_Up: return "ArrowUp";
@@ -3966,6 +3967,54 @@ int32_t eui_test_area_bar(uint64_t id, int32_t pointer, double *out) {
   out[3] = a->viewport()->height();
   out[4] = words;
   return 1;
+}
+
+// the key `name` (the web's name: ArrowLeft, ArrowRight, BrowserBack, BrowserForward, a character) pressed and released
+// with `modifiers` held (as eui_test_chord), as the keyboard sends it to what has the window's focus (as Qt's window
+// hands a key: its focus widget, an embed's web view among them; the window where nothing has it): heard by the layer, and where it took none, by the widget, as Qt hands it on (a field moving its caret);
+// whether the layer took the press
+int32_t eui_test_keyin(const char *name, int32_t modifiers) {
+  if (!window) return 0;
+  QWidget *to = window->focusWidget();
+  if (!to) to = window;
+  const QString n = str(name);
+  int key = n == "ArrowLeft" ? Qt::Key_Left : n == "ArrowRight" ? Qt::Key_Right : n == "BrowserBack" ? Qt::Key_Back
+            : n == "BrowserForward" ? Qt::Key_Forward : n.size() == 1 ? int(n[0].toUpper().unicode()) : 0;
+  Qt::KeyboardModifiers held;
+  if (modifiers & 1) held |= Qt::ControlModifier;
+  if (modifiers & 2) held |= Qt::MetaModifier;
+  if (modifiers & 4) held |= Qt::AltModifier;
+  if (modifiers & 8) held |= Qt::ShiftModifier;
+  const QString text = n.size() == 1 && !(modifiers & 7) ? n : QString();
+  QKeyEvent down(QEvent::KeyPress, key, held, text);
+  QKeyEvent up(QEvent::KeyRelease, key, held, text);
+  static ulong stamp = 1ul << 44;
+  down.setTimestamp(++stamp);
+  up.setTimestamp(++stamp);
+  const bool taken = input->eventFilter(to, &down);
+  if (!taken) QApplication::sendEvent(to, &down);
+  if (!input->eventFilter(to, &up)) QApplication::sendEvent(to, &up);
+  return taken ? 1 : 0;
+}
+
+// a mouse's back (`forward` 0) or forward (1) button pressed and released at the root's point `x`, `y`, as eui_test_mouse
+// presses its primary; whether the layer took the press
+int32_t eui_test_side(int32_t forward, double x, double y) {
+  Node *r = node(root);
+  if (!r) return 0;
+  QWidget *at = r->widget->childAt(QPoint(int(x), int(y)));
+  if (!at) at = r->widget;
+  const QPointF local = at->mapFrom(r->widget, QPointF(x, y));
+  const Qt::MouseButton button = forward ? Qt::ForwardButton : Qt::BackButton;
+  QMouseEvent down(QEvent::MouseButtonPress, local, r->widget->mapToGlobal(QPointF(x, y)), button, button, Qt::NoModifier);
+  QMouseEvent up(QEvent::MouseButtonRelease, local, r->widget->mapToGlobal(QPointF(x, y)), button, Qt::NoButton,
+                 Qt::NoModifier);
+  static ulong stamp = 1ul << 45;
+  down.setTimestamp(++stamp);
+  up.setTimestamp(++stamp);
+  const bool taken = input->eventFilter(at, &down);
+  input->eventFilter(at, &up);
+  return taken ? 1 : 0;
 }
 
 }  // extern "C"

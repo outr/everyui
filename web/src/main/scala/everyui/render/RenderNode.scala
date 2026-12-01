@@ -2942,7 +2942,7 @@ object Platform {
   def path(): String = tvPath.getOrElse(dom.window.location.pathname + dom.window.location.search)
   /** Show `path` in the address bar as a new history entry, without loading anything. */
   def pushPath(path: String): Unit =
-    if (tvPath.nonEmpty) tvPath = Some(path) else dom.window.history.pushState(null, "", path)
+    if (tvPath.nonEmpty) tvPath = Some(path) else BrowserSteps.push(path)
   /** The path after the browser's back or forward: never on a TV, whose screens go back by themselves. */
   def onPath(f: String => Unit): Unit =
     if (tvPath.isEmpty) dom.window.addEventListener("popstate", (_: dom.Event) => f(path()))
@@ -2966,6 +2966,21 @@ object Platform {
     dom.window.history.forward()
     true
   }
+
+  /** Whether the browser's history has an entry of the app's to go back to, or forward to again (`BrowserSteps`): for
+    * an app's own Back and Forward buttons. Never on a TV, whose screens go back by themselves. */
+  def canGoBack: reactify.Val[Boolean] = {
+    if (tvPath.isEmpty) BrowserSteps.begin()
+    BrowserSteps.back
+  }
+  def canGoForward: reactify.Val[Boolean] = {
+    if (tvPath.isEmpty) BrowserSteps.begin()
+    BrowserSteps.forward
+  }
+  /** The browser's own Back and Forward, where its history has a step that way (the app hears the path it arrives at,
+    * `onPath`): whether there was one. Alt+Left, a mouse's side buttons and the browser's buttons are the browser's. */
+  def back(): Boolean = tvPath.isEmpty && canGoBack() && historyBack()
+  def forward(): Boolean = tvPath.isEmpty && canGoForward() && historyForward()
 
   /** A value kept for this window alone, across a reload of it (`sessionStorage`): each of two windows of the app its
     * own, and gone with the window. "" when there is none, or the browser keeps nothing. */

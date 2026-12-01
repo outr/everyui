@@ -211,6 +211,8 @@ object Abi {
   def eui_test_click(node: Long): Int = Lib.eui_test_click(node)
   def eui_test_type(node: Long, text: String): Int = Frame(f => Lib.eui_test_type(node, f.str(text)))
   def eui_test_press(node: Long, name: String): Int = Frame(f => Lib.eui_test_press(node, f.str(name)))
+  def eui_test_keyin(name: String, modifiers: Int): Int = Frame(f => Lib.eui_test_keyin(f.str(name), modifiers))
+  def eui_test_side(forward: Int, x: Double, y: Double): Int = Lib.eui_test_side(forward, x, y)
   def eui_test_area_bar(node: Long, pointer: Int, out: Array[Double]): Int = Frame { f =>
     val o = f.allocate(8L * out.length)
     val n = Lib.eui_test_area_bar(node, pointer, o)

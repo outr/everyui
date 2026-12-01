@@ -2963,6 +2963,47 @@ composer, a grown one, a box taller than its lines (no bar, nothing to scroll, a
 overflowing box and composer (the thin bar under the pointer and while the wheel scrolls its words, before the page;
 never Qt's).
 
+## Back and Forward through the desktop's paths (2026-12-01)
+
+Voidcraft's request: on the web its routes follow the browser's history (`Platform.onPath`), and Android's Back walks
+the path history since 0.1.60, but on the Qt desktop nothing seemed to drive it. Much was there: the desktop (JavaFX
+and Qt) kept a `PathHistory` like Android's, and a BrowserBack or BrowserForward nothing took stepped through it, for
+an app that listens to its path. What was missing or wrong: Alt+Right was nothing; Alt+Left was named BrowserBack by
+each backend's key hook (`Host.keyName`, `webKey`), so it was Back even with a field, a box of lines, Monaco or a
+terminal holding the key (a terminal's shell and a Mac's word moves lost it, and Monaco's Alt+Left stepped the app
+back); nothing could rebind or turn it off; and an app had no way to light Back and Forward buttons of its own.
+
+The pieces now:
+
+- `PathHistory` (one a window: per window as the runtime gains windows of its own, as each browser window has one)
+  says reactively whether it can step (`canBack`, `canForward`).
+- `everyui.app.History` is the one place for the keys: a `Keys[PathHistory]` seam with "history.back" and
+  "history.forward" (Alt+Left and Alt+Right; Cmd+[ and Cmd+] where shortcuts are made with Command), `steps` (a Policy
+  that turns every step by a key off), `named` (what the key hook calls first: a chord of these becomes BrowserBack or
+  BrowserForward, unless something that takes typing has the key, `Platform.keyEmbed` or `takesTyping`, or one of the
+  app's keymaps has a shortcut on the chord, which comes first as an app's shortcuts always do) and `untaken`
+  (the step, where nothing took the key). Renaming at the hook keeps what Alt+Left did before 0.1.80 everywhere else: it
+  is Back to the focus layer, so a dialog closes first, a keymap's BrowserBack chord runs instead, a ScreenManager goes
+  back a screen. The keys made for it (a keyboard's Back and Forward, a mouse's side buttons) are always these, as a
+  browser's are; `steps` turns them off too.
+- Both key hooks name Alt+Left as what it is, ArrowLeft with Alt held (the JavaFX desktop's `keyName`, the Qt layer's
+  `webKey`), and call `History.named` and `History.untaken` (the desktop's and Qt's `Platform.onKey`; Qt's mouse
+  buttons arrive as keys, so they go the same way).
+- `Platform.canGoBack`, `canGoForward`, `back()` and `forward()` on every backend: the window's PathHistory on the
+  desktop, Qt and Android; on the web the browser's history, through the Navigation API where the browser has it, else
+  a count of the app's own entries carried in each entry's state (`BrowserSteps`: `replaceState` keeps it, the furthest
+  pushed is remembered); false on a Roku, an Apple TV and a TV's browser app.
+
+The web keeps the browser's own keys: Alt+Left, the side buttons and the browser's buttons are the browser's there, and
+nothing in `History` runs. Checked: HistoryKeysSpec (the JavaFX desktop: real key and mouse events through its filter:
+Alt+Left and Alt+Right, a field's and an embed's Alt+Left kept, Ctrl+Alt+Left nothing, the side buttons from a field,
+rebinding, unbinding, `steps` off, the labels, `canGoBack` and `canGoForward` as they change), QtHistorySpec (both
+editions, keys and buttons as the keyboard and the mouse give them to the layer, `eui_test_keyin` and `eui_test_side`:
+the same, a box of lines too), and QtMonacoInputSpec (both editions on a display: Alt+Left in Monaco steps nothing,
+the mouse's back button over it steps back). Without the change, a field's, a box's and Monaco's Alt+Left stepped
+back, Alt+Right stepped nowhere, and the rebinding and turning off had nothing to act on. KeymapSpec (an app's chord on
+Alt and an arrow still runs) caught a first cut that renamed the chord before the app's keymaps were asked.
+
 ## IMMEDIATE NEXT STEP
 
 **-2. NaboTV, a screen at a time** (app in the NaboTV repo, `app/everyui`). The sign-in screens run on the desktop

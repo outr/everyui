@@ -1635,8 +1635,9 @@ object Host {
     * sends to it or anything inside it are left to it (`Platform.keyEmbed`). */
   val embedKey: String = "everyui-embed"
 
-  /** A JavaFX key by the web's name: the remote's keys by their names, Alt+Left as the browser's back, anything typed
-    * by its text (a letter held with Cmd and Option by its key). */
+  /** A JavaFX key by the web's name: the remote's keys by their names, anything typed by its text (a
+    * letter held with Cmd and Option by its key). Alt+Left is ArrowLeft with Alt held: that it is Back is
+    * `everyui.app.History`'s to say. */
   def keyName(e: KeyEvent): String = {
     val named = Map(KeyCode.ENTER -> "Enter", KeyCode.ESCAPE -> "Escape", KeyCode.UP -> "ArrowUp", KeyCode.DOWN -> "ArrowDown",
       KeyCode.LEFT -> "ArrowLeft", KeyCode.RIGHT -> "ArrowRight", KeyCode.TAB -> "Tab", KeyCode.BACK_SPACE -> "Backspace", KeyCode.SPACE -> " ",
@@ -1646,10 +1647,9 @@ object Host {
       // the modifiers on their own, as the web names them (a double-tap is one pressed twice)
       KeyCode.CONTROL -> "Control", KeyCode.SHIFT -> "Shift", KeyCode.ALT -> "Alt", KeyCode.META -> "Meta",
       KeyCode.COMMAND -> "Meta", KeyCode.WINDOWS -> "Meta")
-    if (e.isAltDown && e.getCode == KeyCode.LEFT) "BrowserBack"
     // a letter or a digit held with both Command and Option types nothing: named by its key, not the character Option
     // makes of it on a Mac, so a chord of Cmd+Alt and a letter matches there
-    else if (e.isMetaDown && e.isAltDown && (e.getCode.isLetterKey || e.getCode.isDigitKey)) e.getCode.getName.toLowerCase
+    if (e.isMetaDown && e.isAltDown && (e.getCode.isLetterKey || e.getCode.isDigitKey)) e.getCode.getName.toLowerCase
     else named.getOrElse(e.getCode, if (e.getText.nonEmpty) e.getText else e.getCode.getName)
   }
 
@@ -2093,6 +2093,15 @@ object Platform {
   /** Forward a path, as `historyBack`. */
   def historyForward(): Boolean = arrive(Host.paths.forward())
 
+  /** Whether there is a path to go back to, or forward to again (`everyui.app.PathHistory`): for an app's own Back and
+    * Forward buttons. */
+  def canGoBack: reactify.Val[Boolean] = Host.paths.canBack
+  def canGoForward: reactify.Val[Boolean] = Host.paths.canForward
+  /** A step back or forward through the paths, as the keys made for it take one (`everyui.app.History`): whether
+    * there was one. */
+  def back(): Boolean = historyBack()
+  def forward(): Boolean = historyForward()
+
   private def arrive(step: Option[String]): Boolean = step match {
     case Some(path) =>
       Host.path = path
@@ -2102,10 +2111,9 @@ object Platform {
   }
 
   /** A BrowserBack or BrowserForward nothing in the app took, a path back or forward where the app listens to its path
-    * (`PathHistory.takesBack`): whether it went. */
+    * (`everyui.app.History.untaken`): whether it went. */
   private[everyui] def untaken(key: String): Boolean = key match {
-    case "BrowserBack" => Host.paths.takesBack && historyBack()
-    case "BrowserForward" => Host.paths.takesForward && historyForward()
+    case everyui.app.History.BackKey | everyui.app.History.ForwardKey => everyui.app.History.untaken(key, Host.paths)
     // Ctrl+C that nothing took: the words selected with the pointer copied, as a browser copies a page's
     case _ => TextSelection.copyKey(key)
   }
@@ -2491,7 +2499,8 @@ object Platform {
       repeating = if (pressed) !down.add(e.getCode) else { down.remove(e.getCode); false }
       // a press timed to the frame that answers it, where it is measured
       if (pressed && everyui.perf.Perf.on) everyui.perf.Perf.keyed()
-      val name = Host.keyName(e)
+      // a chord of the history's (Alt+Left) by the name of the key made for it, where nothing that types has the key
+      val name = everyui.app.History.named(Host.keyName(e))
       try if (f(name, pressed) || (pressed && untaken(name))) e.consume()
       // the embed is the one this key was meant for, and no other: a key sent later from anywhere else (a key given
       // back, one a test sends) is nobody's embed's, nor a repeat

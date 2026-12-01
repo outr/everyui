@@ -29,6 +29,9 @@ import everyui.render.Platform
   *                 finds what is on top there, an overlay or an embed's web view (`point` goes to the layer alone)
   *   wheelat:x:y:dy  a wheel's turn of `dy` pixels handed to the window at its point `x`, `y`, as `click` hands a press
   *   typein:words  words typed, handed to the window, which gives them to what has the focus (an embed's web view too)
+  *   keyin:name:m  the key `name` pressed and released with modifiers `m` (1 Ctrl, 2 Meta, 4 Alt, 8 Shift) as the keyboard
+  *                 sends it to what has the focus, heard by the layer first (an embed's web view's too)
+  *   side:b:x:y    a mouse's back (`b` 0) or forward (1) button pressed and released at the root's point
   *   window        the window's native id and how many times its native surface has been let go, logged
   *   quit          the app ends
   * }}} */
@@ -172,6 +175,12 @@ object QtWalk {
           val n = what.split(':').map(_.toDouble)
           Abi.eui_test_window_wheel(n(0), n(1), n(2))
         case "typein" => Abi.eui_test_window_type(what)
+        case "keyin" =>
+          val parts = what.split(':')
+          Abi.eui_test_keyin(parts(0), parts.lift(1).flatMap(_.toIntOption).getOrElse(0))
+        case "side" =>
+          val n = what.split(':').map(_.toDouble)
+          Abi.eui_test_side(n(0).toInt, n(1), n(2))
         case "window" =>
           val lost = new Array[Int](1)
           val id = Abi.eui_test_window(lost)

@@ -322,6 +322,9 @@ object Abi {
     Zone.acquire { implicit z => Lib.eui_test_type(node, cstr(text)) }
   def eui_test_press(node: Long, name: String): Int =
     Zone.acquire { implicit z => Lib.eui_test_press(node, cstr(name)) }
+  def eui_test_keyin(name: String, modifiers: Int): Int =
+    Zone.acquire { implicit z => Lib.eui_test_keyin(cstr(name), modifiers) }
+  def eui_test_side(forward: Int, x: Double, y: Double): Int = Lib.eui_test_side(forward, x, y)
   def eui_test_area_bar(node: Long, pointer: Int, out: Array[Double]): Int =
     Lib.eui_test_area_bar(node, pointer, out.at(0))
   def eui_test_point(x: Double, y: Double): Int = Lib.eui_test_point(x, y)
