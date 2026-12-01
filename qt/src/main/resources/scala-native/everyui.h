@@ -82,7 +82,8 @@ void eui_window(int32_t width, int32_t height, int32_t shown);
 // the app's id, before eui_init: its desktop file's name, the windows' Wayland app_id and X11 WM_CLASS
 void eui_app_id(const char *id);
 // before eui_init, where the app has embeds (everyui-qt-web): OpenGL contexts shared, as Qt WebEngine asks of the application
-// it may start in later (its library is loaded only with the first embed)
+// it may start in later (its library is loaded only with the first embed), and the window composed through
+// Qt's RHI from the first, so the first embed's view does not make it again
 void eui_share_gl(void);
 // the window put at x, y on the screen (its frame's corner), where the platform lets an app place it (X11, not Wayland)
 void eui_window_place(int32_t x, int32_t y);

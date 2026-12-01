@@ -7029,6 +7029,14 @@ why on its log (a binary that linked WebEngine would not have started).
 - An embed's picture does not take the effects of the boxes it is in (opacity, blur, turning) on Qt, as before.
 - The pointer and the wheel over an embed belong to its guest. The layer used to take them, so Monaco placed no caret
   on a click, never scrolled, and, never focused by a click, took no typing. The app still hears a press on the embed.
+- The first embed no longer remakes the window. A window first drawn with plain pixels was destroyed and made again as
+  Qt WebEngine's first view came, so it closed and opened again on the screen; whatever watches the app's window (a
+  launcher that starts the app when its window goes) could then launch it again, and the running app opened a second
+  window process (`--new-window`).
+
+  Now an app with everyui-qt-web (or everyui-qt-jvm-web) composes its window through Qt's RHI from the start
+  (`QT_WIDGETS_RHI=1`, set as the window is prepared unless it is set already; never on the offscreen platform). Qt
+  WebEngine itself still loads with the first embed.
 - `Ids.FirstPaint` (and so a `--walk=`) comes with the window's first paint of anything. It waited for the root's own
   paint, which a window filled by an embed never gave.
 - `Platform.log` on Qt writes each line out at once: Scala Native held lines going to a file or a pipe in its buffer,
@@ -7036,7 +7044,7 @@ why on its log (a binary that linked WebEngine would not have started).
 
 A `--walk=` has `until:words[:seconds]` (wait for a logged line), `click:x:y`, `wheelat:x:y:dy` and `typein:words`
 (input handed to the window as the system hands it, so an overlay or an embed's web view takes it as it would a
-person's).
+person's), and `window` (the window's native id and how many times its surface was let go).
 
 In EveryUI's own build, `sbt monacoQt/nativeLink` and `terminalQt/nativeLink` build the gallery and the demo, and
 `monacoQtPublished/publishLocal` and `terminalQtPublished/publishLocal` the artifacts. Players and voice audio are in

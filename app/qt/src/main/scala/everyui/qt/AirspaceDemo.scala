@@ -12,7 +12,9 @@ import everyui.ui
   * window is there before the first web view is made). Logs `airspace up` once drawn, `airspace guest ready` once the
   * guest's page has drawn, `airspace guest down <x> <y>` for a press the guest heard, `airspace chose <item>` for a
   * menu's entry chosen, and `airspace shown <what> <left> <top> <width> <height>` for each overlay put up, its box in
-  * the window. */
+  * the window. With `--auto=1` it runs with no walk, as a launch from the desktop does: the embed shown as the
+  * window is drawn, and `airspace window <pid> <native id> <surfaces let go>` logged before and after its page has
+  * drawn, then it ends. */
 object AirspaceDemo {
   /** The guest's site: its page among the example's resources. */
   val site: EmbedSite = EmbedSite("airspace", "everyui-airspace")
@@ -24,7 +26,19 @@ object AirspaceDemo {
   val embedBox: (Double, Double, Double, Double) = (20.0, 66.0, 860.0, 560.0)
   val menuAt: (Double, Double) = (60.0, 120.0)
 
+  /** This process and its window: `<pid> <native id> <surfaces let go>`. */
+  def window(): String = {
+    val lost = new Array[Int](1)
+    val id = Abi.eui_test_window(lost)
+    java.nio.file.Files.readSymbolicLink(java.nio.file.Paths.get("/proc/self")).toString + " " + id.toString + " " +
+      lost(0).toString
+  }
+
   def run(): Unit = {
+    // `--auto=1`: run as a person's launch is, with no walk (which keeps a launch by itself, never one of the app's
+    // windows): the embed shown once the window is drawn, the window said before and after its page has drawn, then
+    // the end
+    val auto = Host.args.get("auto").contains("1")
     ui.backgroundColor @= everyui.Color.fromHex("#203040")
     val panel = new Container
     panel.position.left @= embedBox._1 - 10.0
@@ -42,7 +56,13 @@ object AirspaceDemo {
     embed.backgroundColor @= everyui.Color.fromHex("#336699")
     embed.visible @= false
     embed.hear { said =>
-      if (said == "ready") Platform.log("airspace guest ready")
+      if (said == "ready") {
+        Platform.log("airspace guest ready")
+        if (auto) Platform.after(1.0, () => {
+          Platform.log("airspace window " + window())
+          Platform.after(3.0, () => Platform.quit())
+        })
+      }
       else Platform.log("airspace guest " + said)
     }
     panel.children += embed
@@ -87,6 +107,12 @@ object AirspaceDemo {
       b
     }
     ui.children ++= panel :: tipTarget :: row
-    Platform.after(0.5, () => Platform.log("airspace up"))
+    Platform.after(0.5, () => {
+      Platform.log("airspace up")
+      if (auto) {
+        Platform.log("airspace window " + window())
+        embed.visible @= true
+      }
+    })
   }
 }

@@ -2788,7 +2788,17 @@ void eui_run() {
 
 void eui_quit() { onMain([] { QApplication::quit(); }); }
 
-void eui_share_gl() { QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts); }
+// and the windows composed through Qt's RHI (OpenGL) from the first: a web view draws its picture into the window that
+// way, and a window shown with plain raster pixels was destroyed and made again as the first view came (Qt changes a
+// native window's surface only so), on the screen a window that closed and opened again, as WebEngine started. Its
+// library and the engine still load with the first embed; only the window's surface is chosen before it is shown. Not
+// on Qt's offscreen platform (the specs, the smoke walks), which draws to no screen, nor where the person chose
+// (QT_WIDGETS_RHI set)
+void eui_share_gl() {
+  QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+  if (qgetenv("QT_QPA_PLATFORM") != "offscreen" && !qEnvironmentVariableIsSet("QT_WIDGETS_RHI"))
+    qputenv("QT_WIDGETS_RHI", "1");
+}
 
 void eui_window(int32_t width, int32_t height, int32_t shown) {
   looks++;

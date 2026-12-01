@@ -10,7 +10,8 @@ import java.io.File
   * spec's own, QtOnDisplay, at 1 and 1.75 screen pixels to the window's): a web guest painting magenta under a dialog,
   * a menu, a toast and a tip, each drawn over the guest where it lies on it, and the sheet a dialog dims the screen
   * with dimming the guest too. Where the page left itself clear, the colour the embed sits on shows. A click on a menu
-  * over the guest is the menu's, and the guest's again at the same place once it has closed. */
+  * over the guest is the menu's, and the guest's again at the same place once it has closed. The window is the same
+  * native window, never let go, from before the first embed's web view to after its page has drawn. */
 class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with OnQtThread {
   QtLayerSpec.started
 
@@ -23,7 +24,7 @@ class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll wi
   private val (cx, cy) = (AirspaceDemo.menuAt._1 + 40.0, AirspaceDemo.menuAt._2 + 22.0)
 
   private def walk(dir: File): String = List(
-    "until:airspace up", "point:" + press("Show"), "until:airspace guest ready:90", "wait:1",
+    "until:airspace up", "window", "point:" + press("Show"), "until:airspace guest ready:90", "wait:1", "window",
     "screen:" + new File(dir, "base.png"),
     "point:" + press("Dialog"), "until:airspace shown dialog:10", "screen:" + new File(dir, "dialog.png"),
     "point:" + press("Close"), "wait:0.6",
@@ -90,6 +91,15 @@ class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll wi
           ran.lines.exists(_.contains("[walk] until ran out")) shouldBe false
         }
       }
+      "keep its window, never made again, from before the first web view to after its page has drawn" in {
+        val windows = ran.lines.filter(_.contains("[walk] window ")).map(_.split(' ').takeRight(3))
+        withClue(windows.map(_.mkString(" ")).mkString("; ")) {
+          windows.size shouldBe 2
+          windows.head(0) should not be "0"
+          windows.head(0) shouldBe windows(1)(0)
+          windows.map(_(2)) shouldBe List("0", "0")
+        }
+      }
       "show the guest's page, and the colour the embed sits on where the page is clear" in {
         val base = shot("base.png")
         magenta(at(base, ex + 30.0, ey + 30.0)) shouldBe true
@@ -112,6 +122,24 @@ class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll wi
           first.exists(_.contains("[ui] airspace guest down")) shouldBe false
           second.exists(_.contains("[ui] airspace guest down")) shouldBe true
           second.exists(_.contains("[ui] airspace chose")) shouldBe false
+        }
+      }
+      "stay one process with one native window as its first embed loads, launched as from the desktop" in {
+        // no walk (a walk keeps a launch by itself): the app elected as it is, by its lock; the embed shown once the
+        // window is drawn. Every process with the run's mark on its command line is this launch or one it started.
+        val mark = "--airspace-run=" + System.nanoTime().toString
+        val auto = QtOnDisplay.run(SpecApps.example, Seq("--demo=airspace", "--auto=1", "--size=900x640",
+          "--assets=" + QtOnDisplay.assets, mark), "", scale, new File(dir, "auto"), seconds = 120)
+        val left = QtOnDisplay.holding(mark)
+        QtOnDisplay.stop(left)
+        val said = auto.lines.filter(_.contains("[ui] airspace window ")).map(_.split(' ').takeRight(3).toList)
+        withClue(auto.lines.takeRight(30).mkString("\n")) {
+          auto.code shouldBe 0
+          left shouldBe Nil
+          said.size shouldBe 2
+          said.head(1) should not be "0"
+          said.head shouldBe said(1)
+          said.head(2) shouldBe "0"
         }
       }
       "leave the guest as it was once every overlay has closed" in {

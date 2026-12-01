@@ -11,8 +11,10 @@ import everyui.window.Relaunch
 object QtApp {
   def main(args: Array[String]): Unit = {
     val windows = args.contains("--demo=windows")
+    // the airspace check run as a person's launch (`--auto=1`): chosen the primary as the app is, by its lock
+    val elected = windows || (args.contains("--demo=airspace") && args.contains("--auto=1"))
     QtDesktop.launch(args, "EveryUI", "images/everyui-mark.png",
-      relaunch = if (!windows) Relaunch.Independent else if (args.contains("--relaunch=raise")) Relaunch.Raise
+      relaunch = if (!elected) Relaunch.Independent else if (args.contains("--relaunch=raise")) Relaunch.Raise
         else Relaunch.NewWindow)(() =>
       if (windows) everyui.desktop.WindowsDemo.run()
       else if (args.contains("--demo=tray")) everyui.desktop.TrayDemo.run()

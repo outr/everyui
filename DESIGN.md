@@ -1876,12 +1876,28 @@ itself. Over an embed's view (`inEmbed`) the layer now tells the app of the poin
 guest; the wheel is the guest's alone. The view's focus proxy, made by WebEngine after the view, is followed once it
 exists, so a click into a guest brings the app's focus to its embed.
 
+The first view also remade the window. A top-level first shown with raster pixels has its native window destroyed and
+made again when the first texture widget comes (Qt changes a surface's type only so): a new X11 window id, a new
+xdg_toplevel, and the window closing and opening on the screen. `eui_share_gl`, which the web module calls before the
+window is made, now sets `QT_WIDGETS_RHI=1` (unless it is set, and not offscreen), so the window is composed through
+the RHI from its first frame and the first view only adds a texture. Measured: the same window id, no surface let go,
+on Xvfb and on KWin at 1.75; before, a new id and one surface let go on both. WebEngine and its library still load
+with the first embed.
+
+Voidcraft saw a second process (`--new-window`, the window's geometry) start as the first embed loaded. That command
+line is only made by `Windows.command`, in the running app, for `Platform.openWindow` or for another launch handing
+itself over (`Relaunch.NewWindow`). Nothing in EveryUI launches the app again, and none appeared here with the old
+layer (X11 and KWin, a session bus and the lock both). So the second launch came from outside the process, reacting
+to the window going away. With the window no longer remade, nothing has a window going away to react to.
+
 `QtAirspaceSpec` and `QtMonacoInputSpec` run the example (`--demo=airspace`) and the Monaco gallery (`--check=input`)
 as programs of their own on an Xvfb of the spec's own, on Qt's xcb platform. Only a real platform composes the
 textures: the specs' offscreen one keeps the raster pixels alone, and `QWidget::grab` draws in widget order, so neither
 would show the bug. They run at 1 and 1.75 and read what the screen shows (`eui_test_screen` grabs the window from the
 X server while an embed is shown). Input goes in through the window (`eui_test_window_mouse`, `_wheel`, `_type`), so Qt
-finds what is on top as it does for a person's.
+finds what is on top as it does for a person's. A run without a walk (`--auto=1`) is elected as a launch from the
+desktop is, and checks that one process with one native window lasts from before the first view to after its page
+has drawn.
 
 The Native specs take the linked example and gallery from `Test / test / envVars`; the JVM's take their class paths
 from `Test / envVars`. So `qt/test` links them, and the example now has qt/web (`qtNative(web = true)`, with only its
