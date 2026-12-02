@@ -29,6 +29,13 @@ class QtDebugSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
     Debug.toLog = true
     Debug.lines.reactions -= listening
     made.foreach(_.dispose())
+    // the report timer Debug asked for as it was last turned on (`every`, 5 s) run out here, off: the loop pumped
+    // until no timer of the program's waits, so none fires in a spec after this one (QtIdleSpec counted it in its quiet
+    // seconds)
+    val waits = "timers waiting ([0-9]+)".r
+    val until = System.nanoTime() + ((Debug.every + 1.0) * 1e9).toLong
+    while (waits.findFirstMatchIn(Host.census).exists(_.group(1) != "0") && System.nanoTime() < until)
+      Abi.eui_test_pump(50.0)
     Abi.eui_window(0L, 0, 0, 0)
   }
 
