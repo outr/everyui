@@ -2566,6 +2566,9 @@ class RokuEmitter(
             // and a number, so `"n=" + count` (or a `.toString` joined to a bare Int) faults without this
             case Select(recv, "+") if isStringLike(recv.tpe) && args.length == 1 =>
               s"(${emitTerm(recv)} + _str(${emitTerm(args.head)}))"
+            // `a && b`, `a || b`: what `b` hoists runs only where `a` leaves `b` to be read
+            case Select(recv, op @ ("&&" | "||")) if args.length == 1 && pendingStack.nonEmpty =>
+              shortCircuit(recv, args.head, op == "&&")
             case Select(recv, op) if binOps.contains(op) && args.length == 1 =>
               s"(${emitTerm(recv)} ${binOps(op)} ${emitTerm(args.head)})"
             // ── Option ops → invalid-checks (Option lowers to a nullable). Must
@@ -3490,6 +3493,31 @@ class RokuEmitter(
       * arm holding one is laid out as a statement instead. */
     def iifSafe(a: Term, b: Term): Boolean =
       pureValue(a) && pureValue(b) && !divides(a) && !divides(b)
+
+    /** `a && b` (`and`) or `a || b`, its right side `b` read only where `a` leaves it to be: where `b` hoists statements
+      * (a match, an if, a block in it), they are written under an `if` on `a`'s value, rather than ahead of the line
+      * that reads both, where they ran whatever `a` was (`m.nonEmpty && (find(m) match { … run … })` ran the command
+      * found for an empty `m`). */
+    def shortCircuit(a: Term, b: Term, and: Boolean): String = {
+      val l = emitTerm(a)
+      val mark = pendingStack.top.size
+      val r = emitTerm(b)
+      if (pendingStack.top.size == mark) s"($l ${binOps(if (and) "&&" else "||")} $r)"
+      else {
+        val hoisted = pendingStack.top.drop(mark).toList
+        pendingStack.top.remove(mark, hoisted.size)
+        anfCounter += 1
+        val tmp = s"_v$anfCounter"
+        pendingStack.top += sinkLine(tmp, l)
+        pendingStack.top += shortHead(tmp, and)
+        hoisted.foreach(s => pendingStack.top += s)
+        pendingStack.top += sinkLine(tmp, r)
+        pendingStack.top += shortEnd
+        tmp
+      }
+    }
+    def shortHead(tmp: String, and: Boolean): String = s"  if ${if (and) "" else "not "}$tmp then"
+    def shortEnd: String = "  end if"
 
     /** Whether `t` is a number written down that is not zero — a divisor that needs no guarding. Most division in a
       * layout is by one of these (`/ 2.0`), and they are left to divide inline. */

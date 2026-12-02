@@ -2510,6 +2510,12 @@ class SwiftEmitter(
         case Select(q, "init") if isSeqLike(q) => s"_dropRight(${emitTerm(q)}, 1)"
 @@ new
         case Select(q, "init") if isSeqLike(q) => s"_dropRight(${emitTerm(q)}, ${vInt(1)})"
+@@ old
+    def shortHead(tmp: String, and: Boolean): String = s"  if ${if (and) "" else "not "}$tmp then"
+    def shortEnd: String = "  end if"
+@@ new
+    def shortHead(tmp: String, and: Boolean): String = s"  if ${if (and) "" else "!"}(try $tmp).rtTrue {"
+    def shortEnd: String = "  }"
 @@ output
   // ── output ─────────────────────────────────────────────────────────────
   def writeOutput(): Unit = {
