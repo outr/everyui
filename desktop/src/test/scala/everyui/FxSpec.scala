@@ -156,6 +156,24 @@ trait FxSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
     stage = null
   }
 
+  // what the spec made and is to take apart as it ends (`disposedAfter`)
+  private var toDispose: List[everyui.component.Component] = Nil
+
+  /** `c`, taken apart as the spec ends: what a spec put up and took off the screen without taking it apart stays alive
+    * for the specs after it, a tab group's tabs behind at rest among it (ActivitySpec's report of what rests counted
+    * them). */
+  protected def disposedAfter[T <: everyui.component.Component](c: T): T = {
+    toDispose = c :: toDispose
+    c
+  }
+
+  override def afterAll(): Unit = {
+    val made = toDispose
+    toDispose = Nil
+    if (made.nonEmpty && FxSpec.started) fx(made.foreach(_.dispose()))
+    super.afterAll()
+  }
+
   override def beforeAll(): Unit = {
     val started = new CountDownLatch(1)
     try javafx.application.Platform.startup(() => {

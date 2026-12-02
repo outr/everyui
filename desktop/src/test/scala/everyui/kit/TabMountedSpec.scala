@@ -23,6 +23,7 @@ class TabMountedSpec extends FxSpec {
         groups.size.height @= 600.0
         groups
       }
+      disposedAfter(g)
       fx {
         ui.children.clear()
         ui.children += g
@@ -85,6 +86,7 @@ class TabMountedSpec extends FxSpec {
         groups.size.height @= 600.0
         groups
       }
+      disposedAfter(g)
       fx {
         ui.children.clear()
         ui.children += g

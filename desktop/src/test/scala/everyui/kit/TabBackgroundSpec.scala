@@ -11,6 +11,7 @@ import everyui.{Color, FxSpec, ui}
 class TabBackgroundSpec extends FxSpec {
   private def groups(): TabGroups[String] = fx {
     val g = new TabGroups[String](k => k, _ => new Container, k => k)
+    disposedAfter(g)
     g.size.width @= 1200.0
     g.size.height @= 700.0
     ui.children.clear()

@@ -200,6 +200,7 @@ class TabLeadSpec extends FxSpec {
         ui.children.clear()
         val made = new TabGroups[String](label = k => k, content = _ => new everyui.component.Container, id = identity,
           lead = _ => TabLead.Person(helper.copy(name = name)))
+        disposedAfter(made)
         made.size.width @= 900.0
         made.size.height @= 500.0
         ui.children += made

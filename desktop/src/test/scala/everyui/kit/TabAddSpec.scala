@@ -237,6 +237,7 @@ class TabAddSpec extends FxSpec {
     def groupsOf(): TabGroups[String] = fx {
       ui.children.clear()
       val g = new TabGroups[String](k => k, _ => new Container, k => k)
+      disposedAfter(g)
       g.size.width @= 1200.0
       g.size.height @= 700.0
       ui.children += g

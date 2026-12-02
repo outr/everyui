@@ -59,7 +59,7 @@ class TabGuardSpec extends FxSpec {
       })
       g.size.width @= 1200.0
       g.size.height @= 700.0
-      g
+      disposedAfter(g)
     }
 
   private def shown[T](g: TabGroups[String])(test: => T): T = {

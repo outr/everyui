@@ -36,6 +36,7 @@ class TabMaximizeSpec extends FxSpec {
 
   private def made(views: Views, twice: String => Boolean = _ => false): TabGroups[String] = fx {
     val g = new TabGroups[String](k => k, views.make, k => k, allowsTwice = twice)
+    disposedAfter(g)
     g.size.width @= 1200.0
     g.size.height @= 700.0
     ui.children.clear()
@@ -136,6 +137,7 @@ class TabMaximizeSpec extends FxSpec {
     "do nothing with one group, and tell `maximized` each way" in {
       val views = new Views
       val g = fx(new TabGroups[String](k => k, views.make, k => k))
+      disposedAfter(g)
       fx {
         g.size.width @= 800.0
         g.size.height @= 600.0

@@ -34,6 +34,7 @@ class TabGroupsSpec extends FxSpec {
 
   private def groupsOf(views: Views, twice: String => Boolean = _ => false): TabGroups[String] = fx {
     val g = new TabGroups[String](k => k, views.make, k => k, allowsTwice = twice)
+    disposedAfter(g)
     g.size.width @= 1200.0
     g.size.height @= 700.0
     g
@@ -427,6 +428,7 @@ class TabGroupsSpec extends FxSpec {
           content @= k
           focusable @= true
         }, k => k)
+        disposedAfter(t)
         t.size.width @= 1200.0
         t.size.height @= 700.0
         t
