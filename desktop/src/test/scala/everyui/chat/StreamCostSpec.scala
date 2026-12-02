@@ -330,17 +330,24 @@ class StreamCostSpec extends FxSpec {
       onScreen(tabs) {
         fx(tabs.open("chat"))
         eventually(made.exists(_.transcript.list.rows.nonEmpty)) shouldBe true
-        val m = streaming(entries, "s")
-        fx(m.text @= "Starting")
-        Thread.sleep(300L)
-        fx(tabs.open("other"))
         val words = tokens(reply)
-        val behind = streamed(m, words) / words.size
-        info(s"a token behind the tab: $behind bytes on the FX thread")
-        behind should be < 2000L
-        fx(tabs.open("chat"))
-        eventually(made.get.transcript.list.rows.exists(r => r.asInstanceOf[ChatRow].message.exists(v =>
-          MessageWords.markdownOf(v.bubble).exists(_.content() == reply)))) shouldBe true
+        // a reply streamed behind the tab, then the tab brought to the front: its tokens' bytes on the FX thread
+        def behind(id: String): Long = {
+          val m = streaming(entries, id)
+          fx(m.text @= "Starting")
+          Thread.sleep(300L)
+          fx(tabs.open("other"))
+          val each = streamed(m, words) / words.size
+          fx(tabs.open("chat"))
+          eventually(made.get.transcript.list.rows.exists(r => r.asInstanceOf[ChatRow].message.exists(v =>
+            MessageWords.markdownOf(v.bubble).exists(_.content() == reply)))) shouldBe true
+          each
+        }
+        // the least of three, after one that warms the JIT: run first, alone (a run of this spec by itself), a token
+        // costs 1.5 KB the compiler takes away (about 130 bytes from the second reply on)
+        val runs = (1 to 4).map(i => behind("s" + i))
+        info(s"a token behind the tab: ${runs.mkString(", ")} bytes on the FX thread, reply by reply")
+        runs.tail.min should be < 1000L
       }
     }
 

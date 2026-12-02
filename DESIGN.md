@@ -3576,10 +3576,12 @@ After: on Native 18 KB a token (133 before), and a reply 2.1 MB (2.5 MB; making 
 two more entries, `Transcript.reshow` about 0.47 MB an entry on a transcript of 300, which a token does not touch);
 the soak streaming at 1,577 KB a second (4,363 before, 543 of it the socket's in both; tokens of 60: 1,599 and 2,193).
 On the JVM 22.5 KB a token on the FX thread (93 before), most of it JavaFX laying out the growing line, and 0.25 ms of
-its time (0.7). A token behind a tab costs 1.1 KB; the transcript places 159 containers and measures 611 sizes
-streaming 100 tokens beside 2 rows or 14. A long answer's token at its end parses at about a ninth of the whole
-(10 KB to 89 KB for 2,590 characters): its last line, the paragraph's words joined once and a list cell for each piece
-before it, which `MdBlock.Paragraph`'s `List` keeps.
+its time (0.7). A token behind a tab costs about 130 bytes once the JIT has compiled the path (1.5 KB the first time
+through, all of it what C2 takes away: a run of StreamCostSpec alone read that as a rise, 2026-12-02, which reactify
+4.2.5 and 4.2.8 read alike; the spec now warms with a reply first and takes the least of three); the transcript
+places 159 containers and measures 611 sizes streaming 100 tokens beside 2 rows or 14. A long answer's token at its
+end parses at about a ninth of the whole (10 KB to 89 KB for 2,590 characters): its last line, the paragraph's words
+joined once and a list cell for each piece before it, which `MdBlock.Paragraph`'s `List` keeps.
 
 StreamCostSpec holds it (bytes, the least of three runs; counts), StreamedMarkdownSpec holds that every prefix, a
 character at a time and in tokens, parses and draws as the whole does (an open fence and its language, a list going
