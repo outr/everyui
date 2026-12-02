@@ -3037,8 +3037,16 @@ public:
       case QEvent::DragMove:
       case QEvent::DragLeave:
       case QEvent::Drop: {   // files dragged onto a node that takes them: EUI_DROP, a 1 over it, 0 gone, 2 dropped (their paths)
-        uint64_t id = idOf(w);
-        if (!listens(id, EUI_DROP)) return false;
+        // the nearest node from the one under the pointer up that takes them: Qt hands a drag to the deepest widget
+        // that takes drops, and a field's own editor takes them (as a paste), so files held over a Composer's field
+        // went to the field, never to the Composer round it, whose highlight never showed
+        uint64_t id = 0;
+        for (uint64_t c : chainOf(w))
+          if (listens(c, EUI_DROP)) {
+            id = c;
+            break;
+          }
+        if (!id) return false;
         if (e->type() == QEvent::DragLeave) {
           emitEvent(id, EUI_DROP, 0, 0);
           return true;

@@ -43,6 +43,10 @@ class ComposerDemo {
   composer.trailing.children += new IconButton(MaterialIcon.Mic, "Dictate", () => Toast.show("Dictation is the app's"))
   composer.commands(Keymap.global)
   composer.pasted @= Some(text => pasted(text))
+  // what is attached, and where the composer is (a check drags files over it: QtComposerDropSpec)
+  composer.attachments.attach(list => Platform.log("composer attached " + list.map(_.name).mkString(",")))
+  Platform.after(0.5, () => Platform.log("composer box " + List(composer.absoluteLeft, composer.absoluteTop, composer.size.width(),
+    composer.size.height()).map(_.round.toString).mkString(" ")))
 
   log.children += TextView("Composer", 20.0)
   log.children += TextView.bound(if (composer.busy()) "Replying… (Stop ends it)" else "Replies: " + replies(), 13.0,

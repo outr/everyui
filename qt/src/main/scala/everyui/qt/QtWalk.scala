@@ -55,6 +55,9 @@ import everyui.render.Platform
   *   ime:pre:commit  an input method's preedit and commit for the focus, then `ime <takes> <x> <y> <w> <h>` logged: the
   *                 caret's box where its candidates go
   *   drop:x:y:paths  files (their paths, `,` between them) dragged over the window's point and dropped there
+  *   hold:x:y:paths  files dragged over the window's point and held there (`drag <taken>` logged: whether what is under
+  *                 the point takes them); holdto:x:y moved on to another point, held; letgo the files taken away again;
+  *                 dropheld:x:y dropped where they are held
   *   away          another window put in front with the system's focus, as Alt+Tab to another app; back: the app's again
   *   cursor        the cursor the window shows logged (`cursor <shape>`); focus: `focus <node> <active>` logged; popup:
   *                 `popup <open> <x> <y> <entries>`, a menu open over the window (a field's context menu)
@@ -326,6 +329,18 @@ object QtWalk {
           Abi.eui_test_window_drop(1, x, y, paths)
           Abi.eui_test_window_drop(2, x, y, paths)
           Abi.eui_test_window_drop(4, x, y, paths)
+        case "hold" =>
+          val parts = what.split(':')
+          val (x, y, paths) = (parts(0).toDouble, parts(1).toDouble, parts.drop(2).mkString(":").replace(",", "\n"))
+          Abi.eui_test_window_drop(1, x, y, paths)
+          Platform.log("[walk] drag " + Abi.eui_test_window_drop(2, x, y, paths).toString)
+        case "holdto" =>
+          val n = what.split(':').map(_.toDouble)
+          Platform.log("[walk] drag " + Abi.eui_test_window_drop(2, n(0), n(1), "").toString)
+        case "letgo" => Abi.eui_test_window_drop(3, 0.0, 0.0, "")
+        case "dropheld" =>
+          val n = what.split(':').map(_.toDouble)
+          Platform.log("[walk] drag " + Abi.eui_test_window_drop(4, n(0), n(1), "").toString)
         case "away" => Abi.eui_test_window_away(1)
         case "back" => Abi.eui_test_window_away(0)
         case "cursor" => Platform.log("[walk] cursor " + Abi.eui_test_window_cursor().toString)
