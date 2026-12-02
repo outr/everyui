@@ -4854,11 +4854,17 @@ int32_t eui_test_notch(double x, double y, double notches, double pixels) {
 
 extern "C" {
 
-// the layer's events handled for `ms` milliseconds, for a spec with no loop running (D-Bus signals, timers)
+// the layer's events handled for `ms` milliseconds, for a spec with no loop running (D-Bus signals, timers); and what it
+// asked of the window system sent and answered as a loop does as it waits (QGuiApplication::sync): X11's requests are
+// flushed only as a loop is about to wait, which processEvents with a time never is, so a window moved under xcb (the
+// quick renderer's runs) heard of its new place only once some other request went out
 void eui_test_pump(double ms) {
   QElapsedTimer t;
   t.start();
-  while (t.elapsed() < qint64(ms)) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+  do {
+    QGuiApplication::sync();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+  } while (t.elapsed() < qint64(ms));
 }
 
 }  // extern "C"
