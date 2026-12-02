@@ -180,6 +180,9 @@ object MemoryCheck extends RapidApp {
   // (`collected`), the DOM nodes, the listeners, the live components. Settled is a second, two frames and a turn, after
   // every clip on the page is playing (each element with a source has data to play on and has begun, `played`), or 30
   // seconds have gone: a clip loaded by the second reading and not the first would be counted as the second step's
+  // (and then every clip paused for the reading, `stilled`: a clip playing allocates in Blink's heap between a collection
+  // and the read after it, which no number of readings kept clear of on a loaded machine; paused, it holds what it has
+  // loaded and decoded, and allocates nothing)
   private def read(browser: RoboBrowser): Task[Vector[Double]] = for {
     _ <- browser.eval("return new Promise(r => { const until = Date.now() + 30000; const playing = () => " +
       "Array.from(document.querySelectorAll('video, audio')).every(v => !v.currentSrc || " +
@@ -187,9 +190,15 @@ object MemoryCheck extends RapidApp {
       "requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => r(0), 100))), 1000); " +
       "const wait = () => playing() || Date.now() > until ? settle() : setTimeout(wait, 50); wait(); })",
       awaitPromise = true)
+    // every clip held still while the heaps are read (`stilled`), and set playing again after
+    _ <- browser.eval("window.everyuiStilled = Array.from(document.querySelectorAll('video, audio')).filter(v => " +
+      "!v.paused); window.everyuiStilled.forEach(v => v.pause()); return new Promise(r => requestAnimationFrame(() => " +
+      "setTimeout(() => r(0), 100)))", awaitPromise = true)
     heaps <- collected(browser, Vector.empty)
     metrics <- browser.send("Performance.getMetrics")
     live <- browser.eval("return everyuiMemory.live()")
+    _ <- browser.eval("(window.everyuiStilled || []).forEach(v => v.play().catch(() => {})); window.everyuiStilled = []; " +
+      "return 0")
   } yield {
     val named = metrics.result.value("metrics").asVector.map(m => m("name").asString -> m("value").asDouble).toMap
     Vector(heaps.map(_._1).min, heaps.map(_._2).min, named("Nodes"), named("JSEventListeners"),
