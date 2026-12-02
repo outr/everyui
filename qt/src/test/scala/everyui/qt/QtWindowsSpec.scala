@@ -80,7 +80,17 @@ class QtWindowsSpec extends AnyWordSpec with Matchers with OnQtThread with Befor
   }
 
   override def afterAll(): Unit = OnQtThread.run {
-    Window.all.filterNot(_.number == 1).foreach(_.close())
+    val closing = Window.all.filterNot(_.number == 1)
+    val roots = closing.map(root)
+    closing.foreach(_.close())
+    // each let go of by the layer, as its loop comes round (`letGo`: its root a window's no more), before the spec ends,
+    // so nothing of them is left to the spec after this one (QtActivitySpec counted their calls), then what Qt deletes
+    // later deleted
+    until(10.0)(roots.forall { r =>
+      val at = new Array[Int](5)
+      Abi.eui_window_geometry(r, at)
+      at.forall(_ == 0)
+    })
     pump(200.0)
     QtDesktop.content = () => ()
     Abi.eui_test_target(0L)
