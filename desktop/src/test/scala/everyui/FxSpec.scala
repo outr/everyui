@@ -114,16 +114,28 @@ trait FxSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
   }
 
   /** `check` on the FX thread until it holds, a turn at a time: for what comes a few turns on, or after a timer. It
-    * gives up only after ten seconds, a bound for what never comes, as a machine busy with other work can hold the FX
-    * thread and the timers up for well over a second; what holds at once costs no more. */
-  protected def eventually(check: => Boolean): Boolean = {
-    val until = System.currentTimeMillis() + 10000L
-    var held = fx(check)
-    while (!held && System.currentTimeMillis() < until) {
-      Thread.sleep(10L)
-      held = fx(check)
+    * gives up only after ten seconds of waiting, a bound for what never comes, as a machine busy with other work can hold
+    * the FX thread and the timers up for well over a second; what holds at once costs no more. */
+  protected def eventually(check: => Boolean): Boolean = waiting(10000L, 10L)(fx(check))
+
+  /** `step` again and again, `pause` ms apart, until it says it is done or `ms` of waiting have passed: whether it was
+    * done. A turn counts for no more than `pause` and a quarter of a second, so a spell in which this process did not
+    * run at all (the machine giving its time to others, a collection, its pages read back from swap) is not waiting:
+    * timed by the clock alone, a stall of the whole process ran the bound out and left one look, made the moment it
+    * woke, before what it waited for (another thread, a server, a frame) had run again (RemoteLogSpec's line not
+    * heard; its next request, a moment later, took 656 ms where it takes 3 to 35). */
+  protected def waiting(ms: Long, pause: Long)(step: => Boolean): Boolean = {
+    var done = step
+    var counted = 0L
+    var last = System.nanoTime()
+    while (!done && counted < ms) {
+      Thread.sleep(pause)
+      done = step
+      val now = System.nanoTime()
+      counted += math.min((now - last) / 1000000L, pause + 250L)
+      last = now
     }
-    held
+    done
   }
 
   private var stage: javafx.stage.Stage = null
