@@ -52,7 +52,10 @@ class WebOSSshSpec extends AnyWordSpec with Matchers {
     val key = new File(dir, "tv_webos")
     Files.write(key.toPath, "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n".getBytes(UTF_8))
     val device = WebOSDevice("192.168.1.118", 9922, "prisoner", key, Some("S3CR3T"))
-    (dir, WebOSSsh(device, new File(dir, "scratch"), ssh, keygen, seconds = 5))
+    // the TV's silence waited for as long as for a real one: no case here ends by it, and the fake answers its first
+    // line a second in (`read -t 1`), its process started by bash; on a loaded machine that took past the 5 seconds
+    // this once gave it, and an install that went on to "installed" read as one the TV said nothing of
+    (dir, WebOSSsh(device, new File(dir, "scratch"), ssh, keygen))
   }
   private def calls(dir: File): List[List[String]] =
     dir.listFiles().map(_.getName).filter(_.startsWith("call-")).sortBy(_.drop(5).toInt).toList
