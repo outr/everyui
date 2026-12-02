@@ -3482,6 +3482,34 @@ the mouse's back button over it steps back). Without the change, a field's, a bo
 back, Alt+Right stepped nowhere, and the rebinding and turning off had nothing to act on. KeymapSpec (an app's chord on
 Alt and an arrow still runs) caught a first cut that renamed the chord before the app's keymaps were asked.
 
+## A picture's address: any scheme is an address (2026-12-01)
+
+`everyui.image.Image.apply` told an address from a path by `contains("://")` (or `data:`), so any URI whose scheme has
+no `//` was found as a path under the assets: a `file:` URI as Java writes one (`File.toURI`: `file:/home/...`), on the
+desktop `<assets>/file:/home/...`, loaded at 0 by 0, and an `ImageView(source, height)` sized to nothing; a Roku's
+`tmp:/` and `cachefs:` became `pkg:tmp:/...`. `CustomEmoji.source`, `TileLayer` and `VectorIcon` made the same test
+(an emoji's `data:` address went through `resolvePath`). RichFlow's run pictures already asked for a scheme
+(7542fc88). Now one test serves all of them: `Image.scheme` (RFC 3986: a letter, then letters, digits, `+`, `-`, `.`,
+then a colon, at least two characters before it so that `C:/` is a path; read a character at a time, ASCII only, as
+the emitters and Scala Native want), `Image.address` (the address as it is, or `Platform.resolvePath`), and
+`RichFlow.scheme` is `Image.scheme`. Left as they were, as they ask something else: `MarkdownView.resolve` (a link
+against a base), `Files.absolute` and the web's page metadata (an address against the page's origin).
+
+ImageView on each backend, given a `file:` source: the desktop's JavaFX `Image` and Android's `java.net.URL` read any
+form; tvOS reads `file:` by `URL(string:).path`; the web cannot read `file:` from a page, whatever the address; a Roku
+has no `file:` (its `tmp:` and `pkg:` now pass as they are). Qt's `Host.file` took only `file://` and dropped the seven
+letters, so `file:/x` was `<assets>/file:/x` and an escape (`%20`) stayed in the path: it now reads every form
+(`FileUri`: one slash, three, `localhost`, escapes undone as UTF-8), keeping a path that names a file as it is first
+(EveryUI's own `file://` addresses are paths unescaped).
+
+ImageAddressSpec (the desktop): which strings are schemes and which paths; `Image.apply` of a one-slash and a
+three-slash `file:` URI at the path's natural size; `ImageView(fileUri, 40)` sized from it; a custom emoji's `file:`,
+`data:` and relative sources. Against the code before, the one-slash URI loaded at 0 by 0 from
+`<assets>/file:/<assets>/...`, the ImageView stayed 0 wide and the emoji's source was mangled (three of its three cases
+that the old code compiles). QtFileAddressSpec (both editions): five forms, a space escaped among them, each loading at
+the path's natural size, through `Platform.loadImage` and `Image.apply`; against the code before, its first form
+(`file:/...`, one slash) loaded at 0 by 0 (the JVM edition, the layer the same on both).
+
 ## IMMEDIATE NEXT STEP
 
 **-2. NaboTV, a screen at a time** (app in the NaboTV repo, `app/everyui`). The sign-in screens run on the desktop

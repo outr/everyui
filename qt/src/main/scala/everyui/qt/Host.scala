@@ -236,7 +236,8 @@ object Host {
     step(shares)
   }
 
-  /** A site path ("/images/x.png") as a file under the assets; a file URL as its path. */
+  /** A site path ("/images/x.png") as a file under the assets; a file URL (`file:/x`, `file:///x`) as the path it names
+    * (`FileUri`). */
   def file(uri: String): String =
-    if (uri.startsWith("file://")) uri.drop(7) else if (uri.startsWith("/")) assets + uri else assets + "/" + uri
+    if (uri.regionMatches(true, 0, "file:", 0, 5)) FileUri.path(uri) else if (uri.startsWith("/")) assets + uri else assets + "/" + uri
 }

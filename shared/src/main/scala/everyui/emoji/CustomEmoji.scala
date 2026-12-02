@@ -16,7 +16,7 @@ case class CustomEmoji(name: String, url: String, group: String = CustomEmoji.de
   def code: String = ":" + name + ":"
 
   /** Where its picture is had: an address, or the path resolved as the platform has it. */
-  def source: String = if (url.contains("://")) url else everyui.render.Platform.resolvePath(url)
+  def source: String = everyui.image.Image.address(url)
 }
 
 object CustomEmoji {

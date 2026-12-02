@@ -359,14 +359,7 @@ object RichFlow {
   def address(uri: String): String = if (RichFlow.scheme(uri)) uri else Platform.resolvePath(uri)
 
   /** Whether `uri` begins with a scheme (`https:`, `file:`, `data:`, `jar:`): an address as it is, not a path. */
-  def scheme(uri: String): Boolean = {
-    val colon = uri.indexOf(':')
-    colon > 1 && uri.charAt(0).isLetter && {
-      var k = 1
-      while (k < colon && (uri.charAt(k).isLetterOrDigit || "+.-".indexOf(uri.charAt(k)) >= 0)) k += 1
-      k == colon
-    }
-  }
+  def scheme(uri: String): Boolean = everyui.image.Image.scheme(uri)
 
   /** A bundled face (its own italic where it has one) at `size`, or the system's where `family` is none. */
   def font(family: String, weight: Int, italic: Boolean, size: Double): Font =

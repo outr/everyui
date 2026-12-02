@@ -61,7 +61,7 @@ object VectorIcon {
     case None =>
       waiting = waiting.updated(url, List(got))
       val web = everyui.PlatformKinds.browser(Platform.kind)
-      val where = if (web || url.contains("://")) url else Platform.resolvePath(url)
+      val where = if (web || everyui.image.Image.scheme(url)) url else Platform.resolvePath(url)
       Platform.readText(where, text => {
         val art = if (text == null || text.isEmpty) None else VectorArt.parse(text)
         if (art.isEmpty) Platform.log("VectorIcon: no SVG could be read from " + everyui.log.LoggedAddress(url))

@@ -2770,6 +2770,15 @@ a site-absolute one its asset where it has the file, else its server's), and the
 page. One that cannot be had leaves its square empty, a picture that failed (the desktop threw as the runs were set, for
 any address without a scheme, until 2026-12-01).
 
+A picture's source (`everyui.image.Image(source)`, `ImageView(source, height)`, a `CustomEmoji`'s `url`, a map's
+tiles, a vector icon's file) is read the same way, by `Image.address`: one that begins with any URI scheme
+(`Image.scheme`: `https:`, `file:`, `data:`, `blob:`, `content:`, a Roku's `pkg:` and `tmp:`) as it is, anything else
+as a path (`Platform.resolvePath`). Until 0.1.80 only an address with `://` (or `data:` in `Image`) was taken as it is,
+so a `file:` URI as Java writes one (`new File(p).toURI.toString`, `file:/home/...`, one slash) was found as a path
+under the assets and loaded at 0 by 0, as was a custom emoji's `data:` address. Qt also reads every form of a `file:`
+URI as the file it names (`file:/x`, `file:///x`, `file://localhost/x`, `%20` and other escapes undone), where it read
+only `file://`, escapes and all.
+
 A `Button`'s words are one line by default, cut short at its room. `labelLines` lets them wrap within it, the button
 growing as tall as they are and its pill becoming a box with rounded corners, its lines starting where a paragraph's
 do (`labelAlign`, `Start` by default, by the reading direction): a choice someone must read whole before picking

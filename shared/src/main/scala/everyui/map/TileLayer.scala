@@ -128,7 +128,7 @@ private[map] class TileLayer(map: MapView) {
     queue = queue.tail
     e.started = true
     loading += 1
-    val uri = if (e.address.contains("://")) e.address else Platform.resolvePath(e.address)
+    val uri = everyui.image.Image.address(e.address)
     Platform.loadImage(uri, (w, h) => came(e, uri, w, h))
   }
 
