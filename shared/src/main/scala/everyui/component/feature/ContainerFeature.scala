@@ -474,11 +474,15 @@ object ContainerFeature {
     * together a rail at a time walked each rail's cards again for every level it was put in). */
   def measureUnder(roots: List[Component]): Unit = {
     // (the arrays of the last walk taken again, where one is not under way: a walk at every token of an answer
-    // streaming in made two)
-    var stack = if (spareStack != null) spareStack else new Array[Component](64)
-    var order = if (spareOrder != null) spareOrder else new Array[Component](64)
-    spareStack = null
-    spareOrder = null
+    // streaming in made two; the drawing thread's alone, as a walk on a worker at the same time, words measured where
+    // they were changed, would take the same arrays and empty them under it)
+    val drawing = everyui.render.Platform.onDrawingThread()
+    var stack = if (drawing && spareStack != null) spareStack else new Array[Component](64)
+    var order = if (drawing && spareOrder != null) spareOrder else new Array[Component](64)
+    if (drawing) {
+      spareStack = null
+      spareOrder = null
+    }
     var depth = 0
     var rest = roots.reverse
     while (rest.nonEmpty) {
@@ -515,8 +519,8 @@ object ContainerFeature {
       made -= 1
       order(made) = null
     }
-    if (stack.length <= 256) spareStack = stack
-    if (order.length <= 256) spareOrder = order
+    if (drawing && stack.length <= 256) spareStack = stack
+    if (drawing && order.length <= 256) spareOrder = order
   }
   private var spareStack: Array[Component] = null
   private var spareOrder: Array[Component] = null
