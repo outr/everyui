@@ -19,18 +19,17 @@ object QtXvfb {
     }
   }
 
+  // a display Xvfb picks itself (`-displayfd`): the first whose lock it can make, which no other server then can, said
+  // once it listens; chosen here by the first display with no socket and no lock, two runs at once could take the same
+  // (QtOnDisplay.xvfb)
   private def start(): (String, Process) = {
-    val tried = (240 until 340).iterator.filter(n => !new File("/tmp/.X11-unix/X" + n).exists && !new File("/tmp/.X" + n + "-lock").exists)
-    while (tried.hasNext) {
-      val n = tried.next()
-      val server = new ProcessBuilder("Xvfb", ":" + n, "-screen", "0", "2600x1700x24", "-nolisten", "tcp", "-noreset")
-        .redirectErrorStream(true).redirectOutput(new File("/dev/null")).start()
-      val socket = new File("/tmp/.X11-unix/X" + n)
-      val until = System.nanoTime() + 10000000000L
-      while (!socket.exists && server.isAlive && System.nanoTime() < until) Thread.sleep(20)
-      if (socket.exists && server.isAlive) return (":" + n, server)
+    val server = new ProcessBuilder("Xvfb", "-displayfd", "1", "-screen", "0", "2600x1700x24", "-nolisten", "tcp",
+      "-noreset").redirectError(new File("/dev/null")).start()
+    val said = new java.io.BufferedReader(new java.io.InputStreamReader(server.getInputStream, "UTF-8")).readLine()
+    if (said == null || said.trim.isEmpty || !said.trim.forall(_.isDigit)) {
       server.destroyForcibly()
+      throw new IllegalStateException("QtXvfb: Xvfb started on no display")
     }
-    throw new IllegalStateException("QtXvfb: no X display free for Xvfb")
+    (":" + said.trim, server)
   }
 }

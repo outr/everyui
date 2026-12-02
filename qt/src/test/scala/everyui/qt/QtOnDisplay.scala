@@ -102,19 +102,21 @@ object QtOnDisplay {
     (px, size(0), size(1))
   }
 
-  // an X server of the spec's own, on a display no other has: its name, and its process
-  private def xvfb(): (String, Process) = {
-    val tried = (140 until 240).iterator.filter(n => !new File("/tmp/.X11-unix/X" + n).exists && !new File("/tmp/.X" + n + "-lock").exists)
-    while (tried.hasNext) {
-      val n = tried.next()
-      val server = new ProcessBuilder("Xvfb", ":" + n, "-screen", "0", "2600x1700x24", "-nolisten", "tcp", "-noreset")
-        .redirectErrorStream(true).redirectOutput(new File("/dev/null")).start()
-      val socket = new File("/tmp/.X11-unix/X" + n)
-      val until = System.nanoTime() + 10000000000L
-      while (!socket.exists && server.isAlive && System.nanoTime() < until) Thread.sleep(20)
-      if (socket.exists && server.isAlive) return (":" + n, server)
+  /** An X server of the spec's own, on a display no other has: its name, and its process. Xvfb picks the display itself
+    * (`-displayfd`): it takes the first whose lock it can make, which no other server then can, and says which once it
+    * listens. Chosen here, by the first display with no socket and no lock, two runs at once (the two editions, another
+    * clone's) could choose the same: the second's server stopped at the first's lock, but the first's socket was there
+    * and the second's server not yet gone, so it took the display for its own, its app ran on the first's server, and as
+    * the first run ended and stopped it, the app lost its display half way through its walk (QtAirspaceSpec's tip
+    * "never shown", the journal saying "The X11 connection broke"). */
+  private[qt] def xvfb(): (String, Process) = {
+    val server = new ProcessBuilder("Xvfb", "-displayfd", "1", "-screen", "0", "2600x1700x24", "-nolisten", "tcp",
+      "-noreset").redirectError(new File("/dev/null")).start()
+    val said = new java.io.BufferedReader(new java.io.InputStreamReader(server.getInputStream, "UTF-8")).readLine()
+    if (said == null || said.trim.isEmpty || !said.trim.forall(_.isDigit)) {
       server.destroyForcibly()
+      throw new IllegalStateException("Xvfb started on no display")
     }
-    throw new IllegalStateException("no X display free for Xvfb")
+    (":" + said.trim, server)
   }
 }
