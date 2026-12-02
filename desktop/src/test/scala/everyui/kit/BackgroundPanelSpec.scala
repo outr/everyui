@@ -68,9 +68,12 @@ class BackgroundPanelSpec extends FxSpec {
         Thread.sleep(3000)
         fx(clients.builds) shouldBe builds
         fx(Component.liveNow) shouldBe live
-        // in front: built again at once, and on every period after
-        fx(g.open("clients"))
-        fx(clients.builds) shouldBe builds + 1
+        // in front: built again at once, read in the turn that brought it there (a turn later is a period later where
+        // this thread was held up 50 ms in between, and the poll after it had run too), and on every period after
+        fx {
+          g.open("clients")
+          clients.builds
+        } shouldBe builds + 1
         eventually(clients.builds >= builds + 3) shouldBe true
       } finally cleared()
     }
