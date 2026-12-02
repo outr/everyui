@@ -9,6 +9,7 @@
 #include <QSGGeometryNode>
 #include <QSGMaterial>
 #include <QSGTexture>
+#include <QVector2D>
 
 namespace eui {
 
@@ -31,6 +32,10 @@ public:
   // drawn as an inversion of what is under it, its alpha how far (a widget's raster op, RasterOp_NotDestination: an
   // editor's caret, as QTextLayout::drawCursor paints it), rather than over it
   void setInverts(bool inverts);
+  // blurred as raster blurs a node, `radius` pixels of its picture either side, three times over, along `texel` (a pixel
+  // of its picture, in its coordinates; `reach` the same in the item's), its pixels treated first where `treats` (the
+  // first of two passes, across then down: blur.frag); 0: not blurred
+  void setBlur(int radius, const QVector2D &texel, const QVector2D &reach, bool treats);
   // what it holds now (whoever made it numbers its pictures), so the same picture is not made into a texture again
   quint64 key = 0;
 
@@ -46,6 +51,9 @@ public:
     QColor tint, multiply;
     bool snapped = false;
     bool inverts = false;
+    int blur = 0;
+    QVector2D texel, reach;
+    bool treats = false;
     QSGMaterialType *type() const override;
     QSGMaterialShader *createShader(QSGRendererInterface::RenderMode) const override;
     int compare(const QSGMaterial *other) const override;

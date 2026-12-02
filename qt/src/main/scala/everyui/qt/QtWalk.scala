@@ -22,6 +22,8 @@ import everyui.render.Platform
   *   beat:on       a heartbeat every 16 ms from here (beat:off stops it); beat logs how late its beats came
   *   tree          every component's place and size logged
   *   memory        the process's RSS and PSS logged (/proc/self/smaps_rollup), and its CPU time so far
+  *   audit         the layer's count since the last (eui_audit_report's first line) logged: under the quick renderer, what
+  *                 it drew and made, and the textures and layers it holds
   *   log:words     a line in the log, to find the place by
   *   until:words   wait until the app has logged a line with `words` in it since the walk began (`:seconds` after,
   *                 60 by default; past them the walk goes on, the wait logged as run out)
@@ -338,6 +340,7 @@ object QtWalk {
         case "budget" => Abi.eui_image_cache(new Array[Int](1), what.toDouble * 1024.0)
         case "tree" => QtWalk.tree(everyui.ui, "")
         case "memory" => Platform.log("[measure] " + QtWalk.memory())
+        case "audit" => Platform.log("[measure] " + Abi.eui_audit_report().split('\n').head)
         case "quit" => Platform.quit()
         case "exit" => Abi.eui_test_exit(what.toInt)
         case other => Platform.log("[walk] no such step: " + other)

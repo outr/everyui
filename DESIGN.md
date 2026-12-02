@@ -2588,8 +2588,8 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
     on whole ones), and its blending is linear, so the two recover exactly what raster draws (0 pixels apart at 1,
     1.25, 1.75 and 2). QSGTextNode was not used: from 6.7 only, it takes a size in whole pixels and draws glyphs scaled
     in the scene graph blurred, where EveryUI lays words out eight or sixteen times larger and draws them at a fraction
-    of a pixel (`fineOf`). A glyph-atlas node (QRawFont's glyphs at the screen's size, shared across nodes) can replace
-    the picture behind the same item where its memory matters (a long transcript: a texture per paragraph).
+    of a pixel (`fineOf`). A glyph atlas is not needed: a long transcript makes rows only for what is in view, so what
+    quick holds is about a window's worth of textures (measured: "The quick renderer at raster's parity").
   - a field, a box of lines: their editors' own paint, kept as they repaint themselves ("Input and editing on Quick",
     below); a player's frame, an embed's guest and a popup as "Embeds on Quick" has them (E).
 - **Groups, clips and effects.** What raster draws through an EuiEffect, quick draws through the item's layer
@@ -2904,6 +2904,57 @@ one line that chooses it.
   the nearest whole pixel, and one half way between two on the one further right and down (Qt rounds the corner; the
   vertex shader works that out on the screen's axes, which OpenGL counts upwards). QtQuickParitySpec: a ring with a
   later child's shadow over it.
+- **A layer drawn where its picture is.** An item's layer (QQuickItemLayer) makes its effect the item's own size at
+  the item's place, whatever the layer's `sourceRect`; the effect drew the layer's picture into that box, so a box
+  seen through whose children spill past it was drawn squeezed into its own box, and turned about a point that was not
+  its middle once squeezed. The effect now draws the picture at its rect in the item's coordinates (`Treatment.rect`,
+  its own box `own` in the same), and turns about the item's middle, as raster turns a picture of the widget that holds
+  the spill. QtQuickParitySpec: a box seen through with children hanging out of it on three sides, square, and turned
+  by 20 and -36 degrees.
+- **Small things turned are pictures turned.** Raster draws anything turned as a picture of it made square to the
+  screen's pixels and turned with smoothing, which smooths its edges half a pixel outward; quick turned the shapes
+  themselves, exactly, so a ring's half turned 18 degrees into view (11 and 16 px rings lit 0.05) was a pixel column
+  narrower than raster's and read as track. A turned node no larger than 256 by 256 (raster's `small`, a ring's half, a
+  spinner's glyph) is drawn through its layer, the picture made square to the screen (its own turn left out: the effect
+  turns it), with a clear pixel round it so its edges are smoothed as raster's are. A large box that clips is cut by
+  its scissor, as it was, even where raster cuts it exactly (`cutsExactly`, which a small thing turned in it sets):
+  drawn apart, a panel would be drawn again whole at each step of a glyph turning in it. QtRingSpec runs under quick
+  again.
+- **Blur.** A node's blur is raster's: the node drawn into its layer from the pixel of its widget's at or before its
+  corner that is on one of the screen's (as EuiEffect's `onGrid` makes the picture it blurs), then blurred across into
+  a layer of the effect's own and down onto the window (two passes, each an EuiEffectItem: the first item's own layer
+  makes the second, `EuiEffectComponent(2)`), by `blur.frag`. Raster's blur is a box of `blur / 2` screen pixels either
+  side three times over, reading the picture's edge pixel past its edge at each pass; near an edge that is not one
+  kernel (clamped once, an edge reads fainter), so the shader counts each pixel's weight exactly as the three passes'
+  steps reach it, clamping at each (`landed`: how many ways the first two passes lead to each pixel, from which the
+  third's are a window moved along the line), in one pass a direction. Tint, darkening, multiplying and fading are done
+  to each pixel as the first pass reads it, as raster treats a node before blurring it, and the cut to its rounded
+  corners is the second pass's. Raster rounds down at each pass; the shader does not, so it is at most a few levels
+  brighter. QtQuickParitySpec: a box with children, a backdrop with a gradient to its edges, one seen through, one
+  tinted, a picture, words and a rounded box that clips, at 1 and 1.75.
+- **What a frame costs, counted.** Raster's paint specs count pixels painted and drawn offscreen; quick paints nothing
+  of raster's and draws each frame whole on the GPU, so its cost is what it brings up to date and makes. The audit
+  (`eui_audit_report`'s first line) adds, under quick: the frames put on the screen, the nodes synced (a motion's step
+  among them), the items whose scene-graph nodes were made again, the pictures made into textures and their pixels, and
+  the layers drawn again and their pixels (`QuickCounts`, everyui_qt_view.h, atomic as the render thread counts too).
+  Counting showed two frames a step where a layer was drawn again: the layer's ShaderEffectSource asks for a frame
+  each time its layer is to be drawn again (QSGLayer's `updateRequested`), though the effect takes the layer's picture
+  again in the frame that changed it (`updateTexture` in its preprocess). The effect no longer hears that (it hears its
+  texture changing only where it drew before the layer had a picture), and an effect is updated only where how it draws
+  its node changed (a hash of its treatment), where it was updated at every sync. QtPaintSpec (Voidcraft's window):
+  nothing at rest (no frame, nothing synced, made or drawn again); words changed over the photo, one texture each and
+  no layer; a colour changed deep in rounded boxes, one texture; ten glyphs turning, no texture made and under 24 px
+  square of layers drawn a step, a node synced each; a switch, under 40 textures and no layer. QtSpinSpec: nine
+  glyphs turning, a frame a tick at most, a node synced a step, no texture made, and the six 17 px discs that cut
+  them the only layers drawn.
+- **A long conversation's memory.** Each item of words holds one texture, so a long transcript could have held a great
+  deal; measured (QtTranscriptMemorySpec, the example's `--demo=chatperf` of 300 entries, 1100 by 800, at 1), it does
+  not: the transcript makes rows only for what is in view and a node's textures go with it, so quick held 99 textures
+  of 1.9 MB and layers of 1.0 MB as it opened, 133 of 2.4 MB and 1.3 MB scrolled up through it, and no more as it went
+  on. RSS: raster 267 then 270 MB, quick 300 then 303 MB, the 33 MB between them Qt Quick's own (its scene graph,
+  Mesa's llvmpipe here), not the words'. No glyph atlas is needed; the audit says what quick holds (`holding N textures
+  of K KB and layers of L KB`, `QuickCounts`' gauges) and the walk logs it (`audit`), and the spec holds it to twice a
+  window's pixels, opened and scrolled.
 
 ## Several windows in one runtime (2026-12-01)
 

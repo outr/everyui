@@ -4712,6 +4712,15 @@ char *eui_audit_report() {
     .arg(motionClock && motionClock->isActive() ? motionClock->interval() : 0)
     .arg(windowPixels, 0, 'f', 0).arg(effectPixels, 0, 'f', 0).arg(picturesScaled).arg(paintMs, 0, 'f', 1)
     .arg(composedPixels / secs, 0, 'f', 0);
+  if (view) {   // (the quick renderer's own, in all since the last report: everyui_qt_view.h)
+    auto take = [](std::atomic<uint64_t> &c) { return qulonglong(c.exchange(0)); };
+    out.chop(1);
+    out += QString("; quick drew %1 frames, synced %2 nodes, drew %3 items again, made %4 textures of %5 px, drew %6 "
+                   "layers of %7 px; holding %8 textures of %9 KB and layers of %10 KB\n").arg(take(quickCounts.frames)).arg(take(quickCounts.synced))
+      .arg(take(quickCounts.drawn)).arg(take(quickCounts.textures)).arg(take(quickCounts.texturePixels))
+      .arg(take(quickCounts.layers)).arg(take(quickCounts.layerPixels)).arg(qlonglong(quickCounts.heldTextures))
+      .arg(qlonglong(quickCounts.heldTextureBytes / 1024)).arg(qlonglong(quickCounts.heldLayerBytes / 1024));
+  }
   seenMotionTicks = motionTicks;
   effectPixels = windowPixels = composedPixels = paintMs = stepMs = effectMs = 0;
   seenSteps = motionSteps;
@@ -5597,10 +5606,12 @@ namespace eui {
 
 Surface *surface = nullptr;
 View *view = nullptr;
+QuickCounts quickCounts;
 
 double zoomNow() { return zoom; }
 double opacityNow(const Node &n) { return opacityOf(n); }
 double rotationNow(const Node &n) { return rotationOf(n); }
+bool turnsNow(const Node &n) { return rotationOf(n) != 0 || turnsOnItsOwn(n); }
 QPointF scaleNow(const Node &n) { return scaleOf(n); }
 bool shownNow(const Node &n) { return shown(n); }
 bool leafNow(const Node &n) { return leafNode(n); }

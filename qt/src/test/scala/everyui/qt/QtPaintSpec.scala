@@ -75,6 +75,18 @@ class QtPaintSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
   private def scaled(line: String): Double = number(line, "([0-9]+) pictures scaled")
   private def paintingMs(line: String): Double = number(line, "([0-9.]+) ms painting")
 
+  /** What the quick renderer does, which these count (raster does none of it): a frame is drawn whole on the GPU, so
+    * what it costs is what it brings up to date, the pictures it makes into textures, and the layers it draws again. */
+  private def quick(): Unit =
+    assume(QtOnDisplay.renderer == "quick", "the quick renderer's own work is counted here; raster does none of it")
+  private def frames(line: String): Double = number(line, "quick drew ([0-9]+) frames")
+  private def synced(line: String): Double = number(line, "synced ([0-9]+) nodes")
+  private def textures(line: String): Double = number(line, "made ([0-9]+) textures")
+  private def texturePixels(line: String): Double = number(line, "textures of ([0-9]+) px")
+  private def layerPixels(line: String): Double = number(line, "layers of ([0-9]+) px")
+  // the screen's pixels to each of the window's, squared: a texture's pixels are the screen's
+  private val area = math.pow(sys.env.get("QT_SCALE_FACTOR").flatMap(_.toDoubleOption).getOrElse(1.0), 2)
+
   /** A photo-like picture, `w` by `h`: a 24-bit BMP of smooth colour with grain, in a file of its own. */
   private def photo(w: Int, h: Int): String = {
     val row = w * 3
@@ -309,6 +321,85 @@ class QtPaintSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
         withClue(s"at $zoom times: ") { apart() shouldBe 0 }
       }
       Platform.setUiScale(1.0)
+    }
+
+    "cost the quick renderer nothing at rest: no frame drawn, nothing synced, made or drawn again" in {
+      quick()
+      // (once the window has drawn what was last changed: a frame of the app drawn at another size, the case before
+      // this one's last change, takes llvmpipe more than the report's own settling at times)
+      var settled = 0
+      while (settled < 20 && frames(report(200.0)()) > 0) settled += 1
+      val line = report(500.0)()
+      withClue(line) {
+        frames(line) shouldBe 0.0
+        synced(line) shouldBe 0.0
+        textures(line) shouldBe 0.0
+        layerPixels(line) shouldBe 0.0
+      }
+    }
+
+    "draw words changed over the photo under the quick renderer as their own texture, no layer drawn again" in {
+      quick()
+      var widest = 0.0
+      val line = report(400.0) {
+        for (i <- 0 until 5) {
+          word.setText("A tooltip's words " + i)
+          widest = math.max(widest, word.getWidth() * word.getHeight())
+          Abi.eui_test_pump(40.0)
+        }
+      }
+      say("words changed, quick: " + line)
+      withClue(line + " (the words " + widest + " px)") {
+        frames(line) should be > 0.0
+        textures(line) should (be > 0.0 and be <= 5.0)
+        // a picture of the words, on the screen's pixels and a pixel round them
+        texturePixels(line) should be < 5 * (widest * 1.5 + 400.0) * area
+        synced(line) should be <= 5.0 * 4
+        layerPixels(line) shouldBe 0.0
+      }
+    }
+
+    "draw a change deep in rounded boxes under the quick renderer as its own texture alone" in {
+      quick()
+      val words = message.getWidth() * message.getHeight()
+      val line = report(300.0)(message.setColor("#80ffcc"))
+      withClue(line + " (the words " + words + " px)") {
+        textures(line) shouldBe 1.0
+        texturePixels(line) should be < (words * 1.5 + 400.0) * area
+        synced(line) should be <= 4.0
+        layerPixels(line) shouldBe 0.0
+      }
+    }
+
+    "turn the glyphs under the quick renderer as pictures made once, drawing again only the discs they turn in" in {
+      quick()
+      move(true)
+      try {
+        val line = report(1500.0)()
+        val steps = number(line, "steps ([0-9.]+)/s") * 1.5
+        say("ten glyphs turning, quick: " + line)
+        withClue(line) {
+          steps should be > 0.0
+          frames(line) should be > 0.0
+          // a step moves its glyph's item alone; nothing is made again, and what is drawn again apart is the small
+          // discs three of them turn on (17 px square), as raster draws offscreen under the glyphs alone
+          synced(line) should be <= steps * 1.5 + 10.0
+          textures(line) shouldBe 0.0
+          layerPixels(line) should be < steps * 24.0 * 24.0 * area
+        }
+      } finally move(false)
+    }
+
+    "make under the quick renderer only the new content's pictures as its main panel's content is switched" in {
+      quick()
+      val line = report(300.0)(switch())
+      say("a switch, quick: " + line)
+      withClue(line) {
+        // the new tabs', bubbles' and working row's words: pictures of less than the panel, nothing drawn apart
+        textures(line) should (be > 0.0 and be < 40.0)
+        texturePixels(line) should (be > 0.0 and be < 760.0 * 600.0 * area)
+        layerPixels(line) shouldBe 0.0
+      }
     }
 
     "measure a switch and the glyphs turning (the repro's numbers)" in {

@@ -208,6 +208,60 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
       } shouldBe Nil
     }
 
+    "see through a box as a whole with what spills past it, turned or not, as raster does" in {
+      drawn { page =>
+        // what it holds hangs out of it on every side (it does not clip): drawn apart with all of it, turned about its
+        // own box's middle, not the middle of what spills
+        def spilling(x: Double, y: Double, turn: Double): Unit = {
+          val group = box(page, x, y, 100, 70, "#202020")
+          group.setOpacity(0.6)
+          if (turn != 0) group.setRotation(turn)
+          box(group, -18, 10, 60, 40, "#ff3300")
+          box(group, 70, 42.5, 50, 46, "#0066ff")
+          box(group, 30, -20, 30, 30, "#00aa44")
+        }
+        spilling(40, 60, 0)
+        spilling(240.5, 60.25, math.Pi / 9)
+        spilling(440, 60, -math.Pi / 5)
+      } shouldBe Nil
+    }
+
+    "blur what a box holds, a picture and words as raster does, faded and tinted too" in {
+      drawn { page =>
+        val held = box(page, 20, 20, 160, 100, "#3366cc")
+        box(held, 20, 20, 60, 40, "#ff3300")
+        box(held, 90, 50, 50, 30, "#ffffff")
+        held.setBlur(6.0)
+        // a backdrop: its edges are as raster's, the blur reading no farther than what it holds
+        val backdrop = box(page, 200.5, 20.5, 160, 100)
+        backdrop.setGradient(90.0, "#ff0000ff 0,#0000ffff 1")
+        box(backdrop, 60, 30, 40, 40, "#ffffff")
+        backdrop.setBlur(12.0)
+        val faded = box(page, 380, 20, 120, 100, "#22aa66")
+        box(faded, 30, 30, 60, 40, "#202020")
+        faded.setOpacity(0.5)
+        faded.setBlur(4.0)
+        val tinted = box(page, 520, 20, 120, 100, "#ffcc00")
+        box(tinted, 20, 20, 50, 50, "#000000")
+        tinted.setTint("#4000ff80")
+        tinted.setBlur(3.0)
+        val pic = Nodes.image("/images/everyui-mark.png", 96, 96)
+        pic.setX(20)
+        pic.setY(160)
+        pic.setWidth(96)
+        pic.setHeight(96)
+        pic.setBlur(5.0)
+        page.append(pic)
+        made += pic
+        words(page, "Blurred words", 140, 180, 20.0).setBlur(2.0)
+        val rounded = box(page, 340, 160, 120, 90, "#cc3366")
+        rounded.setRadius(20.0)
+        rounded.setBoxClip(true, 120.0, 90.0)
+        box(rounded, -10, -10, 60, 60, "#ffffff")
+        rounded.setBlur(4.0)
+      } shouldBe Nil
+    }
+
     "draw words as raster does: sizes, weights, wrapping, lines and directions" in {
       drawn { page =>
         words(page, "Hello, quick and raster", 20, 20, 12.5)

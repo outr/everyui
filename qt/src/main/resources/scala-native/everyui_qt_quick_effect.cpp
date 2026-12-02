@@ -1,5 +1,6 @@
 // What raster draws through an EuiEffect, drawn through a layer: everyui_qt_quick_effect.h.
 #include "everyui_qt_quick_effect.h"
+#include "everyui_qt_view.h"
 #include "everyui_qt_quick_picture.h"
 
 #include <QPointer>
@@ -10,25 +11,33 @@ namespace eui {
 
 std::function<EuiEffectItem::Treatment(uint64_t)> EuiEffectItem::treatment;
 
-EuiEffectItem::EuiEffectItem() { setFlag(ItemHasContents); }
+EuiEffectItem::EuiEffectItem(int pass) : pass(pass) {
+  setFlag(ItemHasContents);
+  setProperty("euiPass", pass);   // (what says an item is one of these: the layer is built with no RTTI)
+}
+
+EuiEffectItem *EuiEffectItem::of(QQuickItem *item) {
+  return item && item->property("euiPass").isValid() ? static_cast<EuiEffectItem *>(item) : nullptr;
+}
 
 namespace {
 
-// the layer's own picture of the item (its ShaderEffectSource, the layer's "source"), and the node it is of
+// the layer's own picture of the item (its ShaderEffectSource, the layer's "source")
 QQuickItem *sourceOf(const QQuickItem *effect) { return qvariant_cast<QQuickItem *>(effect->property("source")); }
-
-uint64_t nodeOf(const QQuickItem *source) {
-  auto *item = source ? qvariant_cast<QQuickItem *>(source->property("sourceItem")) : nullptr;
-  return item ? item->property("eui").toULongLong() : 0;
-}
 
 // an effect's piece: the layer's texture taken as the frame is drawn, after every item has been brought up to date
 // (the layer's source may be brought up to date after the effect, and has made no texture yet as the effect is: taken
-// then, the first frame of a layer drew nothing of it); a clear pixel until it has one
+// then, the first frame of a layer drew nothing of it); a clear pixel until it has one. The layer's picture is drawn
+// again as it is taken (`updateTexture`), in the frame that changed what it holds; its ShaderEffectSource asking for
+// a frame more each time its layer is to be drawn again (its `updateRequested`, heard as an update of its own) is not
+// heard, so a motion inside a layer draws one frame a step, not two
 class Drawn : public EuiPictureNode {
 public:
   QPointer<QSGTextureProvider> heard;
+  QPointer<QQuickItem> source;   // the layer's ShaderEffectSource
+  QSGTexture *quieted = nullptr;  // the layer's picture whose asking for frames it no longer hears
   QSGTexture *blank = nullptr;
+  std::atomic<bool> *waiting = nullptr;   // its item's: drawn with no picture of the layer's yet
   Drawn() { setFlag(UsePreprocess); }
   ~Drawn() override {
     setTexture(nullptr, false);
@@ -36,6 +45,11 @@ public:
   }
   void preprocess() override {
     QSGTexture *now = heard ? heard->texture() : nullptr;
+    if (!now && waiting) *waiting = true;
+    if (now && now != quieted && source) {
+      QObject::disconnect(now, SIGNAL(updateRequested()), source, SLOT(update()));
+      quieted = now;
+    }
     setTexture(now ? now : blank, false);
     setFlag(UsePreprocess);   // (setTexture leaves it as it found an owned texture)
     EuiPictureNode::preprocess();
@@ -44,29 +58,62 @@ public:
 
 }  // namespace
 
+uint64_t EuiEffectItem::nodeOf(const QQuickItem *effect) {
+  // (an item of the view's says its node; a pass's effect is of the item whose layer the pass before draws)
+  for (int depth = 0; effect && depth < 4; depth++) {
+    QQuickItem *source = sourceOf(effect);
+    auto *item = source ? qvariant_cast<QQuickItem *>(source->property("sourceItem")) : nullptr;
+    if (!item) return 0;
+    if (auto *before = of(item)) effect = before;
+    else return item->property("eui").toULongLong();
+  }
+  return 0;
+}
+
 QSGNode *EuiEffectItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
   QQuickItem *source = sourceOf(this);
   QSGTextureProvider *provider = source ? source->textureProvider() : nullptr;
-  const uint64_t id = nodeOf(source);
+  const uint64_t id = nodeOf(this);
   if (!provider || !id || !treatment) {
     delete old;
     return nullptr;
   }
+  quickCounts.drawn++;
   auto *drawn = old ? static_cast<Drawn *>(old) : new Drawn;
   if (!drawn->blank) {
     QImage clear(1, 1, QImage::Format_ARGB32_Premultiplied);
     clear.fill(Qt::transparent);
     drawn->blank = window()->createTextureFromImage(clear);
   }
-  if (drawn->heard != provider) {   // drawn again as the layer draws its picture again
-    QObject::connect(provider, &QSGTextureProvider::textureChanged, this, &QQuickItem::update, Qt::QueuedConnection);
+  // drawn again once the layer has a picture, where it was drawn before it had one (a frame taking the layer's picture
+  // again as it is drawn again draws it already: a frame more for each would double a motion's frames)
+  if (drawn->heard != provider) {
+    QObject::connect(provider, &QSGTextureProvider::textureChanged, this, [this] {
+      if (waiting.exchange(false)) update();
+    }, Qt::QueuedConnection);
     drawn->heard = provider;
   }
+  drawn->waiting = &waiting;
+  drawn->source = source;
+  if (!provider->texture()) waiting = true;
   if (!drawn->texture()) drawn->setTexture(provider->texture() ? provider->texture() : drawn->blank, false);
   const Treatment t = treatment(id);
-  drawn->setRect(QRectF(0, 0, width(), height()));
-  drawn->setCut(t.own, t.cut);
-  drawn->setTreated(t.tint, t.darken, t.multiply, t.fadeAcross, t.fadeStart, t.fadeEnd);
+  // where its picture stands in the item, its own box and what spills past it (the effect stands on the item's box)
+  drawn->setRect(t.rect.isEmpty() ? QRectF(0, 0, width(), height()) : t.rect);
+  const bool blurs = t.blur > 0 && !t.texels.isEmpty() && !t.rect.isEmpty();
+  if (pass == 1) {
+    // treated (and blurred across, its pixels treated as it reads them); cut where it is not blurred down after
+    drawn->setCut(t.own, blurs ? -1 : t.cut);
+    drawn->setTreated(t.tint, t.darken, t.multiply, t.fadeAcross, t.fadeStart, t.fadeEnd);
+    drawn->setBlur(blurs ? t.blur : 0, QVector2D(1.0f / t.texels.width(), 0),
+                   QVector2D(float(t.rect.width() / t.texels.width()), 0), blurs);
+  } else {
+    // blurred down, then cut
+    drawn->setCut(t.own, t.cut);
+    drawn->setTreated(QColor(), 0, QColor(), 0, 0, 0);
+    drawn->setBlur(blurs ? t.blur : 0, QVector2D(0, 1.0f / std::max(1, t.texels.height())),
+                   QVector2D(0, float(t.rect.height() / std::max(1, t.texels.height()))), false);
+  }
   drawn->setSnapped(false);   // (its picture made on the screen's pixels where it stands: QuickView::layer)
   return drawn;
 }

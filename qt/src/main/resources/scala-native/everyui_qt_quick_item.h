@@ -61,6 +61,9 @@ public:
   bool decorated = false;   // drew a shadow or a focus ring the last time, which its parent draws
   bool layered = false;     // drawn through its layer (QQuickItemLayer) and an effect of its own
   QRectF layerRect;         // what of it the layer draws, in its coordinates
+  QSize layerTexels;        // and its picture's pixels
+  int64_t layerBytes = 0;   // what its layer's textures hold (QuickCounts)
+  size_t treatedAs = 0;     // how its layer's effects draw it, as they last drew it (a hash of its treatment)
   double layerCut = -1;     // the layer cut to its own box, its corners rounded by this (below 0: not cut)
   bool layerTreats = false; // the layer tinted, darkened, multiplied or faded as the node asks
 

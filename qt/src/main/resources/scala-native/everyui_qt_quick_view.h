@@ -65,7 +65,7 @@ private:
   Stage *stage;
   QuickInput *input;     // raster's tree the window's for input: its activation, focus object and cursor
   QuickEditors editors;  // the editors' pictures kept as they repaint themselves
-  EuiEffectComponent effect;
+  EuiEffectComponent effect, blurDown{2};   // (a layer's effect, and a blur's second pass)
   QHash<uint64_t, EuiItem *> items;
   QHash<uint64_t, QPointer<QQuickItem>> guests;   // the embeds' guests, by their node
   QSet<uint64_t> dirty, stacked, stepped, layers;   // (layers: the items drawn through their layers)
@@ -75,6 +75,7 @@ private:
 
   void ask();
   bool attached(uint64_t id) const;
+  bool shows(uint64_t id) const;
   EuiItem *itemOf(uint64_t id);
   // a node's item brought up to date: put in its parent's, placed, shown, turned, seen through, drawn; and with `deep`
   // (just put in the window) everything under it
@@ -92,6 +93,8 @@ private:
   EuiItem::Picture painted(uint64_t id, Node &n, bool words, EuiItem::Picture *inverted = nullptr);
   EuiItem::Picture shadowOf(Node &child, EuiItem &it);
   void refreshEffect(EuiItem &it);
+  QQuickItem *effectOf(QQuickItem &source);
+  void blurred(EuiItem &it, bool blurs);
 };
 
 }  // namespace eui

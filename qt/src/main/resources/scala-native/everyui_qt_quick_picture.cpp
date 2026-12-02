@@ -1,5 +1,6 @@
 // A picture as the quick renderer draws it: everyui_qt_quick_picture.h.
 #include "everyui_qt_quick_picture.h"
+#include "everyui_qt_view.h"
 
 #include <QSGDynamicTexture>
 #include <QSGMaterialShader>
@@ -69,14 +70,48 @@ private:
   const bool inverts;
 };
 
+// a layer blurred (blur.frag): the same block as picture.frag's to its colours, then the fade's ends, a pixel of the
+// picture, the same in the item, the blur's pixels and whether it treats what it reads
+class BlurShader : public QSGMaterialShader {
+public:
+  BlurShader() {
+    setShaderFileName(VertexStage, QStringLiteral(":/everyui/quick/blur.vert.qsb"));
+    setShaderFileName(FragmentStage, QStringLiteral(":/everyui/quick/blur.frag.qsb"));
+  }
+  bool updateUniformData(RenderState &state, QSGMaterial *now, QSGMaterial *) override {
+    auto *m = static_cast<EuiPictureNode::Material *>(now);
+    char *b = state.uniformData()->data();
+    const QMatrix4x4 matrix = state.combinedMatrix();
+    std::memcpy(b, matrix.constData(), 64);
+    const float numbers[] = {float(state.opacity()), float(m->radius), float(m->darken), float(m->fadeAcross),
+                             float(m->box.x()), float(m->box.y()), float(m->box.width()), float(m->box.height())};
+    std::memcpy(b + 64, numbers, sizeof numbers);
+    float colours[8];
+    premultiplied(m->tint, colours);
+    premultiplied(m->multiply, colours + 4);
+    std::memcpy(b + 96, colours, sizeof colours);
+    const float rest[] = {float(m->fadeStart), float(m->fadeEnd), m->texel.x(), m->texel.y(),
+                          m->reach.x(), m->reach.y(), float(m->blur), m->treats ? 1.0f : 0.0f};
+    std::memcpy(b + 128, rest, sizeof rest);
+    return true;
+  }
+  void updateSampledImage(RenderState &state, int binding, QSGTexture **texture, QSGMaterial *now, QSGMaterial *) override {
+    auto *m = static_cast<EuiPictureNode::Material *>(now);
+    if (binding != 1 || !m->texture) return;
+    m->texture->commitTextureOperations(state.rhi(), state.resourceUpdateBatch());
+    *texture = m->texture;
+  }
+};
+
 }  // namespace
 
 QSGMaterialType *EuiPictureNode::Material::type() const {
-  static QSGMaterialType kind, inversion;   // (a pipeline of its own: its blending)
-  return inverts ? &inversion : &kind;
+  static QSGMaterialType kind, inversion, blurring;   // (a pipeline of its own: its blending; a shader of its own)
+  return blur > 0 ? &blurring : inverts ? &inversion : &kind;
 }
 
 QSGMaterialShader *EuiPictureNode::Material::createShader(QSGRendererInterface::RenderMode) const {
+  if (blur > 0) return new BlurShader;
   return new PictureShader(inverts);
 }
 
@@ -89,15 +124,32 @@ EuiPictureNode::EuiPictureNode() : geometry(QSGGeometry::defaultAttributes_Textu
   setMaterial(&material);
 }
 
+// what an owned texture holds, counted while it is held (QuickCounts)
+namespace {
+int64_t bytesOf(const QSGTexture *t) { return t ? int64_t(t->textureSize().width()) * t->textureSize().height() * 4 : 0; }
+void held(const QSGTexture *t, int sign) {
+  if (!t) return;
+  quickCounts.heldTextures += sign;
+  quickCounts.heldTextureBytes += sign * bytesOf(t);
+}
+}  // namespace
+
 EuiPictureNode::~EuiPictureNode() {
-  if (material.owned) delete material.texture;
+  if (material.owned) {
+    held(material.texture, -1);
+    delete material.texture;
+  }
 }
 
 void EuiPictureNode::setTexture(QSGTexture *texture, bool owned) {
   if (material.texture == texture) return;
-  if (material.owned) delete material.texture;
+  if (material.owned) {
+    held(material.texture, -1);
+    delete material.texture;
+  }
   material.texture = texture;
   material.owned = owned;
+  if (owned) held(texture, 1);
   // a layer's texture is drawn anew before it is used (preprocess)
   setFlag(UsePreprocess, !owned);
   markDirty(DirtyMaterial);
@@ -136,8 +188,21 @@ void EuiPictureNode::setInverts(bool inverts) {
   markDirty(DirtyMaterial);
 }
 
+void EuiPictureNode::setBlur(int radius, const QVector2D &texel, const QVector2D &reach, bool treats) {
+  if (material.blur == radius && material.texel == texel && material.reach == reach && material.treats == treats) return;
+  material.blur = std::max(0, radius);
+  material.texel = texel;
+  material.reach = reach;
+  material.treats = treats;
+  markDirty(DirtyMaterial);
+}
+
 void EuiPictureNode::preprocess() {
-  if (auto *t = qobject_cast<QSGDynamicTexture *>(material.texture)) t->updateTexture();
+  // (a layer's texture drawn again where what it holds changed: counted for the audit)
+  if (auto *t = qobject_cast<QSGDynamicTexture *>(material.texture); t && t->updateTexture()) {
+    quickCounts.layers++;
+    quickCounts.layerPixels += uint64_t(t->textureSize().width()) * t->textureSize().height();
+  }
 }
 
 }  // namespace eui

@@ -16,8 +16,6 @@ object QtScaled {
   /** The quick renderer's runs (`quickTest`, DESIGN.md: "The Qt layer's two renderers"): the same specs and
     * QtQuickParitySpec, which draws each tree both ways, at 1 and 1.75, each on an X display of its own (QtXvfb). */
   val quickScales: Seq[String] = Seq("1", "1.75")
-  // (not yet QtRingSpec: a turned half ring's wedge at 11 and 16 px lit 0.05 is about a pixel column narrower than
-  // raster's, which turns a whole-pixel picture of it and smooths it outward; brought to parity in the sweep, H)
   // and several windows in one runtime and popups, each drawn by it (its own Surface and View)
   // and the input and editing specs (DESIGN.md: "Input and editing on Quick"), which drive the layer's own hooks with
   // quick's window, its input glue and its editors' pictures in place; QtWindowInputSpec and QtWindowFocusSpec run both
@@ -25,7 +23,7 @@ object QtScaled {
   // them in this order, a box of lines' spec before it left a timer or two of its own running into its quiet seconds.)
   val inputSpecs: Seq[String] = Seq("QtIdleSpec", "QtHistorySpec", "QtTextScrollSpec", "QtPasteNameSpec", "QtWordsSpec")
     .map("everyui.qt." + _)
-  val quickSpecs: Seq[String] = specs.filterNot(_.endsWith("QtRingSpec")) ++ inputSpecs ++ Seq("QtQuickParitySpec",
+  val quickSpecs: Seq[String] = specs ++ inputSpecs ++ Seq("QtQuickParitySpec",
     "QtWindowsSpec", "QtWindowsProcessSpec", "QtWindowGeometrySpec", "QtPopupSpec").map("everyui.qt." + _)
   /** The specs of embeds, and of what a screen reader reads, run as programs on displays of their own, each at the
     * scales it chooses (QtOnDisplay), drawn by the quick renderer: run once, with the first scale's. */

@@ -7178,11 +7178,12 @@ and where its source is.
 as it starts by `EVERYUI_QT_RENDERER`: `raster` (the default for now) or `quick` (DESIGN.md: "The Qt layer's two
 renderers"). The app's code is the same under both. Quick needs a GPU API (OpenGL or Vulkan; Mesa's software llvmpipe
 will do): where Qt Quick comes up as its software adaptation, or cannot start, the window is raster's, said once on
-stderr, and `Platform.info` names the renderer drawing. The quick renderer is still being brought to raster's
-parity: the pointer, the wheel, touch, the keyboard, input methods and editing work under it as under raster (DESIGN.md:
-"Input and editing on Quick"), and a screen reader reads the same tree as under raster, each part where it is drawn
-(DESIGN.md: "Accessibility on Quick"). Every window of the app is drawn by it, each its own Qt Quick window, and a
-tray's popover too. An embed's web guest is Qt WebEngine Quick's WebEngineView in the scene graph, so overlays are
+stderr, and `Platform.info` names the renderer drawing. What it draws is raster's, pixel for pixel where its own
+pictures are raster's (words, a blur, a small thing turned) and within anti-aliasing elsewhere (DESIGN.md: "The quick
+renderer at raster's parity"); the pointer, the wheel, touch, the keyboard, input methods and editing work under it as
+under raster (DESIGN.md: "Input and editing on Quick"), and a screen reader reads the same tree as under raster, each
+part where it is drawn (DESIGN.md: "Accessibility on Quick"). Every window of
+the app is drawn by it, each its own Qt Quick window, and a tray's popover too. An embed's web guest is Qt WebEngine Quick's WebEngineView in the scene graph, so overlays are
 drawn over it and a clear page shows what lies under it (`MonacoEditor(transparent = true)` over a picture shows the
 picture, where raster shows its box's colour); a player's frames are drawn as textures (DESIGN.md: "Embeds on
 Quick"). For an embed under it a user's machine needs Qt WebEngine's QML module beside its runtime
@@ -7343,7 +7344,9 @@ height is within a pixel a line of the box (at most half a line).
 
 A `--walk=` has `until:words[:seconds]` (wait for a logged line), `click:x:y`, `wheelat:x:y:dy` and `typein:words`
 (input handed to the window as the system hands it, so an overlay or an embed's web view takes it as it would a
-person's), and `window` (the window's native id and how many times its surface was let go).
+person's), `window` (the window's native id and how many times its surface was let go), and `audit` (the layer's
+count since the last: under the quick renderer the frames it drew, the nodes it synced, the textures and layers it
+made and drew, and those it holds).
 
 In EveryUI's own build, `sbt monacoQt/nativeLink` and `terminalQt/nativeLink` build the gallery and the demo, and
 `monacoQtPublished/publishLocal` and `terminalQtPublished/publishLocal` the artifacts. Players and voice audio are in

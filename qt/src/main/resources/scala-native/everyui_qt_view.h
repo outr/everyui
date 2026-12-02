@@ -13,6 +13,7 @@
 #include <QScreen>
 #include <QString>
 #include <QWindow>
+#include <atomic>
 
 class QQuickItem;
 
@@ -92,6 +93,17 @@ EUI_SHARED extern View *view;
 // the view of the window a node is in (0: the first window's), null for a node in none or under raster
 EUI_SHARED View *viewOf(uint64_t id);
 
+// what the quick renderer did, for the idle audit (eui_audit_report: totals since its last report): frames put on the
+// screen, nodes whose items were brought up to date (a motion's step among them), items whose scene-graph nodes were
+// made again, pictures made into textures and their pixels, and layers drawn again and their pixels; and what it holds
+// now: the textures of the pictures it made (their count and bytes) and of its layers (bytes). Counted on the render
+// thread too (a texture made, a layer drawn), so each is atomic
+struct QuickCounts {
+  std::atomic<uint64_t> frames{0}, synced{0}, drawn{0}, textures{0}, texturePixels{0}, layers{0}, layerPixels{0};
+  std::atomic<int64_t> heldTextures{0}, heldTextureBytes{0}, heldLayerBytes{0};
+};
+EUI_SHARED extern QuickCounts quickCounts;
+
 inline void viewTouched(uint64_t id) {
   if (view && id)
     if (View *v = viewOf(id)) v->touched(id);
@@ -104,6 +116,8 @@ EUI_SHARED double zoomNow();
 // what a node is drawn with now: its motion's values while one moves it, else its own
 EUI_SHARED double opacityNow(const Node &n);
 EUI_SHARED double rotationNow(const Node &n);
+// whether it is turned, or a motion turns it (through its turn's zero too): raster draws it as a picture turned
+EUI_SHARED bool turnsNow(const Node &n);
 EUI_SHARED QPointF scaleNow(const Node &n);
 EUI_SHARED bool shownNow(const Node &n);
 // how raster draws a node: a leaf (words, a picture, a box with nothing in it); a box seen through that lends its

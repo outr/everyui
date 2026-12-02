@@ -2,7 +2,8 @@
 // two renderers"): the item drawn apart into a texture by its QQuickItemLayer (reached by its properties: public, with no
 // private header), and that texture drawn by an effect item of the layer's own, this, which a C++ component makes in
 // place of a QML one (no QML engine is made): seen through as a whole, cut to its rounded corners, tinted, darkened,
-// multiplied and faded as raster treats it.
+// multiplied, faded and blurred as raster treats it. A blur is two passes: the effect blurs across into a layer of its
+// own (the view enables it), whose effect, another of these (`pass` 2), blurs that down onto the window.
 #ifndef EVERYUI_QT_QUICK_EFFECT_H
 #define EVERYUI_QT_QUICK_EFFECT_H
 
@@ -10,6 +11,7 @@
 
 #include <QQmlComponent>
 #include <QQuickItem>
+#include <atomic>
 #include <functional>
 
 namespace eui {
@@ -18,27 +20,42 @@ class EuiEffectItem : public QQuickItem {
 public:
   // how the layer of the item for `node` is drawn, as the view has it now (QuickView::treatment)
   struct Treatment {
-    QRectF own;            // its own box, in the layer's coordinates
+    QRectF rect;           // where the layer's picture is drawn, in the item's coordinates (its own box, and what spills)
+    QSize texels;          // the picture's pixels
+    QRectF own;            // its own box, in the item's coordinates
     double cut = -1;       // cut to it, its corners rounded by this (below 0: not cut)
     QColor tint, multiply;
     double darken = 0, fadeStart = 0, fadeEnd = 0;
     int fadeAcross = 0;
+    int blur = 0;          // blurred this many of the picture's pixels either side, three times over (0: not)
   };
   // what the view says of a node's layer, asked on the render thread while the GUI thread waits
   static std::function<Treatment(uint64_t node)> treatment;
 
-  EuiEffectItem();
+  explicit EuiEffectItem(int pass = 1);
+  // the first pass draws the item's layer (treated, cut, and blurred across where it is blurred); the second, the first
+  // pass's own layer blurred down
+  const int pass;
+  // the node whose layer an effect draws, through the passes before it: 0 for none
+  static uint64_t nodeOf(const QQuickItem *effect);
+  // the item as one of these, or null
+  static EuiEffectItem *of(QQuickItem *item);
+  // drawn with no picture of its layer's yet, to be drawn again once the layer has one (set on the render thread)
+  std::atomic<bool> waiting{false};
 
 protected:
   QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
 };
 
-// the component a layer makes its effect from: an EuiEffectItem, made in C++
+// the component a layer makes its effect from: an EuiEffectItem of a pass, made in C++
 class EuiEffectComponent : public QQmlComponent {
 public:
-  EuiEffectComponent() : QQmlComponent(static_cast<QQmlEngine *>(nullptr)) {}
-  QObject *beginCreate(QQmlContext *) override { return new EuiEffectItem; }
+  explicit EuiEffectComponent(int pass = 1) : QQmlComponent(static_cast<QQmlEngine *>(nullptr)), pass(pass) {}
+  QObject *beginCreate(QQmlContext *) override { return new EuiEffectItem(pass); }
   void completeCreate() override {}
+
+private:
+  const int pass;
 };
 
 }  // namespace eui

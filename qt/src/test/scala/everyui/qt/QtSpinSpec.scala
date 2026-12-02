@@ -126,6 +126,25 @@ class QtSpinSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
       }
     }
 
+    "under the quick renderer, turn as pictures made once, drawing again only the small discs they turn on" in {
+      // (the quick renderer's own work: a frame is drawn whole on the GPU, so a step costs what it brings up to date,
+      // makes into textures and draws again apart)
+      assume(QtOnDisplay.renderer == "quick", "the quick renderer's own work is counted here")
+      val (totals, _) = report(2000.0)
+      val steps = number(totals, "steps ([0-9.]+)/s") * 2.0
+      val area = math.pow(sys.env.get("QT_SCALE_FACTOR").flatMap(_.toDoubleOption).getOrElse(1.0), 2)
+      withClue(totals) {
+        steps should be > 0.0
+        // a frame for each tick at most, and each step moves its own glyph's item alone
+        number(totals, "quick drew ([0-9]+) frames") should (be > 0.0 and be <= number(totals, "on ([0-9.]+) ticks/s") * 2.0 + 4.0)
+        number(totals, "synced ([0-9]+) nodes") should be <= steps * 1.2 + 10.0
+        // the glyphs' words made into textures once, before: none a step
+        number(totals, "made ([0-9]+) textures") shouldBe 0.0
+        // the six 17 px discs the tiles' glyphs turn on, which cut them, drawn again apart a step: not the panel
+        number(totals, "layers of ([0-9]+) px") should be < steps * 24.0 * 24.0 * area
+      }
+    }
+
     "leave on the screen what a whole repaint draws, at the app's size and larger" in {
       for (zoom <- List(1.0, 1.25, 1.75, 2.0)) {
         Platform.setUiScale(zoom)

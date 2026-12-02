@@ -1,5 +1,6 @@
 // A node as the quick renderer draws it: everyui_qt_quick_item.h.
 #include "everyui_qt_quick_item.h"
+#include "everyui_qt_view.h"
 #include "everyui_qt_quick_box.h"
 #include "everyui_qt_quick_picture.h"
 
@@ -46,6 +47,8 @@ EuiPictureNode *picture(EuiPictureNode *&piece, const EuiItem::Picture &p, QQuic
   if (!piece) piece = new EuiPictureNode;
   if (piece->key != p.key || !piece->texture()) {
     QSGTexture *t = window->createTextureFromImage(p.image);
+    quickCounts.textures++;
+    quickCounts.texturePixels += uint64_t(p.image.width()) * p.image.height();
     t->setFiltering(QSGTexture::Linear);
     piece->setTexture(t, true);
     piece->key = p.key;
@@ -63,6 +66,7 @@ EuiItem::EuiItem(uint64_t id) : id(id), turn(new EuiTransform(this)) {
 }
 
 QSGNode *EuiItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
+  quickCounts.drawn++;
   auto *drawn = old ? static_cast<Drawn *>(old) : new Drawn;
   QQuickWindow *w = window();
   drawn->removeAllChildNodes();
