@@ -138,6 +138,19 @@ class AtSpi(path: String) {
     .flatMap(_.headOption).getOrElse(Vector.empty))
   def rowHeaderCells(n: AtSpiNode): List[AtSpiNode] = nodes(ask(n, "TableCell", "GetRowHeaderCells")
     .flatMap(_.headOption).getOrElse(Vector.empty))
+  /** Its row, column and spans in one (`GetRowColumnSpan`: row, column, rows, columns), as Orca asks a cell. */
+  def rowColumnSpan(n: AtSpiNode): (Int, Int, Int, Int) = ask(n, "TableCell", "GetRowColumnSpan") match {
+    case Some(List(r: Int, c: Int, rs: Int, cs: Int)) => (r, c, rs, cs)
+    case _ => (-1, -1, -1, -1)
+  }
+
+  /** What it says it is, as D-Bus introspection (its interfaces' XML). */
+  def introspect(n: AtSpiNode): String = bus.ask(n.bus, n.path, "org.freedesktop.DBus.Introspectable", "Introspect", "",
+    Nil).flatMap(_.body.headOption).map(_.toString).getOrElse("")
+
+  /** The toolkit an app says it is drawn by, and its version (its application interface's: Qt's `qVersion`). */
+  def toolkit(app: AtSpiNode): (String, String) = (property(app, "Application", "ToolkitName").map(_.toString)
+    .getOrElse(""), property(app, "Application", "Version").map(_.toString).getOrElse(""))
 
   /** Its words (its text interface's), its caret and its length. */
   def text(n: AtSpiNode): String = ask(n, "Text", "GetText", "ii", List(0, -1)).flatMap(_.headOption).map(_.toString)

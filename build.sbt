@@ -1817,7 +1817,9 @@ lazy val qtJvm = (project in file("qt/jvm"))
           (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString).mkString(":")
         },
         "EVERYUI_QT_MONACO_CLASSPATH" -> monacoQtJvmClasspath.value,
-        "EVERYUI_QT_TERMINAL_CLASSPATH" -> terminalQtJvmClasspath.value)
+        "EVERYUI_QT_TERMINAL_CLASSPATH" -> terminalQtJvmClasspath.value,
+        // the floor's image, which QtFloorAccessSpec runs the example in on Qt 6.4 (qtJvmLibraries made it)
+        "EVERYUI_QT_FLOOR_IMAGE" -> QtFloor.image)
     },
     // the example's own guest (`--demo=airspace`: QtAirspaceSpec)
     Compile / unmanagedResourceDirectories += (file("app") / "qt" / "src" / "main" / "resources").getAbsoluteFile,

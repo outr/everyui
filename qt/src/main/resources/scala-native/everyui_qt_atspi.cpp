@@ -11,10 +11,12 @@
 #include <QDBusVariant>
 #include <QDBusVirtualObject>
 #include <QGuiApplication>
+#include <QLibraryInfo>
 #include <QMap>
 #include <QPointer>
 #include <QScreen>
 #include <QTimer>
+#include <QVersionNumber>
 #include <QWindow>
 #include <cmath>
 
@@ -63,6 +65,7 @@ const QString Accessible = QStringLiteral("org.a11y.atspi.Accessible");
 const QString Component = QStringLiteral("org.a11y.atspi.Component");
 const QString Text = QStringLiteral("org.a11y.atspi.Text");
 const QString Table = QStringLiteral("org.a11y.atspi.Table");
+const QString TableCell = QStringLiteral("org.a11y.atspi.TableCell");
 const QString Properties = QStringLiteral("org.freedesktop.DBus.Properties");
 // AT-SPI's coordinates: the screen's, the window's, the parent's
 enum Coords : uint { OnScreen = 0, InWindow = 1, InParent = 2 };
@@ -88,6 +91,54 @@ QVariant ref(const QDBusConnection &c, QAccessibleInterface *i) {
 }
 
 EuiSpiNode *spiNode(QAccessibleInterface *i) { return static_cast<EuiSpiNode *>(i->interface_cast(spiNodeType)); }
+
+// a cell of one of the layer's tables (EuiAccessible's cell interface), where `i` is one
+QAccessibleTableCellInterface *ownCell(QAccessibleInterface *i) { return spiNode(i) ? i->tableCellInterface() : nullptr; }
+
+// whether the running Qt's adaptor has no table cell interface of its own (it came in 6.5)
+bool cellless() {
+  static const bool before = QLibraryInfo::version() < QVersionNumber(6, 5);
+  return before;
+}
+
+// what Qt 6.4's adaptor says `i` has (its accessibleInterfaces, word for word), for a cell to say the table cell
+// interface after it
+QStringList floorInterfaces(QAccessibleInterface *i) {
+  QStringList all{QStringLiteral("org.a11y.atspi.Accessible")};
+  QObject *o = i->object();
+  const QAccessible::Role r = i->role();
+  if (!i->rect().isEmpty() || (o && o->isWidgetType()) || r == QAccessible::ListItem || r == QAccessible::Cell ||
+      r == QAccessible::TreeItem || r == QAccessible::Row || (o && o->inherits("QSGItem")))
+    all << QStringLiteral("org.a11y.atspi.Component");
+  if (r == QAccessible::Application) all << QStringLiteral("org.a11y.atspi.Application");
+  if (i->actionInterface() || i->valueInterface()) all << QStringLiteral("org.a11y.atspi.Action");
+  if (i->textInterface()) all << QStringLiteral("org.a11y.atspi.Text");
+  if (i->editableTextInterface()) all << QStringLiteral("org.a11y.atspi.EditableText");
+  if (i->valueInterface()) all << QStringLiteral("org.a11y.atspi.Value");
+  if (i->tableInterface()) all << QStringLiteral("org.a11y.atspi.Table");
+  return all;
+}
+
+// the table cell interface as AT-SPI has it (at-spi2-core's TableCell), for an introspection that lacks it
+const char *const cellIntrospection =
+    "  <interface name=\"org.a11y.atspi.TableCell\">\n"
+    "    <property access=\"read\" name=\"ColumnSpan\" type=\"i\"/>\n"
+    "    <property access=\"read\" name=\"Position\" type=\"(ii)\"/>\n"
+    "    <property access=\"read\" name=\"RowSpan\" type=\"i\"/>\n"
+    "    <property access=\"read\" name=\"Table\" type=\"(so)\"/>\n"
+    "    <method name=\"GetRowHeaderCells\">\n"
+    "      <arg direction=\"out\" type=\"a(so)\"/>\n"
+    "    </method>\n"
+    "    <method name=\"GetColumnHeaderCells\">\n"
+    "      <arg direction=\"out\" type=\"a(so)\"/>\n"
+    "    </method>\n"
+    "    <method name=\"GetRowColumnSpan\">\n"
+    "      <arg direction=\"out\" name=\"row\" type=\"i\"/>\n"
+    "      <arg direction=\"out\" name=\"col\" type=\"i\"/>\n"
+    "      <arg direction=\"out\" name=\"row_span\" type=\"i\"/>\n"
+    "      <arg direction=\"out\" name=\"col_span\" type=\"i\"/>\n"
+    "    </method>\n"
+    "  </interface>\n";
 
 // where `i` is on the screen in Qt's device-independent pixels: the layer's unrounded, else Qt's
 QRectF place(QAccessibleInterface *i) {
@@ -163,7 +214,13 @@ uint spiRelationOf(int qt) {
 class EuiSpiAdaptor : public QDBusVirtualObject {
 public:
   EuiSpiAdaptor(QDBusVirtualObject *qt, QObject *parent) : QDBusVirtualObject(parent), qt(qt) {}
-  QString introspect(const QString &path) const override { return qt ? qt->introspect(path) : QString(); }
+  // (a cell of the layer's says the table cell interface where the running Qt's adaptor does not)
+  QString introspect(const QString &path) const override {
+    QString xml = qt ? qt->introspect(path) : QString();
+    QAccessibleInterface *i = at(path);
+    if (i && i->isValid() && ownCell(i) && !xml.contains(TableCell)) xml += QLatin1String(cellIntrospection);
+    return xml;
+  }
   bool handleMessage(const QDBusMessage &m, const QDBusConnection &c) override {
     if (!qt) return false;
     QAccessibleInterface *i = at(m.path());
@@ -188,12 +245,14 @@ private:
     if (face == Text && i->textInterface()) return text(i, f, m, c);
     if (face == Accessible) return accessible(i, f, m, c);
     if (face == Table && spiNode(i) && spiNode(i)->ownTable() && i->tableInterface()) return table(i, f, m, c);
+    if (face == TableCell && ownCell(i)) return cell(i, f, m, c);
     return false;
   }
 
   // a web guest's document under the quick renderer: its parent the item its view hangs in (EuiGuestAccessible), which
   // holds it in the view's place as raster's view holds it, where Qt WebEngine Quick says its view
   bool property(QAccessibleInterface *i, const QString &f, const QDBusMessage &m, const QDBusConnection &c) {
+    if (m.arguments().value(0).toString() == TableCell && ownCell(i)) return cellProperty(i, f, m, c);
     if (f != QLatin1String("Get") || m.arguments().value(0).toString() != Accessible ||
         m.arguments().value(1).toString() != QLatin1String("Parent"))
       return false;
@@ -254,7 +313,9 @@ private:
 
   // a node's attributes (a heading's level)
   bool accessible(QAccessibleInterface *i, const QString &f, const QDBusMessage &m, const QDBusConnection &c) {
-    if (f == QLatin1String("GetAttributes") && spiNode(i)) {
+    if (f == QLatin1String("GetInterfaces") && ownCell(i) && cellless()) {
+      reply(c, m, {floorInterfaces(i) << TableCell});
+    } else     if (f == QLatin1String("GetAttributes") && spiNode(i)) {
       QMap<QString, QString> all;
       const QHash<QString, QString> said = spiNode(i)->spiAttributes();
       for (auto a = said.cbegin(); a != said.cend(); ++a) all.insert(a.key(), a.value());
@@ -274,6 +335,54 @@ private:
       for (const auto &r : i->relations()) add(spiRelationOf(r.second.toInt()), r.first);
       for (const auto &r : spiRelations(i->object())) add(r.first, QAccessible::queryAccessibleInterface(r.second));
       reply(c, m, {QVariant::fromValue(all)});
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  // a cell's place, spans and table, as properties (TableCell's Position, RowSpan, ColumnSpan, Table), one or all
+  bool cellProperty(QAccessibleInterface *i, const QString &f, const QDBusMessage &m, const QDBusConnection &c) {
+    QAccessibleTableCellInterface *k = i->tableCellInterface();
+    auto valueOf = [&](const QString &name) -> QVariant {
+      if (name == QLatin1String("Position")) return QVariant::fromValue(QPoint(k->rowIndex(), k->columnIndex()));
+      if (name == QLatin1String("RowSpan")) return k->rowExtent();
+      if (name == QLatin1String("ColumnSpan")) return k->columnExtent();
+      if (name == QLatin1String("Table")) {
+        QAccessibleInterface *t = k->table();
+        return ref(c, t && t->tableInterface() ? t : nullptr);
+      }
+      return QVariant();
+    };
+    if (f == QLatin1String("Get")) {
+      const QVariant v = valueOf(m.arguments().value(1).toString());
+      if (!v.isValid()) return false;
+      reply(c, m, {QVariant::fromValue(QDBusVariant(v))});
+    } else if (f == QLatin1String("GetAll")) {
+      QVariantMap all;
+      for (const char *name : {"Position", "RowSpan", "ColumnSpan", "Table"})
+        all.insert(QLatin1String(name), valueOf(QLatin1String(name)));
+      reply(c, m, {all});
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  // a cell's header cells and its place with its spans
+  bool cell(QAccessibleInterface *i, const QString &f, const QDBusMessage &m, const QDBusConnection &c) {
+    QAccessibleTableCellInterface *k = i->tableCellInterface();
+    auto refs = [&](const QList<QAccessibleInterface *> &all) {
+      QList<SpiRef> out;
+      for (QAccessibleInterface *h : all) out.append(SpiRef{c.baseService(), QDBusObjectPath(pathOf(h))});
+      return QVariant::fromValue(out);
+    };
+    if (f == QLatin1String("GetRowHeaderCells")) {
+      reply(c, m, {refs(k->rowHeaderCells())});
+    } else if (f == QLatin1String("GetColumnHeaderCells")) {
+      reply(c, m, {refs(k->columnHeaderCells())});
+    } else if (f == QLatin1String("GetRowColumnSpan")) {
+      reply(c, m, {k->rowIndex(), k->columnIndex(), k->rowExtent(), k->columnExtent()});
     } else {
       return false;
     }

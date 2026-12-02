@@ -2796,8 +2796,12 @@ and which windows the app has.
   nothing is chosen from a reader. Qt's adaptor numbers a table's cells by the table's own children, which here are
   its rows, so for the layer's tables the wrapper numbers them row by row as Chromium does (`GetIndexAt`,
   `GetRowAtIndex`, `GetColumnAtIndex`), and a column's and a row's header is the header cell in it (Qt's asks a cell
-  of the first row for its column's headers, which here is the header itself). Qt 6.4's adaptor has the table
-  interface but not the table cell interface (from 6.5): Orca reads a cell's place from its table there.
+  of the first row for its column's headers, which here is the header itself). Each cell's table cell interface
+  (`org.a11y.atspi.TableCell`) is the wrapper's too, on every Qt: its `Position`, `RowSpan`, `ColumnSpan` and `Table`
+  (one at a time or all), `GetRowHeaderCells`, `GetColumnHeaderCells` and `GetRowColumnSpan`, as at-spi2 has them.
+  Qt's adaptor has none before 6.5 (the JVM edition's 6.4 floor): there a cell's `GetInterfaces` is Qt 6.4's list (its
+  `accessibleInterfaces`, word for word) and the table cell interface after it, and its introspection gains the
+  interface's XML, so a reader (Orca, through libatspi) finds and reads it as on the newest Qt.
 - **The app's windows are the models.** Qt lists every top-level window of the app to AT-SPI, which under quick were
   two for each of the app's: the Quick window on the screen, empty for a reader (no item is accessible to Qt Quick's own
   accessibility), and the model, never on the screen, holding the tree. The app's interface is now the layer's
@@ -2864,6 +2868,12 @@ and which windows the app has.
   cells, numbering, positions, spans and headers.
   The guest's page is held as raster holds it (the embed, a filler, the document, down and up).
   Raster in `test`, quick in `quickTest`.
+  `QtFloorAccessSpec` (the JVM edition) runs the same demo on Qt 6.4 itself: in the floor's container (its image, the
+  libraries built there, the spec's JVM and class path mounted where they are, no network, as the person whose files
+  they are), on the spec's display and bus outside it, and reads the table there, each cell by its table cell
+  interface. Qt 6.4 is not given the bus by AT_SPI_BUS_ADDRESS, which turns its accessibility off for good (its
+  DBusConnection says it is on before its bridge listens): it finds it as on a desktop, through the session bus's
+  `org.a11y.Bus` (`AtSpiLauncher`, what at-spi-bus-launcher says).
 
 ## Accessibility beyond Qt (2026-12-02)
 
