@@ -90,7 +90,7 @@ class ComposerSeamSpec extends FxSpec {
     "show the app's held messages before its own, never sent or moved, the app's Edit and Cancel waiting on it" in
       restored {
         val c = make()
-        val where = Var("Queued: Claude Code takes it in at its next step")
+        val where = Var("Queued: the agent takes it in at its next step")
         var asked: List[String] = Nil
         var answer: Option[Boolean => Unit] = None
         // Voidcraft's CodingAgentQueue, app-side: Edit and Cancel go to the server, which may refuse
@@ -109,7 +109,7 @@ class ComposerSeamSpec extends FxSpec {
         fx(c.held @= List(HeldDraft("h1", Draft("Run the migration\nthen the seed", Nil), where, Some("Ann"))))
         val q = fx(line(c))
         val chip = fx(q.heldDrawn.head.asInstanceOf[QueueChip])
-        fx(words(chip)) shouldBe Vector("Ann: Run the migration", "Queued: Claude Code takes it in at its next step")
+        fx(words(chip)) shouldBe Vector("Ann: Run the migration", "Queued: the agent takes it in at its next step")
         fx(chip.size.height()) shouldBe (QueueChip.height + QueueChip.lineRoom)
         fx(chip.handle.visible()) shouldBe false
         fx(where @= "Cancelling…")
