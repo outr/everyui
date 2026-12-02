@@ -328,10 +328,12 @@ class ActivitySpec extends FxSpec {
         fx((started, stopped)) shouldBe (0, 0)
         Thread.sleep(300)
         fx(runs) shouldBe 0
-        fx(g.open("b"))
-        fx((started, stopped)) shouldBe (1, 0)
-        // overdue by now: run at once as it comes to the front
-        fx(runs) shouldBe 1
+        // overdue by now: run at once as it comes to the front, read in the turn that brought it there (a turn later is a
+        // period later where this thread was held up 50 ms in between, and the run after it had come too)
+        fx {
+          g.open("b")
+          (started, stopped, runs)
+        } shouldBe ((1, 0, 1))
         eventually(runs >= 3) shouldBe true
         fx(g.open("a"))
         fx((started, stopped)) shouldBe (1, 1)
@@ -344,8 +346,10 @@ class ActivitySpec extends FxSpec {
         fx(b.isActive()) shouldBe false
         Thread.sleep(200)
         fx(runs) shouldBe behind
-        fx(Platform.resumed())
-        fx(runs) shouldBe behind + 1
+        fx {
+          Platform.resumed()
+          runs
+        } shouldBe behind + 1
         fx(stop())
         val stoppedAt = fx(runs)
         Thread.sleep(300)
