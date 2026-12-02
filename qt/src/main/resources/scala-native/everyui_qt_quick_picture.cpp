@@ -19,7 +19,8 @@ void premultiplied(const QColor &c, float *out) {
 
 class PictureShader : public QSGMaterialShader {
 public:
-  PictureShader() {
+  explicit PictureShader(bool inverts) : inverts(inverts) {
+    if (inverts) setFlag(UpdatesGraphicsPipelineState);
     setShaderFileName(VertexStage, QStringLiteral(":/everyui/quick/picture.vert.qsb"));
     setShaderFileName(FragmentStage, QStringLiteral(":/everyui/quick/picture.frag.qsb"));
   }
@@ -43,23 +44,40 @@ public:
     std::memcpy(b + 128, rest, sizeof rest);
     return true;
   }
+  // an inversion: the colour under it turned to its opposite as far as the picture's alpha, as the raster engine's
+  // RasterOp_NotDestination does (premultiplied white at coverage c: c·(1 − under) + under·(1 − c)), its alpha kept
+  bool updateGraphicsPipelineState(RenderState &, GraphicsPipelineState *ps, QSGMaterial *, QSGMaterial *) override {
+    if (!inverts) return false;
+    ps->blendEnable = true;
+    ps->srcColor = GraphicsPipelineState::OneMinusDstColor;
+    ps->dstColor = GraphicsPipelineState::OneMinusSrcAlpha;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    ps->separateBlendFactors = true;
+    ps->srcAlpha = GraphicsPipelineState::Zero;
+    ps->dstAlpha = GraphicsPipelineState::One;
+#endif
+    return true;
+  }
   void updateSampledImage(RenderState &state, int binding, QSGTexture **texture, QSGMaterial *now, QSGMaterial *) override {
     auto *m = static_cast<EuiPictureNode::Material *>(now);
     if (binding != 1 || !m->texture) return;
     m->texture->commitTextureOperations(state.rhi(), state.resourceUpdateBatch());
     *texture = m->texture;
   }
+
+private:
+  const bool inverts;
 };
 
 }  // namespace
 
 QSGMaterialType *EuiPictureNode::Material::type() const {
-  static QSGMaterialType kind;
-  return &kind;
+  static QSGMaterialType kind, inversion;   // (a pipeline of its own: its blending)
+  return inverts ? &inversion : &kind;
 }
 
 QSGMaterialShader *EuiPictureNode::Material::createShader(QSGRendererInterface::RenderMode) const {
-  return new PictureShader;
+  return new PictureShader(inverts);
 }
 
 int EuiPictureNode::Material::compare(const QSGMaterial *other) const { return this == other ? 0 : this < other ? -1 : 1; }
@@ -109,6 +127,12 @@ void EuiPictureNode::setTreated(const QColor &tint, double darken, const QColor 
 
 void EuiPictureNode::setSnapped(bool snapped) {
   material.snapped = snapped;
+  markDirty(DirtyMaterial);
+}
+
+void EuiPictureNode::setInverts(bool inverts) {
+  if (material.inverts == inverts) return;
+  material.inverts = inverts;
   markDirty(DirtyMaterial);
 }
 

@@ -32,6 +32,23 @@ import everyui.render.Platform
   *   keyin:name:m  the key `name` pressed and released with modifiers `m` (1 Ctrl, 2 Meta, 4 Alt, 8 Shift) as the keyboard
   *                 sends it to what has the focus, heard by the layer first (an embed's web view's too)
   *   side:b:x:y    a mouse's back (`b` 0) or forward (1) button pressed and released at the root's point
+  *   A person's input handed to the window on the screen as the system hands it (raster's, or the quick renderer's,
+  *   which hands it on to raster's widgets), so it drives either renderer as a person would:
+  *   activate      the window brought to the front and given the system's focus (a display with no window manager
+  *                 focuses none by itself)
+  *   wclick:x:y:b:m  the pointer moved to the window's point, and button `b` (1 primary, 2 secondary, 3 middle, 4 back,
+  *                 5 forward; 1 if none) pressed and released there with modifiers `m`; wdclick:x:y a double click,
+  *                 wtclick:x:y a third after it
+  *   wdrag:x:y:x2:y2:m  the primary button pressed, moved held in steps, released (`m` 16: a finger's, as Qt makes it)
+  *   hover:x:y     the pointer moved to the window's point (come into the window first, where it was not); leave: gone
+  *   wkey:name:m   a key pressed and released (Tab, Enter, Escape, ArrowLeft, Home, ContextMenu, a character, F2...)
+  *   notchat:x:y:n:px:m  a mouse wheel's `n` notches (`px` the compositor's pixels for them, as Wayland gives; 0 as X11)
+  *   touch:x:y:x2:y2  a finger put down, moved in steps to `x2`, `y2` (a tap where none), lifted
+  *   ime:pre:commit  an input method's preedit and commit for the focus, then `ime <takes> <x> <y> <w> <h>` logged: the
+  *                 caret's box where its candidates go
+  *   drop:x:y:paths  files (their paths, `,` between them) dragged over the window's point and dropped there
+  *   cursor        the cursor the window shows logged (`cursor <shape>`); focus: `focus <node> <active>` logged; popup:
+  *                 `popup <open> <x> <y> <entries>`, a menu open over the window (a field's context menu)
   *   pick          the file chooser opened for a file (the desktop portal's where there is one), what it gives logged
   *   window        the window's native id and how many times its native surface has been let go, logged
   *   quit          the app ends
@@ -102,6 +119,20 @@ object QtWalk {
 
   // what the app has logged since the walk began, for `until`
   private val logged = scala.collection.mutable.ArrayBuffer.empty[String]
+
+  // whether the walk's pointer is in the window (`hover` brings it in, `leave` takes it out)
+  private var inside = false
+
+  // the pointer moved to the window's point, as a mouse comes to what it clicks (into the window first, where it was
+  // not)
+  private def moveTo(x: Double, y: Double): Unit = {
+    if (!inside) Abi.eui_test_window_pointer(5, x, y, 0, 0)
+    inside = true
+    Abi.eui_test_window_pointer(2, x, y, 0, 0)
+  }
+
+  // `f` now, or where it may open a context menu (whose own loop runs until the menu closes), once this step is done
+  private def menuSafe(menu: Boolean)(f: => Unit): Unit = if (menu) Platform.after(0.0, () => f) else f
 
   def start(steps: String): Unit = {
     Platform.heard = line => logged += line
@@ -183,6 +214,76 @@ object QtWalk {
         case "side" =>
           val n = what.split(':').map(_.toDouble)
           Abi.eui_test_side(n(0).toInt, n(1), n(2))
+        case "activate" => Abi.eui_window(0L, 0, 0, 2)
+        case "wclick" =>
+          val n = what.split(':').map(_.toDouble)
+          val (b, m) = (if (n.length > 2) n(2).toInt else 1, if (n.length > 3) n(3).toInt else 0)
+          // (the secondary button's press opens a context menu whose loop runs until it closes: handed on once this step
+          // is done, so the walk goes on in that loop, and can close it)
+          moveTo(n(0), n(1))
+          menuSafe(b == 2) {
+            Abi.eui_test_window_pointer(1, n(0), n(1), b, m)
+            Abi.eui_test_window_pointer(3, n(0), n(1), b, m)
+          }
+        case "wdclick" | "wtclick" =>
+          val n = what.split(':').map(_.toDouble)
+          moveTo(n(0), n(1))
+          Abi.eui_test_window_pointer(1, n(0), n(1), 1, 0)
+          Abi.eui_test_window_pointer(3, n(0), n(1), 1, 0)
+          Abi.eui_test_window_pointer(4, n(0), n(1), 1, 0)
+          Abi.eui_test_window_pointer(3, n(0), n(1), 1, 0)
+          if (verb == "wtclick") {
+            Abi.eui_test_window_pointer(1, n(0), n(1), 1, 0)
+            Abi.eui_test_window_pointer(3, n(0), n(1), 1, 0)
+          }
+        case "wdrag" =>
+          val n = what.split(':').map(_.toDouble)
+          val m = if (n.length > 4) n(4).toInt else 0
+          if ((m & 16) == 0) moveTo(n(0), n(1))
+          Abi.eui_test_window_pointer(1, n(0), n(1), 1, m)
+          (1 to 8).foreach(i => Abi.eui_test_window_pointer(2, n(0) + (n(2) - n(0)) * i / 8.0, n(1) + (n(3) - n(1)) * i / 8.0, 0, m))
+          Abi.eui_test_window_pointer(3, n(2), n(3), 1, m)
+        case "hover" =>
+          val n = what.split(':').map(_.toDouble)
+          moveTo(n(0), n(1))
+        case "leave" =>
+          inside = false
+          Abi.eui_test_window_pointer(6, 0.0, 0.0, 0, 0)
+        case "wkey" =>
+          val parts = what.split(':')
+          menuSafe(parts(0) == "ContextMenu") {
+            Abi.eui_test_window_key(parts(0), parts.lift(1).flatMap(_.toIntOption).getOrElse(0), 2)
+          }
+        case "notchat" =>
+          val n = what.split(':').map(_.toDouble)
+          Abi.eui_test_window_notch(n(0), n(1), n(2), n.lift(3).getOrElse(0.0), n.lift(4).map(_.toInt).getOrElse(0))
+        case "touch" =>
+          val n = what.split(':').map(_.toDouble)
+          val (x2, y2) = if (n.length >= 4) (n(2), n(3)) else (n(0), n(1))
+          Abi.eui_test_window_touch(1, n(0), n(1))
+          if (n.length >= 4) (1 to 8).foreach(i => Abi.eui_test_window_touch(2, n(0) + (x2 - n(0)) * i / 8.0, n(1) + (y2 - n(1)) * i / 8.0))
+          Abi.eui_test_window_touch(3, x2, y2)
+        case "ime" =>
+          val colon = what.indexOf(':')
+          val (pre, commit) = if (colon < 0) (what, "") else (what.substring(0, colon), what.substring(colon + 1))
+          val out = new Array[Double](5)
+          Abi.eui_test_window_ime(if (pre.isEmpty) null else pre, commit, out)
+          Platform.log("[walk] ime " + out.map(d => math.round(d).toString).mkString(" "))
+        case "drop" =>
+          val parts = what.split(':')
+          val (x, y, paths) = (parts(0).toDouble, parts(1).toDouble, parts.drop(2).mkString(":").replace(",", "\n"))
+          Abi.eui_test_window_drop(1, x, y, paths)
+          Abi.eui_test_window_drop(2, x, y, paths)
+          Abi.eui_test_window_drop(4, x, y, paths)
+        case "cursor" => Platform.log("[walk] cursor " + Abi.eui_test_window_cursor().toString)
+        case "popup" =>
+          val out = new Array[Double](3)
+          val open = Abi.eui_test_window_popup(out)
+          Platform.log("[walk] popup " + open.toString + " " + out.map(d => math.round(d).toString).mkString(" "))
+        case "focus" =>
+          val active = new Array[Int](1)
+          val id = Abi.eui_test_window_focus(active)
+          Platform.log("[walk] focus " + id.toString + " " + active(0).toString)
         case "pick" =>
           everyui.render.FileAccess.pick(Nil, multiple = false, files =>
             Platform.log("[walk] picked " + files.map(_.name).mkString(",")))

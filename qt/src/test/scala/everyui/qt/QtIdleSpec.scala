@@ -84,7 +84,8 @@ class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
         spinner.setY(40)   // scrolled back into view
         val (back, _) = quiet(1000.0)
         back should include("motions 1 running")
-        rate(back, "effects") should be > 0.0   // turned, it is drawn through its effect each step
+        // turned, it is drawn through its effect each step (raster's EuiEffect; the quick renderer turns its item)
+        if (!QtOnDisplay.quickRun) rate(back, "effects") should be > 0.0
 
         view.setVisible(false)
         quiet(500.0)._1 should include("motions 0 running, 1 paused")

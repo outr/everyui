@@ -57,6 +57,11 @@
 #include <QWindow>
 #include <QPlatformSurfaceEvent>
 #include <QQuickWindow>
+#include <QInputMethod>
+#include <QInputMethodEvent>
+#include <QPointingDevice>
+#include <QTextCharFormat>
+#include <QTouchEvent>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -2436,6 +2441,8 @@ public:
     double rest = 0;
   } finger;
   bool replaying = false;   // a tap's press handed to its editor (`fingerOn`)
+  // an editor that keeps the focus under its own context menu, or as the quick renderer's window takes it back
+  QPointer<QWidget> underMenu;
 
   // a person's event that came to the node of an embed whose guest is an item of the quick renderer's (its widget is
   // what lies on top there, or has the focus), handed to the guest through the window's items, at the window's point
@@ -2637,12 +2644,35 @@ public:
         return false;
       }
       case QEvent::FocusIn:
-      case QEvent::FocusOut:
+      case QEvent::FocusOut: {
         // a field taking the focus takes the selection, as a browser's does (but not from a drag still selecting)
         if (e->type() == QEvent::FocusIn && inEditor(w) && words.anchor.node && !words.dragging) letWordsGo();
-        if (uint64_t id = idOf(w); id && inEditor(w))
-          emitEvent(id, e->type() == QEvent::FocusIn ? EUI_FOCUS_IN : EUI_FOCUS_OUT, 0, 0);
+        uint64_t id = idOf(w);
+        if (!id || !inEditor(w)) return false;
+        // An editor's own context menu (a QMenu over it) has the keyboard only while it is open: the editor keeps the
+        // focus, as a browser's field does under its menu, so the program hears neither its going nor its coming back
+        // (it took the going for the end of the typing and gave the focus to the window, which the field then never
+        // had back, so what was typed after a Paste from the menu went nowhere)
+        // So, under the quick renderer, does the going Qt makes as the system's focus comes back to the window from a
+        // popup: it makes the active widget window that of the focus window, which is the QQuickWindow's (none), and
+        // the tree is made it again at once (QuickInput::activate)
+        const Qt::FocusReason why = static_cast<QFocusEvent *>(e)->reason();
+        const bool menu = why == Qt::PopupFocusReason && qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        const bool requick = why == Qt::ActiveWindowFocusReason && winAt(w) && winAt(w)->surface &&
+                             QGuiApplication::focusWindow() == winAt(w)->surface->native();
+        if (e->type() == QEvent::FocusOut && (menu || requick)) {
+          underMenu = w;
+          return false;
+        }
+        if (underMenu) {
+          QPointer<QWidget> was = underMenu;
+          underMenu = nullptr;
+          if (was == w && e->type() == QEvent::FocusIn) return false;
+          if (was && was != w) emitEvent(idOf(was), EUI_FOCUS_OUT, 0, 0);   // (the focus went on elsewhere meanwhile)
+        }
+        emitEvent(id, e->type() == QEvent::FocusIn ? EUI_FOCUS_IN : EUI_FOCUS_OUT, 0, 0);
         return false;
+      }
       default:
         return false;
     }
@@ -4767,17 +4797,76 @@ uint64_t eui_test_window(int32_t *lost) {
   return testTop() && testTop()->windowHandle() && testTop()->isVisible() ? uint64_t(testTop()->winId()) : 0;
 }
 
+// The window a person's input reaches: the one on the screen, raster's or the quick renderer's (whose own hands it to
+// raster's widgets, as the system hands it raster's). The hooks below hand it events there, as the system does, so
+// they drive either renderer the way a person's input would (eui_test_window_* in everyui.h).
+// (the window the hooks address, eui_test_target: the quick renderer's through its surface)
+static QWindow *shownWindow() {
+  QWidget *top = testTop();
+  if (!top) return nullptr;
+  if (Win *t = winOf(testTarget); t && t->surface) return t->surface->native();
+  top->winId();
+  return top->windowHandle();
+}
+
+static Qt::KeyboardModifiers heldOf(int32_t modifiers) {
+  Qt::KeyboardModifiers held;
+  if (modifiers & 1) held |= Qt::ControlModifier;
+  if (modifiers & 2) held |= Qt::MetaModifier;
+  if (modifiers & 4) held |= Qt::AltModifier;
+  if (modifiers & 8) held |= Qt::ShiftModifier;
+  return held;
+}
+
+// a touch screen's finger, as the system names the device a touch (and the mouse Qt makes of it) comes from
+static const QPointingDevice *touchScreen() {
+  static QPointingDevice *finger = new QPointingDevice("everyui-test-touchscreen", 7, QInputDevice::DeviceType::TouchScreen,
+    QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position | QInputDevice::Capability::Area, 10, 0);
+  return finger;
+}
+
+static ulong windowStamp() {
+  static ulong stamp = 1ul << 40;   // apart from the other hooks'
+  return ++stamp;
+}
+
 // a press (1) or a release (3) of the primary button at the window's point `x`, `y`, handed to the window itself, as
 // the system hands it a mouse's: Qt finds the widget under the point and the layer hears it on its way, so what lies on
 // top there, an overlay or an embed's web view, takes it as it would take a real one (in this window only)
 int32_t eui_test_window_mouse(int32_t kind, double x, double y) {
-  if (!testTop() || !testTop()->windowHandle()) return 0;
-  QWindow *w = testTop()->windowHandle();
-  const QPointF at(x, y);
-  QMouseEvent e(kind == 1 ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease, at, at, w->mapToGlobal(at),
-                Qt::LeftButton, kind == 1 ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
-  static ulong stamp = 1ul << 40;   // apart from the other hooks'
-  e.setTimestamp(++stamp);
+  return eui_test_window_pointer(kind == 1 ? 1 : 3, x, y, 1, 0);
+}
+
+// the pointer at the window's point `x`, `y`: pressed (1), moved (2), released (3), pressed as a double click's second
+// (4: as Qt gives it, its MouseButtonDblClick), come into the window (5) or gone from it (6); `button` 1 primary, 2
+// secondary, 3 middle, 4 back, 5 forward (none for a move); `modifiers` as eui_test_chord's, and 16 for a finger's, the
+// mouse Qt makes of a touch no widget took. The buttons held are kept from one call to the next, as a mouse holds them.
+// Whether the window took it.
+int32_t eui_test_window_pointer(int32_t kind, double x, double y, int32_t button, int32_t modifiers) {
+  QWindow *w = shownWindow();
+  if (!w) return 0;
+  static Qt::MouseButtons held;
+  const QPointF at(x, y), global = w->mapToGlobal(at);
+  if (kind == 5) {
+    QEnterEvent e(at, at, global);
+    e.setTimestamp(windowStamp());
+    QCoreApplication::sendEvent(w, &e);
+    return 1;
+  }
+  if (kind == 6) {
+    QEvent e(QEvent::Leave);
+    QCoreApplication::sendEvent(w, &e);
+    return 1;
+  }
+  const Qt::MouseButton b = button == 1 ? Qt::LeftButton : button == 2 ? Qt::RightButton : button == 3 ? Qt::MiddleButton
+                            : button == 4 ? Qt::BackButton : button == 5 ? Qt::ForwardButton : Qt::NoButton;
+  QEvent::Type type = kind == 1 ? QEvent::MouseButtonPress : kind == 4 ? QEvent::MouseButtonDblClick
+                      : kind == 2 ? QEvent::MouseMove : QEvent::MouseButtonRelease;
+  if (kind == 1 || kind == 4) held |= b;
+  else if (kind == 3) held &= ~Qt::MouseButtons(b);
+  QMouseEvent e(type, at, at, global, kind == 2 ? Qt::NoButton : b, held, heldOf(modifiers),
+                modifiers & 16 ? touchScreen() : QPointingDevice::primaryPointingDevice());
+  e.setTimestamp(windowStamp());
   QCoreApplication::sendEvent(w, &e);
   return e.isAccepted() ? 1 : 0;
 }
@@ -4785,13 +4874,26 @@ int32_t eui_test_window_mouse(int32_t kind, double x, double y) {
 // a wheel's turn of `dy` pixels (a touchpad's, down for more than 0) at the window's point `x`, `y`, handed to the window
 // as eui_test_window_mouse hands a press
 int32_t eui_test_window_wheel(double x, double y, double dy) {
-  if (!testTop() || !testTop()->windowHandle()) return 0;
-  QWindow *w = testTop()->windowHandle();
+  QWindow *w = shownWindow();
+  if (!w) return 0;
   const QPointF at(x, y);
   QWheelEvent e(at, w->mapToGlobal(at), QPoint(0, int(-dy)), QPoint(0, int(-dy * 3)), Qt::NoButton, Qt::NoModifier,
                 Qt::NoScrollPhase, false, Qt::MouseEventSynthesizedBySystem);
-  static ulong stamp = 1ul << 41;
-  e.setTimestamp(++stamp);
+  e.setTimestamp(windowStamp());
+  QCoreApplication::sendEvent(w, &e);
+  return e.isAccepted() ? 1 : 0;
+}
+
+// a mouse wheel's turn of `notches` (down for more than 0) at the window's point `x`, `y`, with `modifiers` held, handed
+// to the window as eui_test_notch hands one to the layer: its angle alone (X11), or with the compositor's `pixels` for it
+// (Wayland), with no phase, from the mouse itself
+int32_t eui_test_window_notch(double x, double y, double notches, double pixels, int32_t modifiers) {
+  QWindow *w = shownWindow();
+  if (!w) return 0;
+  const QPointF at(x, y);
+  QWheelEvent e(at, w->mapToGlobal(at), QPoint(0, int(std::lround(-pixels))), QPoint(0, int(std::lround(-notches * 120))),
+                Qt::NoButton, heldOf(modifiers), Qt::NoScrollPhase, false, Qt::MouseEventNotSynthesized);
+  e.setTimestamp(windowStamp());
   QCoreApplication::sendEvent(w, &e);
   return e.isAccepted() ? 1 : 0;
 }
@@ -4799,18 +4901,194 @@ int32_t eui_test_window_wheel(double x, double y, double dy) {
 // words typed, a key pressed and released for each character, handed to the window, which gives them to what has the
 // focus as it gives a keyboard's (an embed's web view among them)
 int32_t eui_test_window_type(const char *text) {
-  if (!testTop() || !testTop()->windowHandle()) return 0;
-  QWindow *w = testTop()->windowHandle();
+  QWindow *w = shownWindow();
+  if (!w) return 0;
   for (QChar ch : str(text)) {
     // its key as a keyboard names it, where it has one (a letter, a digit, a space: what a web page reads as `code`)
     const QChar u = ch.toUpper();
     const int key = (u >= u'A' && u <= u'Z') || (u >= u'0' && u <= u'9') || u == u' ' ? int(u.unicode()) : 0;
     QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier, QString(ch));
     QKeyEvent up(QEvent::KeyRelease, key, Qt::NoModifier, QString(ch));
+    down.setTimestamp(windowStamp());
+    up.setTimestamp(windowStamp());
     QCoreApplication::sendEvent(w, &down);
     QCoreApplication::sendEvent(w, &up);
   }
   return 1;
+}
+
+// the key `name` (the web's name: Tab, Enter, Escape, Backspace, Delete, the arrows, Home, End, PageUp, PageDown,
+// ContextMenu, BrowserBack, BrowserForward, F1 to F24, a character) with `modifiers` held (as eui_test_chord's) pressed
+// (`kind` 1), released (0) or both (2), handed to the window as the system hands a keyboard's: the focus object asked
+// first whether it overrides a shortcut (as Qt's shortcut map asks it), then the key to the window, which gives it to
+// what has the focus. Whether the key was one this knows.
+int32_t eui_test_window_key(const char *name, int32_t modifiers, int32_t kind) {
+  QWindow *w = shownWindow();
+  if (!w) return 0;
+  const QString n = str(name);
+  static const QHash<QString, int> named = {
+    {"Enter", Qt::Key_Return}, {"Tab", Qt::Key_Tab}, {"Escape", Qt::Key_Escape}, {"Backspace", Qt::Key_Backspace},
+    {"Delete", Qt::Key_Delete}, {"Insert", Qt::Key_Insert}, {"ArrowUp", Qt::Key_Up}, {"ArrowDown", Qt::Key_Down},
+    {"ArrowLeft", Qt::Key_Left}, {"ArrowRight", Qt::Key_Right}, {"Home", Qt::Key_Home}, {"End", Qt::Key_End},
+    {"PageUp", Qt::Key_PageUp}, {"PageDown", Qt::Key_PageDown}, {"ContextMenu", Qt::Key_Menu},
+    {"BrowserBack", Qt::Key_Back}, {"BrowserForward", Qt::Key_Forward}, {" ", Qt::Key_Space}};
+  const Qt::KeyboardModifiers held = heldOf(modifiers);
+  int key = named.value(n, 0);
+  if (!key && n.size() > 1 && n[0] == u'F' && n.mid(1).toInt() >= 1 && n.mid(1).toInt() <= 24) key = Qt::Key_F1 + n.mid(1).toInt() - 1;
+  if (!key && n.size() == 1) key = int(n[0].toUpper().unicode());
+  if (!key) return 0;
+  if (key == Qt::Key_Tab && (held & Qt::ShiftModifier)) key = Qt::Key_Backtab;   // as Qt names Shift+Tab
+  QString text;
+  if (!(held & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+    if (n.size() == 1) text = (held & Qt::ShiftModifier) ? n.toUpper() : n;
+    else if (key == Qt::Key_Return) text = "\r";
+    else if (key == Qt::Key_Tab) text = "\t";
+    else if (key == Qt::Key_Backspace) text = "\b";
+    else if (key == Qt::Key_Escape) text = QString(QChar(27));
+  }
+  if (kind == 1 || kind == 2) {
+    QKeyEvent over(QEvent::ShortcutOverride, key, held, text);
+    over.setTimestamp(windowStamp());
+    QObject *focus = w->focusObject();
+    QCoreApplication::sendEvent(focus ? focus : w, &over);
+    QKeyEvent down(QEvent::KeyPress, key, held, text);
+    down.setTimestamp(windowStamp());
+    QCoreApplication::sendEvent(w, &down);
+  }
+  if (kind == 0 || kind == 2) {
+    QKeyEvent up(QEvent::KeyRelease, key, held, text);
+    up.setTimestamp(windowStamp());
+    QCoreApplication::sendEvent(w, &up);
+  }
+  return 1;
+}
+
+// an input method's words for what has the window's focus, as the platform's input method gives them (IBus, fcitx5):
+// `preedit` shown under composition (its caret at its end) where not null, then `commit` committed where not empty.
+// Then `out`: whether the focus object takes an input method, and where the input method puts its candidates, the
+// caret's box in the window (x, y, width, height: the focus object's own, through the input method's transform where
+// the window has the system's focus, as the platform reads it). Whether the window had a focus object to give them to.
+int32_t eui_test_window_ime(const char *preedit, const char *commit, double *out) {
+  QWindow *w = shownWindow();
+  if (!w) return 0;
+  QObject *focus = w->focusObject();
+  for (int i = 0; i < 5; i++) out[i] = 0;
+  if (!focus) return 0;
+  if (preedit) {
+    const QString p = str(preedit);
+    QTextCharFormat under;
+    under.setFontUnderline(true);
+    QList<QInputMethodEvent::Attribute> marks{{QInputMethodEvent::TextFormat, 0, int(p.size()), under},
+                                               {QInputMethodEvent::Cursor, int(p.size()), 1, QVariant()}};
+    QInputMethodEvent e(p, marks);
+    QCoreApplication::sendEvent(focus, &e);
+  }
+  if (commit && *commit) {
+    QInputMethodEvent e;
+    e.setCommitString(str(commit));
+    QCoreApplication::sendEvent(focus, &e);
+  }
+  QInputMethodQueryEvent q(Qt::ImEnabled | Qt::ImCursorRectangle);
+  QCoreApplication::sendEvent(focus, &q);
+  out[0] = q.value(Qt::ImEnabled).toBool() ? 1 : 0;
+  QRectF r = q.value(Qt::ImCursorRectangle).toRectF();
+  if (QGuiApplication::focusWindow() == w) r = QGuiApplication::inputMethod()->cursorRectangle();
+  else if (auto *fw = qobject_cast<QWidget *>(focus)) r.translate(fw->mapTo(fw->window(), QPoint(0, 0)));
+  out[1] = r.x();
+  out[2] = r.y();
+  out[3] = r.width();
+  out[4] = r.height();
+  return 1;
+}
+
+// a finger on the window's point `x`, `y`: put down (1), moved (2), lifted (3), handed to the window as the system hands
+// a touch screen's; where nothing took the touch, the mouse Qt makes of it (its press, move or release of the primary
+// button, from the touch screen) handed after it, as Qt does for any window. Whether the touch itself was taken.
+int32_t eui_test_window_touch(int32_t kind, double x, double y) {
+  QWindow *w = shownWindow();
+  if (!w) return 0;
+  const QPointF at(x, y), global = w->mapToGlobal(at);
+  const QEventPoint::State state = kind == 1 ? QEventPoint::State::Pressed : kind == 3 ? QEventPoint::State::Released
+                                   : QEventPoint::State::Updated;
+  QEventPoint point(1, state, at, global);
+  QTouchEvent t(kind == 1 ? QEvent::TouchBegin : kind == 3 ? QEvent::TouchEnd : QEvent::TouchUpdate, touchScreen(),
+                Qt::NoModifier, {point});
+  t.setTimestamp(windowStamp());
+  t.setAccepted(false);
+  QCoreApplication::sendEvent(w, &t);
+  if (t.isAccepted()) return 1;
+  QMouseEvent m(kind == 1 ? QEvent::MouseButtonPress : kind == 3 ? QEvent::MouseButtonRelease : QEvent::MouseMove, at, at,
+                global, kind == 2 ? Qt::NoButton : Qt::LeftButton, kind == 3 ? Qt::NoButton : Qt::LeftButton,
+                Qt::NoModifier, touchScreen());
+  m.setTimestamp(windowStamp());
+  QCoreApplication::sendEvent(w, &m);
+  return 0;
+}
+
+// files dragged from a file manager over the window's point `x`, `y`: come over the window (1), moved (2), gone (3),
+// dropped (4), `paths` a line each, handed to the window as the system hands a drag (in this window only); whether
+// what is under the point takes them
+int32_t eui_test_window_drop(int32_t kind, double x, double y, const char *paths) {
+  QWindow *w = shownWindow();
+  if (!w) return 0;
+  static QMimeData *files = nullptr;
+  if (kind == 1) {
+    delete files;
+    files = new QMimeData;
+    QList<QUrl> urls;
+    for (const QString &p : str(paths).split('\n', Qt::SkipEmptyParts)) urls << QUrl::fromLocalFile(p);
+    files->setUrls(urls);
+  }
+  if (!files) return 0;
+  const QPoint at = QPointF(x, y).toPoint();
+  if (kind == 3) {
+    QDragLeaveEvent e;
+    QCoreApplication::sendEvent(w, &e);
+    return 1;
+  }
+  if (kind == 4) {
+    QDropEvent e(QPointF(at), Qt::CopyAction, files, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(w, &e);
+    return e.isAccepted() ? 1 : 0;
+  }
+  QDragMoveEvent e(at, Qt::CopyAction, files, Qt::LeftButton, Qt::NoModifier, kind == 1 ? QEvent::DragEnter : QEvent::DragMove);
+  QCoreApplication::sendEvent(w, &e);
+  return e.isAccepted() ? 1 : 0;
+}
+
+// the cursor the window on the screen shows now (a Qt::CursorShape: 0 the arrow, 4 the I-beam, 13 the pointing hand)
+int32_t eui_test_window_cursor() {
+  QWindow *w = shownWindow();
+  return w ? int32_t(w->cursor().shape()) : -1;
+}
+
+// a menu or another popup open over the window (a field's context menu): 1 where one is, and in `out` its corner in the
+// window's coordinates (from the window's on the screen) and how many entries it has (a menu's actions, its separators
+// not counted)
+int32_t eui_test_window_popup(double *out) {
+  QWindow *w = shownWindow();
+  QWidget *p = QApplication::activePopupWidget();
+  out[0] = out[1] = out[2] = 0;
+  if (!w || !p) return 0;
+  const QPoint corner = p->mapToGlobal(QPoint(0, 0)) - w->mapToGlobal(QPoint(0, 0));
+  out[0] = corner.x();
+  out[1] = corner.y();
+  int entries = 0;
+  for (QAction *a : p->actions())
+    if (!a->isSeparator() && a->isVisible()) entries++;
+  out[2] = entries;
+  return 1;
+}
+
+// the node with the keyboard's focus as the window gives keys (its focus object's), 0 where none has; `active` 1 where
+// the window has the system's focus and its widgets are the application's active ones (their carets blink)
+uint64_t eui_test_window_focus(int32_t *active) {
+  QWindow *w = shownWindow();
+  *active = w && QGuiApplication::focusWindow() == w && QApplication::activeWindow() == testTop() ? 1 : 0;
+  if (!w) return 0;
+  for (QObject *o = w->focusObject(); o; o = o->parent())
+    if (uint64_t id = idOf(o)) return id;
+  return 0;
 }
 
 }  // extern "C"

@@ -2590,8 +2590,8 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
     in the scene graph blurred, where EveryUI lays words out eight or sixteen times larger and draws them at a fraction
     of a pixel (`fineOf`). A glyph-atlas node (QRawFont's glyphs at the screen's size, shared across nodes) can replace
     the picture behind the same item where its memory matters (a long transcript: a texture per paragraph).
-  - a field, a box of lines: their widgets' own paint, until D makes them items; a player's frame, an embed's guest and
-    a popup as "Embeds on Quick" has them (E).
+  - a field, a box of lines: their editors' own paint, kept as they repaint themselves ("Input and editing on Quick",
+    below); a player's frame, an embed's guest and a popup as "Embeds on Quick" has them (E).
 - **Groups, clips and effects.** What raster draws through an EuiEffect, quick draws through the item's layer
   (QQuickItemLayer, reached by its properties) and an effect item of the layer's own (a C++ `QQmlComponent` that makes an
   `EuiEffectItem`; no QML engine is made): a box seen through that holds more than one thing (raster's group opacity),
@@ -2605,10 +2605,9 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
   for OpenGL and GLES, SPIR-V, HLSL and MSL, then into Qt resources by `rcc`, as the link compiles: EveryUIQtPlugin's
   `everyuiQtShaders` on Scala Native, QtNatives for the JVM edition (in the floor's container, with its Qt 6.4 qsb). A
   pack baked by a Qt is read by that Qt and later ones. The layer reads them at `:/everyui/quick/`.
-- **Raster's widgets, undisplayed, until D, E and F.** For now quick keeps raster's widget tree beside its items, its
-  top level never shown: it is what input is aimed at (the test hooks, and the window's events handed to it), what
-  editors type into, what QAccessible reads, what `eui_snapshot` draws, and the fallback. D, E and F move each to the
-  items; then quick makes no widget for a node and the tree is raster's alone.
+- **Raster's widgets, undisplayed.** Quick keeps raster's widget tree beside its items, its top level never shown: it is
+  what a person's input reaches (D: the window hands it every event, "Input and editing on Quick"), the editing engine
+  of fields and boxes of lines, what QAccessible reads until F, what `eui_snapshot` draws, and the fallback.
 - **The window model, both renderers'.** A window is a `Surface` (everyui_qt_view.h): its top level (raster's
   EuiWindow, a QWidget; quick's EuiQuickWindow, a QQuickWindow), its root node, its frame clock (a frame asked, the
   first paint, the frame open), its size, place, title and icon, its screen's pixels, and a picture of it. The ABI's
@@ -2620,10 +2619,7 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
   window by its root node (0 is the first, so every call today keeps its meaning). The globals that are a window's now
   (`root`, `window`, `painted`, `frameAsked`, `pendingFrame`, `startHidden`, `leaving`) become the surface's. Raster and
   quick share all of it; only a surface's top level and its view differ.
-- **Where D, E and F go.** Input arrives at the QQuickWindow and is aimed by the item under the pointer (items stand
-  where raster's widgets stand and turn as they turn, so `QQuickItem::childAt` through each transform finds what
-  `drawnAt` finds), then bubbles up the node chain as `Input` does now. Focus is the window's active focus item. A
-  WebEngineView is an item in the tree, drawn in the scene graph with the rest, so EveryUI's overlays over an embed are
+- **Where E and F go.** (D chose otherwise than first planned for input: below.) A WebEngineView is an item in the tree, drawn in the scene graph with the rest, so EveryUI's overlays over an embed are
   items above it, with no native window between. Accessibility is an interface per item, over `Node` as EuiAccessible
   is, the window's root item its first child.
 - **Checks.** `QtOnDisplay` takes the renderer, so every spec run as a program can run on both. The display specs run
@@ -2676,6 +2672,76 @@ renderers"; raster keeps everything below as it was).
   scales they choose), and QtAirspaceSpec's `--behind=1` holds a picture under a clear guest to the same picture drawn
   beside the panel. QtPopupSpec draws a popup by the renderer the app draws with on both renderers, and `EUI_INFO` read
   of a window's root or a popup's node names it.
+
+## Input and editing on Quick (2026-12-01, stream D)
+
+Everything a person does with the pointer, the wheel, a finger, the keys and an input method works under the quick
+renderer exactly as under raster, on both editions, because it is handled by the same code: **raster's widget tree,
+kept undisplayed beside the items, stays the model of input and the editing engine**, and the quick window hands it
+what the system hands the window.
+
+- **Why not items.** Qt Quick's own editors (QQuickTextInput, QQuickTextEdit) are private classes, reached only through
+  a QML engine, and draw words with Qt Quick's text, not raster's paint, so a field would not be crisp as raster draws
+  it; and every behaviour EveryUI built on QLineEdit and QPlainTextEdit (the paste offer, `fingerOn`, the scroll chain,
+  the thin bar and its count of lines, undo, the context menu, password and read-only fields, `code`) would be written
+  again. Aiming input by items (`QQuickItem::childAt`) would rewrite `Input` (enter and leave, the grab, double clicks,
+  the context menu, the cursor) that QWidgetWindow already does. So the items draw and the widgets handle.
+- **The window hands on its input** (EuiQuickWindow::event): the pointer's presses, moves and releases, the wheel,
+  keys, touches, a tablet, enter and leave, native gestures, the context menu and drags of files go to the model's own
+  QWidgetWindow (made, never shown: WA_DontShowOnScreen) through `QCoreApplication::notify`, so a real event stays
+  spontaneous, as QTest hands one on (a wheel's turn goes up what it is over; a key is no replayed one). That window
+  finds the widget under the pointer or with the focus, grabs the pointer for a press, makes enter and leave, double
+  clicks and the context menu, and the layer's `Input` hears it all on the way, as under raster. One thing Qt does
+  otherwise for a window never on the screen: it takes it for a widget in a QGraphicsView, whose proxy tracks the
+  buttons, and never lets go of the press's widget (`qt_button_down`), which then had every move after a click; the
+  layer lets it go as the last button is released (QtWidgets' exported `qt_button_down`, as QQuickWidget reaches it).
+  Enter and leave between widgets after a drag then come with the next move rather than at the release.
+- **The window is the tree's.** `QuickInput` makes the model QApplication's active window whenever the quick window has
+  the system's focus (Qt makes the active widget window that of the focus window, which is none for a QQuickWindow;
+  `QApplication::setActiveWindow`, deprecated since 6.5 but the only call that activates a window the system cannot):
+  so its focus widget has the focus, hears FocusIn and FocusOut, its caret blinks and its selection is lit as active.
+  The quick window's focus object is the model's (`focusObject()`), and its changes are the quick window's
+  (`focusObjectChanged`), so the platform's input method (IBus, fcitx5) talks to the editor itself: preedit, commit,
+  and its candidates at the editor's cursor rectangle through the input method's transform, which the widget sets
+  relative to its top level, the same coordinates as the quick window's. Where the model's focus is an embed's guest's
+  node (`euiGuest`), the focus object is the item Qt Quick gives the guest's keys (its active focus item), so a
+  composition reaches the page; what Qt Quick tells of its own focus object is put right once heard, where it is not
+  the window's. Each window (and a tray's popover) has its own `QuickInput` and `QuickEditors`, as its own view. The cursor a widget asks for (set on the model's window as raster's is) is the quick
+  window's (its CursorChange). The model is kept at the quick window's place, so a point of the screen is the same for
+  both (a context menu opens where it was asked).
+- **Editors keep the focus under their own menu.** An editor's context menu (a QMenu) took the keyboard with a
+  FocusOut the program read as the end of the typing, and it gave the focus to the window, which the field never had
+  back: under raster too, what was typed after the menu's Paste went nowhere. `Input` no longer tells that going and
+  coming back; nor, under quick, the going Qt makes as the system's focus comes back from a popup to the quick window,
+  which `QuickInput` undoes at once.
+- **Editors drawn as they repaint themselves** (`QuickEditors`). An editor's item is a picture of its widget's own paint
+  (both grounds, as words are), made again when its editing engine asks to be drawn: QLineEdit's line control
+  (`updateNeeded`) and QPlainTextEdit's text control (`updateRequest`), QObject children reached by their signals'
+  names into a timer's start (Qt's own classes, no header): the caret's blink, words typed, a selection, a preedit, a
+  scroll of its line; its bars' values (the wheel, a finger, the thin bar dragged); and its focus, the pointer over it,
+  a child shown or hidden (the thin bar), its size and its state. Painted on a picture with an alpha channel, as raster's
+  window paints them, so from Qt 6.12 the caret is drawn in its pen's colour as raster draws it (QTextLayout::drawCursor);
+  on a Qt that draws it as RasterOp_NotDestination, what of the paint inverts is drawn apart as an inversion of what is
+  under it in the scene graph (`EuiPictureNode::setInverts`: OneMinusDstColor, OneMinusSrcAlpha), its alpha kept.
+- **Hooks drive the window as a person would.** `eui_test_window_*` hand events to the window on the screen (raster's,
+  or the quick renderer's surface of it; the target window, `eui_test_target`): the pointer with any
+  button and modifiers, moves, double clicks, enter and leave, a mouse's notches, keys with the focus asked of a
+  shortcut first, an input method's preedit and commit (and where its candidates go), a finger (with the mouse Qt makes
+  of an untaken touch), files dragged and dropped, and they read the cursor shown, the keyboard's focus and an open popup. QtWalk has a verb for
+  each (`wclick`, `wdclick`, `wtclick`, `wdrag`, `hover`, `leave`, `wkey`, `notchat`, `touch`, `ime`, `cursor`,
+  `focus`, `popup`, `drop`, `activate`). The layer's other hooks (`eui_test_mouse`, `_wheel`, `_keyin`...) give an event to
+  the layer's hearing directly, as before: they drive the same code under either renderer, since an in-process spec's
+  thread is not the one Qt runs the application's filters on.
+- **Checks.** `QtWindowInputSpec` runs the example's `--demo=input` (InputDemo) as a program on a display of its own,
+  drawn by raster and by quick at 1 and 1.75, its walk all window hooks: the pointer's events, cursor and a file drop on a card,
+  Back and Forward by side buttons and Alt+Left/Right (a field keeping them), typing, undo, redo, selection by double,
+  triple click and drag, copy, cut, paste through the program's offer by keys and by the context menu (opened where
+  clicked), an input method, a password and a read-only field, Tab, code, notches over a box of lines and a page, a
+  finger's drag and tap, the thin bar, the caret's blink; then quick's pictures of a field (its words, selection and
+  caret) and of a box of lines with its thin bar against raster's at the same moment of the blink. `qt/quickTest` and
+  `qtJvm/quickTest` add the input specs (QtHistorySpec, QtTextScrollSpec, QtPasteNameSpec, QtWordsSpec, QtIdleSpec;
+  QtWheelSpec, QtSelectionSpec, QtAreaBarSpec, QtBlockActionsSpec already ran there). Under quick a node scrolled out of
+  every box it is in is no longer taken as seen, so its motion rests as raster's does.
 
 ## Several windows in one runtime (2026-12-01)
 

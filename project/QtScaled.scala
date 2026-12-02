@@ -19,8 +19,14 @@ object QtScaled {
   // (not yet QtRingSpec: a turned half ring's wedge at 11 and 16 px lit 0.05 is about a pixel column narrower than
   // raster's, which turns a whole-pixel picture of it and smooths it outward; brought to parity in the sweep, H)
   // and several windows in one runtime and popups, each drawn by it (its own Surface and View)
-  val quickSpecs: Seq[String] = specs.filterNot(_.endsWith("QtRingSpec")) ++ Seq("QtQuickParitySpec", "QtWindowsSpec",
-    "QtWindowsProcessSpec", "QtWindowGeometrySpec", "QtPopupSpec").map("everyui.qt." + _)
+  // and the input and editing specs (DESIGN.md: "Input and editing on Quick"), which drive the layer's own hooks with
+  // quick's window, its input glue and its editors' pictures in place; QtWindowInputSpec and QtWindowFocusSpec run both
+  // renderers themselves, as programs (QtOnDisplay), in every run of the specs. (QtIdleSpec first: on the JVM, which runs
+  // them in this order, a box of lines' spec before it left a timer or two of its own running into its quiet seconds.)
+  val inputSpecs: Seq[String] = Seq("QtIdleSpec", "QtHistorySpec", "QtTextScrollSpec", "QtPasteNameSpec", "QtWordsSpec")
+    .map("everyui.qt." + _)
+  val quickSpecs: Seq[String] = specs.filterNot(_.endsWith("QtRingSpec")) ++ inputSpecs ++ Seq("QtQuickParitySpec",
+    "QtWindowsSpec", "QtWindowsProcessSpec", "QtWindowGeometrySpec", "QtPopupSpec").map("everyui.qt." + _)
   /** The specs of embeds run as programs on displays of their own, each at the scales it chooses (QtOnDisplay),
     * drawn by the quick renderer: run once, with the first scale's. */
   val quickOnce: Seq[String] =

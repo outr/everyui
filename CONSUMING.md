@@ -6978,8 +6978,8 @@ as it starts by `EVERYUI_QT_RENDERER`: `raster` (the default for now) or `quick`
 renderers"). The app's code is the same under both. Quick needs a GPU API (OpenGL or Vulkan; Mesa's software llvmpipe
 will do): where Qt Quick comes up as its software adaptation, or cannot start, the window is raster's, said once on
 stderr, and `Platform.info` names the renderer drawing. The quick renderer is still being brought to raster's
-parity: under it today, typing, the pointer and the keyboard reach the app through the test hooks only (stream D), and
-a screen reader reads raster's tree (F). Every window of the app is drawn by it, each its own Qt Quick window, and a
+parity: the pointer, the wheel, touch, the keyboard, input methods and editing work under it as under raster (DESIGN.md:
+"Input and editing on Quick"), and a screen reader reads raster's tree (F). Every window of the app is drawn by it, each its own Qt Quick window, and a
 tray's popover too. An embed's web guest is Qt WebEngine Quick's WebEngineView in the scene graph, so overlays are
 drawn over it and a clear page shows what lies under it (`MonacoEditor(transparent = true)` over a picture shows the
 picture, where raster shows its box's colour); a player's frames are drawn as textures (DESIGN.md: "Embeds on

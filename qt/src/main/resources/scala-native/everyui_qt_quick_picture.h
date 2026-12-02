@@ -28,6 +28,9 @@ public:
   void setTreated(const QColor &tint, double darken, const QColor &multiply, int fadeAcross, double fadeStart, double fadeEnd);
   // each corner put on the screen's nearest whole pixel: a picture made on the screen's pixels
   void setSnapped(bool snapped);
+  // drawn as an inversion of what is under it, its alpha how far (a widget's raster op, RasterOp_NotDestination: an
+  // editor's caret, as QTextLayout::drawCursor paints it), rather than over it
+  void setInverts(bool inverts);
   // what it holds now (whoever made it numbers its pictures), so the same picture is not made into a texture again
   quint64 key = 0;
 
@@ -42,6 +45,7 @@ public:
     int fadeAcross = 0;
     QColor tint, multiply;
     bool snapped = false;
+    bool inverts = false;
     QSGMaterialType *type() const override;
     QSGMaterialShader *createShader(QSGRendererInterface::RenderMode) const override;
     int compare(const QSGMaterial *other) const override;

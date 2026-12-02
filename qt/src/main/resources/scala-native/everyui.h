@@ -263,6 +263,27 @@ int32_t eui_test_window_mouse(int32_t kind, double x, double y);
 // a wheel's turn of `dy` pixels at the window's point, and words typed, handed to the window as the system hands them
 int32_t eui_test_window_wheel(double x, double y, double dy);
 int32_t eui_test_window_type(const char *text);
+// What a person does, handed to the window on the screen as the system hands it (raster's, or the quick renderer's, which
+// hands it on to raster's widgets): each drives either renderer as a person's input would (DESIGN.md: "Input and
+// editing on Quick"). The pointer at the window's point: pressed (1), moved (2), released (3), pressed as a double
+// click's second (4), come into the window (5), gone (6); `button` 1 primary, 2 secondary, 3 middle, 4 back, 5 forward;
+// `modifiers` as eui_test_chord's, 16 the mouse Qt makes of a finger. A mouse wheel's notches (as eui_test_notch). A
+// key by its web name pressed (`kind` 1), released (0) or both (2), the focus asked first of a shortcut. An input
+// method's preedit (not null) and commit for the focus, then in `out` whether it takes an input method and the caret's
+// box in the window where the input method puts its candidates (x, y, width, height). A finger put down (1), moved (2),
+// lifted (3), and the mouse Qt makes of it where nothing took the touch. The cursor the window shows (a Qt::CursorShape),
+// the node with the keyboard's focus (`active` 1 where the window has the system's focus), and a popup open over the
+// window (a context menu: its corner in the window and its entries, in `out`).
+int32_t eui_test_window_pointer(int32_t kind, double x, double y, int32_t button, int32_t modifiers);
+int32_t eui_test_window_notch(double x, double y, double notches, double pixels, int32_t modifiers);
+int32_t eui_test_window_key(const char *name, int32_t modifiers, int32_t kind);
+int32_t eui_test_window_ime(const char *preedit, const char *commit, double *out);
+int32_t eui_test_window_touch(int32_t kind, double x, double y);
+int32_t eui_test_window_cursor(void);
+uint64_t eui_test_window_focus(int32_t *active);
+int32_t eui_test_window_popup(double *out);
+// files (`paths`, a line each) dragged over the window's point: come over it (1), moved (2), gone (3), dropped (4)
+int32_t eui_test_window_drop(int32_t kind, double x, double y, const char *paths);
 // the window's native id while it is shown (0 where it is not), and how many times its native surface has been let go
 // since it was first made (in `lost`): the same id and none lost across a change, the window was never made again
 uint64_t eui_test_window(int32_t *lost);

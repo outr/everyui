@@ -3,10 +3,56 @@
 
 #include <QApplication>
 #include <QCloseEvent>
+#include <QMouseEvent>
 #include <QResizeEvent>
 #include <QTimer>
 
+// The widget the last press went down on, which has the pointer's moves and its release (QtWidgets' own, exported for
+// QQuickWidget). Qt lets it go as the last button is released, but not for a window that is never on the screen
+// (WA_DontShowOnScreen): it takes that for one shown in a QGraphicsView, whose proxy tracks the buttons itself
+// (QApplicationPrivate::sendMouseEvent), and the press's widget went on having every move.
+extern QWidget *qt_button_down;
+
 namespace eui {
+
+QObject *EuiQuickWindow::focusObject() const {
+  QWindow *w = model->windowHandle();
+  QObject *o = w ? w->focusObject() : nullptr;
+  if (!o || (o->isWidgetType() && o->property("euiGuest").isValid())) return QQuickWindow::focusObject();
+  return o;
+}
+
+bool EuiQuickWindow::handed(QEvent::Type type) {
+  switch (type) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonRelease:
+    case QEvent::MouseButtonDblClick:
+    case QEvent::MouseMove:
+    case QEvent::Wheel:
+    case QEvent::KeyPress:
+    case QEvent::KeyRelease:
+    case QEvent::Enter:
+    case QEvent::Leave:
+    case QEvent::TouchBegin:
+    case QEvent::TouchUpdate:
+    case QEvent::TouchEnd:
+    case QEvent::TouchCancel:
+    case QEvent::TabletPress:
+    case QEvent::TabletMove:
+    case QEvent::TabletRelease:
+    case QEvent::TabletEnterProximity:
+    case QEvent::TabletLeaveProximity:
+    case QEvent::NativeGesture:
+    case QEvent::ContextMenu:
+    case QEvent::DragEnter:
+    case QEvent::DragMove:
+    case QEvent::DragLeave:
+    case QEvent::Drop:
+      return true;
+    default:
+      return false;
+  }
+}
 
 EuiQuickWindow::EuiQuickWindow(QWidget *model) : model(model) {
   // minimised, maximised or restored, by the system or the program (which Qt tells by this alone, with no event): its
@@ -41,6 +87,17 @@ void EuiQuickWindow::keepNormal() {
 }
 
 bool EuiQuickWindow::event(QEvent *e) {
+  // a person's input: the model's window's, which finds the widget under the pointer (its grab, its enter and leave,
+  // its double clicks and context menu) or with the focus, as raster's window does, as the system's (spontaneous, as it
+  // came: Qt's own handing on goes through notify too, QTest's included), so a wheel's turn goes up what it is over and
+  // a key is no replayed one; the event's acceptance is what that window made of it (an unaccepted touch then comes
+  // back as the mouse, as Qt makes it for any window). An embed's guest has it from there (Input::toGuest, `deliver`).
+  if (handed(e->type()))
+    if (QWindow *to = model->windowHandle()) {
+      QCoreApplication::instance()->notify(to, e);
+      if (e->type() == QEvent::MouseButtonRelease && !static_cast<QMouseEvent *>(e)->buttons()) qt_button_down = nullptr;
+      return true;
+    }
   // a popup's (eui_popup): no window of the app's, told nothing of a window's; losing the focus is its node's
   // EUI_POPUP, as raster's popup is told
   if (const QVariant p = property("euiPopup"); p.isValid()) {
@@ -103,6 +160,9 @@ void EuiQuickWindow::resizeEvent(QResizeEvent *e) {
 void EuiQuickWindow::moveEvent(QMoveEvent *e) {
   QQuickWindow::moveEvent(e);
   keepNormal();
+  // the model placed where it is on the screen, so a point of the screen is the same point of both (a popup's place, a
+  // widget's own reading of where the pointer is)
+  if (model->pos() != position()) model->move(position());
   if (!property("euiPopup").isValid()) emitEvent(rootNow(model), EUI_PLACED, 0, 0);
 }
 

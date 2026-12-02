@@ -40,6 +40,7 @@ public:
     double radius = 0, borderWidth = 0;
     Picture figures;
     Picture content;
+    Picture inverted;         // what of its content inverts what is under it (an editor's caret: RasterOp_NotDestination)
     bool snapped = false;     // the content made on the screen's pixels: words, a widget's paint
     double cut = -1;          // the content cut to its own box, its corners rounded by this (below 0: not cut)
     QColor tint, multiply;

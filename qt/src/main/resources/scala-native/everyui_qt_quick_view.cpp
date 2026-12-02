@@ -15,7 +15,8 @@ bool isEditor(int kind) { return kind == EUI_FIELD || kind == EUI_SECRET || kind
 }  // namespace
 
 QuickView::QuickView(QWidget *model)
-    : quick(new EuiQuickWindow(model)), surface(new QuickSurface(quick, [this] { sync(); })), stage(new Stage(this)) {
+    : quick(new EuiQuickWindow(model)), surface(new QuickSurface(quick, [this] { sync(); })), stage(new Stage(this)),
+      input(new QuickInput(quick)), editors([this](uint64_t id) { touched(id); }) {
   quick->setColor(Qt::white);   // under whatever the app draws, as raster's window and JavaFX's scene are
   quick->resize(model->size());
   quick->setTitle(model->windowTitle());
@@ -44,6 +45,7 @@ QuickView::QuickView(QWidget *model)
 }
 
 QuickView::~QuickView() {
+  delete input;
   for (EuiItem *it : items) it->setParentItem(nullptr);
   qDeleteAll(items);
   items.clear();
@@ -76,6 +78,7 @@ void QuickView::freed(uint64_t id) {
   stepped.remove(id);
   layers.remove(id);
   stacked.remove(id);
+  editors.forget(id);
   if (id == root) root = 0;
   if (EuiItem *it = items.take(id)) delete it;   // (its children's items let go of it: each is let go on its own)
 }
@@ -350,6 +353,7 @@ void QuickView::lookOf(Node &n, EuiItem &it) {
     }
   }
   l.content = EuiItem::Picture();
+  l.inverted = EuiItem::Picture();
   l.snapped = false;
   l.cut = -1;
   l.tint = l.multiply = QColor();
@@ -410,7 +414,9 @@ void QuickView::lookOf(Node &n, EuiItem &it) {
       }
     }
   } else if (isEditor(n.kind)) {
-    l.content = painted(it.id, n, false);   // their widgets' own paint, until D makes them items
+    // their widgets' own paint, kept as they repaint themselves (QuickEditors; DESIGN.md: "Input and editing on Quick")
+    editors.watch(it.id, n.widget);
+    l.content = painted(it.id, n, false, &l.inverted);
     l.snapped = true;
   }
   decorations(n, it);
@@ -468,7 +474,7 @@ EuiItem::Picture QuickView::shadowOf(Node &c, EuiItem &ci) {
 // a node's widget painted into a picture on the screen's pixels as they fall where it stands now: the painter as the
 // window's would be at its widget's corner (scaled to the screen's pixels, the fraction of one its corner is past a
 // whole one), so what is painted is what raster paints, pixel for pixel
-EuiItem::Picture QuickView::painted(uint64_t id, Node &n, bool words) {
+EuiItem::Picture QuickView::painted(uint64_t id, Node &n, bool words, EuiItem::Picture *inverted) {
   QWidget *w = n.widget;
   const double dpr = quick->devicePixelRatio();
   const QPointF corner(n.ax - n.ownF.left(), n.ay - n.ownF.top());   // its widget's, in the window
@@ -480,8 +486,10 @@ EuiItem::Picture QuickView::painted(uint64_t id, Node &n, bool words) {
   // painted twice on an opaque ground, black and then white, as raster paints onto its window's opaque store: Qt's
   // raster engine places and blends glyphs otherwise on a picture seen through (a line at a fraction of a pixel down
   // drawn on whole ones), so what is painted is read back as colour and coverage from the two
+  // (a widget's on a picture with an alpha channel, opaque, as raster's window paints the editors: Qt then draws a caret
+  // in its pen's colour, where on one without it inverts what is under it, QTextLayout::drawCursor)
   auto paint = [&](const QColor &ground) {
-    QImage img(size, QImage::Format_RGB32);
+    QImage img(size, words ? QImage::Format_RGB32 : QImage::Format_ARGB32_Premultiplied);
     img.fill(ground);
     QPainter p(&img);
     p.translate(f);
@@ -493,17 +501,38 @@ EuiItem::Picture QuickView::painted(uint64_t id, Node &n, bool words) {
   };
   const QImage onBlack = paint(Qt::black), onWhite = paint(Qt::white);
   QImage img(size, QImage::Format_ARGB32_Premultiplied);
+  // what inverts what is under it (an editor's caret, drawn with RasterOp_NotDestination): over black it is white as
+  // far as it covers, over white black, so the white is darker than the black; at coverage c, b = c and w = 1 − c. At
+  // half coverage or less it is the same as grey ink at twice that coverage over anything (g + 2c(½ − g)), which the
+  // picture holds as it is; past half it is drawn apart, as an inversion of what is under it (EuiPictureNode::setInverts)
+  QImage inverts;
+  bool inverting = false;
+  if (inverted) {
+    inverts = QImage(size, QImage::Format_ARGB32_Premultiplied);
+    inverts.fill(Qt::transparent);
+  }
   for (int y = 0; y < size.height(); y++) {
     auto *b = reinterpret_cast<const QRgb *>(onBlack.constScanLine(y));
     auto *k = reinterpret_cast<const QRgb *>(onWhite.constScanLine(y));
     auto *out = reinterpret_cast<QRgb *>(img.scanLine(y));
+    auto *inv = inverted ? reinterpret_cast<QRgb *>(inverts.scanLine(y)) : nullptr;
     for (int x = 0; x < size.width(); x++) {
+      const int dr = qRed(k[x]) - qRed(b[x]), dg = qGreen(k[x]) - qGreen(b[x]), db = qBlue(k[x]) - qBlue(b[x]);
+      if (inv && (dr < 0 || dg < 0 || db < 0)) {
+        const int c = std::clamp((255 * 3 - dr - dg - db) / 6, 0, 255);   // (b − w + 1) / 2, the channels' mean
+        inv[x] = qRgba(c, c, c, c);
+        out[x] = 0;
+        inverting = true;
+        continue;
+      }
       // over black a colour C at coverage a is C·a; over white C·a + 1 − a: a is 1 less the difference
-      const int a = 255 - std::max({qRed(k[x]) - qRed(b[x]), qGreen(k[x]) - qGreen(b[x]), qBlue(k[x]) - qBlue(b[x]), 0});
+      const int a = 255 - std::max({dr, dg, db, 0});
       out[x] = qRgba(std::min(qRed(b[x]), a), std::min(qGreen(b[x]), a), std::min(qBlue(b[x]), a), a);
     }
   }
-  return {img, QRectF(whole / dpr - QPointF(n.ax, n.ay), QSizeF(size) / dpr), ++pictures};
+  const QRectF at(whole / dpr - QPointF(n.ax, n.ay), QSizeF(size) / dpr);
+  if (inverted) *inverted = inverting ? EuiItem::Picture{inverts, at, ++pictures} : EuiItem::Picture();
+  return {img, at, ++pictures};
 }
 
 bool QuickView::seen(const Node &n) {
@@ -516,7 +545,11 @@ bool QuickView::seen(const Node &n) {
     if (!a || !shownNow(*a)) return false;
     const Node *p = node(a->parent);
     if (!p) return false;
-    if (p != top && p->clip) r &= QRectF(p->ax, p->ay, p->ownF.width(), p->ownF.height());
+    if (p != top && p->clip) {
+      // (cut away whole by a box it is in: a row scrolled out of view, whose motion rests, as raster's does)
+      r &= QRectF(p->ax, p->ay, p->ownF.width(), p->ownF.height());
+      if (r.isEmpty()) return false;
+    }
   }
   return r.adjusted(-1, -1, 1, 1).intersects(QRectF(0, 0, quick->width(), quick->height()));
 }

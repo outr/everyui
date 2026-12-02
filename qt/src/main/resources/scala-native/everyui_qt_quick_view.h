@@ -4,7 +4,9 @@
 #ifndef EVERYUI_QT_QUICK_VIEW_H
 #define EVERYUI_QT_QUICK_VIEW_H
 
+#include "everyui_qt_quick_editors.h"
 #include "everyui_qt_quick_effect.h"
+#include "everyui_qt_quick_input.h"
 #include "everyui_qt_quick_item.h"
 #include "everyui_qt_quick_surface.h"
 #include "everyui_qt_quick_window.h"
@@ -58,6 +60,8 @@ public:
 
 private:
   Stage *stage;
+  QuickInput *input;     // raster's tree the window's for input: its activation, focus object and cursor
+  QuickEditors editors;  // the editors' pictures kept as they repaint themselves
   EuiEffectComponent effect;
   QHash<uint64_t, EuiItem *> items;
   QHash<uint64_t, QPointer<QQuickItem>> guests;   // the embeds' guests, by their node
@@ -81,7 +85,8 @@ private:
   void decorations(Node &n, EuiItem &it);
   // a picture of the node's own widget painted (`words`: by raster's words' paint, at full opacity), on the screen's
   // pixels where the node stands now
-  EuiItem::Picture painted(uint64_t id, Node &n, bool words);
+  // (`inverted`, where given: what of its paint inverts what is under it, apart: an editor's caret)
+  EuiItem::Picture painted(uint64_t id, Node &n, bool words, EuiItem::Picture *inverted = nullptr);
   EuiItem::Picture shadowOf(Node &child, EuiItem &it);
   void refreshEffect(EuiItem &it);
 };

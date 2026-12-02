@@ -17,7 +17,7 @@ public:
   std::vector<EuiPictureNode *> shadows;
   std::vector<EuiBoxNode *> rings;
   EuiBoxNode *box = nullptr, *border = nullptr;
-  EuiPictureNode *figures = nullptr, *content = nullptr;
+  EuiPictureNode *figures = nullptr, *content = nullptr, *inverted = nullptr;
   ~Drawn() override { drop(); }
   // every piece taken out, those not wanted again let go
   void drop() {
@@ -28,10 +28,11 @@ public:
     delete border;
     delete figures;
     delete content;
+    delete inverted;
     shadows.clear();
     rings.clear();
     box = border = nullptr;
-    figures = content = nullptr;
+    figures = content = inverted = nullptr;
   }
 };
 
@@ -100,6 +101,14 @@ QSGNode *EuiItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     n->setCut(look.own, look.cut);
     n->setTreated(look.tint, look.darken, look.multiply, look.fadeAcross, look.fadeStart, look.fadeEnd);
     n->setSnapped(look.snapped);
+    drawn->appendChildNode(n);
+  }
+  // and what of it inverts what is under it, over all of it (an editor's caret, painted last)
+  if (auto *n = picture(drawn->inverted, look.inverted, w)) {
+    n->setCut(look.own, look.cut);
+    n->setTreated(QColor(), 0, QColor(), 0, 0, 0);
+    n->setSnapped(look.snapped);
+    n->setInverts(true);
     drawn->appendChildNode(n);
   }
   // the children's shadows, then their focus rings, over all it draws itself and under the children (their own items,

@@ -348,6 +348,25 @@ object Abi {
   def eui_test_window_wheel(x: Double, y: Double, dy: Double): Int = Lib.eui_test_window_wheel(x, y, dy)
   def eui_test_window_type(text: String): Int =
     Zone.acquire { implicit z => Lib.eui_test_window_type(cstr(text)) }
+  def eui_test_window_pointer(kind: Int, x: Double, y: Double, button: Int, modifiers: Int): Int =
+    Lib.eui_test_window_pointer(kind, x, y, button, modifiers)
+  def eui_test_window_notch(x: Double, y: Double, notches: Double, pixels: Double, modifiers: Int): Int =
+    Lib.eui_test_window_notch(x, y, notches, pixels, modifiers)
+  def eui_test_window_key(name: String, modifiers: Int, kind: Int): Int =
+    Zone.acquire { implicit z => Lib.eui_test_window_key(cstr(name), modifiers, kind) }
+  /** An input method's `preedit` (none for null) and `commit` for the window's focus; `out`: whether it takes one, and
+    * the caret's box in the window (x, y, width, height). */
+  def eui_test_window_ime(preedit: String, commit: String, out: Array[Double]): Int =
+    Zone.acquire { implicit z =>
+      Lib.eui_test_window_ime(if (preedit == null) null else cstr(preedit), cstr(commit), out.at(0))
+    }
+  def eui_test_window_touch(kind: Int, x: Double, y: Double): Int = Lib.eui_test_window_touch(kind, x, y)
+  def eui_test_window_popup(out: Array[Double]): Int = Lib.eui_test_window_popup(out.at(0))
+  def eui_test_window_drop(kind: Int, x: Double, y: Double, paths: String): Int =
+    Zone.acquire { implicit z => Lib.eui_test_window_drop(kind, x, y, cstr(paths)) }
+  def eui_test_window_cursor(): Int = Lib.eui_test_window_cursor()
+  /** The node with the keyboard's focus, and in `active(0)` 1 where the window has the system's focus. */
+  def eui_test_window_focus(active: Array[Int]): Long = Lib.eui_test_window_focus(active.at(0)).toLong
   /** The window's native id while shown (0 where not), and in `lost(0)` how many times its native surface was let go. */
   def eui_test_window(lost: Array[Int]): Long = Lib.eui_test_window(lost.at(0)).toLong
   def eui_test_swap_interval(): Int = Lib.eui_test_swap_interval()

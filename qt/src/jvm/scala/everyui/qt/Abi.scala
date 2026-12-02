@@ -247,6 +247,37 @@ object Abi {
   def eui_test_window_mouse(kind: Int, x: Double, y: Double): Int = Lib.eui_test_window_mouse(kind, x, y)
   def eui_test_window_wheel(x: Double, y: Double, dy: Double): Int = Lib.eui_test_window_wheel(x, y, dy)
   def eui_test_window_type(text: String): Int = Frame(f => Lib.eui_test_window_type(f.str(text)))
+  def eui_test_window_pointer(kind: Int, x: Double, y: Double, button: Int, modifiers: Int): Int =
+    Lib.eui_test_window_pointer(kind, x, y, button, modifiers)
+  def eui_test_window_notch(x: Double, y: Double, notches: Double, pixels: Double, modifiers: Int): Int =
+    Lib.eui_test_window_notch(x, y, notches, pixels, modifiers)
+  def eui_test_window_key(name: String, modifiers: Int, kind: Int): Int =
+    Frame(f => Lib.eui_test_window_key(f.str(name), modifiers, kind))
+  /** An input method's `preedit` (none for null) and `commit` for the window's focus; `out`: whether it takes one, and
+    * the caret's box in the window (x, y, width, height). */
+  def eui_test_window_ime(preedit: String, commit: String, out: Array[Double]): Int = Frame { f =>
+    val o = f.allocate(8L * out.length)
+    val n = Lib.eui_test_window_ime(if (preedit == null) MemorySegment.NULL else f.str(preedit), f.str(commit), o)
+    MemorySegment.copy(o, JAVA_DOUBLE, 0L, out, 0, out.length)
+    n
+  }
+  def eui_test_window_touch(kind: Int, x: Double, y: Double): Int = Lib.eui_test_window_touch(kind, x, y)
+  def eui_test_window_popup(out: Array[Double]): Int = Frame { f =>
+    val o = f.allocate(8L * out.length)
+    val n = Lib.eui_test_window_popup(o)
+    MemorySegment.copy(o, JAVA_DOUBLE, 0L, out, 0, out.length)
+    n
+  }
+  def eui_test_window_drop(kind: Int, x: Double, y: Double, paths: String): Int =
+    Frame(f => Lib.eui_test_window_drop(kind, x, y, f.str(paths)))
+  def eui_test_window_cursor(): Int = Lib.eui_test_window_cursor()
+  /** The node with the keyboard's focus, and in `active(0)` 1 where the window has the system's focus. */
+  def eui_test_window_focus(active: Array[Int]): Long = Frame { f =>
+    val a = f.allocate(4L)
+    val id = Lib.eui_test_window_focus(a)
+    active(0) = a.get(JAVA_INT, 0L)
+    id
+  }
   /** The window's native id while shown (0 where not), and in `lost(0)` how many times its native surface was let go. */
   def eui_test_window(lost: Array[Int]): Long = Frame { f =>
     val l = f.allocate(4L)
