@@ -9,7 +9,8 @@ import everyui.ui
   * `Files.source(bytes, type)` and the engine's own viewer (Qt WebEngine's PDF viewer, its player), for QtWebFileSpec:
   * the sample PDF (`everyui.app.SamplePdf`) by default, or `--file=<path>` of `--type=<mime>` (a video, a sound). The
   * view fills the window inside a margin of `margin` on a grey ground. Logs `webfile up <address>` once it is given
-  * its address, or `webfile none` where the build has no web view. */
+  * its address, or `webfile none` where the build has no web view, and `webfile download <name> <type> <scheme>` for
+  * what the page downloads (the PDF viewer's own button), which it keeps rather than saves. */
 object WebFileDemo {
   val margin: Double = 20.0
 
@@ -24,6 +25,8 @@ object WebFileDemo {
     view.size.width := ui.size.width() - 2 * margin
     view.size.height := ui.size.height() - 2 * margin
     ui.children += view
+    // what the page downloads (the PDF viewer's own button) told, and kept
+    view.onDownload @= Some(d => Platform.log("webfile download " + d.name + " " + d.mime + " " + d.url.takeWhile(_ != ':')))
     if (!Platform.webViews()) Platform.log("webfile none")
     else {
       val address = Files.source(bytes, mime)

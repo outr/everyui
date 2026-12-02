@@ -32,8 +32,11 @@ object QtSdk {
     "qtshadertools")
   /** With embeds (Qt WebEngine): WebChannel and Positioning, which Qt WebEngine links, and Qt WebEngine. */
   val webModules: Seq[String] = Seq("qtwebchannel", "qtpositioning", "qtwebengine")
-  /** With players and voice audio: Qt Multimedia, with its FFmpeg. */
-  val mediaModules: Seq[String] = Seq("qtmultimedia")
+  /** With players, voice audio and PDFs: Qt Multimedia, with its FFmpeg, and Qt PDF (an extension of its own, built
+    * from Qt WebEngine's sources: Chromium's PDFium). */
+  val mediaModules: Seq[String] = Seq("qtmultimedia", "qtpdf")
+  /** The modules published in an extension repository of their own (`extensions/<module>/<version>/<build>`). */
+  val extensions: Set[String] = Set("qtwebengine", "qtpdf")
 
   def modules(web: Boolean, media: Boolean): Seq[String] =
     baseModules ++ (if (web) webModules else Nil) ++ (if (media) mediaModules else Nil)
@@ -90,22 +93,22 @@ object QtSdk {
     }
     val desktop = repository + "/desktop/qt6_" + c + "/qt6_" + c
     val desktopList = list(desktop + "/Updates.xml", "Updates-desktop.xml")
-    val web = if (!modules.contains("qtwebengine")) None else {
-      // Qt WebEngine's own repository, under a directory of its build's (6121/61400/x86_64)
-      val base = repository + "/extensions/qtwebengine/" + c + "/"
+    // an extension's own repository (Qt WebEngine's, Qt PDF's), under a directory of its build's (6121/61400/x86_64)
+    val extension: Map[String, (String, String)] = modules.filter(extensions).map { module =>
+      val base = repository + "/extensions/" + module + "/" + c + "/"
       val build = "href=\"(\\d+)/\"".r.findAllMatchIn(get(base)).map(_.group(1)).toSeq.sorted.lastOption
-        .getOrElse(throw new IllegalStateException("QtSdk: no Qt WebEngine build under " + base))
+        .getOrElse(throw new IllegalStateException("QtSdk: no " + module + " build under " + base))
       val dir = base + build + "/x86_64"
-      Some(dir -> list(dir + "/Updates.xml", "Updates-qtwebengine.xml"))
-    }
+      module -> (dir -> list(dir + "/Updates.xml", "Updates-" + module + ".xml"))
+    }.toMap
     val core = Set("qtbase", "qtsvg", "qtdeclarative", "qtwayland", "qttranslations", "icu")
     modules.map { module =>
       val (dir, text, pkg) =
-        if (module == "qtwebengine") {
-          val (d, t) = web.get
-          (d, t, packages(t).map(_._1).find(n => n.startsWith("extensions.qtwebengine.") && n.endsWith(".linux_gcc_64") &&
+        if (extensions(module)) {
+          val (d, t) = extension(module)
+          (d, t, packages(t).map(_._1).find(n => n.startsWith("extensions." + module + ".") && n.endsWith(".linux_gcc_64") &&
             !n.contains("debug"))
-            .getOrElse(throw new IllegalStateException("QtSdk: no Qt WebEngine package for Linux in " + d)))
+            .getOrElse(throw new IllegalStateException("QtSdk: no " + module + " package for Linux in " + d)))
         }
         else if (core(module)) (desktop, desktopList, "qt.qt6." + c + ".linux_gcc_64")
         else (desktop, desktopList, "qt.qt6." + c + ".addons." + module + ".linux_gcc_64")

@@ -158,6 +158,10 @@ EUI_SHARED void onQuit(std::function<void()> f);
 // (the web guests take the colour they sit on, everyui_qt_web.cpp). Called on the thread that draws, many times a
 // frame at most: `f` defers its work
 EUI_SHARED void onBackdrop(std::function<void()> f);
+// a picture of the program's own made by a part of the layer apart (a PDF's page, everyui_qt_pdf.cpp), kept among the
+// pictures by `name` as one given by its bytes is (eui_image_add), and let go
+EUI_SHARED void keepPicture(const QString &name, const QImage &image);
+EUI_SHARED void dropPicture(const QString &name);
 
 // the players (everyui-qt-media's everyui_qt_media.cpp, over Qt Multimedia), where the build has them: installed by
 // eui_media_install before any is made. Without them `media` is null, and a player is a box.

@@ -9625,6 +9625,61 @@ Limits on Android:
 `demo=webview&src=<url>` shows a page; add `download=hook` to log each download (`webview download WebDownload(…)`)
 and save it, or `download=keep` to log it and save nothing.
 
+## PdfView (`everyui.media.PdfView`)
+
+A PDF drawn by the platform's own renderer and laid out by EveryUI, the same on every platform: its pages one under
+another on a grey ground, scrolled by the wheel, a finger or the keys (the arrows, Page Up and Down, Space, Home, End),
+zoomed by Ctrl or Command and the wheel, a pinch, or Ctrl + and -, and a bar along its top (`toolbar`, on by default)
+with the page before and after, "2 of 5", the zoom and the two fits. Only the pages near the view are drawn, each at
+the screen's pixels for its zoom, drawn again once a zoom or a scroll rests (`PdfView.settle`, 0.12 s), and let go
+once they are two views away.
+
+```scala
+val pdf = new PdfView
+pdf.source @= Some(PdfSource.Bytes(bytes))       // or PdfSource.File(path), PdfSource.Url("/docs/guide.pdf")
+pdf.name @= "guide.pdf"                          // what a save suggests
+pdf.fit @= PdfFit.Page                           // a whole page in the view (PdfFit.Width by default)
+pdf.pageCount.attach(n => total.content @= n.toString)
+pdf.page @= 3                                    // go to the fourth page; it says the page at the top as it scrolls
+pdf.zoom @= 1.5                                  // 150%, as a browser's; fit becomes PdfFit.Zoom
+pdf.problem.attach(_.foreach(p => log(p.words)))
+```
+
+- `pageCount` (0 until it is open), `page` (from 0: the page at the top of the view; set it to go there), `zoom` (1 is a
+  page's own size, a point a 72nd of an inch drawn as a 96th of a unit's inch, as a browser's 100%; it follows a fit
+  while one is chosen), `fit` (`Width`, `Page`, `Zoom`), `selection` (the words selected, as a copy puts them).
+- `next()`, `previous()`, `zoomIn()`, `zoomOut()` (a quarter at a time, from a quarter to eight times), `selectAll()`,
+  `copy()` (Ctrl or Command C too), `save()` (the platform's save, `Files.save`), `openElsewhere()` (the PDF in the app
+  the platform opens PDFs in, from `Files.source`: a browser's tab on the web, the desktop's PDF reader).
+- **Selecting.** A drag across the words selects them, in the reading order the renderer gives (across pages), drawn as
+  a blue wash over them; a finger's drag scrolls instead. Where the renderer reads no words, nothing is selected.
+- **Where it does not show.** `problem` says why: `PdfProblem.Damaged` (no renderer opens it), `Encrypted` (locked by a
+  password, which the view does not ask for), `Unreadable` (the file or the address could not be read) or `NoRenderer`
+  (nothing here draws PDFs). The view says it in the person's language (`pdf.*` in `Words`, every shipped language) and
+  offers to open the PDF in another app and to save it, where the platform can and the bytes were read.
+
+Per platform:
+
+| | Renders with | Words (selection) | Open elsewhere | Save |
+|---|---|---|---|---|
+| Web | pdf.js 6.5.438, bundled in everyui-web (`everyui-pdfjs/<version>/`, copied out beside the page by `everyuiWebGuests`) and loaded as an ES module the first time a PDF is opened (`PdfJs`, `<script type="module">`), so a page that shows none loads none of it; its worker, CMaps, standard fonts' data and image decoders read from beside it as a document needs them | pdf.js's text content (its text layer's), each run split at its spaces | a tab of its own | the browser's |
+| Qt | Qt PDF (`QPdfDocument`, PDFium), with everyui-qt-media; a page drawn on Qt PDF's own threads into the layer's pictures, shown by a picture node (raster) or as the item's texture (quick) | `QPdfDocument`'s text and each word's bounds | the desktop's app (`openUrl`) | the save dialog |
+| JavaFX desktop | Apache PDFBox 3.0.8 (pure Java, Apache-2.0: no native library in an app's distribution), on a thread of the document's own | PDFBox's text stripper, each letter's place | the desktop's app | the save dialog |
+| Android | the system's `PdfRenderer`, a page a bitmap | none: PdfRenderer reads no words before Android 15 (API 35), and since then only as runs of text with their lines' boxes (`PdfPageTextContent`), not each word's, so a PdfView offers no selection there | none (no content provider of the app's own) | the document creator |
+| Apple TV | PDFKit, which the tvOS SDK has, weakly linked (`swift/runtime/PdfRuntime.swift`): a tvOS without it shows `NoRenderer` | PDFKit's text and each word's selection bounds | none | none |
+| Roku | none: `NoRenderer`, "PDFs can't be shown here." | none | none | none |
+
+On Qt the PDFs come with **everyui-qt-media** (with the players; `QtPdfDocs`, found by name as the players are),
+which links Qt PDF (`Qt6Pdf`, its development package `qt6-pdf-dev` on Ubuntu, part of `qt6-webengine` on Arch); a
+build without it says `NoRenderer`. A bundle carries Qt PDF (`qtpdf`, an extension module of its own, fetched with the
+media modules) and its licences; the JVM edition's libraries are built against it in the floor's container.
+
+`demo=pdf` shows the sample PDF (`everyui.app.SamplePdf`: three pages of a coloured square and two lines of words, made
+for the checks), with `file=damaged`, `fit=page`, `zoom=`, `page=`, `select=1` and `src=`, logging what it does. The
+checks: QtPdfSpec (both Qt editions, both renderers), the desktop's PdfViewSpec, webcheck's PdfCheck (a headless
+Chrome, on `sbt pdfPage/pdfBundle`'s page: the demo linked by sbt with pdf.js beside it) and checks' PdfAndroidCheck (an emulator); each finds the page count, a page's pixels, a zoom, a page gone to,
+a damaged file's words and, where the renderer reads them, the selection.
+
 ## Monaco (everyui-monaco)
 
 `"com.outr" %% "everyui-monaco" % "0.1.0"` (Scala.js) is Monaco, VS Code's editor, as components: a port of

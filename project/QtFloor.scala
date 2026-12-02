@@ -10,7 +10,7 @@ import scala.sys.process.*
   * container for the build, which is removed after it. The build's root is mounted at its own path, read only, and the
   * output and work directories writable, so a path means the same inside as out. */
 object QtFloor {
-  val image = "localhost/everyui-qt-floor:24.04-quick"
+  val image = "localhost/everyui-qt-floor:24.04-pdf"
 
   /** libeveryui_qt.so, libeveryui_qt_media.so and libeveryui_qt_web.so in `out`, built with objects in `work`. */
   def libraries(root: File, out: File, work: File, log: String => Unit): Seq[File] = {

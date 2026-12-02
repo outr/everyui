@@ -31,21 +31,24 @@ object QtNatives {
                            shaders: Seq[File] = Nil)
 
   /** The core's library from `sources` (the layer's .cpp files, all of them as the jars carry them, and the quick
-    * renderer's shaders, its .vert and .frag files), and with `media` and `web` the players' (everyui_qt_media.cpp) and the
+    * renderer's shaders, its .vert and .frag files), and with `media` and `web` the players' and PDFs' (everyui_qt_media.cpp, everyui_qt_pdf.cpp) and the
     * web guests' (everyui_qt_web.cpp) apart. */
   def libraries(sources: Seq[File], media: Boolean, web: Boolean): Seq[Library] = {
     val cpp = sources.filter(_.getName.endsWith(".cpp")).sortBy(_.getName)
     val shaders = sources.filter(f => f.getName.endsWith(".vert") || f.getName.endsWith(".frag")).sortBy(_.getName)
     def named(n: String) = cpp.filter(_.getName == n)
-    Library("everyui_qt", cpp.filterNot(f => f.getName == MediaSource || f.getName == WebSource), QtPackages.qt, Nil,
+    Library("everyui_qt", cpp.filterNot(f => mediaFile(f.getName) || f.getName == WebSource), QtPackages.qt, Nil,
       shaders) +:
-      ((if (media) Seq(Library("everyui_qt_media", named(MediaSource), QtPackages.qt :+ QtPackages.multimedia, Seq("everyui_qt")))
+      ((if (media) Seq(Library("everyui_qt_media", cpp.filter(f => mediaFile(f.getName)), QtPackages.qt ++ QtPackages.media, Seq("everyui_qt")))
         else Nil) ++
         (if (web) Seq(Library("everyui_qt_web", named(WebSource), QtPackages.qt ++ QtPackages.web, Seq("everyui_qt")))
           else Nil))
   }
 
   val MediaSource = "everyui_qt_media.cpp"
+  val PdfSource = "everyui_qt_pdf.cpp"
+  /** Whether a C++ file is everyui-qt-media's: its players' and its PDFs'. */
+  def mediaFile(name: String): Boolean = name == MediaSource || name == PdfSource
   val WebSource = "everyui_qt_web.cpp"
 
   /** The platforms EveryUI publishes the libraries for (everyui-qt-jvm-natives-<platform>). */

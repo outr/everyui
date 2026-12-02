@@ -34,7 +34,9 @@ object QtLicences {
     dir.mkdirs()
     val sboms = QtSbom.all(prefix)
     val ours = sboms.filter(s => taken.exists(s.files.contains))
-    val chromium = if (taken.exists(_.contains("WebEngine"))) sboms.filter(_.name.contains("chromium")) else Nil
+    // (Qt PDF is built from Qt WebEngine's sources: Chromium's PDFium and what it takes of Chromium)
+    val chromium = if (taken.exists(t => t.contains("WebEngine") || t.contains("Qt6Pdf"))) sboms.filter(_.name.contains("chromium"))
+      else Nil
     val documents = (ours ++ chromium).distinct
     // the documents, as they are
     val sbomDir = new File(dir, "sbom")

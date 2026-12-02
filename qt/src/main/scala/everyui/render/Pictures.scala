@@ -17,6 +17,7 @@ private[render] object Pictures {
   def load(uri: String)(done: String => Unit): Unit = {
     val at = Platform.address(uri)
     if (at.startsWith("data:")) done(added(at, everyui.image.DataAddress(at).map(_._2)))
+    else if (at.startsWith("everyui-pdf:")) done(if (known(at)) at else "")   // (a PDF's page, kept by the layer: QtPdfDocument)
     else if (!at.startsWith("http://") && !at.startsWith("https://")) done(Host.file(at))
     else if (known(at)) done(at)
     else if (waiting.contains(at)) waiting(at) = done :: waiting(at)

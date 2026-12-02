@@ -26,7 +26,8 @@ class QtWebFileSpec extends AnyWordSpec with Matchers {
         // the viewer's first page, centred right of its thumbnails: its red square under the window's (610, 220)
         QtOnDisplay.run(SpecApps.example, Seq("--demo=webfile", "--size=900x640"),
           List("shows:610:220:" + everyui.app.SamplePdf.colours.head + ":40:120", "screen:" + shot,
-            "quit").mkString(";"), "1", dir, renderer = renderer)
+            // the viewer's download button, at the right of its bar: the PDF handed to the WebView's onDownload
+            "click:776:48", "until:webfile download:60", "quit").mkString(";"), "1", dir, renderer = renderer)
       }
 
       "be given an address of the app's own, a file named for its type" in {
@@ -49,6 +50,13 @@ class QtWebFileSpec extends AnyWordSpec with Matchers {
         withClue(s"red pixels: $reds of ${w}x$h: ") { reds should be > 150 * 150 }
       }
 
+      "hand what the viewer downloads to the WebView's onDownload" in {
+        val said = ran.lines.find(_.contains("webfile download "))
+        withClue(ran.lines.takeRight(30).mkString("\n")) {
+          said.nonEmpty shouldBe true
+          said.get should include(".pdf application/pdf")
+        }
+      }
       "show a video given as bytes, played by the engine's own player" in {
         val videoDir = new File(dir, "video")
         val file = new File(videoDir, "video.png")

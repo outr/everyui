@@ -15,9 +15,9 @@ import java.util.zip.{ZipEntry, ZipOutputStream}
 object RokuDemos {
   /** The demos run: the ones that draw most of EveryUI's components, and `demo=seam`'s probes. "" is the channel with
     * no demo named (the example app). Not those that play sound or video, or need a server. */
-  val demos: Seq[String] = Seq("", "chat", "markdown", "composer", "seam", "textmeasure", "launch", "quality", "hello",
-    "bench", "easings", "youibench", "input", "widgets", "blur", "hidden", "autofill", "rtlscroll", "rows", "busy",
-    "colors", "richlist", "letterspacing", "italic", "readonly", "bubbles", "menus", "tabs", "panes", "speech")
+  val demos: Seq[String] = Seq("", "chat", "markdown", "composer", "seam", "pdf", "textmeasure", "launch", "quality",
+    "hello", "bench", "easings", "youibench", "input", "widgets", "blur", "hidden", "autofill", "rtlscroll", "rows",
+    "busy", "colors", "richlist", "letterspacing", "italic", "readonly", "bubbles", "menus", "tabs", "panes", "speech")
 
   /** What a demo is launched with besides its name: `speech` says on the console what the Audio Guide is told. */
   val launchedWith: Map[String, String] = Map("speech" -> "speech=heard")

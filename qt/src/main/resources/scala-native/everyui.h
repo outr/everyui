@@ -70,7 +70,7 @@ enum eui_event {
   EUI_KEY_DOWN = 20, EUI_KEY_UP,
   EUI_TIMER = 30, EUI_FRAME, EUI_RESIZE, EUI_WINDOW_FOCUS, EUI_CLOSE, EUI_FIRST_PAINT, EUI_PLACED, EUI_DIALOG,
   EUI_PRESENCE, EUI_SCHEME,
-  EUI_LINK = 40, EUI_MEDIA, EUI_PASTE, EUI_PASTE_FILES, EUI_PINCH, EUI_DROP, EUI_SOUND, EUI_POPUP, EUI_RESERVED_48,
+  EUI_LINK = 40, EUI_MEDIA, EUI_PASTE, EUI_PASTE_FILES, EUI_PINCH, EUI_DROP, EUI_SOUND, EUI_POPUP, EUI_PDF_DRAWN,
   EUI_WEB_MESSAGE, EUI_WEB_FOCUS, EUI_WEB_REQUEST, EUI_WEB_DOWNLOAD,
   // the window's: a press went down on words that can be selected (EUI_SELECTABLE), a selection begun
   EUI_WORDS_PRESSED
@@ -208,6 +208,17 @@ char *eui_media_info(uint64_t node, int32_t field);
 // waiting, read with eui_audio_read), and an output to the default speakers (EUI_SOUND every 20 ms while it plays, a its
 // number and b the frames played since it opened or was flushed)
 void eui_media_install(void);
+// PDFs (everyui-qt-media's everyui_qt_pdf.cpp, Qt PDF): a document opened from its bytes (0 where it is not, `status` 1
+// damaged, 2 locked by a password), its pages and their sizes in points, a page drawn on Qt PDF's threads into the
+// pictures under `name` (its request's number; told as EUI_PDF_DRAWN to the window, a the request, b 1 drawn or 0, the
+// name), a picture let go, a page's words ("word\tleft\ttop\twidth\theight" a line each, in points), the document let go
+uint64_t eui_pdf_open(const uint8_t *bytes, size_t length, int32_t *status);
+int32_t eui_pdf_pages(uint64_t doc);
+int32_t eui_pdf_page_size(uint64_t doc, int32_t page, double *out);
+uint64_t eui_pdf_render(uint64_t doc, int32_t page, double scale, const char *name);
+void eui_pdf_release(const char *name);
+char *eui_pdf_words(uint64_t doc, int32_t page);
+void eui_pdf_close(uint64_t doc);
 int32_t eui_audio_capturable(void);
 int32_t eui_audio_playable(void);
 uint64_t eui_audio_in(int32_t rate, int32_t *opened);

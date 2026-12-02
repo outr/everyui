@@ -33,6 +33,27 @@ Under `everyui-hls/1.7.3/`.
 
 `hls.min.js` also has regenerator-runtime (MIT) inside it, its notice kept in the script itself.
 
+## pdf.js, in everyui-web
+
+Under `everyui-pdfjs/6.5.438/`: Mozilla's `pdfjs-dist` (its display layer and worker, `build/`), and the data it reads
+only as a document needs it, each tree with its licences beside it.
+
+| Component | Version | Licence | Licence text | Upstream |
+|---|---|---|---|---|
+| pdf.js | 6.5.438 | Apache License 2.0 | `everyui-pdfjs/6.5.438/licenses/pdf.js.txt` | https://github.com/mozilla/pdf.js |
+| Adobe's CMaps (`cmaps/`) | as pdf.js 6.5.438 carries them | BSD-3-Clause | `everyui-pdfjs/6.5.438/cmaps/LICENSE` | https://github.com/adobe-type-tools/cmap-resources |
+| The standard fonts' data (`standard_fonts/`): PDFium's Foxit faces, Liberation | as pdf.js 6.5.438 carries them | BSD-3-Clause (Foxit), SIL Open Font License 1.1 (Liberation) | `everyui-pdfjs/6.5.438/standard_fonts/LICENSE_FOXIT`, `LICENSE_LIBERATION` | https://pdfium.googlesource.com/pdfium |
+| The image decoders and colour management (`wasm/`): PDFium's JBIG2, OpenJPEG, qcms | as pdf.js 6.5.438 carries them | BSD-3-Clause (JBIG2), BSD-2-Clause (OpenJPEG), MIT (qcms) | `everyui-pdfjs/6.5.438/wasm/LICENSE_*` | https://github.com/mozilla/pdf.js |
+| A colour profile (`iccs/`) | as pdf.js 6.5.438 carries it | CC0 1.0 | `everyui-pdfjs/6.5.438/iccs/LICENSE` | https://github.com/mozilla/pdf.js |
+
+pdf.js's own scripting (QuickJS, for a form's JavaScript) is not carried: a PdfView runs none.
+
+## Apache PDFBox, beside everyui-desktop (not in any artifact)
+
+everyui-desktop depends on `org.apache.pdfbox:pdfbox` 3.0.8 (Apache License 2.0, with its fontbox, pdfbox-io and
+commons-logging, Apache License 2.0 too), which draws a PdfView's pages on the JavaFX desktop; an app resolves it as a
+dependency, as it does JavaFX.
+
 ## LiveKit's client, in everyui-web
 
 Under `everyui-livekit/2.23.0/`. The UMD build has its dependencies inside it; their licences are under

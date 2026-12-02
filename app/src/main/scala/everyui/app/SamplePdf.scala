@@ -23,36 +23,30 @@ object SamplePdf {
 
   private def make(): String = {
     val fills = List("0.9 0.1 0.1", "0.1 0.7 0.2", "0.1 0.2 0.9")
-    val objects = new scala.collection.mutable.ArrayBuffer[String]()
-    objects += "<< /Type /Catalog /Pages 2 0 R >>"
-    objects += "<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>"
-    objects += "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
-    var n = 1
-    while (n <= 3) {
-      val page = 2 + 2 * n
-      objects += "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Resources << /Font << /F1 3 0 R >> >> " +
-        "/Contents " + (page + 1).toString + " 0 R >>"
+    val pages = List(1, 2, 3).flatMap { n =>
       val stream = fills(n - 1) + " rg 20 120 160 160 re f BT /F1 18 Tf 0 0 0 rg 20 60 Td (EveryUI page " + n.toString +
         ") Tj ET BT /F1 12 Tf 0 0 0 rg 20 30 Td (Select me " + n.toString + ") Tj ET"
-      objects += "<< /Length " + stream.length.toString + " >>\nstream\n" + stream + "\nendstream"
-      n += 1
+      List("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Resources << /Font << /F1 3 0 R >> >> " +
+        "/Contents " + (2 * n + 3).toString + " 0 R >>",
+        "<< /Length " + stream.length.toString + " >>\nstream\n" + stream + "\nendstream")
     }
-    val out = new StringBuilder("%PDF-1.4\n")
-    val offsets = new scala.collection.mutable.ArrayBuffer[Int]()
+    val objects = List("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>") ++ pages
+    // each object after the last, its offset where it starts
+    var out = "%PDF-1.4\n"
+    var offsets: List[Int] = Nil
     var i = 0
     while (i < objects.length) {
-      offsets += out.length
-      out.append((i + 1).toString).append(" 0 obj\n").append(objects(i)).append("\nendobj\n")
+      offsets = offsets :+ out.length
+      out = out + (i + 1).toString + " 0 obj\n" + objects(i) + "\nendobj\n"
       i += 1
     }
     val xref = out.length
-    out.append("xref\n0 ").append((objects.length + 1).toString).append("\n0000000000 65535 f \n")
+    out = out + "xref\n0 " + (objects.length + 1).toString + "\n0000000000 65535 f \n"
     offsets.foreach { o =>
       val digits = o.toString
-      out.append("0" * (10 - digits.length)).append(digits).append(" 00000 n \n")
+      out = out + "0000000000".substring(digits.length) + digits + " 00000 n \n"
     }
-    out.append("trailer\n<< /Size ").append((objects.length + 1).toString).append(" /Root 1 0 R >>\nstartxref\n")
-      .append(xref.toString).append("\n%%EOF\n")
-    out.toString
+    out + "trailer\n<< /Size " + (objects.length + 1).toString + " /Root 1 0 R >>\nstartxref\n" + xref.toString + "\n%%EOF\n"
   }
 }

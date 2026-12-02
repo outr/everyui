@@ -180,7 +180,7 @@ object Host {
       case Ids.PasteFiles =>
         val paths = words.split('\n').toList.filter(_.nonEmpty)
         pastedFiles.get(node).foreach(f => guard("paste")(if (f(paths)) handled = 1))
-      case Ids.Pinch | Ids.Drop | Ids.Popup | Ids.WebMessage | Ids.WebFocus =>
+      case Ids.Pinch | Ids.Drop | Ids.Popup | Ids.WebMessage | Ids.WebFocus | Ids.WebDownload =>
         val said = words
         numbered.get(node).flatMap(_.get(event)).foreach(_.foreach(f => guard("event")(f(a, b, said))))
         handled = 1
@@ -194,7 +194,7 @@ object Host {
       case Ids.Close if a == 0.0 =>
         guard("close")(if ((if (node == 0L) QtWindow.all.headOption else QtWindow.at(node)).exists(_.closeAsked())) handled = 1)
       case Ids.WindowFocus | Ids.FirstPaint | Ids.Close | Ids.Resize | Ids.Placed | Ids.Dialog | Ids.Presence | Ids.Scheme | Ids.Sound | Ids.WebRequest |
-           Ids.WordsPressed =>
+           Ids.WordsPressed | Ids.PdfDrawn =>
         val said = words
         // a window's own, told it (its root the node), then whatever hears every window's
         (if (node == 0L) QtWindow.all.headOption else QtWindow.at(node)).foreach(w => guard("window")(w.told(event, a, b, said)))

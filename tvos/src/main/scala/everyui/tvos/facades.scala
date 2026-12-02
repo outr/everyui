@@ -581,3 +581,33 @@ class SGNode
 @native object uiReaderFocus {
   def apply(node: SGNode, label: String, hint: String): Unit = native.value
 }
+/** PDFs (swift/runtime/PdfRuntime.swift, over PDFKit): whether it is here, a document opened from its bytes (its
+  * number, or -1 damaged, -2 locked), its pages and their sizes in points, a page drawn as a PNG file's address and let
+  * go, a page's words ("word\tleft\ttop\twidth\theight" a line each), the document let go. */
+@native object uiPdfAvailable {
+  def apply(): Boolean = native.value
+}
+@native object uiPdfOpen {
+  def apply(bytes: Array[Byte]): Int = native.value
+}
+@native object uiPdfPages {
+  def apply(doc: Int): Int = native.value
+}
+@native object uiPdfPageWidth {
+  def apply(doc: Int, page: Int): Double = native.value
+}
+@native object uiPdfPageHeight {
+  def apply(doc: Int, page: Int): Double = native.value
+}
+@native object uiPdfRender {
+  def apply(doc: Int, page: Int, scale: Double): String = native.value
+}
+@native object uiPdfRelease {
+  def apply(address: String): Unit = native.value
+}
+@native object uiPdfWords {
+  def apply(doc: Int, page: Int): String = native.value
+}
+@native object uiPdfClose {
+  def apply(doc: Int): Unit = native.value
+}

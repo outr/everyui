@@ -5,10 +5,10 @@ import scala.util.Try
 
 /** What an app on EveryUI's Qt backend (everyui-qt) compiles and links its C++ with, the system's own libraries by
   * their pkg-config names: Qt 6 (Widgets, which brings Gui and Core; Svg; Quick, which the quick renderer draws with;
-  * Multimedia with `media`, for everyui-qt-media's players and voice audio; WebEngine with `web`, its widgets and its
-  * Quick, for everyui-qt-web's embeds) and libcurl, which Spice's client runs over. Qt 6.4 or later (Ubuntu 24.04
-  * LTS's is the oldest supported). EveryUIQtPlugin passes their flags to Scala Native's link, and checks they are
-  * there before one, naming each that pkg-config does not find (`missing`, `problem`), and that Qt's qsb and rcc are
+  * Multimedia and PDF with `media`, for everyui-qt-media's players, voice audio and PDFs; WebEngine with `web`, its
+  * widgets and its Quick, for everyui-qt-web's embeds) and libcurl, which Spice's client runs over. Qt 6.4 or later
+  * (Ubuntu 24.04 LTS's is the oldest supported). EveryUIQtPlugin passes their flags to Scala Native's link, and checks they
+  * are there before one, naming each that pkg-config does not find (`missing`, `problem`), and that Qt's qsb and rcc are
   * there to bake the quick renderer's shaders (QtShaders). */
 object QtPackages {
   val qt: Seq[String] = Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick") ++ dbus
@@ -16,6 +16,9 @@ object QtPackages {
   private def dbus: Seq[String] =
     if (sys.props.getOrElse("os.name", "").toLowerCase.contains("linux")) Seq("Qt6DBus") else Nil
   val multimedia: String = "Qt6Multimedia"
+  // and Qt PDF, which everyui-qt-media draws a PdfView's pages with (everyui_qt_pdf.cpp)
+  val pdf: String = "Qt6Pdf"
+  val media: Seq[String] = Seq(multimedia, pdf)
   val webEngine: String = "Qt6WebEngineWidgets"
   // and Qt WebEngine Quick, whose WebEngineView a guest is under the quick renderer (an item in the scene graph)
   val webEngineQuick: String = "Qt6WebEngineQuick"
@@ -31,7 +34,7 @@ object QtPackages {
 
   /** Every package a link needs, Qt's and libcurl. */
   def packages(web: Boolean, media: Boolean): Seq[String] =
-    qt ++ (if (media) Seq(multimedia) else Nil) ++ (if (web) QtPackages.web else Nil) :+ curl
+    qt ++ (if (media) QtPackages.media else Nil) ++ (if (web) QtPackages.web else Nil) :+ curl
 
   /** pkg-config's flags for `packages` (`--cflags` or `--libs`), or none where it has none of them, so a build still
     * loads (and compiles, and publishes) on a machine without Qt; the check before a link says what is missing. */
@@ -58,7 +61,7 @@ object QtPackages {
   def problem(web: Boolean, media: Boolean, missing: Seq[String]): String =
     "The Qt backend links " + packages(web, media).mkString(", ") + " through pkg-config, which finds no " +
       missing.mkString(", ") + ": install their development packages (Qt 6.4 or later: base, Svg, Declarative (Quick)" +
-      (if (media) ", Multimedia" else "") + (if (web) ", WebEngine" else "") + ", and libcurl)"
+      (if (media) ", Multimedia, PDF (WebEngine's qtpdf)" else "") + (if (web) ", WebEngine" else "") + ", and libcurl)"
 
   /** The QML modules a web guest stands on under the quick renderer, by their directories under a Qt's qml/: Qt
     * WebEngine Quick's WebEngineView and its delegates (QtWebEngine.ControlsDelegates: a page's tooltips, its

@@ -101,6 +101,12 @@ object Words {
   def you: String = apply("push.you")
 
   private lazy val english: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Cancel", "close" -> "Close",
+    "pdf.previous" -> "Previous page", "pdf.next" -> "Next page", "pdf.page" -> "{page} of {count}",
+    "pdf.zoomIn" -> "Zoom in", "pdf.zoomOut" -> "Zoom out", "pdf.fitWidth" -> "Fit to width",
+    "pdf.fitPage" -> "Fit the page", "pdf.damaged" -> "This PDF is damaged and can't be shown.",
+    "pdf.encrypted" -> "This PDF is protected by a password and can't be shown here.",
+    "pdf.unsupported" -> "PDFs can't be shown here.", "pdf.unreadable" -> "This PDF couldn't be read.",
+    "pdf.open" -> "Open in another app", "pdf.save" -> "Save a copy",
     "chart.bar" -> "Bar chart", "chart.line" -> "Line chart", "chart.area" -> "Area chart",
     "chart.donut" -> "Donut chart", "chart.pie" -> "Pie chart", "chart.heatmap" -> "Heatmap",
     "chart.gauge" -> "Gauge", "chart.category" -> "Category", "chart.other" -> "Other", "chart.total" -> "Total",
@@ -253,6 +259,14 @@ object Words {
     "push.copied" -> "Copied")
 
   private lazy val german: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Abbrechen", "close" -> "Schließen",
+    "pdf.previous" -> "Vorherige Seite", "pdf.next" -> "Nächste Seite", "pdf.page" -> "{page} von {count}",
+    "pdf.zoomIn" -> "Vergrößern", "pdf.zoomOut" -> "Verkleinern", "pdf.fitWidth" -> "An Breite anpassen",
+    "pdf.fitPage" -> "Ganze Seite",
+    "pdf.damaged" -> "Diese PDF-Datei ist beschädigt und kann nicht angezeigt werden.",
+    "pdf.encrypted" -> "Diese PDF-Datei ist durch ein Passwort geschützt und kann hier nicht angezeigt werden.",
+    "pdf.unsupported" -> "PDF-Dateien können hier nicht angezeigt werden.",
+    "pdf.unreadable" -> "Diese PDF-Datei konnte nicht gelesen werden.", "pdf.open" -> "In einer anderen App öffnen",
+    "pdf.save" -> "Kopie speichern",
     "chart.bar" -> "Balkendiagramm", "chart.line" -> "Liniendiagramm", "chart.area" -> "Flächendiagramm",
     "chart.donut" -> "Ringdiagramm", "chart.pie" -> "Kreisdiagramm", "chart.heatmap" -> "Heatmap",
     "chart.gauge" -> "Messanzeige", "chart.category" -> "Kategorie", "chart.other" -> "Sonstige",
@@ -421,6 +435,13 @@ object Words {
     "push.copied" -> "Kopiert")
 
   private lazy val spanish: Map[String, String] = Map("ok" -> "Aceptar", "cancel" -> "Cancelar", "close" -> "Cerrar",
+    "pdf.previous" -> "Página anterior", "pdf.next" -> "Página siguiente", "pdf.page" -> "{page} de {count}",
+    "pdf.zoomIn" -> "Ampliar", "pdf.zoomOut" -> "Reducir", "pdf.fitWidth" -> "Ajustar al ancho",
+    "pdf.fitPage" -> "Página completa", "pdf.damaged" -> "Este PDF está dañado y no se puede mostrar.",
+    "pdf.encrypted" -> "Este PDF está protegido con contraseña y no se puede mostrar aquí.",
+    "pdf.unsupported" -> "Aquí no se pueden mostrar archivos PDF.",
+    "pdf.unreadable" -> "No se ha podido leer este PDF.", "pdf.open" -> "Abrir en otra app",
+    "pdf.save" -> "Guardar una copia",
     "chart.bar" -> "Gráfico de barras", "chart.line" -> "Gráfico de líneas", "chart.area" -> "Gráfico de áreas",
     "chart.donut" -> "Gráfico de anillo", "chart.pie" -> "Gráfico circular", "chart.heatmap" -> "Mapa de calor",
     "chart.gauge" -> "Indicador", "chart.category" -> "Categoría", "chart.other" -> "Otros", "chart.total" -> "Total",
@@ -587,6 +608,13 @@ object Words {
     "push.copied" -> "Copiado")
 
   private lazy val french: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Annuler", "close" -> "Fermer",
+    "pdf.previous" -> "Page précédente", "pdf.next" -> "Page suivante", "pdf.page" -> "{page} sur {count}",
+    "pdf.zoomIn" -> "Agrandir", "pdf.zoomOut" -> "Réduire", "pdf.fitWidth" -> "Ajuster à la largeur",
+    "pdf.fitPage" -> "Page entière", "pdf.damaged" -> "Ce PDF est endommagé et ne peut pas être affiché.",
+    "pdf.encrypted" -> "Ce PDF est protégé par un mot de passe et ne peut pas être affiché ici.",
+    "pdf.unsupported" -> "Les PDF ne peuvent pas être affichés ici.",
+    "pdf.unreadable" -> "Ce PDF n’a pas pu être lu.", "pdf.open" -> "Ouvrir dans une autre app",
+    "pdf.save" -> "Enregistrer une copie",
     "chart.bar" -> "Graphique à barres", "chart.line" -> "Graphique linéaire", "chart.area" -> "Graphique en aires",
     "chart.donut" -> "Graphique en anneau", "chart.pie" -> "Graphique circulaire",
     "chart.heatmap" -> "Carte de chaleur", "chart.gauge" -> "Jauge", "chart.category" -> "Catégorie",
@@ -758,6 +786,13 @@ object Words {
     "push.copied" -> "Copié")
 
   private lazy val italian: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Annulla", "close" -> "Chiudi",
+    "pdf.previous" -> "Pagina precedente", "pdf.next" -> "Pagina successiva", "pdf.page" -> "{page} di {count}",
+    "pdf.zoomIn" -> "Ingrandisci", "pdf.zoomOut" -> "Riduci", "pdf.fitWidth" -> "Adatta alla larghezza",
+    "pdf.fitPage" -> "Pagina intera", "pdf.damaged" -> "Questo PDF è danneggiato e non può essere mostrato.",
+    "pdf.encrypted" -> "Questo PDF è protetto da password e non può essere mostrato qui.",
+    "pdf.unsupported" -> "Qui non è possibile mostrare i PDF.",
+    "pdf.unreadable" -> "Impossibile leggere questo PDF.", "pdf.open" -> "Apri in un'altra app",
+    "pdf.save" -> "Salva una copia",
     "chart.bar" -> "Grafico a barre", "chart.line" -> "Grafico a linee", "chart.area" -> "Grafico ad area",
     "chart.donut" -> "Grafico ad anello", "chart.pie" -> "Grafico a torta", "chart.heatmap" -> "Mappa di calore",
     "chart.gauge" -> "Indicatore", "chart.category" -> "Categoria", "chart.other" -> "Altro",
@@ -921,6 +956,13 @@ object Words {
     "push.copied" -> "Copiato")
 
   private lazy val dutch: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Annuleren", "close" -> "Sluiten",
+    "pdf.previous" -> "Vorige pagina", "pdf.next" -> "Volgende pagina", "pdf.page" -> "{page} van {count}",
+    "pdf.zoomIn" -> "Inzoomen", "pdf.zoomOut" -> "Uitzoomen", "pdf.fitWidth" -> "Passend in breedte",
+    "pdf.fitPage" -> "Hele pagina", "pdf.damaged" -> "Deze pdf is beschadigd en kan niet worden getoond.",
+    "pdf.encrypted" -> "Deze pdf is beveiligd met een wachtwoord en kan hier niet worden getoond.",
+    "pdf.unsupported" -> "Pdf's kunnen hier niet worden getoond.",
+    "pdf.unreadable" -> "Deze pdf kon niet worden gelezen.", "pdf.open" -> "Openen in een andere app",
+    "pdf.save" -> "Kopie opslaan",
     "chart.bar" -> "Staafdiagram", "chart.line" -> "Lijndiagram", "chart.area" -> "Vlakdiagram",
     "chart.donut" -> "Ringdiagram", "chart.pie" -> "Cirkeldiagram", "chart.heatmap" -> "Heatmap",
     "chart.gauge" -> "Meter", "chart.category" -> "Categorie", "chart.other" -> "Overig", "chart.total" -> "Totaal",
@@ -1086,6 +1128,13 @@ object Words {
     "push.copied" -> "Gekopieerd")
 
   private lazy val portuguese: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Cancelar", "close" -> "Fechar",
+    "pdf.previous" -> "Página anterior", "pdf.next" -> "Página seguinte", "pdf.page" -> "{page} de {count}",
+    "pdf.zoomIn" -> "Ampliar", "pdf.zoomOut" -> "Reduzir", "pdf.fitWidth" -> "Ajustar à largura",
+    "pdf.fitPage" -> "Página inteira", "pdf.damaged" -> "Este PDF está danificado e não pode ser mostrado.",
+    "pdf.encrypted" -> "Este PDF está protegido por palavra-passe e não pode ser mostrado aqui.",
+    "pdf.unsupported" -> "Não é possível mostrar PDFs aqui.",
+    "pdf.unreadable" -> "Não foi possível ler este PDF.", "pdf.open" -> "Abrir noutra app",
+    "pdf.save" -> "Guardar uma cópia",
     "chart.bar" -> "Gráfico de barras", "chart.line" -> "Gráfico de linhas", "chart.area" -> "Gráfico de área",
     "chart.donut" -> "Gráfico de rosca", "chart.pie" -> "Gráfico de pizza", "chart.heatmap" -> "Mapa de calor",
     "chart.gauge" -> "Medidor", "chart.category" -> "Categoria", "chart.other" -> "Outros", "chart.total" -> "Total",
@@ -1250,6 +1299,12 @@ object Words {
     "push.copied" -> "Copiado")
 
   private lazy val turkish: Map[String, String] = Map("ok" -> "Tamam", "cancel" -> "İptal", "close" -> "Kapat",
+    "pdf.previous" -> "Önceki sayfa", "pdf.next" -> "Sonraki sayfa", "pdf.page" -> "{page} / {count}",
+    "pdf.zoomIn" -> "Yakınlaştır", "pdf.zoomOut" -> "Uzaklaştır", "pdf.fitWidth" -> "Genişliğe sığdır",
+    "pdf.fitPage" -> "Tam sayfa", "pdf.damaged" -> "Bu PDF bozuk ve gösterilemiyor.",
+    "pdf.encrypted" -> "Bu PDF parolayla korunuyor ve burada gösterilemiyor.",
+    "pdf.unsupported" -> "PDF'ler burada gösterilemiyor.", "pdf.unreadable" -> "Bu PDF okunamadı.",
+    "pdf.open" -> "Başka bir uygulamada aç", "pdf.save" -> "Kopyasını kaydet",
     "chart.bar" -> "Çubuk grafik", "chart.line" -> "Çizgi grafik", "chart.area" -> "Alan grafiği",
     "chart.donut" -> "Halka grafik", "chart.pie" -> "Pasta grafik", "chart.heatmap" -> "Isı haritası",
     "chart.gauge" -> "Gösterge", "chart.category" -> "Kategori", "chart.other" -> "Diğer", "chart.total" -> "Toplam",
@@ -1408,6 +1463,14 @@ object Words {
 
   // Arabic counts: =2 is the dual, few (3 to 10) a plural, many (11 to 99) and other (100 and up) a singular.
   private lazy val arabic: Map[String, String] = Map("ok" -> "موافق", "cancel" -> "إلغاء", "close" -> "إغلاق",
+    "pdf.previous" -> "الصفحة السابقة", "pdf.next" -> "الصفحة التالية",
+    "pdf.page" -> "{page} من {count}", "pdf.zoomIn" -> "تكبير", "pdf.zoomOut" -> "تصغير",
+    "pdf.fitWidth" -> "ملاءمة العرض", "pdf.fitPage" -> "الصفحة كاملة",
+    "pdf.damaged" -> "ملف PDF هذا تالف ولا يمكن عرضه.",
+    "pdf.encrypted" -> "ملف PDF هذا محمي بكلمة مرور ولا يمكن عرضه هنا.",
+    "pdf.unsupported" -> "لا يمكن عرض ملفات PDF هنا.",
+    "pdf.unreadable" -> "تعذّرت قراءة ملف PDF هذا.", "pdf.open" -> "فتح في تطبيق آخر",
+    "pdf.save" -> "حفظ نسخة",
     "chart.bar" -> "مخطط شريطي", "chart.line" -> "مخطط خطي", "chart.area" -> "مخطط مساحي",
     "chart.donut" -> "مخطط حلقي", "chart.pie" -> "مخطط دائري", "chart.heatmap" -> "خريطة حرارية",
     "chart.gauge" -> "مقياس", "chart.category" -> "الفئة", "chart.other" -> "أخرى", "chart.total" -> "الإجمالي",
@@ -1574,6 +1637,12 @@ object Words {
     "push.copied" -> "تم النسخ")
 
   private lazy val chinese: Map[String, String] = Map("ok" -> "确定", "cancel" -> "取消", "close" -> "关闭",
+    "pdf.previous" -> "上一页", "pdf.next" -> "下一页", "pdf.page" -> "第 {page} 页，共 {count} 页",
+    "pdf.zoomIn" -> "放大", "pdf.zoomOut" -> "缩小", "pdf.fitWidth" -> "适合宽度", "pdf.fitPage" -> "整页",
+    "pdf.damaged" -> "此 PDF 已损坏，无法显示。",
+    "pdf.encrypted" -> "此 PDF 受密码保护，无法在此显示。",
+    "pdf.unsupported" -> "此处无法显示 PDF。", "pdf.unreadable" -> "无法读取此 PDF。",
+    "pdf.open" -> "在其他应用中打开", "pdf.save" -> "保存副本",
     "chart.bar" -> "条形图", "chart.line" -> "折线图", "chart.area" -> "面积图", "chart.donut" -> "环形图", "chart.pie" -> "饼图",
     "chart.heatmap" -> "热力图", "chart.gauge" -> "仪表", "chart.category" -> "类别", "chart.other" -> "其他",
     "chart.total" -> "总计", "chart.value" -> "数值", "chart.share" -> "占比", "chart.showTable" -> "以表格显示数据",
@@ -1715,6 +1784,12 @@ object Words {
     "push.copied" -> "已复制")
 
   private lazy val traditionalChinese: Map[String, String] = Map("ok" -> "確定", "cancel" -> "取消", "close" -> "關閉",
+    "pdf.previous" -> "上一頁", "pdf.next" -> "下一頁", "pdf.page" -> "第 {page} 頁，共 {count} 頁",
+    "pdf.zoomIn" -> "放大", "pdf.zoomOut" -> "縮小", "pdf.fitWidth" -> "符合寬度", "pdf.fitPage" -> "整頁",
+    "pdf.damaged" -> "此 PDF 已損毀，無法顯示。",
+    "pdf.encrypted" -> "此 PDF 受密碼保護，無法在此顯示。",
+    "pdf.unsupported" -> "此處無法顯示 PDF。", "pdf.unreadable" -> "無法讀取此 PDF。",
+    "pdf.open" -> "在其他 App 中開啟", "pdf.save" -> "儲存副本",
     "chart.bar" -> "長條圖", "chart.line" -> "折線圖", "chart.area" -> "面積圖", "chart.donut" -> "環圈圖", "chart.pie" -> "圓餅圖",
     "chart.heatmap" -> "熱度圖", "chart.gauge" -> "儀表", "chart.category" -> "類別", "chart.other" -> "其他",
     "chart.total" -> "總計", "chart.value" -> "數值", "chart.share" -> "占比", "chart.showTable" -> "以表格顯示資料",

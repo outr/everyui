@@ -319,6 +319,8 @@ lazy val web = (project in file("web"))
     Compile / resourceGenerators += sharedLicenses.taskValue,
     // hls.js, for a browser with no HLS of its own: served next to the page (project/HlsAssets.scala)
     Compile / resourceGenerators += Def.task(HlsAssets.generate(streams.value.log.info(_), (Compile / resourceManaged).value)).taskValue,
+    // pdf.js, for a PdfView: served next to the page, loaded the first time a PDF is opened (project/PdfJsAssets.scala)
+    Compile / resourceGenerators += Def.task(PdfJsAssets.generate(streams.value.log.info(_), (Compile / resourceManaged).value)).taskValue,
     // LiveKit's client, for a call (everyui.call): served next to the page, loaded once a call connects
     // (project/LiveKitAssets.scala)
     Compile / resourceGenerators += Def.task(LiveKitAssets.generate(streams.value.log.info(_),
@@ -547,7 +549,8 @@ lazy val tvos = (project in file("tvos"))
       val swift = root / "swift"
       // the example's app icons (tools/make-icons.py)
       AppleApp.assemble(outDir, Seq(swift / "runtime" / "ScalaRuntime.swift", swift / "runtime" / "UniversalRuntime.swift",
-        swift / "runtime" / "MediaRuntime.swift", swift / "app" / "main.swift"), everyuiAppleInfoPlist.value,
+        swift / "runtime" / "MediaRuntime.swift", swift / "runtime" / "PdfRuntime.swift", swift / "app" / "main.swift"),
+        everyuiAppleInfoPlist.value,
         Some(swift / "app" / "Assets.xcassets"), Seq(root / "assets" / "images"), Seq(root / "assets" / "fonts"),
         exampleTranslations(root))
       // demo=webview's pages, in the bundle beside the app as they are beside the web build
@@ -565,6 +568,7 @@ lazy val tvos = (project in file("tvos"))
 //   sbt desktop/run                 a 1920x1080 window
 //   tools/check.sh                  freezes a frame under Xvfb and compares it
 lazy val javafxVersion = EveryUILibraries.javafxVersion
+lazy val pdfboxVersion = "3.0.8"
 lazy val javafxPlatform = EveryUILibraries.javafxPlatform
 @transient val desktopClasspath = taskKey[File]("Compile the desktop backend and write its runtime classpath to desktop/out/classpath.txt")
 
@@ -576,6 +580,8 @@ lazy val desktop = (project in file("desktop"))
     Compile / unmanagedSourceDirectories ++= backendSources("jvm", spice = true),
     Compile / unmanagedSourceDirectories += (file("app") / "desktop" / "src" / "main" / "scala").getAbsoluteFile,   // the example's launcher
     libraryDependencies += "com.outr" %% "spice-client-jvm" % spiceVersion,
+    // a PdfView's renderer on the JavaFX desktop: Apache PDFBox (Apache-2.0, pure Java)
+    libraryDependencies += "org.apache.pdfbox" % "pdfbox" % pdfboxVersion,
     libraryDependencies ++= Seq("base", "graphics", "controls", "media").map(m => ("org.openjfx" % s"javafx-$m" % javafxVersion).classifier(javafxPlatform)),
     // the focus layer checked against real nodes (FocusSpec), on a JavaFX thread of its own
     libraryDependencies += "org.scalatest" %% "scalatest" % "3.2.20" % Test,
@@ -989,7 +995,8 @@ lazy val desktopPublished = (project in file("published/desktop"))
     libraryDependencies ++= Seq(
       "com.outr" %% "reactify" % reactifyVersion,
       "com.outr" %% "spice-client-jvm" % spiceVersion,
-      "org.typelevel" %% "fabric-io" % fabricVersion),   // the network module and the store's codec use it
+      "org.typelevel" %% "fabric-io" % fabricVersion,   // the network module and the store's codec use it
+      "org.apache.pdfbox" % "pdfbox" % pdfboxVersion),   // a PdfView's renderer (Apache-2.0)
     libraryDependencies ++= EveryUILibraries.javafx("base", "graphics", "controls", "media", "web").map(_ % Provided),
     Compile / resourceGenerators += fontResources.taskValue,
     Compile / resourceGenerators += sharedLicenses.taskValue
@@ -1069,7 +1076,7 @@ lazy val tvosPublished = (project in file("published/tvos"))
     // the runtime, the launcher and the Info.plist template (everyuiSwiftRuntime, everyuiAppleInfoPlist)
     Compile / resourceGenerators += bundled("everyui/swift", root => Seq(root / "swift" / "runtime" / "ScalaRuntime.swift",
       root / "swift" / "runtime" / "UniversalRuntime.swift", root / "swift" / "runtime" / "MediaRuntime.swift",
-      root / "swift" / "app" / "main.swift", root / "swift" / "app" / "Info.plist")).taskValue
+      root / "swift" / "runtime" / "PdfRuntime.swift", root / "swift" / "app" / "main.swift", root / "swift" / "app" / "Info.plist")).taskValue
   )
 
 // --- webcheck: the web build in a real browser ---------------------------------
@@ -1335,6 +1342,7 @@ lazy val monacoDesktop = (project in file("monaco/desktop"))
       monacoGallerySources, (file("monaco") / "gallery" / "desktop" / "src" / "main" / "scala").getAbsoluteFile),
     libraryDependencies += "com.outr" %% "spice-client-jvm" % spiceVersion,
     libraryDependencies += "org.typelevel" %% "fabric-io" % fabricVersion,
+    libraryDependencies += "org.apache.pdfbox" % "pdfbox" % pdfboxVersion,   // (desktop/'s PdfView)
     libraryDependencies ++= Seq("base", "graphics", "controls", "media", "web").map(m => ("org.openjfx" % s"javafx-$m" % javafxVersion).classifier(javafxPlatform)),
     libraryDependencies += "org.scalatest" %% "scalatest" % "3.2.20" % Test,
     Compile / resourceGenerators += monacoResources.taskValue,
@@ -1453,6 +1461,7 @@ lazy val terminalDesktop = (project in file("terminal/desktop"))
       desktopWebSources, terminalSources, terminalDemoSources, (file("terminal") / "demo" / "desktop" / "src" / "main" / "scala").getAbsoluteFile),
     libraryDependencies += "com.outr" %% "spice-client-jvm" % spiceVersion,
     libraryDependencies += "org.typelevel" %% "fabric-io" % fabricVersion,
+    libraryDependencies += "org.apache.pdfbox" % "pdfbox" % pdfboxVersion,   // (desktop/'s PdfView)
     libraryDependencies ++= Seq("base", "graphics", "controls", "media", "web").map(m => ("org.openjfx" % s"javafx-$m" % javafxVersion).classifier(javafxPlatform)),
     libraryDependencies += "org.scalatest" %% "scalatest" % "3.2.20" % Test,
     Compile / resourceGenerators += terminalResources.taskValue,
@@ -1985,4 +1994,39 @@ lazy val qtJvmNativesPublished = (project in file("published/qt-jvm-natives"))
       IO.write(metadata, "{\n  \"resources\": [\n    { \"glob\": \"native/linux-x86_64/*.so\" }\n  ]\n}\n")
       libraries :+ metadata
     }.taskValue
+  )
+
+// --- pdfPage: the web page webcheck's PdfCheck drives ------------------------------------------------------------
+// The example's demo=pdf (app's PdfDemo and SamplePdf) over everyui-web, linked by sbt (the example's own web build is
+// scala-cli's), laid out with pdf.js beside it as sbt-everyui's everyuiWebGuests lays it out:
+//   sbt pdfPage/pdfBundle
+//   java -cp "$(cat webcheck/out/classpath.txt)" everyui.webcheck.PdfCheck webcheck/pdf-page/out-web
+@transient val pdfBundle = taskKey[File]("The PdfCheck page in webcheck/pdf-page/out-web: main.js, index.html, the fonts and pictures, and everyui-pdfjs/")
+lazy val pdfPage = (project in file("webcheck/pdf-page"))
+  .enablePlugins(ScalaJSPlugin)
+  .dependsOn(web)
+  .settings(
+    name := "everyui-pdf-page",
+    publish / skip := true,
+    Compile / unmanagedSources ++= Seq("PdfDemo.scala", "SamplePdf.scala")
+      .map(n => (file("app") / "src" / "main" / "scala" / "everyui" / "app" / n).getAbsoluteFile),
+    scalaJSUseMainModuleInitializer := true,
+    Compile / mainClass := Some("everyui.app.PdfPage"),
+    scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)
+      .withESFeatures(_.withESVersion(org.scalajs.linker.interface.ESVersion.ES2021))),
+    pdfBundle := {
+      val root = (ThisBuild / baseDirectory).value
+      val out = baseDirectory.value / "out-web"
+      val linked = (Compile / fastLinkJS).value
+      val dir = (Compile / fastLinkJS / scalaJSLinkerOutputDirectory).value
+      val guests = (web / Compile / resources).value.filter(_.getPath.contains("everyui-pdfjs"))
+      val managed = (web / Compile / resourceManaged).value
+      IO.delete(out)
+      IO.copyFile(dir / "main.js", out / "main.js")
+      IO.copyFile(root / "memory" / "web" / "index.html", out / "index.html")
+      (root / "assets" / "fonts" * "*.ttf").get().foreach(f => IO.copyFile(f, out / "fonts" / f.getName))
+      (root / "assets" / "images" * "*").get().foreach(f => IO.copyFile(f, out / "images" / f.getName))
+      guests.foreach(f => IO.copyFile(f, out / IO.relativize(managed, f).getOrElse(f.getName)))
+      out
+    }
   )

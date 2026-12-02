@@ -4030,6 +4030,49 @@ works on the web; on Qt (0.1.79) a WebView was an empty box (`Platform.webViews(
   QtWalk's `shows:x:y:rrggbb` waits for a colour on the screen (`eui_test_screen_pixel`), as an engine drawing on its
   own tells nothing as it draws. The players are muted (`--mute-audio`, and no sound server to reach).
 
+## PdfView: one component, each platform's renderer (2026-12-02)
+
+`everyui.media.PdfView` shows a PDF on every platform. The layout is EveryUI's own, in shared code: the pages one under
+another in a box of its own that it scrolls itself (an offset it clamps, the wheel's both axes, a finger's drag, the
+keys), each a white `PdfPageSlot` holding an `ImageView` of the page and the selection's marks; a fit to the width or the
+page, or a zoom, is units to a point (a zoom of 1 is a browser's 100%, 4/3 of a unit a point). Only the pages within a
+view's height of the view are drawn, and each at `scale × Platform.pixelRatio()` pixels a point, so it is sharp at any
+zoom and on any screen; a zoom or a scroll redraws once it has rested 0.12 s, the old picture stretched until the new
+one comes, and a page two views away lets its picture go.
+
+What each platform lends is small (`everyui.render.PdfAccess`, an object in each backend as `FileAccess` is, and
+`PdfDocument`): open bytes (or say why not: `PdfProblem`), a page's size in points, a page drawn at a scale as a
+picture's address (released when the slot is done with it), and a page's words with their boxes in points. Selection,
+copying, paging and zoom are shared. So the platforms differ only in their renderers:
+
+- **Web: pdf.js**, bundled (project/PdfJsAssets.scala: npm's `pdfjs-dist`, its integrity checked, as hls.js's is) and
+  loaded only as the first PDF opens (`PdfJs`, through `PageScript` as an ES module: `load.mjs` imports pdf.js and
+  puts it on `window.everyuiPdfjs`), its worker and data beside it. A page is drawn into a canvas, handed on as a PNG's
+  object URL; its words come from `getTextContent`, the text layer's data, each run split at its spaces by its share of
+  the run's width. No DOM text layer: the selection is the shared one, as everywhere.
+- **Qt: Qt PDF**, in everyui-qt-media (beside the players, so a tray or a form maps none of it). `QPdfPageRenderer`
+  draws on its own threads; the picture goes straight into the layer's pictures (`keepPicture`, a QImage, no PNG) under
+  a name `everyui-pdf:<doc>/<n>` that `Pictures` finds there, so raster's picture node and the quick renderer's texture
+  both draw it as any picture. Words are `QPdfDocument::getAllText` split at spaces, each word's box from
+  `getSelectionAtIndex`. It builds on Qt 6.4 (the floor, `qt6-pdf-dev` in its image, now `24.04-pdf`) and on the
+  bundle's Qt (`qtpdf`, an extension repository of its own, as Qt WebEngine's is: QtSdk's extensions).
+- **JavaFX: Apache PDFBox** 3.0.8: Apache-2.0 like EveryUI, pure Java, so nothing native is added to an app's
+  distribution and it runs wherever the JVM does (the alternatives: pdf.js in JavaFX's WebView, which a PdfView would
+  then be a page of, losing the shared layout; MuPDF, AGPL; PDFium through a binding, a native library per platform).
+  A document has a thread of its own (PDFBox is not to be used from two at once); a page is a `BufferedImage` written
+  as a PNG source; words from `PDFTextStripper` with each letter's place.
+- **Android: PdfRenderer**, a page a bitmap on white (PdfRenderer draws on nothing). It reads no words before Android
+  15, and since then only as runs with their lines' boxes, so no selection there.
+- **Apple TV: PDFKit**, which the tvOS SDK has (checked against the tvOS 26.2 SDK on the Mac: PDFKit.framework with
+  tvOS targets, typechecking at tvOS 15). Weakly linked (`@_weakLinked import`, and `-weak_framework` in
+  tools/tvos-run.sh), so a tvOS without it starts and says `NoRenderer`. A page drawn with `PDFPage.draw` into a
+  UIGraphicsImageRenderer on white, written as a PNG file whose `file:` address a picture shows; words from
+  `PDFPage.string` and each word's `selection(for:)` bounds.
+- **Roku: none**, said as such.
+
+A problem is said in the view with what it offers: open elsewhere (`Files.source` and `Platform.openUrl`, where a
+file opens in another app: the web, Qt and the JavaFX desktop) and save (`Files.save`, where the platform saves).
+
 ## IMMEDIATE NEXT STEP
 
 **-2. NaboTV, a screen at a time** (app in the NaboTV repo, `app/everyui`). The sign-in screens run on the desktop

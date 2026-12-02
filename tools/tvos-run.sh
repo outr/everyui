@@ -105,9 +105,9 @@ XCENT="rm -f sim.xcent && plutil -create xml1 sim.xcent && \
 $SSH "$MAC" "cd $APP && rm -rf EveryUI.app && mkdir -p EveryUI.app && \
   $XCENT && \
   xcrun -sdk $SDK swiftc -O -j\$(sysctl -n hw.ncpu) -suppress-warnings -D EVERYUI_DRIVE -target arm64-apple-${OS}${SDK_VERSION}-simulator \
-    -framework UIKit -framework CoreText -framework QuartzCore \
+    -framework UIKit -framework CoreText -framework QuartzCore -Xlinker -weak_framework -Xlinker PDFKit \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker sim.xcent \
-    $LINK src/ScalaRuntime.swift src/UniversalRuntime.swift src/MediaRuntime.swift \
+    $LINK src/ScalaRuntime.swift src/UniversalRuntime.swift src/MediaRuntime.swift src/PdfRuntime.swift \
     src/App*.swift src/main.swift -o EveryUI.app/EveryUI 2>&1 | grep -v '^\$'; \
   test -x EveryUI.app/EveryUI && cp src/Info.plist EveryUI.app/ && \
   rsync -a --exclude '*.swift' --exclude Info.plist --exclude Assets.xcassets src/ EveryUI.app/ && \

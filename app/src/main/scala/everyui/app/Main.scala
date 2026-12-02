@@ -111,6 +111,8 @@ import everyui.render.Platform
   *              to 40 in 300 to 900, with blank lines, a long word and spaced lines (`page=1` to `page=3`)
   *   badge      list rows with long badges (a file's folder and counts), cut from the start to fit after the names at
   *              400 wide, whole where there is room, and cut in the middle and at the end (`rtl=1`)
+  *   pdf        a PDF in a PdfView: the sample (SamplePdf), paged, zoomed and selected by the launch's words
+  *              (`file=damaged`, `fit=page`, `zoom=`, `page=`, `select=1`, `src=`), what it does logged (PdfDemo)
   *   webview    a page of the web (WebView) that is pinged and answers: web/webview.html beside the web build, or
   *              `src=<url>` (the same page on another origin); an empty box where there is no engine to lend;
   *              `sandbox=none|scripts|<flags>` shows web/sandbox.html sandboxed, trying to reach the app
@@ -322,6 +324,7 @@ import everyui.render.Platform
   else if (demo == "icons") IconsDemo.run()
   else if (demo == "textmeasure") TextMeasureDemo.run()
   else if (demo == "webview") WebViewDemo.run()
+  else if (demo == "pdf") PdfDemo.run()
   else if (demo == "webfit") WebFitDemo.run()
   else if (demo == "badge") BadgeDemo.run()
   else if (demo == "tabs") TabsDemo.run()

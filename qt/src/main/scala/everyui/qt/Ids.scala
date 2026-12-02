@@ -140,6 +140,7 @@ object Ids {
   final val Drop = 45
   final val Sound = 46
   final val Popup = 47
+  final val PdfDrawn = 48
   final val WebMessage = 49
   final val WebFocus = 50
   final val WebRequest = 51

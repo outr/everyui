@@ -5766,6 +5766,13 @@ bool leafNow(const Node &n) { return leafNode(n); }
 bool lendsOpacityNow(const Node &n) { return lendsOpacity(n); }
 bool reachesCornersNow(const Node &n) { return reachesCorners(n); }
 
+void keepPicture(const QString &name, const QImage &image) {
+  looks++;
+  images.insert(name, new QImage(image), std::max<qsizetype>(1, image.sizeInBytes() / 1024));
+}
+
+void dropPicture(const QString &name) { images.remove(name); }
+
 QImage pictureNow(const QString &name) {
   if (QImage *held = images.object(name)) return *held;
   return QImage(name);

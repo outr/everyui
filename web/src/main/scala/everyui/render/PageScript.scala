@@ -4,10 +4,10 @@ import org.scalajs.dom
 
 import scala.scalajs.js
 
-/** A library's script put in the page by `<script src>` (hls.js, LiveKit's client): once, the first time something
+/** A library's script put in the page by `<script src>` (hls.js, LiveKit's client; pdf.js as a module, `module`): once, the first time something
   * needs it, and never before. `present` says whether it is in the page (its global defined), `src` where it is, and
   * `what` names it in the log where it cannot be loaded. */
-class PageScript(what: String, present: () => Boolean, src: () => String) {
+class PageScript(what: String, present: () => Boolean, src: () => String, module: Boolean = false) {
   private var loaded = false
   private var loading = false
   private var waiting: List[Boolean => Unit] = Nil
@@ -24,6 +24,7 @@ class PageScript(what: String, present: () => Boolean, src: () => String) {
       if (!loading) {
         loading = true
         val tag = dom.document.createElement("script").asInstanceOf[dom.html.Script]
+        if (module) tag.`type` = "module"   // (an ES module: pdf.js's)
         tag.src = src()
         tag.addEventListener("load", (_: dom.Event) => done(present()))
         tag.addEventListener("error", (_: dom.Event) => {
