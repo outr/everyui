@@ -34,8 +34,10 @@ private[window] object LocalLock {
     t.start()
   }
 
-  /** Each line said to the socket at `path` answered with `answer`'s, on a thread of its own. */
-  def serve(path: String, answer: String => String): Unit = {
+  /** Each line said to the socket at `path` answered with `answer`'s, on a thread of its own; `answered` told the line
+    * and its answer once the answer is written (never where the one who asked has gone: the write fails, with no
+    * SIGPIPE). */
+  def serve(path: String, answer: String => String, answered: (String, String) => Unit): Unit = {
     Zone.acquire { implicit z => Posix.unlink(toCString(path)) }
     val server = Posix.socket(1, 1 | 524288, 0)   // AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC
     val bound = server >= 0 && address(path)((a, n) => Posix.bind(server, a, n)) == 0 && Posix.listen(server, 8) == 0
@@ -47,7 +49,11 @@ private[window] object LocalLock {
           val c = Posix.accept(server, null, null)
           if (c < 0) going = false
           else {
-            try write(c, answer(readLine(c)) + "\n")
+            try {
+              val line = readLine(c)
+              val said = answer(line)
+              if (sent(c, said + "\n")) answered(line, said)
+            }
             finally Posix.close(c)
           }
         }
@@ -57,15 +63,16 @@ private[window] object LocalLock {
     }
   }
 
-  /** `line` said to the socket at `path`, and its answer; None where nothing answers there. */
-  def ask(path: String, line: String): Option[String] = {
+  /** `line` said to the socket at `path`, and its answer, waited for `waitMillis` at most: None where nothing listens
+    * there, "" where it was heard but no answer came in time. */
+  def ask(path: String, line: String, waitMillis: Long): Option[String] = {
     val c = Posix.socket(1, 1 | 524288, 0)
     if (c < 0) None
     else try {
       if (address(path)((a, n) => Posix.connect(c, a, n)) != 0) None
       else {
         write(c, line + "\n")
-        Some(readLine(c))
+        Some(readLine(c, System.nanoTime() + waitMillis * 1000000L))
       }
     }
     finally Posix.close(c)
@@ -101,15 +108,50 @@ private[window] object LocalLock {
     }
   }
 
-  private def readLine(c: CInt): String = {
+  // `s` written to `c` whole, without SIGPIPE where the other end has gone (MSG_NOSIGNAL): whether it was
+  private def sent(c: CInt, s: String): Boolean = {
+    val bytes = s.getBytes("UTF-8")
+    var at = 0
+    var ok = true
+    while (ok && at < bytes.length) {
+      val n = Posix.send(c, bytes.at(at), (bytes.length - at).toCSize, 0x4000).toInt
+      if (n <= 0) ok = false else at += n
+    }
+    ok
+  }
+
+  // a line read, waited for until `deadline` (System.nanoTime) where there is one; what came by then where it ends first
+  private def readLine(c: CInt, deadline: Long = -1L): String = {
     val out = new java.io.ByteArrayOutputStream
     val one = new Array[Byte](1)
     var done = false
     while (!done) {
-      if (Posix.read(c, one.at(0), 1.toCSize).toInt <= 0 || one(0) == '\n'.toByte) done = true
+      if (deadline >= 0L && !readable(c, deadline)) done = true
+      else if (Posix.read(c, one.at(0), 1.toCSize).toInt <= 0 || one(0) == '\n'.toByte) done = true
       else out.write(one(0).toInt)
     }
     new String(out.toByteArray, "UTF-8")
+  }
+
+  // whether `c` has something to read (or has ended) before `deadline`: poll(2), a struct pollfd of the descriptor,
+  // POLLIN, and what came back
+  private def readable(c: CInt, deadline: Long): Boolean = {
+    val fds = stackalloc[Byte](8)
+    !(fds.asInstanceOf[Ptr[CInt]]) = c
+    !((fds + 4).asInstanceOf[Ptr[CShort]]) = 1.toShort   // POLLIN
+    !((fds + 6).asInstanceOf[Ptr[CShort]]) = 0.toShort
+    var answer = 0
+    var going = true
+    while (going) {
+      val left = (deadline - System.nanoTime()) / 1000000L
+      if (left <= 0L) going = false
+      else {
+        answer = Posix.poll(fds, 1.toUSize, math.min(left, 1000L).toInt)
+        // again on none yet, and on an interrupted wait (-1, EINTR: a collection's signal)
+        if (answer > 0) going = false
+      }
+    }
+    answer > 0
   }
 
   @extern private object Posix {
@@ -125,5 +167,7 @@ private[window] object LocalLock {
     @blocking def read(fd: CInt, buffer: Ptr[Byte], count: CSize): CSSize = extern
     @blocking def write(fd: CInt, buffer: Ptr[Byte], count: CSize): CSSize = extern
     def close(fd: CInt): CInt = extern
+    @blocking def send(fd: CInt, buffer: Ptr[Byte], count: CSize, flags: CInt): CSSize = extern
+    @blocking def poll(fds: Ptr[Byte], count: CSize, timeout: CInt): CInt = extern
   }
 }

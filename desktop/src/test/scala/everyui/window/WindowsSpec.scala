@@ -30,11 +30,13 @@ class WindowsSpec extends AnyWordSpec with Matchers {
     "everyui.desktop.DesktopApp")
 
   private def run(bus: Boolean, headless: Boolean = false, closing: Boolean = false, kept: Boolean = false,
-                  maximized: Boolean = false): Unit = {
+                  maximized: Boolean = false, handOver: String = ""): Unit = {
     val h = new WindowsHarness(jvm, new File(".").getAbsoluteFile, bus)
     var failed: List[String] = Nil
     val runs: Double => ((String, Boolean) => Unit) => Unit =
       if (headless) h.headless else if (closing) h.closing else if (kept) h.kept else if (maximized) h.maximized
+      else if (handOver == "fail") (s => h.failing(s, false)) else if (handOver == "close") (s => h.failing(s, true))
+      else if (handOver == "slow") h.slow else if (handOver == "hung") h.hung
       else h.scenario
     try runs(60.0) { (what, held) => if (!held) failed = failed :+ what }
     finally {
@@ -70,5 +72,12 @@ class WindowsSpec extends AnyWordSpec with Matchers {
     "leave the others working as one closes, and end the process as the last does" in run(bus = false, closing = true)
     "go on with every window closed where the app keeps going" in run(bus = false, kept = true)
     "show its first window maximised with --maximized" in run(bus = false, maximized = true)
+    "keep a window whose run throws, the launch handed over ending" in run(bus = false, handOver = "fail")
+    "close it where the app's onRunFailed does" in run(bus = false, handOver = "close")
+    "end a launch as soon as the primary hears it, however long its window takes, on the bus" in
+      run(bus = true, handOver = "slow")
+    "and by the lock file, however long the window takes" in run(bus = false, handOver = "slow")
+    "go its own way after a short wait where the primary answers nothing, on the bus" in run(bus = true, handOver = "hung")
+    "and by the lock file, where the primary answers nothing" in run(bus = false, handOver = "hung")
   }
 }

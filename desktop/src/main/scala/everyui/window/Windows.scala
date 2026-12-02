@@ -129,6 +129,39 @@ object Windows {
       DBusConnection.session(deliver).map(b => WindowBus.elect(b, busName, ask)).getOrElse(WindowLock.elect(directory, ask))
     }
 
+  /** How long a launch waits for the running app (its primary) to hear what it hands over, in milliseconds: the primary
+    * answers on a thread of its own as soon as it hears it, whatever its own thread is doing, so this is short; where
+    * nothing answers in it (a primary hung or gone), the launch goes its own way. */
+  private[window] val HandOverWait: Long = 2000L
+
+  /** What another launch asks of the primary, heard on the thread that reads the bus or the socket, before the app's
+    * thread does anything with it: whether it is taken (a raise always; a window at a path where the path is one a
+    * window opens at, or "" the app's own start), and if so, done later on the app's thread (`asked`), however long
+    * that window's content takes to make. The launch that asked ends on a yes. */
+  private[window] def heard(what: String, path: String): Boolean = takes(what, path) && {
+    carry(what, path)
+    true
+  }
+
+  /** Whether what another launch asks is taken: a raise always, a window at a path where the path is one a window opens
+    * at ("" the app's own start). */
+  private[window] def takes(what: String, path: String): Boolean = what match {
+    case "raise" => true
+    case "open" => path.isEmpty || valid(path)
+    case _ => false
+  }
+
+  /** What another launch asked, taken, done on the app's thread (`asked`). */
+  private[window] def carry(what: String, path: String): Unit = deliver(() => asked(what, path))
+
+  /** As `heard`, for a launch that waits until `until` (this machine's clock, in milliseconds) and goes its own way after:
+    * heard too near that, or after it, it is answered no and left undone. */
+  private[window] def heardBy(what: String, path: String, until: Long): Boolean =
+    System.currentTimeMillis() < until - HandOverMargin && heard(what, path)
+
+  // what an answer is given to reach the launch that asked before it stops waiting
+  private val HandOverMargin: Long = 250L
+
   /** What another launch asks of the primary, on the app's thread: a new window (at `path`, "" the app's own start),
     * or the window acting brought forward, where one is shown: a tray's window, never shown, stays hidden, and nothing
     * is raised (a new window opens beside it, and shows nothing of the hidden one). Whether it was done. */
@@ -144,6 +177,10 @@ object Windows {
     everyui.scribe.info("[windows] asked to " + what + ", shown " + showing + " before and " + shown() + " after")
     done
   }
+
+  /** Said where the running app did not answer a hand-off in time (`HandOverWait`), `waited` milliseconds on. */
+  private[window] def unanswered(waited: Long): Unit =
+    everyui.scribe.info("[windows] the running app did not answer in " + waited + " ms: this launch goes its own way")
 
   /** This launch is not the primary, as it begins. */
   private[window] def secondary(): Unit = isPrimary @= false

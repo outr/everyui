@@ -221,6 +221,75 @@ class WindowsHarness(launch: List[String], root: File, bus: Boolean) {
       asked.filter(_._1 == "open") == List(("open", false, true)))
   }
 
+  private val Made = """.*\[windows\] pid (\d+) window (\d+) made.*""".r
+  private val Failed = """.*\[windows\] pid (\d+) window (\d+) run failed: .*""".r
+  private val Unanswered = """.*\[windows\] the running app did not answer in (\d+) ms.*""".r
+
+  /** The windows whose content was made, and those whose `run` threw, by process and number. */
+  def made: List[(Long, Int)] = lines.collect { case Made(p, w) => (p.toLong, w.toInt) }
+  def failed: List[(Long, Int)] = lines.collect { case Failed(p, w) => (p.toLong, w.toInt) }
+  /** How long each launch the running app did not answer waited, in milliseconds. */
+  def unanswered: List[Long] = lines.collect { case Unanswered(ms) => ms.toLong }
+
+  /** A window whose `run` throws, opened for a launch handed to the primary: the launch ends, the window is kept, shown
+    * with what went wrong (the demo's `Window.onRunFailed` says it failed, then shows EveryUI's own), and the app goes
+    * on opening windows; with `--onfail=close` the app's handler closes it. */
+  def failing(seconds: Double, close: Boolean)(check: (String, Boolean) => Unit): Unit = {
+    val a = start((if (close) List("--onfail=close") else Nil)*)
+    val first = await(seconds)(s => s.pid == a.pid && s.window == 1)
+    check("the first launch is the primary", first.exists(_.primary))
+    val b = start("--path=/fail/1")
+    val handed = ended(b, seconds)
+    check("a launch whose window's run throws hands itself over and ends, with nothing wrong", handed)
+    check("the primary hears that window's run fail", until(seconds)(failed.nonEmpty) && failed == List((a.pid, 2)))
+    if (close) check("the app's onRunFailed closes it", until(seconds)(closed.contains((a.pid, 2))))
+    else {
+      val c = start("--path=/x/1")
+      check("the app goes on: another launch's window opens beside it", ended(c, seconds) &&
+        until(seconds)(made.contains((a.pid, 3))))
+      check("the failed window is kept open", closed.isEmpty)
+    }
+    check("no launch waited for an answer", unanswered.isEmpty)
+    check("every window is in the one process", processes == List(a.pid))
+  }
+
+  /** A launch handed over ends as soon as the primary hears it, however long its window takes (ten seconds, the app's
+    * thread held), and another launch meanwhile is answered at once too. */
+  def slow(seconds: Double)(check: (String, Boolean) => Unit): Unit = {
+    val a = start()
+    await(seconds)(s => s.pid == a.pid && s.window == 1)
+    val b = start("--path=/slow/10/a")
+    val handed = ended(b, seconds)
+    check("a launch whose window takes ten seconds ends on the answer, before its window is made",
+      handed && !made.exists(_._2 == 2))
+    val c = start("--path=/x/2")
+    check("another launch, while the app's thread is held, is answered and ends", ended(c, seconds))
+    check("both windows are made in the primary, in turn", until(seconds)(made.contains((a.pid, 2)) &&
+      made.contains((a.pid, 3))) && said.filter(_.window > 1).map(_.path) == List("/slow/10/a", "/x/2"))
+    check("no launch waited for an answer", unanswered.isEmpty)
+    check("every window is in the one process", processes == List(a.pid))
+  }
+
+  /** The primary stopped (SIGSTOP: hung, its socket and its bus connection still there): a launch waits a short while,
+    * then runs as a window of its own, which the primary, going on again, does not open a second time. */
+  def hung(seconds: Double)(check: (String, Boolean) => Unit): Unit = {
+    val a = start()
+    await(seconds)(s => s.pid == a.pid && s.window == 1)
+    def signal(name: String): Unit =
+      new ProcessBuilder("kill", "-" + name, a.pid.toString).start().waitFor(10L, java.util.concurrent.TimeUnit.SECONDS)
+    signal("STOP")
+    try {
+      val b = start("--path=/y/1")
+      check("a launch the primary does not answer runs as a window of its own", await(seconds)(s =>
+        s.pid == b.pid && s.path == "/y/1").exists(!_.primary))
+      check("after a short wait", unanswered.size == 1 && unanswered.forall(ms => ms >= 1900L && ms < 3500L))
+    }
+    finally signal("CONT")
+    Thread.sleep(3000L)
+    check("the primary, going on again, does not open that window too",
+      !said.exists(s => s.pid == a.pid && s.path == "/y/1") && processes.size == 2)
+  }
+
   /** What the app logged, for a failure's report. */
   def logged: String = if (log.isFile) new String(Files.readAllBytes(log.toPath), "UTF-8") else ""
 

@@ -16,6 +16,8 @@ class DBusConnection private (channel: DBusSocket, deliver: (() => Unit) => Unit
   // replies heard on the reading thread itself, by a caller waiting for them (`ask`)
   private val direct = new ConcurrentHashMap[Int, DBusMessage => Unit]()
   @volatile private var exported: Map[String, DBusMessage => Option[(String, List[Any])]] = Map.empty
+  // paths answered on the reading thread itself (`serveNow`)
+  @volatile private var exportedNow: Map[String, DBusMessage => Option[(String, List[Any])]] = Map.empty
   @volatile private var listeners: List[DBusMessage => Unit] = Nil
   @volatile private var open = true
   /** The bus's name for this connection (":1.42"), once it has said Hello. */
@@ -41,17 +43,17 @@ class DBusConnection private (channel: DBusSocket, deliver: (() => Unit) => Unit
       signature = signature, body = args))
   }
 
-  /** `call`, waited for (five seconds at most) on this thread, its reply heard here rather than through `deliver`: for
-    * what must be known before going on (the bus's Hello, whether a name has an owner). Never from the reading
-    * thread. */
+  /** `call`, waited for (`waitMillis`, five seconds by default) on this thread, its reply heard here rather than through
+    * `deliver`: for what must be known before going on (the bus's Hello, whether a name has an owner). Never from the
+    * reading thread. Only a return is given back, unless `errors`, which gives an error back too (`errorName` set). */
   def ask(destination: String, path: String, interface: String, member: String, signature: String = "",
-          args: List[Any] = Nil): Option[DBusMessage] = {
+          args: List[Any] = Nil, waitMillis: Long = 5000L, errors: Boolean = false): Option[DBusMessage] = {
     val answer = new java.util.concurrent.CompletableFuture[DBusMessage]()
     val serial = nextSerial()
     direct.put(serial, m => answer.complete(m))
     send(DBusMessage(DBusMessage.Call, serial, path, interface, member, destination = destination,
       signature = signature, body = args))
-    try Some(answer.get(5, java.util.concurrent.TimeUnit.SECONDS)).filter(_.kind == DBusMessage.Return)
+    try Some(answer.get(waitMillis, java.util.concurrent.TimeUnit.MILLISECONDS)).filter(m => errors || m.kind == DBusMessage.Return)
     catch { case _: Exception =>
       direct.remove(serial)
       None
@@ -66,6 +68,11 @@ class DBusConnection private (channel: DBusSocket, deliver: (() => Unit) => Unit
     * such method. */
   def serve(path: String)(handler: DBusMessage => Option[(String, List[Any])]): Unit =
     exported = exported + (path -> handler)
+
+  /** As `serve`, but answered on the thread that reads the bus, as soon as the call is heard, whatever `deliver`'s thread
+    * is doing: for an answer that must not wait for the app (`handler` quick, and safe off the app's thread). */
+  def serveNow(path: String)(handler: DBusMessage => Option[(String, List[Any])]): Unit =
+    exportedNow = exportedNow + (path -> handler)
 
   /** Every signal that reaches this connection (as the bus's match rules let them: `addMatch`). */
   def onSignal(f: DBusMessage => Unit): Unit = listeners = f :: listeners
@@ -91,12 +98,12 @@ class DBusConnection private (channel: DBusSocket, deliver: (() => Unit) => Unit
         if (f != null) deliver(() => f(m))
       }
     case DBusMessage.Signal => deliver(() => listeners.foreach(_(m)))
-    case DBusMessage.Call => deliver(() => answer(m))
+    case DBusMessage.Call => if (exportedNow.contains(m.path)) answer(m) else deliver(() => answer(m))
     case _ => ()
   }
 
   private def answer(m: DBusMessage): Unit = {
-    val handled = exported.get(m.path).flatMap(h =>
+    val handled = exportedNow.get(m.path).orElse(exported.get(m.path)).flatMap(h =>
       try h(m)
       catch { case t: Throwable =>
         everyui.scribe.warn("dbus: " + m.interface + "." + m.member + " on " + m.path + " failed: " + t)

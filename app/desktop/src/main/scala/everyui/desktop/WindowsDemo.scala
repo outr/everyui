@@ -14,7 +14,10 @@ import reactify.*
   * the process, in a colour of its path's own; New window (a button, and the tray's menu, which the primary shows)
   * opens another at `/w/<pid>-<n>`. Each window logs itself as it starts and as its process becomes the primary
   * ("[ui] [windows] pid 4242 window 2 at /w/4242-1, primary true"), and as it closes ("[ui] [windows] pid 4242 window 2
-  * closed"), for a check to read. `setup` is the app's once (its tray), `run` each window's. */
+  * closed"), for a check to read. `setup` is the app's once (its tray), `run` each window's. A window at `/fail/…`
+  * throws as its content is made, and one at `/slow/<s>/…` takes `s` seconds to make it (the app's thread held, as a
+  * heavy window holds it); a failed one is logged ("[windows] pid 4242 window 3 run failed: …") and shows what EveryUI
+  * shows (`Window.showRunFailed`), or is closed with `--onfail=close`. */
 object WindowsDemo {
   private val shades = List("#e3f2fd", "#fff3e0", "#e8f5e9", "#f3e5f5", "#fffde7", "#e0f7fa")
   private lazy val pid = new java.io.File("/proc/self").getCanonicalFile.getName
@@ -32,6 +35,10 @@ object WindowsDemo {
   def setup(): Unit = {
     if (Tray.supported) Tray.show(TrayImage.disc(Theme.accent(), 64), "Windows demo").foreach { t =>
       t.menu := List(MenuItem("New window", () => open()), MenuItem.separator, MenuItem("Quit", () => sys.exit(0)))
+    }
+    Window.onRunFailed { (w, t) =>
+      Platform.log("[windows] pid " + pid + " window " + w.number + " run failed: " + t.getMessage)
+      if (Platform.launchArg("onfail") == "close") w.close() else Window.showRunFailed(w, t)
     }
     val steps = Platform.launchArg("auto").split(',').toList.filter(_.nonEmpty)
     def step(left: List[String]): Unit = left match {
@@ -60,6 +67,9 @@ object WindowsDemo {
     said()
     Windows.primary.attach(_ => if (here.isOpen) said())
     here.onClose(() => Platform.log("[windows] pid " + pid + " window " + here.number + " closed"))
+    if (where.startsWith("/fail/")) throw new IllegalStateException("the demo's window at " + where + " fails")
+    if (where.startsWith("/slow/"))
+      where.split('/').lift(2).flatMap(_.toDoubleOption).foreach(s => Thread.sleep((s * 1000.0).toLong))
 
     val ground = new Container {
       size.width := root.size.width()
@@ -81,5 +91,6 @@ object WindowsDemo {
         new Button("New window", () => open()))
     }
     root.children ++= List(ground, card)
+    Platform.log("[windows] pid " + pid + " window " + here.number + " made")
   }
 }

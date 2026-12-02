@@ -101,6 +101,7 @@ object Words {
   def you: String = apply("push.you")
 
   private lazy val english: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Cancel", "close" -> "Close",
+    "window.failed" -> "This window couldn't open.",
     "pdf.previous" -> "Previous page", "pdf.next" -> "Next page", "pdf.page" -> "{page} of {count}",
     "pdf.zoomIn" -> "Zoom in", "pdf.zoomOut" -> "Zoom out", "pdf.fitWidth" -> "Fit to width",
     "pdf.fitPage" -> "Fit the page", "pdf.damaged" -> "This PDF is damaged and can't be shown.",
@@ -291,6 +292,7 @@ object Words {
     "push.copied" -> "Copied")
 
   private lazy val german: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Abbrechen", "close" -> "Schließen",
+    "window.failed" -> "Dieses Fenster konnte nicht geöffnet werden.",
     "pdf.previous" -> "Vorherige Seite", "pdf.next" -> "Nächste Seite", "pdf.page" -> "{page} von {count}",
     "pdf.zoomIn" -> "Vergrößern", "pdf.zoomOut" -> "Verkleinern", "pdf.fitWidth" -> "An Breite anpassen",
     "pdf.fitPage" -> "Ganze Seite",
@@ -499,6 +501,7 @@ object Words {
     "push.copied" -> "Kopiert")
 
   private lazy val spanish: Map[String, String] = Map("ok" -> "Aceptar", "cancel" -> "Cancelar", "close" -> "Cerrar",
+    "window.failed" -> "No se pudo abrir esta ventana.",
     "pdf.previous" -> "Página anterior", "pdf.next" -> "Página siguiente", "pdf.page" -> "{page} de {count}",
     "pdf.zoomIn" -> "Ampliar", "pdf.zoomOut" -> "Reducir", "pdf.fitWidth" -> "Ajustar al ancho",
     "pdf.fitPage" -> "Página completa", "pdf.damaged" -> "Este PDF está dañado y no se puede mostrar.",
@@ -704,6 +707,7 @@ object Words {
     "push.copied" -> "Copiado")
 
   private lazy val french: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Annuler", "close" -> "Fermer",
+    "window.failed" -> "Cette fenêtre n'a pas pu s'ouvrir.",
     "pdf.previous" -> "Page précédente", "pdf.next" -> "Page suivante", "pdf.page" -> "{page} sur {count}",
     "pdf.zoomIn" -> "Agrandir", "pdf.zoomOut" -> "Réduire", "pdf.fitWidth" -> "Ajuster à la largeur",
     "pdf.fitPage" -> "Page entière", "pdf.damaged" -> "Ce PDF est endommagé et ne peut pas être affiché.",
@@ -914,6 +918,7 @@ object Words {
     "push.copied" -> "Copié")
 
   private lazy val italian: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Annulla", "close" -> "Chiudi",
+    "window.failed" -> "Impossibile aprire questa finestra.",
     "pdf.previous" -> "Pagina precedente", "pdf.next" -> "Pagina successiva", "pdf.page" -> "{page} di {count}",
     "pdf.zoomIn" -> "Ingrandisci", "pdf.zoomOut" -> "Riduci", "pdf.fitWidth" -> "Adatta alla larghezza",
     "pdf.fitPage" -> "Pagina intera", "pdf.damaged" -> "Questo PDF è danneggiato e non può essere mostrato.",
@@ -1116,6 +1121,7 @@ object Words {
     "push.copied" -> "Copiato")
 
   private lazy val dutch: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Annuleren", "close" -> "Sluiten",
+    "window.failed" -> "Dit venster kon niet worden geopend.",
     "pdf.previous" -> "Vorige pagina", "pdf.next" -> "Volgende pagina", "pdf.page" -> "{page} van {count}",
     "pdf.zoomIn" -> "Inzoomen", "pdf.zoomOut" -> "Uitzoomen", "pdf.fitWidth" -> "Passend in breedte",
     "pdf.fitPage" -> "Hele pagina", "pdf.damaged" -> "Deze pdf is beschadigd en kan niet worden getoond.",
@@ -1320,6 +1326,7 @@ object Words {
     "push.copied" -> "Gekopieerd")
 
   private lazy val portuguese: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Cancelar", "close" -> "Fechar",
+    "window.failed" -> "Não foi possível abrir esta janela.",
     "pdf.previous" -> "Página anterior", "pdf.next" -> "Página seguinte", "pdf.page" -> "{page} de {count}",
     "pdf.zoomIn" -> "Ampliar", "pdf.zoomOut" -> "Reduzir", "pdf.fitWidth" -> "Ajustar à largura",
     "pdf.fitPage" -> "Página inteira", "pdf.damaged" -> "Este PDF está danificado e não pode ser mostrado.",
@@ -1523,6 +1530,7 @@ object Words {
     "push.copied" -> "Copiado")
 
   private lazy val turkish: Map[String, String] = Map("ok" -> "Tamam", "cancel" -> "İptal", "close" -> "Kapat",
+    "window.failed" -> "Bu pencere açılamadı.",
     "pdf.previous" -> "Önceki sayfa", "pdf.next" -> "Sonraki sayfa", "pdf.page" -> "{page} / {count}",
     "pdf.zoomIn" -> "Yakınlaştır", "pdf.zoomOut" -> "Uzaklaştır", "pdf.fitWidth" -> "Genişliğe sığdır",
     "pdf.fitPage" -> "Tam sayfa", "pdf.damaged" -> "Bu PDF bozuk ve gösterilemiyor.",
@@ -1719,6 +1727,7 @@ object Words {
 
   // Arabic counts: =2 is the dual, few (3 to 10) a plural, many (11 to 99) and other (100 and up) a singular.
   private lazy val arabic: Map[String, String] = Map("ok" -> "موافق", "cancel" -> "إلغاء", "close" -> "إغلاق",
+    "window.failed" -> "تعذّر فتح هذه النافذة.",
     "pdf.previous" -> "الصفحة السابقة", "pdf.next" -> "الصفحة التالية",
     "pdf.page" -> "{page} من {count}", "pdf.zoomIn" -> "تكبير", "pdf.zoomOut" -> "تصغير",
     "pdf.fitWidth" -> "ملاءمة العرض", "pdf.fitPage" -> "الصفحة كاملة",
@@ -1925,6 +1934,7 @@ object Words {
     "push.copied" -> "تم النسخ")
 
   private lazy val chinese: Map[String, String] = Map("ok" -> "确定", "cancel" -> "取消", "close" -> "关闭",
+    "window.failed" -> "无法打开此窗口。",
     "pdf.previous" -> "上一页", "pdf.next" -> "下一页", "pdf.page" -> "第 {page} 页，共 {count} 页",
     "pdf.zoomIn" -> "放大", "pdf.zoomOut" -> "缩小", "pdf.fitWidth" -> "适合宽度", "pdf.fitPage" -> "整页",
     "pdf.damaged" -> "此 PDF 已损坏，无法显示。",
@@ -2104,6 +2114,7 @@ object Words {
     "push.copied" -> "已复制")
 
   private lazy val traditionalChinese: Map[String, String] = Map("ok" -> "確定", "cancel" -> "取消", "close" -> "關閉",
+    "window.failed" -> "無法開啟此視窗。",
     "pdf.previous" -> "上一頁", "pdf.next" -> "下一頁", "pdf.page" -> "第 {page} 頁，共 {count} 頁",
     "pdf.zoomIn" -> "放大", "pdf.zoomOut" -> "縮小", "pdf.fitWidth" -> "符合寬度", "pdf.fitPage" -> "整頁",
     "pdf.damaged" -> "此 PDF 已損毀，無法顯示。",

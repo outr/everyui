@@ -185,9 +185,15 @@ object QtDesktop {
         case None => if (shown) Abi.eui_window_place(w.root, x + 32, y + 32)
       }
       Platform.setTitle(Host.app)
-      content()
     }
+    // its content: where `run` throws, the window is still shown, as `Window.onRunFailed` has it
+    val failed = try {
+      w.window.within(content())
+      None
+    }
+    catch { case scala.util.control.NonFatal(t) => Some(t) }
     Abi.eui_window(w.root, 0, 0, 1)
+    failed.foreach(t => Window.runFailed(w.window, t))
     placed(w)
     w.window
   }

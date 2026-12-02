@@ -205,11 +205,15 @@ object Desktop {
         stage.setY(s.getY + 32.0)
       }
     }
-    w.window.within {
-      w.window.root
-      content()
+    w.window.within(w.window.root)
+    // its content: where `run` throws, the window is still shown, as `Window.onRunFailed` has it
+    val failed = try {
+      w.window.within(content())
+      None
     }
+    catch { case scala.util.control.NonFatal(t) => Some(t) }
     stage.show()
+    failed.foreach(t => Window.runFailed(w.window, t))
     w.window
   }
 

@@ -7695,6 +7695,22 @@ tray.menu := List(MenuItem("New window", () => Platform.openWindow("/")), …)
     `--freeze=`, `--screenshot=` or `--walk=` (a check's run) is always independent, and remembers nothing.
   A launch with `--new-window` (the desktop file's New Window) or `--path=` asks the primary for a window at its path
   whatever `relaunch` says (but `Separate` and `Independent`), and ends.
+- **The hand-off has two steps.** The primary answers a launch as soon as it hears it, on a thread of its own (the
+  bus's reader, the socket's), whatever its drawing thread is doing, and the launch ends on that answer; the window is
+  opened after, on the drawing thread, however long its `run` takes (a heavy window holds the drawing thread for
+  seconds: the launch has long ended). A launch waits two seconds for the answer (`Windows.HandOverWait`). Where none
+  comes (a primary stopped or hung, or gone without letting go of its name or its lock), the launch says so ("[windows]
+  the running app did not answer in 2003 ms: this launch goes its own way") and runs as a process of its own beside
+  it, as `Separate` does. A primary going on after that answers the launch's request no and opens nothing: on the bus
+  the launch said when it stopped waiting (`OpenBy`, `RaiseBy`), and on the socket the answer can no longer be
+  written. A primary of an EveryUI before 0.1.80's second step is asked as before (`Open`, `Raise`).
+- **A window whose `run` throws** (one `Platform.openWindow`, the desktop file's New Window or a launch handed over
+  opened) is shown all the same, and the error reported (`everyui.error.Errors`, the log): by default with what its
+  `run` made taken away, then "This window couldn't open.", the error's message and Close (`Window.showRunFailed`).
+  `Window.onRunFailed((window, error) => …)` puts the app's own in its place, run with that window acting: close it
+  (`window.close()`), show content of its own, or call `Window.showRunFailed`. Where the app's own throws as well,
+  EveryUI's is shown. The launch that asked for it ended as the primary heard it, so the window is the running app's to
+  decide on. The first window's `run` is the launch's own, and a throw there ends the launch as before.
 - **Size and place.** As a window closes, its content's size and its place are kept (the setting `everyui.window`).
   The next launch opens at that size, and at that place. `--size=` and `--position=` override both.
 - **Where each window is** (`Window.geometry`, a `Val[Option[WindowGeometry]]`): its frame's corner on the desktop and

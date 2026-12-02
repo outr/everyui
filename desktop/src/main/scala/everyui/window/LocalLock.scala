@@ -38,8 +38,9 @@ private[window] object LocalLock {
     t.start()
   }
 
-  /** Each line said to the socket at `path` answered with `answer`'s, on a thread of its own. */
-  def serve(path: String, answer: String => String): Unit = {
+  /** Each line said to the socket at `path` answered with `answer`'s, on a thread of its own; `answered` told the line
+    * and its answer once the answer is written (never where the one who asked has gone: the write fails). */
+  def serve(path: String, answer: String => String, answered: (String, String) => Unit): Unit = {
     new File(path).delete()
     val server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
     server.bind(UnixDomainSocketAddress.of(path))
@@ -48,7 +49,9 @@ private[window] object LocalLock {
         val c = try server.accept() catch { case _: java.io.IOException => null }
         if (c != null) try {
           val line = readLine(c)
-          write(c, answer(line) + "\n")
+          val said = answer(line)
+          write(c, said + "\n")
+          answered(line, said)
         }
         catch { case _: java.io.IOException => () }
         finally c.close()
@@ -58,18 +61,48 @@ private[window] object LocalLock {
     t.start()
   }
 
-  /** `line` said to the socket at `path`, and its answer; None where nothing answers there. */
-  def ask(path: String, line: String): Option[String] =
+  /** `line` said to the socket at `path`, and its answer, waited for `waitMillis` at most: None where nothing listens
+    * there, "" where it was heard but no answer came in time. */
+  def ask(path: String, line: String, waitMillis: Long): Option[String] =
     try {
       val c = SocketChannel.open(StandardProtocolFamily.UNIX)
       try {
         c.connect(UnixDomainSocketAddress.of(path))
         write(c, line + "\n")
-        Some(readLine(c))
+        c.configureBlocking(false)
+        val selector = java.nio.channels.Selector.open()
+        try {
+          c.register(selector, java.nio.channels.SelectionKey.OP_READ)
+          Some(readLine(c, selector, System.nanoTime() + waitMillis * 1000000L))
+        }
+        finally selector.close()
       }
       finally c.close()
     }
     catch { case _: java.io.IOException => None }
+
+  // a line read without blocking, waited for until `deadline` (System.nanoTime), what came by then where it ends first
+  private def readLine(c: SocketChannel, selector: java.nio.channels.Selector, deadline: Long): String = {
+    val out = new java.io.ByteArrayOutputStream
+    val one = ByteBuffer.allocate(1)
+    var done = false
+    while (!done) {
+      one.clear()
+      val n = c.read(one)
+      if (n < 0) done = true
+      else if (n == 0) {
+        val left = (deadline - System.nanoTime()) / 1000000L
+        if (left <= 0) done = true
+        else {
+          selector.select(left)
+          selector.selectedKeys().clear()
+        }
+      }
+      else if (one.get(0) == '\n'.toByte) done = true
+      else out.write(one.get(0).toInt)
+    }
+    new String(out.toByteArray, StandardCharsets.UTF_8)
+  }
 
   private def write(c: SocketChannel, s: String): Unit = {
     val b = ByteBuffer.wrap(s.getBytes(StandardCharsets.UTF_8))

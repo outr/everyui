@@ -18,9 +18,14 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
   private val Line = """.*\[windows\] pid (\d+) window (\d+) at (\S+), primary (true|false).*""".r
   private val Closed = """.*\[windows\] pid (\d+) window (\d+) closed.*""".r
   private val Done = """.*\[windows\] pid (\d+) steps done, open ?(.*)""".r
+  private val Made = """.*\[windows\] pid (\d+) window (\d+) made.*""".r
+  private val Failed = """.*\[windows\] pid (\d+) window (\d+) run failed: .*""".r
+  private val Unanswered = """.*\[windows\] the running app did not answer in (\d+) ms.*""".r
 
   /** One run's launches, its log and its directories. */
-  private class Run {
+  private class Run(bus: Boolean = false) {
+    // a session bus of the run's own, which starts nothing, where the primary is chosen on one
+    val quiet: Option[everyui.tray.QuietBus] = if (bus) Some(new everyui.tray.QuietBus) else None
     val mark: String = "qt-windows-" + System.nanoTime()
     val dir: File = new File("/data/storage/everyui-scratch/tray/" + mark)
     // (short: the lock's socket is in it, and a socket's path is at most 108 bytes)
@@ -46,7 +51,7 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
         env.put("QT_QPA_PLATFORM", "offscreen")
         env.put("EVERYUI_QT_RENDERER", "raster")
       }
-      env.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/everyui-qt-windows-spec-bus")
+      env.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=" + quiet.fold("/nonexistent/everyui-qt-windows-spec-bus")(_.path))
       List("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME").foreach(v => env.put(v, dir.getAbsolutePath))
       env.put("XDG_RUNTIME_DIR", runtime.getAbsolutePath)
       pb.redirectErrorStream(true)
@@ -61,6 +66,11 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
     def closed: List[(Long, Int)] = lines.collect { case Closed(p, w) => (p.toLong, w.toInt) }
     def done: List[(Long, List[Int])] = lines.collect { case Done(p, open) =>
       (p.toLong, open.split(' ').toList.filter(_.nonEmpty).map(_.toInt)) }
+    /** The windows whose content was made, and those whose `run` threw, by process and number. */
+    def made: List[(Long, Int)] = lines.collect { case Made(p, w) => (p.toLong, w.toInt) }
+    def failed: List[(Long, Int)] = lines.collect { case Failed(p, w) => (p.toLong, w.toInt) }
+    /** How long each launch the running app did not answer waited, in milliseconds. */
+    def unanswered: List[Long] = lines.collect { case Unanswered(ms) => ms.toLong }
     def processes: List[Long] = QtOnDisplay.holding("--check=" + mark)
 
     def until(seconds: Double)(f: => Boolean): Boolean = {
@@ -86,12 +96,15 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
       }
       delete(dir)
       delete(runtime)
+      quiet.foreach(_.stop())
       clean
     }
   }
 
-  private def run(check: Run => Unit): Unit = {
-    val r = new Run
+  private def run(check: Run => Unit): Unit = runOn(false)(check)
+
+  private def runOn(bus: Boolean)(check: Run => Unit): Unit = {
+    val r = new Run(bus)
     try check(r)
     catch {
       case t: Throwable =>
@@ -146,5 +159,75 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
       a.isAlive shouldBe true
       r.done.head._2 shouldBe Nil
     }
+
+    "open a window whose run throws in the running app, the launch handed over ending, the window kept" in run { r =>
+      r.start()
+      r.until(60.0)(r.said.exists(s => s._2 == 1 && s._3 == "/")) shouldBe true
+      val pid = r.said.head._1
+      val b = r.start("--path=/fail/1")
+      r.ended(b, 60.0) shouldBe true
+      r.until(30.0)(r.failed.nonEmpty) shouldBe true
+      r.failed shouldBe List((pid, 2))
+      // shown with what went wrong (`Window.showRunFailed`), not closed; and the app goes on opening windows
+      val c = r.start("--path=/x/1")
+      r.ended(c, 60.0) shouldBe true
+      r.until(30.0)(r.made.contains((pid, 3))) shouldBe true
+      r.closed shouldBe Nil
+      r.unanswered shouldBe Nil
+      r.processes shouldBe List(pid)
+    }
+
+    "close a window whose run throws where the app's onRunFailed closes it" in run { r =>
+      r.start("--onfail=close")
+      r.until(60.0)(r.said.exists(s => s._2 == 1 && s._3 == "/")) shouldBe true
+      val pid = r.said.head._1
+      val b = r.start("--path=/fail/2")
+      r.ended(b, 60.0) shouldBe true
+      r.until(30.0)(r.closed.contains((pid, 2))) shouldBe true
+      r.failed shouldBe List((pid, 2))
+      r.processes shouldBe List(pid)
+    }
+
+    "end a launch handed over as soon as the running app hears it, however long its window takes" in run { r =>
+      r.start()
+      r.until(60.0)(r.said.exists(s => s._2 == 1 && s._3 == "/")) shouldBe true
+      val pid = r.said.head._1
+      // a window whose content takes ten seconds, the app's thread held all the while
+      val b = r.start("--path=/slow/10/a")
+      r.ended(b, 60.0) shouldBe true
+      // the launch ended on the answer, before the window was made
+      r.made.exists(_._2 == 2) shouldBe false
+      // another launch while the app's thread is held is answered at once too, and its window opened after
+      val c = r.start("--path=/x/2")
+      r.ended(c, 60.0) shouldBe true
+      r.until(60.0)(r.made.contains((pid, 2)) && r.made.contains((pid, 3))) shouldBe true
+      r.said.filter(_._2 > 1).map(_._3) shouldBe List("/slow/10/a", "/x/2")
+      r.unanswered shouldBe Nil
+      r.processes shouldBe List(pid)
+    }
+
+    "go its own way, after a short wait, where the running app answers nothing (on the lock's socket)" in run(hung)
+    "and on the bus" in runOn(true)(hung)
+  }
+
+  // the primary stopped (SIGSTOP: hung, its socket and its bus connection still there): a launch waits a short while,
+  // then runs as a window of its own, which the primary, going on again, does not open a second time
+  private def hung(r: Run): Unit = {
+    r.start()
+    r.until(60.0)(r.said.exists(s => s._2 == 1 && s._3 == "/")) shouldBe true
+    val pid = r.said.head._1
+    def signal(name: String): Unit =
+      new ProcessBuilder("kill", "-" + name, pid.toString).start().waitFor(10L, TimeUnit.SECONDS)
+    signal("STOP")
+    try {
+      r.start("--path=/y/1")
+      r.until(60.0)(r.said.exists(s => s._1 != pid && s._3 == "/y/1")) shouldBe true
+      r.unanswered.size shouldBe 1
+      r.unanswered.head should (be >= 1900L and be < 3500L)
+    }
+    finally signal("CONT")
+    Thread.sleep(3000L)
+    r.said.exists(s => s._1 == pid && s._3 == "/y/1") shouldBe false
+    r.processes.size shouldBe 2
   }
 }

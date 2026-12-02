@@ -151,6 +151,33 @@ object Window {
     w
   }
 
+  private var failedHeard: (Window, Throwable) => Unit = (w, t) => showRunFailed(w, t)
+
+  /** `f` told, in place of what EveryUI shows, of a window whose content threw as it was made: the launch's `run` for a
+    * window `Platform.openWindow`, the desktop file's New Window or a launch handed to the running app opened (the
+    * desktop's windows). The window is open and shown, the error reported (`everyui.error.Errors`), and `f` runs with it
+    * acting: it may close it (`close()`), put content of its own in it, or show what EveryUI does (`showRunFailed`). A
+    * launch handed over has ended by then either way: the window is the running app's to decide on. */
+  def onRunFailed(f: (Window, Throwable) => Unit): Unit = failedHeard = f
+
+  /** What a window whose content threw shows by default: what was made of it taken away, then that it could not open,
+    * the error's message, and Close. */
+  def showRunFailed(w: Window, t: Throwable): Unit = WindowFailed.show(w, t)
+
+  /** `w`'s content threw as it was made (`t`): reported, then `onRunFailed`'s, with `w` acting (what EveryUI shows where
+    * that throws too). */
+  private[everyui] def runFailed(w: Window, t: Throwable): Unit = within(w) {
+    everyui.error.Errors.report("window " + w.number.toString + " run", t)
+    if (w.isOpen) {
+      try failedHeard(w, t)
+      catch {
+        case e: Throwable =>
+          everyui.error.Errors.report("Window.onRunFailed", e)
+          if (w.isOpen) showRunFailed(w, t)
+      }
+    }
+  }
+
   /** An event of `w`'s is being heard: it acts from now on. */
   private[everyui] def act(w: Window): Unit = if (w != null && w.isOpen) acting = w
 
