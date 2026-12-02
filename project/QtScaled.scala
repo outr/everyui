@@ -19,9 +19,9 @@ object QtScaled {
   // and several windows in one runtime and popups, each drawn by it (its own Surface and View)
   // and the input and editing specs (DESIGN.md: "Input and editing on Quick"), which drive the layer's own hooks with
   // quick's window, its input glue and its editors' pictures in place; QtWindowInputSpec and QtWindowFocusSpec run both
-  // renderers themselves, as programs (QtOnDisplay), in every run of the specs. (QtIdleSpec first: on the JVM, which runs
-  // them in this order, a box of lines' spec before it left a timer or two of its own running into its quiet seconds.)
-  val inputSpecs: Seq[String] = Seq("QtIdleSpec", "QtHistorySpec", "QtTextScrollSpec", "QtPasteNameSpec", "QtWordsSpec")
+  // renderers themselves, as programs (QtOnDisplay), in every run of the specs. (QtIdleSpec last: it holds in any
+  // order, none before it leaving anything to wake it; FocusMoves asks for no timer as the focus moves.)
+  val inputSpecs: Seq[String] = Seq("QtHistorySpec", "QtTextScrollSpec", "QtPasteNameSpec", "QtWordsSpec", "QtIdleSpec")
     .map("everyui.qt." + _)
   val quickSpecs: Seq[String] = specs ++ inputSpecs ++ Seq("QtQuickParitySpec",
     "QtWindowsSpec", "QtWindowsProcessSpec", "QtWindowGeometrySpec", "QtPopupSpec").map("everyui.qt." + _)
@@ -83,7 +83,8 @@ object QtScaled {
         def trace(t: Throwable): Unit = log(t.toString)
       }
       def run(tasks: Array[TestTask]): Unit = tasks.foreach(t => run(t.execute(handler, Array(logger))))
-      run(runner.tasks(tests.filter(t => specs.contains(t.name))
+      // in the order `specs` gives, as the JVM's runs have them
+      run(runner.tasks(specs.flatMap(s => tests.find(_.name == s))
         .map(t => new TaskDef(t.name, t.fingerprint, t.explicitlySpecified, t.selectors)).toArray))
       runner.done()
       failed.toSeq

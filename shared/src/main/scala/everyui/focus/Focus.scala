@@ -229,7 +229,10 @@ object Focus {
   /** The part of the screen `c` is in (`WindowFocus.layer`). */
   def layer(c: Component): Component = c.window.focus.layer(c)
   /** Something was taken off the screen: in every window, a focus on it moves on (`WindowFocus.offScreen`). */
-  def offScreen(): Unit = Window.all.foreach(w => if (w.rooted) w.focus.offScreen())
+  def offScreen(): Unit = {
+    Window.all.foreach(w => if (w.rooted) w.focus.offScreen())
+    everyui.event.FocusMoves.offScreen()
+  }
   /** Something was put on the screen (`WindowFocus.placed`), in every window. */
   private[everyui] def placed(): Unit = Window.all.foreach(w => if (w.rooted) w.focus.placed())
   /** The platform's focus left `c` for nothing (`WindowFocus.dropped`). */
