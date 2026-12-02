@@ -23,17 +23,20 @@ class ColorArea(hsv: Var[Hsv], width: Double, height: Double) extends Container 
   private val white = new Container
   private val black = new Container
   private val knob = new ColorThumb(hsv().color(false))
+  // its thumb (`Theme.density`) and its corners (`Theme.shape`), read as it is made
+  private val knobSize: Double = Theme.density().of(ColorThumb.diameter)
+  private val corner: Double = Theme.shape().of(8.0)
 
   focusable @= true
   clickFocus @= true
   size.width @= width
   size.height @= height
-  radius @= 8.0
+  radius @= corner
   backgroundColor := hsv().pure
   List(white, black).foreach { layer =>
     layer.size.width @= width
     layer.size.height @= height
-    layer.radius @= 8.0
+    layer.radius @= corner
   }
   white.gradient @= Some(Gradient(90.0, Color.White, Color.White.withAlpha(0.0)))
   black.gradient @= Some(Gradient(0.0, Color.Black, Color.Black.withAlpha(0.0)))
@@ -41,8 +44,8 @@ class ColorArea(hsv: Var[Hsv], width: Double, height: Double) extends Container 
   borderColor := FocusLook.ringOf(Theme.accent())
   semantics := Semantics("slider", label = ColorPicker.saturationLabel + " " + ColorText.percent(hsv().saturation) + ", " +
     ColorPicker.valueLabel + " " + ColorText.percent(hsv().value))
-  knob.position.left := hsv().saturation * width - ColorThumb.diameter / 2.0
-  knob.position.top := (1.0 - hsv().value) * height - ColorThumb.diameter / 2.0
+  knob.position.left := hsv().saturation * width - knobSize / 2.0
+  knob.position.top := (1.0 - hsv().value) * height - knobSize / 2.0
   children ++= List(white, black, knob)
   focused.attach(f => if (!f) adjusting @= false)
 

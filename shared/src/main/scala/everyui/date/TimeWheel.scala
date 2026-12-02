@@ -17,12 +17,15 @@ import reactify.*
   * typed go to the value they begin ("4" to 4, "45" to 45); the pointer's wheel turns it, and a click (a tap) on the
   * value before or after goes to it. A screen reader hears it as a spin button named `label`, at its value. */
 class TimeWheel(label: String, count: Int, show: Int => String, val at: Var[Int]) extends Container {
-  private val row: Double = 40.0
+  // its rows and width (`Theme.density`) and its words' sizes (`Theme.typeScale`), read as it is made
+  private val row: Double = Theme.density().of(40.0)
+  private val bigPoints: Double = Theme.typeScale().size(Theme.typeScale().title, 28.0)
+  private val smallPoints: Double = Theme.typeScale().size(Theme.typeScale().title, 18.0)
   private def words(offset: Int, big: Boolean): TextView = new TextView {
     // a wheel of two (morning or afternoon) shows the other on its own side, not on both
     content := (if (count <= 2 && (at() + offset < 0 || at() + offset >= count)) ""
       else show(TimeWheel.round(at() + offset, count)))
-    font.size @= (if (big) 28.0 else 18.0)
+    font.size @= (if (big) bigPoints else smallPoints)
     font.weight @= (if (big) FontWeight.SemiBold else FontWeight.Normal)
     color := (if (big) Theme.text() else Theme.muted())
   }
@@ -32,9 +35,9 @@ class TimeWheel(label: String, count: Int, show: Int => String, val at: Var[Int]
 
   focusable @= true
   clickFocus @= true
-  size.width @= 72.0
+  size.width @= Theme.density().of(72.0)
   size.height @= row * 3.0
-  radius @= 12.0
+  radius @= Theme.shape().of(12.0)
   // its focus lit as the app's lighting says (`Theme.lighting`), in its focus look (`Theme.focusLook`)
   backgroundColor := (if (Theme.lighting().litOn(this)) FocusLook.groundOf(Theme.controlLit(), Theme.raised())
     else Theme.raised())

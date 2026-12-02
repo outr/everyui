@@ -28,8 +28,8 @@ class CalendarYear(calendar: Calendar, index: Int, cellWidth: Double, cellHeight
   disabled := !allowed()
   semantics := Semantics("gridcell", label = year().toString + (if (current()) ", " + DateWords.selected else ""))
 
-  pill.size.width @= math.min(cellWidth - 8.0, calendar.points * 5.2)
-  pill.size.height @= math.min(cellHeight - 8.0, calendar.points * 2.6)
+  pill.size.width @= math.min(cellWidth - calendar.yearGap, calendar.points * 5.2)
+  pill.size.height @= math.min(cellHeight - calendar.yearGap, calendar.points * 2.6)
   pill.radius := pill.size.height() / 2.0
   pill.position.left := (cellWidth - pill.size.width()) / 2.0
   pill.position.top := (cellHeight - pill.size.height()) / 2.0

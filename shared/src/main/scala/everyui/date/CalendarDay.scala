@@ -23,7 +23,7 @@ class CalendarDay(calendar: Calendar, index: Int, cellWidth: Double, cellHeight:
   private val cursorLit: Val[Boolean] = own(Val(calendar.lighting().lit(focused(), focusShown())))
   private val lit: Val[Boolean] =
     own(Val(allowed() && (cursorLit() || (calendar.lighting().hover && event.pointer.hover()))))
-  private val diameter: Double = math.min(cellWidth, cellHeight) - 4.0
+  private val diameter: Double = math.min(cellWidth, cellHeight) - calendar.dayGap
   private val band = new Container
   private val circle = new Container
   private val number = new TextView

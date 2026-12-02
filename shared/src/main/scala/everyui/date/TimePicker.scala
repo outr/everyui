@@ -21,6 +21,10 @@ import reactify.*
   * }}} */
 class TimePicker(val value: Var[Option[ClockTime]] = Var(None), val step: Int = 5,
                  twelve: Boolean = DateText.twelveHour(), start: ClockTime = ClockTime(12, 0)) extends Container {
+  // its time's size (`Theme.typeScale`), its gaps and the room over the wheels (`Theme.density`), read as it is made
+  private val timePoints: Double = Theme.typeScale().size(Theme.typeScale().title, 28.0)
+  private val gap: Double = Theme.density().of(8.0)
+  private val wheelsTop: Double = Theme.density().of(56.0)
   private val every = math.max(1, math.min(30, step))
   private val minutes = 60 / every
   private def first: ClockTime = ClockTime.rounded(value().getOrElse(start), every)
@@ -39,11 +43,11 @@ class TimePicker(val value: Var[Option[ClockTime]] = Var(None), val step: Int = 
   }
   private val headline = new TextView {
     content := value().map(_.text()).getOrElse(DateWords.noTime)
-    font.size @= 28.0
+    font.size @= timePoints
     font.weight @= FontWeight.Normal
     color := (if (value().isEmpty) Theme.muted() else Theme.text())
   }
-  private val colon = TextView(":", 28.0, Theme.muted())
+  private val colon = TextView(":", timePoints, Theme.muted())
 
   private def f2(n: Int): String = if (n < 10) "0" + n.toString else n.toString
   // the hour wheel's place for `t`: 0 is 12 on a 12-hour wheel
@@ -54,18 +58,17 @@ class TimePicker(val value: Var[Option[ClockTime]] = Var(None), val step: Int = 
   }
 
   private val wheels = List(hours, minuteWheel) ++ period.toList
-  private val gap = 8.0
-  hours.position.top @= 56.0
+  hours.position.top @= wheelsTop
   colon.position.left := hours.size.width() + (gap * 2.0 - colon.size.width()) / 2.0
-  colon.position.top := 56.0 + (hours.size.height() - colon.size.height()) / 2.0
+  colon.position.top := wheelsTop + (hours.size.height() - colon.size.height()) / 2.0
   minuteWheel.position.left := hours.size.width() + gap * 2.0
-  minuteWheel.position.top @= 56.0
+  minuteWheel.position.top @= wheelsTop
   period.foreach { p =>
     p.position.left := minuteWheel.position.left() + minuteWheel.size.width() + gap * 2.0
-    p.position.top @= 56.0
+    p.position.top @= wheelsTop
   }
   size.width := wheels.map(_.size.width()).sum + gap * 2.0 * (wheels.size - 1)
-  size.height := 56.0 + hours.size.height()
+  size.height := wheelsTop + hours.size.height()
   headline.position.left := (size.width() - headline.size.width()) / 2.0
   children ++= List(headline, hours, colon, minuteWheel) ++ period.toList
 

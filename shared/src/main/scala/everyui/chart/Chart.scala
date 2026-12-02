@@ -79,6 +79,20 @@ abstract class Chart extends Container {
   /** The mark at (`x`, `y`) in the plot's pixels, None where there is none. */
   def markAt(x: Double, y: Double): Option[ChartMark] = ChartMark.at(marks, x, y)
 
+  // its chrome's sizes (`Theme.density`, `Theme.typeScale`), read as it is made: the room the table
+  // toggle takes beside the legend and how tall it counts, the gap under them, and its tip's room, gaps and words
+  private val toggleRoom = Theme.density().of(44.0)
+  private val toggleTall = Theme.density().of(24.0)
+  private val headGap = Theme.density().of(10.0)
+  private val tipPadX = Theme.density().of(10.0)
+  private val tipPadY = Theme.density().of(7.0)
+  private val tipGap = Theme.density().of(6.0)
+  private val tipPoints = Theme.typeScale().size(Theme.typeScale().small, 12.0)
+  private val tipValuePoints = Theme.typeScale().size(Theme.typeScale().small, 13.0)
+  private val tipKeyWidth = Theme.density().of(12.0)
+  private val tipRowGap = Theme.density().of(8.0)
+  private val tipLineGap = Theme.density().of(4.0)
+
   /** The drawing the marks are in, under the legend. */
   val plot: Drawing = new Drawing
   /** The axes' words, over the plot. */
@@ -137,7 +151,7 @@ abstract class Chart extends Container {
     // the legend and the toggle, each made the first time it shows
     legendShown.attachAndFire(on => if (on && legendMade.isEmpty) {
       val l = Legend(entries())
-      l.size.width := size.width() - (if (tableToggle()) 44.0 else 0.0)
+      l.size.width := size.width() - (if (tableToggle()) toggleRoom else 0.0)
       Mirror.place(l, () => size.width(), () => 0.0)
       l.visible := legendShown()
       legendMade = Some(l)
@@ -188,9 +202,9 @@ abstract class Chart extends Container {
 
   private def measureHead(): Unit = head := {
     val l = legendMade.filter(_ => legendShown()).map(_.size.height()).getOrElse(0.0)
-    val t = toggleMade.filter(_ => tableToggle()).map(_ => 24.0).getOrElse(0.0)
+    val t = toggleMade.filter(_ => tableToggle()).map(_ => toggleTall).getOrElse(0.0)
     val tall = math.max(l, t)
-    if (tall > 0.0) tall + 10.0 else 0.0
+    if (tall > 0.0) tall + headGap else 0.0
   }
 
   // the pointer over the plot, and presses on it; a click let go on the mark it went down on, near where it went down
@@ -232,7 +246,7 @@ abstract class Chart extends Container {
   focusable @= !Platform.remoteNavigation()
   borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 0.0)
   borderColor := FocusLook.ringOf(Theme.accent())
-  radius @= 6.0
+  radius @= Theme.shape().of(6.0)
   focused.attach(f => if (!f && !plot.event.pointer.over()) hovered @= None)
   /** This chart's keys (`Chart.keys`), to rebind, unbind or add to here alone. */
   val keys: Keys[Chart] = Chart.keys.derive()
@@ -302,8 +316,8 @@ abstract class Chart extends Container {
         backgroundColor := Theme.raised()
         borderWidth @= 1.0
         borderColor := Theme.border()
-        radius @= 6.0
-        shadow @= Some(everyui.Shadow(0.0, 3.0, 12.0, Color.Black.withAlpha(0.3)))
+        radius @= Theme.shape().corner(Theme.shape().overlay, 6.0)
+        shadow @= Some(Theme.elevation().of(everyui.Shadow(0.0, 3.0, 12.0, Color.Black.withAlpha(0.3))))
         visible := tips() && hovered().nonEmpty && !table()
       }
       // the pointer goes through it to the marks under it
@@ -316,35 +330,36 @@ abstract class Chart extends Container {
 
   private def fillTip(plate: Container, p: Pointed): Unit = {
     val (title, lines) = tipOf(p)
-    val heading = Chart.words(TextView(title, 12.0, Theme.muted()))
+    val heading = Chart.words(TextView(title, tipPoints, Theme.muted()))
     val rows = lines.map { case (c, value, name) =>
       val key = new Container {
-        size.width @= 12.0
+        size.width @= tipKeyWidth
         size.height @= 3.0
         radius @= 1.5
         backgroundColor @= c
       }
-      val v = Chart.words(TextView(value, 13.0, Theme.text()))
+      val v = Chart.words(TextView(value, tipValuePoints, Theme.text()))
       v.font.weight @= FontWeight.SemiBold
-      Row(8.0, middle = true)((if (name.isEmpty) List(key, v) else List(key, v, Chart.words(TextView(name, 12.0, Theme.muted()))))*)
+      Row(tipRowGap, middle = true)((if (name.isEmpty) List(key, v)
+        else List(key, v, Chart.words(TextView(name, tipPoints, Theme.muted()))))*)
     }
     // what choosing it does, under its values
     val does = if (acts(p)) actionWords()(p) else ""
-    val action = if (does.isEmpty) Nil else List(Chart.words(TextView(does, 12.0, Theme.muted())))
-    val column = everyui.component.Column(4.0)(((heading +: rows) ++ action)*)
-    column.position.left @= 10.0
-    column.position.top @= 7.0
+    val action = if (does.isEmpty) Nil else List(Chart.words(TextView(does, tipPoints, Theme.muted())))
+    val column = everyui.component.Column(tipLineGap)(((heading +: rows) ++ action)*)
+    column.position.left @= tipPadX
+    column.position.top @= tipPadY
     plate.children.replaceMaking(Vector(column))
-    plate.size.width := column.size.width() + 20.0
-    plate.size.height := column.size.height() + 14.0
+    plate.size.width := column.size.width() + tipPadX * 2.0
+    plate.size.height := column.size.height() + tipPadY * 2.0
     val m = marks.find(m => m.category == p.categoryIndex && m.series == p.seriesIndex)
     val cx = m.map(_.centerX).getOrElse(plotWidth / 2.0)
     val top = m.map(_.y).getOrElse(0.0)
     val bottom = m.map(m => m.y + m.height).getOrElse(0.0)
     plate.position.left := math.max(0.0, math.min(size.width() - plate.size.width(), cx - plate.size.width() / 2.0))
     plate.position.top := {
-      val above = head() + top - plate.size.height() - 6.0
-      if (above >= 0.0) above else math.min(size.height() - plate.size.height(), head() + bottom + 6.0)
+      val above = head() + top - plate.size.height() - tipGap
+      if (above >= 0.0) above else math.min(size.height() - plate.size.height(), head() + bottom + tipGap)
     }
   }
 }

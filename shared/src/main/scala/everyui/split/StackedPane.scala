@@ -9,7 +9,7 @@ import everyui.font.MaterialIcon
 import everyui.kit.Mirror
 import everyui.list.RichAction
 import everyui.render.Platform
-import everyui.theme.{FocusLook, Theme}
+import everyui.theme.{FocusLook, Icons, Theme}
 import reactify.*
 
 /** One pane of a `StackedPanes`: a header (a chevron, its `icon`, its `title` and its `actions`) over its `content`.
@@ -23,13 +23,24 @@ import reactify.*
   * the title. */
 class StackedPane(heading: String, val content: Component, val collapsed: Var[Boolean] = Var(false),
                   val weight: Var[Double] = Var(1.0)) extends Container {
+  // its header's sizes (`Theme.density`), its title's (`Theme.typeScale`) and its chevron's glyph (`Icons`),
+  // read as it is made
+  private val paneHeader: Double = Theme.density().of(StackedPane.headerHeight())
+  private val paneInset: Double = Theme.density().of(StackedPane.inset)
+  private val paneSlot: Double = Theme.density().of(24.0)
+  private val paneIcon: Double = Theme.density().of(18.0)
+  private val paneGap: Double = Theme.density().of(8.0)
+  private val paneAction: Double = Theme.density().of(StackedPane.actionSize)
+  private val paneGlyph: Double = Theme.density().of(22.0)
+  private val paneEnd: Double = Theme.density().of(StackedPane.end)
+  private val opened: MaterialIcon = Icons.expand()
   val title: Var[String] = own(Var(heading))
   val icon: Var[Option[MaterialIcon]] = own(Var(None))
   val actions: Var[List[RichAction]] = own(Var(Nil))
   /** The least height its content is given while it is open, room allowing. */
   val minHeight: Var[Double] = own(Var(StackedPanes.minimum))
   /** How tall its header is: taller on a touch screen, for a finger. */
-  val headerHeight: Var[Double] = own(Var(StackedPane.headerHeight()))
+  val headerHeight: Var[Double] = own(Var(paneHeader))
   /** The stack it is in, for the arrows out of it. */
   private[split] var stack: Option[StackedPanes] = None
   /** Whether a rule is drawn over its header: every pane's but the first. */
@@ -73,34 +84,34 @@ class StackedPane(heading: String, val content: Component, val collapsed: Var[Bo
     backgroundColor := Theme.border()
     visible := ruled()
   }
-  private val chevron: MaterialIconView = new MaterialIconView(MaterialIcon.ExpandMore, 18.0) {
-    this.icon := (if (collapsed()) Mirror.onward else MaterialIcon.ExpandMore)
+  private val chevron: MaterialIconView = new MaterialIconView(opened, paneIcon) {
+    this.icon := (if (collapsed()) Mirror.onward else opened)
     color := Theme.muted()
-    position.top := (headerHeight() - 18.0) / 2.0
+    position.top := (headerHeight() - paneIcon) / 2.0
   }
-  private val glyph: MaterialIconView = new MaterialIconView(MaterialIcon.Empty, 18.0) {
+  private val glyph: MaterialIconView = new MaterialIconView(MaterialIcon.Empty, paneIcon) {
     this.icon := StackedPane.this.icon().getOrElse(MaterialIcon.Empty)
     color := Theme.muted()
     visible := StackedPane.this.icon().nonEmpty
-    position.top := (headerHeight() - 18.0) / 2.0
+    position.top := (headerHeight() - paneIcon) / 2.0
   }
   // the room the actions take at the header's end, kept whether they show or not, so the title is cut once
   private val actionsRoom: Val[Double] = own(Val(if (actions().isEmpty) 0.0
-    else actions().size.toDouble * StackedPane.actionSize + StackedPane.end))
-  private val textStart: Val[Double] = own(Val(StackedPane.inset + 24.0 + (if (icon().nonEmpty) 24.0 else 0.0)))
+    else actions().size.toDouble * paneAction + paneEnd))
+  private val textStart: Val[Double] = own(Val(paneInset + paneSlot + (if (icon().nonEmpty) paneSlot else 0.0)))
   val titleText: TextView = new TextView {
     this.content := title()
-    font.size @= 13.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().small, 13.0)
     font.weight @= FontWeight.SemiBold
     color := Theme.text()
-    maxWidth := math.max(20.0, header.size.width() - textStart() - actionsRoom() - 8.0)
+    maxWidth := math.max(20.0, header.size.width() - textStart() - actionsRoom() - paneGap)
     // a header is a line tall beside its actions: its title is cut short, and read whole in its tip
     textOverflow @= everyui.component.types.TextOverflow.Ellipsis
     tooltip := (if (elided()) title() else "")
     position.top := (headerHeight() - size.height()) / 2.0
   }
-  Mirror.place(chevron, () => header.size.width(), () => StackedPane.inset)
-  Mirror.place(glyph, () => header.size.width(), () => StackedPane.inset + 24.0)
+  Mirror.place(chevron, () => header.size.width(), () => paneInset)
+  Mirror.place(glyph, () => header.size.width(), () => paneInset + paneSlot)
   Mirror.place(titleText, () => header.size.width(), () => textStart())
   header.children ++= List(rule, chevron, glyph, titleText)
 
@@ -120,19 +131,19 @@ class StackedPane(heading: String, val content: Component, val collapsed: Var[Bo
     val old = buttons()
     val made = list.toVector.map { a =>
       val b = new IconButton(a.icon, a.label, a.run) {
-        size.width @= StackedPane.actionSize
-        size.height @= StackedPane.actionSize
-        radius @= StackedPane.actionSize / 2.0
-        this.icon.position.left @= (StackedPane.actionSize - 22.0) / 2.0
-        this.icon.position.top @= (StackedPane.actionSize - 22.0) / 2.0
-        position.top := (headerHeight() - StackedPane.actionSize) / 2.0
+        size.width @= paneAction
+        size.height @= paneAction
+        radius @= paneAction / 2.0
+        this.icon.position.left @= (paneAction - paneGlyph) / 2.0
+        this.icon.position.top @= (paneAction - paneGlyph) / 2.0
+        position.top := (headerHeight() - paneAction) / 2.0
       }
       b.visible := a.shown || touchOnly || hovered() || focusIn()
       b
     }
     made.indices.foreach { i =>
       Mirror.place(made(i), () => header.size.width(),
-        () => header.size.width() - StackedPane.end - (made.size - i).toDouble * StackedPane.actionSize)
+        () => header.size.width() - paneEnd - (made.size - i).toDouble * paneAction)
     }
     buttons @= made
     header.children @= header.children().filterNot(c => old.exists(_ eq c)) ++ made

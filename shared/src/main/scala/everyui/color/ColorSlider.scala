@@ -13,33 +13,36 @@ import everyui.theme.{FocusLook, Theme}
   * with `said`, its value in words. */
 class ColorSlider(label: String, width: Double, at: => Double, stops: => List[Color], thumb: => Color,
                   said: => String, step: Double = 0.01, checked: Boolean = false)(set: Double => Unit) extends Container {
-  private val inset: Double = ColorThumb.diameter / 2.0 + 2.0
-  private val trackHeight: Double = 12.0
+  // its height, its thumb and its track (`Theme.density`), read as it is made
+  private val sliderHeight: Double = Theme.density().of(ColorSlider.height)
+  private val knobSize: Double = Theme.density().of(ColorThumb.diameter)
+  private val inset: Double = knobSize / 2.0 + 2.0
+  private val trackHeight: Double = Theme.density().of(12.0)
   private val track = new ColorTrack(stops)
   private val knob = new ColorThumb(thumb)
 
   focusable @= true
   clickFocus @= true
   size.width @= width
-  size.height @= ColorSlider.height
-  radius @= ColorSlider.height / 2.0
+  size.height @= sliderHeight
+  radius @= sliderHeight / 2.0
   borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 0.0)
   borderColor := FocusLook.ringOf(Theme.accent())
   semantics := Semantics("slider", label = label + " " + said)
 
   track.position.left @= inset
-  track.position.top @= (ColorSlider.height - trackHeight) / 2.0
+  track.position.top @= (sliderHeight - trackHeight) / 2.0
   track.size.width @= width - inset * 2.0
   track.size.height @= trackHeight
-  track.radius @= 3.0
+  track.radius @= Theme.shape().of(3.0)
   if (checked) {
     val checks = new ColorChecker(width - inset * 2.0, trackHeight)
     checks.position.left @= inset
     checks.position.top @= track.position.top()
     children += checks
   }
-  knob.position.left := inset + Hsv.unit(at) * (width - inset * 2.0) - ColorThumb.diameter / 2.0
-  knob.position.top @= (ColorSlider.height - ColorThumb.diameter) / 2.0
+  knob.position.left := inset + Hsv.unit(at) * (width - inset * 2.0) - knobSize / 2.0
+  knob.position.top @= (sliderHeight - knobSize) / 2.0
   children ++= List(track, knob)
 
   private val drag = new ColorDrag(this, (x, _) => set(Hsv.unit((x - inset) / (width - inset * 2.0))))

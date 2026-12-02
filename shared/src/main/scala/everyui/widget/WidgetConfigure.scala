@@ -23,7 +23,7 @@ object WidgetConfigure {
 
   def show(kind: WidgetKind, setup: Option[WidgetSetup], done: Option[WidgetSetup] => Unit): Unit = {
     ui.backgroundColor := Theme.background()
-    val width = math.max(200.0, math.min(ui.size.width() - 32.0, 520.0))
+    val width = math.max(200.0, math.min(ui.size.width() - Theme.density().of(32.0), 520.0))
     val scroll = new ScrollContainer {
       size.width := ui.size.width()
       size.height := ui.size.height()
@@ -42,21 +42,25 @@ object WidgetConfigure {
     // each setting's option, as the widget has it now (`WidgetSetup.settled`)
     val picked = kind.settings.map(s => s -> reactify.Var(chosen.settings.getOrElse(s.key, s.default)))
     val settings: Vector[Component] = picked.flatMap { (s, v) =>
-      val chips = Row(8.0)(s.options.map(o => new SegmentChip(Segment(o.key, o.label), v))*)
+      val chips = Row(Theme.density().of(8.0))(s.options.map(o => new SegmentChip(Segment(o.key, o.label), v))*)
       val note: Vector[Component] = if (s.note.isEmpty) Vector.empty
-        else Vector(TextView.wrapped(s.note, width, 13.0, Theme.muted()))
-      Vector(TextView(s.label, 15.0, Theme.muted()), chips) ++ note
+        else Vector(TextView.wrapped(s.note, width, Theme.typeScale().size(Theme.typeScale().small, 13.0),
+          Theme.muted()))
+      Vector(TextView(s.label, Theme.typeScale().size(Theme.typeScale().body, 15.0), Theme.muted()), chips) ++ note
     }
     val groups: Vector[Component] = grouped(offered).flatMap { (group, choices) =>
-      val heading: Vector[Component] = if (group.isEmpty) Vector.empty else Vector(TextView(group, 15.0, Theme.muted()))
+      val heading: Vector[Component] = if (group.isEmpty) Vector.empty
+        else Vector(TextView(group, Theme.typeScale().size(Theme.typeScale().body, 15.0), Theme.muted()))
       heading ++ choices.flatMap(c => boxes.find(_._1 eq c).map(_._2))
     }
     val finish = () => done(Some(WidgetSetup(kind.key, boxes.filter(_._2.checked()).map(_._1.key).toSet,
       kind.privacy && counts.checked(), picked.map((s, v) => s.key -> v()).toMap)))
-    val buttons = Row(12.0, middle = true)(new Button(Words.cancel, () => done(None), style = ButtonStyle.Text),
+    val buttons = Row(Theme.density().of(12.0), middle = true)(
+      new Button(Words.cancel, () => done(None), style = ButtonStyle.Text),
       new Button(Words.done, finish, style = ButtonStyle.Filled))
-    val parts: Vector[Component] = Vector(TextView(kind.name, 22.0), TextView.wrapped(kind.description, width, 14.0,
-      Theme.muted())) ++ groups ++ settings ++ (if (kind.privacy) Vector(counts) else Vector.empty) :+ buttons
-    Column(12.0, padding = 16.0)(parts*)
+    val parts: Vector[Component] = Vector(TextView(kind.name, Theme.typeScale().size(Theme.typeScale().title, 22.0)),
+      TextView.wrapped(kind.description, width, Theme.typeScale().size(Theme.typeScale().body, 14.0), Theme.muted())) ++
+      groups ++ settings ++ (if (kind.privacy) Vector(counts) else Vector.empty) :+ buttons
+    Column(Theme.density().of(12.0), padding = Theme.density().of(16.0))(parts*)
   }
 }

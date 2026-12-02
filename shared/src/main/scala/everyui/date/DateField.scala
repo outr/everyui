@@ -42,7 +42,8 @@ class DateField(label: => String = DateWords.date, val value: Var[Option[Calenda
   val error: Var[Option[String]] = own(Var(None))
   /** A date typed in, or the field emptied, as it changes `value`: what was typed, apart from what the app set. */
   val edited: Channel[Option[CalendarDate]] = Channel[Option[CalendarDate]]
-  private val across: Double = if (button) width - 44.0 else width
+  // the room its button and the gap before it take (`Theme.density`), read as it is made
+  private val across: Double = if (button) width - Theme.density().of(44.0) else width
   /** The field typed into, where there is typing. */
   val input: Option[TextInput] = if (typing) Some(new TextInput(label, width = across) {
     // Alt+Down opens the calendar, as it does a select's list
@@ -52,10 +53,11 @@ class DateField(label: => String = DateWords.date, val value: Var[Option[Calenda
   private val face = new Container
   private val opener = new IconButton(MaterialIcon.CalendarMonth, DateWords.openCalendar, () => open())
   private val line = new Container
-  private val warning = TextView.line(if (input.exists(_.editing())) "" else error().getOrElse(""), 12.0, Theme.dangerText())
+  private val warning = TextView.line(if (input.exists(_.editing())) "" else error().getOrElse(""),
+    Theme.typeScale().size(Theme.typeScale().small, 12.0), Theme.dangerText())
 
-  layout @= Some(VerticalLayout(4.0))
-  line.layout @= Some(HorizontalLayout(12.0, middle = true))
+  layout @= Some(VerticalLayout(Theme.density().of(4.0)))
+  line.layout @= Some(HorizontalLayout(Theme.density().of(12.0), middle = true))
   input match {
     case Some(field) =>
       field.title := label
@@ -74,21 +76,24 @@ class DateField(label: => String = DateWords.date, val value: Var[Option[Calenda
       line.children += field
     case None =>
       // what a remote works: the date shown as a field shows it, and OK opens the calendar
-      val caption = TextView.bound(label, 12.0, Theme.muted())
-      val shown = TextView.bound(value().map(d => format.write(d)).getOrElse(""), 16.0)
+      // drawn as a text field is (its room, corner and words: `Theme.density`, `Theme.shape`, `Theme.typeScale`)
+      val inset = Theme.density().of(14.0)
+      val caption = TextView.bound(label, Theme.typeScale().size(Theme.typeScale().small, 12.0), Theme.muted())
+      val shown = TextView.bound(value().map(d => format.write(d)).getOrElse(""),
+        Theme.typeScale().size(Theme.typeScale().body, 16.0))
       face.focusable @= true
       face.size.width @= across
-      face.size.height @= 56.0
-      face.radius @= 10.0
+      face.size.height @= Theme.density().of(56.0)
+      face.radius @= Theme.shape().corner(Theme.shape().field, 10.0)
       face.borderWidth := (if (face.focusShown()) FocusLook.widthOf(2.5) else 1.0)
       face.borderColor := (if (face.focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.edge())
       face.backgroundColor :=
         (if (face.focusShown()) FocusLook.groundOf(Theme.controlLit(), Theme.raised()) else Theme.raised())
       face.semantics := Semantics.button(label + ", " + value().map(d => format.write(d)).getOrElse(""))
-      caption.position.left @= 14.0
-      caption.position.top @= 7.0
-      shown.position.left @= 14.0
-      shown.position.top @= 26.0
+      caption.position.left @= inset
+      caption.position.top @= Theme.density().of(7.0)
+      shown.position.left @= inset
+      shown.position.top @= Theme.density().of(26.0)
       face.children ++= List(caption, shown)
       face.event.click.attach { e =>
         e.consume()

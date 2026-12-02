@@ -73,11 +73,15 @@ class Gauge extends Container {
     color := Theme.text()
     content := format()(value())
   }
-  private val name = Chart.words(TextView.bound(label(), 12.0, Theme.muted()))
+  // its name's words and the gaps about its number (`Theme.typeScale`, `Theme.density`), read as it is made
+  private val namePoints = Theme.typeScale().size(Theme.typeScale().small, 12.0)
+  private val barGap = Theme.density().of(6.0)
+  private val nameGap = Theme.density().of(2.0)
+  private val name = Chart.words(TextView.bound(label(), namePoints, Theme.muted()))
   big.position.left := (size.width() - big.size.width()) / 2.0
-  big.position.top := dial.size.height() - (if (ChartPaths.drawn) big.size.height() else -6.0)
+  big.position.top := dial.size.height() - (if (ChartPaths.drawn) big.size.height() else -barGap)
   name.position.left := (size.width() - name.size.width()) / 2.0
-  name.position.top := big.position.top() + big.size.height() + 2.0
+  name.position.top := big.position.top() + big.size.height() + nameGap
   size.height := name.position.top() + name.size.height()
   children ++= List(dial, big, name)
   semantics := {

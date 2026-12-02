@@ -14,7 +14,7 @@ private[map] class ScaleBar extends Container {
 
   size.width @= most + 8.0
   size.height @= 26.0
-  radius @= 3.0
+  radius @= Theme.shape().of(3.0)
   backgroundColor := Theme.surface().withAlpha(0.75)
   words.position.left @= 4.0
   words.position.top @= 1.0

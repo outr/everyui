@@ -34,7 +34,8 @@ object MapMarker {
           label: String = ""): MapMarker = MapMarker(key, at, () => dotView(colour, radius), MapAnchor.Center, label)
 
   /** Words at the place, their middle on it, with a dark edge round them so they read over any tiles. */
-  def text(key: String, at: LatLng, words: String, points: Double = 11.0, colour: => Color = Color.White,
+  def text(key: String, at: LatLng, words: String,
+           points: Double = Theme.typeScale().size(Theme.typeScale().caption, 11.0), colour: => Color = Color.White,
            label: String = ""): MapMarker =
     MapMarker(key, at, () => textView(words, points, colour), MapAnchor.Center, label)
 

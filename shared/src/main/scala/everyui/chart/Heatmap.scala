@@ -32,11 +32,11 @@ class Heatmap extends Chart {
   private def low: Double = eased.now().flatten.foldLeft(0.0)(math.min)
   private def high: Double = eased.now().flatten.foldLeft(0.0)(math.max)
 
-  private val rowWords = new ChartLabels(words, 11.0, (i, v) => {
+  private val rowWords = new ChartLabels(words, Theme.typeScale().size(Theme.typeScale().caption, 11.0), (i, v) => {
     v.position.left := (if (rtl) grid().right + 8.0 else grid().x - 8.0 - v.size.width())
     v.position.top := grid().y + cell().height * (i + 0.5) - v.size.height() / 2.0
   })
-  private val columnWords = new ChartLabels(words, 11.0, (i, v) => {
+  private val columnWords = new ChartLabels(words, Theme.typeScale().size(Theme.typeScale().caption, 11.0), (i, v) => {
     v.visible := plan().shows(i)
     v.position.left := {
       val g = grid()
@@ -46,7 +46,7 @@ class Heatmap extends Chart {
     v.position.top := gridBottom + 6.0
   })
   // the scale: the least value and the most, either side of its steps
-  private val scaleWords = new ChartLabels(words, 11.0, (i, v) => {
+  private val scaleWords = new ChartLabels(words, Theme.typeScale().size(Theme.typeScale().caption, 11.0), (i, v) => {
     v.position.top := strip().y + (strip().height - v.size.height()) / 2.0
     v.position.left := {
       val s = strip()

@@ -40,7 +40,7 @@ abstract class AxisChart extends Chart {
     LinearScale.nice(low, high, math.max(2, math.min(8, (room / (if (sideways()) 90.0 else 48.0)).toInt)))
   })
 
-  protected val valueWords = new ChartLabels(words, 11.0, (i, v) => {
+  protected val valueWords = new ChartLabels(words, Theme.typeScale().size(Theme.typeScale().caption, 11.0), (i, v) => {
     v.position.left := {
       val g = frame()
       val s = placedScale()
@@ -53,7 +53,7 @@ abstract class AxisChart extends Chart {
       if (sideways()) g.bottom + 6.0 else s(s.ticks.lift(i).getOrElse(0.0)) - v.size.height() / 2.0
     }
   })
-  protected val alongWords = new ChartLabels(words, 11.0, (i, v) => {
+  protected val alongWords = new ChartLabels(words, Theme.typeScale().size(Theme.typeScale().caption, 11.0), (i, v) => {
     // down the side, a name longer than its share of the width is cut short
     v.maxWidth := (if (sideways()) math.max(0.0, plotWidth * 0.4 - 8.0) else 0.0)
     v.visible := plan().shows(i)

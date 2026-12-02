@@ -34,6 +34,9 @@ class CallSettingsView(call: Option[Call] = None, preview: Option[CallPreview] =
   private val heard: Var[Double] = own(Var(0.0))
   private val hearing: () => Unit = inCall.map(c => c.meter(l => heard @= l)).getOrElse(() => ())
   private var sounding: () => Unit = () => ()
+  // its gaps and headings' words (`Theme.density`, `Theme.typeScale`), read as it is made
+  private val gap = Theme.density().of(8.0)
+  private val headPoints = Theme.typeScale().size(Theme.typeScale().small, 13.0)
 
   /** The camera's picture, as wide as this and 16:9 up to `CallSettingsView.tallest`: the call's own tile, or the
     * preview's. */
@@ -47,7 +50,7 @@ class CallSettingsView(call: Option[Call] = None, preview: Option[CallPreview] =
   /** How loud the microphone hears the room, 0 to 1. */
   val level: Val[Double] = own(Val(previewing.map(_.level()).getOrElse(heard())))
   /** The level as a bar under the microphone. */
-  val meter: MicLevel = new MicLevel(level(), wide, 6.0, 5)
+  val meter: MicLevel = new MicLevel(level(), wide, Theme.density().of(6.0), 5)
   meter.size.width := size.width()
 
   /** The microphone, the camera and the speaker, each the system's own first. */
@@ -64,8 +67,8 @@ class CallSettingsView(call: Option[Call] = None, preview: Option[CallPreview] =
   cameras.size.width := size.width()
   // the test beside the speakers where both fit, else under them
   private val beside: Val[Boolean] =
-    own(Val(MediaDevices.speakersChosen && size.width() - test.size.width() - 8.0 >= CallSettingsView.narrowest))
-  speakers.size.width := size.width() - (if (beside()) test.size.width() + 8.0 else 0.0)
+    own(Val(MediaDevices.speakersChosen && size.width() - test.size.width() - gap >= CallSettingsView.narrowest))
+  speakers.size.width := size.width() - (if (beside()) test.size.width() + gap else 0.0)
 
   /** The microphone's processing, each kept as it is switched. */
   val noiseSuppression: Switch = switch(CallWords.noiseSuppression, CallSettings.noiseSuppression)
@@ -82,7 +85,7 @@ class CallSettingsView(call: Option[Call] = None, preview: Option[CallPreview] =
 
   /** The camera's quality, one chosen. */
   val qualities: Container = new Container {
-    layout @= Some(FlowLayout(8.0, 8.0))
+    layout @= Some(FlowLayout(gap, gap))
     children ++= VideoQuality.all.map(q =>
       new Choice(CallWords.quality(q), CallSettings.quality() == q, () => CallSettings.quality @= q))
   }
@@ -92,12 +95,12 @@ class CallSettingsView(call: Option[Call] = None, preview: Option[CallPreview] =
   private val speaker: List[Component] =
     if (!MediaDevices.supported) List(speakers)
     else if (MediaDevices.speakersChosen) List(new Container {
-      layout := Some(if (beside()) HorizontalLayout(8.0, middle = true) else VerticalLayout(8.0))
+      layout := Some(if (beside()) HorizontalLayout(gap, middle = true) else VerticalLayout(gap))
       children ++= List(speakers, test)
     })
     else List(test)
 
-  layout @= Some(VerticalLayout(16.0))
+  layout @= Some(VerticalLayout(Theme.density().of(16.0)))
   size.width @= wide
   children ++= List(
     picture,
@@ -115,13 +118,13 @@ class CallSettingsView(call: Option[Call] = None, preview: Option[CallPreview] =
 
   // a heading, and what it is over, close under it
   private def group(title: String, parts: Component*): Container =
-    Column(8.0)((TextView.line(title, 13.0, Theme.muted(), FontWeight.Bold) +: parts)*)
+    Column(gap)((TextView.line(title, headPoints, Theme.muted(), FontWeight.Bold) +: parts)*)
 
   // a device of a kind, chosen by its place in the list after the system's own, and following the choice kept
   private def devices(chosen: Var[Option[String]], listed: Val[Vector[MediaDevice]], name: String): Select = {
     val select = new Select(CallWords.systemDefault :: listed().toList.map(_.shown))
     val at: Val[Int] = own(Val(listed().find(d => chosen().contains(d.id)).map(_.index + 1).getOrElse(0)))
-    select.size.height @= 36.0
+    select.size.height @= Theme.density().of(36.0)
     select.label @= name
     select.selected @= at()
     at.attach(i => if (select.selected() != i) select.selected @= i)

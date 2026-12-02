@@ -2,6 +2,7 @@ package everyui.call
 
 import everyui.component.ProgressBar
 import everyui.component.types.{SemanticRange, Semantics}
+import everyui.theme.Theme
 import reactify.*
 
 /** How loud a microphone hears the room, as a bar filled from its start: `level` (0 to 1, read reactively) from a
@@ -12,7 +13,8 @@ import reactify.*
   *   val meter = MicLevel(preview)
   *   val checking = new MicLevel(MediaDevices.meter().level(), 160.0)
   * }}} */
-class MicLevel(level: => Double, width: Double = 120.0, height: Double = 6.0, steps: Int = 100)
+class MicLevel(level: => Double, width: Double = Theme.density().of(120.0), height: Double = Theme.density().of(6.0),
+               steps: Int = 100)
   extends ProgressBar(width, height) {
   fraction := level
   semantics := {
@@ -26,6 +28,7 @@ class MicLevel(level: => Double, width: Double = 120.0, height: Double = 6.0, st
 
 object MicLevel {
   /** The level of `preview`'s microphone. */
-  def apply(preview: CallPreview, width: Double = 120.0, height: Double = 6.0): MicLevel =
+  def apply(preview: CallPreview, width: Double = Theme.density().of(120.0),
+            height: Double = Theme.density().of(6.0)): MicLevel =
     new MicLevel(preview.level(), width, height)
 }

@@ -2,6 +2,7 @@ package everyui.split
 
 import everyui.component.types.SemanticRange
 import everyui.render.Platform
+import everyui.theme.Theme
 import reactify.*
 
 /** The edge of a part an app lays out by hand (a sidebar beside a tool rail and the main area), which a pointer or a
@@ -40,7 +41,9 @@ class ResizeHandle(val length: Var[Double], min: Double, max: Double = SplitPane
   private val grows: Double = if (edge == ResizeEdge.End || edge == ResizeEdge.Bottom) 1.0 else -1.0
   private var from: Double = 0.0
 
-  if (vertical) size.height @= ResizeHandle.thickness() else size.width @= ResizeHandle.thickness()
+  // how far across it reaches (`Theme.density`), read as it is made
+  private val reach: Double = Theme.density().of(ResizeHandle.thickness())
+  if (vertical) size.height @= reach else size.width @= reach
   pressed.attach(_ => from = if (folded) 0.0 else length())
   dragged.attach(delta => resizeTo(from + delta * grows))
   doubleClicked.attach(_ => toggle())

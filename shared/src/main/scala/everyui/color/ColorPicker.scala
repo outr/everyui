@@ -37,20 +37,23 @@ class ColorPicker(val value: Var[Color] = Var(Color.White), val alpha: Boolean =
   /** The colour as hue, saturation, value and alpha: what the area and sliders move, kept through greys and black. */
   val hsv: Var[Hsv] = own(Var(Hsv.of(value())))
 
-  private val gap: Double = 8.0
+  // its gaps, its fields' height and its words (`Theme.density`, `Theme.typeScale`), read as it is made
+  private val gap: Double = Theme.density().of(8.0)
+  private val fieldHeight: Double = Theme.density().of(ColorPicker.fieldHeight)
   private val hue = new ColorSlider(ColorPicker.hueLabel, width, hsv().hue, ColorPicker.hues, hsv().pure,
     ColorText.degrees(hsv().hue), 1.0 / 360.0)(h => hsv @= hsv().copy(hue = h))
   private val preview = new Container
-  private val hex = new TextInput(ColorPicker.hexLabel, width = width - ColorPicker.fieldHeight - gap)
+  private val hex = new TextInput(ColorPicker.hexLabel, width = width - fieldHeight - gap)
   private val third: Double = (width - gap * 2.0) / 3.0
   private val red = channelField("R", third, c => c.redInt, (c, v) => new Color(v, c.greenInt, c.blueInt, c.alphaInt))
   private val green = channelField("G", third, c => c.greenInt, (c, v) => new Color(c.redInt, v, c.blueInt, c.alphaInt))
   private val blue = channelField("B", third, c => c.blueInt, (c, v) => new Color(c.redInt, c.greenInt, v, c.alphaInt))
   private val recentRow = new Container
-  private val recentTitle = TextView(ColorPicker.recentLabel, 12.0, Theme.muted())
+  private val recentTitle = TextView(ColorPicker.recentLabel, Theme.typeScale().size(Theme.typeScale().small, 12.0),
+    Theme.muted())
 
   size.width @= width
-  layout @= Some(VerticalLayout(10.0))
+  layout @= Some(VerticalLayout(Theme.density().of(10.0)))
 
   if (area) children += new ColorArea(hsv, width, math.round(width * 0.6).toDouble)
   children += hue
@@ -67,15 +70,15 @@ class ColorPicker(val value: Var[Color] = Var(Color.White), val alpha: Boolean =
     checked = true)(a => hsv @= hsv().copy(alpha = a))
 
   // the colour itself, over checks where it can be see-through, beside its hex
-  preview.size.width @= ColorPicker.fieldHeight
-  preview.size.height @= ColorPicker.fieldHeight
-  if (alpha) preview.children += new ColorChecker(ColorPicker.fieldHeight, ColorPicker.fieldHeight, 7.0)
+  preview.size.width @= fieldHeight
+  preview.size.height @= fieldHeight
+  if (alpha) preview.children += new ColorChecker(fieldHeight, fieldHeight, 7.0)
   preview.children += previewFill()
   children += ColorPicker.row(gap, List(preview, hex))
   children += ColorPicker.row(gap, List(red, green, blue))
   if (presets.nonEmpty) children += swatches(presets)
   recentRow.size.width @= width
-  recentRow.layout @= Some(VerticalLayout(6.0))
+  recentRow.layout @= Some(VerticalLayout(Theme.density().of(6.0)))
   children += recentRow
 
   // the hex field: a colour typed in is the value at once; left, it shows the value again, in full
@@ -105,9 +108,9 @@ class ColorPicker(val value: Var[Color] = Var(Color.White), val alpha: Boolean =
 
   private def previewFill(): Container = {
     val fill = new Container
-    fill.size.width @= ColorPicker.fieldHeight
-    fill.size.height @= ColorPicker.fieldHeight
-    if (!alpha) fill.radius @= 10.0
+    fill.size.width @= fieldHeight
+    fill.size.height @= fieldHeight
+    if (!alpha) fill.radius @= Theme.shape().of(10.0)
     fill.backgroundColor := value()
     fill.borderWidth @= 1.0
     fill.borderColor := Theme.border()
@@ -128,7 +131,7 @@ class ColorPicker(val value: Var[Color] = Var(Color.White), val alpha: Boolean =
   private def swatches(colours: List[Color]): Container = {
     val flow = new Container
     flow.size.width @= width
-    flow.layout @= Some(FlowLayout(6.0, 6.0))
+    flow.layout @= Some(FlowLayout(Theme.density().of(6.0), Theme.density().of(6.0)))
     colours.foreach(c => flow.children += swatch(c))
     flow
   }

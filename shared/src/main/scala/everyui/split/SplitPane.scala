@@ -5,6 +5,7 @@ import everyui.component.types.SemanticRange
 import everyui.event.Key
 import everyui.focus.Focus
 import everyui.i18n.Direction
+import everyui.theme.Theme
 import reactify.*
 
 /** Two parts side by side (or, `vertical`, one over the other) with a handle between them that a pointer drags to
@@ -51,8 +52,10 @@ class SplitPane(val first: Component, val second: Component, val vertical: Boole
   val collapsed: Var[Boolean] = own(Var(startCollapsed && collapsible.nonEmpty))
   /** How far `grow` and `shrink` move the handle, in pixels. */
   val step: Var[Double] = own(Var(24.0))
+  // the handle's thickness (`Theme.density`), read as it is made
+  private val handleThickness: Double = Theme.density().of(SplitPane.thickness)
   /** How thick the handle is, which is the room a pointer has to take hold of it. */
-  val thickness: Var[Double] = own(Var(SplitPane.thickness))
+  val thickness: Var[Double] = own(Var(handleThickness))
 
   private def along: Double = if (vertical) size.height() else size.width()
   /** The room the two sides share. */

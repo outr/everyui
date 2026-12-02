@@ -48,6 +48,12 @@ class DonutChart extends Chart {
     if (folded && i == parts().size - 1) ChartTone.Muted.colour(i) else Theme.series(i)
   private def share(v: Double): String = ChartFormat.percent(if (total > 0.0) v / total else 0.0)
 
+  // the gap between the ring and its legend beside it and under it, and its caption's words (`Theme.density`,
+  // `Theme.typeScale`), read as it is made
+  private val besideGap = Theme.density().of(24.0)
+  private val underGap = Theme.density().of(16.0)
+  private val captionPoints = Theme.typeScale().size(Theme.typeScale().caption, 11.0)
+
   /** Whether the legend is beside the ring rather than under it. */
   lazy val beside: Val[Boolean] = own(Val(plotWidth >= plotHeight * 1.5))
   private val legend = Legend(parts().indices.toVector.map { i =>
@@ -60,11 +66,11 @@ class DonutChart extends Chart {
     val h = plotHeight
     if (!ChartPaths.drawn) Rect(0.0, 0.0, w, math.min(28.0, h))
     else if (beside()) {
-      val d = math.max(0.0, math.min(h, w - legend.size.width() - 24.0))
+      val d = math.max(0.0, math.min(h, w - legend.size.width() - besideGap))
       Rect(if (rtl) w - d else 0.0, (h - d) / 2.0, d, d)
     }
     else {
-      val d = math.max(0.0, math.min(w, h - legend.size.height() - 16.0))
+      val d = math.max(0.0, math.min(w, h - legend.size.height() - underGap))
       Rect((w - d) / 2.0, 0.0, d, d)
     }
   })
@@ -74,11 +80,11 @@ class DonutChart extends Chart {
   legend.position.left := {
     val r = ring()
     if (!ChartPaths.drawn || !beside()) (if (rtl) math.max(0.0, plotWidth - legend.size.width()) else 0.0)
-    else if (rtl) r.x - 24.0 - legend.size.width() else r.right + 24.0
+    else if (rtl) r.x - besideGap - legend.size.width() else r.right + besideGap
   }
   legend.position.top := {
     val r = ring()
-    if (beside() && ChartPaths.drawn) r.y + (r.height - legend.size.height()) / 2.0 else r.bottom + 16.0
+    if (beside() && ChartPaths.drawn) r.y + (r.height - legend.size.height()) / 2.0 else r.bottom + underGap
   }
   legend.size.width := math.max(120.0, if (beside()) plotWidth * 0.45 else plotWidth)
   words.children += legend
@@ -90,7 +96,8 @@ class DonutChart extends Chart {
     color := Theme.text()
     content := (if (centre().nonEmpty) centre() else format()(total))
   }
-  private val under = Chart.words(TextView.bound(if (caption().nonEmpty) caption() else ChartWords.total, 11.0, Theme.muted()))
+  private val under = Chart.words(TextView.bound(if (caption().nonEmpty) caption() else ChartWords.total, captionPoints,
+    Theme.muted()))
   List(middle, under).foreach { t =>
     t.visible := ChartPaths.drawn && hole() >= 0.4
     t.position.left := ring().centerX - t.size.width() / 2.0

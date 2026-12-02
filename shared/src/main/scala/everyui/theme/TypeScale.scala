@@ -13,7 +13,7 @@ package everyui.theme
 final case class TypeScale(caption: Option[Double] = None, small: Option[Double] = None, body: Option[Double] = None,
                            title: Option[Double] = None, scale: Double = 1.0) {
   /** The size of words of role `role` that EveryUI sets at `own` points today. */
-  def size(role: Option[Double], own: Double): Double = role.getOrElse(own * scale)
+  def size(role: Option[Double], own: Double): Double = if (role.isEmpty) own * scale else role.get
 }
 
 object TypeScale {

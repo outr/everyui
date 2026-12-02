@@ -11,41 +11,48 @@ import everyui.theme.{FocusLook, Theme}
   * places it. `keeps` is the keys it keeps while it has the focus, where it takes the focus itself (a range's thumbs). */
 class SliderThumb(fill: => everyui.Color, pressed: => Boolean, lit: => Boolean, enabled: => Boolean,
                   bubble: => Option[String], vertical: Boolean, keeps: KeyEvent => Boolean = _ => false) extends Container {
+  // its halo, disc and value label (`Theme.density`), read as it is made
+  private val halo = Theme.density().of(SliderThumb.halo)
+  private val disc = Theme.density().of(SliderThumb.disc)
+  private val tipHeight = Theme.density().of(SliderThumb.tip)
+  private val tipPad = Theme.density().of(8.0)
+  private val tipGap = Theme.density().of(2.0)
   private val dot = new Container
-  private val words = TextView.bound(bubble.getOrElse(""), 13.0, Theme.onAccent())
+  private val words = TextView.bound(bubble.getOrElse(""), Theme.typeScale().size(Theme.typeScale().small, 13.0),
+    Theme.onAccent())
   private val tip = new Container
 
-  size.width @= SliderThumb.halo
-  size.height @= SliderThumb.halo
-  radius @= SliderThumb.halo / 2.0
+  size.width @= halo
+  size.height @= halo
+  radius @= halo / 2.0
   backgroundColor := Theme.accent().withAlpha(
     if (!enabled) 0.0 else if (pressed) 0.24 else if (lit || focusShown()) SliderThumb.focusGlow else if (event.pointer.over()) 0.08 else 0.0)
   borderWidth := (if (enabled && (lit || focusShown())) FocusLook.widthOf(2.0) else 0.0)
   borderColor := FocusLook.ringOf(Theme.accent())
 
-  dot.size.width @= SliderThumb.disc
-  dot.size.height @= SliderThumb.disc
-  dot.radius @= SliderThumb.disc / 2.0
-  dot.position.left @= (SliderThumb.halo - SliderThumb.disc) / 2.0
-  dot.position.top @= (SliderThumb.halo - SliderThumb.disc) / 2.0
+  dot.size.width @= disc
+  dot.size.height @= disc
+  dot.radius @= disc / 2.0
+  dot.position.left @= (halo - disc) / 2.0
+  dot.position.top @= (halo - disc) / 2.0
   dot.backgroundColor := fill
-  dot.shadow @= Some(everyui.Shadow(0.0, 1.0, 2.0, everyui.Color.Black.withAlpha(0.3)))
+  dot.shadow @= Some(Theme.elevation().of(everyui.Shadow(0.0, 1.0, 2.0, everyui.Color.Black.withAlpha(0.3))))
 
-  tip.size.width := math.max(SliderThumb.tip, words.size.width() + 16.0)
-  tip.size.height @= SliderThumb.tip
-  tip.radius @= SliderThumb.tip / 2.0
+  tip.size.width := math.max(tipHeight, words.size.width() + tipPad * 2.0)
+  tip.size.height @= tipHeight
+  tip.radius @= tipHeight / 2.0
   tip.backgroundColor := Theme.accent()
   tip.visible := bubble.nonEmpty
   if (vertical) {
-    tip.position.left := -tip.size.width() - 4.0
-    tip.position.top @= (SliderThumb.halo - SliderThumb.tip) / 2.0
+    tip.position.left := -tip.size.width() - tipGap * 2.0
+    tip.position.top @= (halo - tipHeight) / 2.0
   }
   else {
-    tip.position.left := (SliderThumb.halo - tip.size.width()) / 2.0
-    tip.position.top @= -SliderThumb.tip - 2.0
+    tip.position.left := (halo - tip.size.width()) / 2.0
+    tip.position.top @= -tipHeight - tipGap
   }
   words.position.left := (tip.size.width() - words.size.width()) / 2.0
-  words.position.top := (SliderThumb.tip - words.size.height()) / 2.0
+  words.position.top := (tipHeight - words.size.height()) / 2.0
   tip.children += words
   children ++= List(dot, tip)
   // the tip stands out past the halo

@@ -34,7 +34,7 @@ class Spotlight(initial: List[Component]) extends Container {
   /** What the hole is over: it is around them all. */
   val targets: Var[List[Component]] = own(Var(initial))
   /** Room left round the targets, in pixels. */
-  val margin: Var[Double] = own(Var(8.0))
+  val margin: Var[Double] = own(Var(Theme.density().of(8.0)))
   /** The hole's corners' radius. */
   val corner: Var[Double] = own(Var(0.0))
   /** How wide the ring round the hole is: none at 0. */
@@ -160,7 +160,8 @@ object Spotlight {
   private[coach] val fade: FiniteDuration = 250.millis
 
   /** A spotlight on `targets`, put up over the screen as it is, fading in. */
-  def on(targets: List[Component], radius: Double = 0.0, ring: Double = 0.0, margin: Double = 8.0): Spotlight = {
+  def on(targets: List[Component], radius: Double = 0.0, ring: Double = 0.0,
+         margin: Double = Theme.density().of(8.0)): Spotlight = {
     val light = new Spotlight(targets)
     light.corner @= radius
     light.ring @= ring

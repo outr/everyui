@@ -23,11 +23,12 @@ trait FormScreen extends UIScreen {
   /** How wide the card's content is: what the screen asks for, or what fits where that is wider than the screen (a
     * phone), the card keeping a margin either side. */
   protected def width: Double =
-    math.min(wanted, everyui.ui.size.width() - 32.0 - (if (framed) 56.0 else 0.0))
+    math.min(wanted, everyui.ui.size.width() - Theme.density().of(32.0) -
+      (if (framed) Theme.density().of(56.0) else 0.0))
   /** A card; a screen that is its own layout goes without. */
   protected def framed: Boolean = true
   /** How round the card's corners are. */
-  protected def cardRadius: Double = 16.0
+  protected def cardRadius: Double = Theme.shape().corner(Theme.shape().card, 16.0)
   /** A 1px line round the card, in this colour, when there is one; only a framed card has it. Read reactively, so
     * `Some(Theme.border())` follows the theme. */
   protected def cardBorder: Option[everyui.Color] = None
@@ -40,16 +41,16 @@ trait FormScreen extends UIScreen {
   /** A notice carried from the screen that sent a person here. */
   var arriving: Option[String] = None
 
-  protected val fields: Container = Column(12.0)()
-  protected val actions: Container = Column(12.0)()
-  protected val links: Container = Column(2.0)()
+  protected val fields: Container = Column(Theme.density().of(12.0))()
+  protected val actions: Container = Column(Theme.density().of(12.0))()
+  protected val links: Container = Column(Theme.density().of(2.0))()
 
   protected def build(): Unit
 
   /** The top of the card: the heading, centred. A screen adds a logo above it, say. */
   protected def header(): Component = Centered(width)(new TextView {
     content := heading()
-    font.size @= (if (framed) 20.0 else 26.0)
+    font.size @= Theme.typeScale().size(Theme.typeScale().title, if (framed) 20.0 else 26.0)
     font.weight @= FontWeight.Medium
     color := Theme.text()
   })
@@ -62,8 +63,8 @@ trait FormScreen extends UIScreen {
     val errorBox = new Notice(error().getOrElse(""), Theme.dangerText(), width)
     val noticeBox = new Notice(notice().getOrElse(""), Theme.accentText(), width)
     val card = new Container {
-      layout @= Some(VerticalLayout(18.0))
-      padding @= (if (framed) 28.0 else 0.0)
+      layout @= Some(VerticalLayout(Theme.density().of(18.0)))
+      padding @= (if (framed) Theme.density().of(28.0) else 0.0)
       size.width @= width + padding() * 2.0
       radius @= cardRadius
       if (framed) backgroundColor := Theme.surface()
@@ -77,11 +78,14 @@ trait FormScreen extends UIScreen {
       List(top) ++ present(fields) ++ (if (error().nonEmpty) List(errorBox) else Nil) ++
         (if (notice().nonEmpty) List(noticeBox) else Nil) ++ present(actions) ++ present(links))(c => c)
     val scroll = new ScrollContainer
+    // the card's least room from the screen's edges (`Theme.density`), read as it is made
+    val sideRoom = Theme.density().of(16.0)
+    val endRoom = Theme.density().of(24.0)
     scroll.size.width := container.size.width
     scroll.size.height := container.size.height
-    card.position.left := math.max(16.0, (scroll.size.width() - card.size.width()) / 2.0)
-    card.position.top := math.max(24.0, (scroll.size.height() - card.size.height()) / 2.0)
-    scroll.content.size.height := card.position.top() + card.size.height() + 24.0
+    card.position.left := math.max(sideRoom, (scroll.size.width() - card.size.width()) / 2.0)
+    card.position.top := math.max(endRoom, (scroll.size.height() - card.size.height()) / 2.0)
+    scroll.content.size.height := card.position.top() + card.size.height() + endRoom
     scroll.content.children += card
     container.children += scroll
   }.flatMap(_ => Screen.turn(this)).map(_ => build()).flatMap(_ => Screen.turn(this))
@@ -103,7 +107,8 @@ trait FormScreen extends UIScreen {
 
   /** The one thing to do, as wide as the form; it says `waiting` and does nothing while `busy`. */
   protected def primary(words: => String)(action: => Unit): Button = {
-    val button = Button.bound(if (busy()) waiting else words, () => action, ButtonStyle.Filled, points = 15.0)
+    val button = Button.bound(if (busy()) waiting else words, () => action, ButtonStyle.Filled,
+      points = Theme.typeScale().size(Theme.typeScale().body, 15.0))
     button.enabled := !busy()
     button.minWidth @= width
     button
@@ -111,7 +116,8 @@ trait FormScreen extends UIScreen {
 
   /** A secondary action, outlined, with its icon. */
   protected def secondary(words: => String, glyph: MaterialIcon)(action: => Unit): Button = {
-    val button = Button.bound(words, () => action, ButtonStyle.Outlined, Some(glyph), points = 14.0)
+    val button = Button.bound(words, () => action, ButtonStyle.Outlined, Some(glyph),
+      points = Theme.typeScale().size(Theme.typeScale().body, 14.0))
     button.enabled := !busy()
     button.minWidth @= width
     button
@@ -119,8 +125,11 @@ trait FormScreen extends UIScreen {
 
   /** A link to somewhere else, centred. */
   protected def link(words: => String)(action: => Unit): Component =
-    Centered(width)(Button.bound(words, () => action, ButtonStyle.Text, points = 14.0))
+    Centered(width)(Button.bound(words, () => action, ButtonStyle.Text,
+      points = Theme.typeScale().size(Theme.typeScale().body, 14.0)))
 
   /** Muted words, centred and wrapped. */
-  protected def note(words: => String): Component = TextView.paragraph(words, width, 13.0, Theme.muted(), TextAlign.Center)
+  protected def note(words: => String): Component =
+    TextView.paragraph(words, width, Theme.typeScale().size(Theme.typeScale().small, 13.0), Theme.muted(),
+      TextAlign.Center)
 }

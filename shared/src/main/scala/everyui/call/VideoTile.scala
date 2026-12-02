@@ -25,7 +25,7 @@ class VideoTile(val call: Call,
                 who: => String,
                 val source: TrackSource = TrackSource.Camera,
                 face: CallParticipant => Participant = VideoTile.face,
-                diameter: Double = 72.0) extends Container {
+                diameter: Double = Theme.density().of(72.0)) extends Container {
   /** Them, as the call last told of them, while they are in it. */
   val person: Val[Option[CallParticipant]] = own(Val {
     val id = who
@@ -57,34 +57,42 @@ class VideoTile(val call: Call,
   avatar.position.middle := size.height() / 2.0
   avatar.visible := source == TrackSource.Camera && track().isEmpty
 
-  private val mic = new MaterialIconView(MaterialIcon.MicOff, 16.0) {
+  // its name's shade: where it sits, its room, its mark and words (`Theme.density`, `Theme.typeScale`, `Theme.shape`),
+  // read as it is made
+  private val labelInset = Theme.density().of(8.0)
+  private val labelPad = Theme.density().of(8.0)
+  private val labelHeight = Theme.density().of(24.0)
+  private val micStart = Theme.density().of(6.0)
+  private val afterMic = Theme.density().of(26.0)
+
+  private val mic = new MaterialIconView(MaterialIcon.MicOff, Theme.density().of(16.0)) {
     color @= Color.White
     visible := source == TrackSource.Camera && muted()
   }
   private val name = new TextView {
     content := (if (source == TrackSource.Camera) named else CallWords.screenOf(named))
-    font.size @= 13.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().small, 13.0)
     color @= Color.White
     maxLines @= 1
   }
   /** Their name in the corner, on a shade the picture shows through. */
   val label: Container = new Container {
     backgroundColor @= Color.fromRGBA(0, 0, 0, 0.55)
-    radius @= 6.0
+    radius @= Theme.shape().corner(Theme.shape().chip, 6.0)
     children ++= List(mic, name)
   }
-  mic.position.left @= 6.0
+  mic.position.left @= micStart
   mic.position.middle := label.size.height() / 2.0
-  name.position.left := (if (mic.visible()) 26.0 else 8.0)
+  name.position.left := (if (mic.visible()) afterMic else labelPad)
   name.position.middle := label.size.height() / 2.0
-  name.maxWidth := math.max(0.0, size.width() - 16.0 - name.position.left() - 8.0)
-  label.size.width := name.position.left() + name.size.width() + 8.0
-  label.size.height @= 24.0
-  label.position.left @= 8.0
-  label.position.bottom := size.height() - 8.0
+  name.maxWidth := math.max(0.0, size.width() - labelInset * 2.0 - name.position.left() - labelPad)
+  label.size.width := name.position.left() + name.size.width() + labelPad
+  label.size.height @= labelHeight
+  label.position.left @= labelInset
+  label.position.bottom := size.height() - labelInset
   label.visible := person().nonEmpty && (source == TrackSource.Camera || track().nonEmpty)
 
-  radius @= 12.0
+  radius @= Theme.shape().corner(Theme.shape().card, 12.0)
   backgroundColor := Theme.surface()
   borderColor := ringColor()
   borderWidth := (if (speaking()) ringWidth() else 0.0)

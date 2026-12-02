@@ -12,23 +12,25 @@ import everyui.theme.Theme
   * a point, for the thumbs and the pointer. */
 class SliderTrack(steps: SliderScale, vertical: Boolean, from: => Double, to: => Double, enabled: => Boolean)
   extends Container {
+  // how far the rail stops short of each end (`Theme.density`, a thumb's halo), read as it is made
+  private val inset = Theme.density().of(SliderTrack.inset)
   private val rail = new Container
   private val band = new Container
   private def along: Double = if (vertical) size.height() else size.width()
   private def across: Double = if (vertical) size.width() else size.height()
 
   /** How far the rail runs. */
-  def span: Double = math.max(0.0, along - SliderTrack.inset * 2.0)
+  def span: Double = math.max(0.0, along - inset * 2.0)
 
   /** The middle of a thumb at `v`, from the box's left (or, vertical, its top). */
   def offset(v: Double): Double = {
     val f = steps.fraction(v)
-    SliderTrack.inset + (if (vertical || Direction.rtl()) 1.0 - f else f) * span
+    inset + (if (vertical || Direction.rtl()) 1.0 - f else f) * span
   }
 
   /** The value at `x`, `y` in the box, snapped. */
   def valueAt(x: Double, y: Double): Double = {
-    val f = if (span <= 0.0) 0.0 else ((if (vertical) y else x) - SliderTrack.inset) / span
+    val f = if (span <= 0.0) 0.0 else ((if (vertical) y else x) - inset) / span
     steps.value(if (vertical || Direction.rtl()) 1.0 - f else f)
   }
 
@@ -44,13 +46,13 @@ class SliderTrack(steps: SliderScale, vertical: Boolean, from: => Double, to: =>
     }
   }
   if (vertical) {
-    rail.position.top @= SliderTrack.inset
+    rail.position.top @= inset
     rail.size.height := span
     band.position.top := math.min(offset(from), offset(to))
     band.size.height := math.abs(offset(to) - offset(from))
   }
   else {
-    rail.position.left @= SliderTrack.inset
+    rail.position.left @= inset
     rail.size.width := span
     band.position.left := math.min(offset(from), offset(to))
     band.size.width := math.abs(offset(to) - offset(from))

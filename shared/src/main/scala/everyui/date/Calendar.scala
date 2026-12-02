@@ -10,7 +10,7 @@ import everyui.keymap.Chord
 import everyui.layout.{HorizontalLayout, VerticalLayout}
 import everyui.render.Platform
 import everyui.seam.{KeyCommand, Keys, Policy}
-import everyui.theme.{Lighting, Theme}
+import everyui.theme.{Icons, Lighting, Theme}
 import reactify.*
 
 /** A month on a calendar, `width` wide, in shared EveryUI: its name over the days of the week and a grid of its days,
@@ -69,9 +69,18 @@ class Calendar(marks: (CalendarDate, Option[CalendarDate]) => DayMark, choose: C
       (if (choosingYear()) " ▴" else " ▾"),
     () => toggleYears(), ButtonStyle.Text, points = points)
   private val rtl: Boolean = Direction.rtl()
-  private val previous = new IconButton(if (rtl) MaterialIcon.ChevronRight else MaterialIcon.ChevronLeft,
+  // the header's gap (`Theme.density`), how faint a button out of use is (`Theme.dim`) and the arrows' glyphs
+  // (`Icons`), read as it is made
+  private val headerGap: Double = Theme.density().of(4.0)
+  private val outOfUse: Double = Theme.dim().of(Theme.dim().disabled, 0.38)
+  // the room between a day's circle and the next, and a year's pill and the next (`Theme.density`), for its cells
+  private[date] val dayGap: Double = Theme.density().of(4.0)
+  private[date] val yearGap: Double = Theme.density().of(8.0)
+  private val backGlyph: MaterialIcon = Icons.previous()
+  private val onGlyph: MaterialIcon = Icons.next()
+  private val previous = new IconButton(if (rtl) onGlyph else backGlyph,
     DateWords.previousMonth, () => page(-1))
-  private val next = new IconButton(if (rtl) MaterialIcon.ChevronLeft else MaterialIcon.ChevronRight,
+  private val next = new IconButton(if (rtl) backGlyph else onGlyph,
     DateWords.nextMonth, () => page(1))
   private val gap = new Container
   private val header = new Container
@@ -114,16 +123,17 @@ class Calendar(marks: (CalendarDate, Option[CalendarDate]) => DayMark, choose: C
   title.semantics := Semantics.button(if (choosingYear()) DateWords.chooseYear else DateWords.chooseYear + ", " +
     DateText.monthYear(shown().year, shown().month))
   gap.size.height @= 1.0
-  gap.size.width := math.max(0.0, width - title.size.width() - previous.size.width() - next.size.width() - 8.0)
-  header.layout @= Some(HorizontalLayout(4.0, middle = true))
+  gap.size.width := math.max(0.0, width - title.size.width() - previous.size.width() - next.size.width() -
+    headerGap * 2.0)
+  header.layout @= Some(HorizontalLayout(headerGap, middle = true))
   header.children ++= List(title, gap, previous, next)
   header.position.top := (headerHeight - header.size.height()) / 2.0
   previous.visible := !choosingYear() || yearsFrom() > min.map(_.year).getOrElse(Int.MinValue)
   next.visible := !choosingYear() || yearsFrom() + Calendar.pageYears <= max.map(_.year).getOrElse(Int.MaxValue)
   previous.disabled := !choosingYear() && min.exists(m => !shown().isAfter(m.firstOfMonth))
   next.disabled := !choosingYear() && max.exists(m => !shown().isBefore(m.firstOfMonth))
-  previous.opacity := (if (previous.disabled()) 0.38 else 1.0)
-  next.opacity := (if (next.disabled()) 0.38 else 1.0)
+  previous.opacity := (if (previous.disabled()) outOfUse else 1.0)
+  next.opacity := (if (next.disabled()) outOfUse else 1.0)
 
   // the days of the week, from the first
   weekdays.position.top @= headerHeight
@@ -321,8 +331,9 @@ object Calendar {
 
   /** How wide a calendar is unless it says: seven days of 46 pixels. */
   val width: Double = 322.0
-  /** How big a calendar's words are: a television's app sets it larger once, before it makes any. */
-  val textSize: Var[Double] = Var(14.0)
+  /** How big a calendar's words are: a television's app sets it larger once, before it makes any. Until it is set
+    * it follows the app's words to read (`Theme.typeScale`'s body), 14 points by default. */
+  val textSize: Var[Double] = new Policy(Theme.typeScale().size(Theme.typeScale().body, 14.0))
   /** How many years the grid of years holds at a time, and in how many columns. */
   val pageYears: Int = 20
   val yearColumns: Int = 4

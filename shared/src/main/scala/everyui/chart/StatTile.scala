@@ -38,36 +38,44 @@ class StatTile extends Container {
   private def tone: Color = if (moved == 0.0) Theme.muted() else if (good) Theme.successText() else Theme.dangerText()
   private def deltaWords: String = deltaFormat()(math.abs(moved))
 
-  private val name = Chart.words(TextView.bound(label(), 13.0, Theme.muted()))
+  // its words, gaps, arrow and trend's height (`Theme.typeScale`, `Theme.density`), read as it is made
+  private val wordPoints = Theme.typeScale().size(Theme.typeScale().small, 13.0)
+  private val periodPoints = Theme.typeScale().size(Theme.typeScale().small, 12.0)
+  private val arrowSize = Theme.density().of(16.0)
+  private val arrowGap = Theme.density().of(2.0)
+  private val periodGap = Theme.density().of(6.0)
+  private val trendHeight = Theme.density().of(28.0)
+
+  private val name = Chart.words(TextView.bound(label(), wordPoints, Theme.muted()))
   private val big = new TextView {
     direction @= everyui.component.types.TextDirection.Auto
-    font.size @= 30.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().title, 30.0)
     font.weight @= FontWeight.SemiBold
     color := Theme.text()
     content := value()
   }
-  layout @= Some(VerticalLayout(4.0))
+  layout @= Some(VerticalLayout(Theme.density().of(4.0)))
   size.height := contentHeight()
   children ++= List(name, big)
 
   // the move, made the first time there is one
   private var change: Option[Container] = None
   delta.attachAndFire(d => if (d.nonEmpty && change.isEmpty) {
-    val arrow = new MaterialIconView(MaterialIcon.ArrowUpward, 16.0)
+    val arrow = new MaterialIconView(MaterialIcon.ArrowUpward, arrowSize)
     arrow.icon := (if (moved < 0.0) MaterialIcon.ArrowDownward else MaterialIcon.ArrowUpward)
     arrow.visible := moved != 0.0
     arrow.color := tone
-    val amount = Chart.words(TextView.bound(deltaWords, 13.0, tone))
+    val amount = Chart.words(TextView.bound(deltaWords, wordPoints, tone))
     amount.font.weight @= FontWeight.SemiBold
-    val against = Chart.words(TextView.bound(period(), 12.0, Theme.muted()))
+    val against = Chart.words(TextView.bound(period(), periodPoints, Theme.muted()))
     val row = new Container {
       size.width := StatTile.this.size.width()
       size.height := math.max(arrow.size.height(), amount.size.height())
     }
     Mirror.place(arrow, () => row.size.width(), () => 0.0)
-    Mirror.place(amount, () => row.size.width(), () => if (moved != 0.0) arrow.size.width() + 2.0 else 0.0)
-    Mirror.place(against, () => row.size.width(), () => (if (moved != 0.0) arrow.size.width() + 2.0 else 0.0) +
-      amount.size.width() + 6.0)
+    Mirror.place(amount, () => row.size.width(), () => if (moved != 0.0) arrow.size.width() + arrowGap else 0.0)
+    Mirror.place(against, () => row.size.width(), () => (if (moved != 0.0) arrow.size.width() + arrowGap else 0.0) +
+      amount.size.width() + periodGap)
     List(arrow, amount, against).foreach(t => t.position.top := (row.size.height() - t.size.height()) / 2.0)
     row.children ++= List(arrow, amount, against)
     row.visible := delta().nonEmpty
@@ -81,7 +89,7 @@ class StatTile extends Container {
   trend.attachAndFire(t => if (t.size > 1 && spark.isEmpty) {
     val d = new Drawing
     d.size.width := size.width()
-    d.size.height @= 28.0
+    d.size.height @= trendHeight
     d.figures := StatTile.trendFigures(trend(), d.size.width(), d.size.height())
     d.visible := trend().size > 1
     d.collapses @= true

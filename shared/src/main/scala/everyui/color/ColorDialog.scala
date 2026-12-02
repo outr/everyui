@@ -21,8 +21,9 @@ object ColorDialog {
     var answer: Option[Color] = None
     var waiting: List[Option[Color] => Unit] = Nil
     var done = false
-    val points = DialogPanel.textSize()
-    val width = math.min(math.min(DialogPanel.width, ui.size.width() - 32.0) - points * 2.9 - 8.0, 360.0)
+    // the dialog's margins as it draws them (`DialogPanel.defaults.look`)
+    val margin = DialogPanel.defaults.look().margin
+    val width = math.min(math.min(DialogPanel.width, ui.size.width() - 32.0) - margin * 2.0 - 8.0, 360.0)
     val picker = new ColorPicker(value, alpha, presets, recent, width)
     var panel: DialogPanel = null
     val cancel = DialogAction(cancelLabel, () => panel.close())
@@ -31,7 +32,8 @@ object ColorDialog {
       picker.remember()
       panel.close()
     }, default = true)
-    panel = new DialogPanel(title, List(picker), List(cancel, ok), wide = math.min(DialogPanel.width, width + points * 2.9 + 8.0))
+    panel = new DialogPanel(title, List(picker), List(cancel, ok), wide = math.min(DialogPanel.width,
+      width + margin * 2.0 + 8.0))
     panel.open(after = () => {
       done = true
       val all = waiting

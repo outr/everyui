@@ -5,7 +5,7 @@ import everyui.component.{Container, MaterialIconView, TextView}
 import everyui.component.types.{SemanticRange, Semantics}
 import everyui.font.MaterialIcon
 import everyui.kit.Mirror
-import everyui.theme.Theme
+import everyui.theme.{Icons, Theme}
 import reactify.*
 
 /** A labelled progress bar: how far `value` is toward `max`, its `label` at the start and the amount at the end ("$620
@@ -33,8 +33,15 @@ class Meter extends Container {
   val warnAt: Var[Double] = own(Var(0.0))
   /** The share of `max` past which it is the palette's danger; 0 for never. */
   val dangerAt: Var[Double] = own(Var(0.0))
+  // its bar's thickness, gaps, words and mark (`Theme.density`, `Theme.typeScale`, `Icons`), read as it is made
+  private val barThick = Theme.density().of(8.0)
+  private val underGap = Theme.density().of(6.0)
+  private val markGap = Theme.density().of(4.0)
+  private val markSize = Theme.density().of(15.0)
+  private val wordPoints = Theme.typeScale().size(Theme.typeScale().small, 13.0)
+  private val warningIcon = Icons.warning()
   /** How thick the bar is. */
-  val thickness: Var[Double] = own(Var(8.0))
+  val thickness: Var[Double] = own(Var(barThick))
 
   private val eased = new Eased(this)
   value.attachAndFire(v => eased.to(Vector(Vector(v))))
@@ -58,14 +65,15 @@ class Meter extends Container {
     case _ => tone().colour(0)
   }
 
-  private val name = Chart.words(TextView.bound(label(), 13.0, Theme.text()))
-  private val amount = Chart.words(TextView.bound(ChartWords.of(format()(value()), format()(max())), 13.0, Theme.muted()))
+  private val name = Chart.words(TextView.bound(label(), wordPoints, Theme.text()))
+  private val amount = Chart.words(TextView.bound(ChartWords.of(format()(value()), format()(max())), wordPoints,
+    Theme.muted()))
   private val track = new Container {
     size.width := Meter.this.size.width()
     size.height := thickness()
     radius := thickness() / 2.0
     backgroundColor := fill.blend(Theme.surface(), 0.78)
-    position.top := name.size.height() + 6.0
+    position.top := name.size.height() + underGap
   }
   private val done = new Container {
     size.width := track.size.width() * fraction
@@ -80,11 +88,11 @@ class Meter extends Container {
   // the mark of a state, made the first time there is one, before the amount
   private var mark: Option[MaterialIconView] = None
   own(Val(state)).attachAndFire(s => if (s.nonEmpty && mark.isEmpty) {
-    val m = new MaterialIconView(MaterialIcon.Warning, 15.0)
-    m.icon := (if (state == "danger") MaterialIcon.Error else MaterialIcon.Warning)
+    val m = new MaterialIconView(warningIcon, markSize)
+    m.icon := (if (state == "danger") MaterialIcon.Error else warningIcon)
     m.color := (if (state == "danger") Theme.dangerText() else Theme.warningText())
     m.visible := state.nonEmpty
-    Mirror.place(m, () => size.width(), () => size.width() - amount.size.width() - m.size.width() - 4.0)
+    Mirror.place(m, () => size.width(), () => size.width() - amount.size.width() - m.size.width() - markGap)
     m.position.top := (amount.size.height() - m.size.height()) / 2.0
     mark = Some(m)
     children += m

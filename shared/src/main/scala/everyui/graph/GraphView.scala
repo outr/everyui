@@ -90,6 +90,8 @@ class GraphView[N, E](val nodes: Var[Vector[N]], val edges: Var[Vector[E]], val 
   // the nodes new to the graph as it glides to a new layout, and how far in they have come
   private var newcomers: Set[String] = Set.empty
   private val arrival: Var[Double] = own(Var(1.0))
+  // a node outline's corner, as its own box's (`Theme.shape`, a card's), read as it is made
+  private val nodeCorner = Theme.shape().corner(Theme.shape().card, 8.0)
 
   /** Which way the edges run. */
   val flow: Var[GraphFlow] = own(Var(GraphFlow.LeftToRight))
@@ -485,7 +487,7 @@ class GraphView[N, E](val nodes: Var[Vector[N]], val edges: Var[Vector[E]], val 
       else GraphView.together(outlined(s).toList.flatMap { case (i, b) =>
         val look = looks(present(i))
         val edge = look.accent.getOrElse(Theme.border())
-        val shape = Path.roundRect(b.x, b.y, b.width, b.height, 8.0)
+        val shape = Path.roundRect(b.x, b.y, b.width, b.height, nodeCorner)
         List(Figure(shape, fill = Some(if (look.dashed) Theme.surface().withAlpha(0.55) else Theme.raised())),
           Figure(if (look.dashed) shape.dashed(6.0, 4.0) else shape, stroke = Some(edge), width = 2.0))
       })

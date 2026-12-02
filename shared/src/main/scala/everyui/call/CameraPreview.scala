@@ -22,7 +22,7 @@ import reactify.*
   *   picture.face @= Some(Participant("guest", nameField.value()))
   * }}} */
 class CameraPreview(val preview: CallPreview, filling: Boolean = true, mirrored: Boolean = true,
-                    diameter: Double = 72.0) extends Container {
+                    diameter: Double = Theme.density().of(72.0)) extends Container {
   /** Filling the box and cut at its edges, or whole inside it. */
   val cover: Var[Boolean] = own(Var(filling))
   /** Turned as in a mirror. */
@@ -45,7 +45,7 @@ class CameraPreview(val preview: CallPreview, filling: Boolean = true, mirrored:
   val avatar: Avatar = new Avatar(face().getOrElse(Participant("", "")), diameter)
   avatar.visible := state() == PreviewState.Off && face().nonEmpty
   /** The icon while there is no picture and no face: a camera crossed out, or a sign that it was refused. */
-  val icon: MaterialIconView = new MaterialIconView(MaterialIcon.VideocamOff, 40.0) {
+  val icon: MaterialIconView = new MaterialIconView(MaterialIcon.VideocamOff, Theme.density().of(40.0)) {
     color := Theme.muted()
   }
   icon.icon := (state() match {
@@ -56,15 +56,17 @@ class CameraPreview(val preview: CallPreview, filling: Boolean = true, mirrored:
   /** Why there is no picture, in `CallWords`; "" while it opens or shows. */
   val message: TextView = new TextView {
     content := CameraPreview.words(state())
-    font.size @= 14.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().body, 14.0)
     color := Theme.muted()
     maxLines @= 2
   }
-  message.maxWidth := math.max(0.0, size.width() - 32.0)
+  // the room it keeps from the box's sides (`Theme.density`), read as it is made
+  private val side = Theme.density().of(16.0)
+  message.maxWidth := math.max(0.0, size.width() - side * 2.0)
   message.visible := !showing() && message.content().nonEmpty
 
   private val above: Val[Double] = own(Val(if (avatar.visible()) avatar.size.height() else icon.size.height()))
-  private val gap = 12.0
+  private val gap = Theme.density().of(12.0)
   private val tall: Val[Double] =
     own(Val(above() + (if (message.visible()) gap + message.size.height() else 0.0)))
   avatar.position.center := size.width() / 2.0
@@ -74,7 +76,7 @@ class CameraPreview(val preview: CallPreview, filling: Boolean = true, mirrored:
   message.position.center := size.width() / 2.0
   message.position.top := (size.height() - tall()) / 2.0 + above() + gap
 
-  radius @= 12.0
+  radius @= Theme.shape().corner(Theme.shape().card, 12.0)
   backgroundColor := Theme.surface()
   children ++= List(picture, avatar, icon, message)
   semantics := Semantics.image(if (message.content().isEmpty) CallWords.preview

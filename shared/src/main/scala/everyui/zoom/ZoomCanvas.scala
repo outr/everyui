@@ -53,7 +53,7 @@ class ZoomCanvas extends Container {
   val minScale: Var[Double] = own(Var(0.02))
   val maxScale: Var[Double] = own(Var(16.0))
   /** Room kept round what `fit` and `zoomTo` show, in pixels of the screen. */
-  val margin: Var[Double] = own(Var(24.0))
+  val margin: Var[Double] = own(Var(Theme.density().of(24.0)))
   /** How much beyond the view is made ahead of a pan, as a share of the view's larger side. */
   val overscan: Var[Double] = own(Var(0.25))
   /** How many components that have left the view are kept, ready to come back, before the oldest are taken apart. */
@@ -107,6 +107,9 @@ class ZoomCanvas extends Container {
     visible @= false
   }
   private val reticle = new everyui.draw.Drawing
+  // how big the reticle is (`Theme.density`), read as it is made
+  private val reticleSide = Theme.density().of(17.0)
+  private val reticleMid = reticleSide / 2.0
 
   private var roots: Vector[ZoomPlaced] = Vector.empty
   private var bounds: Option[Rect] = None
@@ -144,12 +147,12 @@ class ZoomCanvas extends Container {
   flat.size.height @= 0.0
   ring.size.width := size.width()
   ring.size.height := size.height()
-  reticle.size.width @= 17.0
-  reticle.size.height @= 17.0
-  reticle.position.left := (size.width() - 17.0) / 2.0
-  reticle.position.top := (size.height() - 17.0) / 2.0
-  reticle.figures := List(everyui.draw.Figure(everyui.draw.Path.line(8.5, 0.0, 8.5, 17.0).moveTo(0.0, 8.5)
-    .lineTo(17.0, 8.5), stroke = Some(Theme.accent()), width = 2.0))
+  reticle.size.width @= reticleSide
+  reticle.size.height @= reticleSide
+  reticle.position.left := (size.width() - reticleSide) / 2.0
+  reticle.position.top := (size.height() - reticleSide) / 2.0
+  reticle.figures := List(everyui.draw.Figure(everyui.draw.Path.line(reticleMid, 0.0, reticleMid, reticleSide)
+    .moveTo(0.0, reticleMid).lineTo(reticleSide, reticleMid), stroke = Some(Theme.accent()), width = 2.0))
   reticle.visible @= false
   layer.size.width @= 0.0
   layer.size.height @= 0.0

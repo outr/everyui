@@ -4,6 +4,7 @@ import everyui.component.Container
 import everyui.component.types.{SemanticRange, Semantics}
 import everyui.event.{Key, KeyEvent, PointerDrag}
 import everyui.i18n.Direction
+import everyui.theme.Theme
 import reactify.*
 
 /** A range set along a track, as Material's range slider: two thumbs, `start` and `end`, from `min` to `max` in steps
@@ -34,6 +35,9 @@ class RangeSlider(val start: Var[Double], val end: Var[Double], min: Double = 0.
   /** Where both thumbs came to once a change is done: a drag let go, a key pressed. */
   val onChangeEnd: Channel[(Double, Double)] = Channel[(Double, Double)]
 
+  // its thickness and its thumbs' halo (`Theme.density`), read as it is made
+  private val thickness = Theme.density().of(Slider.thickness)
+  private val halo = Theme.density().of(SliderThumb.halo)
   private val startPressed: Var[Boolean] = own(Var(false))
   private val endPressed: Var[Boolean] = own(Var(false))
   private val startKeyed: Var[Boolean] = own(Var(false))
@@ -47,12 +51,12 @@ class RangeSlider(val start: Var[Double], val end: Var[Double], min: Double = 0.
     bubble(end(), endPressed(), endKeyed()), vertical, e => keeps(e, false))
 
   if (vertical) {
-    size.width @= Slider.thickness
+    size.width @= thickness
     size.height @= length
   }
   else {
     size.width @= length
-    size.height @= Slider.thickness
+    size.height @= thickness
   }
   track.size.width := size.width()
   track.size.height := size.height()
@@ -78,12 +82,12 @@ class RangeSlider(val start: Var[Double], val end: Var[Double], min: Double = 0.
 
   private def place(thumb: SliderThumb, v: => Double): Unit =
     if (vertical) {
-      thumb.position.left := (size.width() - SliderThumb.halo) / 2.0
-      thumb.position.top := track.offset(v) - SliderThumb.halo / 2.0
+      thumb.position.left := (size.width() - halo) / 2.0
+      thumb.position.top := track.offset(v) - halo / 2.0
     }
     else {
-      thumb.position.left := track.offset(v) - SliderThumb.halo / 2.0
-      thumb.position.top := (size.height() - SliderThumb.halo) / 2.0
+      thumb.position.left := track.offset(v) - halo / 2.0
+      thumb.position.top := (size.height() - halo) / 2.0
     }
 
   /** A press at `x`, `y` takes the nearer thumb; where they sit together, the one that has room to go that way. */

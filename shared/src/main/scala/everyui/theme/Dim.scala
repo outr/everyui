@@ -9,5 +9,5 @@ package everyui.theme
   * }}} */
 final case class Dim(disabled: Option[Double] = None, faint: Option[Double] = None) {
   /** The opacity of something of role `role` that EveryUI draws at `own` today. */
-  def of(role: Option[Double], own: Double): Double = role.getOrElse(own)
+  def of(role: Option[Double], own: Double): Double = if (role.isEmpty) own else role.get
 }

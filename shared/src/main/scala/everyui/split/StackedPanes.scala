@@ -8,6 +8,7 @@ import everyui.i18n.Direction
 import everyui.perf.Quality
 import everyui.render.Platform
 import everyui.task.*
+import everyui.theme.Theme
 import reactify.*
 
 import scala.concurrent.duration.*
@@ -41,8 +42,10 @@ import scala.concurrent.duration.*
 class StackedPanes(val panes: Vector[StackedPane]) extends Container {
   /** How long folding and opening glide, in milliseconds: 0 at once. */
   val glide: Var[Double] = own(Var(StackedPanes.glide))
+  // the handles' reach (`Theme.density`), read as it is made
+  private val handleThickness: Double = Theme.density().of(StackedPanes.thickness())
   /** How far a handle reaches into the header under it, which a pointer or a finger takes hold of. */
-  val thickness: Var[Double] = own(Var(StackedPanes.thickness()))
+  val thickness: Var[Double] = own(Var(handleThickness))
 
   private val room: Val[Double] = own(Val(size.height() - panes.map(_.headerHeight()).sum))
   private val opened: Val[Vector[Boolean]] = own(Val(panes.map(p => !p.collapsed())))

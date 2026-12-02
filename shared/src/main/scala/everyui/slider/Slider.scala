@@ -4,6 +4,7 @@ import everyui.component.Container
 import everyui.component.types.{SemanticRange, Semantics}
 import everyui.event.{KeyEvent, PointerDrag}
 import everyui.i18n.Direction
+import everyui.theme.Theme
 import reactify.*
 
 /** A value set along a track, as Material's slider: `value` runs from `min` to `max` in steps of `step` (0 runs
@@ -33,6 +34,9 @@ class Slider(val value: Var[Double], min: Double = 0.0, max: Double = 1.0, step:
   val onChangeEnd: Channel[Double] = Channel[Double]
 
   // set from the keys since the focus came, which shows the value where it shows while moving
+  // its thickness and its thumb's halo (`Theme.density`), read as it is made
+  private val thickness = Theme.density().of(Slider.thickness)
+  private val halo = Theme.density().of(SliderThumb.halo)
   private val keyed: Var[Boolean] = own(Var(false))
   private val dragged: Var[Boolean] = own(Var(false))
   private val track = new SliderTrack(range, vertical, range.min, value(), !disabled())
@@ -41,22 +45,22 @@ class Slider(val value: Var[Double], min: Double = 0.0, max: Double = 1.0, step:
   focusable := !disabled()
   clickFocus @= true
   if (vertical) {
-    size.width @= Slider.thickness
+    size.width @= thickness
     size.height @= length
   }
   else {
     size.width @= length
-    size.height @= Slider.thickness
+    size.height @= thickness
   }
   track.size.width := size.width()
   track.size.height := size.height()
   if (vertical) {
-    thumb.position.left := (size.width() - SliderThumb.halo) / 2.0
-    thumb.position.top := track.offset(value()) - SliderThumb.halo / 2.0
+    thumb.position.left := (size.width() - halo) / 2.0
+    thumb.position.top := track.offset(value()) - halo / 2.0
   }
   else {
-    thumb.position.left := track.offset(value()) - SliderThumb.halo / 2.0
-    thumb.position.top := (size.height() - SliderThumb.halo) / 2.0
+    thumb.position.left := track.offset(value()) - halo / 2.0
+    thumb.position.top := (size.height() - halo) / 2.0
   }
   semantics := Semantics.slider(label, SemanticRange(value(), range.min, range.max, format(value())))
   children ++= List(track, thumb)

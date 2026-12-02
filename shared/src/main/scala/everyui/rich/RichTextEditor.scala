@@ -157,21 +157,25 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
   // Markdown, where it says what it would put in)
   private val accepting: Boolean = !rich || (Platform.touchSupport() && !Platform.keyboardSupport())
   private val chipShown: Val[Boolean] = own(Val(accepting && suggestion().nonEmpty && !readOnly()))
+  // its room about its words and from the editor's corner (`Theme.density`), read as it is made
+  private val chipX = Theme.density().of(12.0)
+  private val chipY = Theme.density().of(5.0)
+  private val chipOff = Theme.density().of(6.0)
   private val chipWords = new TextView {
     content := (if (rich) Words.acceptSuggestion else Words.acceptSuggestion + ": " +
       (if (suggested.length > 40) suggested.take(40).trim + "…" else suggested))
-    font.size @= 13.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().small, 13.0)
     color := Theme.onAccent()
-    position.left @= 12.0
-    position.top @= 5.0
+    position.left @= chipX
+    position.top @= chipY
   }
   private val chip = new Container {
     focusable := chipShown()
     visible := chipShown()
     semantics := Semantics.button(Words.acceptSuggestion + ": " + suggested.take(240))
-    size.width := chipWords.size.width() + 24.0
-    size.height := chipWords.size.height() + 10.0
-    radius @= 12.0
+    size.width := chipWords.size.width() + chipX * 2.0
+    size.height := chipWords.size.height() + chipY * 2.0
+    radius @= Theme.shape().corner(Theme.shape().chip, 12.0)
     backgroundColor := Theme.accent()
     children += chipWords
     event.click.attach { e =>
@@ -180,8 +184,8 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
       RichTextEditor.this.focus()
     }
   }
-  chip.position.left := size.width() - chip.size.width() - 6.0
-  chip.position.top := size.height() - chip.size.height() - 6.0
+  chip.position.left := size.width() - chip.size.width() - chipOff
+  chip.position.top := size.height() - chip.size.height() - chipOff
   children += chip
 
   // ---- what the app does ----

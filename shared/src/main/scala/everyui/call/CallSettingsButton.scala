@@ -15,9 +15,9 @@ import reactify.*
   *   bar.children += new CallSettingsButton(() => CallSettings.open(Some(call)))
   *   page.children += new CallSettingsButton(() => CallSettings.open(preview))
   * }}} */
-class CallSettingsButton(open: () => Unit, diameter: Double = 48.0) extends Container {
+class CallSettingsButton(open: () => Unit, diameter: Double = Theme.density().of(48.0)) extends Container {
   private val lit: Val[Boolean] = own(Val(focusShown() || event.pointer.over()))
-  private val mark = new MaterialIconView(MaterialIcon.Settings, 24.0)
+  private val mark = new MaterialIconView(MaterialIcon.Settings, Theme.density().of(24.0))
   mark.color := Theme.text()
   mark.position.center := diameter / 2.0
   mark.position.middle := diameter / 2.0

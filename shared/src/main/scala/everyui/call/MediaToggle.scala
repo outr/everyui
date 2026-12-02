@@ -16,14 +16,15 @@ import reactify.*
   *   val mic = new MediaToggle(preview.micOn, DeviceKind.Microphone)
   *   val cam = new MediaToggle(preview.cameraOn, DeviceKind.Camera)
   * }}} */
-class MediaToggle(val on: Var[Boolean], val device: DeviceKind, diameter: Double = 48.0) extends Container {
+class MediaToggle(val on: Var[Boolean], val device: DeviceKind, diameter: Double = Theme.density().of(48.0))
+  extends Container {
   private val lit: Val[Boolean] = own(Val(focusShown() || event.pointer.over()))
   private val name: String = device match {
     case DeviceKind.Microphone => CallWords.microphoneSwitch
     case DeviceKind.Camera => CallWords.cameraSwitch
     case DeviceKind.Speaker => CallWords.soundSwitch
   }
-  private val mark = new MaterialIconView(MediaToggle.glyph(device, on()), 24.0)
+  private val mark = new MaterialIconView(MediaToggle.glyph(device, on()), Theme.density().of(24.0))
   mark.icon := MediaToggle.glyph(device, on())
   mark.color := (if (on()) Theme.text() else Color.White)
   mark.position.center := diameter / 2.0

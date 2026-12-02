@@ -10,8 +10,9 @@ import everyui.{Color, Shadow, ui}
 private[date] object DateDialog {
   /** How wide a picker can be in a dialog now: the dialog's room less its margins, and no wider than a calendar. */
   def width(): Double = {
-    val points = DialogPanel.textSize()
-    math.min(math.min(DialogPanel.width, ui.size.width() - 32.0) - points * 2.9 - 8.0, Calendar.width)
+    // the dialog's margins as it draws them (`DialogPanel.defaults.look`)
+    val margin = DialogPanel.defaults.look().margin
+    math.min(math.min(DialogPanel.width, ui.size.width() - 32.0) - margin * 2.0 - 8.0, Calendar.width)
   }
 
   /** `body` in a dialog under `title`, answered with what `answer` says once OK is pressed, or None for Cancel, Back,
@@ -21,7 +22,8 @@ private[date] object DateDialog {
     var said: Option[T] = None
     var waiting: List[Option[T] => Unit] = Nil
     var done = false
-    val points = DialogPanel.textSize()
+    // the dialog's margins as it draws them (`DialogPanel.defaults.look`)
+    val margin = DialogPanel.defaults.look().margin
     var panel: DialogPanel = null
     val cancel = DialogAction(cancelLabel, () => panel.close())
     val ok = DialogAction(okLabel, () => {
@@ -29,7 +31,7 @@ private[date] object DateDialog {
       panel.close()
     }, default = true)
     panel = new DialogPanel(title, List(body), List(cancel, ok),
-      wide = math.min(DialogPanel.width, width + points * 2.9 + 8.0))
+      wide = math.min(DialogPanel.width, width + margin * 2.0 + 8.0))
     // up as the field that asked says (`OverlayForm`), else as every dialog is
     form.foreach(f => panel.presentation @= (_ => f))
     panel.open(focus(), after = () => {
@@ -53,17 +55,18 @@ private[date] object DateDialog {
   /** `body` on a raised card of its own, as a dropped calendar is drawn. */
   def panel(body: Component): Container = {
     val panel = new Container
-    val inset = 12.0
+    // its room about the body (`Theme.density`), read as it is made
+    val inset = Theme.density().of(12.0)
     body.position.left @= inset
     body.position.top @= inset
     panel.children += body
     panel.size.width := body.size.width() + inset * 2.0
     panel.size.height := body.size.height() + inset * 2.0
     panel.backgroundColor := Theme.raised()
-    panel.radius @= 14.0
+    panel.radius @= Theme.shape().corner(Theme.shape().card, 14.0)
     panel.borderWidth @= 1.0
     panel.borderColor := Theme.border()
-    panel.shadow @= Some(Shadow(0.0, 6.0, 24.0, Color.Black.withAlpha(0.45)))
+    panel.shadow @= Some(Theme.elevation().of(Shadow(0.0, 6.0, 24.0, Color.Black.withAlpha(0.45))))
     panel
   }
 
@@ -71,14 +74,17 @@ private[date] object DateDialog {
   def place(panel: Container, anchor: Component): Unit = {
     val left = anchor.absoluteLeft
     val top = anchor.absoluteTop
+    // its room from the screen's edges and from the anchor (`Theme.density`), read as it is placed
+    val margin = Theme.density().of(8.0)
+    val gap = Theme.density().of(4.0)
     // lined up with the anchor's start: its right edge in a right-to-left language
-    panel.position.left := math.max(8.0, math.min(
+    panel.position.left := math.max(margin, math.min(
       if (everyui.i18n.Direction.rtl()) left + anchor.size.width() - panel.size.width() else left,
-      panel.window.root.size.width() - panel.size.width() - 8.0))
+      panel.window.root.size.width() - panel.size.width() - margin))
     panel.position.top := {
-      val under = top + anchor.size.height() + 4.0
-      if (under + panel.size.height() <= panel.window.root.size.height() - 8.0) under
-      else math.max(8.0, top - panel.size.height() - 4.0)
+      val under = top + anchor.size.height() + gap
+      if (under + panel.size.height() <= panel.window.root.size.height() - margin) under
+      else math.max(margin, top - panel.size.height() - gap)
     }
   }
 }

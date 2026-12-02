@@ -50,7 +50,7 @@ class DateRangePicker(val value: Var[Option[DateRange]] = Var(None), min: Option
   if (presetButtons.nonEmpty) {
     val flow = new Container
     flow.size.width @= width
-    flow.layout @= Some(FlowLayout(6.0, 6.0))
+    flow.layout @= Some(FlowLayout(Theme.density().of(6.0), Theme.density().of(6.0)))
     flow.children ++= presetButtons
     children += flow
   }

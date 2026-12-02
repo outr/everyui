@@ -118,25 +118,40 @@ class MapView extends Container {
   private var legendShown: Option[Component] = None
   private var creditLink: Option[Link] = None
 
+  // its chrome's room (`Theme.density`): the zoom buttons' plate and where it sits, the room about the credit's and
+  // the tip's words, and the margin the plate, the ruler and a legend keep from the edges; read as it is made
+  private val plateWidth = Theme.density().of(36.0)
+  private val plateHeight = Theme.density().of(68.0)
+  private val plateInset = Theme.density().of(2.0)
+  private val secondTop = Theme.density().of(34.0)
+  private val plateRoom = Theme.density().of(46.0)
+  private val margin = Theme.density().of(10.0)
+  private val creditPadX = Theme.density().of(6.0)
+  private val creditPadY = Theme.density().of(3.0)
+  private val tipPadX = Theme.density().of(8.0)
+  private val tipPadY = Theme.density().of(5.0)
+  private val rulerGap = Theme.density().of(6.0)
+
   private val zoomIn = new IconButton(MaterialIcon.Add, Words("map.zoomIn"), () => zoomBy(1.0))
   private val zoomOut = new IconButton(MaterialIcon.Remove, Words("map.zoomOut"), () => zoomBy(-1.0))
   private val buttons = new Container {
-    size.width @= 36.0
-    size.height @= 68.0
-    radius @= 6.0
+    size.width @= plateWidth
+    size.height @= plateHeight
+    radius @= Theme.shape().corner(Theme.shape().button, 6.0)
     backgroundColor := Theme.surface()
     borderWidth @= 1.0
     borderColor := Theme.border()
-    shadow @= Some(Shadow(0.0, 1.0, 4.0, Color.Black.withAlpha(0.25)))
+    shadow @= Some(Theme.elevation().of(Shadow(0.0, 1.0, 4.0, Color.Black.withAlpha(0.25))))
   }
-  private val credit = TextView.bound(tiles().map(_.attribution).getOrElse(""), 11.0, Theme.text())
+  private val credit = TextView.bound(tiles().map(_.attribution).getOrElse(""),
+    Theme.typeScale().size(Theme.typeScale().caption, 11.0), Theme.text())
   private val creditBox = new Container
   private val ruler = new ScaleBar
-  private val tipWords = TextView("", 12.0, Theme.text())
+  private val tipWords = TextView("", Theme.typeScale().size(Theme.typeScale().small, 12.0), Theme.text())
   private val tip = new Container {
-    radius @= 4.0
+    radius @= Theme.shape().corner(Theme.shape().overlay, 4.0)
     backgroundColor := Theme.raised()
-    shadow @= Some(Shadow(0.0, 2.0, 6.0, Color.Black.withAlpha(0.3)))
+    shadow @= Some(Theme.elevation().of(Shadow(0.0, 2.0, 6.0, Color.Black.withAlpha(0.3))))
     visible @= false
   }
 
@@ -149,19 +164,19 @@ class MapView extends Container {
   canvas.backgroundColor := Theme.surface()
   canvas.layer.children ++= List[Component](tileLayer.layer, shapeLayer.drawing, markerLayer.layer)
 
-  zoomIn.position.left @= 2.0
-  zoomIn.position.top @= 2.0
-  zoomOut.position.left @= 2.0
-  zoomOut.position.top @= 34.0
+  zoomIn.position.left @= plateInset
+  zoomIn.position.top @= plateInset
+  zoomOut.position.left @= plateInset
+  zoomOut.position.top @= secondTop
   buttons.children ++= List(zoomIn, zoomOut)
-  buttons.position.left := size.width() - 46.0
-  buttons.position.top @= 10.0
+  buttons.position.left := size.width() - plateRoom
+  buttons.position.top @= margin
   buttons.visible := zoomButtons()
 
-  credit.position.left @= 6.0
-  credit.position.top @= 3.0
-  creditBox.size.width := credit.size.width() + 12.0
-  creditBox.size.height := credit.size.height() + 6.0
+  credit.position.left @= creditPadX
+  credit.position.top @= creditPadY
+  creditBox.size.width := credit.size.width() + creditPadX * 2.0
+  creditBox.size.height := credit.size.height() + creditPadY * 2.0
   creditBox.backgroundColor := Theme.surface().withAlpha(0.8)
   creditBox.position.left := size.width() - creditBox.size.width()
   creditBox.position.top := size.height() - creditBox.size.height()
@@ -178,14 +193,14 @@ class MapView extends Container {
   }
   creditBox.children += credit
 
-  ruler.position.left @= 10.0
-  ruler.position.top := size.height() - ruler.size.height() - 10.0
+  ruler.position.left @= margin
+  ruler.position.top := size.height() - ruler.size.height() - margin
   ruler.visible := scaleBar()
 
-  tipWords.position.left @= 8.0
-  tipWords.position.top @= 5.0
-  tip.size.width := tipWords.size.width() + 16.0
-  tip.size.height := tipWords.size.height() + 10.0
+  tipWords.position.left @= tipPadX
+  tipWords.position.top @= tipPadY
+  tip.size.width := tipWords.size.width() + tipPadX * 2.0
+  tip.size.height := tipWords.size.height() + tipPadY * 2.0
   tip.children += tipWords
 
   children ++= List[Component](canvas, ruler, creditBox, buttons, tip)
@@ -294,13 +309,14 @@ class MapView extends Container {
   // the corner the legend sits in, clear of what else is there
   private def placeLegend(c: Component): Unit = {
     c.position.left := {
-      if (legendCorner().right) size.width() - c.size.width() - 10.0 - (if (!legendCorner().bottom && zoomButtons()) 46.0 else 0.0)
-      else 10.0
+      if (legendCorner().right) size.width() - c.size.width() - margin -
+        (if (!legendCorner().bottom && zoomButtons()) plateRoom else 0.0)
+      else margin
     }
     c.position.top := {
-      if (legendCorner().bottom) size.height() - c.size.height() - 10.0 - (if (legendCorner().right) creditBox.size.height()
-        else if (scaleBar()) ruler.size.height() + 6.0 else 0.0)
-      else 10.0
+      if (legendCorner().bottom) size.height() - c.size.height() - margin -
+        (if (legendCorner().right) creditBox.size.height() else if (scaleBar()) ruler.size.height() + rulerGap else 0.0)
+      else margin
     }
   }
 
