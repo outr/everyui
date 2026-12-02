@@ -19,12 +19,14 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
   private val close = 10   // levels a channel may differ by anywhere (a gradient's ramp, a picture's filtering)
   private val slack = 12   // and past raster's range about it, at an edge
 
-  private def pixels(take: String => Int): (Array[Int], Int, Int) = {
-    val file = java.io.File.createTempFile("everyui-parity", ".png")
-    try {
-      take(file.getAbsolutePath) shouldBe 0
-      QtOnDisplay.decode(file)
-    } finally file.delete()
+  // each case's two pictures, kept to look at (target/everyui-qt-parity/<scale>/<case>-raster.png and -quick.png)
+  private val kept = new java.io.File("target/everyui-qt-parity/" + sys.env.getOrElse("QT_SCALE_FACTOR", "1")).getAbsoluteFile
+  private var cases = 0
+  private def pixels(take: String => Int, name: String): (Array[Int], Int, Int) = {
+    kept.mkdirs()
+    val file = new java.io.File(kept, cases.toString + "-" + name + ".png")
+    take(file.getAbsolutePath) shouldBe 0
+    QtOnDisplay.decode(file)
   }
 
   /** Where `quick` differs from `raster` past anti-aliasing (QtPixels). */
@@ -64,7 +66,8 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
     try {
       scene(page)
       Abi.eui_test_pump(120.0)
-      unlike(pixels(Abi.eui_test_raster), pixels(Abi.eui_screenshot))
+      cases += 1
+      unlike(pixels(Abi.eui_test_raster, "raster"), pixels(Abi.eui_screenshot, "quick"))
     } finally {
       page.dispose()
       made.foreach(_.dispose())
@@ -110,6 +113,22 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
         round.setRadius(16.0)
         round.setShadow(0, 4, 12, "#00000080")
         round.setFocusRing("#1d2433", 16.0, 2.0, 1.5)
+      } shouldBe Nil
+    }
+
+    "draw the shadows and focus rings round children child by child, a later one's shadow over an earlier one's ring" in {
+      drawn { page =>
+        val card = box(page, 20, 20, 400, 200, "#f0f0f0")
+        // a ring round the first, and the second's dark shadow cast leftwards over it: raster paints each child's
+        // shadow and then its ring in turn, so the shadow lies over the ring
+        val first = box(card, 30, 40, 80, 60, "#3366cc")
+        first.setFocusRing("#ff0000", 0.0, 4.0, 3.0)
+        val second = box(card, 124, 40, 80, 60, "#22aa66")
+        second.setShadow(-14, 0, 1, "#000000")
+        second.setFocusRing("#ff9900", 6.0, 3.0, 2.0)
+        val third = box(card, 216, 40, 80, 60, "#cc3366")
+        third.setRadius(10.0)
+        third.setShadow(-16, 6, 3, "#000000c0")
       } shouldBe Nil
     }
 

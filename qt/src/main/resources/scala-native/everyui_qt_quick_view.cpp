@@ -446,7 +446,7 @@ void QuickView::decorations(Node &n, EuiItem &it) {
     if (c->ring.isValid()) {   // as wide and as far out as the app's focus look says, else 2 wide and 1.5 out
       const double w = c->ringWidth < 0 ? 2.0 : c->ringWidth, o = c->ringOffset < 0 ? 1.5 : c->ringOffset;
       const double r = z * (c->ringRadius > 0 ? c->ringRadius : c->radius) + o;
-      l.rings.push_back({at.adjusted(-o, -o, o, o), r, w, c->ring});
+      l.rings.push_back({at.adjusted(-o, -o, o, o), r, w, c->ring, l.shadows.size()});
     }
   }
 }
@@ -476,7 +476,9 @@ EuiItem::Picture QuickView::shadowOf(Node &c, EuiItem &ci) {
     ci.shadowMadeFrom = from;
   }
   EuiItem::Picture p = ci.shadow;
-  p.at = QRectF(z * (c.x + c.moveX) - pad + z * s.x, z * (c.y + c.moveY) - pad + z * s.y, want.width(), want.height());
+  // (its own pixels, put on the screen's nearest as raster draws a picture: EuiItem, snapped)
+  p.at = QRectF(z * (c.x + c.moveX) - pad + z * s.x, z * (c.y + c.moveY) - pad + z * s.y, p.image.width() / dpr,
+                p.image.height() / dpr);
   return p;
 }
 

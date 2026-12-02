@@ -2892,6 +2892,19 @@ What the other backends give a screen reader of what Quick's section above says 
   said after its own help text (`HELP`: macOS's `AXHelp`, Windows' help text), as they stand when the reader asks, as a
   browser reads `aria-describedby`. On Linux JavaFX has no accessibility at all. `RelationSpec`.
 
+## The quick renderer at raster's parity (2026-12-02, stream H)
+
+Stream H of 0.1.80 closed what was left between the quick renderer and raster (DESIGN.md: "The Qt layer's two
+renderers"), each with a spec run under quick on both editions (`quickTest`), so that making quick the default is the
+one line that chooses it.
+
+- **Shadows and rings child by child.** A box draws each child's shadow and then its focus ring, child after child, as
+  raster's EuiBox paints them, so a later child's shadow lies over an earlier one's ring; quick drew every shadow and
+  then every ring. A shadow is its own picture, put on the screen's pixels as raster's painter puts it: its corner on
+  the nearest whole pixel, and one half way between two on the one further right and down (Qt rounds the corner; the
+  vertex shader works that out on the screen's axes, which OpenGL counts upwards). QtQuickParitySpec: a ring with a
+  later child's shadow over it.
+
 ## Several windows in one runtime (2026-12-01)
 
 Voidcraft asked for it and Matt approved it (0.1.80, stream G): every window of a desktop app in one process, where

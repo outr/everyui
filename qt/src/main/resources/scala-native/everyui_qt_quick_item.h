@@ -22,11 +22,13 @@ public:
     QRectF at;   // in the item's coordinates
     quint64 key = 0;
   };
-  // a focus ring round a child: a stroke on its rounded box, outside it
+  // a focus ring round a child: a stroke on its rounded box, outside it, drawn after the first `shadowsBefore` shadows
+  // (those of the children before it, and its own)
   struct Ring {
     QRectF box;
     double radius = 0, width = 0;
     QColor colour;
+    size_t shadowsBefore = 0;
   };
   // what it draws itself, under its children: its children's shadows and focus rings, its fill, corners and border, its
   // figures, its picture (words, a picture, a widget's paint), treated as raster treats a node

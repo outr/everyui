@@ -111,21 +111,26 @@ QSGNode *EuiItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     n->setInverts(true);
     drawn->appendChildNode(n);
   }
-  // the children's shadows, then their focus rings, over all it draws itself and under the children (their own items,
-  // drawn after this), as raster's EuiBox paints them
+  // the children's shadows and focus rings, child by child (a child's shadow, then its ring), over all it draws itself
+  // and under the children (their own items, drawn after this), as raster's EuiBox paints them: a later child's shadow
+  // falls over an earlier one's ring
   for (size_t i = look.shadows.size(); i < drawn->shadows.size(); i++) delete drawn->shadows[i];
   drawn->shadows.resize(look.shadows.size(), nullptr);
-  for (size_t i = 0; i < look.shadows.size(); i++)
-    if (auto *n = picture(drawn->shadows[i], look.shadows[i], w)) {
-      n->setCut(QRectF(), -1);
-      n->setTreated(QColor(), 0, QColor(), 0, 0, 0);
-      n->setSnapped(false);
-      drawn->appendChildNode(n);
-    }
   for (size_t i = look.rings.size(); i < drawn->rings.size(); i++) delete drawn->rings[i];
   drawn->rings.resize(look.rings.size(), nullptr);
+  size_t shadowed = 0;
+  auto shadowsTo = [&](size_t end) {
+    for (; shadowed < end && shadowed < look.shadows.size(); shadowed++)
+      if (auto *n = picture(drawn->shadows[shadowed], look.shadows[shadowed], w)) {
+        n->setCut(QRectF(), -1);
+        n->setTreated(QColor(), 0, QColor(), 0, 0, 0);
+        n->setSnapped(true);
+        drawn->appendChildNode(n);
+      }
+  };
   for (size_t i = 0; i < look.rings.size(); i++) {
     const Ring &r = look.rings[i];
+    shadowsTo(r.shadowsBefore);
     auto *&n = drawn->rings[i];
     if (!n) n = new EuiBoxNode;
     n->setBox(r.box, r.radius, r.width / 2 + 2);
@@ -133,6 +138,7 @@ QSGNode *EuiItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     n->setStroke(r.width, r.colour, true);
     drawn->appendChildNode(n);
   }
+  shadowsTo(look.shadows.size());
   if (!drawn->childCount()) {
     delete drawn;
     return nullptr;
