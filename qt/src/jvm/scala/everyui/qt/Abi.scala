@@ -183,6 +183,7 @@ object Abi {
   def eui_clipboard_set(text: String, html: String): Int = Frame(f => Lib.eui_clipboard_set(f.str(text), f.str(html)))
   def eui_clipboard_get(): String = taken(Lib.eui_clipboard_get())
   def eui_open_url(url: String): Int = Frame(f => Lib.eui_open_url(f.str(url)))
+  def eui_activation_token(token: String): Unit = Frame(f => Lib.eui_activation_token(f.str(token)))
   def eui_file_dialog(token: Long, mode: Int, title: String, name: String, filters: String): Int =
     Frame(f => Lib.eui_file_dialog(token, mode, f.str(title), f.str(name), f.str(filters)))
   def eui_file_dialog_close(token: Long): Unit = Lib.eui_file_dialog_close(token)

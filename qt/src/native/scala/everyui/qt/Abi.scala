@@ -290,6 +290,7 @@ object Abi {
     Zone.acquire { implicit z => Lib.eui_clipboard_set(cstr(text), cstr(html)) }
   def eui_clipboard_get(): String = taken(Lib.eui_clipboard_get())
   def eui_open_url(url: String): Int = Zone.acquire { implicit z => Lib.eui_open_url(cstr(url)) }
+  def eui_activation_token(token: String): Unit = Zone.acquire { implicit z => Lib.eui_activation_token(cstr(token)) }
   def eui_file_dialog(token: Long, mode: Int, title: String, name: String, filters: String): Int =
     Zone.acquire { implicit z => Lib.eui_file_dialog(token, mode, cstr(title), cstr(name), cstr(filters)) }
   def eui_file_dialog_close(token: Long): Unit = Lib.eui_file_dialog_close(token)

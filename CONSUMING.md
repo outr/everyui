@@ -5045,7 +5045,9 @@ the push service with 404 or 410 at the next send; delete it then, and the app s
   app's own notices and its ongoing ones use it too, unless a push or notice names a Material icon of its own
   (`noticeIcon`).
 - **Desktop, Roku, Apple TV**: none; `supported` is false and `subscribe` answers `PushUnsupported`. A desktop app
-  hears its server over its own connection while it runs.
+  hears its server over its own connection while it runs, and tells the person with its own notices
+  (`Platform.showNotice`, below), which the desktop shows while the app runs; with the app closed nothing is pushed to
+  it, as a desktop browser has no push for a closed site either. `Push.close(tag)` takes the app's own notice away.
 
 ### Buttons on a push (`PushButton`, `Push.acted`)
 
@@ -5573,13 +5575,17 @@ Platform.showNotice(Notice(sender, preview, tag = "conversation:" + id), () => o
   count for the app's notifications on its own. The title's "(3)" stays the app's (`setTitle`).
 - `notificationPermission`: a `Val[everyui.Permission]`, `Granted`, `Refused` or `NotAsked`, followed as the person
   changes it in the browser's settings (the Permissions API's change, and read again whenever the page comes back into
-  sight), or on Android as the app comes back to the front. `Refused` where there are none: the desktop, a Roku, an
-  Apple TV, an Android TV, a browser without the Notifications API.
+  sight), or on Android as the app comes back to the front. On the Linux desktop (Qt, both editions, and
+  JavaFX) `Granted` while a notification server answers on the session bus (or, inside Flatpak, the desktop portal),
+  `Refused` while none does, followed as one comes and goes. `Refused` where there are none: macOS and Windows on the
+  JavaFX desktop, a Roku, an Apple TV, an Android TV, a browser without the Notifications API.
 - `askNotificationPermission()`: the browser's prompt, and the Val changes with the answer. Call it only from a click
   or a key the person made, ideally once they know what the notifications are for; a browser refuses a prompt the page
   asks for on its own, and some stop asking. Android 13 and later show the system's prompt (`POST_NOTIFICATIONS` in the
-  manifest); before, notifications are on unless the person turned them off.
-- `showNotice(notice, onClick)`: a `Notice(title, body = "", tag = "", icon = "", onlyWhenHidden = true)`. Nothing is
+  manifest); before, notifications are on unless the person turned them off. The Linux desktop has no prompt: it looks
+  for the notification server again.
+- `showNotice(notice, onClick)`: a `Notice(title, body = "", tag = "", icon = "", onlyWhenHidden = true,
+  importance = NoticeImportance.Default, actions = Vector.empty)`. Nothing is
   shown without the permission. `tag` replaces an earlier notification with the same tag (one per conversation), and
   the click of the latest is the one kept; "" stands each on its own. `icon` is a picture's URL ("" for the
   browser's or app's own). `onlyWhenHidden` (the default) shows it only while the person is not looking: on the web
@@ -5593,7 +5599,24 @@ Platform.showNotice(Notice(sender, preview, tag = "conversation:" + id), () => o
   recently in front; with none open it opens the app, and that click runs nothing, the page that asked being gone. A
   page served with an older `sw.js` still shows notices, but its clicks only focus a window: rebuild with this
   `WebApp.write`. On Android it is posted on the channel push uses ("everyui.push", "Notifications"), and a tap on one
-  after the app was closed only opens it. The desktop, a Roku and an Apple TV show nothing.
+  after the app was closed only opens it. A Roku and an Apple TV show nothing.
+
+  On the Linux desktop (the Qt backend, both editions, and the JavaFX desktop on Linux; `everyui.tray.DesktopNotices`)
+  it goes through the desktop's notification server, `org.freedesktop.Notifications` (KDE's, GNOME's, dunst, mako),
+  over the session bus with EveryUI's own D-Bus client, or inside Flatpak through the desktop portal's
+  `org.freedesktop.portal.Notification`. A tag replaces the notification with that tag (two shown at once as well), and
+  `Push.close(tag)` takes it away. `icon` is a file (a path or a `file:` address), an http(s) address (fetched first),
+  a `data:` address, or the name of an icon in the desktop's theme; the server shows the app's own icon and name too
+  (its desktop entry, `Windows.id`). `importance` is its urgency: `Min` and `Low` low, `Default` normal, `High` and
+  `Urgent` critical, which a server keeps until it is dismissed (the portal's priority, `urgent` for `Urgent`).
+  `onlyWhenHidden` shows it only while the window that asked is minimised or another window has the focus. A click
+  brings the window that asked to the front (with the server's activation token, so Wayland lets it take the focus)
+  and runs `onClick` there; where that window has closed since, another of the app's comes to the front and nothing
+  runs. `actions` are buttons on it (the first three, `NoticeAction`, as an ongoing notice's): `NoticeTap.OpenApp(path)`
+  brings the window that asked to the front and goes to `path` in its screens, `NoticeTap.RunAction(name, args)` runs
+  the app's `BackgroundApp.onNoticeAction(tag, name, args)` (register it with `Background.register`). The web and
+  Android show neither the buttons nor the importance. macOS and Windows on the JavaFX desktop show nothing
+  (`Tray.notify` speaks to their notification centres from a tray).
   Its small icon is the app's `everyui_notice` drawable, as a push's is (monochrome white on transparent, at each
   density), the app's icon where it has none.
 

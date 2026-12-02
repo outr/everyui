@@ -2000,13 +2000,20 @@ object Platform {
   /** A count of what is new on the app's icon: on a Mac its Dock icon's badge (`java.awt.Taskbar`), "9+" over 9;
     * elsewhere none, a window's taskbar having no simple one. */
   def setBadge(count: Int): Unit = DockBadge.set(count)
-  /** Whether the person lets the app show notifications (`showNotice`): there are none here, so never. */
-  def notificationPermission: reactify.Val[everyui.Permission] = noNotices
-  private val noNotices = reactify.Var[everyui.Permission](everyui.Permission.Refused)
-  /** Asking for notifications: there is nothing to ask for here. */
-  def askNotificationPermission(): Unit = ()
-  /** A notification: none is shown here. */
-  def showNotice(notice: everyui.push.Notice, onClick: () => Unit): Unit = ()
+  /** Whether the person lets the app show notifications (`showNotice`): on Linux, Granted while the desktop's
+    * notification server (or the portal's, inside Flatpak) answers on the session bus, Refused while none does
+    * (`everyui.tray.DesktopNotices`); on macOS and Windows, which show none here, Refused. */
+  def notificationPermission: reactify.Val[everyui.Permission] = notices.permission
+  /** Asking for notifications: Linux has no prompt, so its server is looked for again; nothing elsewhere. */
+  def askNotificationPermission(): Unit = notices.ask()
+  /** A notification, on Linux, through the desktop's notification server: its tag replacing the one before, a click
+    * bringing the window that asked to the front. None on macOS and Windows. */
+  def showNotice(notice: everyui.push.Notice, onClick: () => Unit): Unit = notices.show(notice, onClick)
+  private[everyui] lazy val notices: everyui.tray.DesktopNotices = new everyui.tray.DesktopNotices(() => Host.app,
+    () => everyui.tray.DesktopNotices.busPath.nonEmpty || {
+      val os = System.getProperty("os.name", "").toLowerCase
+      !(os.startsWith("mac") || os.contains("darwin") || os.startsWith("windows"))
+    }, _ => ())
   /** Every colour on the screen scaled, channel by channel (1 each leaves it as it is): the root multiplied by a flat
     * colour of the three, or left alone. */
   def tint(red: Double, green: Double, blue: Double): Boolean = {

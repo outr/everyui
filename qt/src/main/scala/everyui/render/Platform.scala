@@ -116,10 +116,15 @@ object Platform {
     BusyDisplay.count = if (count > 0) count else -1
     BusyDisplay.told()
   }
-  def notificationPermission: reactify.Val[everyui.Permission] = noNotices
-  private val noNotices = reactify.Var[everyui.Permission](everyui.Permission.Refused)
-  def askNotificationPermission(): Unit = ()
-  def showNotice(notice: everyui.push.Notice, onClick: () => Unit): Unit = ()
+  /** The app's own notifications, through the desktop's notification server (or the portal's inside Flatpak), over the
+    * session bus (`everyui.tray.DesktopNotices`): Granted while one answers, Refused while none does. */
+  def notificationPermission: reactify.Val[everyui.Permission] = notices.permission
+  /** A Linux desktop has no prompt: the server looked for again. */
+  def askNotificationPermission(): Unit = notices.ask()
+  /** A notification, its tag replacing the one before, a click bringing the window that asked to the front. */
+  def showNotice(notice: everyui.push.Notice, onClick: () => Unit): Unit = notices.show(notice, onClick)
+  private[everyui] lazy val notices: everyui.tray.DesktopNotices = new everyui.tray.DesktopNotices(() => Host.app,
+    () => true, token => Abi.eui_activation_token(token))
   /** Every colour on the screen scaled, channel by channel (1 each leaves it as it is). */
   def tint(red: Double, green: Double, blue: Double): Boolean = {
     def channel(v: Double): String = { val h = math.round(math.max(0.0, math.min(1.0, v)) * 255.0).toInt.toHexString; if (h.length < 2) "0" + h else h }

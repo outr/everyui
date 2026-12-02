@@ -181,6 +181,9 @@ void eui_next_frame(void);
 int32_t eui_clipboard_set(const char *text, const char *html);
 char *eui_clipboard_get(void);
 int32_t eui_open_url(const char *url);
+// the token the window system gave for the app's window to take the focus (a notification server's, as its action is
+// chosen: Wayland's xdg-activation), which the next window brought to the front (eui_window, 2) hands it
+void eui_activation_token(const char *token);
 // Qt's own file dialog, where there is no desktop portal (the program speaks to the portal itself, over D-Bus): mode
 // 0 a file, 1 files, 2 where to save, 3 a folder; filters "label\tpattern ..." a line each; EUI_DIALOG (a: token)
 int32_t eui_file_dialog(uint64_t token, int32_t mode, const char *title, const char *name, const char *filters);

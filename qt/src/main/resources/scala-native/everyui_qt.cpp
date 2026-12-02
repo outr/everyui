@@ -4532,6 +4532,12 @@ char *eui_clipboard_get() {
 
 int32_t eui_open_url(const char *url) { return QDesktopServices::openUrl(QUrl(str(url))) ? 0 : 1; }
 
+// Qt's Wayland plugin hands XDG_ACTIVATION_TOKEN to the compositor as the next window asks to be activated, and
+// takes it out of the environment
+void eui_activation_token(const char *token) {
+  if (token && *token) qputenv("XDG_ACTIVATION_TOKEN", QByteArray(token));
+}
+
 }  // extern "C"
 
 namespace {

@@ -211,6 +211,8 @@ object QtLayerSpec {
     // no bus of the desktop's reached by a spec: PortalSpec gives the portal buses of its own
     Portal.sessionPath = Some("/nonexistent/everyui-spec-bus")
     Portal.systemPath = Some("/nonexistent/everyui-spec-bus")
+    // nor the notification server: QtNoticeSpec gives the notices a bus of its own
+    everyui.tray.DesktopNotices.busPath = Some("/nonexistent/everyui-spec-bus")
     val home = java.nio.file.Files.createTempDirectory("everyui-qt-spec").toFile
     SpecEnvironment.offscreen(home)
     Host.app = "everyui-spec"

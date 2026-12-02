@@ -606,6 +606,9 @@ lazy val desktop = (project in file("desktop"))
     // the specs share one `ui` and one window, so they take turns
     Test / parallelExecution := false,
     Test / testForkedParallel := false,
+    // and no bus of the desktop's: a spec that reaches one (the notices' server, the windows' primary) passes its own bus
+    // explicitly, so nothing here ever reaches the session's (its notification server, its portal)
+    Test / envVars ++= Map("DBUS_SESSION_BUS_ADDRESS" -> "unix:path=/nonexistent/everyui-desktop-spec-bus"),
     // the bundled faces are found from the build's root, as the app finds them
     Test / baseDirectory := (ThisBuild / baseDirectory).value,
     // the web's choice of which faces words wait for (FaceWait), plain Scala, checked here with the rest
@@ -682,7 +685,9 @@ def qtNative(web: Boolean, media: Boolean, own: Boolean): Seq[Setting[?]] = {
     // the JavaFX desktop's tray on Linux, compiled here unchanged: its D-Bus client (over qt's own DBusSocket, a POSIX
     // socket), its StatusNotifierItem and DBusMenu
     Compile / unmanagedSources ++= Seq("DBusConnection", "DBusMessage", "DBusPath", "DBusReader", "DBusSignature",
-      "DBusStruct", "DBusVariant", "DBusWire", "DBusWriter", "SniTray", "TrayMenu", "TrayHost", "TrayScreen", "WaitingTray")
+      "DBusStruct", "DBusVariant", "DBusWire", "DBusWriter", "SniTray", "TrayMenu", "TrayHost", "TrayScreen", "WaitingTray",
+      // and its notices (`Platform.showNotice`), over the same client
+      "DesktopNotices", "NoticeShown", "NoticePicture")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "tray" / (n + ".scala")).getAbsoluteFile),
     // and its windows (everyui.window): the primary chosen over the same bus, or by a lock file and a socket (qt's own
     // LocalLock, over POSIX calls)
@@ -797,7 +802,9 @@ lazy val qt = (project in file("qt"))
       "log/RedactSpec.scala", "log/AnsiParserSpec.scala", "log/LogClassifierSpec.scala",
       "trickplay/BifIndexSpec.scala", "trickplay/Bifs.scala", "event/FlingSpec.scala",
       // the scan of the sources' regular expressions, which RegexOnNativeSpec compiles with Native's own regex
-      "regex/RegexLiteral.scala", "regex/NativeRoots.scala")
+      "regex/RegexLiteral.scala", "regex/NativeRoots.scala",
+      // a bus of the spec's own, and a notification server and the portal's on it (QtNoticeSpec)
+      "tray/QuietBus.scala", "tray/FakeNotify.scala", "tray/FakeNotifications.scala", "tray/FakeNotificationPortal.scala")
       .map(n => (file("desktop") / "src" / "test" / "scala" / "everyui" / n).getAbsoluteFile),
     // the example's demos walked headless (Qt's offscreen platform: no display is touched, no input but the app's own
     // hooks), a screenshot of each in qt/out-smoke; a demo that ends badly, logs an error or saves no picture fails it
@@ -831,6 +838,9 @@ lazy val qt = (project in file("qt"))
     // the apps the specs run as programs of their own on a display of theirs (QtOnDisplay): the example, the Monaco
     // gallery (QtMonacoInputSpec) and the terminal demo (QtTerminalRepliesSpec)
     Test / test / envVars := Def.uncached((Test / test / envVars).value ++ Map(
+      // no bus of the desktop's: a spec that reaches one passes its own bus explicitly (Scala Native reads the environment
+      // once, as it starts), so nothing here reaches the session's notification server or portal
+      "DBUS_SESSION_BUS_ADDRESS" -> "unix:path=/nonexistent/everyui-qt-spec-bus",
       "EVERYUI_QT_EXAMPLE" -> fileConverter.value.toPath((Compile / nativeLink).value).toAbsolutePath.toString,
       "EVERYUI_QT_MONACO" -> fileConverter.value.toPath((monacoQt / Compile / nativeLink).value).toAbsolutePath.toString,
       "EVERYUI_QT_TERMINAL" -> fileConverter.value.toPath((terminalQt / Compile / nativeLink).value).toAbsolutePath.toString))
@@ -1754,7 +1764,7 @@ def qtJvmSources(web: Boolean, media: Boolean): Seq[Setting[?]] = {
     Compile / unmanagedResourceDirectories += root / "src" / "main" / "resources",
     Compile / unmanagedSources ++= Seq("DBusConnection", "DBusMessage", "DBusPath", "DBusReader", "DBusSignature",
       "DBusSocket", "DBusStruct", "DBusVariant", "DBusWire", "DBusWriter", "SniTray", "TrayMenu", "TrayHost", "TrayScreen",
-      "WaitingTray").map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "tray" / (n + ".scala")).getAbsoluteFile),
+      "WaitingTray", "DesktopNotices", "NoticeShown", "NoticePicture").map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "tray" / (n + ".scala")).getAbsoluteFile),
     Compile / unmanagedSources ++= Seq("Windows", "WindowBus", "WindowLock", "Relaunch", "LocalLock", "WindowFacts")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "window" / (n + ".scala")).getAbsoluteFile),
     libraryDependencies ++= Seq(
@@ -1825,7 +1835,8 @@ lazy val qtJvm = (project in file("qt/jvm"))
     Test / unmanagedSourceDirectories ++= Seq("scala", "jvm/scala").map(d => (file("qt") / "src" / "test" / d).getAbsoluteFile),
     Test / unmanagedSources ++= Seq("app/PathHistorySpec.scala", "app/PresenceSpec.scala", "app/BusySpec.scala",
       "log/RedactSpec.scala", "log/AnsiParserSpec.scala", "log/LogClassifierSpec.scala",
-      "trickplay/BifIndexSpec.scala", "trickplay/Bifs.scala", "event/FlingSpec.scala")
+      "trickplay/BifIndexSpec.scala", "trickplay/Bifs.scala", "event/FlingSpec.scala",
+      "tray/QuietBus.scala", "tray/FakeNotify.scala", "tray/FakeNotifications.scala", "tray/FakeNotificationPortal.scala")
       .map(n => (file("desktop") / "src" / "test" / "scala" / "everyui" / n).getAbsoluteFile),
     libraryDependencies += "org.scalatest" %% "scalatest" % "3.2.20" % Test,
     Test / fork := true,
