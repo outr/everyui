@@ -371,7 +371,7 @@ void QuickView::lookOf(Node &n, EuiItem &it) {
   decorations(n, it);
 }
 
-// the shadows and focus rings round its children, which raster's EuiBox paints under them all
+// the shadows and focus rings round its children, which raster's EuiBox paints over its own look and under them
 void QuickView::decorations(Node &n, EuiItem &it) {
   EuiItem::Look &l = it.look;
   l.shadows.clear();

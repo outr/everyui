@@ -849,20 +849,6 @@ protected:
     QPainter p(this);
     p.setOpacity(paintOpacity(*n));
     p.setRenderHint(QPainter::Antialiasing);
-    for (uint64_t cid : n->children) {
-      Node *c = node(cid);
-      if (!c || !shown(*c)) continue;
-      QRectF at(QPointF(c->widget->pos()) + c->ownF.topLeft(), c->ownF.size());   // its own box, not what spills from it
-      if (c->shadow.on) paintShadow(p, *c, at);
-      if (c->ring.isValid()) {   // the focus ring, round the child's own shape, just outside it
-        // as wide and as far out as the app's focus look says (`FocusLook`), else 2 wide and 1.5 out
-        double w = c->ringWidth < 0 ? 2.0 : c->ringWidth, o = c->ringOffset < 0 ? 1.5 : c->ringOffset;
-        p.setPen(QPen(c->ring, w));
-        p.setBrush(Qt::NoBrush);
-        double r = Z(c->ringRadius > 0 ? c->ringRadius : c->radius) + o;
-        p.drawRoundedRect(at.adjusted(-o, -o, o, o), r, r);
-      }
-    }
     QRectF r = n->top ? QRectF(rect()) : n->ownF;
     if (n->gradient.kind || (n->background.isValid() && n->background.alpha() > 0)) {
       QBrush fill = n->gradient.kind ? brushOf(n->gradient, r) : QBrush(n->background);
@@ -880,6 +866,22 @@ protected:
       p.setPen(QPen(n->borderColor, Z(n->borderWidth)));
       p.setBrush(Qt::NoBrush);
       p.drawRoundedRect(r.adjusted(half, half, -half, -half), std::max(0.0, Z(n->radius) - half), std::max(0.0, Z(n->radius) - half));
+    }
+    // its children's shadows and focus rings, over its own fill, figures and border and under the children themselves
+    // (each a widget painted after this one), as a browser stacks a child's box-shadow and outline over its parent's box
+    for (uint64_t cid : n->children) {
+      Node *c = node(cid);
+      if (!c || !shown(*c)) continue;
+      QRectF at(QPointF(c->widget->pos()) + c->ownF.topLeft(), c->ownF.size());   // its own box, not what spills from it
+      if (c->shadow.on) paintShadow(p, *c, at);
+      if (c->ring.isValid()) {   // the focus ring, round the child's own shape, just outside it
+        // as wide and as far out as the app's focus look says (`FocusLook`), else 2 wide and 1.5 out
+        double w = c->ringWidth < 0 ? 2.0 : c->ringWidth, o = c->ringOffset < 0 ? 1.5 : c->ringOffset;
+        p.setPen(QPen(c->ring, w));
+        p.setBrush(Qt::NoBrush);
+        double r = Z(c->ringRadius > 0 ? c->ringRadius : c->radius) + o;
+        p.drawRoundedRect(at.adjusted(-o, -o, o, o), r, r);
+      }
     }
     if (n->top) firstPaint(winAt(this));
   }

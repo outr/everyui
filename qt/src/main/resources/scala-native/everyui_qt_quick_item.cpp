@@ -65,27 +65,6 @@ QSGNode *EuiItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
   auto *drawn = old ? static_cast<Drawn *>(old) : new Drawn;
   QQuickWindow *w = window();
   drawn->removeAllChildNodes();
-  // the children's shadows, then their focus rings, under everything, as raster's EuiBox paints them
-  for (size_t i = look.shadows.size(); i < drawn->shadows.size(); i++) delete drawn->shadows[i];
-  drawn->shadows.resize(look.shadows.size(), nullptr);
-  for (size_t i = 0; i < look.shadows.size(); i++)
-    if (auto *n = picture(drawn->shadows[i], look.shadows[i], w)) {
-      n->setCut(QRectF(), -1);
-      n->setTreated(QColor(), 0, QColor(), 0, 0, 0);
-      n->setSnapped(false);
-      drawn->appendChildNode(n);
-    }
-  for (size_t i = look.rings.size(); i < drawn->rings.size(); i++) delete drawn->rings[i];
-  drawn->rings.resize(look.rings.size(), nullptr);
-  for (size_t i = 0; i < look.rings.size(); i++) {
-    const Ring &r = look.rings[i];
-    auto *&n = drawn->rings[i];
-    if (!n) n = new EuiBoxNode;
-    n->setBox(r.box, r.radius, r.width / 2 + 2);
-    n->setFill(QColor(), Paint(), w);
-    n->setStroke(r.width, r.colour, true);
-    drawn->appendChildNode(n);
-  }
   // its fill, corners and border (the border over its figures where it has some, as raster draws them)
   const bool fills = look.box && (look.paint.kind || (look.fill.isValid() && look.fill.alpha() > 0));
   const bool borders = look.box && look.borderWidth > 0 && look.border.isValid();
@@ -121,6 +100,28 @@ QSGNode *EuiItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     n->setCut(look.own, look.cut);
     n->setTreated(look.tint, look.darken, look.multiply, look.fadeAcross, look.fadeStart, look.fadeEnd);
     n->setSnapped(look.snapped);
+    drawn->appendChildNode(n);
+  }
+  // the children's shadows, then their focus rings, over all it draws itself and under the children (their own items,
+  // drawn after this), as raster's EuiBox paints them
+  for (size_t i = look.shadows.size(); i < drawn->shadows.size(); i++) delete drawn->shadows[i];
+  drawn->shadows.resize(look.shadows.size(), nullptr);
+  for (size_t i = 0; i < look.shadows.size(); i++)
+    if (auto *n = picture(drawn->shadows[i], look.shadows[i], w)) {
+      n->setCut(QRectF(), -1);
+      n->setTreated(QColor(), 0, QColor(), 0, 0, 0);
+      n->setSnapped(false);
+      drawn->appendChildNode(n);
+    }
+  for (size_t i = look.rings.size(); i < drawn->rings.size(); i++) delete drawn->rings[i];
+  drawn->rings.resize(look.rings.size(), nullptr);
+  for (size_t i = 0; i < look.rings.size(); i++) {
+    const Ring &r = look.rings[i];
+    auto *&n = drawn->rings[i];
+    if (!n) n = new EuiBoxNode;
+    n->setBox(r.box, r.radius, r.width / 2 + 2);
+    n->setFill(QColor(), Paint(), w);
+    n->setStroke(r.width, r.colour, true);
     drawn->appendChildNode(n);
   }
   if (!drawn->childCount()) {

@@ -6,11 +6,12 @@ import org.scalatest.wordspec.AnyWordSpec
 
 /** The quick renderer draws what raster draws (DESIGN.md: "The Qt layer's two renderers"): the same tree drawn both
   * ways in one run, the quick window's pixels (`eui_screenshot`) against raster's widgets beside its items
-  * (`eui_test_raster`), for boxes, corners, borders, gradients, pictures, clips, transforms, seen-through groups and
-  * words. Run where quick draws (`qt/quickTest`, `qtJvm/quickTest`: at 1 and 1.75 screen pixels to the window's), and
-  * cancelled under raster, which would compare raster with itself. A pixel matches where its channels are each within
-  * a few levels of raster's; one that does not is let pass only as anti-aliasing: its colour within the range raster
-  * draws round it (its pixel and the eight about it), as an edge a fraction of a pixel along would be. */
+  * (`eui_test_raster`), for boxes, corners, borders, the shadows and focus rings round children, gradients, pictures,
+  * clips, transforms, seen-through groups and words. Run where quick draws (`qt/quickTest`, `qtJvm/quickTest`: at 1
+  * and 1.75 screen pixels to the window's), and cancelled under raster, which would compare raster with itself. A pixel
+  * matches where its channels are each within a few levels of raster's; one that does not is let pass only as
+  * anti-aliasing: its colour within the range raster draws round it (its pixel and the eight about it), as an edge a
+  * fraction of a pixel along would be. */
 class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
@@ -126,6 +127,21 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
         only.setRadius(50.0)
         only.setBorder(2.0, "#202020")
         box(page, 600, 20, 30, 30, "#ff0000").setRadius(100.0)   // a radius past half its size: a circle
+      } shouldBe Nil
+    }
+
+    "draw a child's shadow and focus ring over the fill and border of the box it is in, under the child" in {
+      drawn { page =>
+        val card = box(page, 20, 20, 300, 200, "#e0e0e0")
+        card.setRadius(8.0)
+        card.setBorder(2.0, "#909090")
+        val child = box(card, 50, 50, 100, 60, "#3366cc")
+        child.setShadow(0, 14, 4, "#000000")
+        child.setFocusRing("#ff0000", 0.0, 3.0, 3.0)
+        val round = box(card, 180, 40, 80, 80, "#22aa66")
+        round.setRadius(16.0)
+        round.setShadow(0, 4, 12, "#00000080")
+        round.setFocusRing("#1d2433", 16.0, 2.0, 1.5)
       } shouldBe Nil
     }
 
