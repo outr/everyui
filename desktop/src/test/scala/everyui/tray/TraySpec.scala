@@ -26,8 +26,14 @@ class TraySpec extends FxSpec {
     super.afterAll()
   }
 
+  // `name` taken by `c`, not queued: a panel that starts again finds its name free (`free`), or is told it is not
   private def own(c: DBusConnection, name: String): Unit =
     c.ask(DBusConnection.Bus, DBusConnection.BusPath, DBusConnection.Bus, "RequestName", "su", List(name, 4))
+      .flatMap(_.body.headOption) shouldBe Some(1)
+
+  // whether `name` has no owner: a connection closed is let go by the bus a moment later, not as it closes
+  private def free(name: String): Boolean = !panel.ask(DBusConnection.Bus, DBusConnection.BusPath, DBusConnection.Bus,
+    "NameHasOwner", "s", List(name)).flatMap(_.body.headOption).contains(true)
 
   // a panel's watcher: it takes the name, and keeps each item registered with it
   private def watcher(): DBusConnection = {
@@ -140,6 +146,8 @@ class TraySpec extends FxSpec {
       try {
         eventually(registered.contains(t.name)) shouldBe true
         w.close()
+        // (the old one gone first: asked while the bus still held its name, the new one took nothing)
+        eventually(free(TrayIcon.Watcher)) shouldBe true
         registered.clear()
         val again = watcher()
         try eventually(registered.contains(t.name)) shouldBe true
