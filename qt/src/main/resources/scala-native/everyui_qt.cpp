@@ -4637,7 +4637,14 @@ void popupGone(uint64_t id) {
 class PopupWatch : public QObject {
 public:
   bool eventFilter(QObject *o, QEvent *e) override {
-    if (e->type() == QEvent::WindowDeactivate) emitEvent(idOf(o), EUI_POPUP, 0, 0);
+    // (told a turn later: the program shuts the popup as it hears it, taking its window apart, and Qt may still be hiding
+    // that window here, as when the app quits with the popup open, which crashed in QWindowPrivate::setVisible)
+    if (e->type() == QEvent::WindowDeactivate) {
+      const uint64_t id = idOf(o);
+      QTimer::singleShot(0, qApp, [id] {
+        if (node(id)) emitEvent(id, EUI_POPUP, 0, 0);
+      });
+    }
     return false;
   }
 };
