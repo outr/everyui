@@ -4,11 +4,11 @@ import everyui.theme.Theme
 
 /** The sizes a `TabBar` and its tabs are drawn at (`TabBar.defaults.look`): the bar's height and the divider's room, a
   * tab's room either side of its row and the gap between its parts, its label's points, its lead's sizes (an avatar,
-  * an icon) and its close button's, and the "+"'s width, plate and glyph. `fromTokens` is EveryUI's own, the
-  * companions' values under the app's `Theme.density` and `Theme.typeScale`. */
+  * an icon), its close button's glyph and plate, and the "+"'s width, plate and glyph. `fromTokens` is EveryUI's own,
+  * the companions' values under the app's `Theme.density` and `Theme.typeScale`. */
 final case class TabBarLook(height: Double, divider: Double, tabPad: Double, tabGap: Double, points: Double,
                             face: Double, glyph: Double, closeGlyph: Double, addWidth: Double, addPlate: Double,
-                            addGlyph: Double)
+                            addGlyph: Double, closePlate: Double = TabClose.plate)
 
 object TabBarLook {
   /** EveryUI's own look under the tokens as they are. */
@@ -26,6 +26,7 @@ object TabBarLook {
       closeGlyph = room.of(16.0),
       addWidth = room.of(TabAdd.width),
       addPlate = room.of(TabAdd.plate),
-      addGlyph = room.of(TabAdd.glyph))
+      addGlyph = room.of(TabAdd.glyph),
+      closePlate = room.of(TabClose.plate))
   }
 }

@@ -26,13 +26,14 @@ final class TabClose(val glyph: MaterialIconView, row: Container, label: Val[Str
                      close: () => Unit) extends Container {
   // 0 at rest, 1 under a hovering pointer, 2 pressed
   private val state: Var[Int] = Var(0)
-  private val plate = TabClose.plate
+  // its plate, and the bar it is centred in, as its tabs' look gives them (`TabBar.defaults.look`), read as it is made
+  private val plate = TabBar.defaults.look().closePlate
 
   size.width @= plate
   size.height @= plate
   radius @= plate / 2.0
   position.left := row.position.left() + glyph.position.left() + (glyph.size.width() - plate) / 2.0
-  position.top @= (TabBar.height - plate) / 2.0
+  position.top @= (TabBar.defaults.look().height - plate) / 2.0
   focusable @= !Platform.remoteNavigation()
   semantics := Semantics.button(Words.close + " " + label())
   Focus.decorate(this, ground = () => if (state() > 0) Theme.controlLit() else Color.Clear)
@@ -62,14 +63,14 @@ object TabClose {
   /** How far across the target is: 24 with a fine pointer, 44 (a fingertip) without one. */
   def across: Double = if (Platform.pointerSupport()) 24.0 else 44.0
   /** How far across what is drawn is, its plate and its ring: 20, within the gap before the glyph, so a target of 24
-    * or 44 draws over no words. */
+    * or 44 draws over no words (under the app's density, `TabBarLook.closePlate`). */
   val plate: Double = 20.0
 
   /** Whether `x`, `y` (the window's) is in the target round `glyph` on a tab whose top is `top`, made or not. */
   def holds(glyph: Component, top: Double, x: Double, y: Double): Boolean = {
     val half = across / 2.0
     val cx = glyph.absoluteLeft + glyph.size.width() / 2.0
-    val cy = top + TabBar.height / 2.0
+    val cy = top + TabBar.defaults.look().height / 2.0
     x >= cx - half && x < cx + half && y >= cy - half && y < cy + half
   }
 }

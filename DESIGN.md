@@ -3490,6 +3490,15 @@ spec and nothing allocated while unset (`LookCostSpec`):
   the screen up to it; a picker or a dialog made one kept its own width (a picker 640 or less, a dialog 480), so an
   app's sheets lined up only where it copied the menu's. Each is as wide as a menu's sheet now, set once for all
   three (a picker's parts widened with it, a dialog's width a `Var` its sheet sets). `SheetWidthSpec`.
+- **The sweep over what landed after Phase 1D's.** Every literal size added since the sweep began (multi-window, Qt
+  Quick, the keys' and the chat's seams outside chat and Markdown, the closable tab's target, this phase's own) was
+  read again. One reads the tokens now: a closable tab's close plate (`TabBarLook.closePlate`), which stayed 20 px and
+  was centred in the raw 44 px bar (`TabBar.height`) while its tab followed the density, so it sat high in a taller
+  tab and its target missed the glyph. The rest are the literals 1D left on purpose: screen-edge clamps (a menu's, a
+  drop's and a picker's 8 and 16, a dialog's 220 of room), default sizes (a window's 1920 by 1080 before it is
+  told its own), gesture thresholds (a sheet's or a toast's drag, a tab's 24 and 44 targets), hairlines and thin
+  bars (a list's 6 px thumb, a grip's 4 px bar) and data (zoom factors, key steps). Qt Quick's chrome is the
+  platform's own, drawn in C++, as a browser's scroll bars are. `SweepPhase2Spec`.
 - **The last focus cues** (`FocusLook.ink`). What Phase 1 left in the accent follows the look: a text scroll's rail and
   a split's rule are drawn in the ring's colour and width while their focus is shown (the rule in the accent under a
   resting or dragging pointer, as before), a slider's halo in the fill (`groundOf`, so `fills = false` keeps its own),
