@@ -3460,6 +3460,49 @@ chat.transcript.turnHeader @= Some {
 }
 ```
 
+### Customising a transcript (`Transcript.parts`, `MessageView.under`, `bubbleTone`, `messageActions`)
+
+What a transcript draws and offers is on its seams (`everyui.seam`, under "Customising components"), each the app's on
+the companion for every transcript and a transcript's own following it, so a look, a place under a bubble or an action
+of the app's needs no new field on `ChatEntry` and no release. Every one is handed the entry as a `MessageCtx` (`entry`,
+`message`, `leads`, `transcript`, `width`, and EveryUI's own `view` of a message), so the app reads its own data from
+the entry, or from a map by its id. Changed, the rows shown are drawn again.
+
+- `Transcript.parts` (`TranscriptParts`): `message`, `activity` and `turnHeader`, each a `Part[MessageCtx]`. Decorated,
+  EveryUI's view keeps all it does (its buttons beside the bubble, its keys, its answers); replaced, the app's drawing
+  is the entry's whole view. A message's part has EveryUI's own decorators `"rail"` (its rail down the row's start
+  edge) and `"highlights"` (its passages marked): take one away and a message has none of it, or give one of the same
+  id to draw it your way. The turn header's is handed the entry that starts the turn; a drawing of the app's takes the
+  header's place over the top edge (`transcript.toTurn(ctx.entry)` is what a press on it does).
+- `MessageView.over` and `MessageView.under`, `Stack[MessageCtx]`s (a transcript's own: `over`, `under`): the places in
+  the bubble over its words (`"direction"`) and under the bubble (`"attention"`, `"replies"`, `"reactions"`, `"meta"`,
+  `"actions"`), in order. A place of the app's (`StackItem`) shows what it gives for the message at the bubble's edge
+  (the end edge under one's own), 4 under what is before it, and the forward arrow on the message goes through the
+  places in that order, its own after the ones before it. EveryUI's are drawn by the view itself; take one away and
+  messages show none of it.
+- `Transcript.bubbleTone`, a `Policy[ChatEntry.Message => BubbleTone]` (a transcript's own: `bubbleTone`): a bubble's
+  fill and edge as it stands. EveryUI's own is `MessageView.toneOf` (what it asks, then where it goes or came from).
+- `Transcript.messageActions`, an `Actions[MessageCtx]`: what the buttons beside a message offer, EveryUI's Copy message
+  as `"copy"`. A transcript's `messageActions` function, where the app sets one, is still its own (above), and
+  `actionsFor` is what the providers give.
+- `Transcript.entryLifecycle`, a `Policy[EntryLifecycle]` (a transcript's own: `entryLifecycle`): `evictable`, whether
+  what is kept for an entry may be let go after `evictAfter` (a card the person typed in, kept until it leaves), and
+  `version`, what it was made for (made once per id by default; `e => e` makes a card put in again under its id again).
+  `transcript.remake(id)` makes one again at once.
+
+```scala
+// Voidcraft's actions under the person's waiting message, at the bubble's end edge, reached by the forward arrow
+MessageView.under.add(StackItem("waiting", ctx => waiting.get(ctx.entry.id).map(w => actionsRow(w))), before = "meta")
+// a pin on the messages the app pins, and their bubbles washed in the accent
+Transcript.parts.message.decorate("pin") { (ctx, drawn) => if (pinned(ctx.entry.id)) Pinned(drawn) else drawn }
+Transcript.bubbleTone @= (m => if (pinned(m.id)) BubbleTone(Theme.accent().withAlpha(0.3)) else MessageView.toneOf(m))
+// Quote beside Copy message
+Transcript.messageActions.add(ActionProvider("quote", ctx => ctx.message.toList.map(m =>
+  Action.now("quote", "Quote", MaterialIcon.FormatQuote)(() => composer.insert("> " + m.text())))))
+// a card put in again under its id with new content is made again; one the person typed in is never let go
+chat.transcript.entryLifecycle @= EntryLifecycle(evictable = e => !typed(e.id), version = e => e)
+```
+
 ### What a transcript keeps, and its memory (`Transcript.evictAfter`)
 
 A transcript makes only the rows that show, but keeps what it made for an entry that is the app's (a

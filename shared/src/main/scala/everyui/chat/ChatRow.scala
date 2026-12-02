@@ -21,6 +21,10 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
   // what the view was made for: the entry, and whether it led its group
   private var madeFor: Option[ChatEntry] = None
   private var madeLeading = false
+  // the entry as its parts were handed it (a message's, a tool call's), and whether its rail is drawn: always, but for a
+  // message whose part draws none (its "rail" decorator taken away or replaced)
+  private var handed: Option[MessageCtx] = None
+  private var railOn: Boolean = true
 
   size.height := view().map(_.size.height()).getOrElse(0.0)
   backgroundColor := (if (current() && cursorShown()) FocusLook.fillOf(Theme.accent().withAlpha(0.08)) else Color.Clear)
@@ -38,7 +42,7 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
         v match {
           case c: CustomView => c.release()
           case a: ActivityView => a.release()
-          case _ => ()
+          case _ => handed.flatMap(_.activityDrawn).foreach(_.release())
         }
         // what the transcript keeps for the entry is out of sight now, and let go a while after (`evictAfter`)
         madeFor.foreach(e => transcript.hid(e.id))
@@ -47,6 +51,7 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
       }
       madeFor = wanted
       madeLeading = leading
+      handed = None
       // laid out once it is in the row: in the page, where the web reads its sizes with the rest of the turn's, rather
       // than part by part as it is made out of it, each read laying the page out again
       everyui.layout.LayoutPass.batch {
@@ -56,6 +61,11 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
           children += v
         }
         view @= made
+        val on = handed.forall(c => c.message.isEmpty || c.railed)
+        if (on != railOn) {
+          railOn = on
+          if (railMade) railLine.visible := railColor().nonEmpty && railOn
+        }
       }
     }
   }
@@ -70,7 +80,7 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
     size.width @= Transcript.railWidth
     size.height := ChatRow.this.size.height()
     backgroundColor := railColor().getOrElse(Color.Clear)
-    visible := railColor().nonEmpty
+    visible := railColor().nonEmpty && railOn
     position.left := ListRow.along(Transcript.railInset, Transcript.railWidth, ChatRow.this.size.width())
   }
   private var railMade = false
@@ -85,10 +95,21 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
   /** The view of its entry, where it has one. */
   private[chat] def shown: Option[Component] = view()
 
-  /** The message it shows, where it shows one. */
+  /** The message it shows, where it shows one: EveryUI's own view of it, within what its part drew. */
   private[chat] def message: Option[MessageView] = view() match {
     case Some(m: MessageView) => Some(m)
+    case Some(_) => handed.flatMap(_.view)
     case _ => None
+  }
+
+  /** The entry as its parts are handed it, while it shows a message or a tool call (`Transcript.parts`). */
+  private[chat] def context: Option[MessageCtx] = handed
+  private[chat] def hand(c: MessageCtx): Unit = handed = Some(c)
+
+  /** Its view made again, whatever it was made for: the parts it is drawn by changed. */
+  private[chat] def remake(): Unit = {
+    madeFor = None
+    rebuild()
   }
 
   /** Its name to a screen reader (`Transcript.named`), which holds still while a running call's time moves on, and what

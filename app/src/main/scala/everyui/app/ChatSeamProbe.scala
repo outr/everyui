@@ -1,14 +1,18 @@
 package everyui.app
 
+import everyui.Color
+import everyui.chat.*
 import everyui.component.{Component, Container, TextView}
 import everyui.kit.Highlight
 import everyui.markdown.{BlockAction, Markdown, MarkdownView}
+import everyui.seam.*
 import everyui.text.{TextArea, TextRun}
 import everyui.theme.Theme
 import reactify.*
 
-/** Markdown's seams used as an app uses them, for `demo=seam` (`SeamDemo`): a block's actions, a fence and a language
-  * of the app's, and the code face. Each check is `check`'s. */
+/** The chat's and Markdown's seams used as an app uses them, for `demo=seam` (`SeamDemo`): a message's parts and the
+  * places under its bubble, its tone and its actions, an entry's lifecycle, a
+  * block's actions, a fence and a language of the app's, and the code face. Each check is `check`'s. */
 object ChatSeamProbe {
   private def words(text: String): Component = {
     val t = new TextView
@@ -24,6 +28,40 @@ object ChatSeamProbe {
   }
 
   def run(owner: Container, check: (String, Boolean) => Unit): Unit = {
+    val ada = Participant("u-ada", "Ada")
+    val m = ChatEntry.message("m1", ada, self = false, "Hello")
+    val ctx = new MessageCtx(m, true, None, () => 400.0)
+
+    // a message's part, replaced for one owner, EveryUI's decorators still run
+    val part = Transcript.parts.message.derive(owner)
+    part.render @= (c => words("drawn " + c.entry.id))
+    check("chat part", said(part(ctx)) == List("drawn m1") && part.all.map(_.id) == List("rail", "highlights"))
+
+    // a place of the app's under a bubble
+    val under = MessageView.under.derive(owner)
+    under.add(StackItem("waiting", (c: MessageCtx) => Some(words("waiting " + c.entry.id))), before = "meta")
+    val view = new MessageView(m, true, 400.0, Var(0L), (text, _) => words(text()), under = under)
+    owner.children += view
+    check("chat under", said(view).contains("waiting m1") &&
+      under.items().map(_.id) == List("attention", "replies", "reactions", "waiting", "meta", "actions"))
+
+    // a bubble's tone and the buttons beside it
+    val red = Color.fromHex("#e5484d")
+    val tone = owner.own(Policy.follow(Transcript.bubbleTone))
+    val own = tone()(m).fill == MessageView.fill(false)
+    tone @= (_ => BubbleTone(red))
+    check("chat tone", own && tone()(m) == BubbleTone(red))
+    val undo = Transcript.messageActions.add(ActionProvider("quote", (c: MessageCtx) =>
+      c.message.toList.map(x => Action.now("quote", "Quote")(() => ()))))
+    val ids = Transcript.messageActions(ctx).map(_.id)
+    undo()
+    check("chat actions", ids.lastOption.contains("quote") && Transcript.messageActions.providers().length == 1)
+
+    // an entry's lifecycle
+    val life = EntryLifecycle(evictable = e => e.id != "typed", version = e => e)
+    check("chat lifecycle", Transcript.entryLifecycle().version == EntryLifecycle.once &&
+      !life.evictable(ChatEntry.custom("typed", () => new Container)) && life.version(m) == m)
+
     // a block's actions, as Actions and as the older functions
     Markdown.blockActions.remove("copy.quote")
     val removed = MarkdownView.blockActions.get == List(BlockAction.copyCode)

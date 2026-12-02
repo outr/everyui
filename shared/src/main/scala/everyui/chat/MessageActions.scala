@@ -41,10 +41,22 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
     val at = beside(left, width)
     at >= MessageActions.edge && at + size.width() <= list.size.width() - MessageActions.edge
   }
-  private val across: Val[Double] = own(Val(row().flatMap(_.message).map { v =>
+  // how far `c` is from the start (`top`: the top) of the row `r` it is drawn in, through whatever holds it there (the
+  // message's view, and around it what an app's decorators drew)
+  private def inRow(c: everyui.component.Component, r: ChatRow, top: Boolean): Double = {
+    var at = 0.0
+    var on: Option[everyui.component.Component] = Some(c)
+    while (on.exists(x => !(x eq r))) {
+      val x = on.get
+      at += (if (top) x.position.top() else x.position.left())
+      on = x.parent()
+    }
+    at
+  }
+  private val across: Val[Double] = own(Val(row().flatMap(r => r.message.map(v => (r, v))).map { case (r, v) =>
     val b = v.bubble
     // (the message drawn after the room a transcript keeps for its rails)
-    val left = v.position.left() + b.position.left()
+    val left = inRow(b, r, top = false)
     val width = b.size.width()
     if (fits(left, width)) beside(left, width)
     else if (after()) math.max(MessageActions.edge, left + width - size.width())
@@ -52,12 +64,12 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
   }.getOrElse(0.0)))
   private val down: Val[Option[Double]] = own(Val(row().flatMap(r => r.message.flatMap { v =>
     val b = v.bubble
-    val top = r.position.top() + b.position.top()
+    val top = r.position.top() + inRow(b, r, top = true)
     val height = b.size.height()
     val h = size.height()
     if (top + height <= 0.0 || top >= list.size.height()) None
     else {
-      val fitting = fits(v.position.left() + b.position.left(), b.size.width())
+      val fitting = fits(inRow(b, r, top = false), b.size.width())
       val wanted = if (fitting) top + math.max(0.0, math.min(4.0, (height - h) / 2.0))
         else top - h + Transcript.padY
       Some(math.max(MessageActions.edge, math.min(list.size.height() - h - MessageActions.edge, wanted)))

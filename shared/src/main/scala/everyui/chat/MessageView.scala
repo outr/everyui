@@ -9,6 +9,7 @@ import everyui.i18n.Direction
 import everyui.kit.Spinner
 import everyui.list.ListRow
 import everyui.render.Platform
+import everyui.seam.{Stack, StackItem}
 import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
@@ -19,24 +20,32 @@ import reactify.*
   * its date too unless the transcript names the days (`dated`). The words can be selected and copied
   * (`Component.selectable`). A click on the avatar or the name is `pressAuthor`, under the hand where it `answers`.
   *
+  * What is over its words in the bubble (`over`: by default "direction") and under the bubble (`under`: by default
+  * "attention", "replies", "reactions", "meta" and "actions") are places in order (`MessageView.over` and `under`, or
+  * its transcript's), which the app adds to, reorders or takes from: one of the app's (`StackItem`) shows what it gives
+  * for the message (`MessageCtx`), at the bubble's edge, in its place in the order, and the forward arrow goes through
+  * the places in that order. EveryUI's own places are drawn by the view itself (their `view` gives nothing).
+  *
   * Where the transcript shows reactions (`reacting`), the message's (`ChatEntry.Message.reactions`) go under the bubble
   * as small pills, an emoji and how many, the person's own lit, who reacted in each one's tip: a click on one adds the
   * person's or takes it away (`react`), and a "+" after them opens a picker for another (`addReaction`).
   *
   * A message that asks something of the person (`ChatEntry.Message.attention`) has its bubble edged and washed in the
   * warning tone, its words, where it has any, under the bubble; one set aside, the edge dimmed. Neither moves the
-  * bubble. Asking while it shows, it is said (`announce`). The app's own actions on it (`ChatEntry.Message.actions`) go
-  * under everything else as small buttons with an icon and words, made only while it has some: the arrows go along
-  * them, Up, Down, Escape and Back to `out`, and on past the last is `onward`. Neither is listened for until the app
-  * makes it; `kept` is told as what it asks is first made, for what reads it out.
+  * bubble. Asking while it shows, it is said (`announce`). How the bubble is drawn as it stands is `tone`'s
+  * (`Transcript.bubbleTone`). The app's own actions on it (`ChatEntry.Message.actions`) go under everything else as
+  * small buttons with an icon and words, made only while it has some: the arrows go along them, Up, Down, Escape and
+  * Back to `out`, and on past the last is `onward`. Neither is listened for until the app makes it; `kept` is told as
+  * what it asks is first made, for what reads it out.
   *
   * Its answers (`ChatEntry.Message.replies`) go under the bubble and the words saying it asks, over the rest, as chips
   * (`QuickReplies`), made only while it has some: the forward arrow comes to them after those words and before the
   * actions, Up and Down go between the message, the chips and the actions.
   *
   * Its highlighted passages (`ChatEntry.Message.highlights`) are marked in its words where they are drawn as Markdown
-  * (`MessageMarkdown`, or any render's words holding it: `MessageWords`). Where it asks too, the words under the
-  * bubble count them ("2 questions for you") where they are the default's, and a press on them (a click, Enter, a
+  * (`MessageMarkdown`, or any render's words holding it: `MessageWords`), unless it is made not `highlighted` (a
+  * transcript marks them through its "highlights" decorator, `Transcript.parts`). Where it asks too, the words under
+  * the bubble count them ("2 questions for you") where they are the default's, and a press on them (a click, Enter, a
   * remote's OK) brings the next into view (`reveal`), from the first again after the last, and says it; the forward
   * arrow on the message comes to them before its actions.
   *
@@ -49,8 +58,19 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
                   addReaction: Component => Unit = (_: Component) => (), announce: String => Unit = (_: String) => (),
                   out: Option[Component] = None, onward: () => Unit = () => (),
                   kept: () => Unit = () => (), reveal: Component => Unit = (_: Component) => (),
-                  regroup: () => Unit = () => ()) extends Container {
+                  regroup: () => Unit = () => (), highlighted: Boolean = true,
+                  tone: ChatEntry.Message => BubbleTone = Transcript.bubbleTone(),
+                  over: Stack[MessageCtx] = MessageView.over, under: Stack[MessageCtx] = MessageView.under,
+                  context: Option[MessageCtx] = None) extends Container {
   private val top: Double = if (leads) Transcript.groupGap else Transcript.lineGap
+  /** The message as the places over and under its bubble are handed it. */
+  val ctx: MessageCtx = context.getOrElse(new MessageCtx(m, leads, None, () => width))
+  ctx.drawn = Some(this)
+  // the places over its words and under its bubble, in order, as they were when it was made
+  private val overItems: List[StackItem[MessageCtx]] = over.items.get
+  private val underItems: List[StackItem[MessageCtx]] = under.items.get
+  private def ownsOver(item: StackItem[MessageCtx]): Boolean = overItems.exists(_ eq item)
+  private def ownsUnder(item: StackItem[MessageCtx]): Boolean = underItems.exists(_ eq item)
 
   private val name: TextView = new TextView {
     content @= m.author.name
@@ -101,7 +121,6 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     size.width := math.max(Transcript.padX * 2.0 + 8.0, words.size.width() + Transcript.padX * 2.0)
     size.height := words.size.height() + Transcript.padY * 2.0
     radius @= 14.0
-    backgroundColor := MessageView.fill(m.self)
     children += words
   }
   words.position.left := ListRow.along(Transcript.padX, words.size.width(), bubble.size.width())
@@ -129,8 +148,10 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
       footer.children -= s
       s.dispose()
     }
-  follow(m.streaming, spin)
-  spin(m.streaming())
+  if (ownsUnder(MessageView.metaItem)) {
+    follow(m.streaming, spin)
+    spin(m.streaming())
+  }
   /** The spinner under the bubble, while the words are still arriving. */
   private[chat] def spinning: Option[Spinner] = spinner
 
@@ -139,8 +160,9 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   private val reacted: Container = new Container {
     layout @= Some(everyui.layout.FlowLayout(4.0, 4.0))
   }
-  private val reactionsShown: Val[Boolean] = own(Val(reacting && m.reactions().nonEmpty))
-  private def pills(): Unit = if (reacting) {
+  private val reactions: Boolean = ownsUnder(MessageView.reactionsItem)
+  private val reactionsShown: Val[Boolean] = own(Val(reactions && reacting && m.reactions().nonEmpty))
+  private def pills(): Unit = if (reacting && reactions) {
     val made: Vector[Component] = m.reactions().toVector.map(pill) :+ adder()
     reacted.children.replaceMaking(made)
   }
@@ -203,11 +225,13 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     reacted.children().foldLeft(0.0)((w, c) => w + c.size.width() + 4.0))))
   reacted.size.width := reactedAcross()
   reacted.visible := reactionsShown()
-  follow(m.reactions, (_: Any) => pills())
-  // (shown once the transcript shows them, made then)
-  private val reacts: Val[Boolean] = own(Val(reacting))
-  reacts.attach(_ => pills())
-  pills()
+  if (reactions) {
+    follow(m.reactions, (_: Any) => pills())
+    // (shown once the transcript shows them, made then)
+    val reacts: Val[Boolean] = own(Val(reacting))
+    reacts.attach(_ => pills())
+    pills()
+  }
   footer.visible := m.streaming() || m.meta().nonEmpty
 
   // ---- what it asks, and the app's actions: nothing made or bound for a message with neither ----
@@ -222,7 +246,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
       edged = true
       paint()
     }
-    if (MessageView.label(a).nonEmpty && note.isEmpty) noted()
+    if (MessageView.label(a).nonEmpty && note.isEmpty && ownsUnder(MessageView.attentionItem)) noted()
     told(a)
   }
   // the words under the bubble as they stand, counting the highlights found where they are the default's, and whether
@@ -271,53 +295,128 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     }
     val forward = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
     val back = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
-    made.exitAction(forward, () => replyChips.headOption.orElse(actionButtons.headOption).map(_.focus())
-      .getOrElse(onward()))
+    made.exitAction(forward, () => onwardFrom("attention"))
     // (down onto the answers under it, where it has some)
     made.exitAction(Key.ArrowDown, () => replyChips.headOption.orElse(out).foreach(_.focus()))
     out.foreach { o =>
       List(back, Key.ArrowUp).foreach(k => made.exitAction(k, () => o.focus()))
     }
     made.position.left := at(made.size.width())
-    made.position.top := bubble.position.top() + bubble.size.height() + 4.0
     note = Some(made)
     noteWords = Some(said)
     children += made
     place()
   }
-  // the room the words under the bubble take while they show
-  private def noteRoom: Double = note.filter(_.visible()).map(_.size.height() + 4.0).getOrElse(0.0)
-  // what follows under the bubble (the answers, then the reactions and the meta line) moved down by what is over it:
-  // bound again as the words or the answers are made
+
+  // ---- the places under the bubble, in order: EveryUI's own and the app's ----
+
+  // what each of the app's places under the bubble shows, made once, by its id
+  private val appUnder: List[(String, Component)] = underItems.filterNot(MessageView.own).flatMap { item =>
+    item.view(ctx).toList.map { c =>
+      val forward = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
+      val back = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
+      c.position.left := at(c.size.width())
+      c match {
+        case k: Container =>
+          k.exitAction(forward, () => onwardFrom(item.id))
+          k.exitAction(back, () => backFrom(item.id))
+          out.foreach(o => List(Key.ArrowUp, Key.ArrowDown).foreach(d => k.exitAction(d, () => o.focus())))
+        case _ => ()
+      }
+      item.id -> c
+    }
+  }
+
+  // what the place `item` under the bubble shows now, if anything
+  private def shownUnder(item: StackItem[MessageCtx]): Option[Component] =
+    if (item eq MessageView.attentionItem) note
+    else if (item eq MessageView.repliesItem) replying
+    else if (item eq MessageView.reactionsItem) Some(reacted)
+    else if (item eq MessageView.metaItem) Some(footer)
+    else if (item eq MessageView.actionsItem) acting
+    else appUnder.find(_._1 == item.id).map(_._2)
+
+  // the stops for the focus in the place `id` under the bubble, in order
+  private def stopsOf(id: String): Vector[Component] = underItems.find(_.id == id) match {
+    case Some(item) if item eq MessageView.attentionItem => jumper.toVector
+    case Some(item) if item eq MessageView.repliesItem => replyChips
+    case Some(item) if item eq MessageView.actionsItem => actionButtons
+    case Some(item) if MessageView.own(item) => Vector.empty
+    case Some(item) => appUnder.find(_._1 == item.id).map(p => Focus.candidates(p._2).toVector).getOrElse(Vector.empty)
+    case None => Vector.empty
+  }
+
+  // the first stop of the first of `places` that has any (its last, `last`)
+  private def stopIn(places: List[StackItem[MessageCtx]], last: Boolean): Option[Component] = {
+    var found: Option[Component] = None
+    var left = places
+    while (found.isEmpty && left.nonEmpty) {
+      val stops = stopsOf(left.head.id)
+      found = if (last) stops.lastOption else stops.headOption
+      left = left.tail
+    }
+    found
+  }
+
+  /** The first stop for the focus under the bubble, in the places' order: the forward arrow on the message goes to it. */
+  private[chat] def firstStop: Option[Component] = stopIn(underItems, last = false)
+
+  // the forward arrow out of the place `id`: onto the first stop after it, else on past the message (`onward`)
+  private def onwardFrom(id: String): Unit = stopIn(underItems.dropWhile(_.id != id).drop(1), last = false) match {
+    case Some(c) => c.focus()
+    case None => onward()
+  }
+
+  // the back arrow out of the place `id`: onto the last stop before it, else back to the message (`out`)
+  private def backFrom(id: String): Unit =
+    stopIn(underItems.takeWhile(_.id != id).reverse, last = true).orElse(out).foreach(_.focus())
+
+  // the room each place keeps before it and after it, as they always were (the app's: 4 before, none after)
+  private def gapsOf(item: StackItem[MessageCtx]): (Double, Double) =
+    if (item eq MessageView.attentionItem) (4.0, 0.0)
+    else if (item eq MessageView.repliesItem) (MessageView.repliesGap, 2.0)
+    else if (item eq MessageView.reactionsItem) (4.0, 0.0)
+    else if (item eq MessageView.metaItem) (3.0, 2.0)
+    else if (item eq MessageView.actionsItem) (2.0, 2.0)
+    else (4.0, 0.0)
+
+  // each place under the bubble under the one before it (where that shows), and the view as tall as the last: bound
+  // again as one of EveryUI's own is made
   private def place(): Unit = {
-    replying.foreach(r => r.position.top := bubble.position.top() + bubble.size.height() + noteRoom +
-      MessageView.repliesGap)
-    def room: Double = noteRoom + replying.map(_.size.height() + MessageView.repliesGap + 2.0).getOrElse(0.0)
-    reacted.position.top := bubble.position.top() + bubble.size.height() + room + 4.0
-    footer.position.top := (if (reactionsShown()) reacted.position.top() + reacted.size.height() + 3.0
-      else bubble.position.top() + bubble.size.height() + room + 3.0)
+    var above: () => Double = () => bubble.position.top() + bubble.size.height()
+    underItems.foreach { item =>
+      shownUnder(item).foreach { c =>
+        val (before, after) = gapsOf(item)
+        val prev = above
+        c.position.top := prev() + before
+        above = () => if (c.visible()) c.position.top() + c.size.height() + after else prev()
+      }
+    }
+    val end = above
+    size.height := end()
   }
 
   // ---- its answers (ChatEntry.Message.replies): nothing made or bound for a message with none ----
 
   // the chips under the bubble, made while it has some, and made again (they alone) as they change
   private var replying: Option[QuickReplies] = None
-  private def replied(list: List[QuickReply]): Unit = if (list.nonEmpty || replying.nonEmpty) {
-    // (the focus on one of them going, back to `out`: something must keep it, on a remote above all)
-    val held = replying.exists(_.holdsFocus)
-    replying.foreach { r =>
-      children -= r
-      r.dispose()
+  private def replied(list: List[QuickReply]): Unit =
+    if ((list.nonEmpty || replying.nonEmpty) && ownsUnder(MessageView.repliesItem)) {
+      // (the focus on one of them going, back to `out`: something must keep it, on a remote above all)
+      val held = replying.exists(_.holdsFocus)
+      replying.foreach { r =>
+        children -= r
+        r.dispose()
+      }
+      replying = if (list.isEmpty) None else Some(answersFor(list))
+      replying.foreach(r => children += r)
+      place()
+      if (held) out.foreach(_.focus())
     }
-    replying = if (list.isEmpty) None else Some(answersFor(list))
-    replying.foreach(r => children += r)
-    place()
-    if (held) out.foreach(_.focus())
-  }
   private def answersFor(list: List[QuickReply]): QuickReplies = {
     val r = new QuickReplies(m, list, Transcript.widest(width),
-      back = () => jumper.orElse(out).foreach(_.focus()),
-      forward = () => actionButtons.headOption.map(_.focus()).getOrElse(onward()),
+      back = () => backFrom("replies"),
+      forward = () => onwardFrom("replies"),
       up = () => out.foreach(_.focus()),
       down = () => actionButtons.headOption.orElse(out).foreach(_.focus()),
       out = () => out.foreach(_.focus()))
@@ -341,49 +440,51 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   /** The words under the bubble, where a press on them brings its highlights into view. */
   private[chat] def jumper: Option[Container] = note.filter(_ => jumps)
 
-  // the bubble's fill and edge, bound again as what it asks or where it goes is first made, to follow both: what it asks
-  // first, then where it goes
+  // the bubble's fill and edge as `tone` gives them, bound again as what it asks or where it goes is first made, to
+  // follow both: EveryUI's own tone fills alone until then, as it always has
   private def paint(): Unit = {
-    def asked: Option[Attention] = if (m.attentionKept) m.attention() else None
-    def going: Option[MessageDirection] = if (m.directionKept) m.direction() else None
-    bubble.backgroundColor := MessageView.fillOf(m.self, asked, going)
+    bubble.backgroundColor := tone(m).fill
     // (an edge drawn inside the box: the words stay where they are)
-    bubble.borderWidth := MessageView.edgeWidthOf(asked, going)
-    bubble.borderColor := MessageView.edgeOf(asked, going)
+    bubble.borderWidth := tone(m).edgeWidth
+    bubble.borderColor := tone(m).edge
   }
+  if (tone eq MessageView.toneOf) bubble.backgroundColor := tone(m).fill else paint()
 
-  // ---- where it goes or came from: nothing made or bound for a message with neither ----
+  // ---- what is over its words: where it goes or came from, and the app's ----
+
+  // what each of the app's places over the words shows, made once, by its id
+  private val appOver: List[(String, Component)] = overItems.filterNot(MessageView.own).flatMap { item =>
+    item.view(ctx).toList.map { c =>
+      bubble.children += c
+      item.id -> c
+    }
+  }
 
   // the line over its words ("To everyui", the other party's face), made the first time it has a direction and kept,
   // hidden, once it has none
   private var heading: Option[Container] = None
-  private def direct(d: Option[MessageDirection]): Unit = if (d.nonEmpty && heading.isEmpty) {
-    val arrow = new everyui.component.MaterialIconView(everyui.font.MaterialIcon.Redo, 14.0)
-    arrow.icon := MessageView.arrowOf(m.direction())
-    arrow.color := m.direction().map(MessageView.toneText).getOrElse(Theme.muted())
-    val face = new Avatar(m.direction().map(MessageDirection.faceOf).getOrElse(m.author), MessageView.faceSize)
-    face.statusDot @= false
-    val said = new TextView {
-      content := m.direction().map(MessageDirection.shown).getOrElse("")
-      direction @= TextDirection.Auto
-      font.size @= 11.5
-      font.weight @= FontWeight.SemiBold
-      color := m.direction().map(MessageView.toneText).getOrElse(Theme.muted())
-      maxWidth := Transcript.widest(width) - Transcript.padX * 2.0 - 44.0
+  private def direct(d: Option[MessageDirection]): Unit =
+    if (d.nonEmpty && heading.isEmpty && ownsOver(MessageView.directionItem)) {
+      val arrow = new everyui.component.MaterialIconView(everyui.font.MaterialIcon.Redo, 14.0)
+      arrow.icon := MessageView.arrowOf(m.direction())
+      arrow.color := m.direction().map(MessageView.toneText).getOrElse(Theme.muted())
+      val face = new Avatar(m.direction().map(MessageDirection.faceOf).getOrElse(m.author), MessageView.faceSize)
+      face.statusDot @= false
+      val said = new TextView {
+        content := m.direction().map(MessageDirection.shown).getOrElse("")
+        direction @= TextDirection.Auto
+        font.size @= 11.5
+        font.weight @= FontWeight.SemiBold
+        color := m.direction().map(MessageView.toneText).getOrElse(Theme.muted())
+        maxWidth := Transcript.widest(width) - Transcript.padX * 2.0 - 44.0
+      }
+      val line = Row(5.0, middle = true)(arrow, face, said)
+      line.visible := m.direction().nonEmpty
+      heading = Some(line)
+      bubble.children += line
+      overPlace()
+      paint()
     }
-    val line = Row(5.0, middle = true)(arrow, face, said)
-    line.visible := m.direction().nonEmpty
-    line.position.left := ListRow.along(Transcript.padX, line.size.width(), bubble.size.width())
-    line.position.top @= Transcript.padY
-    heading = Some(line)
-    bubble.children += line
-    def over: Double = if (line.visible()) line.size.height() + 4.0 else 0.0
-    words.position.top := Transcript.padY + over
-    bubble.size.width := math.max(Transcript.padX * 2.0 + 8.0,
-      math.max(words.size.width(), if (line.visible()) line.size.width() else 0.0) + Transcript.padX * 2.0)
-    bubble.size.height := words.size.height() + over + Transcript.padY * 2.0
-    paint()
-  }
   // (a change of direction may join it to its neighbours or part it from them: the transcript groups them again)
   private def turned(d: Option[MessageDirection]): Unit = {
     direct(d)
@@ -392,7 +493,33 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   /** The line over its words saying where it goes or came from, where it has been made. */
   private[chat] def directed: Option[Container] = heading
 
+  // what the place `item` over the words shows now, if anything
+  private def shownOver(item: StackItem[MessageCtx]): Option[Component] =
+    if (item eq MessageView.directionItem) heading else appOver.find(_._1 == item.id).map(_._2)
+
+  // each place over the words at the bubble's start, under the one before it (where that shows), the words under the
+  // last, and the bubble as wide as the widest and as tall as all of them: bound once there is any
+  private def overPlace(): Unit = {
+    val shown = overItems.flatMap(i => shownOver(i).toList)
+    var below: () => Double = () => Transcript.padY
+    shown.foreach { c =>
+      val prev = below
+      c.position.left := ListRow.along(Transcript.padX, c.size.width(), bubble.size.width())
+      c.position.top := prev()
+      below = () => if (c.visible()) c.position.top() + c.size.height() + 4.0 else prev()
+    }
+    val under = below
+    words.position.top := under()
+    bubble.size.width := math.max(Transcript.padX * 2.0 + 8.0,
+      shown.foldLeft(words.size.width())((w, c) => if (c.visible()) math.max(w, c.size.width()) else w) +
+        Transcript.padX * 2.0)
+    bubble.size.height := words.size.height() + under() + Transcript.padY
+  }
+
   // ---- its highlights: nothing made or bound for a message with none ----
+
+  // whether its highlights are marked in its words (a transcript's "highlights" decorator turns it on)
+  private var highlighting = highlighted
 
   // the Markdown its words are drawn in, which marks them, wherever the render put it (`MessageWords`): words drawn
   // otherwise mark none
@@ -402,7 +529,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     if (v.passages() != now) v.passages @= now
   }
   // the highlights found in its words, by their index, once there are any
-  private def found: Vector[Int] = if (!m.highlightsKept) Vector.empty
+  private def found: Vector[Int] = if (!highlighting || !m.highlightsKept) Vector.empty
     else markdown.map(_.passagesFound().zipWithIndex.collect { case (true, i) => i }).getOrElse(Vector.empty)
   // the one last brought into view
   private var shown = -1
@@ -417,9 +544,15 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     }
   }
 
+  /** Its highlights marked in its words from now on (`highlighted`), as the transcript's "highlights" decorator does. */
+  private[chat] def highlight(): Unit = if (!highlighting) {
+    highlighting = true
+    watch()
+  }
+
   // the app's actions under the rest, made while it has some, and made again as they change
   private var acting: Option[Container] = None
-  private def acts(list: List[MessageAction]): Unit = {
+  private def acts(list: List[MessageAction]): Unit = if (ownsUnder(MessageView.actionsItem)) {
     // (the focus on one going, back to `out`: an action that took itself away, Ignore)
     val held = acting.exists(r => Focus.focused().exists(f => Focus.within(f, r)))
     acting.foreach { r =>
@@ -428,12 +561,8 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     }
     val was = acting.nonEmpty
     acting = if (list.isEmpty) None else Some(actionRow(list))
-    acting match {
-      case Some(r) =>
-        children += r
-        size.height := ends + r.size.height() + 4.0
-      case None => if (was) size.height := ends
-    }
+    acting.foreach(r => children += r)
+    if (acting.nonEmpty || was) place()
     if (held) out.foreach(_.focus())
   }
   private def actionRow(list: List[MessageAction]): Container = {
@@ -456,16 +585,15 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
         b.event.key.down.attach(e => if (e.key == Key.Escape || e.key == Key.Back) o.focus())
       }
       if (i > 0) b.exitFocus(back, buttons(i - 1))
-      else out.foreach(o => b.exitAction(back, () => replyChips.lastOption.orElse(jumper).getOrElse(o).focus()))
+      else out.foreach(_ => b.exitAction(back, () => backFrom("actions")))
       if (i < buttons.length - 1) b.exitFocus(forward, buttons(i + 1))
-      else b.exitAction(forward, onward)
+      else b.exitAction(forward, () => onwardFrom("actions"))
     }
     val row = Row(4.0, middle = true)()
     row.children ++= buttons
     // the glyph of the first in line with the bubble's edge, the buttons' padding past it
     val pad = (if (m.self) 1.0 else -1.0) * (if (Direction.rtl()) -1.0 else 1.0) * 11.5 * 1.1
     row.position.left := at(row.size.width()) + pad
-    row.position.top := ends + 2.0
     row
   }
   /** The app's actions under the bubble, in order, while it has some. */
@@ -493,11 +621,6 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   bubble.position.top := top + headerHeight()
   footer.position.left := at(footer.size.width())
   reacted.position.left := at(reacted.size.width())
-  reacted.position.top := bubble.position.top() + bubble.size.height() + 4.0
-  footer.position.top := (if (reactionsShown()) reacted.position.top() + reacted.size.height() + 3.0
-    else bubble.position.top() + bubble.size.height() + 3.0)
-  // the foot of what it draws, under which the app's actions go
-  private def ends: Double = footer.position.top() + (if (footer.visible()) footer.size.height() + 2.0 else -3.0)
 
   // the avatar, where the message leads its group: large in its own room, or small beside the name on a phone, made
   // again as the width crosses from one to the other
@@ -519,13 +642,16 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   narrow.attach(small => faced(small))
   if (!m.self) MessageView.pressable(name, pressAuthor, answers)
   size.width := width
-  size.height := ends
-  children ++= List(header, bubble, reacted, footer)
+  children ++= List(header, bubble) ++ (if (reactions) List(reacted) else Nil) ++
+    (if (ownsUnder(MessageView.metaItem)) List(footer) else Nil)
+  if (appOver.nonEmpty) overPlace()
+  place()
   // (after the rest: the actions come last to the focus too)
   attend(m.attentionNow)
   replied(m.repliesNow)
   acts(m.actionsNow)
   direct(m.directionNow)
+  if (appUnder.nonEmpty) children ++= appUnder.map(_._2)
   // what it asks and its actions followed once the app has made them (`ChatEntry.Message.attention`, `actions`):
   // until then nothing listens for them
   private var hearing = false
@@ -534,7 +660,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   private var going = false
   private var answering = false
   private def watch(): Unit = {
-    if (!marking && m.highlightsKept) {
+    if (!marking && highlighting && m.highlightsKept) {
       marking = true
       follow(m.highlights, mark)
       mark(m.highlightsNow)
@@ -570,6 +696,43 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
 }
 
 object MessageView {
+  /** EveryUI's own places over a message's words and under its bubble, drawn by the view itself. */
+  val directionItem: StackItem[MessageCtx] = StackItem("direction", (_: MessageCtx) => None, focusable = false)
+  val attentionItem: StackItem[MessageCtx] = StackItem("attention", (_: MessageCtx) => None)
+  val repliesItem: StackItem[MessageCtx] = StackItem("replies", (_: MessageCtx) => None)
+  val reactionsItem: StackItem[MessageCtx] = StackItem("reactions", (_: MessageCtx) => None, focusable = false)
+  val metaItem: StackItem[MessageCtx] = StackItem("meta", (_: MessageCtx) => None, focusable = false)
+  val actionsItem: StackItem[MessageCtx] = StackItem("actions", (_: MessageCtx) => None)
+
+  /** What goes over a message's words in its bubble, in order, for every transcript (a transcript's own, `over`,
+    * follows it): where it goes or came from ("direction", `ChatEntry.Message.direction`). An app's place
+    * (`StackItem`) shows what it gives for the message at the bubble's start, over the words. */
+  val over: Stack[MessageCtx] = new Stack(List(directionItem))
+  /** What goes under a message's bubble, in order, for every transcript (a transcript's own, `under`, follows it): the
+    * words saying what it asks ("attention"), its answers ("replies"), its reactions ("reactions"), the app's line and
+    * the spinner while it streams ("meta"), and the app's actions on it ("actions"). An app's place (`StackItem`) shows
+    * what it gives for the message at the bubble's edge (the end edge under one's own, the start under everybody
+    * else's), 4 under what is before it, and the forward arrow reaches it in its place in the order.
+    * {{{
+    *   MessageView.under.add(StackItem("waiting", ctx => waiting(ctx.entry.id).map(actionsRow)), before = "meta")
+    * }}} */
+  val under: Stack[MessageCtx] =
+    new Stack(List(attentionItem, repliesItem, reactionsItem, metaItem, actionsItem))
+
+  /** Whether `item` is one of EveryUI's own places. */
+  def own(item: StackItem[MessageCtx]): Boolean = (item eq directionItem) || (item eq attentionItem) ||
+    (item eq repliesItem) || (item eq reactionsItem) || (item eq metaItem) || (item eq actionsItem)
+
+  /** How a bubble is drawn as it stands, by default (`Transcript.bubbleTone`): what it asks first (its edge and a wash
+    * of the warning tone, `fillOf`), else where it goes or came from (a little of its direction's tone), else the
+    * plain fill (`fill`). */
+  val toneOf: ChatEntry.Message => BubbleTone = m => {
+    val asked = if (m.attentionKept) m.attention() else None
+    val going = if (m.directionKept) m.direction() else None
+    if (asked.isEmpty && going.isEmpty) BubbleTone(fill(m.self))
+    else BubbleTone(fillOf(m.self, asked, going), edgeOf(asked, going), edgeWidthOf(asked, going))
+  }
+
   /** The words under a bubble that asks (`Attention.Asking`), where it has some. */
   def label(attention: Option[Attention]): Option[String] = attention match {
     case Some(Attention.Asking(label)) => label.filter(_.nonEmpty)

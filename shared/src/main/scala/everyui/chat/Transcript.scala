@@ -14,7 +14,7 @@ import everyui.log.AnsiText
 import everyui.markdown.{MarkdownLine, MarkdownPlain}
 import everyui.menu.{Menu, MenuItem}
 import everyui.render.Platform
-import everyui.seam.Keys
+import everyui.seam.{Action, ActionProvider, Actions, Decorator, Keys, Part, Policy, Stack}
 import everyui.theme.Theme
 import reactify.*
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
@@ -93,6 +93,19 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     }
     made
   }
+  /** What it draws for its messages, tool calls and turn header (`TranscriptParts`): `Transcript.parts`, the app's,
+    * until it is given its own. Changed, its rows are drawn again. */
+  val parts: TranscriptParts = Transcript.parts.derive(this)
+  /** What goes over its messages' words and under their bubbles (`MessageView.over` and `under`, the app's, until it
+    * is given its own). Changed, its rows are drawn again. */
+  val over: Stack[MessageCtx] = MessageView.over.derive(this)
+  val under: Stack[MessageCtx] = MessageView.under.derive(this)
+  /** How its messages' bubbles are drawn as they stand (`BubbleTone`): `Transcript.bubbleTone`, the app's, until it is
+    * given its own. */
+  val bubbleTone: Policy[ChatEntry.Message => BubbleTone] = own(Policy.follow(Transcript.bubbleTone))
+  /** How long what it makes for an entry lives, and when it is made again (`EntryLifecycle`): `Transcript.entryLifecycle`,
+    * the app's, until it is given its own. */
+  val entryLifecycle: Policy[EntryLifecycle] = own(Policy.follow(Transcript.entryLifecycle))
   /** Whether a separator names the day wherever it changes between entries. */
   val dayMarkers: Var[Boolean] = own(Var(true))
   /** How many lines of a tool call's `body` show before it is opened. */
@@ -361,16 +374,19 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     * (`MarkdownPlain.spoken`), or where the words are `plainText`, them as they are less a terminal's escapes. */
   def spoken(text: String): String = if (plainText()) AnsiText.unescaped(text) else MarkdownPlain.spoken(text)
 
-  /** The view for `entry` in `row`, which is taken apart again when the row moves on. */
+  /** The view for `entry` in `row`, which is taken apart again when the row moves on: a message and a tool call as
+    * their parts draw them (`parts`). */
   private[chat] def viewFor(entry: ChatEntry, leading: Boolean, row: ChatRow): Component = entry match {
-    case m: ChatEntry.Message => new MessageView(m, leading, row.inner, ticker.now, words(m), !dayMarkers(),
-      () => pressAuthor(AuthorPressed(m.author, Some(m.id))), AuthorPressed.answers(m.author, onAuthor()),
-      reactionsEnabled(), (emoji: String, on: Boolean) => onReact @= Reacted(m.id, emoji, on),
-      (at: Component) => pickReaction(m, at), (s: String) => if (announces()) Platform.announce(s), Some(list),
-      () => toBar(m), () => row.resay(), (c: Component) => revealIn(m.id, c), () => Platform.later(() => regroup()))
+    case m: ChatEntry.Message =>
+      val ctx = new MessageCtx(m, leading, Some(this), () => row.inner)
+      ctx.row = Some(row)
+      row.hand(ctx)
+      parts.message(ctx)
     case a: ChatEntry.Activity =>
-      new ActivityView(a, row.inner, () => a.details.map(make => keep(a.id, make)), words(a), bodyLines(),
-        row.current() && row.cursorShown(), oneLineSummaries())
+      val ctx = new MessageCtx(a, leading, Some(this), () => row.inner)
+      ctx.row = Some(row)
+      row.hand(ctx)
+      parts.activity(ctx)
     case t: ChatEntry.Thinking => new ThinkingView(t, row.inner, ticker.now)
     case w: ChatEntry.Marker if Grouping.isWork(w) && slotOf(w).nonEmpty =>
       val s = slotOf(w).get
@@ -383,23 +399,89 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     case c: ChatEntry.Custom => new CustomView(made(c), row.inner, list)
   }
 
-  private def made(c: ChatEntry.Custom): Component = keep(c.id, c.make)
+  /** EveryUI's own view of a message (`parts.message`'s default `render`), in the row `ctx` is drawn in. */
+  private[chat] def messageView(ctx: MessageCtx): MessageView = ctx.entry match {
+    case m: ChatEntry.Message =>
+      val row = ctx.row.get
+      new MessageView(m, ctx.leads, row.inner, ticker.now, words(m), !dayMarkers(),
+        () => pressAuthor(AuthorPressed(m.author, Some(m.id))), AuthorPressed.answers(m.author, onAuthor()),
+        reactionsEnabled(), (emoji: String, on: Boolean) => onReact @= Reacted(m.id, emoji, on),
+        (at: Component) => pickReaction(m, at), (s: String) => if (announces()) Platform.announce(s), Some(list),
+        () => toBar(m), () => row.resay(), (c: Component) => revealIn(m.id, c), () => Platform.later(() => regroup()),
+        highlighted = false, tone = bubbleTone(), over = over, under = under, context = Some(ctx))
+    case _ => throw new IllegalArgumentException("not a message: " + ctx.entry.id)
+  }
 
-  // what was made for entry `id`, made by `make` the first time, and again once it has been let go (`evictAfter`), its
-  // scrolls where they were
-  private def keep(id: String, make: () => Component): Component = {
+  /** EveryUI's own view of a tool call (`parts.activity`'s default `render`), in the row `ctx` is drawn in. */
+  private[chat] def activityView(ctx: MessageCtx): ActivityView = ctx.entry match {
+    case a: ChatEntry.Activity =>
+      val row = ctx.row.get
+      val v = new ActivityView(a, row.inner, () => a.details.map(make => keep(a, make)), words(a), bodyLines(),
+        row.current() && row.cursorShown(), oneLineSummaries())
+      ctx.activityDrawn = Some(v)
+      v
+    case _ => throw new IllegalArgumentException("not a tool call: " + ctx.entry.id)
+  }
+
+  private def made(c: ChatEntry.Custom): Component = keep(c, c.make)
+
+  // what each entry's kept component was made for (`EntryLifecycle.version`), where it says anything, and the entries
+  // whose component is to be made again however it was made (`remake`)
+  private var versions: Map[String, Any] = Map.empty
+  private var stale: Set[String] = Set.empty
+
+  // what was made for `entry`, made by `make` the first time, again once it has been let go (`evictAfter`), its
+  // scrolls where they were, and again where it was made for another version of it (`entryLifecycle`)
+  private def keep(entry: ChatEntry, make: () => Component): Component = {
+    val id = entry.id
     if (hidden.contains(id)) hidden = hidden - id
+    val life = entryLifecycle()
+    val once = life.version eq EntryLifecycle.once
+    val version: Any = if (once) () else life.version(entry)
     kept.get(id) match {
-      case Some(c) => c
-      case None =>
+      case Some(c) if !stale.contains(id) && (once || versions.get(id).contains(version)) => c
+      case was =>
+        // (made again: what was made before let go)
+        was.foreach { old =>
+          kept = kept - id
+          old.dispose()
+        }
+        stale = stale - id
         // (taken out of its row as the row moves on, on purpose: `warnUndisposed` passes it by)
         val c = Component.heldAside(make())
         kept = kept.updated(id, c)
+        if (once) { if (versions.nonEmpty) versions = versions - id }
+        else versions = versions.updated(id, version)
         scrolls.get(id).foreach { at =>
           scrolls = scrolls - id
           Transcript.scrollBack(c, at)
         }
         c
+    }
+  }
+
+  /** What the transcript keeps for entry `id` (the app's component of a `ChatEntry.Custom`, a tool call's details)
+    * made again, now where its row shows (else as it next shows), whatever it was made for: an app's card whose content
+    * changed under the same id. */
+  def remake(id: String): Unit = if (kept.contains(id)) {
+    stale = stale + id
+    list.rowAt(list.indexOf(id)) match {
+      case Some(r: ChatRow) => r.remake()
+      case _ =>
+        kept.get(id).foreach(_.dispose())
+        kept = kept - id
+        hidden = hidden - id
+        scrolls = scrolls - id
+        stale = stale - id
+        versions = versions - id
+    }
+  }
+
+  // what is kept for an entry made for another version of it than the entry now is made again (`entryLifecycle`)
+  private def revisit(all: Vector[ChatEntry]): Unit = {
+    val life = entryLifecycle()
+    if (kept.nonEmpty && !(life.version eq EntryLifecycle.once)) all.foreach { e =>
+      if (kept.contains(e.id) && !versions.get(e.id).contains(life.version(e))) remake(e.id)
     }
   }
 
@@ -437,7 +519,11 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   private def sweep(): Unit = if (!takenApart && (hidden.nonEmpty || awaySince >= 0L)) evictAfter().foreach { d =>
     val now = Transcript.clock()
     var next = Long.MaxValue
-    hidden.foreach { case (id, since) =>
+    val life = entryLifecycle()
+    // (what the app says is never to be let go, kept until its entry leaves, and never waited for)
+    val all = if (life.evictable eq EntryLifecycle.always) hidden
+      else hidden.filter { case (id, _) => entries().find(_.id == id).forall(life.evictable) }
+    all.foreach { case (id, since) =>
       val held = kept.get(id).exists(c => Focus.focused().exists(f => Focus.within(f, c)))
       if (now - since >= d.toMillis && !held) {
         val c = kept(id)
@@ -552,7 +638,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     idsHere = ids.toSet
     pin.entries(ids)
     // what is kept for entries that have gone goes with them
-    if (kept.nonEmpty || headed.nonEmpty || dayOfEntry.size > ids.length || scrolls.nonEmpty) {
+    if (kept.nonEmpty || headed.nonEmpty || dayOfEntry.size > ids.length || scrolls.nonEmpty || versions.nonEmpty) {
       val here = idsHere
       val gone = kept.filter { case (id, _) => !here.contains(id) }
       if (gone.nonEmpty) {
@@ -560,10 +646,14 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
         kept = kept.filter { case (id, _) => here.contains(id) }
       }
       if (hidden.nonEmpty) hidden = hidden.filter { case (id, _) => here.contains(id) }
+      if (versions.nonEmpty) versions = versions.filter { case (id, _) => here.contains(id) }
+      if (stale.nonEmpty) stale = stale.filter(here.contains)
       if (scrolls.nonEmpty) scrolls = scrolls.filter { case (id, _) => here.contains(id) }
       if (dayOfEntry.size > ids.length) dayOfEntry = dayOfEntry.filter { case (id, _) => here.contains(id) }
       if (headed.nonEmpty) headed = headed.filter(here.contains)
     }
+    // and what was made for another version of an entry than it now is made again
+    revisit(all)
     // and a day no entry is on any longer loses its separator, which follows the clock
     if (days.nonEmpty) {
       val on = all.flatMap(e => dayOf(e).toList).toSet
@@ -675,11 +765,13 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
 
   // ---- a message's actions ----
 
-  /** What the buttons beside a message offer by default: Copy message (`MessageAction.copyText`, of `copyText`'s
-    * words) where there is a clipboard; nothing elsewhere, and on anything but a message. An app can add Copy as
-    * Markdown (`MessageAction.copyMarkdownSource(m, copiedText)`), the same words as they are. */
+  /** What the buttons beside a message offer by default: what `Transcript.messageActions` gives it, by default Copy
+    * message ("copy", `MessageAction.copyText`, of `copyText`'s words) where there is a clipboard; nothing elsewhere,
+    * and on anything but a message. An app can add Copy as Markdown (`MessageAction.copyMarkdownSource(m,
+    * copiedText)`), the same words as they are, there or in `messageActions`. */
   def actionsFor(entry: ChatEntry): List[MessageAction] = entry match {
-    case m: ChatEntry.Message if Clipboard.copies => List(MessageAction.copyText(m, copiedText))
+    case m: ChatEntry.Message =>
+      Transcript.messageActions(new MessageCtx(m, false, Some(this), () => widest())).map(MessageAction.from)
     case _ => Nil
   }
 
@@ -774,15 +866,11 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     case _ => ()
   }
 
-  // a forward arrow on a message: onto the words under it that bring its highlights into view, where they do, then its
-  // answers, then the app's actions under it, where it has any, else the buttons beside it
+  // a forward arrow on a message: onto the first stop under it, in the order of what is under it (`under`: by default
+  // the words that bring its highlights into view, where they do, then its answers, then the app's actions under it),
+  // else the buttons beside it
   private def toActions(entry: ChatEntry): Option[() => Unit] = entry match {
-    case m: ChatEntry.Message if jumperOf(m).nonEmpty => jumperOf(m).map(j => () => j.focus())
-    case m: ChatEntry.Message if m.repliesNow.nonEmpty && chipOf(m).nonEmpty => chipOf(m).map(c => () => c.focus())
-    case m: ChatEntry.Message if m.actionsNow.nonEmpty => (list.rowAt(list.indexOf(m.id)) match {
-      case Some(r: ChatRow) => r.message.flatMap(_.actionButtons.headOption)
-      case _ => None
-    }).map(b => () => b.focus())
+    case m: ChatEntry.Message if firstUnder(m).nonEmpty => firstUnder(m).map(c => () => c.focus())
     case m: ChatEntry.Message if offeredFor(m).nonEmpty => Some(() => {
       keyed = true
       retarget()
@@ -791,15 +879,9 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     case _ => None
   }
 
-  // the first of the answers under `m`, where it shows them
-  private def chipOf(m: ChatEntry.Message): Option[Component] = list.rowAt(list.indexOf(m.id)) match {
-    case Some(r: ChatRow) => r.message.flatMap(_.replyChips.headOption)
-    case _ => None
-  }
-
-  // the words under `m` that bring its highlights into view, where it shows them
-  private def jumperOf(m: ChatEntry.Message): Option[Component] = list.rowAt(list.indexOf(m.id)) match {
-    case Some(r: ChatRow) => r.message.flatMap(_.jumper)
+  // the first stop for the focus under `m`, where it is drawn
+  private def firstUnder(m: ChatEntry.Message): Option[Component] = list.rowAt(list.indexOf(m.id)) match {
+    case Some(r: ChatRow) => r.message.flatMap(_.firstStop)
     case _ => None
   }
 
@@ -961,6 +1043,51 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     if (!(next.isEmpty && turnShown().isEmpty) && !next.exists(e => turnShown().exists(_ eq e))) turnShown @= next
     val said = turnShown().flatMap(e => turnOf.get(e.id).flatMap(_._2))
     if (said != header.header()) header.header @= said
+    drawTurn(again = false)
+  }
+
+  // what `parts.turnHeader` drew for the turn shown, with the entry it was drawn for, where the app's parts draw it
+  // otherwise than EveryUI's own (which is `header`, in the transcript's own place for it, as always)
+  private var turnDrawn: Option[(ChatEntry, Component)] = None
+
+  // whether the turn header is drawn as EveryUI draws it: its own render and no decorator
+  private def ownTurn: Boolean = parts.turnHeader.all.isEmpty && (parts.turnHeader.render() eq Transcript.ownTurnHeader)
+
+  // the turn header drawn for the turn shown by `parts.turnHeader` where the app's parts draw it otherwise than EveryUI
+  // does (or again, where they changed), in the header's place; EveryUI's own `header` there otherwise, as always
+  private def drawTurn(again: Boolean): Unit = {
+    val wanted = if (ownTurn) None else turnShown()
+    val same = (turnDrawn, wanted) match {
+      case (None, None) => true
+      case (Some(d), Some(e)) => d._1 eq e
+      case _ => false
+    }
+    if (again || !same) {
+      // what was drawn put away, EveryUI's own header taken out of it first, to be kept
+      turnDrawn.foreach { d =>
+        if (!(d._2 eq header)) {
+          header.parent() match {
+            case Some(p: Container) if !(p eq this) => p.children -= header
+            case _ => ()
+          }
+          children -= d._2
+          d._2.dispose()
+        }
+      }
+      turnDrawn = wanted.map(e => e -> parts.turnHeader(new MessageCtx(e, true, Some(this),
+        () => math.max(0.0, size.width() - TurnHeader.sideInset * 2.0))))
+      // in the header's place: what was drawn, else EveryUI's own (at the corner of what holds it, where it is in it)
+      val drawn = turnDrawn.map(_._2).getOrElse(header)
+      if (!(drawn eq header)) {
+        children -= header
+        header.position.left @= 0.0
+        header.position.top @= 0.0
+      }
+      drawn.position.left @= TurnHeader.sideInset
+      drawn.position.top @= TurnHeader.inset
+      // (over the rows and the buttons beside a message, under the spinner and "Jump to latest")
+      if (!children().exists(_ eq drawn)) children @= children().flatMap(c => if (c eq spinner) List(drawn, c) else List(c))
+    }
   }
 
   // the turn the header names with the rows scrolled to `offset`: none for no offset (below 0)
@@ -1241,7 +1368,27 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   }
   shown.attach(_ => retarget())
   messageActions.attach(_ => retarget())
+  follow(Transcript.messageActions.providers, (_: List[ActionProvider[MessageCtx]]) => retarget())
   reactionsEnabled.attach(_ => retarget())
+  // its rows drawn again as what draws them changes: its parts, the app's decorators, what is over and under a
+  // bubble, and how a bubble is drawn (each heard only as it changes)
+  private val redrawn: Any => Unit = _ => list.rows.foreach {
+    case r: ChatRow => r.remake()
+    case _ => ()
+  }
+  List(parts.message, parts.activity).foreach { p =>
+    follow(p.render, redrawn)
+    follow(p.decorators, redrawn)
+  }
+  follow(Transcript.parts.message.decorators, redrawn)
+  follow(Transcript.parts.activity.decorators, redrawn)
+  follow(over.items, redrawn)
+  follow(under.items, redrawn)
+  follow(bubbleTone, redrawn)
+  private val turnRedrawn: Any => Unit = _ => drawTurn(again = true)
+  follow(parts.turnHeader.render, turnRedrawn)
+  follow(parts.turnHeader.decorators, turnRedrawn)
+  follow(Transcript.parts.turnHeader.decorators, turnRedrawn)
   onDispose(() => {
     screen.stop()
     stopTurnGlide()
@@ -1319,6 +1466,66 @@ object Transcript {
   /** How long what the transcript keeps for an entry may be out of sight before it is let go, unless the app says
     * otherwise (`evictAfter`). */
   val evictDefault: FiniteDuration = 2.minutes
+
+  /** EveryUI's own drawing of a message, a tool call and the turn header (`parts`' default `render`s). */
+  val ownMessage: MessageCtx => Component = ctx => ctx.transcript.get.messageView(ctx)
+  val ownActivity: MessageCtx => Component = ctx => ctx.transcript.get.activityView(ctx)
+  val ownTurnHeader: MessageCtx => Component = ctx => ctx.transcript.get.header
+
+  /** EveryUI's own decorators of a message: "rail", the entry's rail (`ChatEntry.rail`) drawn down the row's start edge
+    * the row's whole height, and "highlights", its highlighted passages (`ChatEntry.Message.highlights`) marked in its
+    * words and counted under the bubble. Taken away (`parts.message.remove("rail")`), a message has none of it; given
+    * another under the same id, the app's draws it in its place. */
+  val railed: Decorator[MessageCtx] = Decorator("rail", (ctx: MessageCtx, drawn: Component) => {
+    ctx.railed = true
+    drawn
+  })
+  val highlighted: Decorator[MessageCtx] = Decorator("highlights", (ctx: MessageCtx, drawn: Component) => {
+    ctx.view.foreach(_.highlight())
+    drawn
+  })
+
+  /** What every transcript draws for its messages (`message`: EveryUI's `MessageView`, decorated with "rail" and
+    * "highlights"), its tool calls (`activity`: `ActivityView`) and its turn header (`turnHeader`: `TurnHeaderView`,
+    * handed the entry that starts the turn), each handed the entry (`MessageCtx`), so a look of the app's reads its own
+    * data from the entry and needs no new field. A transcript's own (`parts`) follows these until it is given its own.
+    * A message's part drawn otherwise than EveryUI's (`render`) has none of what EveryUI's view does (its buttons'
+    * place, its answers, its keys); decorated, it keeps them all.
+    * {{{
+    *   Transcript.parts.message.decorate("badge") { (ctx, drawn) => Badged(drawn, ctx.entry.id) }
+    *   Transcript.parts.turnHeader.render @= (ctx => MyHeader(ctx.entry, () => ctx.transcript.foreach(_.toTurn(ctx.entry))))
+    * }}} */
+  val parts: TranscriptParts = new TranscriptParts(new Part(ownMessage, List(railed, highlighted)),
+    new Part(ownActivity), new Part(ownTurnHeader))
+
+  /** How every transcript draws a message's bubble as it stands (`BubbleTone`, a transcript's own `bubbleTone` following
+    * it): EveryUI's own (`MessageView.toneOf`) edges and washes one that asks something of the person in the warning
+    * tone, and one sent or come from elsewhere in its direction's tone. An app's function reads its own data from the
+    * message and gives the tone, or EveryUI's (`MessageView.toneOf(m)`) where it has nothing to say.
+    * {{{
+    *   Transcript.bubbleTone @= (m => if (pinned(m.id)) BubbleTone(Theme.accent().withAlpha(0.3)) else MessageView.toneOf(m))
+    * }}} */
+  val bubbleTone: Policy[ChatEntry.Message => BubbleTone] = new Policy(MessageView.toneOf)
+
+  /** How long what every transcript makes for an entry lives (`EntryLifecycle`, a transcript's own `entryLifecycle`
+    * following it): let go once out of sight for `evictAfter`, made once per id, by default. */
+  val entryLifecycle: Policy[EntryLifecycle] = new Policy(EntryLifecycle.default)
+
+  // Copy message, where there is a clipboard
+  private val copy: MessageCtx => List[Action] = ctx => ctx.message match {
+    case Some(m) if Clipboard.copies => List(MessageAction.copyText(m, ctx.copied).toAction("copy"))
+    case _ => Nil
+  }
+
+  /** What the small row of buttons beside a message offers in every transcript (`MessageActions`), where the
+    * transcript's `messageActions` is not given a function of its own: providers in order, each handed the message
+    * (`MessageCtx`). EveryUI's own is "copy", Copy message where there is a clipboard (`MessageAction.copyText`, of the
+    * transcript's `copyText`'s words). Add reaction follows them where reactions show.
+    * {{{
+    *   Transcript.messageActions.add(ActionProvider("quote", ctx => ctx.message.toList.map(m =>
+    *     Action.now("quote", "Quote", MaterialIcon.FormatQuote)(() => composer.insert("> " + m.text())))))
+    * }}} */
+  val messageActions: Actions[MessageCtx] = new Actions(List(ActionProvider("copy", copy)))
   /** How much room a field typed into in an entry is kept from the view's edge (`typing`). */
   val typingMargin: Double = 16.0
   /** A row's height before it has drawn itself. */

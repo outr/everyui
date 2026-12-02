@@ -2,14 +2,24 @@ package everyui.chat
 
 import everyui.clipboard.Clipboard
 import everyui.font.MaterialIcon
+import everyui.seam.{Action, Placement}
 
 /** Something done to a message from the small row of buttons beside it (`Transcript.messageActions`): a glyph, what it
   * does (its tooltip, and what a screen reader says of it) and the doing. `done`, where it is given, is said once it has
   * run: the glyph turns to a tick for a moment with those words as its tooltip, and a screen reader reads them out
   * ("Copied"). */
-case class MessageAction(icon: MaterialIcon, label: String, action: () => Unit, done: String = "")
+case class MessageAction(icon: MaterialIcon, label: String, action: () => Unit, done: String = "") {
+  /** It as an `Action` (`Transcript.messageActions`), named `id`. */
+  def toAction(id: String): Action = Action(id, label, finished => {
+    action()
+    finished(true)
+  }, icon, done = done, placement = Placement.Hover)
+}
 
 object MessageAction {
+  /** `a` as a button beside a message: its glyph, words and doing, and what it says once done. */
+  def from(a: Action): MessageAction = MessageAction(a.icon, a.label, () => a.perform(), a.done)
+
   /** Copy message: `m`'s words on the clipboard as they read (`Clipboard.copyMarkdown`, a line break in them a line
     * break, as the transcript shows them): clean HTML where they are pasted with styles (an email, a document), plain
     * prose where they are not, and "Copied" said. The words are what `text` gives for `m` as it is pressed, so a
