@@ -313,14 +313,14 @@ object Activity {
         else {
           ContainerFeature.measureUnder(box.children().toList)
           if (now) box.measured.readNow() else box.measured.refresh()
-          box.layoutFor("woke")
+          box.woke()
         }
       }
     }
     layouts.foreach { box =>
       box.layoutPending = false
       if (!box.takenApart) {
-        if (restsNow(box)) oweLayoutTo(restOf(box), box) else box.layoutFor("woke")
+        if (restsNow(box)) oweLayoutTo(restOf(box), box) else box.woke()
       }
     }
   }

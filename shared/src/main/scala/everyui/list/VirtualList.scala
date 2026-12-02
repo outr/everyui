@@ -885,14 +885,23 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   // ---- the rows ----
 
   /** Every row made so far, those out of use (hidden) and those standing in for rows not come among them. */
-  def rows: Vector[ListRow[T]] = children().collect { case r: ListRow[T] @unchecked => r }
+  def rows: Vector[ListRow[T]] = {
+    rowsNow()
+    children().collect { case r: ListRow[T] @unchecked => r }
+  }
 
   /** The row showing `key` made again from its item, now: for what it shows that comes from outside the item (a
     * status the app keeps elsewhere). A change to the item itself (a new value in `items`) redraws its row anyway. */
-  def redecorate(key: String): Unit = placed.values.filter(_.item().exists(t => keyOf(t) == key)).foreach(redraw)
+  def redecorate(key: String): Unit = {
+    rowsNow()
+    placed.values.filter(_.item().exists(t => keyOf(t) == key)).foreach(redraw)
+  }
 
   /** Every row showing made again from its item (see `redecorate`). */
-  def redecorateAll(): Unit = placed.values.foreach(redraw)
+  def redecorateAll(): Unit = {
+    rowsNow()
+    placed.values.foreach(redraw)
+  }
 
   private def redraw(row: ListRow[T]): Unit = {
     val was = row.item()
@@ -901,7 +910,10 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   }
 
   /** The row showing `index`, if it is made. */
-  def rowAt(index: Int): Option[ListRow[T]] = placed.get(index)
+  def rowAt(index: Int): Option[ListRow[T]] = {
+    rowsNow()
+    placed.get(index)
+  }
 
   /** Every word in the rows made selected (`Component.selectable`), in the order they read, where the platform selects
     * text: those in view and the few made either side. */
@@ -951,8 +963,12 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
       row
   }
 
+  // a row put away rests (`Activity`) until it is placed again: what it is handed meanwhile (no item, as here) is kept
+  // and written once, as it shows, rather than written to a row the page has no box for (a workspace's switch wrote
+  // hundreds of styles to rows put away)
   private def putAway(row: ListRow[T]): Unit = {
     row.visible @= false
+    everyui.component.Activity.hide(row, everyui.component.RestCause.Hidden, true)
     row.item @= None
     if (row.standsIn) spareStands = row :: spareStands else spare = row :: spare
   }
@@ -1003,22 +1019,84 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   /** The rows placed again: those that can be seen, handed their items, the rest put aside. */
   def refresh(): Unit = if (takenApart) ()
     else if (laying) again = true
+    // at rest (a tab behind, a view set aside: `Activity`), placed once as it wakes (`woke`), not at each change
+    // meanwhile: a workspace's kept conversations, set aside, placed their rows again at every switch
+    else if (laid && (restsUnder != null || restState != null) && everyui.component.Activity.restsNow(this))
+      everyui.component.Activity.oweLayout(this)
+    // in a batch (`LayoutPass.batch`), placed once as it closes, with all the batch changed
+    else if (everyui.layout.LayoutPass.holding) {
+      if (aheadDue) aheadOwed = true
+      if (!layOwed) {
+        layOwed = true
+        everyui.layout.LayoutPass.whenClosed(() => if (layOwed) {
+          layOwed = false
+          ahead(refresh())
+        })
+      }
+    }
+    else refreshNow()
+  // placed now: once it is in the page (or the turn is over), or made where it is
+  private def refreshNow(): Unit = if (laid && hiddenHere) {
+      // hidden, by itself or what it is in (a Folders tree hidden where a workspace has none): placed as it shows, not
+      // its rows put away and handed nothing, written to with no box to show them in
+      if (!placeOnShow) {
+        placeOnShow = true
+        if (showWatch == null) showWatch = isActive.attach(on => if (on && placeOnShow) {
+          placeOnShow = false
+          refresh()
+        })
+      }
+    }
     else if (!laid && !rooted) awaitRoot()
     else if (!node.onPage) {
       // out of the page (a view built before it is shown, on the web), the rows wait for the end of the turn, by which
       // an app has put it there: made in the page, their sizes are read in the turn's one batch, where out of it each
       // read laid the page out again (a chat's transcript of long answers took seconds). Still out of it then, they are
-      // made where they are.
+      // made where they are. The rows beyond the view asked for meanwhile (`makeAhead`) are made then too: without
+      // them, the lay made none, asked for them again, and a list kept out of the page placed its rows every frame
+      if (aheadDue) aheadOwed = true
       if (!offPage) {
         offPage = true
         Platform.afterTurn(() => {
           offPage = false
-          lay()
+          ahead(lay())
         })
       }
     }
     else lay()
   private var offPage = false
+  private var aheadOwed = false
+  // a place waiting for it to show (`refreshNow`)
+  private var placeOnShow = false
+  private var showWatch: reactify.reaction.Reaction[Boolean] = null
+  // whether it or anything it is in is hidden (`visible`), read without following anything
+  private def hiddenHere: Boolean = {
+    var at: Component = this
+    var hidden = false
+    while (!hidden && at != null) {
+      hidden = !at.shownNow
+      at = at.parent.get match {
+        case Some(p) => p
+        case None => null
+      }
+    }
+    hidden
+  }
+  // a place waiting for the batch under way to close (`refresh`)
+  private var layOwed = false
+  /** The rows as the list stands now: a place still waiting for its batch to close is made at once, for what reads
+    * them in the batch (a row to focus, to decorate). */
+  private def rowsNow(): Unit = if (layOwed && !laying) {
+    layOwed = false
+    ahead(refreshNow())
+  }
+  // `f`, with the rows beyond the view made too where they were asked for while it waited (`makeAhead`)
+  private def ahead(f: => Unit): Unit = if (!aheadOwed) f else {
+    aheadOwed = false
+    aheadDue = true
+    try f finally aheadDue = false
+  }
+  override private[everyui] def woke(): Unit = refresh()
 
   // whether the rows have been placed once: until then, a list out of `ui` waits to be put in it (or for the end of
   // the turn) rather than making rows for each size it passes through as what it is in is made and bound (a chat's
@@ -1091,7 +1169,10 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   }
 
   /** How many rows it has made, shown or kept to be handed another item: for a spec. */
-  private[everyui] def rowsMade: Int = placed.size + spare.size + spareStands.size
+  private[everyui] def rowsMade: Int = {
+    rowsNow()
+    placed.size + spare.size + spareStands.size
+  }
   onDispose(() => unwatchRoot())
 
   // (nothing once it is taken apart: a turn it waited for, as it was, made a screenful of rows again that nothing
@@ -1219,6 +1300,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
             if (sizedSource) VirtualList.sized(row.size.height, heightAt(at))
             else if (!ownHeights) VirtualList.sized(row.size.height, rowHeight)
             VirtualList.placed(row.position.top, top(at) - offset())
+            if (row.restState != null) everyui.component.Activity.hide(row, everyui.component.RestCause.Hidden, false)
             VirtualList.flag(row.visible, true)
           }
         }

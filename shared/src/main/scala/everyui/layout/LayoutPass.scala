@@ -45,6 +45,21 @@ object LayoutPass {
     if (batches == 0 && !waits) flush()
   }
 
+  /** Whether a batch holds layout now (`batch`, `batched`), on the drawing thread. */
+  def holding: Boolean = batches > 0 && Platform.onDrawingThread()
+
+  /** `f` once the batch under way closes, before what it asked for is laid out (`batch`): now where none is open. What
+    * places its own children (a `VirtualList`) places them once for a batch, with everything the batch changed, rather
+    * than at each step of it (a workspace switch handed a list its items, then its width, then what it showed). */
+  def whenClosed(f: () => Unit): Unit = if (!holding) f() else closing = f :: closing
+  private var closing: List[() => Unit] = Nil
+  // what waited for the batch to close, run in the order it asked, and what that asks in turn
+  private def closed(): Unit = while (closing.nonEmpty && batches == 0) {
+    val waiting = closing.reverse
+    closing = Nil
+    waiting.foreach(f => f())
+  }
+
   /** Run `f` with layout held until it is done, then lay out everything it asked for in one pass. On another thread,
     * just `f`: what it asks for is laid out on the drawing thread (`request`). */
   def batch[T](f: => T): T = if (!Platform.onDrawingThread()) f else {
@@ -103,7 +118,10 @@ object LayoutPass {
         // the batch is the task's own again before it goes on, so its completing lays out first and completes after
         carried -= 1
         batches -= 1
-        if (batches == 0) flush()
+        if (batches == 0) {
+          closed()
+          flush()
+        }
         try done(())
         finally {
           val asked = waiting
@@ -120,6 +138,7 @@ object LayoutPass {
     else {
       batches -= 1
       if (batches == 0) Platform.later(() => {
+        closed()
         flush()
         next()
       })
@@ -185,6 +204,7 @@ object LayoutPass {
 
   private def close(): Unit = {
     batches -= 1
+    if (batches == 0) closed()
     if (batches == 0 && !waits) flush()
   }
 

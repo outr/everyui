@@ -476,6 +476,9 @@ class Container(node: RenderNode = Nodes.container()) extends Component(node) {
     LayoutPass.request(this)
   }
   override def requestLayout(): Unit = layoutFor("asked")
+  /** What it owed while it rested (`Activity`), done as it wakes: laid out again. A container that places its children
+    * itself (a `VirtualList`) places them now. */
+  private[everyui] def woke(): Unit = layoutFor("woke")
   // a layout set: what it moves is followed, and the size follows what it holds where it has none of its own
   private def laidOutBy(l: Option[Layout]): Unit = {
     l.foreach { lay =>
