@@ -2,15 +2,15 @@ package everyui.chat
 
 import everyui.component.*
 import everyui.component.types.{Semantics, TextOverflow, WhiteSpace}
-import everyui.font.MaterialIcon
-import everyui.theme.{FocusLook, Theme}
+import everyui.theme.{FocusLook, Icons, Theme}
 import reactify.*
 
 /** One of the app's chips (`ComposerChip`) in a [[Composer]]'s row of attachments, drawn as an `AttachmentChip` is:
   * its icon on a tile, its label, and a × where it can be taken off. The icon and the label are one button, named by
   * the label, that hands the chip to `onPress`; the × is "Remove" and the label. Changed by `chip`, in place: the
   * composer sets a chip of the same key here rather than making another. */
-class ComposerChipView(first: ComposerChip, removeLabel: String, usable: => Boolean, points: Double = 13.0)
+class ComposerChipView(first: ComposerChip, removeLabel: String, usable: => Boolean,
+                       points: Double = Theme.typeScale().size(Theme.typeScale().small, 13.0))
   extends Container {
   /** The chip it draws, changed in place. */
   val chip: Var[ComposerChip] = own(Var(first))
@@ -22,7 +22,7 @@ class ComposerChipView(first: ComposerChip, removeLabel: String, usable: => Bool
   private val tile = new Container {
     size.width @= side
     size.height @= side
-    radius @= 6.0
+    radius @= Theme.shape().of(6.0)
     backgroundColor := Theme.control()
   }
   glyph.position.center := tile.size.center()
@@ -40,7 +40,7 @@ class ComposerChipView(first: ComposerChip, removeLabel: String, usable: => Bool
   val body: Container = new Container {
     layout @= Some(everyui.layout.HorizontalLayout(points * 0.6, middle = true))
     padding @= 0.0
-    radius @= 6.0
+    radius @= Theme.shape().of(6.0)
     focusable @= true
     tapSlop @= true
     cursor @= "pointer"
@@ -61,7 +61,7 @@ class ComposerChipView(first: ComposerChip, removeLabel: String, usable: => Bool
   def removal: Option[IconButton] = removing
   private def removable(on: Boolean): Unit =
     if (on && removing.isEmpty) {
-      val b = new IconButton(MaterialIcon.Close, removeLabel + " " + chip().label,
+      val b = new IconButton(Icons.close(), removeLabel + " " + chip().label,
         () => if (usable) chip().onRemove.foreach(_()))
       b.semantics := Semantics.button(removeLabel + " " + chip().label)
       b.tooltip := removeLabel + " " + chip().label
@@ -75,9 +75,9 @@ class ComposerChipView(first: ComposerChip, removeLabel: String, usable: => Bool
     }
   chip.attach(c => removable(c.onRemove.nonEmpty))
 
-  padding @= 4.0
+  padding @= Theme.density().of(4.0)
   layout @= Some(everyui.layout.HorizontalLayout(points * 0.6, middle = true))
-  radius @= 10.0
+  radius @= Theme.shape().corner(Theme.shape().chip, 10.0)
   backgroundColor := Theme.surface()
   borderColor := Theme.border()
   borderWidth @= 1.0

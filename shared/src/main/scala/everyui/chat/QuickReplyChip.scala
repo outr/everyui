@@ -16,19 +16,21 @@ class QuickReplyChip(val reply: QuickReply, tall: Boolean, widest: => Double, pr
   /** Whether another of its group is the answer given: faint, still pressable. */
   val dimmed: Var[Boolean] = own(Var(false))
 
+  // the sizes it is drawn at (`QuickReplies.defaults.look`), read as it is made
+  private val repliesLook: QuickRepliesLook = QuickReplies.defaults.look()
   private val lit: Val[Boolean] = own(Val(focusShown() || event.pointer.hover()))
   private val words: TextView = new TextView {
     content @= reply.label
     direction @= TextDirection.Auto
-    font.size @= QuickReplyChip.points
+    font.size @= repliesLook.points
     font.weight @= FontWeight.Medium
     color := (if (pressed()) Theme.onAccent() else Theme.accentText())
-    maxWidth := math.max(QuickReplyChip.padX, widest - QuickReplyChip.padX * 2.0)
+    maxWidth := math.max(repliesLook.padX, widest - repliesLook.padX * 2.0)
   }
-  private val least: Double = if (tall) QuickReplyChip.tallHeight else QuickReplyChip.height
+  private val least: Double = if (tall) repliesLook.tallHeight else repliesLook.height
 
-  size.width := words.size.width() + QuickReplyChip.padX * 2.0
-  size.height := math.max(least, words.size.height() + QuickReplyChip.padY * 2.0)
+  size.width := words.size.width() + repliesLook.padX * 2.0
+  size.height := math.max(least, words.size.height() + repliesLook.padY * 2.0)
   // a pill on one line; wrapped, a box with the corners one line would have
   radius := math.min(size.height() / 2.0, least / 2.0)
   words.position.center := size.center()
@@ -43,7 +45,7 @@ class QuickReplyChip(val reply: QuickReply, tall: Boolean, widest: => Double, pr
   borderColor := (if (focusShown() && pressed()) FocusLook.ringOf(Theme.text())
     else if (focusShown()) FocusLook.ringOf(Theme.accent()) else if (pressed()) Theme.accent()
     else Theme.accent().withAlpha(0.6))
-  opacity := (if (dimmed() && !pressed()) QuickReplyChip.faint else 1.0)
+  opacity := (if (dimmed() && !pressed()) repliesLook.faint else 1.0)
   semantics := Semantics.toggle(QuickReply.said(reply), pressed())
   focusable @= true
   tapSlop @= true

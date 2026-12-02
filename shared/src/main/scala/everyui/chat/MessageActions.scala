@@ -5,12 +5,11 @@ import everyui.component.{Container, IconButton}
 import everyui.component.types.Semantics
 import everyui.event.{Key, KeyEvent}
 import everyui.focus.Focus
-import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.layout.HorizontalLayout
 import everyui.list.VirtualList
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{Icons, Theme}
 import reactify.*
 
 /** The small row of buttons a `Transcript` shows beside one message at a time (`Transcript.messageActions`): one of
@@ -32,14 +31,21 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
   private var buttons: Vector[IconButton] = Vector.empty
   // the acknowledgement showing, if any, by its turn: a later one, or a move, puts it away
   private var turn: Int = 0
+  // its room from the bubble and the transcript's edges, how far down it is nudged beside a bubble, the room in a
+  // bubble over its words (`Theme.density`, `Transcript.defaults.look`), and its tick (`Icons.done`), read as made
+  private val gap: Double = Theme.density().of(MessageActions.gap)
+  private val edge: Double = Theme.density().of(MessageActions.edge)
+  private val nudge: Double = Theme.density().of(4.0)
+  private val bubblePadY: Double = Transcript.defaults.look().padY
+  private val tick = Icons.done()
 
   // where it goes, against the bubble of the row, in the transcript (the list's box): None where none of it shows
   private val after: Val[Boolean] = own(Val(message().exists(_.self) == Direction.rtl()))
   private def beside(left: Double, width: Double): Double =
-    if (after()) left + width + MessageActions.gap else left - MessageActions.gap - size.width()
+    if (after()) left + width + gap else left - gap - size.width()
   private def fits(left: Double, width: Double): Boolean = {
     val at = beside(left, width)
-    at >= MessageActions.edge && at + size.width() <= list.size.width() - MessageActions.edge
+    at >= edge && at + size.width() <= list.size.width() - edge
   }
   // how far `c` is from the start (`top`: the top) of the row `r` it is drawn in, through whatever holds it there (the
   // message's view, and around it what an app's decorators drew)
@@ -59,8 +65,8 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
     val left = inRow(b, r, top = false)
     val width = b.size.width()
     if (fits(left, width)) beside(left, width)
-    else if (after()) math.max(MessageActions.edge, left + width - size.width())
-    else math.min(list.size.width() - size.width() - MessageActions.edge, left)
+    else if (after()) math.max(edge, left + width - size.width())
+    else math.min(list.size.width() - size.width() - edge, left)
   }.getOrElse(0.0)))
   private val down: Val[Option[Double]] = own(Val(row().flatMap(r => r.message.flatMap { v =>
     val b = v.bubble
@@ -70,9 +76,9 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
     if (top + height <= 0.0 || top >= list.size.height()) None
     else {
       val fitting = fits(inRow(b, r, top = false), b.size.width())
-      val wanted = if (fitting) top + math.max(0.0, math.min(4.0, (height - h) / 2.0))
-        else top - h + Transcript.padY
-      Some(math.max(MessageActions.edge, math.min(list.size.height() - h - MessageActions.edge, wanted)))
+      val wanted = if (fitting) top + math.max(0.0, math.min(nudge, (height - h) / 2.0))
+        else top - h + bubblePadY
+      Some(math.max(edge, math.min(list.size.height() - h - edge, wanted)))
     }
   })))
   private val buttonsMade: Var[Boolean] = own(Var(false))
@@ -82,13 +88,13 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
   position.left := across()
   position.top := down().getOrElse(0.0)
   visible := showing()
-  layout @= Some(HorizontalLayout(2.0, middle = true))
-  padding @= 2.0
-  radius @= 18.0
+  layout @= Some(HorizontalLayout(Theme.density().of(2.0), middle = true))
+  padding @= Theme.density().of(2.0)
+  radius @= Theme.shape().corner(Theme.shape().overlay, 18.0)
   backgroundColor := Theme.raised()
   borderWidth @= 1.0
   borderColor := Theme.border()
-  shadow @= Some(everyui.Shadow(0.0, 1.0, 4.0, Color.Black.withAlpha(0.18)))
+  shadow @= Some(Theme.elevation().of(everyui.Shadow(0.0, 1.0, 4.0, Color.Black.withAlpha(0.18))))
   semantics := Semantics("toolbar", label = ChatWords.messageActions)
   // out of either end, up or down: back to the message
   List(Key.ArrowLeft, Key.ArrowRight, Key.ArrowUp, Key.ArrowDown).foreach(k => exitFocus(k, list))
@@ -135,7 +141,7 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
     if (a.done.nonEmpty) buttons.lift(index).foreach { b =>
       turn += 1
       val mine = turn
-      b.icon.icon @= MaterialIcon.Check
+      b.icon.icon @= tick
       b.tooltip @= a.done
       b.semantics @= Semantics.button(a.done)
       Platform.announce(a.done)

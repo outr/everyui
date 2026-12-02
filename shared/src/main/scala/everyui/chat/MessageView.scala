@@ -9,7 +9,7 @@ import everyui.i18n.Direction
 import everyui.kit.Spinner
 import everyui.list.ListRow
 import everyui.render.Platform
-import everyui.seam.{Stack, StackItem}
+import everyui.seam.{Policy, Stack, StackItem}
 import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
@@ -62,7 +62,10 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
                   tone: ChatEntry.Message => BubbleTone = Transcript.bubbleTone(),
                   over: Stack[MessageCtx] = MessageView.over, under: Stack[MessageCtx] = MessageView.under,
                   context: Option[MessageCtx] = None) extends Container {
-  private val top: Double = if (leads) Transcript.groupGap else Transcript.lineGap
+  // the sizes it is drawn at, and the room of the transcript it is in (`MessageView.defaults.look`), read as it is made
+  private val messageLook: MessageViewLook = MessageView.defaults.look()
+  private def rowsLook: TranscriptLook = messageLook.rows
+  private val top: Double = if (leads) rowsLook.groupGap else rowsLook.lineGap
   /** The message as the places over and under its bubble are handed it. */
   val ctx: MessageCtx = context.getOrElse(new MessageCtx(m, leads, None, () => width))
   ctx.drawn = Some(this)
@@ -75,18 +78,19 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   private val name: TextView = new TextView {
     content @= m.author.name
     direction @= TextDirection.Auto
-    font.size @= 12.5
+    font.size @= messageLook.namePoints
     font.weight @= FontWeight.SemiBold
     color := Theme.text()
   }
   private val when: TextView = new TextView {
     content := m.time.map(t => ChatTime.relative(t, now(), dated)).getOrElse("")
     direction @= TextDirection.Auto
-    font.size @= 11.5
+    font.size @= messageLook.smallPoints
     color := Theme.muted()
   }
   m.time.foreach(t => when.tooltip @= everyui.util.Format.time(t))
-  private val header: Container = if (m.self) Row(8.0, middle = true)(when) else Row(8.0, middle = true)(name, when)
+  private val header: Container = if (m.self) Row(messageLook.headerGap, middle = true)(when)
+    else Row(messageLook.headerGap, middle = true)(name, when)
   header.visible @= leads
 
   // the words as they are drawn: as the message has them, but while they stream in taken up once a frame however many
@@ -114,32 +118,32 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   follow(m.text, (_: String) => took())
   follow(m.streaming, (_: Boolean) => took())
   private val words: Component = render(shownWords,
-    own(Val(Transcript.widest(width) - Transcript.padX * 2.0)))
+    own(Val(rowsLook.widest(width) - rowsLook.padX * 2.0)))
   // there to be read and copied: a drag selects them, on into the next message
   words.selectable @= true
   private[chat] val bubble: Container = new Container {
-    size.width := math.max(Transcript.padX * 2.0 + 8.0, words.size.width() + Transcript.padX * 2.0)
-    size.height := words.size.height() + Transcript.padY * 2.0
-    radius @= 14.0
+    size.width := math.max(rowsLook.padX * 2.0 + messageLook.least, words.size.width() + rowsLook.padX * 2.0)
+    size.height := words.size.height() + rowsLook.padY * 2.0
+    radius @= messageLook.corner
     children += words
   }
-  words.position.left := ListRow.along(Transcript.padX, words.size.width(), bubble.size.width())
-  words.position.top @= Transcript.padY
+  words.position.left := ListRow.along(rowsLook.padX, words.size.width(), bubble.size.width())
+  words.position.top @= rowsLook.padY
 
   private val meta: TextView = new TextView {
     content := m.meta().getOrElse("")
     direction @= TextDirection.Auto
-    font.size @= 11.5
+    font.size @= messageLook.smallPoints
     color := Theme.muted()
-    maxWidth := Transcript.widest(width)
+    maxWidth := rowsLook.widest(width)
   }
-  private val footer: Container = Row(6.0, middle = true)(meta)
+  private val footer: Container = Row(messageLook.footerGap, middle = true)(meta)
   // the small spinner before the meta line while the words are still arriving, made only then: a message done with
   // keeps none, nor its turning
   private var spinner: Option[Spinner] = None
   private def spin(on: Boolean): Unit =
     if (on && spinner.isEmpty) {
-      val made = new Spinner(12.0, () => Theme.muted())
+      val made = new Spinner(messageLook.spinner, () => Theme.muted())
       spinner = Some(made)
       footer.children @= made +: footer.children()
     }
@@ -158,7 +162,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   // the reactions under the bubble, made while the transcript shows them: on one line as wide as they are, or wrapped
   // at the bubble's widest
   private val reacted: Container = new Container {
-    layout @= Some(everyui.layout.FlowLayout(4.0, 4.0))
+    layout @= Some(everyui.layout.FlowLayout(messageLook.gap, messageLook.gap))
   }
   private val reactions: Boolean = ownsUnder(MessageView.reactionsItem)
   private val reactionsShown: Val[Boolean] = own(Val(reactions && reacting && m.reactions().nonEmpty))
@@ -169,20 +173,20 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   private def pill(r: ChatReaction): Component = new Container {
     // one of the app's own emoji (its `:name:`) as its picture
     private val glyph: Component = everyui.emoji.CustomEmoji.of(r.emoji)
-      .map(e => new everyui.emoji.CustomEmojiView(e, 17.0)).getOrElse(new TextView {
+      .map(e => new everyui.emoji.CustomEmojiView(e, messageLook.emojiSize)).getOrElse(new TextView {
         content @= r.emoji
-        font.size @= 14.0
+        font.size @= messageLook.emojiPoints
       })
     private val count = new TextView {
       content @= r.count.toString
-      font.size @= 12.0
+      font.size @= messageLook.countPoints
       font.weight @= (if (r.mine) FontWeight.SemiBold else FontWeight.Normal)
       color := (if (r.mine) Theme.accentText() else Theme.muted())
     }
-    private val line = Row(4.0, middle = true)(glyph, count)
-    size.width := line.size.width() + 16.0
-    size.height @= MessageView.pillHeight
-    radius @= MessageView.pillHeight / 2.0
+    private val line = Row(messageLook.gap, middle = true)(glyph, count)
+    size.width := line.size.width() + messageLook.pillPad * 2.0
+    size.height @= messageLook.pillHeight
+    radius @= messageLook.pillHeight / 2.0
     borderWidth @= 1.0
     borderColor := (if (r.mine) Theme.accent() else Theme.border())
     backgroundColor := (if (r.mine) Theme.accent().withAlpha(0.18) else if (event.pointer.over()) Theme.controlLit()
@@ -190,7 +194,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     tooltip @= r.who.mkString(", ")
     semantics @= everyui.component.types.Semantics.button(r.emoji + " " + r.count.toString)
     cursor @= "pointer"
-    line.position.left @= 8.0
+    line.position.left @= messageLook.pillPad
     line.position.middle := size.middle()
     children += line
     event.click.attach { e =>
@@ -200,11 +204,12 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   }
   // the "+" after them, for another
   private def adder(): Component = new Container {
-    private val glyph = new everyui.component.MaterialIconView(everyui.font.MaterialIcon.AddReaction, 15.0)
+    private val glyph = new everyui.component.MaterialIconView(everyui.font.MaterialIcon.AddReaction,
+      messageLook.adderGlyph)
     glyph.color := Theme.muted()
-    size.width @= MessageView.pillHeight + 8.0
-    size.height @= MessageView.pillHeight
-    radius @= MessageView.pillHeight / 2.0
+    size.width @= messageLook.pillHeight + messageLook.pillPad
+    size.height @= messageLook.pillHeight
+    radius @= messageLook.pillHeight / 2.0
     borderWidth @= 1.0
     borderColor := Theme.border()
     backgroundColor := (if (event.pointer.over()) Theme.controlLit() else everyui.Color.Clear)
@@ -221,8 +226,8 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     }
   }
   // on one line where they fit, else wrapped at the widest a bubble is
-  private val reactedAcross: Val[Double] = own(Val(math.min(Transcript.widest(width),
-    reacted.children().foldLeft(0.0)((w, c) => w + c.size.width() + 4.0))))
+  private val reactedAcross: Val[Double] = own(Val(math.min(rowsLook.widest(width),
+    reacted.children().foldLeft(0.0)((w, c) => w + c.size.width() + messageLook.gap))))
   reacted.size.width := reactedAcross()
   reacted.visible := reactionsShown()
   if (reactions) {
@@ -266,22 +271,23 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     }
   }
   private def noted(): Unit = {
-    val glyph = new everyui.component.MaterialIconView(everyui.font.MaterialIcon.HelpOutline, 14.0)
+    val glyph = new everyui.component.MaterialIconView(everyui.font.MaterialIcon.HelpOutline,
+      messageLook.noteGlyph)
     glyph.color := Theme.warningText()
     val said = new TextView {
       direction @= TextDirection.Auto
-      font.size @= 11.5
+      font.size @= messageLook.smallPoints
       font.weight @= FontWeight.SemiBold
       color := Theme.warningText()
-      maxWidth := Transcript.widest(width) - 18.0
+      maxWidth := rowsLook.widest(width) - (messageLook.noteGlyph + messageLook.gap)
     }
     // pressed (a click, Enter, OK) while there are highlights to go to; the keys out of it as out of the actions
     val made = new Container {
       override def keepsKey(key: Key): Boolean = key == Key.Enter && jumps
     }
-    made.layout @= Some(everyui.layout.HorizontalLayout(4.0, true))
+    made.layout @= Some(everyui.layout.HorizontalLayout(messageLook.gap, true))
     made.children ++= List(glyph, said)
-    made.radius @= 4.0
+    made.radius @= messageLook.noteCorner
     made.backgroundColor := (if (made.focusShown()) FocusLook.fillOf(Theme.controlLit()) else Color.Clear)
     made.event.click.attach { e =>
       if (jumps) {
@@ -373,12 +379,12 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
 
   // the room each place keeps before it and after it, as they always were (the app's: 4 before, none after)
   private def gapsOf(item: StackItem[MessageCtx]): (Double, Double) =
-    if (item eq MessageView.attentionItem) (4.0, 0.0)
-    else if (item eq MessageView.repliesItem) (MessageView.repliesGap, 2.0)
-    else if (item eq MessageView.reactionsItem) (4.0, 0.0)
-    else if (item eq MessageView.metaItem) (3.0, 2.0)
-    else if (item eq MessageView.actionsItem) (2.0, 2.0)
-    else (4.0, 0.0)
+    if (item eq MessageView.attentionItem) (messageLook.gap, 0.0)
+    else if (item eq MessageView.repliesItem) (messageLook.repliesGap, messageLook.endGap)
+    else if (item eq MessageView.reactionsItem) (messageLook.gap, 0.0)
+    else if (item eq MessageView.metaItem) (messageLook.metaGap, messageLook.endGap)
+    else if (item eq MessageView.actionsItem) (messageLook.endGap, messageLook.endGap)
+    else (messageLook.gap, 0.0)
 
   // each place under the bubble under the one before it (where that shows), and the view as tall as the last: bound
   // again as one of EveryUI's own is made
@@ -414,7 +420,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
       if (held) out.foreach(_.focus())
     }
   private def answersFor(list: List[QuickReply]): QuickReplies = {
-    val r = new QuickReplies(m, list, Transcript.widest(width),
+    val r = new QuickReplies(m, list, rowsLook.widest(width),
       back = () => backFrom("replies"),
       forward = () => onwardFrom("replies"),
       up = () => out.foreach(_.focus()),
@@ -465,20 +471,22 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   private var heading: Option[Container] = None
   private def direct(d: Option[MessageDirection]): Unit =
     if (d.nonEmpty && heading.isEmpty && ownsOver(MessageView.directionItem)) {
-      val arrow = new everyui.component.MaterialIconView(everyui.font.MaterialIcon.Redo, 14.0)
+      val arrow = new everyui.component.MaterialIconView(everyui.font.MaterialIcon.Redo,
+        messageLook.arrowGlyph)
       arrow.icon := MessageView.arrowOf(m.direction())
       arrow.color := m.direction().map(MessageView.toneText).getOrElse(Theme.muted())
-      val face = new Avatar(m.direction().map(MessageDirection.faceOf).getOrElse(m.author), MessageView.faceSize)
+      val face = new Avatar(m.direction().map(MessageDirection.faceOf).getOrElse(m.author),
+        messageLook.faceSize)
       face.statusDot @= false
       val said = new TextView {
         content := m.direction().map(MessageDirection.shown).getOrElse("")
         direction @= TextDirection.Auto
-        font.size @= 11.5
+        font.size @= messageLook.smallPoints
         font.weight @= FontWeight.SemiBold
         color := m.direction().map(MessageView.toneText).getOrElse(Theme.muted())
-        maxWidth := Transcript.widest(width) - Transcript.padX * 2.0 - 44.0
+        maxWidth := rowsLook.widest(width) - rowsLook.padX * 2.0 - messageLook.directionRoom
       }
-      val line = Row(5.0, middle = true)(arrow, face, said)
+      val line = Row(messageLook.directionGap, middle = true)(arrow, face, said)
       line.visible := m.direction().nonEmpty
       heading = Some(line)
       bubble.children += line
@@ -501,19 +509,19 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   // last, and the bubble as wide as the widest and as tall as all of them: bound once there is any
   private def overPlace(): Unit = {
     val shown = overItems.flatMap(i => shownOver(i).toList)
-    var below: () => Double = () => Transcript.padY
+    var below: () => Double = () => rowsLook.padY
     shown.foreach { c =>
       val prev = below
-      c.position.left := ListRow.along(Transcript.padX, c.size.width(), bubble.size.width())
+      c.position.left := ListRow.along(rowsLook.padX, c.size.width(), bubble.size.width())
       c.position.top := prev()
-      below = () => if (c.visible()) c.position.top() + c.size.height() + 4.0 else prev()
+      below = () => if (c.visible()) c.position.top() + c.size.height() + messageLook.gap else prev()
     }
     val under = below
     words.position.top := under()
-    bubble.size.width := math.max(Transcript.padX * 2.0 + 8.0,
+    bubble.size.width := math.max(rowsLook.padX * 2.0 + messageLook.least,
       shown.foldLeft(words.size.width())((w, c) => if (c.visible()) math.max(w, c.size.width()) else w) +
-        Transcript.padX * 2.0)
-    bubble.size.height := words.size.height() + under() + Transcript.padY
+        rowsLook.padX * 2.0)
+    bubble.size.height := words.size.height() + under() + rowsLook.padY
   }
 
   // ---- its highlights: nothing made or bound for a message with none ----
@@ -572,7 +580,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
       new Button(a.label, () => {
         a.action()
         if (a.done.nonEmpty) announce(a.done)
-      }, ButtonStyle.Text, Some(a.icon), 11.5) {
+      }, ButtonStyle.Text, Some(a.icon), messageLook.smallPoints) {
         override def keepsEvent(e: KeyEvent): Boolean =
           e.key == Key.Escape || e.key == Key.Back || super.keepsEvent(e)
       }
@@ -589,10 +597,10 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
       if (i < buttons.length - 1) b.exitFocus(forward, buttons(i + 1))
       else b.exitAction(forward, () => onwardFrom("actions"))
     }
-    val row = Row(4.0, middle = true)()
+    val row = Row(messageLook.gap, middle = true)()
     row.children ++= buttons
     // the glyph of the first in line with the bubble's edge, the buttons' padding past it
-    val pad = (if (m.self) 1.0 else -1.0) * (if (Direction.rtl()) -1.0 else 1.0) * 11.5 * 1.1
+    val pad = (if (m.self) 1.0 else -1.0) * (if (Direction.rtl()) -1.0 else 1.0) * messageLook.smallPoints * 1.1
     row.position.left := at(row.size.width()) + pad
     row
   }
@@ -607,15 +615,15 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   // along the row: the start edge, past the avatar where it has its own room, for everybody else's; the end edge for
   // one's own
   private def at(length: Double): Double =
-    if (m.self) ListRow.along(width - Transcript.side - length, length, width)
-    else ListRow.along(Transcript.indent(width), length, width)
+    if (m.self) ListRow.along(width - rowsLook.side - length, length, width)
+    else ListRow.along(rowsLook.indent(width), length, width)
 
   // the header's line: as tall as the small avatar where it is in it
-  private val lineHeight: Val[Double] = own(Val(if (faceInLine()) math.max(header.size.height(), Transcript.smallAvatar)
+  private val lineHeight: Val[Double] = own(Val(if (faceInLine()) math.max(header.size.height(), rowsLook.smallAvatar)
     else header.size.height()))
-  private val headerHeight: Val[Double] = own(Val(if (leads) lineHeight() + 3.0 else 0.0))
+  private val headerHeight: Val[Double] = own(Val(if (leads) lineHeight() + messageLook.headerUnder else 0.0))
   header.position.left := (if (!faceInLine()) at(header.size.width())
-    else ListRow.along(Transcript.side + Transcript.smallAvatar + Transcript.smallGap, header.size.width(), width))
+    else ListRow.along(rowsLook.side + rowsLook.smallAvatar + rowsLook.smallGap, header.size.width(), width))
   header.position.top := top + (lineHeight() - header.size.height()) / 2.0
   bubble.position.left := at(bubble.size.width())
   bubble.position.top := top + headerHeight()
@@ -630,9 +638,9 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
       children -= f
       f.dispose()
     }
-    val d = if (small) Transcript.smallAvatar else Transcript.avatar
+    val d = if (small) rowsLook.smallAvatar else rowsLook.avatar
     val made = new Avatar(m.author, d)
-    made.position.left := ListRow.along(Transcript.side, d, width)
+    made.position.left := ListRow.along(rowsLook.side, d, width)
     made.position.top := (if (small) top + (lineHeight() - d) / 2.0 else top)
     MessageView.pressable(made, pressAuthor, answers)
     children += made
@@ -761,16 +769,23 @@ object MessageView {
     * the words, and the tables in a message, are drawn as they are. */
   val othersOpacity: Var[Double] = Theme.surfaceOpacity
 
+  object defaults {
+    /** The sizes every message is drawn at (`MessageViewLook`): EveryUI's own under the app's tokens, followed as they
+      * change, until the app gives its own. */
+    val look: Policy[MessageViewLook] = new Policy(MessageViewLook.fromTokens)
+  }
+
   /** How tall a reaction's pill is. */
   val pillHeight: Double = 24.0
   /** Space between the bubble (or the words under it) and its answers' chips (`ChatEntry.Message.replies`). */
   val repliesGap: Double = 6.0
 
-  /** A bubble's colour: one's own a wash of the accent, everybody else's the control colour (`othersOpacity` of it);
-    * the text colour reads on either, in a light theme and a dark one. */
+  /** A bubble's colour: one's own a wash of the accent, everybody else's the control colour (`Theme.bubbleOpacity` of
+    * it where the app gives one, else `othersOpacity`); the text colour reads on either, in a light theme and a dark
+    * one. */
   def fill(self: Boolean): Color = if (self) Theme.accent().withAlpha(0.2) else {
     val c = Theme.control()
-    val o = math.max(0.0, math.min(1.0, othersOpacity()))
+    val o = math.max(0.0, math.min(1.0, Theme.bubbleOpacity().getOrElse(othersOpacity())))
     if (o >= 1.0) c else c.withAlpha(c.alpha * o)
   }
 

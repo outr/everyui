@@ -154,8 +154,10 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     * were, and a rail is drawn in the margin they keep anyway. Narrower than a phone's (`Transcript.narrow`) no room is
     * kept either way: the rails draw in that margin, and the rows keep all the width. */
   val rails: Var[Boolean] = own(Var(false))
+  // the room it lays its rows out with (`Transcript.defaults.look`), read as it is made
+  private[chat] val transcriptLook: TranscriptLook = Transcript.defaults.look()
   // the room kept for the rails, at the start edge (none on a phone: they draw in the side margin)
-  private[chat] val gutter: Val[Double] = own(Val(Transcript.gutter(size.width(), rails())))
+  private[chat] val gutter: Val[Double] = own(Val(transcriptLook.gutter(size.width(), rails())))
   /** Whether earlier entries are being fetched. */
   val loading: Var[Boolean] = own(Var(false))
   /** Whether `loadOlder` has said there is nothing earlier. */
@@ -219,26 +221,27 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     measuredRows = true)(() => new ChatRow(this))
 
   /** The widest a message's bubble, a tool call or the app's component may be in a transcript this wide. */
-  val widest: Val[Double] = own(Val(Transcript.widest(list.size.width() - gutter())))
+  val widest: Val[Double] = own(Val(transcriptLook.widest(list.size.width() - gutter())))
 
   private[chat] val jump: JumpButton = new JumpButton(pin.unseen, () => toLatest())
   jump.visible := !pin.pinned() && entries().nonEmpty
   // in the bottom end corner, clear of the middle where the newest entry's buttons are (and gone once at the bottom)
-  jump.position.left := ListRow.along(size.width() - JumpButton.margin - JumpButton.diameter, JumpButton.diameter,
-    size.width())
-  jump.position.top := size.height() - JumpButton.diameter - JumpButton.margin
+  jump.position.left := ListRow.along(size.width() - transcriptLook.jumpMargin - transcriptLook.jumpSize,
+    transcriptLook.jumpSize, size.width())
+  jump.position.top := size.height() - transcriptLook.jumpSize - transcriptLook.jumpMargin
 
   /** The turn header (`turnHeader`), over the top edge of the rows. */
   val header: TurnHeaderView = new TurnHeaderView(() => turnShown().foreach(toTurn))
-  header.position.left @= TurnHeader.sideInset
-  header.position.top @= TurnHeader.inset
-  header.size.width := math.max(0.0, size.width() - TurnHeader.sideInset * 2.0)
+  header.position.left @= transcriptLook.headerSide
+  header.position.top @= transcriptLook.headerInset
+  header.size.width := math.max(0.0, size.width() - transcriptLook.headerSide * 2.0)
 
-  private val spinner: Spinner = new Spinner(18.0, () => Theme.accent())
+  private val spinner: Spinner = new Spinner(transcriptLook.spinner, () => Theme.accent())
   spinner.visible := loading()
-  spinner.position.left := (size.width() - 18.0) / 2.0
+  spinner.position.left := (size.width() - transcriptLook.spinner) / 2.0
   // (under the turn header, where it shows)
-  spinner.position.top := (if (header.visible()) TurnHeader.inset + TurnHeader.height + 8.0 else 8.0)
+  spinner.position.top := (if (header.visible()) transcriptLook.headerInset + transcriptLook.headerHeight +
+    transcriptLook.spinnerGap else transcriptLook.spinnerGap)
   spinner.semantics := Semantics("status", label = ChatWords.loadingOlder)
 
   list.size.width := size.width()
@@ -331,12 +334,12 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   private def revealIn(entryId: String, c: Component): Unit = {
     val i = list.indexOf(entryId)
     list.rowAt(i).foreach { row =>
-      val room = Transcript.revealRoom
+      val room = transcriptLook.revealRoom
       val h = list.size.height()
       val top = list.top(i) + (c.absoluteTop - row.absoluteTop)
       val tall = c.size.height()
       // (the jump button, in the foot's end corner, shows once the transcript is let go of the bottom)
-      val below = JumpButton.diameter + JumpButton.margin
+      val below = transcriptLook.jumpSize + transcriptLook.jumpMargin
       val now = list.offset()
       val shows = top >= now + coveredAt(now) + room && top + tall <= now + h - below - room
       if (!shows) {
@@ -356,7 +359,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     * header where it would show there (`turnHeader`). What a reveal brings into view goes below it. (The spinner over
     * the rows while earlier entries load is passed over: it leaves as they come.) */
   private[chat] def coveredAt(offset: Double): Double =
-    if (turnAt(offset).nonEmpty) TurnHeader.inset + TurnHeader.height else 0.0
+    if (turnAt(offset).nonEmpty) transcriptLook.headerInset + transcriptLook.headerHeight else 0.0
 
   // where to scroll for `place(covered)`, and the `covered` top it is placed under: the turn header comes and goes as
   // the rows move, so the place worked out without it where it would not show there, else the place under it
@@ -1075,7 +1078,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
         }
       }
       turnDrawn = wanted.map(e => e -> parts.turnHeader(new MessageCtx(e, true, Some(this),
-        () => math.max(0.0, size.width() - TurnHeader.sideInset * 2.0))))
+        () => math.max(0.0, size.width() - transcriptLook.headerSide * 2.0))))
       // in the header's place: what was drawn, else EveryUI's own (at the corner of what holds it, where it is in it)
       val drawn = turnDrawn.map(_._2).getOrElse(header)
       if (!(drawn eq header)) {
@@ -1083,8 +1086,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
         header.position.left @= 0.0
         header.position.top @= 0.0
       }
-      drawn.position.left @= TurnHeader.sideInset
-      drawn.position.top @= TurnHeader.inset
+      drawn.position.left @= transcriptLook.headerSide
+      drawn.position.top @= transcriptLook.headerInset
       // (over the rows and the buttons beside a message, under the spinner and "Jump to latest")
       if (!children().exists(_ eq drawn)) children @= children().flatMap(c => if (c eq spinner) List(drawn, c) else List(c))
     }
@@ -1303,9 +1306,10 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
       case r: ListRow[?] @unchecked if r.index() >= 0 =>
         val top = list.top(r.index()) + (f.absoluteTop - r.absoluteTop) - list.offset()
         val bottom = top + f.size.height()
-        val room = list.size.height() - Transcript.typingMargin
+        val margin = transcriptLook.typingMargin
+        val room = list.size.height() - margin
         if (bottom > room) list.scrollTop(list.offset() + bottom - room)
-        else if (top < Transcript.typingMargin) list.scrollTop(list.offset() - (Transcript.typingMargin - top))
+        else if (top < margin) list.scrollTop(list.offset() - (margin - top))
       case _ => ()
     }
   }
@@ -1510,6 +1514,12 @@ object Transcript {
   /** How long what every transcript makes for an entry lives (`EntryLifecycle`, a transcript's own `entryLifecycle`
     * following it): let go once out of sight for `evictAfter`, made once per id, by default. */
   val entryLifecycle: Policy[EntryLifecycle] = new Policy(EntryLifecycle.default)
+
+  object defaults {
+    /** The room every transcript lays its rows out with (`TranscriptLook`), and every row in it: EveryUI's own under
+      * the app's tokens, followed as they change, until the app gives its own. */
+    val look: Policy[TranscriptLook] = new Policy(TranscriptLook.fromTokens)
+  }
 
   // Copy message, where there is a clipboard
   private val copy: MessageCtx => List[Action] = ctx => ctx.message match {

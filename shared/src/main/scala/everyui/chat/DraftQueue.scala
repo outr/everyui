@@ -10,7 +10,7 @@ import everyui.i18n.Words
 import everyui.keymap.Chord
 import everyui.render.Platform
 import everyui.seam.{Action, KeyCommand}
-import everyui.theme.Theme
+import everyui.theme.{Icons, Theme}
 import reactify.*
 
 /** A [[Composer]]'s queue as it shows over its field: a line saying how many messages wait (and, while the queue is
@@ -28,31 +28,39 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
   private val queue: Var[List[Draft]] = composer.queue
   private val paused: Val[Boolean] = composer.queuePaused
   private val held: Val[List[HeldDraft]] = composer.held
+  // its sizes (`Theme.density`, `Theme.typeScale`), its chips' (`QueueChip.defaults.look`) and its glyphs (`Icons`),
+  // read as it is made
+  private val chipLook: QueueChipLook = QueueChip.defaults.look()
+  private val spacing: Double = Theme.density().of(DraftQueue.spacing)
+  private val apart: Double = Theme.density().of(8.0)
+  private val headerTall: Double = Theme.density().of(26.0)
+  private val linePoints: Double = Theme.typeScale().size(Theme.typeScale().small, 12.0)
+  private val actionPoints: Double = Theme.typeScale().size(Theme.typeScale().caption, 11.5)
   private val header = new Container
   private val said: Val[String] = own(Val(if (paused()) ChatWords.queuePaused + " · " +
     ChatWords.queued(queue().length + held().length) else ChatWords.queued(queue().length + held().length)))
-  private val label = TextView.bound(said(), 12.0, if (paused()) Theme.text() else Theme.muted())
+  private val label = TextView.bound(said(), linePoints, if (paused()) Theme.text() else Theme.muted())
   // the same words whole and out of sight: the room they ask, by which the actions that fit are chosen, whatever the
   // line is cut to
-  private val whole = TextView.bound(said(), 12.0)
+  private val whole = TextView.bound(said(), linePoints)
   // the actions on the line after Resume, as they stand
   private val offered: Val[List[Action]] = own(Val(composer.pausedActions(composer)))
   /** What sends the queue on again while it is paused. */
   val resumeButton: Button = action(ChatWords.resume, Some(MaterialIcon.PlayArrow), () => composer.resume())
   /** What sends the queue's next message while it is paused, the rest still waiting ("queue.sendNext"). */
   val sendNextButton: Button =
-    action(ChatWords.sendNext, Some(MaterialIcon.Send), () => current("queue.sendNext").foreach(_.perform()))
+    action(ChatWords.sendNext, Some(Icons.send()), () => current("queue.sendNext").foreach(_.perform()))
   /** What takes every message off the queue ("queue.clear"). */
   val clearButton: Button =
     action(ChatWords.clearQueue, Some(MaterialIcon.ClearAll), () => current("queue.clear").foreach(_.perform()))
   /** The actions after Resume that do not fit beside the words, as a menu. */
   val moreButton: IconButton =
-    Component.heldAside(new IconButton(MaterialIcon.MoreVert, ChatWords.queueMore, () => more()) {
-      size.width @= 26.0
-      size.height @= 26.0
-      radius @= 13.0
-      icon.position.left @= 2.0
-      icon.position.top @= 2.0
+    Component.heldAside(new IconButton(Icons.more(), ChatWords.queueMore, () => more()) {
+      size.width @= headerTall
+      size.height @= headerTall
+      radius @= headerTall / 2.0
+      icon.position.left @= Theme.density().of(2.0)
+      icon.position.top @= Theme.density().of(2.0)
     })
   // the actions as buttons (Send next and Clear queue as their own), made again as they change
   private val appButtons: Var[List[Button]] = own(Var(Nil))
@@ -60,11 +68,11 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
   val rest: Val[List[Button]] = own(Val(appButtons()))
   /** How many of `rest` show beside Resume: as many as fit, in order, with room for the ⋮ where any do not. */
   val fitting: Val[Int] = own(Val {
-    val widths = rest().map(_.size.width() + DraftQueue.spacing)
-    val room = size.width() - whole.size.width() - 8.0 - resumeButton.size.width()
+    val widths = rest().map(_.size.width() + spacing)
+    val room = size.width() - whole.size.width() - apart - resumeButton.size.width()
     if (widths.sum <= room) widths.length
     else {
-      val left = room - DraftQueue.spacing - moreButton.size.width()
+      val left = room - spacing - moreButton.size.width()
       var n = 0
       var used = 0.0
       while (n < widths.length && used + widths(n) <= left) {
@@ -74,7 +82,7 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
       n
     }
   })
-  private val bar = Component.heldAside(Row(DraftQueue.spacing, middle = true)())
+  private val bar = Component.heldAside(Row(spacing, middle = true)())
   /** The chips, scrolled past `maxHeight`. */
   val list: ScrollContainer = new ScrollContainer
   private val divider = new Container
@@ -88,16 +96,16 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
   private var dragFrom = 0
   private var dragTop = 0.0
   private var grabbed = 0.0
-  private val pitch = QueueChip.height + QueueChip.gap
+  private val pitch = chipLook.height + chipLook.gap
   // how far down the composer's messages start: under the app's, each as tall as it is drawn
   private val heldRoom: Var[Double] = own(Var(0.0))
   private val lastHeight: Var[Double] = own(Var(0.0))
 
   header.size.width := size.width()
-  header.size.height @= 26.0
+  header.size.height @= headerTall
   label.position.middle := header.size.middle()
-  label.maxWidth := math.max(40.0, size.width() - (if (paused()) bar.size.width() + 8.0 else 0.0))
-  Mirror.place(label, () => header.size.width(), () => 2.0)
+  label.maxWidth := math.max(40.0, size.width() - (if (paused()) bar.size.width() + apart else 0.0))
+  Mirror.place(label, () => header.size.width(), () => spacing)
   whole.visible @= false
   sendNextButton.enabled := composer.nextReady()
   bar.position.middle := header.size.middle()
@@ -114,14 +122,14 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
   }
   if (paused()) header.children += bar
 
-  list.position.top @= 28.0
+  list.position.top @= headerTall + spacing
   list.size.width := size.width()
   list.size.height := math.max(0.0, math.min(composer.queueMaxHeight(), heldRoom() +
-    (if (queue().isEmpty) -QueueChip.gap else queue().length * pitch - QueueChip.gap + lastHeight())))
+    (if (queue().isEmpty) -chipLook.gap else queue().length * pitch - chipLook.gap + lastHeight())))
   divider.size.width := size.width()
   divider.size.height @= 1.0
   divider.backgroundColor := Theme.border()
-  divider.position.top := list.position.top() + list.size.height() + 8.0
+  divider.position.top := list.position.top() + list.size.height() + apart
   size.height := divider.position.top() + 1.0
   children ++= List(header, list, divider)
 
@@ -223,8 +231,8 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
       k += 1
     }
     all.headOption.foreach(c => header.exitFocus(Key.ArrowDown, c))
-    heldRoom @= madeHeld.foldLeft(0.0)((h, o) => h + o._3.size.height() + QueueChip.gap)
-    lastHeight @= made.lastOption.map(_._2.size.height() - QueueChip.height).getOrElse(0.0)
+    heldRoom @= madeHeld.foldLeft(0.0)((h, o) => h + o._3.size.height() + chipLook.gap)
+    lastHeight @= made.lastOption.map(_._2.size.height() - chipLook.height).getOrElse(0.0)
     place()
     if (lost) field.focus()
   }
@@ -257,7 +265,7 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
     var top = 0.0
     helds.foreach { h =>
       h._3.position.top @= top
-      top += h._3.size.height() + QueueChip.gap
+      top += h._3.size.height() + chipLook.gap
     }
     val to = target()
     var i = 0
@@ -277,7 +285,7 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
   // where the chip being dragged would go, by where its middle is
   private def target(): Int =
     if (dragged.isEmpty) dragFrom
-    else math.max(0, math.min(drafts.length - 1, math.floor((dragTop + QueueChip.height / 2.0) / pitch).toInt))
+    else math.max(0, math.min(drafts.length - 1, math.floor((dragTop + chipLook.height / 2.0) / pitch).toInt))
 
   // the drawn place of chip `c`, where it is one of the composer's
   private def drawnOf(c: QueueChip): Option[Component] = drafts.find(_._1.made.exists(_ eq c)).map(_._2)
@@ -355,7 +363,7 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
   // an action on the line: the focus, if it was on the line and the action took that away (the queue resumed, sent or
   // cleared), back to the field
   private def action(words: String, glyph: Option[MaterialIcon], run: () => Unit): Button =
-    Component.heldAside(new Button(words, () => acted(run), ButtonStyle.Text, glyph, 11.5))
+    Component.heldAside(new Button(words, () => acted(run), ButtonStyle.Text, glyph, actionPoints))
 
   private def acted(run: () => Unit): Unit = {
     val inside = Focus.focused().exists(f => (moreButton :: resumeButton :: rest()).exists(_ eq f))

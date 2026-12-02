@@ -2,10 +2,9 @@ package everyui.markdown
 
 import everyui.component.{Component, Container, MaterialIconView, TextView}
 import everyui.component.types.{Semantics, TextDirection}
-import everyui.font.MaterialIcon
 import everyui.i18n.Words
 import everyui.layout.VerticalLayout
-import everyui.theme.Theme
+import everyui.theme.{Icons, Theme}
 import reactify.*
 
 /** A list of a `MarkdownView`: each item's blocks stood in by the style's indent, after its marker: a bullet (a
@@ -93,12 +92,14 @@ class ListView(list: MdBlock.BulletList, ctx: MarkdownContext, width: => Double,
   /** The item's marker, placed in the indent: a number up against the words, a bullet or a box further out. */
   private def marker(it: MdItem, i: Int): Component = it.task match {
     case Some(done) =>
-      val box = new MaterialIconView(if (done) MaterialIcon.CheckBox else MaterialIcon.CheckBoxOutlineBlank,
+      // (the box (`Icons`) and its gap from the words (`Theme.density`) read as it is made, not where it is placed)
+      val boxGap = Theme.density().of(5.0)
+      val box = new MaterialIconView(if (done) Icons.checked() else Icons.unchecked(),
         style.points * 1.15)
       box.color := (if (done) Theme.accent() else Theme.muted())
       box.semantics @= Semantics("checkbox", label = Words(if (done) "markdown.done" else "markdown.notDone"))
       box.position.top @= style.points * 0.14
-      place(box, style.indent - box.size.width() - 5.0)
+      place(box, style.indent - box.size.width() - boxGap)
       box
     case None =>
       val words =
@@ -107,7 +108,8 @@ class ListView(list: MdBlock.BulletList, ctx: MarkdownContext, width: => Double,
       val mark = TextView(words, style.points, if (ctx.quiet) Theme.muted() else Theme.text())
       // "1." reads as the list does: ".1" in a list that reads right to left
       mark.direction := (if (rtl) TextDirection.RightToLeft else TextDirection.LeftToRight)
-      if (list.ordered) place(mark, style.indent - 6.0 - mark.size.width())
+      val numberGap = Theme.density().of(6.0)
+      if (list.ordered) place(mark, style.indent - numberGap - mark.size.width())
       else place(mark, style.indent * 0.3)
       mark
   }

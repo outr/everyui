@@ -2,6 +2,7 @@ package everyui.markdown
 
 import everyui.component.Container
 import everyui.layout.VerticalLayout
+import everyui.theme.Theme
 import reactify.*
 
 /** A block quote of a `MarkdownView`: its blocks, quieter, beside a bar in the quote colour, on the side its words
@@ -10,7 +11,8 @@ import reactify.*
   * it is at least as tall as they are, words shorter
   * than them centred beside them. A quote that grows takes its new blocks in place (`take`). */
 class QuoteView(blocks: List[MdBlock], ctx: MarkdownContext, width: => Double, depth: Int) extends Container {
-  private val gap = 14.0
+  // the room between its bar and its words (`Theme.density`), read as it is made
+  private val gap = Theme.density().of(14.0)
   // its blocks as they are drawn, and which way their first letter with a direction reads
   private var shown: List[MdBlock] = blocks
   private var lean: Option[Boolean] = MarkdownBlocks.lean(blocks)
@@ -33,8 +35,8 @@ class QuoteView(blocks: List[MdBlock], ctx: MarkdownContext, width: => Double, d
   body.children ++= blocks.map(b => MarkdownBlocks.make(b, inside, body.size.width(), depth))
   body.position.left := (if (rtl) room else gap)
   line.position.left := (if (rtl) size.width() - line.size.width() else 0.0)
-  bar.foreach(b => b.place(if (rtl) BlockActionBar.inset else size.width() - b.across - BlockActionBar.inset, 0.0))
-  size.height := (if (bar.isEmpty) body.size.height() else math.max(body.size.height(), BlockActionBar.size()))
+  bar.foreach(b => b.place(if (rtl) b.barLook.inset else size.width() - b.across - b.barLook.inset, 0.0))
+  size.height := (if (bar.isEmpty) body.size.height() else math.max(body.size.height(), bar.get.barLook.side))
   // words shorter than the actions (a quote of a line) beside them, as the code block's label is beside its Copy
   body.position.top := (size.height() - body.size.height()) / 2.0
   line.size.height := size.height()

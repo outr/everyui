@@ -14,7 +14,7 @@ import everyui.kit.Toast
 import everyui.layout.{FlowLayout, HorizontalLayout}
 import everyui.render.Platform
 import everyui.seam.{Action, ActionProvider, Actions, Part, Placement, Stack, StackItem}
-import everyui.theme.{FocusLook, Theme}
+import everyui.theme.{FocusLook, Icons, Theme}
 import everyui.{Color, ui}
 import reactify.*
 
@@ -224,12 +224,40 @@ class Composer(onSend: Draft => Unit,
 
   private val remote = !Platform.nativeInput() || Platform.remoteNavigation()
   private val pickable = !remote && Files.pickable
-  private val points = 15.0
-  private val gap = 6.0
-  private val lineHeight = 40.0
-  private val pad: Val[Double] = own(Val(if (compact()) 6.0 else 8.0))
-  /** How round the card's corners are: 18 when compact, else 20. ChatView rounds its status bar to match. */
-  val cornerRadius: Val[Double] = own(Val(if (compact()) 18.0 else 20.0))
+  // its sizes (`Theme.typeScale`, `Theme.density`, `Theme.shape`: a field's corners), how faint it is out of use
+  // (`Theme.dim`) and its glyphs (`Icons`), read as it is made
+  private val points = Theme.typeScale().size(Theme.typeScale().body, 15.0)
+  private val smallPoints = Theme.typeScale().size(Theme.typeScale().small, 13.0)
+  private val gap = Theme.density().of(6.0)
+  private val tight = Theme.density().of(4.0)
+  private val nudge = Theme.density().of(2.0)
+  private val lineHeight = Theme.density().of(40.0)
+  private val padCompact = Theme.density().of(6.0)
+  private val padWide = Theme.density().of(8.0)
+  private val fieldPad = Theme.density().of(10.0)
+  private val cornerCompact = Theme.shape().corner(Theme.shape().field, 18.0)
+  private val cornerWide = Theme.shape().corner(Theme.shape().field, 20.0)
+  private val outOfUse = Theme.dim().of(Theme.dim().disabled, 0.5)
+  private val fieldOutOfUse = Theme.dim().of(Theme.dim().disabled, 0.6)
+  private val addGlyph = Icons.add()
+  private val closeGlyph = Icons.close()
+  private val attachGlyph = Icons.attach()
+  private val sendGlyph = Icons.send()
+  // (the glyph of Remove on each of its queued messages, `Composer.draftActions`)
+  private[chat] val removeGlyph = Icons.close()
+  // the suggestion's chip: its glyph, where its words start, its room past them, its height and corner (a chip's)
+  private val sparkSize = Theme.density().of(16.0)
+  private val sparkAt = Theme.density().of(10.0)
+  private val chipWordsAt = Theme.density().of(32.0)
+  private val chipRoom = Theme.density().of(44.0)
+  private val chipTall = Theme.density().of(32.0)
+  private val chipCorner = Theme.shape().corner(Theme.shape().chip, 16.0)
+  // the least room from the window's edge of its list of completions
+  private val margin = Theme.density().of(8.0)
+  private val pad: Val[Double] = own(Val(if (compact()) padCompact else padWide))
+  /** How round the card's corners are: 18 when compact, else 20 (under the app's `Theme.shape`, a field's). ChatView
+    * rounds its status bar to match. */
+  val cornerRadius: Val[Double] = own(Val(if (compact()) cornerCompact else cornerWide))
 
   // the suggestion put away for this turn: by Escape, by taking it, or by sending what was written; typing only hides
   // it while the field has something in it (`suggesting`)
@@ -295,26 +323,26 @@ class Composer(onSend: Draft => Unit,
     color := Theme.accentText()
   }
   // the "+" at the start of the line, opening the menu of what can go with a message; on a phone, its entry in the tray
-  private lazy val plusButton: IconButton = aside(new IconButton(MaterialIcon.Add, words.add, () => openPlus(plusButton)))
-  private val moreButton = aside(new IconButton(MaterialIcon.Add, words.more, () => trayOpen @= !trayOpen()))
+  private lazy val plusButton: IconButton = aside(new IconButton(addGlyph, words.add, () => openPlus(plusButton)))
+  private val moreButton = aside(new IconButton(addGlyph, words.more, () => trayOpen @= !trayOpen()))
   private lazy val emojiButton: IconButton = aside(new IconButton(MaterialIcon.InsertEmoticon,
     everyui.emoji.EmojiWords.emoji, () => everyui.emoji.EmojiPicker.open(emojiButton, emoji => insert(emoji))))
   private lazy val trayPlus: Button = aside {
-    val b = new Button(words.add, () => openPlus(trayPlus), ButtonStyle.Text, Some(MaterialIcon.Add), 13.0)
+    val b = new Button(words.add, () => openPlus(trayPlus), ButtonStyle.Text, Some(addGlyph), smallPoints)
     b.label := words.add
     b
   }
   private val sendButton = aside(new SendButton(words.send, words.stop))
-  private val start = Row(4.0, middle = true)()
-  private val end = Row(4.0, middle = true)()
-  private val tray = aside(Row(6.0, middle = true)())
+  private val start = Row(tight, middle = true)()
+  private val end = Row(tight, middle = true)()
+  private val tray = aside(Row(gap, middle = true)())
   private val chipRow = aside(new Container)
   // what the row of chips holds: a chip for each file, then the app's
   private var fileChips: List[AttachmentChip] = Nil
   private var appChips: List[ComposerChipView] = Nil
   private val chip = aside(new Container)
   private val chipWords = new TextView {
-    font.size @= 13.0
+    font.size @= smallPoints
     color := Theme.accentText()
   }
   private val shield = aside(new Container)
@@ -396,11 +424,11 @@ class Composer(onSend: Draft => Unit,
   // the words it shows behind the field, as tall as they need the field to be
   ghost.content := (if (suggesting() && !asChip) suggestion().getOrElse("") else "")
   ghost.visible := suggesting() && !asChip
-  ghost.size.width := field.size.width() - 20.0
-  ghost.position.left := field.position.left() + 10.0
-  ghost.position.top := field.position.top() + 10.0
+  ghost.size.width := field.size.width() - fieldPad * 2.0
+  ghost.position.left := field.position.left() + fieldPad
+  ghost.position.top := field.position.top() + fieldPad
   field.size.height := {
-    val wanted = math.max(field.lines(), if (suggesting() && !asChip) ghost.size.height() + 20.0 else 0.0)
+    val wanted = math.max(field.lines(), if (suggesting() && !asChip) ghost.size.height() + fieldPad * 2.0 else 0.0)
     if (remote) lineHeight else math.max(lineHeight, math.min(maxHeight, wanted))
   }
 
@@ -409,32 +437,32 @@ class Composer(onSend: Draft => Unit,
   emojiButton.disabled := !enabled()
   moreButton.disabled := !enabled()
   trayPlus.enabled := enabled()
-  moreButton.icon.icon := (if (trayOpen()) MaterialIcon.Close else MaterialIcon.Add)
+  moreButton.icon.icon := (if (trayOpen()) closeGlyph else addGlyph)
   sendButton.usable := enabled() && (busy() || sendable())
   sendButton.stopping := busy()
   sendButton.pressed.attach(_ => if (busy()) stop() else send())
-  start.opacity := (if (enabled()) 1.0 else 0.5)
-  end.opacity := (if (enabled()) 1.0 else 0.5)
-  tray.opacity := (if (enabled()) 1.0 else 0.5)
-  field.opacity := (if (enabled()) 1.0 else 0.6)
+  start.opacity := (if (enabled()) 1.0 else outOfUse)
+  end.opacity := (if (enabled()) 1.0 else outOfUse)
+  tray.opacity := (if (enabled()) 1.0 else outOfUse)
+  field.opacity := (if (enabled()) 1.0 else fieldOutOfUse)
 
   // --- the suggestion as a chip ----------------------------------------------------------------------------------
-  private val spark = new MaterialIconView(MaterialIcon.AutoAwesome, 16.0)
+  private val spark = new MaterialIconView(MaterialIcon.AutoAwesome, sparkSize)
   spark.color := Theme.accent()
-  spark.position.left @= 10.0
+  spark.position.left @= sparkAt
   spark.position.middle := chip.size.middle()
   chipWords.content := suggestion().getOrElse("")
-  chipWords.position.left @= 32.0
+  chipWords.position.left @= chipWordsAt
   chipWords.position.middle := chip.size.middle()
-  chipWords.maxWidth := math.max(40.0, size.width() - 48.0)
+  chipWords.maxWidth := math.max(40.0, size.width() - (chipWordsAt + sparkSize))
   // one line in its pill, cut short with an ellipsis where it does not fit: the whole of it is its tooltip and its name
   chipWords.whiteSpace @= WhiteSpace.NoWrap
   chipWords.textOverflow @= everyui.component.types.TextOverflow.Ellipsis
   chip.tooltip := suggestion().getOrElse("")
   chip.focusable @= true
-  chip.size.width := chipWords.size.width() + 44.0
-  chip.size.height @= 32.0
-  chip.radius @= 16.0
+  chip.size.width := chipWords.size.width() + chipRoom
+  chip.size.height @= chipTall
+  chip.radius @= chipCorner
   chip.borderWidth := (if (chip.focusShown()) FocusLook.widthOf(2.0) else 1.0)
   chip.borderColor := (if (chip.focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.border())
   chip.backgroundColor := (if (chip.focusShown())
@@ -450,7 +478,7 @@ class Composer(onSend: Draft => Unit,
   private val chipShown: Val[Boolean] = own(Val(asChip && suggesting()))
 
   // --- the card: the queue, tray, chips, then the line ---------------------------------------------------------------
-  chipRow.layout @= Some(FlowLayout(6.0, 6.0))
+  chipRow.layout @= Some(FlowLayout(gap, gap))
   chipRow.size.width := card.size.width() - pad() * 2.0
   card.size.width := size.width()
   card.radius := cornerRadius()
@@ -477,9 +505,9 @@ class Composer(onSend: Draft => Unit,
   start.position.top := lineTop() + line() - (lineHeight + start.size.height()) / 2.0
   end.position.left := card.size.width() - pad() - end.size.width()
   end.position.top := lineTop() + line() - (lineHeight + end.size.height()) / 2.0
-  field.position.left := pad() + (if (start.children().isEmpty) 4.0 else start.size.width() + 2.0)
+  field.position.left := pad() + (if (start.children().isEmpty) tight else start.size.width() + nudge)
   field.position.top := lineTop()
-  field.size.width := end.position.left() - field.position.left() - 2.0
+  field.size.width := end.position.left() - field.position.left() - nudge
   card.size.height := lineTop() + line() + pad()
   card.position.top := (if (chipShown()) chip.size.height() + gap else 0.0)
   size.height := card.position.top() + card.size.height()
@@ -499,10 +527,11 @@ class Composer(onSend: Draft => Unit,
   tint.size.height := veil.size.height()
   tint.radius := veil.radius()
   tint.backgroundColor := Theme.accent().withAlpha(0.14)
-  private val veilIcon = new MaterialIconView(MaterialIcon.FileUpload, 20.0)
+  private val veilIcon = new MaterialIconView(MaterialIcon.FileUpload, Theme.density().of(20.0))
   veilIcon.color := Theme.accent()
-  private val veilWords = TextView.bound(words.drop, 14.0, Theme.accentText())
-  private val veilLine = Row(8.0, middle = true)(veilIcon, veilWords)
+  private val veilWords = TextView.bound(words.drop, Theme.typeScale().size(Theme.typeScale().body, 14.0),
+    Theme.accentText())
+  private val veilLine = Row(Theme.density().of(8.0), middle = true)(veilIcon, veilWords)
   veilLine.position.center := veil.size.center()
   veilLine.position.middle := veil.size.middle()
   veil.children ++= List(tint, veilLine)
@@ -751,7 +780,7 @@ class Composer(onSend: Draft => Unit,
     * a picker), Mention someone where the app completes mentions (an "@" trigger), Emoji where it is offered there
     * (`emojiInMenu`). */
   def ownAdds: List[Action] =
-    (if (pickable && attachable()) List(Action.now("upload", words.upload, MaterialIcon.AttachFile)(() => pick()))
+    (if (pickable && attachable()) List(Action.now("upload", words.upload, attachGlyph)(() => pick()))
       else Nil) ++
       (if (mentions) List(Action.now("mention", words.mention, MaterialIcon.AlternateEmail)(() => mention())) else Nil) ++
       (if (emojiPicker() && emojiInMenu()) List(Action.now("emoji", everyui.emoji.EmojiWords.emoji,
@@ -1017,8 +1046,8 @@ class Composer(onSend: Draft => Unit,
     lit @= 0
     if (completions().nonEmpty) {
       val p = new CompletionPopup(completions(), lit, math.min(360.0, card.size.width() - pad() * 2.0))
-      p.position.left := math.max(8.0, card.absoluteLeft + pad())
-      p.position.top := math.max(8.0, card.absoluteTop - p.size.height() - gap)
+      p.position.left := math.max(margin, card.absoluteLeft + pad())
+      p.position.top := math.max(margin, card.absoluteTop - p.size.height() - gap)
       p.chosen.attach(i => choose(i))
       popup = Some(p)
       card.window.root.children += p
@@ -1069,7 +1098,7 @@ class Composer(onSend: Draft => Unit,
   /** EveryUI's own actions on a paused queue's line (`pausedActions`' "queue"): Send next ("queue.sendNext": the next
     * message only, while the composer can send it, the queue still paused) and Clear queue ("queue.clear"). */
   def ownPaused: List[Action] = List(
-    Action.now("queue.sendNext", ChatWords.sendNext, MaterialIcon.Send)(() => sendNext()),
+    Action.now("queue.sendNext", ChatWords.sendNext, sendGlyph)(() => sendNext()),
     Action.now("queue.clear", ChatWords.clearQueue, MaterialIcon.ClearAll)(() => clearQueue()))
 
   override def kind: String = "Composer"
@@ -1145,7 +1174,7 @@ object Composer {
     ActionProvider("app", (q: QueuedCtx) => q.composer.queuedActions()(q.draft).map(_.toAction(() => q.take()))),
     ActionProvider("queue", (q: QueuedCtx) => if (q.held.nonEmpty) Nil else List(
       Action.now("queue.edit", ChatWords.edit, MaterialIcon.Edit)(() => q.composer.edit(q.draft)),
-      Action.now("queue.remove", ChatWords.remove, MaterialIcon.Close)(() => q.take())))))
+      Action.now("queue.remove", ChatWords.remove, q.composer.removeGlyph)(() => q.take())))))
 
   /** What is drawn for each message in every composer's queue (a composer's own, `queueChip`, follows it): EveryUI's own
     * `QueueChip` (`QueuedCtx.chip`), its handle, keys and actions with it; replaced, the app's drawing is a message's
@@ -1178,7 +1207,7 @@ object Composer {
 
   private def slot(): Container = {
     val row = new Container
-    row.layout @= Some(HorizontalLayout(4.0, middle = true))
+    row.layout @= Some(HorizontalLayout(Theme.density().of(4.0), middle = true))
     row
   }
 }

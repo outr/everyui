@@ -10,14 +10,16 @@ import reactify.*
   * scrolled away (unless `Transcript.evictAfter` lets it go a while after); `release` hands it back before this is
   * taken apart. An arrow up or down that nothing in it answers goes back to the transcript (`list`). */
 class CustomView(val component: Component, width: => Double, list: Component) extends Container {
+  // the room of the transcript it is in (`Transcript.defaults.look`), read as it is made
+  private val rowsLook: TranscriptLook = Transcript.defaults.look()
   component.parent().foreach {
     case p: Container => p.children -= component
     case _ => ()
   }
-  component.position.left := ListRow.along(Transcript.indent(width), component.size.width(), width)
-  component.position.top @= Transcript.groupGap
+  component.position.left := ListRow.along(rowsLook.indent(width), component.size.width(), width)
+  component.position.top @= rowsLook.groupGap
   size.width := width
-  size.height := component.size.height() + Transcript.groupGap * 2.0
+  size.height := component.size.height() + rowsLook.groupGap * 2.0
   exitFocus(Key.ArrowUp, list)
   exitFocus(Key.ArrowDown, list)
   children += component

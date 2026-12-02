@@ -7,6 +7,7 @@ import everyui.kit.{BusyRing, Spinner}
 import everyui.list.ListRow
 import everyui.markdown.MarkdownLine
 import everyui.render.Platform
+import everyui.seam.Policy
 import everyui.text.TextRun
 import everyui.theme.Theme
 import everyui.tooltip.Tooltip
@@ -43,40 +44,44 @@ import reactify.*
 class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Option[Component],
                    render: (Val[String], Val[Double]) => Component = MessageMarkdown.render,
                    lines: => Int = 3, cursorOn: => Boolean = false, oneLine: => Boolean = false) extends Container {
-  private val widest: Val[Double] = own(Val(Transcript.widest(width)))
+  // the sizes it is drawn at, and the room of the transcript it is in (`ActivityView.defaults.look`), read as made
+  private val activityLook: ActivityViewLook = ActivityView.defaults.look()
+  private def rowsLook: TranscriptLook = activityLook.rows
+  private val widest: Val[Double] = own(Val(rowsLook.widest(width)))
   private val running: Val[Boolean] = own(Val(a.status() == ActivityStatus.Running))
 
-  private val spinner: Spinner = new Spinner(14.0, () => Theme.accent())
+  private val spinner: Spinner = new Spinner(activityLook.spinner, () => Theme.accent())
   spinner.visible := a.status() == ActivityStatus.Running
-  private val glyph: MaterialIconView = new MaterialIconView(MaterialIcon.CheckCircle, 16.0)
+  private val glyph: MaterialIconView = new MaterialIconView(MaterialIcon.CheckCircle, activityLook.mark)
   glyph.icon := ActivityView.mark(a.status())
   glyph.color := ActivityView.tint(a.status())
   glyph.visible := a.status() != ActivityStatus.Running
   private val status: Container = new Container {
-    size.width @= 16.0
-    size.height @= 16.0
+    size.width @= activityLook.mark
+    size.height @= activityLook.mark
     children ++= List(spinner, glyph)
   }
   // (out of the line while a lead stands in its place, kept to be put back, and taken apart with the view)
   Component.heldAside(status)
-  spinner.position.left @= 1.0
-  spinner.position.top @= 1.0
+  spinner.position.left @= (activityLook.mark - activityLook.spinner) / 2.0
+  spinner.position.top @= (activityLook.mark - activityLook.spinner) / 2.0
 
   // what leads the line in place of the status mark, where the entry has a lead
   private val leading: Var[Option[Component]] = own(Var(None))
-  private val markWidth: Val[Double] = own(Val(if (leading().isEmpty) 16.0 else ActivityView.room))
+  private val markWidth: Val[Double] = own(Val(if (leading().isEmpty) activityLook.mark else activityLook.room))
 
   // the summary's words, inline Markdown (`MarkdownLine`), and their room on the line; measured whole, on one line and
   // out of sight: words that fit are as wide as they are, and the card with them; words that do not are as wide as the
   // room, wrapped within it (the card as wide as it may be, rather than following its words as they wrap, narrower
   // each time), or, `oneLine`, cut to it with an ellipsis and shown whole in a tip
-  private val summaryRuns: Val[List[TextRun]] = own(Val(MarkdownLine.runs(a.summary(), 13.0)))
+  private val summaryRuns: Val[List[TextRun]] = own(Val(MarkdownLine.runs(a.summary(), activityLook.summaryPoints)))
   private val summaryRoom: Val[Double] =
-    own(Val(math.max(20.0, widest() - Transcript.padX * 2.0 - markWidth() - 16.0 - (if (a.opens) 18.0 else 0.0))))
+    own(Val(math.max(20.0, widest() - rowsLook.padX * 2.0 - markWidth() - activityLook.gap * 2.0 -
+      (if (a.opens) activityLook.chevron else 0.0))))
   private val wholeSummary: RichText = new RichText {
     whiteSpace @= WhiteSpace.NoWrap
     direction @= TextDirection.Auto
-    font.size @= 13.0
+    font.size @= activityLook.summaryPoints
     runs := summaryRuns()
   }
   private val measuring: Container = new Container {
@@ -87,7 +92,7 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
   }
   private val summary: RichText = new RichText {
     direction @= TextDirection.Auto
-    font.size @= 13.0
+    font.size @= activityLook.summaryPoints
     wrapAnywhere @= true
     whiteSpace := (if (oneLine || ActivityView.spared(wholeSummary.size.width()) <= summaryRoom() + 0.5)
       WhiteSpace.NoWrap else WhiteSpace.Normal)
@@ -102,11 +107,11 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
   // line where both fit in the room, else on a line of its own under it, wrapped within the room where even it alone
   // does not fit; an empty one takes no room, the summary alone where it was
   private val hasAside: Val[Boolean] = own(Val(a.aside().nonEmpty))
-  private val asideRuns: Val[List[TextRun]] = own(Val(MarkdownLine.runs(a.aside(), ActivityView.asideSize)))
+  private val asideRuns: Val[List[TextRun]] = own(Val(MarkdownLine.runs(a.aside(), activityLook.asidePoints)))
   private val wholeAside: RichText = new RichText {
     whiteSpace @= WhiteSpace.NoWrap
     direction @= TextDirection.Auto
-    font.size @= ActivityView.asideSize
+    font.size @= activityLook.asidePoints
     runs := asideRuns()
   }
   measuring.children += wholeAside
@@ -114,10 +119,10 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
   // rather than laid out afresh for each read and dropped again; a call whose aside holds still keeps no layout for it
   asideRuns.attach(_ => if (!measuring.laidOutHidden()) measuring.laidOutHidden @= true)
   private val together: Val[Boolean] = own(Val(hasAside() && ActivityView.spared(wholeSummary.size.width()) +
-    ActivityView.asideGap + ActivityView.spared(wholeAside.size.width()) <= summaryRoom() + 0.5))
+    activityLook.asideGap + ActivityView.spared(wholeAside.size.width()) <= summaryRoom() + 0.5))
   private val aside: RichText = new RichText {
     direction @= TextDirection.Auto
-    font.size @= ActivityView.asideSize
+    font.size @= activityLook.asidePoints
     color := ActivityView.quiet()
     visible := hasAside()
     wrapAnywhere @= true
@@ -129,19 +134,19 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
   // at the start edge
   private val heading: Container = new Container {
     size.width := (if (!hasAside()) summary.size.width()
-      else if (together()) summary.size.width() + ActivityView.asideGap + aside.size.width()
+      else if (together()) summary.size.width() + activityLook.asideGap + aside.size.width()
       else math.max(summary.size.width(), aside.size.width()))
     size.height := (if (!hasAside()) summary.size.height()
       else if (together()) math.max(summary.size.height(), aside.size.height())
-      else summary.size.height() + ActivityView.asideUnder + aside.size.height())
+      else summary.size.height() + activityLook.asideUnder + aside.size.height())
     children ++= List(summary, aside)
   }
   summary.position.left := ListRow.along(0.0, summary.size.width(), heading.size.width())
   summary.position.top := (if (together()) math.max(0.0, aside.size.height() - summary.size.height()) else 0.0)
-  aside.position.left := ListRow.along(if (together()) summary.size.width() + ActivityView.asideGap else 0.0,
+  aside.position.left := ListRow.along(if (together()) summary.size.width() + activityLook.asideGap else 0.0,
     aside.size.width(), heading.size.width())
   aside.position.top := (if (together()) math.max(0.0, summary.size.height() - aside.size.height())
-    else summary.size.height() + ActivityView.asideUnder)
+    else summary.size.height() + activityLook.asideUnder)
 
   // the aside's hint as a tip: the pointer resting on the aside, or the keys bringing the transcript's cursor to the
   // call (`cursorOn`) where the focus shows tips (`Tooltip.onFocus`); a summary cut short shows its words whole in one
@@ -175,12 +180,12 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
   }
   onDispose(() => unhint())
 
-  private val chevron: MaterialIconView = new MaterialIconView(MaterialIcon.ExpandMore, 18.0)
-  chevron.icon := (if (a.expanded()) MaterialIcon.ExpandLess else MaterialIcon.ExpandMore)
+  private val chevron: MaterialIconView = new MaterialIconView(activityLook.expand, activityLook.chevron)
+  chevron.icon := (if (a.expanded()) activityLook.collapse else activityLook.expand)
   chevron.color := Theme.muted()
   chevron.visible := a.opens
-  chevron.size.width := (if (a.opens) 18.0 else 0.0)
-  private val line: Container = Row(8.0, middle = true)(status, heading, chevron)
+  chevron.size.width := (if (a.opens) activityLook.chevron else 0.0)
+  private val line: Container = Row(activityLook.gap, middle = true)(status, heading, chevron)
 
   private def lead(l: ActivityLead): Unit = {
     val was = leading()
@@ -196,11 +201,11 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
 
   // somebody's face in the ring's room, the ring turning while it runs and the status on its corner once it has
   private def person(who: Participant): Component = {
-    val face = new Avatar(who, ActivityView.face)
+    val face = new Avatar(who, activityLook.face)
     face.busy := running()
     // (the status's dot gives the corner to the activity's own mark once it has one, and is said all the same)
     face.statusDot := running()
-    val inset = BusyRing.outset(ActivityView.face)
+    val inset = BusyRing.outset(activityLook.face)
     face.position.left @= inset
     face.position.top @= inset
     val corner = badge()
@@ -210,29 +215,29 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
 
   // an icon, with a spinner on its corner while it runs and the status once it has
   private def symbol(icon: MaterialIcon): Component = {
-    val view = new MaterialIconView(icon, ActivityView.icon)
+    val view = new MaterialIconView(icon, activityLook.icon)
     view.color := Theme.muted()
-    view.position.left @= (ActivityView.room - ActivityView.icon) / 2.0
-    view.position.top @= (ActivityView.room - ActivityView.icon) / 2.0
-    val turning = new Spinner(ActivityView.badge - 4.0, () => Theme.accent())
+    view.position.left @= (activityLook.room - activityLook.icon) / 2.0
+    view.position.top @= (activityLook.room - activityLook.icon) / 2.0
+    val turning = new Spinner(activityLook.badge - activityLook.badgeInset * 2.0, () => Theme.accent())
     turning.visible := running()
-    turning.position.left @= 2.0
-    turning.position.top @= 2.0
+    turning.position.left @= activityLook.badgeInset
+    turning.position.top @= activityLook.badgeInset
     slot(view, badge(turning))
   }
 
   // the status on a lead's corner (the end edge, at the bottom), cut out of what is under it by the box's colour
   private def badge(also: Component*): Container = {
-    val mark = new MaterialIconView(MaterialIcon.CheckCircle, ActivityView.badge - 2.0)
+    val mark = new MaterialIconView(MaterialIcon.CheckCircle, activityLook.badge - activityLook.badgeInset)
     mark.icon := ActivityView.mark(a.status())
     mark.color := ActivityView.tint(a.status())
     mark.visible := !running()
-    mark.position.left @= 1.0
-    mark.position.top @= 1.0
+    mark.position.left @= activityLook.badgeInset / 2.0
+    mark.position.top @= activityLook.badgeInset / 2.0
     new Container {
-      size.width @= ActivityView.badge
-      size.height @= ActivityView.badge
-      radius @= ActivityView.badge / 2.0
+      size.width @= activityLook.badge
+      size.height @= activityLook.badge
+      radius @= activityLook.badge / 2.0
       backgroundColor := ActivityView.fill()
       semantics := Semantics.image(ActivityView.said(a.status()))
       children ++= (mark +: also)
@@ -240,11 +245,12 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
   }
 
   private def slot(main: Component, corner: Container): Container = {
-    corner.position.left := ListRow.along(ActivityView.room - ActivityView.badge, ActivityView.badge, ActivityView.room)
-    corner.position.top @= ActivityView.room - ActivityView.badge
+    corner.position.left := ListRow.along(activityLook.room - activityLook.badge, activityLook.badge,
+      activityLook.room)
+    corner.position.top @= activityLook.room - activityLook.badge
     new Container {
-      size.width @= ActivityView.room
-      size.height @= ActivityView.room
+      size.width @= activityLook.room
+      size.height @= activityLook.room
       children ++= List(main, corner)
     }
   }
@@ -252,7 +258,8 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
   // the body under the summary, made the first time there is one: its words, and one line drawn the same way, out of
   // sight, which says how tall a line is
   private val hasBody: Val[Boolean] = own(Val(a.body().nonEmpty))
-  private val bodyWidest: Val[Double] = own(Val(math.max(1.0, widest() - Transcript.padX * 2.0 - markWidth() - 8.0)))
+  private val bodyWidest: Val[Double] =
+    own(Val(math.max(1.0, widest() - rowsLook.padX * 2.0 - markWidth() - activityLook.gap)))
   private val bodyWidth: Var[Double] = own(Var(0.0))
   private val bodyHeight: Var[Double] = own(Var(0.0))
   private val lineHeight: Var[Double] = own(Var(0.0))
@@ -291,26 +298,28 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
   clip.clipTo(clip.size.width(), clip.size.height())
   // the line and the body under its summary
   private val inner: Val[Double] = own(Val(if (!hasBody()) line.size.height()
-    else math.max(line.size.height(), heading.position.top() + heading.size.height() + 2.0 + clip.size.height())))
+    else math.max(line.size.height(), heading.position.top() + heading.size.height() + activityLook.bodyGap +
+      clip.size.height())))
 
   private val box: Container = new Container {
     size.width := (if (open()) widest() else math.min(widest(), math.max(line.size.width(),
-      if (hasBody()) markWidth() + 8.0 + clip.size.width() else 0.0) + Transcript.padX * 2.0))
-    size.height := inner() + 12.0 + (if (open()) holder.size.height() + 8.0 else 0.0)
-    radius @= 10.0
+      if (hasBody()) markWidth() + activityLook.gap + clip.size.width() else 0.0) + rowsLook.padX * 2.0))
+    size.height := inner() + activityLook.padY * 2.0 + (if (open()) holder.size.height() + activityLook.gap else 0.0)
+    radius @= activityLook.corner
     borderWidth @= 1.0
     borderColor := Theme.border()
     backgroundColor := ActivityView.fill()
     cursor := (if (a.opens) "pointer" else "")
     children := (if (hasBody()) Vector(line, clip, holder) else Vector(line, holder))
   }
-  line.position.left := ListRow.along(Transcript.padX, line.size.width(), box.size.width())
-  line.position.top @= 6.0
-  clip.position.left := ListRow.along(Transcript.padX + markWidth() + 8.0, clip.size.width(), box.size.width())
-  clip.position.top := 6.0 + heading.position.top() + heading.size.height() + 2.0
-  holder.size.width := box.size.width() - Transcript.padX * 2.0
-  holder.position.left @= Transcript.padX
-  holder.position.top := inner() + 12.0
+  line.position.left := ListRow.along(rowsLook.padX, line.size.width(), box.size.width())
+  line.position.top @= activityLook.padY
+  clip.position.left := ListRow.along(rowsLook.padX + markWidth() + activityLook.gap, clip.size.width(),
+    box.size.width())
+  clip.position.top := activityLook.padY + heading.position.top() + heading.size.height() + activityLook.bodyGap
+  holder.size.width := box.size.width() - rowsLook.padX * 2.0
+  holder.position.left @= rowsLook.padX
+  holder.position.top := inner() + activityLook.padY * 2.0
   holder.visible := open()
   // what an opened call shows is there to be read and copied, as its body is: where words are selected, a click in it
   // (a word's double click, a selection let go) leaves it open, and a drag from it onto the summary is no click
@@ -354,10 +363,10 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
   onDispose(() => if (leading().nonEmpty) status.dispose())
   onDispose(() => clip.dispose())
 
-  box.position.left := ListRow.along(Transcript.indent(width), box.size.width(), width)
-  box.position.top @= Transcript.lineGap + 2.0
+  box.position.left := ListRow.along(rowsLook.indent(width), box.size.width(), width)
+  box.position.top @= rowsLook.lineGap + activityLook.rowGap
   size.width := width
-  size.height := box.size.height() + Transcript.lineGap * 2.0 + 2.0
+  size.height := box.size.height() + rowsLook.lineGap * 2.0 + activityLook.rowGap
   children ++= List(box, measuring)
 
   /** The details put back where the transcript keeps them, so taking this apart does not take them with it. */
@@ -399,6 +408,12 @@ object ActivityView {
   val asideGap: Double = 6.0
   val asideUnder: Double = 1.0
 
+  object defaults {
+    /** The sizes every tool call is drawn at (`ActivityViewLook`): EveryUI's own under the app's tokens, followed as
+      * they change, until the app gives its own. */
+    val look: Policy[ActivityViewLook] = new Policy(ActivityViewLook.fromTokens)
+  }
+
   /** How wide words measured `whole` on one line are drawn: with a pixel to spare, as a message's are
     * (`MessageMarkdown`), since words with right-to-left letters are broken into lines at the width they are given on
     * the desktop (`RichFlow`), and a width read a hair narrow put their last word on a line of its own. */
@@ -409,7 +424,7 @@ object ActivityView {
   def textDetails(input: String, output: String): Component = {
     def heading(words: String): TextView = new TextView {
       content @= words
-      font.size @= 11.0
+      font.size @= Theme.typeScale().size(Theme.typeScale().caption, 11.0)
       font.weight @= FontWeight.SemiBold
       color := quiet()
       // a copy across input and output says which is which
@@ -417,7 +432,7 @@ object ActivityView {
     }
     def body(words: String): TextView = new TextView {
       content @= words
-      font.size @= 12.5
+      font.size @= Theme.typeScale().size(Theme.typeScale().small, 12.5)
       whiteSpace @= WhiteSpace.PreWrap
       direction @= TextDirection.Auto
       wrapAnywhere @= true
@@ -426,7 +441,8 @@ object ActivityView {
     }
     val in = body(input)
     val out = body(output)
-    val column = everyui.component.Column(4.0)(heading(ChatWords.input), in, heading(ChatWords.output), out)
+    val column = everyui.component.Column(Theme.density().of(4.0))(heading(ChatWords.input), in,
+      heading(ChatWords.output), out)
     val box = new Container {
       size.width := parent().map(_.size.width()).getOrElse(320.0)
       size.height := column.size.height()

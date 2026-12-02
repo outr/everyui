@@ -21,6 +21,8 @@ class TableView(table: MdBlock.TableBlock, ctx: MarkdownContext, width: => Doubl
   private val look = ctx.tableLook()
   private val pad = look.across
   private val points = ctx.style.points * 0.94
+  // how wide a shade is at an edge the table goes on past (`Theme.density`), read as it is made
+  private val shadeWide: Double = Theme.density().of(TableView.shadeWidth)
   private val columns = table.align.size
   private val contents: Vector[Vector[List[TextRun]]] = (table.header :: table.rows).toVector.zipWithIndex.map { r =>
     r._1.toVector.map(content => MarkdownRuns.parts(content, points, if (r._2 == 0) look.headerWeight else 400,
@@ -147,9 +149,9 @@ class TableView(table: MdBlock.TableBlock, ctx: MarkdownContext, width: => Doubl
       Some(Gradient(90.0, if (leftSide) List(GradientStop(tint, 0.0), GradientStop(gone, 1.0))
       else List(GradientStop(gone, 0.0), GradientStop(tint, 1.0))))
     }
-    size.width @= TableView.shadeWidth
+    size.width @= shadeWide
     size.height := down()
-    position.left := gridLeft() + (if (leftSide) 0.0 else scroll.size.width() - TableView.shadeWidth)
+    position.left := gridLeft() + (if (leftSide) 0.0 else scroll.size.width() - shadeWide)
     // the start shows more once scrolled from it, the end while it has not reached it
     visible := {
       val atStart = leftSide != fromRight()

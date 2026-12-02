@@ -18,8 +18,8 @@ private[markdown] class BlockFrame(actions: List[BlockAction], val block: Var[Md
 
   size.width := width
   view.position.left := (if (rtl) room else 0.0)
-  bar.place(if (rtl) BlockActionBar.inset else size.width() - bar.across - BlockActionBar.inset, 0.0)
-  size.height := math.max(view.size.height(), BlockActionBar.size())
+  bar.place(if (rtl) bar.barLook.inset else size.width() - bar.across - bar.barLook.inset, 0.0)
+  size.height := math.max(view.size.height(), bar.barLook.side)
   // a block shorter than the actions (a line) beside them
   view.position.top := (size.height() - view.size.height()) / 2.0
   // the actions before the block, for the keys as for the eye: Tab reaches them first

@@ -2,7 +2,6 @@ package everyui.markdown
 
 import everyui.emoji.CustomEmoji
 import everyui.text.TextRun
-import everyui.theme.Theme
 
 /** A paragraph's pieces as the runs a `RichText` draws: emphasis slanted, strong bold, strikethrough struck, code in
   * the monospaced face on its wash, links in the link colour and underlined, and a mention of one of `mentions`
@@ -122,7 +121,7 @@ private[markdown] class MarkdownRuns(points: Double, breaks: Boolean, mentions: 
     case MdInline.Emphasis(inside) => add(inside, style.copy(italic = true))
     case MdInline.Strong(inside) => add(inside, style.copy(weight = 700))
     case MdInline.Strike(inside) => add(inside, style.copy(strike = true))
-    case MdInline.CodeSpan(code) => line = style.copy(text = code, family = Theme.monoFamily(), size = points * 0.88,
+    case MdInline.CodeSpan(code) => line = style.copy(text = code, family = look.mono, size = points * 0.88,
       background = look.code) :: line
     case MdInline.Hyperlink(href, title, inside) =>
       add(inside, style.copy(href = href, title = title, color = look.link, underline = true))

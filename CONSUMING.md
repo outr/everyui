@@ -1067,6 +1067,29 @@ if (Platform.remoteNavigation()) Theme.typeScale @= TypeScale.tv
 Icons.close @= MaterialIcon.named("cancel").get
 ```
 
+Every built-in kind reads them: its corners by role (`Shape`: a card's, a button's, a dialog's, a chip's, a menu's, a
+field's, an overlay's; a corner of no role, a highlight or a handle, follows `scale` alone), its paddings, gaps and row
+heights (`Density`), its words by role (`TypeScale`: `caption` 11 points and less, `small` 12 and 13, `body` 14 to 16,
+`title` 17 up), its shadows (`Elevation`), its code face (`monoFamily`), how faint what is out of use is (`Theme.dim`,
+`Dim`: `disabled`, `faint`), how see-through everybody else's bubbles and the code wash are (`Theme.bubbleOpacity`,
+`Theme.codeOpacity`, the same value as `MarkdownView.codeOpacity`) and its glyphs (`Icons`). A component reads them as
+it is made, so set them before building anything; what is already on screen keeps the look it was made with.
+
+A kind with a bundle of sizes has them as one value, its look, worked out from the tokens and followed as they
+change, until the app gives its own: `SectionCard.defaults.look` (`SectionCardLook`), `Menu.defaults.look`
+(`MenuLook`, from `Menu.textSize`), `DialogPanel.defaults.look` (from `DialogPanel.textSize`), `VirtualList`'s
+(`ListLook`), `RichRow`'s, `VirtualTable`'s (`GridLook`), `DataTable`'s, `TabBar`'s, `SearchField`'s, and the chat's
+`Transcript`, `MessageView`, `ActivityView`, `WorkingView`, `QueueChip` and `QuickReplies`, and Markdown's block
+actions (`BlockActionBar`). A button's style where it is not given is
+`Button.defaults.style` (Tonal):
+
+```scala
+Theme.shape @= Shape(card = Some(10.0), button = Some(10.0), dialog = Some(10.0), chip = Some(10.0), menu = Some(10.0))
+Theme.dim @= Dim(disabled = Some(0.45))
+Menu.defaults.look @= Menu.defaults.look().copy(inset = 8.0)   // every menu's rows set in 8 from its edge
+Button.defaults.style @= ButtonStyle.Outlined
+```
+
 The components move onto these seams a few at a time; where one has its seam, its section here names it. A seam the
 app sets nothing on costs nothing.
 

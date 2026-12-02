@@ -4,6 +4,7 @@ import everyui.component.IconButton
 import everyui.component.types.Semantics
 import everyui.font.MaterialIcon
 import everyui.render.Platform
+import everyui.theme.Icons
 import reactify.*
 
 /** One of a block's actions as a button (`BlockActionBar`): its glyph, its label as its tooltip and its name to a
@@ -16,14 +17,17 @@ class BlockActionButton(val action: BlockAction) extends IconButton(action.icon,
   // the press acknowledged, if any, by its turn: a later press puts the earlier one's away
   private var turn: Int = 0
   private val acknowledged: Var[Boolean] = own(Var(false))
-  private val side = BlockActionBar.size()
+  // its sizes (`BlockActionBar.defaults.look`) and the tick it acknowledges with (`Icons.done`), read as it is made
+  private val side = BlockActionBar.defaults.look().side
+  private val glyphAt = (side - BlockActionBar.defaults.look().glyph) / 2.0
+  private val tick: MaterialIcon = Icons.done()
 
   size.width @= side
   size.height @= side
   radius @= side / 2.0
-  icon.position.left @= (side - 22.0) / 2.0
-  icon.position.top @= (side - 22.0) / 2.0
-  icon.icon := (if (acknowledged()) MaterialIcon.Check else action.icon)
+  icon.position.left @= glyphAt
+  icon.position.top @= glyphAt
+  icon.icon := (if (acknowledged()) tick else action.icon)
   tooltip := (if (acknowledged()) action.done else action.label)
   semantics := Semantics.button(if (acknowledged()) action.done else if (action.spoken.nonEmpty) action.spoken
     else action.label)

@@ -6,7 +6,7 @@ import everyui.component.types.{Semantics, TextDirection, TextOverflow}
 import everyui.font.MaterialIcon
 import everyui.kit.Mirror
 import everyui.render.Platform
-import everyui.theme.{FocusLook, Theme}
+import everyui.theme.{FocusLook, Icons, Theme}
 import everyui.tooltip.Tooltip
 import reactify.*
 
@@ -20,29 +20,35 @@ import reactify.*
 class TurnHeaderView(press: () => Unit) extends Container {
   /** What it shows: None hides it. */
   val header: Var[Option[TurnHeader]] = own(Var(None))
+  // its sizes (`Theme.density`), read as it is made
+  private val tall: Double = Theme.density().of(TurnHeader.height)
+  private val padX: Double = Theme.density().of(TurnHeader.padX)
+  private val glyph: Double = Theme.density().of(TurnHeader.glyph)
+  private val gap: Double = Theme.density().of(TurnHeader.gap)
+  private val clipGap: Double = Theme.density().of(2.0)
 
-  private val arrow: MaterialIconView = new MaterialIconView(MaterialIcon.ArrowUpward, TurnHeader.glyph)
+  private val arrow: MaterialIconView = new MaterialIconView(MaterialIcon.ArrowUpward, glyph)
   /** The turn's words, on one line and cut short to fit. */
   val words: TextView = new TextView {
     content := header().map(_.line).getOrElse("")
     // the way its own words run, whichever way the app reads
     direction @= TextDirection.Auto
-    font.size @= 13.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().small, 13.0)
     color := Theme.muted()
     textOverflow @= TextOverflow.Ellipsis
   }
-  private val clip: MaterialIconView = new MaterialIconView(MaterialIcon.AttachFile, TurnHeader.glyph)
+  private val clip: MaterialIconView = new MaterialIconView(Icons.attach(), glyph)
   /** The name of the file that went with the turn, cut short past `TurnHeader.fileShare` of the width. */
   val file: TextView = new TextView {
     content := header().flatMap(_.attachment).getOrElse("")
     direction @= TextDirection.Auto
-    font.size @= 12.5
+    font.size @= Theme.typeScale().size(Theme.typeScale().small, 12.5)
     color := Theme.muted()
     textOverflow @= TextOverflow.Ellipsis
   }
   /** The small spinner at the end, while the turn is busy: it turns, and stands still at half strength where less
     * motion is asked for (`everyui.motion.ReduceMotion`). */
-  val spinner: MaterialIconView = new MaterialIconView(MaterialIcon.Autorenew, TurnHeader.glyph)
+  val spinner: MaterialIconView = new MaterialIconView(MaterialIcon.Autorenew, glyph)
 
   /** Whether a file's name shows, and whether the spinner does. */
   val filed: Val[Boolean] = own(Val(header().exists(_.attachment.exists(_.nonEmpty))))
@@ -51,14 +57,14 @@ class TurnHeaderView(press: () => Unit) extends Container {
   val said: Val[String] = own(Val(header().map(_.said).getOrElse("")))
 
   visible := header().nonEmpty
-  size.height @= TurnHeader.height
-  radius @= 8.0
+  size.height @= tall
+  radius @= Theme.shape().corner(Theme.shape().overlay, 8.0)
   backgroundColor := (if (focusShown())
     FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Theme.raised())
     else if (event.pointer.over()) Theme.controlLit() else Theme.raised())
   borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 1.0)
   borderColor := (if (focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.border())
-  shadow @= Some(Shadow(0.0, 2.0, 8.0, Color.Black.withAlpha(0.18)))
+  shadow @= Some(Theme.elevation().of(Shadow(0.0, 2.0, 8.0, Color.Black.withAlpha(0.18))))
   focusable @= true
   cursor @= "pointer"
   tapSlop @= true
@@ -76,17 +82,17 @@ class TurnHeaderView(press: () => Unit) extends Container {
   spinner.visible := busy()
   spinner.busy := busy()
   // the words take what the arrow, the file and the spinner leave
-  words.maxWidth := math.max(16.0, size.width() - TurnHeader.padX * 2.0 - TurnHeader.glyph - TurnHeader.gap -
-    (if (filed()) TurnHeader.gap + TurnHeader.glyph + 2.0 + file.size.width() else 0.0) -
-    (if (busy()) TurnHeader.gap + TurnHeader.glyph else 0.0))
+  words.maxWidth := math.max(16.0, size.width() - padX * 2.0 - glyph - gap -
+    (if (filed()) gap + glyph + clipGap + file.size.width() else 0.0) -
+    (if (busy()) gap + glyph else 0.0))
   // from the start: the arrow, the words, the paperclip and the file's name after them; the spinner at the end
-  private val wordsAt: () => Double = () => TurnHeader.padX + TurnHeader.glyph + TurnHeader.gap
-  private val clipAt: () => Double = () => wordsAt() + words.size.width() + TurnHeader.gap
-  Mirror.place(arrow, () => size.width(), () => TurnHeader.padX)
+  private val wordsAt: () => Double = () => padX + glyph + gap
+  private val clipAt: () => Double = () => wordsAt() + words.size.width() + gap
+  Mirror.place(arrow, () => size.width(), () => padX)
   Mirror.place(words, () => size.width(), wordsAt)
   Mirror.place(clip, () => size.width(), clipAt)
-  Mirror.place(file, () => size.width(), () => clipAt() + TurnHeader.glyph + 2.0)
-  Mirror.place(spinner, () => size.width(), () => size.width() - TurnHeader.padX - TurnHeader.glyph)
+  Mirror.place(file, () => size.width(), () => clipAt() + glyph + clipGap)
+  Mirror.place(spinner, () => size.width(), () => size.width() - padX - glyph)
   List(arrow, words, clip, file, spinner).foreach(c => c.position.middle := size.middle())
   children ++= List(arrow, words, clip, file, spinner)
 

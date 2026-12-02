@@ -6,7 +6,7 @@ import everyui.event.{Key, KeyEvent, PointerDrag}
 import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.kit.Mirror
-import everyui.seam.Action
+import everyui.seam.{Action, Policy}
 import everyui.theme.{FocusLook, Theme}
 import everyui.Color
 import reactify.*
@@ -27,15 +27,16 @@ class QueueChip(val draft: Draft, keys: KeyEvent => Unit, drag: Double => Unit, 
   val index: Var[Int] = own(Var(0))
   val count: Var[Int] = own(Var(1))
 
-  private val points = 13.0
+  // the sizes it is drawn at (`QueueChip.defaults.look`), read as it is made
+  private val chipLook: QueueChipLook = QueueChip.defaults.look()
   /** What a pointer or a finger drags it by. */
   val handle: Container = new Container
-  private val gripIcon = new MaterialIconView(MaterialIcon.DragIndicator, 16.0)
+  private val gripIcon = new MaterialIconView(MaterialIcon.DragIndicator, chipLook.grip)
   private val words = new TextView {
     content @= held.flatMap(_.author).map(_ + ": ").getOrElse("") + QueueChip.firstLine(draft)
     // the way its own words run, whichever way the app reads
     direction @= TextDirection.Auto
-    font.size @= points
+    font.size @= chipLook.points
     color := Theme.text()
   }
   // what can be done to it, as the buttons at its end, in order: the app's a stop each, Edit and Remove for a pointer
@@ -43,18 +44,21 @@ class QueueChip(val draft: Draft, keys: KeyEvent => Unit, drag: Double => Unit, 
   private val ends: Var[Vector[Container]] = own(Var(Vector.empty))
   // the app's actions on it, made while it has some
   private val extras: Var[Vector[Container]] = own(Var(Vector.empty))
-  private val endRoom: Val[Double] = own(Val(math.max(0.0, ends().length * (26.0 + 2.0) - 2.0)))
+  private val endRoom: Val[Double] =
+    own(Val(math.max(0.0, ends().length * (chipLook.button + chipLook.tight) - chipLook.tight)))
   private val attached = draft.attachments.length
-  private val clip = new MaterialIconView(MaterialIcon.AttachFile, 14.0)
-  private val fileCount = TextView(attached.toString, 12.0, Theme.muted())
+  private val clip = new MaterialIconView(chipLook.files, chipLook.clip)
+  private val fileCount = TextView(attached.toString, chipLook.filePoints, Theme.muted())
   /** What edits it and what takes it off the queue, where it offers them ("queue.edit", "queue.remove"). */
-  val editButton: Container = QueueChip.button(MaterialIcon.Edit, ChatWords.edit, () => perform("queue.edit"))
-  val removeButton: Container = QueueChip.button(MaterialIcon.Close, ChatWords.remove, () => perform("queue.remove"))
+  val editButton: Container = QueueChip.button(chipLook, MaterialIcon.Edit, ChatWords.edit,
+    () => perform("queue.edit"))
+  val removeButton: Container = QueueChip.button(chipLook, chipLook.remove, ChatWords.remove,
+    () => perform("queue.remove"))
   // whether one of its actions is under way, not yet said to have finished
   private val busy: Var[Boolean] = own(Var(false))
   // the line under it, where the app holds it and gives one
   private val line: Option[TextView] = held.map { h =>
-    val t = TextView.bound(h.line(), 11.5, Theme.muted())
+    val t = TextView.bound(h.line(), chipLook.linePoints, Theme.muted())
     t.direction @= TextDirection.Auto
     t.textOverflow @= everyui.component.types.TextOverflow.Ellipsis
     t.visible := h.line().nonEmpty
@@ -62,8 +66,8 @@ class QueueChip(val draft: Draft, keys: KeyEvent => Unit, drag: Double => Unit, 
   }
 
   focusable @= true
-  size.height := QueueChip.height + line.filter(_.visible()).map(_ => QueueChip.lineRoom).getOrElse(0.0)
-  radius @= 8.0
+  size.height := chipLook.height + line.filter(_.visible()).map(_ => chipLook.lineRoom).getOrElse(0.0)
+  radius @= chipLook.corner
   backgroundColor := (if (focusShown())
     FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Theme.surface())
     else if (event.pointer.over()) Theme.controlLit() else Theme.surface())
@@ -73,12 +77,12 @@ class QueueChip(val draft: Draft, keys: KeyEvent => Unit, drag: Double => Unit, 
     ChatWords.queuedHelp)
 
   // the handle, a little wider than its glyph so a finger finds it; a press on it drags rather than edits
-  handle.size.width @= 24.0
+  handle.size.width @= chipLook.handle
   handle.size.height := size.height()
   handle.tooltip := ChatWords.reorder
   gripIcon.color := Theme.muted()
-  gripIcon.position.left @= 4.0
-  gripIcon.position.middle @= QueueChip.height / 2.0
+  gripIcon.position.left @= chipLook.gripLeft
+  gripIcon.position.middle @= chipLook.height / 2.0
   handle.children += gripIcon
   handle.event.click.attach(_.consume())
   if (held.isEmpty) new PointerDrag(handle, (_, y) => drag(handle.absoluteTop + y), dropped)
@@ -91,26 +95,27 @@ class QueueChip(val draft: Draft, keys: KeyEvent => Unit, drag: Double => Unit, 
   // a queued message's chip is a line tall, its first line cut short and read whole in its tip (pressed, it is edited)
   words.textOverflow @= everyui.component.types.TextOverflow.Ellipsis
   words.tooltip := (if (words.elided()) words.content() else "")
-  words.maxWidth := math.max(20.0, size.width() - 26.0 - 8.0 - 4.0 - endRoom() -
-    (if (attached > 0) 6.0 + fileCount.size.width() + 2.0 + 14.0 else 0.0))
+  words.maxWidth := math.max(20.0, size.width() - chipLook.wordsAt - chipLook.wordsGap - chipLook.endPad - endRoom() -
+    (if (attached > 0) chipLook.fileGap + fileCount.size.width() + chipLook.tight + chipLook.clip else 0.0))
   Mirror.place(handle, () => size.width(), () => 0.0)
-  Mirror.place(words, () => size.width(), () => 26.0)
-  Mirror.place(fileCount, () => size.width(), () => size.width() - 8.0 - endRoom() - 2.0 - fileCount.size.width())
-  Mirror.place(clip, () => size.width(), () => size.width() - 8.0 - endRoom() - 2.0 - fileCount.size.width() - 2.0 -
-    14.0)
-  words.position.middle @= QueueChip.height / 2.0
-  fileCount.position.middle @= QueueChip.height / 2.0
-  clip.position.middle @= QueueChip.height / 2.0
-  editButton.position.middle @= QueueChip.height / 2.0
-  removeButton.position.middle @= QueueChip.height / 2.0
+  Mirror.place(words, () => size.width(), () => chipLook.wordsAt)
+  Mirror.place(fileCount, () => size.width(), () => size.width() - chipLook.wordsGap - endRoom() - chipLook.tight -
+    fileCount.size.width())
+  Mirror.place(clip, () => size.width(), () => size.width() - chipLook.wordsGap - endRoom() - chipLook.tight -
+    fileCount.size.width() - chipLook.tight - chipLook.clip)
+  words.position.middle @= chipLook.height / 2.0
+  fileCount.position.middle @= chipLook.height / 2.0
+  clip.position.middle @= chipLook.height / 2.0
+  editButton.position.middle @= chipLook.height / 2.0
+  removeButton.position.middle @= chipLook.height / 2.0
   children ++= List(handle, words, clip, fileCount)
   line.foreach { t =>
-    t.maxWidth := math.max(20.0, size.width() - 26.0 - 8.0)
-    Mirror.place(t, () => size.width(), () => 26.0)
-    t.position.top @= QueueChip.height - 6.0
+    t.maxWidth := math.max(20.0, size.width() - chipLook.wordsAt - chipLook.wordsGap)
+    Mirror.place(t, () => size.width(), () => chipLook.wordsAt)
+    t.position.top @= chipLook.height - chipLook.lineRise
     children += t
   }
-  opacity := (if (busy()) 0.6 else 1.0)
+  opacity := (if (busy()) chipLook.busy else 1.0)
 
   tapSlop @= true
   event.click.attach { e =>
@@ -149,14 +154,14 @@ class QueueChip(val draft: Draft, keys: KeyEvent => Unit, drag: Double => Unit, 
     val all = list.toVector.map { a =>
       if (a.id == "queue.edit") editButton
       else if (a.id == "queue.remove") removeButton
-      else QueueChip.button(a.icon, a.label, () => run(a), Some(this))
+      else QueueChip.button(chipLook, a.icon, a.label, () => run(a), Some(this))
     }
     val stops = all.filterNot(b => (b eq editButton) || (b eq removeButton))
     all.zipWithIndex.foreach { case (b, i) =>
       // (from the end, the last nearest it)
-      val fromEnd = (all.length - 1 - i) * 28.0
-      Mirror.place(b, () => size.width(), () => size.width() - 4.0 - 26.0 - fromEnd)
-      b.position.middle @= QueueChip.height / 2.0
+      val fromEnd = (all.length - 1 - i) * (chipLook.button + chipLook.tight)
+      Mirror.place(b, () => size.width(), () => size.width() - chipLook.endPad - chipLook.button - fromEnd)
+      b.position.middle @= chipLook.height / 2.0
     }
     stops.zipWithIndex.foreach { case (b, i) =>
       // (the chip itself, not the nearest of its parts)
@@ -195,6 +200,12 @@ object QueueChip {
   /** How much taller a chip is for its line of words under it (`HeldDraft.line`). */
   val lineRoom: Double = 14.0
 
+  object defaults {
+    /** The sizes every queued message's chip is drawn at (`QueueChipLook`): EveryUI's own under the app's tokens,
+      * followed as they change, until the app gives its own. */
+    val look: Policy[QueueChipLook] = new Policy(QueueChipLook.fromTokens)
+  }
+
   /** The keys a focused chip acts on: Delete and Backspace remove it, E edits it (as Enter does, by pressing it),
     * Alt+Up and Alt+Down move it, and Escape goes back to the field. */
   def keeps(e: KeyEvent): Boolean = {
@@ -220,16 +231,16 @@ object QueueChip {
 
   // a small round glyph that does something, for a pointer or a finger, the chip itself being the focus's stop; or,
   // given the chip it is on (the app's actions), a stop of its own, ringed in the accent with the focus on it and
-  // Escape back to the chip
-  private def button(glyph: MaterialIcon, tip: String, action: () => Unit,
+  // Escape back to the chip; drawn at the chip's sizes (`chipLook`)
+  private def button(chipLook: QueueChipLook, glyph: MaterialIcon, tip: String, action: () => Unit,
                      stopOf: Option[Container] = None): Container = {
     val b = new Container {
       override def keepsEvent(e: KeyEvent): Boolean = (stopOf.nonEmpty && e.key == Key.Escape) || super.keepsEvent(e)
     }
-    val icon = new MaterialIconView(glyph, 16.0)
-    b.size.width @= 26.0
-    b.size.height @= 26.0
-    b.radius @= 13.0
+    val icon = new MaterialIconView(glyph, chipLook.buttonGlyph)
+    b.size.width @= chipLook.button
+    b.size.height @= chipLook.button
+    b.radius @= chipLook.button / 2.0
     b.tooltip @= tip
     b.semantics @= Semantics.button(tip)
     b.backgroundColor := (if (stopOf.nonEmpty && b.focusShown())
@@ -242,8 +253,8 @@ object QueueChip {
       b.borderColor := FocusLook.ringOf(Theme.accent())
       b.event.key.down.attach(e => if (e.key == Key.Escape) chip.focus())
     }
-    icon.position.left @= 5.0
-    icon.position.top @= 5.0
+    icon.position.left @= (chipLook.button - chipLook.buttonGlyph) / 2.0
+    icon.position.top @= (chipLook.button - chipLook.buttonGlyph) / 2.0
     b.children += icon
     b.tapSlop @= true
     b.event.click.attach { e =>

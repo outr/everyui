@@ -3265,6 +3265,21 @@ in `Theme.monoFamily`. Every default reproduces what was drawn before, each exis
 `TranscriptLifecycleSpec`, `ComposerSeamSpec` and `MarkdownSeamSpec` replay the requests app-side, and `demo=seam`
 probes them on the Roku and in Swift.
 
+**The tokens swept in.** The literal corners, paddings, gaps, row heights, type sizes, shadows, mono family, glyphs
+and out-of-use opacities of every built-in kind (98 radii, about 590 sizes, the shadows of raised parts) now read the
+tokens: `Theme.shape().corner(Theme.shape().<role>, today's)`, `Theme.density().of(px)`,
+`Theme.typeScale().size(role, points)`, `Theme.elevation().of(shadow)`, `Theme.monoFamily()`, `Theme.dim`,
+`Icons.<role>()`, and `Theme.bubbleOpacity`/`Theme.codeOpacity` for the chat's see-through surfaces. Each token's
+default returns the literal exactly, so the screenshots of the desktop, the web and Qt's smoke walk are pixel for
+pixel what they were (the only differences, a spinner's phase or a video's first frame, differ between two runs of the
+same build too). A component reads the tokens as it is made, never inside a binding, so no instance subscribes to them:
+an app sets them as it starts. Kinds with many sizes read them through a look of their own (`X.defaults.look`, a
+Policy following the tokens), read once by the instance and handed to its rows, so a row costs one field at most.
+Companion constants (`SectionCard.pad`) stay as EveryUI's own values. `NaboTokensSpec` does NaboTV's corners and
+television type app-side, the reason it kept about 1,000 lines of copied kit, and all three of its looks at once (the
+focus look in depth is `FocusLookSpec`'s); `TokenCostSpec` holds every token, look and `Button.defaults.style`, asked
+with nothing set, to no allocation.
+
 ### For every future request
 
 Ask in order, and stop at the first yes:

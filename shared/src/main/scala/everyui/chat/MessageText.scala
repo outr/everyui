@@ -14,8 +14,9 @@ import reactify.*
   * their own letters do (`direction`, `TextDirection.Auto` unless it is given), so an English message reads left to
   * right in an Arabic app and an Arabic one right to left in an English app, and a word too long for a line (a URL, a
   * path, a hash) is broken where it must be rather than running out of the bubble. */
-class MessageText(text: Val[String], widest: Val[Double], points: Double = 14.0, colour: => Color = Theme.text(),
-                  direction: TextDirection = TextDirection.Auto) extends Container {
+class MessageText(text: Val[String], widest: Val[Double],
+                  points: Double = Theme.typeScale().size(Theme.typeScale().body, 14.0),
+                  colour: => Color = Theme.text(), direction: TextDirection = TextDirection.Auto) extends Container {
   private val natural: TextView = new TextView {
     whiteSpace @= WhiteSpace.Pre
     font.size @= points

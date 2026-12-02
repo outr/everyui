@@ -6,21 +6,22 @@ import everyui.event.{Key, KeyEvent}
 import everyui.font.MaterialIcon
 import everyui.i18n.Words
 import everyui.image.Image
-import everyui.theme.{FocusLook, Theme}
+import everyui.theme.{FocusLook, Icons, Theme}
 import reactify.*
 
 /** A file waiting to go with a message, in a [[Composer]]: a small picture of it where it is one (else a file's
   * glyph), its name, its size, and a button that takes it off (`remove`). With `open`, the picture and the words are
   * one button (`body`), named `previewLabel` and the file's name, that a click, a tap, Enter or Space opens; without,
   * they are no button at all. Its × is its own "Remove" button, after it. */
-class AttachmentChip(val attachment: Attachment, removeLabel: String, remove: () => Unit, points: Double = 13.0,
+class AttachmentChip(val attachment: Attachment, removeLabel: String, remove: () => Unit,
+                     points: Double = Theme.typeScale().size(Theme.typeScale().small, 13.0),
                      previewLabel: String = Words("composer.preview"), open: Option[() => Unit] = None)
   extends Container {
   private val side = points * 2.4
   private val tile = new Container {
     size.width @= side
     size.height @= side
-    radius @= 6.0
+    radius @= Theme.shape().of(6.0)
     backgroundColor := Theme.control()
   }
   private val glyph = new MaterialIconView(if (attachment.image) MaterialIcon.Image else MaterialIcon.Description, side * 0.6)
@@ -65,14 +66,14 @@ class AttachmentChip(val attachment: Attachment, removeLabel: String, remove: ()
   val body: Container = new Container {
     layout @= Some(everyui.layout.HorizontalLayout(points * 0.6, middle = true))
     padding @= 0.0
-    radius @= 6.0
-    children ++= List(tile, Column(1.0)(name, weight))
+    radius @= Theme.shape().of(6.0)
+    children ++= List(tile, Column(Theme.density().of(1.0))(name, weight))
 
     // Space opens it, as Enter does
     override def keepsEvent(e: KeyEvent): Boolean = (opens && e.key == Key.Space) || super.keepsEvent(e)
   }
   /** What takes it off the message. */
-  val removal: IconButton = new IconButton(MaterialIcon.Close, removeLabel + " " + attachment.name, remove)
+  val removal: IconButton = new IconButton(Icons.close(), removeLabel + " " + attachment.name, remove)
 
   open.foreach { press =>
     body.focusable @= true
@@ -91,9 +92,9 @@ class AttachmentChip(val attachment: Attachment, removeLabel: String, remove: ()
     body.event.key.down.attach(e => if (e.key == Key.Space) press())
   }
 
-  padding @= 4.0
+  padding @= Theme.density().of(4.0)
   layout @= Some(everyui.layout.HorizontalLayout(points * 0.6, middle = true))
-  radius @= 10.0
+  radius @= Theme.shape().corner(Theme.shape().chip, 10.0)
   backgroundColor := Theme.surface()
   borderColor := Theme.border()
   borderWidth @= 1.0

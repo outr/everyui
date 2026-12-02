@@ -1,5 +1,6 @@
 package everyui.seam
 
+import everyui.chat.{ActivityView, MessageView, QueueChip, QuickReplies, Transcript, WorkingView}
 import everyui.component.{Button, SectionCard}
 import everyui.dialog.DialogPanel
 import everyui.kit.SearchField
@@ -36,7 +37,10 @@ class TokenCostSpec extends FxSpec {
         "the kinds' looks" -> (() => sum += SectionCard.defaults.look().pad + Menu.defaults.look().inset +
           DialogPanel.defaults.look().margin + VirtualList.defaults.look().rowHeight +
           VirtualTable.defaults.look().inset + RichRow.defaults.look().blockCorner +
-          DataTable.defaults.look().editHeight + SearchField.defaults.look().height))
+          DataTable.defaults.look().editHeight + SearchField.defaults.look().height),
+        "the chat's looks" -> (() => sum += Transcript.defaults.look().side + MessageView.defaults.look().namePoints +
+          ActivityView.defaults.look().summaryPoints + WorkingView.defaults.look().namePoints +
+          QueueChip.defaults.look().points + QuickReplies.defaults.look().points))
       asks.foreach { case (name, ask) =>
         def asked(): Unit = {
           var i = 0

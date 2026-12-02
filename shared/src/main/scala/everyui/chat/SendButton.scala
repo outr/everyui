@@ -4,13 +4,14 @@ import everyui.Color
 import everyui.component.{Container, MaterialIconView}
 import everyui.component.types.Semantics
 import everyui.font.MaterialIcon
-import everyui.theme.{FocusLook, Theme}
+import everyui.theme.{FocusLook, Icons, Theme}
 import reactify.*
 
 /** A [[Composer]]'s round button at the end of its line: Send, filled in the accent while there is something to send;
   * Stop while a reply is coming (`stopping`). Out of use (`usable` false) it is muted, and a press does nothing. Its labels are read where they are said, so words of
   * the language in use follow a change of it. */
-class SendButton(sendLabel: => String, stopLabel: => String, points: Double = 36.0) extends Container {
+class SendButton(sendLabel: => String, stopLabel: => String, points: Double = Theme.density().of(36.0))
+  extends Container {
   /** Whether a press does anything. */
   val usable: Var[Boolean] = own(Var(false))
   /** Whether it stops rather than sends. */
@@ -19,13 +20,15 @@ class SendButton(sendLabel: => String, stopLabel: => String, points: Double = 36
   val pressed: Channel[Unit] = Channel[Unit]
 
   private val lit: Val[Boolean] = own(Val(usable() && (focusShown() || event.pointer.over())))
-  private val glyph = new MaterialIconView(MaterialIcon.Send, points * 0.55)
+  // its glyph for Send (`Icons.send`), read as it is made
+  private val sendGlyph: MaterialIcon = Icons.send()
+  private val glyph = new MaterialIconView(sendGlyph, points * 0.55)
 
   focusable @= true
   size.width @= points
   size.height @= points
   radius @= points / 2.0
-  glyph.icon := (if (stopping()) MaterialIcon.Stop else MaterialIcon.Send)
+  glyph.icon := (if (stopping()) MaterialIcon.Stop else sendGlyph)
   // a glyph is its size square, so it is placed by its size rather than by what it measures as it changes
   glyph.position.left @= points * 0.225
   glyph.position.top @= points * 0.225

@@ -7,6 +7,7 @@ import everyui.focus.Focus
 import everyui.i18n.Direction
 import everyui.layout.{FlowLayout, VerticalLayout}
 import everyui.render.Platform
+import everyui.seam.Policy
 import everyui.theme.Theme
 import reactify.*
 
@@ -20,6 +21,8 @@ import reactify.*
   * they are `back`, `forward`, `up` and `down`, and Escape or Back is `out`, as the message says. */
 class QuickReplies(m: ChatEntry.Message, list: List[QuickReply], widest: => Double, back: () => Unit,
                    forward: () => Unit, up: () => Unit, down: () => Unit, out: () => Unit) extends Container {
+  // the sizes they are drawn at (`QuickReplies.defaults.look`), read as it is made
+  private val repliesLook: QuickRepliesLook = QuickReplies.defaults.look()
   private val tall: Boolean = QuickReplies.tall()
   // the groups in the order they first appear, each with its replies by their place in the list
   private val groups: List[Option[String]] = list.map(_.group).distinct
@@ -62,13 +65,14 @@ class QuickReplies(m: ChatEntry.Message, list: List[QuickReply], widest: => Doub
 
   private val lines: Vector[Component] = chips.zip(groups).map { case (row, g) =>
     val flow = new Container {
-      layout @= Some(FlowLayout(QuickReplies.gap, QuickReplies.gap))
+      layout @= Some(FlowLayout(repliesLook.gap, repliesLook.gap))
       children ++= row
     }
     // on one line as wide as they are, else wrapped at the widest a bubble is
-    flow.size.width := math.min(widest, row.foldLeft(-QuickReplies.gap)((w, c) => w + c.size.width() + QuickReplies.gap))
+    flow.size.width := math.min(widest, row.foldLeft(-repliesLook.gap)((w, c) => w + c.size.width() +
+      repliesLook.gap))
     val group = new Container {
-      layout @= Some(VerticalLayout(QuickReplies.captionGap))
+      layout @= Some(VerticalLayout(repliesLook.captionGap))
       children ++= g.map(caption).toVector :+ flow
     }
     group
@@ -76,7 +80,7 @@ class QuickReplies(m: ChatEntry.Message, list: List[QuickReply], widest: => Doub
   private def caption(words: String): TextView = new TextView {
     content @= words
     direction @= TextDirection.Auto
-    font.size @= 12.0
+    font.size @= repliesLook.captionPoints
     font.weight @= FontWeight.SemiBold
     color := Theme.muted()
     whiteSpace @= WhiteSpace.NoWrap
@@ -100,7 +104,7 @@ class QuickReplies(m: ChatEntry.Message, list: List[QuickReply], widest: => Doub
   /** Whether the focus is on one of its chips. */
   def holdsFocus: Boolean = Focus.focused().exists(f => Focus.within(f, this))
 
-  layout @= Some(VerticalLayout(QuickReplies.groupGap))
+  layout @= Some(VerticalLayout(repliesLook.groupGap))
   children ++= lines
   show()
 
@@ -115,6 +119,12 @@ object QuickReplies {
   val groupGap: Double = 10.0
   /** How soon after a press another is the same press (a double tap), in milliseconds. */
   val debounce: Double = 400.0
+
+  object defaults {
+    /** The sizes every message's answers are drawn at (`QuickRepliesLook`): EveryUI's own under the app's tokens,
+      * followed as they change, until the app gives its own. */
+    val look: Policy[QuickRepliesLook] = new Policy(QuickRepliesLook.fromTokens)
+  }
 
   /** About how tall the chips for `list` are, before they are drawn (`Transcript.estimate`): a line of chips to each
     * group, and a caption over each that has one. */

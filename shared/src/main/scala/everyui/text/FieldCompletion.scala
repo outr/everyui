@@ -4,6 +4,7 @@ import everyui.chat.{Completion, CompletionAction, CompletionPopup}
 import everyui.component.{Component, InputView}
 import everyui.event.KeyEvent
 import everyui.render.Platform
+import everyui.theme.Theme
 import reactify.*
 
 /** A field's list of completions ([[everyui.component.TextInput]]'s and [[TextArea]]'s `completions`), worked for
@@ -28,6 +29,10 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
   private var asked = 0
   // what the field holds just after a completion went in, which asks for nothing until it is typed on
   private var quiet: Option[String] = None
+  // the room it keeps from the window's edges and its gap from the field (`Theme.density`), read as it is made
+  private val edgeRoom: Double = Theme.density().of(12.0)
+  private val margin: Double = Theme.density().of(8.0)
+  private val gap: Double = Theme.density().of(4.0)
 
   private val reactions: List[() => Unit] = {
     val typed = value.attach(_ => if (source().nonEmpty) Platform.later(() => lookup()))
@@ -92,7 +97,8 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
       var p = new CompletionPopup(found, lit, field.size.width(), points, rows, actions = true)
       field.window.root.children += p
       // where neither under the field nor over it has room for its rows (a phone with its keyboard up), as many as fit
-      val room = math.max(field.window.root.size.height() - 12.0 - field.absoluteTop - field.size.height(), field.absoluteTop - 12.0)
+      val room = math.max(field.window.root.size.height() - edgeRoom - field.absoluteTop - field.size.height(),
+        field.absoluteTop - edgeRoom)
       val shows = if (rows > 0) math.min(rows, found.length) else found.length
       if (p.size.height() > room && shows > 1) {
         val line = p.rowAt(0).map(_.size.height()).getOrElse(0.0)
@@ -108,11 +114,11 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
       list.position.left := math.max(0.0, math.min(field.absoluteLeft, field.window.root.size.width() - list.size.width()))
       list.position.top := {
         val top = field.absoluteTop
-        val under = top + field.size.height() + 4.0
-        val over = top - list.size.height() - 4.0
-        val below = field.window.root.size.height() - 8.0 - under
+        val under = top + field.size.height() + gap
+        val over = top - list.size.height() - gap
+        val below = field.window.root.size.height() - margin - under
         // under it where it fits there, else over it where it fits, else on the side with more room
-        if (list.size.height() <= below || (over < 8.0 && below >= top)) under else math.max(8.0, over)
+        if (list.size.height() <= below || (over < margin && below >= top)) under else math.max(margin, over)
       }
       list.chosen.attach(i => choose(i))
       list.acted.attach { case (i, a) => act(i, a) }

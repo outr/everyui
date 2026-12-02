@@ -3,6 +3,7 @@ package everyui.chat
 import everyui.clipboard.Clipboard
 import everyui.font.MaterialIcon
 import everyui.seam.{Action, Placement}
+import everyui.theme.Icons
 
 /** Something done to a message from the small row of buttons beside it (`Transcript.messageActions`): a glyph, what it
   * does (its tooltip, and what a screen reader says of it) and the doing. `done`, where it is given, is said once it has
@@ -27,7 +28,7 @@ object MessageAction {
     * the app copies its messages as other words than it draws. A transcript that shows its messages as plain text
     * (`MessageText.plain`) offers `copyMarkdownSource`'s doing under this one's name instead. */
   def copyText(m: ChatEntry.Message, text: ChatEntry.Message => String = _.text()): MessageAction =
-    MessageAction(MaterialIcon.ContentCopy, ChatWords.copyMessage, () => copy(m, text), ChatWords.copied)
+    MessageAction(Icons.copy(), ChatWords.copyMessage, () => copy(m, text), ChatWords.copied)
 
   /** Copy as Markdown: what `text` gives for `m` as it is pressed (its text as it was written, marks and all, by
     * default) on the clipboard as it is, and "Copied" said. Not offered by default; an app adds it to

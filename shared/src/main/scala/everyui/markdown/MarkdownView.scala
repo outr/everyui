@@ -249,8 +249,9 @@ object MarkdownView {
     * `Some(1.0)` keeps it whole however see-through the surfaces are, `Some(0.5)` lets half a picture through. A
     * terminal's colours are still made to read on it (`codeReadOn`), as far as they can over a white picture and a
     * black one alike; the highlighted code's are the theme's, as they always are. Read as it is drawn, so a change
-    * redraws every code wash shown. */
-  val codeOpacity: Var[Option[Double]] = Var(None)
+    * redraws every code wash shown. It is the app's `Theme.codeOpacity`, the same token under the name Markdown first
+    * gave it: set either and both follow. */
+  val codeOpacity: Var[Option[Double]] = Theme.codeOpacity
   /** The contrast every colour of the code's words keeps on the wash, over a white picture and a black one, where its
     * opacity is worked out (`codeOpacity` `None`) while the theme's surfaces let a picture through: 4.5 to 1, the
     * default (WCAG's AA for words), held to 1 to 21. An app that wants more of its picture through its code lowers it,

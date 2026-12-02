@@ -16,8 +16,9 @@ import reactify.*
   * the composer's has none) each completion's own actions ([[CompletionAction]]) are small buttons at its row's end,
   * from the left in a right-to-left language, a press on one told on `acted` and never choosing the row; to a screen
   * reader each is a button named for what it does and the row's label, and the option says what they are. */
-class CompletionPopup(val completions: Vector[Completion], val lit: Var[Int], width: => Double, points: Double = 14.0,
-                      rows: Int = 0, actions: Boolean = false)
+class CompletionPopup(val completions: Vector[Completion], val lit: Var[Int], width: => Double,
+                      points: Double = Theme.typeScale().size(Theme.typeScale().body, 14.0), rows: Int = 0,
+                      actions: Boolean = false)
   extends Container {
   /** The index of the row clicked. */
   val chosen: Channel[Int] = Channel[Int]
@@ -25,6 +26,9 @@ class CompletionPopup(val completions: Vector[Completion], val lit: Var[Int], wi
   val acted: Channel[(Int, CompletionAction)] = Channel[(Int, CompletionAction)]
 
   private val pad = points * 0.7
+  // a lit row's corner (`Theme.shape`) and how strongly it casts its shadow (`Theme.elevation`), read as it is made
+  private val rowCorner = Theme.shape().of(points * 0.35)
+  private val elevation = Theme.elevation()
   // the room a scrolling list's bar takes at the rows' end, which a row's actions keep clear of
   private val gutter = if (rows > 0 && completions.length > rows) ScrollContainer.barRoom else 0.0
   private val lines: Vector[Container] = completions.zipWithIndex.map { case (c, i) => row(c, i) }
@@ -48,7 +52,7 @@ class CompletionPopup(val completions: Vector[Completion], val lit: Var[Int], wi
     val line = new Container {
       size.width := CompletionPopup.this.size.width() - pad
       size.height := label.size.height() + points * 0.7
-      radius @= points * 0.35
+      radius @= rowCorner
     }
     val extra = if (actions) c.actions else Vector.empty
     line.semantics := Semantics("option", label = c.label + c.detail.map(d => ", " + d).getOrElse(""),
@@ -122,11 +126,11 @@ class CompletionPopup(val completions: Vector[Completion], val lit: Var[Int], wi
   padding @= pad / 2.0
   layout @= Some(everyui.layout.VerticalLayout(0.0))
   size.width := width
-  radius @= points * 0.6
+  radius @= Theme.shape().corner(Theme.shape().menu, points * 0.6)
   backgroundColor := Theme.raised()
   borderColor := Theme.border()
   borderWidth @= 1.0
-  shadow := Some(Shadow(0.0, 4.0, 14.0, Theme.backdrop()))
+  shadow := Some(elevation.of(Shadow(0.0, 4.0, 14.0, Theme.backdrop())))
   semantics @= Semantics("listbox")
   scroll match {
     case Some(s) =>

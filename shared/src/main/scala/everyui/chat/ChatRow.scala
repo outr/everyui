@@ -77,11 +77,12 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
   /** The line down the row's start edge in its entry's rail colour, the row's whole height (the space above the entry
     * too), so that rows one after another of the same colour draw one unbroken line. */
   private[chat] lazy val railLine: Container = new Container {
-    size.width @= Transcript.railWidth
+    size.width @= transcript.transcriptLook.railWidth
     size.height := ChatRow.this.size.height()
     backgroundColor := railColor().getOrElse(Color.Clear)
     visible := railColor().nonEmpty && railOn
-    position.left := ListRow.along(Transcript.railInset, Transcript.railWidth, ChatRow.this.size.width())
+    position.left := ListRow.along(transcript.transcriptLook.railInset, transcript.transcriptLook.railWidth,
+      ChatRow.this.size.width())
   }
   private var railMade = false
   private def makeRail(): Unit = if (!railMade) {

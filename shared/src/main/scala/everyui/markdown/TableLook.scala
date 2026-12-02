@@ -14,20 +14,21 @@ import everyui.theme.Theme
   * The colours are read from the theme as the table is drawn, so they follow a change of palette; by default they are
   * tints (the accent's for the header, the text's for the stripes) rather than solid colours, so a picture or a bubble
   * behind the table shows through as it does round it. A palette's `extras` can name them: "table.header" and
-  * "table.stripe".
+  * "table.stripe". Its corner and its cells' room start as EveryUI's own under the app's `Theme.shape` (a card's
+  * corner) and `Theme.density`, as it is made.
   *
   * {{{
   *   MarkdownView.tableLook @= TableLook(zebra = false, radius = 4.0)
   *   new DataTable(columns, cells, DataTableStyle(look = TableLook.ruled))
   * }}} */
 case class TableLook(zebra: Boolean = true,
-                     radius: Double = 8.0,
+                     radius: Double = Theme.shape().corner(Theme.shape().card, 8.0),
                      header: () => Color = TableLook.band,
                      stripe: () => Color = TableLook.tint,
                      rules: Boolean = false,
-                     across: Double = 12.0,
-                     down: Double = 8.0,
-                     headerDown: Double = 10.0,
+                     across: Double = Theme.density().of(12.0),
+                     down: Double = Theme.density().of(8.0),
+                     headerDown: Double = Theme.density().of(10.0),
                      headerWeight: Int = 600) {
   /** The fill of the row shown `place`th under the header (0 the first): the stripe on every second one, the first
     * left clear. */
@@ -46,9 +47,19 @@ object TableLook {
   val raised: () => Color = () => Theme.raised()
 
   /** As a table was drawn before this look: square, every cell ruled, the header on the raised colour in bold, no
-    * stripes, 8 pixels round each cell's words. */
-  lazy val ruled: TableLook = TableLook(zebra = false, radius = 0.0, header = raised, rules = true, across = 8.0,
-    down = 8.0, headerDown = 8.0, headerWeight = 700)
+    * stripes, 8 pixels round each cell's words (under the app's `Theme.density`, as it is asked for). */
+  def ruled: TableLook = {
+    val density = Theme.density()
+    if (ruledMade == null || !(ruledRoom eq density)) {
+      val room = density.of(8.0)
+      ruledMade = TableLook(zebra = false, radius = 0.0, header = raised, rules = true, across = room, down = room,
+        headerDown = room, headerWeight = 700)
+      ruledRoom = density
+    }
+    ruledMade
+  }
+  private var ruledMade: TableLook = null
+  private var ruledRoom: everyui.theme.Density = null
 
   /** A table's edge, drawn over its header and rows: a thin line in the border colour round its box, rounded as `look`
     * says. A click, a finger and the wheel go through it. */

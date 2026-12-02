@@ -72,7 +72,7 @@ class ParagraphView(content: MdPieces, ctx: MarkdownContext, width: => Double, p
 
   size.width := width
   layout @= Some(VerticalLayout(0.0))
-  radius @= 4.0
+  radius @= Theme.shape().of(4.0)
   parts.attach(_ => build())
   // (its probes put in its children with its lines, in one change of them, rather than after them in a second)
   if (ctx.measures) probes.waits = true

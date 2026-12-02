@@ -31,7 +31,7 @@ import reactify.*
   * on a small face so the glyph reads, and the plain dot on a face narrower than `Avatar.badgeFrom`; the glyph is only
   * drawn, the words said all the same. The dot is made the first time one shows, and the glyph the first time one
   * does. */
-class Avatar(who: => Participant, diameter: Double = 32.0) extends Container {
+class Avatar(who: => Participant, diameter: Double = Theme.density().of(32.0)) extends Container {
   private val person: Val[Participant] = own(Val(who))
   /** Whether they are at work: a ring turns around the face. */
   val busy: Var[Boolean] = own(Var(false))

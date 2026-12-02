@@ -27,7 +27,10 @@ class CodeBlockView(language0: String, source: String, ctx: MarkdownContext, wid
   val code: Var[String] = own(Var(source))
   /** The language it is coloured for, and named in its header. */
   val languageNow: Var[String] = own(Var(language0))
-  private val pad = 12.0
+  // its room about its code and the height of its header's line (`Theme.density`), its corner (`Theme.shape`, a
+  // card's) and the family its code is set in (`Theme.monoFamily`), read as it is made
+  private val pad = Theme.density().of(12.0)
+  private val headerLine = Theme.density().of(30.0)
   private val points = ctx.style.codePoints
   // its actions (`MarkdownView.blockActions`: its Copy, where there is a clipboard), always shown in its header
   private val actions: List[BlockAction] =
@@ -36,8 +39,8 @@ class CodeBlockView(language0: String, source: String, ctx: MarkdownContext, wid
     if (actions.isEmpty) None else Some(new BlockActionBar(actions, this, always = true))
   // a line for the language's name and the actions: as tall as a finger's button where there is no fine pointer
   private val header: Val[Double] = own(Val(
-    if (bar.nonEmpty && !Platform.pointerSupport()) BlockActionBar.size()
-    else if (languageNow().nonEmpty || bar.nonEmpty) 30.0
+    if (bar.nonEmpty && !Platform.pointerSupport()) bar.get.barLook.side
+    else if (languageNow().nonEmpty || bar.nonEmpty) headerLine
     else 0.0))
 
   private val name = TextView("", points * 0.85, Theme.muted())
@@ -76,7 +79,7 @@ class CodeBlockView(language0: String, source: String, ctx: MarkdownContext, wid
   // one: drawn as on a ground that lets nothing through)
   backgroundColor := (if (MarkdownView.codeOpacity().isEmpty && Theme.surfaceOpacity() >= 1.0) MarkdownView.codeColour()
     else MarkdownView.codeOver(beneath().getOrElse(Color.Black)))
-  radius @= 8.0
+  radius @= Theme.shape().corner(Theme.shape().card, 8.0)
   semantics := Semantics("code", label = languageNow())
   name.position.left @= pad
   name.content := languageNow()
@@ -84,7 +87,7 @@ class CodeBlockView(language0: String, source: String, ctx: MarkdownContext, wid
   name.visible := languageNow().nonEmpty
   // what is over the code is not of it
   name.copyAs @= "none"
-  bar.foreach(b => b.place(size.width() - b.across - BlockActionBar.inset, 0.0))
+  bar.foreach(b => b.place(size.width() - b.across - b.barLook.inset, 0.0))
   text.position.left @= pad
   text.position.top := (if (header() > 0.0) 0.0 else pad)
   end.position.left := text.position.left() + text.size.width()

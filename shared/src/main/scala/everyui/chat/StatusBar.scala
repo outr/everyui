@@ -3,7 +3,7 @@ package everyui.chat
 import everyui.component.{Button, ButtonStyle, Column, Component, Container, IconButton, MaterialIconView, Row, TextView}
 import everyui.font.MaterialIcon
 import everyui.kit.Spinner
-import everyui.theme.Theme
+import everyui.theme.{Icons, Theme}
 import reactify.*
 
 /** What is going on, over the composer: the connection while it is not connected (connecting, or offline with why and
@@ -20,17 +20,25 @@ class StatusBar(working: Var[Vector[Working]], connection: Var[ConnectionState],
     * (`ChatView.workingInline`), leaving it the connection alone. */
   val showsWorking: Var[Boolean] = own(Var(true))
 
-  private val column: Container = Column(2.0)()
-  column.position.left := everyui.list.ListRow.along(StatusBar.inset, column.size.width(), size.width())
-  column.position.top @= 4.0
+  // its sizes (`Theme.density`, `Theme.typeScale`), read as it is made
+  private val inset: Double = Theme.density().of(StatusBar.inset)
+  private val padY: Double = Theme.density().of(4.0)
+  private val others: Double = Theme.density().of(120.0)
+  private val gap: Double = Theme.density().of(8.0)
+  private val lineTall: Double = Theme.density().of(28.0)
+  private val spinnerSize: Double = Theme.density().of(14.0)
+  private val points: Double = Theme.typeScale().size(Theme.typeScale().small, 12.5)
+  private val column: Container = Column(Theme.density().of(2.0))()
+  column.position.left := everyui.list.ListRow.along(inset, column.size.width(), size.width())
+  column.position.top @= padY
 
   private def words(text: => String, colour: => everyui.Color = Theme.text()): TextView = {
     val view = new TextView {
       content := text
-      font.size @= 12.5
+      font.size @= points
       color := colour
     }
-    view.maxWidth := math.max(60.0, size.width() - StatusBar.inset * 2.0 - 120.0)
+    view.maxWidth := math.max(60.0, size.width() - inset * 2.0 - others)
     // a status bar is a line tall: its words cut short, and read whole in its tip
     view.textOverflow @= everyui.component.types.TextOverflow.Ellipsis
     view.tooltip := (if (view.elided()) view.content() else "")
@@ -38,32 +46,34 @@ class StatusBar(working: Var[Vector[Working]], connection: Var[ConnectionState],
   }
 
   private def line(parts: Component*): Container = {
-    val row = Row(8.0, middle = true)(parts*)
-    row.size.height @= 28.0
+    val row = Row(gap, middle = true)(parts*)
+    row.size.height @= lineTall
     row
   }
 
   private def connectionLine(state: ConnectionState): Option[Container] = state match {
     case ConnectionState.Connected => None
-    case ConnectionState.Connecting => Some(line(new Spinner(14.0, () => Theme.muted()), words(ChatWords.connecting, Theme.muted())))
+    case ConnectionState.Connecting => Some(line(new Spinner(spinnerSize, () => Theme.muted()),
+      words(ChatWords.connecting, Theme.muted())))
     case offline: ConnectionState.Offline =>
-      val glyph = new MaterialIconView(MaterialIcon.CloudOff, 16.0)
+      val glyph = new MaterialIconView(MaterialIcon.CloudOff, Theme.density().of(16.0))
       glyph.color := Theme.danger()
       val said = words(ChatWords.offline + offline.reason.map(r => " · " + r).getOrElse(""), Theme.dangerText())
       Some(offline.retry match {
-        case Some(again) => line(glyph, said, new Button(ChatWords.retry, again, ButtonStyle.Text, points = 12.0))
+        case Some(again) => line(glyph, said, new Button(ChatWords.retry, again, ButtonStyle.Text,
+          points = Theme.typeScale().size(Theme.typeScale().small, 12.0)))
         case None => line(glyph, said)
       })
   }
 
   private def workLine(w: Working): Container = {
-    val who = new Avatar(w.who, 18.0)
+    val who = new Avatar(w.who, Theme.density().of(18.0))
     MessageView.pressable(who, () => onAuthor().getOrElse(AuthorPressed.showPicture)(AuthorPressed(w.who, None)),
       AuthorPressed.answers(w.who, onAuthor()))
     val what = words(w.who.name + " · " + w.what)
     val took = words(ChatTime.span(now() - w.since), Theme.muted())
     w.cancel match {
-      case Some(stop) => line(who, what, took, new IconButton(MaterialIcon.Close, ChatWords.cancel, stop))
+      case Some(stop) => line(who, what, took, new IconButton(Icons.close(), ChatWords.cancel, stop))
       case None => line(who, what, took)
     }
   }
@@ -71,7 +81,7 @@ class StatusBar(working: Var[Vector[Working]], connection: Var[ConnectionState],
   private def countLine(all: Vector[Working]): Container = {
     val toggle = new IconButton(if (expanded()) MaterialIcon.ExpandMore else MaterialIcon.ExpandLess,
       if (expanded()) ChatWords.hide else ChatWords.show, () => expanded @= !expanded())
-    line(new Spinner(14.0, () => Theme.accent()),
+    line(new Spinner(spinnerSize, () => Theme.accent()),
       words(ChatWords.workingCount(all.size) + (if (expanded()) "" else " · " + all.map(_.who.name).distinct.mkString(", "))),
       toggle)
   }
@@ -87,7 +97,7 @@ class StatusBar(working: Var[Vector[Working]], connection: Var[ConnectionState],
     column.children ++= connectionLine(connection()).toVector ++ work
   }
 
-  size.height := (if (column.children().isEmpty) 0.0 else column.size.height() + 8.0)
+  size.height := (if (column.children().isEmpty) 0.0 else column.size.height() + padY * 2.0)
   backgroundColor := Theme.surface()
   children += column
   follow(working, (_: Vector[Working]) => if (showsWorking()) rebuild())

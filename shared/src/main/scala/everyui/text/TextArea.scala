@@ -29,7 +29,8 @@ import reactify.*
   *   message.submitted.attach(text => commit(text))
   * }}} */
 class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = false, val minHeight: Double = 72.0,
-               val maxHeight: Double = 240.0, points: Double = 14.0) extends Container {
+               val maxHeight: Double = 240.0,
+               points: Double = Theme.typeScale().size(Theme.typeScale().body, 14.0)) extends Container {
   val value: Var[String] = own(Var(""))
   /** Primary+Enter, with what it holds. */
   val submitted: Channel[String] = Channel[String]
@@ -90,7 +91,9 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
   private val direct = Platform.keyboardSupport()
   // its list of completions, made the first time it is given a source
   private var completer: Option[FieldCompletion] = None
-  private val pad = 10.0
+  // its room about its words (`Theme.density`) and the family code is set in (`codeFace`), read as it is made
+  private val pad = Theme.density().of(10.0)
+  private val codeFamily: String = TextArea.codeFace
   // the lines as they wrap and as Enter broke them, measured out of sight: how tall the box grows. Code in the
   // platform's field is not wrapped: as many lines as it is written as, each measured as one letter
   private val ruler = new TextView {
@@ -109,7 +112,7 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
 
   focusable @= true
   clickFocus @= true
-  radius @= 8.0
+  radius @= Theme.shape().corner(Theme.shape().field, 8.0)
   size.width @= width
   size.height := (if (grow) math.max(minHeight, math.min(maxHeight, lines())) else minHeight)
   borderWidth := (if (focused()) 2.5 else 1.0)
@@ -187,7 +190,7 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
   // its words in code's face, with code's tab stops and each line kept `whole` while it is `code`, else as a note's
   private def look(words: Component, font: FontFeature, whole: Boolean = true): Unit = {
     val plain = font.family()
-    font.family := (if (code()) TextArea.codeFace else plain)
+    font.family := (if (code()) codeFamily else plain)
     words.whiteSpace := (if (code() && whole) WhiteSpace.Pre else WhiteSpace.PreWrap)
     words.tabSize := (if (code()) TextArea.codeTabs else 8)
   }

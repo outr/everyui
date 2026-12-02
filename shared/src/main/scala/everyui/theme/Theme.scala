@@ -43,6 +43,13 @@ object Theme {
   val monoFamily: Token[String] = new Token("Roboto Mono")
   /** How faint what is out of use or set back is drawn, by role (`Dim`). */
   val dim: Token[Dim] = new Token(Dim())
+  /** How much of everybody else's bubble in a conversation is drawn, 0 to 1: None, the default, as much as the theme's
+    * surfaces are (`surfaceOpacity`, `MessageView.othersOpacity`); `Some` gives the bubbles their own. */
+  val bubbleOpacity: Token[Option[Double]] = new Token(None)
+  /** How whole the wash of Markdown's code blocks and code spans is drawn, 0 to 1: None, the default, worked out from
+    * the theme's surfaces and the code's contrast (`MarkdownView.codeContrast`); `Some` says outright. The same value
+    * as `MarkdownView.codeOpacity`. */
+  val codeOpacity: Token[Option[Double]] = new Token(None)
   /** "dark" or "light": which the palette's background is, by its luminance, followed as the palette changes. What a
     * page declares as its `color-scheme` (the browser's own scrollbars, controls and selection follow it, and a frame
     * of the same scheme is drawn clear over it), and what an app tells the frames it shows. */

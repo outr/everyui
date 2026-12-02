@@ -4,6 +4,7 @@ import everyui.font.MaterialIcon
 import everyui.i18n.Words
 import everyui.render.Platform
 import everyui.seam.{Action, ActionProvider, Placement}
+import everyui.theme.Icons
 
 /** Something done to a block of a `MarkdownView` from the buttons in its corner (`Markdown.blockActions`, and its older
   * form `MarkdownView.blockActions`): a glyph, what it does (its tooltip, and what a screen reader says of it unless
@@ -67,7 +68,7 @@ object BlockAction {
     * `CodeBlockView.plain`), "Copied" said once it is on the clipboard. */
   val copyCode: MarkdownBlock => List[BlockAction] = b =>
     if (b.kind != BlockKind.Code || !Platform.clipboard()) Nil
-    else List(new BlockAction(MaterialIcon.ContentCopy, Words("markdown.copy"), finished => copy(code(b), finished),
+    else List(new BlockAction(Icons.copy(), Words("markdown.copy"), finished => copy(code(b), finished),
       Words("markdown.copied"), "", "copy.code"))
 
   // a code block's code as it is now, as its Copy puts it
@@ -81,7 +82,7 @@ object BlockAction {
     * "Copied" said once it is on the clipboard. Only the outermost quote has it; one inside is copied with it. */
   val copyQuote: MarkdownBlock => List[BlockAction] = b =>
     if (b.kind != BlockKind.Quote || b.inside(BlockKind.Quote) || !Platform.clipboard()) Nil
-    else List(new BlockAction(MaterialIcon.ContentCopy, Words("markdown.copyQuote"),
+    else List(new BlockAction(Icons.copy(), Words("markdown.copyQuote"),
       finished => copy(b.plain, finished), Words("markdown.copied"), "", "copy.quote"))
 
   /** EveryUI's own: a code block's Copy and a quote's Copy quote. */
