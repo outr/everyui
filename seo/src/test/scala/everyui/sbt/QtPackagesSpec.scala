@@ -7,14 +7,19 @@ import org.scalatest.wordspec.AnyWordSpec
   * players, WebEngine (its widgets and its Quick) only for embeds, pkg-config's words, and the error naming each
   * package it does not find. */
 class QtPackagesSpec extends AnyWordSpec with Matchers {
+  // Qt D-Bus is linked on Linux alone (the screen reader's bus, e02d2900)
+  private val dbus: Seq[String] =
+    if (sys.props.getOrElse("os.name", "").toLowerCase.contains("linux")) Seq("Qt6DBus") else Nil
+  private val qt: Seq[String] = Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick") ++ dbus
+
   "The Qt backend's packages" should {
     "be Qt 6's Widgets, Svg and Quick, and libcurl, with Multimedia only for players and WebEngine only for embeds" in {
-      QtPackages.packages(web = false, media = false) shouldBe Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "libcurl")
-      QtPackages.packages(web = false, media = true) shouldBe Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "Qt6Multimedia", "libcurl")
+      QtPackages.packages(web = false, media = false) shouldBe qt :+ "libcurl"
+      QtPackages.packages(web = false, media = true) shouldBe qt ++ Seq("Qt6Multimedia", "libcurl")
       QtPackages.packages(web = true, media = false) shouldBe
-        Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "Qt6WebEngineWidgets", "Qt6WebEngineQuick", "libcurl")
+        qt ++ Seq("Qt6WebEngineWidgets", "Qt6WebEngineQuick", "libcurl")
       QtPackages.packages(web = true, media = true) shouldBe
-        Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "Qt6Multimedia", "Qt6WebEngineWidgets", "Qt6WebEngineQuick", "libcurl")
+        qt ++ Seq("Qt6Multimedia", "Qt6WebEngineWidgets", "Qt6WebEngineQuick", "libcurl")
     }
 
     "read pkg-config's flags as their words" in {
@@ -25,11 +30,11 @@ class QtPackagesSpec extends AnyWordSpec with Matchers {
 
     "name each package pkg-config does not find, and what to install" in {
       val found = Set("Qt6Widgets", "libcurl")
-      QtPackages.missing(web = false, media = false, found) shouldBe Seq("Qt6Svg", "Qt6Quick")
+      QtPackages.missing(web = false, media = false, found) shouldBe Seq("Qt6Svg", "Qt6Quick") ++ dbus
       QtPackages.missing(web = true, media = true, found) shouldBe
-        Seq("Qt6Svg", "Qt6Quick", "Qt6Multimedia", "Qt6WebEngineWidgets", "Qt6WebEngineQuick")
-      QtPackages.missing(web = true, media = true, found ++ Set("Qt6Svg", "Qt6Quick", "Qt6Multimedia", "Qt6WebEngineWidgets",
-        "Qt6WebEngineQuick")) shouldBe Nil
+        Seq("Qt6Svg", "Qt6Quick") ++ dbus ++ Seq("Qt6Multimedia", "Qt6WebEngineWidgets", "Qt6WebEngineQuick")
+      QtPackages.missing(web = true, media = true, found ++ dbus ++ Set("Qt6Svg", "Qt6Quick", "Qt6Multimedia",
+        "Qt6WebEngineWidgets", "Qt6WebEngineQuick")) shouldBe Nil
       val said = QtPackages.problem(web = true, media = true, Seq("Qt6Svg", "Qt6WebEngineWidgets"))
       said should include("which finds no Qt6Svg, Qt6WebEngineWidgets:")
       said should include("Qt 6.4 or later: base, Svg, Declarative (Quick), Multimedia, WebEngine, and libcurl")
@@ -40,7 +45,7 @@ class QtPackagesSpec extends AnyWordSpec with Matchers {
     "run pkg-config as the build says, a container's where its compiler is one" in {
       // echo stands in for a command that runs the container's pkg-config: what it is given is what it would be asked
       QtPackages.flags("--cflags", web = false, media = true, pkgConfig = Seq("echo", "in-container")) shouldBe
-        Seq("in-container", "--cflags", "Qt6Widgets", "Qt6Svg", "Qt6Quick", "Qt6Multimedia", "libcurl")
+        Seq("in-container", "--cflags") ++ qt ++ Seq("Qt6Multimedia", "libcurl")
       QtPackages.exists("Qt6Widgets", pkgConfig = Seq("true")) shouldBe true
       QtPackages.exists("Qt6Widgets", pkgConfig = Seq("false")) shouldBe false
       QtPackages.pkgConfig shouldBe Seq("pkg-config")
