@@ -25,7 +25,8 @@ import everyui.{Color, Shadow}
   * {{{
   *   // NaboTV's Flutter look: a navy fill, a cyan ring and a cyan glow about it
   *   Theme.focusLook @= FocusLook(ring = Some(Color.fromHex("00e5ff")), ringWidth = Some(3.0),
-  *     fill = Some(Color.fromHex("1a2a4f")), glow = Some(Shadow(0.0, 0.0, 16.0, Color.fromHex("00e5ff").withAlpha(0.45))))
+  *     fill = Some(Color.fromHex("1a2a4f")), glow = Some(Shadow(0.0, 0.0, 16.0,
+  *     Color.fromHex("00e5ff").withAlpha(0.45))))
   * }}} */
 final case class FocusLook(ring: Option[Color] = None, ringWidth: Option[Double] = None,
                            ringOffset: Option[Double] = None, fill: Option[Color] = None, fills: Boolean = true,
@@ -63,16 +64,15 @@ object FocusLook {
   def offset: Boolean = Theme.focusLook().ringOffset.nonEmpty
 
   /** `part`'s ring drawn outside it, as far out as the look's `ringOffset` (a ring of its own, `width` wide in `colour`
-    * while `lit`, its corner the part's grown with it, the pointer going through it), rather than on its edge: true
-    * where it is, and the part then keeps its edge at rest; false where the part cannot hold it, which lays out what
-    * it holds or cuts it to its box by asking (`clipsToBox`), and rings its edge as before. What it holds may then
+    * while `lit`, its corner the part's grown with it, the pointer going through it), rather than on its edge, the
+    * part then keeping its edge at rest (`onEdge`); not where the part cannot hold it, which lays out what it holds
+    * or cuts it to its box by asking (`clipsToBox`), and rings its edge as before. What it holds may then
     * hang out of it (`clipsToBox` Some(false)), as the ring does. Asked by a kind that rings its focus as it is made,
     * where the look sets an `offset`. */
-  def ringOutside(part: Container, lit: () => Boolean, colour: () => Color, width: () => Double): Boolean =
-    if (part.layout().nonEmpty || part.clipsToBox().contains(true)) false
-    else {
+  def ringOutside(part: Container, lit: () => Boolean, colour: () => Color, width: () => Double): Unit =
+    if (part.layout().isEmpty && !part.clipsToBox().contains(true)) {
       part.clipsToBox @= Some(false)
-      val ring = new Container
+      val ring = new OutsideRing
       // from the part's edge out to the ring's far side: the offset, then the ring, drawn inside its own box
       val reach = () => Theme.focusLook().ringOffset.getOrElse(0.0) + width()
       ring.position.left := -reach()
@@ -84,6 +84,16 @@ object FocusLook {
       ring.borderWidth := (if (lit()) width() else 0.0)
       everyui.render.Gestures.passThrough(ring.node)
       part.children += ring
-      true
     }
+
+  /** Whether `part` rings its focus on its own edge, as every kind does where the look sets no offset; false where it
+    * holds its ring outside it (`ringOutside`), its edge then at rest. Read in a kind's binding, it asks after its
+    * ring only where the look sets an offset. */
+  def onEdge(part: everyui.component.Component): Boolean = Theme.focusLook().ringOffset.isEmpty || (part match {
+    case box: Container => !box.children().exists {
+      case _: OutsideRing => true
+      case _ => false
+    }
+    case _ => true
+  })
 }

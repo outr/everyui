@@ -75,10 +75,10 @@ class StackedPane(heading: String, val content: Component, val collapsed: Var[Bo
   header.backgroundColor := (if (Theme.lighting().litOn(header)) FocusLook.groundOf(Theme.control(), Color.Clear)
     else if (Theme.lighting().hover && hovered()) Theme.control().withAlpha(0.6) else Color.Clear)
   // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
-  private val headerRingOut: Boolean = FocusLook.offset &&
+  if (FocusLook.offset)
     FocusLook.ringOutside(header, () => Theme.lighting().litOn(header),
       () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(1.0))
-  header.borderWidth := (if (Theme.lighting().litOn(header) && !headerRingOut) FocusLook.widthOf(1.0) else 0.0)
+  header.borderWidth := (if (Theme.lighting().litOn(header) && FocusLook.onEdge(header)) FocusLook.widthOf(1.0) else 0.0)
   // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
   if (FocusLook.glowing) FocusLook.glow(header, () => Theme.lighting().litOn(header))
   header.borderColor := FocusLook.ringOf(Theme.accent())

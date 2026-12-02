@@ -86,12 +86,12 @@ class DateField(label: => String = DateWords.date, val value: Var[Option[Calenda
       face.size.height @= Theme.density().of(56.0)
       face.radius @= Theme.shape().corner(Theme.shape().field, 10.0)
       // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
-      val faceRingOut: Boolean = FocusLook.offset && FocusLook.ringOutside(face, () => face.focusShown(),
+      if (FocusLook.offset) FocusLook.ringOutside(face, () => face.focusShown(),
         () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.5))
-      face.borderWidth := (if (face.focusShown() && !faceRingOut) FocusLook.widthOf(2.5) else 1.0)
+      face.borderWidth := (if (face.focusShown() && FocusLook.onEdge(face)) FocusLook.widthOf(2.5) else 1.0)
       // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
       if (FocusLook.glowing) FocusLook.glow(face, () => face.focusShown())
-      face.borderColor := (if (face.focusShown() && !faceRingOut) FocusLook.ringOf(Theme.accent()) else Theme.edge())
+      face.borderColor := (if (face.focusShown() && FocusLook.onEdge(face)) FocusLook.ringOf(Theme.accent()) else Theme.edge())
       face.backgroundColor :=
         (if (face.focusShown()) FocusLook.groundOf(Theme.controlLit(), Theme.raised()) else Theme.raised())
       face.semantics := Semantics.button(label + ", " + value().map(d => format.write(d)).getOrElse(""))

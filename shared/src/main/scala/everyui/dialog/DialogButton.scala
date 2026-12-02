@@ -37,12 +37,12 @@ class DialogButton(val action: DialogAction, points: Double = Theme.typeScale().
   size.height @= tall
   radius @= Theme.shape().corner(Theme.shape().button, points * 0.7)
   // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
-  private val ringOut: Boolean = FocusLook.offset && FocusLook.ringOutside(this, () => focusShown(),
+  if (FocusLook.offset) FocusLook.ringOutside(this, () => focusShown(),
     () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.5))
-  borderWidth := (if (focusShown() && !ringOut) FocusLook.widthOf(2.5) else 1.0)
+  borderWidth := (if (focusShown() && FocusLook.onEdge(this)) FocusLook.widthOf(2.5) else 1.0)
   // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
   if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
-  borderColor := (if (focusShown() && !ringOut) FocusLook.ringOf(Theme.accent())
+  borderColor := (if (focusShown() && FocusLook.onEdge(this)) FocusLook.ringOf(Theme.accent())
     else if (action.danger) Theme.danger() else Theme.border())
   backgroundColor := (if (focusShown())
     FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Color.Clear)

@@ -148,11 +148,12 @@ object Focus {
     val held = if (over) c else on.getOrElse(c)
     // ringed outside it, where the look sets the ring off (`FocusLook.ringOffset`), else on its edge, or over what it
     // holds on a layer of its own
-    val outside = rings && everyui.theme.FocusLook.offset && (held match {
+    if (rings && everyui.theme.FocusLook.offset) held match {
       case box: Container => everyui.theme.FocusLook.ringOutside(box, lit,
         () => everyui.theme.FocusLook.ringOf(own()), () => everyui.theme.FocusLook.widthOf(2.5))
-      case _ => false
-    })
+      case _ => ()
+    }
+    val outside = !everyui.theme.FocusLook.onEdge(held)
     if (rings && !outside) {
       val part = if (over) c match {
         case box: Container => edge(box)

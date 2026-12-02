@@ -55,13 +55,13 @@ class CalendarDay(calendar: Calendar, index: Int, cellWidth: Double, cellHeight:
       if (calendar.lighting().hover && event.pointer.hover()) Theme.controlLit() else Color.Clear)
     else if (lit()) Theme.controlLit() else Color.Clear)
   // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
-  private val circleRingOut: Boolean = FocusLook.offset && FocusLook.ringOutside(circle, () => cursorLit(),
+  if (FocusLook.offset) FocusLook.ringOutside(circle, () => cursorLit(),
     () => FocusLook.ringOf(if (mark().selected) Theme.text() else Theme.accent()), () => FocusLook.widthOf(2.5))
-  circle.borderWidth := (if (cursorLit() && !circleRingOut) FocusLook.widthOf(2.5) else if (today()) 1.0 else 0.0)
+  circle.borderWidth := (if (cursorLit() && FocusLook.onEdge(circle)) FocusLook.widthOf(2.5) else if (today()) 1.0 else 0.0)
   // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
   if (FocusLook.glowing) FocusLook.glow(circle, () => cursorLit())
   circle.borderColor :=
-    (if (cursorLit() && !circleRingOut) FocusLook.ringOf(if (mark().selected) Theme.text() else Theme.accent())
+    (if (cursorLit() && FocusLook.onEdge(circle)) FocusLook.ringOf(if (mark().selected) Theme.text() else Theme.accent())
       else Theme.accent())
 
   number.content := date().day.toString

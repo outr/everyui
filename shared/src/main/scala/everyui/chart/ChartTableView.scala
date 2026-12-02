@@ -85,9 +85,9 @@ object ChartTableView {
       radius @= Theme.shape().corner(Theme.shape().button, 4.0)
       focusable @= true
       // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
-      val ringOut: Boolean = FocusLook.offset && FocusLook.ringOutside(this, () => focusShown(),
+      if (FocusLook.offset) FocusLook.ringOutside(this, () => focusShown(),
         () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.0))
-      borderWidth := (if (focusShown() && !ringOut) FocusLook.widthOf(2.0) else 0.0)
+      borderWidth := (if (focusShown() && FocusLook.onEdge(this)) FocusLook.widthOf(2.0) else 0.0)
       // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
       if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
       borderColor := FocusLook.ringOf(Theme.accent())

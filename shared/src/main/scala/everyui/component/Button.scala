@@ -204,12 +204,12 @@ class Button(name: String, action: () => Unit = () => (), style: ButtonStyle = B
     else Color.Clear
   }
   // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
-  private val ringOut: Boolean = FocusLook.offset && FocusLook.ringOutside(this, () => ringed,
+  if (FocusLook.offset) FocusLook.ringOutside(this, () => ringed,
     () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.5))
-  borderWidth := (if (ringed && !ringOut) FocusLook.widthOf(2.5) else if (style == ButtonStyle.Outlined) 1.0 else 0.0)
+  borderWidth := (if (ringed && FocusLook.onEdge(this)) FocusLook.widthOf(2.5) else if (style == ButtonStyle.Outlined) 1.0 else 0.0)
   // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
   if (FocusLook.glowing) FocusLook.glow(this, () => ringed)
-  borderColor := (if (ringed && !ringOut) FocusLook.ringOf(Theme.accent())
+  borderColor := (if (ringed && FocusLook.onEdge(this)) FocusLook.ringOf(Theme.accent())
     else if (danger() && style == ButtonStyle.Outlined) Theme.danger()
     else if (lit() && style == ButtonStyle.Outlined) Theme.accent() else Theme.edge())
   tapSlop @= true

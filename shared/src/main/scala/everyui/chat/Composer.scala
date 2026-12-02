@@ -464,12 +464,12 @@ class Composer(onSend: Draft => Unit,
   chip.size.height @= chipTall
   chip.radius @= chipCorner
   // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
-  private val chipRingOut: Boolean = FocusLook.offset && FocusLook.ringOutside(chip, () => chip.focusShown(),
+  if (FocusLook.offset) FocusLook.ringOutside(chip, () => chip.focusShown(),
     () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.0))
-  chip.borderWidth := (if (chip.focusShown() && !chipRingOut) FocusLook.widthOf(2.0) else 1.0)
+  chip.borderWidth := (if (chip.focusShown() && FocusLook.onEdge(chip)) FocusLook.widthOf(2.0) else 1.0)
   // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
   if (FocusLook.glowing) FocusLook.glow(chip, () => chip.focusShown())
-  chip.borderColor := (if (chip.focusShown() && !chipRingOut) FocusLook.ringOf(Theme.accent()) else Theme.border())
+  chip.borderColor := (if (chip.focusShown() && FocusLook.onEdge(chip)) FocusLook.ringOf(Theme.accent()) else Theme.border())
   chip.backgroundColor := (if (chip.focusShown())
     FocusLook.groundOf(Theme.controlLit(), if (chip.event.pointer.over()) Theme.controlLit() else Theme.raised())
     else if (chip.event.pointer.over()) Theme.controlLit() else Theme.raised())
@@ -489,13 +489,13 @@ class Composer(onSend: Draft => Unit,
   card.radius := cornerRadius()
   card.backgroundColor := Theme.raised()
   // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
-  private val cardRingOut: Boolean = FocusLook.offset && FocusLook.ringOutside(card,
+  if (FocusLook.offset) FocusLook.ringOutside(card,
     () => !dropping() && field.focused(), () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.0))
-  card.borderWidth := (if (dropping()) 2.0 else if (field.focused() && !cardRingOut) FocusLook.widthOf(2.0) else 1.0)
+  card.borderWidth := (if (dropping()) 2.0 else if (field.focused() && FocusLook.onEdge(card)) FocusLook.widthOf(2.0) else 1.0)
   // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
   if (FocusLook.glowing) FocusLook.glow(card, () => !dropping() && field.focused())
   card.borderColor := (if (dropping()) Theme.accent()
-    else if (field.focused() && !cardRingOut) FocusLook.ringOf(Theme.accent()) else Theme.border())
+    else if (field.focused() && FocusLook.onEdge(card)) FocusLook.ringOf(Theme.accent()) else Theme.border())
 
   private val trayShown: Val[Boolean] = own(Val(crowded() && trayOpen()))
   // how many chips the row holds (`chips`: the files', the app's, and those of the app's places)

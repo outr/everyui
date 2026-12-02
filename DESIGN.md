@@ -3420,7 +3420,8 @@ spec and nothing allocated while unset (`LookCostSpec`):
   `offset + width` out on every side, its corner the part's grown with it, the pointer going through it), the part's
   edge left at rest. A part's own clip would cut it, so the part lets what it holds hang out of it (`clipsToBox`
   Some(false)); one that lays out what it holds or clips by asking keeps the ring on its edge. Read as the kind is
-  made, so nothing is made or bound without it. `RingOffsetSpec`: a button, a switch, a select and a decorated card
+  made, so nothing is made or bound without it, and a kind keeps no field for it: its edge asks `FocusLook.onEdge`,
+  which looks for its `OutsideRing` only where the look sets an offset. `RingOffsetSpec`: a button, a switch, a select and a decorated card
   ringed 2 px out.
 
 ### For every future request

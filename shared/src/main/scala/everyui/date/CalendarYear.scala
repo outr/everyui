@@ -38,14 +38,14 @@ class CalendarYear(calendar: Calendar, index: Int, cellWidth: Double, cellHeight
       if (calendar.lighting().hover && event.pointer.hover()) Theme.controlLit() else Color.Clear)
     else if (lit()) Theme.controlLit() else Color.Clear)
   // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
-  private val pillRingOut: Boolean = FocusLook.offset && FocusLook.ringOutside(pill, () => cursorLit(),
+  if (FocusLook.offset) FocusLook.ringOutside(pill, () => cursorLit(),
     () => FocusLook.ringOf(if (current()) Theme.text() else Theme.accent()), () => FocusLook.widthOf(2.5))
   pill.borderWidth :=
-    (if (cursorLit() && !pillRingOut) FocusLook.widthOf(2.5) else if (year() == calendar.today.year) 1.0 else 0.0)
+    (if (cursorLit() && FocusLook.onEdge(pill)) FocusLook.widthOf(2.5) else if (year() == calendar.today.year) 1.0 else 0.0)
   // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
   if (FocusLook.glowing) FocusLook.glow(pill, () => cursorLit())
   pill.borderColor :=
-    (if (cursorLit() && !pillRingOut) FocusLook.ringOf(if (current()) Theme.text() else Theme.accent())
+    (if (cursorLit() && FocusLook.onEdge(pill)) FocusLook.ringOf(if (current()) Theme.text() else Theme.accent())
       else Theme.accent())
 
   words.content := year().toString
