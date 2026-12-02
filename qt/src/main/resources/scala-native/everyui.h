@@ -75,8 +75,9 @@ enum eui_event {
 int32_t eui_init(const char *app, int32_t width, int32_t height, eui_event_fn callback);
 int32_t eui_load_font(const char *path);
 // the loop, until the window closes or eui_quit; then the window, its nodes and the application let go, so nothing of the
-// layer is called after it (but eui_after from another thread, which is dropped)
-void eui_run(void);
+// layer is called after it (but eui_after from another thread, which is dropped). What Qt's loop ended with: 0 as the app
+// quits, otherwise what ended it (the X server gone: xcb's error, as Qt exits its loop with it)
+int32_t eui_run(void);
 void eui_quit(void);
 // A window is named by its content's node, its root (0: the first still open). The first is made by eui_init and given
 // its root by eui_set_root; another is made by eui_window_open, its root a node in no window, and is shown by
@@ -270,6 +271,8 @@ uint64_t eui_test_window(int32_t *lost);
 int32_t eui_test_swap_interval(void);
 // whether Qt's pixmap cache keeps a pixmap put in it: 0, so its housekeeping timer never wakes an idle window
 int32_t eui_test_pixmap_cache(void);
+// Qt's loop ended with `code`, as Qt ends it where the X server goes away (QApplication::exit): what eui_run returns
+void eui_test_exit(int32_t code);
 void eui_test_pump(double ms);
 // the idle audit (the program's IdleAudit): on (1) every event the loop delivers is counted by what it was for, until
 // off (0); a report is what it counted since the last (frames, timers, effects and posted calls a second, motions

@@ -3189,7 +3189,7 @@ int32_t eui_load_font(const char *path) {
   return added ? 0 : 1;
 }
 
-void eui_run() {
+int32_t eui_run() {
   // every window made before the loop shown, but one hidden before it ran (a tray's), which is made and never shown
   for (Win *w : std::vector<Win *>(wins)) {
     if (w->closed) continue;
@@ -3207,7 +3207,7 @@ void eui_run() {
     else w->top->show();
     w->top->windowHandle()->installEventFilter(ticks);
   }
-  QApplication::exec();
+  const int ended = QApplication::exec();
   // the loop over: what the modules hold of Qt let go of first (a web engine's views and pages), then the widgets, then
   // the application, whose end stops what it started (WebEngine's threads), so none of them runs on into the process's
   // exit, as one did now and then (a GPU thread calling into a GL already torn down). The program hears nothing of it.
@@ -3243,9 +3243,13 @@ void eui_run() {
     app = nullptr;
   }
   delete ending;
+  return ended;
 }
 
 void eui_quit() { onMain([] { QApplication::quit(); }); }
+
+// the loop ended with `code`, as Qt ends it where the X server goes away (QtDisplaySpec)
+void eui_test_exit(int32_t code) { onMain([code] { QApplication::exit(code); }); }
 
 // and the windows composed through Qt's RHI (OpenGL) from the first: a web view draws its picture into the window that
 // way, and a window shown with plain raster pixels was destroyed and made again as the first view came (Qt changes a

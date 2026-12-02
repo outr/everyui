@@ -178,7 +178,7 @@ object Abi {
   def eui_init(app: String, width: Int, height: Int): Int =
     Zone.acquire { implicit z => Lib.eui_init(cstr(app), width, height, events) }
   def eui_load_font(path: String): Int = Zone.acquire { implicit z => Lib.eui_load_font(cstr(path)) }
-  def eui_run(): Unit = Lib.eui_run()
+  def eui_run(): Int = Lib.eui_run()
   def eui_quit(): Unit = Lib.eui_quit()
   def eui_share_gl(): Unit = Lib.eui_share_gl()
   /** A window (by its root, 0 the first open): its size where above 0, and shown (1), hidden (0), raised (2), closed (3). */
@@ -352,6 +352,7 @@ object Abi {
   def eui_test_window(lost: Array[Int]): Long = Lib.eui_test_window(lost.at(0)).toLong
   def eui_test_swap_interval(): Int = Lib.eui_test_swap_interval()
   def eui_test_pixmap_cache(): Int = Lib.eui_test_pixmap_cache()
+  def eui_test_exit(code: Int): Unit = Lib.eui_test_exit(code)
   def eui_test_pump(ms: Double): Unit = Lib.eui_test_pump(ms)
   def eui_test_target(win: Long): Unit = Lib.eui_test_target(win)
 }

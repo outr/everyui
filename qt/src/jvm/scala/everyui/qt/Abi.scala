@@ -62,7 +62,7 @@ object Abi {
     Frame(f => Lib.eui_init(f.str(app), width, height, Lib.eui_event_fn(events)))
   }
   def eui_load_font(path: String): Int = Frame(f => Lib.eui_load_font(f.str(path)))
-  def eui_run(): Unit = {
+  def eui_run(): Int = {
     looping = true
     try Lib.eui_run() finally looping = false
   }
@@ -256,6 +256,7 @@ object Abi {
   }
   def eui_test_swap_interval(): Int = Lib.eui_test_swap_interval()
   def eui_test_pixmap_cache(): Int = Lib.eui_test_pixmap_cache()
+  def eui_test_exit(code: Int): Unit = Lib.eui_test_exit(code)
   def eui_test_pump(ms: Double): Unit = Lib.eui_test_pump(ms)
   def eui_test_target(win: Long): Unit = Lib.eui_test_target(win)
 }

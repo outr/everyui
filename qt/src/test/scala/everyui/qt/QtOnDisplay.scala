@@ -30,9 +30,10 @@ object QtOnDisplay {
 
   /** `command` with `args` on a display of its own at `scale` (QT_SCALE_FACTOR), its walk `walk` (none for "", as a
     * person's launch has none), in `dir`, its runtime directory (where the app's lock elects its primary) one of its own,
-    * drawn by `renderer` (EVERYUI_QT_RENDERER: raster or quick). */
+    * drawn by `renderer` (EVERYUI_QT_RENDERER: raster or quick). With `lose`, its display's server is stopped once the app
+    * has logged a line with it in (QtDisplaySpec: an app whose display goes away). */
   def run(command: Seq[String], args: Seq[String], walk: String, scale: String, dir: File, seconds: Int = 180,
-          renderer: String = QtOnDisplay.renderer): Ran = {
+          renderer: String = QtOnDisplay.renderer, lose: String = ""): Ran = {
     dir.mkdirs()
     val (display, server) = xvfb()
     try {
@@ -58,7 +59,15 @@ object QtOnDisplay {
       // child ended and can come back before this one has, and a run read its log, and took its display away, half way
       // through its walk
       val until = System.nanoTime() + seconds * 1000000000L
-      while (app.isAlive && System.nanoTime() < until) app.waitFor(100L, TimeUnit.MILLISECONDS)
+      var lost = false
+      while (app.isAlive && System.nanoTime() < until) {
+        app.waitFor(100L, TimeUnit.MILLISECONDS)
+        if (lose.nonEmpty && !lost && log.isFile &&
+            new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains(lose)) {
+          lost = true
+          server.destroy()
+        }
+      }
       val code = if (!app.isAlive) app.exitValue() else {
         app.destroyForcibly()
         while (app.isAlive) app.waitFor(100L, TimeUnit.MILLISECONDS)

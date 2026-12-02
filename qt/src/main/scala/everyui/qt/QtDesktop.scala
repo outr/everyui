@@ -119,7 +119,13 @@ object QtDesktop {
     Platform.later(() => placed(first))
     arg("walk").foreach(QtWalk.start)
     everyui.debug.Debug.launch()
-    Abi.eui_run()
+    // a loop ended by anything but the app quitting (its X server gone: Qt ends its loop with xcb's error) ends the
+    // process with that code, not 0 as if the app had quit, so what launched it hears it failed
+    val ended = Abi.eui_run()
+    if (ended != 0) {
+      System.err.println("everyui: the window system ended the app (" + ended.toString + ")")
+      sys.exit(ended)
+    }
   }
 
   /** `w`'s own events heard: its focus, its being minimised (away) and restored (back: `Presence`), its closing (its size

@@ -35,6 +35,7 @@ import everyui.render.Platform
   *   pick          the file chooser opened for a file (the desktop portal's where there is one), what it gives logged
   *   window        the window's native id and how many times its native surface has been let go, logged
   *   quit          the app ends
+  *   exit:3        Qt's loop ended with that code, as Qt ends it where the X server goes away
   * }}} */
 object QtWalk {
   /** The frames recorded: their intervals' median and 99th percentile, how many ran over 25 ms, the app's work in
@@ -211,9 +212,10 @@ object QtWalk {
         case "tree" => QtWalk.tree(everyui.ui, "")
         case "memory" => Platform.log("[measure] " + QtWalk.memory())
         case "quit" => Platform.quit()
+        case "exit" => Abi.eui_test_exit(what.toInt)
         case other => Platform.log("[walk] no such step: " + other)
       }
       Platform.log("[walk] " + step)
-      if (verb != "quit") Platform.after(pause, () => next(rest))
+      if (verb != "quit" && verb != "exit") Platform.after(pause, () => next(rest))
   }
 }
