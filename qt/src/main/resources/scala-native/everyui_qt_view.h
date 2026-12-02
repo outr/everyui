@@ -75,6 +75,12 @@ struct View {
   // what an embed's guest is drawn as (a web guest's WebEngineView, in an item of its own), kept filling node `id`'s
   // item under all it holds; null to take it away (DESIGN.md: "Embeds on Quick")
   virtual void embed(uint64_t id, QQuickItem *guest) = 0;
+  // what a screen reader is told of the window (DESIGN.md: "Accessibility on Quick"): the window on the screen that
+  // draws it; where node `id` is drawn in it, in its coordinates (its item's box through every transform it is under,
+  // brought up to date first), empty where it has no item; and the item an embed's guest hangs in at node `id`
+  virtual QWindow *onScreen() = 0;
+  virtual QRectF extent(uint64_t id) = 0;
+  virtual QQuickItem *guest(uint64_t id) = 0;
   // a person's event (in the window's coordinates) handed to the window's items as Qt Quick delivers it: to an embed's
   // guest under the pointer or with the focus. Whether it was taken
   virtual bool deliver(QEvent *e) = 0;

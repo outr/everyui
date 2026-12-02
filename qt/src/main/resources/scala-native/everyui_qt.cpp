@@ -11,6 +11,7 @@
 #include "everyui_qt.h"
 #include "everyui_qt_view.h"
 
+#include <QAccessibleObject>
 #include <QAccessibleWidget>
 #include <QBackingStore>
 #include <QCache>
@@ -56,6 +57,7 @@
 #include <QWheelEvent>
 #include <QWindow>
 #include <QPlatformSurfaceEvent>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QInputMethod>
 #include <QInputMethodEvent>
@@ -1773,11 +1775,61 @@ QAccessible::Role roleOf(const QString &name) {
 // a node's state for AT-SPI (EUI_SEMANTIC_STATE): "checked=1 expanded=0 selected=1 disabled=1 busy=1 value=3 min=0 max=10"
 QHash<uint64_t, QHash<QString, double>> semantics;
 
+// the layer's own interfaces (a node's, a window's), as made: what `accessibleAfresh` keeps
+QSet<const QAccessibleInterface *> ownAccessibles;
+
 // a node to AT-SPI: its role, name, description, state and value as the program gave them, else what its kind is
 class EuiAccessible : public QAccessibleWidget, public QAccessibleValueInterface {
 public:
-  explicit EuiAccessible(QWidget *w) : QAccessibleWidget(w) {}
+  explicit EuiAccessible(QWidget *w) : QAccessibleWidget(w) { ownAccessibles.insert(this); }
+  ~EuiAccessible() override { ownAccessibles.remove(this); }
   Node *self() const { return node(idOf(object())); }
+  // where it is on the screen: its own box (not its widget's, which stands on whole pixels and is grown to hold what of
+  // its children spills out of it); under the quick renderer its item's, through every transform it is under, in the
+  // window on the screen (DESIGN.md: "Accessibility on Quick")
+  QRect rect() const override {
+    const uint64_t id = idOf(object());
+    Node *k = node(id);
+    if (!k) return QAccessibleWidget::rect();
+    if (View *v = view ? viewOf(id) : nullptr)
+      if (QWindow *q = v->onScreen()) {
+        const QRectF r = v->extent(id);
+        if (!r.isNull()) return r.translated(q->mapToGlobal(QPoint(0, 0))).toAlignedRect();
+      }
+    if (k->ownF.isEmpty()) return QAccessibleWidget::rect();
+    // turned and scaled about its middle, and with every box it is in, as raster paints it (its widget never turns)
+    auto boxOf = [](const Node &a) { return a.ownF.translated(a.widget->mapToGlobal(QPoint(0, 0))); };
+    QTransform t;
+    for (Node *a = k; a; a = node(a->parent)) {
+      const double turn = rotationNow(*a);
+      const QPointF s = scaleNow(*a);
+      if (turn == 0 && s == QPointF(1, 1)) continue;
+      const QPointF c = boxOf(*a).center();
+      t = t * QTransform().translate(c.x(), c.y()).rotateRadians(turn).scale(s.x(), s.y()).translate(-c.x(), -c.y());
+    }
+    return t.mapRect(boxOf(*k)).toAlignedRect();
+  }
+  QWindow *window() const override {
+    View *v = view ? viewOf(idOf(object())) : nullptr;
+    QWindow *q = v ? v->onScreen() : nullptr;
+    return q ? q : QAccessibleWidget::window();
+  }
+  // an embed's guest under the quick renderer, an item of the window's where raster's is a widget of its node's: its
+  // last child
+  QAccessibleInterface *guest() const {
+    const uint64_t id = idOf(object());
+    View *v = view ? viewOf(id) : nullptr;
+    QQuickItem *g = v ? v->guest(id) : nullptr;
+    return g ? QAccessible::queryAccessibleInterface(g) : nullptr;
+  }
+  int childCount() const override { return QAccessibleWidget::childCount() + (guest() ? 1 : 0); }
+  QAccessibleInterface *child(int i) const override {
+    return i == QAccessibleWidget::childCount() ? guest() : QAccessibleWidget::child(i);
+  }
+  int indexOfChild(const QAccessibleInterface *c) const override {
+    if (c && c == guest()) return QAccessibleWidget::childCount();
+    return QAccessibleWidget::indexOfChild(c);
+  }
   QHash<QString, double> said() const { return semantics.value(idOf(object())); }
   QAccessible::Role role() const override {
     Node *k = self();
@@ -1855,15 +1907,160 @@ public:
 // what eui_announce says before Qt 6.8, which has no announcement: an alert of its own
 QPointer<QWidget> announcer;   // (let go with the window it is in)
 
+// ---- accessibility under the quick renderer (DESIGN.md: "Accessibility on Quick") ---------------------------------
+// The window's model (raster's widgets, never on the screen) is what a screen reader reads under either renderer: the
+// same tree, the same objects, the same events (a field's caret and text, the focus, a state changed, an announcement).
+// What differs is where it is: each window of the model's says it is the window on the screen that draws it (its place,
+// its size, whether it is shown), each node its item's box in that window, and the app's windows are the models alone,
+// never the Quick windows beside them, which hold nothing of their own for a reader.
+
+// the window on the screen drawing a top level of raster's (its model, under the quick renderer), null under raster
+QWindow *onScreenOf(const QWidget *top) {
+  View *v = view ? viewAt(top) : nullptr;
+  return v ? v->onScreen() : nullptr;
+}
+
+// the model a window on the screen draws (the quick renderer's), null for any other window
+QWidget *modelOf(const QWindow *q) {
+  if (!view || !q) return nullptr;
+  for (Win *w : wins)
+    if (w->view && w->view->onScreen() == q) return w->top;
+  for (auto i = popupViews.cbegin(); i != popupViews.cend(); ++i)
+    if (i.value() && i.value()->onScreen() == q)
+      if (Node *n = node(i.key())) return n->widget;
+  return nullptr;
+}
+
+// a window of the app's (its model's top level under quick): where it is, and whether it is shown, as the window on the
+// screen is
+class EuiWindowAccessible : public QAccessibleWidget {
+public:
+  EuiWindowAccessible(QWidget *top, QAccessible::Role role) : QAccessibleWidget(top, role) {
+    ownAccessibles.insert(this);
+  }
+  ~EuiWindowAccessible() override { ownAccessibles.remove(this); }
+  QWindow *window() const override {
+    QWindow *q = onScreenOf(widget());
+    return q ? q : QAccessibleWidget::window();
+  }
+  QRect rect() const override {
+    QWindow *q = onScreenOf(widget());
+    return q ? QRect(q->mapToGlobal(QPoint(0, 0)), q->size()) : QAccessibleWidget::rect();
+  }
+  QAccessible::State state() const override {
+    QAccessible::State s = QAccessibleWidget::state();
+    if (QWindow *q = onScreenOf(widget())) {
+      s.invisible = !q->isVisible();
+      s.active = q->isActive();
+    }
+    return s;
+  }
+};
+
+// the app: its windows shown, the quick renderer's models in place of the windows drawing them (shown as those are);
+// never a window no one sees (Qt WebEngine's offscreen window under raster, which holds a second copy of a guest's page)
+class EuiApplicationAccessible : public QAccessibleApplication {
+public:
+  QList<QObject *> windows() const {
+    QList<QObject *> all;
+    for (QWindow *w : QGuiApplication::topLevelWindows()) {
+      if (w->type() == Qt::Popup || modelOf(w)) continue;
+      QAccessibleInterface *r = w->accessibleRoot();
+      if (!r || !r->object()) continue;
+      QWindow *q = r->object()->isWidgetType() ? onScreenOf(static_cast<QWidget *>(r->object())) : nullptr;
+      if ((q ? q : w)->isVisible()) all.append(r->object());
+    }
+    return all;
+  }
+  int childCount() const override { return int(windows().size()); }
+  QAccessibleInterface *child(int i) const override {
+    const QList<QObject *> all = windows();
+    return i >= 0 && i < all.size() ? QAccessible::queryAccessibleInterface(all.at(i)) : nullptr;
+  }
+  int indexOfChild(const QAccessibleInterface *c) const override {
+    return c ? int(windows().indexOf(c->object())) : -1;
+  }
+  QAccessibleInterface *focusChild() const override {
+    QWindow *f = QGuiApplication::focusWindow();
+    if (QWidget *m = modelOf(f)) return QAccessible::queryAccessibleInterface(m);
+    return QAccessibleApplication::focusChild();
+  }
+};
+
+// the item an embed's guest hangs in under the quick renderer (its web view, a WebEngineView), a child of the embed's
+// node as raster's web view is a child widget of the node's: the guest's own accessibility under it
+class EuiGuestAccessible : public QAccessibleObject {
+public:
+  explicit EuiGuestAccessible(QQuickItem *host) : QAccessibleObject(host) {}
+  QQuickItem *host() const { return static_cast<QQuickItem *>(object()); }
+  QList<QAccessibleInterface *> kids() const {
+    QList<QAccessibleInterface *> all;
+    for (QQuickItem *c : host()->childItems())
+      if (QAccessibleInterface *i = QAccessible::queryAccessibleInterface(c)) all.append(i);
+    return all;
+  }
+  QAccessibleInterface *parent() const override {
+    Node *n = node(object()->property("euiEmbedHost").toULongLong());
+    return n ? QAccessible::queryAccessibleInterface(n->widget) : nullptr;
+  }
+  int childCount() const override { return int(kids().size()); }
+  QAccessibleInterface *child(int i) const override {
+    const QList<QAccessibleInterface *> all = kids();
+    return i >= 0 && i < all.size() ? all.at(i) : nullptr;
+  }
+  int indexOfChild(const QAccessibleInterface *c) const override { return int(kids().indexOf(c)); }
+  QAccessibleInterface *focusChild() const override {
+    for (QAccessibleInterface *c : kids())
+      if (QAccessibleInterface *f = c->focusChild()) return f;
+    return nullptr;
+  }
+  QWindow *window() const override { return host()->window(); }
+  // what is at a point of the screen: Qt WebEngine Quick's view says no place of its own (its document does), so it is
+  // looked into
+  QAccessibleInterface *childAt(int x, int y) const override {
+    for (QAccessibleInterface *c : kids()) {
+      if (c->rect().contains(x, y)) return c;
+      if (c->rect().isEmpty())
+        for (int i = 0; i < c->childCount(); i++)
+          if (QAccessibleInterface *g = c->child(i); g && g->rect().contains(x, y)) return g;
+    }
+    return nullptr;
+  }
+  QRect rect() const override {
+    QQuickItem *h = host();
+    if (!h->window()) return QRect();
+    return h->mapRectToScene(QRectF(0, 0, h->width(), h->height()))
+        .translated(h->window()->mapToGlobal(QPoint(0, 0))).toAlignedRect();
+  }
+  QString text(QAccessible::Text) const override { return QString(); }
+  QAccessible::Role role() const override { return QAccessible::Client; }
+  QAccessible::State state() const override {
+    QAccessible::State s;
+    s.invisible = !host()->isVisible();
+    return s;
+  }
+};
+
 QAccessibleInterface *accessibleFactory(const QString &, QObject *o) {
   // (by what it is, not by a cast: Scala Native compiles the layer without RTTI)
+  if (o && o == qApp) return new EuiApplicationAccessible;
   for (Win *w : wins)
-    if (o == w->top) return new QAccessibleWidget(w->top, QAccessible::Window);
+    if (o == w->top) return new EuiWindowAccessible(w->top, QAccessible::Window);
   if (o && o == announcer) return new QAccessibleWidget(announcer, QAccessible::AlertMessage);
+  if (o && !o->isWidgetType() && o->property("euiEmbedHost").isValid())
+    return new EuiGuestAccessible(static_cast<QQuickItem *>(o));
   Node *n = node(idOf(o));
   if (n && (n->kind == EUI_BOX || n->kind == EUI_TEXT || n->kind == EUI_IMAGE))
     return new EuiAccessible(static_cast<QWidget *>(o));
   return nullptr;
+}
+
+// an object's interface made afresh where one was made before it was the layer's (a widget asked of by Qt as it was
+// made, before its node or window was known: Qt's plain QAccessibleWidget, kept for good otherwise)
+void accessibleAfresh(QObject *o) {
+  if (!QAccessible::isActive()) return;
+  QAccessibleInterface *i = QAccessible::queryAccessibleInterface(o);
+  if (i && !ownAccessibles.contains(i)) QAccessible::deleteAccessibleInterface(QAccessible::uniqueId(i));
 }
 
 // ---- input: heard once, at the application, then walked up the nodes as a browser's events bubble --------------
@@ -3172,6 +3369,7 @@ static Win *madeWindow(int32_t width, int32_t height) {
   if (window && !window->windowTitle().isEmpty()) w->top->setWindowTitle(window->windowTitle());
   if (window && !window->windowIcon().isNull()) w->top->setWindowIcon(window->windowIcon());
   wins.push_back(w);
+  accessibleAfresh(w->top);
   return w;
 }
 
@@ -3461,6 +3659,7 @@ uint64_t eui_node_new(int32_t kind) {
   if (!isEditor(kind)) n->widget->setFocusPolicy(Qt::NoFocus);
   nodes.push_back(n);
   n->widget->setProperty("eui", QVariant::fromValue<qulonglong>(id));
+  accessibleAfresh(n->widget);
   live++;
   if (isEditor(kind)) wireEditor(id, n->widget);
   return id;
@@ -4079,6 +4278,10 @@ void eui_announce(const char *words, int32_t assertive) {
     announcer = new QWidget(r->widget->window());
     announcer->setAttribute(Qt::WA_TransparentForMouseEvents);
     announcer->setGeometry(0, 0, 1, 1);
+    // (an alert from the first: one Qt made as the widget was, before it was the announcer, let go)
+    QAccessibleInterface *i = QAccessible::queryAccessibleInterface(announcer);
+    if (i && i->role() != QAccessible::AlertMessage)
+      QAccessible::deleteAccessibleInterface(QAccessible::uniqueId(i));
   }
   announcer->hide();
   announcer->setAccessibleName(str(words));

@@ -2607,7 +2607,8 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
   pack baked by a Qt is read by that Qt and later ones. The layer reads them at `:/everyui/quick/`.
 - **Raster's widgets, undisplayed.** Quick keeps raster's widget tree beside its items, its top level never shown: it is
   what a person's input reaches (D: the window hands it every event, "Input and editing on Quick"), the editing engine
-  of fields and boxes of lines, what QAccessible reads until F, what `eui_snapshot` draws, and the fallback.
+  of fields and boxes of lines, what a screen reader reads (F: "Accessibility on Quick", its places the items'), what
+  `eui_snapshot` draws, and the fallback.
 - **The window model, both renderers'.** A window is a `Surface` (everyui_qt_view.h): its top level (raster's
   EuiWindow, a QWidget; quick's EuiQuickWindow, a QQuickWindow), its root node, its frame clock (a frame asked, the
   first paint, the frame open), its size, place, title and icon, its screen's pixels, and a picture of it. The ABI's
@@ -2619,9 +2620,9 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
   window by its root node (0 is the first, so every call today keeps its meaning). The globals that are a window's now
   (`root`, `window`, `painted`, `frameAsked`, `pendingFrame`, `startHidden`, `leaving`) become the surface's. Raster and
   quick share all of it; only a surface's top level and its view differ.
-- **Where E and F go.** (D chose otherwise than first planned for input: below.) A WebEngineView is an item in the tree, drawn in the scene graph with the rest, so EveryUI's overlays over an embed are
-  items above it, with no native window between. Accessibility is an interface per item, over `Node` as EuiAccessible
-  is, the window's root item its first child.
+- **Where E and F go.** (D and F chose otherwise than first planned, for input and accessibility: below.) A WebEngineView is an item in the tree, drawn in the scene graph with the rest, so EveryUI's overlays over an embed are
+  items above it, with no native window between. Accessibility was to be an interface per item, over `Node` as
+  EuiAccessible is; F kept the model's tree and gave it the items' places ("Accessibility on Quick").
 - **Checks.** `QtOnDisplay` takes the renderer, so every spec run as a program can run on both. The display specs run
   with quick on an X display of their own (`qt/quickTest`, `qtJvm/quickTest`: Xvfb through Qt's xcb, GL by Mesa's
   llvmpipe; Qt's offscreen platform has no GL, and the software adaptation draws no custom material) at 1 and 1.75.
@@ -2751,6 +2752,72 @@ what the system hands the window.
   `qtJvm/quickTest` add the input specs (QtHistorySpec, QtTextScrollSpec, QtPasteNameSpec, QtWordsSpec, QtIdleSpec;
   QtWheelSpec, QtSelectionSpec, QtAreaBarSpec, QtBlockActionsSpec already ran there). Under quick a node scrolled out of
   every box it is in is no longer taken as seen, so its motion rests as raster's does.
+
+## Accessibility on Quick (2026-12-02, stream F)
+
+A screen reader (Orca, through AT-SPI) reads the same tree under the quick renderer as under raster, with the same
+objects, names, states, words and events, and each object where it is drawn: **raster's widget tree, the model of input
+and editing under quick (D), stays the accessible tree**, and what the quick renderer changes is only where things are
+and which windows the app has.
+
+- **What EveryUI says on Qt (both renderers).** Every node is an `EuiAccessible` (a QAccessibleWidget over the node's
+  widget): its role by ARIA's name (`Semantics.role`, else what its kind is: words are a label, a picture a graphic, a
+  box a panel), its name (`Semantics.label`, `setAlt`, a text node's words, a control's words as ARIA computes them),
+  its description (`accessibleDescription`, with "unavailable" and "busy" said as JavaFX says them), its states
+  (checked, expanded, selected, disabled, busy, invalid, focused, focusable where it hears a click), its value, least
+  and most (`SemanticRange`, the value interface), and Press where it hears a click (the action interface, which
+  clicks it). Lists, tables, rows, cells, headers, tabs, menus, sliders, switches and the rest are those roles. Fields
+  and boxes of lines are Qt's own editors' (QLineEdit's, QPlainTextEdit's): the text interface (the words, the caret,
+  selections, words around a point), editable, multi-line, read-only, and Qt's own caret and text-changed events. The
+  focus is told as it moves (`accessibleFocus`: the state focused and AT-SPI's Focus, from `RenderNode`; Qt's own for
+  an editor); `LiveRegions` and `Platform.announce` are AT-SPI announcements from Qt 6.8 (an alert shown afresh before
+  it); a window is a frame made active and inactive as the system's focus moves. An embed's web guest is its page's own
+  tree (Chromium's, through Qt WebEngine), under the embed. Not said: relations (labelled-by), a heading's level (the
+  attributes interface is Qt 6.8's; the JVM edition builds on the 6.4 floor), and a table's table interface (rows and
+  cells are their roles alone).
+- **The app's windows are the models.** Qt lists every top-level window of the app to AT-SPI, which under quick were
+  two for each of the app's: the Quick window on the screen, empty for a reader (no item is accessible to Qt Quick's own
+  accessibility), and the model, never on the screen, holding the tree. The app's interface is now the layer's
+  (`EuiApplicationAccessible`, a QAccessibleApplication): it lists each model in place of the Quick window drawing it,
+  and no window no one sees (which also drops, under raster, Qt WebEngine's offscreen window, which held a second copy
+  of a guest's page as a window of its own). A model's own interface (`EuiWindowAccessible`) is where the Quick window
+  is (its place and size), shown and active as it is, and its `window()` that window; the app's focus is the model of
+  the window with the system's focus. The tree's objects, paths and events are the model's under both renderers, so a
+  reader's events (the focus, a state, the caret, an announcement, a window made active by D's activation of the model)
+  need nothing of quick's.
+- **Where each node is: its item.** `EuiAccessible::rect` under quick is the node's item's box mapped to the scene
+  through every transform it is under (`View::extent`, which syncs what was touched first, as a reader may ask between
+  a change and the frame), placed by the Quick window's place on the screen; under raster the node's own box (not its
+  widget's, which stands on whole pixels and is grown to hold what of its children spills out), turned and scaled about
+  its middle with every box it is in, as raster paints it. A turned box is where it stands on the screen either way.
+  Qt's own editors say where their widgets are, so the model's native window is kept where the Quick window is
+  (`EuiQuickWindow::placeModel`, as it is shown and moved; a window put somewhere before it is shown was told no move).
+  `GetAccessibleAtPoint` (what the pointer is over) works from those boxes.
+- **Coordinates.** AT-SPI's screen coordinates are what Qt gives: the window's device-independent pixels, as Qt's own
+  editors and Qt WebEngine say theirs, so one tree has one space; at a scale of 1.75 an extent times 1.75 is where it
+  is on an X screen. Qt's adaptor converts nothing (QTBUG territory, every Qt app alike); EveryUI follows it rather than
+  mixing spaces in one tree.
+- **An embed's guest under quick** is Qt WebEngine Quick's WebEngineView, an item, where raster's is a widget child of
+  the embed's node. The node's interface lists, after its widgets, the item the guest hangs in (`View::guest`), whose
+  interface (`EuiGuestAccessible`) has the node as its parent, the WebEngineView's own interface as its child, and the
+  item's box as its place; the page's document is under that, as under raster. WebEngineView's interface says no place
+  of its own (Qt WebEngine Quick's), so what is at a point is looked for in its document.
+- **Made too early.** Qt asks for a widget's interface as it is made, before the layer has said whose node or window it
+  is; that plain QAccessibleWidget was kept for good (a second window's nodes were fillers with no role). The layer
+  makes the interface afresh once it knows (`accessibleAfresh`), and an announcer's likewise.
+- **Why not an interface per item.** Qt Quick's accessibility (QAccessibleQuickItem) is private and reaches only items
+  QML marks accessible; an interface per item over `Node` would duplicate EuiAccessible and lose Qt's editors' text
+  interfaces and events, which live on the model's widgets (D keeps those widgets as the editing engine). The model is
+  already the tree a reader needs; only its places were raster's.
+- **Checks.** `QtAccessSpec` (both editions) runs the example's `--demo=access` (AccessDemo) as a program on a display of
+  its own at 1 and 1.75, with an AT-SPI bus of its own (`AtSpiBus`: a session bus and an AT-SPI bus, each a
+  `dbus-daemon` that starts no service, and `at-spi2-registryd` on them, every process's environment its own; not
+  `at-spi-bus-launcher`, which from a systemd user unit starts the bus as `dbus-broker-launch --scope user` and hands the
+  registry's start to the person's systemd) and a reader of its own (`AtSpi`, over EveryUI's D-Bus client), which says
+  to the registry what Orca listens for, then reads, while the walk waits (`await:<file>`): the app's windows (two),
+  each part's role, name, states, value, words and place, a turned box, what is at points of the screen, the guest's
+  page under the embed, and the events as the keys move the focus (a window made active, the focus on a button, a check
+  box, a field and a box of lines, the field's caret and text, an announcement). Raster in `test`, quick in `quickTest`.
 
 ## Several windows in one runtime (2026-12-01)
 

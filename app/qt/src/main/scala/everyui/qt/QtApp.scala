@@ -6,9 +6,9 @@ import everyui.window.Relaunch
   * `--demo=tray`, the tray, and with `--demo=windows`, its windows (the desktop example's `TrayDemo` and
   * `WindowsDemo`; a launch again opens a new window in the running app, or with `--relaunch=raise` raises the one in
   * front); with `--demo=airspace`, a web guest under the overlays (`AirspaceDemo`, the Qt example's own); with
-  * `--demo=input`, what a person does at the window (`InputDemo`, the Qt example's own). Every other demo is an app by
-  * itself (`Relaunch.Independent`), so that the build's checks, which launch it side by side, never hand themselves to
-  * another. */
+  * `--demo=input`, what a person does at the window (`InputDemo`, the Qt example's own); with `--demo=access`, what a
+  * screen reader reads of a window (`AccessDemo`, the Qt example's own). Every other demo is an app by itself
+  * (`Relaunch.Independent`), so that the build's checks, which launch it side by side, never hand themselves to another. */
 object QtApp {
   def main(args: Array[String]): Unit = {
     val windows = args.contains("--demo=windows")
@@ -23,6 +23,7 @@ object QtApp {
       else if (tray) ()
       else if (args.contains("--demo=airspace")) AirspaceDemo.run()
       else if (args.contains("--demo=input")) InputDemo.run()
+      else if (args.contains("--demo=access")) AccessDemo.run()
       else everyui.app.main())
   }
 }

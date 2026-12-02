@@ -100,6 +100,15 @@ bool QuickView::attached(uint64_t id) const {
   return false;
 }
 
+// where a node's item is drawn in the window (DESIGN.md: "Accessibility on Quick"), as it is now: what is touched synced
+// first, as a screen reader may ask between a change and the frame that draws it
+QRectF QuickView::extent(uint64_t id) {
+  sync();
+  EuiItem *it = items.value(id);
+  if (!it || !it->window()) return QRectF();
+  return it->mapRectToScene(QRectF(0, 0, it->width(), it->height()));
+}
+
 EuiItem *QuickView::itemOf(uint64_t id) {
   EuiItem *&it = items[id];
   if (!it) it = new EuiItem(id);

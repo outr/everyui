@@ -793,10 +793,10 @@ lazy val qt = (project in file("qt"))
   )
   .settings(qtNative(web = true, media = true, own = true))
   .settings(
-    // the example's own guest (`--demo=airspace`, a web view under its overlays: QtAirspaceSpec), the one page of the
-    // classpath's it embeds
+    // the example's own guests (`--demo=airspace`, a web view under its overlays: QtAirspaceSpec; `--demo=access`, a
+    // page a screen reader reads under its embed: QtAccessSpec), the pages of the classpath's it embeds
     Compile / unmanagedResourceDirectories += (file("app") / "qt" / "src" / "main" / "resources").getAbsoluteFile,
-    everyuiQtEmbedded := Seq("everyui-airspace/**"),
+    everyuiQtEmbedded := Seq("everyui-airspace/**", "everyui-access/**"),
     // the apps the specs run as programs of their own on a display of theirs (QtOnDisplay): the example, the Monaco
     // gallery (QtMonacoInputSpec) and the terminal demo (QtTerminalRepliesSpec)
     Test / test / envVars := Def.uncached((Test / test / envVars).value ++ Map(

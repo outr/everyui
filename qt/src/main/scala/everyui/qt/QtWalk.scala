@@ -25,6 +25,8 @@ import everyui.render.Platform
   *   log:words     a line in the log, to find the place by
   *   until:words   wait until the app has logged a line with `words` in it since the walk began (`:seconds` after,
   *                 60 by default; past them the walk goes on, the wait logged as run out)
+  *   await:file    wait until `file` exists (`:seconds` after, 60 by default), as `until` waits for a line: a check's
+  *                 own pace, which makes it once it has read what it wanted of the app as it stands
   *   click:x:y     a press and release at the window's point handed to the window as the system hands a mouse's: Qt
   *                 finds what is on top there, an overlay or an embed's web view (`point` goes to the layer alone)
   *   wheelat:x:y:dy  a wheel's turn of `dy` pixels handed to the window at its point `x`, `y`, as `click` hands a press
@@ -138,8 +140,13 @@ object QtWalk {
   def start(steps: String): Unit = {
     Platform.heard = line => logged += line
     val list = steps.split(';').toList.map(_.trim).filter(_.nonEmpty)
-    // the first once the window is drawn
-    if (Host.firstPaint >= 0.0) next(list) else Host.onWindow(Ids.FirstPaint, (_, _, _) => Platform.after(0.5, () => next(list)))
+    // the first once the window is drawn, and once only (a window opened later is drawn first too)
+    var begun = false
+    def begin(): Unit = if (!begun) {
+      begun = true
+      next(list)
+    }
+    if (Host.firstPaint >= 0.0) begin() else Host.onWindow(Ids.FirstPaint, (_, _, _) => Platform.after(0.5, () => begin()))
   }
 
   private def next(steps: List[String]): Unit = steps match {
@@ -197,6 +204,22 @@ object QtWalk {
               next(rest)
             } else if (Platform.ticks() - from > seconds * 1000.0) {
               Platform.log("[walk] until ran out: " + words)
+              next(rest)
+            } else Platform.after(0.05, () => look())
+          look()
+          return
+        case "await" =>
+          // (a check's own pace: it makes the file once it has read what it wanted of the app as it is now)
+          val parts = what.split(':')
+          val seconds = if (parts.length > 1) parts.last.toDoubleOption.getOrElse(60.0) else 60.0
+          val file = new java.io.File(if (parts.length > 1 && parts.last.toDoubleOption.nonEmpty) parts.init.mkString(":") else what)
+          val from = Platform.ticks()
+          def look(): Unit =
+            if (file.exists) {
+              Platform.log("[walk] " + step)
+              next(rest)
+            } else if (Platform.ticks() - from > seconds * 1000.0) {
+              Platform.log("[walk] await ran out: " + file.getPath)
               next(rest)
             } else Platform.after(0.05, () => look())
           look()

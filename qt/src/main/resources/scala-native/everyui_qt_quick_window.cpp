@@ -87,6 +87,7 @@ void EuiQuickWindow::keepNormal() {
 }
 
 bool EuiQuickWindow::event(QEvent *e) {
+  if (e->type() == QEvent::Show) placeModel();   // (where it was put before it was shown)
   // a person's input: the model's window's, which finds the widget under the pointer (its grab, its enter and leave,
   // its double clicks and context menu) or with the focus, as raster's window does, as the system's (spontaneous, as it
   // came: Qt's own handing on goes through notify too, QTest's included), so a wheel's turn goes up what it is over and
@@ -156,13 +157,20 @@ void EuiQuickWindow::resizeEvent(QResizeEvent *e) {
   emitEvent(rootNow(model), EUI_PLACED, 0, 0);
 }
 
+// the model placed where this window is on the screen, so a point of the screen is the same point of both (a popup's
+// place, a widget's own reading of where the pointer is, where a screen reader is told an editor is: Qt's own editors
+// say where their widgets are): its widget, and its own native window, which Qt places only as asked, as it is never shown
+// (a window put somewhere before it is shown is told no move as it is shown)
+void EuiQuickWindow::placeModel() {
+  if (model->pos() != position()) model->move(position());
+  if (QWindow *m = model->windowHandle(); m && m->position() != position()) m->setPosition(position());
+}
+
 // moved on the screen: its place changed (EUI_PLACED)
 void EuiQuickWindow::moveEvent(QMoveEvent *e) {
   QQuickWindow::moveEvent(e);
   keepNormal();
-  // the model placed where it is on the screen, so a point of the screen is the same point of both (a popup's place, a
-  // widget's own reading of where the pointer is)
-  if (model->pos() != position()) model->move(position());
+  placeModel();
   if (!property("euiPopup").isValid()) emitEvent(rootNow(model), EUI_PLACED, 0, 0);
 }
 

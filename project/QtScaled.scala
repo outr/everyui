@@ -27,10 +27,10 @@ object QtScaled {
     .map("everyui.qt." + _)
   val quickSpecs: Seq[String] = specs.filterNot(_.endsWith("QtRingSpec")) ++ inputSpecs ++ Seq("QtQuickParitySpec",
     "QtWindowsSpec", "QtWindowsProcessSpec", "QtWindowGeometrySpec", "QtPopupSpec").map("everyui.qt." + _)
-  /** The specs of embeds run as programs on displays of their own, each at the scales it chooses (QtOnDisplay),
-    * drawn by the quick renderer: run once, with the first scale's. */
+  /** The specs of embeds, and of what a screen reader reads, run as programs on displays of their own, each at the
+    * scales it chooses (QtOnDisplay), drawn by the quick renderer: run once, with the first scale's. */
   val quickOnce: Seq[String] =
-    Seq("QtAirspaceSpec", "QtMonacoInputSpec", "QtTerminalRepliesSpec").map("everyui.qt." + _)
+    Seq("QtAirspaceSpec", "QtMonacoInputSpec", "QtTerminalRepliesSpec", "QtAccessSpec").map("everyui.qt." + _)
 
   /** The specs a run is held to where EVERYUI_QT_ONLY names some (a worker's loop: `EVERYUI_QT_ONLY=QtWindowsSpec`),
     * by their short names, comma separated; every one otherwise. */
@@ -43,7 +43,11 @@ object QtScaled {
 
   /** Each scale's run of `renderer`: its scale, the specs it runs, and the environment it runs `f` in. */
   private def runs(renderer: String)(g: (String, Seq[String], Map[String, String]) => Seq[String]): Seq[String] = {
-    val f = (scale: String, specs: Seq[String], env: Map[String, String]) => g(scale, only(specs), env)
+    // (a scale whose runs EVERYUI_QT_ONLY leaves nothing of is not run: an empty run reads as a failed one)
+    val f = (scale: String, specs: Seq[String], env: Map[String, String]) => {
+      val kept = only(specs)
+      if (kept.isEmpty) Nil else g(scale, kept, env)
+    }
     if (renderer == "quick") quickScales.flatMap(scale => QtXvfb.around(env =>
       f(scale, quickSpecs ++ (if (scale == quickScales.head) quickOnce else Nil), env)))
     else scales.flatMap(scale => f(scale, specs, Map.empty))

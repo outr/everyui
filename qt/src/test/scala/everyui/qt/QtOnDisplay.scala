@@ -31,9 +31,12 @@ object QtOnDisplay {
   /** `command` with `args` on a display of its own at `scale` (QT_SCALE_FACTOR), its walk `walk` (none for "", as a
     * person's launch has none), in `dir`, its runtime directory (where the app's lock elects its primary) one of its own,
     * drawn by `renderer` (EVERYUI_QT_RENDERER: raster or quick). With `lose`, its display's server is stopped once the app
-    * has logged a line with it in (QtDisplaySpec: an app whose display goes away). */
+    * has logged a line with it in (QtDisplaySpec: an app whose display goes away). `env` gives what the app's environment
+    * has besides, once its display is known (a bus of the check's own: QtAccessSpec's AT-SPI); `alongside` runs as the app
+    * does, given its log as it grows (a check reading the app from outside while its walk waits: `await`). */
   def run(command: Seq[String], args: Seq[String], walk: String, scale: String, dir: File, seconds: Int = 180,
-          renderer: String = QtOnDisplay.renderer, lose: String = ""): Ran = {
+          renderer: String = QtOnDisplay.renderer, env: String => Map[String, String] = _ => Map.empty,
+          alongside: File => Unit = _ => (), lose: String = ""): Ran = {
     dir.mkdirs()
     val (display, server) = xvfb()
     try {
@@ -42,23 +45,30 @@ object QtOnDisplay {
       // (short: the lock's socket is in it, and a socket's path is at most 108 bytes; a lock and a socket, nothing more)
       val runtime = java.nio.file.Files.createTempDirectory("eui-rt").toFile
       java.nio.file.Files.setPosixFilePermissions(runtime.toPath, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
-      val env = pb.environment()
-      env.remove("WAYLAND_DISPLAY")
-      env.put("DISPLAY", display)
-      env.put("QT_QPA_PLATFORM", "xcb")
-      env.put("QT_SCALE_FACTOR", scale)
-      env.put("EVERYUI_QT_RENDERER", renderer)
-      env.remove("EVERYUI_QT_SPEC_DISPLAY")
-      env.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/everyui-qt-display-spec-bus")
-      List("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME").foreach(v => env.put(v, dir.getAbsolutePath))
-      env.put("XDG_RUNTIME_DIR", runtime.getAbsolutePath)
+      val own = pb.environment()
+      own.remove("WAYLAND_DISPLAY")
+      own.put("DISPLAY", display)
+      own.put("QT_QPA_PLATFORM", "xcb")
+      own.put("QT_SCALE_FACTOR", scale)
+      own.put("EVERYUI_QT_RENDERER", renderer)
+      own.remove("EVERYUI_QT_SPEC_DISPLAY")
+      own.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/everyui-qt-display-spec-bus")
+      List("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME").foreach(v => own.put(v, dir.getAbsolutePath))
+      own.put("XDG_RUNTIME_DIR", runtime.getAbsolutePath)
+      env(display).foreach((k, v) => own.put(k, v))
       pb.redirectErrorStream(true)
       pb.redirectOutput(log)
       val app = pb.start()
+      // (what goes wrong beside it ends the app at once, and is thrown once its display and directories are let go)
+      val aside = try {
+        alongside(log)
+        None
+      } catch { case t: Throwable => Some(t) }
       // waited for until it has ended (`isAlive`), a short wait at a time: Scala Native's timed `waitFor` reaps whichever
       // child ended and can come back before this one has, and a run read its log, and took its display away, half way
       // through its walk
       val until = System.nanoTime() + seconds * 1000000000L
+      if (aside.nonEmpty) app.destroyForcibly()
       var lost = false
       while (app.isAlive && System.nanoTime() < until) {
         app.waitFor(100L, TimeUnit.MILLISECONDS)
@@ -75,6 +85,7 @@ object QtOnDisplay {
       }
       val lines = new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").linesIterator.toList
       removeAll(runtime)
+      aside.foreach(t => throw t)
       Ran(code, lines)
     } finally {
       server.destroy()
