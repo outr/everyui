@@ -219,6 +219,19 @@ object SeamDemo {
     everyui.date.DateField.defaults.presentation.reset()
     check("presentation", sheeted && full &&
       everyui.date.DateField.defaults.presentation()(ask) == everyui.component.OverlayForm.Centred)
+    // a dialog dropped from the button that opened it (`OverlayDrop`): under it, or over it where below has no room
+    val opener = new Container {
+      size.width @= 60.0
+      size.height @= 20.0
+    }
+    owner.children += opener
+    val popover = new everyui.dialog.DialogPanel("Rename", List(words("Words")), Nil)
+    popover.presentation @= (_ => everyui.component.OverlayForm.Drop)
+    popover.open(anchor = Some(opener))
+    val droppedTop = popover.position.top()
+    everyui.component.Modal.remove(popover)
+    check("presentation anchor", droppedTop == opener.absoluteTop + opener.size.height() + Theme.density().of(4.0) ||
+      droppedTop + popover.size.height() <= opener.absoluteTop)
     val rail = new Container
     owner.children += rail
     rail.focusSuccessor @= everyui.focus.FocusSuccessor.first

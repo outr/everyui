@@ -1194,6 +1194,17 @@ DateField.defaults.presentation @= (_ => OverlayForm.Centred)                   
 select.presentation @= (_ => OverlayForm.Sheet)                                      // its choices as a sheet
 ```
 
+A picker and a dialog have nothing to drop from unless they are opened with one: given an `anchor` (the button that
+opened them), a `Drop` goes under it as a menu does (over it where below has no room, `OverlayDrop`), and `fits` says
+whether it would; without one a `Drop` goes up `Centred`.
+
+```scala
+FilterPicker.defaults.presentation @= (a => if (a.fits) OverlayForm.Drop else OverlayForm.Sheet)
+models.open(anchor = Some(modelButton))                    // under the button
+rename.presentation @= (_ => OverlayForm.Drop)
+rename.open(anchor = Some(renameButton))                   // a dialog as a popover
+```
+
 **Focus hand-offs.** Where the focus goes when what had it leaves the screen (a rail rebuilt) is a container's
 `focusSuccessor` (`FocusSuccessor.nearest`, what took its place by where it was, by default; `FocusSuccessor.first`;
 or the app's own, given the container and what left); where it goes back as a dialog, a menu or a picker closes is

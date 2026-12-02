@@ -331,8 +331,10 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   /** Put it up, a fifth of the way down the screen, with `initial` in the field: over a dialog it is opened from, which
     * is there again once it closes, and in place of another picker on top. The focus starts in the field with
     * `focusField`, else on the list, the field focused (and a phone's keyboard brought up) once it is tapped; by
-    * default as the platform and the press that opened it say (`Focus.typesFirst`). */
-  def open(initial: String = "", focusField: Boolean = Focus.typesFirst): Unit = {
+    * default as the platform and the press that opened it say (`Focus.typesFirst`). Given an `anchor` (the button that
+    * opened it), it drops from it where its presentation says `Drop` (`OverlayDrop`); without one a `Drop` is put up a
+    * fifth of the way down, as ever. */
+  def open(initial: String = "", focusField: Boolean = Focus.typesFirst, anchor: Option[Component] = None): Unit = {
     typing = focusField
     arrowed @= false
     position.left := (window.root.size.width() - size.width()) / 2.0
@@ -340,10 +342,12 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
     val first = if (focusField) field else list
     if (Modal.top.exists(_.kind == kind)) Modal.show(this, first, dim = false, centre = false)
     else Modal.over(this, first, dim = false, centre = false)
-    // or up as its presentation says (`OverlayForm`): a fifth of the way down by default, with nothing to drop from
-    val form = presentation()(OverlayAsk(OverlayForm.Centred, byTouch, true, ui.size.width()))
+    // or up as its presentation says (`OverlayForm`): a fifth of the way down by default, or dropped from its anchor
+    val fits = anchor.forall(a => OverlayDrop.fits(a, size.height(), window.root, 0.0))
+    val form = presentation()(OverlayAsk(OverlayForm.Centred, byTouch, fits, ui.size.width()))
     if (form == OverlayForm.Sheet) OverlaySheet.raise(this)
     else if (form == OverlayForm.Full) OverlaySheet.cover(this)
+    else if (form == OverlayForm.Drop) anchor.foreach(a => OverlayDrop.place(this, a))
     // the options' chords ahead of the screen's and the app's own while it is up: the picker's own keymap
     // (`Modal.keymap`), in its window
     if (commands.nonEmpty) Modal.keymap(this).foreach(k => commands.foreach(c => k.add(c)))

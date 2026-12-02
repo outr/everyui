@@ -134,17 +134,23 @@ class DialogPanel(title: String, body: List[Component], actions: List[DialogActi
   /** Put it up, the focus on `focus`, else on the default button, else on the first thing it holds; `after` hears it
     * close, however it closes. It goes over any dialog up (Modal.over), which is there again, whole, once it closes:
     * a confirmation from a form's button, a picker from its field. Without `over` it takes the place of the one on top
-    * (Modal.show). One that is not `dismissible` stays until what put it up takes it down. */
+    * (Modal.show). One that is not `dismissible` stays until what put it up takes it down. Given an `anchor` (the
+    * button that opened it), it drops from it where its presentation says `Drop` (`OverlayDrop`), over an undimmed
+    * screen as a menu does; without one a `Drop` is put up in the middle, as ever. */
   def open(focus: Option[Component] = None, after: () => Unit = () => (), over: Boolean = true,
-           dismissible: Boolean = true): Unit = {
+           dismissible: Boolean = true, anchor: Option[Component] = None): Unit = {
     val target = focus.orElse(defaultButton).orElse(Focus.candidates(this).headOption).getOrElse(this)
-    // in the middle of the screen, or as its presentation says (`OverlayForm`; a dialog has nothing to drop from)
-    val form = presentation()(OverlayAsk(OverlayForm.Centred, byTouch, true, ui.size.width()))
-    val centre = form == OverlayForm.Centred || form == OverlayForm.Drop
-    if (over) Modal.over(this, target, after, dismissible, centre = centre)
-    else Modal.show(this, target, after, dismissible, centre = centre)
+    // in the middle of the screen, or as its presentation says (`OverlayForm`): dropped from its anchor, where it has
+    // one
+    val fits = anchor.forall(a => OverlayDrop.fits(a, size.height(), window.root, 0.0))
+    val form = presentation()(OverlayAsk(OverlayForm.Centred, byTouch, fits, ui.size.width()))
+    val dropped = form == OverlayForm.Drop && anchor.nonEmpty
+    val centre = form == OverlayForm.Centred || (form == OverlayForm.Drop && !dropped)
+    if (over) Modal.over(this, target, after, dismissible, dim = !dropped, centre = centre)
+    else Modal.show(this, target, after, dismissible, dim = !dropped, centre = centre)
     if (form == OverlayForm.Sheet) OverlaySheet.raise(this)
     else if (form == OverlayForm.Full) OverlaySheet.cover(this)
+    else if (dropped) anchor.foreach(a => OverlayDrop.place(this, a))
   }
 
   /** Take it down, wherever it is among the dialogs up. */

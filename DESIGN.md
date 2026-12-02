@@ -3474,6 +3474,11 @@ spec and nothing allocated while unset (`LookCostSpec`):
   `grow` (else the look's) the scale under the focus, never on a Roku, which resamples what it drew. Glow and grow add
   to what a part draws, so they are read as it is made (`FocusLook.glowing`), and a kind made while the look has none
   binds nothing for them. `TileReplaySpec` is NaboTV's Tile through the look.
+- **A drop's anchor** (`open(anchor = …)`, `OverlayDrop`). A picker and a dialog had nothing to drop from, so their
+  presentation's `Drop` went up `Centred`. Opened with an anchor (the button that opened them), a `Drop` goes under it
+  as a menu does (at its start, over it where below has no room, 8 from the screen's sides; a dialog over an undimmed
+  screen), and the presentation is told whether it fits there (`OverlayAsk.fits`). Without one, and at EveryUI's own
+  presentation, nothing changes. `DropAnchorSpec`.
 - **The last focus cues** (`FocusLook.ink`). What Phase 1 left in the accent follows the look: a text scroll's rail and
   a split's rule are drawn in the ring's colour and width while their focus is shown (the rule in the accent under a
   resting or dragging pointer, as before), a slider's halo in the fill (`groundOf`, so `fills = false` keeps its own),
