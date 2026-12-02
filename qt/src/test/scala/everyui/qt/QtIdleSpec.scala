@@ -54,10 +54,13 @@ class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
       panel.append(words)
       QtLayerSpec.rootNode.append(panel)
       val (totals, events) = quiet(2000.0)
-      rate(totals, "frames") shouldBe 0.0
-      rate(totals, "timers") shouldBe 0.0
-      totals should include("window painted 0 px/s")
-      totals should include("on 0.0 ticks/s")
+      // (what woke it said with what failed: a timer's name, a paint's widget)
+      withClue(totals + "\n" + events.mkString("\n") + "\n") {
+        rate(totals, "frames") shouldBe 0.0
+        rate(totals, "timers") shouldBe 0.0
+        totals should include("window painted 0 px/s")
+        totals should include("on 0.0 ticks/s")
+      }
       events.filter(e => e.contains(" paint ") || e.contains("update request") || e.contains("timer ")) shouldBe Nil
     }
 
