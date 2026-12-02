@@ -232,6 +232,24 @@ object SeamDemo {
     everyui.component.Modal.remove(popover)
     check("presentation anchor", droppedTop == opener.absoluteTop + opener.size.height() + Theme.density().of(4.0) ||
       droppedTop + popover.size.height() <= opener.absoluteTop)
+    // a select's choices up as a sheet where the app says so, on the web too (the page's select put by for its words),
+    // and the page's select back with EveryUI's own presentation
+    val select = new everyui.component.Select(List("Low", "High"))
+    select.size.width @= 120.0
+    select.size.height @= 36.0
+    owner.children += select
+    select.presentation @= (_ => everyui.component.OverlayForm.Sheet)
+    select.event.click @= everyui.event.PointerEvent(everyui.event.PointerKind.Click, 0.0, 0.0)
+    val listedUp = everyui.component.Modal.top.exists(_.kind == "Menu")
+    while (everyui.component.Modal.showing) everyui.component.Modal.close()
+    val wordsShown: () => Boolean = () => select.children().exists {
+      case t: TextView => t.content() == "Low"
+      case _ => false
+    }
+    val listedWords = wordsShown()
+    select.presentation.reset()
+    check("select presentation", listedUp && listedWords &&
+      wordsShown() != everyui.PlatformKinds.browser(Platform.kind))
     val rail = new Container
     owner.children += rail
     rail.focusSuccessor @= everyui.focus.FocusSuccessor.first

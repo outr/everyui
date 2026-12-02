@@ -1185,8 +1185,11 @@ whether a finger opened it, whether it fits where it would drop, the screen's wi
 `Full`. EveryUI's own ways are the defaults: a menu drops (a finger's too tall for its place as a sheet; a remote's
 centred), a picker is centred a fifth of the way down, a date's calendar drops from the field where it is typed in
 and the screen is 600 wide (else a dialog), a time's picker and a dialog are centred, and a select steps through its
-choices in place (`Select.inPlace`; the web's list is the page's own). Each kind's is `X.defaults.presentation` and
-its instances' `presentation`:
+choices in place (`Select.inPlace`; on the web the page's own `<select>`, its list the browser's). Each kind's is
+`X.defaults.presentation` and its instances' `presentation`. A select given a presentation of the app's puts its
+choices up as a menu in that form on every platform, the web included: there the browser draws the page's list, which
+no presentation reaches, so the page's select is put by (EveryUI draws the chosen option's words, as elsewhere, in its
+font), and comes back once the presentation is EveryUI's own again:
 
 ```scala
 Menu.defaults.presentation @= (a => if (a.finger) OverlayForm.Sheet else a.asked)   // every finger's menu a sheet

@@ -3479,6 +3479,13 @@ spec and nothing allocated while unset (`LookCostSpec`):
   as a menu does (at its start, over it where below has no room, 8 from the screen's sides; a dialog over an undimmed
   screen), and the presentation is told whether it fits there (`OverlayAsk.fits`). Without one, and at EveryUI's own
   presentation, nothing changes. `DropAnchorSpec`.
+- **A web select re-presented** (`Select.presentation` on the web). The page's own `<select>` keeps its list to the
+  browser, which no presentation reaches, so a web select stepped through the page's list whatever the app said. Given
+  a presentation of the app's, a web select now puts the page's select by and draws the chosen option's words itself,
+  in its font and colour, its choices going up as an EveryUI menu in that form as they do on every other platform;
+  back at `Select.inPlace` the page's select returns (its keyboard, its list, its accessibility), and the focus with
+  it. The words are made the first time a select is listed so; the web's select listens to its presentation (one
+  reaction each, the web's alone). `demo=seam` probes it in a browser and on every emitter.
 - **One sheet width** (`OverlaySheet.widest`, the same `Var` as `Menu.sheetWidest`). A menu up as a sheet is as wide as
   the screen up to it; a picker or a dialog made one kept its own width (a picker 640 or less, a dialog 480), so an
   app's sheets lined up only where it copied the menu's. Each is as wide as a menu's sheet now, set once for all
