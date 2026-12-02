@@ -68,7 +68,10 @@ class Button(name: String, action: () => Unit = () => (), style: ButtonStyle = B
   // in the accent over the lit fill, each as the app's focus look says (`Theme.focusLook`); its focus drawn where the
   // app's lighting says (`Theme.lighting`: by default where the keys moved it, or a remote). The pointer resting on it
   // only lights it, where the lighting says a resting mouse does.
-  private def keyLit: Boolean = Theme.lighting().litOn(this)
+  // (worked out once, a Val of its own, which every binding below reads: read through the lighting in each binding,
+  // each held listeners on the lighting and the focus of its own: some 1,000 bytes of JavaScript heap a button)
+  private val keyed: Val[Boolean] = own(Val(Theme.lighting().litOn(this)))
+  private def keyLit: Boolean = keyed()
   private val lit: Val[Boolean] =
     own(Val(enabled() && (keyLit || (Theme.lighting().hover && event.pointer.over()))))
   private val foreground: Val[Color] = own(Val(
@@ -79,7 +82,9 @@ class Button(name: String, action: () => Unit = () => (), style: ButtonStyle = B
     else if (lit() && style == ButtonStyle.Text) Theme.text()
     else Theme.accentText()))
   // (a filled one rings its focus only where the app's look gives a ring)
-  private def ringed: Boolean = (style != ButtonStyle.Filled || Theme.focusLook().ring.nonEmpty) && keyLit
+  // (the look read only where its focus is lit: read first, it held a listener on the look in each binding of every
+  // button at rest)
+  private def ringed: Boolean = keyLit && (style != ButtonStyle.Filled || Theme.focusLook().ring.nonEmpty)
   private val words: TextView = new TextView {
     content := label()
     font.size @= points
