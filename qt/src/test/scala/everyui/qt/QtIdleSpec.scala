@@ -53,16 +53,6 @@ class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
       made += words
       panel.append(words)
       QtLayerSpec.rootNode.append(panel)
-      // (once what a spec before it left behind has run out, a few seconds at most: requests a spec made to a server that
-      // never answers, ending as they are let go, came into these two seconds where the specs ran in another order; what
-      // the window itself wakes for, a timer of its own, never settles, and fails below as before)
-      def woke(events: List[String]): List[String] =
-        events.filter(e => e.contains(" paint ") || e.contains("update request") || e.contains("timer "))
-      var settled = 0
-      while (settled < 15 && {
-        val (t, e) = quiet(1000.0)
-        rate(t, "timers") > 0.0 || rate(t, "frames") > 0.0 || woke(e).nonEmpty
-      }) settled += 1
       val (totals, events) = quiet(2000.0)
       // (what woke it said with what failed: a timer's name, a paint's widget)
       withClue(totals + "\n" + events.mkString("\n") + "\n") {
@@ -71,7 +61,7 @@ class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
         totals should include("window painted 0 px/s")
         totals should include("on 0.0 ticks/s")
       }
-      woke(events) shouldBe Nil
+      events.filter(e => e.contains(" paint ") || e.contains("update request") || e.contains("timer ")) shouldBe Nil
     }
 
     "keep nothing in Qt's pixmap cache, whose housekeeping timer would wake it every 10 to 30 seconds for minutes" in {
