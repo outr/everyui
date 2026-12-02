@@ -571,8 +571,10 @@ lazy val desktop = (project in file("desktop"))
     libraryDependencies += "org.scalatest" %% "scalatest" % "3.2.20" % Test,
     Test / fork := true,
     // a spec that finds something not let go of says what holds it (LeakPaths): the classes loaded, and the JDK's own
-    // collections, read by reflection
-    Test / javaOptions ++= forkedJvm ++ Seq("--add-opens=java.base/java.lang=ALL-UNNAMED", "--add-opens=java.base/java.util=ALL-UNNAMED"),
+    // collections, read by reflection (the concurrent ones too: through a ConcurrentHashMap or a timer's queue it could
+    // not see, and DisposeSpec's one failure, on a loaded machine, named no holder)
+    Test / javaOptions ++= forkedJvm ++ Seq("--add-opens=java.base/java.lang=ALL-UNNAMED", "--add-opens=java.base/java.util=ALL-UNNAMED",
+      "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED"),
     // the specs share one `ui` and one window, so they take turns
     Test / parallelExecution := false,
     Test / testForkedParallel := false,

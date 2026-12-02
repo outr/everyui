@@ -89,11 +89,12 @@ class DisposeSpec extends FxSpec {
     fx(Manager.showOver(calendar, home).startUnit())
     eventually(Manager.active().exists(_ eq calendar)) shouldBe true
     def count = (left.parts :+ left.screen).count(_.get() != null)
-    val until = System.currentTimeMillis() + 8000L
-    while (count > 0 && System.currentTimeMillis() < until) {
+    // eight seconds of waiting, as this process runs (`waiting`): its taking apart, a slice a turn, ran 1.4 s where it
+    // runs 3 to 40 ms on a machine that held the whole process up, and the clock alone ran out with all of it held
+    waiting(8000L, 50L) {
       fx(())
       System.gc()
-      Thread.sleep(50L)
+      count == 0
     }
     // what holds those that are left, for the failure to say
     if (count > 0) everyui.LeakPaths.find((left.parts :+ left.screen).flatMap(r => Option(r.get())), 4)

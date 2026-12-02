@@ -6,8 +6,8 @@ import java.util.IdentityHashMap
 /** What holds something that should have been let go of: the shortest chain of fields from a static field of a loaded
   * class (an `object`'s instance above all) to it, as a heap analyser's path to a GC root, found by walking the heap
   * by reflection. Weak references are not followed; a thread's stack is not a root here. It finds the classes loaded,
-  * and reads into the JDK's own collections, only where the test's JVM opens `java.base/java.lang` and
-  * `java.base/java.util` to it (the desktop's specs do), and otherwise finds less. */
+  * and reads into the JDK's own collections, only where the test's JVM opens `java.base/java.lang`, `java.base/java.util`
+  * and `java.base/java.util.concurrent` to it (the desktop's specs do), and otherwise finds less. */
 object LeakPaths {
   /** A path to each of `targets` that is found, up to `most` of them, each as `Root.field -> Type.field -> ... ->
     * Type`. Walks no more than `limit` objects. */
