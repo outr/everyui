@@ -3841,7 +3841,10 @@ the bytes are, where a `data:` address would be too long: a file read from anoth
 or a rendered preview. `Files.release(source)` lets it go once nothing shows it.
 
 - **Web**: an object URL (`blob:`).
-- **Desktop**: a file of the app's own, deleted on release or as the app exits.
+- **Desktop** (JavaFX and Qt): a file of the app's own (`file://`, named with the type's extension: `.pdf`), deleted on
+  release or as the app exits. On Qt a `WebView` shows it as Chromium does: a PDF in Qt WebEngine's PDF viewer, a video
+  or a sound in its player (open codecs: WebM, Ogg, WAV; not H.264 or AAC, which the Qt bundle's WebEngine is built
+  without). A `data:` address is no way to hand one a PDF: Chromium shows none at the top of a page.
 - **Android**: a file in the app's cache, deleted on release (and the last run's as the app starts). A `WebView` is
   handed what the file holds (`loadDataWithBaseURL`), because a sandboxed page reads no file.
 - **Roku, Apple TV**: "", which shows nothing.
@@ -9347,7 +9350,10 @@ chords the app keeps (`Keymap.embed(name, chords*)`); a key it does not want it 
 A page of the web drawn in place by the platform's own engine, for what is only ever published as a page (a YouTube
 embed): Android's WebView, a WKWebView on iOS (an iPhone or an iPad), and on the web an `<iframe>` filling the box
 (`allow="autoplay; encrypted-media; fullscreen"`, no border, out of the tab order). `Platform.webViews()` says whether
-there is an engine; where there is none (the desktop for now, the Roku, the Apple TV) it is an empty box.
+there is an engine; where there is none (the JavaFX desktop, a Qt build without everyui-qt-web, the Roku, the Apple TV)
+it is an empty box. On Qt it is Qt WebEngine (with everyui-qt-web, as an `Embed` is): a QWebEngineView under the raster
+renderer, a WebEngineView item under the quick renderer, with its PDF viewer and plugins on, so a PDF
+(`Files.source(bytes, "application/pdf")`, or an address) shows as Chrome shows one.
 
 ```scala
 val page = new WebView("naboBridge")   // the page calls naboBridge.postMessage("...")
@@ -9485,8 +9491,14 @@ What each platform honours:
   the page an origin of its own or take its storage away: the store is the app's, so without "allow-same-origin" its
   cookies and storage are still there. Show a sandboxed page from an origin that holds nothing of the app's, or as a
   `data:` address.
-- **The desktop, the Roku and the Apple TV.** No engine lends a page there (`Platform.webViews()` is false), so the
-  view is an empty box and `sandbox` is ignored with it.
+- **Qt.** As near as Qt WebEngine's settings come, as Android's, again loading the page as it changes. Sandboxed at
+  all: the bridge taken off the page's window, `run` doing nothing, and the page reading no other file
+  (`LocalContentCanAccessFileUrls` off). By flag: script only with "allow-scripts"; storage only with
+  "allow-same-origin"; a form posted refused without "allow-forms"; a new window opening nowhere without
+  "allow-popups", and with it, as unsandboxed, replacing the page; downloads only with "allow-downloads". It cannot give
+  the page an origin of its own: a profile's cookies are every page's of that profile.
+- **The JavaFX desktop, the Roku and the Apple TV.** No engine lends a page there (`Platform.webViews()` is false), so
+  the view is an empty box and `sandbox` is ignored with it.
 
 `demo=webview&sandbox=none` (or `scripts`, or flags by commas) shows `web/sandbox.html` sandboxed, a page that tries to
 read its parent, the cookies and the storage and says what it found, on itself and posted to its parent; its Scripts
@@ -9516,8 +9528,10 @@ as its JSON, as the web hears a framed page, so one page written for the web is 
 
 On Android the script runs through androidx.webkit, which `EveryUILibraries.android` brings (`EveryUILibraries.webkit`);
 an app that leaves it out, or a device whose web view is older than Chromium 87, hears the page through `<bridge>` only,
-and logs `[web] a page's parent.postMessage is not heard, only its bridge: …` once. The desktop has no WebView engine
-(an empty box), so there is nothing to hear there.
+and logs `[web] a page's parent.postMessage is not heard, only its bridge: …` once. On Qt the same script runs at the start of each
+of the page's top documents (`QtWebPage`), and the bridge speaks through the console with a mark only that script
+knows, so a frame in the page cannot speak for it; what a frame posts to the page is heard by `hearFrames` with its
+origin. The JavaFX desktop has no WebView engine (an empty box), so there is nothing to hear there.
 
 ```js
 parent.postMessage({ height: document.documentElement.scrollHeight }, '*')   // heard on the web, Android and iOS
@@ -9579,7 +9593,10 @@ changes one, and reads no `filename*`), and a path, `..` or a character a file s
   on the shared storage (`Android/data/<package>/files/Download`), still listed by the Downloads app with the system's
   notification. From Android 10 nothing needs asking.
 - **iOS.** Not yet: WebKit's downloads are not handed over, so a download does nothing there.
-- **The desktop, the Roku and the Apple TV.** No engine shows a page (`Platform.webViews()` is false), so there is
+- **Qt.** Qt WebEngine saves the download into a folder of the program's own (under the temporary directory) as it
+  comes, and hands it to `onDownload`; `save()` opens the save dialog and puts the file where the person chose once it
+  is all in. The PDF viewer's own download button is one of them. A sandbox without "allow-downloads" refuses it.
+- **The JavaFX desktop, the Roku and the Apple TV.** No engine shows a page (`Platform.webViews()` is false), so there is
   nothing to download. JavaFX's web view runs only an embed's guest (`Embed`), not a WebView's page; it has no
   download event, so a desktop page engine would have to find a download from the answer itself.
 

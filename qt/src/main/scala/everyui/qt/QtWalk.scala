@@ -27,6 +27,9 @@ import everyui.render.Platform
   *   log:words     a line in the log, to find the place by
   *   until:words   wait until the app has logged a line with `words` in it since the walk began (`:seconds` after,
   *                 60 by default; past them the walk goes on, the wait logged as run out)
+  *   shows:x:y:rrggbb  wait until the screen shows the colour `rrggbb` at the window's point `x`, `y`, within 24 of each
+  *                 channel (`:tolerance` after it, then `:seconds`, 60 by default; past them the walk goes on, logged as
+  *                 run out): a page or a document drawn by an engine of its own, which tells nothing as it draws
   *   await:file    wait until `file` exists (`:seconds` after, 60 by default), as `until` waits for a line: a check's
   *                 own pace, which makes it once it has read what it wanted of the app as it stands
   *   click:x:y     a press and release at the window's point handed to the window as the system hands a mouse's: Qt
@@ -209,6 +212,26 @@ object QtWalk {
               Platform.log("[walk] until ran out: " + words)
               next(rest)
             } else Platform.after(0.05, () => look())
+          look()
+          return
+        case "shows" =>
+          val parts = what.split(':')
+          val (x, y) = (parts(0).toDouble, parts(1).toDouble)
+          val want = Integer.parseInt(parts(2), 16)
+          val tolerance = if (parts.length > 3) parts(3).toInt else 24
+          val seconds = if (parts.length > 4) parts(4).toDouble else 60.0
+          val from = Platform.ticks()
+          val rgb = new Array[Double](3)
+          def near: Boolean = Abi.eui_test_screen_pixel(x, y, rgb) == 0 &&
+            List(16, 8, 0).zip(rgb).forall { case (s, c) => math.abs(((want >> s) & 0xff) - c.toInt) <= tolerance }
+          def look(): Unit =
+            if (near) {
+              Platform.log("[walk] " + step)
+              next(rest)
+            } else if (Platform.ticks() - from > seconds * 1000.0) {
+              Platform.log("[walk] shows ran out: " + what + " (" + rgb.map(_.toInt).mkString(" ") + ")")
+              next(rest)
+            } else Platform.after(0.25, () => look())
           look()
           return
         case "await" =>

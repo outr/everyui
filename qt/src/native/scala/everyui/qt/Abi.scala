@@ -315,6 +315,7 @@ object Abi {
 
   def eui_screenshot(path: String): Int = Zone.acquire { implicit z => Lib.eui_screenshot(cstr(path)) }
   def eui_test_screen(path: String): Int = Zone.acquire { implicit z => Lib.eui_test_screen(cstr(path)) }
+  def eui_test_screen_pixel(x: Double, y: Double, out: Array[Double]): Int = Lib.eui_test_screen_pixel(x, y, out.at(0))
   def eui_test_raster(path: String): Int = Zone.acquire { implicit z => Lib.eui_test_raster(cstr(path)) }
   def eui_test_font_weight(family: String, weight: Int, italic: Int): Int =
     Zone.acquire { implicit z => Lib.eui_test_font_weight(cstr(family), weight, italic) }

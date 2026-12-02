@@ -29,10 +29,15 @@
 
 #include <QBuffer>
 #include <QCoreApplication>
+#include <QDir>
 #include <QEvent>
 #include <QHash>
+#include <QWebEngineDownloadRequest>
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
+#include <QWebEngineScript>
+#include <QWebEngineScriptCollection>
+#include <QWebEngineSettings>
 #include <QWebEngineUrlRequestJob>
 #include <QWebEngineUrlScheme>
 #include <QtWebEngineCore/qtwebenginecoreversion.h>
@@ -70,8 +75,26 @@ struct Files : QWebEngineUrlSchemeHandler {
 };
 Files *files = nullptr;
 
-// what a guest's console said: words for the host (EUI_WEB_MESSAGE 0), else the page's own (1)
+const QString &markOf(uint64_t id);
+
+// what a guest's console said: words for the host (EUI_WEB_MESSAGE 0), else the page's own (1). A WebView's page
+// (`eui_web_page`) speaks with its own mark, which its top document's script alone knows (a frame's console says
+// nothing for the page): what its bridge was handed (0), the reply to an ask (2: "session\nid\nreply") and what a frame
+// in it posted (3: "origin\nmessage")
 void told(uint64_t id, const QString &message, int line, const QString &source) {
+  const QString &mark = markOf(id);
+  if (!mark.isEmpty()) {
+    if (message.startsWith(mark) && message.size() > mark.size()) {
+      const QChar kind = message.at(mark.size());
+      const QString text = message.mid(mark.size() + 1);
+      const double a = kind == 's' ? 0 : kind == 'r' ? 2 : kind == 'f' ? 3 : -1;
+      if (a >= 0) emitEvent(id, EUI_WEB_MESSAGE, a, 0, &text);
+    } else {
+      QString said = QString("%1 (%2:%3)").arg(message, source).arg(line);
+      emitEvent(id, EUI_WEB_MESSAGE, 1, 0, &said);
+    }
+    return;
+  }
   if (message.startsWith(Said)) {
     QString text = message.mid(Said.size());
     emitEvent(id, EUI_WEB_MESSAGE, 0, 0, &text);
@@ -81,6 +104,12 @@ void told(uint64_t id, const QString &message, int line, const QString &source) 
   }
 }
 
+// a WebView's sandbox, as `eui_web_sandbox` gives it: sandboxed at all, then what it allows
+enum Allow { Sandboxed = 1, Scripts = 2, SameOrigin = 4, Forms = 8, Popups = 16, Downloads = 32 };
+
+bool formsRefused(uint64_t id);
+bool popupsAllowed(uint64_t id);
+
 struct Page : QWebEnginePage {
   uint64_t id;
   Page(uint64_t id, QWebEngineProfile *p, QObject *parent) : QWebEnginePage(p, parent), id(id) {}
@@ -88,6 +117,13 @@ protected:
   void javaScriptConsoleMessage(JavaScriptConsoleMessageLevel, const QString &message, int line, const QString &source) override {
     told(id, message, line, source);
   }
+  // a form a sandboxed page posts goes nowhere without "allow-forms", as in a sandboxed frame
+  bool acceptNavigationRequest(const QUrl &url, NavigationType type, bool main) override {
+    if (type == NavigationTypeFormSubmitted && formsRefused(id)) return false;
+    return QWebEnginePage::acceptNavigationRequest(url, type, main);
+  }
+  // a new window (`window.open`, a link to `_blank`) replaces the page where its sandbox allows popups, as Android's
+  QWebEnginePage *createWindow(WebWindowType) override { return popupsAllowed(id) ? this : nullptr; }
 };
 
 struct Follow;
@@ -109,8 +145,27 @@ struct Guest {
   QQuickItem *host = nullptr;
   QQmlContext *context = nullptr;
   QQmlPropertyMap *heard = nullptr;
+  // a WebView's page (`eui_web_page`) rather than an embed's site: its console's mark, the script run at the start of
+  // each of its documents, who it says is asking, its sandbox (Allow) and whether it is drawn clear
+  bool isPage = false;
+  QString mark, script, agent;
+  int sandbox = 0;
+  bool clear = false;
 };
 QHash<uint64_t, Guest *> guests;
+const QString &markOf(uint64_t id) {
+  static const QString none;
+  Guest *g = guests.value(id);
+  return g ? g->mark : none;
+}
+bool formsRefused(uint64_t id) {
+  Guest *g = guests.value(id);
+  return g && (g->sandbox & Sandboxed) && !(g->sandbox & Forms);
+}
+bool popupsAllowed(uint64_t id) {
+  Guest *g = guests.value(id);
+  return g && g->isPage && (!(g->sandbox & Sandboxed) || (g->sandbox & Popups));
+}
 
 void make(uint64_t id);
 void under(Guest *g);
@@ -143,16 +198,154 @@ QColor ground(const Node &n) {
 // raster's has none
 QQmlEngine *engine = nullptr;
 QQmlComponent *component = nullptr;
-const char *guestQml = R"(import QtWebEngine
+const char *guestQml = R"(import QtQml
+import QtWebEngine
 WebEngineView {
+  id: root
   property int told: 0
+  property bool formsRefused: false
+  property bool popupsAllowed: false
   backgroundColor: "transparent"
+  settings.pdfViewerEnabled: true
+  settings.pluginsEnabled: true
   onJavaScriptConsoleMessage: (level, message, line, source) => { heard.said = [++told, level, message, line, source] }
   onLoadingChanged: (info) => { heard.loading = [++told, info.status] }
   onContextMenuRequested: (request) => { request.accepted = true }
+  onNavigationRequested: (request) => {
+    if (formsRefused && request.navigationType === WebEngineNavigationRequest.FormSubmittedNavigation) {
+      if (typeof request.reject === "function") request.reject(); else request.action = WebEngineNavigationRequest.IgnoreRequest
+    }
+  }
+  Connections {
+    target: root.profile
+    function onDownloadRequested(download) {
+      if (download.view === undefined || download.view === root) heard.download = [++root.told, download]
+    }
+  }
+  onNewWindowRequested: (request) => { if (popupsAllowed) url = request.requestedUrl }
+  function setScript(source) {
+    userScripts.clear()
+    if (source.length === 0) return
+    var s = WebEngine.script()
+    s.name = "everyui"
+    s.sourceCode = source
+    s.injectionPoint = WebEngineScript.DocumentCreation
+    s.worldId = WebEngineScript.MainWorld
+    s.runOnSubframes = false
+    userScripts.insert(s)
+  }
 })";
 
 void loaded(uint64_t id, bool ok);
+QColor backdrop(uint64_t id);
+
+// the profile a WebView's page asking as `agent` loads in: the default's where it says nothing of its own, else one of
+// that agent's own (Qt WebEngine says who is asking for a profile, not a page), kept for every page of that agent; what
+// is downloaded in each is heard (`download`)
+void download(QWebEngineDownloadRequest *d);
+void download(Guest *g, QWebEngineDownloadRequest *d);
+QWebEngineProfile *profileFor(const QString &agent) {
+  static QHash<QString, QWebEngineProfile *> made;
+  QWebEngineProfile *p = agent.isEmpty() ? QWebEngineProfile::defaultProfile() : made.value(agent);
+  if (!p) {
+    p = new QWebEngineProfile(qApp);
+    p->setHttpUserAgent(agent);
+    made[agent] = p;
+  }
+  if (!p->property("euiHeard").isValid()) {
+    p->setProperty("euiHeard", true);
+    QObject::connect(p, &QWebEngineProfile::downloadRequested, p, [](QWebEngineDownloadRequest *d) { download(d); });
+  }
+  return p;
+}
+QQuickWebEngineProfile *quickProfileFor(const QString &agent) {
+  static QHash<QString, QQuickWebEngineProfile *> made;
+  QQuickWebEngineProfile *p = agent.isEmpty() ? QQuickWebEngineProfile::defaultProfile() : made.value(agent);
+  if (!p) {
+    p = new QQuickWebEngineProfile(qApp);
+    p->setHttpUserAgent(agent);
+    made[agent] = p;
+  }
+  return p;
+}
+
+// a download a page asked for: the guest whose page it is, a WebView's whose sandbox allows it, saved into a folder of
+// the program's own and told as it starts (EUI_WEB_DOWNLOAD: a its number, b 0, "url\nname\nmime\nsize", the size -1
+// where the answer did not say) and as it ends (b 1 with the file's path, 2 failed); anything else is refused. Raster's
+// are heard of the profile and found by their page; the quick renderer's by the view, in QML (its download request's
+// class is not public before Qt 6.5)
+void download(QWebEngineDownloadRequest *d) {
+  Guest *g = nullptr;
+  for (Guest *k : guests)
+    if (k->page && d->page() == k->page) g = k;
+  download(g, d);
+}
+void download(Guest *g, QWebEngineDownloadRequest *d) {
+  static double made = 0;
+  if (!d) return;
+  if (!g || !g->isPage || ((g->sandbox & Sandboxed) && !(g->sandbox & Downloads)) || d->isSavePageDownload()) {
+    d->cancel();
+    return;
+  }
+  const uint64_t id = g->id;
+  const double number = ++made;
+  const QString dir = QDir::temp().filePath(QString("everyui-downloads-%1/%2").arg(QCoreApplication::applicationPid()).arg(qint64(number)));
+  QDir().mkpath(dir);
+  d->setDownloadDirectory(dir);
+  QString name = d->downloadFileName().isEmpty() ? d->suggestedFileName() : d->downloadFileName();
+  if (name.isEmpty()) name = "download";
+  d->setDownloadFileName(name);
+  QString about = d->url().toString() + "\n" + d->suggestedFileName() + "\n" + d->mimeType() + "\n" +
+                  QString::number(d->totalBytes() > 0 ? d->totalBytes() : -1);
+  emitEvent(id, EUI_WEB_DOWNLOAD, number, 0, &about);
+  QObject::connect(d, &QWebEngineDownloadRequest::isFinishedChanged, d, [d, id, number, dir, name] {
+    if (!d->isFinished()) return;
+    QString path = QDir(dir).filePath(name);
+    emitEvent(id, EUI_WEB_DOWNLOAD, number, d->state() == QWebEngineDownloadRequest::DownloadCompleted ? 1 : 2, &path);
+  });
+  d->accept();
+}
+
+// a WebView's page as its settings say: script, storage, new windows and files by its sandbox; the PDF viewer and the
+// plugins it is one of on for every guest (a page shows a PDF as a browser does); its document's script; drawn clear
+// (raster: in the colour it sits on, as an embed's page) or on black
+void settle(Guest *g) {
+  const bool sandboxed = g->sandbox & Sandboxed;
+  auto allows = [&](int flag) { return !sandboxed || (g->sandbox & flag); };
+  if (g->page) {
+    QWebEngineSettings *s = g->page->settings();
+    s->setAttribute(QWebEngineSettings::PluginsEnabled, true);
+    s->setAttribute(QWebEngineSettings::PdfViewerEnabled, true);
+    if (!g->isPage) return;
+    s->setAttribute(QWebEngineSettings::JavascriptEnabled, allows(Scripts));
+    s->setAttribute(QWebEngineSettings::LocalStorageEnabled, allows(SameOrigin));
+    s->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, sandboxed && allows(Popups));
+    s->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls, !sandboxed);
+    g->page->scripts().clear();
+    if (!g->script.isEmpty()) {
+      QWebEngineScript script;
+      script.setName("everyui");
+      script.setSourceCode(g->script);
+      script.setInjectionPoint(QWebEngineScript::DocumentCreation);
+      script.setWorldId(QWebEngineScript::MainWorld);
+      script.setRunsOnSubFrames(false);
+      g->page->scripts().insert(script);
+    }
+    g->backdrop = g->clear ? backdrop(g->id) : QColor(Qt::black);
+    g->page->setBackgroundColor(g->backdrop);
+  } else if (g->item && g->isPage) {
+    if (QObject *s = g->item->property("settings").value<QObject *>()) {
+      s->setProperty("javascriptEnabled", allows(Scripts));
+      s->setProperty("localStorageEnabled", allows(SameOrigin));
+      s->setProperty("javascriptCanOpenWindows", sandboxed && allows(Popups));
+      s->setProperty("localContentCanAccessFileUrls", !sandboxed);
+    }
+    g->item->setProperty("formsRefused", sandboxed && !(g->sandbox & Forms));
+    g->item->setProperty("popupsAllowed", !sandboxed || (g->sandbox & Popups));
+    g->item->setProperty("backgroundColor", g->clear ? QColor(Qt::transparent) : QColor(Qt::black));
+    QMetaObject::invokeMethod(g->item, "setScript", Q_ARG(QVariant, QVariant(g->script)));
+  }
+}
 
 // the colour embed `id` sits on: the window's white, and over it the ground of every box from the root down to the
 // embed's own, opaque
@@ -171,6 +364,7 @@ void restyle() {
   for (auto it = guests.begin(); it != guests.end(); ++it) {
     Guest *g = it.value();
     if (!g->page) continue;   // (a quick guest is seen through: it takes no colour)
+    if (g->isPage && !g->clear) continue;   // (a WebView's page not drawn clear is on black)
     QColor c = backdrop(it.key());
     if (c != g->backdrop) {
       g->backdrop = c;
@@ -253,12 +447,21 @@ void loaded(uint64_t id, bool ok) {
   Guest *k = guests.value(id);
   if (!k) return;
   if (k->view) under(k);   // (the view's picture is made as its page first loads)
-  if (!ok) return;
+  if (!ok) {
+    if (k->isPage) {
+      const QString said = "0";
+      emitEvent(id, EUI_WEB_MESSAGE, 4, 0, &said);
+    }
+    return;
+  }
   auto run = [k](const QString &js) {
     if (k->page) k->page->runJavaScript(js);
     else if (k->item) QMetaObject::invokeMethod(k->item, "runJavaScript", Q_ARG(QString, js));
   };
-  run(QString::fromUtf8(connect));
+  if (k->isPage) {   // a WebView's page: its loading told (EUI_WEB_MESSAGE 4), and no channel of an embed's
+    const QString said = ok ? "1" : "0";
+    emitEvent(id, EUI_WEB_MESSAGE, 4, 0, &said);
+  } else run(QString::fromUtf8(connect));
   k->loaded = true;
   for (const QString &js : k->waiting) run(js);
   k->waiting.clear();
@@ -326,6 +529,8 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
     if (key == "said" && v.size() >= 5) told(id, v[2].toString(), v[3].toInt(), v[4].toString());
     // (LoadStartedStatus 0, LoadStoppedStatus 1, LoadSucceededStatus 2, LoadFailedStatus 3)
     if (key == "loading" && v.size() >= 2 && v[1].toInt() >= 1) loaded(id, v[1].toInt() == 2);
+    if (key == "download" && v.size() >= 2)
+      download(guests.value(id), qobject_cast<QWebEngineDownloadRequest *>(v[1].value<QObject *>()));
   });
   g->item = qobject_cast<QQuickItem *>(component->create(g->context));
   if (!g->item) {
@@ -355,7 +560,9 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
     n->widget->setMouseTracking(true);
   }
   v->embed(id, g->host);
-  g->item->setProperty("url", QUrl(g->url));
+  if (g->isPage) g->item->setProperty("profile", QVariant::fromValue(quickProfileFor(g->agent)));
+  settle(g);
+  if (!g->url.isEmpty()) g->item->setProperty("url", QUrl(g->url));
   if (g->focus) g->item->forceActiveFocus(Qt::OtherFocusReason);
   return true;
 }
@@ -368,16 +575,17 @@ void make(uint64_t id) {
   if (View *v = viewOf(id); v && makeQuick(id, g, v)) return;
   start(false);
   g->view = new QWebEngineView(n->widget);
-  g->page = new Page(id, QWebEngineProfile::defaultProfile(), g->view);
+  g->page = new Page(id, g->isPage ? profileFor(g->agent) : QWebEngineProfile::defaultProfile(), g->view);
   g->backdrop = backdrop(id);
   g->page->setBackgroundColor(g->backdrop);
+  settle(g);
   g->view->setPage(g->page);
   g->view->setContextMenuPolicy(Qt::NoContextMenu);
   g->view->setProperty("euiEmbed", g->name);
   g->view->setGeometry(n->widget->rect());
   g->view->installEventFilter(g->follow);
   QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) { loaded(id, ok); });
-  g->view->load(QUrl(g->url));
+  if (!g->url.isEmpty()) g->view->load(QUrl(g->url));
   g->view->show();
   if (g->focus) g->view->setFocus(Qt::OtherFocusReason);
   under(g);
@@ -404,6 +612,74 @@ void eui_web_embed(uint64_t id, const char *url, const char *name) {
   n->widget->installEventFilter(g->follow);
   guests[id] = g;
   if (n->widget->isVisible()) make(id);
+}
+
+// a WebView's page in node `id` (everyui.component.WebView), showing nothing until `eui_web_go`: its console's words
+// for the app those starting with `mark`, which its document's script (`eui_web_sandbox`) alone is given; its view
+// made now if the node is shown, else as it is first shown
+void eui_web_page(uint64_t id, const char *mark) {
+  Node *n = node(id);
+  if (!n || guests.contains(id)) return;
+  auto *g = new Guest;
+  g->id = id;
+  g->isPage = true;
+  g->mark = QString::fromUtf8(mark);
+  g->name = "page";
+  g->follow = new Follow(id);
+  g->follow->setParent(n->widget);
+  n->widget->installEventFilter(g->follow);
+  guests[id] = g;
+  if (n->widget->isVisible()) make(id);
+}
+
+// a WebView's page loading `url` (again, if it is the same), what was waiting for the last one let go
+void eui_web_go(uint64_t id, const char *url) {
+  Guest *g = guests.value(id);
+  if (!g || !g->isPage) return;
+  g->url = QString::fromUtf8(url);
+  g->loaded = false;
+  g->waiting.clear();
+  if (g->url.isEmpty()) return;
+  if (g->view) g->view->load(QUrl(g->url));
+  else if (g->item) g->item->setProperty("url", QUrl(g->url));
+}
+
+// who a WebView's page says is asking (empty: the engine's own), for the loads after it: a profile of that agent's
+void eui_web_agent(uint64_t id, const char *agent) {
+  Guest *g = guests.value(id);
+  if (!g || !g->isPage || g->agent == QString::fromUtf8(agent)) return;
+  g->agent = QString::fromUtf8(agent);
+  if (g->view) {   // (a page's profile is its own from its making: a new page in the view, its settings as they were)
+    Page *old = g->page;
+    g->page = new Page(id, profileFor(g->agent), g->view);
+    QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) { loaded(id, ok); });
+    g->view->setPage(g->page);
+    settle(g);
+    delete old;
+    g->loaded = false;
+    if (!g->url.isEmpty()) g->view->load(QUrl(g->url));
+  } else if (g->item) {
+    g->item->setProperty("profile", QVariant::fromValue(quickProfileFor(g->agent)));
+  }
+}
+
+// a WebView's sandbox (Allow's flags; 0 none) and the script run at the start of each of its top documents, for the
+// loads after them (the app loads the page again)
+void eui_web_sandbox(uint64_t id, int32_t flags, const char *script) {
+  Guest *g = guests.value(id);
+  if (!g || !g->isPage) return;
+  g->sandbox = flags;
+  g->script = QString::fromUtf8(script);
+  settle(g);
+}
+
+// a WebView's page drawn clear (1: what is behind it shows where the page is clear; raster's the colour it sits on)
+// or on black (0)
+void eui_web_clear(uint64_t id, int32_t on) {
+  Guest *g = guests.value(id);
+  if (!g || !g->isPage) return;
+  g->clear = on != 0;
+  settle(g);
 }
 
 // words to the guest's channel (everyuiEmbed.receive), held until its page has loaded

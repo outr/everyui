@@ -3926,6 +3926,44 @@ that the old code compiles). QtFileAddressSpec (both editions): five forms, a sp
 the path's natural size, through `Platform.loadImage` and `Image.apply`; against the code before, its first form
 (`file:/...`, one slash) loaded at 0 by 0 (the JVM edition, the layer the same on both).
 
+## A WebView on Qt, and the PDF viewer (2026-12-02)
+
+Voidcraft's file viewer shows a PDF, a video or a sound by putting `Files.source(bytes, type)` into a `WebView`, which
+works on the web; on Qt (0.1.79) a WebView was an empty box (`Platform.webViews()` false), so nothing showed.
+
+- **A WebView's page is a web guest.** With everyui-qt-web a WebView is made as an embed's guest is (everyui_qt_web.cpp:
+  a QWebEngineView in the node under raster, a WebEngineView item under quick, made as the node is first shown), but
+  it loads the address the app gives it (`eui_web_page`, `eui_web_go`) rather than a site of the module's own, and
+  takes the embeds' input, focus, airspace and stacking as they are (`euiEmbed`). `QtWebPage` is its Scala side, found
+  through the same `WebGuests` as the guests (`WebGuest.page`); without the module `webViews()` stays false.
+- **The PDF viewer is on.** Qt WebEngine shows a PDF only with `PdfViewerEnabled` and `PluginsEnabled` set; without
+  them a PDF loads as nothing. Both are set for every guest under both renderers (the QML component's
+  `settings.pdfViewerEnabled`, `pluginsEnabled`). The address needs nothing more: `Files.source` writes a file of the
+  app's own named with the type's extension (`.pdf`, `.webm`, `.wav`), and Chromium opens a top-level `file://` PDF in
+  its viewer and a video or a sound in its player. A `data:` address would not do (Chromium shows no PDF at the top of
+  a page from one), and no scheme of EveryUI's own is needed. Qt WebEngine's codecs are the open ones (the bundle's
+  is built without proprietary codecs): WebM and Ogg play, H.264 and AAC do not.
+- **Its bridge, unforgeable.** The page's script (`QtWebPage.script`) runs at the start of each top document only
+  (`runsOnSubFrames` false; QML's `runOnSubframes`): it lends `<bridge>.postMessage`, hands on what the page posts to
+  itself (`WebViewParent`) and what a frame posts to it (`hearFrames`, with the frame's origin), and speaks through the
+  console with a random mark (`told`) that no frame's console can know. A reply to `ask` comes back through the bridge
+  and is told apart in the page (`session\nid\nreply`). Plain console words are not logged: a page of the web says a
+  great deal.
+- **Its sandbox, agent, ground and downloads.** As Android's: script, storage, forms (refused in
+  `acceptNavigationRequest`, or by QML's `navigationRequested`), popups (a new window replaces the page, as
+  `createWindow` answering the page itself) and file access by Qt WebEngine's settings. `agent` is a profile's in Qt
+  WebEngine, so each agent has a profile of its own, shared by every page of it (a page made again with the new
+  profile under raster; the item's `profile` set under quick). Not drawn clear, the page is on black; clear, it is the
+  colour it sits on under raster (raster never lets a page be seen through: its picture would cover the overlays) and
+  transparent under quick. A download goes into a folder of the program's own and is handed to `onDownload`, whose
+  `save()` moves it where the person chooses once it is all in; under quick the download request's class is private
+  before Qt 6.5, so the item's QML hears it (`Connections` on its profile) and hands it on.
+- **Checked by pixels.** QtWebFileSpec runs `--demo=webfile` (the Qt example's own: bytes through `Files.source` into a
+  WebView) under both renderers in both editions, and finds the sample PDF's first page drawn by the viewer, its red
+  square at the window's point where the viewer puts it, then a WebM's colour bars in the player and a WAV's controls;
+  QtWalk's `shows:x:y:rrggbb` waits for a colour on the screen (`eui_test_screen_pixel`), as an engine drawing on its
+  own tells nothing as it draws. The players are muted (`--mute-audio`, and no sound server to reach).
+
 ## IMMEDIATE NEXT STEP
 
 **-2. NaboTV, a screen at a time** (app in the NaboTV repo, `app/everyui`). The sign-in screens run on the desktop

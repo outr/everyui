@@ -21,6 +21,8 @@ trait WebGuest {
 trait WebGuests extends everyui.qt.Instantiable {
   def prepare(): Unit
   def make(node: RenderNode, name: String, site: EmbedSite): WebGuest
+  /** A WebView's page in `node`, its bridge named `bridge`. */
+  def page(node: RenderNode, bridge: String): WebPage
 }
 
 object WebGuest {
@@ -34,4 +36,7 @@ object WebGuest {
 
   /** A guest running `site` in `node`, if this build can run one. */
   def make(node: RenderNode, name: String, site: EmbedSite): Option[WebGuest] = maker.map(_.make(node, name, site))
+
+  /** A WebView's page in `node`, if this build can show one. */
+  def page(node: RenderNode, bridge: String): Option[WebPage] = maker.map(_.page(node, bridge))
 }

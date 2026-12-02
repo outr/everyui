@@ -71,7 +71,7 @@ enum eui_event {
   EUI_TIMER = 30, EUI_FRAME, EUI_RESIZE, EUI_WINDOW_FOCUS, EUI_CLOSE, EUI_FIRST_PAINT, EUI_PLACED, EUI_DIALOG,
   EUI_PRESENCE, EUI_SCHEME,
   EUI_LINK = 40, EUI_MEDIA, EUI_PASTE, EUI_PASTE_FILES, EUI_PINCH, EUI_DROP, EUI_SOUND, EUI_POPUP, EUI_RESERVED_48,
-  EUI_WEB_MESSAGE, EUI_WEB_FOCUS, EUI_WEB_REQUEST, EUI_RESERVED_52,
+  EUI_WEB_MESSAGE, EUI_WEB_FOCUS, EUI_WEB_REQUEST, EUI_WEB_DOWNLOAD,
   // the window's: a press went down on words that can be selected (EUI_SELECTABLE), a selection begun
   EUI_WORDS_PRESSED
 };
@@ -217,6 +217,15 @@ void eui_web_run(uint64_t node, const char *script);
 void eui_web_focus(uint64_t node, int32_t on);
 void eui_web_release(uint64_t node);
 void eui_web_reply(uint64_t job, const uint8_t *bytes, size_t length, const char *mime);
+// a WebView's page (everyui.component.WebView) in a node, by the same guests: made showing nothing, its console's words
+// for the app marked with `mark` (EUI_WEB_MESSAGE: a 0 its bridge, 1 its own, 2 a reply, 3 a frame's, 4 loaded "1" or
+// "0"); an address loaded, who it says is asking, its sandbox (flags) and the script at the start of its documents, drawn
+// clear or on black; its downloads told as EUI_WEB_DOWNLOAD (a the download, b 0 begun, 1 done, 2 failed)
+void eui_web_page(uint64_t node, const char *mark);
+void eui_web_go(uint64_t node, const char *url);
+void eui_web_agent(uint64_t node, const char *agent);
+void eui_web_sandbox(uint64_t node, int32_t flags, const char *script);
+void eui_web_clear(uint64_t node, int32_t on);
 
 // test and measure hooks: input to this window's own nodes, never to the system
 // the window the hooks below address, by its root (0, as they start: the first still open)
@@ -225,6 +234,8 @@ int32_t eui_screenshot(const char *path);
 // the window as it was last put on the screen, its paints come first: what each repaint left, part by part, where
 // eui_screenshot draws it all again
 int32_t eui_test_screen(const char *path);
+// the colour the screen shows at the window's point (eui_test_screen's picture): red, green and blue in `out`
+int32_t eui_test_screen_pixel(double x, double y, double *out);
 // the window as raster draws it, whatever renderer shows it: the quick renderer keeps raster's widgets beside its items
 // (QtQuickParitySpec draws the same tree both ways), and under raster it is eui_screenshot
 int32_t eui_test_raster(const char *path);

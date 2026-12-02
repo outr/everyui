@@ -4639,6 +4639,25 @@ int32_t eui_test_screen(const char *path) {
   return !shown.isNull() && shown.save(str(path), "PNG") ? 0 : 4;
 }
 
+// the colour the screen shows at the window's point `x`, `y` (eui_test_screen's picture, in the screen's pixels) as
+// red, green and blue in `out`, 0 to 255: 0, or what eui_test_screen answered
+int32_t eui_test_screen_pixel(double x, double y, double *out) {
+  const QString path = QDir::temp().filePath(QString("everyui-pixel-%1.png").arg(QCoreApplication::applicationPid()));
+  const QByteArray file = path.toUtf8();
+  if (int32_t failed = eui_test_screen(file.constData())) return failed;
+  QImage shown(path);
+  QFile::remove(path);
+  if (shown.isNull() || !testTop() || testTop()->width() <= 0) return 4;
+  const double ratio = double(shown.width()) / double(testTop()->width());
+  const int px = int(x * ratio), py = int(y * ratio);
+  if (px < 0 || py < 0 || px >= shown.width() || py >= shown.height()) return 5;
+  const QRgb c = shown.pixel(px, py);
+  out[0] = qRed(c);
+  out[1] = qGreen(c);
+  out[2] = qBlue(c);
+  return 0;
+}
+
 int32_t eui_test_font_weight(const char *family, int32_t weight, int32_t italic) {
   // the face's own weight, by its style: QFontInfo's weight is the one asked for (600 for Noto Sans Medium)
   QFontInfo drawn(fontFor(str(family), weight, italic != 0, 14.0, 0));

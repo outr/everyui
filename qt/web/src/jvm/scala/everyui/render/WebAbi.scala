@@ -10,6 +10,12 @@ object WebAbi {
   def eui_web_run(node: Long, script: String): Unit = Frame(f => WebLib.eui_web_run(node, f.str(script)))
   def eui_web_focus(node: Long, on: Int): Unit = WebLib.eui_web_focus(node, on)
   def eui_web_release(node: Long): Unit = WebLib.eui_web_release(node)
+  def eui_web_page(node: Long, mark: String): Unit = Frame(f => WebLib.eui_web_page(node, f.str(mark)))
+  def eui_web_go(node: Long, url: String): Unit = Frame(f => WebLib.eui_web_go(node, f.str(url)))
+  def eui_web_agent(node: Long, agent: String): Unit = Frame(f => WebLib.eui_web_agent(node, f.str(agent)))
+  def eui_web_sandbox(node: Long, flags: Int, script: String): Unit =
+    Frame(f => WebLib.eui_web_sandbox(node, flags, f.str(script)))
+  def eui_web_clear(node: Long, on: Int): Unit = WebLib.eui_web_clear(node, on)
   /** A file asked for by the job `job`: the first `length` of `bytes`, of the type `mime`. */
   def eui_web_reply(job: Long, bytes: Array[Byte], length: Int, mime: String): Unit =
     Frame(f => WebLib.eui_web_reply(job, f.bytes(bytes, length), length.toLong, f.str(mime)))

@@ -138,6 +138,7 @@ class RenderNode(val sg: Long, val kind: Int) {
     released = true
     if (player) releaseMedia()
     if (guest.nonEmpty) releaseEmbed()
+    if (webPage.nonEmpty) releaseWeb()
     Platform.embedNames.remove(sg)
     Host.forget(sg)
     Abi.eui_node_free(sg)
@@ -183,18 +184,20 @@ class RenderNode(val sg: Long, val kind: Int) {
   def setMediaSpectrum(on: Boolean): Unit = ()
   def mediaBands(): List[Double] = Nil
 
-  // ---- a page of the web: none here, as on the JavaFX desktop (Platform.webViews) ----
-  def setWebSource(url: String): Unit = ()
-  def setWebAgent(agent: String): Unit = ()
-  def setWebSandbox(flags: Option[Set[String]]): Unit = ()
-  def setWebClear(clear: Boolean): Unit = ()
-  def runWebScript(script: String): Unit = ()
-  def onWebMessage(f: String => Unit): Unit = ()
-  def setWebHearSandboxed(on: Boolean): Unit = ()
-  def askWeb(id: Int, request: String): Boolean = false
-  def onWebReply(f: (Int, String) => Unit): Unit = ()
-  def onWebFrameMessage(f: Option[(String, String) => Unit]): Unit = ()
-  def onWebDownload(f: everyui.component.WebDownload => Unit): Unit = ()
+  // ---- a page of the web: Qt WebEngine's, where the build has everyui-qt-web (`WebPage`, Platform.webViews); else
+  // an empty box ----
+  private[render] var webPage: Option[WebPage] = None
+  def setWebSource(url: String): Unit = webPage.foreach(_.source(url))
+  def setWebAgent(agent: String): Unit = webPage.foreach(_.agent(agent))
+  def setWebSandbox(flags: Option[Set[String]]): Unit = webPage.foreach(_.sandbox(flags))
+  def setWebClear(clear: Boolean): Unit = webPage.foreach(_.clear(clear))
+  def runWebScript(script: String): Unit = webPage.foreach(_.run(script))
+  def onWebMessage(f: String => Unit): Unit = webPage.foreach(_.hear(f))
+  def setWebHearSandboxed(on: Boolean): Unit = webPage.foreach(_.hearSandboxed(on))
+  def askWeb(id: Int, request: String): Boolean = webPage.exists(_.ask(id, request))
+  def onWebReply(f: (Int, String) => Unit): Unit = webPage.foreach(_.onReply(f))
+  def onWebFrameMessage(f: Option[(String, String) => Unit]): Unit = webPage.foreach(_.onFrames(f))
+  def onWebDownload(f: everyui.component.WebDownload => Unit): Unit = webPage.foreach(_.onDownload(f))
   // ---- a rich document's editing surface: none here (Platform.richEditing); the editor edits its Markdown ----
   def setRichDoc(doc: everyui.rich.RichDoc, selection: everyui.rich.RichRange): Unit = ()
   def setRichLook(look: everyui.rich.RichLook, placeholder: String, readOnly: Boolean): Unit = ()
@@ -204,7 +207,10 @@ class RenderNode(val sg: Long, val kind: Int) {
   def onRichHeight(f: Double => Unit): Unit = ()
   def focusRich(selection: everyui.rich.RichRange): Unit = ()
   def richSelection(): Option[everyui.rich.RichRange] = None
-  def releaseWeb(): Unit = ()
+  def releaseWeb(): Unit = {
+    webPage.foreach(_.release())
+    webPage = None
+  }
 
   // ---- an embed (everyui.component.Embed, Nodes.embed): a web guest in a web view of its own, where the build has
   // Qt WebEngine (`WebGuest`); else its fallback shows ----

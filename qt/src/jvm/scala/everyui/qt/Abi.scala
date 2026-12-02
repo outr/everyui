@@ -211,6 +211,12 @@ object Abi {
 
   def eui_screenshot(path: String): Int = Frame(f => Lib.eui_screenshot(f.str(path)))
   def eui_test_screen(path: String): Int = Frame(f => Lib.eui_test_screen(f.str(path)))
+  def eui_test_screen_pixel(x: Double, y: Double, out: Array[Double]): Int = Frame { f =>
+    val o = f.allocate(8L * 3)
+    val n = Lib.eui_test_screen_pixel(x, y, o)
+    MemorySegment.copy(o, JAVA_DOUBLE, 0L, out, 0, 3)
+    n
+  }
   def eui_test_raster(path: String): Int = Frame(f => Lib.eui_test_raster(f.str(path)))
   def eui_test_font_weight(family: String, weight: Int, italic: Int): Int =
     Frame(f => Lib.eui_test_font_weight(f.str(family), weight, italic))

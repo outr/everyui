@@ -6,8 +6,13 @@ import everyui.qt.{Abi, Host, Ids}
 object Nodes {
   def richEditor(): RenderNode = container()
   def form(kind: String): RenderNode = container()
-  /** No web view here, as on the JavaFX desktop: a box. */
-  def web(bridge: String): RenderNode = container()
+  /** A page of the web: a box holding Qt WebEngine's view of it (`WebPage`) where the build has everyui-qt-web, else
+    * an empty box. */
+  def web(bridge: String): RenderNode = {
+    val node = container()
+    node.webPage = WebGuest.page(node, bridge)
+    node
+  }
   /** An embed's box (everyui.component.Embed): a box, holding for a `site` a web view that runs it (WebGuest) where
     * the build has one, the keys the guest's while the focus is in it (`Platform.keyEmbed`). */
   def embed(name: String, site: everyui.component.EmbedSite): RenderNode = {

@@ -13,6 +13,15 @@ object WebAbi {
     Zone.acquire { implicit z => WebLib.eui_web_run(node, toCString(script)) }
   def eui_web_focus(node: Long, on: Int): Unit = if (WebLibrary.loaded) WebLib.eui_web_focus(node, on)
   def eui_web_release(node: Long): Unit = if (WebLibrary.loaded) WebLib.eui_web_release(node)
+  def eui_web_page(node: Long, mark: String): Unit = if (WebLibrary.loaded)
+    Zone.acquire { implicit z => WebLib.eui_web_page(node, toCString(mark)) }
+  def eui_web_go(node: Long, url: String): Unit = if (WebLibrary.loaded)
+    Zone.acquire { implicit z => WebLib.eui_web_go(node, toCString(url)) }
+  def eui_web_agent(node: Long, agent: String): Unit = if (WebLibrary.loaded)
+    Zone.acquire { implicit z => WebLib.eui_web_agent(node, toCString(agent)) }
+  def eui_web_sandbox(node: Long, flags: Int, script: String): Unit = if (WebLibrary.loaded)
+    Zone.acquire { implicit z => WebLib.eui_web_sandbox(node, flags, toCString(script)) }
+  def eui_web_clear(node: Long, on: Int): Unit = if (WebLibrary.loaded) WebLib.eui_web_clear(node, on)
   /** A file asked for by the job `job`: the first `length` of `bytes`, of the type `mime`. */
   def eui_web_reply(job: Long, bytes: Array[Byte], length: Int, mime: String): Unit = if (WebLibrary.loaded)
     Zone.acquire { implicit z => WebLib.eui_web_reply(job, bytes.at(0), length.toCSize, toCString(mime)) }

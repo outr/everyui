@@ -12,6 +12,8 @@ class QtWebGuests extends WebGuests {
     QtWebGuests.serve(site)
     new QtWebGuest(node, name, site)
   }
+
+  def page(node: RenderNode, bridge: String): WebPage = new QtWebPage(node, bridge)
 }
 
 object QtWebGuests {

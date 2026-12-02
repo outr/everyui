@@ -13,8 +13,8 @@ object Platform {
   /** The sizes of `nodes` (`MeasuredFeature`'s batch), each read in turn. */
   def sizesOf(nodes: List[RenderNode]): List[(Double, Double)] = nodes.map(_.getSize())
 
-  /** No web view here, as on the JavaFX desktop. */
-  def webViews(): Boolean = false
+  /** Whether a WebView shows a page here: where the app was built with Qt WebEngine (`WebPage`). */
+  def webViews(): Boolean = WebGuest.available
   def prewarmWeb(): Unit = ()
   /** Whether a web guest runs in an embed here: where the app was built with Qt WebEngine (`WebGuest`). */
   def embeds(): Boolean = WebGuest.available
