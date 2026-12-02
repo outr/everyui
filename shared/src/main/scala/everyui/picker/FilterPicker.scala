@@ -3,16 +3,16 @@ package everyui.picker
 import everyui.async.Task
 import everyui.component.*
 import everyui.component.types.{Autofill, WhiteSpace}
-import everyui.event.Key
+import everyui.event.{Key, KeyEvent}
 import everyui.focus.{FirstArrow, Focus}
 import everyui.font.MaterialIcon
 import everyui.i18n.{Direction, Words}
-import everyui.keymap.{Chord, Command, Keymap}
+import everyui.keymap.{Chord, Command}
 import everyui.kit.{Mirror, SearchField}
 import everyui.layout.{FlowLayout, HorizontalLayout}
 import everyui.list.{ListRow, VirtualList}
 import everyui.render.Platform
-import everyui.seam.Policy
+import everyui.seam.{KeyCommand, Keys, Policy}
 import everyui.theme.{Lighting, Theme}
 import everyui.{Color, Shadow, ui}
 import reactify.*
@@ -125,10 +125,11 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   val lit: Val[Boolean] = own(Val(lighting().lit(true, Platform.remoteNavigation() || Focus.visible() || arrowed())))
 
   val field: TextInput = new TextInput(placeholder, false, across - 16.0) {
-    // the matches move under the words while they are typed; on a remote the arrows go down into the list instead
-    override def keepsKey(key: Key): Boolean = super.keepsKey(key) || (keyboard &&
-      (key == Key.ArrowUp || key == Key.ArrowDown || key == Key.PageUp || key == Key.PageDown)) ||
-      (key == Key.Tab && segments.size > 1)
+    // the matches move under the words while they are typed (the picker's keys); on a remote the arrows go down into
+    // the list instead
+    override def keysFor(e: KeyEvent): Option[() => Unit] = keysOn(e)
+    override def keysListed: List[Command] =
+      keys.listed(new FilterPicker.KeyCtx(FilterPicker.this, KeyEvent(Key.Other, "")))
   }
   // words to find with, never a sign-in's: kept out of autofill and the password managers
   field.autofill @= Some(Autofill.Off)
@@ -208,21 +209,30 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
     if (field.value() != w) field.value @= w
     ask(w)
   }
-  field.event.key.down.attach { k =>
+  /** This picker's keys (`FilterPicker.keys`), to rebind, unbind or add to here alone. */
+  val keys: Keys[FilterPicker.KeyCtx] = FilterPicker.keys.derive()
+  private def keysOn(e: KeyEvent): Option[() => Unit] = keys.find(e, new FilterPicker.KeyCtx(this, e))
+  // (a press given straight to the field: through the focus layer, a command runs where `keysFor` finds it)
+  field.event.key.down.attach(k => keysOn(k).orElse(passing(k)).foreach(f => f()))
+
+  // the cursor moved `by` rows (where the keys move it: with a keyboard), the first move, where nothing is lit, moving
+  // on from the cursor's row as the next do and lighting the row it comes to: the cursor's row is what Enter chooses
+  // unlit, so it counts as current (as in a quick open; a menu's first arrow only lights its entry)
+  private[picker] def keyMove(by: Int): Option[() => Unit] = if (!keyboard) None else Some(() => moveBy(by))
+  // without a keyboard the field keeps no arrow, which goes on into the list, moving its cursor as it goes
+  private def passing(k: KeyEvent): Option[() => Unit] =
+    if (keyboard || !FilterPicker.moves(k.key)) None
+    else Some(() => moveBy(if (k.key == Key.ArrowDown) 1 else if (k.key == Key.ArrowUp) -1
+      else if (k.key == Key.PageDown) FilterPicker.rowsShown else -FilterPicker.rowsShown))
+  private def moveBy(by: Int): Unit = {
     val at = math.max(0, list.current().map(list.indexOf).getOrElse(0))
-    // the first of them, where nothing is lit, moves on from the cursor's row as the next do, lighting the row it comes
-    // to: the cursor's row is what Enter chooses unlit, so it counts as current (as in a quick open; a menu's first
-    // arrow only lights its entry)
     // (or, where its `firstArrow` says `Lights`, the first only lights the cursor's row, as a menu's does)
-    val lights = FilterPicker.moves(k.key) && !lit() && firstArrow() == FirstArrow.Lights
-    if (FilterPicker.moves(k.key)) arrowed @= true
-    if (lights) ()
-    else if (k.key == Key.ArrowDown) list.moveTo(math.min(list.count - 1, at + 1))
-    else if (k.key == Key.ArrowUp) list.moveTo(math.max(0, at - 1))
-    else if (k.key == Key.PageDown) list.moveTo(math.min(list.count - 1, at + FilterPicker.rowsShown))
-    else if (k.key == Key.PageUp) list.moveTo(math.max(0, at - FilterPicker.rowsShown))
-    else if (k.key == Key.Tab && segments.size > 1) step(if (k.shift) -1 else 1)
+    val lights = !lit() && firstArrow() == FirstArrow.Lights
+    arrowed @= true
+    if (!lights) list.moveTo(math.max(0, math.min(list.count - 1, at + by)))
   }
+  // the segment `by` along, where there are segments
+  private[picker] def keySegment(by: Int): Option[() => Unit] = if (segments.size > 1) Some(() => step(by)) else None
   field.submitted.attach(_ => list.currentItem.foreach(choose))
   list.activated.attach(choose)
   // one click chooses, with a mouse too: it is a choice to make and be done with, not a list to pick rows in (where a
@@ -316,16 +326,16 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
     arrowed @= false
     position.left := (window.root.size.width() - size.width()) / 2.0
     position.top := math.max(16.0, window.root.size.height() * 0.12)
-    val gone = () => Keymap.global.commands @= Keymap.global.commands().filterNot(c => commands.exists(_ eq c))
     val first = if (focusField) field else list
-    if (Modal.top.exists(_.kind == kind)) Modal.show(this, first, gone, dim = false, centre = false)
-    else Modal.over(this, first, gone, dim = false, centre = false)
+    if (Modal.top.exists(_.kind == kind)) Modal.show(this, first, dim = false, centre = false)
+    else Modal.over(this, first, dim = false, centre = false)
     // or up as its presentation says (`OverlayForm`): a fifth of the way down by default, with nothing to drop from
     val form = presentation()(OverlayAsk(OverlayForm.Centred, byTouch, true, ui.size.width()))
     if (form == OverlayForm.Sheet) OverlaySheet.raise(this)
     else if (form == OverlayForm.Full) OverlaySheet.cover(this)
-    // the options' chords ahead of the app's own while it is up, as the keys of what is in front
-    if (commands.nonEmpty) Keymap.global.commands @= commands ++ Keymap.global.commands()
+    // the options' chords ahead of the screen's and the app's own while it is up: the picker's own keymap
+    // (`Modal.keymap`), in its window
+    if (commands.nonEmpty) Modal.keymap(this).foreach(k => commands.foreach(c => k.add(c)))
     if (words() == initial) ask(initial) else words @= initial
   }
 
@@ -425,6 +435,24 @@ object FilterPicker {
     val presentation: Policy[OverlayAsk => OverlayForm] =
       new Policy[OverlayAsk => OverlayForm](_ => OverlayForm.Centred)
   }
+  /** What a picker's key commands act on: the picker, and the press. */
+  final class KeyCtx(val picker: FilterPicker[?], val event: KeyEvent)
+
+  private def command(id: String, word: String, chords: String*)(run: KeyCtx => Option[() => Unit]): KeyCommand[KeyCtx] =
+    new KeyCommand[KeyCtx](id, () => Words(word), chords.toList.map(Chord.parse), run)
+
+  /** Every picker's keys (`everyui.seam.Keys`), in its field: with a keyboard, Up and Down move the cursor among the
+    * matches ("picker.up", "picker.down") and the page keys a page of them ("picker.pageUp", "picker.pageDown"); with
+    * segments, Tab and Shift+Tab go to the next and the one before ("picker.nextSegment", "picker.previousSegment").
+    * The options' own chords are the picker's keymap while it is up (`Modal.keymap`). */
+  val keys: Keys[KeyCtx] = Keys[KeyCtx](
+    command("picker.down", "keys.down", "ArrowDown")(_.picker.keyMove(1)),
+    command("picker.up", "keys.up", "ArrowUp")(_.picker.keyMove(-1)),
+    command("picker.pageDown", "keys.pageDown", "PageDown")(_.picker.keyMove(rowsShown)),
+    command("picker.pageUp", "keys.pageUp", "PageUp")(_.picker.keyMove(-rowsShown)),
+    command("picker.nextSegment", "keys.nextSegment", "Tab")(_.picker.keySegment(1)),
+    command("picker.previousSegment", "keys.previousSegment", "Shift+Tab")(_.picker.keySegment(-1)))
+
   val width: Double = 640.0
   /** How long the typing pauses before the query is asked, in seconds. */
   val debounce: Double = 0.12

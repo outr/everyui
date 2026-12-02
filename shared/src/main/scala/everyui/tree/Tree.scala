@@ -6,6 +6,7 @@ import everyui.event.{Key, KeyEvent}
 import everyui.i18n.Direction
 import everyui.list.{Decoration, Drop, DropPosition, ListEdit, ListPoint, Selection, VirtualList}
 import everyui.render.Platform
+import everyui.seam.Keys
 import reactify.*
 
 import scala.collection.mutable
@@ -376,24 +377,29 @@ class Tree[T](val model: TreeModel[T], val labelOf: T => String, rowHeight: Doub
 
   // ---- keys and clicks ----
 
-  list.keys = (e: KeyEvent) => {
+  list.host = this
+  list.keysOfKind(Tree.keys)
+  /** This tree's keys (`Tree.keys`, under them a list's), to rebind, unbind or add to here alone: its list's. */
+  def keys: everyui.list.ListKeys = list.keys
+
+  // the line under the cursor, with no modifier held, for a command on it
+  private[tree] def keyLine(e: KeyEvent): Option[(Int, TreeLine[T])] = {
     val at = list.indexOf(current().getOrElse(""))
-    // * opens every closed folder beside the one under the cursor (typed with Shift on most keyboards)
-    if (at >= 0 && e.name == "*" && !e.ctrl && !e.meta && !e.alt) Some(() => expandSiblings(list(at).key))
-    else if (at < 0 || e.shift || e.ctrl || e.meta || e.alt) None else {
-      val line = list(at)
-      val forward = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
-      val back = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
-      val ticks = line.value.exists(isCheckable)
-      if (e.key == Key.Space && ticks) Some(() => toggleChecks())
-      else if (e.key == Key.Enter && ticks && checkOnEnter()) Some(() => toggleChecks(List(line.key)))
-      else if (e.key == forward && line.expandable && !line.expanded) Some(() => expand(line.key))
-      else if (e.key == forward && line.expanded && at + 1 < list.count && list(at + 1).depth > line.depth)
-        Some(() => list.moveTo(at + 1))
-      else if (e.key == back && line.expanded) Some(() => collapse(line.key))
-      else if (e.key == back) model.parentOf(line.key).map(p => () => list.select(p))
-      else None
-    }
+    if (at < 0 || e.shift || e.ctrl || e.meta || e.alt) None else Some((at, list(at)))
+  }
+  private[tree] def ticks(line: TreeLine[T]): Boolean = line.value.exists(isCheckable)
+  private[tree] def keyOpen(e: KeyEvent): Option[() => Unit] = keyLine(e).flatMap { (at, line) =>
+    if (line.expandable && !line.expanded) Some(() => expand(line.key))
+    else if (line.expanded && at + 1 < list.count && list(at + 1).depth > line.depth) Some(() => list.moveTo(at + 1))
+    else None
+  }
+  private[tree] def keyClose(e: KeyEvent): Option[() => Unit] = keyLine(e).flatMap { (_, line) =>
+    if (line.expanded) Some(() => collapse(line.key))
+    else model.parentOf(line.key).map(p => () => list.select(p))
+  }
+  private[tree] def keySiblings(): Option[() => Unit] = {
+    val at = list.indexOf(current().getOrElse(""))
+    if (at >= 0) Some(() => expandSiblings(list(at).key)) else None
   }
   list.clicks = (i: Int, x: Double) => {
     val line = list(i)
@@ -466,6 +472,31 @@ class Tree[T](val model: TreeModel[T], val labelOf: T => String, rowHeight: Doub
 }
 
 object Tree {
+  // the tree a list's command acts on
+  private def tree(c: VirtualList.KeyCtx): Option[Tree[Any]] = c.host match {
+    case t: Tree[?] => Some(t.asInstanceOf[Tree[Any]])
+    case _ => None
+  }
+
+  /** Every tree's keys (`everyui.seam.Keys`), over a list's (`VirtualList.keys`): the arrow the words run towards
+    * opens the node under the cursor or goes to its first child ("tree.expand"), the other closes it or goes to its
+    * parent ("tree.collapse"), * opens every node beside it ("tree.expandSiblings"), and where nodes take ticks, Space
+    * ticks the chosen ones ("tree.check") and Enter, where `checkOnEnter`, the one under the cursor
+    * ("tree.checkRow"). */
+  val keys: Keys[VirtualList.KeyCtx] = {
+    val k = VirtualList.keys.derive()
+    k.commands @= List(
+      VirtualList.command("tree.expandSiblings", "keys.expandAll", "*", "Shift+*")(c => tree(c).flatMap(_.keySiblings())),
+      VirtualList.command("tree.check", "keys.check", "Space")(c => tree(c).flatMap(t =>
+        t.keyLine(c.event).filter((_, l) => t.ticks(l)).map(_ => () => t.toggleChecks()))),
+      VirtualList.command("tree.checkRow", "keys.checkRow", "Enter")(c => tree(c).flatMap(t =>
+        t.keyLine(c.event).filter((_, l) => t.ticks(l) && t.checkOnEnter())
+          .map((_, l) => () => t.toggleChecks(List(l.key))))),
+      VirtualList.command("tree.expand", "keys.expand", "Onward")(c => tree(c).flatMap(_.keyOpen(c.event))),
+      VirtualList.command("tree.collapse", "keys.collapse", "Backward")(c => tree(c).flatMap(_.keyClose(c.event))))
+    k
+  }
+
   /** The chevron's size. */
   val chevron: Double = 18.0
   /** A tick box's size. */

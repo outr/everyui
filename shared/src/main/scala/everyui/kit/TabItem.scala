@@ -187,9 +187,16 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
     }
   }
   event.hold.attach(_ => openMenu())
-  event.key.down.attach(k => if (k.key == Key.ContextMenu || (k.key == Key.Other && k.name == "F10" && k.shift)) openMenu())
-  // Delete closes a closable tab, as its close button does
-  event.key.down.attach(k => if (closable && k.key == Key.Other && k.name == "Delete") close(key))
+  /** The bar it is on, whose keys it answers by (`TabBar.keys`: its menu on the menu key, Delete closing it where it
+    * closes, as its close button does, Home and End, and Alt+Shift with an arrow moving it along). */
+  private[kit] var bar: Option[TabBar] = None
+  override def keysFor(e: KeyEvent): Option[() => Unit] = bar.flatMap(_.keysOn(this, e))
+  override def keysWithin(e: KeyEvent): Option[() => Unit] = None
+  override def keysListed: List[everyui.keymap.Command] = bar.map(_.keysListedOn(this)).getOrElse(Nil)
+  /** Whether it closes (a close button, Delete). */
+  private[kit] def closes: Boolean = closable
+  /** Closed, as its close button closes it. */
+  private[kit] def closeIt(): Unit = close(key)
 
   // Alt+Shift and an arrow moves the tab along its bar (`TabBar`), rather than the focus
   override def keepsEvent(e: KeyEvent): Boolean = (e.alt && e.shift && Keys.isArrow(e.key)) || super.keepsEvent(e)

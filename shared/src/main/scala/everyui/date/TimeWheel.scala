@@ -4,7 +4,10 @@ import everyui.Color
 import everyui.component.types.{FontWeight, SemanticRange, Semantics}
 import everyui.component.{Container, TextView}
 import everyui.event.{Key, KeyEvent}
+import everyui.i18n.Words
+import everyui.keymap.Chord
 import everyui.render.Platform
+import everyui.seam.{KeyCommand, Keys}
 import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
@@ -59,23 +62,24 @@ class TimeWheel(label: String, count: Int, show: Int => String, val at: Var[Int]
     if (e.y > 0.0) turn(1) else if (e.y < 0.0) turn(-1)
   }
 
-  override def keepsEvent(e: KeyEvent): Boolean = keyFor(e).nonEmpty || super.keepsEvent(e)
-  event.key.down.attach(e => keyFor(e).foreach(_()))
+  /** Its keys (`TimeWheel.keys`), to rebind, unbind or add to here alone. */
+  val keys: Keys[TimeWheel] = TimeWheel.keys.derive()
+  override def keysFor(e: KeyEvent): Option[() => Unit] = keys.find(e, this)
+  override def keysListed: List[everyui.keymap.Command] = keys.listed(this)
+  // a digit, typed rather than a command, goes to the value it begins
+  override def keepsEvent(e: KeyEvent): Boolean = typing(e).nonEmpty || super.keepsEvent(e)
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  event.key.down.attach(e => keysFor(e).orElse(typing(e)).foreach(f => f()))
+  private[date] def turnBy(by: Int): Unit = turn(by)
+  private[date] def page: Int = math.max(1, count / 6)
+  private[date] def last: Int = count - 1
 
   // digits typed within a moment of each other, and when the last was
   private var typed = ""
   private var typedAt = 0.0
 
-  private def keyFor(e: KeyEvent): Option[() => Unit] =
-    if (e.ctrl || e.meta || e.alt) None
-    else if (e.key == Key.ArrowUp) Some(() => turn(-1))
-    else if (e.key == Key.ArrowDown) Some(() => turn(1))
-    else if (e.key == Key.PageUp) Some(() => turn(-math.max(1, count / 6)))
-    else if (e.key == Key.PageDown) Some(() => turn(math.max(1, count / 6)))
-    else if (e.name == "Home") Some(() => at @= 0)
-    else if (e.name == "End") Some(() => at @= count - 1)
-    else if (e.name.length == 1 && e.name.charAt(0).isDigit) Some(() => digit(e.name))
-    else None
+  private def typing(e: KeyEvent): Option[() => Unit] =
+    if (e.ctrl || e.meta || e.alt || e.name.length != 1 || !e.name.charAt(0).isDigit) None else Some(() => digit(e.name))
 
   // the value the digits typed begin, as a number: "4" goes to 4, "45" on within a moment to 45
   private def digit(d: String): Unit = {
@@ -92,6 +96,20 @@ class TimeWheel(label: String, count: Int, show: Int => String, val at: Var[Int]
 }
 
 object TimeWheel {
+  private def command(id: String, word: String, chords: String*)(run: TimeWheel => Unit): KeyCommand[TimeWheel] =
+    new KeyCommand[TimeWheel](id, () => Words(word), chords.toList.map(Chord.parse), w => Some(() => run(w)))
+
+  /** Every time wheel's keys (`everyui.seam.Keys`): Up and Down turn it a step ("wheel.up", "wheel.down"), Page Up and
+    * Page Down a sixth of the way round ("wheel.pageUp", "wheel.pageDown"), Home and End to its first and last value
+    * ("wheel.first", "wheel.last"). A digit, typed, goes to the value it begins. */
+  val keys: Keys[TimeWheel] = Keys[TimeWheel](
+    command("wheel.up", "keys.up", "ArrowUp", "Shift+ArrowUp")(_.turnBy(-1)),
+    command("wheel.down", "keys.down", "ArrowDown", "Shift+ArrowDown")(_.turnBy(1)),
+    command("wheel.pageUp", "keys.pageUp", "PageUp", "Shift+PageUp")(w => w.turnBy(-w.page)),
+    command("wheel.pageDown", "keys.pageDown", "PageDown", "Shift+PageDown")(w => w.turnBy(w.page)),
+    command("wheel.first", "keys.first", "Home", "Shift+Home")(_.at @= 0),
+    command("wheel.last", "keys.last", "End", "Shift+End")(w => w.at @= w.last))
+
   /** `i` round a wheel of `count`. */
   def round(i: Int, count: Int): Int = if (count <= 0) 0 else ((i % count) + count) % count
 }

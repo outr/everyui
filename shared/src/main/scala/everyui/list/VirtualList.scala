@@ -4,7 +4,9 @@ import everyui.component.{Component, Container}
 import everyui.event.{DragAxis, Flick, Key, KeyEvent, Modifiers, Pointer, PointerEvent, ScrollPress}
 import everyui.i18n.Direction
 import everyui.render.Platform
-import everyui.seam.Policy
+import everyui.i18n.Words
+import everyui.keymap.Chord
+import everyui.seam.{KeyCommand, Keys, Policy}
 import everyui.theme.{Lighting, Theme}
 import reactify.*
 
@@ -119,8 +121,6 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     * `VirtualList.empty()`, say. */
   val emptyView: Var[Option[Component]] = own(Var(None))
 
-  /** Keys a list built on this one answers first (a tree's Left and Right): the action for a press, if it takes it. */
-  var keys: KeyEvent => Option[() => Unit] = _ => None
   /** A click at `x` (from the row's start edge: its right, right to left) on row `index` that a list built on this
     * one takes itself (a tree's chevron). */
   var clicks: (Int, Double) => Boolean = (_, _) => false
@@ -447,46 +447,55 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
 
   // ---- keys ----
 
-  override def keepsEvent(e: KeyEvent): Boolean = action(e).nonEmpty
+  // the list's keys as commands (`VirtualList.keys`, its kind's, or a list built on it: a tree's, a transcript's)
+  private var listKeys: ListKeys = new ListKeys(this, VirtualList.keys)
+  /** What a list built on this one acts on with its keys (a tree, a transcript): the list, unless one says. */
+  private[everyui] var host: AnyRef = this
+
+  /** This list's keys as commands (`everyui.seam.Keys`): its kind's (`VirtualList.keys`, or those of the list it is
+    * part of, `Tree.keys`) unless rebound, unbound or added to here. `list.keys.rebind("list.down", Chord("J"))`;
+    * `list.keys(e)` is what they do with a press. */
+  def keys: ListKeys = listKeys
+
+  /** Keys answered before the list's own, as one function (the "legacy" command, which sees every press): the action
+    * for a press, if it takes it. A command (`keys.add`) is the better way: rebindable, and listed. */
+  def keys_=(f: KeyEvent => Option[() => Unit]): Unit = listKeys.legacy(f)
+
+  /** This list's keys following `kind`'s: a list built on this one gives its own kind's keys as it is made. */
+  private[everyui] def keysOfKind(kind: everyui.seam.Keys[VirtualList.KeyCtx]): Unit =
+    listKeys = new ListKeys(this, kind)
+
+  override def keysFor(e: KeyEvent): Option[() => Unit] =
+    listKeys.find(e, new VirtualList.KeyCtx(this, e)).map(f => () => keyed(f))
+
+  // its keys are its own alone: none for what is in a row (an app's button)
+  override def keysWithin(e: KeyEvent): Option[() => Unit] = None
+
+  override def keysListed: List[everyui.keymap.Command] =
+    listKeys.listed(new VirtualList.KeyCtx(this, KeyEvent(Key.Other, ""))).filterNot(_.id == ListKeys.legacyId)
+
+  // a letter jumps to the row it begins: not a command, typed
+  override def keepsEvent(e: KeyEvent): Boolean = keysFor(e).nonEmpty || typing(e).nonEmpty
+
+  private def typing(e: KeyEvent): Option[() => Unit] =
+    if (count == 0 || blank || source.nonEmpty || e.key != Key.Other || e.name.length != 1 || e.ctrl || e.meta || e.alt)
+      None
+    else Some(() => typeAhead(e.name))
 
   private def primary(ctrl: Boolean, meta: Boolean): Boolean = if (Platform.commandKey()) meta else ctrl
 
-  /** What a press does here, if the list takes it. */
-  private def action(e: KeyEvent): Option[() => Unit] = keys(e).orElse(own(e))
-
-  private def own(e: KeyEvent): Option[() => Unit] = if (count == 0 || blank) None else {
-    val at = currentAt
-    val keep = e.primary
-    // the arrows with Shift, or the primary modifier to move without selecting; with Alt or the other modifier they are
-    // the platform's
-    val arrow = !e.alt && !(if (Platform.commandKey()) e.ctrl else e.meta)
-    val page = math.max(1, (size.height() / rowHeight).toInt - 1)
-    e.key match {
-      case Key.ArrowUp if arrow && at > 0 => Some(() => moveTo(at - 1, e.shift, keep))
-      case Key.ArrowUp if arrow && at < 0 => Some(() => moveTo(0))
-      case Key.ArrowDown if arrow && at < count - 1 => Some(() => moveTo(at + 1, e.shift, keep))
-      case Key.PageUp => Some(() => moveTo(math.max(0, at - page), e.shift, keep))
-      case Key.PageDown => Some(() => moveTo(math.min(count - 1, at + page), e.shift, keep))
-      case Key.Enter if at >= 0 => Some(() => enterDown(e))
-      case Key.Space if at >= 0 && keep && selection.multiple() => Some(() => selection.toggle(keyAt(at)))
-      case Key.Other if e.name == "F2" && renames() && at >= 0 => Some(() => edit(keyAt(at)))
-      case Key.ContextMenu if at >= 0 => Some(() => menuAt(at))
-      case Key.Other if e.name == "F10" && e.shift && at >= 0 => Some(() => menuAt(at))
-      case Key.Other if e.name == "Home" => Some(() => moveTo(0, e.shift, keep))
-      case Key.Other if e.name == "End" => Some(() => moveTo(count - 1, e.shift, keep))
-      case Key.Other if keep && !e.alt && e.name.toLowerCase == "a" && selection.multiple() => Some(() => selectAll())
-      case Key.Other if e.name.length == 1 && !e.ctrl && !e.meta && !e.alt && source.isEmpty =>
-        Some(() => typeAhead(e.name))
-      case _ => None
-    }
-  }
+  // (for the commands)
+  private[list] def keysIdle: Boolean = count == 0 || blank
+  private[list] def cursorAt: Int = currentAt
+  private[list] def keyPage: Int = math.max(1, (size.height() / rowHeight).toInt - 1)
+  private[list] def enterKey(): Unit = enterDown()
 
   // Enter activates as it is let go, so that held it can ask for the menu instead
   private var entering = false
   private var enterHeld = false
   private var enters = 0
 
-  private def enterDown(e: KeyEvent): Unit = if (!entering) {
+  private def enterDown(): Unit = if (!entering) {
     entering = true
     enterHeld = false
     enters += 1
@@ -500,11 +509,13 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
 
   // whether the keys are moving the cursor now: its row's tip follows it then
   private var keying = false
+  private def keyed(f: () => Unit): Unit = {
+    keying = true
+    try f() finally keying = false
+  }
+  // (a press given straight to the list: through the focus layer, a command runs where `keysFor` finds it)
   event.key.down.attach { e =>
-    if (e.key != Key.Enter || !entering) {
-      keying = true
-      try action(e).foreach(f => f()) finally keying = false
-    }
+    if (e.key != Key.Enter || !entering) keysFor(e).orElse(typing(e)).foreach(f => keyed(f))
   }
   event.key.up.attach { e =>
     if (e.key == Key.Enter && entering) {
@@ -1607,6 +1618,77 @@ object VirtualList {
     case s: everyui.component.types.SizeProperty if !s.explicit => s @= d
     case _ => if (v.get != d) v @= d
   }
+
+  /** What a list's key commands act on: the list, and the press (whose modifiers some read: the primary modifier moves
+    * the cursor without choosing). A list built on one (a tree) is its `host`. */
+  final class KeyCtx(val list: VirtualList[?], val event: KeyEvent) {
+    /** What the list is part of, which a kind built on lists acts on (a `Tree`, a `Transcript`): the list, alone. */
+    def host: AnyRef = list.host
+  }
+
+  // a command of a list kind: its words by key (`Words`), its chords written out ("Shift+ArrowDown")
+  private[everyui] def command(id: String, word: String, chords: String*)(
+    run: KeyCtx => Option[() => Unit]): KeyCommand[KeyCtx] =
+    new KeyCommand[KeyCtx](id, () => Words(word), chords.toList.map(Chord.parse), run)
+
+  // the cursor moved to `to` (where it is somewhere to go), choosing as it goes where `extend`, and with the primary
+  // modifier held, moving alone
+  private def moving(c: KeyCtx, to: Int, extend: Boolean): Option[() => Unit] =
+    if (c.list.keysIdle) None else Some(() => c.list.moveTo(to, extend, c.event.primary))
+
+  private def up(c: KeyCtx, extend: Boolean): Option[() => Unit] = {
+    val at = c.list.cursorAt
+    if (c.list.keysIdle || at == 0) None
+    else if (at < 0) Some(() => c.list.moveTo(0))
+    else moving(c, at - 1, extend)
+  }
+
+  private def down(c: KeyCtx, extend: Boolean): Option[() => Unit] = {
+    val at = c.list.cursorAt
+    if (c.list.keysIdle || at >= c.list.count - 1) None else moving(c, at + 1, extend)
+  }
+
+  private def page(c: KeyCtx, by: Int, extend: Boolean): Option[() => Unit] =
+    moving(c, math.max(0, math.min(c.list.count - 1, c.list.cursorAt + by * c.list.keyPage)), extend)
+
+  // the row under the cursor, for a command on it
+  private def onRow(c: KeyCtx)(f: Int => Unit): Option[() => Unit] = {
+    val at = c.list.cursorAt
+    if (c.list.keysIdle || at < 0) None else Some(() => f(at))
+  }
+
+  /** Every list's keys (`everyui.seam.Keys`), and so a tree's, a log's and a transcript's under theirs: the arrows,
+    * Page Up and Down, Home and End move the cursor ("list.down"; with Shift, "list.extendDown", choosing as it
+    * goes; with the primary modifier held, moving it alone), Enter activates the row ("list.activate"; held, its
+    * menu), Primary+Space chooses or unchooses it ("list.toggle"), F2 renames it ("list.rename"), the menu key or
+    * Shift+F10 opens its menu ("list.menu"), Primary+A chooses every row ("list.selectAll"). A letter jumps to the next
+    * row it begins, typed rather than a command. */
+  val keys: Keys[KeyCtx] = Keys[KeyCtx](
+    command("list.up", "keys.up", "ArrowUp", "Primary+ArrowUp")(c => up(c, extend = false)),
+    command("list.extendUp", "keys.extendUp", "Shift+ArrowUp", "Primary+Shift+ArrowUp")(c => up(c, extend = true)),
+    command("list.down", "keys.down", "ArrowDown", "Primary+ArrowDown")(c => down(c, extend = false)),
+    command("list.extendDown", "keys.extendDown", "Shift+ArrowDown", "Primary+Shift+ArrowDown")(
+      c => down(c, extend = true)),
+    command("list.pageUp", "keys.pageUp", "PageUp", "Primary+PageUp")(c => page(c, -1, extend = false)),
+    command("list.extendPageUp", "keys.extendPageUp", "Shift+PageUp", "Primary+Shift+PageUp")(
+      c => page(c, -1, extend = true)),
+    command("list.pageDown", "keys.pageDown", "PageDown", "Primary+PageDown")(c => page(c, 1, extend = false)),
+    command("list.extendPageDown", "keys.extendPageDown", "Shift+PageDown", "Primary+Shift+PageDown")(
+      c => page(c, 1, extend = true)),
+    command("list.activate", "keys.activate", "Enter", "Shift+Enter", "Primary+Enter")(c =>
+      onRow(c)(_ => c.list.enterKey())),
+    command("list.toggle", "keys.toggle", "Primary+Space", "Primary+Shift+Space")(c =>
+      if (c.list.selection.multiple()) onRow(c)(at => c.list.selection.toggle(c.list.keyAt(at))) else None),
+    command("list.rename", "keys.rename", "F2")(c =>
+      if (c.list.renames()) onRow(c)(at => c.list.edit(c.list.keyAt(at))) else None),
+    command("list.menu", "keys.menu", "ContextMenu", "Shift+F10")(c => onRow(c)(at => c.list.menuAt(at))),
+    command("list.first", "keys.first", "Home", "Primary+Home")(c => moving(c, 0, extend = false)),
+    command("list.extendFirst", "keys.extendFirst", "Shift+Home", "Primary+Shift+Home")(c => moving(c, 0, extend = true)),
+    command("list.last", "keys.last", "End", "Primary+End")(c => moving(c, c.list.count - 1, extend = false)),
+    command("list.extendLast", "keys.extendLast", "Shift+End", "Primary+Shift+End")(
+      c => moving(c, c.list.count - 1, extend = true)),
+    command("list.selectAll", "selectAll", "Primary+A", "Primary+Shift+A")(c =>
+      if (c.list.keysIdle || !c.list.selection.multiple()) None else Some(() => c.list.selectAll())))
 
   /** A row's height unless the list says. */
   val rowHeight: Double = 28.0

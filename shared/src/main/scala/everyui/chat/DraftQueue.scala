@@ -6,7 +6,10 @@ import everyui.focus.Focus
 import everyui.font.MaterialIcon
 import everyui.kit.Mirror
 import everyui.menu.{Menu, MenuItem}
+import everyui.i18n.Words
+import everyui.keymap.Chord
 import everyui.render.Platform
+import everyui.seam.KeyCommand
 import everyui.theme.Theme
 import reactify.*
 
@@ -159,6 +162,7 @@ class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[D
     val c = new QueueChip(d, () => edit(d), () => removed(d), e => made.foreach(m => key(m, e)),
       y => made.foreach(m => drag(m, y)), () => made.foreach(m => drop(m)), queuedActions)
     made = Some(c)
+    c.keysOf = Some(e => keys.find(e, new DraftQueue.KeyCtx(this, c)))
     c.size.width := list.size.width()
     c
   }
@@ -203,6 +207,14 @@ class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[D
     dragged = None
     if (to != dragFrom) move(c, to) else place()
   }
+
+  /** This queue's keys (`DraftQueue.keys`), on its chips, to rebind, unbind or add to here alone. */
+  val keys: everyui.seam.Keys[DraftQueue.KeyCtx] = DraftQueue.keys.derive()
+  private[chat] def chipMove(c: QueueChip, by: Int): Unit = move(c, chips.indexWhere(_ eq c) + by)
+  private[chat] def toField(): Unit = field.focus()
+  private[chat] def chipRemoved(c: QueueChip): Unit = removed(c.draft)
+  // a turn later, once the key is done with: the letter typed with it is the chip's, not the field's it goes to
+  private[chat] def chipEdit(c: QueueChip): Unit = Platform.later(() => edit(c.draft))
 
   // a chip's keys: Delete or Backspace takes it off, E edits it, Alt+Up and Alt+Down move it, Escape goes to the field
   private def key(c: QueueChip, e: KeyEvent): Unit = {
@@ -283,6 +295,22 @@ class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[D
 }
 
 object DraftQueue {
+  /** What a queue's key commands act on: the queue, and the chip the keys are on. */
+  final class KeyCtx(val queue: DraftQueue, val chip: QueueChip)
+
+  private def command(id: String, word: String, chords: String*)(run: KeyCtx => Unit): KeyCommand[KeyCtx] =
+    new KeyCommand[KeyCtx](id, () => Words(word), chords.toList.map(Chord.parse), c => Some(() => run(c)))
+
+  /** Every queue's keys (`everyui.seam.Keys`), on its chips: Alt+Up and Alt+Down move a chip ("queue.moveUp",
+    * "queue.moveDown"), Escape goes back to the field ("queue.back"), Delete or Backspace takes it off
+    * ("queue.remove"), and E edits it, as Enter does ("queue.edit"). */
+  val keys: everyui.seam.Keys[KeyCtx] = everyui.seam.Keys[KeyCtx](
+    command("queue.moveUp", "keys.moveUp", "Alt+ArrowUp")(c => c.queue.chipMove(c.chip, -1)),
+    command("queue.moveDown", "keys.moveDown", "Alt+ArrowDown")(c => c.queue.chipMove(c.chip, 1)),
+    command("queue.back", "keys.close", "Escape")(_.queue.toField()),
+    command("queue.remove", "delete", "Delete", "Backspace")(c => c.queue.chipRemoved(c.chip)),
+    command("queue.edit", "keys.edit", "E", "Shift+E")(c => c.queue.chipEdit(c.chip)))
+
   /** The room between two of the line's actions. */
   val spacing: Double = 2.0
 }

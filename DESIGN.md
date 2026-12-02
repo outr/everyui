@@ -3150,6 +3150,35 @@ its stepping (and the web's own list); any other answer puts its choices up as a
 container on the way out), a panel's `returnFocus` (asked by `Modal` as it closes) and `Focus.settled` (a Signal,
 told a turn after the focus comes to rest, only where something listens); a container's own are made the first time
 one is asked for (`HandOffs`), so a container never given one holds a null.
+**The second conversion: every kind's keys.** About thirty-five components matched keys by hand (`keepsKey` and
+`key.down` stating each key twice, private `action(e)` matchers, `CalendarKeys`, `ComposerKeys`, a list's one shared
+`var keys` that Voidcraft had to re-implement a list's arrows through to change two of them, a picker's option chords
+pushed onto `Keymap.global` while it was up). Each kind's keys are now `KeyCommand`s in a `Keys` on its companion,
+which each instance follows (`derive`), with ids the app rebinds, unbinds or adds beside by: `list.down`,
+`list.extendDown`, `tree.expand`, `table.edit`, `picker.down`, `menu.open`, `tabs.first`, `calendar.nextMonth`,
+`wheel.up`, `composer.send`, `queue.remove`, `rich.bold`, `chart.choose`, `zoom.in`, `graph.activate`, `log.copy`,
+`split.on`, `pane.toggle`, `scroll.down`. The rules that were pure objects (`CalendarKeys`, `ComposerKeys`) are the
+commands' bodies, each command doing what its default chord does, so a command rebound to J does what Down did. A kind
+built on another goes over it (a tree's keys over a list's, a graph's over a canvas's), so `tree.keys` holds both and
+an app rebinding `list.down` rebinds it in trees too. A row (a tab, a menu entry, a day, a chip in the queue) reads its
+container's keys, which alone are derived. Where the matcher held a key whatever modifiers came with it, the command
+binds the modifiers it meant (Shift, the primary modifier) and leaves the rest to the platform. The order a key is asked
+in is the kernel's: the top dialog's keymap (`Modal.keymap(panel)`, a `Keymap.layer` that Modal keeps to the dialog on
+top; the picker's option chords are its keymap's), the screen's, the global one, the focused component's keys, what it
+keeps, what is typed, then the keys of what it is in, a screen's (`UIScreen.keys`) last, which replaces the global
+`Focus.onBack`/`onKey` hooks NaboTV guarded with "is this the screen showing". `Keymap.listed` lists the focused
+chain's keys after the app's shortcuts. In a window of its own, a dialog's keymap is a layer of that window's (`ModalStack`), and
+the desktop's history chords (`History.keys`, Alt+Left and Alt+Right) give way to the focused chain's keys as to an app's
+keymap, so a table's Alt+Left narrows its column. `Chord("Onward")` and `"Backward"` replace eight hand-made mirrors; a
+command's `when` says where it applies at all (the "+"'s Down only off a remote); `Key` names Home, End, Delete and the
+function keys; `Focus.onKeyEvent` and `onBackEvent` hear the whole press. Kept as shortcuts onto the seam: a list's and
+a canvas's `keys = f` (the "legacy" command, seeing every press first; a list's `keys(e)` is what its commands do, so a
+function may hand on to what was there), `keepsEvent` (a component keeps what its keys take), `Focus.onKey`/`onBack`.
+Left as they were: typed keys (a list's and a menu's letters, a time wheel's digits) and the focus layer's own travel
+(`exitFocus`, `focusAction`); a scroll's keys are heard, not kept, as before (an arrow scrolls it and moves on).
+`KeysSpec` holds each kind's default, rebind, unbind and the dispatch order; `KeysReplaySpec` does the apps' requests
+app-side: Voidcraft's mail list (j and k beside arrows that skip a header and a footer, Gmail's letters), its file
+tree's Delete, its `keepsKey` cards, NaboTV's Back and Play as a screen's keys, and its carousel.
 
 ### For every future request
 

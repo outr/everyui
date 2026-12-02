@@ -2,7 +2,7 @@ package everyui.list
 
 import everyui.component.Container
 import everyui.event.{Key, KeyEvent}
-import everyui.i18n.Direction
+import everyui.seam.Keys
 import reactify.*
 
 /** Results under headers, as a search finds them in files: each group a header with how many it holds, its results
@@ -80,15 +80,22 @@ class GroupedList[T](val groups: Var[Vector[ResultGroup[T]]], val keyOf: T => St
     lines @= out.result()
   }
 
-  list.keys = (e: KeyEvent) => list.currentItem.filter(_ => !e.shift && !e.ctrl && !e.meta && !e.alt).flatMap { line =>
-    val forward = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
-    val back = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
-    val at = list.indexOf(line.key)
-    if (line.item.isEmpty && e.key == forward && !line.expanded) Some(() => expand(line.group.key))
-    else if (line.item.isEmpty && e.key == forward && at + 1 < list.count && list(at + 1).item.nonEmpty)
-      Some(() => list.moveTo(at + 1))
-    else if (line.item.isEmpty && e.key == back && line.expanded) Some(() => collapse(line.group.key))
-    else if (line.item.nonEmpty && e.key == back) Some(() => list.select(GroupedList.headerKey(line.group.key)))
+  list.host = this
+  list.keysOfKind(GroupedList.keys)
+  /** This list's keys (`GroupedList.keys`, under them a list's), to rebind, unbind or add to here alone: its list's. */
+  def keys: ListKeys = list.keys
+
+  // the line under the cursor and its place, with no modifier held, for a command on it
+  private def keyLine(e: KeyEvent): Option[(Int, GroupLine[T])] = list.currentItem
+    .filter(_ => !e.shift && !e.ctrl && !e.meta && !e.alt).map(line => (list.indexOf(line.key), line))
+  private[list] def keyOpen(e: KeyEvent): Option[() => Unit] = keyLine(e).flatMap { (at, line) =>
+    if (line.item.isEmpty && !line.expanded) Some(() => expand(line.group.key))
+    else if (line.item.isEmpty && at + 1 < list.count && list(at + 1).item.nonEmpty) Some(() => list.moveTo(at + 1))
+    else None
+  }
+  private[list] def keyClose(e: KeyEvent): Option[() => Unit] = keyLine(e).flatMap { (_, line) =>
+    if (line.item.isEmpty && line.expanded) Some(() => collapse(line.group.key))
+    else if (line.item.nonEmpty) Some(() => list.select(GroupedList.headerKey(line.group.key)))
     else None
   }
   list.clicks = (i: Int, _: Double) => {
@@ -118,6 +125,23 @@ class GroupedList[T](val groups: Var[Vector[ResultGroup[T]]], val keyOf: T => St
 }
 
 object GroupedList {
+  // the grouped list a list's command acts on
+  private def grouped(c: VirtualList.KeyCtx): Option[GroupedList[Any]] = c.host match {
+    case g: GroupedList[?] => Some(g.asInstanceOf[GroupedList[Any]])
+    case _ => None
+  }
+
+  /** Every grouped list's keys (`everyui.seam.Keys`), over a list's (`VirtualList.keys`): the arrow the words run
+    * towards opens a group's header or goes to its first item ("group.expand"), the other closes it or goes from an
+    * item to its header ("group.collapse"). */
+  val keys: Keys[VirtualList.KeyCtx] = {
+    val k = VirtualList.keys.derive()
+    k.commands @= List(
+      VirtualList.command("group.expand", "keys.expand", "Onward")(c => grouped(c).flatMap(_.keyOpen(c.event))),
+      VirtualList.command("group.collapse", "keys.collapse", "Backward")(c => grouped(c).flatMap(_.keyClose(c.event))))
+    k
+  }
+
   def headerKey(group: String): String = "g\u0000" + group
   def itemKey(group: String, item: String): String = "i\u0000" + group + "\u0000" + item
 }

@@ -204,6 +204,10 @@ object Focus {
   def onBack(handler: Key => Boolean): () => Unit = Window.current.focus.onBack(handler)
   /** A key the focused component did not take, in the window acting (`WindowFocus.onKey`). */
   def onKey(handler: Key => Boolean): () => Unit = Window.current.focus.onKey(handler)
+  /** `onBack` with the whole press, the modifiers held with it (`WindowFocus.onBackEvent`). */
+  def onBackEvent(handler: everyui.event.KeyEvent => Boolean): () => Unit = Window.current.focus.onBackEvent(handler)
+  /** `onKey` with the whole press, the modifiers held with it (`WindowFocus.onKeyEvent`). */
+  def onKeyEvent(handler: everyui.event.KeyEvent => Boolean): () => Unit = Window.current.focus.onKeyEvent(handler)
   /** A key by the web's name, pressed or released, to the window acting (`WindowFocus.key`). */
   def key(name: String, pressed: Boolean): Boolean = Window.current.focus.key(name, pressed)
   /** Whether the key being handled brought the focus into sight (`WindowFocus.revealing`). */

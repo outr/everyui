@@ -10,6 +10,7 @@ import everyui.font.MaterialIcon
 import everyui.list.{ListSource, VirtualList}
 import everyui.menu.{Menu, MenuItem}
 import everyui.render.Platform
+import everyui.seam.Keys
 import everyui.theme.Theme
 import reactify.*
 
@@ -629,15 +630,21 @@ class LogView(val options: LogOptions = LogOptions()) extends Container {
   }
 
   // the keys the lines take before the list: copying, sideways, the next match
-  list.keys = (e: KeyEvent) => {
-    val primary = e.primary
-    if (primary && !e.alt && !e.shift && e.name.toLowerCase == "c" && Clipboard.copies && Platform.selectedText().isEmpty &&
-      (!list.selection.isEmpty || list.current().nonEmpty)) Some(() => copySelected())
-    else if (e.key == Key.ArrowLeft && !wrap() && scrollX() > 0.0) Some(() => scrollSideways(-advance() * 8.0))
-    else if (e.key == Key.ArrowRight && !wrap() && scrollX() < furthestX) Some(() => scrollSideways(advance() * 8.0))
-    else if (e.name == "F3" && matches() > 0) Some(() => if (e.shift) previousMatch() else nextMatch())
+  list.host = this
+  list.keysOfKind(LogView.keys)
+  /** This log's keys (`LogView.keys`, under them a list's), to rebind, unbind or add to here alone: its list's. */
+  def keys: everyui.list.ListKeys = list.keys
+
+  private[log] def keyCopy: Option[() => Unit] =
+    if (Clipboard.copies && Platform.selectedText().isEmpty && (!list.selection.isEmpty || list.current().nonEmpty))
+      Some(() => copySelected())
     else None
-  }
+  private[log] def keySideways(on: Boolean): Option[() => Unit] =
+    if (on && !wrap() && scrollX() < furthestX) Some(() => scrollSideways(advance() * 8.0))
+    else if (!on && !wrap() && scrollX() > 0.0) Some(() => scrollSideways(-advance() * 8.0))
+    else None
+  private[log] def keyMatch(next: Boolean): Option[() => Unit] =
+    if (matches() > 0) Some(() => if (next) nextMatch() else previousMatch()) else None
 
   // the wheel's sideways turn, and a finger dragged across
   list.event.pointer.wheel.attach(e => if (!wrap() && e.x != 0.0) scrollSideways(e.x))
@@ -680,6 +687,27 @@ class LogView(val options: LogOptions = LogOptions()) extends Container {
 }
 
 object LogView {
+  // the log a list's command acts on
+  private def log(c: VirtualList.KeyCtx): Option[LogView] = c.host match {
+    case l: LogView => Some(l)
+    case _ => None
+  }
+
+  /** Every log's keys (`everyui.seam.Keys`), over a list's (`VirtualList.keys`): the primary modifier with C copies the
+    * chosen lines ("log.copy"), Left and Right scroll unwrapped lines sideways ("log.left", "log.right"), F3 goes to
+    * the next match ("log.nextMatch") and Shift+F3 to the one before ("log.previousMatch"). */
+  val keys: Keys[VirtualList.KeyCtx] = {
+    val k = VirtualList.keys.derive()
+    k.commands @= List(
+      VirtualList.command("log.copy", "keys.copy", "Primary+C")(c => log(c).flatMap(_.keyCopy)),
+      VirtualList.command("log.left", "keys.scrollLeft", "ArrowLeft")(c => log(c).flatMap(_.keySideways(on = false))),
+      VirtualList.command("log.right", "keys.scrollRight", "ArrowRight")(c => log(c).flatMap(_.keySideways(on = true))),
+      VirtualList.command("log.nextMatch", "keys.nextMatch", "F3")(c => log(c).flatMap(_.keyMatch(next = true))),
+      VirtualList.command("log.previousMatch", "keys.previousMatch", "Shift+F3")(c =>
+        log(c).flatMap(_.keyMatch(next = false))))
+    k
+  }
+
   /** The face lines are set in: EveryUI's monospaced one. */
   val face: String = "Roboto Mono"
 

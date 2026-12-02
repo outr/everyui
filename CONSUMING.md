@@ -541,6 +541,63 @@ Keymap.global("tab.close").foreach(_.enabled := tabs().nonEmpty)
 Keymap.listed   // every command in force, with its label and chords, for a shortcut list
 ```
 
+### A kind's keys (`everyui.seam.Keys`)
+
+Each component kind's own keys are commands too: the arrows and Enter of a list, a table's F2, a tab's Delete, a
+picker's Up and Down, a calendar's Page Up. Each is a `KeyCommand` with an id, words for a list of shortcuts and its
+chords, in the kind's `keys` on its companion (`VirtualList.keys`, every list's), which each instance follows through
+its own (`list.keys`). The app rebinds, unbinds or adds to them, for every one of the kind or for one alone; a command
+unbound passes its key on as though it were not bound. The ids are the kind's and the key's: `list.down` (with Shift,
+`list.extendDown`), `list.activate`, `list.rename`, `list.menu`, `tree.expand`, `table.edit`, `table.copy`,
+`picker.down`, `menu.open`, `tabs.first`, `tabs.close`, `tabs.moveOn`, `calendar.nextMonth`, `wheel.up`,
+`composer.send`, `queue.remove`, `rich.bold`, `chart.choose`, `zoom.in`, `graph.activate`, `log.nextMatch`,
+`split.on`, `pane.toggle`, `scroll.down`; each kind's scaladoc lists its own.
+
+```scala
+VirtualList.keys.rebind("list.down", Chord("ArrowDown"), Chord("J"))   // j as well as Down, on every list
+mail.keys.add(new KeyCommand[VirtualList.KeyCtx]("mail.archive", () => "Archive", List(Chord("E")),
+  c => c.list.current().map(k => () => archive(k))))                  // one list's own key
+tree.keys.unbind("tree.expandSiblings")                                // this tree's * passes on
+TabBar.keys.rebind("tabs.close", Chord("W", primary = true))
+Keymap.listed   // the app's shortcuts, then the keys of what has the focus and of what it is in
+```
+
+The order a key is asked in: the top dialog's own keymap (`Modal.keymap(panel)`, any `Keymap.layer`), the showing
+screen's keymap, the global one; then the focused component's keys; what it keeps itself (`keepsEvent`); what is typed;
+and then the keys of the components it is in, the nearest first (a tab bar's for its tab; a screen's last). A kind built
+on another has its keys over that one's: a tree's (`Tree.keys`) over a list's, so `tree.keys` holds both.
+
+- **Arrows that mirror** are bound as `Chord("Onward")` and `Chord("Backward")`, the arrow the words run towards and
+  the other, so a right-to-left language turns them with nothing of the app's.
+- **Per platform**: a command's `when` says where it applies at all (the "+"'s Down drops its menu only off a remote,
+  `tabs.addDown`); a list of shortcuts leaves out what does not apply.
+- **A function in place of a list's keys** still works (`list.keys = e => …`, the "legacy" command, which sees every
+  press first and may hand on to `before(e)` read from `list.keys` first); a command is the better way.
+- **Heard, not kept**: a scroll's keys (`ScrollContainer.keys`) scroll it and let the key go on to move the focus.
+- **A screen's keys** (`UIScreen.keys`, every screen's under the app's `UIScreen.keys`) are heard after what has the
+  focus, while the focus is on the screen: Back stepping out of a rail, Play playing the hero. No "is this the screen
+  showing" test is needed, and nothing has to be taken off as it goes: another screen, or a dialog over this one, has
+  the focus. (`Focus.onBack` and `Focus.onKey` still work, global and newest first; `onBackEvent` and `onKeyEvent` hear
+  the whole press.)
+- **A dialog's shortcuts**: `Modal.keymap(panel)` is the dialog's own keymap, in force while it is the one on top and
+  gone as it closes. A picker's option chords are its keymap's.
+
+```scala
+object Board {   // an app's own component, its keys said once (no `keepsKey` and `key.down` twice)
+  val keys: Keys[Board] = Keys(new KeyCommand[Board]("board.next", () => "Next", List(Chord("Onward")),
+    b => if (b.atEnd) None else Some(() => b.next())))   // None at the end: the focus layer moves on
+}
+class Board extends Container {
+  val keys: Keys[Board] = Board.keys.derive()
+  override def keysFor(e: KeyEvent): Option[() => Unit] = keys.find(e, this)
+}
+home.keys.add(new KeyCommand[UIScreen]("home.play", () => "Play", List(Chord("MediaPlay")), _ => Some(() => play())))
+Modal.over(panel, field)
+Modal.keymap(panel).foreach(_.add("form.send", "Send", Chord("Enter", primary = true))(send()))
+```
+
+`Key` names Home, End, Delete and F1 to F12; a chord matches a key by its name, as before.
+
 Tab and Shift+Tab move the focus through the screen in tree order.
 
 ### Two focus models: a remote's and a pointer's
@@ -990,7 +1047,7 @@ until it is given its own.
 | Part | what is drawn for a part | `part.render @= (ctx => mine(ctx))`, `part.decorate("id") { (ctx, drawn) => … }` |
 | Slot / Stack | the app's content in a place | `slot @= (ctx => Some(view))`; `stack.add(StackItem("id", ctx => …), before = "other")`, `stack.remove("id")` |
 | Actions | buttons and menu entries on a part | `actions.add(ActionProvider("id", ctx => List(Action.now("id", "Words")(() => …))))`, `actions.remove("id")` |
-| Keys | a kind's keys | `X.keys.rebind("id", Chord(…))`, `x.keys.unbind("id")`; a dialog's own shortcuts with `Keymap.layer(keymap)` |
+| Keys | a kind's keys | `X.keys.rebind("id", Chord(…))`, `x.keys.unbind("id")`, `x.keys.add(KeyCommand(…))`; a dialog's own shortcuts with `Modal.keymap(panel)` (see Keys) |
 | Signal | hear what happened, or take it over | `x.chosen.attach(…)`; `x.chosen.intercept @= Some(e => Handled.Yes)` |
 
 Tokens start at today's look: a role left None (`Shape.card`, `FocusLook.ring`, `TypeScale.body`) is drawn as

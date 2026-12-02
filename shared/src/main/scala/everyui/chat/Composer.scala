@@ -9,6 +9,7 @@ import everyui.file.{Files, PickedFile}
 import everyui.focus.Focus
 import everyui.font.MaterialIcon
 import everyui.keymap.{Chord, Command, Keymap}
+import everyui.seam.KeyCommand
 import everyui.kit.Toast
 import everyui.layout.{FlowLayout, HorizontalLayout}
 import everyui.render.Platform
@@ -242,8 +243,21 @@ class Composer(onSend: Draft => Unit,
   private var queueMade = false
 
   /** The box of lines. */
-  val field: ComposerField = new ComposerField(e => ComposerKeys.action(e, state(), Platform.keyComposing()), act,
-    !remote, lineHeight, maxHeight, points)
+  val field: ComposerField = new ComposerField(_ => ComposerAction.Pass, act, !remote, lineHeight, maxHeight, points) {
+    // the composer's keys (`Composer.keys`), as `ComposerKeys` rules
+    override def keysFor(e: KeyEvent): Option[() => Unit] = keysOn(e)
+    override def keysListed: List[Command] = keys.listed(Composer.this)
+  }
+  /** This composer's keys (`Composer.keys`), in its field, to rebind, unbind or add to here alone. */
+  val keys: everyui.seam.Keys[Composer] = Composer.keys.derive()
+  private def keysOn(e: KeyEvent): Option[() => Unit] = keys.find(e, this)
+  // (a press given straight to the field: through the focus layer, a command runs where `keysFor` finds it)
+  field.event.key.down.attach(e => keysOn(e).foreach(f => f()))
+  // what a key a command is bound to by default does now, as `ComposerKeys` rules, where it is one of `intents`
+  private[chat] def keyAction(e: KeyEvent, intents: List[ComposerAction]): Option[() => Unit] = {
+    val action = ComposerKeys.action(e, state(), Platform.keyComposing())
+    if (intents.contains(action)) Some(() => act(action)) else None
+  }
 
   private val card = new Container
   private val ghost = new TextView {
@@ -998,6 +1012,37 @@ class Composer(onSend: Draft => Unit,
 }
 
 object Composer {
+  // a command doing what its first chord does by default (`ComposerKeys`), where that is one of `intents`
+  private def command(id: String, word: String, intents: List[ComposerAction], chords: String*): KeyCommand[Composer] = {
+    val first = Chord.parse(chords.head)
+    val as = KeyEvent(everyui.event.Keys.of(first.key), first.key, ctrl = first.ctrl, meta = first.meta,
+      alt = first.alt, shift = first.shift)
+    new KeyCommand[Composer](id, () => everyui.i18n.Words(word), chords.toList.map(Chord.parse), c => {
+      // (the primary modifier, as the platform has it, as the key comes)
+      val e = if (first.primary) as.copy(ctrl = !Platform.commandKey(), meta = Platform.commandKey()) else as
+      c.keyAction(e, intents)
+    })
+  }
+
+  /** Every composer's keys (`everyui.seam.Keys`), in its field, as `ComposerKeys` rules them: while a list of
+    * completions shows, Down and Up move through it ("composer.next", "composer.previous"), Enter or Tab take the lit one
+    * ("composer.complete") and Escape closes it ("composer.close"); while a suggestion shows, Tab or Right take it
+    * ("composer.accept") and Escape puts it away ("composer.dismiss"); Up at the field's very start goes to the chips
+    * ("composer.toChips") or the queue ("composer.toQueue"); Enter sends where the keyboard is not on the screen
+    * ("composer.send"), and the primary modifier with Enter everywhere ("composer.sendPrimary"), kept and doing
+    * nothing while a reply comes. */
+  val keys: everyui.seam.Keys[Composer] = everyui.seam.Keys[Composer](
+    command("composer.next", "keys.down", List(ComposerAction.Next), "ArrowDown"),
+    command("composer.previous", "keys.up", List(ComposerAction.Previous), "ArrowUp"),
+    command("composer.complete", "keys.choose", List(ComposerAction.Complete), "Enter", "Tab"),
+    command("composer.close", "keys.close", List(ComposerAction.Close), "Escape"),
+    command("composer.accept", "acceptSuggestion", List(ComposerAction.Accept), "Tab", "ArrowRight"),
+    command("composer.dismiss", "keys.close", List(ComposerAction.Dismiss), "Escape"),
+    command("composer.toChips", "keys.up", List(ComposerAction.ToChips), "ArrowUp"),
+    command("composer.toQueue", "keys.up", List(ComposerAction.ToQueue), "ArrowUp"),
+    command("composer.send", "keys.send", List(ComposerAction.Send, ComposerAction.Hold), "Enter"),
+    command("composer.sendPrimary", "keys.send", List(ComposerAction.Send, ComposerAction.Hold), "Primary+Enter"))
+
   /** Send, from anywhere its keymap is in force: Primary+Enter. */
   val sendChord: Chord = Chord("Enter", primary = true)
   /** Stop, while a reply is coming: Primary+. (Cmd+. on a Mac, Ctrl+. elsewhere). */

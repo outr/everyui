@@ -2,7 +2,7 @@ package everyui.tooltip
 
 import everyui.component.*
 import everyui.component.types.WhiteSpace
-import everyui.event.{Key, Pointer}
+import everyui.event.{Key, KeyEvent, Pointer}
 import everyui.focus.Focus
 import everyui.list.VirtualList
 import everyui.menu.Menu
@@ -291,11 +291,11 @@ object Tooltip {
     }
     // so do Escape, before a dialog under it, and Back, where a finger or the pointer's way into it opened it; in a
     // menu the key is still the menu's, which closes, and the tip with it
-    val back = (key: Key) => (key == Key.Escape || (key == Key.Back && (open || finger))) && {
+    val back = (e: KeyEvent) => (e.key == Key.Escape || (e.key == Key.Back && (open || finger))) && {
       hideFor(target)
       !inMenu
     }
-    in.unhooks = target.window.focus.onBack(back) :: in.unhooks
+    in.unhooks = target.window.focus.onBackEvent(back) :: in.unhooks
   }
 
   // `target`'s tip closed as `offset` moves, until undone

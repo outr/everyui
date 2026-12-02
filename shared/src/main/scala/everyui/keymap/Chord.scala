@@ -19,8 +19,9 @@ case class Chord(key: String, primary: Boolean = false, ctrl: Boolean = false, m
   /** Whether `e` is this chord. A double-tap is two presses, which no one event is. */
   def matches(e: KeyEvent): Boolean = {
     val command = Platform.commandKey()
-    !doubleTap && e.ctrl == (ctrl || (primary && !command)) && e.meta == (meta || (primary && command)) &&
-      e.alt == alt && e.shift == shift && Chord.sameKey(e.name, key)
+    !doubleTap && (key == Chord.AnyKey ||
+      e.ctrl == (ctrl || (primary && !command)) && e.meta == (meta || (primary && command)) && e.alt == alt &&
+        e.shift == shift && Chord.sameKey(e.name, key))
   }
 
   /** The modifier a double-tap is of, by the web's name ("Control", "Shift", "Alt", "Meta"), Primary being Meta where
@@ -33,7 +34,8 @@ case class Chord(key: String, primary: Boolean = false, ctrl: Boolean = false, m
   /** How a list of shortcuts shows it: "Ctrl+Shift+N", "Cmd+W", "Shift Shift", "Cmd Cmd". */
   def label: String = {
     val command = Platform.commandKey()
-    if (doubleTap) {
+    if (key == Chord.AnyKey) everyui.i18n.Words("keys.any")
+    else if (doubleTap) {
       val m = tapped
       val name =
         if (m == "Control") "Ctrl"
@@ -54,10 +56,17 @@ case class Chord(key: String, primary: Boolean = false, ctrl: Boolean = false, m
 }
 
 object Chord {
+  /** The key of a chord every press is, whatever is held with it (`any`). */
+  val AnyKey: String = "AnyKey"
+
+  /** Every press, whatever is held with it: a command that looks at the press itself to decide (a list's `keys` given as
+    * one function, its "legacy" command). */
+  def any: Chord = Chord(AnyKey)
+
   /** A chord written as its modifiers and key joined by `+`: "Primary+Shift+N", "Ctrl+Tab", "Escape", "Ctrl++". The
     * modifiers are Primary (or Mod), Ctrl (Control), Meta (Cmd, Command), Alt (Option) and Shift, in any case. A
     * modifier written twice with a space between is its double-tap: "Ctrl Ctrl", "Shift Shift", "Primary Primary". */
-  def parse(text: String): Chord = {
+  def parse(text: String): Chord = if (text == "+") Chord("+") else {
     val words = text.split(' ').toList.map(_.trim).filter(_.nonEmpty)
     if (!text.contains("+") && words.size == 2 && modifier(words.head).nonEmpty &&
       modifier(words.head) == modifier(words(1))) doubleTap(words.head)

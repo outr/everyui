@@ -6,7 +6,9 @@ import everyui.component.types.Semantics
 import everyui.i18n.Words
 import everyui.theme.Theme
 import everyui.focus.Focus
+import everyui.keymap.Chord
 import everyui.render.Platform
+import everyui.seam.KeyCommand
 import everyui.text.TextArea
 import reactify.*
 
@@ -98,6 +100,13 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
     s.size.height := size.height()
     size.height @= minHeight
     s.node.onRichInput(heard)
+    // its keys as commands (`RichTextEditor.keys`), which the surface asks before it types a press
+    s.node.onRichKeys(e => keys.find(e, this) match {
+      case Some(run) =>
+        run()
+        true
+      case None => false
+    })
     s.node.onRichHeight(h => {
       size.height @= (if (grow) math.max(minHeight, math.min(maxHeight, h)) else minHeight)
     })
@@ -245,6 +254,11 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
 
   // ---- what the person does ----
 
+  /** Its keys (`RichTextEditor.keys`), to rebind, unbind or add to here alone. */
+  val keys: everyui.seam.Keys[RichTextEditor] = RichTextEditor.keys.derive()
+  // a command as the platform's own keys and menus send it
+  private[rich] def command(name: String): Unit = heard(RichInput.Command(name))
+
   private def heard(input: RichInput): Unit = if (!readOnly() || input.isInstanceOf[RichInput.Selected] ||
     input.isInstanceOf[RichInput.LinkPressed]) {
     // a suggestion showing is taken by Tab and put away by Escape; anything else done, but a caret left where it is,
@@ -370,6 +384,23 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
 }
 
 object RichTextEditor {
+  private def command(id: String, word: String, name: String, chords: String*): KeyCommand[RichTextEditor] =
+    new KeyCommand[RichTextEditor](id, () => Words(word), chords.toList.map(Chord.parse), e => Some(() => e.command(name)))
+
+  /** Every rich editor's keys (`everyui.seam.Keys`), where the platform has an editing surface (the web): the primary
+    * modifier with B, I and U a mark ("rich.bold", "rich.italic", "rich.underline"), with K a link asked of the app
+    * ("rich.link"), with Z undo ("rich.undo") and with Shift+Z or Y redo ("rich.redo"); Tab and Shift+Tab nest a list
+    * item further in and out ("rich.indent", "rich.outdent"), handing the key back elsewhere. */
+  val keys: everyui.seam.Keys[RichTextEditor] = everyui.seam.Keys[RichTextEditor](
+    command("rich.bold", "keys.bold", "bold", "Primary+B", "Primary+Shift+B"),
+    command("rich.italic", "keys.italic", "italic", "Primary+I", "Primary+Shift+I"),
+    command("rich.underline", "keys.underline", "underline", "Primary+U", "Primary+Shift+U"),
+    command("rich.link", "keys.link", "link", "Primary+K", "Primary+Shift+K"),
+    command("rich.undo", "keys.undo", "undo", "Primary+Z"),
+    command("rich.redo", "keys.redo", "redo", "Primary+Shift+Z", "Primary+Y", "Primary+Shift+Y"),
+    command("rich.indent", "keys.indent", "indent", "Tab"),
+    command("rich.outdent", "keys.outdent", "outdent", "Shift+Tab"))
+
   /** How many changes undo goes back through. */
   val steps: Int = 200
 }

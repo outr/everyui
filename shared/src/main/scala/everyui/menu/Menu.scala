@@ -4,11 +4,12 @@ import everyui.component.*
 import everyui.component.types.{FontWeight, Semantics}
 import everyui.event.{FocusMoves, Key, KeyEvent, Pointer}
 import everyui.focus.{FirstArrow, Focus}
-import everyui.i18n.Direction
+import everyui.i18n.{Direction, Words}
 import everyui.kit.Mirror
 import everyui.layout.VerticalLayout
 import everyui.render.Platform
-import everyui.seam.Policy
+import everyui.keymap.Chord
+import everyui.seam.{KeyCommand, Keys, Policy}
 import everyui.theme.{Lighting, Theme}
 import everyui.{Color, Shadow, ui}
 import reactify.*
@@ -138,18 +139,33 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
     // one that keeps the menu open does its work where it is, the focus staying on it
     else if (row.item.keepOpen) row.chosen.attach(_ => row.item.action())
     else row.chosen.attach(_ => choose(row.item))
+    row.menu = Some(this)
     row.event.key.down.attach(k => keyed(row, k))
     row.event.pointer.enter.attach(_ => pointedAt(row))
     row.event.pointer.leave.attach(_ => if (pointed.exists(_ eq row)) pointed = None)
   }
 
-  // Home and End to the first and the last entry; a letter, or letters typed within a moment of each other, to the
-  // next entry they begin
+  /** This menu's keys (`Menu.keys`; a submenu's following the menu it opened from), to rebind, unbind or add to here
+    * alone. */
+  val keys: Keys[Menu.KeyCtx] = under match {
+    case Some(m) => m.keys.derive()
+    case None => Menu.keys.derive()
+  }
+  // what the keys do with `e` on `row`
+  private[menu] def keysOn(row: MenuRow, e: KeyEvent): Option[() => Unit] = keys.find(e, new Menu.KeyCtx(this, row, e))
+  private[menu] def keysListedOn(row: MenuRow): List[everyui.keymap.Command] =
+    keys.listed(new Menu.KeyCtx(this, row, KeyEvent(Key.Other, "")))
+  // the first or the last entry focused
+  private[menu] def toEnd(last: Boolean): Option[() => Unit] = {
+    val all = choosable
+    (if (last) all.lastOption else all.headOption).map(r => () => r.focus())
+  }
+
+  // a letter, or letters typed within a moment of each other, to the next entry they begin (typed, not a command; Home
+  // and End are the menu's keys, "menu.first" and "menu.last")
   private def keyed(row: MenuRow, k: KeyEvent): Unit = if (k.key == Key.Other && !k.ctrl && !k.meta && !k.alt) {
     val all = choosable
-    if (k.name == "Home") all.headOption.foreach(_.focus())
-    else if (k.name == "End") all.lastOption.foreach(_.focus())
-    else if (k.name.length == 1 && k.name.trim.nonEmpty && all.nonEmpty) {
+    if (k.name.length == 1 && k.name.trim.nonEmpty && all.nonEmpty) {
       val now = Platform.ticks()
       val letter = k.name.toLowerCase
       // a new letter after the same one over and over (going round the entries it begins) starts a new word
@@ -312,6 +328,23 @@ object Menu {
     val presentation: Policy[OverlayAsk => OverlayForm] =
       new Policy[OverlayAsk => OverlayForm](Menu.ownWay)
   }
+  /** What a menu's key commands act on: the menu, the row the keys are on, and the press. */
+  final class KeyCtx(val menu: Menu, val row: MenuRow, val event: KeyEvent)
+
+  private def command(id: String, word: String, chords: String*)(run: KeyCtx => Option[() => Unit]): KeyCommand[KeyCtx] =
+    new KeyCommand[KeyCtx](id, () => Words(word), chords.toList.map(Chord.parse), run)
+
+  /** Every menu's keys (`everyui.seam.Keys`): the arrow the words run towards opens an entry's submenu
+    * ("menu.open"), Space chooses an entry as Enter does ("menu.choose"; one that keeps the menu open is ticked where it
+    * is), and Home and End go to the first and the last entry ("menu.first", "menu.last"). The arrows up and down move
+    * the focus as ever, round from one end to the other; a letter goes to the next entry it begins. */
+  val keys: Keys[KeyCtx] = Keys[KeyCtx](
+    command("menu.open", "keys.openSubmenu", "Onward")(c =>
+      if (c.row.item.enabled && c.row.item.submenu.nonEmpty) Some(() => c.row.opened @= (())) else None),
+    command("menu.choose", "keys.choose", "Space")(c => if (c.row.item.enabled) Some(() => c.row.chosen @= (())) else None),
+    command("menu.first", "keys.first", "Home", "Shift+Home")(_.menu.toEnd(last = false)),
+    command("menu.last", "keys.last", "End", "Shift+End")(_.menu.toEnd(last = true)))
+
   /** How big a menu's words are: a television's app sets it larger once, before it opens any. */
   val textSize: Var[Double] = Var(14.0)
   /** The least width of a menu. */

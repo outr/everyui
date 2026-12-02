@@ -32,6 +32,17 @@ object Keys {
     else if (name == "MediaTrackNext") MediaTrackNext
     else if (name == "MediaTrackPrevious") MediaTrackPrevious
     else if (name == "ContextMenu") ContextMenu
+    else if (name == "Home") Home
+    else if (name == "End") End
+    else if (name == "Delete") Delete
+    else if (name.length == 2 || name.length == 3) function(name)
+    else Other
+
+  // F1 to F12 by name, any other name Other
+  private def function(name: String): Key =
+    if (name == "F1") F1 else if (name == "F2") F2 else if (name == "F3") F3 else if (name == "F4") F4
+    else if (name == "F5") F5 else if (name == "F6") F6 else if (name == "F7") F7 else if (name == "F8") F8
+    else if (name == "F9") F9 else if (name == "F10") F10 else if (name == "F11") F11 else if (name == "F12") F12
     else Other
 
   def isArrow(key: Key): Boolean = key == ArrowUp || key == ArrowDown || key == ArrowLeft || key == ArrowRight

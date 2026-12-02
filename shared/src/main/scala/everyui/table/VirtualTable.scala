@@ -7,6 +7,7 @@ import everyui.i18n.Direction
 import everyui.list.{ListPoint, ListRow, Pointers, Selection, VirtualList}
 import everyui.paging.PagedSource
 import everyui.render.Platform
+import everyui.seam.Keys
 import everyui.theme.Theme
 import reactify.*
 
@@ -238,15 +239,17 @@ class VirtualTable[T](val items: Var[Vector[T]], val keyOf: T => String, val lab
   list.event.pointer.wheel.attach(e => if (e.x != 0.0) scrollSideways(scrollX() + (if (Direction.rtl()) -e.x else e.x)))
   // Left and Right scroll the columns where they are wider than the table, and leave the table where they are not; F2
   // edits the row's first cell that edits
-  list.keys = (e: KeyEvent) => if (e.ctrl || e.meta || e.alt || e.shift) None
-    else if (e.key == Key.Other && e.name == "F2") editor.map(cell => () => cell.edit())
-    else if (furthestX <= 0.0) None else {
-      val forward = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
-      val back = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
-      if (e.key == forward && scrollX() < furthestX) Some(() => scrollSideways(scrollX() + VirtualTable.step))
-      else if (e.key == back && scrollX() > 0.0) Some(() => scrollSideways(scrollX() - VirtualTable.step))
-      else None
-    }
+  list.host = this
+  list.keysOfKind(VirtualTable.keys)
+  /** This table's keys (`VirtualTable.keys`, under them a list's), to rebind, unbind or add to here alone: its list's. */
+  def keys: everyui.list.ListKeys = list.keys
+
+  private[table] def keyEdit: Option[() => Unit] = editor.map(cell => () => cell.edit())
+  private[table] def keySideways(on: Boolean): Option[() => Unit] =
+    if (furthestX <= 0.0) None
+    else if (on && scrollX() < furthestX) Some(() => scrollSideways(scrollX() + VirtualTable.step))
+    else if (!on && scrollX() > 0.0) Some(() => scrollSideways(scrollX() - VirtualTable.step))
+    else None
   // a click on a tick box adds its row to the choice, or takes it out
   list.clicks = (index: Int, along: Double) => checks() && {
     val at = along + scrollX()
@@ -302,6 +305,25 @@ class VirtualTable[T](val items: Var[Vector[T]], val keyOf: T => String, val lab
 }
 
 object VirtualTable {
+  // the table a list's command acts on
+  private def table(c: VirtualList.KeyCtx): Option[VirtualTable[Any]] = c.host match {
+    case t: VirtualTable[?] => Some(t.asInstanceOf[VirtualTable[Any]])
+    case _ => None
+  }
+
+  /** Every virtual table's keys (`everyui.seam.Keys`), over a list's (`VirtualList.keys`): F2 edits the row's first
+    * cell that edits ("table.edit"), and the arrows along the rows scroll the columns where they are wider than the
+    * table ("table.scrollOn", "table.scrollBack"), leaving the table where they are not. */
+  val keys: Keys[VirtualList.KeyCtx] = {
+    val k = VirtualList.keys.derive()
+    k.commands @= List(
+      VirtualList.command("table.edit", "keys.edit", "F2")(c => table(c).flatMap(_.keyEdit)),
+      VirtualList.command("table.scrollOn", "keys.scrollOn", "Onward")(c => table(c).flatMap(_.keySideways(on = true))),
+      VirtualList.command("table.scrollBack", "keys.scrollBack", "Backward")(c =>
+        table(c).flatMap(_.keySideways(on = false))))
+    k
+  }
+
   /** How far Left and Right scroll the columns. */
   val step: Double = 60.0
   /** The key of the column of tick boxes. */

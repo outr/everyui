@@ -7,7 +7,8 @@ import everyui.i18n.{Direction, Words}
 import everyui.layout.HorizontalLayout
 import everyui.menu.MenuItem
 import everyui.render.Platform
-import everyui.seam.Policy
+import everyui.keymap.Chord
+import everyui.seam.{KeyCommand, Keys, Policy}
 import everyui.theme.{Lighting, Theme}
 import reactify.*
 
@@ -179,7 +180,9 @@ class TabBar(current: Var[String], width: => Double, showOnFocus: Boolean = true
   def add(key: String, label: String, closable: Boolean = false, at: Int = -1, lead: TabLead = TabLead.None): TabItem = {
     val tab = new TabItem(key, label, current, closable, k => closing @= k, showOnFocus, lead,
       k => tabMenu()(k), lighting)
-    tab.event.key.down.attach(k => keyed(key, k))
+    tab.bar = Some(this)
+    // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+    tab.event.key.down.attach(k => keysOn(tab, k).foreach(f => f()))
     val replaced = apply(key)
     val was = tabs().indexWhere(_.key == key)
     val rest = tabs().filterNot(_.key == key)
@@ -189,18 +192,26 @@ class TabBar(current: Var[String], width: => Double, showOnFocus: Boolean = true
     tab
   }
 
-  // Home and End to the first and the last tab, and Alt+Shift with an arrow moving the tab along the bar
-  private def keyed(key: String, k: KeyEvent): Unit = {
-    val i = tabs().indexWhere(_.key == key)
-    if (k.key == Key.Other && k.name == "Home") tabs().headOption.foreach(_.focus())
-    else if (k.key == Key.Other && k.name == "End") tabs().lastOption.foreach(_.focus())
-    else if (k.alt && k.shift && (k.key == onward || k.key == backward) && i >= 0) {
-      val to = i + (if (k.key == onward) 1 else -1)
+  /** This bar's keys (`TabBar.keys`), on its tabs, to rebind, unbind or add to here alone. */
+  val keys: Keys[TabBar.KeyCtx] = TabBar.keys.derive()
+  // what the keys do with `e` on `tab`
+  private[kit] def keysOn(tab: TabItem, e: KeyEvent): Option[() => Unit] = keys.find(e, new TabBar.KeyCtx(this, tab, e))
+  private[kit] def keysListedOn(tab: TabItem): List[everyui.keymap.Command] =
+    keys.listed(new TabBar.KeyCtx(this, tab, KeyEvent(Key.Other, "")))
+
+  // the first or the last tab focused
+  private[kit] def toEnd(last: Boolean): Option[() => Unit] =
+    (if (last) tabs().lastOption else tabs().headOption).map(t => () => t.focus())
+  // the tab moved `by` along the bar, the focus with it, where it can go (and the key kept where it cannot)
+  private[kit] def moveAlong(tab: TabItem, by: Int): Option[() => Unit] = {
+    val i = tabs().indexWhere(_ eq tab)
+    if (i < 0) None else Some(() => {
+      val to = i + by
       if (to >= 0 && to < tabs().length) {
-        move(key, to)
-        apply(key).foreach(_.focus())
+        move(tab.key, to)
+        apply(tab.key).foreach(_.focus())
       }
-    }
+    })
   }
 
   /** A tab added just after the tab for `after` (a diff opened beside the file it compares), else at the end. */
@@ -251,6 +262,24 @@ class TabBar(current: Var[String], width: => Double, showOnFocus: Boolean = true
 }
 
 object TabBar {
+  /** What a tab bar's key commands act on: the bar, the tab the keys are on, and the press. */
+  final class KeyCtx(val bar: TabBar, val tab: TabItem, val event: KeyEvent)
+
+  private def command(id: String, word: String, chords: String*)(run: KeyCtx => Option[() => Unit]): KeyCommand[KeyCtx] =
+    new KeyCommand[KeyCtx](id, () => Words(word), chords.toList.map(Chord.parse), run)
+
+  /** Every tab bar's keys (`everyui.seam.Keys`), on its tabs: Home and End go to the first and the last tab
+    * ("tabs.first", "tabs.last"), Alt+Shift with the arrow the words run towards moves the tab along the bar
+    * ("tabs.moveOn") and with the other back ("tabs.moveBack"), the menu key or Shift+F10 opens a tab's menu
+    * ("tabs.menu"), and Delete closes a closable tab ("tabs.close"). */
+  val keys: Keys[KeyCtx] = Keys[KeyCtx](
+    command("tabs.first", "keys.first", "Home", "Shift+Home")(_.bar.toEnd(last = false)),
+    command("tabs.last", "keys.last", "End", "Shift+End")(_.bar.toEnd(last = true)),
+    command("tabs.moveOn", "keys.moveOn", "Alt+Shift+Onward")(c => c.bar.moveAlong(c.tab, 1)),
+    command("tabs.moveBack", "keys.moveBack", "Alt+Shift+Backward")(c => c.bar.moveAlong(c.tab, -1)),
+    command("tabs.menu", "keys.menu", "ContextMenu", "Shift+F10")(c => Some(() => c.tab.openMenu())),
+    command("tabs.close", "close", "Delete")(c => if (c.tab.closes) Some(() => c.tab.closeIt()) else None))
+
   val height: Double = 44.0
   /** The room the divider before what trails the tabs takes, a line and a little space either side. */
   val divider: Double = 9.0

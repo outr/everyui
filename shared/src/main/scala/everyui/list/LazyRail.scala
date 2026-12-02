@@ -41,7 +41,7 @@ class LazyRail[T](val items: Var[Vector[T]], val keyOf: T => String, val cardWid
 
   private var shown: Vector[T] = Vector.empty
   // each item's key, made unique (LazyKeys): what its made card is held by
-  private var keys: Vector[String] = Vector.empty
+  private var shownKeys: Vector[String] = Vector.empty
   private var indexes: Map[String, Int] = Map.empty
   private var made: Map[String, Component] = Map.empty
   private val railLength: Var[Double] = own(Var(0.0))
@@ -67,7 +67,7 @@ class LazyRail[T](val items: Var[Vector[T]], val keyOf: T => String, val cardWid
   def madeCount: Int = made.size
   /** The card at `index`, where it is made. */
   def cardAt(index: Int): Option[Component] =
-    if (index < 0 || index >= shown.length) None else made.get(keys(index))
+    if (index < 0 || index >= shown.length) None else made.get(shownKeys(index))
   /** The card at `index`, made now where it is not yet (to put the focus on it): None past the items. */
   def make(index: Int): Option[Component] = if (index < 0 || index >= shown.length) None else Some(build(index))
   /** Where the item of `key` is, -1 where none is. */
@@ -81,11 +81,11 @@ class LazyRail[T](val items: Var[Vector[T]], val keyOf: T => String, val cardWid
   // the items read again: what left is taken apart, what stays keeps its card
   private def reread(): Unit = {
     shown = items()
-    keys = LazyKeys.unique(shown.map(keyOf), kind)
+    shownKeys = LazyKeys.unique(shown.map(keyOf), kind)
     var next = Map.empty[String, Int]
     var i = 0
     while (i < shown.length) {
-      next = next.updated(keys(i), i)
+      next = next.updated(shownKeys(i), i)
       i += 1
     }
     indexes = next
@@ -114,7 +114,7 @@ class LazyRail[T](val items: Var[Vector[T]], val keyOf: T => String, val cardWid
 
   // card `index` made, where it is not, at its place
   private def build(index: Int, alone: Boolean = true): Component = {
-    val key = keys(index)
+    val key = shownKeys(index)
     made.get(key) match {
       case Some(c) => c
       case None =>
@@ -156,7 +156,7 @@ class LazyRail[T](val items: Var[Vector[T]], val keyOf: T => String, val cardWid
     var changed = false
     var i = first
     while (i <= last) {
-      if (!made.contains(keys(i))) {
+      if (!made.contains(shownKeys(i))) {
         build(i, false)
         changed = true
       }

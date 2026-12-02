@@ -157,19 +157,24 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
         e.consume()
         chosen @= (())
       }
-      event.key.down.attach { k =>
-        if (k.key == MenuRow.inward && item.submenu.nonEmpty) opened @= (())
-        else if (k.key == Key.Space) chosen @= (())
-      }
     }
+    // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+    event.key.down.attach(k => keysFor(k).foreach(f => f()))
   }
 
-  /** Right opens its submenu, where it has one; Space chooses it, as Enter does (one that keeps the menu open is ticked
-    * where it is). The first arrow after a click or a tap lights it where the focus is, out of sight, rather than
-    * moving on from it (`Focus.revealing`), as its menu's `firstArrow` says (`FirstArrow.Lights`, by default). */
+  /** The menu it is in, whose keys it answers by (`Menu.keys`). */
+  private[menu] var menu: Option[Menu] = None
+
+  /** Its menu's keys (`Menu.keys`): the arrow the words run towards opens its submenu, where it has one; Space
+    * chooses it, as Enter does (one that keeps the menu open is ticked where it is). */
+  override def keysFor(e: everyui.event.KeyEvent): Option[() => Unit] = menu.flatMap(_.keysOn(this, e))
+  override def keysWithin(e: everyui.event.KeyEvent): Option[() => Unit] = None
+  override def keysListed: List[everyui.keymap.Command] = menu.map(_.keysListedOn(this)).getOrElse(Nil)
+
+  /** The first arrow after a click or a tap lights it where the focus is, out of sight, rather than moving on from it
+    * (`Focus.revealing`), as its menu's `firstArrow` says (`FirstArrow.Lights`, by default). */
   override def keepsKey(key: Key): Boolean =
-    (key == MenuRow.inward && item.submenu.nonEmpty) || (key == Key.Space && item.enabled) ||
-      (Focus.revealing && firstArrow() == FirstArrow.Lights && (key == Key.ArrowUp || key == Key.ArrowDown))
+    Focus.revealing && firstArrow() == FirstArrow.Lights && (key == Key.ArrowUp || key == Key.ArrowDown)
 
   override def kind: String = "MenuRow(" + item.label + ")"
 }

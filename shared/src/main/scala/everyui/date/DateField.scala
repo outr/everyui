@@ -154,7 +154,7 @@ class DateField(label: => String = DateWords.date, val value: Var[Option[Calenda
         input.foreach(_.focus())
       })
       // Escape (or Back) puts it away, before anything else hears it
-      val unback = held.onBack(_ => {
+      val unback = held.onBackEvent(_ => {
         val was = dropped.nonEmpty
         close()
         was

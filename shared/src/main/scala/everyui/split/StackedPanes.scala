@@ -183,6 +183,9 @@ class StackedPanes(val panes: Vector[StackedPane]) extends Container {
     p.body.remembered.filter(r => all.exists(_ eq r)).orElse(all.headOption).foreach(_.focus())
   }
 
+  /** This stack's panes' keys (`StackedPane.keys`), to rebind, unbind or add to here alone. */
+  val keys: everyui.seam.Keys[StackedPane] = StackedPane.keys.derive()
+
   override def kind: String = "StackedPanes"
 }
 

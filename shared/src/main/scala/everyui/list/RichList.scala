@@ -7,6 +7,7 @@ import everyui.i18n.{Direction, Words}
 import everyui.kit.SearchField
 import everyui.menu.{Menu, MenuItem}
 import everyui.render.Platform
+import everyui.seam.Keys
 import reactify.*
 
 /** The list down the side of every chat, mail and contacts app: items with an avatar or an icon, a title and a line
@@ -378,39 +379,48 @@ class RichList[T](val sections: Var[Vector[RichSection[T]]], val keyOf: T => Str
   // the row under a mouse lit, its ⋮ and grip shown, by the list, which follows the pointer over its rows (a row listening
   // for the pointer kept a finger's tap's light)
   list.hoverShades := !Platform.remoteNavigation() && list.lighting().hover
+  list.host = this
+  list.keysOfKind(RichList.keys)
+  /** This list's keys (`RichList.keys`, under them a list's), to rebind, unbind or add to here alone: its list's. */
+  def keys: ListKeys = list.keys
+
   // (an item's action is reached as a header's is: Right onto it, Left back)
-  list.keys = (e: KeyEvent) => keyMove(e).orElse(list.currentItem
-    .filter(l => !l.empty && !e.shift && !e.ctrl && !e.meta && !e.alt).flatMap { line =>
-      val forward = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
-      val back = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
-      val acts = actionOf(line).nonEmpty
-      // an expanded item's buttons come after its action, on along the arrow
-      val more = buttonsOf(line).size
-      if (e.key == Key.Escape && line.expanded) Some(() => line.item.foreach(t => foldItem(keyOf(t))))
-      else if (e.key == forward && line.header && !line.open) Some(() => openLine(line))
-      else if (e.key == forward && atButton() >= 0) {
-        if (atButton() + 1 < more) Some(() => atButton @= atButton() + 1) else None
-      }
-      else if (e.key == forward && acts && !atAction()) Some(() => atAction @= true)
-      else if (e.key == forward && more > 0) Some(() => {
-        atAction @= false
-        atButton @= 0
-      })
-      else if (e.key == back && atButton() > 0) Some(() => atButton @= atButton() - 1)
-      else if (e.key == back && atButton() == 0) Some(() => {
-        atButton @= -1
-        atAction @= acts
-      })
-      else if (e.key == back && atAction()) Some(() => atAction @= false)
-      else if (e.key == back && line.header && line.open) Some(() => closeLine(line))
-      else None
+  // the line under the cursor, with no modifier held, for a command on it
+  private[list] def keyLine(e: KeyEvent): Option[RichLine[T]] =
+    list.currentItem.filter(l => !l.empty && !e.shift && !e.ctrl && !e.meta && !e.alt)
+  private[list] def keyFold(e: KeyEvent): Option[() => Unit] = keyLine(e).flatMap(line =>
+    if (line.expanded) Some(() => line.item.foreach(t => foldItem(keyOf(t)))) else None)
+  private[list] def keyNext(e: KeyEvent): Option[() => Unit] = keyLine(e).flatMap { line =>
+    val acts = actionOf(line).nonEmpty
+    // an expanded item's buttons come after its action, on along the arrow
+    val more = buttonsOf(line).size
+    if (line.header && !line.open) Some(() => openLine(line))
+    else if (atButton() >= 0) {
+      if (atButton() + 1 < more) Some(() => atButton @= atButton() + 1) else None
+    }
+    else if (acts && !atAction()) Some(() => atAction @= true)
+    else if (more > 0) Some(() => {
+      atAction @= false
+      atButton @= 0
     })
+    else None
+  }
+  private[list] def keyBack(e: KeyEvent): Option[() => Unit] = keyLine(e).flatMap { line =>
+    val acts = actionOf(line).nonEmpty
+    if (atButton() > 0) Some(() => atButton @= atButton() - 1)
+    else if (atButton() == 0) Some(() => {
+      atButton @= -1
+      atAction @= acts
+    })
+    else if (atAction()) Some(() => atAction @= false)
+    else if (line.header && line.open) Some(() => closeLine(line))
+    else None
+  }
   // Alt with Up or Down moves the item under the cursor past the line above or below it, as a drag there would: where
   // the list reorders and `accepts` the move, which `moved` hears
-  private def keyMove(e: KeyEvent): Option[() => Unit] = {
+  private[list] def keyMove(up: Boolean): Option[() => Unit] = {
     val at = list.current().map(list.indexOf).getOrElse(-1)
-    val up = e.key == Key.ArrowUp
-    if (!e.alt || e.shift || e.ctrl || e.meta || !(up || e.key == Key.ArrowDown) || !dragsItems() || at < 0) None
+    if (!dragsItems() || at < 0) None
     else list.currentItem.filter(_.item.nonEmpty).flatMap { line =>
       val beside = if (up) at - 1 else at + 1
       // the item after it in its section now: a move that would put it back before that one goes nowhere
@@ -536,6 +546,27 @@ class RichList[T](val sections: Var[Vector[RichSection[T]]], val keyOf: T => Str
 }
 
 object RichList {
+  // the rich list a list's command acts on
+  private def rich(c: VirtualList.KeyCtx): Option[RichList[Any]] = c.host match {
+    case r: RichList[?] => Some(r.asInstanceOf[RichList[Any]])
+    case _ => None
+  }
+
+  /** Every rich list's keys (`everyui.seam.Keys`), over a list's (`VirtualList.keys`): Alt with Up or Down moves the
+    * item under the cursor ("rich.moveUp", "rich.moveDown") where the list reorders; the arrow the words run towards
+    * opens a header or goes on to the item's action and buttons ("rich.next"), the other back ("rich.back"); Escape
+    * folds an expanded item ("rich.fold"). */
+  val keys: Keys[VirtualList.KeyCtx] = {
+    val k = VirtualList.keys.derive()
+    k.commands @= List(
+      VirtualList.command("rich.moveUp", "keys.moveUp", "Alt+ArrowUp")(c => rich(c).flatMap(_.keyMove(up = true))),
+      VirtualList.command("rich.moveDown", "keys.moveDown", "Alt+ArrowDown")(c => rich(c).flatMap(_.keyMove(up = false))),
+      VirtualList.command("rich.fold", "keys.fold", "Escape")(c => rich(c).flatMap(_.keyFold(c.event))),
+      VirtualList.command("rich.next", "keys.next", "Onward")(c => rich(c).flatMap(_.keyNext(c.event))),
+      VirtualList.command("rich.back", "keys.previous", "Backward")(c => rich(c).flatMap(_.keyBack(c.event))))
+    k
+  }
+
   /** How often the times are said again, in seconds. */
   val tick: Double = 20.0
 

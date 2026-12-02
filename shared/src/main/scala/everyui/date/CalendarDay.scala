@@ -74,11 +74,14 @@ class CalendarDay(calendar: Calendar, index: Int, cellWidth: Double, cellHeight:
   // (a mouse's: a finger rests nowhere, and its tap leaves no preview behind)
   event.pointer.enter.attach(e => if (!e.finger && inMonth()) calendar.pointed @= Some(date()))
   event.pointer.leave.attach(_ => if (calendar.pointed().contains(date())) calendar.pointed @= None)
-  event.key.down.attach(e => calendar.dayKey(e))
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  event.key.down.attach(e => keysFor(e).foreach(f => f()))
   focused.attach(_ => calendar.dayFocused())
   focusShown.attach(_ => calendar.dayFocused())
 
-  override def keepsEvent(e: KeyEvent): Boolean = calendar.keepsDay(e)
+  // its calendar's keys (`Calendar.keys`)
+  override def keysFor(e: KeyEvent): Option[() => Unit] = calendar.keysOn(e, year = false)
+  override def keysListed: List[everyui.keymap.Command] = calendar.keysListedOn(year = false)
 
   override def kind: String = "CalendarDay(" + date().iso + ")"
 }

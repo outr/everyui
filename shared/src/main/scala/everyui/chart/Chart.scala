@@ -6,7 +6,9 @@ import everyui.component.types.{FontWeight, Semantics}
 import everyui.draw.Drawing
 import everyui.event.Key
 import everyui.font.MaterialIcon
-import everyui.i18n.Direction
+import everyui.i18n.{Direction, Words}
+import everyui.keymap.Chord
+import everyui.seam.{KeyCommand, Keys}
 import everyui.kit.Mirror
 import everyui.render.Platform
 import everyui.theme.{FocusLook, Theme}
@@ -232,17 +234,32 @@ abstract class Chart extends Container {
   borderColor := FocusLook.ringOf(Theme.accent())
   radius @= 6.0
   focused.attach(f => if (!f && !plot.event.pointer.over()) hovered @= None)
-  event.key.down.attach { e =>
-    val choose = Chart.chooses(e.key)
-    if (choose && hovered().nonEmpty) hovered().foreach(p => chosen @= p.copy(pressed = true))
-    else moved(if (choose) Key.ArrowRight else e.key).foreach { m =>
-      val p = pointedOf(m, pressed = false)
-      hovered @= Some(p)
-      pointed @= p
-      everyui.access.LiveRegions.say(spoken(p))
-    }
+  /** This chart's keys (`Chart.keys`), to rebind, unbind or add to here alone. */
+  val keys: Keys[Chart] = Chart.keys.derive()
+  override def keysFor(e: everyui.event.KeyEvent): Option[() => Unit] = keys.find(e, this)
+  override def keysListed: List[everyui.keymap.Command] = keys.listed(this)
+  override def keepsKey(key: Key): Boolean = keysFor(everyui.event.KeyEvent(key, key.toString)).nonEmpty
+  override def keysWithin(e: everyui.event.KeyEvent): Option[() => Unit] = None
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  event.key.down.attach(e => keysFor(e).foreach(f => f()))
+
+  // the mark under the keys chosen, or, where none is yet, the first gone to
+  private[chart] def keyChoose: Option[() => Unit] = if (table() || marks.isEmpty) None else Some(() =>
+    if (hovered().nonEmpty) hovered().foreach(p => chosen @= p.copy(pressed = true)) else keyTo(moved(Key.ArrowRight)))
+  // the mark the arrow `key` moves to gone to, where it moves to one
+  private[chart] def keyMove(key: Key): Option[() => Unit] =
+    if (table()) None else moved(key).map(m => () => keyTo(Some(m)))
+  // the mark the keys were on let go, the key going on (Escape still closes what the chart is in)
+  private[chart] def keyLetGo(): Option[() => Unit] = {
+    if (!table()) moved(Key.Escape)
+    None
   }
-  override def keepsKey(key: Key): Boolean = !table() && (if (Chart.chooses(key)) marks.nonEmpty else moved(key).nonEmpty)
+  private def keyTo(mark: Option[ChartMark]): Unit = mark.foreach { m =>
+    val p = pointedOf(m, pressed = false)
+    hovered @= Some(p)
+    pointed @= p
+    everyui.access.LiveRegions.say(spoken(p))
+  }
 
   /** The mark the arrow `key` moves to from the one `hovered` is on: across the categories, or between the series at
     * one; the first where none is. */
@@ -333,6 +350,22 @@ abstract class Chart extends Container {
 }
 
 object Chart {
+  private def command(id: String, word: String, chords: String*)(run: Chart => Option[() => Unit]): KeyCommand[Chart] =
+    new KeyCommand[Chart](id, () => Words(word), chords.toList.map(Chord.parse), run)
+
+  /** Every chart's keys (`everyui.seam.Keys`), where a pointer and keys are the way about (not a remote's d-pad, whose
+    * arrows move on from the chart): Enter or Space chooses the mark the keys are on, or, where none is yet, goes to
+    * the first ("chart.choose"); the arrows along go across the categories and Up and Down between the series at one
+    * ("chart.right", "chart.left", "chart.up", "chart.down"), each said to a screen reader; Escape lets go
+    * ("chart.letGo"), and goes on. */
+  val keys: Keys[Chart] = Keys[Chart](
+    command("chart.choose", "keys.choose", "Enter", "Space")(_.keyChoose),
+    command("chart.right", "keys.right", "ArrowRight")(_.keyMove(Key.ArrowRight)),
+    command("chart.left", "keys.left", "ArrowLeft")(_.keyMove(Key.ArrowLeft)),
+    command("chart.up", "keys.up", "ArrowUp")(_.keyMove(Key.ArrowUp)),
+    command("chart.down", "keys.down", "ArrowDown")(_.keyMove(Key.ArrowDown)),
+    command("chart.letGo", "keys.close", "Escape")(_.keyLetGo()))
+
   /** No mark leads anywhere: `actionable`'s default. */
   val nothing: Pointed => Boolean = _ => false
   /** No words for what choosing a mark does: `actionWords`' default. */

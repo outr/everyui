@@ -70,10 +70,23 @@ object Keymap {
   /** The keymaps in force, the most particular first: the layers, the showing screen's, then the global one. */
   def active: List[Keymap] = layers() ++ (shown()().toList :+ global)
 
-  /** Every command in force, for a list of shortcuts: the showing screen's, then the global ones it does not hide. */
+  /** Every command in force, for a list of shortcuts: the layers', the showing screen's, then the global ones they do not
+    * hide, and then the keys of the focused component and of what it is in, the nearest first (`Component.keysListed`:
+    * a list's Down, a table's F2), so a help screen shows what the keys do where the focus is. */
   def listed: List[Command] = {
-    val all = active.flatMap(_.commands())
+    val all = active.flatMap(_.commands()) ++ focusedKeys
     all.filter(c => all.find(_.id == c.id).exists(_ eq c))
+  }
+
+  // the keys of the focused component and of what it is in, the nearest first
+  private def focusedKeys: List[Command] = {
+    var at = everyui.focus.Focus.focused()
+    var out: List[Command] = Nil
+    while (at.nonEmpty) {
+      out = out ++ at.get.keysListed
+      at = at.get.parent()
+    }
+    out
   }
 
   /** The chords each embed leaves to the app, by the embed's name (`embed`). */

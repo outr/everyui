@@ -53,9 +53,12 @@ class CalendarYear(calendar: Calendar, index: Int, cellWidth: Double, cellHeight
     e.consume()
     if (allowed()) calendar.pickYear(year())
   }
-  event.key.down.attach(e => calendar.yearKey(e))
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  event.key.down.attach(e => keysFor(e).foreach(f => f()))
 
-  override def keepsEvent(e: KeyEvent): Boolean = calendar.keepsYear(e)
+  // its calendar's keys (`Calendar.keys`)
+  override def keysFor(e: KeyEvent): Option[() => Unit] = calendar.keysOn(e, year = true)
+  override def keysListed: List[everyui.keymap.Command] = calendar.keysListedOn(year = true)
 
   override def kind: String = "CalendarYear(" + year().toString + ")"
 }

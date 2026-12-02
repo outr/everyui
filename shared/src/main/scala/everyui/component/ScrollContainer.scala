@@ -225,14 +225,25 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
       if (finger && dragFrom.nonEmpty && !axis.across) flick.lift()
       dragFrom = None
     }
-    event.key.down.attach { k =>
-      val on = if (fromRight()) Key.ArrowLeft else if (horizontal) Key.ArrowRight else Key.ArrowDown
-      val back = if (fromRight()) Key.ArrowRight else if (horizontal) Key.ArrowLeft else Key.ArrowUp
-      if (k.key == on) stride(step())
-      else if (k.key == back) stride(-step())
-      else if (k.key == Key.PageDown) page(1)
-      else if (k.key == Key.PageUp) page(-1)
-    }
+    // its keys (`ScrollContainer.keys`) are heard, not kept: an arrow scrolls it and goes on to the focus layer
+    event.key.down.attach(k => keys.find(k, this).foreach(f => f()))
+  }
+
+  /** Its keys (`ScrollContainer.keys`), to rebind, unbind or add to here alone: heard as they come to it, and left to go
+    * on (an arrow scrolls it, and the focus moves as ever). */
+  lazy val keys: everyui.seam.Keys[ScrollContainer] = ScrollContainer.keys.derive()
+  // (heard only where it has the focus itself)
+  override def keysListed: List[everyui.keymap.Command] = if (focused()) keys.listed(this) else Nil
+
+  // what the arrow `k` (or a page key) does to it, as it lies: along it a step, a page 0.9 of the view
+  private[component] def keyed(k: Key): Option[() => Unit] = {
+    val on = if (fromRight()) Key.ArrowLeft else if (horizontal) Key.ArrowRight else Key.ArrowDown
+    val back = if (fromRight()) Key.ArrowRight else if (horizontal) Key.ArrowLeft else Key.ArrowUp
+    if (k == on) Some(() => stride(step()))
+    else if (k == back) Some(() => stride(-step()))
+    else if (k == Key.PageDown) Some(() => page(1))
+    else if (k == Key.PageUp) Some(() => page(-1))
+    else None
   }
 
   /** How far an arrow moves it, and over how long, in seconds (0: at once). A page of text read with a remote wants a
@@ -456,6 +467,21 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
 }
 
 object ScrollContainer {
+  private def command(id: String, word: String, key: Key, chord: String): everyui.seam.KeyCommand[ScrollContainer] =
+    new everyui.seam.KeyCommand[ScrollContainer](id, () => everyui.i18n.Words(word),
+      List(everyui.keymap.Chord.parse(chord)), _.keyed(key))
+
+  /** Every scroll's keys (`everyui.seam.Keys`), heard as they come to it and left to go on: the arrows along it a step
+    * (`step`, over `glide`), the way its content runs ("scroll.down", "scroll.up", "scroll.right", "scroll.left"), and
+    * Page Down and Up 0.9 of the view ("scroll.pageDown", "scroll.pageUp"). */
+  val keys: everyui.seam.Keys[ScrollContainer] = everyui.seam.Keys[ScrollContainer](
+    command("scroll.down", "keys.down", Key.ArrowDown, "ArrowDown"),
+    command("scroll.up", "keys.up", Key.ArrowUp, "ArrowUp"),
+    command("scroll.right", "keys.scrollRight", Key.ArrowRight, "ArrowRight"),
+    command("scroll.left", "keys.scrollLeft", Key.ArrowLeft, "ArrowLeft"),
+    command("scroll.pageDown", "keys.pageDown", Key.PageDown, "PageDown"),
+    command("scroll.pageUp", "keys.pageUp", Key.PageUp, "PageUp"))
+
   /** Where a ScrollContainer's `reveal` puts the focus unless it says otherwise, for an app to set once before it
     * builds any: a television's wants 0.5, the focus followed down the middle of the screen. */
   val revealAlignDefault: Var[Option[Double]] = Var(None)

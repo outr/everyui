@@ -2,8 +2,10 @@ package everyui.zoom
 
 import everyui.component.{Component, Container}
 import everyui.event.{Key, KeyEvent, PointerEvent}
+import everyui.keymap.Chord
 import everyui.list.Pointers
 import everyui.render.{Gestures, Platform}
+import everyui.seam.{KeyCommand, Keys}
 import everyui.spatial.Rect
 import everyui.task.TaskInstance
 import everyui.theme.Theme
@@ -66,8 +68,17 @@ class ZoomCanvas extends Container {
   /** What the pointer is over. */
   val hovered: Var[Option[ZoomHit]] = own(Var(None))
 
-  /** Keys a canvas built on this one answers first (a graph's arrows): the action for a press, if it takes it. */
-  var keys: KeyEvent => Option[() => Unit] = _ => None
+  /** This canvas's keys as commands (`everyui.seam.Keys`): its kind's (`ZoomCanvas.keys`, or a canvas built on this
+    * one's: `GraphView.keys`) unless rebound, unbound or added to here. */
+  val keys: Keys[ZoomCanvas.KeyCtx] = kindKeys.derive()
+  /** The keys of the kind this canvas is (a graph's, built on a canvas's). */
+  protected def kindKeys: Keys[ZoomCanvas.KeyCtx] = ZoomCanvas.keys
+
+  /** Keys answered before the canvas's own, as one function (the "legacy" command, which sees every press): the action
+    * for a press, if it takes it. A command (`keys.add`) is the better way: rebindable, and listed. */
+  def keys_=(f: KeyEvent => Option[() => Unit]): Unit =
+    keys.commands @= new KeyCommand[ZoomCanvas.KeyCtx]("legacy", () => "legacy", List(Chord.any), c => f(c.event)) ::
+      keys.commands().filterNot(_.id == "legacy")
 
   /** What a press with the primary button, or a finger, at the world's point takes hold of in place of a pan (a
     * graph's node, dragged), if anything. A press that does not move is still a click.
@@ -526,29 +537,23 @@ class ZoomCanvas extends Container {
     })
     else None
 
-  private def action(e: KeyEvent): Option[() => Unit] = keys(e).orElse {
+  // a pan a sixth of the view `x`, `y` across
+  private[zoom] def keyPan(x: Double, y: Double): Option[() => Unit] = {
     val step = math.min(size.width(), size.height()) / 6.0
-    val middleX = size.width() / 2.0
-    val middleY = size.height() / 2.0
-    val plain = !e.ctrl && !e.meta && !e.alt
-    e.key match {
-      case Key.ArrowLeft => panning(-step, 0.0)
-      case Key.ArrowRight => panning(step, 0.0)
-      case Key.ArrowUp => panning(0.0, -step)
-      case Key.ArrowDown => panning(0.0, step)
-      case Key.MediaFastForward => Some(() => zoomBy(1.25, middleX, middleY))
-      case Key.MediaRewind => Some(() => zoomBy(0.8, middleX, middleY))
-      case Key.MediaReplay => Some(() => fit())
-      case _ =>
-        if (plain && (e.name == "+" || e.name == "=")) Some(() => zoomBy(1.25, middleX, middleY))
-        else if (plain && (e.name == "-" || e.name == "_")) Some(() => zoomBy(0.8, middleX, middleY))
-        else if (plain && e.name == "0") Some(() => fit())
-        else None
-    }
+    panning(x * step, y * step)
   }
+  // zoomed in or out by `by` about the middle of the view
+  private[zoom] def keyZoom(by: Double): Option[() => Unit] =
+    Some(() => zoomBy(by, size.width() / 2.0, size.height() / 2.0))
+  private[zoom] def keyFit(): Option[() => Unit] = Some(() => fit())
 
-  override def keepsEvent(e: KeyEvent): Boolean = action(e).nonEmpty
-  event.key.down.attach(e => action(e).foreach(f => f()))
+  override def keysFor(e: KeyEvent): Option[() => Unit] = keys.find(e, new ZoomCanvas.KeyCtx(this, e))
+  // its keys are its own alone: none for an item of the app's in it
+  override def keysWithin(e: KeyEvent): Option[() => Unit] = None
+  override def keysListed: List[everyui.keymap.Command] =
+    keys.listed(new ZoomCanvas.KeyCtx(this, KeyEvent(Key.Other, ""))).filterNot(_.id == "legacy")
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  event.key.down.attach(e => keysFor(e).foreach(f => f()))
 
   focused.attach { on =>
     ring.visible @= on && Platform.remoteNavigation()
@@ -568,6 +573,26 @@ class ZoomCanvas extends Container {
 }
 
 object ZoomCanvas {
+  /** What a canvas's key commands act on: the canvas, and the press. */
+  final class KeyCtx(val canvas: ZoomCanvas, val event: KeyEvent)
+
+  private[everyui] def command(id: String, word: String, chords: String*)(
+    run: KeyCtx => Option[() => Unit]): KeyCommand[KeyCtx] =
+    new KeyCommand[KeyCtx](id, () => everyui.i18n.Words(word), chords.toList.map(Chord.parse), run)
+
+  /** Every canvas's keys (`everyui.seam.Keys`): the arrows pan a sixth of the view while there is more of the world
+    * that way, and otherwise leave it ("zoom.left", "zoom.right", "zoom.up", "zoom.down"), + (or =) and Fast Forward
+    * zoom in ("zoom.in"), - (or _) and Rewind out ("zoom.out"), and 0 and Replay fit the world to the view
+    * ("zoom.fit"). */
+  val keys: Keys[KeyCtx] = Keys[KeyCtx](
+    command("zoom.left", "keys.left", "ArrowLeft")(_.canvas.keyPan(-1.0, 0.0)),
+    command("zoom.right", "keys.right", "ArrowRight")(_.canvas.keyPan(1.0, 0.0)),
+    command("zoom.up", "keys.up", "ArrowUp")(_.canvas.keyPan(0.0, -1.0)),
+    command("zoom.down", "keys.down", "ArrowDown")(_.canvas.keyPan(0.0, 1.0)),
+    command("zoom.in", "keys.zoomIn", "+", "Shift++", "=", "MediaFastForward")(_.canvas.keyZoom(1.25)),
+    command("zoom.out", "keys.zoomOut", "-", "_", "Shift+_", "MediaRewind")(_.canvas.keyZoom(0.8)),
+    command("zoom.fit", "keys.fit", "0", "MediaReplay")(_.canvas.keyFit()))
+
   /** Whether a pinch can come here: a trackpad's or two fingers' (the web, the desktop, Android with a touch screen). */
   def pinches: Boolean = Gestures.pinches()
 }

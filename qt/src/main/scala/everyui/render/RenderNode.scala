@@ -200,6 +200,7 @@ class RenderNode(val sg: Long, val kind: Int) {
   def setRichLook(look: everyui.rich.RichLook, placeholder: String, readOnly: Boolean): Unit = ()
   def setRichGhost(at: everyui.rich.RichPos, lines: List[String]): Unit = ()
   def onRichInput(f: everyui.rich.RichInput => Unit): Unit = ()
+  def onRichKeys(f: everyui.event.KeyEvent => Boolean): Unit = ()
   def onRichHeight(f: Double => Unit): Unit = ()
   def focusRich(selection: everyui.rich.RichRange): Unit = ()
   def richSelection(): Option[everyui.rich.RichRange] = None

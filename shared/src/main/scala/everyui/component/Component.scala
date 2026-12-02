@@ -718,13 +718,24 @@ class Component(val node: RenderNode) {
   def keepsKey(key: Key): Boolean = false
 
   /** `keepsKey` with the whole press to go on: the platform's name for the key (Home, End, a letter) and the modifiers
-    * held with it, as a list needs for Shift+Down or Ctrl+A. Asked just before the press reaches `event.key.down`. */
-  def keepsEvent(e: KeyEvent): Boolean = keepsKey(e.key)
+    * held with it, as a list needs for Shift+Down or Ctrl+A. Asked just before the press reaches `event.key.down`. A
+    * key its keys take (`keysFor`) it keeps. */
+  def keepsEvent(e: KeyEvent): Boolean = keysFor(e).nonEmpty || keepsKey(e.key)
 
   /** What `e` does here by this kind's keys as commands (`everyui.seam.Keys`): asked before `keepsEvent` while this
     * has the focus, and, where nothing in what has the focus takes a key, of each component it is in, the nearest
     * first. None by default; a kind with keys gives `keys.find(e, this)`. What it gives is run and the key is taken. */
   def keysFor(e: KeyEvent): Option[() => Unit] = None
+
+  /** What `e` does here by this kind's keys while the focus is on something in this, which took nothing (the keys of
+    * what the focused component is in): `keysFor` by default, so a strip's, a screen's or a panel's keys are heard from
+    * within it. A kind whose keys are its own alone (a list's arrows, not those of a button in one of its rows) gives
+    * None. */
+  def keysWithin(e: KeyEvent): Option[() => Unit] = keysFor(e)
+
+  /** This kind's keys as keymap commands run here, for a list of shortcuts (`Keymap.listed` lists the focused
+    * component's and those of what it is in): `keys.listed(ctx)` where a kind has keys, none by default. */
+  def keysListed: List[everyui.keymap.Command] = Nil
 
   /** Whether `e` is a key the platform's own field under this types with or moves its caret by (Enter in a box of
     * lines, the arrows, Backspace), while it is being edited: it reaches `event.key.down` and then the platform, untouched,

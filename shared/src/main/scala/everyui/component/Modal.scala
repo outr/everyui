@@ -59,6 +59,15 @@ object Modal {
            dim: Boolean = true, centre: Boolean = true, keep: Boolean = false): Unit =
     here.over(panel, focus, after, dismissible, dim, centre, keep)
 
+  /** The shortcuts of the dialog that is `panel`, while it is up, in whichever window it is up: in force over the
+    * screen's and the global ones (a layer, `Keymap.layers`) while it is the dialog on top there and not covered, made
+    * the first time they are asked for. A dialog's own Ctrl+Enter, a picker's option chords:
+    * {{{
+    *   Modal.over(panel, field)
+    *   Modal.keymap(panel).foreach(_.add("form.send", "Send", Chord("Enter", primary = true))(send()))
+    * }}} */
+  def keymap(panel: Container): Option[everyui.keymap.Keymap] = holding(panel).keymap(panel)
+
   /** Take down the dialog on top in the window acting: the one a button in it closes. */
   def close(): Unit = here.close()
 

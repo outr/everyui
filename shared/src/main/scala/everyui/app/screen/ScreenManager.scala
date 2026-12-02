@@ -163,7 +163,7 @@ trait ScreenManager extends TaskSupport {
     root.children ++= before
     if (browserHistory) Platform.onPath(path => arrived(path))
     val focus = window.focus
-    focus.onBack(key => key == Key.Back && back())
+    focus.onBackEvent(e => e.key == Key.Back && back())
     // where the focus goes when it has nowhere else: the showing screen's own default
     focus.home @= (() => active() match {
       case Some(u: UIScreen) => Some(u.defaultFocus())

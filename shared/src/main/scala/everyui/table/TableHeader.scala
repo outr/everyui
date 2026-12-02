@@ -6,7 +6,9 @@ import everyui.event.{Key, KeyEvent, PointerEvent}
 import everyui.font.MaterialIcon
 import everyui.i18n.{Direction, Words}
 import everyui.list.{ListRow, Pointers}
+import everyui.keymap.Chord
 import everyui.render.Platform
+import everyui.seam.{KeyCommand, Keys}
 import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
@@ -68,7 +70,8 @@ class TableHeader[T](table: VirtualTable[T]) extends Container {
         .map(s => if (s.ascending) "ascending" else "descending").getOrElse(""))
       private val sortIt = () => if (column.sorts) table.sortBy(key)
       keyed(this, Some(key), sortIt)
-      override def keepsEvent(e: KeyEvent): Boolean = keyFor(this, Some(key), sortIt, e).nonEmpty
+      override def keysFor(e: KeyEvent): Option[() => Unit] = keysOn(this, Some(key), sortIt, e)
+      override def keysListed: List[everyui.keymap.Command] = listedOn(this, Some(key), sortIt)
       handle.event.click.attach(_.consume())
       handle.event.pointer.down.attach { e =>
         if (e.button == PointerEvent.PrimaryButton) {
@@ -95,25 +98,26 @@ class TableHeader[T](table: VirtualTable[T]) extends Container {
     // lit while the keys have it, as its table's lighting says (`VirtualList.lighting`), in the focus look
     cell.backgroundColor :=
       (if (table.list.lighting().litOn(cell)) FocusLook.fillOf(Theme.controlLit()) else everyui.Color.Clear)
-    cell.event.key.down.attach(e => keyFor(cell, column, act, e).foreach(_()))
+    // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+    cell.event.key.down.attach(e => keysOn(cell, column, act, e).foreach(f => f()))
   }
 
-  private def keyFor(cell: Container, column: Option[String], act: () => Unit, e: KeyEvent): Option[() => Unit] = {
-    val on = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
-    val back = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
+  /** This header's keys (`TableHeader.keys`), to rebind, unbind or add to here alone: its headings'. */
+  val keys: Keys[TableHeader.KeyCtx] = TableHeader.keys.derive()
+
+  private def keysOn(cell: Container, column: Option[String], act: () => Unit, e: KeyEvent): Option[() => Unit] =
+    keys.find(e, new TableHeader.KeyCtx(this, cell, column, act, e))
+  private def listedOn(cell: Container, column: Option[String], act: () => Unit): List[everyui.keymap.Command] =
+    keys.listed(new TableHeader.KeyCtx(this, cell, column, act, KeyEvent(Key.Other, "")))
+
+  // the heading `by` along from `cell` given the focus, where there is one
+  private[table] def beside(cell: Container, by: Int): Unit = {
     val shown = cells.filter(c => c.visible() && c.focusable())
-    val at = shown.indexWhere(_ eq cell)
-    if (e.ctrl || e.meta || e.shift) None
-    else if (e.alt) column.filter(_ => e.key == on || e.key == back).map(key => () =>
-      table.resize(key, table.widths(), if (e.key == on) TableHeader.step else -TableHeader.step))
-    else if (e.key == Key.Space) Some(act)
-    else if (e.key == Key.ArrowDown) Some(() => table.list.focus())
-    else if (e.key == on || e.key == back) Some(() => {
-      val to = at + (if (e.key == on) 1 else -1)
-      if (to >= 0 && to < shown.size) shown(to).focus()
-    })
-    else None
+    val to = shown.indexWhere(_ eq cell) + by
+    if (to >= 0 && to < shown.size) shown(to).focus()
   }
+  private[table] def widen(column: String, by: Double): Unit = table.resize(column, table.widths(), by)
+  private[table] def toRows(): Unit = table.list.focus()
 
   // over the tick boxes: every row, none, or some
   private def checkAll(): Container = {
@@ -139,7 +143,8 @@ class TableHeader[T](table: VirtualTable[T]) extends Container {
       event.click.attach(_ => table.toggleAll())
       semantics := Semantics.checkbox(Words.selectAll, table.list.count > 0 && table.chosenCount >= table.list.count)
       keyed(this, None, () => table.toggleAll())
-      override def keepsEvent(e: KeyEvent): Boolean = keyFor(this, None, () => table.toggleAll(), e).nonEmpty
+      override def keysFor(e: KeyEvent): Option[() => Unit] = keysOn(this, None, () => table.toggleAll(), e)
+      override def keysListed: List[everyui.keymap.Command] = listedOn(this, None, () => table.toggleAll())
     }
   }
 
@@ -171,6 +176,26 @@ class TableHeader[T](table: VirtualTable[T]) extends Container {
 }
 
 object TableHeader {
+  /** What a header's key commands act on: the header, the heading the keys are on, its column (none on the tick box
+    * over them), what a click on it does, and the press. */
+  final class KeyCtx(val header: TableHeader[?], val cell: Container, val column: Option[String], val act: () => Unit,
+                     val event: KeyEvent)
+
+  private def command(id: String, word: String, chords: String*)(run: KeyCtx => Option[() => Unit]): KeyCommand[KeyCtx] =
+    new KeyCommand[KeyCtx](id, () => Words(word), chords.toList.map(Chord.parse), run)
+
+  /** Every table header's keys (`everyui.seam.Keys`), on a heading the keys reach: Alt with the arrow the words run
+    * towards widens its column by `step` ("header.wider"), with the other narrows it ("header.narrower"), Space does what
+    * a click does ("header.sort": sorts, or chooses every row), Down goes into the rows ("header.rows"), and the arrows
+    * along go to the heading beside it ("header.next", "header.previous"). */
+  val keys: Keys[KeyCtx] = Keys[KeyCtx](
+    command("header.wider", "keys.wider", "Alt+Onward")(c => c.column.map(k => () => c.header.widen(k, step))),
+    command("header.narrower", "keys.narrower", "Alt+Backward")(c => c.column.map(k => () => c.header.widen(k, -step))),
+    command("header.sort", "keys.sort", "Space")(c => Some(c.act)),
+    command("header.rows", "keys.down", "ArrowDown")(c => Some(() => c.header.toRows())),
+    command("header.next", "keys.next", "Onward")(c => Some(() => c.header.beside(c.cell, 1))),
+    command("header.previous", "keys.previous", "Backward")(c => Some(() => c.header.beside(c.cell, -1))))
+
   val height: Double = 30.0
   /** How wide a column's resize handle is. */
   val grip: Double = 6.0

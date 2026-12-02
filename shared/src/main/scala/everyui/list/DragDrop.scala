@@ -54,7 +54,7 @@ object DragDrop {
     }
     ghost = Some(tag)
     ui.children += tag
-    escape = Focus.onKey(k => if ((k == Key.Escape || k == Key.Back) && dragging().nonEmpty) {
+    escape = Focus.onKeyEvent(k => if ((k.key == Key.Escape || k.key == Key.Back) && dragging().nonEmpty) {
       cancel()
       true
     } else false)

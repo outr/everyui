@@ -93,7 +93,15 @@ class QueueChip(val draft: Draft, edit: () => Unit, remove: () => Unit, keys: Ke
     e.consume()
     edit()
   }
-  event.key.down.attach(e => if (QueueChip.keeps(e)) keys(e))
+  /** The keys of the queue it is in, as commands (`DraftQueue.keys`), where it is in one: in place of `keys`. */
+  private[chat] var keysOf: Option[KeyEvent => Option[() => Unit]] = None
+  override def keysFor(e: KeyEvent): Option[() => Unit] = keysOf.flatMap(k => k(e))
+  override def keysWithin(e: KeyEvent): Option[() => Unit] = None
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  event.key.down.attach(e => keysOf match {
+    case Some(k) => k(e).foreach(f => f())
+    case None => if (QueueChip.keeps(e)) keys(e)
+  })
 
   // the app's actions as buttons before Edit, in order, made again as they change
   private def made(list: List[QueuedAction]): Unit = {
@@ -129,7 +137,7 @@ class QueueChip(val draft: Draft, edit: () => Unit, remove: () => Unit, keys: Ke
   /** The app's actions on it, in order, while it has some. */
   def actionButtons: Vector[Container] = extras()
 
-  override def keepsEvent(e: KeyEvent): Boolean = QueueChip.keeps(e) || super.keepsEvent(e)
+  override def keepsEvent(e: KeyEvent): Boolean = (keysOf.isEmpty && QueueChip.keeps(e)) || super.keepsEvent(e)
 
   override def kind: String = "QueueChip"
 }

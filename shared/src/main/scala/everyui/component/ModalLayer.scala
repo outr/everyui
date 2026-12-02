@@ -18,6 +18,18 @@ private[component] class ModalLayer(val sheet: Container,
   /** What stops this layer hearing Back. */
   var release: () => Unit = () => ()
 
+  // its shortcuts, made the first time they are asked for (`Modal.keymap`)
+  private var shortcuts: Option[everyui.keymap.Keymap] = None
+
+  /** Its own shortcuts, in force while it is the dialog on top (`Modal.keymap`). */
+  def keymap: everyui.keymap.Keymap = {
+    if (shortcuts.isEmpty) shortcuts = Some(new everyui.keymap.Keymap)
+    shortcuts.get
+  }
+
+  /** Its shortcuts, where any were asked for. */
+  def keymapMade: Option[everyui.keymap.Keymap] = shortcuts
+
   /** Whether it was put up from `layer`, or from one put up from it. */
   def descends(layer: ModalLayer): Boolean = from.exists(f => (f eq layer) || f.descends(layer))
 }

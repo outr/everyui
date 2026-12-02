@@ -2,7 +2,10 @@ package everyui.menu
 
 import everyui.component.*
 import everyui.component.types.Semantics
-import everyui.event.Key
+import everyui.event.{Key, KeyEvent}
+import everyui.i18n.Words
+import everyui.keymap.Chord
+import everyui.seam.{KeyCommand, Keys}
 import everyui.font.MaterialIcon
 import everyui.layout.HorizontalLayout
 import everyui.theme.{FocusLook, Theme}
@@ -21,11 +24,11 @@ import reactify.*
 class SplitButton(label: String, action: () => Unit, alternatives: => List[MenuItem], style: ButtonStyle = ButtonStyle.Tonal,
                   moreLabel: String = "", points: Double = 13.0) extends Container {
   val main: Button = new Button(label, action, style, points = points) {
-    override def keepsKey(key: Key): Boolean = SplitButton.opens(key)
+    override def keysFor(e: KeyEvent): Option[() => Unit] = keysOn(e)
   }
   /** The arrow that drops the alternatives. */
   val more: Container = new Container {
-    override def keepsKey(key: Key): Boolean = SplitButton.opens(key)
+    override def keysFor(e: KeyEvent): Option[() => Unit] = keysOn(e)
     private val icon = new MaterialIconView(MaterialIcon.ArrowDropDown, points * 1.6)
     focusable @= true
     tooltip @= moreLabel
@@ -53,7 +56,12 @@ class SplitButton(label: String, action: () => Unit, alternatives: => List[MenuI
     open()
   }
   main.event.hold.attach(_ => open())
-  List(main, more).foreach(_.event.key.down.attach(k => if (SplitButton.opens(k.key)) open()))
+  /** This button's keys (`SplitButton.keys`), to rebind, unbind or add to here alone. */
+  val keys: Keys[SplitButton] = SplitButton.keys.derive()
+  private def keysOn(e: KeyEvent): Option[() => Unit] = keys.find(e, this)
+  override def keysListed: List[everyui.keymap.Command] = keys.listed(this)
+  // (a press given straight to either: through the focus layer, a command runs where `keysFor` finds it)
+  List(main, more).foreach(_.event.key.down.attach(k => keysOn(k).foreach(f => f())))
 
   /** The alternatives, dropped from the button. */
   def open(): Unit = if (enabled()) Menu.below(this, alternatives)
@@ -62,8 +70,17 @@ class SplitButton(label: String, action: () => Unit, alternatives: => List[MenuI
 }
 
 object SplitButton {
-  /** The keys that drop the alternatives, which the buttons keep from the focus layer: the menu key, and Down with a
-    * keyboard (with a remote Down moves on as ever, and OK held opens it). */
+  /** Every split button's keys (`everyui.seam.Keys`), on either of its buttons: the menu key drops the alternatives
+    * ("split.open"), and so does Down with a keyboard ("split.openDown"; with a remote Down moves on as ever, and OK
+    * held opens it). */
+  val keys: Keys[SplitButton] = Keys[SplitButton](
+    new KeyCommand[SplitButton]("split.open", () => Words("keys.menu"), List(Chord("ContextMenu")),
+      b => Some(() => b.open())),
+    new KeyCommand[SplitButton]("split.openDown", () => Words("keys.menu"), List(Chord("ArrowDown")),
+      b => Some(() => b.open()), () => !everyui.render.Platform.remoteNavigation()))
+
+  /** The keys that drop the alternatives by default (`keys`): the menu key, and Down with a keyboard (with a remote
+    * Down moves on as ever, and OK held opens it). */
   def opens(key: Key): Boolean =
     key == Key.ContextMenu || (key == Key.ArrowDown && !everyui.render.Platform.remoteNavigation())
 }

@@ -1110,6 +1110,7 @@ class RenderNode(val el: html.Element) {
   def setRichGhost(at: everyui.rich.RichPos, lines: List[String]): Unit =
     if (richEditor != null) richEditor.setGhost(at, lines)
   def onRichInput(f: everyui.rich.RichInput => Unit): Unit = if (richEditor != null) richEditor.hear(f)
+  def onRichKeys(f: everyui.event.KeyEvent => Boolean): Unit = if (richEditor != null) richEditor.keyed(f)
   def onRichHeight(f: Double => Unit): Unit = if (richEditor != null) richEditor.heights(f)
   def focusRich(selection: everyui.rich.RichRange): Unit = if (richEditor != null) richEditor.focus(selection)
   def richSelection(): Option[everyui.rich.RichRange] = Option(richEditor).map(_.selection())

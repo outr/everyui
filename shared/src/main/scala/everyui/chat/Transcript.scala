@@ -9,11 +9,12 @@ import everyui.focus.Focus
 import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.kit.Spinner
-import everyui.list.{ListRow, VirtualList}
+import everyui.list.{ListKeys, ListRow, VirtualList}
 import everyui.log.AnsiText
 import everyui.markdown.{MarkdownLine, MarkdownPlain}
 import everyui.menu.{Menu, MenuItem}
 import everyui.render.Platform
+import everyui.seam.Keys
 import everyui.theme.Theme
 import reactify.*
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
@@ -816,17 +817,6 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     bar.filter(_.showing()).flatMap(_.actionButtons.headOption).foreach(_.focus())
   }
 
-  // Ctrl or Command+C with no words selected: the message under the cursor, whole (`copyText`); Ctrl or Command+A:
-  // every word, as Select all
-  private def copyKey(e: KeyEvent): Option[() => Unit] =
-    if (!e.primary || e.alt || e.shift) None
-    else if (e.name.toLowerCase == "a" && Platform.selectsText()) Some(() => list.selectText())
-    else if (e.name.toLowerCase != "c" || !Clipboard.copies || Platform.selectedText().nonEmpty) None
-    else list.currentItem match {
-      case Some(m: ChatEntry.Message) => Some(() => MessageAction.copy(m, copiedText))
-      case _ => None
-    }
-
   // ---- the bottom, and what is earlier ----
 
   private def furthest: Double = math.max(0.0, list.total - list.size.height())
@@ -1131,31 +1121,41 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     case _ => None
   }
 
-  list.keys = (e: KeyEvent) => if (list.count == 0) None else if (e.ctrl || e.meta || e.alt) copyKey(e) else {
-    val forward = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
-    val back = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
+  list.host = this
+  list.keysOfKind(Transcript.keys)
+  /** This transcript's keys (`Transcript.keys`, under them a list's), to rebind, unbind or add to here alone: its
+    * list's. */
+  def keys: ListKeys = list.keys
+
+  // the entry under the cursor, where it is in view, for a command on it
+  private def keyEntry: Option[ChatEntry] = if (inView(indexOfCurrent)) list.currentItem else None
+  // (an arrow on out at either end leaves the transcript, as the focus layer says)
+  private[chat] def keyStep(down: Boolean): Option[() => Unit] = if (list.count == 0) None else {
     val at = indexOfCurrent
-    val entry = if (inView(at)) list.currentItem else None
-    // at either end, an arrow on out leaves the transcript, as the focus layer says
     val atEnd = at == list.count - 1 && list.offset() >= furthest - 1.0
     val atStart = at == 0 && list.offset() <= 0.0
-    e.key match {
-      case Key.ArrowDown if !e.shift && !atEnd => Some(() => step(down = true))
-      case Key.ArrowUp if !e.shift && !atStart => Some(() => step(down = false))
-      case Key.PageDown => Some(() => page(down = true))
-      case Key.PageUp => Some(() => page(down = false))
-      case Key.Other if e.name == "End" => Some(() => toLatest())
-      case Key.Other if e.name == "Home" => Some(() => {
-        list.scrollTop(0.0)
-        cursorTo(0)
-      })
-      case Key.Enter => entry.flatMap(act)
-      case Key.Space => entry.flatMap(act)
-      case k if k == forward => entry.flatMap(e => open(e, on = true).orElse(toActions(e)))
-      case k if k == back => entry.flatMap(open(_, on = false))
+    if (if (down) atEnd else atStart) None else Some(() => step(down))
+  }
+  private[chat] def keyPage(down: Boolean): Option[() => Unit] = if (list.count == 0) None else Some(() => page(down))
+  private[chat] def keyEnd(latest: Boolean): Option[() => Unit] =
+    if (list.count == 0) None
+    else if (latest) Some(() => toLatest())
+    else Some(() => {
+      list.scrollTop(0.0)
+      cursorTo(0)
+    })
+  private[chat] def keyAct: Option[() => Unit] = if (list.count == 0) None else keyEntry.flatMap(act)
+  private[chat] def keyOpen(on: Boolean): Option[() => Unit] =
+    if (list.count == 0) None
+    else keyEntry.flatMap(e => if (on) open(e, on = true).orElse(toActions(e)) else open(e, on = false))
+  private[chat] def keyCopy(all: Boolean): Option[() => Unit] =
+    if (list.count == 0) None
+    else if (all) (if (Platform.selectsText()) Some(() => list.selectText()) else None)
+    else if (!Clipboard.copies || Platform.selectedText().nonEmpty) None
+    else list.currentItem match {
+      case Some(m: ChatEntry.Message) => Some(() => MessageAction.copy(m, copiedText))
       case _ => None
     }
-  }
   // a click opens what it lands on itself (a tool call's line) and puts the cursor on its entry where it is, leaving the
   // scroll be (and the words a drag it ended selected)
   list.clicks = (i: Int, _: Double) => {
@@ -1282,6 +1282,38 @@ object Transcript {
       i += 1
     }
     ok
+  }
+
+  // the transcript a list's command acts on
+  private def transcript(c: VirtualList.KeyCtx): Option[Transcript] = c.host match {
+    case t: Transcript => Some(t)
+    case _ => None
+  }
+
+  /** Every transcript's keys (`everyui.seam.Keys`), over a list's (`VirtualList.keys`): Up and Down step through the
+    * entries ("transcript.up", "transcript.down"), leaving at either end; Page Up and Down page ("transcript.pageUp",
+    * "transcript.pageDown"); End goes to the latest ("transcript.latest") and Home to the first ("transcript.first");
+    * Enter or Space acts on the entry under the cursor ("transcript.activate"); the arrow the words run towards opens
+    * it or goes to its actions ("transcript.open"), the other closes it ("transcript.close"); the primary modifier with
+    * C copies the message under the cursor where no words are selected ("transcript.copy"), and with A selects every
+    * word ("transcript.selectAll"). */
+  val keys: Keys[VirtualList.KeyCtx] = {
+    val k = VirtualList.keys.derive()
+    def on(id: String, word: String, chords: String*)(f: Transcript => Option[() => Unit]) =
+      VirtualList.command(id, word, chords*)(c => transcript(c).flatMap(f))
+    k.commands @= List(
+      on("transcript.copy", "keys.copy", "Primary+C")(_.keyCopy(all = false)),
+      on("transcript.selectAll", "selectAll", "Primary+A")(_.keyCopy(all = true)),
+      on("transcript.down", "keys.down", "ArrowDown")(_.keyStep(down = true)),
+      on("transcript.up", "keys.up", "ArrowUp")(_.keyStep(down = false)),
+      on("transcript.pageDown", "keys.pageDown", "PageDown", "Shift+PageDown")(_.keyPage(down = true)),
+      on("transcript.pageUp", "keys.pageUp", "PageUp", "Shift+PageUp")(_.keyPage(down = false)),
+      on("transcript.latest", "keys.last", "End", "Shift+End")(_.keyEnd(latest = true)),
+      on("transcript.first", "keys.first", "Home", "Shift+Home")(_.keyEnd(latest = false)),
+      on("transcript.activate", "keys.activate", "Enter", "Shift+Enter", "Space", "Shift+Space")(_.keyAct),
+      on("transcript.open", "keys.expand", "Onward", "Shift+Onward")(_.keyOpen(on = true)),
+      on("transcript.close", "keys.collapse", "Backward", "Shift+Backward")(_.keyOpen(on = false)))
+    k
   }
 
   /** How long what the transcript keeps for an entry may be out of sight before it is let go, unless the app says

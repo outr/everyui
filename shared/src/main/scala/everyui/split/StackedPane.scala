@@ -41,7 +41,10 @@ class StackedPane(heading: String, val content: Component, val collapsed: Var[Bo
   // ---- the header ----
   val header: Container = new Container {
     focusable @= true
-    override def keepsKey(key: Key): Boolean = key == Key.Space
+    // the pane's keys (`StackedPane.keys`, as its stack has them)
+    override def keysFor(e: everyui.event.KeyEvent): Option[() => Unit] = paneKeys.find(e, StackedPane.this)
+    override def keysWithin(e: everyui.event.KeyEvent): Option[() => Unit] = None
+    override def keysListed: List[everyui.keymap.Command] = paneKeys.listed(StackedPane.this)
     // the arrows from it, and from its actions, as the stack says
     override def focusAction(direction: Key): Option[() => Unit] =
       stack.flatMap(_.fromHeader(StackedPane.this, direction))
@@ -108,7 +111,10 @@ class StackedPane(heading: String, val content: Component, val collapsed: Var[Bo
       e.x < b.absoluteLeft + b.size.width() && e.y >= b.absoluteTop && e.y < b.absoluteTop + b.size.height())
     if (!onAction) toggle()
   }
-  header.event.key.down.attach(k => if (k.key == Key.Space) toggle())
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  header.event.key.down.attach(k => header.keysFor(k).foreach(f => f()))
+  // its stack's keys, where it is in one, else every pane's
+  private def paneKeys: everyui.seam.Keys[StackedPane] = stack.map(_.keys).getOrElse(StackedPane.keys)
 
   private def makeButtons(list: List[RichAction]): Unit = {
     val old = buttons()
@@ -165,6 +171,12 @@ class StackedPane(heading: String, val content: Component, val collapsed: Var[Bo
 }
 
 object StackedPane {
+  /** Every pane's keys (`everyui.seam.Keys`), on its header: Space folds or opens it ("pane.toggle"), as Enter (a
+    * click) does. A stack's (`StackedPanes.keys`) follow these. */
+  val keys: everyui.seam.Keys[StackedPane] = everyui.seam.Keys[StackedPane](
+    new everyui.seam.KeyCommand[StackedPane]("pane.toggle", () => everyui.i18n.Words("keys.fold"),
+      List(everyui.keymap.Chord("Space")), p => Some(() => p.toggle())))
+
   /** Where the chevron starts, from the header's start. */
   val inset: Double = 6.0
   /** How big an action's button is, and the gap after the last at the header's end. */

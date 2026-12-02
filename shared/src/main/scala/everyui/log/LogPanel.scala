@@ -3,6 +3,7 @@ package everyui.log
 import everyui.component.{Component, Container, IconButton, TextView}
 import everyui.component.types.TextAlign
 import everyui.event.Key
+import everyui.focus.Focus
 import everyui.font.MaterialIcon
 import everyui.kit.SearchField
 import everyui.layout.{FlowLayout, HorizontalLayout, VerticalLayout}
@@ -89,14 +90,24 @@ class LogPanel(val view: LogView = new LogView()) extends Container {
   size.height @= 500.0
   children ++= List(toolbar, view)
 
-  // the search's words both ways; Enter and F3 to the next match, with Shift to the one before
+  // the search's words both ways; Enter and F3 (the panel's keys) to the next match, with Shift to the one before
   searchField.value.attach(v => if (view.search() != v) view.search @= v)
   view.search.attach(v => if (searchField.value() != v) searchField.value @= v)
   searchField.event.key.down.attach { k =>
-    if ((k.key == Key.Enter && searchField.editing()) || k.name == "F3") {
+    if (k.key == Key.Enter && searchField.editing()) {
       if (k.shift) view.previousMatch() else view.nextMatch()
     }
+    // (a press given straight to it: through the focus layer, the panel's keys take it where they would)
+    else keysFor(k).foreach(f => f())
   }
+  /** This panel's keys (`LogPanel.keys`), to rebind, unbind or add to here alone. */
+  val keys: everyui.seam.Keys[LogPanel] = LogPanel.keys.derive()
+  override def keysFor(e: everyui.event.KeyEvent): Option[() => Unit] = keys.find(e, this)
+  override def keysListed: List[everyui.keymap.Command] = keys.listed(this)
+  // the next match (or the one before) gone to, with the focus in the search's field
+  private[log] def keyMatch(next: Boolean): Option[() => Unit] =
+    if (!Focus.focused().exists(f => Focus.within(f, searchField))) None
+    else Some(() => if (next) view.nextMatch() else view.previousMatch())
   // where the platform's keyboard takes the words (a Roku), they come back submitted
   if (!Platform.nativeInput()) searchField.submitted.attach(_ => view.nextMatch())
   searchField.exitFocus(Key.ArrowDown, view.list)
@@ -131,6 +142,14 @@ class LogPanel(val view: LogView = new LogView()) extends Container {
 }
 
 object LogPanel {
+  /** Every log panel's keys (`everyui.seam.Keys`), in its search's field: F3 goes to the next match
+    * ("logPanel.nextMatch"), Shift+F3 to the one before ("logPanel.previousMatch"), as Enter and Shift+Enter there do. */
+  val keys: everyui.seam.Keys[LogPanel] = everyui.seam.Keys[LogPanel](
+    new everyui.seam.KeyCommand[LogPanel]("logPanel.nextMatch", () => everyui.i18n.Words("keys.nextMatch"),
+      List(everyui.keymap.Chord("F3")), _.keyMatch(next = true)),
+    new everyui.seam.KeyCommand[LogPanel]("logPanel.previousMatch", () => everyui.i18n.Words("keys.previousMatch"),
+      List(everyui.keymap.Chord("F3", shift = true)), _.keyMatch(next = false)))
+
   /** How long after the last letter typed the filter is applied, in seconds. */
   val settleSeconds: Double = 0.2
 

@@ -130,22 +130,26 @@ class ImageViewer(sources: List[String], start: Int, closed: () => Unit = () => 
     save.position.left := root.size.width() - 44.0
     save.position.top @= 12.0
     save.backgroundColor @= Color.Black.withAlpha(0.65)
+    val keyCtx = new ImageViewer.KeyCtx
     val panel = new Container {
       size.width := root.size.width()
       size.height := root.size.height()
       backgroundColor @= Color.Black
       focusable @= true
       touchDrags @= true
-      override def keepsKey(key: Key): Boolean = key == Key.ArrowLeft || key == Key.ArrowRight
+      // the viewer's keys (`ImageViewer.keys`)
+      override def keysFor(e: everyui.event.KeyEvent): Option[() => Unit] = ImageViewer.keys.find(e, keyCtx)
+      override def keysWithin(e: everyui.event.KeyEvent): Option[() => Unit] = None
+      override def keysListed: List[everyui.keymap.Command] = ImageViewer.keys.listed(keyCtx)
       children ++= List(leaving, view, pill) ++ (if (saves) List(save) else Nil)
     }
     def local(e: PointerEvent): (Double, Double) = (e.x - panel.absoluteLeft, e.y - panel.absoluteTop)
-    panel.event.key.down.attach { k =>
-      val step = if (k.key == Key.ArrowRight) 1 else if (k.key == Key.ArrowLeft) -1 else 0
+    // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+    panel.event.key.down.attach(k => panel.keysFor(k).foreach(f => f()))
+    // the picture `step` along shown, where there is one there
+    def go(step: Int): Unit = {
       val next = index() + step
-      if (k.name == "+" || k.name == "=") zoomAt(zoomed() * 1.5, wide / 2.0, tall / 2.0)
-      else if (k.name == "-") zoomAt(zoomed() / 1.5, wide / 2.0, tall / 2.0)
-      else if (step != 0 && next >= 0 && next < sources.size) {
+      if (next >= 0 && next < sources.size) {
         // what is showing goes out the other side, and the new one comes in behind it as soon as it is loaded
         leaving.image @= view.image()
         leaving.size.width @= view.size.width()
@@ -159,6 +163,8 @@ class ImageViewer(sources: List[String], start: Int, closed: () => Unit = () => 
         near(next)
       }
     }
+    keyCtx.go = by => go(by)
+    keyCtx.zoom = by => zoomAt(zoomed() * by, wide / 2.0, tall / 2.0)
     // a drag moves a zoomed picture about (taken up again from where the finger is after a pinch), and is no click
     def drag(e: PointerEvent): Unit = if (!pinching) {
       if (math.abs(e.x - pressX) + math.abs(e.y - pressY) > 6.0) moved = true
@@ -234,6 +240,25 @@ class ImageViewer(sources: List[String], start: Int, closed: () => Unit = () => 
 }
 
 object ImageViewer {
+  /** What the viewer's key commands act on, while it is up: going `by` pictures along, and zooming `by` about the
+    * middle. */
+  final class KeyCtx {
+    var go: Int => Unit = _ => ()
+    var zoom: Double => Unit = _ => ()
+  }
+
+  private def command(id: String, word: String, chords: String*)(run: KeyCtx => Unit): everyui.seam.KeyCommand[KeyCtx] =
+    new everyui.seam.KeyCommand[KeyCtx](id, () => everyui.i18n.Words(word), chords.toList.map(everyui.keymap.Chord.parse),
+      c => Some(() => run(c)))
+
+  /** The viewer's keys (`everyui.seam.Keys`): Right and Left go to the next picture and the one before
+    * ("image.next", "image.previous"), + (or =) zooms in and - out ("image.zoomIn", "image.zoomOut"). */
+  val keys: everyui.seam.Keys[KeyCtx] = everyui.seam.Keys[KeyCtx](
+    command("image.next", "keys.next", "ArrowRight")(_.go(1)),
+    command("image.previous", "keys.previous", "ArrowLeft")(_.go(-1)),
+    command("image.zoomIn", "keys.zoomIn", "+", "Shift++", "=")(_.zoom(1.5)),
+    command("image.zoomOut", "keys.zoomOut", "-")(_.zoom(1.0 / 1.5)))
+
   /** How far a picture zooms: this many times its fitted size. */
   val deepest: Double = 5.0
   /** What a double click or tap zooms to. */

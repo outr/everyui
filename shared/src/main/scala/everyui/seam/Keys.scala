@@ -1,7 +1,7 @@
 package everyui.seam
 
 import everyui.event.KeyEvent
-import everyui.keymap.Chord
+import everyui.keymap.{Chord, Command}
 import reactify.Var
 
 /** A component kind's keys as commands (`KeyCommand`), app-wide on its companion and derived for each instance, which
@@ -20,7 +20,7 @@ import reactify.Var
   *   Board.keys.rebind("board.flip", Chord("R"))    // every board
   *   board.keys.unbind("board.flip")                // this one: F passes on
   * }}} */
-final class Keys[C](parent: Option[Keys[C]]) {
+class Keys[C](parent: Option[Keys[C]]) {
   /** The commands added here, in the order they are asked; a derived one's come before its parent's. */
   val commands: Var[List[KeyCommand[C]]] = Var(Nil)
   /** The chords given here for a command by its id, in place of its parent's or its own: none, where it is unbound. */
@@ -70,11 +70,16 @@ final class Keys[C](parent: Option[Keys[C]]) {
     var left = all
     while (found.isEmpty && left.nonEmpty) {
       val c = left.head
-      if (Keys.any(chordsOf(c), e)) found = c.run(ctx)
+      if (Keys.any(chordsOf(c), e) && c.when()) found = c.run(ctx)
       left = left.tail
     }
     found
   }
+
+  /** Every command here that applies (`KeyCommand.when`) and has a chord, as a keymap command run on `ctx`: for a list of
+    * shortcuts (`Keymap.listed`), a command palette. Made as it is asked. */
+  def listed(ctx: C): List[Command] = all.filter(c => c.when() && chordsOf(c).nonEmpty)
+    .map(c => new Command(c.id, c.label(), chordsOf(c), () => c.run(ctx).foreach(f => f())))
 
   /** An instance's keys, following these: rebound or unbound there alone, or as these are where they are not. It
     * listens to nothing, so it holds nothing once its component is gone. */

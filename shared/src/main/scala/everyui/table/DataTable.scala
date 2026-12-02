@@ -9,7 +9,7 @@ import everyui.event.{Key, KeyEvent, PointerEvent}
 import everyui.file.Files
 import everyui.focus.Focus
 import everyui.font.MaterialIcon
-import everyui.i18n.Direction
+import everyui.i18n.{Direction, Words}
 import everyui.kit.{SearchField, Toast}
 import everyui.layout.{Layout, LayoutPass, VerticalLayout}
 import everyui.list.{ListRow, Pointers, VirtualList}
@@ -17,7 +17,8 @@ import everyui.markdown.{TableLook, TableWidths}
 import everyui.menu.{Menu, MenuItem}
 import everyui.paging.PagedSource
 import everyui.render.{Gestures, Platform}
-import everyui.seam.Policy
+import everyui.keymap.Chord
+import everyui.seam.{KeyCommand, Keys, Policy}
 import everyui.theme.{FocusLook, Lighting, Theme}
 import reactify.*
 
@@ -303,7 +304,11 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     focusable @= true
     clickFocus @= true
 
-    override def keepsEvent(e: KeyEvent): Boolean = action(e).nonEmpty
+    override def keysWithin(e: KeyEvent): Option[() => Unit] = None
+    override def keysFor(e: KeyEvent): Option[() => Unit] = keysOn(e)
+    override def keysListed: List[everyui.keymap.Command] =
+      keys.listed(new DataTable.KeyCtx(DataTable.this, KeyEvent(Key.Other, "")))
+    override def keepsEvent(e: KeyEvent): Boolean = keysOn(e).nonEmpty
   }
   // the table's edge, over the header and the rows
   private val edge = TableLook.edge(look)
@@ -464,7 +469,8 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     e.consume()
     clicked(e)
   }
-  grid.event.key.down.attach(k => pressed(k))
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  grid.event.key.down.attach(k => keysOn(k).foreach(f => f()))
   grid.focused.attach(on => if (!on) ringShown @= false)
   // the edits pending drawn on the rows drawn; a row made later draws its own as it is made
   cellStates.attach(_ => drawnRows.foreach(_.restyle()))
@@ -1252,77 +1258,90 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     if (from >= 0 && to >= 0) selection @= (math.min(from, to) to math.max(from, to)).map(idAt).filter(_ >= 0).toSet
   }
 
-  private def pressed(k: KeyEvent): Unit = action(k).foreach { act =>
+  /** This table's keys (`DataTable.keys`), to rebind, unbind or add to here alone. */
+  val keys: Keys[DataTable.KeyCtx] = DataTable.keys.derive()
+
+  // what the keys do with `k` on the table, which shows its ring for them
+  private def keysOn(k: KeyEvent): Option[() => Unit] = keys.find(k, new DataTable.KeyCtx(this, k)).map(act => () => {
     act()
     ringShown @= true
-  }
+  })
 
-  /** What `k` does to the table, if anything (what it keeps from the focus layer): the arrows, Home, End and the page
-    * keys move between the cells, Space and Enter choose (or sort, on the header), Escape lets the choice go, Alt with
-    * the arrow along widens or narrows the column the keys are in, and the shortcut's A and C choose every row
-    * showing and copy. */
-  private def action(k: KeyEvent): Option[() => Unit] = {
+  /** What the command `id` of the table's keys (`DataTable.keys`) does, pressed as `k`, if anything: the arrows, Home,
+    * End and the page keys move between the cells, Space and Enter choose (or sort, on the header), Escape lets the
+    * choice go, Alt with the arrow along widens or narrows the column the keys are in, and the shortcut's A and C
+    * choose every row showing and copy. */
+  private[table] def keyed(id: String, k: KeyEvent): Option[() => Unit] = {
     val (row, c) = cursor()
     // where the keys are among the rows showing, how many there are, and the row at a place (of a server's rows, any
     // place, come or not)
     val count = placeCount
     val at = if (row < 0) -1 else placeOf(row)
     def order(place: Int): Int = idAt(place)
-    val primary = k.primary
-    val letter = k.name.toLowerCase
-    val forward = if (mirrored) Key.ArrowLeft else Key.ArrowRight
-    val back = if (mirrored) Key.ArrowRight else Key.ArrowLeft
     def go(r: Int, col: Int, extend: Boolean = false): Option[() => Unit] = Some(() => {
       if (extend && anchor.isEmpty) anchor = Some(if (row >= 0) row else r)
       cursor @= ((r, math.max(0, math.min(columnCount() - 1, col))))
       if (extend) chooseTo(r)
       reveal()
     })
-    // F2 edits the cell the keys are on, where it can be
-    if (k.key == Key.Other && k.name == "F2" && !k.ctrl && !k.meta && !k.alt && row >= 0 && edits(row, c))
-      Some(() => edit(row, c))
-    // the menu key or Shift+F10 opens the row's menu on the cell the keys are on, where it has one
-    else if (menus && row >= 0 && !k.ctrl && !k.meta && !k.alt && (k.key == Key.ContextMenu ||
-      (k.key == Key.Other && k.name == "F10" && k.shift)) && menuFor(rowRef(row, Some(c))).nonEmpty)
-      Some(() => openMenu(row, Some(c)))
-    else if (primary && !k.alt && letter == "c" && copies) {
-      // words selected with the pointer are the browser's to copy
-      if (Platform.selectsText() && Platform.selectedText().nonEmpty) None
-      else if (chosen.nonEmpty) Some(() => copySelection())
-      else if (row >= 0) Some(() => {
-        Clipboard.copy(rowTexts(row).lift(c).getOrElse(""))
-        Toast.show(TableWords.copiedCell, seconds = 2.0)
-      })
-      else None
+    // the arrow along the columns, as the table's words run: Right, or Left where they run from the right
+    def along(right: Boolean): Boolean = right != mirrored
+    def wider(by: Boolean): Option[() => Unit] =
+      Some(() => resize(c, columnWidth(c) + (if (by) TableHeader.step else -TableHeader.step)))
+    def sideways(on: Boolean): Option[() => Unit] =
+      if (on && c < columnCount() - 1) go(row, c + 1) else if (!on && c > 0) go(row, c - 1) else None
+    def down(extend: Boolean): Option[() => Unit] = if (at < count - 1) go(order(at + 1), c, extend) else None
+    def up(extend: Boolean): Option[() => Unit] =
+      if (at > 0) go(order(at - 1), c, extend) else if (at == 0 && !extend) go(-1, c) else None
+    def pageDown(extend: Boolean): Option[() => Unit] =
+      if (at < count - 1) go(order(math.min(count - 1, math.max(0, at) + DataTable.pageKeys)), c, extend) else None
+    def pageUp(extend: Boolean): Option[() => Unit] =
+      if (at > 0) go(order(math.max(0, at - DataTable.pageKeys)), c, extend) else None
+    id match {
+      // F2 edits the cell the keys are on, where it can be
+      case "table.edit" => if (row >= 0 && edits(row, c)) Some(() => edit(row, c)) else None
+      // the menu key or Shift+F10 opens the row's menu on the cell the keys are on, where it has one
+      case "table.menu" =>
+        if (menus && row >= 0 && menuFor(rowRef(row, Some(c))).nonEmpty) Some(() => openMenu(row, Some(c))) else None
+      case "table.copy" =>
+        // words selected with the pointer are the browser's to copy
+        if (!copies || (Platform.selectsText() && Platform.selectedText().nonEmpty)) None
+        else if (chosen.nonEmpty) Some(() => copySelection())
+        else if (row >= 0) Some(() => {
+          Clipboard.copy(rowTexts(row).lift(c).getOrElse(""))
+          Toast.show(TableWords.copiedCell, seconds = 2.0)
+        })
+        else None
+      case "table.selectAll" => Some(() => selection @= (if (source.nonEmpty) loaded else shown()).toSet)
+      case "table.top" => if (count > 0) go(order(0), c) else None
+      case "table.bottom" => if (count > 0) go(order(count - 1), c) else None
+      // Alt with the arrow along makes the column the keys are in wider or narrower, as its handle's drag does
+      case "table.widerRight" => wider(along(right = true))
+      case "table.widerLeft" => wider(along(right = false))
+      case "table.down" => down(extend = false)
+      case "table.extendDown" => down(extend = true)
+      case "table.up" => up(extend = false)
+      case "table.extendUp" => up(extend = true)
+      case "table.right" => sideways(along(right = true))
+      case "table.left" => sideways(along(right = false))
+      case "table.pageDown" => pageDown(extend = false)
+      case "table.extendPageDown" => pageDown(extend = true)
+      case "table.pageUp" => pageUp(extend = false)
+      case "table.extendPageUp" => pageUp(extend = true)
+      case "table.rowStart" => if (c > 0) go(row, 0) else None
+      case "table.rowEnd" => if (c < columnCount() - 1) go(row, columnCount() - 1) else None
+      case "table.sort" => if (row < 0) Some(() => sortBy(c)) else None
+      case "table.open" => if (at >= 0 && opening()) Some(() => {
+        anchor = Some(row)
+        open(row)
+      }) else None
+      case "table.choose" => if (at >= 0) Some(() => {
+        selection @= (if (selection().contains(row)) selection() - row else selection() + row)
+        anchor = Some(row)
+      }) else None
+      case "table.clear" => if (selection().nonEmpty) Some(() => selection @= Set.empty) else None
+      case _ => None
     }
-    else if (primary && !k.alt && letter == "a") Some(() => selection @= (if (source.nonEmpty) loaded else shown()).toSet)
-    else if (k.ctrl && !k.alt && !k.meta && (letter == "home" || letter == "end") && count > 0)
-      go(if (letter == "home") order(0) else order(count - 1), c)
-    // Alt with the arrow along makes the column the keys are in wider or narrower, as its handle's drag does
-    else if (k.alt && !k.ctrl && !k.meta && !k.shift && (k.key == forward || k.key == back))
-      Some(() => resize(c, columnWidth(c) + (if (k.key == forward) TableHeader.step else -TableHeader.step)))
-    else if (k.ctrl || k.meta || k.alt) None
-    else if (k.key == Key.ArrowDown && at < count - 1) go(order(at + 1), c, k.shift)
-    else if (k.key == Key.ArrowUp && at > 0) go(order(at - 1), c, k.shift)
-    else if (k.key == Key.ArrowUp && at == 0 && !k.shift) go(-1, c)
-    else if (k.key == forward && c < columnCount() - 1) go(row, c + 1)
-    else if (k.key == back && c > 0) go(row, c - 1)
-    else if (k.key == Key.PageDown && at < count - 1)
-      go(order(math.min(count - 1, math.max(0, at) + DataTable.pageKeys)), c, k.shift)
-    else if (k.key == Key.PageUp && at > 0) go(order(math.max(0, at - DataTable.pageKeys)), c, k.shift)
-    else if (letter == "home" && c > 0) go(row, 0)
-    else if (letter == "end" && c < columnCount() - 1) go(row, columnCount() - 1)
-    else if ((k.key == Key.Enter || k.key == Key.Space) && row < 0) Some(() => sortBy(c))
-    else if (k.key == Key.Enter && at >= 0 && opening()) Some(() => {
-      anchor = Some(row)
-      open(row)
-    })
-    else if ((k.key == Key.Enter || k.key == Key.Space) && at >= 0) Some(() => {
-      selection @= (if (selection().contains(row)) selection() - row else selection() + row)
-      anchor = Some(row)
-    })
-    else if (k.key == Key.Escape && selection().nonEmpty) Some(() => selection @= Set.empty)
-    else None
   }
 
   // ---- edits pending, and a row's menu ----
@@ -1584,6 +1603,47 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
 }
 
 object DataTable {
+  /** What a table's key commands act on: the table, and the press. */
+  final class KeyCtx(val table: DataTable, val event: KeyEvent)
+
+  private def command(id: String, word: String, chords: String*): KeyCommand[KeyCtx] =
+    new KeyCommand[KeyCtx](id, () => Words(word), chords.toList.map(Chord.parse), c => c.table.keyed(id, c.event))
+
+  /** Every table's keys (`everyui.seam.Keys`): F2 edits the cell the keys are on ("table.edit"), the menu key or
+    * Shift+F10 opens its row's menu ("table.menu"), the primary modifier with C copies ("table.copy") and with A
+    * chooses every row ("table.selectAll"), Ctrl with Home or End goes to the first or the last row ("table.top",
+    * "table.bottom"), Alt with Right or Left widens or narrows the column ("table.widerRight", "table.widerLeft": the
+    * arrow along the columns as the table's words run), the arrows move between the cells ("table.down", "table.up",
+    * "table.right", "table.left"; Shift with Up or Down choosing as it goes, "table.extendDown"), as do the page keys
+    * ("table.pageDown", "table.extendPageDown") and Home and End along the row ("table.rowStart", "table.rowEnd"),
+    * Enter or Space sorts by the column on the header ("table.sort"), opens a row where the table opens rows
+    * ("table.open") or chooses it ("table.choose"), and Escape lets the choice go ("table.clear"). */
+  val keys: Keys[KeyCtx] = Keys[KeyCtx](
+    command("table.edit", "keys.edit", "F2", "Shift+F2"),
+    command("table.menu", "keys.menu", "ContextMenu", "Shift+ContextMenu", "Shift+F10"),
+    command("table.copy", "keys.copy", "Primary+C", "Primary+Shift+C"),
+    command("table.selectAll", "selectAll", "Primary+A", "Primary+Shift+A"),
+    command("table.top", "keys.first", "Ctrl+Home", "Ctrl+Shift+Home"),
+    command("table.bottom", "keys.last", "Ctrl+End", "Ctrl+Shift+End"),
+    command("table.widerRight", "keys.widerRight", "Alt+ArrowRight"),
+    command("table.widerLeft", "keys.widerLeft", "Alt+ArrowLeft"),
+    command("table.down", "keys.down", "ArrowDown"),
+    command("table.extendDown", "keys.extendDown", "Shift+ArrowDown"),
+    command("table.up", "keys.up", "ArrowUp"),
+    command("table.extendUp", "keys.extendUp", "Shift+ArrowUp"),
+    command("table.right", "keys.right", "ArrowRight", "Shift+ArrowRight"),
+    command("table.left", "keys.left", "ArrowLeft", "Shift+ArrowLeft"),
+    command("table.pageDown", "keys.pageDown", "PageDown"),
+    command("table.extendPageDown", "keys.extendPageDown", "Shift+PageDown"),
+    command("table.pageUp", "keys.pageUp", "PageUp"),
+    command("table.extendPageUp", "keys.extendPageUp", "Shift+PageUp"),
+    command("table.rowStart", "keys.rowStart", "Home", "Shift+Home"),
+    command("table.rowEnd", "keys.rowEnd", "End", "Shift+End"),
+    command("table.sort", "keys.sort", "Enter", "Space", "Shift+Enter", "Shift+Space"),
+    command("table.open", "keys.activate", "Enter", "Shift+Enter"),
+    command("table.choose", "keys.toggle", "Enter", "Space", "Shift+Enter", "Shift+Space"),
+    command("table.clear", "keys.clearChoice", "Escape", "Shift+Escape"))
+
   /** How many rows a table makes, and measures, at once: a longer one makes its first `lead` and the rows of the cells
     * it measures (the widest of each column, `sample`) at once, and the rest a `page` a turn after them. */
   val eager: Int = 60

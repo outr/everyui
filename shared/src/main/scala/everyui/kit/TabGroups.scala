@@ -781,7 +781,7 @@ class TabGroups[K](val label: K => String, val content: K => Component, val id: 
   }
 
   // Escape lets a drag go without moving anything
-  private val escape = Focus.onKey(k => if ((k == Key.Escape || k == Key.Back) && pressed.nonEmpty) {
+  private val escape = Focus.onKeyEvent(k => if ((k.key == Key.Escape || k.key == Key.Back) && pressed.nonEmpty) {
     window.root.children -= catcher
     cancelDrag()
     true

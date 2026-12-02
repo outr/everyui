@@ -77,6 +77,9 @@ class WebRichEditor(val outer: html.Element) {
   WebFeatures.resized(content, List("input"))(() => heightHeard(content.offsetHeight.toDouble))
 
   def hear(f: RichInput => Unit): Unit = hearing = f
+  // the editor's keys as commands (`RichTextEditor.keys`): whether one took a press
+  private var keying: everyui.event.KeyEvent => Boolean = _ => false
+  def keyed(f: everyui.event.KeyEvent => Boolean): Unit = keying = f
   def heights(f: Double => Unit): Unit = {
     heightHeard = f
     f(content.offsetHeight.toDouble)
@@ -493,25 +496,15 @@ class WebRichEditor(val outer: html.Element) {
     }
   }
 
-  // the editor's own keys: the marks', undo's and redo's, and Tab, which the editor answers or hands back
+  // the editor's own keys (`RichTextEditor.keys`: the marks', undo's and redo's, and Tab, which the editor answers or
+  // hands back), and Escape putting a suggestion away, and nothing else: the dialog the editor is in stays open
   private def keys(e: dom.KeyboardEvent): Unit = {
-    val primary = if (Platform.commandKey()) e.metaKey else e.ctrlKey
-    val key = e.key.toLowerCase
-    val command =
-      if (primary && !e.altKey && key == "b") Some("bold")
-      else if (primary && !e.altKey && key == "i") Some("italic")
-      else if (primary && !e.altKey && key == "u") Some("underline")
-      else if (primary && !e.altKey && key == "k") Some("link")
-      else if (primary && !e.shiftKey && key == "z") Some("undo")
-      else if (primary && ((e.shiftKey && key == "z") || key == "y")) Some("redo")
-      else if (e.key == "Tab" && !primary && !e.altKey) Some(if (e.shiftKey) "outdent" else "indent")
-      // a suggestion put away, and nothing else: the dialog the editor is in stays open
-      else if (e.key == "Escape" && ghost.nonEmpty) Some("dismiss")
-      else None
-    command.foreach { c =>
+    val press = everyui.event.KeyEvent(everyui.event.Keys.of(e.key), e.key, e.ctrlKey, e.metaKey, e.altKey, e.shiftKey)
+    val dismissed = e.key == "Escape" && ghost.nonEmpty
+    if (dismissed || keying(press)) {
       e.preventDefault()
       e.stopPropagation()
-      hearing(RichInput.Command(c))
+      if (dismissed) hearing(RichInput.Command("dismiss"))
     }
   }
 }

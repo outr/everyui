@@ -19,8 +19,18 @@ trait UIScreen extends Screen with PathActivation {
     * another screen blends one treatment into the next (`ScreenManager.washes`). */
   val treatment: Var[everyui.component.Treatment] = Var(everyui.component.Treatment.none)
 
+  /** This screen's keys (`everyui.seam.Keys`): every screen's (`UIScreen.keys`) unless rebound, unbound or added to
+    * here. Heard while the focus is on the screen and nothing it is on takes the key, after the focused component's own
+    * and those of what it is in: a player screen's Play, a home screen's Back stepping out of a rail. No test of whether
+    * it is the screen showing is needed, nor a hook taken off as it goes: a dialog over it has the focus, and another
+    * screen is another container. The screen's `keymap`, by contrast, comes before the focused component. */
+  lazy val keys: everyui.seam.Keys[UIScreen] = UIScreen.keys.derive()
+
   protected lazy val container: Container = {
-    val c = new Container
+    val c = new Container {
+      override def keysFor(e: everyui.event.KeyEvent): Option[() => Unit] = keys.find(e, UIScreen.this)
+      override def keysListed: List[everyui.keymap.Command] = keys.listed(UIScreen.this)
+    }
     c.position.`type` @= PositionType.Relative
     c
   }
@@ -123,4 +133,10 @@ trait UIScreen extends Screen with PathActivation {
   def startsFocused: Boolean = false
 
   def createUI(): Task[Unit]
+}
+
+object UIScreen {
+  /** Every screen's keys (`everyui.seam.Keys`), none to begin with: an app's keys for all its screens, each screen's
+    * (`UIScreen.keys` on the screen) following them. */
+  val keys: everyui.seam.Keys[UIScreen] = everyui.seam.Keys[UIScreen]()
 }

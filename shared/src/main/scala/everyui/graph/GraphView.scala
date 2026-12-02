@@ -579,7 +579,10 @@ class GraphView[N, E](val nodes: Var[Vector[N]], val edges: Var[Vector[E]], val 
 
   override protected def arrowsPan: Boolean = present.isEmpty
 
-  keys = e => laid.flatMap(p => move(p, e))
+  // the graph's keys (`GraphView.keys`), over a canvas's
+  override protected def kindKeys: everyui.seam.Keys[ZoomCanvas.KeyCtx] = GraphView.keys
+  // what the graph's own key `key` does (as it is pressed with no modifier), laid out
+  private[graph] def keyMove(key: Key): Option[() => Unit] = laid.flatMap(p => move(p, KeyEvent(key, key.toString)))
 
   // the graph's own keys: the arrows among the nodes, Enter and Escape
   private def move(p: GraphPlan, e: KeyEvent): Option[() => Unit] = {
@@ -731,6 +734,30 @@ class GraphView[N, E](val nodes: Var[Vector[N]], val edges: Var[Vector[E]], val 
 }
 
 object GraphView {
+  // the graph a canvas's command acts on
+  private def graph(c: ZoomCanvas.KeyCtx): Option[GraphView[?, ?]] = c.canvas match {
+    case g: GraphView[?, ?] => Some(g)
+    case _ => None
+  }
+  private def command(id: String, word: String, key: Key, chords: String*) =
+    ZoomCanvas.command(id, word, chords*)(c => graph(c).flatMap(_.keyMove(key)))
+
+  /** Every graph's keys (`everyui.seam.Keys`), over a canvas's (`ZoomCanvas.keys`): the arrows go among the nodes
+    * ("graph.right", "graph.left", "graph.up", "graph.down": along the flow to the next or the one before, across it to
+    * the one beside, from the one nearest the middle where none is chosen), Enter activates the chosen node
+    * ("graph.activate") and Escape lets the choice go ("graph.clear"). */
+  val keys: everyui.seam.Keys[ZoomCanvas.KeyCtx] = {
+    val k = ZoomCanvas.keys.derive()
+    k.commands @= List(
+      command("graph.activate", "keys.activate", Key.Enter, "Enter", "Shift+Enter", "Primary+Enter", "Alt+Enter"),
+      command("graph.clear", "keys.clearChoice", Key.Escape, "Escape", "Shift+Escape"),
+      command("graph.right", "keys.right", Key.ArrowRight, "ArrowRight", "Shift+ArrowRight"),
+      command("graph.left", "keys.left", Key.ArrowLeft, "ArrowLeft", "Shift+ArrowLeft"),
+      command("graph.up", "keys.up", Key.ArrowUp, "ArrowUp", "Shift+ArrowUp"),
+      command("graph.down", "keys.down", Key.ArrowDown, "ArrowDown", "Shift+ArrowDown"))
+    k
+  }
+
   /** Whether edges are drawn as curves here: everywhere but a Roku and an Apple TV, which draw only rectangles. */
   def curves: Boolean =
     Platform.kind != PlatformKind.Roku && Platform.kind != PlatformKind.TvOS && Platform.kind != PlatformKind.IOS

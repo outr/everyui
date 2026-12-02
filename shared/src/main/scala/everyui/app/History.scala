@@ -13,9 +13,10 @@ import everyui.seam.{KeyCommand, Keys, Policy}
   * own buttons, which `Platform.canGoBack` and `canGoForward` light.
   *
   * The chords are a seam, `keys`, which an app rebinds or unbinds as any kind's keys; the keys made for it are always
-  * these. `steps` turns every step by a key off. While something that takes typing has the focus (a field, a TextArea,
-  * a Monaco editor, a terminal), its chords are its own (Alt+Left moves a word on a Mac, and a terminal's shell reads
-  * it): only the keys made for it step there.
+  * these. The keys of what has the focus (a kind's, `everyui.seam.Keys`) come before them, as an app's keymap does: a
+  * table's Alt+Left narrows its column. `steps` turns every step by a key off. While something that takes typing has
+  * the focus (a field, a TextArea, a Monaco editor, a terminal), its chords are its own (Alt+Left moves a word on a
+  * Mac, and a terminal's shell reads it): only the keys made for it step there.
   *
   * {{{
   *   History.keys.rebind("history.back", Chord("ArrowLeft", ctrl = true, alt = true))
@@ -61,8 +62,9 @@ object History {
       if (!held.ctrl && !held.meta && !held.alt && keys.bound().isEmpty) name
       else {
         val e = KeyEvent(everyui.event.Keys.of(name), name, held.ctrl, held.meta, held.alt, held.shift)
-        // an app's own shortcut on the chord (a keymap's) comes first, as it does before any key of a kind's
-        if (everyui.keymap.Keymap.find(e).nonEmpty) name
+        // an app's own shortcut on the chord (a keymap's) comes first, and then the keys of what has the focus and of
+        // what it is in (a table's Alt+Left narrowing its column, `everyui.seam.Keys`), as they come before any step
+        if (everyui.keymap.Keymap.find(e).nonEmpty || focusedKeys(e)) name
         else if (Keys.any(keys.chords("history.back"), e)) BackKey
         else if (Keys.any(keys.chords("history.forward"), e)) ForwardKey
         else name
@@ -75,6 +77,17 @@ object History {
     if (key == BackKey) steps() && paths.takesBack && Platform.back()
     else if (key == ForwardKey) steps() && paths.takesForward && Platform.forward()
     else false
+
+  // whether the keys of what has the focus, or of what it is in, take `e`
+  private def focusedKeys(e: KeyEvent): Boolean = everyui.focus.Focus.focused().exists { c =>
+    var taken = c.keysFor(e).nonEmpty
+    var at = c.parent()
+    while (!taken && at.nonEmpty) {
+      taken = at.get.keysWithin(e).nonEmpty
+      at = at.get.parent()
+    }
+    taken
+  }
 
   // whether what has the key takes typing, and keeps its chords: a field, a box of lines, an embed (Monaco, a terminal)
   private def typing: Boolean =

@@ -3,7 +3,10 @@ package everyui.kit
 import everyui.Color
 import everyui.component.*
 import everyui.component.types.Semantics
-import everyui.event.Key
+import everyui.event.{Key, KeyEvent}
+import everyui.i18n.Words
+import everyui.keymap.Chord
+import everyui.seam.{KeyCommand, Keys}
 import everyui.font.MaterialIcon
 import everyui.menu.{Menu, MenuItem}
 import everyui.render.Platform
@@ -45,10 +48,12 @@ class TabAdd(words: Var[String], items: () => List[MenuItem]) extends Container 
     e.consume()
     open()
   }
-  event.key.down.attach(k => if (keepsKey(k.key) && !Platform.keyRepeat()) open())
-
-  override def keepsKey(key: Key): Boolean =
-    key == Key.Space || (key == Key.ArrowDown && !Platform.remoteNavigation())
+  /** Its keys (`TabAdd.keys`), to rebind, unbind or add to here alone. */
+  val keys: Keys[TabAdd] = TabAdd.keys.derive()
+  override def keysFor(e: KeyEvent): Option[() => Unit] = keys.find(e, this)
+  override def keysListed: List[everyui.keymap.Command] = keys.listed(this)
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  event.key.down.attach(k => keysFor(k).foreach(f => f()))
 
   /** Its menu, dropped from it (a panel in the middle of the screen on a television), where it has entries. */
   def open(): Unit = {
@@ -62,6 +67,16 @@ class TabAdd(words: Var[String], items: () => List[MenuItem]) extends Container 
 }
 
 object TabAdd {
+  // its menu dropped, once for a key held down
+  private def opening(t: TabAdd): Option[() => Unit] = Some(() => if (!Platform.keyRepeat()) t.open())
+
+  /** Every "+"'s keys (`everyui.seam.Keys`): Space drops its menu ("tabs.add"), and so does Down where the keys are a
+    * keyboard's ("tabs.addDown"; with a remote Down moves on as ever). */
+  val keys: Keys[TabAdd] = Keys[TabAdd](
+    new KeyCommand[TabAdd]("tabs.add", () => Words("keys.menu"), List(Chord("Space")), opening),
+    new KeyCommand[TabAdd]("tabs.addDown", () => Words("keys.menu"), List(Chord("ArrowDown")), opening,
+      () => !Platform.remoteNavigation()))
+
   /** How wide it is, beside the tabs, which are as tall as it. */
   val width: Double = 36.0
   /** The plate the pointer lights under the glyph, and the glyph. */

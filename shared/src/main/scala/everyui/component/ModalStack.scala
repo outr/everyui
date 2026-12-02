@@ -40,6 +40,7 @@ final class ModalStack private[everyui] (owner: Window) {
   covered.attach(now => if (layers.nonEmpty) {
     layers.foreach(_.sheet.visible @= !now)
     unheard()
+    layered()
     edged()
     if (now) {
       held.scope @= None
@@ -78,6 +79,7 @@ final class ModalStack private[everyui] (owner: Window) {
   private def forget(): Unit = layers.filterNot(layer => Focus.showing(layer.sheet)).foreach { layer =>
     layers = layers.filterNot(_ eq layer)
     layer.release()
+    layered()
     unheard()
     edged()
     if (held.scope().exists(_ eq layer.sheet)) held.scope @= (if (covered()) None else ruling())
@@ -120,7 +122,7 @@ final class ModalStack private[everyui] (owner: Window) {
     panel.event.click.attach(_.consume())
     // Back is this dialog's while it is on top and in view: it closes it, or — where it cannot be dismissed — does
     // nothing at all, rather than reaching whatever is under it
-    layer.release = held.onBack(_ =>
+    layer.release = held.onBackEvent(_ =>
       if (!Focus.showing(sheet)) {
         forget()
         false
@@ -134,6 +136,7 @@ final class ModalStack private[everyui] (owner: Window) {
     screenRoot.children += sheet
     layers = layer :: layers
     unheard()
+    layered()
     // the window's edges outside the app's screen (a phone's bars) covered as it is, its colour followed
     sheet.backgroundColor.attach(_ => edged())
     edged()
@@ -157,6 +160,26 @@ final class ModalStack private[everyui] (owner: Window) {
   /** Where the focus goes back to when the dialog that is `panel` closes, in place of what had it as it was put up. */
   def returnTo(panel: Container, to: Option[Component]): Unit = layers.find(_.panel eq panel).foreach(_.before = to)
 
+  /** The shortcuts of the dialog that is `panel`, while it is up (`Modal.keymap`): over the window's screen's and the
+    * global ones while it is the dialog on top and not covered, made the first time they are asked for. */
+  def keymap(panel: Container): Option[everyui.keymap.Keymap] = layers.find(_.panel eq panel).map { layer =>
+    val made = layer.keymap
+    layered()
+    made
+  }
+
+  // the keymap of the dialog on top in force in this window (`Keymap.layers`), and no other dialog's
+  private var unlayer: () => Unit = () => ()
+  private def layered(): Unit = {
+    unlayer()
+    unlayer = () => ()
+    if (!covered()) layers.headOption.flatMap(_.keymapMade).foreach { k =>
+      val in = owner.keymapLayers
+      in @= k :: in().filterNot(_ eq k)
+      unlayer = () => in @= in().filterNot(_ eq k)
+    }
+  }
+
   /** Whether the dialog that is `panel` is up here, anywhere in the stack. */
   private[everyui] def holds(panel: Container): Boolean = layers.exists(_.panel eq panel)
 
@@ -174,6 +197,7 @@ final class ModalStack private[everyui] (owner: Window) {
     above.foreach(_.before = layer.before)
     layers = layers.filterNot(_ eq layer)
     layer.release()
+    layered()
     // taken apart a turn from now (`let`), not left: no undisposed warning (Component.warnUndisposed)
     screenRoot.children -= Component.heldAside(layer.sheet)
     unheard()

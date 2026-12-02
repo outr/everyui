@@ -200,6 +200,70 @@ object SeamDemo {
     everyui.focus.Focus.settled.emit(save)(_ => ())
     everyui.focus.Focus.settled.reactions -= resting
     check("settled", rested == 1)
+    // the kinds' keys, as an app rebinds, unbinds and adds to them
+    def press(name: String): Unit = {
+      everyui.focus.Focus.key(name, true)
+      everyui.focus.Focus.key(name, false)
+    }
+    // a keymap's command runs once a press, not on its release nor for a double-tap of nothing (the Roku ran every
+    // command on every key while `&&` read its right side first)
+    var globals = 0
+    Keymap.global.add(new everyui.keymap.Command("probe.count", "Count", List(Chord("Y")), () => globals += 1))
+    press("y")
+    Keymap.global.remove("probe.count")
+    check("keymap once a press", globals == 1)
+    list.size.width @= 200.0
+    list.size.height @= 100.0
+    list.focus()
+    press("ArrowDown")
+    val moved = list.current().contains("b")
+    VirtualList.keys.rebind("list.up", Chord("K"))
+    press("ArrowUp")
+    val passed = list.current().contains("b")
+    list.focus()
+    press("k")
+    val rebound = list.current().contains("a")
+    VirtualList.keys.reset("list.up")
+    check("kind keys", moved && passed && rebound)
+    list.keys.unbind("list.down")
+    val unbound = list.keysFor(KeyEvent(Key.ArrowDown, "ArrowDown")).isEmpty
+    list.keys.reset("list.down")
+    var legacy = ""
+    list.keys = (e: KeyEvent) => if (e.name == "q") Some(() => legacy = "q") else None
+    press("q")
+    check("kind keys unbound and legacy", unbound && legacy == "q" &&
+      Keymap.listed.exists(_.id == "list.down") && !Keymap.listed.exists(_.id == "legacy"))
+    val tabs = new everyui.kit.TabBar(Var("a"), 300.0, showOnFocus = false)
+    List("a", "b", "c").foreach(k => tabs.add(k, k))
+    owner.children += tabs
+    tabs("a").foreach(_.focus())
+    press("End")
+    val ended = tabs("c").exists(_.focused())
+    tabs.keys.unbind("tabs.first")
+    press("Home")
+    check("tab keys", ended && tabs("c").exists(_.focused()) && Keys.any(List(Chord.any), KeyEvent(Key.Home, "Home")) &&
+      everyui.event.Keys.of("Home") == Key.Home && everyui.event.Keys.of("F2") == Key.F2 &&
+      everyui.event.Keys.of("F13") == Key.Other)
+    var hooked = ""
+    val unhook = everyui.focus.Focus.onKeyEvent(e => {
+      hooked = e.name + (if (e.shift) "+" else "")
+      e.name == "F7"
+    })
+    press("F7")
+    unhook()
+    val dialog = new Container
+    dialog.focusable @= true
+    dialog.size.width @= 20.0
+    dialog.size.height @= 20.0
+    everyui.component.Modal.over(dialog, dialog)
+    var dialogs = 0
+    everyui.component.Modal.keymap(dialog).foreach(_.add(new everyui.keymap.Command("probe.dialog", "Dialog",
+      List(Chord("G")), () => dialogs += 1)))
+    val dialogLayer = Keymap.layers().size == 1
+    press("g")
+    everyui.component.Modal.remove(dialog)
+    check("hooks", hooked == "F7")
+    check("dialog keymap", dialogLayer && dialogs == 1 && Keymap.layers().isEmpty)
 
     ui.children -= owner
     owner.dispose()

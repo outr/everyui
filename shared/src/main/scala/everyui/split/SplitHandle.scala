@@ -5,7 +5,9 @@ import everyui.component.Container
 import everyui.component.types.{SemanticRange, Semantics}
 import everyui.event.{Key, PointerEvent}
 import everyui.i18n.{Direction, Words}
+import everyui.keymap.Chord
 import everyui.render.Platform
+import everyui.seam.{KeyCommand, Keys}
 import everyui.theme.Theme
 import everyui.ui
 import reactify.*
@@ -74,9 +76,12 @@ class SplitHandle(val vertical: Boolean) extends Container {
     cursor @= (if (vertical) "row-resize" else "col-resize")
   }
 
-  // the arrows along it, and Enter, are its own where it takes the focus
-  override def keepsKey(key: Key): Boolean = key == Key.Enter || key == Key.PageUp || key == Key.PageDown ||
-    (if (vertical) key == Key.ArrowUp || key == Key.ArrowDown else key == Key.ArrowLeft || key == Key.ArrowRight)
+  /** Its keys (`SplitHandle.keys`): the arrows along it, the page keys, Home, End and Enter, where it takes the focus.
+    * To rebind, unbind or add to here alone. */
+  val keys: Keys[SplitHandle.KeyCtx] = SplitHandle.keys.derive()
+  override def keysFor(e: everyui.event.KeyEvent): Option[() => Unit] = keys.find(e, new SplitHandle.KeyCtx(this, e))
+  override def keysListed: List[everyui.keymap.Command] =
+    keys.listed(new SplitHandle.KeyCtx(this, everyui.event.KeyEvent(Key.Other, "")))
 
   /** Whether the press before the last click dragged it. */
   def moved: Boolean = dragging
@@ -100,18 +105,8 @@ class SplitHandle(val vertical: Boolean) extends Container {
     e.consume()
     if (Platform.ticks() - tappedAt > SplitHandle.sameClick) tap(e)
   }
-  event.key.down.attach { k =>
-    // (across, in a right-to-left language, on is to the left)
-    val mirrored = !vertical && Direction.rtl()
-    val far = if (k.shift) 4.0 else 1.0
-    if (k.key == Key.Enter) entered @= (())
-    else if (k.name == "Home") ended @= -1.0
-    else if (k.name == "End") ended @= 1.0
-    else if (k.key == Key.PageUp) nudged @= -4.0
-    else if (k.key == Key.PageDown) nudged @= 4.0
-    else if (k.key == Key.ArrowUp || k.key == (if (mirrored) Key.ArrowRight else Key.ArrowLeft)) nudged @= -far
-    else if (k.key == Key.ArrowDown || k.key == (if (mirrored) Key.ArrowLeft else Key.ArrowRight)) nudged @= far
-  }
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  event.key.down.attach(k => keysFor(k).foreach(f => f()))
   // let go of, should it be taken apart while it is held
   onDispose(() => {
     release(None)
@@ -150,6 +145,30 @@ class SplitHandle(val vertical: Boolean) extends Container {
 }
 
 object SplitHandle {
+  /** What a handle's key commands act on: the handle, and the press (Shift moving it four times as far). */
+  final class KeyCtx(val handle: SplitHandle, val event: everyui.event.KeyEvent)
+
+  private def command(id: String, word: String, chords: String*)(run: KeyCtx => Option[() => Unit]): KeyCommand[KeyCtx] =
+    new KeyCommand[KeyCtx](id, () => Words(word), chords.toList.map(Chord.parse), run)
+  // a step along it, four with Shift, where it lies `vertical` (Up and Down along it) or not (across)
+  private def nudge(c: KeyCtx, vertical: Boolean, by: Double): Option[() => Unit] =
+    if (c.handle.vertical != vertical) None else Some(() => c.handle.nudged @= by * (if (c.event.shift) 4.0 else 1.0))
+
+  /** Every handle's keys (`everyui.seam.Keys`): Enter folds the side it gives ("split.fold"), Home and End move it to
+    * its ends ("split.start", "split.end"), Page Up and Down four steps ("split.pageBack", "split.pageOn"), and the
+    * arrows along it a step, four with Shift: Up and Down for one between a top and a bottom ("split.up",
+    * "split.down"), the arrow the words run towards and the other for one between sides ("split.on", "split.back"). */
+  val keys: Keys[KeyCtx] = Keys[KeyCtx](
+    command("split.fold", "keys.fold", "Enter")(c => Some(() => c.handle.entered @= (()))),
+    command("split.start", "keys.first", "Home")(c => Some(() => c.handle.ended @= -1.0)),
+    command("split.end", "keys.last", "End")(c => Some(() => c.handle.ended @= 1.0)),
+    command("split.pageBack", "keys.pageUp", "PageUp")(c => Some(() => c.handle.nudged @= -4.0)),
+    command("split.pageOn", "keys.pageDown", "PageDown")(c => Some(() => c.handle.nudged @= 4.0)),
+    command("split.up", "keys.up", "ArrowUp", "Shift+ArrowUp")(c => nudge(c, vertical = true, -1.0)),
+    command("split.down", "keys.down", "ArrowDown", "Shift+ArrowDown")(c => nudge(c, vertical = true, 1.0)),
+    command("split.back", "keys.previous", "Backward", "Shift+Backward")(c => nudge(c, vertical = false, -1.0)),
+    command("split.on", "keys.next", "Onward", "Shift+Onward")(c => nudge(c, vertical = false, 1.0)))
+
   /** How soon after a press let go the platform's own click for it comes, in milliseconds: one sooner is the same. */
   val sameClick: Double = 250.0
 }

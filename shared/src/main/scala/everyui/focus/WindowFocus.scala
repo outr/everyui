@@ -539,30 +539,38 @@ final class WindowFocus private[everyui] (val window: Window) {
     c.event.hold @= (())
   }
 
-  private var backs: List[Key => Boolean] = Nil
+  private var backs: List[KeyEvent => Boolean] = Nil
 
   /** Handle Back (or Escape) before anything registered earlier: the newest handler that takes it wins. A dialog
-    * registers while it is open, the screen manager for as long as it runs. The returned function unregisters it. */
-  def onBack(handler: Key => Boolean): () => Unit = {
+    * registers while it is open, the screen manager for as long as it runs. The returned function unregisters it.
+    * `onBackEvent` hears the whole press. Keys only while one part of the screen is up are better as that part's keys
+    * (`everyui.seam.Keys`, a screen's `UIScreen.keys`), which need no test of whether it is the one showing. */
+  def onBack(handler: Key => Boolean): () => Unit = onBackEvent(e => handler(e.key))
+
+  /** `onBack` with the whole press: the platform's name for the key and the modifiers held with it. */
+  def onBackEvent(handler: KeyEvent => Boolean): () => Unit = {
     backs = handler :: backs
     () => backs = backs.filterNot(_ eq handler)
   }
 
-  private var hooks: List[Key => Boolean] = Nil
+  private var hooks: List[KeyEvent => Boolean] = Nil
 
   /** Handle a key the focused component did not take, before the focus layer makes its own use of it: a player's
     * transport keys, which mean what they say wherever the focus happens to be. The newest handler wins, and the
     * returned function unregisters it. Arrows and Enter reach a hook only where nothing focused wanted them. */
-  def onKey(handler: Key => Boolean): () => Unit = {
+  def onKey(handler: Key => Boolean): () => Unit = onKeyEvent(e => handler(e.key))
+
+  /** `onKey` with the whole press: the platform's name for the key ("F5", "Home") and the modifiers held with it. */
+  def onKeyEvent(handler: KeyEvent => Boolean): () => Unit = {
     hooks = handler :: hooks
     () => hooks = hooks.filterNot(_ eq handler)
   }
 
-  private def hooked(key: Key): Boolean = {
+  private def hooked(e: KeyEvent): Boolean = {
     var taken = false
     var left = hooks
     while (!taken && left.nonEmpty) {
-      taken = left.head(key)
+      taken = left.head(e)
       left = left.tail
     }
     taken
@@ -587,11 +595,12 @@ final class WindowFocus private[everyui] (val window: Window) {
       found
     }
 
-  private def goBack(key: Key): Boolean = {
+  private def goBack(e: KeyEvent): Boolean = {
+    val key = e.key
     var taken = false
     var left = backs
     while (!taken && left.nonEmpty) {
-      taken = left.head(key)
+      taken = left.head(e)
       left = left.tail
     }
     // said, since a Back nothing on the screen answered is otherwise indistinguishable from a remote that did nothing
@@ -677,7 +686,7 @@ final class WindowFocus private[everyui] (val window: Window) {
   private def focusKey(key: Key, event: KeyEvent, pressed: Boolean): Boolean = {
     val back = key == Key.Back || key == Key.Escape
     if (back && pressed) moveOn(true)
-    if (back && scope().exists(s => !focused().exists(c => within(c, s)))) pressed && goBack(key)
+    if (back && scope().exists(s => !focused().exists(c => within(c, s)))) pressed && goBack(event)
     else focusedKey(key, event, pressed)
   }
 
@@ -741,7 +750,7 @@ final class WindowFocus private[everyui] (val window: Window) {
     }
     // what the screen itself claims, before the focus layer makes its own use of the key: not an arrow with Alt, Ctrl
     // or Meta held, which a hook (hearing the key alone) cannot tell from a plain one
-    else if (fenced.isEmpty && !(Keys.isArrow(key) && modified(event)) && hooked(key)) true
+    else if (fenced.isEmpty && !(Keys.isArrow(key) && modified(event)) && hooked(event)) true
     // one press, one click: a held OK is a single press however long it is held, where the remote's own repeat made
     // it a click every fiftieth of a second — and once the first had opened the next screen, the rest landed on
     // whatever had the focus there, which is usually Play. Held arrows still repeat; that is how a rail is run along.
@@ -774,7 +783,7 @@ final class WindowFocus private[everyui] (val window: Window) {
     else if (Keys.isArrow(key)) !modified(event) && move(key)
     else if (key == Key.Tab && event.shift) previous()
     else if (key == Key.Tab) next()
-    else if (key == Key.Back || key == Key.Escape) goBack(key)
+    else if (key == Key.Back || key == Key.Escape) goBack(event)
     else false
   }
 
@@ -783,7 +792,7 @@ final class WindowFocus private[everyui] (val window: Window) {
     var found: Option[() => Unit] = None
     var at = c.parent()
     while (found.isEmpty && at.nonEmpty) {
-      found = at.get.keysFor(e)
+      found = at.get.keysWithin(e)
       at = at.get.parent()
     }
     found

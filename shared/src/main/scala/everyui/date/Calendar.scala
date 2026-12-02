@@ -5,10 +5,11 @@ import everyui.component.{Button, ButtonStyle, Container, IconButton, TextView}
 import everyui.event.{Key, KeyEvent}
 import everyui.focus.Focus
 import everyui.font.MaterialIcon
-import everyui.i18n.{DateText, Direction, WeekStart}
+import everyui.i18n.{DateText, Direction, WeekStart, Words}
+import everyui.keymap.Chord
 import everyui.layout.{HorizontalLayout, VerticalLayout}
 import everyui.render.Platform
-import everyui.seam.Policy
+import everyui.seam.{KeyCommand, Keys, Policy}
 import everyui.theme.{Lighting, Theme}
 import reactify.*
 
@@ -257,6 +258,18 @@ class Calendar(marks: (CalendarDate, Option[CalendarDate]) => DayMark, choose: C
     }
   }
 
+  /** This calendar's keys (`Calendar.keys`), on its days and its years, to rebind, unbind or add to here alone. */
+  val keys: Keys[Calendar.KeyCtx] = Calendar.keys.derive()
+  // what the keys do with `e` on a day, or on a year
+  private[date] def keysOn(e: KeyEvent, year: Boolean): Option[() => Unit] =
+    keys.find(e, new Calendar.KeyCtx(this, year, e))
+  private[date] def keysListedOn(year: Boolean): List[everyui.keymap.Command] =
+    keys.listed(new Calendar.KeyCtx(this, year, KeyEvent(Key.Other, "")))
+  // the move a key makes (as `CalendarKeys` reads it), on a day or a year, where it is one there
+  private[date] def keyMove(e: KeyEvent, year: Boolean): Option[() => Unit] =
+    if (year) (if (keepsYear(e)) Some(() => yearKey(e)) else None)
+    else if (keepsDay(e)) Some(() => dayKey(e)) else None
+
   private def yearTarget(e: KeyEvent): Option[Int] = {
     val on = if (Direction.rtl()) -1 else 1
     val y = activeYear()
@@ -275,6 +288,37 @@ class Calendar(marks: (CalendarDate, Option[CalendarDate]) => DayMark, choose: C
 }
 
 object Calendar {
+  /** What a calendar's key commands act on: the calendar, whether the keys are on its years (else its days), and the
+    * press. */
+  final class KeyCtx(val calendar: Calendar, val year: Boolean, val event: KeyEvent)
+
+  // a command moving as `chord` does by default (`CalendarKeys`), whatever runs it
+  private def command(id: String, word: String, chord: String): KeyCommand[KeyCtx] = {
+    val c = Chord.parse(chord)
+    new KeyCommand[KeyCtx](id, () => Words(word), List(c), k => {
+      val along = Chord.along(c.key)
+      k.calendar.keyMove(KeyEvent(everyui.event.Keys.of(along), along, shift = c.shift), k.year)
+    })
+  }
+
+  /** Every calendar's keys (`everyui.seam.Keys`), on its days (and its years, by the same steps: a year along, a row,
+    * a page): the arrow the words run towards the next day and the other the day before ("calendar.nextDay",
+    * "calendar.previousDay"), Down and Up a week ("calendar.nextWeek", "calendar.previousWeek"), Page Down and Up a
+    * month ("calendar.nextMonth", "calendar.previousMonth") and with Shift a year ("calendar.nextYear",
+    * "calendar.previousYear"), Home and End the start and the end of the week ("calendar.weekStart",
+    * "calendar.weekEnd"). On a remote, Up and Down out of the month leave the grid. */
+  val keys: Keys[KeyCtx] = Keys[KeyCtx](
+    command("calendar.nextDay", "keys.next", "Onward"),
+    command("calendar.previousDay", "keys.previous", "Backward"),
+    command("calendar.nextWeek", "keys.down", "ArrowDown"),
+    command("calendar.previousWeek", "keys.up", "ArrowUp"),
+    command("calendar.nextMonth", "keys.pageDown", "PageDown"),
+    command("calendar.previousMonth", "keys.pageUp", "PageUp"),
+    command("calendar.nextYear", "keys.nextYear", "Shift+PageDown"),
+    command("calendar.previousYear", "keys.previousYear", "Shift+PageUp"),
+    command("calendar.weekStart", "keys.first", "Home"),
+    command("calendar.weekEnd", "keys.last", "End"))
+
   /** How wide a calendar is unless it says: seven days of 46 pixels. */
   val width: Double = 322.0
   /** How big a calendar's words are: a television's app sets it larger once, before it makes any. */
