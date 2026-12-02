@@ -4778,9 +4778,12 @@ public:
       uint64_t id = idOf(o);
       key = "paint " + (id ? describe(id) : QString(o->metaObject()->className()));
       for (const QRect &r : static_cast<QPaintEvent *>(e)->region()) pixels += double(r.width()) * r.height();
-    } else if (t == QEvent::Timer)
+    } else if (t == QEvent::Timer) {
       key = QString("timer ") + o->metaObject()->className() + (o->objectName().isEmpty() ? QString() : " " + o->objectName());
-    else if (t == QEvent::MetaCall) key = QString("posted ") + o->metaObject()->className();
+      // a plain QObject (a helper Qt or the layer made, its class no name of its own) by what it belongs to
+      if (o->metaObject() == &QObject::staticMetaObject && o->parent())
+        key += QString(" of ") + o->parent()->metaObject()->className();
+    } else if (t == QEvent::MetaCall) key = QString("posted ") + o->metaObject()->className();
     else if (t == QEvent::UpdateRequest) key = QString("update request ") + o->metaObject()->className();
     else return false;
     Seen &s = seen[key];
