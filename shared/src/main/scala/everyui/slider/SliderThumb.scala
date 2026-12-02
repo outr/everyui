@@ -28,6 +28,8 @@ class SliderThumb(fill: => everyui.Color, pressed: => Boolean, lit: => Boolean, 
   backgroundColor := Theme.accent().withAlpha(
     if (!enabled) 0.0 else if (pressed) 0.24 else if (lit || focusShown()) SliderThumb.focusGlow else if (event.pointer.over()) 0.08 else 0.0)
   borderWidth := (if (enabled && (lit || focusShown())) FocusLook.widthOf(2.0) else 0.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => enabled && (lit || focusShown()))
   borderColor := FocusLook.ringOf(Theme.accent())
 
   dot.size.width @= disc

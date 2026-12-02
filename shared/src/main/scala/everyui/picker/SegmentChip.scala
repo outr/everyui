@@ -49,6 +49,8 @@ class SegmentChip(val segment: Segment, chosen: Var[String]) extends Container {
   }
   radius @= chipHeight / 2.0
   borderWidth := (if (focusShown()) FocusLook.widthOf(1.0) else 1.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
   borderColor := (if (lit) Theme.accent() else if (focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.border())
   backgroundColor := (if (lit) (if (focusShown()) Theme.accentLit() else Theme.accent())
     else if (focusShown()) FocusLook.groundOf(Theme.controlLit(), Color.Clear) else Color.Clear)

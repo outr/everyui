@@ -33,6 +33,8 @@ class Choice(label: String, chosen: => Boolean, choose: () => Unit) extends Cont
   }
   // (chosen, its focus is its fill: the look's ring is drawn round it as well only where the look gives one)
   borderWidth := (if (focusShown() && (!chosen || Theme.focusLook().ring.nonEmpty)) FocusLook.widthOf(2.5) else 0.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => focusShown() && (!chosen || Theme.focusLook().ring.nonEmpty))
   borderColor := FocusLook.ringOf(Theme.accent())
   children += text
   tapSlop @= true

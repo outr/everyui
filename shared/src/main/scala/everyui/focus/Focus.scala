@@ -126,22 +126,56 @@ object Focus {
     * its edge in the look's ring (`own`, the accent, where the look gives none, as wide as the look says, else 2.5) and
     * filled in the look's fill where it gives one and `fills`, else left on `ground`. For an app's own component that
     * would otherwise draw its focus by hand: the platform's ring (`ring`) is not drawn round it as well.
+    *
+    * `over` rings it over what it holds rather than on its edge, under a picture that fills it (a layer of its own,
+    * its size and corner, kept the last thing in it, the pointer going through it), the fill still under what it
+    * holds. Where the look gives a `glow`, `c` glows in it while ringed (`glows` false: never, a portrait whose name
+    * lights instead); `rings` false draws the fill alone (a row of a menu), without a ring or a glow. `grow` (else the
+    * look's) draws `c` that much larger while lit, never on a Roku (it resamples what it drew, blurring it). The look's
+    * glow and grow are read as `c` is decorated.
     * {{{
     *   Focus.decorate(card)                                          // the card ringed
     *   Focus.decorate(card, Some(card.poster))                       // its poster ringed
-    *   Focus.decorate(pill, own = () => Theme.text(), ground = () => Theme.accent())   // on the accent, in the words
+    *   Focus.decorate(pill, own = () => Theme.text(), ground = () => Theme.accent())   // on the accent, ringed in words
+    *   Focus.decorate(tile, over = true, grow = Some(1.15))          // ringed over its picture, grown, glowing
     * }}} */
   def decorate[C <: Component](c: C, on: Option[Component] = None, own: () => everyui.Color = () =>
-    everyui.theme.Theme.accent(), ground: () => everyui.Color = () => everyui.Color.Clear): C = {
+    everyui.theme.Theme.accent(), ground: () => everyui.Color = () => everyui.Color.Clear, rings: Boolean = true,
+    glows: Boolean = true, grow: Option[Double] = None, over: Boolean = false): C = {
     c.drawsOwnFocus = true
-    val part = on.getOrElse(c)
-    part.borderColor := everyui.theme.FocusLook.ringOf(own())
-    part.borderWidth := (if (everyui.theme.Theme.lighting().litOn(c)) everyui.theme.FocusLook.widthOf(2.5) else 0.0)
-    part.backgroundColor := {
-      val look = everyui.theme.Theme.focusLook()
-      if (look.fills && look.fill.nonEmpty && everyui.theme.Theme.lighting().litOn(c)) look.fill.get else ground()
+    val lit = () => everyui.theme.Theme.lighting().litOn(c)
+    val part = if (over) c match {
+      case box: Container => edge(box)
+      case _ => on.getOrElse(c)
+    } else on.getOrElse(c)
+    if (rings) {
+      part.borderColor := everyui.theme.FocusLook.ringOf(own())
+      part.borderWidth := (if (lit()) everyui.theme.FocusLook.widthOf(2.5) else 0.0)
+      if (glows && everyui.theme.FocusLook.glowing) everyui.theme.FocusLook.glow(if (over) c else part, lit)
     }
+    // the fill on what is ringed, or, ringed over what it holds, under it
+    val filled = if (over) c else part
+    filled.backgroundColor := {
+      val look = everyui.theme.Theme.focusLook()
+      if (look.fills && look.fill.nonEmpty && lit()) look.fill.get else ground()
+    }
+    val grown = grow.orElse(everyui.theme.Theme.focusLook().grow).getOrElse(1.0)
+    if (grown != 1.0 && Platform.kind != everyui.PlatformKind.Roku) c.scale := (if (lit()) grown else 1.0)
     c
+  }
+
+  // a layer over what `box` holds, its size and corner, the pointer going through it, kept the last thing in it: what
+  // `decorate` rings `over` what it holds
+  private def edge(box: Container): Container = {
+    val layer = new Container
+    layer.size.width := box.size.width()
+    layer.size.height := box.size.height()
+    layer.radius := box.radius()
+    everyui.render.Gestures.passThrough(layer.node)
+    box.children += layer
+    box.children.attach(held => if (held.nonEmpty && !(held.last eq layer) && held.exists(_ eq layer))
+      box.children @= held.filterNot(_ eq layer) :+ layer)
+    layer
   }
 
 

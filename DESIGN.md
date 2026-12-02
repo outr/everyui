@@ -3290,6 +3290,19 @@ television type app-side, the reason it kept about 1,000 lines of copied kit, an
 focus look in depth is `FocusLookSpec`'s); `TokenCostSpec` holds every token, look and `Button.defaults.style`, asked
 with nothing set, to no allocation.
 
+**Phase 2, looks and presentation.** What Phase 1 left of the focus look and the overlays, each with a request-replay
+spec and nothing allocated while unset (`LookCostSpec`):
+
+- **Glow and grow** (`FocusLook.glow`, `grow`). NaboTV drew its one focus look by hand in `Tile` (121 tiles, 15 kinds
+  on it): the navy behind, a cyan ring over what the tile holds, a cyan glow about it, and an avatar grown under the
+  focus. The glow is a `Shadow` every kind that rings its focus casts while its ring shows (over its own shadow, which
+  comes back at rest), and `Focus.decorate` gives an app's component the rest: `over` rings it on a layer of its own
+  over what it holds (kept its last child, the pointer going through it; a ring on its edge lies under a poster that
+  fills it), `rings = false` the fill alone (a menu's row), `glows = false` the ring without the light (a portrait),
+  `grow` (else the look's) the scale under the focus, never on a Roku, which resamples what it drew. Glow and grow add
+  to what a part draws, so they are read as it is made (`FocusLook.glowing`), and a kind made while the look has none
+  binds nothing for them. `TileReplaySpec` is NaboTV's Tile through the look.
+
 ### For every future request
 
 Ask in order, and stop at the first yes:

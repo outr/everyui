@@ -245,6 +245,8 @@ abstract class Chart extends Container {
   // none is yet, goes to the first; Escape lets go
   focusable @= !Platform.remoteNavigation()
   borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 0.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
   borderColor := FocusLook.ringOf(Theme.accent())
   radius @= Theme.shape().of(6.0)
   focused.attach(f => if (!f && !plot.event.pointer.over()) hovered @= None)

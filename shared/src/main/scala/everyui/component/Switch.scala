@@ -63,6 +63,8 @@ class Switch(label: String = "", val on: Var[Boolean] = Var(false), width: Optio
     FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Color.Clear)
     else if (!disabled() && event.pointer.over()) Theme.controlLit() else Color.Clear)
   borderWidth := (if (focusShown()) FocusLook.widthOf(2.5) else 0.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
   borderColor := FocusLook.ringOf(Theme.accent())
   semantics := Semantics.switch(label, on())
 

@@ -72,6 +72,8 @@ class QueueChip(val draft: Draft, keys: KeyEvent => Unit, drag: Double => Unit, 
     FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Theme.surface())
     else if (event.pointer.over()) Theme.controlLit() else Theme.surface())
   borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 1.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
   borderColor := (if (focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.border())
   semantics := Semantics.button(ChatWords.queuedItem(index() + 1, count(), QueueChip.said(draft)) + ". " +
     ChatWords.queuedHelp)
@@ -250,6 +252,8 @@ object QueueChip {
     stopOf.foreach { chip =>
       b.focusable @= true
       b.borderWidth := (if (b.focusShown()) FocusLook.widthOf(2.0) else 0.0)
+      // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+      if (FocusLook.glowing) FocusLook.glow(b, () => b.focusShown())
       b.borderColor := FocusLook.ringOf(Theme.accent())
       b.event.key.down.attach(e => if (e.key == Key.Escape) chip.focus())
     }

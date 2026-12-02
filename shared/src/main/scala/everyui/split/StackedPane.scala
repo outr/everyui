@@ -75,6 +75,8 @@ class StackedPane(heading: String, val content: Component, val collapsed: Var[Bo
   header.backgroundColor := (if (Theme.lighting().litOn(header)) FocusLook.groundOf(Theme.control(), Color.Clear)
     else if (Theme.lighting().hover && hovered()) Theme.control().withAlpha(0.6) else Color.Clear)
   header.borderWidth := (if (Theme.lighting().litOn(header)) FocusLook.widthOf(1.0) else 0.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(header, () => Theme.lighting().litOn(header))
   header.borderColor := FocusLook.ringOf(Theme.accent())
   header.semantics := Semantics.disclosure(title(), !collapsed())
 

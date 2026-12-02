@@ -464,6 +464,8 @@ class Composer(onSend: Draft => Unit,
   chip.size.height @= chipTall
   chip.radius @= chipCorner
   chip.borderWidth := (if (chip.focusShown()) FocusLook.widthOf(2.0) else 1.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(chip, () => chip.focusShown())
   chip.borderColor := (if (chip.focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.border())
   chip.backgroundColor := (if (chip.focusShown())
     FocusLook.groundOf(Theme.controlLit(), if (chip.event.pointer.over()) Theme.controlLit() else Theme.raised())
@@ -484,6 +486,8 @@ class Composer(onSend: Draft => Unit,
   card.radius := cornerRadius()
   card.backgroundColor := Theme.raised()
   card.borderWidth := (if (dropping()) 2.0 else if (field.focused()) FocusLook.widthOf(2.0) else 1.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(card, () => !dropping() && field.focused())
   card.borderColor := (if (dropping()) Theme.accent()
     else if (field.focused()) FocusLook.ringOf(Theme.accent()) else Theme.border())
 

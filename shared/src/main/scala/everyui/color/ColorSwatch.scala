@@ -18,6 +18,8 @@ class ColorSwatch(val colour: Color, chosen: => Boolean, side: Double = Theme.de
   size.height @= side
   radius @= Theme.shape().of(6.0)
   borderWidth := (if (focusShown()) FocusLook.widthOf(2.5) else if (chosen) 2.0 else 1.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
   borderColor :=
     (if (focusShown()) FocusLook.ringOf(Theme.accent()) else if (chosen) Theme.accent() else Theme.border())
   semantics @= Semantics.button(ColorText.hex(colour, alpha = true))

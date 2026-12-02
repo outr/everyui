@@ -358,6 +358,8 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
   private val ring = new Container {
     borderWidth := FocusLook.widthOf(2.0)
     borderColor := FocusLook.ringOf(Theme.accent())
+    // glowing, where the app's focus look has a glow (`FocusLook.glow`): it is shown only while the keys move it
+    if (FocusLook.glowing) FocusLook.glow(this, () => true)
     radius @= 2.0
     Gestures.passThrough(node)
   }

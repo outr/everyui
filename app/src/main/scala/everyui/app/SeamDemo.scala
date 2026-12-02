@@ -174,6 +174,27 @@ object SeamDemo {
     Theme.lighting.reset()
     check("focus look reset", everyui.theme.FocusLook.fillOf(Theme.control()) == Theme.control() &&
       Lighting.keys.litOn(save) == save.focusShown())
+    // NaboTV's tile: glowing, grown and ringed over what it holds (never grown on a Roku, which blurs what it scales)
+    val glow = everyui.Shadow(0.0, 0.0, 16.0, everyui.Color.fromHex("00e5ff").withAlpha(0.45))
+    Theme.focusLook @= everyui.theme.FocusLook(glow = Some(glow))
+    Theme.lighting @= Lighting.focus
+    val card = new Container {
+      focusable @= true
+      size.width @= 40.0
+      size.height @= 60.0
+    }
+    card.children += words("Poster")
+    owner.children += card
+    everyui.focus.Focus.decorate(card, over = true, grow = Some(1.15))
+    card.children += words("Title")
+    card.focus()
+    val grown = if (Platform.kind == everyui.PlatformKind.Roku) 1.0 else 1.15
+    val glowing = card.shadow() == Some(glow) && card.scale() == grown && card.children().last.borderWidth() == 2.5
+    save.focus()
+    check("focus look glow and grow", glowing && card.shadow().isEmpty && card.scale() == 1.0 &&
+      save.shadow().isEmpty)
+    Theme.focusLook.reset()
+    Theme.lighting.reset()
     val menuFirst = everyui.menu.Menu.defaults.firstArrow()
     everyui.picker.FilterPicker.defaults.firstArrow @= everyui.focus.FirstArrow.Lights
     val pickerFirst = everyui.picker.FilterPicker.defaults.firstArrow()

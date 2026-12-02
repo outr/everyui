@@ -38,6 +38,8 @@ class SendButton(sendLabel: => String, stopLabel: => String, points: Double = Th
     else if (lit()) Theme.accentLit() else Theme.accent())
   // (its focus is its fill: the look's ring is drawn as well only where the look gives one)
   borderWidth := (if (usable() && focusShown() && Theme.focusLook().ring.nonEmpty) FocusLook.widthOf(2.5) else 0.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => usable() && focusShown() && Theme.focusLook().ring.nonEmpty)
   borderColor := FocusLook.ringOf(Theme.accent())
   tooltip := (if (stopping()) stopLabel else sendLabel)
   semantics := Semantics.button(if (stopping()) stopLabel else sendLabel)

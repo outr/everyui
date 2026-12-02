@@ -42,6 +42,8 @@ class TimeWheel(label: String, count: Int, show: Int => String, val at: Var[Int]
   backgroundColor := (if (Theme.lighting().litOn(this)) FocusLook.groundOf(Theme.controlLit(), Theme.raised())
     else Theme.raised())
   borderWidth := (if (Theme.lighting().litOn(this)) FocusLook.widthOf(2.5) else 0.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => Theme.lighting().litOn(this))
   borderColor := (if (Theme.lighting().litOn(this)) FocusLook.ringOf(Theme.accent()) else Color.Clear)
   List((before, 0), (now, 1), (after, 2)).foreach { case (t, i) =>
     t.position.left := (size.width() - t.size.width()) / 2.0

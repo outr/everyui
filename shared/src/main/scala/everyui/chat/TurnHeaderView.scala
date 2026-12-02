@@ -64,7 +64,9 @@ class TurnHeaderView(press: () => Unit) extends Container {
     else if (event.pointer.over()) Theme.controlLit() else Theme.raised())
   borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 1.0)
   borderColor := (if (focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.border())
+  // its own shadow, or the look's glow while ringed where the app's focus look has one (`FocusLook.glow`)
   shadow @= Some(Theme.elevation().of(Shadow(0.0, 2.0, 8.0, Color.Black.withAlpha(0.18))))
+  if (FocusLook.glowing) FocusLook.glow(this, () => focusShown(), shadow())
   focusable @= true
   cursor @= "pointer"
   tapSlop @= true

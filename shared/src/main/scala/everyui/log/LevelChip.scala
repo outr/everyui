@@ -28,6 +28,8 @@ class LevelChip(val level: LogLevel, on: => Boolean, turn: () => Unit) extends C
   // (its focus is its fill: the look's ring is drawn as well only where the look gives one)
   private def ringed: Boolean = focusShown() && Theme.focusLook().ring.nonEmpty
   borderWidth := (if (ringed) FocusLook.widthOf(1.0) else 1.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => ringed)
   borderColor := (if (ringed) FocusLook.ringOf(Theme.accent())
     else if (shows()) LevelChip.colour(level).withAlpha(0.6) else Theme.border())
   backgroundColor := (if (shows()) LevelChip.colour(level).withAlpha(if (focusShown()) 0.3 else 0.14)

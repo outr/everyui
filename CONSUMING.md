@@ -1146,6 +1146,21 @@ Focus.decorate(card, on = Some(card.poster))                 // the poster ringe
 Focus.decorate(pill, own = () => Theme.text(), ground = () => Theme.accent())   // on the accent, ringed in words
 ```
 
+The look's `glow` (a `Shadow`) is cast by every kind that rings its focus while its ring shows, and by what an app
+has decorated; `grow` draws a decorated component larger under the focus (never on a Roku, which blurs what it scales).
+Both add to what a part draws, so set them as the app starts: a part reads them as it is made. `decorate`'s `over` rings a
+card over what it holds (a layer of its own, kept its last child) rather than on its edge, under a poster that fills
+it; `rings = false` draws the fill alone, `glows = false` the ring without the light, and `grow` is the card's own:
+
+```scala
+// NaboTV's Tile, retired: the navy, a cyan ring over the poster and a cyan glow, an avatar grown
+Theme.focusLook @= FocusLook(ring = Some(cyan), ringWidth = Some(2.5), fill = Some(navy),
+  glow = Some(Shadow(0.0, 0.0, 16.0, cyan.withAlpha(0.45))))
+Focus.decorate(tile, over = true)                            // after what it holds
+Focus.decorate(avatar, over = true, grow = Some(1.15))
+Focus.decorate(menuRow, rings = false)                       // the navy alone
+```
+
 **What the first arrow does: `firstArrow`.** In a menu or a picker a click put up, its cursor unlit, the first arrow
 either lights the entry the cursor is on (`FirstArrow.Lights`, a menu's) or moves on from it (`FirstArrow.MovesOn`, a
 picker's: Enter chooses that row lit or not). `Menu.defaults.firstArrow`, `FilterPicker.defaults.firstArrow`, and

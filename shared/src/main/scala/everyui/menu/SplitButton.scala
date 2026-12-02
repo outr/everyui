@@ -41,6 +41,8 @@ class SplitButton(label: String, action: () => Unit, alternatives: => List[MenuI
       FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Theme.control())
       else if (event.pointer.over()) Theme.controlLit() else Theme.control())
     borderWidth := (if (focusShown()) FocusLook.widthOf(2.5) else 0.0)
+    // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+    if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
     borderColor := FocusLook.ringOf(Theme.accent())
     icon.color := Theme.text()
     icon.position.left := (size.width() - icon.size.width()) / 2.0

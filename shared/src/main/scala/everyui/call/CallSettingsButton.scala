@@ -32,6 +32,8 @@ class CallSettingsButton(open: () => Unit, diameter: Double = Theme.density().of
     FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Theme.raised())
     else if (lit()) Theme.controlLit() else Theme.raised())
   borderWidth := (if (focusShown()) FocusLook.widthOf(2.5) else 0.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
   borderColor := FocusLook.ringOf(Theme.accent())
   semantics := Semantics.button(CallWords.settings)
   children += mark

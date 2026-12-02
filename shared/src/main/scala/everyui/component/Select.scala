@@ -43,6 +43,8 @@ class Select(options: => List[String]) extends Container {
   // the focus on it a ring in the accent, as on the other controls, lit as the app's lighting says (`Theme.lighting`)
   // and drawn in its focus look (`Theme.focusLook`)
   borderWidth := (if (Theme.lighting().litOn(this)) FocusLook.widthOf(2.5) else if (boxed()) 1.0 else 0.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => Theme.lighting().litOn(this))
   borderColor := (if (Theme.lighting().litOn(this)) FocusLook.ringOf(Theme.accent()) else Theme.edge())
   radius := (if (boxed()) corner else 0.0)
   backgroundColor := {

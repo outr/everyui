@@ -27,6 +27,8 @@ class ColorSlider(label: String, width: Double, at: => Double, stops: => List[Co
   size.height @= sliderHeight
   radius @= sliderHeight / 2.0
   borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 0.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
   borderColor := FocusLook.ringOf(Theme.accent())
   semantics := Semantics("slider", label = label + " " + said)
 

@@ -41,6 +41,8 @@ class ColorArea(hsv: Var[Hsv], width: Double, height: Double) extends Container 
   white.gradient @= Some(Gradient(90.0, Color.White, Color.White.withAlpha(0.0)))
   black.gradient @= Some(Gradient(0.0, Color.Black, Color.Black.withAlpha(0.0)))
   borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) + (if (adjusting()) 1.0 else 0.0) else 0.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
   borderColor := FocusLook.ringOf(Theme.accent())
   semantics := Semantics("slider", label = ColorPicker.saturationLabel + " " + ColorText.percent(hsv().saturation) + ", " +
     ColorPicker.valueLabel + " " + ColorText.percent(hsv().value))

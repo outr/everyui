@@ -85,6 +85,8 @@ object ChartTableView {
       radius @= Theme.shape().corner(Theme.shape().button, 4.0)
       focusable @= true
       borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 0.0)
+      // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+      if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
       borderColor := FocusLook.ringOf(Theme.accent())
       semantics @= Semantics.button()
       override def keepsKey(key: everyui.event.Key): Boolean = key == everyui.event.Key.Space

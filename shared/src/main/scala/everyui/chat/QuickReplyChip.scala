@@ -42,6 +42,8 @@ class QuickReplyChip(val reply: QuickReply, tall: Boolean, widest: => Double, pr
     else Theme.accent().withAlpha(if (lit()) 0.2 else 0.08))
   // the focus a ring: the text colour round a filled one, the accent's full strength round the rest
   borderWidth := (if (focusShown()) FocusLook.widthOf(2.5) else 1.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
   borderColor := (if (focusShown() && pressed()) FocusLook.ringOf(Theme.text())
     else if (focusShown()) FocusLook.ringOf(Theme.accent()) else if (pressed()) Theme.accent()
     else Theme.accent().withAlpha(0.6))

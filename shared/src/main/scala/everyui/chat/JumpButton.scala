@@ -58,7 +58,9 @@ class JumpButton(unseen: Val[Int], press: () => Unit) extends Container {
   borderWidth := (if (focusShown() && Theme.focusLook().ring.nonEmpty) FocusLook.widthOf(1.0) else 1.0)
   borderColor := (if (focusShown() && Theme.focusLook().ring.nonEmpty) FocusLook.ringOf(Theme.accent())
     else Theme.border())
+  // its own shadow, or the look's glow while ringed where the app's focus look has one (`FocusLook.glow`)
   shadow @= Some(Theme.elevation().of(everyui.Shadow(0.0, 2.0, 8.0, Color.Black.withAlpha(0.3))))
+  if (FocusLook.glowing) FocusLook.glow(this, () => focusShown() && Theme.focusLook().ring.nonEmpty, shadow())
   focusable @= true
   cursor @= "pointer"
   tooltip := label()

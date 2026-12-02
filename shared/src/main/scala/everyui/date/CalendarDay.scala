@@ -55,6 +55,8 @@ class CalendarDay(calendar: Calendar, index: Int, cellWidth: Double, cellHeight:
       if (calendar.lighting().hover && event.pointer.hover()) Theme.controlLit() else Color.Clear)
     else if (lit()) Theme.controlLit() else Color.Clear)
   circle.borderWidth := (if (cursorLit()) FocusLook.widthOf(2.5) else if (today()) 1.0 else 0.0)
+  // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
+  if (FocusLook.glowing) FocusLook.glow(circle, () => cursorLit())
   circle.borderColor := (if (cursorLit()) FocusLook.ringOf(if (mark().selected) Theme.text() else Theme.accent())
     else Theme.accent())
 
