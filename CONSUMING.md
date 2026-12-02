@@ -6750,6 +6750,14 @@ network module with that platform's side of it (Spice over `java.net.http` on th
 device's own transfers on a Roku and an Apple TV), so none of them wants `everyui-network`. reactify comes as its
 published jar: an app does not exclude `reactify_3`.
 
+EveryUI 0.1.80 carries reactify 4.2.8, binary compatible with 4.2.5 (every public and protected member as it was): an
+evaluation, a fire and a reaction added make far less bookkeeping (an evaluation of the same two dependencies
+allocates 64 bytes on the JVM, where it made 112; a value's second to 32nd reactions are added in place, where each
+copied a list), and a channel's `@=` fires the event as it is, with no function made for it (an
+app's own `Channel` subclass that takes events in `set` should take them in `static` too, as `ChannelGroup` does).
+An app that names reactify itself should name 4.2.8, as every platform of an app takes one reactify; 4.2.6 and 4.2.7
+cost every component 100 to 500 bytes more on the web, which 4.2.8 gives back.
+
 ### A phone's screen: its bars and its safe area (`Platform.safeArea`)
 
 On an Android phone or tablet the app keeps the status and navigation bars, and is drawn edge to edge behind them.

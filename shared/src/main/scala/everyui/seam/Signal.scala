@@ -1,7 +1,6 @@
 package everyui.seam
 
 import reactify.{Channel, Var}
-import reactify.reaction.Reactions
 
 /** A component saying what happened (`chosen`, `opened`, `copied`, `shown`, `nearEnd`), which the app may take over.
   * It is a Channel: the app hears each event (`attach`) once it has been handled. Before EveryUI handles it, the app's
@@ -15,8 +14,6 @@ import reactify.reaction.Reactions
 final class Signal[E] extends Channel[E] {
   // made the first time it is asked for, so a signal never intercepted holds nothing for it
   private var taken: Var[Option[E => Handled]] = null
-  // its reactions as they are when read (a view of them, kept from the first emit on, as asking for it makes one)
-  private var heard: Reactions[E] = null
 
   /** The app's say before EveryUI's own handling: none by default. */
   def intercept: Var[Option[E => Handled]] = {
@@ -32,10 +29,7 @@ final class Signal[E] extends Channel[E] {
       case None => Handled.No
     }
     if (handled == Handled.No) own(e)
-    // fired with the value itself: `@=` hands a Channel a thunk for it, made at every emit, which only the JIT's escape
-    // analysis takes away, and only once it has compiled this (not yet, on a busy machine)
-    if (heard == null) heard = reactions
-    fire(e, None, heard())
+    this @= e
     handled
   }
 }

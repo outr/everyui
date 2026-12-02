@@ -3316,6 +3316,50 @@ index (`ReactionIndex`), and the rise stops.
 StreamCostSpec holds the new paragraph under 50 KB of the FX thread (100 before), and that the paragraphs of a reply
 streamed measure in at most four containers of probes, none left once the reply rests.
 
+### Then: reactify's bookkeeping (2026-12-01)
+
+The rest of a token was spread thin over reactify's bookkeeping, and a new paragraph cost 0.3 KB more for each one
+before it, as each added reactions to the view's width, mentions and `onMention` and reactify added a value's second
+to 32nd reactions to a list by copying it. reactify 4.2.8 (4.2.6 to 4.2.8 released for this, each binary compatible
+with 4.2.5) makes little of it: an evaluation notes what it reads in a small frame of its own (`Val.Frame`: four
+references and a number, the first value read held in it), compared in place with what it read before, a set made only
+where that changed (a set grown a value at a time and compared by its equality was most of what it cost); a fire's
+propagation is the thread's for its depth; the value before is an `Option` only for a reaction that is not a value's
+own; a value's reactions are an array added to in place, copied only where a fire is reading it and it changes
+elsewhere than its end; and a channel's `@=` fires the event as it is, where it went through `set` and made a function
+of it at every emit. Per step in reactify (its probe on the MacBook Pro; the JVM, macOS Native under GC.none in
+brackets; 4.2.5 then 4.2.8): an evaluation of one dependency heard by its own reaction 152 bytes to 64 (304 to 160), of
+six 872 to 188 (2,152 to 488), a change down ten values 1,080 to 584 (2,184 to 1,224), a reaction added 304 bytes to
+about 2 (897 to 37), a channel's `@=` 40 to none (C1 alone).
+
+Memory decided the shape. 4.2.6 put every component 100 to 500 bytes over 4.2.5 in memory/memoryCheck (a Button
+13,600 against its budget of 13,204, an ImageView 4,017 against 3,959), found by landing: a value's reactions sat in an
+object of their own beside its `Reactions`, with a cached list and arrays of at least four; the bit saying a fire had
+read them was 1 << 30, past V8's 31-bit small integers, so each such count, once fired, became a heap number of its
+own; and the frames, kept for each depth of evaluation, kept more than they saved. Measured apart, variant by variant
+(4.2.5 with the new `Reactions` alone, then with all but the frames, then frames made for each evaluation, then a pool
+of eight): 4.2.7 put the array, count and index back in `Reactions`, arrays as long as their reactions, the bit at
+1 << 16, which gave the Button back (13,154); the ImageView stayed at 3,880 to 4,077 (4.2.5: 3,382 to 3,572) until 4.2.8
+made a frame for each evaluation: 3,429 and 3,449, a TextView 3,658 and 3,641, a Button 13,017 and 13,147, a plain
+message 66,033 and 66,012, each within its budget. A frame each evaluation is 32 bytes on the JVM, where a kept one was
+none: the price of the web's memory.
+
+In EveryUI, measured before and after the bump with the paragraph's pieces already shared, on hero. On Scala Native
+under `GC.none` (the probe of Native specs, medians): a token of the chat's reply 10,704 bytes to 9,152; of a 40-line
+paragraph 10,232 to 9,576; a message's words alone, a token of the reply 9,288 to 7,880 and of the 40-line paragraph
+9,648 to 8,968; a new paragraph 60,600 to 50,192; an entry added beside 10 entries 328,736 to 267,232 and beside 300
+334,944 to 273,096. On the JVM (StreamCostSpec, the FX thread): a token of the reply 16,333 to 15,923; a new paragraph
+39,488 to 37,112, the 5th to 9th paragraphs against the 20th to 24th 38,744 and 39,952 before (1.2 KB more over 15
+paragraphs), 36,952 and 37,288 after; an entry added 205,476 to 192,678 beside 10 and 203,842 to 194,628 beside 300.
+Against the code before both (reactify 4.2.5, the list), on Native: a token of the reply 10,288 to 9,152, of a 40-line
+paragraph 15,920 to 9,576, a new paragraph 60,480 to 50,192.
+
+`Signal.emit` is `this @= e` again (499bc47a fired through `fire` to keep a thunk out of every emit), and SeamCostSpec
+passes with C1 alone (`-XX:TieredStopAtLevel=1`), its deterministic check. The reactify suite in EveryUI
+(`reactiveTest`), run on the JVM and emitted for a Roku and run in brs-engine, prints its golden line for line (176
+lines), and the Roku and Apple emitters translate reactify whole (a first cut used `java.lang.Double.compare`, which the
+Roku compiler has not; `Reaction.compare` writes its order out).
+
 ## A box of lines scrolls its own words first (2026-11-30)
 
 Matt's ruling: a scroll over an editable `TextArea` whose words overflow, in a page that scrolls, is its words' until
