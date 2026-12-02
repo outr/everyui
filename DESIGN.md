@@ -2955,6 +2955,14 @@ one line that chooses it.
   Mesa's llvmpipe here), not the words'. No glyph atlas is needed; the audit says what quick holds (`holding N textures
   of K KB and layers of L KB`, `QuickCounts`' gauges) and the walk logs it (`audit`), and the spec holds it to twice a
   window's pixels, opened and scrolled.
+- **A player's frame** is drawn in its node's own box on both renderers: raster's player fitted it to its widget, which
+  stands on whole pixels round that box, so a player a fraction of a pixel along drew its frame a fraction larger and
+  off, where quick fitted it to the box; covering its box, quick cropped the frame to whole pixels of it and stretched
+  that, where raster drew all of it over the box and cut it. Both now fit or cover the box as raster's painter does and
+  cut a covering frame to the box. QtQuickParitySpec: colour bars fitted and covering, at whole pixels and between them.
+  Open: the JVM edition's spec process, once players had been made in it, crashed in Qt Multimedia's own teardown as
+  it exited (SIGSEGV in libQt6Multimedia from the VM's exit, every spec passed); the case runs on Scala Native, and
+  whether a JVM-edition app with players ends so is not yet known.
 
 ## Several windows in one runtime (2026-12-01)
 

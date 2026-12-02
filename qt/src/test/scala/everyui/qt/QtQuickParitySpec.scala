@@ -262,6 +262,48 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
       } shouldBe Nil
     }
 
+    "draw a player's frame fitted in its box and covering it, as raster does" in {
+      // (on Scala Native: the JVM edition's spec process, a JVM over the layer, crashed in Qt Multimedia's own teardown as it
+      // exited once players had been made in it, after every spec had passed: open, DESIGN.md)
+      assume(sys.props.get("java.vm.name").forall(_.toLowerCase.contains("native")), "Scala Native's run draws the players")
+      drawn { page =>
+        // colour bars (assets/media/bars.webm, 320 by 180), muted, held on a frame once each player shows one
+        val source = "file://" + new java.io.File(QtOnDisplay.assets, "media/bars.webm").getAbsolutePath
+        def player(x: Double, y: Double, w: Double, h: Double, cover: Boolean): (RenderNode, Double, Double) = {
+          val v = Nodes.video()
+          v.setX(x)
+          v.setY(y)
+          v.setWidth(w)
+          v.setHeight(h)
+          v.setMediaMuted(true)
+          v.setMediaCover(cover)
+          v.setMediaSource(source)
+          v.setMediaPlaying(true)
+          page.append(v)
+          made += v
+          (v, x + w / 2, y + h / 2)
+        }
+        val players = List(player(20, 20, 300, 240, cover = false), player(340.5, 20.5, 200, 200, cover = true),
+          player(560, 20, 160, 90, cover = false), player(20, 300, 120, 160, cover = true))
+        // each showing a frame: its middle no longer the page's white
+        def showing(): Boolean = {
+          val (px, w, _) = pixels(Abi.eui_screenshot, "waiting")
+          val scale = w / 800.0
+          players.forall { case (_, cx, cy) =>
+            (px(math.floor(cy * scale).toInt * w + math.floor(cx * scale).toInt) & 0xffffff) != 0xffffff
+          }
+        }
+        var tries = 0
+        while (!showing() && tries < 100) {
+          Abi.eui_test_pump(100.0)
+          tries += 1
+        }
+        withClue("the players showed no frame in 10 s: ") { tries should be < 100 }
+        players.foreach(_._1.setMediaPlaying(false))
+        Abi.eui_test_pump(400.0)
+      } shouldBe Nil
+    }
+
     "draw words as raster does: sizes, weights, wrapping, lines and directions" in {
       drawn { page =>
         words(page, "Hello, quick and raster", 20, 20, 12.5)

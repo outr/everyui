@@ -151,11 +151,17 @@ protected:
     if (frame.isNull()) return;
     QPainter p(this);
     p.setRenderHint(QPainter::SmoothPixmapTransform);
-    QSizeF box = size(), pic = frame.size();
+    // fitted in its node's own box, or covering it and cut to it (its widget stands on whole pixels round that box: a
+    // frame fitted to the widget was a fraction of a pixel larger and off the node's box, as the quick renderer's is not)
+    const Node *n = node(id);
+    const QRectF own = n ? n->ownF : QRectF(rect());
+    QSizeF box = own.size(), pic = frame.size();
     double k = cover ? std::max(box.width() / pic.width(), box.height() / pic.height())
                      : std::min(box.width() / pic.width(), box.height() / pic.height());
     QSizeF shown = pic * k;
-    p.drawImage(QRectF(QPointF((box.width() - shown.width()) / 2, (box.height() - shown.height()) / 2), shown), frame);
+    if (cover) p.setClipRect(own);
+    p.drawImage(QRectF(own.topLeft() + QPointF((box.width() - shown.width()) / 2, (box.height() - shown.height()) / 2),
+                       shown), frame);
   }
 };
 

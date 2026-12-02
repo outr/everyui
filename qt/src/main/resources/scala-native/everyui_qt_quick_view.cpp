@@ -503,13 +503,11 @@ void QuickView::lookOf(Node &n, EuiItem &it) {
     if (!f.isNull() && !box.isEmpty() && !pic.isEmpty()) {
       const double k = cover ? std::max(box.width() / pic.width(), box.height() / pic.height())
                              : std::min(box.width() / pic.width(), box.height() / pic.height());
-      if (cover) {   // what of the frame falls in its box
-        const QSizeF seen = box / k;
-        const QRect src(int(std::floor((pic.width() - seen.width()) / 2)),
-                        int(std::floor((pic.height() - seen.height()) / 2)),
-                        int(std::ceil(seen.width())), int(std::ceil(seen.height())));
-        l.content = {f.copy(src & f.rect()), QRectF(QPointF(0, 0), box), ++pictures};
-      } else {
+      if (cover) {   // all of the frame, past its box, cut to it, as raster's player draws it
+        const QSizeF shown = pic * k;
+        l.content = {f, QRectF(QPointF((box.width() - shown.width()) / 2, (box.height() - shown.height()) / 2), shown),
+                     ++pictures};
+        l.cut = 0;
       } else {
         const QSizeF shown = pic * k;
         l.content = {f, QRectF(QPointF((box.width() - shown.width()) / 2, (box.height() - shown.height()) / 2), shown),
