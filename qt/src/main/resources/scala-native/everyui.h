@@ -84,6 +84,15 @@ int32_t eui_load_font(const char *path);
 // quits, otherwise what ended it (the X server gone: xcb's error, as Qt exits its loop with it)
 int32_t eui_run(void);
 void eui_quit(void);
+// the window, its nodes and the application let go as eui_run lets them go once its loop is over, for a program that ends
+// without it (the specs, which drive the layer without its loop): on the thread that called eui_init, the loop not
+// running; nothing of the layer is called after it
+void eui_end(void);
+// once the program is ending (its shutdown hooks), after everything of Qt's it uses is loaded: where Qt is still up as the
+// process exits (C's `exit`; its thread never came back to end it), the process ends there, with its status and its
+// output flushed, rather than run C++'s teardown of Qt's statics with the application still there (Qt Multimedia's
+// reached for one already gone). Nothing where Qt was ended. Linux (glibc's on_exit); nothing elsewhere
+void eui_exit_guard(void);
 // A window is named by its content's node, its root (0: the first still open). The first is made by eui_init and given
 // its root by eui_set_root; another is made by eui_window_open, its root a node in no window, and is shown by
 // eui_window. Its events (EUI_RESIZE, EUI_WINDOW_FOCUS, EUI_CLOSE, EUI_FIRST_PAINT, EUI_PRESENCE) and a key that came to

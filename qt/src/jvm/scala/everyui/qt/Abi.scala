@@ -58,9 +58,16 @@ object Abi {
   @volatile private var looping = false
 
   def eui_init(app: String, width: Int, height: Int): Int = {
+    guarded
     Frame.gui = Thread.currentThread()
     Frame(f => Lib.eui_init(f.str(app), width, height, Lib.eui_event_fn(events)))
   }
+  /** The layer let go of without its loop (everyui.h), on the thread that made it, the loop not running. */
+  def eui_end(): Unit = Lib.eui_end()
+  // the process's exit guarded once the program is ending (everyui.h: eui_exit_guard), where Qt is still up then: its
+  // thread never came back to end it (the program ended on it, or the hook above waited it out)
+  private lazy val guarded: Unit =
+    Runtime.getRuntime.addShutdownHook(new Thread(() => Lib.eui_exit_guard(), "everyui-qt-exit"))
   def eui_load_font(path: String): Int = Frame(f => Lib.eui_load_font(f.str(path)))
   def eui_run(): Int = {
     looping = true

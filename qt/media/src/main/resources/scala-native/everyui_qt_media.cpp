@@ -13,6 +13,7 @@
 #include <QMediaMetaData>
 #include <QMediaPlayer>
 #include <QPainter>
+#include <QSet>
 #include <QVideoFrame>
 #include <QVideoSink>
 #include <cstring>
@@ -58,6 +59,10 @@ QString languageOf(const QMediaMetaData &m) {
   return QLocale(static_cast<QLocale::Language>(n)).name().section('_', 0, 0);
 }
 
+class EuiPlayer;
+// every player made and not yet let go, so the layer's end lets go of what they play first (`letGo`)
+QSet<EuiPlayer *> players;
+
 class EuiPlayer : public QWidget {
 public:
   uint64_t id;
@@ -71,6 +76,7 @@ public:
   bool wanted = true;   // playing once it can, as every backend's player is until told otherwise
 
   EuiPlayer(uint64_t id, bool video) : id(id) {
+    players.insert(this);
     player = new QMediaPlayer(this);
     audio = new QAudioOutput(this);
     player->setAudioOutput(audio);
@@ -111,6 +117,25 @@ public:
       chooseTracks();
       tell("tracks");
     });
+  }
+
+  ~EuiPlayer() override { players.remove(this); }
+
+  // what it plays let go, stopped first: its player, its output and its sink, before the window and the application go
+  // (the layer's end), so none of Qt Multimedia's threads plays on past them. It draws its last frame, if asked, and
+  // nothing more
+  void letGo() {
+    if (!player) return;
+    QObject::disconnect(player, nullptr, this, nullptr);
+    if (sink) QObject::disconnect(sink, nullptr, this, nullptr);
+    player->stop();
+    player->setSource(QUrl());
+    delete player;
+    delete sink;
+    delete audio;
+    player = nullptr;
+    sink = nullptr;
+    audio = nullptr;
   }
 
   void tell(const QString &what) { emitEvent(id, EUI_MEDIA, 0, 0, &what); }
@@ -297,14 +322,20 @@ public:
 }  // namespace
 }  // namespace eui
 
+namespace eui {
+void mediaEnded();
+}
+
 using namespace eui;
 
 extern "C" {
 
-// the players installed in the tree, before any is made (everyui.render.QtMultimedia, as the program finds it)
+// the players installed in the tree, before any is made (everyui.render.QtMultimedia, as the program finds it), and let
+// go of as the layer ends, before the windows and the application (`mediaEnded`)
 void eui_media_install() {
-  static QtMultimedia players;
-  media = &players;
+  static QtMultimedia installed;
+  media = &installed;
+  onQuit(mediaEnded);
 }
 
 }  // extern "C"
@@ -352,6 +383,24 @@ QHash<uint64_t, Output *> outputs;
 uint64_t lastAudio = 0;
 
 }  // namespace
+
+// what the players play and the voice audio let go, the layer ending: every player's, stopped, then every capture and
+// output closed
+void mediaEnded() {
+  for (EuiPlayer *p : QList<EuiPlayer *>(players.values())) p->letGo();
+  for (Capture *c : captures) {
+    c->source->stop();
+    delete c->source;
+    delete c;
+  }
+  captures.clear();
+  for (Output *o : outputs) {
+    o->sink->stop();
+    delete o->sink;
+    delete o;
+  }
+  outputs.clear();
+}
 }  // namespace eui
 
 using namespace eui;

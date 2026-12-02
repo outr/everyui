@@ -175,8 +175,15 @@ object Abi {
   /** `run` on the thread that will draw: this one, the program's first, whose loop runs until the window closes. */
   def onGuiThread(run: () => Unit): Unit = run()
 
-  def eui_init(app: String, width: Int, height: Int): Int =
+  def eui_init(app: String, width: Int, height: Int): Int = {
+    guarded
     Zone.acquire { implicit z => Lib.eui_init(cstr(app), width, height, events) }
+  }
+  /** The layer let go of without its loop (everyui.h), on the thread that made it, the loop not running. */
+  def eui_end(): Unit = Lib.eui_end()
+  // the process's exit guarded once the program is ending (everyui.h: eui_exit_guard), where Qt is still up then
+  private lazy val guarded: Unit =
+    Runtime.getRuntime.addShutdownHook(new Thread(() => Lib.eui_exit_guard(), "everyui-qt-exit"))
   def eui_load_font(path: String): Int = Zone.acquire { implicit z => Lib.eui_load_font(cstr(path)) }
   def eui_run(): Int = Lib.eui_run()
   def eui_quit(): Unit = Lib.eui_quit()

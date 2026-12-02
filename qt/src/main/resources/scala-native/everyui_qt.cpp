@@ -69,6 +69,7 @@
 #include <atomic>
 #include <cmath>
 #include <functional>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -3652,6 +3653,8 @@ int32_t eui_load_font(const char *path) {
   return added ? 0 : 1;
 }
 
+static void ended();
+
 int32_t eui_run() {
   // every window made before the loop shown, but one hidden before it ran (a tray's), which is made and never shown
   for (Win *w : std::vector<Win *>(wins)) {
@@ -3670,10 +3673,17 @@ int32_t eui_run() {
     else w->top->show();
     w->top->windowHandle()->installEventFilter(ticks);
   }
-  const int ended = QApplication::exec();
-  // the loop over: what the modules hold of Qt let go of first (a web engine's views and pages), then the widgets, then
-  // the application, whose end stops what it started (WebEngine's threads), so none of them runs on into the process's
-  // exit, as one did now and then (a GPU thread calling into a GL already torn down). The program hears nothing of it.
+  const int code = QApplication::exec();
+  ended();
+  return code;
+}
+
+// The loop over, or the program ending without it (eui_end): what the modules hold of Qt let go of first (a web engine's
+// views and pages, the players and what they play through), then the widgets, then the application, whose end stops
+// what it started (WebEngine's threads, Qt Multimedia's), so none of them runs on into the process's exit, as one did
+// now and then (a GPU thread calling into a GL already torn down; Qt Multimedia let go by C++'s own teardown at the exit,
+// after what it reaches had gone). The program hears nothing of it.
+static void ended() {
   callback = nullptr;
   for (auto &f : quitting) f();
   quitting.clear();
@@ -3706,7 +3716,34 @@ int32_t eui_run() {
     app = nullptr;
   }
   delete ending;
-  return ended;
+}
+
+void eui_end() {
+  if (app && QThread::currentThread() == app->thread() && QThread::currentThread()->loopLevel() == 0) ended();
+}
+
+// At the process's exit (C's `exit`), where Qt was never ended: its thread never came back to end it (the program ended
+// on it, from a handler of its own; or the loop never ran). C++ then lets go of Qt's own statics, Qt Multimedia's among
+// them, with the application and what it made still there, in whatever order it registered them, and Qt Multimedia's
+// reached for one already gone (a SIGSEGV as the process ended, every spec passed). The process ends there instead, with
+// what it was ending with, its output flushed: nothing is left to let go that the system does not take back.
+static void exitGuarded(int status, void *) {
+  bool up;
+  {
+    std::lock_guard<std::mutex> held(appGuard);
+    up = app != nullptr;
+  }
+  if (!up) return;
+  fprintf(stderr, "[everyui] the process ended with Qt still up (its thread never came back to end it): ended without "
+          "Qt's own teardown\n");
+  fflush(nullptr);
+  _exit(status);
+}
+
+void eui_exit_guard() {
+#ifdef __GLIBC__
+  on_exit(exitGuarded, nullptr);
+#endif
 }
 
 void eui_quit() { onMain([] { QApplication::quit(); }); }

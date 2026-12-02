@@ -2978,9 +2978,27 @@ one line that chooses it.
   off, where quick fitted it to the box; covering its box, quick cropped the frame to whole pixels of it and stretched
   that, where raster drew all of it over the box and cut it. Both now fit or cover the box as raster's painter does and
   cut a covering frame to the box. QtQuickParitySpec: colour bars fitted and covering, at whole pixels and between them.
-  Open: the JVM edition's spec process, once players had been made in it, crashed in Qt Multimedia's own teardown as
-  it exited (SIGSEGV in libQt6Multimedia from the VM's exit, every spec passed); the case runs on Scala Native, and
-  whether a JVM-edition app with players ends so is not yet known.
+  The case runs on both editions (the JVM edition's spec process crashed as it ended once players had been made in it:
+  "Ending with Qt up").
+- **Ending with Qt up** (2026-12-02): the JVM edition's spec process, once players had been made in it, crashed as it
+  exited, every spec passed (SIGSEGV in libQt6Multimedia, from C's `exit` on the VM's thread; one run in several, with
+  the session's PipeWire). The specs drive the layer without its loop, so nothing ever let Qt go: C++'s teardown of
+  statics at the exit let go of Qt Multimedia's (its integration, meant to go with the application) with the
+  application and its players still there, and it reached, emptying a list of work still pending, for a static of
+  Qt's already gone (a Q_GLOBAL_STATIC read after its end: a null read on purpose). An app whose loop ends never gets
+  there: `eui_run` lets go of the modules' things, the windows and the application first. Checked on the JVM edition
+  with players playing (raster and quick, offscreen and on a display, with and without a PipeWire): quit, SIGTERM,
+  System.exit on another thread and on the drawing thread all ended 0, so Voidcraft's desktop is not known to have
+  met it; but a program can end with Qt up, which is the one way there, and three things now close it. The layer's end
+  is `eui_end` too (what `eui_run` does after its loop), which the specs call on their Qt thread as their process
+  ends; the players and the voice audio are let go of first (`mediaEnded`, an `onQuit` of the media module's: each
+  player stopped, its source cleared, its player, sink and output deleted, before the windows and the application);
+  and where Qt is still up at the exit (System.exit in a handler on the drawing thread, which never comes back to end
+  it, or before the loop has run), the process ends there with its status and its output flushed, rather than run
+  Qt's static teardown with the application alive (`eui_exit_guard`: glibc's `on_exit`, registered from a shutdown
+  hook so that it runs before every static Qt registered, and it says so on stderr). QtExitSpec (both editions, as a
+  program): a video and a sound playing, ended by quit, by System.exit on a thread of its own, in a handler and before
+  the loop, each exits 0, with no SIGSEGV and no hs_err, the guard heard where Qt was up.
 - **The pointer leaving a guest.** Under quick a guest hears the pointer only through the moves handed to it over its
   embed, so as the pointer went onto an overlay over it (a menu) or out of the window, its page heard nothing and kept
   its hover. The embed's widget hearing the pointer leave now tells the quick window the pointer left (`QEvent::Leave`,

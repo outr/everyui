@@ -21,6 +21,22 @@ object OnQtThread {
     override def initialValue(): Boolean = false
   }
 
+  /** `f` on the specs' Qt thread, waited for up to `seconds` (a spec stuck on it is not waited out): whether it ran. */
+  def within(seconds: Double)(f: => Unit): Boolean = {
+    val done = thread.submit(new Runnable {
+      def run(): Unit = {
+        current.set(true)
+        f
+      }
+    })
+    try {
+      done.get((seconds * 1000).toLong, java.util.concurrent.TimeUnit.MILLISECONDS)
+      true
+    } catch {
+      case _: Exception => false
+    }
+  }
+
   /** `f` on the specs' Qt thread, waited for: its result, or what it threw. */
   def run[T](f: => T): T =
     if (current.get()) f

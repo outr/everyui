@@ -221,6 +221,14 @@ object QtLayerSpec {
       .filter(_.getName.endsWith(".ttf")).foreach(f => Abi.eui_load_font(f.getAbsolutePath))
     // the app's own root (`everyui.ui`), which a view made in a spec (a chat's) reaches for: one window's content for all
     rootNode = everyui.ui.node
+    // the layer let go of on its thread as the specs' process ends, its players first, as an app's loop lets it go
+    // (eui_end): left up, C++'s own teardown at the exit let go of Qt Multimedia with the application still there, and
+    // it reached for what had gone before it (a SIGSEGV in libQt6Multimedia as the JVM edition's process ended, every
+    // spec passed, once players had been made)
+    Runtime.getRuntime.addShutdownHook(new Thread(() => {
+      OnQtThread.within(10.0)(Abi.eui_end())
+      ()
+    }, "everyui-qt-spec-end"))
     ()
   }
 }

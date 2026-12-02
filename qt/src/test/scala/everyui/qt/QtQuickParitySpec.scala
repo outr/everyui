@@ -263,9 +263,6 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
     }
 
     "draw a player's frame fitted in its box and covering it, as raster does" in {
-      // (on Scala Native: the JVM edition's spec process, a JVM over the layer, crashed in Qt Multimedia's own teardown as it
-      // exited once players had been made in it, after every spec had passed: open, DESIGN.md)
-      assume(sys.props.get("java.vm.name").forall(_.toLowerCase.contains("native")), "Scala Native's run draws the players")
       drawn { page =>
         // colour bars (assets/media/bars.webm, 320 by 180), muted, held on a frame once each player shows one
         val source = "file://" + new java.io.File(QtOnDisplay.assets, "media/bars.webm").getAbsolutePath
