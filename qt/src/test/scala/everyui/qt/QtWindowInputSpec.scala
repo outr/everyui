@@ -213,7 +213,7 @@ class QtWindowInputSpec extends AnyWordSpec with Matchers with OnQtThread {
           focused("tap") shouldBe List("field")
         }
         "scroll the page by a notch beside the box" in withClue(clue) {
-          said("page", "scrolled").lastOption.map(_.split(' ')(2).toInt) shouldBe Some(100)
+          said("page", "scrolled").lastOption.map(_.split(' ')(2).toInt) shouldBe Some(120)
         }
         "blink the focused field's caret" in {
           val dir = runs(renderer)._2

@@ -1798,9 +1798,14 @@ over the JavaFX desktop's D-Bus client): the item registered, its properties, it
 notification it sent, Stop chosen and the item's Status NeedsAttention, and a click. A wheel's notch glides over six
 frames (40 % at once); a touchpad's pixels go as they come.
 
-A notch is 100 of the window's pixels, times `QApplication::wheelScrollLines()` over three (2026-12-01, Voidcraft's
-"the JVM edition scrolls much slower than Chrome"). It was 40, a browser's line, where Chrome scrolls three lines, 100
-pixels. And on Wayland it was 15: Qt from 6.10 (the Wayland plugin in qtbase) gives every axis event its compositor's
+A notch is as far as Chrome on the same platform scrolls a page for it, times `QApplication::wheelScrollLines()` over
+three where the platform has that setting: 120 of the window's pixels on Linux (Chrome's three lines of 40, measured in
+Chromium 156, e59e9bb2), 100 on Windows (three of 100/3), and on macOS the system's own accelerated distance (a wheel
+without precise deltas gives Qt its accelerated lines times 20 as `pixelDelta`; Chrome scrolls them 40 a line, so twice
+that; `notch` and `macNotch` in everyui_qt.cpp). It was 100 on every platform from 2026-12-01 (b9963cce, Voidcraft's "the
+JVM edition scrolls much slower than Chrome"), Chrome's Windows value, and 120 on Linux from 2026-12-02 (Matt's ruling:
+a notch matches Chrome on the same platform). Before that it was 40, a browser's line. And on Wayland it was 15: Qt
+from 6.10 (the Wayland plugin in qtbase) gives every axis event its compositor's
 distance as `pixelDelta`, a wheel's too, where the plugin before held a wheel's back (`hasPixelDelta`). The layer took
 any `pixelDelta` for a touchpad's and moved by it. The editions did the same on the same platform (QtWheelSpec reads
 40 and 15 on both before the change), so the slow one in the report was the one running on Wayland. What tells them
@@ -1809,7 +1814,8 @@ no phase, a finger's or a continuous source's on Wayland is the system's and com
 only for a touchpad's (its device a TouchPad; xcb's `rawDelta`, from an increment over 15). A Wayland wheel with a
 high-resolution notch gives its angle in fractions of 120, which the notch's share follows. A box of lines' own scroll
 is still Qt's (three lines a notch, by the angle). QtWheelSpec, both editions and in qt/scaledTest at 1, 1.25, 1.75
-and 2: a notch as X11 and as Wayland give it, two, one back, with the app drawn at 1.75, a touchpad's pixels, and a box
+and 2: a notch as X11 and as Wayland give it, two, one back, the desktop's lines at 5 and 1, with the app drawn at 1.75, a
+touchpad's pixels, and a box
 of lines that overflows taking both kinds before the page.
 
 A notch over a web guest (an embed's page, a WebView's) is handed on as Chrome on Linux gives one to a page: a tick
@@ -1830,7 +1836,7 @@ QtGuestWheelSpec (both editions, both renderers, X11 at 1 and 1.75 and a headles
 its 15 pixels) holds a plain page, xterm.js's scrollback and its mouse reports, and Monaco to the same pages in a
 headless Chrome (ChromePage, its DevTools protocol by hand, so Scala Native runs it too) given Chrome's notch, and a
 touchpad's 40 pixels to 40; before the change the page went 60 where Chrome went 120 on every one. EveryUI's own notch
-is still 100 pixels (above), Chrome's on Windows.
+is the same 120 pixels on Linux (above).
 
 Embeds (`everyui.component.Embed`: everyui-monaco, everyui-terminal) run their web guests in Qt WebEngine, in the
 optional `qt/web` (`qtNative(web = true)`), which only an app with embeds links, as the JavaFX desktop keeps javafx-web

@@ -319,6 +319,9 @@ int32_t eui_test_wheel(double x, double y, double dx, double dy);
 // a mouse wheel's turn of `notches` (down for more than 0) at the root's point, as X11 gives it (`pixels` 0) or as Wayland
 // does (the compositor's `pixels` for it beside its angle, no phase, no touchpad); whether the layer took it
 int32_t eui_test_notch(double x, double y, double notches, double pixels);
+// the system's lines a wheel's notch scrolls (QStyleHints' wheelScrollLines, a desktop's own setting), `lines` 0 the platform's
+// own again; the lines in effect after
+int32_t eui_test_wheel_lines(int32_t lines);
 // the primary button pressed (1) or released (3) at the window's point `x`, `y`, handed to the window as the system hands
 // it a mouse's (in this window only): Qt finds what is under the point itself, an overlay or an embed's web view
 int32_t eui_test_window_mouse(int32_t kind, double x, double y);

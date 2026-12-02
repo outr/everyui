@@ -3252,10 +3252,28 @@ public:
     return by && by->type() == QInputDevice::DeviceType::TouchPad;
   }
 
-  // How far a wheel's notch scrolls, in the window's pixels: Chrome's 100 (its three lines), times the system's lines a
-  // notch over three (QApplication::wheelScrollLines, KDE's and GNOME's own setting; three unless changed). It was 40, a
-  // browser's line, which scrolled a page at less than half Chrome's pace.
-  static double notch() { return 100.0 * std::max(1, QApplication::wheelScrollLines()) / 3.0; }
+  // How far a wheel's notch scrolls, in the window's pixels: as far as Chrome on the same platform scrolls a page for
+  // it. On Linux 120 (Chrome's three lines of 40; measured in Chromium 156 under X11 at 1 and 1.75, e59e9bb2), on
+  // Windows 100 (Chrome's three lines of 100/3), each times the system's lines a notch over three
+  // (QApplication::wheelScrollLines: KDE's and GNOME's own setting there, the Control Panel's on Windows; three unless
+  // changed). On macOS a wheel's notch is the system's own, accelerated distance (`macNotch`), not a fixed one.
+  static double notch() {
+#if defined(Q_OS_WIN)
+    const double chrome = 100.0;
+#else
+    const double chrome = 120.0;
+#endif
+    return chrome * std::max(1, QApplication::wheelScrollLines()) / 3.0;
+  }
+#if defined(Q_OS_MACOS)
+  // On macOS a wheel with no precise deltas gives AppKit's scrollingDelta, the system's accelerated lines, times 20
+  // pixels as its `pixelDelta` (qnsview_mouse.mm) and an angle clamped to one notch; Chrome there scrolls those lines 40
+  // pixels each (kScrollbarPixelsPerCocoaTick), so a notch goes twice Qt's pixels, quickening as the system's does.
+  static QPointF macNotch(QWheelEvent *e) {
+    if (e->pixelDelta().isNull()) return -QPointF(e->angleDelta()) / 120.0 * notch();
+    return -QPointF(e->pixelDelta()) * 2.0;
+  }
+#endif
 
   // A wheel's turn as a web guest is to have it: what Chrome on this machine would give the page. Qt WebEngine reads a
   // turn by its angle alone, whatever pixels it has (web_event_factory.cpp): a notch's 120 is a tick of the page's
@@ -3326,7 +3344,11 @@ public:
   // Qt's scroll has it
   bool wheel(QWidget *target, QWheelEvent *e) {
     const bool fine = smooth(e);
+#if defined(Q_OS_MACOS)
+    QPointF d = fine ? -QPointF(e->pixelDelta()) : macNotch(e);
+#else
     QPointF d = fine ? -QPointF(e->pixelDelta()) : -QPointF(e->angleDelta()) / 120.0 * notch();
+#endif
     bool sideways = (e->modifiers() & Qt::ShiftModifier) && d.x() == 0;
     if (sideways) d = QPointF(d.y(), 0);
     if (QPlainTextEdit *a = qobject_cast<QPlainTextEdit *>(target) ? qobject_cast<QPlainTextEdit *>(target)
@@ -5801,6 +5823,11 @@ int32_t eui_test_notch(double x, double y, double notches, double pixels) {
   if (input->eventFilter(at, &e)) return 1;
   QApplication::sendEvent(at, &e);
   return 0;
+}
+
+int32_t eui_test_wheel_lines(int32_t lines) {
+  QGuiApplication::styleHints()->setWheelScrollLines(lines);
+  return QApplication::wheelScrollLines();
 }
 
 }  // extern "C"

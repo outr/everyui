@@ -7510,14 +7510,16 @@ be free, so an app that keeps it busy as it launches (seconds of work on it) hol
 - `Platform.log` on Qt writes each line out at once: Scala Native held lines going to a file or a pipe in its buffer,
   and the last a run logged were lost as it ended.
 
-**The wheel on Qt (0.1.80).** On both editions a mouse wheel's notch scrolls 100 of the window's pixels, as Chrome's
-does (its three lines), times the desktop's lines a notch over three (`QApplication::wheelScrollLines`, KDE's and
-GNOME's setting). It glides over a few frames, as before. A touchpad's scroll still moves by its own pixels as they
-come. Before 0.1.80 a notch scrolled 40 pixels on X11, and 15 on Wayland: Qt 6.10 and later give a wheel's notch a
-distance of the compositor's beside its angle, and the layer took any such distance for a touchpad's. The two editions
-did the same on the same platform, so the slow edition was the one on Wayland. The layer now tells a wheel from a
-touchpad by where the turn came from (a wheel's own device, in no phase, or the system's, in a phase), not by whether
-it has pixels. A box of lines still scrolls its own words first (`TextArea.scrollChain`), by Qt's lines a notch.
+**The wheel on Qt (0.1.80).** On both editions a mouse wheel's notch scrolls as far as Chrome's does on the same
+platform: 120 of the window's pixels on Linux (three lines of 40), 100 on Windows, times the desktop's lines a notch
+over three (`QApplication::wheelScrollLines`, KDE's and GNOME's setting), and on macOS the system's own accelerated
+distance, as Chrome there (0.1.80 first had 100, Chrome's Windows value, on every platform). It glides over a few
+frames, as before. A touchpad's scroll still moves by its own pixels as they come. Before 0.1.80 a notch scrolled 40
+pixels on X11, and 15 on Wayland: Qt 6.10 and later give a wheel's notch a distance of the compositor's beside its
+angle, and the layer took any such distance for a touchpad's. The two editions did the same on the same platform, so
+the slow edition was the one on Wayland. The layer now tells a wheel from a touchpad by where the turn came from (a
+wheel's own device, in no phase, or the system's, in a phase), not by whether it has pixels. A box of lines still scrolls
+its own words first (`TextArea.scrollChain`), by Qt's lines a notch.
 
 **The wheel over a web guest on Qt (0.1.80).** A notch over an embed's page or a WebView's (a terminal, Monaco, a web
 tab) reaches the page as Chrome's does on the same machine: a tick (`wheelDeltaY` 120) and 120 pixels of `deltaY`
