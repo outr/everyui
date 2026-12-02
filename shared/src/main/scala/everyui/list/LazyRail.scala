@@ -6,6 +6,7 @@ import everyui.i18n.Direction
 import everyui.layout.Neighbours
 import everyui.perf.Quality
 import everyui.render.Platform
+import everyui.theme.Theme
 import reactify.*
 
 /** A rail of cards of one width that makes only the cards in its view and `ahead` beyond each end, adding more as it
@@ -26,7 +27,8 @@ import reactify.*
   *   val rail = new LazyRail(Var(titles), (t: Title) => t.id, cardWidth = 120.0, gap = 12.0)(t => new PosterCard(t))
   *   rail.size.width := page.size.width()
   * }}} */
-class LazyRail[T](val items: Var[Vector[T]], val keyOf: T => String, val cardWidth: Double, val gap: Double = 16.0)
+class LazyRail[T](val items: Var[Vector[T]], val keyOf: T => String, val cardWidth: Double,
+                  val gap: Double = Theme.density().of(16.0))
                  (card: T => Component) extends ScrollContainer(horizontal = true) {
   override def kind: String = "LazyRail"
 

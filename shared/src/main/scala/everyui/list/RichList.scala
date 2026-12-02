@@ -8,6 +8,8 @@ import everyui.kit.SearchField
 import everyui.menu.{Menu, MenuItem}
 import everyui.render.Platform
 import everyui.seam.Keys
+import everyui.font.MaterialIcon
+import everyui.theme.{Icons, Theme}
 import reactify.*
 
 /** The list down the side of every chat, mail and contacts app: items with an avatar or an icon, a title and a line
@@ -131,9 +133,17 @@ class RichList[T](val sections: Var[Vector[RichSection[T]]], val keyOf: T => Str
   // where the pointer last went down on the rows (from the first's top), for the click it makes: one on an expanded
   // item's text or buttons rather than its title's line
   private var pressedAt: Option[Double] = None
+  // its rows' sizes (`RichRow.defaults.look`) and glyphs (`Icons`), read as it is made, once for all its rows
+  private[list] val rowSizes: RichRowLook = RichRow.defaults.look()
+  private[list] val opened: MaterialIcon = Icons.expand()
+  private[list] val closedOnward: MaterialIcon = Icons.next()
+  private[list] val closedBackward: MaterialIcon = Icons.previous()
+  private[list] val moreGlyph: MaterialIcon = Icons.more()
+  // the room round the search field (`Theme.density`)
+  private val fieldPad: Double = Theme.density().of(8.0)
   val list: VirtualList[RichLine[T]] = new VirtualList[RichLine[T]](lines, _.key,
     l => if (l.empty) "" else l.item.map(t => lookOf(t).title).getOrElse(l.groupHead.map(_.title).getOrElse(l.section.title)),
-    RichRow.tallHeight, measuredRows = true)(() => new RichRow[T](this))
+    rowSizes.tallHeight, measuredRows = true)(() => new RichRow[T](this))
   /** The field over the list that narrows it, with `search`: a search box on one line (`SearchField`). */
   val field: Option[SearchField] = if (search) Some(new SearchField(Words.search)) else None
 
@@ -529,11 +539,11 @@ class RichList[T](val sections: Var[Vector[RichSection[T]]], val keyOf: T => Str
     f.submitted.attach(_ => list.focus())
     f.exitFocus(Key.ArrowDown, list)
     list.exitFocus(Key.ArrowUp, f)
-    f.position.left @= 8.0
-    f.position.top @= 8.0
-    f.size.width := size.width() - 16.0
+    f.position.left @= fieldPad
+    f.position.top @= fieldPad
+    f.size.width := size.width() - fieldPad * 2.0
   }
-  private val top: Val[Double] = own(Val(field.map(_.size.height() + 16.0).getOrElse(0.0)))
+  private val top: Val[Double] = own(Val(field.map(_.size.height() + fieldPad * 2.0).getOrElse(0.0)))
   list.position.top := top()
   list.size.width := size.width()
   list.size.height := math.max(0.0, size.height() - top())

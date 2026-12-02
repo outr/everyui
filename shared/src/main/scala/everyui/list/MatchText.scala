@@ -8,7 +8,10 @@ import reactify.*
 /** A line of text with stretches of it lit (what a search matched), `lead` before it in a quieter colour (a line's
   * number), cut off at `width`. A long line starts a little before its first match, with an ellipsis, so the match
   * shows. Spans are (start, end) pairs, end excluded, in the text's own characters. */
-class MatchText(width: => Double, height: => Double, points: Double = 13.0) extends Container {
+class MatchText(width: => Double, height: => Double,
+                points: Double = Theme.typeScale().size(Theme.typeScale().small, 13.0)) extends Container {
+  // the corner of a lit stretch (`Theme.shape`), read as it is made
+  private val markCorner: Double = Theme.shape().of(2.0)
   val text: Var[String] = own(Var(""))
   val spans: Var[Seq[(Int, Int)]] = own(Var(Nil))
   val lead: Var[String] = own(Var(""))
@@ -30,7 +33,7 @@ class MatchText(width: => Double, height: => Double, points: Double = 13.0) exte
     while (at >= pool.length) pool = pool :+ new TextView {
       whiteSpace @= WhiteSpace.Pre
       font.size @= points
-      radius @= 2.0
+      radius @= markCorner
     }
     val view = pool(at)
     view.content @= words

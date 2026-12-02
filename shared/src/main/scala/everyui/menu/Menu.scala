@@ -11,7 +11,7 @@ import everyui.render.Platform
 import everyui.keymap.Chord
 import everyui.seam.{KeyCommand, Keys, Policy}
 import everyui.theme.{Lighting, Theme}
-import everyui.{Color, Shadow, ui}
+import everyui.ui
 import reactify.*
 
 /** A list of choices over the screen: a context menu where the pointer asked for it (`Menu.at`), one dropped from a
@@ -49,8 +49,10 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
   // whether a finger asked for it, read as it is asked for: making its rows can outlast `Pointer.lately` on a slow
   // device, after which the press that asked would no longer count as just now
   private val byTouch: Boolean = Menu.touch
-  private val points: Double = Menu.textSize()
-  private val inset: Double = points * 0.3
+  // the sizes it and its rows are drawn at (`Menu.defaults.look`), read as it is made
+  private val menuLook: MenuLook = Menu.defaults.look()
+  private val points: Double = menuLook.points
+  private val inset: Double = menuLook.inset
   /** As wide as its widest entry asks, and never narrower than `Menu.minWidth`. */
   private val across: Var[Double] = own(Var(Menu.minWidth()))
   /** When its entry with the focus is drawn lit, and whether a mouse resting on one lights it (`Lighting`): as the menu
@@ -74,7 +76,8 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
     case None => Policy.follow(Menu.defaults.presentation)
   })
   val rows: List[MenuRow] =
-    items.map(i => new MenuRow(i, across() - inset * 2.0, points, Menu.widest - inset * 2.0, lighting, firstArrow))
+    items.map(i => new MenuRow(i, across() - inset * 2.0, points, Menu.widest - inset * 2.0, lighting, firstArrow,
+      menuLook))
   // a menu to a screen reader, named by its title where it has one, its rows its entries
   semantics @= Semantics("menu", label = title)
   private val column = new Container {
@@ -94,7 +97,7 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
   private val full: Var[Boolean] = own(Var(false))
   // how far down a drag on its grip has drawn the sheet
   private val pulled: Var[Double] = own(Var(0.0))
-  private val grip: Double = OverlaySheet.grip
+  private val grip: Double = Theme.density().of(OverlaySheet.grip)
   private val top: Val[Double] = own(Val(heading.map(_.size.height() + points * 1.6).getOrElse(inset) +
     (if (sheet()) grip else 0.0)))
   private val scroll = new ScrollContainer {
@@ -121,8 +124,8 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
   backgroundColor := Theme.raised()
   borderWidth @= 1.0
   borderColor := Theme.border()
-  radius @= points * 0.6
-  shadow @= Some(Shadow(0.0, 6.0, 24.0, Color.Black.withAlpha(0.45)))
+  radius @= menuLook.corner
+  shadow @= Some(menuLook.shadow)
   children ++= heading.toList ++ List(scroll)
   // round from one end to the other, and never out of the menu
   column.exitAction(Key.ArrowDown, () => choosable.headOption.foreach(_.focus()))
@@ -319,6 +322,9 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
 object Menu {
   /** The app's values every menu follows until it is given its own. */
   object defaults {
+    /** The sizes every menu and its rows are drawn at (`MenuLook`): EveryUI's own, its words `textSize`, under the
+      * app's tokens, followed as they change, until the app gives its own. */
+    val look: Policy[MenuLook] = new Policy(MenuLook.fromTokens)
     /** What the first arrow does in a menu a click or a tap opened (`FirstArrow`): `Lights` the entry the focus is on,
       * by default (Matt's ruling, 0dc62cda), rather than moving on from a place never seen. */
     val firstArrow: Policy[FirstArrow] = new Policy[FirstArrow](FirstArrow.Lights)
@@ -359,6 +365,7 @@ object Menu {
   val tapRoom: Var[Double] = Var(48.0)
   /** The widest a menu up as a sheet is drawn (on a tablet), in the middle of the foot of the screen. */
   val sheetWidest: Var[Double] = Var(640.0)
+
 
   /** Whether a menu put up now is a finger's, which goes up as a sheet from the foot of the screen where it is too tall
     * for its place, leaving less than `tapRoom` to tap outside it: what was used just now was a finger (a tap on a
@@ -403,16 +410,19 @@ object Menu {
     presentation.foreach(p => menu.presentation @= p)
     val left = anchor.absoluteLeft
     val top = anchor.absoluteTop
-    val after = top + anchor.size.height() + 4.0
+    // its gap from the anchor (`Theme.density`)
+    val gap = Theme.density().of(4.0)
+    val after = top + anchor.size.height() + gap
     // lined up with the anchor's start: its right edge in a right-to-left language
     menu.position.left := math.max(8.0, math.min(if (Direction.rtl()) left + anchor.size.width() - menu.size.width() else left,
       menu.window.root.size.width() - menu.size.width() - 8.0))
     menu.position.top := {
       if (after + menu.size.height() <= menu.window.root.size.height() - 8.0) after
-      else math.max(8.0, top - menu.size.height() - 4.0)
+      else math.max(8.0, top - menu.size.height() - gap)
     }
     // too tall for the room under it or over it, a finger's goes up as a sheet
-    menu.up(dismissed = dismissed, room = () => math.max(menu.window.root.size.height() - 8.0 - after, top - 12.0))
+    menu.up(dismissed = dismissed,
+      room = () => math.max(menu.window.root.size.height() - 8.0 - after, top - (8.0 + gap)))
     back.foreach(b => Modal.returnTo(menu, Some(b)))
     menu
   }

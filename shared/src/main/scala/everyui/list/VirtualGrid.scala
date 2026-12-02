@@ -4,6 +4,7 @@ import everyui.component.{Component, Container}
 import everyui.event.Key
 import everyui.focus.Focus
 import everyui.layout.HorizontalLayout
+import everyui.theme.Theme
 import reactify.*
 
 /** A grid of cells of any number, made a row at a time as the rows come near the view (a `LazyColumn` of rows): a
@@ -21,7 +22,8 @@ import reactify.*
   *   grid.nearEnd.attach(_ => more())
   * }}} */
 class VirtualGrid[T](val cells: Var[Vector[T]], val keyOf: T => String, val columns: GridColumns,
-                     spacing: Double = 16.0)(cell: (T, Double) => Component) extends LazyColumn(spacing) {
+                     spacing: Double = Theme.density().of(16.0))(cell: (T, Double) => Component)
+  extends LazyColumn(spacing) {
   override def kind: String = "VirtualGrid"
 
   /** How tall a row of cells `width` wide is taken to be until a row is made: a poster's half again its width. */

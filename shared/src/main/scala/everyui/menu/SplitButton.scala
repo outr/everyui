@@ -22,7 +22,8 @@ import reactify.*
   *     MenuItem("Amend", () => amend())), moreLabel = "More commit actions")
   * }}} */
 class SplitButton(label: String, action: () => Unit, alternatives: => List[MenuItem], style: ButtonStyle = ButtonStyle.Tonal,
-                  moreLabel: String = "", points: Double = 13.0) extends Container {
+                  moreLabel: String = "",
+                  points: Double = Theme.typeScale().size(Theme.typeScale().small, 13.0)) extends Container {
   val main: Button = new Button(label, action, style, points = points) {
     override def keysFor(e: KeyEvent): Option[() => Unit] = keysOn(e)
   }
@@ -49,7 +50,7 @@ class SplitButton(label: String, action: () => Unit, alternatives: => List[MenuI
   /** Whether it can be pressed, the arrow with it. */
   val enabled: Var[Boolean] = main.enabled
 
-  layout @= Some(HorizontalLayout(2.0))
+  layout @= Some(HorizontalLayout(Theme.density().of(2.0)))
   children ++= List(main, more)
   more.event.click.attach { e =>
     e.consume()

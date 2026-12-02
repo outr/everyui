@@ -2,7 +2,7 @@ package everyui.picker
 
 import everyui.component.*
 import everyui.component.types.{FontWeight, WhiteSpace}
-import everyui.list.ListRow
+import everyui.list.{ListLook, ListRow, VirtualList}
 import everyui.text.TextRun
 import everyui.theme.Theme
 import reactify.*
@@ -17,9 +17,12 @@ import reactify.*
   * `subtitle` puts a muted second line under the words (a description under a name), where it has any for the item:
   * the row is then two lines tall (`HighlightRow.twoLines`), the words and the line centred together. */
 class HighlightRow[T](text: T => String, spans: T => List[(Int, Int)], detail: T => String = (_: T) => "",
-                      points: Double = 14.0, leading: Option[Val[Option[T]] => Component] = None,
+                      points: Double = VirtualList.defaults.look().points,
+                      leading: Option[Val[Option[T]] => Component] = None,
                       subtitle: T => String = (_: T) => "")
   extends ListRow[T] {
+  // the room before its words and between its lines (`ListLook`), read as it is made
+  private val rowLook: ListLook = VirtualList.defaults.look()
   private val lead: Option[Component] = leading.map(make => make(item))
   private val label = new RichText {
     whiteSpace @= WhiteSpace.NoWrap
@@ -44,17 +47,18 @@ class HighlightRow[T](text: T => String, spans: T => List[(Int, Int)], detail: T
   }
 
   lead.foreach { l =>
-    l.position.left @= ListRow.inset
+    l.position.left @= rowLook.inset
     l.position.top := (size.height() - l.size.height()) / 2.0
   }
-  label.position.left := lead.map(l => ListRow.inset + l.size.width() + points * 0.6).getOrElse(ListRow.inset)
+  label.position.left := lead.map(l => rowLook.inset + l.size.width() + points * 0.6).getOrElse(rowLook.inset)
   // alone, centred on the row; with a line under it, the two centred together
-  label.position.top := (if (twoLines) (size.height() - label.size.height() - under.size.height() - 2.0) / 2.0
+  label.position.top := (if (twoLines)
+    (size.height() - label.size.height() - under.size.height() - rowLook.lineGap) / 2.0
     else (size.height() - label.size.height()) / 2.0)
   under.position.left := label.position.left()
-  under.position.top := label.position.top() + label.size.height() + 2.0
+  under.position.top := label.position.top() + label.size.height() + rowLook.lineGap
   under.visible := twoLines
-  under.maxWidth := math.max(0.0, size.width() - under.position.left() - ListRow.inset)
+  under.maxWidth := math.max(0.0, size.width() - under.position.left() - rowLook.inset)
   note.position.left := label.position.left() + label.size.width() + points * 0.8
   note.position.top := label.position.top() + (label.size.height() - note.size.height()) / 2.0
   // cut to the row as it is sized: its width and its height alike (the list gives it its width first, and a clip at
@@ -63,7 +67,7 @@ class HighlightRow[T](text: T => String, spans: T => List[(Int, Int)], detail: T
   size.height.attach(_ => clipTo(size.width(), size.height()))
   children ++= lead.toList ++ List(label, note, under)
   // a picker's row is a line tall, its words cut at its end: where they run past it, they are read whole in its tip
-  tip := item().filter(_ => note.position.left() + note.size.width() > size.width() - ListRow.inset)
+  tip := item().filter(_ => note.position.left() + note.size.width() > size.width() - rowLook.inset)
     .map(t => (text(t) :: List(detail(t), subtitle(t)).filter(_.nonEmpty)).mkString("  "))
 }
 

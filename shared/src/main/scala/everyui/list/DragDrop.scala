@@ -34,22 +34,25 @@ object DragDrop {
     finish()
     dragging @= Some(rows)
     targets = lists()
+    // its tag's room about the words (`Theme.density`)
+    val padX = Theme.density().of(10.0)
+    val padY = Theme.density().of(5.0)
     val words = new TextView {
       content @= label
-      font.size @= 13.0
+      font.size @= Theme.typeScale().size(Theme.typeScale().small, 13.0)
       color := Theme.text()
-      position.left @= 10.0
-      position.top @= 5.0
+      position.left @= padX
+      position.top @= padY
     }
     val tag = new Container {
       backgroundColor := Theme.raised()
       borderColor := Theme.accent()
       borderWidth @= 1.0
-      radius @= 4.0
-      shadow @= Some(Shadow(0.0, 2.0, 8.0, Theme.backdrop()))
+      radius @= Theme.shape().corner(Theme.shape().overlay, 4.0)
+      shadow @= Some(Theme.elevation().of(Shadow(0.0, 2.0, 8.0, Theme.backdrop())))
       opacity @= 0.92
-      size.width := words.size.width() + 20.0
-      size.height := words.size.height() + 10.0
+      size.width := words.size.width() + padX * 2.0
+      size.height := words.size.height() + padY * 2.0
       children += words
     }
     ghost = Some(tag)

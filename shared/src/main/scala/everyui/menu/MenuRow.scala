@@ -8,7 +8,7 @@ import everyui.focus.{FirstArrow, Focus}
 import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.kit.Mirror
-import everyui.theme.{FocusLook, Lighting, Theme}
+import everyui.theme.{FocusLook, Icons, Lighting, Theme}
 import everyui.tooltip.Tooltip
 import everyui.component.types.Semantics
 import reactify.*
@@ -21,20 +21,26 @@ import reactify.*
   * half lit while it is the menu's current choice (`active`), ringed in the accent with its words in it; `chosen` hears
   * it clicked or entered, and `opened` the arrow into its submenu. A separator is a rule. */
 class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => Double = 0.0,
-              lighting: Val[Lighting] = Theme.lighting, firstArrow: Val[FirstArrow] = Menu.defaults.firstArrow)
+              lighting: Val[Lighting] = Theme.lighting, firstArrow: Val[FirstArrow] = Menu.defaults.firstArrow,
+              look: MenuLook = null)
   extends Container {
+  // the menu's sizes (`Menu.defaults.look`), as its menu hands them down, or worked out for its points alone
+  private val menuLook: MenuLook = if (look == null) MenuLook.at(points) else look
   /** A click, a tap or OK on it. */
   val chosen: Channel[Unit] = Channel[Unit]
   /** The arrow pressed into its submenu. */
   val opened: Channel[Unit] = Channel[Unit]
 
-  private val pad: Double = points * 0.85
+  // its room, corner and faintness its menu's look gives (`MenuLook`), and the tick's glyph (`Icons`), read as it
+  // is made
+  private val pad: Double = menuLook.rowPad
+  private val tick: MaterialIcon = Icons.done()
   private val slot: Double = MenuRow.lead(points) + MenuRow.gap(points)
   /** Whether a hovering pointer (a mouse, not a finger, which rests nowhere) is on it: coming onto it, or onto it
     * through the sheet of a submenu opened over its menu (`Menu.pointer`). */
   private[menu] val pointed: Var[Boolean] = own(Var(false))
   private val ink: Val[Color] = own(Val(
-    if (!item.enabled) Theme.muted().withAlpha(0.6) else if (item.danger) Theme.dangerText()
+    if (!item.enabled) Theme.muted().withAlpha(menuLook.outOfUseInk) else if (item.danger) Theme.dangerText()
     else if (item.active) Theme.accentText() else Theme.text()))
 
   // whether it can be ticked, and so has a tick to show, where it is on
@@ -44,12 +50,12 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
   // so it is as far from its words as an icon is and every row's words line up
   private val lead: Option[Component] =
     if (item.picture.nonEmpty) Some(new MenuPictureView(item.picture.get, MenuRow.lead(points), item.icon, ink()) {
-      opacity @= (if (item.enabled) 1.0 else 0.5)
+      opacity @= (if (item.enabled) 1.0 else menuLook.outOfUse)
     })
     else if (item.on.nonEmpty) Some(new MaterialIconView(item.icon, MenuRow.lead(points)) {
-      icon := (if (item.ticked) MaterialIcon.Check else item.icon)
+      icon := (if (item.ticked) tick else item.icon)
     })
-    else if (item.checked.contains(true)) Some(new MaterialIconView(MaterialIcon.Check, MenuRow.lead(points)))
+    else if (item.checked.contains(true)) Some(new MaterialIconView(tick, MenuRow.lead(points)))
     else if (item.icon.nonEmpty) Some(new MaterialIconView(item.icon, MenuRow.lead(points)))
     else None
   private val label = new TextView {
@@ -62,15 +68,15 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
     font.size @= points * 0.85
     color := Theme.muted()
   })
-  private val words = Column(2.0)((label :: detail.toList)*)
+  private val words = Column(menuLook.wordsGap)((label :: detail.toList)*)
   private val trail: Option[Component] =
     if (item.submenu.nonEmpty) Some(new MaterialIconView(MaterialIcon.ChevronRight, points * 1.15) {
       icon := Mirror.onward
       color := ink()
     })
     // the tick of one with a picture where its icon would be, at its end, there however it starts
-    else if (item.picture.nonEmpty && tickable) Some(new MaterialIconView(MaterialIcon.Check, points * 1.15) {
-      icon := (if (item.ticked) MaterialIcon.Check else MaterialIcon.Empty)
+    else if (item.picture.nonEmpty && tickable) Some(new MaterialIconView(tick, points * 1.15) {
+      icon := (if (item.ticked) tick else MaterialIcon.Empty)
       color := ink()
       // as wide ticked or not, so the row does not change as it is
       size.width @= points * 1.15
@@ -101,11 +107,11 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
       size.width := MenuRow.this.size.width() - pad
       size.height @= 1.0
       position.left @= pad / 2.0
-      position.top @= points * 0.45
+      position.top @= menuLook.separatorTop
       backgroundColor := Theme.border()
     }
     semantics @= Semantics("separator")
-    size.height @= points * 0.9 + 1.0
+    size.height @= menuLook.rowRise + 1.0
     children += rule
   }
   else {
@@ -114,7 +120,7 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
     semantics := Semantics(if (item.on.nonEmpty || item.checked.nonEmpty) "menuitemcheckbox" else "menuitem",
       label = item.label, checked = if (item.on.nonEmpty || item.checked.nonEmpty) Some(item.ticked) else None)
     disabled @= !item.enabled
-    size.height := words.size.height() + points * 0.9
+    size.height := words.size.height() + menuLook.rowRise
     // lit where the focus is drawn, or under the mouse that brought it, as its lighting says (`Lighting`)
     backgroundColor :=
       MenuRow.fill(lighting().lit(focused(), focusShown() || (lighting().hover && pointed())), item.active)
@@ -123,7 +129,7 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
       borderWidth @= MenuRow.ring
       borderColor := Theme.accent()
     }
-    radius @= points * 0.35
+    radius @= menuLook.rowCorner
     lead.foreach { l =>
       l match {
         case glyph: TextView => glyph.color := ink()

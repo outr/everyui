@@ -13,10 +13,13 @@ import reactify.*
   *
   * The icon, the badge and its tail are made only once a decoration has one, and kept from then on: most rows have
   * none, and a list of plain rows made three views for each row it drew that drew nothing. */
-class RowLabel(text: => String, look: => Decoration, width: => Double, height: => Double, points: Double = 14.0)
+class RowLabel(text: => String, look: => Decoration, width: => Double, height: => Double,
+               points: Double = VirtualList.defaults.look().points)
   extends Container {
+  // the room after its icon, its words and its badge, and between a badge and its tail (`ListLook`), read as it is made
+  private val labelLook: ListLook = VirtualList.defaults.look()
   private val glyphMade: Var[Option[MaterialIconView]] = own(Var(None))
-  private val iconRoom: Val[Double] = own(Val(if (look.icon.nonEmpty) points + 10.0 else 0.0))
+  private val iconRoom: Val[Double] = own(Val(if (look.icon.nonEmpty) points + labelLook.iconGap else 0.0))
   val label: TextView = new TextView {
     content := text
     // a list row is a line tall and cannot grow: its words are cut short, and read whole in its tip (`cut`)
@@ -24,16 +27,17 @@ class RowLabel(text: => String, look: => Decoration, width: => Double, height: =
     font.size @= points
     font.weight := look.weight
     color := look.color.getOrElse(Theme.text())
-    maxWidth := math.max(width - iconRoom() - RowLabel.pad, 0.0)
+    maxWidth := math.max(width - iconRoom() - labelLook.labelPad, 0.0)
     position.left := ListRow.along(iconRoom(), size.width(), width)
     position.top := (height - size.height()) / 2.0
   }
   // between the text, a gap after it, and the end
-  private val room: Val[Double] = own(Val(width - RowLabel.pad - iconRoom() - label.size.width() - RowLabel.pad))
+  private val room: Val[Double] = own(Val(width - labelLook.labelPad - iconRoom() - label.size.width() -
+    labelLook.labelPad))
   private val tailMade: Var[Option[TextView]] = own(Var(None))
   // what the tail leaves the badge, and where the badge ends
   private val tailSpan: Val[Double] = own(Val(if (look.badgeTail.isEmpty) 0.0
-    else tailMade().map(_.size.width()).getOrElse(0.0) + RowLabel.tailGap))
+    else tailMade().map(_.size.width()).getOrElse(0.0) + labelLook.tailGap))
   private val badgeRoom: Val[Double] = own(Val(room() - tailSpan()))
   private val badgeMade: Var[Option[TextView]] = own(Var(None))
   // whether the tail is drawn: made, and drawn
@@ -69,7 +73,7 @@ class RowLabel(text: => String, look: => Decoration, width: => Double, height: =
       // drawn where it would have to be cut
       maxWidth := math.max(room(), 1.0)
       visible := look.badgeTail.nonEmpty && !elided() && size.width() <= room() + 0.5
-      position.left := ListRow.along(width - size.width() - RowLabel.pad, size.width(), width)
+      position.left := ListRow.along(width - size.width() - labelLook.labelPad, size.width(), width)
       position.top := (height - size.height()) / 2.0
     }
     tailMade @= Some(t)
@@ -88,7 +92,7 @@ class RowLabel(text: => String, look: => Decoration, width: => Double, height: =
       // cut, it is drawn only with room for its ellipsis and a little of it
       visible := look.badge.nonEmpty && badgeRoom() > 0.0 && size.width() <= badgeRoom() + 0.5 &&
         (!elided() || badgeRoom() >= 2.0 * (points - 2.0)) && (look.badgeTail.isEmpty || tailShown())
-      position.left := ListRow.along(width - size.width() - RowLabel.pad - tailSpan(), size.width(), width)
+      position.left := ListRow.along(width - size.width() - labelLook.labelPad - tailSpan(), size.width(), width)
       position.top := (height - size.height()) / 2.0
     }
     badgeMade @= Some(b)

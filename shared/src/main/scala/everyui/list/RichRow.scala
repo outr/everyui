@@ -9,6 +9,7 @@ import everyui.easing.Easing
 import everyui.font.MaterialIcon
 import everyui.markdown.{MarkdownStyle, MarkdownView}
 import everyui.render.Platform
+import everyui.seam.Policy
 import everyui.task.{PartialAnimate, TaskInstance, sequential, synchronous}
 import everyui.theme.{FocusLook, Theme}
 import reactify.*
@@ -41,6 +42,8 @@ import scala.concurrent.duration.*
   * own before its avatar or icon, so nothing shifts as it shows: with the pointer over the row or the cursor on it, and
   * on every row on a touch screen. */
 class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
+  // its sizes, its list's (`RichRow.defaults.look`), read as it is made
+  private val sizes: RichRowLook = owner.rowSizes
   private val header: Val[Boolean] = own(Val(item().exists(_.header)))
   /** Whether it is the line an empty section shows in place of its items. */
   private val emptyLine: Val[Boolean] = own(Val(item().exists(_.empty)))
@@ -59,10 +62,10 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   /** Whether the list draws its sections as blocks (`RichStyle.Blocks`). */
   private val blocks: Val[Boolean] = own(Val(owner.style() == RichStyle.Blocks))
   // how far a section's header in a group is set in under the group's (never in a block)
-  private val nest: Val[Double] = own(Val(if (section().nonEmpty && item().exists(_.nested) && !blocks()) RichRow.nest
+  private val nest: Val[Double] = own(Val(if (section().nonEmpty && item().exists(_.nested) && !blocks()) sizes.nest
     else 0.0))
   // where the pieces start from either edge: inside the block's padding in a block
-  private val side: Val[Double] = own(Val(if (blocks()) RichRow.blockMargin + RichRow.blockPad else RichRow.inset))
+  private val side: Val[Double] = own(Val(if (blocks()) sizes.blockMargin + sizes.blockPad else sizes.inset))
   // how tall the row's own line is, and the room a block leaves above and below it (its padding, and the gap after it)
   // how tall an item's words are, with the room round them: a title or a detail that wraps (words wrap by default) makes
   // its row taller, the list measuring each row
@@ -71,16 +74,16 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   // under the title (`RichSection.subtitle`)
   private val line: Val[Double] = own(Val(
     if (header()) {
-      if (!blocks()) RichRow.headerHeight else if (group().nonEmpty) RichRow.captionHeight else RichRow.blockHeader
+      if (!blocks()) sizes.headerHeight else if (group().nonEmpty) sizes.captionHeight else sizes.blockHeader
     }
-    else if (emptyLine()) RichRow.emptyHeight
-    else math.max(if (tall()) RichRow.tallHeight else RichRow.shortHeight, wordsTall())))
+    else if (emptyLine()) sizes.emptyHeight
+    else math.max(if (tall()) sizes.tallHeight else sizes.shortHeight, wordsTall())))
   private val subtitleUnder: Var[Double] = own(Var(0.0))
   private val base: Val[Double] = own(Val(line() + subtitleUnder()))
-  private val above: Val[Double] = own(Val(if (blocks() && !header() && item().exists(_.blockStart)) RichRow.blockPad
+  private val above: Val[Double] = own(Val(if (blocks() && !header() && item().exists(_.blockStart)) sizes.blockPad
     else 0.0))
   private val below: Val[Double] = own(Val(if (blocks() && item().exists(_.blockEnd))
-    (if (header()) 0.0 else RichRow.blockPad) + RichRow.blockGap else 0.0))
+    (if (header()) 0.0 else sizes.blockPad) + sizes.blockGap else 0.0))
   // where a piece `h` tall sits, in the middle of the row's line
   private def middle(h: Double): Double = above() + (line() - h) / 2.0
   private val headerHasMenu: Val[Boolean] = own(Val(group() match {
@@ -93,20 +96,20 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
     (hovered() || (current() && cursorShown()) || (chosen() && Platform.touchSupport() && !Platform.pointerSupport()))))
   // the room a grip takes at an item's start while its list drags them (`RichList.dragsItems`), shown or not, so the
   // row never shifts as it comes and goes
-  private val gripRoom: Val[Double] = own(Val(if (item().exists(_.item.nonEmpty) && owner.dragsItems()) RichRow.gripRoom
+  private val gripRoom: Val[Double] = own(Val(if (item().exists(_.item.nonEmpty) && owner.dragsItems()) sizes.gripRoom
     else 0.0))
   // where an item's avatar or icon starts, from the start edge: past its grip's room
   private val itemStart: Val[Double] = own(Val(side() + gripRoom()))
-  private val lead: Val[Double] = own(Val(if (tall()) RichRow.tallLead else RichRow.shortLead))
+  private val lead: Val[Double] = own(Val(if (tall()) sizes.tallLead else sizes.shortLead))
   private val hasLead: Val[Boolean] = own(Val(look().exists(l => l.who.nonEmpty || l.icon.nonEmpty)))
   /** Where the title starts, from the start edge. */
-  private val textStart: Val[Double] = own(Val(itemStart() + (if (hasLead()) lead() + 10.0 else 0.0)))
+  private val textStart: Val[Double] = own(Val(itemStart() + (if (hasLead()) lead() + sizes.leadGap else 0.0)))
   // the end edge the trailing pieces line up against, clear of the list's scroll thumb
   private val end: Val[Double] = own(Val(size.width() - side()))
   // a block's ▾ or ▸, at a header's end: a section's always, a group's caption only while it is closed
   private val toggles: Val[Boolean] = own(Val(blocks() && header() && (section().nonEmpty ||
     item().exists(l => l.groupHead.nonEmpty && !l.open))))
-  private val toggleRoom: Val[Double] = own(Val(if (toggles()) RichRow.toggleSize + 6.0 else 0.0))
+  private val toggleRoom: Val[Double] = own(Val(if (toggles()) sizes.toggleSize + sizes.toggleGap else 0.0))
   // the section's action (or the item's), where it has one, and whether the cursor is on it rather than on the row
   private val actionOf: Val[Option[RichAction]] = own(Val(section().flatMap(_.action).orElse(look().flatMap(_.action))))
   private val onAction: Val[Boolean] = own(Val(current() && active() && owner.atAction() && actionOf().nonEmpty))
@@ -121,13 +124,13 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   private val onButtons: Val[Boolean] = own(Val(current() && active() && owner.atButton() >= 0 && expansionOf().nonEmpty))
 
   // ---- a header ----
-  private val chevron = new MaterialIconView(MaterialIcon.ExpandMore, 18.0) {
-    icon := (if (item().exists(_.open)) MaterialIcon.ExpandMore
-      else if (everyui.i18n.Direction.rtl()) MaterialIcon.ChevronLeft else MaterialIcon.ChevronRight)
+  private val chevron = new MaterialIconView(owner.opened, sizes.chevron) {
+    icon := (if (item().exists(_.open)) owner.opened
+      else if (everyui.i18n.Direction.rtl()) owner.closedBackward else owner.closedOnward)
     color := (if (group().nonEmpty) Theme.text() else Theme.muted())
     visible := header() && !blocks()
-    position.left := ListRow.along(ListRow.inset + nest(), 18.0, RichRow.this.size.width())
-    position.top := middle(18.0)
+    position.left := ListRow.along(sizes.listInset + nest(), sizes.chevron, RichRow.this.size.width())
+    position.top := middle(sizes.chevron)
   }
   // a group's header a level above a section's: bold, in the text's colour, where a section's is muted (in a block, a
   // section's title is in the text's colour, the block itself setting it apart)
@@ -139,12 +142,12 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
         else item().filter(_.header).map(_.count.toString).getOrElse("")),
     // short of the ⋮ where any header has a menu, and of the action where any section has one, so the counts keep one
     // line as the ⋮ comes and goes (in a block, short of its count, which a long title never hides, and its action)
-    if (blocks()) countStart() - (if (section().exists(_.action.nonEmpty)) RichRow.headerMore else 0.0) - side()
-    else RichRow.this.size.width() - ListRow.inset - 22.0 - RichRow.inset + 8.0 - nest() -
-      (if (owner.headersHaveMenus()) RichRow.headerMore - 2.0 else 0.0) -
-      (if (owner.headersHaveActions()) RichRow.headerMore else 0.0), line(), 12.5)
-  heading.position.left := ListRow.along(if (blocks()) side() else ListRow.inset + 22.0 + nest(), heading.size.width(),
-    size.width())
+    if (blocks()) countStart() - (if (section().exists(_.action.nonEmpty)) sizes.headerMore else 0.0) - side()
+    else RichRow.this.size.width() - sizes.listInset - sizes.chevronRoom - sizes.inset + sizes.headingGrace - nest() -
+      (if (owner.headersHaveMenus()) sizes.headerMore - sizes.moreOverlap else 0.0) -
+      (if (owner.headersHaveActions()) sizes.headerMore else 0.0), line(), sizes.headingPoints)
+  heading.position.left := ListRow.along(if (blocks()) side() else sizes.listInset + sizes.chevronRoom + nest(),
+    heading.size.width(), size.width())
   heading.position.top := above()
   heading.visible := header() && !(blocks() && group().nonEmpty)
   // a header is a line tall: its title cut short is read whole in its tip
@@ -162,12 +165,12 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   viewFor(look())
   look.attach(viewFor)
   /** The header's ⋮, opening its section's (or group's) menu: a little smaller than an item's, to fit the header. */
-  val sectionMore: IconButton = new IconButton(MaterialIcon.MoreVert, RichList.moreLabel, () => openSectionMore()) {
-    size.width @= RichRow.headerMore
-    size.height @= RichRow.headerMore
-    radius @= RichRow.headerMore / 2.0
-    icon.position.left @= (RichRow.headerMore - 22.0) / 2.0
-    icon.position.top @= (RichRow.headerMore - 22.0) / 2.0
+  val sectionMore: IconButton = new IconButton(owner.moreGlyph, RichList.moreLabel, () => openSectionMore()) {
+    size.width @= sizes.headerMore
+    size.height @= sizes.headerMore
+    radius @= sizes.headerMore / 2.0
+    icon.position.left @= (sizes.headerMore - sizes.glyph) / 2.0
+    icon.position.top @= (sizes.headerMore - sizes.glyph) / 2.0
     visible := sectionMenuShows()
   }
   sectionMore.focusable @= false
@@ -184,45 +187,45 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
     position.left := ListRow.along(itemStart(), diameter, RichRow.this.size.width())
     position.top := middle(diameter)
   }
-  val tallFace: Avatar = face(RichRow.tallLead, tall())
-  private val shortFace: Avatar = face(RichRow.shortLead, !tall())
-  private val glyph = new MaterialIconView(MaterialIcon.Empty, 22.0) {
+  val tallFace: Avatar = face(sizes.tallLead, tall())
+  private val shortFace: Avatar = face(sizes.shortLead, !tall())
+  private val glyph = new MaterialIconView(MaterialIcon.Empty, sizes.glyph) {
     icon := look().flatMap(l => if (l.who.isEmpty) l.icon else None).getOrElse(MaterialIcon.Empty)
     color := look().flatMap(_.iconColor).getOrElse(Theme.muted())
     visible := look().exists(l => l.who.isEmpty && l.icon.nonEmpty)
-    position.left := ListRow.along(itemStart() + (lead() - 22.0) / 2.0, 22.0, RichRow.this.size.width())
-    position.top := middle(22.0)
+    position.left := ListRow.along(itemStart() + (lead() - sizes.glyph) / 2.0, sizes.glyph, RichRow.this.size.width())
+    position.top := middle(sizes.glyph)
   }
 
   val time: TextView = new TextView {
     content := look().flatMap(_.time).map(t => owner.timeText(t, owner.now())).getOrElse("")
-    font.size @= 11.5
+    font.size @= sizes.timePoints
     font.weight := (if (unread()) FontWeight.SemiBold else FontWeight.Normal)
     color := (if (unread()) Theme.accentText() else Theme.muted())
     visible := look().exists(_.time.nonEmpty) && !menuShows()
   }
-  val mark: MaterialIconView = new MaterialIconView(MaterialIcon.Empty, 14.0) {
+  val mark: MaterialIconView = new MaterialIconView(MaterialIcon.Empty, sizes.markSide) {
     icon := look().flatMap(_.mark).getOrElse(MaterialIcon.Empty)
     color := Theme.muted()
     visible := look().exists(_.mark.nonEmpty) && !menuShows()
   }
   val countText: TextView = new TextView {
     content := RichList.countText(look().map(_.count).getOrElse(0))
-    font.size @= 11.0
+    font.size @= sizes.countPoints
     font.weight @= FontWeight.SemiBold
     color := Theme.onAccent()
   }
   private val badge: Container = new Container {
-    size.height @= 18.0
-    size.width := math.max(18.0, countText.size.width() + 10.0)
-    radius @= 9.0
+    size.height @= sizes.badgeSide
+    size.width := math.max(sizes.badgeSide, countText.size.width() + sizes.badgePad)
+    radius @= sizes.badgeSide / 2.0
     backgroundColor := (if (unread()) Theme.accent() else Theme.muted())
     visible := look().exists(_.count > 0) && !menuShows()
     children += countText
   }
   countText.position.center := badge.size.width() / 2.0
-  countText.position.middle := 9.0
-  val more: IconButton = new IconButton(MaterialIcon.MoreVert, RichList.moreLabel, () => openMore()) {
+  countText.position.middle := sizes.badgeSide / 2.0
+  val more: IconButton = new IconButton(owner.moreGlyph, RichList.moreLabel, () => openMore()) {
     visible := menuShows()
   }
   more.focusable @= false
@@ -231,69 +234,71 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   private def span(c: Component, gap: Double): Double = if (c.visible()) c.size.width() + gap else 0.0
   private val firstTrail: Val[Double] = own(Val(
     if (menuShows()) more.size.width()
-    else span(time, 0.0) + span(mark, 4.0) + (if (tall()) 0.0 else span(badge, 6.0))))
+    else span(time, 0.0) + span(mark, sizes.markGap) + (if (tall()) 0.0 else span(badge, sizes.badgeGap))))
   private val secondTrail: Val[Double] = own(Val(if (menuShows()) more.size.width() else span(badge, 0.0)))
   // in a row with an action, the room its trailing pieces take whichever show (the ⋮ or the time, the mark and the badge),
   // so the action and the title keep their places as the ⋮ comes and goes
   private val itemAction: Val[Boolean] = own(Val(!header() && look().exists(_.action.nonEmpty)))
   private val restTrail: Val[Double] = own(Val(if (!itemAction()) 0.0 else math.max(
     (if (look().exists(_.time.nonEmpty)) time.size.width() else 0.0) +
-      (if (look().exists(_.mark.nonEmpty)) mark.size.width() + 4.0 else 0.0) +
-      (if (!tall() && look().exists(_.count > 0)) badge.size.width() + 6.0 else 0.0),
+      (if (look().exists(_.mark.nonEmpty)) mark.size.width() + sizes.markGap else 0.0) +
+      (if (!tall() && look().exists(_.count > 0)) badge.size.width() + sizes.badgeGap else 0.0),
     // (the ⋮'s glyph, its box reaching 6 past the end and 5 round the glyph)
-    if (item().flatMap(_.item).exists(t => owner.menu()(t).nonEmpty)) more.size.width() - 11.0 else 0.0)))
+    if (item().flatMap(_.item).exists(t => owner.menu()(t).nonEmpty)) more.size.width() - sizes.moreSlack else 0.0)))
 
   val title: TextView = new TextView {
     content := look().map(_.title).getOrElse("")
-    font.size @= 14.0
+    font.size @= sizes.titlePoints
     font.weight := (if (unread()) FontWeight.Bold else FontWeight.Normal)
     color := Theme.text()
     // (short of the action, where the row has one, whether it shows or not)
-    maxWidth := math.max(20.0, end() - textStart() - (if (itemAction()) restTrail() + RichRow.headerMore else firstTrail()) -
-      8.0)
+    maxWidth := math.max(20.0, end() - textStart() -
+      (if (itemAction()) restTrail() + sizes.headerMore else firstTrail()) -
+      sizes.wordsEnd)
     visible := !header() && !editing()
   }
   val detail: TextView = new TextView {
     content := look().flatMap(_.detail).getOrElse("")
-    font.size @= 12.5
+    font.size @= sizes.detailPoints
     color := (if (unread()) Theme.text() else Theme.muted())
-    maxWidth := math.max(20.0, end() - textStart() - secondTrail() - 8.0)
+    maxWidth := math.max(20.0, end() - textStart() - secondTrail() - sizes.wordsEnd)
     visible := tall()
   }
 
   // an item's meter (`RichLook.meter`), and how tall its line is once it is made (the first time a row shows one)
   private val meterOf: Val[Option[RichMeter]] = own(Val(if (header() || emptyLine()) None else look().flatMap(_.meter)))
   private val meterTall: Var[Double] = own(Var(0.0))
-  private val meterRoom: Val[Double] = own(Val(if (meterOf().nonEmpty) meterTall() + RichRow.meterGap else 0.0))
+  private val meterRoom: Val[Double] = own(Val(if (meterOf().nonEmpty) meterTall() + sizes.meterGap else 0.0))
 
   wordsTall := (if (header() || emptyLine()) 0.0
-    else if (tall()) title.size.height() + detail.size.height() + 2.0 + meterRoom() + RichRow.wordsPad
-    else title.size.height() + meterRoom() + RichRow.wordsPad)
+    else if (tall()) title.size.height() + detail.size.height() + sizes.lineGap + meterRoom() + sizes.wordsPad
+    else title.size.height() + meterRoom() + sizes.wordsPad)
 
   // the title's line in the middle of a short row, the two lines together in the middle of a tall one
   // (and with its meter's line under them)
   private val titleTop: Val[Double] = own(Val(above() + (base() - title.size.height() -
-    (if (tall()) detail.size.height() + 2.0 else 0.0) - meterRoom()) / 2.0))
+    (if (tall()) detail.size.height() + sizes.lineGap else 0.0) - meterRoom()) / 2.0))
   private def from(start: => Double, c: Component): Unit =
     c.position.left := ListRow.along(start, c.size.width(), RichRow.this.size.width())
   from(textStart(), title)
   title.position.top := titleTop()
   from(textStart(), detail)
-  detail.position.top := titleTop() + title.size.height() + 2.0
+  detail.position.top := titleTop() + title.size.height() + sizes.lineGap
   private val lineMiddle: Val[Double] = own(Val(titleTop() + title.size.height() / 2.0))
   private val detailMiddle: Val[Double] = own(Val(detail.position.top() + detail.size.height() / 2.0))
   // at the end: in a tall row the time (and the mark before it) on the title's line and the badge under them; in a
   // short one the mark, the time and the badge in a line
   from(end() - badge.size.width(), badge)
-  badge.position.top := (if (tall()) detailMiddle() else lineMiddle()) - 9.0
-  from(end() - (if (tall()) 0.0 else span(badge, 6.0)) - time.size.width(), time)
+  badge.position.top := (if (tall()) detailMiddle() else lineMiddle()) - sizes.badgeSide / 2.0
+  from(end() - (if (tall()) 0.0 else span(badge, sizes.badgeGap)) - time.size.width(), time)
   time.position.top := lineMiddle() - time.size.height() / 2.0
-  from(end() - (if (tall()) 0.0 else span(badge, 6.0)) - span(time, 4.0) - 14.0, mark)
-  mark.position.top := lineMiddle() - 7.0
-  from(end() - more.size.width() + 6.0, more)
+  from(end() - (if (tall()) 0.0 else span(badge, sizes.badgeGap)) - span(time, sizes.markGap) - sizes.markSide,
+    mark)
+  mark.position.top := lineMiddle() - sizes.markSide / 2.0
+  from(end() - more.size.width() + sizes.moreReach, more)
   more.position.top := middle(more.size.height())
   // (in a block, before the ▾ or ▸ at the header's end)
-  from(end() - toggleRoom() - sectionMore.size.width() + 6.0, sectionMore)
+  from(end() - toggleRoom() - sectionMore.size.width() + sizes.moreReach, sectionMore)
   sectionMore.position.top := (if (blocks() && group().nonEmpty) captionMiddle() - sectionMore.size.height() / 2.0
     else middle(sectionMore.size.height()))
 
@@ -325,18 +330,19 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   // ---- a block (RichStyle.Blocks): made the first time the list draws them, so a tree's rows have none of it ----
   private lazy val inBlock: Val[Boolean] = own(Val(blocks() && item().exists(_.groupHead.isEmpty)))
   // the block's part behind this row: down to the gap under the block
-  private lazy val part: Val[Double] = own(Val(size.height() - (if (item().exists(_.blockEnd)) RichRow.blockGap else 0.0)))
+  private lazy val part: Val[Double] = own(Val(size.height() -
+    (if (item().exists(_.blockEnd)) sizes.blockGap else 0.0)))
   private[list] lazy val panel: Container = new Container {
     // past the part's top and bottom by a corner where the block goes on, so only the block's own corners are round
-    size.width := math.max(0.0, RichRow.this.size.width() - 2.0 * RichRow.blockMargin)
-    position.top := (if (item().exists(_.blockStart)) 0.0 else -RichRow.blockRadius)
-    size.height := part() + (if (item().exists(_.blockStart)) 0.0 else RichRow.blockRadius) +
-      (if (item().exists(_.blockEnd)) 0.0 else RichRow.blockRadius)
-    radius @= RichRow.blockRadius
+    size.width := math.max(0.0, RichRow.this.size.width() - 2.0 * sizes.blockMargin)
+    position.top := (if (item().exists(_.blockStart)) 0.0 else -sizes.blockCorner)
+    size.height := part() + (if (item().exists(_.blockStart)) 0.0 else sizes.blockCorner) +
+      (if (item().exists(_.blockEnd)) 0.0 else sizes.blockCorner)
+    radius @= sizes.blockCorner
     backgroundColor := RichRow.blockTint()
   }
   private[list] lazy val holder: Container = new Container {
-    position.left @= RichRow.blockMargin
+    position.left @= sizes.blockMargin
     size.width := panel.size.width()
     size.height := part()
     visible := inBlock()
@@ -344,11 +350,11 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   }
   // the cursor, the pointer and the item chosen, inside the block's padding
   private[list] lazy val light: Container = new Container {
-    position.left @= RichRow.blockMargin + RichRow.blockPad / 2.0
-    position.top := above() + 2.0
-    size.width := math.max(0.0, RichRow.this.size.width() - 2.0 * RichRow.blockMargin - RichRow.blockPad)
-    size.height := math.max(0.0, base() + extra() - 4.0)
-    radius @= RichRow.blockRadius - 3.0
+    position.left @= sizes.blockMargin + sizes.blockPad / 2.0
+    position.top := above() + sizes.lightInset
+    size.width := math.max(0.0, RichRow.this.size.width() - 2.0 * sizes.blockMargin - sizes.blockPad)
+    size.height := math.max(0.0, base() + extra() - sizes.lightInset * 2.0)
+    radius @= math.max(0.0, sizes.blockCorner - sizes.blockPad / 2.0)
     backgroundColor := (if (blocks()) lit() else Color.Clear)
     borderWidth := (if (blocks() && current() && cursorShown() && !onAction() && !onButtons()) 1.0 else 0.0)
     borderColor := FocusLook.ringOf(Theme.accent())
@@ -357,36 +363,37 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   // a group's title over its blocks: small, muted, in capitals, a little spaced
   private[list] lazy val caption: TextView = new TextView {
     content := group().map(_.title.toUpperCase).getOrElse("")
-    font.size @= 11.0
+    font.size @= sizes.captionPoints
     font.weight @= FontWeight.SemiBold
     font.letterSpacing @= 0.8
     color := Theme.muted()
     maxWidth := math.max(20.0, RichRow.this.size.width() - side() - side() - toggleRoom() -
-      (if (headerHasMenu()) RichRow.headerMore else 0.0))
+      (if (headerHasMenu()) sizes.headerMore else 0.0))
     visible := blocks() && group().nonEmpty
     position.left := ListRow.along(side(), size.width(), RichRow.this.size.width())
-    position.top := above() + base() - RichRow.captionBelow - size.height()
+    position.top := above() + base() - sizes.captionBelow - size.height()
   }
   private lazy val captionMiddle: Val[Double] = own(Val(caption.position.top() + caption.size.height() / 2.0))
-  private[list] lazy val toggle: MaterialIconView = new MaterialIconView(MaterialIcon.ExpandMore, RichRow.toggleSize) {
-    icon := (if (item().exists(_.open)) MaterialIcon.ExpandMore
-      else if (everyui.i18n.Direction.rtl()) MaterialIcon.ChevronLeft else MaterialIcon.ChevronRight)
+  private[list] lazy val toggle: MaterialIconView = new MaterialIconView(owner.opened, sizes.toggleSize) {
+    icon := (if (item().exists(_.open)) owner.opened
+      else if (everyui.i18n.Direction.rtl()) owner.closedBackward else owner.closedOnward)
     color := Theme.muted()
     visible := toggles()
-    position.left := ListRow.along(RichRow.this.size.width() - side() - RichRow.toggleSize, RichRow.toggleSize,
+    position.left := ListRow.along(RichRow.this.size.width() - side() - sizes.toggleSize, sizes.toggleSize,
       RichRow.this.size.width())
-    position.top := (if (group().nonEmpty) captionMiddle() - RichRow.toggleSize / 2.0 else middle(RichRow.toggleSize))
+    position.top := (if (group().nonEmpty) captionMiddle() - sizes.toggleSize / 2.0 else middle(sizes.toggleSize))
   }
   // a section's count at its bar's end, before its ⋮ (in one line down the list where any header has one) and its ▾
   private[list] lazy val count: TextView = new TextView {
     content := item().filter(_.header).map(_.count.toString).getOrElse("")
-    font.size @= 10.5
+    font.size @= sizes.blockCountPoints
     color := Theme.muted()
     visible := blocks() && section().exists(_.showCount)
     position.top := middle(size.height())
   }
   private lazy val countStart: Val[Double] = {
-    val start = own(Val(end() - toggleRoom() - (if (owner.headersHaveMenus()) RichRow.headerMore - 2.0 else 0.0) -
+    val start = own(Val(end() - toggleRoom() -
+      (if (owner.headersHaveMenus()) sizes.headerMore - sizes.moreOverlap else 0.0) -
       count.size.width()))
     count.position.left := ListRow.along(start(), count.size.width(), RichRow.this.size.width())
     start
@@ -407,11 +414,11 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
     * tree (short of the ⋮ where any header has one); or the item's (`RichLook.action`) before its time, its mark and its
     * badge, or its ⋮. Lit and ringed as the ⋮ is, and while the cursor is on it. */
   private[list] lazy val actionButton: IconButton = new IconButton(MaterialIcon.Empty, "", () => actionOf().foreach(_.run())) {
-    size.width @= RichRow.headerMore
-    size.height @= RichRow.headerMore
-    radius @= RichRow.headerMore / 2.0
-    icon.position.left @= (RichRow.headerMore - 22.0) / 2.0
-    icon.position.top @= (RichRow.headerMore - 22.0) / 2.0
+    size.width @= sizes.headerMore
+    size.height @= sizes.headerMore
+    radius @= sizes.headerMore / 2.0
+    icon.position.left @= (sizes.headerMore - sizes.glyph) / 2.0
+    icon.position.top @= (sizes.headerMore - sizes.glyph) / 2.0
     icon.icon := actionOf().map(_.icon).getOrElse(MaterialIcon.Empty)
     tooltip := actionOf().map(_.label).getOrElse("")
     semantics := Semantics.button(actionOf().map(_.label).getOrElse(""))
@@ -425,7 +432,7 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   /** The words an open section that holds nothing shows in place of its items (`RichSection.empty`), muted. */
   private[list] lazy val emptyText: TextView = new TextView {
     content := item().filter(_.empty).flatMap(_.section.empty).getOrElse("")
-    font.size @= 13.0
+    font.size @= sizes.emptyPoints
     color := Theme.muted()
     maxWidth := math.max(20.0, end() - side())
     visible := emptyLine()
@@ -443,11 +450,13 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
     actionButton.focusable @= false
     // (a header's glyph 6 short of the count in a block; in a tree, its glyph's end at the end, or the ⋮'s gap before
     // it; an item's glyph 6 short of its trailing pieces on the title's line, or at the end without any)
-    from(if (!header()) end() - restTrail() - (if (restTrail() > 0.0) 6.0 else 0.0) - RichRow.headerMore + 3.0
-      else if (blocks()) countStart() - RichRow.headerMore - 3.0
-      else end() - (if (owner.headersHaveMenus()) RichRow.headerMore - 2.0 else 0.0) - RichRow.headerMore + 3.0,
+    from(if (!header()) end() - restTrail() - (if (restTrail() > 0.0) sizes.actionGap else 0.0) - sizes.headerMore +
+      sizes.actionInset
+      else if (blocks()) countStart() - sizes.headerMore - sizes.actionInset
+      else end() - (if (owner.headersHaveMenus()) sizes.headerMore - sizes.moreOverlap else 0.0) - sizes.headerMore +
+        sizes.actionInset,
       actionButton)
-    actionButton.position.top := (if (header()) middle(RichRow.headerMore) else lineMiddle() - RichRow.headerMore / 2.0)
+    actionButton.position.top := (if (header()) middle(sizes.headerMore) else lineMiddle() - sizes.headerMore / 2.0)
     children += actionButton
   }
   actionOf.attach(a => if (a.nonEmpty) makeAction())
@@ -470,21 +479,21 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   /** The meter's words at its end, muted, never cut: wrapped within the row's words where they are wider. */
   private[list] lazy val meterWords: TextView = new TextView {
     content := meterOf().map(_.words).getOrElse("")
-    font.size @= 11.5
+    font.size @= sizes.meterPoints
     color := Theme.muted()
     maxWidth := math.max(20.0, end() - textStart())
     visible := meterOf().exists(_.words.nonEmpty)
   }
   // whether its words leave the bar too little room beside them, and so go on a line under it
   private lazy val meterStacked: Val[Boolean] = own(Val(meterWords.visible() &&
-    meterWords.size.width() + RichRow.meterWordsGap + RichRow.meterLeast > end() - textStart()))
+    meterWords.size.width() + sizes.meterWordsGap + RichRow.meterLeast > end() - textStart()))
   /** The meter's bar (EveryUI's own `ProgressBar`), in the room its words leave, its colour turning as it fills
     * (`RichMeter.tone`); a progress bar to a screen reader, its value its words. */
-  private[list] lazy val meterBar: ProgressBar = new ProgressBar(RichRow.meterLeast, RichRow.meterThick) {
+  private[list] lazy val meterBar: ProgressBar = new ProgressBar(RichRow.meterLeast, sizes.meterThick) {
     fraction := meterOf().map(_.filled).getOrElse(0.0)
     fill := meterOf().map(_.tone).getOrElse(Theme.accent())
     size.width := math.max(RichRow.meterLeast, end() - textStart() -
-      (if (meterWords.visible() && !meterStacked()) meterWords.size.width() + RichRow.meterWordsGap else 0.0))
+      (if (meterWords.visible() && !meterStacked()) meterWords.size.width() + sizes.meterWordsGap else 0.0))
     visible := meterOf().nonEmpty
     semantics := {
       val percent = math.round(meterOf().map(_.filled).getOrElse(0.0) * 100.0).toDouble
@@ -494,15 +503,15 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   private var meterMade = false
   private def makeMeter(): Unit = if (!meterMade) {
     meterMade = true
-    meterTall := (if (meterStacked()) RichRow.meterThick + RichRow.meterGap + meterWords.size.height()
-      else math.max(RichRow.meterThick, if (meterWords.visible()) meterWords.size.height() else 0.0))
+    meterTall := (if (meterStacked()) sizes.meterThick + sizes.meterGap + meterWords.size.height()
+      else math.max(sizes.meterThick, if (meterWords.visible()) meterWords.size.height() else 0.0))
     // under the title (and the detail), the bar and its words in the middle of their line, or the words under the bar
-    val top = own(Val(titleTop() + title.size.height() + (if (tall()) detail.size.height() + 2.0 else 0.0) +
-      RichRow.meterGap))
+    val top = own(Val(titleTop() + title.size.height() + (if (tall()) detail.size.height() + sizes.lineGap else 0.0) +
+      sizes.meterGap))
     from(textStart(), meterBar)
-    meterBar.position.top := top() + (if (meterStacked()) 0.0 else (meterTall() - RichRow.meterThick) / 2.0)
+    meterBar.position.top := top() + (if (meterStacked()) 0.0 else (meterTall() - sizes.meterThick) / 2.0)
     from(if (meterStacked()) textStart() else end() - meterWords.size.width(), meterWords)
-    meterWords.position.top := (if (meterStacked()) top() + RichRow.meterThick + RichRow.meterGap
+    meterWords.position.top := (if (meterStacked()) top() + sizes.meterThick + sizes.meterGap
       else top() + (meterTall() - meterWords.size.height()) / 2.0)
     children ++= List(meterBar, meterWords)
   }
@@ -512,11 +521,12 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   // ---- a section's subtitle (RichSection.subtitle): made the first time a header shows one ----
   private val subtitleOf: Val[Option[String]] = own(Val(section().flatMap(_.subtitle).filter(_.nonEmpty)))
   // where the header's words start, from the start edge
-  private val headingStart: Val[Double] = own(Val(if (blocks()) side() else ListRow.inset + 22.0 + nest()))
+  private val headingStart: Val[Double] = own(Val(if (blocks()) side()
+    else sizes.listInset + sizes.chevronRoom + nest()))
   // the subtitle on one line, measured out of sight and taking no room: whether it fits beside the title
   private lazy val subtitleLine: TextView = new TextView {
     content := subtitleOf().getOrElse("")
-    font.size @= RichRow.subtitlePoints
+    font.size @= sizes.subtitlePoints
   }
   private lazy val measuring: Container = new Container {
     size.width @= 0.0
@@ -526,14 +536,14 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   }
   // the room between the title's words and the header's count (its badge, in a tree)
   private lazy val besideRoom: Val[Double] = own(Val(heading.size.width() - heading.textStart -
-    heading.label.size.width() - RowLabel.pad - (if (heading.badgeShown() > 0.0) heading.badgeShown() + RowLabel.pad
+    heading.label.size.width() - sizes.labelPad - (if (heading.badgeShown() > 0.0) heading.badgeShown() + sizes.labelPad
     else 0.0)))
   private lazy val beside: Val[Boolean] = own(Val(subtitleLine.size.width() <= besideRoom()))
   /** The section's subtitle, muted: on the title's line after it where it fits there, else under it, wrapped within the
     * header's words, never cut short; the header as tall as it needs. */
   private[list] lazy val subtitleText: TextView = new TextView {
     content := subtitleOf().getOrElse("")
-    font.size @= RichRow.subtitlePoints
+    font.size @= sizes.subtitlePoints
     color := Theme.muted()
     maxWidth := math.max(20.0, if (beside()) besideRoom() else heading.size.width() - heading.textStart)
     visible := header() && subtitleOf().nonEmpty
@@ -541,12 +551,12 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   private var subtitleMade = false
   private def makeSubtitle(): Unit = if (!subtitleMade) {
     subtitleMade = true
-    from(headingStart() + heading.textStart + (if (beside()) heading.label.size.width() + RichRow.subtitleGap else 0.0),
+    from(headingStart() + heading.textStart + (if (beside()) heading.label.size.width() + sizes.subtitleGap else 0.0),
       subtitleText)
     subtitleText.position.top := (if (beside()) middle(subtitleText.size.height())
-      else above() + line() - RichRow.subtitleLift)
+      else above() + line() - sizes.subtitleLift)
     subtitleUnder := (if (subtitleText.visible() && !beside())
-      subtitleText.size.height() - RichRow.subtitleLift + RichRow.subtitleBelow else 0.0)
+      subtitleText.size.height() - sizes.subtitleLift + sizes.subtitleBelow else 0.0)
     children ++= List(measuring, subtitleText)
   }
   subtitleOf.attach(s => if (s.nonEmpty) makeSubtitle())
@@ -558,12 +568,12 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
     * busy ring, which reaches into the block's padding. */
   private[list] lazy val liveBar: Container = new Container {
     size.width @= RichRow.liveWidth
-    size.height := math.max(0.0, base() + extra() - 2.0 * RichRow.liveInset)
+    size.height := math.max(0.0, base() + extra() - 2.0 * sizes.liveInset)
     radius @= RichRow.liveWidth / 2.0
     backgroundColor := RichRow.liveEdge()
     visible := live()
-    position.left := ListRow.along(RichRow.liveFrom, RichRow.liveWidth, RichRow.this.size.width())
-    position.top := above() + RichRow.liveInset
+    position.left := ListRow.along(sizes.liveFrom, RichRow.liveWidth, RichRow.this.size.width())
+    position.top := above() + sizes.liveInset
   }
   private var liveMade = false
   private def makeLive(): Unit = if (!liveMade) {
@@ -577,12 +587,12 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   /** The grip at the start of an item's row while its list drags them: muted, in its own room before the avatar, shown
     * while the pointer is over the row or the cursor is on it, and on every row where there is no pointer. The whole
     * row drags, the grip only says so. */
-  private[list] lazy val grip: MaterialIconView = new MaterialIconView(MaterialIcon.DragIndicator, RichRow.gripSize) {
+  private[list] lazy val grip: MaterialIconView = new MaterialIconView(MaterialIcon.DragIndicator, sizes.gripSize) {
     color := Theme.muted()
     visible := gripRoom() > 0.0 && (hovered() || (current() && cursorShown()) ||
       (Platform.touchSupport() && !Platform.pointerSupport()))
-    position.left := ListRow.along(side() - RichRow.gripBefore, RichRow.gripSize, RichRow.this.size.width())
-    position.top := middle(RichRow.gripSize)
+    position.left := ListRow.along(side() - sizes.gripBefore, sizes.gripSize, RichRow.this.size.width())
+    position.top := middle(sizes.gripSize)
   }
   private var gripMade = false
   private def makeGrip(): Unit = if (!gripMade) {
@@ -621,16 +631,16 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   private var shapesMade: List[(MaterialIcon, String, Boolean)] = Nil
   // the buttons' places from the start of their line, and how far down: as many in a line as fit, the next under them
   private lazy val flow: Val[Vector[(Double, Double)]] = own(Val {
-    val room = bodyWidth() + RichRow.buttonLead
+    val room = bodyWidth() + sizes.buttonLead
     var x = 0.0
     var y = 0.0
     buttons().map { b =>
       if (x > 0.0 && x + b.size.width() > room) {
         x = 0.0
-        y += b.size.height() + 2.0
+        y += b.size.height() + sizes.buttonRowGap
       }
       val at = (x, y)
-      x += b.size.width() + 4.0
+      x += b.size.width() + sizes.buttonGap
       at
     }
   })
@@ -640,8 +650,9 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
     val at = flow()
     if (bs.isEmpty || at.size != bs.size) 0.0 else at(at.size - 1)._2 + bs(bs.size - 1).size.height()
   })
-  private lazy val bodyTop: Val[Double] = own(Val(above() + base() - 2.0))
-  private lazy val barTop: Val[Double] = own(Val(bodyTop() + textHeight() + (if (textHeight() > 0.0) 6.0 else 0.0)))
+  private lazy val bodyTop: Val[Double] = own(Val(above() + base() - sizes.bodyLift))
+  private lazy val barTop: Val[Double] = own(Val(bodyTop() + textHeight() +
+    (if (textHeight() > 0.0) sizes.textGap else 0.0)))
   private lazy val body: Container = new Container {
     visible := expansionOf().nonEmpty
     children ++= List(markdown, plain)
@@ -654,7 +665,7 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
     markdown.position.top := bodyTop()
     from(textStart(), plain)
     plain.position.top := bodyTop()
-    extra := (if (expansionOf().isEmpty) 0.0 else barTop() + barHeight() + RichRow.bodyBelow - above() - base())
+    extra := (if (expansionOf().isEmpty) 0.0 else barTop() + barHeight() + sizes.bodyBelow - above() - base())
     children += body
     expansionOf.attach(e => showBody(e))
     showBody(expansionOf())
@@ -700,7 +711,7 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   // the expansion's action `i`: its words after its glyph, in the danger colour where it is dangerous, lit and ringed
   // while the cursor is on it as the row's action is
   private def button(i: Int, a: RichAction): Button = {
-    val b = new Button(a.label, () => runButton(i), ButtonStyle.Text, Some(a.icon), RichRow.buttonPoints)
+    val b = new Button(a.label, () => runButton(i), ButtonStyle.Text, Some(a.icon), sizes.buttonPoints)
     b.danger @= a.danger
     b.focusable @= false
     val on: Val[Boolean] = b.own(Val(current() && active() && owner.atButton() == i))
@@ -708,7 +719,8 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
       else if (b.event.pointer.over()) Theme.controlLit() else Color.Clear)
     b.borderWidth := (if (on()) 1.5 else 0.0)
     b.borderColor := FocusLook.ringOf(Theme.accent())
-    b.position.left := ListRow.along(textStart() - RichRow.buttonLead + flow().drop(i).headOption.map(_._1).getOrElse(0.0),
+    b.position.left := ListRow.along(
+      textStart() - sizes.buttonLead + flow().drop(i).headOption.map(_._1).getOrElse(0.0),
       b.size.width(), RichRow.this.size.width())
     b.position.top := barTop() + flow().drop(i).headOption.map(_._2).getOrElse(0.0)
     b
@@ -721,7 +733,7 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
   expansionOf.attach(e => if (e.nonEmpty) makeBody())
   if (expansionOf().nonEmpty) makeBody()
 
-  override def editStart: Double = textStart() - 6.0
+  override def editStart: Double = textStart() - sizes.editBefore
 
   private def openSectionMore(): Unit = item().filter(_.header).foreach { l =>
     owner.list.current @= Some(l.key)
@@ -742,6 +754,12 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
 }
 
 object RichRow {
+  object defaults {
+    /** The sizes every `RichList`'s rows are drawn at (`RichRowLook`): EveryUI's own under the app's tokens, followed
+      * as they change, until the app gives its own. */
+    val look: Policy[RichRowLook] = new Policy(RichRowLook.fromTokens)
+  }
+
   val inset: Double = 12.0
   /** A meter's bar: how thick, how short it may be beside its words, the gap before them, and the gap above its line
     * (and between the bar and its words where they go under it). */

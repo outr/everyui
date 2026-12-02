@@ -10,13 +10,19 @@ import reactify.*
   * take shows under it (over it, `above`, near the list's foot) until the text changes. The arrows move along the text
   * rather than out of the field. */
 class RowEditor(initial: String) extends Container {
+  // its field's room and height, and its message's room and gap (`Theme.density`), read as it is made
+  private val fieldPad = Theme.density().of(6.0)
+  private val fieldHeight = Theme.density().of(20.0)
+  private val messagePadX = Theme.density().of(8.0)
+  private val messagePadY = Theme.density().of(4.0)
+  private val messageGap = Theme.density().of(2.0)
   val input: InputView = new InputView {
-    font.size @= 14.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().body, 14.0)
     color := Theme.text()
-    position.left @= 6.0
-    size.width := RowEditor.this.size.width() - 12.0
-    size.height @= 20.0
-    position.top := (RowEditor.this.size.height() - 20.0) / 2.0
+    position.left @= fieldPad
+    size.width := RowEditor.this.size.width() - fieldPad * 2.0
+    size.height @= fieldHeight
+    position.top := (RowEditor.this.size.height() - fieldHeight) / 2.0
   }
   val error: Var[String] = own(Var(""))
   val above: Var[Boolean] = own(Var(false))
@@ -27,16 +33,16 @@ class RowEditor(initial: String) extends Container {
   private val message = new Container {
     private val words = new TextView {
       content := error()
-      font.size @= 13.0
+      font.size @= Theme.typeScale().size(Theme.typeScale().small, 13.0)
       color := Theme.onAccent()
-      position.left @= 8.0
-      position.top @= 4.0
+      position.left @= messagePadX
+      position.top @= messagePadY
     }
     backgroundColor := Theme.danger()
-    radius @= 4.0
-    size.width := math.max(RowEditor.this.size.width(), words.size.width() + 16.0)
-    size.height := words.size.height() + 8.0
-    position.top := (if (above()) -size.height() - 2.0 else RowEditor.this.size.height() + 2.0)
+    radius @= Theme.shape().corner(Theme.shape().overlay, 4.0)
+    size.width := math.max(RowEditor.this.size.width(), words.size.width() + messagePadX * 2.0)
+    size.height := words.size.height() + messagePadY * 2.0
+    position.top := (if (above()) -size.height() - messageGap else RowEditor.this.size.height() + messageGap)
     visible := error().nonEmpty
     children += words
   }
@@ -47,7 +53,7 @@ class RowEditor(initial: String) extends Container {
   backgroundColor := Theme.surface()
   borderWidth @= 1.0
   borderColor := (if (error().nonEmpty) Theme.danger() else Theme.accent())
-  radius @= 3.0
+  radius @= Theme.shape().corner(Theme.shape().field, 3.0)
   input.text @= initial
   children ++= List(input, message)
 

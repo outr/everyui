@@ -103,6 +103,15 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   val shown: Var[Vector[T]] = own(Var(Vector.empty))
 
   private val across = math.min(width, ui.size.width() - 32.0)
+  // its room (`Theme.density`): round the field and under the list, the heading's and the chips' inset, the gap
+  // before the options and between the chips, the gap under the chips, and the list's inset; read as it is made
+  private val pickerPad = Theme.density().of(8.0)
+  private val sidePad = Theme.density().of(12.0)
+  private val optionGap = Theme.density().of(6.0)
+  private val chipsGap = Theme.density().of(10.0)
+  private val listInset = Theme.density().of(4.0)
+  // an option's button's side, as the button draws it (`Theme.density`)
+  private val optionSide = Theme.density().of(ToggleButton.side)
   private var asked = 0
   private val keyboard = Platform.keyboardSupport()
   // whether an arrow in the field has moved the cursor, lighting its row (the field keeps the arrows, so they bring no
@@ -124,7 +133,7 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
     * where a remote moves the focus. Typing in the field lights nothing. */
   val lit: Val[Boolean] = own(Val(lighting().lit(true, Platform.remoteNavigation() || Focus.visible() || arrowed())))
 
-  val field: TextInput = new TextInput(placeholder, false, across - 16.0) {
+  val field: TextInput = new TextInput(placeholder, false, across - pickerPad * 2.0) {
     // the matches move under the words while they are typed (the picker's keys); on a remote the arrows go down into
     // the list instead
     override def keysFor(e: KeyEvent): Option[() => Unit] = keysOn(e)
@@ -135,12 +144,12 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   field.autofill @= Some(Autofill.Off)
   /** The options' toggle buttons, at the field's end: those for the segment chosen. Empty without `toggles`. */
   val toggleBar: Container = new Container {
-    layout @= Some(HorizontalLayout(4.0, middle = true))
+    layout @= Some(HorizontalLayout(Theme.density().of(4.0), middle = true))
     children ++= toggles.map(button)
   }
   /** The second field, under the field, where there is one: shown for its segments. */
   val extraInput: Option[SearchField] = extraField.map { f =>
-    new SearchField(f.placeholder, across - 16.0, MaterialIcon.FilterList) {
+    new SearchField(f.placeholder, across - pickerPad * 2.0, MaterialIcon.FilterList) {
       literal @= true
       autofill @= Some(Autofill.Off)
       value @= f.text()
@@ -151,8 +160,8 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   /** The segments' chips, between the field and the list, wrapping to more rows where they are many; empty without
     * segments. */
   val chips: Container = new Container {
-    layout @= Some(FlowLayout(6.0, 6.0))
-    size.width @= across - 24.0
+    layout @= Some(FlowLayout(optionGap, optionGap))
+    size.width @= across - sidePad * 2.0
     children ++= segments.map(s => new SegmentChip(s, segment))
   }
   // a chip clicked or tapped where there is a keyboard gives the focus back to the field, where the arrows and Enter
@@ -169,31 +178,32 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   val headingLine: Option[TextView] = heading.map { h =>
     new TextView {
       whiteSpace @= WhiteSpace.Normal
-      size.width @= across - 24.0
-      font.size @= 13.0
+      size.width @= across - sidePad * 2.0
+      font.size @= Theme.typeScale().size(Theme.typeScale().small, 13.0)
       color := Theme.muted()
       content := h()
       visible := h().nonEmpty
     }
   }
   val list: VirtualList[T] = new VirtualList[T](shown, keyOf, labelOf,
-    rowHeight = if (subtitleOf.nonEmpty) HighlightRow.twoLines else VirtualList.rowHeight)(() =>
+    rowHeight = if (subtitleOf.nonEmpty) Theme.density().of(HighlightRow.twoLines)
+      else VirtualList.defaults.look().rowHeight)(() =>
     row.map(make => make(words)).getOrElse(new HighlightRow[T](labelOf,
       (t: T) => Match.spans(words(), labelOf(t)).getOrElse(Nil), detailOf,
       subtitle = subtitleOf.getOrElse((_: T) => ""))))
   private val empty = new TextView {
     content := Words.noResults
-    font.size @= 14.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().body, 14.0)
     color := Theme.muted()
     visible := answered().nonEmpty && shown().isEmpty
   }
   private val rows: Val[Double] = own(Val(math.max(1, math.min(FilterPicker.rowsShown, shown().size)).toDouble))
   // where the heading (or the chips, or the list) starts: under the field, and under the second field where it shows
-  private val below: Val[Double] = own(Val(field.size.height() + 16.0 +
-    extraInput.filter(_.visible()).map(_.size.height() + 8.0).getOrElse(0.0)))
+  private val below: Val[Double] = own(Val(field.size.height() + pickerPad * 2.0 +
+    extraInput.filter(_.visible()).map(_.size.height() + pickerPad).getOrElse(0.0)))
   // where the chips (or the list) start: under the heading where it has words
   private val under: Val[Double] = own(Val(below() +
-    headingLine.filter(_.content().nonEmpty).map(_.size.height() + 8.0).getOrElse(0.0)))
+    headingLine.filter(_.content().nonEmpty).map(_.size.height() + pickerPad).getOrElse(0.0)))
   // the options the query reads, those the segment chosen shows
   private def inForce: List[String] =
     toggles.filter(_.shows(segment())).map(_.key) ++ extraField.filter(_.shows(segment())).map(_.key)
@@ -279,41 +289,42 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   }
   wire()
 
-  field.position.left @= 8.0
-  field.position.top @= 8.0
+  field.position.left @= pickerPad
+  field.position.top @= pickerPad
   if (toggles.nonEmpty) {
     // the field short of the options at its end: the field's start on the right and the options on its left, right
     // to left
-    field.size.width := across - 16.0 - (if (toggleBar.size.width() > 0.0) toggleBar.size.width() + 6.0 else 0.0)
-    Mirror.place(field, () => across, () => 8.0)
-    Mirror.place(toggleBar, () => across, () => across - 8.0 - toggleBar.size.width())
-    toggleBar.position.top := 8.0 + (field.size.height() - toggleBar.size.height()) / 2.0
+    field.size.width := across - pickerPad * 2.0 -
+      (if (toggleBar.size.width() > 0.0) toggleBar.size.width() + optionGap else 0.0)
+    Mirror.place(field, () => across, () => pickerPad)
+    Mirror.place(toggleBar, () => across, () => across - pickerPad - toggleBar.size.width())
+    toggleBar.position.top := pickerPad + (field.size.height() - toggleBar.size.height()) / 2.0
   }
   extraInput.foreach { e =>
-    e.position.left @= 8.0
-    e.position.top := field.size.height() + 16.0
+    e.position.left @= pickerPad
+    e.position.top := field.size.height() + pickerPad * 2.0
   }
   headingLine.foreach { l =>
-    l.position.left @= 12.0
+    l.position.left @= sidePad
     l.position.top := below()
   }
   // the field, which has the focus, says the heading after its name; the line itself is plain words
   heading.foreach(h => field.accessibleDescription := h())
-  chips.position.left @= 12.0
+  chips.position.left @= sidePad
   chips.position.top := under()
-  list.position.left @= 4.0
-  list.position.top := under() + (if (segments.isEmpty) 0.0 else chips.size.height() + 10.0)
-  list.size.width @= across - 8.0
+  list.position.left @= listInset
+  list.position.top := under() + (if (segments.isEmpty) 0.0 else chips.size.height() + chipsGap)
+  list.size.width @= across - listInset * 2.0
   list.size.height := rows() * list.rowHeight
-  empty.position.left @= 20.0
+  empty.position.left @= Theme.density().of(20.0)
   empty.position.top := list.position.top() + (list.rowHeight - empty.size.height()) / 2.0
   size.width @= across
-  size.height := list.position.top() + list.size.height() + 8.0
+  size.height := list.position.top() + list.size.height() + pickerPad
   backgroundColor := Theme.raised()
   borderWidth @= 1.0
   borderColor := Theme.border()
-  radius @= 10.0
-  shadow @= Some(Shadow(0.0, 8.0, 32.0, Color.Black.withAlpha(0.5)))
+  radius @= Theme.shape().corner(Theme.shape().menu, 10.0)
+  shadow @= Some(Theme.elevation().of(Shadow(0.0, 8.0, 32.0, Color.Black.withAlpha(0.5))))
   children ++= (field :: (if (toggles.isEmpty) Nil else List(toggleBar))) ++ extraInput.toList ++
     headingLine.toList ++ List(chips, list, empty)
 
@@ -361,7 +372,7 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
       tooltip @= t.name + FilterPicker.said(t.chord)
       visible := t.shows(segment())
       // a hidden one takes no room in the row
-      size.width := (if (t.shows(segment())) ToggleButton.side else 0.0)
+      size.width := (if (t.shows(segment())) optionSide else 0.0)
     }
 
   /** An option's chord, which runs `run` while the segment chosen `shows` the option. */

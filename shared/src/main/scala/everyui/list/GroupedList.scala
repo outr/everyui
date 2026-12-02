@@ -3,6 +3,8 @@ package everyui.list
 import everyui.component.Container
 import everyui.event.{Key, KeyEvent}
 import everyui.seam.Keys
+import everyui.font.MaterialIcon
+import everyui.theme.{Icons, Theme}
 import reactify.*
 
 /** Results under headers, as a search finds them in files: each group a header with how many it holds, its results
@@ -21,7 +23,7 @@ import reactify.*
   * }}} */
 class GroupedList[T](val groups: Var[Vector[ResultGroup[T]]], val keyOf: T => String, val textOf: T => String,
                      val spansOf: T => Seq[(Int, Int)], val leadOf: T => String = (_: T) => "",
-                     rowHeight: Double = 24.0) extends Container {
+                     rowHeight: Double = Theme.density().of(24.0)) extends Container {
   override def kind: String = "GroupedList"
 
   /** The keys of the groups that are closed. */
@@ -29,6 +31,17 @@ class GroupedList[T](val groups: Var[Vector[ResultGroup[T]]], val keyOf: T => St
   /** A result activated: Enter on it, a double click (a tap on a touch screen). */
   val activated: Channel[T] = Channel[T]
 
+  // its rows' sizes, read as it is made, once for all its rows: the room before a header's chevron (`ListLook`), the
+  // chevron's side and the room it takes before the title, how far a result is indented and the room after it
+  // (`Theme.density`), and the chevron's glyphs (`Icons`)
+  private[list] val rowInset: Double = VirtualList.defaults.look().inset
+  private[list] val chevronSide: Double = Theme.density().of(18.0)
+  private[list] val chevronRoom: Double = Theme.density().of(22.0)
+  private[list] val resultIndent: Double = Theme.density().of(GroupRow.indent)
+  private[list] val resultEnd: Double = Theme.density().of(8.0)
+  private[list] val opened: MaterialIcon = Icons.expand()
+  private[list] val closedOnward: MaterialIcon = Icons.next()
+  private[list] val closedBackward: MaterialIcon = Icons.previous()
   private val lines: Var[Vector[GroupLine[T]]] = own(Var(Vector.empty))
   val list: VirtualList[GroupLine[T]] = new VirtualList[GroupLine[T]](lines, _.key,
     l => l.item.map(textOf).getOrElse(l.group.title), rowHeight)(() => new GroupRow[T](this))

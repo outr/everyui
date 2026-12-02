@@ -43,10 +43,12 @@ import reactify.*
   *   list.scrollTo(list.indexOf(path))
   * }}} */
 class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labelOf: T => String,
-                     val rowHeight: Double = VirtualList.rowHeight, measuredRows: Boolean = false,
+                     val rowHeight: Double = VirtualList.defaults.look().rowHeight, measuredRows: Boolean = false,
                      val source: Option[ListSource[T]] = None)
                     (makeRow: () => ListRow[T]) extends Container {
   override def kind: String = "VirtualList"
+  // the sizes it is drawn at (`VirtualList.defaults.look`), read as it is made
+  private val listLook: ListLook = VirtualList.defaults.look()
   // a list a screen reader moves through by its cursor: a list box of options, unless it says otherwise (a tree, a
   // table, a conversation)
   override private[everyui] def impliedRole: String = "listbox"
@@ -154,7 +156,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
 
   private val thumb = new Container {
     size.width @= 6.0
-    radius @= 3.0
+    radius @= Theme.shape().of(3.0)
     backgroundColor := Theme.muted().withAlpha(0.45)
   }
 
@@ -443,7 +445,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     itemAt(index).foreach(t => menu @= ListPoint(t, keyAt(index), atX, atY, x >= 0.0))
   }
 
-  private def editStartOf(index: Int): Double = placed.get(index).map(_.editStart).getOrElse(ListRow.inset)
+  private def editStartOf(index: Int): Double = placed.get(index).map(_.editStart).getOrElse(listLook.inset)
 
   // ---- keys ----
 
@@ -847,9 +849,9 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     case Some(d) if d.position != DropPosition.Into =>
       val i = d.target.map(indexOf).getOrElse(-1)
       val y = if (i < 0) 0.0 else if (d.position == DropPosition.Before) top(i) else top(i) + heightAt(i)
-      val start = if (i < 0) ListRow.inset else placed.get(i).map(_.editStart).getOrElse(ListRow.inset)
-      dropLine.position.left @= ListRow.along(start, math.max(0.0, width - start - 4.0), width)
-      dropLine.size.width @= math.max(0.0, width - start - 4.0)
+      val start = if (i < 0) listLook.inset else placed.get(i).map(_.editStart).getOrElse(listLook.inset)
+      dropLine.position.left @= ListRow.along(start, math.max(0.0, width - start - listLook.editAfter), width)
+      dropLine.size.width @= math.max(0.0, width - start - listLook.editAfter)
       dropLine.position.top @= y - offset() - 1.0
       dropLine.visible @= true
     case _ => dropLine.visible @= false
@@ -1413,12 +1415,12 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     val i = editing().map(indexOf).getOrElse(-1)
     if (i < 0) f.visible @= false
     else {
-      val start = placed.get(i).map(_.editStart).getOrElse(ListRow.inset) - 6.0
+      val start = placed.get(i).map(_.editStart).getOrElse(listLook.inset) - listLook.editBefore
       val y = top(i) - offset()
       f.visible @= y + heightAt(i) > 0.0 && y < height
-      f.position.left @= ListRow.along(start, width - start - 4.0, width)
+      f.position.left @= ListRow.along(start, width - start - listLook.editAfter, width)
       f.position.top @= y
-      f.size.width @= width - start - 4.0
+      f.size.width @= width - start - listLook.editAfter
       f.size.height @= heightAt(i)
       f.above @= y + heightAt(i) * 2.5 > height
     }
@@ -1692,6 +1694,13 @@ object VirtualList {
 
   /** A row's height unless the list says. */
   val rowHeight: Double = 28.0
+
+  object defaults {
+    /** The sizes every list and its plain rows are drawn at (`ListLook`): EveryUI's own under the app's tokens,
+      * followed as they change, until the app gives its own. */
+    val look: Policy[ListLook] = new Policy(ListLook.fromTokens)
+  }
+
   /** How long OK is held before it asks for the menu, in seconds. */
   val holdSeconds: Double = 0.5
   /** How close two clicks come to be a double click, in seconds. */
@@ -1764,27 +1773,29 @@ object VirtualList {
   /** A list of text rows: each item's label, dressed as `decorate` says. */
   def text[T](items: Var[Vector[T]], key: T => String, label: T => String,
               decorate: T => Decoration = (_: T) => Decoration.plain,
-              rowHeight: Double = VirtualList.rowHeight): VirtualList[T] =
+              rowHeight: Double = VirtualList.defaults.look().rowHeight): VirtualList[T] =
     new VirtualList[T](items, key, label, rowHeight)(() => new TextRow[T](label, decorate))
 
   /** A row still to come, as `placeholder` draws it by default: a faint bar where its words will be. */
   def blank(): Component = new Container {
+    // its bar's height and inset (`ListLook`), read as it is made
+    private val blankLook = VirtualList.defaults.look()
     private val bar = new Container {
-      size.height @= 10.0
-      radius @= 5.0
+      size.height @= blankLook.placeholderBar
+      radius @= blankLook.placeholderBar / 2.0
       backgroundColor := Theme.muted().withAlpha(0.18)
     }
     bar.size.width := math.max(0.0, math.min(240.0, size.width() * 0.4))
-    bar.position.left := ListRow.along(ListRow.inset, bar.size.width(), size.width())
-    bar.position.top := (size.height() - 10.0) / 2.0
+    bar.position.left := ListRow.along(blankLook.inset, bar.size.width(), size.width())
+    bar.position.top := (size.height() - blankLook.placeholderBar) / 2.0
     children += bar
   }
 
   /** A spinner in the theme's accent, for `loadingView`. */
-  def loading(): Component = new everyui.kit.Spinner(28.0, () => Theme.accent())
+  def loading(): Component = new everyui.kit.Spinner(Theme.density().of(28.0), () => Theme.accent())
 
   /** `words` (by default "No results" in the language in use, `Words("noResults")`, which an app may reword with
     * `Words.add`), muted, for `emptyView`. */
   def empty(words: => String = everyui.i18n.Words("noResults")): Component =
-    everyui.component.TextView.bound(words, 14.0, Theme.muted())
+    everyui.component.TextView.bound(words, Theme.typeScale().size(Theme.typeScale().body, 14.0), Theme.muted())
 }

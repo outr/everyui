@@ -2,7 +2,6 @@ package everyui.list
 
 import everyui.component.MaterialIconView
 import everyui.component.types.FontWeight
-import everyui.font.MaterialIcon
 import everyui.theme.Theme
 import reactify.*
 
@@ -10,22 +9,23 @@ import reactify.*
   * matched line, its matches lit). */
 class GroupRow[T](results: GroupedList[T]) extends ListRow[GroupLine[T]] {
   private val header: Val[Boolean] = own(Val(item().exists(_.item.isEmpty)))
-  private val chevron = new MaterialIconView(MaterialIcon.ExpandMore, 18.0) {
-    icon := (if (item().exists(_.expanded)) MaterialIcon.ExpandMore
-      else if (everyui.i18n.Direction.rtl()) MaterialIcon.ChevronLeft else MaterialIcon.ChevronRight)
+  private val chevron = new MaterialIconView(results.opened, results.chevronSide) {
+    icon := (if (item().exists(_.expanded)) results.opened
+      else if (everyui.i18n.Direction.rtl()) results.closedBackward else results.closedOnward)
     color := Theme.muted()
     visible := header()
-    position.left := ListRow.along(ListRow.inset, 18.0, GroupRow.this.size.width())
-    position.top := (GroupRow.this.size.height() - 18.0) / 2.0
+    position.left := ListRow.along(results.rowInset, results.chevronSide, GroupRow.this.size.width())
+    position.top := (GroupRow.this.size.height() - results.chevronSide) / 2.0
   }
   val title: RowLabel = new RowLabel(item().map(_.group.title).getOrElse(""),
     Decoration(icon = item().flatMap(_.group.icon), weight = FontWeight.SemiBold,
       badge = item().map(_.group.items.size.toString).getOrElse("")),
-    GroupRow.this.size.width() - ListRow.inset - 22.0, GroupRow.this.size.height())
-  val line: MatchText = new MatchText(GroupRow.this.size.width() - GroupRow.indent - 8.0, GroupRow.this.size.height())
-  title.position.left := ListRow.along(ListRow.inset + 22.0, title.size.width(), size.width())
+    GroupRow.this.size.width() - results.rowInset - results.chevronRoom, GroupRow.this.size.height())
+  val line: MatchText = new MatchText(GroupRow.this.size.width() - results.resultIndent - results.resultEnd,
+    GroupRow.this.size.height())
+  title.position.left := ListRow.along(results.rowInset + results.chevronRoom, title.size.width(), size.width())
   title.visible := header()
-  line.position.left := ListRow.along(GroupRow.indent, line.size.width(), size.width())
+  line.position.left := ListRow.along(results.resultIndent, line.size.width(), size.width())
   line.visible := !header()
   line.text := item().flatMap(_.item).map(results.textOf).getOrElse("")
   line.spans := item().flatMap(_.item).map(results.spansOf).getOrElse(Nil)

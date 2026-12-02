@@ -7,6 +7,8 @@ import everyui.i18n.Direction
 import everyui.list.{Decoration, Drop, DropPosition, ListEdit, ListPoint, Selection, VirtualList}
 import everyui.render.Platform
 import everyui.seam.Keys
+import everyui.theme.{Icons, Theme}
+import everyui.font.MaterialIcon
 import reactify.*
 
 import scala.collection.mutable
@@ -33,9 +35,25 @@ import scala.collection.mutable
   *   model.setChildren(None, roots)
   *   tree.filter @= Some(f => f.name.contains("Spec"))   // the specs and the folders they are in
   * }}} */
-class Tree[T](val model: TreeModel[T], val labelOf: T => String, rowHeight: Double = VirtualList.rowHeight)
+class Tree[T](val model: TreeModel[T], val labelOf: T => String,
+              rowHeight: Double = VirtualList.defaults.look().rowHeight)
   extends Container {
   override def kind: String = "Tree"
+
+  // its rows' sizes, read as it is made, once for all its rows: the room before a row (`ListLook`), the chevron's and
+  // the tick box's sides and the gaps after them, and a level's indent to begin with (`Theme.density`), and the
+  // chevron's and the box's glyphs (`Icons`)
+  private[tree] val rowInset: Double = VirtualList.defaults.look().inset
+  private[tree] val chevronSide: Double = Theme.density().of(Tree.chevron)
+  private[tree] val boxSide: Double = Theme.density().of(Tree.box)
+  private[tree] val chevronGap: Double = Theme.density().of(2.0)
+  private[tree] val boxGap: Double = Theme.density().of(4.0)
+  private val ownIndent: Double = Theme.density().of(16.0)
+  private[tree] val opened: MaterialIcon = Icons.expand()
+  private[tree] val closedOnward: MaterialIcon = Icons.next()
+  private[tree] val closedBackward: MaterialIcon = Icons.previous()
+  private[tree] val ticked: MaterialIcon = Icons.checked()
+  private[tree] val unticked: MaterialIcon = Icons.unchecked()
 
   /** The keys of the open nodes. */
   val expanded: Var[Set[String]] = own(Var(Set.empty))
@@ -50,7 +68,7 @@ class Tree[T](val model: TreeModel[T], val labelOf: T => String, rowHeight: Doub
   val loader: Var[Option[T => Task[Seq[T]]]] = own(Var(None))
   val decorate: Var[T => Decoration] = own(Var((_: T) => Decoration.plain))
   /** How far each level is indented, in pixels. */
-  val indent: Var[Double] = own(Var(16.0))
+  val indent: Var[Double] = own(Var(ownIndent))
   /** A node activated: Enter, a double click (a tap on a touch screen). */
   val activated: Channel[T] = Channel[T]
   /** A context menu asked for on a node. */
@@ -403,13 +421,13 @@ class Tree[T](val model: TreeModel[T], val labelOf: T => String, rowHeight: Doub
   }
   list.clicks = (i: Int, x: Double) => {
     val line = list(i)
-    val from = everyui.list.ListRow.inset + line.depth * indent()
-    val box = from + Tree.chevron + 2.0
+    val from = rowInset + line.depth * indent()
+    val box = from + chevronSide + chevronGap
     if (line.expandable && x >= from - 4.0 && x < box) {
       toggle(line.key)
       true
     }
-    else if (line.check.nonEmpty && x >= box && x < box + Tree.box + 2.0) {
+    else if (line.check.nonEmpty && x >= box && x < box + boxSide + 2.0) {
       toggleChecks(List(line.key))
       list.current @= Some(line.key)
       true

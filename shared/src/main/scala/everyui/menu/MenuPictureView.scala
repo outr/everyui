@@ -12,9 +12,11 @@ import reactify.*
   * `ink`. Only pictured: a screen reader hears the entry's label. */
 class MenuPictureView(picture: MenuPicture, side: Double, glyph: MaterialIcon, ink: => everyui.Color)
   extends Container {
+  // its corner (`Theme.shape`), read as it is made
+  private val corner: Double = Theme.shape().of(side * 0.25)
   size.width @= side
   size.height @= side
-  radius @= side * 0.25
+  radius @= corner
 
   // what shows until the picture has loaded, and where it will not
   private def standIn(of: Option[MenuPicture]): Component = of match {
@@ -32,7 +34,7 @@ class MenuPictureView(picture: MenuPicture, side: Double, glyph: MaterialIcon, i
     val tile = new Container {
       size.width @= side
       size.height @= side
-      radius @= side * 0.25
+      radius @= corner
       backgroundColor @= colour
     }
     val words = new TextView {
@@ -60,7 +62,7 @@ class MenuPictureView(picture: MenuPicture, side: Double, glyph: MaterialIcon, i
         if (!gone && loaded.width > 0.0 && loaded.height > 0.0) {
           val shown = new ImageView {
             sizedByPicture @= false
-            radius @= side * 0.25
+            radius @= corner
           }
           shown.image @= loaded
           shown.size.width @= side

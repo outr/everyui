@@ -11,38 +11,43 @@ import reactify.*
   * lit a little while the focus is on it. A click, a tap or Enter chooses it. A segment's icon goes before its words,
   * in their colour, and the chip is wider by the icon and the gap after it. */
 class SegmentChip(val segment: Segment, chosen: Var[String]) extends Container {
+  // its height, room beside its words, icon and gap after it (`Theme.density`), read as it is made
+  private val chipHeight: Double = Theme.density().of(SegmentChip.height)
+  private val padH: Double = Theme.density().of(SegmentChip.padH)
+  private val iconSide: Double = Theme.density().of(SegmentChip.iconPoints)
+  private val iconGap: Double = Theme.density().of(SegmentChip.gap)
   private def lit: Boolean = chosen() == segment.key
   /** The colour of its words, and of its icon. */
   val ink: Val[Color] = own(Val(if (lit) Theme.onAccent() else if (focusShown()) Theme.text() else Theme.muted()))
   /** The segment's icon, where it has one this platform draws. */
-  val icon: Option[Component] = segment.icon.flatMap(_.view(SegmentChip.iconPoints))
+  val icon: Option[Component] = segment.icon.flatMap(_.view(iconSide))
   // how much further in the words start for the icon before them
-  private val lead = icon.map(_ => SegmentChip.iconPoints + SegmentChip.gap).getOrElse(0.0)
+  private val lead = icon.map(_ => iconSide + iconGap).getOrElse(0.0)
   private val words = new TextView {
     content @= segment.label
-    font.size @= SegmentChip.points
+    font.size @= Theme.typeScale().size(Theme.typeScale().small, SegmentChip.points)
     font.weight @= FontWeight.SemiBold
     color := ink()
   }
 
   focusable @= true
   semantics @= Semantics.button()
-  size.width := words.size.width() + SegmentChip.padH * 2.0 + lead
-  size.height @= SegmentChip.height
-  words.position.top := (SegmentChip.height - words.size.height()) / 2.0
+  size.width := words.size.width() + padH * 2.0 + lead
+  size.height @= chipHeight
+  words.position.top := (chipHeight - words.size.height()) / 2.0
   icon match {
     case Some(i) =>
       // the icon at the start, the words after it: from the right in a right-to-left language
       i.color := ink()
-      i.position.top @= (SegmentChip.height - SegmentChip.iconPoints) / 2.0
-      Mirror.place(i, () => size.width(), () => SegmentChip.padH)
-      Mirror.place(words, () => size.width(), () => SegmentChip.padH + lead)
+      i.position.top @= (chipHeight - iconSide) / 2.0
+      Mirror.place(i, () => size.width(), () => padH)
+      Mirror.place(words, () => size.width(), () => padH + lead)
       children ++= List(i, words)
     case None =>
-      words.position.left @= SegmentChip.padH
+      words.position.left @= padH
       children += words
   }
-  radius @= SegmentChip.height / 2.0
+  radius @= chipHeight / 2.0
   borderWidth := (if (focusShown()) FocusLook.widthOf(1.0) else 1.0)
   borderColor := (if (lit) Theme.accent() else if (focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.border())
   backgroundColor := (if (lit) (if (focusShown()) Theme.accentLit() else Theme.accent())

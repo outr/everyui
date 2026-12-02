@@ -55,7 +55,7 @@ class ListRow[T] extends Container {
   def standsIn: Boolean = false
 
   /** Where an editor over this row starts, from its start edge (the right, right to left): where the label does. */
-  def editStart: Double = ListRow.inset
+  def editStart: Double = VirtualList.defaults.look().inset
 
   // an option of its list to a screen reader, chosen or not, named by its words, unless a kind says otherwise
   override private[everyui] def impliedRole: String = "option"
