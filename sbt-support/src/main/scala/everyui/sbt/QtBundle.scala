@@ -90,11 +90,15 @@ object QtBundle {
       // the QML modules a guest is made of under the quick renderer (its WebEngineView, and its delegates' Qt Quick
       // Controls: a page's tooltips, dialogs and pickers, QtPackages.webQml), and what they stand on: their plugins
       // followed for the libraries they need. Each module's own files, and its directories that are no module of their
-      // own (a style's pictures, its QML files); a module in it is taken only where it is named
+      // own (a style's pictures, its QML files); a module in it is taken only where it is named. Not Qt Design Studio's
+      // descriptions of a module's types (`designer/`, never loaded as an app runs), nor a module's QML for a style the
+      // bundle has not (Dialogs' `+Material`, `+Universal`, `+Imagine`: a file selector chooses them only under it)
+      val styles = QtPackages.webQml.filter(_.startsWith("QtQuick/Controls/")).map(_.split('/').last).toSet
       def module(dir: String): Seq[File] = Option(new File(prefix, dir).listFiles()).toSeq.flatten.sortBy(_.getName)
         .flatMap { f =>
           if (f.isFile) Seq(take(dir + "/" + f.getName, new File(out, dir + "/" + f.getName)))
-          else if (new File(f, "qmldir").isFile) Nil
+          else if (new File(f, "qmldir").isFile || f.getName == "designer") Nil
+          else if (f.getName.startsWith("+") && !styles.contains(f.getName.drop(1))) Nil
           else module(dir + "/" + f.getName)
         }
       val modules = QtPackages.webQml.flatMap(m => module("qml/" + m))

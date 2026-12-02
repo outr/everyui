@@ -7549,10 +7549,11 @@ libraries. It is built again whenever the Qt version changes, and its run path i
 **The licence gate.** The gate fails the build if anything the bundle would carry or link is under the GPL or a
 commercial licence alone. That covers Charts, Data Visualization, Graphs, Virtual Keyboard, Quick 3D, Lottie, Quick
 Timeline, the Wayland compositor, and anything else whose SPDX licence offers no LGPL. A file of Qt's that no SPDX
-document lists, and that the gate does not know, fails it too. The gate also fails if Qt WebEngine was built with
-proprietary codecs (Qt's own build says "Proprietary Codecs ... no"), or if FFmpeg was built under the GPL or as
-nonfree; Qt's FFmpeg says "LGPL version 2.1 or later". Qt Shader Tools' `qsb` is GPL with Qt's exception for its
-output. It is a build tool, and the bundle never carries it.
+document lists, and that the gate does not know, fails it too. (The QML modules' own files, their qmldir, QML and
+pictures, which no document lists, it knows: they are their modules', under Qt's LGPL.) The gate also fails if Qt
+WebEngine was built with proprietary codecs (Qt's own build says "Proprietary Codecs ... no"), or if FFmpeg was
+built under the GPL or as nonfree; Qt's FFmpeg says "LGPL version 2.1 or later". Qt Shader Tools' `qsb` is GPL with
+Qt's exception for its output. It is a build tool, and the bundle never carries it.
 
 **What a desktop needs besides.** The bundle needs what any desktop has: glibc and libstdc++, X11's and xcb's
 libraries with xkbcommon, Wayland's client libraries, fontconfig and freetype, EGL and GL, D-Bus, GLib, NSS and NSPR,
@@ -7573,6 +7574,7 @@ In EveryUI's own build, `sbt qtBundleCheck` bundles the example and the Monaco g
 ones linked against the bundled Qt. It then checks them in a podman container of Arch Linux with no Qt at all
 (`qt/bundle/check.Containerfile`, `qt/bundle/check.sh`), on displays, buses and runtime directories of their own:
 - each starts from what it carries on X11, with Qt WebEngine's process and every library and plugin of Qt's from the bundle, and on Wayland (a headless Weston);
+- it starts on X11 drawn by the quick renderer too, its web guest's QML modules the bundle's;
 - its file chooser goes through xdg-desktop-portal to the portal's GTK backend, and the portal theme reads the portal's settings;
 - words typed on the keyboard in Xvfb reach Monaco's editor through IBus, and then through fcitx5, each input method seen handling the keys;
 - the licence gate passes on the four bundles and fails on Qt Charts.

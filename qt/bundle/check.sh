@@ -61,6 +61,25 @@ else failed start-xcb "no 'airspace guest ready': $(tail -3 "$log" | tr '\n' ' '
 wait $app 2>/dev/null
 stop
 
+# 1b. the same drawn by the quick renderer, its web guest a WebEngineView whose QML modules (Qt WebEngine's, Qt Quick's
+# and its Controls', QtPackages.webQml) are the bundle's: its plugin loaded from it, and no module missing
+display 13; bus quick
+log=$out/$label-start-quick.log
+QT_QPA_PLATFORM=xcb EVERYUI_QT_RENDERER=quick "$example" --demo=airspace --auto=1 --assets="$assets" > "$log" 2>&1 &
+app=$!
+pids+=($app)
+seen=
+for _ in $(seq 600); do grep -q "airspace guest ready" "$log" && { seen=1; break; }; kill -0 $app 2>/dev/null || break; sleep 0.1; done
+if [ -n "$seen" ]; then
+  if ! grep -q "$bundle/qml/QtWebEngine/libqtwebenginequickplugin.so" /proc/$app/maps; then
+    failed start-quick "Qt WebEngine's QML plugin is not the bundle's: $(grep -o '[^ ]*libqtwebenginequickplugin.so' /proc/$app/maps | head -1)"
+  elif grep -qiE "is not installed|module .* not found|failed to load component" "$log"; then
+    failed start-quick "a QML module is missing: $(grep -iE 'is not installed|not found|failed to load' "$log" | head -2 | tr '\n' ' ')"
+  else ok start-quick; fi
+else failed start-quick "no 'airspace guest ready': $(tail -3 "$log" | tr '\n' ' ')"; fi
+wait $app 2>/dev/null
+stop
+
 # 2. it starts on Wayland (a headless Weston), and draws
 bus wayland
 weston --backend=headless --socket=wayland-check --width=1280 --height=800 --idle-time=0 > "$out/$label-weston.log" 2>&1 &

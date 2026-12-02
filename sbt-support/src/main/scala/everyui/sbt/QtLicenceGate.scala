@@ -11,15 +11,17 @@ import java.nio.file.Files
   *
   * Each file the bundle takes from Qt is found in Qt's SPDX documents (QtSbom), by its place in Qt's prefix, and its
   * licence read as SPDX writes it; one under none that allows the LGPL's use fails the gate. A file the documents do
-  * not list is one the gate knows (`known`: ICU, FFmpeg's libraries, Qt WebEngine's process and data) or it fails too.
-  * Beside that, any file named for a module of `forbidden` fails, whatever the documents say. */
+  * not list is one the gate knows (`known`: ICU, FFmpeg's libraries, Qt WebEngine's process and data, the QML modules'
+  * own files) or it fails too.
+  * Beside that, any file whose place names a module of `forbidden` fails, whatever the documents say. */
 object QtLicenceGate {
-  /** Qt's modules (and their QML and plugins) under the GPL or a commercial licence alone: a library or plugin whose
-    * name has one of these in it is never bundled. */
+  /** Qt's modules (and their QML and plugins) under the GPL or a commercial licence alone: a library, plugin or QML
+    * module's file whose place has one of these in it is never bundled (a QML module's file by its directory, as
+    * qml/QtQuick/Timeline/qmldir). */
   val forbidden: Seq[String] = Seq("Charts", "DataVisualization", "Graphs", "VirtualKeyboard", "virtualkeyboard",
     "Quick3D", "quick3d", "Lottie", "lottie", "QuickTimeline", "quicktimeline", "WaylandCompositor", "wayland-compositor",
     "waylandcompositor", "Coap", "Mqtt", "OpcUa", "Knx", "HttpServer", "QuickEffectMaker", "Insight", "Grpc", "Protobuf",
-    "TestUtils", "TestLib")
+    "TestUtils", "TestLib", "QtQuick/Timeline", "QtWayland/Compositor")
 
   /** SPDX licences (or exceptions) that never allow the LGPL's use on their own. */
   private val closed: Set[String] = Set("GPL-2.0-only", "GPL-2.0-or-later", "GPL-3.0-only", "GPL-3.0-or-later",
@@ -27,6 +29,13 @@ object QtLicenceGate {
   /** Exceptions that make a GPL licence one an LGPL program may carry (a generated parser's, system headers'). */
   private val opening: Set[String] = Set("Bison-exception-2.2", "Linux-syscall-note", "Autoconf-exception-3.0",
     "GCC-exception-3.1")
+
+  /** The QML modules' own files a guest under the quick renderer stands on (QtPackages.webQml: Qt Declarative's,
+    * Qt Quick Controls', Qt Quick Dialogs', Qt.labs.folderlistmodel and Qt WebEngine's, all under Qt's LGPL), which
+    * Qt's documents do not list (their plugins they do): each module's qmldir and type descriptions, its QML and
+    * JavaScript, and its pictures, in it or in a directory of it that is no module of its own (a style's). */
+  val qmlFiles: String = QtPackages.webQml.map(java.util.regex.Pattern.quote).mkString("qml/(?:", "|", ")") +
+    "(?:/[^/]+)*/(?:qmldir|[^/]+\\.(?:qml|qmltypes|js|mjs|png|svg|webp))"
 
   /** What Qt's documents do not list, by its place in the prefix: ICU (Qt's own build of it, which Qt's Core links),
     * FFmpeg's libraries and Qt's stubs for what FFmpeg loads (Qt Multimedia), Qt WebEngine's process (its one source,
@@ -38,7 +47,8 @@ object QtLicenceGate {
     "lib/libQt6FFmpegStub-[a-z0-9-]+\\.so[.0-9]*" -> "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
     "libexec/QtWebEngineProcess" -> "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
     "resources/.*" -> "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
-    "translations/qtwebengine_locales/.*" -> "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only")
+    "translations/qtwebengine_locales/.*" -> "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+    qmlFiles -> "LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only")
 
   /** Whether an SPDX expression allows the LGPL's use: one of its alternatives (OR) has nothing closed in it. */
   def open(expression: String): Boolean = {
@@ -80,7 +90,7 @@ object QtLicenceGate {
     * gate passes. Also what Qt WebEngine and FFmpeg were built with, where they are taken. */
   def problems(prefix: File, taken: Seq[String]): Seq[String] = {
     val sboms = QtSbom.all(prefix)
-    val named = taken.filter(p => forbidden.exists(m => new File(p).getName.contains(m)))
+    val named = taken.filter(p => forbidden.exists(m => p.contains(m)))
       .map(p => p + ": a module under the GPL or a commercial licence alone")
     val unlicensed = taken.flatMap { p =>
       licence(p, sboms) match {

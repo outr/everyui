@@ -1752,14 +1752,18 @@ def qtJvmSources(web: Boolean, media: Boolean): Seq[Setting[?]] = {
 }
 
 /** A bundle of an app of this build's on the JVM edition with the Qt it carries (sbt-everyui's everyuiQtBundle, as an
-  * app's), its Qt layer built from the C++ here rather than a jar's: `web` and `media` as the app has them. */
+  * app's), its Qt layer built from the C++ here rather than a jar's, and the quick renderer's shaders with it, as a jar
+  * carries them (without them quick drew with no shader and crashed: a SIGSEGV in libQt6Quick as its first box was
+  * drawn): `web` and `media` as the app has them. */
 def qtJvmBundle(web: Boolean, media: Boolean): Seq[Setting[?]] = EveryUIQtJvmPlugin.bundleSettings ++ Seq(
   everyuiQtJvmWeb := web,
   everyuiQtJvmMedia := media,
   everyuiQtBundleJavaOptions := Seq("-XX:+UseSerialGC"),
   everyuiQtJvmCpp := Def.uncached(Seq("src", "web/src", "media/src")
     .flatMap(d => Option((file("qt").getAbsoluteFile / d / "main" / "resources" / "scala-native").listFiles()).toSeq.flatten)
-    .filter(f => f.getName.endsWith(".cpp") || f.getName.endsWith(".h")))
+    .filter(f => f.getName.endsWith(".cpp") || f.getName.endsWith(".h")) ++
+    Option((file("qt").getAbsoluteFile / "src" / "main" / "resources" / everyui.sbt.QtShaders.directory).listFiles())
+      .toSeq.flatten.filter(f => f.getName.endsWith(".vert") || f.getName.endsWith(".frag")))
 )
 
 /** An app of this build's on the JVM edition, run here: forked, with native access, the libraries the container built

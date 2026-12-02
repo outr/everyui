@@ -2515,7 +2515,14 @@ path, built against the system's Qt from 6.4 up, is unchanged.
   - FFmpeg's libraries, which must say "LGPL version 2.1 or later" and be built without `--enable-gpl` or `--enable-nonfree`;
   - Qt's FFmpeg stubs;
   - Qt WebEngine's data;
-  - `QtWebEngineProcess`.
+  - `QtWebEngineProcess`;
+  - the QML modules' own files a guest stands on under the quick renderer (`QtPackages.webQml`: Qt Declarative's, Qt
+    Quick Controls', Dialogs', folderlistmodel's and Qt WebEngine's qmldir, type descriptions, QML and pictures; their
+    plugins the documents list), Qt's LGPL (`QtLicenceGate.qmlFiles`). The gate failed on all 392 of them as
+    535ee5f3 first carried Controls (until 2026-12-02, when `qtBundleCheck` was first run on it); a module's file is
+    named by its place now, not its name, so qml/QtQuick/Timeline/ is caught as Timeline's plugin is. The bundle no
+    longer carries Qt Design Studio's `designer/` descriptions, nor Dialogs' QML for styles it has not (`+Material`,
+    `+Universal`, `+Imagine`).
 
   The binary document labels `QtWebEngineProcess` with the build system's default for a program ("Commercial OR
   GPL-3.0 WITH Qt-GPL-exception"). Its one source file, `src/process/main.cpp`, carries Qt's LGPL, as qtwebengine's
@@ -2531,6 +2538,10 @@ path, built against the system's Qt from 6.4 up, is unchanged.
 - **Checked** (`qtBundleCheck`) in a podman container of Arch Linux with no Qt at all, whose glibc is as new as the
   build machine's, so the host-linked binary runs there. The example and the Monaco gallery are checked on each edition:
   - starting on X11, with Qt's Core, the xcb platform and `QtWebEngineProcess` read from `/proc/<pid>/maps` and `/proc/<pid>/exe` as the bundle's;
+  - starting on X11 drawn by the quick renderer, its web guest a WebEngineView whose QML plugin is the bundle's and no
+    QML module missing (`start-quick`, 2026-12-02: the JVM edition's bundles of this build crashed there, a SIGSEGV in
+    libQt6Quick, as `qtJvmBundle` built their Qt layer from the C++ alone, without the quick renderer's shaders, which
+    an app's jars carry);
   - starting on headless Weston, with the Wayland plugin loaded from the bundle;
   - the file chooser over xdg-desktop-portal to its GTK backend (seen on the bus with `dbus-monitor`), through a new `pick` walk step;
   - the portal theme's settings read;
