@@ -73,6 +73,8 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
   var openLinks: Boolean = true
 
   private val waiting = new StringBuilder
+  // who asked for the text (`read`), answered in turn
+  private var reading: List[String => Unit] = Nil
   // how much of `waiting`, from its start, is replayed history (`replay`), written without its queries answered
   private var quietUntil = 0
   private var made = false
@@ -143,6 +145,15 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
   def refit(): Unit = say("fit")
   /** Scrolled `lines` down (up, for fewer than none). */
   def scrollLines(lines: Int): Unit = say("scrollLines", lines.toString)
+  /** The text the terminal holds, as `f` hears it once everything written before has been drawn: the scrollback's lines
+    * then the screen's, a line each, each without its trailing blanks. What its engine holds, not what was painted. */
+  def read(f: String => Unit): Unit = if (live && !disposed) {
+    reading = reading :+ f
+    say("read")
+  }
+  /** The web address at a cell (`col`, `row`: a line of the buffer, the scrollback's first), heard as a click there
+    * would be (`onLink`). */
+  private[terminal] def linkAt(col: Int, row: Int): Unit = say("linkAt", col.toString + "," + row.toString)
 
   // made once the box is on the screen: on the web the terminal measures its cells in the page. Until then it waits for
   // that (OnScreen.once) rather than looking again every 50 ms, which a terminal in a tab never shown did for as long
@@ -175,6 +186,7 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
         "theme" -> TerminalWire.theme(this.theme()), "keep" -> chords(Terminal.kept()))))
       flush()
       if (focused()) say("focus")
+      if (reading.nonEmpty) say("read")
     }
   }
 
@@ -225,6 +237,11 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
     else if (name == "bell") onBell @= (())
     else if (name == "selection") selection @= (if (payload.isEmpty) None else Some(payload))
     else if (name == "copy") Platform.copyText(payload)
+    else if (name == "read") {
+      val waiting = reading
+      reading = Nil
+      waiting.foreach(f => f(payload))
+    }
     else if (name == "link") {
       onLink @= payload
       if (openLinks) Platform.openUrl(payload)

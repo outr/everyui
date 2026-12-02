@@ -7,9 +7,10 @@
 // draws into), so one page (the web's) can serve any number of terminals.
 //
 // From the app: create (the options as JSON), write, replay (written with no reply to its queries), options (JSON), fit, focus, blur, paste, clear, reset, selectAll,
-// clearSelection, scrollToBottom, scrollLines (a count), copy, keep (the app's chords, as JSON), dispose.
+// clearSelection, scrollToBottom, scrollLines (a count), copy, keep (the app's chords, as JSON), read, linkAt ("col,row"),
+// dispose.
 // To the app: ready and resize ("cols,rows"), input and binary (what the terminal sends), title, bell, selection (its
-// text), link (an address clicked), copy (the text to put on the clipboard), error.
+// text), link (an address clicked), copy (the text to put on the clipboard), read (the buffer's text), error.
 (function () {
   'use strict';
   if (window.terminalBridge) return;
@@ -109,7 +110,11 @@
       if (options.links && window.WebLinksAddon)
         term.loadAddon(new window.WebLinksAddon.WebLinksAddon(function (event, uri) {
           event.preventDefault();
-          bridge.emit('link', id, uri);
+          // the address read again from the buffer at the cell clicked, as it is now: never what was drawn there, nor
+          // what the addon found as the pointer came over it
+          var cell = cellAt(term, event);
+          var now = cell ? linkAt(term, cell[0], cell[1]) : null;
+          if (now) bridge.emit('link', id, now);
         }));
       term.onData(function (data) { if (!answering(entry)) bridge.emit('input', id, data); });
       term.onBinary(function (data) { if (!answering(entry)) bridge.emit('binary', id, data); });
@@ -219,6 +224,51 @@
       element.removeEventListener('touchend', end, true);
       element.removeEventListener('touchcancel', end, true);
     };
+  }
+
+  // The cell under a pointer's event, in the buffer's columns and lines (the scrollback's lines first), or null.
+  function cellAt(term, event) {
+    var screen = term.element && term.element.querySelector('.xterm-screen');
+    if (!screen || !(event.clientX >= 0)) return null;
+    var r = screen.getBoundingClientRect();
+    if (!(r.width > 0) || !(r.height > 0)) return null;
+    var col = Math.floor((event.clientX - r.left) / (r.width / term.cols));
+    var row = Math.floor((event.clientY - r.top) / (r.height / term.rows));
+    if (col < 0 || row < 0 || col >= term.cols || row >= term.rows) return null;
+    return [col, row + term.buffer.active.viewportY];
+  }
+
+  // The web address in the buffer that holds cell `col`, `row` (a buffer line, the scrollback's first), as the
+  // web-links addon finds one, over a line wrapped onto the next: its text as the buffer holds it now, or null.
+  var addressPattern = /(https?|HTTPS?):[/]{2}[^\s"'!*(){}|\\\^<>`]*[^\s"':,.!?{}|\\\^~\[\]`()<>]/g;
+  function linkAt(term, col, row) {
+    var buffer = term.buffer.active, first = row, last = row, line;
+    while (first > 0 && (line = buffer.getLine(first)) && line.isWrapped) first--;
+    while ((line = buffer.getLine(last + 1)) && line.isWrapped) last++;
+    // each cell's place in the text, a wide character's second cell its first's
+    var text = '', places = [], cell = buffer.getNullCell();
+    for (var y = first; y <= last; y++) {
+      line = buffer.getLine(y);
+      if (!line) break;
+      for (var x = 0; x < line.length; x++) {
+        line.getCell(x, cell);
+        if (!cell.getWidth()) continue;
+        var chars = cell.getChars() || ' ';
+        places.push({ x: x, y: y, at: text.length, length: chars.length });
+        text += chars;
+      }
+    }
+    var at = -1;
+    for (var i = 0; i < places.length; i++)
+      if (places[i].y === row && places[i].x <= col) at = places[i].at;
+    if (at < 0) return null;
+    addressPattern.lastIndex = 0;
+    var m;
+    while ((m = addressPattern.exec(text))) {
+      if (at >= m.index && at < m.index + m[0].length) return m[0];
+      if (m.index > at) break;
+    }
+    return null;
   }
 
   // The size the app is drawn at (everyui.theme.UiScale), 1 in a page of its own.
@@ -337,6 +387,28 @@
   handlers['scrollLines'] = function (id, n) { withTerminal(id, function (e) { e.term.scrollLines(parseInt(n, 10) || 0); }); };
   handlers['copy'] = function (id) {
     withTerminal(id, function (e) { if (e.term.hasSelection()) bridge.emit('copy', id, e.term.getSelection()); });
+  };
+  // the buffer's text, the scrollback's lines then the screen's, each with its trailing blanks dropped
+  handlers['read'] = function (id) {
+    // (once what was written before it is parsed: xterm parses a write on a turn of its own)
+    withTerminal(id, function (e) {
+      e.term.write('', function () {
+        var buffer = e.term.buffer.active, lines = [];
+        for (var y = 0; y < buffer.length; y++) lines.push(buffer.getLine(y).translateToString(true));
+        while (lines.length && lines[lines.length - 1] === '') lines.pop();
+        bridge.emit('read', id, lines.join('\n'));
+      });
+    });
+  };
+  // the address at a cell ("col,row", a buffer line) as a click there would give it, if one is there
+  handlers['linkAt'] = function (id, payload) {
+    withTerminal(id, function (e) {
+      e.term.write('', function () {
+        var at = payload.split(',');
+        var now = linkAt(e.term, parseInt(at[0], 10) || 0, parseInt(at[1], 10) || 0);
+        if (now) bridge.emit('link', id, now);
+      });
+    });
   };
   handlers['keep'] = function (id, payload) {
     var entry = bridge.terminals[id];

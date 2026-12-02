@@ -1,0 +1,8 @@
+Welcome to fish, the friendly interactive shell
+Type help for instructions on how to use fish
+~/project main*
+❯ echo https://example.com/some/path
+https://example.com/some/path
+
+~/project main*
+❯ 

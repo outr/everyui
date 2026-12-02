@@ -9950,7 +9950,14 @@ It lays its grid out to its box (`dimensions`, `onResize`), keeps `scrollback` l
 takes its colours from the palette (`TerminalTheme.of`: the text on the surface, the cursor in the accent, ANSI colours
 for a dark or light ground). `selection` is the selected text; `copy()`, `paste(text)`, `selectAll()`, `clear()`,
 `reset()`, `scrollToBottom()` and `scrollLines(n)` are there for a menu; `onBell`, `onLink` (a clicked address, opened
-in the browser too while `openLinks`) and `onBinary` (old mouse reports) are heard.
+in the browser too while `openLinks`) and `onBinary` (old mouse reports) are heard. A clicked address is read from the
+engine's buffer at the cell clicked as it is then, not from what was painted there. `read(f)` gives the text the
+engine holds (the scrollback's lines, then the screen's), once what was written before it is parsed.
+
+Write a program's output in the order the pty gave it. A shell that redraws its line as it is typed (fish with its
+autosuggestions) moves the cursor relatively, a few columns back from where it is, in reads a millisecond apart; two of
+them swapped on their way (a relay that hands each read to a task of its own) leave the line wrong on the screen and in
+the buffer alike (`eecho https://txample.com` for `echo https://example.com`).
 
 `scrollback` is 1000 lines unless `TerminalOptions` says otherwise (each line kept costs the engine its cells: about 7
 MB for 5000), and `term.scrollback` (a `Var[Int]`) changes it as it runs. A terminal is made the first time it is on
