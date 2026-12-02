@@ -23,6 +23,11 @@ class QtActivitySpec extends AnyWordSpec with Matchers with OnQtThread {
   /** What `f` asked of the layer: its calls. */
   private def calls(f: => Unit): Long = {
     Abi.eui_test_pump(100.0)
+    // (once what a spec before it left running asks nothing more of the layer: windows another closed, let go as the
+    // loop comes round, called it within these pumps where the specs ran in another order; a tenth of a second with no
+    // call, for three seconds at most)
+    var quiet = 0
+    while (quiet < 30 && { val at = Abi.eui_calls(); Abi.eui_test_pump(100.0); Abi.eui_calls() != at }) quiet += 1
     val before = Abi.eui_calls()
     f
     Abi.eui_test_pump(100.0)
