@@ -1,7 +1,10 @@
 package everyui.terminal
 
-import everyui.component.types.Semantics
+import everyui.clipboard.Clipboard
+import everyui.component.types.{PasteAction, Semantics}
 import everyui.component.{Embed, EmbedSite, OnScreen, TextView}
+import everyui.menu.Menu
+import everyui.seam.{Action, ActionProvider, Actions}
 import everyui.focus.Focus
 import everyui.keymap.{Chord, Keymap}
 import everyui.render.Platform
@@ -36,6 +39,14 @@ import reactify.*
   * Mac), through the platform's clipboard; pasting is Ctrl+Shift+V (Cmd+V), the engine's own paste, sent bracketed
   * where the program asked for it; `copy()` and `paste(text)` do the same for a menu.
   *
+  * **Its menu.** A right-click in it (a finger held, where the engine takes that for one) opens EveryUI's own `Menu` at
+  * the pointer, the same on every platform: Copy (the selection, onto the clipboard as a field's Copy puts it), Paste
+  * (the clipboard's words, offered to `pasted` as a field offers them), Select all and Clear. Its entries are
+  * `menuActions`, an `Actions` seam (`Terminal.menuActions` for every terminal of the app): an app adds its own among
+  * them or takes EveryUI's away (`Terminal.menuActions.remove("terminal")`), and with none left no menu opens.
+  * `onSecondary` hears each such click first, with its point and the selection then, for an app that opens a menu of
+  * its own.
+  *
   * It runs in the app's own page on the web, and in a web view of its own on Android and the desktop (Embed), from
   * the files of `Terminal.site`. Where no web engine runs it (a Roku, an Apple TV, a desktop without javafx-web) a
   * line saying so shows in its place, and nothing is heard. */
@@ -53,6 +64,19 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
   val onBell: Channel[Unit] = Channel[Unit]
   /** A web address in the text, clicked (with `links` on): opened in the platform's browser too while `openLinks`. */
   val onLink: Channel[String] = Channel[String]
+  /** A secondary click in it (a right-click, a finger held): where, in its own coordinates, and the text selected then.
+    * Heard before its menu (`menuActions`) opens. */
+  val onSecondary: Channel[TerminalSecondary] = Channel[TerminalSecondary]
+  /** What its context menu offers: `Terminal.menuActions`, followed until this terminal's own are set. Made the first
+    * time it is asked for. */
+  def menuActions: Actions[TerminalSecondary] = {
+    if (menuMade == null) menuMade = Terminal.menuActions.derive(this)
+    menuMade
+  }
+  private var menuMade: Actions[TerminalSecondary] = null
+  /** What a paste becomes, as a field's `pasted` hook answers for it (`PasteAction`): the words land as they are
+    * with none; given, it hears the menu's Paste and the keys' (Ctrl+Shift+V, Cmd+V) alike before anything is sent. */
+  val pasted: Var[Option[String => PasteAction]] = own(Var(None))
 
   /** The grid the terminal has room for, once it is made. */
   val dimensions: Var[Option[TerminalSize]] = own(Var(None))
@@ -95,6 +119,26 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
     scrollback.attach(lines => if (made) say("options", TerminalWire.obj("scrollback" -> TerminalWire.num(lines.toDouble))))
     theme.attach(t => if (made) say("options", TerminalWire.obj("theme" -> TerminalWire.theme(t))))
     follow(Keymap.embeds, (_: Map[String, List[Chord]]) => if (made) say("keep", TerminalWire.chords(Terminal.kept())))
+    pasted.attach(hook => if (made) say("offerPaste", if (hook.nonEmpty) "1" else ""))
+    secondary.attach { s =>
+      val asked = TerminalSecondary(this, s.x, s.y, s.finger, selection())
+      onSecondary @= asked
+      val items = menuActions.menu(asked)
+      if (items.nonEmpty) {
+        if (Platform.remoteNavigation()) Menu.show(items)
+        else Menu.at(absoluteLeft + s.x, absoluteTop + s.y, items)
+      }
+    }
+  }
+
+  /** `text` pasted as the person pasted it (the menu's Paste, the keys'): offered to `pasted` first. */
+  private[terminal] def offer(text: String): Unit = pasted() match {
+    case None => paste(text)
+    case Some(hook) => hook(text) match {
+      case PasteAction.Insert => paste(text)
+      case PasteAction.InsertText(other) => if (other.nonEmpty) paste(other)
+      case PasteAction.Ignore => ()
+    }
   }
 
   /** `data` written to the terminal as a program's output: text, with its escape sequences. Writes close together go
@@ -187,6 +231,7 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
       flush()
       if (focused()) say("focus")
       if (reading.nonEmpty) say("read")
+      if (pasted().nonEmpty) say("offerPaste", "1")
     }
   }
 
@@ -236,7 +281,8 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
     else if (name == "title") title @= payload
     else if (name == "bell") onBell @= (())
     else if (name == "selection") selection @= (if (payload.isEmpty) None else Some(payload))
-    else if (name == "copy") Platform.copyText(payload)
+    else if (name == "copy") Clipboard.copy(payload)
+    else if (name == "pasteOffer") offer(payload)
     else if (name == "read") {
       val waiting = reading
       reading = Nil
@@ -279,6 +325,20 @@ object Terminal {
   /** What a terminal writes first where `n` characters written before it was made were let go (`waitingMost`): a dim
     * line of its own. */
   var dropped: Long => String = n => "\u001b[2m[" + n.toString + " earlier characters not kept]\u001b[0m\r\n"
+
+  /** EveryUI's entries of a terminal's context menu, provider "terminal": Copy (the selection, where there is one),
+    * Paste (the clipboard's words, where it can be read, through `pasted`), Select all and Clear (the scrollback). */
+  val ownMenu: ActionProvider[TerminalSecondary] = ActionProvider("terminal", s => List(
+    Action.now("terminal.copy", TerminalWords.copy)(() => s.selection.foreach(t => Clipboard.copy(t)))
+      .copy(enabled = s.selection.nonEmpty),
+    Action.now("terminal.paste", TerminalWords.paste)(() => Clipboard.read().map(_.foreach(t => s.terminal.offer(t))).start())
+      .copy(enabled = Clipboard.readable),
+    Action.now("terminal.selectAll", TerminalWords.selectAll)(() => s.terminal.selectAll()),
+    Action.now("terminal.clear", TerminalWords.clear)(() => s.terminal.clear())))
+
+  /** What every terminal's context menu offers (`ownMenu` to begin with); a terminal's own `menuActions` follow it
+    * until set. */
+  val menuActions: Actions[TerminalSecondary] = new Actions(List(ownMenu))
 
   /** What shows where no web engine can run a terminal. */
   var unavailable: String = "A terminal needs a web engine, which this device does not have."

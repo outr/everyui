@@ -9985,6 +9985,25 @@ of a modifier, and a remote's Back (to `exit`); those keys never reach the progr
 Mac), through the platform's clipboard; paste is Ctrl+Shift+V (Cmd+V), the engine's own paste, bracketed where the
 program asked for it.
 
+**Its menu.** A right-click in it (a finger held, where the web engine takes that for one) opens EveryUI's own `Menu`
+at the pointer, the same on the web, the desktop, Android and Qt (the engine's own never shows): Copy (the selection,
+out of use without one), Paste (the clipboard's words, where they can be read), Select all and Clear. Its entries are
+an `Actions` seam: `Terminal.menuActions` for every terminal, `term.menuActions` for one (following the app's until
+set). `term.onSecondary` hears each such click first, with its point (the terminal's own coordinates) and the
+selection then, for an app that opens a menu of its own; with no entries left no menu opens. `term.pasted` is a
+field's paste hook (`PasteAction`): set, it hears the menu's Paste and the keys' alike before anything is sent.
+
+```scala
+Terminal.menuActions.add(ActionProvider("open", s => List(Action.now("open.here", "Open a shell here")(() => openHere(s)))))
+term.menuActions.remove("terminal")                                // this terminal: the app's entries alone
+term.onSecondary.attach(s => myMenu(s.x, s.y, s.selection))       // or a menu of the app's own (with no entries left)
+term.pasted @= Some(text => if (text.contains("\n")) PasteAction.Ignore else PasteAction.Insert)
+```
+
+Any `Embed` hears a secondary click in its guest the same way (`embed.secondary`: where in the embed, and whether a
+finger held it), so a Monaco editor (whose own context menu still shows unless its options turn it off) or another
+guest can raise the app's menu.
+
 **Serving it (web).** Copy the jar's `everyui-terminal/` next to the page: the sbt-everyui plugin's `everyuiWebGuests`
 does it for every web guest on the classpath (Monaco too). The scripts load with `<script src>` and the styles with
 `<link>`: nothing inline and nothing evaluated, so the policy needs only `script-src 'self'; style-src 'self'

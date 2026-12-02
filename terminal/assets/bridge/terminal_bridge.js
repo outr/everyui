@@ -8,9 +8,10 @@
 //
 // From the app: create (the options as JSON), write, replay (written with no reply to its queries), options (JSON), fit, focus, blur, paste, clear, reset, selectAll,
 // clearSelection, scrollToBottom, scrollLines (a count), copy, keep (the app's chords, as JSON), read, linkAt ("col,row"),
-// dispose.
+// offerPaste ("1": a paste offered to the app first, "" not), dispose.
 // To the app: ready and resize ("cols,rows"), input and binary (what the terminal sends), title, bell, selection (its
-// text), link (an address clicked), copy (the text to put on the clipboard), read (the buffer's text), error.
+// text), link (an address clicked), copy (the text to put on the clipboard), read (the buffer's text), pasteOffer (the
+// words a paste would send, for the app to send or not), error.
 (function () {
   'use strict';
   if (window.terminalBridge) return;
@@ -146,6 +147,15 @@
       container.appendChild(box);
       term.open(box);
       installTouchScroll(entry, term);
+      // a paste offered to the app first, where it asked (offerPaste): the words the engine would send, sent back by it
+      // (paste) as it decides, never by the engine itself
+      if (term.textarea)
+        term.textarea.addEventListener('paste', function (e) {
+          if (!entry.offerPaste || !e.clipboardData) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          bridge.emit('pasteOffer', id, e.clipboardData.getData('text/plain'));
+        }, true);
       // the textarea xterm types through is never a sign-in: the markers that keep the browser's autofill and the
       // password managers out of it, as an EveryUI field held `Autofill.Off` has
       if (term.textarea) {
@@ -409,6 +419,10 @@
         if (now) bridge.emit('link', id, now);
       });
     });
+  };
+  handlers['offerPaste'] = function (id, payload) {
+    var entry = bridge.terminals[id];
+    if (entry) entry.offerPaste = payload === '1';
   };
   handlers['keep'] = function (id, payload) {
     var entry = bridge.terminals[id];

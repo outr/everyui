@@ -23,6 +23,9 @@ import reactify.*
   *   - **Focus out.** Only where stated: the guest hands a key back (`handBack`: an editor's Escape with no popup to
   *     close), or a remote's Back arrives, and the focus goes to `exit`, or, with none, on as that key would anyway
   *     (Back to the screen).
+  *   - **Secondary click.** A right-click in the guest (a finger held, where its engine takes that for one) is heard on
+  *     `secondary`, where in the embed, for the app to open a menu of its own (`Menu.at`): the guest's page hears it as
+  *     well, and the engine's own menu never shows (on the web, once something opens over the page as it is heard).
   *
   * A guest talks to the app in text, through `send` and `hear`; what the text says is between them. On the web every
   * embed of one site shares the page's one copy of the guest (`runtime` names it), so a guest keeps its embeds apart
@@ -48,7 +51,10 @@ class Embed(val name: String, val site: EmbedSite = null, fallback: => Component
   def send(message: String): Unit = if (live) node.embedSend(message)
 
   /** Hear what the guest says (on the web, every embed of the site hears all of it). */
-  def hear(f: String => Unit): Unit = if (live) node.onEmbedMessage(f)
+  def hear(f: String => Unit): Unit = if (live) node.onEmbedMessage(text => if (!EmbedGuest.said(text)) f(text))
+
+  /** A secondary click in the guest (a right-click, a finger held): where, in the embed's own coordinates. */
+  val secondary: Channel[EmbedSecondary] = Channel[EmbedSecondary]
 
   /** Its box, as it changes, once it has one: what the guest lays itself out to. */
   def onSize(f: (Double, Double) => Unit): Unit = {
@@ -89,6 +95,7 @@ class Embed(val name: String, val site: EmbedSite = null, fallback: => Component
     }
     node.onEmbedFocus(on => if (on) taken())
     event.key.down.attach(e => if (e.key == Key.Escape || e.key == Key.Back) leave())
+    node.onEmbedMessage(text => EmbedGuest.secondary(text, id).foreach(s => secondary @= s))
   }
   else if (fallback != null) {
     val shown = fallback

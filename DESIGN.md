@@ -2651,6 +2651,29 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
   drawn, and holds them to a small tolerance for anti-aliasing, for boxes, corners, borders, gradients, pictures,
   clips, transforms and words.
 
+## A secondary click in an embed (2026-12-02)
+
+Voidcraft's desktop audit part 2: a right-click in a terminal showed nothing on Qt (the web views keep their own menus
+away: raster's `Qt::NoContextMenu`, quick's `onContextMenuRequested` accepted, JavaFX's `setContextMenuEnabled(false)`),
+where a browser showed its own. A secondary click in any guest is now heard by its `Embed` (`secondary`: where in the
+embed, and whether a finger held it), so the app opens its own `Menu`, the same on every platform:
+
+- **From the page's own `contextmenu`.** The engine decides what a secondary click is (a right-click, a finger held on
+  Android's WebView and a phone's browser), so the guest's page says it, as it says everything else: in a web view of
+  its own, the channel's script (`EmbedGuest.script`) hears it and says it to the host as words of the channel's own
+  (`EmbedGuest.secondaryMark`), which `Embed.hear` keeps from the guest's listeners; on the web the page is the app's,
+  and WebGuests hears it at the document, finds the embed by its element and says the same words with its id (every
+  embed of a site hears the site's channel), preventing the browser's menu once a Menu opened as it was heard.
+  Nothing is added to a backend's input: a press handed to a web view stays the page's (QtAirspaceSpec), and on
+  Android a node that heard `pointer.menu` would take every touch from the WebView.
+- **The terminal's menu is a seam.** `Terminal.menuActions` (an `Actions[TerminalSecondary]`, EveryUI's "terminal"
+  provider first: Copy, Paste, Select all, Clear) and `term.menuActions` derived from it the first time it is asked
+  for; `onSecondary` hears the click with the selection before the menu opens. Copy goes through `Clipboard.copy`,
+  Paste through `Clipboard.read` and the terminal's `pasted` hook (a field's `PasteAction`), which the keys' paste
+  meets too once set (the bridge's `offerPaste`: the textarea's paste event taken and its words sent back to the app).
+- **Checked.** TerminalMenuSpec (JavaFX's web view), QtTerminalMenuSpec (a real right-click through the window under
+  both renderers) and webcheck's TerminalMenuCheck (Chrome, the protocol's own right button).
+
 ## Embeds on Quick (2026-12-01)
 
 Stream E of 0.1.80: under the quick renderer an embed's guest, a player and a popup are part of the window's scene

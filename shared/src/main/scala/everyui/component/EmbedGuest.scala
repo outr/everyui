@@ -12,7 +12,11 @@ package everyui.component
   * `hosted` says which.
   *
   * A mouse's back and forward buttons are the app's, which hears them before the web view does (the desktop's window,
-  * Android's activity, as keys): the guest's page never goes back or forward for them (its `mouseup` prevented). */
+  * Android's activity, as keys): the guest's page never goes back or forward for them (its `mouseup` prevented).
+  *
+  * A secondary click in the page (`contextmenu`: a right-click, a finger held) is said to the host as words of the
+  * channel's own, never the guest's (`secondary`): where, in the page's pixels, which are the embed's units, and
+  * whether a finger held it. The page's own menu is not shown (none of the web views shows one). */
 object EmbedGuest {
   /** The script. */
   val script: String =
@@ -41,11 +45,37 @@ object EmbedGuest {
       |      return c;
       |    }
       |  };
+      |  window.addEventListener('contextmenu', function (e) {
+      |    var finger = e.pointerType === 'touch' || !!(e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents);
+      |    out('\u0002secondary\u001f\u001f' + e.clientX + ' ' + e.clientY + ' ' + (finger ? 1 : 0));
+      |  }, true);
       |  ['mouseup', 'auxclick'].forEach(function (kind) {
       |    window.addEventListener(kind, function (e) { if (e.button === 3 || e.button === 4) e.preventDefault(); }, true);
       |  });
       |})();
       |""".stripMargin
+
+  /** What begins the channel's own words of a secondary click: `<mark><id><US><x> <y> <finger 1 or 0>`, the id the
+    * embed's on the web (every embed of a site hears the site's channel) and empty in a page of its own. */
+  val secondaryMark: String = "\u0002secondary\u001f"
+
+  /** Whether `text` is the channel's own words, not the guest's. */
+  def said(text: String): Boolean = text.startsWith(secondaryMark)
+
+  /** The secondary click `text` says, if it says one to embed `id`. */
+  def secondary(text: String, id: String): Option[EmbedSecondary] =
+    if (!said(text)) None
+    else {
+      val rest = text.substring(secondaryMark.length)
+      val us = rest.indexOf('\u001f')
+      val to = if (us < 0) "" else rest.substring(0, us)
+      val at = rest.substring(us + 1).split(' ')
+      if (us < 0 || (to.nonEmpty && to != id) || at.length < 3) None
+      else (at(0).toDoubleOption, at(1).toDoubleOption) match {
+        case (Some(x), Some(y)) => Some(EmbedSecondary(x, y, at(2) == "1"))
+        case _ => None
+      }
+    }
 
   /** `text` as a JavaScript string literal, for a script that hands it to the guest. */
   def quote(text: String): String = {

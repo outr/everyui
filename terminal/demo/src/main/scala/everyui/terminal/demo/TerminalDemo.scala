@@ -1,6 +1,6 @@
 package everyui.terminal.demo
 
-import everyui.component.{Button, Container, TextView}
+import everyui.component.{Button, Container, Modal, TextView}
 import everyui.layout.FlowLayout
 import everyui.keymap.{Chord, Keymap}
 import everyui.render.Platform
@@ -15,7 +15,9 @@ import reactify.*
   * (`Terminal.keep`), which never reach the shell. `theme=light` starts light and `font=` sizes the text.
   *
   * Logs `terminal input <what was sent, escaped>`, `terminal resize <cols>x<rows>` and `terminal title <title>`, which
-  * the browser checks read. */
+  * the browser checks read; where the terminal is (`terminal at <x> <y>`, once it is ready), a secondary click in it
+  * (`terminal secondary <x> <y> <finger> <characters selected>`, in its own coordinates) and whether its menu is open a
+  * moment later (`terminal menu <open|closed> <entries>`). */
 object TerminalDemo {
   def run(): Unit = {
     if (Platform.launchArg("theme") == "light") Theme.palette @= Palette.light
@@ -32,6 +34,15 @@ object TerminalDemo {
     }
     term.onResize.attach(s => Platform.log("terminal resize " + s.cols.toString + "x" + s.rows.toString))
     term.title.attach(t => Platform.log("terminal title " + t))
+    term.ready.attach(on => if (on) Platform.log("terminal at " + term.absoluteLeft.round.toString + " " +
+      term.absoluteTop.round.toString))
+    term.onSecondary.attach { s =>
+      Platform.log("terminal secondary " + s.x.round.toString + " " + s.y.round.toString + " " + s.finger.toString + " " +
+        s.selection.map(_.length).getOrElse(0).toString)
+      val entries = term.menuActions.menu(s).filterNot(_.separator).map(e => e.label + (if (e.enabled) "" else "(off)"))
+      Platform.after(0.3, () => Platform.log("terminal menu " + (if (Modal.showing) "open " else "closed ") +
+        entries.mkString(",")))
+    }
 
     // the app's own shortcuts, kept while the keys are the terminal's
     Keymap.global.add("terminal.bigger", "Bigger text", Chord("=", primary = true))(resize(term, 1.0))

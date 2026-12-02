@@ -1,6 +1,6 @@
 package everyui.render
 
-import everyui.component.EmbedSite
+import everyui.component.{EmbedGuest, EmbedSite, Modal}
 import org.scalajs.dom
 
 import scala.scalajs.js
@@ -84,5 +84,24 @@ object WebGuests {
     }
     val container: js.Function1[String, dom.Element] = id => dom.document.getElementById(id)
     dom.window.asInstanceOf[js.Dynamic].everyuiEmbed = js.Dynamic.literal(hosted = false, channel = channel, container = container)
+    // a secondary click in a guest (a right-click, a finger held) said to its embed as the channel's own words
+    // (EmbedGuest.secondary), where in the embed; the browser's own menu kept away once something opened over the page
+    // as it was heard (a menu of the app's)
+    dom.document.addEventListener("contextmenu", (e: dom.MouseEvent) => {
+      val target = e.target.asInstanceOf[js.Dynamic]
+      val found = if (js.isUndefined(target.closest)) null else target.closest("[data-everyui-embed]")
+      if (found != null && !js.isUndefined(found)) {
+        val el = found.asInstanceOf[dom.html.Element]
+        val box = el.getBoundingClientRect()
+        val scale = RenderNode.heardAt(e)
+        val pointer = e.asInstanceOf[js.Dynamic].pointerType
+        val finger = !js.isUndefined(pointer) && pointer.asInstanceOf[String] == "touch"
+        val before = Modal.opened
+        val words = EmbedGuest.secondaryMark + el.id + "\u001f" + ((e.clientX - box.left) / scale).toString + " " +
+          ((e.clientY - box.top) / scale).toString + " " + (if (finger) "1" else "0")
+        guest(el.getAttribute("data-everyui-embed")).listeners.foreach(f => f(words))
+        if (Modal.opened != before) e.preventDefault()
+      }
+    })
   }
 }
