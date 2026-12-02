@@ -156,7 +156,9 @@ trait ScreenManager extends TaskSupport {
     Platform.afterFirstPaint(() => start(screen))
   }
 
-  private def start(screen: Screen): Unit = {
+  // (nothing, where its window closed before it came to start: what it would put up, and the frames it would join the
+  // loop for, are a closed window's, which no one would take down again)
+  private def start(screen: Screen): Unit = if (window.isOpen) {
     // behind anything an app put in `ui` before running
     val root = window.root
     val before = root.children()
@@ -489,7 +491,10 @@ trait ScreenManager extends TaskSupport {
 
   // one frame loop for the app (`Frames` has one), which this joins: started by the first manager to run, it steps
   // every window's, each as its window acts
-  private def live(): Unit = if (ScreenManager.join(this)) {
+  // (a window closed while its first screen loaded is left by the loop as it closes, `ScreenManager.left`: joining it
+  // afterwards kept a closed window's manager at the head of the loop for good, the clock its and the loop never at
+  // rest, every other window's frames counted under it)
+  private def live(): Unit = if (window.isOpen && ScreenManager.join(this)) {
     val reports = reportsFps
     // measuring the frame rate draws every frame, so what is measured is the rate the app holds, not how often it idles
     if (Platform.launchArg("fps") == "1") Frames.hold()
