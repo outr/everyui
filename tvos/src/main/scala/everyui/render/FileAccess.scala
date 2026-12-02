@@ -13,7 +13,7 @@ object FileAccess {
 
   def pick(types: List[String], multiple: Boolean, done: List[PickedFile] => Unit): Unit = done(Nil)
 
-  def onDrop(node: RenderNode, hover: Boolean => Unit, dropped: List[PickedFile] => Unit): Unit = ()
+  def onDrop(node: RenderNode, over: Option[everyui.file.DropPoint] => Unit, dropped: everyui.file.FileDrop => Unit): Unit = ()
 
   /** Done with a picked file's `preview`: nothing is held for one here. */
   def release(preview: String): Unit = ()

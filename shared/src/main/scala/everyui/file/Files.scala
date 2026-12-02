@@ -67,8 +67,27 @@ object Files {
 
   /** Files dropped on `target` from outside the app: `hover` hears true while files are held over it and false once
     * they leave or land, and `dropped` what landed. Nothing happens where files cannot be dropped. */
-  def dropTarget(target: Component)(hover: Boolean => Unit)(dropped: List[PickedFile] => Unit): Unit =
-    FileAccess.onDrop(target.node, hover, dropped)
+  def dropTarget(target: Component)(hover: Boolean => Unit)(dropped: List[PickedFile] => Unit): Unit = {
+    // (told as the files come and as they go, not at every move)
+    var held = false
+    dropTargetAt(target) { over =>
+      if (over.nonEmpty != held) {
+        held = over.nonEmpty
+        hover(held)
+      }
+    }(drop => dropped(drop.files))
+  }
+
+  /** Files dropped on `target` from outside the app, with where they are: `over` hears the point the files are held at
+    * in `target`'s own coordinates as they come and move (Some), and None once they leave or land; `dropped` what
+    * landed and where. A list or a tree that takes the files into the row under them (`VirtualList.takesFiles`) is
+    * this, laid over its rows. Nothing happens where files cannot be dropped.
+    *
+    * {{{
+    *   Files.dropTargetAt(board)(over => marker.visible @= over.nonEmpty)(drop => pin(drop.files, drop.at.x, drop.at.y))
+    * }}} */
+  def dropTargetAt(target: Component)(over: Option[DropPoint] => Unit)(dropped: FileDrop => Unit): Unit =
+    FileAccess.onDrop(target.node, over, dropped)
 
   /** Whether this platform can save a file where the person chooses. */
   def savable: Boolean = FileAccess.savable()

@@ -32,6 +32,8 @@ import everyui.render.Platform
   *   swipe      a page of cards a tap is heard on, with a rail across it: a finger swipe scrolls either, however it
   *              starts, and a tap lands; where each comes to rest and each tap logged
   *   composer   a chat's composer: suggestions, attachments, @-mentions and /commands, a reply faked as busy
+  *   filedrop   files dragged in from outside the app: a tree taking them into the folder under them, a box hearing where
+  *              they are held and land (FileDropDemo; not on a Roku or an Apple TV: app/full)
   *   chat       a group room in a ChatView: streaming replies, tool calls, reasoning, 2000 earlier entries (`theme=light`,
   *              `rtl=1`, `offline=1`, `probe=1`, `author=log`, `queue=1` for a composer that queues while a reply comes)
   *   chatperf   how fast a long conversation opens: `n=` entries of a coding agent's transcript, built `at=` seconds in, timed

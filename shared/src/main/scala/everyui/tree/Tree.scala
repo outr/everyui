@@ -377,6 +377,10 @@ class Tree[T](val model: TreeModel[T], val labelOf: T => String,
   def accepts: Var[Drop => Boolean] = list.accepts
   /** Nodes dropped here, where `accepts` let them. */
   def dropped: Channel[Drop] = list.dropped
+  /** Files dragged in from outside the app taken into its nodes, as its own nodes' drags are (`VirtualList.takeFiles`):
+    * the node under them lit while they are held as `accepts` lets them land (a `Drop` that is `outside`), a node
+    * that opens taking them `Into` it, and `dropped` hearing where once they are let go, with the files. */
+  def takeFiles(): Unit = list.takeFiles()
   /** The chosen nodes held to be pasted: the keyboard's drag. */
   def cut(): Unit = list.cut()
   /** The nodes cut put into the node under the cursor (where it opens) or after it; whether they went. */

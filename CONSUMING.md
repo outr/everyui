@@ -3826,7 +3826,13 @@ Files.pick(List("image/*", ".txt"), multiple = true).map(_.foreach { f =>
   f.bytes.map(b => upload(f.name, f.mime, b)).start()   // read off the drawing thread, answered on it
 }).start()
 Files.dropTarget(panel)(over => panel.borderWidth @= (if (over) 2.0 else 0.0))(files => add(files))
+Files.dropTargetAt(board)(at => marker.moveTo(at))(drop => pin(drop.files, drop.at.x, drop.at.y))   // and where
 ```
+
+`Files.dropTargetAt` gives where the files are, in the target's own coordinates (its top left corner 0, 0): `Some` point
+as they come and at each move while held, `None` once they go or land, and a `FileDrop` (the files and the point) as
+they land, on the web, the desktop, Android and Qt. `dropTarget` is the same heard as it was: true as the files come,
+false as they go or land, once each.
 
 A `PickedFile` has its name, size, type (the platform's, or by extension: `FileTypes.of`), a `Task` reading its bytes,
 and a `preview` address an `ImageView` can show a picture from. `Files.release(preview)` lets it go (the web's object URL) once
@@ -10570,6 +10576,17 @@ rows) or after it, through the same `accepts` and `dropped`:
 ```scala
 keymap.add("tree.cut", "Cut", Chord("X", primary = true)) { tree.cut() }
 keymap.add("tree.paste", "Paste", Chord("V", primary = true)) { tree.paste() }
+```
+
+**Files from outside the app.** `takeFiles()` lets a list or a tree take files dragged in from a file manager or another
+app the same way: while they are held the row under them is lit as its `accepts` lets them land, and let go there,
+`dropped` hears where with the files. Such a `Drop` is `outside`, `from` the list itself, with no keys; its `files` are
+there once they land (a browser says what is dragged only then). Nothing where files cannot be dropped.
+
+```scala
+tree.takeFiles()
+tree.accepts @= (d => if (d.outside) d.position == DropPosition.Into else d.target.forall(t => !tree.inside(t, d.keys)))
+tree.dropped.attach(d => if (d.outside) upload(d.files, d.target) else move(d))
 ```
 
 ### GroupedList (`everyui.list`)

@@ -1,7 +1,7 @@
 package everyui.render
 
 import everyui.async.Task
-import everyui.file.{FileTypes, PickedFile, SaveResult}
+import everyui.file.{DropPoint, FileDrop, FileTypes, PickedFile, SaveResult}
 import everyui.qt.{Host, Ids}
 
 import java.io.File
@@ -25,11 +25,23 @@ object FileAccess {
     }
   }
 
-  /** Files dragged over the node from a file manager; anything else dragged is not a drop here. */
-  def onDrop(node: RenderNode, hover: Boolean => Unit, dropped: List[PickedFile] => Unit): Unit =
-    Host.onNodeEvent(node.sg, Ids.Drop, (a, _, paths) =>
-      if (a == 2.0) dropped(paths.split('\n').toList.filter(_.nonEmpty).map(new File(_)).filter(_.isFile).map(file))
-      else hover(a == 1.0))
+  /** Files dragged over the node from a file manager; anything else dragged is not a drop here. Where they are comes
+    * with each move and with the drop, in the node's own coordinates (the layer's pixels over the size the app is drawn
+    * at). */
+  def onDrop(node: RenderNode, over: Option[DropPoint] => Unit, dropped: FileDrop => Unit): Unit =
+    Host.onNodeEvent(node.sg, Ids.Drop, (a, _, said) =>
+      if (a == 2.0) {
+        val lines = said.split('\n').toList
+        dropped(FileDrop(lines.drop(1).filter(_.nonEmpty).map(new File(_)).filter(_.isFile).map(file), point(lines.headOption.getOrElse(""))))
+      }
+      else if (a == 1.0) over(Some(point(said)))
+      else over(None))
+
+  private def point(said: String): DropPoint = {
+    val at = said.split(' ')
+    def number(i: Int): Double = at.lift(i).flatMap(_.toDoubleOption).map(Host.unscaled).getOrElse(0.0)
+    DropPoint(number(0), number(1))
+  }
 
   /** A file on the disk, by its path, as the shared layer takes one (a paste's files: `RenderNode.onPasteFiles`): a
     * picture the layer kept of a paste (`pasteFile`) with no name, for the field to name (`InputView.pasteName`). */

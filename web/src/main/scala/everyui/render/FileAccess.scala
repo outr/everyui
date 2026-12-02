@@ -1,7 +1,7 @@
 package everyui.render
 
 import everyui.async.Task
-import everyui.file.{FileTypes, PickedFile, SaveResult}
+import everyui.file.{DropPoint, FileDrop, FileTypes, PickedFile, SaveResult}
 import org.scalajs.dom
 import org.scalajs.dom.html
 
@@ -37,34 +37,43 @@ object FileAccess {
 
   /** Files dragged over the node from outside the page. Anything else dragged (words, a link, a list's own rows) is
     * not a drop here. Once a page has somewhere to drop files, a file let go anywhere else is kept from the browser,
-    * which would otherwise leave the app to show it. */
-  def onDrop(node: RenderNode, hover: Boolean => Unit, dropped: List[PickedFile] => Unit): Unit = {
+    * which would otherwise leave the app to show it. Where they are is read off each event, in the node's own
+    * coordinates (the page's pixels over the size the app is drawn at). */
+  def onDrop(node: RenderNode, over: Option[DropPoint] => Unit, dropped: FileDrop => Unit): Unit = {
     guard()
     val el = node.el
     // entering a child is leaving the parent to the browser: counted, so the hover ends only when the drag has left
     var depth = 0
+    def at(e: dom.DragEvent): DropPoint = {
+      val box = el.getBoundingClientRect()
+      val scale = RenderNode.heardAt(e)
+      DropPoint((e.clientX - box.left) / scale, (e.clientY - box.top) / scale)
+    }
+    // (each child entered says where too: a browser need not fire dragover as the files cross into another element)
     el.addEventListener("dragenter", (e: dom.DragEvent) => if (carriesFiles(e)) {
       e.preventDefault()
       depth += 1
-      if (depth == 1) hover(true)
+      over(Some(at(e)))
     })
     el.addEventListener("dragover", (e: dom.DragEvent) => if (carriesFiles(e)) {
       e.preventDefault()
       e.dataTransfer.dropEffect = dom.DataTransferDropEffectKind.copy
+      if (depth > 0) over(Some(at(e)))
     })
     el.addEventListener("dragleave", (e: dom.DragEvent) => if (carriesFiles(e)) {
       depth -= 1
       if (depth <= 0) {
         depth = 0
-        hover(false)
+        over(None)
       }
     })
     el.addEventListener("drop", (e: dom.DragEvent) => if (carriesFiles(e)) {
       e.preventDefault()
       e.stopPropagation()
       depth = 0
-      hover(false)
-      dropped(list(e.dataTransfer.files))
+      val point = at(e)
+      over(None)
+      dropped(FileDrop(list(e.dataTransfer.files), point))
     })
   }
 

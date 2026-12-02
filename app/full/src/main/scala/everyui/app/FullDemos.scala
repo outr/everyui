@@ -109,6 +109,10 @@ object FullDemos {
       PreJoinDemo.run()
       true
     }
+    else if (demo == "filedrop") {
+      FileDropDemo.run()
+      true
+    }
     else if (demo == "bell") {
       BellDemo.run()
       true

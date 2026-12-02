@@ -1,6 +1,7 @@
 package everyui.list
 
 import everyui.component.{Component, Container}
+import everyui.file.Files
 import everyui.event.{DragAxis, Flick, Key, KeyEvent, Modifiers, Pointer, PointerEvent, ScrollPress}
 import everyui.i18n.Direction
 import everyui.render.Platform
@@ -773,24 +774,48 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     if (rows.nonEmpty) DragDrop.begin(Dragged(owner, rows.map(keyOf).toList), dragLabel()(rows), x, y)
   }
 
-  /** Where rows dragged to `x`, `y` would land, if `accepts` lets them. */
-  private def dropFor(x: Double, y: Double, rows: Dragged): Option[Drop] = {
+  /** Where rows dragged to `x`, `y` would land, if `accepts` lets them (files from outside the app, `outside`). */
+  private def dropFor(x: Double, y: Double, rows: Dragged, outside: Boolean = false): Option[Drop] = {
     val down = y - absoluteTop + offset()
-    val drop = if (count == 0) Drop(rows.from, rows.keys, None, DropPosition.After)
-    else if (down >= total) Drop(rows.from, rows.keys, Some(keyAt(count - 1)), DropPosition.After)
+    val drop = if (count == 0) Drop(rows.from, rows.keys, None, DropPosition.After, outside)
+    else if (down >= total) Drop(rows.from, rows.keys, Some(keyAt(count - 1)), DropPosition.After, outside)
     else {
       val i = indexAt(down)
       val along = (down - top(i)) / math.max(1.0, heightAt(i))
       val place = if (itemAt(i).exists(holds)) {
         if (along < 0.25) DropPosition.Before else if (along > 0.75) DropPosition.After else DropPosition.Into
       } else if (along < 0.5) DropPosition.Before else DropPosition.After
-      Drop(rows.from, rows.keys, Some(keyAt(i)), place)
+      Drop(rows.from, rows.keys, Some(keyAt(i)), place, outside)
     }
     Some(drop).filter(d => accepts()(d))
   }
 
-  private[list] def hoverDrop(x: Double, y: Double, rows: Dragged): Unit = {
-    val drop = dropFor(x, y, rows)
+  /** Files dragged in from outside the app (a file manager, another app) taken into its rows, as its own rows' drags
+    * are: while they are held the row under them is lit as `accepts` lets them land there (a `Drop` that is
+    * `outside`, `from` the list, with no keys), and once let go `dropped` hears where, with the files. Nothing
+    * where files cannot be dropped (`Files.droppable`). Once taken, always.
+    *
+    * {{{
+    *   folders.takeFiles()
+    *   folders.accepts @= (d => !d.outside || d.position == DropPosition.Into)
+    *   folders.dropped.attach(d => if (d.outside) upload(d.files, d.target))
+    * }}} */
+  def takeFiles(): Unit = if (!takingFiles) {
+    takingFiles = true
+    val rows = Dragged(owner, Nil)
+    Files.dropTargetAt(this) { over =>
+      if (over.nonEmpty) hoverDrop(absoluteLeft + over.get.x, absoluteTop + over.get.y, rows, outside = true)
+      else leaveDrop()
+    } { landed =>
+      val drop = dropFor(absoluteLeft + landed.at.x, absoluteTop + landed.at.y, rows, outside = true)
+      leaveDrop()
+      drop.foreach(d => dropped @= d.copy(files = landed.files))
+    }
+  }
+  private var takingFiles = false
+
+  private[list] def hoverDrop(x: Double, y: Double, rows: Dragged, outside: Boolean = false): Unit = {
+    val drop = dropFor(x, y, rows, outside)
     if (dropHover() != drop) dropHover @= drop
     // near an end, the rows scroll under the pointer
     val edge = math.min(VirtualList.scrollEdge, size.height() / 4.0)

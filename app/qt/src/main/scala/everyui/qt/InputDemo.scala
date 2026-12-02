@@ -57,8 +57,7 @@ object InputDemo {
       e.consume()
     }
     card.event.click.attach(_ => log("card click"))
-    everyui.render.FileAccess.onDrop(card.node, over => log("card over " + over),
-      files => log("card dropped " + files.map(_.name).mkString(",")))
+    everyui.file.Files.dropTarget(card)(over => log("card over " + over))(files => log("card dropped " + files.map(_.name).mkString(",")))
 
     // a labelled field (TextInput), its editor at its box (its frame 14 to the left and 26 above it)
     def field(name: String, secure: Boolean, words: String): TextInput = {

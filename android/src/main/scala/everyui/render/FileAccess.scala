@@ -6,7 +6,7 @@ import android.provider.OpenableColumns
 import android.view.{DragEvent, View}
 import android.webkit.MimeTypeMap
 import everyui.async.Task
-import everyui.file.{FileTypes, PickedFile, SaveResult}
+import everyui.file.{DropPoint, FileDrop, FileTypes, PickedFile, SaveResult}
 
 /** Files from the person (`everyui.file.Files`): the system's document picker for a pick, answered through the
   * activity's result (`EveryUIActivity.onActivityResult` hands it to [[answered]]), and files dragged onto a view from
@@ -73,23 +73,24 @@ object FileAccess {
     }
     else false
 
-  /** Files dragged over the view from another app; anything else dragged is not a drop here. */
-  def onDrop(node: RenderNode, hover: Boolean => Unit, dropped: List[PickedFile] => Unit): Unit =
+  /** Files dragged over the view from another app; anything else dragged is not a drop here. Where they are is the
+    * event's place in the view, its pixels over the units the app is laid out in. */
+  def onDrop(node: RenderNode, over: Option[DropPoint] => Unit, dropped: FileDrop => Unit): Unit =
     node.view.setOnDragListener((_: View, e: DragEvent) => e.getAction match {
       case DragEvent.ACTION_DRAG_STARTED => carriesFiles(e.getClipDescription)
-      case DragEvent.ACTION_DRAG_ENTERED =>
-        hover(true)
+      case DragEvent.ACTION_DRAG_ENTERED | DragEvent.ACTION_DRAG_LOCATION =>
+        over(Some(DropPoint(e.getX / Host.scale, e.getY / Host.scale)))
         true
       case DragEvent.ACTION_DRAG_EXITED =>
-        hover(false)
+        over(None)
         true
       case DragEvent.ACTION_DROP =>
-        hover(false)
+        over(None)
         // the other app's files, readable for as long as this drop is being handled and what it starts
         if (android.os.Build.VERSION.SDK_INT >= 24) Host.activity.requestDragAndDropPermissions(e)
         val clip = e.getClipData
         val uris = if (clip == null) Nil else (0 until clip.getItemCount).toList.flatMap(i => Option(clip.getItemAt(i).getUri))
-        dropped(uris.map(picked))
+        dropped(FileDrop(uris.map(picked), DropPoint(e.getX / Host.scale, e.getY / Host.scale)))
         uris.nonEmpty
       case _ => true
     })

@@ -1,7 +1,7 @@
 package everyui.render
 
 import everyui.async.Task
-import everyui.file.{FileTypes, PickedFile, SaveResult}
+import everyui.file.{DropPoint, FileDrop, FileTypes, PickedFile, SaveResult}
 import javafx.scene.input.{DragEvent, TransferMode}
 import javafx.stage.FileChooser
 
@@ -28,21 +28,23 @@ object FileAccess {
     done(chosen.filter(_.isFile).map(picked))
   }
 
-  /** Files dragged over the node from outside the window; anything else dragged is not a drop here. */
-  def onDrop(node: RenderNode, hover: Boolean => Unit, dropped: List[PickedFile] => Unit): Unit = {
+  /** Files dragged over the node from outside the window; anything else dragged is not a drop here. Where they are is
+    * the event's place in the node (JavaFX gives each handler its own node's coordinates, the root's scale undone). */
+  def onDrop(node: RenderNode, over: Option[DropPoint] => Unit, dropped: FileDrop => Unit): Unit = {
     val fx = node.fx
     fx.addEventHandler(DragEvent.DRAG_OVER, (e: DragEvent) => if (e.getDragboard.hasFiles) {
       e.acceptTransferModes(TransferMode.COPY)
       e.consume()
+      over(Some(DropPoint(e.getX, e.getY)))
     })
-    fx.addEventHandler(DragEvent.DRAG_ENTERED, (e: DragEvent) => if (e.getDragboard.hasFiles) hover(true))
-    fx.addEventHandler(DragEvent.DRAG_EXITED, (e: DragEvent) => if (e.getDragboard.hasFiles) hover(false))
+    fx.addEventHandler(DragEvent.DRAG_ENTERED, (e: DragEvent) => if (e.getDragboard.hasFiles) over(Some(DropPoint(e.getX, e.getY))))
+    fx.addEventHandler(DragEvent.DRAG_EXITED, (e: DragEvent) => if (e.getDragboard.hasFiles) over(None))
     fx.addEventHandler(DragEvent.DRAG_DROPPED, (e: DragEvent) => if (e.getDragboard.hasFiles) {
       val files = e.getDragboard.getFiles.asScala.toList.filter(_.isFile)
       e.setDropCompleted(true)
       e.consume()
-      hover(false)
-      dropped(files.map(picked))
+      over(None)
+      dropped(FileDrop(files.map(picked), DropPoint(e.getX, e.getY)))
     })
   }
 

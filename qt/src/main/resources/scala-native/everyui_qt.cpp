@@ -3035,7 +3035,8 @@ public:
       case QEvent::DragEnter:
       case QEvent::DragMove:
       case QEvent::DragLeave:
-      case QEvent::Drop: {   // files dragged onto a node that takes them: EUI_DROP, a 1 over it, 0 gone, 2 dropped (their paths)
+      case QEvent::Drop: {   // files dragged onto a node that takes them: EUI_DROP, a 1 over it or moved ("x y"), 0 gone,
+                             // 2 dropped ("x y", then their paths a line each), the point in the node's own coordinates
         // the nearest node from the one under the pointer up that takes them: Qt hands a drag to the deepest widget
         // that takes drops, and a field's own editor takes them (as a paste), so files held over a Composer's field
         // went to the field, never to the Composer round it, whose highlight never showed
@@ -3056,9 +3057,12 @@ public:
           if (u.isLocalFile() && QFileInfo(u.toLocalFile()).isFile()) paths << u.toLocalFile();
         if (paths.isEmpty()) return false;
         d->acceptProposedAction();
-        if (e->type() == QEvent::DragEnter) emitEvent(id, EUI_DROP, 1, 0);
+        Node *n = node(id);
+        const QPointF at = n && n->widget != w ? w->mapTo(n->widget, d->position()) : d->position();
+        const QString where = QString::number(at.x()) + " " + QString::number(at.y());
+        if (e->type() == QEvent::DragEnter || e->type() == QEvent::DragMove) emitEvent(id, EUI_DROP, 1, 0, &where);
         if (e->type() == QEvent::Drop) {
-          QString lines = paths.join('\n');
+          QString lines = where + "\n" + paths.join('\n');
           emitEvent(id, EUI_DROP, 0, 0);
           emitEvent(id, EUI_DROP, 2, 0, &lines);
         }
