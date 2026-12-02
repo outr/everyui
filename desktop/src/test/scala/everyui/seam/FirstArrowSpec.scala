@@ -22,6 +22,8 @@ class FirstArrowSpec extends FxSpec {
   private var presses = 0
   private def pressed(): Unit = fx {
     presses += 1
+    // a mouse's press, whatever pointer a spec before used last: a finger's just now puts a picker up on its list
+    everyui.event.Pointer.finger = false
     Focus.pointerDown(PointerEvent(PointerKind.Down, 1.0 + presses, 1.0))
     Focus.pointerUp()
   }
