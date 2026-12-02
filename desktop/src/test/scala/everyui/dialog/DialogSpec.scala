@@ -183,6 +183,8 @@ class DialogSpec extends FxSpec {
       fx(Words.save) shouldBe "Salvar"
       fx(Words.add("pt_BR", Map("save" -> "Gravar")))
       fx(Words.save) shouldBe "Gravar"
+      fx(Words.remove("pt_BR", Set("save")))
+      fx(Words.save) shouldBe "Salvar"
       fx(Strings.language @= Language("xx", "X", "X"))
       fx(Words.ok) shouldBe "OK"
       fx(Strings.language @= Language("en", "English", "English"))

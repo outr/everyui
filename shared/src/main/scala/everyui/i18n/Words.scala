@@ -22,6 +22,13 @@ object Words {
   def add(code: String, messages: Map[String, String]): Unit =
     added @= added() + (code -> (added().getOrElse(code, Map.empty) ++ messages))
 
+  /** What `add` gave language `code` for `keys` taken back: each key has EveryUI's own word again, or none. */
+  def remove(code: String, keys: Set[String]): Unit = {
+    val left = added().getOrElse(code, Map.empty).filter(m => !keys.contains(m._1))
+    val others = added().filter(_._1 != code)
+    added @= (if (left.isEmpty) others else others + (code -> left))
+  }
+
   /** The word for `key` in the current language, its base language, or English; the key itself where none has it. */
   def apply(key: String): String = {
     val code = Strings.language().code

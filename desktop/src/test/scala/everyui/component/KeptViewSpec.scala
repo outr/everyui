@@ -29,6 +29,8 @@ class KeptViewSpec extends FxSpec {
   override def afterAll(): Unit = {
     fx {
       PerfCounters.on = false
+      Words.remove("en", Set("kept.greeting"))
+      Words.remove("de", Set("kept.greeting"))
       ui.children.clear()
       Focus.focused @= None
     }
