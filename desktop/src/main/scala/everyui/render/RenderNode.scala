@@ -1031,6 +1031,10 @@ class RenderNode(val fx: Node) {
   /** Passed over by a screen reader (under a dialog): JavaFX gives no way to keep a node from one, whose reader
     * follows the focus, which the dialog keeps to itself. */
   def setReaderHidden(hidden: Boolean): Unit = ()
+  /** What shows its name and its description: JavaFX relates a node to its label only through a Label control of its own
+    * (`Label.labelFor`), which no node here is, and has no relation for a description; its own name and help say both. */
+  def setLabelledBy(label: Option[RenderNode]): Unit = ()
+  def setDescribedBy(by: Option[RenderNode]): Unit = ()
   /** Out of use, or back in it: a text field keeps its words but takes no typing. Nothing reads the nodes' roles here
     * (`setSemantics`), so there is nothing to tell. */
   def setDisabled(disabled: Boolean): Unit = if (Hop.needed(this)) Hop(() => setDisabled(disabled)) else fx match {

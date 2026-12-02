@@ -99,6 +99,14 @@ class AtSpi(path: String) {
       case _ => (0, 0, 0, 0)
     }
 
+  /** Its relations: each AT-SPI relation's number (AtspiRelationType: 1 label-for, 2 labelled-by, 17 description-for,
+    * 18 described-by) and the objects it is to. */
+  def relations(n: AtSpiNode): List[(Int, List[AtSpiNode])] = ask(n, "Accessible", "GetRelationSet")
+    .flatMap(_.headOption).toList.flatMap {
+      case v: Vector[?] => v.toList.collect { case DBusStruct(List(kind: Int, to)) => kind -> nodes(to) }
+      case _ => Nil
+    }
+
   /** Its words (its text interface's), its caret and its length. */
   def text(n: AtSpiNode): String = ask(n, "Text", "GetText", "ii", List(0, -1)).flatMap(_.headOption).map(_.toString)
     .getOrElse("")

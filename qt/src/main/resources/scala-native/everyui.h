@@ -51,6 +51,9 @@ enum eui_prop {
   EUI_DESCRIPTION, EUI_SEMANTIC_STATE, EUI_ICON, EUI_MULTIPLY,
   // what a node is when words selected across it are copied (Component.copyAs): an HTML block's tag, or "none"
   EUI_COPY_AS,
+  // what shows its name and its description on the screen (Component.labelledBy, describedBy): another node, by its id in
+  // decimal, or "" for none
+  EUI_LABELLED_BY, EUI_DESCRIBED_BY,
   // a player's: its source (words), languages ("audio text") and a track chosen ("audio 1", "text off"); playing,
   // looping, muted and covering its box (flags); volume, rate, position (seconds: set to seek), where it starts; and,
   // read only, its length, whether it waits for data and its picture's size

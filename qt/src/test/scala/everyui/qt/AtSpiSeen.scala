@@ -11,6 +11,7 @@ case class AtSpiSeen(ran: QtOnDisplay.Ran, apps: List[String], windows: List[AtS
   def clue: String = tree.map(r => "  " * r.depth + r.role + " \"" + r.name + "\" " + r.extents + " " +
     r.states.toList.sorted.mkString(",") + (if (r.text.nonEmpty) " text=\"" + r.text + "\"" else "") +
     (if (r.attributes.nonEmpty) " attributes=" + r.attributes else "") +
+    (if (r.relations.nonEmpty) " relations=" + r.relations else "") +
     " " + r.node.path).mkString("\n") +
     "\napps: " + apps + "\nevents:\n" + events.mkString("\n") + "\nalerts: " + alerts + "\nlog:\n" +
     ran.lines.takeRight(30).mkString("\n")

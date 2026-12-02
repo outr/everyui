@@ -35,6 +35,24 @@ const QDBusArgument &operator>>(const QDBusArgument &a, SpiRef &r) {
   return a;
 }
 
+// a relation: AT-SPI's type and the objects it is to
+struct SpiRelation {
+  uint type = 0;
+  QList<SpiRef> to;
+};
+QDBusArgument &operator<<(QDBusArgument &a, const SpiRelation &r) {
+  a.beginStructure();
+  a << r.type << r.to;
+  a.endStructure();
+  return a;
+}
+const QDBusArgument &operator>>(const QDBusArgument &a, SpiRelation &r) {
+  a.beginStructure();
+  a >> r.type >> r.to;
+  a.endStructure();
+  return a;
+}
+
 namespace {
 
 const QString Prefix = QStringLiteral("/org/a11y/atspi/accessible");
@@ -124,6 +142,21 @@ QPoint fromReader(QAccessibleInterface *i, int x, int y, uint coords) {
   return fromScreen(i, QPointF(x, y) + origin(i, coords)).toPoint();
 }
 
+// Qt's relation (QAccessible::RelationFlag, by its number, which Qt 6.4 has fewer of) as AT-SPI's, the other way round
+uint spiRelationOf(int qt) {
+  switch (qt) {
+    case 0x01: return 2;    // Label: labelled by
+    case 0x02: return 1;    // Labelled: label for
+    case 0x04: return 4;    // Controller: controlled by
+    case 0x08: return 3;    // Controlled: controller for
+    case 0x10: return 18;   // DescriptionFor: described by
+    case 0x20: return 17;   // Described: description for
+    case 0x40: return 10;   // FlowsFrom: flows to
+    case 0x80: return 11;   // FlowsTo: flows from
+    default: return 0;
+  }
+}
+
 class EuiSpiAdaptor : public QDBusVirtualObject {
 public:
   EuiSpiAdaptor(QDBusVirtualObject *qt, QObject *parent) : QDBusVirtualObject(parent), qt(qt) {}
@@ -208,6 +241,21 @@ private:
       const QHash<QString, QString> said = spiNode(i)->spiAttributes();
       for (auto a = said.cbegin(); a != said.cend(); ++a) all.insert(a.key(), a.value());
       reply(c, m, {QVariant::fromValue(all)});
+    } else if (f == QLatin1String("GetRelationSet") && i->object() && spiOwns(i->object())) {
+      // its relations, the layer's and Qt's own
+      QList<SpiRelation> all;
+      auto add = [&](uint type, QAccessibleInterface *to) {
+        if (!type || !to) return;
+        for (SpiRelation &r : all)
+          if (r.type == type) {
+            r.to.append(SpiRef{c.baseService(), QDBusObjectPath(pathOf(to))});
+            return;
+          }
+        all.append(SpiRelation{type, {SpiRef{c.baseService(), QDBusObjectPath(pathOf(to))}}});
+      };
+      for (const auto &r : i->relations()) add(spiRelationOf(r.second.toInt()), r.first);
+      for (const auto &r : spiRelations(i->object())) add(r.first, QAccessible::queryAccessibleInterface(r.second));
+      reply(c, m, {QVariant::fromValue(all)});
     } else {
       return false;
     }
@@ -228,6 +276,8 @@ void wrap() {
     typed = true;
     qDBusRegisterMetaType<SpiRef>();
     qDBusRegisterMetaType<QList<SpiRef>>();
+    qDBusRegisterMetaType<SpiRelation>();
+    qDBusRegisterMetaType<QList<SpiRelation>>();
     qDBusRegisterMetaType<QMap<QString, QString>>();
   }
   // (Qt's adaptor is the only object at its path, a virtual object of Qt's: registerVirtualObject's)

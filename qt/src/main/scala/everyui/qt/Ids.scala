@@ -87,6 +87,8 @@ object Ids {
   final val Icon = 80
   final val Multiply = 81
   final val CopyAs = 82
+  final val LabelledBy = 83
+  final val DescribedBy = 84
 
   final val MediaSource = 100
   final val MediaLanguages = 101

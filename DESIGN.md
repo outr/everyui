@@ -2783,6 +2783,10 @@ and which windows the app has.
   layer's own (`EuiSpiNode`: its unrounded place, and below what else it says).
 - **A heading's level** is the AT-SPI attribute `level` (`GetAttributes`), from `Semantics.level`, as Chromium says an
   ARIA heading's. Qt says attributes only from 6.8 (its attributes interface), and the JVM edition builds against 6.4.
+- **Relations.** `Component.labelledBy` and `describedBy` (the words on the screen that name or describe a control: a
+  `TextInput`'s label labels its field) are AT-SPI's labelled-by and described-by on the control and label-for and
+  description-for on the words (`GetRelationSet`, with Qt's own relations of the object), for a node and for Qt's editor
+  of a field alike. Qt 6.4 has no relation for a description, so the wrapper says them all.
 - **The app's windows are the models.** Qt lists every top-level window of the app to AT-SPI, which under quick were
   two for each of the app's: the Quick window on the screen, empty for a reader (no item is accessible to Qt Quick's own
   accessibility), and the model, never on the screen, holding the tree. The app's interface is now the layer's
@@ -2842,6 +2846,7 @@ and which windows the app has.
   the screen and in the window (where Orca asks), with what is at a point asked in the window, and a field's first
   letter inside the field.
   A heading says its level (two headings).
+  The field's label and a button's description are relations, both ways.
   Raster in `test`, quick in `quickTest`.
 
 ## Several windows in one runtime (2026-12-01)

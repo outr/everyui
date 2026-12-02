@@ -985,6 +985,12 @@ entries (ticked or not, out of use or not), a select, and dialog and icon button
 leaves out: another role (`Semantics("link")`), or meaning the words do not show (`Semantics(label = "unread")` on a
 dot inside a card).
 
+Where words on the screen name or describe a control, say so: `field.labelledBy @= Some(caption)` and
+`button.describedBy @= Some(hint)`. A reader then relates the two (the web's `aria-labelledby` and `aria-describedby`,
+AT-SPI's labelled-by and described-by on the Qt backend, Android's `labelFor`; JavaFX has no such relation). The
+control keeps its own name and description, so where nothing relates them it reads the same. A `TextInput`'s field is
+labelled by its label already.
+
 A `VirtualList` is a list box to a screen reader, and its rows its options, each saying whether it is chosen. A
 `RichList` is the same. A `Tree` is a tree of tree items, and a `VirtualTable` a grid of rows. The focus stays on the
 list, and the row under its cursor is told as it moves: on the web as the list's `aria-activedescendant`, on the

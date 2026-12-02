@@ -950,9 +950,9 @@ class RenderNode(val el: html.Element) {
     described.foreach { d =>
       if (tail eq d) tail = null
       el.removeChild(d)
-      el.removeAttribute("aria-describedby")
     }
     described = None
+    sayDescribedBy()
   } else {
     val d = described.getOrElse {
       val made = dom.document.createElement("div").asInstanceOf[html.Element]
@@ -960,12 +960,29 @@ class RenderNode(val el: html.Element) {
       made.setAttribute("hidden", "")
       el.appendChild(made)
       if (tail == null) tail = made
-      el.setAttribute("aria-describedby", made.id)
       described = Some(made)
+      sayDescribedBy()
       made
     }
     // (written into the words there are, where it has some: a description that follows a clock makes no nodes)
     if (!RenderNode.reworded(d, text)) d.textContent = text
+  }
+  // what shows its description on the screen (`setDescribedBy`), read after its own
+  private var describer: Option[RenderNode] = None
+  // `aria-describedby`: its own description's element, then the one shown on the screen
+  private def sayDescribedBy(): Unit = {
+    val ids = described.map(_.id).toList ++ describer.map(RenderNode.idOf).toList
+    if (ids.isEmpty) el.removeAttribute("aria-describedby") else el.setAttribute("aria-describedby", ids.mkString(" "))
+  }
+  /** What shows its description on the screen: `aria-describedby` points at it too, after its own description. */
+  def setDescribedBy(by: Option[RenderNode]): Unit = {
+    describer = by
+    sayDescribedBy()
+  }
+  /** What shows its name on the screen: `aria-labelledby` points at it. */
+  def setLabelledBy(label: Option[RenderNode]): Unit = label match {
+    case Some(l) => el.setAttribute("aria-labelledby", RenderNode.idOf(l))
+    case None => el.removeAttribute("aria-labelledby")
   }
   /** A drawing's figures (everyui.draw.Drawing): a `<path>` each in its `<svg>`, the elements kept and only their
     * attributes changed, so a row of a long list handed another item does no more than that. */
@@ -1766,6 +1783,14 @@ object RenderNode {
   private[render] var reading: html.Element = null
   // how many rows have been given ids to be a list's active one (`setActiveRow`)
   private[render] var rowIds: Int = 0
+  /** `n`'s element's id, given one of its own where it has none (a label, a description shown on the screen). */
+  private[render] def idOf(n: RenderNode): String = {
+    if (n.el.id.isEmpty) {
+      rowIds += 1
+      n.el.id = "everyui-row-" + rowIds
+    }
+    n.el.id
+  }
 
   /** The element that held the page's focus for the app's put back as it was, as the app's focus moves on. */
   private[render] def release(): Unit = if (reading != null) {

@@ -24,5 +24,10 @@ public:
 // (past what Qt has, its last ViewportInterface, 10 in 6.12; within the enumeration's range, which ends at 15)
 constexpr QAccessible::InterfaceType spiNodeType = QAccessible::InterfaceType(15);
 
+// the relations the program gave a node's widget `o` (everyui_qt.cpp: EUI_LABELLED_BY, EUI_DESCRIBED_BY) and their
+// reverses, each AT-SPI's relation type and the widget it is to; and whether `o` is a node's widget at all
+QList<QPair<uint32_t, QObject *>> spiRelations(QObject *o);
+bool spiOwns(QObject *o);
+
 // the wrapping started: done as accessibility comes on, once Qt's adaptor is there
 void spiStart();

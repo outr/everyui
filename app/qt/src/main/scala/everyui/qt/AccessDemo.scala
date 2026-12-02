@@ -13,8 +13,8 @@ import everyui.{Window, WindowGeometry, ui}
   * announcement when pressed and logs `access pressed`; a check box ("Remember me", checked); a slider ("Volume", 40
   * of 0 to 100); a picture ("A red square"); a labelled field ("Name", holding "Ada Lovelace"); a box of lines holding
   * "first line" and "second line"; a list ("Fruit") of three items; a box turned a quarter about its middle, whose
-  * words are "Turned"; an embed whose guest's page has a heading ("Guest heading") and a button ("Guest button"); and
-  * a second heading ("Details", level 2).
+  * words are "Turned"; an embed whose guest's page has a heading ("Guest heading") and a button ("Guest button"); a
+  * second heading ("Details", level 2); and words under the list ("Saves your changes") that describe the button.
   * It opens a second window of its own at `second` (`/w/access`), holding a button ("Second window button") at
   * `secondButton`; and a button ("Open popover") at `opener` that opens a popover at `popoverAt` as a tray icon's click
   * does, holding a button ("Popover button") at `popoverButton`. Logs `access ids <name>=<node> ...` and `access up`
@@ -35,6 +35,7 @@ object AccessDemo {
     "turned" -> (360.0, 140.0, 120.0, 60.0),
     "embed" -> (500.0, 20.0, 380.0, 300.0),
     "opener" -> (340.0, 400.0, 140.0, 40.0),
+    "hint" -> (20.0, 500.0, 300.0, 20.0),
     "details" -> (340.0, 456.0, 150.0, 24.0))
   /** The list's rows, each 40 high from its top. */
   val fruit: List[String] = List("Apple", "Banana", "Cherry")
@@ -160,8 +161,12 @@ object AccessDemo {
     placed(details, "details")
     details.content @= "Details"
     details.semantics @= Semantics.heading(2)
+    val hint = new TextView
+    placed(hint, "hint")
+    hint.content @= "Saves your changes"
+    button.describedBy @= Some(hint)
 
-    ui.children ++= List(heading, button, check, slider, picture, field, area, list, turned, opener, embed, details)
+    ui.children ++= List(heading, button, check, slider, picture, field, area, list, turned, opener, embed, details, hint)
     val editor = field.children().collectFirst { case v: InputView => v }
     Platform.after(0.5, () => {
       log("ids " + List("heading" -> Some(heading), "button" -> Some(button), "check" -> Some(check),

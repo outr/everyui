@@ -347,6 +347,10 @@ class RenderNode(val sg: Long, val kind: Int) {
   def setBoxClip(on: Boolean, width: Double, height: Double): Unit = flag(Ids.Clip, on)
   def setTooltip(text: String): Unit = words(Ids.Tooltip, text)
   def textWidthGuess(): Double = -1.0
+  /** What shows its name, and its description, on the screen: AT-SPI's labelled-by and described-by relations (and on
+    * the other node label-for and description-for). */
+  def setLabelledBy(label: Option[RenderNode]): Unit = words(Ids.LabelledBy, label.map(_.sg.toString).getOrElse(""))
+  def setDescribedBy(by: Option[RenderNode]): Unit = words(Ids.DescribedBy, by.map(_.sg.toString).getOrElse(""))
   /** What a screen reader hears of it after its name: its accessible description, with "unavailable" while out of use
     * and "busy" while it is being updated, as the JavaFX desktop says them. */
   def setDescription(text: String): Unit = {

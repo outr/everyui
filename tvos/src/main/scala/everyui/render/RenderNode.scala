@@ -578,6 +578,9 @@ class RenderNode(val sg: SGNode) {
   def setDisabled(disabled: Boolean): Unit = ()
   /** Nothing reads the nodes here. */
   def setReaderHidden(hidden: Boolean): Unit = ()
+  /** What shows its name and its description: nothing here reads a relation between two nodes. */
+  def setLabelledBy(label: Option[RenderNode]): Unit = ()
+  def setDescribedBy(by: Option[RenderNode]): Unit = ()
   /** A field here is only its words, shown, and new ones are asked for by the app (`Platform.editField`), which a
     * read-only field does not do: there is nothing to stop. */
   def setReadOnly(on: Boolean): Unit = ()

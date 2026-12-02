@@ -16,6 +16,7 @@ import java.io.File
   * announcement. Places are the X screen's pixels, as Orca's pointer and a magnifier have them: the window's pixels
   * times the scale (DESIGN.md: "Accessibility on Quick", "Coordinates"), on the screen and in the window.
   * A heading says its level.
+  * A field says its label, and a button the words that describe it, as relations, and those words say them back.
   */
 class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
@@ -187,6 +188,18 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
       "say a heading's level" in withClue(seen.clue) {
         seen.find("heading", "Access check").get.attributes.get("level") shouldBe Some("1")
         seen.find("heading", "Details").get.attributes.get("level") shouldBe Some("2")
+      }
+
+      "relate a field to its label, and a button to the words that describe it" in withClue(seen.clue) {
+        val field = seen.tree.find(t => t.role == "text" && t.text == "Ada Lovelace").get
+        val label = seen.find("label", "Name").get
+        val save = seen.find("push button", "Save").get
+        val hint = seen.find("label", "Saves your changes").get
+        // AT-SPI's relations: 1 label-for, 2 labelled-by, 17 description-for, 18 described-by
+        field.relations should contain((2, List(label.node)))
+        label.relations should contain((1, List(field.node)))
+        save.relations should contain((18, List(hint.node)))
+        hint.relations should contain((17, List(save.node)))
       }
 
       "place each part where it is drawn in its window, a turned box as it stands" in withClue(seen.clue) {

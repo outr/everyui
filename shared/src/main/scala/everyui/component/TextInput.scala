@@ -139,6 +139,8 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
     input.accessibleDescription := accessibleDescription()
     // and said to be wrong, and why, on the field a screen reader is on
     input.invalid := invalid()
+    // and labelled by its label, where a reader relates the two
+    input.labelledBy @= Some(caption)
     input.text.attach(v => if (value() != v) value @= v)
     value.attach(v => if (input.text() != v) input.text @= v)
     focused.attach(f => if (direct || !f) editing @= f)

@@ -1779,6 +1779,27 @@ QHash<uint64_t, QHash<QString, double>> semantics;
 // the layer's own interfaces (a node's, a window's), as made: what `accessibleAfresh` keeps
 QSet<const QAccessibleInterface *> ownAccessibles;
 
+// what shows each node's name and its description on the screen (EUI_LABELLED_BY, EUI_DESCRIBED_BY), by their ids
+QHash<uint64_t, uint64_t> labelsOf, describersOf;
+
+// the relations of a node's widget `o` (everyui_qt_atspi.h): what labels it and what describes it, and what it labels and
+// describes, each by AT-SPI's relation type (1 label-for, 2 labelled-by, 17 description-for, 18 described-by)
+QList<QPair<uint32_t, QObject *>> relationsOf(QObject *o) {
+  QList<QPair<uint32_t, QObject *>> all;
+  const uint64_t id = idOf(o);
+  auto add = [&](uint32_t type, uint64_t other) {
+    if (Node *n = node(other)) all.append({type, n->widget});
+  };
+  if (labelsOf.contains(id)) add(2, labelsOf.value(id));
+  if (describersOf.contains(id)) add(18, describersOf.value(id));
+  for (auto i = labelsOf.cbegin(); i != labelsOf.cend(); ++i)
+    if (i.value() == id) add(1, i.key());
+  for (auto i = describersOf.cbegin(); i != describersOf.cend(); ++i)
+    if (i.value() == id) add(17, i.key());
+  return all;
+}
+bool owned(QObject *o) { return node(idOf(o)) != nullptr; }
+
 // a node to AT-SPI: its role, name, description, state and value as the program gave them, else what its kind is; and
 // what EveryUI says beyond Qt's adaptor (EuiSpiNode)
 class EuiAccessible : public QAccessibleWidget, public QAccessibleValueInterface, public EuiSpiNode {
@@ -3358,6 +3379,10 @@ void unplayable(uint64_t id) {
 
 using namespace eui;
 
+// what the AT-SPI wrapper asks of the layer (everyui_qt_atspi.h)
+QList<QPair<uint32_t, QObject *>> spiRelations(QObject *o) { return relationsOf(o); }
+bool spiOwns(QObject *o) { return owned(o); }
+
 // ---- the C ABI ----------------------------------------------------------------------------------------------------
 
 extern "C" {
@@ -3748,6 +3773,10 @@ void eui_node_free(uint64_t id) {
   stopMotion(id);
   if (media && isPlayer(*n)) media->free(*n);
   semantics.remove(id);
+  for (QHash<uint64_t, uint64_t> *related : {&labelsOf, &describersOf}) {
+    related->remove(id);
+    related->removeIf([id](const QHash<uint64_t, uint64_t>::iterator &i) { return i.value() == id; });
+  }
   eachView([id](View *v) { v->freed(id); });   // (every window's: one it was in before may hold an item for it)
   popupGone(id);
   n->widget->setProperty("eui", QVariant());
@@ -3977,6 +4006,12 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
     case EUI_DIRECTION: if (n->direction != text) { n->direction = text; restyle(id); } break;
     case EUI_TOOLTIP: n->widget->setToolTip(text); break;
     case EUI_COPY_AS: n->copyAs = text; break;
+    case EUI_LABELLED_BY:
+      if (text.isEmpty()) labelsOf.remove(id); else labelsOf.insert(id, text.toULongLong());
+      break;
+    case EUI_DESCRIBED_BY:
+      if (text.isEmpty()) describersOf.remove(id); else describersOf.insert(id, text.toULongLong());
+      break;
     case EUI_CURSOR:
       n->widget->setProperty("euiBeam", false);   // the app's own shape, which the I-beam does not take back
       if (text.isEmpty() || text == "default" || text == "auto") n->widget->unsetCursor();

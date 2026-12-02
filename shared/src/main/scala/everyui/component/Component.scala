@@ -563,6 +563,17 @@ class Component(val node: RenderNode) {
   private var describedMade = false
   /** Its description as it stands (`accessibleDescription`), without making it. */
   private[everyui] def describedNow: String = if (describedMade) accessibleDescription() else ""
+  /** What shows its name on the screen, where something does (a field's label drawn beside it): whatever reads the page
+    * hears that it labels this one (the web's `aria-labelledby`, AT-SPI's labelled-by and label-for relations, Android's
+    * `labelFor`). Its name is still its own (`semantics`' label), so a platform with no such relation reads the same. */
+  lazy val labelledBy: Prop[Option[Component]] =
+    own(new Prop[Option[Component]](None, l => node.setLabelledBy(l.map(_.node))))
+  /** What shows its description on the screen, where something does (a hint under a button): whatever reads the page
+    * hears that it describes this one (the web's `aria-describedby`, AT-SPI's described-by and description-for
+    * relations). Its own description (`accessibleDescription`) is still said, so a platform with no such relation
+    * reads the same. */
+  lazy val describedBy: Prop[Option[Component]] =
+    own(new Prop[Option[Component]](None, d => node.setDescribedBy(d.map(_.node))))
   // its description and, after it, what is wrong with it (`invalid`)
   private def describe(): Unit =
     node.setDescription(List(accessibleDescription(), if (tipDrawn) tooltip() else "", invalid()).filter(_.nonEmpty)

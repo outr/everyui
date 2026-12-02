@@ -1428,6 +1428,20 @@ class RenderNode(val view: View) {
     case e: FieldView => e.selecting = f
     case _ => ()
   }
+  // the node shown as its label (`setLabelledBy`), whose view says it labels this one's
+  private var labelNow: Option[RenderNode] = None
+  /** What shows its name on the screen: TalkBack hears that the label's view labels this one's (`View.setLabelFor`, its
+    * `labeledBy`), this one given an id of its own to be named by. */
+  def setLabelledBy(label: Option[RenderNode]): Unit = if (Hop.needed(this)) Hop(() => setLabelledBy(label)) else {
+    labelNow.foreach(_.view.setLabelFor(View.NO_ID))
+    labelNow = label
+    label.foreach { l =>
+      if (view.getId == View.NO_ID) view.setId(View.generateViewId())
+      l.view.setLabelFor(view.getId)
+    }
+  }
+  /** What shows its description on the screen: Android has no relation for one; its own description says it. */
+  def setDescribedBy(by: Option[RenderNode]): Unit = ()
   // how much it mattered to TalkBack before a dialog covered it (`setReaderHidden`), given back as the dialog closes
   private var importance: Option[Int] = None
   /** Passed over by TalkBack, with all it holds: what a dialog covers. */
