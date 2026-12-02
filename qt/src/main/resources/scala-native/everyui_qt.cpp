@@ -45,6 +45,7 @@
 #include <QScreen>
 #include <QStyle>
 #include <QStyleHints>
+#include <memory>
 #include <QSurfaceFormat>
 #include <QSvgRenderer>
 #include <QTextBlock>
@@ -2882,11 +2883,9 @@ public:
       }
       case QEvent::Wheel: {
         auto *m = static_cast<QWheelEvent *>(e);
-        const QPointF at = w->mapTo(top, m->position());
-        QWheelEvent copy(at, m->globalPosition(), m->pixelDelta(), m->angleDelta(), m->buttons(), m->modifiers(),
-                         m->phase(), m->inverted(), m->source(), m->pointingDevice());
-        copy.setTimestamp(m->timestamp());
-        v->deliver(&copy);
+        auto copy = forGuest(m, w->mapTo(top, m->position()));
+        v->deliver(copy.get());
+        primed();
         break;
       }
       case QEvent::KeyPress:
@@ -3008,7 +3007,7 @@ public:
       case QEvent::Wheel: {
         auto *m = static_cast<QWheelEvent *>(e);
         if (!ours(w) || seen(m)) return false;
-        if (inEmbed(w)) return false;   // the guest's, as a page in a browser scrolls itself
+        if (inEmbed(w)) return guestWheel(w, m);   // the guest's, as a page in a browser scrolls itself
         if (w->property("euiGuest").isValid()) return toGuest(w, e), true;
         return wheel(w, m) || !inEditor(w);
       }
@@ -3250,6 +3249,67 @@ public:
   // notch over three (QApplication::wheelScrollLines, KDE's and GNOME's own setting; three unless changed). It was 40, a
   // browser's line, which scrolled a page at less than half Chrome's pace.
   static double notch() { return 100.0 * std::max(1, QApplication::wheelScrollLines()) / 3.0; }
+
+  // A wheel's turn as a web guest is to have it: what Chrome on this machine would give the page. Qt WebEngine reads a
+  // turn by its angle alone, whatever pixels it has (web_event_factory.cpp): a notch's 120 is a tick of the page's
+  // `wheelDeltaY` (what Monaco and xterm.js scroll their lines by), and its distance, the page's `deltaY` (what Chromium
+  // scrolls a page by, and a terminal's program hears), is the system's lines a notch times 20 pixels, those lines read
+  // once, as the first turn comes. Chrome on Linux gives a notch a tick and 120 pixels (three lines of 40), at any
+  // scale; Qt WebEngine gave it a tick and 60, half Chrome's pace in a page. So for that first read Qt WebEngine is told
+  // twice the system's lines (`primeGuests`), and a notch is a tick and 40 pixels a line, 120 at three; a notch is
+  // handed on by its angle alone, with no pixels, and a touchpad's turn (`smooth`) with the angle that goes exactly its
+  // pixels at that rate.
+  int guestLines = 0;   // the lines a notch Qt WebEngine took, once primed
+  void primeGuests() {
+    if (guestLines) return;
+    QStyleHints *hints = QGuiApplication::styleHints();
+    guestLines = 2 * std::max(1, hints->wheelScrollLines());
+    hints->setWheelScrollLines(guestLines);
+  }
+  // after the first turn handed on: the system's lines again (0, the platform's own setting, followed as it changes)
+  void primed() {
+    QStyleHints *hints = QGuiApplication::styleHints();
+    if (guestLines && hints->wheelScrollLines() == guestLines) hints->setWheelScrollLines(0);
+  }
+  QPoint guestAngle(QWheelEvent *e) {
+    if (!smooth(e)) return e->angleDelta();
+    const double perPixel = 120.0 / (std::max(1, guestLines) * 20.0);
+    return QPoint(int(std::lround(e->pixelDelta().x() * perPixel)), int(std::lround(e->pixelDelta().y() * perPixel)));
+  }
+  // `e` as a web guest is to have it at `at` (its own widget's point under raster, the window's under quick): its angle
+  // as Chrome's (`guestAngle`), no pixels; a touchpad's pixels and, either way, its phase and source as they came
+  std::unique_ptr<QWheelEvent> forGuest(QWheelEvent *e, const QPointF &at) {
+    primeGuests();
+    auto copy = std::make_unique<QWheelEvent>(at, e->globalPosition(), smooth(e) ? e->pixelDelta() : QPoint(),
+                                              guestAngle(e), e->buttons(), e->modifiers(), e->phase(), e->inverted(),
+                                              e->source(), e->pointingDevice());
+    copy->setTimestamp(e->timestamp());
+    return copy;
+  }
+
+  // a turn over an embed's web view under raster: a person's, handed to its page as Chrome's would be (`forGuest`), the
+  // copy going where the turn was going; or what the page could not scroll, which Qt WebEngine hands back to the view
+  // itself (its pixels what was left, its angle reckoned at lines of its own), going on to what the embed is in by
+  // those pixels, as a touchpad's
+  bool handingGuest = false;
+  bool guestWheel(QWidget *w, QWheelEvent *m) {
+    if (handingGuest) return false;   // the copy, on its way
+    if (w->property("euiEmbed").isValid()) {
+      QWidget *into = w->parentWidget();
+      if (!into || m->pixelDelta().isNull()) return false;
+      QWheelEvent left(into->mapFrom(w, m->position()), m->globalPosition(), m->pixelDelta(), m->angleDelta(),
+                       m->buttons(), m->modifiers(), Qt::ScrollUpdate, m->inverted(), Qt::MouseEventSynthesizedBySystem,
+                       m->pointingDevice());
+      wheel(into, &left);
+      return true;
+    }
+    auto copy = forGuest(m, m->position());
+    handingGuest = true;
+    QApplication::sendEvent(w, copy.get());
+    handingGuest = false;
+    primed();
+    return true;
+  }
 
   // a wheel's turn in pixels: a touchpad's own where it gives them (`smooth`; text "1" while the fingers or the fling
   // move it, for EveryUI to scroll smoothly by), a mouse wheel's by its notches (`notch`); Shift turns a wheel sideways.

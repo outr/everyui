@@ -31,7 +31,10 @@ object Files {
   /** Done with a file's `preview` address, or a `source`: the web lets its object URL (and what it holds) go, the
     * desktop and Android the file it was written to; elsewhere nothing is held. After this the address shows
     * nothing. */
-  def release(preview: String): Unit = FileAccess.release(preview)
+  def release(preview: String): Unit = {
+    typed = typed - preview
+    FileAccess.release(preview)
+  }
 
   /** `bytes` as an address a picture (ImageView), a video, a sound or a page (WebView: HTML, a PDF where the engine
     * shows one) can be shown from, of type `mime` (`image/png`, `text/html`, `video/mp4`), however large, where a
@@ -40,7 +43,26 @@ object Files {
     * no more. "" where the platform shows none (a Roku, an Apple TV). */
   def source(bytes: Array[Byte], mime: String): String = {
     if (everyui.debug.Debug.memory) everyui.debug.Debug.held(bytes.length, "Files.source of " + mime)
-    FileAccess.source(bytes, mime)
+    val address = FileAccess.source(bytes, mime)
+    if (address.nonEmpty) typed = typed + (address -> mime)
+    address
+  }
+
+  // each source's type, as it was given (`typeOf`)
+  private var typed: Map[String, String] = Map.empty
+
+  /** The type of what `address` holds, where it can be told without reading it: a `source`'s as it was given, a `data:`
+    * address's own, or by its path's extension (`clip.mp4`, `/media/talk.webm?t=3`); None where none of them says. */
+  def typeOf(address: String): Option[String] = typed.get(address).orElse {
+    if (address.startsWith("data:")) {
+      val kind = address.substring(5).takeWhile(c => c != ';' && c != ',').trim.toLowerCase
+      if (kind.isEmpty) None else Some(kind)
+    } else {
+      val path = address.takeWhile(c => c != '?' && c != '#')
+      val name = path.substring(path.lastIndexOf("/") + 1)
+      if (FileTypes.extension(name).isEmpty) None
+      else Some(FileTypes.of(name)).filter(_ != "application/octet-stream")
+    }
   }
 
   /** Files dropped on `target` from outside the app: `hover` hears true while files are held over it and false once

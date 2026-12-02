@@ -14,6 +14,8 @@ class QtWebGuests extends WebGuests {
   }
 
   def page(node: RenderNode, bridge: String): WebPage = new QtWebPage(node, bridge)
+
+  def plays(contentType: String): Boolean = WebAbi.eui_web_plays(contentType) != 0
 }
 
 object QtWebGuests {

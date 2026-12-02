@@ -7393,6 +7393,15 @@ did the same on the same platform, so the slow edition was the one on Wayland. T
 touchpad by where the turn came from (a wheel's own device, in no phase, or the system's, in a phase), not by whether
 it has pixels. A box of lines still scrolls its own words first (`TextArea.scrollChain`), by Qt's lines a notch.
 
+**The wheel over a web guest on Qt (0.1.80).** A notch over an embed's page or a WebView's (a terminal, Monaco, a web
+tab) reaches the page as Chrome's does on the same machine: a tick (`wheelDeltaY` 120) and 120 pixels of `deltaY`
+(three of Chrome's 40-pixel lines), times the desktop's lines a notch over three, at any scale, on X11 and Wayland and
+under both renderers. Before 0.1.80 a page Chromium scrolls itself (a web tab, a reading view, a terminal program's
+mouse reports) went 60 pixels a notch, half Chrome's pace: Qt WebEngine reads a turn by its angle alone and makes a
+notch 20 pixels a line. A touchpad's turn moves a page by its own pixels exactly. xterm.js's scrollback and Monaco count
+ticks, and went as far as in Chrome before as they do now (three lines of the terminal, Monaco's 50 pixels). What a
+page does not scroll goes on to what the embed is in by its pixels.
+
 **A box of lines' scrollbar on Qt (0.1.80).** On both editions a `TextArea` (and a composer's box) whose words fit
 shows no scrollbar and has nothing to scroll, so a wheel turned over it goes to the page. Where its words overflow, a
 thin bar is drawn over their right edge, as the web's, only while they scroll or the pointer is over the box; Qt's
@@ -9474,6 +9483,43 @@ it is an empty box. On Qt it is Qt WebEngine (with everyui-qt-web, as an `Embed`
 renderer, a WebEngineView item under the quick renderer, with its PDF viewer and plugins on, so a PDF
 (`Files.source(bytes, "application/pdf")`, or an address) shows as Chrome shows one.
 
+**On Qt (0.1.80)** a page loads in a profile of the app's own (`QtWebEngine/pages` under the app's data directory):
+its cookies and storage, a sign-in among them, last from one run to the next as a browser's do, and none of it is
+shared with the embeds (Monaco, the terminal). A page with an `agent` of its own has a profile of that agent's beside
+it. Any address shows (`https:`, `http:`, `file:`, `data:`, a `Files.source`); a site-absolute path is the app's own
+file under its assets where it has one, else its server's (`Platform.origin()`), and a bare path (`help.html`) the
+app's own file. Unsandboxed, a page goes where a browser's tab goes and a new window (`target="_blank"`, a
+`window.open` the person asked for) replaces it, as on Android; a sandboxed page goes only to a page (`http:`,
+`https:`, `data:`, `blob:`, `about:`) or back to its source, and opens a new window only with "allow-popups" (in its
+place). The page is read by a screen reader as an embed's is.
+
+**What plays where (0.1.80).** `Platform.canPlay(contentType, PlayIn.WebView | PlayIn.VideoView)`
+(`everyui.media.PlayIn`) says whether a sound or a video of a type (`video/mp4`, `audio/ogg; codecs=opus`) plays in a
+WebView's page or in the app's own player, so an app can choose a `VideoView` for what a page cannot play. False for
+anything that is not a sound or a video.
+
+| | `PlayIn.WebView` | `PlayIn.VideoView` |
+|---|---|---|
+| Web | the browser's `canPlayType` | the same, and HLS through hls.js |
+| Android | the device's decoders (MediaCodecList) | the same |
+| iOS | MP4, MOV, HLS, MP3, AAC, M4A, WAV, FLAC | VLCKit: all of them |
+| Qt | Qt WebEngine's own `canPlayType`, asked of the build (the bundle's has no H.264 or AAC) | Qt Multimedia's FFmpeg, what it decodes |
+| JavaFX desktop | nothing (no page engine) | MP4, M4A, MP3, WAV, AIFF, HLS |
+| Roku | nothing | MP4, MOV, MKV, HLS, DASH, MP3, AAC, M4A, WAV, FLAC |
+| Apple TV | nothing | VLCKit: all of them |
+
+A WebView given a sound or a video its engine cannot play does not load it (Qt WebEngine would download it, Safari
+would show nothing): `problem` (a `Val[Option[WebProblem]]`) is `WebProblem.CannotPlay(contentType)` and the view
+shows "This can't be played here." in the theme's colours, the same on every platform. Its type is told by
+`Files.typeOf`: a `Files.source`'s as given, a `data:` address's own, else by its extension; an address that says
+nothing of its type (`/watch?v=1`) loads as before. A meeting recording (MP4, H.264 and AAC) in Qt's bundle:
+
+```scala
+val kind = "video/mp4"
+if (Platform.canPlay(kind, PlayIn.WebView)) page.source @= Files.source(bytes, kind)
+else if (Platform.canPlay(kind, PlayIn.VideoView)) video.source @= Files.source(bytes, kind)
+```
+
 ```scala
 val page = new WebView("naboBridge")   // the page calls naboBridge.postMessage("...")
 page.hear(message => handle(message))
@@ -9966,9 +10012,12 @@ It lays its grid out to its box (`dimensions`, `onResize`), keeps `scrollback` l
 takes its colours from the palette (`TerminalTheme.of`: the text on the surface, the cursor in the accent, ANSI colours
 for a dark or light ground). `selection` is the selected text; `copy()`, `paste(text)`, `selectAll()`, `clear()`,
 `reset()`, `scrollToBottom()` and `scrollLines(n)` are there for a menu; `onBell`, `onLink` (a clicked address, opened
-in the browser too while `openLinks`) and `onBinary` (old mouse reports) are heard. A clicked address is read from the
-engine's buffer at the cell clicked as it is then, not from what was painted there. `read(f)` gives the text the
-engine holds (the scrollback's lines, then the screen's), once what was written before it is parsed.
+in the browser too while `openLinks`) and `onBinary` (old mouse reports) are heard. `scrolledBack` (a `Var[Int]`, the
+terminal's to set) is how many lines the view is scrolled back from the newest: 0 while it follows the output, so a
+"back to the bottom" button can show only while it is not 0. It is said once a frame where it changed, and output
+streaming in at the bottom says nothing. A clicked address is read from the engine's buffer at the cell clicked as it
+is then, not from what was painted there. `read(f)` gives the text the engine holds (the scrollback's lines, then the
+screen's), once what was written before it is parsed.
 
 Write a program's output in the order the pty gave it. A shell that redraws its line as it is typed (fish with its
 autosuggestions) moves the cursor relatively, a few columns back from where it is, in reads a millisecond apart; two of

@@ -23,6 +23,8 @@ trait WebGuests extends everyui.qt.Instantiable {
   def make(node: RenderNode, name: String, site: EmbedSite): WebGuest
   /** A WebView's page in `node`, its bridge named `bridge`. */
   def page(node: RenderNode, bridge: String): WebPage
+  /** Whether the engine plays a sound or a video of `contentType`, by its own answer. */
+  def plays(contentType: String): Boolean
 }
 
 object WebGuest {
@@ -39,4 +41,7 @@ object WebGuest {
 
   /** A WebView's page in `node`, if this build can show one. */
   def page(node: RenderNode, bridge: String): Option[WebPage] = maker.map(_.page(node, bridge))
+
+  /** Whether this build's engine plays a sound or a video of `contentType` (none without one). */
+  def plays(contentType: String): Boolean = maker.exists(_.plays(contentType))
 }

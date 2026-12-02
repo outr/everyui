@@ -338,6 +338,65 @@ void eui_media_install() {
   onQuit(mediaEnded);
 }
 
+// whether a player plays a sound or a video of `type` (a content type, its parameters aside): its container is one Qt
+// Multimedia's backend (FFmpeg) decodes, and so is one of the codecs a file of that type is made with (an MP4's H.264
+// or H.265 or AV1, a WebM's VP8, VP9 or AV1, an M4A's AAC...), by what the build's own FFmpeg says it decodes
+// (QMediaFormat): a build whose FFmpeg has no H.264 or AAC says so. HLS is read by FFmpeg's own reader, its segments
+// H.264 and AAC. 1 or 0.
+int32_t eui_media_plays(const char *type) {
+  using F = QMediaFormat;
+  const QString t = QString::fromUtf8(type).section(';', 0, 0).trimmed().toLower();
+  F::FileFormat file = F::UnspecifiedFormat;
+  QList<F::VideoCodec> video;
+  QList<F::AudioCodec> audio;
+  if (t == "video/mp4" || t == "video/x-m4v" || t == "application/vnd.apple.mpegurl" || t == "application/x-mpegurl") {
+    file = F::MPEG4;
+    video = {F::VideoCodec::H264, F::VideoCodec::H265, F::VideoCodec::AV1};
+  } else if (t == "video/quicktime") {
+    file = F::QuickTime;
+    video = {F::VideoCodec::H264, F::VideoCodec::H265};
+  } else if (t == "video/webm") {
+    file = F::WebM;
+    video = {F::VideoCodec::VP8, F::VideoCodec::VP9, F::VideoCodec::AV1};
+  } else if (t == "video/x-matroska") {
+    file = F::Matroska;
+    video = {F::VideoCodec::H264, F::VideoCodec::VP9, F::VideoCodec::VP8, F::VideoCodec::AV1};
+  } else if (t == "video/ogg") {
+    file = F::Ogg;
+    video = {F::VideoCodec::Theora};
+  } else if (t == "audio/mp4" || t == "audio/x-m4a" || t == "audio/aac") {
+    file = t == "audio/aac" ? F::AAC : F::Mpeg4Audio;
+    audio = {F::AudioCodec::AAC};
+  } else if (t == "audio/mpeg" || t == "audio/mp3") {
+    file = F::MP3;
+    audio = {F::AudioCodec::MP3};
+  } else if (t == "audio/ogg" || t == "audio/opus") {
+    file = F::Ogg;
+    audio = {F::AudioCodec::Vorbis, F::AudioCodec::Opus};
+  } else if (t == "audio/webm") {
+    file = F::WebM;
+    audio = {F::AudioCodec::Opus, F::AudioCodec::Vorbis};
+  } else if (t == "audio/flac" || t == "audio/x-flac") {
+    file = F::FLAC;
+    audio = {F::AudioCodec::FLAC};
+  } else if (t == "audio/wav" || t == "audio/x-wav" || t == "audio/wave") {
+    file = F::Wave;
+  } else {
+    return 0;
+  }
+  F any;
+  if (!any.supportedFileFormats(F::Decode).contains(file)) return 0;
+  F of(file);
+  auto decodes = [&](auto have, const auto &wanted) {
+    if (wanted.isEmpty()) return true;
+    for (const auto &c : wanted)
+      if (have.contains(c)) return true;
+    return false;
+  };
+  const bool plays = decodes(of.supportedVideoCodecs(F::Decode), video) && decodes(of.supportedAudioCodecs(F::Decode), audio);
+  return plays ? 1 : 0;
+}
+
 }  // extern "C"
 
 // ---- voice audio: 16-bit mono PCM to and from the system's default devices (QAudioSource, QAudioSink) ------------

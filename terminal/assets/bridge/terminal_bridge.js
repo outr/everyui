@@ -10,8 +10,9 @@
 // clearSelection, scrollToBottom, scrollLines (a count), copy, keep (the app's chords, as JSON), read, linkAt ("col,row"),
 // offerPaste ("1": a paste offered to the app first, "" not), dispose.
 // To the app: ready and resize ("cols,rows"), input and binary (what the terminal sends), title, bell, selection (its
-// text), link (an address clicked), copy (the text to put on the clipboard), read (the buffer's text), pasteOffer (the
-// words a paste would send, for the app to send or not), error.
+// text), back (the lines the view is scrolled back from the newest), link (an address clicked), copy (the text to put
+// on the clipboard), read (the buffer's text), pasteOffer (the words a paste would send, for the app to send or not),
+// error.
 (function () {
   'use strict';
   if (window.terminalBridge) return;
@@ -83,7 +84,7 @@
     if (bridge.terminals[id]) return;
     var options = JSON.parse(payload || '{}');
     var entry = { term: null, fit: null, waiting: [], keep: options.keep || [], observer: null, disposed: false,
-                  fontSize: options.fontSize, scale: uiScale(), fitFrame: 0, resume: false, id: id, quiet: 0, live: false };
+                  fontSize: options.fontSize, scale: uiScale(), fitFrame: 0, backFrame: 0, back: 0, resume: false, id: id, quiet: 0, live: false };
     bridge.terminals[id] = entry;
     var container = window.everyuiEmbed.container(id);
     if (!container) throw new Error('no element "' + id + '"');
@@ -156,6 +157,17 @@
           e.stopImmediatePropagation();
           bridge.emit('pasteOffer', id, e.clipboardData.getData('text/plain'));
         }, true);
+      // how far the view is scrolled back from the newest line, said once a frame where it changed: nothing while it
+      // follows the output at the bottom, however much comes
+      term.onScroll(function () {
+        if (entry.backFrame) return;
+        entry.backFrame = window.requestAnimationFrame(function () {
+          entry.backFrame = 0;
+          if (entry.disposed) return;
+          var buffer = term.buffer.active, back = buffer.baseY - buffer.viewportY;
+          if (back !== entry.back) { entry.back = back; bridge.emit('back', id, back); }
+        });
+      });
       // the textarea xterm types through is never a sign-in: the markers that keep the browser's autofill and the
       // password managers out of it, as an EveryUI field held `Autofill.Off` has
       if (term.textarea) {
@@ -448,6 +460,7 @@
     delete bridge.terminals[id];
     if (entry.observer) entry.observer.disconnect();
     if (entry.fitFrame) window.cancelAnimationFrame(entry.fitFrame);
+    if (entry.backFrame) window.cancelAnimationFrame(entry.backFrame);
     if (entry.disposeTouchScroll) entry.disposeTouchScroll();
     if (entry.term) entry.term.dispose();
   };

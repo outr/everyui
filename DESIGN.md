@@ -1812,6 +1812,26 @@ is still Qt's (three lines a notch, by the angle). QtWheelSpec, both editions an
 and 2: a notch as X11 and as Wayland give it, two, one back, with the app drawn at 1.75, a touchpad's pixels, and a box
 of lines that overflows taking both kinds before the page.
 
+A notch over a web guest (an embed's page, a WebView's) is handed on as Chrome on Linux gives one to a page: a tick
+(`wheelDeltaY` 120) and 120 pixels of `deltaY`, whatever the scale (measured: Chromium 156 on X11 at 1 and 1.75, a
+notch by the X server's button 5). Qt WebEngine reads a turn by its angle alone, whatever pixels it has
+(web_event_factory.cpp, 6.11 and 6.12): the angle over 120 is the tick, and the distance is the tick times the
+system's lines a notch times 20, the lines read once, as its first turn comes (a `static`). A notch was so a tick and
+60 pixels: xterm.js's scrollback and Monaco, which count ticks (`StandardWheelEvent`), went as far as in Chrome, but a
+page Chromium scrolls itself went half as far. The tick and the distance cannot be set apart in a QWheelEvent, so Qt
+WebEngine is told twice the system's lines for that first read (`primeGuests` in everyui_qt.cpp, the style hints' own
+setting put back at once to 0, the platform's), and a notch is then a tick and 40 pixels a line, 120 at three. A notch
+goes on with its angle alone and no pixels (Wayland's 15 dropped); a touchpad's turn (`smooth`) with the angle that
+goes its pixels exactly at that rate, its pixels and phase as they came (`forGuest`). Under raster the turn is copied
+to the widget it was going to (`guestWheel`); under quick, through the window as before (`toGuest`). What a page does
+not scroll Qt WebEngine hands back to its view with that distance as pixels and an angle of its own reckoning (another
+`static`, read at the lines of the moment): it goes on to what the embed is in by its pixels, as a touchpad's.
+QtGuestWheelSpec (both editions, both renderers, X11 at 1 and 1.75 and a headless KWin at 1.75, a Wayland notch with
+its 15 pixels) holds a plain page, xterm.js's scrollback and its mouse reports, and Monaco to the same pages in a
+headless Chrome (ChromePage, its DevTools protocol by hand, so Scala Native runs it too) given Chrome's notch, and a
+touchpad's 40 pixels to 40; before the change the page went 60 where Chrome went 120 on every one. EveryUI's own notch
+is still 100 pixels (above), Chrome's on Windows.
+
 Embeds (`everyui.component.Embed`: everyui-monaco, everyui-terminal) run their web guests in Qt WebEngine, in the
 optional `qt/web` (`qtNative(web = true)`), which only an app with embeds links, as the JavaFX desktop keeps javafx-web
 out of an app without them: a QWebEngineView fills the embed's node, its site's files are the app's own resources
@@ -4094,6 +4114,44 @@ works on the web; on Qt (0.1.79) a WebView was an empty box (`Platform.webViews(
   square at the window's point where the viewer puts it, then a WebM's colour bars in the player and a WAV's controls;
   QtWalk's `shows:x:y:rrggbb` waits for a colour on the screen (`eui_test_screen_pixel`), as an engine drawing on its
   own tells nothing as it draws. The players are muted (`--mute-audio`, and no sound server to reach).
+
+## A WebView on Qt, the rest of its contract (2026-12-02)
+
+What 205c9ef4 left of the contract the web's and Android's WebView keep, for Voidcraft's web tabs, HTML files, emails'
+bodies, dashboards and the pages a terminal opens "In Voidcraft":
+
+- **A profile of the app's own.** A page loaded in Qt WebEngine's default profile, which the embeds (Monaco, the
+  terminal) load in too, and which keeps nothing on disk. It now loads in a named profile, `pages`, kept where Qt
+  WebEngine keeps one (`QtWebEngine/pages` under the app's data, `QStandardPaths::AppDataLocation`, so the app's own
+  name), cookies and storage from one run to the next as a browser's, and nothing shared with the embeds. An `agent`
+  has a profile of its own beside it (`pages-<the agent's SHA-1, 16 hex>`), as Qt WebEngine says who is asking for a
+  profile, not a page (`storageFor`, `profileFor`, `quickProfileFor`).
+- **Where a page goes.** Unsandboxed it goes where a browser's tab goes, and a new window replaces it (as Android's).
+  Sandboxed, as Android's `SandboxClient` and iOS's: to a page (`http:`, `https:`, `data:`, `blob:`, `about:`) or back
+  to the address the app gave it, and nowhere that would hand the machine something else, a scheme of another
+  program's or another file (`pageAllowed`, in `acceptNavigationRequest` under raster and QML's `navigationRequested`
+  under quick, frames included). Its new windows as before: none without "allow-popups", in its place with it. The
+  page still keeps its address's origin, as on Android and iOS (the web's iframe alone gives it `null`).
+- **Every source.** An address as it is (`https:`, `http:`, `file:`, `data:`, `Files.source`'s file); a site-absolute
+  path the app's own file under its assets where it has one, else its server's (`Platform.address`, as an ImageView's);
+  a bare path the app's own file under its assets, as on iOS (`QtWebPage.resolved`).
+- **What plays.** `Platform.canPlay(type, PlayIn.WebView)` is Qt WebEngine's own answer (`eui_web_plays`): a page of
+  the module's own in a profile kept in memory, never shown, asked `canPlayType` of an audio or a video element, once a
+  type, waited for in an event loop of its own (user input left for after it, fifteen seconds at most), the engine
+  started for it the first time. Qt's binaries, and so the bundle, are built without the codecs a licence is owed for,
+  a distribution's (Arch's) often with them, so the build is asked rather than a list kept. `PlayIn.VideoView` is Qt
+  Multimedia's FFmpeg (`eui_media_plays`, QMediaFormat's decodable formats and codecs: an MP4 needs H.264, H.265 or
+  AV1, an M4A AAC). A WebView given a sound or a video its engine cannot play (shared, every backend: its type by
+  `Files.typeOf`, a `Files.source`'s as given, a `data:` address's own, else its extension) does not load it, which in
+  Qt WebEngine would download it: `problem` is `WebProblem.CannotPlay(type)` and the view shows the words ("This can't
+  be played here.") on the theme's ground, a page of its own.
+- **Read by a reader.** The page is a web document under the WebView's box, as an embed's is (the same view).
+- Checked: QtWebViewSpec (both editions, both renderers; pages served on 127.0.0.1 by a server of the spec's own and
+  by `openssl s_server` with a certificate made for the run, taken with `--ignore-certificate-errors` for the spec's
+  app alone): each kind of source, `run`, the profile kept across two runs, the new window and its refusal, a sandboxed
+  page sent to another page and kept from another file, `canPlay` and an MP4 said or played as the engine plays it, and
+  the page's button and heading read over AT-SPI. WebViewProblemSpec (desktop): `Files.typeOf`, `canPlay`'s list there,
+  and the problem said and shown in place of the address.
 
 ## PdfView: one component, each platform's renderer (2026-12-02)
 

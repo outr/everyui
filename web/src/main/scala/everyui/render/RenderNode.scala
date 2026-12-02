@@ -2536,6 +2536,18 @@ object Platform {
   def webViews(): Boolean = true
   /** Nothing to warm: an iframe starts with the page it shows (WebView.prewarm). */
   def prewarmWeb(): Unit = ()
+  /** Whether a sound or a video of `contentType` plays `in` a WebView's page or a player: the browser's own answer
+    * (`canPlayType`, "maybe" or "probably") for both, a frame's page and a `video` playing alike; and in a player an HLS
+    * stream, which hls.js plays where the browser has Media Source Extensions. */
+  def canPlay(contentType: String, in: everyui.media.PlayIn): Boolean = {
+    import everyui.media.{MediaTypes, PlayIn}
+    MediaTypes.isMedia(contentType) && {
+      val element = dom.document.createElement(if (MediaTypes.isAudio(contentType)) "audio" else "video")
+        .asInstanceOf[html.Media]
+      element.canPlayType(contentType) != "" || (in == PlayIn.VideoView && MediaTypes.isStream(contentType) &&
+        MediaTypes.bare(contentType) != "application/dash+xml" && !js.isUndefined(js.Dynamic.global.MediaSource))
+    }
+  }
   /** Whether a web guest runs in an embed here: in this very page. */
   def embeds(): Boolean = true
 

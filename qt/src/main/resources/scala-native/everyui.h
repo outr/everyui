@@ -213,6 +213,8 @@ char *eui_media_info(uint64_t node, int32_t field);
 // waiting, read with eui_audio_read), and an output to the default speakers (EUI_SOUND every 20 ms while it plays, a its
 // number and b the frames played since it opened or was flushed)
 void eui_media_install(void);
+// whether a player (everyui-qt-media) plays a sound or a video of a content type, by what its FFmpeg decodes: 1 or 0
+int32_t eui_media_plays(const char *kind);
 // PDFs (everyui-qt-media's everyui_qt_pdf.cpp, Qt PDF): a document opened from its bytes (0 where it is not, `status` 1
 // damaged, 2 locked by a password), its pages and their sizes in points, a page drawn on Qt PDF's threads into the
 // pictures under `name` (its request's number; told as EUI_PDF_DRAWN to the window, a the request, b 1 drawn or 0, the
@@ -256,6 +258,8 @@ void eui_web_clear(uint64_t node, int32_t on);
 // a line each, the accounts' names; the PIN's reason (0 set, 1 change, 2 asked), error, least length and attempts left;
 // or why it failed. Answered: 0 cancelled, 1 tried again, 2 the account `value` chosen, 3 the PIN `value` given
 void eui_web_auth(uint64_t node, int32_t action, const char *value);
+// whether the web engine plays a sound or a video of a content type, by its own answer (canPlayType): 1 or 0
+int32_t eui_web_plays(const char *kind);
 
 // test and measure hooks: input to this window's own nodes, never to the system
 // the window the hooks below address, by its root (0, as they start: the first still open)

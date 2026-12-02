@@ -11,6 +11,8 @@ import everyui.audio.{CaptureEnd, PcmOutput}
 trait QtMedia extends everyui.qt.Instantiable {
   def capturable(): Boolean
   def playable(): Boolean
+  /** Whether a player plays a sound or a video of `contentType`, by what the build's FFmpeg decodes. */
+  def plays(contentType: String): Boolean
   def capture(rate: Int, echoCancellation: Boolean, opened: Int => Unit, heard: Array[Float] => Unit,
               ended: CaptureEnd => Unit): () => Unit
   def output(sampleRate: Int, drained: Long => Unit): PcmOutput

@@ -956,6 +956,13 @@ object Platform {
   def webViews(): Boolean = false
   /** No engine to warm (WebView.prewarm). */
   def prewarmWeb(): Unit = ()
+  /** Whether a sound or a video of `contentType` plays `in` a WebView's page (never: no engine shows a page here) or a
+    * player: a Roku's own list, MP4, MOV, MKV, HLS and DASH, and MP3, AAC, M4A, WAV and FLAC. */
+  def canPlay(contentType: String, in: everyui.media.PlayIn): Boolean =
+    in == everyui.media.PlayIn.VideoView && everyui.media.MediaTypes.listed(contentType, List("video/mp4", "video/x-m4v",
+      "video/quicktime", "video/x-matroska", "application/vnd.apple.mpegurl", "application/x-mpegurl",
+      "application/dash+xml", "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/wav",
+      "audio/x-wav", "audio/wave", "audio/flac", "audio/x-flac"))
   /** Whether a web guest runs in an embed here: no engine to run one. */
   def embeds(): Boolean = false
 

@@ -33,23 +33,33 @@ object QtOnDisplay {
     * drawn by `renderer` (EVERYUI_QT_RENDERER: raster or quick). With `lose`, its display's server is stopped once the app
     * has logged a line with it in (QtDisplaySpec: an app whose display goes away). `env` gives what the app's environment
     * has besides, once its display is known (a bus of the check's own: QtAccessSpec's AT-SPI); `alongside` runs as the app
-    * does, given its log as it grows (a check reading the app from outside while its walk waits: `await`). */
+    * does, given its log as it grows (a check reading the app from outside while its walk waits: `await`). With `wayland`
+    * it runs on a headless KWin of its own instead (`kwin`), through Qt's Wayland platform, scaled by the compositor. */
   def run(command: Seq[String], args: Seq[String], walk: String, scale: String, dir: File, seconds: Int = 180,
           renderer: String = QtOnDisplay.renderer, env: String => Map[String, String] = _ => Map.empty,
-          alongside: File => Unit = _ => (), lose: String = ""): Ran = {
+          alongside: File => Unit = _ => (), lose: String = "", wayland: Boolean = false): Ran = {
     dir.mkdirs()
-    val (display, server) = xvfb()
+    // (short: the lock's socket is in it, and a socket's path is at most 108 bytes; a lock and a socket, nothing more, and
+    // on Wayland the compositor's)
+    val runtime = java.nio.file.Files.createTempDirectory("eui-rt").toFile
+    java.nio.file.Files.setPosixFilePermissions(runtime.toPath, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
+    val (display, server) = if (wayland) kwin(runtime, scale, dir) else xvfb()
     try {
       val log = new File(dir, "app.log")
       val pb = new ProcessBuilder((command ++ args ++ (if (walk.isEmpty) Nil else List("--walk=" + walk)))*)
-      // (short: the lock's socket is in it, and a socket's path is at most 108 bytes; a lock and a socket, nothing more)
-      val runtime = java.nio.file.Files.createTempDirectory("eui-rt").toFile
-      java.nio.file.Files.setPosixFilePermissions(runtime.toPath, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
       val own = pb.environment()
       own.remove("WAYLAND_DISPLAY")
-      own.put("DISPLAY", display)
-      own.put("QT_QPA_PLATFORM", "xcb")
-      own.put("QT_SCALE_FACTOR", scale)
+      own.remove("DISPLAY")
+      if (wayland) {
+        // (the compositor scales the window, as KDE's does: Qt's own scale 1)
+        own.put("WAYLAND_DISPLAY", display)
+        own.put("QT_QPA_PLATFORM", "wayland")
+        own.put("QT_SCALE_FACTOR", "1")
+      } else {
+        own.put("DISPLAY", display)
+        own.put("QT_QPA_PLATFORM", "xcb")
+        own.put("QT_SCALE_FACTOR", scale)
+      }
       own.put("EVERYUI_QT_RENDERER", renderer)
       own.remove("EVERYUI_QT_SPEC_DISPLAY")
       own.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/everyui-qt-display-spec-bus")
@@ -84,13 +94,41 @@ object QtOnDisplay {
         -1
       }
       val lines = new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").linesIterator.toList
-      removeAll(runtime)
       aside.foreach(t => throw t)
       Ran(code, lines)
     } finally {
       server.destroy()
       if (!server.waitFor(10L, TimeUnit.SECONDS)) server.destroyForcibly()
+      removeAll(runtime)
     }
+  }
+
+  /** A headless KWin of the spec's own (`--virtual`: no person's input, none but the app's own hooks; no bus), its
+    * socket in `runtime`, its output at `scale` (a fractional scale handed to the app as KDE's is): the socket's name,
+    * and its process, which logs into `dir`. */
+  private[qt] def kwin(runtime: File, scale: String, dir: File): (String, Process) = {
+    val name = "wayland-spec"
+    val pb = new ProcessBuilder("kwin_wayland", "--virtual", "--socket=" + name, "--width=2600", "--height=1700",
+      "--scale=" + scale, "--no-lockscreen", "--no-global-shortcuts", "--no-kactivities")
+    val env = pb.environment()
+    env.clear()
+    env.put("PATH", "/usr/bin:/bin")
+    env.put("HOME", dir.getAbsolutePath)
+    env.put("XDG_RUNTIME_DIR", runtime.getAbsolutePath)
+    env.put("XDG_CONFIG_HOME", new File(dir, "kwin-config").getAbsolutePath)
+    env.put("QT_QPA_PLATFORM", "offscreen")
+    env.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/everyui-qt-kwin-spec-bus")
+    pb.redirectErrorStream(true)
+    pb.redirectOutput(new File(dir, "kwin.log"))
+    val server = pb.start()
+    val socket = new File(runtime, name)
+    val end = System.nanoTime() + 30000000000L
+    while (!socket.exists && server.isAlive && System.nanoTime() < end) Thread.sleep(50L)
+    if (!socket.exists) {
+      server.destroyForcibly()
+      throw new IllegalStateException("KWin made no Wayland socket (" + new File(dir, "kwin.log") + ")")
+    }
+    (name, server)
   }
 
   /** The processes running now whose command line holds `mark`: an app's, and any window it opened, which a launch

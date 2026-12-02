@@ -6,7 +6,8 @@
       { "returnType": "void", "parameterTypes": ["jlong", "jint"] },
       { "returnType": "void", "parameterTypes": ["jlong"] },
       { "returnType": "void", "parameterTypes": ["jlong", "void*", "jlong", "void*"] },
-      { "returnType": "void", "parameterTypes": ["jlong", "jint", "void*"] }
+      { "returnType": "void", "parameterTypes": ["jlong", "jint", "void*"] },
+      { "returnType": "jint", "parameterTypes": ["void*"] }
     ],
     "directUpcalls": [
 

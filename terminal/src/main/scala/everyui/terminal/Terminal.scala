@@ -84,6 +84,10 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
   val title: Var[String] = own(Var(""))
   /** The text selected in it, if any. */
   val selection: Var[Option[String]] = own(Var(None))
+  /** How many lines the view is scrolled back from the newest: 0 while it follows the output at the bottom, more as
+    * the wheel, the scrollbar or `scrollLines` takes it back into what has gone off the top. Said once a frame where it
+    * changed, so output streaming in at the bottom costs nothing here. */
+  val scrolledBack: Var[Int] = own(Var(0))
   /** Whether the terminal has been made and is drawing. */
   val ready: Var[Boolean] = own(Var(false))
   /** The size of its text, in points. */
@@ -280,6 +284,7 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
     }
     else if (name == "title") title @= payload
     else if (name == "bell") onBell @= (())
+    else if (name == "back") payload.toIntOption.foreach(scrolledBack @= _)
     else if (name == "selection") selection @= (if (payload.isEmpty) None else Some(payload))
     else if (name == "copy") Clipboard.copy(payload)
     else if (name == "pasteOffer") offer(payload)

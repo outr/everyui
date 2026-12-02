@@ -849,7 +849,10 @@ lazy val qt = (project in file("qt"))
       "DBUS_SESSION_BUS_ADDRESS" -> "unix:path=/nonexistent/everyui-qt-spec-bus",
       "EVERYUI_QT_EXAMPLE" -> fileConverter.value.toPath((Compile / nativeLink).value).toAbsolutePath.toString,
       "EVERYUI_QT_MONACO" -> fileConverter.value.toPath((monacoQt / Compile / nativeLink).value).toAbsolutePath.toString,
-      "EVERYUI_QT_TERMINAL" -> fileConverter.value.toPath((terminalQt / Compile / nativeLink).value).toAbsolutePath.toString))
+      "EVERYUI_QT_TERMINAL" -> fileConverter.value.toPath((terminalQt / Compile / nativeLink).value).toAbsolutePath.toString,
+      // xterm.js's and Monaco's own files, the same page put in Chrome for QtGuestWheelSpec
+      "EVERYUI_QT_TERMINAL_SITE" -> siteOf((terminalQt / Compile / managedResources).value, "xterm.js"),
+      "EVERYUI_QT_MONACO_SITE" -> siteOf((monacoQt / Compile / managedResources).value, "require.js")))
   )
 
 // --- android: the Android Views backend --------------------------------------
@@ -1869,6 +1872,8 @@ lazy val qtJvm = (project in file("qt/jvm"))
         },
         "EVERYUI_QT_MONACO_CLASSPATH" -> monacoQtJvmClasspath.value,
         "EVERYUI_QT_TERMINAL_CLASSPATH" -> terminalQtJvmClasspath.value,
+        "EVERYUI_QT_TERMINAL_SITE" -> siteOf((terminalQtJvm / Compile / managedResources).value, "xterm.js"),
+        "EVERYUI_QT_MONACO_SITE" -> siteOf((monacoQtJvm / Compile / managedResources).value, "require.js"),
         // the floor's image, which QtFloorAccessSpec runs the example in on Qt 6.4 (qtJvmLibraries made it)
         "EVERYUI_QT_FLOOR_IMAGE" -> QtFloor.image)
     },
@@ -1944,6 +1949,10 @@ lazy val monacoQtJvm = (project in file("monaco/qt-jvm"))
     Compile / resourceGenerators += monacoResources.taskValue,
     Compile / mainClass := Some("everyui.monaco.gallery.GalleryQt")
   )
+
+/** The directory of an embed's own files (xterm.js's, Monaco's) that holds `file`, from the files a module makes. */
+def siteOf(files: Seq[File], file: String): String =
+  files.find(_.getName == file).map(_.getParentFile.getAbsolutePath).getOrElse("")
 
 /** The Monaco gallery's class path on the JVM, for a spec of qtJvm's that runs it as a program of its own. */
 lazy val monacoQtJvmClasspath = Def.task {

@@ -13,6 +13,7 @@ class QtMultimedia extends QtMedia {
 
   def capturable(): Boolean = MediaAbi.eui_audio_capturable() != 0
   def playable(): Boolean = MediaAbi.eui_audio_playable() != 0
+  def plays(contentType: String): Boolean = MediaAbi.eui_media_plays(contentType) != 0
 
   def capture(rate: Int, echoCancellation: Boolean, opened: Int => Unit, heard: Array[Float] => Unit,
               ended: CaptureEnd => Unit): () => Unit = {

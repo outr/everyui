@@ -56,7 +56,7 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
   settle()
 
   def source(address: String): Unit = {
-    url = address.trim
+    url = QtWebPage.resolved(address.trim)
     session = QtWebPage.token()
     WebAbi.eui_web_go(node.sg, url)
   }
@@ -150,6 +150,14 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
 }
 
 object QtWebPage {
+  /** Where a source is read from: an address as it is (`https:`, `http:`, `file:`, `data:`, `Files.source`'s); a
+    * site-absolute path (`/pages/help.html`) the app's own file under its assets where it has one, else its server's
+    * (`Platform.address`); and a path (`webview.html`) the app's own file under its assets, as on iOS. */
+  def resolved(source: String): String =
+    if (source.isEmpty || "^[a-zA-Z][a-zA-Z0-9+.-]*:".r.findPrefixOf(source).nonEmpty) source
+    else if (source.startsWith("/")) Platform.address(source)
+    else Platform.resolvePath(source)
+
   private lazy val random = new java.security.SecureRandom()
 
   /** Words no one could guess: a page's mark, its session. */

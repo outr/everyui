@@ -1,0 +1,261 @@
+package everyui.qt
+
+import org.scalatest.BeforeAndAfterAll
+import org.scalatest.matchers.should.Matchers
+import org.scalatest.wordspec.AnyWordSpec
+
+import java.io.File
+
+/** A WebView on Qt keeps the contract the web's and Android's keep, where 205c9ef4 and QtWebFileSpec leave it: every
+  * kind of source (`https:`, `http:`, `file:`, `data:`, `Files.source`, a path of the app's own), a profile of the
+  * app's own kept from one run to the next, `run`, the navigation and new windows as Android's go (a sandboxed page
+  * only to a page; a new window replacing the page where popups are allowed, and opening nowhere where they are not),
+  * what plays in a page told before it is loaded (`Platform.canPlay`, `WebView.problem`), and its page read by a screen
+  * reader as an embed's is. The example's `--demo=webpage` (WebPageDemo), on an X display of the spec's own
+  * (QtOnDisplay), under each renderer, its pages served on this machine alone (PageServer). */
+class QtWebViewSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
+  QtLayerSpec.started
+
+  private val root = new File("target/everyui-qt-webview-spec").getAbsoluteFile
+
+  private def write(dir: File, name: String, text: String): File = {
+    dir.mkdirs()
+    val f = new File(dir, name)
+    java.nio.file.Files.write(f.toPath, text.getBytes("UTF-8"))
+    f
+  }
+
+  /** A page that says it is ready, with how it was loaded (`ready <scheme>`), and which, by its address's query, keeps
+    * a value (`store=`), reads it back (`read=1`), goes to another address (`go=`, `still here` where it is kept) or
+    * holds a link to `second.html` in a new window across its middle; it has a heading and a button for a reader, and
+    * answers what is run in it (`tell`). It says things to its parent, as a framed page does (WebViewParent). */
+  private val probe: String =
+    """<!doctype html><html><head><meta charset="utf-8"><title>Probe page</title>
+      |<style>html,body{margin:0;height:100%;background:#2050c0}a{position:absolute;left:0;top:200px;width:100%;
+      |height:200px;display:block;background:#c02050}</style></head>
+      |<body><h1>Probe heading</h1><button>Probe button</button><a href="second.html" target="_blank">second</a><script>
+      |function tell(m) { parent.postMessage(m, '*'); }
+      |var q = location.search;
+      |function after(name) { var i = q.indexOf(name + '='); return i < 0 ? '' : decodeURIComponent(q.substring(i + name.length + 1).split('&')[0]); }
+      |tell('ready ' + location.protocol);
+      |if (after('store')) { try { localStorage.setItem('kept', after('store')); tell('stored'); } catch (e) { tell('storage threw'); } }
+      |if (after('read')) { try { tell('kept ' + localStorage.getItem('kept')); } catch (e) { tell('storage threw'); } }
+      |if (after('go')) setTimeout(function () { location.href = after('go'); setTimeout(function () { tell('still here'); }, 1500); }, 300);
+      |</script></body></html>""".stripMargin
+
+  private val second: String =
+    """<!doctype html><html><head><meta charset="utf-8"></head><body style="background:#20c050"><script>
+      |parent.postMessage('second ' + location.protocol, '*');
+      |</script></body></html>""".stripMargin
+
+  private lazy val site: File = {
+    val dir = new File(root, "site")
+    write(dir, "probe.html", probe)
+    write(dir, "second.html", second)
+    write(dir, "elsewhere.html", second)
+    dir
+  }
+  private var serving: Option[PageServer] = None
+  private lazy val server = {
+    val s = new PageServer(site)
+    serving = Some(s)
+    s
+  }
+
+  // (its servers stopped, the TLS one with them)
+  override def afterAll(): Unit = serving.foreach(_.close())
+
+  private def run(renderer: String, name: String, args: Seq[String], walk: String, home: Option[File] = None,
+                  env: Map[String, String] = Map.empty): QtOnDisplay.Ran = {
+    val dir = home.getOrElse(new File(root, renderer + "/" + name))
+    QtOnDisplay.run(SpecApps.example, Seq("--demo=webpage", "--size=900x640") ++ args, walk, "1", dir,
+      renderer = renderer, env = _ => env ++ QtWebFileSpec.silent)
+  }
+
+  private def heard(ran: QtOnDisplay.Ran): List[String] =
+    ran.lines.filter(_.contains("webpage heard ")).map(_.split("webpage heard ", 2).last.trim)
+
+  private def clean(ran: QtOnDisplay.Ran): Unit = withClue(ran.lines.takeRight(30).mkString("\n")) {
+    ran.code shouldBe 0
+    ran.lines.exists(_.contains("[walk] until ran out")) shouldBe false
+  }
+
+  for (renderer <- QtOnDisplay.renderers) {
+    s"A WebView under the $renderer renderer" should {
+      "show a page over http:, as its own origin" in {
+        val ran = run(renderer, "http", Seq("--src=" + server.http + "probe.html"), "until:webpage heard ready:60;quit")
+        clean(ran)
+        heard(ran) should contain("ready http:")
+      }
+      "show a page over https:" in {
+        // (its certificate made for the run, trusted by the app's own NSS database alone)
+        val home = server.trustingHome(new File(root, renderer + "/https/home"))
+        val ran = run(renderer, "https", Seq("--src=" + server.https + "probe.html"), "until:webpage heard ready:60;quit",
+          env = Map("HOME" -> home.getAbsolutePath))
+        clean(ran)
+        heard(ran) should contain("ready https:")
+      }
+      "show a file" in {
+        val ran = run(renderer, "file", Seq("--src=" + new File(site, "probe.html").toURI.toString.replace("file:/", "file:///")),
+          "until:webpage heard ready:60;quit")
+        clean(ran)
+        heard(ran) should contain("ready file:")
+      }
+      "show a data: address" in {
+        // (drawn: its ground at the middle of the view, where the window's grey would show without it)
+        val page = "data:text/html;base64," + java.util.Base64.getEncoder.encodeToString(
+          "<body style=\"margin:0;background:#c08020\"></body>".getBytes("UTF-8"))
+        val ran = run(renderer, "data", Seq("--src=" + page), "shows:450:320:c08020:24:60;quit")
+        clean(ran)
+        ran.lines.exists(_.contains("[walk] shows ran out")) shouldBe false
+      }
+      "show a page given as bytes, through Files.source" in {
+        val ran = run(renderer, "source", Seq("--file=" + new File(site, "probe.html").getAbsolutePath, "--type=text/html"),
+          "until:webpage heard ready:60;quit")
+        clean(ran)
+        heard(ran) should contain("ready file:")
+      }
+      "show a path of the app's own, from its assets" in {
+        val ran = run(renderer, "asset", Seq("--assets=" + site.getAbsolutePath, "--src=/probe.html"),
+          "until:webpage heard ready:60;quit")
+        clean(ran)
+        heard(ran) should contain("ready file:")
+      }
+      "run what the app runs in it" in {
+        val ran = run(renderer, "run", Seq("--src=" + server.http + "probe.html", "--run=tell('ran ' + document.title)"),
+          "until:webpage heard ran:30;quit")
+        clean(ran)
+        heard(ran) should contain("ran Probe page")
+      }
+      "keep its storage in a profile of the app's own, from one run to the next" in {
+        val home = new File(root, renderer + "/profile")
+        ChromePage.removeAll(home)
+        val first = run(renderer, "profile", Seq("--src=" + server.http + "probe.html?store=kept-value"),
+          "until:webpage heard stored:60;wait:1;quit", Some(home))
+        clean(first)
+        val stores = Option(home.listFiles()).toList.flatten.flatMap(a => Option(new File(a, "QtWebEngine").listFiles())
+          .toList.flatten).map(_.getName)
+        withClue(stores) { stores should contain("pages") }
+        val again = run(renderer, "profile", Seq("--src=" + server.http + "probe.html?read=1"),
+          "until:webpage heard kept:60;quit", Some(home))
+        clean(again)
+        heard(again) should contain("kept kept-value")
+      }
+      "open a new window in its own place, where popups are allowed" in {
+        val ran = run(renderer, "popup", Seq("--src=" + server.http + "probe.html"),
+          "until:webpage heard ready:60;wait:1;click:450:320;until:webpage heard second:30;quit")
+        clean(ran)
+        heard(ran) should contain("second http:")
+      }
+      "open no new window from a sandboxed page without allow-popups, and one in its place with it" in {
+        val refused = run(renderer, "popup-refused", Seq("--src=" + server.http + "probe.html",
+          "--sandbox=allow-scripts", "--hear=1"), "until:webpage heard ready:60;wait:1;click:450:320;wait:3;quit")
+        clean(refused)
+        heard(refused).exists(_.startsWith("second")) shouldBe false
+        val allowed = run(renderer, "popup-allowed", Seq("--src=" + server.http + "probe.html",
+          "--sandbox=allow-scripts,allow-popups", "--hear=1"),
+          "until:webpage heard ready:60;wait:1;click:450:320;until:webpage heard second:30;quit")
+        clean(allowed)
+        heard(allowed) should contain("second http:")
+      }
+      "take a sandboxed page to another page, and nowhere else" in {
+        val page = run(renderer, "go-page", Seq("--src=" + server.http + "probe.html?go=" + server.http + "second.html",
+          "--sandbox=allow-scripts", "--hear=1"), "until:webpage heard second:30;quit")
+        clean(page)
+        val file = new File(site, "elsewhere.html").toURI.toString.replace("file:/", "file:///")
+        val source = new File(site, "probe.html").toURI.toString.replace("file:/", "file:///")
+        val kept = run(renderer, "go-file", Seq("--src=" + source + "?go=" + file, "--sandbox=allow-scripts", "--hear=1"),
+          "until:webpage heard still here:30;quit")
+        clean(kept)
+        heard(kept) should contain("still here")
+        heard(kept).exists(_.startsWith("second")) shouldBe false
+      }
+      "have its page read by a screen reader, as an embed's is" in {
+        val dir = new File(root, renderer + "/access")
+        dir.mkdirs()
+        val read = new File(dir, "tree-read")
+        read.delete()
+        var bus: Option[AtSpiBus] = None
+        var reader: Option[AtSpi] = None
+        var tree = List.empty[(String, String)]
+        try {
+          val ran = QtOnDisplay.run(SpecApps.example, Seq("--demo=webpage", "--size=900x640",
+            "--src=" + server.http + "probe.html"), "until:webpage heard ready:60;activate;wait:1;await:" +
+            read.getPath + ":120;quit", "1", dir, renderer = renderer,
+            env = { display =>
+              val b = new AtSpiBus(display, new File(dir, "bus"))
+              bus = Some(b)
+              val r = new AtSpi(b.path)
+              reader = Some(r)
+              val until = System.nanoTime() + 20000000000L
+              while (!r.registryUp && b.registryAlive && System.nanoTime() < until) Thread.sleep(50L)
+              b.env ++ QtWebFileSpec.silent
+            },
+            alongside = { log =>
+              val until = System.nanoTime() + 90000000000L
+              def ready: Boolean = log.isFile &&
+                new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains("webpage heard ready")
+              while (!ready && System.nanoTime() < until) Thread.sleep(100L)
+              reader.foreach { r =>
+                // (read once the engine has built its page's tree, as it does once asked)
+                def readAll(): Unit = {
+                  val windows = r.apps.map(r.children).find(_.exists(w => r.role(w) == "frame")).getOrElse(Nil)
+                  tree = windows.flatMap(w => r.walk(w)).map((n, _) => (r.role(n), r.name(n)))
+                }
+                readAll()
+                while (!tree.exists(_._2 == "Probe button") && System.nanoTime() < until) {
+                  Thread.sleep(250L)
+                  readAll()
+                }
+              }
+              read.createNewFile()
+            })
+          clean(ran)
+        } finally {
+          reader.foreach(_.close())
+          bus.foreach(_.stop())
+        }
+        withClue(tree.mkString("\n")) {
+          tree should contain(("push button", "Probe button"))
+          tree.exists(t => t._1 == "heading" && t._2 == "Probe heading") shouldBe true
+          tree.exists(_._1 == "web document") shouldBe true
+        }
+      }
+      "tell what plays in a page and in a player, and say so where a page cannot play one" in {
+        val types = List("video/webm", "audio/wav", "video/mp4", "audio/mp4", "audio/ogg")
+        val ran = run(renderer, "canplay", Seq("--canplay=" + types.mkString(","), "--src=about:blank"),
+          "wait:3;quit")
+        clean(ran)
+        val said = ran.lines.filter(_.contains("webpage canplay ")).map(_.split("webpage canplay ").last.split(' ').toList)
+          .map(p => p.head -> (p(1).toBoolean, p(2).toBoolean)).toMap
+        withClue(said) {
+          said.keySet shouldBe types.toSet
+          said("video/webm")._1 shouldBe true
+          said("audio/wav")._1 shouldBe true
+        }
+        // an MP4 shown in a page: played where the engine says it plays one, else said in words, never loaded
+        val mp4 = new File(root, "clip.mp4")
+        java.nio.file.Files.write(mp4.toPath, Array[Byte](0, 0, 0, 24, 'f', 't', 'y', 'p', 'm', 'p', '4', '2'))
+        val shown = run(renderer, "cannotplay", Seq("--file=" + mp4.getAbsolutePath, "--type=video/mp4"),
+          "wait:5;quit")
+        clean(shown)
+        def problems(ran: QtOnDisplay.Ran): List[String] = ran.lines.filter(_.contains("webpage problem "))
+          .map(_.split("webpage problem ").last.split(" on ").head.trim)
+        if (said("video/mp4")._1) problems(shown).lastOption.getOrElse("none") shouldBe "none"
+        else problems(shown).lastOption shouldBe Some("CannotPlay(video/mp4)")
+        // a video no engine plays: said, and its words shown on the theme's ground across the view
+        val wmv = new File(root, "clip.wmv")
+        java.nio.file.Files.write(wmv.toPath, Array[Byte](0x30, 0x26, 0xb2.toByte, 0x75))
+        val refused = run(renderer, "refused", Seq("--file=" + wmv.getAbsolutePath, "--type=video/x-ms-wmv",
+          "--canplay=video/x-ms-wmv"), "wait:1;log:looking;wait:1;quit")
+        clean(refused)
+        problems(refused).lastOption shouldBe Some("CannotPlay(video/x-ms-wmv)")
+        val ground = refused.lines.find(_.contains("webpage problem CannotPlay")).get.split(" on ").last.trim
+        val looked = run(renderer, "refused-look", Seq("--file=" + wmv.getAbsolutePath, "--type=video/x-ms-wmv"),
+          s"shows:120:320:$ground:12:60;quit")
+        clean(looked)
+        looked.lines.exists(_.contains("[walk] shows ran out")) shouldBe false
+      }
+    }
+  }
+}

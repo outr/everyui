@@ -28,8 +28,10 @@
 #include "everyui_qt.h"
 
 #include <QBuffer>
+#include <QCryptographicHash>
 #include <QCoreApplication>
 #include <QDir>
+#include <QEventLoop>
 #include <QEvent>
 #include <QHash>
 #include <QWebEngineDownloadRequest>
@@ -43,6 +45,7 @@
 #include <QtWebEngineCore/qtwebenginecoreversion.h>
 #include <QWebEngineUrlSchemeHandler>
 #include <QWebEngineView>
+#include <memory>
 #include <QTimer>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -113,6 +116,7 @@ enum Allow { Sandboxed = 1, Scripts = 2, SameOrigin = 4, Forms = 8, Popups = 16,
 
 bool formsRefused(uint64_t id);
 bool popupsAllowed(uint64_t id);
+bool pageAllowed(uint64_t id, const QUrl &url);
 
 struct Page : QWebEnginePage {
   uint64_t id;
@@ -121,9 +125,11 @@ protected:
   void javaScriptConsoleMessage(JavaScriptConsoleMessageLevel, const QString &message, int line, const QString &source) override {
     told(id, message, line, source);
   }
-  // a form a sandboxed page posts goes nowhere without "allow-forms", as in a sandboxed frame
+  // a form a sandboxed page posts goes nowhere without "allow-forms", as in a sandboxed frame; and a sandboxed page goes
+  // only where a page may (`pageAllowed`)
   bool acceptNavigationRequest(const QUrl &url, NavigationType type, bool main) override {
     if (type == NavigationTypeFormSubmitted && formsRefused(id)) return false;
+    if (!pageAllowed(id, url)) return false;
     return QWebEnginePage::acceptNavigationRequest(url, type, main);
   }
   // a new window (`window.open`, a link to `_blank`) replaces the page where its sandbox allows popups, as Android's
@@ -170,6 +176,16 @@ bool popupsAllowed(uint64_t id) {
   Guest *g = guests.value(id);
   return g && g->isPage && (!(g->sandbox & Sandboxed) || (g->sandbox & Popups));
 }
+// Where a sandboxed page may go, as on Android and iOS: to a page (`http:`, `https:`, `data:`, `blob:`, `about:`) or
+// back to the address the app gave it, and nowhere that would hand the machine something else (`mailto:`, a scheme of
+// another program's, a file it was not given), in its own document or a frame in it. Unsandboxed, it goes where a
+// browser's tab goes.
+bool pageAllowed(uint64_t id, const QUrl &url) {
+  Guest *g = guests.value(id);
+  if (!g || !g->isPage || !(g->sandbox & Sandboxed)) return true;
+  static const QStringList pages = {"http", "https", "data", "blob", "about"};
+  return pages.contains(url.scheme().toLower()) || url == QUrl(g->url);
+}
 
 void make(uint64_t id);
 void under(Guest *g);
@@ -209,6 +225,8 @@ WebEngineView {
   property int told: 0
   property bool formsRefused: false
   property bool popupsAllowed: false
+  property bool sandboxedPage: false
+  property string given: ""
   backgroundColor: "transparent"
   settings.pdfViewerEnabled: true
   settings.pluginsEnabled: true
@@ -216,9 +234,16 @@ WebEngineView {
   onLoadingChanged: (info) => { heard.loading = [++told, info.status] }
   onContextMenuRequested: (request) => { request.accepted = true }
   onNavigationRequested: (request) => {
-    if (formsRefused && request.navigationType === WebEngineNavigationRequest.FormSubmittedNavigation) {
+    const form = formsRefused && request.navigationType === WebEngineNavigationRequest.FormSubmittedNavigation
+    if (form || !pageAllowed(String(request.url))) {
       if (typeof request.reject === "function") request.reject(); else request.action = WebEngineNavigationRequest.IgnoreRequest
     }
+  }
+  // where a sandboxed page may go (everyui_qt_web.cpp's pageAllowed)
+  function pageAllowed(to) {
+    if (!sandboxedPage) return true
+    const scheme = to.substring(0, Math.max(0, to.indexOf(":"))).toLowerCase()
+    return ["http", "https", "data", "blob", "about"].indexOf(scheme) >= 0 || to === given
   }
   Connections {
     target: root.profile
@@ -311,31 +336,38 @@ QByteArray guestSource() {
   return source;
 }
 
-// the profile a WebView's page asking as `agent` loads in: the default's where it says nothing of its own, else one of
-// that agent's own (Qt WebEngine says who is asking for a profile, not a page), kept for every page of that agent; what
-// is downloaded in each is heard (`download`)
+// The profile a WebView's page loads in: one of the app's own, kept on disk where Qt WebEngine keeps a named profile
+// (QtWebEngine/pages under the app's data, `QStandardPaths::AppDataLocation`), so a sign-in made in a page lasts from
+// one run to the next, as a browser's does, and none of it is shared with the embeds (an editor, a terminal), which
+// run in Qt WebEngine's default. A page asking as an `agent` of its own has a profile of that agent's (Qt WebEngine
+// says who is asking for a profile, not a page), kept on disk beside it (pages-<the agent's hash>) and for every page
+// of that agent. What is downloaded in each is heard (`download`).
 void download(QWebEngineDownloadRequest *d);
 void download(Guest *g, QWebEngineDownloadRequest *d);
+QString storageFor(const QString &agent) {
+  if (agent.isEmpty()) return "pages";
+  const QByteArray hash = QCryptographicHash::hash(agent.toUtf8(), QCryptographicHash::Sha1).toHex().left(16);
+  return "pages-" + QString::fromLatin1(hash);
+}
 QWebEngineProfile *profileFor(const QString &agent) {
   static QHash<QString, QWebEngineProfile *> made;
-  QWebEngineProfile *p = agent.isEmpty() ? QWebEngineProfile::defaultProfile() : made.value(agent);
+  QWebEngineProfile *p = made.value(agent);
   if (!p) {
-    p = new QWebEngineProfile(qApp);
-    p->setHttpUserAgent(agent);
+    p = new QWebEngineProfile(storageFor(agent), qApp);
+    if (!agent.isEmpty()) p->setHttpUserAgent(agent);
     made[agent] = p;
-  }
-  if (!p->property("euiHeard").isValid()) {
-    p->setProperty("euiHeard", true);
     QObject::connect(p, &QWebEngineProfile::downloadRequested, p, [](QWebEngineDownloadRequest *d) { download(d); });
   }
   return p;
 }
 QQuickWebEngineProfile *quickProfileFor(const QString &agent) {
   static QHash<QString, QQuickWebEngineProfile *> made;
-  QQuickWebEngineProfile *p = agent.isEmpty() ? QQuickWebEngineProfile::defaultProfile() : made.value(agent);
+  QQuickWebEngineProfile *p = made.value(agent);
   if (!p) {
     p = new QQuickWebEngineProfile(qApp);
-    p->setHttpUserAgent(agent);
+    p->setStorageName(storageFor(agent));
+    p->setOffTheRecord(false);
+    if (!agent.isEmpty()) p->setHttpUserAgent(agent);
     made[agent] = p;
   }
   return p;
@@ -414,6 +446,8 @@ void settle(Guest *g) {
     }
     g->item->setProperty("formsRefused", sandboxed && !(g->sandbox & Forms));
     g->item->setProperty("popupsAllowed", !sandboxed || (g->sandbox & Popups));
+    g->item->setProperty("sandboxedPage", sandboxed);
+    g->item->setProperty("given", QUrl(g->url).toString());
     g->item->setProperty("backgroundColor", g->clear ? QColor(Qt::transparent) : QColor(Qt::black));
     QMetaObject::invokeMethod(g->item, "setScript", Q_ARG(QVariant, QVariant(g->script)));
   }
@@ -503,6 +537,9 @@ const char *connect = R"((function () {
 // the embeds' scheme, registered before the web engine starts (its first profile, the first view's); WebEngine asks
 // for it before the application only where the engine starts with the application, which it does not here
 void registerScheme() {
+  static bool done = false;
+  if (done) return;
+  done = true;
   QWebEngineUrlScheme s(Scheme);
   s.setSyntax(QWebEngineUrlScheme::Syntax::Host);
   QWebEngineUrlScheme::Flags flags = QWebEngineUrlScheme::SecureScheme | QWebEngineUrlScheme::LocalAccessAllowed |
@@ -512,6 +549,66 @@ void registerScheme() {
 #endif
   s.setFlags(flags);
   QWebEngineUrlScheme::registerScheme(s);
+}
+
+
+// What the engine plays, by its own answer: a page of the module's own (in a profile of its own, kept in memory, never
+// shown) asked `canPlayType` of an audio or a video element, once for each type, waited for in a loop of its own (the
+// engine started for it, which the first page would start), at most fifteen seconds. Qt WebEngine as Qt's own binaries
+// and the bundle ship it is built without the codecs a licence is owed for (no H.264, no AAC, no MP4 at all), and a
+// Linux distribution's often with them, so it is asked rather than told.
+QWebEnginePage *prober = nullptr;
+bool probeLoaded = false;
+void probeGone() {
+  if (!prober) return;
+  QWebEngineProfile *profile = prober->profile();
+  delete prober;
+  delete profile;
+  prober = nullptr;
+  probeLoaded = false;
+}
+struct Asked {
+  QString answer;
+  bool done = false;
+  QEventLoop *loop = nullptr;   // while it is waited for (an answer after the wait gave up finds none)
+};
+// what `wait` is for, waited for: a page's loading, a script's answer
+bool probeWait(const std::shared_ptr<Asked> &asked) {
+  if (asked->done) return true;
+  QEventLoop loop;
+  QTimer limit;
+  limit.setSingleShot(true);
+  QObject::connect(&limit, &QTimer::timeout, &loop, &QEventLoop::quit);
+  limit.start(15000);
+  asked->loop = &loop;
+  loop.exec(QEventLoop::ExcludeUserInputEvents);
+  asked->loop = nullptr;
+  return asked->done;
+}
+void probeDone(const std::shared_ptr<Asked> &asked, const QString &answer) {
+  asked->answer = answer;
+  asked->done = true;
+  if (asked->loop) asked->loop->quit();
+}
+// the page made, and loaded, once
+bool probeReady() {
+  if (probeLoaded) return true;
+  if (prober) return false;   // (it came to nothing before)
+  registerScheme();
+  auto *profile = new QWebEngineProfile(qApp);
+  prober = new QWebEnginePage(profile, profile);
+  onQuit(probeGone);
+  auto asked = std::make_shared<Asked>();
+  QObject::connect(prober, &QWebEnginePage::loadFinished, prober, [asked](bool ok) { probeDone(asked, ok ? "1" : "0"); });
+  prober->setHtml("<!doctype html><title>everyui</title>", QUrl("about:blank"));
+  probeLoaded = probeWait(asked) && asked->answer == "1";
+  return probeLoaded;
+}
+QString probeAsk(const QString &script) {
+  if (!probeReady()) return QString();
+  auto asked = std::make_shared<Asked>();
+  prober->runJavaScript(script, [asked](const QVariant &v) { probeDone(asked, v.toString()); });
+  return probeWait(asked) ? asked->answer : QString();
 }
 
 // a guest's page loaded (or not): the host's channel connected, and what waited for it run
@@ -715,7 +812,10 @@ void eui_web_go(uint64_t id, const char *url) {
   g->waiting.clear();
   if (g->url.isEmpty()) return;
   if (g->view) g->view->load(QUrl(g->url));
-  else if (g->item) g->item->setProperty("url", QUrl(g->url));
+  else if (g->item) {
+    g->item->setProperty("given", QUrl(g->url).toString());
+    g->item->setProperty("url", QUrl(g->url));
+  }
 }
 
 // who a WebView's page says is asking (empty: the engine's own), for the loads after it: a profile of that agent's
@@ -829,6 +929,25 @@ void eui_web_reply(uint64_t job, const uint8_t *bytes, size_t length, const char
   buffer->setData(reinterpret_cast<const char *>(bytes), qsizetype(length));
   buffer->open(QIODevice::ReadOnly);
   j->reply(QByteArray(mime), buffer);
+}
+
+}  // extern "C"
+
+extern "C" {
+
+// whether the web engine plays a sound or a video of `type` (with its parameters, `codecs`, as the engine reads them):
+// 1 where its own answer is "probably" or "maybe", else 0 (`probeAsk`; known once asked)
+int32_t eui_web_plays(const char *type) {
+  static QHash<QString, int32_t> known;
+  const QString t = QString::fromUtf8(type).trimmed();
+  if (auto it = known.constFind(t); it != known.constEnd()) return *it;
+  const QString element = t.startsWith("audio/", Qt::CaseInsensitive) ? "audio" : "video";
+  QString literal = t;
+  literal.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ");
+  const QString answer = probeAsk("document.createElement('" + element + "').canPlayType('" + literal + "')");
+  const int32_t plays = answer == "probably" || answer == "maybe" ? 1 : 0;
+  if (probeLoaded) known.insert(t, plays);
+  return plays;
 }
 
 }  // extern "C"

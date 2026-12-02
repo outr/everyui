@@ -742,6 +742,14 @@ object Platform {
   def webViews(): Boolean = uiWebViews()
   /** One web view made ready, its page process started, for the next page to take (WebView.prewarm): on iOS. */
   def prewarmWeb(): Unit = uiWebPrewarm()
+  /** Whether a sound or a video of `contentType` plays `in` a WebView's page or a player: a page's in WebKit on iOS
+    * (MP4, MOV, HLS, MP3, AAC, M4A, WAV, FLAC; not WebM or Ogg), none on tvOS, where no page shows; a player's in VLCKit,
+    * which plays every one of them, WebM, Ogg and MKV too. */
+  def canPlay(contentType: String, in: everyui.media.PlayIn): Boolean = everyui.media.MediaTypes.isMedia(contentType) &&
+    (in == everyui.media.PlayIn.VideoView || (webViews() && everyui.media.MediaTypes.listed(contentType, List("video/mp4",
+      "video/x-m4v", "video/quicktime", "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpeg",
+      "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/wav", "audio/x-wav", "audio/wave", "audio/flac",
+      "audio/x-flac"))))
   /** Whether a web guest runs in an embed here: no engine to run one. */
   def embeds(): Boolean = false
 

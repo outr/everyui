@@ -1,7 +1,10 @@
 package everyui.component
 
 import everyui.component.types.Prop
+import everyui.file.Files
+import everyui.media.{MediaTypes, PlayIn}
 import everyui.render.{Nodes, RenderNode}
+import reactify.*
 
 /** A page of the web, drawn in place: the platform's own engine showing `source`, told things in its own language
   * and answering back.
@@ -24,8 +27,26 @@ class WebView(bridge: String, supplied: RenderNode = null)
   onDispose(() => this.node.releaseWeb())
   this.node.onWebDownload(d => onDownload().fold(d.save())(f => f(d)))
 
-  /** The address showing. Setting it again goes there again. */
-  lazy val source: Prop[String] = own(new Prop[String]("", url => this.node.setWebSource(url)))
+  /** The address showing. Setting it again goes there again. A sound or a video the engine here cannot play
+    * (`Platform.canPlay(type, PlayIn.WebView)`, its type told by `Files.typeOf`: a `Files.source`'s as given, else by
+    * its extension) is not loaded: `problem` says so, and the view shows it in words where it has an engine. */
+  lazy val source: Prop[String] = own(new Prop[String]("", url => show(url)))
+
+  private val troubled: Var[Option[WebProblem]] = own(Var[Option[WebProblem]](None))
+  /** Why what `source` holds is not shown, where that is known before it loads: `WebProblem.CannotPlay` with its type.
+    * None while it shows. The same on every platform. */
+  val problem: Val[Option[WebProblem]] = own(Val(troubled()))
+
+  private def show(url: String): Unit = Files.typeOf(url).filter(t => MediaTypes.isMedia(t) &&
+    !everyui.render.Platform.canPlay(t, PlayIn.WebView)) match {
+    case Some(kind) =>
+      val trouble = WebProblem.CannotPlay(kind)
+      troubled @= Some(trouble)
+      this.node.setWebSource(WebView.said(trouble.words))
+    case None =>
+      troubled @= None
+      this.node.setWebSource(url)
+  }
 
   /** Who the page is told is asking, where the engine lets it be said: set before `source`, since it goes with the
     * loads that follow. A television's engine calls itself a television, and some pages treat one differently —
@@ -100,6 +121,17 @@ class WebView(bridge: String, supplied: RenderNode = null)
 }
 
 object WebView {
+  /** A page of `words` alone, centred in the theme's colours: what the view shows of a problem (`problem`). */
+  def said(words: String): String = {
+    def html(s: String): String =
+      s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    val page = "<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{margin:0;height:100%;" +
+      "background:" + everyui.theme.Theme.background().toHex + ";color:" + everyui.theme.Theme.text().toHex +
+      ";font:16px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;text-align:center}" +
+      "p{margin:24px}</style></head><body><p>" + html(words) + "</p></body></html>"
+    "data:text/html;charset=utf-8," + page.replace("%", "%25").replace("#", "%23").replace("\n", "%0A")
+  }
+
   /** The browser engine started now, at a moment the app chooses, rather than as the first page shows: on Android the
     * first web view of a process loads Chromium on the main thread and holds every frame up for a second or more on
     * a television. Call it where a page is likely soon and a pause would not be seen (a game's lobby before its

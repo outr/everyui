@@ -1886,6 +1886,12 @@ object Platform {
   def webViews(): Boolean = false
   /** No engine to warm (WebView.prewarm). */
   def prewarmWeb(): Unit = ()
+  /** Whether a sound or a video of `contentType` plays `in` a WebView's page (never: no engine shows a page here) or a
+    * player: JavaFX Media's own list, MP4 and M4A (H.264, AAC), MP3, WAV, AIFF and HLS; not WebM, Ogg or FLAC. */
+  def canPlay(contentType: String, in: everyui.media.PlayIn): Boolean =
+    in == everyui.media.PlayIn.VideoView && everyui.media.MediaTypes.listed(contentType, List("video/mp4", "video/x-m4v",
+      "audio/mp4", "audio/x-m4a", "audio/aac", "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/wave",
+      "audio/aiff", "audio/x-aiff", "application/vnd.apple.mpegurl", "application/x-mpegurl"))
   /** Whether a web guest runs in an embed here: where the app was built with JavaFX's web view (WebGuest). */
   def embeds(): Boolean = WebGuest.available
 

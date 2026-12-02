@@ -9,9 +9,10 @@ import everyui.window.Relaunch
   * `--demo=input`, what a person does at the window (`InputDemo`, the Qt example's own); with `--demo=access`, what a
   * screen reader reads of a window (`AccessDemo`, the Qt example's own); with `--demo=webfile`, bytes shown in a
   * WebView through `Files.source` (`WebFileDemo`); with `--demo=webauth`, a page's security key put to the person in
-  * EveryUI's dialog (`WebAuthDemo`); with `--demo=exit`, players made and the app ended one of the ways
-  * an app ends (`ExitDemo`, the Qt example's own). Every other demo is an app by itself
-  * (`Relaunch.Independent`), so that the build's checks, which launch it side by side, never hand themselves to another. */
+  * EveryUI's dialog (`WebAuthDemo`); with `--demo=webpage`, a page in a WebView (`WebPageDemo`); with `--demo=exit`,
+  * players made and the app ended one of the ways an app ends (`ExitDemo`, the Qt example's own). Every other demo is
+  * an app by itself (`Relaunch.Independent`), so that the build's checks, which launch it side by side, never hand
+  * themselves to another. */
 object QtApp {
   def main(args: Array[String]): Unit = {
     val windows = args.contains("--demo=windows")
@@ -28,6 +29,7 @@ object QtApp {
       else if (args.contains("--demo=input")) InputDemo.run()
       else if (args.contains("--demo=access")) AccessDemo.run()
       else if (args.contains("--demo=webfile")) WebFileDemo.run()
+      else if (args.contains("--demo=webpage")) WebPageDemo.run()
       else if (args.contains("--demo=exit")) ExitDemo.run()
       else if (args.contains("--demo=webauth")) WebAuthDemo.run()
       else everyui.app.main())

@@ -70,7 +70,8 @@ object QtAbi {
                            blocking: Set[String] = Set.empty, about: String, found: Option[String] = None)
 
   /** Media's declarations (everyui_qt_media.cpp) and the web guests' (everyui_qt_web.cpp); the core has the rest. */
-  def media(name: String): Boolean = name == "eui_media_install" || name.startsWith("eui_audio_") || name.startsWith("eui_pdf_")
+  def media(name: String): Boolean = name == "eui_media_install" || name == "eui_media_plays" ||
+    name.startsWith("eui_audio_") || name.startsWith("eui_pdf_")
   def web(name: String): Boolean = name.startsWith("eui_web_")
   def core(name: String): Boolean = !media(name) && !web(name)
 

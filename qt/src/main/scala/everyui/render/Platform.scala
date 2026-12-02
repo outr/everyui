@@ -16,6 +16,15 @@ object Platform {
   /** Whether a WebView shows a page here: where the app was built with Qt WebEngine (`WebPage`). */
   def webViews(): Boolean = WebGuest.available
   def prewarmWeb(): Unit = ()
+  /** Whether a sound or a video of `contentType` (`video/mp4`, `audio/ogg; codecs=opus`) plays `in` a WebView's page or
+    * a player: by what this build has, asked of it. A page's is Qt WebEngine's own answer (`canPlayType`; the bundle's is
+    * built without H.264 and AAC, a distribution's often with them), the engine started for it the first time; a
+    * player's is what Qt Multimedia's FFmpeg decodes. False without the module, and for anything not a sound or a video. */
+  def canPlay(contentType: String, in: everyui.media.PlayIn): Boolean =
+    everyui.media.MediaTypes.isMedia(contentType) && (in match {
+      case everyui.media.PlayIn.WebView => WebGuest.plays(contentType)
+      case everyui.media.PlayIn.VideoView => QtMedia.found.exists(_.plays(contentType))
+    })
   /** Whether a web guest runs in an embed here: where the app was built with Qt WebEngine (`WebGuest`). */
   def embeds(): Boolean = WebGuest.available
   // each embed's name, by its node

@@ -12,7 +12,9 @@ object FileTypes {
     "yaml" -> "application/yaml", "yml" -> "application/yaml", "js" -> "text/javascript", "scala" -> "text/x-scala",
     "pdf" -> "application/pdf", "zip" -> "application/zip", "gz" -> "application/gzip",
     "mp3" -> "audio/mpeg", "wav" -> "audio/wav", "ogg" -> "audio/ogg", "mp4" -> "video/mp4", "webm" -> "video/webm",
-    "mov" -> "video/quicktime")
+    "mov" -> "video/quicktime", "m4a" -> "audio/mp4", "aac" -> "audio/aac", "flac" -> "audio/flac", "opus" -> "audio/opus",
+    "ogv" -> "video/ogg", "mkv" -> "video/x-matroska", "m3u8" -> "application/vnd.apple.mpegurl",
+    "mpd" -> "application/dash+xml")
 
   /** The extension a file of type `mime` is named with ("png" for "image/png"; its parameters, `; charset=…`, aside),
     * "bin" for a type not known here. */

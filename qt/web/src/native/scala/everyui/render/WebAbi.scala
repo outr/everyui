@@ -24,6 +24,9 @@ object WebAbi {
   def eui_web_clear(node: Long, on: Int): Unit = if (WebLibrary.loaded) WebLib.eui_web_clear(node, on)
   def eui_web_auth(node: Long, action: Int, value: String): Unit = if (WebLibrary.loaded)
     Zone.acquire { implicit z => WebLib.eui_web_auth(node, action, toCString(value)) }
+  /** Whether the web engine plays a sound or a video of content type `kind`, by its own answer: 1 or 0. */
+  def eui_web_plays(kind: String): Int = if (!WebLibrary.loaded) 0
+    else Zone.acquire { implicit z => WebLib.eui_web_plays(toCString(kind)) }
   /** A file asked for by the job `job`: the first `length` of `bytes`, of the type `mime`. */
   def eui_web_reply(job: Long, bytes: Array[Byte], length: Int, mime: String): Unit = if (WebLibrary.loaded)
     Zone.acquire { implicit z => WebLib.eui_web_reply(job, bytes.at(0), length.toCSize, toCString(mime)) }

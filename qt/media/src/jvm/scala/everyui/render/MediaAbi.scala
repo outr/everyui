@@ -12,6 +12,8 @@ object MediaAbi {
   def eui_media_install(): Unit = MediaLib.eui_media_install()
   def eui_audio_capturable(): Int = MediaLib.eui_audio_capturable()
   def eui_audio_playable(): Int = MediaLib.eui_audio_playable()
+  /** Whether a player plays a sound or a video of content type `kind`: 1 or 0. */
+  def eui_media_plays(kind: String): Int = Frame(f => MediaLib.eui_media_plays(f.str(kind)))
   /** A capture from the default microphone at `rate`, the rate it opened at into `opened(0)`; 0 where there is none. */
   def eui_audio_in(rate: Int, opened: Array[Int]): Long = Frame { f =>
     val o = f.allocate(4L)

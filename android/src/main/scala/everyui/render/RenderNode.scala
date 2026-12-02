@@ -3075,6 +3075,9 @@ object Platform {
   /** The engine started now and a web view made ready for the next page (WebWarm), at a moment the app chooses
     * rather than as the first page is shown. */
   def prewarmWeb(): Unit = WebWarm.prewarm()
+  /** Whether a sound or a video of `contentType` plays `in` a WebView's page or a player: by the device's own decoders
+    * (MediaDecoders), which both use. */
+  def canPlay(contentType: String, in: everyui.media.PlayIn): Boolean = MediaDecoders.decodes(contentType)
   /** Whether a web guest runs in an embed here: in a web view of its own (EmbedView). */
   def embeds(): Boolean = true
 
