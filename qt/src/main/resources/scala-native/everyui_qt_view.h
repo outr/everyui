@@ -103,6 +103,8 @@ struct QuickCounts {
   std::atomic<int64_t> heldTextures{0}, heldTextureBytes{0}, heldLayerBytes{0};
 };
 EUI_SHARED extern QuickCounts quickCounts;
+// a move the quick window makes where a drag is let go, for the enter and leave it held back alone: no widget hears it
+EUI_SHARED extern bool releaseMove;
 
 inline void viewTouched(uint64_t id) {
   if (view && id)

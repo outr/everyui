@@ -96,7 +96,20 @@ bool EuiQuickWindow::event(QEvent *e) {
   if (handed(e->type()))
     if (QWindow *to = model->windowHandle()) {
       QCoreApplication::instance()->notify(to, e);
-      if (e->type() == QEvent::MouseButtonRelease && !static_cast<QMouseEvent *>(e)->buttons()) qt_button_down = nullptr;
+      if (e->type() == QEvent::MouseButtonRelease && !static_cast<QMouseEvent *>(e)->buttons()) {
+        qt_button_down = nullptr;
+        // the enter and leave a drag held back, made as it is let go, as raster's window makes them (for a window it
+        // takes for a widget in a QGraphicsView, Qt makes none at a release, and they came with the next move): a move
+        // with no button where it was let go, handed on as the release was, which finds what is under the pointer
+        // now and makes them; the move itself goes no further (`releaseMove`: Input lets it go by)
+        auto *m = static_cast<QMouseEvent *>(e);
+        QMouseEvent move(QEvent::MouseMove, m->position(), m->scenePosition(), m->globalPosition(), Qt::NoButton,
+                         Qt::NoButton, m->modifiers(), m->pointingDevice());
+        move.setTimestamp(m->timestamp());
+        releaseMove = true;
+        QCoreApplication::instance()->notify(to, &move);
+        releaseMove = false;
+      }
       return true;
     }
   // a popup's (eui_popup): no window of the app's, told nothing of a window's; losing the focus is its node's

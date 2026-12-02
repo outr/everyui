@@ -2699,7 +2699,10 @@ what the system hands the window.
   otherwise for a window never on the screen: it takes it for a widget in a QGraphicsView, whose proxy tracks the
   buttons, and never lets go of the press's widget (`qt_button_down`), which then had every move after a click; the
   layer lets it go as the last button is released (QtWidgets' exported `qt_button_down`, as QQuickWidget reaches it).
-  Enter and leave between widgets after a drag then come with the next move rather than at the release.
+  Qt makes no enter and leave at a release for such a window either (they came with the next move, where raster's
+  come at the release), so the quick window hands on a move with no button where the last button was let go, which
+  makes them there; Input lets that move itself go by (`releaseMove`). QtWindowInputSpec: a card told the pointer has
+  left it as a drag off it is let go, on both renderers.
 - **The window is the tree's.** `QuickInput` makes the model QApplication's active window whenever the quick window has
   the system's focus (Qt makes the active widget window that of the focus window, which is none for a QQuickWindow;
   `QApplication::setActiveWindow`, deprecated since 6.5 but the only call that activates a window the system cannot):

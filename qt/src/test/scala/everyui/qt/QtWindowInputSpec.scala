@@ -46,6 +46,7 @@ class QtWindowInputSpec extends AnyWordSpec with Matchers with OnQtThread {
       "until:input up:60", "activate", "wait:0.5",
       "log:card", "hover:" + mid("card"), "wait:0.3", "cursor", "wclick:" + mid("card"), "wclick:" + mid("card") + ":2",
       "hover:" + in("page", 480), "leave", "hover:880:600", "cursor",
+      "log:offcard", "wdrag:" + mid("card") + ":" + in("page", 480), "wait:0.4",
       "log:drop", "drop:" + mid("card") + ":" + dropped.getAbsolutePath, "wait:0.3",
       "log:side", "wclick:" + mid("card") + ":4", "wait:0.3", "wclick:" + mid("card") + ":5",
       "log:alt", "wclick:" + mid("card"), "wkey:ArrowLeft:4", "wait:0.3", "wkey:ArrowRight:4",
@@ -117,6 +118,11 @@ class QtWindowInputSpec extends AnyWordSpec with Matchers with OnQtThread {
           card should contain ("menu")
           card should contain ("leave")
           walked("card", "cursor") shouldBe List("13", "0")
+        }
+        "tell a card the pointer has left it as a drag off it is let go, not with the next move" in withClue(clue) {
+          // (raster's window makes the enter and leave a drag held back as its last button is released; quick's hands
+          // the release on to raster's widgets, which made them only with the next move)
+          said("offcard", "card").map(_.split(' ').head) should contain ("leave")
         }
         "take files dropped from a file manager" in withClue(clue) {
           said("drop", "card").filter(_.startsWith("dropped")) shouldBe List("dropped dropped.txt")

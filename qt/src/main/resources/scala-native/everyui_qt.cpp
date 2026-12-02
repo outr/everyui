@@ -2923,6 +2923,8 @@ public:
       case QEvent::MouseButtonRelease:
       case QEvent::MouseMove: {
         auto *m = static_cast<QMouseEvent *>(e);
+        // (the quick window's move where a drag was let go: for its enter and leave alone, made before it reached here)
+        if (releaseMove && m->type() == QEvent::MouseMove) return true;
         if (!ours(w) || seen(m)) return false;
         if (replaying) return false;   // a finger's tap handed to its editor, already told to the program (`fingerOn`)
         // a mouse's back and forward buttons are keys, BrowserBack and BrowserForward, and no press on what is under it
@@ -5639,6 +5641,7 @@ namespace eui {
 Surface *surface = nullptr;
 View *view = nullptr;
 QuickCounts quickCounts;
+bool releaseMove = false;
 
 double zoomNow() { return zoom; }
 double opacityNow(const Node &n) { return opacityOf(n); }
