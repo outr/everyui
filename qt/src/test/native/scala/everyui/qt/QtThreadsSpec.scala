@@ -31,6 +31,8 @@ class QtThreadsSpec extends AnyWordSpec with Matchers with OnQtThread {
         val in = new java.io.BufferedReader(new java.io.FileReader("/proc/self/comm"))
         try in.readLine().trim finally in.close()
       }
+      // the requests and tasks it starts
+      var started: Seq[rapid.Fiber[?]] = Nil
       // a server that takes the connections and never answers
       val server = new java.net.ServerSocket(0, 1024, java.net.InetAddress.getLoopbackAddress)
       try {
@@ -38,8 +40,9 @@ class QtThreadsSpec extends AnyWordSpec with Matchers with OnQtThread {
         NetworkBackend.http(HttpCall("GET", url, timeout = 1.0)).attempt.sync()   // the client and its pool up
         val already = named()
         val before = already.size
-        (1 to 1000).foreach(_ => NetworkBackend.http(HttpCall("GET", url, timeout = 30.0)).attempt.start())
-        (1 to 1000).foreach(_ => rapid.Task.sleep(scala.concurrent.duration.FiniteDuration(5, "s")).start())
+        val calls = (1 to 1000).map(_ => NetworkBackend.http(HttpCall("GET", url, timeout = 30.0)).attempt.start())
+        val sleeps = (1 to 1000).map(_ => rapid.Task.sleep(scala.concurrent.duration.FiniteDuration(5, "s")).start())
+        started = calls ++ sleeps
         (1 to 1000).foreach(_ => everyui.render.Platform.offThread(() => ()))
         Thread.sleep(2000)
         val during = named()
@@ -51,7 +54,12 @@ class QtThreadsSpec extends AnyWordSpec with Matchers with OnQtThread {
         during should contain("spice-curl")
         during should contain("everyui-work")
         during.exists(_.startsWith("rapid-")) shouldBe true
-      } finally server.close()
+      } finally {
+        server.close()
+        // what it started let finish here (the requests fail once the server is gone, retried as spice retries them), so
+        // none of it runs on into the specs after this one
+        started.foreach(_.sync())
+      }
     }
   }
 }

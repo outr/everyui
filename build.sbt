@@ -769,6 +769,9 @@ lazy val qt = (project in file("qt"))
     Compile / unmanagedSources ++= Seq("TrayDemo.scala", "WindowsDemo.scala")
       .map(n => (file("app") / "desktop" / "src" / "main" / "scala" / "everyui" / "desktop" / n).getAbsoluteFile),
     Compile / mainClass := Some("everyui.qt.QtApp"),
+    // the specs one at a time, as on the JVM (qtJvm): they share the one layer, its window and its loop, and counts of
+    // what it did (QtIdleSpec's wakes, QtActivitySpec's calls) took in another spec's run beside them
+    Test / parallelExecution := false,
     // the specs' setup of their environment, Scala Native's own (qt/src/test/native)
     Test / unmanagedSourceDirectories += baseDirectory.value / "src" / "test" / "native" / "scala",
     // shared specs of plain Scala, run on Scala Native as well, beside the backend's own (QtLayerSpec)
