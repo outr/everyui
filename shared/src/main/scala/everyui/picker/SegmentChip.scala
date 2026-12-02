@@ -48,7 +48,10 @@ class SegmentChip(val segment: Segment, chosen: Var[String]) extends Container {
       children += words
   }
   radius @= chipHeight / 2.0
-  borderWidth := (if (focusShown()) FocusLook.widthOf(1.0) else 1.0)
+  // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
+  private val ringOut: Boolean = FocusLook.offset && FocusLook.ringOutside(this, () => focusShown(),
+    () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(1.0))
+  borderWidth := (if (focusShown() && !ringOut) FocusLook.widthOf(1.0) else 1.0)
   // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
   if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
   borderColor := (if (lit) Theme.accent() else if (focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.border())

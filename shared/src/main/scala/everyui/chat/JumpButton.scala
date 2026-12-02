@@ -55,8 +55,12 @@ class JumpButton(unseen: Val[Int], press: () => Unit) extends Container {
   backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.controlLit())
     else if (event.pointer.over()) Theme.controlLit() else Theme.raised())
   // (its focus is its fill: the look's ring is drawn as well only where the look gives one)
-  borderWidth := (if (focusShown() && Theme.focusLook().ring.nonEmpty) FocusLook.widthOf(1.0) else 1.0)
-  borderColor := (if (focusShown() && Theme.focusLook().ring.nonEmpty) FocusLook.ringOf(Theme.accent())
+  // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
+  private val ringOut: Boolean = FocusLook.offset &&
+    FocusLook.ringOutside(this, () => focusShown() && Theme.focusLook().ring.nonEmpty,
+      () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(1.0))
+  borderWidth := (if (focusShown() && Theme.focusLook().ring.nonEmpty && !ringOut) FocusLook.widthOf(1.0) else 1.0)
+  borderColor := (if (focusShown() && Theme.focusLook().ring.nonEmpty && !ringOut) FocusLook.ringOf(Theme.accent())
     else Theme.border())
   // its own shadow, or the look's glow while ringed where the app's focus look has one (`FocusLook.glow`)
   shadow @= Some(Theme.elevation().of(everyui.Shadow(0.0, 2.0, 8.0, Color.Black.withAlpha(0.3))))

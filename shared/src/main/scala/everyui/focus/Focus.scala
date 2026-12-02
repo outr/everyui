@@ -144,18 +144,26 @@ object Focus {
     glows: Boolean = true, grow: Option[Double] = None, over: Boolean = false): C = {
     c.drawsOwnFocus = true
     val lit = () => everyui.theme.Theme.lighting().litOn(c)
-    val part = if (over) c match {
-      case box: Container => edge(box)
-      case _ => on.getOrElse(c)
-    } else on.getOrElse(c)
-    if (rings) {
+    // what is ringed, and filled: `c` itself ringed over what it holds, or the part asked for
+    val held = if (over) c else on.getOrElse(c)
+    // ringed outside it, where the look sets the ring off (`FocusLook.ringOffset`), else on its edge, or over what it
+    // holds on a layer of its own
+    val outside = rings && everyui.theme.FocusLook.offset && (held match {
+      case box: Container => everyui.theme.FocusLook.ringOutside(box, lit,
+        () => everyui.theme.FocusLook.ringOf(own()), () => everyui.theme.FocusLook.widthOf(2.5))
+      case _ => false
+    })
+    if (rings && !outside) {
+      val part = if (over) c match {
+        case box: Container => edge(box)
+        case _ => c
+      } else held
       part.borderColor := everyui.theme.FocusLook.ringOf(own())
       part.borderWidth := (if (lit()) everyui.theme.FocusLook.widthOf(2.5) else 0.0)
-      if (glows && everyui.theme.FocusLook.glowing) everyui.theme.FocusLook.glow(if (over) c else part, lit)
     }
+    if (rings && glows && everyui.theme.FocusLook.glowing) everyui.theme.FocusLook.glow(held, lit)
     // the fill on what is ringed, or, ringed over what it holds, under it
-    val filled = if (over) c else part
-    filled.backgroundColor := {
+    held.backgroundColor := {
       val look = everyui.theme.Theme.focusLook()
       if (look.fills && look.fill.nonEmpty && lit()) look.fill.get else ground()
     }

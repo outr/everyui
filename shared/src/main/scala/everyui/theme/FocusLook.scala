@@ -1,6 +1,6 @@
 package everyui.theme
 
-import everyui.component.Component
+import everyui.component.{Component, Container}
 import everyui.{Color, Shadow}
 
 /** How the focus is drawn where it is (`Theme.focusLook`): the ring round what has it (its colour, width and how far
@@ -12,8 +12,10 @@ import everyui.{Color, Shadow}
   * The ring is drawn by the kinds that ring their focus (a button, a field's face, a chip, a switch, a wheel, a card's
   * header, an app's own component: `Focus.ring`, `Focus.decorate`), on their edge; a row, a cell, a tab and a menu's
   * entry fill only, so `fill` is theirs and `fills` false leaves them filled (they would show no focus otherwise). A
-  * menu's current choice is half lit in the fill. `ringOffset` is how far outside its box the ring round an app's own
-  * component sits, where the platform draws one there (a browser, Qt); EveryUI's own kinds ring their edge.
+  * menu's current choice is half lit in the fill. `ringOffset` is how far outside its box the ring sits: the ring the
+  * platform draws round an app's own component (a browser, Qt), and, read as they are made, the ring of every kind
+  * that rings its focus, a table's cell ring and what `Focus.decorate` rings, each then a ring of its own outside the
+  * part (which lets what it holds hang out of it); None rings each kind's edge, as today.
   *
   * `glow` is a light about what is ringed while its ring shows (a shadow its own shape: the kinds that ring their
   * focus, and an app's component `Focus.decorate`s); `grow` how much an app's component `Focus.decorate`s is drawn
@@ -55,4 +57,33 @@ object FocusLook {
     * the look's glow is taken away. Asked by a kind that rings its focus as it is made, where the look is `glowing`. */
   def glow(part: Component, lit: () => Boolean, own: Option[Shadow] = None): Unit =
     part.shadow := (if (lit()) Theme.focusLook().glow.orElse(own) else own)
+
+  /** Whether the look sets the ring off from what it rings (`ringOffset`), as a kind that rings its focus is made: only
+    * then does it ring itself outside (`ringOutside`). */
+  def offset: Boolean = Theme.focusLook().ringOffset.nonEmpty
+
+  /** `part`'s ring drawn outside it, as far out as the look's `ringOffset` (a ring of its own, `width` wide in `colour`
+    * while `lit`, its corner the part's grown with it, the pointer going through it), rather than on its edge: true
+    * where it is, and the part then keeps its edge at rest; false where the part cannot hold it, which lays out what
+    * it holds or cuts it to its box by asking (`clipsToBox`), and rings its edge as before. What it holds may then
+    * hang out of it (`clipsToBox` Some(false)), as the ring does. Asked by a kind that rings its focus as it is made,
+    * where the look sets an `offset`. */
+  def ringOutside(part: Container, lit: () => Boolean, colour: () => Color, width: () => Double): Boolean =
+    if (part.layout().nonEmpty || part.clipsToBox().contains(true)) false
+    else {
+      part.clipsToBox @= Some(false)
+      val ring = new Container
+      // from the part's edge out to the ring's far side: the offset, then the ring, drawn inside its own box
+      val reach = () => Theme.focusLook().ringOffset.getOrElse(0.0) + width()
+      ring.position.left := -reach()
+      ring.position.top := -reach()
+      ring.size.width := part.size.width() + reach() * 2.0
+      ring.size.height := part.size.height() + reach() * 2.0
+      ring.radius := (if (part.radius() > 0.0) part.radius() + reach() else 0.0)
+      ring.borderColor := colour()
+      ring.borderWidth := (if (lit()) width() else 0.0)
+      everyui.render.Gestures.passThrough(ring.node)
+      part.children += ring
+      true
+    }
 }

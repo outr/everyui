@@ -195,6 +195,16 @@ object SeamDemo {
       save.shadow().isEmpty)
     Theme.focusLook.reset()
     Theme.lighting.reset()
+    // a ring set off from what it rings, on EveryUI's own kinds: outside the button, its edge at rest
+    Theme.focusLook @= everyui.theme.FocusLook(ringWidth = Some(3.0), ringOffset = Some(2.0))
+    Theme.lighting @= Lighting.focus
+    val ok = new everyui.component.Button("OK")
+    owner.children += ok
+    ok.focus()
+    val outer = ok.children().collect { case r: Container if r.position.left() == -5.0 => r }
+    check("focus look ring offset", outer.size == 1 && outer.head.borderWidth() == 3.0 && ok.borderWidth() == 0.0)
+    Theme.focusLook.reset()
+    Theme.lighting.reset()
     val menuFirst = everyui.menu.Menu.defaults.firstArrow()
     everyui.picker.FilterPicker.defaults.firstArrow @= everyui.focus.FirstArrow.Lights
     val pickerFirst = everyui.picker.FilterPicker.defaults.firstArrow()

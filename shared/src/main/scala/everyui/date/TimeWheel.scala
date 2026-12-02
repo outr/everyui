@@ -41,10 +41,13 @@ class TimeWheel(label: String, count: Int, show: Int => String, val at: Var[Int]
   // its focus lit as the app's lighting says (`Theme.lighting`), in its focus look (`Theme.focusLook`)
   backgroundColor := (if (Theme.lighting().litOn(this)) FocusLook.groundOf(Theme.controlLit(), Theme.raised())
     else Theme.raised())
-  borderWidth := (if (Theme.lighting().litOn(this)) FocusLook.widthOf(2.5) else 0.0)
+  // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
+  private val ringOut: Boolean = FocusLook.offset && FocusLook.ringOutside(this, () => Theme.lighting().litOn(this),
+    () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.5))
+  borderWidth := (if (Theme.lighting().litOn(this) && !ringOut) FocusLook.widthOf(2.5) else 0.0)
   // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
   if (FocusLook.glowing) FocusLook.glow(this, () => Theme.lighting().litOn(this))
-  borderColor := (if (Theme.lighting().litOn(this)) FocusLook.ringOf(Theme.accent()) else Color.Clear)
+  borderColor := (if (Theme.lighting().litOn(this) && !ringOut) FocusLook.ringOf(Theme.accent()) else Color.Clear)
   List((before, 0), (now, 1), (after, 2)).foreach { case (t, i) =>
     t.position.left := (size.width() - t.size.width()) / 2.0
     t.position.top := row * i + (row - t.size.height()) / 2.0

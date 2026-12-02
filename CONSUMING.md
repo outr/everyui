@@ -1134,8 +1134,9 @@ kind that value. The kinds that ring their focus (buttons, fields' faces, chips,
 take `ring` and `ringWidth`, and `fill` under the ring (`fills = false` keeps their own ground, the ring alone);
 rows, cells, tabs and a menu's entries fill only, in `fill`; a menu's current choice is half lit in it. The ring the
 platform draws round an app's own component (`Focus.ring`: a browser, Qt, the desktop, Android) takes the colour, the
-width and `ringOffset`. An app's component that would draw its focus by hand asks for the look instead, on every
-platform, a television's too:
+width and `ringOffset`; so do EveryUI's own kinds and what `Focus.decorate` rings, which draw the ring that far outside
+the part, a ring of their own (set it as the app starts: a kind reads it as it is made). An app's component that would
+draw its focus by hand asks for the look instead, on every platform, a television's too:
 
 ```scala
 // NaboTV's look, every button, row, menu and tile at once

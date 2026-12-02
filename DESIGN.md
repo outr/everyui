@@ -3302,6 +3302,15 @@ spec and nothing allocated while unset (`LookCostSpec`):
   `grow` (else the look's) the scale under the focus, never on a Roku, which resamples what it drew. Glow and grow add
   to what a part draws, so they are read as it is made (`FocusLook.glowing`), and a kind made while the look has none
   binds nothing for them. `TileReplaySpec` is NaboTV's Tile through the look.
+- **The ring set off** (`FocusLook.ringOffset`). It reached only the platform's ring round an app's component (a
+  browser's outline, Qt's ring its parent draws); EveryUI's kinds ring their own edge, a border drawn inside the box, which
+  no offset can move out. Where the look sets one, every kind that rings its focus, a table's cell ring and what
+  `Focus.decorate` rings draw it as a ring of their own outside the part instead (`FocusLook.ringOutside`: a container
+  `offset + width` out on every side, its corner the part's grown with it, the pointer going through it), the part's
+  edge left at rest. A part's own clip would cut it, so the part lets what it holds hang out of it (`clipsToBox`
+  Some(false)); one that lays out what it holds or clips by asking keeps the ring on its edge. Read as the kind is
+  made, so nothing is made or bound without it. `RingOffsetSpec`: a button, a switch, a select and a decorated card
+  ringed 2 px out.
 
 ### For every future request
 

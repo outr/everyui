@@ -19,7 +19,8 @@ class LookCostSpec extends FxSpec {
       var sum = 0.0
       val asks: List[(String, () => Unit)] = List(
         "whether the focus look glows" -> (() => if (!FocusLook.glowing) sum += 1.0),
-        "whether a card grows" -> (() => if (Theme.focusLook().grow.isEmpty) sum += 1.0))
+        "whether a card grows" -> (() => if (Theme.focusLook().grow.isEmpty) sum += 1.0),
+        "whether the ring is set off" -> (() => if (!FocusLook.offset) sum += 1.0))
       asks.foreach { case (name, ask) =>
         def asked(): Unit = {
           var i = 0

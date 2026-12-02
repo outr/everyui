@@ -40,7 +40,10 @@ class ColorArea(hsv: Var[Hsv], width: Double, height: Double) extends Container 
   }
   white.gradient @= Some(Gradient(90.0, Color.White, Color.White.withAlpha(0.0)))
   black.gradient @= Some(Gradient(0.0, Color.Black, Color.Black.withAlpha(0.0)))
-  borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) + (if (adjusting()) 1.0 else 0.0) else 0.0)
+  // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
+  private val ringOut: Boolean = FocusLook.offset && FocusLook.ringOutside(this, () => focusShown(),
+    () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.0))
+  borderWidth := (if (focusShown() && !ringOut) FocusLook.widthOf(2.0) + (if (adjusting()) 1.0 else 0.0) else 0.0)
   // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
   if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
   borderColor := FocusLook.ringOf(Theme.accent())

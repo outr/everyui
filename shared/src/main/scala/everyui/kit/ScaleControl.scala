@@ -50,10 +50,13 @@ class ScaleControl(label: String = "") extends Container {
   radius @= Theme.shape().corner(Theme.shape().button, 8.0)
   size.width @= Theme.density().of(ScaleControl.width)
   size.height @= tall
-  borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 1.0)
+  // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
+  private val ringOut: Boolean = FocusLook.offset && FocusLook.ringOutside(this, () => focusShown(),
+    () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.0))
+  borderWidth := (if (focusShown() && !ringOut) FocusLook.widthOf(2.0) else 1.0)
   // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
   if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
-  borderColor := (if (focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.edge())
+  borderColor := (if (focusShown() && !ringOut) FocusLook.ringOf(Theme.accent()) else Theme.edge())
   backgroundColor := (if (focusShown()) FocusLook.groundOf(Theme.controlLit(), Theme.raised()) else Theme.raised())
   semantics := Semantics.slider(label, SemanticRange(UiScale.chosen(), UiScale.steps().min, UiScale.steps().max,
     UiScale.percent(UiScale.chosen())))

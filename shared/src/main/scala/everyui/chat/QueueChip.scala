@@ -71,10 +71,13 @@ class QueueChip(val draft: Draft, keys: KeyEvent => Unit, drag: Double => Unit, 
   backgroundColor := (if (focusShown())
     FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Theme.surface())
     else if (event.pointer.over()) Theme.controlLit() else Theme.surface())
-  borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 1.0)
+  // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
+  private val ringOut: Boolean = FocusLook.offset && FocusLook.ringOutside(this, () => focusShown(),
+    () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.0))
+  borderWidth := (if (focusShown() && !ringOut) FocusLook.widthOf(2.0) else 1.0)
   // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
   if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
-  borderColor := (if (focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.border())
+  borderColor := (if (focusShown() && !ringOut) FocusLook.ringOf(Theme.accent()) else Theme.border())
   semantics := Semantics.button(ChatWords.queuedItem(index() + 1, count(), QueueChip.said(draft)) + ". " +
     ChatWords.queuedHelp)
 
@@ -251,7 +254,10 @@ object QueueChip {
     icon.color := (if ((stopOf.nonEmpty && b.focusShown()) || b.event.pointer.over()) Theme.text() else Theme.muted())
     stopOf.foreach { chip =>
       b.focusable @= true
-      b.borderWidth := (if (b.focusShown()) FocusLook.widthOf(2.0) else 0.0)
+      // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
+      val bRingOut: Boolean = FocusLook.offset && FocusLook.ringOutside(b, () => b.focusShown(),
+        () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.0))
+      b.borderWidth := (if (b.focusShown() && !bRingOut) FocusLook.widthOf(2.0) else 0.0)
       // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
       if (FocusLook.glowing) FocusLook.glow(b, () => b.focusShown())
       b.borderColor := FocusLook.ringOf(Theme.accent())

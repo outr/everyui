@@ -363,6 +363,10 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     radius @= 2.0
     Gestures.passThrough(node)
   }
+  // how far the ring reaches out of the cell: its offset and its width where the app's focus look sets it off
+  // (`FocusLook.ringOffset`), else nothing, the ring on the cell's edge; read as it is made
+  private val ringReach: Double =
+    if (FocusLook.offset) Theme.focusLook().ringOffset.get + FocusLook.widthOf(2.0) else 0.0
 
   // the columns' widths found again once the measuring cells' sizes are read: once a batch, however many were measured
   twins.layout @= Some(new Layout {
@@ -394,15 +398,16 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
   children ++= List(twins, scroll, leftShade, rightShade)
 
   ring.visible := lighting().lit(grid.focused(), ringShown())
-  ring.position.left := columnLeft(cursor()._2)
-  ring.size.width := columnWidth(cursor()._2)
+  ring.position.left := columnLeft(cursor()._2) - ringReach
+  ring.size.width := columnWidth(cursor()._2) + ringReach * 2.0
   ring.position.top := {
     val (row, _) = cursor()
-    if (row < 0) 0.0 else rowOf(row).map(r => headHeight() + r.position.top() - rows.offset()).getOrElse(0.0)
+    (if (row < 0) 0.0 else rowOf(row).map(r => headHeight() + r.position.top() - rows.offset()).getOrElse(0.0)) -
+      ringReach
   }
   ring.size.height := {
     val (row, _) = cursor()
-    if (row < 0) headHeight() else rowOf(row).map(_.size.height()).getOrElse(0.0)
+    (if (row < 0) headHeight() else rowOf(row).map(_.size.height()).getOrElse(0.0)) + ringReach * 2.0
   }
 
   drawHead()

@@ -139,7 +139,11 @@ class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) 
       else if (toggles() && Theme.lighting().hover && toggle.event.pointer.hover())
         Theme.control().withAlpha(if (sub) 1.0 else 0.6)
       else Color.Clear)
-    borderWidth := (if (toggles() && Theme.lighting().litOn(toggle)) FocusLook.widthOf(2.0) else 0.0)
+    // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
+    val ringOut: Boolean = FocusLook.offset &&
+      FocusLook.ringOutside(this, () => toggles() && Theme.lighting().litOn(toggle),
+        () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.0))
+    borderWidth := (if (toggles() && Theme.lighting().litOn(toggle) && !ringOut) FocusLook.widthOf(2.0) else 0.0)
     // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
     if (FocusLook.glowing) FocusLook.glow(this, () => toggles() && Theme.lighting().litOn(toggle))
     borderColor := FocusLook.ringOf(Theme.accent())

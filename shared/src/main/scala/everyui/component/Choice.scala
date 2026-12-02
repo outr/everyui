@@ -32,7 +32,12 @@ class Choice(label: String, chosen: => Boolean, choose: () => Unit) extends Cont
     else Theme.control()
   }
   // (chosen, its focus is its fill: the look's ring is drawn round it as well only where the look gives one)
-  borderWidth := (if (focusShown() && (!chosen || Theme.focusLook().ring.nonEmpty)) FocusLook.widthOf(2.5) else 0.0)
+  // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
+  private val ringOut: Boolean = FocusLook.offset &&
+    FocusLook.ringOutside(this, () => focusShown() && (!chosen || Theme.focusLook().ring.nonEmpty),
+      () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.5))
+  borderWidth :=
+    (if (!ringOut && focusShown() && (!chosen || Theme.focusLook().ring.nonEmpty)) FocusLook.widthOf(2.5) else 0.0)
   // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
   if (FocusLook.glowing) FocusLook.glow(this, () => focusShown() && (!chosen || Theme.focusLook().ring.nonEmpty))
   borderColor := FocusLook.ringOf(Theme.accent())
