@@ -52,7 +52,7 @@ class ComposerDemo {
   composer.suggestion @= Some("Hello! What can you help me with today?")
   if (Platform.launchArg("disabled") == "1") composer.enabled @= false
   if (Platform.launchArg("files") == "1" || Platform.launchArg("preview") == "1") {
-    composer.attach(Attachment("poster.jpg", 48213L, "image/jpeg", Task.pure(Array.emptyByteArray),
+    composer.attach(Attachment("poster.jpg", 48213L, "image/jpeg", Task.pure(new Array[Byte](0)),
       Some("images/poster.jpg")))
     composer.attach(Attachment.pasted("Build notes for the release\nEverything passed."))
   }

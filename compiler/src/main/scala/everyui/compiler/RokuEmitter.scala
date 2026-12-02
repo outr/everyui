@@ -95,8 +95,10 @@ class RokuEmitter(
       // a Long a LongInteger (`&`) whatever its size: a small one written as an Integer was multiplied in 32 bits
       // (`days.toLong * 86400000L` overflowed), and one past an Int's ends BrightScript would read as a Double
       case LongConstant(l)    => if (l == Long.MinValue) "(-9223372036854775807& - 1&)" else s"$l&"
-      case DoubleConstant(d)  => d.toString
-      case FloatConstant(f)   => f.toString
+      // an infinity is the largest number BrightScript holds, with its sign (it cannot write one down; `_div` makes the
+      // same divergence for a fraction over zero)
+      case DoubleConstant(d)  => if (d.isPosInfinity) "RtDoubleMax()" else if (d.isNegInfinity) "RtDoubleMin()" else d.toString
+      case FloatConstant(f)   => if (f.isInfinite) emitConst(DoubleConstant(f.toDouble)) else f.toString
       case StringConstant(s)  => brStr(s)
       case BooleanConstant(b) => b.toString
       case CharConstant(ch)   => brStr(ch.toString)
@@ -1850,7 +1852,16 @@ class RokuEmitter(
       * is found by the build. */
     def isLibraryGap(recv: Term, sym: Symbol): Boolean =
       sym.exists && sym.isDefDef && isBuiltin(sym.owner) && !isFacade(sym) &&
-        (isCollType(recv) || isStringLike(recv.tpe) || isOptionType(recv) || isLibraryValue(recv)) || isEnumGap(sym)
+        (isCollType(recv) || isStringLike(recv.tpe) || isOptionType(recv) || isLibraryValue(recv)) || isEnumGap(sym) ||
+        isLibraryModuleVal(recv, sym)
+    /** A val of a library module that nothing above translated (`Double.NaN`): emitted as it is, `Double_.NaN` is a
+      * member of nothing, `invalid` on a Roku, and the first `.` on it stops the channel. A module that is a package
+      * object (`scala.package`'s `Nil`, `Seq`) is not one. */
+    def isLibraryModuleVal(recv: Term, sym: Symbol): Boolean = {
+      val m = recv.symbol
+      sym.exists && sym.isValDef && !sym.flags.is(Flags.Module) && isBuiltin(sym.owner) && !isFacade(sym) &&
+        m.exists && m.flags.is(Flags.Module) && !m.isPackageDef && !m.name.endsWith("package") && !hasNative(m)
+    }
     /** A member of one of the program's own enums or of its companion other than its ordinal and what is lowered (its
       * cases, `values`, `valueOf`, `fromOrdinal`) where the enum has no members of its own to carry: its case is then the
       * runtime's `RtEnum`, a name and an ordinal, and nothing else of it is emitted. An enum with members is of the object
@@ -2929,6 +2940,11 @@ class RokuEmitter(
         case id @ Ident(n) => emitRef(id.symbol, n)
         case Select(q, "toString")             => s"_str(${emitTerm(q)})"
         case Apply(Select(q, "toString"), Nil) => s"_str(${emitTerm(q)})"
+        // `Double.PositiveInfinity` and its kin, a library module's vals, read as the constants they are (each a
+        // `Double_.PositiveInfinity` otherwise, a member of nothing on a Roku)
+        case sel @ Select(_, n @ ("PositiveInfinity" | "NegativeInfinity"))
+            if Set("scala.Double", "scala.Float").contains(ownerFqn(sel.symbol)) =>
+          emitConst(DoubleConstant(if (n == "PositiveInfinity") Double.PositiveInfinity else Double.NegativeInfinity))
         // `Duration.Zero`: the runtime's FiniteDuration of no milliseconds (the module is nothing a Roku has)
         case z @ Select(_, "Zero") if ownerFqn(z.symbol) == "scala.concurrent.duration.Duration" =>
           s"RtDuration(${emitConst(IntConstant(0))})"
