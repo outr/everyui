@@ -1967,6 +1967,9 @@ object Platform {
   /** Whether a component's size is read in a batch before the frame is drawn (`MeasuredFeature`) rather than at once:
     * here it is read at once. */
   def measuresInBatches: Boolean = false
+  /** Whether a line of words held to a limit is cut there with an ellipsis, and wrapping words wrapped there, by the
+    * platform itself, with nothing measured (`TextView`): not here, where the words are measured and cut. */
+  def cutsAtLimit: Boolean = false
   def beforePaint(f: () => Unit): Unit = f()
   /** `f` once the page has been painted at least once: here, at once, there being no page painted before the app. */
   def afterFirstPaint(f: () => Unit): Unit = f()

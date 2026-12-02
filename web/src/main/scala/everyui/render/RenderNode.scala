@@ -50,18 +50,42 @@ class RenderNode(val el: html.Element) {
     book(property) = value
   }
 
-  def getX(): Double = px(el.style.left)
+  def getX(): Double = px(styleOf("left"))
   def setX(x: Double): Unit = {
     counted("left", x.toString)
-    el.style.left = x.toString + "px"
-    WebHover.changed()
+    styled("left", x.toString + "px")
+    WebHover.changed(el)
   }
 
-  def getY(): Double = px(el.style.top)
+  def getY(): Double = px(styleOf("top"))
   def setY(y: Double): Unit = {
     counted("top", y.toString)
-    el.style.top = y.toString + "px"
-    WebHover.changed()
+    styled("top", y.toString + "px")
+    WebHover.changed(el)
+  }
+
+  // What changes nothing of its size (its place, its colours, how opaque, its corners), written to a node hidden
+  // (`setVisible`; not one laid out to be measured, `setLaidOutHidden`), is kept and written once as it shows: the
+  // browser has no box for it, and a row's hidden badge, time and buttons took hundreds of such writes in a workspace
+  // switch. What decides its size (its words, its face, its width) is written at once, so it measures as it is.
+  private var held: js.Dictionary[String] = null
+  private def styled(property: String, value: String): Unit =
+    if (hiddenNow && !laidOut) {
+      if (held == null) held = js.Dictionary[String]()
+      held(property) = value
+    }
+    else {
+      if (held != null) held -= property
+      el.style.setProperty(property, value)
+    }
+  // a property as it is, or as it will be once shown
+  private def styleOf(property: String): String =
+    if (held != null && held.contains(property)) held(property) else el.style.getPropertyValue(property)
+  // what was kept while it was hidden, written as it shows
+  private def unheld(): Unit = if (held != null) {
+    val kept = held
+    held = null
+    kept.foreach { case (p, v) => el.style.setProperty(p, v) }
   }
 
   /** Radians, clockwise, about the node's own centre — the DOM's `rotate()`
@@ -130,7 +154,7 @@ class RenderNode(val el: html.Element) {
     // (the app's root keeps the size it is drawn at first, where that is a transform: `Platform.setUiScale`)
     val drawn = if (el.id == "app") RenderNode.rootScale else ""
     el.style.transform = drawn + "rotate(" + rotation.toString + "rad) scale(" + scaled.toString + ")"
-    WebHover.changed()
+    WebHover.changed(el)
   }
 
   def setFontSize(size: Double): Unit = {
@@ -142,7 +166,7 @@ class RenderNode(val el: html.Element) {
   def setColor(hex: String): Unit = {
     counted("color", hex)
     textColor = WebFeatures.colour(hex)
-    if (!textFilled) el.style.color = textColor
+    if (!textFilled) styled("color", textColor)
     // a field keeps its colour through the browser's autofill look, which would paint its words in its own
     if (el.isInstanceOf[html.Input] || el.isInstanceOf[html.TextArea]) el.style.setProperty("--everyui-fill", textColor)
   }
@@ -274,13 +298,13 @@ class RenderNode(val el: html.Element) {
     if (!moved) el.insertBefore(child, before)
     // a video moved with its source, itself or in a box moved, looked at where an engine lets the source go (MoveReset)
     WebMedia.placed(child)
-    WebHover.changed()
+    WebHover.changed(child)
   }
 
   /** Detach from the parent, if attached. */
   def remove(): Unit = if (el.parentNode != null) {
     el.parentNode.removeChild(el)
-    WebHover.changed()
+    WebHover.changed(el)
   }
 
   /** Done with for good (`Component.dispose`): nothing to let go here, an element no longer held being the collector's. */
@@ -293,24 +317,24 @@ class RenderNode(val el: html.Element) {
     el.style.width = width.toString + "px"
     // a picture's size stated on the `img` too, as the browser's lazy loading and its layout like it before it comes
     if (isImage) el.setAttribute("width", math.round(width).toString)
-    WebHover.changed()
+    WebHover.changed(el)
   }
   def setHeight(height: Double): Unit = {
     counted("height", height.toString)
     el.style.height = height.toString + "px"
     if (isImage) el.setAttribute("height", math.round(height).toString)
-    WebHover.changed()
+    WebHover.changed(el)
   }
 
   /** `"#rrggbb"`, or `""` for transparent. */
   def setBackgroundColor(hex: String): Unit = {
     counted("background", hex)
-    el.style.backgroundColor = if (hex.isEmpty) "transparent" else WebFeatures.colour(hex)
+    styled("background-color", if (hex.isEmpty) "transparent" else WebFeatures.colour(hex))
   }
 
   def setRadius(radius: Double): Unit = {
     counted("radius", radius.toString)
-    el.style.borderRadius = radius.toString + "px"
+    styled("border-radius", radius.toString + "px")
   }
 
   /** An edge `width` pixels wide, inside the box (an inset shadow follows the corners and changes no size). */
@@ -360,7 +384,7 @@ class RenderNode(val el: html.Element) {
     el.style.backgroundImage = if (textFilled) RenderNode.linearGradient(angle, stops) else "none"
     el.style.setProperty("-webkit-background-clip", if (textFilled) "text" else "border-box")
     el.style.setProperty("background-clip", if (textFilled) "text" else "border-box")
-    el.style.color = if (textFilled) "transparent" else textColor
+    styled("color", if (textFilled) "transparent" else textColor)
   }
 
   /** A layer of its own for the compositor, where the engine draws what is over one rightly (WebFeatures.ownLayers). */
@@ -815,9 +839,10 @@ class RenderNode(val el: html.Element) {
   def setVisible(visible: Boolean): Unit = {
     counted("display", visible.toString)
     hiddenNow = !visible
+    if (visible) unheld()
     if (laidOut) undrawn(!visible) else el.style.display = if (visible) "" else "none"
     pace()
-    WebHover.changed()
+    WebHover.changed(el)
     // no longer laid out only to be measured (RenderNode.reveal)
     if (!laidOut && el.style.visibility.nonEmpty) el.style.visibility = ""
   }
@@ -830,6 +855,7 @@ class RenderNode(val el: html.Element) {
     * reader passes over what is not visible either way. */
   def setLaidOutHidden(on: Boolean): Unit = if (on != laidOut) {
     laidOut = on
+    if (on) unheld()
     if (hiddenNow) {
       if (on) el.style.display = ""
       undrawn(on)
@@ -871,12 +897,12 @@ class RenderNode(val el: html.Element) {
       finding.foreach(f => el.removeEventListener("beforematch", f))
       finding = None
     }
-    WebHover.changed()
+    WebHover.changed(el)
   }
   private var finding: Option[js.Function1[dom.Event, Unit]] = None
   def setOpacity(opacity: Double): Unit = {
     counted("opacity", opacity.toString)
-    el.style.opacity = opacity.toString
+    styled("opacity", opacity.toString)
   }
 
   /** Clipping is the browser's overflow; a scrollable node already clips. */
@@ -1202,7 +1228,7 @@ class RenderNode(val el: html.Element) {
   private def masked(): Unit = {
     val source = Option(el.getAttribute("src")).getOrElse("")
     val tinted = tint.nonEmpty
-    el.style.backgroundColor = if (tinted && source.nonEmpty) tint else "transparent"
+    styled("background-color", if (tinted && source.nonEmpty) tint else "transparent")
     el.style.setProperty("object-position", if (tinted) "-100000px 0" else "")
     List("mask", "-webkit-mask").foreach { p =>
       el.style.setProperty(p + "-image", if (tinted && source.nonEmpty) "url(\"" + source + "\")" else "none")
@@ -1374,7 +1400,15 @@ class RenderNode(val el: html.Element) {
     * (TextFit). */
   /** Whether words held to a limit (`setTextLimit`) wrap at it here: they do. */
   def wrapsToLimit(): Boolean = true
-  def setTextLimit(width: Double, lines: Int): Unit = TextFit.limit(el, width, lines)
+  def setTextLimit(width: Double, lines: Int): Unit = if (lines > 0 || width != limitWidth || lines != limitLines) {
+    limitWidth = width
+    limitLines = lines
+    TextFit.limit(el, width, lines)
+  }
+  // the limit last set (none at first), so the same set again writes nothing (a limit of lines is written each time: its
+  // height follows the line height)
+  private var limitWidth = 0.0
+  private var limitLines = 0
   /** Words that wrap measured whole on one line, and wrapped only at the limit they are held to (`setTextLimit`), not at
     * the width of what holds them: a label in a box sized to it would otherwise be squeezed with it word by word. */
   def setTextWhole(on: Boolean): Unit =
@@ -2875,6 +2909,10 @@ object Platform {
     * together at the end of its turn, before the browser draws, so the page is laid out once for all of them rather than
     * once for each read that follows a change. Nothing is drawn in between, so nothing shows the difference. */
   def measuresInBatches: Boolean = true
+  /** A line of words held to a limit is cut there with an ellipsis by the page (`text-overflow`), and wrapping words are
+    * wrapped there by it (`max-width`), with nothing measured (`TextView`): measuring them, just after they were written,
+    * made the browser lay the page out for each. */
+  def cutsAtLimit: Boolean = true
   /** `f` once the page has been painted at least once: after the next frame the browser draws. What the server wrote
     * into the page (its content, as plain HTML) is then on the screen before the app starts building over it, and a
     * page's first and largest paints are that content's, not the app's; an app with nothing written in waits one frame.

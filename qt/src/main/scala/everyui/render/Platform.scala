@@ -93,6 +93,9 @@ object Platform {
   def setSEO(meta: everyui.seo.SEO): Unit = setTitle(meta.title)
   def drawn(): Unit = ()
   def measuresInBatches: Boolean = false
+  /** Whether a line of words held to a limit is cut there with an ellipsis, and wrapping words wrapped there, by the
+    * platform itself, with nothing measured (`TextView`): not here, where the words are measured and cut. */
+  def cutsAtLimit: Boolean = false
   def beforePaint(f: () => Unit): Unit = f()
   def afterFirstPaint(f: () => Unit): Unit = f()
 

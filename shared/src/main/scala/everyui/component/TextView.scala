@@ -356,7 +356,36 @@ class TextView(node: RenderNode = Nodes.text()) extends Component(node) {
     written = words
   }
 
-  private def drawCut(wanted: String, limit: Double, lines: Int, boxRoom: Double, own: Double, before: Double): Unit = {
+  private def drawCut(wanted: String, limit: Double, lines: Int, boxRoom: Double, own: Double, before: Double): Unit =
+    if (!(Platform.cutsAtLimit && limit > 0.0 && lines == 0 && boxRoom <= 0.0 && own <= 0.0 && !boxed &&
+      (wraps || whiteSpaceNow != WhiteSpace.NoWrap || elideSide == Elide.End) && cutByPlatform(wanted, limit)))
+      measureCut(wanted, limit, lines, boxRoom, own, before)
+
+  /** The words held to `limit` by the platform itself (`Platform.cutsAtLimit`, the web): a line cut there with an
+    * ellipsis, wrapping words wrapped there, and nothing measured, where measuring the words just after writing them
+    * made the browser lay the page out for each (a list's rows handed their items: hundreds in a workspace switch).
+    * Whether a line is cut (`elided`) is the platform's guess at its width; where it can make none, the words are
+    * measured and cut as on every other platform (`measureCut`). */
+  private def cutByPlatform(wanted: String, limit: Double): Boolean = {
+    write(wanted)
+    val line = !wraps && whiteSpaceNow == WhiteSpace.NoWrap
+    val guess = if (line) node.textWidthGuess() else 0.0
+    guess >= 0.0 && {
+      if (wraps) wrapToFit() else if (wrappedToFit) unwrap()
+      // (in a face still loading, its guess is fitted again once it has: `refit`)
+      unfit = line && !node.textMeasurable(refit)
+      toBox = false
+      held = true
+      node.setTextLimit(limit, 0)
+      boxWhole = 0.0
+      val short = line && guess > limit + 0.5
+      if (short || elidedMade) elided @= short
+      if (cutShort || described.nonEmpty) describe(wanted)
+      true
+    }
+  }
+
+  private def measureCut(wanted: String, limit: Double, lines: Int, boxRoom: Double, own: Double, before: Double): Unit = {
     // words wrapped to fit their room before are put back as they were, to be measured whole again
     if (wrappedToFit) unwrap()
     write(wanted)
