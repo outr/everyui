@@ -3413,3 +3413,30 @@ sub uiOnCollect()
     freed = RunGarbageCollector()
     if freed <> invalid and freed.ORPHANED <> invalid then print "[gc] freed "; freed.ORPHANED; " of "; freed.COUNT; " in "; Int(uiTicks() - at); " ms"
 end sub
+
+' Whether a screen reader is on: Roku's Audio Guide (roDeviceInfo.IsAudioGuideEnabled), or what it is told is heard on
+' the console (the launch's `speech=heard`, as a demo's check runs it). What it is told is worked out only then.
+function uiAudioGuideOn() as boolean
+    if uiSpeechHeard() then return true
+    info = CreateObject("roDeviceInfo")
+    if FindMemberFunction(info, "IsAudioGuideEnabled") = invalid then return false
+    enabled = info.IsAudioGuideEnabled()
+    if type(enabled) <> "roBoolean" and type(enabled) <> "Boolean" then return false
+    return enabled
+end function
+
+' Words said by the Audio Guide (roAudioGuide.Say), at once over what it was saying (`flush`: the focus moved) or after
+' it (an announcement); and on the console as "[audio guide] <words>" where the launch said `speech=heard`. Nothing
+' where the box has no roAudioGuide (firmware before 7.5) or the guide is off (Say does nothing then).
+sub uiSay(words as string, flush as boolean)
+    ga = GetGlobalAA()
+    if uiSpeechHeard() then print "[audio guide] "; words
+    if ga.uiAudioGuide = invalid then ga.uiAudioGuide = CreateObject("roAudioGuide")
+    if ga.uiAudioGuide <> invalid then ga.uiAudioGuide.Say(words, flush, false)
+end sub
+
+' Whether what the Audio Guide is told is said on the console too: the launch's `speech=heard` (roku/demoCheck's
+' speech demo reads it there).
+function uiSpeechHeard() as boolean
+    return uiLaunchArg("speech") = "heard"
+end function

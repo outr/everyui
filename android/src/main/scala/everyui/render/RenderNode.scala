@@ -1589,6 +1589,9 @@ class RenderNode(val view: View) {
   def holdFocusOnPress(): Unit = ()
   def setAlt(text: String): Unit = if (Hop.needed(this)) Hop(() => setAlt(text)) else view.setContentDescription(if (text.isEmpty) null else text)
 
+  /** What a reader that reads no tree of its own is told as the focus lands here (`everyui.access.Spoken`): nothing
+    * here, where the reader reads the platform's own tree (`accessibleFocus`). */
+  def readerFocus(describer: () => String, spoken: () => String): Unit = ()
   /** The focus landed here (the app's own focus, which Android's does not follow). With a screen reader on, this is
     * where TalkBack's focus goes: read out by its label, or else by the words inside it, as a button that its double
     * tap (or OK) presses. Without one, nothing is done: the checks and the delegate cost nothing on an ordinary run. */

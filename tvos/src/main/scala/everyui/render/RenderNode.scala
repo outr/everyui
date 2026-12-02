@@ -373,11 +373,18 @@ class RenderNode(val sg: SGNode) {
   }
   /** No pointer to rest. */
   def setTooltip(text: String): Unit = ()
-  /** No reader of descriptions reaches this platform's nodes. */
   /** No guess at the words' width here: they are measured. */
   def textWidthGuess(): Double = -1.0
-  def setDescription(text: String): Unit = ()
-  def setInvalid(on: Boolean): Unit = ()
+  /** What VoiceOver hears of it after its name and value: its view's hint. */
+  def setDescription(text: String): Unit = {
+    reading().description = text
+    sayToReader()
+  }
+  /** Wrong: VoiceOver hears so in its value ("invalid entry"); why is in its description. */
+  def setInvalid(on: Boolean): Unit = {
+    reading().invalid = on
+    sayToReader()
+  }
   def setUpdating(on: Boolean): Unit = ()
 
   def setPositionType(name: String): Unit = ()
@@ -497,15 +504,57 @@ class RenderNode(val sg: SGNode) {
   def setTextShadow(x: Double, y: Double, blur: Double, hex: String): Unit = uiSetTextShadow(sg, x, y, blur, hex)
   /** An edge round the letters, `width` each side, or none for "" (the runtime's OutlinedLabel). */
   def setTextOutline(width: Double, hex: String): Unit = uiSetTextOutline(sg, width, hex)
-  // no reader of roles or descriptions reaches this platform's nodes
-  def setSemantics(role: String, level: Int, label: String): Unit = ()
+  // what VoiceOver reads of it (`ReaderState`), made once something of it is said
+  private var reader: ReaderState = null
+  private def reading(): ReaderState = {
+    if (reader == null) reader = new ReaderState()
+    reader
+  }
+  // its view told what VoiceOver reads of it: a text's words are its own label's, read as they are
+  private def sayToReader(): Unit = {
+    val r = reader
+    uiAccess(sg, text || r.element(), r.label, r.traits(), r.value(), r.description)
+  }
+  /** What it is to VoiceOver: its role as UIKit's traits (a button, a link, a header, a picture, a slider), its name as
+    * its view's label, a heading's level in its value (UIKit has no level of its own). */
+  def setSemantics(role: String, level: Int, label: String): Unit = {
+    val r = reading()
+    r.role = role
+    r.level = level
+    r.label = label
+    sayToReader()
+  }
+  /** How it stands, as VoiceOver reads it: checked or not, expanded or not, and its number in its value; chosen as
+    * UIKit's selected. Its description is its hint, as `setDescription` gives it. */
   def setSemanticState(range: Option[everyui.component.types.SemanticRange], checked: Option[Boolean],
                        expanded: Option[Boolean], selected: Option[Boolean], sort: String,
-                       current: Boolean, description: String): Unit = ()
-  /** The focus landed here: where a screen reader is on, it reads this out, and pressing there is `click`. */
-  def accessibleFocus(click: () => Unit, name: () => String): Unit = ()
-  /** The row under a list's cursor (`VirtualList`): no screen reader reaches this platform's nodes. */
-  def setActiveRow(row: RenderNode, name: () => String): Unit = ()
+                       current: Boolean, description: String): Unit = {
+    val r = reading()
+    r.range = range
+    r.checked = checked
+    r.expanded = expanded
+    r.selected = if (current) Some(true) else selected
+    if (description.nonEmpty) r.description = description
+    sayToReader()
+  }
+  /** The focus landed here: with VoiceOver on, its name where it was given none (`Access.nameOf`), which
+    * `readerFocus` gives its view as VoiceOver's focus moves there. Pressing is the app's own select. */
+  def accessibleFocus(click: () => Unit, name: () => String): Unit = if (uiVoiceOverOn()) reading().name = name()
+  /** VoiceOver's focus moved to its view as the app's lands here (VoiceOver follows UIKit's focus, not the app's):
+    * labelled by its name, else its own words, else the words of what labels it on the screen (`setLabelledBy`), and
+    * hinted by its description and the words of what describes it on the screen (`describer`). */
+  def readerFocus(describer: () => String, spoken: () => String): Unit = if (uiVoiceOverOn()) {
+    val r = reading()
+    val label = if (r.label.nonEmpty) r.label else if (r.name.nonEmpty) r.name
+      else r.labeller.map(l => l.getText()).getOrElse("")
+    val shown = describer()
+    val hint = if (shown.isEmpty || shown == r.description) r.description
+      else if (r.description.isEmpty) shown else r.description + ". " + shown
+    uiReaderFocus(sg, label, hint)
+  }
+  /** The row under a list's cursor (`VirtualList`): VoiceOver's focus moved to it, as the app's focus stays on the
+    * list, named as a reader is told it. */
+  def setActiveRow(row: RenderNode, name: () => String): Unit = if (uiVoiceOverOn()) uiReaderFocus(row.sg, name(), "")
   /** A field's list of completions: a remote has no typing to complete, and no screen reader reaches these nodes. */
   def setCompletionList(on: Boolean, list: Option[RenderNode], active: Option[RenderNode],
                         name: () => String): Unit = ()
@@ -574,12 +623,18 @@ class RenderNode(val sg: SGNode) {
   def setSelection(start: Int, end: Int): Unit = ()
   def replaceInput(start: Int, end: Int, words: String): Unit = ()
   def onSelection(f: (Int, Int) => Unit): Unit = ()
-  /** Nothing reads the nodes here, and a field is only its words: the app dims what is out of use. */
-  def setDisabled(disabled: Boolean): Unit = ()
-  /** Nothing reads the nodes here. */
-  def setReaderHidden(hidden: Boolean): Unit = ()
-  /** What shows its name and its description: nothing here reads a relation between two nodes. */
-  def setLabelledBy(label: Option[RenderNode]): Unit = ()
+  /** Out of use: VoiceOver hears it as not enabled (UIKit's trait); a field is only its words, and the app dims it. */
+  def setDisabled(disabled: Boolean): Unit = {
+    reading().disabled = disabled
+    sayToReader()
+  }
+  /** Passed over by VoiceOver, with all it holds (its view's accessibilityElementsHidden): what a dialog covers. */
+  def setReaderHidden(hidden: Boolean): Unit = uiReaderHidden(sg, hidden)
+  /** What shows its name on the screen: UIKit has no relation for it, so its words name this one's view where it has no
+    * name of its own, as the focus lands (`readerFocus`). */
+  def setLabelledBy(label: Option[RenderNode]): Unit = reading().labeller = label
+  /** What shows its description on the screen: UIKit has no relation for it; its words are said in the hint, after this
+    * one's own description, as the focus lands (`readerFocus`). */
   def setDescribedBy(by: Option[RenderNode]): Unit = ()
   /** A field here is only its words, shown, and new ones are asked for by the app (`Platform.editField`), which a
     * read-only field does not do: there is nothing to stop. */

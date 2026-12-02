@@ -2952,3 +2952,65 @@ func uiVisitsStop() -> V {
     #endif
     return .vNull
 }
+
+/// Whether VoiceOver is on: what it is given of a node is worked out only then (RenderNode.readerFocus).
+func uiVoiceOverOn() -> V {
+    return .vBool(UIAccessibility.isVoiceOverRunning)
+}
+
+/// UIKit's accessibility trait by its name ("button", "header"), none for a name it does not know.
+func accessTrait(_ name: String) -> UIAccessibilityTraits {
+    switch name {
+    case "button": return .button
+    case "link": return .link
+    case "header": return .header
+    case "image": return .image
+    case "adjustable": return .adjustable
+    case "searchField": return .searchField
+    case "selected": return .selected
+    case "notEnabled": return .notEnabled
+    case "staticText": return .staticText
+    default: return []
+    }
+}
+
+/// What VoiceOver reads of a node's view (RenderNode's ReaderState): whether it is an element of its own, its label,
+/// its traits by name, its value and its hint, each left to UIKit where it is "" (a label's own words, a label's
+/// static text).
+func uiAccess(_ node: V, _ element: V, _ label: V, _ traits: V, _ value: V, _ hint: V) -> V {
+    guard let v = view(node) else { return .vNull }
+    v.isAccessibilityElement = element.rtTrue
+    let l = rtS(label)
+    v.accessibilityLabel = l.isEmpty ? nil : l
+    var t: UIAccessibilityTraits = []
+    for name in rtS(traits).split(separator: " ") { t.insert(accessTrait(String(name))) }
+    if v is UILabel { t.insert(.staticText) }
+    v.accessibilityTraits = t
+    let s = rtS(value)
+    v.accessibilityValue = s.isEmpty ? nil : s
+    let h = rtS(hint)
+    v.accessibilityHint = h.isEmpty ? nil : h
+    return .vNull
+}
+
+/// A node's view, and everything under it, passed over by VoiceOver or not: what an open dialog covers.
+func uiReaderHidden(_ node: V, _ hidden: V) -> V {
+    view(node)?.accessibilityElementsHidden = hidden.rtTrue
+    return .vNull
+}
+
+/// The app's focus landed on a node: where VoiceOver is on, its view named and hinted as given (each where it is not
+/// ""), made an element of its own, and VoiceOver's focus moved to it (a layout change naming it), as the app's focus
+/// is not UIKit's.
+func uiReaderFocus(_ node: V, _ label: V, _ hint: V) -> V {
+    guard UIAccessibility.isVoiceOverRunning, let v = view(node) else { return .vNull }
+    let l = rtS(label)
+    if !l.isEmpty {
+        v.accessibilityLabel = l
+        v.isAccessibilityElement = true
+    }
+    let h = rtS(hint)
+    if !h.isEmpty { v.accessibilityHint = h }
+    UIAccessibility.post(notification: .layoutChanged, argument: v)
+    return .vNull
+}

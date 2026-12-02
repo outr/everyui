@@ -294,6 +294,7 @@ import everyui.render.Platform
   else if (demo == "later") LaterDemo.run()
   else if (demo == "drawer") DrawerDemo.run()
   else if (demo == "readonly") ReadOnlyDemo.run()
+  else if (demo == "speech") SpeechDemo.run()
   else if (demo == "textscroll") TextScrollDemo.run()
   else if (demo == "typing") TypingDemo.run()
   else if (demo == "keyboard") KeyboardDemo.run()

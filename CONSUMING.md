@@ -993,6 +993,12 @@ description, so the describing words are said after the control's own help text 
 name and description, so where nothing relates them it reads the same. A `TextInput`'s field is labelled by its
 label already.
 
+On a TV the focus is what is read: a Roku's Audio Guide is told, as the focus lands on a component, its name (else the
+words of what labels it), what it is, how it stands and its description, then the words of what describes it
+("Save, button. Saves your changes"), in EveryUI's own words in the app's language; tvOS's VoiceOver reads each
+component's view by its name, role, state and description, and moves to what the focus lands on. Give a component
+that says something its `semantics` there as everywhere, and its label and hint by `labelledBy` and `describedBy`.
+
 A `VirtualList` is a list box to a screen reader, and its rows its options, each saying whether it is chosen. A
 `RichList` is the same. A `Tree` is a tree of tree items, and a `VirtualTable` a grid of rows. The focus stays on the
 list, and the row under its cursor is told as it moves: on the web as the list's `aria-activedescendant`, on the

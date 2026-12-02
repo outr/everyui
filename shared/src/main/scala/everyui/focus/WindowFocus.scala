@@ -52,6 +52,8 @@ final class WindowFocus private[everyui] (val window: Window) {
       now.foreach { c =>
         val press = () => c.event.click @= PointerEvent(PointerKind.Click, centerX(c), centerY(c))
         c.node.accessibleFocus(press, () => everyui.access.Access.nameOf(c))
+        // and one that reads no tree of its own (a Roku's Audio Guide, tvOS's VoiceOver) is told the rest
+        c.node.readerFocus(() => everyui.access.Spoken.describerOf(c), () => everyui.access.Spoken.focus(c))
       }
     }
     if (Platform.remoteNavigation()) Platform.after(WatchSeconds, () => watch())

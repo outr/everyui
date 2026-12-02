@@ -736,15 +736,21 @@ class RenderNode(val sg: SGNode) {
   /** A shadow behind the letters: not drawn here. */
   def setTextShadow(x: Double, y: Double, blur: Double, hex: String): Unit = ()
   def setTextOutline(width: Double, hex: String): Unit = ()
-  // no reader of roles or descriptions reaches this platform's nodes
+  // no reader of roles or descriptions reaches this platform's nodes: the Audio Guide is told what the focus lands on
+  // (`readerFocus`), worked out from the component itself
   def setSemantics(role: String, level: Int, label: String): Unit = ()
   def setSemanticState(range: Option[everyui.component.types.SemanticRange], checked: Option[Boolean],
                        expanded: Option[Boolean], selected: Option[Boolean], sort: String,
                        current: Boolean, description: String): Unit = ()
   /** The focus landed here: where a screen reader is on, it reads this out, and pressing there is `click`. */
   def accessibleFocus(click: () => Unit, name: () => String): Unit = ()
-  /** The row under a list's cursor (`VirtualList`): no screen reader reaches this platform's nodes. */
-  def setActiveRow(row: RenderNode, name: () => String): Unit = ()
+  /** The focus landed here: Roku's Audio Guide, where it is on, says it at once over what it was saying (`spoken`:
+    * `everyui.access.Spoken.focus`, its name, what it is, how it stands and its description, the words of what labels
+    * and describes it on the screen among them), as it says a built-in component's. */
+  def readerFocus(describer: () => String, spoken: () => String): Unit = if (uiAudioGuideOn()) uiSay(spoken(), true)
+  /** The row under a list's cursor (`VirtualList`), said by the Audio Guide as the cursor moves, as a reader is told it
+    * (its name and description), the focus staying on the list. */
+  def setActiveRow(row: RenderNode, name: () => String): Unit = if (uiAudioGuideOn()) uiSay(name(), true)
   /** A field's list of completions: a remote has no typing to complete, and no screen reader reaches these nodes. */
   def setCompletionList(on: Boolean, list: Option[RenderNode], active: Option[RenderNode],
                         name: () => String): Unit = ()
@@ -831,9 +837,11 @@ class RenderNode(val sg: SGNode) {
   def onSelection(f: (Int, Int) => Unit): Unit = ()
   /** Nothing reads the nodes here, and a field is only its words: the app dims what is out of use. */
   def setDisabled(disabled: Boolean): Unit = ()
-  /** Nothing reads the nodes here. */
+  /** Nothing reads the nodes here: the Audio Guide hears only what the focus lands on (`readerFocus`), which an open
+    * dialog keeps to itself. */
   def setReaderHidden(hidden: Boolean): Unit = ()
-  /** What shows its name and its description: nothing here reads a relation between two nodes. */
+  /** What shows its name and its description: no relation is read here, and the Audio Guide is told their words with
+    * the rest as the focus lands (`readerFocus`). */
   def setLabelledBy(label: Option[RenderNode]): Unit = ()
   def setDescribedBy(by: Option[RenderNode]): Unit = ()
   /** A field here is only its words, shown, and new ones are asked for by the app (`Platform.editField`), which a
@@ -1129,8 +1137,10 @@ object Platform {
   def timeScale(): Double = 1.0
   def systemColorScheme(): String = "dark"
   def watchColorScheme(f: String => Unit): Unit = ()
-  def announce(words: String): Unit = ()
-  def alert(words: String): Unit = ()
+  /** Words said by the Audio Guide after what it is saying (a live part's change, `LiveRegions`), where it is on. */
+  def announce(words: String): Unit = if (uiAudioGuideOn()) uiSay(words, false)
+  /** Words said by the Audio Guide at once, over what it was saying (an assertive live part: an error). */
+  def alert(words: String): Unit = if (uiAudioGuideOn()) uiSay(words, true)
   def setTitle(title: String): Unit = ()
   /** A count of what is new on the app's icon: no badge is shown here. */
   def setBadge(count: Int): Unit = ()

@@ -774,6 +774,9 @@ class RenderNode(val fx: Node) {
                        current: Boolean, description: String): Unit =
     if (Hop.needed(this)) Hop(() => setSemanticState(range, checked, expanded, selected, sort, current, description))
     else     fx.setAccessibleHelp(if (description.isEmpty) null else description)
+  /** What a reader that reads no tree of its own is told as the focus lands here (`everyui.access.Spoken`): nothing
+    * here, where the reader reads the platform's own tree (`accessibleFocus`). */
+  def readerFocus(describer: () => String, spoken: () => String): Unit = ()
   /** The focus landed here: the window's focus put on this node too, so a screen reader follows it and reads it by
     * its role and name (setSemantics), while the keys are still heard by the app (`onKey`, a filter on the scene). A
     * node given no name is named by `name` (`Access.nameOf`: the words inside it, its tooltip), which JavaFX does not

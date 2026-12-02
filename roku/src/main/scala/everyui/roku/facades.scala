@@ -592,3 +592,12 @@ class SGNode
 @native object uiSignedIn {
   def apply(): Unit = native.value
 }
+/** Whether a screen reader is on: Roku's Audio Guide (roDeviceInfo.IsAudioGuideEnabled), or what it is told is heard
+  * on the console (the launch's `speech=heard`). */
+@native object uiAudioGuideOn {
+  def apply(): Boolean = native.value
+}
+/** Words said by the Audio Guide (roAudioGuide.Say): over what it was saying (`flush`) or after it. */
+@native object uiSay {
+  def apply(words: String, flush: Boolean): Unit = native.value
+}

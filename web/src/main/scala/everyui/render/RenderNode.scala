@@ -1282,6 +1282,9 @@ class RenderNode(val el: html.Element) {
       el.style.setProperty("outline-offset", (if (offset < 0.0) "2" else offset.toString) + "px")
     }
 
+  /** What a reader that reads no tree of its own is told as the focus lands here (`everyui.access.Spoken`): nothing
+    * here, where the reader reads the platform's own tree (`accessibleFocus`). */
+  def readerFocus(describer: () => String, spoken: () => String): Unit = ()
   def accessibleFocus(click: () => Unit, name: () => String): Unit = RenderNode.afterKey(() => {
     val active = dom.document.activeElement
     if (!(RenderNode.reading eq el)) RenderNode.release()

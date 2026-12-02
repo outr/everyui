@@ -17,7 +17,21 @@ object RokuDemos {
     * no demo named (the example app). Not those that play sound or video, or need a server. */
   val demos: Seq[String] = Seq("", "chat", "markdown", "composer", "seam", "textmeasure", "launch", "quality", "hello",
     "bench", "easings", "youibench", "input", "widgets", "blur", "hidden", "autofill", "rtlscroll", "rows", "busy",
-    "colors", "richlist", "letterspacing", "italic", "readonly", "bubbles", "menus", "tabs", "panes")
+    "colors", "richlist", "letterspacing", "italic", "readonly", "bubbles", "menus", "tabs", "panes", "speech")
+
+  /** What a demo is launched with besides its name: `speech` says on the console what the Audio Guide is told. */
+  val launchedWith: Map[String, String] = Map("speech" -> "speech=heard")
+
+  /** The lines a demo's console must have, in this order (others between them): what `speech` (SpeechDemo) has the
+    * Audio Guide told as the focus moves through a heading, a button its hint describes, a check box, a slider named by
+    * the words beside it, and an announcement. */
+  val expected: Map[String, Seq[String]] = Map("speech" -> Seq(
+    "[audio guide] Speech check, heading, level 1",
+    "[audio guide] Save, button. Saves your changes",
+    "[audio guide] Remember me, check box, checked",
+    "[audio guide] Volume, slider, 40%",
+    "[audio guide] Saved",
+    "[ui] speech done"))
 
   /** How long each demo runs, and how many run at once. */
   val seconds: Int = 40
@@ -46,7 +60,8 @@ object RokuDemos {
     def logOf(demo: String): File = out / ((if (demo.isEmpty) "default" else demo) + ".log")
     demos.grouped(parallel).foreach { wave =>
       val running = wave.map { demo =>
-        val args = Seq(runner, zip.getAbsolutePath) ++ (if (demo.isEmpty) Nil else Seq("-k", "demo=" + demo))
+        val args = Seq(runner, zip.getAbsolutePath) ++ (if (demo.isEmpty) Nil
+          else Seq("-k", (("demo=" + demo) +: launchedWith.get(demo).toSeq).mkString(",")))
         new ProcessBuilder(args *).redirectErrorStream(true).redirectOutput(logOf(demo)).start()
       }
       val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds.toLong)
@@ -69,10 +84,26 @@ object RokuDemos {
         log("FAILED " + name + ": never launched: " + lines.takeRight(5).mkString(" | "))
         Some(name + ": never launched")
       }
+      else if (missing(lines, expected.getOrElse(demo, Nil)).nonEmpty) {
+        val gone = missing(lines, expected.getOrElse(demo, Nil))
+        log("FAILED " + name + ": never said \"" + gone.head + "\" (in order): " + lines.filter(_.startsWith("[audio"))
+          .mkString(" | "))
+        Some(name + ": never said " + gone.head)
+      }
       else {
         log("ok     " + name)
         None
       }
+    }
+  }
+
+  /** Those of `wanted` not found in `lines` in their order: from the first not found on. */
+  private def missing(lines: List[String], wanted: Seq[String]): Seq[String] = {
+    var rest = lines
+    wanted.dropWhile { w =>
+      val at = rest.indexWhere(_.trim == w)
+      if (at >= 0) rest = rest.drop(at + 1)
+      at >= 0
     }
   }
 

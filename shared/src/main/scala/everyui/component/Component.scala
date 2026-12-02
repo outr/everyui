@@ -565,13 +565,15 @@ class Component(val node: RenderNode) {
   private[everyui] def describedNow: String = if (describedMade) accessibleDescription() else ""
   /** What shows its name on the screen, where something does (a field's label drawn beside it): whatever reads the page
     * hears that it labels this one (the web's `aria-labelledby`, AT-SPI's labelled-by and label-for relations, Android's
-    * `labelFor`). Its name is still its own (`semantics`' label), so a platform with no such relation reads the same. */
+    * `labelFor`, JavaFX's `LABELED_BY`; a Roku's Audio Guide and tvOS's VoiceOver are told its words as the focus
+    * lands, where it has no name of its own). Its name is still its own (`semantics`' label), so a platform with no such
+    * relation reads the same. */
   lazy val labelledBy: Prop[Option[Component]] =
     own(new Prop[Option[Component]](None, l => node.setLabelledBy(l.map(_.node))))
   /** What shows its description on the screen, where something does (a hint under a button): whatever reads the page
     * hears that it describes this one (the web's `aria-describedby`, AT-SPI's described-by and description-for
-    * relations). Its own description (`accessibleDescription`) is still said, so a platform with no such relation
-    * reads the same. */
+    * relations; JavaFX's help text, a Roku's Audio Guide and tvOS's VoiceOver hint, after its own). Its own description
+    * (`accessibleDescription`) is still said, so a platform with no such relation reads the same. */
   lazy val describedBy: Prop[Option[Component]] =
     own(new Prop[Option[Component]](None, d => node.setDescribedBy(d.map(_.node))))
   // its description and, after it, what is wrong with it (`invalid`)
@@ -632,8 +634,9 @@ class Component(val node: RenderNode) {
   /** Out of use for now: whatever reads the page hears so (the web's `aria-disabled`, TalkBack for a field), and the
     * platform's own field takes no typing, though the focus still reaches it. How it looks is the component's to say. */
   lazy val disabled: Prop[Boolean] = own(new Prop[Boolean](false, d => node.setDisabled(d)))
-  /** Passed over, with all it holds, by whatever reads the screen (the web's `aria-hidden`, TalkBack), though still
-    * drawn: what an open dialog's sheet covers (Modal), so a screen reader hears the top dialog alone. */
+  /** Passed over, with all it holds, by whatever reads the screen (the web's `aria-hidden`, TalkBack, AT-SPI and JavaFX
+    * leaving it out of the tree, VoiceOver's hidden elements), though still drawn: what an open dialog's sheet covers
+    * (Modal), so a screen reader hears the top dialog alone. */
   private[everyui] lazy val readerHidden: Prop[Boolean] = own(new Prop[Boolean](false, h => node.setReaderHidden(h)))
   /** What is wrong with what it holds ("Enter an email address"), "" while nothing is: whatever reads the page hears
     * that it is invalid, and why (the web's `aria-invalid` and its description, TalkBack's error, the desktop's help

@@ -2918,8 +2918,38 @@ What the other backends give a screen reader of what Quick's section above says 
   parent's children again). On JavaFX it is left out of the children its parent gives a reader (`CHILDREN`, through
   `Related`, which the window's root pane is too), which macOS and Windows walk the tree by; what is at a point is
   JavaFX's own pick, which a dialog's sheet covers. The web and Android kept it already; tvOS and a
-  Roku below.
+  Roku below (their readers).
   `QtAccessSpec` (a covered button out of the tree until the popover's opener shows it again), `ReaderHiddenSpec`.
+- **A Roku: the Audio Guide.** A Roku's screen reader reads its own components as the focus lands on them, and an app's
+  own drawing not at all: EveryUI's nodes said nothing to it before. Now, as EveryUI's focus lands on a component
+  (`WindowFocus`, `RenderNode.readerFocus`), and where the Audio Guide is on (`roDeviceInfo.IsAudioGuideEnabled`), it is
+  told the whole of it at once over what it was saying (`roAudioGuide.Say`, `uiSay`), as `everyui.access.Spoken.focus`
+  words it: its name (`Access.nameOf`, else the words of what labels it on the screen, `labelledBy`), what it is
+  (button, link, check box, switch, radio button, tab, heading with its level, slider, text field, combo box, list,
+  list item, picture, menu, menu item, dialog, table), how it stands (checked or not, on or off, expanded or
+  collapsed, selected, its value), out of use, wrong, then its description and the words of what describes it on the
+  screen (`describedBy`), and why it is wrong: "Save, button. Saves your changes", "Details, heading, level 2". The
+  words are EveryUI's own, in the eleven languages (`Words`: `roleButton` and the rest). A list's row under its cursor
+  is said as it moves (`setActiveRow`), and a live part's words after what is being said (`announce`) or over it
+  (`alert`). A Roku has no tree of nodes to hide: what an open dialog covers is never focused, so never said. The
+  example's `demo=speech` (SpeechDemo), launched with `speech=heard`, also says on the console what the guide is
+  told, and `roku/demoCheck` runs it in brs-engine and fails unless the heading, the button its hint describes, the
+  check box, the slider named by the words beside it and an announcement are said, in order (brs-engine has no
+  roAudioGuide; the words are what a device's guide is given).
+- **tvOS: VoiceOver.** VoiceOver reads UIKit's views: their label, traits, value and hint, and follows UIKit's focus,
+  which EveryUI's own focus is not. Before, it heard a label's words and nothing else. Now a node's view is told what
+  its component says (`ReaderState`, made once something is said): an element of its own where it has a name or a
+  role that is not only a group of others; its name as its label; its role as UIKit's traits (button for a button,
+  a menu item, a tab, a check box, a switch, a radio button, an option and a combo box; link; header; image;
+  adjustable for a slider; search field); chosen as selected, out of use as not enabled; checked or not, on or off,
+  expanded or collapsed, its number, a heading's level (UIKit has no level of its own) and "invalid entry" in its
+  value; its description as its hint. As EveryUI's focus lands, VoiceOver's moves to the view (a layout change naming
+  it, `uiReaderFocus`), named by its name, else its words, else the words of what labels it (UIKit has no relation),
+  and hinted by its description and the words of what describes it; a list's row under its cursor likewise. What a
+  reader passes over is `accessibilityElementsHidden`, with all under it. Announcements were VoiceOver's already
+  (`uiAnnounce`). Checked as far as Linux allows: the strict `tvos/emitSwift` (every call the emitted Swift makes is
+  the runtime's: `uiAccess`, `uiReaderHidden`, `uiReaderFocus`, `uiVoiceOverOn`) and the compiler's specs; the Swift
+  itself waits for the Mac. `SpokenSpec` holds the words both are given.
 
 ## The quick renderer at raster's parity (2026-12-02, stream H)
 
@@ -4048,7 +4078,9 @@ focus handling. Run `tools/check.sh --android --device` before each commit.
   - `roku/demoCheck` (project/RokuDemos.scala), wherever the Roku channel is emitted: the example channel's demos
     (chat, Markdown, the composer, `demo=seam` and two dozen more) each run 40 s in brs-engine (`brs-cli`, from npm's
     brs-node, by EVERYUI_BRS_CLI or the PATH; lowsbt names the one in the scratch directory), failing on any runtime
-    error or a demo that never launched; the consoles are in roku/out-roku-demos. A strict emit and the lint pass a
+    error or a demo that never launched; the consoles are in roku/out-roku-demos. A demo may be launched with more
+    (`launchedWith`) and must say lines of its own in order (`expected`): `demo=speech` with `speech=heard`, what the
+    Audio Guide is told as the focus moves. A strict emit and the lint pass a
     channel that stops on its first `.` on `invalid`: `Double.NegativeInfinity`, written as a member of a module a Roku
     does not have, took the chat and Markdown demos down that way and landed past both.
   - `testFull`, never `test`, wherever every spec must run: sbt 2's `test` passes over a suite whose result its cache

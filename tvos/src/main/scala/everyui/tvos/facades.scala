@@ -562,3 +562,22 @@ class SGNode
 @native object uiVisitsStop {
   def apply(): Unit = native.value
 }
+/** Whether VoiceOver is on: what it is given of a node is worked out only then. */
+@native object uiVoiceOverOn {
+  def apply(): Boolean = native.value
+}
+/** What VoiceOver reads of a node's view: whether it is an element of its own, its label, its traits by UIKit's names
+  * ("button link header image adjustable searchField selected notEnabled"), its value and its hint. */
+@native object uiAccess {
+  def apply(node: SGNode, element: Boolean, label: String, traits: String, value: String, hint: String): Unit =
+    native.value
+}
+/** A node's view, and all under it, passed over by VoiceOver (accessibilityElementsHidden), or not. */
+@native object uiReaderHidden {
+  def apply(node: SGNode, hidden: Boolean): Unit = native.value
+}
+/** The app's focus landed on a node: VoiceOver's moves to its view (a layout change naming it), its label and hint
+  * those given where they are not "", where VoiceOver is on. */
+@native object uiReaderFocus {
+  def apply(node: SGNode, label: String, hint: String): Unit = native.value
+}

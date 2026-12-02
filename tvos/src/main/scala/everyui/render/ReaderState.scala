@@ -1,0 +1,56 @@
+package everyui.render
+
+import everyui.access.Spoken
+import everyui.component.types.SemanticRange
+
+/** What a node is to VoiceOver on tvOS (its view's label, traits, value and hint), kept once something of it is said
+  * (`RenderNode.setSemantics` and its kin): a node nothing says anything of keeps none. */
+class ReaderState {
+  var role: String = ""
+  var level: Int = 0
+  var label: String = ""
+  var checked: Option[Boolean] = None
+  var expanded: Option[Boolean] = None
+  var selected: Option[Boolean] = None
+  var range: Option[SemanticRange] = None
+  var description: String = ""
+  var disabled: Boolean = false
+  var invalid: Boolean = false
+  /** Its name as the focus last landed on it (`Access.nameOf`), where it was given none. */
+  var name: String = ""
+  /** What labels it on the screen (`setLabelledBy`). */
+  var labeller: Option[RenderNode] = None
+
+  /** Whether it is an element of its own to VoiceOver: it has a name, or a role that is not only a group of others. */
+  def element(): Boolean = label.nonEmpty || (role.nonEmpty && !ReaderState.groups.contains(role))
+
+  /** UIKit's traits for it, by name ("button", "header", "selected"), a space between. */
+  def traits(): String = {
+    val kind = role match {
+      case "button" | "menuitem" | "menuitemcheckbox" | "menuitemradio" | "tab" | "checkbox" | "switch" | "radio" |
+           "option" | "combobox" => "button"
+      case "link" => "link"
+      case "heading" => "header"
+      case "img" => "image"
+      case "slider" => "adjustable"
+      case "searchbox" => "searchField"
+      case _ => ""
+    }
+    List(kind, if (selected.getOrElse(false)) "selected" else "", if (disabled) "notEnabled" else "")
+      .filter(_.nonEmpty).mkString(" ")
+  }
+
+  /** Its value, in words: checked or not, expanded or not, its number, a heading's level, and wrong. */
+  def value(): String = {
+    val rank = if (role == "heading" && level > 0) everyui.i18n.Words("level").replace("{n}", level.toString) else ""
+    (Spoken.stateOf(role, checked, expanded, None, range) ++
+      List(rank, if (invalid) everyui.i18n.Words("invalidEntry") else "")).filter(_.nonEmpty).mkString(", ")
+  }
+}
+
+object ReaderState {
+  /** Roles that group others, each of which VoiceOver reads on its own. */
+  val groups: List[String] = List("list", "listbox", "tree", "treegrid", "grid", "table", "menu", "menubar", "tablist",
+    "radiogroup", "toolbar", "region", "navigation", "main", "dialog", "alertdialog", "log", "row", "rowgroup",
+    "group", "article", "banner", "contentinfo", "presentation", "none")
+}

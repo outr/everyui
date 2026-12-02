@@ -536,6 +536,9 @@ class RenderNode(val sg: Long, val kind: Int) {
     (if (outOfUse) " disabled=1" else "") + (if (busyNow) " busy=1" else "") + (if (invalidNow) " invalid=1" else "") +
     (if (focusedNow) " focused=1" else ""))
   private var focusedNow = false
+  /** What a reader that reads no tree of its own is told as the focus lands here (`everyui.access.Spoken`): nothing
+    * here, where the reader reads the platform's own tree (`accessibleFocus`). */
+  def readerFocus(describer: () => String, spoken: () => String): Unit = ()
   /** The focus landed here: a screen reader is told so (AT-SPI's focus moves to it), and hears its name, worked out by
     * `name` where it was given none (`Access.nameOf`: the words inside it, its tooltip). A field takes Qt's focus itself. */
   def accessibleFocus(click: () => Unit, name: () => String): Unit = {
