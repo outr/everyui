@@ -3252,6 +3252,22 @@ headless primary. Before the change, the example on master opened the second lau
 processes of their own (three windows, three pids), so each of the process checks' one-process assertions fails there;
 the in-process specs need the window model to exist at all.
 
+**Reactions in their window** (0.1.80's follow-up). The windows share the app's values, so a change made in one window
+(or on a socket's thread) fired every window's reactions with that window, or none, acting: a screen reading `ui`, its
+path or its manager in a reaction read another window's. Voidcraft wrapped its shared values (`WindowedVar`,
+`WindowedChannel`) and peeked into reactify's evaluation (`EvaluatingPeek`) to tell a value's window. reactify 4.3.0
+has the seam for it, `ReactionContext`: what is current is captured as a reaction is attached (`attach`, `changes`,
+`on`, `once`) or a value first worked out (its `Dependent`, made then), and made current again around each run; with none
+installed each attach reads one field, and with nothing current it keeps nothing. EveryUI's is `WindowReactions`,
+installed by the desktop's launchers (`Window.reactionsInWindows`): the window acting is captured (none before the
+first), made the window acting on the drawing thread (as `within`), or on another thread that thread's own (a
+thread-local `Window.current` reads first there, so the drawing thread's is never moved from elsewhere); a closed window
+is not made to act. Every other platform has one window, always acting, so nothing is installed there and nothing is
+made. WindowReactionsSpec (JavaFX) and QtWindowReactionsSpec (both editions): two windows sharing a `Var`, a change in
+either running both windows' reactions each in its own, a channel, `changes` and `once` the same, a `Val` worked out
+again in its first window, a change on another thread, and with no window acting a plain reaction, allocating no more
+than with nothing installed (reactify's AllocationSpec, C1 alone, the same).
+
 ## Windows on the desktop: one process per window (2026-11-29) — *history*, replaced by "Several windows in one runtime"
 
 Voidcraft runs in several browser windows across KDE's workspaces and needs the same of its desktop app. The desktop

@@ -118,11 +118,69 @@ object Window {
   private var numbered = 0
   private var begun = false
 
+  // whether the app may have several windows at once (the desktop's launchers say so: `reactionsInWindows`)
+  @volatile private var several = false
+  // the window a reaction attached in it runs in, on a thread other than the drawing thread (a socket's, a timer's):
+  // that thread's alone, the drawing thread's being `acting`
+  private lazy val offThread: ThreadLocal[Window] = new ThreadLocal[Window]
+
+  /** From now on, a reaction attached while a window acts (`attach`, `changes`, `on`, `once` on any `Var`, `Val`,
+    * `Channel` or `Stored`), and a value first worked out while one does, runs with that window as `Window.current`,
+    * whoever fires it: a change made in another window, a socket's thread, a timer (`WindowReactions`, reactify's
+    * `ReactionContext`). The desktop's launchers say so, as their windows share the app's values; where the app has one
+    * window (every other platform) it is always the one acting, nothing is captured, and nothing is made. Reactions
+    * attached before keep what they had. */
+  private[everyui] def reactionsInWindows(on: Boolean): Unit = {
+    several = on
+    reactify.ReactionContext.install(if (on) WindowReactions else null)
+  }
+
+  /** The window a reaction attached now keeps (`WindowReactions.capture`): the one acting, without one made where none
+    * is yet (null: nothing kept). */
+  private[everyui] def capturing: Window = asked
+
+  // what `entered` gives back where it changed nothing, and where no window acted before
+  private val Kept: AnyRef = new WindowMarker
+  private val NoneActing: AnyRef = new WindowMarker
+
+  /** `w` made the window acting as a reaction attached in it runs (`WindowReactions.enter`): on the drawing thread the
+    * window acting, as `within` makes it; on another, that thread's own. What was before, for `left`. A window closed
+    * since is not made to act. */
+  private[everyui] def entered(w: Window): AnyRef =
+    if (!w.isOpen) Kept
+    else if (Platform.onDrawingThread()) {
+      val was = acting
+      acting = w
+      if (was == null) NoneActing else was
+    }
+    else {
+      val was = offThread.get()
+      offThread.set(w)
+      if (was == null) NoneActing else was
+    }
+
+  /** What `entered` gave back made current again, as the reaction ends: the window acting before (where it is still
+    * open, as `within` leaves it), or this thread's own. */
+  private[everyui] def left(before: AnyRef): Unit =
+    if (before eq Kept) ()
+    else if (Platform.onDrawingThread()) {
+      if (!(before eq NoneActing)) {
+        val was = before.asInstanceOf[Window]
+        if (was.isOpen) acting = was
+      }
+    }
+    else offThread.set(if (before eq NoneActing) null else before.asInstanceOf[Window])
+
   /** The window acting: the one an event came to, a timer or a later call was made in, or one being opened while its
-    * content is made; else the one that last did. The first is made as it is first asked for, as `ui` was. */
+    * content is made; else the one that last did. The first is made as it is first asked for, as `ui` was. Off the
+    * drawing thread, while a reaction attached in a window runs there (`reactionsInWindows`), that window. */
   def current: Window = {
-    if (acting == null) acting = make()
-    acting
+    val reacting = if (several) offThread.get() else null
+    if (reacting != null) reacting
+    else {
+      if (acting == null) acting = make()
+      acting
+    }
   }
 
   /** Every window open, the first opened first. */
@@ -132,7 +190,10 @@ object Window {
   def many: Boolean = opened.nonEmpty && opened.tail.nonEmpty
 
   /** The window acting, none (null) before the first is made: what a call made later is told in. */
-  private[everyui] def asked: Window = acting
+  private[everyui] def asked: Window = {
+    val reacting = if (several) offThread.get() else null
+    if (reacting != null) reacting else acting
+  }
 
   /** `f` with `w` acting, then the one acting before it (where that is still open). */
   def within[T](w: Window)(f: => T): T = {

@@ -46,6 +46,8 @@ object QtDesktop {
     Host.args = args.collect { case a if a.startsWith("--") && a.contains('=') =>
       val eq = a.indexOf('='); a.substring(2, eq) -> a.substring(eq + 1) }.toMap
     if (!Windows.elect(relaunch)) sys.exit(0)
+    // the app's windows share its values: each reaction runs in the window that attached it
+    Window.reactionsInWindows(true)
     val ((width, height), at) = Windows.geometry((1920.0, 1080.0))
     QtWindow.startWidth = width
     QtWindow.startHeight = height

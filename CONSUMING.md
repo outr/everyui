@@ -7055,13 +7055,15 @@ network module with that platform's side of it (Spice over `java.net.http` on th
 device's own transfers on a Roku and an Apple TV), so none of them wants `everyui-network`. reactify comes as its
 published jar: an app does not exclude `reactify_3`.
 
-EveryUI 0.1.80 carries reactify 4.2.8, binary compatible with 4.2.5 (every public and protected member as it was): an
+EveryUI 0.1.80 carries reactify 4.3.0, binary compatible with 4.2.5 (every public and protected member as it was): an
 evaluation, a fire and a reaction added make far less bookkeeping (an evaluation of the same two dependencies
 allocates 64 bytes on the JVM, where it made 112; a value's second to 32nd reactions are added in place, where each
 copied a list), and a channel's `@=` fires the event as it is, with no function made for it (an
 app's own `Channel` subclass that takes events in `set` should take them in `static` too, as `ChannelGroup` does).
-An app that names reactify itself should name 4.2.8, as every platform of an app takes one reactify; 4.2.6 and 4.2.7
-cost every component 100 to 500 bytes more on the web, which 4.2.8 gives back.
+An app that names reactify itself should name 4.3.0, as every platform of an app takes one reactify; 4.2.6 and 4.2.7
+cost every component 100 to 500 bytes more on the web, which 4.2.8 gives back. 4.3.0 adds `ReactionContext` (what is
+current where a reaction was attached, made current again as it runs), which the desktop installs so that a reaction
+runs in the window that attached it (`Windows on the desktop`); it costs nothing where none is installed.
 
 ### A phone's screen: its bars and its safe area (`Platform.safeArea`)
 
@@ -7684,6 +7686,18 @@ tray.menu := List(MenuItem("New window", () => Platform.openWindow("/")), …)
 - **What the app has once**: `setting` and `saveSetting`, `UiScale` (the size the app is drawn at), the theme, the
   language and direction, `Focus.activity`, `Focus.settled`, the seams and their defaults, `Keymap.global`, the tray,
   notifications, the clipboard, the network and everything the app keeps in its own objects.
+- **Reactions run in the window that attached them** (0.1.80). A reaction attached while a window acts (`attach`,
+  `changes`, `on`, `once` on any `Var`, `Val`, `Channel` or `Stored`) runs, whenever it fires, with that window as
+  `Window.current`, whoever fired it: another window, a socket's thread, a timer. A value worked out from others (a
+  `Val`, a property bound with `:=`) is worked out again in the window it was first worked out in. So a value the app
+  has once (its account, its conversations, the server's events) can be shared by every window as it is: each window's
+  screens hear it as that window, and what they read of `ui`, `Platform.path`, the focus or the screen manager is their
+  own. After the reaction, the window acting is the one before it. On another thread the window is that thread's
+  alone while the reaction runs (`Window.current` there), so nothing of the drawing thread's is moved. A reaction
+  attached with no window acting (before the first is made) is as it always was. The desktop's launchers turn this on;
+  every other platform has the one window, and nothing is captured there. It is reactify's `ReactionContext` (4.3.0),
+  which costs nothing where none is installed or nothing is current: a reaction attached with a window keeps it in a
+  small wrapper (`reactify.reaction.ContextReaction`, what `attach` gives back, and what `reactions -= r` takes).
 - **`Platform` calls are the window acting's.** Called from an event, a timer or `run`, that is the window the code is
   about. A binding read again later (`width := ui.size.width()`) reads `ui` again then, so bind to a root kept as the
   component was made (`val root = ui`) or to the component's own window (`window.root`), as EveryUI's own overlays do.
@@ -7812,7 +7826,8 @@ global was one window's. With every window in one process, what is a window's mu
    kept as it was made (`val root = ui`) or to `window.root`.
 6. **Work from other threads.** A socket's reply handed back with `Platform.later` runs in the window acting at that
    moment. Where the reply is for one window, carry it: `val w = Window.current` as the request goes, then
-   `Platform.later(() => w.within(show(reply)))`.
+   `Platform.later(() => w.within(show(reply)))`. A value the reply is set on needs none of this: its reactions run in
+   their own windows (`Reactions run in the window that attached them`).
 7. **Services stay global.** The server's connection, the settings, the theme, the language, `UiScale`, a cache of
    data: one for the app, read by every window, as before. Push from the server reaches every window's screens through
    whatever they listen to.
@@ -7821,6 +7836,13 @@ global was one window's. With every window in one process, what is a window's mu
    app did in `Platform.onClose` for "the app ending" is now told as each window closes, the last too.
 9. **Relaunch.** `Relaunch.NewWindow` and `--new-window` open the window in the running app; nothing else is started.
    `Relaunch.Separate` still starts a process of its own for an app that wants it.
+10. **Shared values and their reactions** (reactify 4.3.0). A reaction attached in a window runs in it, and a value is
+   worked out again in the window it was first worked out in, whoever changes what it reads. What an app built for this
+   can go: wrappers that put each reaction back in its window (Voidcraft's `WindowedVar` and `WindowedChannel`, its
+   `WindowContext.inWindow`), and a peek into reactify's evaluation to tell which window a value belongs to (its
+   `reactify.EvaluatingPeek` and `WindowContext.valWindows`): make the shared values plain `Var`s and `Channel`s again,
+   and read `Window.current` where `WindowContext.acting` was read. `PerWindow` (a value made for each window) stays the
+   app's.
 
 Everything else is unchanged on every platform but the desktop's: the web, Android, a Roku and an Apple TV have the
 one window, `Window.current` is always it, and `ui` is its root as ever.
