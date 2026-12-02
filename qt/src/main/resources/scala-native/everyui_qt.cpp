@@ -33,6 +33,7 @@
 #include <QMimeData>
 #include <QNativeGestureEvent>
 #include <QPaintEngine>
+#include <QPixmapCache>
 #include <QPainter>
 #include <QPointer>
 #include <QPainterPath>
@@ -3053,6 +3054,11 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   QAccessible::installFactory(accessibleFactory);
   // the app ends as its last window closes, unless something keeps it going (`closed`), and not by Qt's own count
   QApplication::setQuitOnLastWindowClosed(false);
+  // nothing in Qt's pixmap cache: what a style draws through it (a menu, a dialog, an icon) started its housekeeping
+  // timer, every 30 s and then every 10 until the cache was empty, minutes of it, which woke a window left alone
+  // (QtIdleSpec saw `timer QPMCache`). Every pixmap costs at least a kilobyte, so with no room none is kept and the timer
+  // never starts; EveryUI draws its own looks, and what a style draws is drawn again, as it is the first time.
+  QPixmapCache::setCacheLimit(0);
   window = madeWindow(width, height)->top;
   limbo = new QWidget;
   input = new Input;
@@ -3152,6 +3158,15 @@ void eui_share_gl() {
 // the swap interval the window's surface asks for (QtAirspaceSpec: 0 where it is composed through the RHI)
 int32_t eui_test_swap_interval() {
   return window && window->windowHandle() ? window->windowHandle()->requestedFormat().swapInterval() : -1;
+}
+
+// whether Qt's pixmap cache keeps what a style puts in it (QtIdleSpec: never, so its housekeeping timer never starts)
+int32_t eui_test_pixmap_cache() {
+  QPixmap one(1, 1);
+  one.fill(Qt::black);
+  const bool kept = QPixmapCache::insert(QStringLiteral("eui-test-pixmap-cache"), one);
+  QPixmapCache::remove(QStringLiteral("eui-test-pixmap-cache"));
+  return kept ? 1 : 0;
 }
 
 void eui_window(uint64_t win, int32_t width, int32_t height, int32_t shown) {

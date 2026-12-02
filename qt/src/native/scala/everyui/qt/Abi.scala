@@ -351,6 +351,7 @@ object Abi {
   /** The window's native id while shown (0 where not), and in `lost(0)` how many times its native surface was let go. */
   def eui_test_window(lost: Array[Int]): Long = Lib.eui_test_window(lost.at(0)).toLong
   def eui_test_swap_interval(): Int = Lib.eui_test_swap_interval()
+  def eui_test_pixmap_cache(): Int = Lib.eui_test_pixmap_cache()
   def eui_test_pump(ms: Double): Unit = Lib.eui_test_pump(ms)
   def eui_test_target(win: Long): Unit = Lib.eui_test_target(win)
 }

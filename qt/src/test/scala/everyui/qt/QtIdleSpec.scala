@@ -61,6 +61,12 @@ class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
       events.filter(e => e.contains(" paint ") || e.contains("update request") || e.contains("timer ")) shouldBe Nil
     }
 
+    "keep nothing in Qt's pixmap cache, whose housekeeping timer would wake it every 10 to 30 seconds for minutes" in {
+      // what a style drew through it before (a menu, a dialog, any spec run before this one) started that timer, which
+      // fell inside the two seconds above now and then
+      Abi.eui_test_pixmap_cache() shouldBe 0
+    }
+
     "keep no clock for a motion scrolled out of its box's view, and run it once it is back" in {
       val view = box(20, 240, 200, 100)
       view.setClip(200, 100)
