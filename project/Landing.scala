@@ -19,7 +19,7 @@ object Landing {
   /** Each change of the shared layer reaches every backend: the specs of the three that run on this machine, and the
     * build of the others. */
   val core: Seq[String] = Seq("desktop/testFull", "qt/testFull", "qtJvm/testFull", "web/fastLinkJS", "android/compile",
-    "roku/demoCheck", "tvos/emitSwift", "memory/memoryCheck")
+    "roku/demoCheck", "tvos/emitSwift", "memory/memoryCheck", "switchPage/switchCheck")
 
   /** The Qt checks that draw: what a change of the Qt backend asks for besides its specs. */
   val qtDrawn: Seq[String] = Seq("qt/qtSmoke", "qtJvm/qtSmoke", "qt/scaledTest", "qtJvm/scaledTest", "qt/quickTest",
@@ -39,7 +39,7 @@ object Landing {
   val rules: Seq[(String, Seq[String])] = Seq(
     "shared/" -> core, "app/" -> core, "reactive/" -> core, "network/" -> core, "assets/" -> core,
     "desktop/" -> Seq("desktop/testFull", "qt/testFull", "qtJvm/testFull"),
-    "web/" -> Seq("web/fastLinkJS", "memory/memoryCheck", "desktop/testFull"),
+    "web/" -> Seq("web/fastLinkJS", "memory/memoryCheck", "switchPage/switchCheck", "desktop/testFull"),
     "memory/" -> Seq("memory/memoryCheck", "desktop/testFull"),
     "tools/memory-baseline-web.md" -> Seq("memory/memoryCheck"),
     "tools/memory-baseline-desktop.md" -> Seq("desktop/testFull"),
@@ -59,6 +59,8 @@ object Landing {
     "terminal/" -> Seq("terminalDesktop/testFull", "terminalQt/nativeLink"),
     "sbt-support/" -> Seq("sbtEveryui/compile", "android/packageApk", "roku/demoCheck", "tvos/emitSwift", "web/fastLinkJS",
       "desktop/testFull", "qt/qtSmoke"),
+    "webcheck/switch-page/" -> Seq("switchPage/switchCheck"),
+    "webcheck/src/main/scala/everyui/webcheck/Switch" -> Seq("switchPage/switchCheck"),
     "server/" -> Nil, "checks/" -> Nil, "webcheck/" -> Nil, "work/" -> Nil, "bugs/" -> Nil)
 
   /** The checks for `paths`, in the order `everything` and `releaseOnly` give them, each once. */

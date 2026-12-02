@@ -3701,6 +3701,57 @@ what hides it, what it rests under) and one on MeasuredFeature; a Container's ow
 flag and its changed children are kept on the rest's list. The first cut, with a lazy `isActive` and two flags on each
 Container and Prop, cost 1.5 % and took a Button over its budget. A write allocates what a Prop of nothing does.
 
+## A kept workspace switch on the web (2026-12-02)
+
+Voidcraft, for 0.1.80 (everyui-web-switch-layout-cost.md): on a copy of production's largest account, switching
+between workspaces shown before (tab groups set aside and put back whole, conversations kept, no server wait) was one
+main-thread task of 140 to 460 ms, about 30 of it the app's: words cut to fit after the batch's writes, 432 reads after a
+write a switch (`readsAfterAWrite`, led by `text`), `VirtualList` placing its rows through reactive steps, 700 to 1,600
+style writes to elements with no box, and `WebHover` hit-testing the page every frame while the pointer rested. The
+target was under about 50 ms.
+
+**A list kept out of sight places nothing.** A list out of the page asked the rows beyond its view for after the next
+frame (`makeAhead`), and the lay that came for them, waiting for the end of the turn, lost that it was for them: it made
+none, asked again, and every kept conversation set aside placed its rows every frame for as long as it was aside (most
+of the main thread's time in the replay below). The deferred lay now carries what it was for (`ahead`). A list at rest
+(`Activity`: a tab behind, a view set aside) owes its place and makes it once as it wakes (`Container.woke`, which
+`Activity` calls where it laid a container out); a list hidden, itself or by what it is in, is placed as it shows
+(`isActive`, made only for a list once hidden); in a `LayoutPass.batch` it is placed once as the batch closes
+(`LayoutPass.whenClosed`), with everything the batch changed, not at each step of it (its items, then its width, then
+what it shows), and what reads its rows in the batch (`rowAt`, `rows`, `redecorate`) has them placed first. A row put
+away rests (`Activity.hide(row, Hidden)`) until it is placed again, so what it is handed meanwhile (no item) is written
+once, as it shows, with its next item's values.
+
+**Words cut by the page.** Where the platform cuts a line at a limit with an ellipsis itself and wraps words there
+(`Platform.cutsAtLimit`: the web, `text-overflow` and `max-width`), a `TextView` held to `maxWidth` with no lines, no
+box of its own and an end cut is written whole and held to the limit, and nothing is measured (`cutByPlatform`):
+measuring it, just after writing it, made the browser lay the page out for each row handed an item. Whether a line is
+cut (`elided`, which a row's tip reads) is the canvas guess at its width (`textWidthGuess`); where there is none, and on
+every other platform, the words are measured and cut as before (`measureCut`), as are a start or middle cut, `maxLines`
+and words kept to their box. The web's `setTextLimit` writes nothing where the limit is as it was.
+
+**Nothing written that cannot show.** On the web a node hidden itself (`setVisible(false)`, not one laid out to be
+measured) keeps what changes nothing of its size, its place, colours, opacity and corners, and writes it once as it
+shows; what decides its size is written at once, so a hidden component still measures as it is and keeps its room (the
+rule above: what is hidden but takes its room is not put to rest).
+
+**The pointer looks only where something under it changed.** `WebHover.changed` is told what changed, and looks once the
+frame is drawn (a timeout from the frame's callback), when the page is laid out already: where something changed holds
+what the pointer was over, or its box now holds the pointer (read then, which lays nothing out), or more than 64 things
+changed, it hit-tests; else nothing. An agent's progress moving every frame away from a resting pointer made the page
+hit-test, and lay itself out first, every frame.
+
+**Checked.** webcheck's SwitchCheck (`switchPage/switchCheck`, in the landing tier for shared/ and web/) replays a large
+kept switch on webcheck/switch-page's `SwitchScreen` (58 conversations with tips over four workspaces, five to eight
+kept tabs of kept conversations each, a Folders tree put back, hidden in one, and an IDE's list of some 200 files, both
+shared) in a headless, muted Chrome at 1600 by 1000, and holds each switch to budgets: the main thread's own time of its
+tasks from the press until 1.5 s after (median of 12) at most 50 ms, at most 8 reads after a write, at most 100 style
+writes to elements with no box (a MutationObserver's census, in switches of its own), and no hit test over 3 s of a
+still pointer while a bar moves every frame elsewhere; and the pointer still follows tiles moved under it. Before and
+after, on the same page and machine: main thread 185 ms to 27 (by the clock 213 to 28; the longest task 47 to 18),
+`readsAfterAWrite` 573 to 4, writes 1,024 to 305, boxless writes 390 to 86, and 180 hit tests in 3 s of the still pointer
+to none. memory/memoryCheck within its budgets; desktop/testFull passes.
+
 ## A reply streaming in costs about its own words (2026-11-30)
 
 The chat soak streamed a reply into the transcript at 3.2 MB a second (efaa98aa). Measured per token: on the JVM by

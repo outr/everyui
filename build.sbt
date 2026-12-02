@@ -2078,3 +2078,45 @@ lazy val pdfPage = (project in file("webcheck/pdf-page"))
       out
     }
   )
+
+// --- switchPage: the web page webcheck's SwitchCheck drives ------------------------------------------------------
+// A large screen shaped as Voidcraft's (a sidebar of conversations with tips, a Folders tree put back, kept tabs of
+// kept conversations) switched between kept workspaces in a headless Chrome, held to budgets of main-thread time,
+// reads after a write, style writes without a box and hit tests on a still page (everyui-web-switch-layout-cost.md):
+//   sbt switchPage/switchCheck      fails where a switch is over a budget; the numbers in target/switch/web.md
+@transient val switchBundle = taskKey[File]("The SwitchCheck page in webcheck/switch-page/out-web: main.js, index.html, the fonts and pictures")
+@transient val switchCheck = taskKey[Unit]("Switch the switch page's kept workspaces in a headless Chrome, each switch held to SwitchCheck's budgets")
+lazy val switchPage = (project in file("webcheck/switch-page"))
+  .enablePlugins(ScalaJSPlugin)
+  .dependsOn(web)
+  .settings(
+    name := "everyui-switch-page",
+    publish / skip := true,
+    scalaJSUseMainModuleInitializer := true,
+    Compile / mainClass := Some("everyui.switchpage.SwitchPage"),
+    scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)
+      .withESFeatures(_.withESVersion(org.scalajs.linker.interface.ESVersion.ES2021))),
+    switchBundle := {
+      val root = (ThisBuild / baseDirectory).value
+      val out = baseDirectory.value / "out-web"
+      val linked = (Compile / fastLinkJS).value
+      val dir = (Compile / fastLinkJS / scalaJSLinkerOutputDirectory).value
+      IO.delete(out)
+      IO.copyFile(dir / "main.js", out / "main.js")
+      IO.copyFile(root / "memory" / "web" / "index.html", out / "index.html")
+      (root / "assets" / "fonts" * "*.ttf").get().foreach(f => IO.copyFile(f, out / "fonts" / f.getName))
+      (root / "assets" / "images" * "*").get().foreach(f => IO.copyFile(f, out / "images" / f.getName))
+      out
+    },
+    switchCheck := {
+      val page = switchBundle.value
+      val conv = fileConverter.value
+      val cp = (webcheck / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
+      val root = (ThisBuild / baseDirectory).value
+      IO.createDirectory(root / "target" / "switch")
+      val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
+        cp.mkString(java.io.File.pathSeparator), "everyui.webcheck.SwitchCheck", page.getAbsolutePath, "--report",
+        (root / "target" / "switch" / "web.md").getAbsolutePath)
+      if (scala.sys.process.Process(command, root).! != 0) sys.error("a kept switch is over its budget (target/switch/web.md)")
+    }
+  )
