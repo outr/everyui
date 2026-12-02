@@ -71,6 +71,11 @@ object EveryUIQtJvmPlugin extends AutoPlugin {
         if (absent.nonEmpty) throw new MessageOnlyException("everyuiQtNatives \"host\" builds the Qt layer with g++ " +
           "against " + packages.mkString(", ") + " (pkg-config), and finds no " + absent.mkString(", ") +
           ": install g++ and their development packages (Qt 6.4 or later), or use the prebuilt libraries")
+        // and with embeds the QML modules a guest stands on under the quick renderer, of the Qt the layer is built against
+        if (everyuiQtJvmWeb.value)
+          QtPackages.qmlDirectory().map(QtPackages.qmlMissing).filter(_.nonEmpty).foreach { m =>
+            throw new MessageOnlyException(QtPackages.qmlProblem(m))
+          }
       }
     },
     everyuiQtJvmLibraries := Def.uncached {

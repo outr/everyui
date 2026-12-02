@@ -3,15 +3,26 @@
 <head>
 <meta charset="utf-8">
 <!-- The airspace check's guest (everyui.qt.AirspaceDemo): magenta on its left, clear on its right, saying when it has
-     drawn, each press it hears, and the pointer come over it and gone (onto what lies over it). -->
+     drawn, each press it hears, the pointer come over it and gone (onto what lies over it), and what is chosen in its
+     dropdown (a <select> in its clear part). -->
 <script src="everyui-embed.js"></script>
 <style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
   #paint { position: absolute; left: 0; top: 0; bottom: 0; width: 70%; background: #ff00ff; }
+  #pick { position: absolute; left: 640px; top: 40px; width: 180px; height: 30px; font-size: 16px; }
 </style>
 </head>
 <body>
 <div id="paint"></div>
+<select id="pick">
+  <option value="none" selected>Choose one</option>
+  <option value="red">Red</option>
+  <option value="green">Green</option>
+  <option value="blue">Blue</option>
+  <option value="cyan">Cyan</option>
+  <option value="yellow">Yellow</option>
+  <option value="black">Black</option>
+</select>
 <script>
   var channel = everyuiEmbed.channel('airspace');
   window.addEventListener('load', function () {
@@ -33,6 +44,9 @@
   });
   document.addEventListener('mousedown', function (e) {
     channel.send('down ' + Math.round(e.clientX) + ' ' + Math.round(e.clientY));
+  });
+  document.getElementById('pick').addEventListener('change', function (e) {
+    channel.send('chose ' + e.target.value);
   });
 </script>
 </body>

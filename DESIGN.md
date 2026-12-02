@@ -2643,7 +2643,10 @@ renderers"; raster keeps everything below as it was).
   `QQmlPropertyMap` in its context that its QML handlers write (`heard`, numbered so the same words said twice are told
   twice): no moc, no private header. The embeds' scheme is installed on Qt WebEngine Quick's default profile. The
   library links Qt WebEngine Quick beside its widgets (`QtPackages.web`); a bundle carries the QML modules it is made
-  of (qml/QtWebEngine, QtQuick's and QtQml's), and without them the guest says why once and stays empty.
+  of (qml/QtWebEngine, QtQuick's and QtQml's, and the Qt Quick Controls its delegates are: `QtPackages.webQml`), and
+  without them the guest says why once and stays empty (and without Controls a page's tooltips, dialogs and pickers
+  open nothing; its `<select>` is Chromium's own popup window). A link against the system's Qt with embeds checks the
+  system has them (`everyuiQtCheck`).
 - **Stacked like any item.** The view hangs in an item of the library's (`host`) that the window's view keeps in the
   embed's node's item, first among its children and filling it (`View::embed`, `QuickView::hold`), so the embed's
   children and every overlay after it (a dialog and its sheet, a menu, a toast, a tip, a picker) are drawn over it in
@@ -2972,6 +2975,14 @@ one line that chooses it.
   and leave).
   QtAirspaceSpec (both renderers): the page hears the pointer gone as a menu comes up under it or as it moves onto
   one, back as it returns, and gone as it leaves the window.
+- **A page's `<select>`** opens as Chromium's own list in a popup window of Qt WebEngine's (a QQuickWindow under quick,
+  a widget under raster), over the guest: it needs no Qt Quick Controls. What does need them are Qt WebEngine Quick's
+  delegates (QtWebEngine.ControlsDelegates: a page's tooltips, `alert`, `confirm` and `prompt`, its colour and file
+  pickers), so a bundle carries them (`QtPackages.webQml`: Qt Quick Controls with its Fusion and Basic styles,
+  Templates, Layouts, Window, Shapes, Dialogs, QtQml's Models and WorkerScript, Qt.labs.folderlistmodel), and a link
+  against the system's Qt with embeds checks it has them. The test hooks hand a press to a popup of the app's that
+  lies over the point (`eui_test_window_pointer` gives 2; `click` logs it), as the system gives a mouse's to the window
+  on top. QtAirspaceSpec (both renderers): a dropdown opened, an option chosen, the page told, and the list gone.
 
 ## Several windows in one runtime (2026-12-01)
 

@@ -7182,12 +7182,18 @@ stderr, and `Platform.info` names the renderer drawing. What it draws is raster'
 pictures are raster's (words, a blur, a small thing turned) and within anti-aliasing elsewhere (DESIGN.md: "The quick
 renderer at raster's parity"); the pointer, the wheel, touch, the keyboard, input methods and editing work under it as
 under raster (DESIGN.md: "Input and editing on Quick"), and a screen reader reads the same tree as under raster, each
-part where it is drawn (DESIGN.md: "Accessibility on Quick"). Every window of
-the app is drawn by it, each its own Qt Quick window, and a tray's popover too. An embed's web guest is Qt WebEngine Quick's WebEngineView in the scene graph, so overlays are
-drawn over it and a clear page shows what lies under it (`MonacoEditor(transparent = true)` over a picture shows the
-picture, where raster shows its box's colour); a player's frames are drawn as textures (DESIGN.md: "Embeds on
-Quick"). For an embed under it a user's machine needs Qt WebEngine's QML module beside its runtime
-(`qml6-module-qtwebengine` on Debian and Ubuntu; `qt6-webengine` on Arch has it), which a bundled Qt carries.
+part where it is drawn (DESIGN.md: "Accessibility on Quick"). Every window of the app is drawn by it, each its own Qt
+Quick window, and a tray's popover too. An embed's web guest is Qt WebEngine Quick's WebEngineView in the scene graph,
+so overlays are drawn over it and a clear page shows what lies under it (`MonacoEditor(transparent = true)` over a
+picture shows the picture, where raster shows its box's colour); a player's frames are drawn as textures (DESIGN.md:
+"Embeds on Quick"). For an embed under it a user's machine needs Qt WebEngine's QML modules beside its runtime, and
+the Qt Quick Controls its delegates are made of (a page's tooltips, `alert`, `confirm` and `prompt`, its colour and
+file pickers; a `<select>` is Chromium's own list in a popup window and needs none): on Debian and Ubuntu
+`qml6-module-qtwebengine`, `qml6-module-qtwebengine-controlsdelegates`, `qml6-module-qtquick-controls`, `-templates`,
+`-layouts`, `-dialogs`, `-window` and `-shapes`, `qml6-module-qtqml-models`, `-workerscript` and
+`qml6-module-qt-labs-folderlistmodel` (`qt6-declarative` and `qt6-webengine` on Arch, Fedora's the same, have them).
+A bundled Qt carries them, and a link against the system's Qt with embeds checks it has them (`everyuiQtCheck`, and
+`everyuiQtJvmCheck` with `everyuiQtNatives := "host"`), naming those it does not (`QtPackages.webQml`).
 
 **Older Qt.** On Qt before 6.11 a switch is a check box to a screen reader (the same checked state); before 6.8 an
 announcement is an alert shown afresh, polite or not, and timers keep whole milliseconds; before 6.6 the embeds'
@@ -7342,11 +7348,11 @@ lines against the box less a pixel, so a last line as tall as the room for it, o
 measures a line at 20.5 where Qt rounds it to 21), counted as a line that does not show. Words now fit where their
 height is within a pixel a line of the box (at most half a line).
 
-A `--walk=` has `until:words[:seconds]` (wait for a logged line), `click:x:y`, `wheelat:x:y:dy` and `typein:words`
-(input handed to the window as the system hands it, so an overlay or an embed's web view takes it as it would a
-person's), `window` (the window's native id and how many times its surface was let go), and `audit` (the layer's
-count since the last: under the quick renderer the frames it drew, the nodes it synced, the textures and layers it
-made and drew, and those it holds).
+A `--walk=` has `until:words[:seconds]` (wait for a logged line), `click:x:y`, `wheelat:x:y:dy` and
+`typein:words` (input handed to the window as the system hands it, so an overlay or an embed's web view takes it as
+it would a person's, and a popup of the app's over the point, a page's dropdown, takes a click), `window` (the window's
+native id and how many times its surface was let go), and `audit` (the layer's count since the last: under the quick
+renderer the frames it drew, the nodes it synced, the textures and layers it made and drew, and those it holds).
 
 In EveryUI's own build, `sbt monacoQt/nativeLink` and `terminalQt/nativeLink` build the gallery and the demo, and
 `monacoQtPublished/publishLocal` and `terminalQtPublished/publishLocal` the artifacts. Players and voice audio are in

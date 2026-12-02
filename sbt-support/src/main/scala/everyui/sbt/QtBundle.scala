@@ -20,7 +20,8 @@ import scala.sys.process.*
   *                     engine, the input contexts (IBus, compose, and fcitx5's, Fcitx5Qt), the portal's theme, and with
   *                     players Qt Multimedia's FFmpeg
   *   libexec/          with embeds QtWebEngineProcess (and its qt.conf), resources/ and translations/qtwebengine_locales/
-  *   qml/              with embeds the QML modules of a guest under the quick renderer: QtWebEngine, QtQuick's and QtQml's
+  *   qml/              with embeds the QML modules of a guest under the quick renderer: QtWebEngine, QtQuick's and QtQml's,
+  *                     Qt Quick Controls' (QtPackages.webQml)
   *   LICENSES/, SOURCE.md   QtLicences
   * }}}
   *
@@ -86,15 +87,18 @@ object QtBundle {
       }
       tree("resources")
       tree("translations/qtwebengine_locales")
-      // the QML modules a guest is made of under the quick renderer (its WebEngineView), and what they stand on: their
-      // plugins followed for the libraries they need
-      tree("qml/QtWebEngine")
-      val modules = Seq("qml/QtQml", "qml/QtQuick").flatMap { dir =>
-        Option(new File(prefix, dir).listFiles()).toSeq.flatten.filter(_.isFile).sortBy(_.getName)
-          .map(f => take(dir + "/" + f.getName, new File(out, dir + "/" + f.getName)))
-      }
-      val qml = Option(new File(out, "qml/QtWebEngine").listFiles()).toSeq.flatten.filter(_.getName.endsWith(".so"))
-      process +: (qml ++ modules.filter(_.getName.endsWith(".so")))
+      // the QML modules a guest is made of under the quick renderer (its WebEngineView, and its delegates' Qt Quick
+      // Controls: a page's tooltips, dialogs and pickers, QtPackages.webQml), and what they stand on: their plugins
+      // followed for the libraries they need. Each module's own files, and its directories that are no module of their
+      // own (a style's pictures, its QML files); a module in it is taken only where it is named
+      def module(dir: String): Seq[File] = Option(new File(prefix, dir).listFiles()).toSeq.flatten.sortBy(_.getName)
+        .flatMap { f =>
+          if (f.isFile) Seq(take(dir + "/" + f.getName, new File(out, dir + "/" + f.getName)))
+          else if (new File(f, "qmldir").isFile) Nil
+          else module(dir + "/" + f.getName)
+        }
+      val modules = QtPackages.webQml.flatMap(m => module("qml/" + m))
+      process +: modules.filter(_.getName.endsWith(".so"))
     }
     // the program, or the JVM's jars and libraries
     val programs = program.toSeq.map { p =>

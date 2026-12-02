@@ -270,10 +270,12 @@ int32_t eui_test_window_type(const char *text);
 // hands it on to raster's widgets): each drives either renderer as a person's input would (DESIGN.md: "Input and
 // editing on Quick"). The pointer at the window's point: pressed (1), moved (2), released (3), pressed as a double
 // click's second (4), come into the window (5), gone (6); `button` 1 primary, 2 secondary, 3 middle, 4 back, 5 forward;
-// `modifiers` as eui_test_chord's, 16 the mouse Qt makes of a finger. A mouse wheel's notches (as eui_test_notch). A
-// key by its web name pressed (`kind` 1), released (0) or both (2), the focus asked first of a shortcut. An input
-// method's preedit (not null) and commit for the focus, then in `out` whether it takes an input method and the caret's
-// box in the window where the input method puts its candidates (x, y, width, height). A finger put down (1), moved (2),
+// `modifiers` as eui_test_chord's, 16 the mouse Qt makes of a finger; a popup of the app's over the point (a web
+// page's dropdown, a window of its own) has it, as the system gives it the window on top (2 where it took it). A
+// mouse wheel's notches (as eui_test_notch). A key by its web name pressed (`kind` 1), released (0) or both (2), the
+// focus asked first of a shortcut. An input method's preedit (not null) and commit for the focus, then in `out` whether
+// it takes an input method and the caret's box in the window where the input method puts its candidates (x, y, width,
+// height). A finger put down (1), moved (2),
 // lifted (3), and the mouse Qt makes of it where nothing took the touch. The cursor the window shows (a Qt::CursorShape),
 // the node with the keyboard's focus (`active` 1 where the window has the system's focus), and a popup open over the
 // window (a context menu: its corner in the window and its entries, in `out`).

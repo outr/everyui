@@ -5289,17 +5289,29 @@ int32_t eui_test_window_pointer(int32_t kind, double x, double y, int32_t button
     QCoreApplication::sendEvent(w, &e);
     return 1;
   }
+  // (where the screen has a popup of the app's over the point, a web page's dropdown, its own window, it is the
+  // popup's, as the system gives a mouse's to the window on top: 2)
+  QPointF to = at;
+  int32_t taken = 1;
+  for (QWindow *p : QGuiApplication::topLevelWindows())
+    if (p != w && p->isVisible() && (p->type() == Qt::Popup || p->type() == Qt::ToolTip) &&
+        p->geometry().contains(global.toPoint())) {
+      w = p;
+      to = p->mapFromGlobal(global);
+      taken = 2;
+      break;
+    }
   const Qt::MouseButton b = button == 1 ? Qt::LeftButton : button == 2 ? Qt::RightButton : button == 3 ? Qt::MiddleButton
                             : button == 4 ? Qt::BackButton : button == 5 ? Qt::ForwardButton : Qt::NoButton;
   QEvent::Type type = kind == 1 ? QEvent::MouseButtonPress : kind == 4 ? QEvent::MouseButtonDblClick
                       : kind == 2 ? QEvent::MouseMove : QEvent::MouseButtonRelease;
   if (kind == 1 || kind == 4) held |= b;
   else if (kind == 3) held &= ~Qt::MouseButtons(b);
-  QMouseEvent e(type, at, at, global, kind == 2 ? Qt::NoButton : b, held, heldOf(modifiers),
+  QMouseEvent e(type, to, to, global, kind == 2 ? Qt::NoButton : b, held, heldOf(modifiers),
                 modifiers & 16 ? touchScreen() : QPointingDevice::primaryPointingDevice());
   e.setTimestamp(windowStamp());
   QCoreApplication::sendEvent(w, &e);
-  return e.isAccepted() ? 1 : 0;
+  return e.isAccepted() ? taken : 0;
 }
 
 // a wheel's turn of `dy` pixels (a touchpad's, down for more than 0) at the window's point `x`, `y`, handed to the window

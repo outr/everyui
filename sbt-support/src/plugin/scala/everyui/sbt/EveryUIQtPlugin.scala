@@ -148,6 +148,12 @@ object EveryUIQtPlugin extends AutoPlugin {
       val absent = QtPackages.missing(web, media, n => QtPackages.exists(n, if (n == QtPackages.curl) pkgConfig else qt))
       // the problem alone, without a stack trace under it
       if (absent.nonEmpty) throw new sbt.internal.util.MessageOnlyException(QtPackages.problem(web, media, absent))
+      // and with embeds, on the system's Qt, the QML modules a guest stands on under the quick renderer (a bundle
+      // carries its own), where its QML directory is found here
+      if (web && everyuiQtSdk.value.isEmpty && QtShaders.within(pkgConfig)._1.isEmpty)
+        QtPackages.qmlDirectory(pkgConfig).map(QtPackages.qmlMissing).filter(_.nonEmpty).foreach { m =>
+          throw new sbt.internal.util.MessageOnlyException(QtPackages.qmlProblem(m))
+        }
       // and the tools that bake the quick renderer's shaders, of the same Qt
       val (container, query) = QtShaders.within(qt)
       QtShaders.tools(c => QtNatives.local(container ++ c), query).left.foreach { m =>

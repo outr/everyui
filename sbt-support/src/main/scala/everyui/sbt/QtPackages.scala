@@ -60,6 +60,39 @@ object QtPackages {
       missing.mkString(", ") + ": install their development packages (Qt 6.4 or later: base, Svg, Declarative (Quick)" +
       (if (media) ", Multimedia" else "") + (if (web) ", WebEngine" else "") + ", and libcurl)"
 
+  /** The QML modules a web guest stands on under the quick renderer, by their directories under a Qt's qml/: Qt
+    * WebEngine Quick's WebEngineView and its delegates (QtWebEngine.ControlsDelegates: a page's tooltips, its
+    * `alert`, `confirm` and `prompt`, its colour and file pickers; its `<select>` is Chromium's own popup window),
+    * which import Qt Quick Controls (its Fusion style, Linux's, and Basic under it), Templates, Layouts and Dialogs
+    * (with Qt.labs.folderlistmodel, its file dialog's), and what those depend on. An app with embeds bundles them
+    * (QtBundle); on the plain path the system's must have them, which the check before a link says (`qmlMissing`). */
+  val webQml: Seq[String] = Seq("QtQml", "QtQml/Models", "QtQml/WorkerScript", "QtQuick", "QtQuick/Window",
+    "QtQuick/Shapes", "QtQuick/Layouts", "QtQuick/Templates", "QtQuick/Controls", "QtQuick/Controls/impl",
+    "QtQuick/Controls/Basic", "QtQuick/Controls/Basic/impl", "QtQuick/Controls/Fusion", "QtQuick/Controls/Fusion/impl",
+    "QtQuick/Dialogs", "QtQuick/Dialogs/quickimpl", "Qt/labs/folderlistmodel", "QtWebEngine",
+    "QtWebEngine/ControlsDelegates")
+  /** The distributions' packages that hold them where Qt is split up (Debian and Ubuntu; Fedora's and Arch's Qt
+    * Declarative and Qt WebEngine hold them all). */
+  val webQmlPackages: Seq[String] = Seq("qml6-module-qtqml-models", "qml6-module-qtqml-workerscript",
+    "qml6-module-qtquick", "qml6-module-qtquick-window", "qml6-module-qtquick-shapes", "qml6-module-qtquick-layouts",
+    "qml6-module-qtquick-templates", "qml6-module-qtquick-controls", "qml6-module-qtquick-dialogs",
+    "qml6-module-qt-labs-folderlistmodel", "qml6-module-qtwebengine", "qml6-module-qtwebengine-controlsdelegates")
+
+  /** Where the Qt that `pkgConfig` finds keeps its QML modules (qtpaths6's QT_INSTALL_QML, from Qt6Core's bindir). */
+  def qmlDirectory(pkgConfig: Seq[String] = QtPackages.pkgConfig): Option[java.io.File] =
+    Seq("qtpaths6", "qtpaths").flatMap(tool(_, pkgConfig)).headOption
+      .flatMap(t => Try(Process(Seq(t.getPath, "--query", "QT_INSTALL_QML")).!!.trim).toOption)
+      .filter(_.nonEmpty).map(new java.io.File(_)).filter(_.isDirectory)
+
+  /** The modules of `webQml` that `qml` (a Qt's qml/) does not have. */
+  def qmlMissing(qml: java.io.File): Seq[String] = webQml.filterNot(m => new java.io.File(qml, m + "/qmldir").isFile)
+
+  /** What a build says where QML modules are missing: each of them, and what to install. */
+  def qmlProblem(missing: Seq[String]): String =
+    "The Qt backend's embeds under the quick renderer stand on QML modules of the system's Qt, which has no " +
+      missing.map(_.replace('/', '.')).mkString(", ") + ": install them (Debian and Ubuntu: " +
+      webQmlPackages.mkString(" ") + "; Fedora and Arch: Qt Declarative and Qt WebEngine)"
+
   /** A tool of Qt's (qsb, Shader Tools' shader compiler) in the bin/ of the Qt that `pkgConfig` finds (Qt6Core's
     * bindir: /usr/lib/qt6/bin on Arch, the bundled Qt's bin/), where it is there. */
   def tool(name: String, pkgConfig: Seq[String] = QtPackages.pkgConfig): Option[java.io.File] =

@@ -6,18 +6,20 @@ import everyui.render.Platform
 import everyui.ui
 
 /** `--demo=airspace` (the Qt example only): a web guest under EveryUI's overlays, for the check of what is drawn over
-  * an embed and what a click there reaches (QtAirspaceSpec). A rounded panel that clips holds an embed whose page is
-  * magenta on its left and clear on its right (its embed's own colour showing through); the buttons along the top put
-  * up a dialog, a menu, a toast and a tip over the magenta, close them, and show the embed (hidden at first, so the
-  * window is there before the first web view is made). Logs `airspace up` once drawn, `airspace guest ready` once the
-  * guest's page has drawn, `airspace guest down <x> <y>` for a press the guest heard, `airspace chose <item>` for a
-  * menu's entry chosen, and `airspace shown <what> <left> <top> <width> <height>` for each overlay put up, its box in
+  * an embed and what a click there reaches (QtAirspaceSpec). A rounded panel that clips holds an embed whose
+  * page is magenta on its left and clear on its right (its embed's own colour showing through); the buttons
+  * along the top put up a dialog, a menu, a toast and a tip over the magenta, close them, and show the embed
+  * (hidden at first, so the window is there before the first web view is made). Logs `airspace up` once drawn,
+  * `airspace guest ready` once the guest's page has drawn, `airspace guest down <x> <y>` for a press the guest
+  * heard, `airspace guest over <n>` and `airspace guest left <n>` as the pointer comes over the page and goes,
+  * `airspace guest chose <value>` for an option chosen in its dropdown, `airspace chose <item>` for a menu's
+  * entry chosen, and `airspace shown <what> <left> <top> <width> <height>` for each overlay put up, its box in
   * the window. With `--auto=1` it runs with no walk, as a launch from the desktop does: the embed shown as the
-  * window is drawn, and `airspace window <pid> <native id> <surfaces let go>` logged before and after its page has
-  * drawn, and `airspace swap <interval>` (the swap interval its surface asks for: 0), then it ends. With `--behind=1`
-  * the embed has no colour of its own and a picture lies under the guest's clear part (`behindAt`), the same picture
-  * drawn beside the panel (`besideAt`) to hold it to: where a guest is seen through (the quick renderer's), the
-  * picture shows through its page. */
+  * window is drawn, and `airspace window <pid> <native id> <surfaces let go>` logged before and after its page
+  * has drawn, and `airspace swap <interval>` (the swap interval its surface asks for: 0), then it ends. With
+  * `--behind=1` the embed has no colour of its own and a picture lies under the guest's clear part (`behindAt`),
+  * the same picture drawn beside the panel (`besideAt`) to hold it to: where a guest is seen through (the quick
+  * renderer's), the picture shows through its page. */
 object AirspaceDemo {
   /** The guest's site: its page among the example's resources. */
   val site: EmbedSite = EmbedSite("airspace", "everyui-airspace")
@@ -28,6 +30,9 @@ object AirspaceDemo {
   /** The embed's box in the window, and where the menu is put up. */
   val embedBox: (Double, Double, Double, Double) = (20.0, 66.0, 860.0, 560.0)
   val menuAt: (Double, Double) = (60.0, 120.0)
+  /** The middle of the dropdown (a `<select>`) in the guest's clear part, in the window: the page says `chose <value>`
+    * as one of its options is chosen. */
+  val selectAt: (Double, Double) = (embedBox._1 + 640.0 + 90.0, embedBox._2 + 40.0 + 15.0)
   /** With `--behind=1`: the picture's size, and its corner under the guest's clear part and beside the panel. */
   val pictureSize: Double = 48.0
   val behindAt: (Double, Double) = (760.0, 500.0)

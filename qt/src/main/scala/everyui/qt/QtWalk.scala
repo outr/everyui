@@ -30,7 +30,8 @@ import everyui.render.Platform
   *   await:file    wait until `file` exists (`:seconds` after, 60 by default), as `until` waits for a line: a check's
   *                 own pace, which makes it once it has read what it wanted of the app as it stands
   *   click:x:y     a press and release at the window's point handed to the window as the system hands a mouse's: Qt
-  *                 finds what is on top there, an overlay or an embed's web view (`point` goes to the layer alone)
+  *                 finds what is on top there, an overlay or an embed's web view (`point` goes to the layer alone);
+  *                 a popup of the app's over the point (a web page's dropdown, a window of its own) has it, logged
   *   wheelat:x:y:dy  a wheel's turn of `dy` pixels handed to the window at its point `x`, `y`, as `click` hands a press
   *   typein:words  words typed, handed to the window, which gives them to what has the focus (an embed's web view too)
   *   keyin:name:m  the key `name` pressed and released with modifiers `m` (1 Ctrl, 2 Meta, 4 Alt, 8 Shift) as the keyboard
@@ -228,7 +229,8 @@ object QtWalk {
           return
         case "click" =>
           val at = what.split(':').map(_.toDouble)
-          Abi.eui_test_window_mouse(1, at(0), at(1))
+          // (2: a popup of the app's over the point took it, a web page's dropdown)
+          if (Abi.eui_test_window_mouse(1, at(0), at(1)) == 2) Platform.log("[walk] click on a popup")
           Abi.eui_test_window_mouse(3, at(0), at(1))
         case "wheelat" =>
           val n = what.split(':').map(_.toDouble)

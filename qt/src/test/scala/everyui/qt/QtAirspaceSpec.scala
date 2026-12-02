@@ -195,6 +195,32 @@ class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll wi
         }
       }
 
+      "open a dropdown of the guest's page over it, and choose in it" in {
+        // a page's <select>: its options are a popup window of Qt WebEngine's own over the guest (Chromium's list, drawn
+        // in a QQuickWindow under the quick renderer, a widget under raster), which a click on them reaches as the
+        // system gives a mouse's to the window on top
+        val selectDir = new File(dir, "select")
+        val (sx, sy) = AirspaceDemo.selectAt
+        val run = QtOnDisplay.run(SpecApps.example, Seq("--demo=airspace", "--size=900x640",
+          "--assets=" + QtOnDisplay.assets), List("until:airspace up", "point:" + press("Show"),
+          "until:airspace guest ready:90", "wait:1", "click:" + sx + ":" + sy, "wait:1.5", "log:opened",
+          // an option two or three down the list the dropdown opened under it
+          "click:" + sx + ":" + (sy + 70.0), "until:airspace guest chose:10", "log:chosen", "wait:0.6",
+          "click:" + sx + ":" + (sy + 70.0), "wait:0.6", "log:closed", "quit").mkString(";"), scale, selectDir)
+        def between(from: String, to: String): List[String] =
+          run.after("[walk] log:" + from).takeWhile(!_.contains("[walk] log:" + to))
+        val said = run.lines.filter(_.contains("[ui] airspace guest chose "))
+        withClue(run.lines.takeRight(40).mkString("\n")) {
+          run.code shouldBe 0
+          // the option's click the dropdown's, and what it chose the page's
+          between("opened", "chosen").exists(_.contains("[walk] click on a popup")) shouldBe true
+          said.size shouldBe 1
+          said.head.split(' ').last should not be "none"
+          // and closed once chosen: the same place again is the page's
+          between("chosen", "closed").exists(_.contains("[walk] click on a popup")) shouldBe false
+        }
+      }
+
       "leave the guest as it was once every overlay has closed" in {
         val after = shot("after.png")
         magenta(at(after, ex + 30.0, ey + 30.0)) shouldBe true
