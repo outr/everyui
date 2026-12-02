@@ -55,13 +55,17 @@ class FrameLoopSpec extends FxSpec {
     Manager.frames - before
   }
 
-  /** Wait until no frame has run for half a second: whether that came before a bound that only a loop that never
-    * stops reaches, however busy the machine. */
+  /** Wait until the loop has stopped (`Frames.running` false: no frame asked for, none wanted) and no frame has run for
+    * half a second: whether that came before a bound that only a loop that never stops reaches, however busy the
+    * machine. Half a second without a frame alone was not enough: where the process was held up in the middle of the
+    * frames a change runs, the frames still to come came after it, and were counted as frames run with nothing on the
+    * screen (2 where 0, once, on a loaded machine). */
   private def settled(): Boolean = {
     val until = System.currentTimeMillis() + 20000L
-    var still = framesIn(500L) == 0
-    while (!still && System.currentTimeMillis() < until) still = framesIn(500L) == 0
-    still
+    def still: Boolean = framesIn(500L) == 0 && !fx(Frames.running)
+    var done = still
+    while (!done && System.currentTimeMillis() < until) done = still
+    done
   }
 
   /** Wait until more than `count` frames have run since `from` (a count of `Manager.frames`): whether they did, before
