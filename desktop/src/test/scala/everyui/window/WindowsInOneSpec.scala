@@ -220,9 +220,11 @@ class WindowsInOneSpec extends FxSpec {
         stage.setX(70.0)
         stage.setWidth(420.0)
       }
+      // (said once, as it holds: X without a window manager reports the earlier places and sizes it was given after the
+      // later ones, so the geometry goes back and forth a few times before it settles, 420 wide, 500, then 420 again;
+      // a look after this one could come in between)
       eventually(two.geometry().exists(g => g.x == 70 && g.width < first.width &&
         g.width == FxWindow.of(two).scene.getWidth.round.toInt)) shouldBe true
-      fx(two.geometry().get.width) should be < first.width
     }
 
     "bring a session of windows back with their paths, sizes and places" in {
@@ -237,9 +239,9 @@ class WindowsInOneSpec extends FxSpec {
       eventually(three.geometry().exists(g => g.x == 200 && g.width < 400)) shouldBe true
       val session = fx(List(two, three).map(w => (w.within(Platform.path()), w.geometry())))
       val back = fx(session.map((path, at) => Desktop.opened(path, at)))
-      eventually(back.forall(_.geometry().nonEmpty)) shouldBe true
+      // each where it was, once X has reported the places it was given in turn (as above, they come back and forth)
+      eventually(back.map(_.geometry()) == session.map(_._2)) shouldBe true
       fx(back.map(w => w.within(Platform.path()))) shouldBe session.map(_._1)
-      fx(back.map(_.geometry().get)) shouldBe session.map(_._2.get)
       kept.nonEmpty shouldBe true
       fx(back.foreach(_.close()))
       eventually(back.forall(!_.isOpen)) shouldBe true
