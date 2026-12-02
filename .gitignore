@@ -9,6 +9,7 @@ project/project/
 # emitted channels and bundles (regenerate with emitRoku / scala-cli)
 out-roku/
 out-roku-assets/
+out-roku-demos/
 out-swift/
 out-js/
 out-apk/

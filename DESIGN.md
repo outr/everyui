@@ -3786,13 +3786,20 @@ focus handling. Run `tools/check.sh --android --device` before each commit.
     checks of what the change reaches, from `git diff --name-only` against `base` (where HEAD left origin/master by
     default) and the uncommitted and untracked files. The shared layer, the example app, reactify, the network module
     and the assets reach every backend: desktop's, qt's and qtJvm's specs (`testFull`), the web's link, Android's
-    compile, both emitters and the web's memory. A backend's own directory reaches its own checks (qt/ its drawing
-    checks too: both smoke walks and both scaled runs; android/ the R8 APK; published/android the API check; compiler/
-    and swift/ the compiler's specs and the emitters; seo/ its specs); words for people (`*.md`) nothing; a path no rule
-    knows (build.sbt, project/) every check but the release's own.
+    compile, both emitters (the Roku channel run in brs-engine besides: `roku/demoCheck`) and the web's memory. A
+    backend's own directory reaches its own checks (qt/ its drawing checks too: both smoke walks and both scaled runs;
+    android/ the R8 APK; published/android the API check; compiler/ and swift/ the compiler's specs and the emitters;
+    seo/ its specs); words for people (`*.md`) nothing; a path no rule knows (build.sbt, project/) every check but the
+    release's own.
   - `sbt releaseCheck`, before every release, in its clone: `clean`, `Test/compile`, every spec (`testFull`), every
     check `landing` can ask for, and the release's own: the R8 APK, the API check, every published Qt artifact and the
     galleries' native links. The tier a release is gated on; `landing` never stands in for it.
+  - `roku/demoCheck` (project/RokuDemos.scala), wherever the Roku channel is emitted: the example channel's demos
+    (chat, Markdown, the composer, `demo=seam` and two dozen more) each run 40 s in brs-engine (`brs-cli`, from npm's
+    brs-node, by EVERYUI_BRS_CLI or the PATH; lowsbt names the one in the scratch directory), failing on any runtime
+    error or a demo that never launched; the consoles are in roku/out-roku-demos. A strict emit and the lint pass a
+    channel that stops on its first `.` on `invalid`: `Double.NegativeInfinity`, written as a member of a module a Roku
+    does not have, took the chat and Markdown demos down that way and landed past both.
   - `testFull`, never `test`, wherever every spec must run: sbt 2's `test` passes over a suite whose result its cache
     holds, and with one cache for every clone that is any clone's result.
 - **Build cost** (measured 2026-11-30 on the 32-core, 124 GB desktop, CPU-seconds of the whole process tree; the

@@ -11,12 +11,15 @@ import scala.sys.process.*
   * published artifacts and the galleries' links).
   *
   * `releaseCheck` is the full tier: everything, every spec run whatever a cache holds (`testFull`), and every
-  * release-only check. A release runs it, in a fresh clone, before publishing. */
+  * release-only check. A release runs it, in a fresh clone, before publishing.
+  *
+  * Wherever the Roku channel is emitted, it is also run (`roku/demoCheck`: its demos in brs-engine,
+  * project/RokuDemos.scala), which a strict emit and the lint cannot stand in for. */
 object Landing {
   /** Each change of the shared layer reaches every backend: the specs of the three that run on this machine, and the
     * build of the others. */
   val core: Seq[String] = Seq("desktop/testFull", "qt/testFull", "qtJvm/testFull", "web/fastLinkJS", "android/compile",
-    "roku/emitRoku", "tvos/emitSwift", "memory/memoryCheck")
+    "roku/demoCheck", "tvos/emitSwift", "memory/memoryCheck")
 
   /** The Qt checks that draw: what a change of the Qt backend asks for besides its specs. */
   val qtDrawn: Seq[String] = Seq("qt/qtSmoke", "qtJvm/qtSmoke", "qt/scaledTest", "qtJvm/scaledTest", "qt/quickTest",
@@ -46,15 +49,15 @@ object Landing {
     "published/" -> Seq("Test/compile"),
     "qt/jvm/floor.Containerfile" -> Seq("qtJvmNatives/qtJvmLibraries", "qtJvm/testFull"),
     "qt/" -> (Seq("qt/testFull", "qtJvm/testFull") ++ qtDrawn),
-    "compiler/" -> Seq("compiler/testFull", "roku/emitRoku", "tvos/emitSwift"),
-    "compiler-api/" -> Seq("roku/emitRoku", "tvos/emitSwift"),
+    "compiler/" -> Seq("compiler/testFull", "roku/demoCheck", "tvos/emitSwift"),
+    "compiler-api/" -> Seq("roku/demoCheck", "tvos/emitSwift"),
     "swift/" -> Seq("compiler/testFull", "tvos/emitSwift"),
-    "roku/" -> Seq("roku/emitRoku"),
+    "roku/" -> Seq("roku/demoCheck"),
     "tvos/" -> Seq("tvos/emitSwift"),
     "seo/" -> Seq("seo/testFull"),
     "monaco/" -> Seq("monacoDesktop/testFull", "monacoQt/nativeLink"),
     "terminal/" -> Seq("terminalDesktop/testFull", "terminalQt/nativeLink"),
-    "sbt-support/" -> Seq("sbtEveryui/compile", "android/packageApk", "roku/emitRoku", "tvos/emitSwift", "web/fastLinkJS",
+    "sbt-support/" -> Seq("sbtEveryui/compile", "android/packageApk", "roku/demoCheck", "tvos/emitSwift", "web/fastLinkJS",
       "desktop/testFull", "qt/qtSmoke"),
     "server/" -> Nil, "checks/" -> Nil, "webcheck/" -> Nil, "work/" -> Nil, "bugs/" -> Nil)
 

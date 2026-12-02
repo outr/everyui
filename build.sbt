@@ -45,6 +45,10 @@ lazy val forkedJvm: Seq[String] = Seq("-Xmx2g", "-XX:+UseParallelGC", "-XX:Paral
 
 @transient val emitRoku = taskKey[File]("Compile this project, and the libraries it emits with, into a Roku channel")
 
+/** The example channel emitted and its demos run in brs-engine (project/RokuDemos.scala), each console in
+  * roku/out-roku-demos: a demo that stops on a runtime error fails it. */
+@transient val demoCheck = taskKey[Unit]("Emit the example Roku channel and run its demos in brs-engine, failing on a runtime error")
+
 /** The compiler's runtime classpath, in `compiler/out/classpath.txt`: what an app's build outside this one reads to
   * emit its own channel with RokuChannel.emit. */
 @transient val compilerClasspath = taskKey[File]("Compile the Roku compiler and write its runtime classpath to compiler/out/classpath.txt")
@@ -405,6 +409,12 @@ lazy val roku = (project in file("roku"))
         case None => RokuChannel.budget(log.info(_), outDir)
       }
       outDir
+    },
+    demoCheck := {
+      val failed = RokuDemos.check(emitRoku.value, baseDirectory.value / "out-roku-demos", streams.value.log.info(_))
+      if (failed.nonEmpty)
+        sys.error("roku/demoCheck: " + failed.size + " demo(s) stopped in brs-engine (consoles in roku/out-roku-demos):\n" +
+          failed.mkString("\n"))
     }
   )
 
