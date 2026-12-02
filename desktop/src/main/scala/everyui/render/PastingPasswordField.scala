@@ -6,7 +6,10 @@ import javafx.scene.control.{PasswordField, Skin}
 /** A JavaFX `PasswordField` (a secret) whose pastes, by the keys or the context menu, are put to the app before they
   * land (`Pasting`), whose caret blinks only while it has the focus, and whose choice is kept as the focus moves
   * between other nodes (`PastingTextField`). */
-final class PastingPasswordField extends PasswordField {
+final class PastingPasswordField extends PasswordField with Related {
+  override def queryAccessibleAttribute(attribute: javafx.scene.AccessibleAttribute, parameters: Object*): Object =
+    answered(attribute, super.queryAccessibleAttribute(attribute, parameters*))
+
   override def paste(): Unit = Pasting.paste(this, () => super.paste())
 
   // its choice kept as the focus moves between other nodes (`KeptSelection`); null while JavaFX's constructor runs

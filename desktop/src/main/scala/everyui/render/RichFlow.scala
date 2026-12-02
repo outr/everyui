@@ -9,7 +9,10 @@ import javafx.scene.text.{Font, FontPosture, FontSmoothingType, FontWeight, Text
   * so a run keeps its own face, weight, slant, size, colour, strike and underline, and a link's run is followed by a
   * click. What no run names is the paragraph's own (`base`, `colour`). JavaFX draws no background behind a run, so a
   * marked span (code) is told by its face and colour alone. A run's `title` is the platform's tooltip over it. */
-class RichFlow extends TextFlow {
+class RichFlow extends TextFlow with Related {
+  override def queryAccessibleAttribute(attribute: javafx.scene.AccessibleAttribute, parameters: Object*): Object =
+    answered(attribute, super.queryAccessibleAttribute(attribute, parameters*))
+
   private var runs: List[TextRun] = Nil
   private var follow: String => Unit = _ => ()
   private var family: String = ""

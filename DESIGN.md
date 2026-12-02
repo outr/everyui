@@ -2865,6 +2865,23 @@ and which windows the app has.
   The guest's page is held as raster holds it (the embed, a filler, the document, down and up).
   Raster in `test`, quick in `quickTest`.
 
+## Accessibility beyond Qt (2026-12-02)
+
+What the other backends give a screen reader of what Quick's section above says on Qt.
+
+- **JavaFX: labelled-by and described-by.** JavaFX links a node to its label through its own `Label.labelFor` alone,
+  which sets a private field of the node; what that field answers is the node's accessible attribute `LABELED_BY`,
+  and every node EveryUI makes (`Related`: a container's pane, a text, a picture, a paragraph, a field, a box of lines)
+  answers it from `Component.labelledBy` instead. macOS (VoiceOver) reads it as the node's title element
+  (`AXTitleUIElement`, which JavaFX gives every node). Windows (UI Automation: Narrator, NVDA, JAWS) takes the label's
+  words as the name of a node that has none of its own, and of a text field, a box of lines and a combo box always:
+  JavaFX names those by their label alone (their own text is their value), so a field had no name there before. JavaFX
+  answers no `LabeledBy` property to UI Automation, so Windows has no relation object, only the name. JavaFX has no
+  relation for a description and no attribute for either relation's other end (label-for, description-for): the words
+  of what describes a node (`describedBy`: its accessible text, a text's words, a paragraph's, or what it holds) are
+  said after its own help text (`HELP`: macOS's `AXHelp`, Windows' help text), as they stand when the reader asks, as a
+  browser reads `aria-describedby`. On Linux JavaFX has no accessibility at all. `RelationSpec`.
+
 ## Several windows in one runtime (2026-12-01)
 
 Voidcraft asked for it and Matt approved it (0.1.80, stream G): every window of a desktop app in one process, where

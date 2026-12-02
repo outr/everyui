@@ -9,7 +9,10 @@ import javafx.scene.control.{Skin, TextField}
   * focus or not: in a field with no focus (no window, or one not in front) it went on blinking unseen, keeping JavaFX
   * pulsing sixty times a second for as long as the field lived, out of the screen too, until it was collected. What
   * is chosen in it is kept as the focus moves between other nodes (`KeptSelection`). */
-final class PastingTextField extends TextField {
+final class PastingTextField extends TextField with Related {
+  override def queryAccessibleAttribute(attribute: javafx.scene.AccessibleAttribute, parameters: Object*): Object =
+    answered(attribute, super.queryAccessibleAttribute(attribute, parameters*))
+
   override def paste(): Unit = Pasting.paste(this, () => super.paste())
 
   // its choice kept as the focus moves between other nodes (`KeptSelection`); null while JavaFX's constructor runs

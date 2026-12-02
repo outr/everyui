@@ -987,9 +987,11 @@ dot inside a card).
 
 Where words on the screen name or describe a control, say so: `field.labelledBy @= Some(caption)` and
 `button.describedBy @= Some(hint)`. A reader then relates the two (the web's `aria-labelledby` and `aria-describedby`,
-AT-SPI's labelled-by and described-by on the Qt backend, Android's `labelFor`; JavaFX has no such relation). The
-control keeps its own name and description, so where nothing relates them it reads the same. A `TextInput`'s field is
-labelled by its label already.
+AT-SPI's labelled-by and described-by on the Qt backend, Android's `labelFor`, JavaFX's `LABELED_BY` on the
+desktop, which macOS reads as the title element and Windows as a field's name; JavaFX has no relation for a
+description, so the describing words are said after the control's own help text there). The control keeps its own
+name and description, so where nothing relates them it reads the same. A `TextInput`'s field is labelled by its
+label already.
 
 A `VirtualList` is a list box to a screen reader, and its rows its options, each saying whether it is chosen. A
 `RichList` is the same. A `Tree` is a tree of tree items, and a `VirtualTable` a grid of rows. The focus stays on the

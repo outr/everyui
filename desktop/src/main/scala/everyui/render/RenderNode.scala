@@ -1031,10 +1031,18 @@ class RenderNode(val fx: Node) {
   /** Passed over by a screen reader (under a dialog): JavaFX gives no way to keep a node from one, whose reader
     * follows the focus, which the dialog keeps to itself. */
   def setReaderHidden(hidden: Boolean): Unit = ()
-  /** What shows its name and its description: JavaFX relates a node to its label only through a Label control of its own
-    * (`Label.labelFor`), which no node here is, and has no relation for a description; its own name and help say both. */
-  def setLabelledBy(label: Option[RenderNode]): Unit = ()
-  def setDescribedBy(by: Option[RenderNode]): Unit = ()
+  /** What shows its name on the screen: its accessible attribute `LABELED_BY` (`Related`), macOS's title element and,
+    * where it has no name of its own (a field never has one there), the name Windows gives it. */
+  def setLabelledBy(label: Option[RenderNode]): Unit = if (Hop.needed(this)) Hop(() => setLabelledBy(label)) else fx match {
+    case r: Related => r.labeller = label.map(_.fx).orNull
+    case _ => ()
+  }
+  /** What shows its description on the screen: JavaFX has no relation for one, so its words are said after its own
+    * help text (`Related`). */
+  def setDescribedBy(by: Option[RenderNode]): Unit = if (Hop.needed(this)) Hop(() => setDescribedBy(by)) else fx match {
+    case r: Related => r.describer = by.map(_.fx).orNull
+    case _ => ()
+  }
   /** Out of use, or back in it: a text field keeps its words but takes no typing. Nothing reads the nodes' roles here
     * (`setSemantics`), so there is nothing to tell. */
   def setDisabled(disabled: Boolean): Unit = if (Hop.needed(this)) Hop(() => setDisabled(disabled)) else fx match {
@@ -1766,7 +1774,7 @@ object Nodes {
 
   /** A container — a `Pane` other nodes are appended to, sized 0x0 until given a size (a `div`'s default). */
   def container(): RenderNode = {
-    val p = new Pane()
+    val p = new RelatedPane()
     p.setMinSize(0.0, 0.0)
     p.setPrefSize(0.0, 0.0)
     p.setMaxSize(0.0, 0.0)
@@ -1786,7 +1794,7 @@ object Nodes {
 
   /** A text node — a `Text`, positioned by its baseline. */
   def text(): RenderNode = {
-    val t = new Text()
+    val t = new RelatedText()
     t.setTextOrigin(VPos.BASELINE)
     t.setFontSmoothingType(FontSmoothingType.GRAY)
     t.setFill(Color.web("#1c1b1f"))
@@ -1847,7 +1855,7 @@ object Nodes {
 
   /** An image node — an `ImageView` stretched to its box. */
   def image(uri: String, width: Double, height: Double): RenderNode = {
-    val i = new ImageView()
+    val i = new RelatedImage()
     i.setPreserveRatio(false)
     i.setSmooth(true)
     val node = new RenderNode(i)

@@ -11,7 +11,10 @@ import javafx.scene.input.ScrollEvent
   * page), or, `contained` (`ScrollChain.Contain`), is kept where its words overflow the way it turns. JavaFX's own
   * scroll passes on a turn it cannot take only where the platform has no touch screen; with one it keeps every turn,
   * so the choice is made here, before its scroll hears the turn. */
-final class PastingTextArea extends TextArea {
+final class PastingTextArea extends TextArea with Related {
+  override def queryAccessibleAttribute(attribute: javafx.scene.AccessibleAttribute, parameters: Object*): Object =
+    answered(attribute, super.queryAccessibleAttribute(attribute, parameters*))
+
   /** Whether a turn its words cannot take is kept where they overflow its way, rather than going on to the page. */
   var contained: Boolean = false
 
