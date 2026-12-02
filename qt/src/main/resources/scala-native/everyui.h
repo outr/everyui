@@ -284,6 +284,8 @@ uint64_t eui_test_window_focus(int32_t *active);
 int32_t eui_test_window_popup(double *out);
 // files (`paths`, a line each) dragged over the window's point: come over it (1), moved (2), gone (3), dropped (4)
 int32_t eui_test_window_drop(int32_t kind, double x, double y, const char *paths);
+// the system's focus taken from the app's windows by another (1), as Alt+Tab to another app does, or given back (0)
+int32_t eui_test_window_away(int32_t away);
 // the window's native id while it is shown (0 where it is not), and how many times its native surface has been let go
 // since it was first made (in `lost`): the same id and none lost across a change, the window was never made again
 uint64_t eui_test_window(int32_t *lost);

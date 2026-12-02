@@ -2714,6 +2714,15 @@ what the system hands the window.
   back: under raster too, what was typed after the menu's Paste went nowhere. `Input` no longer tells that going and
   coming back; nor, under quick, the going Qt makes as the system's focus comes back from a popup to the quick window,
   which `QuickInput` undoes at once.
+- **And while their window is away** (Matt's ruling of 2026-12-01: the web focuses like the web). Alt+Tab to another app
+  took the focus from a field for good on Qt (both renderers): Qt's FocusOut as the window lost the system's focus
+  (ActiveWindowFocusReason) was the end of the typing, and TextInput gave the focus to the window, so the caret was
+  nowhere once the window came back. Now it is not told: the field stays the focused component, as a browser's does, the window's own focus is
+  told apart (`EUI_WINDOW_FOCUS`, `Platform.windowFocus`), and what is typed once the window is back lands in the field.
+  Where the focus goes on elsewhere in the same window meanwhile, the field is told it lost it then; a field in another
+  of the app's windows keeps its own (QtWindowFocusSpec, both renderers, `eui_test_window_away`). The JavaFX desktop
+  kept it already (its field is no longer `focused` while the window is away, but stays the scene's focus owner, and
+  TextInput's hand-off to the window acts only on a focused field): WindowAwaySpec holds it there.
 - **Editors drawn as they repaint themselves** (`QuickEditors`). An editor's item is a picture of its widget's own paint
   (both grounds, as words are), made again when its editing engine asks to be drawn: QLineEdit's line control
   (`updateNeeded`) and QPlainTextEdit's text control (`updateRequest`), QObject children reached by their signals'

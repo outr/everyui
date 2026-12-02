@@ -2441,7 +2441,7 @@ public:
     double rest = 0;
   } finger;
   bool replaying = false;   // a tap's press handed to its editor (`fingerOn`)
-  // an editor that keeps the focus under its own context menu, or as the quick renderer's window takes it back
+  // an editor that keeps the focus under its own context menu, or while its window is not the system's focus
   QPointer<QWidget> underMenu;
 
   // a person's event that came to the node of an embed whose guest is an item of the quick renderer's (its widget is
@@ -2653,14 +2653,14 @@ public:
         // focus, as a browser's field does under its menu, so the program hears neither its going nor its coming back
         // (it took the going for the end of the typing and gave the focus to the window, which the field then never
         // had back, so what was typed after a Paste from the menu went nowhere)
-        // So, under the quick renderer, does the going Qt makes as the system's focus comes back to the window from a
-        // popup: it makes the active widget window that of the focus window, which is the QQuickWindow's (none), and
-        // the tree is made it again at once (QuickInput::activate)
+        // Nor does the window losing the system's focus (Alt+Tab away, another app's window clicked, or under the quick
+        // renderer the going Qt makes as the focus comes back from a popup, the tree made active again at once by
+        // QuickInput::activate): the field stays the focused one, as a browser's does, and has the caret again as the
+        // window comes back (Matt's ruling of 2026-12-01: the web focuses like the web). The window's own focus is
+        // told apart (EUI_WINDOW_FOCUS).
         const Qt::FocusReason why = static_cast<QFocusEvent *>(e)->reason();
         const bool menu = why == Qt::PopupFocusReason && qobject_cast<QMenu *>(QApplication::activePopupWidget());
-        const bool requick = why == Qt::ActiveWindowFocusReason && winAt(w) && winAt(w)->surface &&
-                             QGuiApplication::focusWindow() == winAt(w)->surface->native();
-        if (e->type() == QEvent::FocusOut && (menu || requick)) {
+        if (e->type() == QEvent::FocusOut && (menu || why == Qt::ActiveWindowFocusReason)) {
           underMenu = w;
           return false;
         }
@@ -2668,7 +2668,9 @@ public:
           QPointer<QWidget> was = underMenu;
           underMenu = nullptr;
           if (was == w && e->type() == QEvent::FocusIn) return false;
-          if (was && was != w) emitEvent(idOf(was), EUI_FOCUS_OUT, 0, 0);   // (the focus went on elsewhere meanwhile)
+          // (the focus went on elsewhere in its window meanwhile; one in another window of the app's keeps its own, as
+          // each browser window has its focused field)
+          if (was && was != w && was->window() == w->window()) emitEvent(idOf(was), EUI_FOCUS_OUT, 0, 0);
         }
         emitEvent(id, e->type() == QEvent::FocusIn ? EUI_FOCUS_IN : EUI_FOCUS_OUT, 0, 0);
         return false;
@@ -5054,6 +5056,32 @@ int32_t eui_test_window_drop(int32_t kind, double x, double y, const char *paths
   QDragMoveEvent e(at, Qt::CopyAction, files, Qt::LeftButton, Qt::NoModifier, kind == 1 ? QEvent::DragEnter : QEvent::DragMove);
   QCoreApplication::sendEvent(w, &e);
   return e.isAccepted() ? 1 : 0;
+}
+
+// the system's focus taken away from the app's windows by another window (`away` 1: one of the hook's own, small, in a
+// corner of the screen, shown and activated, as Alt+Tab to another app does) or given back to the window on the screen
+// (0: that window let go, the app's window activated); whether a window is in front
+int32_t eui_test_window_away(int32_t away) {
+  static QWindow *other = nullptr;
+  QWindow *w = shownWindow();
+  if (away) {
+    if (!other) {
+      other = new QWindow;
+      other->setTitle("everyui-test-away");
+      other->setGeometry(0, 0, 32, 32);
+    }
+    other->show();
+    other->requestActivate();
+    return 1;
+  }
+  if (other) {
+    other->hide();
+    delete other;
+    other = nullptr;
+  }
+  if (!w) return 0;
+  w->requestActivate();
+  return 1;
 }
 
 // the cursor the window on the screen shows now (a Qt::CursorShape: 0 the arrow, 4 the I-beam, 13 the pointing hand)

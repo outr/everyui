@@ -270,6 +270,7 @@ object Abi {
   }
   def eui_test_window_drop(kind: Int, x: Double, y: Double, paths: String): Int =
     Frame(f => Lib.eui_test_window_drop(kind, x, y, f.str(paths)))
+  def eui_test_window_away(away: Int): Int = Lib.eui_test_window_away(away)
   def eui_test_window_cursor(): Int = Lib.eui_test_window_cursor()
   /** The node with the keyboard's focus, and in `active(0)` 1 where the window has the system's focus. */
   def eui_test_window_focus(active: Array[Int]): Long = Frame { f =>
