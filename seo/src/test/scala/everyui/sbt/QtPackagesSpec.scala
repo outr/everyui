@@ -4,15 +4,17 @@ import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
 /** What EveryUIQtPlugin links a Qt app with (QtPackages): Qt 6's Widgets, Svg and Quick and libcurl, Multimedia only for
-  * players, WebEngine only for embeds, pkg-config's words, and the error naming each package it does not find. */
+  * players, WebEngine (its widgets and its Quick) only for embeds, pkg-config's words, and the error naming each
+  * package it does not find. */
 class QtPackagesSpec extends AnyWordSpec with Matchers {
   "The Qt backend's packages" should {
     "be Qt 6's Widgets, Svg and Quick, and libcurl, with Multimedia only for players and WebEngine only for embeds" in {
       QtPackages.packages(web = false, media = false) shouldBe Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "libcurl")
       QtPackages.packages(web = false, media = true) shouldBe Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "Qt6Multimedia", "libcurl")
-      QtPackages.packages(web = true, media = false) shouldBe Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "Qt6WebEngineWidgets", "libcurl")
+      QtPackages.packages(web = true, media = false) shouldBe
+        Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "Qt6WebEngineWidgets", "Qt6WebEngineQuick", "libcurl")
       QtPackages.packages(web = true, media = true) shouldBe
-        Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "Qt6Multimedia", "Qt6WebEngineWidgets", "libcurl")
+        Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "Qt6Multimedia", "Qt6WebEngineWidgets", "Qt6WebEngineQuick", "libcurl")
     }
 
     "read pkg-config's flags as their words" in {
@@ -24,8 +26,10 @@ class QtPackagesSpec extends AnyWordSpec with Matchers {
     "name each package pkg-config does not find, and what to install" in {
       val found = Set("Qt6Widgets", "libcurl")
       QtPackages.missing(web = false, media = false, found) shouldBe Seq("Qt6Svg", "Qt6Quick")
-      QtPackages.missing(web = true, media = true, found) shouldBe Seq("Qt6Svg", "Qt6Quick", "Qt6Multimedia", "Qt6WebEngineWidgets")
-      QtPackages.missing(web = true, media = true, found ++ Set("Qt6Svg", "Qt6Quick", "Qt6Multimedia", "Qt6WebEngineWidgets")) shouldBe Nil
+      QtPackages.missing(web = true, media = true, found) shouldBe
+        Seq("Qt6Svg", "Qt6Quick", "Qt6Multimedia", "Qt6WebEngineWidgets", "Qt6WebEngineQuick")
+      QtPackages.missing(web = true, media = true, found ++ Set("Qt6Svg", "Qt6Quick", "Qt6Multimedia", "Qt6WebEngineWidgets",
+        "Qt6WebEngineQuick")) shouldBe Nil
       val said = QtPackages.problem(web = true, media = true, Seq("Qt6Svg", "Qt6WebEngineWidgets"))
       said should include("which finds no Qt6Svg, Qt6WebEngineWidgets:")
       said should include("Qt 6.4 or later: base, Svg, Declarative (Quick), Multimedia, WebEngine, and libcurl")
