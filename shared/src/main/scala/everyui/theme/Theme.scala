@@ -41,6 +41,8 @@ object Theme {
   val lighting: Token[Lighting] = new Token(Lighting.keys)
   /** The family code is set in. */
   val monoFamily: Token[String] = new Token("Roboto Mono")
+  /** How faint what is out of use or set back is drawn, by role (`Dim`). */
+  val dim: Token[Dim] = new Token(Dim())
   /** "dark" or "light": which the palette's background is, by its luminance, followed as the palette changes. What a
     * page declares as its `color-scheme` (the browser's own scrollbars, controls and selection follow it, and a frame
     * of the same scheme is drawn clear over it), and what an app tells the frames it shows. */

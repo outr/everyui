@@ -17,16 +17,16 @@ class IconButton(glyph: MaterialIcon, tip: => String, action: () => Unit = () =>
   /** The glyph's colour at rest: the theme's muted colour, following the theme, unless `colour` names one. */
   val tint: Var[Color] = own(Var(Theme.muted()))
   colour.foreach(c => tint @= c)
-  val icon: MaterialIconView = new MaterialIconView(glyph, 22.0) {
-    position.left @= 5.0
-    position.top @= 5.0
+  val icon: MaterialIconView = new MaterialIconView(glyph, Theme.density().of(22.0)) {
+    position.left @= Theme.density().of(5.0)
+    position.top @= Theme.density().of(5.0)
     // still and busy, it is marked by the accent, at full strength to be seen
     override protected def stillStrength: Double = 1.0
   }
   /** At work: the glyph breathes until it is set back. */
   val busy: Var[Boolean] = icon.busy
   focusable @= true
-  radius @= 16.0
+  radius @= Theme.shape().corner(Theme.shape().button, 16.0)
   /** What hangs over its top corner at the reading direction's end: a count in a pill, "" a dot, None
     * nothing. */
   val badge: Var[Option[String]] = own(Var(None))
@@ -40,8 +40,8 @@ class IconButton(glyph: MaterialIcon, tip: => String, action: () => Unit = () =>
   tooltip := said
   // a glyph says nothing to a screen reader: what it does does
   semantics := Semantics.button(said)
-  size.width @= 32.0
-  size.height @= 32.0
+  size.width @= Theme.density().of(32.0)
+  size.height @= Theme.density().of(32.0)
   // its own hover, lighter than the card it may sit on, and the glyph brightens with it
   backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.controlLit())
     else if (event.pointer.over()) Theme.controlLit() else Color.Clear)
@@ -52,7 +52,7 @@ class IconButton(glyph: MaterialIcon, tip: => String, action: () => Unit = () =>
   // pointer and clicks on it the button's as any child's are
   private lazy val pill: Container = {
     val words = new TextView {
-      font.size @= 10.0
+      font.size @= Theme.typeScale().size(Theme.typeScale().caption, 10.0)
       font.weight @= everyui.component.types.FontWeight.Bold
       color := {
         // the theme's words on the accent where they read on the badge's colour, else white or black, whichever does

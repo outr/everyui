@@ -8,19 +8,22 @@ import reactify.*
   * The focus shows as it does on a button: the chosen one turns to the text colour, the rest get a ring in the accent.
   * `chosen` is read reactively, so a set of them follows a choice kept elsewhere. */
 class Choice(label: String, chosen: => Boolean, choose: () => Unit) extends Container {
+  // its room about the word (`Theme.density`), read as it is made
+  private val padX = Theme.density().of(10.0)
+  private val padY = Theme.density().of(4.0)
   private val text = new TextView {
     content @= label
-    font.size @= 12.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().small, 12.0)
     color := (if (chosen) Theme.onAccent() else Theme.text())
-    position.left @= 10.0
-    position.top @= 4.0
+    position.left @= padX
+    position.top @= padY
   }
   focusable @= true
-  radius @= 11.0
+  radius @= Theme.shape().corner(Theme.shape().chip, 11.0)
   // one of a set, chosen or not
   semantics := Semantics("radio", label = label, checked = Some(chosen))
-  size.width := text.size.width + 20.0
-  size.height := text.size.height + 8.0
+  size.width := text.size.width + padX * 2.0
+  size.height := text.size.height + padY * 2.0
   backgroundColor := {
     if (chosen) (if (focusShown()) FocusLook.groundOf(Theme.text(), Theme.accent()) else Theme.accent())
     else if (focusShown())

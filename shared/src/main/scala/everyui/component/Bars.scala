@@ -14,7 +14,7 @@ class Bars(bars: List[Bar], barWidth: Double = 10.0, height: Double = 40.0, spac
       position.left @= i * (barWidth + spacing)
       position.top @= height - h
       backgroundColor @= bar.color
-      radius @= 2.0
+      radius @= everyui.theme.Theme.shape().of(2.0)
       tooltip @= bar.tooltip
     }
   }

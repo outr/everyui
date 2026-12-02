@@ -8,7 +8,8 @@ import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.layout.{PlacedLayout, VerticalLayout}
 import everyui.render.Platform
-import everyui.theme.{FocusLook, Lighting, Theme}
+import everyui.seam.Policy
+import everyui.theme.{FocusLook, Icons, Lighting, Theme}
 import reactify.*
 
 /** A titled group of an app's own rows drawn as one card, so its header reads as the heading of the rows under it
@@ -54,6 +55,11 @@ import reactify.*
   *   tasks.rows @= due.map(taskRow)
   * }}} */
 class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) extends Container {
+  // the sizes it is drawn at (`SectionCard.defaults.look`), and its chevron's glyphs (`Icons`), read as it is made
+  private val cardLook: SectionCardLook = SectionCard.defaults.look()
+  private val opened: MaterialIcon = Icons.expand()
+  private val closedOnward: MaterialIcon = Icons.next()
+  private val closedBackward: MaterialIcon = Icons.previous()
   /** The header's words; empty, there is no header. */
   val title: Var[String] = own(Var(""))
   /** Whether the header opens and closes the card; off, it is a heading only. */
@@ -86,11 +92,11 @@ class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) 
   private val endsRoom: Val[Double] = own(Val {
     val ts = trailing()
     var room = 0.0
-    ts.foreach(t => room += t.size.width() + SectionCard.trailingGap)
-    if (ts.isEmpty) 0.0 else room + SectionCard.trailingInset
+    ts.foreach(t => room += t.size.width() + cardLook.trailingGap)
+    if (ts.isEmpty) 0.0 else room + cardLook.trailingInset
   })
   // the room above and below the header's words
-  private val headPad: Double = if (sub) SectionCard.subPad else SectionCard.pad
+  private val headPad: Double = if (sub) cardLook.subPad else cardLook.pad
 
   /** The header: a part of the card holding its ground, its light, its toggle and its trailing controls, in that
     * order for the keys (Left and Right along it, as it reads). */
@@ -112,22 +118,22 @@ class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) 
   /** A sub-section's header's ground, dim, rounded and set in as the light is, across the whole header; none for a
     * card's own header. */
   private[component] val ground: Container = new Container {
-    position.left @= SectionCard.lightInset
-    position.top @= SectionCard.lightInset
-    size.width := math.max(0.0, across() - 2.0 * SectionCard.lightInset)
-    size.height := math.max(0.0, header.size.height() - 2.0 * SectionCard.lightInset)
-    radius @= SectionCard.radius - SectionCard.edge - SectionCard.lightInset
+    position.left @= cardLook.lightInset
+    position.top @= cardLook.lightInset
+    size.width := math.max(0.0, across() - 2.0 * cardLook.lightInset)
+    size.height := math.max(0.0, header.size.height() - 2.0 * cardLook.lightInset)
+    radius @= math.max(0.0, cardLook.corner - SectionCard.edge - cardLook.lightInset)
     backgroundColor := (if (sub) Theme.control().withAlpha(Theme.control().alpha * SectionCard.subGround)
       else Color.Clear)
   }
   /** The light behind the toggle while a hovering pointer or the focus is on it: rounded, inside the card's corners;
     * the focus lit as the app's lighting says (`Theme.lighting`) and drawn in its focus look (`Theme.focusLook`). */
   private[component] val light: Container = new Container {
-    position.left := toggle.position.left() + SectionCard.lightInset
-    position.top @= SectionCard.lightInset
-    size.width := math.max(0.0, toggle.size.width() - 2.0 * SectionCard.lightInset)
-    size.height := math.max(0.0, header.size.height() - 2.0 * SectionCard.lightInset)
-    radius @= SectionCard.radius - SectionCard.edge - SectionCard.lightInset
+    position.left := toggle.position.left() + cardLook.lightInset
+    position.top @= cardLook.lightInset
+    size.width := math.max(0.0, toggle.size.width() - 2.0 * cardLook.lightInset)
+    size.height := math.max(0.0, header.size.height() - 2.0 * cardLook.lightInset)
+    radius @= math.max(0.0, cardLook.corner - SectionCard.edge - cardLook.lightInset)
     backgroundColor := (if (toggles() && Theme.lighting().litOn(toggle))
         FocusLook.groundOf(Theme.controlLit(), Color.Clear)
       else if (toggles() && Theme.lighting().hover && toggle.event.pointer.hover())
@@ -136,40 +142,39 @@ class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) 
     borderWidth := (if (toggles() && Theme.lighting().litOn(toggle)) FocusLook.widthOf(2.0) else 0.0)
     borderColor := FocusLook.ringOf(Theme.accent())
   }
-  private[component] val chevron: MaterialIconView = new MaterialIconView(MaterialIcon.ExpandMore,
-    SectionCard.chevronSize) {
-    icon := (if (open()) MaterialIcon.ExpandMore else if (Direction.rtl()) MaterialIcon.ChevronLeft
-      else MaterialIcon.ChevronRight)
+  private[component] val chevron: MaterialIconView = new MaterialIconView(opened,
+    cardLook.chevronSize) {
+    icon := (if (open()) opened else if (Direction.rtl()) closedBackward else closedOnward)
     color := Theme.muted()
     visible := toggles()
-    position.left := along(SectionCard.pad, SectionCard.chevronSize)
+    position.left := along(cardLook.pad, cardLook.chevronSize)
   }
   // where the leading starts, past the chevron where there is one, and where the title starts, past both
-  private val leadStart: Val[Double] = own(Val(SectionCard.pad +
-    (if (toggles()) SectionCard.chevronSize + SectionCard.chevronGap else 0.0)))
+  private val leadStart: Val[Double] = own(Val(cardLook.pad +
+    (if (toggles()) cardLook.chevronSize + cardLook.chevronGap else 0.0)))
   private val wordsStart: Val[Double] = own(Val(leadStart() + (leading() match {
-    case Some(l) => l.size.width() + SectionCard.chevronGap
+    case Some(l) => l.size.width() + cardLook.chevronGap
     case None => 0.0
   })))
   private[component] val words: TextView = new TextView {
     content := title()
-    font.size @= (if (sub) SectionCard.subPoints else SectionCard.titlePoints)
+    font.size @= (if (sub) cardLook.subPoints else cardLook.titlePoints)
     font.weight @= FontWeight.SemiBold
     color := (if (sub) Theme.muted() else Theme.text())
-    maxWidth := math.max(20.0, inner() - endsRoom() - wordsStart() - SectionCard.pad)
+    maxWidth := math.max(20.0, inner() - endsRoom() - wordsStart() - cardLook.pad)
     position.left := along(wordsStart(), size.width())
   }
   // what the header's words, chevron and leading need, and its trailing controls
   private val headHeight: Val[Double] = own(Val {
-    var tallest = math.max(SectionCard.chevronSize, words.size.height())
+    var tallest = math.max(cardLook.chevronSize, words.size.height())
     leading().foreach(l => tallest = math.max(tallest, l.size.height()))
     var ends = 0.0
     trailing().foreach(t => ends = math.max(ends, t.size.height()))
-    math.max(tallest + 2.0 * headPad, if (ends > 0.0) ends + 2.0 * SectionCard.trailingPad else 0.0)
+    math.max(tallest + 2.0 * headPad, if (ends > 0.0) ends + 2.0 * cardLook.trailingPad else 0.0)
   })
   header.size.height := headHeight()
   words.position.top := (header.size.height() - words.size.height()) / 2.0
-  chevron.position.top := (header.size.height() - SectionCard.chevronSize) / 2.0
+  chevron.position.top := (header.size.height() - cardLook.chevronSize) / 2.0
   toggle.event.click.attach { e =>
     if (toggles()) {
       e.consume()
@@ -196,8 +201,8 @@ class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) 
     val ts = trailing()
     ts.zipWithIndex.foreach { (t, i) =>
       t.position.left := {
-        var after = SectionCard.trailingInset
-        trailing().drop(i + 1).foreach(n => after += n.size.width() + SectionCard.trailingGap)
+        var after = cardLook.trailingInset
+        trailing().drop(i + 1).foreach(n => after += n.size.width() + cardLook.trailingGap)
         val start = across() - after - t.size.width()
         if (Direction.rtl()) across() - start - t.size.width() else start
       }
@@ -221,8 +226,8 @@ class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) 
     }
     val l = lines(i)
     SectionCard.lineOf(l).foreach { line =>
-      line.position.left @= (if (strong) 0.0 else SectionCard.pad)
-      line.size.width := math.max(0.0, inner() - (if (strong) 0.0 else 2.0 * SectionCard.pad))
+      line.position.left @= (if (strong) 0.0 else cardLook.pad)
+      line.size.width := math.max(0.0, inner() - (if (strong) 0.0 else 2.0 * cardLook.pad))
       line.backgroundColor := (if (strong) borderColor()
         else borderColor().withAlpha(borderColor().alpha * SectionCard.faint))
     }
@@ -241,11 +246,11 @@ class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) 
       case _ => false
     }
     val lit = new Container {
-      position.left @= SectionCard.lightInset
-      position.top @= SectionCard.lightInset / 2.0
-      size.width := math.max(0.0, inner() - 2.0 * SectionCard.lightInset)
-      size.height := math.max(0.0, h.size.height() - SectionCard.lightInset)
-      radius @= SectionCard.radius - SectionCard.edge - SectionCard.lightInset
+      position.left @= cardLook.lightInset
+      position.top @= cardLook.lightInset / 2.0
+      size.width := math.max(0.0, inner() - 2.0 * cardLook.lightInset)
+      size.height := math.max(0.0, h.size.height() - cardLook.lightInset)
+      radius @= math.max(0.0, cardLook.corner - SectionCard.edge - cardLook.lightInset)
       // (as a list's row is lit: the focus in it as its cursor, a hovering pointer over it fainter)
       backgroundColor := (if (inside) Color.Clear else if (SectionCard.focusIn(r)) FocusLook.fillOf(Theme.control())
         else if (Theme.lighting().hover && h.event.pointer.hover()) Theme.control().withAlpha(0.6) else Color.Clear)
@@ -261,7 +266,7 @@ class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) 
 
   padding @= rim
   layout @= Some(VerticalLayout(0.0))
-  radius @= (if (sub) 0.0 else SectionCard.radius)
+  radius @= (if (sub) 0.0 else cardLook.corner)
   borderWidth @= rim
   if (!sub) {
     borderColor := Theme.border()
@@ -270,7 +275,7 @@ class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) 
   }
   // compact, the card's own width: its header's need closed (no more than open), `openWidth` open
   compact.attach(on => if (on && !sub) size.width := {
-    val need = 2.0 * rim + wordsStart() + words.size.width() + SectionCard.pad + endsRoom()
+    val need = 2.0 * rim + wordsStart() + words.size.width() + cardLook.pad + endsRoom()
     if (toggles() && !open()) math.min(math.ceil(need), openWidth()) else openWidth()
   })
 
@@ -335,6 +340,12 @@ object SectionCard {
   val faint: Double = 0.45
   /** How much of the theme's control colour a sub-section's header takes for its ground. */
   val subGround: Double = 0.5
+
+  object defaults {
+    /** The sizes every card is drawn at (`SectionCardLook`): EveryUI's own under the app's tokens, followed as they change,
+      * until the app gives its own. */
+    val look: Policy[SectionCardLook] = new Policy(SectionCardLook.fromTokens)
+  }
 
   /** A sub-section: a card drawn as a part of the card it is a row of, its header dimmer (`SectionCard.sub`). */
   def sub(open: Var[Boolean] = Var(true)): SectionCard = new SectionCard(open, sub = true)

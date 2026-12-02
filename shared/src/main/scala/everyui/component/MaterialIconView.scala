@@ -11,7 +11,9 @@ import reactify.{Val, Var}
   * glyph (Sync, Refresh, an hourglass: `BusyMotion.of`) turns, once every 1.3 seconds, and any other breathes, fading
   * slowly down and back; `busyMotion` chooses either. Where less motion is asked for (`ReduceMotion`) it stands still
   * at half strength instead. */
-class MaterialIconView(initial: MaterialIcon = MaterialIcon.Empty, points: Double = 24.0) extends TextView(Nodes.icon(initial.glyph, points)) {
+class MaterialIconView(initial: MaterialIcon = MaterialIcon.Empty,
+                       points: Double = everyui.theme.Theme.density().of(24.0))
+  extends TextView(Nodes.icon(initial.glyph, points)) {
   val icon: Var[MaterialIcon] = own(Plain[MaterialIcon](initial))
   /** At work: the glyph breathes until it is set back. */
   val busy: Var[Boolean] = own(Plain[Boolean](false))

@@ -34,26 +34,31 @@ class Switch(label: String = "", val on: Var[Boolean] = Var(false), width: Optio
   private var moved: Boolean = false
   private var releasedAt: Double = -1000.0
 
+  // its room, its least height and how faint it is out of use (`Theme.density`, `Theme.dim`), read as it is made
+  private val pad: Double = Theme.density().of(Switch.pad)
+  private val gap: Double = Theme.density().of(16.0)
+  private val least: Double = Theme.density().of(Switch.height)
+  private val faded: Double = Theme.dim().of(Theme.dim().disabled, 0.38)
   private val title = new TextView {
     content @= label
-    font.size @= 14.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().body, 14.0)
     color := Theme.text()
   }
   private val track = new Container
   private val knob = new Container
 
   focusable := !disabled()
-  radius @= 8.0
+  radius @= Theme.shape().of(8.0)
   width match {
     case Some(w) =>
       size.width @= w
       // a long label wraps before the switch rather than running under it
-      title.maxWidth @= w - Switch.pad * 2.0 - Switch.trackWidth - 16.0
-    case None => size.width := Switch.pad * 2.0 + (if (label.isEmpty) 0.0 else title.size.width() + 16.0) + Switch.trackWidth
+      title.maxWidth @= w - pad * 2.0 - Switch.trackWidth - gap
+    case None => size.width := pad * 2.0 + (if (label.isEmpty) 0.0 else title.size.width() + gap) + Switch.trackWidth
   }
   // a wrapped label makes it taller, the switch centred beside it
-  size.height := math.max(Switch.height, title.size.height() + Switch.pad * 2.0)
-  opacity := (if (disabled()) 0.38 else 1.0)
+  size.height := math.max(least, title.size.height() + pad * 2.0)
+  opacity := (if (disabled()) faded else 1.0)
   backgroundColor := (if (!disabled() && focusShown())
     FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Color.Clear)
     else if (!disabled() && event.pointer.over()) Theme.controlLit() else Color.Clear)
@@ -61,12 +66,12 @@ class Switch(label: String = "", val on: Var[Boolean] = Var(false), width: Optio
   borderColor := FocusLook.ringOf(Theme.accent())
   semantics := Semantics.switch(label, on())
 
-  Mirror.place(title, () => size.width(), () => Switch.pad)
+  Mirror.place(title, () => size.width(), () => pad)
   title.position.top := (size.height() - title.size.height()) / 2.0
   track.size.width @= Switch.trackWidth
   track.size.height @= Switch.trackHeight
   track.radius @= Switch.trackHeight / 2.0
-  Mirror.place(track, () => size.width(), () => size.width() - Switch.pad - Switch.trackWidth)
+  Mirror.place(track, () => size.width(), () => size.width() - pad - Switch.trackWidth)
   track.position.top := (size.height() - Switch.trackHeight) / 2.0
   track.backgroundColor := (if (on()) Theme.accent() else Theme.control())
   track.borderWidth := (if (on()) 0.0 else 2.0)

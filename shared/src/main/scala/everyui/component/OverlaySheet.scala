@@ -27,18 +27,20 @@ object OverlaySheet {
   /** The grip for `panel`, as wide as it, `grip` tall: tapped (or activated by a screen reader) it closes `panel`, and
     * dragged down it draws `pulled` down, closing `panel` once it is let go further than a quarter of it (or 64). */
   def handle(panel: Container, pulled: Var[Double]): Container = {
+    // the bar's width (`Theme.density`), read as it is made
+    val barWide = Theme.density().of(36.0)
     val bar = new Container
-    bar.size.width @= 36.0
+    bar.size.width @= barWide
     bar.size.height @= 4.0
-    bar.radius @= 2.0
+    bar.radius @= Theme.shape().of(2.0)
     bar.backgroundColor := Theme.muted()
     val handle = new Container
     handle.size.width := panel.size.width()
-    handle.size.height @= grip
+    handle.size.height @= Theme.density().of(grip)
     handle.semantics @= Semantics.button(Words.close)
     handle.children += bar
-    bar.position.left := (handle.size.width() - 36.0) / 2.0
-    bar.position.top @= 10.0
+    bar.position.left := (handle.size.width() - barWide) / 2.0
+    bar.position.top @= Theme.density().of(10.0)
     handle.event.click.attach(_ => Modal.remove(panel))
     val from: Var[Option[Double]] = handle.own(Var(None))
     new PointerDrag(handle, (_, y) => {

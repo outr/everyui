@@ -14,4 +14,6 @@ final case class Shape(card: Option[Double] = None, button: Option[Double] = Non
                        overlay: Option[Double] = None, scale: Double = 1.0) {
   /** The radius of a corner of role `role` that EveryUI draws `own` today. */
   def corner(role: Option[Double], own: Double): Double = role.getOrElse(own * scale)
+  /** The radius of a corner of no role (a mark, a highlight, a handle) that EveryUI draws `own` today: `scale` alone. */
+  def of(own: Double): Double = own * scale
 }

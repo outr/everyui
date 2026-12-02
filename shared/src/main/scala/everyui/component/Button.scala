@@ -3,15 +3,19 @@ package everyui.component
 import everyui.Color
 import everyui.component.types.{Plain, Semantics, TextAlign, TextOverflow, WhiteSpace}
 import everyui.font.MaterialIcon
+import everyui.seam.Policy
 import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A pill that does something: the pointer over it or the focus on it lights it; a click, a tap or Enter runs
   * `action` (and `event.click`). `style` says how much it stands out, `glyph` puts an icon before the words, and
   * `points` sizes the words, the padding following. The focus on it shows plainly: a filled one takes the text colour,
-  * the rest a ring in the accent. A disabled one is muted and does nothing, but stays put. */
-class Button(name: String, action: () => Unit = () => (), style: ButtonStyle = ButtonStyle.Tonal,
-             glyph: Option[MaterialIcon] = None, points: Double = 13.0) extends Container {
+  * the rest a ring in the accent. A disabled one is muted and does nothing, but stays put. Its style is the app's
+  * (`Button.defaults.style`, Tonal) and its words the small type (`Theme.typeScale`, 13 points) unless given; its
+  * corners a pill, or the button role's where the app gives one (`Theme.shape`). */
+class Button(name: String, action: () => Unit = () => (), style: ButtonStyle = Button.defaults.style(),
+             glyph: Option[MaterialIcon] = None,
+             points: Double = Theme.typeScale().size(Theme.typeScale().small, 13.0)) extends Container {
   /** What it says; bind it to change it. */
   val label: Var[String] = own(Plain[String](name))
   /** Whether it does anything. A disabled one is muted, does nothing, and says so to whatever reads the page (the web's
@@ -178,8 +182,14 @@ class Button(name: String, action: () => Unit = () => (), style: ButtonStyle = B
   // out of use, as whatever reads the page hears it (`disabled` made only once it is)
   enabled.attach(e => disabled @= !e)
   focusable @= true
-  // a pill on one line; wrapped, a box with the corners one line would have
-  radius := (if (labelLines() == 1) size.height() / 2.0 else math.min(size.height() / 2.0, points * 1.2))
+  // a pill on one line; wrapped, a box with the corners one line would have; the button role's where the app gives one
+  // (read as it is made)
+  Theme.shape().button match {
+    case Some(r) => radius @= r
+    case None =>
+      val scale = Theme.shape().scale
+      radius := (if (labelLines() == 1) size.height() / 2.0 else math.min(size.height() / 2.0, points * 1.2)) * scale
+  }
   backgroundColor := {
     if (style == ButtonStyle.Filled)
       (if (!enabled()) Theme.control()
@@ -208,9 +218,15 @@ class Button(name: String, action: () => Unit = () => (), style: ButtonStyle = B
 }
 
 object Button {
+  object defaults {
+    /** How much a button stands out where it is not told (`ButtonStyle`): Tonal, unless the app says. */
+    val style: Policy[ButtonStyle] = new Policy(ButtonStyle.Tonal)
+  }
+
   /** A button whose words follow what they read: a translation (`Tr.signIn`), a count. */
-  def bound(words: => String, action: () => Unit, style: ButtonStyle = ButtonStyle.Tonal, glyph: Option[MaterialIcon] = None,
-            points: Double = 13.0): Button = {
+  def bound(words: => String, action: () => Unit, style: ButtonStyle = Button.defaults.style(),
+            glyph: Option[MaterialIcon] = None,
+            points: Double = Theme.typeScale().size(Theme.typeScale().small, 13.0)): Button = {
     val button = new Button("", action, style, glyph, points)
     button.label := words
     button

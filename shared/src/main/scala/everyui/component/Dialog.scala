@@ -9,11 +9,14 @@ import reactify.*
   * puts it up on the modal sheet with the focus there, over any dialog up (which is there again once it closes), and
   * `close()` takes it down. */
 class Dialog(title: String, width: Double = 440.0) extends Container {
+  // its room and gaps (`Theme.density`), read as it is made
+  private val gap = Theme.density().of(10.0)
+  private val pad = Theme.density().of(24.0)
   val body: Container = new Container {
     size.width @= width
-    layout @= Some(VerticalLayout(10.0))
+    layout @= Some(VerticalLayout(gap))
   }
-  val buttons: Container = Row(8.0)()
+  val buttons: Container = Row(Theme.density().of(8.0))()
   private val scroll = new ScrollContainer {
     size.width @= width
     size.height := math.min(body.contentHeight(), window.root.size.height() - 220.0)
@@ -30,12 +33,12 @@ class Dialog(title: String, width: Double = 440.0) extends Container {
     children += buttons
   }
 
-  layout @= Some(VerticalLayout(10.0))
-  padding @= 24.0
-  size.width @= width + 48.0
+  layout @= Some(VerticalLayout(gap))
+  padding @= pad
+  size.width @= width + pad * 2.0
   backgroundColor := Theme.raised()
-  radius @= 12.0
-  children ++= List(TextView(title, 20.0), scroll, buttonLine)
+  radius @= Theme.shape().corner(Theme.shape().dialog, 12.0)
+  children ++= List(TextView(title, Theme.typeScale().size(Theme.typeScale().title, 20.0)), scroll, buttonLine)
 
   /** Put it up, with the focus on `defaultFocus` (one of its buttons, usually the one that changes nothing). */
   def show(defaultFocus: Component): Unit = Modal.over(this, defaultFocus)

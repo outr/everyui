@@ -31,7 +31,10 @@ class Select(options: => List[String]) extends Container {
   val boxed: Var[Boolean] = own(Var(true))
   /** What a screen reader calls it ("Microphone"), before the option chosen; "" for nothing more than the option. */
   val label: Var[String] = own(Var(""))
-  private val inset: Val[Double] = own(Val(if (boxed()) Select.inset else 0.0))
+  // its inset and its corner while boxed (`Theme.density`, `Theme.shape`'s field), read as it is made
+  private val boxInset: Double = Theme.density().of(Select.inset)
+  private val corner: Double = Theme.shape().corner(Theme.shape().field, Select.radius)
+  private val inset: Val[Double] = own(Val(if (boxed()) boxInset else 0.0))
   /** How its choices go up (`OverlayForm`) where it draws them itself (not the web's, whose list is the page's own): as
     * the app says (`Select.defaults.presentation`: `Select.inPlace`, a click stepping to the next choice in place),
     * until it is given its own; any other goes up as a menu of the choices in the form it answers. */
@@ -41,7 +44,7 @@ class Select(options: => List[String]) extends Container {
   // and drawn in its focus look (`Theme.focusLook`)
   borderWidth := (if (Theme.lighting().litOn(this)) FocusLook.widthOf(2.5) else if (boxed()) 1.0 else 0.0)
   borderColor := (if (Theme.lighting().litOn(this)) FocusLook.ringOf(Theme.accent()) else Theme.edge())
-  radius := (if (boxed()) Select.radius else 0.0)
+  radius := (if (boxed()) corner else 0.0)
   backgroundColor := {
     val rest = if (boxed()) Theme.control() else everyui.Color.Clear
     if (Theme.lighting().litOn(this)) FocusLook.groundOf(rest, rest) else rest

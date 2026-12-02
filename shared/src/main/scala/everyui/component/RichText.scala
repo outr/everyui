@@ -61,7 +61,8 @@ object RichText {
   def acts(href: String): Boolean = href.startsWith(action)
 
   /** `runs` wrapped to `width` at `points`, a line `lineHeight` times the size tall (0 for the face's own). */
-  def apply(runs: List[TextRun], width: Double, points: Double = 16.0, lineHeight: Double = 0.0): RichText = {
+  def apply(runs: List[TextRun], width: Double,
+            points: Double = Theme.typeScale().size(Theme.typeScale().body, 16.0), lineHeight: Double = 0.0): RichText = {
     val text = new RichText
     text.font.size @= points
     text.font.lineHeight @= lineHeight

@@ -592,28 +592,34 @@ object TextView {
     }
     else words.substring(0, letters) + "…"
 
-  def apply(value: String, points: Double = 14.0, colour: => Color = Theme.text()): TextView = new TextView {
+  /** The size words are set at unless told: the body type, 14 points (`Theme.typeScale`), read as they are made. */
+  def bodyPoints: Double = Theme.typeScale().size(Theme.typeScale().body, 14.0)
+
+  def apply(value: String, points: Double = TextView.bodyPoints,
+            colour: => Color = Theme.text()): TextView = new TextView {
     content @= value
     font.size @= points
     color := colour
   }
 
   /** Bound to `value`, so it follows what it reads. */
-  def bound(value: => String, points: Double = 14.0, colour: => Color = Theme.text()): TextView = new TextView {
+  def bound(value: => String, points: Double = TextView.bodyPoints,
+            colour: => Color = Theme.text()): TextView = new TextView {
     content := value
     font.size @= points
     color := colour
   }
 
   /** Bound to `value`, and out of the way — no height — while there is none. */
-  def optional(value: => Option[String], points: Double = 14.0, colour: => Color = Theme.text()): TextView = {
+  def optional(value: => Option[String], points: Double = TextView.bodyPoints,
+               colour: => Color = Theme.text()): TextView = {
     val view = bound(value.getOrElse(""), points, colour)
     view.size.height := (if (value.isEmpty) 0.0 else view.measured.height())
     view
   }
 
   /** Words that follow what they read, wrapped to `width` and aligned in it: a paragraph, a note under a form. */
-  def paragraph(words: => String, width: Double, points: Double = 14.0, colour: => Color = Theme.text(),
+  def paragraph(words: => String, width: Double, points: Double = TextView.bodyPoints, colour: => Color = Theme.text(),
                 side: TextAlign = TextAlign.Start): TextView = new TextView {
     whiteSpace @= WhiteSpace.Normal
     size.width @= width
@@ -624,7 +630,8 @@ object TextView {
   }
 
   /** Wrapped to `width`, as tall as it needs. */
-  def wrapped(value: String, width: Double, points: Double = 14.0, colour: => Color = Theme.text()): TextView = new TextView {
+  def wrapped(value: String, width: Double, points: Double = TextView.bodyPoints,
+              colour: => Color = Theme.text()): TextView = new TextView {
     content @= value
     font.size @= points
     color := colour

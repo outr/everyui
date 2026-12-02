@@ -92,34 +92,39 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
   /** All of what it holds chosen, so what is typed next replaces it (`InputView.selectAll`); where the platform has no
     * field of its own (a Roku, an Apple TV), nothing, its words being edited in the platform's keyboard. */
   def selectAll(): Unit = platformField.foreach(_.selectAll())
+  // its room, its corner and its words' sizes (`Theme.density`, `Theme.shape`'s field, `Theme.typeScale`), read as it
+  // is made: the words set in from its start, the caption above the value
+  private val inset: Double = Theme.density().of(14.0)
+  private val valueTop: Double = Theme.density().of(26.0)
+  private val valuePoints: Double = Theme.typeScale().size(Theme.typeScale().body, 16.0)
   private val caption = new TextView {
     content := title()
-    font.size @= 12.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().small, 12.0)
     color := (if (TextInput.this.invalid().nonEmpty) Theme.dangerText()
       else if (TextInput.this.focused()) Theme.accentText() else Theme.muted())
-    position.left @= 14.0
-    position.top @= 7.0
+    position.left @= inset
+    position.top @= Theme.density().of(7.0)
     // as wide as the field, so the label starts where the reading direction does
-    size.width := TextInput.this.size.width() - 28.0
+    size.width := TextInput.this.size.width() - inset * 2.0
   }
 
   focusable @= true
   clickFocus @= true
-  radius @= 10.0
+  radius @= Theme.shape().corner(Theme.shape().field, 10.0)
   size.width @= width
-  size.height @= 56.0
+  size.height @= Theme.density().of(56.0)
   borderWidth := (if (focused()) 2.5 else 1.0)
   borderColor := (if (invalid().nonEmpty) Theme.danger() else if (focused()) Theme.accent() else Theme.edge())
   backgroundColor := (if (focused()) Theme.controlLit() else Theme.raised())
 
   if (native) {
     val input = new InputView(secure) {
-      font.size @= 16.0
+      font.size @= valuePoints
       color := Theme.text()
-      position.left @= 14.0
-      position.top @= 26.0
-      size.width := TextInput.this.size.width() - 28.0
-      size.height @= 22.0
+      position.left @= inset
+      position.top @= valueTop
+      size.width := TextInput.this.size.width() - inset * 2.0
+      size.height @= Theme.density().of(22.0)
     }
     input.autofill := autofill()
     input.passkey := passkey()
@@ -163,14 +168,14 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
       else if (!direct && editing() && TextInput.endsTyping(k.key)) editing @= false
     }
     completions.attach(s => if (s.nonEmpty && completer.isEmpty) completer = Some(new FieldCompletion(this, input,
-      value, editing, completions, completingNow, completed, 16.0, () => title())))
+      value, editing, completions, completingNow, completed, valuePoints, () => title())))
     children ++= List(caption, input)
     platformField = Some(input)
   } else {
-    val shown = TextView.bound(if (hidden) TextInput.mask(value().length) else value(), 16.0)
-    shown.position.left @= 14.0
-    shown.size.width := size.width() - 28.0
-    shown.position.top @= 26.0
+    val shown = TextView.bound(if (hidden) TextInput.mask(value().length) else value(), valuePoints)
+    shown.position.left @= inset
+    shown.size.width := size.width() - inset * 2.0
+    shown.position.top @= valueTop
     event.click.attach(_ => if (!readOnly())
       Platform.editField(title(), value(), hidden, Autofill.resolve(autofill()).map(Autofill.token).getOrElse(""),
         numeric(), v => {
