@@ -8,7 +8,7 @@ import everyui.i18n.{Direction, Words}
 import everyui.keymap.Chord
 import everyui.render.Platform
 import everyui.seam.{KeyCommand, Keys}
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import everyui.ui
 import reactify.*
 
@@ -47,9 +47,11 @@ class SplitHandle(val vertical: Boolean) extends Container {
   private var lastClick: Double = -1000.0
   private var tappedAt: Double = -1000.0
 
-  // the rule drawn down the middle, heavier while it is lit
+  // the rule drawn down the middle, heavier while it is lit, and in the app's focus look's ring while its focus is
+  // shown (`Theme.focusLook`)
   private val line: Container = new Container {
-    backgroundColor := (if (lit()) Theme.accent() else if (ruled()) Theme.border() else Color.Clear)
+    backgroundColor := (if (SplitHandle.this.focusShown()) FocusLook.ringOf(Theme.accent())
+      else if (lit()) Theme.accent() else if (ruled()) Theme.border() else Color.Clear)
   }
   cursor @= (if (vertical) "row-resize" else "col-resize")
   touchDrags @= true
@@ -59,12 +61,12 @@ class SplitHandle(val vertical: Boolean) extends Container {
   semantics := Semantics("separator", label = Words.divider, range = value())
   if (vertical) {
     line.size.width := size.width()
-    line.size.height := (if (lit()) 2.0 else 1.0)
+    line.size.height := (if (focusShown()) FocusLook.widthOf(2.0) else if (lit()) 2.0 else 1.0)
     line.position.top := (if (ruleAt() >= 0.0) ruleAt() else size.height() / 2.0) - line.size.height() / 2.0
   }
   else {
     line.size.height := size.height()
-    line.size.width := (if (lit()) 2.0 else 1.0)
+    line.size.width := (if (focusShown()) FocusLook.widthOf(2.0) else if (lit()) 2.0 else 1.0)
     line.position.left := (if (ruleAt() >= 0.0) ruleAt() else size.width() / 2.0) - line.size.width() / 2.0
   }
   children += line

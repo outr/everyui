@@ -1174,7 +1174,8 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.controlLit())
       else if (event.pointer.over()) Theme.controlLit()
       else if (!barred() && !beside()) Theme.raised() else Color.Clear)
-    glyph.color := (if (focusShown() || event.pointer.over()) Theme.text() else Theme.muted())
+    glyph.color := (if (focusShown()) FocusLook.inkOf(Theme.text()) else if (event.pointer.over()) Theme.text()
+      else Theme.muted())
     glyph.position.left := (tableLook.toolSize - glyph.size.width()) / 2.0
     glyph.position.top := (tableLook.toolSize - glyph.size.height()) / 2.0
     children += glyph

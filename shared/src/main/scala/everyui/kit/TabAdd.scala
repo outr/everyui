@@ -32,7 +32,7 @@ class TabAdd(words: Var[String], items: () => List[MenuItem]) extends Container 
   val icon: MaterialIconView = new MaterialIconView(Icons.add(), addLook.addGlyph) {
     position.left @= (addLook.addWidth - addLook.addGlyph) / 2.0
     position.top @= (addLook.height - addLook.addGlyph) / 2.0
-    color := (if (lit || TabAdd.this.focusShown()) Theme.text() else Theme.muted())
+    color := (if (TabAdd.this.focusShown()) FocusLook.inkOf(Theme.text()) else if (lit) Theme.text() else Theme.muted())
   }
 
   focusable @= true

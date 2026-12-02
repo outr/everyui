@@ -7,7 +7,7 @@ import everyui.event.{Key, PointerEvent}
 import everyui.focus.Focus
 import everyui.i18n.Words
 import everyui.render.Platform
-import everyui.theme.{Lighting, Theme}
+import everyui.theme.{FocusLook, Lighting, Theme}
 import reactify.*
 
 /** A closable tab's close target (`TabItem`): the room round its × that closes it, at least 24 px square with a fine
@@ -36,7 +36,7 @@ final class TabClose(val glyph: MaterialIconView, row: Container, label: Val[Str
   focusable @= !Platform.remoteNavigation()
   semantics := Semantics.button(Words.close + " " + label())
   Focus.decorate(this, ground = () => if (state() > 0) Theme.controlLit() else Color.Clear)
-  glyph.color := (if (state() > 0 || focusShown()) Theme.text() else Theme.muted())
+  glyph.color := (if (focusShown()) FocusLook.inkOf(Theme.text()) else if (state() > 0) Theme.text() else Theme.muted())
   event.key.down.attach { k =>
     if ((k.key == Key.Enter || k.key == Key.Space) && !Platform.keyRepeat()) close()
   }

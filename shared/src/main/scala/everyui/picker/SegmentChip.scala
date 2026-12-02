@@ -18,7 +18,8 @@ class SegmentChip(val segment: Segment, chosen: Var[String]) extends Container {
   private val iconGap: Double = Theme.density().of(SegmentChip.gap)
   private def lit: Boolean = chosen() == segment.key
   /** The colour of its words, and of its icon. */
-  val ink: Val[Color] = own(Val(if (lit) Theme.onAccent() else if (focusShown()) Theme.text() else Theme.muted()))
+  val ink: Val[Color] =
+    own(Val(if (lit) Theme.onAccent() else if (focusShown()) FocusLook.inkOf(Theme.text()) else Theme.muted()))
   /** The segment's icon, where it has one this platform draws. */
   val icon: Option[Component] = segment.icon.flatMap(_.view(iconSide))
   // how much further in the words start for the icon before them

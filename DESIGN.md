@@ -3474,6 +3474,13 @@ spec and nothing allocated while unset (`LookCostSpec`):
   `grow` (else the look's) the scale under the focus, never on a Roku, which resamples what it drew. Glow and grow add
   to what a part draws, so they are read as it is made (`FocusLook.glowing`), and a kind made while the look has none
   binds nothing for them. `TileReplaySpec` is NaboTV's Tile through the look.
+- **The last focus cues** (`FocusLook.ink`). What Phase 1 left in the accent follows the look: a text scroll's rail and
+  a split's rule are drawn in the ring's colour and width while their focus is shown (the rule in the accent under a
+  resting or dragging pointer, as before), a slider's halo in the fill (`groundOf`, so `fills = false` keeps its own),
+  and the glyphs and words a kind lights apart for the focus (an icon button's glyph, a tab's words and its close and
+  add glyphs, a segment chip's words, a rich row's action, Send's arrow, Jump to latest's, a queued message's
+  buttons, a table's tools) in the look's `ink`, so they read on its fill. None draws each as before. `FocusCuesSpec`
+  does them in NaboTV's look.
 - **A menu's lit rows' corner** (`Shape.menuRow`). A menu's corner was a role (`menu`), its rows' a corner of no role
   following the words' size (`points * 0.35`), so NaboTV's menus, its rows lit as its tiles are at 10 px inside a 10 px
   menu, kept their own kit. The rows' corner is a role now, read by `MenuLook.rowCorner` and a completion list's rows;

@@ -25,8 +25,14 @@ class SliderThumb(fill: => everyui.Color, pressed: => Boolean, lit: => Boolean, 
   size.width @= halo
   size.height @= halo
   radius @= halo / 2.0
-  backgroundColor := Theme.accent().withAlpha(
-    if (!enabled) 0.0 else if (pressed) 0.24 else if (lit || focusShown()) SliderThumb.focusGlow else if (event.pointer.over()) 0.08 else 0.0)
+  // its halo, stronger while lit or focused, then the app's focus look's fill where it gives one (`Theme.focusLook`)
+  backgroundColor := {
+    val rest = Theme.accent().withAlpha(
+      if (!enabled) 0.0 else if (pressed) 0.24 else if (event.pointer.over()) 0.08 else 0.0)
+    if (enabled && !pressed && (lit || focusShown()))
+      FocusLook.groundOf(Theme.accent().withAlpha(SliderThumb.focusGlow), rest)
+    else rest
+  }
   // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
   if (FocusLook.offset) FocusLook.ringOutside(this, () => enabled && (lit || focusShown()),
     () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.0))

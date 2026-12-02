@@ -115,7 +115,8 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
     content := label()
     font.size @= tabLook.points
     font.weight := (if (selected) FontWeight.Bold else FontWeight.SemiBold)
-    color := (if (selected) Theme.accentText() else if (TabItem.this.lit()) Theme.text() else Theme.muted())
+    color := (if (selected) Theme.accentText() else if (TabItem.this.lit()) FocusLook.inkOf(Theme.text())
+      else Theme.muted())
   }
   /** The close button's glyph, on a closable tab (its target, `closeTarget`, the room round it). */
   val closeButton: Option[MaterialIconView] = if (!closable) None else Some(new MaterialIconView(Icons.close(),

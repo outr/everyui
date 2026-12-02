@@ -3,12 +3,13 @@ package everyui.kit
 import everyui.component.*
 import everyui.Color
 import everyui.event.Key
-import everyui.theme.Theme
+import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** Words scrolled by a remote or the arrows: it takes the focus, and Up and Down scroll it `step` at a time, gliding,
   * until there is no further to go, when they move the focus on as usual. A thin rail in the accent down its left edge
-  * says the focus is on it, since a page of text has nothing else to light up. */
+  * (the app's focus look's ring, `Theme.focusLook`) says the focus is on it, since a page of text has nothing else
+  * to light up. */
 class TextScroll extends ScrollContainer {
   /** How far its words stand in from the rail (`TextScroll.gutter` under `Theme.density`), read as it is made. */
   private[everyui] val railRoom: Double = Theme.density().of(TextScroll.gutter)
@@ -17,10 +18,11 @@ class TextScroll extends ScrollContainer {
   glide @= 0.15
 
   private val mark = new Container {
-    size.width @= 3.0
+    // in the app's focus look (`Theme.focusLook`): its ring's colour, and its width, read as it is made
+    size.width @= FocusLook.widthOf(3.0)
     size.height := TextScroll.this.size.height()
     radius @= Theme.shape().of(1.5)
-    backgroundColor := (if (TextScroll.this.focusShown()) Theme.accent() else Color.Clear)
+    backgroundColor := (if (TextScroll.this.focusShown()) FocusLook.ringOf(Theme.accent()) else Color.Clear)
   }
   children += mark
   // the words stand clear of the rail (TextScroll.framed keeps their width)

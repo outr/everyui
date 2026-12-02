@@ -425,7 +425,8 @@ class RichRow[T](owner: RichList[T]) extends ListRow[RichLine[T]] {
     visible := actionShows()
     backgroundColor := (if (focusShown() || onAction()) FocusLook.fillOf(Theme.controlLit())
       else if (event.pointer.over()) Theme.controlLit() else Color.Clear)
-    icon.color := (if (focusShown() || event.pointer.over() || onAction()) Theme.text() else tint())
+    icon.color := (if (focusShown()) FocusLook.inkOf(Theme.text())
+      else if (event.pointer.over() || onAction()) Theme.text() else tint())
     borderWidth := (if (onAction()) 1.0 else 0.0)
     borderColor := FocusLook.ringOf(Theme.accent())
   }

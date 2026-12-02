@@ -1154,6 +1154,10 @@ Focus.decorate(card, on = Some(card.poster))                 // the poster ringe
 Focus.decorate(pill, own = () => Theme.text(), ground = () => Theme.accent())   // on the accent, ringed in words
 ```
 
+The look's `ink` colours the glyphs and words a kind lights for the focus (an icon button's glyph, a tab's words),
+so they read on the look's fill; a text scroll's rail and a split's rule take the ring's colour and width, and a
+slider's halo the fill.
+
 The look's `glow` (a `Shadow`) is cast by every kind that rings its focus while its ring shows, and by what an app
 has decorated; `grow` draws a decorated component larger under the focus (never on a Roku, which blurs what it scales).
 Both add to what a part draws, so set them as the app starts: a part reads them as it is made. `decorate`'s `over` rings a

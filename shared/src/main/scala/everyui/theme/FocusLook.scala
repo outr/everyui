@@ -17,6 +17,10 @@ import everyui.{Color, Shadow}
   * that rings its focus, a table's cell ring and what `Focus.decorate` rings, each then a ring of its own outside the
   * part (which lets what it holds hang out of it); None rings each kind's edge, as today.
   *
+  * `ink` colours the words and glyphs of what has the focus where a kind draws them apart (an icon button, a tab, a
+  * chip, a tool's glyph), so they read on the look's fill. A text scroll's rail and a split's rule are drawn in the
+  * ring's colour and width, and a slider's halo in the fill.
+  *
   * `glow` is a light about what is ringed while its ring shows (a shadow its own shape: the kinds that ring their
   * focus, and an app's component `Focus.decorate`s); `grow` how much an app's component `Focus.decorate`s is drawn
   * larger under the focus (a card's 1.08), never on a Roku, which scales by resampling what it drew and blurs it. Both
@@ -30,7 +34,7 @@ import everyui.{Color, Shadow}
   * }}} */
 final case class FocusLook(ring: Option[Color] = None, ringWidth: Option[Double] = None,
                            ringOffset: Option[Double] = None, fill: Option[Color] = None, fills: Boolean = true,
-                           glow: Option[Shadow] = None, grow: Option[Double] = None)
+                           glow: Option[Shadow] = None, grow: Option[Double] = None, ink: Option[Color] = None)
 
 /** What each kind draws under the focus, the app's look (`Theme.focusLook`) over the kind's own: a kind passes what it
   * draws today, and draws that where the look leaves the field None. Read inside a binding, the binding follows the
@@ -40,6 +44,9 @@ object FocusLook {
   def ringOf(own: Color): Color = Theme.focusLook().ring.getOrElse(own)
   /** The ring's width: the look's, else the kind's own (`own`: a button's 2.5). */
   def widthOf(own: Double): Double = Theme.focusLook().ringWidth.getOrElse(own)
+  /** The colour of the words and the glyph of what has the focus (an icon button's glyph, a tab's words, a chip's):
+    * the look's `ink`, else the kind's own (`own`: the words' colour for most). */
+  def inkOf(own: Color): Color = Theme.focusLook().ink.getOrElse(own)
   /** The fill under the focus of a kind that fills only (a row, a cell, a tab): the look's, else the kind's own
     * (`own`: the lit control colour for most). */
   def fillOf(own: Color): Color = Theme.focusLook().fill.getOrElse(own)

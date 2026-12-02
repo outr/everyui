@@ -25,7 +25,8 @@ class JumpButton(unseen: Val[Int], press: () => Unit) extends Container {
   private val arrow: MaterialIconView = new MaterialIconView(MaterialIcon.ArrowDownward, glyph)
   arrow.position.left @= (across - glyph) / 2.0
   arrow.position.top @= (across - glyph) / 2.0
-  arrow.color := (if (focusShown() || event.pointer.over()) Theme.accent() else Theme.text())
+  arrow.color := (if (focusShown()) FocusLook.inkOf(Theme.accent()) else if (event.pointer.over()) Theme.accent()
+    else Theme.text())
 
   private val count: TextView = new TextView {
     content := (if (unseen() > 99) "99+" else unseen().toString)

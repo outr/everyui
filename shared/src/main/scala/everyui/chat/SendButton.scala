@@ -32,7 +32,8 @@ class SendButton(sendLabel: => String, stopLabel: => String, points: Double = Th
   // a glyph is its size square, so it is placed by its size rather than by what it measures as it changes
   glyph.position.left @= points * 0.225
   glyph.position.top @= points * 0.225
-  glyph.color := (if (!usable()) Theme.muted() else if (focusShown()) Theme.background() else Theme.onAccent())
+  glyph.color := (if (!usable()) Theme.muted() else if (focusShown()) FocusLook.inkOf(Theme.background())
+    else Theme.onAccent())
   backgroundColor := (if (!usable()) Theme.control()
     else if (focusShown()) FocusLook.groundOf(Theme.text(), if (lit()) Theme.accentLit() else Theme.accent())
     else if (lit()) Theme.accentLit() else Theme.accent())

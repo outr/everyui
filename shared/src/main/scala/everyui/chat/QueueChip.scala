@@ -251,7 +251,8 @@ object QueueChip {
     b.backgroundColor := (if (stopOf.nonEmpty && b.focusShown())
       FocusLook.groundOf(Theme.control(), if (b.event.pointer.over()) Theme.control() else Color.Clear)
       else if (b.event.pointer.over()) Theme.control() else Color.Clear)
-    icon.color := (if ((stopOf.nonEmpty && b.focusShown()) || b.event.pointer.over()) Theme.text() else Theme.muted())
+    icon.color := (if (stopOf.nonEmpty && b.focusShown()) FocusLook.inkOf(Theme.text())
+      else if (b.event.pointer.over()) Theme.text() else Theme.muted())
     stopOf.foreach { chip =>
       b.focusable @= true
       // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest

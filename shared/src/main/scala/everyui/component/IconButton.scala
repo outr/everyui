@@ -46,7 +46,7 @@ class IconButton(glyph: MaterialIcon, tip: => String, action: () => Unit = () =>
   backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.controlLit())
     else if (event.pointer.over()) Theme.controlLit() else Color.Clear)
   icon.color := (if (busy() && everyui.motion.ReduceMotion()) Theme.accent()
-    else if (focusShown() || event.pointer.over()) Theme.text() else tint())
+    else if (focusShown()) FocusLook.inkOf(Theme.text()) else if (event.pointer.over()) Theme.text() else tint())
   children += icon
   // the badge, made the first time there is one, hanging past the button's box (which then draws it whole), the
   // pointer and clicks on it the button's as any child's are
