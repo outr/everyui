@@ -18,6 +18,7 @@ import java.io.File
   * A heading says its level.
   * A field says its label, and a button the words that describe it, as relations, and those words say them back.
   * A table says its rows, columns, cells and headers.
+  * The guest's page is held as raster holds it: under the embed, its web view, then its document.
   */
 class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
@@ -304,6 +305,22 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
           if (hops == 0) Nil else seen.at(n).flatMap(_.parent).toList.flatMap(p => p :: up(p, hops - 1))
         up(guest.node, 40) should contain(embed.last.node)
       }
+
+      "hold the guest's page as raster holds it: under the embed, its web view, then its document" in
+        withClue(seen.clue) {
+          val (el, et, ew, eh) = inWindow(AccessDemo.at("embed"), scale)
+          val embed = seen.tree.filter(t => t.role == "panel" && near(t.extents, (el, et, ew, eh))).last
+          val heading = seen.find("heading", "Guest heading").get
+          // what is between the embed and the guest's heading, down the reader's walk: raster's web view (a widget,
+          // a filler where the embed is), then the page's document
+          val between = seen.tree.slice(seen.tree.indexOf(embed) + 1, seen.tree.indexOf(heading))
+            .filter(t => seen.under(heading, t))
+          between.map(t => (t.depth - embed.depth, t.role)) shouldBe List((1, "filler"), (2, "web document"))
+          near(between.head.extents, (el, et, ew, eh)) shouldBe true
+          // and up again the same way
+          between.last.parent shouldBe Some(between.head.node)
+          between.head.parent shouldBe Some(embed.node)
+        }
 
       "tell the focus, a field's caret and words, the window made active, and an announcement" in withClue(seen.clue) {
         def node(role: String, name: String): AtSpiNode = seen.find(role, name).get.node

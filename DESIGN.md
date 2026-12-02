@@ -2834,10 +2834,12 @@ and which windows the app has.
   counted as Qt 6.12's adaptor counts it (the window: the window's interface above it; the parent: its parent's place),
   in the same pixels, where Qt 6.4's counted the window from its native position.
 - **An embed's guest under quick** is Qt WebEngine Quick's WebEngineView, an item, where raster's is a widget child of
-  the embed's node. The node's interface lists, after its widgets, the item the guest hangs in (`View::guest`), whose
-  interface (`EuiGuestAccessible`) has the node as its parent, the WebEngineView's own interface as its child, and the
-  item's box as its place; the page's document is under that, as under raster. WebEngineView's interface says no place
-  of its own (Qt WebEngine Quick's), so what is at a point is looked for in its document.
+  the embed's node: raster's tree is the embed, its web view (a filler where the embed is), then the page's document.
+  Under quick the node's interface lists, after its widgets, the item the guest hangs in (`View::guest`), whose
+  interface (`EuiGuestAccessible`) stands where raster's web view stands: the node its parent, the item's box its place,
+  and the document its child, where Qt WebEngine Quick's view would be a level of its own, with no place. The document
+  says the view is its parent (Chromium's and Qt WebEngine's, out of the layer's reach), so the wrapper tells its
+  parent as the item, and the tree reads the same down and up as raster's.
 - **Made too early.** Qt asks for a widget's interface as it is made, before the layer has said whose node or window it
   is; that plain QAccessibleWidget was kept for good (a second window's nodes were fillers with no role). The layer
   makes the interface afresh once it knows (`accessibleAfresh`), and an announcer's likewise.
@@ -2860,6 +2862,7 @@ and which windows the app has.
   The field's label and a button's description are relations, both ways.
   A table (a chart's `ChartTableView`: a header row, a header cell leading each row) is read by its rows, columns,
   cells, numbering, positions, spans and headers.
+  The guest's page is held as raster holds it (the embed, a filler, the document, down and up).
   Raster in `test`, quick in `quickTest`.
 
 ## Several windows in one runtime (2026-12-01)

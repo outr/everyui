@@ -2164,8 +2164,10 @@ public:
   }
 };
 
-// the item an embed's guest hangs in under the quick renderer (its web view, a WebEngineView), a child of the embed's
-// node as raster's web view is a child widget of the node's: the guest's own accessibility under it
+// the item an embed's guest hangs in under the quick renderer, a child of the embed's node, in the place of its web view
+// (a WebEngineView) as raster's web view is a child widget of the node's: the guest's page's document under it, as under
+// raster, where Qt WebEngine Quick's view would be a level of its own with no place (DESIGN.md: "Accessibility on
+// Quick"; the document's parent is told as this, everyui_qt_atspi.cpp)
 class EuiGuestAccessible : public QAccessibleObject {
 public:
   explicit EuiGuestAccessible(QQuickItem *host) : QAccessibleObject(host) {}
@@ -2173,7 +2175,9 @@ public:
   QList<QAccessibleInterface *> kids() const {
     QList<QAccessibleInterface *> all;
     for (QQuickItem *c : host()->childItems())
-      if (QAccessibleInterface *i = QAccessible::queryAccessibleInterface(c)) all.append(i);
+      if (QAccessibleInterface *view = QAccessible::queryAccessibleInterface(c))
+        for (int i = 0; i < view->childCount(); i++)
+          if (QAccessibleInterface *k = view->child(i)) all.append(k);
     return all;
   }
   QAccessibleInterface *parent() const override {
@@ -2192,15 +2196,9 @@ public:
     return nullptr;
   }
   QWindow *window() const override { return host()->window(); }
-  // what is at a point of the screen: Qt WebEngine Quick's view says no place of its own (its document does), so it is
-  // looked into
   QAccessibleInterface *childAt(int x, int y) const override {
-    for (QAccessibleInterface *c : kids()) {
+    for (QAccessibleInterface *c : kids())
       if (c->rect().contains(x, y)) return c;
-      if (c->rect().isEmpty())
-        for (int i = 0; i < c->childCount(); i++)
-          if (QAccessibleInterface *g = c->child(i); g && g->rect().contains(x, y)) return g;
-    }
     return nullptr;
   }
   QRect rect() const override {

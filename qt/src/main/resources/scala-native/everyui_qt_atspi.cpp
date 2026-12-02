@@ -8,6 +8,7 @@
 #include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
+#include <QDBusVariant>
 #include <QDBusVirtualObject>
 #include <QGuiApplication>
 #include <QMap>
@@ -62,6 +63,7 @@ const QString Accessible = QStringLiteral("org.a11y.atspi.Accessible");
 const QString Component = QStringLiteral("org.a11y.atspi.Component");
 const QString Text = QStringLiteral("org.a11y.atspi.Text");
 const QString Table = QStringLiteral("org.a11y.atspi.Table");
+const QString Properties = QStringLiteral("org.freedesktop.DBus.Properties");
 // AT-SPI's coordinates: the screen's, the window's, the parent's
 enum Coords : uint { OnScreen = 0, InWindow = 1, InParent = 2 };
 
@@ -181,11 +183,25 @@ private:
   bool answered(QAccessibleInterface *i, const QDBusMessage &m, const QDBusConnection &c) {
     const QString &face = m.interface();
     const QString &f = m.member();
+    if (face == Properties) return property(i, f, m, c);
     if (face == Component) return component(i, f, m, c);
     if (face == Text && i->textInterface()) return text(i, f, m, c);
     if (face == Accessible) return accessible(i, f, m, c);
     if (face == Table && spiNode(i) && spiNode(i)->ownTable() && i->tableInterface()) return table(i, f, m, c);
     return false;
+  }
+
+  // a web guest's document under the quick renderer: its parent the item its view hangs in (EuiGuestAccessible), which
+  // holds it in the view's place as raster's view holds it, where Qt WebEngine Quick says its view
+  bool property(QAccessibleInterface *i, const QString &f, const QDBusMessage &m, const QDBusConnection &c) {
+    if (f != QLatin1String("Get") || m.arguments().value(0).toString() != Accessible ||
+        m.arguments().value(1).toString() != QLatin1String("Parent"))
+      return false;
+    QAccessibleInterface *p = i->parent();
+    QObject *o = p ? p->object() : nullptr;
+    if (!o || o->isWidgetType() || !o->property("euiEmbedNode").isValid()) return false;
+    reply(c, m, {QVariant::fromValue(QDBusVariant(ref(c, p->parent())))});
+    return true;
   }
 
   // a place given or asked for, in the screen's pixels
