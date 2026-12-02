@@ -73,7 +73,9 @@ enum eui_event {
   EUI_LINK = 40, EUI_MEDIA, EUI_PASTE, EUI_PASTE_FILES, EUI_PINCH, EUI_DROP, EUI_SOUND, EUI_POPUP, EUI_PDF_DRAWN,
   EUI_WEB_MESSAGE, EUI_WEB_FOCUS, EUI_WEB_REQUEST, EUI_WEB_DOWNLOAD,
   // the window's: a press went down on words that can be selected (EUI_SELECTABLE), a selection begun
-  EUI_WORDS_PRESSED
+  EUI_WORDS_PRESSED,
+  // a security key's request on a WebView's page (eui_web_auth), as it changes
+  EUI_WEB_AUTH
 };
 
 // the window and its loop
@@ -249,6 +251,11 @@ void eui_web_go(uint64_t node, const char *url);
 void eui_web_agent(uint64_t node, const char *agent);
 void eui_web_sandbox(uint64_t node, int32_t flags, const char *script);
 void eui_web_clear(uint64_t node, int32_t on);
+// a security key's request on a WebView's page (Qt WebEngine's WebAuthn, from Qt 6.7), told as EUI_WEB_AUTH as it changes:
+// a its state (1 an account to choose, 2 a PIN, 3 the key to touch, 4 failed, 5 cancelled, 6 done), text the site then,
+// a line each, the accounts' names; the PIN's reason (0 set, 1 change, 2 asked), error, least length and attempts left;
+// or why it failed. Answered: 0 cancelled, 1 tried again, 2 the account `value` chosen, 3 the PIN `value` given
+void eui_web_auth(uint64_t node, int32_t action, const char *value);
 
 // test and measure hooks: input to this window's own nodes, never to the system
 // the window the hooks below address, by its root (0, as they start: the first still open)

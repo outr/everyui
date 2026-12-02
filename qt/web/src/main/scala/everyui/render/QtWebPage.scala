@@ -17,7 +17,8 @@ import java.io.File
   * asks to hear it, and reads no other file; then script with "allow-scripts", storage with "allow-same-origin", a
   * form posted with "allow-forms", a new window (which replaces the page, as unsandboxed) with "allow-popups", and
   * downloads with "allow-downloads". What it downloads is saved into a folder of the program's own as it comes and
-  * handed to `onDownload`, whose `save()` asks where (the save dialog) and puts it there once it is all in. */
+  * handed to `onDownload`, whose `save()` asks where (the save dialog) and puts it there once it is all in. A security
+  * key the page asks for (WebAuthn) is put to the person in a dialog of EveryUI's (`QtWebAuth`). */
 class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
   private val mark: String = "\u0001" + QtWebPage.token() + ":"
   private var url = ""
@@ -47,6 +48,10 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
     case _ => ()
   })
   Host.onNodeEvent(node.sg, Ids.WebDownload, (number, state, text) => if (!released) downloaded(number.toInt, state.toInt, text))
+  /** A security key's request on the page, put to the person in an EveryUI dialog in its window (`QtWebAuth`). */
+  private[everyui] val auth: QtWebAuth = new QtWebAuth(everyui.Window.current, (action, value) =>
+    if (!released) WebAbi.eui_web_auth(node.sg, action, value))
+  Host.onNodeEvent(node.sg, Ids.WebAuth, (state, _, text) => if (!released) auth.heard(state.toInt, text))
   WebAbi.eui_web_page(node.sg, mark)
   settle()
 
@@ -92,6 +97,7 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
 
   def release(): Unit = if (!released) {
     released = true
+    auth.close()
     listener = _ => ()
     WebAbi.eui_web_release(node.sg)
   }

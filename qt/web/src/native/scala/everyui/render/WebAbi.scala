@@ -22,6 +22,8 @@ object WebAbi {
   def eui_web_sandbox(node: Long, flags: Int, script: String): Unit = if (WebLibrary.loaded)
     Zone.acquire { implicit z => WebLib.eui_web_sandbox(node, flags, toCString(script)) }
   def eui_web_clear(node: Long, on: Int): Unit = if (WebLibrary.loaded) WebLib.eui_web_clear(node, on)
+  def eui_web_auth(node: Long, action: Int, value: String): Unit = if (WebLibrary.loaded)
+    Zone.acquire { implicit z => WebLib.eui_web_auth(node, action, toCString(value)) }
   /** A file asked for by the job `job`: the first `length` of `bytes`, of the type `mime`. */
   def eui_web_reply(job: Long, bytes: Array[Byte], length: Int, mime: String): Unit = if (WebLibrary.loaded)
     Zone.acquire { implicit z => WebLib.eui_web_reply(job, bytes.at(0), length.toCSize, toCString(mime)) }

@@ -9,7 +9,9 @@ import everyui.render.PasskeyAccess
   * (`PublicKeyCredentialCreationOptionsJSON`, `PublicKeyCredentialRequestOptionsJSON`), bare or under "publicKey".
   *
   * The web asks through `navigator.credentials`; Android through Credential Manager (androidx.credentials, which the
-  * app adds: CONSUMING.md). The desktop, a Roku and an Apple TV have none (`supported` false).
+  * app adds: CONSUMING.md). The desktop (Qt and JavaFX), whose system has no passkeys for an app to ask, hands each
+  * request to the person's browser on the app's own origin, at its passkey page (`browserPage`), and hears the answer
+  * back on the loopback; `supported` there once the app names that page. A Roku and an Apple TV have none.
   *
   * {{{
   *   Passkeys.get(optionsFromServer).map {
@@ -19,6 +21,11 @@ import everyui.render.PasskeyAccess
   *   }.start()
   * }}} */
 object Passkeys {
+  /** The address of the app's passkey page on its own origin (`everyui.seo.PasskeyPage`, served by the app's server:
+    * "https://example.com/everyui-passkey"), where the desktop hands a request to the person's browser; "" (the
+    * default) for none, and then the desktop has no passkeys. The web and Android ask their own and pass it by. */
+  val browserPage: reactify.Var[String] = reactify.Var("")
+
   /** Whether this platform makes and signs in with passkeys. */
   def supported: Boolean = PasskeyAccess.supported()
 

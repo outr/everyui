@@ -455,7 +455,8 @@ lazy val seo = (project in file("seo"))
 
 // The same for the browser, for a page that writes its own structured data (JsonLd) and head: everyui-seo for
 // Scala.js. The shared PageMeta and Alternate come with everyui-web, so they are not compiled in again here, and
-// WellKnown (and WellKnownAnswer, over it), which read files, are the server's alone.
+// WellKnown (and WellKnownAnswer, over it), which read files, and PasskeyPage, which a server serves, are the server's
+// alone.
 lazy val seoJs = (project in file("seo/js"))
   .enablePlugins(ScalaJSPlugin)
   .dependsOn(web)
@@ -464,7 +465,7 @@ lazy val seoJs = (project in file("seo/js"))
     name := "everyui-seo",
     description := "What an EveryUI app's server writes for search and answer engines",
     Compile / unmanagedSourceDirectories += (ThisBuild / baseDirectory).value / "seo" / "src" / "main" / "scala",
-    Compile / unmanagedSources / excludeFilter := HiddenFileFilter || "WellKnown.scala" || "WellKnownAnswer.scala"
+    Compile / unmanagedSources / excludeFilter := HiddenFileFilter || "WellKnown.scala" || "WellKnownAnswer.scala" || "PasskeyPage.scala"
   )
 
 /** brotli4j, which the plugin compresses with (as this build's meta-build does, project/plugins.sbt). */
@@ -693,6 +694,9 @@ def qtNative(web: Boolean, media: Boolean, own: Boolean): Seq[Setting[?]] = {
     // LocalLock, over POSIX calls)
     Compile / unmanagedSources ++= Seq("Windows", "WindowBus", "WindowLock", "Relaunch", "WindowFacts")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "window" / (n + ".scala")).getAbsoluteFile),
+    // and its passkeys, handed to the browser on the app's origin and answered on the loopback
+    Compile / unmanagedSources ++= Seq("BrowserPasskeys", "BrowserPasskeyRequest")
+      .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "passkey" / (n + ".scala")).getAbsoluteFile),
     libraryDependencies ++= Seq(
       "com.outr" %% "reactify" % reactifyVersion,
       "com.outr" %% "spice-client-curl" % qtSpiceVersion,
@@ -803,8 +807,10 @@ lazy val qt = (project in file("qt"))
       "trickplay/BifIndexSpec.scala", "trickplay/Bifs.scala", "event/FlingSpec.scala",
       // the scan of the sources' regular expressions, which RegexOnNativeSpec compiles with Native's own regex
       "regex/RegexLiteral.scala", "regex/NativeRoots.scala",
-      // a bus of the spec's own, and a notification server and the portal's on it (QtNoticeSpec)
-      "tray/QuietBus.scala", "tray/FakeNotify.scala", "tray/FakeNotifications.scala", "tray/FakeNotificationPortal.scala")
+      // a bus of the spec's own, and a notification server and the portal's on it (QtNoticeSpec), and a browser's stub
+      // (QtPasskeySpec)
+      "tray/QuietBus.scala", "tray/FakeNotify.scala", "tray/FakeNotifications.scala", "tray/FakeNotificationPortal.scala",
+      "passkey/StubBrowser.scala")
       .map(n => (file("desktop") / "src" / "test" / "scala" / "everyui" / n).getAbsoluteFile),
     // the example's demos walked headless (Qt's offscreen platform: no display is touched, no input but the app's own
     // hooks), a screenshot of each in qt/out-smoke; a demo that ends badly, logs an error or saves no picture fails it
@@ -1122,6 +1128,9 @@ lazy val webcheck = (project in file("webcheck"))
     ),
     // the memory check's table (MemoryCheck), shared with the memory cases
     Compile / unmanagedSources ++= Seq("MemoryTable.scala", "MemoryRow.scala").map(memoryCaseSources / "everyui" / "memory" / _),
+    // the passkey page a desktop app hands its passkeys to (PasskeyPageCheck), as a server serves it
+    Compile / unmanagedSources ++= Seq("PasskeyPage.scala", "WellKnownAnswer.scala")
+      .map(n => (file("seo") / "src" / "main" / "scala" / "everyui" / "seo" / n).getAbsoluteFile),
     webcheckClasspath := {
       val conv = fileConverter.value
       val cp = (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
@@ -1767,6 +1776,8 @@ def qtJvmSources(web: Boolean, media: Boolean): Seq[Setting[?]] = {
       "WaitingTray", "DesktopNotices", "NoticeShown", "NoticePicture").map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "tray" / (n + ".scala")).getAbsoluteFile),
     Compile / unmanagedSources ++= Seq("Windows", "WindowBus", "WindowLock", "Relaunch", "LocalLock", "WindowFacts")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "window" / (n + ".scala")).getAbsoluteFile),
+    Compile / unmanagedSources ++= Seq("BrowserPasskeys", "BrowserPasskeyRequest")
+      .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "passkey" / (n + ".scala")).getAbsoluteFile),
     libraryDependencies ++= Seq(
       "com.outr" %% "reactify" % reactifyVersion,
       "com.outr" %% "spice-client-jvm" % spiceVersion,
@@ -1836,7 +1847,8 @@ lazy val qtJvm = (project in file("qt/jvm"))
     Test / unmanagedSources ++= Seq("app/PathHistorySpec.scala", "app/PresenceSpec.scala", "app/BusySpec.scala",
       "log/RedactSpec.scala", "log/AnsiParserSpec.scala", "log/LogClassifierSpec.scala",
       "trickplay/BifIndexSpec.scala", "trickplay/Bifs.scala", "event/FlingSpec.scala",
-      "tray/QuietBus.scala", "tray/FakeNotify.scala", "tray/FakeNotifications.scala", "tray/FakeNotificationPortal.scala")
+      "tray/QuietBus.scala", "tray/FakeNotify.scala", "tray/FakeNotifications.scala", "tray/FakeNotificationPortal.scala",
+      "passkey/StubBrowser.scala")
       .map(n => (file("desktop") / "src" / "test" / "scala" / "everyui" / n).getAbsoluteFile),
     libraryDependencies += "org.scalatest" %% "scalatest" % "3.2.20" % Test,
     Test / fork := true,

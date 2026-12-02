@@ -1,8 +1,9 @@
 package everyui.push
 
-/** Just enough JSON for a push's buttons (`PushButton.parse`), the same on every platform: a value read as a Vector
-  * (an array), a Map (an object), a String, a Double, a Boolean or null, or None where the text is not JSON. */
-private[push] object PushJson {
+/** Just enough JSON for a push's buttons (`PushButton.parse`) and a passkey request (`BrowserPasskeys`), the same on
+  * every platform: a value read as a Vector (an array), a Map (an object), a String, a Double, a Boolean or null, or
+  * None where the text is not JSON. */
+private[everyui] object PushJson {
   def parse(text: String): Option[Any] = {
     val reader = new PushJsonReader(text)
     try {

@@ -51,6 +51,10 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtWebEngineQuick/QQuickWebEngineProfile>
+#include <QLibraryInfo>
+#include <QPointer>
+#include <QVersionNumber>
+#include <functional>
 
 #include "everyui_qt_view.h"
 
@@ -238,6 +242,74 @@ WebEngineView {
 
 void loaded(uint64_t id, bool ok);
 QColor backdrop(uint64_t id);
+
+// A security key's request on a page (Qt WebEngine's WebAuthn UX: QWebEngineWebAuthUxRequest, Qt 6.7 and later), the
+// page's own, kept while it lasts and told to the program as it changes (EUI_WEB_AUTH: a its state as Qt numbers it,
+// text the site, then what that state needs, a line each), which answers it (eui_web_auth): an account chosen, a PIN,
+// cancelled, tried again. One at a time a guest: another ends the one before. Reached through Qt's meta-objects (the
+// page's signal by its name, the request's properties and slots), not its headers: the layer is built against Qt 6.4's
+// as well (the JVM edition's floor), and runs with a Qt that has them (the bundle's), where it is heard; under a Qt
+// before 6.7 there are none, and a page's request is Qt WebEngine's alone.
+QHash<uint64_t, QPointer<QObject>> auths;
+
+void tellAuth(uint64_t id, QObject *r) {
+  // NotStarted 0, SelectAccount 1, CollectPin 2, FinishTokenCollection 3, RequestFailed 4, Cancelled 5, Completed 6
+  const int state = r->property("state").toInt();
+  QStringList lines{r->property("relyingPartyId").toString()};
+  if (state == 1) lines << r->property("userNames").toStringList();
+  else if (state == 2) {
+    const QVariant pin = r->property("pinRequest");
+    const QMetaObject *gadget = pin.metaType().metaObject();
+    for (const char *name : {"reason", "error", "minPinLength", "remainingAttempts"}) {
+      const int at = gadget ? gadget->indexOfProperty(name) : -1;
+      lines << QString::number(at < 0 ? 0 : gadget->property(at).readOnGadget(pin.constData()).toInt());
+    }
+  } else if (state == 4) lines << QString::number(r->property("requestFailureReason").toInt());
+  if ((state == 5 || state == 6) && auths.value(id) == r) auths.remove(id);
+  QString text = lines.join(QChar('\n'));
+  emitEvent(id, EUI_WEB_AUTH, double(state), 0, &text);
+}
+
+// what hears a signal by its index, with no moc (as QSignalSpy does): a QObject whose one method past QObject's is
+// `heard`, given the signal's first argument
+struct AuthHeard : QObject {
+  std::function<void(void *)> heard;
+  AuthHeard(QObject *sender, int signal, std::function<void(void *)> f) : QObject(sender), heard(std::move(f)) {
+    QMetaObject::connect(sender, signal, this, QObject::staticMetaObject.methodCount(), Qt::DirectConnection, nullptr);
+  }
+  int qt_metacall(QMetaObject::Call call, int at, void **args) override {
+    at = QObject::qt_metacall(call, at, args);
+    if (at < 0) return at;
+    if (call == QMetaObject::InvokeMetaMethod) {
+      if (at == 0) heard(args[1]);
+      --at;
+    }
+    return at;
+  }
+};
+
+void webAuth(uint64_t id, QObject *r) {
+  if (!r) return;
+  if (QObject *before = auths.value(id); before && before != r) QMetaObject::invokeMethod(before, "cancel");
+  auths[id] = r;
+  const int changed = r->metaObject()->indexOfSignal("stateChanged(QWebEngineWebAuthUxRequest::WebAuthUxState)");
+  if (changed >= 0) new AuthHeard(r, changed, [id, r](void *) { tellAuth(id, r); });
+  tellAuth(id, r);
+}
+
+// a raster page's security key requests heard, where the Qt it runs with has them
+void hearAuth(uint64_t id, QWebEnginePage *page) {
+  const int asked = page->metaObject()->indexOfSignal("webAuthUxRequested(QWebEngineWebAuthUxRequest*)");
+  if (asked >= 0) new AuthHeard(page, asked, [id](void *arg) { webAuth(id, *reinterpret_cast<QObject **>(arg)); });
+}
+
+// the quick renderer's guest, with its security key requests heard where the Qt it runs with has them (6.7 and later)
+QByteArray guestSource() {
+  QByteArray source(guestQml);
+  if (QLibraryInfo::version() >= QVersionNumber(6, 7))
+    source.replace("  function setScript(", "  onWebAuthUxRequested: (request) => { heard.webauth = [++told, request] }\n  function setScript(");
+  return source;
+}
 
 // the profile a WebView's page asking as `agent` loads in: the default's where it says nothing of its own, else one of
 // that agent's own (Qt WebEngine says who is asking for a profile, not a page), kept for every page of that agent; what
@@ -508,7 +580,7 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
   if (!engine) {
     engine = new QQmlEngine;
     component = new QQmlComponent(engine);
-    component->setData(guestQml, QUrl());
+    component->setData(guestSource(), QUrl());
     if (component->isError()) {
       qWarning("EveryUI: a web guest cannot be made under the quick renderer (Qt WebEngine's QML module installed?): %s",
                qPrintable(component->errorString()));
@@ -531,6 +603,7 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
     if (key == "loading" && v.size() >= 2 && v[1].toInt() >= 1) loaded(id, v[1].toInt() == 2);
     if (key == "download" && v.size() >= 2)
       download(guests.value(id), qobject_cast<QWebEngineDownloadRequest *>(v[1].value<QObject *>()));
+    if (key == "webauth" && v.size() >= 2) webAuth(id, v[1].value<QObject *>());
   });
   g->item = qobject_cast<QQuickItem *>(component->create(g->context));
   if (!g->item) {
@@ -584,6 +657,7 @@ void make(uint64_t id) {
   g->view->setProperty("euiEmbed", g->name);
   g->view->setGeometry(n->widget->rect());
   g->view->installEventFilter(g->follow);
+  hearAuth(id, g->page);
   QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) { loaded(id, ok); });
   if (!g->url.isEmpty()) g->view->load(QUrl(g->url));
   g->view->show();
@@ -654,6 +728,7 @@ void eui_web_agent(uint64_t id, const char *agent) {
     g->page = new Page(id, profileFor(g->agent), g->view);
     QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) { loaded(id, ok); });
     g->view->setPage(g->page);
+    hearAuth(id, g->page);
     settle(g);
     delete old;
     g->loaded = false;
@@ -713,6 +788,7 @@ void eui_web_focus(uint64_t id, int32_t on) {
 
 void eui_web_release(uint64_t id) {
   if (Guest *g = guests.take(id)) {
+    if (QObject *r = auths.take(id)) QMetaObject::invokeMethod(r, "cancel");
     if (Node *n = node(id)) n->widget->removeEventFilter(g->follow);
     g->follow->deleteLater();
     if (g->item) {
@@ -730,6 +806,18 @@ void eui_web_release(uint64_t id) {
     }
     delete g;
   }
+}
+
+// the answer to the security key's request on guest `id`'s page: 0 cancelled, 1 tried again, 2 the account `value` chosen,
+// 3 the PIN `value` given (by its slots' names: nothing before Qt 6.7, which tells of none)
+void eui_web_auth(uint64_t id, int32_t action, const char *value) {
+  QObject *r = auths.value(id);
+  if (!r) return;
+  const QString v = QString::fromUtf8(value);
+  if (action == 0) QMetaObject::invokeMethod(r, "cancel");
+  else if (action == 1) QMetaObject::invokeMethod(r, "retry");
+  else if (action == 2) QMetaObject::invokeMethod(r, "setSelectedAccount", Q_ARG(QString, v));
+  else if (action == 3) QMetaObject::invokeMethod(r, "setPin", Q_ARG(QString, v));
 }
 
 // the answer to request `job`: its bytes and their type

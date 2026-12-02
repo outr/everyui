@@ -9374,8 +9374,54 @@ sign-in is still showing.
   it, `supported` is false there. The options' `rp.id` is the site's domain, and the site must say the app is its own:
   `AppDomains` (above) with the signing key's fingerprint, whose `assetlinks.json` also grants
   `delegate_permission/common.get_login_creds`. There is no autofill (`autofill` answers `PasskeyUnsupported`).
-- **Desktop, Roku, Apple TV**: none; `supported` is false and every request answers `PasskeyUnsupported`. Sign in on
-  another device, or in the system browser.
+- **Desktop** (Qt, both editions, and JavaFX): handed to the person's own browser, below; `supported` once the app
+  names its passkey page (`Passkeys.browserPage`), `PasskeyUnsupported` until then. No autofill.
+- **Roku, Apple TV**: none; `supported` is false and every request answers `PasskeyUnsupported`. Sign in on another
+  device.
+
+**On the desktop: the browser on the app's own origin.** Linux has no WebAuthn of its own for an app to ask, so the
+desktop (both Qt editions, and the JavaFX desktop on every system; `everyui.passkey.BrowserPasskeys`) hands each
+`create` and `get` to the person's default browser (`Platform.openUrl`: xdg-open, or the OpenURI portal inside
+Flatpak), at a page on the app's own https origin. The browser runs the ceremony with whatever it has: its platform's
+passkeys, a phone (hybrid), a USB or NFC security key. The credential carries the app's real origin
+(`clientDataJSON.origin` is `https://example.com`, `rp.id` the site's domain), so the server verifies it exactly as it
+verifies the web app's, unchanged.
+
+```scala
+Passkeys.browserPage @= "https://example.com/everyui-passkey"   // as the app starts; "" (the default) for none
+```
+
+The request goes in the address's fragment, which never reaches a server: the mode, the server's options, the words
+the page says (in the app's language), a state of 128 random bits, and where to answer,
+`http://127.0.0.1:<port>/everyui-passkey`, a port taken for this request alone, which the app listens on (RFC 8252's
+loopback, as `SignIn` does). The page answers there by a navigation: the credential's JSON (as `toJSON()` writes
+it), a cancel, or the browser's error (NotAllowedError as `PasskeyCancelled`, any other as `PasskeyFailed`). An answer
+with another state is refused (400) and the request goes on waiting; the first with its own ends it and the port is
+let go, so the same answer again finds no one. Nothing heard in the options' `timeout` and a minute (five minutes
+without one, ten at most) is `PasskeyCancelled`, as is a request another replaces. With its answer the window that
+asked comes to the front; the browser's tab says the person may close it.
+
+The server's side is one page, which `everyui-seo` writes (`everyui.seo.PasskeyPage`): serve `PasskeyPage.html` at
+`PasskeyPage.path` (`/everyui-passkey`, or a path of the app's own, named in `browserPage`), with
+`PasskeyPage.headers` (a Content-Security-Policy that runs only its own script, by its hash, keeps it out of frames and
+lets it reach nothing; no caching; no referrer). It has no other file and asks nothing of the server; it answers only a
+loopback address. The server goes on making the options and verifying the credential as it does for the web: the
+origin to allow is the site's own.
+
+```scala
+PasskeyPage.answer(request.path) match {
+  case Some(a) => respond(a.status, a.contentType, a.body, PasskeyPage.headers)
+  case None => next
+}
+```
+
+**Pages in a WebView.** A page shown in a `WebView` on Qt that asks for a passkey (`navigator.credentials`) reaches
+security keys through Qt WebEngine (Qt 6.7 and later, the bundle's 6.12 among them; found by Qt's meta-objects as the
+app runs, so a layer built against an older Qt still has it): EveryUI puts the key's questions to the person in its
+own dialog (`QtWebAuth`): the account to sign in with where the key holds several for the site, its PIN (asked for,
+with the attempts left after a wrong one, or chosen and confirmed), the key to touch, and why it failed, with Try
+again where that can help; Cancel, or Escape, answers the page NotAllowedError. Qt WebEngine has no platform passkeys
+or phones of its own; for those, sign in through `Passkeys` (the browser, above).
 
 `demo=platform` makes a passkey and signs in with it, with options made on the page (`rp=<domain>` names the site),
 logging the credential's JSON.
