@@ -28,6 +28,12 @@ class WindowAwaySpec extends FxSpec {
         ui.children += t
         t
       }
+      // each move of the scene's focus owner, said with what fails (JavaFX's TextField chooses all of itself as the
+      // focus owner moves onto it, which a failure here once showed: all five letters chosen once the window was back)
+      var owners = List.empty[String]
+      val moved: javafx.beans.value.ChangeListener[javafx.scene.Node] = (_, was, now) =>
+        owners = owners :+ (String.valueOf(was) + " -> " + String.valueOf(now))
+      fx(Host.scene.focusOwnerProperty.addListener(moved))
       try {
         val c = fx(control(field))
         // its skin made first (JavaFX's TextField chooses all of a field that is the focus owner as its skin is made)
@@ -53,7 +59,9 @@ class WindowAwaySpec extends FxSpec {
           if (!c.isFocused) Host.scene.getWindow.requestFocus()
           c.isFocused
         } shouldBe true
-        fx((field.value(), c.getText, c.getSelection.getLength)) shouldBe (("words", "words", 0))
+        withClue("the focus owner moved: " + fx(owners).mkString("; ") + "\n") {
+          fx((field.value(), c.getText, c.getSelection.getLength)) shouldBe (("words", "words", 0))
+        }
         fx {
           val typed = new KeyEvent(KeyEvent.KEY_TYPED, "Z", "", KeyCode.UNDEFINED, false, false, false, false)
           Event.fireEvent(Host.scene.getFocusOwner, typed)
@@ -63,6 +71,7 @@ class WindowAwaySpec extends FxSpec {
         fx(Focus.focused().contains(field)) shouldBe true
       } finally {
         fx {
+          Host.scene.focusOwnerProperty.removeListener(moved)
           other.hide()
           ui.children.clear()
         }
