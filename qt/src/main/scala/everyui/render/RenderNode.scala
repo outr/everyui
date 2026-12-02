@@ -655,8 +655,9 @@ class RenderNode(val sg: Long, val kind: Int) {
     sayHelp()
     sayState()
   }
-  /** Passed over by a screen reader (under a dialog): Qt's tree keeps every widget, as JavaFX's does. */
-  def setReaderHidden(hidden: Boolean): Unit = ()
+  /** Passed over by a screen reader, with all it holds (under a dialog): out of AT-SPI's tree, its parent's children
+    * without it, and not shown to one that holds it still. */
+  def setReaderHidden(hidden: Boolean): Unit = flag(Ids.ReaderHidden, hidden)
   /** Read-only, or editable again: a field shows its words, which can be chosen and copied, but takes no typing. */
   def setReadOnly(on: Boolean): Unit = flag(Ids.ReadOnly, on)
   /** Whether a box of lines keeps a turn of the wheel its words cannot take while they overflow (`ScrollChain.Contain`),

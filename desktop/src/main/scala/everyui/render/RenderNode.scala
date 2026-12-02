@@ -1028,9 +1028,16 @@ class RenderNode(val fx: Node) {
       })
     case _ => ()
   }
-  /** Passed over by a screen reader (under a dialog): JavaFX gives no way to keep a node from one, whose reader
-    * follows the focus, which the dialog keeps to itself. */
-  def setReaderHidden(hidden: Boolean): Unit = ()
+  /** Passed over by a screen reader, with all it holds (under a dialog): left out of the children of what holds it as
+    * JavaFX gives them to a reader (`Related`), which walks the tree by them; what is at a point is still JavaFX's own
+    * pick, which a dialog's sheet covers. */
+  def setReaderHidden(hidden: Boolean): Unit = if (Hop.needed(this)) Hop(() => setReaderHidden(hidden)) else fx match {
+    case r: Related if r.readerHidden != hidden =>
+      r.readerHidden = hidden
+      val holder = fx.getParent
+      if (holder != null) holder.notifyAccessibleAttributeChanged(javafx.scene.AccessibleAttribute.CHILDREN)
+    case _ => ()
+  }
   /** What shows its name on the screen: its accessible attribute `LABELED_BY` (`Related`), macOS's title element and,
     * where it has no name of its own (a field never has one there), the name Windows gives it. */
   def setLabelledBy(label: Option[RenderNode]): Unit = if (Hop.needed(this)) Hop(() => setLabelledBy(label)) else fx match {

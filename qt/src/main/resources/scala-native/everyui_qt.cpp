@@ -1779,6 +1779,15 @@ QHash<uint64_t, QHash<QString, double>> semantics;
 // the layer's own interfaces (a node's, a window's), as made: what `accessibleAfresh` keeps
 QSet<const QAccessibleInterface *> ownAccessibles;
 
+// how many nodes are passed over by a screen reader (EUI_READER_HIDDEN): with none, a node's children are its widget's
+int hiddenCount = 0;
+// whether `c` is a node's interface whose node a reader passes over, with all it holds
+bool hiddenFromReader(const QAccessibleInterface *c) {
+  if (!hiddenCount || !c || !c->object()) return false;
+  Node *k = node(idOf(c->object()));
+  return k && k->readerHidden;
+}
+
 // what shows each node's name and its description on the screen (EUI_LABELLED_BY, EUI_DESCRIBED_BY), by their ids
 QHash<uint64_t, uint64_t> labelsOf, describersOf;
 
@@ -1874,11 +1883,26 @@ public:
     QQuickItem *g = v ? v->guest(id) : nullptr;
     return g ? QAccessible::queryAccessibleInterface(g) : nullptr;
   }
-  int childCount() const override { return QAccessibleWidget::childCount() + (guest() ? 1 : 0); }
+  // its children: its widget's, but for a node a reader passes over (EUI_READER_HIDDEN, what a dialog covers), then its
+  // guest's item
+  QList<QAccessibleInterface *> shownChildren() const {
+    QList<QAccessibleInterface *> all;
+    const int n = QAccessibleWidget::childCount();
+    for (int i = 0; i < n; i++)
+      if (QAccessibleInterface *c = QAccessibleWidget::child(i); c && !hiddenFromReader(c)) all.append(c);
+    if (QAccessibleInterface *g = guest()) all.append(g);
+    return all;
+  }
+  int childCount() const override {
+    if (hiddenCount) return int(shownChildren().size());
+    return QAccessibleWidget::childCount() + (guest() ? 1 : 0);
+  }
   QAccessibleInterface *child(int i) const override {
+    if (hiddenCount) return shownChildren().value(i);
     return i == QAccessibleWidget::childCount() ? guest() : QAccessibleWidget::child(i);
   }
   int indexOfChild(const QAccessibleInterface *c) const override {
+    if (hiddenCount) return int(shownChildren().indexOf(const_cast<QAccessibleInterface *>(c)));
     if (c && c == guest()) return QAccessibleWidget::childCount();
     return QAccessibleWidget::indexOfChild(c);
   }
@@ -1903,6 +1927,13 @@ public:
     if (v.value("invalid") != 0) s.invalid = true;
     if (v.value("focused") != 0) { s.focusable = true; s.focused = true; }
     if (k->listens & (uint64_t(1) << EUI_CLICK)) s.focusable = true;
+    // passed over, or in what is: not shown to a reader
+    if (hiddenCount)
+      for (Node *a = k; a; a = node(a->parent))
+        if (a->readerHidden) {
+          s.invisible = true;
+          break;
+        }
     return s;
   }
   QString text(QAccessible::Text t) const override {
@@ -3944,6 +3975,7 @@ void eui_node_free(uint64_t id) {
   }
   eachView([id](View *v) { v->freed(id); });   // (every window's: one it was in before may hold an item for it)
   popupGone(id);
+  if (n->readerHidden) hiddenCount--;
   n->widget->setProperty("eui", QVariant());
   n->widget->hide();
   n->widget->deleteLater();
@@ -4021,6 +4053,21 @@ void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
     case EUI_ITALIC: if (n->italic != (v != 0)) { n->italic = v != 0; restyle(id); } break;
     case EUI_TAB_SIZE: if (n->tabSize != v) { n->tabSize = v; restyle(id); } break;
     case EUI_HEADING_LEVEL: n->headingLevel = v; break;
+    case EUI_READER_HIDDEN:
+      if (n->readerHidden != (v != 0)) {
+        n->readerHidden = v != 0;
+        hiddenCount += n->readerHidden ? 1 : -1;
+        // the reader told: it is shown or not, and what holds it says its children again
+        if (QAccessible::isActive()) {
+          QAccessibleEvent shown(n->widget, n->readerHidden ? QAccessible::ObjectHide : QAccessible::ObjectShow);
+          QAccessible::updateAccessibility(&shown);
+          if (Node *p = node(n->parent)) {
+            QAccessibleEvent kids(p->widget, QAccessible::ObjectReorder);
+            QAccessible::updateAccessibility(&kids);
+          }
+        }
+      }
+      break;
     case EUI_SELECTABLE:
       n->selectable = v != 0;
       if (words.anchor.node) relight();

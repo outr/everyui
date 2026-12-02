@@ -39,7 +39,9 @@ object AccessDemo {
     "opener" -> (340.0, 400.0, 140.0, 40.0),
     "hint" -> (20.0, 500.0, 300.0, 20.0),
     "table" -> (500.0, 340.0, 380.0, 140.0),
-    "details" -> (340.0, 456.0, 150.0, 24.0))
+    "details" -> (340.0, 456.0, 150.0, 24.0),
+    // passed over by a reader (`readerHidden`, as a dialog covers what is under it) until the popover is opened
+    "covered" -> (340.0, 500.0, 140.0, 40.0))
   /** The list's rows, each 40 high from its top. */
   val fruit: List[String] = List("Apple", "Banana", "Cherry")
   /** The table's header row and its rows, each led by its row's header. */
@@ -140,8 +142,12 @@ object AccessDemo {
 
     // a popover, as a tray icon's click opens one (a window of its own drawn by the app's renderer)
     val popover = new everyui.tray.TrayPopover
+    val covered = box("covered", Semantics.button("Covered button"), "#e0e0e0")
+    covered.children += TextView("Covered words")
+    covered.readerHidden @= true
     val opener = box("opener", Semantics.button("Open popover"), "#e8e0c8")
     opener.event.click.attach { _ =>
+      covered.readerHidden @= false
       popover.open(() => {
         val c = new Container
         c.size.width @= popoverSize._1
@@ -175,7 +181,7 @@ object AccessDemo {
     placed(chart, "table")
 
     ui.children ++= List(heading, button, check, slider, picture, field, area, list, turned, opener, embed, details, hint,
-      chart)
+      chart, covered)
     val editor = field.children().collectFirst { case v: InputView => v }
     Platform.after(0.5, () => {
       log("ids " + List("heading" -> Some(heading), "button" -> Some(button), "check" -> Some(check),

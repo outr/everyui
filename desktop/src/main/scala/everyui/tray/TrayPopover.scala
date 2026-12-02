@@ -31,7 +31,7 @@ class TrayPopover {
     if (!showing) show(make(), x, y, plasma)
 
   private def show(c: Component, x: Int, y: Int, plasma: Boolean): Unit = {
-    val root = new Pane()
+    val root = new everyui.render.RelatedPane()
     c.position.left @= 0.0
     c.position.top @= 0.0
     root.getChildren.add(c.node.fx)

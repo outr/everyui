@@ -114,7 +114,7 @@ object Desktop {
     * next launch, the app told and what is in it taken apart; the app ended with its last window, unless something
     * keeps it going); an event in it making it the window acting; its keys heard. */
   private def made(w: FxWindow, width: Double, height: Double): Stage = {
-    val root = new Pane()
+    val root = new everyui.render.RelatedPane()
     // The render root is a viewport: content past its edges is clipped, as on every other backend.
     val clip = new Rectangle()
     clip.widthProperty.bind(root.widthProperty)

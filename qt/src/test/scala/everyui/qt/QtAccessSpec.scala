@@ -16,6 +16,7 @@ import java.io.File
   * announcement. Places are the X screen's pixels, as Orca's pointer and a magnifier have them: the window's pixels
   * times the scale (DESIGN.md: "Accessibility on Quick", "Coordinates"), on the screen and in the window.
   * A heading says its level.
+  * What a reader is told to pass over (`readerHidden`) is out of the tree, with all it holds, until it is not.
   * A field says its label, and a button the words that describe it, as relations, and those words say them back.
   * A table says its rows, columns, cells and headers.
   * The guest's page is held as raster holds it: under the embed, its web view, then its document.
@@ -186,6 +187,13 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
         val list = seen.find("list", "Fruit").get
         seen.tree.filter(t => t.role == "list item" && seen.under(t, list)).map(_.name) shouldBe AccessDemo.fruit
         seen.find("label", "Turned") should not be empty
+      }
+
+      "pass over what a reader is told to, with all it holds, and read it once it is not" in withClue(seen.clue) {
+        seen.find("push button", "Covered button") shouldBe None
+        seen.tree.exists(_.name == "Covered words") shouldBe false
+        // (the popover's opener shows it to a reader again)
+        seen.later.flatMap(_._2).exists(t => t.role == "push button" && t.name == "Covered button") shouldBe true
       }
 
       "say a heading's level" in withClue(seen.clue) {

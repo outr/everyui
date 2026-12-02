@@ -47,6 +47,7 @@ object Ids {
   final val Pass = 35
   final val Words = 36
   final val Contained = 37
+  final val ReaderHidden = 38
 
   final val TextP = 40
   final val Color = 41

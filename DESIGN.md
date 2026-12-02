@@ -2869,6 +2869,7 @@ and which windows the app has.
   the screen and in the window (where Orca asks), with what is at a point asked in the window, and a field's first
   letter inside the field.
   A heading says its level (two headings).
+  What a reader is told to pass over (`readerHidden`) is out of the tree, with what it holds, until it is not.
   The field's label and a button's description are relations, both ways.
   A table (a chart's `ChartTableView`: a header row, a header cell leading each row) is read by its rows, columns,
   cells, numbering, positions, spans and headers.
@@ -2897,6 +2898,17 @@ What the other backends give a screen reader of what Quick's section above says 
   of what describes a node (`describedBy`: its accessible text, a text's words, a paragraph's, or what it holds) are
   said after its own help text (`HELP`: macOS's `AXHelp`, Windows' help text), as they stand when the reader asks, as a
   browser reads `aria-describedby`. On Linux JavaFX has no accessibility at all. `RelationSpec`.
+- **What a reader passes over (`Component.readerHidden`)**, with all it holds: what an open dialog's sheet covers
+  (`ModalStack`), as the web's `aria-hidden` and Android's `IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS` keep it.
+  On Qt (both renderers, both editions: the tree is the model's either way) the node leaves AT-SPI's tree: its parent's
+  interface lists its widget's children without it (`EUI_READER_HIDDEN`; while no node is hidden the children are
+  Qt's as they were), so it is neither walked to nor found at a point, it and all under it say they are not showing
+  (`invisible`) to one that holds them still, and the reader is told as it goes and comes (a hide or show, and the
+  parent's children again). On JavaFX it is left out of the children its parent gives a reader (`CHILDREN`, through
+  `Related`, which the window's root pane is too), which macOS and Windows walk the tree by; what is at a point is
+  JavaFX's own pick, which a dialog's sheet covers. The web and Android kept it already; tvOS and a
+  Roku below.
+  `QtAccessSpec` (a covered button out of the tree until the popover's opener shows it again), `ReaderHiddenSpec`.
 
 ## The quick renderer at raster's parity (2026-12-02, stream H)
 

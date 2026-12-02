@@ -74,6 +74,8 @@ struct Node {
   // meaning
   QString role, label, description;
   int headingLevel = 0;
+  // passed over by a screen reader, with all it holds (EUI_READER_HIDDEN: what a dialog covers)
+  bool readerHidden = false;
   // what its motion moves (eui_motion): an offset from where it is placed, and in place of its own turn, opacity and
   // scale while it runs
   QObject *motion = nullptr;

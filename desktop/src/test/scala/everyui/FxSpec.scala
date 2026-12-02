@@ -166,7 +166,7 @@ trait FxSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
     started.await(10, TimeUnit.SECONDS)
     fx {
       if (Host.scene == null) {
-        Host.root = new Pane()
+        Host.root = new everyui.render.RelatedPane()
         Host.scene = new Scene(Host.root, 1920.0, 1080.0)
       }
       ui.size.width.get
