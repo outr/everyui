@@ -49,9 +49,11 @@ class SeamCostSpec extends FxSpec {
             i += 1
           }
         }
-        // warmed first, so the JIT has made what it makes; and the least of three runs, since a method the JIT compiles
-        // again under a busy machine puts back, as it does, the objects it had done away with (a deoptimisation), which
-        // is the JIT's allocation and not the seam's
+        // warmed first, so what is made once (a class loaded, a view kept) is made; and the least of three runs. Each ask
+        // must make nothing as the JVM runs it before and without the JIT's escape analysis, which takes away an object
+        // that does not leave a compiled method (a by-name thunk, a closed-over var's box): on a busy machine the
+        // compile comes late, and every run read 16 bytes an ask (Stack.views' box, `@=`'s thunk in Signal.emit).
+        // Checked with C1 alone, which never does it: `set desktop / Test / javaOptions += "-XX:TieredStopAtLevel=1"`
         allocated(asked())
         val bytes = math.min(allocated(asked()), math.min(allocated(asked()), allocated(asked())))
         info(name + ", asked 200,000 times: " + bytes.toString + " bytes allocated")

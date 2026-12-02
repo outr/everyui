@@ -27,10 +27,15 @@ final class Stack[C](default: => List[StackItem[C]]) {
 
   /** What each place shows for `c`, in order. */
   def views(c: C): List[Component] = {
+    // no closure over `shown`: a captured var is a box made at every call, which only the JIT's escape analysis takes
+    // away, and only once it has compiled this (not yet, on a busy machine)
     var shown: List[Component] = Nil
     var left = items()
     while (left.nonEmpty) {
-      left.head.view(c).foreach(v => shown = v :: shown)
+      left.head.view(c) match {
+        case Some(v) => shown = v :: shown
+        case None =>
+      }
       left = left.tail
     }
     shown.reverse
