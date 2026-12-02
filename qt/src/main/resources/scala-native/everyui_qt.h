@@ -118,6 +118,10 @@ EUI_SHARED extern QApplication *app;
 EUI_SHARED extern QWidget *window;
 EUI_SHARED extern uint64_t root;
 
+// a window's view under a renderer other than raster's (everyui_qt_view.h)
+struct Surface;
+struct View;
+
 // A window of the app's (DESIGN.md: "Several windows in one runtime"): its top level (an EuiWindow), the node its
 // content is (its root, 0 until it has one), and what is its own of the frame clock and of closing. The first is made by
 // eui_init, every other by eui_window_open; a window closed for good is let go once the loop comes round. A renderer's
@@ -130,6 +134,10 @@ struct Win {
   bool leaving = false;       // closing as the program asked, which is not asked again
   bool closed = false;        // closed for good, to be let go
   bool maximize = false;      // shown maximised (eui_window_restore, `--maximized`)
+  // the quick renderer's of it (EVERYUI_QT_RENDERER=quick): its QQuickWindow as the window model has one, and the items
+  // that draw its nodes; both null under raster, whose top level is the window
+  Surface *surface = nullptr;
+  View *view = nullptr;
 };
 // the windows open, the first made first
 EUI_SHARED extern std::vector<Win *> wins;
@@ -162,6 +170,12 @@ struct Media {
   virtual void free(Node &n) = 0;
   virtual QString tracks(Node &n) = 0;
   virtual QString info(Node &n, int field) = 0;
+  // a video's frame now (none before its first), and whether it covers its box (else fitted in it): what the quick
+  // renderer draws of it
+  virtual QImage frame(Node &, bool &cover) {
+    cover = false;
+    return QImage();
+  }
 };
 extern Media *media;
 

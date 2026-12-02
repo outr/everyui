@@ -5,7 +5,18 @@
 
 namespace eui {
 
+// (where it is neither maximised nor full screen, what it goes back to as well, at once: the system tells the size it
+// takes later, maybe after the program has maximised it)
+static bool normalNow(QWindow *w) { return !(w->windowStates() & (Qt::WindowMaximized | Qt::WindowFullScreen)); }
+
+void QuickSurface::move(int x, int y) {
+  quick->setFramePosition(QPoint(x, y));
+  if (normalNow(quick)) quick->normal.moveTopLeft(QPoint(x, y));
+}
+
 void QuickSurface::resize(int width, int height) {
+  if (normalNow(quick)) quick->normal.setSize(QSize(width, height));
+  quick->asked = QSize(width, height);
   quick->resize(width, height);
   quick->model->resize(width, height);
 }
@@ -23,6 +34,10 @@ void QuickSurface::show(int shown) {
     quick->raise();
     quick->requestActivate();
   } else if (shown == 3) quick->close();
+  else if (shown == 4) {
+    quick->model->show();
+    quick->showMaximized();
+  }
 }
 
 // the window drawn now, its items brought up to date first (a spec runs no loop that would polish them)

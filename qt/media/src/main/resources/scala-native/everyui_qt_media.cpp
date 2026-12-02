@@ -6,6 +6,7 @@
 // covering its box, and the subtitles' words handed to the program, which draws them itself (EUI_MEDIA "cues").
 
 #include "everyui_qt.h"
+#include "everyui_qt_view.h"
 
 #include <QAudioOutput>
 #include <QMediaFormat>
@@ -79,6 +80,7 @@ public:
       QObject::connect(sink, &QVideoSink::videoFrameChanged, this, [this](const QVideoFrame &f) {
         frame = f.toImage();
         update();
+        viewTouched(this->id);   // (and the quick renderer's texture of it)
       });
       QObject::connect(sink, &QVideoSink::subtitleTextChanged, this, [this](const QString &t) {
         cues = t;
@@ -139,6 +141,7 @@ public:
     failure.clear();
     cues.clear();
     frame = QImage();
+    viewTouched(id);
     player->setSource(url.isEmpty() ? QUrl() : QUrl::fromUserInput(url));
     update();
   }
@@ -194,7 +197,7 @@ public:
         return true;
       case EUI_MEDIA_LOOP: m->player->setLoops(v ? QMediaPlayer::Infinite : 1); return true;
       case EUI_MEDIA_MUTED: m->audio->setMuted(v != 0); return true;
-      case EUI_MEDIA_COVER: m->cover = v != 0; m->update(); return true;
+      case EUI_MEDIA_COVER: m->cover = v != 0; m->update(); viewTouched(m->id); return true;
       default: return false;
     }
   }
@@ -276,6 +279,12 @@ public:
     QVariant c = m->player->metaData().value(field == 2 ? QMediaMetaData::AudioCodec : QMediaMetaData::VideoCodec);
     if (!c.isValid()) return QString();
     return codecName(c, field == 2);
+  }
+
+  QImage frame(Node &n, bool &cover) override {
+    EuiPlayer *m = playerOf(n);
+    cover = m && m->cover;
+    return m ? m->frame : QImage();
   }
 };
 

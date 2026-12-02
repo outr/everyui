@@ -41,7 +41,7 @@ object QtNatives {
       shaders) +:
       ((if (media) Seq(Library("everyui_qt_media", named(MediaSource), QtPackages.qt :+ QtPackages.multimedia, Seq("everyui_qt")))
         else Nil) ++
-        (if (web) Seq(Library("everyui_qt_web", named(WebSource), QtPackages.qt :+ QtPackages.webEngine, Seq("everyui_qt")))
+        (if (web) Seq(Library("everyui_qt_web", named(WebSource), QtPackages.qt ++ QtPackages.web, Seq("everyui_qt")))
           else Nil))
   }
 

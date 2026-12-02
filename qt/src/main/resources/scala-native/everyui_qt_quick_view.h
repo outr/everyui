@@ -11,6 +11,7 @@
 #include "everyui_qt_view.h"
 
 #include <QHash>
+#include <QPointer>
 #include <QSet>
 
 namespace eui {
@@ -29,8 +30,12 @@ public:
   void rooted(uint64_t id) override;
   void all() override;
   bool seen(const Node &n) override;
+  void embed(uint64_t id, QQuickItem *guest) override;
+  bool deliver(QEvent *e) override { return quick->deliver(e); }
   // every node touched brought up to date now (the stage's polish, and before a picture of the window)
   void sync();
+  // how the layer of a node's item is drawn now (EuiEffectItem::treatment)
+  EuiEffectItem::Treatment treatment(uint64_t id);
 
   // what keeps raster's widgets, beside the items, from being painted into their window's store: its update
   // requests, which only a picture asked of them (QWidget::render) does without
@@ -55,6 +60,7 @@ private:
   Stage *stage;
   EuiEffectComponent effect;
   QHash<uint64_t, EuiItem *> items;
+  QHash<uint64_t, QPointer<QQuickItem>> guests;   // the embeds' guests, by their node
   QSet<uint64_t> dirty, stacked, stepped, layers;   // (layers: the items drawn through their layers)
   uint64_t root = 0;
   bool everything = false;
@@ -68,6 +74,8 @@ private:
   void syncNode(uint64_t id, bool deep, QSet<uint64_t> &done);
   void place(Node &n, EuiItem &it);
   void restack(uint64_t id);
+  // an embed's guest in its node's item, under all it holds, filling it
+  void hold(EuiItem &it);
   void layer(Node &n, EuiItem &it);
   void lookOf(Node &n, EuiItem &it);
   void decorations(Node &n, EuiItem &it);
@@ -75,7 +83,6 @@ private:
   // pixels where the node stands now
   EuiItem::Picture painted(uint64_t id, Node &n, bool words);
   EuiItem::Picture shadowOf(Node &child, EuiItem &it);
-  EuiEffectItem::Treatment treatment(uint64_t id);
   void refreshEffect(EuiItem &it);
 };
 

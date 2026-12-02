@@ -10,7 +10,8 @@ import java.util.concurrent.TimeUnit
   * launch, plain or with `--new-window` at a path (the desktop file's New Window), hands itself to the running app and
   * ends, and the app opens its window as a window of its own; a window closed leaves the others working; the last
   * closed ends the process, unless the app keeps going (`Windows.keepRunning`, as a tray icon keeps it). Each run is on
-  * Qt's offscreen platform with no bus (a lock file and a socket in a runtime directory of its own choose the primary),
+  * Qt's offscreen platform (or, where the specs run under the quick renderer, on their own X display drawn by it) with
+  * no bus (a lock file and a socket in a runtime directory of its own choose the primary),
   * its settings in a directory of its own, every process it started marked and stopped at the end. On both editions
   * (`SpecApps.example`); QtWindowsSpec has each window's own state. */
 class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
@@ -34,8 +35,17 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
         "--check=" + mark) ++ args)*)
       val env = pb.environment()
       env.remove("WAYLAND_DISPLAY")
-      env.remove("DISPLAY")
-      env.put("QT_QPA_PLATFORM", "offscreen")
+      env.remove("EVERYUI_QT_SPEC_DISPLAY")
+      // drawn as the specs' own layer draws: the quick renderer on the run's own X display (QtOnDisplay.quickRun), else
+      // raster on Qt's offscreen platform
+      if (QtOnDisplay.quickRun) {
+        env.put("QT_QPA_PLATFORM", "xcb")
+        env.put("EVERYUI_QT_RENDERER", "quick")
+      } else {
+        env.remove("DISPLAY")
+        env.put("QT_QPA_PLATFORM", "offscreen")
+        env.put("EVERYUI_QT_RENDERER", "raster")
+      }
       env.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/everyui-qt-windows-spec-bus")
       List("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME").foreach(v => env.put(v, dir.getAbsolutePath))
       env.put("XDG_RUNTIME_DIR", runtime.getAbsolutePath)

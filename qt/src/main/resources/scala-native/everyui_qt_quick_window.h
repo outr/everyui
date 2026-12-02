@@ -14,12 +14,26 @@ namespace eui {
 
 class EuiQuickWindow : public QQuickWindow {
 public:
-  explicit EuiQuickWindow(QWidget *model) : model(model) {}
+  explicit EuiQuickWindow(QWidget *model);
   QWidget *const model;
+  // its frame's corner and content's size as it was last neither maximised nor full screen
+  QRect normal;
+  // the size the program last asked for, until the window has it (what it is restored to meanwhile is that)
+  QSize asked;
 
 protected:
   bool event(QEvent *e) override;
   void resizeEvent(QResizeEvent *e) override;
+  void moveEvent(QMoveEvent *e) override;
+
+public:
+  // an event handed to its items as Qt Quick delivers it (an embed's guest's), past what this window does with it first
+  bool deliver(QEvent *e) { return QQuickWindow::event(e); }
+
+private:
+  bool keeping = false;   // `normal` to be read
+  bool wasAway = false;   // minimised, as last told
+  void keepNormal();
 };
 
 }  // namespace eui

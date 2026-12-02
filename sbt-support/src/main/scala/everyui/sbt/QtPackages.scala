@@ -5,15 +5,18 @@ import scala.util.Try
 
 /** What an app on EveryUI's Qt backend (everyui-qt) compiles and links its C++ with, the system's own libraries by
   * their pkg-config names: Qt 6 (Widgets, which brings Gui and Core; Svg; Quick, which the quick renderer draws with;
-  * Multimedia with `media`, for everyui-qt-media's players and voice audio; WebEngine with `web`, for everyui-qt-web's
-  * embeds) and libcurl, which Spice's client runs over. Qt 6.4 or later (Ubuntu 24.04 LTS's is the oldest supported).
-  * EveryUIQtPlugin passes their flags to Scala Native's link, and checks they are there before one, naming each that
-  * pkg-config does not find (`missing`, `problem`), and that Qt's qsb and rcc are there to bake the quick renderer's
-  * shaders (QtShaders). */
+  * Multimedia with `media`, for everyui-qt-media's players and voice audio; WebEngine with `web`, its widgets and its
+  * Quick, for everyui-qt-web's embeds) and libcurl, which Spice's client runs over. Qt 6.4 or later (Ubuntu 24.04
+  * LTS's is the oldest supported). EveryUIQtPlugin passes their flags to Scala Native's link, and checks they are
+  * there before one, naming each that pkg-config does not find (`missing`, `problem`), and that Qt's qsb and rcc are
+  * there to bake the quick renderer's shaders (QtShaders). */
 object QtPackages {
   val qt: Seq[String] = Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick")
   val multimedia: String = "Qt6Multimedia"
   val webEngine: String = "Qt6WebEngineWidgets"
+  // and Qt WebEngine Quick, whose WebEngineView a guest is under the quick renderer (an item in the scene graph)
+  val webEngineQuick: String = "Qt6WebEngineQuick"
+  val web: Seq[String] = Seq(webEngine, webEngineQuick)
   val curl: String = "libcurl"
   /** The C++ layer's options: C++20, for a position-independent binary; and the C++ library it links. */
   val cppOptions: Seq[String] = Seq("-std=c++20", "-fPIC")
@@ -25,7 +28,7 @@ object QtPackages {
 
   /** Every package a link needs, Qt's and libcurl. */
   def packages(web: Boolean, media: Boolean): Seq[String] =
-    qt ++ (if (media) Seq(multimedia) else Nil) ++ (if (web) Seq(webEngine) else Nil) :+ curl
+    qt ++ (if (media) Seq(multimedia) else Nil) ++ (if (web) QtPackages.web else Nil) :+ curl
 
   /** pkg-config's flags for `packages` (`--cflags` or `--libs`), or none where it has none of them, so a build still
     * loads (and compiles, and publishes) on a machine without Qt; the check before a link says what is missing. */

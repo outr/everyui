@@ -95,6 +95,11 @@ class QtWindowsSpec extends AnyWordSpec with Matchers with OnQtThread with Befor
       val roots = Window.all.map(root)
       roots.distinct.size shouldBe 3
       roots.forall(r => Abi.eui_window_of(r) == r) shouldBe true
+      // each drawn by the renderer the app draws with: every one by Qt Quick where it draws (its own Surface and View)
+      val drawn = roots.map(r => Abi.eui_get_str(r, Ids.Info))
+      withClue(drawn.mkString(", ") + ": ") {
+        drawn.forall(_.startsWith(if (QtOnDisplay.renderer == "quick") "Quick" else "Widgets")) shouldBe true
+      }
       // each shown, its content its own root, each root its window's
       QtWindow.of(a).facts5(4) shouldBe 1.0
       QtWindow.of(b).facts5(4) shouldBe 1.0

@@ -41,6 +41,7 @@ enum eui_prop {
   // words (eui_set_str, eui_get_str)
   EUI_TEXT_P = 40, EUI_COLOR, EUI_BACKGROUND, EUI_FONT_FAMILY, EUI_IMAGE_P, EUI_PLACEHOLDER, EUI_TEXT_ALIGN,
   EUI_TOOLTIP, EUI_CURSOR, EUI_A11Y_LABEL, EUI_A11Y_ROLE, EUI_VALUE, EUI_BORDER_COLOR, EUI_SHADOW, EUI_TEXT_SHADOW,
+  // (EUI_INFO read of 0 is the layer's; of a window's root or a popup's node, the renderer drawing that window)
   EUI_TITLE, EUI_INFO, EUI_TOOLKIT, EUI_LANGUAGE, EUI_COLOR_SCHEME,
   // the window's, read only; the last two the words selected with the pointer, as text and as their outline for a copy
   EUI_LIVE = 60, EUI_ZONE, EUI_REFRESH, EUI_SELECTED, EUI_WORDS_TEXT, EUI_WORDS_COPY,

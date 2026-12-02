@@ -6926,8 +6926,13 @@ as it starts by `EVERYUI_QT_RENDERER`: `raster` (the default for now) or `quick`
 renderers"). The app's code is the same under both. Quick needs a GPU API (OpenGL or Vulkan; Mesa's software llvmpipe
 will do): where Qt Quick comes up as its software adaptation, or cannot start, the window is raster's, said once on
 stderr, and `Platform.info` names the renderer drawing. The quick renderer is still being brought to raster's
-parity: under it today, typing, the pointer and the keyboard reach the app through the test hooks only (stream D), an
-embed's web view and a player are pictures of their widgets (E), and a screen reader reads raster's tree (F).
+parity: under it today, typing, the pointer and the keyboard reach the app through the test hooks only (stream D), and
+a screen reader reads raster's tree (F). Every window of the app is drawn by it, each its own Qt Quick window, and a
+tray's popover too. An embed's web guest is Qt WebEngine Quick's WebEngineView in the scene graph, so overlays are
+drawn over it and a clear page shows what lies under it (`MonacoEditor(transparent = true)` over a picture shows the
+picture, where raster shows its box's colour); a player's frames are drawn as textures (DESIGN.md: "Embeds on
+Quick"). For an embed under it a user's machine needs Qt WebEngine's QML module beside its runtime
+(`qml6-module-qtwebengine` on Debian and Ubuntu; `qt6-webengine` on Arch has it), which a bundled Qt carries.
 
 **Older Qt.** On Qt before 6.11 a switch is a check box to a screen reader (the same checked state); before 6.8 an
 announcement is an alert shown afresh, polite or not, and timers keep whole milliseconds; before 6.6 the embeds'
@@ -7046,7 +7051,8 @@ why on its log (a binary that linked WebEngine would not have started).
   of the boxes it is in, laid over the window's white, kept up to date as they change (a theme switch). Where a guest
   leaves itself clear (a terminal's background), that colour shows. A picture behind an embed does not show, and a
   gradient shows as the average of its stops, so `MonacoEditor(transparent = true)` over a photo shows its box's colour
-  on Qt.
+  on Qt's raster renderer. Under the quick renderer (0.1.80) the guest is an item in the scene graph and its page is
+  clear: what lies under it shows, the photo included.
 - An embed's picture does not take the effects of the boxes it is in (opacity, blur, turning) on Qt, as before.
 - The pointer and the wheel over an embed belong to its guest. The layer used to take them, so Monaco placed no caret
   on a click, never scrolled, and, never focused by a click, took no typing. The app still hears a press on the embed.

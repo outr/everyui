@@ -19,19 +19,24 @@ QuickView::QuickView(QWidget *model)
   quick->setColor(Qt::white);   // under whatever the app draws, as raster's window and JavaFX's scene are
   quick->resize(model->size());
   quick->setTitle(model->windowTitle());
+  quick->setIcon(model->windowIcon());
   stage->setParentItem(quick->contentItem());
-  EuiEffectItem::treatment = [this](uint64_t id) { return treatment(id); };
+  // (one for every window's: a layer's node is drawn by its own window's view)
+  EuiEffectItem::treatment = [](uint64_t id) {
+    View *v = viewOf(id);
+    return v ? static_cast<QuickView *>(v)->treatment(id) : EuiEffectItem::Treatment();
+  };
   // a frame on the screen: the frame its tick began closed, and the window's first paint said
-  QObject::connect(quick, &QQuickWindow::frameSwapped, qApp, [] { frameShownNow(); }, Qt::QueuedConnection);
-  // a scene graph that cannot draw here (no GPU API, or Qt's software adaptation, which draws no custom material): the
-  // window is raster's
-  QObject::connect(quick, &QQuickWindow::sceneGraphError, qApp, [](QQuickWindow::SceneGraphError, const QString &m) {
+  QObject::connect(quick, &QQuickWindow::frameSwapped, quick, [model] { frameShownNow(model); }, Qt::QueuedConnection);
+  // a scene graph that cannot draw here (no GPU API, or Qt's software adaptation, which draws no custom material):
+  // every window is raster's
+  QObject::connect(quick, &QQuickWindow::sceneGraphError, quick, [](QQuickWindow::SceneGraphError, const QString &m) {
     qWarning("EveryUI: Qt Quick cannot draw here (%s): raster draws", qPrintable(m));
     rasterNow();
   }, Qt::QueuedConnection);
-  QObject::connect(quick, &QQuickWindow::sceneGraphInitialized, qApp, [this] {
+  QObject::connect(quick, &QQuickWindow::sceneGraphInitialized, quick, [this] {
     QSGRendererInterface *r = quick->rendererInterface();
-    if (view == this && r && r->graphicsApi() == QSGRendererInterface::Software) {
+    if (view && r && r->graphicsApi() == QSGRendererInterface::Software) {
       qWarning("EveryUI: Qt Quick came up as its software adaptation: raster draws");
       rasterNow();
     }
@@ -39,7 +44,6 @@ QuickView::QuickView(QWidget *model)
 }
 
 QuickView::~QuickView() {
-  EuiEffectItem::treatment = nullptr;
   for (EuiItem *it : items) it->setParentItem(nullptr);
   qDeleteAll(items);
   items.clear();
@@ -67,6 +71,7 @@ void QuickView::inserted(uint64_t id) {
 }
 
 void QuickView::freed(uint64_t id) {
+  if (QQuickItem *g = guests.value(id)) g->setParentItem(nullptr);   // (the guest is its module's, and lives on)
   dirty.remove(id);
   stepped.remove(id);
   layers.remove(id);
@@ -165,9 +170,27 @@ void QuickView::syncNode(uint64_t id, bool deep, QSet<uint64_t> &done) {
   place(*n, *it);
   lookOf(*n, *it);
   layer(*n, *it);
+  hold(*it);
   it->update();
   if (fresh || deep)   // just put in the window: all it holds, as it is now
     for (uint64_t c : n->children) syncNode(c, true, done);
+}
+
+void QuickView::embed(uint64_t id, QQuickItem *guest) {
+  if (QQuickItem *was = guests.value(id); was && was != guest) was->setParentItem(nullptr);
+  if (guest) guests.insert(id, guest);
+  else guests.remove(id);
+  touched(id);
+}
+
+void QuickView::hold(EuiItem &it) {
+  QQuickItem *g = guests.value(it.id);
+  if (!g) return;
+  if (g->parentItem() != &it) g->setParentItem(&it);
+  const QList<QQuickItem *> kids = it.childItems();
+  if (!kids.isEmpty() && kids.first() != g) g->stackBefore(kids.first());
+  g->setPosition(QPointF(0, 0));
+  g->setSize(QSizeF(it.width(), it.height()));
 }
 
 // put among its parent's items where it is among the node's children: before the first after it that has an item
@@ -206,6 +229,7 @@ void QuickView::place(Node &n, EuiItem &it) {
   it.setOpacity(opacityNow(n));
   it.turn->set(QPointF(it.width() / 2, it.height() / 2), rotationNow(n), scaleNow(n));
   it.setClip(n.clip && &n != node(root) && !(it.layered && it.layerCut >= 0));   // (a layer that cuts clips it)
+  if (QQuickItem *g = guests.value(it.id); g && g->parentItem() == &it) g->setSize(QSizeF(it.width(), it.height()));
 }
 
 // drawn apart, through its layer and an effect, where raster draws it through an EuiEffect and the scene graph cannot
@@ -364,8 +388,29 @@ void QuickView::lookOf(Node &n, EuiItem &it) {
     l.content = it.made;
     l.content.at = QRectF(QPointF(0, 0), n.ownF.size());
     l.cut = n.radius > 0 ? z * n.radius : -1;
-  } else if (isEditor(n.kind) || ((n.kind == EUI_VIDEO || n.kind == EUI_AUDIO) && media)) {
-    l.content = painted(it.id, n, false);   // their widgets' own paint, until D and E make them items
+  } else if ((n.kind == EUI_VIDEO || n.kind == EUI_AUDIO) && media) {
+    // a video's frame, a texture of its own each frame (DESIGN.md: "Embeds on Quick"): fitted in its box, or covering
+    // it, cut to it, as raster's player paints it
+    bool cover = false;
+    const QImage f = media->frame(n, cover);
+    const QSizeF box = n.ownF.size(), pic = f.size();
+    if (!f.isNull() && !box.isEmpty() && !pic.isEmpty()) {
+      const double k = cover ? std::max(box.width() / pic.width(), box.height() / pic.height())
+                             : std::min(box.width() / pic.width(), box.height() / pic.height());
+      if (cover) {   // what of the frame falls in its box
+        const QSizeF seen = box / k;
+        const QRect src(int(std::floor((pic.width() - seen.width()) / 2)),
+                        int(std::floor((pic.height() - seen.height()) / 2)),
+                        int(std::ceil(seen.width())), int(std::ceil(seen.height())));
+        l.content = {f.copy(src & f.rect()), QRectF(QPointF(0, 0), box), ++pictures};
+      } else {
+        const QSizeF shown = pic * k;
+        l.content = {f, QRectF(QPointF((box.width() - shown.width()) / 2, (box.height() - shown.height()) / 2), shown),
+                     ++pictures};
+      }
+    }
+  } else if (isEditor(n.kind)) {
+    l.content = painted(it.id, n, false);   // their widgets' own paint, until D makes them items
     l.snapped = true;
   }
   decorations(n, it);
@@ -476,9 +521,9 @@ bool QuickView::seen(const Node &n) {
   return r.adjusted(-1, -1, 1, 1).intersects(QRectF(0, 0, quick->width(), quick->height()));
 }
 
-// the quick renderer, where Qt Quick can draw with a GPU API here (a software adaptation asked for draws no custom
-// material); its window and raster's widget tree beside it, never on the screen
-View *quickView(QWidget *model) {
+// the quick renderer's view of a window, where Qt Quick can draw with a GPU API here (a software adaptation asked for
+// draws no custom material); its window and raster's widget tree beside it, never on the screen
+View *quickView(QWidget *model, Surface **made) {
   if (QQuickWindow::sceneGraphBackend() == QLatin1String("software") ||
       QQuickWindow::graphicsApi() == QSGRendererInterface::Software) {
     qWarning("EveryUI: Qt Quick is asked for its software adaptation, which draws no custom material: raster draws");
@@ -487,7 +532,7 @@ View *quickView(QWidget *model) {
   model->setAttribute(Qt::WA_DontShowOnScreen);
   auto *v = new QuickView(model);
   model->installEventFilter(&v->unpainted);   // drawn only when asked for a picture of it (render), never to a store
-  surface = v->surface;
+  *made = v->surface;
   return v;
 }
 

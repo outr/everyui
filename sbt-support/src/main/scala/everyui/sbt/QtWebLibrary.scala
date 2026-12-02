@@ -16,9 +16,11 @@ object QtWebLibrary {
   /** Where the C++ and the library are among the resources, and the headers it needs (everyui-qt's). */
   val source = "everyui-qt-web/everyui_qt_web.cpp"
   val library = "everyui-qt-web/libeveryui_qt_web.so"
-  val headers: Seq[String] = Seq("scala-native/everyui.h", "scala-native/everyui_qt.h")
-  /** What the library links: Qt WebEngine's widgets, and Qt's under them. */
-  val packages: Seq[String] = Seq("Qt6Widgets", QtPackages.webEngine)
+  val headers: Seq[String] = Seq("scala-native/everyui.h", "scala-native/everyui_qt.h",
+    "scala-native/everyui_qt_view.h")
+  /** What the library links: Qt WebEngine's widgets (raster's guests) and its Quick (the quick renderer's), and Qt's
+    * under them. */
+  val packages: Seq[String] = Seq("Qt6Widgets") ++ QtPackages.web
 
   /** The program's link options: the Qt layer's own functions and data (namespace eui) exported for the library. */
   val exportOptions: Seq[String] = Seq("-Wl,--export-dynamic-symbol=_ZN3eui*")

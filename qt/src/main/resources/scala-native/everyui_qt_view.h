@@ -14,15 +14,17 @@
 #include <QString>
 #include <QWindow>
 
+class QQuickItem;
+
 namespace eui {
 
 // a window of the app's: its top level (raster's EuiWindow, a QWidget; quick's EuiQuickWindow, a QQuickWindow), the
-// calls of the ABI that are a window's, and its frame clock. One today (`surface`); several with G, each with its root.
+// calls of the ABI that are a window's, and its frame clock. One a window (`Win::surface`); `surface` is the first's.
 struct Surface {
   virtual ~Surface() = default;
   // its native window, once it has one (the frame clock's update requests, its exposure, its id)
   virtual QWindow *native() = 0;
-  // its content's size where above 0, and shown (1), hidden (0), brought to the front (2), closed (3)
+  // its content's size where above 0, and shown (1), hidden (0), brought to the front (2), closed (3), maximised (4)
   virtual void resize(int width, int height) = 0;
   virtual void show(int shown) = 0;
   // put at a point of the screen (its frame's corner), where the platform lets an app place it
@@ -30,6 +32,8 @@ struct Surface {
   // its frame's corner and its content's size, and whether it is shown
   virtual QRect frame() = 0;
   virtual QSize size() = 0;
+  // its frame's corner and its content's size as it was last neither maximised nor full screen (what it is restored to)
+  virtual QRect restored() = 0;
   virtual bool visible() = 0;
   virtual bool active() = 0;
   virtual void title(const QString &title) = 0;
@@ -47,6 +51,7 @@ struct Surface {
   virtual QString describe() = 0;
 };
 
+// the first window's (what a call naming no window means)
 EUI_SHARED extern Surface *surface;
 
 // what draws a window's nodes other than raster's widgets: told of every change that may change what a node draws,
@@ -67,13 +72,23 @@ struct View {
   virtual void all() = 0;
   // whether a node is seen now: in the window, shown with all it is in, the window exposed (motions run only then)
   virtual bool seen(const Node &n) = 0;
+  // what an embed's guest is drawn as (a web guest's WebEngineView, in an item of its own), kept filling node `id`'s
+  // item under all it holds; null to take it away (DESIGN.md: "Embeds on Quick")
+  virtual void embed(uint64_t id, QQuickItem *guest) = 0;
+  // a person's event (in the window's coordinates) handed to the window's items as Qt Quick delivers it: to an embed's
+  // guest under the pointer or with the focus. Whether it was taken
+  virtual bool deliver(QEvent *e) = 0;
 };
 
-// the view, where it is not raster's own (EVERYUI_QT_RENDERER=quick); null under raster
+// the first window's view, where it is not raster's own (EVERYUI_QT_RENDERER=quick): what says the quick renderer
+// draws; null under raster. Each window has its own (`Win::view`).
 EUI_SHARED extern View *view;
+// the view of the window a node is in (0: the first window's), null for a node in none or under raster
+EUI_SHARED View *viewOf(uint64_t id);
 
 inline void viewTouched(uint64_t id) {
-  if (view && id) view->touched(id);
+  if (view && id)
+    if (View *v = viewOf(id)) v->touched(id);
 }
 
 // ---- what the renderers ask of the layer (everyui_qt.cpp) ---------------------------------------------------------
@@ -101,18 +116,21 @@ EUI_SHARED void paintWordsNow(uint64_t id, QPainter &p);
 // the window's frame clock: a frame due now (the program's tick, where one was asked), and a frame put on the screen
 // (the frame it closes, and the window's first paint)
 EUI_SHARED void frameDueNow();
-EUI_SHARED void frameShownNow();
+EUI_SHARED void frameShownNow(QWidget *model);
 // the motions run or rest as what is seen may have changed
 EUI_SHARED void motionsNow();
-// the window asked to close: whether it closes (the program may hold it); and whether the app goes on with it closed
-EUI_SHARED bool closingNow();
-EUI_SHARED bool keepsRunningNow();
-// raster's surface (its EuiWindow), and raster taking the window back from a renderer that cannot draw here
+// the window whose model (raster's top level) is `model` asked to close: whether it closes (the program may hold it);
+// then closed for good, the last window ending the app unless something keeps it going
+EUI_SHARED bool closingNow(QWidget *model);
+EUI_SHARED void closedNow(QWidget *model);
+// the root of the window whose model is `model` (0 for none)
+EUI_SHARED uint64_t rootNow(QWidget *model);
+// raster's surface (its EuiWindow), and raster taking every window back from a renderer that cannot draw here
 Surface *rasterSurface();
 void rasterNow();
-// the quick renderer's view and surface, made by eui_init for EVERYUI_QT_RENDERER=quick (everyui_qt_quick_view.cpp):
-// null where Qt Quick cannot draw here, and raster draws
-View *quickView(QWidget *model);
+// the quick renderer's view of a window and its surface (`made`), made by eui_init and eui_window_open for
+// EVERYUI_QT_RENDERER=quick (everyui_qt_quick_view.cpp): null where Qt Quick cannot draw here, and raster draws
+View *quickView(QWidget *model, Surface **made);
 
 }  // namespace eui
 

@@ -784,7 +784,8 @@ lazy val qt = (project in file("qt"))
     // the same and QtQuickParitySpec, drawn by the quick renderer (DESIGN.md: "The Qt layer's two renderers")
     quickTest := {
       val binary = fileConverter.value.toPath((Test / nativeLink).value).toFile
-      val failed = QtScaled.native(binary, (Test / definedTests).value, streams.value.log.info(_), renderer = "quick")
+      val failed = QtScaled.native(binary, (Test / definedTests).value, streams.value.log.info(_), renderer = "quick",
+        apps = (Test / test / envVars).value)
       if (failed.nonEmpty) sys.error("the Qt specs failed under the quick renderer: " + failed.mkString(", "))
     },
   )

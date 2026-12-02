@@ -18,23 +18,43 @@ object QtScaled {
   val quickScales: Seq[String] = Seq("1", "1.75")
   // (not yet QtRingSpec: a turned half ring's wedge at 11 and 16 px lit 0.05 is about a pixel column narrower than
   // raster's, which turns a whole-pixel picture of it and smooths it outward; brought to parity in the sweep, H)
-  val quickSpecs: Seq[String] = specs.filterNot(_.endsWith("QtRingSpec")) :+ "everyui.qt.QtQuickParitySpec"
+  // and several windows in one runtime and popups, each drawn by it (its own Surface and View)
+  val quickSpecs: Seq[String] = specs.filterNot(_.endsWith("QtRingSpec")) ++ Seq("QtQuickParitySpec", "QtWindowsSpec",
+    "QtWindowsProcessSpec", "QtWindowGeometrySpec", "QtPopupSpec").map("everyui.qt." + _)
+  /** The specs of embeds run as programs on displays of their own, each at the scales it chooses (QtOnDisplay),
+    * drawn by the quick renderer: run once, with the first scale's. */
+  val quickOnce: Seq[String] =
+    Seq("QtAirspaceSpec", "QtMonacoInputSpec", "QtTerminalRepliesSpec").map("everyui.qt." + _)
+
+  /** The specs a run is held to where EVERYUI_QT_ONLY names some (a worker's loop: `EVERYUI_QT_ONLY=QtWindowsSpec`),
+    * by their short names, comma separated; every one otherwise. */
+  private def only(specs: Seq[String]): Seq[String] = sys.env.get("EVERYUI_QT_ONLY").filter(_.trim.nonEmpty) match {
+    case Some(names) =>
+      val wanted = names.split(',').map(_.trim).toSet
+      specs.filter(s => wanted.contains(s.split('.').last))
+    case None => specs
+  }
 
   /** Each scale's run of `renderer`: its scale, the specs it runs, and the environment it runs `f` in. */
-  private def runs(renderer: String)(f: (String, Seq[String], Map[String, String]) => Seq[String]): Seq[String] =
-    if (renderer == "quick") quickScales.flatMap(scale => QtXvfb.around(env => f(scale, quickSpecs, env)))
+  private def runs(renderer: String)(g: (String, Seq[String], Map[String, String]) => Seq[String]): Seq[String] = {
+    val f = (scale: String, specs: Seq[String], env: Map[String, String]) => g(scale, only(specs), env)
+    if (renderer == "quick") quickScales.flatMap(scale => QtXvfb.around(env =>
+      f(scale, quickSpecs ++ (if (scale == quickScales.head) quickOnce else Nil), env)))
     else scales.flatMap(scale => f(scale, specs, Map.empty))
+  }
 
   /** The specs in the Scala Native test `binary` (`tests` its suites, as sbt found them) at each scale: what failed,
     * each with its scale. The plugin's own adapter runs the binary, which takes the environment it is given (a test
-    * run of the plugin's own runs it in sbt's). */
-  def native(binary: File, tests: Seq[TestDefinition], log: String => Unit, renderer: String = "raster"): Seq[String] =
+    * run of the plugin's own runs it in sbt's), with `apps`, what names the programs some specs run
+    * (Test / test / envVars). */
+  def native(binary: File, tests: Seq[TestDefinition], log: String => Unit, renderer: String = "raster",
+             apps: Map[String, String] = Map.empty): Seq[String] =
     runs(renderer) { (scale, specs, env) =>
     log("QT_SCALE_FACTOR=" + scale + " " + renderer)
     // what the binary says (Qt's warnings among it) to the log
     val said = scala.scalanative.build.Logger(_ => (), _ => (), log, log, log)
     val adapter = new TestAdapter(TestAdapter.Config().withBinaryFile(binary)
-      .withEnvVars(env + ("QT_SCALE_FACTOR" -> scale)).withLogger(said))
+      .withEnvVars(apps ++ env + ("QT_SCALE_FACTOR" -> scale)).withLogger(said))
     try {
       val framework = adapter.loadFrameworks(List(List("org.scalatest.tools.Framework"))).head
         .getOrElse(sys.error("QtScaled: no ScalaTest in " + binary))

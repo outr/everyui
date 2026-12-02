@@ -56,6 +56,7 @@
 #include <QWheelEvent>
 #include <QWindow>
 #include <QPlatformSurfaceEvent>
+#include <QQuickWindow>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -92,9 +93,6 @@ QApplication *app = nullptr;
 QWidget *window = nullptr;
 uint64_t root = 0;
 std::vector<Win *> wins;
-// the window the Qt Quick renderer draws (EVERYUI_QT_RENDERER=quick: the first, its raster widgets kept undisplayed), null
-// under raster; every other window is raster's (DESIGN.md: "Several windows in one runtime")
-QWidget *quickTop = nullptr;
 
 Win *winAt(const QWidget *w) {
   const QWidget *top = w ? w->window() : nullptr;
@@ -116,6 +114,31 @@ Win *winOf(uint64_t id) {
       return nullptr;
     }
   return nullptr;
+}
+
+// the quick renderer's popups (eui_popup): each a window of its own drawn by a view of its own, by the popup's node
+QHash<uint64_t, View *> popupViews;
+QHash<uint64_t, Surface *> popupSurfaces;
+
+View *viewOf(uint64_t id) {
+  if (Win *w = winOf(id)) return w->view;
+  if (!view || popupViews.isEmpty()) return nullptr;
+  for (uint64_t at = id; Node *n = node(at); at = n->parent)
+    if (n->popup) return popupViews.value(at);
+  return nullptr;
+}
+
+// the view drawing the window whose top level (raster's, the model's under quick) is `top`
+View *viewAt(const QWidget *top) {
+  if (Win *w = winAt(top)) return w->view;
+  return popupViews.isEmpty() ? nullptr : popupViews.value(top ? top->property("eui").toULongLong() : 0);
+}
+
+// every view: each window's and each popup's
+template <typename F> void eachView(F f) {
+  for (Win *w : wins)
+    if (w->view) f(w->view);
+  for (View *v : popupViews) f(v);
 }
 
 namespace {
@@ -159,6 +182,11 @@ void refirst() {
   Win *f = winOf(0);
   window = f ? f->top : nullptr;
   root = f ? f->root : 0;
+  // (the quick renderer's: its view and surface; none while no window is open, `view` still saying it draws)
+  if (view) {
+    if (f && f->view) view = f->view;
+    surface = f ? f->surface : nullptr;
+  }
 }
 // whether `w` is the top level of one of the app's windows
 bool isTop(const QWidget *w) {
@@ -167,6 +195,7 @@ bool isTop(const QWidget *w) {
   return false;
 }
 void motionsLater();   // (motion: its own section)
+void popupGone(uint64_t id);   // (popups: their own section)
 void relook(uint64_t id);   // (an effect or not: applyEffect's section)
 QObject *tickFilter();   // (the frame clock's, Ticks)
 QSet<uint64_t> turned;   // the nodes drawn turned or scaled (applyEffect): the pointer finds what is drawn (`drawnAt`)
@@ -1083,8 +1112,12 @@ void letGo(Win *w) {
     n->widget->setParent(limbo);
   }
   w->top->deleteLater();
+  View *v = w->view;   // (the quick renderer's window and items)
+  Surface *s = w->surface;
   delete w;
   refirst();
+  delete v;
+  delete s;
 }
 
 // `w` closed for good, the program told: the last window open ends the app, unless something keeps it going (a tray
@@ -1231,7 +1264,7 @@ void askTick() {
   static const bool wayland = QGuiApplication::platformName().startsWith("wayland");
   Win *by = paced();
   if (wayland) {
-    if (view) surface->requestFrame();   // (the quick renderer's window: its own update requests)
+    if (by && by->surface) by->surface->requestFrame();   // (the quick renderer's window: its own update requests)
     else if (QWindow *wh = by ? by->top->windowHandle() : nullptr) wh->requestUpdate();
     return;
   }
@@ -1562,7 +1595,7 @@ void stepMotion(EuiMotion &m, double now) {
   }
   if (looked) lookStepped(m.id);
   motionStep = false;
-  if (view) view->moved(m.id);
+  if (View *v = view ? viewOf(m.id) : nullptr) v->moved(m.id);
 }
 
 // the one clock every motion steps by: at the small rate while only small motions run, at the full one otherwise, and
@@ -1622,7 +1655,7 @@ void restMotion(EuiMotion &m, bool rest) {
 // moves it by, which may carry it out of view and back (a shimmer across a row)
 bool ours(QWidget *w);
 bool seenMoving(const Node &n) {
-  if (view && n.widget->window() == quickTop) return view->seen(n);   // (the quick renderer's window and items)
+  if (View *v = view ? viewAt(n.widget->window()) : nullptr) return v->seen(n);   // (its items)
   QWidget *top = n.widget->window();
   if (!ours(top) || !n.widget->isVisible() || !top->windowHandle() || !top->windowHandle()->isExposed()) return false;
   Node *p = node(n.parent);
@@ -2404,6 +2437,62 @@ public:
   } finger;
   bool replaying = false;   // a tap's press handed to its editor (`fingerOn`)
 
+  // a person's event that came to the node of an embed whose guest is an item of the quick renderer's (its widget is
+  // what lies on top there, or has the focus), handed to the guest through the window's items, at the window's point
+  void toGuest(QWidget *w, QEvent *e) {
+    const uint64_t id = idOf(w);
+    View *v = view ? viewOf(id) : nullptr;
+    if (!v) return;
+    QWidget *top = w->window();
+    switch (e->type()) {
+      case QEvent::MouseButtonPress:
+      case QEvent::MouseButtonRelease:
+      case QEvent::MouseButtonDblClick:
+      case QEvent::MouseMove: {
+        auto *m = static_cast<QMouseEvent *>(e);
+        const QPointF at = w->mapTo(top, m->position());
+        QMouseEvent copy(m->type(), at, at, m->globalPosition(), m->button(), m->buttons(), m->modifiers(),
+                         m->pointingDevice());
+        copy.setTimestamp(m->timestamp());
+        v->deliver(&copy);
+        break;
+      }
+      case QEvent::Wheel: {
+        auto *m = static_cast<QWheelEvent *>(e);
+        const QPointF at = w->mapTo(top, m->position());
+        QWheelEvent copy(at, m->globalPosition(), m->pixelDelta(), m->angleDelta(), m->buttons(), m->modifiers(),
+                         m->phase(), m->inverted(), m->source(), m->pointingDevice());
+        copy.setTimestamp(m->timestamp());
+        v->deliver(&copy);
+        break;
+      }
+      case QEvent::KeyPress:
+      case QEvent::KeyRelease: {
+        auto *k = static_cast<QKeyEvent *>(e);
+        QKeyEvent copy(k->type(), k->key(), k->modifiers(), k->nativeScanCode(), k->nativeVirtualKey(),
+                       k->nativeModifiers(), k->text(), k->isAutoRepeat(), ushort(k->count()));
+        copy.setTimestamp(k->timestamp());
+        v->deliver(&copy);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  // a key the quick renderer's guest left unhandled, which Qt WebEngine gives back to the item it hangs in: the app's,
+  // told with its window's root, as raster's comes back to the embed's box (Monaco's unused Alt+Left steps back)
+  bool unhandled(QObject *o, QEvent *e) {
+    if (e->type() != QEvent::KeyPress && e->type() != QEvent::KeyRelease) return false;
+    const QVariant host = o->property("euiEmbedHost");
+    if (!host.isValid()) return false;
+    auto *k = static_cast<QKeyEvent *>(e);
+    Win *in = winOf(host.toULongLong());
+    QString name = webKey(k);
+    return emitEvent(in ? in->root : 0, e->type() == QEvent::KeyPress ? EUI_KEY_DOWN : EUI_KEY_UP,
+                     modifierBits(k->modifiers(), k->isAutoRepeat()), 0, &name);
+  }
+
   bool seen(QInputEvent *e) {   // the same event offered again to a parent
     if (e == last && e->timestamp() == lastTime && e->type() == lastType) return true;
     last = e;
@@ -2417,7 +2506,7 @@ public:
 #if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
     if (o == app && e->type() == QEvent::ApplicationPaletteChange) tellScheme();
 #endif
-    if (!o->isWidgetType()) return false;
+    if (!o->isWidgetType()) return unhandled(o, e);
     auto *w = static_cast<QWidget *>(o);
     switch (e->type()) {
       case QEvent::KeyPress:
@@ -2429,9 +2518,15 @@ public:
         uint64_t embed = 0;
         for (QWidget *p = w; p && !embed; p = p->parentWidget())
           if (p->property("euiEmbed").isValid()) embed = idOf(p->parentWidget());
+        // the quick renderer's guest: its embed's node has the keys while it has the focus, and what the program leaves
+        // of them is the guest's (DESIGN.md: "Embeds on Quick")
+        const bool guest = !embed && w->property("euiGuest").isValid();
+        if (guest) embed = idOf(w);
         // and any other with its window's root, the window it came to (a popup's: 0)
         if (!embed) embed = keyedRoot(w);
-        return emitEvent(embed, e->type() == QEvent::KeyPress ? EUI_KEY_DOWN : EUI_KEY_UP, modifierBits(k->modifiers(), k->isAutoRepeat()), 0, &name);
+        const bool taken = emitEvent(embed, e->type() == QEvent::KeyPress ? EUI_KEY_DOWN : EUI_KEY_UP, modifierBits(k->modifiers(), k->isAutoRepeat()), 0, &name);
+        if (!taken && guest) toGuest(w, e);
+        return taken || guest;
       }
       case QEvent::MouseButtonPress:
       case QEvent::MouseButtonDblClick:
@@ -2461,6 +2556,13 @@ public:
           pointer(w, m);
           return false;
         }
+        // on the quick renderer's guest, the embed's node what lies on top here: the same, the guest's through its
+        // window
+        if (w->property("euiGuest").isValid()) {
+          pointer(w, m);
+          toGuest(w, e);
+          return true;
+        }
         // under a turned or scaled node Qt finds the widget where it would stand unturned: the one drawn there is found
         if (!turned.isEmpty() && !inEditor(w)) {
           QWidget *top = w->window();
@@ -2482,6 +2584,7 @@ public:
         auto *m = static_cast<QWheelEvent *>(e);
         if (!ours(w) || seen(m)) return false;
         if (inEmbed(w)) return false;   // the guest's, as a page in a browser scrolls itself
+        if (w->property("euiGuest").isValid()) return toGuest(w, e), true;
         return wheel(w, m) || !inEditor(w);
       }
       case QEvent::Enter:
@@ -3067,8 +3170,8 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   // the renderer (DESIGN.md: "The Qt layer's two renderers"): raster's widgets, or Qt Quick's items drawn on the GPU,
   // raster's widgets kept undisplayed beside them as the model of input until D, E and F
   const QByteArray renderer = qgetenv("EVERYUI_QT_RENDERER");
-  if (renderer == "quick") view = quickView(window);
-  if (view) quickTop = window;
+  if (renderer == "quick") view = wins[0]->view = quickView(window, &wins[0]->surface);
+  if (view) surface = wins[0]->surface;
   else if (!renderer.isEmpty() && renderer != "raster")
     qWarning("EVERYUI_QT_RENDERER=%s is no renderer (raster, quick): raster draws", renderer.constData());
   if (!view) surface = rasterSurface();
@@ -3082,7 +3185,7 @@ int32_t eui_load_font(const char *path) {
   looks++;
   weightsChosen.clear();
   const bool added = QFontDatabase::addApplicationFont(str(path)) >= 0;
-  if (view) view->all();
+  eachView([](View *v) { v->all(); });
   return added ? 0 : 1;
 }
 
@@ -3094,9 +3197,9 @@ void eui_run() {
       r->widget->setFocusPolicy(Qt::ClickFocus);
       r->widget->setFocus();
     }
-    if (view && w->top == quickTop) {   // the quick renderer's window, shown through its surface
-      if (!w->startHidden) surface->show(1);
-      else surface->native();
+    if (w->view) {   // the quick renderer's window, shown through its surface
+      if (!w->startHidden) w->surface->show(w->maximize ? 4 : 1);
+      else w->surface->native();
       continue;
     }
     if (w->startHidden) w->top->winId();
@@ -3111,9 +3214,18 @@ void eui_run() {
   callback = nullptr;
   for (auto &f : quitting) f();
   quitting.clear();
-  delete view;   // (the quick renderer's window and items, before the nodes' widgets)
+  for (Win *w : wins) {   // (the quick renderer's windows and items, before the nodes' widgets)
+    delete w->view;
+    delete w->surface;
+    w->view = nullptr;
+    w->surface = nullptr;
+  }
+  qDeleteAll(popupViews);   // (and the popups')
+  qDeleteAll(popupSurfaces);
+  popupViews.clear();
+  popupSurfaces.clear();
+  if (!view) delete surface;   // (raster's)
   view = nullptr;
-  delete surface;
   surface = nullptr;
   for (Win *w : wins) {
     delete w->top;
@@ -3174,11 +3286,12 @@ void eui_window(uint64_t win, int32_t width, int32_t height, int32_t shown) {
   Win *w = winOf(win);
   if (!w || w->closed) return;
   QWidget *top = w->top;
-  if (view && top == quickTop) {   // the quick renderer's window: shown through its surface, raster's kept undisplayed
-    if (width > 0 && height > 0) surface->resize(width, height);
+  if (w->view) {   // the quick renderer's window: shown through its surface, raster's kept undisplayed
+    if (width > 0 && height > 0) w->surface->resize(width, height);
     if (shown == 0) w->startHidden = true;
     if (shown == 3) w->leaving = true;
-    if (shown >= 0) surface->show(shown == 4 ? 3 : shown);
+    if (shown == 1 && w->maximize) w->surface->show(4);
+    else if (shown >= 0) w->surface->show(shown == 4 ? 3 : shown);
     return;
   }
   if (width > 0 && height > 0) top->resize(width, height);
@@ -3206,7 +3319,7 @@ void eui_window(uint64_t win, int32_t width, int32_t height, int32_t shown) {
 void eui_window_place(uint64_t win, int32_t x, int32_t y) {
   Win *w = winOf(win);
   if (!w) return;
-  if (view && w->top == quickTop) surface->move(x, y);
+  if (w->view) w->surface->move(x, y);
   else w->top->move(x, y);
 }
 
@@ -3216,14 +3329,14 @@ void eui_window_geometry(uint64_t win, int32_t *out) {
     for (int i = 0; i < 5; i++) out[i] = 0;
     return;
   }
-  const bool quick = view && w->top == quickTop;
-  QRect frame = quick ? surface->frame() : w->top->frameGeometry();
-  QSize size = quick ? surface->size() : w->top->size();
+  Surface *quick = w->surface;
+  QRect frame = quick ? quick->frame() : w->top->frameGeometry();
+  QSize size = quick ? quick->size() : w->top->size();
   out[0] = frame.x();
   out[1] = frame.y();
   out[2] = size.width();
   out[3] = size.height();
-  out[4] = (quick ? surface->visible() : w->top->isVisible()) ? 1 : 0;
+  out[4] = (quick ? quick->visible() : w->top->isVisible()) ? 1 : 0;
 }
 
 int32_t eui_window_open(uint64_t root, int32_t width, int32_t height) {
@@ -3238,6 +3351,11 @@ int32_t eui_window_open(uint64_t root, int32_t width, int32_t height) {
   n->widget->setGeometry(0, 0, w->top->width(), w->top->height());
   n->widget->setFocusPolicy(Qt::ClickFocus);
   n->widget->show();
+  // drawn by the quick renderer where it draws, as the first is (DESIGN.md: "Several windows in one runtime")
+  if (view) {
+    w->view = quickView(w->top, &w->surface);
+    if (w->view) w->view->rooted(root);
+  }
   refirst();
   return 0;
 }
@@ -3250,6 +3368,16 @@ uint64_t eui_window_of(uint64_t node) {
 void eui_window_facts(uint64_t win, double *out) {
   Win *w = winOf(win);
   QWidget *top = w ? w->top : nullptr;
+  if (Surface *q = w ? w->surface : nullptr) {   // the quick renderer's window: its own
+    QWindow *n = q->native();
+    QScreen *s = q->screen() ? q->screen() : QGuiApplication::primaryScreen();
+    out[0] = q->ratio();
+    out[1] = q->active() ? 1 : 0;
+    out[2] = s ? s->refreshRate() : 60.0;
+    out[3] = n && (n->windowStates() & Qt::WindowMinimized) ? 1 : 0;
+    out[4] = q->visible() ? 1 : 0;
+    return;
+  }
   QScreen *s = top && top->screen() ? top->screen() : QGuiApplication::primaryScreen();
   out[0] = top ? top->devicePixelRatioF() : 1.0;
   out[1] = top && top->isActiveWindow() ? 1 : 0;
@@ -3314,7 +3442,7 @@ void eui_set_root(uint64_t id) {
     n->widget->setGeometry(0, 0, w->top->width(), w->top->height());
     n->widget->show();
   }
-  if (view && w->top == quickTop) view->rooted(id);
+  if (w->view) w->view->rooted(id);
   refirst();
 }
 
@@ -3353,7 +3481,7 @@ void eui_insert(uint64_t parent, uint64_t child, int32_t index) {
   if (p->children.size() == 1) applyEffect(parent);   // no longer a leaf
   else relook(parent);
   backdropChanged();
-  if (view) view->inserted(child);
+  if (View *v = view ? viewOf(child) : nullptr) v->inserted(child);
 }
 
 void eui_append(uint64_t parent, uint64_t child) { eui_insert(parent, child, -1); }
@@ -3373,7 +3501,8 @@ void eui_node_free(uint64_t id) {
   stopMotion(id);
   if (media && isPlayer(*n)) media->free(*n);
   semantics.remove(id);
-  if (view) view->freed(id);
+  eachView([id](View *v) { v->freed(id); });   // (every window's: one it was in before may hold an item for it)
+  popupGone(id);
   n->widget->setProperty("eui", QVariant());
   n->widget->hide();
   n->widget->deleteLater();
@@ -3393,7 +3522,7 @@ void eui_set_f64(uint64_t id, int32_t prop, double v) {
         place(i);
         k->widget->update();
       }
-    if (view) view->all();
+    eachView([](View *v) { v->all(); });
     return;
   }
   Node *n = node(id);
@@ -3491,21 +3620,22 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
   if (prop == EUI_TITLE) {   // the title of the window `id` is in (0: the first)
     if (Win *w = winOf(id)) {
       w->top->setWindowTitle(text);
-      if (view && w->top == quickTop) surface->title(text);
+      if (w->surface) w->surface->title(text);
     }
     return;
   }
   if (id == 0 && prop == EUI_DIRECTION) {   // the window's reading direction, which words and fields follow
     QGuiApplication::setLayoutDirection(text == "rtl" ? Qt::RightToLeft : Qt::LeftToRight);
     for (size_t i = 1; i <= nodes.size(); i++) if (node(i)) restyle(i);
-    if (view) view->all();
+    eachView([](View *v) { v->all(); });
     return;
   }
   if (prop == EUI_ICON) {   // the app's, every window's
     QIcon icon = images.object(text) ? QIcon(QPixmap::fromImage(*images.object(text))) : QIcon(text);
     QApplication::setWindowIcon(icon);
     for (Win *w : wins) w->top->setWindowIcon(icon);
-    if (view) surface->icon(icon);
+    for (Win *w : wins)
+      if (w->surface) w->surface->icon(icon);
     return;
   }
   Node *n = node(id);
@@ -3683,8 +3813,8 @@ void eui_run_add(uint64_t id, const char *text, const char *family, int32_t weig
 double eui_get_f64(uint64_t id, int32_t prop) {
   asked();
   if (id == 0) {   // the first window's (eui_window_facts has each window's)
-    QScreen *s = view ? surface->screen() : window ? window->screen() : QGuiApplication::primaryScreen();
-    if (prop == EUI_SCALE) return view ? surface->ratio() : window ? window->devicePixelRatioF() : 1.0;
+    QScreen *s = view && surface ? surface->screen() : window ? window->screen() : QGuiApplication::primaryScreen();
+    if (prop == EUI_SCALE) return view && surface ? surface->ratio() : window ? window->devicePixelRatioF() : 1.0;
     if (prop == EUI_LIVE) return double(live);
     if (prop == EUI_REFRESH) return s ? s->refreshRate() : 60.0;
     if (prop == EUI_WIDTH) return s ? s->availableGeometry().width() : 0;
@@ -3721,7 +3851,7 @@ int32_t eui_get_i32(uint64_t id, int32_t prop) {
     selectionOf(f, s, e, c);
     return e > s ? 1 : 0;
   }
-  if (id == 0) return prop == EUI_FOCUSED && (view ? surface->active() : window && window->isActiveWindow()) ? 1 : 0;
+  if (id == 0) return prop == EUI_FOCUSED && (view && surface ? surface->active() : window && window->isActiveWindow()) ? 1 : 0;
   Node *n = node(id);
   if (!n) return 0;
   int s, e, c;
@@ -3755,11 +3885,16 @@ char *eui_get_str(uint64_t id, int32_t prop) {
   else if (id == 0 && prop == EUI_INFO)
     s = QString("Qt %1 %7, platform %2, dpr %3, screen %4 at %5 Hz, style %6")
             .arg(qVersion(), QGuiApplication::platformName())
-            .arg(view ? surface->ratio() : window ? window->devicePixelRatioF() : 1.0)
-            .arg(view && surface->screen() ? surface->screen()->name() : window && window->screen() ? window->screen()->name() : QString())
-            .arg(view && surface->screen() ? surface->screen()->refreshRate() : window && window->screen() ? window->screen()->refreshRate() : 0.0)
-            .arg(QApplication::style()->name(), view ? surface->describe() : QString("Widgets (raster)"));
-  else if (Node *n = node(id)) {
+            .arg(view && surface ? surface->ratio() : window ? window->devicePixelRatioF() : 1.0)
+            .arg(view && surface && surface->screen() ? surface->screen()->name() : window && window->screen() ? window->screen()->name() : QString())
+            .arg(view && surface && surface->screen() ? surface->screen()->refreshRate() : window && window->screen() ? window->screen()->refreshRate() : 0.0)
+            .arg(QApplication::style()->name(), view && surface ? surface->describe() : QString("Widgets (raster)"));
+  else if (prop == EUI_INFO) {   // a window's root's, or a popup's node's: the renderer drawing that window
+    Node *n = node(id);
+    Win *w = winOf(id);
+    Surface *drawn = n && n->popup ? popupSurfaces.value(id) : w && w->root == id ? w->surface : nullptr;
+    if (n && (n->popup || (w && w->root == id))) s = drawn ? drawn->describe() : QString("Widgets (raster)");
+  } else if (Node *n = node(id)) {
     if (n->kind == EUI_TEXT) s = n->text;
     else if (auto *e = qobject_cast<QLineEdit *>(n->widget)) s = n->kind == EUI_SECRET && prop == EUI_SELECTED ? QString() : prop == EUI_SELECTED ? e->selectedText() : e->text();
     else if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget)) s = prop == EUI_SELECTED ? a->textCursor().selectedText().replace(QChar::ParagraphSeparator, '\n') : a->toPlainText();
@@ -3940,10 +4075,21 @@ extern "C" {
 void eui_test_target(uint64_t win) { testTarget = win; }
 
 int32_t eui_screenshot(const char *path) {
+  // a popup's window (eui_popup), where the target named its node: drawn whole as the renderer draws it
+  if (Node *p = node(testTarget); p && p->popup) {
+    QImage all;
+    if (Surface *s = popupSurfaces.value(testTarget)) all = s->grab();
+    else {
+      grabbing = true;
+      all = p->widget->grab().toImage();
+      grabbing = false;
+    }
+    return !all.isNull() && all.save(str(path), "PNG") ? 0 : 4;
+  }
   Node *r = node(testRoot());
   if (!r) return 1;
-  if (view) {   // the quick renderer's window drawn whole
-    QImage all = surface->grab();
+  if (Win *t = winOf(testTarget); t && t->surface) {   // the quick renderer's window drawn whole
+    QImage all = t->surface->grab();
     return !all.isNull() && all.save(str(path), "PNG") ? 0 : 4;
   }
   grabbing = true;
@@ -3963,8 +4109,8 @@ int32_t eui_test_raster(const char *path) {
 
 int32_t eui_test_screen(const char *path) {
   if (!testTop() || !testTop()->screen()) return 1;
-  if (view && testTop() == quickTop) {   // the quick renderer's window as it was last put on the screen
-    QImage shown = surface->shown();
+  if (Win *t = winOf(testTarget); t && t->surface) {   // the quick renderer's window as it was last put on the screen
+    QImage shown = t->surface->shown();
     return !shown.isNull() && shown.save(str(path), "PNG") ? 0 : 4;
   }
   QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);   // what is owed painted first
@@ -4439,6 +4585,18 @@ void eui_free_bytes(uint8_t *bytes) { free(bytes); }
 namespace eui {
 namespace {
 
+// the quick renderer's window of popup `id` let go, once the loop comes round (it may be telling of itself now)
+void popupGone(uint64_t id) {
+  View *v = popupViews.take(id);
+  Surface *s = popupSurfaces.take(id);
+  if (!v) return;
+  if (s) s->show(0);
+  QTimer::singleShot(0, [v, s] {
+    delete v;
+    delete s;
+  });
+}
+
 // a popup losing the focus (another window taken, a click outside it): EUI_POPUP on its node
 class PopupWatch : public QObject {
 public:
@@ -4484,12 +4642,36 @@ void eui_popup(uint64_t id, int32_t x, int32_t y, int32_t width, int32_t height,
       n->widget->installEventFilter(popups);
     }
     n->widget->setGeometry(x, y, width, height);
+    // the quick renderer's: a window of its own drawn by a view of its own, its widget the model of its input as a
+    // window's root is (DESIGN.md: "Embeds on Quick")
+    if (view) {
+      View *&v = popupViews[id];
+      Surface *&s = popupSurfaces[id];
+      if (!v) {
+        v = quickView(n->widget, &s);
+        if (v) {
+          auto *q = static_cast<QQuickWindow *>(s->native());
+          q->setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+          q->setProperty("euiPopup", QVariant::fromValue<qulonglong>(id));
+          v->rooted(id);
+        }
+      }
+      if (v) {
+        s->resize(width, height);
+        s->move(x, y);
+        s->show(2);
+        return;
+      }
+      popupViews.remove(id);
+      popupSurfaces.remove(id);
+    }
     n->widget->show();
     n->widget->raise();
     n->widget->activateWindow();
   } else if (n->popup) {
     n->popup = false;
     n->widget->removeEventFilter(popups);
+    popupGone(id);
     n->widget->hide();
     n->widget->setParent(limbo, Qt::Widget);
   }
@@ -4574,9 +4756,9 @@ extern "C" {
 // first made: a window made again or hidden on the way (eui_test_window in everyui.h)
 uint64_t eui_test_window(int32_t *lost) {
   *lost = surfacesLost;
-  if (view && testTop() == quickTop) {   // the quick renderer's window
-    QWindow *w = surface ? surface->native() : nullptr;
-    return w && surface->visible() ? uint64_t(w->winId()) : 0;
+  if (Win *t = winOf(testTarget); t && t->surface) {   // the quick renderer's window
+    QWindow *w = t->surface->native();
+    return w && t->surface->visible() ? uint64_t(w->winId()) : 0;
   }
   return testTop() && testTop()->windowHandle() && testTop()->isVisible() ? uint64_t(testTop()->winId()) : 0;
 }
@@ -4726,8 +4908,8 @@ void frameDueNow() {
 }
 
 // as raster's window closes the frame its tick began as it paints, and says its first paint
-void frameShownNow() {
-  firstPaint(quickTop ? winAt(quickTop) : winOf(0));
+void frameShownNow(QWidget *model) {
+  firstPaint(winAt(model));
   if (pendingFrame) {
     double end = nowMs();
     Frame f = *pendingFrame;
@@ -4740,15 +4922,22 @@ void frameShownNow() {
 
 void motionsNow() { motionsLater(); }
 
-bool closingNow() {
-  Win *w = quickTop ? winAt(quickTop) : winOf(0);
+bool closingNow(QWidget *model) {
+  Win *w = winAt(model);
   const uint64_t r = w ? w->root : 0;
   if (!(w && w->leaving) && emitEvent(r, EUI_CLOSE, 0, 0)) return false;
   emitEvent(r, EUI_CLOSE, 1, 0);
   return true;
 }
 
-bool keepsRunningNow() { return keepRunning; }
+void closedNow(QWidget *model) {
+  if (Win *w = winAt(model); w && !w->closed) closed(w);
+}
+
+uint64_t rootNow(QWidget *model) {
+  Win *w = winAt(model);
+  return w ? w->root : 0;
+}
 
 namespace {
 
@@ -4768,10 +4957,12 @@ public:
       window->raise();
       window->activateWindow();
     } else if (shown == 3) window->close();
+    else if (shown == 4) window->showMaximized();
   }
   void move(int x, int y) override { window->move(x, y); }
   QRect frame() override { return window->frameGeometry(); }
   QSize size() override { return window->size(); }
+  QRect restored() override { return window->normalGeometry(); }
   bool visible() override { return window->isVisible(); }
   bool active() override { return window->isActiveWindow(); }
   void title(const QString &t) override { window->setWindowTitle(t); }
@@ -4797,29 +4988,51 @@ public:
 
 Surface *rasterSurface() { return new RasterSurface; }
 
-// raster takes the window back from a renderer that cannot draw here: its own window shown as it is, the same tree
+// raster takes every window back from a renderer that cannot draw here: each its own window shown as it is, the same
+// tree
 void rasterNow() {
   if (!view) return;
-  View *was = view;
   view = nullptr;
-  Surface *other = surface;
   surface = rasterSurface();
-  const bool shownBefore = other && other->visible();
-  const QSize size = other ? other->size() : window->size();
-  window->hide();
-  window->setAttribute(Qt::WA_DontShowOnScreen, false);
-  window->resize(size);
-  Win *first = winAt(window);
-  quickTop = nullptr;
-  if (shownBefore || !(first && first->startHidden)) window->show();
-  if (window->windowHandle()) window->windowHandle()->installEventFilter(ticks);
-  if (first) first->painted = false;
-  // let go once the loop comes round: its window may be in the middle of telling it so
-  QTimer::singleShot(0, [was, other] {
-    delete was;
-    delete other;
-    if (window) window->update();   // (drawn whole, now nothing of the other keeps it from its store)
-  });
+  // the popups: each its own widget's window again, shown as it was
+  for (auto i = popupViews.cbegin(); i != popupViews.cend(); ++i) {
+    Node *n = node(i.key());
+    Surface *s = popupSurfaces.value(i.key());
+    const bool shownBefore = s && s->visible();
+    View *was = i.value();
+    QTimer::singleShot(0, [was, s] {
+      delete was;
+      delete s;
+    });
+    if (!n) continue;
+    n->widget->hide();
+    n->widget->setAttribute(Qt::WA_DontShowOnScreen, false);
+    if (shownBefore) n->widget->show();
+  }
+  popupViews.clear();
+  popupSurfaces.clear();
+  for (Win *w : wins) {
+    View *was = w->view;
+    Surface *other = w->surface;
+    if (!was) continue;
+    w->view = nullptr;
+    w->surface = nullptr;
+    const bool shownBefore = other && other->visible();
+    const QSize size = other ? other->size() : w->top->size();
+    w->top->hide();
+    w->top->setAttribute(Qt::WA_DontShowOnScreen, false);
+    w->top->resize(size);
+    if (!w->closed && (shownBefore || !w->startHidden)) w->top->show();
+    if (w->top->windowHandle()) w->top->windowHandle()->installEventFilter(ticks);
+    w->painted = false;
+    // let go once the loop comes round: its window may be in the middle of telling it so
+    QPointer<QWidget> top = w->top;
+    QTimer::singleShot(0, [was, other, top] {
+      delete was;
+      delete other;
+      if (top) top->update();   // (drawn whole, now nothing of the other keeps it from its store)
+    });
+  }
 }
 
 }  // namespace eui
@@ -4839,11 +5052,14 @@ void eui_window_frame(uint64_t win, double *out) {
   Win *w = winOf(win);
   for (int i = 0; i < 5; i++) out[i] = 0;
   if (!w) return;
-  if (view && w->top == quickTop) {   // the quick renderer's window: its own
+  if (Surface *surface = w->surface) {   // the quick renderer's window: its own
     QWindow *q = surface->native();
     const bool wayland = QGuiApplication::platformName().startsWith("wayland");
-    const QRect f = surface->frame();
-    const QSize s = surface->size();
+    // (a maximised window's place and size restored to are its own, not the screen's)
+    const bool max = q && (q->windowStates() & Qt::WindowMaximized);
+    const QRect normal = surface->restored();
+    const QRect f = max && normal.isValid() ? normal : surface->frame();
+    const QSize s = max && normal.isValid() ? normal.size() : surface->size();
     out[0] = wayland ? 0 : f.x();
     out[1] = wayland ? 0 : f.y();
     out[2] = s.width();
@@ -4865,7 +5081,7 @@ void eui_window_frame(uint64_t win, double *out) {
 
 char *eui_window_screen(uint64_t win) {
   Win *w = winOf(win);
-  QScreen *s = w && view && w->top == quickTop ? surface->screen() : w && w->top->screen() ? w->top->screen() : nullptr;
+  QScreen *s = w && w->surface ? w->surface->screen() : w && w->top->screen() ? w->top->screen() : nullptr;
   if (!s) s = QGuiApplication::primaryScreen();
   return strdup(screenName(s).toUtf8().constData());
 }
@@ -4875,15 +5091,14 @@ void eui_window_restore(uint64_t win, int32_t x, int32_t y, int32_t width, int32
   looks++;
   Win *w = winOf(win);
   if (!w || w->closed) return;
-  if (view && w->top == quickTop) {   // the quick renderer's window: its size, its place, maximised as it shows
-    if (width > 0 && height > 0) surface->resize(width, height);
-    if (placed && !QGuiApplication::platformName().startsWith("wayland")) surface->move(x, y);
-    w->maximize = maximized != 0;
-    if (QWindow *q = surface->native(); q && w->maximize) q->setWindowStates(q->windowStates() | Qt::WindowMaximized);
-    return;
-  }
   QWidget *top = w->top;
-  if (width > 0 && height > 0) top->resize(width, height);
+  Surface *q = w->surface;   // (the quick renderer's window: its own)
+  auto sizeOf = [&] { return q ? q->size() : top->size(); };
+  auto resize = [&](int a, int b) {
+    if (q) q->resize(a, b);
+    else top->resize(a, b);
+  };
+  if (width > 0 && height > 0) resize(width, height);
   if (placed && !QGuiApplication::platformName().startsWith("wayland")) {
     const QString name = QString::fromUtf8(screen ? screen : "");
     QScreen *on = nullptr;
@@ -4893,15 +5108,21 @@ void eui_window_restore(uint64_t win, int32_t x, int32_t y, int32_t width, int32
     // held on the screen: as much of it as fits, its corner never off the screen's free area
     if (on) {
       const QRect free = on->availableGeometry();
-      const int w2 = std::min(top->width(), free.width()), h2 = std::min(top->height(), free.height());
-      if (w2 != top->width() || h2 != top->height()) top->resize(w2, h2);
+      const QSize had = sizeOf();
+      const int w2 = std::min(had.width(), free.width()), h2 = std::min(had.height(), free.height());
+      if (w2 != had.width() || h2 != had.height()) resize(w2, h2);
       x = std::clamp(x, free.left(), std::max(free.left(), free.right() + 1 - w2));
       y = std::clamp(y, free.top(), std::max(free.top(), free.bottom() + 1 - h2));
     }
-    top->move(x, y);
+    if (q) q->move(x, y);
+    else top->move(x, y);
   }
   w->maximize = maximized != 0;
-  if (top->isVisible()) {
+  if (q) {
+    QWindow *n = q->native();
+    if (n && q->visible() && w->maximize != bool(n->windowStates() & Qt::WindowMaximized))
+      n->setWindowStates(w->maximize ? (n->windowStates() | Qt::WindowMaximized) : (n->windowStates() & ~Qt::WindowMaximized));
+  } else if (top->isVisible()) {
     if (w->maximize && !top->isMaximized()) top->showMaximized();
     else if (!w->maximize && top->isMaximized()) top->showNormal();
   }

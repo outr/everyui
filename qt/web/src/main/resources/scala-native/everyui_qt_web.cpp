@@ -13,6 +13,17 @@
 // the page is never seen through: its background is the colour the embed sits on (`backdrop`: the boxes' colours
 // under it laid one over another, the window's white under all), kept as those change, and nothing of the view stacks
 // on top (`under`).
+//
+// Under the quick renderer (DESIGN.md: "Embeds on Quick") a guest is no widget: it is Qt WebEngine Quick's
+// WebEngineView, an item in the window's scene graph like any other (made from a QML component by a QML engine of
+// the module's own, made with the first guest), its page drawn as a texture where the embed's item stands, under the
+// embed's children and everything stacked above it. So EveryUI's overlays are drawn over it as over anything, and its
+// page is seen through where it is clear (a guest's background is transparent: `MonacoEditor(transparent = true)`
+// shows what is behind it), with no colour of the backdrop's and no widget kept from stacking on top, both raster's
+// alone. Its input is its own: the layer's input hands it, through the window's own delivery, a person's pointer and
+// wheel where its embed's node is what lies on top, and its keys while it has the focus, which the program hears first
+// as on its embed (Platform.keyEmbed); a key the page leaves unhandled comes back to the item it hangs in (`host`) and
+// is the app's.
 
 #include "everyui_qt.h"
 
@@ -28,6 +39,15 @@
 #include <QWebEngineUrlSchemeHandler>
 #include <QWebEngineView>
 #include <QTimer>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQmlPropertyMap>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QtWebEngineQuick/QQuickWebEngineProfile>
+
+#include "everyui_qt_view.h"
 
 namespace eui {
 namespace {
@@ -50,18 +70,23 @@ struct Files : QWebEngineUrlSchemeHandler {
 };
 Files *files = nullptr;
 
+// what a guest's console said: words for the host (EUI_WEB_MESSAGE 0), else the page's own (1)
+void told(uint64_t id, const QString &message, int line, const QString &source) {
+  if (message.startsWith(Said)) {
+    QString text = message.mid(Said.size());
+    emitEvent(id, EUI_WEB_MESSAGE, 0, 0, &text);
+  } else {
+    QString said = QString("%1 (%2:%3)").arg(message, source).arg(line);
+    emitEvent(id, EUI_WEB_MESSAGE, 1, 0, &said);
+  }
+}
+
 struct Page : QWebEnginePage {
   uint64_t id;
   Page(uint64_t id, QWebEngineProfile *p, QObject *parent) : QWebEnginePage(p, parent), id(id) {}
 protected:
-  void javaScriptConsoleMessage(JavaScriptConsoleMessageLevel level, const QString &message, int line, const QString &source) override {
-    if (message.startsWith(Said)) {
-      QString text = message.mid(Said.size());
-      emitEvent(id, EUI_WEB_MESSAGE, 0, 0, &text);
-    } else {
-      QString said = QString("%1 (%2:%3)").arg(message, source).arg(line);
-      emitEvent(id, EUI_WEB_MESSAGE, 1, 0, &said);
-    }
+  void javaScriptConsoleMessage(JavaScriptConsoleMessageLevel, const QString &message, int line, const QString &source) override {
+    told(id, message, line, source);
   }
 };
 
@@ -69,6 +94,7 @@ struct Follow;
 
 // a guest: its view and page once its node has been shown (none until then), what it loads, and what waits for it
 struct Guest {
+  uint64_t id = 0;
   QWebEngineView *view = nullptr;
   Page *page = nullptr;
   Follow *follow = nullptr;
@@ -77,6 +103,12 @@ struct Guest {
   bool focus = false;   // the focus, as last asked: given to the view as it is made
   QColor backdrop;      // the page's background, as last given
   QStringList waiting;
+  // under the quick renderer: its WebEngineView item, what it hangs in (in the embed's item), its context and what it
+  // says (its console's words and its loading, by QML's handlers written into the map)
+  QQuickItem *item = nullptr;
+  QQuickItem *host = nullptr;
+  QQmlContext *context = nullptr;
+  QQmlPropertyMap *heard = nullptr;
 };
 QHash<uint64_t, Guest *> guests;
 
@@ -105,6 +137,23 @@ QColor ground(const Node &n) {
   return n.background.isValid() ? n.background : QColor(0, 0, 0, 0);
 }
 
+// the QML engine the quick renderer's guests are made by, and their component: a WebEngineView whose page is seen
+// through where it is clear, telling what its console says and how its loading goes by writing them into its
+// context's `heard` (numbered, so the same words said twice are told twice); no context menu of its own, as
+// raster's has none
+QQmlEngine *engine = nullptr;
+QQmlComponent *component = nullptr;
+const char *guestQml = R"(import QtWebEngine
+WebEngineView {
+  property int told: 0
+  backgroundColor: "transparent"
+  onJavaScriptConsoleMessage: (level, message, line, source) => { heard.said = [++told, level, message, line, source] }
+  onLoadingChanged: (info) => { heard.loading = [++told, info.status] }
+  onContextMenuRequested: (request) => { request.accepted = true }
+})";
+
+void loaded(uint64_t id, bool ok);
+
 // the colour embed `id` sits on: the window's white, and over it the ground of every box from the root down to the
 // embed's own, opaque
 QColor backdrop(uint64_t id) {
@@ -121,7 +170,7 @@ QColor backdrop(uint64_t id) {
 void restyle() {
   for (auto it = guests.begin(); it != guests.end(); ++it) {
     Guest *g = it.value();
-    if (!g->page) continue;
+    if (!g->page) continue;   // (a quick guest is seen through: it takes no colour)
     QColor c = backdrop(it.key());
     if (c != g->backdrop) {
       g->backdrop = c;
@@ -150,6 +199,11 @@ struct Follow : QObject {
   bool eventFilter(QObject *o, QEvent *e) override {
     Guest *g = guests.value(id);
     if (!g) return false;
+    if (g->item) {   // the quick renderer's: the focus leaving its embed's node leaves the guest
+      if (e->type() == QEvent::FocusOut && g->item->hasActiveFocus() && g->item->window())
+        g->item->window()->contentItem()->forceActiveFocus();
+      return false;
+    }
     if (!g->view) {
       if (e->type() == QEvent::Show) make(id);
       return false;
@@ -194,26 +248,125 @@ void registerScheme() {
   QWebEngineUrlScheme::registerScheme(s);
 }
 
+// a guest's page loaded (or not): the host's channel connected, and what waited for it run
+void loaded(uint64_t id, bool ok) {
+  Guest *k = guests.value(id);
+  if (!k) return;
+  if (k->view) under(k);   // (the view's picture is made as its page first loads)
+  if (!ok) return;
+  auto run = [k](const QString &js) {
+    if (k->page) k->page->runJavaScript(js);
+    else if (k->item) QMetaObject::invokeMethod(k->item, "runJavaScript", Q_ARG(QString, js));
+  };
+  run(QString::fromUtf8(connect));
+  k->loaded = true;
+  for (const QString &js : k->waiting) run(js);
+  k->waiting.clear();
+}
+
+// the views (their pages with them) let go as the loop ends, before the application, whose end stops the engine
+void letGoAll() {
+  for (Guest *g : guests) {
+    delete g->view;
+    g->view = nullptr;
+    g->page = nullptr;
+    if (g->item) {
+      if (View *v = viewOf(g->id)) v->embed(g->id, nullptr);
+      delete g->item;
+      delete g->host;
+      g->item = nullptr;
+      g->host = nullptr;
+    }
+    delete g->context;
+    g->context = nullptr;
+    g->heard = nullptr;
+    g->loaded = false;
+  }
+  delete component;
+  component = nullptr;
+  delete engine;
+  engine = nullptr;
+}
+
+// the web engine started with the first guest: the embeds' scheme, and its files asked of the program
+void start(bool quick) {
+  if (files) return;
+  registerScheme();
+  files = new Files;
+  if (quick) QQuickWebEngineProfile::defaultProfile()->installUrlSchemeHandler(Scheme, files);
+  else QWebEngineProfile::defaultProfile()->installUrlSchemeHandler(Scheme, files);
+  onBackdrop(restyleLater);
+  onQuit(letGoAll);
+}
+
+// guest `id`'s WebEngineView, made in its node's item where the quick renderer draws its window: what it says heard,
+// its focus said, its page loading
+bool makeQuick(uint64_t id, Guest *g, View *v) {
+  if (!engine) {
+    engine = new QQmlEngine;
+    component = new QQmlComponent(engine);
+    component->setData(guestQml, QUrl());
+    if (component->isError()) {
+      qWarning("EveryUI: a web guest cannot be made under the quick renderer (Qt WebEngine's QML module installed?): %s",
+               qPrintable(component->errorString()));
+      return false;
+    }
+  }
+  if (component->isError()) return false;
+  start(true);
+  g->context = new QQmlContext(engine);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
+  g->heard = QQmlPropertyMap::create(g->context);
+#else
+  g->heard = new QQmlPropertyMap(g->context);
+#endif
+  g->context->setContextProperty("heard", g->heard);
+  QObject::connect(g->heard, &QQmlPropertyMap::valueChanged, g->context, [id](const QString &key, const QVariant &value) {
+    const QVariantList v = value.toList();
+    if (key == "said" && v.size() >= 5) told(id, v[2].toString(), v[3].toInt(), v[4].toString());
+    // (LoadStartedStatus 0, LoadStoppedStatus 1, LoadSucceededStatus 2, LoadFailedStatus 3)
+    if (key == "loading" && v.size() >= 2 && v[1].toInt() >= 1) loaded(id, v[1].toInt() == 2);
+  });
+  g->item = qobject_cast<QQuickItem *>(component->create(g->context));
+  if (!g->item) {
+    qWarning("EveryUI: a web guest's item was not made: %s", qPrintable(component->errorString()));
+    delete g->context;
+    g->context = nullptr;
+    g->heard = nullptr;
+    return false;
+  }
+  // what it hangs in, in the embed's item: a key its page leaves unhandled comes back to it, and is the app's
+  g->host = new QQuickItem;
+  g->host->setProperty("euiEmbedHost", QVariant::fromValue<qulonglong>(id));
+  g->item->setParentItem(g->host);
+  g->item->setProperty("euiEmbed", g->name);
+  g->item->setProperty("euiEmbedNode", QVariant::fromValue<qulonglong>(id));
+  QObject::connect(g->host, &QQuickItem::widthChanged, g->item, [g] { g->item->setWidth(g->host->width()); });
+  QObject::connect(g->host, &QQuickItem::heightChanged, g->item, [g] { g->item->setHeight(g->host->height()); });
+  // the focus coming into the guest (a click in it) or leaving it said, and the keys then its embed's node's (the
+  // layer hands them on to the guest)
+  QObject::connect(g->item, &QQuickItem::activeFocusChanged, g->item, [id](bool on) {
+    if (Node *n = node(id); n && on && !n->widget->hasFocus()) n->widget->setFocus(Qt::OtherFocusReason);
+    emitEvent(id, EUI_WEB_FOCUS, on ? 1 : 0, 0);
+  });
+  // the pointer, the wheel and the keys at its embed's node, which the layer hands on to the guest; its moves as well
+  if (Node *n = node(id)) {
+    n->widget->setProperty("euiGuest", true);
+    n->widget->setMouseTracking(true);
+  }
+  v->embed(id, g->host);
+  g->item->setProperty("url", QUrl(g->url));
+  if (g->focus) g->item->forceActiveFocus(Qt::OtherFocusReason);
+  return true;
+}
+
 // guest `id`'s view, made in its node and its page loading: the web engine started with the first
 void make(uint64_t id) {
   Guest *g = guests.value(id);
   Node *n = node(id);
-  if (!g || g->view || !n) return;
-  if (!files) {
-    registerScheme();
-    files = new Files;
-    QWebEngineProfile::defaultProfile()->installUrlSchemeHandler(Scheme, files);
-    onBackdrop(restyleLater);
-    // the views (their pages with them) let go as the loop ends, before the application, whose end stops the engine
-    onQuit([] {
-      for (Guest *g : guests) {
-        delete g->view;
-        g->view = nullptr;
-        g->page = nullptr;
-        g->loaded = false;
-      }
-    });
-  }
+  if (!g || g->view || g->item || !n) return;
+  if (View *v = viewOf(id); v && makeQuick(id, g, v)) return;
+  start(false);
   g->view = new QWebEngineView(n->widget);
   g->page = new Page(id, QWebEngineProfile::defaultProfile(), g->view);
   g->backdrop = backdrop(id);
@@ -223,16 +376,7 @@ void make(uint64_t id) {
   g->view->setProperty("euiEmbed", g->name);
   g->view->setGeometry(n->widget->rect());
   g->view->installEventFilter(g->follow);
-  QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) {
-    Guest *k = guests.value(id);
-    if (!k) return;
-    under(k);   // (the view's picture is made as its page first loads)
-    if (!ok) return;
-    k->page->runJavaScript(connect);
-    k->loaded = true;
-    for (const QString &js : k->waiting) k->page->runJavaScript(js);
-    k->waiting.clear();
-  });
+  QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) { loaded(id, ok); });
   g->view->load(QUrl(g->url));
   g->view->show();
   if (g->focus) g->view->setFocus(Qt::OtherFocusReason);
@@ -252,6 +396,7 @@ void eui_web_embed(uint64_t id, const char *url, const char *name) {
   Node *n = node(id);
   if (!n || guests.contains(id)) return;
   auto *g = new Guest;
+  g->id = id;
   g->url = QString::fromUtf8(url);
   g->name = QString::fromUtf8(name);
   g->follow = new Follow(id);
@@ -266,13 +411,24 @@ void eui_web_run(uint64_t id, const char *script) {
   Guest *g = guests.value(id);
   if (!g) return;
   QString js = QString::fromUtf8(script);
-  if (g->loaded) g->page->runJavaScript(js);
-  else g->waiting << js;
+  if (!g->loaded) g->waiting << js;
+  else if (g->page) g->page->runJavaScript(js);
+  else if (g->item) QMetaObject::invokeMethod(g->item, "runJavaScript", Q_ARG(QString, js));
 }
 
 void eui_web_focus(uint64_t id, int32_t on) {
   if (Guest *g = guests.value(id)) {
     g->focus = on != 0;
+    if (g->item) {   // the quick renderer's: its item's focus, else its window's root's, as raster gives it
+      if (on) {
+        g->item->forceActiveFocus(Qt::OtherFocusReason);
+        if (Node *n = node(id)) n->widget->setFocus(Qt::OtherFocusReason);
+      }
+      else if (g->item->hasActiveFocus() && g->item->window()) g->item->window()->contentItem()->forceActiveFocus();
+      if (!on)
+        if (Win *w = winOf(id); w && node(w->root)) node(w->root)->widget->setFocus(Qt::OtherFocusReason);
+      return;
+    }
     if (!g->view) return;
     if (on) g->view->setFocus(Qt::OtherFocusReason);
     else if (Win *w = winOf(id); w && node(w->root)) node(w->root)->widget->setFocus(Qt::OtherFocusReason);   // its window's
@@ -283,6 +439,14 @@ void eui_web_release(uint64_t id) {
   if (Guest *g = guests.take(id)) {
     if (Node *n = node(id)) n->widget->removeEventFilter(g->follow);
     g->follow->deleteLater();
+    if (g->item) {
+      if (View *v = viewOf(id)) v->embed(id, nullptr);
+      if (Node *n = node(id)) n->widget->setProperty("euiGuest", QVariant());
+      g->item->setParentItem(nullptr);
+      g->item->deleteLater();
+      g->host->deleteLater();
+      g->context->deleteLater();   // (its `heard` with it)
+    }
     if (g->view) {
       g->view->setPage(nullptr);
       if (g->page) g->page->deleteLater();

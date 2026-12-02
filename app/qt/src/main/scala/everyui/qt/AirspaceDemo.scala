@@ -1,6 +1,6 @@
 package everyui.qt
 
-import everyui.component.{Button, Component, Container, Dialog, Embed, EmbedSite}
+import everyui.component.{Button, Component, Container, Dialog, Embed, EmbedSite, ImageView}
 import everyui.menu.{Menu, MenuItem}
 import everyui.render.Platform
 import everyui.ui
@@ -14,7 +14,10 @@ import everyui.ui
   * menu's entry chosen, and `airspace shown <what> <left> <top> <width> <height>` for each overlay put up, its box in
   * the window. With `--auto=1` it runs with no walk, as a launch from the desktop does: the embed shown as the
   * window is drawn, and `airspace window <pid> <native id> <surfaces let go>` logged before and after its page has
-  * drawn, and `airspace swap <interval>` (the swap interval its surface asks for: 0), then it ends. */
+  * drawn, and `airspace swap <interval>` (the swap interval its surface asks for: 0), then it ends. With `--behind=1`
+  * the embed has no colour of its own and a picture lies under the guest's clear part (`behindAt`), the same picture
+  * drawn beside the panel (`besideAt`) to hold it to: where a guest is seen through (the quick renderer's), the
+  * picture shows through its page. */
 object AirspaceDemo {
   /** The guest's site: its page among the example's resources. */
   val site: EmbedSite = EmbedSite("airspace", "everyui-airspace")
@@ -25,6 +28,10 @@ object AirspaceDemo {
   /** The embed's box in the window, and where the menu is put up. */
   val embedBox: (Double, Double, Double, Double) = (20.0, 66.0, 860.0, 560.0)
   val menuAt: (Double, Double) = (60.0, 120.0)
+  /** With `--behind=1`: the picture's size, and its corner under the guest's clear part and beside the panel. */
+  val pictureSize: Double = 48.0
+  val behindAt: (Double, Double) = (760.0, 500.0)
+  val besideAt: (Double, Double) = (760.0, 4.0)
 
   /** This process and its window: `<pid> <native id> <surfaces let go>`. */
   def window(): String = {
@@ -53,7 +60,20 @@ object AirspaceDemo {
     embed.position.top @= 10.0
     embed.size.width @= embedBox._3
     embed.size.height @= embedBox._4
-    embed.backgroundColor @= everyui.Color.fromHex("#336699")
+    val behind = Host.args.get("behind").contains("1")
+    if (!behind) embed.backgroundColor @= everyui.Color.fromHex("#336699")
+    // the picture under the guest, and the same beside the panel
+    def picture(at: (Double, Double)): ImageView = {
+      val p = new ImageView
+      p.sizedByPicture @= false
+      p.position.left @= at._1
+      p.position.top @= at._2
+      p.size.width @= pictureSize
+      p.size.height @= pictureSize
+      everyui.image.Image("/images/poster.jpg").map(loaded => p.image @= loaded).startUnit()
+      p
+    }
+    if (behind) panel.children += picture((behindAt._1 - panel.position.left(), behindAt._2 - panel.position.top()))
     embed.visible @= false
     embed.hear { said =>
       if (said == "ready") {
@@ -107,6 +127,7 @@ object AirspaceDemo {
       b
     }
     ui.children ++= panel :: tipTarget :: row
+    if (behind) ui.children += picture(besideAt)
     Platform.after(0.5, () => {
       Platform.log("airspace up")
       if (auto) {

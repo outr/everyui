@@ -18,9 +18,10 @@ public:
   QWindow *native() override { return quick; }
   void resize(int width, int height) override;
   void show(int shown) override;
-  void move(int x, int y) override { quick->setFramePosition(QPoint(x, y)); }
+  void move(int x, int y) override;
   QRect frame() override { return quick->frameGeometry(); }
   QSize size() override { return quick->size(); }
+  QRect restored() override { return quick->normal; }
   bool visible() override { return quick->isVisible(); }
   bool active() override { return quick->isActive(); }
   void title(const QString &t) override { quick->setTitle(t); }

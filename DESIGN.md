@@ -2590,7 +2590,8 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
     in the scene graph blurred, where EveryUI lays words out eight or sixteen times larger and draws them at a fraction
     of a pixel (`fineOf`). A glyph-atlas node (QRawFont's glyphs at the screen's size, shared across nodes) can replace
     the picture behind the same item where its memory matters (a long transcript: a texture per paragraph).
-  - a field, a box of lines, a player: their widgets' own paint, until D and E make them items.
+  - a field, a box of lines: their widgets' own paint, until D makes them items; a player's frame, an embed's guest and
+    a popup as "Embeds on Quick" has them (E).
 - **Groups, clips and effects.** What raster draws through an EuiEffect, quick draws through the item's layer
   (QQuickItemLayer, reached by its properties) and an effect item of the layer's own (a C++ `QQmlComponent` that makes an
   `EuiEffectItem`; no QML engine is made): a box seen through that holds more than one thing (raster's group opacity),
@@ -2631,6 +2632,50 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
   `QtQuickParitySpec` draws the same tree both ways in one run, the quick window's pixels against raster's widgets
   drawn, and holds them to a small tolerance for anti-aliasing, for boxes, corners, borders, gradients, pictures,
   clips, transforms and words.
+
+## Embeds on Quick (2026-12-01)
+
+Stream E of 0.1.80: under the quick renderer an embed's guest, a player and a popup are part of the window's scene
+graph, where raster draws each as a native thing of its own beside its widgets (DESIGN.md: "The Qt layer's two
+renderers"; raster keeps everything below as it was).
+
+- **A web guest is a WebEngineView item.** Qt WebEngine Quick's `WebEngineView` is a QML type with no public C++ class,
+  so the web guests' library (everyui_qt_web.cpp, still loaded with the first guest, the engine started with the first
+  view, each view made as its node is first shown) makes it from a QML component by a QML engine of its own, made with
+  the first guest under quick: public API only, as on every Qt from 6.4. Its words and its loading come back through a
+  `QQmlPropertyMap` in its context that its QML handlers write (`heard`, numbered so the same words said twice are told
+  twice): no moc, no private header. The embeds' scheme is installed on Qt WebEngine Quick's default profile. The
+  library links Qt WebEngine Quick beside its widgets (`QtPackages.web`); a bundle carries the QML modules it is made
+  of (qml/QtWebEngine, QtQuick's and QtQml's), and without them the guest says why once and stays empty.
+- **Stacked like any item.** The view hangs in an item of the library's (`host`) that the window's view keeps in the
+  embed's node's item, first among its children and filling it (`View::embed`, `QuickView::hold`), so the embed's
+  children and every overlay after it (a dialog and its sheet, a menu, a toast, a tip, a picker) are drawn over it in
+  the scene graph, and the boxes it is in seen through, clipped and turned with it. Nothing of raster's airspace
+  workarounds (0.1.79) applies: the page's background is transparent, so a clear page shows what lies under it
+  (`MonacoEditor(transparent = true)` over a picture shows the picture); no colour is taken from the boxes under it
+  (`onBackdrop`) and no widget's stacking is stripped. Raster keeps all three.
+- **Its input is its own, reached through the model.** The window's model (raster's widgets, undisplayed) is what a
+  person's input is aimed at under quick (D), and the embed's node's widget is what lies under the pointer over a guest
+  that nothing covers. The layer's input hears the pointer there as on the embed (the app hears a press) and hands the
+  event on, at the window's point, to the Quick window's own delivery past what it does first (`View::deliver`,
+  `EuiQuickWindow::deliver`), so the page has the press, its moves while held, the release, hover and the wheel; a
+  click on an overlay over the guest is the overlay's, since the overlay's widget is what lies there. The guest's focus
+  is its item's active focus: given by the program (`eui_web_focus`) or by a click in it, said as `EUI_WEB_FOCUS`, and
+  the embed's node's widget takes the model's focus with it, so a key goes first to the program as on the embed
+  (`Platform.keyEmbed`), and what the program leaves is handed to the guest the same way. A key the page leaves
+  unhandled comes back from Qt WebEngine to the item it hangs in, which the layer's input hears and tells with the
+  window's root: Monaco's unused Alt+Left steps back, as on raster. Its context menu is none, as raster's.
+- **A player's frame is a texture.** A video's frame (Qt Multimedia's video sink, made a picture as raster paints it)
+  touches its node as it comes, and the view draws it as the node's picture, fitted in its box or covering it and cut
+  to it (`Media::frame`): one texture a frame, with no widget painted.
+- **A popup is a Quick window.** `eui_popup` (the tray's popover) under quick is a window of its own drawn by a view of
+  its own (`popupViews`, by its node; `viewOf` finds it for any node under it), frameless and on top, its widget the
+  model of its input; losing the focus is its `EUI_POPUP`, and it is let go as it closes. A field's or box of lines'
+  own context menu stays Qt's (a native popup, D's editors).
+- **Checked.** QtAirspaceSpec, QtMonacoInputSpec and QtTerminalRepliesSpec run under quick in `quickTest` (once, at the
+  scales they choose), and QtAirspaceSpec's `--behind=1` holds a picture under a clear guest to the same picture drawn
+  beside the panel. QtPopupSpec draws a popup by the renderer the app draws with on both renderers, and `EUI_INFO` read
+  of a window's root or a popup's node names it.
 
 ## Several windows in one runtime (2026-12-01)
 
@@ -2693,17 +2738,25 @@ closed for good is told (`EUI_CLOSE` 1, the program taking its content apart), t
 last ends the loop unless `eui_keep_running` (Qt's own count of windows is off: `setQuitOnLastWindowClosed(false)`). The
 test hooks address a window chosen by `eui_test_target` (the first by default). `eui_spawn` is gone.
 
-**The window model both renderers share.** `Win` is the window; a renderer's view of it hangs off it. The Qt Quick
-renderer (`everyui_qt_view.h`, landed beside this) keeps one `Surface` and one `View` for the process: as merged, Quick
-draws the first window (`quickTop`: its raster widgets kept undisplayed as before) and every window opened after it is
-raster's; each call naming a window goes to the Quick surface for that window and to the window's own top level for any
-other (`eui_window*`, the title, the frame clock, `eui_test_screen`, `eui_test_window`), and the Quick window's events
-(told with node 0) are the first window's. Quick for every window is the next step (stream H, or C): a `Surface` and a
-`View` per `Win` (`Win::surface`, `Win::view`), made by `quickView` as `eui_init` makes the first and `eui_window_open`
-each after it; `view->touched(id)` and the rest go to the view of the window the node is in (`winOf(id)`); the Quick
-window tells its events with its root, as the raster window does; and closing goes through `closed(w)`, not
-`QApplication::quit`. `Surface`'s calls are already a window's and `View`'s a window's nodes', so the model needs no
-change.
+**The window model both renderers share.** `Win` is the window; a renderer's view of it hangs off it. Under the Qt
+Quick renderer every window has its own `Surface` and `View` (`Win::surface`, `Win::view`, stream E), made by
+`quickView` as `eui_init` makes the first and `eui_window_open` each after it, its raster widgets kept undisplayed as
+the model of its input; under raster both are null and the window's top level is all. A change goes to the view of the
+window the node is in (`viewOf(id)`, by `winOf`), a change of every node (the app's size, the direction, a font) to
+every view (`eachView`), and a node let go to each view, as one it was in before may hold an item for it. Each call
+naming a window goes to its surface where it has one (`eui_window*`, `eui_window_frame` and `eui_window_restore` among
+them, the title and icon, `eui_window_facts`, `eui_test_screen`, `eui_test_window`, `eui_screenshot`), and the frame
+clock's update requests on Wayland to the paced window's. The Quick window (`EuiQuickWindow`) tells its events with
+its root, as the raster window does: focus, being away and `EUI_PLACED` as it moves, resizes, changes screen or state
+(Qt tells a state the program set by `windowStateChanged` alone, with no event), its first paint, and closing, which
+asks the program (`closingNow`) and then goes through `closed(w)` (`closedNow`): the last window ends the app unless a
+tray or `keepRunning` keeps it, any other is let go with its view and surface as the loop comes round. A maximised
+Quick window reports the size and place it goes back to, kept as it was last neither maximised nor full screen (read a
+turn after it moves or resizes, as a system that maximises may resize before it says so). `EUI_INFO` read of a
+window's root names the renderer drawing that window. The globals `view` and `surface` are the first window's
+(`surface` is none while no window is open and a tray keeps the app); `view` says the quick renderer draws.
+QtWindowsSpec, QtWindowsProcessSpec and QtWindowGeometrySpec run under it in `quickTest` (on its own X display, with
+no window manager: a maximise is the window's own state, as Qt keeps it).
 
 **Launches.** `Platform.openWindow`, a plain launch handed to the running app (`Relaunch.NewWindow`), and a launch with
 `--new-window` or `--path=` (the desktop file's New Window) open the window in the primary's process, the launch ending

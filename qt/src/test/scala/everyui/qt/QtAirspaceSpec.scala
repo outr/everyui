@@ -11,7 +11,8 @@ import java.io.File
   * a menu, a toast and a tip, each drawn over the guest where it lies on it, and the sheet a dialog dims the screen
   * with dimming the guest too. Where the page left itself clear, the colour the embed sits on shows. A click on a menu
   * over the guest is the menu's, and the guest's again at the same place once it has closed. The window is the same
-  * native window, never let go, from before the first embed's web view to after its page has drawn. */
+  * native window, never let go, from before the first embed's web view to after its page has drawn. Under the quick
+  * renderer a guest is seen through where its page is clear: a picture under it shows (`--behind=1`). */
 class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with OnQtThread {
   QtLayerSpec.started
 
@@ -142,6 +143,34 @@ class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll wi
           said.head(2) shouldBe "0"
           // composed through the RHI, its frames swapped without waiting for the screen (eui_share_gl)
           auto.lines.filter(_.contains("[ui] airspace swap ")).map(_.split(' ').last) shouldBe List("0")
+        }
+      }
+      "show a picture lying under a guest through the page where it is clear, under the quick renderer" in {
+        assume(QtOnDisplay.renderer == "quick", "a guest is seen through under the quick renderer (raster gives its page " +
+          "the colour it sits on: an embed's web view is drawn apart from the window's pixels)")
+        val behindDir = new File(dir, "behind")
+        val file = new File(behindDir, "behind.png")
+        file.delete()
+        val run = QtOnDisplay.run(SpecApps.example, Seq("--demo=airspace", "--behind=1", "--size=900x640",
+          "--assets=" + QtOnDisplay.assets), List("until:airspace up", "point:" + press("Show"),
+          "until:airspace guest ready:90", "wait:1", "screen:" + file, "quit").mkString(";"), scale, behindDir)
+        withClue(run.lines.takeRight(30).mkString("\n")) {
+          run.code shouldBe 0
+          file.isFile shouldBe true
+        }
+        val (px, w, _) = QtOnDisplay.decode(file)
+        val s = (px, w, w / 900.0)
+        val size = AirspaceDemo.pictureSize
+        val (bx, by) = AirspaceDemo.behindAt
+        val (sx, sy) = AirspaceDemo.besideAt
+        // the same points of the picture under the guest and of the one beside the panel, each the same colour, and
+        // not all the panel's (the picture is there)
+        val points = for (i <- 1 to 5; j <- 1 to 5) yield (size * i / 6.0, size * j / 6.0)
+        val pairs = points.toList.map(p => (at(s, bx + p._1, by + p._2), at(s, sx + p._1, sy + p._2)))
+        val differ = pairs.filterNot(p => close(p._1, p._2, 16))
+        withClue("under the guest and beside it: " + pairs.map(p => hex(p._1) + "/" + hex(p._2)).mkString(" ") + ": ") {
+          differ shouldBe Nil
+          pairs.count(p => !close(p._1, 0x2a3440, 8)) should be > 12
         }
       }
       "leave the guest as it was once every overlay has closed" in {

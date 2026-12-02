@@ -66,7 +66,7 @@ object EveryUIQtJvmPlugin extends AutoPlugin {
           ", not " + QtNatives.platform + ": build the Qt layer here with everyuiQtNatives := \"host\"")
       if (everyuiQtNatives.value == "host") {
         val packages = QtPackages.qt ++ (if (everyuiQtJvmMedia.value) Seq(QtPackages.multimedia) else Nil) ++
-          (if (everyuiQtJvmWeb.value) Seq(QtPackages.webEngine) else Nil)
+          (if (everyuiQtJvmWeb.value) QtPackages.web else Nil)
         val absent = QtNatives.missing(packages)
         if (absent.nonEmpty) throw new MessageOnlyException("everyuiQtNatives \"host\" builds the Qt layer with g++ " +
           "against " + packages.mkString(", ") + " (pkg-config), and finds no " + absent.mkString(", ") +
