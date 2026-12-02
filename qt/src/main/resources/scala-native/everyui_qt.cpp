@@ -1901,6 +1901,13 @@ public:
     if (t == spiNodeType) return static_cast<EuiSpiNode *>(this);
     return QAccessibleWidget::interface_cast(t);
   }
+  // what EveryUI says beyond Qt's adaptor: a heading's level
+  QHash<QString, QString> spiAttributes() const override {
+    Node *k = self();
+    QHash<QString, QString> all;
+    if (k && k->role == "heading" && k->headingLevel > 0) all.insert("level", QString::number(k->headingLevel));
+    return all;
+  }
   QVariant currentValue() const override { return said().value("value"); }
   void setCurrentValue(const QVariant &) override {}
   QVariant maximumValue() const override { return said().value("max", 100); }

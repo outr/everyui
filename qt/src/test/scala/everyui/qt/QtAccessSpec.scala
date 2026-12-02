@@ -15,6 +15,7 @@ import java.io.File
   * embed; and as the keys move the focus, the focus told, a field's caret and words, a window made active, and an
   * announcement. Places are the X screen's pixels, as Orca's pointer and a magnifier have them: the window's pixels
   * times the scale (DESIGN.md: "Accessibility on Quick", "Coordinates"), on the screen and in the window.
+  * A heading says its level.
   */
 class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
@@ -181,6 +182,11 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
         val list = seen.find("list", "Fruit").get
         seen.tree.filter(t => t.role == "list item" && seen.under(t, list)).map(_.name) shouldBe AccessDemo.fruit
         seen.find("label", "Turned") should not be empty
+      }
+
+      "say a heading's level" in withClue(seen.clue) {
+        seen.find("heading", "Access check").get.attributes.get("level") shouldBe Some("1")
+        seen.find("heading", "Details").get.attributes.get("level") shouldBe Some("2")
       }
 
       "place each part where it is drawn in its window, a turned box as it stands" in withClue(seen.clue) {

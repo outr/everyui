@@ -2781,6 +2781,8 @@ and which windows the app has.
   from the 6.4 floor (the JVM edition's build) to the newest, whatever the running Qt's adaptor says of its own. What it
   knows of a node's interface beyond Qt's interfaces it asks through the interface's `interface_cast` of a type of the
   layer's own (`EuiSpiNode`: its unrounded place, and below what else it says).
+- **A heading's level** is the AT-SPI attribute `level` (`GetAttributes`), from `Semantics.level`, as Chromium says an
+  ARIA heading's. Qt says attributes only from 6.8 (its attributes interface), and the JVM edition builds against 6.4.
 - **The app's windows are the models.** Qt lists every top-level window of the app to AT-SPI, which under quick were
   two for each of the app's: the Quick window on the screen, empty for a reader (no item is accessible to Qt Quick's own
   accessibility), and the model, never on the screen, holding the tree. The app's interface is now the layer's
@@ -2839,6 +2841,7 @@ and which windows the app has.
   box, a field and a box of lines, the field's caret and text, an announcement). Places are in the screen's pixels, on
   the screen and in the window (where Orca asks), with what is at a point asked in the window, and a field's first
   letter inside the field.
+  A heading says its level (two headings).
   Raster in `test`, quick in `quickTest`.
 
 ## Several windows in one runtime (2026-12-01)

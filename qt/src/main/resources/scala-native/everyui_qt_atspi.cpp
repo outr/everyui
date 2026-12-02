@@ -10,6 +10,7 @@
 #include <QDBusObjectPath>
 #include <QDBusVirtualObject>
 #include <QGuiApplication>
+#include <QMap>
 #include <QPointer>
 #include <QScreen>
 #include <QTimer>
@@ -39,6 +40,7 @@ namespace {
 const QString Prefix = QStringLiteral("/org/a11y/atspi/accessible");
 const QString Root = Prefix + QStringLiteral("/root");
 const QString Null = QStringLiteral("/org/a11y/atspi/null");
+const QString Accessible = QStringLiteral("org.a11y.atspi.Accessible");
 const QString Component = QStringLiteral("org.a11y.atspi.Component");
 const QString Text = QStringLiteral("org.a11y.atspi.Text");
 // AT-SPI's coordinates: the screen's, the window's, the parent's
@@ -147,6 +149,7 @@ private:
     const QString &f = m.member();
     if (face == Component) return component(i, f, m, c);
     if (face == Text && i->textInterface()) return text(i, f, m, c);
+    if (face == Accessible) return accessible(i, f, m, c);
     return false;
   }
 
@@ -197,6 +200,19 @@ private:
     }
     return true;
   }
+
+  // a node's attributes (a heading's level)
+  bool accessible(QAccessibleInterface *i, const QString &f, const QDBusMessage &m, const QDBusConnection &c) {
+    if (f == QLatin1String("GetAttributes") && spiNode(i)) {
+      QMap<QString, QString> all;
+      const QHash<QString, QString> said = spiNode(i)->spiAttributes();
+      for (auto a = said.cbegin(); a != said.cend(); ++a) all.insert(a.key(), a.value());
+      reply(c, m, {QVariant::fromValue(all)});
+    } else {
+      return false;
+    }
+    return true;
+  }
 };
 
 QPointer<EuiSpiAdaptor> wrapper;
@@ -212,6 +228,7 @@ void wrap() {
     typed = true;
     qDBusRegisterMetaType<SpiRef>();
     qDBusRegisterMetaType<QList<SpiRef>>();
+    qDBusRegisterMetaType<QMap<QString, QString>>();
   }
   // (Qt's adaptor is the only object at its path, a virtual object of Qt's: registerVirtualObject's)
   auto *adaptor = static_cast<QDBusVirtualObject *>(qt);
