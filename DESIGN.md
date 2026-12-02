@@ -3479,6 +3479,10 @@ spec and nothing allocated while unset (`LookCostSpec`):
   as a menu does (at its start, over it where below has no room, 8 from the screen's sides; a dialog over an undimmed
   screen), and the presentation is told whether it fits there (`OverlayAsk.fits`). Without one, and at EveryUI's own
   presentation, nothing changes. `DropAnchorSpec`.
+- **One sheet width** (`OverlaySheet.widest`, the same `Var` as `Menu.sheetWidest`). A menu up as a sheet is as wide as
+  the screen up to it; a picker or a dialog made one kept its own width (a picker 640 or less, a dialog 480), so an
+  app's sheets lined up only where it copied the menu's. Each is as wide as a menu's sheet now, set once for all
+  three (a picker's parts widened with it, a dialog's width a `Var` its sheet sets). `SheetWidthSpec`.
 - **The last focus cues** (`FocusLook.ink`). What Phase 1 left in the accent follows the look: a text scroll's rail and
   a split's rule are drawn in the ring's colour and width while their focus is shown (the rule in the accent under a
   resting or dragging pointer, as before), a slider's halo in the fill (`groundOf`, so `fills = false` keeps its own),

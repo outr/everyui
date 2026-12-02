@@ -363,8 +363,9 @@ object Menu {
   /** How much of the head of the screen a menu up as a sheet leaves uncovered, at the least, to be tapped to close it:
     * a finger's width. */
   val tapRoom: Var[Double] = Var(48.0)
-  /** The widest a menu up as a sheet is drawn (on a tablet), in the middle of the foot of the screen. */
-  val sheetWidest: Var[Double] = Var(640.0)
+  /** The widest a menu up as a sheet is drawn (on a tablet), in the middle of the foot of the screen: every sheet's,
+    * a picker's and a dialog's too (`OverlaySheet.widest`, this same `Var`). */
+  val sheetWidest: Var[Double] = OverlaySheet.widest
 
 
   /** Whether a menu put up now is a finger's, which goes up as a sheet from the foot of the screen where it is too tall

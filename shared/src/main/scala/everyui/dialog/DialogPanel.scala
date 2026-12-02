@@ -37,9 +37,10 @@ class DialogPanel(title: String, body: List[Component], actions: List[DialogActi
   private val points: Double = panelLook.points
   private val margin: Double = panelLook.margin
   // as wide as it is asked to be, or as its widest part where that is wider (a field given a width of its own), and no
-  // wider than the screen less a margin: what it holds is never cut at its edge
+  // wider than the screen less a margin: what it holds is never cut at its edge; as a sheet, as wide as the screen up
+  // to the widest a sheet is (`OverlaySheet.widest`)
   private val widest: Val[Double] = own(Val(body.foldLeft(0.0)((w, c) => math.max(w, c.size.width()))))
-  private val across: Val[Double] = own(Val(math.min(math.max(wide, widest() + margin * 2.0 + DialogPanel.ring * 2.0),
+  private val across: Var[Double] = own(Var(math.min(math.max(wide, widest() + margin * 2.0 + DialogPanel.ring * 2.0),
     window.root.size.width() - panelLook.screenSides)))
   private val inner: Val[Double] = own(Val(across() - margin * 2.0))
   private val heading = new TextView {
@@ -148,7 +149,10 @@ class DialogPanel(title: String, body: List[Component], actions: List[DialogActi
     val centre = form == OverlayForm.Centred || (form == OverlayForm.Drop && !dropped)
     if (over) Modal.over(this, target, after, dismissible, dim = !dropped, centre = centre)
     else Modal.show(this, target, after, dismissible, dim = !dropped, centre = centre)
-    if (form == OverlayForm.Sheet) OverlaySheet.raise(this)
+    if (form == OverlayForm.Sheet) {
+      across := math.min(window.root.size.width(), OverlaySheet.widest())
+      OverlaySheet.raise(this)
+    }
     else if (form == OverlayForm.Full) OverlaySheet.cover(this)
     else if (dropped) anchor.foreach(a => OverlayDrop.place(this, a))
   }

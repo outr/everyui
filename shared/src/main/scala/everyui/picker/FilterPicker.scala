@@ -102,7 +102,8 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   /** The matches the list shows: those in the chosen segment. */
   val shown: Var[Vector[T]] = own(Var(Vector.empty))
 
-  private val across = math.min(width, ui.size.width() - 32.0)
+  // as wide as asked, within the screen; as wide as a sheet is, as it goes up as one (`widen`)
+  private var across = math.min(width, ui.size.width() - 32.0)
   // its room (`Theme.density`): round the field and under the list, the heading's and the chips' inset, the gap
   // before the options and between the chips, the gap under the chips, and the list's inset; read as it is made
   private val pickerPad = Theme.density().of(8.0)
@@ -345,13 +346,34 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
     // or up as its presentation says (`OverlayForm`): a fifth of the way down by default, or dropped from its anchor
     val fits = anchor.forall(a => OverlayDrop.fits(a, size.height(), window.root, 0.0))
     val form = presentation()(OverlayAsk(OverlayForm.Centred, byTouch, fits, ui.size.width()))
-    if (form == OverlayForm.Sheet) OverlaySheet.raise(this)
+    if (form == OverlayForm.Sheet) {
+      widen()
+      OverlaySheet.raise(this)
+    }
     else if (form == OverlayForm.Full) OverlaySheet.cover(this)
     else if (form == OverlayForm.Drop) anchor.foreach(a => OverlayDrop.place(this, a))
     // the options' chords ahead of the screen's and the app's own while it is up: the picker's own keymap
     // (`Modal.keymap`), in its window
     if (commands.nonEmpty) Modal.keymap(this).foreach(k => commands.foreach(c => k.add(c)))
     if (words() == initial) ask(initial) else words @= initial
+  }
+
+  /** Up as a sheet: as wide as the screen, up to the widest a sheet is drawn (`OverlaySheet.widest`), as a menu's
+    * sheet is, its parts with it. */
+  private def widen(): Unit = {
+    across = math.min(window.root.size.width(), OverlaySheet.widest())
+    if (toggles.isEmpty) field.size.width @= across - pickerPad * 2.0
+    else {
+      field.size.width := across - pickerPad * 2.0 -
+        (if (toggleBar.size.width() > 0.0) toggleBar.size.width() + optionGap else 0.0)
+      Mirror.place(field, () => across, () => pickerPad)
+      Mirror.place(toggleBar, () => across, () => across - pickerPad - toggleBar.size.width())
+    }
+    extraInput.foreach(_.size.width @= across - pickerPad * 2.0)
+    chips.size.width @= across - sidePad * 2.0
+    headingLine.foreach(_.size.width @= across - sidePad * 2.0)
+    list.size.width @= across - listInset * 2.0
+    size.width @= across
   }
 
   /** Take it down, with nothing chosen. */

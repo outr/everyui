@@ -1198,6 +1198,9 @@ A picker and a dialog have nothing to drop from unless they are opened with one:
 opened them), a `Drop` goes under it as a menu does (over it where below has no room, `OverlayDrop`), and `fits` says
 whether it would; without one a `Drop` goes up `Centred`.
 
+Every sheet, a menu's, a picker's and a dialog's, is as wide as the screen up to `OverlaySheet.widest` (640; the
+same value as `Menu.sheetWidest`).
+
 ```scala
 FilterPicker.defaults.presentation @= (a => if (a.fits) OverlayForm.Drop else OverlayForm.Sheet)
 models.open(anchor = Some(modelButton))                    // under the button

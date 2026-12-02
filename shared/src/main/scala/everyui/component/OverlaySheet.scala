@@ -14,6 +14,9 @@ import reactify.*
 object OverlaySheet {
   /** How tall the grip is. */
   val grip: Double = 28.0
+  /** The widest a sheet is drawn (on a tablet), in the middle of the foot of the screen: a menu's, a picker's and a
+    * dialog's (`Menu.sheetWidest` is this same `Var`). Narrower screens have it as wide as they are. */
+  val widest: Var[Double] = Var(640.0)
 
   /** `panel`, up on a sheet of `Modal`'s, placed at the foot of the screen in the middle, drawn down by `pulled`, and
     * the screen over it dimmed. */
