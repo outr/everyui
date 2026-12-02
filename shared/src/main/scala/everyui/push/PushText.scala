@@ -47,7 +47,7 @@ object PushText {
   }
 
   private def block(b: MdBlock): List[Line] = b match {
-    case MdBlock.Paragraph(content) => inlines(content, TextRun(""))
+    case MdBlock.ParagraphList(content) => inlines(content, TextRun(""))
     case MdBlock.Heading(_, content) => inlines(content, TextRun("", weight = 700))
     case MdBlock.CodeBlock(language, code, _) => written(MarkdownPlain.trimEnd(CodeBlockView.plain(language, code)),
       TextRun("", family = "monospace"))

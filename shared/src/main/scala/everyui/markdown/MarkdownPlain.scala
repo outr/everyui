@@ -37,7 +37,7 @@ object MarkdownPlain {
     list.map(b => block(b, breaks, hrefs)).filter(_.nonEmpty).mkString(between)
 
   private def block(b: MdBlock, breaks: Boolean, hrefs: Boolean): String = b match {
-    case MdBlock.Paragraph(content) => inlines(content, breaks, hrefs)
+    case MdBlock.ParagraphList(content) => inlines(content, breaks, hrefs)
     case MdBlock.Heading(_, content) => inlines(content, breaks, hrefs)
     case MdBlock.CodeBlock(language, code, _) => trimEnd(CodeBlockView.plain(language, code))
     case MdBlock.Html(source) => trimEnd(source)

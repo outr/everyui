@@ -41,7 +41,7 @@ private[markdown] object MarkdownBlocks {
 
   /** What `block` is when words selected across it are copied (`Component.copyAs`). */
   def copyAs(block: MdBlock): String = block match {
-    case MdBlock.Paragraph(_) => "p"
+    case _: MdBlock.Paragraph => "p"
     case MdBlock.Heading(level, _) => "h" + math.max(1, math.min(6, level)).toString
     case MdBlock.CodeBlock(_, _, _) | MdBlock.Html(_) => "pre"
     case MdBlock.Quote(_) => "blockquote"
@@ -53,9 +53,9 @@ private[markdown] object MarkdownBlocks {
   }
 
   private def drawn(block: MdBlock, ctx: MarkdownContext, width: => Double, depth: Int): Component = block match {
-    case MdBlock.Paragraph(content) => new ParagraphView(content, ctx, width, ctx.style.points)
+    case p: MdBlock.Paragraph => new ParagraphView(p.pieces, ctx, width, ctx.style.points)
     case MdBlock.Heading(level, content) =>
-      val heading = new ParagraphView(content, ctx, width, ctx.style.heading(level), 700)
+      val heading = new ParagraphView(MdPieces(content), ctx, width, ctx.style.heading(level), 700)
       heading.semantics @= everyui.component.types.Semantics.heading(level)
       heading
     case MdBlock.CodeBlock(language, code, _) => new CodeBlockView(language, code, ctx, width)
@@ -71,7 +71,7 @@ private[markdown] object MarkdownBlocks {
     case MdBlock.Html(source) =>
       // shown as the text it is, never rendered
       val lines = source.split("\n").toList
-      new ParagraphView(lines.flatMap(l => List(MdInline.HardBreak, MdInline.CodeSpan(l))).drop(1), ctx.copy(quiet = true),
+      new ParagraphView(MdPieces(lines.flatMap(l => List(MdInline.HardBreak, MdInline.CodeSpan(l))).drop(1)), ctx.copy(quiet = true),
         width, ctx.style.points, markable = false)
     case MdBlock.Definitions(_) => new Container
   }
@@ -117,7 +117,7 @@ private[markdown] object MarkdownBlocks {
     var rest = blocks
     while (found.isEmpty && rest.nonEmpty) {
       found = rest.head match {
-        case MdBlock.Paragraph(content) => everyui.text.Bidi.firstStrong(MdInline.plain(content))
+        case p: MdBlock.Paragraph => MarkdownBlocks.leanOf(p.pieces)
         case MdBlock.Heading(_, content) => everyui.text.Bidi.firstStrong(MdInline.plain(content))
         case MdBlock.Quote(inside) => lean(inside)
         case MdBlock.BulletList(_, _, _, items) => lean(items.flatMap(_.blocks))
@@ -129,9 +129,18 @@ private[markdown] object MarkdownBlocks {
     found
   }
 
+  /** Which way the first letter with a direction of a paragraph's `pieces` reads, read a piece at a time as far as
+    * that letter (its pieces not made into a list: a long paragraph streaming in shares them). */
+  def leanOf(pieces: MdPieces): Option[Boolean] = {
+    var found: Option[Boolean] = None
+    val w = pieces.walk(0)
+    while (found.isEmpty && w.more) found = everyui.text.Bidi.firstStrong(MdInline.plain(w.next() :: Nil))
+    found
+  }
+
   /** The words of `blocks`, as plain text, for which way they read. */
   def words(blocks: List[MdBlock]): String = blocks.map {
-    case MdBlock.Paragraph(content) => MdInline.plain(content)
+    case MdBlock.ParagraphList(content) => MdInline.plain(content)
     case MdBlock.Heading(_, content) => MdInline.plain(content)
     case MdBlock.Quote(inside) => words(inside)
     case MdBlock.BulletList(_, _, _, items) => items.map(i => words(i.blocks)).mkString(" ")
@@ -199,15 +208,15 @@ private[markdown] object MarkdownBlocks {
       took
     // (matched one at a time: a tuple of them made for each block at every token)
     case p: ParagraphView => now match {
-      case MdBlock.Paragraph(content) => was match {
-        case MdBlock.Paragraph(_) =>
-          p.inlines @= content
+      case n: MdBlock.Paragraph => was match {
+        case _: MdBlock.Paragraph =>
+          p.pieces @= n.pieces
           true
         case _ => false
       }
       case MdBlock.Heading(b, content) => was match {
         case MdBlock.Heading(a, _) if a == b =>
-          p.inlines @= content
+          p.pieces @= MdPieces(content)
           true
         case _ => false
       }

@@ -111,7 +111,7 @@ private[everyui] object Passages {
   /** The units of `blocks`' words, as a `MarkdownView` draws them (`Markable.markWords`): each line of a paragraph or
     * a heading, then each table cell, row by row, through lists and quotes; no code. */
   def units(blocks: Seq[MdBlock]): Vector[String] = blocks.toVector.flatMap {
-    case MdBlock.Paragraph(content) => lines(content)
+    case MdBlock.ParagraphList(content) => lines(content)
     case MdBlock.Heading(_, content) => lines(content)
     case MdBlock.Quote(inside) => units(inside)
     case MdBlock.BulletList(_, _, _, items) => items.toVector.flatMap(i => units(i.blocks))

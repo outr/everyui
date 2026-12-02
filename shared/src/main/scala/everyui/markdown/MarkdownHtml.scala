@@ -27,7 +27,7 @@ object MarkdownHtml {
     text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
   private def block(b: MdBlock, breaks: Boolean): String = b match {
-    case MdBlock.Paragraph(content) => "<p>" + inlines(content, breaks) + "</p>"
+    case MdBlock.ParagraphList(content) => "<p>" + inlines(content, breaks) + "</p>"
     case MdBlock.Heading(level, content) =>
       val tag = "h" + math.max(1, math.min(6, level)).toString
       "<" + tag + ">" + inlines(content, breaks) + "</" + tag + ">"
@@ -50,7 +50,7 @@ object MarkdownHtml {
   // a tight list's paragraphs are its items' words, with nothing around them
   private def item(it: MdItem, tight: Boolean, breaks: Boolean): String = {
     val inside = it.blocks.map {
-      case MdBlock.Paragraph(content) if tight => inlines(content, breaks)
+      case MdBlock.ParagraphList(content) if tight => inlines(content, breaks)
       case other => block(other, breaks)
     }.filter(_.nonEmpty).mkString("\n")
     "<li>" + MarkdownPlain.task(it) + inside + "</li>"

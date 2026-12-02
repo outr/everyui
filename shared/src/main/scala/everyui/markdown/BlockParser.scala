@@ -357,7 +357,7 @@ private[markdown] object BlockParser {
   /** An item of `blocks`, a task where its paragraph starts `[ ]` or `[x]`. */
   private def task(blocks: List[MdBlock]): MdItem = {
     val words = blocks.headOption match {
-      case Some(MdBlock.Paragraph(content)) => content.headOption match {
+      case Some(MdBlock.ParagraphList(content)) => content.headOption match {
         case Some(MdInline.Pending(w)) => w
         case _ => ""
       }

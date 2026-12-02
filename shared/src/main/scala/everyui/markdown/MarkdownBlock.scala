@@ -20,7 +20,7 @@ final class MarkdownBlock(val kind: BlockKind, val within: List[BlockKind], curr
 object MarkdownBlock {
   /** What `block` is, where it can have actions. */
   def kindOf(block: MdBlock): Option[BlockKind] = block match {
-    case MdBlock.Paragraph(_) => Some(BlockKind.Paragraph)
+    case _: MdBlock.Paragraph => Some(BlockKind.Paragraph)
     case MdBlock.Heading(_, _) => Some(BlockKind.Heading)
     case MdBlock.CodeBlock(_, _, _) => Some(BlockKind.Code)
     case MdBlock.Quote(_) => Some(BlockKind.Quote)

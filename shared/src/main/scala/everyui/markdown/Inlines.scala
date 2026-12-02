@@ -553,9 +553,10 @@ object Inlines {
     * them, and where to go on from: where they go on from `mark`'s (an answer streaming in), only the words after its
     * last settled line end are parsed, the pieces before it kept, and nothing before that is copied. Whatever is before
     * a line end where no emphasis, link or code is left open, nor anything left as itself for want of a closer, stays
-    * as it is however the words go on. */
+    * as it is however the words go on. The pieces before it are shared (`MdPieces`): those settled go on the end of the
+    * store of those settled before, in place, and the pieces given are those and the words after them, none copied. */
   def resume(head: String, line: String, refs: Map[String, MdReference],
-             mark: InlineMark): (List[MdInline], InlineMark) = {
+             mark: InlineMark): (MdPieces, InlineMark) = {
     val length = head.length + line.length
     val from = if (mark.at > 0 && mark.at < length && mark.refs == refs && mark.begins(head, line, mark.at)) mark.at
       else 0
@@ -563,9 +564,9 @@ object Inlines {
       else if (line.isEmpty) head.substring(from) else head.substring(from) + line
     val parser = new Inlines(tail, refs, resumable = true)
     val made = if (tail.isEmpty) Nil else parser.parse()
-    val before = if (from == 0) Nil else mark.pieces
+    val before = if (from == 0) MdPieces.empty else mark.pieces
     parser.settled match {
-      case Some((at, pieces)) => (before ++ made, new InlineMark(head, line, from + at, before ++ pieces, refs))
+      case Some((at, pieces)) => (before ++ made, new InlineMark(head, line, from + at, before.settled(pieces), refs))
       case None => (before ++ made, if (from == 0) InlineMark.none else new InlineMark(head, line, from, before, refs))
     }
   }

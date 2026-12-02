@@ -3316,6 +3316,46 @@ index (`ReactionIndex`), and the rise stops.
 StreamCostSpec holds the new paragraph under 50 KB of the FX thread (100 before), and that the paragraphs of a reply
 streamed measure in at most four containers of probes, none left once the reply rests.
 
+### Then: a long paragraph's pieces shared (2026-12-01)
+
+What was left of a token at the end of a long multi-line paragraph: `MdBlock.Paragraph` held a `List` of its pieces,
+and `Inlines.resume` gave the pieces settled before the token's line then those after it as `before ++ made`, a copy of
+every piece before it at every token, and once more as it settled a line (`before ++ pieces`). A list cannot share the
+part before a changed end; apps match on it (Matt approved the change of API on 2026-12-01).
+
+Now a paragraph holds an `MdPieces`: the first `stored` pieces of a `PieceStore` (an array, its `count` the newest
+pieces it holds) and its own `tail` (the pieces after its last settled line end). `resume` gives `before ++ made`, the
+store's pieces shared and `made` as the tail, and settles a line with `settled`, which puts the pieces on the end of the
+store in place where the pieces are the store's newest, and copies them into a store of their own otherwise; a
+paragraph reads only its first `stored`, which are never written again, so a paragraph a token before is as it was.
+Read in order by `walk` (`PieceWalk`: each at once, the tail walked once), by index, by `slice` (a list of a range: the
+lines `ParagraphRuns` makes) or `toList` (made once, the deprecated `content` and `Paragraph(content)` view);
+equality is element by element, the same store's shared part skipped. `ParagraphRuns` (the lines kept up to the last
+line break), `MarkdownRuns.linksIn` and `MarkdownBlocks.leanOf` read the pieces where they are; `ParagraphView` holds
+`pieces: Var[MdPieces]`. A heading, a table's cell and a list made by a parse whole are an `MdPieces` of their list,
+copied nowhere. EveryUI's own matches read `p.pieces`, or `MdBlock.ParagraphList(content)` (a list, private) where
+the code wants a list and a paragraph is not streaming. Not an exception that is not emitted: `IllegalArgumentException`
+for a piece past the end (the Roku compiler has no `IndexOutOfBoundsException`).
+
+Measured: on the JVM (StreamCostSpec, the least of three runs, tokens of six that only grow a line): a token parsed at
+the 3rd and 4th lines of a 40-line paragraph 1,575 bytes and at the 38th to 40th 5,898 before, 1,293 and 2,086
+after; a token of the 2,590-character answer's second half 6,452 then 3,386. On Scala Native under `GC.none` (the
+probe of Native specs, medians): a token of a 40-line paragraph streaming into a chat 15,920 bytes before, 10,232
+after; its parse 7,544 then 2,888; in a message's words alone 14,712 then 9,648. A token of the short reply 10,288 then
+10,704 (the walks and the wrapper, about 0.4 KB).
+
+Left, and why: a token that brings a line break still parses the paragraph's lines again from its start (on the JVM
+3.8 KB at the 3rd line, 31 KB at the 40th: `MarkdownStream.update` runs `BlockParser` over the paragraph's lines to
+see what block they make), and drawn in a message's words a token at the 40th line costs 54.8 KB of the FX thread
+against 19.5 at the 3rd (59.6 before): the paragraph's lines laid out and measured by JavaFX, which a probe of Native
+specs puts at about 1 KB more a token at the 40th line than at a reply's.
+
+StreamCostSpec holds the parse of a token at the 40th line within 1 KB of one at the 3rd (it fails before, 5,898
+against 1,575); MdPiecesSpec that a streaming paragraph's store is shared token after token and parses as the
+whole does, that the pieces handed out a token before are unchanged as more settle, that index, walk, slice and list
+agree, that a paragraph is equal to one of the same pieces however each holds them, and that `Paragraph(content)` still
+matches and prints as it did.
+
 ### Then: reactify's bookkeeping (2026-12-01)
 
 The rest of a token was spread thin over reactify's bookkeeping, and a new paragraph cost 0.3 KB more for each one

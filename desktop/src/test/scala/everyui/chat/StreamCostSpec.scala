@@ -115,6 +115,68 @@ class StreamCostSpec extends FxSpec {
       late should be < whole / 8
     }
 
+    "parse and draw a token at the end of a 40-line paragraph at about the cost of one early in it" in {
+      // the tokens that only grow a line of the 3rd and 4th lines against those of the 38th to the 40th, each counted
+      // alone (one that brings a line break parses the paragraph's lines again, counted apart)
+      val words = tokens(long)
+      def grows(i: Int): Boolean = i > 0 && words(i).lastIndexOf('\n') == words(i - 1).lastIndexOf('\n')
+      def within(from: String, until: Int): IndexedSeq[Int] = words.indices.filter { i =>
+        i > 0 && words(i - 1).length >= long.indexOf(from) + 6 && words(i).length <= until
+      }
+      val early = within("Line 3 ", long.indexOf("Line 5 "))
+      val late = within("Line 38 ", long.length)
+      // the bytes of each token of `at` that `counted` says, all of them given in turn, and of each token that breaks a line
+      def each(at: IndexedSeq[Int], give: Int => Unit, bytes: () => Long): (Long, Long) = {
+        var grew, grewN, broke, brokeN = 0L
+        at.foreach { i =>
+          val before = bytes()
+          give(i)
+          val b = bytes() - before
+          if (grows(i)) {
+            grew += b
+            grewN += 1
+          } else {
+            broke += b
+            brokeN += 1
+          }
+        }
+        (grew / math.max(1L, grewN), broke / math.max(1L, brokeN))
+      }
+      def parsed(at: IndexedSeq[Int]): (Long, Long) = {
+        val stream = new MarkdownStream
+        stream.update(words(at.head - 1))
+        each(at, i => stream.update(words(i)), () => bean.getCurrentThreadAllocatedBytes)
+      }
+      def leastOf(f: () => (Long, Long)): (Long, Long) = {
+        f()
+        val runs = List(f(), f(), f())
+        (runs.map(_._1).min, runs.map(_._2).min)
+      }
+      val (parseEarly, breakEarly) = leastOf(() => parsed(early))
+      val (parseLate, breakLate) = leastOf(() => parsed(late))
+      // drawn in a message's words, measured as a chat's are (`MessageMarkdown`)
+      def drawn(at: IndexedSeq[Int]): (Long, Long) = {
+        val shown = Var(words(at.head - 1))
+        val m = fx(new MessageMarkdown(shown, Val(560.0)))
+        onScreen(m) {
+          Thread.sleep(100L)
+          val id = fx(Thread.currentThread().threadId())
+          fx(())
+          each(at, i => {
+            fx(shown @= words(i))
+            fx(())
+          }, () => bean.getThreadAllocatedBytes(id))
+        }
+      }
+      val (drawEarly, _) = leastOf(() => drawn(early))
+      val (drawLate, _) = leastOf(() => drawn(late))
+      info(s"a token growing a line of a 40-line paragraph, parsed: $parseEarly bytes at its 3rd and 4th lines, " +
+        s"$parseLate at its 38th to 40th (a token breaking a line: $breakEarly and $breakLate); parsed and drawn in a " +
+        s"message's words: $drawEarly and $drawLate")
+      // a cell for each piece before it was 5.5 KB more at the 40th line
+      parseLate should be < parseEarly + 1000L
+    }
+
     "cost the FX thread a bounded number of bytes a token in a transcript" in {
       val entries = Var(history(8))
       val view = chat(entries)

@@ -71,7 +71,7 @@ object Markdown {
 
   /** `block` with the words of its paragraphs, headings and cells parsed, references resolved by `refs`. */
   def resolve(block: MdBlock, refs: Map[String, MdReference]): MdBlock = block match {
-    case MdBlock.Paragraph(content) => MdBlock.Paragraph(inlines(content, refs))
+    case MdBlock.ParagraphList(content) => MdBlock.Paragraph(inlines(content, refs))
     case MdBlock.Heading(level, content) => MdBlock.Heading(level, inlines(content, refs))
     case MdBlock.Quote(inner) => MdBlock.Quote(inner.map(b => resolve(b, refs)))
     case MdBlock.BulletList(ordered, start, tight, items) =>

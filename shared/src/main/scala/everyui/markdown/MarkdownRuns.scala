@@ -23,21 +23,32 @@ private[markdown] object MarkdownRuns {
   /** The links in `content`: each one's words and where it goes. */
   def links(content: List[MdInline]): List[(String, String)] = found(content, Nil).reverse
 
+  /** The links of a paragraph's `pieces`, as `links` gives them, read where they are (by index, not as a list). */
+  def linksIn(pieces: MdPieces): List[(String, String)] = {
+    var all: List[(String, String)] = Nil
+    val w = pieces.walk(0)
+    while (w.more) all = foundIn(w.next(), all)
+    all.reverse
+  }
+
   // the links in `content` before `out`, last first (in a loop: a paragraph's words are looked through at every token)
   private def found(content: List[MdInline], out: List[(String, String)]): List[(String, String)] = {
     var all = out
     var rest = content
     while (rest.nonEmpty) {
-      all = rest.head match {
-        case MdInline.Hyperlink(href, _, inside) => (MdInline.plain(inside), href) :: all
-        case MdInline.Emphasis(inside) => found(inside, all)
-        case MdInline.Strong(inside) => found(inside, all)
-        case MdInline.Strike(inside) => found(inside, all)
-        case _ => all
-      }
+      all = foundIn(rest.head, all)
       rest = rest.tail
     }
     all
+  }
+
+  // the links in `piece` before `out`, last first
+  private def foundIn(piece: MdInline, out: List[(String, String)]): List[(String, String)] = piece match {
+    case MdInline.Hyperlink(href, _, inside) => (MdInline.plain(inside), href) :: out
+    case MdInline.Emphasis(inside) => found(inside, out)
+    case MdInline.Strong(inside) => found(inside, out)
+    case MdInline.Strike(inside) => found(inside, out)
+    case _ => out
   }
 
   /** `c` as a run's colour: `#rrggbb` where it is whole, as it always was, and `#rrggbbaa` where it is not (a code

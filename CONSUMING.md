@@ -1884,6 +1884,41 @@ A Roku and an Apple TV draw a run's words in the paragraph's own style (no bold,
 tables, lists and code blocks as everywhere else. The desktop draws a paragraph's runs in a `TextFlow` of their own
 styles (`Nodes.richText`); JavaFX paints no background behind a run, so code in a line is told by its face.
 
+#### Migrating: a paragraph's pieces (`MdBlock.Paragraph.pieces`, 0.1.80) — for ShopMagic and any app that matches blocks
+
+A paragraph holds its pieces as an `MdPieces`, not a `List`: as an answer streams in, a paragraph shares the pieces up
+to its last settled line with the one a token before, in a store each settled line goes on the end of in place, so a
+token at the end of a 40-line paragraph parses in about the bytes of a token at its 3rd line (on the JVM 2.1 KB against
+1.3, where the list cost 5.9 KB against 1.6; on Scala Native a token of such a paragraph streaming into a chat 10.2 KB
+where it was 15.9). What still works, deprecated:
+
+```scala
+block match {
+  case MdBlock.Paragraph(content) => content.map(...)   // the pieces as a List, made once: deprecated
+  case _ => ...
+}
+paragraph.content                                       // the same List: deprecated
+MdBlock.Paragraph(List(MdInline.Text("words")))           // made from a List, as before: not deprecated
+```
+
+What to write instead, where a paragraph may be long or streaming:
+
+```scala
+block match {
+  case p: MdBlock.Paragraph =>
+    val w = p.pieces.walk(0)                // in order, each at once
+    while (w.more) draw(w.next())
+    // or p.pieces(i), p.pieces.size, p.pieces.toList (made once), p.pieces.slice(from, until)
+  case _ => ...
+}
+```
+
+Equality, `hashCode` and `toString` are as they were (a paragraph equals another of the same pieces however each holds
+them, and prints as `Paragraph(List(...))`). `ParagraphView` takes an `MdPieces` (`MdPieces(list)` makes one of a list)
+and shows `pieces: Var[MdPieces]`; its `inlines` is a deprecated `List` of them. ShopMagic's `ShopMagicProse` matches
+headings, lists, code and tables, not paragraphs, so it builds as it is; an app that matches `Paragraph(content)`
+builds with a deprecation warning and works as before, at a list's cost for its own reads.
+
 ### Rich text (`everyui.rich`)
 
 A rich document is a `RichDoc`: blocks in order, each a `RichBlock` holding a `kind` and its words as runs. The same

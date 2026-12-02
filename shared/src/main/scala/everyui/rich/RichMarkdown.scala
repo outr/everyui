@@ -264,7 +264,7 @@ object RichMarkdown {
 
   private def blocks(md: List[MdBlock], depth: Int, quoted: Option[BlockKind]): Vector[RichBlock] =
     md.toVector.flatMap {
-    case MdBlock.Paragraph(content) =>
+    case MdBlock.ParagraphList(content) =>
       val pieces = inlines(content)
       pieces match {
         case Vector(Image(image, m)) if m.isEmpty && quoted.isEmpty => Vector(RichBlock(BlockKind.Picture(image)))
@@ -295,12 +295,12 @@ object RichMarkdown {
     val kind: BlockKind = if (ordered) BlockKind.Numbered(math.min(depth, RichDoc.deepest))
     else BlockKind.Bullet(math.min(depth, RichDoc.deepest))
     val (first, rest) = item.blocks match {
-      case MdBlock.Paragraph(content) :: more => (inlines(content), more)
+      case MdBlock.ParagraphList(content) :: more => (inlines(content), more)
       case more => (Vector.empty[RichInline], more)
     }
     RichBlock(kind, first) +: rest.toVector.flatMap {
       case list: MdBlock.BulletList => blocks(List(list), depth + 1, None)
-      case MdBlock.Paragraph(content) => Vector(RichBlock(kind, inlines(content)))
+      case MdBlock.ParagraphList(content) => Vector(RichBlock(kind, inlines(content)))
       case other => blocks(List(other), depth, None)
     }
   }

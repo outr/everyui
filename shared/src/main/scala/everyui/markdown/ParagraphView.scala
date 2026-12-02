@@ -12,22 +12,26 @@ import everyui.tooltip.Tooltip
 import reactify.*
 
 /** A paragraph or a heading of a `MarkdownView`: its lines wrapped to `width`, a picture on a line of its own. New
-  * words for it (`inlines`, as an answer streams in) are drawn in place while its lines and pictures stay as they
+  * words for it (`pieces`, as an answer streams in) are drawn in place while its lines and pictures stay as they
   * were. Where it holds links it takes the focus, and Enter (a remote's OK) follows its link, or offers its links in a
   * menu where it has several; a click or a tap on a link follows it where the platform draws links. What its links say
   * (a title, or the app's words: `Link.describe`) shows as the pointer rests on one and, in a `Tooltip`, as the keys
   * bring the focus to it where the focus shows tips, and beside each in its menu. Its words run the
   * way the view says (`MarkdownContext.direction`), and a word too long for a line (a URL, a path) is broken where it
   * must be. Passages are marked in its lines (`Markable`) unless it is not `markable` (raw HTML, shown as code). */
-class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Double, points: Double,
+class ParagraphView(content: MdPieces, ctx: MarkdownContext, width: => Double, points: Double,
                     weight: Int = 400, markable: Boolean = true) extends Container with Markable {
-  /** What it shows. */
-  val inlines: Var[List[MdInline]] = own(Var(content))
+  /** What it shows: its pieces, a growing paragraph's shared with the one before (`MdPieces`). */
+  val pieces: Var[MdPieces] = own(Var(content))
+
+  /** What it shows, as a `List`. */
+  @deprecated("read `pieces`, which a growing paragraph shares, or set it", "0.1.80")
+  def inlines: List[MdInline] = pieces().toList
   // its lines as runs, worked out once for each change of its words, the look of its runs or the mentions, for
   // everything that reads them (its lines, their measures, its links): as its words stream in, only the lines after
   // the last line break they had (`ParagraphRuns`)
   private val lineRuns = new ParagraphRuns(points, weight, ctx.breaks)
-  private val parts: Val[Vector[MdPart]] = own(Val(lineRuns(inlines(), RunsLook.now(), ctx.mentions(),
+  private val parts: Val[Vector[MdPart]] = own(Val(lineRuns(pieces(), RunsLook.now(), ctx.mentions(),
     ctx.pressesMentions())))
   // its links, and the mentions a press on answers (`MarkdownContext.pressesMentions`), each once: worked out with its
   // lines (`build`), as they change with them, rather than by a value of their own
@@ -124,12 +128,12 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
   }
 
   /** Its lines kept where they are the same kind as they were (words where there were words, the same picture), their
-    * words following `inlines` where they stand; the rest made, and those past the end taken apart: a line coming
+    * words following `pieces` where they stand; the rest made, and those past the end taken apart: a line coming
     * into an answer as it streams makes that line alone. */
   private def build(): Unit = {
     val made = parts.get
     // its links, as they are now with its lines, and the focus taken with the first
-    val found = ParagraphView.linksOf(inlines.get, made, ctx.pressesMentions())
+    val found = ParagraphView.linksOf(pieces.get, made, ctx.pressesMentions())
     if (found != linksNow) {
       linksNow = found
       if (focusMade) focusable @= found.nonEmpty
@@ -245,8 +249,8 @@ class ParagraphView(content: List[MdInline], ctx: MarkdownContext, width: => Dou
 object ParagraphView {
   /** The links of `content` drawn as `lines`, and, where a press on a mention is answered (`pressesMentions`), its
     * mentions, each once. */
-  def linksOf(content: List[MdInline], lines: Vector[MdPart], pressesMentions: Boolean): List[(String, String)] = {
-    val own = MarkdownRuns.links(content)
+  def linksOf(content: MdPieces, lines: Vector[MdPart], pressesMentions: Boolean): List[(String, String)] = {
+    val own = MarkdownRuns.linksIn(content)
     if (!pressesMentions) own
     else own ++ lines.flatMap(_.runs)
       .filter(r => everyui.component.RichText.acts(r.href)).map(r => (r.text, r.href))

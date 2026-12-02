@@ -86,9 +86,8 @@ class MarkdownStream {
       val at = Inlines.findLast(source, '\n') + 1
       at >= offsets.last && {
         val run = BlockParser.parse(Markdown.lines(text.substring(at)).lines)
-        run.blocks.size == 1 && (run.blocks.head match {
-          case MdBlock.Paragraph(List(MdInline.Pending(last)))
-            if !MarkdownStream.ruled(last) && !(head.isEmpty && MarkdownStream.bracketed(last)) =>
+        run.blocks.size == 1 && (MarkdownStream.pending(run.blocks.head) match {
+          case last if last != null && !MarkdownStream.ruled(last) && !(head.isEmpty && MarkdownStream.bracketed(last)) =>
             source = text
             parsed = parsed.init :+ words(head, last, refs)
             true
@@ -99,14 +98,14 @@ class MarkdownStream {
 
   // the last block, its words parsed: a paragraph's only from its last settled line end, where it goes on from there (an
   // answer streaming in a line at a time costs its last lines, not all of it)
-  private def resolveLast(block: MdBlock, refs: Map[String, MdReference]): MdBlock = block match {
-    case MdBlock.Paragraph(List(MdInline.Pending(source))) =>
-      val k = Inlines.findLast(source, '\n') + 1
-      words(source.substring(0, k), if (k == 0) source else source.substring(k), refs)
-    case other =>
+  private def resolveLast(block: MdBlock, refs: Map[String, MdReference]): MdBlock = MarkdownStream.pending(block) match {
+    case null =>
       mark = InlineMark.none
       head = null
-      Markdown.resolve(other, refs)
+      Markdown.resolve(block, refs)
+    case source =>
+      val k = Inlines.findLast(source, '\n') + 1
+      words(source.substring(0, k), if (k == 0) source else source.substring(k), refs)
   }
 
   // a paragraph of lines `before` (each ended by its line break) then `last`, its words parsed from the mark on
@@ -114,7 +113,7 @@ class MarkdownStream {
     val (inlines, next) = Inlines.resume(before, last, refs, mark)
     mark = next
     head = before
-    MdBlock.Paragraph(inlines)
+    new MdBlock.Paragraph(inlines)
   }
 
   /** How many characters `a` and `b` start with in common. */
@@ -128,9 +127,15 @@ class MarkdownStream {
 
 object MarkdownStream {
   /** Whether `block` is a paragraph. */
-  def paragraph(block: MdBlock): Boolean = block match {
-    case MdBlock.Paragraph(_) => true
-    case _ => false
+  def paragraph(block: MdBlock): Boolean = block.isInstanceOf[MdBlock.Paragraph]
+
+  /** The source of `block` where it is a paragraph not parsed into pieces yet (one `MdInline.Pending`), else null. */
+  def pending(block: MdBlock): String = block match {
+    case p: MdBlock.Paragraph if p.pieces.size == 1 => p.pieces.head match {
+      case MdInline.Pending(source) => source
+      case _ => null
+    }
+    case _ => null
   }
 
   /** Whether `text` from `from` to `until` is blank (line breaks, spaces and tabs), and `from` not past `until`: what
