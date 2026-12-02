@@ -116,6 +116,8 @@ trait ScreenManager extends TaskSupport {
   /** The screens Back returns to, the most recent first, each with what had the focus when it was left and the address
     * it was shown at. */
   private var backStack: List[(Screen, Option[Component], String)] = Nil
+  // its Back handler on its window's focus taken off, once it is no longer the window's manager (`start`)
+  private var unback: () => Unit = () => ()
   /** The address the showing screen was shown at. */
   private var shownAt: String = ""
   /** Screens to build afresh when they are next shown (`rebuild`). */
@@ -163,7 +165,15 @@ trait ScreenManager extends TaskSupport {
     root.children ++= before
     if (browserHistory) Platform.onPath(path => arrived(path))
     val focus = window.focus
-    focus.onBackEvent(e => e.key == Key.Back && back())
+    // Back, for as long as this is the window's manager: one run in its place, or this let go of (`running = None`),
+    // takes no Back from then on (its history would go back through screens no longer shown) and stops listening
+    unback = focus.onBackEvent { e =>
+      if (window.screens.exists(_ eq this)) e.key == Key.Back && back()
+      else {
+        unback()
+        false
+      }
+    }
     // where the focus goes when it has nowhere else: the showing screen's own default
     focus.home @= (() => active() match {
       case Some(u: UIScreen) => Some(u.defaultFocus())
