@@ -10,7 +10,7 @@ import reactify.*
   * one (a Roku, an Apple TV). */
 class CodeView(text: => String, points: Double = 14.0, language: String = "") extends TextScroll {
   val code: RichText = new RichText {
-    font.family @= "Roboto Mono"
+    font.family @= Theme.monoFamily()
     font.size @= points
     color := Theme.text()
     whiteSpace @= WhiteSpace.Pre

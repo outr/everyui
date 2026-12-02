@@ -264,6 +264,8 @@ object SeamDemo {
     everyui.component.Modal.remove(dialog)
     check("hooks", hooked == "F7")
     check("dialog keymap", dialogLayer && dialogs == 1 && Keymap.layers().isEmpty)
+    // the chat's and Markdown's seams, as an app uses them
+    ChatSeamProbe.run(owner, (what, ok) => check(what, ok))
 
     ui.children -= owner
     owner.dispose()

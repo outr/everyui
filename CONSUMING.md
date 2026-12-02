@@ -1826,6 +1826,34 @@ answer.content := message().text          // may grow token by token while the a
         finished => Clipboard.copyThen(csvOf(b.block)).map(finished).start(), done = "Copied"))
   )
   ```
+
+  The providers are `Markdown.blockActions`, an `Actions[MarkdownBlock]` (`everyui.seam`, under "Customising
+  components"), and `MarkdownView.blockActions` is the same list as functions, as it was first given, each following
+  the other. EveryUI's are `"copy.code"` and `"copy.quote"`; an app's provider gives `Action`s, its words read again
+  as they show, so `Words` follow a change of language. A view's own is `view.actions`, which follows the app's until
+  it is changed (`view.blockActions` is it as functions):
+
+  ```scala
+  Markdown.blockActions.add(ActionProvider("run", b => b.block match {
+    case MdBlock.CodeBlock("scala", code, true) => List(Action.now("run", "Run", MaterialIcon.PlayArrow)(() => repl.run(code)))
+    case _ => Nil
+  }), before = "copy.code")
+  view.actions.remove("copy.quote")     // this view alone
+  ```
+- A fenced block in a language the app draws itself is the app's: `Markdown.blocks` (a `Registry`) maps a fence's
+  first word, as it is written, to a function of the `Fence` (its `language`, its `code` as a `Val` that follows the
+  block while an answer streams in, its `width`) giving the component. It keeps its actions (a code block's Copy) in
+  its corner, as a paragraph does. The function `register` returns takes it away again:
+
+  ```scala
+  val undo = Markdown.blocks.register("mermaid")(f => new Diagram(f.code, f.width))
+  ```
+- How a language is coloured is `Highlight.languages` (a `Registry`, by the language's name in lower case), which
+  `Highlight.runs` asks before its own lexer: EveryUI's own are `diff` and `patch` (below) and `ansi` and `terminal`
+  (a terminal's output, below; a block holding escapes is coloured as `ansi` is, whatever its language). An app
+  registers its own language, or its own colouring of one of these:
+  `Highlight.languages.register("prql")(code => PrqlLexer.runs(code))`. Code is set in `Theme.monoFamily` (Roboto
+  Mono by default): code blocks, code spans, a code `TextArea` (`TextArea.codeFace`), `CodeView` and `LogView`.
   A `diff` (or `patch`) block is coloured by its lines: what was added in the theme's success, what was taken out
   in its danger, a hunk's `@@` header muted, and the lines naming the files (`diff --git`, `---`, `+++`, `index`) bold.
   The palette's extras "code.added", "code.removed" and "code.hunk" change those colours.

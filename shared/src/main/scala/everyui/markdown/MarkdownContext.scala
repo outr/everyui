@@ -1,6 +1,7 @@
 package everyui.markdown
 
 import everyui.component.types.TextDirection
+import everyui.seam.ActionProvider
 
 /** What a `MarkdownView`'s blocks are drawn with: its style, what a link does, where relative pictures are found,
   * whether the words are quieter (in a quote), which way the words run (`direction`), whether each paragraph also
@@ -23,8 +24,8 @@ private[everyui] case class MarkdownContext(style: MarkdownStyle, onLink: String
                                             mentions: () => Set[String] = () => Set.empty,
                                             pressesMentions: () => Boolean = () => false,
                                             onMention: (String, everyui.component.Component) => Unit = (_, _) => (),
-                                            blockActions: () => List[MarkdownBlock => List[BlockAction]] =
-                                              () => BlockAction.defaults,
+                                            blockActions: () => List[ActionProvider[MarkdownBlock]] =
+                                              () => Markdown.blockActions.providers.get,
                                             within: List[BlockKind] = Nil,
                                             shelf: everyui.component.ProbeShelf = null) {
   /** `href` followed from `at`: a mention's link (`Mentions.href`) answered by `onMention`, anything else by

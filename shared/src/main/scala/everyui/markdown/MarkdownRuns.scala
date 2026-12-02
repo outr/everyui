@@ -122,7 +122,7 @@ private[markdown] class MarkdownRuns(points: Double, breaks: Boolean, mentions: 
     case MdInline.Emphasis(inside) => add(inside, style.copy(italic = true))
     case MdInline.Strong(inside) => add(inside, style.copy(weight = 700))
     case MdInline.Strike(inside) => add(inside, style.copy(strike = true))
-    case MdInline.CodeSpan(code) => line = style.copy(text = code, family = "Roboto Mono", size = points * 0.88,
+    case MdInline.CodeSpan(code) => line = style.copy(text = code, family = Theme.monoFamily(), size = points * 0.88,
       background = look.code) :: line
     case MdInline.Hyperlink(href, title, inside) =>
       add(inside, style.copy(href = href, title = title, color = look.link, underline = true))

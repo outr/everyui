@@ -223,8 +223,8 @@ object TextArea {
 
   /** What sends it: Primary+Enter. */
   val submit: Chord = Chord("Enter", primary = true)
-  /** The face code is set in (`code`): EveryUI's monospaced one, a Markdown code block's. */
-  val codeFace: String = "Roboto Mono"
+  /** The face code is set in (`code`): EveryUI's monospaced one, a Markdown code block's (`Theme.monoFamily`). */
+  def codeFace: String = everyui.theme.Theme.monoFamily()
   /** How many columns apart a tab's stops are in code. */
   val codeTabs: Int = 4
   // the room a bar that scrolls code sideways takes under its lines (the desktop's is 12, a browser's thin one less)

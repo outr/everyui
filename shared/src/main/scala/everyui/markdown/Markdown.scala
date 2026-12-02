@@ -1,5 +1,8 @@
 package everyui.markdown
 
+import everyui.component.Component
+import everyui.seam.{Actions, Registry}
+
 /** Markdown, parsed: CommonMark's blocks and inlines, with GFM's tables, strikethrough, task lists and bare links. Raw
   * HTML is kept as the text it is (`MdBlock.Html`, and `<` in a paragraph as a `<`), never rendered.
   *
@@ -11,6 +14,30 @@ package everyui.markdown
   *
   * A document that grows (an answer streaming in) is parsed again only from its last block by `MarkdownStream`. */
 object Markdown {
+  /** What can be done to a block of every `MarkdownView` from the buttons in its corner (`BlockAction`, drawn by
+    * `BlockActionBar`): providers in order, each handed a block (`MarkdownBlock`: what it is, what it is in, its
+    * Markdown and its words) and giving it none or more `Action`s. EveryUI's own are "copy.code", a code block's Copy
+    * (`BlockAction.copyCode`), and "copy.quote", a quote's Copy quote (`BlockAction.copyQuote`); a view follows these
+    * until given its own (`MarkdownView.actions`). Changed, the blocks drawn from then on follow it.
+    * `MarkdownView.blockActions` is the same list as functions, as it was first given.
+    * {{{
+    *   Markdown.blockActions.add(ActionProvider("run", b => b.block match {
+    *     case MdBlock.CodeBlock("scala", code, true) => List(Action.now("run", "Run")(() => repl.run(code)))
+    *     case _ => Nil
+    *   }))
+    *   Markdown.blockActions.remove("copy.quote")
+    * }}} */
+  val blockActions: Actions[MarkdownBlock] = new Actions(List(BlockAction.codeProvider, BlockAction.quoteProvider))
+
+  /** How a fenced code block is drawn, by its language (the fence's first word, as it is written: "mermaid"), where the
+    * app draws one itself (`Fence`: its code, followed as it streams in, and its width): a diagram, a chart, a terminal
+    * of its own. None by default, and a language registered nowhere is drawn as EveryUI draws code (`CodeBlockView`).
+    * A block drawn so keeps its actions (`blockActions`: a code block's Copy) in its corner, as a paragraph does.
+    * {{{
+    *   val undo = Markdown.blocks.register("mermaid")(f => new Diagram(f.code, f.width))
+    * }}} */
+  val blocks: Registry[Fence => Component] = new Registry[Fence => Component]()
+
   /** The blocks of `text`. */
   def parse(text: String): List[MdBlock] = {
     val run = BlockParser.parse(lines(text).lines)

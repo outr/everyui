@@ -1,5 +1,6 @@
 package everyui.kit
 
+import everyui.seam.Registry
 import everyui.text.TextRun
 import everyui.theme.Theme
 
@@ -61,11 +62,30 @@ object Highlight {
     case _ => false
   }
 
-  /** `code` as runs, coloured for `language`; one plain run where the language is none or not known to be code. */
-  def runs(code: String, language: String): List[TextRun] = {
+  /** How code in a language is coloured where the lexer does not colour it, by the language's name in lower case (a
+    * fence's word): EveryUI's own are "diff" and "patch" (by their lines, `diffRuns`), and "ansi" and "terminal" (a
+    * terminal's output, its escapes' colours in the theme's terminal palette, as a Markdown code block draws it). An
+    * app registers a colourer of its own for a language of its own, or in place of EveryUI's (the function returned
+    * puts EveryUI's back).
+    * {{{
+    *   val undo = Highlight.languages.register("prql")(code => PrqlLexer.runs(code))
+    * }}} */
+  val languages: Registry[String => List[TextRun]] = new Registry(List(
+    "diff" -> ((code: String) => diffRuns(code)), "patch" -> ((code: String) => diffRuns(code)),
+    "ansi" -> ((code: String) => everyui.markdown.CodeBlockView.terminalRuns(code)),
+    "terminal" -> ((code: String) => everyui.markdown.CodeBlockView.terminalRuns(code))))
+
+  /** `code` as runs, coloured for `language` (as `languages` says, else by the lexer); one plain run where the language
+    * is none or not known to be code. */
+  def runs(code: String, language: String): List[TextRun] = languages(language.trim.toLowerCase) match {
+    case Some(colour) => colour(code)
+    case None => lexed(code, language)
+  }
+
+  // `code` coloured by the lexer for `language`
+  private def lexed(code: String, language: String): List[TextRun] = {
     val known = words(language)
     if (known.isEmpty && language.trim.isEmpty) List(TextRun(code))
-    else if (diff(language)) diffRuns(code)
     else {
       val keyword = Theme.extra("code.keyword", Theme.accentText()).toHex
       val string = Theme.extra("code.string", Theme.successText()).toHex
@@ -165,11 +185,6 @@ object Highlight {
     }
     if (plain >= 0) out = TextRun(code.substring(plain)) :: out
     out.reverse
-  }
-
-  private def diff(language: String): Boolean = {
-    val l = language.toLowerCase
-    l == "diff" || l == "patch"
   }
 
   private def identifier(c: Char): Boolean = c.isLetterOrDigit || c == '_' || c == '$'

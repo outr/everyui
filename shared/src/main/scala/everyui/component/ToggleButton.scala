@@ -21,7 +21,7 @@ class ToggleButton(on: Var[Boolean], name: String, glyph: MaterialIcon = Materia
     }
     else new TextView {
       content @= letters
-      font.family @= "Roboto Mono"
+      font.family @= Theme.monoFamily()
       font.size @= 13.0
       font.weight @= FontWeight.Bold
       // the letters as they are written, ".*" never turned to "*." in a right-to-left language

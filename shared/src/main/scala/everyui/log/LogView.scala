@@ -708,8 +708,8 @@ object LogView {
     k
   }
 
-  /** The face lines are set in: EveryUI's monospaced one. */
-  val face: String = "Roboto Mono"
+  /** The face lines are set in: EveryUI's monospaced one (`Theme.monoFamily`). */
+  def face: String = Theme.monoFamily()
 
   /** Whether the platform draws a paragraph's styled runs (the web, the desktop, Android); a Roku and an Apple TV
     * draw a run a piece. */

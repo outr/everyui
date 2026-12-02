@@ -5,6 +5,7 @@ import everyui.component.{Component, Container, Link}
 import everyui.component.types.TextDirection
 import everyui.layout.VerticalLayout
 import everyui.render.Platform
+import everyui.seam.{ActionProvider, Actions}
 import everyui.theme.{Palette, Theme}
 import reactify.*
 
@@ -71,8 +72,9 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
     blockActions = MarkdownView.everyView, shelf = if (measures) new everyui.component.ProbeShelf else null)
   // (what its paragraphs left to measure in let go with it)
   if (measures) onDispose(() => context.shelf.dispose())
-  // what gives its blocks their actions, once the app sets it for this view (`blockActions`)
-  private var actionsMade: Option[Var[List[MarkdownBlock => List[BlockAction]]]] = None
+  // what gives its blocks their actions, once the app asks for this view's own (`actions`, `blockActions`)
+  private var actionsMade: Option[Actions[MarkdownBlock]] = None
+  private var aliasMade: Option[BlockActionsAlias] = None
   private var drawn: Vector[MdBlock] = Vector.empty
   // its passages, and which are found, once the app gives some (`passages`)
   private var passagesMade: Option[Var[Vector[Passage]]] = None
@@ -121,21 +123,34 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
     if (passagesMade.nonEmpty) remark()
   }
 
-  /** What gives each of its blocks the buttons in its corner (`BlockAction`): providers, in order, each handed a block
-    * (`MarkdownBlock`: what it is, what it is in, its Markdown and its words) and giving it none or more actions.
-    * Until it is set, a view has `MarkdownView.blockActions`'s (by default a code block's Copy and a quote's Copy
-    * quote); set, its blocks are drawn again with its own. Made the first time it is asked for, so a view never given
-    * any keeps nothing for them.
+  /** What can be done to each of its blocks from the buttons in its corner (`BlockAction`): providers, in order, each
+    * handed a block (`MarkdownBlock`: what it is, what it is in, its Markdown and its words) and giving it none or more
+    * actions. It follows `Markdown.blockActions` (by default a code block's Copy, "copy.code", and a quote's Copy
+    * quote, "copy.quote") until it is changed; changed, its blocks are drawn again with its own. Made the first time it
+    * is asked for, so a view never given any keeps nothing for them.
+    * {{{
+    *   view.actions.remove("copy.quote")                                       // no Copy quote here
+    * }}} */
+  def actions: Actions[MarkdownBlock] = actionsMade.getOrElse {
+    val a = Markdown.blockActions.derive(this)
+    actionsMade = Some(a)
+    context = context.copy(blockActions = () => a.providers.get)
+    // (drawn again only as its own list changes, not as one the app sets for every view does)
+    a.providers.attach(_ => if (!a.providers.references.contains(Markdown.blockActions.providers)) redraw())
+    a
+  }
+
+  /** Its `actions` as functions, as they were first given (`MarkdownBlock => List[BlockAction]`): set, its blocks are
+    * drawn again with them.
     * {{{
     *   view.blockActions @= view.blockActions.get.filterNot(_ == BlockAction.copyQuote)    // no Copy quote here
     * }}} */
-  def blockActions: Var[List[MarkdownBlock => List[BlockAction]]] = actionsMade.getOrElse {
-    val v = own(Var(MarkdownView.blockActions.get))
-    actionsMade = Some(v)
-    context = context.copy(blockActions = () => v.get)
-    v.attach(_ => redraw())
-    v
-  }
+  def blockActions: Var[List[MarkdownBlock => List[BlockAction]]] = aliasMade.getOrElse {
+    val alias = new BlockActionsAlias(actions)
+    aliasMade = Some(alias)
+    own(alias.functions)
+    alias
+  }.functions
 
   // ---- passages: nothing kept for them until the app gives some ----
 
@@ -208,11 +223,13 @@ object MarkdownView {
   /** How a view made from now on draws its tables (its `tableLook`). */
   val tableLook: Var[TableLook] = Var(TableLook())
   /** What gives the blocks of every view their actions (`BlockAction`), where a view is not given its own
-    * (`blockActions`): by default `BlockAction.defaults`, a code block's Copy and a quote's Copy quote. An app adds its
-    * own, for any kind of block, or takes one away; changed, the blocks drawn from then on follow it. */
-  val blockActions: Var[List[MarkdownBlock => List[BlockAction]]] = Var(BlockAction.defaults)
+    * (`blockActions`): `Markdown.blockActions` as functions, as they were first given, by default
+    * `BlockAction.defaults`, a code block's Copy and a quote's Copy quote. An app adds its own, for any kind of block, or
+    * takes one away; changed, the blocks drawn from then on follow it. */
+  val blockActions: Var[List[MarkdownBlock => List[BlockAction]]] =
+    new BlockActionsAlias(Markdown.blockActions).functions
   // what a view not given its own reads them through: one for every view, so a view keeps nothing for them
-  private val everyView: () => List[MarkdownBlock => List[BlockAction]] = () => blockActions.get
+  private val everyView: () => List[ActionProvider[MarkdownBlock]] = () => Markdown.blockActions.providers.get
 
   /** Markdown `text` laid out `width` wide. */
   def apply(text: String, width: Double, style: MarkdownStyle = MarkdownStyle()): MarkdownView = {

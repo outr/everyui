@@ -11,6 +11,14 @@ private[markdown] object MarkdownBlocks {
     * (`MarkdownView.blockActions`) has them: a code block and a quote in their own corners, any other framed with them
     * (`BlockFrame`). */
   def make(block: MdBlock, ctx: MarkdownContext, width: => Double, depth: Int = 0): Component = block match {
+    case MdBlock.CodeBlock(language, code, _) if language.nonEmpty && Markdown.blocks(language).nonEmpty =>
+      // one the app draws itself (`Markdown.blocks`), framed with its actions as a paragraph is
+      val draw = Markdown.blocks(language).get
+      val now = Var(block)
+      val actions = MarkdownBlocks.actions(BlockKind.Code, ctx, () => now.get)
+      val rtl = ctx.rightToLeft(List(block))
+      if (actions.isEmpty) fenced(block, language, code, draw, () => width, rtl)
+      else new BlockFrame(actions, now, w => fenced(block, language, code, draw, w, rtl), width, rtl)
     case MdBlock.CodeBlock(_, _, _) | MdBlock.Quote(_) | MdBlock.Rule | MdBlock.Definitions(_) =>
       plain(block, ctx, width, depth)
     case _ =>
@@ -21,6 +29,14 @@ private[markdown] object MarkdownBlocks {
       else new BlockFrame(actions, now, w => plain(block, ctx, w(), depth), width, ctx.rightToLeft(List(block)))
   }
 
+  // a code block in `language` drawn by the app's `draw` (`Markdown.blocks`), with what it is when copied
+  private def fenced(block: MdBlock, language: String, code: String, draw: Fence => Component, width: () => Double,
+                     rtl: Boolean): Component = {
+    val view = new FenceView(language, code, draw, width(), rtl)
+    view.copyAs @= copyAs(block)
+    view
+  }
+
   // `block` drawn as it is, with what it is when copied
   private def plain(block: MdBlock, ctx: MarkdownContext, width: => Double, depth: Int): Component = {
     val view = drawn(block, ctx, width, depth)
@@ -28,14 +44,14 @@ private[markdown] object MarkdownBlocks {
     view
   }
 
-  /** The actions the providers of `ctx` (`MarkdownView.blockActions`) give a block of `kind`, in their order, the block
-    * read through `current` as they run. */
+  /** The actions the providers of `ctx` (`Markdown.blockActions`, a view's `actions`) give a block of `kind`, in their
+    * order, the block read through `current` as they run. */
   def actions(kind: BlockKind, ctx: MarkdownContext, current: () => MdBlock): List[BlockAction] = {
     val providers = ctx.blockActions()
     if (providers.isEmpty) Nil
     else {
       val b = new MarkdownBlock(kind, ctx.within, current, ctx.breaks)
-      providers.flatMap(p => p(b))
+      providers.flatMap(p => BlockAction.buttonsOf(p, b))
     }
   }
 
@@ -220,6 +236,12 @@ private[markdown] object MarkdownBlocks {
           true
         case _ => false
       }
+      case _ => false
+    }
+    case f: FenceView => now match {
+      case MdBlock.CodeBlock(language, code, _) if f.language == language =>
+        f.code @= code
+        true
       case _ => false
     }
     case c: CodeBlockView => now match {

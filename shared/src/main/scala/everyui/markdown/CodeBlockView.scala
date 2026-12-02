@@ -42,7 +42,7 @@ class CodeBlockView(language0: String, source: String, ctx: MarkdownContext, wid
 
   private val name = TextView("", points * 0.85, Theme.muted())
   private val text = new RichText {
-    font.family @= "Roboto Mono"
+    font.family @= Theme.monoFamily()
     font.size @= points
     whiteSpace @= WhiteSpace.Pre
     // a tab's stops as a code TextArea's
@@ -124,14 +124,19 @@ object CodeBlockView {
     * terminal's without its escapes (`AnsiText.strip`), anything else as it is. */
   def plain(language: String, code: String): String = if (terminal(language, code)) AnsiText.strip(code) else code
 
-  /** `code` as runs: a terminal's in the theme's terminal palette on the code wash, a link drawn as the view's
-    * other links are (`MarkdownView.link`, underlined) where it is safe to follow (`NavigationUrl.safe`) and as its
-    * words where not; anything else highlighted for `language` (`Highlight`). Read where the palette can change, it
-    * follows the theme. */
+  /** `code` as runs: one holding a terminal's escapes as "ansi" is coloured (`Highlight.languages`, by default
+    * `terminalRuns`), whatever its language; anything else highlighted for `language` (`Highlight`, an "ansi" or
+    * "terminal" block as a terminal's). Read where the palette can change, it follows the theme. */
   def runs(code: String, language: String): List[TextRun] =
-    if (!terminal(language, code)) Highlight.runs(code, language)
+    if (!AnsiText.escaped(code)) Highlight.runs(code, language)
+    else Highlight.languages("ansi").getOrElse((c: String) => terminalRuns(c))(code)
+
+  /** A terminal's output as runs, as a code block draws it: in the theme's terminal palette on the code wash, a link
+    * drawn as the view's other links are (`MarkdownView.link`, underlined) where it is safe to follow
+    * (`NavigationUrl.safe`) and as its words where not. */
+  def terminalRuns(code: String): List[TextRun] =
     // (made to read on the wash, with as much of a picture through it as there could be)
-    else AnsiText.runs(code, LogTheme.of(Theme.palette()).copy(background = MarkdownView.codeReadOn())).map { r =>
+    AnsiText.runs(code, LogTheme.of(Theme.palette()).copy(background = MarkdownView.codeReadOn())).map { r =>
       if (r.href.isEmpty) r
       else if (NavigationUrl.safe(r.href)) r.copy(color = MarkdownView.link().toHex, underline = true)
       else r.copy(href = "")
