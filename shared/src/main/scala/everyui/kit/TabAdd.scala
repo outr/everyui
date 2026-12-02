@@ -7,10 +7,9 @@ import everyui.event.{Key, KeyEvent}
 import everyui.i18n.Words
 import everyui.keymap.Chord
 import everyui.seam.{KeyCommand, Keys}
-import everyui.font.MaterialIcon
 import everyui.menu.{Menu, MenuItem}
 import everyui.render.Platform
-import everyui.theme.{FocusLook, Theme}
+import everyui.theme.{FocusLook, Icons, Theme}
 import reactify.*
 
 /** The "+" after a `TabBar`'s last tab (`TabBar.addMenu`), as a browser's new-tab button: a muted glyph, as a tab's
@@ -19,24 +18,26 @@ import reactify.*
   * app (a remote's Down goes on into what the tabs show, as it does from a tab). `words` is its tooltip and what a
   * screen reader calls it. */
 class TabAdd(words: Var[String], items: () => List[MenuItem]) extends Container {
+  // the sizes it is drawn at, its bar's (`TabBar.defaults.look`), read as it is made
+  private val addLook: TabBarLook = TabBar.defaults.look()
   private def lit: Boolean = event.pointer.over()
   private val plate = new Container {
-    size.width @= TabAdd.plate
-    size.height @= TabAdd.plate
-    radius @= TabAdd.plate / 2.0
-    position.left @= (TabAdd.width - TabAdd.plate) / 2.0
-    position.top @= (TabBar.height - TabAdd.plate) / 2.0
+    size.width @= addLook.addPlate
+    size.height @= addLook.addPlate
+    radius @= addLook.addPlate / 2.0
+    position.left @= (addLook.addWidth - addLook.addPlate) / 2.0
+    position.top @= (addLook.height - addLook.addPlate) / 2.0
     backgroundColor := (if (lit) Theme.controlLit() else Color.Clear)
   }
-  val icon: MaterialIconView = new MaterialIconView(MaterialIcon.Add, TabAdd.glyph) {
-    position.left @= (TabAdd.width - TabAdd.glyph) / 2.0
-    position.top @= (TabBar.height - TabAdd.glyph) / 2.0
+  val icon: MaterialIconView = new MaterialIconView(Icons.add(), addLook.addGlyph) {
+    position.left @= (addLook.addWidth - addLook.addGlyph) / 2.0
+    position.top @= (addLook.height - addLook.addGlyph) / 2.0
     color := (if (lit || TabAdd.this.focusShown()) Theme.text() else Theme.muted())
   }
 
   focusable @= true
-  size.width @= TabAdd.width
-  size.height @= TabBar.height
+  size.width @= addLook.addWidth
+  size.height @= addLook.height
   backgroundColor := (if (focusShown()) FocusLook.fillOf(Theme.controlLit()) else Color.Clear)
   tooltip := words()
   // a glyph says nothing to a screen reader: what it does does

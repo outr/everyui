@@ -9,6 +9,7 @@ import everyui.image.Image
 import everyui.list.Pointers
 import everyui.render.{Gestures, Platform}
 import everyui.task.*
+import everyui.theme.Theme
 import everyui.ui
 import reactify.*
 
@@ -97,22 +98,29 @@ class ImageViewer(sources: List[String], start: Int, closed: () => Unit = () => 
     def near(i: Int): Unit = List(i - 1, i + 1).foreach { n =>
       if (n >= 0 && n < sources.size) Image(sources(n)).startUnit()
     }
-    val counter = TextView.line((index() + 1).toString + " / " + sources.size.toString, 13.0, Color.White,
+    // the counter's room about its words, and how far it and the download button keep from the screen's edges
+    // (`Theme.density`), read as it is made
+    val padX = Theme.density().of(12.0)
+    val padY = Theme.density().of(6.0)
+    val edge = Theme.density().of(12.0)
+    val saveFrom = Theme.density().of(44.0)
+    val counter = TextView.line((index() + 1).toString + " / " + sources.size.toString,
+      Theme.typeScale().size(Theme.typeScale().small, 13.0), Color.White,
       FontWeight.SemiBold, 0.0, 1.43)
     val pill = new Container {
-      size.width := counter.size.width() + 24.0
-      size.height := counter.size.height() + 12.0
-      radius @= 20.0
+      size.width := counter.size.width() + padX * 2.0
+      size.height := counter.size.height() + padY * 2.0
+      radius @= Theme.shape().corner(Theme.shape().chip, 20.0)
       backgroundColor @= Color.Black.withAlpha(0.54)
       children += counter
       visible @= sources.size > 1
     }
-    counter.position.left @= 12.0
-    counter.position.top @= 6.0
+    counter.position.left @= padX
+    counter.position.top @= padY
     pill.position.left := (root.size.width() - pill.size.width()) / 2.0
-    pill.position.top := root.size.height() - 12.0 - pill.size.height()
+    pill.position.top := root.size.height() - edge - pill.size.height()
     val downloading = Var(false)
-    val save = new IconButton(everyui.font.MaterialIcon.Download, everyui.i18n.Words("image.download"), () => {
+    val save = new IconButton(everyui.theme.Icons.download(), everyui.i18n.Words("image.download"), () => {
       download match {
         case Some(action) => action(index())
         case None if !downloading() =>
@@ -127,8 +135,8 @@ class ImageViewer(sources: List[String], start: Int, closed: () => Unit = () => 
         case _ => ()
       }
     }, Some(Color.White))
-    save.position.left := root.size.width() - 44.0
-    save.position.top @= 12.0
+    save.position.left := root.size.width() - saveFrom
+    save.position.top @= edge
     save.backgroundColor @= Color.Black.withAlpha(0.65)
     val keyCtx = new ImageViewer.KeyCtx
     val panel = new Container {

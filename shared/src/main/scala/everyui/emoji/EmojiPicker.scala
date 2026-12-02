@@ -33,10 +33,17 @@ class EmojiPicker(columns: Int = EmojiPicker.columns) extends Container {
   /** The category shown, by its index in `Emoji.categories`; -1 for those used last. */
   val category: Var[Int] = own(Var(if (EmojiPicker.recent().nonEmpty) -1 else 0))
 
-  private val cell = EmojiPicker.cell
+  // its cells, room and gaps (`Theme.density`), its corners (`Theme.shape`) and its words (`Theme.typeScale`), read as
+  // it is made
+  private val cell = Theme.density().of(EmojiPicker.cell)
   private val across = columns * cell
-  private val pad = 8.0
-  private val field = new SearchField(EmojiWords.search, across - cell - 4.0)
+  private val pad = Theme.density().of(8.0)
+  private val gap = Theme.density().of(4.0)
+  private val space = Theme.density().of(6.0)
+  private val nameLine = Theme.density().of(16.0)
+  private val cellCorner = Theme.shape().of(6.0)
+  private val points = Theme.typeScale().size(Theme.typeScale().title, EmojiPicker.points)
+  private val field = new SearchField(EmojiWords.search, across - cell - gap)
   // what shows: what the search finds, else the category's, else those used last
   private val shown: Val[Vector[EmojiEntry]] = own(Val {
     val q = query().trim
@@ -53,11 +60,11 @@ class EmojiPicker(columns: Int = EmojiPicker.columns) extends Container {
   private val toneButton = new Container {
     private val glyph = new TextView {
       content := Emoji.withTone("✋", tone())
-      font.size @= 18.0
+      font.size @= Theme.typeScale().size(Theme.typeScale().title, 18.0)
     }
     size.width @= cell
-    size.height @= SearchField.height
-    radius @= 6.0
+    size.height @= SearchField.defaults.look().height
+    radius @= Theme.shape().corner(Theme.shape().button, 6.0)
     focusable @= true
     tooltip @= EmojiWords.skinTone
     semantics @= Semantics.button(EmojiWords.skinTone)
@@ -83,13 +90,14 @@ class EmojiPicker(columns: Int = EmojiPicker.columns) extends Container {
       else if (c >= Emoji.categories.size) EmojiWords.group(groups(c - Emoji.categories.size))
       else EmojiWords.category(c)
     new Container {
-      private val glyph = CustomEmoji.of(face).map(e => new CustomEmojiView(e, 18.0)).getOrElse(new TextView {
-        content @= face
-        font.size @= 16.0
-      })
+      private val glyph = CustomEmoji.of(face).map(e => new CustomEmojiView(e, Theme.density().of(18.0)))
+        .getOrElse(new TextView {
+          content @= face
+          font.size @= Theme.typeScale().size(Theme.typeScale().body, 16.0)
+        })
       size.width @= across / tabFaces.size
       size.height @= cell * 0.9
-      radius @= 6.0
+      radius @= cellCorner
       focusable @= false
       tooltip @= name
       semantics @= Semantics.button(name)
@@ -130,7 +138,7 @@ class EmojiPicker(columns: Int = EmojiPicker.columns) extends Container {
   private val name = new TextView {
     content := pointed().orElse(shown().lift(lit())).flatMap(_.shortcodes.headOption).map(n => ":" + n + ":")
       .getOrElse(if (shown().isEmpty) EmojiWords.none else "")
-    font.size @= 12.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().small, 12.0)
     color := Theme.muted()
     textOverflow @= everyui.component.types.TextOverflow.Ellipsis
     maxWidth @= across
@@ -142,14 +150,14 @@ class EmojiPicker(columns: Int = EmojiPicker.columns) extends Container {
   toneButton.position.left := ListRow.along(pad + across - cell, cell, size.width())
   toneButton.position.top @= pad
   tabRow.position.left @= pad
-  tabRow.position.top @= pad + SearchField.height + 6.0
+  tabRow.position.top @= pad + SearchField.defaults.look().height + space
   grid.position.left @= pad
-  grid.position.top := tabRow.position.top() + tabRow.size.height() + 4.0
+  grid.position.top := tabRow.position.top() + tabRow.size.height() + gap
   name.position.left @= pad
-  name.position.top := grid.position.top() + grid.size.height() + 6.0
-  size.height := name.position.top() + 16.0 + pad
+  name.position.top := grid.position.top() + grid.size.height() + space
+  size.height := name.position.top() + nameLine + pad
   backgroundColor := Theme.raised()
-  radius @= 12.0
+  radius @= Theme.shape().corner(Theme.shape().card, 12.0)
   borderWidth @= 1.0
   borderColor := Theme.border()
   children ++= List(field, toneButton, tabRow, grid, name)
@@ -176,14 +184,14 @@ class EmojiPicker(columns: Int = EmojiPicker.columns) extends Container {
 
   private def made(e: EmojiEntry, i: Int): Container = new Container {
     // one of the app's own as its picture, as large as the others are drawn
-    private val glyph = Emoji.customOf(e).map(c => new CustomEmojiView(c, EmojiPicker.points * 1.2))
+    private val glyph = Emoji.customOf(e).map(c => new CustomEmojiView(c, points * 1.2))
       .getOrElse(new TextView {
         content @= Emoji.withTone(e.emoji, tone())
-        font.size @= EmojiPicker.points
+        font.size @= points
       })
     size.width @= cell
     size.height @= cell
-    radius @= 6.0
+    radius @= cellCorner
     position.left := ListRow.along((i % columns) * cell, cell, across)
     position.top @= (i / columns) * cell
     semantics @= Semantics.button(e.shortcodes.headOption.getOrElse(e.emoji))
@@ -273,14 +281,18 @@ object EmojiPicker {
     * platform and the press that opened it say (`Focus.typesFirst`: on a phone, the grid). */
   def open(anchor: Component, picked: String => Unit, focusField: Boolean = Focus.typesFirst): EmojiPicker = {
     val picker = new EmojiPicker
+    // its margin from the window's edges and its gap from the anchor (`Theme.density`), read as it opens
+    val margin = Theme.density().of(8.0)
+    val gap = Theme.density().of(4.0)
     val left = anchor.absoluteLeft
     val top = anchor.absoluteTop
-    picker.position.left := math.max(8.0, math.min(if (Direction.rtl()) left + anchor.size.width() - picker.size.width()
-      else left, picker.window.root.size.width() - picker.size.width() - 8.0))
+    picker.position.left := math.max(margin, math.min(
+      if (Direction.rtl()) left + anchor.size.width() - picker.size.width() else left,
+      picker.window.root.size.width() - picker.size.width() - margin))
     picker.position.top := {
-      val under = top + anchor.size.height() + 4.0
-      if (under + picker.size.height() <= picker.window.root.size.height() - 8.0) under
-      else math.max(8.0, top - picker.size.height() - 4.0)
+      val under = top + anchor.size.height() + gap
+      if (under + picker.size.height() <= picker.window.root.size.height() - margin) under
+      else math.max(margin, top - picker.size.height() - gap)
     }
     picker.chosen.attach { emoji =>
       Modal.remove(picker)

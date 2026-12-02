@@ -71,7 +71,7 @@ private[log] class LogRow(view: LogView) extends ListRow[LogLine] {
       gutter.visible @= lead > 0.0
       gutter.content @= view.gutterText(line)
       gutter.color @= theme.muted
-      gutter.position.left @= 4.0
+      gutter.position.left @= view.gutterInset
       gutter.position.top @= view.textTop()
       stripe.visible @= line.level.contains(LogLevel.Error) || line.level.contains(LogLevel.Warn)
       stripe.backgroundColor @= (if (line.level.contains(LogLevel.Error)) Theme.danger() else Theme.warning())
@@ -175,7 +175,7 @@ private[log] class LogRow(view: LogView) extends ListRow[LogLine] {
   private def box(i: Int): Container = {
     while (i >= boxes.length) {
       val b = new Container {
-        radius @= 2.0
+        radius @= view.markCorner
       }
       boxes = boxes :+ b
       // behind the words

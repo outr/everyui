@@ -22,18 +22,24 @@ import reactify.*
   *   settings.children += new ScaleControl(label = "Text size")
   * }}} */
 class ScaleControl(label: String = "") extends Container {
+  // how tall it is and how wide − and + are, how wide the percentage is, and its glyphs' size (`Theme.density`), read
+  // as it is made
+  private val tall: Double = Theme.density().of(ScaleControl.height)
+  private val across: Double = Theme.density().of(ScaleControl.middle)
+  private val glyphSize: Double = Theme.density().of(20.0)
   private val less = part(MaterialIcon.Remove, Words.smaller, () => UiScale.smaller(), () => UiScale.chosen() > UiScale.steps().min)
   private val more = part(MaterialIcon.Add, Words.larger, () => UiScale.larger(), () => UiScale.chosen() < UiScale.steps().max)
   private val middle = new Container {
-    size.width @= ScaleControl.middle
-    size.height @= ScaleControl.height
-    radius @= 6.0
+    size.width @= across
+    size.height @= tall
+    radius @= Theme.shape().of(6.0)
     tooltip := Words.defaultSize
     backgroundColor := (if (event.pointer.over()) Theme.controlLit() else Color.Clear)
   }
-  private val shown = TextView.bound(UiScale.percent(UiScale.chosen()), 14.0)
-  shown.position.left := (ScaleControl.middle - shown.size.width()) / 2.0
-  shown.position.top := (ScaleControl.height - shown.size.height()) / 2.0
+  private val shown = TextView.bound(UiScale.percent(UiScale.chosen()),
+    Theme.typeScale().size(Theme.typeScale().body, 14.0))
+  shown.position.left := (across - shown.size.width()) / 2.0
+  shown.position.top := (tall - shown.size.height()) / 2.0
   middle.children += shown
   middle.event.click.attach { e =>
     e.consume()
@@ -41,17 +47,17 @@ class ScaleControl(label: String = "") extends Container {
   }
 
   focusable @= true
-  radius @= 8.0
-  size.width @= ScaleControl.width
-  size.height @= ScaleControl.height
+  radius @= Theme.shape().corner(Theme.shape().button, 8.0)
+  size.width @= Theme.density().of(ScaleControl.width)
+  size.height @= tall
   borderWidth := (if (focusShown()) FocusLook.widthOf(2.0) else 1.0)
   borderColor := (if (focusShown()) FocusLook.ringOf(Theme.accent()) else Theme.edge())
   backgroundColor := (if (focusShown()) FocusLook.groundOf(Theme.controlLit(), Theme.raised()) else Theme.raised())
   semantics := Semantics.slider(label, SemanticRange(UiScale.chosen(), UiScale.steps().min, UiScale.steps().max,
     UiScale.percent(UiScale.chosen())))
-  less.position.left := ListRow.along(0.0, ScaleControl.height, size.width())
-  middle.position.left := ListRow.along(ScaleControl.height, ScaleControl.middle, size.width())
-  more.position.left := ListRow.along(ScaleControl.height + ScaleControl.middle, ScaleControl.height, size.width())
+  less.position.left := ListRow.along(0.0, tall, size.width())
+  middle.position.left := ListRow.along(tall, across, size.width())
+  more.position.left := ListRow.along(tall + across, tall, size.width())
   children ++= List(less, middle, more)
   // Enter, and OK on a remote, click it where it stands
   event.click.attach(_ => UiScale.reset())
@@ -75,14 +81,14 @@ class ScaleControl(label: String = "") extends Container {
 
   // − or +: its glyph, faded where `can` says it can go no further, with what it does as its tooltip
   private def part(glyph: MaterialIcon, tip: String, act: () => Unit, can: () => Boolean): Container = new Container {
-    private val icon = new MaterialIconView(glyph, 20.0)
-    icon.position.left @= (ScaleControl.height - 20.0) / 2.0
-    icon.position.top @= (ScaleControl.height - 20.0) / 2.0
+    private val icon = new MaterialIconView(glyph, glyphSize)
+    icon.position.left @= (tall - glyphSize) / 2.0
+    icon.position.top @= (tall - glyphSize) / 2.0
     icon.color := (if (can()) Theme.text() else Theme.muted())
     icon.opacity := (if (can()) 1.0 else 0.5)
-    size.width @= ScaleControl.height
-    size.height @= ScaleControl.height
-    radius @= 6.0
+    size.width @= tall
+    size.height @= tall
+    radius @= Theme.shape().of(6.0)
     tooltip @= tip
     backgroundColor := (if (event.pointer.over() && can()) Theme.controlLit() else Color.Clear)
     children += icon

@@ -10,7 +10,7 @@ import everyui.font.MaterialIcon
 import everyui.layout.HorizontalLayout
 import everyui.menu.{Menu, MenuItem}
 import everyui.render.Platform
-import everyui.theme.{FocusLook, Lighting, Theme}
+import everyui.theme.{FocusLook, Icons, Lighting, Theme}
 import reactify.*
 
 /** One tab of a `TabBar`: its label, in the accent and underlined while it is the one shown, lit while focused. A
@@ -35,6 +35,8 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
               close: String => Unit = _ => (), showOnFocus: Boolean = true, firstLead: TabLead = TabLead.None,
               menu: String => List[MenuItem] = _ => Nil, lighting: Val[Lighting] = Theme.lighting)
   extends Container {
+  // the sizes it is drawn at, its bar's (`TabBar.defaults.look`), read as it is made
+  private val tabLook: TabBarLook = TabBar.defaults.look()
   /** Whether it is drawn lit with the focus, as its bar's lighting says (`Lighting`): by default where the keys moved
     * the focus to it, or a remote. */
   val lit: Val[Boolean] = own(Val(lighting().lit(focused(), focusShown())))
@@ -67,19 +69,19 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
 
   private def made(kind: String): Option[Component] = kind match {
     case "person" =>
-      val face = new Avatar(who(), TabItem.face)
+      val face = new Avatar(who(), tabLook.face)
       face.busy := busy()
       face.busyDetail := busyDetail()
-      val room = BusyRing.outset(TabItem.face)
+      val room = BusyRing.outset(tabLook.face)
       face.position.left @= room
       face.position.top @= room
       Some(new Container {
-        size.width @= TabItem.face + room * 2.0
-        size.height @= TabItem.face + room * 2.0
+        size.width @= tabLook.face + room * 2.0
+        size.height @= tabLook.face + room * 2.0
         children += face
       })
     case "icon" =>
-      val view = new MaterialIconView(glyph(), 18.0) {
+      val view = new MaterialIconView(glyph(), tabLook.glyph) {
         color := (if (selected) Theme.accent() else Theme.muted())
       }
       view.icon := glyph()
@@ -111,12 +113,13 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
 
   private val text = new TextView {
     content := label()
-    font.size @= 16.0
+    font.size @= tabLook.points
     font.weight := (if (selected) FontWeight.Bold else FontWeight.SemiBold)
     color := (if (selected) Theme.accentText() else if (TabItem.this.lit()) Theme.text() else Theme.muted())
   }
   /** The close button's glyph, on a closable tab (its target, `closeTarget`, the room round it). */
-  val closeButton: Option[MaterialIconView] = if (!closable) None else Some(new MaterialIconView(MaterialIcon.Close, 16.0) {
+  val closeButton: Option[MaterialIconView] = if (!closable) None else Some(new MaterialIconView(Icons.close(),
+    tabLook.closeGlyph) {
     color := Theme.muted()
     tapSlop @= true
     event.click.attach { e =>
@@ -125,7 +128,7 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
     }
   })
   private val row = new Container {
-    layout @= Some(HorizontalLayout(6.0, middle = true))
+    layout @= Some(HorizontalLayout(tabLook.tabGap, middle = true))
     children := leads().toVector ++ icon().toVector ++ Vector(text) ++ marker().toVector ++ closeButton.toVector
   }
   // the close target, made once the pointer comes onto it, a press lands in it, the tab has the focus (so Tab reaches
@@ -151,13 +154,13 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
   }
 
   focusable @= true
-  size.width := row.size.width() + TabItem.padH * 2.0
-  size.height @= TabBar.height
+  size.width := row.size.width() + tabLook.tabPad * 2.0
+  size.height @= tabLook.height
   backgroundColor := (if (lit()) FocusLook.fillOf(Theme.controlLit()) else Color.Clear)
-  row.position.left @= TabItem.padH
-  row.position.top := (TabBar.height - row.size.height()) / 2.0
+  row.position.left @= tabLook.tabPad
+  row.position.top := (tabLook.height - row.size.height()) / 2.0
   underline.size.width := size.width()
-  underline.position.top @= TabBar.height - 3.0
+  underline.position.top @= tabLook.height - 3.0
   children ++= List(row, underline)
   // on a turn of its own: the focus is still settling, and what the tab shows may be a few dozen components
   if (showOnFocus) focused.attach(on => if (on && !selected) Platform.later(() => current @= key))

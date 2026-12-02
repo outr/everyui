@@ -33,6 +33,8 @@ import reactify.*
   *   chat.busyDetail @= "Running bash"
   * }}} */
 class TabBar(current: Var[String], width: => Double, showOnFocus: Boolean = true) extends Container {
+  /** The sizes it and its tabs are drawn at (`TabBar.defaults.look`), read as it is made. */
+  private[kit] val barLook: TabBarLook = TabBar.defaults.look()
   /** The tabs, in order. */
   val tabs: Var[List[TabItem]] = Var(Nil)
   /** Heard with a closable tab's key when its close button is pressed: the app decides (a file with unsaved work asks
@@ -59,7 +61,7 @@ class TabBar(current: Var[String], width: => Double, showOnFocus: Boolean = true
   // whether anything trails the tabs (the "+", the app's own), and how wide it is, the divider before it with it
   private def trails: Boolean = addMenu().nonEmpty || trailing().nonEmpty
   private def trailRoom: Double = if (!trails) 0.0
-    else TabBar.divider + (if (addMenu().isEmpty) 0.0 else TabAdd.width) + trailing().map(_.size.width()).sum
+    else barLook.divider + (if (addMenu().isEmpty) 0.0 else barLook.addWidth) + trailing().map(_.size.width()).sum
   // the keys shown, the latest first, however `current` came to change: where the tab shown goes, the one before it
   private var history: List[String] = List(current())
   current.attach(k => history = k :: history.filterNot(_ == k))
@@ -71,7 +73,7 @@ class TabBar(current: Var[String], width: => Double, showOnFocus: Boolean = true
     // with what trails the tabs as wide as the tabs, so it sits just after the last, and no wider than leaves it room
     size.width := (if (!trails) width else math.max(0.0, math.min(width - trailRoom, content.size.width())))
     position.left := (if (Direction.rtl()) width - size.width() else 0.0)
-    size.height @= TabBar.height
+    size.height @= barLook.height
     content.layout @= Some(HorizontalLayout(0.0))
     content.children := tabs().toVector
 
@@ -87,7 +89,7 @@ class TabBar(current: Var[String], width: => Double, showOnFocus: Boolean = true
     size.width := math.min(width, scroll.content.size.width() + trailRoom)
     position.left := (if (Direction.rtl()) width - size.width() else 0.0)
     size.height @= 1.0
-    position.top @= TabBar.height - 1.0
+    position.top @= barLook.height - 1.0
     backgroundColor := Theme.border()
   }
 
@@ -96,17 +98,17 @@ class TabBar(current: Var[String], width: => Double, showOnFocus: Boolean = true
   // nothing to a screen reader
   private val divider = new Container {
     size.width @= 1.0
-    size.height @= TabBar.height * 0.6
-    position.top @= TabBar.height * 0.2
-    position.left := (if (Direction.rtl()) scroll.position.left() - TabBar.divider / 2.0 - 0.5
-      else scroll.size.width() + TabBar.divider / 2.0 - 0.5)
+    size.height @= barLook.height * 0.6
+    position.top @= barLook.height * 0.2
+    position.left := (if (Direction.rtl()) scroll.position.left() - barLook.divider / 2.0 - 0.5
+      else scroll.size.width() + barLook.divider / 2.0 - 0.5)
     backgroundColor := Theme.border()
     visible := trails &&
       !tabs().lastOption.exists(t => current() == t.key || t.lit() || t.pointerOver())
   }
 
   size.width := width
-  size.height @= TabBar.height
+  size.height @= barLook.height
   children ++= List(rule, scroll, divider)
   semantics @= Semantics("tablist")
   // arriving from elsewhere, the focus lands on the tab being shown rather than the nearest one: a tab can show itself
@@ -151,8 +153,8 @@ class TabBar(current: Var[String], width: => Double, showOnFocus: Boolean = true
             else if (direction == onward && trailing().nonEmpty) Some(Some(trailing().head))
             else super.focusExit(direction)
         }
-        made.position.left := (if (Direction.rtl()) scroll.position.left() - TabBar.divider - TabAdd.width
-          else scroll.size.width() + TabBar.divider)
+        made.position.left := (if (Direction.rtl()) scroll.position.left() - barLook.divider - barLook.addWidth
+          else scroll.size.width() + barLook.divider)
         plus = Some(made)
         made
       }
@@ -165,10 +167,10 @@ class TabBar(current: Var[String], width: => Double, showOnFocus: Boolean = true
   private def placeTrailing(now: List[Component]): Unit = {
     placedTrailing.filterNot(c => now.exists(_ eq c)).foreach(c => children -= c)
     now.zipWithIndex.foreach { case (c, i) =>
-      def before: Double = (if (addMenu().isEmpty) 0.0 else TabAdd.width) + now.take(i).map(_.size.width()).sum
-      c.position.left := (if (Direction.rtl()) scroll.position.left() - TabBar.divider - before - c.size.width()
-        else scroll.size.width() + TabBar.divider + before)
-      c.position.top := (TabBar.height - c.size.height()) / 2.0
+      def before: Double = (if (addMenu().isEmpty) 0.0 else barLook.addWidth) + now.take(i).map(_.size.width()).sum
+      c.position.left := (if (Direction.rtl()) scroll.position.left() - barLook.divider - before - c.size.width()
+        else scroll.size.width() + barLook.divider + before)
+      c.position.top := (barLook.height - c.size.height()) / 2.0
       if (!children().exists(_ eq c)) children += c
     }
     placedTrailing = now
@@ -283,6 +285,12 @@ object TabBar {
   val height: Double = 44.0
   /** The room the divider before what trails the tabs takes, a line and a little space either side. */
   val divider: Double = 9.0
+
+  object defaults {
+    /** The sizes every tab bar and its tabs are drawn at (`TabBarLook`): EveryUI's own under the app's tokens,
+      * followed as they change, until the app gives its own. */
+    val look: Policy[TabBarLook] = new Policy(TabBarLook.fromTokens)
+  }
 
   /** What the "+" is called unless the app says (`addLabel`). */
   def addWord: String = {

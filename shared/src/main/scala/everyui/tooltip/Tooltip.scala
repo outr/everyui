@@ -236,16 +236,19 @@ object Tooltip {
     val in = slot(target)
     val root = target.window.root
     in.root = root
+    // the room round its content (`Theme.density`), read as it is made
+    val padX = Theme.density().of(10.0)
+    val padY = Theme.density().of(6.0)
     val plate = new Container {
-      size.width := math.min(content.size.width(), maxWidth()) + 20.0
-      size.height := content.size.height() + 12.0
+      size.width := math.min(content.size.width(), maxWidth()) + padX * 2.0
+      size.height := content.size.height() + padY * 2.0
       backgroundColor := Theme.raised()
       borderWidth @= 1.0
       borderColor := Theme.border()
-      radius @= 6.0
-      shadow @= Some(Shadow(0.0, 3.0, 12.0, Color.Black.withAlpha(0.4)))
-      content.position.left @= 10.0
-      content.position.top @= 6.0
+      radius @= Theme.shape().corner(Theme.shape().overlay, 6.0)
+      shadow @= Some(Theme.elevation().of(Shadow(0.0, 3.0, 12.0, Color.Black.withAlpha(0.4))))
+      content.position.left @= padX
+      content.position.top @= padY
       children += content
     }
     val place = () => placed(target, plate, tip, root)
@@ -326,23 +329,27 @@ object Tooltip {
     }
     val width = plate.size.width()
     val height = plate.size.height()
-    plate.position.left @= math.max(8.0, math.min(left + (target.size.width() - width) / 2.0,
-      root.size.width() - width - 8.0))
-    val under = bottom + 6.0
-    val roomUnder = root.size.height() - 8.0 - under
-    val roomOver = top - 6.0 - 8.0
+    // the least room to the screen's edges, and the gap to its component (`Theme.density`)
+    val edge = Theme.density().of(8.0)
+    val gap = Theme.density().of(6.0)
+    plate.position.left @= math.max(edge, math.min(left + (target.size.width() - width) / 2.0,
+      root.size.width() - width - edge))
+    val under = bottom + gap
+    val roomUnder = root.size.height() - edge - under
+    val roomOver = top - gap - edge
     val side = if (height <= roomUnder || roomUnder >= roomOver) TipSide.Below else TipSide.Above
     plate.position.top @= (
-      if (side == TipSide.Below) math.max(8.0, math.min(under, root.size.height() - 8.0 - height))
-      else math.max(8.0, top - height - 6.0))
+      if (side == TipSide.Below) math.max(edge, math.min(under, root.size.height() - edge - height))
+      else math.max(edge, top - height - gap))
     if (tip.side() != side) tip.side @= side
   }
 
   /** Words as a tip: small, wrapping past `widest`, a path after its slashes where it can and a word longer than that
     * where it must. */
   private def words(text: String): Component = {
+    val points = Theme.typeScale().size(Theme.typeScale().small, 12.5)
     val line = new TextView {
-      font.size @= 12.5
+      font.size @= points
       color := Theme.text()
       content @= text
     }
@@ -353,7 +360,7 @@ object Tooltip {
         whiteSpace @= WhiteSpace.Normal
         wrapAnywhere @= true
         size.width @= widest()
-        font.size @= 12.5
+        font.size @= points
         color := Theme.text()
         content @= text.replace("/", "/​")
       }

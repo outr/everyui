@@ -32,17 +32,20 @@ class LogPanel(val view: LogView = new LogView()) extends Container {
   val filterField: SearchField = new SearchField(LogWords.filter, 200.0)
   /** Whether the filter's words are a regular expression. */
   val filterRegex: Var[Boolean] = own(Var(false))
+  // its room round the toolbar and the lines, and the gap between them (`Theme.density`), read as it is made
+  private val pad = Theme.density().of(8.0)
+  private val gap = Theme.density().of(6.0)
 
   private val counted = new TextView {
     content := LogPanel.counted(view)
-    font.size @= 12.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().small, 12.0)
     color := (if (view.broken()) Theme.dangerText() else Theme.muted())
     align @= TextAlign.Center
-    size.width @= 68.0
+    size.width @= Theme.density().of(68.0)
   }
   private val hiddenCount = new TextView {
     content := (if (view.hidden() > 0) LogWords.hidden(view.hidden()) else "")
-    font.size @= 12.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().small, 12.0)
     color := Theme.muted()
   }
   private val chips: List[LevelChip] = LogLevel.all.map(l =>
@@ -50,16 +53,16 @@ class LogPanel(val view: LogView = new LogView()) extends Container {
 
   // a group of the toolbar's, each in it on the middle of a field's height (a stand of no width that tall)
   private def group(items: List[Component]): Container = new Container {
-    layout @= Some(HorizontalLayout(4.0, middle = true))
+    layout @= Some(HorizontalLayout(Theme.density().of(4.0), middle = true))
     children += new Container {
       size.width @= 0.0
-      size.height @= SearchField.height
+      size.height @= SearchField.defaults.look().height
     }
     children ++= items
   }
 
   private val toolbar: Container = new Container {
-    layout @= Some(FlowLayout(14.0, 6.0))
+    layout @= Some(FlowLayout(Theme.density().of(14.0), Theme.density().of(6.0)))
     children ++= List(
       group(List(searchField, counted,
         new IconButton(MaterialIcon.KeyboardArrowUp, LogWords.previous, () => view.previousMatch()),
@@ -72,20 +75,20 @@ class LogPanel(val view: LogView = new LogView()) extends Container {
         new LogToggle(view.following, LogWords.follow, MaterialIcon.VerticalAlignBottom),
         new IconButton(MaterialIcon.DeleteSweep, LogWords.clear, () => view.clear()))))
   }
-  toolbar.size.width := size.width() - 16.0
+  toolbar.size.width := size.width() - pad * 2.0
   toolbar.size.height := toolbar.children().map(c => c.position.top() + c.size.height()).maxOption.getOrElse(0.0)
 
   searchField.literal @= true
   filterField.literal @= true
   // narrower fields where the panel is narrow
-  searchField.size.width := math.max(140.0, math.min(260.0, size.width() - 16.0 - 230.0))
-  filterField.size.width := math.max(140.0, math.min(220.0, size.width() - 16.0 - 60.0))
+  searchField.size.width := math.max(140.0, math.min(260.0, size.width() - pad * 2.0 - 230.0))
+  filterField.size.width := math.max(140.0, math.min(220.0, size.width() - pad * 2.0 - 60.0))
 
-  layout @= Some(VerticalLayout(6.0))
-  padding @= 8.0
+  layout @= Some(VerticalLayout(gap))
+  padding @= pad
   backgroundColor := Theme.background()
-  view.size.width := size.width() - 16.0
-  view.size.height := math.max(0.0, size.height() - toolbar.size.height() - 22.0)
+  view.size.width := size.width() - pad * 2.0
+  view.size.height := math.max(0.0, size.height() - toolbar.size.height() - (pad * 2.0 + gap))
   size.width @= 800.0
   size.height @= 500.0
   children ++= List(toolbar, view)

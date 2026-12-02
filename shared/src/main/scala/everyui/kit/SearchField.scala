@@ -6,7 +6,8 @@ import everyui.event.{Key, KeyEvent}
 import everyui.font.MaterialIcon
 import everyui.list.ListRow
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.seam.Policy
+import everyui.theme.{Icons, Theme}
 import reactify.*
 
 /** A search box on one line, `SearchField.height` tall: a magnifier (or `glyph`) at its start, what it holds (or
@@ -44,13 +45,15 @@ class SearchField(hint: String = everyui.i18n.Words.search, width: Double = 320.
     * is the app's `Autofill.fallback`; `Some(Autofill.Off)` holds it out of them. */
   val autofill: Var[Option[Autofill]] = own(Var(None))
 
+  // the sizes it is drawn at (`SearchField.defaults.look`), read as it is made
+  private val fieldLook: SearchFieldLook = SearchField.defaults.look()
   private val native = Platform.nativeInput()
   private val direct = Platform.keyboardSupport()
   // the platform's field, where there is one: its focus taken again (`refocus`)
   private var platformField: Option[InputView] = None
-  private val icon = new MaterialIconView(glyph, 18.0)
+  private val icon = new MaterialIconView(glyph, fieldLook.glyph)
   icon.color := Theme.muted()
-  private val clear = new MaterialIconView(MaterialIcon.Close, 18.0)
+  private val clear = new MaterialIconView(Icons.close(), fieldLook.glyph)
   clear.color := Theme.muted()
   clear.visible := value().nonEmpty
   clear.tooltip := everyui.i18n.Words.clear
@@ -63,30 +66,31 @@ class SearchField(hint: String = everyui.i18n.Words.search, width: Double = 320.
 
   focusable @= true
   clickFocus @= true
-  radius @= 8.0
+  radius @= fieldLook.corner
   size.width @= width
-  size.height @= SearchField.height
+  size.height @= fieldLook.height
   borderWidth := (if (focused()) 2.0 else 1.0)
   borderColor := (if (focused()) Theme.accent() else Theme.edge())
   backgroundColor := (if (focused()) Theme.controlLit() else Theme.raised())
   semantics @= Semantics("search")
 
   // the words' room: past the magnifier, short of the ×
-  private val wordsWidth: Val[Double] = own(Val(math.max(20.0, size.width() - SearchField.lead - SearchField.trail)))
-  icon.position.left := ListRow.along(10.0, 18.0, size.width())
+  private val wordsWidth: Val[Double] = own(Val(math.max(20.0, size.width() - fieldLook.lead - fieldLook.trail)))
+  icon.position.left := ListRow.along(fieldLook.glyphInset, fieldLook.glyph, size.width())
   icon.position.top := (size.height() - icon.size.height()) / 2.0
-  clear.position.left := ListRow.along(size.width() - 28.0, 18.0, size.width())
+  clear.position.left := ListRow.along(size.width() - (fieldLook.glyphInset + fieldLook.glyph), fieldLook.glyph,
+    size.width())
   clear.position.top := (size.height() - clear.size.height()) / 2.0
 
   if (native) {
     val input = new InputView() {
-      font.size @= 14.0
+      font.size @= fieldLook.points
       color := Theme.text()
-      size.height @= 20.0
+      size.height @= fieldLook.line
     }
     input.size.width := wordsWidth()
-    input.position.left := ListRow.along(SearchField.lead, wordsWidth(), size.width())
-    input.position.top := (size.height() - 20.0) / 2.0
+    input.position.left := ListRow.along(fieldLook.lead, wordsWidth(), size.width())
+    input.position.top := (size.height() - fieldLook.line) / 2.0
     input.placeholder := placeholder()
     input.literal := literal()
     input.numeric := numeric()
@@ -118,12 +122,12 @@ class SearchField(hint: String = everyui.i18n.Words.search, width: Double = 320.
     val shown = new TextView {
       content := (if (value().isEmpty) placeholder() else value())
       color := (if (value().isEmpty) Theme.muted() else Theme.text())
-      font.size @= 14.0
+      font.size @= fieldLook.points
     }
     shown.maxWidth := wordsWidth()
     // a field is a line tall: what it shows is cut short at its end
     shown.textOverflow @= everyui.component.types.TextOverflow.Ellipsis
-    shown.position.left := ListRow.along(SearchField.lead, shown.size.width(), size.width())
+    shown.position.left := ListRow.along(fieldLook.lead, shown.size.width(), size.width())
     shown.position.top := (size.height() - shown.size.height()) / 2.0
     event.click.attach(_ => Platform.editField(placeholder(), value(), false,
       Autofill.resolve(autofill()).map(Autofill.token).getOrElse(""), numeric(), v => {
@@ -185,4 +189,10 @@ object SearchField {
   /** The room before the words (the magnifier) and after them (the ×). */
   val lead: Double = 36.0
   val trail: Double = 34.0
+
+  object defaults {
+    /** The sizes every search field is drawn at (`SearchFieldLook`): EveryUI's own under the app's tokens, followed as
+      * they change, until the app gives its own. */
+    val look: Policy[SearchFieldLook] = new Policy(SearchFieldLook.fromTokens)
+  }
 }

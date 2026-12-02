@@ -8,7 +8,8 @@ import reactify.*
 
 /** A cell of text: what `text` makes of the item, in the theme's colour or `colour`'s, set at the start of the cell or
   * where `align` says. */
-class TextCell[T](text: T => String, align: TextAlign = TextAlign.Start, points: Double = 13.0,
+class TextCell[T](text: T => String, align: TextAlign = TextAlign.Start,
+                  points: Double = VirtualTable.defaults.look().textPoints,
                   colour: T => Option[everyui.Color] = (_: T) => None) extends GridCell[T] {
   val label: TextView = new TextView {
     content := item().map(text).getOrElse("")

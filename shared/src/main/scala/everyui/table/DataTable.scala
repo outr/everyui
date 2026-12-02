@@ -19,7 +19,7 @@ import everyui.paging.PagedSource
 import everyui.render.{Gestures, Platform}
 import everyui.keymap.Chord
 import everyui.seam.{KeyCommand, Keys, Policy}
-import everyui.theme.{FocusLook, Lighting, Theme}
+import everyui.theme.{FocusLook, Icons, Lighting, Theme}
 import reactify.*
 
 /** A table of rows of words that the person can sort, filter, copy and export: an app's own data (`DataTable(columns,
@@ -196,6 +196,8 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
   // moved on as the source's rows come and go, for what reads them to follow
   private val sourced: Var[Int] = own(Var(0))
 
+  // the sizes its own controls are drawn at (`DataTable.defaults.look`), read as it is made
+  private[table] val tableLook: DataTableLook = DataTable.defaults.look()
   private val look = style.look
   private val pad = look.across
   private val columnCount: Val[Int] = own(Val(columns().size))
@@ -344,10 +346,10 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
   private lazy val near: Val[Boolean] = own(Val(hovered() || event.pointer.over() ||
     Focus.focused().exists(f => Focus.within(f, this))))
   // room beside the table for its tools, where it is narrower than its width
-  private val beside: Val[Boolean] = own(Val(size.width() - across() >= DataTable.toolSize + 6.0))
+  private val beside: Val[Boolean] = own(Val(size.width() - across() >= tableLook.toolSize + tableLook.toolGap))
   // the line over the table: the filter, or the tools on a touch screen with no room beside the table
   private val barred: Val[Boolean] = own(Val(filtering() || written().nonEmpty || (touch && offered() && !beside())))
-  private val barHeight: Val[Double] = own(Val(if (barred()) SearchField.height + 8.0 else 0.0))
+  private val barHeight: Val[Double] = own(Val(if (barred()) tableLook.fieldHeight + tableLook.barGap else 0.0))
   private val leftShade = shade(true)
   private val rightShade = shade(false)
   private var bar: Option[Container] = None
@@ -374,7 +376,7 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
   rows.content.children ++= List(body, lines)
   rows.size.width := across()
   rows.size.height := (if (maxHeight() <= 0.0) body.size.height()
-    else math.min(body.size.height(), math.max(DataTable.toolSize * 2.0, maxHeight() - headHeight())))
+    else math.min(body.size.height(), math.max(tableLook.toolSize * 2.0, maxHeight() - headHeight())))
   rows.position.top := headHeight()
   grid.size.width := across()
   grid.size.height := headHeight() + rows.size.height()
@@ -568,15 +570,15 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     val some = chosen
     val paged = source.nonEmpty
     (if (copies && some.nonEmpty) List(MenuItem(TableWords.copyRows(some.size), () => copySelection(),
-      MaterialIcon.ContentCopy)) else Nil) ++
+      Icons.copy())) else Nil) ++
       (if (copies) List(MenuItem(if (paged) TableWords.copyLoaded(loaded.size) else TableWords.copy, () => copy(),
-        MaterialIcon.ContentCopy), MenuItem(if (paged) TableWords.copyLoadedMarkdown else TableWords.copyMarkdown,
+        Icons.copy()), MenuItem(if (paged) TableWords.copyLoadedMarkdown else TableWords.copyMarkdown,
         () => copyMarkdown(), MaterialIcon.Code)) else Nil) ++
       (if (copies && saves) List(MenuItem.separator) else Nil) ++
       (if (saves && written().nonEmpty) List(MenuItem(TableWords.stopExport, () => stopExporting(), MaterialIcon.Close))
-      else if (saves) List(MenuItem(TableWords.exportCsv, () => exportCsv(), MaterialIcon.Download),
+      else if (saves) List(MenuItem(TableWords.exportCsv, () => exportCsv(), Icons.download()),
         MenuItem(TableWords.exportMarkdown, () => exportMarkdown(), MaterialIcon.Description)) ++
-        (if (paged) List(MenuItem(TableWords.exportLoaded, () => exportLoaded(), MaterialIcon.Download)) else Nil)
+        (if (paged) List(MenuItem(TableWords.exportLoaded, () => exportLoaded(), Icons.download())) else Nil)
       else Nil)
   }
 
@@ -819,7 +821,7 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     size.height @= heights.estimate
     children ++= (0 until columnCount()).toVector.map(c => new Container {
       backgroundColor := Theme.muted().withAlpha(0.18)
-      radius @= 3.0
+      radius @= tableLook.placeholderCorner
       size.height @= math.round(style.points * 0.7).toDouble
       size.width := math.max(8.0, (columnWidth(c) - pad * 2.0) * 0.6)
       position.left := columnLeft(c) + pad
@@ -881,8 +883,8 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
 
   /** Where the header's arrow goes, by column `c`'s words `width` wide. */
   private[table] def arrowLeft(c: Int, width: Double): Double =
-    if (mirrored) cellLeft(c, width, header = true) - DataTable.arrowSize(style.points) - 2.0
-    else cellLeft(c, width, header = true) + width + 2.0
+    if (mirrored) cellLeft(c, width, header = true) - DataTable.arrowSize(style.points) - tableLook.arrowGap
+    else cellLeft(c, width, header = true) + width + tableLook.arrowGap
 
   /** `cell` of column `c` measured out of sight with the others, on one line or a word to a line (`words`). */
   private[table] def twin(cell: DataCell, c: Int, words: Boolean, header: Boolean): RichText = {
@@ -1063,10 +1065,10 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
       Some(Gradient(90.0, if (leftSide) List(GradientStop(tint, 0.0), GradientStop(gone, 1.0))
       else List(GradientStop(gone, 0.0), GradientStop(tint, 1.0))))
     }
-    size.width @= DataTable.shadeWidth
+    size.width @= tableLook.shade
     size.height := grid.size.height()
     position.top := barHeight()
-    position.left := gridLeft() + (if (leftSide) 0.0 else scroll.size.width() - DataTable.shadeWidth)
+    position.left := gridLeft() + (if (leftSide) 0.0 else scroll.size.width() - tableLook.shade)
     // the start shows more once scrolled from it, the end while it has not reached it
     visible := {
       val atStart = leftSide != fromRight()
@@ -1103,7 +1105,7 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     filter.attach(v => if (search.value() != v) search.value @= v)
     search.exitFocus(Key.ArrowDown, grid)
     val count = new TextView {
-      font.size @= 12.5
+      font.size @= tableLook.countPoints
       color := Theme.muted()
       content := counted()
     }
@@ -1111,20 +1113,22 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     val stop = new everyui.component.IconButton(MaterialIcon.Close, TableWords.stopExport, () => stopExporting())
     stop.visible := written().nonEmpty
     val line = new Container {
-      size.height @= SearchField.height
+      size.height @= tableLook.fieldHeight
     }
     line.visible := barred()
     line.size.width := size.width()
-    search.size.width := math.max(120.0, math.min(240.0, size.width() - count.size.width() - DataTable.toolSize - 24.0))
+    search.size.width := math.max(120.0, math.min(240.0, size.width() - count.size.width() - tableLook.toolSize -
+      tableLook.searchRoom))
     search.visible := filtering()
     search.position.left := ListRow.along(0.0, search.size.width(), line.size.width())
     count.visible := filtering() || written().nonEmpty
     // after the field, or at the start where there is none
-    val countAt: Val[Double] = own(Val(if (filtering()) search.size.width() + 10.0 else 0.0))
+    val countAt: Val[Double] = own(Val(if (filtering()) search.size.width() + tableLook.countGap else 0.0))
     count.position.left := ListRow.along(countAt(), count.size.width(), line.size.width())
-    count.position.top := (SearchField.height - count.size.height()) / 2.0
-    stop.position.left := ListRow.along(countAt() + count.size.width() + 4.0, stop.size.width(), line.size.width())
-    stop.position.top := (SearchField.height - stop.size.height()) / 2.0
+    count.position.top := (tableLook.fieldHeight - count.size.height()) / 2.0
+    stop.position.left := ListRow.along(countAt() + count.size.width() + tableLook.stopGap, stop.size.width(),
+      line.size.width())
+    stop.position.top := (tableLook.fieldHeight - stop.size.height()) / 2.0
     line.children ++= List(search, count, stop)
     bar = Some(line)
     children += line
@@ -1137,25 +1141,25 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
   private def placeTools(): Unit = if (offered() && toolButton.isEmpty && (touch || near() || barred())) {
     val button = toolsButton()
     toolButton = Some(button)
-    val side = DataTable.toolSize
+    val side = tableLook.toolSize
     button.visible := offered() && (touch || barred() || near() || button.focused())
     button.position.left := {
       val width = size.width()
       if (barred()) ListRow.along(width - side, side, width)
-      else if (beside()) (if (mirrored) gridLeft() - side - 6.0 else across() + 6.0)
-      else if (mirrored) gridLeft() + 3.0
-      else math.min(width, across()) - side - 3.0
+      else if (beside()) (if (mirrored) gridLeft() - side - tableLook.toolGap else across() + tableLook.toolGap)
+      else if (mirrored) gridLeft() + tableLook.toolInset
+      else math.min(width, across()) - side - tableLook.toolInset
     }
-    button.position.top := (if (barred()) (SearchField.height - side) / 2.0
+    button.position.top := (if (barred()) (tableLook.fieldHeight - side) / 2.0
       else barHeight() + math.max(0.0, (headHeight() - side) / 2.0))
     children += button
   }
 
   private def toolsButton(): Container = new Container {
-    private val glyph = new MaterialIconView(MaterialIcon.MoreVert, 18.0)
-    size.width @= DataTable.toolSize
-    size.height @= DataTable.toolSize
-    radius @= 6.0
+    private val glyph = new MaterialIconView(Icons.more(), tableLook.toolGlyph)
+    size.width @= tableLook.toolSize
+    size.height @= tableLook.toolSize
+    radius @= tableLook.toolCorner
     focusable @= true
     tapSlop @= true
     tooltip := TableWords.actions
@@ -1164,8 +1168,8 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
       else if (event.pointer.over()) Theme.controlLit()
       else if (!barred() && !beside()) Theme.raised() else Color.Clear)
     glyph.color := (if (focusShown() || event.pointer.over()) Theme.text() else Theme.muted())
-    glyph.position.left := (DataTable.toolSize - glyph.size.width()) / 2.0
-    glyph.position.top := (DataTable.toolSize - glyph.size.height()) / 2.0
+    glyph.position.left := (tableLook.toolSize - glyph.size.width()) / 2.0
+    glyph.position.top := (tableLook.toolSize - glyph.size.height()) / 2.0
     children += glyph
     event.click.attach { e =>
       e.consume()
@@ -1368,10 +1372,10 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     val own = rowMenu().map(_(ref)).getOrElse(Nil)
     val reverts = onRevert().toList.flatMap { revert =>
       val cell = ref.column.filter(c => cellStates().contains((ref.row, c))).map(c =>
-        MenuItem(TableWords.revertCell, () => revert(Revert(ref.row, Some(c))), MaterialIcon.Undo))
+        MenuItem(TableWords.revertCell, () => revert(Revert(ref.row, Some(c))), Icons.undo()))
       val edited = ref.rows.filter(pending)
       val rows = if (edited.isEmpty) None else Some(MenuItem(TableWords.revertRows(edited.size),
-        () => edited.foreach(r => revert(Revert(r))), MaterialIcon.Undo))
+        () => edited.foreach(r => revert(Revert(r))), Icons.undo()))
       cell.toList ++ rows.toList
     }
     own ++ (if (own.nonEmpty && reverts.nonEmpty) List(MenuItem.separator) else Nil) ++ reverts
@@ -1422,12 +1426,12 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
       val now = at(e).map(_._1).filter(_ >= 0)
       if (now != over()) over @= now
     })
-    val side = DataTable.rowButtonSize
+    val side = tableLook.rowButton
     val button: Container = new Container {
-      private val glyph = new MaterialIconView(MaterialIcon.MoreVert, 16.0)
+      private val glyph = new MaterialIconView(Icons.more(), tableLook.rowGlyph)
       size.width @= side
       size.height @= side
-      radius @= 5.0
+      radius @= tableLook.rowButtonCorner
       tapSlop @= true
       tooltip := TableWords.rowActions
       semantics := Semantics.button(TableWords.rowActions)
@@ -1451,9 +1455,9 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     button.visible := top().nonEmpty && near() && (rowMenu().nonEmpty || over().exists(pending))
     button.position.top := top().getOrElse(0.0)
     button.position.left := {
-      if (beside()) (if (mirrored) gridLeft() - side - 6.0 else across() + 6.0)
-      else if (mirrored) gridLeft() + 3.0 + (if (Direction.rtl()) gutter() else 0.0)
-      else gridLeft() + scroll.size.width() - gutter() - side - 3.0
+      if (beside()) (if (mirrored) gridLeft() - side - tableLook.toolGap else across() + tableLook.toolGap)
+      else if (mirrored) gridLeft() + tableLook.toolInset + (if (Direction.rtl()) gutter() else 0.0)
+      else gridLeft() + scroll.size.width() - gutter() - side - tableLook.toolInset
     }
     children += button
   }
@@ -1534,9 +1538,9 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     val editor = new everyui.list.RowEditor(before)
     editor.visible := rowOf(row).nonEmpty
     editor.position.left := columnLeft(c)
-    editor.size.width := math.max(DataTable.toolSize * 2.0, columnWidth(c))
+    editor.size.width := math.max(tableLook.toolSize * 2.0, columnWidth(c))
     editor.position.top := headHeight() + rowOf(row).map(_.position.top()).getOrElse(0.0) - rows.offset()
-    editor.size.height := math.max(DataTable.editHeight, rowOf(row).map(_.size.height()).getOrElse(0.0))
+    editor.size.height := math.max(tableLook.editHeight, rowOf(row).map(_.size.height()).getOrElse(0.0))
     var done = false
     def finish(text: String, left: Boolean): Unit = if (!done) {
       if (text == before) close()
@@ -1696,6 +1700,12 @@ object DataTable {
   val toolSize: Double = 26.0
   /** How big a row's ⋮ is, at the end of the row the pointer is over (`rowMenu`). */
   val rowButtonSize: Double = 22.0
+
+  object defaults {
+    /** The sizes every table's own controls are drawn at (`DataTableLook`): EveryUI's own under the app's tokens,
+      * followed as they change, until the app gives its own. */
+    val look: Policy[DataTableLook] = new Policy(DataTableLook.fromTokens)
+  }
 
   /** A table of `rows` of words under `columns`. */
   def apply(columns: Vector[DataColumn], rows: Vector[Vector[String]]): DataTable =

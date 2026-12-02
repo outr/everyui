@@ -61,11 +61,13 @@ object Dialogs {
              okLabel: String = Words.ok, cancelLabel: String = Words.cancel, secure: Boolean = false): Task[Option[String]] = {
     val reply = new Reply[Option[String]]
     var panel: DialogPanel = null
-    val width = DialogPanel.width - DialogPanel.textSize() * 2.9 - 24.0
+    // the dialog's inside, less the room kept round a body of controls (`DialogPanel.defaults.look`)
+    val panelLook = DialogPanel.defaults.look()
+    val width = DialogPanel.width - panelLook.margin * 2.0 - DialogPanel.ring * 2.0
     val field = new TextInput(label, secure, width)
     field.value @= initial
     val problem: Var[String] = Var("")
-    val error = TextView.line(problem(), DialogPanel.textSize() * 0.9, Theme.dangerText(), widest = width)
+    val error = TextView.line(problem(), panelLook.points * 0.9, Theme.dangerText(), widest = width)
     field.value.attach(_ => problem @= "")
     val ok = DialogAction.async(okLabel, default = true) { done =>
       val words = field.value()
@@ -96,11 +98,14 @@ object Dialogs {
   }
 
   /** A message as a body: words wrapped to the dialog's width. */
-  private def words(message: String): List[Component] = if (message.isEmpty) Nil else List(new TextView {
-    whiteSpace @= WhiteSpace.Normal
-    size.width @= DialogPanel.width - DialogPanel.textSize() * 2.9
-    font.size @= DialogPanel.textSize()
-    color := Theme.text()
-    content @= message
-  })
+  private def words(message: String): List[Component] = if (message.isEmpty) Nil else {
+    val panelLook = DialogPanel.defaults.look()
+    List(new TextView {
+      whiteSpace @= WhiteSpace.Normal
+      size.width @= DialogPanel.width - panelLook.margin * 2.0
+      font.size @= panelLook.points
+      color := Theme.text()
+      content @= message
+    })
+  }
 }

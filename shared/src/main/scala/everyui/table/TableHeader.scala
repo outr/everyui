@@ -26,15 +26,17 @@ class TableHeader[T](table: VirtualTable[T]) extends Container {
 
   private def heading(column: GridColumn[T]): Container = {
     val key = column.key
+    val gl = table.gridLook
     val title = new TextView {
       content @= column.title
-      font.size @= 12.0
+      font.size @= gl.headerPoints
       font.weight @= FontWeight.SemiBold
       color := Theme.muted()
     }
-    val arrow = new MaterialIconView(MaterialIcon.ArrowUpward, 14.0) {
-      icon := (if (table.sort().exists(s => s.column == key && !s.ascending)) MaterialIcon.ArrowDownward
-        else MaterialIcon.ArrowUpward)
+    // the room the arrow takes beside the title, with its gap
+    val sortRoom = gl.sortArrow + gl.sortGap
+    val arrow = new MaterialIconView(gl.sortUp, gl.sortArrow) {
+      icon := (if (table.sort().exists(s => s.column == key && !s.ascending)) gl.sortDown else gl.sortUp)
       color := Theme.accent()
       visible := table.sort().exists(_.column == key)
     }
@@ -49,13 +51,13 @@ class TableHeader[T](table: VirtualTable[T]) extends Container {
       position.left := ListRow.along(table.startOf(key) - table.scrollX(), size.width(), TableHeader.this.size.width())
       // at the end, the arrow before the title (at the start where the column is too narrow for both)
       private def atEnd: Boolean =
-        column.align == TextAlign.End && size.width() >= title.size.width() + ListRow.inset * 2.0 + 18.0
-      title.position.left := ListRow.along(if (atEnd) size.width() - ListRow.inset - title.size.width() else ListRow.inset,
+        column.align == TextAlign.End && size.width() >= title.size.width() + gl.inset * 2.0 + sortRoom
+      title.position.left := ListRow.along(if (atEnd) size.width() - gl.inset - title.size.width() else gl.inset,
         title.size.width(), size.width())
       title.position.top := (size.height() - title.size.height()) / 2.0
-      arrow.position.left := ListRow.along(if (atEnd) size.width() - ListRow.inset - title.size.width() - 18.0
-        else ListRow.inset + title.size.width() + 4.0, 14.0, size.width())
-      arrow.position.top := (size.height() - 14.0) / 2.0
+      arrow.position.left := ListRow.along(if (atEnd) size.width() - gl.inset - title.size.width() - sortRoom
+        else gl.inset + title.size.width() + gl.sortGap, gl.sortArrow, size.width())
+      arrow.position.top := (size.height() - gl.sortArrow) / 2.0
       handle.size.height := size.height()
       handle.position.left := ListRow.along(size.width() - TableHeader.grip, TableHeader.grip, size.width())
       size.width.attach(w => clipTo(w, size.height()))
@@ -122,11 +124,12 @@ class TableHeader[T](table: VirtualTable[T]) extends Container {
   // over the tick boxes: every row, none, or some
   private def checkAll(): Container = {
     val key = VirtualTable.checkKey
-    val box = new MaterialIconView(MaterialIcon.CheckBoxOutlineBlank, 18.0) {
+    val gl = table.gridLook
+    val box = new MaterialIconView(gl.unchecked, gl.checkGlyph) {
       icon := {
         val chosen = table.chosenCount
-        if (chosen == 0) MaterialIcon.CheckBoxOutlineBlank
-        else if (chosen >= table.list.count && table.list.count > 0) MaterialIcon.CheckBox
+        if (chosen == 0) gl.unchecked
+        else if (chosen >= table.list.count && table.list.count > 0) gl.checked
         else MaterialIcon.IndeterminateCheckBox
       }
       color := (if (table.chosenCount > 0) Theme.accent() else Theme.muted())
@@ -136,8 +139,8 @@ class TableHeader[T](table: VirtualTable[T]) extends Container {
       size.height := TableHeader.this.size.height()
       visible := table.widthOf(key) > 0.0
       position.left := ListRow.along(table.startOf(key) - table.scrollX(), size.width(), TableHeader.this.size.width())
-      box.position.left := (size.width() - 18.0) / 2.0
-      box.position.top := (size.height() - 18.0) / 2.0
+      box.position.left := (size.width() - gl.checkGlyph) / 2.0
+      box.position.top := (size.height() - gl.checkGlyph) / 2.0
       cursor @= "pointer"
       children += box
       event.click.attach(_ => table.toggleAll())
@@ -160,7 +163,7 @@ class TableHeader[T](table: VirtualTable[T]) extends Container {
     }
   }
 
-  size.height @= TableHeader.height
+  size.height @= table.gridLook.headerHeight
   backgroundColor := Theme.surface()
   private val rule: Component = new Container {
     size.height @= 1.0

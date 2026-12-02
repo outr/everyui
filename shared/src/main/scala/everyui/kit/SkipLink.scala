@@ -18,25 +18,28 @@ import reactify.*
   *   children ++= List(header, sidebar, content, new SkipLink(content))
   * }}} */
 class SkipLink(to: => Component, label: => String = Words.skipToContent) extends Container {
+  // its room about the words (`Theme.density`), read as it is made
+  private val padX = Theme.density().of(14.0)
+  private val padY = Theme.density().of(8.0)
   private val words = new TextView {
     content := label
-    font.size @= 14.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().body, 14.0)
     color := Theme.onAccent()
-    position.left @= 14.0
-    position.top @= 8.0
+    position.left @= padX
+    position.top @= padY
   }
   tabFirst = true
   focusable @= !Platform.remoteNavigation()
   visible @= !Platform.remoteNavigation()
   semantics := Semantics("link", label = label)
-  position.left @= 8.0
-  position.top @= 8.0
+  position.left @= Theme.density().of(8.0)
+  position.top @= Theme.density().of(8.0)
   // no room at all until it has the focus, so no press meant for what is under it lands on it
-  size.width := (if (focused()) words.size.width() + 28.0 else 0.0)
-  size.height := (if (focused()) words.size.height() + 16.0 else 0.0)
-  radius @= 6.0
+  size.width := (if (focused()) words.size.width() + padX * 2.0 else 0.0)
+  size.height := (if (focused()) words.size.height() + padY * 2.0 else 0.0)
+  radius @= Theme.shape().corner(Theme.shape().button, 6.0)
   backgroundColor := Theme.accent()
-  shadow @= Some(Shadow(0.0, 2.0, 8.0, Color.Black.withAlpha(0.4)))
+  shadow @= Some(Theme.elevation().of(Shadow(0.0, 2.0, 8.0, Color.Black.withAlpha(0.4))))
   // there to be found by the keys, not seen until then
   opacity := (if (focused()) 1.0 else 0.0)
   children += words

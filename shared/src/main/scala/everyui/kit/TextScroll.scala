@@ -10,6 +10,8 @@ import reactify.*
   * until there is no further to go, when they move the focus on as usual. A thin rail in the accent down its left edge
   * says the focus is on it, since a page of text has nothing else to light up. */
 class TextScroll extends ScrollContainer {
+  /** How far its words stand in from the rail (`TextScroll.gutter` under `Theme.density`), read as it is made. */
+  private[everyui] val railRoom: Double = Theme.density().of(TextScroll.gutter)
   focusable @= true
   step @= 140.0
   glide @= 0.15
@@ -17,13 +19,13 @@ class TextScroll extends ScrollContainer {
   private val mark = new Container {
     size.width @= 3.0
     size.height := TextScroll.this.size.height()
-    radius @= 1.5
+    radius @= Theme.shape().of(1.5)
     backgroundColor := (if (TextScroll.this.focusShown()) Theme.accent() else Color.Clear)
   }
   children += mark
   // the words stand clear of the rail (TextScroll.framed keeps their width)
-  content.position.left @= TextScroll.gutter
-  content.size.width := size.width() - TextScroll.gutter
+  content.position.left @= railRoom
+  content.size.width := size.width() - railRoom
 
   override def keepsKey(key: Key): Boolean =
     (key == Key.ArrowUp && offset() > 0.0) ||
@@ -38,8 +40,8 @@ object TextScroll {
     * the words keep all their width (inside the scroll's own box they would lose the gutter at the right, where the
     * scroll cuts them off), and the rail shows, since a plain box does not clip what stands out of it. */
   def framed(scroll: TextScroll, across: Double): Container = {
-    scroll.position.left @= -gutter
-    scroll.size.width @= across + gutter
+    scroll.position.left @= -scroll.railRoom
+    scroll.size.width @= across + scroll.railRoom
     new Container {
       size.width @= across
       size.height := scroll.size.height()

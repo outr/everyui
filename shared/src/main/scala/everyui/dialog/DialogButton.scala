@@ -10,7 +10,8 @@ import reactify.*
 
 /** A dialog's button: its label on an outlined plate, the default one's in the accent and a dangerous one's in the
   * danger colour, lit and ringed under the focus. An async action spins in place while its work runs. */
-class DialogButton(val action: DialogAction, points: Double = 14.0) extends Container {
+class DialogButton(val action: DialogAction, points: Double = Theme.typeScale().size(Theme.typeScale().body, 14.0))
+  extends Container {
   private val tint: () => Color = () =>
     if (action.danger) Theme.dangerText() else if (action.default) Theme.accentText() else Theme.text()
   private val text = new TextView {
@@ -21,18 +22,20 @@ class DialogButton(val action: DialogAction, points: Double = 14.0) extends Cont
   }
   // the spinner leads the label while work runs, and takes no room until then
   private val spinner = new Spinner(points + 2.0, tint)
-  private val line = Row(8.0, middle = true)(spinner, text)
+  private val line = Row(Theme.density().of(8.0), middle = true)(spinner, text)
   private val async = new AsyncPress(show => {
     spinner.visible @= show
     spinner.size.width @= (if (show) points + 2.0 else 0.0)
   })
-  private val tall = points * 1.5 + 18.0
+  // its height and the room either side of its label (`Theme.density`), read as it is made
+  private val tall = points * 1.5 + Theme.density().of(18.0)
+  private val sides = Theme.density().of(points * 2.5)
 
   focusable @= true
-  size.width := line.size.width() + points * 2.5
+  size.width := line.size.width() + sides
   semantics @= Semantics.button()
   size.height @= tall
-  radius @= points * 0.7
+  radius @= Theme.shape().corner(Theme.shape().button, points * 0.7)
   borderWidth := (if (focusShown()) FocusLook.widthOf(2.5) else 1.0)
   borderColor := (if (focusShown()) FocusLook.ringOf(Theme.accent())
     else if (action.danger) Theme.danger() else Theme.border())

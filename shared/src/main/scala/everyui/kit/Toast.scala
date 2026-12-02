@@ -4,10 +4,9 @@ import everyui.component.*
 import everyui.component.types.{Semantics, WhiteSpace}
 import everyui.event.{PointerDrag, ScrollPress}
 import everyui.focus.Focus
-import everyui.font.MaterialIcon
 import everyui.i18n.Words
 import everyui.render.Platform
-import everyui.theme.Theme
+import everyui.theme.{Icons, Theme}
 import everyui.{Color, Shadow, ui}
 import reactify.*
 
@@ -118,6 +117,14 @@ object Toast {
     in.made += 1
     val mark = in.made
     val plate = new Container
+    // its room about the words, the gaps to its action and close button, and the room it leaves the screen's sides
+    // (`Theme.density`), read as it is made
+    val pad = Theme.density().of(20.0)
+    val padY = Theme.density().of(14.0)
+    val gap = Theme.density().of(12.0)
+    val closeGap = Theme.density().of(4.0)
+    val closeEnd = Theme.density().of(8.0)
+    val sides = Theme.density().of(160.0)
     // a close button after the action, where a pointer or a finger is used: what a screen reader closes it with
     val closable = action.nonEmpty && !Platform.remoteNavigation()
     // the action after the words, which does it and takes the message away
@@ -128,25 +135,25 @@ object Toast {
       }, ButtonStyle.Text)
     }
     val close: Option[IconButton] =
-      if (closable) Some(new IconButton(MaterialIcon.Close, Words.close, () => gone(in, root, plate))) else None
+      if (closable) Some(new IconButton(Icons.close(), Words.close, () => gone(in, root, plate))) else None
     val tail: List[Component] = button.toList ++ close.toList
     val text = new TextView {
       whiteSpace @= WhiteSpace.Normal
       // (less the room of what follows the words, where something does)
-      size.width := math.min(560.0, root.size.width() - 160.0 -
-        button.map(b => b.size.width() + 12.0).getOrElse(0.0) - close.map(c => c.size.width() - 8.0).getOrElse(0.0))
-      font.size @= 14.0
+      size.width := math.min(560.0, root.size.width() - sides - button.map(b => b.size.width() + gap).getOrElse(0.0) -
+        close.map(c => c.size.width() - (pad - closeGap - closeEnd)).getOrElse(0.0))
+      font.size @= Theme.typeScale().size(Theme.typeScale().body, 14.0)
       color := Theme.text()
       content @= words
     }
-    text.position.left @= 20.0
+    text.position.left @= pad
     text.position.top := (plate.size.height() - text.size.height()) / 2.0
     button.foreach { b =>
-      b.position.left := text.position.left() + text.size.width() + 12.0
+      b.position.left := text.position.left() + text.size.width() + gap
       b.position.top := (plate.size.height() - b.size.height()) / 2.0
     }
     close.foreach { c =>
-      c.position.left := button.map(b => b.position.left() + b.size.width()).getOrElse(0.0) + 4.0
+      c.position.left := button.map(b => b.position.left() + b.size.width()).getOrElse(0.0) + closeGap
       c.position.top := (plate.size.height() - c.size.height()) / 2.0
     }
     // how far a swipe has drawn it toward its edge, where the finger went down, and the furthest it went either way
@@ -155,13 +162,13 @@ object Toast {
     val went: Var[Double] = plate.own(Var(0.0))
     // whether the last press on it was a drag, whose click (where the platform makes one) is not a tap
     val dragged: Var[Boolean] = plate.own(Var(false))
-    plate.size.width := close.map(c => c.position.left() + c.size.width() + 8.0)
-      .orElse(button.map(b => b.position.left() + b.size.width() + 20.0))
-      .getOrElse(text.size.width() + 40.0)
-    plate.size.height := math.max(text.size.height(), tail.map(_.size.height()).foldLeft(0.0)(math.max)) + 28.0
+    plate.size.width := close.map(c => c.position.left() + c.size.width() + closeEnd)
+      .orElse(button.map(b => b.position.left() + b.size.width() + pad))
+      .getOrElse(text.size.width() + pad * 2.0)
+    plate.size.height := math.max(text.size.height(), tail.map(_.size.height()).foldLeft(0.0)(math.max)) + padY * 2.0
     plate.backgroundColor := Theme.raised()
-    plate.radius @= 8.0
-    plate.shadow @= Some(Shadow(0.0, 4.0, 16.0, Color.Black.withAlpha(0.5)))
+    plate.radius @= Theme.shape().corner(Theme.shape().overlay, 8.0)
+    plate.shadow @= Some(Theme.elevation().of(Shadow(0.0, 4.0, 16.0, Color.Black.withAlpha(0.5))))
     plate.children ++= text :: tail
     // a bar of the tone's colour at its start, but for Info
     // (following the theme as it changes)

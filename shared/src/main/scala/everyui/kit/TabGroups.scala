@@ -676,18 +676,21 @@ class TabGroups[K](val label: K => String, val content: K => Component, val id: 
   private[kit] def dragTo(x: Double, y: Double): Unit = pressed.foreach { case (_, k, x0, y0) =>
     if (!dragging && math.abs(x - x0) + math.abs(y - y0) > TabGroups.dragStart) {
       dragging = true
-      val words = TextView.bound(label(k), 13.0, Theme.text())
-      words.position.left @= 10.0
-      words.position.top @= 5.0
+      // its room about the words (`Theme.density`), read as it is made
+      val padX = Theme.density().of(10.0)
+      val padY = Theme.density().of(5.0)
+      val words = TextView.bound(label(k), Theme.typeScale().size(Theme.typeScale().small, 13.0), Theme.text())
+      words.position.left @= padX
+      words.position.top @= padY
       val tag = new Container {
         backgroundColor := Theme.raised()
         borderColor := Theme.accent()
         borderWidth @= 1.0
-        radius @= 4.0
-        shadow @= Some(Shadow(0.0, 2.0, 8.0, Theme.backdrop()))
+        radius @= Theme.shape().corner(Theme.shape().overlay, 4.0)
+        shadow @= Some(Theme.elevation().of(Shadow(0.0, 2.0, 8.0, Theme.backdrop())))
         opacity @= 0.92
-        size.width := words.size.width() + 20.0
-        size.height := words.size.height() + 10.0
+        size.width := words.size.width() + padX * 2.0
+        size.height := words.size.height() + padY * 2.0
         children += words
       }
       ghost = Some(tag)
@@ -741,13 +744,13 @@ class TabGroups[K](val label: K => String, val content: K => Component, val id: 
     showing.find(g => x >= g.absoluteLeft && x < g.absoluteLeft + g.size.width() && y >= g.absoluteTop &&
       y < g.absoluteTop + g.size.height()).map { g =>
       val across = (x - g.absoluteLeft) / math.max(1.0, g.size.width())
-      val down = (y - g.absoluteTop - TabBar.height) / math.max(1.0, g.body.size.height())
+      val down = (y - g.absoluteTop - g.bar.barLook.height) / math.max(1.0, g.body.size.height())
       val rtl = Direction.rtl()
       val edges = List(
         (across, if (rtl) TabDropZone.End else TabDropZone.Start),
         (1.0 - across, if (rtl) TabDropZone.Start else TabDropZone.End),
         (down, TabDropZone.Top), (1.0 - down, TabDropZone.Bottom)).filter(_._1 < TabGroups.edge)
-      if (y < g.absoluteTop + TabBar.height || edges.isEmpty) {
+      if (y < g.absoluteTop + g.bar.barLook.height || edges.isEmpty) {
         // among the tabs: before the first whose middle is past the pointer, in the reading direction
         val tabs = g.bar.tabs()
         val before = tabs.indexWhere { t =>
@@ -762,7 +765,7 @@ class TabGroups[K](val label: K => String, val content: K => Component, val id: 
   private def light(): Unit = landing match {
     case Some((g, where, _)) =>
       val left = g.absoluteLeft - absoluteLeft
-      val top = g.absoluteTop - absoluteTop + TabBar.height
+      val top = g.absoluteTop - absoluteTop + g.bar.barLook.height
       val w = g.size.width()
       val h = g.body.size.height()
       val atLeft = (where == TabDropZone.Start) != Direction.rtl()
@@ -843,9 +846,11 @@ object TabGroups {
   def unmaximizeWord: String = word("tabs.unmaximize", "Show All Groups")
   /** The dot after the label of a tab holding unsaved work (`TabGroups.dirty`). */
   def dirtyDot(): Component = new Container {
-    size.width @= 8.0
-    size.height @= 8.0
-    radius @= 4.0
+    // (its size under `Theme.density`, read as it is made)
+    private val across = Theme.density().of(8.0)
+    size.width @= across
+    size.height @= across
+    radius @= across / 2.0
     backgroundColor := Theme.text()
   }
 

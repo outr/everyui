@@ -11,7 +11,7 @@ import everyui.list.{ListSource, VirtualList}
 import everyui.menu.{Menu, MenuItem}
 import everyui.render.Platform
 import everyui.seam.Keys
-import everyui.theme.Theme
+import everyui.theme.{Icons, Theme}
 import reactify.*
 
 /** A log as a terminal shows it, natively: lines in their ANSI colours and styles (`AnsiParser`), in a monospaced
@@ -86,6 +86,11 @@ class LogView(val options: LogOptions = LogOptions()) extends Container {
   val advance: Var[Double] = own(Var(points * 0.6))
   /** How far down its line a line's words start, to sit in the middle of it: measured with `advance`. */
   val textTop: Var[Double] = own(Var(points * 0.12))
+  // the room either side of the gutter's words, the corner of a match's mark and how far the jump to the newest line
+  // sits up from the foot (`Theme.density`, `Theme.shape`), read as it is made
+  private[log] val gutterInset: Double = Theme.density().of(4.0)
+  private[log] val markCorner: Double = Theme.shape().of(2.0)
+  private val jumpInset: Double = Theme.density().of(12.0)
 
   private val parser = new AnsiParser
   private val store = new LogStore(math.max(1, options.maxLines))
@@ -130,11 +135,12 @@ class LogView(val options: LogOptions = LogOptions()) extends Container {
 
   private val jump: Button = Button.bound(
     if (unseen() > 0) LogWords.newCount(unseen()) else LogWords.jumpToLatest,
-    () => toLatest(), ButtonStyle.Filled, Some(MaterialIcon.ArrowDownward), 12.5)
+    () => toLatest(), ButtonStyle.Filled, Some(MaterialIcon.ArrowDownward),
+    Theme.typeScale().size(Theme.typeScale().small, 12.5))
   jump.visible := !following() && count() > 0
-  jump.shadow @= Some(everyui.Shadow(0.0, 2.0, 8.0, everyui.Color.Black.withAlpha(0.3)))
+  jump.shadow @= Some(Theme.elevation().of(everyui.Shadow(0.0, 2.0, 8.0, everyui.Color.Black.withAlpha(0.3))))
   jump.position.left := (size.width() - jump.size.width()) / 2.0
-  jump.position.top := size.height() - jump.size.height() - 12.0
+  jump.position.top := size.height() - jump.size.height() - jumpInset
 
   // a column's width, measured from a long run of the face's letters
   private val probe = new TextView {
@@ -443,7 +449,7 @@ class LogView(val options: LogOptions = LogOptions()) extends Container {
   /** The gutter's width: the line numbers, times and sources it shows. */
   def gutterWidth: Double = {
     val chars = gutterChars
-    if (chars == 0) 0.0 else chars * advance() + 8.0
+    if (chars == 0) 0.0 else chars * advance() + gutterInset * 2.0
   }
 
   private def gutterChars: Int =
@@ -616,7 +622,7 @@ class LogView(val options: LogOptions = LogOptions()) extends Container {
   /** What the context menu on `line` offers: Copy line, the lines chosen where there are more, and Select all. */
   def menuFor(line: LogLine): List[MenuItem] = if (!Clipboard.copies) Nil else {
     val n = list.selection.size(shown.size)
-    List(MenuItem(LogWords.copyLine, () => Clipboard.copy(line.text), MaterialIcon.ContentCopy)) ++
+    List(MenuItem(LogWords.copyLine, () => Clipboard.copy(line.text), Icons.copy())) ++
       (if (n > 1 && list.selection.contains(line.id.toString)) List(MenuItem(LogWords.copyLines(n), () => copySelected()))
       else Nil) ++
       List(MenuItem(LogWords.selectAll, () => list.selectAll()))

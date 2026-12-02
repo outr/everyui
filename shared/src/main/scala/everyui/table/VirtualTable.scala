@@ -7,7 +7,7 @@ import everyui.i18n.Direction
 import everyui.list.{ListPoint, ListRow, Pointers, Selection, VirtualList}
 import everyui.paging.PagedSource
 import everyui.render.Platform
-import everyui.seam.Keys
+import everyui.seam.{Keys, Policy}
 import everyui.theme.Theme
 import reactify.*
 
@@ -52,9 +52,13 @@ import reactify.*
   *   table.activated.attach(showCommit)
   * }}} */
 class VirtualTable[T](val items: Var[Vector[T]], val keyOf: T => String, val labelOf: T => String,
-                      initialColumns: Vector[GridColumn[T]], rowHeight: Double = VirtualList.rowHeight,
+                      initialColumns: Vector[GridColumn[T]],
+                      rowHeight: Double = VirtualList.defaults.look().rowHeight,
                       val source: Option[PagedSource[T]] = None) extends Container {
   override def kind: String = "VirtualTable"
+  /** The sizes and glyphs it, its header and its rows are drawn at (`VirtualTable.defaults.look`), read as it is
+    * made. */
+  private[table] val gridLook: GridLook = VirtualTable.defaults.look()
 
   /** The columns, in order; the app's to change. */
   val columns: Var[Vector[GridColumn[T]]] = own(Var(initialColumns))
@@ -212,16 +216,16 @@ class VirtualTable[T](val items: Var[Vector[T]], val keyOf: T => String, val lab
 
   // the bar the columns scroll sideways by, at the foot, where they are wider than the table
   private val bar = new Container {
-    size.height @= 6.0
-    radius @= 3.0
+    size.height @= gridLook.barTall
+    radius @= gridLook.barCorner
     backgroundColor := Theme.muted().withAlpha(0.45)
   }
-  private val barRoom: Val[Double] = own(Val(if (totalWidth > size.width() + 0.5) 8.0 else 0.0))
+  private val barRoom: Val[Double] = own(Val(if (totalWidth > size.width() + 0.5) gridLook.barRoom else 0.0))
   private val footRoom: Val[Double] = own(Val(footer().map(_.size.height()).getOrElse(0.0)))
 
   bar.visible := barRoom() > 0.0
   bar.size.width := math.max(24.0, size.width() * size.width() / math.max(1.0, totalWidth))
-  bar.position.top := size.height() - footRoom() - 7.0
+  bar.position.top := size.height() - footRoom() - gridLook.barFoot
   bar.position.left := ListRow.along(
     if (furthestX <= 0.0) 0.0 else scrollX() / furthestX * (size.width() - bar.size.width()), bar.size.width(), size.width())
   bar.event.pointer.down.attach { e =>
@@ -273,9 +277,9 @@ class VirtualTable[T](val items: Var[Vector[T]], val keyOf: T => String, val lab
   }
 
   header.size.width := size.width()
-  list.position.top @= TableHeader.height
+  list.position.top @= gridLook.headerHeight
   list.size.width := size.width()
-  list.size.height := math.max(0.0, size.height() - TableHeader.height - barRoom() - footRoom())
+  list.size.height := math.max(0.0, size.height() - gridLook.headerHeight - barRoom() - footRoom())
   items.attach(_ => arrange())
   // (a paged table's sort is its source's, which may outlive it)
   follow(sort, (_: Option[Sorting]) => arrange())
@@ -331,9 +335,15 @@ object VirtualTable {
   /** How wide the column of tick boxes is. */
   val checkWidth: Double = 36.0
 
+  object defaults {
+    /** The sizes and glyphs every table, its header and its cells are drawn at (`GridLook`): EveryUI's own under the
+      * app's tokens, followed as they change, until the app gives its own. */
+    val look: Policy[GridLook] = new Policy(GridLook.fromTokens)
+  }
+
   /** A table of a server's rows, a page at a time: `source`'s, sorted on the server by the headings of the columns
     * that are `sortable`. */
   def paged[T](source: PagedSource[T], labelOf: T => String, columns: Vector[GridColumn[T]],
-               rowHeight: Double = VirtualList.rowHeight): VirtualTable[T] =
+               rowHeight: Double = VirtualList.defaults.look().rowHeight): VirtualTable[T] =
     new VirtualTable[T](Var(Vector.empty), source.keyOf, labelOf, columns, rowHeight, Some(source))
 }

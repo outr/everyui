@@ -25,9 +25,20 @@ class RichTip(title: String, picture: Option[MenuPicture] = None, lines: List[Ri
   override def kind: String = "RichTip"
 
   private val across = math.min(width, Tooltip.maxWidth())
+  // its gaps, picture, icons and bars (`Theme.density`) and its words' sizes (`Theme.typeScale`), read as it is made
+  private val gap = Theme.density().of(8.0)
+  private val pictureSize = Theme.density().of(28.0)
+  private val iconSize = Theme.density().of(15.0)
+  private val iconGap = Theme.density().of(6.0)
+  private val barTall = Theme.density().of(6.0)
+  private val barGap = Theme.density().of(4.0)
+  private val titlePoints = Theme.typeScale().size(Theme.typeScale().body, 14.0)
+  private val linePoints = Theme.typeScale().size(Theme.typeScale().small, 12.5)
+  private val meterPoints = Theme.typeScale().size(Theme.typeScale().small, 12.0)
+  private val footerPoints = Theme.typeScale().size(Theme.typeScale().caption, 11.5)
 
   size.width @= across
-  layout @= Some(VerticalLayout(8.0))
+  layout @= Some(VerticalLayout(gap))
 
   // words `across` wide at most, wrapping
   private def words(text: String, points: Double, colour: => everyui.Color, room: Double): TextView = {
@@ -54,48 +65,49 @@ class RichTip(title: String, picture: Option[MenuPicture] = None, lines: List[Ri
   }
 
   private val heading = {
-    val name = words(title, 14.0, Theme.text(), across - picture.fold(0.0)(_ => 36.0))
+    val name = words(title, titlePoints, Theme.text(), across - picture.fold(0.0)(_ => pictureSize + gap))
     name.font.weight @= FontWeight.SemiBold
     picture match {
-      case Some(p) => row(new MenuPictureView(p, 28.0, MaterialIcon.Image, Theme.muted()), name, 8.0)
+      case Some(p) => row(new MenuPictureView(p, pictureSize, MaterialIcon.Image, Theme.muted()), name, gap)
       case None => name
     }
   }
 
   private def line(l: RichTipLine): Container = {
-    val icon = new MaterialIconView(l.icon, 15.0)
+    val icon = new MaterialIconView(l.icon, iconSize)
     icon.color := l.tone.fold(Theme.muted())(_.text())
-    row(icon, words(l.text, 12.5, l.tone.fold(Theme.text())(_.text()), across - 21.0), 6.0)
+    row(icon, words(l.text, linePoints, l.tone.fold(Theme.text())(_.text()), across - (iconSize + iconGap)),
+      iconGap)
   }
 
   private def meter(m: RichTipMeter): Container = {
     val box = new Container
     box.size.width @= across
-    val label = TextView(m.label, 12.0, Theme.muted())
-    val amount = TextView(m.words, 12.0, Theme.text())
+    val label = TextView(m.label, meterPoints, Theme.muted())
+    val amount = TextView(m.words, meterPoints, Theme.text())
     val rtl = Direction.rtl()
     label.position.left := (if (rtl) across - label.size.width() else 0.0)
     amount.position.left := (if (rtl) 0.0 else across - amount.size.width())
     val track = new Container {
       size.width @= across
-      size.height @= 6.0
-      radius @= 3.0
+      size.height @= barTall
+      radius @= Theme.shape().of(3.0)
       backgroundColor := Theme.border()
     }
     val fill = new Container {
       size.width @= across * math.max(0.0, math.min(1.0, m.fraction))
-      size.height @= 6.0
-      radius @= 3.0
+      size.height @= barTall
+      radius @= Theme.shape().of(3.0)
       backgroundColor := m.tone.colour()
     }
     if (rtl) fill.position.left @= across - fill.size.width()
     track.children += fill
-    track.position.top := math.max(label.size.height(), amount.size.height()) + 4.0
-    box.size.height := track.position.top() + 6.0
+    track.position.top := math.max(label.size.height(), amount.size.height()) + barGap
+    box.size.height := track.position.top() + barTall
     box.children ++= List(label, amount, track)
     box
   }
 
   children ++= (List(heading) ++ lines.map(line) ++ meters.map(meter) ++ extra.toList ++
-    footer.map(f => words(f, 11.5, Theme.muted(), across)).toList)
+    footer.map(f => words(f, footerPoints, Theme.muted(), across)).toList)
 }

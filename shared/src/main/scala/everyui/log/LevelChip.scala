@@ -9,20 +9,22 @@ import reactify.*
 /** A level's chip in a `LogPanel`: shown (`on`, the level's colour) or hidden (faint); a click or OK turns it over. */
 class LevelChip(val level: LogLevel, on: => Boolean, turn: () => Unit) extends Container {
   private val shows: Val[Boolean] = own(Val(on))
+  // its room about the word and its height (`Theme.density`), read as it is made
+  private val padX = Theme.density().of(8.0)
   private val words = new TextView {
     content @= LogLevel.name(level)
     font.family @= LogView.face
-    font.size @= 11.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().caption, 11.0)
     font.weight @= FontWeight.SemiBold
     color := (if (shows()) Theme.readable(LevelChip.colour(level)) else Theme.muted().withAlpha(0.7))
-    position.left @= 8.0
+    position.left @= padX
   }
   words.position.top := (size.height() - words.size.height()) / 2.0
 
   focusable @= true
-  size.width := words.size.width() + 16.0
-  size.height @= 24.0
-  radius @= 12.0
+  size.width := words.size.width() + padX * 2.0
+  size.height @= Theme.density().of(24.0)
+  radius @= Theme.shape().corner(Theme.shape().chip, 12.0)
   // (its focus is its fill: the look's ring is drawn as well only where the look gives one)
   private def ringed: Boolean = focusShown() && Theme.focusLook().ring.nonEmpty
   borderWidth := (if (ringed) FocusLook.widthOf(1.0) else 1.0)

@@ -56,14 +56,14 @@ class TableRow[T](table: VirtualTable[T]) extends ListRow[T] {
   private def placeholder(column: GridColumn[T], at: Int): Container = {
     val key = column.key
     new Container {
-      private val room: Val[Double] = own(Val(math.max(0.0, table.widthOf(key) - ListRow.inset * 2.0)))
-      size.height @= 10.0
-      radius @= 5.0
+      private val room: Val[Double] = own(Val(math.max(0.0, table.widthOf(key) - table.gridLook.inset * 2.0)))
+      size.height @= table.gridLook.placeholderHeight
+      radius @= table.gridLook.placeholderCorner
       size.width := room() * (0.45 + ((index() * 7 + at * 13) % 5) * 0.1)
       backgroundColor := everyui.theme.Theme.muted().withAlpha(0.18)
       visible := item().isEmpty && room() > 8.0 && key != VirtualTable.checkKey
-      position.top := (TableRow.this.size.height() - 10.0) / 2.0
-      position.left := ListRow.along(table.startOf(key) - table.scrollX() + ListRow.inset, size.width(),
+      position.top := (TableRow.this.size.height() - table.gridLook.placeholderHeight) / 2.0
+      position.left := ListRow.along(table.startOf(key) - table.scrollX() + table.gridLook.inset, size.width(),
         TableRow.this.size.width())
     }
   }

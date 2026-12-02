@@ -18,31 +18,33 @@ import reactify.*
   * }}} */
 class MenuCell[T](text: T => String, items: T => List[MenuItem], colour: T => Option[Color] = (_: T) => None)
   extends GridCell[T] {
+  // the sizes it is drawn at (`VirtualTable.defaults.look`), read as it is made
+  private val cellLook: GridLook = VirtualTable.defaults.look()
   val label: TextView = new TextView {
     content := item().map(text).getOrElse("")
-    font.size @= 12.5
+    font.size @= cellLook.menuPoints
     color := item().flatMap(colour).getOrElse(Theme.text())
   }
-  private val arrow = new MaterialIconView(MaterialIcon.ArrowDropDown, 18.0) {
+  private val arrow = new MaterialIconView(MaterialIcon.ArrowDropDown, cellLook.menuGlyph) {
     color := Theme.muted()
   }
   /** The box the menu drops from. */
   val box: Container = new Container {
-    size.height @= 22.0
-    size.width := math.min(MenuCell.this.size.width() - ListRow.inset * 2.0, label.size.width() + 30.0)
-    radius @= 4.0
+    size.height @= cellLook.menuHeight
+    size.width := math.min(MenuCell.this.size.width() - cellLook.inset * 2.0, label.size.width() + cellLook.menuRoom)
+    radius @= cellLook.menuCorner
     borderWidth @= 1.0
     // (an edge that shows on a chosen row's colour as well as on the page)
     borderColor := Theme.muted().withAlpha(0.45)
     backgroundColor := (if (event.pointer.over()) Theme.controlLit() else Color.Clear)
     cursor @= "pointer"
-    label.position.left := ListRow.along(8.0, label.size.width(), size.width())
+    label.position.left := ListRow.along(cellLook.menuPad, label.size.width(), size.width())
     label.position.top := (size.height() - label.size.height()) / 2.0
-    arrow.position.left := ListRow.along(size.width() - 20.0, 18.0, size.width())
-    arrow.position.top @= 2.0
+    arrow.position.left := ListRow.along(size.width() - cellLook.menuGlyphEnd, cellLook.menuGlyph, size.width())
+    arrow.position.top @= cellLook.menuGlyphTop
     children ++= List(label, arrow)
   }
-  box.position.left := ListRow.along(ListRow.inset, box.size.width(), size.width())
+  box.position.left := ListRow.along(cellLook.inset, box.size.width(), size.width())
   box.position.top := (size.height() - box.size.height()) / 2.0
   box.tapSlop @= true
   box.event.click.attach { e =>

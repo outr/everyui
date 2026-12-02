@@ -38,7 +38,7 @@ class TabGroup[K](owner: TabGroups[K]) extends Container {
   val bar: TabBar = new TabBar(shown, size.width(), showOnFocus = false)
   bar.visible := owner.barShown()
   // the height of the strip over the body: none while the groups show no strip (`TabGroups.barShown`)
-  private def barHeight: Double = if (owner.barShown()) TabBar.height else 0.0
+  private def barHeight: Double = if (owner.barShown()) bar.barLook.height else 0.0
   /** Where the tab being shown shows its content. */
   val body: Container = new Container {
     size.width := TabGroup.this.size.width()
@@ -47,9 +47,11 @@ class TabGroup[K](owner: TabGroups[K]) extends Container {
   }
   body.size.width.attach(_ => body.clipTo(body.size.width(), body.size.height()))
   body.size.height.attach(_ => body.clipTo(body.size.width(), body.size.height()))
+  // the gap between the words of an empty group and the button that closes it (`Theme.density`), read as it is made
+  private val closerGap: Double = Theme.density().of(8.0)
   private val empty: TextView = new TextView {
     content := TabGroups.noTabs
-    font.size @= 14.0
+    font.size @= Theme.typeScale().size(Theme.typeScale().body, 14.0)
     color := Theme.muted()
     focusable @= true
     visible := keys().isEmpty
@@ -62,7 +64,7 @@ class TabGroup[K](owner: TabGroups[K]) extends Container {
   }
   closer.position.center := body.size.width() / 2.0
   // (over the body rather than in it, which holds the words and the tabs' contents)
-  closer.position.top := body.position.top() + empty.position.top() + empty.size.height() + 8.0
+  closer.position.top := body.position.top() + empty.position.top() + empty.size.height() + closerGap
 
   // (each held aside: kept out of the body while another tab shows, not left)
   private var made: Map[K, Component] = Map.empty

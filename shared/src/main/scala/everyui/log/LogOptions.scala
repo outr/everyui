@@ -2,6 +2,7 @@ package everyui.log
 
 import everyui.PlatformKind
 import everyui.render.Platform
+import everyui.theme.Theme
 
 /** How a `LogView` starts: how many lines it keeps before it lets the oldest go (`maxLines`), whether long lines wrap
   * or scroll sideways, whether each line shows its number, its time and its source, the size of its words, whether a
@@ -12,7 +13,7 @@ case class LogOptions(maxLines: Int = LogOptions.defaultLines,
                       lineNumbers: Boolean = false,
                       timestamps: Boolean = false,
                       sources: Boolean = false,
-                      points: Double = 13.0,
+                      points: Double = Theme.typeScale().size(Theme.typeScale().small, 13.0),
                       continuations: Boolean = true,
                       follow: Boolean = true)
 

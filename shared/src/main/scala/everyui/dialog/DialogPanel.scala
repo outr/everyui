@@ -8,6 +8,7 @@ import everyui.i18n.Direction
 import everyui.kit.{Mirror, TextScroll}
 import everyui.layout.{FlowLayout, VerticalLayout}
 import everyui.render.Platform
+import everyui.seam.Policy
 import everyui.theme.Theme
 import everyui.ui
 import reactify.*
@@ -31,24 +32,26 @@ import reactify.*
   * }}} */
 class DialogPanel(title: String, body: List[Component], actions: List[DialogAction],
                   wide: Double = DialogPanel.width, tallest: Double = 100000.0) extends Container {
-  private val points: Double = DialogPanel.textSize()
-  private val margin: Double = points * 1.45
+  // the sizes it is drawn at (`DialogPanel.defaults.look`), read as it is made
+  private val panelLook: DialogPanelLook = DialogPanel.defaults.look()
+  private val points: Double = panelLook.points
+  private val margin: Double = panelLook.margin
   // as wide as it is asked to be, or as its widest part where that is wider (a field given a width of its own), and no
   // wider than the screen less a margin: what it holds is never cut at its edge
   private val widest: Val[Double] = own(Val(body.foldLeft(0.0)((w, c) => math.max(w, c.size.width()))))
   private val across: Val[Double] = own(Val(math.min(math.max(wide, widest() + margin * 2.0 + DialogPanel.ring * 2.0),
-    window.root.size.width() - 32.0)))
+    window.root.size.width() - panelLook.screenSides)))
   private val inner: Val[Double] = own(Val(across() - margin * 2.0))
   private val heading = new TextView {
     content @= title
-    font.size @= points * 1.3
+    font.size @= panelLook.titlePoints
     font.weight @= FontWeight.Bold
     color := Theme.text()
     maxWidth := inner()
   }
   private val stack = new Container {
     size.width := inner()
-    layout @= Some(VerticalLayout(points * 0.7))
+    layout @= Some(VerticalLayout(panelLook.gap))
     children ++= body
   }
   private val plain = Focus.candidates(stack).isEmpty
@@ -60,8 +63,8 @@ class DialogPanel(title: String, body: List[Component], actions: List[DialogActi
   private def slack: Double = if (plain) 0.0 else DialogPanel.ring
   scroll.focusable := plain && stack.size.height() > scroll.size.height() + 1.0
   if (plain) {
-    scroll.size.width := inner() + TextScroll.gutter
-    scroll.position.left @= margin - TextScroll.gutter
+    scroll.size.width := inner() + scroll.railRoom
+    scroll.position.left @= margin - scroll.railRoom
   }
   else {
     scroll.size.width := inner() + slack * 2.0
@@ -75,24 +78,25 @@ class DialogPanel(title: String, body: List[Component], actions: List[DialogActi
   /** The buttons, in the order of the actions. */
   val buttons: List[DialogButton] = actions.map(a => new DialogButton(a, points))
   private val row = new Container {
-    layout @= Some(FlowLayout(10.0, 8.0))
+    layout @= Some(FlowLayout(panelLook.buttonGap, panelLook.buttonLineGap))
     children ++= buttons
   }
 
   size.width := across()
   backgroundColor := Theme.raised()
-  radius @= points * 1.1
+  radius @= panelLook.corner
   // the title where the language starts, the buttons where it ends: in a right-to-left language the title at the right
   // and the buttons at the left, whose row mirrors itself, so the default action still ends the line
   Mirror.place(heading, () => size.width(), () => margin)
   heading.position.top @= margin
-  private def top: Double = margin + (if (title.isEmpty) 0.0 else heading.size.height() + points * 0.85)
+  private def top: Double = margin + (if (title.isEmpty) 0.0 else heading.size.height() + panelLook.titleGap)
   private def actionsTall: Double = if (buttons.isEmpty) 0.0 else row.size.height() + margin
   scroll.position.top := top - slack
   scroll.size.height := math.min(math.min(stack.size.height(), tallest),
-    window.root.size.height() - 48.0 - top - actionsTall - margin) + slack * 2.0
+    window.root.size.height() - panelLook.screenEnds - top - actionsTall - margin) + slack * 2.0
   // the buttons at the right, on as few lines as they fit
-  row.size.width := math.min(inner(), buttons.map(_.size.width()).sum + 10.0 * math.max(0, buttons.size - 1) + 1.0)
+  row.size.width := math.min(inner(),
+    buttons.map(_.size.width()).sum + panelLook.buttonGap * math.max(0, buttons.size - 1) + 1.0)
   row.position.left := (if (Direction.rtl()) margin else margin + inner() - row.size.width())
   row.position.top := top - slack + scroll.size.height() - slack + (if (body.isEmpty) 0.0 else margin)
   size.height := row.position.top() + actionsTall
@@ -152,6 +156,9 @@ class DialogPanel(title: String, body: List[Component], actions: List[DialogActi
 object DialogPanel {
   /** The app's values every dialog follows until it is given its own. */
   object defaults {
+    /** The sizes every dialog is drawn at (`DialogPanelLook`): EveryUI's own, following `textSize`, under the app's
+      * tokens, followed as they change, until the app gives its own. */
+    val look: Policy[DialogPanelLook] = new Policy(DialogPanelLook.fromTokens)
     /** How a dialog goes up (`OverlayForm`): `Centred`, in the middle of the screen over a dimmed one. */
     val presentation: everyui.seam.Policy[OverlayAsk => OverlayForm] =
       new everyui.seam.Policy[OverlayAsk => OverlayForm](_ => OverlayForm.Centred)

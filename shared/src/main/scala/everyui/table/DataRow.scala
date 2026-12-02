@@ -2,10 +2,9 @@ package everyui.table
 
 import everyui.component.{Container, MaterialIconView, RichText}
 import everyui.component.types.{Semantics, TextAlign}
-import everyui.font.MaterialIcon
 import everyui.list.ListRow
 import everyui.text.TextRun
-import everyui.theme.Theme
+import everyui.theme.{Icons, Theme}
 import reactify.*
 
 /** A row of a `DataTable`, its header's (`index` -1) or the row of cells at `index`: a cell a column, laid out in the
@@ -167,9 +166,12 @@ private[table] class DataRow(table: DataTable, val index: Int, val content: Vect
 
   // the arrow, made where it is first wanted: by the header the rows are sorted by, up or down
   private def sorted(): Unit = if (arrow.isEmpty) {
-    val a = new MaterialIconView(MaterialIcon.ArrowUpward, DataTable.arrowSize(table.style.points))
+    // its glyphs (`Icons`), read as it is made
+    val up = Icons.sortUp()
+    val down = Icons.sortDown()
+    val a = new MaterialIconView(up, DataTable.arrowSize(table.style.points))
     a.color := Theme.muted()
-    a.icon := (if (table.sort().exists(_.ascending)) MaterialIcon.ArrowUpward else MaterialIcon.ArrowDownward)
+    a.icon := (if (table.sort().exists(_.ascending)) up else down)
     a.visible := table.sort().exists(_.column < cells.size)
     a.position.left := table.sort().filter(_.column < cells.size)
       .map(s => table.arrowLeft(s.column, cells(s.column).size.width())).getOrElse(0.0)
