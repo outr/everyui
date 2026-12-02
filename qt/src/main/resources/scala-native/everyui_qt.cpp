@@ -2815,6 +2815,7 @@ public:
   bool replaying = false;   // a tap's press handed to its editor (`fingerOn`)
   // an editor that keeps the focus under its own context menu, or while its window is not the system's focus
   QPointer<QWidget> underMenu;
+  QSet<uint64_t> hovering;   // the quick renderer's guests the pointer has moved over since it last left them
 
   // a person's event that came to the node of an embed whose guest is an item of the quick renderer's (its widget is
   // what lies on top there, or has the focus), handed to the guest through the window's items, at the window's point
@@ -2834,6 +2835,16 @@ public:
                          m->pointingDevice());
         copy.setTimestamp(m->timestamp());
         v->deliver(&copy);
+        // the first move over it since the pointer came (or came back): Qt Quick tells the guest's item only that it
+        // is entered (HoverEnter), which Qt WebEngine does not hand its page, so the page heard nothing of the pointer
+        // until it moved again; the same move again is a move over it
+        if (m->type() == QEvent::MouseMove && m->buttons() == Qt::NoButton && !hovering.contains(id)) {
+          QMouseEvent again(m->type(), at, at, m->globalPosition(), Qt::NoButton, Qt::NoButton, m->modifiers(),
+                            m->pointingDevice());
+          again.setTimestamp(m->timestamp() + 1);
+          v->deliver(&again);
+        }
+        if (m->type() == QEvent::MouseMove) hovering.insert(id);
         break;
       }
       case QEvent::Wheel: {
@@ -2968,6 +2979,15 @@ public:
       }
       case QEvent::Enter:
       case QEvent::Leave: {
+        // the pointer gone from the quick renderer's guest, onto what lies over it or out of the window: the guest
+        // hears the pointer only through the moves handed to it over its embed, which stop as it goes, so it is told
+        // it is gone as Qt Quick tells the items it was over when the pointer leaves their window (the page's mouseout)
+        if (e->type() == QEvent::Leave && w->property("euiGuest").isValid())
+          if (View *v = view ? viewOf(idOf(w)) : nullptr) {
+            hovering.remove(idOf(w));
+            QEvent gone(QEvent::Leave);
+            v->deliver(&gone);
+          }
         uint64_t id = idOf(w);
         int ev = e->type() == QEvent::Enter ? EUI_ENTER : EUI_LEAVE;
         if (ev == EUI_ENTER) beamOver(w);

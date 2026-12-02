@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- The airspace check's guest (everyui.qt.AirspaceDemo): magenta on its left, clear on its right, saying when it has
-     drawn and each press it hears. -->
+     drawn, each press it hears, and the pointer come over it and gone (onto what lies over it). -->
 <script src="everyui-embed.js"></script>
 <style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
@@ -16,6 +16,20 @@
   var channel = everyuiEmbed.channel('airspace');
   window.addEventListener('load', function () {
     requestAnimationFrame(function () { requestAnimationFrame(function () { channel.send('ready'); }); });
+  });
+  // the pointer come over the page, and gone from it (onto what lies over it, or out of the window)
+  // (each numbered, the first 1: a walk waits for the one it means)
+  var over = false, overs = 0, lefts = 0;
+  function came() {
+    if (!over) channel.send('over ' + (++overs));
+    over = true;
+  }
+  document.addEventListener('mouseover', came);
+  document.addEventListener('mousemove', came);
+  window.addEventListener('mouseout', function (e) {
+    if (e.relatedTarget) return;
+    over = false;
+    channel.send('left ' + (++lefts));
   });
   document.addEventListener('mousedown', function (e) {
     channel.send('down ' + Math.round(e.clientX) + ' ' + Math.round(e.clientY));

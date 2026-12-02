@@ -173,6 +173,28 @@ class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll wi
           pairs.count(p => !close(p._1, 0x2a3440, 8)) should be > 12
         }
       }
+      "tell the guest's page the pointer has gone as it moves onto a menu over the guest, and out of the window" in {
+        val hoverDir = new File(dir, "hover")
+        val (gx, gy) = (ex + 300.0, ey + 400.0)   // the guest's magenta, clear of the menu
+        val run = QtOnDisplay.run(SpecApps.example, Seq("--demo=airspace", "--size=900x640",
+          "--assets=" + QtOnDisplay.assets), List("until:airspace up", "point:" + press("Show"),
+          "until:airspace guest ready:90", "wait:1", "hover:" + gx + ":" + gy, "until:airspace guest over 1:10",
+          "log:menu", "point:" + press("Menu"), "until:airspace shown menu:10", "hover:" + cx + ":" + cy,
+          "until:airspace guest left 1:10", "log:on the menu", "point:" + press("Close"), "wait:0.6",
+          "hover:" + (gx + 10.0) + ":" + gy, "until:airspace guest over 2:10", "log:out of the window", "leave",
+          "until:airspace guest left 2:10", "log:gone", "quit").mkString(";"), scale, hoverDir)
+        def between(from: String, to: String): List[String] =
+          run.after("[walk] log:" + from).takeWhile(!_.contains("[walk] log:" + to))
+        withClue(run.lines.takeRight(40).mkString("\n")) {
+          run.code shouldBe 0
+          run.lines.exists(_.contains("[walk] until ran out")) shouldBe false
+          // (gone once the menu is up and the pointer on it: as it comes up, where it lies under the pointer, or as the
+          // pointer comes onto it)
+          between("menu", "on the menu").exists(_.contains("[ui] airspace guest left 1")) shouldBe true
+          between("out of the window", "gone").exists(_.contains("[ui] airspace guest left 2")) shouldBe true
+        }
+      }
+
       "leave the guest as it was once every overlay has closed" in {
         val after = shot("after.png")
         magenta(at(after, ex + 30.0, ey + 30.0)) shouldBe true

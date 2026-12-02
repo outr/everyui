@@ -2963,6 +2963,15 @@ one line that chooses it.
   Open: the JVM edition's spec process, once players had been made in it, crashed in Qt Multimedia's own teardown as
   it exited (SIGSEGV in libQt6Multimedia from the VM's exit, every spec passed); the case runs on Scala Native, and
   whether a JVM-edition app with players ends so is not yet known.
+- **The pointer leaving a guest.** Under quick a guest hears the pointer only through the moves handed to it over its
+  embed, so as the pointer went onto an overlay over it (a menu) or out of the window, its page heard nothing and kept
+  its hover. The embed's widget hearing the pointer leave now tells the quick window the pointer left (`QEvent::Leave`,
+  which clears what Qt Quick has hovered), and the page hears `mouseout`. And Qt Quick tells an item the pointer has
+  come over it with a HoverEnter alone, which Qt WebEngine does not hand its page (only HoverMove), so the first move
+  over a guest was lost: it is handed on twice. Raster has no such gap (the web view's widget hears Qt's own enter
+  and leave).
+  QtAirspaceSpec (both renderers): the page hears the pointer gone as a menu comes up under it or as it moves onto
+  one, back as it returns, and gone as it leaves the window.
 
 ## Several windows in one runtime (2026-12-01)
 
