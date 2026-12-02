@@ -58,8 +58,10 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
     n
   }
 
-  /** `scene` drawn on a white page over the window, both ways: what differs past anti-aliasing. */
-  private def drawn(scene: RenderNode => Unit): List[String] = {
+  /** `scene` drawn on a white page over the window, both ways: what differs past anti-aliasing; and, where the screen's
+    * pixels are the window's (a run at 1), within each of `level` (left, top, right, bottom in the window) what differs
+    * by more than a level, anti-aliased or not. */
+  private def drawn(scene: RenderNode => Unit, level: Seq[(Int, Int, Int, Int)] = Nil): List[String] = {
     assume(quick, "the quick renderer draws this run (EVERYUI_QT_RENDERER=quick, qt/quickTest)")
     Abi.eui_window(0L, 800, 600, 1)
     val page = box(QtLayerSpec.rootNode, 0, 0, 800, 600, "#ffffff")
@@ -67,13 +69,30 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
       scene(page)
       Abi.eui_test_pump(120.0)
       cases += 1
-      unlike(pixels(Abi.eui_test_raster, "raster"), pixels(Abi.eui_screenshot, "quick"))
+      val raster = pixels(Abi.eui_test_raster, "raster")
+      val drawnQuick = pixels(Abi.eui_screenshot, "quick")
+      // (a pixel of `level`'s off by more than a level in any channel)
+      def off(r: (Int, Int, Int, Int)): List[String] = {
+        val (l, t, right, bottom) = r
+        val found = for {
+          y <- (t until bottom).toList
+          x <- l until right
+          a = raster._1(y * raster._2 + x)
+          b = drawnQuick._1(y * raster._2 + x)
+          if (0 until 4).exists(c => math.abs(((a >> (c * 8)) & 0xff) - ((b >> (c * 8)) & 0xff)) > 1)
+        } yield f"($x%d, $y%d): raster #${a & 0xffffffffL}%08x, quick #${b & 0xffffffffL}%08x"
+        found.take(4) ++ (if (found.size > 4) List(s"and ${found.size - 4} more in $r") else Nil)
+      }
+      unlike(raster, drawnQuick) ++ (if (raster._2 != 800) Nil else level.toList.flatMap(off))
     } finally {
       page.dispose()
       made.foreach(_.dispose())
       made.clear()
     }
   }
+
+  /** `drawn`, `level` held to a level where the screen's pixels are the window's. */
+  private def drawnTo(level: (Int, Int, Int, Int)*)(scene: RenderNode => Unit): List[String] = drawn(scene, level)
 
   "The quick renderer" should {
     "fill boxes as raster does, at whole pixels and between them" in {
@@ -227,7 +246,11 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
     }
 
     "blur what a box holds, a picture and words as raster does, faded and tinted too" in {
-      drawn { page =>
+      // (to the level at 1, where nothing between the screen's pixels is sampled: raster's three passes each rounded down,
+      // as quick's blur rounds them; before, a kernel of the three's weights was a level or so brighter: 1,933 of the box's
+      // pixels and 1,143 of the picture's past one, the backdrop's 11,418 at whole pixels and between them. The
+      // backdrop and the rounded box, whose edges fall between pixels, are held as the rest are)
+      drawnTo((10, 10, 190, 130), (372, 10, 510, 130), (512, 10, 650, 130), (10, 150, 126, 266), (130, 165, 330, 230)) { page =>
         val held = box(page, 20, 20, 160, 100, "#3366cc")
         box(held, 20, 20, 60, 40, "#ff3300")
         box(held, 90, 50, 50, 30, "#ffffff")

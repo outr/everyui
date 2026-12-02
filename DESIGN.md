@@ -2942,14 +2942,20 @@ one line that chooses it.
   corner that is on one of the screen's (as EuiEffect's `onGrid` makes the picture it blurs), then blurred across into
   a layer of the effect's own and down onto the window (two passes, each an EuiEffectItem: the first item's own layer
   makes the second, `EuiEffectComponent(2)`), by `blur.frag`. Raster's blur is a box of `blur / 2` screen pixels either
-  side three times over, reading the picture's edge pixel past its edge at each pass; near an edge that is not one
-  kernel (clamped once, an edge reads fainter), so the shader counts each pixel's weight exactly as the three passes'
-  steps reach it, clamping at each (`landed`: how many ways the first two passes lead to each pixel, from which the
-  third's are a window moved along the line), in one pass a direction. Tint, darkening, multiplying and fading are done
-  to each pixel as the first pass reads it, as raster treats a node before blurring it, and the cut to its rounded
-  corners is the second pass's. Raster rounds down at each pass; the shader does not, so it is at most a few levels
-  brighter. QtQuickParitySpec: a box with children, a backdrop with a gradient to its edges, one seen through, one
-  tinted, a picture, words and a rounded box that clips, at 1 and 1.75.
+  side three times over, reading the picture's edge pixel past its edge at each pass and rounding its pixels down to
+  whole levels at each (its integer division), so the shader makes each of the three passes as raster does, in whole
+  levels rounded down, clamping at each, in one pass a direction: the third pass's sum of the second's pixels about
+  this one, each the second's sum of the first's, kept as a sliding sum moved a pixel at a time with two sliding sums of
+  the picture's pixels (the first pass's pixel leaving it and the one coming), some 16 reads a pixel for each pixel of
+  the radius. (It counted each pixel's weight in the three passes exactly, as one kernel, until 2026-12-02: with no
+  rounding, a level or so brighter than raster where raster's three roundings took it away.) Tint, darkening,
+  multiplying and fading are done to each pixel as the first pass reads it, as raster treats a node before blurring it,
+  and the cut to its rounded corners is the second pass's. QtQuickParitySpec: a box with children, a backdrop with a gradient to its edges, one
+  seen through, one tinted, a picture, words and a rounded box that clips, at 1 and 1.75, held as every case is, and
+  at 1, where nothing between the screen's pixels is sampled, the box, the one seen through, the tinted one, the
+  picture and the words to a level of raster's in every pixel (they match to the level; before, 1,933 of the box's
+  pixels were off by more). At 1.75 what is left is the pictures blurred: a box's edge between the screen's pixels is
+  smoothed a little differently by each before the blur.
 - **What a frame costs, counted.** Raster's paint specs count pixels painted and drawn offscreen; quick paints nothing
   of raster's and draws each frame whole on the GPU, so its cost is what it brings up to date and makes. The audit
   (`eui_audit_report`'s first line) adds, under quick: the frames put on the screen, the nodes synced (a motion's step
