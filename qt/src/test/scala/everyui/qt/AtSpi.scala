@@ -107,6 +107,38 @@ class AtSpi(path: String) {
       case _ => Nil
     }
 
+  /** A table's (its table interface's): its rows and columns, the cell at a row and column, a cell's index (as Chromium
+    * numbers a table's cells, row by row) and the row and column at an index, and a column's and a row's header. */
+  def rowCount(n: AtSpiNode): Int = property(n, "Table", "NRows").collect { case i: Int => i }.getOrElse(-1)
+  def columnCount(n: AtSpiNode): Int = property(n, "Table", "NColumns").collect { case i: Int => i }.getOrElse(-1)
+  def cellAt(n: AtSpiNode, row: Int, column: Int): Option[AtSpiNode] = ask(n, "Table", "GetAccessibleAt", "ii",
+    List(row, column)).flatMap(_.headOption).flatMap(v => nodes(Vector(v)).headOption)
+  def indexAt(n: AtSpiNode, row: Int, column: Int): Int = ask(n, "Table", "GetIndexAt", "ii", List(row, column))
+    .flatMap(_.headOption).collect { case i: Int => i }.getOrElse(-2)
+  def rowAt(n: AtSpiNode, index: Int): Int = ask(n, "Table", "GetRowAtIndex", "i", List(index)).flatMap(_.headOption)
+    .collect { case i: Int => i }.getOrElse(-2)
+  def columnAt(n: AtSpiNode, index: Int): Int = ask(n, "Table", "GetColumnAtIndex", "i", List(index))
+    .flatMap(_.headOption).collect { case i: Int => i }.getOrElse(-2)
+  def columnHeader(n: AtSpiNode, column: Int): Option[AtSpiNode] = ask(n, "Table", "GetColumnHeader", "i", List(column))
+    .flatMap(_.headOption).flatMap(v => nodes(Vector(v)).headOption).filter(h => !h.path.endsWith("/null"))
+  def rowHeader(n: AtSpiNode, row: Int): Option[AtSpiNode] = ask(n, "Table", "GetRowHeader", "i", List(row))
+    .flatMap(_.headOption).flatMap(v => nodes(Vector(v)).headOption).filter(h => !h.path.endsWith("/null"))
+
+  /** A table's cell's (its table cell interface's): its row and column, its spans (rows, columns), its table, and the
+    * header cells of its column and of its row. */
+  def cellPosition(n: AtSpiNode): (Int, Int) = property(n, "TableCell", "Position") match {
+    case Some(DBusStruct(List(r: Int, c: Int))) => (r, c)
+    case _ => (-1, -1)
+  }
+  def cellSpans(n: AtSpiNode): (Int, Int) = (property(n, "TableCell", "RowSpan").collect { case i: Int => i }
+    .getOrElse(-1), property(n, "TableCell", "ColumnSpan").collect { case i: Int => i }.getOrElse(-1))
+  def cellTable(n: AtSpiNode): Option[AtSpiNode] =
+    property(n, "TableCell", "Table").flatMap(v => nodes(Vector(v)).headOption)
+  def columnHeaderCells(n: AtSpiNode): List[AtSpiNode] = nodes(ask(n, "TableCell", "GetColumnHeaderCells")
+    .flatMap(_.headOption).getOrElse(Vector.empty))
+  def rowHeaderCells(n: AtSpiNode): List[AtSpiNode] = nodes(ask(n, "TableCell", "GetRowHeaderCells")
+    .flatMap(_.headOption).getOrElse(Vector.empty))
+
   /** Its words (its text interface's), its caret and its length. */
   def text(n: AtSpiNode): String = ask(n, "Text", "GetText", "ii", List(0, -1)).flatMap(_.headOption).map(_.toString)
     .getOrElse("")

@@ -17,6 +17,7 @@ import java.io.File
   * times the scale (DESIGN.md: "Accessibility on Quick", "Coordinates"), on the screen and in the window.
   * A heading says its level.
   * A field says its label, and a button the words that describe it, as relations, and those words say them back.
+  * A table says its rows, columns, cells and headers.
   */
 class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
@@ -48,6 +49,7 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
     var alerts = List.empty[(String, String)]
     var hits = Map.empty[String, Option[AtSpiNode]]
     var later = List.empty[(AtSpiNode, List[AtSpiRead])]
+    var tables = Map.empty[AtSpiNode, AtSpiTable]
     var windowHits = Map.empty[String, Option[AtSpiNode]]
     var apps = List.empty[String]
     def logged(log: File, words: String, seconds: Double): Boolean = {
@@ -105,6 +107,7 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
             val (bl, bt, bw, bh) = AccessDemo.at("button")
             windowHits = Map("Save" -> windowAt(wx * f).flatMap(w => r.at(w, ((bl + bw / 2) * f).toInt,
               ((bt + bh / 2) * f).toInt, 1)))
+            tables = tree.filter(_.interfaces.contains("Table")).map(t => t.node -> AtSpiTable.of(r, t.node)).toMap
             treeRead.createNewFile()
             // the walk's keys, until the last focus is heard (the box of lines'), then a moment for what follows it
             if (logged(log, "[walk] log:end", 120)) {
@@ -132,8 +135,7 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
             popoverRead.createNewFile()
           }
         })
-      AtSpiSeen(ran, apps, windows, tree, reader.map(_.events).getOrElse(Nil), alerts, hits, later,
-        windowHits = windowHits)
+      AtSpiSeen(ran, apps, windows, tree, reader.map(_.events).getOrElse(Nil), alerts, hits, later, tables, windowHits)
     } finally {
       reader.foreach(_.close())
       bus.foreach(_.stop())
@@ -200,6 +202,31 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
         label.relations should contain((1, List(field.node)))
         save.relations should contain((18, List(hint.node)))
         hint.relations should contain((17, List(save.node)))
+      }
+
+      "read a table by its rows, columns, cells and headers" in withClue(seen.clue) {
+        val table = seen.tree.find(t => t.role == "table").get
+        val read = seen.tables(table.node)
+        val data = AccessDemo.table.header +: AccessDemo.table.rows
+        (read.rows, read.columns) shouldBe ((data.size, data.head.size))
+        def cell(row: Int, column: Int): AtSpiRead = seen.at(read.cells((row, column)).get).get
+        for (row <- data.indices; column <- data(row).indices) withClue(s"($row, $column): ") {
+          val c = cell(row, column)
+          c.name shouldBe data(row)(column)
+          c.role shouldBe (if (row == 0) "column header" else if (column == 0) "row header" else "cell")
+          // each cell's index, as Chromium numbers a table's cells (row by row), and its row and column read back
+          val index = read.indexes((row, column))
+          index shouldBe row * data.head.size + column
+          read.back(index) shouldBe ((row, column))
+          val at = c.cell.get
+          at.position shouldBe ((row, column))
+          at.spans shouldBe ((1, 1))
+          at.table shouldBe Some(table.node)
+          at.columnHeaders shouldBe (if (row == 0) Nil else List(cell(0, column).node))
+          at.rowHeaders shouldBe (if (row == 0 || column == 0) Nil else List(cell(row, 0).node))
+        }
+        read.columnHeaders shouldBe data.head.indices.map(c => Some(cell(0, c).node))
+        read.rowHeaders shouldBe data.indices.map(r => if (r == 0) None else Some(cell(r, 0).node))
       }
 
       "place each part where it is drawn in its window, a turned box as it stands" in withClue(seen.clue) {

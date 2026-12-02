@@ -1,6 +1,7 @@
 package everyui.qt
 
 import everyui.access.LiveRegions
+import everyui.chart.{ChartTable, ChartTableView}
 import everyui.component.types.{SemanticRange, Semantics}
 import everyui.component.{Component, Container, Embed, EmbedSite, InputView, TextInput, TextView}
 import everyui.render.Platform
@@ -14,7 +15,8 @@ import everyui.{Window, WindowGeometry, ui}
   * of 0 to 100); a picture ("A red square"); a labelled field ("Name", holding "Ada Lovelace"); a box of lines holding
   * "first line" and "second line"; a list ("Fruit") of three items; a box turned a quarter about its middle, whose
   * words are "Turned"; an embed whose guest's page has a heading ("Guest heading") and a button ("Guest button"); a
-  * second heading ("Details", level 2); and words under the list ("Saves your changes") that describe the button.
+  * second heading ("Details", level 2); words under the list ("Saves your changes") that describe the button; and a
+  * table (`table`, a chart's ChartTableView) with a header row and a header cell leading each row.
   * It opens a second window of its own at `second` (`/w/access`), holding a button ("Second window button") at
   * `secondButton`; and a button ("Open popover") at `opener` that opens a popover at `popoverAt` as a tray icon's click
   * does, holding a button ("Popover button") at `popoverButton`. Logs `access ids <name>=<node> ...` and `access up`
@@ -36,9 +38,13 @@ object AccessDemo {
     "embed" -> (500.0, 20.0, 380.0, 300.0),
     "opener" -> (340.0, 400.0, 140.0, 40.0),
     "hint" -> (20.0, 500.0, 300.0, 20.0),
+    "table" -> (500.0, 340.0, 380.0, 140.0),
     "details" -> (340.0, 456.0, 150.0, 24.0))
   /** The list's rows, each 40 high from its top. */
   val fruit: List[String] = List("Apple", "Banana", "Cherry")
+  /** The table's header row and its rows, each led by its row's header. */
+  val table: ChartTable = ChartTable(Vector("Fruit", "Count", "Price"),
+    Vector(Vector("Apple", "3", "1.20"), Vector("Banana", "5", "0.50")))
   /** How far the turned box is turned (turns: a quarter, standing it on its end about its middle). */
   val turnedTurns: Double = 0.25
   /** The second window's place and size on the screen, and its button's box in it. */
@@ -165,8 +171,11 @@ object AccessDemo {
     placed(hint, "hint")
     hint.content @= "Saves your changes"
     button.describedBy @= Some(hint)
+    val chart = new ChartTableView(table)
+    placed(chart, "table")
 
-    ui.children ++= List(heading, button, check, slider, picture, field, area, list, turned, opener, embed, details, hint)
+    ui.children ++= List(heading, button, check, slider, picture, field, area, list, turned, opener, embed, details, hint,
+      chart)
     val editor = field.children().collectFirst { case v: InputView => v }
     Platform.after(0.5, () => {
       log("ids " + List("heading" -> Some(heading), "button" -> Some(button), "check" -> Some(check),

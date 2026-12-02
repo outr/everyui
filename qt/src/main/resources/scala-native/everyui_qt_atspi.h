@@ -20,6 +20,8 @@ public:
   virtual QRectF exactRect() const = 0;
   // its AT-SPI attributes ("level")
   virtual QHash<QString, QString> spiAttributes() const = 0;
+  // whether it is a table of the layer's
+  virtual bool ownTable() const = 0;
 };
 // (past what Qt has, its last ViewportInterface, 10 in 6.12; within the enumeration's range, which ends at 15)
 constexpr QAccessible::InterfaceType spiNodeType = QAccessible::InterfaceType(15);

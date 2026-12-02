@@ -61,6 +61,7 @@ const QString Null = QStringLiteral("/org/a11y/atspi/null");
 const QString Accessible = QStringLiteral("org.a11y.atspi.Accessible");
 const QString Component = QStringLiteral("org.a11y.atspi.Component");
 const QString Text = QStringLiteral("org.a11y.atspi.Text");
+const QString Table = QStringLiteral("org.a11y.atspi.Table");
 // AT-SPI's coordinates: the screen's, the window's, the parent's
 enum Coords : uint { OnScreen = 0, InWindow = 1, InParent = 2 };
 
@@ -183,6 +184,7 @@ private:
     if (face == Component) return component(i, f, m, c);
     if (face == Text && i->textInterface()) return text(i, f, m, c);
     if (face == Accessible) return accessible(i, f, m, c);
+    if (face == Table && spiNode(i) && spiNode(i)->ownTable() && i->tableInterface()) return table(i, f, m, c);
     return false;
   }
 
@@ -256,6 +258,37 @@ private:
       for (const auto &r : i->relations()) add(spiRelationOf(r.second.toInt()), r.first);
       for (const auto &r : spiRelations(i->object())) add(r.first, QAccessible::queryAccessibleInterface(r.second));
       reply(c, m, {QVariant::fromValue(all)});
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  // a layer's table: its cells numbered row by row, as Chromium numbers an ARIA table's (Qt's adaptor numbers a table's
+  // own children, which here are its rows), and a column's and a row's header the header cell in it
+  bool table(QAccessibleInterface *i, const QString &f, const QDBusMessage &m, const QDBusConnection &c) {
+    QAccessibleTableInterface *t = i->tableInterface();
+    const int columns = t->columnCount();
+    auto cell = [&](int row, int column) -> QAccessibleInterface * {
+      return row >= 0 && column >= 0 && row < t->rowCount() && column < columns ? t->cellAt(row, column) : nullptr;
+    };
+    auto byIndex = [&](int index) { return index >= 0 && columns > 0 ? cell(index / columns, index % columns) : nullptr; };
+    if (f == QLatin1String("GetIndexAt")) {
+      reply(c, m, {cell(arg(m, 0), arg(m, 1)) ? arg(m, 0) * columns + arg(m, 1) : -1});
+    } else if (f == QLatin1String("GetRowAtIndex")) {
+      reply(c, m, {byIndex(arg(m, 0)) ? arg(m, 0) / columns : -1});
+    } else if (f == QLatin1String("GetColumnAtIndex")) {
+      reply(c, m, {byIndex(arg(m, 0)) ? arg(m, 0) % columns : -1});
+    } else if (f == QLatin1String("GetColumnHeader")) {
+      QAccessibleInterface *header = nullptr;
+      for (int row = 0; row < t->rowCount() && !header; row++)
+        if (QAccessibleInterface *k = cell(row, arg(m, 0)); k && k->role() == QAccessible::ColumnHeader) header = k;
+      reply(c, m, {ref(c, header)});
+    } else if (f == QLatin1String("GetRowHeader")) {
+      QAccessibleInterface *header = nullptr;
+      for (int column = 0; column < columns && !header; column++)
+        if (QAccessibleInterface *k = cell(arg(m, 0), column); k && k->role() == QAccessible::RowHeader) header = k;
+      reply(c, m, {ref(c, header)});
     } else {
       return false;
     }

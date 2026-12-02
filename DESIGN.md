@@ -2787,6 +2787,17 @@ and which windows the app has.
   `TextInput`'s label labels its field) are AT-SPI's labelled-by and described-by on the control and label-for and
   description-for on the words (`GetRelationSet`, with Qt's own relations of the object), for a node and for Qt's editor
   of a field alike. Qt 6.4 has no relation for a description, so the wrapper says them all.
+- **Tables.** A node whose role is a table, a grid or a tree grid is AT-SPI's table, and each cell, column header and
+  row header in it a table cell, as a browser finds an ARIA table's: its rows are the rows under it, not those of a
+  table inside it, and each row's cells the cells under it, not those of a row or a table inside it; what is not shown is
+  left out, and every cell is one row and one column (EveryUI's tables say no span, on the web either). So the rows,
+  the columns (the most cells of a row), the cell at a row and column, each cell's row, column, spans, table, and the
+  header cells of its column (in other rows) and its row (in other columns); a row's `selected` chooses its cells, and
+  nothing is chosen from a reader. Qt's adaptor numbers a table's cells by the table's own children, which here are
+  its rows, so for the layer's tables the wrapper numbers them row by row as Chromium does (`GetIndexAt`,
+  `GetRowAtIndex`, `GetColumnAtIndex`), and a column's and a row's header is the header cell in it (Qt's asks a cell
+  of the first row for its column's headers, which here is the header itself). Qt 6.4's adaptor has the table
+  interface but not the table cell interface (from 6.5): Orca reads a cell's place from its table there.
 - **The app's windows are the models.** Qt lists every top-level window of the app to AT-SPI, which under quick were
   two for each of the app's: the Quick window on the screen, empty for a reader (no item is accessible to Qt Quick's own
   accessibility), and the model, never on the screen, holding the tree. The app's interface is now the layer's
@@ -2847,6 +2858,8 @@ and which windows the app has.
   letter inside the field.
   A heading says its level (two headings).
   The field's label and a button's description are relations, both ways.
+  A table (a chart's `ChartTableView`: a header row, a header cell leading each row) is read by its rows, columns,
+  cells, numbering, positions, spans and headers.
   Raster in `test`, quick in `quickTest`.
 
 ## Several windows in one runtime (2026-12-01)

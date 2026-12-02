@@ -1800,9 +1800,37 @@ QList<QPair<uint32_t, QObject *>> relationsOf(QObject *o) {
 }
 bool owned(QObject *o) { return node(idOf(o)) != nullptr; }
 
-// a node to AT-SPI: its role, name, description, state and value as the program gave them, else what its kind is; and
-// what EveryUI says beyond Qt's adaptor (EuiSpiNode)
-class EuiAccessible : public QAccessibleWidget, public QAccessibleValueInterface, public EuiSpiNode {
+// a table's roles, and its cells', by ARIA's names
+const QSet<QString> tableRoles = {"table", "grid", "treegrid"};
+const QSet<QString> cellRoles = {"cell", "gridcell", "columnheader", "rowheader"};
+
+// a table's rows, each its cells, as a browser finds an ARIA table's: the rows under it (not those of a table inside it),
+// the cells under each row (not those of a row or a table inside it), and nothing not shown
+std::vector<std::vector<Node *>> rowsOf(Node *table) {
+  std::vector<std::vector<Node *>> rows;
+  std::function<void(Node *, bool)> walk = [&](Node *n, bool inRow) {
+    for (uint64_t c : n->children) {
+      Node *k = node(c);
+      if (!k || !k->visible || tableRoles.contains(k->role)) continue;
+      if (k->role == "row") {
+        if (inRow) continue;
+        rows.emplace_back();
+        walk(k, true);
+      } else if (inRow && cellRoles.contains(k->role)) {
+        rows.back().push_back(k);
+      } else {
+        walk(k, inRow);
+      }
+    }
+  };
+  walk(table, false);
+  return rows;
+}
+
+// a node to AT-SPI: its role, name, description, state and value as the program gave them, else what its kind is; a
+// table's rows and cells, where it is a table or a cell of one; and what EveryUI says beyond Qt's adaptor (EuiSpiNode)
+class EuiAccessible : public QAccessibleWidget, public QAccessibleValueInterface, public QAccessibleTableInterface,
+                      public QAccessibleTableCellInterface, public EuiSpiNode {
 public:
   explicit EuiAccessible(QWidget *w) : QAccessibleWidget(w) { ownAccessibles.insert(this); }
   ~EuiAccessible() override { ownAccessibles.remove(this); }
@@ -1919,6 +1947,8 @@ public:
   }
   void *interface_cast(QAccessible::InterfaceType t) override {
     if (t == QAccessible::ValueInterface && said().contains("value")) return static_cast<QAccessibleValueInterface *>(this);
+    if (t == QAccessible::TableInterface && isTable()) return static_cast<QAccessibleTableInterface *>(this);
+    if (t == QAccessible::TableCellInterface && place().table) return static_cast<QAccessibleTableCellInterface *>(this);
     if (t == spiNodeType) return static_cast<EuiSpiNode *>(this);
     return QAccessibleWidget::interface_cast(t);
   }
@@ -1929,6 +1959,121 @@ public:
     if (k && k->role == "heading" && k->headingLevel > 0) all.insert("level", QString::number(k->headingLevel));
     return all;
   }
+  bool ownTable() const override { return isTable(); }
+
+  // ---- a table (DESIGN.md: "Accessibility on Quick"): its rows and cells as a browser finds an ARIA table's, each
+  // cell one row and one column; a row chosen (its `selected`) chooses its cells, and nothing is chosen from a reader
+  bool isTable() const {
+    Node *k = self();
+    return k && tableRoles.contains(k->role);
+  }
+  std::vector<std::vector<Node *>> rows() const {
+    Node *k = self();
+    return k ? rowsOf(k) : std::vector<std::vector<Node *>>();
+  }
+  static QAccessibleInterface *of(Node *n) { return n ? QAccessible::queryAccessibleInterface(n->widget) : nullptr; }
+  static bool chosen(Node *n) { return n && semantics.value(idOf(n->widget)).value("selected") != 0; }
+  QAccessibleInterface *caption() const override { return nullptr; }
+  QAccessibleInterface *summary() const override { return nullptr; }
+  QAccessibleInterface *cellAt(int row, int column) const override {
+    const auto all = rows();
+    return row >= 0 && column >= 0 && size_t(row) < all.size() && size_t(column) < all[row].size()
+               ? of(all[row][column]) : nullptr;
+  }
+  int rowCount() const override { return int(rows().size()); }
+  int columnCount() const override {
+    size_t most = 0;
+    for (const auto &r : rows()) most = std::max(most, r.size());
+    return int(most);
+  }
+  QList<int> selectedRows() const override {
+    QList<int> all;
+    const auto r = rows();
+    for (size_t i = 0; i < r.size(); i++)
+      if (!r[i].empty() && chosen(node(r[i].front()->parent))) all.append(int(i));
+    return all;
+  }
+  int selectedRowCount() const override { return int(selectedRows().size()); }
+  bool isRowSelected(int row) const override { return selectedRows().contains(row); }
+  QList<QAccessibleInterface *> selectedCells() const override {
+    QList<QAccessibleInterface *> all;
+    const auto r = rows();
+    for (int i : selectedRows())
+      for (Node *c : r[i]) all.append(of(c));
+    return all;
+  }
+  int selectedCellCount() const override { return int(selectedCells().size()); }
+  QList<int> selectedColumns() const override { return {}; }
+  int selectedColumnCount() const override { return 0; }
+  bool isColumnSelected(int) const override { return false; }
+  // (the header cell's words: a column's, a row's)
+  QString columnDescription(int column) const override {
+    for (const auto &r : rows())
+      if (size_t(column) < r.size() && r[column]->role == "columnheader") return of(r[column])->text(QAccessible::Name);
+    return QString();
+  }
+  QString rowDescription(int row) const override {
+    const auto all = rows();
+    if (row >= 0 && size_t(row) < all.size())
+      for (Node *c : all[row])
+        if (c->role == "rowheader") return of(c)->text(QAccessible::Name);
+    return QString();
+  }
+  bool selectRow(int) override { return false; }
+  bool selectColumn(int) override { return false; }
+  bool unselectRow(int) override { return false; }
+  bool unselectColumn(int) override { return false; }
+  void modelChange(QAccessibleTableModelChangeEvent *) override {}
+
+  // ---- a cell of a table: its row and column in the nearest table it is in, and that table's rows
+  struct Place {
+    Node *table = nullptr;
+    int row = -1, column = -1;
+    std::vector<std::vector<Node *>> rows;
+  };
+  Place place() const {
+    Place p;
+    Node *k = self();
+    if (!k || !cellRoles.contains(k->role)) return p;
+    Node *t = node(k->parent);
+    while (t && !tableRoles.contains(t->role)) t = node(t->parent);
+    if (!t) return p;
+    p.rows = rowsOf(t);
+    for (size_t r = 0; r < p.rows.size(); r++)
+      for (size_t c = 0; c < p.rows[r].size(); c++)
+        if (p.rows[r][c] == k) {
+          p.table = t;
+          p.row = int(r);
+          p.column = int(c);
+        }
+    return p;
+  }
+  bool isSelected() const override {
+    Node *k = self();
+    return chosen(k) || (k && chosen(node(k->parent)));
+  }
+  // the header cells of its column (in other rows) and of its row (in other columns)
+  QList<QAccessibleInterface *> columnHeaderCells() const override {
+    QList<QAccessibleInterface *> all;
+    const Place p = place();
+    for (size_t r = 0; r < p.rows.size(); r++)
+      if (int(r) != p.row && size_t(p.column) < p.rows[r].size() && p.rows[r][p.column]->role == "columnheader")
+        all.append(of(p.rows[r][p.column]));
+    return all;
+  }
+  QList<QAccessibleInterface *> rowHeaderCells() const override {
+    QList<QAccessibleInterface *> all;
+    const Place p = place();
+    if (p.table)
+      for (size_t c = 0; c < p.rows[p.row].size(); c++)
+        if (int(c) != p.column && p.rows[p.row][c]->role == "rowheader") all.append(of(p.rows[p.row][c]));
+    return all;
+  }
+  int columnIndex() const override { return place().column; }
+  int rowIndex() const override { return place().row; }
+  int columnExtent() const override { return 1; }
+  int rowExtent() const override { return 1; }
+  QAccessibleInterface *table() const override { return of(place().table); }
   QVariant currentValue() const override { return said().value("value"); }
   void setCurrentValue(const QVariant &) override {}
   QVariant maximumValue() const override { return said().value("max", 100); }
