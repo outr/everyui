@@ -2065,6 +2065,16 @@ what keeps it busy: an event filter on the application counts every paint by its
 for, every call posted from another thread and every update request, beside the frames, timers and effect renders
 the layer counts at all times.
 
+The idle window: QtIdleSpec holds that a window left alone wakes for nothing, with one exception, Qt's own. Qt's font
+cache (`QFontCache`) trims itself on a timer, every 10 seconds and then every 5 minutes, while the font engines it keeps
+(their glyph caches) cost more than its 4 MB, as text drawn at several sizes and scales makes them. Every Qt app has it,
+it is bounded and cheap, and its limits are Qt's private API, which the layer does not use (the pixmap cache's timer,
+which has a public limit, is stopped: `QPixmapCache::setCacheLimit(0)`). QtIdleSpec allows that timer by its identity
+alone, the audit naming a plain QObject by its C++ class (`timer QObject (10QFontCache)`, from the symbol of its vtable,
+which needs no RTTI), and fails on any other: a timer of the program's, a paint, an update request, or another plain
+QObject's. It measures at once, with no wait for what an earlier spec left running: those leftovers are fixed where
+they come from (each spec ends with nothing of its own running), so a wake of EveryUI's own is never waited out.
+
 A chat soak (`--demo=chatsoak`) measures the rest: two conversations in a `ChatView`, an agent's reply streamed in a
 token per socket event (server/'s ticker at 20 ms, fifty a second over a DurableSocket that the server drops every 30
 seconds), the conversation on screen changed every 15 seconds (its view disposed and a new one made), each kept to

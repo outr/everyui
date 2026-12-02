@@ -61,7 +61,12 @@ class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
         totals should include("window painted 0 px/s")
         totals should include("on 0.0 ticks/s")
       }
-      events.filter(e => e.contains(" paint ") || e.contains("update request") || e.contains("timer ")) shouldBe Nil
+      // every event that woke it but one: Qt's font cache trimming itself (`QFontCache`, by its C++ class: a timer every
+      // 10 s, then every 5 minutes, while the font engines it keeps cost more than 4 MB, as text drawn at several sizes
+      // makes them). Every Qt app has it, it is bounded, and its limits are Qt's private API (DESIGN.md: "The idle
+      // window"); allowed by that identity alone, so any other timer, a plain QObject's among them, still fails
+      events.filter(e => e.contains(" paint ") || e.contains("update request") || e.contains("timer "))
+        .filterNot(_.endsWith(" timer QObject (10QFontCache)")) shouldBe Nil
     }
 
     "keep nothing in Qt's pixmap cache, whose housekeeping timer would wake it every 10 to 30 seconds for minutes" in {

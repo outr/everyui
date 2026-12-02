@@ -53,9 +53,7 @@
 #include <QThread>
 #include <QTimeZone>
 #include <QTimer>
-#if defined(__cpp_rtti) || defined(__GXX_RTTI)
-#include <typeinfo>
-#endif
+#include <dlfcn.h>
 #include <QToolTip>
 #include <QUrl>
 #include <QWheelEvent>
@@ -4771,6 +4769,16 @@ QString describe(uint64_t id) {
   return d;
 }
 
+// a polymorphic object's C++ class by the symbol of its vtable, as the library that made it exports it (`_ZTV10QFontCache`
+// gives `10QFontCache`): without RTTI, which Scala Native builds the layer without; "?" where the symbol is not exported
+QString vtableName(const QObject *o) {
+  Dl_info info;
+  const void *vtable = *reinterpret_cast<void *const *>(o);
+  if (dladdr(vtable, &info) == 0 || !info.dli_sname) return QStringLiteral("?");
+  QString name = QString::fromLatin1(info.dli_sname);
+  return name.startsWith(QLatin1String("_ZTV")) ? name.mid(4) : name;
+}
+
 class Audit : public QObject {
 public:
   bool eventFilter(QObject *o, QEvent *e) override {
@@ -4785,9 +4793,7 @@ public:
       key = QString("timer ") + o->metaObject()->className() + (o->objectName().isEmpty() ? QString() : " " + o->objectName());
       // a plain QObject (a helper Qt or the layer made, its class no name of Qt's): its C++ class, and what it belongs to
       if (o->metaObject() == &QObject::staticMetaObject) {
-#if defined(__cpp_rtti) || defined(__GXX_RTTI)   // (where the layer is built with RTTI: the JVM's natives, not Scala Native's)
-        key += QString(" (") + typeid(*o).name() + ")";
-#endif
+        key += QString(" (") + vtableName(o) + ")";
         if (o->parent()) key += QString(" of ") + o->parent()->metaObject()->className();
       }
     } else if (t == QEvent::MetaCall) key = QString("posted ") + o->metaObject()->className();
