@@ -88,9 +88,11 @@ class DebugSpec extends FxSpec {
           i += 1
         }
       }
-      // warmed first, so the JIT has made what it makes
+      // warmed first, so the JIT has made what it makes; and the least of three runs, as SeamCostSpec counts: a run the
+      // JIT compiles or deoptimises in the middle of (on a loaded machine, later than the warm-up) counts the objects it
+      // makes then, which the code never makes (3,712 bytes in one landing run, none in the others)
       allocated(hooks())
-      val bytes = allocated(hooks())
+      val bytes = math.min(allocated(hooks()), math.min(allocated(hooks()), allocated(hooks())))
       info("the hooks, 200,000 times each, off: " + bytes.toString + " bytes allocated")
       bytes should be < 512L
     }
