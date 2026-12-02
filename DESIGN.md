@@ -4219,6 +4219,17 @@ focus handling. Run `tools/check.sh --android --device` before each commit.
   golden), `--show` (opens the Simulator window on the Mac and leaves the app
   running). `sbt tvos/emitSwift` → `tvos/out-swift/` (App.swift + the two runtimes,
   main.swift, Info.plist, assets). The Mac side lives in `~/everyui-spike/app`.
+- **tvOS on the Mac, as a check:** `sbt tvos/macCheck` (project/TvosMacCheck.scala, tools/tvos-mac-check.sh)
+  rsyncs the emitted app and `swift/uitest/` to `~/everyui-builds/tvos-mac-check` on the Mac (`EVERYUI_MAC`,
+  default `mbp`), builds it there with swiftc -O (TVVLCKit linked, as an app that plays is) and a UI test runner with
+  no Xcode project (XCTest's XCTRunner, the test bundle in its PlugIns, an `.xctestrun`), and runs it in a headless
+  simulator of its own (`everyui-check`; no Simulator.app): roku/demoCheck's demos (each `--demo=<name>`, failing on
+  `[error]`, a crash or no root drawn); the lifecycle (`demo=lifecycle open=App-prefs:` hands Settings an address,
+  then the remote's Home and the app switcher, each away and resumed counted on the console); and VoiceOver
+  (`demo=speech`, labels, traits and values read through XCTest's accessibility tree, then with `--voiceover=heard`,
+  which a driven build takes for VoiceOver on and says on its console what VoiceOver is given, so no VoiceOver speaks
+  on the Mac). Where the Mac does not answer it says "NOT RUN" and passes (EVERYUI_MAC_REQUIRED=1 fails it). A
+  release runs it; landing does not.
 - **Desktop native image:** `tools/desktop-native.sh` (build + frame + frame rate;
   `--trace` refreshes `desktop/native-config/` first). `tools/check.sh --native`.
 - **Tooling is Scala:** `checks/` (the check helpers CLI), `sbt makeIcons`,

@@ -22,7 +22,7 @@ case "${1:-}" in
   *) echo "usage: vlckit.sh ios|tvos" >&2; exit 2 ;;
 esac
 
-ROOM="$HOME/.cache/everyui/vlckit"
+ROOM="${VLCKIT_DIR:-$HOME/.cache/everyui/vlckit}"   # VLCKIT_DIR: elsewhere (tvos/macCheck keeps its own)
 ARCHIVE="$ROOM/$NAME-$VERSION.tar.xz"
 OUT="$ROOM/$NAME-$VERSION"
 mkdir -p "$ROOM"

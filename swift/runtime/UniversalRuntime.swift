@@ -2285,7 +2285,8 @@ func uiKeepAwake(_ on: V) -> V {
 
 /// `words` read out by VoiceOver when it next can, where it is on (a new message in a chat); nothing where it is off.
 func uiAnnounce(_ words: V) -> V {
-    if UIAccessibility.isVoiceOverRunning {
+    if voiceOverHeard { print("[voiceover] announce " + rtS(words)) }
+    if voiceOverRunning() {
         UIAccessibility.post(notification: .announcement, argument: rtS(words))
     }
     return .vNull
@@ -2957,8 +2958,21 @@ func uiVisitsStop() -> V {
 
 /// Whether VoiceOver is on: what it is given of a node is worked out only then (RenderNode.readerFocus).
 func uiVoiceOverOn() -> V {
-    return .vBool(UIAccessibility.isVoiceOverRunning)
+    return .vBool(voiceOverRunning())
 }
+
+/// Whether VoiceOver is on; in a build made to be driven (-D EVERYUI_DRIVE), also where the app was launched with
+/// `--voiceover=heard`, which says on the console what VoiceOver is given ("[voiceover] focus <label> | <hint>",
+/// "[voiceover] announce <words>"), so a check (tvos/macCheck) reads it with no VoiceOver speaking on the Mac.
+func voiceOverRunning() -> Bool {
+    voiceOverHeard || UIAccessibility.isVoiceOverRunning
+}
+
+#if EVERYUI_DRIVE
+let voiceOverHeard = CommandLine.arguments.contains("--voiceover=heard")
+#else
+let voiceOverHeard = false
+#endif
 
 /// UIKit's accessibility trait by its name ("button", "header"), none for a name it does not know.
 func accessTrait(_ name: String) -> UIAccessibilityTraits {
@@ -3005,8 +3019,9 @@ func uiReaderHidden(_ node: V, _ hidden: V) -> V {
 /// ""), made an element of its own, and VoiceOver's focus moved to it (a layout change naming it), as the app's focus
 /// is not UIKit's.
 func uiReaderFocus(_ node: V, _ label: V, _ hint: V) -> V {
-    guard UIAccessibility.isVoiceOverRunning, let v = view(node) else { return .vNull }
+    guard voiceOverRunning(), let v = view(node) else { return .vNull }
     let l = rtS(label)
+    if voiceOverHeard { print("[voiceover] focus " + l + (rtS(hint).isEmpty ? "" : " | " + rtS(hint))) }
     if !l.isEmpty {
         v.accessibilityLabel = l
         v.isAccessibilityElement = true

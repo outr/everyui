@@ -117,6 +117,10 @@ def emitRokuTask(outName: String, title: String, libraries: Def.Initialize[Task[
   * `swift/runtime/ScalaRuntime.swift` (see tools/swift-spike.sh). */
 @transient val emitSwift = taskKey[File]("Compile this project and emit it, with the libraries it emits with, as Swift")
 
+/** The tvOS example built with Xcode and run in a headless Apple TV simulator on the Mac (project/TvosMacCheck.scala,
+  * tools/tvos-mac-check.sh): skipped, and said to be not run, where the Mac does not answer. */
+@transient val macCheck = taskKey[Unit]("Build the tvOS example on the Mac and run its demos, lifecycle and VoiceOver checks in a simulator")
+
 def emitSwiftTask(outName: String, libraries: Def.Initialize[Task[Seq[File]]]) = Def.task {
   (Compile / compile).value
   val conv = fileConverter.value
@@ -558,7 +562,15 @@ lazy val tvos = (project in file("tvos"))
       // the release and the build's number as Android's example has them (Platform.appVersionName, appVersion)
       AppleApp.version(outDir, version.value, 1)
       outDir
-    }
+    },
+    macCheck := Def.taskDyn {
+      val log = streams.value.log
+      TvosMacCheck.reachable() match {
+        case Left(why) => Def.task(TvosMacCheck.notRun(why, log))
+        case Right(()) => Def.task(TvosMacCheck.check(emitSwift.value, (ThisBuild / baseDirectory).value,
+          baseDirectory.value / "out-mac-check", log))
+      }
+    }.value
   )
 
 // --- desktop: the JavaFX backend ---------------------------------------------

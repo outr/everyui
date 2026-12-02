@@ -8309,6 +8309,11 @@ each simulator's app on a port of its own, 47100 to 47899 from its UDID, unless 
 simulator it is on (`ping` answers with `udid=` and `port=`) and stops, saying which, where it is another's. With
 DEVICE unset it goes to 47001, the booted simulator's, unchecked.
 
+A build made to be driven and launched with `--voiceover=heard` takes VoiceOver to be on, and says on its console what
+VoiceOver is given as the focus lands and a live part speaks (`[voiceover] focus Save | Saves your changes`,
+`[voiceover] announce Saved`), so a test reads what VoiceOver would say with no VoiceOver speaking on the Mac (a
+simulator's VoiceOver speaks through the Mac's speakers). EveryUI's `tvos/macCheck` reads demo=speech so.
+
 
 | Command | What it does |
 |---|---|
