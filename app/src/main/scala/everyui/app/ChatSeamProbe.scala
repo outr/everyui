@@ -11,7 +11,7 @@ import everyui.theme.Theme
 import reactify.*
 
 /** The chat's and Markdown's seams used as an app uses them, for `demo=seam` (`SeamDemo`): a message's parts and the
-  * places under its bubble, its tone and its actions, an entry's lifecycle, a
+  * places under its bubble, its tone and its actions, an entry's lifecycle, a composer's chips, menus and queue, a
   * block's actions, a fence and a language of the app's, and the code face. Each check is `check`'s. */
 object ChatSeamProbe {
   private def words(text: String): Component = {
@@ -61,6 +61,21 @@ object ChatSeamProbe {
     val life = EntryLifecycle(evictable = e => e.id != "typed", version = e => e)
     check("chat lifecycle", Transcript.entryLifecycle().version == EntryLifecycle.once &&
       !life.evictable(ChatEntry.custom("typed", () => new Container)) && life.version(m) == m)
+
+    // a composer's chips, menus and queue
+    val composer = new Composer(_ => (), touch = false)
+    owner.children += composer
+    composer.chips.add(StackItem("model", (_: Composer) => Some(words("Opus"))), before = "files")
+    composer.plusItems @= List(ComposerItem("Import"), ComposerItem.separator, ComposerItem("Poll"))
+    composer.queueActions @= List(QueueAction("Stop tools", () => ()))
+    val queued = new QueuedCtx(Draft("A", Nil), None, composer)
+    val held = new QueuedCtx(Draft("B", Nil), Some(HeldDraft("h1", Draft("B", Nil))), composer)
+    check("composer chips", composer.chipsShown() && composer.chips.items().map(_.id) == List("model", "files", "app"))
+    val entries = composer.plusEntries.map(i => if (i.separator) "-" else i.label)
+    check("composer actions", entries.drop(entries.length - 3) ==
+      List("Import", "-", "Poll") && composer.pausedActions(composer).map(_.id) ==
+      List("queue.sendNext", "queue.clear", "Stop tools") &&
+      composer.draftActions(queued).map(_.id) == List("queue.edit", "queue.remove") && composer.draftActions(held).isEmpty)
 
     // a block's actions, as Actions and as the older functions
     Markdown.blockActions.remove("copy.quote")

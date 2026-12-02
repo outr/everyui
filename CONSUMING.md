@@ -3713,6 +3713,32 @@ composer.queueAfterStop @= QueueAfterStop.Drain     // Pause, the default for no
   `seed=1` for a paused queue), with an app action, "Stop tools", on the paused line, and Send now and Stop and send
   on each queued message.
 
+**Customising a composer** (`everyui.seam`, under "Customising components"). Each seam is the app's on the companion
+for every composer, and a composer's own follows it; the older members above are its providers, so they work as before.
+
+- `chips`, a `Stack[Composer]`: the places in the row of chips, `"files"` and `"app"` (`extraChips`). A place of the
+  app's shows what it gives as one chip more (a model's name before the files).
+- `addActions`, an `Actions[Composer]`: the "+" menu, EveryUI's `"composer"` (Upload files, Mention, Emoji) and the
+  app's `plusItems` (`"app"`), a rule between providers.
+- `pausedActions`, an `Actions[Composer]`: the paused queue's line after Resume, EveryUI's `"queue"` (Send next as
+  `"queue.sendNext"`, Clear queue as `"queue.clear"`) and the app's `queueActions` (`"app"`).
+- `draftActions`, an `Actions[QueuedCtx]`: what is done to a queued message (`QueuedCtx`: its `draft`, `held` where the
+  app holds it, the composer), the app's `queuedActions` (`"app"`) as stops on its chip and EveryUI's Edit and Remove
+  (`"queue"`, as `"queue.edit"` and `"queue.remove"`: a press on the chip, Enter and E run the first, Delete the
+  second). An action whose `run` has not yet said it finished dims the chip, which takes no other meanwhile.
+- `queueChip`, a `Part[QueuedCtx]`: what is drawn for a queued message, EveryUI's `QueueChip` (`ctx.chip`).
+- `held`, a `Var[List[HeldDraft]]`: messages the app holds rather than the composer (sent already, waiting on a server),
+  shown first in the queue's strip as queued, never sent by the composer and never moved, with the author before their
+  words where given and a muted line under them (`line`, a `Val`); the strip shows while there are any, whether or not
+  the composer queues its own. Their Edit and Remove are the app's, under the same ids, waiting on its answer:
+
+```scala
+composer.held := server.pending().map(p => HeldDraft(p.id, Draft(p.text, Nil), p.status, p.author))
+Composer.draftActions.add(ActionProvider("held", q => q.held.toList.flatMap(h => List(
+  Action("queue.edit", "Edit", done => server.withdraw(h.id).map(ok => done(ok)).start(), MaterialIcon.Edit),
+  Action("queue.remove", "Cancel", done => server.cancel(h.id).map(ok => done(ok)).start(), MaterialIcon.Close)))))
+```
+
 ### Files (`everyui.file`)
 
 Files from the person, on the web, the desktop and Android: the platform's own picker, and files dragged onto a

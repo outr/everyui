@@ -6,19 +6,23 @@ import everyui.event.{Key, KeyEvent, PointerDrag}
 import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.kit.Mirror
+import everyui.seam.Action
 import everyui.theme.{FocusLook, Theme}
 import everyui.Color
 import reactify.*
 
 /** A message waiting in a [[Composer]]'s queue ([[DraftQueue]]): a handle to drag it by, the first line of its words
-  * (cut short to fit), how many files go with it, the app's `actions` for it, and Edit and Remove. It is one stop for
-  * the focus, its keys handed to `keys` (`QueueChip.keeps` says which), and a press on it, or Enter, edits it; Edit and
-  * Remove are for a pointer or a finger. The app's actions are stops of their own after it, the forward arrow going
-  * onto them and along them, back, Up, Down or Escape back to the chip; one whose doing says so takes the message off
-  * the queue (`remove`). `index` and `count` are where it stands, for a screen reader. */
-class QueueChip(val draft: Draft, edit: () => Unit, remove: () => Unit, keys: KeyEvent => Unit,
-                drag: Double => Unit, dropped: () => Unit,
-                actions: Val[Draft => List[QueuedAction]] = Val((_: Draft) => Nil)) extends Container {
+  * (cut short to fit), how many files go with it, and what can be done to it (`actions`, `Composer.draftActions`: by
+  * default the app's own, then Edit and Remove). It is one stop for the focus, its keys handed to `keys`
+  * (`QueueChip.keeps` says which), and a press on it, or Enter, edits it (the action "queue.edit"); Edit and Remove
+  * ("queue.edit" and "queue.remove") are for a pointer or a finger. The app's actions are stops of their own before
+  * them, the forward arrow going onto them and along them, back, Up, Down or Escape back to the chip; while one has not
+  * said it has finished (`Action.run`), the chip is dimmed and takes no other. `index` and `count` are where it stands, for a screen reader.
+  *
+  * A message the app holds (`held`, `HeldDraft`) has no handle (it is never moved), its author before its words where
+  * it names one, and its line of words under it while it has one. */
+class QueueChip(val draft: Draft, keys: KeyEvent => Unit, drag: Double => Unit, dropped: () => Unit,
+                actions: () => List[Action] = () => Nil, val held: Option[HeldDraft] = None) extends Container {
   /** Where it stands in the queue, from 0, and how many there are. */
   val index: Var[Int] = own(Var(0))
   val count: Var[Int] = own(Var(1))
@@ -28,24 +32,37 @@ class QueueChip(val draft: Draft, edit: () => Unit, remove: () => Unit, keys: Ke
   val handle: Container = new Container
   private val gripIcon = new MaterialIconView(MaterialIcon.DragIndicator, 16.0)
   private val words = new TextView {
-    content @= QueueChip.firstLine(draft)
+    content @= held.flatMap(_.author).map(_ + ": ").getOrElse("") + QueueChip.firstLine(draft)
     // the way its own words run, whichever way the app reads
     direction @= TextDirection.Auto
     font.size @= points
     color := Theme.text()
   }
-  // the app's actions on it, made while it has some, and the room they take before Edit
+  // what can be done to it, as the buttons at its end, in order: the app's a stop each, Edit and Remove for a pointer
+  private var offered: List[Action] = Nil
+  private val ends: Var[Vector[Container]] = own(Var(Vector.empty))
+  // the app's actions on it, made while it has some
   private val extras: Var[Vector[Container]] = own(Var(Vector.empty))
-  private val extraRoom: Val[Double] = own(Val(extras().length * (26.0 + 2.0)))
+  private val endRoom: Val[Double] = own(Val(math.max(0.0, ends().length * (26.0 + 2.0) - 2.0)))
   private val attached = draft.attachments.length
   private val clip = new MaterialIconView(MaterialIcon.AttachFile, 14.0)
   private val fileCount = TextView(attached.toString, 12.0, Theme.muted())
-  /** What edits it and what takes it off the queue. */
-  val editButton: Container = QueueChip.button(MaterialIcon.Edit, ChatWords.edit, edit)
-  val removeButton: Container = QueueChip.button(MaterialIcon.Close, ChatWords.remove, remove)
+  /** What edits it and what takes it off the queue, where it offers them ("queue.edit", "queue.remove"). */
+  val editButton: Container = QueueChip.button(MaterialIcon.Edit, ChatWords.edit, () => perform("queue.edit"))
+  val removeButton: Container = QueueChip.button(MaterialIcon.Close, ChatWords.remove, () => perform("queue.remove"))
+  // whether one of its actions is under way, not yet said to have finished
+  private val busy: Var[Boolean] = own(Var(false))
+  // the line under it, where the app holds it and gives one
+  private val line: Option[TextView] = held.map { h =>
+    val t = TextView.bound(h.line(), 11.5, Theme.muted())
+    t.direction @= TextDirection.Auto
+    t.textOverflow @= everyui.component.types.TextOverflow.Ellipsis
+    t.visible := h.line().nonEmpty
+    t
+  }
 
   focusable @= true
-  size.height @= QueueChip.height
+  size.height := QueueChip.height + line.filter(_.visible()).map(_ => QueueChip.lineRoom).getOrElse(0.0)
   radius @= 8.0
   backgroundColor := (if (focusShown())
     FocusLook.groundOf(Theme.controlLit(), if (event.pointer.over()) Theme.controlLit() else Theme.surface())
@@ -61,37 +78,44 @@ class QueueChip(val draft: Draft, edit: () => Unit, remove: () => Unit, keys: Ke
   handle.tooltip := ChatWords.reorder
   gripIcon.color := Theme.muted()
   gripIcon.position.left @= 4.0
-  gripIcon.position.middle := handle.size.middle()
+  gripIcon.position.middle @= QueueChip.height / 2.0
   handle.children += gripIcon
   handle.event.click.attach(_.consume())
-  new PointerDrag(handle, (_, y) => drag(handle.absoluteTop + y), dropped)
+  if (held.isEmpty) new PointerDrag(handle, (_, y) => drag(handle.absoluteTop + y), dropped)
+  else handle.visible @= false
 
   clip.color := Theme.muted()
   clip.visible @= attached > 0
   fileCount.visible @= attached > 0
-  // the room at the end: Remove, Edit, then the files
+  // the room at the end: its actions, then the files
   // a queued message's chip is a line tall, its first line cut short and read whole in its tip (pressed, it is edited)
   words.textOverflow @= everyui.component.types.TextOverflow.Ellipsis
   words.tooltip := (if (words.elided()) words.content() else "")
-  words.maxWidth := math.max(20.0, size.width() - 26.0 - 8.0 - 4.0 - 54.0 - extraRoom() -
+  words.maxWidth := math.max(20.0, size.width() - 26.0 - 8.0 - 4.0 - endRoom() -
     (if (attached > 0) 6.0 + fileCount.size.width() + 2.0 + 14.0 else 0.0))
   Mirror.place(handle, () => size.width(), () => 0.0)
   Mirror.place(words, () => size.width(), () => 26.0)
-  Mirror.place(removeButton, () => size.width(), () => size.width() - 4.0 - 26.0)
-  Mirror.place(editButton, () => size.width(), () => size.width() - 4.0 - 26.0 - 2.0 - 26.0)
-  Mirror.place(fileCount, () => size.width(), () => size.width() - 64.0 - extraRoom() - fileCount.size.width())
-  Mirror.place(clip, () => size.width(), () => size.width() - 64.0 - extraRoom() - fileCount.size.width() - 2.0 - 14.0)
-  words.position.middle := size.middle()
-  fileCount.position.middle := size.middle()
-  clip.position.middle := size.middle()
-  editButton.position.middle := size.middle()
-  removeButton.position.middle := size.middle()
-  children ++= List(handle, words, clip, fileCount, editButton, removeButton)
+  Mirror.place(fileCount, () => size.width(), () => size.width() - 8.0 - endRoom() - 2.0 - fileCount.size.width())
+  Mirror.place(clip, () => size.width(), () => size.width() - 8.0 - endRoom() - 2.0 - fileCount.size.width() - 2.0 -
+    14.0)
+  words.position.middle @= QueueChip.height / 2.0
+  fileCount.position.middle @= QueueChip.height / 2.0
+  clip.position.middle @= QueueChip.height / 2.0
+  editButton.position.middle @= QueueChip.height / 2.0
+  removeButton.position.middle @= QueueChip.height / 2.0
+  children ++= List(handle, words, clip, fileCount)
+  line.foreach { t =>
+    t.maxWidth := math.max(20.0, size.width() - 26.0 - 8.0)
+    Mirror.place(t, () => size.width(), () => 26.0)
+    t.position.top @= QueueChip.height - 6.0
+    children += t
+  }
+  opacity := (if (busy()) 0.6 else 1.0)
 
   tapSlop @= true
   event.click.attach { e =>
     e.consume()
-    edit()
+    perform("queue.edit")
   }
   /** The keys of the queue it is in, as commands (`DraftQueue.keys`), where it is in one: in place of `keys`. */
   private[chat] var keysOf: Option[KeyEvent => Option[() => Unit]] = None
@@ -103,36 +127,58 @@ class QueueChip(val draft: Draft, edit: () => Unit, remove: () => Unit, keys: Ke
     case None => if (QueueChip.keeps(e)) keys(e)
   })
 
-  // the app's actions as buttons before Edit, in order, made again as they change
-  private def made(list: List[QueuedAction]): Unit = {
+  /** Its action `id` done, where it offers it ("queue.edit": a press on it, Enter, E; "queue.remove": Delete). */
+  def perform(id: String): Unit = offered.find(_.id == id).foreach(run)
+
+  // `a` run, the chip dimmed and taking no other until it says it has finished
+  private def run(a: Action): Unit = if (!busy() && a.enabled) {
+    busy @= true
+    a.run(_ => busy @= false)
+  }
+
+  // its actions as buttons from its end, in order, made again as they change: the app's before Edit and Remove
+  private def made(list: List[Action]): Unit = {
+    offered = list
     extras().foreach { b =>
       children -= b
       b.dispose()
     }
+    ends().foreach(b => children -= b)
     val forward = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
     val back = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
-    val buttons = list.toVector.map(a => QueueChip.button(a.icon, a.label, () => if (a.action()) remove(), Some(this)))
-    buttons.zipWithIndex.foreach { case (b, i) =>
-      // (before Edit, the last of them nearest it)
-      val before = (buttons.length - i) * 28.0
-      Mirror.place(b, () => size.width(), () => size.width() - 58.0 - before)
-      b.position.middle := size.middle()
+    val all = list.toVector.map { a =>
+      if (a.id == "queue.edit") editButton
+      else if (a.id == "queue.remove") removeButton
+      else QueueChip.button(a.icon, a.label, () => run(a), Some(this))
+    }
+    val stops = all.filterNot(b => (b eq editButton) || (b eq removeButton))
+    all.zipWithIndex.foreach { case (b, i) =>
+      // (from the end, the last nearest it)
+      val fromEnd = (all.length - 1 - i) * 28.0
+      Mirror.place(b, () => size.width(), () => size.width() - 4.0 - 26.0 - fromEnd)
+      b.position.middle @= QueueChip.height / 2.0
+    }
+    stops.zipWithIndex.foreach { case (b, i) =>
       // (the chip itself, not the nearest of its parts)
-      if (i > 0) b.exitFocus(back, buttons(i - 1)) else b.exitAction(back, () => focus())
-      if (i < buttons.length - 1) b.exitFocus(forward, buttons(i + 1)) else b.stopFocus(forward)
+      if (i > 0) b.exitFocus(back, stops(i - 1)) else b.exitAction(back, () => focus())
+      if (i < stops.length - 1) b.exitFocus(forward, stops(i + 1)) else b.stopFocus(forward)
       b.exitAction(Key.ArrowUp, () => focus())
       b.exitAction(Key.ArrowDown, () => focus())
     }
-    extras @= buttons
-    children ++= buttons
-    buttons.headOption match {
+    extras @= stops
+    ends @= all
+    children ++= all
+    stops.headOption match {
       case Some(b) => exitFocus(forward, b)
       case None => dropExit(forward)
     }
   }
-  private val offered: Val[List[QueuedAction]] = own(Val(actions()(draft)))
-  follow(offered, made)
-  made(offered())
+  // (asked again as what they read changes, as the app's were)
+  private val asked: Val[List[Action]] = own(Val(actions()))
+  follow(asked, made)
+  made(asked())
+  // Edit and Remove, where it does not offer them, taken apart with it all the same
+  onDispose(() => List(editButton, removeButton).foreach(b => if (!children().exists(_ eq b)) b.dispose()))
 
   /** The app's actions on it, in order, while it has some. */
   def actionButtons: Vector[Container] = extras()
@@ -146,6 +192,8 @@ object QueueChip {
   /** How tall a chip is, and the room between two. */
   val height: Double = 30.0
   val gap: Double = 4.0
+  /** How much taller a chip is for its line of words under it (`HeldDraft.line`). */
+  val lineRoom: Double = 14.0
 
   /** The keys a focused chip acts on: Delete and Backspace remove it, E edits it (as Enter does, by pressing it),
     * Alt+Up and Alt+Down move it, and Escape goes back to the field. */

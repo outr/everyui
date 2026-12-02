@@ -9,36 +9,42 @@ import everyui.menu.{Menu, MenuItem}
 import everyui.i18n.Words
 import everyui.keymap.Chord
 import everyui.render.Platform
-import everyui.seam.KeyCommand
+import everyui.seam.{Action, KeyCommand}
 import everyui.theme.Theme
 import reactify.*
 
 /** A [[Composer]]'s queue as it shows over its field: a line saying how many messages wait (and, while the queue is
-  * `paused`, that it is, with its actions), then a [[QueueChip]] for each, in the order they will go, which scrolls
-  * past `maxHeight`. A chip is dragged by its handle into another place, or moved with Alt+Up and Alt+Down; the arrows
-  * go from chip to chip, and Down from the last (or Escape from any) to `field`. What a chip asks for, an edit or a
-  * removal, is the composer's (`edit`, `remove`); a move it makes itself, on `queue`.
+  * paused, that it is, with its actions), then what is drawn for each (`Composer.queueChip`: by default a [[QueueChip]]),
+  * the app's own first (`Composer.held`), then the composer's, in the order they will go, which scrolls past
+  * `queueMaxHeight`. One of the composer's is dragged by its handle into another place, or moved with Alt+Up and
+  * Alt+Down; the arrows go from chip to chip, and Down from the last (or Escape from any) to `field`. What a chip asks
+  * for, an edit or a removal, is its actions' (`Composer.draftActions`); a move it makes itself, on the queue.
   *
-  * Paused, the line ends in Resume, Send next (while `nextReady`), Clear queue and the app's `actions`, in that order;
-  * where they do not all fit beside the words, Resume stays and those after it that do not fit go, in order, into a ⋮
-  * menu at the end. Left and Right go along them, Down to the first chip and Up from it to Resume. */
-class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[Double], field: Component,
-                 edit: Draft => Unit, remove: Draft => Unit, resume: () => Unit, sendNext: () => Unit,
-                 nextReady: Val[Boolean], clear: () => Unit, actions: Val[List[QueueAction]],
-                 queuedActions: Val[Draft => List[QueuedAction]] = Val((_: Draft) => Nil)) extends Container {
+  * Paused, the line ends in Resume and the composer's `pausedActions` (by default Send next, while the composer can
+  * send it, and Clear queue, then the app's `queueActions`), in that order; where they do not all fit beside the words,
+  * Resume stays and those after it that do not fit go, in order, into a ⋮ menu at the end. Left and Right go along
+  * them, Down to the first chip and Up from it to Resume. */
+class DraftQueue(composer: Composer, field: Component) extends Container {
+  private val queue: Var[List[Draft]] = composer.queue
+  private val paused: Val[Boolean] = composer.queuePaused
+  private val held: Val[List[HeldDraft]] = composer.held
   private val header = new Container
-  private val said: Val[String] = own(Val(if (paused()) ChatWords.queuePaused + " · " + ChatWords.queued(queue().length)
-    else ChatWords.queued(queue().length)))
+  private val said: Val[String] = own(Val(if (paused()) ChatWords.queuePaused + " · " +
+    ChatWords.queued(queue().length + held().length) else ChatWords.queued(queue().length + held().length)))
   private val label = TextView.bound(said(), 12.0, if (paused()) Theme.text() else Theme.muted())
   // the same words whole and out of sight: the room they ask, by which the actions that fit are chosen, whatever the
   // line is cut to
   private val whole = TextView.bound(said(), 12.0)
+  // the actions on the line after Resume, as they stand
+  private val offered: Val[List[Action]] = own(Val(composer.pausedActions(composer)))
   /** What sends the queue on again while it is paused. */
-  val resumeButton: Button = action(ChatWords.resume, Some(MaterialIcon.PlayArrow), () => resume())
-  /** What sends the queue's next message while it is paused, the rest still waiting. */
-  val sendNextButton: Button = action(ChatWords.sendNext, Some(MaterialIcon.Send), () => sendNext())
-  /** What takes every message off the queue. */
-  val clearButton: Button = action(ChatWords.clearQueue, Some(MaterialIcon.ClearAll), () => clear())
+  val resumeButton: Button = action(ChatWords.resume, Some(MaterialIcon.PlayArrow), () => composer.resume())
+  /** What sends the queue's next message while it is paused, the rest still waiting ("queue.sendNext"). */
+  val sendNextButton: Button =
+    action(ChatWords.sendNext, Some(MaterialIcon.Send), () => current("queue.sendNext").foreach(_.perform()))
+  /** What takes every message off the queue ("queue.clear"). */
+  val clearButton: Button =
+    action(ChatWords.clearQueue, Some(MaterialIcon.ClearAll), () => current("queue.clear").foreach(_.perform()))
   /** The actions after Resume that do not fit beside the words, as a menu. */
   val moreButton: IconButton =
     Component.heldAside(new IconButton(MaterialIcon.MoreVert, ChatWords.queueMore, () => more()) {
@@ -48,10 +54,10 @@ class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[D
       icon.position.left @= 2.0
       icon.position.top @= 2.0
     })
-  // the app's actions as buttons, made again as they change
+  // the actions as buttons (Send next and Clear queue as their own), made again as they change
   private val appButtons: Var[List[Button]] = own(Var(Nil))
-  /** Every action after Resume, in order: Send next, Clear queue, and the app's. */
-  val rest: Val[List[Button]] = own(Val(sendNextButton :: clearButton :: appButtons()))
+  /** Every action after Resume, in order: by default Send next, Clear queue, and the app's. */
+  val rest: Val[List[Button]] = own(Val(appButtons()))
   /** How many of `rest` show beside Resume: as many as fit, in order, with room for the ⋮ where any do not. */
   val fitting: Val[Int] = own(Val {
     val widths = rest().map(_.size.width() + DraftQueue.spacing)
@@ -72,7 +78,10 @@ class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[D
   /** The chips, scrolled past `maxHeight`. */
   val list: ScrollContainer = new ScrollContainer
   private val divider = new Container
-  // the chips in the queue's order, each kept while its draft is queued so the focus stays on it as the queue changes
+  // the composer's messages in the queue's order, what is drawn for each and its chip, each kept while its draft is
+  // queued so the focus stays on it as the queue changes; and the app's, by id
+  private var drafts: List[(QueuedCtx, Component)] = Nil
+  private var helds: List[(HeldDraft, QueuedCtx, Component)] = Nil
   private var chips: List[QueueChip] = Nil
   // a chip being dragged: where it was, where its top is in the list, and where the pointer took hold of it
   private var dragged: Option[QueueChip] = None
@@ -80,6 +89,9 @@ class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[D
   private var dragTop = 0.0
   private var grabbed = 0.0
   private val pitch = QueueChip.height + QueueChip.gap
+  // how far down the composer's messages start: under the app's, each as tall as it is drawn
+  private val heldRoom: Var[Double] = own(Var(0.0))
+  private val lastHeight: Var[Double] = own(Var(0.0))
 
   header.size.width := size.width()
   header.size.height @= 26.0
@@ -87,11 +99,11 @@ class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[D
   label.maxWidth := math.max(40.0, size.width() - (if (paused()) bar.size.width() + 8.0 else 0.0))
   Mirror.place(label, () => header.size.width(), () => 2.0)
   whole.visible @= false
-  sendNextButton.enabled := nextReady()
+  sendNextButton.enabled := composer.nextReady()
   bar.position.middle := header.size.middle()
   Mirror.place(bar, () => header.size.width(), () => header.size.width() - bar.size.width())
   header.children ++= List(label, whole)
-  actions.attach(_ => made())
+  offered.attach(_ => made())
   made()
   rest.attach(_ => arrange())
   fitting.attach(_ => arrange())
@@ -104,7 +116,8 @@ class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[D
 
   list.position.top @= 28.0
   list.size.width := size.width()
-  list.size.height := math.max(0.0, math.min(maxHeight(), queue().length * pitch - QueueChip.gap))
+  list.size.height := math.max(0.0, math.min(composer.queueMaxHeight(), heldRoom() +
+    (if (queue().isEmpty) -QueueChip.gap else queue().length * pitch - QueueChip.gap + lastHeight())))
   divider.size.width := size.width()
   divider.size.height @= 1.0
   divider.backgroundColor := Theme.border()
@@ -113,72 +126,150 @@ class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[D
   children ++= List(header, list, divider)
 
   queue.attach(_ => build())
+  held.attach(_ => build())
   build()
 
-  /** The chip of each queued message, in order. */
+  /** The chip of each of the composer's queued messages, in order. */
   def all: List[QueueChip] = chips
 
+  /** What is drawn for each of the app's messages (`Composer.held`), in order. */
+  def heldDrawn: List[Component] = helds.map(_._3)
+
   /** The focus on the last chip: Up from the start of the field. */
-  def focusLast(): Unit = chips.lastOption.foreach(_.focus())
+  def focusLast(): Unit = stops.lastOption.foreach(_.focus())
 
   /** The chip at `index` given the focus, else the one before it, else the field: where it goes once one leaves. */
   def focusAt(index: Int): Unit =
     if (chips.isEmpty) field.focus()
     else chips(math.max(0, math.min(index, chips.length - 1))).focus()
 
-  // the chips made to match the queue: one kept for each draft still in it, one made for each new one
+  // what the focus stops on in the list, in order: the app's messages', then the composer's
+  private def stops: List[Component] = helds.flatMap(h => stopOf(h._2, h._3).toList) ++
+    drafts.flatMap(d => stopOf(d._1, d._2).toList)
+
+  // a message's stop: its chip where one was made, else the first stop in what was drawn for it
+  private def stopOf(q: QueuedCtx, drawn: Component): Option[Component] =
+    q.made.orElse(Focus.candidates(drawn).headOption)
+
+  // what is drawn for each message made to match the queue: kept for each still in it, made for each new one
   private def build(): Unit = {
-    var spare = chips
-    val made = queue().map { d =>
-      spare.find(_.draft eq d) match {
-        case Some(c) =>
-          spare = spare.filterNot(_ eq c)
-          c
-        case None => chip(d)
+    var spareHeld = helds
+    val madeHeld = held().map { h =>
+      spareHeld.find(o => o._1 eq h).orElse(spareHeld.find(o => o._1 == h)) match {
+        case Some(o) =>
+          spareHeld = spareHeld.filterNot(_ eq o)
+          o
+        case None =>
+          val q = new QueuedCtx(h.draft, Some(h), composer)
+          q.maker = c => heldChip(c)
+          q.taker = () => composer.held @= composer.held().filterNot(_.id == h.id)
+          (h, q, composer.queueChip(q))
       }
     }
-    spare.foreach { c =>
-      list.content.children -= c
-      c.dispose()
+    var spare = drafts
+    val made = queue().map { d =>
+      spare.find(_._1.draft eq d) match {
+        case Some(o) =>
+          spare = spare.filterNot(_ eq o)
+          o
+        case None =>
+          val q = new QueuedCtx(d, None, composer)
+          q.maker = c => chip(c)
+          q.taker = () => removed(d)
+          (q, composer.queueChip(q))
+      }
     }
-    chips = made
-    made.foreach(c => if (!list.content.children().exists(_ eq c)) list.content.children += c)
+    // (the focus, where it was on one of the app's that went, on the field)
+    val lost = spareHeld.exists(o => Focus.focused().exists(f => Focus.within(f, o._3)))
+    spareHeld.foreach { o =>
+      list.content.children -= o._3
+      o._3.dispose()
+    }
+    spare.foreach { o =>
+      list.content.children -= o._2
+      o._2.dispose()
+    }
+    helds = madeHeld
+    drafts = made
+    chips = made.flatMap(_._1.made.toList)
+    (madeHeld.map(_._3) ++ made.map(_._2)).foreach(c =>
+      if (!list.content.children().exists(_ eq c)) list.content.children += c)
     var i = 0
-    made.foreach { c =>
-      c.index @= i
-      c.count @= made.length
-      if (i > 0) c.exitFocus(Key.ArrowUp, made(i - 1))
-      else if (paused()) c.exitFocus(Key.ArrowUp, resumeButton)
-      else c.dropExit(Key.ArrowUp)
-      c.exitFocus(Key.ArrowDown, if (i < made.length - 1) made(i + 1) else field)
+    made.foreach { case (q, drawn) =>
+      q.made.foreach { c =>
+        c.index @= i + madeHeld.length
+        c.count @= made.length + madeHeld.length
+      }
       i += 1
     }
-    made.headOption.foreach(c => header.exitFocus(Key.ArrowDown, c))
+    madeHeld.zipWithIndex.foreach { case (h, k) =>
+      h._2.made.foreach { c =>
+        c.index @= k
+        c.count @= made.length + madeHeld.length
+      }
+    }
+    // the arrows from stop to stop, Up from the first to Resume (paused) and Down from the last to the field
+    val all = stops
+    var k = 0
+    all.foreach { s =>
+      s match {
+        case c: Container =>
+          if (k > 0) c.exitFocus(Key.ArrowUp, all(k - 1))
+          else if (paused()) c.exitFocus(Key.ArrowUp, resumeButton)
+          else c.dropExit(Key.ArrowUp)
+          c.exitFocus(Key.ArrowDown, if (k < all.length - 1) all(k + 1) else field)
+        case _ => ()
+      }
+      k += 1
+    }
+    all.headOption.foreach(c => header.exitFocus(Key.ArrowDown, c))
+    heldRoom @= madeHeld.foldLeft(0.0)((h, o) => h + o._3.size.height() + QueueChip.gap)
+    lastHeight @= made.lastOption.map(_._2.size.height() - QueueChip.height).getOrElse(0.0)
     place()
+    if (lost) field.focus()
   }
 
-  private def chip(d: Draft): QueueChip = {
+  // the chip of one of the composer's messages, its keys, drag and drop the queue's
+  private def chip(q: QueuedCtx): QueueChip = {
     var made: Option[QueueChip] = None
-    val c = new QueueChip(d, () => edit(d), () => removed(d), e => made.foreach(m => key(m, e)),
-      y => made.foreach(m => drag(m, y)), () => made.foreach(m => drop(m)), queuedActions)
+    val c = new QueueChip(q.draft, e => made.foreach(m => key(m, e)), y => made.foreach(m => drag(m, y)),
+      () => made.foreach(m => drop(m)), () => composer.draftActions(q))
     made = Some(c)
     c.keysOf = Some(e => keys.find(e, new DraftQueue.KeyCtx(this, c)))
     c.size.width := list.size.width()
     c
   }
 
-  // each chip in its place: in order, but for one being dragged, which follows the pointer, the rest making room for it
+  // the chip of one of the app's messages: never moved, its keys its actions'
+  private def heldChip(q: QueuedCtx): QueueChip = {
+    var made: Option[QueueChip] = None
+    val c = new QueueChip(q.draft, e => made.foreach(m => key(m, e)), _ => (), () => (),
+      () => composer.draftActions(q), q.held)
+    made = Some(c)
+    c.keysOf = Some(e => keys.find(e, new DraftQueue.KeyCtx(this, c)))
+    c.size.width := list.size.width()
+    c
+  }
+
+  // each in its place: the app's first, as tall as each is drawn, then the composer's in order, but for one being
+  // dragged, which follows the pointer, the rest making room for it
   private def place(): Unit = {
+    var top = 0.0
+    helds.foreach { h =>
+      h._3.position.top @= top
+      top += h._3.size.height() + QueueChip.gap
+    }
     val to = target()
     var i = 0
-    chips.foreach { c =>
+    drafts.foreach { case (q, c) =>
+      val mine = q.made.exists(m => dragged.exists(_ eq m))
       val slot = dragged match {
-        case Some(d) if d eq c => -1
+        case Some(_) if mine => -1
         case Some(_) if dragFrom < to && i > dragFrom && i <= to => i - 1
         case Some(_) if to < dragFrom && i >= to && i < dragFrom => i + 1
         case _ => i
       }
-      c.position.top @= (if (slot < 0) dragTop else slot * pitch)
+      c.position.top @= (if (slot < 0) top + dragTop else top + slot * pitch)
       i += 1
     }
   }
@@ -186,19 +277,22 @@ class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[D
   // where the chip being dragged would go, by where its middle is
   private def target(): Int =
     if (dragged.isEmpty) dragFrom
-    else math.max(0, math.min(chips.length - 1, math.floor((dragTop + QueueChip.height / 2.0) / pitch).toInt))
+    else math.max(0, math.min(drafts.length - 1, math.floor((dragTop + QueueChip.height / 2.0) / pitch).toInt))
+
+  // the drawn place of chip `c`, where it is one of the composer's
+  private def drawnOf(c: QueueChip): Option[Component] = drafts.find(_._1.made.exists(_ eq c)).map(_._2)
 
   // the pointer at `y` on the screen, holding chip `c`
   private def drag(c: QueueChip, y: Double): Unit = {
-    val at = y - list.content.absoluteTop
+    val at = y - list.content.absoluteTop - heldRoom()
     if (dragged.isEmpty) {
       dragged = Some(c)
-      dragFrom = chips.indexWhere(_ eq c)
-      grabbed = at - c.position.top()
+      dragFrom = drafts.indexWhere(_._1.made.exists(_ eq c))
+      grabbed = at - (drawnOf(c).map(_.position.top()).getOrElse(0.0) - heldRoom())
       // drawn over the others as it passes them
-      list.content.children @= list.content.children().filterNot(_ eq c) :+ c
+      drawnOf(c).foreach(d => list.content.children @= list.content.children().filterNot(_ eq d) :+ d)
     }
-    dragTop = math.max(0.0, math.min((chips.length - 1) * pitch, at - grabbed))
+    dragTop = math.max(0.0, math.min((drafts.length - 1) * pitch, at - grabbed))
     place()
   }
 
@@ -210,28 +304,33 @@ class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[D
 
   /** This queue's keys (`DraftQueue.keys`), on its chips, to rebind, unbind or add to here alone. */
   val keys: everyui.seam.Keys[DraftQueue.KeyCtx] = DraftQueue.keys.derive()
-  private[chat] def chipMove(c: QueueChip, by: Int): Unit = move(c, chips.indexWhere(_ eq c) + by)
+  private[chat] def chipMove(c: QueueChip, by: Int): Unit = {
+    val at = chips.indexWhere(_ eq c)
+    if (at >= 0) move(c, at + by)
+  }
   private[chat] def toField(): Unit = field.focus()
-  private[chat] def chipRemoved(c: QueueChip): Unit = removed(c.draft)
+  // its actions' Remove and Edit, whoever gives them (EveryUI's for the composer's own, the app's for its own)
+  private[chat] def chipRemoved(c: QueueChip): Unit = c.perform("queue.remove")
   // a turn later, once the key is done with: the letter typed with it is the chip's, not the field's it goes to
-  private[chat] def chipEdit(c: QueueChip): Unit = Platform.later(() => edit(c.draft))
+  private[chat] def chipEdit(c: QueueChip): Unit = Platform.later(() => c.perform("queue.edit"))
 
-  // a chip's keys: Delete or Backspace takes it off, E edits it, Alt+Up and Alt+Down move it, Escape goes to the field
+  // a chip's keys: Delete or Backspace takes it off, E edits it, Alt+Up and Alt+Down move it (one of the composer's),
+  // Escape goes to the field
   private def key(c: QueueChip, e: KeyEvent): Unit = {
     val at = chips.indexWhere(_ eq c)
-    if (e.alt && e.key == Key.ArrowUp) move(c, at - 1)
-    else if (e.alt && e.key == Key.ArrowDown) move(c, at + 1)
+    if (e.alt && e.key == Key.ArrowUp) { if (at >= 0) move(c, at - 1) }
+    else if (e.alt && e.key == Key.ArrowDown) { if (at >= 0) move(c, at + 1) }
     else if (e.key == Key.Escape) field.focus()
-    else if (e.key == Key.Backspace || e.name == "Delete") removed(c.draft)
+    else if (e.key == Key.Backspace || e.name == "Delete") c.perform("queue.remove")
     // a turn later, once the key is done with: the letter typed with it is the chip's, not the field's it goes to
-    else Platform.later(() => edit(c.draft))
+    else Platform.later(() => c.perform("queue.edit"))
   }
 
   // a message taken off: the focus, where it was on the queue, on the chip that took its place
   private def removed(d: Draft): Unit = {
     val at = chips.indexWhere(_.draft eq d)
     val inside = Focus.focused().exists(f => chips.exists(c => Focus.within(f, c)))
-    remove(d)
+    composer.unqueue(d)
     if (inside) focusAt(at)
   }
 
@@ -250,6 +349,9 @@ class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[D
   /** What shows on the line now: Resume, those of `rest` that fit, and the ⋮ where any do not. */
   def shown: List[Component] = bar.children().toList
 
+  // the line's action `id` as it is offered now
+  private def current(id: String): Option[Action] = offered().find(_.id == id)
+
   // an action on the line: the focus, if it was on the line and the action took that away (the queue resumed, sent or
   // cleared), back to the field
   private def action(words: String, glyph: Option[MaterialIcon], run: () => Unit): Button =
@@ -261,13 +363,19 @@ class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[D
     if (inside && !Focus.focused().exists(f => Focus.showing(f))) field.focus()
   }
 
-  // the app's actions made into buttons, the last ones let go
+  // the line's actions made into buttons (Send next and Clear queue as their own), the last ones let go
   private def made(): Unit = {
     val was = appButtons()
-    appButtons @= actions().map(a => action(a.label, a.icon, a.action))
+    appButtons @= offered().map { a =>
+      if (a.id == "queue.sendNext") sendNextButton
+      else if (a.id == "queue.clear") clearButton
+      else action(a.label, if (a.icon == MaterialIcon.Empty) None else Some(a.icon), () => a.perform())
+    }
     was.foreach { b =>
-      bar.children -= b
-      b.dispose()
+      if (!(b eq sendNextButton) && !(b eq clearButton)) {
+        bar.children -= b
+        b.dispose()
+      }
     }
   }
 
@@ -280,16 +388,15 @@ class DraftQueue(queue: Var[List[Draft]], paused: Val[Boolean], maxHeight: Val[D
 
   // the actions that did not fit, as a menu under the ⋮, in their order
   private def more(): Unit = {
-    val app = actions().map(a => MenuItem(a.label, () => acted(a.action), a.icon.getOrElse(MaterialIcon.Empty)))
-    val items = MenuItem(ChatWords.sendNext, () => acted(() => sendNext()), MaterialIcon.Send, nextReady()) ::
-      MenuItem(ChatWords.clearQueue, () => acted(() => clear()), MaterialIcon.ClearAll) :: app
+    val items = offered().map(a => MenuItem(a.label, () => acted(() => a.perform()), a.icon,
+      if (a.id == "queue.sendNext") composer.nextReady() else a.enabled))
     Menu.below(moreButton, items.drop(fitting()))
   }
 
   // the line's actions and the line itself, put in and taken out as it changes and kept while out (held aside): taken
   // apart with it whether they show or not
-  onDispose(() =>
-    (bar :: moreButton :: resumeButton :: sendNextButton :: clearButton :: appButtons()).foreach(_.dispose()))
+  onDispose(() => (bar :: moreButton :: resumeButton :: sendNextButton :: clearButton ::
+    appButtons().filterNot(b => (b eq sendNextButton) || (b eq clearButton))).foreach(_.dispose()))
 
   override def kind: String = "DraftQueue"
 }

@@ -13,6 +13,7 @@ import everyui.seam.KeyCommand
 import everyui.kit.Toast
 import everyui.layout.{FlowLayout, HorizontalLayout}
 import everyui.render.Platform
+import everyui.seam.{Action, ActionProvider, Actions, Part, Placement, Stack, StackItem}
 import everyui.theme.{FocusLook, Theme}
 import everyui.{Color, ui}
 import reactify.*
@@ -108,8 +109,36 @@ class Composer(onSend: Draft => Unit,
   val attachments: Var[List[Attachment]] = own(Var(Nil))
   /** The app's own chips, after the files in their row and drawn as they are (`ComposerChip`): what is set on the
     * draft, such as where it goes, pressed to change and taken off by their ×. They are the draft's, not files: never
-    * sent, and kept or cleared by the app as messages go. A chip set again under the same key is changed in place. */
+    * sent, and kept or cleared by the app as messages go. A chip set again under the same key is changed in place. They
+    * are the place "app" of `chips`. */
   val extraChips: Var[List[ComposerChip]] = own(Var(Nil))
+  /** The places in the row of chips over the field, in order (`Composer.chips`, the app's, until it is given its own):
+    * EveryUI's own are the files' chips ("files") and the app's `extraChips` ("app"); a place of the app's
+    * (`StackItem`) shows what it gives for the composer, made once, as one chip more in its place. The row shows while
+    * any place shows something; Up from the start of the field goes to it. */
+  val chips: Stack[Composer] = Composer.chips.derive(this)
+  /** The app's own messages in the queue's strip, before the composer's (`HeldDraft`): ones already sent and waiting
+    * elsewhere, shown as queued, never sent by the composer, never moved. What can be done to each is the app's
+    * (`draftActions`). The strip shows while there are any, whether or not the composer queues its own
+    * (`queueWhileBusy`). None by default. */
+  val held: Var[List[HeldDraft]] = own(Var(Nil))
+  /** What the "+" menu at the start of the line offers (`Composer.addActions`, the app's, until it is given its own):
+    * EveryUI's own ("composer": Upload files where files can go, Mention someone where the app completes mentions,
+    * Emoji where `emojiInMenu`), then the app's `plusItems` ("app"), a rule between one provider's and the next's. The
+    * "+" shows only where it would offer something. */
+  val addActions: Actions[Composer] = Composer.addActions.derive(this)
+  /** What a paused queue's line offers after Resume (`Composer.pausedActions`, the app's, until it is given its own):
+    * EveryUI's own ("queue": Send next, "queue.sendNext", while the composer can send it, and Clear queue,
+    * "queue.clear"), then the app's `queueActions` ("app"). */
+  val pausedActions: Actions[Composer] = Composer.pausedActions.derive(this)
+  /** What can be done to each message in the queue (`Composer.draftActions`, the app's, until it is given its own),
+    * handed it (`QueuedCtx`): the app's `queuedActions` ("app"), as stops of their own on its chip, then EveryUI's own
+    * ("queue": Edit, "queue.edit", and Remove, "queue.remove", for the composer's own messages: a press on the chip,
+    * Enter and E edit it, Delete removes it). */
+  val draftActions: Actions[QueuedCtx] = Composer.draftActions.derive(this)
+  /** What is drawn for each message in the queue (`Composer.queueChip`, the app's, until it is given its own): EveryUI's
+    * own `QueueChip` (`QueuedCtx.chip`), replaced or decorated (a second line, a badge). */
+  val queueChip: Part[QueuedCtx] = Composer.queueChip.derive(this)
   /** What a press on a file's chip does: the app's, where it sets one, for every file it `canOpen`; else a picture is
     * shown whole over the screen (`preview`) and any other file's chip is not pressed at all. */
   val onAttachmentOpen: Var[Option[Attachment => Unit]] = own(Var(None))
@@ -226,7 +255,7 @@ class Composer(onSend: Draft => Unit,
   // the app's controls made unfocusable while it is out of use, to be given their focus back
   private var parked: List[Component] = Nil
   // the attachments as they were, to see which left
-  private var held: List[Attachment] = Nil
+  private var heldFiles: List[Attachment] = Nil
   // the queue's messages as they were, to see which left it
   private var waiting: List[Draft] = Nil
   // while a message moves between the field and the queue (an edit), its files are in neither for a moment
@@ -279,7 +308,7 @@ class Composer(onSend: Draft => Unit,
   private val start = Row(4.0, middle = true)()
   private val end = Row(4.0, middle = true)()
   private val tray = aside(Row(6.0, middle = true)())
-  private val chips = aside(new Container)
+  private val chipRow = aside(new Container)
   // what the row of chips holds: a chip for each file, then the app's
   private var fileChips: List[AttachmentChip] = Nil
   private var appChips: List[ComposerChipView] = Nil
@@ -301,18 +330,17 @@ class Composer(onSend: Draft => Unit,
   val holding: Val[Boolean] =
     own(Val(queueWhileBusy() && (busy() || awaiting() || (queue().nonEmpty && !queuePaused()))))
   // the queue shows over the field, and the Send beside Stop while a reply comes
-  private val queueShown: Val[Boolean] = own(Val(queueWhileBusy() && queue().nonEmpty))
+  private val queueShown: Val[Boolean] = own(Val((queueWhileBusy() && queue().nonEmpty) || held().nonEmpty))
   private val queueing: Val[Boolean] = own(Val(queueWhileBusy() && busy()))
   // whether the next queued message may go: the composer idle, nothing it sent still to start and end, not paused
   private val drainable: Val[Boolean] = own(Val(queueWhileBusy() && enabled() && !busy() && !awaiting() &&
     !queuePaused() && queue().nonEmpty))
   // whether Send next may send the queue's next message now: as a drain would, but paused or not
-  private val nextReady: Val[Boolean] = own(Val(queueWhileBusy() && enabled() && !busy() && !awaiting() &&
+  private[chat] val nextReady: Val[Boolean] = own(Val(queueWhileBusy() && enabled() && !busy() && !awaiting() &&
     queue().nonEmpty))
   private lazy val queueView: DraftQueue = {
     queueMade = true
-    val q = new DraftQueue(queue, queuePaused, queueMaxHeight, field, d => edit(d), d => unqueue(d), () => resume(),
-      () => sendNext(), nextReady, () => clearQueue(), queueActions, queuedActions)
+    val q = new DraftQueue(this, field)
     q.position.left := pad()
     q.position.top := pad()
     q.size.width := card.size.width() - pad() * 2.0
@@ -422,8 +450,8 @@ class Composer(onSend: Draft => Unit,
   private val chipShown: Val[Boolean] = own(Val(asChip && suggesting()))
 
   // --- the card: the queue, tray, chips, then the line ---------------------------------------------------------------
-  chips.layout @= Some(FlowLayout(6.0, 6.0))
-  chips.size.width := card.size.width() - pad() * 2.0
+  chipRow.layout @= Some(FlowLayout(6.0, 6.0))
+  chipRow.size.width := card.size.width() - pad() * 2.0
   card.size.width := size.width()
   card.radius := cornerRadius()
   card.backgroundColor := Theme.raised()
@@ -432,16 +460,19 @@ class Composer(onSend: Draft => Unit,
     else if (field.focused()) FocusLook.ringOf(Theme.accent()) else Theme.border())
 
   private val trayShown: Val[Boolean] = own(Val(crowded() && trayOpen()))
-  /** Whether the row of chips shows: the files, and the app's own (`extraChips`). */
-  val chipsShown: Val[Boolean] = own(Val(attachments().nonEmpty || extraChips().nonEmpty))
+  // how many chips the row holds (`chips`: the files', the app's, and those of the app's places)
+  private val chipCount: Var[Int] = own(Var(0))
+  /** Whether the row of chips shows: the files, the app's own (`extraChips`), and what the app's places (`chips`)
+    * show. */
+  val chipsShown: Val[Boolean] = own(Val(chipCount() > 0))
   private val lineTop: Val[Double] = own(Val(pad() + queueSpace() +
-    (if (trayShown()) tray.size.height() + gap else 0.0) + (if (chipsShown()) chips.size.height() + gap else 0.0)))
+    (if (trayShown()) tray.size.height() + gap else 0.0) + (if (chipsShown()) chipRow.size.height() + gap else 0.0)))
   private val line: Val[Double] = own(Val(math.max(field.size.height(), lineHeight)))
 
   tray.position.left := pad()
   tray.position.top := pad() + queueSpace()
-  chips.position.left := pad()
-  chips.position.top := pad() + queueSpace() + (if (trayShown()) tray.size.height() + gap else 0.0)
+  chipRow.position.left := pad()
+  chipRow.position.top := pad() + queueSpace() + (if (trayShown()) tray.size.height() + gap else 0.0)
   start.position.left := pad()
   start.position.top := lineTop() + line() - (lineHeight + start.size.height()) / 2.0
   end.position.left := card.size.width() - pad() - end.size.width()
@@ -481,7 +512,7 @@ class Composer(onSend: Draft => Unit,
 
   // what is in the card follows what shows: a part out of sight is out of the tree, so the focus never lands on it
   chipShown.attach(on => if (on) children += chip else children -= chip)
-  chipsShown.attach(on => if (on) card.children += chips else card.children -= chips)
+  chipsShown.attach(on => if (on) card.children += chipRow else card.children -= chipRow)
   trayShown.attach(on => if (on) card.children += tray else card.children -= tray)
   dropping.attach(on => if (on) card.children += veil else card.children -= veil)
   enabled.attach { on =>
@@ -499,8 +530,8 @@ class Composer(onSend: Draft => Unit,
   plusShown.attach(_ => arrange())
   attachments.attach { list =>
     // what left the draft (taken off, sent, or cleared by the app) lets its picture go, unless it waits in the queue
-    if (!shuffling) letGo(held)
-    held = list
+    if (!shuffling) letGo(heldFiles)
+    heldFiles = list
     fileChipsMade()
   }
   // made again as what a press does changes
@@ -515,14 +546,16 @@ class Composer(onSend: Draft => Unit,
         v
       case None => new ComposerChipView(c, words.remove, enabled())
     })
-    chips.children @= (fileChips ++ appChips).toVector
+    rowMade()
     before.filterNot(v => appChips.exists(_ eq v)).foreach(_.dispose())
   }
+  // and drawn again as its places change
+  chips.items.attach(_ => rowMade())
   // the row reached by Up from the field and left by Down, while it shows
-  chips.exitFocus(Key.ArrowDown, field)
-  chipsShown.attach(on => if (on) field.exitFocus(Key.ArrowUp, chips) else field.dropExit(Key.ArrowUp))
+  chipRow.exitFocus(Key.ArrowDown, field)
+  chipsShown.attach(on => if (on) field.exitFocus(Key.ArrowUp, chipRow) else field.dropExit(Key.ArrowUp))
   queueShown.attach(on =>
-    if (on) chips.exitAction(Key.ArrowUp, () => queueView.focusLast()) else chips.dropExit(Key.ArrowUp))
+    if (on) chipRow.exitAction(Key.ArrowUp, () => queueView.focusLast()) else chipRow.dropExit(Key.ArrowUp))
   arrange()
 
   // --- the queue -------------------------------------------------------------------------------------------------
@@ -709,23 +742,25 @@ class Composer(onSend: Draft => Unit,
   /** The suggestion put away until the next one. */
   def dismissSuggestion(): Unit = dismissed @= true
 
-  /** What the "+" menu holds: Upload files where files can go (`attachable`, and a picker), Mention someone where the
-    * app completes mentions (an "@" trigger), Emoji where it is offered there (`emojiInMenu`), then the app's
-    * (`plusItems`), a rule between the two. */
-  def plusEntries: List[MenuItem] = {
-    val own = (if (pickable && attachable()) List(MenuItem(words.upload, () => pick(), MaterialIcon.AttachFile))
+  /** What the "+" menu holds (`addActions`): Upload files where files can go (`attachable`, and a picker), Mention
+    * someone where the app completes mentions (an "@" trigger), Emoji where it is offered there (`emojiInMenu`), then
+    * the app's (`plusItems`), a rule between one provider's and the next's. */
+  def plusEntries: List[MenuItem] = Composer.entries(addActions.providers().map(_.actions(this)))
+
+  /** EveryUI's own entries in the "+" menu (`addActions`' "composer"): Upload files where files can go (`attachable`, and
+    * a picker), Mention someone where the app completes mentions (an "@" trigger), Emoji where it is offered there
+    * (`emojiInMenu`). */
+  def ownAdds: List[Action] =
+    (if (pickable && attachable()) List(Action.now("upload", words.upload, MaterialIcon.AttachFile)(() => pick()))
       else Nil) ++
-      (if (mentions) List(MenuItem(words.mention, () => mention(), MaterialIcon.AlternateEmail)) else Nil) ++
-      (if (emojiPicker() && emojiInMenu()) List(MenuItem(everyui.emoji.EmojiWords.emoji,
-        () => everyui.emoji.EmojiPicker.open(plusAnchor, emoji => insert(emoji)), MaterialIcon.InsertEmoticon)) else Nil)
-    val apps = plusItems().map(i => if (i.separator) MenuItem.separator
-      else MenuItem(i.label, i.action, i.icon.getOrElse(MaterialIcon.Empty), detail = i.detail))
-    own ++ (if (own.nonEmpty && apps.nonEmpty) List(MenuItem.separator) else Nil) ++ apps
-  }
+      (if (mentions) List(Action.now("mention", words.mention, MaterialIcon.AlternateEmail)(() => mention())) else Nil) ++
+      (if (emojiPicker() && emojiInMenu()) List(Action.now("emoji", everyui.emoji.EmojiWords.emoji,
+        MaterialIcon.InsertEmoticon)(() => everyui.emoji.EmojiPicker.open(plusAnchor, emoji => insert(emoji)))) else Nil)
   // whether the "+" has anything to offer, as what it offers changes
   private lazy val plusShown: Val[Boolean] = own(Val {
     attachable()
     plusItems()
+    addActions.providers()
     emojiInMenu()
     emojiPicker()
     !remote && plusEntries.nonEmpty
@@ -795,8 +830,28 @@ class Composer(onSend: Draft => Unit,
     val was = fileChips
     fileChips = attachments().map(a =>
       new AttachmentChip(a, words.remove, () => remove(a), previewLabel = words.preview, open = opener(a)))
-    chips.children @= (fileChips ++ appChips).toVector
+    rowMade()
     was.foreach(_.dispose())
+  }
+
+  // what each of the app's places in the row shows, made once for the place
+  private var placed: List[(StackItem[Composer], Option[Component])] = Nil
+
+  // the row of chips as its places say, in order: the files', the app's (`extraChips`) and the app's places' own
+  private def rowMade(): Unit = {
+    val items = chips.items()
+    val gone = placed.filterNot(p => items.exists(_ eq p._1))
+    placed = items.filterNot(i => (i eq Composer.filesItem) || (i eq Composer.appItem)).map { i =>
+      placed.find(_._1 eq i).getOrElse(i -> i.view(this))
+    }
+    val all: Vector[Component] = items.toVector.flatMap { i =>
+      if (i eq Composer.filesItem) fileChips.toVector
+      else if (i eq Composer.appItem) appChips.toVector
+      else placed.find(_._1 eq i).flatMap(_._2).toVector
+    }
+    chipRow.children @= all
+    gone.foreach(_._2.foreach(_.dispose()))
+    if (chipCount() != all.length) chipCount @= all.length
   }
 
   /** One attachment taken off the message. */
@@ -828,7 +883,7 @@ class Composer(onSend: Draft => Unit,
     case ComposerAction.Complete => choose(lit())
     case ComposerAction.Close => closeCompletions()
     case ComposerAction.ToQueue => if (queueShown()) queueView.focusLast()
-    case ComposerAction.ToChips => if (chipsShown()) Focus.candidates(chips).headOption.foreach(_.focus())
+    case ComposerAction.ToChips => if (chipsShown()) Focus.candidates(chipRow).headOption.foreach(_.focus())
     case _ => ()
   }
 
@@ -1006,7 +1061,16 @@ class Composer(onSend: Draft => Unit,
     closeCompletions()
     super.dispose()
     asides.foreach(_.dispose())
+    // (chips whose place was taken out of the row, out of it)
+    (fileChips ++ appChips ++ placed.flatMap(_._2.toList)).foreach(c =>
+      if (!c.takenApart && c.parent().isEmpty) c.dispose())
   }
+
+  /** EveryUI's own actions on a paused queue's line (`pausedActions`' "queue"): Send next ("queue.sendNext": the next
+    * message only, while the composer can send it, the queue still paused) and Clear queue ("queue.clear"). */
+  def ownPaused: List[Action] = List(
+    Action.now("queue.sendNext", ChatWords.sendNext, MaterialIcon.Send)(() => sendNext()),
+    Action.now("queue.clear", ChatWords.clearQueue, MaterialIcon.ClearAll)(() => clearQueue()))
 
   override def kind: String = "Composer"
 }
@@ -1043,6 +1107,66 @@ object Composer {
     command("composer.send", "keys.send", List(ComposerAction.Send, ComposerAction.Hold), "Enter"),
     command("composer.sendPrimary", "keys.send", List(ComposerAction.Send, ComposerAction.Hold), "Primary+Enter"))
 
+  /** EveryUI's own places in a composer's row of chips (`chips`), drawn by the composer itself (their `view` gives
+    * nothing): the files' chips and the app's `extraChips`. */
+  val filesItem: StackItem[Composer] = StackItem("files", (_: Composer) => None)
+  val appItem: StackItem[Composer] = StackItem("app", (_: Composer) => None)
+
+  /** The places in every composer's row of chips, in order (a composer's own, `chips`, follows it): the files' chips
+    * ("files"), then the app's `extraChips` ("app"). An app's place shows what it gives for the composer as one chip
+    * more.
+    * {{{
+    *   Composer.chips.add(StackItem("model", c => Some(new ModelChip(c))), before = "files")
+    * }}} */
+  val chips: Stack[Composer] = new Stack(List(filesItem, appItem))
+
+  /** What every composer's "+" menu offers (a composer's own, `addActions`, follows it): EveryUI's own ("composer",
+    * `Composer.ownAdds`), then the app's `plusItems` ("app"), a rule between one provider's and the next's. */
+  val addActions: Actions[Composer] = new Actions(List(
+    ActionProvider("composer", (c: Composer) => c.ownAdds),
+    ActionProvider("app", (c: Composer) => c.plusItems().map(_.toAction))))
+
+  /** What every composer's paused queue's line offers after Resume (a composer's own, `pausedActions`, follows it):
+    * EveryUI's own ("queue", `Composer.ownPaused`), then the app's `queueActions` ("app"). Those that do not fit
+    * beside the line's words go into its ⋮ menu, in order. */
+  val pausedActions: Actions[Composer] = new Actions(List(
+    ActionProvider("queue", (c: Composer) => c.ownPaused),
+    ActionProvider("app", (c: Composer) => c.queueActions().map(_.toAction))))
+
+  /** What can be done to each message in every composer's queue (a composer's own, `draftActions`, follows it): the
+    * app's `queuedActions` ("app"), then EveryUI's own Edit ("queue.edit") and Remove ("queue.remove") for the
+    * composer's own messages ("queue"). An app's message (`HeldDraft`) has only what the app gives it.
+    * {{{
+    *   Composer.draftActions.add(ActionProvider("held", q => q.held.toList.flatMap(h => List(
+    *     Action("queue.edit", "Edit", done => server.withdraw(h.id).foreach(ok => done(ok)), MaterialIcon.Edit),
+    *     Action("queue.remove", "Cancel", done => server.cancel(h.id).foreach(ok => done(ok)), MaterialIcon.Close)))))
+    * }}} */
+  val draftActions: Actions[QueuedCtx] = new Actions(List(
+    ActionProvider("app", (q: QueuedCtx) => q.composer.queuedActions()(q.draft).map(_.toAction(() => q.take()))),
+    ActionProvider("queue", (q: QueuedCtx) => if (q.held.nonEmpty) Nil else List(
+      Action.now("queue.edit", ChatWords.edit, MaterialIcon.Edit)(() => q.composer.edit(q.draft)),
+      Action.now("queue.remove", ChatWords.remove, MaterialIcon.Close)(() => q.take())))))
+
+  /** What is drawn for each message in every composer's queue (a composer's own, `queueChip`, follows it): EveryUI's own
+    * `QueueChip` (`QueuedCtx.chip`), its handle, keys and actions with it; replaced, the app's drawing is a message's
+    * whole place in the strip (a stop of its own for the focus where it has one), and decorated, EveryUI's chip keeps
+    * all it does.
+    * {{{
+    *   Composer.queueChip.decorate("line") { (q, chip) => Column(2.0)(chip, TextView.bound(lineOf(q.draft)(), 11.5)) }
+    * }}} */
+  val queueChip: Part[QueuedCtx] = new Part((q: QueuedCtx) => q.chip)
+
+  /** `groups` of actions as a menu's entries, a rule between one group and the next (`ComposerItem.separator`'s action
+    * a rule of its own). */
+  def entries(groups: List[List[Action]]): List[MenuItem] = {
+    var out: List[MenuItem] = Nil
+    groups.foreach { g =>
+      val items = g.filter(_.placement == Placement.Menu)
+        .map(a => if (a.id == ComposerItem.rule) MenuItem.separator else a.toMenuItem)
+      if (items.nonEmpty) out = if (out.isEmpty) items else (out :+ MenuItem.separator) ++ items
+    }
+    out
+  }
   /** Send, from anywhere its keymap is in force: Primary+Enter. */
   val sendChord: Chord = Chord("Enter", primary = true)
   /** Stop, while a reply is coming: Primary+. (Cmd+. on a Mac, Ctrl+. elsewhere). */

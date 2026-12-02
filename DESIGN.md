@@ -3180,6 +3180,28 @@ Left as they were: typed keys (a list's and a menu's letters, a time wheel's dig
 app-side: Voidcraft's mail list (j and k beside arrows that skip a header and a footer, Gmail's letters), its file
 tree's Delete, its `keepsKey` cards, NaboTV's Back and Play as a screen's keys, and its carousel.
 
+**Chat and Markdown on the kernel (Phase 1).** The area with the most requests (Voidcraft's, October to November) now
+draws and offers through seams, each request it had made replayed app-side. A transcript's message, tool call and turn
+header are `Part[MessageCtx]`s (`Transcript.parts`), the context carrying the entry, so a look reads the app's data
+from it; the rail and the highlights, once fields a drawing learned to read, are EveryUI's own decorators ("rail",
+"highlights") an app takes away or replaces, for every transcript or (a derived Part's decorator of an id its parent has now taking that one's place) for one. What is over a bubble's words and under the bubble are `Stack`s
+(`MessageView.over`, `under`: "direction"; "attention", "replies", "reactions", "meta", "actions"), whose order is the
+forward arrow's, so Voidcraft's actions under a waiting message (drawn before as an entry of its own, placed by copying
+the transcript's metrics) are a place of the app's. A bubble's fill and edge are one Policy (`bubbleTone`), where
+attention and direction each took a release; the buttons beside a message are `Actions` with Copy as "copy"; and how
+long an entry's component lives is a Policy (`entryLifecycle`: `evictable`, `version`), which takes away Voidcraft's
+fresh ids to force a card made again and its holder keeping typed words from eviction. The composer's row of chips is
+a Stack (`extraChips` its "app"), its "+" menu, paused line and queued messages' actions are `Actions` (the four old
+action types, `MessageAction`, `QueueAction`, `QueuedAction` and `ComposerItem`, kept as converters onto `Action`),
+a queued message is drawn by a Part, and the app's own messages (`held`, `HeldDraft`) share the queue, never sent by
+the composer, with Edit and Remove the app's and waiting on its answer: Voidcraft's own queue strip, drawn "in the look
+of" EveryUI's, is no longer needed. Markdown's block actions are `Markdown.blockActions` ("copy.code", "copy.quote"),
+`MarkdownView.blockActions` its older form as functions; a fence of the app's language is a `Registry`
+(`Markdown.blocks`), as are languages' colourings (`Highlight.languages`, "diff" and "ansi" EveryUI's own); code is set
+in `Theme.monoFamily`. Every default reproduces what was drawn before, each existing spec unchanged; `ChatSeamSpec`,
+`TranscriptLifecycleSpec`, `ComposerSeamSpec` and `MarkdownSeamSpec` replay the requests app-side, and `demo=seam`
+probes them on the Roku and in Swift.
+
 ### For every future request
 
 Ask in order, and stop at the first yes:
