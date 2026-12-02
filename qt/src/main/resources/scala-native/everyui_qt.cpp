@@ -53,6 +53,9 @@
 #include <QThread>
 #include <QTimeZone>
 #include <QTimer>
+#if defined(__cpp_rtti) || defined(__GXX_RTTI)
+#include <typeinfo>
+#endif
 #include <QToolTip>
 #include <QUrl>
 #include <QWheelEvent>
@@ -4780,9 +4783,13 @@ public:
       for (const QRect &r : static_cast<QPaintEvent *>(e)->region()) pixels += double(r.width()) * r.height();
     } else if (t == QEvent::Timer) {
       key = QString("timer ") + o->metaObject()->className() + (o->objectName().isEmpty() ? QString() : " " + o->objectName());
-      // a plain QObject (a helper Qt or the layer made, its class no name of its own) by what it belongs to
-      if (o->metaObject() == &QObject::staticMetaObject && o->parent())
-        key += QString(" of ") + o->parent()->metaObject()->className();
+      // a plain QObject (a helper Qt or the layer made, its class no name of Qt's): its C++ class, and what it belongs to
+      if (o->metaObject() == &QObject::staticMetaObject) {
+#if defined(__cpp_rtti) || defined(__GXX_RTTI)   // (where the layer is built with RTTI: the JVM's natives, not Scala Native's)
+        key += QString(" (") + typeid(*o).name() + ")";
+#endif
+        if (o->parent()) key += QString(" of ") + o->parent()->metaObject()->className();
+      }
     } else if (t == QEvent::MetaCall) key = QString("posted ") + o->metaObject()->className();
     else if (t == QEvent::UpdateRequest) key = QString("update request ") + o->metaObject()->className();
     else return false;
