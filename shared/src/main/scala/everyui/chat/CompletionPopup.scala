@@ -27,7 +27,7 @@ class CompletionPopup(val completions: Vector[Completion], val lit: Var[Int], wi
 
   private val pad = points * 0.7
   // a lit row's corner (`Theme.shape`) and how strongly it casts its shadow (`Theme.elevation`), read as it is made
-  private val rowCorner = Theme.shape().of(points * 0.35)
+  private val rowCorner = Theme.shape().corner(Theme.shape().menuRow, points * 0.35)
   private val elevation = Theme.elevation()
   // the room a scrolling list's bar takes at the rows' end, which a row's actions keep clear of
   private val gutter = if (rows > 0 && completions.length > rows) ScrollContainer.barRoom else 0.0

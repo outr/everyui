@@ -3409,6 +3409,10 @@ spec and nothing allocated while unset (`LookCostSpec`):
   `grow` (else the look's) the scale under the focus, never on a Roku, which resamples what it drew. Glow and grow add
   to what a part draws, so they are read as it is made (`FocusLook.glowing`), and a kind made while the look has none
   binds nothing for them. `TileReplaySpec` is NaboTV's Tile through the look.
+- **A menu's lit rows' corner** (`Shape.menuRow`). A menu's corner was a role (`menu`), its rows' a corner of no role
+  following the words' size (`points * 0.35`), so NaboTV's menus, its rows lit as its tiles are at 10 px inside a 10 px
+  menu, kept their own kit. The rows' corner is a role now, read by `MenuLook.rowCorner` and a completion list's rows;
+  None is today's. `MenuRowCornerSpec`.
 - **The ring set off** (`FocusLook.ringOffset`). It reached only the platform's ring round an app's component (a
   browser's outline, Qt's ring its parent draws); EveryUI's kinds ring their own edge, a border drawn inside the box, which
   no offset can move out. Where the look sets one, every kind that rings its focus, a table's cell ring and what

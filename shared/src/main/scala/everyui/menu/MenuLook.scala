@@ -31,7 +31,7 @@ object MenuLook {
       inset = room.of(points * 0.3),
       rowPad = room.of(points * 0.85),
       rowRise = room.of(points * 0.9),
-      rowCorner = shape.of(points * 0.35),
+      rowCorner = shape.corner(shape.menuRow, points * 0.35),
       wordsGap = room.of(2.0),
       separatorTop = room.of(points * 0.45),
       outOfUse = dim.of(dim.disabled, 0.5),

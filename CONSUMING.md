@@ -1067,13 +1067,14 @@ if (Platform.remoteNavigation()) Theme.typeScale @= TypeScale.tv
 Icons.close @= MaterialIcon.named("cancel").get
 ```
 
-Every built-in kind reads them: its corners by role (`Shape`: a card's, a button's, a dialog's, a chip's, a menu's, a
-field's, an overlay's; a corner of no role, a highlight or a handle, follows `scale` alone), its paddings, gaps and row
-heights (`Density`), its words by role (`TypeScale`: `caption` 11 points and less, `small` 12 and 13, `body` 14 to 16,
-`title` 17 up), its shadows (`Elevation`), its code face (`monoFamily`), how faint what is out of use is (`Theme.dim`,
-`Dim`: `disabled`, `faint`), how see-through everybody else's bubbles and the code wash are (`Theme.bubbleOpacity`,
-`Theme.codeOpacity`, the same value as `MarkdownView.codeOpacity`) and its glyphs (`Icons`). A component reads them as
-it is made, so set them before building anything; what is already on screen keeps the look it was made with.
+Every built-in kind reads them: its corners by role (`Shape`: a card's, a button's, a dialog's, a chip's, a
+menu's, a field's, an overlay's, a menu's lit row's (`menuRow`, a menu's and a completion list's); a corner of
+no role, a highlight or a handle, follows `scale` alone), its paddings, gaps and row heights (`Density`), its
+words by role (`TypeScale`: `caption` 11 points and less, `small` 12 and 13, `body` 14 to 16, `title` 17 up),
+its shadows (`Elevation`), its code face (`monoFamily`), how faint what is out of use is (`Theme.dim`, `Dim`:
+`disabled`, `faint`), how see-through everybody else's bubbles and the code wash are (`Theme.bubbleOpacity`,
+`Theme.codeOpacity`, the same value as `MarkdownView.codeOpacity`) and its glyphs (`Icons`). A component reads
+them as it is made, so set them before building anything; what is already on screen keeps the look it was made with.
 
 A kind with a bundle of sizes has them as one value, its look, worked out from the tokens and followed as they
 change, until the app gives its own: `SectionCard.defaults.look` (`SectionCardLook`), `Menu.defaults.look`
