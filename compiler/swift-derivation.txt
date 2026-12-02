@@ -1516,6 +1516,9 @@ class SwiftEmitter(
       else if (sk == skReturn) s"  return try $v"
       // a place reached through a call (`this["box"](this)["x"]`) throws as it is found: `try` covers both sides
       else if (sk.contains("(")) s"  try $sk = $v"
+      // a case's binding sunk into a local of its own name (`case m: Message => m` into `m`): Swift refuses a
+      // variable assigned to itself, and there is nothing to do
+      else if (sk == v) ""
       else s"  $sk = try $v"
     def sinkUnit(sk: String): String =
       if (sk == "") "" else if (sk == skReturn) s"  return $NULL" else if (sk.contains("(")) s"  try $sk = $NULL"

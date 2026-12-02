@@ -2755,7 +2755,9 @@ final class LocationBox: NSObject, CLLocationManagerDelegate {
     var fixed: ((CLLocation) -> Void)? = nil
     var failed: ((Error) -> Void)? = nil
     var authorized: (() -> Void)? = nil
+    #if os(iOS)
     var visited: ((CLVisit) -> Void)? = nil
+    #endif
     var answered = false
     var held = 0
     var observers: [NSObjectProtocol] = []
