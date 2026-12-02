@@ -13,8 +13,9 @@ import java.io.File
   * "Accessibility on Quick"): the app's two windows and nothing else, each where it is on the screen; each part's role,
   * name, states, value, words and place, a turned box where it is drawn; the embed's guest's own page nested under the
   * embed; and as the keys move the focus, the focus told, a field's caret and words, a window made active, and an
-  * announcement. Places are AT-SPI's screen coordinates as Qt gives them: the window's pixels (device-independent),
-  * whatever the screen's scale. */
+  * announcement. Places are the X screen's pixels, as Orca's pointer and a magnifier have them: the window's pixels
+  * times the scale (DESIGN.md: "Accessibility on Quick", "Coordinates"), on the screen and in the window.
+  */
 class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
@@ -45,6 +46,7 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
     var alerts = List.empty[(String, String)]
     var hits = Map.empty[String, Option[AtSpiNode]]
     var later = List.empty[(AtSpiNode, List[AtSpiRead])]
+    var windowHits = Map.empty[String, Option[AtSpiNode]]
     var apps = List.empty[String]
     def logged(log: File, words: String, seconds: Double): Boolean = {
       val until = System.nanoTime() + (seconds * 1e9).toLong
@@ -86,16 +88,21 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
             }
             // what is at the middle of some of them (where the app put them; the guest's button where it was read), asked
             // of their window as Orca asks what the pointer is over
-            def found(box: (Double, Double, Double, Double), window: Int): Option[AtSpiNode] =
-              windows.find(w => r.extents(w)._1 == window)
-                .flatMap(w => r.at(w, (box._1 + box._3 / 2).toInt, (box._2 + box._4 / 2).toInt))
+            def windowAt(x: Double): Option[AtSpiNode] = windows.find(w => math.abs(r.extents(w)._1 - x) <= 1.0)
+            def found(box: (Double, Double, Double, Double), window: Double): Option[AtSpiNode] =
+              windowAt(window).flatMap(w => r.at(w, (box._1 + box._3 / 2).toInt, (box._2 + box._4 / 2).toInt))
             val s = AccessDemo.second
             val (sl, st, sw, sh) = AccessDemo.secondButton
-            hits = Map("Save" -> found(inWindow(AccessDemo.at("button")), wx),
-              "field" -> found(inWindow(AccessDemo.at("field")), wx),
+            val f = scale.toDouble
+            hits = Map("Save" -> found(inWindow(AccessDemo.at("button"), scale), wx * f),
+              "field" -> found(inWindow(AccessDemo.at("field"), scale), wx * f),
               "Guest button" -> tree.find(_.name == "Guest button").flatMap(g =>
-                found((g.extents._1.toDouble, g.extents._2.toDouble, g.extents._3.toDouble, g.extents._4.toDouble), wx)),
-              "Second window button" -> found((s.x + sl, s.y + st, sw, sh), s.x))
+                found((g.extents._1.toDouble, g.extents._2.toDouble, g.extents._3.toDouble, g.extents._4.toDouble), wx * f)),
+              "Second window button" -> found(onScreen((s.x + sl, s.y + st, sw, sh), scale), s.x * f))
+            // and asked in the window's own coordinates, as Orca asks what the pointer is over
+            val (bl, bt, bw, bh) = AccessDemo.at("button")
+            windowHits = Map("Save" -> windowAt(wx * f).flatMap(w => r.at(w, ((bl + bw / 2) * f).toInt,
+              ((bt + bh / 2) * f).toInt, 1)))
             treeRead.createNewFile()
             // the walk's keys, until the last focus is heard (the box of lines'), then a moment for what follows it
             if (logged(log, "[walk] log:end", 120)) {
@@ -123,7 +130,8 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
             popoverRead.createNewFile()
           }
         })
-      AtSpiSeen(ran, apps, windows, tree, reader.map(_.events).getOrElse(Nil), alerts, hits, later)
+      AtSpiSeen(ran, apps, windows, tree, reader.map(_.events).getOrElse(Nil), alerts, hits, later,
+        windowHits = windowHits)
     } finally {
       reader.foreach(_.close())
       bus.foreach(_.stop())
@@ -132,22 +140,30 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   private def near(got: (Int, Int, Int, Int), want: (Double, Double, Double, Double)): Boolean =
     List(got._1 - want._1, got._2 - want._2, got._3 - want._3, got._4 - want._4).forall(d => math.abs(d) <= 1.0)
-  private def inWindow(b: (Double, Double, Double, Double)): (Double, Double, Double, Double) =
-    (wx + b._1, wy + b._2, b._3, b._4)
+  /** A box of the window's pixels on the screen at `scale`, in the screen's (QtOnDisplay's one screen, at its corner). */
+  private def onScreen(b: (Double, Double, Double, Double), scale: String): (Double, Double, Double, Double) = {
+    val f = scale.toDouble
+    (b._1 * f, b._2 * f, b._3 * f, b._4 * f)
+  }
+  /** A box of the main window's on the screen at `scale`. */
+  private def inWindow(b: (Double, Double, Double, Double), scale: String): (Double, Double, Double, Double) =
+    onScreen((wx + b._1, wy + b._2, b._3, b._4), scale)
 
   for (scale <- List("1", "1.75")) {
     s"A window drawn by $renderer at a scale of $scale, as a screen reader reads it" should {
       lazy val seen = read(scale)
+      val f = scale.toDouble
+      def main: AtSpiRead = seen.windows.flatMap(seen.at).find(w => math.abs(w.extents._1 - wx * f) <= 1.0).get
 
       "be the app's two windows alone, each where it is on the screen" in withClue(seen.clue) {
         seen.ran.code shouldBe 0
         seen.apps.count(_ == "everyui") shouldBe 1
         seen.windows.map(w => seen.at(w).map(_.role).getOrElse("")) shouldBe List("frame", "frame")
         val frames = seen.windows.flatMap(seen.at)
-        frames.map(_.extents) should contain(wx, wy, ww, wh)
+        frames.exists(w => near(w.extents, onScreen((wx, wy, ww, wh), scale))) shouldBe true
         val s = AccessDemo.second
-        frames.map(_.extents) should contain((s.x, s.y, s.width, s.height))
-        frames.find(_.extents._1 == wx).get.states should contain allOf("active", "showing", "visible")
+        frames.exists(w => near(w.extents, onScreen((s.x, s.y, s.width, s.height), scale))) shouldBe true
+        main.states should contain allOf("active", "showing", "visible")
       }
 
       "say each part's role, name, states, value and words" in withClue(seen.clue) {
@@ -170,19 +186,35 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
       "place each part where it is drawn in its window, a turned box as it stands" in withClue(seen.clue) {
         for ((role, name, part) <- List(("push button", "Save", "button"), ("check box", "Remember me", "check"),
           ("slider", "Volume", "slider"), ("graphic", "A red square", "picture"), ("list", "Fruit", "list")))
-          withClue(name + ": ") { near(seen.find(role, name).get.extents, inWindow(AccessDemo.at(part))) shouldBe true }
+          withClue(name + ": ") {
+            near(seen.find(role, name).get.extents, inWindow(AccessDemo.at(part), scale)) shouldBe true
+          }
         val field = seen.tree.find(t => t.role == "text" && t.text == "Ada Lovelace").get
-        near(field.extents, inWindow(AccessDemo.at("field"))) shouldBe true
+        near(field.extents, inWindow(AccessDemo.at("field"), scale)) shouldBe true
         // a quarter turn about its middle: as tall as it was wide, about the same middle
         val (tl, tt, tw, th) = AccessDemo.at("turned")
         val turned = seen.tree.find(t => t.role == "panel" && seen.tree.exists(l => l.name == "Turned" &&
           l.parent.contains(t.node))).get
-        near(turned.extents, inWindow((tl + (tw - th) / 2, tt + (th - tw) / 2, th, tw))) shouldBe true
+        near(turned.extents, inWindow((tl + (tw - th) / 2, tt + (th - tw) / 2, th, tw), scale)) shouldBe true
         // and the second window's own, at its own place
         val s = AccessDemo.second
         val (sl, st, sw, sh) = AccessDemo.secondButton
-        near(seen.find("push button", "Second window button").get.extents, (s.x + sl, s.y + st, sw, sh)) shouldBe true
+        near(seen.find("push button", "Second window button").get.extents,
+          onScreen((s.x + sl, s.y + st, sw, sh), scale)) shouldBe true
       }
+
+      "place each part in the screen's pixels in its window too, as Orca asks, and a field's letters" in
+        withClue(seen.clue + "\nwindow hits: " + seen.windowHits) {
+          val save = seen.find("push button", "Save").get
+          near(save.inWindow, onScreen(AccessDemo.at("button"), scale)) shouldBe true
+          seen.windowHits("Save") shouldBe Some(save.node)
+          // the field's first letter inside the field, where it is on the screen
+          val field = seen.tree.find(t => t.role == "text" && t.text == "Ada Lovelace").get
+          val (lx, ly, lw, lh) = field.letter
+          val (fx, fy, fw, fh) = field.extents
+          (lw > 0 && lh > fh / 2 && lx >= fx - 1 && ly >= fy - 1 && lx + lw <= fx + fw + 1 && ly + lh <= fy + fh + 1) shouldBe
+            true
+        }
 
       "find what is at a point of the screen, as the pointer is read" in withClue(seen.clue + "\nhits: " + seen.hits) {
         seen.hits("Save") shouldBe seen.find("push button", "Save").map(_.node)
@@ -200,20 +232,20 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
         // beside the point, inside the screen (QtOnDisplay's 2600 by 1700 of its pixels), as TrayPopover puts it
         val (x, y) = AccessDemo.popoverAt
         val (w, h) = AccessDemo.popoverSize
-        val (sw, sh) = (2600.0 / scale.toDouble, 1700.0 / scale.toDouble)
+        val (sw, sh) = (2600.0 / f, 1700.0 / f)
         val left = math.max(0.0, math.min(sw - w, if (x > sw / 2) x - w else x.toDouble))
         val top = math.max(0.0, math.min(sh - h, if (y > sh / 2) y - h - 8.0 else y + 8.0))
-        near(box, (left.toInt.toDouble, top.toInt.toDouble, w, h)) shouldBe true
+        near(box, onScreen((left.toInt.toDouble, top.toInt.toDouble, w, h), scale)) shouldBe true
         val button = all.find(_.name == "Popover button").get
         val (pl, pt, pw, ph) = AccessDemo.popoverButton
-        near(button.extents, (box._1 + pl, box._2 + pt, pw, ph)) shouldBe true
+        near(button.extents, (box._1 + pl * f, box._2 + pt * f, pw * f, ph * f)) shouldBe true
         seen.hits("Popover button") shouldBe Some(button.node)
       }
 
       "nest the embed's guest's own page under the embed, where the embed is" in withClue(seen.clue) {
         val guest = seen.find("push button", "Guest button").get
         val heading = seen.find("heading", "Guest heading").get
-        val (el, et, ew, eh) = inWindow(AccessDemo.at("embed"))
+        val (el, et, ew, eh) = inWindow(AccessDemo.at("embed"), scale)
         val embed = seen.tree.filter(t => seen.under(guest, t) && t.role == "panel" && near(t.extents, (el, et, ew, eh)))
         embed should not be empty
         seen.under(heading, embed.last) shouldBe true
@@ -231,11 +263,10 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
         def node(role: String, name: String): AtSpiNode = seen.find(role, name).get.node
         val field = seen.tree.find(t => t.role == "text" && t.text == "Ada Lovelace").get.node
         val area = seen.tree.find(t => t.role == "text" && t.text == "first line\nsecond line").get.node
-        val main = seen.windows.flatMap(seen.at).find(_.extents._1 == wx).get.node
         val keys = seen.events
         def focused(n: AtSpiNode): Int = keys.indexWhere(e => e.of == n && ((e.member == "StateChanged" &&
           e.detail == "focused" && e.one == 1) || (e.kind == "Focus" && e.member == "Focus")))
-        keys.exists(e => e.of == main && e.kind == "Window" && e.member == "Activate") shouldBe true
+        keys.exists(e => e.of == main.node && e.kind == "Window" && e.member == "Activate") shouldBe true
         val save = focused(node("push button", "Save"))
         val remember = focused(node("check box", "Remember me"))
         val typing = focused(field)

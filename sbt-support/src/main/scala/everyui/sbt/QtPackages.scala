@@ -11,7 +11,10 @@ import scala.util.Try
   * there before one, naming each that pkg-config does not find (`missing`, `problem`), and that Qt's qsb and rcc are
   * there to bake the quick renderer's shaders (QtShaders). */
 object QtPackages {
-  val qt: Seq[String] = Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick")
+  val qt: Seq[String] = Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick") ++ dbus
+  // and on Linux Qt D-Bus, which the layer answers a screen reader over beside Qt's own AT-SPI adaptor (everyui_qt_atspi.cpp)
+  private def dbus: Seq[String] =
+    if (sys.props.getOrElse("os.name", "").toLowerCase.contains("linux")) Seq("Qt6DBus") else Nil
   val multimedia: String = "Qt6Multimedia"
   val webEngine: String = "Qt6WebEngineWidgets"
   // and Qt WebEngine Quick, whose WebEngineView a guest is under the quick renderer (an item in the scene graph)

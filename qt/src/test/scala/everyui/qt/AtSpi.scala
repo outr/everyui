@@ -84,12 +84,20 @@ class AtSpi(path: String) {
     case _ => Nil
   }.toSet
 
-  /** Where it is on the screen: left, top, width and height (AT-SPI's screen coordinates). */
-  def extents(n: AtSpiNode): (Int, Int, Int, Int) = ask(n, "Component", "GetExtents", "u", List(0))
-    .flatMap(_.headOption) match {
+  /** Where it is: left, top, width and height, in AT-SPI's screen coordinates (`coords` 0), its window's (1, as Orca
+    * asks) or its parent's (2). */
+  def extents(n: AtSpiNode, coords: Int = 0): (Int, Int, Int, Int) = ask(n, "Component", "GetExtents", "u",
+    List(coords)).flatMap(_.headOption) match {
     case Some(DBusStruct(List(x: Int, y: Int, w: Int, h: Int))) => (x, y, w, h)
     case _ => (0, 0, 0, 0)
   }
+
+  /** Where the letter at `offset` of its words is (its text interface's), in `coords` as `extents` has them. */
+  def letter(n: AtSpiNode, offset: Int, coords: Int = 0): (Int, Int, Int, Int) =
+    ask(n, "Text", "GetCharacterExtents", "iu", List(offset, coords)) match {
+      case Some(List(x: Int, y: Int, w: Int, h: Int)) => (x, y, w, h)
+      case _ => (0, 0, 0, 0)
+    }
 
   /** Its words (its text interface's), its caret and its length. */
   def text(n: AtSpiNode): String = ask(n, "Text", "GetText", "ii", List(0, -1)).flatMap(_.headOption).map(_.toString)
@@ -114,10 +122,10 @@ class AtSpi(path: String) {
   def attributes(n: AtSpiNode): Map[String, String] = ask(n, "Accessible", "GetAttributes").flatMap(_.headOption).toList
     .flatMap { case v: Vector[?] => v.collect { case (k, x) => k.toString -> x.toString }; case _ => Nil }.toMap
 
-  /** What is at a point of the screen in `n`, as Orca finds what the pointer is over: asked of `n`, then of what it
-    * names, until nothing is deeper. */
-  def at(n: AtSpiNode, x: Int, y: Int): Option[AtSpiNode] = {
-    def one(of: AtSpiNode): Option[AtSpiNode] = ask(of, "Component", "GetAccessibleAtPoint", "iiu", List(x, y, 0))
+  /** What is at a point in `n`, as Orca finds what the pointer is over: asked of `n`, then of what it names, until
+    * nothing is deeper; the point in `coords` as `extents` has them (Orca's: its window's, 1). */
+  def at(n: AtSpiNode, x: Int, y: Int, coords: Int = 0): Option[AtSpiNode] = {
+    def one(of: AtSpiNode): Option[AtSpiNode] = ask(of, "Component", "GetAccessibleAtPoint", "iiu", List(x, y, coords))
       .flatMap(_.headOption).flatMap(v => nodes(Vector(v)).headOption).filter(h => !h.path.endsWith("/null") && h != of)
     var now = one(n)
     var deeper = now.flatMap(one)

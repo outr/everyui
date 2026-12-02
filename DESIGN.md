@@ -2772,9 +2772,15 @@ and which windows the app has.
   focus is told as it moves (`accessibleFocus`: the state focused and AT-SPI's Focus, from `RenderNode`; Qt's own for
   an editor); `LiveRegions` and `Platform.announce` are AT-SPI announcements from Qt 6.8 (an alert shown afresh before
   it); a window is a frame made active and inactive as the system's focus moves. An embed's web guest is its page's own
-  tree (Chromium's, through Qt WebEngine), under the embed. Not said: relations (labelled-by), a heading's level (the
-  attributes interface is Qt 6.8's; the JVM edition builds on the 6.4 floor), and a table's table interface (rows and
-  cells are their roles alone).
+  tree (Chromium's, through Qt WebEngine), under the embed. What Qt's adaptor does not say the layer says beyond it
+  (below).
+- **Beyond Qt's adaptor (H, 2026-12-02).** Qt's AT-SPI adaptor is a virtual object on Qt's connection to the AT-SPI bus
+  (named "a11y"). Once accessibility is on (an activation observer, a turn after Qt's bridge registers it), the layer
+  puts its own virtual object in its place (`EuiSpiAdaptor`, everyui_qt_atspi.cpp, Linux only; Qt D-Bus is linked on
+  Linux), which answers the calls below and hands every other to Qt's adaptor as it came. It is the same on every Qt
+  from the 6.4 floor (the JVM edition's build) to the newest, whatever the running Qt's adaptor says of its own. What it
+  knows of a node's interface beyond Qt's interfaces it asks through the interface's `interface_cast` of a type of the
+  layer's own (`EuiSpiNode`: its unrounded place, and below what else it says).
 - **The app's windows are the models.** Qt lists every top-level window of the app to AT-SPI, which under quick were
   two for each of the app's: the Quick window on the screen, empty for a reader (no item is accessible to Qt Quick's own
   accessibility), and the model, never on the screen, holding the tree. The app's interface is now the layer's
@@ -2793,10 +2799,23 @@ and which windows the app has.
   Qt's own editors say where their widgets are, so the model's native window is kept where the Quick window is
   (`EuiQuickWindow::placeModel`, as it is shown and moved; a window put somewhere before it is shown was told no move).
   `GetAccessibleAtPoint` (what the pointer is over) works from those boxes.
-- **Coordinates.** AT-SPI's screen coordinates are what Qt gives: the window's device-independent pixels, as Qt's own
-  editors and Qt WebEngine say theirs, so one tree has one space; at a scale of 1.75 an extent times 1.75 is where it
-  is on an X screen. Qt's adaptor converts nothing (QTBUG territory, every Qt app alike); EveryUI follows it rather than
-  mixing spaces in one tree.
+- **Coordinates: the screen's pixels on X11.** Every place a reader is given or gives (a component's extents, place and
+  size, whether it holds a point, what is at a point, a letter's and a range's extents, the letter at a point) is in the
+  screen's pixels on X11, and Qt's device-independent pixels elsewhere. On X11 Orca's pointer (`mouse:abs`) and its
+  windows (Wnck) are the X screen's pixels, and Orca asks in a window's coordinates from those (`get_descendant_at_point`
+  with WINDOW, its whole component use); a magnifier on X11 (GNOME Shell's, KWin's zoom) tracks the focus and the caret
+  on the X screen too. So at a scale of 1.75 a box Qt says at 100 by 40 is 175 by 70 there, at 1.75 times its place from
+  the screen's corner (where Qt keeps a screen's place). On Wayland a client knows no place on the screen, and a reader
+  asks in the window's logical pixels, which are Qt's. What the others do: Qt's adaptor converts nothing (its
+  device-independent pixels everywhere); Chromium says its DIPs (`kScreenDIPs`), the same; GTK 3 says its logical
+  pixels, which its issue 1505 holds wrong (expected the scaled ones); GTK 4 says nothing on the screen (no screen
+  coordinates) and a window's logical pixels. They all follow the toolkit rather than the reader, and are off by the
+  scale on X11 for Orca's pointer; EveryUI gives the reader what it has. The wrapper answers those calls for every
+  object of the app (a node's, a window's, Qt's editors', a guest's page's), so one tree has one space: a place is
+  the object's Qt place (a node's unrounded) times the window's scale about the screen's corner, its edges rounded, and
+  a point given goes back the same way before Qt's `childAt` and `offsetAtPoint` hear it. Each coordinate type is
+  counted as Qt 6.12's adaptor counts it (the window: the window's interface above it; the parent: its parent's place),
+  in the same pixels, where Qt 6.4's counted the window from its native position.
 - **An embed's guest under quick** is Qt WebEngine Quick's WebEngineView, an item, where raster's is a widget child of
   the embed's node. The node's interface lists, after its widgets, the item the guest hangs in (`View::guest`), whose
   interface (`EuiGuestAccessible`) has the node as its parent, the WebEngineView's own interface as its child, and the
@@ -2817,7 +2836,10 @@ and which windows the app has.
   to the registry what Orca listens for, then reads, while the walk waits (`await:<file>`): the app's windows (two),
   each part's role, name, states, value, words and place, a turned box, what is at points of the screen, the guest's
   page under the embed, and the events as the keys move the focus (a window made active, the focus on a button, a check
-  box, a field and a box of lines, the field's caret and text, an announcement). Raster in `test`, quick in `quickTest`.
+  box, a field and a box of lines, the field's caret and text, an announcement). Places are in the screen's pixels, on
+  the screen and in the window (where Orca asks), with what is at a point asked in the window, and a field's first
+  letter inside the field.
+  Raster in `test`, quick in `quickTest`.
 
 ## Several windows in one runtime (2026-12-01)
 

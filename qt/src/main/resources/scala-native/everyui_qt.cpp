@@ -10,6 +10,7 @@
 
 #include "everyui_qt.h"
 #include "everyui_qt_view.h"
+#include "everyui_qt_atspi.h"
 
 #include <QAccessibleObject>
 #include <QAccessibleWidget>
@@ -1778,8 +1779,9 @@ QHash<uint64_t, QHash<QString, double>> semantics;
 // the layer's own interfaces (a node's, a window's), as made: what `accessibleAfresh` keeps
 QSet<const QAccessibleInterface *> ownAccessibles;
 
-// a node to AT-SPI: its role, name, description, state and value as the program gave them, else what its kind is
-class EuiAccessible : public QAccessibleWidget, public QAccessibleValueInterface {
+// a node to AT-SPI: its role, name, description, state and value as the program gave them, else what its kind is; and
+// what EveryUI says beyond Qt's adaptor (EuiSpiNode)
+class EuiAccessible : public QAccessibleWidget, public QAccessibleValueInterface, public EuiSpiNode {
 public:
   explicit EuiAccessible(QWidget *w) : QAccessibleWidget(w) { ownAccessibles.insert(this); }
   ~EuiAccessible() override { ownAccessibles.remove(this); }
@@ -1787,14 +1789,15 @@ public:
   // where it is on the screen: its own box (not its widget's, which stands on whole pixels and is grown to hold what of
   // its children spills out of it); under the quick renderer its item's, through every transform it is under, in the
   // window on the screen (DESIGN.md: "Accessibility on Quick")
-  QRect rect() const override {
+  QRect rect() const override { return exactRect().toAlignedRect(); }
+  QRectF exactRect() const override {
     const uint64_t id = idOf(object());
     Node *k = node(id);
     if (!k) return QAccessibleWidget::rect();
     if (View *v = view ? viewOf(id) : nullptr)
       if (QWindow *q = v->onScreen()) {
         const QRectF r = v->extent(id);
-        if (!r.isNull()) return r.translated(q->mapToGlobal(QPoint(0, 0))).toAlignedRect();
+        if (!r.isNull()) return r.translated(q->mapToGlobal(QPoint(0, 0)));
       }
     if (k->ownF.isEmpty()) return QAccessibleWidget::rect();
     // turned and scaled about its middle, and with every box it is in, as raster paints it (its widget never turns)
@@ -1807,7 +1810,7 @@ public:
       const QPointF c = boxOf(*a).center();
       t = t * QTransform().translate(c.x(), c.y()).rotateRadians(turn).scale(s.x(), s.y()).translate(-c.x(), -c.y());
     }
-    return t.mapRect(boxOf(*k)).toAlignedRect();
+    return t.mapRect(boxOf(*k));
   }
   QWindow *window() const override {
     View *v = view ? viewOf(idOf(object())) : nullptr;
@@ -1895,6 +1898,7 @@ public:
   }
   void *interface_cast(QAccessible::InterfaceType t) override {
     if (t == QAccessible::ValueInterface && said().contains("value")) return static_cast<QAccessibleValueInterface *>(this);
+    if (t == spiNodeType) return static_cast<EuiSpiNode *>(this);
     return QAccessibleWidget::interface_cast(t);
   }
   QVariant currentValue() const override { return said().value("value"); }
@@ -3385,6 +3389,7 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   QApplication::setApplicationDisplayName(QString::fromUtf8(title));
   callback = cb;
   QAccessible::installFactory(accessibleFactory);
+  spiStart();
   // the app ends as its last window closes, unless something keeps it going (`closed`), and not by Qt's own count
   QApplication::setQuitOnLastWindowClosed(false);
   // nothing in Qt's pixmap cache: what a style draws through it (a menu, a dialog, an icon) started its housekeeping
