@@ -18,14 +18,25 @@ import java.io.{InputStream, OutputStream}
   * `--replay=1` a history holding the three queries is replayed first, and anything sent for it is logged as
   * `replies stale <length>`. */
 object TerminalRepliesCheck {
-  /** The program: bash, each query written and its reply read up to its last character within half a second. */
+  /** The program: bash, each query written and its reply read up to its last character within half a second of the
+    * time it ran: read a character at a time in turns of 50 ms, each turn counted for no more than its pause and a
+    * quarter of a second (FxSpec.waiting's rule), so a spell in which the machine ran none of it (a landing at a load
+    * of 48 held DA 172 ms and OSC 11 past the half second, which takes 2 to 13 ms) is not counted as the terminal's,
+    * and a reply truly slow still runs the half second out. */
   val script: String =
-    """now() { local s=${EPOCHREALTIME/./}; echo $((s / 1000)); }
-      |ask() {
-      |  local start; start=$(now)
+    """ask() {
+      |  local last at c s counted=0 turn
+      |  s=${EPOCHREALTIME/./}; last=$((s / 1000))
       |  printf "$2"
-      |  if IFS= read -r -d "$3" -t 0.5 reply; then echo "replies $1 $(( $(now) - start ))" >&2
-      |  else echo "replies $1 late" >&2; fi
+      |  while :; do
+      |    c=""
+      |    IFS= read -r -N 1 -t 0.05 c
+      |    s=${EPOCHREALTIME/./}; at=$((s / 1000)); turn=$((at - last)); last=$at
+      |    if (( turn > 300 )); then turn=300; fi
+      |    counted=$((counted + turn))
+      |    if [[ -n "$c" && "$c" == "$3" ]]; then echo "replies $1 $counted" >&2; return; fi
+      |    if (( counted > 500 )); then echo "replies $1 late" >&2; return; fi
+      |  done
       |}
       |ask da '\033[c' c
       |ask osc11 '\033]11;?\033\\' '\'
