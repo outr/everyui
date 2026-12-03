@@ -13,11 +13,15 @@ import everyui.ui
   * is built, a voice button shown where it does. The pictures are `--pictures=<dir>`'s files (every `.png` and `.jpg`
   * in it, in the order of their names), else the example's own. With `--embed=<seconds>`, a web guest (the airspace
   * demo's site) is shown that long after the window is built. Logs `startup built` once the window is made, `startup
-  * microphone <true|false> in <ms> ms` and, once Qt Multimedia's own answer is in,
-  * `startup microphone known <true|false> after <ms> ms`, and `startup embed shown` as the guest is put in. */
+  * microphone <true|false> in <ms> ms` and, once Qt Multimedia's own answer is in, `startup microphone known
+  * <true|false> after <ms> ms`, and `startup embed shown, plays known <true|false>` as the guest is put in (whether the
+  * web engine had been started and asked what it plays). With `--warm=0`, the web engine is not started ahead of the guest
+  * (`WebGuest.warmUp`). */
 object StartupDemo {
   def run(): Unit = {
     ui.backgroundColor := Theme.background()
+    // `--warm=0`: no web engine until the first guest asks for it
+    if (Host.args.get("warm").contains("0")) everyui.render.WebGuest.warmUp = false
     val dir = Host.args.get("pictures").map(new java.io.File(_)).filter(_.isDirectory)
     val pictures = dir match {
       case Some(d) => Option(d.listFiles()).toList.flatten
@@ -78,7 +82,7 @@ object StartupDemo {
         embed.size.width @= 600.0
         embed.size.height @= 300.0
         ui.children += embed
-        Platform.log("startup embed shown")
+        Platform.log("startup embed shown, plays known " + everyui.render.WebGuest.playsKnown)
       })
     }
     Platform.log("startup built")

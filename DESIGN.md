@@ -4398,8 +4398,8 @@ bodies, dashboards and the pages a terminal opens "In Voidcraft":
   for every container and codec a page commonly gives (`probeStart`: twenty containers, each alone and with each of
   twenty codecs), its answers kept in a table and the page let go. A question is answered from the table, a type with
   codecs by its container's answer and each codec's in it (a codec by itself, or else by its family: any `avc1` as
-  `avc1.42E01E`), and never waits: the page is asked half a second after the first window shows (`eui_web_prepare_plays`)
-  or at the first question, and until its answers come (about a second) a question is answered from what every
+  `avc1.42E01E`), and never waits: the page is asked as the engine is started ahead of the first guest, half a second after
+  the first window's first paint (`eui_web_warm`), or at the first question, and until its answers come (about a second) a question is answered from what every
   Chromium plays (WebM with VP8, VP9, AV1, Opus or Vorbis; Ogg with Opus, Vorbis or FLAC; MP3, FLAC, WAV), nothing of
   MP4's, H.264's, H.265's or AAC's. Before 2026-12-02 it asked once a type in an event loop of its own, up to fifteen
   seconds, the engine started for it: a nested loop, which could run anything that was waiting inside the asking. Qt's binaries, and so the bundle, are built without the codecs a licence is owed for,

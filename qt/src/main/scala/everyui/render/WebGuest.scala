@@ -32,6 +32,8 @@ trait WebGuests extends everyui.qt.Instantiable {
   def preparePlays(): Unit
   /** Whether the engine's own answers are in. */
   def playsKnown(): Boolean
+  /** The engine started ahead of the first guest: its guests' profile, then what it plays asked. */
+  def warm(): Unit
 }
 
 object WebGuest {
@@ -54,9 +56,21 @@ object WebGuest {
   /** Calls, if this build can carry them. */
   def calls: Option[CallHost] = maker.map(_.calls)
 
-  /** The engine asked what it plays, where this build has one, so its answers are in by the time they are wanted: half a
-    * second after the first window shows (`QtDesktop`), past its first frames. */
+  /** The engine asked now what it plays, where this build has one (`warm` asks it as well). */
   def preparePlays(): Unit = maker.foreach(_.preparePlays())
+
+  /** Whether the engine is started ahead of the first guest (`warm`), as it is unless the app says otherwise before its
+    * first window is drawn: an app that wants no engine until its first guest sets it false. */
+  var warmUp: Boolean = true
+
+  /** The engine started ahead of the first guest, where this build has one and `warmUp` holds: its guests' profile (the
+    * engine's context, Chromium and its GPU: 0.3 s and more of the thread that draws, which the first editor or
+    * Terminal paid for inside its embed's turn), then what it plays asked, each on a turn of its own. Half a second
+    * after the first window's first paint (`QtDesktop`), never before it, so the window is drawn first. Whether it was. */
+  def warm(): Boolean = warmUp && maker.exists { m =>
+    m.warm()
+    true
+  }
 
   /** Whether the engine's own answers are in. */
   def playsKnown: Boolean = maker.exists(_.playsKnown())

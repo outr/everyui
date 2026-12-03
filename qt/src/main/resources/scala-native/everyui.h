@@ -293,6 +293,8 @@ void eui_web_call_screen(int32_t ask, int32_t kind, int32_t index);
 void eui_web_tile(uint64_t node);
 void eui_web_prepare_plays(void);
 int32_t eui_web_plays_known(void);
+// the web engine started ahead of the first guest: its guests' profile, then what it plays asked, on a turn of its own
+void eui_web_warm(void);
 
 // test and measure hooks: input to this window's own nodes, never to the system
 // the window the hooks below address, by its root (0, as they start: the first still open)

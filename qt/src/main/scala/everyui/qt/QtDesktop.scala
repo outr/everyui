@@ -100,8 +100,6 @@ object QtDesktop {
     Windows.shown = () => QtWindow.all.exists(_.facts5(4) != 0.0)
     Windows.keeping = on => Abi.eui_keep_running(if (on) 1 else 0)
     Windows.ready(Platform.later)
-    // the web engine asked what it plays, where the build has it, once the first window has had its first frames
-    Platform.after(0.5, () => everyui.render.WebGuest.preparePlays())
 
     // the first window: the layer's own, its content made by `run` with it acting
     val first = QtWindow.current
@@ -118,15 +116,23 @@ object QtDesktop {
       QtWalk.paintedAt = painted
       Platform.log("[measure] first paint " + sinceStart() + " ms after the process began")
     })
-    // Qt Multimedia's backend made, where it has been asked for, on a thread of its own once the window has been drawn and
-    // the web engine has started (AudioAccess.prepare); five seconds in at the latest (a window never drawn: `--headless=1`, a
-    // tray)
+    // After the first window's first paint, each on a turn of its own: half a second on, the web engine started ahead of
+    // the first guest (WebGuest.warm: where the build has one and the app has not said otherwise), and a second after
+    // that (half a second where it was not), Qt Multimedia's backend made, where it has been asked for, on a thread of its
+    // own (AudioAccess.prepare: not beside the engine's start, as both start the GPU's libraries). Five seconds in at the
+    // latest for the backend (a window never drawn: `--headless=1`, a tray), never the engine.
     var prepared = false
     def prepare(): Unit = if (!prepared) {
       prepared = true
       everyui.render.AudioAccess.prepare()
     }
-    first.onWindow(Ids.FirstPaint, (_, _, _) => Platform.after(1.0, () => prepare()))
+    first.onWindow(Ids.FirstPaint, (painted, _, _) => Platform.after(0.5, () => {
+      val began = Abi.eui_now()
+      val warmed = everyui.render.WebGuest.warm()
+      if (measuring && warmed) Platform.log("[measure] web engine warmed in " + math.round(Abi.eui_now() - began) +
+        " ms, " + math.round(began - painted) + " ms after the first paint")
+      Platform.after(if (warmed) 1.0 else 0.5, () => prepare())
+    }))
     Platform.after(5.0, () => prepare())
 
     val building = Abi.eui_now()

@@ -7552,6 +7552,14 @@ made only as the embed is first shown, so an editor made for a tab not yet open 
 to it before then waits for it. Without WebEngine's runtime on the machine the app runs, its embeds empty, and says
 why on its log (a binary that linked WebEngine would not have started).
 
+The engine itself is started ahead of the first guest, half a second after the first window's first paint, on a turn
+of its own (`WebGuest.warm`, 0.1.80): its guests' profile, which makes the engine's context (Chromium and its GPU: 0.5
+to 0.6 s of that turn here, which the first editor or Terminal paid for inside its embed's turn, 0.6 to 0.9 s in
+Voidcraft's launch), then what it plays asked on another turn. The first guest's turn is then some 10 to 15 ms. It is
+never started before the window is drawn (it was: the plays' question, asked half a second after the window was made,
+ran late inside the turn that drew it), and only where the build has everyui-qt-web; an app that wants no engine until
+its first guest sets `WebGuest.warmUp = false` before its first window is drawn.
+
 The first guest's files are read as its embed is made, off the drawing thread, before Qt WebEngine starts with its
 view: its page, what the page names, its site's `warm` (`EmbedSite.warm`: Monaco's loader and first module, whose own
 chunks it names as it defines itself, are read with it). The page asks for each from the drawing thread, which then

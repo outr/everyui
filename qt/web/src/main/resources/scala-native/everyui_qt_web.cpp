@@ -908,7 +908,7 @@ void start(bool quick) {
   }
   onBackdrop(restyleLater);
   onQuit(letGoAll);
-  probeStart();   // (what the engine plays, asked as it starts)
+  QTimer::singleShot(0, [] { probeStart(); });   // (what the engine plays, asked as it starts, on a turn of its own)
 }
 
 // the QML engine and the guests' component, made with the first guest: whether they could be
@@ -1603,5 +1603,11 @@ void eui_web_prepare_plays(void) { probeStart(); }
 
 // whether the engine's own answers are in (0 while what every Chromium plays answers)
 int32_t eui_web_plays_known(void) { return playsAnswered ? 1 : 0; }
+
+// The engine started before the first guest asks for it (Voidcraft's first editor and Terminal paid for it in their
+// embed's turn, 0.6 to 0.9 s): its guests' profile, the quick renderer's where it draws, with their scheme (`start`,
+// which makes the engine's context: Chromium, its GPU, 0.3 s and more here), then on a turn of its own what it plays
+// asked (`probeStart`). Called on a turn of its own after the first window's first paint (`WebGuest.warm`)
+void eui_web_warm(void) { start(view != nullptr); }
 
 }  // extern "C"

@@ -124,7 +124,8 @@ object QtWalk {
 
   /** The drawing thread's turns since the last said (`--measure=1` records them from the loop's start): how many, the
     * longest, the three longest each with when it began (ms after the first paint), how many took 50 ms or more and
-    * their time together (`busy`), in milliseconds. */
+    * their time together (`busy`), and the longest begun before the first paint (`before`: the turn that drew it among them)
+    * and after it (`after`), in milliseconds. */
   def turns(): String = {
     val cap = 100000
     val out = new Array[Double](cap * 2)
@@ -134,7 +135,9 @@ object QtWalk {
     def ms(v: Double): String = (math.round(v * 10.0) / 10.0).toString
     "turns " + n + " longest " + top.headOption.map(t => ms(t._2)).getOrElse("0") + " top " +
       top.map(t => ms(t._2) + "@" + math.round(t._1 - paintedAt).toString).mkString(",") + " over50 " +
-      all.count(_._2 >= 50.0) + " busy " + math.round(all.map(_._2).sum).toString
+      all.count(_._2 >= 50.0) + " busy " + math.round(all.map(_._2).sum).toString + " before " +
+      ms(all.filter(_._1 < paintedAt).map(_._2).maxOption.getOrElse(0.0)) + " after " +
+      ms(all.filter(_._1 >= paintedAt).map(_._2).maxOption.getOrElse(0.0))
   }
 
   private def at(v: Seq[Double], q: Double): String =

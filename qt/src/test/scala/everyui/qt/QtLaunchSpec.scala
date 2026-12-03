@@ -21,14 +21,27 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
     * microphone's answer and how long it took, and the drawing thread's longest turn (ms) from the loop's start to three
     * seconds after the first paint, and around the first web guest. */
   case class Launch(build: Long, content: Long, painted: Long, microphone: Option[(Boolean, Long)], longest: Double,
-                    embedLongest: Double, lines: List[String])
+                    embedLongest: Double, lines: List[String]) {
+    /** The longest turn begun before the first paint (the turn that drew it among them), and after it, to three seconds on. */
+    def paintTurn: Double = turn("before")
+    def afterTurn: Double = turn("after")
+    private def turn(which: String): Double = lines.find(_.contains("[measure] turns ")).flatMap(l => (which +
+      " ([0-9.]+)").r.findFirstMatchIn(l)).map(_.group(1).toDouble).getOrElse(-1.0)
+    /** The web engine's start ahead of the first guest: how long it took, and how long after the first paint it began. */
+    def warmed: Option[(Long, Long)] = lines.flatMap(l => "web engine warmed in ([0-9]+) ms, (-?[0-9]+) ms after".r
+      .findFirstMatchIn(l).map(m => (m.group(1).toLong, m.group(2).toLong))).headOption
+    /** Whether the engine had said what it plays as the first guest was put in. */
+    def playsKnown: Option[Boolean] = lines.flatMap(l => "startup embed shown, plays known (true|false)".r
+      .findFirstMatchIn(l).map(_.group(1).toBoolean)).headOption
+  }
 
   private def launch(renderer: String, args: Seq[String] = Nil): Launch = {
     val pictures = LaunchPictures.write(new File(root, "pictures"), 24, 640)
     val ran = QtOnDisplay.run(SpecApps.example, Seq("--demo=startup", "--measure=1", "--size=1280x800", "--embed=8",
       "--pictures=" + pictures.getAbsolutePath) ++ args,
       "until:first paint:60;wait:3;turns;until:startup embed shown:60;wait:3;turns;quit", "1",
-      new File(root, renderer), seconds = 120, renderer = renderer, env = _ => QtWebFileSpec.silent, scratch = true)
+      new File(root, renderer + args.mkString), seconds = 120, renderer = renderer, env = _ => QtWebFileSpec.silent,
+      scratch = true)
     withClue(ran.lines.takeRight(30).mkString("\n")) {
       ran.code shouldBe 0
       ran.lines.exists(_.contains("ran out")) shouldBe false
@@ -61,6 +74,27 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
           first.painted should be > 0L
           first.longest should be > 0.0
           first.embedLongest should be >= 0.0
+        }
+      }
+      "start the web engine after the first paint, so the first guest does not pay for it" in {
+        // before: the engine started inside the turn that drew the first paint (WebGuest.preparePlays, half a second after
+        // the window was made, run late in that turn: 350 ms of its 520 to 860 here); without it started ahead, the first
+        // guest's turn starts it (`--warm=0`)
+        lazy val cold = launch(renderer, Seq("--warm=0"))
+        info("turn that drew the first paint " + first.paintTurn + " ms; engine warmed in " +
+          first.warmed.map(w => w._1.toString + " ms, " + w._2 + " ms after the first paint").getOrElse("-") +
+          "; the first guest's turn " + first.embedLongest + " ms, without the engine warmed " + cold.embedLongest + " ms")
+        withClue(first.lines.filter(l => l.contains("[measure]") || l.contains("startup")).mkString("\n")) {
+          first.warmed.nonEmpty shouldBe true
+          first.warmed.get._2 should be >= 0L
+          first.playsKnown shouldBe Some(true)
+          // the guest's turn a part of what starting the engine took, whatever the machine's load
+          first.embedLongest should be < math.max(first.warmed.get._1.toDouble, 100.0)
+          first.embedLongest should be < 1000.0
+        }
+        withClue(cold.lines.filter(l => l.contains("[measure]") || l.contains("startup")).mkString("\n")) {
+          cold.warmed shouldBe None
+          cold.playsKnown shouldBe Some(false)
         }
       }
       "answer whether the microphone records at once, Qt Multimedia's own answer coming in on a thread of its own" in {
