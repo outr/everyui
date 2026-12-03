@@ -117,12 +117,49 @@ void told(uint64_t id, const QString &message, int line, const QString &source) 
   }
 }
 
-// a WebView's sandbox, as `eui_web_sandbox` gives it: sandboxed at all, then what it allows
-enum Allow { Sandboxed = 1, Scripts = 2, SameOrigin = 4, Forms = 8, Popups = 16, Downloads = 32 };
+// a WebView's sandbox, as `eui_web_sandbox` gives it: sandboxed at all, then each of an iframe's flags it allows
+enum Allow {
+  Sandboxed = 1, Scripts = 2, SameOrigin = 4, Forms = 8, Popups = 16, Downloads = 32, Modals = 64,
+  OrientationLock = 128, PointerLock = 256, PopupsEscape = 512, Presentation = 1024, StorageAccess = 2048,
+  TopNavigation = 4096, TopNavigationByUser = 8192, TopNavigationToProtocols = 16384
+};
+const std::pair<int, const char *> flagNames[] = {
+  {Scripts, "allow-scripts"}, {SameOrigin, "allow-same-origin"}, {Forms, "allow-forms"}, {Popups, "allow-popups"},
+  {Downloads, "allow-downloads"}, {Modals, "allow-modals"}, {OrientationLock, "allow-orientation-lock"},
+  {PointerLock, "allow-pointer-lock"}, {PopupsEscape, "allow-popups-to-escape-sandbox"},
+  {Presentation, "allow-presentation"}, {StorageAccess, "allow-storage-access-by-user-activation"},
+  {TopNavigation, "allow-top-navigation"}, {TopNavigationByUser, "allow-top-navigation-by-user-activation"},
+  {TopNavigationToProtocols, "allow-top-navigation-to-custom-protocols"}};
+
+// A sandboxed WebView's page is framed, as the web frames one: its view shows a document of the program's own (its
+// host, from a scheme of the pages' own), and in it the page, in an iframe whose `sandbox` is the app's flags, so
+// Chromium keeps it apart exactly as a browser does: an origin of its own (`null`) without "allow-same-origin", so no
+// cookies, no storage, no reach into anything of the app's and no file but its own; no script without
+// "allow-scripts"; forms, popups, modals, downloads and top navigation only as their flags allow. The host is the
+// secure scheme's, as an app's own origin on the web is, but for a page at an `http:` address, which a secure document
+// may not frame (Chromium refuses it as mixed content): that one's host is the scheme that is not secure. Both may
+// frame a file (a path of the app's own, `Files.source`'s), as their scheme may reach local content.
+const QByteArray PageScheme = "everyui-page";
+const QByteArray PageSchemeOpen = "everyui-page-open";
 
 bool formsRefused(uint64_t id);
 bool popupsAllowed(uint64_t id);
-bool pageAllowed(uint64_t id, const QUrl &url);
+bool sandboxed(uint64_t id);
+bool pageAllowed(uint64_t id, const QUrl &url, bool main);
+void framed(uint64_t id, const QString &url);
+
+// what a sandboxed page opens in a new window, caught before it goes anywhere: its address, shown in the page's own
+// frame, sandboxed as the page is
+struct Opened : QWebEnginePage {
+  uint64_t id;
+  Opened(uint64_t id, QWebEngineProfile *p) : QWebEnginePage(p), id(id) {}
+protected:
+  bool acceptNavigationRequest(const QUrl &url, NavigationType, bool) override {
+    if (!url.isEmpty() && url.scheme() != "about") framed(id, url.toString());
+    deleteLater();
+    return false;
+  }
+};
 
 struct Page : QWebEnginePage {
   uint64_t id;
@@ -135,11 +172,16 @@ protected:
   // only where a page may (`pageAllowed`)
   bool acceptNavigationRequest(const QUrl &url, NavigationType type, bool main) override {
     if (type == NavigationTypeFormSubmitted && formsRefused(id)) return false;
-    if (!pageAllowed(id, url)) return false;
+    if (!pageAllowed(id, url, main)) return false;
     return QWebEnginePage::acceptNavigationRequest(url, type, main);
   }
-  // a new window (`window.open`, a link to `_blank`) replaces the page where its sandbox allows popups, as Android's
-  QWebEnginePage *createWindow(WebWindowType) override { return popupsAllowed(id) ? this : nullptr; }
+  // a new window (`window.open`, a link to `_blank`) where its sandbox allows popups: unsandboxed it replaces the page,
+  // as Android's does; sandboxed, it is shown in the page's frame, sandboxed as the page is
+  QWebEnginePage *createWindow(WebWindowType) override {
+    if (!popupsAllowed(id)) return nullptr;
+    if (sandboxed(id)) return new Opened(id, profile());
+    return this;
+  }
 };
 
 struct Follow;
@@ -170,6 +212,7 @@ struct Guest {
   // a box a call draws a picture in (`eui_web_tile`): its page one the call's page opened, given to it as it opens
   bool isTile = false;
   bool shown = false;   // (a tile: its node said shown, EUI_WEB_CALL 5, once)
+  int hosted = 0;   // the host documents a sandboxed page was framed in, each at an address of its own
 };
 QHash<uint64_t, Guest *> guests;
 const QString &markOf(uint64_t id) {
@@ -185,16 +228,84 @@ bool popupsAllowed(uint64_t id) {
   Guest *g = guests.value(id);
   return g && g->isPage && (!(g->sandbox & Sandboxed) || (g->sandbox & Popups));
 }
-// Where a sandboxed page may go, as on Android and iOS: to a page (`http:`, `https:`, `data:`, `blob:`, `about:`) or
-// back to the address the app gave it, and nowhere that would hand the machine something else (`mailto:`, a scheme of
-// another program's, a file it was not given), in its own document or a frame in it. Unsandboxed, it goes where a
-// browser's tab goes.
-bool pageAllowed(uint64_t id, const QUrl &url) {
+bool sandboxed(uint64_t id) {
+  Guest *g = guests.value(id);
+  return g && g->isPage && (g->sandbox & Sandboxed);
+}
+
+// the document a sandboxed page is framed in: its address, the page's scheme (`PageSchemeOpen` for an `http:` page),
+// the guest and the time it was asked, so each showing is a document of its own
+QUrl hostOf(Guest *g) {
+  const QString scheme = QString::fromLatin1(g->url.startsWith("http:", Qt::CaseInsensitive) ? PageSchemeOpen : PageScheme);
+  return QUrl(QString("%1://frame/%2/%3").arg(scheme).arg(qulonglong(g->id)).arg(++g->hosted));
+}
+bool isHost(const QUrl &url) { return url.scheme() == PageScheme || url.scheme() == PageSchemeOpen; }
+// what the view loads for a page: the page itself, or for a sandboxed one the document it is framed in
+QUrl shownOf(Guest *g) { return g->isPage && (g->sandbox & Sandboxed) ? hostOf(g) : QUrl(g->url); }
+
+// Where a sandboxed page may go, as on Android and iOS: its frame to a page (`http:`, `https:`, `data:`, `blob:`,
+// `about:`) or back to the address the app gave it, and nowhere that would hand the machine something else (`mailto:`,
+// a scheme of another program's, a file it was not given), in its own document or a frame in it; its view to nothing
+// but its host, so the page navigating the top (where "allow-top-navigation" lets it) is shown in its frame instead,
+// sandboxed still. Unsandboxed, it goes where a browser's tab goes.
+bool pageAllowed(uint64_t id, const QUrl &url, bool main) {
   Guest *g = guests.value(id);
   if (!g || !g->isPage || !(g->sandbox & Sandboxed)) return true;
+  if (main) {
+    if (isHost(url)) return true;
+    const QString to = url.toString();
+    QTimer::singleShot(0, [id, to] { framed(id, to); });
+    return false;
+  }
+  if (isHost(url)) return false;
   static const QStringList pages = {"http", "https", "data", "blob", "about"};
   return pages.contains(url.scheme().toLower()) || url == QUrl(g->url);
 }
+
+void showPage(Guest *g);
+// a sandboxed page's frame sent to `url` (a new window, the top navigated), sandboxed as it was: where a page may go
+void framed(uint64_t id, const QString &url) {
+  Guest *g = guests.value(id);
+  if (!g || !(g->sandbox & Sandboxed) || url.isEmpty() || !pageAllowed(id, QUrl(url), false)) return;
+  g->url = url;
+  showPage(g);
+}
+
+// the document a sandboxed page is framed in: the iframe filling it, with the app's flags, and nothing of its own to
+// see (its ground clear, so the page's own shows, or what is behind the view where it is drawn clear)
+QByteArray hostDocument(Guest *g) {
+  QStringList flags;
+  for (const auto &f : flagNames)
+    if (g->sandbox & f.first) flags << QString::fromLatin1(f.second);
+  return QString("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">"
+                 "<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}"
+                 "iframe{display:block;border:0;width:100%;height:100%;background:transparent}</style></head>"
+                 "<body><iframe sandbox=\"%1\" allow=\"autoplay; encrypted-media; fullscreen\" src=\"%2\"></iframe>"
+                 "</body></html>").arg(flags.join(' ').toHtmlEscaped(), g->url.toHtmlEscaped()).toUtf8();
+}
+
+// the pages' schemes: each sandboxed page's host document, by its address (frame/<guest>/<n>)
+struct Hosts : QWebEngineUrlSchemeHandler {
+  void requestStarted(QWebEngineUrlRequestJob *job) override {
+    const QUrl url = job->requestUrl();
+    const QStringList parts = url.path().split('/', Qt::SkipEmptyParts);
+    Guest *g = url.host() == "frame" && !parts.isEmpty() ? guests.value(parts[0].toULongLong()) : nullptr;
+    if (!g || !(g->sandbox & Sandboxed)) {
+      job->fail(QWebEngineUrlRequestJob::UrlNotFound);
+      return;
+    }
+    auto *buffer = new QBuffer(job);
+    buffer->setData(hostDocument(g));
+    buffer->open(QIODevice::ReadOnly);
+    job->reply("text/html", buffer);
+  }
+};
+Hosts *hosts = nullptr;
+Hosts *hostsMade() {
+  if (!hosts) hosts = new Hosts;
+  return hosts;
+}
+
 
 void make(uint64_t id);
 void under(Guest *g);
@@ -245,11 +356,17 @@ WebEngineView {
   onContextMenuRequested: (request) => { request.accepted = true }
   onNavigationRequested: (request) => {
     const form = formsRefused && request.navigationType === WebEngineNavigationRequest.FormSubmittedNavigation
-    if (form || !pageAllowed(String(request.url))) {
+    const to = String(request.url)
+    const host = isHost(to)
+    // a sandboxed page's view goes only to its host; the page taking the top is shown in its frame (`framed`)
+    const main = request.isMainFrame !== false
+    if (sandboxedPage && main && !host && !form) heard.framed = [++told, to]
+    if (form || (sandboxedPage && (main ? !host : (host || !pageAllowed(to))))) {
       if (typeof request.reject === "function") request.reject(); else request.action = WebEngineNavigationRequest.IgnoreRequest
     }
   }
-  // where a sandboxed page may go (everyui_qt_web.cpp's pageAllowed)
+  function isHost(to) { return to.indexOf("everyui-page:") === 0 || to.indexOf("everyui-page-open:") === 0 }
+  // where a sandboxed page's frame may go (everyui_qt_web.cpp's pageAllowed)
   function pageAllowed(to) {
     if (!sandboxedPage) return true
     const scheme = to.substring(0, Math.max(0, to.indexOf(":"))).toLowerCase()
@@ -261,7 +378,12 @@ WebEngineView {
       if (download.view === undefined || download.view === root) heard.download = [++root.told, download]
     }
   }
-  onNewWindowRequested: (request) => { if (popupsAllowed) url = request.requestedUrl }
+  // a new window where popups are allowed: in the page's place, or a sandboxed page's frame (`framed`)
+  onNewWindowRequested: (request) => {
+    if (!popupsAllowed) return
+    if (sandboxedPage) heard.framed = [++told, String(request.requestedUrl)]
+    else url = request.requestedUrl
+  }
   function setScript(source) {
     userScripts.clear()
     if (source.length === 0) return
@@ -365,6 +487,7 @@ QWebEngineProfile *profileFor(const QString &agent) {
   if (!p) {
     p = new QWebEngineProfile(storageFor(agent), qApp);
     if (!agent.isEmpty()) p->setHttpUserAgent(agent);
+    for (const QByteArray &scheme : {PageScheme, PageSchemeOpen}) p->installUrlSchemeHandler(scheme, hostsMade());
     made[agent] = p;
     QObject::connect(p, &QWebEngineProfile::downloadRequested, p, [](QWebEngineDownloadRequest *d) { download(d); });
   }
@@ -378,6 +501,7 @@ QQuickWebEngineProfile *quickProfileFor(const QString &agent) {
     p->setStorageName(storageFor(agent));
     p->setOffTheRecord(false);
     if (!agent.isEmpty()) p->setHttpUserAgent(agent);
+    for (const QByteArray &scheme : {PageScheme, PageSchemeOpen}) p->installUrlSchemeHandler(scheme, hostsMade());
     made[agent] = p;
   }
   return p;
@@ -420,7 +544,7 @@ void download(Guest *g, QWebEngineDownloadRequest *d) {
   d->accept();
 }
 
-// a WebView's page as its settings say: script, storage, new windows and files by its sandbox; the PDF viewer and the
+// a WebView's page as its settings say: new windows and files by its sandbox (script and storage by its frame's, framed); the PDF viewer and the
 // plugins it is one of on for every guest (a page shows a PDF as a browser does); its document's script; drawn clear
 // (raster: in the colour it sits on, as an embed's page) or on black
 void settle(Guest *g) {
@@ -431,8 +555,10 @@ void settle(Guest *g) {
     s->setAttribute(QWebEngineSettings::PluginsEnabled, true);
     s->setAttribute(QWebEngineSettings::PdfViewerEnabled, true);
     if (!g->isPage) return;
-    s->setAttribute(QWebEngineSettings::JavascriptEnabled, allows(Scripts));
-    s->setAttribute(QWebEngineSettings::LocalStorageEnabled, allows(SameOrigin));
+    // (a sandboxed page's script and storage are its frame's sandbox's to allow, as a browser's: its host has script of
+    // its own where the page is heard)
+    s->setAttribute(QWebEngineSettings::JavascriptEnabled, true);
+    s->setAttribute(QWebEngineSettings::LocalStorageEnabled, true);
     s->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, sandboxed && allows(Popups));
     s->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls, !sandboxed);
     g->page->scripts().clear();
@@ -449,8 +575,8 @@ void settle(Guest *g) {
     g->page->setBackgroundColor(g->backdrop);
   } else if (g->item && g->isPage) {
     if (QObject *s = g->item->property("settings").value<QObject *>()) {
-      s->setProperty("javascriptEnabled", allows(Scripts));
-      s->setProperty("localStorageEnabled", allows(SameOrigin));
+      s->setProperty("javascriptEnabled", true);
+      s->setProperty("localStorageEnabled", true);
       s->setProperty("javascriptCanOpenWindows", sandboxed && allows(Popups));
       s->setProperty("localContentCanAccessFileUrls", !sandboxed);
     }
@@ -566,6 +692,15 @@ void registerScheme() {
 #endif
   s.setFlags(flags);
   QWebEngineUrlScheme::registerScheme(s);
+  // and the pages' schemes, a sandboxed page's host documents (`Hosts`): one secure, one not (for an `http:` page), both
+  // reaching local content (to frame a file)
+  for (const QByteArray &name : {PageScheme, PageSchemeOpen}) {
+    QWebEngineUrlScheme page(name);
+    page.setSyntax(QWebEngineUrlScheme::Syntax::Host);
+    page.setFlags(QWebEngineUrlScheme::LocalAccessAllowed | QWebEngineUrlScheme::CorsEnabled |
+                  (name == PageScheme ? QWebEngineUrlScheme::SecureScheme : QWebEngineUrlScheme::Flags()));
+    QWebEngineUrlScheme::registerScheme(page);
+  }
 }
 
 
@@ -794,6 +929,10 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
     if (key == "download" && v.size() >= 2)
       download(guests.value(id), qobject_cast<QWebEngineDownloadRequest *>(v[1].value<QObject *>()));
     if (key == "webauth" && v.size() >= 2) webAuth(id, v[1].value<QObject *>());
+    if (key == "framed" && v.size() >= 2) {   // (on a turn of its own: the item's url set inside its own request)
+      const QString to = v[1].toString();
+      QTimer::singleShot(0, [id, to] { framed(id, to); });
+    }
   });
   g->item = qobject_cast<QQuickItem *>(component->create(g->context));
   if (!g->item) {
@@ -831,9 +970,22 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
     if (QObject *s = g->item->property("settings").value<QObject *>()) s->setProperty("playbackRequiresUserGesture", false);
   }
   settle(g);
-  if (!g->url.isEmpty()) g->item->setProperty("url", QUrl(g->url));
+  if (!g->url.isEmpty()) g->item->setProperty("url", shownOf(g));
   if (g->focus) g->item->forceActiveFocus(Qt::OtherFocusReason);
   return true;
+}
+
+// a WebView's page shown: its view (or the quick renderer's item) sent to it, or to the document a sandboxed one is
+// framed in, what was waiting for the last let go
+void showPage(Guest *g) {
+  if (g->url.isEmpty()) return;
+  g->loaded = false;
+  g->waiting.clear();
+  if (g->view) g->view->load(shownOf(g));
+  else if (g->item) {
+    g->item->setProperty("given", QUrl(g->url).toString());
+    g->item->setProperty("url", shownOf(g));
+  }
 }
 
 // guest `id`'s view, made in its node and its page loading: the web engine started with the first
@@ -855,7 +1007,7 @@ void make(uint64_t id) {
   g->view->installEventFilter(g->follow);
   hearAuth(id, g->page);
   QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) { loaded(id, ok); });
-  if (!g->url.isEmpty()) g->view->load(QUrl(g->url));
+  if (!g->url.isEmpty()) g->view->load(shownOf(g));
   g->view->show();
   if (g->focus) g->view->setFocus(Qt::OtherFocusReason);
   under(g);
@@ -1254,11 +1406,7 @@ void eui_web_go(uint64_t id, const char *url) {
   g->loaded = false;
   g->waiting.clear();
   if (g->url.isEmpty()) return;
-  if (g->view) g->view->load(QUrl(g->url));
-  else if (g->item) {
-    g->item->setProperty("given", QUrl(g->url).toString());
-    g->item->setProperty("url", QUrl(g->url));
-  }
+  showPage(g);
 }
 
 // who a WebView's page says is asking (empty: the engine's own), for the loads after it: a profile of that agent's
@@ -1275,7 +1423,7 @@ void eui_web_agent(uint64_t id, const char *agent) {
     settle(g);
     delete old;
     g->loaded = false;
-    if (!g->url.isEmpty()) g->view->load(QUrl(g->url));
+    if (!g->url.isEmpty()) g->view->load(shownOf(g));
   } else if (g->item) {
     g->item->setProperty("profile", QVariant::fromValue(quickProfileFor(g->agent)));
   }

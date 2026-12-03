@@ -15,10 +15,15 @@ import android.webkit.{CookieManager, WebView, WebViewClient}
   * `target="_blank"`) opens nowhere without "allow-popups", where with it it replaces the page, as it does
   * unsandboxed; and what it downloads is saved only with "allow-downloads" (PageDownloads).
   *
-  * What it cannot do: the page keeps its address's origin, as Android has no opaque one, so the cookies of that origin
-  * (the store is the app's, one for every view) still go with its requests, and with "allow-scripts" its script can
-  * read those not marked HttpOnly and reach that origin as itself; a form sent by GET is a link to the WebView, and
-  * goes. Show a sandboxed page from an origin that holds nothing of the app's, or as a `data:` address. */
+  * Framed, as the web frames it (0.1.80): the view shows a document of EveryUI's own (at
+  * `https://everyui-sandbox.invalid/`, or `http:` for an `http:` page, which a secure document may not frame; nothing is fetched from it, SandboxClient
+  * answers it) holding the page in an iframe whose `sandbox` is the flags, exactly, so Chromium keeps the page apart
+  * as a browser does: an origin of its own (`null`) without "allow-same-origin", so no cookies, no storage, nothing of
+  * the app's; no script without "allow-scripts"; forms, popups and top navigation only as their flags allow. A page of
+  * the app's own (an asset) or a `Files.source`'s is served to the frame by SandboxClient under the framing document's
+  * address, so its own relative files come with it and it reads no other file. A new window or a top navigation the
+  * page may make is shown in its frame, sandboxed still. Heard, what it posts to its parent is handed to the bridge by
+  * the framing document, and an ask posted to it handed on to the page. */
 class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
   private val settings = view.getSettings
   // as the view was made, to go back to unsandboxed
@@ -57,10 +62,57 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
     show()
   }
 
-  private def show(): Unit = FileAccess.held(source) match {
-    case Some((bytes, mime)) =>
-      view.loadDataWithBaseURL(null, new String(bytes, "UTF-8"), mime.takeWhile(_ != ';').trim, "UTF-8", null)
-    case None => view.loadUrl(source)
+  private def show(): Unit =
+    if (sandboxed) view.loadDataWithBaseURL(WebSandbox.base(source), host(), "text/html", "UTF-8", null)
+    else FileAccess.held(source) match {
+      case Some((bytes, mime)) =>
+        view.loadDataWithBaseURL(null, new String(bytes, "UTF-8"), mime.takeWhile(_ != ';').trim, "UTF-8", null)
+      case None => view.loadUrl(source)
+    }
+
+  /** What the frame of a sandboxed page loads: its source, or where SandboxClient answers with an asset or a
+    * `Files.source`'s bytes (`served`). */
+  private def framedSource: String =
+    if (FileAccess.held(source).nonEmpty) WebSandbox.base(source) + "source/" + shown.toString
+    else if (source.startsWith(WebSandbox.Assets)) WebSandbox.base(source) + "asset/" + source.substring(WebSandbox.Assets.length)
+    else source
+  private var shown = 0
+
+  // the document a sandboxed page is framed in: the iframe with its flags, filling it; and where the page is heard, what
+  // it posts to its parent handed to the bridge, and an ask posted to this document handed on to it
+  private def host(): String = {
+    shown += 1
+    def attr(s: String): String = s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;")
+    val listen = if (!hearing) "" else "<script>(function () { var w = window, b = w[" +
+      everyui.component.EmbedGuest.quote(bridge) + "]; function page() { var f = document.querySelector('iframe'); " +
+      "return f ? f.contentWindow : null; } w.addEventListener('message', function (e) { var d = e.data; " +
+      "if (e.source === w) { if (d && d.everyui === 'ask' && page()) page().postMessage(d, '*'); return; } " +
+      "if (!page() || e.source !== page() || !b) return; " +
+      "b.postMessage(typeof d === 'string' ? d : JSON.stringify(d)); }); })();</script>"
+    "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">" +
+      "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>html,body{margin:0;width:100%;" +
+      "height:100%;overflow:hidden;background:transparent}iframe{display:block;border:0;width:100%;height:100%}</style>" +
+      listen + "</head><body><iframe sandbox=\"" + attr(flags.getOrElse(Set.empty).toList.sorted.mkString(" ")) +
+      "\" allow=\"autoplay; encrypted-media; fullscreen\" src=\"" + attr(framedSource) + "\"></iframe></body></html>"
+  }
+
+  /** What SandboxClient answers for `path` under the framing document's address: the page's own bytes (a
+    * `Files.source`'s) or an asset of the app's, with its type; None for anything else. */
+  private[render] def served(path: String): Option[(java.io.InputStream, String)] =
+    if (path.startsWith("source/")) FileAccess.held(source).map((bytes, mime) =>
+      (new java.io.ByteArrayInputStream(bytes), mime.takeWhile(_ != ';').trim))
+    else if (path.startsWith("asset/") && !path.contains("..")) {
+      val name = path.substring(6).takeWhile(c => c != '?' && c != '#')
+      try Some((view.getContext.getAssets.open(name), WebSandbox.typeOf(name)))
+      catch { case _: java.io.IOException => None }
+    }
+    else None
+
+  /** A sandboxed page's frame sent to `url` (a new window it opened, the top it navigated): where a page may go,
+    * sandboxed as it was. */
+  private[render] def reframe(url: String): Unit = if (sandboxed && url.nonEmpty) {
+    source = url
+    view.post(() => show())
   }
 
   /** Sandboxed with `allowed` (None: not at all), and the page loaded again where it shows one. */
@@ -68,23 +120,56 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
     flags = allowed
     val on = allowed.nonEmpty
     def allows(flag: String): Boolean = !on || allowed.exists(_.contains(flag))
-    settings.setJavaScriptEnabled(allows("allow-scripts"))
-    settings.setDomStorageEnabled(allows("allow-same-origin"))
+    // (framed, the page's script and storage are its frame's sandbox's to allow, as a browser's)
+    settings.setJavaScriptEnabled(true)
+    settings.setDomStorageEnabled(true)
     settings.setAllowFileAccess(!on && fileAccess)
     settings.setAllowContentAccess(!on && contentAccess)
     settings.setGeolocationEnabled(!on)
-    // a new window with no client to make it is a window refused; with none of them it replaces the page
-    settings.setSupportMultipleWindows(!allows("allow-popups"))
+    // a new window with no client to make it is a window refused; with none of them it replaces the page (framed: the
+    // frame's sandbox refuses it without "allow-popups", and with it, it goes to SandboxClient, which frames it)
+    settings.setSupportMultipleWindows(!on && !allows("allow-popups"))
     settings.setJavaScriptCanOpenWindowsAutomatically(on && allows("allow-popups"))
     CookieManager.getInstance().setAcceptThirdPartyCookies(view, !on && thirdParty)
     if (on) {
       if (hearing) view.addJavascriptInterface(bridgeObject, bridge) else view.removeJavascriptInterface(bridge)
-      view.setWebViewClient(new SandboxClient(allows("allow-forms")))
+      view.setWebViewClient(new SandboxClient(allows("allow-forms"), this))
     }
     else {
       view.addJavascriptInterface(bridgeObject, bridge)
       view.setWebViewClient(new WebViewClient)
     }
     if (source.nonEmpty) show()
+  }
+}
+
+object WebSandbox {
+  /** Where a sandboxed page's framing document is, which nothing is fetched from (SandboxClient answers it). */
+  val Host: String = "everyui-sandbox.invalid"
+  /** An asset's address in a web view. */
+  val Assets: String = "file:///android_asset/"
+
+  /** The framing document's address for a page at `source`: `http:` for an `http:` page (which a secure document may not
+    * frame), else `https:`. */
+  def base(source: String): String = (if (source.regionMatches(true, 0, "http:", 0, 5)) "http://" else "https://") + Host + "/"
+
+  /** An asset's type, by its name's extension. */
+  def typeOf(name: String): String = name.substring(name.lastIndexOf('.') + 1).toLowerCase match {
+    case "html" | "htm" => "text/html"
+    case "js" | "mjs" => "text/javascript"
+    case "css" => "text/css"
+    case "json" => "application/json"
+    case "svg" => "image/svg+xml"
+    case "png" => "image/png"
+    case "jpg" | "jpeg" => "image/jpeg"
+    case "gif" => "image/gif"
+    case "webp" => "image/webp"
+    case "woff2" => "font/woff2"
+    case "woff" => "font/woff"
+    case "ttf" => "font/ttf"
+    case "pdf" => "application/pdf"
+    case "mp4" => "video/mp4"
+    case "webm" => "video/webm"
+    case _ => "application/octet-stream"
   }
 }

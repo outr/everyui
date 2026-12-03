@@ -1774,6 +1774,62 @@ final class WebSaid: NSObject, WKScriptMessageHandler {
     }
 }
 
+/// A sandboxed page's framing document and the app's own files for its frame (`everyui-page:`), answered here, never
+/// fetched: `everyui-page://frame/<n>` the document, an iframe with the page's flags holding the page; and
+/// `everyui-page://asset/<path>` a file of the bundle's, so a page of the app's own is framed with its own files and
+/// reads no other.
+final class WebFramed: NSObject, WKURLSchemeHandler {
+    static let scheme = "everyui-page"
+    weak var page: WebPage?
+    init(_ page: WebPage?) { self.page = page }
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let url = task.request.url, let page = page else {
+            task.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist))
+            return
+        }
+        var data: Data? = nil
+        var type = "text/html"
+        if url.host == "frame" { data = page.frameDocument().data(using: .utf8) }
+        else if url.host == "asset" {
+            let path = String(url.path.dropFirst())
+            let file = bundlePath(path)
+            if !path.contains(".."), FileManager.default.fileExists(atPath: file) {
+                data = FileManager.default.contents(atPath: file)
+                type = webFileType(path)
+            }
+        }
+        guard let body = data else {
+            task.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist))
+            return
+        }
+        task.didReceive(URLResponse(url: url, mimeType: type, expectedContentLength: body.count, textEncodingName: "utf-8"))
+        task.didReceive(body)
+        task.didFinish()
+    }
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+}
+
+/// A file's type by its extension, for the frame of a sandboxed page of the app's own.
+func webFileType(_ path: String) -> String {
+    switch (path as NSString).pathExtension.lowercased() {
+    case "html", "htm": return "text/html"
+    case "js", "mjs": return "text/javascript"
+    case "css": return "text/css"
+    case "json": return "application/json"
+    case "svg": return "image/svg+xml"
+    case "png": return "image/png"
+    case "jpg", "jpeg": return "image/jpeg"
+    case "gif": return "image/gif"
+    case "webp": return "image/webp"
+    case "woff2": return "font/woff2"
+    case "woff": return "font/woff"
+    case "ttf": return "font/ttf"
+    case "pdf": return "application/pdf"
+    case "mp4": return "video/mp4"
+    default: return "application/octet-stream"
+    }
+}
+
 /// A page of the web: a WKWebView configured as Android's WebView is (`Nodes.web`): script and storage on, media
 /// that plays inline and without a touch, black behind the page until the app makes it clear. Its page is lent
 /// `window.<bridge>.postMessage(string)`, which reaches `heard`; a reply to `ask` (`{everyui: "reply", session, id,
@@ -1800,11 +1856,17 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     var flags: Set<String>? = nil
     var hearing = false
     var released = false
+    /// A sandboxed page's frame: what it shows (its source, or the bundle's file under `everyui-page://asset/`), and
+    /// how many framing documents it has had.
+    var framed = ""
+    var frames = 0
 
     init() {
         let content = WKUserContentController()
         let c = WKWebViewConfiguration()
         c.userContentController = content
+        let serves = WebFramed(nil)
+        c.setURLSchemeHandler(serves, forURLScheme: WebFramed.scheme)
         // an embed that waits for a touch, or plays only full screen, is a YouTube trailer that never plays in its box
         c.allowsInlineMediaPlayback = true
         c.mediaTypesRequiringUserActionForPlayback = []
@@ -1812,6 +1874,7 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         self.content = content
         super.init(frame: .zero, configuration: c)
         WebPage.live.add(self)
+        serves.page = self
         navigationDelegate = self
         uiDelegate = self
         scrollView.contentInsetAdjustmentBehavior = .never
@@ -1862,6 +1925,16 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     func navigate(_ origin: String) {
         self.origin = origin
         if source.isEmpty || released { return }
+        // sandboxed: framed, as the web frames it (`frameDocument`): the page an origin of its own without
+        // "allow-same-origin", its address's cookies and storage out of its reach, and reading no file but its own
+        if sandboxed {
+            framed = frameSource()
+            frames += 1
+            let host = URL(string: WebFramed.scheme + "://frame/" + String(frames))!
+            asked = host
+            load(URLRequest(url: host))
+            return
+        }
         if URL(string: source)?.scheme == nil {
             let path = String(source.prefix { $0 != "?" && $0 != "#" })
             let file = bundlePath(path)
@@ -1880,6 +1953,51 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         guard let u = URL(string: at) else { print("[ui] web: not an address: \(source)"); return }
         asked = u
         load(URLRequest(url: u))
+    }
+
+    /// What a sandboxed page's frame shows: a path the bundle holds as its file under `everyui-page://asset/`; a
+    /// site-absolute one it does not, the app's server's; anything else as it is.
+    func frameSource() -> String {
+        if URL(string: source)?.scheme == nil {
+            let path = String(source.prefix { $0 != "?" && $0 != "#" })
+            if !path.isEmpty, FileManager.default.fileExists(atPath: bundlePath(path)) {
+                return WebFramed.scheme + "://asset/" + (source.hasPrefix("/") ? String(source.dropFirst()) : source)
+            }
+            if source.hasPrefix("/") && !origin.isEmpty {
+                return (origin.hasSuffix("/") ? String(origin.dropLast()) : origin) + source
+            }
+        }
+        if source.hasPrefix("//") { return "https:" + source }
+        return source
+    }
+
+    /// The document a sandboxed page is framed in: the iframe with its flags, filling it; and where the page is heard,
+    /// what it posts to its parent handed to the bridge (lent to this document alone), and an ask posted to this
+    /// document handed on to the page.
+    func frameDocument() -> String {
+        func attr(_ s: String) -> String {
+            s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+        }
+        let allowed = (flags ?? []).sorted().joined(separator: " ")
+        let listen = !hearing ? "" : "<script>(function () { var w = window, b = w[" + webJson(bridge) + "]; " +
+            "function page() { var f = document.querySelector('iframe'); return f ? f.contentWindow : null; } " +
+            "w.addEventListener('message', function (e) { var d = e.data; " +
+            "if (e.source === w) { if (d && d.everyui === 'ask' && page()) page().postMessage(d, '*'); return; } " +
+            "if (!page() || e.source !== page() || !b) return; " +
+            "b.postMessage(typeof d === 'string' ? d : JSON.stringify(d)); }); })();</script>"
+        return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">" +
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>html,body{margin:0;width:100%;" +
+            "height:100%;overflow:hidden;background:transparent}iframe{display:block;border:0;width:100%;height:100%}</style>" +
+            listen + "</head><body><iframe sandbox=\"" + attr(allowed) + "\" allow=\"autoplay; encrypted-media; fullscreen\" " +
+            "src=\"" + attr(framed) + "\"></iframe></body></html>"
+    }
+
+    /// A sandboxed page's frame sent to `url` (a new window it opened, the top it navigated), sandboxed as it was.
+    func reframe(_ url: URL) {
+        if !sandboxed || released { return }
+        source = url.absoluteString
+        navigate(origin)
     }
 
     /// Sandboxed with `allowed` (nil: not at all), and the page loaded again where it shows one.
@@ -1933,11 +2051,20 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     // page goes nowhere, as Android's SandboxClient has it
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences,
                  decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
-        preferences.allowsContentJavaScript = allows("allow-scripts")
-        if sandboxed && action.targetFrame?.isMainFrame != false && action.request.url != asked {
-            let scheme = action.request.url?.scheme?.lowercased() ?? ""
-            let form = action.navigationType == .formSubmitted || action.navigationType == .formResubmitted
-            if (form && !allows("allow-forms")) || !["http", "https", "about", "data", "blob"].contains(scheme) {
+        // (framed, a sandboxed page's script is its frame's sandbox's to allow, as a browser's)
+        preferences.allowsContentJavaScript = sandboxed || allows("allow-scripts")
+        if sandboxed {
+            let url = action.request.url
+            let scheme = url?.scheme?.lowercased() ?? ""
+            let pages = ["http", "https", "about", "data", "blob"]
+            if action.targetFrame?.isMainFrame != false {
+                // the view goes only to its framing document; the page taking the top is shown in its frame
+                if url != asked {
+                    if let to = url, pages.contains(scheme) { DispatchQueue.main.async { self.reframe(to) } }
+                    decisionHandler(.cancel, preferences)
+                    return
+                }
+            } else if !pages.contains(scheme) && !(scheme == WebFramed.scheme && url?.host == "asset") {
                 decisionHandler(.cancel, preferences)
                 return
             }
@@ -1948,7 +2075,10 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     // a new window (window.open, target="_blank") replaces the page, as on Android; sandboxed, only with "allow-popups"
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if allows("allow-popups") { load(action.request) }
+        if allows("allow-popups") {
+            // (sandboxed, shown in its frame, sandboxed still; the frame's sandbox refuses it without "allow-popups")
+            if sandboxed, let to = action.request.url { reframe(to) } else { load(action.request) }
+        }
         return nil
     }
 

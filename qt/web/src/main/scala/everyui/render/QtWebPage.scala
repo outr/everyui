@@ -12,11 +12,11 @@ import java.io.File
   * The page is lent `<bridge>.postMessage`, and what it posts to its own window goes there too (WebViewParent), by a
   * script run at the start of each of its documents, the top one's alone; it speaks through the console with a mark
   * that script alone knows, so nothing a frame in it logs is taken for the page's words. An ask is posted to the page's
-  * window and its reply comes back through the bridge. A sandbox is as near as Qt WebEngine's settings come to an
-  * iframe's (as Android's, WebSandbox): sandboxed at all, the page is neither told (`run`) nor heard unless the app
-  * asks to hear it, and reads no other file; then script with "allow-scripts", storage with "allow-same-origin", a
-  * form posted with "allow-forms", a new window (which replaces the page, as unsandboxed) with "allow-popups", and
-  * downloads with "allow-downloads". What it downloads is saved into a folder of the program's own as it comes and
+  * window and its reply comes back through the bridge. A sandboxed page is framed, as the web frames it: the view
+  * shows a document of the layer's own holding the page in an iframe whose `sandbox` is the flags (an origin of its own
+  * without "allow-same-origin", no file but its own), and it is neither told (`run`) nor heard unless the app asks to
+  * hear it, when that document hands on what it posts to its parent (`hostScript`) and an ask posted to it; a new window
+  * or a top navigation it may make is shown in its frame; downloads with "allow-downloads". What it downloads is saved into a folder of the program's own as it comes and
   * handed to `onDownload`, whose `save()` asks where (the save dialog) and puts it there once it is all in. A security
   * key the page asks for (WebAuthn) is put to the person in a dialog of EveryUI's (`QtWebAuth`). */
 class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
@@ -104,10 +104,12 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
 
   // the sandbox's flags and the document's script given to the layer, for the loads after them
   private def settle(): Unit = {
-    def bit(flag: String, value: Int): Int = if (flags.exists(_.contains(flag))) value else 0
-    val bits = if (!sandboxed) 0 else 1 | bit("allow-scripts", 2) | bit("allow-same-origin", 4) |
-      bit("allow-forms", 8) | bit("allow-popups", 16) | bit("allow-downloads", 32)
-    WebAbi.eui_web_sandbox(node.sg, bits, if (heard) QtWebPage.script(mark, bridge) else "")
+    val bits = if (!sandboxed) 0 else QtWebPage.flags.zipWithIndex.foldLeft(1) { case (b, (flag, i)) =>
+      if (flags.exists(_.contains(flag))) b | (2 << i) else b
+    }
+    // (a sandboxed page is framed: the script is its host's, which hands on what the page posts to it, where it is heard)
+    WebAbi.eui_web_sandbox(node.sg, bits, if (!sandboxed) QtWebPage.script(mark, bridge)
+      else if (hearing) QtWebPage.hostScript(mark) else "")
   }
 
   private def reload(): Unit = if (url.nonEmpty) source(url)
@@ -158,6 +160,12 @@ object QtWebPage {
     else if (source.startsWith("/")) Platform.address(source)
     else Platform.resolvePath(source)
 
+  /** An iframe's sandbox flags, in the order the layer numbers them (everyui_qt_web.cpp's Allow: 2, 4, 8 and on). */
+  val flags: List[String] = List("allow-scripts", "allow-same-origin", "allow-forms", "allow-popups", "allow-downloads",
+    "allow-modals", "allow-orientation-lock", "allow-pointer-lock", "allow-popups-to-escape-sandbox", "allow-presentation",
+    "allow-storage-access-by-user-activation", "allow-top-navigation", "allow-top-navigation-by-user-activation",
+    "allow-top-navigation-to-custom-protocols")
+
   private lazy val random = new java.security.SecureRandom()
 
   /** Words no one could guess: a page's mark, its session. */
@@ -170,6 +178,19 @@ object QtWebPage {
   /** What runs at the start of each of a page's top documents, before its own: the bridge lent (its words to the
     * console with the page's mark, a reply to an ask apart), what the page posts to itself handed on to it
     * (WebViewParent), and what a frame in it posts told with the frame's origin. */
+  /** What runs at the start of the document a sandboxed page is framed in, where the page is heard: what the page posts
+    * to its parent (the host) said with the page's mark (a reply to an ask apart), as the web hears a framed page, and an
+    * ask posted to the host handed on to the page; nothing lent the page itself. */
+  def hostScript(mark: String): String =
+    "(function () { var w = window, m = " + EmbedGuest.quote(mark) + ", say = console.debug.bind(console); " +
+      "function page() { var f = document.querySelector('iframe'); return f ? f.contentWindow : null; } " +
+      "w.addEventListener('message', function (e) { var d = e.data; " +
+      "if (e.source === w) { if (d && d.everyui === 'ask' && page()) page().postMessage(d, '*'); return; } " +
+      "if (!page() || e.source !== page()) return; " +
+      "if (d && d.everyui === 'reply') { say(m + 'r' + d.session + '\\n' + d.id + '\\n' + " +
+      "(typeof d.reply === 'string' ? d.reply : JSON.stringify(d.reply))); return; } " +
+      "say(m + 's' + (typeof d === 'string' ? d : JSON.stringify(d))); }); })();"
+
   def script(mark: String, bridge: String): String =
     "(function () { var w = window, m = " + EmbedGuest.quote(mark) + ", say = console.debug.bind(console); " +
       "var b = { postMessage: function (t) { t = typeof t === 'string' ? t : JSON.stringify(t); " +

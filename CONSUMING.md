@@ -9847,24 +9847,34 @@ What each platform honours:
   `market:`, `file:`, `content:`…) go nowhere, the rest staying in the view. By flag: JavaScript only with
   "allow-scripts"; DOM storage only with "allow-same-origin"; a form posted in place of the page refused (answered
   403, empty) without "allow-forms"; a new window (`window.open`, `target="_blank"`) opening nowhere without
-  "allow-popups". It cannot give the page an origin of its own: the page keeps its address's, so that origin's
-  cookies (one store for the whole app) still go with its requests, and with "allow-scripts" its script can read the
-  ones not HttpOnly and call that origin as itself; a form sent by GET is a link to the WebView, and goes. Show a
-  sandboxed page from an origin that holds nothing of the app's, or as a `data:` address.
-- **iOS.** As near as WebKit comes once the view is made, again loading the page as it changes. Sandboxed at all:
-  the bridge taken off the page's window, `run` doing nothing, and a navigation to anything but a page (`http:`,
-  `https:`, `about:`, `data:`, `blob:`, or the source the app gave) going nowhere. By flag: the page's script only with
-  "allow-scripts" (`allowsContentJavaScript`, each load); a form sent (GET or POST) refused without "allow-forms"; a
-  new window opening nowhere without "allow-popups", and with it, as unsandboxed, replacing the page. It cannot give
-  the page an origin of its own or take its storage away: the store is the app's, so without "allow-same-origin" its
-  cookies and storage are still there. Show a sandboxed page from an origin that holds nothing of the app's, or as a
-  `data:` address.
-- **Qt.** As near as Qt WebEngine's settings come, as Android's, again loading the page as it changes. Sandboxed at
-  all: the bridge taken off the page's window, `run` doing nothing, and the page reading no other file
-  (`LocalContentCanAccessFileUrls` off). By flag: script only with "allow-scripts"; storage only with
-  "allow-same-origin"; a form posted refused without "allow-forms"; a new window opening nowhere without
-  "allow-popups", and with it, as unsandboxed, replacing the page; downloads only with "allow-downloads". It cannot give
-  the page an origin of its own: a profile's cookies are every page's of that profile.
+  "allow-popups". Framed (0.1.80), as on the web and Qt: the view shows a document of EveryUI's own
+  (`https://everyui-sandbox.invalid/`, answered by the app, never fetched; `http:` for an `http:` page) holding the
+  page in an iframe whose `sandbox` is the flags, so without "allow-same-origin" the page has an origin of its own
+  (`null`), its address's cookies and storage out of its reach; an asset of the app's or a `Files.source`'s is served to
+  the frame under that document's address, so it reads no other file. A new window or a top navigation it may make is
+  shown in its frame. Heard, what it posts to its parent reaches `<bridge>` through the framing document, which hands an
+  ask on to it. Before 0.1.80 the page kept its address's origin and that origin's cookies.
+- **iOS** (0.1.80). Framed, as on the web, Android and Qt, again loading the page as it changes: the view shows a
+  document of EveryUI's own (`everyui-page://frame/`, answered by the app through a WKURLSchemeHandler, never fetched)
+  holding the page in an iframe whose `sandbox` is the flags, so WebKit keeps it apart as Safari does: without
+  "allow-same-origin" an origin of its own (`null`), the store's cookies and storage out of its reach; without
+  "allow-scripts" no script; forms, popups and the rest only as their flags allow. A page of the app's own bundle is
+  served to the frame under `everyui-page://asset/`, so it comes with its own files and reads no other. A new window or
+  a top navigation it may make is shown in its frame, and it goes only to a page (`http:`, `https:`, `about:`, `data:`,
+  `blob:`). Heard, what it posts to its parent reaches `<bridge>` through the framing document, which hands an ask on
+  to it. Before 0.1.80 it kept its address's origin, the app's cookies and storage with it. (Checked by the Swift
+  compiler for iOS and tvOS; this build has no iOS app to run it in.)
+- **Qt** (0.1.80). Framed, as the web frames it: the view shows a document of EveryUI's own (`everyui-page:`, or
+  `everyui-page-open:` for an `http:` page, which a secure document may not frame) holding the page in an iframe whose
+  `sandbox` is the flags, exactly, so Chromium keeps it apart as a browser does. Without "allow-same-origin" the page
+  has an origin of its own (`null`): `document.cookie` and `localStorage` throw, its requests are cross-origin, and it
+  reads no file but its own (a `file:` page or a `Files.source`'s, whatever its flags: `LocalContentCanAccessFileUrls`
+  off as well); without "allow-scripts" none of its script runs; forms, modals, popups, top navigation and the rest
+  only as their flags allow. A new window it may open ("allow-popups") and a top navigation it may make are shown in its
+  frame, sandboxed still, and it goes only to a page (`http:`, `https:`, `data:`, `blob:`, `about:`) or back to its
+  source. Heard (`hearSandboxed`), what it posts to its parent is heard, and an `ask` is posted to it, by the frame's
+  document; it is lent nothing. Downloads only with "allow-downloads". Before 0.1.80 a sandboxed page kept its address's
+  origin, its cookies and storage with it.
 - **The JavaFX desktop, the Roku and the Apple TV.** No engine lends a page there (`Platform.webViews()` is false), so
   the view is an empty box and `sandbox` is ignored with it.
 

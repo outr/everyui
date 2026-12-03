@@ -19,7 +19,8 @@ import everyui.ui
   * `sandbox=none` shows `sandbox.html` sandboxed with nothing allowed, `sandbox=scripts` with "allow-scripts" (any other
   * value is its flags, by commas): the page tries to read its parent, the cookies and the storage, and says what it
   * found on itself and to its parent (`{sandboxProbe: …}`, posted to any origin). Scripts on and off toggles
-  * "allow-scripts", which loads it again. `clear=1` draws the view clear (`WebView.clear`), so a page with no ground of
+  * "allow-scripts", which loads it again. `hear=1` hears it all the same (`hearSandboxed`): what it posts to its parent
+  * is logged (`webview heard {"sandboxProbe": …}`). `clear=1` draws the view clear (`WebView.clear`), so a page with no ground of
   * its own shows the app's behind it rather than black.
   *
   * `download=hook` hands what the page downloads to `onDownload`, which logs it (`webview download WebDownload(…)`) and
@@ -57,7 +58,7 @@ object WebViewDemo {
     val bar = if (sandbox.isEmpty) Row(spacing = 16.0)(ping, heard) else Row(spacing = 16.0)(ping, scripts, heard)
     bar.position.left @= 16.0
     bar.position.top @= 12.0
-    page.hear { message =>
+    val said: String => Unit = message => {
       Platform.log("webview heard " + message)
       heard.content @= message
       if (message.contains("\"ready\"")) {
@@ -65,6 +66,8 @@ object WebViewDemo {
         page.run("window.evaled = true; ping(99)")
       }
     }
+    // hear=1: a sandboxed page heard too (what it posts to its parent)
+    if (Platform.launchArg("hear") == "1") page.hearSandboxed(said) else page.hear(said)
     // clear=1: nothing of the view's own behind the page, so a transparent page shows the app behind it
     page.clear @= Platform.launchArg("clear") == "1"
     // download=hook or keep: what the page downloads heard, and saved or not

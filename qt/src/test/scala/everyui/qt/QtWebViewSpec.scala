@@ -41,6 +41,8 @@ class QtWebViewSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
       |if (after('store')) { try { localStorage.setItem('kept', after('store')); tell('stored'); } catch (e) { tell('storage threw'); } }
       |if (after('read')) { try { tell('kept ' + localStorage.getItem('kept')); } catch (e) { tell('storage threw'); } }
       |if (after('go')) setTimeout(function () { location.href = after('go'); setTimeout(function () { tell('still here'); }, 1500); }, 300);
+      |if (after('origin')) { var c = 'none'; try { c = 'read ' + document.cookie.length; } catch (e) { c = 'threw'; } tell('origin ' + self.origin + ' cookies ' + c); }
+      |if (after('readfile')) fetch(after('readfile')).then(function (r) { return r.text(); }).then(function (t) { tell('file read ' + t.length); }, function () { tell('file refused'); });
       |</script></body></html>""".stripMargin
 
   private val second: String =
@@ -157,6 +159,35 @@ class QtWebViewSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
           "until:webpage heard ready:60;wait:1;click:450:320;until:webpage heard second:30;quit")
         clean(allowed)
         heard(allowed) should contain("second http:")
+      }
+      "give a sandboxed page an origin of its own, as an iframe's sandbox does, and its address's with allow-same-origin" in {
+        val own = run(renderer, "origin-own", Seq("--src=" + server.http + "probe.html?origin=1", "--sandbox=allow-scripts",
+          "--hear=1"), "until:webpage heard origin:30;quit")
+        clean(own)
+        heard(own) should contain("origin null cookies threw")
+        val same = run(renderer, "origin-same", Seq("--src=" + server.http + "probe.html?origin=1",
+          "--sandbox=allow-scripts,allow-same-origin", "--hear=1"), "until:webpage heard origin:30;quit")
+        clean(same)
+        heard(same) should contain("origin " + server.http.stripSuffix("/") + " cookies read 0")
+        val open = run(renderer, "origin-open", Seq("--src=" + server.http + "probe.html?origin=1"),
+          "until:webpage heard origin:30;quit")
+        clean(open)
+        heard(open) should contain("origin " + server.http.stripSuffix("/") + " cookies read 0")
+      }
+      "keep a sandboxed file's script from reading another file, whatever it allows" in {
+        val other = new File(site, "elsewhere.html").toURI.toString.replace("file:/", "file:///")
+        val source = new File(site, "probe.html").toURI.toString.replace("file:/", "file:///")
+        for (allowed <- List("allow-scripts", "allow-scripts,allow-same-origin")) {
+          val ran = run(renderer, "readfile-" + allowed.length, Seq("--src=" + source + "?readfile=" + other,
+            "--sandbox=" + allowed, "--hear=1"), "until:webpage heard file:30;quit")
+          clean(ran)
+          withClue(allowed + ": ") { heard(ran) should contain("file refused") }
+        }
+        // and as bytes through Files.source, framed the same
+        val bytes = run(renderer, "readfile-source", Seq("--file=" + new File(site, "probe.html").getAbsolutePath,
+          "--type=text/html", "--sandbox=allow-scripts", "--hear=1"), "until:webpage heard ready:30;quit")
+        clean(bytes)
+        heard(bytes) should contain("ready file:")
       }
       "take a sandboxed page to another page, and nowhere else" in {
         val page = run(renderer, "go-page", Seq("--src=" + server.http + "probe.html?go=" + server.http + "second.html",
