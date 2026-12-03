@@ -35,17 +35,20 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
     def pictures: Option[(Int, Int, Int, List[String])] = lines.flatMap(l =>
       "pictures off ([0-9]+) there ([0-9]+) shown ([0-9]+) order (.*)".r.findFirstMatchIn(l).map(m => (m.group(1).toInt,
         m.group(2).toInt, m.group(3).toInt, m.group(4).trim.split(',').toList.filter(_.nonEmpty).map(p => new File(p).getName)))).headOption
+    /** How many times words were laid out in the first window's build, and how many views of words it has. */
+    def words: Option[(Int, Int)] = lines.flatMap(l => "words laid ([0-9]+) words ([0-9]+)".r.findFirstMatchIn(l)
+      .map(m => (m.group(1).toInt, m.group(2).toInt))).headOption
     /** Whether the engine had said what it plays as the first guest was put in. */
     def playsKnown: Option[Boolean] = lines.flatMap(l => "startup embed shown, plays known (true|false)".r
       .findFirstMatchIn(l).map(_.group(1).toBoolean)).headOption
   }
 
-  private def launch(renderer: String, args: Seq[String] = Nil): Launch = {
+  private def launch(renderer: String, args: Seq[String] = Nil, env: Map[String, String] = Map.empty): Launch = {
     val pictures = LaunchPictures.write(new File(root, "pictures"), 24, 640)
     val ran = QtOnDisplay.run(SpecApps.example, Seq("--demo=startup", "--measure=1", "--size=1280x800", "--embed=8",
       "--pictures=" + pictures.getAbsolutePath) ++ args,
       "until:first paint:60;wait:3;turns;pictures;until:startup embed shown:60;wait:3;turns;quit", "1",
-      new File(root, renderer + args.mkString), seconds = 120, renderer = renderer, env = _ => QtWebFileSpec.silent,
+      new File(root, renderer + args.mkString), seconds = 120, renderer = renderer, env = _ => QtWebFileSpec.silent ++ env,
       scratch = true)
     withClue(ran.lines.takeRight(30).mkString("\n")) {
       ran.code shouldBe 0
@@ -116,6 +119,21 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
           shown should be >= 24
           // asked for in their names' order (StartupDemo), handed over in it, whatever order they were decoded in
           order.take(24) shouldBe (1 to 24).map(i => "p" + (if (i < 10) "0" else "") + i.toString + ".png").toList
+        }
+      }
+      "lay its words out in their own faces, never looking for a character in every face the system has" in {
+        // before: each view of words laid out again as each of its font's properties was set, the platform's defaults
+        // first (an icon's glyph looked for in every fallback family before its own face was set), and the word joiner
+        // after a slash looked for in all of them for each face of Roboto Mono's that laid out code: 940 fontconfig
+        // matches here (FC_DEBUG), some 100 ms; the build 1.1 to 1.3 s on Scala Native, 1.5 to 2.1 s on the JVM
+        lazy val traced = launch(renderer, Seq("--fontconfig=traced"), Map("FC_DEBUG" -> "1"))
+        val matches = traced.lines.count(_.startsWith("Match Pattern has 1 elts"))
+        info("words laid out " + first.words.map(w => w._1.toString + " times for " + w._2 + " views").getOrElse("-") +
+          "; " + matches + " fontconfig matches of one family (fallbacks looked through); build " + first.build +
+          " ms, its content " + first.content + " ms")
+        withClue(first.lines.filter(_.contains("[measure]")).mkString("\n")) {
+          first.words.nonEmpty shouldBe true
+          matches should be < 100
         }
       }
       "answer whether the microphone records at once, Qt Multimedia's own answer coming in on a thread of its own" in {

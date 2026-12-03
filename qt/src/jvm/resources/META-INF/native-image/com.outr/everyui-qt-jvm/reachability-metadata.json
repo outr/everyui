@@ -19,6 +19,7 @@
       { "returnType": "void", "parameterTypes": ["jlong", "jlong"] },
       { "returnType": "void", "parameterTypes": ["jlong", "jint", "jdouble"] },
       { "returnType": "void", "parameterTypes": ["jlong", "jint", "void*"] },
+      { "returnType": "void", "parameterTypes": ["jlong", "void*", "jint", "jdouble", "jint", "jdouble", "jdouble"] },
       { "returnType": "jdouble", "parameterTypes": ["jlong", "jint"] },
       { "returnType": "jint", "parameterTypes": ["jlong", "jint"] },
       { "returnType": "void*", "parameterTypes": ["jlong", "jint"] },

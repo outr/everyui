@@ -116,6 +116,10 @@ object Abi {
   inline def eui_set_f64(node: Long, prop: Int, v: Double): Unit = Lib.eui_set_f64(node, prop, v)
   inline def eui_set_i32(node: Long, prop: Int, v: Int): Unit = Lib.eui_set_i32(node, prop, v)
   def eui_set_str(node: Long, prop: Int, s: String): Unit = Frame(f => Lib.eui_set_str(node, prop, f.str(s)))
+  /** A node's face at once: laid out again once, where set one by one each laid its words out again. */
+  def eui_set_font(node: Long, family: String, weight: Int, size: Double, italic: Int, lineHeight: Double,
+                   baseline: Double): Unit =
+    Frame(f => Lib.eui_set_font(node, f.str(family), weight, size, italic, lineHeight, baseline))
   inline def eui_get_f64(node: Long, prop: Int): Double = Lib.eui_get_f64(node, prop)
   inline def eui_get_i32(node: Long, prop: Int): Int = Lib.eui_get_i32(node, prop)
   def eui_get_str(node: Long, prop: Int): String = taken(Lib.eui_get_str(node, prop))
@@ -144,6 +148,7 @@ object Abi {
     Frame(f => Lib.eui_image_decode(f.str(name), f.bytes(handed, handed.length), bytes.length.toLong))
   }
   def eui_image_report(): String = taken(Lib.eui_image_report())
+  def eui_text_report(): String = taken(Lib.eui_text_report())
   /** The picture's natural size into `out(0)` and `out(1)`; 0 where it has one. */
   def eui_image_size(name: String, out: Array[Double]): Int = Frame { f =>
     val o = f.allocate(16L)

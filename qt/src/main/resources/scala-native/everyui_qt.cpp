@@ -77,6 +77,7 @@
 #include <QTouchEvent>
 #include <algorithm>
 #include <atomic>
+#include <thread>
 #include <cmath>
 #include <functional>
 #include <cstdio>
@@ -103,6 +104,24 @@ __attribute__((constructor)) void euiCollectorDefaults() {
   long others = std::max(1L, sysconf(_SC_NPROCESSORS_ONLN) - 1L);
   setenv("GC_NPROCS", std::to_string(std::min(long(EVERYUI_GC_NPROCS), others)).c_str(), 0);
 #endif
+}
+}  // namespace
+#endif
+
+// fontconfig started as the layer is loaded, on a thread of its own: its configuration read and its fonts' caches
+// mapped (FcInit), which the drawing thread did as the first face was registered (eui_load_font) or the first words were
+// laid out, after the application was made. It is the one part of the fonts that is the process's: Qt's font database
+// is made with the application and its faces are each thread's own, so they are made where they are drawn. Found in the
+// fontconfig Qt has loaded (Linux's; elsewhere there is none to start).
+#if defined(__linux__)
+namespace {
+__attribute__((constructor)) void euiFontconfigAhead() {
+  std::thread([] {
+    if (void *fc = dlopen("libfontconfig.so.1", RTLD_LAZY | RTLD_NOLOAD)) {
+      if (auto init = reinterpret_cast<int (*)()>(dlsym(fc, "FcInit"))) init();
+      dlclose(fc);
+    }
+  }).detach();
 }
 }  // namespace
 #endif
@@ -552,18 +571,43 @@ bool rightToLeft(const Node &n) {
   return n.direction.isEmpty() && QGuiApplication::layoutDirection() == Qt::RightToLeft;
 }
 
+// The joiner `keepWhole` puts in words after a slash: the word joiner (U+2060) where the face they are laid out in has
+// one; else, where it has that, the zero width no-break space (U+FEFF), which holds a line together as the word joiner
+// does (both are WJ in Unicode's line breaking, and both are drawn as nothing) and which faces lacking the joiner often
+// have (Open Sans, Roboto Mono). A character the face lacks is looked for in the fallback families the system has, one
+// fontconfig match each, until one has it, for every face, size and weight it is laid out in; the word joiner in Roboto
+// Mono (Markdown's code) went through all of them first and found it in none, some 200 matches a face, about 100 ms of
+// a chat's first window. Chosen once a face (its family, weight and slant), afresh as faces are added.
+QHash<QString, QChar> joinersChosen;
+QChar joinerOf(const QString &family, int weight, bool italic) {
+  const QString key = family + QChar('\t') + QString::number(weight) + (italic ? QChar('i') : QChar('n'));
+  if (auto it = joinersChosen.constFind(key); it != joinersChosen.constEnd()) return *it;
+  const QRawFont raw = QRawFont::fromFont(fontFor(family, weight, italic, 14.0, 0.0));
+  const QChar joiner = raw.isValid() && !raw.supportsCharacter(QChar(0x2060)) && raw.supportsCharacter(QChar(0xFEFF))
+    ? QChar(0xFEFF) : QChar(0x2060);
+  joinersChosen.insert(key, joiner);
+  return joiner;
+}
+// a node's own, and a run's (its own face's)
+QChar joinerOf(const Node &n) { return joinerOf(n.family, n.weight, n.italic); }
+QChar joinerOf(const Node &n, const Run &r) {
+  return joinerOf(r.family.isEmpty() ? n.family : r.family, r.weight > 0 ? r.weight : n.weight, (r.flags & 1) || n.italic);
+}
+
 // words held together where JavaFX holds them and Unicode's line breaking would not: after a slash (a URL, a path)
-// that is followed by more, a word joiner (U+2060, drawn as nothing) keeps the line from breaking there
-QString keepWhole(const QString &s) {
+// that is followed by more, a joiner (`joinerOf`, drawn as nothing) keeps the line from breaking there
+QString keepWhole(const QString &s, QChar joiner) {
   if (!s.contains(QChar('/')) && !s.contains(QChar('\\'))) return s;
   QString out;
   out.reserve(s.size() + 8);
   for (qsizetype i = 0; i < s.size(); i++) {
     out += s[i];
-    if ((s[i] == QChar('/') || s[i] == QChar('\\')) && i + 1 < s.size() && !s[i + 1].isSpace()) out += QChar(0x2060);
+    if ((s[i] == QChar('/') || s[i] == QChar('\\')) && i + 1 < s.size() && !s[i + 1].isSpace()) out += joiner;
   }
   return out;
 }
+QString keepWhole(const Node &n) { return keepWhole(n.text, joinerOf(n)); }
+QString keepWhole(const Node &n, const Run &r) { return keepWhole(r.text, joinerOf(n, r)); }
 
 // the runs' words as one paragraph, each run's look a format over its range (an inline picture held as a space as
 // wide as the picture, drawn there by the text's paint)
@@ -572,7 +616,7 @@ void runFormats(const Node &n, QString &text, QList<QTextLayout::FormatRange> &f
   for (const Run &r : n.runs) {
     QTextLayout::FormatRange f;
     f.start = text.size();
-    QString words = r.image.isEmpty() ? keepWhole(r.text) : QString(QChar(0x2002));
+    QString words = r.image.isEmpty() ? keepWhole(n, r) : QString(QChar(0x2002));
     text += words;
     f.length = words.size();
     QFont font = fontFor(r.family.isEmpty() ? n.family : r.family, r.weight > 0 ? r.weight : n.weight,
@@ -615,8 +659,10 @@ double webBaseline(const Node &n, const QTextLine &line, double lineHeight, doub
 
 // the words laid out at `width` (on their own lines where it is 0 or less), `fine` times larger than they are drawn
 // (fineOf): their size as drawn, each line placed in the layout's own units
+uint64_t wordsLaidOut = 0;   // how many times words have been laid out (eui_text_report)
 QSizeF layOut(const Node &n, QTextLayout &layout, double width, double fine) {
-  QString text = keepWhole(n.text);
+  wordsLaidOut++;
+  QString text = keepWhole(n);
   QList<QTextLayout::FormatRange> formats;
   if (!n.runs.empty()) runFormats(n, text, formats, fine);
   text.replace('\n', QChar::LineSeparator);
@@ -662,7 +708,6 @@ QSizeF measure(Node &n, double width) {
   }
   return n.wrapped;
 }
-
 // ---- what a widget cannot be by itself: turned, scaled, blurred, darkened, tinted, faded, seen through ------------
 
 // what an effect drew again since the last report (the idle audit's): its node's pixels drawn offscreen, logical
@@ -1166,7 +1211,7 @@ public:
           if (!img->isNull()) p.drawImage(QRectF(x, line.y() + (line.height() - em) / 2, em, em), *img);
         }
       }
-      at += r.image.isEmpty() ? keepWhole(r.text).size() : 1;
+      at += r.image.isEmpty() ? keepWhole(*n, r).size() : 1;
     }
   }
 
@@ -1410,9 +1455,14 @@ void askTick() {
 
 QRect spilled(const Node &c);
 
+// A node's widget sized and put where it goes in its parent. Words in no parent yet are not laid out to size them: they
+// are placed as they are put in one (eui_insert), and a view of words is made and set up before that (its font's
+// family, weight and size each set apart, the platform's defaults first: an icon's glyph laid out in the default face
+// before its own was set, looked for in every fallback family), each set laying them out again in a face it then left.
 void place(uint64_t id) {
   Node *n = node(id);
   if (!n || n->top) return;
+  if (n->kind == EUI_TEXT && !n->parent) return;
   double w = n->w > 0 ? Z(n->w) : n->w, h = n->h > 0 ? Z(n->h) : n->h;
   if (n->kind == EUI_TEXT) {
     double cw = w > 0 ? w : n->wrap && n->wrapLimit > 0 ? std::min(measure(*n, -1).width(), Z(n->wrapLimit)) : measure(*n, -1).width();
@@ -1468,6 +1518,24 @@ void place(uint64_t id) {
 
 // where a node's widget reaches in its parent's box: its own box, and what spills out of it
 QRect spilled(const Node &c) { return QRect(c.own.topLeft() - QPoint(c.sx, c.sy), c.widget->size()); }
+
+// a node's colour changed: its words drawn again, a field's palette given it; nothing laid out again, nor measured
+void recolor(uint64_t id) {
+  Node *n = node(id);
+  if (!n) return;
+  if (n->kind == EUI_TEXT) {
+    auto *t = static_cast<EuiText *>(n->widget);
+    t->stale = true;
+    t->update();
+  } else if (isEditor(n->kind)) {
+    QPalette pal = n->widget->palette();
+    pal.setColor(QPalette::Text, n->color);
+    QColor ph = n->color;
+    ph.setAlphaF(ph.alphaF() * 0.55f);
+    pal.setColor(QPalette::PlaceholderText, ph);
+    n->widget->setPalette(pal);
+  }
+}
 
 void restyle(uint64_t id) {
   Node *n = node(id);
@@ -2868,13 +2936,13 @@ void selectedPieces(const Node &n, const std::function<void(const QString &, con
     int a = std::max(n.litFrom, start), b = std::min(n.litTo, start + int(laid.size()));
     if (b <= a) return;
     QString piece = picture ? *picture : laid.mid(a - start, b - a);
-    piece.remove(QChar(0x2060));
+    piece.remove(r ? joinerOf(n, *r) : joinerOf(n));
     if (!piece.isEmpty()) f(piece, r);
   };
-  if (n.runs.empty()) cut(keepWhole(n.text), 0, nullptr, nullptr);
+  if (n.runs.empty()) cut(keepWhole(n), 0, nullptr, nullptr);
   int at = 0;
   for (const Run &r : n.runs) {
-    QString laid = r.image.isEmpty() ? keepWhole(r.text) : QString(QChar(0x2002));
+    QString laid = r.image.isEmpty() ? keepWhole(n, r) : QString(QChar(0x2002));
     cut(laid, at, &r, r.image.isEmpty() ? nullptr : &r.text);
     at += int(laid.size());
   }
@@ -3906,6 +3974,7 @@ static bool drawsBlank(int id, const QString &path) {
 int32_t eui_load_font(const char *path) {
   looks++;
   weightsChosen.clear();
+  joinersChosen.clear();
   const int id = QFontDatabase::addApplicationFont(str(path));
   // a face this Qt would draw blank left out, so what it would have hidden (the system's colour emoji, a face of the
   // same family) draws in its place
@@ -4325,6 +4394,30 @@ void eui_set_f64(uint64_t id, int32_t prop, double v) {
   }
 }
 
+// a node's face at once: its family, weight, size (where above 0) and slant, and its line's height and baseline, laid
+// out again once where any changed, where set one by one each laid its words out again in a face it then left
+void eui_set_font(uint64_t id, const char *family, int32_t weight, double size, int32_t italic, double line_height,
+                  double baseline) {
+  count(id);
+  Node *n = node(id);
+  if (!n) return;
+  const QString f = str(family);
+  bool changed = false;
+  auto set = [&changed](auto &field, auto value) {
+    if (field != value) {
+      field = value;
+      changed = true;
+    }
+  };
+  set(n->family, f);
+  set(n->weight, int(weight));
+  if (size > 0) set(n->size, size);
+  set(n->italic, italic != 0);
+  set(n->lineHeight, line_height);
+  set(n->baseline, baseline);
+  if (changed) restyle(id);
+}
+
 void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
   count(id);
   Node *n = node(id);
@@ -4442,7 +4535,14 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
         if (a->toPlainText() != text) a->setPlainText(text);
       }
       break;
-    case EUI_COLOR: n->color = parseColor(text); restyle(id); break;
+    case EUI_COLOR: {   // (drawn again; its words' size is the same, so they are not laid out again to measure them)
+      const QColor c = parseColor(text);
+      if (c != n->color) {
+        n->color = c;
+        recolor(id);
+      }
+      break;
+    }
     case EUI_FONT_FAMILY: if (n->family != text) { n->family = text; restyle(id); } break;
     case EUI_BACKGROUND: n->background = parseColor(text); n->widget->update(); relook(id); backdropChanged(); break;
     case EUI_GRADIENT: n->gradient = parsePaint(text); n->widget->update(); relook(id); backdropChanged(); break;
@@ -4833,6 +4933,15 @@ uint64_t eui_image_decode(const char *name, const uint8_t *bytes, size_t length)
     }, Qt::QueuedConnection);
   });
   return d->ticket;
+}
+
+// how many times words have been laid out, and how many nodes of words there are: `laid <n> words <n>`
+char *eui_text_report(void) {
+  uint64_t words = 0;
+  for (Node *k : nodes)
+    if (k && k->kind == EUI_TEXT) words++;
+  const QString s = QString("laid %1 words %2").arg(wordsLaidOut).arg(words);
+  return strdup(s.toUtf8().constData());
 }
 
 // what has been decoded where: `off <n> there <n> shown <n> order <name>,<name>...` (the nodes given a file's picture

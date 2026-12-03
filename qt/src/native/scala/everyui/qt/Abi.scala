@@ -220,6 +220,10 @@ object Abi {
       try Raw.setStr(node, prop, put(s)) finally leave(mark)
     }
     else Zone.acquire { implicit z => Lib.eui_set_str(node, prop, cstr(s)) }
+  /** A node's face at once: laid out again once, where set one by one each laid its words out again. */
+  def eui_set_font(node: Long, family: String, weight: Int, size: Double, italic: Int, lineHeight: Double,
+                   baseline: Double): Unit =
+    Zone.acquire { implicit z => Lib.eui_set_font(node, cstr(family), weight, size, italic, lineHeight, baseline) }
   inline def eui_get_f64(node: Long, prop: Int): Double = Lib.eui_get_f64(node, prop)
   inline def eui_get_i32(node: Long, prop: Int): Int = Lib.eui_get_i32(node, prop)
   def eui_get_str(node: Long, prop: Int): String = taken(Lib.eui_get_str(node, prop))
@@ -264,6 +268,7 @@ object Abi {
     Zone.acquire { implicit z => Lib.eui_image_decode(cstr(name), handed.at(0), bytes.length.toCSize).toLong }
   }
   def eui_image_report(): String = taken(Lib.eui_image_report())
+  def eui_text_report(): String = taken(Lib.eui_text_report())
   /** The picture's natural size into `out(0)` and `out(1)`; 0 where it has one. */
   def eui_image_size(name: String, out: Array[Double]): Int =
     Zone.acquire { implicit z => Lib.eui_image_size(cstr(name), out.at(0), out.at(1)) }

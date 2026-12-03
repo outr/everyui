@@ -85,20 +85,34 @@ class RenderNode(val sg: Long, val kind: Int) {
   private def face(): Unit = {
     val slanted = if (italic && fontFamily.nonEmpty) Faces.italic(fontFamily, fontWeight) else None
     val chosen = if (fontFamily.isEmpty) None else Some(slanted.getOrElse(Faces(fontFamily, fontWeight)))
-    words(Ids.FontFamily, chosen.map(_.family).getOrElse(""))
-    i32(Ids.FontWeight, chosen.map(_.weight).getOrElse(fontWeight))
-    if (fontSize > 0.0) f64(Ids.FontSize, fontSize)
-    flag(Ids.Italic, italic && slanted.isEmpty)
-    line()
+    val family = chosen.map(_.family).getOrElse("")
+    val weight = chosen.map(_.weight).getOrElse(fontWeight)
+    // (words' and a field's face and line at once, laid out again once)
+    if (text || field) {
+      val (height, baseline) = lineOf()
+      Abi.eui_set_font(sg, family, weight, fontSize, if (italic && slanted.isEmpty) 1 else 0, height, baseline)
+    }
+    else {
+      words(Ids.FontFamily, family)
+      i32(Ids.FontWeight, weight)
+      if (fontSize > 0.0) f64(Ids.FontSize, fontSize)
+      flag(Ids.Italic, italic && slanted.isEmpty)
+    }
   }
 
   // a line of words that do not wrap as tall as the face's shared line (everyui.font.Face: what every backend lays such
   // a line out by), its baseline where that line has it; words that wrap at the face's own spacing, as JavaFX lays out a
   // paragraph; and either at the line the app asked for, where it asked
   private def line(): Unit = if (text || field) {
+    val (height, baseline) = lineOf()
+    f64(Ids.LineHeight, height)
+    f64(Ids.Baseline, baseline)
+  }
+  // the line's height and baseline as `line` sets them
+  private def lineOf(): (Double, Double) = {
     val face = if (wrapping) None else Some(Faces(fontFamily, fontWeight))   // (Open Sans's line for no family, as on JavaFX)
-    f64(Ids.LineHeight, if (ownLineHeight > 0.0) ownLineHeight else face.filter(_ => fontSize > 0.0).map(_.lineHeight(fontSize)).getOrElse(0.0))
-    f64(Ids.Baseline, if (ownLineHeight > 0.0) 0.0 else face.filter(_ => fontSize > 0.0).map(_.baseline(fontSize)).getOrElse(0.0))
+    (if (ownLineHeight > 0.0) ownLineHeight else face.filter(_ => fontSize > 0.0).map(_.lineHeight(fontSize)).getOrElse(0.0),
+      if (ownLineHeight > 0.0) 0.0 else face.filter(_ => fontSize > 0.0).map(_.baseline(fontSize)).getOrElse(0.0))
   }
 
   /** Always: a node here is measured where it is (only the web's are measured in batches). */

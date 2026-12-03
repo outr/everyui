@@ -147,7 +147,7 @@ object QtDesktop {
     if (measuring) {
       val now = Abi.eui_now()
       Platform.log("[measure] first window built in " + math.round(now - up) + " ms (its content " +
-        math.round(now - building) + " ms), " + sinceStart() + " ms after the process began")
+        math.round(now - building) + " ms), " + sinceStart() + " ms after the process began" + ", words " + Abi.eui_text_report())
       Abi.eui_turns_record(1)
     }
     // a loop ended by anything but the app quitting (Qt ends it where its platform fails) ends the process with that

@@ -162,6 +162,10 @@ void eui_remove(uint64_t child);
 void eui_set_f64(uint64_t node, int32_t prop, double v);
 void eui_set_i32(uint64_t node, int32_t prop, int32_t v);
 void eui_set_str(uint64_t node, int32_t prop, const char *s);
+// a node's face at once (family, weight, size where above 0, slant, its line's height and baseline): laid out again once,
+// where set one by one each laid its words out again
+void eui_set_font(uint64_t node, const char *family, int32_t weight, double size, int32_t italic, double line_height,
+                  double baseline);
 double eui_get_f64(uint64_t node, int32_t prop);
 int32_t eui_get_i32(uint64_t node, int32_t prop);
 char *eui_get_str(uint64_t node, int32_t prop);
@@ -185,6 +189,8 @@ int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length);
 // <names>` (the nodes given a file's picture decoded off the drawing thread among them)
 uint64_t eui_image_decode(const char *name, const uint8_t *bytes, size_t length);
 char *eui_image_report(void);
+// how many times words have been laid out, and how many nodes of words there are: `laid <n> words <n>`
+char *eui_text_report(void);
 int32_t eui_image_size(const char *name, double *width, double *height);
 // a picture as `across` by `down` cells of its average colour (0xRRGGBB), row by row
 int32_t eui_image_cells(const char *name, int32_t across, int32_t down, int32_t *out);
