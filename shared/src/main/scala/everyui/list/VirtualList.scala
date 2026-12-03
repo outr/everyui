@@ -924,21 +924,51 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
 
   /** The rows put in the order they read among the list's nodes, where scrolling (a row leaving one end handed the item
     * arriving at the other) shuffled them: a platform selects text in the nodes' order, so a drag from one row to the
-    * next took in the rows made out of sight as well. Only the rows' places change; nothing else moves. */
+    * next took in the rows made out of sight as well. Only the rows' places change; nothing else moves.
+    *
+    * The order is made from the rows the children hold as they are read here (after a place still owed is made, which
+    * can add rows), each once, the rows placed among them first: it is those rows in another order, never more, so
+    * there is a row for every row's place it fills (the children read before the place was made had fewer places than
+    * the rows, and a row held twice made fewer rows than places: both indexed past the order as the pointer moved). */
   private[everyui] def inReadingOrder(): Unit = {
+    rowsNow()
     shuffled = false
     val all = children()
-    val made = rows
-    val shown = placed.toVector.sortBy(_._1).map(_._2)
+    var made = Vector.empty[ListRow[T]]
+    var places = 0
+    var i = 0
+    while (i < all.size) {
+      all(i) match {
+        case r: ListRow[T] @unchecked =>
+          places += 1
+          if (!made.exists(_ eq r)) made = made :+ r
+        case _ => ()
+      }
+      i += 1
+    }
+    val shown = placed.toVector.sortBy(_._1).map(_._2).filter(r => made.exists(_ eq r))
     val order = shown ++ made.filterNot(r => shown.exists(_ eq r))
-    if (!made.indices.forall(i => made(i) eq order(i))) {
+    var same = places == order.size
+    var at = 0
+    i = 0
+    while (same && i < all.size) {
+      all(i) match {
+        case r: ListRow[T] @unchecked =>
+          same = r eq order(at)
+          at += 1
+        case _ => ()
+      }
+      i += 1
+    }
+    if (!same) {
+      // (a place past the order is a second place of a row held twice: left out)
       var out = Vector.empty[Component]
       var next = 0
-      var i = 0
+      i = 0
       while (i < all.size) {
         all(i) match {
           case _: ListRow[T] @unchecked =>
-            out = out :+ order(next)
+            if (next < order.size) out = out :+ order(next)
             next += 1
           case c => out = out :+ c
         }
@@ -948,16 +978,28 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     }
   }
 
+  // whether the row `take` last handed out was made for it, and is to join the list: one taken from those put away is
+  // in it already, whether or not it has been told so (`parent`), which it is only once a change of the list's
+  // children made while another is being placed is placed in turn: a list placed during its own children's change (a
+  // row read as they changed) put a row made, put away and taken again in that time among them twice, and its rows
+  // no longer matched their places (`inReadingOrder` indexed past them as the pointer moved)
+  private var takenNew = false
+
   private def take(stand: Boolean): ListRow[T] = if (stand) spareStands match {
     case row :: rest =>
+      takenNew = false
       spareStands = rest
       row
-    case Nil => new PlaceholderRow[T](placeholder().map(make => make()).getOrElse(new Container))
+    case Nil =>
+      takenNew = true
+      new PlaceholderRow[T](placeholder().map(make => make()).getOrElse(new Container))
   } else spare match {
     case row :: rest =>
+      takenNew = false
       spare = rest
       row
     case Nil =>
+      takenNew = true
       val row = makeRow()
       if (ownHeights) row.size.height.attach(_ => note(row))
       row
@@ -1248,7 +1290,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
           other.foreach(putAway)
           shuffled = true
           val r = take(stand)
-          if (r.parent().isEmpty) made = r :: made
+          if (takenNew) made = r :: made
           placed = placed.updated(i, r)
       }
       i += 1
