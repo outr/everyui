@@ -35,7 +35,7 @@ final class BlockAction(val icon: MaterialIcon, labelled: => String, val run: (B
 
   /** It as an `Action`, its words as they read now. */
   def toAction: Action = Action(if (id.isEmpty) label else id, label, run, icon, done = done, spoken = spoken,
-    placement = Placement.Hover)
+    placement = Placement.Hover, words = Some(() => label))
 }
 
 object BlockAction {
@@ -54,7 +54,8 @@ object BlockAction {
   /** The `index`th of what `provider` gives block `b`, `a`, as a block's button: its words asked of the provider again
     * each time they are read, so an action whose words are `Words` follows a change of language as it shows. */
   def of(a: Action, index: Int, provider: ActionProvider[MarkdownBlock], b: MarkdownBlock): BlockAction =
-    new BlockAction(a.icon, again(a, index, provider, b).label, a.run, again(a, index, provider, b).done,
+    new BlockAction(a.icon, if (a.words.nonEmpty) a.said else again(a, index, provider, b).said, a.run,
+      again(a, index, provider, b).done,
       again(a, index, provider, b).spoken, a.id)
 
   // the action as the provider gives it now, at the place it gave `a` (or `a` where it gives another there now)

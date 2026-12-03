@@ -14,5 +14,5 @@ case class QueueAction(label: String, action: () => Unit, icon: Option[MaterialI
 object QueueAction {
   /** `a` as one of a paused queue's actions. */
   def from(a: Action): QueueAction =
-    QueueAction(a.label, () => a.perform(), if (a.icon == MaterialIcon.Empty) None else Some(a.icon))
+    QueueAction(a.said, () => a.perform(), if (a.icon == MaterialIcon.Empty) None else Some(a.icon))
 }

@@ -12,18 +12,30 @@ import everyui.menu.MenuItem
   * `chord` the key that does it where the part has the focus, `danger` that it destroys something (drawn in the
   * danger colour).
   *
+  * Its words follow a change of language where it is given them as words to read again (`words`, made by `worded`):
+  * `said` reads them as they are shown, and what EveryUI draws for it binds to `said`. `label` is what they read when it
+  * was made (or the plain words it was given), for an app that reads it as before.
+  *
   * {{{
-  *   Action.now("share", Words("app.share"), MaterialIcon.Share)(() => share(m))
+  *   Action.worded("share", Words("app.share"), MaterialIcon.Share)(() => share(m))   // follows the language
+  *   Action.now("share", "Share", MaterialIcon.Share)(() => share(m))                  // words as given
   * }}} */
 final case class Action(id: String, label: String, run: (Boolean => Unit) => Unit,
                         icon: MaterialIcon = MaterialIcon.Empty, detail: String = "", done: String = "",
                         spoken: String = "", placement: Placement = Placement.Menu, enabled: Boolean = true,
-                        danger: Boolean = false, chord: Option[Chord] = None) {
+                        danger: Boolean = false, chord: Option[Chord] = None,
+                        words: Option[() => String] = None) {
   /** Done, and `finished` not waited for. */
   def perform(): Unit = run(_ => ())
 
-  /** It as a menu's entry: its words, glyph, detail and chord, doing it when chosen. */
-  def toMenuItem: MenuItem = MenuItem(label, () => perform(), icon, enabled, chord, detail = detail, danger = danger)
+  /** Its words as they read now: `words` read again where it was given them, else `label`. */
+  def said: String = words match {
+    case Some(w) => w()
+    case None => label
+  }
+
+  /** It as a menu's entry: its words as they read now, glyph, detail and chord, doing it when chosen. */
+  def toMenuItem: MenuItem = MenuItem(said, () => perform(), icon, enabled, chord, detail = detail, danger = danger)
 }
 
 object Action {
@@ -34,4 +46,10 @@ object Action {
       f()
       finished(true)
     }, icon, done = done, placement = placement)
+
+  /** `now` with its words read again as they are shown (`said`), so words given as `Words` (a key's, or the app's
+    * own) follow a change of language. */
+  def worded(id: String, words: => String, icon: MaterialIcon = MaterialIcon.Empty, done: String = "",
+             placement: Placement = Placement.Menu)(f: () => Unit): Action =
+    now(id, words, icon, done, placement)(f).copy(words = Some(() => words))
 }

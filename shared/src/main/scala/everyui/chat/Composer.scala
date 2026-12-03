@@ -790,10 +790,10 @@ class Composer(onSend: Draft => Unit,
     * a picker), Mention someone where the app completes mentions (an "@" trigger), Emoji where it is offered there
     * (`emojiInMenu`). */
   def ownAdds: List[Action] =
-    (if (pickable && attachable()) List(Action.now("upload", words.upload, attachGlyph)(() => pick()))
+    (if (pickable && attachable()) List(Action.worded("upload", words.upload, attachGlyph)(() => pick()))
       else Nil) ++
-      (if (mentions) List(Action.now("mention", words.mention, MaterialIcon.AlternateEmail)(() => mention())) else Nil) ++
-      (if (emojiPicker() && emojiInMenu()) List(Action.now("emoji", everyui.emoji.EmojiWords.emoji,
+      (if (mentions) List(Action.worded("mention", words.mention, MaterialIcon.AlternateEmail)(() => mention())) else Nil) ++
+      (if (emojiPicker() && emojiInMenu()) List(Action.worded("emoji", everyui.emoji.EmojiWords.emoji,
         MaterialIcon.InsertEmoticon)(() => everyui.emoji.EmojiPicker.open(plusAnchor, emoji => insert(emoji)))) else Nil)
   // whether the "+" has anything to offer, as what it offers changes
   private lazy val plusShown: Val[Boolean] = own(Val {
@@ -1108,8 +1108,8 @@ class Composer(onSend: Draft => Unit,
   /** EveryUI's own actions on a paused queue's line (`pausedActions`' "queue"): Send next ("queue.sendNext": the next
     * message only, while the composer can send it, the queue still paused) and Clear queue ("queue.clear"). */
   def ownPaused: List[Action] = List(
-    Action.now("queue.sendNext", ChatWords.sendNext, sendGlyph)(() => sendNext()),
-    Action.now("queue.clear", ChatWords.clearQueue, MaterialIcon.ClearAll)(() => clearQueue()))
+    Action.worded("queue.sendNext", ChatWords.sendNext, sendGlyph)(() => sendNext()),
+    Action.worded("queue.clear", ChatWords.clearQueue, MaterialIcon.ClearAll)(() => clearQueue()))
 
   override def kind: String = "Composer"
 }
@@ -1183,8 +1183,8 @@ object Composer {
   val draftActions: Actions[QueuedCtx] = new Actions(List(
     ActionProvider("app", (q: QueuedCtx) => q.composer.queuedActions()(q.draft).map(_.toAction(() => q.take()))),
     ActionProvider("queue", (q: QueuedCtx) => if (q.held.nonEmpty) Nil else List(
-      Action.now("queue.edit", ChatWords.edit, MaterialIcon.Edit)(() => q.composer.edit(q.draft)),
-      Action.now("queue.remove", ChatWords.remove, q.composer.removeGlyph)(() => q.take())))))
+      Action.worded("queue.edit", ChatWords.edit, MaterialIcon.Edit)(() => q.composer.edit(q.draft)),
+      Action.worded("queue.remove", ChatWords.remove, q.composer.removeGlyph)(() => q.take())))))
 
   /** What is drawn for each message in every composer's queue (a composer's own, `queueChip`, follows it): EveryUI's own
     * `QueueChip` (`QueuedCtx.chip`), its handle, keys and actions with it; replaced, the app's drawing is a message's

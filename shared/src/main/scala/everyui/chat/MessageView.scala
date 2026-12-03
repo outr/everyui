@@ -584,12 +584,16 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     val forward = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
     val back = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
     val buttons = list.map { a =>
-      new Button(a.label, () => {
+      val b = new Button(a.said, () => {
         a.action()
         if (a.done.nonEmpty) announce(a.done)
       }, ButtonStyle.Text, Some(a.icon), messageLook.smallPoints) {
-        override def keysFor(e: KeyEvent): Option[() => Unit] = MessageView.this.keys.find(e, new MessageView.KeyCtx(MessageView.this, "actions"))
+        override def keysFor(e: KeyEvent): Option[() => Unit] =
+          MessageView.this.keys.find(e, new MessageView.KeyCtx(MessageView.this, "actions"))
       }
+      // its words following the language, where they are given as words to read again
+      if (a.words.nonEmpty) b.label := a.said
+      b
     }.toVector
     buttons.zipWithIndex.foreach { case (b, i) =>
       out.foreach { o =>

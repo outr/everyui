@@ -159,16 +159,22 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
     turn += 1
     buttons.zip(shown).foreach { case (b, a) =>
       b.icon.icon @= a.icon
-      b.tooltip @= a.label
-      b.semantics @= Semantics.button(a.label)
+      worded(b, a)
     }
   }
 
   private def same(a: List[MessageAction], b: List[MessageAction]): Boolean = a.length == b.length &&
-    a.zip(b).forall { case (x, y) => x.icon == y.icon && x.label == y.label && x.done == y.done }
+    a.zip(b).forall { case (x, y) => x.icon == y.icon && x.said == y.said && x.done == y.done }
+
+  // its tooltip and its name to a screen reader, `a`'s words as they read, following the language where they do
+  private def worded(b: IconButton, a: MessageAction): Unit = {
+    b.tooltip := a.said
+    b.semantics := Semantics.button(a.said)
+  }
 
   private def button(a: MessageAction, index: Int): IconButton = {
-    val b = new IconButton(a.icon, a.label, () => run(index))
+    val b = new IconButton(a.icon, a.said, () => run(index))
+    if (a.words.nonEmpty) worded(b, a)
     b.focusable := showing()
     b.event.pointer.down.attach(_ => pressed())
     b

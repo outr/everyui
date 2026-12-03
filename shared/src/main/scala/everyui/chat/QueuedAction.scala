@@ -17,7 +17,7 @@ case class QueuedAction(icon: MaterialIcon, label: String, action: () => Boolean
 
 object QueuedAction {
   /** `a` as an action on a queued message, which leaves it where it is. */
-  def from(a: Action): QueuedAction = QueuedAction(a.icon, a.label, () => {
+  def from(a: Action): QueuedAction = QueuedAction(a.icon, a.said, () => {
     a.perform()
     false
   })

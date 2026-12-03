@@ -26,5 +26,5 @@ object ComposerItem {
   /** `a` as an entry of the "+" menu. */
   def from(a: Action): ComposerItem =
     if (a.id == rule) separator
-    else ComposerItem(a.label, if (a.icon == MaterialIcon.Empty) None else Some(a.icon), a.detail, () => a.perform())
+    else ComposerItem(a.said, if (a.icon == MaterialIcon.Empty) None else Some(a.icon), a.detail, () => a.perform())
 }

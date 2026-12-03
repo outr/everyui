@@ -377,7 +377,7 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
     appButtons @= offered().map { a =>
       if (a.id == "queue.sendNext") sendNextButton
       else if (a.id == "queue.clear") clearButton
-      else action(a.label, if (a.icon == MaterialIcon.Empty) None else Some(a.icon), () => a.perform())
+      else action(a.said, if (a.icon == MaterialIcon.Empty) None else Some(a.icon), () => a.perform())
     }
     was.foreach { b =>
       if (!(b eq sendNextButton) && !(b eq clearButton)) {
@@ -396,7 +396,7 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
 
   // the actions that did not fit, as a menu under the ⋮, in their order
   private def more(): Unit = {
-    val items = offered().map(a => MenuItem(a.label, () => acted(() => a.perform()), a.icon,
+    val items = offered().map(a => MenuItem(a.said, () => acted(() => a.perform()), a.icon,
       if (a.id == "queue.sendNext") composer.nextReady() else a.enabled))
     Menu.below(moreButton, items.drop(fitting()))
   }

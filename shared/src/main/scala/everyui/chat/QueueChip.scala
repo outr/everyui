@@ -159,7 +159,7 @@ class QueueChip(val draft: Draft, keys: KeyEvent => Unit, drag: Double => Unit, 
     val all = list.toVector.map { a =>
       if (a.id == "queue.edit") editButton
       else if (a.id == "queue.remove") removeButton
-      else QueueChip.button(chipLook, a.icon, a.label, () => run(a), Some(this))
+      else QueueChip.button(chipLook, a.icon, a.said, () => run(a), Some(this))
     }
     val stops = all.filterNot(b => (b eq editButton) || (b eq removeButton))
     all.zipWithIndex.foreach { case (b, i) =>
