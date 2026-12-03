@@ -14,53 +14,10 @@ import java.io.File
   * the newest Qt reads it. The app runs on the spec's JVM (mounted, with the class path and the libraries, at their
   * own paths), as the person whose files they are, with no network, and the container goes with the run. */
 class QtFloorAccessSpec extends AnyWordSpec with Matchers {
-  private val image = sys.env.getOrElse("EVERYUI_QT_FLOOR_IMAGE",
-    throw new IllegalStateException("EVERYUI_QT_FLOOR_IMAGE names no image: the build sets it (Test / envVars)"))
   private val (wx, wy, ww, wh) = (60, 40, 900, 640)
   private val name = "everyui-floor-access-" + ProcessHandle.current().pid() + "-" + System.nanoTime()
 
-  // the directories the app reads (its JVM, its class path, the libraries, the assets), each mounted where it is: the
-  // first three parts of each path and of its real one (an output kept in the build's shared cache is a link into it)
-  private def mounts(paths: Seq[String]): List[String] = {
-    def top(p: java.nio.file.Path): Option[String] = {
-      val a = p.toAbsolutePath.normalize
-      if (a.getNameCount < 3) None else Some("/" + a.subpath(0, 3).toString)
-    }
-    val all = paths.flatMap { s =>
-      val p = java.nio.file.Paths.get(s)
-      top(p).toList ++ (try top(p.toRealPath()).toList catch { case _: java.io.IOException => Nil })
-    }.distinct.filterNot(_.startsWith("/tmp"))
-    all.filterNot(t => all.exists(o => o != t && t.startsWith(o + "/"))).toList.sorted
-  }
-
-  // what the app's environment is given inside, from what QtOnDisplay and the bus give it outside (no AT-SPI bus
-  // address: AtSpiLauncher)
-  private val passed = List("DISPLAY", "QT_QPA_PLATFORM", "QT_SCALE_FACTOR", "EVERYUI_QT_RENDERER",
-    "DBUS_SESSION_BUS_ADDRESS", "QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "XDG_CONFIG_HOME",
-    "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR")
-
-  /** The example in the floor's container: podman with the person's own storage and runtime directory (not the run's
-    * settings, which the specs' environment moves), no bus of anyone's (cgroupfs, no events), no image pulled, and the
-    * app's environment passed in by name. */
-  private def command: Seq[String] = {
-    val example = SpecApps.example
-    val classpath = example.dropWhile(_ != "-cp").drop(1).headOption.getOrElse("").split(':').toSeq
-    val java = new File(System.getProperty("java.home")).getCanonicalPath
-    val lib = System.getProperty("everyui.qt.lib")
-    val read = mounts(classpath ++ Seq(java, lib, QtOnDisplay.assets, new File(".").getAbsolutePath))
-    // (the run's directory and the bus's sockets are written to; the rest is only read)
-    val written = List(new File(".").getAbsoluteFile.toPath.normalize.toString, "/data/storage/everyui-scratch/tray")
-    val uid = new com.sun.security.auth.module.UnixSystem().getUid
-    val script = "exec env -u DBUS_SESSION_BUS_ADDRESS -u AT_SPI_BUS_ADDRESS -u XDG_CONFIG_HOME -u XDG_DATA_HOME " +
-      "-u XDG_CACHE_HOME XDG_RUNTIME_DIR=/run/user/" + uid +
-      " podman --cgroup-manager=cgroupfs --events-backend=none run --rm --pull=never --name " + name +
-      " --userns=keep-id --network=none --shm-size=1g -e QTWEBENGINE_DISABLE_SANDBOX=1 " +
-      passed.map(v => "-e " + v + "=\"$" + v + "\"").mkString(" ") + " " +
-      read.map(m => "-v " + m + ":" + m + (if (written.exists(w => w == m || w.startsWith(m + "/"))) "" else ":ro"))
-        .mkString(" ") + " -v /tmp:/tmp " + image + " " +
-      (java + "/bin/java") + " " + example.drop(1).map(a => "'" + a.replace("'", "'\\''") + "'").mkString(" ") + " \"$@\""
-    Seq("sh", "-c", script, "sh")
-  }
+  private def command: Seq[String] = FloorApp.command(name)
 
   private case class Floor(ran: QtOnDisplay.Ran, apps: List[String], toolkit: (String, String), tree: List[AtSpiRead],
                            table: Option[AtSpiTable], spans: Map[AtSpiNode, (Int, Int, Int, Int)],
@@ -127,8 +84,7 @@ class QtFloorAccessSpec extends AnyWordSpec with Matchers {
       reader.foreach(_.close())
       launcher.foreach(_.close())
       bus.foreach(_.stop())
-      new ProcessBuilder("podman", "rm", "-f", "-t", "0", name).redirectErrorStream(true)
-        .redirectOutput(new File("/dev/null")).start().waitFor()
+      FloorApp.remove(name)
     }
   }
 

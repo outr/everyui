@@ -458,9 +458,20 @@ object Platform {
   /** A face of the app's own, registered with Qt from its file beside EveryUI's. */
   def registerFont(face: Face): Unit = {
     val file = new File(Host.assets, "fonts/" + face.file)
-    if (file.isFile) Abi.eui_load_font(file.getAbsolutePath)
+    if (file.isFile) fontFile(file.getAbsolutePath)
   }
-  def registerColorEmoji(face: Face): Boolean = false
+  /** A colour emoji face of the app's own (`Faces.colorEmoji`), registered where this Qt draws it in colour: a COLRv1
+    * face is drawn by a Qt whose FreeType has COLRv1's paints (Arch's 6.12.0) and as nothing by one without (the
+    * bundle's 6.12.1, Ubuntu 24.04's 6.4.2), where it is left out, so the system's own colour emoji (a CBDT face,
+    * which every Qt draws) are drawn in its place, and the answer is false. */
+  def registerColorEmoji(face: Face): Boolean = {
+    val file = new File(Host.assets, "fonts/" + face.file)
+    file.isFile && fontFile(file.getAbsolutePath) == 0
+  }
+  // each font file loaded, once, and what came of it (`eui_load_font`: 0 taken, 1 no face, 2 a colour face this Qt draws
+  // as nothing, left out): the launch loads every file of fonts/, and a face the app registers is one of them
+  private val fontsLoaded = scala.collection.mutable.Map.empty[String, Int]
+  private[everyui] def fontFile(path: String): Int = fontsLoaded.getOrElseUpdate(path, Abi.eui_load_font(path))
 
   /** The window in the app's units: its size over the size the app is drawn at (everyui.theme.UiScale). */
   def screenWidth(): Double = Host.width / everyui.theme.UiScale()

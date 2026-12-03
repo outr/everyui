@@ -11,7 +11,8 @@ import everyui.window.Relaunch
   * WebView through `Files.source` (`WebFileDemo`); with `--demo=webauth`, a page's security key put to the person in
   * EveryUI's dialog (`WebAuthDemo`); with `--demo=webpage`, a page in a WebView (`WebPageDemo`); with `--demo=call`, a
   * call (`CallDemo`); with `--demo=exit`, players made and the app ended one of the ways an app ends (`ExitDemo`, the Qt
-  * example's own). Every other demo is an app by itself (`Relaunch.Independent`), so that the build's checks, which
+  * example's own); with `--demo=emoji`, a colour emoji drawn large and what came of each face in its fonts/
+  * (`EmojiDemo`). Every other demo is an app by itself (`Relaunch.Independent`), so that the build's checks, which
   * launch it side by side, never hand themselves to another. */
 object QtApp {
   def main(args: Array[String]): Unit = {
@@ -33,6 +34,7 @@ object QtApp {
       else if (args.contains("--demo=exit")) ExitDemo.run()
       else if (args.contains("--demo=webauth")) WebAuthDemo.run()
       else if (args.contains("--demo=call")) CallDemo.run()
+      else if (args.contains("--demo=emoji")) EmojiDemo.run()
       else everyui.app.main())
   }
 }

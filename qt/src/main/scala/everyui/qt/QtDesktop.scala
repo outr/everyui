@@ -81,7 +81,7 @@ object QtDesktop {
     at.foreach((x, y) => Abi.eui_window_place(0L, x, y))
     Option(new File(Host.assets, "fonts").listFiles()).getOrElse(Array.empty[File])
       .filter(f => f.getName.endsWith(".ttf") || f.getName.endsWith(".otf"))
-      .foreach(f => Abi.eui_load_font(f.getAbsolutePath))
+      .foreach(f => Platform.fontFile(f.getAbsolutePath))
     val iconFile = new File(Host.assets, icon)
     if (iconFile.isFile) Host.setStr(0L, Ids.Icon, iconFile.getAbsolutePath)
 

@@ -84,6 +84,8 @@ enum eui_event {
 
 // the window and its loop
 int32_t eui_init(const char *app, int32_t width, int32_t height, eui_event_fn callback);
+// a font file's faces registered with Qt: 0 taken, 1 none read, 2 left out, a face of colour glyphs this Qt would draw as
+// nothing (COLRv1's alone, where its FreeType has not COLRv1's paints), so what it would have hidden draws in its place
 int32_t eui_load_font(const char *path);
 // the loop, until the window closes or eui_quit; then the window, its nodes and the application let go, so nothing of the
 // layer is called after it (but eui_after from another thread, which is dropped). What Qt's loop ended with: 0 as the app

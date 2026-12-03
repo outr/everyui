@@ -3838,12 +3838,55 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   return 0;
 }
 
+// Whether the face `id` (just added from `path`) is one of colour glyphs this Qt draws as nothing: a face whose colour
+// is COLRv1's alone (its COLR table's version 1; no CBDT, sbix or SVG beside it), which Qt draws where its FreeType has
+// COLRv1's paints and leaves blank where it has not: measured, Noto Color Emoji's COLRv1 build draws on Arch's Qt 6.12.0
+// and as nothing on the bundle's 6.12.1 and on Ubuntu 24.04's 6.4.2, where its CBDT build draws on all three. One of its
+// characters is drawn once to see, in the face alone.
+static bool drawsBlank(int id, const QString &path) {
+  QRawFont raw(path, 48);
+  if (!raw.isValid()) return false;
+  const QByteArray colr = raw.fontTable("COLR");
+  if (colr.size() < 2 || ((uchar(colr[0]) << 8) | uchar(colr[1])) < 1) return false;
+  if (!raw.fontTable("CBDT").isEmpty() || !raw.fontTable("sbix").isEmpty() || !raw.fontTable("SVG ").isEmpty())
+    return false;
+  QString sample;
+  for (char32_t c : {U'\U0001F600', U'❤', U'\U0001F44D', U'A'})
+    if (raw.supportsCharacter(uint(c))) {
+      sample = QString::fromUcs4(&c, 1);
+      break;
+    }
+  const QStringList families = QFontDatabase::applicationFontFamilies(id);
+  if (sample.isEmpty() || families.isEmpty()) return false;
+  QFont face(families.first());
+  face.setPixelSize(48);
+  face.setStyleStrategy(QFont::NoFontMerging);
+  QImage img(64, 64, QImage::Format_ARGB32_Premultiplied);
+  img.fill(Qt::transparent);
+  QPainter p(&img);
+  p.setFont(face);
+  p.setPen(Qt::black);
+  p.drawText(QRect(0, 0, 64, 64), Qt::AlignCenter, sample);
+  p.end();
+  for (int y = 0; y < img.height(); y++)
+    for (int x = 0; x < img.width(); x++)
+      if (qAlpha(img.pixel(x, y))) return false;
+  return true;
+}
+
 int32_t eui_load_font(const char *path) {
   looks++;
   weightsChosen.clear();
-  const bool added = QFontDatabase::addApplicationFont(str(path)) >= 0;
+  const int id = QFontDatabase::addApplicationFont(str(path));
+  // a face this Qt would draw blank left out, so what it would have hidden (the system's colour emoji, a face of the
+  // same family) draws in its place
+  if (id >= 0 && drawsBlank(id, str(path))) {
+    QFontDatabase::removeApplicationFont(id);
+    fprintf(stderr, "[everyui] %s is a COLRv1 face, which Qt %s draws as nothing: left out\n", path, qVersion());
+    return 2;
+  }
   eachView([](View *v) { v->all(); });
-  return added ? 0 : 1;
+  return id >= 0 ? 0 : 1;
 }
 
 static void ended();

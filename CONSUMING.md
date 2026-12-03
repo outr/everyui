@@ -9322,8 +9322,16 @@ These cover what a web app would otherwise reach the browser for directly, so th
 - **A colour emoji face.** `Faces.colorEmoji(face)` adds a colour emoji font (its file in `fonts/`) as the very last
   fallback, after the system's own, for a machine whose system has none (Linux without Noto Color Emoji draws boxes).
   It is added only where the platform can draw it in colour: on the web where the browser takes
-  `font-tech(color-COLRv1)`. It answers whether it was added. Android, iOS and macOS have system emoji, so elsewhere it
-  answers false.
+  `font-tech(color-COLRv1)`, and on Qt (0.1.80) where that Qt draws the face in colour. It answers whether it was added.
+  Android, iOS and macOS have system emoji, so elsewhere it answers false.
+  - **Qt and its colour faces** (0.1.80): every face in the app's `fonts/` is loaded at launch, but a face whose colour
+    is COLRv1's alone is left out where the Qt it runs on draws it as nothing, so the system's own colour emoji (Noto
+    Color Emoji's CBDT build, the one Linux distributions ship) draw in its place; the console says `... is a COLRv1
+    face, which Qt <version> draws as nothing: left out`. Measured with Noto Color Emoji: its COLRv1 build draws on
+    Arch's Qt 6.12.0, whose FreeType has COLRv1's paints, and as nothing on the bundle's Qt 6.12.1 and on Ubuntu
+    24.04's 6.4.2 (the backend's floor); its CBDT build draws on all three. An app that ships its own colour emoji
+    for Qt ships the CBDT build (larger, about 10 MB): it draws on every Qt. Before 0.1.80 a COLRv1 face of the same
+    family as the system's hid it, and every emoji drew blank on those Qts.
 
 ## Signing in with another site (`everyui.auth.SignIn`)
 
