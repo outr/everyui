@@ -8,15 +8,18 @@ import everyui.ui
   * and microphone (a `CameraPreview`, at the left) and joins the room at `--url` with `--token` from the preview (key
   * j), her own tile then at the left; with `--token2`, Ben joins the same room from the same app as it starts (a second
   * `Call`, his camera and microphone sent), his tile as Ada sees him at the right, and what Ada shares as Ben sees it
-  * under them (a `ScreenShareView` of his call). Keys: m Ada's microphone on or off, c her camera, s her screen, l she
-  * leaves. `--refuse=1` answers EveryUI's ask for the devices with no (`CallPrompts.permission`), `--allow=1` with yes, and
-  * `--share=1` chooses the first screen offered (`CallPrompts.screen`); without them EveryUI's own dialogs ask.
+  * under them (a `ScreenShareView` of his call). Keys: m Ada's microphone on or off (n on twice at once, each answer
+  * logged as `call twice <count> <refusal>`), c her camera, s her screen, l she leaves. `--refuse=1` answers EveryUI's
+  * ask for the devices with no (`CallPrompts.permission`), `--allow=1` with yes, and `--share=1` chooses the first
+  * screen offered (`CallPrompts.screen`); without them EveryUI's own dialogs ask.
   *
   * Logs what each call says as it changes: `call state <state>` and `ben state <state>`, `call people <identity:mic:cam:
-  * screen ...>` (Ada's) and `ben people ...`, `call speaking <identity>` the first time Ada sees someone speak, `call
-  * send <source> <on> <refusal>`, `call access <kind> <permission>`, `preview camera <state>`, `preview mic <state>`,
-  * `preview level heard`, `call devices <n>` as the devices are listed, and `call names camera=<name>
-  * microphone=<name>` as a pre-join step would name them (the one chosen, else the first listed, else `none`). */
+  * screen ...>` (Ada's) and `ben people ...`, `call left <identity>` and `ben left <identity>` as someone goes from the
+  * call, `call speaking <identity>` the first time Ada sees someone speak, `call send <source> <on> <refusal>`, `call
+  * access <kind> <permission>`, `preview camera <state>`, `preview mic <state>`, `preview level heard` (`preview level
+  * heard again` the first time after key h), `call devices <n>` as the devices are listed, and `call names
+  * camera=<name> microphone=<name>` as a pre-join step would name them (the one chosen, else the first listed, else
+  * `none`). */
 object CallDemo {
   def run(): Unit = {
     ui.backgroundColor @= everyui.Color.fromHex("#202020")
@@ -41,9 +44,11 @@ object CallDemo {
     preview.cameraState.attach(s => Platform.log("preview camera " + s))
     preview.micState.attach(s => Platform.log("preview mic " + s))
     var heard = false
-    preview.level.attach(l => if (l > 0.0 && !heard) {
+    var again = false
+    preview.level.attach(l => if (l > 0.0 && (!heard || again)) {
+      Platform.log(if (heard) "preview level heard again" else "preview level heard")
       heard = true
-      Platform.log("preview level heard")
+      again = false
     })
     val own = new CameraPreview(preview)
     place(own, 20.0, 20.0)
@@ -73,6 +78,9 @@ object CallDemo {
       why => Platform.log("call send " + source + " " + on + " " + why)
     var joined = false
     everyui.focus.Focus.onKeyEvent(e => e.name match {
+      case "h" =>
+        again = true
+        true
       case "j" if !joined =>
         joined = true
         call.join(url, token, preview)
@@ -83,6 +91,16 @@ object CallDemo {
         true
       case "m" =>
         call.setMicrophone(!call.microphone(), send(TrackSource.Microphone, !call.microphone()))
+        true
+      case "n" =>
+        // (turned on twice at once, as a second press before the first is answered)
+        var answered = 0
+        val twice: Option[MediaRefusal] => Unit = why => {
+          answered += 1
+          Platform.log("call twice " + answered.toString + " " + why)
+        }
+        call.setMicrophone(true, twice)
+        call.setMicrophone(true, twice)
         true
       case "c" =>
         call.setCamera(!call.camera(), send(TrackSource.Camera, !call.camera()))
@@ -114,5 +132,11 @@ object CallDemo {
     val people = reactify.Val(call.everyone().map(p => p.identity + ":" + (if (p.microphone) "mic" else "-") + ":" +
       (if (p.camera.nonEmpty) "cam" else "-") + ":" + (if (p.screen.nonEmpty) "screen" else "-")).mkString(" "))
     people.attach(p => Platform.log(name + " people " + p))
+    var there = Set.empty[String]
+    call.everyone.attach { now =>
+      val ids = now.map(_.identity).toSet
+      (there -- ids).foreach(id => Platform.log(name + " left " + id))
+      there = ids
+    }
   }
 }

@@ -11,7 +11,11 @@ import java.io.File
   * sound muted, no sound server, no bus of the desktop's. Ada previews her devices and joins from the preview, Ben joins
   * from the same app; Ada's fake camera and microphone are published and Ben's received, his picture drawn in his tile
   * and hers in hers; her microphone muted and unmuted as Ben sees it; a screen shared (the first, by `CallPrompts`);
-  * she leaves. A second run refuses the devices at EveryUI's own dialog, and cancels its screen picker. */
+  * she leaves, as Ben sees her go. A second run has the preview through a spell in which the program does not run at all
+  * (its processes stopped 20 s: Chromium ended the microphone's capture as dead, and the preview said NoDevice under a
+  * loaded run of the specs), its microphone opened again. A third refuses the devices at EveryUI's own dialog, the
+  * microphone turned on twice at once refused both times (LiveKit's second ask said it was sent), and cancels its
+  * screen picker. */
 class QtCallSpec extends AnyWordSpec with Matchers {
   QtLayerSpec.started
 
@@ -34,7 +38,8 @@ class QtCallSpec extends AnyWordSpec with Matchers {
             "until:call speaking :60",
             "key:m", "until:ben people ben:mic:cam:- ada:-:cam:-:30", "key:m", "until:call send Microphone true None:30",
             "wait:3", "key:s", "until:ben people ben:mic:cam:- ada:mic:cam:screen:60",
-            "key:l", "until:call state Ended(Left):30", "wait:3", "quit").mkString(";"), "1", dir, seconds = 300,
+            "key:l", "until:call state Ended(Left):30", "until:ben left ada:30", "quit").mkString(";"), "1", dir,
+          seconds = 300,
           renderer = renderer, env = _ => CallSpecs.env(dir), scratch = true)
         finally server.stop()
       }
@@ -84,7 +89,45 @@ class QtCallSpec extends AnyWordSpec with Matchers {
         withClue(clue) {
           val left = after("call state Ended(Left)")
           left.nonEmpty shouldBe true
+          left.exists(_.contains("ben left ada")) shouldBe true
           left.exists(_.matches(".*ben people ben:mic:cam:-\\s*$")) shouldBe true
+        }
+      }
+    }
+
+    s"A call's preview through a spell in which the program did not run, under the $renderer renderer" should {
+      lazy val dir = CallSpecs.fresh(new File("target/everyui-qt-call-spec/" + renderer + "-frozen").getAbsoluteFile)
+      lazy val server = new LocalLiveKit(new File(dir, "server"))
+      lazy val thawed = new File(dir, "thawed")
+      lazy val ran = {
+        assume(server.available, "no LiveKit server to run (EVERYUI_LIVEKIT_SERVER, or its image in podman)")
+        val token = server.token("ada", "Ada")
+        // the app and Qt WebEngine's processes stopped for 20 s once the microphone is heard (Chromium takes a capture
+        // that gives nothing for 12 s as dead), then the level heard again some 15 s after
+        try QtOnDisplay.run(SpecApps.example, Seq("--demo=call", "--size=900x520", "--url=" + server.url,
+          "--token=" + token, "--allow=1"), List("until:preview level heard:60", "log:freeze", "await:" + thawed.getAbsolutePath + ":60",
+            "wait:15", "key:h", "until:preview level heard again:30", "quit").mkString(";"), "1", dir, seconds = 240,
+          renderer = renderer, env = _ => CallSpecs.env(dir), scratch = true, alongside = log => {
+            var waited = 0
+            while (waited < 1200 && !(log.isFile &&
+                new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains("[walk] log:freeze"))) {
+              Thread.sleep(100L)
+              waited += 1
+            }
+            if (waited < 1200) CallSpecs.frozen("--token=" + token, 20)
+            java.nio.file.Files.write(thawed.toPath, Array[Byte]())
+          })
+        finally server.stop()
+      }
+      def said: List[String] = ran.lines.filterNot(_.contains("[walk]"))
+      def clue = ran.lines.takeRight(60).mkString("\n")
+
+      "keep its microphone, heard again once the program runs" in {
+        withClue(clue) {
+          ran.code shouldBe 0
+          ran.lines.exists(_.contains("ran out")) shouldBe false
+          said.exists(_.contains("preview mic NoDevice")) shouldBe false
+          said.exists(_.contains("preview level heard again")) shouldBe true
         }
       }
     }
@@ -100,7 +143,8 @@ class QtCallSpec extends AnyWordSpec with Matchers {
           "--token=" + server.token("ada", "Ada")),
           List("until:[call] asking for the microphone and the camera:60", "wait:1", "key:Escape",
             "until:preview camera Denied:30", "key:j", "until:call state Connected:60", "key:m",
-            "until:call send Microphone true:30", "key:s", "until:[call] asking which screen to share:30", "wait:1",
+            "until:call send Microphone true:30", "key:n", "until:call twice 2 :40", "key:s",
+            "until:[call] asking which screen to share:30", "wait:1",
             "key:Enter", "until:call send Screen true:30", "quit").mkString(";"), "1", dir, seconds = 240,
           renderer = renderer, env = _ => CallSpecs.env(dir), scratch = true)
         finally server.stop()
@@ -121,6 +165,15 @@ class QtCallSpec extends AnyWordSpec with Matchers {
           said.exists(_.contains("call state Connected")) shouldBe true
           said.exists(_.contains("call send Microphone true Some(ByPerson)")) shouldBe true
           said.count(_.contains("[call] asking for")) shouldBe 1
+        }
+      }
+      "answer the microphone turned on twice at once with the refusal both times, never as let" in {
+        // (LiveKit's second ask waits for the first's track and, where there is none, resolves with nothing sent:
+        // each is sent once the last is answered)
+        withClue(clue) {
+          said.filter(_.contains("call twice ")).map(l => l.substring(l.indexOf("call twice ")))
+            .shouldBe(List("call twice 1 Some(ByPerson)", "call twice 2 Some(ByPerson)"))
+          said.exists(_.contains("call access microphone MediaPermission(Granted")) shouldBe false
         }
       }
       "refuse a screen whose picker was cancelled" in {

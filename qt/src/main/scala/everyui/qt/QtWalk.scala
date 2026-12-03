@@ -31,7 +31,8 @@ import everyui.render.Platform
   *                 it drew and made, and the textures and layers it holds
   *   log:words     a line in the log, to find the place by
   *   until:words   wait until the app has logged a line with `words` in it since the walk began (`:seconds` after,
-  *                 60 by default; past them the walk goes on, the wait logged as run out)
+  *                 60 by default, of waiting the program did, not of the clock: `waited`; past them the walk goes on,
+  *                 the wait logged as run out; `shows` and `await` count theirs so too)
   *   shows:x:y:rrggbb  wait until the screen shows the colour `rrggbb` at the window's point `x`, `y`, within 24 of each
   *                 channel (`:tolerance` after it, then `:seconds`, 60 by default; past them the walk goes on, logged as
   *                 run out): a page or a document drawn by an engine of its own, which tells nothing as it draws
@@ -167,6 +168,22 @@ object QtWalk {
     c.childComponents.foreach(k => tree(k, indent + "  "))
   }
 
+  /** A wait's bound, `seconds` of waiting, for a look made every `pause` seconds: asked at each look, whether it has run
+    * out. A look counts for no more than its pause and a quarter of a second, so a spell in which the program did not
+    * run at all (the machine giving its time to others, its pages read back from swap) is not waiting: timed by the
+    * clock alone, a stall of the whole program ran the bound out and left one look, made the moment it woke, before
+    * what it waited for (Qt WebEngine's own processes, a server) had run again (as FxSpec's `waiting` on the desktop). */
+  private def waited(seconds: Double, pause: Double): () => Boolean = {
+    var counted = 0.0
+    var last = Platform.ticks()
+    () => {
+      val now = Platform.ticks()
+      counted += math.min(now - last, pause * 1000.0 + 250.0)
+      last = now
+      counted > seconds * 1000.0
+    }
+  }
+
   // what the app has logged since the walk began, for `until`
   private val logged = scala.collection.mutable.ArrayBuffer.empty[String]
 
@@ -244,12 +261,12 @@ object QtWalk {
           val parts = what.split(':')
           val seconds = if (parts.length > 1) parts.last.toDoubleOption.getOrElse(60.0) else 60.0
           val words = if (parts.length > 1 && parts.last.toDoubleOption.nonEmpty) parts.init.mkString(":") else what
-          val from = Platform.ticks()
+          val over = waited(seconds, 0.05)
           def look(): Unit =
             if (logged.exists(_.contains(words))) {
               Platform.log("[walk] " + step)
               next(rest)
-            } else if (Platform.ticks() - from > seconds * 1000.0) {
+            } else if (over()) {
               Platform.log("[walk] until ran out: " + words)
               next(rest)
             } else Platform.after(0.05, () => look())
@@ -261,7 +278,7 @@ object QtWalk {
           val want = Integer.parseInt(parts(2), 16)
           val tolerance = if (parts.length > 3) parts(3).toInt else 24
           val seconds = if (parts.length > 4) parts(4).toDouble else 60.0
-          val from = Platform.ticks()
+          val over = waited(seconds, 0.25)
           val rgb = new Array[Double](3)
           def near: Boolean = Abi.eui_test_screen_pixel(x, y, rgb) == 0 &&
             List(16, 8, 0).zip(rgb).forall { case (s, c) => math.abs(((want >> s) & 0xff) - c.toInt) <= tolerance }
@@ -269,7 +286,7 @@ object QtWalk {
             if (near) {
               Platform.log("[walk] " + step)
               next(rest)
-            } else if (Platform.ticks() - from > seconds * 1000.0) {
+            } else if (over()) {
               Platform.log("[walk] shows ran out: " + what + " (" + rgb.map(_.toInt).mkString(" ") + ")")
               next(rest)
             } else Platform.after(0.25, () => look())
@@ -280,12 +297,12 @@ object QtWalk {
           val parts = what.split(':')
           val seconds = if (parts.length > 1) parts.last.toDoubleOption.getOrElse(60.0) else 60.0
           val file = new java.io.File(if (parts.length > 1 && parts.last.toDoubleOption.nonEmpty) parts.init.mkString(":") else what)
-          val from = Platform.ticks()
+          val over = waited(seconds, 0.05)
           def look(): Unit =
             if (file.exists) {
               Platform.log("[walk] " + step)
               next(rest)
-            } else if (Platform.ticks() - from > seconds * 1000.0) {
+            } else if (over()) {
               Platform.log("[walk] await ran out: " + file.getPath)
               next(rest)
             } else Platform.after(0.05, () => look())

@@ -6160,7 +6160,9 @@ stage.visible := stage.sharing()
   `Closed`, `Lost`, `Refused(message)` (the token was not taken), `Unavailable`, `Failed(message)`. A call is joined
   once; a new `Call` joins again.
 - **Sending.** `setMicrophone`, `setCamera` and `setScreen` answer why not (`MediaRefusal`: `ByPerson`, `ByPolicy`,
-  `NoDevice`, `InUse`, `Unavailable`, `Failed`), and asked before the room is reached they are done once it is.
+  `NoDevice`, `InUse`, `Unavailable`, `Failed`), and asked before the room is reached they are done once it is. Each
+  source is sent once the last ask of it is answered, so a second press before the first is answered is answered on
+  its own (LiveKit's second ask waited for the first's track and, where there was none, said it was sent).
   `microphone`, `camera` and `screen` say what is sent, including the browser's own "Stop sharing". A screen's sound
   is shared with it where the browser offers it (a tab's).
 - **Hearing.** Every remote sound plays in a hidden `<audio>` of its own, through `MediaDevices.speaker`;
@@ -6217,7 +6219,9 @@ preview.dispose()                                    // left without joining: bo
 
 - **Where each stands.** `cameraState` and `micState`: `Starting` (the prompt may be up), `Live`, `Off` (turned off
   by the person: closed, its light off, opened again when turned on), `Denied(why)` (`ByPerson`, or `ByPolicy`),
-  `NoDevice` (none plugged in, or unplugged while open), `Unavailable` (no calls on this platform), and `Failed(why)`
+  `NoDevice` (none plugged in, or unplugged while open: a capture the browser ends is opened again on its device first,
+  as a call's sent tracks are, as Chromium ends one that gave nothing for 12 s, a program that did not run for a while
+  among them), `Unavailable` (no calls on this platform), and `Failed(why)`
   (`InUse`: another app holds it). `refused` is true of the last four, and a call joined from the preview starts with
   such a device off. `level` is the microphone's, 0 to 1, and 0 while it is not live.
 - **Devices.** `camera` and `microphone` are `MediaDevices.camera` and `.microphone`, kept on the device: another

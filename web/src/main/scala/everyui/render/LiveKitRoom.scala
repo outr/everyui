@@ -26,6 +26,8 @@ class LiveKitRoom(feed: CallFeed) extends CallRoom {
   // a preview's devices taken over as the call was joined (Call.join), and the kinds of them sent once already
   private var taken: Option[LiveKitPreview] = None
   private var handed: Set[DeviceKind] = Set.empty
+  // the sends of each source not yet answered, the first of them under way (`send`)
+  private var queued: Map[TrackSource, Vector[(Boolean, Option[String], Option[MediaRefusal] => Unit)]] = Map.empty
   // what is recorded and sent with (CallChoices), the quality the camera was last published at, and whether it is
   // being published again at another
   private var chosen: CallChoices = CallChoices()
@@ -80,7 +82,9 @@ class LiveKitRoom(feed: CallFeed) extends CallRoom {
   }
 
   override def take(media: PreviewMedia): Unit = media match {
-    case mine: LiveKitPreview if !left => taken = Some(mine)
+    case mine: LiveKitPreview if !left =>
+      mine.taken = true
+      taken = Some(mine)
     case other => other.stop()
   }
 
@@ -90,7 +94,29 @@ class LiveKitRoom(feed: CallFeed) extends CallRoom {
     if (room != null) room.disconnect()
   }
 
+  /** `source` sent or stopped once the last send of it is answered: LiveKit's second ask while the first still opens its
+    * device waits up to ten seconds for that one's track and, where its device could not be had, resolves with nothing
+    * sent, which was answered as sent (on Qt, a microphone refused at EveryUI's ask said as let, the person turning it on
+    * as the call joined, on a loaded machine). */
   def send(source: TrackSource, on: Boolean, device: Option[String], done: Option[MediaRefusal] => Unit): Unit = {
+    val waiting = queued.getOrElse(source, Vector.empty)
+    queued += source -> (waiting :+ ((on, device, done)))
+    if (waiting.isEmpty) sendNext(source)
+  }
+
+  // the first send of `source` waiting, made; once answered, the next made and this one's answer given
+  private def sendNext(source: TrackSource): Unit =
+    queued.get(source).flatMap(_.headOption).foreach { case (on, device, done) =>
+      sendNow(source, on, device, why => {
+        val rest = queued.getOrElse(source, Vector.empty).drop(1)
+        if (rest.isEmpty) queued -= source else queued += source -> rest
+        if (rest.nonEmpty) sendNext(source)
+        done(why)
+      })
+    }
+
+  private def sendNow(source: TrackSource, on: Boolean, device: Option[String],
+                      done: Option[MediaRefusal] => Unit): Unit = {
     val kind = source match {
       case TrackSource.Microphone => Some(DeviceKind.Microphone)
       case TrackSource.Camera => Some(DeviceKind.Camera)
@@ -134,9 +160,10 @@ class LiveKitRoom(feed: CallFeed) extends CallRoom {
       }
       asked match {
         case None => done(Some(MediaRefusal.Failed("a screen's sound is shared with the screen")))
-        case Some(p) => LiveKitRoom.after(p)(_ => {
+        case Some(p) => LiveKitRoom.after(p)(sent => {
           refresh()
-          done(None)
+          // (turned on, LiveKit answers the publication; nothing where it sent nothing)
+          done(if (on && !LiveKitRoom.defined(sent.asInstanceOf[js.Any])) Some(MediaRefusal.InUse) else None)
         }, e => {
           refresh()
           done(Some(CallAccess.refusal(e)))

@@ -5,7 +5,7 @@ import java.io.File
 /** What the call specs (QtCallSpec, QtCallScreenSpec) share: a directory of a run's own, emptied, and the environment
   * the app runs in (built from nothing, QtOnDisplay's `scratch`): Chromium's fake camera and microphone (hearing
   * `tone`), its sound muted, the loopback let into WebRTC (where the spec's LiveKit is), no sound server, no bus but
-  * `bus`, its settings in `dir`. */
+  * `bus`, its settings in `dir`; and a spell in which the app does not run at all (`frozen`). */
 object CallSpecs {
   /** What the fake microphone hears, over and over: a steady tone, loud enough that the room says whoever sends it is
     * speaking (Chromium's own fake sound is a short beep a second, which a room heard now and then). */
@@ -23,6 +23,37 @@ object CallSpecs {
     }
     f
   }
+
+  /** The processes of the app whose command line holds `mark`, and all theirs (Qt WebEngine's, which hold the call's
+    * page, its sound and its pictures), stopped for `seconds` and let go on: a spell in which the program does not run at
+    * all, as a machine whose memory is short (its pages read back from swap, a slice held at its limit) gives one. */
+  def frozen(mark: String, seconds: Int): Unit = {
+    val all = family(QtOnDisplay.holding(mark))
+    signal("STOP", all)
+    try Thread.sleep(seconds * 1000L) finally signal("CONT", all)
+  }
+
+  // `pids` and every process under them, by /proc's parents
+  private def family(pids: List[Long]): List[Long] = {
+    val parents = Option(new File("/proc").listFiles()).toList.flatten.filter(_.getName.forall(_.isDigit)).flatMap { p =>
+      try {
+        val stat = new String(java.nio.file.Files.readAllBytes(new File(p, "stat").toPath), "UTF-8")
+        stat.substring(stat.lastIndexOf(')') + 2).split(' ').lift(1).flatMap(_.toLongOption).map(p.getName.toLong -> _)
+      } catch { case _: Throwable => None }
+    }
+    var found = pids.toSet
+    var more = true
+    while (more) {
+      val next = found ++ parents.collect { case (child, parent) if found.contains(parent) => child }
+      more = next.size > found.size
+      found = next
+    }
+    found.toList
+  }
+
+  private def signal(name: String, pids: List[Long]): Unit = if (pids.nonEmpty)
+    new ProcessBuilder(("kill" :: ("-" + name) :: pids.map(_.toString))*).start()
+      .waitFor(10L, java.util.concurrent.TimeUnit.SECONDS)
 
   def fresh(dir: File): File = {
     def remove(f: File): Unit = {

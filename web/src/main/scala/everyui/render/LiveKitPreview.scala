@@ -18,6 +18,8 @@ import scala.scalajs.js
   * camera's size), and change on the open tracks as they change (`choose`). */
 class LiveKitPreview(feed: PreviewFeed) extends PreviewMedia {
   private var stopped = false
+  // whether a room took it over as its call was joined (LiveKitRoom.take): its tracks then the room's to open again
+  private[render] var taken = false
   private var serial = 0
   // each kind's latest opening (a close moves it on too), so that an opening let go before it answers is stopped
   private var asked: Map[DeviceKind, Int] = Map.empty
@@ -153,7 +155,15 @@ class LiveKitPreview(feed: PreviewFeed) extends PreviewMedia {
     val media = t.mediaStreamTrack
     val id = if (js.isUndefined(media.getSettings)) "" else LiveKitPreview.text(media.getSettings().deviceId)
     feed.opened(kind, id, LiveKitPreview.text(media.label))
-    val ended: js.Function0[Unit] = () => if (tracks.get(kind).exists(_ eq t)) feed.lost(kind, MediaRefusal.NoDevice)
+    // a capture that ended, opened again on its device, as LiveKit opens again one it sends: a browser may take a
+    // capture that has given nothing for a while as dead (Chromium after 12 s), which a program that did not run for a
+    // while (its machine short of memory) finds as it runs again; lost only where the device cannot be had, or once a
+    // room has it
+    val ended: js.Function0[Unit] = () => if (tracks.get(kind).exists(_ eq t)) {
+      if (taken) feed.lost(kind, MediaRefusal.NoDevice)
+      else LiveKitRoom.after(t.restartTrack())(_ => (), _ =>
+        if (tracks.get(kind).exists(_ eq t)) feed.lost(kind, MediaRefusal.NoDevice))
+    }
     t.on("ended", ended)
     if (kind == DeviceKind.Camera) views.foreach(v => attach(v, t))
     else {

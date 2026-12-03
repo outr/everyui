@@ -113,11 +113,17 @@ object QtOnDisplay {
       // waited for until it has ended (`isAlive`), a short wait at a time: Scala Native's timed `waitFor` reaps whichever
       // child ended and can come back before this one has, and a run read its log, and took its display away, half way
       // through its walk
-      val until = System.nanoTime() + seconds * 1000000000L
+      // (`seconds` of waiting this process did, a turn counting for no more than 350 ms, so a spell in which it did not
+      // run at all is not counted, as QtWalk's bounds count theirs)
       if (aside.nonEmpty) app.destroyForcibly()
       var lost = false
-      while (app.isAlive && System.nanoTime() < until) {
+      var counted = 0L
+      var last = System.nanoTime()
+      while (app.isAlive && counted < seconds * 1000L) {
         app.waitFor(100L, TimeUnit.MILLISECONDS)
+        val now = System.nanoTime()
+        counted += math.min((now - last) / 1000000L, 350L)
+        last = now
         if (lose.nonEmpty && !lost && log.isFile &&
             new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains(lose)) {
           lost = true

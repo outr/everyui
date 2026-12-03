@@ -287,6 +287,7 @@
   function Preview(id) {
     this.id = id;
     this.stopped = false;
+    this.handedOver = false;
     this.serial = 0;
     this.asked = {};
     this.opening = {};
@@ -347,7 +348,16 @@
     var self = this;
     delete this.opening[kind];
     this.tracks[kind] = t;
-    t.on('ended', function () { if (self.tracks[kind] === t) say({ to: self.id, lost: kind }); });
+    // a capture that ended, opened again on its device, as LiveKit opens again one it sends: Chromium takes a capture
+    // that has given nothing for 12 s as dead, which a program that did not run for a while (its machine short of
+    // memory) finds as it runs again; lost only where the device cannot be had (taken out), or once a room has it
+    t.on('ended', function () {
+      if (self.tracks[kind] !== t) return;
+      if (self.handedOver) return say({ to: self.id, lost: kind });
+      t.restartTrack().then(function () { /* heard and drawn again as it says it restarted */ }, function () {
+        if (self.tracks[kind] === t) say({ to: self.id, lost: kind });
+      });
+    });
     if (kind === 'camera') {
       follow(t);
       Object.keys(this.views).forEach(function (v) { self.paint(v); });
@@ -478,6 +488,7 @@
     this.sounds = {};
     this.taken = null;
     this.handed = {};
+    this.sending = {};
     this.chosen = NONE;
     this.sentQuality = 'auto';
     this.resending = false;
@@ -526,7 +537,25 @@
       say({ to: self.id, failed: error(e) });
     });
   };
+  // a source sent or stopped once the last ask of the same source is answered: LiveKit's second ask while the first
+  // still opens its device waits up to ten seconds for that one's track and, where its device could not be had,
+  // resolves with nothing sent, which was answered as sent (a microphone refused at EveryUI's ask said as let, the
+  // person turning it on as the call joined, on a loaded machine)
   Room.prototype.send = function (m) {
+    var self = this;
+    var before = this.sending[m.source] || Promise.resolve();
+    var now = before.then(function () {
+      return new Promise(function (finished) {
+        self.sendNow(m, function (said) {
+          say(said);
+          finished();
+        });
+      });
+    });
+    this.sending[m.source] = now;
+    now.then(function () { if (self.sending[m.source] === now) delete self.sending[m.source]; });
+  };
+  Room.prototype.sendNow = function (m, answer) {
     var self = this;
     var kind = m.source === 'microphone' ? 'microphone' : m.source === 'camera' ? 'camera' : null;
     var p = this.taken;
@@ -539,18 +568,18 @@
           var publishing = kind === 'camera' ? publishOptions(self.chosen) : {};
           self.room.localParticipant.publishTrack(t, publishing).then(function () {
             self.refresh();
-            say({ to: m.req });
+            answer({ to: m.req });
           }, function (e) {
             self.refresh();
-            say({ to: m.req, error: error(e) });
+            answer({ to: m.req, error: error(e) });
           });
-        } else self.enable(m);
+        } else self.enable(m, answer);
       });
-    } else this.enable(m);
+    } else this.enable(m, answer);
   };
-  Room.prototype.enable = function (m) {
+  Room.prototype.enable = function (m, answer) {
     var self = this;
-    if (!this.room || this.left) return say({ to: m.req, error: m.on ? { name: 'Unavailable', message: '' } : null });
+    if (!this.room || this.left) return answer({ to: m.req, error: m.on ? { name: 'Unavailable', message: '' } : null });
     var local = this.room.localParticipant;
     var asked;
     if (m.source === 'microphone') asked = local.setMicrophoneEnabled(m.on, audioOptions(this.chosen, m.device));
@@ -560,13 +589,15 @@
     }
     // its sound too, where the engine offers it
     else if (m.source === 'screen') asked = local.setScreenShareEnabled(m.on, { audio: true });
-    if (!asked) return say({ to: m.req, error: { name: 'Failed', message: "a screen's sound is shared with the screen" } });
-    asked.then(function () {
+    if (!asked) return answer({ to: m.req, error: { name: 'Failed', message: "a screen's sound is shared with the screen" } });
+    asked.then(function (sent) {
       self.refresh();
-      say({ to: m.req });
+      // (turned on, LiveKit answers the publication; nothing where it sent nothing)
+      if (m.on && !sent) answer({ to: m.req, error: { name: 'NotReadableError', message: 'nothing was sent' } });
+      else answer({ to: m.req });
     }, function (e) {
       self.refresh();
-      say({ to: m.req, error: error(e) });
+      answer({ to: m.req, error: error(e) });
     });
   };
   Room.prototype.device = function (m) {
@@ -753,7 +784,10 @@
   ops.roomConnect = function (m) { room(m).connect(m); };
   ops.roomTake = function (m) {
     var p = previews[m.preview];
-    if (p) room(m).taken = p;
+    if (p) {
+      p.handedOver = true;
+      room(m).taken = p;
+    }
   };
   ops.roomSend = function (m) { room(m).send(m); };
   ops.roomDevice = function (m) { room(m).device(m); };
