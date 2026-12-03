@@ -696,6 +696,13 @@ class RenderNode(val sg: Long, val kind: Int) {
     * TextView's (its face drawn at whole pixels), so measured by a TextView the box came out a line short and scrolled. */
   def onWordsHeight(f: Double => Unit): Unit =
     if (kind == Ids.Area) Host.onNodeEvent(sg, Ids.WordsHeight, (h, _, _) => f(h))
+  /** Where a box of lines' caret is in its box, the top and the height of its line in the app's units (its words'
+    * scroll taken), its words scrolled first to show it where `show`; (0, 0) for anything else. */
+  def caretLine(show: Boolean): (Double, Double) = if (kind != Ids.Area) (0.0, 0.0) else {
+    val out = new Array[Double](2)
+    if (Abi.eui_caret_line(sg, if (show) 1 else 0, out) == 1) (out(0), out(1)) else (0.0, 0.0)
+  }
+
   def setScrollContained(on: Boolean): Unit = if (kind == Ids.Area) flag(Ids.Contained, on)
   /** Give a field the keyboard, or take it back to the window. */
   def focusInput(on: Boolean): Unit = if (field) Abi.eui_focus(sg, if (on) 1 else 0)

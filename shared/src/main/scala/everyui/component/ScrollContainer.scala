@@ -374,6 +374,23 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
     if (math.abs(to - at) >= 0.5) glideTo(to, if (far) 0.0 else revealGlide())
   }
 
+  /** The span from `from` (on the screen, as `absoluteTop`, or `absoluteLeft` along a rail), `length` long, of what it
+    * holds brought into view by the least that shows it, at once, in whole pixels outward: nothing moves where it shows
+    * already, and one longer than the viewport shows from its start. As a field's caret is followed after an edit
+    * (`InputView`), where `reveal` would leave a margin and glide. */
+  private[everyui] def revealSpan(from: Double, length: Double): Unit = {
+    val along = if (horizontal) size.width() else size.height()
+    if (along > 0.0) {
+      val left = from - (if (horizontal) content.absoluteLeft else content.absoluteTop)
+      val start = if (fromRight()) content.size.width() - left - length else left
+      val at = if (Platform.nativeScroll()) node.scrolled(horizontal) else if (glideRun.nonEmpty) glideAim else offset()
+      val a = math.floor(start)
+      val b = math.ceil(start + length)
+      val to = if (a < at) a else if (b > at + along) math.min(a, b - along) else at
+      if (math.abs(to - at) >= 0.5) scrollTo(to)
+    }
+  }
+
   /** What is out of sight is not drawn: a rail of a hundred cards would otherwise be a hundred nodes for the platform
     * to draw every frame, which a television has no time for. A child keeps its place and its size either way, and
     * half a screen of slack on each side means one is drawn before it can be seen (a whole screen each way was two

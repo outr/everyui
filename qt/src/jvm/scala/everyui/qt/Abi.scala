@@ -274,6 +274,12 @@ object Abi {
     MemorySegment.copy(o, JAVA_DOUBLE, 0L, out, 0, out.length)
     n
   }
+  def eui_caret_line(node: Long, show: Int, out: Array[Double]): Int = Frame { f =>
+    val o = f.allocate(8L * out.length)
+    val n = Lib.eui_caret_line(node, show, o)
+    MemorySegment.copy(o, JAVA_DOUBLE, 0L, out, 0, out.length)
+    n
+  }
   def eui_test_point(x: Double, y: Double): Int = Lib.eui_test_point(x, y)
   def eui_test_mouse(kind: Int, x: Double, y: Double, modifiers: Int): Int = Lib.eui_test_mouse(kind, x, y, modifiers)
   def eui_test_wheel(x: Double, y: Double, dx: Double, dy: Double): Int = Lib.eui_test_wheel(x, y, dx, dy)

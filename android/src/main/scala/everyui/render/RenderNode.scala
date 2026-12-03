@@ -1477,6 +1477,21 @@ class RenderNode(val view: View) {
   /** A box of lines' words' height as its field lays them out (Qt's alone): never told here, where a TextView measures
     * them as the platform's field draws them. */
   def onWordsHeight(f: Double => Unit): Unit = ()
+  /** Where a box of lines' caret is in its box, the top and the height of its line in the app's units (its words'
+    * scroll taken), its words brought to it first where `show` (`bringPointIntoView`); (0, 0) for anything else, or
+    * before it is laid out. */
+  def caretLine(show: Boolean): (Double, Double) = view match {
+    case e: FieldView if e.box && e.getLayout != null =>
+      val at = math.max(0, e.getSelectionEnd)
+      if (show) e.bringPointIntoView(at)
+      val layout = e.getLayout
+      val line = layout.getLineForOffset(at)
+      val k = EmbedView.scaleOf(view)
+      ((layout.getLineTop(line) + e.getTotalPaddingTop - e.getScrollY) / k,
+        (layout.getLineBottom(line) - layout.getLineTop(line)) / k)
+    case _ => (0.0, 0.0)
+  }
+
   def setScrollContained(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setScrollContained(on)) else view match {
     case e: FieldView => e.contained = on
     case _ => ()

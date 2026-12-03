@@ -5103,6 +5103,18 @@ void eui_listen(uint64_t id, int32_t event) {
   }
 }
 
+int32_t eui_caret_line(uint64_t id, int32_t show, double *out) {
+  asked();
+  Node *n = node(id);
+  if (!n || n->kind != EUI_AREA) return 0;
+  auto *a = static_cast<EuiArea *>(n->widget);
+  if (show) a->ensureCursorVisible();
+  const QRect r = a->cursorRect();   // (in its viewport, its words' scroll taken)
+  out[0] = a->viewport()->mapTo(a, r.topLeft()).y() / zoom;
+  out[1] = r.height() / zoom;
+  return 1;
+}
+
 void eui_focus(uint64_t id, int32_t on) {
   count(id);
   Node *n = node(on ? id : root);

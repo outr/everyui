@@ -3,7 +3,7 @@ package everyui.component
 import everyui.component.feature.FontFeature
 import everyui.component.types.{Autofill, PasteAction, Prop, TextDirection, TextRange}
 import everyui.file.PickedFile
-import everyui.render.Nodes
+import everyui.render.{Nodes, Platform}
 import everyui.seam.Policy
 import reactify.*
 
@@ -163,7 +163,50 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
   node.onValue(v => if (text() != v) {
     everyui.keymap.Keymap.taps.typed()
     text @= v
+    edited()
   })
+
+  // frames left in which the caret is brought into view again after the person's last edit (`edited`)
+  private var revealLeft = 0
+
+  // after an edit the person made in the field (typing, a new line, a paste, an undo), its caret brought into view: in
+  // its own words and in every ScrollContainer it is in, by the least that shows it, nothing moved where it shows
+  // (`showCaret`). Once the field has handled the edit, and again on each of the frames after (`InputView.revealFrames`),
+  // since a growing box and what holds it take their new sizes as their layout comes round, which can take back a
+  // scroll made while the box was still growing (as the web's rich editor follows its caret: WebRichEditor). A box of
+  // lines grown to its most otherwise scrolled its words inside itself and left the caret below the window (Voidcraft's
+  // email reply on Qt, 40 lines in).
+  private def edited(): Unit = {
+    val going = revealLeft > 0
+    revealLeft = InputView.revealFrames
+    if (!going) Platform.afterTurn(() => revealStep())
+  }
+  private def revealStep(): Unit = if (revealLeft > 0) {
+    revealLeft -= 1
+    showCaret()
+    if (revealLeft > 0) Platform.nextFrame(() => revealStep())
+  }
+
+  /** Its caret brought into view: in its own words (a box of lines'), then in every ScrollContainer it is in, outward,
+    * each by the least that shows the caret's line (a field of one line: the field), at once; nothing moves where it
+    * shows. Where the platform does not say where a box of lines' caret is (the web, whose browser follows it), nothing. */
+  def showCaret(): Unit = {
+    val box = size.height()
+    val caret = node.caretLine(true)
+    // its line within its box (what of its words shows is in it)
+    val tall = if (caret._2 > 0.0) math.min(caret._2, box) else if (multiline) 0.0 else box
+    val top = if (caret._2 > 0.0) math.max(0.0, math.min(caret._1, box - tall)) else 0.0
+    // (a box of lines whose caret the platform does not say, the web's, which the browser follows itself: none)
+    var at = if (tall > 0.0) parent() else None
+    while (at.nonEmpty) {
+      at.get match {
+        case s: ScrollContainer =>
+          if (s.horizontal) s.revealSpan(absoluteLeft, size.width()) else s.revealSpan(absoluteTop + top, tall)
+        case _ => ()
+      }
+      at = at.get.parent()
+    }
+  }
   node.onPaste(words => pasted().map(f => f(words)).getOrElse(PasteAction.Insert))
   node.onPasteFiles(() => pastedFiles().nonEmpty,
     files => pastedFiles().foreach(f => files.foreach(file => f(named(file)))))
@@ -192,6 +235,10 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
 }
 
 object InputView {
+  /** How many frames after an edit the caret is brought into view again (`showCaret`), as a growing box and what holds it
+    * take their new sizes: as many as the web's rich editor follows it for (WebRichEditor.RevealFrames). */
+  val revealFrames: Int = 8
+
   /** The app's values every field follows until it is given its own. */
   object defaults {
     /** What a picture pasted with no name of its own is called (`InputView.pasteName`): `PickedFile.pastedName`,

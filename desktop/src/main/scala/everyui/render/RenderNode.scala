@@ -1077,6 +1077,19 @@ class RenderNode(val fx: Node) {
   /** A box of lines' words' height as its field lays them out (Qt's alone): never told here, where a TextView measures
     * them as JavaFX's field draws them. */
   def onWordsHeight(f: Double => Unit): Unit = ()
+  /** Where a box of lines' caret is in its box, the top and the height of its line (its words' scroll taken), from its
+    * skin's caret; (0, 0) for anything else, or before it has a skin. Its words follow the caret themselves as it is
+    * typed, so `show` asks nothing more. */
+  def caretLine(show: Boolean): (Double, Double) = fx match {
+    case a: javafx.scene.control.TextArea => a.getSkin match {
+      case s: javafx.scene.control.skin.TextAreaSkin =>
+        val b = s.getCaretBounds
+        if (b == null || b.isEmpty) (0.0, 0.0) else (b.getMinY, b.getHeight)
+      case _ => (0.0, 0.0)
+    }
+    case _ => (0.0, 0.0)
+  }
+
   def setScrollContained(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setScrollContained(on)) else fx match {
     case a: PastingTextArea => a.contained = on
     case _ => ()

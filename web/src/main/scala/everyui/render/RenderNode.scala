@@ -1714,6 +1714,10 @@ class RenderNode(val el: html.Element) {
   /** A box of lines' words' height as its field lays them out (Qt's alone): never told here, where a TextView measures
     * them as the field draws them. */
   def onWordsHeight(f: Double => Unit): Unit = ()
+  /** Where a box of lines' caret is in its box: (0, 0) here, where the platform's field has no caret of its own, or
+    * the browser follows it itself. */
+  def caretLine(show: Boolean): (Double, Double) = (0.0, 0.0)
+
   def setScrollContained(on: Boolean): Unit = el.style.setProperty("overscroll-behavior", if (on) "contain" else "")
   private var fieldDisabled: Boolean = false
   private var fieldReadOnly: Boolean = false

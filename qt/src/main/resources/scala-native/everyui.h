@@ -210,6 +210,10 @@ void eui_free_bytes(uint8_t *bytes);
 
 // input, time and frames
 void eui_listen(uint64_t node, int32_t event);
+// a box of lines' caret: where its line is in the node's box, its top (out[0]) and height (out[1]) in the app's
+// units, its words' scroll taken; with `show`, its words scrolled first (the least) so it shows in the box, as typing
+// scrolls them. 1 for a box of lines, 0 for anything else (nothing written)
+int32_t eui_caret_line(uint64_t node, int32_t show, double *out);
 void eui_focus(uint64_t node, int32_t on);
 void eui_after(double ms, uint64_t token);
 void eui_next_frame(void);
