@@ -6,7 +6,20 @@ package everyui.tray
   * it (its activation token, then ActionInvoked "default"), chose a button, or dismissed it. `stop()` lets the name
   * and the connection go. */
 class FakeNotifications(bus: QuietBus) {
-  private val connection = bus.connect()
+  // its calls answered on a thread of its own, and what the spec asks it to say sent from that thread after them (`said`):
+  // the spec saw a call recorded as it was being answered and had a notice's action said at once, which went out before
+  // the call's answer, so the app did not yet know the notice it named and ran nothing (QtNoticeSpec, once in a loaded
+  // full run: the portal's button chosen, no action run)
+  private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r =>
+    val t = new Thread(r, "everyui-fake-notices")
+    t.setDaemon(true)
+    t
+  }
+  private val connection = DBusConnection.open(bus.path, f => worker.execute(() => f()))
+    .getOrElse(throw new IllegalStateException("no connection to the spec's bus at " + bus.path))
+
+  // `f` once every call heard before it is answered
+  private def said(f: => Unit): Unit = worker.execute(() => f)
   @volatile private var next = 0
   @volatile var notified: Vector[FakeNotify] = Vector.empty
   @volatile var closed: Vector[Int] = Vector.empty
@@ -39,7 +52,7 @@ class FakeNotifications(bus: QuietBus) {
 
   /** The notification `id` clicked: the activation token the window system gave (where it is not ""), then its default
     * action, then closed, as a server does. */
-  def click(id: Int, token: String = ""): Unit = {
+  def click(id: Int, token: String = ""): Unit = said {
     if (token.nonEmpty)
       connection.signal(DesktopNotices.NotificationsPath, DesktopNotices.Notifications, "ActivationToken", "us", List(id, token))
     connection.signal(DesktopNotices.NotificationsPath, DesktopNotices.Notifications, "ActionInvoked", "us", List(id, "default"))
@@ -47,20 +60,22 @@ class FakeNotifications(bus: QuietBus) {
   }
 
   /** The button `key` of notification `id` chosen. */
-  def choose(id: Int, key: String, token: String = ""): Unit = {
+  def choose(id: Int, key: String, token: String = ""): Unit = said {
     if (token.nonEmpty)
       connection.signal(DesktopNotices.NotificationsPath, DesktopNotices.Notifications, "ActivationToken", "us", List(id, token))
     connection.signal(DesktopNotices.NotificationsPath, DesktopNotices.Notifications, "ActionInvoked", "us", List(id, key))
   }
 
   /** The notification `id` dismissed by the person. */
-  def dismiss(id: Int): Unit =
+  def dismiss(id: Int): Unit = said {
     connection.signal(DesktopNotices.NotificationsPath, DesktopNotices.Notifications, "NotificationClosed", "uu", List(id, 2))
+  }
 
   /** The server gone from the bus (its name let go, its connection closed). */
   def stop(): Unit = {
     connection.ask(DBusConnection.Bus, DBusConnection.BusPath, DBusConnection.Bus, "ReleaseName", "s",
       List(DesktopNotices.Notifications))
     connection.close()
+    worker.shutdown()
   }
 }
