@@ -117,29 +117,43 @@ class WindowReactionsSpec extends FxSpec {
         val f = (_: Int) => ()
         val kept = Window.within(null: Window)(v.attach(f))
         v.reactions -= kept
-        def cost(): Long = {
-          val bean = java.lang.management.ManagementFactory.getThreadMXBean
-            .asInstanceOf[com.sun.management.ThreadMXBean]
-          def once(): Long = {
-            val before = bean.getCurrentThreadAllocatedBytes
-            var i = 0
-            while (i < 20000) {
-              val r = v.attach(f)
-              v @= 1 + (i & 1)
-              v.reactions -= r
-              i += 1
-            }
-            bean.getCurrentThreadAllocatedBytes - before
+        val bean = java.lang.management.ManagementFactory.getThreadMXBean
+          .asInstanceOf[com.sun.management.ThreadMXBean]
+        def once(): Long = {
+          val before = bean.getCurrentThreadAllocatedBytes
+          var i = 0
+          while (i < 20000) {
+            val r = v.attach(f)
+            v @= 1 + (i & 1)
+            v.reactions -= r
+            i += 1
           }
-          once()
-          math.min(once(), math.min(once(), once()))
+          bean.getCurrentThreadAllocatedBytes - before
         }
-        val none = Window.within(null: Window)(cost())
-        Window.reactionsInWindows(false)
-        val off = try cost() finally Window.reactionsInWindows(true)
-        info("20,000 attached, fired and taken out: " + none + " bytes with no window acting, " + off +
-          " with nothing installed")
-        (kept, none <= off, v.attach(f))
+        def off(): Long = {
+          Window.reactionsInWindows(false)
+          try once() finally Window.reactionsInWindows(true)
+        }
+        // Each way measured in turn until both read as they did the turn before: what the loop allocates depends on how
+        // far the JIT has compiled it (64 bytes a turn under C1 alone, 48 under C2 alone, 24 once C2 has inlined
+        // reactify's calls and taken their short-lived objects away), so a way measured while a compile was still to
+        // come read more than the other measured after it (504,576 bytes against 480,000 once in a loaded run, the
+        // way with no window acting measured first). Read alike, both are what the same compiled code makes.
+        var none = Window.within(null: Window)(once())
+        var offs = off()
+        var settled = false
+        var turns = 0
+        while (!settled && turns < 200) {
+          val n = Window.within(null: Window)(once())
+          val o = off()
+          settled = n == none && o == offs
+          none = n
+          offs = o
+          turns += 1
+        }
+        info("20,000 attached, fired and taken out: " + none + " bytes with no window acting, " + offs +
+          " with nothing installed, read alike " + (if (settled) "after " + turns + " turns" else "never in 200 turns"))
+        (kept, settled && none <= offs, v.attach(f))
       }
       kept shouldBe a[reactify.reaction.FunctionReaction[?]]
       plain shouldBe true
