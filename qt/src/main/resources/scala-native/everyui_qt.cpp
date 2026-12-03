@@ -1248,8 +1248,11 @@ public:
       surfacesLost++;
     if (e->type() == QEvent::Expose) motionsLater();   // shown, covered or minimised: its motions run or rest
     if (e->type() != QEvent::UpdateRequest || !frameAsked) return false;
+    // the frame's step, then the window painted as the request asks: it is the window's too (a web view's picture
+    // changed: a call's video, an embed), and one taken for the tick alone left it unpainted while frames were asked
+    // (on X11 an update request comes only for a paint, and a picture moving beside a motion was never put up)
     tick();
-    return true;
+    return false;
   }
 };
 Ticks *ticks = nullptr;
