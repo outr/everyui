@@ -55,6 +55,13 @@ class DriveSpec extends FxSpec {
       action(Drive.answer(Drive.parse("type abc"), ui)) shouldBe "type abc"
       reply(Drive.answer(Drive.parse("tap 1 2"), ui)) should startWith("ok")
     }
+    "pass an input method's marked words on, and their finishing" in {
+      action(Drive.answer(Drive.parse("mark にほ"), ui)) shouldBe "mark にほ"
+      reply(Drive.answer(Drive.parse("mark にほ"), ui)) shouldBe "ok marked 2 characters"
+      action(Drive.answer(Drive.parse("unmark"), ui)) shouldBe "unmark"
+      reply(Drive.answer(Drive.parse("unmark"), ui)) shouldBe "ok unmarked"
+      reply(Drive.answer(Drive.parse("mark"), ui)) shouldBe "error not a command: mark"
+    }
     "press the button named so, at its middle" in {
       val (english, spanish, _) = screen()
       eventually(english.size.width() > 0.0) shouldBe true

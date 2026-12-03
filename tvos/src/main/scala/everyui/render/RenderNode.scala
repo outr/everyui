@@ -32,6 +32,9 @@ class RenderNode(val sg: SGNode) {
   // Whether it is a label (Nodes.text and its kin), and the words it was last given: how many lines they were written
   // with is how tall it is where it does not wrap.
   private[render] var text: Boolean = false
+  // Whether it is a field of the platform's own (an iPhone's or an iPad's: Nodes.input, Nodes.textArea), as big as the
+  // app makes it, whose words the person types in it
+  private[render] var field: Boolean = false
   private var words: String = ""
   // The size the app gave it, -1 for none; whether its words wrap at a width (setWhiteSpace), and where words with no
   // width of their own wrap, kept to their box (setTextLimit), 0 for nowhere.
@@ -107,7 +110,8 @@ class RenderNode(val sg: SGNode) {
   /** A label is as wide as the app made it; else as its words, whole, or as the width they wrap at where they pass it
     * (`setTextLimit`). */
   def getWidth(): Double =
-    if (!text) wholeWidth()
+    if (field) { if (explicitWidth >= 0.0) explicitWidth else uiGetWidth(sg) }
+    else if (!text) wholeWidth()
     else if (explicitWidth >= 0.0) explicitWidth
     else {
       val whole = wholeWidth()
@@ -121,7 +125,8 @@ class RenderNode(val sg: SGNode) {
   /** A label is as tall as the app made it; wrapping at a width (its own, or the limit it is held to), as tall as UIKit
     * lays its lines out there; else one shared line (everyui.font.Face) for each line its words were written with. */
   def getHeight(): Double =
-    if (text && explicitHeight >= 0.0) explicitHeight
+    if (field) { if (explicitHeight >= 0.0) explicitHeight else if (lineHeight > 0.0) lineHeight else uiGetHeight(sg) }
+    else if (text && explicitHeight >= 0.0) explicitHeight
     else if (text && wrapping && (explicitWidth > 0.0 || wrapLimit > 0.0))
       uiTextHeight(sg, if (explicitWidth > 0.0) explicitWidth else wrapLimit)
     else if (lineHeight > 0.0) lineHeight * (if (text) RenderNode.lineCount(words) else 1).toDouble
@@ -354,8 +359,9 @@ class RenderNode(val sg: SGNode) {
   def setCulled(culled: Boolean, found: () => Unit): Unit = ()
   def setEdgeFade(horizontal: Boolean, start: Double, end: Double): Unit = ()
   def setScrollTop(y: Double): Unit = ()
-  /** How far the node has scrolled its own overflow: never, here, where the ScrollContainer shifts the content. */
-  def scrolled(horizontal: Boolean): Double = 0.0
+  /** How far the node has scrolled its own overflow: a box of lines' words, scrolled in its UITextView on an iPhone or
+    * an iPad; never anything else, here, where the ScrollContainer shifts the content. */
+  def scrolled(horizontal: Boolean): Double = if (field) uiFieldScrolled(sg, horizontal) else 0.0
   def scrollSmoothly(to: Double, horizontal: Boolean): Unit = ()
   /** Whether the platform draws this: what a scroll has out of sight is not drawn at all. */
   def setVisible(visible: Boolean): Unit = uiSetVisible(sg, visible)
@@ -592,41 +598,77 @@ class RenderNode(val sg: SGNode) {
   /** Words measure as they will be drawn from the moment they are set. */
   def textMeasurable(ready: () => Unit): Boolean = true
 
-  /** A field here is a line of text (TextInput asks the keyboard for its value), so its contents are its text. */
+  // ---- a field: on an iPhone or an iPad the platform's own (`field`: a UITextField, a UITextView for a box of lines,
+  // FieldBox in swift/runtime/UniversalRuntime.swift), typed in where it is, as Android's EditText is; on an Apple TV a
+  // line of text whose words the platform's keyboard asks for whole (TextInput, `Platform.editField`) ----
+  /** What the field holds (on an Apple TV, the words it shows). */
   def getValue(): String = uiGetText(sg)
+  /** Its words set, the caret after them; not while an input method is composing words the same as these (marked
+    * text), which setting them again would end. */
   def setValue(value: String): Unit = setText(value)
-  def setPlaceholder(text: String): Unit = ()
-  def setInputAction(action: String): Unit = ()
-  // what a field asks for (`Autofill.token`): nothing here fills fields
+  def setPlaceholder(text: String): Unit = if (field) uiFieldPlaceholder(sg, text)
+  /** What the keyboard's return key says it does ("done", "search", "next", "go", "send"): its `returnKeyType`. */
+  def setInputAction(action: String): Unit = if (field) uiFieldAction(sg, action)
+  /** What the field asks for, by its `autocomplete` token (`Autofill.token`): its `textContentType` (so a sign-in
+    * offers AutoFill and the Keychain's passwords, a code from Messages), the keyboard for it (an email address's, a
+    * web address's, a phone number's, a number pad for digits, `numeric` whatever the token), a password's hidden
+    * words, and capitals to start sentences and corrections offered (Android's `prose`) except where it holds a
+    * sign-in, an address, a code or text meant as it is typed (`literal`), which neither. `section`, `name` and
+    * `passkey` are the web's: UIKit has nothing for them. On an Apple TV nothing fills a field here. */
   def setAutofill(token: String, section: String, name: String, passkey: Boolean, literal: Boolean,
-    numeric: Boolean): Unit = ()
+    numeric: Boolean): Unit = if (field) uiFieldHint(sg, token, literal, numeric)
   // a form (`everyui.form.Form`) is a container here: nothing sends it but the app, and nothing offers to save it
   def onSubmit(f: () => Unit): Unit = ()
   def formDone(saved: Boolean): Unit = ()
   def setHiddenUsername(username: String): Unit = ()
-  def onValue(f: String => Unit): Unit = ()
-  // no pasting here: a field is written on the platform's keyboard
-  def onPaste(f: String => everyui.component.types.PasteAction): Unit = ()
-  def onPasteFiles(wanted: () => Boolean, f: List[everyui.file.PickedFile] => Unit): Unit = ()
-  def onInputFocus(f: () => Unit): Unit = ()
-  def onInputDone(f: () => Unit): Unit = ()
-  def onInputAction(f: () => Unit): Unit = ()
-  def selectAllInput(): Unit = ()
-  /** No field of its own here, whose words the platform's keyboard edits: nothing is chosen. */
-  def setSelectOnFocus(on: Boolean): Unit = ()
-  /** No field of its own here: the caret is always after the words. */
-  def getCaret(): Int = 0
-  def setCaret(at: Int): Unit = ()
-  /** Nothing is chosen in a field here: its words are asked for whole (`Platform.editField`), the caret after them. */
-  def getSelectionStart(): Int = 0
-  def getSelectionEnd(): Int = 0
-  def setSelection(start: Int, end: Int): Unit = ()
-  def replaceInput(start: Int, end: Int, words: String): Unit = ()
-  def onSelection(f: (Int, Int) => Unit): Unit = ()
-  /** Out of use: VoiceOver hears it as not enabled (UIKit's trait); a field is only its words, and the app dims it. */
+  /** Every edit the person makes (typing, a paste, an input method's marked text, a dictation), with the field's
+    * words; never the app's own `setValue`. */
+  def onValue(f: String => Unit): Unit = if (field) uiFieldOnValue(sg, f)
+  /** A paste (the edit menu's Paste, a keyboard's Cmd+V), put to `f` with its words before they land. On an Apple TV
+    * there is no pasting: a field is written on the platform's keyboard. */
+  def onPaste(f: String => everyui.component.types.PasteAction): Unit = if (field) uiFieldOnPaste(sg, (words: String) =>
+    f(words) match {
+      case everyui.component.types.PasteAction.Insert => "I"
+      case everyui.component.types.PasteAction.Ignore => "N"
+      case everyui.component.types.PasteAction.InsertText(other) => "T" + other
+    })
+  /** A paste's pictures (a screenshot, a photo copied), each handed over as a PNG with no name of its own, where
+    * `wanted` says the field takes them now; the pasteboard's words beside them still paste as words. */
+  def onPasteFiles(wanted: () => Boolean, f: List[everyui.file.PickedFile] => Unit): Unit =
+    if (field) uiFieldOnPasteFiles(sg, wanted, (mime: String, bytes: Array[Byte]) =>
+      f(List(everyui.file.PickedFile("", bytes.length.toLong, mime, everyui.async.Task.pure(bytes)))))
+  /** The field taking the keyboard: a tap on it while it is edited, or the app's `focusInput`. */
+  def onInputFocus(f: () => Unit): Unit = if (field) uiFieldOnFocus(sg, f)
+  /** The keyboard gone from the field: put away, another field taking it, `focusInput(false)`, or its return key where
+    * the app hears that (`onInputAction`), as the web's blur and Android's Done. */
+  def onInputDone(f: () => Unit): Unit = if (field) uiFieldOnDone(sg, f)
+  /** The keyboard's return key in a field of one line, after `onInputDone`, as Android's action key is heard. A field
+    * whose app does not hear it hears Enter instead, pressed and let go as a keyboard's is (a TextInput's submit). */
+  def onInputAction(f: () => Unit): Unit = if (field) uiFieldOnAction(sg, f)
+  def selectAllInput(): Unit = if (field) uiFieldSelect(sg, 0, getValue().length)
+  /** All of its words chosen as it takes the keyboard, so what is typed next replaces them; not on an Apple TV, whose
+    * fields are only their words, edited in the platform's keyboard. */
+  def setSelectOnFocus(on: Boolean): Unit = if (field) uiFieldSelectOnFocus(sg, on)
+  /** Where the caret is, in characters from the start: the start of what is chosen. On an Apple TV, which has no caret,
+    * 0. */
+  def getCaret(): Int = if (field) uiFieldSelection(sg, false) else 0
+  def setCaret(at: Int): Unit = if (field) uiFieldSelect(sg, at, at)
+  /** Where what is chosen starts and ends, in characters: the caret, both, where nothing is. On an Apple TV nothing is
+    * chosen: a field's words are asked for whole (`Platform.editField`), the caret after them. */
+  def getSelectionStart(): Int = getCaret()
+  def getSelectionEnd(): Int = if (field) uiFieldSelection(sg, true) else 0
+  def setSelection(start: Int, end: Int): Unit = if (field) uiFieldSelect(sg, start, end)
+  /** `start` to `end` replaced by `words` as the keyboard types (UIKit's undo takes it back), the caret after them, and
+    * told as an edit is. */
+  def replaceInput(start: Int, end: Int, words: String): Unit = if (field) uiFieldReplace(sg, start, end, words)
+  /** What is chosen, told as it changes: the caret moved, words chosen, typing. */
+  def onSelection(f: (Int, Int) => Unit): Unit = if (field) uiFieldOnSelection(sg, f)
+  /** Out of use: VoiceOver hears it as not enabled (UIKit's trait), and a field takes no typing; on an Apple TV a field
+    * is only its words, and the app dims it. */
   def setDisabled(disabled: Boolean): Unit = {
     reading().disabled = disabled
     sayToReader()
+    if (field) uiFieldEnabled(sg, !disabled)
   }
   /** Passed over by VoiceOver, with all it holds (its view's accessibilityElementsHidden): what a dialog covers. */
   def setReaderHidden(hidden: Boolean): Unit = uiReaderHidden(sg, hidden)
@@ -636,19 +678,29 @@ class RenderNode(val sg: SGNode) {
   /** What shows its description on the screen: UIKit has no relation for it; its words are said in the hint, after this
     * one's own description, as the focus lands (`readerFocus`). */
   def setDescribedBy(by: Option[RenderNode]): Unit = ()
-  /** A field here is only its words, shown, and new ones are asked for by the app (`Platform.editField`), which a
+  /** Read-only: its words can be chosen and copied, but it takes no typing or paste and brings up no keyboard. On an
+    * Apple TV a field is only its words, and new ones are asked for by the app (`Platform.editField`), which a
     * read-only field does not do: there is nothing to stop. */
-  def setReadOnly(on: Boolean): Unit = ()
-  /** A box of lines here shows its words and does not scroll them: every scroll is the page's. */
-  /** A box of lines' words' height as its field lays them out (Qt's alone): never told here, where a TextView measures
-    * them as the field draws them. */
-  def onWordsHeight(f: Double => Unit): Unit = ()
-  /** Where a box of lines' caret is in its box: (0, 0) here, where the platform's field has no caret of its own, or
-    * the browser follows it itself. */
-  def caretLine(show: Boolean): (Double, Double) = (0.0, 0.0)
+  def setReadOnly(on: Boolean): Unit = if (field) uiFieldReadOnly(sg, on)
+  /** A box of lines' words' height as its UITextView lays them out (with no inset, as a TextView's words are), told as
+    * its words, its width or its face change, so a growing TextArea is as tall as the field draws its lines; never on
+    * an Apple TV, where a TextView measures them. */
+  def onWordsHeight(f: Double => Unit): Unit = if (field) uiFieldOnHeight(sg, f)
+  /** Where a box of lines' caret is in its box, the top and the height of its line (its words' scroll taken), its words
+    * brought to it first where `show` (`scrollRangeToVisible`); (0, 0) for a field of one line, and on an Apple TV,
+    * whose fields have no caret. */
+  def caretLine(show: Boolean): (Double, Double) =
+    if (!field) (0.0, 0.0)
+    else {
+      val top = uiFieldCaretTop(sg, show)
+      (top, uiFieldCaretHeight(sg))
+    }
 
   def setScrollContained(on: Boolean): Unit = ()
-  def focusInput(on: Boolean): Unit = ()
+  /** The keyboard given to the field (on an iPhone, the one on the screen comes up) or taken away from it: its touches
+    * are its own only while it has it, so until then a tap or a drag on it is the app's (the component it is in starts
+    * editing it; a scroll it is in takes the drag), as Android's FieldView is. On an Apple TV, nothing. */
+  def focusInput(on: Boolean): Unit = if (field) uiFieldFocus(sg, on)
 }
 
 object RenderNode {
@@ -694,10 +746,20 @@ object Nodes {
   def container(): RenderNode = new RenderNode(uiContainer())
   /** A drawing (everyui.draw.Drawing): a container its rectangles go in, since nothing here draws paths. */
   def drawing(): RenderNode = container()
-  /** No text field: a line of text, which TextInput fills from the keyboard. */
-  def input(secure: Boolean): RenderNode = label(uiText())
-  /** A box of lines is a field like any other. */
-  def textArea(): RenderNode = label(uiText())
+  /** A text field: on an iPhone or an iPad a UITextField (`Platform.nativeInput`), hiding what is typed for a secret,
+    * with no box or padding of its own; on an Apple TV a line of text, which TextInput fills from the platform's
+    * keyboard. */
+  def input(secure: Boolean): RenderNode = if (Platform.tv()) label(uiText()) else field(uiField(secure, false))
+  /** A box of lines to type in: on an iPhone or an iPad a UITextView, with no box or inset of its own; on an Apple TV a
+    * line of text, as a field is. */
+  def textArea(): RenderNode = if (Platform.tv()) label(uiText()) else field(uiField(false, true))
+
+  // a field's node, which knows it is one
+  private def field(sg: SGNode): RenderNode = {
+    val node = new RenderNode(sg)
+    node.field = true
+    node
+  }
   /** A link: a container; its select follows it. */
   def link(): RenderNode = container()
   /** A drop-down draws itself here: its node is a line of text. */
@@ -1211,8 +1273,10 @@ object Platform {
   /** What the device calls itself, as UIDevice names it: "Apple TV", "iPhone", "iPad". */
   def deviceName(): String = uiDeviceName()
 
-  /** No text fields of its own. */
-  def nativeInput(): Boolean = false
+  /** Whether it has text fields of its own, typed in where they are: an iPhone's and an iPad's (a UITextField, a
+    * UITextView: `Nodes.input`), with the keyboard on the screen or a hardware one. An Apple TV has none: a field
+    * there asks the platform's keyboard for its words (`editField`), which its remote and a nearby iPhone type on. */
+  def nativeInput(): Boolean = !tv()
   /** New words from the platform's keyboard: a text field in a dialog over the app, headed `title`, holding `value`,
     * hiding what is typed when `secure`; its Done hands the words to `done`, and Cancel hands nothing. */
   def editText(title: String, value: String, secure: Boolean, done: String => Unit): Unit =
@@ -1233,7 +1297,10 @@ object Platform {
   /** The screen in the app's units, over the size the app is drawn at (everyui.theme.UiScale): on an iPhone or an iPad
     * the part inside the safe area, which the root is placed in. */
   def screenWidth(): Double = uiScreenWidth() / everyui.theme.UiScale()
-  def screenHeight(): Double = uiScreenHeight() / everyui.theme.UiScale()
+  /** Less what the keyboard on the screen covers while it is up (`uiKeyboardHeight`), so the app is laid out above it
+    * and a field typed in at the bottom (a composer, the last of a form) is in sight, as Android's is; told as it comes
+    * and goes (`onResize`), and a scroll then brings the field being typed in back into view (ScrollContainer). */
+  def screenHeight(): Double = math.max(0.0, uiScreenHeight() - uiKeyboardHeight()) / everyui.theme.UiScale()
   /** The screen across before the size the app is drawn at, which the device's text size is held to. */
   def screenRoom(): Double = uiScreenWidth()
   /** Screen pixels to a layout unit: on an iPhone or an iPad the screen's scale (2 or 3 pixels a point) times the size
@@ -1316,8 +1383,8 @@ object Platform {
   /** No shortcuts are made on a remote. */
   def commandKey(): Boolean = false
 
-  /** `f` as the root changes size: an iPhone or an iPad turned, an iPad's split view or Slide Over. An Apple TV's
-    * screen never changes size. */
+  /** `f` as the root changes size: an iPhone or an iPad turned, an iPad's split view or Slide Over, and the keyboard on
+    * the screen coming, going or changing height (`screenHeight`). An Apple TV's screen never changes size. */
   def onResize(f: () => Unit): Unit = uiOnResize(f)
 
   // Through the runtime, as the Roku backend has them.

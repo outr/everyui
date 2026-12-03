@@ -27,6 +27,8 @@ import everyui.render.Platform
   *   blur       blur as the screensaver draws it: a photo over its blurred copy, and a blur coming clear
   *   hidden     what is made or changed in a hidden panel has its size when the panel shows
   *   autofill   a sign-in and a contact form as autofill and password managers see them
+  *   fields     the platform's own text fields as a person types in them: a name, an email address, a PIN, a search box
+  *              and a box of lines under the keyboard (tvos/iosInputCheck)
   *   rtlscroll  a rail in a right-to-left language, as the web's own scroll holds it
   *   rows       a table of `n=` rows built and then grown a row at a time, timed
   *   swipe      a page of cards a tap is heard on, with a rail across it: a finger swipe scrolls either, however it
@@ -265,6 +267,7 @@ import everyui.render.Platform
   else if (demo == "backdrop") BackdropDemo.run()
   else if (demo == "hidden") HiddenDemo.run()
   else if (demo == "autofill") AutofillDemo.run()
+  else if (demo == "fields") FieldsDemo.run()
   else if (demo == "rtlscroll") RtlScrollDemo.run()
   else if (demo == "rows") RowsDemo.run()
   else if (demo == "swipe") SwipeDemo.run()

@@ -18,6 +18,7 @@
 #   - each demo launched (`--demo=<name>`), left `seconds` to run, and its console read: it fails on "[error]", on a
 #     crash (the app gone before it was stopped, a crash report, a signal noted by the runtime), or where it never
 #     drew its root;
+#   - an Apple TV's fields still the platform's keyboard's: demo=fields says `nativeInput` is false there;
 #   - the lifecycle (uiOnLifecycle; LifecycleDemo logs each away and resumed): the app hands an address to another
 #     app (`--open=App-prefs:`, Platform.openUrl: Settings comes in front) and is brought back (simctl launch), then
 #     the UI test presses the TV button (Home) and comes back, and opens the app switcher and comes back;
@@ -241,6 +242,17 @@ for demo in "${DEMOS[@]}"; do
   elif [ -n "$trouble" ]; then bad "demo $name" "$trouble"
   else ok "demo $name"; fi
 done
+
+# --- an Apple TV has no field of its own: demo=fields says so as it starts (Platform.nativeInput false, its fields
+# asking the platform's keyboard for their words), where it ran among the demos; an iPhone's are tvos/iosInputCheck's
+if [ -f "$LOGS/demo-fields.log" ]; then
+  if grep -aqF "[ui] fields: native false on TvOS" "$LOGS/demo-fields.log"; then
+    ok "Apple TV: no field of its own (nativeInput false), the platform's keyboard asked instead"
+  else
+    bad "Apple TV: no field of its own" \
+      "demo=fields never said \"native false on TvOS\": $(grep -a 'fields:' "$LOGS/demo-fields.log" | head -n 1)"
+  fi
+fi
 
 # --- the lifecycle: an address handed to another app, Home, the app switcher ---------------------------------------
 # One UI test a step (the remote's presses), the app's console read after each: LifecycleDemo counts each away and

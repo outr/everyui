@@ -2684,6 +2684,58 @@ val commit = new SplitButton("Commit", () => commit(),
   moreLabel = "More commit actions")
 ```
 
+### An iPhone's and an iPad's own fields (`Platform.nativeInput`)
+
+On an iPhone and an iPad (everyui-tvos's iOS build: one emitted app, `#if os(iOS)` in its runtime) a field is the
+platform's own, typed in where it is, as on Android and the web: `Platform.nativeInput()` is true there (`!tv()`), and
+an `InputView`, a `TextInput`, a `TextArea`, a `SearchField`, a `Composer` and a `RichTextEditor`'s Markdown are a
+`UITextField`, or a `UITextView` for a box of lines, placed, sized and styled by EveryUI (its face, size, colour,
+italic, letter spacing on a line, its alignment and direction), with no edge, ground or inset of its own. Nothing in
+the app changes: NaboTV's `DeviceField` (`new InputView(secure)`, `node.focusInput(true)`) is the iPhone's own field
+with the keyboard on the screen, not its TV keyboard and not a dialog. An Apple TV keeps its remote's way: no field of
+its own (`nativeInput` false), its fields asking the platform's keyboard for their words (`Platform.editField`).
+
+- **Its words** both ways (`text`): each edit the person makes (typing, a paste, dictation, an input method's words
+  as it composes them) reaches `text`; the app's own does not come back as one. Words the app sets that are the ones
+  an input method is composing (marked text, a Japanese or Chinese keyboard's before they are chosen) leave them
+  composing, so a value bound both ways never ends a composition; Return while composing finishes the words, as the
+  keyboard does, and is not the field's Return.
+- **The keyboard**: `focusInput(true)` gives the field the keyboard and brings the one on the screen up, `false` takes
+  it away; a `TextInput` and a `TextArea` do it as `editing` changes. The field's touches are its own only while it
+  has the keyboard, as Android's field's are: before that a tap on it is the app's (the component round it starts
+  editing it) and a drag on it scrolls the page it is in. A tap on it while it has the keyboard places the caret.
+- **Heard**: `onInputFocus` as it takes the keyboard (the app's `focusInput`, or a tap), `onInputDone` as it gives it
+  up (put away, another field taking it, the focus moved off), and `selected` as the caret moves or words are chosen.
+- **Return** in a field of one line, where the app hears its action (`onInputAction`, as `DeviceField` does), is
+  `onInputDone` and then the action, as Android's action key is. Where it does not, Return is Enter, pressed and let go
+  as a keyboard's is, so a `TextInput` submits (`submitted`) and, with the keyboard on the screen, ends its typing,
+  as on the web. In a box of lines Return is a line break.
+- **What it asks for** (`autofill`, `numeric`, `literal`, `secure`, `action`) is said as UIKit has it: `secure` hides
+  what is typed (`isSecureTextEntry`), as a password's token does; the token is its `textContentType`, so a sign-in
+  offers the Keychain's passwords (`Username`, `CurrentPassword`), a new one suggests one (`NewPassword`) and a code
+  sent by text is offered (`OneTimeCode`); its keyboard follows (an email address's for `Email` and `Username`, a web
+  address's for `Url`, a phone's for `Tel`, the number pad for `OneTimeCode`, a card's number and `numeric` whatever
+  the token); `action` is its return key (Done, Search, Next, Go, Send). Words to be read are capitalised at each
+  sentence and corrections offered, names and addresses capitalised by word, and a sign-in, an address, a code, digits
+  and a `literal` field neither, with no smart quotes or dashes (Android's `prose` and its exceptions).
+- **The caret** (`caret`, `selection`, `select`, `replace`, `selectAll`, `selectOnFocus`) is UIKit's, in a string's
+  UTF-16 units as everywhere; `replace` goes through UIKit's undo.
+- **Pasting** (`pasted`, `pastedFiles`): the edit menu's Paste and a keyboard's Cmd+V are asked about before they land;
+  a pasteboard of pictures offers Paste where the field takes them, and each is handed over as a PNG with no name of
+  its own.
+- **The keyboard over the app**: while the keyboard on the screen is up, `Platform.screenHeight` is the root less what
+  it covers, told as it comes, goes and changes height (`Platform.onResize`), so the app is laid out above it, and a
+  `ScrollContainer` holding the field typed in brings it back into sight (a field at the foot of a form, a composer).
+  After each edit the caret is brought into view in the box's own words and in every scroll it is in
+  (`InputView.showCaret`), as on Android and Qt. An iPad's keyboard that floats covers nothing the app moves for.
+- **VoiceOver** reads the field itself, as UIKit's text field it is: its label (a `TextInput`'s), its hint, its words
+  as its value.
+
+A box of lines' words scroll in it while it is edited, and a growing `TextArea` is as tall as its `UITextView` lays its
+lines out (`onWordsHeight`). Code (`TextArea.code`) wraps its long lines there: a `UITextView` does not scroll
+sideways. `tvos/iosInputCheck` types into all of this on an iPhone simulator (demo=fields), and `tools/apple-drive.sh
+type` types into the field the keyboard is in.
+
 ### TextArea (`everyui.text`)
 
 A box of lines to type in: a commit message, a note. It wraps, scrolls when its lines outgrow it, and shows its
@@ -2769,8 +2821,10 @@ link.readOnly @= true
 
 The web sets the field's `readonly` attribute and `aria-readonly`; the desktop makes the JavaFX field not editable,
 which leaves its look; Android takes the `EditText`'s key listener away and makes its words selectable, so it offers
-no paste and brings up no keyboard, and TalkBack reads it as not editable. A Roku's and an Apple TV's fields are only
-their words, and a read-only one asks the platform's keyboard for nothing when it is clicked.
+no paste and brings up no keyboard, and TalkBack reads it as not editable. An iPhone's and an iPad's field
+takes no typing and brings up no keyboard (a box of lines is not editable), its words still chosen and copied. A
+Roku's and an Apple TV's fields are only their words, and a read-only one asks the platform's keyboard for nothing
+when it is clicked.
 
 ### Literal fields (`literal`)
 
@@ -2787,8 +2841,9 @@ folder.literal @= true          // /home/matt/projects/nabotv, with no red under
 The web sets `spellcheck="false"`, `autocapitalize="none"` and `autocorrect="off"`, as it already did for the
 username, email, url, password and one-time-code autofill tokens. Android's field is plain text with no suggestions
 (`TYPE_TEXT_FLAG_NO_SUGGESTIONS`) and no capitals, rather than the visible-password variation keyboards also honour,
-which would tell autofill it is a password. The desktop (JavaFX) checks no spelling to begin with, and a Roku's and
-an Apple TV's text comes from the platform's own keyboard, which is left as it is.
+which would tell autofill it is a password. An iPhone's and an iPad's field has no capitals, corrections, spell
+checking, smart quotes or smart dashes. The desktop (JavaFX) checks no spelling to begin with, and a Roku's and an
+Apple TV's text comes from the platform's own keyboard, which is left as it is.
 
 ### Fields of digits (`numeric`)
 
@@ -2804,7 +2859,8 @@ pin.numeric @= true             // the number pad, the digits hidden, no code of
 
 The web sets `inputmode="numeric"` (and no spelling, corrections or capitals); a hidden field stays a password field.
 Android makes it a number field (`TYPE_CLASS_NUMBER`), a hidden one a number password
-(`TYPE_NUMBER_VARIATION_PASSWORD`), which takes digits alone. Elsewhere, and on the web, a keyboard or a paste can
+(`TYPE_NUMBER_VARIATION_PASSWORD`), which takes digits alone. An iPhone's and an iPad's field shows the number pad
+(`numberPad`), a hidden one still hidden. Elsewhere, and on the web, a keyboard or a paste can
 still type letters, so a field that must hold digits alone checks them (`pasted`, the form's rules). Its words run
 left to right, as a literal field's do. The desktop has no keyboard of its own, and a Roku's and an Apple TV's is
 the platform's.
@@ -2826,10 +2882,10 @@ address.selectOnFocus @= true    // a click in it, then typing, replaces the add
 
 On the web the choice waits for the press's click, since the browser places the caret as the press goes down and moves
 it again as it lets go; the desktop does the same over JavaFX's field, and Android uses its `EditText`'s own
-`setSelectAllOnFocus`. Left off, each keeps its field's own ways: a browser puts back the field's last choice on Tab,
-and JavaFX chooses all of a field the keys or the app focus anyway (never one a press focuses). A Roku's and an Apple
-TV's fields are only their words, edited in the platform's keyboard: there both change nothing, and focus arriving by
-the remote never chooses anything.
+`setSelectAllOnFocus`. An iPhone's and an iPad's field chooses it all as it takes the keyboard. Left off, each keeps
+its field's own ways: a browser puts back the field's last choice on Tab, and JavaFX chooses all of a field the keys or
+the app focus anyway (never one a press focuses). A Roku's and an Apple TV's fields are only their words, edited in
+the platform's keyboard: there both change nothing, and focus arriving by the remote never chooses anything.
 
 ### Completing what is typed (`completions`, `CompletionSource`)
 
@@ -4109,7 +4165,8 @@ are the platform's `InputView`, where the platform has one. All positions are in
   and `text` follows as it does for typing. The platform's undo takes it back: on the web through the browser's own
   `insertText`, and on the desktop through JavaFX's undo. Android keeps no undo for a field.
 
-On a Roku and an Apple TV there is no field (`field` is None), so nothing can be chosen.
+On an iPhone and an iPad the caret and the choice are UIKit's, and `replace` goes on UIKit's undo. On a Roku and an
+Apple TV there is no field (`field` is None), so nothing can be chosen.
 
 ```scala
 area.field.foreach { input =>
@@ -4159,6 +4216,9 @@ It is asked wherever the platform has a field of its own (`Platform.nativeInput(
   is typed rather than pasted (`commitText`), so it is asked about only where the words typed are the clipboard's and
   run past a line (a newline, or over 80 characters): a short suggestion lands as typed, unasked. Reading the clipboard
   for that is what Android 12 on tells the person of, which is why a word typed is never read against it.
+- **iPhone, iPad**: the field's `paste(_:)`, which the edit menu's Paste and a hardware keyboard's Cmd+V call; the
+  words are the pasteboard's (read as the person pastes, so iOS asks nothing). Other words replace the selection as
+  typed, on UIKit's undo.
 - **Roku, Apple TV**: no pasting (a field is written on the platform's keyboard), so it is never asked.
 
 On the web a phone keyboard's clipboard suggestion is typed too, and is not asked about; nor is text dragged into a
@@ -4200,6 +4260,9 @@ A `Composer` takes them itself, as chips (`Composer.pastedFiles` above decides w
   with no name of its own whatever its provider calls it.
 - **Qt**: its clipboard's files by their own names, else its picture, kept as a PNG in the temporary directory
   ("everyui-paste-<pid>-<n>.png", `FileAccess.pasteFile`) and handed over with no name of its own.
+- **iPhone, iPad**: the pasteboard's pictures (`UIPasteboard.images`), each encoded as a PNG and handed over with no
+  name of its own, its words still landing; the edit menu offers Paste for a pasteboard of pictures alone where the
+  field takes them.
 - **Roku, Apple TV**: no pasting, so it is never heard.
 
 ### ColorPicker (`everyui.color`)
@@ -9638,6 +9701,9 @@ On each platform:
   under it. Something the app did not make (a manager's menu, a frame) keeps its keys and its focus.
 - **Android.** The field's `autofillHints`, its keyboard (`inputType`) and whether it is filled at all (Android 8 and
   later); `succeeded()` commits the autofill session, the save prompt, and `abandoned()` cancels it.
+- **iPhone and iPad.** The field's `textContentType`, its keyboard and a password's hidden words, so AutoFill offers
+  the Keychain's passwords on a sign-in, suggests a strong one for `NewPassword` and offers a code sent by text for
+  `OneTimeCode` (`An iPhone's and an iPad's own fields`, above). A `Form` is a container there: the app sends it.
 - **Apple TV.** Where the platform has no text field of its own a `TextInput` asks the platform's keyboard: a dialog
   whose field says what it asks for (`textContentType`), so a sign-in offers AutoFill from the Keychain and a nearby
   iPhone can fill it.

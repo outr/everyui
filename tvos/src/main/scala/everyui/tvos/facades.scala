@@ -611,3 +611,97 @@ class SGNode
 @native object uiPdfClose {
   def apply(doc: Int): Unit = native.value
 }
+
+// ---- a field of the platform's own: on an iPhone or an iPad a UITextField, or a UITextView for a box of lines, in a
+// view of the runtime's (FieldBox, swift/runtime/UniversalRuntime.swift); an Apple TV's fields are words the platform's
+// keyboard asks for (uiEditText), so on tvOS these make an empty view and do nothing ----
+/** A field: hiding what is typed (`secure`), or a box of lines (`multiline`). */
+@native object uiField {
+  def apply(secure: Boolean, multiline: Boolean): SGNode = native.value
+}
+/** The keyboard given to the field (its touches its own while it has it) or taken away. */
+@native object uiFieldFocus {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+/** What it says while it is empty. */
+@native object uiFieldPlaceholder {
+  def apply(node: SGNode, text: String): Unit = native.value
+}
+/** What it asks for, by its `autocomplete` token (`Autofill.token`, "" for nothing said): its `textContentType`, its
+  * keyboard, and its capitals and corrections, none where `literal`; a number pad where `numeric`. */
+@native object uiFieldHint {
+  def apply(node: SGNode, token: String, literal: Boolean, numeric: Boolean): Unit = native.value
+}
+/** What the keyboard's return key says ("done", "search", "next", "go", "send"). */
+@native object uiFieldAction {
+  def apply(node: SGNode, action: String): Unit = native.value
+}
+/** Read-only (chosen and copied, never typed into, no keyboard), or a field again; out of use, or in use again. */
+@native object uiFieldReadOnly {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+@native object uiFieldEnabled {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+/** All of it chosen as it takes the keyboard, or not. */
+@native object uiFieldSelectOnFocus {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+/** Where what is chosen starts (`end` false) or ends, in UTF-16 units; `start` to `end` chosen (each kept within its
+  * words); `start` to `end` replaced by `words`, as typed, the caret after them. */
+@native object uiFieldSelection {
+  def apply(node: SGNode, end: Boolean): Int = native.value
+}
+@native object uiFieldSelect {
+  def apply(node: SGNode, start: Int, end: Int): Unit = native.value
+}
+@native object uiFieldReplace {
+  def apply(node: SGNode, start: Int, end: Int, words: String): Unit = native.value
+}
+/** A box of lines' caret: the top of its line in the box as it shows (its words' scroll taken), its words scrolled to
+  * it first where `show`; then that line's height. 0 and 0 for a field of one line, or with no caret. */
+@native object uiFieldCaretTop {
+  def apply(node: SGNode, show: Boolean): Double = native.value
+}
+@native object uiFieldCaretHeight {
+  def apply(node: SGNode): Double = native.value
+}
+/** How far a box of lines' words are scrolled, down or (`across`) along their lines. */
+@native object uiFieldScrolled {
+  def apply(node: SGNode, across: Boolean): Double = native.value
+}
+/** Each edit, with its words; the keyboard taken by the field (a tap, or the app); the keyboard gone from it; its
+  * return key, where the app hears it (else the app hears Enter, as a keyboard's); what is chosen, as it changes; a box
+  * of lines' words' height as it lays them out. */
+@native object uiFieldOnValue {
+  def apply(node: SGNode, f: String => Unit): Unit = native.value
+}
+@native object uiFieldOnFocus {
+  def apply(node: SGNode, f: () => Unit): Unit = native.value
+}
+@native object uiFieldOnDone {
+  def apply(node: SGNode, f: () => Unit): Unit = native.value
+}
+@native object uiFieldOnAction {
+  def apply(node: SGNode, f: () => Unit): Unit = native.value
+}
+@native object uiFieldOnSelection {
+  def apply(node: SGNode, f: (Int, Int) => Unit): Unit = native.value
+}
+@native object uiFieldOnHeight {
+  def apply(node: SGNode, f: Double => Unit): Unit = native.value
+}
+/** A paste's words put to `f` before they land, which answers "I" (they land), "N" (nothing does) or "T" and the words
+  * that land in their place. */
+@native object uiFieldOnPaste {
+  def apply(node: SGNode, f: String => String): Unit = native.value
+}
+/** A paste's pictures, each to `f` as its type and its bytes, where `wanted` says the field takes them now. */
+@native object uiFieldOnPasteFiles {
+  def apply(node: SGNode, wanted: () => Boolean, f: (String, Array[Byte]) => Unit): Unit = native.value
+}
+/** How much of the root the on-screen keyboard covers from its bottom, in the root's points: 0 where it is down, on
+  * an Apple TV, and where the keyboard floats over the screen (an iPad's undocked one). */
+@native object uiKeyboardHeight {
+  def apply(): Double = native.value
+}

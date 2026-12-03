@@ -15,7 +15,10 @@ import everyui.theme.UiScale
   *   - `tap x y`, `hold x y [ms]` (a long press, 600 by default), `swipe x1 y1 x2 y2 [ms]` (300 by default)
   *   - `key name`: the web's names (`ArrowDown`, `Enter`, `Escape`) or `up`, `down`, `left`, `right`, `select` (`ok`,
   *     `enter`), `back` (`menu`), `escape`, `tab`, `space`, `backspace`, `play`
-  *   - `type words`: into the text dialog that is up, or else a key for each character
+  *   - `type words`: into the text dialog that is up, else the platform's field being typed in (an iPhone's), or else
+  *     a key for each character
+  *   - `mark words`, `unmark`: words an input method composes (marked text, as a Japanese keyboard's are before they
+  *     are chosen) in the platform's field being typed in, and those words finished as they are
   *   - `press label`: a tap on the middle of the component showing that is named so (`nameOf`: its semantics
   *     label, else its words), the same words first, then in any case, then a part of them; of those, what can take
   *     the focus before what cannot, and the smallest
@@ -27,7 +30,7 @@ import everyui.theme.UiScale
   *     `focused`: what has the focus; `ping`: the platform, the device and whether a remote drives it
   *
   * Actions are `tap x y`, `hold x y ms`, `swipe x1 y1 x2 y2 ms` in the app's units (inside the safe area, over the
-  * size it is drawn at), `key name`, `type words`, and `say`, which does nothing. */
+  * size it is drawn at), `key name`, `type words`, `mark words`, `unmark`, and `say`, which does nothing. */
 object Drive {
   /** Between an answer's action and its reply. (Built of a plain literal: an interpolated one's escapes are left to
     * the runtime, which the Roku and Swift emitters do not run.) */
@@ -100,6 +103,8 @@ object Drive {
         val name = keyName(c.words)
         s"key $name${Sep}ok key $name"
       case "type" if c.words.nonEmpty => s"type ${c.words}${Sep}ok typed ${c.words.length} characters"
+      case "mark" if c.words.nonEmpty => s"mark ${c.words}${Sep}ok marked ${c.words.length} characters"
+      case "unmark" => s"unmark${Sep}ok unmarked"
       case "press" if c.words.nonEmpty =>
         find(root, c.words) match {
           case Some(found) =>

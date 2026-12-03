@@ -72,6 +72,7 @@ func uiHooks() -> [V] {
     all.append(contentsOf: [Pictures.svg, Pictures.failed])
     all.append(contentsOf: uiPointerRoots())
     all.append(contentsOf: uiWebRoots())
+    all.append(contentsOf: uiFieldRoots())
     all.append(contentsOf: uiMediaRoots())
     for box in SocketDelegate.shared.boxes.values { all.append(contentsOf: [box.onOpen, box.onText, box.onClose]) }
     return all
@@ -195,11 +196,15 @@ func uiText() -> V {
     return .vRef(l)
 }
 
-func uiGetText(_ node: V) -> V { .vStr((view(node) as? UILabel)?.text ?? "") }
+func uiGetText(_ node: V) -> V {
+    if let s = fieldText(view(node)) { return .vStr(s) }
+    return .vStr((view(node) as? UILabel)?.text ?? "")
+}
 
 /// The words, as many lines as they were written with (a line break in them is one, as Android's setText has it):
 /// a label is otherwise one line, and showed the words up to the first break alone.
 func uiSetText(_ node: V, _ text: V) -> V {
+    if fieldSetText(view(node), rtS(text)) { return .vNull }
     guard let l = view(node) as? UILabel else { return .vNull }
     let s = rtS(text)
     l.numberOfLines = (l as? OutlinedLabel)?.wraps == true ? 0 : uiLineCount(s)
@@ -234,6 +239,7 @@ func uiTextHeight(_ node: V, _ width: V) -> V {
 
 /// Where a label's lines sit and which way its words run (OutlinedLabel.styled).
 func uiSetTextAlign(_ node: V, _ align: V, _ direction: V) -> V {
+    if fieldAlign(view(node), rtS(align), rtS(direction)) { return .vNull }
     guard let l = view(node) as? OutlinedLabel else { return .vNull }
     l.align = rtS(align)
     l.direction = rtS(direction)
@@ -245,6 +251,7 @@ func uiSetTextAlign(_ node: V, _ align: V, _ direction: V) -> V {
 func uiSetDirection(_ rtl: V) -> V {
     UI.rtl = rtB(rtl)
     for l in OutlinedLabel.all.allObjects { l.styled(l.text) }
+    fieldsRestyle()
     return .vNull
 }
 
@@ -378,12 +385,14 @@ func uiSetRootScale(_ factor: V) -> V {
 }
 
 func uiSetFontSize(_ node: V, _ size: V) -> V {
+    if fieldFont(view(node), { $0.withSize(dbl(size)) }) { return .vNull }
     if let l = view(node) as? UILabel { l.font = l.font.withSize(dbl(size)); place(l, geo(l)) }
     return .vNull
 }
 
 /// `"#rrggbb"` onto a label's text colour.
 func uiSetColor(_ node: V, _ hex: V) -> V {
+    if fieldColor(view(node), uiColor(rtS(hex))) { return .vNull }
     (view(node) as? UILabel)?.textColor = uiColor(rtS(hex))
     return .vNull
 }
@@ -401,6 +410,9 @@ func uiSetTextOutline(_ node: V, _ width: V, _ hex: V) -> V {
 /// A face by its file in the app's `fonts/` (Faces' choice for a family and weight), or the system's at a CSS weight
 /// for ""; size in points, the label's own for 0.
 func uiSetFont(_ node: V, _ file: V, _ weight: V, _ size: V) -> V {
+    if fieldFont(view(node), { font(rtS(file), Int(dbl(weight)), dbl(size) > 0 ? dbl(size) : Double($0.pointSize)) }) {
+        return .vNull
+    }
     guard let l = view(node) as? UILabel else { return .vNull }
     l.font = font(rtS(file), Int(dbl(weight)), dbl(size) > 0 ? dbl(size) : Double(l.font.pointSize))
     place(l, geo(l))
@@ -409,6 +421,7 @@ func uiSetFont(_ node: V, _ file: V, _ weight: V, _ size: V) -> V {
 
 /// Extra space after each letter of a label, in points (0 for the face's own): UIKit's kern.
 func uiSetLetterSpacing(_ node: V, _ px: V) -> V {
+    if fieldKern(view(node), dbl(px)) { return .vNull }
     guard let l = view(node) as? OutlinedLabel else { return .vNull }
     l.kern = CGFloat(dbl(px))
     place(l, geo(l))
@@ -418,21 +431,26 @@ func uiSetLetterSpacing(_ node: V, _ px: V) -> V {
 /// A label's face made italic: the face's own italic where UIKit finds one, else its upright letters slanted (a
 /// shear, as a browser slants a face that has no italic). Upright again is the face set afresh (`uiSetFont`).
 func uiSetItalic(_ node: V) -> V {
+    if fieldFont(view(node), italicOf) { return .vNull }
     guard let l = view(node) as? UILabel else { return .vNull }
-    let d = l.font.fontDescriptor
-    if let italic = d.withSymbolicTraits(d.symbolicTraits.union(.traitItalic)) {
-        l.font = UIFont(descriptor: italic, size: l.font.pointSize)
-    } else {
-        l.font = UIFont(descriptor: d.withMatrix(CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0)),
-                        size: l.font.pointSize)
-    }
+    l.font = italicOf(l.font)
     place(l, geo(l))
     return .vNull
+}
+
+/// A face's italic: its own where UIKit finds one, else its upright letters slanted.
+func italicOf(_ f: UIFont) -> UIFont {
+    let d = f.fontDescriptor
+    if let italic = d.withSymbolicTraits(d.symbolicTraits.union(.traitItalic)) {
+        return UIFont(descriptor: italic, size: f.pointSize)
+    }
+    return UIFont(descriptor: d.withMatrix(CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0)), size: f.pointSize)
 }
 
 /// A label's text width at exactly `size` points of its face: the advance width, as a browser measures it, its
 /// letter spacing with it.
 func uiTextWidth(_ node: V, _ uri: V, _ size: V) -> V {
+    if let w = fieldWidth(view(node), dbl(size)) { return .vDbl(w) }
     guard let l = view(node) as? UILabel else { return .vDbl(0) }
     let f = l.font.withSize(dbl(size))
     let w = ((l.text ?? "") as NSString).size(withAttributes: [.font: f, .kern: (l as? OutlinedLabel)?.kern ?? 0]).width
@@ -1456,6 +1474,9 @@ func uiKeyEvent(_ press: UIPress, _ pressed: Bool) -> Bool {
     if name.isEmpty { name = uiRemoteName(press) }
     #endif
     if name.isEmpty { return false }
+    // Return in a field of one line is its own (FieldBox.textFieldShouldReturn), which tells the app: heard here as
+    // well, the app would have it twice
+    if name == "Enter" && fieldTakesReturn() { return false }
     return uiKey(name, pressed)
 }
 
@@ -2208,6 +2229,713 @@ func uiWebRelease(_ node: V) -> V { .vNull }
 
 #endif
 
+// MARK: - fields: the platform's own text fields on an iPhone or an iPad (Nodes.input, Nodes.textArea)
+
+#if os(iOS)
+
+/// A field's one line: a UITextField whose pastes are put to the app before they land (FieldBox.pasted).
+final class FieldLine: UITextField {
+    weak var box: FieldBox?
+
+    override func paste(_ sender: Any?) {
+        if box?.pasted() != true { super.paste(sender) }
+    }
+
+    /// Paste offered for a pasteboard of pictures alone too, where the app takes them (`InputView.pastedFiles`).
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(UIResponderStandardEditActions.paste(_:)), box?.takesPictures() == true { return true }
+        return super.canPerformAction(action, withSender: sender)
+    }
+}
+
+/// A box of lines: a UITextView, its pastes put to the app as a line's are.
+final class FieldLines: UITextView {
+    weak var box: FieldBox?
+
+    override func paste(_ sender: Any?) {
+        if box?.pasted() != true { super.paste(sender) }
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(UIResponderStandardEditActions.paste(_:)), box?.takesPictures() == true { return true }
+        return super.canPerformAction(action, withSender: sender)
+    }
+}
+
+/// A field of the platform's own, as Android's FieldView is: a UITextField (`line`) or, for a box of lines, a UITextView
+/// (`lines`), filling a view EveryUI places and sizes, with no edge, ground or inset of its own (the app's component
+/// draws its box). Its touches are its own only while it has the keyboard (`focus`), which the app gives it (a tap on
+/// the component round it, its `focusInput`): until then a tap or a drag on it goes through to the root's controller
+/// and the app (uiTouch), so a scroll it is in takes a drag that starts on it. What the person does in it is told to the
+/// program's hooks: each edit's words (typing, a paste, an input method's marked text), the keyboard taken and gone, the
+/// return key, what is chosen, a box's words' height; a paste is put to the app before it lands.
+final class FieldBox: UIView, UITextFieldDelegate, UITextViewDelegate {
+    /// Every field, held weakly: the collector's roots (uiFieldRoots), the app's direction (uiSetDirection).
+    static let live = NSHashTable<FieldBox>.weakObjects()
+    /// The field the keyboard is in, if it is one of these.
+    static weak var editingNow: FieldBox? = nil
+
+    let line: FieldLine?
+    let lines: FieldLines?
+    /// A box of lines' words while it is empty (a UITextView has no placeholder of its own).
+    let hintLabel = UILabel()
+    /// The program's hooks: each edit's words, the keyboard taken, the keyboard gone, the return key, what is chosen, a
+    /// box's words' height, a paste's words, whether a paste's pictures are wanted, and the pictures.
+    var valued: V = .vNull
+    var focused: V = .vNull
+    var done: V = .vNull
+    var acted: V = .vNull
+    var chose: V = .vNull
+    var measured: V = .vNull
+    var pasting: V = .vNull
+    var wantsPictures: V = .vNull
+    var pictures: V = .vNull
+    /// Whether it has the keyboard, or is being given it.
+    var editing = false
+    var readOnly = false
+    var selectsAll = false
+    /// Made to hide what is typed (`Nodes.input(secure)`): a hint dropped never shows it, as on the web.
+    let madeSecret: Bool
+    var align = "start"
+    var direction = ""
+    var placeholder = ""
+    /// The words' height last told, and the selection.
+    var wordsTall = -1.0
+    var toldFrom = -1
+    var toldTo = -1
+    /// The caret's line's height, read with its top (caretTop).
+    var caretTall = 0.0
+
+    init(secure: Bool, multiline: Bool) {
+        madeSecret = secure
+        if multiline {
+            let t = FieldLines(frame: .zero, textContainer: nil)
+            t.backgroundColor = .clear
+            t.textContainerInset = .zero
+            t.textContainer.lineFragmentPadding = 0
+            t.isScrollEnabled = true
+            t.font = UIFont.systemFont(ofSize: 16)
+            t.textColor = uiColor("#1c1b1f")
+            t.autocapitalizationType = .sentences
+            t.autocorrectionType = .default
+            line = nil
+            lines = t
+        } else {
+            let f = FieldLine(frame: .zero)
+            f.borderStyle = .none
+            f.backgroundColor = .clear
+            f.contentVerticalAlignment = .center
+            f.font = UIFont.systemFont(ofSize: 16)
+            f.textColor = uiColor("#1c1b1f")
+            f.returnKeyType = .done
+            f.isSecureTextEntry = secure
+            f.autocapitalizationType = secure ? .none : .sentences
+            f.autocorrectionType = secure ? .no : .default
+            line = f
+            lines = nil
+        }
+        super.init(frame: .zero)
+        clipsToBounds = false
+        if let f = line {
+            f.box = self
+            f.delegate = self
+            f.addTarget(self, action: #selector(edited), for: .editingChanged)
+        }
+        if let t = lines {
+            t.box = self
+            t.delegate = self
+        }
+        editor.isUserInteractionEnabled = false
+        addSubview(editor)
+        if lines != nil {
+            hintLabel.numberOfLines = 0
+            hintLabel.isUserInteractionEnabled = false
+            hintLabel.isHidden = true
+            hintLabel.isAccessibilityElement = false
+            addSubview(hintLabel)
+        }
+        FieldBox.live.add(self)
+        FieldKeyboard.watch()
+        restyle()
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    /// The view that is the field, and its text input.
+    var editor: UIView {
+        if let f = line { return f }
+        if let t = lines { return t }
+        return self
+    }
+    var input: (UIView & UITextInput)? {
+        if let f = line { return f }
+        return lines
+    }
+    var words: String { line?.text ?? lines?.text ?? "" }
+    var face: UIFont { line?.font ?? lines?.font ?? UIFont.systemFont(ofSize: 16) }
+    var ink: UIColor { line?.textColor ?? lines?.textColor ?? .black }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        editor.frame = bounds
+        if lines != nil {
+            let room = hintLabel.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude))
+            hintLabel.frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(bounds.height, room.height))
+            // its width may have changed, and its lines with it: told once the layout is done
+            DispatchQueue.main.async { [weak self] in self?.measure() }
+        }
+    }
+
+    /// Its words set by the app, the caret after them; not while an input method composes words that are already these,
+    /// which setting them again would end (marked text).
+    func setWords(_ s: String) {
+        if let i = input, i.markedTextRange != nil, s == words { return }
+        if let f = line { f.text = s } else { lines?.text = s }
+        if direction == "auto" { restyle() }
+        hintLabel.isHidden = placeholder.isEmpty || !s.isEmpty
+        measure()
+        choseNow()
+    }
+
+    /// Where its lines sit and which way its words run (OutlinedLabel's rule: "start", "center", "end"; "" the app's,
+    /// "auto" their own first letter's, "ltr", "rtl"), its caret's side with them, and its placeholder in its words'
+    /// colour, fainter.
+    func restyle() {
+        let rtl = uiRightToLeft(direction, words)
+        let side: NSTextAlignment = align == "center" ? .center : ((align == "end") != rtl ? .right : .left)
+        line?.textAlignment = side
+        lines?.textAlignment = side
+        hintLabel.textAlignment = side
+        editor.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
+        let faint = ink.withAlphaComponent(0.45)
+        if let f = line {
+            f.attributedPlaceholder = placeholder.isEmpty ? nil :
+                NSAttributedString(string: placeholder, attributes: [.foregroundColor: faint, .font: face])
+        }
+        hintLabel.text = placeholder
+        hintLabel.font = face
+        hintLabel.textColor = faint
+        hintLabel.isHidden = placeholder.isEmpty || !words.isEmpty
+    }
+
+    func setFace(_ f: UIFont) {
+        line?.font = f
+        lines?.font = f
+        restyle()
+        measure()
+    }
+
+    func setInk(_ c: UIColor) {
+        line?.textColor = c
+        lines?.textColor = c
+        restyle()
+    }
+
+    // ---- what the person does in it, told to the app ----
+
+    @objc func edited() { changed() }
+
+    func textViewDidChange(_ t: UITextView) { changed() }
+
+    /// An edit: its words to the app, its direction and placeholder with them, a box's height.
+    func changed() {
+        if direction == "auto" { restyle() }
+        hintLabel.isHidden = placeholder.isEmpty || !words.isEmpty
+        if rtIsFn(valued) { RtGuard("a field's words", valued, [.vStr(words)]) }
+        measure()
+    }
+
+    func textFieldDidChangeSelection(_ f: UITextField) { choseNow() }
+
+    func textViewDidChangeSelection(_ t: UITextView) { choseNow() }
+
+    /// What is chosen, told where it changed.
+    func choseNow() {
+        guard rtIsFn(chose) else { return }
+        let (from, to) = selection()
+        if from == toldFrom && to == toldTo { return }
+        toldFrom = from
+        toldTo = to
+        RtGuard("a field's selection", chose, [.vInt(from), .vInt(to)])
+    }
+
+    func textFieldDidBeginEditing(_ f: UITextField) { began() }
+
+    func textViewDidBeginEditing(_ t: UITextView) { began() }
+
+    func textFieldDidEndEditing(_ f: UITextField) { ended() }
+
+    func textViewDidEndEditing(_ t: UITextView) { ended() }
+
+    /// The keyboard taken: its touches its own, all of it chosen where it asks (`selectsAll`), and the app told.
+    func began() {
+        editing = true
+        editor.isUserInteractionEnabled = true
+        FieldBox.editingNow = self
+        if selectsAll { DispatchQueue.main.async { [weak self] in self?.select(0, Int.max) } }
+        if rtIsFn(focused) { RtGuard("a field's focus", focused, []) }
+    }
+
+    /// The keyboard gone: its touches the app's again, the app told, and a hardware keyboard's presses the root's
+    /// controller's again (the first responder they come to), unless another field has the keyboard now.
+    func ended() {
+        editing = false
+        editor.isUserInteractionEnabled = false
+        if FieldBox.editingNow === self { FieldBox.editingNow = nil }
+        if rtIsFn(done) { RtGuard("a field's keyboard", done, []) }
+        DispatchQueue.main.async {
+            if FieldBox.editingNow == nil, let c = UI.root?.window?.rootViewController, !c.isFirstResponder {
+                _ = c.becomeFirstResponder()
+            }
+        }
+    }
+
+    /// The return key of a field of one line: where the app hears it (`onInputAction`), the keyboard's end and then its
+    /// action, as Android's action key; else Enter, pressed and let go, as a keyboard's (a TextInput's submit). Never
+    /// a line break. An input method composing words takes Return itself to finish them, and this is not asked.
+    func textFieldShouldReturn(_ f: UITextField) -> Bool {
+        if rtIsFn(acted) {
+            if rtIsFn(done) { RtGuard("a field's return key", done, []) }
+            RtGuard("a field's return key", acted, [])
+        } else {
+            uiKey("Enter", true)
+            uiKey("Enter", false)
+        }
+        return false
+    }
+
+    /// Nothing typed into a read-only field.
+    func textField(_ f: UITextField, shouldChangeCharactersIn range: NSRange, replacementString s: String) -> Bool {
+        !readOnly
+    }
+
+    // ---- what the app does to it ----
+
+    /// The keyboard given to it, or taken away: its touches its own only while it has it. Given before it is in a
+    /// window (put on the screen in the same turn), it takes it on the next.
+    func focus(_ on: Bool) {
+        if on {
+            editing = true
+            editor.isUserInteractionEnabled = true
+            if editor.isFirstResponder { return }
+            if editor.window != nil { _ = editor.becomeFirstResponder() }
+            else {
+                DispatchQueue.main.async { [weak self] in
+                    if let s = self, s.editing, !s.editor.isFirstResponder { _ = s.editor.becomeFirstResponder() }
+                }
+            }
+        } else {
+            editing = false
+            if editor.isFirstResponder { _ = editor.resignFirstResponder() }
+            editor.isUserInteractionEnabled = false
+        }
+    }
+
+    /// Where what is chosen starts and ends, in UTF-16 units (a Scala string's): the end of its words where nothing is.
+    func selection() -> (Int, Int) {
+        guard let i = input, let r = i.selectedTextRange else {
+            let n = words.utf16.count
+            return (n, n)
+        }
+        return (i.offset(from: i.beginningOfDocument, to: r.start), i.offset(from: i.beginningOfDocument, to: r.end))
+    }
+
+    /// `a` to `b` chosen, each kept within its words.
+    func select(_ a: Int, _ b: Int) {
+        guard let i = input else { return }
+        let n = words.utf16.count
+        let from = max(0, min(min(a, b), n)), to = max(0, min(max(a, b), n))
+        guard let p = i.position(from: i.beginningOfDocument, offset: from),
+              let q = i.position(from: i.beginningOfDocument, offset: to) else { return }
+        i.selectedTextRange = i.textRange(from: p, to: q)
+        choseNow()
+    }
+
+    /// `a` to `b` replaced by `with` as typed (UIKit's undo takes it back), the caret after them, told as an edit.
+    func replace(_ a: Int, _ b: Int, _ with: String) {
+        select(a, b)
+        insert(with)
+    }
+
+    /// `s` in place of what is chosen, as typed, told as an edit.
+    func insert(_ s: String) {
+        guard let i = input, let r = i.selectedTextRange else { return }
+        i.replace(r, withText: s)
+        changed()
+        choseNow()
+    }
+
+    /// Whether a paste's pictures go to the app now: it takes them (`InputView.pastedFiles`) and the pasteboard has some.
+    func takesPictures() -> Bool {
+        guard !readOnly, rtIsFn(wantsPictures), rtIsFn(pictures) else { return false }
+        return rtB(RtGuard("a paste", wantsPictures, [])) && UIPasteboard.general.hasImages
+    }
+
+    /// A paste (the edit menu's Paste, a keyboard's Cmd+V), before it lands: its pictures handed to the app where it
+    /// takes them, each as a PNG; its words put to the app (`pasting`), and landing as they are, not at all ("N"), or as
+    /// other words ("T"). Whether it was dealt with here; else UIKit pastes as ever. A read-only field takes none.
+    func pasted() -> Bool {
+        if readOnly { return true }
+        let board = UIPasteboard.general
+        var gave = false
+        if takesPictures() {
+            for picture in board.images ?? [] {
+                guard let png = picture.pngData() else { continue }
+                RtGuard("a paste", pictures, [.vStr("image/png"), rtArr(png.map { V.vInt(Int(Int8(bitPattern: $0))) })])
+                gave = true
+            }
+        }
+        let said = board.hasStrings ? (board.string ?? "") : ""
+        if said.isEmpty { return gave }
+        let answer = rtIsFn(pasting) ? rtS(RtGuard("a paste", pasting, [.vStr(said)])) : "I"
+        if answer.hasPrefix("N") { return true }
+        if answer.hasPrefix("T") {
+            insert(String(answer.dropFirst()))
+            return true
+        }
+        if gave {
+            insert(said)
+            return true
+        }
+        return false
+    }
+
+    /// Read-only: chosen and copied, never typed into, and no keyboard brought up for it; or a field again.
+    func setReadOnly(_ on: Bool) {
+        readOnly = on
+        lines?.isEditable = !on && (line?.isEnabled ?? true)
+        if let f = line {
+            f.inputView = on ? UIView(frame: .zero) : nil
+            if f.isFirstResponder { f.reloadInputViews() }
+        }
+    }
+
+    /// Out of use, or in use again: one out of use gives the keyboard up.
+    func setEnabled(_ on: Bool) {
+        line?.isEnabled = on
+        lines?.isEditable = on && !readOnly
+        lines?.isSelectable = on
+        if !on { focus(false) }
+    }
+
+    /// What it asks for, by its `autocomplete` token: its `textContentType` (AutoFill: the Keychain's passwords, a new
+    /// one suggested, a code from Messages), its keyboard (an email address's, a web address's, a phone's, a number
+    /// pad), a password's words hidden, and capitals and corrections as Android's `prose` has them: sentences
+    /// capitalised and corrections offered, names and addresses by word, and none of either (nor smart quotes and
+    /// dashes) for a sign-in, an address, a code, digits, or text meant as it is typed (`literal`).
+    func hint(_ token: String, _ literal: Bool, _ numeric: Bool) {
+        let password = token == "current-password" || token == "new-password"
+        var keyboard: UIKeyboardType = .default
+        switch token {
+        case "email", "username": keyboard = .emailAddress
+        case "tel": keyboard = .phonePad
+        case "url": keyboard = .URL
+        case "one-time-code", "cc-number", "cc-csc": keyboard = .numberPad
+        case "one-time-code-text": keyboard = .asciiCapable
+        default: break
+        }
+        if numeric { keyboard = .numberPad }
+        let typedAsIs = literal || numeric || password || madeSecret || ["email", "username", "url", "tel",
+            "one-time-code", "one-time-code-text", "cc-number", "cc-csc"].contains(token)
+        let byWord = ["name", "given-name", "additional-name", "family-name", "nickname", "cc-name", "organization",
+            "street-address", "address-line1", "address-line2", "address-level1", "address-level2", "country"]
+            .contains(token)
+        let capitals: UITextAutocapitalizationType = typedAsIs ? .none : (byWord ? .words : .sentences)
+        let corrections: UITextAutocorrectionType = typedAsIs ? .no : .default
+        let spelling: UITextSpellCheckingType = typedAsIs ? .no : .default
+        let smart = literal || typedAsIs
+        let content = token == "off" ? nil : uiContentType(token)
+        if let f = line {
+            f.keyboardType = keyboard
+            f.autocapitalizationType = capitals
+            f.autocorrectionType = corrections
+            f.spellCheckingType = spelling
+            f.smartQuotesType = smart ? .no : .default
+            f.smartDashesType = smart ? .no : .default
+            f.smartInsertDeleteType = smart ? .no : .default
+            f.textContentType = content
+            if password || madeSecret { f.isSecureTextEntry = true }
+            if f.isFirstResponder { f.reloadInputViews() }
+        }
+        if let t = lines {
+            t.keyboardType = keyboard
+            t.autocapitalizationType = capitals
+            t.autocorrectionType = corrections
+            t.spellCheckingType = spelling
+            t.smartQuotesType = smart ? .no : .default
+            t.smartDashesType = smart ? .no : .default
+            t.smartInsertDeleteType = smart ? .no : .default
+            t.textContentType = content
+            if t.isFirstResponder { t.reloadInputViews() }
+        }
+    }
+
+    /// What the return key of a field of one line says.
+    func action(_ named: String) {
+        guard let f = line else { return }
+        var key: UIReturnKeyType = .done
+        switch named {
+        case "search": key = .search
+        case "next": key = .next
+        case "go": key = .go
+        case "send": key = .send
+        default: key = .done
+        }
+        f.returnKeyType = key
+        if f.isFirstResponder { f.reloadInputViews() }
+    }
+
+    /// A box of lines' words' height as it lays them out at its width, told where it changed.
+    func measure() {
+        guard let t = lines, rtIsFn(measured), bounds.width > 0 else { return }
+        let tall = Double(t.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height
+            .rounded(.up))
+        if tall == wordsTall { return }
+        wordsTall = tall
+        RtGuard("a field's height", measured, [.vDbl(tall)])
+    }
+
+    /// A box of lines' caret: the top of its line in the box as it shows, its words scrolled to it first where `show`;
+    /// its line's height kept for caretTall. 0 for a field of one line, or with no caret.
+    func caretTop(_ show: Bool) -> Double {
+        caretTall = 0
+        guard let t = lines, let r = t.selectedTextRange else { return 0 }
+        if show {
+            t.layoutIfNeeded()
+            t.scrollRangeToVisible(t.selectedRange)
+        }
+        let at = t.caretRect(for: r.end)
+        if at.isNull || at.isInfinite { return 0 }
+        caretTall = Double(at.height)
+        return Double(at.minY - t.contentOffset.y)
+    }
+
+    /// How many UTF-16 units an input method has marked (words it is composing), 0 for none.
+    func markedLength() -> Int {
+        guard let i = input, let r = i.markedTextRange else { return 0 }
+        return i.offset(from: r.start, to: r.end)
+    }
+}
+
+/// The keyboard on the screen: how much of the root it covers from the root's foot, in its points, read as it comes,
+/// goes and changes height, and the app told (uiResized: `Platform.screenHeight` less it, so the app is laid out above
+/// it and a scroll brings the field typed in back into sight). A keyboard that floats (an iPad's undocked or split one)
+/// does not reach the window's foot, and covers nothing the app moves for. Watched from the first field made.
+enum FieldKeyboard {
+    static var watching = false
+    static var covered: CGFloat = 0
+
+    static func watch() {
+        if watching { return }
+        watching = true
+        let centre = NotificationCenter.default
+        _ = centre.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) {
+            note in FieldKeyboard.moved(note, false)
+        }
+        _ = centre.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) {
+            note in FieldKeyboard.moved(note, true)
+        }
+    }
+
+    static func moved(_ note: Notification, _ hiding: Bool) {
+        var now: CGFloat = 0
+        if !hiding, UI.viewport == nil, let root = UI.root, let window = root.window,
+           let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue {
+            let keys = window.convert(end, from: window.screen.coordinateSpace)
+            let frame = root.convert(root.bounds, to: window)
+            if keys.height > 0 && keys.maxY >= window.bounds.maxY - 1 && keys.minX < frame.maxX && keys.maxX > frame.minX {
+                now = max(0, frame.maxY - keys.minY)
+            }
+        }
+        if abs(now - covered) < 0.5 { return }
+        covered = now
+        uiResized()
+    }
+}
+
+func fieldBox(_ node: V) -> FieldBox? { view(node) as? FieldBox }
+
+/// The program's hooks every field holds, roots of the collector while it lives.
+func uiFieldRoots() -> [V] {
+    FieldBox.live.allObjects.flatMap { f in
+        [f.valued, f.focused, f.done, f.acted, f.chose, f.measured, f.pasting, f.wantsPictures, f.pictures]
+    }
+}
+
+func uiField(_ secure: V, _ multiline: V) -> V {
+    let f = FieldBox(secure: rtB(secure), multiline: rtB(multiline))
+    place(f, Geo())
+    return .vRef(f)
+}
+func uiFieldFocus(_ node: V, _ on: V) -> V { fieldBox(node)?.focus(rtB(on)); return .vNull }
+func uiFieldPlaceholder(_ node: V, _ text: V) -> V {
+    if let f = fieldBox(node) {
+        f.placeholder = rtS(text)
+        f.restyle()
+    }
+    return .vNull
+}
+func uiFieldHint(_ node: V, _ token: V, _ literal: V, _ numeric: V) -> V {
+    fieldBox(node)?.hint(rtS(token), rtB(literal), rtB(numeric))
+    return .vNull
+}
+func uiFieldAction(_ node: V, _ action: V) -> V { fieldBox(node)?.action(rtS(action)); return .vNull }
+func uiFieldReadOnly(_ node: V, _ on: V) -> V { fieldBox(node)?.setReadOnly(rtB(on)); return .vNull }
+func uiFieldEnabled(_ node: V, _ on: V) -> V { fieldBox(node)?.setEnabled(rtB(on)); return .vNull }
+func uiFieldSelectOnFocus(_ node: V, _ on: V) -> V { fieldBox(node)?.selectsAll = rtB(on); return .vNull }
+func uiFieldSelection(_ node: V, _ end: V) -> V {
+    guard let f = fieldBox(node) else { return .vInt(0) }
+    let (from, to) = f.selection()
+    return .vInt(rtB(end) ? to : from)
+}
+func uiFieldSelect(_ node: V, _ start: V, _ end: V) -> V {
+    fieldBox(node)?.select(Int(dbl(start)), Int(dbl(end)))
+    return .vNull
+}
+func uiFieldReplace(_ node: V, _ start: V, _ end: V, _ words: V) -> V {
+    fieldBox(node)?.replace(Int(dbl(start)), Int(dbl(end)), rtS(words))
+    return .vNull
+}
+func uiFieldCaretTop(_ node: V, _ show: V) -> V { .vDbl(fieldBox(node)?.caretTop(rtB(show)) ?? 0) }
+func uiFieldCaretHeight(_ node: V) -> V { .vDbl(fieldBox(node)?.caretTall ?? 0) }
+func uiFieldScrolled(_ node: V, _ across: V) -> V {
+    guard let t = fieldBox(node)?.lines else { return .vDbl(0) }
+    return .vDbl(Double(rtB(across) ? t.contentOffset.x : t.contentOffset.y))
+}
+func uiFieldOnValue(_ node: V, _ f: V) -> V { fieldBox(node)?.valued = f; return .vNull }
+func uiFieldOnFocus(_ node: V, _ f: V) -> V { fieldBox(node)?.focused = f; return .vNull }
+func uiFieldOnDone(_ node: V, _ f: V) -> V { fieldBox(node)?.done = f; return .vNull }
+func uiFieldOnAction(_ node: V, _ f: V) -> V { fieldBox(node)?.acted = f; return .vNull }
+func uiFieldOnSelection(_ node: V, _ f: V) -> V { fieldBox(node)?.chose = f; return .vNull }
+func uiFieldOnHeight(_ node: V, _ f: V) -> V {
+    if let b = fieldBox(node) {
+        b.measured = f
+        b.wordsTall = -1
+        b.measure()
+    }
+    return .vNull
+}
+func uiFieldOnPaste(_ node: V, _ f: V) -> V { fieldBox(node)?.pasting = f; return .vNull }
+func uiFieldOnPasteFiles(_ node: V, _ wanted: V, _ f: V) -> V {
+    if let b = fieldBox(node) {
+        b.wantsPictures = wanted
+        b.pictures = f
+    }
+    return .vNull
+}
+func uiKeyboardHeight() -> V { .vDbl(Double(FieldKeyboard.covered)) }
+
+// what the label functions do for a field (uiGetText, uiSetText, the face, the colour, the side its lines sit on)
+
+/// A field's words, or nil for anything else.
+func fieldText(_ v: UIView?) -> String? { (v as? FieldBox)?.words }
+/// Its words set, where it is a field.
+func fieldSetText(_ v: UIView?, _ s: String) -> Bool {
+    guard let f = v as? FieldBox else { return false }
+    f.setWords(s)
+    return true
+}
+/// Its face changed (`change` from the face it has), where it is a field.
+func fieldFont(_ v: UIView?, _ change: (UIFont) -> UIFont) -> Bool {
+    guard let f = v as? FieldBox else { return false }
+    f.setFace(change(f.face))
+    return true
+}
+func fieldColor(_ v: UIView?, _ c: UIColor) -> Bool {
+    guard let f = v as? FieldBox else { return false }
+    f.setInk(c)
+    return true
+}
+func fieldAlign(_ v: UIView?, _ align: String, _ direction: String) -> Bool {
+    guard let f = v as? FieldBox else { return false }
+    f.align = align
+    f.direction = direction
+    f.restyle()
+    return true
+}
+/// Extra space after each letter of a field of one line (UIKit's kern on its words); a box of lines keeps its face's.
+func fieldKern(_ v: UIView?, _ px: Double) -> Bool {
+    guard let f = v as? FieldBox else { return false }
+    f.line?.defaultTextAttributes[.kern] = px
+    return true
+}
+/// A field's words' width at `size` points of its face, as a label's is measured.
+func fieldWidth(_ v: UIView?, _ size: Double) -> Double? {
+    guard let f = v as? FieldBox else { return nil }
+    return Double((f.words as NSString).size(withAttributes: [.font: f.face.withSize(size)]).width)
+}
+/// The view VoiceOver reads for a node's: a field's own UITextField or UITextView, which it reads as a field.
+func fieldEditor(_ v: UIView?) -> UIView? { (v as? FieldBox)?.editor }
+/// Every field's side again, as the app's direction changes.
+func fieldsRestyle() { for f in FieldBox.live.allObjects { f.restyle() } }
+/// Whether `v` is a field not being typed in, whose touches are the app's (pointerHit passes it by).
+func fieldIdle(_ v: UIView) -> Bool { (v as? FieldBox).map { !$0.editing } ?? false }
+/// Whether a single-line field has the keyboard: its return key is its own (textFieldShouldReturn), so a keyboard's
+/// Return pressed there is not the app's Enter as well.
+func fieldTakesReturn() -> Bool { FieldBox.editingNow?.line != nil }
+/// Words typed into the field the keyboard is in, as its keyboard types (the drive's `type`); whether there was one.
+func fieldType(_ s: String) -> Bool {
+    guard let f = FieldBox.editingNow, let i = f.input else { return false }
+    i.insertText(s)
+    f.changed()
+    f.choseNow()
+    return true
+}
+/// Words an input method composes (marked text, as a Japanese or Chinese keyboard's are before they are chosen) in the
+/// field the keyboard is in, or (nil) the words composed finished; how many are marked after, -1 with no field.
+func fieldMark(_ s: String?) -> Int {
+    guard let f = FieldBox.editingNow, let i = f.input else { return -1 }
+    if let s = s { i.setMarkedText(s, selectedRange: NSRange(location: s.utf16.count, length: 0)) }
+    else { i.unmarkText() }
+    f.changed()
+    f.choseNow()
+    return f.markedLength()
+}
+
+#else
+
+// tvOS: no field of its own (Platform.nativeInput is false): a field is a label there, and these are never asked of
+// one; they make an empty view and do nothing
+func uiFieldRoots() -> [V] { [] }
+func uiField(_ secure: V, _ multiline: V) -> V { uiContainer() }
+func uiFieldFocus(_ node: V, _ on: V) -> V { .vNull }
+func uiFieldPlaceholder(_ node: V, _ text: V) -> V { .vNull }
+func uiFieldHint(_ node: V, _ token: V, _ literal: V, _ numeric: V) -> V { .vNull }
+func uiFieldAction(_ node: V, _ action: V) -> V { .vNull }
+func uiFieldReadOnly(_ node: V, _ on: V) -> V { .vNull }
+func uiFieldEnabled(_ node: V, _ on: V) -> V { .vNull }
+func uiFieldSelectOnFocus(_ node: V, _ on: V) -> V { .vNull }
+func uiFieldSelection(_ node: V, _ end: V) -> V { .vInt(0) }
+func uiFieldSelect(_ node: V, _ start: V, _ end: V) -> V { .vNull }
+func uiFieldReplace(_ node: V, _ start: V, _ end: V, _ words: V) -> V { .vNull }
+func uiFieldCaretTop(_ node: V, _ show: V) -> V { .vDbl(0) }
+func uiFieldCaretHeight(_ node: V) -> V { .vDbl(0) }
+func uiFieldScrolled(_ node: V, _ across: V) -> V { .vDbl(0) }
+func uiFieldOnValue(_ node: V, _ f: V) -> V { .vNull }
+func uiFieldOnFocus(_ node: V, _ f: V) -> V { .vNull }
+func uiFieldOnDone(_ node: V, _ f: V) -> V { .vNull }
+func uiFieldOnAction(_ node: V, _ f: V) -> V { .vNull }
+func uiFieldOnSelection(_ node: V, _ f: V) -> V { .vNull }
+func uiFieldOnHeight(_ node: V, _ f: V) -> V { .vNull }
+func uiFieldOnPaste(_ node: V, _ f: V) -> V { .vNull }
+func uiFieldOnPasteFiles(_ node: V, _ wanted: V, _ f: V) -> V { .vNull }
+func uiKeyboardHeight() -> V { .vDbl(0) }
+func fieldText(_ v: UIView?) -> String? { nil }
+func fieldSetText(_ v: UIView?, _ s: String) -> Bool { false }
+func fieldFont(_ v: UIView?, _ change: (UIFont) -> UIFont) -> Bool { false }
+func fieldColor(_ v: UIView?, _ c: UIColor) -> Bool { false }
+func fieldAlign(_ v: UIView?, _ align: String, _ direction: String) -> Bool { false }
+func fieldKern(_ v: UIView?, _ px: Double) -> Bool { false }
+func fieldWidth(_ v: UIView?, _ size: Double) -> Double? { nil }
+func fieldEditor(_ v: UIView?) -> UIView? { nil }
+func fieldsRestyle() {}
+func fieldIdle(_ v: UIView) -> Bool { false }
+func fieldTakesReturn() -> Bool { false }
+func fieldType(_ s: String) -> Bool { false }
+func fieldMark(_ s: String?) -> Int { -1 }
+
+#endif
+
 // MARK: - lifecycle
 
 var uiLifecycleObservers: [NSObjectProtocol] = []
@@ -2586,6 +3314,8 @@ func uiSetTouchDrags(_ node: V, _ on: V) -> V {
 /// it; the last drawn first. A view that hears nothing lets the pointer through to what is under it, as on Android.
 func pointerHit(_ v: UIView, _ p: CGPoint, _ wanted: (PointerHandlers) -> Bool) -> UIView? {
     if v.isHidden || v.alpha < 0.01 { return nil }
+    // a field not being typed in lets the pointer through to what it is in, as Android's FieldView does (FieldBox)
+    if fieldIdle(v) { return nil }
     let inside = v.bounds.contains(p)
     if v.clipsToBounds && !inside { return nil }
     for c in v.subviews.reversed() {
@@ -2803,7 +3533,11 @@ func uiDriveServe(_ client: Int32) {
 
 /// One line: the program reads it (everyui.drive.Drive) and answers what to do, `<action>\t<reply>`, which is done
 /// here and the reply given. The actions: `tap x y`, `hold x y ms`, `swipe x1 y1 x2 y2 ms` (the app's units), `key
-/// name`, `type words`, and `say` (nothing to do).
+/// name`, `type words` (into the text dialog that is up, else the field the keyboard is in, as its keyboard types, else
+/// a key each), `mark words` and `unmark` (an input method's words composed in the field the keyboard is in, and
+/// finished: its reply says how many are marked after, "marked=N", or "marked=-1" with no field), and `say` (nothing
+/// to do).
+
 func uiDriveRun(_ line: String, _ answer: @escaping (String) -> Void) {
     guard rtIsFn(UI.drive) else { answer("error the app has not started"); return }
     let said = rtS(RtGuard("the drive", UI.drive, [.vStr(line)]))
@@ -2838,13 +3572,17 @@ func uiDriveRun(_ line: String, _ answer: @escaping (String) -> Void) {
     case "type" where words.count > 1:
         if case let (alert, _)? = UI.editing, let field = alert.textFields?.first {
             field.text = (field.text ?? "") + words[1]
-        } else {
+        } else if !fieldType(words[1]) {
             for c in words[1] {
                 uiKey(String(c), true)
                 uiKey(String(c), false)
             }
         }
         answer(reply)
+    case "mark" where words.count > 1:
+        answer(reply + " marked=" + String(fieldMark(words[1])))
+    case "unmark":
+        answer(reply + " marked=" + String(fieldMark(nil)))
     default:
         answer(reply)
     }
@@ -3125,6 +3863,15 @@ func accessTrait(_ name: String) -> UIAccessibilityTraits {
 /// static text).
 func uiAccess(_ node: V, _ element: V, _ label: V, _ traits: V, _ value: V, _ hint: V) -> V {
     guard let v = view(node) else { return .vNull }
+    // a field: its own UITextField or UITextView named and hinted, read as the field it is (its words its value, its
+    // traits and being out of use UIKit's)
+    if let e = fieldEditor(v) {
+        let l = rtS(label)
+        e.accessibilityLabel = l.isEmpty ? nil : l
+        let h = rtS(hint)
+        e.accessibilityHint = h.isEmpty ? nil : h
+        return .vNull
+    }
     v.isAccessibilityElement = element.rtTrue
     let l = rtS(label)
     v.accessibilityLabel = l.isEmpty ? nil : l
@@ -3149,7 +3896,9 @@ func uiReaderHidden(_ node: V, _ hidden: V) -> V {
 /// ""), made an element of its own, and VoiceOver's focus moved to it (a layout change naming it), as the app's focus
 /// is not UIKit's.
 func uiReaderFocus(_ node: V, _ label: V, _ hint: V) -> V {
-    guard voiceOverRunning(), let v = view(node) else { return .vNull }
+    guard voiceOverRunning(), let found = view(node) else { return .vNull }
+    // (a field's own UITextField or UITextView, which VoiceOver reads as a field)
+    let v = fieldEditor(found) ?? found
     let l = rtS(label)
     if voiceOverHeard { print("[voiceover] focus " + l + (rtS(hint).isEmpty ? "" : " | " + rtS(hint))) }
     if !l.isEmpty {

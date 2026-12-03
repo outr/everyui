@@ -1,0 +1,316 @@
+#!/usr/bin/env bash
+# The Mac's half of tvos/iosInputCheck (project/IosInputCheck.scala): run ON the Mac, in the directory the check shipped,
+#
+#   src/                    the emitted app (tvos/emitSwift's out-swift: the Swift, the runtime, Info.plist, assets)
+#   uitest-ios/             swift/uitest-ios's XCTest UI tests (EveryUIInputTests)
+#   ios-input-check.sh      this
+#   vlckit.sh               tools/vlckit.sh
+#
+# with Xcode's command line tools only (swiftc, actool, simctl, xcodebuild), at low priority, and a headless iPhone
+# simulator of its own ("everyui-ios-input", made once and booted without Simulator.app), so nothing opens on the Mac's
+# screen and nothing of the Mac's own keyboard settings is touched (the simulator's are set inside it). Everything stays
+# under this directory, VLCKit's download in ../vlckit.
+#
+#   bash ios-input-check.sh <seconds>
+#
+# It builds the app for the iPhone simulator as tools/ios-web-check.sh does (swiftc -O -D EVERYUI_DRIVE, MobileVLCKit
+# where it plays; tvos/iosWebCheck's binary taken where it was built from the same Swift, else the last one here while
+# nothing changed), and a UI test runner from uitest-ios/ (XCTest's XCTRunner, the test bundle in its PlugIns, an
+# .xctestrun naming both: no Xcode project), then launches demo=fields (FieldsDemo) with its drive listening and walks
+# it, a UI test a step, the app's console read after each, in order:
+#   - the app says it has fields of its own (`Platform.nativeInput` true on an iPhone);
+#   - the name (a TextInput): tapped, the keyboard up and in it, its return key Done, "Ann" typed and reaching the app,
+#     the caret after it (`selected 3-3`), Return heard as Enter: the keyboard put away and the words submitted;
+#   - the email address: its keyboard's @ key, typed, and the keyboard taken away by the focus moving off;
+#   - the PIN: a secure text field, on the number pad (digits, no letters), its digits reaching the app;
+#   - the search box made as NaboTV's DeviceField is: its return key Search, heard as its action after the keyboard is
+#     put away (onInputDone, then onInputAction), as Android's action key is;
+#   - "Edit name": the app giving the field the keyboard (`focusInput(true)`), "!" typed after its words; then an input
+#     method's marked words put in through the drive (`mark にほ`: the app told them, and they stay marked through its
+#     round trip, so nothing it set again ended them), finished (`unmark`), and typed after (`type ん`);
+#   - "Stop typing": the keyboard taken away (`focusInput(false)`);
+#   - the notes, a box of lines at the foot of the screen: tapped, the page laid out above the keyboard and scrolled to
+#     it (its frame above the keyboard's), five lines typed with Return as line breaks (the keyboard stays), the box
+#     grown and still above the keyboard.
+# Each step prints "ok <what>" or "FAILED <what>: <why>"; the last line is "iosInputCheck: <n> failed".
+set -uo pipefail
+
+SECONDS_EACH=${1:-30}
+HERE=$(pwd)
+BUNDLE=com.outr.everyui
+SIM_NAME=everyui-ios-input
+SIM_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
+OPT=${EVERYUI_SWIFT_OPT:--O}
+LOW="nice -n 19 taskpolicy -b"
+FAILED=0
+LOGS="$HERE/logs"
+rm -rf "$LOGS"
+mkdir -p "$LOGS"
+
+ok() { echo "ok     $1"; }
+bad() { echo "FAILED $1: $2"; FAILED=$((FAILED + 1)); }
+finish() { echo "iosInputCheck: $FAILED failed"; exit $([ $FAILED = 0 ] && echo 0 || echo 1); }
+
+SDK=iphonesimulator
+SDK_VERSION=$(xcrun --sdk $SDK --show-sdk-version)
+PLATFORM_DEV=$(xcrun --sdk $SDK --show-sdk-platform-path)/Developer
+TARGET=arm64-apple-ios$SDK_VERSION-simulator
+
+# --- the app ------------------------------------------------------------------------------------------------------
+LINK=()
+EMBED=0
+if grep -q 'uiMedia(' src/App*.swift; then
+  if XCF=$(VLCKIT_DIR="$HERE/../vlckit" bash vlckit.sh ios 2> "$LOGS/vlckit.log"); then
+    ok "vlckit: $XCF"
+    SLICE=ios-arm64_x86_64-simulator
+    LINK=(-F "$XCF/$SLICE" -framework MobileVLCKit -Xlinker -rpath -Xlinker @executable_path/Frameworks)
+    EMBED=1
+  else
+    bad vlckit "$(tail -n 3 "$LOGS/vlckit.log" | tr '\n' ' ')"
+    finish
+  fi
+fi
+
+rm -f sim.xcent && plutil -create xml1 sim.xcent && \
+  plutil -insert application-identifier -string EVERYUI.$BUNDLE sim.xcent && \
+  plutil -insert keychain-access-groups -json "[\"EVERYUI.$BUNDLE\"]" sim.xcent
+started=$(date +%s)
+# compiled again only where the Swift, the options or Xcode changed since the last build that passed: tvos/iosWebCheck's
+# (../ios-web-check), built the same way, is taken where it was built from the same inputs (an -O build is some 17
+# minutes at low priority)
+INPUTS=$( (cat src/*Runtime.swift src/App*.swift src/main.swift sim.xcent; echo "$OPT $SDK_VERSION ${LINK[*]:-}"; \
+  xcodebuild -version) | shasum -a 256 | cut -d' ' -f1)
+WEB_BUILT="$HERE/../ios-web-check/built"
+if [ -x built/EveryUI ] && [ "$(cat built/inputs 2> /dev/null)" = "$INPUTS" ]; then
+  reused=", the last build's binary: nothing changed"
+elif [ -x "$WEB_BUILT/EveryUI" ] && [ "$(cat "$WEB_BUILT/inputs" 2> /dev/null)" = "$INPUTS" ]; then
+  rm -rf built && mkdir -p built && cp "$WEB_BUILT/EveryUI" "$WEB_BUILT/inputs" built/
+  reused=", tvos/iosWebCheck's binary: built from the same Swift"
+else
+  reused=""
+  rm -rf built && mkdir -p built
+  $LOW xcrun -sdk $SDK swiftc $OPT -j4 -suppress-warnings -D EVERYUI_DRIVE -target "$TARGET" \
+    -framework UIKit -framework CoreText -framework QuartzCore -Xlinker -weak_framework -Xlinker PDFKit \
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker sim.xcent \
+    ${LINK[@]+"${LINK[@]}"} src/*Runtime.swift src/App*.swift src/main.swift \
+    -o built/EveryUI > "$LOGS/build.log" 2>&1
+  if [ ! -x built/EveryUI ]; then
+    bad "build (swiftc $OPT, iOS $SDK_VERSION simulator)" "$(grep -c 'error:' "$LOGS/build.log") error(s)"
+    grep -E 'error:' "$LOGS/build.log" | sort -u | head -n 40 | sed 's/^/       /'
+    finish
+  fi
+  echo "$INPUTS" > built/inputs
+fi
+rm -rf EveryUI.app && mkdir -p EveryUI.app && cp built/EveryUI EveryUI.app/
+cp src/Info.plist EveryUI.app/ && \
+  rsync -a --exclude '*.swift' --exclude Info.plist --exclude Assets.xcassets src/ EveryUI.app/ && \
+  plutil -replace UIDeviceFamily -json '[1,2]' EveryUI.app/Info.plist && \
+  xcrun actool src/Assets.xcassets --compile EveryUI.app --platform $SDK --target-device iphone --target-device ipad \
+    --minimum-deployment-target 15.0 --app-icon AppIcon \
+    --output-partial-info-plist icons.plist > "$LOGS/actool.log" 2>&1 && \
+  /usr/libexec/PlistBuddy -c 'Merge icons.plist' EveryUI.app/Info.plist > /dev/null
+if [ $EMBED = 1 ]; then
+  B=EveryUI.app/Frameworks/MobileVLCKit.framework
+  mkdir -p EveryUI.app/Frameworks && cp -R "$XCF/$SLICE/MobileVLCKit.framework" EveryUI.app/Frameworks/ && \
+    rm -rf $B/Headers $B/PrivateHeaders $B/Modules
+  if otool -l $B/MobileVLCKit | grep -q __LLVM; then xcrun bitcode_strip -r $B/MobileVLCKit -o $B/MobileVLCKit; fi
+  lipo $B/MobileVLCKit -thin arm64 -output $B/MobileVLCKit.thin 2> /dev/null && mv $B/MobileVLCKit.thin $B/MobileVLCKit
+  codesign --force --sign - $B > /dev/null 2>&1
+fi
+codesign --force --sign - EveryUI.app > /dev/null 2>&1
+if [ -f EveryUI.app/Info.plist ] && codesign -v EveryUI.app 2> /dev/null; then
+  ok "build: EveryUI.app (swiftc $OPT, iOS $SDK_VERSION simulator, $(( $(date +%s) - started )) s$([ $EMBED = 1 ] && echo ', MobileVLCKit')$reused)"
+else
+  bad "bundle" "EveryUI.app is not complete (its Info.plist, its signature)"
+  finish
+fi
+
+# --- the UI test runner: XCTRunner with the test bundle in its PlugIns, and an .xctestrun naming both -----------------
+R=uitest-build/EveryUIInputTests-Runner.app
+T=$R/PlugIns/EveryUIInputTests.xctest
+rm -rf uitest-build && mkdir -p uitest-build
+cp -R "$PLATFORM_DEV/Library/Xcode/Agents/XCTRunner.app" $R
+plutil -replace CFBundleIdentifier -string $BUNDLE.inputtests.xctrunner $R/Info.plist
+plutil -replace CFBundleExecutable -string XCTRunner $R/Info.plist
+plutil -replace CFBundleName -string EveryUIInputTests-Runner $R/Info.plist
+mkdir -p $T $R/Frameworks
+$LOW xcrun -sdk $SDK swiftc -target "$TARGET" -F "$PLATFORM_DEV/Library/Frameworks" -I "$PLATFORM_DEV/usr/lib" \
+  -L "$PLATFORM_DEV/usr/lib" -module-name EveryUIInputTests -parse-as-library -emit-library -Xlinker -bundle \
+  -Xlinker -rpath -Xlinker @executable_path/Frameworks -framework XCTest \
+  uitest-ios/*.swift -o $T/EveryUIInputTests > "$LOGS/uitest-build.log" 2>&1
+if [ ! -f $T/EveryUIInputTests ]; then
+  bad "build: the UI tests" "$(grep -E 'error:' "$LOGS/uitest-build.log" | head -n 5 | tr '\n' ' ')"
+  finish
+fi
+plutil -create xml1 $T/Info.plist
+plutil -insert CFBundleExecutable -string EveryUIInputTests $T/Info.plist
+plutil -insert CFBundleIdentifier -string $BUNDLE.inputtests $T/Info.plist
+plutil -insert CFBundlePackageType -string BNDL $T/Info.plist
+plutil -insert CFBundleName -string EveryUIInputTests $T/Info.plist
+plutil -insert CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' $T/Info.plist
+for f in XCTest XCUIAutomation Testing _Testing_Foundation; do
+  [ -d "$PLATFORM_DEV/Library/Frameworks/$f.framework" ] && cp -R "$PLATFORM_DEV/Library/Frameworks/$f.framework" $R/Frameworks/
+done
+for f in XCTestCore XCTAutomationSupport XCUnit XCTestSupport; do
+  [ -d "$PLATFORM_DEV/Library/PrivateFrameworks/$f.framework" ] && \
+    cp -R "$PLATFORM_DEV/Library/PrivateFrameworks/$f.framework" $R/Frameworks/
+done
+cp "$PLATFORM_DEV/usr/lib/libXCTestSwiftSupport.dylib" $R/Frameworks/
+codesign --force --sign - $T > /dev/null 2>&1
+for f in $R/Frameworks/*; do codesign --force --sign - "$f" > /dev/null 2>&1; done
+codesign --force --sign - --entitlements $R/RunnerEntitlements.plist $R > /dev/null 2>&1
+cat > uitest-build/EveryUIInputTests.xctestrun <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>EveryUIInputTests</key>
+  <dict>
+    <key>TestHostPath</key><string>__TESTROOT__/EveryUIInputTests-Runner.app</string>
+    <key>TestBundlePath</key><string>__TESTHOST__/PlugIns/EveryUIInputTests.xctest</string>
+    <key>IsUITestBundle</key><true/>
+    <key>IsXCTRunnerHostedTestBundle</key><true/>
+    <key>UITargetAppPath</key><string>__TESTROOT__/EveryUIInputTests-Runner.app</string>
+    <key>TestingEnvironmentVariables</key>
+    <dict>
+      <key>DYLD_FRAMEWORK_PATH</key><string>__PLATFORMS__/iPhoneSimulator.platform/Developer/Library/Frameworks</string>
+      <key>DYLD_LIBRARY_PATH</key><string>__PLATFORMS__/iPhoneSimulator.platform/Developer/usr/lib</string>
+    </dict>
+  </dict>
+</dict>
+</plist>
+EOF
+ok "build: the UI test runner (XCTest, $(ls uitest-ios/*.swift | wc -l | tr -d ' ') file(s))"
+
+# --- the simulator: its own, headless, its keyboard as a person's with nothing in the way ---------------------------
+RUNTIME=$(xcrun simctl list runtimes | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+' | tail -n 1)
+UDID=$(xcrun simctl list devices | grep -F "    $SIM_NAME (" | grep -oE '[0-9A-F-]{36}' | head -n 1)
+[ -n "$UDID" ] || UDID=$(xcrun simctl create $SIM_NAME $SIM_TYPE "$RUNTIME" 2> "$LOGS/sim.log")
+if [ -z "$UDID" ]; then bad simulator "could not make one ($(cat "$LOGS/sim.log"))"; finish; fi
+xcrun simctl boot "$UDID" > /dev/null 2>&1
+xcrun simctl bootstatus "$UDID" -b > /dev/null 2>&1
+if ! xcrun simctl list devices | grep -F "$UDID" | grep -q Booted; then bad simulator "$UDID would not boot"; finish; fi
+# inside the simulator alone (its own preferences, not the Mac's): no autocorrection or predictions changing what XCTest
+# types, and the keyboard's first-use introduction (slide to type) shown already, so nothing covers the keys
+for pref in KeyboardAutocorrection KeyboardPrediction KeyboardCheckSpelling KeyboardShowPredictionBar; do
+  xcrun simctl spawn "$UDID" defaults write com.apple.Preferences $pref -bool false > /dev/null 2>&1
+done
+for pref in DidShowContinuousPathIntroduction DidShowGestureKeyboardIntroduction; do
+  xcrun simctl spawn "$UDID" defaults write com.apple.Preferences $pref -bool true > /dev/null 2>&1
+  xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.preferences $pref -bool true > /dev/null 2>&1
+done
+xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+xcrun simctl uninstall "$UDID" $BUNDLE > /dev/null 2>&1
+if xcrun simctl install "$UDID" EveryUI.app 2> "$LOGS/install.log"; then ok "simulator: $SIM_NAME $UDID ($RUNTIME), installed"
+else bad install "$(cat "$LOGS/install.log")"; finish; fi
+REPORTS="$HOME/Library/Logs/DiagnosticReports"
+
+# The app launched with `args`, its console to `log` (the launch stays attached to it, in the background)
+launch() {
+  local log=$1; shift
+  : > "$log"
+  (nohup xcrun simctl launch --console-pty --terminate-running-process "$UDID" $BUNDLE "$@" >> "$log" 2>&1 &)
+}
+# Whether `log` came to have `line` within `seconds`
+heard() {
+  local log=$1 line=$2 end=$(( $(date +%s) + $3 ))
+  while [ "$(date +%s)" -le $end ]; do grep -aqF -- "$line" "$log" && return 0; sleep 1; done
+  return 1
+}
+crashes() { find "$REPORTS" -maxdepth 1 -name 'EveryUI*' -newer "$1" 2> /dev/null; }
+# Whether `log` has each of the lines after the first, in order (others between them), past its first `FROM` lines;
+# the first missing said where one is
+FROM=0
+in_order() {
+  local log=$1; shift
+  local from=$((FROM + 1)) at
+  for want in "$@"; do
+    at=$(tail -n +$from "$log" | grep -anF -- "$want" | head -n 1 | cut -d: -f1)
+    if [ -z "$at" ]; then echo "$want"; return 1; fi
+    from=$((from + at))
+  done
+  return 0
+}
+# One UI test, its log kept: whether it passed
+uitest() {
+  $LOW xcodebuild test-without-building -xctestrun uitest-build/EveryUIInputTests.xctestrun -destination "id=$UDID" \
+    -only-testing:EveryUIInputTests/EveryUIInputTests/$1 > "$LOGS/uitest-$1.log" 2>&1
+}
+# Why a UI test failed, off its log
+why() { grep -aE 'error:|XCTAssert' "$LOGS/uitest-$1.log" | sed 's/.*error: //' | head -n 3 | tr '\n' '|'; }
+# A line to the app's drive (its test input, on the Mac's 127.0.0.1, which the simulator shares), its reply
+PORT=$((47900 + $$ % 90))
+drive() { printf '%s\n' "$1" | nc -w 3 127.0.0.1 $PORT 2> /dev/null | head -n 1; }
+
+# A step: the UI test `test`, then the app's console holding `lines` in order, among what it logged since the step began,
+# as `what`
+log="$LOGS/fields.log"
+step() {
+  local what=$1 test=$2; shift 2
+  local missing
+  FROM=$(wc -l < "$log" | tr -d ' ')
+  uitest "$test"
+  local tested=$?
+  sleep 1
+  missing=$(in_order "$log" "$@")
+  if [ $tested != 0 ]; then bad "$what" "the UI test failed: $(why "$test")"
+  elif [ -n "$missing" ]; then bad "$what" "the app never logged \"$missing\""
+  else ok "$what"; fi
+}
+
+touch "$LOGS/mark"
+launch "$log" --demo=fields --drive=$PORT
+if ! heard "$log" "[ui] fields: native true on IOS" "$SECONDS_EACH"; then
+  bad "an iPhone's fields are its own (nativeInput true)" "$(grep -a 'fields:\|\[error\]' "$log" | head -n 3 | tr '\n' '|')"
+  finish
+fi
+ok "an iPhone's fields are its own (nativeInput true)"
+heard "$log" "[ui] drive: listening" 10 || bad "the drive" "the app never listened on 127.0.0.1:$PORT"
+sleep 2
+
+step "the name: tapped, the keyboard up, typed, Return puts the keyboard away and submits" testName \
+  "[ui] fields: name editing true" "[ui] fields: name=Ann" "[ui] fields: name editing false" "[ui] fields: name submitted Ann"
+# (the caret, told as it moved, whichever of the words and the caret UIKit tells first)
+if missing=$(in_order "$log" "[ui] fields: name selected 3-3"); then ok "the name: the caret after its words (selected 3-3)"
+else bad "the name: the caret after its words" "the app never logged \"$missing\""; fi
+step "the email address: its keyboard's @, typed, the keyboard taken away as the focus moves off" testEmail \
+  "[ui] fields: email=ann@example.com" "[ui] fields: stop"
+step "the PIN: hidden, on the number pad, its digits the app's" testPin \
+  "[ui] fields: pin editing true" "[ui] fields: pin=1234" "[ui] fields: pin editing false"
+step "the search box (DeviceField's): its Search key heard as its action, after the keyboard is put away" testSearch \
+  "[ui] fields: search done" "[ui] fields: search action dune"
+step "Edit name: the app gives the field the keyboard (focusInput true), typed after its words" testEditName \
+  "[ui] fields: name editing true" "[ui] fields: name=Ann!"
+
+# an input method's words, as a Japanese keyboard composes them before they are chosen: marked in the field, told to
+# the app, and still marked once the app has had them (its value set back would end them); finished as they are; and
+# typed after
+marked=$(drive "mark にほ")
+sleep 1
+if [[ "$marked" != *"marked=2"* ]]; then bad "an input method's marked words" "the drive said \"$marked\" (marked=2 wanted)"
+elif missing=$(in_order "$log" "[ui] fields: name=Ann!にほ") ; [ -n "$missing" ]; then
+  bad "an input method's marked words" "the app never logged \"$missing\""
+else ok "an input method's marked words: told to the app, and still marked after (${marked#ok })"; fi
+finished=$(drive "unmark")
+typed=$(drive "type ん")
+sleep 1
+if [[ "$finished" != *"marked=0"* ]]; then bad "an input method's words finished" "the drive said \"$finished\""
+elif missing=$(in_order "$log" "[ui] fields: name=Ann!にほん") ; [ -n "$missing" ]; then
+  bad "an input method's words finished, and typed after" "the app never logged \"$missing\" (typed: $typed)"
+else ok "an input method's words finished, and typed after"; fi
+
+step "Stop typing: the keyboard taken away (focusInput false)" testStop \
+  "[ui] fields: stop" "[ui] fields: name editing false"
+step "the notes: at the foot of the screen, scrolled above the keyboard, five lines, the keyboard kept, grown and in sight" \
+  testNotes "[ui] fields: notes editing true" "[ui] fields: notes=one|two|three|four|five"
+if grep -aqF "[ui] fields: notes editing false" "$log"; then bad "the notes" "Return in the box of lines ended its editing"; fi
+
+xcrun simctl io "$UDID" screenshot "$LOGS/fields.png" > /dev/null 2>&1
+xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+sleep 1
+crash=$(crashes "$LOGS/mark" | head -n 1)
+if [ -n "$crash" ]; then bad "demo=fields" "crashed ($crash)"; cp "$crash" "$LOGS/" 2> /dev/null; fi
+if grep -aq '^\[error\]' "$log"; then bad "demo=fields" "$(grep -a '^\[error\]' "$log" | head -n 1)"; fi
+xcrun simctl shutdown "$UDID" > /dev/null 2>&1
+
+finish

@@ -17,7 +17,8 @@ object RokuDemos {
     * no demo named (the example app). Not those that play sound or video, or need a server. */
   val demos: Seq[String] = Seq("", "chat", "markdown", "composer", "seam", "pdf", "textmeasure", "launch", "quality",
     "hello", "bench", "easings", "youibench", "input", "widgets", "blur", "hidden", "autofill", "rtlscroll", "rows",
-    "busy", "colors", "richlist", "letterspacing", "italic", "readonly", "bubbles", "menus", "tabs", "panes", "speech")
+    "busy", "colors", "richlist", "letterspacing", "italic", "readonly", "bubbles", "menus", "tabs", "panes", "speech",
+    "fields")
 
   /** What a demo is launched with besides its name: `speech` says on the console what the Audio Guide is told. */
   val launchedWith: Map[String, String] = Map("speech" -> "speech=heard")
@@ -25,7 +26,7 @@ object RokuDemos {
   /** The lines a demo's console must have, in this order (others between them): what `speech` (SpeechDemo) has the
     * Audio Guide told as the focus moves through a heading, a button its hint describes, a check box, a slider named by
     * the words beside it, and an announcement; and `seam` (SeamDemo) that none of its checks failed, which it logs as
-    * a line, not an error. */
+    * a line, not an error; and `fields` (FieldsDemo) that a Roku has no field of its own (`Platform.nativeInput`). */
   val expected: Map[String, Seq[String]] = Map("speech" -> Seq(
     "[audio guide] Speech check, heading, level 1",
     "[audio guide] Save, button. Saves your changes",
@@ -33,7 +34,8 @@ object RokuDemos {
     "[audio guide] Volume, slider, 40%",
     "[audio guide] Saved",
     "[ui] speech done"),
-    "seam" -> Seq("[ui] seam done: 0 failed"))
+    "seam" -> Seq("[ui] seam done: 0 failed"),
+    "fields" -> Seq("[ui] fields: native false on Roku"))
 
   /** How long each demo runs, and how many run at once. */
   val seconds: Int = 40

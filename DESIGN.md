@@ -4618,6 +4618,62 @@ already had a default action (with the focus as it opened); neither took Return 
   QtCallPromptSpec (both editions, both renderers: Return lets the devices, Escape refuses them) and the web's
   DialogReturnCheck (`callPage/callCheck`).
 
+## An iPhone's own text fields (2026-12-03)
+
+NaboTV, at Matt's request: on an iPhone the app showed its remote's on-screen keyboard (a grid typed on with a finger),
+since `Platform.nativeInput()` was false on every Apple device and `DeviceField` falls back to the TV's keyboard where
+there is no field of its own. The proper fix is the platform's own field, typed in where it is, as on Android and the
+web; no dialog (`uiEditText`, an Apple TV's way) on a phone.
+
+- **`nativeInput` is `!tv()`.** One emitted app serves the Apple TV, the iPhone and the iPad, so the backend asks the
+  idiom as it runs: on an Apple TV `Nodes.input` and `Nodes.textArea` are still a label and the fields ask the
+  platform's keyboard (`editField`), and the field functions below are never asked of one; elsewhere they are a
+  `FieldBox` (swift/runtime/UniversalRuntime.swift, `#if os(iOS)`, with stubs on tvOS so the same Swift compiles
+  there): a plain view EveryUI places and sizes, holding a `UITextField` (`FieldLine`) or, for a box of lines, a
+  `UITextView` (`FieldLines`) filling it, with no edge, ground, inset or line padding of its own. `RenderNode` knows
+  it is one (`field`): it is as big as the app makes it, and every field method of the seam goes to it (`uiField*`
+  facades); the label functions (words, face, size, colour, italic, letter spacing, alignment and direction, width,
+  VoiceOver's label and hint) take a field too, so `InputView`'s styling is unchanged.
+- **Android's model, not UIKit's.** The field's touches are its own only while it has the keyboard (`focus`), as
+  `FieldView`'s are: until then a tap or a drag on it reaches the root's controller and the app (`uiTouch`), so the
+  component round it starts editing it (`TextInput`, `TextArea`, DeviceField's stop) and a scroll it is in takes a drag
+  that starts on it. Taking the keyboard is `onInputFocus`, giving it up `onInputDone` (the web's blur; Android's Back
+  is the keyboard put away); the root's controller is made the first responder again as it goes, for a hardware
+  keyboard's presses.
+- **Return.** Where the app hears the field's action (`onInputAction`: DeviceField, NaboTV's search and sign-in steps),
+  Return is `onInputDone` and then the action, Android's `acting`, which those screens were made against (TextPrompt's
+  Next begins the next field: an Enter heard too would press the stop and begin this one again). Where it does not,
+  Return is Enter pressed and let go through the app's key hook, as a keyboard's Return is on the web, so a
+  `TextInput`'s `input.submit` runs (its typing ended first, with the keyboard on the screen); a hardware keyboard's
+  Return in a field of one line is not passed to the hook as well (`fieldTakesReturn`), which would submit twice. A box
+  of lines keeps Return as a line break, and an input method composing words takes Return to finish them before the
+  field is asked.
+- **Marked text.** Each edit is told with the field's words as UIKit has them, an input method's marked words in them
+  (as the web's `input` and Android's `Editable` have them); words the app sets that are already the field's are not
+  set again while words are marked, which would end the composition. The drive's `mark` and `unmark` compose words in
+  the field the keyboard is in, XCTest having no input method to type with.
+- **What a field asks for** is UIKit's traits from the same token `setAutofill` gives every backend: its
+  `textContentType` (`uiContentType`, the dialog's already), its keyboard (as the dialog chose it, `numeric` the number
+  pad whatever the token), a password's `isSecureTextEntry`, and capitals and corrections as Android's `prose` and its
+  exceptions have them, no smart punctuation where it is held literal. The return key is `action`'s. No new shared
+  option was needed: `secure`, `multiline`, `autofill`, `numeric`, `literal` and `action` already said all of it.
+- **The keyboard over the app.** `keyboardWillChangeFrame` and `keyboardWillHide` give how much of the root the docked
+  keyboard covers (`FieldKeyboard`, watched from the first field made; a floating one covers nothing); `screenHeight`
+  is the root less it and `onResize` is told, as Android's insets do, so the app is laid out above the keyboard and a
+  `ScrollContainer` brings the field being typed in back into sight (its height shrinking, `reveal`). The caret's
+  reveal after each edit (`InputView.showCaret`, 4782cae5) reads a box of lines' caret from the `UITextView`
+  (`caretRect`, its words scrolled to it first with `scrollRangeToVisible`), and a growing `TextArea` is as tall as the
+  `UITextView` lays its lines out (`onWordsHeight`, as Qt's).
+- **Pasting.** `FieldLine` and `FieldLines` override `paste(_:)`: the pasteboard's pictures to `pastedFiles` where the
+  field takes them (Paste offered for a pasteboard of pictures alone then), its words to `pasted`, landing as they are
+  (UIKit's own paste), not at all, or as other words through `replace(_:withText:)`, on UIKit's undo.
+- **VoiceOver** reads the `UITextField` or `UITextView` itself, named and hinted by `uiAccess` and focused by
+  `uiReaderFocus`, so it is read as a text field with its words as its value.
+
+Not done here: a box of lines does not scroll sideways (`TextArea.code` wraps its long lines), and a field's line height
+(`setLineHeight`) and tab stops are its face's. Checked by `tvos/iosInputCheck` (below, under "Build / ops notes");
+an Apple TV's fields staying the platform keyboard's by `tvos/macCheck`'s demo=fields, and `roku/demoCheck`'s.
+
 ## PdfView: one component, each platform's renderer (2026-12-02)
 
 `everyui.media.PdfView` shows a PDF on every platform. The layout is EveryUI's own, in shared code: the pages one under
@@ -4795,6 +4851,19 @@ focus handling. Run `tools/check.sh --android --device` before each commit.
   `everyui-page:`, a scheme it takes for cookie-averse); with "allow-same-origin" beside it an origin of its address's,
   its parent still out of reach; each read off what the page posts (`webview heard {"sandboxProbe": …}`). "NOT RUN"
   where the Mac does not answer, as macCheck.
+- **iOS's own text fields on the Mac, as a check:** `sbt tvos/iosInputCheck` (project/IosInputCheck.scala,
+  tools/ios-input-check.sh, swift/uitest-ios/). The example built for the iPhone simulator as iosWebCheck builds it
+  (its binary taken where the Swift is the same), with a UI test runner as macCheck makes one (no Xcode project), run
+  in a headless simulator of its own (`everyui-ios-input`, its autocorrection and predictions off and the keyboard's
+  first-use introduction marked seen inside it, nothing of the Mac's touched): demo=fields launched with its drive
+  listening, and a UI test a step, the console read in order after each: the name tapped, the keyboard up and in it,
+  "Ann" typed and the caret after it, Return submitting and the keyboard put away; the email address's @ key; the PIN
+  a secure text field on the number pad; DeviceField's search box, its Search key heard after the keyboard's end;
+  "Edit name" (`focusInput(true)`) and an input method's marked words through the drive (`mark にほ`, still marked
+  after the app's round trip; `unmark`; `type ん`); "Stop typing" (`focusInput(false)`); and a box of lines under the
+  keyboard scrolled above it, five lines typed with Return as line breaks, grown and still in sight. An Apple TV's
+  `nativeInput` staying false is macCheck's (demo=fields among its demos). "NOT RUN" where the Mac does not answer, as
+  macCheck.
 - **Desktop native image:** `tools/desktop-native.sh` (build + frame + frame rate;
   `--trace` refreshes `desktop/native-config/` first). `tools/check.sh --native`.
 - **Tooling is Scala:** `checks/` (the check helpers CLI), `sbt makeIcons`,

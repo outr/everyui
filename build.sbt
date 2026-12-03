@@ -124,6 +124,10 @@ def emitRokuTask(outName: String, title: String, libraries: Def.Initialize[Task[
 /** The example built for the iPhone simulator on the Mac and its sandboxed WebView page run there
   * (project/IosWebCheck.scala, tools/ios-web-check.sh): skipped, and said to be not run, where the Mac does not answer. */
 @transient val iosWebCheck = taskKey[Unit]("Build the example for the iPhone simulator on the Mac and check a sandboxed WebView page's origin, parent, cookies and storage there")
+/** The example built for the iPhone simulator on the Mac and its own text fields typed into there through XCTest
+  * (project/IosInputCheck.scala, tools/ios-input-check.sh): skipped, and said to be not run, where the Mac does not
+  * answer. */
+@transient val iosInputCheck = taskKey[Unit]("Build the example for the iPhone simulator on the Mac and type into its own text fields there through XCTest")
 
 def emitSwiftTask(outName: String, libraries: Def.Initialize[Task[Seq[File]]]) = Def.task {
   (Compile / compile).value
@@ -582,6 +586,14 @@ lazy val tvos = (project in file("tvos"))
         case Left(why) => Def.task(IosWebCheck.notRun(why, log))
         case Right(()) => Def.task(IosWebCheck.check(emitSwift.value, (ThisBuild / baseDirectory).value,
           baseDirectory.value / "out-ios-web-check", log))
+      }
+    }.value,
+    iosInputCheck := Def.taskDyn {
+      val log = streams.value.log
+      IosWebCheck.reachable() match {
+        case Left(why) => Def.task(IosInputCheck.notRun(why, log))
+        case Right(()) => Def.task(IosInputCheck.check(emitSwift.value, (ThisBuild / baseDirectory).value,
+          baseDirectory.value / "out-ios-input-check", log))
       }
     }.value
   )
