@@ -18,23 +18,30 @@ import java.io.File
   * as an app's own work at launch holds it; the terminal's files not read ahead, so each is read as it is asked for):
   * the first text still within bounds (3 to 9 s for the terminal here, 5 to 15 for Monaco, each turn of the thread
   * held 150 ms and the machine loaded), no file read on that thread (QtWebGuests.served: Qt WebEngine asks there and a
-  * reply is posted to it), and its longest stall from serving them a few milliseconds where a read held it up to 270. */
+  * reply is posted to it), and its longest stall from serving them, by its own CPU time, a millisecond or two where a
+  * read held it up to 270 ms by the clock. */
 class QtFirstTextSpec extends AnyWordSpec with Matchers {
   QtLayerSpec.started
 
   private def ms(lines: List[String], what: String): Option[Long] =
     lines.find(_.contains("[ui] " + what + " ")).flatMap(l => l.substring(l.indexOf(what + " ") + what.length + 1).trim.toLongOption)
 
-  // what serving the files cost the drawing thread by the first text: files, ms together, the longest ms
+  // what serving the files cost the drawing thread by the first text: files, ms together and the longest by the clock,
+  // files read there, and its CPU together and the longest, in microseconds
   private def served(lines: List[String], what: String): Option[List[Long]] =
     lines.find(_.contains("[ui] " + what + " ")).map(l => l.substring(l.indexOf(what + " ") + what.length + 1).trim)
-      .map(_.split(' ').toList.flatMap(_.toLongOption)).filter(_.size == 4)
+      .map(_.split(' ').toList.flatMap(_.toLongOption)).filter(_.size == 6)
 
-  /** The longest the drawing thread may be held hearing and answering one file (a copy of what was read ahead, Monaco's
-    * largest some 2.5 MB), by the clock: a few milliseconds alone, up to some 45 where the machine's other work keeps
-    * the program from a core (and on the JVM a collection); reading a file there held it 55 to 185 ms. What holds the
-    * reads off it is that none is read there. */
-  private val stallMost = 100L
+  private def told(c: List[Long]): String =
+    c(0).toString + " files, " + c(1).toString + " ms, longest " + c(2).toString + " ms by the clock, " + c(3).toString +
+      " read there; its CPU " + c(4).toString + " us, longest " + c(5).toString + " us"
+
+  /** The most CPU the drawing thread may spend hearing and answering one file (a copy of what was read ahead, Monaco's
+    * largest some 2.5 MB), in microseconds: its own running (Os.threadCpuNs), which a machine keeping the program from a
+    * core does not add to, where the clock's figure for the same reached 24 to 73 ms (and 43 with the run held to half a
+    * core). It took 1.0 to 2.8 ms here on both editions, the first file the most, loaded or not; reading a file there held
+    * the thread 55 to 185 ms by the clock. What holds the reads off it is that none is read there. */
+  private val stallMostUs = 10000L
 
   for (renderer <- QtOnDisplay.renderers) {
     s"The first text of a program's first web guest under the $renderer renderer" should {
@@ -69,13 +76,13 @@ class QtFirstTextSpec extends AnyWordSpec with Matchers {
         val took = ms(busyTerm.lines, "first text")
         val cost = served(busyTerm.lines, "first served")
         info("first text in " + took.map(_.toString + " ms").getOrElse("-") + ", served " +
-          cost.map(c => c(0).toString + " files, " + c(1).toString + " ms, longest " + c(2).toString + " ms, " + c(3).toString + " read there").getOrElse("-"))
+          cost.map(told).getOrElse("-"))
         withClue(busyTerm.lines.takeRight(30).mkString("\n")) {
           took.nonEmpty shouldBe true
           took.get should be < 20000L
           cost.nonEmpty shouldBe true
           cost.get(0) should be > 0L
-          cost.get(2) should be <= stallMost
+          cost.get(5) should (be >= 0L and be <= stallMostUs)
           cost.get(3) shouldBe 0L
         }
       }
@@ -83,13 +90,13 @@ class QtFirstTextSpec extends AnyWordSpec with Matchers {
         val took = ms(busyMonaco.lines, "monaco first")
         val cost = served(busyMonaco.lines, "monaco served")
         info("first text in " + took.map(_.toString + " ms").getOrElse("-") + ", served " +
-          cost.map(c => c(0).toString + " files, " + c(1).toString + " ms, longest " + c(2).toString + " ms, " + c(3).toString + " read there").getOrElse("-"))
+          cost.map(told).getOrElse("-"))
         withClue(busyMonaco.lines.takeRight(30).mkString("\n")) {
           took.nonEmpty shouldBe true
           took.get should be < 30000L
           cost.nonEmpty shouldBe true
           cost.get(0) should be > 0L
-          cost.get(2) should be <= stallMost
+          cost.get(5) should (be >= 0L and be <= stallMostUs)
           cost.get(3) shouldBe 0L
         }
       }

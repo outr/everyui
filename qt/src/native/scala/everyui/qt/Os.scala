@@ -74,6 +74,14 @@ object Os {
   /** No threads of Java's own here: every one is the system's, by the name it is given (`nameThread`). */
   def javaThreads(): List[everyui.debug.DebugThread] = Nil
 
+  /** The CPU time the calling thread has had so far, in nanoseconds (the kernel's count of its running,
+    * CLOCK_THREAD_CPUTIME_ID, which a thread kept off a core by the machine's other work does not add to, as the clock
+    * does), or -1 where the system says none. */
+  def threadCpuNs(): Long = {
+    val ts = stackalloc[CLongLong](2)
+    if (Posix.clock_gettime(3, ts) != 0) -1L else ts(0) * 1000000000L + ts(1)   // CLOCK_THREAD_CPUTIME_ID
+  }
+
   /** The calling thread named `name` for the system (its first 15 bytes), so `top -H` and /proc tell it apart: Scala
     * Native gives a thread no name of its own, every one the program's. */
   def nameThread(name: String): Unit =
@@ -93,5 +101,6 @@ object Os {
     def open(path: CString, flags: CInt, mode: CInt): CInt = extern
     @blocking def flock(fd: CInt, operation: CInt): CInt = extern
     def close(fd: CInt): CInt = extern
+    def clock_gettime(clock: CInt, ts: Ptr[CLongLong]): CInt = extern
   }
 }

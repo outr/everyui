@@ -149,17 +149,24 @@ object QtWebGuests {
   private var asked = 0
   private var askedNanos = 0L
   private var askedLongest = 0L
+  private var askedCpuNanos = 0L
+  private var askedCpuLongest = 0L
+  private var cpuCounted = true
 
   private val readThere = new java.util.concurrent.atomic.AtomicInteger(0)
 
   /** What hearing and answering the guests' files has cost the drawing thread so far: `<files> <ms all together> <ms
-    * the longest> <files read on it>` (a check logs it). */
+    * the longest> <files read on it> <CPU µs all together> <CPU µs the longest>` (a check logs it). The first two times
+    * are the clock's, which counts a spell the machine kept the thread from a core; the last two are the thread's own
+    * running (Os.threadCpuNs), what serving costs it whatever the machine's load (-1 where the system counts none). */
   def served: String =
     asked.toString + " " + (askedNanos / 1000000L).toString + " " + (askedLongest / 1000000L).toString + " " +
-      readThere.get.toString
+      readThere.get.toString + " " +
+      (if (cpuCounted) (askedCpuNanos / 1000L).toString + " " + (askedCpuLongest / 1000L).toString else "-1 -1")
 
   private def answer(job: Long, url: String): Unit = {
     val began = System.nanoTime()
+    val beganCpu = everyui.qt.Os.threadCpuNs()
     val rest = url.stripPrefix("everyui-embed://").takeWhile(c => c != '?' && c != '#')
     val slash = rest.indexOf('/')
     val (name, path) = if (slash < 0) (rest, "") else (rest.substring(0, slash), rest.substring(slash + 1))
@@ -185,6 +192,12 @@ object QtWebGuests {
     asked += 1
     askedNanos += took
     if (took > askedLongest) askedLongest = took
+    if (beganCpu < 0L) cpuCounted = false
+    else {
+      val cpu = everyui.qt.Os.threadCpuNs() - beganCpu
+      askedCpuNanos += cpu
+      if (cpu > askedCpuLongest) askedCpuLongest = cpu
+    }
   }
 
   // the job's file, or none (not found), from any thread

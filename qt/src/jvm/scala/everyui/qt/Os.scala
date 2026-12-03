@@ -89,6 +89,13 @@ object Os {
     }
   } catch { case _: Throwable => Nil }
 
+  /** The CPU time the calling thread has had so far, in nanoseconds (the kernel's count of its running, which a
+    * thread kept off a core by the machine's other work does not add to, as the clock does), or -1 where the JVM says
+    * none. */
+  def threadCpuNs(): Long = try threads.getCurrentThreadCpuTime catch { case _: Throwable => -1L }
+
+  private lazy val threads = java.lang.management.ManagementFactory.getThreadMXBean
+
   /** The calling thread named for the system: the JVM names its threads itself. */
   def nameThread(name: String): Unit = ()
 
