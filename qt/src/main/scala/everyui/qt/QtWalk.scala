@@ -57,7 +57,9 @@ import everyui.render.Platform
   *   hover:x:y     the pointer moved to the window's point (come into the window first, where it was not); leave: gone
   *   wkey:name:m   a key pressed and released (Tab, Enter, Escape, ArrowLeft, Home, ContextMenu, a character, F2...);
   *                 wkey:name:m:k pressed alone (`k` 1) or released alone (0): Shift, Control, Alt, Meta on their own too
-  *   notchat:x:y:n:px:m  a mouse wheel's `n` notches (`px` the compositor's pixels for them, as Wayland gives; 0 as X11)
+  *   notchat:x:y:n:px:m  a mouse wheel's `n` notches (`px` the compositor's pixels for them, as Wayland gives; 0 as X11);
+  *                 notchacross:x:y:n:px:m a sideways wheel's (buttons 6 and 7, right for more than 0); pan:x:y:dx:dy a
+  *                 touchpad's turn of its own pixels across and down
   *   touch:x:y:x2:y2  a finger put down, moved in steps to `x2`, `y2` (a tap where none), lifted
   *   ime:pre:commit  an input method's preedit and commit for the focus, then `ime <takes> <x> <y> <w> <h>` logged: the
   *                 caret's box where its candidates go
@@ -371,6 +373,12 @@ object QtWalk {
         case "notchat" =>
           val n = what.split(':').map(_.toDouble)
           Abi.eui_test_window_notch(n(0), n(1), n(2), n.lift(3).getOrElse(0.0), n.lift(4).map(_.toInt).getOrElse(0))
+        case "notchacross" =>
+          val n = what.split(':').map(_.toDouble)
+          Abi.eui_test_window_notch_across(n(0), n(1), n(2), n.lift(3).getOrElse(0.0), n.lift(4).map(_.toInt).getOrElse(0))
+        case "pan" =>
+          val n = what.split(':').map(_.toDouble)
+          Abi.eui_test_window_pan(n(0), n(1), n(2), n(3))
         case "touch" =>
           val n = what.split(':').map(_.toDouble)
           val (x2, y2) = if (n.length >= 4) (n(2), n(3)) else (n(0), n(1))

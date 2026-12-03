@@ -7622,6 +7622,19 @@ the slow edition was the one on Wayland. The layer now tells a wheel from a touc
 wheel's own device, in no phase, or the system's, in a phase), not by whether it has pixels. A box of lines still scrolls
 its own words first (`TextArea.scrollChain`), by Qt's lines a notch.
 
+**Scrolls inside scrolls, and a rail's thin bar, on the desktop (0.1.80).** A turn of the wheel goes to the nearest scroll
+under the pointer that can go its way, as a browser chains it: a table that scrolls sideways (a DataTable wider than its
+box, a rail) in a page that scrolls down takes a sideways turn (a wheel's buttons 6 and 7, a touchpad across, or Shift
+with the wheel, which turns it sideways on Linux and Windows) and leaves a turn down to the page, and a scroll at its
+end leaves the turn to the one it is in. On Qt the nearest component that heard the wheel kept all of it before, so a
+DataTable's rows, a scroll down inside its scroll sideways, took every turn over the table: it could not be scrolled
+sideways at all, and a turn down over it did not move the page. A handler of the app's own says what it leaves with
+`Pointer.leaveWheel(across, down)`; one that says nothing keeps the whole turn, as before. A Shift turn of the wheel
+no longer scrolls a page down on JavaFX. And a rail (`ScrollContainer(horizontal = true)`) on Qt and JavaFX, which draw
+no scrollbar of their own, shows a thin bar along its foot while its content is wider than it and the pointer is over
+it, a moment after it scrolls, and while the bar is dragged, which scrolls it: a rounded handle 6 high over the
+content, styled as a VirtualList's thumb. `bar @= false` turns it off, as it turns the web's off.
+
 **A background video on Qt (0.1.80).** A `Backdrop`'s `videoSource` plays on Qt where the app has everyui-qt-media
 (`Platform.backdropVideo` is true there; it was false, so only the picture showed), as in a browser: muted, looping
 without a reload, covering the backdrop's box at its own proportions under whatever is over it, the picture showing

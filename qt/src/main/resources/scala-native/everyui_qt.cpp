@@ -3581,10 +3581,23 @@ public:
                                   (d.x() != 0 && across->maximum() > across->minimum()))))
         return false;
     }
-    QString precise = fine ? "1" : "0";
-    for (uint64_t id : chainOf(target))
-      if (listens(id, EUI_WHEEL) && emitEvent(id, EUI_WHEEL, d.x(), d.y(), &precise)) return true;
-    return false;
+    // told with whether it is fine and the modifiers held ("1 8": a touchpad's, Shift held), for the program to read
+    // with it (Platform.modifiers, which only the keys set before: a Shift let go could read as held by the next turn)
+    const QString said = QString(fine ? "1" : "0") + " " + QString::number(int(modifierBits(e->modifiers(), false)));
+    // each component under the pointer, the nearest first, hears what is left of the turn, and one that leaves none of
+    // it ends it: what one leaves across or down (EveryUI's Pointer.leaveWheel, its answer's bits 2 and 4: a table that
+    // scrolls sideways leaves a turn down to the page it is in, the page a sideways turn) goes on to the next
+    bool heard = false;
+    for (uint64_t id : chainOf(target)) {
+      if (!listens(id, EUI_WHEEL)) continue;
+      const int answer = emitAnswer(id, EUI_WHEEL, d.x(), d.y(), &said);
+      if (!answer) continue;
+      heard = true;
+      if (!(answer & 2)) d.setX(0);
+      if (!(answer & 4)) d.setY(0);
+      if (d.isNull()) return true;
+    }
+    return heard;
   }
 };
 Input *input = nullptr;
@@ -3827,14 +3840,18 @@ void wireEditor(uint64_t id, QWidget *w) {
 
 Node *node(uint64_t id) { return id >= 1 && id <= nodes.size() ? nodes[id - 1] : nullptr; }
 
-bool emitEvent(uint64_t n, int event, double a, double b, const QString *text) {
-  if (!callback) return false;
+int emitAnswer(uint64_t n, int event, double a, double b, const QString *text) {
+  if (!callback) return 0;
   looks++;
   if (text) {
     QByteArray u = text->toUtf8();
-    return callback(n, event, a, b, u.constData()) != 0;
+    return callback(n, event, a, b, u.constData());
   }
-  return callback(n, event, a, b, nullptr) != 0;
+  return callback(n, event, a, b, nullptr);
+}
+
+bool emitEvent(uint64_t n, int event, double a, double b, const QString *text) {
+  return emitAnswer(n, event, a, b, text) != 0;
 }
 
 QColor parseColor(const QString &s) {
@@ -6030,6 +6047,32 @@ int32_t eui_test_window_notch(double x, double y, double notches, double pixels,
   const QPointF at(x, y);
   QWheelEvent e(at, w->mapToGlobal(at), QPoint(0, int(std::lround(-pixels))), QPoint(0, int(std::lround(-notches * 120))),
                 Qt::NoButton, heldOf(modifiers), Qt::NoScrollPhase, false, Qt::MouseEventNotSynthesized);
+  e.setTimestamp(windowStamp());
+  QCoreApplication::sendEvent(w, &e);
+  return e.isAccepted() ? 1 : 0;
+}
+
+// a sideways wheel's turn of `notches` (its buttons 6 and 7, right for more than 0), as eui_test_window_notch hands one
+// down: its angle across alone (X11), or with the compositor's `pixels` across beside it (Wayland)
+int32_t eui_test_window_notch_across(double x, double y, double notches, double pixels, int32_t modifiers) {
+  QWindow *w = shownWindow();
+  if (!w) return 0;
+  const QPointF at(x, y);
+  QWheelEvent e(at, w->mapToGlobal(at), QPoint(int(std::lround(-pixels)), 0), QPoint(int(std::lround(-notches * 120)), 0),
+                Qt::NoButton, heldOf(modifiers), Qt::NoScrollPhase, false, Qt::MouseEventNotSynthesized);
+  e.setTimestamp(windowStamp());
+  QCoreApplication::sendEvent(w, &e);
+  return e.isAccepted() ? 1 : 0;
+}
+
+// a touchpad's turn of `dx` across and `dy` down (right and down for more than 0), in its own pixels, from the system, handed
+// to the window as eui_test_window_wheel hands one down
+int32_t eui_test_window_pan(double x, double y, double dx, double dy) {
+  QWindow *w = shownWindow();
+  if (!w) return 0;
+  const QPointF at(x, y);
+  QWheelEvent e(at, w->mapToGlobal(at), QPoint(int(-dx), int(-dy)), QPoint(int(-dx * 3), int(-dy * 3)), Qt::NoButton,
+                Qt::NoModifier, Qt::NoScrollPhase, false, Qt::MouseEventSynthesizedBySystem);
   e.setTimestamp(windowStamp());
   QCoreApplication::sendEvent(w, &e);
   return e.isAccepted() ? 1 : 0;

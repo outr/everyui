@@ -158,6 +158,8 @@ EUI_SHARED void presenceOf(Win *w, bool settled = false);
 
 EUI_SHARED Node *node(uint64_t id);
 EUI_SHARED bool emitEvent(uint64_t node, int event, double a, double b, const QString *text = nullptr);
+// the same, with what the program answered (0 for nothing heard; EUI_WHEEL's bits 2 and 4 what it left of the turn)
+EUI_SHARED int emitAnswer(uint64_t node, int event, double a, double b, const QString *text = nullptr);
 EUI_SHARED QColor parseColor(const QString &s);
 // `f` on the thread that draws, now if this is it
 EUI_SHARED void onMain(std::function<void()> f);

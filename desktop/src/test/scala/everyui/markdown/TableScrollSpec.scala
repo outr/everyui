@@ -7,7 +7,8 @@ import javafx.scene.input.ScrollEvent
 
 /** A Markdown table in something that scrolls (a chat's messages, a page): as tall as all its rows, wrapped or not,
   * plain or sorting, so it never scrolls up and down on its own; the wheel turned down over it scrolls what it is in, and
-  * only a sideways turn, or Shift with the wheel, scrolls the table where it is wider than the room. */
+  * only a sideways turn, or Shift with the wheel, scrolls the table where it is wider than the room, and not the page,
+  * a thin bar along its foot showing a moment as it scrolls. */
 class TableScrollSpec extends FxSpec {
   // seven columns of phrases that wrap, and of words too long for a narrow room
   private val wide = "| Module | Owner | Status | Coverage | Last change | Risk | Notes |\n|---|---|---|---|---|---|---|\n" +
@@ -99,6 +100,11 @@ class TableScrollSpec extends FxSpec {
         // and Shift with the wheel, as a browser has it
         wheel(cell, 0.0, -30.0, shift = true)
         eventually(along.offset() == 60.0) shouldBe true
+        // the table's alone: the page scrolled by it as well before (a Shift turn is a sideways one)
+        fx(page.offset()) shouldBe 40.0
+        // and the thin bar along its foot shows a moment as it scrolls, JavaFX drawing none of its own
+        eventually(along.thumbShown.nonEmpty) shouldBe true
+        eventually(along.thumbShown.isEmpty) shouldBe true
       }
     }
     "scroll its plain table sideways the same way" in {

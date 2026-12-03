@@ -201,8 +201,12 @@ object Host {
         windowHeard.getOrElse(event, Nil).foreach(f => guard("window")(f(a, b, said)))
       case _ =>
         if (event == Ids.Wheel) {
-          precise = words == "1"
+          // ("1 8": a touchpad's, with the modifiers held, which the program reads with it: Shift turning it sideways)
+          val said = words.split(' ')
+          precise = said(0) == "1"
+          if (said.length > 1) said(1).toIntOption.foreach(m => modifierBits = m)
           pointerSerial = -1L
+          everyui.event.Pointer.wheelTold()
         }
         else if (text != null) {
           val parts = text.split(' ')
@@ -212,7 +216,8 @@ object Host {
         val heard = pointers.get(node).flatMap(_.get(event)).getOrElse(Nil)
         if (event == Ids.Wheel && !precise && heard.nonEmpty) glide(heard, a, b)
         else heard.foreach(f => guard("pointer")(f(a, b)))
-        if (event == Ids.Wheel) handled = 1
+        // a turn taken, and what of it went unused, across and down, which the layer hands on up (Pointer.leaveWheel)
+        if (event == Ids.Wheel) handled = 1 + everyui.event.Pointer.wheelLeft
     }
     handled
   }

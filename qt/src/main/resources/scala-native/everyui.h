@@ -390,6 +390,10 @@ int32_t eui_test_window_type(const char *text);
 // window (a context menu: its corner in the window and its entries, in `out`).
 int32_t eui_test_window_pointer(int32_t kind, double x, double y, int32_t button, int32_t modifiers);
 int32_t eui_test_window_notch(double x, double y, double notches, double pixels, int32_t modifiers);
+// A sideways wheel's notches (buttons 6 and 7, right for more than 0: its angle across, and the compositor's `pixels` beside
+// it on Wayland), and a touchpad's turn of `dx`, `dy` pixels (right and down for more than 0), at the window's point.
+int32_t eui_test_window_notch_across(double x, double y, double notches, double pixels, int32_t modifiers);
+int32_t eui_test_window_pan(double x, double y, double dx, double dy);
 int32_t eui_test_window_key(const char *name, int32_t modifiers, int32_t kind);
 int32_t eui_test_window_ime(const char *preedit, const char *commit, double *out);
 int32_t eui_test_window_touch(int32_t kind, double x, double y);

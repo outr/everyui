@@ -54,6 +54,29 @@ object Pointer {
   def blocks(event: PointerEvent): Boolean =
     consumed.contains(event) && same(consumedEvent, consumedAt)
 
+  /** What of the wheel's turn being heard now went unused, for what holds the component to have: `LeftAcross` and
+    * `LeftDown` (bits). A scroll that cannot go the way of a turn leaves it to the scroll it is in (`leaveWheel`), as a
+    * browser chains a turn on: a table that scrolls sideways in a page that scrolls down takes a sideways turn and leaves
+    * one down to the page. The platform clears it before each turn it tells and reads it after (Qt, whose layer hands
+    * what is left up the components under the pointer; JavaFX tells every one of them the whole turn). */
+  private[everyui] def wheelLeft: Int = (if (leftAcross) LeftAcross else 0) + (if (leftDown) LeftDown else 0)
+  val LeftAcross: Int = 2
+  val LeftDown: Int = 4
+  private var leftAcross = false
+  private var leftDown = false
+
+  /** The wheel's turn being heard left, across and down, to what holds the component hearing it (`wheelLeft`). */
+  def leaveWheel(across: Boolean, down: Boolean): Unit = {
+    if (across) leftAcross = true
+    if (down) leftDown = true
+  }
+
+  /** A new turn of the wheel being told: nothing of it left yet (`wheelLeft`). */
+  private[everyui] def wheelTold(): Unit = {
+    leftAcross = false
+    leftDown = false
+  }
+
   /** Whether the context menu just asked for was the app's to show: a handler consumed it, or put a menu (or any
     * dialog) up for it (PointerEvents). Where it was not, the platform's own shows, as a browser's Copy and Look Up. */
   def menuAnswered: Boolean = consumed.exists(_.kind == PointerKind.Menu) && Platform.ticks() - consumedAt < hold

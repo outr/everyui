@@ -1820,6 +1820,17 @@ and 2: a notch as X11 and as Wayland give it, two, one back, the desktop's lines
 touchpad's pixels, and a box
 of lines that overflows taking both kinds before the page.
 
+A turn goes up the components under the pointer, the nearest first, each having what the last left of it (2026-12-03,
+Voidcraft: a nine-column DataTable in a box 660 wide would not scroll sideways on Qt at all). EUI_WHEEL's text is
+"<fine> <modifiers>" (the modifiers were the last key's before: a Shift let go read as held), and the program answers
+1 with bits 2 and 4 for what it left across and down (`Pointer.leaveWheel`, which a ScrollContainer says for a way it
+cannot go: a rail for a turn down, a page for one sideways, either at its end); the layer zeroes the rest and goes on
+up while any is left (`emitAnswer`). Before, the nearest that heard the wheel kept all of it, and a DataTable's rows, a
+scroll down in its scroll sideways, took every turn over the table. JavaFX tells every component the whole turn, as it
+did. A rail on the desktop draws its own thin bar (`ScrollContainer.placeThumb`), as neither Qt nor JavaFX draws one
+for it. QtSidewaysSpec (`--demo=wheel`, WheelDemo), both editions and renderers, with QtWalk's `notchacross` and `pan`
+(`eui_test_window_notch_across`, `eui_test_window_pan`).
+
 A notch over a web guest (an embed's page, a WebView's) is handed on as Chrome on Linux gives one to a page: a tick
 (`wheelDeltaY` 120) and 120 pixels of `deltaY`, whatever the scale (measured: Chromium 156 on X11 at 1 and 1.75, a
 notch by the X server's button 5). Qt WebEngine reads a turn by its angle alone, whatever pixels it has
@@ -2827,8 +2838,8 @@ what the system hands the window.
   button and modifiers, moves, double clicks, enter and leave, a mouse's notches, keys with the focus asked of a
   shortcut first, an input method's preedit and commit (and where its candidates go), a finger (with the mouse Qt makes
   of an untaken touch), files dragged and dropped, and they read the cursor shown, the keyboard's focus and an open popup. QtWalk has a verb for
-  each (`wclick`, `wdclick`, `wtclick`, `wdrag`, `hover`, `leave`, `wkey`, `notchat`, `touch`, `ime`, `cursor`,
-  `focus`, `popup`, `drop`, `activate`). The layer's other hooks (`eui_test_mouse`, `_wheel`, `_keyin`...) give an event to
+  each (`wclick`, `wdclick`, `wtclick`, `wdrag`, `hover`, `leave`, `wkey`, `notchat`, `notchacross`, `pan`, `touch`,
+  `ime`, `cursor`, `focus`, `popup`, `drop`, `activate`). The layer's other hooks (`eui_test_mouse`, `_wheel`, `_keyin`...) give an event to
   the layer's hearing directly, as before: they drive the same code under either renderer, since an in-process spec's
   thread is not the one Qt runs the application's filters on.
 - **Checks.** `QtWindowInputSpec` runs the example's `--demo=input` (InputDemo) as a program on a display of its own,

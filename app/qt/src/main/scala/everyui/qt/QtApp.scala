@@ -13,7 +13,8 @@ import everyui.window.Relaunch
   * call (`CallDemo`); with `--demo=exit`, players made and the app ended one of the ways an app ends (`ExitDemo`, the Qt
   * example's own); with `--demo=emoji`, a colour emoji drawn large and what came of each face in its fonts/
   * (`EmojiDemo`); with `--demo=startup`, a first window as a chat app's is at launch, for the launch probe (`StartupDemo`, the
-  * Qt example's own); with `--demo=tips`, a rail's rich tips and a plain one (`TipsDemo`, the Qt example's own). Every
+  * Qt example's own); with `--demo=tips`, a rail's rich tips and a plain one (`TipsDemo`, the Qt example's own); with `--demo=wheel`,
+  * scrolls sideways inside a page that scrolls down (`WheelDemo`, the Qt example's own). Every
   * other demo is an app by itself (`Relaunch.Independent`), so that the build's checks, which launch it side by side,
   * never hand themselves to another. */
 object QtApp {
@@ -39,6 +40,7 @@ object QtApp {
       else if (args.contains("--demo=emoji")) EmojiDemo.run()
       else if (args.contains("--demo=startup")) StartupDemo.run()
       else if (args.contains("--demo=tips")) TipsDemo.run()
+      else if (args.contains("--demo=wheel")) WheelDemo.run()
       else everyui.app.main())
   }
 }
