@@ -1178,7 +1178,7 @@ object Composer {
     * beside the line's words go into its ⋮ menu, in order. */
   val pausedActions: Actions[Composer] = new Actions(List(
     ActionProvider("queue", (c: Composer) => c.ownPaused),
-    ActionProvider("app", (c: Composer) => c.queueActions().map(_.toAction))))
+    ActionProvider("app", (c: Composer) => c.queueActions().map(_.toAction))), Placement.Inline)
 
   /** What can be done to each message in every composer's queue (a composer's own, `draftActions`, follows it): the
     * app's `queuedActions` ("app"), then EveryUI's own Edit ("queue.edit") and Remove ("queue.remove") for the
@@ -1192,7 +1192,7 @@ object Composer {
     ActionProvider("app", (q: QueuedCtx) => q.composer.queuedActions()(q.draft).map(_.toAction(() => q.take()))),
     ActionProvider("queue", (q: QueuedCtx) => if (q.held.nonEmpty) Nil else List(
       Action.worded("queue.edit", ChatWords.edit, MaterialIcon.Edit)(() => q.composer.edit(q.draft)),
-      Action.worded("queue.remove", ChatWords.remove, q.composer.removeGlyph)(() => q.take())))))
+      Action.worded("queue.remove", ChatWords.remove, q.composer.removeGlyph)(() => q.take())))), Placement.Inline)
 
   /** What is drawn for each message in every composer's queue (a composer's own, `queueChip`, follows it): EveryUI's own
     * `QueueChip` (`QueuedCtx.chip`), its handle, keys and actions with it; replaced, the app's drawing is a message's
@@ -1204,11 +1204,12 @@ object Composer {
   val queueChip: Part[QueuedCtx] = new Part((q: QueuedCtx) => q.chip)
 
   /** `groups` of actions as a menu's entries, a rule between one group and the next (`ComposerItem.separator`'s action
-    * a rule of its own). */
+    * a rule of its own). Every one is an entry, whatever its placement: the "+" has no other place to offer one
+    * (`Placement`). */
   def entries(groups: List[List[Action]]): List[MenuItem] = {
     var out: List[MenuItem] = Nil
     groups.foreach { g =>
-      val items = g.filter(_.placement == Placement.Menu)
+      val items = g
         .map(a => if (a.id == ComposerItem.rule) MenuItem.separator else a.toMenuItem)
       if (items.nonEmpty) out = if (out.isEmpty) items else (out :+ MenuItem.separator) ++ items
     }

@@ -1102,6 +1102,14 @@ until it is given its own.
 | Keys | a kind's keys | `X.keys.rebind("id", Chord(…))`, `x.keys.unbind("id")`, `x.keys.add(KeyCommand(…))`; a dialog's own shortcuts with `Modal.keymap(panel)` (see Keys) |
 | Signal | hear what happened, or take it over | `x.chosen.attach(…)`; `x.chosen.intercept @= Some(e => Handled.Yes)` |
 
+Where an action shows is one rule for every list of them (`Placement`, `Actions.placeOf`): where it says (`Inline`
+always shown, `Hover` while the pointer or the focus is on the part, `Menu` in its ⋮ and context menu); an action that
+says nothing (`Placement.Default`, what `Action.now` makes) goes where its list puts its actions (`Actions.natural`: beside
+a message, in a Markdown block's corner, in the composer's "+" menu, on a paused queue's line, on a queued message's
+chip), or in the menu where its provider's id starts "menu."; a part without that place offers it in the nearest it has
+(a block or a chip, which have no menu, shows it; the "+" holds it), so nothing is dropped. `actions.shown(ctx)` and
+`actions.menu(ctx)` are the two sides.
+
 Tokens start at today's look: a role left None (`Shape.card`, `FocusLook.ring`, `TypeScale.body`) is drawn as
 EveryUI draws it, and a scale of 1 changes nothing. Set them by platform or by app as the app starts:
 
@@ -3625,7 +3633,8 @@ Phase 2 (0.1.80) adds, each costing nothing until an app uses it:
 - **Widths, read only**: `rowWidth` (what its rows lay out in) and `cardWidth` (an app's component's room, from where the
   bubbles start to the margin), so an app copies none of the layout's numbers.
 - **One list of a message's actions**: `Transcript.messageActions` (a transcript's own, `entryActions`) feeds the buttons
-  beside it, and (its providers whose ids start "menu.") its context menu and, where `messageMore` is on, a ⋮. EveryUI's own
+  beside it, and (those placed in the menu: `Placement.Menu`, and by default its providers whose ids start "menu.") its
+  context menu and, where `messageMore` is on, a ⋮. EveryUI's own
   are providers: "copy", "react" (Add reaction, last beside it), "menu.copy" and "menu.author". `messageActions` and
   `menu`, the function Vars, still work and read it by default.
 - **Words that follow the language**: `Action.worded(id, Words("app.x"))` reads its words again as they show (`said`),

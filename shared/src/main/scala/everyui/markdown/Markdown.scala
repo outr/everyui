@@ -1,7 +1,7 @@
 package everyui.markdown
 
 import everyui.component.Component
-import everyui.seam.{Actions, Registry}
+import everyui.seam.{Actions, Placement, Registry}
 
 /** Markdown, parsed: CommonMark's blocks and inlines, with GFM's tables, strikethrough, task lists and bare links. Raw
   * HTML is kept as the text it is (`MdBlock.Html`, and `<` in a paragraph as a `<`), never rendered.
@@ -19,7 +19,8 @@ object Markdown {
     * Markdown and its words) and giving it none or more `Action`s. EveryUI's own are "copy.code", a code block's Copy
     * (`BlockAction.copyCode`), and "copy.quote", a quote's Copy quote (`BlockAction.copyQuote`); a view follows these
     * until given its own (`MarkdownView.actions`). Changed, the blocks drawn from then on follow it.
-    * `MarkdownView.blockActions` is the same list as functions, as it was first given.
+    * `MarkdownView.blockActions` is the same list as functions, as it was first given. A block has no menu, so every
+    * one is a button in its corner, whatever its placement (`Placement`: the nearest place a part has).
     * {{{
     *   Markdown.blockActions.add(ActionProvider("run", b => b.block match {
     *     case MdBlock.CodeBlock("scala", code, true) => List(Action.now("run", "Run")(() => repl.run(code)))
@@ -27,7 +28,8 @@ object Markdown {
     *   }))
     *   Markdown.blockActions.remove("copy.quote")
     * }}} */
-  val blockActions: Actions[MarkdownBlock] = new Actions(List(BlockAction.codeProvider, BlockAction.quoteProvider))
+  val blockActions: Actions[MarkdownBlock] =
+    new Actions(List(BlockAction.codeProvider, BlockAction.quoteProvider), Placement.Hover)
 
   /** How a fenced code block is drawn, by its language (the fence's first word, as it is written: "mermaid"), where the
     * app draws one itself (`Fence`: its code, followed as it streams in, and its width): a diagram, a chart, a terminal

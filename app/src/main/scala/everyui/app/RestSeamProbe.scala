@@ -119,5 +119,14 @@ object RestSeamProbe {
     val ruled = texts(md).contains("probe rule")
     everyui.markdown.Markdown.parts.rule.reset()
     check("markdown parts", ruled && everyui.chat.Composer.defaults.geometry().lineHeight > 0.0)
+    // where an action shows, one rule for every list: as it says, else as its list or a "menu." provider puts it
+    val placed = new everyui.seam.Actions[String](List(
+      everyui.seam.ActionProvider("p", (_: String) => List(everyui.seam.Action.now("x", "X")(() => ()),
+        everyui.seam.Action.now("m", "M", placement = everyui.seam.Placement.Menu)(() => ()))),
+      everyui.seam.ActionProvider("menu.q", (_: String) => List(everyui.seam.Action.now("y", "Y")(() => ()),
+        everyui.seam.Action.now("h", "H", placement = everyui.seam.Placement.Hover)(() => ())))),
+      everyui.seam.Placement.Hover)
+    check("action placement", placed.shown("a").map(_.id) == List("x", "h") &&
+      placed.menu("a").map(i => if (i.separator) "-" else i.label) == List("M", "-", "Y"))
   }
 }

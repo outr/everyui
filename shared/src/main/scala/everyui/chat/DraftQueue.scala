@@ -43,8 +43,9 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
   // the same words whole and out of sight: the room they ask, by which the actions that fit are chosen, whatever the
   // line is cut to
   private val whole = TextView.bound(said(), linePoints)
-  // the actions on the line after Resume, as they stand
-  private val offered: Val[List[Action]] = own(Val(composer.pausedActions(composer)))
+  // the actions on the line after Resume, as they stand, and those placed in its ⋮ alone (`Placement.Menu`)
+  private val offered: Val[List[Action]] = own(Val(composer.pausedActions.shown(composer)))
+  private val tucked: Val[List[Action]] = own(Val(composer.pausedActions.menuGroups(composer).flatten))
   /** What sends the queue on again while it is paused. */
   val resumeButton: Button = action(ChatWords.resume, Some(MaterialIcon.PlayArrow), () => composer.resume())
   /** What sends the queue's next message while it is paused, the rest still waiting ("queue.sendNext"). */
@@ -66,11 +67,12 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
   private val appButtons: Var[List[Button]] = own(Var(Nil))
   /** Every action after Resume, in order: by default Send next, Clear queue, and the app's. */
   val rest: Val[List[Button]] = own(Val(appButtons()))
-  /** How many of `rest` show beside Resume: as many as fit, in order, with room for the ⋮ where any do not. */
+  /** How many of `rest` show beside Resume: as many as fit, in order, with room for the ⋮ where any do not or any are
+    * placed in it alone (`Placement.Menu`). */
   val fitting: Val[Int] = own(Val {
     val widths = rest().map(_.size.width() + spacing)
     val room = size.width() - whole.size.width() - apart - resumeButton.size.width()
-    if (widths.sum <= room) widths.length
+    if (tucked().isEmpty && widths.sum <= room) widths.length
     else {
       val left = room - spacing - moreButton.size.width()
       var n = 0
@@ -115,6 +117,7 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
   made()
   rest.attach(_ => arrange())
   fitting.attach(_ => arrange())
+  tucked.attach(_ => arrange())
   arrange()
   paused.attach { on =>
     if (on) header.children += bar else header.children -= bar
@@ -358,7 +361,7 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
   def shown: List[Component] = bar.children().toList
 
   // the line's action `id` as it is offered now
-  private def current(id: String): Option[Action] = offered().find(_.id == id)
+  private def current(id: String): Option[Action] = (offered() ++ tucked()).find(_.id == id)
 
   // an action on the line: the focus, if it was on the line and the action took that away (the queue resumed, sent or
   // cleared), back to the field
@@ -391,14 +394,15 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
   private def arrange(): Unit = {
     val all = rest()
     val n = fitting()
-    bar.children @= ((resumeButton :: all.take(n)) ++ (if (n < all.length) List(moreButton) else Nil)).toVector
+    bar.children @= ((resumeButton :: all.take(n)) ++ (if (n < all.length || tucked().nonEmpty) List(moreButton) else Nil))
+      .toVector
   }
 
-  // the actions that did not fit, as a menu under the ⋮, in their order
+  // the actions that did not fit, as a menu under the ⋮, in their order, then those placed in it alone
   private def more(): Unit = {
-    val items = offered().map(a => MenuItem(a.said, () => acted(() => a.perform()), a.icon,
-      if (a.id == "queue.sendNext") composer.nextReady() else a.enabled))
-    Menu.below(moreButton, items.drop(fitting()))
+    def item(a: Action): MenuItem = MenuItem(a.said, () => acted(() => a.perform()), a.icon,
+      if (a.id == "queue.sendNext") composer.nextReady() else a.enabled)
+    Menu.below(moreButton, offered().drop(fitting()).map(item) ++ tucked().map(item))
   }
 
   // the line's actions and the line itself, put in and taken out as it changes and kept while out (held aside): taken

@@ -14,7 +14,7 @@ import everyui.log.AnsiText
 import everyui.markdown.{MarkdownLine, MarkdownPlain}
 import everyui.menu.{Menu, MenuItem}
 import everyui.render.Platform
-import everyui.seam.{Action, ActionProvider, Actions, Decorator, Keys, Part, Policy, Stack}
+import everyui.seam.{Action, ActionProvider, Actions, Decorator, Keys, Part, Placement, Policy, Stack}
 import everyui.theme.Theme
 import reactify.*
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
@@ -137,9 +137,9 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   /** What the small row of buttons beside a message offers (`MessageActions`): `actionsFor` unless the app says
     * otherwise (Retry, Quote, Edit as well); nothing, no buttons. Asked of messages only. */
   val messageActions: Var[ChatEntry => List[MessageAction]] = own(Var(ownActions))
-  /** What can be done to its messages, one list for the buttons beside a message, its context menu and its ⋮ (the
-    * providers whose ids start "menu.", `Transcript.inMenu`): `Transcript.messageActions`, the app's, which it follows until given its own
-    * providers. `messageActions` and `menu` read it unless the app gives them functions of their own. */
+  /** What can be done to its messages, one list for the buttons beside a message, its context menu and its ⋮ (those
+    * placed in the menu, `Placement`: by default the providers' whose ids start "menu.", `Transcript.inMenu`):
+    * `Transcript.messageActions`, the app's, which it follows until given its own providers. `messageActions` and `menu` read it unless the app gives them functions of their own. */
   val entryActions: Actions[MessageCtx] = Transcript.messageActions.derive(this)
   /** Whether the buttons beside a message end with a ⋮ holding its context menu's actions (off: no pixel moves unless
     * an app asks). */
@@ -787,16 +787,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     * About the author (`onAuthor`) where a press on them does anything; nothing on anything else. */
   def menuFor(entry: ChatEntry): List[MenuItem] = entry match {
     case m: ChatEntry.Message =>
-      // the "menu." providers', a rule between one's and the next's
-      val ctx = contextOf(m)
-      var entries: List[MenuItem] = Nil
-      entryActions.providers().foreach { p =>
-        if (Transcript.inMenu(p)) {
-          val mine = p.actions(ctx).map(_.toMenuItem)
-          if (mine.nonEmpty) entries = if (entries.isEmpty) mine else (entries :+ MenuItem.separator) ++ mine
-        }
-      }
-      entries
+      // those placed in the menu (the "menu." providers' unless they say), a rule between one provider's and the next's
+      entryActions.menu(contextOf(m))
     case _ => Nil
   }
 
@@ -847,11 +839,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     case _ => Nil
   }
 
-  // what its actions offer beside `m`: all but the menu's
-  private def shownBeside(m: ChatEntry.Message): List[Action] = {
-    val ctx = contextOf(m)
-    entryActions.providers().filterNot(Transcript.inMenu).flatMap(_.actions(ctx))
-  }
+  // what its actions offer beside `m`: all but those placed in the menu
+  private def shownBeside(m: ChatEntry.Message): List[Action] = entryActions.shown(contextOf(m))
   // `messageActions` as it starts: `actionsFor`
   private lazy val ownActions: ChatEntry => List[MessageAction] = (e: ChatEntry) => actionsFor(e)
 
@@ -1633,8 +1622,9 @@ object Transcript {
     val look: Policy[TranscriptLook] = new Policy(TranscriptLook.fromTokens)
   }
 
-  /** Whether `p` gives a message's context menu and ⋮ (its id starts "menu."), rather than the buttons beside it. */
-  def inMenu(p: ActionProvider[MessageCtx]): Boolean = p.id.startsWith("menu.")
+  /** Whether `p` gives a message's context menu and ⋮ (its id starts "menu."), rather than the buttons beside it, for
+    * its actions that do not say where they go (`Placement.Default`). */
+  def inMenu(p: ActionProvider[MessageCtx]): Boolean = Actions.inMenu(p.id)
 
   // Add reaction, where reactions show; and the context menu's Copy, Copy message and Select all, and About the author
   private val react: MessageCtx => List[Action] = ctx => ctx.message.flatMap(m => ctx.transcript.map(_.reactFor(m)))
@@ -1652,8 +1642,9 @@ object Transcript {
 
   /** What the small row of buttons beside a message offers in every transcript (`MessageActions`), where the
     * transcript's `messageActions` is not given a function of its own: providers in order, each handed the message
-    * (`MessageCtx`), one list for the buttons beside a message, and its context menu and its ⋮ (the
-    * providers whose ids start "menu.", a rule between one provider's and the next's). EveryUI's own are "copy", Copy message beside it
+    * (`MessageCtx`), one list for the buttons beside a message (`Placement.Hover` its `natural`), and its context menu
+    * and its ⋮ (those placed in the menu: an action that says `Placement.Menu`, and by default the providers' whose
+    * ids start "menu."; a rule between one provider's and the next's). EveryUI's own are "copy", Copy message beside it
     * where there is a clipboard (`MessageAction.copyText`, of the transcript's `copyText`'s words); "react", Add
     * reaction where reactions show (last beside it, after the app's); and in its menu "menu.copy" (Copy the words
     * selected, Copy message, Select all) and "menu.author" (About the author). A transcript's own (`entryActions`)
@@ -1663,7 +1654,7 @@ object Transcript {
     *     Action.now("quote", "Quote", MaterialIcon.FormatQuote)(() => composer.insert("> " + m.text())))))
     * }}} */
   val messageActions: Actions[MessageCtx] = new Actions(List(ActionProvider("copy", copy), ActionProvider("react", react),
-    ActionProvider("menu.copy", menuCopy), ActionProvider("menu.author", menuAuthor)))
+    ActionProvider("menu.copy", menuCopy), ActionProvider("menu.author", menuAuthor)), Placement.Hover)
 
   /** Whether the buttons beside a message end with a ⋮ holding its context menu (`Transcript.messageMore` on each): off.
     */

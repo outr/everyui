@@ -8,7 +8,8 @@ import everyui.menu.MenuItem
   * it by, the words for it (its tooltip, or its words in a menu, and what a screen reader says of it unless `spoken`
   * says otherwise), a glyph, a line of `detail` under it in a menu, and the doing. `run` is handed a `finished` to
   * call, at once or later (an action that waits on the clipboard or a server), with whether it worked; where it did
-  * and the action says what it has `done` ("Copied"), that is shown and said. `placement` says where it is offered,
+  * and the action says what it has `done` ("Copied"), that is shown and said. `placement` says where it is offered
+  * (`Placement`: by default where the list it is in puts its actions),
   * `chord` the key that does it where the part has the focus, `danger` that it destroys something (drawn in the
   * danger colour).
   *
@@ -22,7 +23,7 @@ import everyui.menu.MenuItem
   * }}} */
 final case class Action(id: String, label: String, run: (Boolean => Unit) => Unit,
                         icon: MaterialIcon = MaterialIcon.Empty, detail: String = "", done: String = "",
-                        spoken: String = "", placement: Placement = Placement.Menu, enabled: Boolean = true,
+                        spoken: String = "", placement: Placement = Placement.Default, enabled: Boolean = true,
                         danger: Boolean = false, chord: Option[Chord] = None,
                         words: Option[() => String] = None) {
   /** Done, and `finished` not waited for. */
@@ -41,7 +42,7 @@ final case class Action(id: String, label: String, run: (Boolean => Unit) => Uni
 object Action {
   /** An action done at once, which always works. */
   def now(id: String, label: String, icon: MaterialIcon = MaterialIcon.Empty, done: String = "",
-          placement: Placement = Placement.Menu)(f: () => Unit): Action =
+          placement: Placement = Placement.Default)(f: () => Unit): Action =
     Action(id, label, finished => {
       f()
       finished(true)
@@ -50,6 +51,6 @@ object Action {
   /** `now` with its words read again as they are shown (`said`), so words given as `Words` (a key's, or the app's
     * own) follow a change of language. */
   def worded(id: String, words: => String, icon: MaterialIcon = MaterialIcon.Empty, done: String = "",
-             placement: Placement = Placement.Menu)(f: () => Unit): Action =
+             placement: Placement = Placement.Default)(f: () => Unit): Action =
     now(id, words, icon, done, placement)(f).copy(words = Some(() => words))
 }
