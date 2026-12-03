@@ -12,6 +12,7 @@
 #include <QPixmap>
 #include <QString>
 #include <QWidget>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -162,6 +163,11 @@ EUI_SHARED QColor parseColor(const QString &s);
 EUI_SHARED void onMain(std::function<void()> f);
 // `f` as the loop ends, before the application is let go (a module's Qt objects that must go before it)
 EUI_SHARED void onQuit(std::function<void()> f);
+// held while a part of the layer starts the GPU's own libraries for the first time: the web engine (its first profile) on
+// the thread that draws, and Qt Multimedia's backend (FFmpeg asking every hardware decoder) on a thread of its own. The
+// Vulkan loader and the drivers are not safe to start from two threads at once: started together, the loader called
+// through a pointer not yet set (a SIGSEGV in libvulkan, once in six launches here)
+EUI_SHARED std::mutex &gpuStarting();
 // `f` as what lies under a box may have changed colour: a box's background or gradient set, or a box put in another
 // (the web guests take the colour they sit on, everyui_qt_web.cpp). Called on the thread that draws, many times a
 // frame at most: `f` defers its work

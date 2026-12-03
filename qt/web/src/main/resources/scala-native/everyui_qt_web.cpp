@@ -806,6 +806,7 @@ int32_t fromTable(const QString &type) {
 void probeStart() {
   if (prober || playsAnswered) return;
   registerScheme();
+  std::lock_guard<std::mutex> one(gpuStarting());   // (the engine's start, not beside Qt Multimedia's backend's)
   auto *profile = new QWebEngineProfile(qApp);
   prober = new QWebEnginePage(profile, profile);
   onQuit(probeGone);
@@ -900,8 +901,11 @@ void start(bool quick) {
   if (files) return;
   registerScheme();
   files = new Files;
-  if (quick) QQuickWebEngineProfile::defaultProfile()->installUrlSchemeHandler(Scheme, files);
-  else QWebEngineProfile::defaultProfile()->installUrlSchemeHandler(Scheme, files);
+  {
+    std::lock_guard<std::mutex> one(gpuStarting());   // (the engine's start, not beside Qt Multimedia's backend's)
+    if (quick) QQuickWebEngineProfile::defaultProfile()->installUrlSchemeHandler(Scheme, files);
+    else QWebEngineProfile::defaultProfile()->installUrlSchemeHandler(Scheme, files);
+  }
   onBackdrop(restyleLater);
   onQuit(letGoAll);
   probeStart();   // (what the engine plays, asked as it starts)

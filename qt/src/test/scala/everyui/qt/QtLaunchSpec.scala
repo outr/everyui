@@ -63,6 +63,21 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
           first.embedLongest should be >= 0.0
         }
       }
+      "answer whether the microphone records at once, Qt Multimedia's own answer coming in on a thread of its own" in {
+        // before: 560 to 860 ms here, the drawing thread held while FFmpeg's backend asked every hardware decoder
+        val known = first.lines.flatMap(l => "startup microphone known (true|false) after ([0-9]+) ms".r
+          .findFirstMatchIn(l).map(m => (m.group(1).toBoolean, m.group(2).toLong))).headOption
+        info("microphone answered in " + first.microphone.map(_._2.toString + " ms").getOrElse("-") +
+          ", Qt Multimedia's own answer (" + known.map(_._1.toString).getOrElse("-") + ") after " +
+          known.map(_._2.toString + " ms").getOrElse("-"))
+        withClue(first.lines.filter(_.contains("startup")).mkString("\n")) {
+          first.microphone.nonEmpty shouldBe true
+          first.microphone.get._1 shouldBe true
+          first.microphone.get._2 should be < 100L
+          known.nonEmpty shouldBe true
+          known.get._2 should be < 20000L
+        }
+      }
     }
   }
 }

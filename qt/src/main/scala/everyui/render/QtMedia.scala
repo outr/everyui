@@ -9,8 +9,14 @@ import everyui.audio.{CaptureEnd, PcmOutput}
   * by name, as the web guests are (`WebGuest`). Without them a video or a sound is a box whose source fails at once
   * (its `error`), a capture ends as unavailable and what is played is over at once, unheard (`AudioAccess`). */
 trait QtMedia extends everyui.qt.Instantiable {
+  /** Whether the system records and plays, never waiting on Qt Multimedia: true until its own answers are in. */
   def capturable(): Boolean
   def playable(): Boolean
+  /** Whether Qt Multimedia's own answers are in (its backend made on a thread of its own as either is first asked). */
+  def audioKnown(): Boolean
+  /** Its backend may be made from now, on a thread of its own, where it has been asked for (the first window drawn, the web
+    * engine started: QtDesktop). */
+  def prepareAudio(): Unit
   /** Whether a player plays a sound or a video of `contentType`, by what the build's FFmpeg decodes. */
   def plays(contentType: String): Boolean
   def capture(rate: Int, echoCancellation: Boolean, opened: Int => Unit, heard: Array[Float] => Unit,

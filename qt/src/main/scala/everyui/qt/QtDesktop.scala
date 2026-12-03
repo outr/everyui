@@ -118,6 +118,16 @@ object QtDesktop {
       QtWalk.paintedAt = painted
       Platform.log("[measure] first paint " + sinceStart() + " ms after the process began")
     })
+    // Qt Multimedia's backend made, where it has been asked for, on a thread of its own once the window has been drawn and
+    // the web engine has started (AudioAccess.prepare); five seconds in at the latest (a window never drawn: `--headless=1`, a
+    // tray)
+    var prepared = false
+    def prepare(): Unit = if (!prepared) {
+      prepared = true
+      everyui.render.AudioAccess.prepare()
+    }
+    first.onWindow(Ids.FirstPaint, (_, _, _) => Platform.after(1.0, () => prepare()))
+    Platform.after(5.0, () => prepare())
 
     val building = Abi.eui_now()
     first.window.within {

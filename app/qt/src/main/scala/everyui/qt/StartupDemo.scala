@@ -13,7 +13,8 @@ import everyui.ui
   * is built, a voice button shown where it does. The pictures are `--pictures=<dir>`'s files (every `.png` and `.jpg`
   * in it, in the order of their names), else the example's own. With `--embed=<seconds>`, a web guest (the airspace
   * demo's site) is shown that long after the window is built. Logs `startup built` once the window is made, `startup
-  * microphone <true|false> in <ms> ms`, and `startup embed shown` as the guest is put in. */
+  * microphone <true|false> in <ms> ms` and, once Qt Multimedia's own answer is in,
+  * `startup microphone known <true|false> after <ms> ms`, and `startup embed shown` as the guest is put in. */
 object StartupDemo {
   def run(): Unit = {
     ui.backgroundColor := Theme.background()
@@ -58,6 +59,11 @@ object StartupDemo {
     val asked = System.nanoTime()
     val hears = Microphone.supported
     Platform.log("startup microphone " + hears + " in " + ((System.nanoTime() - asked) / 1000000L).toString + " ms")
+    // and Qt Multimedia's own answer, once it is in
+    def known(): Unit = if (everyui.render.AudioAccess.known) Platform.log("startup microphone known " +
+      Microphone.supported + " after " + ((System.nanoTime() - asked) / 1000000L).toString + " ms")
+      else Platform.after(0.02, () => known())
+    known()
     if (hears) {
       val voice = TextView.bound("Voice", 14.0, Theme.text())
       voice.position.left := ui.size.width() - 80.0

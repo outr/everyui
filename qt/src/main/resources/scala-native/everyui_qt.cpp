@@ -3750,6 +3750,10 @@ void onMain(std::function<void()> f) {
 std::vector<std::function<void()>> quitting;
 
 void onQuit(std::function<void()> f) { quitting.push_back(std::move(f)); }
+std::mutex &gpuStarting() {
+  static std::mutex held;
+  return held;
+}
 
 // what hears a backdrop change (onBackdrop): none until the web guests' module asks
 std::function<void()> backdropHeard;

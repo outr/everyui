@@ -240,8 +240,13 @@ uint64_t eui_pdf_render(uint64_t doc, int32_t page, double scale, const char *na
 void eui_pdf_release(const char *name);
 char *eui_pdf_words(uint64_t doc, int32_t page);
 void eui_pdf_close(uint64_t doc);
+// whether the system records and plays (its default microphone and speakers), never waiting on Qt Multimedia, whose
+// backend is made on a thread of its own once either has been asked and eui_audio_prepare has said it may be (the first
+// window drawn and the web engine started): 1 until its answers are in (eui_audio_known)
 int32_t eui_audio_capturable(void);
 int32_t eui_audio_playable(void);
+int32_t eui_audio_known(void);
+void eui_audio_prepare(void);
 uint64_t eui_audio_in(int32_t rate, int32_t *opened);
 int32_t eui_audio_read(uint64_t capture, int16_t *out, int32_t capacity);
 void eui_audio_in_stop(uint64_t capture);

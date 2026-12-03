@@ -430,6 +430,12 @@ int32_t eui_media_plays(const char *type) {
 #include <QAudioSource>
 #include <QMediaDevices>
 #include <QTimer>
+#include <QLibraryInfo>
+#include <QThread>
+#include <QVersionNumber>
+#include <atomic>
+#include <dlfcn.h>
+#include <thread>
 
 namespace eui {
 namespace {
@@ -466,6 +472,67 @@ uint64_t lastAudio = 0;
 
 }  // namespace
 
+// ---- what the system records from and plays to, asked off the drawing thread ----------------------------------------
+// Qt Multimedia's first question of its devices makes its backend: FFmpeg's, made, asks every hardware decoder the
+// machine has (CUDA, VA-API, VDPAU, Vulkan), 0.6 to 1.8 s, and the program's first `capturable` or `playable` held the
+// drawing thread all that while (Voidcraft's launch). The backend is made on a thread of its own now (`askDevices`):
+// from Qt 6.5 it is made under a lock and is an object of its own, which is then handed to the application's thread, as
+// though it had been made there; the devices are then asked on the drawing thread, a few milliseconds once the backend
+// is there, on a turn of its own. Before Qt 6.5 (no lock), the whole of it on the drawing thread, but on a turn of its
+// own. It is made once a question has been asked and the program has said it may be (`eui_audio_prepare`: the first
+// window drawn, and the web engine, where the build has one, started), holding `gpuStarting` while it asks the decoders:
+// started beside the window's first GPU work or the web engine's, the Vulkan loader was started from two threads at
+// once and crashed. Until the devices are known, a question is answered 1: a build with everyui-qt-media records and
+// plays (a capture finds out whether a microphone is there, and ends as unavailable where none is; a sound played where
+// nothing plays is over at once).
+std::atomic<int> heardIn{-1}, heardOut{-1};
+bool devicesAsked = false, devicesWanted = false, devicesMayStart = false;
+std::thread *devicesMaker = nullptr;
+
+void devicesHeard() {
+  heardOut = QMediaDevices::defaultAudioOutput().isNull() ? 0 : 1;
+  heardIn = QMediaDevices::defaultAudioInput().isNull() ? 0 : 1;
+}
+
+void devicesLetGo() {
+  if (!devicesMaker) return;
+  devicesMaker->join();
+  delete devicesMaker;
+  devicesMaker = nullptr;
+}
+
+void askDevices() {
+  devicesWanted = true;
+  if (devicesAsked || !devicesMayStart || !app) return;
+  devicesAsked = true;
+  if (QLibraryInfo::version() < QVersionNumber(6, 5)) {
+    QTimer::singleShot(0, app, [] { devicesHeard(); });
+    return;
+  }
+  onQuit(devicesLetGo);   // (before the application ends: its end lets the backend go)
+  QThread *drawing = app->thread();
+  devicesMaker = new std::thread([drawing] {
+    // the backend made (and the formats it decodes with it, which `eui_media_plays` asks for), then handed to the
+    // application's thread: QPlatformMediaIntegration::instance(), a QObject from Qt 6.5
+    {
+      std::lock_guard<std::mutex> one(gpuStarting());
+      QMediaFormat().supportedFileFormats(QMediaFormat::Decode);
+    }
+    // (found in Qt Multimedia itself: on the JVM it is loaded where its symbols are not global)
+    using Instance = QObject *(*)();
+    Instance made = nullptr;
+    Dl_info multimedia;
+    if (dladdr(reinterpret_cast<void *>(&QMediaDevices::defaultAudioInput), &multimedia) && multimedia.dli_fname)
+      if (void *lib = dlopen(multimedia.dli_fname, RTLD_LAZY | RTLD_NOLOAD)) {
+        made = reinterpret_cast<Instance>(dlsym(lib, "_ZN25QPlatformMediaIntegration8instanceEv"));
+        dlclose(lib);
+      }
+    if (made)
+      if (QObject *backend = made(); backend && backend->thread() == QThread::currentThread()) backend->moveToThread(drawing);
+    QMetaObject::invokeMethod(app, [] { devicesHeard(); }, Qt::QueuedConnection);
+  });
+}
+
 // what the players play and the voice audio let go, the layer ending: every player's, stopped, then every capture and
 // output closed
 void mediaEnded() {
@@ -489,8 +556,22 @@ using namespace eui;
 
 extern "C" {
 
-int32_t eui_audio_capturable() { return QMediaDevices::defaultAudioInput().isNull() ? 0 : 1; }
-int32_t eui_audio_playable() { return QMediaDevices::defaultAudioOutput().isNull() ? 0 : 1; }
+// whether the system records and plays, never waiting on Qt Multimedia: its answers once they are in, 1 until then
+// (`askDevices`)
+int32_t eui_audio_capturable() {
+  askDevices();
+  return heardIn >= 0 ? heardIn.load() : 1;
+}
+int32_t eui_audio_playable() {
+  askDevices();
+  return heardOut >= 0 ? heardOut.load() : 1;
+}
+int32_t eui_audio_known() { return heardIn >= 0 ? 1 : 0; }
+// the backend may be made from now (the first window drawn, the web engine started): at once where it has been asked for
+void eui_audio_prepare() {
+  devicesMayStart = true;
+  if (devicesWanted) askDevices();
+}
 
 // the default microphone at `rate` (or the nearest it takes): its number, and the rate it runs at; 0 where none opens
 uint64_t eui_audio_in(int32_t rate, int32_t *opened) {

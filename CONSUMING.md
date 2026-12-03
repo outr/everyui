@@ -11676,6 +11676,11 @@ capture.stop()                                          // the rest comes as a s
 - `Microphone.supported` and `PcmPlayer.supported` say whether this platform can at all: the web, the desktop and
   Android can; a Roku and an Apple TV cannot (a capture ends at once with `Unavailable`, and a chunk played is over
   at once, unheard).
+  On Qt neither waits on Qt Multimedia, whose backend (FFmpeg's, asking every hardware decoder as it is made) held
+  the drawing thread 0.6 to 1.8 s on the first question: it is made on a thread of its own once the first window has
+  been drawn, and until its answers are in (about a second later) both answer `true` where the build has
+  everyui-qt-media (a capture then finds out whether a microphone is there, ending `Unavailable` where none is). Asked
+  again after, they are Qt Multimedia's own: whether there is a default microphone and default speakers.
 - The platform records at its own rate (48 kHz, usually) and the chunks are resampled to `sampleRate`, averaged
   going down so little folds back as noise. Chunks are exactly `frames` long except the last.
 - `ended` hears one of `Stopped`, `Denied`, `Unavailable` (no microphone), `Lost` (unplugged, or taken by the
