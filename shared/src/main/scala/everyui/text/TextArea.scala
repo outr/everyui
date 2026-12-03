@@ -1,5 +1,6 @@
 package everyui.text
 
+import everyui.chat.{CompletionPopup, CompletionRowCtx}
 import everyui.component.*
 import everyui.component.feature.FontFeature
 import everyui.component.types.{Autofill, PasteAction, ScrollChain, Semantics, TextDirection, WhiteSpace}
@@ -80,6 +81,24 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
   /** Whether its list of completions shows. */
   val completing: Val[Boolean] = completingNow
   private lazy val completingNow: Var[Boolean] = own(Var(false))
+  /** The keys its list of completions takes while it shows (`CompletionList.keys`, every field's, which it follows), to
+    * rebind, unbind or add to here alone (a code field's Tab its own): made the first time it is asked for. */
+  def completionKeys: everyui.seam.Keys[CompletionList] = completionKeysMade.getOrElse {
+    val k = CompletionList.keys.derive()
+    completionKeysMade = Some(k)
+    k
+  }
+  /** What its list of completions draws for each row (`CompletionPopup.row`, every list's, which it follows until given
+    * its own `render`, its decorators after the app's), to replace or decorate here alone: made the first time it is
+    * asked for. */
+  def completionRow: everyui.seam.Part[CompletionRowCtx] = completionRowMade.getOrElse {
+    val p = CompletionPopup.row.derive(this)
+    completionRowMade = Some(p)
+    p
+  }
+  // its own completion keys and rows, once asked for; every field's until then
+  private var completionKeysMade: Option[everyui.seam.Keys[CompletionList]] = None
+  private var completionRowMade: Option[everyui.seam.Part[CompletionRowCtx]] = None
   /** What a scroll over it does once its words are at their end (`ScrollChain`): the app's `TextArea.defaults.scrollChain`
     * until it is set, `Chain` by default, so the wheel, a touchpad, a finger and the page keys scroll its words first and
     * then the page it is in; `Contain` keeps them while its words overflow. Read-only and code alike (code's long lines
@@ -151,7 +170,8 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
     // a key the list of completions takes is heard by it alone
     event.key.down.attach(k => completer.foreach(_.key(k)))
     completions.attach(s => if (s.nonEmpty && completer.isEmpty) completer = Some(new FieldCompletion(this, input,
-      value, editing, completions, completingNow, completed, points, () => if (label().nonEmpty) label() else hint())))
+      value, editing, completions, completingNow, completed, points, () => if (label().nonEmpty) label() else hint(),
+      () => completionKeysMade.getOrElse(CompletionList.keys), () => completionRowMade.getOrElse(CompletionPopup.row))))
     // a scroll its words cannot take goes on to the page it is in, or is kept (`scrollChain`); and so does a page key while
     // it is edited, where the page is EveryUI's to scroll (a browser's does it itself): one that moved neither the
     // caret nor the words (at their end, or their start) moves the page

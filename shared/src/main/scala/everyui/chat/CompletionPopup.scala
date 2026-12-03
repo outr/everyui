@@ -15,10 +15,11 @@ import reactify.*
   * it (`chosen`). To a screen reader it is a list box of options, the lit one chosen. With `actions` (a field's list;
   * the composer's has none) each completion's own actions ([[CompletionAction]]) are small buttons at its row's end,
   * from the left in a right-to-left language, a press on one told on `acted` and never choosing the row; to a screen
-  * reader each is a button named for what it does and the row's label, and the option says what they are. */
+  * reader each is a button named for what it does and the row's label, and the option says what they are. Each row is
+  * drawn by `rowPart` (`CompletionPopup.row` unless a field gives its own, `completionRow`). */
 class CompletionPopup(val completions: Vector[Completion], val lit: Var[Int], width: => Double,
                       points: Double = Theme.typeScale().size(Theme.typeScale().body, 14.0), rows: Int = 0,
-                      actions: Boolean = false)
+                      actions: Boolean = false, rowPart: everyui.seam.Part[CompletionRowCtx] = CompletionPopup.row)
   extends Container {
   /** The index of the row clicked. */
   val chosen: Channel[Int] = Channel[Int]
@@ -31,9 +32,10 @@ class CompletionPopup(val completions: Vector[Completion], val lit: Var[Int], wi
   private val elevation = Theme.elevation()
   // the room a scrolling list's bar takes at the rows' end, which a row's actions keep clear of
   private val gutter = if (rows > 0 && completions.length > rows) ScrollContainer.barRoom else 0.0
-  // each row by its part (`CompletionPopup.row`), where the app changed it; else EveryUI's own at once
+  // each row by its part (`rowPart`: `CompletionPopup.row`, or a field's own), where the app changed it; else
+  // EveryUI's own at once
   private val lines: Vector[Component] = completions.zipWithIndex.map { case (c, i) =>
-    val part = CompletionPopup.row
+    val part = rowPart
     if (part.all.isEmpty && (part.render() eq CompletionPopup.ownRow)) row(c, i)
     else part(new CompletionRowCtx(c, i, lit, () => row(c, i)))
   }

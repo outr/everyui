@@ -1,11 +1,11 @@
 package everyui.component
 
-import everyui.chat.Completion
+import everyui.chat.{Completion, CompletionPopup, CompletionRowCtx}
 import everyui.component.types.{Autofill, PasteAction, Semantics, TextDirection}
 import everyui.event.Key
 import everyui.file.PickedFile
 import everyui.render.Platform
-import everyui.text.{CompletionSource, FieldCompletion}
+import everyui.text.{CompletionList, CompletionSource, FieldCompletion}
 import everyui.theme.Theme
 import reactify.*
 
@@ -66,6 +66,24 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
   /** Whether its list of completions shows. */
   val completing: Val[Boolean] = completingNow
   private lazy val completingNow: Var[Boolean] = own(Var(false))
+  /** The keys its list of completions takes while it shows (`CompletionList.keys`, every field's, which it follows), to
+    * rebind, unbind or add to here alone (a code field's Tab its own): made the first time it is asked for. */
+  def completionKeys: everyui.seam.Keys[CompletionList] = completionKeysMade.getOrElse {
+    val k = CompletionList.keys.derive()
+    completionKeysMade = Some(k)
+    k
+  }
+  /** What its list of completions draws for each row (`CompletionPopup.row`, every list's, which it follows until given
+    * its own `render`, its decorators after the app's), to replace or decorate here alone: made the first time it is
+    * asked for. */
+  def completionRow: everyui.seam.Part[CompletionRowCtx] = completionRowMade.getOrElse {
+    val p = CompletionPopup.row.derive(this)
+    completionRowMade = Some(p)
+    p
+  }
+  // its own completion keys and rows, once asked for; every field's until then
+  private var completionKeysMade: Option[everyui.seam.Keys[CompletionList]] = None
+  private var completionRowMade: Option[everyui.seam.Part[CompletionRowCtx]] = None
 
   // a secret, or asked for as a password
   private def hidden: Boolean = secure || autofill().exists(Autofill.secret)
@@ -163,7 +181,8 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
     // (its keys, `TextInput.keys`, heard as they come and left to go on, the platform's field typing Enter)
     event.key.down.attach(k => if (!completer.exists(_.key(k))) keys.find(k, this).foreach(f => f()))
     completions.attach(s => if (s.nonEmpty && completer.isEmpty) completer = Some(new FieldCompletion(this, input,
-      value, editing, completions, completingNow, completed, valuePoints, () => title())))
+      value, editing, completions, completingNow, completed, valuePoints, () => title(),
+      () => completionKeysMade.getOrElse(CompletionList.keys), () => completionRowMade.getOrElse(CompletionPopup.row))))
     children ++= List(caption, input)
     platformField = Some(input)
   } else {

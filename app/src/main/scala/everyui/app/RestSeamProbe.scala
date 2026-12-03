@@ -11,8 +11,9 @@ import everyui.text.CompletionList
 import reactify.*
 
 /** Phase 2's seams used as an app uses them (`demo=seam`, through `SeamDemo`): the rest of the kinds' keys (a slider's,
-  * a switch's, a field's completions'), a screen's Back as its command, and focus travel (stated, and the app's own,
-  * asked as the arrow comes). What each logs is checked in brs-engine and on an Apple TV as the rest of the probe is. */
+  * a switch's, a field's completions', one field's own), a screen's Back as its command, focus travel (stated, and the
+  * app's own, asked as the arrow comes), where an action shows (`Placement`) and an action's label read again. What
+  * each logs is checked in brs-engine and on an Apple TV as the rest of the probe is. */
 object RestSeamProbe {
   private def press(name: String): Unit = {
     Focus.key(name, true)
@@ -148,5 +149,23 @@ object RestSeamProbe {
     check("action labels", before == List("one") && buttons(view) == List("two"))
     owner.children -= view
     view.dispose()
+    // one field's completion keys and rows of its own, every other field's as EveryUI made them
+    val typed = new everyui.component.TextInput("Command")
+    typed.completionKeys.rebind("completion.choose", Chord("Tab"))
+    var chose = 0
+    val lit = new CompletionList {
+      def lightNext(): Unit = ()
+      def lightPrevious(): Unit = ()
+      def chooseLit(): Unit = chose += 1
+      def close(): Unit = ()
+      def removeLit: Option[() => Unit] = None
+    }
+    val enter = KeyEvent(Key.Enter, "Enter")
+    val ownKeys = typed.completionKeys.find(enter, lit).isEmpty && CompletionList.keys.find(enter, lit).nonEmpty
+    typed.completionKeys.find(KeyEvent(Key.Tab, "Tab"), lit).foreach(f => f())
+    typed.completionRow.decorate("mark")((_, drawn) => drawn)
+    check("completion field", ownKeys && chose == 1 && typed.completionRow.all.map(_.id) == List("mark") &&
+      everyui.chat.CompletionPopup.row.all.isEmpty)
+    typed.dispose()
   }
 }

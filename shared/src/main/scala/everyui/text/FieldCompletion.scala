@@ -1,9 +1,10 @@
 package everyui.text
 
-import everyui.chat.{Completion, CompletionAction, CompletionPopup}
+import everyui.chat.{Completion, CompletionAction, CompletionPopup, CompletionRowCtx}
 import everyui.component.{Component, InputView}
 import everyui.event.KeyEvent
 import everyui.render.Platform
+import everyui.seam.{Keys, Part}
 import everyui.theme.Theme
 import reactify.*
 
@@ -15,10 +16,14 @@ import reactify.*
   * list shows. It closes as the field loses the focus or stops being typed in, on Escape, when the source answers
   * nothing, and as the field is taken apart (`close`). A row's own action (`Completion.actions`) pressed, or the lit
   * row's removing one by Shift+Delete, runs it without choosing the row: the list stays, a removed row gone from it at
-  * once, and the source is asked again for the same piece, its answer shown with the same row lit. */
+  * once, and the source is asked again for the same piece, its answer shown with the same row lit. Its keys are
+  * `keysOf`'s and its rows `rowOf`'s, asked as they are used: the field's own where it has made them
+  * (`completionKeys`, `completionRow`), else every field's (`CompletionList.keys`, `CompletionPopup.row`). */
 private[everyui] class FieldCompletion(field: Component, input: InputView, value: Var[String], editing: Var[Boolean],
                                        source: Var[Option[CompletionSource]], open: Var[Boolean],
-                                       completed: Channel[Completion], points: Double, label: () => String)
+                                       completed: Channel[Completion], points: Double, label: () => String,
+                                       keysOf: () => Keys[CompletionList] = () => CompletionList.keys,
+                                       rowOf: () => Part[CompletionRowCtx] = () => CompletionPopup.row)
   extends CompletionList {
   private val lit: Var[Int] = Var(0)
   private var shown: Vector[Completion] = Vector.empty
@@ -54,7 +59,7 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
 
   // what `e` does to the list, while it shows and nothing is being composed
   private def commanded(e: KeyEvent): Option[() => Unit] =
-    if (popup.nonEmpty && editing() && !Platform.keyComposing()) CompletionList.keys.find(e, this) else None
+    if (popup.nonEmpty && editing() && !Platform.keyComposing()) keysOf().find(e, this) else None
 
   def lightNext(): Unit = lit @= CompletionKey.step(lit(), shown.length, forward = true)
   def lightPrevious(): Unit = lit @= CompletionKey.step(lit(), shown.length, forward = false)
@@ -98,7 +103,7 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
       shown = found
       lit @= math.max(0, math.min(at, found.length - 1))
       val rows = source().map(_.rows).getOrElse(0)
-      var p = new CompletionPopup(found, lit, field.size.width(), points, rows, actions = true)
+      var p = new CompletionPopup(found, lit, field.size.width(), points, rows, actions = true, rowPart = rowOf())
       field.window.root.children += p
       // where neither under the field nor over it has room for its rows (a phone with its keyboard up), as many as fit
       val room = math.max(field.window.root.size.height() - edgeRoom - field.absoluteTop - field.size.height(),
@@ -110,7 +115,7 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
         if (fit < shows) {
           field.window.root.children -= p
           p.dispose()
-          p = new CompletionPopup(found, lit, field.size.width(), points, fit, actions = true)
+          p = new CompletionPopup(found, lit, field.size.width(), points, fit, actions = true, rowPart = rowOf())
           field.window.root.children += p
         }
       }

@@ -604,12 +604,12 @@ The rest of the kinds (0.1.80, Phase 2): a slider's and a range's thumbs' (`slid
 (`section.toggle`, heard and left to go on as Space always was), a chart table's row buttons (`chartTable.press`, on
 `pressKeys`), a field's and a search field's (`input.submit`, `input.endTyping`, `search.submit`, `search.clear`: heard,
 the platform's field still typing Enter), a field's list of completions' (`CompletionList.keys`: `completion.next`,
-`completion.choose`, `completion.close`, `completion.remove`), a message's note and actions (`MessageView.keys`:
-`message.jump`, `message.out`), its answers' chips (`QuickReplies.keys`: `reply.press`, `reply.out`), a transcript's own
-(`transcript.messageKeys`, `replyKeys`), the row of a message's actions (`messageActions.out`), a switch's
-(`switch.toggle`), the scale control's (`scale.larger`, `scale.smaller`) and an embed's Escape (`embed.leave`). Each
-instance's `keys` is made the first time a key asks. Back by every one of its names, a modifier held or not, is
-`Chord.back`.
+`completion.choose`, `completion.close`, `completion.remove`; one field's own, `field.completionKeys`),
+a message's note and actions (`MessageView.keys`: `message.jump`, `message.out`), its answers' chips
+(`QuickReplies.keys`: `reply.press`, `reply.out`), a transcript's own (`transcript.messageKeys`, `replyKeys`), the row of
+a message's actions (`messageActions.out`), a switch's (`switch.toggle`), the scale control's (`scale.larger`,
+`scale.smaller`) and an embed's Escape (`embed.leave`). Each instance's `keys` is made the first time a key asks. Back
+by every one of its names, a modifier held or not, is `Chord.back`.
 
 **A screen's Back** is its command, `screen.back` (`UIScreen.back`) in `UIScreen.keys`: back to the screen before where
 there is one. It is heard last of all, after a dialog's Back and the app's `Focus.onBack` hooks, as the screen
@@ -3642,7 +3642,8 @@ Phase 2 (0.1.80) adds, each costing nothing until an app uses it:
 - **Markdown's blocks by kind**: `Markdown.parts.paragraph`, `heading`, `code`, `quote`, `list`, `table`, `rule`, `html`
   (`MarkdownPart`: the block, its width, its depth and EveryUI's own view); a view's `styled` is its style as a `Var`.
 - **The composer's geometry** (`Composer.defaults.geometry`, `ComposerGeometry`), read as each is made, and a completion
-  row's part (`CompletionPopup.row`, `CompletionRowCtx`).
+  row's part (`CompletionPopup.row`, `CompletionRowCtx`), every list's, a field's too; one field's own rows are its
+  `completionRow` (a `TextInput`'s or a `TextArea`'s, derived from it), as its own keys are `completionKeys`.
 
 ### What a transcript keeps, and its memory (`Transcript.evictAfter`)
 
