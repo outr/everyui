@@ -14,6 +14,7 @@ import everyui.ui
   *   exit     System.exit on a thread of its own while the loop runs: the JVM's hook ends the loop and waits for it
   *   handler  System.exit on the drawing thread, in a handler of the app's: its loop never comes back to end Qt
   *   early    System.exit as soon as the players are made, before the loop has run (`run`, on the drawing thread)
+  *   stay     nothing: the players play on until the walk ends the app (QtPdfLazySpec: players with Qt PDF hidden)
   * }}} */
 object ExitDemo {
   def run(): Unit = {
@@ -31,7 +32,7 @@ object ExitDemo {
       ready += name
       if (ready.size == 2) {
         Platform.log("exit players ready")
-        Platform.after(0.5, () => end(how))
+        if (how != "stay") Platform.after(0.5, () => end(how))
       }
     }
     video.events(heard("video"))

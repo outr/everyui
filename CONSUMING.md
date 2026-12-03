@@ -7623,9 +7623,11 @@ lazy val linux = project.in(file("linux"))
   )
 ```
 
-**The libraries.** The layer is three shared libraries: `libeveryui_qt.so` (Qt's Widgets, Gui, Core and Svg), and
-apart from it `libeveryui_qt_media.so` (Qt Multimedia) and `libeveryui_qt_web.so` (Qt WebEngine), which need it and
-are loaded only by an app that uses them, the web one only as a window makes its first embed.
+**The libraries.** The layer is four shared libraries: `libeveryui_qt.so` (Qt's Widgets, Gui, Core and Svg), and
+apart from it `libeveryui_qt_media.so` (Qt Multimedia), `libeveryui_qt_pdf.so` (Qt PDF) and `libeveryui_qt_web.so` (Qt
+WebEngine), which need it and are loaded only by an app that uses them: the web one only as a window makes its first
+embed, the PDF one only as the first PdfView is given a source (where it does not load, the PdfView says `NoRenderer`
+and the players are untouched).
 `everyuiQtNatives` says where they come from:
 
 | `everyuiQtNatives` | the libraries |
@@ -10043,8 +10045,13 @@ Per platform:
 | Roku | none: `NoRenderer`, "PDFs can't be shown here." | none | none | none |
 
 On Qt the PDFs come with **everyui-qt-media** (with the players; `QtPdfDocs`, found by name as the players are),
-which links Qt PDF (`Qt6Pdf`, its development package `qt6-pdf-dev` on Ubuntu, part of `qt6-webengine` on Arch); a
-build without it says `NoRenderer`. A bundle carries Qt PDF (`qtpdf`, an extension module of its own, fetched with the
+over Qt PDF (`Qt6Pdf`, its development package `qt6-pdf-dev` on Ubuntu, part of `qt6-webengine` on Arch), which a build
+needs and a machine may lack: the PDFs are a library of their own, `libeveryui_qt_pdf.so`, loaded by name the first
+time a PdfView is given a source (on Scala Native built as the app links, `everyuiQtPdfLibrary`, and embedded in the
+binary as the web guests' library is; on the JVM beside `libeveryui_qt_media.so`). Neither the binary nor the media
+library links Qt PDF (the build reads their ELF `NEEDED` entries and fails where one does: `QtNeeded`), so on a machine
+without Qt PDF the players load and play, and a PdfView says `NoRenderer` (the log says the library did not load). A
+build without everyui-qt-media says `NoRenderer` too. A bundle carries Qt PDF (`qtpdf`, an extension module of its own, fetched with the
 media modules) and its licences; the JVM edition's libraries are built against it in the floor's container.
 
 `demo=pdf` shows the sample PDF (`everyui.app.SamplePdf`: three pages of a coloured square and two lines of words, made

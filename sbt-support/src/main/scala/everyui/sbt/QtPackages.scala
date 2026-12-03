@@ -17,7 +17,8 @@ object QtPackages {
   private def dbus: Seq[String] =
     if (sys.props.getOrElse("os.name", "").toLowerCase.contains("linux")) Seq("Qt6DBus") else Nil
   val multimedia: String = "Qt6Multimedia"
-  // and Qt PDF, which everyui-qt-media draws a PdfView's pages with (everyui_qt_pdf.cpp)
+  // and Qt PDF, which everyui-qt-media draws a PdfView's pages with (everyui_qt_pdf.cpp): a library apart
+  // (libeveryui_qt_pdf.so, QtPdfLibrary) opened by name as the first PdfView needs it, never linked into the program
   val pdf: String = "Qt6Pdf"
   val media: Seq[String] = Seq(multimedia, pdf)
   val webEngine: String = "Qt6WebEngineWidgets"
@@ -37,16 +38,20 @@ object QtPackages {
   def packages(web: Boolean, media: Boolean): Seq[String] =
     qt ++ (if (media) QtPackages.media else Nil) ++ (if (web) QtPackages.web else Nil) :+ curl
 
-  /** pkg-config's flags for `packages` (`--cflags` or `--libs`), or none where it has none of them, so a build still
-    * loads (and compiles, and publishes) on a machine without Qt; the check before a link says what is missing. */
+  /** What a Scala Native program itself links of them: all but Qt PDF, which its own library links (QtPdfLibrary). */
+  def linked(web: Boolean, media: Boolean): Seq[String] = packages(web, media).filterNot(_ == pdf)
+
+  /** pkg-config's flags for what a program links (`linked`; `--cflags` or `--libs`), or none where it has none of them,
+    * so a build still loads (and compiles, and publishes) on a machine without Qt; the check before a link says what is
+    * missing. */
   def flags(what: String, web: Boolean, media: Boolean, pkgConfig: Seq[String] = QtPackages.pkgConfig): Seq[String] =
-    Try(Process(pkgConfig ++ Seq(what) ++ packages(web, media)).!!).toOption.toSeq.flatMap(words)
+    Try(Process(pkgConfig ++ Seq(what) ++ linked(web, media)).!!).toOption.toSeq.flatMap(words)
 
   /** The same, Qt's packages through `qt` (a bundled Qt's pkg-config, QtSdk.pkgConfig) and libcurl through `pkgConfig`
     * (the system's). */
   def flags(what: String, web: Boolean, media: Boolean, pkgConfig: Seq[String], qt: Seq[String]): Seq[String] =
     if (qt == pkgConfig) flags(what, web, media, pkgConfig)
-    else of(what, packages(web, media).filterNot(_ == curl), qt) ++ of(what, Seq(curl), pkgConfig)
+    else of(what, linked(web, media).filterNot(_ == curl), qt) ++ of(what, Seq(curl), pkgConfig)
 
   /** pkg-config's flags for `names`, or none where it has none of them. */
   def of(what: String, names: Seq[String], pkgConfig: Seq[String]): Seq[String] =

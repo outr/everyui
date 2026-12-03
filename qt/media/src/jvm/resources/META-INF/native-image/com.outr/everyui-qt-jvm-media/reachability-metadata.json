@@ -3,16 +3,10 @@
     "downcalls": [
       { "returnType": "void", "parameterTypes": [] },
       { "returnType": "jint", "parameterTypes": ["void*"] },
-      { "returnType": "jlong", "parameterTypes": ["void*", "jlong", "void*"] },
-      { "returnType": "jint", "parameterTypes": ["jlong"] },
-      { "returnType": "jint", "parameterTypes": ["jlong", "jint", "void*"] },
-      { "returnType": "jlong", "parameterTypes": ["jlong", "jint", "jdouble", "void*"] },
-      { "returnType": "void", "parameterTypes": ["void*"] },
-      { "returnType": "void*", "parameterTypes": ["jlong", "jint"] },
-      { "returnType": "void", "parameterTypes": ["jlong"] },
       { "returnType": "jint", "parameterTypes": [] },
       { "returnType": "jlong", "parameterTypes": ["jint", "void*"] },
       { "returnType": "jint", "parameterTypes": ["jlong", "void*", "jint"] },
+      { "returnType": "void", "parameterTypes": ["jlong"] },
       { "returnType": "jlong", "parameterTypes": ["jint"] },
       { "returnType": "void", "parameterTypes": ["jlong", "void*", "jint", "jdouble"] }
     ],

@@ -2426,10 +2426,10 @@ now an edition of the backend, `everyui-qt-jvm`, rather than a fork of it: **one
   first thread has by -Xss; a deep chain of reactions needs room), on which `eui_init` makes the window and `eui_run`
   runs Qt's loop; `main` waits on it. On Scala Native the program's first thread is it. Qt on Linux needs no more than
   that its GUI thread is the one that made the QApplication.
-- **The libraries.** `libeveryui_qt.so` (Widgets, Gui, Core, Svg), and apart `libeveryui_qt_media.so` (Multimedia)
-  and `libeveryui_qt_web.so` (WebEngine), which need it (DT_NEEDED, found by RUNPATH `$ORIGIN`) and are loaded only
-  as their module's class is first used, so a tray app never maps Qt Multimedia, and a window maps Qt WebEngine only
-  with its first embed. They are built with g++ against Qt
+- **The libraries.** `libeveryui_qt.so` (Widgets, Gui, Core, Svg), and apart `libeveryui_qt_media.so` (Multimedia),
+  `libeveryui_qt_pdf.so` (PDF) and `libeveryui_qt_web.so` (WebEngine), which need it (DT_NEEDED, found by RUNPATH
+  `$ORIGIN`) and are loaded only as their module's class is first used, so a tray app never maps Qt Multimedia, a
+  window maps Qt WebEngine only with its first embed, and Qt PDF only with its first PdfView. They are built with g++ against Qt
   6.4.2 in a podman container of Ubuntu 24.04 (QtFloor, qt/jvm/floor.Containerfile), each again only when its C++
   changed, and published as everyui-qt-jvm-natives-linux-x86_64 (`/native/linux-x86_64/`; the loader names
   `linux-aarch64` too). Built against the oldest Qt, they reference only `Qt_6.4` symbols and run on every later Qt 6:
@@ -4323,7 +4323,14 @@ copying, paging and zoom are shared. So the platforms differ only in their rende
   puts it on `window.everyuiPdfjs`), its worker and data beside it. A page is drawn into a canvas, handed on as a PNG's
   object URL; its words come from `getTextContent`, the text layer's data, each run split at its spaces by its share of
   the run's width. No DOM text layer: the selection is the shared one, as everywhere.
-- **Qt: Qt PDF**, in everyui-qt-media (beside the players, so a tray or a form maps none of it). `QPdfPageRenderer`
+- **Qt: Qt PDF**, in everyui-qt-media (beside the players, so a tray or a form maps none of it), in a library of its own
+  (`libeveryui_qt_pdf.so`, everyui_qt_pdf.cpp) loaded by name as the first PdfView is given a source: on Scala Native
+  embedded in the binary and opened from memory as the web guests' library is (everyui_qt_pdf_load.cpp answers
+  `eui_pdf_*` until it is open, as nothing open), on the JVM a library beside the media one. It once was the media
+  library's, which then needed Qt PDF, so a machine without it (Voidcraft's users') loaded no players either; now the
+  build reads the binary's and each library's ELF `NEEDED` (`QtNeeded`, sbt-support's `Elf`) and fails where Qt PDF, or
+  WebEngine, is needed directly. QtPdfLazySpec runs the example with Qt PDF hidden from the loader: its players load and
+  play, a PdfView says it has no renderer. `QPdfPageRenderer`
   draws on its own threads; the picture goes straight into the layer's pictures (`keepPicture`, a QImage, no PNG) under
   a name `everyui-pdf:<doc>/<n>` that `Pictures` finds there, so raster's picture node and the quick renderer's texture
   both draw it as any picture. Words are `QPdfDocument::getAllText` split at spaces, each word's box from

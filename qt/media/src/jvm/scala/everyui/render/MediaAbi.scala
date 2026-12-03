@@ -36,31 +36,4 @@ object MediaAbi {
     if (frames > 0) Frame(f => MediaLib.eui_audio_write(output, f.shorts(samples, frames), frames, volume))
   def eui_audio_flush(output: Long): Unit = MediaLib.eui_audio_flush(output)
   def eui_audio_close(output: Long): Unit = MediaLib.eui_audio_close(output)
-  /** A PDF opened from `bytes`, its number; 0 where it is not, `status(0)` 1 damaged, 2 locked by a password. */
-  def eui_pdf_open(bytes: Array[Byte], status: Array[Int]): Long = Frame { f =>
-    val s = f.allocate(4L)
-    val id = MediaLib.eui_pdf_open(f.bytes(bytes, bytes.length), bytes.length.toLong, s)
-    status(0) = s.get(ValueLayout.JAVA_INT, 0L)
-    id
-  }
-  def eui_pdf_pages(doc: Long): Int = MediaLib.eui_pdf_pages(doc)
-  def eui_pdf_page_size(doc: Long, page: Int, out: Array[Double]): Int = Frame { f =>
-    val o = f.allocate(16L)
-    val n = MediaLib.eui_pdf_page_size(doc, page, o)
-    MemorySegment.copy(o, ValueLayout.JAVA_DOUBLE, 0L, out, 0, 2)
-    n
-  }
-  def eui_pdf_render(doc: Long, page: Int, scale: Double, name: String): Long =
-    Frame(f => MediaLib.eui_pdf_render(doc, page, scale, f.str(name)))
-  def eui_pdf_release(name: String): Unit = Frame(f => MediaLib.eui_pdf_release(f.str(name)))
-  def eui_pdf_words(doc: Long, page: Int): String = {
-    val p = MediaLib.eui_pdf_words(doc, page)
-    if (p.address() == 0L) ""
-    else {
-      val s = Frame.string(p)
-      everyui.qt.Lib.eui_free_str(p)
-      s
-    }
-  }
-  def eui_pdf_close(doc: Long): Unit = MediaLib.eui_pdf_close(doc)
 }

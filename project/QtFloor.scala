@@ -12,7 +12,8 @@ import scala.sys.process.*
 object QtFloor {
   val image = "localhost/everyui-qt-floor:24.04-pdf"
 
-  /** libeveryui_qt.so, libeveryui_qt_media.so and libeveryui_qt_web.so in `out`, built with objects in `work`. */
+  /** libeveryui_qt.so, libeveryui_qt_media.so, libeveryui_qt_pdf.so and libeveryui_qt_web.so in `out`, built with
+    * objects in `work`. */
   def libraries(root: File, out: File, work: File, log: String => Unit): Seq[File] = {
     val qt = root / "qt"
     val sources = Seq(qt / "src", qt / "media" / "src", qt / "web" / "src")
@@ -21,7 +22,11 @@ object QtFloor {
     val wanted = QtNatives.libraries(sources, media = true, web = true)
     val include = qt / "src" / "main" / "resources" / "scala-native"
     // built already, from these sources against the image's Qt: no container (each run of the JVM's specs asks)
-    if (QtNatives.upToDate(wanted, include, out, work)) return wanted.map(l => out / ("lib" + l.name + ".so"))
+    if (QtNatives.upToDate(wanted, include, out, work)) {
+      val had = wanted.map(l => out / ("lib" + l.name + ".so"))
+      QtNatives.checkNeeded(had)
+      return had
+    }
     if (scala.util.Try(Process(Seq("podman", "--version")).!!).isFailure) {
       throw new MessageOnlyException("qtJvmNatives: podman is not installed. everyui-qt-jvm-natives' libraries are " +
         "built against Qt 6.4 in a podman container of Ubuntu 24.04 (qt/jvm/floor.Containerfile), so that they run on " +
@@ -51,7 +56,7 @@ object QtFloor {
     * of another header's fails here rather than as the app starts. */
   def checkExports(root: File, libraries: Seq[File]): Unit = {
     val bindings = Map("libeveryui_qt.so" -> QtAbi.coreBinding, "libeveryui_qt_media.so" -> QtAbi.mediaBinding,
-      "libeveryui_qt_web.so" -> QtAbi.webBinding)
+      "libeveryui_qt_pdf.so" -> QtAbi.pdfBinding, "libeveryui_qt_web.so" -> QtAbi.webBinding)
     libraries.foreach { so =>
       val wanted = QtAbi.names(root, bindings(so.getName))
       val has = QtNatives.exported(so)

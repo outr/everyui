@@ -718,8 +718,26 @@ def qtNative(web: Boolean, media: Boolean, own: Boolean): Seq[Setting[?]] = {
   ) ++ qtWebNative ++ qtEdition("native", root / "web")) ++ (if (!media) Nil else Seq(
     Compile / unmanagedSourceDirectories += root / "media" / "src" / "main" / "scala",
     Compile / unmanagedResourceDirectories += root / "media" / "src" / "main" / "resources"
-  ) ++ qtEdition("native", root / "media"))
+  ) ++ qtPdfNative ++ qtEdition("native", root / "media"))
 }
+
+/** qt/media's PDFs on Scala Native, as qt/web's guests (`qtWebNative`): its own resources (qt/media/src/native/resources:
+  * everyui_qt_pdf_load.cpp, compiled into the binary, which opens the PDFs' library), and the library's C++ out of
+  * scala-native/, where Scala Native would compile it into the binary and link Qt PDF with it, as
+  * everyui-qt-pdf/everyui_qt_pdf.cpp, which sbt-everyui builds into the library as an app links (QtPdfLibrary). The JVM's
+  * edition builds the same C++ into its libeveryui_qt_pdf.so. */
+lazy val qtPdfNative: Seq[Setting[?]] = Seq(
+  Compile / unmanagedResourceDirectories += (file("qt") / "media" / "src" / "native" / "resources").getAbsoluteFile,
+  Compile / unmanagedResources / excludeFilter := (Compile / unmanagedResources / excludeFilter).value || "everyui_qt_pdf.cpp",
+  Compile / packageBin / mappings ~= (_.filterNot(_._2 == "scala-native/everyui_qt_pdf.cpp")),
+  Compile / resourceGenerators += Def.task {
+    val from = (ThisBuild / baseDirectory).value / "qt" / "media" / "src" / "main" / "resources" / "scala-native" /
+      "everyui_qt_pdf.cpp"
+    val to = (Compile / resourceManaged).value / "everyui-qt-pdf" / "everyui_qt_pdf.cpp"
+    IO.copyFile(from, to)
+    Seq(to)
+  }.taskValue
+)
 
 /** qt/web's resources on Scala Native: its own (qt/web/src/native/resources: everyui_qt_web_load.cpp, compiled into
   * the binary, which opens the web guests' library), and the library's C++ out of scala-native/, where Scala Native
@@ -759,26 +777,27 @@ lazy val portableNir: Seq[Setting[?]] = Seq(Compile, Test).map(c => c / compile 
   (_.filterNot(_.startsWith("-P:scalanative:positionRelativizationPaths:"))))
 
 def qtEdition(edition: String, part: File): Seq[Setting[?]] = {
-  val binding = part.getName match {
-    case "web" => QtAbi.webBinding
-    case "media" => QtAbi.mediaBinding
-    case _ => QtAbi.coreBinding
+  // (everyui-qt-media's players and, a library apart, its PDFs)
+  val bindings = part.getName match {
+    case "web" => Seq(QtAbi.webBinding)
+    case "media" => Seq(QtAbi.mediaBinding, QtAbi.pdfBinding)
+    case _ => Seq(QtAbi.coreBinding)
   }
   Seq(
     Compile / unmanagedSourceDirectories += part / "src" / edition / "scala",
     Compile / sourceGenerators += Def.task {
       val root = (ThisBuild / baseDirectory).value
       val out = (Compile / sourceManaged).value / "qt-abi"
-      if (edition == "native") QtAbi.nativeSources(root, binding, out) else QtAbi.jvmSources(root, binding, out)
+      bindings.flatMap(b => if (edition == "native") QtAbi.nativeSources(root, b, out) else QtAbi.jvmSources(root, b, out))
     }.taskValue
   ) ++ (if (edition == "native") portableNir else Seq(
     Compile / unmanagedSourceDirectories += part / "src" / edition / "java",
     // native-image's metadata for the bindings, committed (part/src/jvm/resources) and checked against the header
     // before a compile: `sbt qtJvmMetadata` writes it anew
     Compile / unmanagedResourceDirectories += part / "src" / edition / "resources",
-    qtJvmMetadata ++= Def.uncached(QtAbi.write(qtJvmMetadataFiles(part, binding).value)),
+    qtJvmMetadata ++= Def.uncached(QtAbi.write(qtJvmMetadataFiles(part, bindings).value)),
     Compile / compile := Def.uncached((Compile / compile).dependsOn(Def.task {
-      val stale = QtAbi.stale(qtJvmMetadataFiles(part, binding).value)
+      val stale = QtAbi.stale(qtJvmMetadataFiles(part, bindings).value)
       if (stale.nonEmpty) throw new sbt.internal.util.MessageOnlyException("native-image's metadata is not as " +
         "everyui.h makes it: " + stale.mkString(", ") + " (sbt qtJvmMetadata writes it)")
     }).value)
@@ -786,10 +805,13 @@ def qtEdition(edition: String, part: File): Seq[Setting[?]] = {
 }
 
 @transient val qtJvmMetadata = taskKey[Seq[File]]("Write native-image's metadata for the JVM's Qt bindings (qt/src/jvm/resources, and qt/web's and qt/media's), as everyui.h makes it")
-def qtJvmMetadataFiles(part: File, binding: QtAbi.Binding) = Def.task {
-  QtAbi.nativeImageFiles((ThisBuild / baseDirectory).value, binding,
-    if (binding == QtAbi.coreBinding) "everyui-qt-jvm" else "everyui-qt-jvm-" + part.getName,
-    part / "src" / "jvm" / "resources")
+def qtJvmMetadataFiles(part: File, bindings: Seq[QtAbi.Binding]) = Def.task {
+  // (each binding's under an artifact's name of its own: the PDFs' everyui-qt-jvm-pdf, beside everyui-qt-jvm-media's)
+  bindings.flatMap(binding => QtAbi.nativeImageFiles((ThisBuild / baseDirectory).value, binding,
+    if (binding == QtAbi.coreBinding) "everyui-qt-jvm"
+    else if (binding == QtAbi.pdfBinding) "everyui-qt-jvm-pdf"
+    else "everyui-qt-jvm-" + part.getName,
+    part / "src" / "jvm" / "resources"))
 }
 
 lazy val qt = (project in file("qt"))
@@ -1698,6 +1720,7 @@ lazy val qtMediaPublished = (project in file("published/qt-media"))
     Compile / unmanagedResourceDirectories += (file("qt") / "media" / "src" / "main" / "resources").getAbsoluteFile,
     Compile / resourceGenerators += qtHeaders.taskValue
   )
+  .settings(qtPdfNative)
   .settings(qtEdition("native", (file("qt") / "media").getAbsoluteFile))
 
 // --- monaco and terminal, published for the Qt backend: their Scala as NIR over everyui-qt-web (a dependency, so an
@@ -1745,7 +1768,7 @@ lazy val qtHeaders = Def.task {
 // --- qt on the JVM: the same backend, its C++ layer a shared library called through FFM ---------------------------------
 // Everything over the ABI is qt/src/main (and qt/web, qt/media), compiled unchanged; what differs is an edition's own
 // (qt/src/jvm: the ABI over FFM bindings generated from everyui.h, and the JDK's calls; Scala Native's is qt/src/native).
-// The C++ is built as shared libraries (libeveryui_qt.so, and apart libeveryui_qt_media.so and libeveryui_qt_web.so)
+// The C++ is built as shared libraries (libeveryui_qt.so, and apart libeveryui_qt_media.so, libeveryui_qt_pdf.so and libeveryui_qt_web.so)
 // against Qt 6.4 in a podman container of Ubuntu 24.04 (QtFloor), so they run on every Qt from 6.4 on, and published as
 // everyui-qt-jvm-natives-<os>-<arch>; an app can build them against its machine's Qt instead (EveryUIQtJvmPlugin). FFM
 // is final from JDK 22, which the JVM editions need (the build runs on 27).
@@ -2046,7 +2069,7 @@ lazy val qtJvmNativesPublished = (project in file("published/qt-jvm-natives"))
   .settings(
     name := "everyui-qt-jvm-natives-linux-x86_64",
     description := "The Qt layer of EveryUI's JVM Qt backend for Linux x86-64, built against Qt 6.4: libeveryui_qt.so, " +
-      "libeveryui_qt_media.so and libeveryui_qt_web.so",
+      "libeveryui_qt_media.so, libeveryui_qt_pdf.so and libeveryui_qt_web.so",
     crossPaths := false,
     autoScalaLibrary := false,
     // the libraries under native/linux-x86_64/, and native-image told to carry them

@@ -5,12 +5,14 @@ import sbt.io.IO
   * generated from the header as the build compiles, so neither can drift from the C: Scala Native's externs (an
   * `@extern object` in C's own types) and the JVM's bindings over the Foreign Function and Memory API (a Java class
   * of downcall handles, with the one callback's upcall), and the JVM's native-image metadata for them. What is in Scala's
-  * own types (`Abi`, `MediaAbi`, `WebAbi`) is written by hand over these, an edition each, and the backend calls that.
+  * own types (`Abi`, `MediaAbi`, `PdfAbi`, `WebAbi`) is written by hand over these, an edition each, and the backend
+  * calls that.
   *
   * The header is read as it is written: a declaration a line or more, ended by `;`, of `int32_t`, `uint64_t`,
   * `double`, `size_t`, `int16_t`, `uint8_t`, `char` and pointers to them, and `eui_event_fn`, the callback's typedef.
-  * Anything else in a declaration fails the build, naming it. The core, everyui-qt-media and everyui-qt-web each take
-  * their own of the declarations (a `Binding`'s `takes`), and every declaration is taken by exactly one (`partition`). */
+  * Anything else in a declaration fails the build, naming it. The core, everyui-qt-media (its players and, a library
+  * apart, its PDFs) and everyui-qt-web each take their own of the declarations (a `Binding`'s `takes`), and every
+  * declaration is taken by exactly one (`partition`). */
 object QtAbi {
   final case class CType(base: String, pointer: Boolean) {
     def isVoid: Boolean = base == "void" && !pointer
@@ -69,11 +71,13 @@ object QtAbi {
   final case class Binding(pkg: String, name: String, library: String, takes: String => Boolean,
                            blocking: Set[String] = Set.empty, about: String, found: Option[String] = None)
 
-  /** Media's declarations (everyui_qt_media.cpp) and the web guests' (everyui_qt_web.cpp); the core has the rest. */
+  /** Media's declarations (everyui_qt_media.cpp), the PDFs' (everyui_qt_pdf.cpp) and the web guests'
+    * (everyui_qt_web.cpp); the core has the rest. */
   def media(name: String): Boolean = name == "eui_media_install" || name == "eui_media_plays" ||
-    name.startsWith("eui_audio_") || name.startsWith("eui_pdf_")
+    name.startsWith("eui_audio_")
+  def pdf(name: String): Boolean = name.startsWith("eui_pdf_")
   def web(name: String): Boolean = name.startsWith("eui_web_")
-  def core(name: String): Boolean = !media(name) && !web(name)
+  def core(name: String): Boolean = !media(name) && !pdf(name) && !web(name)
 
   /** The header's declarations each binding takes, failing where one is taken by none or by more than one. */
   def partition(header: Header, bindings: Seq[Binding]): Map[Binding, List[Function]] = {
@@ -293,16 +297,20 @@ object QtAbi {
   /** The header, from the build's root. */
   def header(root: File): Header = parse(IO.read(root / "qt" / "src" / "main" / "resources" / "scala-native" / "everyui.h"))
 
-  /** The core's, everyui-qt-media's and everyui-qt-web's bindings, the Scala Native names and the JVM's the same. */
+  /** The core's, everyui-qt-media's (its players', and its PDFs' in a library of their own, so a machine without Qt
+    * PDF loads the players) and everyui-qt-web's bindings, the Scala Native names and the JVM's the same. */
   val coreBinding = Binding("everyui.qt", "Lib", "everyui_qt", core, Set("eui_run"),
     "The render library's C ABI (everyui.h), drawn by everyui_qt.cpp")
   val mediaBinding = Binding("everyui.render", "MediaLib", "everyui_qt_media", media, Set.empty,
     "everyui-qt-media's part of the Qt layer's C ABI (everyui.h; everyui_qt_media.cpp): players and voice audio",
     Some("everyui.render.QtMultimedia"))
+  val pdfBinding = Binding("everyui.render", "PdfLib", "everyui_qt_pdf", pdf, Set.empty,
+    "everyui-qt-media's PDFs in the Qt layer's C ABI (everyui.h; everyui_qt_pdf.cpp, over Qt PDF), a library apart",
+    Some("everyui.render.QtPdfDocs"))
   val webBinding = Binding("everyui.render", "WebLib", "everyui_qt_web", web, Set.empty,
     "The web guests' part of the Qt layer's C ABI (everyui.h; everyui_qt_web.cpp), over Qt WebEngine",
     Some("everyui.render.QtWebGuests"))
-  val bindings: Seq[Binding] = Seq(coreBinding, mediaBinding, webBinding)
+  val bindings: Seq[Binding] = Seq(coreBinding, mediaBinding, pdfBinding, webBinding)
 
   private def written(file: File, text: String): File = {
     if (!file.isFile || IO.read(file) != text) IO.write(file, text)
