@@ -17,7 +17,8 @@ import reactify.*
   * Logs `terminal input <what was sent, escaped>`, `terminal resize <cols>x<rows>` and `terminal title <title>`, which
   * the browser checks read; where the terminal is (`terminal at <x> <y>`, once it is ready), a secondary click in it
   * (`terminal secondary <x> <y> <finger> <characters selected>`, in its own coordinates) and whether its menu is open a
-  * moment later (`terminal menu <open|closed> <entries>`). */
+  * moment later (`terminal menu <open|closed> <entries>`), and once it has closed, the lines with words in the
+  * terminal and the characters selected then (`terminal menu done <n> lines, selected <n>`). */
 object TerminalDemo {
   def run(): Unit = {
     if (Platform.launchArg("theme") == "light") Theme.palette @= Palette.light
@@ -36,12 +37,23 @@ object TerminalDemo {
     term.title.attach(t => Platform.log("terminal title " + t))
     term.ready.attach(on => if (on) Platform.log("terminal at " + term.absoluteLeft.round.toString + " " +
       term.absoluteTop.round.toString))
+    // once the menu has closed (an entry chosen, or none), what the terminal holds then
+    def untilClosed(): Unit = Platform.after(0.2, () => {
+      if (Modal.showing) untilClosed()
+      else Platform.after(0.5, () => term.read { text =>
+        val lines = text.split('\n').count(_.trim.nonEmpty)
+        Platform.log("terminal menu done " + lines.toString + " lines, selected " +
+          term.selection().map(_.length).getOrElse(0).toString)
+      })
+    })
     term.onSecondary.attach { s =>
       Platform.log("terminal secondary " + s.x.round.toString + " " + s.y.round.toString + " " + s.finger.toString + " " +
         s.selection.map(_.length).getOrElse(0).toString)
       val entries = term.menuActions.menu(s).filterNot(_.separator).map(e => e.label + (if (e.enabled) "" else "(off)"))
-      Platform.after(0.3, () => Platform.log("terminal menu " + (if (Modal.showing) "open " else "closed ") +
-        entries.mkString(",")))
+      Platform.after(0.3, () => {
+        Platform.log("terminal menu " + (if (Modal.showing) "open " else "closed ") + entries.mkString(","))
+        if (Modal.showing) untilClosed()
+      })
     }
 
     // the app's own shortcuts, kept while the keys are the terminal's

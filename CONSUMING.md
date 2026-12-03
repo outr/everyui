@@ -10273,6 +10273,9 @@ an `Actions` seam: `Terminal.menuActions` for every terminal, `term.menuActions`
 set). `term.onSecondary` hears each such click first, with its point (the terminal's own coordinates) and the
 selection then, for an app that opens a menu of its own; with no entries left no menu opens. `term.pasted` is a
 field's paste hook (`PasteAction`): set, it hears the menu's Paste and the keys' alike before anything is sent.
+A selection stays as the terminal's rows change and its columns do not (xterm.js lets it go): on Android the soft
+keyboard goes as the menu takes the focus and comes back with it, which took a Select all away (0.1.80; `tools/check.sh
+--android` holds a finger on the demo's terminal and goes through all four entries).
 
 ```scala
 Terminal.menuActions.add(ActionProvider("open", s => List(Action.now("open.here", "Open a shell here")(() => openHere(s)))))

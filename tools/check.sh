@@ -9,7 +9,7 @@
 #   tools/check.sh --live      also the web build's live frame rate, in a real (headful) Chrome on a virtual
 #                              1920x1080 display via RoboBrowser — headless Chrome throttles requestAnimationFrame
 #   tools/check.sh --native    also the desktop as a GraalVM native image: build it, the same frame, the frame rate
-#   tools/check.sh --android   also on Android: build the APK, run it on an emulator, compare the same frame
+#   tools/check.sh --android   also on Android: build the APKs, run them on an emulator, compare the same frame
 #   tools/check.sh --device    also on the Roku: reactify acceptance, the same frame, and the live frame rate
 #   tools/check.sh --tvos      also on the Apple TV simulator (via the Mac, ssh mbp): the same frame, and the live
 #                              frame rate — tools/tvos-run.sh
@@ -309,7 +309,7 @@ desktop_native() { tools/desktop-native.sh; }
 
 # ── Android ──────────────────────────────────────────────────────────────────
 
-android_build() { "$SBT" "android/packageApk"; }
+android_build() { "$SBT" "android/packageApk; terminalAndroid/packageApk"; }
 
 android_frame() {
   local serial=${ANDROID_SERIAL:-$(adb devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')}
@@ -487,6 +487,93 @@ android_textscroll() {
   return $status
 }
 
+# the terminal demo's context menu under a finger (everyui-terminal's APK, terminalAndroid): a long-press in the terminal
+# opens EveryUI's Menu with Copy out of use (nothing selected); Select all selects, and it stays selected as the soft
+# keyboard comes back with the focus; Copy is then in use and copies; Clear leaves the prompt alone; Paste sends what was
+# copied to the shell. Each entry found on the screen by uiautomator, each step read from the demo's log.
+android_terminal_menu() {
+  local serial=${ANDROID_SERIAL:-$(adb devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')}
+  [ -n "$serial" ] || { echo "no Android emulator on adb"; return 1; }
+  local app=com.outr.everyui.terminal status=0 said web at x y
+  adb -s "$serial" install -r terminal/android/out-apk/everyui-terminal.apk > /dev/null || return 1
+  adb -s "$serial" logcat -c
+  adb -s "$serial" shell am start -S -W -n $app/everyui.terminal.demo.TerminalDemoActivity > /dev/null || return 1
+  $CHECKS android-wait "$serial" "$LOGS/android-terminal-menu-open.log" --pattern "terminal at|uncaught|FATAL" --timeout 60
+  sleep 2
+  # what the demo said of its terminal and its menu, a line each
+  tm_said() { adb -s "$serial" logcat -d -s everyui:I | grep -oE "\[ui\] terminal (secondary|menu|input) .*" | sed 's/^\[ui\] //'; }
+  # wait (at most 10 s) until the demo has said more than `$1` lines matching `$2`; the last of them
+  tm_next() {
+    local i
+    for i in $(seq 1 50); do
+      [ "$(tm_said | grep -cE "$2")" -gt "$1" ] && break
+      sleep 0.2
+    done
+    tm_said | grep -E "$2" | tail -1
+  }
+  tm_count() { tm_said | grep -cE "$1"; }
+  # the bounds of the views of class `$1` with the text `$2` (all when none), a line each: left top right bottom
+  tm_boxes() {
+    adb -s "$serial" shell uiautomator dump /sdcard/terminal-menu.xml > /dev/null
+    adb -s "$serial" exec-out cat /sdcard/terminal-menu.xml | tr '>' '\n' | grep "class=\"$1\"" | grep "${2:+text=\"$2\"}" |
+      grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' |
+      sed -E 's/bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]"/\1 \2 \3 \4/'
+  }
+  web=$(tm_boxes android.webkit.WebView | head -1)
+  [ -n "$web" ] || { echo "FAILED: no terminal (web view) on the screen"; return 1; }
+  x=$(echo "$web" | awk '{ print $1 + 250 }')
+  y=$(echo "$web" | awk '{ print $2 + 90 }')
+  # a finger held on the terminal; the menu's line
+  tm_hold() {
+    local n
+    n=$(tm_count "^terminal menu (open|closed)")
+    adb -s "$serial" shell input swipe "$x" "$y" "$x" "$y" 1200
+    tm_next "$n" "^terminal menu (open|closed)"
+  }
+  # the menu's entry `$1` tapped (in the terminal, below the demo's own buttons of the same names); what the terminal
+  # holds once the menu has closed
+  tm_choose() {
+    local n box
+    n=$(tm_count "^terminal menu done")
+    box=$(tm_boxes android.widget.TextView "$1" | awk -v top="$(echo "$web" | awk '{ print $2 }')" '$2 > top' | head -1)
+    [ -n "$box" ] || { echo "no entry $1 in the menu" >&2; return 1; }
+    adb -s "$serial" shell input tap $(echo "$box" | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }')
+    tm_next "$n" "^terminal menu done"
+  }
+  check() { if [ "$2" = 0 ]; then echo "ok: $1"; else echo "FAILED: $1"; status=1; fi; }
+
+  said=$(tm_hold)
+  echo "held: $(tm_said | grep '^terminal secondary' | tail -1); $said"
+  tm_said | grep '^terminal secondary' | tail -1 | grep -qE '^terminal secondary [0-9-]+ [0-9-]+ true 0$'; check "a long-press is heard as a finger's secondary click" $?
+  [ "$said" = "terminal menu open Copy(off),Paste,Select all,Clear" ]; check "the menu opens, Copy out of use with nothing selected" $?
+  said=$(tm_choose "Select all")
+  echo "Select all: $said"
+  local lines selected
+  lines=$(echo "$said" | awk '{ print $4 }')
+  selected=$(echo "$said" | awk '{ print $7 }')
+  [ "${selected:-0}" -gt 0 ]; check "Select all selects, kept as the keyboard comes back" $?
+  said=$(tm_hold)
+  echo "held: $said"
+  [ "$said" = "terminal menu open Copy,Paste,Select all,Clear" ]; check "with a selection, Copy is in use" $?
+  said=$(tm_choose Copy)
+  echo "Copy: $said"
+  said=$(tm_hold)
+  said=$(tm_choose Clear)
+  echo "Clear: $said (before: $lines lines)"
+  [ "$(echo "$said" | awk '{ print $4 }')" = 1 ] && [ "${lines:-0}" -gt 1 ]; check "Clear leaves the prompt alone" $?
+  local inputs
+  inputs=$(tm_count "^terminal input ")
+  said=$(tm_hold)
+  said=$(tm_choose Paste)
+  said=$(tm_next "$inputs" "^terminal input ")
+  echo "Paste: ${said:0:120}"
+  echo "$said" | grep -q "everyui-terminal"; check "Paste sends what Copy copied" $?
+  adb -s "$serial" logcat -d -s everyui:I AndroidRuntime:E > "$LOGS/android-terminal-menu.log"
+  if grep -q "FATAL" "$LOGS/android-terminal-menu.log"; then echo "the app crashed"; status=1; fi
+  adb -s "$serial" shell am force-stop $app
+  return $status
+}
+
 # ── tvOS ─────────────────────────────────────────────────────────────────────
 
 tvos_frame() { tools/tvos-run.sh --freeze; }
@@ -657,6 +744,7 @@ if [ $ANDROID = 1 ]; then
     run "Android: boxes of lines under a finger and the wheel (demo=textscroll)" android-textscroll.log android_textscroll
     run "input: Android (probe, D-pad and a tap)" input-android.log input_android
     run "Android: notices with an importance and buttons (demo=notices)" android-notices.log android_notices
+    run "Android: the terminal's context menu under a finger" android-terminal-menu.log android_terminal_menu
     if [ $DURABLE_SERVER = 1 ]; then run "durable: Android emulator" durable-android.log durable_android; else skip "durable: Android emulator" "no server"; fi
   else
     skip "Android: AnimationExample frame" "APK did not build"

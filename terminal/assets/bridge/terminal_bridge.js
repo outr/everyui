@@ -309,7 +309,14 @@
     }
     var el = entry.term.element && entry.term.element.parentElement;
     if (el && (el.clientWidth === 0 || el.clientHeight === 0)) return;
+    // a selection kept where only the rows change (xterm lets it go as they do): on Android the soft keyboard comes and
+    // goes as the focus leaves the terminal for its menu and comes back, which took a Select all from its menu away
+    var term = entry.term, kept = term.hasSelection() ? term.getSelectionPosition() : null, cols = term.cols;
     try { entry.fit.fit(); } catch (e) { console.error('[terminalBridge] fit failed', e); }
+    if (kept && !term.hasSelection() && term.cols === cols) {
+      var length = (kept.end.y - kept.start.y) * cols + kept.end.x - kept.start.x;
+      if (length > 0) term.select(kept.start.x, kept.start.y, length);
+    }
   }
 
   // Whether what the terminal sends now is its reply to a query in a history being replayed (Terminal.replay), which
