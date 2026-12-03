@@ -17,8 +17,8 @@ import scala.sys.process.*
   *   lib/              Qt's libraries the app needs, as Qt ships them (each under its soname), and on the JVM the Qt
   *                     layer's (libeveryui_qt*.so, run path $ORIGIN); found only by following what needs what
   *   plugins/          platforms (wayland, xcb, offscreen) and Wayland's and xcb's own, image formats, the SVG icon
-  *                     engine, the input contexts (IBus, compose, and fcitx5's, Fcitx5Qt), the portal's theme, and with
-  *                     players Qt Multimedia's FFmpeg
+  *                     engine, the input contexts (IBus, compose, and fcitx5's, Fcitx5Qt), the portal's theme, the network
+  *                     information backends (`Platform.online`), and with players Qt Multimedia's FFmpeg
   *   libexec/          with embeds QtWebEngineProcess (and its qt.conf), resources/ and translations/qtwebengine_locales/
   *   qml/              with embeds the QML modules of a guest under the quick renderer: QtWebEngine, QtQuick's and QtQml's,
   *                     Qt Quick Controls' (QtPackages.webQml)
@@ -40,7 +40,9 @@ object QtBundle {
     "imageformats" -> None,
     "iconengines" -> None,
     "platforminputcontexts" -> None,
-    "platformthemes" -> Some(Set("libqxdgdesktopportal.so")))
+    "platformthemes" -> Some(Set("libqxdgdesktopportal.so")),
+    // what `Platform.online` follows (QNetworkInformation's backends: NetworkManager's, GLib's GNetworkMonitor, ConnMan's)
+    "networkinformation" -> None)
   /** With players: Qt Multimedia's backend, over its FFmpeg. */
   val mediaPlugins: Seq[(String, Option[Set[String]])] = Seq("multimedia" -> Some(Set("libffmpegmediaplugin.so")))
 

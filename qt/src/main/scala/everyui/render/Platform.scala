@@ -269,8 +269,21 @@ object Platform {
   def buildId(): String = launchArg("build")
   def reload(): Boolean = false
 
-  private val onlineNow = reactify.Var[Boolean](true)
-  /** Whether the device has a network: always here, as on the JavaFX desktop; a socket finds out by trying. */
+  // the system's network as Qt's network information says it (`eui_online`), followed from the first time it is asked;
+  // asked first off the thread that draws, it is read there on the next turn (true meanwhile)
+  private lazy val onlineNow: reactify.Var[Boolean] = {
+    val v = reactify.Var[Boolean](true)
+    def read(): Unit = {
+      Host.onWindow(Ids.Online, (a, _, _) => v @= a != 0.0)
+      v @= Abi.eui_online() != 0
+    }
+    if (onDrawingThread()) read() else later(() => read())
+    v
+  }
+  /** Whether the device has a network, as Qt's network information says (QNetworkInformation's reachability:
+    * NetworkManager's, GLib's or ConnMan's), followed as it changes: false only where the system says it is
+    * disconnected, true where it has a network (the local one is enough), and true where nothing says (no backend). A
+    * socket still finds out whether the server answers by trying. */
   def online: reactify.Val[Boolean] = onlineNow
 
   /** `f` on a thread that does not draw, for work a frame should not wait on; whatever it hands back goes by `later`.

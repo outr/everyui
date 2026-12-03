@@ -9140,7 +9140,11 @@ These cover what a web app would otherwise reach the browser for directly, so th
   instead of waiting for its backoff.
   - **Web**: `online` and `offline`.
   - **Android**: the default network, followed only where the app's manifest asks for `ACCESS_NETWORK_STATE`.
-  - **Desktop, Roku and Apple TV**: always true.
+  - **Qt** (0.1.80): the system's reachability as Qt's network information says it (QNetworkInformation, through
+    NetworkManager, GLib's network monitor or ConnMan, whichever the system has; the bundle carries all three): false
+    only where the system is disconnected, true where it has a network (the local one is enough), and true where nothing
+    says. It was always true before 0.1.80.
+  - **JavaFX desktop, Roku and Apple TV**: always true.
 - **A window's own settings.** `Platform.windowSetting(name)` and `saveWindowSetting(name, value)` are like `setting`,
   but for this window alone, and they survive a reload of it. On the web this is `sessionStorage`, so two windows of
   the app each keep their own layout. On the desktop each window of the one process keeps its own (`everyui.Window`),

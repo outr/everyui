@@ -148,4 +148,5 @@ object Ids {
   final val WordsPressed = 53
   final val WebAuth = 54
   final val WebCall = 55
+  final val Online = 56
 }

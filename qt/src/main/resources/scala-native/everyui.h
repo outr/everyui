@@ -77,7 +77,9 @@ enum eui_event {
   // a security key's request on a WebView's page (eui_web_auth), as it changes
   EUI_WEB_AUTH,
   // the call's page (everyui_qt_web.cpp: eui_web_call): what it says, what it asks of the person, its loading
-  EUI_WEB_CALL
+  EUI_WEB_CALL,
+  // the system's network, as it changes (eui_online): a 1 where it has one, 0 none
+  EUI_ONLINE
 };
 
 // the window and its loop
@@ -102,6 +104,11 @@ void eui_exit_guard(void);
 // eui_window. Its events (EUI_RESIZE, EUI_WINDOW_FOCUS, EUI_CLOSE, EUI_FIRST_PAINT, EUI_PRESENCE) and a key that came to
 // it are told with its root as the node. Closed for good (EUI_CLOSE, a 1), it is let go once the loop comes round; the
 // last closed ends the loop, unless eui_keep_running.
+// Whether the system has a network, as Qt's network information says (QNetworkInformation's reachability, its backend
+// loaded the first time this is asked: NetworkManager's, GLib's or ConnMan's): 1 it has one (on the local network or
+// further), 0 none, -1 where nothing says (no backend, or it does not know). Told as it changes from then on (EUI_ONLINE,
+// to the window: a 1 or 0)
+int32_t eui_online(void);
 // a window: its size where above 0, and shown (1), hidden (0), brought to the front (2), closed (3: as a close the program
 // held and let go; 4: as its close button closes it, the program asked first), minimised (5) or left (-1)
 void eui_window(uint64_t win, int32_t width, int32_t height, int32_t shown);
@@ -322,6 +329,9 @@ int32_t eui_test_notch(double x, double y, double notches, double pixels);
 // the system's lines a wheel's notch scrolls (QStyleHints' wheelScrollLines, a desktop's own setting), `lines` 0 the platform's
 // own again; the lines in effect after
 int32_t eui_test_wheel_lines(int32_t lines);
+// the system's network as QNetworkInformation's reachability `reachability` would say it (0 unknown, 1 disconnected, 2 local,
+// 3 site, 4 online), in place of the system's from then on: a fake backend (no backend of the system's is loaded)
+void eui_test_reachability(int32_t reachability);
 // the primary button pressed (1) or released (3) at the window's point `x`, `y`, handed to the window as the system hands
 // it a mouse's (in this window only): Qt finds what is under the point itself, an overlay or an embed's web view
 int32_t eui_test_window_mouse(int32_t kind, double x, double y);

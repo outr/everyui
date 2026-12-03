@@ -5,13 +5,14 @@ import scala.util.Try
 
 /** What an app on EveryUI's Qt backend (everyui-qt) compiles and links its C++ with, the system's own libraries by
   * their pkg-config names: Qt 6 (Widgets, which brings Gui and Core; Svg; Quick, which the quick renderer draws with;
-  * Multimedia and PDF with `media`, for everyui-qt-media's players, voice audio and PDFs; WebEngine with `web`, its
-  * widgets and its Quick, for everyui-qt-web's embeds) and libcurl, which Spice's client runs over. Qt 6.4 or later
-  * (Ubuntu 24.04 LTS's is the oldest supported). EveryUIQtPlugin passes their flags to Scala Native's link, and checks they
-  * are there before one, naming each that pkg-config does not find (`missing`, `problem`), and that Qt's qsb and rcc are
-  * there to bake the quick renderer's shaders (QtShaders). */
+  * Network, whose network information `Platform.online` follows; Multimedia and PDF with `media`, for everyui-qt-media's
+  * players, voice audio and PDFs; WebEngine with `web`, its widgets and its Quick, for everyui-qt-web's embeds) and
+  * libcurl, which Spice's client runs over. Qt 6.4 or later (Ubuntu 24.04 LTS's is the oldest supported).
+  * EveryUIQtPlugin passes their flags to Scala Native's link, and checks they are there before one, naming each that
+  * pkg-config does not find (`missing`, `problem`), and that Qt's qsb and rcc are there to bake the quick renderer's
+  * shaders (QtShaders). */
 object QtPackages {
-  val qt: Seq[String] = Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick") ++ dbus
+  val qt: Seq[String] = Seq("Qt6Widgets", "Qt6Svg", "Qt6Quick", "Qt6Network") ++ dbus
   // and on Linux Qt D-Bus, which the layer answers a screen reader over beside Qt's own AT-SPI adaptor (everyui_qt_atspi.cpp)
   private def dbus: Seq[String] =
     if (sys.props.getOrElse("os.name", "").toLowerCase.contains("linux")) Seq("Qt6DBus") else Nil

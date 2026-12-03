@@ -59,6 +59,7 @@
 #include <QUrl>
 #include <QWheelEvent>
 #include <QWindow>
+#include <QNetworkInformation>
 #include <QRegularExpression>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
@@ -5922,6 +5923,50 @@ int32_t eui_test_notch(double x, double y, double notches, double pixels) {
   if (input->eventFilter(at, &e)) return 1;
   QApplication::sendEvent(at, &e);
   return 0;
+}
+
+// The system's network as Qt's network information says it (QNetworkInformation, Qt 6.1 on; its reachability, followed
+// from the first time it is asked): 1 where there is one (the local network, a site's, or the internet's: what a
+// browser's `navigator.onLine` takes for one), 0 where it is disconnected, -1 where nothing says (no backend loads: Qt
+// built without one, no NetworkManager on the system bus; or it does not know). A spec's reachability stands in for the
+// system's (`faked`), no backend loaded then.
+static int reachableAs(int r) {
+  return r == int(QNetworkInformation::Reachability::Unknown) ? -1
+       : r == int(QNetworkInformation::Reachability::Disconnected) ? 0 : 1;
+}
+static int fakedReachability = -1;
+static int lastOnline = -2;
+// told where it changed: unknown is no change of the app's (it keeps what it had)
+static void onlineSaid(int r, bool fake) {
+  if (fake != (fakedReachability >= 0)) return;   // (the system's, once a spec's stands in for it: not heard)
+  const int now = reachableAs(r);
+  if (now < 0 || now == lastOnline) return;
+  lastOnline = now;
+  emitEvent(0, EUI_ONLINE, now, 0);
+}
+static QNetworkInformation *networkInformation() {
+  static bool tried = false;
+  if (!tried && fakedReachability < 0) {
+    tried = true;
+    if (QNetworkInformation::loadBackendByFeatures(QNetworkInformation::Feature::Reachability))
+      if (QNetworkInformation *i = QNetworkInformation::instance())
+        QObject::connect(i, &QNetworkInformation::reachabilityChanged, i,
+                         [](QNetworkInformation::Reachability r) { onlineSaid(int(r), false); });
+  }
+  return fakedReachability < 0 ? QNetworkInformation::instance() : nullptr;
+}
+
+int32_t eui_online(void) {
+  if (fakedReachability >= 0) return reachableAs(fakedReachability);
+  QNetworkInformation *i = networkInformation();
+  const int now = i ? reachableAs(int(i->reachability())) : -1;
+  if (now >= 0) lastOnline = now;
+  return now;
+}
+
+void eui_test_reachability(int32_t reachability) {
+  fakedReachability = std::max(0, int(reachability));
+  onlineSaid(fakedReachability, true);
 }
 
 int32_t eui_test_wheel_lines(int32_t lines) {
