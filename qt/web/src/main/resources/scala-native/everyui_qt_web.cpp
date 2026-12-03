@@ -48,6 +48,8 @@
 #include <memory>
 #include <QThread>
 #include <QTimer>
+#include <QSet>
+#include <QUuid>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -104,12 +106,14 @@ struct Files : QWebEngineUrlSchemeHandler {
 Files *files = nullptr;
 
 const QString &markOf(uint64_t id);
+bool wheelSaid(uint64_t id, const QString &message);
 
 // what a guest's console said: words for the host (EUI_WEB_MESSAGE 0), else the page's own (1). A WebView's page
 // (`eui_web_page`) speaks with its own mark, which its top document's script alone knows (a frame's console says
 // nothing for the page): what its bridge was handed (0), the reply to an ask (2: "session\nid\nreply") and what a frame
 // in it posted (3: "origin\nmessage")
 void told(uint64_t id, const QString &message, int line, const QString &source) {
+  if (wheelSaid(id, message)) return;
   const QString &mark = markOf(id);
   if (!mark.isEmpty()) {
     if (message.startsWith(mark) && message.size() > mark.size()) {
@@ -692,6 +696,116 @@ const char *connect = R"((function () {
   window.addEventListener('error', function (e) { console.error('uncaught: ' + e.message); });
 })();)";
 
+// What a page leaves of the wheel under the quick renderer (DESIGN.md: "What a web guest leaves of the wheel"). Raster's
+// guest hands back what its page did not scroll (Chromium's unconsumed scroll, which Qt WebEngine gives the widget the
+// view is in), and the layer passes it on (`guestWheel`); a WebEngineView item drops it (its delegate has no widget to
+// give it to), so the page says it: a script of the app's own, in a world of its own the page cannot see, in every
+// document and frame, hears each turn before the page does (and before Chromium scrolls by it, its listener not
+// passive) and finds whether anything from what is under the pointer up to the document's own scroll can go its way,
+// as Chromium chains a scroll (a box that keeps its scroll, `overscroll-behavior` contain or none, ends the chain);
+// what nothing can take, and the page's own handlers did not take (`defaultPrevented`), it says on the console after
+// the app's mark, across and down in pixels and whether a frame said it. A frame's chain goes on in the document it is
+// in, so a frame's is asked of the top document at the turn's place (`everyuiWheelTop`), which says it again as its own.
+const QString WheelMark = QString(QChar(1)) + "everyui-wheel-" + QUuid::createUuid().toString(QUuid::Id128) + ":";
+
+QString wheelScript() {
+  return QString(R"((function () {
+  var mark = '%1';
+  function viewportOverflow(axis) {
+    var h = getComputedStyle(document.documentElement), b = document.body ? getComputedStyle(document.body) : null;
+    var o = axis ? h.overflowY : h.overflowX;
+    if (o === 'visible' && b) o = axis ? b.overflowY : b.overflowX;
+    return o;
+  }
+  // 1: el scrolls `by` along the axis (0 across, 1 down); 2: it keeps a scroll it cannot go on with; 0: neither
+  function can(el, axis, by) {
+    var root = el === (document.scrollingElement || document.documentElement);
+    var st = getComputedStyle(el);
+    var o = root ? viewportOverflow(axis) : (axis ? st.overflowY : st.overflowX);
+    if (root ? (o === 'hidden' || o === 'clip') : (o !== 'auto' && o !== 'scroll' && o !== 'overlay')) return 0;
+    var size = axis ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth;
+    if (size < 1) return 0;
+    var at = axis ? el.scrollTop : el.scrollLeft, lo = 0, hi = size;
+    if (!axis && st.direction === 'rtl') { lo = -size; hi = 0; }
+    if (by > 0 ? at < hi - 0.5 : at > lo + 0.5) return 1;
+    var keeps = axis ? st.overscrollBehaviorY : st.overscrollBehaviorX;
+    return keeps === 'contain' || keeps === 'none' ? 2 : 0;
+  }
+  function up(el) {
+    if (el.parentElement) return el.parentElement;
+    var p = el.parentNode;
+    return p && p.host ? p.host : null;
+  }
+  // whether something from `el` up takes `by` along the axis
+  function used(el, axis, by) {
+    if (!by) return true;
+    var root = document.scrollingElement || document.documentElement;
+    for (var e = el; e && e !== root && e !== document.documentElement; e = up(e))
+      if (e.nodeType === 1 && can(e, axis, by)) return true;
+    return can(root, axis, by) !== 0;
+  }
+  function say(x, y, frame) {
+    if (x || y) console.debug(mark + x + ' ' + y + ' ' + (frame ? 1 : 0));
+  }
+  addEventListener('wheel', function (e) {
+    if (e.ctrlKey) return;
+    var k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1;
+    var t = e.composedPath ? e.composedPath()[0] : e.target;
+    if (!t || t.nodeType !== 1) t = document.documentElement;
+    var x = used(t, 0, e.deltaX * k) ? 0 : e.deltaX * k, y = used(t, 1, e.deltaY * k) ? 0 : e.deltaY * k;
+    if (!x && !y) return;
+    var frame = window !== window.top;
+    setTimeout(function () { if (!e.defaultPrevented) say(x, y, frame); }, 0);
+  }, { capture: true, passive: false });
+  if (window === window.top)
+    window.everyuiWheelTop = function (px, py, x, y) {
+      var t = document.elementFromPoint(px, py) || document.documentElement;
+      var from = t.tagName === 'IFRAME' || t.tagName === 'FRAME' ? up(t) : t;
+      say(from && used(from, 0, x) ? 0 : x, from && used(from, 1, y) ? 0 : y, false);
+    };
+})();)").arg(WheelMark.mid(1).prepend("\\u0001"));
+}
+
+// a guest's console after the wheel's mark (`wheelScript`): what its page left of a turn, on to what its embed is in,
+// or a frame's, asked of its top document first
+bool wheelSaid(uint64_t id, const QString &message) {
+  if (!message.startsWith(WheelMark)) return false;
+  const QStringList p = message.mid(WheelMark.size()).split(' ');
+  if (p.size() < 3) return true;
+  const double dx = p[0].toDouble(), dy = p[1].toDouble();
+  if (p[2] == "0") {
+    guestLeft(id, dx, dy);
+    return true;
+  }
+  Guest *g = guests.value(id);
+  if (!g || !g->item) return true;
+  const QPointF at = guestTurnAt(id);
+  const QString js = QString("typeof everyuiWheelTop === 'function' && everyuiWheelTop(%1, %2, %3, %4)")
+                         .arg(at.x()).arg(at.y()).arg(dx).arg(dy);
+  QMetaObject::invokeMethod(g->item, "runJavaScript", Q_ARG(QString, js),
+                            Q_ARG(quint32, quint32(QWebEngineScript::ApplicationWorld)));
+  return true;
+}
+
+// the wheel's script (`wheelScript`) put on a quick guest's profile, once: a profile's scripts run in every frame, where a
+// view's own run only in frames of its top document's process (Qt WebEngine keys them by its main frame), and a
+// sandboxed page's frame, its origin opaque, is a process of its own. The collection is reached through Qt's
+// meta-objects, its class being private
+void chainWheel(QQuickWebEngineProfile *profile) {
+  static QSet<QQuickWebEngineProfile *> done;
+  if (!profile || done.contains(profile)) return;
+  QObject *scripts = profile->property("userScripts").value<QObject *>();
+  if (!scripts) return;
+  done.insert(profile);
+  QWebEngineScript script;
+  script.setName("everyui-wheel");
+  script.setSourceCode(wheelScript());
+  script.setInjectionPoint(QWebEngineScript::DocumentCreation);
+  script.setWorldId(QWebEngineScript::ApplicationWorld);
+  script.setRunsOnSubFrames(true);
+  QMetaObject::invokeMethod(scripts, "insert", Q_ARG(QWebEngineScript, script));
+}
+
 // the embeds' scheme, registered before the web engine starts (its first profile, the first view's); WebEngine asks
 // for it before the application only where the engine starts with the application, which it does not here
 void registerScheme() {
@@ -984,6 +1098,7 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
   }
   v->embed(id, g->host);
   if (g->isPage) g->item->setProperty("profile", QVariant::fromValue(quickProfileFor(g->agent)));
+  if (!g->isTile) chainWheel(g->isPage ? quickProfileFor(g->agent) : QQuickWebEngineProfile::defaultProfile());
   if (g->isTile) {
     g->item->setProperty("profile", QVariant::fromValue(callQuickProfile()));
     if (QObject *s = g->item->property("settings").value<QObject *>()) s->setProperty("playbackRequiresUserGesture", false);

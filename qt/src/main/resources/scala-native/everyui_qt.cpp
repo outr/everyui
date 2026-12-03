@@ -3087,6 +3087,13 @@ public:
   // an editor that keeps the focus under its own context menu, or while its window is not the system's focus
   QPointer<QWidget> underMenu;
   QSet<uint64_t> hovering;   // the quick renderer's guests the pointer has moved over since it last left them
+  // the last turn of the wheel handed to each of the quick renderer's guests: where in its embed's node, and with what
+  // held, for what its page leaves of it (`guestLeft`)
+  struct Turn {
+    QPointF at, global;
+    Qt::KeyboardModifiers modifiers;
+  };
+  QHash<uint64_t, Turn> turns;
 
   // a person's event that came to the node of an embed whose guest is an item of the quick renderer's (its widget is
   // what lies on top there, or has the focus), handed to the guest through the window's items, at the window's point
@@ -3121,6 +3128,7 @@ public:
       case QEvent::Wheel: {
         auto *m = static_cast<QWheelEvent *>(e);
         auto copy = forGuest(m, w->mapTo(top, m->position()));
+        turns.insert(id, {m->position(), m->globalPosition(), m->modifiers()});
         v->deliver(copy.get());
         primed();
         break;
@@ -3861,6 +3869,23 @@ void wireEditor(uint64_t id, QWidget *w) {
 }  // namespace
 
 Node *node(uint64_t id) { return id >= 1 && id <= nodes.size() ? nodes[id - 1] : nullptr; }
+
+// what the quick renderer's guest `id` left of the turns handed to it (everyui_qt_web.cpp's `wheelSaid`): on to what its
+// embed is in from the last turn's place, as raster's guest hands back what its page could not scroll (`guestWheel`)
+void guestLeft(uint64_t id, double dx, double dy) {
+  Node *n = node(id);
+  if (!input || !n || !n->widget || !input->turns.contains(id)) return;
+  const QPoint pixels(int(std::lround(-dx)), int(std::lround(-dy)));
+  if (pixels.isNull()) return;
+  const Input::Turn t = input->turns.value(id);
+  QWheelEvent left(t.at, t.global, pixels, pixels, Qt::NoButton, t.modifiers, Qt::ScrollUpdate, false,
+                   Qt::MouseEventSynthesizedBySystem);
+  input->wheel(n->widget, &left);
+}
+
+QPointF guestTurnAt(uint64_t id) {
+  return input ? input->turns.value(id).at : QPointF();
+}
 
 int emitAnswer(uint64_t n, int event, double a, double b, const QString *text) {
   if (!callback) return 0;

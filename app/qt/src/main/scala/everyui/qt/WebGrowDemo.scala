@@ -11,8 +11,9 @@ import everyui.ui
   * that cuts what it holds (as the thread's blocks are), with a padding of 12; `--clear=1` lets what is behind show
   * where the page draws no ground; `--sandboxed=1` sandboxes the page (scripts alone) and hears it so. `--late=<seconds>`:
   * the view is hidden as it is made and shown that long after, as a tab restored after a restart shows a view first at
-  * a size its page did not load at. Logs `webgrow up <address>`, `webgrow height <px>` as it is set, and `webgrow
-  * shown` (once the walk can hear it). */
+  * a size its page did not load at. `--below=<px>` adds that much room under the view. Logs `webgrow up <address>`,
+  * `webgrow height <px>` as it is set, `webgrow heard <words>` for whatever the page says, and `webgrow shown` (once the
+  * walk can hear it); with `--watch=1`, `webgrow scroll <offset>` as the scroll moves. */
 object WebGrowDemo {
   val top: Double = 120.0
   val margin: Double = 20.0
@@ -50,7 +51,7 @@ object WebGrowDemo {
     held.position.left @= margin
     held.position.top @= top
     scroll.content.size.width := ui.size.width()
-    scroll.content.size.height := top + held.size.height() + margin
+    scroll.content.size.height := top + held.size.height() + margin + arg("below").toDoubleOption.getOrElse(0.0)
     scroll.content.children ++= List(band, held)
     ui.children += scroll
     view.clear @= arg("clear") == "1"
@@ -71,6 +72,18 @@ object WebGrowDemo {
         view.visible @= true
         Platform.log("webgrow shown")
       })
+    }
+    if (arg("watch") == "1") {
+      var said = -1L
+      def watch(): Unit = {
+        val now = scroll.offset().round
+        if (now != said) {
+          said = now
+          Platform.log("webgrow scroll " + now)
+        }
+        Platform.after(0.05, () => watch())
+      }
+      watch()
     }
     if (!Platform.webViews()) Platform.log("webgrow none")
     else {

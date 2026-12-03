@@ -1844,7 +1844,8 @@ goes on with its angle alone and no pixels (Wayland's 15 dropped); a touchpad's 
 goes its pixels exactly at that rate, its pixels and phase as they came (`forGuest`). Under raster the turn is copied
 to the widget it was going to (`guestWheel`); under quick, through the window as before (`toGuest`). What a page does
 not scroll Qt WebEngine hands back to its view with that distance as pixels and an angle of its own reckoning (another
-`static`, read at the lines of the moment): it goes on to what the embed is in by its pixels, as a touchpad's.
+`static`, read at the lines of the moment): it goes on to what the embed is in by its pixels, as a touchpad's. Under
+quick the page says it (below: "What a web guest leaves of the wheel").
 QtGuestWheelSpec (both editions, both renderers, X11 at 1 and 1.75 and a headless KWin at 1.75, a Wayland notch with
 its 15 pixels) holds a plain page, xterm.js's scrollback and its mouse reports, and Monaco to the same pages in a
 headless Chrome (ChromePage, its DevTools protocol by hand, so Scala Native runs it too) given Chrome's notch, and a
@@ -2776,6 +2777,47 @@ renderers"; raster keeps everything below as it was).
   scales they choose), and QtAirspaceSpec's `--behind=1` holds a picture under a clear guest to the same picture drawn
   beside the panel. QtPopupSpec draws a popup by the renderer the app draws with on both renderers, and `EUI_INFO` read
   of a window's root or a popup's node names it.
+
+## What a web guest leaves of the wheel (2026-12-03)
+
+Voidcraft: in an email thread, each message a WebView sized to its page's full height inside a ScrollContainer, the
+wheel over a message did not scroll the thread under the quick renderer (over a message's header it did, and under
+raster everywhere). A turn the page cannot use must go on to the scrolls the guest is in; a page that can scroll still
+scrolls first, and at its end the rest goes on, as a box of lines' words do (0f51ec30): the whole of a turn is the
+page's where anything in it can move that way at all, and all of it goes on where nothing can.
+
+Under raster Chromium says it: a scroll its page did not consume (the gesture's update acked not consumed) comes back
+from Qt WebEngine to the widget the view is in (`unhandledWheelEvent`), which the layer passes up by its pixels
+(`guestWheel`). Under quick Qt WebEngine drops it: the item's delegate hands an unhandled turn only to a widget
+delegate (`RenderWidgetHostViewQtDelegateItem::unhandledWheelEvent`, set by QWebEngineView alone), and a WebEngineView
+item has none, so the item kept every turn. Three ways to know what the page used were weighed:
+
+- **Chromium's own answer, through the item's delegate.** Exact, but only by putting a widget delegate of the app's on
+  a private class: its vtable changed between 6.6 and 6.8, and a delegate also changes how the item takes presses and
+  hides. Not across the Qt versions the layer runs on (6.4 to 6.12).
+- **The page's scroll before and after.** WebEngineView's `scrollPosition` is the top document's alone (a sandboxed
+  page scrolls in its frame, an email in an inner box), and an answer after the scroll is a guess at when it is done.
+- **The page says it (chosen).** A script of the app's own (`wheelScript` in everyui_qt_web.cpp), in a world of its
+  own (ApplicationWorld: the page cannot see it, nor its mark), put on the guests' profiles so that it runs in every
+  document and frame (a view's own scripts run only in its top document's process, Qt WebEngine keying them by its main
+  frame, and a sandboxed page's frame, its origin opaque, is a process of its own: `chainWheel`), hears each turn on the
+  window, capturing, before the page does; its listener is not passive, so Chromium waits for it before it scrolls, and
+  what it reads is where things stand before the turn. It walks from what is under the pointer up to the document's
+  own scroll as Chromium chains a scroll: a box whose overflow scrolls and that can go the turn's way takes it; one
+  that cannot but keeps its scroll (`overscroll-behavior` contain or none) ends the chain; the document's scroll counts
+  unless its overflow is hidden. What nothing takes, unless the page's own handlers took the turn (`defaultPrevented`
+  once it has been dispatched: Monaco, xterm.js), it says on the console after the app's mark, across and down in
+  pixels (`wheelSaid`); the layer hands that on to what the embed is in from the last turn's place, as raster does
+  (`guestLeft`, a touchpad's pixels). A frame (a sandboxed page's, framed by its host document) says its own and the
+  top document is asked at the turn's place for the chain round the frame (`everyuiWheelTop`), which says it again.
+
+What it does not do: a frame in a frame has its middle document passed over (the top's chain round the outer frame and
+the inner frame's own are asked); where the document round a frame reaches its end by the very turn the frame passed
+up, it is asked after that scroll and the turn goes on too; and a page's own scroll by script on a wheel it does not
+prevent is not seen. Each is beyond what an app's guest does today. QtWebChainSpec (both editions, both renderers):
+a view grown to its 6000-pixel page, plain and in a rounded block clear and sandboxed, scrolls the thread by a notch,
+a touchpad's pixels and a notch back; a view 300 high on a page 600 tall, plain and sandboxed, scrolls its page by
+notches to its end and only then the thread, back up its page first, and by a touchpad's pixels the same.
 
 ## Input and editing on Quick (2026-12-01, stream D)
 

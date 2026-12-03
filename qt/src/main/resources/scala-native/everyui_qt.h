@@ -123,6 +123,11 @@ EUI_SHARED extern uint64_t root;
 // how many web guests' views (embeds' and WebViews' QWebEngineViews, under raster) there are: an effect looks for the
 // holes they leave only where there is one (EuiEffect's `holes`)
 EUI_SHARED extern int guestViews;
+// what of a turn of the wheel handed to the quick renderer's guest `id` its page left, in the window's pixels across and
+// down (right and down for more than 0): it goes on to what the embed is in, as raster's comes back from Qt WebEngine
+// (DESIGN.md: "What a web guest leaves of the wheel"); and where in the embed's node the last turn handed to it was
+EUI_SHARED void guestLeft(uint64_t id, double dx, double dy);
+EUI_SHARED QPointF guestTurnAt(uint64_t id);
 
 // a window's view under a renderer other than raster's (everyui_qt_view.h)
 struct Surface;
