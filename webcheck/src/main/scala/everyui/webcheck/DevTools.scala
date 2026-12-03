@@ -184,9 +184,12 @@ object DevTools {
 
   /** `f` with `binary` started (its user agent `agent`, where one is given), its page's console and runtime on, and the
     * browser closed after, however `f` ends. An engine with no headless mode draws without its GPU process unless
-    * `gpu`, as a TV draws (Chromium 38 without it draws a picture's rounded clip square). */
-  def around[A](binary: String, agent: Option[String] = None, gpu: Boolean = false)(f: DevTools => Task[A]): Task[A] =
-    Task(start(binary, agent, gpu)).flatMap(tools => Task.defer(f(tools)).guarantee(Task(tools.close())))
+    * `gpu`, as a TV draws (Chromium 38 without it draws a picture's rounded clip square). `flags` are the browser's
+    * besides (its fake camera and microphone: CallDevicesCheck), and `env` what its environment has in place of the
+    * check's own (no bus or sound server of the desktop's). */
+  def around[A](binary: String, agent: Option[String] = None, gpu: Boolean = false, flags: List[String] = Nil,
+                env: Map[String, String] = Map.empty)(f: DevTools => Task[A]): Task[A] =
+    Task(start(binary, agent, gpu, flags, env)).flatMap(tools => Task.defer(f(tools)).guarantee(Task(tools.close())))
 
   /** `f` with a browser already running driven where it is (a TV's: `http://<tv>:9998` on webOS 3, its inspector on),
     * its first page's console (replayed from the page's start, so nothing is lost by coming late) and runtime on, and
@@ -212,7 +215,8 @@ object DevTools {
     }
   }
 
-  private def start(binary: String, agent: Option[String], gpu: Boolean): DevTools = {
+  private def start(binary: String, agent: Option[String], gpu: Boolean, extra: List[String],
+                    env: Map[String, String]): DevTools = {
     val major = majorOf(binary)
     val port = { val s = new ServerSocket(0); try s.getLocalPort finally s.close() }
     val profile = Files.createTempDirectory("everyui-chrome-")
@@ -225,10 +229,11 @@ object DevTools {
       // ten. On (`gpu`) for a page or two only, where a picture of what a TV draws needs it
       (if (major >= 59) List("--headless=new", "--hide-scrollbars")
        else if (gpu) List("--ignore-gpu-blacklist") else List("--disable-gpu")) ++
-      agent.map("--user-agent=" + _).toList
+      agent.map("--user-agent=" + _).toList ++ extra
     val builder = new ProcessBuilder(((binary :: flags) :+ "about:blank")*).redirectErrorStream(true)
       .redirectOutput(ProcessBuilder.Redirect.DISCARD)
     builder.environment().remove("WAYLAND_DISPLAY")
+    env.foreach { case (k, v) => builder.environment().put(k, v) }
     val process = builder.start()
     try {
       // (HTTP/1.1 alone: an old browser's endpoint answers no upgrade to HTTP/2)

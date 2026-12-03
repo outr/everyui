@@ -6165,7 +6165,10 @@ id (None is the system's own), kept on the device, and a call in progress follow
 `microphoneAccess` and `cameraAccess` say whether the app may use them (`Permission`, and once refused, the
 `MediaRefusal`), following what calls find and what the person changes in the site's settings. A browser gives the
 labels only once the person has let the page use a device, so `ask` puts its prompt up (from a click, once the person
-knows what for), and the lists fill in. A "check your microphone" step is a meter:
+knows what for), and the lists fill in. They are read again each time a device opens, and a device a `CallPreview`
+has live is listed by the id and label its track gives, whatever the platform's own list said: a pre-join step that
+names "the one chosen, else the first listed" names the camera it is showing. A "check your microphone" step is a
+meter:
 
 ```scala
 MediaDevices.ask(microphone = true, camera = true)(why => why.foreach(r => explain(r)))

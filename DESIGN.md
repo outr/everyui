@@ -4308,6 +4308,16 @@ could be joined from the desktop app. With everyui-qt-web a call now runs as on 
   device; a refusal holds for the run, and whatever the engine then calls the failure (an abort, a device it could not
   read, by version) the program says `MediaRefusal.ByPerson`, as a browser's refusal is. Before 6.7 Qt WebEngine has no
   picker's lists: the screen alone is offered. A screen's permission is the picker's choice and is let.
+- **The devices named as they are opened.** Chromium lists the devices without ids or labels until the page has been
+  let one, and a let kept on the device is told to `MediaDevices` as the app starts (`QtCalls.watch`), before the page
+  has been let anything: the list read then was empty, and since the access was already Granted it was never read
+  again, so Voidcraft's pre-join step said "Microphone: none found. Camera: none found." beside the fake camera's live
+  picture. `MediaDevices` now lists them again each time a device opens, and lists the device a preview's track opened
+  by the id and label the track gives (`PreviewFeed.opened`; call.js's `opened` carries them), where the platform lists
+  none of its kind; one taken out is dropped. The web shared the logic but was not seen to fail (its first grant was a
+  change, and listed them again): its check runs the same three cases. QtCallDevicesSpec (both editions, both
+  renderers: let by the app, the let kept and nothing asked, refused) and the web's CallDevicesCheck
+  (`callPage/callCheck`, headless Chrome's fake devices: let at the prompt, let before the page opened, refused).
 - **Screen sharing.** On X11 Chromium captures the screen or the window chosen. On Wayland (Chromium sees
   XDG_SESSION_TYPE=wayland and WAYLAND_DISPLAY) it captures through the desktop portal's ScreenCast and PipeWire: Qt's
   list holds one entry, and the portal's own dialog chooses what is shared. Either way the call's page has

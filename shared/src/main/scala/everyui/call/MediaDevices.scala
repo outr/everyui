@@ -7,10 +7,13 @@ import reactify.*
 /** The microphones, cameras and speakers this device has, which of each a call uses, and whether the app may use them.
   * A choice is kept on the device (an id; None is the system's own), and a call in progress follows a new one at once.
   *
-  * A browser lists the devices without their labels until the person has let the page use one: `ask` puts its prompt
-  * up (best from a click, once the person knows what for), and the lists are filled again once it is answered, as
-  * they are whenever a device is plugged in or taken out. Safari and Firefox on Android choose no speaker
-  * (`speakersChosen` false, and `speakers` empty): sound goes where the system sends it.
+  * A browser lists the devices without their labels (Chromium without their ids as well) until the person has let the
+  * page use one: `ask` puts its prompt up (best from a click, once the person knows what for), and the lists are filled
+  * again each time a device opens (a preview's, a call's, an ask let), as they are whenever a device is plugged in or
+  * taken out. A device a preview has open is listed whatever the platform's own list says (`CallPreview`: its id and
+  * label as its live track gives them), so a camera being shown is never said to be missing because the list was read
+  * before it was let. Safari and Firefox on Android choose no speaker (`speakersChosen` false, and `speakers` empty):
+  * sound goes where the system sends it.
   *
   * The web and Qt with everyui-qt-web have them (`supported`; on Qt EveryUI asks the person itself, `CallPrompts`);
   * elsewhere the lists are empty and the access refused as unavailable.
@@ -24,13 +27,17 @@ import reactify.*
   * }}} */
 object MediaDevices {
   private val listed: Var[Vector[MediaDevice]] = Var(Vector.empty)
+  // the device a live track of each kind opened (`inUse`): listed where the platform lists none of its kind, and
+  // naming the one it lists without a label
+  private val live: Var[Map[DeviceKind, MediaDevice]] = Var(Map.empty)
+  private val known: Val[Vector[MediaDevice]] = Val(MediaDevices.merged(listed(), live()))
   private val micAccess: Var[MediaPermission] =
     Var(if (CallAccess.supported()) MediaPermission.NotAsked else MediaPermission.refused(MediaRefusal.Unavailable))
   private val camAccess: Var[MediaPermission] = Var(micAccess())
 
-  val microphones: Val[Vector[MediaDevice]] = Val(listed().filter(_.kind == DeviceKind.Microphone))
-  val cameras: Val[Vector[MediaDevice]] = Val(listed().filter(_.kind == DeviceKind.Camera))
-  val speakers: Val[Vector[MediaDevice]] = Val(listed().filter(_.kind == DeviceKind.Speaker))
+  val microphones: Val[Vector[MediaDevice]] = Val(known().filter(_.kind == DeviceKind.Microphone))
+  val cameras: Val[Vector[MediaDevice]] = Val(known().filter(_.kind == DeviceKind.Camera))
+  val speakers: Val[Vector[MediaDevice]] = Val(known().filter(_.kind == DeviceKind.Speaker))
 
   /** The microphone a call records from, by id; None is the system's own. */
   val microphone: Var[Option[String]] = kept("microphone")
@@ -92,15 +99,25 @@ object MediaDevices {
       case DeviceKind.Camera => camera()
       case DeviceKind.Speaker => speaker()
     }
-    choice.filter(id => listed().isEmpty || listed().exists(d => d.kind == kind && d.id == id))
+    choice.filter(id => known().isEmpty || known().exists(d => d.kind == kind && d.id == id))
   }
 
-  /** What a call or the platform found: the person let the app use a `kind` (the labels come with it). */
+  /** What a call or the platform found: a `kind` opened, so the person let the app use it. The devices are listed
+    * again each time, whether or not it was let before: a browser gives their ids and labels only once one is let (a
+    * permission kept from before, told as the app starts, comes before the browser has let anything this run). */
   private[everyui] def granted(kind: DeviceKind): Unit = {
-    val was = access(kind)()
     access(kind) @= MediaPermission.Granted
-    if (was.permission != Permission.Granted) refresh()
+    refresh()
   }
+
+  /** What a preview found: its live track of `device.kind` opened `device` (its id and label as the track gives them;
+    * nothing where it gives no id). */
+  private[everyui] def inUse(device: MediaDevice): Unit =
+    if (device.id.nonEmpty && device.kind != DeviceKind.Speaker && !live().get(device.kind).contains(device))
+      live @= live() + (device.kind -> device)
+
+  /** What a preview found: its live track of `kind` ended by itself (taken out): no longer listed for it. */
+  private[everyui] def gone(kind: DeviceKind): Unit = if (live().contains(kind)) live @= live() - kind
 
   /** What a call or the platform found: a `kind` could not be had, for `why`. */
   private[everyui] def refused(kind: DeviceKind, why: MediaRefusal): Unit = access(kind) @= MediaPermission.refused(why)
@@ -118,6 +135,20 @@ object MediaDevices {
   }
 
   private def access(kind: DeviceKind): Var[MediaPermission] = if (kind == DeviceKind.Camera) camAccess else micAccess
+
+  /** The devices `listed` by the platform, with each of `live` (one a track opened) where it lists none of that kind,
+    * and its label given to the one listed with its id but without a label. */
+  private[call] def merged(listed: Vector[MediaDevice], live: Map[DeviceKind, MediaDevice]): Vector[MediaDevice] =
+    if (live.isEmpty) listed
+    else {
+      val named = listed.map(d => live.get(d.kind) match {
+        case Some(l) if d.label.isEmpty && l.id == d.id && l.label.nonEmpty => d.copy(label = l.label)
+        case _ => d
+      })
+      val missing = List[DeviceKind](DeviceKind.Microphone, DeviceKind.Camera)
+        .filter(k => live.contains(k) && !listed.exists(_.kind == k)).map(k => live(k).copy(index = 0))
+      named ++ missing
+    }
 
   private def kept(name: String): Var[Option[String]] = {
     val key = "everyui.call." + name

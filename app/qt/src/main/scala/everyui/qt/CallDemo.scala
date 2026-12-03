@@ -15,7 +15,8 @@ import everyui.ui
   * Logs what each call says as it changes: `call state <state>` and `ben state <state>`, `call people <identity:mic:cam:
   * screen ...>` (Ada's) and `ben people ...`, `call speaking <identity>` the first time Ada sees someone speak, `call
   * send <source> <on> <refusal>`, `call access <kind> <permission>`, `preview camera <state>`, `preview mic <state>`,
-  * `preview level heard`, and `call devices <n>` as the devices are listed. */
+  * `preview level heard`, `call devices <n>` as the devices are listed, and `call names camera=<name>
+  * microphone=<name>` as a pre-join step would name them (the one chosen, else the first listed, else `none`). */
 object CallDemo {
   def run(): Unit = {
     ui.backgroundColor @= everyui.Color.fromHex("#202020")
@@ -30,6 +31,11 @@ object CallDemo {
     MediaDevices.cameraAccess.attach(a => Platform.log("call access camera " + a))
     MediaDevices.microphones.attach(_ => Platform.log("call devices " + (MediaDevices.microphones().size +
       MediaDevices.cameras().size + MediaDevices.speakers().size).toString))
+    // the devices as a pre-join step names them: the one chosen, else the first listed, else none
+    val names = reactify.Val("camera=" + CallDemo.named(MediaDevices.cameras(), MediaDevices.camera()) +
+      " microphone=" + CallDemo.named(MediaDevices.microphones(), MediaDevices.microphone()))
+    Platform.log("call names " + names())
+    names.attach(n => Platform.log("call names " + n))
 
     val preview = new CallPreview
     preview.cameraState.attach(s => Platform.log("preview camera " + s))
@@ -90,6 +96,10 @@ object CallDemo {
       case _ => false
     })
   }
+
+  /** The device of `listed` chosen (`id`), else the first, by the name it shows; "none" where none is listed. */
+  def named(listed: Vector[MediaDevice], id: Option[String]): String =
+    id.flatMap(i => listed.find(_.id == i)).orElse(listed.headOption).map(_.shown).getOrElse("none")
 
   private def place(c: everyui.component.Component, left: Double, top: Double): Unit = {
     c.position.left @= left

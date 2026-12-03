@@ -17,7 +17,10 @@ class QtCallPreview(feed: PreviewFeed) extends PreviewMedia {
 
   QtCalls.listen(id, said => if (!stopped) {
     said.get("level").foreach(l => feed.level(l.asDouble))
-    said.get("opened").map(k => QtCallPreview.kind(k.asString)).foreach(k => answer(k, None))
+    said.get("opened").map(k => QtCallPreview.kind(k.asString)).foreach { k =>
+      feed.opened(k, QtCalls.text(said, "device"), QtCalls.text(said, "label"))
+      answer(k, None)
+    }
     said.get("failed").map(k => QtCallPreview.kind(k.asString)).foreach(k =>
       answer(k, QtCalls.refusalFor(said, Set(k)).orElse(Some(MediaRefusal.Failed("")))))
     said.get("lost").map(k => QtCallPreview.kind(k.asString)).foreach(k => feed.lost(k, MediaRefusal.NoDevice))

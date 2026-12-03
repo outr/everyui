@@ -320,7 +320,8 @@
         var k = t.kind === 'video' ? 'camera' : 'microphone';
         if (k in want && self.current(k, mine[k])) {
           self.install(k, t);
-          say({ to: self.id, opened: k });
+          // the device it opened, by the track's own id and label: a list read before it was let has neither
+          say({ to: self.id, opened: k, device: deviceOf(t) || '', label: t.mediaStreamTrack.label || '' });
         } else t.stop();
       });
       Object.keys(want).forEach(function (k) {

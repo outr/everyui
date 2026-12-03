@@ -149,6 +149,10 @@ class LiveKitPreview(feed: PreviewFeed) extends PreviewMedia {
   private def install(kind: DeviceKind, t: js.Dynamic): Unit = {
     opening -= kind
     tracks += kind -> t
+    // the device it opened, listed as it goes live (a list read before it was let has neither its id nor its label)
+    val media = t.mediaStreamTrack
+    val id = if (js.isUndefined(media.getSettings)) "" else LiveKitPreview.text(media.getSettings().deviceId)
+    feed.opened(kind, id, LiveKitPreview.text(media.label))
     val ended: js.Function0[Unit] = () => if (tracks.get(kind).exists(_ eq t)) feed.lost(kind, MediaRefusal.NoDevice)
     t.on("ended", ended)
     if (kind == DeviceKind.Camera) views.foreach(v => attach(v, t))
@@ -201,4 +205,7 @@ object LiveKitPreview {
   /** What a LiveKit local track is of: its camera or its microphone. */
   def kindOf(t: js.Dynamic): DeviceKind =
     if (String.valueOf(t.kind) == "video") DeviceKind.Camera else DeviceKind.Microphone
+
+  /** A value of the page's as words: "" where it is undefined or null. */
+  def text(v: js.Dynamic): String = if (js.isUndefined(v) || v == null) "" else String.valueOf(v)
 }

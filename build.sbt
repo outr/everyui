@@ -2183,3 +2183,48 @@ lazy val switchPage = (project in file("webcheck/switch-page"))
       if (scala.sys.process.Process(command, root).! != 0) sys.error("a kept switch is over its budget (target/switch/web.md)")
     }
   )
+
+// --- callPage: the web page webcheck's call checks drive ---------------------------------------------------------
+// A call's pre-join step (its camera and microphone previewed and named, as Voidcraft's step names them) in a headless
+// Chrome with its fake camera and microphone, LiveKit's client beside it as sbt-everyui's everyuiWebGuests lays it out:
+//   sbt callPage/callCheck          fails where a device is named wrong (CallDevicesCheck)
+@transient val callBundle = taskKey[File]("The call checks' page in webcheck/call-page/out-web: main.js, index.html, the fonts and pictures, and everyui-livekit/")
+@transient val callCheck = taskKey[Unit]("Run the call checks on the call page in a headless Chrome with its fake camera and microphone")
+lazy val callPage = (project in file("webcheck/call-page"))
+  .enablePlugins(ScalaJSPlugin)
+  .dependsOn(web)
+  .settings(
+    name := "everyui-call-page",
+    publish / skip := true,
+    scalaJSUseMainModuleInitializer := true,
+    Compile / mainClass := Some("everyui.callpage.CallPage"),
+    scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)
+      .withESFeatures(_.withESVersion(org.scalajs.linker.interface.ESVersion.ES2021))),
+    callBundle := {
+      val root = (ThisBuild / baseDirectory).value
+      val out = baseDirectory.value / "out-web"
+      val linked = (Compile / fastLinkJS).value
+      val dir = (Compile / fastLinkJS / scalaJSLinkerOutputDirectory).value
+      val guests = (web / Compile / resources).value.filter(_.getPath.contains("everyui-livekit"))
+      val managed = (web / Compile / resourceManaged).value
+      IO.delete(out)
+      IO.copyFile(dir / "main.js", out / "main.js")
+      IO.copyFile(root / "memory" / "web" / "index.html", out / "index.html")
+      (root / "assets" / "fonts" * "*.ttf").get().foreach(f => IO.copyFile(f, out / "fonts" / f.getName))
+      (root / "assets" / "images" * "*").get().foreach(f => IO.copyFile(f, out / "images" / f.getName))
+      guests.foreach(f => IO.copyFile(f, out / IO.relativize(managed, f).getOrElse(f.getName)))
+      out
+    },
+    callCheck := {
+      val page = callBundle.value
+      val conv = fileConverter.value
+      val cp = (webcheck / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
+      val root = (ThisBuild / baseDirectory).value
+      val failed = Seq("CallDevicesCheck").filter { check =>
+        val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
+          cp.mkString(java.io.File.pathSeparator), "everyui.webcheck." + check, page.getAbsolutePath)
+        scala.sys.process.Process(command, root).! != 0
+      }
+      if (failed.nonEmpty) sys.error("the call page's checks failed: " + failed.mkString(", "))
+    }
+  )

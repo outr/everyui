@@ -9,7 +9,8 @@ import reactify.*
   * where the platform asks; one turned off is closed, its light off, and opened again when it is turned on.
   *
   * The devices are the ones a call uses (`camera` and `microphone` are `MediaDevices.camera` and `.microphone`, kept on
-  * the device): another chosen while previewing is opened in place of the one open, which a browser gives without a
+  * the device), and each one opened is listed by `MediaDevices` as it goes live, by the id and label its track gives
+  * (a browser hides them from a list read before they were let): another chosen while previewing is opened in place of the one open, which a browser gives without a
   * new prompt once it has been let. `Call.join` with the preview takes its open tracks over and sends them as the call
   * starts, so the device is not opened again (no second prompt, no light blinking off and on), and starts with the
   * camera and the microphone on or off as they are here; one refused starts off. A preview never joined is let go
@@ -93,12 +94,17 @@ class CallPreview(val engine: CallEngine = CallEngine.default, startCamera: Bool
   private[call] def heard(l: Double): Unit =
     if (!over && micNow() == PreviewState.Live) heardNow @= math.max(0.0, math.min(1.0, l))
 
-  private[call] def lost(kind: DeviceKind, why: MediaRefusal): Unit =
+  private[call] def opened(kind: DeviceKind, id: String, label: String): Unit =
+    if (!over) MediaDevices.inUse(MediaDevice(id, label, kind))
+
+  private[call] def lost(kind: DeviceKind, why: MediaRefusal): Unit = {
+    MediaDevices.gone(kind)
     if (active && on(kind) && stateOf(kind)() == PreviewState.Live) {
       asked -= kind
       media.close(kind)
       settle(kind, PreviewState.of(why))
     }
+  }
 
   private def active: Boolean = !over && !handedOver
 
