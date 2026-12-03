@@ -7521,6 +7521,13 @@ the slow edition was the one on Wayland. The layer now tells a wheel from a touc
 wheel's own device, in no phase, or the system's, in a phase), not by whether it has pixels. A box of lines still scrolls
 its own words first (`TextArea.scrollChain`), by Qt's lines a notch.
 
+**A background video on Qt (0.1.80).** A `Backdrop`'s `videoSource` plays on Qt where the app has everyui-qt-media
+(`Platform.backdropVideo` is true there; it was false, so only the picture showed), as in a browser: muted, looping
+without a reload, covering the backdrop's box at its own proportions under whatever is over it, the picture showing
+until the video plays. It pauses while the window is away (`Platform.onAway`, below) and after `idleSeconds` with
+nobody using the app, and plays on as either ends. A muted player on Qt opens no stream on the sound server at all.
+Under either renderer.
+
 **The wheel over a web guest on Qt (0.1.80).** A notch over an embed's page or a WebView's (a terminal, Monaco, a web
 tab) reaches the page as Chrome's does on the same machine: a tick (`wheelDeltaY` 120) and 120 pixels of `deltaY`
 (three of Chrome's 40-pixel lines), times the desktop's lines a notch over three, at any scale, on X11 and Wayland and

@@ -104,7 +104,10 @@ object Platform {
     BusyDisplay.title = title
     Host.setStr(Host.root, Ids.Title, BusyDisplay.prefix + title)
   }
-  def backdropVideo(): Boolean = false
+  /** Whether a `Backdrop` plays its video behind a screen: where the build has Qt Multimedia (everyui-qt-media), muted (its
+    * player then opens no stream of sound), looping, covering its box under what is over it, and resting while the
+    * window is away (`onAway`) or nobody has used the app for its `idleSeconds`, under either renderer. */
+  def backdropVideo(): Boolean = QtMedia.found.nonEmpty
 
   /** Whether people ask for less motion: no setting of the desktop's is read here, as on the JavaFX desktop. */
   def reduceMotion(): Boolean = false

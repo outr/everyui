@@ -67,19 +67,19 @@ class EuiPlayer : public QWidget {
 public:
   uint64_t id;
   QMediaPlayer *player;
-  QAudioOutput *audio;
+  QAudioOutput *audio = nullptr;   // made as it is first heard (`route`): a muted player opens no stream of sound
   QVideoSink *sink = nullptr;
   QImage frame;
   QString source, cues, failure, wantAudio, wantText;
   double start = 0;
   bool cover = false, ready = false;
   bool wanted = true;   // playing once it can, as every backend's player is until told otherwise
+  bool muted = false;
+  float volume = 1;
 
   EuiPlayer(uint64_t id, bool video) : id(id) {
     players.insert(this);
-    player = new QMediaPlayer(this);
-    audio = new QAudioOutput(this);
-    player->setAudioOutput(audio);
+    player = new QMediaPlayer(this);   // (its sound routed as it opens a source: `route`)
     if (video) {
       sink = new QVideoSink(this);
       player->setVideoSink(sink);
@@ -117,6 +117,22 @@ public:
       chooseTracks();
       tell("tracks");
     });
+  }
+
+  // Its sound to the system's output while it is heard, and to none while muted: a muted player (a backdrop's video, a
+  // preview) opens no stream on the sound server at all, so it holds no device, shows in no mixer and sounds nowhere,
+  // whatever happens to its volume; Qt Multimedia plays the video by its own clock meanwhile. Unmuted, its output is
+  // made the first time it is wanted (as a source opens, or the player is unmuted after) and kept.
+  void route() {
+    if (!player) return;
+    if (muted) {
+      if (player->audioOutput()) player->setAudioOutput(nullptr);
+      return;
+    }
+    if (source.isEmpty()) return;
+    if (!audio) audio = new QAudioOutput(this);
+    audio->setVolume(volume);
+    if (player->audioOutput() != audio) player->setAudioOutput(audio);
   }
 
   ~EuiPlayer() override { players.remove(this); }
@@ -167,6 +183,7 @@ public:
     cues.clear();
     frame = QImage();
     viewTouched(id);
+    route();
     player->setSource(url.isEmpty() ? QUrl() : QUrl::fromUserInput(url));
     update();
   }
@@ -209,7 +226,10 @@ public:
     EuiPlayer *m = playerOf(n);
     if (!m) return false;
     switch (prop) {
-      case EUI_MEDIA_VOLUME: m->audio->setVolume(float(std::clamp(v, 0.0, 1.0))); return true;
+      case EUI_MEDIA_VOLUME:
+        m->volume = float(std::clamp(v, 0.0, 1.0));
+        if (m->audio) m->audio->setVolume(m->volume);
+        return true;
       case EUI_MEDIA_RATE: m->player->setPlaybackRate(v); return true;
       case EUI_MEDIA_POSITION: m->player->setPosition(qint64(v * 1000)); return true;
       case EUI_MEDIA_START: m->start = v; return true;
@@ -227,7 +247,7 @@ public:
         else if (m->ready) m->player->play();
         return true;
       case EUI_MEDIA_LOOP: m->player->setLoops(v ? QMediaPlayer::Infinite : 1); return true;
-      case EUI_MEDIA_MUTED: m->audio->setMuted(v != 0); return true;
+      case EUI_MEDIA_MUTED: m->muted = v != 0; m->route(); return true;
       case EUI_MEDIA_COVER: m->cover = v != 0; m->update(); viewTouched(m->id); return true;
       default: return false;
     }

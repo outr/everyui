@@ -23,7 +23,7 @@ object QtScaled {
   // order, none before it leaving anything to wake it; FocusMoves asks for no timer as the focus moves.)
   val inputSpecs: Seq[String] = Seq("QtHistorySpec", "QtTextScrollSpec", "QtPasteNameSpec", "QtWordsSpec", "QtIdleSpec")
     .map("everyui.qt." + _)
-  val quickSpecs: Seq[String] = specs ++ inputSpecs ++ Seq("QtQuickParitySpec",
+  val quickSpecs: Seq[String] = specs ++ inputSpecs ++ Seq("QtQuickParitySpec", "QtBackdropVideoSpec",
     "QtWindowsSpec", "QtWindowsProcessSpec", "QtWindowGeometrySpec", "QtPopupSpec").map("everyui.qt." + _)
   /** The specs of embeds, and of what a screen reader reads, run as programs on displays of their own, each at the
     * scales it chooses (QtOnDisplay), drawn by the quick renderer: run once, with the first scale's. */
