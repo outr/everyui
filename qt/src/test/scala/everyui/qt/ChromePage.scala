@@ -36,10 +36,22 @@ final class ChromePage private (process: Process, profile: File, socket: Socket)
     call("Input.dispatchMouseEvent", "{\"type\":\"mouseWheel\",\"x\":" + x + ",\"y\":" + y +
       ",\"deltaX\":0,\"deltaY\":" + dy + "}")
 
+  // Chrome ended as the spec's process ends however it ends short of SIGKILL (a failure that skipped a `close`, a
+  // timeout's SIGTERM)
+  private val ending: Thread = {
+    val t = new Thread(() => close(), "everyui-chrome-end")
+    Runtime.getRuntime.addShutdownHook(t)
+    t
+  }
+
   def close(): Unit = {
+    if (Thread.currentThread() ne ending)
+      try Runtime.getRuntime.removeShutdownHook(ending) catch { case _: IllegalStateException => () }
     try socket.close() catch { case _: Throwable => () }
     process.destroy()
     if (!process.waitFor(10L, TimeUnit.SECONDS)) process.destroyForcibly()
+    // (its watcher let go: `ChromePage.watched`)
+    try process.getOutputStream.close() catch { case _: Throwable => () }
     ChromePage.removeAll(profile)
   }
 
@@ -116,10 +128,10 @@ object ChromePage {
     val chrome = binary.getOrElse(throw new IllegalStateException("no Chrome on this machine"))
     dir.mkdirs()
     val profile = java.nio.file.Files.createTempDirectory(dir.toPath, "chrome-profile").toFile
-    val pb = new ProcessBuilder(chrome, "--headless", "--mute-audio", "--no-first-run", "--no-default-browser-check",
+    val pb = new ProcessBuilder((watched(profile.getAbsolutePath) ++ Seq(chrome, "--headless", "--mute-audio", "--no-first-run", "--no-default-browser-check",
       "--disable-extensions", "--disable-background-networking", "--remote-debugging-port=0",
       "--user-data-dir=" + profile.getAbsolutePath, "--window-size=" + width + "," + height,
-      "--force-device-scale-factor=" + scale, "--allow-file-access-from-files", url)
+      "--force-device-scale-factor=" + scale, "--allow-file-access-from-files", url))*)
     pb.environment().remove("DBUS_SESSION_BUS_ADDRESS")
     pb.redirectOutput(new File(dir, "chrome-out.log"))
     val process = pb.start()
@@ -143,6 +155,7 @@ object ChromePage {
     } catch {
       case t: Throwable =>
         process.destroyForcibly()
+        try process.getOutputStream.close() catch { case _: Throwable => () }
         removeAll(profile)
         throw t
     }
@@ -250,6 +263,16 @@ object ChromePage {
     }
     b.toString
   }
+
+  /** Chrome's command started through a shell that becomes it (`exec`: the process started is Chrome) and leaves a
+    * watcher on the pipe of its standard input: once the pipe closes (`close`, or the kernel as the spec's process dies,
+    * SIGKILL among it, where no hook runs) it stops Chrome where it is still there (its pid still a Chrome's) and removes
+    * `profile`, so no failing spec leaves a Chrome running. As the build's QtXvfb.command keeps Xvfb from outliving its
+    * starter. */
+  def watched(profile: String): Seq[String] = Seq("sh", "-c",
+    "exec 3<&0; (read -r _ <&3; case \"$(cat /proc/$$/comm 2>/dev/null)\" in chrom*|headless*) kill $$; sleep 3; " +
+      "case \"$(cat /proc/$$/comm 2>/dev/null)\" in chrom*|headless*) kill -9 $$;; esac;; esac; rm -rf \"$0\") " +
+      ">/dev/null 2>&1 </dev/null & exec \"$@\" </dev/null 3<&-", profile)
 
   private[qt] def removeAll(f: File): Unit = {
     Option(f.listFiles()).toList.flatten.foreach(removeAll)

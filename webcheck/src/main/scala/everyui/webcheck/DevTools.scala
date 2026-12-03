@@ -138,14 +138,27 @@ final class DevTools private (process: Option[Process], profile: Option[Path], v
     javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(java.util.Base64.getDecoder.decode(r("data").asString)))
   }
 
+  // the browser ended as the checker's process ends however it ends short of SIGKILL (a check's `sys.exit` inside
+  // `around`, whose `guarantee` then never runs; a timeout's SIGTERM), where it was started here
+  private val ending: Option[Thread] = process.map { _ =>
+    val t = new Thread(() => close(), "everyui-devtools-end")
+    Runtime.getRuntime.addShutdownHook(t)
+    t
+  }
+
   /** The browser ended and its profile removed, where it was started here; else the socket closed. */
   def close(): Unit = {
+    ending.foreach(t => if (Thread.currentThread() ne t) {
+      try Runtime.getRuntime.removeShutdownHook(t) catch { case _: IllegalStateException => () }
+    })
     try socket.abort() catch { case _: Throwable => () }
     process.foreach { process =>
       process.descendants().forEach(p => { p.destroy(); () })
       process.destroy()
       if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) process.destroyForcibly()
       process.descendants().forEach(p => { p.destroyForcibly(); () })
+      // (its watcher let go: `DevTools.watched`)
+      try process.getOutputStream.close() catch { case _: Throwable => () }
     }
     profile.foreach { dir =>
       try Files.walk(dir).sorted(java.util.Comparator.reverseOrder()).forEach(p => Files.deleteIfExists(p))
@@ -215,6 +228,15 @@ object DevTools {
     }
   }
 
+  /** A browser's command started through a shell that becomes it (`exec`: the process started is the browser) and leaves
+    * a watcher on the pipe of its standard input: once the pipe closes (`close`, or the kernel as the checker's process
+    * dies, SIGKILL among it, where no hook runs) it stops the browser where it is still there (its pid still a Chrome's)
+    * and removes `profile`. As the build's QtXvfb.command keeps Xvfb from outliving its starter. */
+  def watched(profile: String): List[String] = List("sh", "-c",
+    "exec 3<&0; (read -r _ <&3; case \"$(cat /proc/$$/comm 2>/dev/null)\" in chrom*|headless*) kill $$; sleep 3; " +
+      "case \"$(cat /proc/$$/comm 2>/dev/null)\" in chrom*|headless*) kill -9 $$;; esac;; esac; rm -rf \"$0\") " +
+      ">/dev/null 2>&1 </dev/null & exec \"$@\" </dev/null 3<&-", profile)
+
   private def start(binary: String, agent: Option[String], gpu: Boolean, extra: List[String],
                     env: Map[String, String]): DevTools = {
     val major = majorOf(binary)
@@ -230,7 +252,7 @@ object DevTools {
       (if (major >= 59) List("--headless=new", "--hide-scrollbars")
        else if (gpu) List("--ignore-gpu-blacklist") else List("--disable-gpu")) ++
       agent.map("--user-agent=" + _).toList ++ extra
-    val builder = new ProcessBuilder(((binary :: flags) :+ "about:blank")*).redirectErrorStream(true)
+    val builder = new ProcessBuilder((watched(profile.toString) ++ ((binary :: flags) :+ "about:blank"))*).redirectErrorStream(true)
       .redirectOutput(ProcessBuilder.Redirect.DISCARD)
     builder.environment().remove("WAYLAND_DISPLAY")
     env.foreach { case (k, v) => builder.environment().put(k, v) }
