@@ -308,8 +308,25 @@ class ZoomCanvas extends Container {
     refresh()
   }
 
+  // whether a pass is under way, and whether another was asked for meanwhile: a pass's layers placing their children
+  // can run what moves the view (a component told its parent), and a pass run inside another was undone by the outer
+  // one's end (its `shown`, from before the move, put back over the inner one's), so it runs after it instead
+  private var refreshing = false
+  private var refreshAgain = false
+
   /** Make and place what is in view now, and put away what is not. */
-  private def refresh(): Unit = {
+  private def refresh(): Unit = if (refreshing) refreshAgain = true else {
+    refreshing = true
+    try {
+      refreshAgain = true
+      while (refreshAgain) {
+        refreshAgain = false
+        refreshPass()
+      }
+    } finally refreshing = false
+  }
+
+  private def refreshPass(): Unit = {
     val w = size.width()
     val h = size.height()
     if (w > 0.0 && h > 0.0) {
@@ -412,9 +429,11 @@ class ZoomCanvas extends Container {
     }
   }
 
-  // an item's component taken apart, unless it is on the screen for another (the same id, placed again)
+  // an item's component taken apart, unless it is on the screen for another (the same id, placed again): by what this
+  // canvas shows, not by whether the component has a parent, which a container tells a child only once its change of
+  // children is placed (a component taken out during another change still had its parent, and was kept made for ever)
   private def letGo(p: ZoomPlaced): Unit = {
-    p.component.foreach(c => if (c.parent().isEmpty) {
+    p.component.foreach(c => if (!shown.exists(s => s.component.exists(_ eq c))) {
       c.dispose()
       cache = cache - p.id
     })
