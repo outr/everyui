@@ -8,8 +8,8 @@ import org.scalatest.wordspec.AnyWordSpec
   * server as `Java-http-client`, which its sign-ins listed): `<App>/<version> EveryUI/<version> (<system>)`, sent with a
   * request and as a socket opens in place of the client's own, a request's own kept, and an agent of the app's own in
   * place of all of it. Against a server of the spec's own (HeaderServer). On the JavaFX desktop and Qt's JVM edition
-  * (Spice over the JDK, whose socket EveryUI opens with its headers: EveryUIJvmClient) and on Qt's Scala Native edition
-  * (libcurl). */
+  * (Spice over the JDK, whose socket opens with the headers it is given from spice 1.10.22) and on Qt's Scala Native
+  * edition (libcurl); Android's (OkHttp, the same from 1.10.22) is checked on an emulator by checks' AgentAndroidCheck. */
 class UserAgentSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
   private val server = new HeaderServer
 

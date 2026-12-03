@@ -117,6 +117,10 @@ object FullDemos {
       BellDemo.run()
       true
     }
+    else if (demo == "agent") {
+      AgentDemo.run()
+      true
+    }
     else if (demo == "background" || everyui.render.Platform.path().startsWith("/background")) {
       // what runs with the app closed (ExampleBackground); its notice's Open opens the app at /background/opened
       BackgroundDemo.run()

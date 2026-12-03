@@ -4842,10 +4842,10 @@ UserAgent.set("Voidcraft-Desktop/1.4.0 (+https://voidcraft.ai)")   // or a whole
 - **EveryUI's release**: `EveryUIRelease.version` (EveryUIReleaseSpec holds it to the build's version).
 - **The system**: `Linux; Qt 6.12.0` on Qt, `Linux; JavaFX 25.0.1` on the JavaFX desktop, `Android 14; Pixel 8` on
   Android.
-- **Where**: Qt's libcurl (both ways), the JVM's client (the JavaFX desktop and Qt's JVM edition: requests, and
-  sockets, which EveryUI opens through the JDK with their headers, as spice 1.10.21's JVM socket drops them), and
-  Android's OkHttp for requests; Android's sockets still say OkHttp's own until spice's OkHttp socket passes its
-  headers on. A browser always sends its own (the page cannot set it), and a Roku's and an Apple TV's are theirs.
+- **Where**: Qt's libcurl (both ways), the JVM's client (the JavaFX desktop and Qt's JVM edition) and Android's
+  OkHttp, each for its requests and its sockets (spice from 1.10.22 opens a socket with the headers it is given, on the
+  JDK and on OkHttp alike; checks' AgentAndroidCheck reads Android's off a server of its own). A browser always sends
+  its own (the page cannot set it), and a Roku's and an Apple TV's are theirs.
 
 ## Uploads: multipart forms (`everyui.network`)
 
