@@ -8131,6 +8131,10 @@ relative path of the app's own files, or a `data:` address (base64 or percent-en
   shapes, text and effects, no scripts and nothing it would fetch).
 - **Desktop**: PNG, JPEG, GIF and BMP through JavaFX, and SVG through EveryUI's own reader (below).
 - **Android**: whatever `BitmapFactory` reads (PNG, JPEG, GIF, WebP, HEIF), and SVG through EveryUI's own reader.
+- **Qt (Linux desktop)**: whatever Qt's image readers decode (PNG, JPEG, GIF, BMP, and WebP where its plugin is), and
+  SVG through QtSvg, drawn from its vectors at the view's size. A length in percent is a share of the viewport it is
+  in, as in a browser (0.1.80: QtSvg alone reads it as pixels, so a `<rect width="100%">` filled 100 pixels of the box
+  and no more); an SVG whose width and height are in percent takes its natural size from its viewBox.
 - **Apple TV, iPhone, iPad**: whatever ImageIO reads (PNG, JPEG, GIF's first frame, WebP, HEIF), and SVG through
   EveryUI's own reader, drawn with Core Graphics (below). A picture is fetched with URLSession (one download however
   many views ask; kept on disk by its URLCache, 256 MB, as the server's headers allow, and in memory, decoded, as long

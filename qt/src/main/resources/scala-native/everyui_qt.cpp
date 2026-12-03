@@ -59,6 +59,9 @@
 #include <QUrl>
 #include <QWheelEvent>
 #include <QWindow>
+#include <QRegularExpression>
+#include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 #include <QPlatformSurfaceEvent>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -170,13 +173,98 @@ bool keepRunning = false;   // going on with the window closed (eui_keep_running
 QCache<QString, QImage> images(192 * 1024);   // pictures given by their bytes, by name; their cost in KB
 QHash<QString, QByteArray> svgs;              // SVG pictures given by their bytes, by name
 
+// An SVG document as QtSvg draws it as a browser does: QtSvg reads a length in percent as that many pixels (a
+// `<rect width="100%">` 100 pixels wide, whatever the drawing's size; Qt 6.4 to 6.12), where SVG makes it a share of
+// the viewport the element is in (the nearest `<svg>`'s viewBox, else its width and height): a checkerboard of a
+// pattern over `width="100%" height="100%"` drew as a 100-pixel square in its box's corner. Each percent length is
+// written as the user units it is (x, width and the like of the viewport's width, y and height of its height, r of its
+// diagonal over the square root of two), except on what measures in its object's own bounding box (a gradient's, a
+// pattern's or a mask's own attributes, a filter's) and on the outermost `<svg>`'s width and height, which say its box:
+// those, in percent with a viewBox, become the viewBox's (a browser's natural size then follows the viewBox's). A
+// document with no percent length, or none QXmlStreamReader reads, is handed back as it came.
+QByteArray svgSized(const QByteArray &doc) {
+  if (!doc.contains('%')) return doc;
+  QXmlStreamReader in(doc);
+  in.setNamespaceProcessing(false);
+  QByteArray out;
+  QXmlStreamWriter w(&out);
+  struct Port { double width, height; };
+  std::vector<Port> ports;
+  bool changed = false;
+  auto number = [](const QString &s, bool *ok) { return QStringView(s).trimmed().toDouble(ok); };
+  auto absolute = [&](const QString &s, double ofPort, double fallback) {
+    bool ok = false;
+    QString t = s.trimmed();
+    if (t.endsWith('%')) {
+      double v = number(t.chopped(1), &ok);
+      return ok ? v / 100.0 * ofPort : fallback;
+    }
+    if (t.endsWith("px")) t.chop(2);
+    double v = number(t, &ok);
+    return ok ? v : fallback;
+  };
+  static const QStringList across = {"x", "width", "cx", "rx", "x1", "x2", "fx", "dx"};
+  static const QStringList down = {"y", "height", "cy", "ry", "y1", "y2", "fy", "dy"};
+  static const QStringList ownBox = {"linearGradient", "radialGradient", "pattern", "mask", "filter", "clipPath"};
+  while (!in.atEnd()) {
+    in.readNext();
+    if (in.tokenType() == QXmlStreamReader::StartElement) {
+      QString tag = in.qualifiedName().toString();
+      QString local = tag.mid(tag.indexOf(':') + 1);
+      QXmlStreamAttributes attrs = in.attributes();
+      Port port = ports.empty() ? Port{0, 0} : ports.back();
+      bool outermost = local == "svg" && ports.empty();
+      w.writeStartElement(tag);
+      if (local == "svg") {
+        QStringList box = attrs.value("viewBox").toString().split(QRegularExpression("[\\s,]+"), Qt::SkipEmptyParts);
+        bool okW = false, okH = false;
+        double bw = box.size() == 4 ? box[2].toDouble(&okW) : 0, bh = box.size() == 4 ? box[3].toDouble(&okH) : 0;
+        bool hasBox = okW && okH && bw > 0 && bh > 0;
+        double ww = absolute(attrs.value("width").toString(), port.width, hasBox ? bw : 0);
+        double wh = absolute(attrs.value("height").toString(), port.height, hasBox ? bh : 0);
+        if (outermost) {
+          ww = attrs.value("width").toString().trimmed().endsWith('%') ? (hasBox ? bw : 0) : ww;
+          wh = attrs.value("height").toString().trimmed().endsWith('%') ? (hasBox ? bh : 0) : wh;
+        }
+        ports.push_back(hasBox ? Port{bw, bh} : Port{ww, wh});
+      } else ports.push_back(port);
+      bool skip = ownBox.contains(local);
+      for (const QXmlStreamAttribute &a : attrs) {
+        QString name = a.qualifiedName().toString(), value = a.value().toString();
+        if (value.trimmed().endsWith('%') && !skip) {
+          bool box = outermost && (name == "width" || name == "height");
+          double of = across.contains(name) ? port.width : down.contains(name) ? port.height
+                    : name == "r" ? std::sqrt((port.width * port.width + port.height * port.height) / 2.0) : -1;
+          if (box) {
+            const Port &mine = ports.back();
+            double v = name == "width" ? mine.width : mine.height;
+            if (v > 0 && attrs.hasAttribute("viewBox")) {
+              value = QString::number(v);
+              changed = true;
+            }
+          } else if (of > 0 && !outermost) {
+            value = QString::number(absolute(value, of, 0));
+            changed = true;
+          }
+        }
+        w.writeAttribute(name, value);
+      }
+    } else if (in.tokenType() == QXmlStreamReader::EndElement) {
+      if (!ports.empty()) ports.pop_back();
+      w.writeEndElement();
+    } else if (in.tokenType() != QXmlStreamReader::Invalid) w.writeCurrentToken(in);
+  }
+  if (in.hasError() || !changed) return doc;
+  return out;
+}
+
 // the SVG document a picture's name is: given by its bytes, or a file of one; none for any other picture
 QByteArray svgOf(const QString &name) {
   if (name.isEmpty()) return QByteArray();
   if (svgs.contains(name)) return svgs.value(name);
   if (name.endsWith(".svg", Qt::CaseInsensitive)) {
     QFile f(name);
-    if (f.open(QIODevice::ReadOnly)) return f.readAll();
+    if (f.open(QIODevice::ReadOnly)) return svgSized(f.readAll());
   }
   return QByteArray();
 }
@@ -4561,7 +4649,7 @@ int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length) {
   looks++;
   QByteArray data(reinterpret_cast<const char *>(bytes), qsizetype(length));
   if (QSvgRenderer(data).isValid()) {   // an SVG is kept as its document, drawn at each node's size
-    svgs.insert(str(name), data);
+    svgs.insert(str(name), svgSized(data));
     return 0;
   }
   QImage img;
@@ -5234,7 +5322,7 @@ uint8_t *eui_snapshot(uint64_t id, double scale, int32_t *width, int32_t *height
 // `bytes` (a picture, or an SVG document) drawn into a PNG `width` by `height`, in proportion and centred where
 // `fit`, else filling it, over `fill` ("" clear); null where they are no picture
 uint8_t *eui_picture(const uint8_t *bytes, size_t length, int32_t width, int32_t height, int32_t fit, const char *fill, size_t *out) {
-  QByteArray data(reinterpret_cast<const char *>(bytes), qsizetype(length));
+  QByteArray data = svgSized(QByteArray(reinterpret_cast<const char *>(bytes), qsizetype(length)));
   QImage canvas(width, height, QImage::Format_ARGB32);
   QColor ground = parseColor(str(fill));
   canvas.fill(ground.isValid() ? ground : QColor(Qt::transparent));
