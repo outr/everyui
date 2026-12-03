@@ -31,5 +31,38 @@ class RichEditorFallbackSpec extends FxSpec {
       fx(editor.markdown) shouldBe "**plain**"
       fx(ui.children.clear())
     }
+    "keep what is typed as it was typed, the caret with it, and write in only a change from outside" in {
+      val editor = fx {
+        ui.children.clear()
+        val e = new RichTextEditor(minHeight = 40.0)
+        ui.children += e
+        e
+      }
+      val area = fx(editor.children().collectFirst { case a: everyui.text.TextArea => a }.get)
+      val field = area.field.get
+      val start = fx(editor.size.height())
+      // each as typed at the caret: "one", Enter, "two", Enter, "three"
+      List("one", "\n", "two", "\n", "three").foreach { w =>
+        fx {
+          val at = field.caret
+          field.replace(at, at, w)
+        }
+      }
+      fx(area.value()) shouldBe "one\ntwo\nthree"
+      fx(field.caret) shouldBe 13
+      fx(editor.document()) shouldBe RichDoc.fromMarkdown("one\ntwo\nthree")
+      fx(editor.size.height()) should be > start
+      // the app's command: written in as its Markdown, the caret kept
+      fx(editor.select(RichRange(RichPos(0, 0), RichPos(0, 3))))
+      fx(editor.toggleMark(Mark.Bold))
+      fx(area.value()) shouldBe fx(editor.document().markdown)
+      fx(area.value()) should startWith("**one**")
+      fx(field.caret) shouldBe 13
+      fx(field.select(2, 5))
+      fx(editor.setMarkdown("a new\n\ndocument"))
+      fx(area.value()) shouldBe "a new\n\ndocument"
+      fx((field.selection.start, field.selection.end)) shouldBe (2, 5)
+      fx(ui.children.clear())
+    }
   }
 }
