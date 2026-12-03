@@ -357,6 +357,73 @@ class TipViewSpec extends FxSpec {
     }
   }
 
+  "Tips along a rail" should {
+    "show one tip at a time, the rich one alone, none on empty space, its words still described" in {
+      // three packed as a rail's are, a tip under one lying over the next
+      val rail = fx((0 until 3).toList.map(i => tipped(card(10.0, 10.0 + i * 44.0, 40.0))))
+      onScreen(rail*) {
+        val (a, b, c) = (rail(0), rail(1), rail(2))
+        fx(enter(a))
+        eventually(shown(a)) shouldBe true
+        // no platform tip beside it, its words what a screen reader hears
+        fx(everyui.render.LazyTip.words(a.node.fx)) shouldBe ""
+        fx(a.node.fx.getAccessibleHelp) shouldBe "Sigil: 5 unread"
+        fx(everyui.render.LazyTip.holding) shouldBe true
+        // the pointer never the tip's, which lies over the next: it goes on to what is under it
+        fx(plate.node.fx.isMouseTransparent) shouldBe true
+        fx {
+          leave(a)
+          enter(b)
+        }
+        fx(Tooltip.shownFor) shouldBe None
+        eventually(shown(b)) shouldBe true
+        fx(made.count(v => !v.takenApart)) shouldBe 1
+        fx {
+          leave(b)
+          enter(c)
+        }
+        fx(Tooltip.shownFor) shouldBe None
+        eventually(shown(c)) shouldBe true
+        fx(made.count(v => !v.takenApart)) shouldBe 1
+        fx(leave(c))
+        fx(Tooltip.shownFor) shouldBe None
+        fx(everyui.render.LazyTip.holding) shouldBe false
+        fx(made.count(v => !v.takenApart)) shouldBe 0
+      }
+    }
+    "hold back the platform tip of a part inside a component with a rich tip, and close as it is hidden" in {
+      val (tile, part) = fx {
+        val t = new Container
+        t.size.width @= 200.0
+        t.size.height @= 60.0
+        t.position.left @= 100.0
+        t.position.top @= 100.0
+        val p = card(10.0, 10.0, 60.0)
+        p.tooltip @= "Part words"
+        t.children += p
+        (tipped(t), p)
+      }
+      onScreen(tile) {
+        fx(everyui.render.LazyTip.words(part.node.fx)) shouldBe "Part words"
+        fx(enter(tile))
+        eventually(shown(tile)) shouldBe true
+        fx(everyui.render.LazyTip.holding) shouldBe true
+        fx(tile.visible @= false)
+        fx(Tooltip.shownFor) shouldBe None
+        fx(everyui.render.LazyTip.holding) shouldBe false
+        fx(tile.visible @= true)
+      }
+    }
+    "take the pointer where it is interactive" in {
+      val a = fx(tipped(card(100.0, 100.0), interactive = true))
+      onScreen(a) {
+        fx(Tooltip.open(a))
+        fx(shown(a)) shouldBe true
+        fx(plate.node.fx.isMouseTransparent) shouldBe false
+      }
+    }
+  }
+
   "A RichTip" should {
     "lay out its parts within its width, each made and taken apart with the tip" in {
       val a = fx(card(100.0, 100.0))

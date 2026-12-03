@@ -15,8 +15,12 @@ final class LazyTip private (node: Node, private var words: String) extends Even
   private var tip: Tooltip = null
 
   def handle(e: MouseEvent): Unit = if (tip == null) {
-    tip = new Tooltip(words)
-    Tooltip.install(node, tip)
+    val made = new Tooltip(words)
+    tip = made
+    // (shown while EveryUI draws a tip of its own, which is then the only tip over its component: hidden at once)
+    made.setOnShown(_ => if (LazyTip.held) made.hide() else LazyTip.showing = Some(made))
+    made.setOnHidden(_ => if (LazyTip.showing.exists(_ eq made)) LazyTip.showing = None)
+    Tooltip.install(node, made)
   }
 
   private def say(to: String): Unit = if (to != words) {
@@ -33,6 +37,17 @@ final class LazyTip private (node: Node, private var words: String) extends Even
 
 object LazyTip {
   private val key = "everyui.tip"
+  // whether EveryUI draws a tip of its own (`hold`), and the plain tip showing
+  private var held = false
+  private var showing: Option[Tooltip] = None
+
+  /** Plain tips held back while EveryUI draws a tip (`everyui.tooltip.Tooltip`), the one showing hidden; or let be. */
+  def hold(on: Boolean): Unit = {
+    held = on
+    if (on) showing.foreach(_.hide())
+  }
+  /** Whether plain tips are held back now (`hold`). */
+  def holding: Boolean = held
 
   /** `words` as `node`'s plain tip, made as the pointer first comes over it; "" takes it away. */
   def set(node: Node, words: String): Unit = of(node) match {

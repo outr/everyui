@@ -3018,6 +3018,9 @@ uint64_t keyedRoot(QWidget *w) {
   return in ? in->root : 0;
 }
 
+// whether the app draws a tip of its own (`everyui.tooltip.Tooltip`), Qt's own plain tips held back meanwhile
+static bool plainTipsHeld = false;
+
 class Input : public QObject {
 public:
   QString linkPressed;   // the link a press of the primary button went down on, which its release follows
@@ -3113,6 +3116,8 @@ public:
 
   bool eventFilter(QObject *o, QEvent *e) override {
     if (e->isInputEvent()) looks++;   // what the layer draws of its own may follow it (a selection lit)
+    // (the platform's own plain tip held back while the app draws a tip of its own: eui_plain_tips)
+    if (e->type() == QEvent::ToolTip && plainTipsHeld) return true;
 #if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
     if (o == app && e->type() == QEvent::ApplicationPaletteChange) tellScheme();
 #endif
@@ -6191,6 +6196,16 @@ int32_t eui_test_window_away(int32_t away) {
 int32_t eui_test_window_cursor() {
   QWindow *w = shownWindow();
   return w ? int32_t(w->cursor().shape()) : -1;
+}
+
+void eui_plain_tips(int32_t held) {
+  plainTipsHeld = held != 0;
+  if (plainTipsHeld) QToolTip::hideText();
+}
+
+// the platform's own plain tip showing: its words, "" where none shows
+char *eui_test_tooltip() {
+  return strdup(QToolTip::isVisible() ? QToolTip::text().toUtf8().constData() : "");
 }
 
 // a menu or another popup open over the window (a field's context menu): 1 where one is, and in `out` its corner in the

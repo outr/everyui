@@ -170,6 +170,9 @@ double eui_get_f64(uint64_t node, int32_t prop);
 int32_t eui_get_i32(uint64_t node, int32_t prop);
 char *eui_get_str(uint64_t node, int32_t prop);
 void eui_free_str(char *s);
+// Qt's own plain tips (a node's EUI_TOOLTIP) held back (1) while the app draws a tip of its own, the one showing
+// hidden; or let be again (0)
+void eui_plain_tips(int32_t held);
 void eui_select(uint64_t node, int32_t start, int32_t end);
 void eui_measure_text(uint64_t node, double wrap, double *width, double *height);
 // styled runs of words, in place of a text node's words (flags: 1 italic, 2 underline, 4 strike, 8 its own letter
@@ -393,6 +396,9 @@ int32_t eui_test_window_touch(int32_t kind, double x, double y);
 int32_t eui_test_window_cursor(void);
 uint64_t eui_test_window_focus(int32_t *active);
 int32_t eui_test_window_popup(double *out);
+// the platform's own plain tip showing (QToolTip, a widget's toolTip shown as the pointer rests on it): its words, ""
+// where none shows
+char *eui_test_tooltip(void);
 // files (`paths`, a line each) dragged over the window's point: come over it (1), moved (2), gone (3), dropped (4)
 int32_t eui_test_window_drop(int32_t kind, double x, double y, const char *paths);
 // the system's focus taken from the app's windows by another (1), as Alt+Tab to another app does, or given back (0)

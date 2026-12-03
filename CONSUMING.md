@@ -1699,11 +1699,14 @@ the app's) for `Tooltip.held` (2.5 s).
 
 A component's own tip is `Component.tipView`, made each time it opens and taken apart as it closes, so nothing of it
 lives while it is hidden; its `tooltip` stays what a screen reader hears (its description: the web's
-`aria-describedby`, TalkBack's hint, JavaFX's help text), and the platform's own plain tip is not shown beside it. On
-a Roku and an Apple TV, which draw no app's view in a tip, the `tooltip`'s words are drawn in its place
-(`Tooltip.drawsViews`). `RichTip` is the ready-made layout: a picture (a `MenuPicture`) beside its title, icon lines,
-meters, any component (`extra`: a chart from `everyui.chart`) and a footer, each left out where not given, 280 wide
-(`width`) and within `maxWidth`.
+`aria-describedby`, TalkBack's hint, JavaFX's help text), and the platform's own plain tip is not shown beside it: on
+Qt and JavaFX no plain tip shows while one EveryUI draws is up, not its parts' nor a neighbour's. A tip that is not
+interactive never takes the pointer, which goes on to what is under it (the next of a rail's items); one closes as the
+pointer comes onto another component, leaves for nothing, the window loses the system's focus, or its component is
+hidden or taken apart. On a Roku and an Apple TV, which draw no app's view in a tip, the `tooltip`'s words are drawn
+in its place (`Tooltip.drawsViews`). `RichTip` is the ready-made layout: a picture (a `MenuPicture`) beside its title,
+icon lines, meters, any component (`extra`: a chart from `everyui.chart`) and a footer, each left out where not
+given, 280 wide (`width`) and within `maxWidth`.
 
 ```scala
 import everyui.tooltip.{RichTip, RichTipLine, RichTipMeter, Tooltip}

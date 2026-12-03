@@ -18,7 +18,10 @@ import reactify.*
   * pressed, what it is in scrolls, or what it belongs to is taken apart. It sits under the component (what shows of
   * it, where a list or a scroll cuts it), centred on it, or over it where under has no room (`TipContext.side`), never
   * off the screen, its content no wider than `maxWidth`, on the theme's raised surface with its edge and a shadow. One
-  * shows at a time, and it never takes the focus.
+  * shows at a time, and it never takes the focus; while it shows, no plain tip of the platform's does
+  * (`Gestures.plainTips`: Qt's, JavaFX's). One not interactive never takes the pointer either, which goes on to what
+  * is under it; it closes as the pointer comes onto another component, as its window loses the system's focus and as
+  * its component, or what it is in, is hidden.
   *
   * A finger's tap is never taken for a tip: a finger held on the component opens it at once (where that opens no menu
   * of the app's), and it goes `held` seconds later, or, where it is interactive, at the next press outside it. An
@@ -89,7 +92,12 @@ object Tooltip {
   private def listen(target: Component, make: TipContext => Option[Component], open: () => Boolean): Unit = {
     val over = target.event.pointer.over   // following the pointer from now, before the focus asks
     // (a finger coming onto it is a tap, not a pointer resting: a finger held shows its tip)
-    target.event.pointer.enter.attach(e => if (!e.finger) ask(target, make, open))
+    target.event.pointer.enter.attach { e =>
+      if (!e.finger) {
+        passedFrom(target)
+        ask(target, make, open)
+      }
+    }
     // (a finger lifted leaves it too, on the web: a tip it held up stays its while)
     target.event.pointer.leave.attach { e =>
       if (!e.finger) {
@@ -196,6 +204,19 @@ object Tooltip {
   private def focusInTip(in: TipSlot): Boolean =
     in.showing.exists(s => s._2.window.focus.focused().exists(f => Focus.within(f, s._2)))
 
+  // the pointer come onto `target`: another's tip closed at once where the pointer is on neither that one nor its tip
+  // (its own leave may not come: the tip lay over `target`, or the pointer jumped), so two never show, nor a stale one
+  private def passedFrom(target: Component): Unit = {
+    val in = slot(target)
+    in.showing.foreach { s =>
+      if (!(s._1 eq target) && !s._1.event.pointer.over() && !s._2.event.pointer.over()) {
+        in.asked += 1
+        in.pending = None
+        drop(in)
+      }
+    }
+  }
+
   // the pointer gone off an interactive tip's component, or off the tip: closed unless it is on the other by `grace`
   private def linger(target: Component): Unit = {
     val in = slot(target)
@@ -211,12 +232,15 @@ object Tooltip {
     val undo = in.unhooks
     in.unhooks = Nil
     undo.foreach(f => f())
+    val had = in.showing.nonEmpty
     in.showing.foreach { s =>
       in.root.children -= s._2
       s._2.dispose()
     }
     in.showing = None
     in.context = None
+    // (the platform's own plain tips let be again, where no window draws a tip)
+    if (had) everyui.render.Gestures.plainTips(Window.all.exists(w => w.rooted && w.tips.showing.nonEmpty))
   }
 
   private def show(target: Component, make: TipContext => Option[Component], open: Boolean, finger: Boolean): Unit =
@@ -259,6 +283,21 @@ object Tooltip {
     plate.follow(root.size.height, (_: Double) => place())
     in.showing = Some((target, plate))
     in.context = Some(tip)
+    // the only tip over it: the platform's own plain ones held back meanwhile (its children's, a neighbour's still up)
+    everyui.render.Gestures.plainTips(true)
+    // one that is not interactive never has the pointer, which goes on to what is under it (the next of a rail's items,
+    // which a tip under one lies over)
+    if (!open) everyui.render.Gestures.passThrough(plate.node)
+    // it closes as its window loses the system's focus, and as it or anything it is in is hidden
+    val blurred = target.window.focused.attach(f => if (!f) hideFor(target))
+    in.unhooks = (() => target.window.focused.reactions -= blurred) :: in.unhooks
+    var shownIn: Option[Component] = Some(target)
+    while (shownIn.nonEmpty) {
+      val c = shownIn.get
+      val hidden = c.visible.attach(v => if (!v) hideFor(target))
+      in.unhooks = (() => c.visible.reactions -= hidden) :: in.unhooks
+      shownIn = c.parent()
+    }
     // a press outside an interactive tip a finger opened closes it, and is the tip's: a tap meant nothing else
     if (open && finger) {
       val outside = new Container {

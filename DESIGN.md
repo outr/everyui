@@ -1769,8 +1769,9 @@ found by name; `DBusSocket`, `LocalLock` and `SecureRandom` over POSIX).
 | `eui_clipboard_set/get`, `eui_open_url`, `eui_file_dialog(_close)`, `eui_keep_running`, `eui_screen_area`, `eui_popup`, `eui_announce`, `eui_zone_offset/next`, `eui_collate` | the platform: QClipboard, QDesktopServices, Qt's own file dialog where there is no portal, the tray's needs, AT-SPI announcements, QTimeZone, QCollator |
 | `eui_media_tracks/info` | a player's tracks and diagnostics (none, and a failure saying why, without everyui-qt-media) |
 | `eui_media_install`, `eui_audio_*` | everyui-qt-media's: its players put in the tree; voice audio in and out (QAudioSource, QAudioSink) |
+| `eui_plain_tips` | Qt's own plain tips (a node's EUI_TOOLTIP) held back while EveryUI draws a tip (`Tooltip`, through `Gestures.plainTips`), the one showing hidden: a component's rich tip is the only tip over it, whatever its parts' or a neighbour's plain tips are |
 | `eui_snapshot`, `eui_picture`, `eui_free_bytes` | PNGs of a node or the window, and of a picture or figures |
-| `eui_screenshot`, `eui_frames_*`, `eui_calls`, `eui_now`, `eui_test_key/click/type` | test hooks: input to the app's own nodes, never the system's |
+| `eui_screenshot`, `eui_frames_*`, `eui_calls`, `eui_now`, `eui_test_key/click/type`, `eui_test_tooltip` | test hooks: input to the app's own nodes, never the system's |
 
 ### Drawing
 

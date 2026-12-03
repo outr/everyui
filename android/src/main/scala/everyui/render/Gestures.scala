@@ -37,4 +37,7 @@ object Gestures {
   /** `node` the pointer's only where one of its children is (a spotlight's dim round its hole): a view group that hears
     * no touches is already. */
   def passBetween(node: RenderNode): Unit = ()
+  /** The platform's own plain tips held back while EveryUI draws a tip (`everyui.tooltip.Tooltip`): none to hold back
+    * here. */
+  def plainTips(held: Boolean): Unit = ()
 }

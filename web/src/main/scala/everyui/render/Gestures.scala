@@ -85,4 +85,7 @@ object Gestures {
     node.el.setAttribute("data-everyui-between", "")
     passThrough(node)
   }
+  /** The platform's own plain tips held back while EveryUI draws a tip (`everyui.tooltip.Tooltip`): a browser's own
+    * (`title`) cannot be. */
+  def plainTips(held: Boolean): Unit = ()
 }

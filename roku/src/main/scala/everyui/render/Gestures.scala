@@ -11,4 +11,7 @@ object Gestures {
   def slop(node: RenderNode, on: Boolean): Unit = ()
   def passThrough(node: RenderNode): Unit = ()
   def passBetween(node: RenderNode): Unit = ()
+  /** The platform's own plain tips held back while EveryUI draws a tip (`everyui.tooltip.Tooltip`): none to hold back
+    * here. */
+  def plainTips(held: Boolean): Unit = ()
 }

@@ -20,4 +20,7 @@ object Gestures {
   def passThrough(node: RenderNode): Unit = Abi.eui_set_i32(node.sg, Ids.Pass, 1)
   /** `node` the pointer's only where one of its children is (a spotlight's dim round its hole). */
   def passBetween(node: RenderNode): Unit = Abi.eui_set_i32(node.sg, Ids.Pass, 2)
+  /** Qt's own plain tips held back while EveryUI draws a tip (`everyui.tooltip.Tooltip`), the one showing hidden: a
+    * component's rich tip is the only tip over it, whatever its children's or its neighbours' plain tips are. */
+  def plainTips(held: Boolean): Unit = Abi.eui_plain_tips(if (held) 1 else 0)
 }

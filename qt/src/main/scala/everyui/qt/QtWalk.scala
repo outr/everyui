@@ -68,6 +68,8 @@ import everyui.render.Platform
   *   minimise      the window minimised, as its title bar's button does; close: closed as its close button closes it
   *   cursor        the cursor the window shows logged (`cursor <shape>`); focus: `focus <node> <active>` logged; popup:
   *                 `popup <open> <x> <y> <entries>`, a menu open over the window (a field's context menu)
+  *   tip           the tips showing logged (`tip native=<words> rich=<words>`): the platform's own plain tip's words, and
+  *                 the tooltip of the component whose tip EveryUI draws
   *   renderer      the layer's own line logged (`renderer <line>`), which names the renderer drawing after Qt's
   *                 version: `Quick (OpenGL)`, `Widgets (raster)`
   *   pick          the file chooser opened for a file (the desktop portal's where there is one), what it gives logged
@@ -401,6 +403,10 @@ object QtWalk {
         case "minimise" => Abi.eui_window(0L, 0, 0, 5)
         case "close" => Abi.eui_window(0L, 0, 0, 4)
         case "cursor" => Platform.log("[walk] cursor " + Abi.eui_test_window_cursor().toString)
+        // the tips showing: the platform's own plain one (its words), and the one EveryUI draws (its component's tooltip)
+        case "tip" =>
+          val rich = everyui.Window.all.flatMap(w => w.within(everyui.tooltip.Tooltip.shownFor)).map(_.tooltip())
+          Platform.log("[walk] tip native=" + Abi.eui_test_tooltip().replace('\n', ' ') + " rich=" + rich.mkString(","))
         // the layer's own line, which names the renderer drawing (QtRendererSpec: quick, the default, or raster)
         case "renderer" => Platform.log("[walk] renderer " + Abi.eui_get_str(0L, Ids.Info))
         case "popup" =>
