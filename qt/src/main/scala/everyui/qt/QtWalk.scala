@@ -85,6 +85,14 @@ object QtWalk {
       " p99 " + at(lengths, 0.99) + " max " + at(lengths, 1.0) + " over50 " + lengths.count(_ >= 50.0)
   }
 
+  /** The thread that draws kept busy from here, as an app's own long work keeps it (`--busy=<ms>` of a check's launcher):
+    * a task holding it `ms` milliseconds (asleep: no load on the machine), then a turn of its loop for what else waits,
+    * then the next, until the program ends. */
+  def busy(ms: Long): Unit = Platform.after(0.0, () => {
+    Thread.sleep(ms)
+    busy(ms)
+  })
+
   // the heartbeat running (`beat:on`), a new one replacing it, and how late each beat came
   private var beating = 0
   private val late = scala.collection.mutable.ArrayBuffer.empty[Double]

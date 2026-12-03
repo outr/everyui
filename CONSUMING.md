@@ -7496,10 +7496,13 @@ The first guest's files are read as its embed is made, off the drawing thread, b
 view: its page, what the page names, its site's `warm` (`EmbedSite.warm`: Monaco's loader and first module, whose own
 chunks it names as it defines itself, are read with it). The page asks for each from the drawing thread, which then
 answers from what was read (`QtWebGuests.readAhead`, on; what was never asked for is let go after
-`QtWebGuests.warmFor`, 60 s). From the program's start the first text shows in about 0.9 s in a terminal and 1.2 s
-in Monaco on the native edition, 1.5 s and 1.7 s on the JVM's (QtFirstTextSpec bounds it): mostly Qt WebEngine's own
-start (its renderer process, the page committed) and Monaco's script. Each file still waits for the drawing thread to
-be free, so an app that keeps it busy as it launches (seconds of work on it) holds its guests back as long.
+`QtWebGuests.warmFor`, 60 s). Nothing is read on the drawing thread (0.1.80): a file not read ahead is read by one of
+three threads of the guests' own and its reply posted back, so serving a guest holds the app's frames a millisecond or
+so a file, where reads there took 30 to 270 ms each. From the program's start the first text shows in about 0.9 s in a
+terminal and 1.2 s in Monaco on the native edition, 1.5 s and 1.7 s on the JVM's (QtFirstTextSpec bounds it): mostly Qt
+WebEngine's own start (its renderer process, the page committed) and Monaco's script. Qt WebEngine asks for each file on
+the drawing thread, so each still waits for a turn of it: an app that keeps it busy as it launches (seconds of work on
+it) holds its guests back as long, though no longer any more than that.
 
 **Overlays over embeds, and input in them (0.1.79).** On both editions:
 

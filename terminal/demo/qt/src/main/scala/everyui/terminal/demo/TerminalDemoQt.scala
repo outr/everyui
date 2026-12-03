@@ -7,7 +7,8 @@ import everyui.render.Platform
   * window `--after=` seconds in (6 by default) and ends; with `--check=stream`, once the stream has been written and
   * read (TerminalStreamCheck). `--check=replies` (TerminalRepliesCheck), `--check=stream` (TerminalStreamCheck),
   * `--check=wheel` (TerminalWheelCheck) and `--check=first` (TerminalFirstCheck: how long the first text takes to show,
-  * `--readahead=0` without the guest's files read ahead) run a check's terminal instead of the demo. */
+  * `--readahead=0` without the guest's files read ahead) run a check's terminal instead of the demo; `--busy=<ms>` keeps
+  * the drawing thread held that long a turn from the start (QtWalk.busy). */
 object TerminalDemoQt {
   /** When the program started, for a check that measures from it (`System.nanoTime`). */
   var started: Long = 0L
@@ -16,6 +17,7 @@ object TerminalDemoQt {
     started = System.nanoTime()
     if (args.contains("--readahead=0")) everyui.render.QtWebGuests.readAhead = false
     QtDesktop.launch(args :+ "--size=1280x800", "everyui-terminal", "images/everyui-mark.png") { () =>
+      Host.args.get("busy").flatMap(_.toLongOption).foreach(everyui.qt.QtWalk.busy)
       val check = Host.args.get("check")
       if (check.contains("replies")) TerminalRepliesCheck.run()
       else if (check.contains("stream")) TerminalStreamCheck.run()

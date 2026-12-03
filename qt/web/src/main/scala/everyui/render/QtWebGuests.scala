@@ -6,6 +6,9 @@ import everyui.qt.{Host, Ids}
 /** Web guests on Qt WebEngine (everyui_qt_web.cpp), found by name (`WebGuest`): a QWebEngineView filling each embed's
   * node, its site's files the app's own resources (embedded in the binary), served under a scheme of its own. */
 class QtWebGuests extends WebGuests {
+  // (heard before any guest or page starts the engine and its scheme, so every request it hands on is answered)
+  QtWebGuests.listen()
+
   def prepare(): Unit = everyui.qt.Abi.eui_share_gl()
 
   def calls: CallHost = QtCalls
@@ -24,14 +27,20 @@ class QtWebGuests extends WebGuests {
 
 object QtWebGuests {
   private val sites = scala.collection.mutable.Map.empty[String, EmbedSite]
-  private var serving = false
+  private var listening = false
   private var calls = false
+
+  private def listen(): Unit = if (!listening) {
+    listening = true
+    readers.execute(() => ())   // (its threads started now, not as the first file is asked for)
+    Host.onWindow(Ids.WebRequest, (job, _, url) => answer(job.toLong, url))
+  }
 
   /** The call's page and its files (QtCalls): everyui-embed://everyui-call/<file>, from everyui-qt-web/call/ in the
     * resources (call.html, call.js, tile.html, and LiveKit's client, project/LiveKitAssets.scala). */
   def serveCalls(): Unit = if (!calls) {
     calls = true
-    serve()
+    listen()
   }
 
   /** The call's site's name. */
@@ -40,8 +49,8 @@ object QtWebGuests {
   /** `site`'s files answered as its page asks for them: everyui-embed://<site>/<path>, from the resources. The first
     * of them are read ahead (`warm`) as the first embed of the site is made. */
   def serve(site: EmbedSite): Unit = {
+    listen()
     sites(site.name) = site
-    serve()
     if (readAhead && !warming.contains(site.name)) {
       warming += site.name
       Platform.offThread(() => warm(site))
@@ -54,11 +63,6 @@ object QtWebGuests {
     }
   }
 
-  private def serve(): Unit = if (!serving) {
-    serving = true
-    Host.onWindow(Ids.WebRequest, (job, _, url) => answer(job.toLong, url))
-  }
-
   /** Whether a site's first files are read ahead as its first embed is made (on unless turned off: a check measures the
     * difference). */
   var readAhead: Boolean = true
@@ -69,14 +73,16 @@ object QtWebGuests {
   // A site's first files read off the drawing thread as its first embed is made, before its web view is (and Qt
   // WebEngine with it, which starts with the first view): its page, what the page names (`src`, `href`), the site's
   // `warm`, and the modules a script read ahead names as it defines itself (an AMD `define` of Monaco's, the editor's
-  // own chunks). Each is answered from here once, then let go. Read as the page asked, each waited for its turn on the
-  // drawing thread, which answers every request, Monaco's chunks of up to 2.5 MB among them.
+  // own chunks). Each is answered from here once, then let go, at once as the page asks; anything else is read as it
+  // asks, by `readers`.
   private val warmed = new java.util.concurrent.ConcurrentHashMap[String, Array[Byte]]()
   private val warming = scala.collection.mutable.Set.empty[String]
 
-  private def read(site: EmbedSite, path: String): Option[Array[Byte]] =
+  private def read(site: EmbedSite, path: String): Option[Array[Byte]] = {
+    if (Platform.onDrawingThread()) readThere.incrementAndGet()
     if (path == "everyui-embed.js") Some(EmbedGuest.script.getBytes("UTF-8"))
     else Option(getClass.getResourceAsStream("/" + site.resolve(path))).map(in => try in.readAllBytes() finally in.close())
+  }
 
   private def warm(site: EmbedSite): Unit = {
     def keep(path: String): Option[Array[Byte]] = {
@@ -125,18 +131,65 @@ object QtWebGuests {
     }
   }
 
+  // The files the pages ask for read off the drawing thread, a few at once (Monaco asks for its chunks together): a
+  // request is heard there (Qt WebEngine asks on it), and a file read ahead is answered there at once, a copy; one not
+  // read is read by one of these and answered from it, the reply posted to the drawing thread (everyui_qt_web.cpp), so
+  // the app's frames never wait on a read, Monaco's chunks of up to 2.5 MB among them.
+  private lazy val readers: java.util.concurrent.ExecutorService = {
+    val count = new java.util.concurrent.atomic.AtomicInteger(0)
+    java.util.concurrent.Executors.newFixedThreadPool(3, r => {
+      val name = "everyui-serve-" + count.incrementAndGet().toString
+      val thread = new Thread(() => { everyui.qt.Os.nameThread(name); r.run() }, name)
+      thread.setDaemon(true)
+      thread
+    })
+  }
+
+  private var asked = 0
+  private var askedNanos = 0L
+  private var askedLongest = 0L
+
+  private val readThere = new java.util.concurrent.atomic.AtomicInteger(0)
+
+  /** What hearing and answering the guests' files has cost the drawing thread so far: `<files> <ms all together> <ms
+    * the longest> <files read on it>` (a check logs it). */
+  def served: String =
+    asked.toString + " " + (askedNanos / 1000000L).toString + " " + (askedLongest / 1000000L).toString + " " +
+      readThere.get.toString
+
   private def answer(job: Long, url: String): Unit = {
+    val began = System.nanoTime()
     val rest = url.stripPrefix("everyui-embed://").takeWhile(c => c != '?' && c != '#')
     val slash = rest.indexOf('/')
     val (name, path) = if (slash < 0) (rest, "") else (rest.substring(0, slash), rest.substring(slash + 1))
-    val call = if (name != Call || !calls || path.contains("..") || path.contains("/")) None
-      else resource("/everyui-qt-web/call/" + path)
-    call.orElse(sites.get(name).filter(_ => !path.contains("..")).flatMap { site =>
-      Option(warmed.remove(site.name + "/" + path)).orElse(read(site, path))
-    }).foreach { bytes =>
-      val data = if (bytes.isEmpty) Array[Byte](0) else bytes
-      WebAbi.eui_web_reply(job, data, bytes.length, mime(path))
+    // (answered whatever happens: a request left unanswered holds its page)
+    def offThread(load: () => Option[Array[Byte]]): Unit = readers.execute(() => {
+      var bytes: Option[Array[Byte]] = None
+      try bytes = load()
+      catch { case t: Throwable => Platform.logError("Reading " + url, t) }
+      finally reply(job, bytes, path)
+    })
+    if (name == Call && calls) {
+      if (path.contains("..") || path.contains("/")) reply(job, None, path)
+      else offThread(() => resource("/everyui-qt-web/call/" + path))
     }
+    else sites.get(name).filter(_ => !path.contains("..")) match {
+      case Some(site) =>
+        val ahead = warmed.remove(site.name + "/" + path)
+        if (ahead != null) reply(job, Some(ahead), path)
+        else offThread(() => read(site, path))
+      case None => reply(job, None, path)
+    }
+    val took = System.nanoTime() - began
+    asked += 1
+    askedNanos += took
+    if (took > askedLongest) askedLongest = took
+  }
+
+  // the job's file, or none (not found), from any thread
+  private def reply(job: Long, bytes: Option[Array[Byte]], path: String): Unit = bytes match {
+    case Some(b) => WebAbi.eui_web_reply(job, if (b.isEmpty) Array[Byte](0) else b, b.length, mime(path))
+    case None => WebAbi.eui_web_reply(job, Array[Byte](0), 0, "")
   }
 
   private def resource(path: String): Option[Array[Byte]] =

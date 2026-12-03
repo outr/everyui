@@ -21,6 +21,7 @@ object TerminalFirstCheck {
       term.read { text =>
         if (text.contains("first text")) Platform.after(0.0, () => {
           Platform.log("first text " + ((System.nanoTime() - TerminalDemoQt.started) / 1000000L).toString)
+          Platform.log("first served " + everyui.render.QtWebGuests.served)
           Platform.after(0.2, () => Platform.quit())
         })
         else Platform.log("first text missing: " + text)

@@ -21,7 +21,10 @@ object MonacoInputCheck {
     controller.attached.attach(on => if (on) {
       Platform.log("monaco ready")
       // how long from the program's start its first text took: the editor made, then a frame to draw it
-      Platform.after(0.0, () => Platform.log("monaco first " + ((System.nanoTime() - GalleryQt.started) / 1000000L).toString))
+      Platform.after(0.0, () => {
+        Platform.log("monaco first " + ((System.nanoTime() - GalleryQt.started) / 1000000L).toString)
+        Platform.log("monaco served " + everyui.render.QtWebGuests.served)
+      })
     })
     controller.onDidChangeContent.attach(v => Platform.log("monaco value " + v.length.toString))
     controller.onDidChangeCursorPosition.attach(p => Platform.log("monaco caret " + p.line.toString + " " + p.column.toString))

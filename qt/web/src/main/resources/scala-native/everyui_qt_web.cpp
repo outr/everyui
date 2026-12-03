@@ -46,6 +46,7 @@
 #include <QWebEngineUrlSchemeHandler>
 #include <QWebEngineView>
 #include <memory>
+#include <QThread>
 #include <QTimer>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -74,16 +75,30 @@ const QByteArray Scheme = "everyui-embed";
 const QString Said = QString(QChar(1)) + "everyui:";
 
 // the site's files, asked of the program as each is wanted: EUI_WEB_REQUEST with the job's number and its address,
-// answered by eui_web_reply before the event returns, or with nothing (404)
+// answered by eui_web_reply, from any thread: at once (what was read ahead), or once a thread of the program's own has
+// read it, so no file is read on the thread that draws. A job is answered on this thread (QWebEngineUrlRequestJob is
+// this thread's), a reply from another posted to it; one the engine let go of meanwhile (its page gone) is passed over
 struct Files : QWebEngineUrlSchemeHandler {
-  QHash<quint64, QWebEngineUrlRequestJob *> jobs;
+  QHash<quint64, QPointer<QWebEngineUrlRequestJob>> jobs;
   quint64 made = 0;
   void requestStarted(QWebEngineUrlRequestJob *job) override {
     quint64 id = ++made;
     jobs[id] = job;
     QString url = job->requestUrl().toString();
     emitEvent(0, EUI_WEB_REQUEST, double(id), 0, &url);
-    if (jobs.remove(id)) job->fail(QWebEngineUrlRequestJob::UrlNotFound);
+  }
+  // the job's file (no type: none, a 404)
+  void answer(quint64 id, const QByteArray &bytes, const QByteArray &mime) {
+    QPointer<QWebEngineUrlRequestJob> j = jobs.take(id);
+    if (!j) return;
+    if (mime.isEmpty()) {
+      j->fail(QWebEngineUrlRequestJob::UrlNotFound);
+      return;
+    }
+    auto *buffer = new QBuffer(j);
+    buffer->setData(bytes);
+    buffer->open(QIODevice::ReadOnly);
+    j->reply(mime, buffer);
   }
 };
 Files *files = nullptr;
@@ -1511,15 +1526,13 @@ void eui_web_auth(uint64_t id, int32_t action, const char *value) {
   else if (action == 3) QMetaObject::invokeMethod(r, "setPin", Q_ARG(QString, v));
 }
 
-// the answer to request `job`: its bytes and their type
+// the answer to request `job`: its bytes and their type (none for no such file), from any thread
 void eui_web_reply(uint64_t job, const uint8_t *bytes, size_t length, const char *mime) {
   if (!files) return;
-  QWebEngineUrlRequestJob *j = files->jobs.take(job);
-  if (!j) return;
-  auto *buffer = new QBuffer(j);
-  buffer->setData(reinterpret_cast<const char *>(bytes), qsizetype(length));
-  buffer->open(QIODevice::ReadOnly);
-  j->reply(QByteArray(mime), buffer);
+  QByteArray data(reinterpret_cast<const char *>(bytes), qsizetype(length));
+  QByteArray type(mime ? mime : "");
+  if (QThread::currentThread() == files->thread()) files->answer(job, data, type);
+  else QMetaObject::invokeMethod(files, [job, data, type] { if (files) files->answer(job, data, type); }, Qt::QueuedConnection);
 }
 
 
