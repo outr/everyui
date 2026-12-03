@@ -24,6 +24,9 @@ import everyui.render.Platform
   *   memory        the process's RSS and PSS logged (/proc/self/smaps_rollup), and its CPU time so far
   *   turns         the drawing thread's turns since the last logged (with `--measure=1`, from the loop's start): the
   *                 longest, the three longest and when each began after the first paint, how many took 50 ms or more
+  *   pictures      what of the pictures shown was decoded by the layer's threads and what on the drawing thread, and
+  *                 the nodes given one decoded off it, and the first handed over, in order (`off <n> there <n> shown <n> order
+  *                 <names>`)
   *   audit         the layer's count since the last (eui_audit_report's first line) logged: under the quick renderer, what
   *                 it drew and made, and the textures and layers it holds
   *   log:words     a line in the log, to find the place by
@@ -417,6 +420,7 @@ object QtWalk {
         case "beat" => Platform.log("[measure] " + QtWalk.beats())
         case "frames" => Platform.log("[measure] " + QtWalk.frames())
         case "turns" => Platform.log("[measure] " + QtWalk.turns())
+        case "pictures" => Platform.log("[measure] pictures " + Abi.eui_image_report())
         case "budget" => Abi.eui_image_cache(new Array[Int](1), what.toDouble * 1024.0)
         case "tree" => QtWalk.tree(everyui.ui, "")
         case "memory" => Platform.log("[measure] " + QtWalk.memory())

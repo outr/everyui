@@ -1,19 +1,27 @@
 package everyui.render
 
 import everyui.network.{HttpCall, NetworkBackend}
-import everyui.qt.{Abi, Host}
+import everyui.qt.{Abi, Host, Ids}
 
 import scala.collection.mutable
 /** The pictures nodes show, by the name the Qt layer knows each by: a file's path, read there; or, for one from the
-  * network or a `data:` address, the address itself, its bytes handed to the layer (`eui_image_add`, which decodes them
-  * once and keeps them in its cache, an SVG as its document). A picture asked for while it is on its way waits for it,
-  * once. */
+  * network or a `data:` address, the address itself, its bytes handed to the layer, which keeps them decoded in its
+  * cache (an SVG as its document). A picture asked for while it is on its way waits for it, once.
+  *
+  * What a node shows is decoded off the thread that draws (`eui_image_decode`: the layer's two threads), a file's as
+  * it is shown (`shown`) and the network's as its bytes come, and handed back to that thread in the order the pictures
+  * were asked for: decoding there held a launch 0.1 to 0.4 s (Voidcraft's). A `data:` address is decoded as it is
+  * asked for, as it always was, and a file's size is read from its header at once (`load`), never waiting on a decode. */
 private[render] object Pictures {
   private val waiting = mutable.Map.empty[String, List[String => Unit]]
   private val failed = mutable.Set.empty[String]
+  // the decodes asked of the layer, by their request's number, and what waits for each picture, by its name
+  private val decoding = mutable.LongMap.empty[String]
+  private val decoded = mutable.Map.empty[String, List[Boolean => Unit]]
+  private var listening = false
 
   /** `done` told the name the layer knows `uri`'s picture by, once it has it: at once for a file, once the bytes have
-    * come from the network; "" where it cannot be had. */
+    * come from the network and been decoded; "" where it cannot be had. */
   def load(uri: String)(done: String => Unit): Unit = {
     val at = Platform.address(uri)
     if (at.startsWith("data:")) done(added(at, everyui.image.DataAddress(at).map(_._2)))
@@ -26,15 +34,54 @@ private[render] object Pictures {
       NetworkBackend.http(HttpCall("GET", at, binary = true, timeout = 30.0)).attempt.map { result =>
         val bytes = result.toOption.filter(r => r.status >= 200 && r.status < 300).flatMap(_.bytes)
         Host.after(0.0, () => {
-          val name = bytes.map(b => added(at, Some(b))).getOrElse("")
-          if (name.isEmpty && !failed.contains(at)) {
-            failed += at
-            Platform.log("image: " + everyui.log.Redact(at) + " could not be had (" +
-              result.fold(_.toString, r => "status " + r.status) + ")")
+          def told(name: String): Unit = {
+            if (name.isEmpty && !failed.contains(at)) {
+              failed += at
+              Platform.log("image: " + everyui.log.Redact(at) + " could not be had (" +
+                result.fold(_.toString, r => "status " + r.status) + ")")
+            }
+            waiting.remove(at).getOrElse(Nil).reverse.foreach(f => f(name))
           }
-          waiting.remove(at).getOrElse(Nil).reverse.foreach(f => f(name))
+          bytes match {
+            case Some(b) if b.nonEmpty => decode(at, b)(ok => told(if (ok) at else ""))
+            case _ => told("")
+          }
         })
       }.start()
+    }
+  }
+
+  /** As `load`, for a node to show: a file's picture decoded off the thread that draws first (an SVG's drawn from its
+    * document, at once, as it was). */
+  def shown(uri: String)(done: String => Unit): Unit = {
+    val at = Platform.address(uri)
+    if (at.startsWith("data:") || at.startsWith("everyui-pdf:") || at.startsWith("http://") || at.startsWith("https://"))
+      load(uri)(done)
+    else {
+      val path = Host.file(at)
+      // (one that does not decode is shown as it was: the layer reads the file there, and draws nothing)
+      decode(path, Array.emptyByteArray)(_ => done(path))
+    }
+  }
+
+  // `name`'s picture decoded by the layer's threads, from its file (`bytes` empty) or its bytes: `done` told whether it
+  // was, once it is handed over, the pictures asked for one after another handed over in that order; asked again while
+  // on its way, told with the first
+  private def decode(name: String, bytes: Array[Byte])(done: Boolean => Unit): Unit = {
+    if (!listening) {
+      listening = true
+      Host.onWindow(Ids.Picture, (ticket, ok, _) => decoding.remove(ticket.toLong).foreach { n =>
+        decoded.remove(n).getOrElse(Nil).reverse.foreach(f => f(ok != 0.0))
+      })
+    }
+    if (decoded.contains(name)) decoded(name) = done :: decoded(name)
+    else {
+      val ticket = Abi.eui_image_decode(name, bytes)
+      if (ticket == 0L) done(true)
+      else {
+        decoding(ticket) = name
+        decoded(name) = List(done)
+      }
     }
   }
 

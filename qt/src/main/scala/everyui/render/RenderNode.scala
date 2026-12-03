@@ -404,11 +404,12 @@ class RenderNode(val sg: Long, val kind: Int) {
   def setTabSize(columns: Int): Unit = i32(Ids.TabSize, math.max(1, math.min(16, columns)))
 
   /** The picture the node draws, or none: the last one asked for, never one that came after another was. A file of
-    * the app's is read at once; one from the network once it has come (`Pictures`). */
+    * the app's once a thread of the layer's has decoded it; one from the network once it has come and been decoded
+    * (`Pictures`). */
   def setImageSource(uri: String): Unit = {
     picture = uri
     if (uri.isEmpty) words(Ids.ImageP, "")
-    else Pictures.load(uri)(name => if (picture == uri && !released) words(Ids.ImageP, name))
+    else Pictures.shown(uri)(name => if (picture == uri && !released) words(Ids.ImageP, name))
   }
   private var picture = ""
   /** The picture in one colour (`"#rrggbb"`), its transparency kept, or as it is for `""`. */

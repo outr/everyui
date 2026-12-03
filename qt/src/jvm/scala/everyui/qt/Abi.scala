@@ -137,6 +137,13 @@ object Abi {
 
   def eui_image_add(name: String, bytes: Array[Byte]): Int =
     Frame(f => Lib.eui_image_add(f.str(name), f.bytes(bytes, bytes.length), bytes.length.toLong))
+  /** A file's picture (`bytes` empty: `name` its path) or a picture's bytes decoded off the drawing thread: the request's
+    * number, told as `Ids.Picture` once it is handed over; 0 where there is nothing to wait for. */
+  def eui_image_decode(name: String, bytes: Array[Byte]): Long = {
+    val handed = if (bytes.isEmpty) new Array[Byte](1) else bytes
+    Frame(f => Lib.eui_image_decode(f.str(name), f.bytes(handed, handed.length), bytes.length.toLong))
+  }
+  def eui_image_report(): String = taken(Lib.eui_image_report())
   /** The picture's natural size into `out(0)` and `out(1)`; 0 where it has one. */
   def eui_image_size(name: String, out: Array[Double]): Int = Frame { f =>
     val o = f.allocate(16L)

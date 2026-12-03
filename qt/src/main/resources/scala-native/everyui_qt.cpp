@@ -56,6 +56,7 @@
 #include <QTextLayout>
 #include <QThread>
 #include <QTimeZone>
+#include <QThreadPool>
 #include <QTimer>
 #include <dlfcn.h>
 #include <QToolTip>
@@ -82,6 +83,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <deque>
 #include <vector>
 
 // The collector's defaults on Scala Native (EveryUIQtPlugin's everyuiQtHeapCap and everyuiQtGcThreads, defined as
@@ -176,6 +178,23 @@ QElapsedTimer started;
 bool keepRunning = false;   // going on with the window closed (eui_keep_running)
 QCache<QString, QImage> images(192 * 1024);   // pictures given by their bytes, by name; their cost in KB
 QHash<QString, QByteArray> svgs;              // SVG pictures given by their bytes, by name
+// pictures being decoded by the layer's threads, in the order asked (eui_image_decode)
+struct Decoding {
+  uint64_t ticket = 0;
+  QString name;
+  bool file = false;
+  bool done = false;
+  bool ok = false;
+  QImage image;
+  QByteArray svg;
+};
+std::deque<Decoding *> decodings;
+uint64_t lastDecoding = 0;
+QHash<QString, QImage> handed;   // files' pictures, for the nodes told them on this turn
+bool handedClearing = false;
+uint64_t decodedOff = 0, decodedThere = 0;   // pictures decoded by the layer's threads, and on the drawing thread
+uint64_t handedShown = 0;                     // nodes given a file's picture decoded by them
+QStringList handedOrder;                      // the first names handed over, in order (eui_image_report)
 
 // An SVG document as QtSvg draws it as a browser does: QtSvg reads a length in percent as that many pixels (a
 // `<rect width="100%">` 100 pixels wide, whatever the drawing's size; Qt 6.4 to 6.12), where SVG makes it a share of
@@ -4479,7 +4498,14 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
         n->svg = svgOf(text);
         if (text.isEmpty() || !n->svg.isEmpty()) n->pixmap = QPixmap();
         else if (QImage *img = images.object(text)) n->pixmap = QPixmap::fromImage(*img);
-        else n->pixmap = QPixmap(text);
+        else if (auto h = handed.constFind(text); h != handed.constEnd()) {
+          n->pixmap = QPixmap::fromImage(*h);
+          handedShown++;
+        }
+        else {   // (a file not decoded ahead: read here, as it always was)
+          decodedThere++;
+          n->pixmap = QPixmap(text);
+        }
         static_cast<EuiImage *>(n->widget)->scaled = QPixmap();
         n->widget->update();
       }
@@ -4709,10 +4735,112 @@ int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length) {
     svgs.insert(str(name), svgSized(data));
     return 0;
   }
+  decodedThere++;
   QImage img;
   if (!img.loadFromData(data)) return 1;
   images.insert(str(name), new QImage(img), std::max<qsizetype>(1, img.sizeInBytes() / 1024));
   return 0;
+}
+
+// ---- pictures decoded off the drawing thread (eui_image_decode) ----------------------------------------------------
+// A picture's file, or the bytes the program had of one (the network's), was decoded on the drawing thread as it was
+// shown (QPixmap(path) as a node was given it, QImage::loadFromData in eui_image_add): 0.1 to 0.4 s of Voidcraft's
+// launch, a picture of 640 px some 6 ms. It is decoded by a thread of the layer's own now (two), into the format a
+// pixmap is made from without converting (premultiplied ARGB, or RGB where it has no alpha), and handed to the drawing
+// thread, in the order the pictures were asked for, whatever order they finish in: one given by its bytes kept in the
+// pictures' cache as eui_image_add keeps it (an SVG as its document), a file's held for the nodes told it on that turn
+// (`handed`, which EUI_IMAGE_P takes before reading the file itself), then let go, as a file's never was cached. Told
+// as EUI_PICTURE (a the request, b 1 decoded or 0).
+namespace {
+QThreadPool *decoders() {
+  static QThreadPool *pool = nullptr;
+  if (!pool) {
+    pool = new QThreadPool;
+    pool->setMaxThreadCount(2);
+    pool->setExpiryTimeout(30000);
+    onQuit([] {
+      pool->clear();
+      pool->waitForDone();
+    });
+  }
+  return pool;
+}
+
+// what has been decoded handed over, the first asked first, as far as the first still being decoded
+void handOver() {
+  while (!decodings.empty() && decodings.front()->done) {
+    Decoding *d = decodings.front();
+    decodings.pop_front();
+    if (d->ok) {
+      decodedOff++;
+      if (handedOrder.size() < 200) handedOrder << d->name;
+      if (!d->svg.isEmpty()) svgs.insert(d->name, d->svg);
+      else if (d->file) {
+        handed.insert(d->name, d->image);
+        if (!handedClearing) {
+          handedClearing = true;
+          QTimer::singleShot(0, [] {
+            handed.clear();
+            handedClearing = false;
+          });
+        }
+      } else keepPicture(d->name, d->image);
+    }
+    const uint64_t ticket = d->ticket;
+    const bool ok = d->ok;
+    delete d;
+    emitEvent(0, EUI_PICTURE, double(ticket), ok ? 1 : 0);
+  }
+}
+}  // namespace
+
+// a file's picture (`bytes` none: `name` its path) or the bytes of one, under `name`, decoded by the layer's threads and
+// told as EUI_PICTURE with the request's number, which this returns; 0 where there is nothing to wait for (a file that is
+// an SVG, drawn from its document as it was)
+uint64_t eui_image_decode(const char *name, const uint8_t *bytes, size_t length) {
+  asked();
+  const QString n = str(name);
+  const bool file = length == 0;
+  if (file && n.endsWith(".svg", Qt::CaseInsensitive)) return 0;
+  auto *d = new Decoding;
+  d->ticket = ++lastDecoding;
+  d->name = n;
+  d->file = file;
+  decodings.push_back(d);
+  const QByteArray data = file ? QByteArray() : QByteArray(reinterpret_cast<const char *>(bytes), qsizetype(length));
+  const uint64_t ticket = d->ticket;
+  decoders()->start([ticket, n, file, data] {
+    QImage img;
+    QByteArray svg;
+    bool ok = false;
+    if (!file && QSvgRenderer(data).isValid()) {
+      svg = svgSized(data);
+      ok = true;
+    } else {
+      ok = file ? img.load(n) : img.loadFromData(data);
+      if (ok) img = img.convertToFormat(img.hasAlphaChannel() ? QImage::Format_ARGB32_Premultiplied : QImage::Format_RGB32);
+    }
+    QMetaObject::invokeMethod(app, [ticket, img, svg, ok] {
+      for (Decoding *d : decodings)
+        if (d->ticket == ticket) {
+          d->done = true;
+          d->ok = ok;
+          d->image = img;
+          d->svg = svg;
+          break;
+        }
+      handOver();
+    }, Qt::QueuedConnection);
+  });
+  return d->ticket;
+}
+
+// what has been decoded where: `off <n> there <n> shown <n> order <name>,<name>...` (the nodes given a file's picture
+// decoded off the drawing thread, and the first names handed over, in order)
+char *eui_image_report(void) {
+  const QString s = QString("off %1 there %2 shown %3 order %4").arg(decodedOff).arg(decodedThere).arg(handedShown)
+                        .arg(handedOrder.join(','));
+  return strdup(s.toUtf8().constData());
 }
 
 int32_t eui_image_size(const char *name, double *out_w, double *out_h) {

@@ -30,6 +30,11 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
     /** The web engine's start ahead of the first guest: how long it took, and how long after the first paint it began. */
     def warmed: Option[(Long, Long)] = lines.flatMap(l => "web engine warmed in ([0-9]+) ms, (-?[0-9]+) ms after".r
       .findFirstMatchIn(l).map(m => (m.group(1).toLong, m.group(2).toLong))).headOption
+    /** The pictures decoded by the layer's threads and on the drawing thread, the nodes given one decoded off it, and the
+      * files handed over, in order. */
+    def pictures: Option[(Int, Int, Int, List[String])] = lines.flatMap(l =>
+      "pictures off ([0-9]+) there ([0-9]+) shown ([0-9]+) order (.*)".r.findFirstMatchIn(l).map(m => (m.group(1).toInt,
+        m.group(2).toInt, m.group(3).toInt, m.group(4).trim.split(',').toList.filter(_.nonEmpty).map(p => new File(p).getName)))).headOption
     /** Whether the engine had said what it plays as the first guest was put in. */
     def playsKnown: Option[Boolean] = lines.flatMap(l => "startup embed shown, plays known (true|false)".r
       .findFirstMatchIn(l).map(_.group(1).toBoolean)).headOption
@@ -39,7 +44,7 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
     val pictures = LaunchPictures.write(new File(root, "pictures"), 24, 640)
     val ran = QtOnDisplay.run(SpecApps.example, Seq("--demo=startup", "--measure=1", "--size=1280x800", "--embed=8",
       "--pictures=" + pictures.getAbsolutePath) ++ args,
-      "until:first paint:60;wait:3;turns;until:startup embed shown:60;wait:3;turns;quit", "1",
+      "until:first paint:60;wait:3;turns;pictures;until:startup embed shown:60;wait:3;turns;quit", "1",
       new File(root, renderer + args.mkString), seconds = 120, renderer = renderer, env = _ => QtWebFileSpec.silent,
       scratch = true)
     withClue(ran.lines.takeRight(30).mkString("\n")) {
@@ -95,6 +100,22 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
         withClue(cold.lines.filter(l => l.contains("[measure]") || l.contains("startup")).mkString("\n")) {
           cold.warmed shouldBe None
           cold.playsKnown shouldBe Some(false)
+        }
+      }
+      "decode its pictures off the drawing thread, handing them over in the order they were asked for" in {
+        // before: each file decoded on the drawing thread as its node was given it (QPixmap(path)), 145 ms of the
+        // JVM's build here for its 24 pictures of 640 px (sampled), 0.1 to 0.4 s of Voidcraft's launch
+        info("pictures " + first.pictures.map(p => p._1.toString + " decoded off the drawing thread, " + p._2 +
+          " on it").getOrElse("-"))
+        withClue(first.lines.filter(_.contains("[measure]")).mkString("\n")) {
+          first.pictures.nonEmpty shouldBe true
+          val (off, there, shown, order) = first.pictures.get
+          there shouldBe 0
+          off should be >= 24
+          // and drawn: each of the list's nodes given its picture
+          shown should be >= 24
+          // asked for in their names' order (StartupDemo), handed over in it, whatever order they were decoded in
+          order.take(24) shouldBe (1 to 24).map(i => "p" + (if (i < 10) "0" else "") + i.toString + ".png").toList
         }
       }
       "answer whether the microphone records at once, Qt Multimedia's own answer coming in on a thread of its own" in {

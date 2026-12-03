@@ -149,4 +149,5 @@ object Ids {
   final val WebAuth = 54
   final val WebCall = 55
   final val Online = 56
+  final val Picture = 57
 }

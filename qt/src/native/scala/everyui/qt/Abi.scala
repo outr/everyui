@@ -257,6 +257,13 @@ object Abi {
 
   def eui_image_add(name: String, bytes: Array[Byte]): Int =
     Zone.acquire { implicit z => Lib.eui_image_add(cstr(name), bytes.at(0), bytes.length.toCSize) }
+  /** A file's picture (`bytes` empty: `name` its path) or a picture's bytes decoded off the drawing thread: the request's
+    * number, told as `Ids.Picture` once it is handed over; 0 where there is nothing to wait for. */
+  def eui_image_decode(name: String, bytes: Array[Byte]): Long = {
+    val handed = if (bytes.isEmpty) new Array[Byte](1) else bytes
+    Zone.acquire { implicit z => Lib.eui_image_decode(cstr(name), handed.at(0), bytes.length.toCSize).toLong }
+  }
+  def eui_image_report(): String = taken(Lib.eui_image_report())
   /** The picture's natural size into `out(0)` and `out(1)`; 0 where it has one. */
   def eui_image_size(name: String, out: Array[Double]): Int =
     Zone.acquire { implicit z => Lib.eui_image_size(cstr(name), out.at(0), out.at(1)) }

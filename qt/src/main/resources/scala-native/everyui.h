@@ -79,7 +79,9 @@ enum eui_event {
   // the call's page (everyui_qt_web.cpp: eui_web_call): what it says, what it asks of the person, its loading
   EUI_WEB_CALL,
   // the system's network, as it changes (eui_online): a 1 where it has one, 0 none
-  EUI_ONLINE
+  EUI_ONLINE,
+  // a picture decoded off the drawing thread (eui_image_decode): a the request, b 1 decoded or 0
+  EUI_PICTURE
 };
 
 // the window and its loop
@@ -177,6 +179,12 @@ void eui_run_add(uint64_t node, const char *text, const char *family, int32_t we
 
 // pictures, by a file's path or by a name given their bytes
 int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length);
+// a file's picture (`length` 0: `name` its path) or a picture's bytes, under `name`, decoded by the layer's threads, then
+// handed to the drawing thread in the order asked and told as EUI_PICTURE with the request's number, which this returns
+// (0: nothing to wait for, a file that is an SVG); and what has been decoded where, `off <n> there <n> shown <n> order
+// <names>` (the nodes given a file's picture decoded off the drawing thread among them)
+uint64_t eui_image_decode(const char *name, const uint8_t *bytes, size_t length);
+char *eui_image_report(void);
 int32_t eui_image_size(const char *name, double *width, double *height);
 // a picture as `across` by `down` cells of its average colour (0xRRGGBB), row by row
 int32_t eui_image_cells(const char *name, int32_t across, int32_t down, int32_t *out);
