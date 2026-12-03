@@ -123,9 +123,15 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
     size.width := TextArea.this.size.width() - pad * 2.0
   }
   look(ruler, ruler.font, whole = false)
+  // how tall its words are as the platform's field lays them out and draws them, where it says (Qt, whose line heights
+  // are its face's at the whole pixels it draws them at, not a TextView's: measured by the ruler the box came out a line
+  // short at 30 lines, its first line scrolled out of view, Voidcraft's email reply); 0 where it does not
+  private val drawn: Var[Double] = own(Var(0.0))
   /** How tall its lines ask it to be, with its padding: what `grow` follows, between `minHeight` and `maxHeight`; with
-    * room under code's for the bar that scrolls it sideways. */
-  val lines: Val[Double] = own(Val(ruler.size.height() + pad * 2.0 + (if (code() && native) TextArea.barRoom else 0.0)))
+    * room under code's for the bar that scrolls it sideways. Its lines as the platform's field draws them, where the
+    * field says (Qt); else as a TextView measures them. */
+  val lines: Val[Double] = own(Val((if (drawn() > 0.0) drawn() else ruler.size.height()) + pad * 2.0 +
+    (if (code() && native) TextArea.barRoom else 0.0)))
   /** The platform's own field it wraps, where the platform has one (not a Roku's or an Apple TV's): for its caret. */
   val field: Option[InputView] = if (native) Some(new InputView(false, multiline = true)) else None
 
@@ -158,6 +164,7 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
     look(input, input.font)
     input.direction := direction()
     input.text.attach(v => if (value() != v) value @= v)
+    if (grow) input.node.onWordsHeight(h => drawn @= h)
     value.attach(v => if (input.text() != v) input.text @= v)
     focused.attach(f => if (direct || !f) editing @= f)
     editing.attach(e => input.node.focusInput(e))

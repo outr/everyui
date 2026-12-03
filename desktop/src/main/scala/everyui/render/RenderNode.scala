@@ -1074,6 +1074,9 @@ class RenderNode(val fx: Node) {
   }
   /** Whether a box of lines keeps a scroll its words cannot take while they overflow (`ScrollChain.Contain`), rather than
     * passing it on to the page (`PastingTextArea`). */
+  /** A box of lines' words' height as its field lays them out (Qt's alone): never told here, where a TextView measures
+    * them as JavaFX's field draws them. */
+  def onWordsHeight(f: Double => Unit): Unit = ()
   def setScrollContained(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setScrollContained(on)) else fx match {
     case a: PastingTextArea => a.contained = on
     case _ => ()

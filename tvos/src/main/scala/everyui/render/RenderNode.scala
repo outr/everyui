@@ -640,6 +640,9 @@ class RenderNode(val sg: SGNode) {
     * read-only field does not do: there is nothing to stop. */
   def setReadOnly(on: Boolean): Unit = ()
   /** A box of lines here shows its words and does not scroll them: every scroll is the page's. */
+  /** A box of lines' words' height as its field lays them out (Qt's alone): never told here, where a TextView measures
+    * them as the field draws them. */
+  def onWordsHeight(f: Double => Unit): Unit = ()
   def setScrollContained(on: Boolean): Unit = ()
   def focusInput(on: Boolean): Unit = ()
 }

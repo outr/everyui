@@ -3762,11 +3762,39 @@ public:
     QObject::connect(&lingering, &QTimer::timeout, this, [this] { reveal(); });
     QScrollBar *bar = verticalScrollBar();
     QObject::connect(bar, &QScrollBar::rangeChanged, this, [this](int, int) { fit(); });
+    // its words' height, told as they, their width or their face change (EUI_WORDS_HEIGHT)
+    QObject::connect(document(), &QTextDocument::contentsChanged, this, [this] { tellHeight(); });
     QObject::connect(bar, &QScrollBar::valueChanged, this, [this](int) {
       // kept a moment after words a person sees scroll (none for a box hidden, or one with nothing to scroll)
       if (isVisible() && overflows()) lingering.start();
       reveal();
     });
+  }
+
+public:
+  // how tall its words are as it lays them out and draws them, in the window's pixels: each block's height as its
+  // document places it (Qt's own line heights, at the whole pixels its face is drawn at, which a TextView's are not),
+  // its document's margins above and below, what its frame and margins take of its height, and a pixel: Qt shows a last
+  // line only where the lines' whole pixels are within the box less a pixel (QPlainTextEditPrivate::adjustScrollbars),
+  // so one exactly as tall as the box is a line to scroll, as it was at 1.25 and 1.75. A growing TextArea is
+  // as tall as this (EUI_WORDS_HEIGHT): measured by a TextView's lines instead, each a little shorter than the field
+  // draws it, the box came out a line short at 30 lines and scrolled its first line out of view (Voidcraft's email
+  // reply, 0.1.80's master)
+  double wordsHeight() const {
+    double words = 0;
+    for (QTextBlock b = document()->firstBlock(); b.isValid(); b = b.next())
+      if (b.isVisible()) words += document()->documentLayout()->blockBoundingRect(b).height();
+    return words + 2 * document()->documentMargin() + std::max(0, height() - viewport()->height()) + 1;
+  }
+
+  // its words' height told where it is listened for and it changed (`force`: told again whatever it was)
+  void tellHeight(bool force = false) {
+    const uint64_t id = idOf(this);
+    if (!id || !listens(id, EUI_WORDS_HEIGHT)) return;
+    const double h = wordsHeight() / zoom;
+    if (!force && h == told) return;
+    told = h;
+    emitEvent(id, EUI_WORDS_HEIGHT, h, 0);
   }
 
 protected:
@@ -3779,6 +3807,10 @@ protected:
     if (e->type() == QEvent::Enter || e->type() == QEvent::Leave) {
       over = e->type() == QEvent::Enter;
       reveal();
+    } else if (e->type() == QEvent::FontChange) {
+      const bool r = QPlainTextEdit::event(e);
+      tellHeight();   // (laid out again in its new face)
+      return r;
     } else if (e->type() == QEvent::Hide) {
       over = false;
       lingering.stop();
@@ -3790,12 +3822,15 @@ protected:
   void resizeEvent(QResizeEvent *e) override {
     QPlainTextEdit::resizeEvent(e);
     thin->setGeometry(width() - EuiThinBar::Width, 0, EuiThinBar::Width, height());
+    // (wrapped again: told once the resize is over, not from inside it, as it resizes the box again)
+    if (e->size().width() != e->oldSize().width()) QTimer::singleShot(0, this, [this] { tellHeight(); });
   }
 
 private:
   EuiThinBar *thin;
   QTimer lingering;   // the thin bar kept a moment after the words last scrolled
   bool over = false;
+  double told = -1;   // its words' height as last told (tellHeight)
 
   bool overflows() const { return verticalScrollBar()->maximum() > verticalScrollBar()->minimum(); }
 
@@ -5063,6 +5098,8 @@ void eui_listen(uint64_t id, int32_t event) {
   if (Node *n = node(id)) {
     n->listens |= uint64_t(1) << event;
     if (event == EUI_DROP) n->widget->setAcceptDrops(true);
+    if (event == EUI_WORDS_HEIGHT && n->kind == EUI_AREA)   // (told at once, as it is)
+      static_cast<EuiArea *>(n->widget)->tellHeight(true);
   }
 }
 

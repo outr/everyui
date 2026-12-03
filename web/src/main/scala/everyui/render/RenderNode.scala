@@ -1711,6 +1711,9 @@ class RenderNode(val el: html.Element) {
   }
   /** Whether a box of lines keeps a scroll its words cannot take while they overflow (`ScrollChain.Contain`): the
     * browser's `overscroll-behavior: contain`, where `auto`, its default, passes it on to the page. */
+  /** A box of lines' words' height as its field lays them out (Qt's alone): never told here, where a TextView measures
+    * them as the field draws them. */
+  def onWordsHeight(f: Double => Unit): Unit = ()
   def setScrollContained(on: Boolean): Unit = el.style.setProperty("overscroll-behavior", if (on) "contain" else "")
   private var fieldDisabled: Boolean = false
   private var fieldReadOnly: Boolean = false

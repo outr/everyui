@@ -1474,6 +1474,9 @@ class RenderNode(val view: View) {
   }
   /** Whether a box of lines keeps a drag or a turn of the wheel its words cannot take where they overflow its way
     * (`ScrollChain.Contain`), rather than leaving it to the page (`FieldView.contained`). */
+  /** A box of lines' words' height as its field lays them out (Qt's alone): never told here, where a TextView measures
+    * them as the platform's field draws them. */
+  def onWordsHeight(f: Double => Unit): Unit = ()
   def setScrollContained(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setScrollContained(on)) else view match {
     case e: FieldView => e.contained = on
     case _ => ()

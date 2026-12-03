@@ -188,7 +188,7 @@ object Host {
       case Ids.PasteFiles =>
         val paths = words.split('\n').toList.filter(_.nonEmpty)
         pastedFiles.get(node).foreach(f => guard("paste")(if (f(paths)) handled = 1))
-      case Ids.Pinch | Ids.Drop | Ids.Popup | Ids.WebMessage | Ids.WebFocus | Ids.WebDownload =>
+      case Ids.Pinch | Ids.Drop | Ids.Popup | Ids.WebMessage | Ids.WebFocus | Ids.WebDownload | Ids.WordsHeight =>
         val said = words
         numbered.get(node).flatMap(_.get(event)).foreach(_.foreach(f => guard("event")(f(a, b, said))))
         handled = 1

@@ -691,6 +691,11 @@ class RenderNode(val sg: Long, val kind: Int) {
   def setReadOnly(on: Boolean): Unit = flag(Ids.ReadOnly, on)
   /** Whether a box of lines keeps a turn of the wheel its words cannot take while they overflow (`ScrollChain.Contain`),
     * rather than the layer passing it on to the page. */
+  /** A box of lines' words' height as its field lays them out and draws them, in the app's units, told at once and as
+    * it changes (its words, its width, its face): what a growing TextArea is as tall as. Qt's line heights are not a
+    * TextView's (its face drawn at whole pixels), so measured by a TextView the box came out a line short and scrolled. */
+  def onWordsHeight(f: Double => Unit): Unit =
+    if (kind == Ids.Area) Host.onNodeEvent(sg, Ids.WordsHeight, (h, _, _) => f(h))
   def setScrollContained(on: Boolean): Unit = if (kind == Ids.Area) flag(Ids.Contained, on)
   /** Give a field the keyboard, or take it back to the window. */
   def focusInput(on: Boolean): Unit = if (field) Abi.eui_focus(sg, if (on) 1 else 0)

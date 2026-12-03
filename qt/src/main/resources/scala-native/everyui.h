@@ -81,7 +81,11 @@ enum eui_event {
   // the system's network, as it changes (eui_online): a 1 where it has one, 0 none
   EUI_ONLINE,
   // a picture decoded off the drawing thread (eui_image_decode): a the request, b 1 decoded or 0
-  EUI_PICTURE
+  EUI_PICTURE,
+  // a box of lines' words: how tall they are as it lays them out and draws them (a, in the app's units: each line's
+  // height as its document places it, its document's margins and its frame), told once it is listened for and as it
+  // changes (its words, its width, its face): what a growing TextArea is as tall as
+  EUI_WORDS_HEIGHT
 };
 
 // the window and its loop
