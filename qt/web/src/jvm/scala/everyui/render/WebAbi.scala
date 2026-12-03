@@ -19,13 +19,17 @@ object WebAbi {
     Frame(f => WebLib.eui_web_sandbox(node, flags, f.str(script)))
   def eui_web_clear(node: Long, on: Int): Unit = WebLib.eui_web_clear(node, on)
   def eui_web_auth(node: Long, action: Int, value: String): Unit = Frame(f => WebLib.eui_web_auth(node, action, f.str(value)))
-  /** Whether the web engine plays a sound or a video of content type `kind`, by its own answer: 1 or 0. */
+  /** Whether the web engine plays a sound or a video of content type `kind`, by its own answers, never waited for: 1 or 0. */
   def eui_web_plays(kind: String): Int = Frame(f => WebLib.eui_web_plays(f.str(kind)))
   def eui_web_call(url: String): Unit = Frame(f => WebLib.eui_web_call(f.str(url)))
   def eui_web_call_run(script: String): Unit = Frame(f => WebLib.eui_web_call_run(f.str(script)))
   def eui_web_call_answer(ask: Int, allow: Int): Unit = WebLib.eui_web_call_answer(ask, allow)
   def eui_web_call_screen(ask: Int, kind: Int, index: Int): Unit = WebLib.eui_web_call_screen(ask, kind, index)
   def eui_web_tile(node: Long): Unit = WebLib.eui_web_tile(node)
+  /** The engine asked what it plays now, its answers kept (`eui_web_plays`). */
+  def eui_web_prepare_plays(): Unit = WebLib.eui_web_prepare_plays()
+  /** Whether the engine's own answers are in: 1, or 0 while what every Chromium plays answers. */
+  def eui_web_plays_known(): Int = WebLib.eui_web_plays_known()
   /** A file asked for by the job `job`: the first `length` of `bytes`, of the type `mime`. */
   def eui_web_reply(job: Long, bytes: Array[Byte], length: Int, mime: String): Unit =
     Frame(f => WebLib.eui_web_reply(job, f.bytes(bytes, length), length.toLong, f.str(mime)))

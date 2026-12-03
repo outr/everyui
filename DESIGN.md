@@ -4216,9 +4216,15 @@ bodies, dashboards and the pages a terminal opens "In Voidcraft":
   path the app's own file under its assets where it has one, else its server's (`Platform.address`, as an ImageView's);
   a bare path the app's own file under its assets, as on iOS (`QtWebPage.resolved`).
 - **What plays.** `Platform.canPlay(type, PlayIn.WebView)` is Qt WebEngine's own answer (`eui_web_plays`): a page of
-  the module's own in a profile kept in memory, never shown, asked `canPlayType` of an audio or a video element, once a
-  type, waited for in an event loop of its own (user input left for after it, fifteen seconds at most), the engine
-  started for it the first time. Qt's binaries, and so the bundle, are built without the codecs a licence is owed for,
+  the module's own in a profile kept in memory, never shown, asked `canPlayType` of an audio and a video element once,
+  for every container and codec a page commonly gives (`probeStart`: twenty containers, each alone and with each of
+  twenty codecs), its answers kept in a table and the page let go. A question is answered from the table, a type with
+  codecs by its container's answer and each codec's in it (a codec by itself, or else by its family: any `avc1` as
+  `avc1.42E01E`), and never waits: the page is asked half a second after the first window shows (`eui_web_prepare_plays`)
+  or at the first question, and until its answers come (about a second) a question is answered from what every
+  Chromium plays (WebM with VP8, VP9, AV1, Opus or Vorbis; Ogg with Opus, Vorbis or FLAC; MP3, FLAC, WAV), nothing of
+  MP4's, H.264's, H.265's or AAC's. Before 2026-12-02 it asked once a type in an event loop of its own, up to fifteen
+  seconds, the engine started for it: a nested loop, which could run anything that was waiting inside the asking. Qt's binaries, and so the bundle, are built without the codecs a licence is owed for,
   a distribution's (Arch's) often with them, so the build is asked rather than a list kept. `PlayIn.VideoView` is Qt
   Multimedia's FFmpeg (`eui_media_plays`, QMediaFormat's decodable formats and codecs: an MP4 needs H.264, H.265 or
   AV1, an M4A AAC). A WebView given a sound or a video its engine cannot play (shared, every backend: its type by

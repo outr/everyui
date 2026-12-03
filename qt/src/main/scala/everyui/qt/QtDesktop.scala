@@ -97,6 +97,8 @@ object QtDesktop {
     Windows.shown = () => QtWindow.all.exists(_.facts5(4) != 0.0)
     Windows.keeping = on => Abi.eui_keep_running(if (on) 1 else 0)
     Windows.ready(Platform.later)
+    // the web engine asked what it plays, where the build has it, once the first window has had its first frames
+    Platform.after(0.5, () => everyui.render.WebGuest.preparePlays())
 
     // the first window: the layer's own, its content made by `run` with it acting
     val first = QtWindow.current

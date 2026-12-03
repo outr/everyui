@@ -9,7 +9,8 @@ import everyui.ui
   * QtGuestWheelSpec). Before the source: `--sandbox=none` (nothing allowed) or its flags by commas, `--hear=1` to hear a
   * sandboxed page, `--agent=<words>`, `--clear=1`, `--download=hook` (each download logged and saved) or `keep`
   * (logged alone). `--file=<path>` of `--type=<mime>` shows a file's bytes through `Files.source` in place of `--src`, and
-  * `--canplay=<types>` logs `webpage canplay <type> <in a page> <in a player>` for each (by commas). Once the page says
+  * `--canplay=<types>` logs `webpage canplay <type> <in a page> <in a player> in <ms>` for each (by commas), answered at
+  * once, and `webpage plays known <type> <in a page>` once the engine's own answers are in. Once the page says
   * something with `ready` in it: `--ask=<request>` asks it, and `--run=<script>` runs in it. Logs `webpage up <address>`
   * (or `webpage none` without a web view), `webpage heard <words>`, `webpage frame <origin> <words>`, `webpage answered
   * <reply>` (`none` unanswered), `webpage download <name> <type>` and `webpage problem <problem or none> on <the
@@ -50,11 +51,21 @@ object WebPageDemo {
     view.hearFrames((origin, words) => Platform.log("webpage frame " + origin + " " + words))
     view.problem.attach(p => Platform.log("webpage problem " + p.map(_.toString).getOrElse("none") + " on " +
       everyui.theme.Theme.background().toHex.stripPrefix("#")))
-    // what plays here, in a page and in a player
-    arg("canplay").split(',').filter(_.nonEmpty).foreach { kind =>
-      Platform.log("webpage canplay " + kind + " " + Platform.canPlay(kind, everyui.media.PlayIn.WebView) + " " +
-        Platform.canPlay(kind, everyui.media.PlayIn.VideoView))
+    // what plays here, in a page and in a player, answered at once; and once the engine's own answers are in, a page's
+    // again
+    val kinds = arg("canplay").split(',').filter(_.nonEmpty).toList
+    kinds.foreach { kind =>
+      val asked = System.nanoTime()
+      val inPage = Platform.canPlay(kind, everyui.media.PlayIn.WebView)
+      val took = (System.nanoTime() - asked) / 1000000L
+      Platform.log("webpage canplay " + kind + " " + inPage + " " + Platform.canPlay(kind, everyui.media.PlayIn.VideoView) +
+        " in " + took.toString + " ms")
     }
+    def known(tries: Int): Unit =
+      if (everyui.render.WebGuest.playsKnown) kinds.foreach(kind =>
+        Platform.log("webpage plays known " + kind + " " + Platform.canPlay(kind, everyui.media.PlayIn.WebView)))
+      else if (tries < 300) Platform.after(0.1, () => known(tries + 1))
+    if (kinds.nonEmpty) known(0)
     val address = if (arg("file").nonEmpty)
       everyui.file.Files.source(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(arg("file"))), arg("type"))
     else arg("src")

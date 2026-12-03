@@ -9706,7 +9706,7 @@ anything that is not a sound or a video.
 | Web | the browser's `canPlayType` | the same, and HLS through hls.js |
 | Android | the device's decoders (MediaCodecList) | the same |
 | iOS | MP4, MOV, HLS, MP3, AAC, M4A, WAV, FLAC | VLCKit: all of them |
-| Qt | Qt WebEngine's own `canPlayType`, asked of the build (the bundle's has no H.264 or AAC) | Qt Multimedia's FFmpeg, what it decodes |
+| Qt | Qt WebEngine's own `canPlayType`, asked of the build once and kept (the bundle's has no H.264 or AAC); never waited for: until its answers are in (about a second after the first window shows), what every Chromium plays (WebM, Ogg, MP3, FLAC, WAV) | Qt Multimedia's FFmpeg, what it decodes |
 | JavaFX desktop | nothing (no page engine) | MP4, M4A, MP3, WAV, AIFF, HLS |
 | Roku | nothing | MP4, MOV, MKV, HLS, DASH, MP3, AAC, M4A, WAV, FLAC |
 | Apple TV | nothing | VLCKit: all of them |

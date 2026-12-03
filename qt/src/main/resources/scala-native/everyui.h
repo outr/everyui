@@ -269,7 +269,9 @@ void eui_web_clear(uint64_t node, int32_t on);
 // a line each, the accounts' names; the PIN's reason (0 set, 1 change, 2 asked), error, least length and attempts left;
 // or why it failed. Answered: 0 cancelled, 1 tried again, 2 the account `value` chosen, 3 the PIN `value` given
 void eui_web_auth(uint64_t node, int32_t action, const char *value);
-// whether the web engine plays a sound or a video of a content type, by its own answer (canPlayType): 1 or 0
+// whether the web engine plays a sound or a video of a content type, by its own answers (canPlayType), asked once of a
+// page of the module's own and kept: 1 or 0, never waited for (before the answers come, what every Chromium plays);
+// the engine asked now, for the answers to be in by the first question; and whether they are in (1) yet
 int32_t eui_web_plays(const char *kind);
 // calls (everyui.render.QtCalls): LiveKit's client in a page of its own, never shown, loading `url` once; scripts run
 // in it; what it says told as EUI_WEB_CALL (a 0 its words, 1 its own log, 2 the microphone or the camera asked for: b
@@ -281,6 +283,8 @@ void eui_web_call_run(const char *script);
 void eui_web_call_answer(int32_t ask, int32_t allow);
 void eui_web_call_screen(int32_t ask, int32_t kind, int32_t index);
 void eui_web_tile(uint64_t node);
+void eui_web_prepare_plays(void);
+int32_t eui_web_plays_known(void);
 
 // test and measure hooks: input to this window's own nodes, never to the system
 // the window the hooks below address, by its root (0, as they start: the first still open)

@@ -31,7 +31,6 @@
 #include <QCryptographicHash>
 #include <QCoreApplication>
 #include <QDir>
-#include <QEventLoop>
 #include <QEvent>
 #include <QHash>
 #include <QWebEngineDownloadRequest>
@@ -570,64 +569,121 @@ void registerScheme() {
 }
 
 
-// What the engine plays, by its own answer: a page of the module's own (in a profile of its own, kept in memory, never
-// shown) asked `canPlayType` of an audio or a video element, once for each type, waited for in a loop of its own (the
-// engine started for it, which the first page would start), at most fifteen seconds. Qt WebEngine as Qt's own binaries
-// and the bundle ship it is built without the codecs a licence is owed for (no H.264, no AAC, no MP4 at all), and a
-// Linux distribution's often with them, so it is asked rather than told.
+// What the engine plays, by its own answers, without waiting on it: a page of the module's own (in a profile of its own,
+// kept in memory, never shown) asks `canPlayType` of an audio and a video element once, for every container and codec
+// a page commonly gives (`probed`), and the answers fill a table (`plays`) that every question is answered from, a
+// type with codecs by its container's answer and each codec's in it. The page goes as soon as it has answered. Qt
+// WebEngine as Qt's own binaries and the bundle ship it is built without the codecs a licence is owed for (no H.264, no
+// AAC, no MP4 at all), and a Linux distribution's often with them, so it is asked rather than told. Asked from the web
+// engine's start (the first guest, or half a second after the first window shows: `eui_web_prepare_plays`); a question
+// before the answers come is answered from what every build of Chromium plays (`opened`), never waited for: no loop of
+// the program's own is run inside the asking.
 QWebEnginePage *prober = nullptr;
-bool probeLoaded = false;
+QHash<QString, int32_t> playsTable;   // canPlayType's answers by type, once the page has given them
+bool playsAnswered = false;
 void probeGone() {
   if (!prober) return;
   QWebEngineProfile *profile = prober->profile();
   delete prober;
   delete profile;
   prober = nullptr;
-  probeLoaded = false;
 }
-struct Asked {
-  QString answer;
-  bool done = false;
-  QEventLoop *loop = nullptr;   // while it is waited for (an answer after the wait gave up finds none)
-};
-// what `wait` is for, waited for: a page's loading, a script's answer
-bool probeWait(const std::shared_ptr<Asked> &asked) {
-  if (asked->done) return true;
-  QEventLoop loop;
-  QTimer limit;
-  limit.setSingleShot(true);
-  QObject::connect(&limit, &QTimer::timeout, &loop, &QEventLoop::quit);
-  limit.start(15000);
-  asked->loop = &loop;
-  loop.exec(QEventLoop::ExcludeUserInputEvents);
-  asked->loop = nullptr;
-  return asked->done;
+
+// the containers asked, and the codecs asked in each (`type; codecs="codec"`)
+const QStringList probedContainers = {
+  "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/ogg", "audio/webm", "audio/wav",
+  "audio/x-wav", "audio/wave", "audio/flac", "audio/x-flac", "video/mp4", "video/webm", "video/ogg", "video/quicktime",
+  "video/x-matroska", "video/mp2t", "application/vnd.apple.mpegurl", "application/x-mpegurl"};
+const QStringList probedCodecs = {
+  "avc1.42E01E", "avc1.4D401F", "avc1.640028", "hev1.1.6.L93.B0", "hvc1.1.6.L93.B0", "av01.0.05M.08",
+  "vp09.00.10.08", "vp9", "vp8", "mp4a.40.2", "mp4a.40.5", "mp4a.69", "mp3", "opus", "vorbis", "flac", "theora",
+  "ac-3", "ec-3", "1"};
+
+// a codec's family, as its answer stands for any of it: `avc1.64001F` as `avc1`'s, `vp09.02.10.10` as `vp09`'s
+QString codecFamily(const QString &codec) { return codec.section('.', 0, 0).toLower(); }
+
+// what every build of Chromium plays, the answer before the engine's own come: WebM (VP8, VP9, AV1, Opus, Vorbis), Ogg
+// (Opus, Vorbis, FLAC), MP3, FLAC and WAV; nothing of MP4's, H.264's, H.265's or AAC's, which only some builds have
+int32_t opened(const QString &container, const QStringList &codecs) {
+  static const QStringList containers = {"audio/webm", "video/webm", "audio/ogg", "video/ogg", "audio/mpeg",
+    "audio/mp3", "audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav", "audio/wave"};
+  static const QStringList families = {"vp8", "vp9", "vp09", "av01", "opus", "vorbis", "flac", "mp3", "1"};
+  if (!containers.contains(container)) return 0;
+  for (const QString &c : codecs)
+    if (!families.contains(codecFamily(c))) return 0;
+  return 1;
 }
-void probeDone(const std::shared_ptr<Asked> &asked, const QString &answer) {
-  asked->answer = answer;
-  asked->done = true;
-  if (asked->loop) asked->loop->quit();
+
+// `type` as its container (lower case, no parameters) and the codecs it names (its `codecs` parameter's)
+std::pair<QString, QStringList> partsOf(const QString &type) {
+  const QString container = type.section(';', 0, 0).trimmed().toLower();
+  QStringList codecs;
+  for (const QString &p : type.section(';', 1).split(';', Qt::SkipEmptyParts)) {
+    const QString param = p.trimmed();
+    if (!param.startsWith("codecs=", Qt::CaseInsensitive)) continue;
+    QString list = param.mid(7).trimmed();
+    if (list.startsWith('"') || list.startsWith('\'')) list = list.mid(1, list.size() - 2);
+    for (const QString &c : list.split(',', Qt::SkipEmptyParts)) codecs << c.trimmed();
+  }
+  return {container, codecs};
 }
-// the page made, and loaded, once
-bool probeReady() {
-  if (probeLoaded) return true;
-  if (prober) return false;   // (it came to nothing before)
+
+// the engine's answer for `type` from the table: its own where it was asked, else its container's and that of each
+// codec it names in it (by the codec, or else its family: any `avc1` as `avc1.42E01E`'s); 0 for anything not asked
+int32_t fromTable(const QString &type) {
+  if (auto it = playsTable.constFind(type); it != playsTable.constEnd()) return *it;
+  const auto [container, codecs] = partsOf(type);
+  if (!playsTable.value(container, 0)) return 0;
+  for (const QString &c : codecs) {
+    auto exact = playsTable.constFind(container + "; codecs=\"" + c + "\"");
+    if (exact != playsTable.constEnd()) {
+      if (!*exact) return 0;
+      continue;
+    }
+    bool any = false;
+    for (const QString &asked : probedCodecs)
+      if (codecFamily(asked) == codecFamily(c)) {
+        any = true;
+        if (!playsTable.value(container + "; codecs=\"" + asked + "\"", 0)) return 0;
+        break;
+      }
+    if (!any) return 0;
+  }
+  return 1;
+}
+
+// the page made, and asked once its document is up; its answers kept, and the page let go
+void probeStart() {
+  if (prober || playsAnswered) return;
   registerScheme();
   auto *profile = new QWebEngineProfile(qApp);
   prober = new QWebEnginePage(profile, profile);
   onQuit(probeGone);
-  auto asked = std::make_shared<Asked>();
-  QObject::connect(prober, &QWebEnginePage::loadFinished, prober, [asked](bool ok) { probeDone(asked, ok ? "1" : "0"); });
+  QStringList types = probedContainers;
+  for (const QString &container : probedContainers)
+    for (const QString &codec : probedCodecs) types << container + "; codecs=\"" + codec + "\"";
+  QStringList quoted;
+  for (QString t : types) quoted << "'" + t.replace("\\", "\\\\").replace("'", "\\'") + "'";
+  const QString script = "(function () { var a = document.createElement('audio'), v = document.createElement('video'), "
+    "out = []; [" + quoted.join(',') + "].forEach(function (t) { var e = t.indexOf('audio/') === 0 ? a : v; "
+    "out.push(t + '\\n' + e.canPlayType(t)); }); return out.join('\\n\\n'); })()";
+  QObject::connect(prober, &QWebEnginePage::loadFinished, prober, [script](bool ok) {
+    if (!ok || !prober) {
+      QTimer::singleShot(0, [] { probeGone(); });
+      return;
+    }
+    prober->runJavaScript(script, [](const QVariant &v) {
+      for (const QString &line : v.toString().split("\n\n", Qt::SkipEmptyParts)) {
+        const QString answer = line.section('\n', 1);
+        playsTable.insert(line.section('\n', 0, 0), answer == "probably" || answer == "maybe" ? 1 : 0);
+      }
+      playsAnswered = !playsTable.isEmpty();
+      QTimer::singleShot(0, [] { probeGone(); });
+    });
+  });
   prober->setHtml("<!doctype html><title>everyui</title>", QUrl("about:blank"));
-  probeLoaded = probeWait(asked) && asked->answer == "1";
-  return probeLoaded;
 }
-QString probeAsk(const QString &script) {
-  if (!probeReady()) return QString();
-  auto asked = std::make_shared<Asked>();
-  prober->runJavaScript(script, [asked](const QVariant &v) { probeDone(asked, v.toString()); });
-  return probeWait(asked) ? asked->answer : QString();
-}
+
 
 // a guest's page loaded (or not): the host's channel connected, and what waited for it run
 void loaded(uint64_t id, bool ok) {
@@ -698,6 +754,7 @@ void start(bool quick) {
   else QWebEngineProfile::defaultProfile()->installUrlSchemeHandler(Scheme, files);
   onBackdrop(restyleLater);
   onQuit(letGoAll);
+  probeStart();   // (what the engine plays, asked as it starts)
 }
 
 // the QML engine and the guests' component, made with the first guest: whether they could be
@@ -1366,18 +1423,20 @@ void eui_web_tile(uint64_t id) {
 extern "C" {
 
 // whether the web engine plays a sound or a video of `type` (with its parameters, `codecs`, as the engine reads them):
-// 1 where its own answer is "probably" or "maybe", else 0 (`probeAsk`; known once asked)
+// 1 where its own answer is "probably" or "maybe", else 0; from the table of its answers once it has given them, and
+// before that from what every Chromium plays (`opened`), the engine asked meanwhile. Never waits
 int32_t eui_web_plays(const char *type) {
-  static QHash<QString, int32_t> known;
   const QString t = QString::fromUtf8(type).trimmed();
-  if (auto it = known.constFind(t); it != known.constEnd()) return *it;
-  const QString element = t.startsWith("audio/", Qt::CaseInsensitive) ? "audio" : "video";
-  QString literal = t;
-  literal.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ");
-  const QString answer = probeAsk("document.createElement('" + element + "').canPlayType('" + literal + "')");
-  const int32_t plays = answer == "probably" || answer == "maybe" ? 1 : 0;
-  if (probeLoaded) known.insert(t, plays);
-  return plays;
+  if (playsAnswered) return fromTable(t);
+  QTimer::singleShot(0, [] { probeStart(); });   // (the engine started on a turn of its own, not inside the asking)
+  const auto [container, codecs] = partsOf(t);
+  return opened(container, codecs);
 }
+
+// the engine asked what it plays now, its answers kept for every question after (`eui_web_plays`)
+void eui_web_prepare_plays(void) { probeStart(); }
+
+// whether the engine's own answers are in (0 while what every Chromium plays answers)
+int32_t eui_web_plays_known(void) { return playsAnswered ? 1 : 0; }
 
 }  // extern "C"

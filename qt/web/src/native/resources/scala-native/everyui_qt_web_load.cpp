@@ -35,6 +35,8 @@ void (*callRun)(const char *) = nullptr;
 void (*callAnswer)(int32_t, int32_t) = nullptr;
 void (*callScreen)(int32_t, int32_t, int32_t) = nullptr;
 void (*tile)(uint64_t) = nullptr;
+void (*preparePlays)() = nullptr;
+int32_t (*playsKnown)() = nullptr;
 
 template <typename F> bool find(F &f, const char *name) {
   f = reinterpret_cast<F>(dlsym(library, name));
@@ -75,7 +77,8 @@ int32_t eui_web_load(const uint8_t *bytes, size_t length) {
         find(go, "eui_web_go") && find(agent, "eui_web_agent") && find(sandbox, "eui_web_sandbox") && find(clear, "eui_web_clear") &&
         find(auth, "eui_web_auth") && find(plays, "eui_web_plays") &&
         find(call, "eui_web_call") && find(callRun, "eui_web_call_run") && find(callAnswer, "eui_web_call_answer") &&
-        find(callScreen, "eui_web_call_screen") && find(tile, "eui_web_tile"))) {
+        find(callScreen, "eui_web_call_screen") && find(tile, "eui_web_tile") &&
+        find(preparePlays, "eui_web_prepare_plays") && find(playsKnown, "eui_web_plays_known"))) {
     fprintf(stderr, "[everyui] the web guests' library lacks a call: %s\n", dlerror());
     dlclose(library);
     library = nullptr;
@@ -103,5 +106,7 @@ void eui_web_call_run(const char *script) { if (callRun) callRun(script); }
 void eui_web_call_answer(int32_t ask, int32_t allow) { if (callAnswer) callAnswer(ask, allow); }
 void eui_web_call_screen(int32_t ask, int32_t kind, int32_t index) { if (callScreen) callScreen(ask, kind, index); }
 void eui_web_tile(uint64_t node) { if (tile) tile(node); }
+void eui_web_prepare_plays(void) { if (preparePlays) preparePlays(); }
+int32_t eui_web_plays_known(void) { return playsKnown ? playsKnown() : 0; }
 
 }  // extern "C"

@@ -222,16 +222,28 @@ class QtWebViewSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
         }
       }
       "tell what plays in a page and in a player, and say so where a page cannot play one" in {
-        val types = List("video/webm", "audio/wav", "video/mp4", "audio/mp4", "audio/ogg")
+        val types = List("video/webm", "audio/wav", "video/mp4", "audio/mp4", "audio/ogg", "video/webm;codecs=vp9",
+          "video/x-ms-wmv")
         val ran = run(renderer, "canplay", Seq("--canplay=" + types.mkString(","), "--src=about:blank"),
-          "wait:3;quit")
+          "until:webpage plays known:60;wait:0.5;quit")
         clean(ran)
         val said = ran.lines.filter(_.contains("webpage canplay ")).map(_.split("webpage canplay ").last.split(' ').toList)
           .map(p => p.head -> (p(1).toBoolean, p(2).toBoolean)).toMap
-        withClue(said) {
+        // each answered at once, never waiting on the engine (the first question started its asking)
+        val took = ran.lines.filter(_.contains("webpage canplay ")).map(_.split(" in ").last.stripSuffix(" ms").trim.toLong)
+        // and the engine's own answers, once they are in
+        val known = ran.lines.filter(_.contains("webpage plays known ")).map(_.split("webpage plays known ").last.split(' '))
+          .map(p => p(0) -> p(1).toBoolean).toMap
+        withClue(said.toString + "\n" + known + "\n" + took) {
           said.keySet shouldBe types.toSet
           said("video/webm")._1 shouldBe true
           said("audio/wav")._1 shouldBe true
+          took.max should be < 250L
+          known.keySet shouldBe types.toSet
+          known("video/webm") shouldBe true
+          known("audio/wav") shouldBe true
+          known("video/webm;codecs=vp9") shouldBe true
+          known("video/x-ms-wmv") shouldBe false
         }
         // an MP4 shown in a page: played where the engine says it plays one, else said in words, never loaded
         val mp4 = new File(root, "clip.mp4")

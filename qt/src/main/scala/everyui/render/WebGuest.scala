@@ -23,10 +23,15 @@ trait WebGuests extends everyui.qt.Instantiable {
   def make(node: RenderNode, name: String, site: EmbedSite): WebGuest
   /** A WebView's page in `node`, its bridge named `bridge`. */
   def page(node: RenderNode, bridge: String): WebPage
-  /** Whether the engine plays a sound or a video of `contentType`, by its own answer. */
+  /** Whether the engine plays a sound or a video of `contentType`, by its own answers once it has given them (never
+    * waited for: before then, by what every Chromium plays). */
   def plays(contentType: String): Boolean
   /** Calls, in a page of the engine's own (`QtCalls`). */
   def calls: CallHost
+  /** The engine asked now what it plays, its answers kept for every question after. */
+  def preparePlays(): Unit
+  /** Whether the engine's own answers are in. */
+  def playsKnown(): Boolean
 }
 
 object WebGuest {
@@ -48,4 +53,11 @@ object WebGuest {
   def plays(contentType: String): Boolean = maker.exists(_.plays(contentType))
   /** Calls, if this build can carry them. */
   def calls: Option[CallHost] = maker.map(_.calls)
+
+  /** The engine asked what it plays, where this build has one, so its answers are in by the time they are wanted: half a
+    * second after the first window shows (`QtDesktop`), past its first frames. */
+  def preparePlays(): Unit = maker.foreach(_.preparePlays())
+
+  /** Whether the engine's own answers are in. */
+  def playsKnown: Boolean = maker.exists(_.playsKnown())
 }
