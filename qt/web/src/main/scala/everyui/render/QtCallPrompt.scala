@@ -51,26 +51,21 @@ object QtCallPrompt {
 
   private def key(kind: DeviceKind): String = "everyui.call.allowed." + QtCallPreview.name(kind)
 
-  // EveryUI's own ask: the kinds named, "Don't allow" with the focus, "Allow"
+  // EveryUI's own ask: the kinds named, "Don't allow" its cancel (Escape, Back, a click outside it), "Allow" its
+  // default, drawn as the primary, with the focus, and pressed by Return
   private def dialog(ask: MediaAsk): Unit = {
     Platform.log("[call] asking for " + (if (ask.microphone && ask.camera) "the microphone and the camera"
       else if (ask.camera) "the camera" else "the microphone"))
     val title = if (ask.microphone && ask.camera) CallWords.askBoth
       else if (ask.camera) CallWords.askCamera else CallWords.askMicrophone
     val d = new Dialog(title, 360.0)
-    lazy val no: Button = new Button(CallWords.refuse, () => {
-      d.close()
-      ask.refuse()
-    })
-    val yes = new Button(CallWords.allow, () => {
-      d.close()
-      ask.allow()
-    })
-    d.buttons.children ++= List(no, yes)
-    d.show(no)
+    d.button(CallWords.refuse, () => ask.refuse(), cancel = true)
+    d.button(CallWords.allow, () => ask.allow(), default = true)
+    d.open()
   }
 
-  // EveryUI's own picker: a button for each screen and window, and Cancel with the focus
+  // EveryUI's own picker: a button for each screen and window, and Cancel with the focus, its cancel (Escape, Back, a
+  // click outside it); no default, so Return presses what has the focus
   private def picker(ask: ScreenAsk): Unit = if (ask.sources.isEmpty) ask.cancel() else {
     Platform.log("[call] asking which screen to share, of " + ask.sources.size.toString)
     val d = new Dialog(CallWords.shareChoice, 400.0)
@@ -81,11 +76,7 @@ object QtCallPrompt {
       })
       d.body.children += b
     }
-    val cancel = new Button(everyui.i18n.Words("cancel"), () => {
-      d.close()
-      ask.cancel()
-    })
-    d.buttons.children += cancel
-    d.show(cancel)
+    d.button(everyui.i18n.Words("cancel"), () => ask.cancel(), cancel = true)
+    d.open()
   }
 }

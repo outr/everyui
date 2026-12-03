@@ -1648,6 +1648,20 @@ Dialogs.show("Publish", List(summary), close => List(
 A body of words taller than its room takes the focus, and Up and Down read through it with a remote. `DialogPanel.textSize`
 and `Menu.textSize` are set once, larger, on a television.
 
+Every dialog of EveryUI's has one default button (a `DialogAction` with `default`; a `Dialog`'s made with
+`button(..., default = true)`): drawn as the primary, with the focus as it opens, and pressed by Return wherever the
+focus in the dialog is on nothing that takes Return itself (its words, the dialog, nothing at all, as a click on its
+words leaves it on the web), or on the default itself (`DialogDefault`). Return on another of its buttons presses that
+one, as OK does on a remote, and a field being typed in or a box of lines keeps Return. Escape, Back and a click
+outside are the cancel: a `DialogPanel`'s answer that changes nothing, a `Dialog`'s `button(..., cancel = true)`.
+
+```scala
+val d = new Dialog("Use your camera?")
+d.button("Don't allow", () => refuse(), cancel = true)
+d.button("Allow", () => allow(), default = true)   // Return; drawn filled
+d.open()                                            // the focus on Allow
+```
+
 A dialog opened from a dialog stacks on it: a confirmation from a form's Delete, a `DateField`'s calendar, a
 `TimeField`'s, a colour or a range picked in a dialog of its own, a menu, a `FilterPicker`. The form stays up, whole,
 under it, with whatever was typed into it; only the top dialog is live (Back, Escape and a click on the dim around it
@@ -6302,7 +6316,8 @@ LiveKit's same browser client, in a page of Qt WebEngine's that is never shown, 
 changes from before (`CallEnd.Unavailable`). What a browser would ask the person, EveryUI asks (`CallPrompts`):
 
 - **The microphone and the camera.** The first time a call or a preview wants them, EveryUI puts up a dialog of its
-  own ("Use your camera and microphone?", Allow / Don't allow, the focus on Don't allow). A let is kept on the device
+  own ("Use your camera and microphone?", Allow / Don't allow: Allow the default, with the focus and pressed by Return,
+  Don't allow pressed by Escape). A let is kept on the device
   and not asked again; a refusal holds until the app runs again, and is told as `MediaRefusal.ByPerson`, as a
   browser's is. An app that asks in its own way (its onboarding, or its own policy) answers instead:
 

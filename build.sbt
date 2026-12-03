@@ -2187,7 +2187,8 @@ lazy val switchPage = (project in file("webcheck/switch-page"))
 // --- callPage: the web page webcheck's call checks drive ---------------------------------------------------------
 // A call's pre-join step (its camera and microphone previewed and named, as Voidcraft's step names them) in a headless
 // Chrome with its fake camera and microphone, LiveKit's client beside it as sbt-everyui's everyuiWebGuests lays it out:
-//   sbt callPage/callCheck          fails where a device is named wrong (CallDevicesCheck)
+//   sbt callPage/callCheck          fails where a device is named wrong (CallDevicesCheck) or a dialog's Return or
+//                                   Escape presses the wrong button (DialogReturnCheck)
 @transient val callBundle = taskKey[File]("The call checks' page in webcheck/call-page/out-web: main.js, index.html, the fonts and pictures, and everyui-livekit/")
 @transient val callCheck = taskKey[Unit]("Run the call checks on the call page in a headless Chrome with its fake camera and microphone")
 lazy val callPage = (project in file("webcheck/call-page"))
@@ -2220,7 +2221,7 @@ lazy val callPage = (project in file("webcheck/call-page"))
       val conv = fileConverter.value
       val cp = (webcheck / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
       val root = (ThisBuild / baseDirectory).value
-      val failed = Seq("CallDevicesCheck").filter { check =>
+      val failed = Seq("CallDevicesCheck", "DialogReturnCheck").filter { check =>
         val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
           cp.mkString(java.io.File.pathSeparator), "everyui.webcheck." + check, page.getAbsolutePath)
         scala.sys.process.Process(command, root).! != 0

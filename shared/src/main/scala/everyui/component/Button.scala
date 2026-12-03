@@ -220,8 +220,11 @@ class Button(name: String, action: () => Unit = () => (), style: ButtonStyle = B
   tapSlop @= true
   event.click.attach { e =>
     e.consume()
-    if (enabled() && !busy()) action()
+    press()
   }
+
+  /** What a click does: `action`, unless it is disabled or busy (a dialog's Return pressing its default, `Dialog`). */
+  def press(): Unit = if (enabled() && !busy()) action()
 
   // as much as its words are cut short, where it is sized to them, as the row they were in was
   override private[everyui] def boxShrunk: Double = if (followsChildren) words.boxShrunk else 0.0

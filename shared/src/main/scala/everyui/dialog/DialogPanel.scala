@@ -16,7 +16,8 @@ import reactify.*
 /** A dialog: a title, a `body` that scrolls when it is taller than the screen leaves room for (or than `tallest`), and
   * its buttons at the end of the line (the right, or the left in a right-to-left language, the title then at the
   * right), `wide` across or as wide as the screen allows. It holds the focus while it is up; Back closes it, and the
-  * focus goes back where it was.
+  * focus goes back where it was. Its default action (`DialogAction.default`) has the focus as it opens, and Return
+  * presses it wherever the focus in the dialog is on nothing that takes Return itself (`DialogDefault`).
   *
   * A body of words alone that is taller than its room takes the focus itself, and Up and Down read through it, since a
   * remote has no other way to reach its end. Down from the body goes to the buttons, onto the default one, and Up from
@@ -31,7 +32,8 @@ import reactify.*
   *   panel.open()
   * }}} */
 class DialogPanel(title: String, body: List[Component], actions: List[DialogAction],
-                  wide: Double = DialogPanel.width, tallest: Double = 100000.0) extends Container {
+                  wide: Double = DialogPanel.width, tallest: Double = 100000.0) extends Container
+  with DialogDefault {
   // the sizes it is drawn at (`DialogPanel.defaults.look`), read as it is made
   private val panelLook: DialogPanelLook = DialogPanel.defaults.look()
   private val points: Double = panelLook.points
@@ -159,6 +161,11 @@ class DialogPanel(title: String, body: List[Component], actions: List[DialogActi
 
   /** Take it down, wherever it is among the dialogs up. */
   def close(): Unit = Modal.remove(this)
+
+  /** Return presses the default button wherever the focus in it is on nothing that takes Return itself (its words,
+    * nothing at all, the default button: `DialogDefault`); on another button Return presses that one. */
+  def returnPress(focused: Option[Component]): Option[() => Unit] =
+    defaultButton.filter(b => DialogDefault.idle(focused, this, b)).map(b => () => b.press())
 
   override def kind: String = "DialogPanel"
 }

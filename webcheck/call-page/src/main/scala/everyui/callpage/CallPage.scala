@@ -4,12 +4,16 @@ import everyui.call.*
 import everyui.render.Platform
 import everyui.ui
 
-/** The page webcheck's CallDevicesCheck drives: a call's pre-join step with its camera and microphone previewed (a
-  * `CallPreview` and its `CameraPreview`), naming them as Voidcraft's does: the one chosen, else the first listed
-  * (`MediaDevices`), else none. Logs `call names camera=<name> microphone=<name>` as they change, and `preview camera
-  * <state>` and `preview mic <state>`. */
+/** The page webcheck's CallDevicesCheck and DialogReturnCheck drive: a call's pre-join step with its camera and
+  * microphone previewed (a `CallPreview` and its `CameraPreview`), naming them as Voidcraft's does: the one chosen,
+  * else the first listed (`MediaDevices`), else none. Logs `call names camera=<name> microphone=<name>` as they
+  * change, and `preview camera <state>` and `preview mic <state>`. `?case=dialog` is EveryUI's ask for them as Qt
+  * puts it up instead (`DialogPage`, for DialogReturnCheck). */
 object CallPage {
-  def main(args: Array[String]): Unit = {
+  def main(args: Array[String]): Unit =
+    if (Platform.launchArg("case") == "dialog") DialogPage.run() else devices()
+
+  private def devices(): Unit = {
     val names = reactify.Val("camera=" + named(MediaDevices.cameras(), MediaDevices.camera()) +
       " microphone=" + named(MediaDevices.microphones(), MediaDevices.microphone()))
     Platform.log("call names " + names())

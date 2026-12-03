@@ -63,6 +63,7 @@ object Landing {
     "webcheck/src/main/scala/everyui/webcheck/Switch" -> Seq("switchPage/switchCheck"),
     "webcheck/call-page/" -> Seq("callPage/callCheck"),
     "webcheck/src/main/scala/everyui/webcheck/Call" -> Seq("callPage/callCheck"),
+    "webcheck/src/main/scala/everyui/webcheck/Dialog" -> Seq("callPage/callCheck"),
     "server/" -> Nil, "checks/" -> Nil, "webcheck/" -> Nil, "work/" -> Nil, "bugs/" -> Nil)
 
   /** The checks for `paths`, in the order `everything` and `releaseOnly` give them, each once. */

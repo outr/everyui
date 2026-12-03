@@ -1,7 +1,7 @@
 package everyui.render
 
 import everyui.Window
-import everyui.component.{Button, Component, Dialog, TextInput, TextView}
+import everyui.component.{Button, ButtonStyle, Component, Dialog, TextInput, TextView}
 import everyui.i18n.Words
 import everyui.theme.Theme
 
@@ -92,9 +92,10 @@ final class QtWebAuth(window: Window, answer: (Int, String) => Unit) {
 
   private def site(key: String, site: String): String = Words(key).replace("{site}", site)
 
-  // a dialog in place of the one up: its title, its words, what goes in it, its buttons, and what has the focus
+  // a dialog in place of the one up: its title, its words, what goes in it, its buttons, what has the focus, and the
+  // button Return presses (`Dialog.defaultButton`, drawn as the primary)
   private def put(kind: String, title: String, words: List[String], extra: List[Component], buttons: List[Button],
-                  focus: Component): Unit = {
+                  focus: Component, default: Option[Button] = None): Unit = {
     val before = dialog
     dialog = None
     before.foreach(_.close())
@@ -102,6 +103,7 @@ final class QtWebAuth(window: Window, answer: (Int, String) => Unit) {
     words.filter(_.nonEmpty).foreach(w => d.body.children += TextView(w, Theme.typeScale().size(Theme.typeScale().body, 16.0)))
     extra.foreach(c => d.body.children += c)
     buttons.foreach(b => d.buttons.children += b)
+    d.defaultButton @= default
     dialog = Some(d)
     showing = kind
     said = title :: words.filter(_.nonEmpty)
@@ -143,11 +145,11 @@ final class QtWebAuth(window: Window, answer: (Int, String) => Unit) {
     if (problem.nonEmpty) field.invalid @= problem
     pinField = Some(field)
     confirmField = confirm
-    val ok = new Button(Words.ok, () => givePin(field.value(), confirm.fold(field.value())(_.value())))
+    val ok = new Button(Words.ok, () => givePin(field.value(), confirm.fold(field.value())(_.value())), ButtonStyle.Filled)
     (confirm.getOrElse(field)).submitted.attach(_ => givePin(field.value(), confirm.fold(field.value())(_.value())))
     if (confirm.nonEmpty) field.submitted.attach(_ => confirm.foreach(_.focus()))
     put("pin", Words(if (choosing) "passkey.key.newPin" else "passkey.key.pin"), List(problem), field :: confirm.toList,
-      List(cancelButton, ok), field)
+      List(cancelButton, ok), field, Some(ok))
   }
 
   private def touch(on: String): Unit = {
@@ -171,8 +173,9 @@ final class QtWebAuth(window: Window, answer: (Int, String) => Unit) {
       case _ => ""
     }
     retries = Set(0, 1, 2, 3, 5, 11, 12).contains(reason)
-    val close = new Button(Words.close, () => cancel())
-    val again = if (retries) List(new Button(Words("passkey.browser.retry"), () => retry())) else Nil
-    put("failed", Words("passkey.key.failed"), List(why), Nil, close :: again, again.headOption.getOrElse(close))
+    val again = if (retries) List(new Button(Words("passkey.browser.retry"), () => retry(), ButtonStyle.Filled)) else Nil
+    val close = new Button(Words.close, () => cancel(), if (again.isEmpty) ButtonStyle.Filled else Button.defaults.style())
+    val chosen = again.headOption.getOrElse(close)
+    put("failed", Words("passkey.key.failed"), List(why), Nil, close :: again, chosen, Some(chosen))
   }
 }

@@ -4304,7 +4304,8 @@ could be joined from the desktop app. With everyui-qt-web a call now runs as on 
   (`permissionRequested`, Qt 6.8 on; `featurePermissionRequested` before, QML's under quick) and for the screen to
   share (`desktopMediaRequested`, 6.7 on, its screens' and windows' lists). These go to the program (EUI_WEB_CALL 2
   and 3) and to `CallPrompts`: the app's own answer where it set one, else EveryUI's dialog (`QtCallPrompt`: Allow /
-  Don't allow, the focus on Don't allow; a picker of screens and windows, Cancel with the focus). A let is kept on the
+  Don't allow, Allow the default with the focus, which Return presses, and Don't allow the cancel, which Escape
+  presses; a picker of screens and windows, Cancel with the focus and pressed by Escape). A let is kept on the
   device; a refusal holds for the run, and whatever the engine then calls the failure (an abort, a device it could not
   read, by version) the program says `MediaRefusal.ByPerson`, as a browser's refusal is. Before 6.7 Qt WebEngine has no
   picker's lists: the screen alone is offered. A screen's permission is the picker's choice and is let.
@@ -4338,6 +4339,31 @@ could be joined from the desktop app. With everyui-qt-web a call now runs as on 
   run in it, and there is no maintained WebRTC for the JVM to put LiveKit's Java client on (LiveKit's own is Android's).
   A JavaFX app would have to start Qt WebEngine or a browser beside itself; the desktop direction (Voidcraft: a web
   app with a native half) does not need it, so JavaFX keeps `CallEngine.Unavailable`.
+
+## A dialog's default button: Return and Escape (2026-12-03)
+
+Voidcraft, on Qt: Return on EveryUI's ask for the camera and microphone only closed it. `QtCallPrompt` put its
+`Dialog` up with the focus on Don't allow (the safe side), Return clicked what had the focus, so it refused; and
+`Dialog` had no default to press, while Escape closed it without answering the page's request at all. `DialogPanel`
+already had a default action (with the focus as it opened); neither took Return anywhere but on the button itself.
+
+- **One default button, drawn as the primary.** `Dialog.button(name, action, default, cancel)` makes a button that
+  closes the dialog and then acts; the default is `ButtonStyle.Filled` and `defaultButton`, the cancel `cancelButton`;
+  `open()` focuses the default, else the cancel, else the first. A `DialogPanel`'s default is its `DialogAction` with
+  `default` (accent-drawn, as before).
+- **Return presses it** (`DialogDefault`, asked by the focus layer after the focused component's own keys, fields that
+  type Return and the screen's hooks, before Enter's click): with the focus in the dialog on nothing at all (a click on
+  its words lets the focus go on the web), on the dialog, on what only scrolls (a `TextScroll` of its words), or on the
+  default itself. Return on another of its buttons, a box ticked or a field still presses that, as Qt's own dialogs do
+  (an auto-default button with the focus) and as OK does on a remote, where the focus is always on something and must
+  be able to choose Don't allow; macOS's "Return is always the default" would take that choice away from a remote.
+- **Escape, Back and a click outside are the cancel**: a `Dialog`'s cancel is pressed as it is put down (not when its
+  own button or `close` took it down); a `DialogPanel`'s answer was already the one that changes nothing.
+- EveryUI's own: `QtCallPrompt`'s ask (Allow the default, Don't allow the cancel) and its screen picker (Cancel the
+  cancel, no default), `QtWebAuth`'s PIN (OK) and failure (Retry, else Close) dialogs; the `DialogPanel`s (`Dialogs`,
+  `DateDialog`, `ColorDialog`, `CallSettings`, `TimeLimit`) each had a default. Checked by DialogDefaultSpec (JavaFX),
+  QtCallPromptSpec (both editions, both renderers: Return lets the devices, Escape refuses them) and the web's
+  DialogReturnCheck (`callPage/callCheck`).
 
 ## PdfView: one component, each platform's renderer (2026-12-02)
 

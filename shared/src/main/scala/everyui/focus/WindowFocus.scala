@@ -763,6 +763,9 @@ final class WindowFocus private[everyui] (val window: Window) {
       holding.filter(_ => !held && Platform.ticks() - heldFrom >= 400.0).foreach(hold)
       true
     }
+    // Return in the dialog on top, the focus on nothing there that a press would reach itself: its default button
+    // (`DialogDefault`)
+    else if (key == Key.Enter && fenced.isEmpty && !modified(event) && pressDefault(target)) true
     // something with a context menu waits to see how long OK is held (`Events.hold`), unless holds are held back
     else if (key == Key.Enter && target.exists(_.event.holdable) && !outside && fenced.forall(_.holds)) target.map { c =>
       enterHeld = true
@@ -791,6 +794,22 @@ final class WindowFocus private[everyui] (val window: Window) {
     // a key nothing else took: the screen's Back, where it is rebound to one
     else screenBack(event)
   }
+
+  // Return's for the dialog on top, where it has a default button and the focus is in it on nothing that takes Return
+  // itself, or on nothing at all (`DialogDefault`): its default pressed, as one press
+  private def pressDefault(target: Option[Component]): Boolean =
+    if (!window.modals.inView) false
+    else window.modals.top match {
+      case Some(d: everyui.component.DialogDefault) if target.forall(c => Focus.within(c, d)) =>
+        d.returnPress(target) match {
+          case Some(press) =>
+            enterHeld = true
+            press()
+            true
+          case None => false
+        }
+      case _ => false
+    }
 
   // the showing screen's Back, as its window's screen manager has it (`ScreenManager.backKey`)
   private def screenBack(e: KeyEvent): Boolean = window.screens match {

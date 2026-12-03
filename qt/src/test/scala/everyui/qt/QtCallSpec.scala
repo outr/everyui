@@ -94,10 +94,11 @@ class QtCallSpec extends AnyWordSpec with Matchers {
       lazy val server = new LocalLiveKit(new File(dir, "server"))
       lazy val ran = {
         assume(server.available, "no LiveKit server to run (EVERYUI_LIVEKIT_SERVER, or its image in podman)")
-        // EveryUI's own dialogs: the focus on "Don't allow", and on Cancel
+        // EveryUI's own dialogs: Escape presses "Don't allow" (Return would press Allow, its default), and Return the
+        // picker's Cancel, which has the focus
         try QtOnDisplay.run(SpecApps.example, Seq("--demo=call", "--size=900x520", "--url=" + server.url,
           "--token=" + server.token("ada", "Ada")),
-          List("until:[call] asking for the microphone and the camera:60", "wait:1", "key:Enter",
+          List("until:[call] asking for the microphone and the camera:60", "wait:1", "key:Escape",
             "until:preview camera Denied:30", "key:j", "until:call state Connected:60", "key:m",
             "until:call send Microphone true:30", "key:s", "until:[call] asking which screen to share:30", "wait:1",
             "key:Enter", "until:call send Screen true:30", "quit").mkString(";"), "1", dir, seconds = 240,
