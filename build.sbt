@@ -1134,6 +1134,10 @@ lazy val webcheck = (project in file("webcheck"))
     // the passkey page a desktop app hands its passkeys to (PasskeyPageCheck), as a server serves it
     Compile / unmanagedSources ++= Seq("PasskeyPage.scala", "WellKnownAnswer.scala")
       .map(n => (file("seo") / "src" / "main" / "scala" / "everyui" / "seo" / n).getAbsoluteFile),
+    // the web app's worker, as an app's build writes it (NoticeCheck)
+    Compile / unmanagedSources ++= Seq("WebApp.scala", "WebAppManifest.scala", "WebAppIcon.scala", "WebPushText.scala",
+      "WebShareTarget.scala", "WebShareMethod.scala", "WebShareEnctype.scala", "WebShareFiles.scala", "WebShareParams.scala")
+      .map(n => (file("sbt-support") / "src" / "main" / "scala" / "everyui" / "sbt" / n).getAbsoluteFile),
     webcheckClasspath := {
       val conv = fileConverter.value
       val cp = (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)

@@ -32,6 +32,8 @@ object BackgroundAccess {
   val argsExtra = "everyui.background.args"
   /** An open tap's extra, which the activity's new intent is told by (`tapped`). */
   val openedExtra = "everyui.background.opened"
+  /** A notice's button tapped: the notification's tag, taken away as the tap is heard (`Notices`). */
+  val cancelExtra = "everyui.background.cancel"
   private val appMeta = "everyui.background"
 
   /** How long a receiver's handler (a restart, a notice's action) has before the receiver lets go: Android's limit
@@ -83,6 +85,9 @@ object BackgroundAccess {
   @volatile private var declared: Option[Boolean] = None
 
   /** Whether the app's manifest names a `BackgroundApp`, so its receiver and job service are there. */
+  /** The app registered its BackgroundApp (`Background.register`): nothing waits for it here. */
+  def registered(): Unit = ()
+
   def supported(): Boolean = declared.getOrElse {
     val is = try named(ServiceRuntime.context).nonEmpty catch { case _: IllegalStateException => false }
     declared = Some(is)
@@ -114,6 +119,7 @@ object BackgroundAccess {
     * `finish` once the handler has answered or its deadline has passed. */
   def received(context: Context, intent: Intent, finish: () => Unit): Unit = {
     start(context)
+    cancelled(context, intent)
     val action = Option(intent).flatMap(i => Option(i.getAction)).getOrElse("")
     val notice = Option(intent).flatMap(i => Option(i.getStringExtra(noticeExtra))).getOrElse("")
     val reply = Option.when(action == PushAccess.actionIntent)(PushAccess.actionOf(intent)).filter(_.text.nonEmpty)
@@ -181,11 +187,20 @@ object BackgroundAccess {
   /** The activity's new intent: an ongoing notice's open tap while the app runs, to its path (a launch has it as
     * `Host.path`). Where the app's screens are not running yet, the path is where they start. */
   def tapped(intent: Intent): Unit =
-    if (intent != null && intent.getBooleanExtra(openedExtra, false))
+    if (intent != null && intent.getBooleanExtra(openedExtra, false)) {
+      cancelled(Host.activity, intent)
       Option(intent.getStringExtra("path")).filter(_.nonEmpty).foreach { p =>
         if (ScreenManager.running.nonEmpty) ScreenManager.navigate(p)
         else Host.path = p
       }
+    }
+
+  // a notice whose button was tapped taken away (`cancelExtra`: its tag)
+  private[everyui] def cancelled(context: Context, intent: Intent): Unit =
+    Option(intent).flatMap(i => Option(i.getStringExtra(cancelExtra))).foreach { tag =>
+      try context.getSystemService(classOf[android.app.NotificationManager]).cancel(tag, 0)
+      catch { case t: Throwable => Platform.logError("notice " + tag + " not taken away", t) }
+    }
 
   // --- the shared objects' calls ---------------------------------------------------------------------------------
 

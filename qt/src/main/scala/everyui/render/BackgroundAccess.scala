@@ -8,6 +8,9 @@ import everyui.push.OngoingNotice
   * pages (`everyui.SystemSettings`). The desktop app runs nothing once it is closed, and has no ongoing notices or
   * settings pages to open: nothing is scheduled or shown, and every answer is no. */
 object BackgroundAccess {
+  /** The app registered its BackgroundApp (`Background.register`): nothing waits for it here. */
+  def registered(): Unit = ()
+
   def supported(): Boolean = false
 
   def schedule(request: WorkRequest): Boolean = false

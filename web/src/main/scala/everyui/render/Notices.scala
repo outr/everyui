@@ -1,7 +1,8 @@
 package everyui.render
 
 import everyui.Permission
-import everyui.push.Notice
+import everyui.background.Background
+import everyui.push.{Notice, NoticeImportance, NoticeTap}
 import org.scalajs.dom
 import reactify.*
 
@@ -13,7 +14,16 @@ import scala.scalajs.js
   * while the tab is in the background, else as a `Notification` of the page's own. A click on one shown by the worker
   * reaches the worker, which focuses the window that showed it (or opens the app when none is open) and hands it the
   * click: `{everyui: "notice", key}`. The worker tells the page which window it is (`{everyui: "client"}`, answered
-  * with its id), so a click goes back to the page that showed it rather than to any of the app's windows. */
+  * with its id), so a click goes back to the page that showed it rather than to any of the app's windows.
+  *
+  * Its importance: High and Urgent stay until the person answers them (`requireInteraction`), Min and Low make no
+  * sound and no vibration (`silent`). Its actions (`Notice.shownActions`) are buttons where the worker shows it (a
+  * notification of the page's own has none: the browser refuses them there), each handed back by the worker as
+  * `{everyui: "notice-act", notice, path, run, name, args}`: one that opens the app goes to its path in the window told
+  * (`ScreenManager.go`), which the worker brings forward, and one that runs an action runs the app's
+  * `BackgroundApp.onNoticeAction` with the notice's tag, the window left where it is. With no window of the app open,
+  * the worker opens the app at the path, or with `everyui-notice-action` in its address, which the page runs as it
+  * registers its BackgroundApp (`BackgroundAccess.registered`). */
 object Notices {
   private def window: js.Dynamic = dom.window.asInstanceOf[js.Dynamic]
   private def workers: js.Dynamic = dom.window.navigator.asInstanceOf[js.Dynamic].serviceWorker
@@ -70,17 +80,33 @@ object Notices {
       while (clicks.size > 100) clicks.remove(clicks.head._1)
       val options = js.Dynamic.literal(body = notice.body,
         data = js.Dynamic.literal(everyui = "notice", key = key, client = client))
+      // how much it interrupts: kept until answered, or quiet
+      val quiet = notice.importance == NoticeImportance.Min || notice.importance == NoticeImportance.Low
+      if (quiet) options.silent = true
+      if (notice.importance == NoticeImportance.High || notice.importance == NoticeImportance.Urgent)
+        options.requireInteraction = true
       if (notice.tag.nonEmpty) {
         options.tag = notice.tag
-        options.renotify = true
+        options.renotify = !quiet
       }
+      // its buttons, for the worker to show and hand back (`Notices.acted`)
+      val buttons = notice.shownActions.zipWithIndex.map { (a, i) => a.tap match {
+        case NoticeTap.OpenApp(path) => js.Dynamic.literal(id = "a" + i, title = a.label, path = path, run = false)
+        case NoticeTap.RunAction(name, args) => js.Dynamic.literal(id = "a" + i, title = a.label, run = true,
+          name = name, args = js.Dictionary(args.toSeq*))
+      } }
+      options.data.tag = notice.tag
+      if (buttons.nonEmpty) options.data.actions = js.Array(buttons*)
       // a conversation's titled with its sender and the conversation, its sender's face its icon where it names none
       val title = notice.conversation.map(_.heading(notice.title)).filter(_.nonEmpty).getOrElse(notice.title)
       val icon = if (notice.icon.nonEmpty) notice.icon
         else notice.conversation.flatMap(c => c.fetchedSender.orElse(c.fetchedPicture)).getOrElse("")
       if (icon.nonEmpty) options.icon = icon
       registration {
-        case Some(r) => r.showNotification(title, options).asInstanceOf[js.Promise[Any]]
+        case Some(r) =>
+          if (buttons.nonEmpty)
+            options.actions = js.Array(buttons.map(b => js.Dynamic.literal(action = b.id, title = b.title))*)
+          r.showNotification(title, options).asInstanceOf[js.Promise[Any]]
           .`catch`[Any]((e: Any) => Platform.log("notification not shown: " + WebErrors.message(e)))
         case None => try {
           val shownHere = js.Dynamic.newInstance(window.Notification)(title, options)
@@ -98,6 +124,16 @@ object Notices {
 
   private def clicked(key: String): Unit = clicks.remove(key).foreach(f => f())
 
+  /** A notice's button the worker handed back (`{everyui: "notice-act", ...}`): the app at its path, or the app's
+    * action run. */
+  private[render] def acted(data: js.Dynamic): Unit =
+    if (data.run.asInstanceOf[Boolean]) Background.noticeAction(String.valueOf(data.notice), String.valueOf(data.name),
+      data.args.asInstanceOf[js.Dictionary[Any]].toMap.map((k, v) => k -> String.valueOf(v))).start()
+    else {
+      val path = String.valueOf(data.path)
+      if (path.nonEmpty) everyui.app.screen.ScreenManager.running.foreach(_.go(path))
+    }
+
   /** The worker's messages to the page, heard from the first notification: which window this is, and a click. */
   private def listen(): Unit = if (!listening && hasWorkers) {
     listening = true
@@ -107,6 +143,7 @@ object Notices {
         val kind = String.valueOf(data.everyui)
         if (kind == "client") client = String.valueOf(data.id)
         else if (kind == "notice") clicked(String.valueOf(data.key))
+        else if (kind == "notice-act") acted(data)
       }
     })
     workers.addEventListener("controllerchange", (_: js.Any) => whoAmI())

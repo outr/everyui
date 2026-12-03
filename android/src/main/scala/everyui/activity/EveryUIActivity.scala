@@ -21,6 +21,8 @@ abstract class EveryUIActivity extends Activity {
     ServiceRuntime.init(this)
     Host.activity = this
     EveryUIActivity.presence.created(this)
+    // a notice's button that opened the app: the notice taken away (everyui.push.Notice's actions)
+    everyui.render.BackgroundAccess.cancelled(this, getIntent)
     everyui.network.NetworkBackend.init()   // rapid on a thread pool, before anything starts a Task
     // the time zone read again as Android says it changed, for the local times worked out from it
     everyui.render.ZoneWatch.start(this)

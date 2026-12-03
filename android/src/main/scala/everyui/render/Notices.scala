@@ -4,7 +4,7 @@ import android.app.{ActivityManager, Notification, NotificationManager, PendingI
 import android.content.Intent
 import android.os.Build
 import everyui.Permission
-import everyui.push.{ConversationLine, LargeIcon, Notice}
+import everyui.push.{ConversationLine, LargeIcon, Notice, NoticeImportance}
 import reactify.*
 
 import scala.collection.mutable
@@ -15,9 +15,25 @@ import scala.collection.mutable
   * what the tap does ([[tapped]]); one tapped after the app was closed only opens it. Not on a television, which shows
   * no notifications of this kind; Android 13 and later ask the person first (POST_NOTIFICATIONS in the manifest). A notice
   * of a conversation (`Notice.conversation`) is posted as the conversation's, stacked with its recent messages
-  * (`ConversationNotices`). */
+  * (`ConversationNotices`).
+  *
+  * Its importance is its channel's: Default on that channel, Min, Low and High (Urgent with it, the highest a channel
+  * is made at) each on one of their own beside it ("everyui.push.min", "everyui.push.low", "everyui.push.high"), which
+  * the person can quieten or turn off apart; before Android 8 the notification's priority, Urgent the highest. Its
+  * actions are buttons (`Notice.shownActions`): one that opens the app is its launch with the path, as an ongoing
+  * notice's is (`OngoingNotices.pending`), one that runs an action a broadcast to `BackgroundReceiver`, which runs the
+  * app's `BackgroundApp.onNoticeAction` with the notice's tag, open or closed; either takes the notice away. */
 object Notices {
   private val channel = "everyui.push"
+
+  /** The channel a notice of `importance` is posted on, its name's word, and its importance. */
+  private[render] def channelOf(importance: NoticeImportance): (String, String, NoticeImportance) = importance match {
+    case NoticeImportance.Default => (channel, "system.notifications", NoticeImportance.Default)
+    case NoticeImportance.Min => (channel + ".min", "system.notificationsSilent", NoticeImportance.Min)
+    case NoticeImportance.Low => (channel + ".low", "system.notificationsQuiet", NoticeImportance.Low)
+    case NoticeImportance.High | NoticeImportance.Urgent =>
+      (channel + ".high", "system.notificationsUrgent", NoticeImportance.High)
+  }
   private val notifications = "android.permission.POST_NOTIFICATIONS"
 
   def supported(): Boolean = !Platform.remoteNavigation()
@@ -53,13 +69,13 @@ object Notices {
       while (taps.size > 100) taps.remove(taps.head._1)
       val context = Host.activity
       val notify = manager
-      NoticeChannels.ensure(notify, channel, PushCopy.word("system.notifications"),
-        NotificationManager.IMPORTANCE_DEFAULT)
+      val (on, named, level) = channelOf(notice.importance)
+      NoticeChannels.ensure(notify, on, PushCopy.word(named), NoticeChannels.level(level))
       val launch = Option(context.getPackageManager.getLaunchIntentForPackage(context.getPackageName))
         .getOrElse(new Intent(Intent.ACTION_MAIN).setPackage(context.getPackageName))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
         .putExtra("everyui.notice", key)
-      val builder = NoticeChannels.builder(context, channel, NotificationManager.IMPORTANCE_DEFAULT)
+      val builder = NoticeChannels.builder(context, on, notice.importance)
         .setSmallIcon(NoticeIcon.small(context, notice.noticeIcon))
         .setContentTitle(notice.title)
         .setContentText(notice.body)
@@ -68,6 +84,12 @@ object Notices {
         .setContentIntent(PendingIntent.getActivity(context, key.hashCode, launch,
           PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
       notice.noticeColor.foreach(c => builder.setColor(NoticeIcon.argb(c)))
+      // its buttons: the app opened at a path, or its BackgroundApp's action run; either takes the notice away
+      val small = NoticeIcon.of(context)
+      notice.shownActions.zipWithIndex.foreach { (a, i) =>
+        builder.addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(context, small),
+          a.label, OngoingNotices.pending(context, notice.tag, a.tap, OngoingNotices.code(key, i + 1), Some(key))).build())
+      }
       val conversation = notice.conversation.filter(_ => ConversationNotices.supported)
       if (conversation.isEmpty) NoticeIcon.large(context, LargeIcon.of(notice)).foreach(b => builder.setLargeIcon(b))
       val post = () => {

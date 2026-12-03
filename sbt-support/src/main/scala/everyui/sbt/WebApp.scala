@@ -249,14 +249,33 @@ object WebApp {
        |self.addEventListener('message', e => {
        |  if (e.data && e.data.everyui === 'client' && e.source) tell(e.source, { everyui: 'client', id: e.source.id });
        |});
-       |const notice = (e, data) => e.waitUntil(
+       |// a notice the page showed (Platform.showNotice) clicked: the window that showed it told and focused; or one of its
+       |// buttons (data.actions): one that opens the app at a path tells the window that showed it (else the app's window
+       |// most recently in front) and focuses it, or opens the app at the path; one that runs the app's action
+       |// (BackgroundApp.onNoticeAction) tells a window without bringing it forward, or opens the app with
+       |// everyui-notice-action, which the page runs as it registers its BackgroundApp
+       |const notice = (e, data) => {
+       |  const chosen = e.action && Array.isArray(data.actions) ? data.actions.find(a => a.id === e.action) : null;
+       |  return e.waitUntil(
        |  (data.client ? self.clients.get(data.client) : Promise.resolve(undefined)).then(shower => windows().then(list => {
        |    const ours = list.filter(c => c.url.startsWith(self.registration.scope));
+       |    if (chosen) {
+       |      const act = { everyui: 'notice-act', notice: data.tag || '', path: chosen.path || '', run: !!chosen.run,
+       |        name: chosen.name || '', args: chosen.args || {} };
+       |      const to = shower || ours[0];
+       |      if (to) { tell(to, act); return chosen.run ? undefined : to.focus(); }
+       |      let at = new URL(chosen.run ? './' : chosen.path || './', self.registration.scope);
+       |      if (at.origin !== self.location.origin) at = new URL('./', self.registration.scope);
+       |      if (chosen.run) at.searchParams.set('everyui-notice-action',
+       |        JSON.stringify({ notice: act.notice, name: act.name, args: act.args }));
+       |      return self.clients.openWindow(at.href);
+       |    }
        |    if (shower) { tell(shower, { everyui: 'notice', key: data.key }); return shower.focus(); }
        |    if (!ours.length) return self.clients.openWindow(self.registration.scope);
        |    ours.forEach(c => tell(c, { everyui: 'notice', key: data.key }));
        |    return ours[0].focus();
        |  })));
+       |};
        |self.addEventListener('notificationclick', e => {
        |  e.notification.close();
        |  const data = e.notification.data;

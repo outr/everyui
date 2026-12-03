@@ -24,6 +24,7 @@ object Background {
     * build names it, the platform makes it ready by itself as well; registering it there changes nothing. */
   def register(app: BackgroundApp): Unit = {
     start(app)
+    BackgroundAccess.registered()
     Work.resume()
     Visits.resume()
   }

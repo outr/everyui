@@ -122,6 +122,11 @@ object FullDemos {
       BackgroundDemo.run()
       true
     }
+    else if (demo == "notices" || everyui.render.Platform.path().startsWith("/notices")) {
+      // the app's own notices with an importance and buttons (Notice.importance, Notice.actions)
+      NoticesDemo.run()
+      true
+    }
     else if (demo == "inbox" || everyui.render.Platform.path().startsWith("/inbox")) {
       // the home-screen widget's taps open the app at /inbox (InboxWidgets)
       InboxDemo.run()

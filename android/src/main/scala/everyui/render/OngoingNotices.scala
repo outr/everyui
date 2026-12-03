@@ -87,25 +87,31 @@ object OngoingNotices {
   catch { case t: Throwable => Platform.logError("ongoing: " + key + " not cleared", t) }
 
   // each of a notice's intents its own request code: Android tells PendingIntents apart by it, not by their extras
-  private def code(key: String, part: Int): Int = (key + "#" + part.toString).hashCode
+  private[render] def code(key: String, part: Int): Int = (key + "#" + part.toString).hashCode
 
-  private def pending(context: Context, key: String, tap: NoticeTap, code: Int): PendingIntent = tap match {
-    case NoticeTap.RunAction(name, args) => broadcast(context, BackgroundAccess.noticeIntent, key, name, args, code)
+  /** What a tap on a notice `key` (its tag) does, as an intent Android sends for it: `cancel` the notification's own
+    * tag where the tap takes it away (`Notices`, its buttons: an ongoing notice stays). */
+  private[render] def pending(context: Context, key: String, tap: NoticeTap, code: Int,
+                              cancel: Option[String] = None): PendingIntent = tap match {
+    case NoticeTap.RunAction(name, args) =>
+      broadcast(context, BackgroundAccess.noticeIntent, key, name, args, code, cancel)
     case NoticeTap.OpenApp(path) =>
       val launch = Option(context.getPackageManager.getLaunchIntentForPackage(context.getPackageName))
         .getOrElse(new Intent(Intent.ACTION_MAIN).setPackage(context.getPackageName))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
         .putExtra("path", path)
         .putExtra(BackgroundAccess.openedExtra, true)
+      cancel.foreach(c => launch.putExtra(BackgroundAccess.cancelExtra, c))
       PendingIntent.getActivity(context, code, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
   }
 
   private def broadcast(context: Context, action: String, key: String, name: String, args: Map[String, String],
-                        code: Int): PendingIntent = {
+                        code: Int, cancel: Option[String] = None): PendingIntent = {
     val intent = new Intent(context, classOf[BackgroundReceiver]).setAction(action)
       .putExtra(BackgroundAccess.noticeExtra, key)
       .putExtra(BackgroundAccess.actionExtra, name)
       .putExtra(BackgroundAccess.argsExtra, BackgroundAccess.bundle(args))
+    cancel.foreach(c => intent.putExtra(BackgroundAccess.cancelExtra, c))
     PendingIntent.getBroadcast(context, code, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
   }
 }

@@ -5620,9 +5620,33 @@ Platform.showNotice(Notice(sender, preview, tag = "conversation:" + id), () => o
   and runs `onClick` there; where that window has closed since, another of the app's comes to the front and nothing
   runs. `actions` are buttons on it (the first three, `NoticeAction`, as an ongoing notice's): `NoticeTap.OpenApp(path)`
   brings the window that asked to the front and goes to `path` in its screens, `NoticeTap.RunAction(name, args)` runs
-  the app's `BackgroundApp.onNoticeAction(tag, name, args)` (register it with `Background.register`). The web and
-  Android show neither the buttons nor the importance. macOS and Windows on the JavaFX desktop show nothing
-  (`Tray.notify` speaks to their notification centres from a tray).
+  the app's `BackgroundApp.onNoticeAction(tag, name, args)` (register it with `Background.register`). macOS and
+  Windows on the JavaFX desktop show nothing (`Tray.notify` speaks to their notification centres from a tray).
+
+  `importance` and `actions` on the web and Android (0.1.80):
+  - **The web.** `High` and `Urgent` stay until the person answers them (`requireInteraction`); `Min` and `Low` make
+    no sound and no vibration (`silent`, and a tag's replacement does not alert again); `Default` is as before. The
+    buttons are shown where the page's service worker shows the notice (a browser refuses buttons on a page's own
+    `Notification`, which shows none; Safari and Firefox show none either way, and Chrome at most two). A button is
+    handed back by the worker to the window that showed the notice (else the app's window most recently in front):
+    `OpenApp(path)` brings it forward and goes to `path` in its screens (`ScreenManager.go`), `RunAction(name, args)`
+    runs the app's `BackgroundApp.onNoticeAction(tag, name, args)` without bringing it forward. With no window of the
+    app open, `OpenApp` opens the app at its path, and `RunAction` opens it with `everyui-notice-action` in its address,
+    which the page runs, and takes out of its address, as the app registers its BackgroundApp (`Background.register`,
+    as it starts). Rebuild with this `WebApp.write` for the buttons: an older `sw.js` shows them and answers a tap as a
+    click.
+  - **Android.** Each importance is a channel the person can quieten or turn off apart: `Default` on the notifications'
+    own ("everyui.push", "Notifications"), `Low` on "everyui.push.low" ("Quiet notifications"), `Min` on
+    "everyui.push.min" ("Silent notifications") and `High` and `Urgent` on "everyui.push.high" ("Urgent
+    notifications", `IMPORTANCE_HIGH`, the highest a channel is made at: shown over what is on the screen); each name
+    in the device's language (`system.notifications*`); before Android 8 the notification's priority (`Urgent` the
+    highest). Android keeps a channel's importance as it was first made, and the person's own choice over it. The
+    buttons are the notification's actions: `OpenApp(path)` is the app's launch with the path, as an ongoing
+    notice's is, and `RunAction(name, args)` a broadcast to the app's `BackgroundReceiver` (declared where the build
+    names a `BackgroundApp`, `everyuiBackground`), which runs `onNoticeAction(tag, name, args)` with the app open or
+    closed. Either takes the notice away.
+  The example's `demo=notices` shows one of each importance, the urgent one with Open (`/notices/opened`) and Pause
+  (ExampleBackground's action).
   Its small icon is the app's `everyui_notice` drawable, as a push's is (monochrome white on transparent, at each
   density), the app's icon where it has none.
 

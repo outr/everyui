@@ -16,10 +16,14 @@ import everyui.font.MaterialIcon
   * and the conversation (`PushConversation.heading`).
   *
   * `importance` is how much it interrupts: on the Linux desktop its urgency (Min and Low low, High and Urgent
-  * critical, which a notification server keeps until it is dismissed). `actions` are buttons on it (the first
-  * `Notice.mostActions`), each opening the app at a path (`NoticeTap.OpenApp`, the window that asked brought to the
-  * front) or running the app's `BackgroundApp.onNoticeAction` with the notice's tag, the action's name and args
-  * (`NoticeTap.RunAction`), as an ongoing notice's do: shown on the Linux desktop. */
+  * critical, which a notification server keeps until it is dismissed); on Android its channel (Default the
+  * notifications' own, Min, Low and High, with Urgent, each a channel beside it the person quietens apart) and, before
+  * Android 8, its priority; on the web High and Urgent stay until answered (`requireInteraction`), Min and Low are
+  * silent. `actions` are buttons on it (the first `Notice.mostActions`), each opening the app at a path
+  * (`NoticeTap.OpenApp`, the window that asked brought to the front) or running the app's `BackgroundApp.onNoticeAction`
+  * with the notice's tag, the action's name and args (`NoticeTap.RunAction`), as an ongoing notice's do: on the Linux
+  * desktop, on Android (either takes the notice away; an action runs with the app closed too) and on the web where the
+  * page's service worker shows it (a browser shows a page's own notification with no buttons). */
 case class Notice(title: String, body: String = "", tag: String = "", icon: String = "", onlyWhenHidden: Boolean = true,
                   noticeIcon: Option[MaterialIcon] = None, noticeColor: Option[Color] = None,
                   conversation: Option[PushConversation] = None,

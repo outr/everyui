@@ -258,6 +258,16 @@ web_rtl_scroll() {
   echo "$RTL_SCROLL; revealed 500 along; the timeline kept its place"
 }
 
+# the page's own notices with an importance and buttons (demo=notices) in a headless Chrome, its worker as an app's
+# build writes it, served on a port of its own (webcheck's NoticeCheck): kept until answered or silent as their
+# importance says, Open and Pause as the urgent one's actions, each handed back by the worker doing its work
+web_notices() {
+  timeout 180 java -cp "$(cat webcheck/out/classpath.txt)" everyui.webcheck.NoticeCheck web/out-js \
+    > "$LOGS/web-notices.log" 2>&1 || { grep "\[notices\]" "$LOGS/web-notices.log"; return 1; }
+  grep -q "\[notices\] all passed" "$LOGS/web-notices.log" || { grep "\[notices\]" "$LOGS/web-notices.log"; return 1; }
+  echo "kept or silent as their importance says; Open and Pause shown and handed back to their work"
+}
+
 input_desktop() {
   command -v xvfb-run > /dev/null || { echo "xvfb-run not found"; return 1; }
   timeout 20 xvfb-run -a -s "-screen 0 1280x720x24" \
@@ -484,6 +494,64 @@ tvos_fps() { LIVE_SECONDS="${FPS_SECONDS:-60}" tools/tvos-run.sh; }
 
 # ── Roku ─────────────────────────────────────────────────────────────────────
 
+# the app's own notices with an importance and buttons (demo=notices): each importance on its channel (the default on
+# the notifications' own, Min, Low and High on channels of their own, at their importance), the urgent one with Open
+# and Pause; Pause tapped as the system taps it (its PendingIntent sent: NoticeTaps) runs ExampleBackground's
+# onNoticeAction and takes the notice away, and Open takes the app to /notices/opened and takes it away
+android_notices() {
+  local serial=${ANDROID_SERIAL:-$(adb devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')}
+  [ -n "$serial" ] || { echo "no Android emulator on adb"; return 1; }
+  local app=com.outr.everyui main=com.outr.everyui/everyui.activity.MainActivity status=0
+  adb -s "$serial" install -r android/out-apk/everyui.apk > /dev/null || return 1
+  [ "$(adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')" -ge 33 ] &&
+    adb -s "$serial" shell pm grant $app android.permission.POST_NOTIFICATIONS
+  adb -s "$serial" shell cmd notification cancel-all > /dev/null 2>&1 || adb -s "$serial" shell service call notification 1 > /dev/null
+  for tap in Pause Open; do
+    adb -s "$serial" logcat -c
+    adb -s "$serial" shell am start -S -n $main --es demo notices --es post 1 --es tap $tap > /dev/null || return 1
+    $CHECKS android-wait "$serial" "$LOGS/android-notices-$tap.log" --pattern "notices: tapped|notices: no |uncaught|FATAL" --timeout 60
+    sleep 3
+    adb -s "$serial" logcat -d -s everyui:I AndroidRuntime:E > "$LOGS/android-notices-$tap.log"
+    adb -s "$serial" shell dumpsys notification --noredact > "$LOGS/android-notices-$tap-dump.txt"
+    if grep -q "FATAL" "$LOGS/android-notices-$tap.log"; then echo "the app crashed"; status=1; fi
+    grep -q "notices: posted" "$LOGS/android-notices-$tap.log" || { echo "$tap: the notices were not posted"; status=1; }
+    grep -q "notices: tapped $tap" "$LOGS/android-notices-$tap.log" || { echo "$tap: not tapped"; status=1; }
+    if [ $tap = Pause ]; then
+      grep -q "example background: notice n-high action pause" "$LOGS/android-notices-$tap.log" ||
+        { echo "Pause did not run ExampleBackground's onNoticeAction"; status=1; }
+    else
+      grep -q "notices: opened at /notices/opened" "$LOGS/android-notices-$tap.log" ||
+        { echo "Open did not take the app to /notices/opened"; status=1; }
+    fi
+    # the urgent one taken away by its button; the other three still there
+    grep -q 'tag=tag:n-high' "$LOGS/android-notices-$tap-dump.txt" && { echo "$tap left the urgent notice up"; status=1; }
+    for t in n-default n-low n-min; do
+      grep -q "tag=tag:$t" "$LOGS/android-notices-$tap-dump.txt" || { echo "$tap: $t not shown"; status=1; }
+    done
+  done
+  # the channels, each at its importance (NotificationManager.IMPORTANCE_: MIN 1, LOW 2, DEFAULT 3, HIGH 4)
+  local dump="$LOGS/android-notices-Open-dump.txt"
+  for c in "everyui.push:3" "everyui.push.low:2" "everyui.push.min:1" "everyui.push.high:4"; do
+    local id=${c%:*} level=${c#*:}
+    grep -E "NotificationChannel\{mId='$id'" "$dump" | grep -q "mImportance=$level" ||
+      { echo "channel $id is not at importance $level"; status=1; }
+  done
+  # the urgent one, posted again by the second launch before Open was tapped, had both buttons
+  adb -s "$serial" logcat -c
+  adb -s "$serial" shell am start -S -n $main --es demo notices --es post 1 > /dev/null || return 1
+  $CHECKS android-wait "$serial" "$LOGS/android-notices-shown.log" --pattern "notices: posted|uncaught|FATAL" --timeout 60
+  sleep 2
+  adb -s "$serial" shell dumpsys notification --noredact > "$LOGS/android-notices-shown-dump.txt"
+  awk '/tag=tag:n-high/,/mAdjustments|NotificationRecord\(0x[0-9a-f]+: pkg=.*tag=tag:n-[dlm]/' "$LOGS/android-notices-shown-dump.txt" \
+    > "$LOGS/android-notices-high.txt"
+  grep -q '"Open"' "$LOGS/android-notices-high.txt" && grep -q '"Pause"' "$LOGS/android-notices-high.txt" ||
+    { echo "the urgent notice has no Open and Pause"; status=1; }
+  adb -s "$serial" shell am force-stop $app
+  adb -s "$serial" shell cmd notification cancel-all > /dev/null 2>&1 || true
+  [ $status = 0 ] && echo "each importance on its channel; Pause ran the BackgroundApp's action, Open went to its path, each taking the notice away"
+  return $status
+}
+
 acceptance() { tools/roku-acceptance.sh; }
 
 roku_frame() {
@@ -557,11 +625,13 @@ if [ $BUILT = 1 ] && [ $WEB_BUILT = 1 ]; then
   run "input: desktop (probe)" input-desktop.log input_desktop
   run "web: forms as autofill and password managers see them" web-autofill.log web_autofill
   run "web: a right-to-left rail in the browser's own scroll" web-rtl-scroll.log web_rtl_scroll
+  run "web: notices with an importance and buttons (demo=notices)" web-notices.log web_notices
 else
   skip "input: web (probe, then real DOM events)" "build failed"
   skip "input: desktop (probe)" "build failed"
   skip "web: forms as autofill and password managers see them" "build failed"
   skip "web: a right-to-left rail in the browser's own scroll" "build failed"
+  skip "web: notices with an importance and buttons (demo=notices)" "build failed"
 fi
 
 if [ $NATIVE = 1 ]; then
@@ -586,6 +656,7 @@ if [ $ANDROID = 1 ]; then
     run "Android: hung pies (demo=rings hung=1)" android-rings.log android_rings
     run "Android: boxes of lines under a finger and the wheel (demo=textscroll)" android-textscroll.log android_textscroll
     run "input: Android (probe, D-pad and a tap)" input-android.log input_android
+    run "Android: notices with an importance and buttons (demo=notices)" android-notices.log android_notices
     if [ $DURABLE_SERVER = 1 ]; then run "durable: Android emulator" durable-android.log durable_android; else skip "durable: Android emulator" "no server"; fi
   else
     skip "Android: AnimationExample frame" "APK did not build"
