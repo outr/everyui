@@ -105,5 +105,14 @@ class QtRichEditSpec extends AnyWordSpec with Matchers with OnQtThread {
       editor.markdown shouldBe markdown
       area.value() shouldBe typed.mkString("\n")
     }
+    "follow its own width, whatever it was made with" in onScreen { (editor, area) =>
+      editor.size.width @= 228.0
+      Abi.eui_test_pump(30.0)
+      area.size.width() shouldBe 228.0
+      editor.size.width @= 790.0
+      Abi.eui_test_pump(30.0)
+      area.size.width() shouldBe 790.0
+      area.field.get.size.width() should be > 700.0
+    }
   }
 }

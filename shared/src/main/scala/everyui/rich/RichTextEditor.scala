@@ -119,6 +119,9 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
     children += s
   }
   markdownArea.foreach { area =>
+    // as wide as the editor, whatever it is made with, as the surface is (a draft restored while its tab was still laid
+    // out kept the width it was made with, 228 in a column of 790)
+    area.size.width := size.width()
     area.value @= document().typed
     // what is typed is read into the document and never written back: the field keeps its words as typed (a line's
     // break with nothing yet after it) and its caret where it is. Read as typed (`RichDoc.fromTyped`): each new line a

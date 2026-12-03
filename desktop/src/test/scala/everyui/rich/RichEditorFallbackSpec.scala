@@ -93,5 +93,19 @@ class RichEditorFallbackSpec extends FxSpec {
       fx(area.value()) shouldBe typed
       fx(ui.children.clear())
     }
+    "follow its own width, whatever it was made with" in {
+      val editor = fx {
+        ui.children.clear()
+        val e = new RichTextEditor(width = 228.0)
+        ui.children += e
+        e
+      }
+      val area = fx(editor.children().collectFirst { case a: everyui.text.TextArea => a }.get)
+      fx(area.size.width()) shouldBe 228.0
+      fx(editor.size.width @= 790.0)
+      fx(area.size.width()) shouldBe 790.0
+      fx(area.field.get.size.width()) should be > 700.0
+      fx(ui.children.clear())
+    }
   }
 }
