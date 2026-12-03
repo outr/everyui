@@ -19,6 +19,8 @@
 #include <cstring>
 
 namespace eui {
+void backendReady();
+
 namespace {
 
 // a variant's enumerator as its number, -1 where it holds none: read from the variant's bytes where it holds an enum,
@@ -78,6 +80,7 @@ public:
   float volume = 1;
 
   EuiPlayer(uint64_t id, bool video) : id(id) {
+    backendReady();
     players.insert(this);
     player = new QMediaPlayer(this);   // (its sound routed as it opens a source: `route`)
     if (video) {
@@ -367,6 +370,7 @@ void eui_media_install() {
 // (QMediaFormat): a build whose FFmpeg has no H.264 or AAC says so. HLS is read by FFmpeg's own reader, its segments
 // H.264 and AAC. 1 or 0.
 int32_t eui_media_plays(const char *type) {
+  backendReady();
   using F = QMediaFormat;
   const QString t = QString::fromUtf8(type).section(';', 0, 0).trimmed().toLower();
   F::FileFormat file = F::UnspecifiedFormat;
@@ -501,6 +505,15 @@ void devicesLetGo() {
   devicesMaker = nullptr;
 }
 
+// the backend's thread done before the drawing thread makes anything of Qt Multimedia's (a player, a microphone's or the
+// speakers' stream) or asks what it decodes: that thread hands the backend to this one (`moveToThread`), which must not
+// run while this thread uses the backend and makes objects beside it (its children and posted events moved meanwhile).
+// Nothing to wait for once it is done, the rest of the backend's own making where it is not. (The maker is the drawing
+// thread's to wait for: another thread asking what plays, `Platform.canPlay` off it, waits for nothing, as before.)
+void backendReady() {
+  if (app && QThread::currentThread() == app->thread()) devicesLetGo();
+}
+
 void askDevices() {
   devicesWanted = true;
   if (devicesAsked || !devicesMayStart || !app) return;
@@ -575,6 +588,7 @@ void eui_audio_prepare() {
 
 // the default microphone at `rate` (or the nearest it takes): its number, and the rate it runs at; 0 where none opens
 uint64_t eui_audio_in(int32_t rate, int32_t *opened) {
+  backendReady();
   QAudioDevice in = QMediaDevices::defaultAudioInput();
   if (in.isNull()) return 0;
   QAudioFormat f = mono(rate);
@@ -617,6 +631,7 @@ void eui_audio_in_stop(uint64_t id) {
 
 // an output to the default speakers at `rate`: its number, 0 where none opens
 uint64_t eui_audio_out(int32_t rate) {
+  backendReady();
   QAudioDevice out = QMediaDevices::defaultAudioOutput();
   if (out.isNull()) return 0;
   auto *o = new Output;

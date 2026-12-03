@@ -104,6 +104,11 @@ struct Files : QWebEngineUrlSchemeHandler {
   }
 };
 Files *files = nullptr;
+// whether a reply from another thread is still posted to the drawing thread: no more once the guests are let go as the
+// application ends (`letGoAll`), where the threads that read the files (the program's, which go on to the process's end)
+// posted into a loop and an application being let go, and on into C's teardown of Qt's statics
+std::mutex replying;
+bool repliesTaken = true;
 
 const QString &markOf(uint64_t id);
 bool wheelSaid(uint64_t id, const QString &message);
@@ -987,6 +992,10 @@ void tileShown(Guest *g) {
 void letGoCall();
 
 void letGoAll() {
+  {
+    std::lock_guard<std::mutex> held(replying);
+    repliesTaken = false;
+  }
   for (Guest *g : guests) {
     delete g->view;
     g->view = nullptr;
@@ -1658,8 +1667,13 @@ void eui_web_reply(uint64_t job, const uint8_t *bytes, size_t length, const char
   if (!files) return;
   QByteArray data(reinterpret_cast<const char *>(bytes), qsizetype(length));
   QByteArray type(mime ? mime : "");
-  if (QThread::currentThread() == files->thread()) files->answer(job, data, type);
-  else QMetaObject::invokeMethod(files, [job, data, type] { if (files) files->answer(job, data, type); }, Qt::QueuedConnection);
+  if (QThread::currentThread() == files->thread()) {
+    if (repliesTaken) files->answer(job, data, type);
+    return;
+  }
+  std::lock_guard<std::mutex> held(replying);
+  if (repliesTaken)
+    QMetaObject::invokeMethod(files, [job, data, type] { if (files) files->answer(job, data, type); }, Qt::QueuedConnection);
 }
 
 
