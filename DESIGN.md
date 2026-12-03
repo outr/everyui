@@ -2601,10 +2601,11 @@ Native and on the JVM alike. 0.1.80 is made of streams: A the raster's idle fix,
 foundation (this), D editing and input on Quick, E embeds as WebEngineView items, F accessibility on Quick, G several
 windows in one runtime on both renderers, H the parity sweep, after which quick is the default.
 
-- **The switch.** `EVERYUI_QT_RENDERER` is `raster` (the default until H) or `quick`, read once in `eui_init`; any other
-  value is raster, said once on stderr. Quick needs a GPU API (OpenGL, Vulkan; Mesa's llvmpipe will do): where its scene
-  graph comes up as Qt's software adaptation, which draws no custom material, or fails (`sceneGraphError`), the window is
-  the raster's, with the same tree, said once. `EUI_INFO` names the renderer and its graphics API.
+- **The switch.** `EVERYUI_QT_RENDERER` is `quick` (the default from 0.1.80, once H closed parity; unset is quick) or
+  `raster`, read once in `eui_init`; any other value is the default, said once on stderr. Quick needs a GPU API (OpenGL, Vulkan; Mesa's llvmpipe will do): where its scene
+  graph comes up as Qt's software adaptation, which draws no custom material, or fails (`sceneGraphError`), every window is
+  the raster's, with the same tree, said once on stderr with why and how to choose raster outright (`fallBack`).
+  `EUI_INFO` names the renderer and its graphics API.
 - **One model, two views.** `Node` (everyui_qt.h) is the model: what the program set, and what the layer derives from it
   (its place in the window `ax`/`ay`, its own box `ownF`, its words measured, its motion's values now). Neither renderer
   owns it. Each keeps a view of a node: raster a QWidget (`Node::widget`, as before), quick an item (`EuiItem`, a
@@ -2670,9 +2671,11 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
 - **Where E and F go.** (D and F chose otherwise than first planned, for input and accessibility: below.) A WebEngineView is an item in the tree, drawn in the scene graph with the rest, so EveryUI's overlays over an embed are
   items above it, with no native window between. Accessibility was to be an interface per item, over `Node` as
   EuiAccessible is; F kept the model's tree and gave it the items' places ("Accessibility on Quick").
-- **Checks.** `QtOnDisplay` takes the renderer, so every spec run as a program can run on both. The display specs run
-  with quick on an X display of their own (`qt/quickTest`, `qtJvm/quickTest`: Xvfb through Qt's xcb, GL by Mesa's
-  llvmpipe; Qt's offscreen platform has no GL, and the software adaptation draws no custom material) at 1 and 1.75.
+- **Checks.** `QtOnDisplay` takes the renderer, so every spec run as a program can run on both. Every spec runs with
+  quick, the default, on an X display of its own (`test` and `testFull` on both editions, `qt/quickTest` and
+  `qtJvm/quickTest` the display specs again at 1.75: Xvfb through Qt's xcb, GL by Mesa's llvmpipe; Qt's offscreen
+  platform has no GL, and the software adaptation draws no custom material), and again with raster, the fallback,
+  offscreen (`rasterTest`; `scaledTest` at four scales); "The quick renderer, the default" below.
   `QtQuickParitySpec` draws the same tree both ways in one run, the quick window's pixels against raster's widgets
   drawn, and holds them to a small tolerance for anti-aliasing, for boxes, corners, borders, gradients, pictures,
   clips, transforms and words.
@@ -2944,7 +2947,7 @@ and which windows the app has.
   A table (a chart's `ChartTableView`: a header row, a header cell leading each row) is read by its rows, columns,
   cells, numbering, positions, spans and headers.
   The guest's page is held as raster holds it (the embed, a filler, the document, down and up).
-  Raster in `test`, quick in `quickTest`.
+  Quick in `test`, raster in `rasterTest`.
   `QtFloorAccessSpec` (the JVM edition) runs the same demo on Qt 6.4 itself: in the floor's container (its image, the
   libraries built there, the spec's JVM and class path mounted where they are, no network, as the person whose files
   they are), on the spec's display and bus outside it, and reads the table there, each cell by its table cell
@@ -3148,6 +3151,65 @@ one line that chooses it.
   against the system's Qt with embeds checks it has them. The test hooks hand a press to a popup of the app's that
   lies over the point (`eui_test_window_pointer` gives 2; `click` logs it), as the system gives a mouse's to the window
   on top. QtAirspaceSpec (both renderers): a dropdown opened, an option chosen, the page told, and the list gone.
+
+## The quick renderer, the default (2026-12-02)
+
+Matt's decision for 0.1.80: with every parity stream in (C, D, E, F, H1, H2, the crash and blur fixes, the a11y
+follow-ups), the Qt editions draw with quick unless told otherwise, and raster is the fallback.
+
+- **Choosing.** `eui_init` reads `EVERYUI_QT_RENDERER` once: unset or `quick` is quick, `raster` is raster, anything
+  else is quick, said once on stderr. Both editions and both ways of carrying Qt (a bundle, the system's) take the same
+  path: the choice is the layer's, in the one library, and a bundle's launcher passes the environment through.
+- **Falling back, said once.** Quick gives way to raster, every window with the same tree, where Qt Quick is asked for
+  its software adaptation (by the program, or by `QT_QUICK_BACKEND` or `QMLSCENE_DEVICE`, which Qt Quick reads only as
+  its scene graph starts: QtRendererSpec found such a run crashed as the offscreen one below did), where the platform
+  draws through no GPU API (Qt's offscreen, minimal, linuxfb and vnc platforms) or no OpenGL context can be made (both
+  checked once, before the first window: `noGpuHere`, a context made and dropped, a few milliseconds of the driver Qt
+  Quick loads anyway), where its scene graph comes up as the software adaptation, or where it fails (`sceneGraphError`).
+  Each says it on stderr itself, once whichever window finds it (`fallBack`): `[everyui] the quick renderer cannot draw here (<why>): raster, the fallback, draws every
+  window. ...`, with what quick needs and how to choose raster outright; Qt's own log would go to the journal where
+  stderr is no terminal. The check came of making quick the default: on Qt's offscreen platform (the smoke walk's, any
+  headless run) Qt Quick takes its software adaptation by itself, unasked (the platform says it renders nothing through
+  the RHI, which only Qt's private side reads; offscreen even where it can make a GLX context on an X display, as under
+  xvfb-run), and its renderer crashed on the first frame over the layer's own materials (a null in its node walk,
+  `__dynamic_cast` from `QSGNodeVisitorEx`), before `sceneGraphInitialized` could say it was software: every demo of
+  the smoke walk ended with SIGSEGV. Now an offscreen run says why and draws with raster. QtRendererSpec (both
+  editions, as a program): quick with nothing asked and for a name unknown (said once), raster asked for (nothing said),
+  and raster, said once, offscreen with an X display and without, with no GL on xcb (`QT_XCB_GL_INTEGRATION=none`) and
+  with the software adaptation asked for; the walk's `renderer` logs the layer's line.
+- **The specs.** `test` and `testFull` on both editions run every spec under quick, on an X display of their own
+  (`QtXvfb.shared`: one Xvfb per project for the sbt's life, named to the specs twice as `quickTest`'s are, stopped as
+  sbt ends; `Test / envVars` gains it on top of `qtSpecApps`, the rest of their environment). `rasterTest` runs every
+  spec again under raster, offscreen, with raster asked for by name (`QtXvfb.raster`), as `test` ran them before; the
+  native edition's `SpecEnvironment` asks for raster itself wherever it is not a quick run, the JVM's requires it.
+  `quickTest` is now the display specs at 1.75 alone (`test` has them at 1), and `scaledTest` stays raster's at four
+  scales. The landing tier runs `rasterTest` beside `testFull` wherever the Qt specs run (`Landing.qtRaster`), and
+  `releaseCheck` with every check. A spec whose expectation is a renderer's says which by its `assume` and its name:
+  raster's paint counts (QtPaintSpec, QtSpinSpec, QtAgentWorkSpec's repaint), quick's own counts (the same specs'
+  quick cases, QtAgentWorkSpec's layers: the marks drawn again through their layers alone, within raster's reach, and no
+  item or texture made again), the parity cases (QtQuickParitySpec, quick only: it draws both). The first run of the
+  whole suite under quick found nothing else: 553 of 554 passed, the one QtAgentWorkSpec's raster repaint count; on
+  master since (the calls, the backdrop video, the exit wrapped), 613 of 613 on Scala Native and 614 of 614 on the JVM
+  (one earlier JVM run lost QtCallSpec's quick call at a load of 50; it passed alone, 18 of 18, and in the next run).
+- **What the software RHI costs the specs.** Under quick the specs draw through Mesa's llvmpipe on the run's Xvfb;
+  measured on the shared machine the same afternoon (load 25 to 65 from other builds, so the clock's times are loose):
+  Scala Native's whole suite under raster offscreen 15 min 47 s (the old `testFull`, 538 passed) and 17 min 47 s
+  (`rasterTest`), under quick 17 min 13 s (`testFull`, 554 run: the quick-only cases now run, raster's are canceled);
+  the JVM's under raster 19 min 6 s (`rasterTest`), under quick 18 min 21 s (`testFull`). On master since, with more
+  specs: Scala Native's raster 18 min 34 s, quick 18 min 33 s (613 run); the JVM's raster 19 min 33 s, quick 19 min
+  40 s (614). Most of either is the
+  specs that run apps as programs and wait on them, not drawing; quick adds nothing that matters, and the Qt checks now
+  run the suite twice (`testFull` and `rasterTest`).
+- **What the default buys** (`--demo=agentwork`, Voidcraft's window while an agent works, on a private headless KWin
+  with GPU-backed EGL at 1.75, as "Qt: a window composed through the RHI" measured it; three runs of ten seconds each,
+  the same binary): quick 3.5 to 4.6 % of a core (the drawing thread 0.9 to 1.3 %, Qt Quick's render thread 2.5 to
+  3.2 %), raster's pixels 1.9 to 2.7 %, raster composed through the RHI (what an app with embeds had) 6.9 to 7.8 %.
+  Quick draws 31.4 frames a second on the motions' 30.4 ticks, syncs 154 nodes a second, draws the marks again through
+  92 layers a second (276,000 px/s) and makes 2 textures a second (the ticking time's words); raster paints 15 to 30
+  ms/s, the RHI 69 to 101 ms/s and composes 54 million px/s. At rest (`busy=0`) quick does nothing: 0.1 %, no frames.
+  So against what an app with an embed drew with before, quick takes about half the CPU and moves the drawing off the
+  drawing thread; against plain raster pixels it costs about 1.5 % of a core more, and some 160 MB more memory (311
+  MB against 148; the RHI's 347), Qt Quick's scene graph and the GL driver.
 
 ## Several windows in one runtime (2026-12-01)
 

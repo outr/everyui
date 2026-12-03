@@ -87,7 +87,7 @@ struct View {
   virtual bool deliver(QEvent *e) = 0;
 };
 
-// the first window's view, where it is not raster's own (EVERYUI_QT_RENDERER=quick): what says the quick renderer
+// the first window's view, where it is not raster's own (quick, the default): what says the quick renderer
 // draws; null under raster. Each window has its own (`Win::view`).
 EUI_SHARED extern View *view;
 // the view of the window a node is in (0: the first window's), null for a node in none or under raster
@@ -151,7 +151,7 @@ EUI_SHARED uint64_t rootNow(QWidget *model);
 Surface *rasterSurface();
 void rasterNow();
 // the quick renderer's view of a window and its surface (`made`), made by eui_init and eui_window_open for
-// EVERYUI_QT_RENDERER=quick (everyui_qt_quick_view.cpp): null where Qt Quick cannot draw here, and raster draws
+// the quick renderer, the default (everyui_qt_quick_view.cpp): null where Qt Quick cannot draw here, and raster draws
 View *quickView(QWidget *model, Surface **made);
 
 }  // namespace eui

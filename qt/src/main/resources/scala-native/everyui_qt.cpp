@@ -3826,13 +3826,15 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   input = new Input;
   app->installEventFilter(input);
   ticks = new Ticks;
-  // the renderer (DESIGN.md: "The Qt layer's two renderers"): raster's widgets, or Qt Quick's items drawn on the GPU,
-  // raster's widgets kept undisplayed beside them as the model of input until D, E and F
+  // the renderer (DESIGN.md: "The Qt layer's two renderers"): Qt Quick's items drawn on the GPU, the default from
+  // 0.1.80, raster's widgets kept undisplayed beside them as the model of input; or raster's widgets, the fallback, asked
+  // for by EVERYUI_QT_RENDERER=raster or taken where Qt Quick cannot draw (quickView, QuickView: said once on stderr)
   const QByteArray renderer = qgetenv("EVERYUI_QT_RENDERER");
-  if (renderer == "quick") view = wins[0]->view = quickView(window, &wins[0]->surface);
+  if (!renderer.isEmpty() && renderer != "raster" && renderer != "quick")
+    fprintf(stderr, "[everyui] EVERYUI_QT_RENDERER=%s is no renderer (quick, raster): quick, the default, draws\n",
+            renderer.constData());
+  if (renderer != "raster") view = wins[0]->view = quickView(window, &wins[0]->surface);
   if (view) surface = wins[0]->surface;
-  else if (!renderer.isEmpty() && renderer != "raster")
-    qWarning("EVERYUI_QT_RENDERER=%s is no renderer (raster, quick): raster draws", renderer.constData());
   if (!view) surface = rasterSurface();
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
   QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, [] { tellScheme(); });

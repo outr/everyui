@@ -50,6 +50,7 @@ class QtFloorAccessSpec extends AnyWordSpec with Matchers {
       while (!has && System.nanoTime() < until) Thread.sleep(100L)
       has
     }
+    // (drawn by raster, by name: the floor's container has no GL driver, so quick, the default, would fall back there)
     try {
       val ran = QtOnDisplay.run(command, Seq("--demo=access", "--size=" + ww + "x" + wh, "--position=" + wx + "," + wy,
         "--assets=" + QtOnDisplay.assets), walk, "1", dir, seconds = 400, renderer = "raster",

@@ -62,6 +62,8 @@ import everyui.render.Platform
   *   minimise      the window minimised, as its title bar's button does; close: closed as its close button closes it
   *   cursor        the cursor the window shows logged (`cursor <shape>`); focus: `focus <node> <active>` logged; popup:
   *                 `popup <open> <x> <y> <entries>`, a menu open over the window (a field's context menu)
+  *   renderer      the layer's own line logged (`renderer <line>`), which names the renderer drawing after Qt's
+  *                 version: `Quick (OpenGL)`, `Widgets (raster)`
   *   pick          the file chooser opened for a file (the desktop portal's where there is one), what it gives logged
   *   window        the window's native id and how many times its native surface has been let go, logged
   *   quit          the app ends
@@ -355,6 +357,8 @@ object QtWalk {
         case "minimise" => Abi.eui_window(0L, 0, 0, 5)
         case "close" => Abi.eui_window(0L, 0, 0, 4)
         case "cursor" => Platform.log("[walk] cursor " + Abi.eui_test_window_cursor().toString)
+        // the layer's own line, which names the renderer drawing (QtRendererSpec: quick, the default, or raster)
+        case "renderer" => Platform.log("[walk] renderer " + Abi.eui_get_str(0L, Ids.Info))
         case "popup" =>
           val out = new Array[Double](3)
           val open = Abi.eui_test_window_popup(out)

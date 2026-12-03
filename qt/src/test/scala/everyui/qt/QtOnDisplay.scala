@@ -21,7 +21,9 @@ object QtOnDisplay {
   val renderers: Seq[String] = Seq("raster", "quick")
 
   /** Whether this run of the specs draws with the quick renderer on an X display it started for itself, and named:
-    * `EVERYUI_QT_RENDERER=quick` and `EVERYUI_QT_SPEC_DISPLAY` the very display it is on (QtScaled's quick runs). */
+    * `EVERYUI_QT_RENDERER=quick` and `EVERYUI_QT_SPEC_DISPLAY` the very display it is on (`test` and `testFull`, quick being
+    * the default renderer, through QtXvfb.shared; QtScaled's quick runs). Raster's runs (`rasterTest`, `scaledTest`) are
+    * offscreen. */
   def quickRun: Boolean = sys.env.get("EVERYUI_QT_RENDERER").contains("quick") &&
     sys.env.get("EVERYUI_QT_SPEC_DISPLAY").exists(d => d.nonEmpty && sys.env.get("DISPLAY").contains(d))
 

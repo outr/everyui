@@ -12,7 +12,8 @@ import org.scalatest.wordspec.AnyWordSpec
   * the clock: everything that moves steps on one clock 30 times a second, the ring included (a ring past 24 points ran
   * the clock at 60 for the whole window, and in a window composed through the RHI every frame composes the whole window
   * again); the window and the photo repaint no more than the marks' squares and the ring's turned reach a step; and with
-  * nothing moving nothing wakes: no frames, no ticks, no paints. */
+  * nothing moving nothing wakes: no frames, no ticks, no paints. Under quick, the default renderer, which paints none of
+  * raster's, the marks are drawn again through their layers alone, within the same reach, and nothing is made again. */
 class QtAgentWorkSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with OnQtThread {
   QtLayerSpec.started
 
@@ -191,7 +192,8 @@ class QtAgentWorkSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll w
       }
     }
 
-    "repaint the photo and the panels only under the marks and the ring's turned reach, each step" in {
+    "repaint the photo and the panels only under the marks and the ring's turned reach, each step (raster)" in {
+      assume(QtOnDisplay.renderer == "raster", "raster's painting is counted here; the quick renderer paints none of it")
       val (totals, events) = report(2000.0)
       val ticks = number(totals, "on ([0-9.]+) ticks/s")
       // three glyphs (under 24 px square each, smoothed edges and all) and the ring turned (as far as its corners reach,
@@ -201,6 +203,24 @@ class QtAgentWorkSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll w
         number(totals, "window painted ([0-9]+) px/s") should (be > 0.0 and be < budget)
         // the panels drawn offscreen only under the marks too
         number(totals, "drawing ([0-9]+) px/s") should be < budget
+      }
+    }
+
+    "draw again no more than the marks and the ring's turned reach, each step, and make nothing (quick)" in {
+      assume(QtOnDisplay.renderer == "quick", "the quick renderer's own work is counted here; raster does none of it")
+      val (totals, events) = report(2000.0)
+      val ticks = number(totals, "on ([0-9.]+) ticks/s")
+      // the screen's pixels to each of the window's, squared: a layer's pixels are the screen's
+      val area = math.pow(sys.env.get("QT_SCALE_FACTOR").flatMap(_.toDoubleOption).getOrElse(1.0), 2)
+      // the same reach as raster's, in all over the report's two seconds (quick's counts are totals, not rates): the
+      // three glyphs and the ring are each drawn through a layer of their own (a small thing turned), nothing else is
+      val budget = 2.0 * ticks * (3 * 24.0 * 24.0 + 60.0 * 60.0) * area
+      withClue(totals + "\n" + events.mkString("\n")) {
+        number(totals, "quick drew ([0-9]+) frames") should be > 0.0
+        number(totals, "layers of ([0-9]+) px") should (be > 0.0 and be < budget)
+        // a turn is the item's transform: no item's nodes made again, no picture made into a texture
+        number(totals, "drew ([0-9]+) items again") shouldBe 0.0
+        number(totals, "made ([0-9]+) textures") shouldBe 0.0
       }
     }
 

@@ -2,15 +2,30 @@
 #include "everyui_qt_quick_view.h"
 
 #include <QApplication>
+#include <QOpenGLContext>
 #include <QPainter>
 #include <QSvgRenderer>
 #include <cmath>
+#include <cstdio>
 
 namespace eui {
 
 namespace {
 
 bool isEditor(int kind) { return kind == EUI_FIELD || kind == EUI_SECRET || kind == EUI_AREA; }
+
+// the quick renderer, the default, cannot draw here: said once on stderr itself (Qt's own log goes to the journal
+// where stderr is no terminal, and an app's log is its output), whichever window found it, with what to do about it,
+// before raster, the fallback, draws every window
+void fallBack(const QString &why) {
+  static bool said = false;
+  if (said) return;
+  said = true;
+  fprintf(stderr, "[everyui] the quick renderer cannot draw here (%s): raster, the fallback, draws every window. Qt "
+          "Quick needs a GPU API (OpenGL or Vulkan; Mesa's llvmpipe will do) and its graphics drivers; "
+          "EVERYUI_QT_RENDERER=raster chooses raster from the start\n", qPrintable(why));
+  fflush(stderr);
+}
 
 }  // namespace
 
@@ -35,13 +50,13 @@ QuickView::QuickView(QWidget *model)
   // a scene graph that cannot draw here (no GPU API, or Qt's software adaptation, which draws no custom material):
   // every window is raster's
   QObject::connect(quick, &QQuickWindow::sceneGraphError, quick, [](QQuickWindow::SceneGraphError, const QString &m) {
-    qWarning("EveryUI: Qt Quick cannot draw here (%s): raster draws", qPrintable(m));
+    fallBack("Qt Quick's scene graph failed: " + m);
     rasterNow();
   }, Qt::QueuedConnection);
   QObject::connect(quick, &QQuickWindow::sceneGraphInitialized, quick, [this] {
     QSGRendererInterface *r = quick->rendererInterface();
     if (view && r && r->graphicsApi() == QSGRendererInterface::Software) {
-      qWarning("EveryUI: Qt Quick came up as its software adaptation: raster draws");
+      fallBack("Qt Quick came up as its software adaptation, which draws no custom material");
       rasterNow();
     }
   }, Qt::QueuedConnection);
@@ -657,12 +672,41 @@ bool QuickView::seen(const Node &n) {
   return r.adjusted(-1, -1, 1, 1).intersects(QRectF(0, 0, quick->width(), quick->height()));
 }
 
+// why Qt Quick's scene graph will not draw through a GPU API here, or nothing where it will, worked out once, as the
+// first window is. Where the platform renders nothing through the RHI (Qt's offscreen, minimal, linuxfb and vnc
+// platforms: no RhiBasedRendering, which Qt Quick reads from the platform's private side, offscreen even where it can
+// make a GLX context on an X display) or has no GL (no driver, Wayland with no EGL: an OpenGL context made and
+// dropped, a few milliseconds of the driver Qt Quick loads anyway), Qt Quick takes its software adaptation by itself,
+// unasked, and its renderer crashed on the first frame over the layer's own materials (a null in its node walk,
+// before `sceneGraphInitialized` could say it); found when quick became the default and the smoke walk ran
+// offscreen. Another API asked for (QSG_RHI_BACKEND=vulkan) is Qt Quick's to start, and `sceneGraphError` says it
+// where it cannot.
+static QString noGpuHere() {
+  static const QString why = [] {
+    const QString platform = QGuiApplication::platformName();
+    if (platform == "offscreen" || platform == "minimal" || platform == "linuxfb" || platform == "vnc")
+      return "Qt's " + platform + " platform draws through no GPU API";
+    if (QQuickWindow::graphicsApi() != QSGRendererInterface::OpenGL) return QString();
+    QOpenGLContext probe;
+    return probe.create() ? QString() : "no OpenGL context can be made on Qt's " + platform + " platform";
+  }();
+  return why;
+}
+
 // the quick renderer's view of a window, where Qt Quick can draw with a GPU API here (a software adaptation asked for
 // draws no custom material); its window and raster's widget tree beside it, never on the screen
 View *quickView(QWidget *model, Surface **made) {
-  if (QQuickWindow::sceneGraphBackend() == QLatin1String("software") ||
-      QQuickWindow::graphicsApi() == QSGRendererInterface::Software) {
-    qWarning("EveryUI: Qt Quick is asked for its software adaptation, which draws no custom material: raster draws");
+  // (asked for by the program, or by Qt's variables, which Qt Quick reads only as its scene graph starts, too late to
+  // be told here: a run with QT_QUICK_BACKEND=software crashed as the offscreen platform did, below)
+  const auto software = [](const QByteArray &b) { return b == "software" || b == "softwarecontext"; };
+  if (software(QQuickWindow::sceneGraphBackend().toUtf8()) || software(qgetenv("QT_QUICK_BACKEND")) ||
+      software(qgetenv("QMLSCENE_DEVICE")) || QQuickWindow::graphicsApi() == QSGRendererInterface::Software) {
+    fallBack("Qt Quick is asked for its software adaptation, which draws no custom material");
+    return nullptr;
+  }
+  const QString noGpu = noGpuHere();
+  if (!noGpu.isEmpty()) {
+    fallBack(noGpu);
     return nullptr;
   }
   model->setAttribute(Qt::WA_DontShowOnScreen);

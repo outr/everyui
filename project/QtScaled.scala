@@ -13,9 +13,10 @@ object QtScaled {
   val specs: Seq[String] = Seq("QtLayerSpec", "QtRingSpec", "QtSpinSpec", "QtTextCentreSpec", "QtFontSizeSpec",
     "QtFontWeightSpec", "QtSelectionSpec", "QtBlockActionsSpec", "QtPaintSpec", "QtWheelSpec", "QtAreaBarSpec", "QtSvgPictureSpec").map("everyui.qt." + _)
 
-  /** The quick renderer's runs (`quickTest`, DESIGN.md: "The Qt layer's two renderers"): the same specs and
-    * QtQuickParitySpec, which draws each tree both ways, at 1 and 1.75, each on an X display of its own (QtXvfb). */
-  val quickScales: Seq[String] = Seq("1", "1.75")
+  /** The quick renderer's runs at another scale (`quickTest`, DESIGN.md: "The Qt layer's two renderers"): the same
+    * specs and QtQuickParitySpec, which draws each tree both ways, at 1.75, on an X display of its own (QtXvfb). Every
+    * spec runs under quick at 1 in `test` and `testFull` (quick is the default renderer from 0.1.80). */
+  val quickScales: Seq[String] = Seq("1.75")
   // and several windows in one runtime and popups, each drawn by it (its own Surface and View)
   // and the input and editing specs (DESIGN.md: "Input and editing on Quick"), which drive the layer's own hooks with
   // quick's window, its input glue and its editors' pictures in place; QtWindowInputSpec and QtWindowFocusSpec run both
@@ -25,10 +26,6 @@ object QtScaled {
     .map("everyui.qt." + _)
   val quickSpecs: Seq[String] = specs ++ inputSpecs ++ Seq("QtQuickParitySpec", "QtBackdropVideoSpec",
     "QtWindowsSpec", "QtWindowsProcessSpec", "QtWindowGeometrySpec", "QtPopupSpec").map("everyui.qt." + _)
-  /** The specs of embeds, and of what a screen reader reads, run as programs on displays of their own, each at the
-    * scales it chooses (QtOnDisplay), drawn by the quick renderer: run once, with the first scale's. */
-  val quickOnce: Seq[String] =
-    Seq("QtAirspaceSpec", "QtMonacoInputSpec", "QtTerminalRepliesSpec", "QtAccessSpec").map("everyui.qt." + _)
 
   /** The specs a run is held to where EVERYUI_QT_ONLY names some (a worker's loop: `EVERYUI_QT_ONLY=QtWindowsSpec`),
     * by their short names, comma separated; every one otherwise. */
@@ -39,25 +36,27 @@ object QtScaled {
     case None => specs
   }
 
-  /** Each scale's run of `renderer`: its scale, the specs it runs, and the environment it runs `f` in. */
-  private def runs(renderer: String)(g: (String, Seq[String], Map[String, String]) => Seq[String]): Seq[String] = {
+  /** Each scale's run of `renderer`: its scale, the specs it runs, and the environment it runs `f` in. `every`, where
+    * it names specs, is the raster run of all of them (`rasterTest`): at 1, offscreen, raster asked for by name, in the
+    * order sbt found them, as `testFull` runs them. */
+  private def runs(renderer: String, every: Seq[String])(g: (String, Seq[String], Map[String, String]) => Seq[String]): Seq[String] = {
     // (a scale whose runs EVERYUI_QT_ONLY leaves nothing of is not run: an empty run reads as a failed one)
     val f = (scale: String, specs: Seq[String], env: Map[String, String]) => {
       val kept = only(specs)
       if (kept.isEmpty) Nil else g(scale, kept, env)
     }
-    if (renderer == "quick") quickScales.flatMap(scale => QtXvfb.around(env =>
-      f(scale, quickSpecs ++ (if (scale == quickScales.head) quickOnce else Nil), env)))
-    else scales.flatMap(scale => f(scale, specs, Map.empty))
+    if (every.nonEmpty) f("1", every, QtXvfb.raster)
+    else if (renderer == "quick") quickScales.flatMap(scale => QtXvfb.around(env => f(scale, quickSpecs, env)))
+    else scales.flatMap(scale => f(scale, specs, QtXvfb.raster))
   }
 
   /** The specs in the Scala Native test `binary` (`tests` its suites, as sbt found them) at each scale: what failed,
     * each with its scale. The plugin's own adapter runs the binary, which takes the environment it is given (a test
-    * run of the plugin's own runs it in sbt's), with `apps`, what names the programs some specs run
-    * (Test / test / envVars). */
+    * run of the plugin's own runs it in sbt's), with `apps`, what names the programs some specs run. With `every`, each
+    * of `tests` under raster at 1 (`rasterTest`). */
   def native(binary: File, tests: Seq[TestDefinition], log: String => Unit, renderer: String = "raster",
-             apps: Map[String, String] = Map.empty): Seq[String] =
-    runs(renderer) { (scale, specs, env) =>
+             apps: Map[String, String] = Map.empty, every: Boolean = false): Seq[String] =
+    runs(renderer, if (every) tests.map(_.name).distinct else Nil) { (scale, specs, env) =>
       log("QT_SCALE_FACTOR=" + scale + " " + renderer)
       // what the binary says (Qt's warnings among it) to the log
       val said = scala.scalanative.build.Logger(_ => (), _ => (), log, log, log)
@@ -99,9 +98,11 @@ object QtScaled {
     }
 
   /** The specs on the JVM at each scale, a JVM forked from `java` with `options`, on `classpath`, in `dir`, with `env`
-    * as the specs' own runs have it: what failed, each with its scale (ScalaTest's own runner, its summary read). */
+    * as the specs' own runs have it: what failed, each with its scale (ScalaTest's own runner, its summary read). With
+    * `every`, those specs under raster at 1 (`rasterTest`). */
   def jvm(java: File, options: Seq[String], classpath: Seq[File], dir: File, env: Map[String, String],
-          log: String => Unit, renderer: String = "raster"): Seq[String] = runs(renderer) { (scale, specs, quick) =>
+          log: String => Unit, renderer: String = "raster", every: Seq[String] = Nil): Seq[String] =
+    runs(renderer, every.distinct) { (scale, specs, quick) =>
     log("QT_SCALE_FACTOR=" + scale + " " + renderer)
     val lines = scala.collection.mutable.Buffer.empty[String]
     val command = Seq(java.getAbsolutePath) ++ options ++ Seq("-cp", classpath.map(_.getAbsolutePath).mkString(":"),

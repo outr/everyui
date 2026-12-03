@@ -139,8 +139,8 @@ struct Win {
   bool closing = false;       // closing for good (its EUI_CLOSE 1 told): what it does as it goes is no going away
   bool seen = false;          // on the screen once (exposed): not shown before that is not away, but a launch
   bool away = false;          // away as last told (EUI_PRESENCE)
-  // the quick renderer's of it (EVERYUI_QT_RENDERER=quick): its QQuickWindow as the window model has one, and the items
-  // that draw its nodes; both null under raster, whose top level is the window
+  // the quick renderer's of it (the default; not EVERYUI_QT_RENDERER=raster): its QQuickWindow as the window model
+  // has one, and the items that draw its nodes; both null under raster, whose top level is the window
   Surface *surface = nullptr;
   View *view = nullptr;
 };

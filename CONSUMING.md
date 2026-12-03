@@ -7394,26 +7394,58 @@ under the app, as the LGPL asks, and the app's own code stays the app's. An AppI
 shared libraries with the app keeps them as separate `.so` files (never linked statically) and carries Qt's licence
 and where its source is.
 
-**Two renderers.** The layer draws with Qt Widgets' raster painting, or with Qt Quick's scene graph on the GPU, chosen
-as it starts by `EVERYUI_QT_RENDERER`: `raster` (the default for now) or `quick` (DESIGN.md: "The Qt layer's two
-renderers"). The app's code is the same under both. Quick needs a GPU API (OpenGL or Vulkan; Mesa's software llvmpipe
-will do): where Qt Quick comes up as its software adaptation, or cannot start, the window is raster's, said once on
-stderr, and `Platform.info` names the renderer drawing. What it draws is raster's, pixel for pixel where its own
-pictures are raster's (words, a blur, a small thing turned) and within anti-aliasing elsewhere (DESIGN.md: "The quick
-renderer at raster's parity"); the pointer, the wheel, touch, the keyboard, input methods and editing work under it as
-under raster (DESIGN.md: "Input and editing on Quick"), and a screen reader reads the same tree as under raster, each
-part where it is drawn (DESIGN.md: "Accessibility on Quick"). Every window of the app is drawn by it, each its own Qt
-Quick window, and a tray's popover too. An embed's web guest is Qt WebEngine Quick's WebEngineView in the scene graph,
-so overlays are drawn over it and a clear page shows what lies under it (`MonacoEditor(transparent = true)` over a
-picture shows the picture, where raster shows its box's colour); a player's frames are drawn as textures (DESIGN.md:
-"Embeds on Quick"). For an embed under it a user's machine needs Qt WebEngine's QML modules beside its runtime, and
-the Qt Quick Controls its delegates are made of (a page's tooltips, `alert`, `confirm` and `prompt`, its colour and
-file pickers; a `<select>` is Chromium's own list in a popup window and needs none): on Debian and Ubuntu
-`qml6-module-qtwebengine`, `qml6-module-qtwebengine-controlsdelegates`, `qml6-module-qtquick-controls`, `-templates`,
-`-layouts`, `-dialogs`, `-window` and `-shapes`, `qml6-module-qtqml-models`, `-workerscript` and
-`qml6-module-qt-labs-folderlistmodel` (`qt6-declarative` and `qt6-webengine` on Arch, Fedora's the same, have them).
-A bundled Qt carries them, and a link against the system's Qt with embeds checks it has them (`everyuiQtCheck`, and
-`everyuiQtJvmCheck` with `everyuiQtNatives := "host"`), naming those it does not (`QtPackages.webQml`).
+**Two renderers.** The layer draws with Qt Quick's scene graph on the GPU, the default from 0.1.80, or with Qt
+Widgets' raster painting, the fallback, chosen as it starts by `EVERYUI_QT_RENDERER`: unset or `quick` for quick,
+`raster` for raster (any other value is the default, said once on stderr) (DESIGN.md: "The Qt layer's two
+renderers"). The app's code is the same under both, on Scala Native and the JVM, bundled Qt or the system's. Quick needs
+a GPU API (OpenGL or Vulkan; Mesa's software llvmpipe will do): where Qt Quick comes up as its software adaptation
+(`QT_QUICK_BACKEND=software`, or a machine with no GL at all) or its scene graph cannot start (no GL driver;
+Qt's `offscreen`, `minimal`, `linuxfb` or `vnc` platform), every window is raster's, with the same tree, and the app
+says so once on stderr: `[everyui] the quick renderer cannot draw here (<why>): raster, the fallback, draws every window. ...`.
+`Platform.info` names the renderer drawing (`Quick (OpenGL)`, `Widgets (raster)`). What it draws is raster's, pixel
+for pixel where its own pictures are raster's (words, a blur, a small thing turned) and within anti-aliasing elsewhere
+(DESIGN.md: "The quick renderer at raster's parity"); the pointer, the wheel, touch, the keyboard, input methods and
+editing work under it as under raster (DESIGN.md: "Input and editing on Quick"), and a screen reader reads the same
+tree as under raster, each part where it is drawn (DESIGN.md: "Accessibility on Quick"). Every window of the app is
+drawn by it, each its own Qt Quick window, and a tray's popover too. An embed's web guest is Qt WebEngine Quick's
+WebEngineView in the scene graph, so overlays are drawn over it and a clear page shows what lies under it
+(`MonacoEditor(transparent = true)` over a picture shows the picture, where raster shows its box's colour); a
+player's frames are drawn as textures (DESIGN.md: "Embeds on Quick").
+
+On the system's Qt (the plain path) quick needs, beyond the runtime above (which has Qt Quick's library: the layer
+links it), Qt's GL glue for the platform and a GL driver: on Debian and Ubuntu `libqt6opengl6`, `qt6-qpa-plugins` (the
+xcb platform and its GL integrations) and Mesa's `libgl1`, `libegl1` and `libgl1-mesa-dri` (with `qt6-wayland` on
+Wayland); on Arch `qt6-declarative`, `qt6-wayland` and `mesa`; on Fedora `qt6-qtdeclarative`, `qt6-qtwayland` and
+`mesa-dri-drivers` (with `mesa-libEGL` and `mesa-libGL`). A desktop install has the GL driver; a minimal container or
+server often does not, and there the app falls back to raster as above. A bundled Qt (`everyuiQtBundle`) carries Qt Quick, its GL glue
+(`xcbglintegrations`) and the QML modules; the GL driver is always the system's. For an embed under quick a user's
+machine needs Qt WebEngine's QML modules beside its runtime, and the Qt Quick Controls its delegates are made of (a
+page's tooltips, `alert`, `confirm` and `prompt`, its colour and file pickers; a `<select>` is Chromium's own list in a
+popup window and needs none): on Debian and Ubuntu `qml6-module-qtwebengine`,
+`qml6-module-qtwebengine-controlsdelegates`, `qml6-module-qtquick-controls`, `-templates`, `-layouts`, `-dialogs`,
+`-window` and `-shapes`, `qml6-module-qtqml-models`, `-workerscript` and `qml6-module-qt-labs-folderlistmodel`
+(`qt6-declarative` and `qt6-webengine` on Arch, Fedora's the same, have them). A bundled Qt carries them, and a link
+against the system's Qt with embeds checks it has them (`everyuiQtCheck`, and `everyuiQtJvmCheck` with
+`everyuiQtNatives := "host"`), naming those it does not (`QtPackages.webQml`).
+
+#### Moving to the quick renderer (0.1.80)
+
+- **What apps see by default.** An app built on 0.1.80 draws with quick with nothing changed: no code, no setting. Its
+  windows look as they did under raster (the parity specs hold them to raster's pixels), its process holds more memory (Qt
+  Quick's scene graph and the GL driver: 33 MB more under Mesa's llvmpipe, about 160 MB more with a GPU driver, about
+  what raster composed through the RHI already held in an app with an embed), and what moves is drawn on Qt Quick's
+  render thread rather than painted on the drawing thread: Voidcraft's window while an agent works took about 4 % of
+  a core, where raster through the RHI took about 7 % and raster's plain pixels about 2.5 % (DESIGN.md: "The quick
+  renderer, the default"). Where quick cannot draw it says so once on stderr, as above; nothing else is said.
+- **Choosing raster.** `EVERYUI_QT_RENDERER=raster` in the app's environment: a `.desktop` file's
+  `Exec=env EVERYUI_QT_RENDERER=raster myapp`, a launcher script's `export`, or the person's shell. A bundle's launcher
+  passes the environment through. An app that wants raster always can set it in its own launcher; the layer reads it
+  once, in `eui_init`, so it cannot be changed while the app runs.
+- **Headless and CI.** Qt's `offscreen` platform has no GL of its own: an app run with `QT_QPA_PLATFORM=offscreen`
+  falls back to raster (said once), or set `EVERYUI_QT_RENDERER=raster` to say nothing. To check what quick draws,
+  run on a display of the check's own (Xvfb through Qt's xcb, GL by Mesa's llvmpipe), as EveryUI's own specs do.
+- **Packages.** On the plain path add the GL packages above to the app's dependencies (Qt Quick's library it already
+  links); without a GL driver the app still runs, drawn by raster.
 
 **Older Qt.** On Qt before 6.11 a switch is a check box to a screen reader (the same checked state); before 6.8 an
 announcement is an alert shown afresh, polite or not, and timers keep whole milliseconds; before 6.6 the embeds'

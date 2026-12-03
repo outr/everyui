@@ -18,8 +18,12 @@ import scala.sys.process.*
 object Landing {
   /** Each change of the shared layer reaches every backend: the specs of the three that run on this machine, and the
     * build of the others. */
-  val core: Seq[String] = Seq("desktop/testFull", "qt/testFull", "qtJvm/testFull", "web/fastLinkJS", "android/compile",
-    "roku/demoCheck", "tvos/emitSwift", "memory/memoryCheck", "switchPage/switchCheck", "callPage/callCheck")
+  val core: Seq[String] = Seq("desktop/testFull", "qt/testFull", "qtJvm/testFull", "qt/rasterTest", "qtJvm/rasterTest",
+    "web/fastLinkJS", "android/compile", "roku/demoCheck", "tvos/emitSwift", "memory/memoryCheck", "switchPage/switchCheck",
+    "callPage/callCheck")
+
+  /** The Qt specs drawn by raster, the fallback (`testFull` draws them with quick, the default renderer). */
+  val qtRaster: Seq[String] = Seq("qt/rasterTest", "qtJvm/rasterTest")
 
   /** The Qt checks that draw: what a change of the Qt backend asks for besides its specs. */
   val qtDrawn: Seq[String] = Seq("qt/qtSmoke", "qtJvm/qtSmoke", "qt/scaledTest", "qtJvm/scaledTest", "qt/quickTest",
@@ -38,7 +42,7 @@ object Landing {
   /** A path's checks: the first rule whose prefix it has. `None` for a path that needs none (words for people). */
   val rules: Seq[(String, Seq[String])] = Seq(
     "shared/" -> core, "app/" -> core, "reactive/" -> core, "network/" -> core, "assets/" -> core,
-    "desktop/" -> Seq("desktop/testFull", "qt/testFull", "qtJvm/testFull"),
+    "desktop/" -> (Seq("desktop/testFull", "qt/testFull", "qtJvm/testFull") ++ qtRaster),
     "web/" -> Seq("web/fastLinkJS", "memory/memoryCheck", "switchPage/switchCheck", "callPage/callCheck", "desktop/testFull"),
     "memory/" -> Seq("memory/memoryCheck", "desktop/testFull"),
     "tools/memory-baseline-web.md" -> Seq("memory/memoryCheck"),
@@ -47,8 +51,8 @@ object Landing {
     "published/android/" -> Seq("androidPublished/androidApiCheck"),
     "published/qt" -> Seq("qtPublished/packagedArtifacts", "qtJvmPublished/packagedArtifacts"),
     "published/" -> Seq("Test/compile"),
-    "qt/jvm/floor.Containerfile" -> Seq("qtJvmNatives/qtJvmLibraries", "qtJvm/testFull"),
-    "qt/" -> (Seq("qt/testFull", "qtJvm/testFull") ++ qtDrawn),
+    "qt/jvm/floor.Containerfile" -> Seq("qtJvmNatives/qtJvmLibraries", "qtJvm/testFull", "qtJvm/rasterTest"),
+    "qt/" -> (Seq("qt/testFull", "qtJvm/testFull") ++ qtRaster ++ qtDrawn),
     "compiler/" -> Seq("compiler/testFull", "roku/demoCheck", "tvos/emitSwift"),
     "compiler-api/" -> Seq("roku/demoCheck", "tvos/emitSwift"),
     "swift/" -> Seq("compiler/testFull", "tvos/emitSwift"),

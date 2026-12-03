@@ -673,10 +673,12 @@ lazy val desktop = (project in file("desktop"))
 //
 //   sbt qt/nativeLink                   qt/target/.../everyui-qt, a native binary
 //   sbt "qt/run --demo=widgets"         the example app, under xvfb-run or with QT_QPA_PLATFORM=offscreen here
-//   sbt qt/test                         the backend's specs, on Scala Native
+//   sbt qt/test                         the backend's specs, on Scala Native, drawn by the quick renderer (the default)
+//                                       on an X display of their own
+//   sbt qt/rasterTest                   every spec drawn by raster, the fallback, offscreen
 //   sbt qt/qtSmoke                      the example's demos walked headless, screenshots in qt/out-smoke
 //   sbt qt/scaledTest                   the specs that read pixels on a screen of 1, 1.25, 1.75 and 2 to the window's
-//   sbt qt/quickTest                    the same and QtQuickParitySpec drawn by the quick renderer, at 1 and 1.75
+//   sbt qt/quickTest                    the same and QtQuickParitySpec drawn by the quick renderer, at 1.75
 /** The libraries' releases with Scala Native artifacts (spice-client-curl; fabric-io), the same as every other module's
   * (spice from 1.10.16 names the curl driver's thread spice-curl for the system and hands what it learns to rapid's
   * pool; rapid from 2.9.12 holds no thread for a started fiber while it waits, and runs them on threads named
@@ -686,7 +688,9 @@ lazy val qtRapidVersion = rapidVersion
 lazy val qtFabricVersion = "1.30.7"
 @transient val qtSmoke = taskKey[Unit]("Link the Qt backend's example and walk its demos headless, a screenshot of each in qt/out-smoke")
 @transient val scaledTest = taskKey[Unit]("The Qt specs that read the window's pixels at QT_SCALE_FACTOR 1, 1.25, 1.75 and 2 (QtScaled)")
-@transient val quickTest = taskKey[Unit]("The Qt specs that read the window's pixels, and QtQuickParitySpec, drawn by the quick renderer at QT_SCALE_FACTOR 1 and 1.75, each on an X display of its own (QtScaled, QtXvfb)")
+@transient val quickTest = taskKey[Unit]("The Qt specs that read the window's pixels, and QtQuickParitySpec, drawn by the quick renderer at QT_SCALE_FACTOR 1.75, on an X display of its own (QtScaled, QtXvfb)")
+@transient val rasterTest = taskKey[Unit]("Every Qt spec drawn by the raster renderer, the fallback, offscreen (QtScaled)")
+@transient val qtSpecApps = taskKey[Map[String, String]]("The environment of the Qt specs but their display and renderer: the programs some of them run, and no bus of the desktop's")
 
 /** The Qt backend's sources, for a project over it: the example (`qt`, whose own they are), or an app of this build's
   * (the Monaco and terminal galleries), which enables sbt-everyui's EveryUIQtPlugin as an app does: that compiles and
@@ -873,15 +877,25 @@ lazy val qt = (project in file("qt"))
     // the specs that read the window's pixels at each QT_SCALE_FACTOR, the test binary run with it (QtScaled)
     scaledTest := {
       val binary = fileConverter.value.toPath((Test / nativeLink).value).toFile
-      val failed = QtScaled.native(binary, (Test / definedTests).value, streams.value.log.info(_))
+      val failed = QtScaled.native(binary, (Test / definedTests).value, streams.value.log.info(_),
+        apps = qtSpecApps.value)
       if (failed.nonEmpty) sys.error("the Qt specs failed at a scale: " + failed.mkString(", "))
     },
-    // the same and QtQuickParitySpec, drawn by the quick renderer (DESIGN.md: "The Qt layer's two renderers")
+    // the same and QtQuickParitySpec, drawn by the quick renderer at 1.75 (DESIGN.md: "The Qt layer's two renderers";
+    // `test` runs every spec under it at 1)
     quickTest := {
       val binary = fileConverter.value.toPath((Test / nativeLink).value).toFile
       val failed = QtScaled.native(binary, (Test / definedTests).value, streams.value.log.info(_), renderer = "quick",
-        apps = (Test / test / envVars).value)
+        apps = qtSpecApps.value)
       if (failed.nonEmpty) sys.error("the Qt specs failed under the quick renderer: " + failed.mkString(", "))
+    },
+    // every spec drawn by raster, the fallback, offscreen and asked for by name, as `test` ran them before quick was the
+    // default
+    rasterTest := {
+      val binary = fileConverter.value.toPath((Test / nativeLink).value).toFile
+      val failed = QtScaled.native(binary, (Test / definedTests).value, streams.value.log.info(_), apps = qtSpecApps.value,
+        every = true)
+      if (failed.nonEmpty) sys.error("the Qt specs failed under the raster renderer: " + failed.mkString(", "))
     },
   )
   .settings(qtNative(web = true, media = true, own = true))
@@ -892,7 +906,7 @@ lazy val qt = (project in file("qt"))
     everyuiQtEmbedded := Seq("everyui-airspace/**", "everyui-access/**"),
     // the apps the specs run as programs of their own on a display of theirs (QtOnDisplay): the example, the Monaco
     // gallery (QtMonacoInputSpec) and the terminal demo (QtTerminalRepliesSpec)
-    Test / test / envVars := Def.uncached((Test / test / envVars).value ++ Map(
+    qtSpecApps := Def.uncached(Map(
       // no bus of the desktop's: a spec that reaches one passes its own bus explicitly (Scala Native reads the environment
       // once, as it starts), so nothing here reaches the session's notification server or portal
       "DBUS_SESSION_BUS_ADDRESS" -> "unix:path=/nonexistent/everyui-qt-spec-bus",
@@ -901,7 +915,11 @@ lazy val qt = (project in file("qt"))
       "EVERYUI_QT_TERMINAL" -> fileConverter.value.toPath((terminalQt / Compile / nativeLink).value).toAbsolutePath.toString,
       // xterm.js's and Monaco's own files, the same page put in Chrome for QtGuestWheelSpec
       "EVERYUI_QT_TERMINAL_SITE" -> siteOf((terminalQt / Compile / managedResources).value, "xterm.js"),
-      "EVERYUI_QT_MONACO_SITE" -> siteOf((monacoQt / Compile / managedResources).value, "require.js")))
+      "EVERYUI_QT_MONACO_SITE" -> siteOf((monacoQt / Compile / managedResources).value, "require.js"))),
+    // the specs drawn by the quick renderer, the default (DESIGN.md: "The Qt layer's two renderers"), on an X display of
+    // their own kept for this sbt's runs of them (QtXvfb.shared); raster's run of every spec is `rasterTest`
+    Test / test / envVars := Def.uncached((Test / test / envVars).value ++ qtSpecApps.value ++
+      QtXvfb.shared(thisProject.value.id)),
   )
 
 // --- android: the Android Views backend --------------------------------------
@@ -1794,10 +1812,12 @@ lazy val qtHeaders = Def.task {
 // is final from JDK 22, which the JVM editions need (the build runs on 27).
 //
 //   sbt qtJvm/run                       the example on the JVM (under xvfb-run, or with QT_QPA_PLATFORM=offscreen)
-//   sbt qtJvm/test                      the backend's specs on the JVM (QtLayerSpec, PortalSpec, on buses of their own)
+//   sbt qtJvm/test                      the backend's specs on the JVM (QtLayerSpec, PortalSpec, on buses of their own),
+//                                       drawn by the quick renderer (the default) on an X display of their own
+//   sbt qtJvm/rasterTest                every spec on the JVM drawn by raster, the fallback, offscreen
 //   sbt qtJvm/qtSmoke                   the demos walked headless on the JVM, screenshots in qt/jvm/out-smoke
 //   sbt qtJvm/scaledTest                the specs that read pixels on a screen of 1, 1.25, 1.75 and 2 to the window's
-//   sbt qtJvm/quickTest                 the same and QtQuickParitySpec drawn by the quick renderer, at 1 and 1.75
+//   sbt qtJvm/quickTest                 the same and QtQuickParitySpec drawn by the quick renderer, at 1.75
 //   sbt qtJvm/qtJvmClasspath            the example's class path, for the checks (qt/check) and a native image
 //   sbt qtJvmNatives/qtJvmLibraries     the libraries, built in the container, in target/qt-jvm-natives
 @transient val qtJvmLibraries = taskKey[File]("Build the Qt layer's shared libraries against Qt 6.4 in a podman container of Ubuntu 24.04 (QtFloor): the directory they are in")
@@ -1922,9 +1942,9 @@ lazy val qtJvm = (project in file("qt/jvm"))
     Test / baseDirectory := (ThisBuild / baseDirectory).value,
     Test / javaOptions ++= forkedJvm ++ Seq("--enable-native-access=ALL-UNNAMED", "-Xss8m",
       "-Deveryui.qt.lib=" + (qtJvmNatives / qtJvmLibraries).value.getAbsolutePath),
-    Test / envVars ++= {
+    qtSpecApps := Def.uncached {
       val home = (target.value / "everyui-qt-jvm-spec-home").getAbsolutePath
-      Map("QT_QPA_PLATFORM" -> "offscreen", "XDG_CONFIG_HOME" -> home, "XDG_DATA_HOME" -> home,
+      QtXvfb.raster ++ Map("XDG_CONFIG_HOME" -> home, "XDG_DATA_HOME" -> home,
         "DBUS_SESSION_BUS_ADDRESS" -> "unix:path=/nonexistent/everyui-qt-jvm-bus",
         // the example's, the Monaco gallery's and the terminal demo's class paths, which QtAirspaceSpec, QtMonacoInputSpec
         // and QtTerminalRepliesSpec run as programs of their own (SpecApps)
@@ -1939,6 +1959,9 @@ lazy val qtJvm = (project in file("qt/jvm"))
         // the floor's image, which QtFloorAccessSpec runs the example in on Qt 6.4 (qtJvmLibraries made it)
         "EVERYUI_QT_FLOOR_IMAGE" -> QtFloor.image)
     },
+    // the specs drawn by the quick renderer, the default (DESIGN.md: "The Qt layer's two renderers"), on an X display of
+    // their own kept for this sbt's runs of them (QtXvfb.shared); raster's run of every spec is `rasterTest`
+    Test / envVars ++= Def.uncached(qtSpecApps.value ++ QtXvfb.shared(thisProject.value.id)),
     // the example's own guest (`--demo=airspace`: QtAirspaceSpec)
     Compile / unmanagedResourceDirectories += (file("app") / "qt" / "src" / "main" / "resources").getAbsoluteFile,
     qtJvmClasspath := {
@@ -1964,7 +1987,7 @@ lazy val qtJvm = (project in file("qt/jvm"))
       val conv = fileConverter.value
       val cp = (Test / fullClasspath).value.map(e => conv.toPath(e.data).toFile)
       val java = javaHome.value.map(_ / "bin" / "java").getOrElse(file(sys.props("java.home")) / "bin" / "java")
-      val failed = QtScaled.jvm(java, (Test / javaOptions).value, cp, (Test / baseDirectory).value, (Test / envVars).value,
+      val failed = QtScaled.jvm(java, (Test / javaOptions).value, cp, (Test / baseDirectory).value, qtSpecApps.value,
         streams.value.log.info(_))
       if (failed.nonEmpty) sys.error("the Qt specs on the JVM failed at a scale: " + failed.mkString(", "))
     },
@@ -1972,9 +1995,19 @@ lazy val qtJvm = (project in file("qt/jvm"))
       val conv = fileConverter.value
       val cp = (Test / fullClasspath).value.map(e => conv.toPath(e.data).toFile)
       val java = javaHome.value.map(_ / "bin" / "java").getOrElse(file(sys.props("java.home")) / "bin" / "java")
-      val failed = QtScaled.jvm(java, (Test / javaOptions).value, cp, (Test / baseDirectory).value, (Test / envVars).value,
+      val failed = QtScaled.jvm(java, (Test / javaOptions).value, cp, (Test / baseDirectory).value, qtSpecApps.value,
         streams.value.log.info(_), renderer = "quick")
       if (failed.nonEmpty) sys.error("the Qt specs on the JVM failed under the quick renderer: " + failed.mkString(", "))
+    },
+    // every spec drawn by raster, the fallback, offscreen and asked for by name, as `test` ran them before quick was the
+    // default
+    rasterTest := {
+      val conv = fileConverter.value
+      val cp = (Test / fullClasspath).value.map(e => conv.toPath(e.data).toFile)
+      val java = javaHome.value.map(_ / "bin" / "java").getOrElse(file(sys.props("java.home")) / "bin" / "java")
+      val failed = QtScaled.jvm(java, (Test / javaOptions).value, cp, (Test / baseDirectory).value, qtSpecApps.value,
+        streams.value.log.info(_), every = (Test / definedTests).value.map(_.name))
+      if (failed.nonEmpty) sys.error("the Qt specs on the JVM failed under the raster renderer: " + failed.mkString(", "))
     },
     // a native image of the example (GraalVM 25.3 or later, GRAALVM_HOME), the libraries in it as everyui-qt-jvm-natives
     // carries them, and the demos walked on it

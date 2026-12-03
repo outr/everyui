@@ -9,10 +9,10 @@ import java.io.File
   * on an X display of the spec's own (QtOnDisplay) at 1 and 1.75 screen pixels to the window's, with an AT-SPI bus of
   * the spec's own beside it (AtSpiBus: a session bus, the AT-SPI bus and its registry, none of them the person's) and a
   * reader of the spec's own on it (AtSpi, over EveryUI's D-Bus client). Drawn by the renderer the specs' own layer draws
-  * with (QtOnDisplay.renderer: raster in `test`, quick in `quickTest`), it must read the same either way (DESIGN.md:
-  * "Accessibility on Quick"): the app's two windows and nothing else, each where it is on the screen; each part's role,
-  * name, states, value, words and place, a turned box where it is drawn; the embed's guest's own page nested under the
-  * embed; and as the keys move the focus, the focus told, a field's caret and words, a window made active, and an
+  * with (QtOnDisplay.renderer: quick, the default, in `test`; raster in `rasterTest`), it must read the same either way
+  * (DESIGN.md: "Accessibility on Quick"): the app's two windows and nothing else, each where it is on the screen; each
+  * part's role, name, states, value, words and place, a turned box where it is drawn; the embed's guest's own page nested
+  * under the embed; and as the keys move the focus, the focus told, a field's caret and words, a window made active, and an
   * announcement. Places are the X screen's pixels, as Orca's pointer and a magnifier have them: the window's pixels
   * times the scale (DESIGN.md: "Accessibility on Quick", "Coordinates"), on the screen and in the window.
   * A heading says its level.

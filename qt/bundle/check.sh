@@ -42,10 +42,11 @@ from() { grep -q "$2/lib/libQt6Core.so.6" /proc/$1/maps 2>/dev/null && ! grep "l
 
 bundle=$(dirname "$example")
 
-# 1. it starts on X11 (xcb), its web guest in Qt WebEngine (the airspace demo), every library of Qt's from the bundle
+# 1. it starts on X11 (xcb), its web guest in Qt WebEngine (the airspace demo), every library of Qt's from the bundle,
+# drawn by raster, the fallback, asked for by name
 display 11; bus start
 log=$out/$label-start-xcb.log
-QT_QPA_PLATFORM=xcb "$example" --demo=airspace --auto=1 --assets="$assets" > "$log" 2>&1 &
+QT_QPA_PLATFORM=xcb EVERYUI_QT_RENDERER=raster "$example" --demo=airspace --auto=1 --assets="$assets" > "$log" 2>&1 &
 app=$!
 pids+=($app)
 seen=
@@ -61,17 +62,20 @@ else failed start-xcb "no 'airspace guest ready': $(tail -3 "$log" | tr '\n' ' '
 wait $app 2>/dev/null
 stop
 
-# 1b. the same drawn by the quick renderer, its web guest a WebEngineView whose QML modules (Qt WebEngine's, Qt Quick's
-# and its Controls', QtPackages.webQml) are the bundle's: its plugin loaded from it, and no module missing
+# 1b. the same drawn by the quick renderer, the default (no EVERYUI_QT_RENDERER), not fallen back to raster, its web
+# guest a WebEngineView whose QML modules (Qt WebEngine's, Qt Quick's and its Controls', QtPackages.webQml) are the
+# bundle's: its plugin loaded from it, and no module missing
 display 13; bus quick
 log=$out/$label-start-quick.log
-QT_QPA_PLATFORM=xcb EVERYUI_QT_RENDERER=quick "$example" --demo=airspace --auto=1 --assets="$assets" > "$log" 2>&1 &
+QT_QPA_PLATFORM=xcb "$example" --demo=airspace --auto=1 --assets="$assets" > "$log" 2>&1 &
 app=$!
 pids+=($app)
 seen=
 for _ in $(seq 600); do grep -q "airspace guest ready" "$log" && { seen=1; break; }; kill -0 $app 2>/dev/null || break; sleep 0.1; done
 if [ -n "$seen" ]; then
-  if ! grep -q "$bundle/qml/QtWebEngine/libqtwebenginequickplugin.so" /proc/$app/maps; then
+  if grep -q "the quick renderer cannot draw here" "$log"; then
+    failed start-quick "quick fell back to raster: $(grep -o "cannot draw here ([^)]*)" "$log" | head -1)"
+  elif ! grep -q "$bundle/qml/QtWebEngine/libqtwebenginequickplugin.so" /proc/$app/maps; then
     failed start-quick "Qt WebEngine's QML plugin is not the bundle's: $(grep -o '[^ ]*libqtwebenginequickplugin.so' /proc/$app/maps | head -1)"
   elif grep -qiE "is not installed|module .* not found|failed to load component" "$log"; then
     failed start-quick "a QML module is missing: $(grep -iE 'is not installed|not found|failed to load' "$log" | head -2 | tr '\n' ' ')"

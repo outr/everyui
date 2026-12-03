@@ -62,7 +62,7 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
     * pixels are the window's (a run at 1), within each of `level` (left, top, right, bottom in the window) what differs
     * by more than a level, anti-aliased or not. */
   private def drawn(scene: RenderNode => Unit, level: Seq[(Int, Int, Int, Int)] = Nil): List[String] = {
-    assume(quick, "the quick renderer draws this run (EVERYUI_QT_RENDERER=quick, qt/quickTest)")
+    assume(quick, "the quick renderer draws this run (EVERYUI_QT_RENDERER=quick on a display of its own: test and quickTest)")
     Abi.eui_window(0L, 800, 600, 1)
     val page = box(QtLayerSpec.rootNode, 0, 0, 800, 600, "#ffffff")
     try {
