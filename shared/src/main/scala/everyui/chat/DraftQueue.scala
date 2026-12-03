@@ -365,8 +365,12 @@ class DraftQueue(composer: Composer, field: Component) extends Container {
 
   // an action on the line: the focus, if it was on the line and the action took that away (the queue resumed, sent or
   // cleared), back to the field
-  private def action(words: String, glyph: Option[MaterialIcon], run: () => Unit): Button =
-    Component.heldAside(new Button(words, () => acted(run), ButtonStyle.Text, glyph, actionPoints))
+  private def action(words: => String, glyph: Option[MaterialIcon], run: () => Unit): Button = {
+    val b = Component.heldAside(new Button(words, () => acted(run), ButtonStyle.Text, glyph, actionPoints))
+    // its words as they read, following the language where they are words to read again (`Action.said`)
+    b.label := words
+    b
+  }
 
   private def acted(run: () => Unit): Unit = {
     val inside = Focus.focused().exists(f => (moreButton :: resumeButton :: rest()).exists(_ eq f))

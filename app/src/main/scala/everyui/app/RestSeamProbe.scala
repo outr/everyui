@@ -128,5 +128,25 @@ object RestSeamProbe {
       everyui.seam.Placement.Hover)
     check("action placement", placed.shown("a").map(_.id) == List("x", "h") &&
       placed.menu("a").map(i => if (i.separator) "-" else i.label) == List("M", "-", "Y"))
+    // a message's own action's label read again as its words change
+    val label = Var("one")
+    val asked = everyui.chat.ChatEntry.message("labels", everyui.chat.Participant("u", "Ada"), self = false, "Hi")
+    asked.actions @= List(everyui.chat.MessageAction.from(everyui.seam.Action.worded("w", label())(() => ())))
+    val view = new everyui.chat.MessageView(asked, true, 400.0, Var(0L), (text, _) => {
+      val t = new everyui.component.TextView
+      t.content := text()
+      t
+    })
+    owner.children += view
+    def buttons(c: everyui.component.Component): List[String] = c match {
+      case b: everyui.component.Button => List(b.label())
+      case box: Container => box.children().toList.flatMap(buttons)
+      case _ => Nil
+    }
+    val before = buttons(view)
+    label @= "two"
+    check("action labels", before == List("one") && buttons(view) == List("two"))
+    owner.children -= view
+    view.dispose()
   }
 }

@@ -237,7 +237,7 @@ object QueueChip {
   // a small round glyph that does something, for a pointer or a finger, the chip itself being the focus's stop; or,
   // given the chip it is on (the app's actions), a stop of its own, ringed in the accent with the focus on it and
   // Escape back to the chip; drawn at the chip's sizes (`chipLook`)
-  private def button(chipLook: QueueChipLook, glyph: MaterialIcon, tip: String, action: () => Unit,
+  private def button(chipLook: QueueChipLook, glyph: MaterialIcon, tip: => String, action: () => Unit,
                      stopOf: Option[Container] = None): Container = {
     val b = new Container {
       override def keepsEvent(e: KeyEvent): Boolean = (stopOf.nonEmpty && e.key == Key.Escape) || super.keepsEvent(e)
@@ -246,8 +246,9 @@ object QueueChip {
     b.size.width @= chipLook.button
     b.size.height @= chipLook.button
     b.radius @= chipLook.button / 2.0
-    b.tooltip @= tip
-    b.semantics @= Semantics.button(tip)
+    // (its words as they read, following the language where they are words to read again)
+    b.tooltip := tip
+    b.semantics := Semantics.button(tip)
     b.backgroundColor := (if (stopOf.nonEmpty && b.focusShown())
       FocusLook.groundOf(Theme.control(), if (b.event.pointer.over()) Theme.control() else Color.Clear)
       else if (b.event.pointer.over()) Theme.control() else Color.Clear)

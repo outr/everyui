@@ -1,11 +1,12 @@
 package everyui.seam
 
-import everyui.chat.{ChatEntry, MessageAction, Participant, Transcript}
+import everyui.chat.{ChatEntry, Composer, DraftQueue, MessageAction, MessageText, MessageView, Participant, QueueChip,
+  QueuedCtx, Transcript}
 import everyui.FxSpec
 import everyui.font.MaterialIcon
 import everyui.i18n.{Language, Strings, Words}
 import everyui.markdown.{BlockAction, MarkdownBlock}
-import everyui.component.IconButton
+import everyui.component.{Button, Component, IconButton}
 import reactify.*
 
 /** An Action's words follow a change of language where it is given them as words to read again (`Action.worded`,
@@ -74,6 +75,71 @@ class ActionWordsSpec extends FxSpec {
       } finally fx {
         everyui.ui.children -= t
         t.dispose()
+        Words.remove("de", Set("app.quote"))
+        Words.remove("en", Set("app.quote"))
+      }
+    }
+
+    "follow the language on a message's own actions, a queued message's chip and a paused queue's line" in {
+      fx(Words.add("de", Map("app.quote" -> "Zitieren")))
+      fx(Words.add("en", Map("app.quote" -> "Quote")))
+      val quote = Action.worded("quote", Words("app.quote"), MaterialIcon.FormatQuote)(() => ())
+      val plain = Action.now("pin", "Pin", MaterialIcon.PushPin)(() => ())
+      // a message's own actions under its bubble (`ChatEntry.Message.actions`): every label bound to `said`
+      val m = ChatEntry.message("m", Participant("u", "Ada"), self = false, "Hi")
+      fx(m.actions @= List(MessageAction.from(quote), MessageAction.from(plain)))
+      val view = fx(new MessageView(m, true, 600.0, Var(0L), MessageText.plain(_, _)))
+      // a composer with a message queued, and the queue paused
+      var made: Option[Composer] = None
+      val c = fx {
+        var c: Composer = null
+        c = new Composer(_ => (), touch = false)
+        made = Some(c)
+        c.queueWhileBusy @= true
+        c.queueSettle @= 0.05
+        c.queueStartWait @= 5.0
+        c.size.width @= 900.0
+        c.draftActions.add(ActionProvider("quote", (_: QueuedCtx) => List(quote)), before = "queue")
+        c.pausedActions.add(ActionProvider("quote", (_: Composer) => List(quote)))
+        everyui.ui.children ++= Vector(view, c)
+        c.focusField()
+        c.busy @= true
+        c.text @= "A"
+        c
+      }
+      try {
+        // (on the FX thread, inside `eventually`)
+        def under(x: Component): Vector[Component] = x +: x.childComponents.toVector.flatMap(under)
+        def rowLabels: List[String] = under(view).collect { case b: Button => b.label() }.toList
+        def chip: Option[QueueChip] = under(c).collectFirst { case q: DraftQueue => q }.flatMap(_.all.headOption)
+        def chipTips: List[String] = chip.toList.flatMap(ch => ch.actionButtons.map(_.tooltip()).toList :+
+          ch.editButton.tooltip())
+        def lineLabels: List[String] = under(c).collectFirst { case q: DraftQueue => q }.toList
+          .flatMap(_.shown.collect { case b: Button => b.label() })
+        fx(c.send())
+        eventually(chip.nonEmpty) shouldBe true
+        fx {
+          c.stop()
+          c.busy @= false
+        }
+        eventually(rowLabels == List("Quote", "Pin")) shouldBe true
+        eventually(chipTips == List("Quote", "Edit")) shouldBe true
+        eventually(lineLabels == List("Resume", "Send next", "Clear queue", "Quote")) shouldBe true
+        in("de") {
+          eventually(rowLabels == List("Zitieren", "Pin")) shouldBe true
+          eventually(chipTips == List("Zitieren", "Bearbeiten")) shouldBe true
+          eventually(lineLabels.headOption.contains("Fortsetzen") && lineLabels.lastOption.contains("Zitieren")) shouldBe
+            true
+        }
+        eventually(rowLabels == List("Quote", "Pin")) shouldBe true
+        eventually(chipTips == List("Quote", "Edit")) shouldBe true
+        eventually(lineLabels == List("Resume", "Send next", "Clear queue", "Quote")) shouldBe true
+      } finally fx {
+        everyui.ui.children -= view
+        everyui.ui.children -= c
+        view.dispose()
+        made.foreach(_.dispose())
+        everyui.focus.Focus.focused @= None
         Words.remove("de", Set("app.quote"))
         Words.remove("en", Set("app.quote"))
       }

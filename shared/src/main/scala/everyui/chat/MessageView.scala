@@ -591,8 +591,8 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
         override def keysFor(e: KeyEvent): Option[() => Unit] =
           MessageView.this.keys.find(e, new MessageView.KeyCtx(MessageView.this, "actions"))
       }
-      // its words following the language, where they are given as words to read again
-      if (a.words.nonEmpty) b.label := a.said
+      // its words as they read, following the language where they are given as words to read again
+      b.label := a.said
       b
     }.toVector
     buttons.zipWithIndex.foreach { case (b, i) =>
