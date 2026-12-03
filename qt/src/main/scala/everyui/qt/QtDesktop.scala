@@ -42,6 +42,8 @@ object QtDesktop {
     def arg(name: String): Option[String] = args.collectFirst { case a if a.startsWith("--" + name + "=") => a.drop(name.length + 3) }
     Host.app = title
     Windows.id = if (id.nonEmpty) id else Windows.idOf(title)
+    // what the network client says it is (its User-Agent), where the app has not said: its title and build
+    if (!everyui.network.UserAgent.named) everyui.network.UserAgent.name(title.trim.replace(' ', '-'), arg("build").getOrElse(""))
     Windows.args = args.toSeq
     Host.args = args.collect { case a if a.startsWith("--") && a.contains('=') =>
       val eq = a.indexOf('='); a.substring(2, eq) -> a.substring(eq + 1) }.toMap
@@ -75,6 +77,7 @@ object QtDesktop {
       System.err.println("[everyui] the Qt layer did not start")
       System.exit(1)
     }
+    everyui.network.UserAgent.runsOn(System.getProperty("os.name", "Linux") + "; " + Host.getStr(0L, Ids.Toolkit))
     at.foreach((x, y) => Abi.eui_window_place(0L, x, y))
     Option(new File(Host.assets, "fonts").listFiles()).getOrElse(Array.empty[File])
       .filter(f => f.getName.endsWith(".ttf") || f.getName.endsWith(".otf"))

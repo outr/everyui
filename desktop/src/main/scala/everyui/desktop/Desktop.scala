@@ -52,6 +52,8 @@ object Desktop {
 
     Host.app = title
     Windows.id = if (id.nonEmpty) id else Windows.idOf(title)
+    // what the network client says it is (its User-Agent), where the app has not said: its title and build
+    if (!everyui.network.UserAgent.named) everyui.network.UserAgent.name(title.trim.replace(' ', '-'), arg("build").getOrElse(""))
     Windows.args = args.toSeq
     Host.args = args.collect { case a if a.startsWith("--") && a.contains('=') =>
       val eq = a.indexOf('='); a.substring(2, eq) -> a.substring(eq + 1) }.toMap
@@ -71,6 +73,8 @@ object Desktop {
     if (Desktop.nativeMac) Desktop.watchStart(started)
     javafx.application.Platform.startup(() => {
       started.set(true)
+      everyui.network.UserAgent.runsOn(System.getProperty("os.name", "") + "; JavaFX " +
+        System.getProperty("javafx.runtime.version", System.getProperty("javafx.version", "")))
       Desktop.named(Windows.id)
       // the app goes on with no window shown while something keeps it (a tray icon), else ends with its last window
       javafx.application.Platform.setImplicitExit(false)

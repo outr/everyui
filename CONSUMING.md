@@ -4816,6 +4816,27 @@ call asks, `HttpCall(..., credentials = true)`, and that server must then answer
 `Access-Control-Allow-Origin` (not `*`) and `Access-Control-Allow-Credentials: true`. Elsewhere there is no browser
 and `credentials` means nothing.
 
+**Who the app says it is (`everyui.network.UserAgent`, 0.1.80).** Every request and socket of `Network` (and
+`NetworkBackend`) goes with EveryUI's User-Agent, `<App>/<version> EveryUI/<version> (<system>)`, in place of the
+client's own: `Voidcraft/1.4.0 EveryUI/0.1.80 (Linux; Qt 6.12.0)`, where before the JVM's said `Java-http-client/25`,
+Qt's libcurl nothing and Android's OkHttp `okhttp/<version>`, which is all a server listing its sessions could show. A
+request with a User-Agent of its own keeps it.
+
+```scala
+UserAgent.name("Voidcraft", "1.4.0")   // once, as the app starts (before its first request)
+UserAgent.set("Voidcraft-Desktop/1.4.0 (+https://voidcraft.ai)")   // or a whole agent of the app's own; "" for EveryUI's again
+```
+
+- **The app**: where it names none, the launch's title and build (`--build=`) on the desktops, and on Android its
+  label and its version's name.
+- **EveryUI's release**: `EveryUIRelease.version` (EveryUIReleaseSpec holds it to the build's version).
+- **The system**: `Linux; Qt 6.12.0` on Qt, `Linux; JavaFX 25.0.1` on the JavaFX desktop, `Android 14; Pixel 8` on
+  Android.
+- **Where**: Qt's libcurl (both ways), the JVM's client (the JavaFX desktop and Qt's JVM edition: requests, and
+  sockets, which EveryUI opens through the JDK with their headers, as spice 1.10.21's JVM socket drops them), and
+  Android's OkHttp for requests; Android's sockets still say OkHttp's own until spice's OkHttp socket passes its
+  headers on. A browser always sends its own (the page cannot set it), and a Roku's and an Apple TV's are theirs.
+
 ## Uploads: multipart forms (`everyui.network`)
 
 `HttpCall.multipart(url, parts)` is a multipart/form-data POST, as a browser sends a form: fields of text and files.

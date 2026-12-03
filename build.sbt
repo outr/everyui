@@ -810,6 +810,8 @@ lazy val qt = (project in file("qt"))
     Test / unmanagedSourceDirectories += baseDirectory.value / "src" / "test" / "native" / "scala",
     // shared specs of plain Scala, run on Scala Native as well, beside the backend's own (QtLayerSpec)
     Test / unmanagedSources ++= Seq("app/PathHistorySpec.scala", "app/PresenceSpec.scala", "app/BusySpec.scala",
+      // EveryUI's User-Agent, against a server of the spec's own (both editions' network clients)
+      "network/UserAgentSpec.scala", "network/HeaderServer.scala",
       "log/RedactSpec.scala", "log/AnsiParserSpec.scala", "log/LogClassifierSpec.scala",
       "trickplay/BifIndexSpec.scala", "trickplay/Bifs.scala", "event/FlingSpec.scala",
       // the scan of the sources' regular expressions, which RegexOnNativeSpec compiles with Native's own regex
@@ -1862,6 +1864,8 @@ lazy val qtJvm = (project in file("qt/jvm"))
     // of the run's own, and no bus of the desktop's
     Test / unmanagedSourceDirectories ++= Seq("scala", "jvm/scala").map(d => (file("qt") / "src" / "test" / d).getAbsoluteFile),
     Test / unmanagedSources ++= Seq("app/PathHistorySpec.scala", "app/PresenceSpec.scala", "app/BusySpec.scala",
+      // EveryUI's User-Agent, against a server of the spec's own (both editions' network clients)
+      "network/UserAgentSpec.scala", "network/HeaderServer.scala",
       "log/RedactSpec.scala", "log/AnsiParserSpec.scala", "log/LogClassifierSpec.scala",
       "trickplay/BifIndexSpec.scala", "trickplay/Bifs.scala", "event/FlingSpec.scala",
       "tray/QuietBus.scala", "tray/FakeNotify.scala", "tray/FakeNotifications.scala", "tray/FakeNotificationPortal.scala",

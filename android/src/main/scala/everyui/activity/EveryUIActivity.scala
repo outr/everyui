@@ -24,6 +24,7 @@ abstract class EveryUIActivity extends Activity {
     // a notice's button that opened the app: the notice taken away (everyui.push.Notice's actions)
     everyui.render.BackgroundAccess.cancelled(this, getIntent)
     everyui.network.NetworkBackend.init()   // rapid on a thread pool, before anything starts a Task
+    EveryUIActivity.agent(this)
     // the time zone read again as Android says it changed, for the local times worked out from it
     everyui.render.ZoneWatch.start(this)
     // a frame the loop asked for and never had is asked for again, and logged with where the loop was woken from
@@ -334,4 +335,16 @@ object EveryUIActivity {
     * process makes (ActivityPresence). */
   private val presence = new ActivityPresence(new everyui.app.Presence(() => everyui.render.Platform.away(),
     () => everyui.render.Platform.resumed()))
+
+  /** What the network client says it is (`UserAgent`), as the first activity is made: the app by its label and its
+    * version's name where it has not named itself, on Android's release and the device's model. */
+  private def agent(activity: Activity): Unit = {
+    if (!everyui.network.UserAgent.named) {
+      val label = String.valueOf(activity.getApplicationInfo.loadLabel(activity.getPackageManager)).trim.replace(' ', '-')
+      val version = try Option(activity.getPackageManager.getPackageInfo(activity.getPackageName, 0).versionName).getOrElse("")
+        catch { case _: Throwable => "" }
+      everyui.network.UserAgent.name(label, version)
+    }
+    everyui.network.UserAgent.runsOn("Android " + android.os.Build.VERSION.RELEASE + "; " + android.os.Build.MODEL)
+  }
 }

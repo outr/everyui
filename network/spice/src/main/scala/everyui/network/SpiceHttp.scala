@@ -52,8 +52,19 @@ object SpiceHttp {
     case _ => -1L
   }
 
-  def webSocket(client: HttpClient, url: String): WebSocket =
-    client.implementation.instance(client).webSocket(URL.parse(url), Headers.empty)
+  /** A socket to `url`, opened with `headers` (the agent's: `agentHeaders`, where the client passes them on). */
+  def webSocket(client: HttpClient, url: String, headers: Headers = Headers.empty): WebSocket =
+    client.implementation.instance(client).webSocket(URL.parse(url), headers)
+
+  /** EveryUI's User-Agent (`UserAgent`) as a socket's opening headers. */
+  def agentHeaders: Headers = Headers.empty.withHeader("User-Agent", UserAgent())
+
+  /** `call` with EveryUI's User-Agent (`UserAgent`), unless it names one of its own: for a client that lets a request
+    * say it, which a browser does not (its own always goes, and one of the page's would have the server asked first,
+    * CORS's preflight). */
+  def withAgent(call: HttpCall): HttpCall =
+    if (call.headers.exists(_._1.toLowerCase == "user-agent")) call
+    else call.copy(headers = call.headers :+ ("User-Agent" -> UserAgent()))
 
   /** A request, what is made of it before it goes (its URL parsed, its content typed) made inside the task: a failure
     * there fails the task, as one in sending does, for `attempt` and `Network.observe` to see, rather than throwing
