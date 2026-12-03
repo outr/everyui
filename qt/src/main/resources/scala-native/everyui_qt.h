@@ -120,6 +120,9 @@ EUI_SHARED extern QApplication *app;
 // the first of the app's windows still open, and its content's node: what a call naming no window (0) means
 EUI_SHARED extern QWidget *window;
 EUI_SHARED extern uint64_t root;
+// how many web guests' views (embeds' and WebViews' QWebEngineViews, under raster) there are: an effect looks for the
+// holes they leave only where there is one (EuiEffect's `holes`)
+EUI_SHARED extern int guestViews;
 
 // a window's view under a renderer other than raster's (everyui_qt_view.h)
 struct Surface;

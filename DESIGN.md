@@ -1920,7 +1920,13 @@ The other approaches were weighed and set aside:
   every frame back from the GPU and adds a frame of latency to typing in a terminal.
 
 What is lost: a picture behind an embed does not show through a clear guest (it shows its box's colour), and as before
-the boxes' effects (opacity, blur, turning) do not reach the guest's picture.
+the boxes' effects (blur, turning) do not reach the guest's picture. Under raster a box drawn through its effect (a
+rounded box that cuts what it holds at its corners, a box fading) draws offscreen, where a texture widget punches its
+hole in the effect's picture, or puts a grab of its frame there, never in the window's store: the guest showed the box's
+ground, or its first frame at its first size (a WebView grown to its page's height, Voidcraft's email thread,
+2026-12-03). The effect punches each guest's hole again where it draws its picture (EuiEffect's `holes`, only while a
+guest's view is there: `guestViews`), with its cut and its opacity, so the guest's corners are cut and it fades with
+the box (QtWebGrowSpec).
 
 Input followed the same path. The layer took every press, move and wheel turn over a widget that was not an editor
 (`return !inEditor(w)`), the web view's own among them. So a click never reached a guest, and Monaco placed no caret,

@@ -1007,6 +1007,12 @@ void showPage(Guest *g) {
   }
 }
 
+// a guest's view counted while it is there (`guestViews`: the holes an effect round it punches again)
+void counted(QWebEngineView *view) {
+  guestViews++;
+  QObject::connect(view, &QObject::destroyed, [] { guestViews--; });
+}
+
 // guest `id`'s view, made in its node and its page loading: the web engine started with the first
 void make(uint64_t id) {
   Guest *g = guests.value(id);
@@ -1015,6 +1021,7 @@ void make(uint64_t id) {
   if (View *v = viewOf(id); v && makeQuick(id, g, v)) return;
   start(false);
   g->view = new QWebEngineView(n->widget);
+  counted(g->view);
   g->page = new Page(id, g->isPage ? profileFor(g->agent) : QWebEngineProfile::defaultProfile(), g->view);
   g->backdrop = backdrop(id);
   g->page->setBackgroundColor(g->backdrop);
@@ -1246,6 +1253,7 @@ bool makeTile(Guest *g) {
   if (g->view || g->item) return true;
   if (View *v = viewOf(g->id)) return makeQuick(g->id, g, v);
   g->view = new QWebEngineView(n->widget);
+  counted(g->view);
   g->page = new Page(g->id, callProfile(), g->view);
   g->page->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
   g->backdrop = backdrop(g->id);

@@ -134,6 +134,7 @@ namespace eui {
 QApplication *app = nullptr;
 QWidget *window = nullptr;
 uint64_t root = 0;
+int guestViews = 0;
 std::vector<Win *> wins;
 
 Win *winAt(const QWidget *w) {
@@ -947,7 +948,28 @@ private:
       }
       p->drawPixmap(at, px);
     }
+    holes(p, n, drawn);
     p->restore();
+  }
+
+  // the hole each web guest's view in it leaves (an embed's QWebEngineView, whose picture Qt composes under the window's
+  // raster pixels through a transparent hole its widget punches as it is drawn), punched again where its picture was
+  // drawn (`drawn`): drawn offscreen, a texture widget punches its hole in the effect's picture, or puts a grab of its
+  // frame there, never in the window's store, so a guest in a rounded box that cuts it, or in one fading, showed the
+  // box's ground, or its first frame at its first size (a view grown to its page's height stayed the ground below it:
+  // Voidcraft's email thread). With the cut and the opacity it is drawn with, so its corners are cut and it fades with
+  // the box.
+  static void holes(QPainter *p, const Node &n, const QRectF &drawn) {
+    if (guestViews <= 0) return;
+    bool any = false;
+    for (QWidget *w : n.widget->findChildren<QWidget *>()) {
+      if (!w->property("euiEmbed").isValid() || !w->isVisibleTo(n.widget)) continue;
+      const QRectF hole = QRectF(w->mapTo(n.widget, QPoint(0, 0)), QSizeF(w->size())) & drawn & QRectF(n.widget->rect());
+      if (hole.isEmpty()) continue;
+      if (!any) p->setCompositionMode(QPainter::CompositionMode_Source);
+      any = true;
+      p->fillRect(hole, Qt::transparent);
+    }
   }
 
   // whether pixels drawn at `r` lie inside its box and clear of its rounded corners, where its cut takes nothing
