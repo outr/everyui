@@ -3218,7 +3218,14 @@ one line that chooses it.
   starts). One there, it says so and Qt reconnects (that connection the next watch; the watch alone was a moment late
   now and then, KWin closing its sockets one by one as it died, one stand-in run in ten); none, the process ends as on
   X, with the layer's line and 255. The window comes back on the new KWin and draws: KWin's own captures of it (its
-  ScreenShot2 interface on a bus of the spec's own) are there after the restart and move. The program's
+  ScreenShot2 interface on a bus of the spec's own) are there after the restart and move. Under quick it hung about one
+  run in three after the restart (2026-12-03, the flakes worker): Qt Quick's render thread drew unpaced (its window
+  took eui_share_gl's default swap interval of 0, meant for raster's RHI composition: some 118 frames a second on a
+  60 Hz output), so every buffer was with the compositor, and with the compositor gone it waited for their release
+  for ever (nvidia's egl-wayland2, `drmSyncobjTimelineWait` under `eglSwapBuffers`, explicit sync), holding the lock
+  Qt's reconnect needs to let EGL go (`QWaylandIntegration::reset`). The quick renderer's windows now ask for Qt
+  Quick's own default, an interval of 1 (`EuiQuickWindow`): the render thread is paced by the compositor (60 frames a
+  second there), meant to wait in its swap, and no longer hands the compositor every buffer; raster's windows keep 0. The program's
   shutdown hooks do not run (they did not before: C's exit runs none of the JVM's, and on Scala Native Qt's statics
   went first). QtOnDisplay no longer passes the spec's QT_WAYLAND_RECONNECT on (a spec asks for it). QtDisplaySpec
   (both editions, both renderers): the X server stopped under the app, and the connection shut under a round trip of

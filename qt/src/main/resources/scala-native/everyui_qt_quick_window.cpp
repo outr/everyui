@@ -5,6 +5,7 @@
 #include <QCloseEvent>
 #include <QMouseEvent>
 #include <QResizeEvent>
+#include <QSurfaceFormat>
 #include <QTimer>
 
 // The widget the last press went down on, which has the pointer's moves and its release (QtWidgets' own, exported for
@@ -55,6 +56,15 @@ bool EuiQuickWindow::handed(QEvent::Type type) {
 }
 
 EuiQuickWindow::EuiQuickWindow(QWidget *model) : model(model) {
+  // its swaps paced by the compositor (Qt Quick's own default, an interval of 1), whatever eui_share_gl asked of the
+  // default format for raster's windows composed through the RHI (0, so that raster's painting thread never waits):
+  // Qt Quick's render thread is its own and is meant to wait there. Unpaced, it drew ahead of the compositor (some 118
+  // frames a second on a 60 Hz output), every buffer handed over; where the compositor went with them it waited for
+  // their release for ever (nvidia's egl-wayland2: drmSyncobjTimelineWait under eglSwapBuffers), and Qt's reconnect,
+  // letting EGL go, waited for it in turn: the app hung after KWin restarted (QtDisplaySpec, about one run in three)
+  QSurfaceFormat paced = requestedFormat();
+  paced.setSwapInterval(1);
+  setFormat(paced);
   // minimised, maximised or restored, by the system or the program (which Qt tells by this alone, with no event): its
   // being away and its place may have changed (EUI_PRESENCE, EUI_PLACED)
   QObject::connect(this, &QWindow::windowStateChanged, this, [this](Qt::WindowState) {
