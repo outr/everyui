@@ -18,11 +18,25 @@ class QtIdleAllocSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll w
   private val bean = java.lang.management.ManagementFactory.getThreadMXBean.asInstanceOf[com.sun.management.ThreadMXBean]
   private val made = scala.collection.mutable.ListBuffer.empty[RenderNode]
 
-  /** The bytes every thread allocated while `f` ran. */
+  // each thread's count after the last `allocated`, the threads that allocated in it named with their bytes
+  private var byThread = ""
+
+  /** The bytes every thread allocated while `f` ran; `byThread` says which threads, and how much each (the calling
+    * thread's with the few KB of the count itself). A full run of the specs once counted 35 KB here, which this names. */
   private def allocated(f: => Unit): Long = {
+    def counts: Map[Long, Long] = {
+      val ids = bean.getAllThreadIds
+      ids.zip(bean.getThreadAllocatedBytes(ids)).toMap
+    }
+    val each = counts
     val before = bean.getTotalThreadAllocatedBytes
     f
-    bean.getTotalThreadAllocatedBytes - before
+    val total = bean.getTotalThreadAllocatedBytes - before
+    val grew = counts.map { case (id, now) => id -> (now - each.getOrElse(id, 0L)) }.filter(_._2 > 0L)
+    byThread = grew.toList.sortBy(-_._2).map { case (id, b) =>
+      Option(bean.getThreadInfo(id)).map(_.getThreadName).getOrElse("thread " + id.toString) + " " + b.toString
+    }.mkString(", ")
+    total
   }
 
   override def beforeAll(): Unit = {
@@ -55,18 +69,19 @@ class QtIdleAllocSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll w
   "A window at rest" should {
     "allocate next to nothing over two seconds" in {
       val bytes = allocated(Abi.eui_test_pump(2000.0))
-      info(bytes.toString + " bytes")
-      bytes should be < 16L * 1024L
+      info(bytes.toString + " bytes (" + byThread + ")")
+      withClue("by thread: " + byThread + "\n") { bytes should be < 16L * 1024L }
     }
     "allocate no more with debug logging on, and a bounded amount for a report" in {
       Debug.enableNamed("perf,memory,summary")
       Abi.eui_test_pump(200.0)
       val resting = allocated(Abi.eui_test_pump(2000.0))
+      val restingBy = byThread
       // a report after its first, which loads what it reads with
       Debug.report()
       val report = allocated(Debug.report())
-      info(resting.toString + " bytes at rest, " + report.toString + " for a report")
-      resting should be < 16L * 1024L
+      info(resting.toString + " bytes at rest (" + restingBy + "), " + report.toString + " for a report")
+      withClue("by thread: " + restingBy + "\n") { resting should be < 16L * 1024L }
       report should be < 256L * 1024L
       Debug.disable()
     }
