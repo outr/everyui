@@ -10,6 +10,7 @@
 
 #include "everyui_qt.h"
 #include "everyui_exit.h"
+#include "everyui_display.h"
 #include "everyui_qt_view.h"
 #include "everyui_qt_atspi.h"
 
@@ -3807,7 +3808,9 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   static QByteArray argv0 = appId.isEmpty() ? title : appId;
   static char *argv[] = {argv0.data(), nullptr};
   QApplication::setDesktopFileName(QString::fromUtf8(argv0));
+  euiBeforeApp();   // (the window system going away ends the app: everyui_display.cpp)
   app = new QApplication(argc, argv);
+  euiWatchDisplay();
   QApplication::setApplicationName(QString::fromUtf8(argv0));
   QApplication::setApplicationDisplayName(QString::fromUtf8(title));
   callback = cb;
@@ -3914,6 +3917,7 @@ int32_t eui_run() {
   }
   euiLoopStarts();
   const int code = QApplication::exec();
+  euiDisplayCheck();   // (ended by its X server going away: the process ends here, nothing of Qt's let go)
   euiLoopOver();
   ended();
   euiLoopLetGo();
@@ -3976,8 +3980,10 @@ extern "C" {
 
 void eui_quit() { onMain([] { QApplication::quit(); }); }
 
-// the loop ended with `code`, as Qt ends it where the X server goes away (QtDisplaySpec)
+// the loop ended with `code`, as Qt ends it where its platform fails (QtDisplaySpec)
 void eui_test_exit(int32_t code) { onMain([code] { QApplication::exit(code); }); }
+
+void eui_test_display_lost() { euiTestDisplayLost(); }
 
 // and the windows composed through Qt's RHI (OpenGL) from the first: a web view draws its picture into the window that
 // way, and a window shown with plain raster pixels was destroyed and made again as the first view came (Qt changes a

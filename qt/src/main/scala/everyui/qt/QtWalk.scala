@@ -67,7 +67,8 @@ import everyui.render.Platform
   *   pick          the file chooser opened for a file (the desktop portal's where there is one), what it gives logged
   *   window        the window's native id and how many times its native surface has been let go, logged
   *   quit          the app ends
-  *   exit:3        Qt's loop ended with that code, as Qt ends it where the X server goes away
+  *   exit:3        Qt's loop ended with that code, as Qt ends it where its platform fails (QApplication::exit)
+  *   lose          Qt's X connection lost under Xlib on a thread of its own: the process ends (everyui_display.cpp)
   * }}} */
 object QtWalk {
   /** The frames recorded: their intervals' median and 99th percentile, how many ran over 25 ms, the app's work in
@@ -398,6 +399,7 @@ object QtWalk {
         case "audit" => Platform.log("[measure] " + Abi.eui_audit_report().split('\n').head)
         case "quit" => Platform.quit()
         case "exit" => Abi.eui_test_exit(what.toInt)
+        case "lose" => Abi.eui_test_display_lost()
         case other => Platform.log("[walk] no such step: " + other)
       }
       Platform.log("[walk] " + step)

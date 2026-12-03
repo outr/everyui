@@ -3155,8 +3155,8 @@ one line that chooses it.
   it, and it calls main, then that `exit`). Every way a program ends then comes to the layer first: System.exit on any
   thread, an exception out of main (Scala Native's main returns 1), main's return, Scala Native's SIGINT and SIGTERM
   handlers (they call `exit`). What does not: a library calling the system's `exit` itself (on macOS through two-level
-  namespace, on Linux from inside libc), which Qt does only where its X connection breaks, on the loop's thread in a
-  handler, guarded either way. `NSApplication` plays no part: Qt's Cocoa platform answers AppKit's terminate by ending
+  namespace, on Linux from inside libc), which Xlib does where its X connection breaks, on whichever thread's call
+  failed (handled apart since 2026-12-03: "The window system going away" below). `NSApplication` plays no part: Qt's Cocoa platform answers AppKit's terminate by ending
   Qt's loop (`applicationShouldTerminate` sends the quit and cancels AppKit's), so it ends as a quit does, and the
   offscreen platform makes none. And the C++ library on macOS is libc++ (`QtPackages.cppLibrary`: Scala Native links
   with clang, and `-lstdc++` is Linux's). Scala Native Qt is built and checked on Linux (CONSUMING.md); its exit on
@@ -3170,6 +3170,36 @@ one line that chooses it.
   ending cleanly with Widgets alone). QtExitSpec on Linux gains the throw (both editions: 1, Qt let go on Scala Native,
   guarded on the JVM); with main unwrapped it passes there as well, the layer's players surviving C's teardown with Qt
   up, so the wrap of main is the guarantee rather than a fix seen to fail without it.
+- **The window system going away** (2026-12-03): where the X server went away under a Qt app (an X session ending,
+  Xwayland stopped, the server killed), the process crashed as it ended: a SIGSEGV in QThreadStorage's cleanup or in the
+  GL driver's teardown (`ScalaNative: Unhandled signal 11`; on the JVM an hs_err in libnvidia-glsi), and QtDisplaySpec
+  passed, asking only for a code but 0. Qt's xcb platform hears the broken connection and ends its loop with xcb's
+  error (`QCoreApplication::exit`, Qt 6.12), but Xlib, which Qt's platform and the GL beneath it (Mesa's GLX, a
+  driver's) share the connection through, often hears it first: Qt Quick's render thread swapping a frame (`XSync`
+  under `QRhi::endFrame`), or Qt's own thread letting a window's GL go as the loop's end lets Qt go (`XGetGeometry`
+  under `~QBackingStore`). Its fatal IO error handler calls libc's `exit(1)` from inside libX11, which neither the
+  layer's exit (the wraps bind the program's own calls) nor the JVM's guard sees, and C++ let Qt's statics go with the
+  application up and its threads drawing. Nothing of Qt's can be let go once its server is gone (its windows' and GL's
+  teardown asks the server again), so the layer ends the process where the loss is first heard
+  (everyui_display.cpp): on the xcb platform `eui_init` sets Xlib's IO error handler for every display of the process
+  (`XSetIOErrorHandler`), and on Qt's own its exit handler (`XSetIOErrorExitHandler`, libX11 1.7 on: Qt's display's
+  error handed on to it), both found by `dlsym` (the layer links no libX11; loaded with `dlopen` where Qt's platform has
+  not, so GLX loaded later takes the same one); and `eui_run`, the loop over, ends it where xcb's connection has an
+  error. Either way the process says so on stderr (`[everyui] the window system went away (the connection to the X
+  server :N broke): the app ends (status 255), nothing of Qt's let go`), flushes and ends with `_exit(255)`
+  (`DisplayGoneStatus`). 255 is Qt's own Wayland end, which the layer cannot change: Qt's Wayland platform ends the
+  process itself where the compositor goes away (`_exit(-1)`, its line in Qt's log, the journal where stderr is no
+  terminal), with no teardown. But where Qt was asked to reconnect (`QT_WAYLAND_RECONNECT=1`, as Plasma's session sets
+  it for every app), it crashed about one end in twelve (a SIGSEGV in `QWaylandWindow::initializeWlSurface` under
+  `QWaylandDisplay::reconnect`, an hs_err on the JVM; both renderers), and otherwise ended with 1, never having
+  reconnected even to a KWin started again half a second later. So the layer has Qt not reconnect: `euiBeforeApp`
+  takes QT_WAYLAND_RECONNECT out of the environment as the application is made (Qt reads it then) and puts it back
+  after, for the processes the app starts; the compositor gone, Qt ends with 255 as without it. The program's
+  shutdown hooks do not run (they did not before: C's exit runs none of the JVM's, and on Scala Native Qt's statics
+  went first). QtOnDisplay no longer passes the spec's QT_WAYLAND_RECONNECT on (a spec asks for it). QtDisplaySpec
+  (both editions, both renderers): the X server stopped under the app, and the connection shut under a round trip of
+  Xlib's on a thread of its own (`eui_test_display_lost`, the walk's `lose`), end with 255 and the line; the Wayland
+  compositor stopped, with QT_WAYLAND_RECONNECT=1 and without, 255; each by itself, no signal and no hs_err.
 - **The pointer leaving a guest.** Under quick a guest hears the pointer only through the moves handed to it over its
   embed, so as the pointer went onto an overlay over it (a menu) or out of the window, its page heard nothing and kept
   its hover. The embed's widget hearing the pointer leave now tells the quick window the pointer left (`QEvent::Leave`,

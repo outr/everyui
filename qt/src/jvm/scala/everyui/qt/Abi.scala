@@ -306,6 +306,7 @@ object Abi {
   def eui_test_swap_interval(): Int = Lib.eui_test_swap_interval()
   def eui_test_pixmap_cache(): Int = Lib.eui_test_pixmap_cache()
   def eui_test_exit(code: Int): Unit = Lib.eui_test_exit(code)
+  def eui_test_display_lost(): Unit = Lib.eui_test_display_lost()
   def eui_test_pump(ms: Double): Unit = Lib.eui_test_pump(ms)
   def eui_test_target(win: Long): Unit = Lib.eui_test_target(win)
 }

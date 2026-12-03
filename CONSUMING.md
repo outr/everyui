@@ -7657,6 +7657,13 @@ on the drawing thread cannot let Qt go (its loop never comes back): the process 
 flushed, without Qt's teardown, and says so on stderr. The Qt backend on Scala Native is built and checked on Linux;
 its exit is also checked on macOS (`qt/macExitCheck`, DESIGN.md: "Ending with Qt up on Scala Native").
 
+**The window system going away.** Where the X server goes away under the app (the X session ends, Xwayland stops),
+the layer ends the process at once on both editions, saying so on stderr (`[everyui] the window system went away ...`),
+with status 255 and nothing of Qt's let go (its teardown would ask the server that is gone): no crash, no core, no
+hs_err. Qt's Wayland platform ends the same way by itself where the compositor goes away (255, its line in Qt's log);
+Qt's attempt to reconnect (`QT_WAYLAND_RECONNECT=1`, as Plasma sets it) is declined, as it crashed now and then.
+Shutdown hooks do not run in either case, so an app must not count on one to save what matters.
+
 The floor is checked in containers of the distributions themselves (podman, no Qt on the host but its own): the
 example's link exported from the host (Scala Native's LLVM IR and every C and C++ source it compiled) is compiled and
 linked again inside `ubuntu:24.04` (Qt 6.4.2, clang 18) and `debian:13` (Qt 6.8.2, clang 19) against their own Qt,

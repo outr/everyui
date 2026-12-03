@@ -66,6 +66,9 @@ object QtOnDisplay {
         own.put("WAYLAND_DISPLAY", display)
         own.put("QT_QPA_PLATFORM", "wayland")
         own.put("QT_SCALE_FACTOR", "1")
+        // (what the spec's environment has must not decide how Qt meets the compositor going away: Plasma's session asks
+        // it to reconnect, which the layer declines; a spec asks for it by `env`, QtDisplaySpec)
+        own.remove("QT_WAYLAND_RECONNECT")
       } else {
         own.put("DISPLAY", display)
         own.put("QT_QPA_PLATFORM", "xcb")

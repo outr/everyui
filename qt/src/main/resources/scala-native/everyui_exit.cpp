@@ -75,8 +75,8 @@ void eui_exit_guard() {
 //     process with this status (euiLoopLetGo), this thread waiting; where the loop has not ended within three seconds
 //     (as the JVM's hook waits), the exit is guarded;
 //   - on another thread, Qt's not looping: nothing of Qt's is this thread's to let go, and the exit is guarded.
-// What a library calls the system's `exit` with itself (none of Qt's, but where its X connection breaks, which ends the
-// loop's thread in a handler: guarded either way) does not come here. The JVM's hooks run before C's exit, where
+// What a library calls the system's `exit` with itself does not come here: Xlib's, where its X connection breaks, on
+// whichever thread's call failed, is handled apart (everyui_display.cpp). The JVM's hooks run before C's exit, where
 // eui_exit_guard and the JVM's own hook (Abi.onGuiThread) do the same.
 #ifdef EVERYUI_EXIT_WRAPPED
 // Scala Native's collector, told this thread runs none of the program's code while it waits (1, unmanaged), so a

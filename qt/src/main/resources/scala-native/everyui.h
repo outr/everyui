@@ -380,8 +380,12 @@ uint64_t eui_test_window(int32_t *lost);
 int32_t eui_test_swap_interval(void);
 // whether Qt's pixmap cache keeps a pixmap put in it: 0, so its housekeeping timer never wakes an idle window
 int32_t eui_test_pixmap_cache(void);
-// Qt's loop ended with `code`, as Qt ends it where the X server goes away (QApplication::exit): what eui_run returns
+// Qt's loop ended with `code`, as Qt ends it where its platform fails (QApplication::exit): what eui_run returns
 void eui_test_exit(int32_t code);
+// Qt's X connection lost under a call of Xlib's own, on a thread of its own as Qt Quick's render thread meets it as it
+// swaps (Qt's thread waiting for it): the connection's socket shut, then a round trip. The process ends as where its X server
+// goes away (QtDisplaySpec); nothing on any other platform
+void eui_test_display_lost(void);
 void eui_test_pump(double ms);
 // the idle audit (the program's IdleAudit): on (1) every event the loop delivers is counted by what it was for, until
 // off (0); a report is what it counted since the last (frames, timers, effects and posted calls a second, motions

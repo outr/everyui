@@ -126,8 +126,9 @@ object QtDesktop {
     Platform.later(() => placed(first))
     arg("walk").foreach(QtWalk.start)
     everyui.debug.Debug.launch()
-    // a loop ended by anything but the app quitting (its X server gone: Qt ends its loop with xcb's error) ends the
-    // process with that code, not 0 as if the app had quit, so what launched it hears it failed
+    // a loop ended by anything but the app quitting (Qt ends it where its platform fails) ends the process with that
+    // code, not 0 as if the app had quit, so what launched it hears it failed. Its X server gone, the layer has ended the
+    // process already, with DisplayGoneStatus (everyui_display.cpp)
     val ended = Abi.eui_run()
     if (ended != 0) {
       System.err.println("everyui: the window system ended the app (" + ended.toString + ")")
