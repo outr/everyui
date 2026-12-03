@@ -38,16 +38,37 @@ object QtOnDisplay {
     * does, given its log as it grows (a check reading the app from outside while its walk waits: `await`). With `wayland`
     * it runs on a headless KWin of its own instead (`kwin`), through Qt's Wayland platform, scaled by the compositor.
     * With `scratch` its environment is built from nothing (PATH, HOME, LANG and what is given here), none of the spec's
-    * own reaching it (QtCallSpec: no bus, sound server or device of the person's). */
+    * own reaching it (QtCallSpec: no bus, sound server or device of the person's). How the Wayland compositor is lost is
+    * `loss` (QtDisplaySpec): "stop" stops it; "restart" runs KWin behind kwin_wayland_wrapper, as Plasma does,
+    * and kills KWin (-9), which the wrapper starts again on the same socket; "stand-in" kills it and puts on its socket
+    * a stand-in that takes each connection and shuts it, as a compositor going away as the app reconnects. On "restart"
+    * KWin has a bus of its own, and `compositor` runs beside the app (as `alongside`, after it) given the app's log, that
+    * bus's address (for `capture`) and the loss, which it makes itself, when it likes. */
   def run(command: Seq[String], args: Seq[String], walk: String, scale: String, dir: File, seconds: Int = 180,
           renderer: String = QtOnDisplay.renderer, env: String => Map[String, String] = _ => Map.empty,
-          alongside: File => Unit = _ => (), lose: String = "", wayland: Boolean = false, scratch: Boolean = false): Ran = {
+          alongside: File => Unit = _ => (), lose: String = "", wayland: Boolean = false, scratch: Boolean = false,
+          loss: String = "stop", compositor: (File, String, () => Unit) => Unit = (_, _, _) => ()): Ran = {
     dir.mkdirs()
     // (short: the lock's socket is in it, and a socket's path is at most 108 bytes; a lock and a socket, nothing more, and
     // on Wayland the compositor's)
     val runtime = java.nio.file.Files.createTempDirectory("eui-rt").toFile
     java.nio.file.Files.setPosixFilePermissions(runtime.toPath, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
-    val (display, server) = if (wayland) kwin(runtime, scale, dir) else xvfb()
+    val mark = "everyui-kwin-" + System.nanoTime()
+    val bus = if (wayland && loss == "restart") Some(dbus(runtime)) else None
+    val (display, server) = if (wayland) kwin(runtime, scale, dir, loss == "restart", mark, bus.map(_._1)) else xvfb()
+    var standIn: Option[Process] = None
+    def loseServer(): Unit = loss match {
+      case "restart" => stop(holding(mark).filter(p => cmdline(p).startsWith("/usr/bin/kwin_wayland\u0000")))
+      case "stand-in" =>
+        val socket = new File(runtime, display)
+        socket.delete()
+        standIn = Some(new ProcessBuilder("socat", "UNIX-LISTEN:" + socket.getPath + ",fork", "/dev/null")
+          .redirectErrorStream(true).redirectOutput(new File(dir, "stand-in.log")).start())
+        val end = System.nanoTime() + 5000000000L
+        while (!socket.exists && System.nanoTime() < end) Thread.sleep(20L)
+        server.destroyForcibly()
+      case _ => server.destroy()
+    }
     try {
       val log = new File(dir, "app.log")
       val pb = new ProcessBuilder((command ++ args ++ (if (walk.isEmpty) Nil else List("--walk=" + walk)))*)
@@ -67,7 +88,7 @@ object QtOnDisplay {
         own.put("QT_QPA_PLATFORM", "wayland")
         own.put("QT_SCALE_FACTOR", "1")
         // (what the spec's environment has must not decide how Qt meets the compositor going away: Plasma's session asks
-        // it to reconnect, which the layer declines; a spec asks for it by `env`, QtDisplaySpec)
+        // it to reconnect; a spec asks for it by `env`, QtDisplaySpec)
         own.remove("QT_WAYLAND_RECONNECT")
       } else {
         own.put("DISPLAY", display)
@@ -86,6 +107,7 @@ object QtOnDisplay {
       // (what goes wrong beside it ends the app at once, and is thrown once its display and directories are let go)
       val aside = try {
         alongside(log)
+        compositor(log, bus.map(_._1).getOrElse(""), () => loseServer())
         None
       } catch { case t: Throwable => Some(t) }
       // waited for until it has ended (`isAlive`), a short wait at a time: Scala Native's timed `waitFor` reaps whichever
@@ -99,7 +121,7 @@ object QtOnDisplay {
         if (lose.nonEmpty && !lost && log.isFile &&
             new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains(lose)) {
           lost = true
-          server.destroy()
+          loseServer()
         }
       }
       val code = if (!app.isAlive) app.exitValue() else {
@@ -113,17 +135,24 @@ object QtOnDisplay {
     } finally {
       server.destroy()
       if (!server.waitFor(10L, TimeUnit.SECONDS)) server.destroyForcibly()
+      standIn.foreach(_.destroyForcibly())
+      bus.foreach(_._2.destroyForcibly())
+      if (wayland) stop(holding(mark))   // (a KWin the wrapper started again)
       removeAll(runtime)
     }
   }
 
   /** A headless KWin of the spec's own (`--virtual`: no person's input, none but the app's own hooks; no bus), its
     * socket in `runtime`, its output at `scale` (a fractional scale handed to the app as KDE's is): the socket's name,
-    * and its process, which logs into `dir`. */
-  private[qt] def kwin(runtime: File, scale: String, dir: File): (String, Process) = {
-    val name = "wayland-spec"
-    val pb = new ProcessBuilder("kwin_wayland", "--virtual", "--socket=" + name, "--width=2600", "--height=1700",
-      "--scale=" + scale, "--no-lockscreen", "--no-global-shortcuts", "--no-kactivities")
+    * and its process, which logs into `dir`. `wrapped`, behind kwin_wayland_wrapper (Plasma's), which holds the socket
+    * (naming it itself) and starts KWin again where it dies; `mark` in each one's command line; on `bus`, where given, a
+    * bus of the spec's own (its screenshots let through: `capture`). */
+  private[qt] def kwin(runtime: File, scale: String, dir: File, wrapped: Boolean = false, mark: String = "everyui-kwin",
+                       bus: Option[String] = None): (String, Process) = {
+    val launch = if (wrapped) List("kwin_wayland_wrapper") else List("kwin_wayland", "--socket=wayland-spec")
+    val pb = new ProcessBuilder((launch ++
+      List("--virtual", "--width=2600", "--height=1700", "--scale=" + scale, "--no-lockscreen", "--no-global-shortcuts",
+        "--no-kactivities", "--desktopfile=" + mark))*)
     val env = pb.environment()
     env.clear()
     env.put("PATH", "/usr/bin:/bin")
@@ -131,19 +160,67 @@ object QtOnDisplay {
     env.put("XDG_RUNTIME_DIR", runtime.getAbsolutePath)
     env.put("XDG_CONFIG_HOME", new File(dir, "kwin-config").getAbsolutePath)
     env.put("QT_QPA_PLATFORM", "offscreen")
-    env.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/everyui-qt-kwin-spec-bus")
+    env.put("DBUS_SESSION_BUS_ADDRESS", bus.getOrElse("unix:path=/nonexistent/everyui-qt-kwin-spec-bus"))
+    if (bus.nonEmpty) env.put("KWIN_SCREENSHOT_NO_PERMISSION_CHECKS", "1")
     pb.redirectErrorStream(true)
     pb.redirectOutput(new File(dir, "kwin.log"))
     val server = pb.start()
-    val socket = new File(runtime, name)
+    def socket: Option[File] = Option(runtime.listFiles()).toList.flatten.find(_.getName.matches("wayland-[a-z0-9]+"))
     val end = System.nanoTime() + 30000000000L
-    while (!socket.exists && server.isAlive && System.nanoTime() < end) Thread.sleep(50L)
-    if (!socket.exists) {
+    while (socket.isEmpty && server.isAlive && System.nanoTime() < end) Thread.sleep(50L)
+    if (socket.isEmpty) {
       server.destroyForcibly()
       throw new IllegalStateException("KWin made no Wayland socket (" + new File(dir, "kwin.log") + ")")
     }
-    (name, server)
+    (socket.get.getName, server)
   }
+
+  /** A D-Bus session bus of the spec's own, its socket in `runtime`: its address, and its process. */
+  private def dbus(runtime: File): (String, Process) = {
+    val socket = new File(runtime, "bus")
+    val address = "unix:path=" + socket.getPath
+    val bus = new ProcessBuilder("dbus-daemon", "--session", "--nofork", "--address=" + address)
+      .redirectErrorStream(true).redirectOutput(new File("/dev/null")).start()
+    val end = System.nanoTime() + 10000000000L
+    while (!socket.exists && bus.isAlive && System.nanoTime() < end) Thread.sleep(20L)
+    if (!socket.exists) {
+      bus.destroyForcibly()
+      throw new IllegalStateException("dbus-daemon made no socket")
+    }
+    (address, bus)
+  }
+
+  /** The app's window as the KWin on `bus` (`run`'s `compositor`) has it on the screen: its pixels' bytes (KWin's raw
+    * capture, 4 a pixel), none where KWin has no window of the app's or gives none. Through KWin's own capture (its
+    * ScreenShot2 interface, let through on the spec's bus), so what the compositor shows, not what the app drew. */
+  def capture(bus: String): Option[Array[Byte]] = {
+    def out(command: String*): String = {
+      val p = new ProcessBuilder(command*).redirectErrorStream(true).start()
+      val said = new String(p.getInputStream.readAllBytes(), "UTF-8")
+      p.waitFor(20L, TimeUnit.SECONDS)
+      said
+    }
+    val listed = out("busctl", "--address=" + bus, "call", "org.kde.KWin", "/WindowsRunner", "org.kde.krunner1", "Match",
+      "s", "")
+    "0_(\\{[^}]*\\})".r.findFirstMatchIn(listed).map(_.group(1)).flatMap { window =>
+      val shot = File.createTempFile("eui-capture", ".raw")
+      try {
+        // (the capture is written to a pipe busctl hands on as its own descriptor 3: the file)
+        val said = out("sh", "-c", "exec busctl --address=\"$0\" call org.kde.KWin /org/kde/KWin/ScreenShot2 " +
+          "org.kde.KWin.ScreenShot2 CaptureWindow 'sa{sv}h' \"$1\" 0 3 3>\"$2\"", bus, window, shot.getPath)
+        val size = "\"width\" u (\\d+)".r.findFirstMatchIn(said).map(_.group(1).toLong).getOrElse(0L) *
+          "\"height\" u (\\d+)".r.findFirstMatchIn(said).map(_.group(1).toLong).getOrElse(0L) * 4L
+        val end = System.nanoTime() + 5000000000L
+        while (size > 0 && shot.length < size && System.nanoTime() < end) Thread.sleep(20L)
+        if (size > 0 && shot.length >= size) Some(java.nio.file.Files.readAllBytes(shot.toPath)) else None
+      } finally shot.delete()
+    }
+  }
+
+  /** `pid`'s command line, its arguments apart by NULs (none where it has ended). */
+  private def cmdline(pid: Long): String =
+    try new String(java.nio.file.Files.readAllBytes(new File("/proc/" + pid + "/cmdline").toPath), "UTF-8")
+    catch { case _: Throwable => "" }
 
   /** The processes running now whose command line holds `mark`: an app's, and any window it opened, which a launch
     * passes its arguments on to. */

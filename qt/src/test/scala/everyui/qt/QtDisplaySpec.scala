@@ -14,7 +14,8 @@ import java.util.concurrent.TimeUnit
   * DisplayGoneStatus, with no crash, on both renderers: where its X server went away, Xlib's fatal IO error called C's
   * exit from inside libX11, on whichever thread's call failed first, and C++ let Qt's statics go with the application up
   * (a SIGSEGV in QThreadStorage's cleanup or the GL driver's teardown, an hs_err on the JVM), which the old check (any
-  * code but 0) passed. */
+  * code but 0) passed. On Wayland, asked to reconnect (as Plasma asks), an app keeps running where its compositor is
+  * started again on the same socket, and ends as where none is (Qt's reconnect, trusting what it reached, crashed). */
 class QtDisplaySpec extends AnyWordSpec with Matchers {
   "Displays started at once" should {
     "each be a display of its own, its server alive and listening there" in {
@@ -80,25 +81,70 @@ class QtDisplaySpec extends AnyWordSpec with Matchers {
         // Qt's Wayland platform ends the process itself (`_exit(-1)`, its own line in Qt's log): no teardown runs
         gone(lost("wayland-" + renderer, renderer, "log:up;wait:60;quit", stop = true, wayland = true), said = false)
       }
-      s"end the same where Qt was asked to reconnect, with no crash ($renderer)" in {
-        // QT_WAYLAND_RECONNECT=1, as Plasma's session sets it: Qt's attempt to reconnect, where no compositor came back at
-        // once, crashed now and then (QWaylandWindow::initializeWlSurface under QWaylandDisplay::reconnect) and ended
-        // with 1 otherwise; the layer has Qt not reconnect (everyui_display.cpp: euiBeforeApp)
+      s"end the same, saying so, where Qt is asked to reconnect and no compositor comes back ($renderer)" in {
+        // QT_WAYLAND_RECONNECT=1, as Plasma's session sets it: Qt reconnects at once and, with nothing there, ended with
+        // 1; the layer looks for a compositor first (everyui_display.cpp: ReconnectGuard), and none there ends with 255
         gone(lost("reconnect-" + renderer, renderer, "log:up;wait:60;quit", stop = true, wayland = true,
-          env = Map("QT_WAYLAND_RECONNECT" -> "1")), said = false)
+          reconnect = true), said = true)
+      }
+      s"end the same, with no crash, where the compositor takes the reconnection and goes ($renderer)" in {
+        // the compositor's socket taken by one that shuts every connection, as a compositor going away as Qt reconnects:
+        // Qt made its windows' surfaces with no wl_compositor and died (a SIGSEGV under initializeWlSurface, with Qt alone
+        // as well); the layer sees no compositor there and ends the process first
+        assume(new File("/usr/bin/socat").isFile, "socat stands in for the compositor going away")
+        gone(lost("stand-in-" + renderer, renderer, "log:up;wait:60;quit", stop = true, wayland = true,
+          reconnect = true, loss = "stand-in"), said = true)
+      }
+      s"keep running and draw again where its compositor is started again on the same socket ($renderer)" in {
+        // as Plasma's KWin crashing or restarting: kwin_wayland_wrapper holds the socket and starts KWin again, and Qt,
+        // asked to reconnect, makes its windows again on the new one. What KWin shows of the window, captured by KWin
+        // itself before the restart and twice after it, a second apart: there each time, and moving (the example's
+        // animation), so the app draws on the new compositor
+        var shots = List.empty[Option[Array[Byte]]]
+        val (ran, left) = lost("restart-" + renderer, renderer, "log:up;wait:6;log:back;wait:5;log:alive;quit",
+          stop = false, wayland = true, reconnect = true, loss = "restart", compositor = (log, bus, restart) => {
+            def said(line: String): Boolean = log.isFile &&
+              new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains(line)
+            def until(line: String): Unit = {
+              val end = System.nanoTime() + 30000000000L
+              while (!said(line) && System.nanoTime() < end) Thread.sleep(100L)
+            }
+            until("[walk] log:up")
+            Thread.sleep(1000L)
+            shots = List(QtOnDisplay.capture(bus))
+            restart()
+            until("[walk] log:back")
+            shots = shots :+ QtOnDisplay.capture(bus)
+            Thread.sleep(1000L)
+            shots = shots :+ QtOnDisplay.capture(bus)
+          })
+        withClue(ran.lines.takeRight(20).mkString("\n") + "\n") {
+          ran.code shouldBe 0
+          ran.lines.exists(_.contains("[everyui] the Wayland compositor went and another is there")) shouldBe true
+          ran.lines.exists(_.contains("[walk] log:alive")) shouldBe true
+          withClue("KWin's captures of the window, before the restart and twice after: ") {
+            shots.map(_.isDefined) shouldBe List(true, true, true)
+            shots.flatten.foreach(s => s.distinct.length should be > 1)   // (the window drawn, not one plain colour)
+            java.util.Arrays.equals(shots(1).get, shots(2).get) shouldBe false   // (still drawing)
+          }
+          left shouldBe Nil
+        }
       }
     }
   }
 
-  /** The example on a display of its own, drawn by `renderer`, walked by `walk`, its window system stopped where
-    * `stop` once the walk has logged `up`, and what hs_err files it left (the JVM's, in its working directory: the
-    * spec's own). */
+  /** The example on a display of its own, drawn by `renderer`, walked by `walk`, its window system lost where `stop`
+    * once the walk has logged `up` (on Wayland by `loss`: QtOnDisplay.run), asked to reconnect where `reconnect`, and
+    * what hs_err files it left (the JVM's, in its working directory: the spec's own). */
   private def lost(name: String, renderer: String, walk: String, stop: Boolean, wayland: Boolean,
-                   env: Map[String, String] = Map.empty): (QtOnDisplay.Ran, List[String]) = {
+                   reconnect: Boolean = false, loss: String = "stop",
+                   compositor: (File, String, () => Unit) => Unit = (_, _, _) => ()): (QtOnDisplay.Ran, List[String]) = {
     val began = System.currentTimeMillis()
     val dir = new File("target/everyui-qt-display-spec/" + name).getAbsoluteFile
+    val env = if (reconnect) Map("QT_WAYLAND_RECONNECT" -> "1") else Map.empty[String, String]
     val ran = QtOnDisplay.run(SpecApps.example, Seq("--size=400x300", "--assets=" + QtOnDisplay.assets), walk, "1", dir,
-      seconds = 50, renderer = renderer, env = _ => env, lose = if (stop) "[walk] log:up" else "", wayland = wayland)
+      seconds = 50, renderer = renderer, env = _ => env, lose = if (stop) "[walk] log:up" else "", wayland = wayland,
+      loss = loss, compositor = compositor)
     val left = List(new File(".").getAbsoluteFile, dir).flatMap(d => Option(d.listFiles()).toList.flatten)
       .filter(f => f.getName.startsWith("hs_err_pid") && f.lastModified() >= began - 1000L).map(_.getPath)
     (ran, left)

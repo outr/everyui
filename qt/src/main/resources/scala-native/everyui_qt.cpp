@@ -3808,9 +3808,8 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   static QByteArray argv0 = appId.isEmpty() ? title : appId;
   static char *argv[] = {argv0.data(), nullptr};
   QApplication::setDesktopFileName(QString::fromUtf8(argv0));
-  euiBeforeApp();   // (the window system going away ends the app: everyui_display.cpp)
   app = new QApplication(argc, argv);
-  euiWatchDisplay();
+  euiWatchDisplay();   // (the window system going away: everyui_display.cpp)
   QApplication::setApplicationName(QString::fromUtf8(argv0));
   QApplication::setApplicationDisplayName(QString::fromUtf8(title));
   callback = cb;

@@ -3189,17 +3189,33 @@ one line that chooses it.
   server :N broke): the app ends (status 255), nothing of Qt's let go`), flushes and ends with `_exit(255)`
   (`DisplayGoneStatus`). 255 is Qt's own Wayland end, which the layer cannot change: Qt's Wayland platform ends the
   process itself where the compositor goes away (`_exit(-1)`, its line in Qt's log, the journal where stderr is no
-  terminal), with no teardown. But where Qt was asked to reconnect (`QT_WAYLAND_RECONNECT=1`, as Plasma's session sets
-  it for every app), it crashed about one end in twelve (a SIGSEGV in `QWaylandWindow::initializeWlSurface` under
-  `QWaylandDisplay::reconnect`, an hs_err on the JVM; both renderers), and otherwise ended with 1, never having
-  reconnected even to a KWin started again half a second later. So the layer has Qt not reconnect: `euiBeforeApp`
-  takes QT_WAYLAND_RECONNECT out of the environment as the application is made (Qt reads it then) and puts it back
-  after, for the processes the app starts; the compositor gone, Qt ends with 255 as without it. The program's
+  terminal), with no teardown. Where Qt is asked to reconnect (`QT_WAYLAND_RECONNECT=1`, which Plasma's session sets
+  for every app so that apps outlive KWin restarting or crashing: kwin_wayland_wrapper holds the socket and starts KWin
+  again on it), Qt's reconnect works, on both renderers and editions (raster draws through the RHI on Wayland; Qt's
+  plain shm backing store does not reconnect at all, `_exit(-1)` from its blocking read, which EveryUI never uses).
+  But it connects once, at once, and trusts what it reaches: with no compositor there it ends with 1, and with one
+  that takes the connection and goes (KWin shutting down, the socket's last holder) it gets no globals and makes its
+  windows' surfaces with no `wl_compositor`: a SIGSEGV in `QWaylandWindow::initializeWlSurface` under
+  `QWaylandDisplay::reconnect` (an hs_err on the JVM), about one end in twelve where a plain KWin is stopped, and every
+  time with a stand-in that shuts each connection; with one that never answers it waits for ever. That is Qt's own: a
+  Qt Quick or Qt Widgets (RHI) program of Qt's alone (a window, QT_WAYLAND_RECONNECT=1, KWin killed and its socket
+  taken by `socat UNIX-LISTEN:...,fork /dev/null`) dies the same, in the same frames, every time. So where Qt is asked to reconnect the layer guards it (`ReconnectGuard`):
+  an event filter on the application looks at Qt's calls posted to its Wayland display before they run (its reconnect
+  among them), and where Qt's own connection has failed (its wl_display from the Wayland platform's native interface,
+  called by name: the JVM's natives build against Qt 6.4, which has no QWaylandApplication) or a connection of the
+  layer's own (libwayland-client by `dlsym`) has heard the compositor go, it connects and waits up to ten seconds for
+  a compositor offering `wl_compositor` (one restarting behind the wrapper's socket takes the connection as it
+  starts). One there, it says so and Qt reconnects (that connection the next watch; the watch alone was a moment late
+  now and then, KWin closing its sockets one by one as it died, one stand-in run in ten); none, the process ends as on
+  X, with the layer's line and 255. The window comes back on the new KWin and draws: KWin's own captures of it (its
+  ScreenShot2 interface on a bus of the spec's own) are there after the restart and move. The program's
   shutdown hooks do not run (they did not before: C's exit runs none of the JVM's, and on Scala Native Qt's statics
   went first). QtOnDisplay no longer passes the spec's QT_WAYLAND_RECONNECT on (a spec asks for it). QtDisplaySpec
   (both editions, both renderers): the X server stopped under the app, and the connection shut under a round trip of
   Xlib's on a thread of its own (`eui_test_display_lost`, the walk's `lose`), end with 255 and the line; the Wayland
-  compositor stopped, with QT_WAYLAND_RECONNECT=1 and without, 255; each by itself, no signal and no hs_err.
+  compositor stopped, with QT_WAYLAND_RECONNECT=1 and without, and the stand-in, 255; each by itself, no signal and no
+  hs_err; and the compositor started again on the same socket (KWin behind the wrapper, killed), the app runs on and
+  KWin's captures of its window show it drawn and moving after the restart.
 - **The pointer leaving a guest.** Under quick a guest hears the pointer only through the moves handed to it over its
   embed, so as the pointer went onto an overlay over it (a menu) or out of the window, its page heard nothing and kept
   its hover. The embed's widget hearing the pointer leave now tells the quick window the pointer left (`QEvent::Leave`,
