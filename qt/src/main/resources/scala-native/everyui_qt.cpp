@@ -4090,6 +4090,7 @@ int32_t eui_run() {
 // now and then (a GPU thread calling into a GL already torn down; Qt Multimedia let go by C++'s own teardown at the exit,
 // after what it reaches had gone). The program hears nothing of it.
 static void ended() {
+  eui_audit(0);   // (the audit's hook taken away before anything it hears of is let go, the application last)
   callback = nullptr;
   for (auto &f : quitting) f();
   quitting.clear();
@@ -5405,21 +5406,30 @@ public:
   }
 };
 Audit *audit = nullptr;
+// the application's thread, kept as the hook is added: the hook is called on every thread that delivers an event, and
+// reads nothing of the application's, which is let go while other threads' loops still deliver theirs (Voidcraft's exit
+// by SIGTERM: `app->thread()` read on a QThread's loop after `app` was let go, a SIGSEGV in every run)
+std::atomic<QThread *> auditThread{nullptr};
 
 // every event Qt delivers on the application's thread, heard before its receiver (QInternal's notify hook): an
 // application's event filter hears only the events of objects on the thread Qt calls its main one, the first to touch
 // Qt, which is not the application's where something else did first (the Scala Native specs' runner: "QApplication was
-// not created in the main() thread"), and there the audit heard nothing at all
+// not created in the main() thread"), and there the audit heard nothing at all. Added only while the audit is on
+// (`eui_audit`, EVERYUI_DEBUG=events), and taken away before the application ends (`ended`)
 bool auditHook(void **data) {
+  QThread *on = auditThread.load();
+  if (!on || QThread::currentThread() != on) return false;   // (another thread's: only its own pointer compared)
   QObject *o = static_cast<QObject *>(data[0]);
-  if (audit && o && QThread::currentThread() == app->thread()) audit->eventFilter(o, static_cast<QEvent *>(data[1]));
+  if (audit && o && data[1]) audit->eventFilter(o, static_cast<QEvent *>(data[1]));
   return false;
 }
 }  // namespace
 
 void eui_audit(int32_t on) {
   if (on && !audit) {
+    if (!app || QThread::currentThread() != app->thread()) return;   // (the application's thread's, while it is up)
     audit = new Audit;
+    auditThread = app->thread();
     QInternal::registerCallback(QInternal::EventNotifyCallback, auditHook);
     seen.clear();
     seenTicks = tickCount, seenTimers = timerCount, seenEffects = effectCount, seenPosts = postCount, seenSteps = motionSteps;
@@ -5428,6 +5438,7 @@ void eui_audit(int32_t on) {
     picturesScaled = 0;
     seenSince.start();
   } else if (!on && audit) {
+    auditThread = nullptr;
     QInternal::unregisterCallback(QInternal::EventNotifyCallback, auditHook);
     delete audit;
     audit = nullptr;

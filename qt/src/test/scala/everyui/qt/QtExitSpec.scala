@@ -25,8 +25,8 @@ class QtExitSpec extends AnyWordSpec with Matchers {
   private val guardSays = "ended without Qt's own teardown"
 
   /** One run of the demo ended `how`: its exit code, its log's lines, whether it left an hs_err file, and its directory. */
-  private def ended(how: String): (Int, List[String], Boolean, File) = {
-    val mark = "qt-exit-" + how + "-" + System.nanoTime()
+  private def ended(how: String, debug: Boolean, aot: Option[File] = None): (Int, List[String], Boolean, File) = {
+    val mark = "qt-exit-" + how + (if (debug) "-debug" else "") + "-" + System.nanoTime()
     val dir = new File("target/everyui-qt-exit/" + mark).getAbsoluteFile
     // (short: a runtime directory's socket paths are at most 108 bytes)
     val runtime = java.nio.file.Files.createTempDirectory("eui-exit").toFile
@@ -35,7 +35,10 @@ class QtExitSpec extends AnyWordSpec with Matchers {
       java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
     val log = new File(dir, "app.log")
     val source = "file://" + new File(QtOnDisplay.assets, "media/bars.webm").getAbsolutePath
-    val pb = new ProcessBuilder((SpecApps.example ++ List("--demo=exit", "--end=" + how, "--src=" + source,
+    // (the JVM's AOT cache asked to be written as it ends, an option of the JVM's own: after `java`)
+    val app = aot.fold(SpecApps.example)(a => SpecApps.example.take(1) ++ Seq("-XX:AOTCacheOutput=" + a.getPath) ++
+      SpecApps.example.drop(1))
+    val pb = new ProcessBuilder((app ++ List("--demo=exit", "--end=" + how, "--src=" + source,
       "--assets=" + QtOnDisplay.assets, "--check=" + mark))*)
     pb.directory(dir)
     val env = pb.environment()
@@ -54,11 +57,20 @@ class QtExitSpec extends AnyWordSpec with Matchers {
     env.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/everyui-qt-exit-spec-bus")
     List("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME").foreach(v => env.put(v, dir.getAbsolutePath))
     env.put("XDG_RUNTIME_DIR", runtime.getAbsolutePath)
+    // (the debug log's events: the layer's audit, whose hook hears every event Qt delivers on any thread)
+    if (debug) env.put("EVERYUI_DEBUG", "events")
     pb.redirectErrorStream(true)
     pb.redirectOutput(ProcessBuilder.Redirect.appendTo(log))
     val p = pb.start()
     try {
       val end = System.nanoTime() + 90L * 1000000000L
+      // (SIGTERM sent once it says it is ending, as a session or a service manager ends it)
+      if (how == "term") {
+        def said = log.isFile && new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains("exit ending term")
+        while (p.isAlive && !said && System.nanoTime() < end) Thread.sleep(100L)
+        Thread.sleep(500L)
+        new ProcessBuilder("kill", "-TERM", p.pid().toString).start().waitFor()
+      }
       while (p.isAlive && System.nanoTime() < end) Thread.sleep(100L)
       withClue("the app ended by " + how + " was still running after 90 s: ") { p.isAlive shouldBe false }
       val lines = new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").linesIterator.toList
@@ -71,8 +83,9 @@ class QtExitSpec extends AnyWordSpec with Matchers {
     }
   }
 
-  private def clean(how: String, guarded: Option[Boolean], status: Int = 0): Unit = {
-    val (code, lines, crashed, dir) = ended(how)
+  private def clean(how: String, guarded: Option[Boolean], status: Int = 0, debug: Boolean = false,
+                    aot: Option[File] = None): Unit = {
+    val (code, lines, crashed, dir) = ended(how, debug, aot)
     withClue(lines.takeRight(30).mkString("the app's last words:\n", "\n", "\n")) {
       // (before its loop, the players are made and not yet playing)
       if (how != "early" && how != "throw") lines.exists(_.contains("exit players ready")) shouldBe true
@@ -111,5 +124,45 @@ class QtExitSpec extends AnyWordSpec with Matchers {
       // JVM its exit is guarded. Either ends 1, as an uncaught exception ends a program)
       clean("throw", guarded = Some(!SpecApps.native), status = 1)
     }
+    "end cleanly as its window is closed" in {
+      clean("close", guarded = Some(false))
+    }
+    "end cleanly as it is sent SIGTERM, as a session or a service manager ends it" in {
+      clean("term", guarded = None, status = termStatus)
+    }
   }
+
+  // The same ends with the debug log's events on (EVERYUI_DEBUG=events): the layer's audit hears every event Qt delivers
+  // on any thread through a hook of Qt's (QInternal's notify callback), which read the application as a thread of Qt's
+  // own delivered one while the application was let go, a SIGSEGV as the app ended (Voidcraft's desktop app on the JVM,
+  // every exit by SIGTERM). It is taken away before the application is let go, and reads nothing of it.
+  "An app with players and the debug log's events on" should {
+    "end cleanly as it quits" in {
+      clean("quit", guarded = Some(false), debug = true)
+    }
+    "end cleanly as its window is closed" in {
+      clean("close", guarded = Some(false), debug = true)
+    }
+    "end cleanly as it is sent SIGTERM" in {
+      clean("term", guarded = None, status = termStatus, debug = true)
+    }
+  }
+
+  // The JVM writes its AOT cache (-XX:AOTCacheOutput) only as it ends cleanly: Voidcraft's launches, each ended by a SIGSEGV
+  // in the audit's hook after the app's own quit, never wrote it, and each ran uncached
+  "An app on the JVM asked for its AOT cache" should {
+    for (debug <- List(false, true))
+      s"write it as it quits${if (debug) ", the debug log's events on" else ""}" in {
+        assume(!SpecApps.native, "(the JVM's own cache: Scala Native's binary has none)")
+        val aot = new File("target/everyui-qt-exit/aot-" + debug + "-" + System.nanoTime() + ".aot").getAbsoluteFile
+        aot.getParentFile.mkdirs()
+        try {
+          clean("quit", guarded = Some(false), debug = debug, aot = Some(aot))
+          withClue(aot.getPath + " was not written: ") { aot.isFile shouldBe true }
+        } finally aot.delete()
+      }
+  }
+
+  // what a program sent SIGTERM ends with once it has ended cleanly (128 + 15)
+  private def termStatus: Int = 143
 }

@@ -15,6 +15,8 @@ import everyui.ui
   *   handler  System.exit on the drawing thread, in a handler of the app's: its loop never comes back to end Qt
   *   early    System.exit as soon as the players are made, before the loop has run (`run`, on the drawing thread)
   *   throw    an exception thrown as soon as the players are made, out of `run` and the program's main (which ends 1)
+  *   close    its window closed as its close button closes it (the last window: its loop ends)
+  *   term     nothing of its own: the check sends it SIGTERM once it has said so
   *   stay     nothing: the players play on until the walk ends the app (QtPdfLazySpec: players with Qt PDF hidden)
   * }}} */
 object ExitDemo {
@@ -52,6 +54,8 @@ object ExitDemo {
     how match {
       case "exit" => new Thread(() => System.exit(0), "exit-demo").start()
       case "handler" | "early" => System.exit(0)
+      case "close" => Abi.eui_window(0L, 0, 0, 4)
+      case "term" => ()
       case "throw" => throw new IllegalStateException("the exit demo's app threw as it started")
       case _ => Platform.quit()
     }
