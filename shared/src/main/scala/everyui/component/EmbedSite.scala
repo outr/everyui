@@ -11,8 +11,13 @@ package everyui.component
   * On the web the guest runs in the app's own page, so its `scripts` are loaded there, in order, once for however
   * many embeds show it. Everywhere else each embed is a web view of its own, showing `page` from a private origin
   * that serves `root` (and nothing else); the page loads what it needs itself, and the channel script
-  * (`everyui-embed.js`, served beside it) first. */
-case class EmbedSite(name: String, root: String, page: String = "index.html", scripts: List[String] = Nil) {
+  * (`everyui-embed.js`, served beside it) first.
+  *
+  * `warm` names files of the root a web view of its own asks for early beyond what the page names itself (an editor's
+  * loader and first module, loaded by script): where the app serves the files itself (Qt), they are read ahead with
+  * the page as the first embed is made, before the web engine has started. */
+case class EmbedSite(name: String, root: String, page: String = "index.html", scripts: List[String] = Nil,
+                     warm: List[String] = Nil) {
   /** `path` under the root, as the web asks for it. */
   def resolve(path: String): String = (if (root.endsWith("/")) root else root + "/") + path.stripPrefix("/")
 }

@@ -6,7 +6,12 @@ import everyui.render.Platform
 /** The gallery on the Qt backend, Monaco in Qt WebEngine: `sbt monacoQt/nativeLink`. `--shot=out.png` saves the
   * window `--after=` seconds in (8 by default) and ends; `--demo=<n>` opens that screen. */
 object GalleryQt {
-  def main(args: Array[String]): Unit =
+  /** When the program started, for a check that measures from it (`System.nanoTime`). */
+  var started: Long = 0L
+
+  def main(args: Array[String]): Unit = {
+    started = System.nanoTime()
+    if (args.contains("--readahead=0")) everyui.render.QtWebGuests.readAhead = false
     QtDesktop.launch(args :+ "--size=1440x900", "everyui-monaco gallery", "images/everyui-mark.png") { () =>
       if (Host.args.get("check").contains("input")) MonacoInputCheck.run() else Gallery.main()
       Host.args.get("demo").flatMap(_.toIntOption).foreach(GalleryScreen.choose)
@@ -17,4 +22,5 @@ object GalleryQt {
         })
       }
     }
+  }
 }
