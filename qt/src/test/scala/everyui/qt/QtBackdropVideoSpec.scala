@@ -101,5 +101,61 @@ class QtBackdropVideoSpec extends AnyWordSpec with Matchers with OnQtThread {
         Abi.eui_window(0L, 800, 600, 1)
       }
     }
+
+    "leave its player's clock running neither while it rests nor once it is let go, playing or resting" in {
+      // Qt Multimedia's FFmpeg player kept its position's timer (an unnamed QTimer, 20 times a second) running where it
+      // was given another source while it played, as a backdrop let go was, and the player itself waited for its
+      // widget's deferred deletion, which the specs' pumped loop never reaches: QtIdleSpec, run after this spec, heard it.
+      // (Its clock alone: a view a spec before this one left showing looks twice a second whether it still is,
+      // MediaSupport's watch, which this window's being away does not rest)
+      def timers(ms: Double): List[String] = {
+        Abi.eui_test_pump(300.0)
+        Abi.eui_audit(1)
+        Abi.eui_audit_report()
+        Abi.eui_test_pump(ms)
+        val events = Abi.eui_audit_report().split('\n').toList.filter(_.nonEmpty).drop(1)
+        Abi.eui_audit(0)
+        events.filter(_.endsWith(" timer QTimer"))
+      }
+      val made = scala.collection.mutable.ListBuffer.empty[Backdrop]
+      def playing(): VideoView = {
+        val backdrop = new Backdrop
+        made += backdrop
+        backdrop.size.width @= 400.0
+        backdrop.size.height @= 300.0
+        backdrop.source @= magenta
+        backdrop.videoSource @= bars.toURI.toString
+        everyui.ui.children += backdrop
+        withClue("the video up: ") { until(15.0)(backdrop.videoShown()) shouldBe true }
+        backdrop.children().collectFirst { case v: VideoView => v }.get
+      }
+      def letGo(): Unit = {
+        made.foreach { backdrop =>
+          everyui.ui.children -= backdrop
+          backdrop.dispose()
+        }
+        made.clear()
+      }
+      Abi.eui_window(0L, 400, 300, 1)
+      try {
+        playing()
+        withClue("playing, its clock is heard: ") { timers(500.0) should not be empty }
+        letGo()
+        withClue("let go as it played: ") { timers(1500.0) shouldBe Nil }
+
+        val video = playing()
+        Platform.away()
+        try {
+          video.playing() shouldBe false
+          withClue("resting while the window is away: ") { timers(1500.0) shouldBe Nil }
+          letGo()
+          withClue("let go as it rested: ") { timers(1500.0) shouldBe Nil }
+        } finally Platform.resumed()
+        withClue("the window back, nothing to play: ") { timers(1000.0) shouldBe Nil }
+      } finally {
+        letGo()
+        Abi.eui_window(0L, 800, 600, 1)
+      }
+    }
   }
 }

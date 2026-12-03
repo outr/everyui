@@ -28,11 +28,12 @@ object QtScaled {
     "QtWindowsSpec", "QtWindowsProcessSpec", "QtWindowGeometrySpec", "QtPopupSpec").map("everyui.qt." + _)
 
   /** The specs a run is held to where EVERYUI_QT_ONLY names some (a worker's loop: `EVERYUI_QT_ONLY=QtWindowsSpec`),
-    * by their short names, comma separated; every one otherwise. */
+    * by their short names, comma separated, in the order named (so two specs may be run either way round); every one
+    * otherwise. */
   private def only(specs: Seq[String]): Seq[String] = sys.env.get("EVERYUI_QT_ONLY").filter(_.trim.nonEmpty) match {
     case Some(names) =>
-      val wanted = names.split(',').map(_.trim).toSet
-      specs.filter(s => wanted.contains(s.split('.').last))
+      val wanted = names.split(',').map(_.trim).filter(_.nonEmpty).toSeq
+      wanted.flatMap(w => specs.filter(_.split('.').last == w)).distinct
     case None => specs
   }
 

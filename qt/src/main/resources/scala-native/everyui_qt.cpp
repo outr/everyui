@@ -5038,6 +5038,10 @@ public:
       if (o->metaObject() == &QObject::staticMetaObject) {
         key += QString(" (") + vtableName(o) + ")";
         if (o->parent()) key += QString(" of ") + o->parent()->metaObject()->className();
+      } else if (o->objectName().isEmpty() && o->parent()) {
+        // an unnamed timer (a QTimer): what it belongs to, by its C++ class where that is a plain QObject
+        const QObject *p = o->parent();
+        key += QString(" of ") + (p->metaObject() == &QObject::staticMetaObject ? vtableName(p) : QString(p->metaObject()->className()));
       }
     } else if (t == QEvent::MetaCall) key = QString("posted ") + o->metaObject()->className();
     else if (t == QEvent::UpdateRequest) key = QString("update request ") + o->metaObject()->className();
@@ -5049,12 +5053,22 @@ public:
   }
 };
 Audit *audit = nullptr;
+
+// every event Qt delivers on the application's thread, heard before its receiver (QInternal's notify hook): an
+// application's event filter hears only the events of objects on the thread Qt calls its main one, the first to touch
+// Qt, which is not the application's where something else did first (the Scala Native specs' runner: "QApplication was
+// not created in the main() thread"), and there the audit heard nothing at all
+bool auditHook(void **data) {
+  QObject *o = static_cast<QObject *>(data[0]);
+  if (audit && o && QThread::currentThread() == app->thread()) audit->eventFilter(o, static_cast<QEvent *>(data[1]));
+  return false;
+}
 }  // namespace
 
 void eui_audit(int32_t on) {
   if (on && !audit) {
     audit = new Audit;
-    app->installEventFilter(audit);
+    QInternal::registerCallback(QInternal::EventNotifyCallback, auditHook);
     seen.clear();
     seenTicks = tickCount, seenTimers = timerCount, seenEffects = effectCount, seenPosts = postCount, seenSteps = motionSteps;
     seenMotionTicks = motionTicks;
@@ -5062,7 +5076,7 @@ void eui_audit(int32_t on) {
     picturesScaled = 0;
     seenSince.start();
   } else if (!on && audit) {
-    app->removeEventFilter(audit);
+    QInternal::unregisterCallback(QInternal::EventNotifyCallback, auditHook);
     delete audit;
     audit = nullptr;
   }

@@ -53,6 +53,26 @@ class MediaHeldSpec extends FxSpec {
       }
       fx(MediaSupport.held) shouldBe base
     }
+    "look whether it is still on the screen only while it holds a player and the app is in front" in {
+      // each view looked twice a second for as long as it lived, with nothing to play, released, and the app away,
+      // waking an app left alone (QtBackdropVideoSpec's resting backdrop)
+      import everyui.render.Platform
+      val v = view()
+      Thread.sleep(700)
+      withClue("nothing to play: ") { fx(v.looking) shouldBe false }
+      fx(v.source @= "clip.webm")
+      withClue("playing: ") { fx(v.looking) shouldBe true }
+      fx(Platform.away())
+      withClue("the app away: ") { eventually(!v.looking) shouldBe true }
+      fx(Platform.resumed())
+      withClue("back: ") { fx(v.looking) shouldBe true }
+      fx(v.release())
+      withClue("released: ") { eventually(!v.looking) shouldBe true }
+      fx {
+        ui.children -= v
+        v.dispose()
+      }
+    }
     "be one at most for a screen left and come back to twenty times, and none once left" in {
       val base = fx(MediaSupport.held)
       (1 to 20).foreach { i =>

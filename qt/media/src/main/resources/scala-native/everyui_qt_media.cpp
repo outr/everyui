@@ -137,11 +137,14 @@ public:
 
   ~EuiPlayer() override { players.remove(this); }
 
-  // what it plays let go, stopped first: its player, its output and its sink, before the window and the application go
-  // (the layer's end), so none of Qt Multimedia's threads plays on past them. It draws its last frame, if asked, and
-  // nothing more
+  // what it plays let go, stopped first: its player, its output and its sink, as its node is let go (`free`: its widget
+  // waits for its deferred deletion, which a loop pumped from outside, as the specs pump it, may never reach, and Qt
+  // Multimedia's player kept a timer of its own running meanwhile) and before the window and the application go (the
+  // layer's end), so none of Qt Multimedia's threads or timers runs on past them. It draws nothing more
   void letGo() {
     if (!player) return;
+    players.remove(this);
+    frame = QImage();
     QObject::disconnect(player, nullptr, this, nullptr);
     if (sink) QObject::disconnect(sink, nullptr, this, nullptr);
     player->stop();
@@ -177,6 +180,9 @@ public:
 
   void open(const QString &url) {
     if (url == source) return;
+    // stopped first: Qt Multimedia's FFmpeg player given another source (none among them) while it plays drops what
+    // it played but keeps its position's timer running, 20 times a second, and says it still plays (Qt 6.12)
+    if (player->playbackState() != QMediaPlayer::StoppedState) player->stop();
     source = url;
     ready = false;
     failure.clear();
@@ -297,10 +303,7 @@ public:
   }
 
   void free(Node &n) override {
-    if (EuiPlayer *m = playerOf(n)) {
-      m->player->stop();
-      m->player->setSource(QUrl());
-    }
+    if (EuiPlayer *m = playerOf(n)) m->letGo();
   }
 
   // the tracks, a line each: "kind\tid\tlanguage\tlabel\tformat\tactive", kind audio, video or text

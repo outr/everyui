@@ -2100,6 +2100,14 @@ alone, the audit naming a plain QObject by its C++ class (`timer QObject (10QFon
 which needs no RTTI), and fails on any other: a timer of the program's, a paint, an update request, or another plain
 QObject's. It measures at once, with no wait for what an earlier spec left running: those leftovers are fixed where
 they come from (each spec ends with nothing of its own running), so a wake of EveryUI's own is never waited out.
+The audit hears every event Qt delivers on the application's thread through Qt's notify hook (QInternal's
+EventNotifyCallback), not an application event filter, which hears only the objects of the thread Qt calls its main one,
+the first to touch Qt: in Scala Native's spec binary that is not the application's, and the audit heard nothing there.
+A player let go lets Qt Multimedia's player go at once (`free`, `letGo`), and one given another source is stopped first:
+Qt 6.12's FFmpeg player given none while it played kept its position's timer running, 20 times a second, and its
+widget's deferred deletion never came in the specs' pumped loop (QtBackdropVideoSpec). A player's view looks whether it
+is still on the screen twice a second only while it holds a player or has one put away and the app is in front
+(MediaSupport).
 
 A chat soak (`--demo=chatsoak`) measures the rest: two conversations in a `ChatView`, an agent's reply streamed in a
 token per socket event (server/'s ticker at 20 ms, fifty a second over a DurableSocket that the server drops every 30

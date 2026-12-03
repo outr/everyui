@@ -273,7 +273,6 @@ trait MediaSupport { self: Component =>
     else if (e == "bands") bands @= node.mediaBands()
     else if (e != "retry") listeners.foreach(_(e))
   }
-  watch()
 
   /** Hear `ready` (it is showing, or sounding), `ended` (it reached its end, and does not loop) and `error` (the
     * player's own, or an end from a source that never played: no `ready` since it was opened, which on a Roku is also
@@ -298,6 +297,8 @@ trait MediaSupport { self: Component =>
     released = true
     deviceWatch.foreach(stop => stop())
     deviceWatch = None
+    lifecycle.foreach(stop => stop())
+    lifecycle = Nil
     asleep = None
     node.releaseMedia()
     holding(false)
@@ -308,10 +309,31 @@ trait MediaSupport { self: Component =>
   private def holding(on: Boolean): Unit = if (on != holds) {
     holds = on
     MediaSupport.count += (if (on) 1 else -1)
+    watch()
   }
 
+  // whether the look twice a second is under way, whether the app is away from the front (`Platform.onAway`), and the
+  // hearing of both
+  private var watching = false
+  private var away = false
+  private var lifecycle: List[() => Unit] = Nil
+  // only while there is a player to let go or one put away to bring back, and the app is in front: one with nothing to
+  // play, one released, and every one while the app is away (nobody sees a scene taken down meanwhile, and it is looked
+  // at again as the app comes back) wake nothing, where each woke the app twice a second for as long as it lived
+  private def watched: Boolean = !released && !away && (holds || asleep.nonEmpty)
+  /** Whether a look at whether it is still on the screen is on its way (a spec's view of what wakes an app left alone). */
+  private[everyui] def looking: Boolean = watching
+
   // twice a second: on the screen, or off it — taken down with a scene, or a page left behind
-  private def watch(): Unit = Platform.after(0.5, () => if (!released) {
+  private def watch(): Unit = if (!watching && watched) {
+    watching = true
+    Platform.after(0.5, () => {
+      watching = false
+      if (watched) look()
+      watch()
+    })
+  }
+  private def look(): Unit = {
     val up = Focus.showing(self)
     if (up) {
       seated = true
@@ -323,8 +345,12 @@ trait MediaSupport { self: Component =>
       // off the screen after having been on it, or built and never shown in ten minutes
       if (asleep.isEmpty && (seated || unseen > 1200)) sleep()
     }
+  }
+  // (here, after the fields it reads are set)
+  lifecycle = List(Platform.onAway(() => away = true), Platform.onResume(() => {
+    away = false
     watch()
-  })
+  }))
 
   /** Out of sight: the player goes, and where it had reached is kept.
     *
