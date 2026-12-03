@@ -57,7 +57,8 @@ class QtRichEditSpec extends AnyWordSpec with Matchers with OnQtThread {
         typed("three")
         area.value() shouldBe "one\ntwo\nthree"
         field.caret shouldBe "one\ntwo\nthree".length
-        editor.document() shouldBe RichDoc.fromMarkdown("one\ntwo\nthree")
+        editor.document() shouldBe RichDoc.fromTyped("one\ntwo\nthree")
+        editor.markdown shouldBe "one\\\ntwo\\\nthree"
         Abi.eui_test_pump(60.0)
         editor.size.height() should be > one
         area.size.height() shouldBe editor.size.height()
@@ -73,7 +74,7 @@ class QtRichEditSpec extends AnyWordSpec with Matchers with OnQtThread {
         editor.select(RichRange(RichPos(0, 0), RichPos(0, 3)))
         editor.toggleMark(Mark.Bold)
         Abi.eui_test_pump(30.0)
-        area.value() shouldBe editor.document().markdown
+        area.value() shouldBe editor.document().typed
         area.value() should startWith("**one**")
         field.caret shouldBe 7
         // and a range chosen in the field stays chosen
@@ -87,6 +88,22 @@ class QtRichEditSpec extends AnyWordSpec with Matchers with OnQtThread {
         typed(" here")
         area.value() shouldBe "a new\n\ndocument of its own here"
         field.caret shouldBe area.value().length
+    }
+    "keep lines and blank lines as typed in its Markdown, line for line, and back again" in onScreen { (editor, area) =>
+      val typed = List("Dear Ann,", "", "Thanks for the notes.", "See you Tuesday,", "at ten.", "", "Matt")
+      typed.zipWithIndex.foreach { (line, i) =>
+        if (i > 0) enter()
+        if (line.nonEmpty) this.typed(line)
+      }
+      area.value() shouldBe typed.mkString("\n")
+      val markdown = editor.markdown
+      // each line of it a line typed, a break within a paragraph a hard one
+      markdown.split("\n", -1).map(_.stripSuffix("\\")).toList shouldBe typed
+      editor.document().html should include("<br")
+      editor.setMarkdown(markdown)
+      Abi.eui_test_pump(30.0)
+      editor.markdown shouldBe markdown
+      area.value() shouldBe typed.mkString("\n")
     }
   }
 }

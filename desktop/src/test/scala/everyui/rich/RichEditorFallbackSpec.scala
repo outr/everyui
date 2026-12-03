@@ -50,18 +50,47 @@ class RichEditorFallbackSpec extends FxSpec {
       }
       fx(area.value()) shouldBe "one\ntwo\nthree"
       fx(field.caret) shouldBe 13
-      fx(editor.document()) shouldBe RichDoc.fromMarkdown("one\ntwo\nthree")
+      fx(editor.document()) shouldBe RichDoc.fromTyped("one\ntwo\nthree")
+      fx(editor.markdown) shouldBe "one\\\ntwo\\\nthree"
       fx(editor.size.height()) should be > start
-      // the app's command: written in as its Markdown, the caret kept
+      // the app's command: written in as its Markdown, its lines as typed, the caret kept
       fx(editor.select(RichRange(RichPos(0, 0), RichPos(0, 3))))
       fx(editor.toggleMark(Mark.Bold))
-      fx(area.value()) shouldBe fx(editor.document().markdown)
+      fx(area.value()) shouldBe fx(editor.document().typed)
       fx(area.value()) should startWith("**one**")
       fx(field.caret) shouldBe 13
       fx(field.select(2, 5))
       fx(editor.setMarkdown("a new\n\ndocument"))
       fx(area.value()) shouldBe "a new\n\ndocument"
       fx((field.selection.start, field.selection.end)) shouldBe (2, 5)
+      fx(ui.children.clear())
+    }
+    "keep lines and blank lines as typed in its Markdown, line for line, and back again" in {
+      val editor = fx {
+        ui.children.clear()
+        val e = new RichTextEditor(minHeight = 40.0)
+        ui.children += e
+        e
+      }
+      val area = fx(editor.children().collectFirst { case a: everyui.text.TextArea => a }.get)
+      val field = area.field.get
+      val typed = "Dear Ann,\n\nThanks for the notes.\nSee you Tuesday,\nat ten.\n\nMatt"
+      // as typed at the caret, a key at a time
+      typed.foreach { c =>
+        fx {
+          val at = field.caret
+          field.replace(at, at, c.toString)
+        }
+      }
+      fx(area.value()) shouldBe typed
+      val markdown = fx(editor.markdown)
+      // each line of it a line typed, a break within a paragraph a hard one
+      markdown.split("\n", -1).map(_.stripSuffix("\\")).toList shouldBe typed.split("\n", -1).toList
+      fx(editor.document().html) should include("<br")
+      // set back, the same document, the same Markdown and the same lines in the field
+      fx(editor.setMarkdown(markdown))
+      fx(editor.markdown) shouldBe markdown
+      fx(area.value()) shouldBe typed
       fx(ui.children.clear())
     }
   }

@@ -11,11 +11,15 @@ import everyui.rich.RichInline.{Image, Text}
   * Read from anything else, what the model has no place for is kept as words: a table's rows, raw HTML, a heading of
   * level 4 to 6 as one of 3. */
 object RichMarkdown {
-  def write(doc: RichDoc): String = written(doc)._1
+  def write(doc: RichDoc): String = written(doc, false)._1
+
+  /** As `write`, but each line break within a block (a hard break) a bare new line, as a box of lines shows what was
+    * typed in it (`RichDoc.typed`); `readTyped` reads it back. */
+  def writeTyped(doc: RichDoc): String = written(doc, true)._1
 
   /** Where `at` falls in `write(doc)`. */
   def offset(doc: RichDoc, at: RichPos): Int = {
-    val places = written(doc)._2
+    val places = written(doc, false)._2
     val p = places(at.block)
     p(math.min(at.offset, p.length - 1))
   }
@@ -23,7 +27,7 @@ object RichMarkdown {
   // ---- writing ----
 
   // the Markdown, and for each block where each of its offsets falls in it (one more than the block is long)
-  private def written(doc: RichDoc): (String, Vector[Array[Int]]) = {
+  private def written(doc: RichDoc, typed: Boolean): (String, Vector[Array[Int]]) = {
     val out = new StringBuilder
     var places = Vector.empty[Array[Int]]
     // each list depth's indent for what is nested in it, from the item last written at that depth
@@ -46,13 +50,13 @@ object RichMarkdown {
       }
       val place = new Array[Int](b.length + 1)
       b.kind match {
-        case BlockKind.Paragraph => runs(out, b.inlines, place, "", start = true)
+        case BlockKind.Paragraph => runs(out, b.inlines, place, "", start = true, typed)
         case BlockKind.Heading(level) =>
           out.append("#" * math.max(1, math.min(3, level)) + " ")
-          runs(out, b.inlines, place, "", start = false)
+          runs(out, b.inlines, place, "", start = false, typed)
         case BlockKind.Quote =>
           out.append("> ")
-          runs(out, b.inlines, place, "> ", start = true)
+          runs(out, b.inlines, place, "> ", start = true, typed)
         case BlockKind.Code(language) =>
           val code = b.text
           val fence = "`" * math.max(3, longest(code, '`') + 1)
@@ -80,7 +84,7 @@ object RichMarkdown {
           val marker = if (ordered) number.toString + ". " else "- "
           indents = indents.take(depth).padTo(depth, 2) :+ marker.length
           out.append(" " * indent + marker)
-          runs(out, b.inlines, place, " " * (indent + marker.length), start = true)
+          runs(out, b.inlines, place, " " * (indent + marker.length), start = true, typed)
       }
       places = places :+ place
       previous = Some(b.kind)
@@ -109,7 +113,7 @@ object RichMarkdown {
   private val delimited: List[(Mark, String)] = List(Mark.Bold -> "**", Mark.Italic -> "*", Mark.Strike -> "~~")
 
   private def runs(out: StringBuilder, inlines: Vector[RichInline], place: Array[Int], continuation: String,
-                   start: Boolean): Unit = {
+                   start: Boolean, typed: Boolean): Unit = {
     val pieces = spaced(inlines)
     var open: List[Mark] = Nil
     var at = 0
@@ -163,7 +167,7 @@ object RichMarkdown {
             place(at + k) = out.length
             val c = t.charAt(k)
             if (c == '\n') {
-              out.append("\\\n" + continuation)
+              out.append((if (typed) "\n" else "\\\n") + continuation)
               lineStart = true
             }
             else {
@@ -260,28 +264,32 @@ object RichMarkdown {
 
   // ---- reading ----
 
-  def read(source: String): RichDoc = RichDoc.of(blocks(Markdown.parse(source), 0, None))
+  def read(source: String): RichDoc = RichDoc.of(blocks(Markdown.parse(source), 0, None, false))
 
-  private def blocks(md: List[MdBlock], depth: Int, quoted: Option[BlockKind]): Vector[RichBlock] =
+  /** As `read`, but each line's break within a paragraph kept as a line break (a hard break), not read as a space: Markdown
+    * as a person types it in a box of lines, where a new line is a new line (`RichDoc.fromTyped`). */
+  def readTyped(source: String): RichDoc = RichDoc.of(blocks(Markdown.parse(source), 0, None, true))
+
+  private def blocks(md: List[MdBlock], depth: Int, quoted: Option[BlockKind], breaks: Boolean): Vector[RichBlock] =
     md.toVector.flatMap {
     case MdBlock.ParagraphList(content) =>
-      val pieces = inlines(content)
+      val pieces = inlines(content, breaks)
       pieces match {
         case Vector(Image(image, m)) if m.isEmpty && quoted.isEmpty => Vector(RichBlock(BlockKind.Picture(image)))
         case _ => Vector(RichBlock(quoted.getOrElse(BlockKind.Paragraph), pieces))
       }
     case MdBlock.Heading(level, content) =>
-      Vector(RichBlock(quoted.getOrElse(BlockKind.Heading(math.max(1, math.min(3, level)))), inlines(content)))
+      Vector(RichBlock(quoted.getOrElse(BlockKind.Heading(math.max(1, math.min(3, level)))), inlines(content, breaks)))
     case MdBlock.CodeBlock(language, code, _) =>
       val words = if (code.isEmpty) Vector.empty else Vector(Text(code.stripSuffix("\n")))
       Vector(RichBlock(BlockKind.Code(language), words))
-    case MdBlock.Quote(inside) => blocks(inside, depth, Some(BlockKind.Quote))
-    case MdBlock.BulletList(ordered, _, _, items) => items.toVector.flatMap(item(_, ordered, depth))
+    case MdBlock.Quote(inside) => blocks(inside, depth, Some(BlockKind.Quote), breaks)
+    case MdBlock.BulletList(ordered, _, _, items) => items.toVector.flatMap(item(_, ordered, depth, breaks))
     case MdBlock.Rule => Vector(RichBlock(BlockKind.Rule))
     case MdBlock.TableBlock(_, header, rows) =>
       (header :: rows).toVector.map(cells => RichBlock(quoted.getOrElse(BlockKind.Paragraph),
         RichBlock.normal(cells.toVector.zipWithIndex.flatMap { case (c, i) =>
-          (if (i > 0) Vector(Text(" | ")) else Vector.empty) ++ inlines(c)
+          (if (i > 0) Vector(Text(" | ")) else Vector.empty) ++ inlines(c, breaks)
         })))
     // a picture with a size, alone on its line, is a block of HTML to Markdown
     case MdBlock.Html(source) if quoted.isEmpty && lone(source.trim) =>
@@ -291,21 +299,21 @@ object RichMarkdown {
     case MdBlock.Definitions(_) => Vector.empty
   }
 
-  private def item(item: MdItem, ordered: Boolean, depth: Int): Vector[RichBlock] = {
+  private def item(item: MdItem, ordered: Boolean, depth: Int, breaks: Boolean): Vector[RichBlock] = {
     val kind: BlockKind = if (ordered) BlockKind.Numbered(math.min(depth, RichDoc.deepest))
     else BlockKind.Bullet(math.min(depth, RichDoc.deepest))
     val (first, rest) = item.blocks match {
-      case MdBlock.ParagraphList(content) :: more => (inlines(content), more)
+      case MdBlock.ParagraphList(content) :: more => (inlines(content, breaks), more)
       case more => (Vector.empty[RichInline], more)
     }
     RichBlock(kind, first) +: rest.toVector.flatMap {
-      case list: MdBlock.BulletList => blocks(List(list), depth + 1, None)
-      case MdBlock.ParagraphList(content) => Vector(RichBlock(kind, inlines(content)))
-      case other => blocks(List(other), depth, None)
+      case list: MdBlock.BulletList => blocks(List(list), depth + 1, None, breaks)
+      case MdBlock.ParagraphList(content) => Vector(RichBlock(kind, inlines(content, breaks)))
+      case other => blocks(List(other), depth, None, breaks)
     }
   }
 
-  private def inlines(md: List[MdInline]): Vector[RichInline] = {
+  private def inlines(md: List[MdInline], breaks: Boolean): Vector[RichInline] = {
     var underline = 0
     def walk(md: List[MdInline], marks: Set[Mark]): Vector[RichInline] = md.toVector.flatMap {
       case MdInline.Text(t) => Vector(Text(t, under(marks)))
@@ -315,7 +323,7 @@ object RichMarkdown {
       case MdInline.CodeSpan(code) => Vector(Text(code, under(marks) + Mark.Code))
       case MdInline.Hyperlink(href, _, c) => walk(c, marks.filterNot(_.isInstanceOf[Mark.Link]) + Mark.Link(href))
       case MdInline.Picture(src, _, alt) => Vector(Image(RichImage(src, alt), under(marks)))
-      case MdInline.SoftBreak => Vector(Text(" ", under(marks)))
+      case MdInline.SoftBreak => Vector(Text(if (breaks) "\n" else " ", under(marks)))
       case MdInline.HardBreak => Vector(Text("\n", under(marks)))
       case MdInline.Tag("<u>") =>
         underline += 1

@@ -119,24 +119,27 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
     children += s
   }
   markdownArea.foreach { area =>
-    area.value @= document().markdown
+    area.value @= document().typed
     // what is typed is read into the document and never written back: the field keeps its words as typed (a line's
-    // break with nothing yet after it, two lines that read as one paragraph) and its caret where it is
+    // break with nothing yet after it) and its caret where it is. Read as typed (`RichDoc.fromTyped`): each new line a
+    // line break, which Markdown would read as a space, so "one", Enter, "two" is two lines in `markdown` and `html`
+    // too, not "one two" (the drafts and the mail Voidcraft sent had their lines joined); and a change from outside
+    // written in with its line breaks as new lines (`RichDoc.typed`), as they were typed
     var typing = false
     area.value.attach { v =>
-      if (document().markdown != v) {
+      if (document().typed != v) {
         // typed: a suggestion offered is put away, as it is on the editor's own surface
         if (suggestion().nonEmpty) suggestion @= None
         typing = true
-        try document @= RichDoc.fromMarkdown(v)
+        try document @= RichDoc.fromTyped(v)
         finally typing = false
       }
     }
     // a document changed from outside (a command, undo, `setMarkdown`, the app's own) written in as its Markdown, the
     // caret and what is chosen kept where they were, within the new words
-    document.attach(d => if (!typing && area.value() != d.markdown) {
+    document.attach(d => if (!typing && area.value() != d.typed) {
       val chosen = area.field.map(_.selection)
-      area.value @= d.markdown
+      area.value @= d.typed
       chosen.foreach(c => area.field.foreach(_.select(c.start, c.end)))
     })
     size.height := area.size.height()

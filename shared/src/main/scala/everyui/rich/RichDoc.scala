@@ -38,6 +38,11 @@ case class RichDoc(blocks: Vector[RichBlock]) {
     * `<img>`, which `RichDoc.fromMarkdown` reads back to the same document. */
   def markdown: String = RichMarkdown.write(this)
 
+  /** As Markdown written as a box of lines shows what was typed in it: as `markdown`, but each line break within a block a
+    * bare new line, as it was typed (the rich editor's Markdown fallback, `RichTextEditor`). `RichDoc.fromTyped` reads it
+    * back to the same document. */
+  def typed: String = RichMarkdown.writeTyped(this)
+
   /** As HTML, for what takes it (an email's body): the same blocks and marks, every word and address escaped. */
   def html: String = RichHtml.write(this)
 
@@ -263,6 +268,12 @@ object RichDoc {
   /** A document read from Markdown, as `markdown` writes it, and as people write it: what this model has no place for
     * (a table, raw HTML) kept as the words it is. */
   def fromMarkdown(source: String): RichDoc = RichMarkdown.read(source)
+
+  /** A document read from Markdown as a person types it in a box of lines, where each new line is a new line: a line's
+    * break within a paragraph kept as a line break (a hard break), where `fromMarkdown` reads it as a space as Markdown
+    * does. What a person wrote line by line in the rich editor's Markdown fallback keeps its lines in `markdown` and
+    * `html` (`RichTextEditor`). */
+  def fromTyped(source: String): RichDoc = RichMarkdown.readTyped(source)
 
   /** A document read from HTML (a paste's, a mail's): its blocks and marks as near as the model comes, without a DOM
     * (`RichHtmlReader`). */
