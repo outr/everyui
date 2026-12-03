@@ -14,7 +14,8 @@ import everyui.ui
   * logging its words (the password's length alone) and its editor's selection; and, on a page that scrolls, a box of
   * forty lines logging how far its words and the page have scrolled and whether its thin bar shows. Logs `input ids
   * <name>=<node> ...` (the editors' nodes) and `input up` once drawn, `input path <path>` as Back and Forward step, and
-  * `input pasted <words>` for a paste the field is offered (which it takes in capitals). */
+  * `input pasted <words>` for a paste the field is offered (which it takes in capitals), and `input tapped Shift` as a
+  * double-tap of Shift runs its command. */
 object InputDemo {
   /** Each part's box in the window: left, top, width, height (a labelled field's own editor, inside its frame). */
   val at: Map[String, (Double, Double, Double, Double)] = Map(
@@ -99,6 +100,10 @@ object InputDemo {
     page.content.children += Column(0.0)(above, area, below)
 
     ui.children ++= List(card, plain, secret, fixed, code, page)
+    // a double-tap of Shift, as Voidcraft binds Search Everywhere to it, logged as it runs; its window long, so a tap a
+    // loaded machine draws out still counts, and what keeps one from running is a key or words between, never the clock
+    everyui.keymap.Keymap.doubleTapWindow @= 10000.0
+    everyui.keymap.Keymap.global.add("tapped", "Search", everyui.keymap.Chord.parse("Shift Shift"))(log("tapped Shift"))
     // the editors' nodes, by which the walk's `focus` names what has the keyboard
     val names = List("field" -> editorOf(plain), "secret" -> editorOf(secret), "readonly" -> editorOf(fixed),
       "code" -> code.field, "area" -> area.field).collect { case (n, Some(v)) => n -> v }

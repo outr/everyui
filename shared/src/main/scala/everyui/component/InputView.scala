@@ -159,7 +159,11 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
     if (editing()) node.focusInput(true) else if (direct) editing @= true
 
   text.attach(v => if (node.getValue() != v) node.setValue(v))
-  node.onValue(v => if (text() != v) text @= v)
+  // (words the person typed, however they came: no double-tap of a modifier spans them, DoubleTap.typed)
+  node.onValue(v => if (text() != v) {
+    everyui.keymap.Keymap.taps.typed()
+    text @= v
+  })
   node.onPaste(words => pasted().map(f => f(words)).getOrElse(PasteAction.Insert))
   node.onPasteFiles(() => pastedFiles().nonEmpty,
     files => pastedFiles().foreach(f => files.foreach(file => f(named(file)))))

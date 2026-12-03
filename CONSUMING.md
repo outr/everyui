@@ -710,7 +710,9 @@ the name twice with a space between: "Ctrl Ctrl", "Shift Shift", "Alt Alt", "Pri
 the second release, and only when:
 
 - both taps fall within `Keymap.doubleTapWindow`, from the first press to the second release;
-- no other key goes down in between, and no other modifier is held (so Ctrl+C then Ctrl is not one);
+- no other key goes down in between, and no words come into a field in between however they came (an input method's,
+  whose words come with no key the app hears, ran Shift Shift across `&C` before, on Qt and JavaFX), and no other
+  modifier is held (so Ctrl+C then Ctrl is not one);
 - the modifier's own auto-repeat is ignored: holding it down is still one press.
 
 A double-tap always runs, even while the focus is inside an embed, whether or not the command is `inEmbeds`: a

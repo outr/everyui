@@ -6055,10 +6055,10 @@ int32_t eui_test_window_type(const char *text) {
 }
 
 // the key `name` (the web's name: Tab, Enter, Escape, Backspace, Delete, the arrows, Home, End, PageUp, PageDown,
-// ContextMenu, BrowserBack, BrowserForward, F1 to F24, a character) with `modifiers` held (as eui_test_chord's) pressed
-// (`kind` 1), released (0) or both (2), handed to the window as the system hands a keyboard's: the focus object asked
-// first whether it overrides a shortcut (as Qt's shortcut map asks it), then the key to the window, which gives it to
-// what has the focus. Whether the key was one this knows.
+// ContextMenu, BrowserBack, BrowserForward, F1 to F24, Shift, Control, Alt or Meta on its own, a character) with
+// `modifiers` held (as eui_test_chord's) pressed (`kind` 1), released (0) or both (2), handed to the window as the
+// system hands a keyboard's: the focus object asked first whether it overrides a shortcut (as Qt's shortcut map asks
+// it), then the key to the window, which gives it to what has the focus. Whether the key was one this knows.
 int32_t eui_test_window_key(const char *name, int32_t modifiers, int32_t kind) {
   QWindow *w = shownWindow();
   if (!w) return 0;
@@ -6068,7 +6068,8 @@ int32_t eui_test_window_key(const char *name, int32_t modifiers, int32_t kind) {
     {"Delete", Qt::Key_Delete}, {"Insert", Qt::Key_Insert}, {"ArrowUp", Qt::Key_Up}, {"ArrowDown", Qt::Key_Down},
     {"ArrowLeft", Qt::Key_Left}, {"ArrowRight", Qt::Key_Right}, {"Home", Qt::Key_Home}, {"End", Qt::Key_End},
     {"PageUp", Qt::Key_PageUp}, {"PageDown", Qt::Key_PageDown}, {"ContextMenu", Qt::Key_Menu},
-    {"BrowserBack", Qt::Key_Back}, {"BrowserForward", Qt::Key_Forward}, {" ", Qt::Key_Space}};
+    {"BrowserBack", Qt::Key_Back}, {"BrowserForward", Qt::Key_Forward}, {" ", Qt::Key_Space},
+    {"Shift", Qt::Key_Shift}, {"Control", Qt::Key_Control}, {"Alt", Qt::Key_Alt}, {"Meta", Qt::Key_Meta}};
   const Qt::KeyboardModifiers held = heldOf(modifiers);
   int key = named.value(n, 0);
   if (!key && n.size() > 1 && n[0] == u'F' && n.mid(1).toInt() >= 1 && n.mid(1).toInt() <= 24) key = Qt::Key_F1 + n.mid(1).toInt() - 1;

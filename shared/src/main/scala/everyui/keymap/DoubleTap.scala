@@ -23,6 +23,12 @@ class DoubleTap {
     }
     else up(e)
 
+  /** Words came into a field by the platform (`InputView`): no double-tap is seen across them, whether or not their key
+    * was heard here. An input method commits words with no key the app hears (Qt's and JavaFX's input method events), and
+    * a key the platform types with may reach the field ahead of the app (Voidcraft on Qt: `x&C` typed with Shift released
+    * between ran Shift Shift). */
+  def typed(): Unit = modifier = ""
+
   private def down(e: KeyEvent): Unit = {
     val m = DoubleTap.modifierOf(e.name)
     if (m.isEmpty || !DoubleTap.alone(m, e)) modifier = ""

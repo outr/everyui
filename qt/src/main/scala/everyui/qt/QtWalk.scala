@@ -55,7 +55,8 @@ import everyui.render.Platform
   *                 wtclick:x:y a third after it
   *   wdrag:x:y:x2:y2:m  the primary button pressed, moved held in steps, released (`m` 16: a finger's, as Qt makes it)
   *   hover:x:y     the pointer moved to the window's point (come into the window first, where it was not); leave: gone
-  *   wkey:name:m   a key pressed and released (Tab, Enter, Escape, ArrowLeft, Home, ContextMenu, a character, F2...)
+  *   wkey:name:m   a key pressed and released (Tab, Enter, Escape, ArrowLeft, Home, ContextMenu, a character, F2...);
+  *                 wkey:name:m:k pressed alone (`k` 1) or released alone (0): Shift, Control, Alt, Meta on their own too
   *   notchat:x:y:n:px:m  a mouse wheel's `n` notches (`px` the compositor's pixels for them, as Wayland gives; 0 as X11)
   *   touch:x:y:x2:y2  a finger put down, moved in steps to `x2`, `y2` (a tap where none), lifted
   *   ime:pre:commit  an input method's preedit and commit for the focus, then `ime <takes> <x> <y> <w> <h>` logged: the
@@ -364,7 +365,8 @@ object QtWalk {
         case "wkey" =>
           val parts = what.split(':')
           menuSafe(parts(0) == "ContextMenu") {
-            Abi.eui_test_window_key(parts(0), parts.lift(1).flatMap(_.toIntOption).getOrElse(0), 2)
+            Abi.eui_test_window_key(parts(0), parts.lift(1).flatMap(_.toIntOption).getOrElse(0),
+              parts.lift(2).flatMap(_.toIntOption).getOrElse(2))
           }
         case "notchat" =>
           val n = what.split(':').map(_.toDouble)

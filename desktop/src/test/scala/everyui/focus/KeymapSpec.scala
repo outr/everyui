@@ -344,6 +344,30 @@ class KeymapSpec extends FxSpec {
       }
       finally fx(window.getRoot.asInstanceOf[Pane].getChildren.remove(editor))
     }
+    "not run across words a field takes with no key heard here, as an input method commits them" in onScreen { _ =>
+      // (Voidcraft on Qt: `x&C` typed with Shift let go between ran Shift Shift; the field had the words, the keymap no key)
+      var ran = 0
+      val (field, editor) = fx {
+        Keymap.global.add("search", "Search", Chord.parse("Shift Shift"))(ran += 1)
+        val f = new everyui.component.InputView
+        f.size.width @= 200.0
+        ui.children += f
+        (f, f.node.fx.asInstanceOf[javafx.scene.control.TextInputControl])
+      }
+      for (words <- List("&", "C")) {
+        modifier(KeyCode.SHIFT, pressed = true)
+        fx(editor.appendText(words))
+        modifier(KeyCode.SHIFT, pressed = false)
+      }
+      ran shouldBe 0
+      fx(field.text()) shouldBe "&C"
+      // and the words the app puts there itself are none of the person's: Shift, Shift around them still runs it
+      modifier(KeyCode.SHIFT, pressed = true)
+      fx(field.text @= "&C!")
+      modifier(KeyCode.SHIFT, pressed = false)
+      tap(KeyCode.SHIFT)
+      ran shouldBe 1
+    }
     "keep a lone Alt from the platform only while a double-tap of Alt runs a command" in onScreen { _ =>
       var ran = 0
       tap(KeyCode.ALT)
