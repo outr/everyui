@@ -106,4 +106,36 @@ final class EveryUIUITests: XCTestCase {
         }
         said("done")
     }
+
+    /// demo=speech with `dialog=1`: a dialog goes up over the demo's parts once its focus walk is done, and what it
+    /// covers is hidden from VoiceOver (`uiReaderHidden`, as the dialog's sheet covers them): the accessibility tree has
+    /// the dialog's title and button and none of the parts under it; once its button (which has the focus) is pressed
+    /// and it goes down, they are read again. (A button's words are not its label with VoiceOver off: the title is.)
+    func testSpeechDialog() throws {
+        app.activate()
+        // the dialog goes up three and a half seconds in
+        var up: [XCUIElementSnapshot] = []
+        for _ in 0..<20 where up.first(where: { $0.label == "Leave without saving?" }) == nil {
+            sleep(1)
+            up = []
+            walk(try app.snapshot(), 0, &up)
+        }
+        XCTAssertNotNil(up.first(where: { $0.label == "Leave without saving?" }), "the dialog's title is not read")
+        XCTAssertNotNil(up.first(where: { $0.elementType == .button }), "the dialog's button is not in the tree")
+        for hidden in ["Save", "Remember me"] {
+            XCTAssertNil(up.first(where: { $0.label == hidden }), "\(hidden), under the dialog, is read")
+        }
+        XCTAssertNil(up.first(where: { ($0.value as? String) == "40%" }), "the slider, under the dialog, is read")
+        said("covered hidden")
+        XCUIRemote.shared.press(.select)
+        sleep(2)
+        var down: [XCUIElementSnapshot] = []
+        walk(try app.snapshot(), 0, &down)
+        XCTAssertNil(down.first(where: { $0.label == "Leave without saving?" }), "the dialog's title is read once it is down")
+        for shown in ["Save", "Remember me"] {
+            XCTAssertNotNil(down.first(where: { $0.label == shown }), "\(shown) is not read once the dialog is down")
+        }
+        said("uncovered read")
+        said("done")
+    }
 }

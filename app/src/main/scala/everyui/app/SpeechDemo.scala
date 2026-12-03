@@ -2,7 +2,7 @@ package everyui.app
 
 import everyui.access.LiveRegions
 import everyui.component.types.{SemanticRange, Semantics}
-import everyui.component.{Container, TextView}
+import everyui.component.{Button, Container, Dialog, TextView}
 import everyui.render.Platform
 import everyui.ui
 
@@ -17,6 +17,10 @@ import everyui.ui
   *   [audio guide] Volume, slider, 40%
   *   [audio guide] Saved
   *   [ui] speech done
+  *
+  * With `dialog=1` a dialog then goes up over them (`[ui] speech dialog up`), and what it covers is hidden from a
+  * screen reader (`readerHidden`: VoiceOver passes over it, tvos/macCheck reads it so), and goes down as its
+  * button (Stay, which has the focus) is pressed (`[ui] speech dialog down`), what it covered read again.
   */
 object SpeechDemo {
   def run(): Unit = {
@@ -38,6 +42,16 @@ object SpeechDemo {
     order.zipWithIndex.foreach { case (c, i) => Platform.after(0.5 + i * 0.5, () => c.focus()) }
     Platform.after(0.5 + order.size * 0.5, () => LiveRegions.say("Saved"))
     Platform.after(1.0 + order.size * 0.5, () => Platform.log("speech done"))
+    if (Platform.launchArg("dialog") == "1") Platform.after(1.5 + order.size * 0.5, () => {
+      val dialog = new Dialog("Leave without saving?")
+      val stay = new Button("Stay", () => {
+        dialog.close()
+        Platform.log("speech dialog down")
+      })
+      dialog.buttons.children += stay
+      dialog.show(stay)
+      Platform.log("speech dialog up")
+    })
   }
 
   // a box the focus can reach, `top` down, that is what `semantics` says

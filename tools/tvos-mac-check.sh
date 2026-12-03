@@ -24,7 +24,8 @@
 #   - VoiceOver (uiAccess, uiReaderFocus): demo=speech, its elements read through the accessibility tree by the UI
 #     test (labels, traits, values), with VoiceOver off and then as it would be told (`--voiceover=heard`, which a
 #     driven build takes for VoiceOver on, saying on its console what VoiceOver is given: no VoiceOver speaks on the
-#     Mac), its names, hints and announcement read off the console in order.
+#     Mac), its names, hints and announcement read off the console in order; and under a dialog (uiReaderHidden:
+#     `--dialog=1`), the parts it covers gone from the tree while it is up, and there again once its button is pressed.
 # Each step prints "ok <what>" or "FAILED <what>: <why>"; the last line is "macCheck: <n> failed".
 set -uo pipefail
 
@@ -322,5 +323,31 @@ for vo in off heard; do
     bad "$what" "$(grep -aE 'error:' "$LOGS/uitest-speech-$vo.log" | sed 's/.*error: //' | head -n 4 | tr '\n' '|')"
   else ok "$what ($(grep -ac '^\[uitest\] .*: ' "$LOGS/uitest-speech-$vo.log") traits read)"; fi
 done
+
+# --- VoiceOver under a dialog: what a dialog covers is hidden from it (uiReaderHidden) ---------------------------------
+# demo=speech with `dialog=1`: a dialog goes up over its parts once the focus walk is done; the UI test reads the tree
+# with it up (its button there, none of the parts under it) and again once its button is pressed and it is down.
+log="$LOGS/speech-dialog.log"
+touch "$LOGS/mark"
+launch "$log" --demo=speech --dialog=1
+sleep 2
+xctestrun 0
+$LOW xcodebuild test-without-building -xctestrun uitest-build/EveryUIUITests.xctestrun -destination "id=$UDID" \
+  -only-testing:EveryUIUITests/EveryUIUITests/testSpeechDialog > "$LOGS/uitest-speech-dialog.log" 2>&1
+tested=$?
+xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+sleep 1
+what="VoiceOver under a dialog: what it covers hidden (uiReaderHidden), read again once it is down"
+missing=$(in_order "$log" "[ui] speech dialog up" "[ui] speech dialog down")
+trouble=$(console_trouble "$log")
+crash=$(crashes "$LOGS/mark" | head -n 1)
+if [ -n "$crash" ]; then bad "$what" "crashed ($crash)"
+elif [ -n "$trouble" ]; then bad "$what" "$trouble"
+elif [ -n "$missing" ]; then bad "$what" "never logged \"$missing\""
+elif [ $tested != 0 ]; then
+  bad "$what" "$(grep -aE 'error:' "$LOGS/uitest-speech-dialog.log" | sed 's/.*error: //' | head -n 4 | tr '\n' '|')"
+elif ! grep -aq '^\[uitest\] covered hidden' "$LOGS/uitest-speech-dialog.log" || \
+     ! grep -aq '^\[uitest\] uncovered read' "$LOGS/uitest-speech-dialog.log"; then bad "$what" "the UI test did not get through"
+else ok "$what"; fi
 
 finish

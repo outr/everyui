@@ -4376,7 +4376,8 @@ focus handling. Run `tools/check.sh --android --device` before each commit.
   then the remote's Home and the app switcher, each away and resumed counted on the console); and VoiceOver
   (`demo=speech`, labels, traits and values read through XCTest's accessibility tree, then with `--voiceover=heard`,
   which a driven build takes for VoiceOver on and says on its console what VoiceOver is given, so no VoiceOver speaks
-  on the Mac). Where the Mac does not answer it says "NOT RUN" and passes (EVERYUI_MAC_REQUIRED=1 fails it). A
+  on the Mac; and with `dialog=1`, a dialog up over the demo's parts, which the tree then holds none of, as
+  `uiReaderHidden` hides them, and holds again once its button is pressed). Where the Mac does not answer it says "NOT RUN" and passes (EVERYUI_MAC_REQUIRED=1 fails it). A
   release runs it; landing does not.
 - **Desktop native image:** `tools/desktop-native.sh` (build + frame + frame rate;
   `--trace` refreshes `desktop/native-config/` first). `tools/check.sh --native`.
