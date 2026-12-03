@@ -9877,8 +9877,11 @@ What each platform honours:
   served to the frame under `everyui-page://asset/`, so it comes with its own files and reads no other. A new window or
   a top navigation it may make is shown in its frame, and it goes only to a page (`http:`, `https:`, `about:`, `data:`,
   `blob:`). Heard, what it posts to its parent reaches `<bridge>` through the framing document, which hands an ask on
-  to it. Before 0.1.80 it kept its address's origin, the app's cookies and storage with it. (Checked by the Swift
-  compiler for iOS and tvOS; this build has no iOS app to run it in.)
+  to it. Before 0.1.80 it kept its address's origin, the app's cookies and storage with it. Run on the iPhone simulator
+  by `tvos/iosWebCheck` (the example built for iOS on the Mac): with "allow-scripts" alone the page's origin is `null`
+  and its parent, cookies (a web page's throw), local and session storage are out of reach; with "allow-same-origin"
+  beside it, its address's origin and its parent still out of reach. A page of the app's own reads `document.cookie` as
+  "" either way: WebKit keeps no cookies for `everyui-page:`.
 - **Qt** (0.1.80). Framed, as the web frames it: the view shows a document of EveryUI's own (`everyui-page:`, or
   `everyui-page-open:` for an `http:` page, which a secure document may not frame) holding the page in an iframe whose
   `sandbox` is the flags, exactly, so Chromium keeps it apart as a browser does. Without "allow-same-origin" the page

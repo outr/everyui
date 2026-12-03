@@ -120,6 +120,9 @@ def emitRokuTask(outName: String, title: String, libraries: Def.Initialize[Task[
 /** The tvOS example built with Xcode and run in a headless Apple TV simulator on the Mac (project/TvosMacCheck.scala,
   * tools/tvos-mac-check.sh): skipped, and said to be not run, where the Mac does not answer. */
 @transient val macCheck = taskKey[Unit]("Build the tvOS example on the Mac and run its demos, lifecycle and VoiceOver checks in a simulator")
+/** The example built for the iPhone simulator on the Mac and its sandboxed WebView page run there
+  * (project/IosWebCheck.scala, tools/ios-web-check.sh): skipped, and said to be not run, where the Mac does not answer. */
+@transient val iosWebCheck = taskKey[Unit]("Build the example for the iPhone simulator on the Mac and check a sandboxed WebView page's origin, parent, cookies and storage there")
 
 def emitSwiftTask(outName: String, libraries: Def.Initialize[Task[Seq[File]]]) = Def.task {
   (Compile / compile).value
@@ -570,6 +573,14 @@ lazy val tvos = (project in file("tvos"))
         case Left(why) => Def.task(TvosMacCheck.notRun(why, log))
         case Right(()) => Def.task(TvosMacCheck.check(emitSwift.value, (ThisBuild / baseDirectory).value,
           baseDirectory.value / "out-mac-check", log))
+      }
+    }.value,
+    iosWebCheck := Def.taskDyn {
+      val log = streams.value.log
+      IosWebCheck.reachable() match {
+        case Left(why) => Def.task(IosWebCheck.notRun(why, log))
+        case Right(()) => Def.task(IosWebCheck.check(emitSwift.value, (ThisBuild / baseDirectory).value,
+          baseDirectory.value / "out-ios-web-check", log))
       }
     }.value
   )

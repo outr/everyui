@@ -4469,6 +4469,17 @@ focus handling. Run `tools/check.sh --android --device` before each commit.
   on the Mac; and with `dialog=1`, a dialog up over the demo's parts, which the tree then holds none of, as
   `uiReaderHidden` hides them, and holds again once its button is pressed). Where the Mac does not answer it says "NOT RUN" and passes (EVERYUI_MAC_REQUIRED=1 fails it). A
   release runs it; landing does not.
+- **iOS's sandboxed WebView on the Mac, as a check:** `sbt tvos/iosWebCheck` (project/IosWebCheck.scala,
+  tools/ios-web-check.sh). There is no iOS app of its own: the emitted Swift has iOS branches (`#if os(iOS)`: the
+  WebView over WKWebView, a sandboxed page framed by `WebFramed`), which tools/tvos-run.sh `--ios` builds by hand, and
+  this builds the example for the iPhone simulator (swiftc -O, MobileVLCKit linked, in `~/everyui-builds/ios-web-check`,
+  the binary reused while the Swift is unchanged) and runs it in a headless simulator of its own (`everyui-ios-check`,
+  an iPhone 17 Pro): demo=webview's `sandbox.html` heard (`hear=1`), the app's own and the same served as a page of the
+  web on the Mac's 127.0.0.1 with a cookie (a `nc` loop). With "allow-scripts" alone its origin is `null` and its parent
+  and storage blocked, the web page's cookie read throwing (the app's own page reads "": WebKit keeps no cookies for
+  `everyui-page:`, a scheme it takes for cookie-averse); with "allow-same-origin" beside it an origin of its address's,
+  its parent still out of reach; each read off what the page posts (`webview heard {"sandboxProbe": …}`). "NOT RUN"
+  where the Mac does not answer, as macCheck.
 - **Desktop native image:** `tools/desktop-native.sh` (build + frame + frame rate;
   `--trace` refreshes `desktop/native-config/` first). `tools/check.sh --native`.
 - **Tooling is Scala:** `checks/` (the check helpers CLI), `sbt makeIcons`,
