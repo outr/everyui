@@ -3303,6 +3303,39 @@ follow-ups), the Qt editions draw with quick unless told otherwise, and raster i
   drawing thread; against plain raster pixels it costs about 1.5 % of a core more, and some 160 MB more memory (311
   MB against 148; the RHI's 347), Qt Quick's scene graph and the GL driver.
 
+## The quick renderer's memory (2026-12-03)
+
+Voidcraft's agentwork window (`--demo=agentwork` with its photo, on a private headless KWin with NVIDIA's GPU EGL,
+3840 by 2400 at 1.75; Scala Native; the process's private dirty memory, smaps, three runs each) took 182 to 185 MB
+under quick, 111 to 114 MB as raster's pixels and 195 to 197 MB through the RHI. What quick costs over raster:
+
+- **The scene graph's GL context, on its render thread: about 50 MB, the driver's.** glibc's arena for Qt Quick's
+  render thread held 48.5 MB in use (`malloc_stats`), and the allocations of 16 KB and more still held there (a preload
+  logging each with its thread and caller) were 55 MB from `libnvidia-eglcore`, none from Qt or EveryUI: a 14 MB block
+  that is the driver's shader disk cache (12 MB less with `__GL_SHADER_DISK_CACHE=0`), 6.4 MB of command buffers, and
+  64 KB for each of about 190 buffers, a vertex and a uniform buffer for each of the scene graph's 98 batches (every
+  node a batch of its own: each material's uniforms are its node's, and `RequiresFullMatrix`, so none merge). The
+  mappings of `/dev/nvidiactl` hold 10 MB more. Raster pays the same for a context of its own where it composes through
+  the RHI (its main heap 43 MB larger), and the web engine's share context is in both. Neither the basic render loop
+  (the context on the GUI thread), nor no depth buffer, nor no threaded optimisation changed it.
+- **What EveryUI held: the photo twice.** Its textures and layers were 8.7 MB and 56 KB, the window's photo, words,
+  rings and badge; but each item kept the picture it made a texture of (`EuiItem::Picture`: Qt's texture lets go of its
+  own copy as it uploads it), so the photo scaled to the window was held again on the CPU, beside the node's own
+  decoded picture, which raster draws from. Each picture is now let go once it is in its texture (`picture`, `sent`):
+  a piece already made for its key is kept as it is, and one whose texture went with its node (its item put in the
+  window again: `remake`; its scene graph made again: `lost`, made again by the next sync) is made again. The audit
+  says what the items still hold (`pictures of <n> KB`); shadows, which a parent draws from its children's, are kept.
+- **glibc's free pages, under both renderers.** The pictures a frame makes and lets go (a text's paint on black and on
+  white, a decoded or scaled picture) left the arenas holding 12 to 15 MB free. The layer hands them back
+  (`malloc_trim`, half a millisecond) at most every 10 seconds while frames run, and as the motions come to rest at
+  most every second, with no timer of its own (QtIdleSpec).
+
+After both: 156 to 161 MB under quick, 100 to 102 MB as raster's pixels, the CPU the same (3.9 to 4.0 % of a core under
+quick, 2.2 to 2.5 % under raster). What is left of quick's extra is the driver's context. QtQuickMemorySpec holds it, on
+an X display of its own with Mesa's llvmpipe: under quick the textures and layers within a window and a half, no more
+as it runs, and the items' pictures under 1 MB (4,042 KB before: the photo); on Scala Native quick's private dirty
+memory within 64 MB of raster's (37 MB measured there), and neither growing by more than 16 MB as it runs.
+
 ## Several windows in one runtime (2026-12-01)
 
 Voidcraft asked for it and Matt approved it (0.1.80, stream G): every window of a desktop app in one process, where

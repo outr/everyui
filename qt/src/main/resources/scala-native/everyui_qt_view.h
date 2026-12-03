@@ -85,6 +85,9 @@ struct View {
   // a person's event (in the window's coordinates) handed to the window's items as Qt Quick delivers it: to an embed's
   // guest under the pointer or with the focus. Whether it was taken
   virtual bool deliver(QEvent *e) = 0;
+  // the bytes of the pictures its items still hold on the CPU (each counted once), for the audit: a picture once in its
+  // texture is let go, so this is about what waits for a texture and the shadows
+  virtual int64_t pictureBytes() { return 0; }
 };
 
 // the first window's view, where it is not raster's own (quick, the default): what says the quick renderer

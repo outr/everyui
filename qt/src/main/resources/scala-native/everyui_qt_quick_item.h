@@ -21,6 +21,7 @@ public:
     QImage image;
     QRectF at;   // in the item's coordinates
     quint64 key = 0;
+    bool sent = false;   // its pixels let go, in its texture alone (EuiItem::updatePaintNode)
   };
   // a focus ring round a child: a stroke on its rounded box, outside it, drawn after the first `shadowsBefore` shadows
   // (those of the children before it, and its own)
@@ -66,6 +67,9 @@ public:
   size_t treatedAs = 0;     // how its layer's effects draw it, as they last drew it (a hash of its treatment)
   double layerCut = -1;     // the layer cut to its own box, its corners rounded by this (below 0: not cut)
   bool layerTreats = false; // the layer tinted, darkened, multiplied or faded as the node asks
+  bool remake = false;      // a picture it let go of to be made again: its texture went with its node
+  // (on the render thread, the GUI thread waiting) its pictures made again as the view next syncs it
+  void remade();
 
 protected:
   QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;

@@ -36,6 +36,7 @@ public:
   bool deliver(QEvent *e) override { return quick->deliver(e); }
   QWindow *onScreen() override { return quick; }
   QRectF extent(uint64_t id) override;
+  int64_t pictureBytes() override;
   QQuickItem *guest(uint64_t id) override { return guests.value(id); }
   // every node touched brought up to date now (the stage's polish, and before a picture of the window)
   void sync();

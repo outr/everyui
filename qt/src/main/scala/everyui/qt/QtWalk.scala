@@ -149,7 +149,8 @@ object QtWalk {
   private def at(v: Seq[Double], q: Double): String =
     if (v.isEmpty) "-" else "%.2f".format(v(math.min(v.size - 1, (q * v.size).toInt)))
 
-  /** The process's RSS and PSS (kB) and its CPU time so far (ms) and page faults that read from disk, from /proc. */
+  /** The process's RSS and PSS (kB), what of it is its own and written (private dirty, kB: its heaps, the GPU
+    * driver's, not the libraries' pages it shares) and its CPU time so far (ms) and page faults that read from disk, from /proc. */
   def memory(): String = {
     def read(p: String) = try new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(p)), "UTF-8")
       catch { case _: Throwable => "" }
@@ -160,7 +161,7 @@ object QtWalk {
     val entries = new Array[Int](1)
     val cached = Abi.eui_image_cache(entries, 0.0)
     "rss " + kb("Rss") + " kB pss " + kb("Pss") + " kB cpu " + (ticks * 10L) + " ms faults " + stat.lift(9).getOrElse("?") + " nodes " + Abi.eui_get_f64(0L, Ids.Live).toInt +
-      " pictures " + entries(0) + " " + cached.toLong + " kB"
+      " pictures " + entries(0) + " " + cached.toLong + " kB dirty " + kb("Private_Dirty") + " kB"
   }
 
   /** Each component's place and size, logged as a tree (`[tree]` lines), for comparing a screen across backends. */

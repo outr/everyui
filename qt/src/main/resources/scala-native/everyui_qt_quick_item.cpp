@@ -4,6 +4,7 @@
 #include "everyui_qt_quick_box.h"
 #include "everyui_qt_quick_picture.h"
 
+#include <QCoreApplication>
 #include <QQuickWindow>
 #include <QSGNode>
 
@@ -37,9 +38,17 @@ public:
   }
 };
 
-// a picture's piece: made into a texture once for its key, at its place
-EuiPictureNode *picture(EuiPictureNode *&piece, const EuiItem::Picture &p, QQuickWindow *window) {
+// a picture's piece: made into a texture once for its key, at its place. Where `letGo`, its pixels are let go once they
+// are in the texture (Qt's texture lets go of its own copy as it uploads it), so what the window shows is held once, on
+// the GPU, and not again in the item: a piece already made for its key is kept as it is; one whose texture went with its
+// node (its scene graph made again) is `lost`, and its item makes it again
+EuiPictureNode *picture(EuiPictureNode *&piece, EuiItem::Picture &p, QQuickWindow *window, bool letGo, bool &lost) {
   if (p.image.isNull()) {
+    if (p.sent && piece && piece->key == p.key && piece->texture()) {
+      piece->setRect(p.at);
+      return piece;
+    }
+    if (p.sent) lost = true;
     delete piece;
     piece = nullptr;
     return nullptr;
@@ -54,6 +63,10 @@ EuiPictureNode *picture(EuiPictureNode *&piece, const EuiItem::Picture &p, QQuic
     piece->key = p.key;
   }
   piece->setRect(p.at);
+  if (letGo) {
+    p.image = QImage();
+    p.sent = true;
+  }
   return piece;
 }
 
@@ -65,15 +78,25 @@ EuiItem::EuiItem(uint64_t id) : id(id), turn(new EuiTransform(this)) {
   turn->appendToItem(this);
 }
 
+void EuiItem::remade() {
+  remake = true;
+  const uint64_t node = id;
+  QMetaObject::invokeMethod(qApp, [node] {
+    if (View *v = viewOf(node)) v->touched(node);
+  }, Qt::QueuedConnection);
+}
+
 QSGNode *EuiItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
   quickCounts.drawn++;
+  bool lost = false;   // (a picture let go whose texture went with its node: made again)
+  Picture none;
   auto *drawn = old ? static_cast<Drawn *>(old) : new Drawn;
   QQuickWindow *w = window();
   drawn->removeAllChildNodes();
   // its fill, corners and border (the border over its figures where it has some, as raster draws them)
   const bool fills = look.box && (look.paint.kind || (look.fill.isValid() && look.fill.alpha() > 0));
   const bool borders = look.box && look.borderWidth > 0 && look.border.isValid();
-  const bool figured = look.box && !look.figures.image.isNull();
+  const bool figured = look.box && (!look.figures.image.isNull() || look.figures.sent);
   if (fills || (borders && !figured)) {
     if (!drawn->box) drawn->box = new EuiBoxNode;
     drawn->box->setBox(look.own, look.radius, 1);
@@ -84,7 +107,7 @@ QSGNode *EuiItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     delete drawn->box;
     drawn->box = nullptr;
   }
-  if (auto *n = picture(drawn->figures, look.box ? look.figures : Picture(), w)) {
+  if (auto *n = picture(drawn->figures, look.box ? look.figures : none, w, true, lost)) {
     n->setCut(QRectF(), -1);
     n->setTreated(QColor(), 0, QColor(), 0, 0, 0);
     n->setSnapped(true);
@@ -101,14 +124,18 @@ QSGNode *EuiItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     drawn->border = nullptr;
   }
   // its picture: words, a picture, a widget's paint
-  if (auto *n = picture(drawn->content, look.content, w)) {
+  if (auto *n = picture(drawn->content, look.content, w, true, lost)) {
+    if (made.key == look.content.key) {   // (its pixels let go here as well)
+      made.image = QImage();
+      made.sent = true;
+    }
     n->setCut(look.own, look.cut);
     n->setTreated(look.tint, look.darken, look.multiply, look.fadeAcross, look.fadeStart, look.fadeEnd);
     n->setSnapped(look.snapped);
     drawn->appendChildNode(n);
   }
   // and what of it inverts what is under it, over all of it (an editor's caret, painted last)
-  if (auto *n = picture(drawn->inverted, look.inverted, w)) {
+  if (auto *n = picture(drawn->inverted, look.inverted, w, true, lost)) {
     n->setCut(look.own, look.cut);
     n->setTreated(QColor(), 0, QColor(), 0, 0, 0);
     n->setSnapped(look.snapped);
@@ -125,7 +152,7 @@ QSGNode *EuiItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
   size_t shadowed = 0;
   auto shadowsTo = [&](size_t end) {
     for (; shadowed < end && shadowed < look.shadows.size(); shadowed++)
-      if (auto *n = picture(drawn->shadows[shadowed], look.shadows[shadowed], w)) {
+      if (auto *n = picture(drawn->shadows[shadowed], look.shadows[shadowed], w, false, lost)) {
         n->setCut(QRectF(), -1);
         n->setTreated(QColor(), 0, QColor(), 0, 0, 0);
         n->setSnapped(true);
@@ -143,6 +170,7 @@ QSGNode *EuiItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     drawn->appendChildNode(n);
   }
   shadowsTo(look.shadows.size());
+  if (lost) remade();
   if (!drawn->childCount()) {
     delete drawn;
     return nullptr;

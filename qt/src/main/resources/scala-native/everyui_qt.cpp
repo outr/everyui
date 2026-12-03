@@ -59,6 +59,9 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <dlfcn.h>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #include <QToolTip>
 #include <QUrl>
 #include <QWheelEvent>
@@ -1373,9 +1376,26 @@ private:
   }
 };
 
+// What glibc's malloc holds free handed back to the system (`malloc_trim`): the pictures a frame makes and lets go (a
+// text's paint on black and on white, a decoded picture, a scaled one) leave its arenas holding free pages they keep, 12
+// to 15 MB of a window drawn by either renderer (Voidcraft's agentwork window, DESIGN.md: "The quick renderer's
+// memory"). Done while frames run at most every 10 s (half a millisecond each), and as the motions come to rest at
+// most every second: no timer of its own, so a window left alone still wakes for nothing. Elsewhere, nothing.
+void giveBack(bool resting) {
+#if defined(__GLIBC__)
+  static QElapsedTimer since;
+  if (since.isValid() && since.elapsed() < (resting ? 1000 : 10000)) return;
+  since.start();
+  malloc_trim(0);
+#else
+  (void)resting;
+#endif
+}
+
 // one tick of the frame clock: the program's frame, its work timed; the paint it causes closes the frame
 void tick() {
   if (!frameAsked) return;
+  giveBack(false);
   frameAsked = false;
   double start = nowMs();
   if (pendingFrame) {   // a tick that painted nothing
@@ -1811,7 +1831,10 @@ void paceMotions() {
       if (!motionOf(*n)->smallStep) full = true;
     }
   if (!any) {
-    if (motionClock) motionClock->stop();
+    if (motionClock) {
+      if (motionClock->isActive()) giveBack(true);
+      motionClock->stop();
+    }
     return;
   }
   if (!motionClock) {
@@ -1825,6 +1848,7 @@ void paceMotions() {
 }
 void motionTick() {
   motionTicks++;
+  giveBack(false);
   const double now = nowMs();
   struct Timed { double from; ~Timed() { stepMs += nowMs() - from; } } timed{now};
   for (uint64_t id : QList<uint64_t>(moving.begin(), moving.end()))
@@ -5401,12 +5425,15 @@ char *eui_audit_report() {
     .arg(composedPixels / secs, 0, 'f', 0);
   if (view) {   // (the quick renderer's own, in all since the last report: everyui_qt_view.h)
     auto take = [](std::atomic<uint64_t> &c) { return qulonglong(c.exchange(0)); };
+    int64_t pictures = 0;   // (what its items still hold on the CPU: the pictures waiting for a texture, the shadows)
+    eachView([&pictures](View *v) { pictures += v->pictureBytes(); });
     out.chop(1);
     out += QString("; quick drew %1 frames, synced %2 nodes, drew %3 items again, made %4 textures of %5 px, drew %6 "
-                   "layers of %7 px; holding %8 textures of %9 KB and layers of %10 KB\n").arg(take(quickCounts.frames)).arg(take(quickCounts.synced))
+                   "layers of %7 px; holding %8 textures of %9 KB, pictures of %11 KB and layers of %10 KB\n").arg(take(quickCounts.frames)).arg(take(quickCounts.synced))
       .arg(take(quickCounts.drawn)).arg(take(quickCounts.textures)).arg(take(quickCounts.texturePixels))
       .arg(take(quickCounts.layers)).arg(take(quickCounts.layerPixels)).arg(qlonglong(quickCounts.heldTextures))
-      .arg(qlonglong(quickCounts.heldTextureBytes / 1024)).arg(qlonglong(quickCounts.heldLayerBytes / 1024));
+      .arg(qlonglong(quickCounts.heldTextureBytes / 1024)).arg(qlonglong(quickCounts.heldLayerBytes / 1024))
+      .arg(qlonglong(pictures / 1024));
   }
   seenMotionTicks = motionTicks;
   effectPixels = windowPixels = composedPixels = paintMs = stepMs = effectMs = 0;

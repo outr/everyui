@@ -211,6 +211,7 @@ void QuickView::syncNode(uint64_t id, bool deep, QSet<uint64_t> &done) {
   const bool fresh = it->parentItem() != under;
   if (fresh) {
     it->setParentItem(under);
+    it->remake = true;   // (its paint node went as it left the window: the pictures it let go of made again)
     stacked.insert(id);
   }
   place(*n, *it);
@@ -453,7 +454,7 @@ void QuickView::lookOf(Node &n, EuiItem &it) {
       const double dpr = quick->devicePixelRatio();
       const QString from = QString::fromLatin1(n.figures.toBase64()) + QString(" %1 %2 %3 %4").arg(l.own.width())
                                .arg(l.own.height()).arg(dpr).arg(z);
-      if (from != it.contentMadeFrom || l.figures.image.isNull()) {
+      if (from != it.contentMadeFrom || it.remake || (l.figures.image.isNull() && !l.figures.sent)) {
         QSize size(int(std::ceil(l.own.width() * dpr)), int(std::ceil(l.own.height() * dpr)));
         QImage img(size.expandedTo(QSize(1, 1)), QImage::Format_ARGB32_Premultiplied);
         img.fill(Qt::transparent);
@@ -493,7 +494,7 @@ void QuickView::lookOf(Node &n, EuiItem &it) {
     const double dpr = quick->devicePixelRatio();
     const QSize want = (n.ownF.size() * dpr).toSize();
     const QString from = QString("%1 %2 %3x%4").arg(n.pixmap.cacheKey()).arg(qHash(n.svg)).arg(want.width()).arg(want.height());
-    if (from != it.contentMadeFrom || it.made.image.isNull()) {
+    if (from != it.contentMadeFrom || it.remake || (it.made.image.isNull() && !it.made.sent)) {
       QImage img;
       if (!want.isEmpty()) {
         if (!n.svg.isEmpty()) {
@@ -535,6 +536,7 @@ void QuickView::lookOf(Node &n, EuiItem &it) {
     l.content = painted(it.id, n, false, &l.inverted);
     l.snapped = true;
   }
+  it.remake = false;   // (what it let go of made again above, where it still shows it)
   decorations(n, it);
 }
 
@@ -714,6 +716,30 @@ View *quickView(QWidget *model, Surface **made) {
   model->installEventFilter(&v->unpainted);   // drawn only when asked for a picture of it (render), never to a store
   *made = v->surface;
   return v;
+}
+
+}  // namespace eui
+
+namespace eui {
+
+int64_t QuickView::pictureBytes() {
+  QSet<qint64> seen;
+  int64_t bytes = 0;
+  auto count = [&](const EuiItem::Picture &p) {
+    if (p.image.isNull() || seen.contains(p.image.cacheKey())) return;
+    seen.insert(p.image.cacheKey());
+    bytes += p.image.sizeInBytes();
+  };
+  for (EuiItem *it : items) {
+    const EuiItem::Look &l = it->look;
+    for (const EuiItem::Picture &p : l.shadows) count(p);
+    count(l.figures);
+    count(l.content);
+    count(l.inverted);
+    count(it->made);
+    count(it->shadow);
+  }
+  return bytes;
 }
 
 }  // namespace eui
