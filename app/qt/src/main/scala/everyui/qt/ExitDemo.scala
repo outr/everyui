@@ -14,6 +14,7 @@ import everyui.ui
   *   exit     System.exit on a thread of its own while the loop runs: the JVM's hook ends the loop and waits for it
   *   handler  System.exit on the drawing thread, in a handler of the app's: its loop never comes back to end Qt
   *   early    System.exit as soon as the players are made, before the loop has run (`run`, on the drawing thread)
+  *   throw    an exception thrown as soon as the players are made, out of `run` and the program's main (which ends 1)
   *   stay     nothing: the players play on until the walk ends the app (QtPdfLazySpec: players with Qt PDF hidden)
   * }}} */
 object ExitDemo {
@@ -43,7 +44,7 @@ object ExitDemo {
       p.source @= source
     }
     ui.children ++= List(video, sound)
-    if (how == "early") end(how)
+    if (how == "early" || how == "throw") end(how)
   }
 
   private def end(how: String): Unit = {
@@ -51,6 +52,7 @@ object ExitDemo {
     how match {
       case "exit" => new Thread(() => System.exit(0), "exit-demo").start()
       case "handler" | "early" => System.exit(0)
+      case "throw" => throw new IllegalStateException("the exit demo's app threw as it started")
       case _ => Platform.quit()
     }
   }

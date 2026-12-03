@@ -7,17 +7,20 @@ import java.io.File
 
 /** An app with players ends cleanly however it ends (`--demo=exit`, ExitDemo, as a program: `SpecApps.example`, on both
   * editions): a video and a sound made, muted, looping and playing, then the app quit, ended by System.exit on a thread
-  * of its own while its loop runs, by System.exit in a handler on the drawing thread, and by System.exit before its loop
-  * has run (the players made, not yet playing). Each exits 0, with no SIGSEGV (Scala Native's "Unhandled signal") and no
-  * hs_err. Quit, Qt is let go of with its players first and the process ends as C ends it; where Qt's thread never comes
-  * back to end it (a handler's System.exit; on the JVM, System.exit before the loop too), the process ends at its exit
-  * without C++'s teardown of Qt's statics, which once let go of Qt Multimedia with the application still there and
-  * crashed in it (`eui_exit_guard` on the JVM, the layer's wrap of `exit` on Scala Native, which say so). On Scala Native,
-  * whose shutdown hooks run inside C's exit after Qt's statics have gone, the wrap lets Qt go first wherever it can: on
-  * its thread before the loop, and through the loop where the exit is asked for on another thread. Each run on Qt's
-  * offscreen platform (or, where the specs run under the quick renderer, on their own X display drawn by it), its
-  * environment made afresh: no bus, no sound server (a runtime directory of its own, the players muted besides), its
-  * settings in a directory of its own, every process it started stopped at the end. */
+  * of its own while its loop runs, by System.exit in a handler on the drawing thread, by System.exit before its loop has
+  * run (the players made, not yet playing), and by an exception thrown out of its setup and the program's main before
+  * its loop has run. Each exits 0 (1 where it threw), with no SIGSEGV (Scala Native's "Unhandled signal") and no hs_err.
+  * Quit, Qt is let go of with its players first and the process ends as C ends it; where Qt's thread never comes back to
+  * end it (a handler's System.exit; on the JVM, System.exit before the loop and the throw too), the process ends at its
+  * exit without C++'s teardown of Qt's statics, which once let go of Qt Multimedia with the application still there and
+  * crashed in it (`eui_exit_guard` on the JVM, the layer's exit on Scala Native, which say so). On Scala Native, whose
+  * shutdown hooks run inside C's exit after Qt's statics have gone, the program's exit and main's return come to the
+  * layer first (everyui_exit.cpp), which lets Qt go wherever it can: on its thread before the loop, and through the loop
+  * where the exit is asked for on another thread. The same cases run on macOS through `qt/macExitCheck` (a probe of the
+  * layer's exit with Homebrew's Qt Widgets on the Mac). Each run on Qt's offscreen platform (or, where the specs run
+  * under the quick renderer, on their own X display drawn by it), its environment made afresh: no bus, no sound server
+  * (a runtime directory of its own, the players muted besides), its settings in a directory of its own, every process it
+  * started stopped at the end. */
 class QtExitSpec extends AnyWordSpec with Matchers {
   private val guardSays = "ended without Qt's own teardown"
 
@@ -68,15 +71,15 @@ class QtExitSpec extends AnyWordSpec with Matchers {
     }
   }
 
-  private def clean(how: String, guarded: Option[Boolean]): Unit = {
+  private def clean(how: String, guarded: Option[Boolean], status: Int = 0): Unit = {
     val (code, lines, crashed, dir) = ended(how)
     withClue(lines.takeRight(30).mkString("the app's last words:\n", "\n", "\n")) {
       // (before its loop, the players are made and not yet playing)
-      if (how != "early") lines.exists(_.contains("exit players ready")) shouldBe true
+      if (how != "early" && how != "throw") lines.exists(_.contains("exit players ready")) shouldBe true
       lines.exists(_.contains("exit ending " + how)) shouldBe true
       lines.filter(l => l.contains("SIGSEGV") || l.contains("Unhandled signal")) shouldBe Nil
       crashed shouldBe false
-      code shouldBe 0
+      code shouldBe status
       guarded.foreach(g => lines.exists(_.contains(guardSays)) shouldBe g)
     }
     // (kept where it failed, to read)
@@ -92,7 +95,7 @@ class QtExitSpec extends AnyWordSpec with Matchers {
       clean("quit", guarded = Some(false))
     }
     "end cleanly with System.exit on a thread of its own while its loop runs" in {
-      // (the loop ended first and Qt let go of: on the JVM by its hook, on Scala Native by the wrap of `exit`; either
+      // (the loop ended first and Qt let go of: on the JVM by its hook, on Scala Native by the layer's exit; either
       // guards the exit where the loop has not ended within three seconds)
       clean("exit", guarded = None)
     }
@@ -100,8 +103,13 @@ class QtExitSpec extends AnyWordSpec with Matchers {
       clean("handler", guarded = Some(true))
     }
     "end cleanly with System.exit before its loop has run" in {
-      // (on Scala Native the wrap of `exit` lets Qt go there, on its thread; on the JVM its exit is guarded)
+      // (on Scala Native the layer's exit lets Qt go there, on its thread; on the JVM its exit is guarded)
       clean("early", guarded = Some(!SpecApps.native))
+    }
+    "end cleanly as its setup throws, out of the program's main" in {
+      // (on Scala Native main's return comes to the layer's exit, which lets Qt go on its thread, its loop not run; on the
+      // JVM its exit is guarded. Either ends 1, as an uncaught exception ends a program)
+      clean("throw", guarded = Some(!SpecApps.native), status = 1)
     }
   }
 }

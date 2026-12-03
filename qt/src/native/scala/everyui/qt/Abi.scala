@@ -176,8 +176,8 @@ object Abi {
   def onGuiThread(run: () => Unit): Unit = run()
 
   // (no shutdown hook guards the exit here, as the JVM's does: Scala Native runs its hooks inside C's `exit`, after Qt's
-  // statics have gone. The layer's wrap of `exit` lets Qt go, or guards the exit, before C's handlers: everyui_qt.cpp,
-  // "the program's exit on Scala Native")
+  // statics have gone. The layer's own `exit`, which main's return reaches too, lets Qt go, or guards the exit, before
+  // C's handlers: everyui_exit.cpp, "the program's exit on Scala Native")
   def eui_init(app: String, width: Int, height: Int): Int =
     Zone.acquire { implicit z => Lib.eui_init(cstr(app), width, height, events) }
   /** The layer let go of without its loop (everyui.h), on the thread that made it, the loop not running. */

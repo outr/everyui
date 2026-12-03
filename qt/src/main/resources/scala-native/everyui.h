@@ -101,7 +101,8 @@ void eui_end(void);
 // output flushed, rather than run C++'s teardown of Qt's statics with the application still there (Qt Multimedia's
 // reached for one already gone). Nothing where Qt was ended. Linux (glibc's on_exit); nothing elsewhere. The JVM's: its
 // hooks run before C's exit. Scala Native runs its hooks inside C's exit, after Qt's statics have gone, and a program
-// linked with `exit` wrapped (EVERYUI_EXIT_WRAPPED) has Qt let go, or its exit guarded, before C's handlers instead
+// whose exit (and main's return) is the layer's (EVERYUI_EXIT_WRAPPED, everyui_exit.cpp) has Qt let go, or its exit
+// guarded, before C's handlers instead
 void eui_exit_guard(void);
 // A window is named by its content's node, its root (0: the first still open). The first is made by eui_init and given
 // its root by eui_set_root; another is made by eui_window_open, its root a node in no window, and is shown by

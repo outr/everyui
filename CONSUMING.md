@@ -7647,6 +7647,16 @@ keeps it so: DESIGN.md), but a pattern an app writes, or lets its user write, ru
 regular-expression search (`LogPanel`, `LogMatcher`) shows such a pattern as not compiling and finds nothing, and an
 app's own patterns on Qt are best written without them (a scan of the string in their place).
 
+**Ending the program on Qt.** However a Scala Native app ends (it quits, System.exit on any thread, an exception out
+of `main`, `main` returning, SIGINT or SIGTERM), Qt is let go before C's own teardown, which would otherwise let go of
+Qt's statics with its application still up and crash as the process ends. EveryUIQtPlugin links the program so that
+its exit and `main`'s return come to the layer first: on Linux with `exit` and `main` wrapped (`-Wl,--wrap=exit
+-Wl,--wrap=main`), on macOS with the layer's own `exit` and its entry `eui_entry` (`-Wl,-e,_eui_entry`); an app adds
+nothing. Shutdown hooks run after that, inside C's exit, so a hook must not reach Qt or the UI. System.exit in a handler
+on the drawing thread cannot let Qt go (its loop never comes back): the process ends with its status and its output
+flushed, without Qt's teardown, and says so on stderr. The Qt backend on Scala Native is built and checked on Linux;
+its exit is also checked on macOS (`qt/macExitCheck`, DESIGN.md: "Ending with Qt up on Scala Native").
+
 The floor is checked in containers of the distributions themselves (podman, no Qt on the host but its own): the
 example's link exported from the host (Scala Native's LLVM IR and every C and C++ source it compiled) is compiled and
 linked again inside `ubuntu:24.04` (Qt 6.4.2, clang 18) and `debian:13` (Qt 6.8.2, clang 19) against their own Qt,

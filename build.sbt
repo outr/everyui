@@ -679,6 +679,7 @@ lazy val desktop = (project in file("desktop"))
 //   sbt qt/qtSmoke                      the example's demos walked headless, screenshots in qt/out-smoke
 //   sbt qt/scaledTest                   the specs that read pixels on a screen of 1, 1.25, 1.75 and 2 to the window's
 //   sbt qt/quickTest                    the same and QtQuickParitySpec drawn by the quick renderer, at 1.75
+//   sbt qt/macExitCheck                 QtExitSpec's cases on macOS: the layer's exit in a probe of Homebrew's Qt, on the Mac
 /** The libraries' releases with Scala Native artifacts (spice-client-curl; fabric-io), the same as every other module's
   * (spice from 1.10.16 names the curl driver's thread spice-curl for the system and hands what it learns to rapid's
   * pool; rapid from 2.9.12 holds no thread for a started fiber while it waits, and runs them on threads named
@@ -691,6 +692,10 @@ lazy val qtFabricVersion = "1.30.7"
 @transient val quickTest = taskKey[Unit]("The Qt specs that read the window's pixels, and QtQuickParitySpec, drawn by the quick renderer at QT_SCALE_FACTOR 1.75, on an X display of its own (QtScaled, QtXvfb)")
 @transient val rasterTest = taskKey[Unit]("Every Qt spec drawn by the raster renderer, the fallback, offscreen (QtScaled)")
 @transient val qtSpecApps = taskKey[Map[String, String]]("The environment of the Qt specs but their display and renderer: the programs some of them run, and no bus of the desktop's")
+/** QtExitSpec's cases on macOS: the layer's exit built on the Mac into a probe of Homebrew's Qt Widgets and run there
+  * (project/QtMacExitCheck.scala, tools/qt-mac-exit-check.sh): skipped, and said to be not run, where the Mac does not
+  * answer. */
+@transient val macExitCheck = taskKey[Unit]("Build the Qt layer's exit on the Mac into a probe of Homebrew's Qt and run QtExitSpec's cases there")
 
 /** The Qt backend's sources, for a project over it: the example (`qt`, whose own they are), or an app of this build's
   * (the Monaco and terminal galleries), which enables sbt-everyui's EveryUIQtPlugin as an app does: that compiles and
@@ -896,6 +901,16 @@ lazy val qt = (project in file("qt"))
       val failed = QtScaled.native(binary, (Test / definedTests).value, streams.value.log.info(_), apps = qtSpecApps.value,
         every = true)
       if (failed.nonEmpty) sys.error("the Qt specs failed under the raster renderer: " + failed.mkString(", "))
+    },
+    // QtExitSpec's cases on macOS, on the Mac (QtMacExitCheck)
+    macExitCheck := {
+      val log = streams.value.log
+      QtMacExitCheck.reachable() match {
+        case Left(why) => QtMacExitCheck.notRun(why, log)
+        case Right(()) => QtMacExitCheck.check(QtMacExitCheck.stage((ThisBuild / baseDirectory).value,
+          target.value / "mac-exit-stage", scalaVersion.value, sbtVersion.value), baseDirectory.value / "out-mac-exit-check",
+          log)
+      }
     },
   )
   .settings(qtNative(web = true, media = true, own = true))

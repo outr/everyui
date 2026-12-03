@@ -3134,6 +3134,42 @@ one line that chooses it.
   Native run (`done`, which sbt 2 asks only after the cleanup), closes the adapter and waits for each process (120 s);
   a signal, a status but 0 (Scala Native's handler ends with the signal's number) or a process still running fails the
   task, naming it. QtExitSpec on Scala Native: System.exit before the loop now lets Qt go (no guard).
+  **On macOS, and main's return** (2026-12-03). macOS's linker has no `--wrap`, so a Scala Native Qt program linked
+  on a Mac kept the bug, and on both OSes main's return never reached the wrap (C's start calls the system's `exit`
+  itself). The first way out weighed, a handler of the layer's own registered with `atexit` from `eui_init` (after the
+  application and the statics its constructor makes), does not hold: C runs `atexit`'s handlers and C++'s statics'
+  teardown as one list, the last registered first, so every static Qt makes after the handler (as it first draws a
+  window: its backing store, its fonts; Qt Multimedia's as the first player is made; WebEngine's with the first embed)
+  is gone before the handler lets Qt go. Measured: a program of Qt Widgets alone that registers it after its
+  QApplication, then draws its window and exits, dies in QThreadStorage's cleanup as `~QApplication` runs, on macOS
+  (Homebrew's Qt 6.10.2, `ScalaNative: Unhandled signal 11`) and on Linux (Qt 6.12.0, SIGSEGV), as it does registered
+  before Qt starts (Scala Native's hooks' handler, the specs' old end). No handler of C's exit can be late enough, and
+  `__attribute__((destructor))` is earlier still (registered as the program loads). So the exit stays one the program
+  calls before C's: the layer's exit is its own file (everyui_exit.cpp, with everyui_exit.h between it and the layer:
+  `euiQtThread`, `eui_end` and `eui_quit` asked of the layer, `euiLoopStarts`, `euiLoopOver` and `euiLoopLetGo` told
+  by its loop), and EveryUIQtPlugin links per OS (QtPackages.exitOptions): on Linux `-Wl,--wrap=exit -Wl,--wrap=main`
+  (C's start calls `__wrap_main`, which calls the program's main and then `__wrap_exit` with what it returned;
+  `__real_main` weak, so a program linked by an older sbt-everyui still links), on macOS the layer defines `exit`
+  itself (the program's own calls are bound to it, an object's definition taken before libSystem's; the system's found
+  by `dlsym(RTLD_NEXT, "exit")`) and the program's entry is the layer's `eui_entry` (`-Wl,-e,_eui_entry`: LC_MAIN names
+  it, and it calls main, then that `exit`). Every way a program ends then comes to the layer first: System.exit on any
+  thread, an exception out of main (Scala Native's main returns 1), main's return, Scala Native's SIGINT and SIGTERM
+  handlers (they call `exit`). What does not: a library calling the system's `exit` itself (on macOS through two-level
+  namespace, on Linux from inside libc), which Qt does only where its X connection breaks, on the loop's thread in a
+  handler, guarded either way. `NSApplication` plays no part: Qt's Cocoa platform answers AppKit's terminate by ending
+  Qt's loop (`applicationShouldTerminate` sends the quit and cancels AppKit's), so it ends as a quit does, and the
+  offscreen platform makes none. And the C++ library on macOS is libc++ (`QtPackages.cppLibrary`: Scala Native links
+  with clang, and `-lstdc++` is Linux's). Scala Native Qt is built and checked on Linux (CONSUMING.md); its exit on
+  macOS is checked by `qt/macExitCheck` (project/QtMacExitCheck.scala, tools/qt-mac-exit-check.sh): the layer's exit
+  built on the Mac into a probe of Homebrew's Qt Widgets (qt/mac-exit, standing in for the rest of the layer, which
+  needs Qt Quick, Multimedia and WebEngine), linked with the plugin's macOS options and once without, and run on the
+  offscreen platform in each of QtExitSpec's ways (quit, exit on another thread, in a handler, before the loop, a throw
+  out of main, main's return) and with a handler of C's exit ending Qt registered before Qt starts or as it starts.
+  With the options each ends with its status, no signal and no crash report, Qt let go first but in the handler
+  (guarded); without them the two late handlers die (status 11) and Qt is never let go in the others (each still
+  ending cleanly with Widgets alone). QtExitSpec on Linux gains the throw (both editions: 1, Qt let go on Scala Native,
+  guarded on the JVM); with main unwrapped it passes there as well, the layer's players surviving C's teardown with Qt
+  up, so the wrap of main is the guarantee rather than a fix seen to fail without it.
 - **The pointer leaving a guest.** Under quick a guest hears the pointer only through the moves handed to it over its
   embed, so as the pointer went onto an overlay over it (a menu) or out of the window, its page heard nothing and kept
   its hover. The embed's widget hearing the pointer leave now tells the quick window the pointer left (`QEvent::Leave`,
