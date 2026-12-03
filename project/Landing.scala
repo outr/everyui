@@ -20,7 +20,7 @@ object Landing {
     * build of the others. */
   val core: Seq[String] = Seq("desktop/testFull", "qt/testFull", "qtJvm/testFull", "qt/rasterTest", "qtJvm/rasterTest",
     "web/fastLinkJS", "android/compile", "roku/demoCheck", "tvos/emitSwift", "memory/memoryCheck", "switchPage/switchCheck",
-    "callPage/callCheck")
+    "callPage/callCheck", "richPage/richCheck")
 
   /** The Qt specs drawn by raster, the fallback (`testFull` draws them with quick, the default renderer). */
   val qtRaster: Seq[String] = Seq("qt/rasterTest", "qtJvm/rasterTest")
@@ -43,7 +43,8 @@ object Landing {
   val rules: Seq[(String, Seq[String])] = Seq(
     "shared/" -> core, "app/" -> core, "reactive/" -> core, "network/" -> core, "assets/" -> core,
     "desktop/" -> (Seq("desktop/testFull", "qt/testFull", "qtJvm/testFull") ++ qtRaster),
-    "web/" -> Seq("web/fastLinkJS", "memory/memoryCheck", "switchPage/switchCheck", "callPage/callCheck", "desktop/testFull"),
+    "web/" -> Seq("web/fastLinkJS", "memory/memoryCheck", "switchPage/switchCheck", "callPage/callCheck", "richPage/richCheck",
+      "desktop/testFull"),
     "memory/" -> Seq("memory/memoryCheck", "desktop/testFull"),
     "tools/memory-baseline-web.md" -> Seq("memory/memoryCheck"),
     "tools/memory-baseline-desktop.md" -> Seq("desktop/testFull"),
@@ -68,6 +69,8 @@ object Landing {
     "webcheck/call-page/" -> Seq("callPage/callCheck"),
     "webcheck/src/main/scala/everyui/webcheck/Call" -> Seq("callPage/callCheck"),
     "webcheck/src/main/scala/everyui/webcheck/Dialog" -> Seq("callPage/callCheck"),
+    "webcheck/rich-page/" -> Seq("richPage/richCheck"),
+    "webcheck/src/main/scala/everyui/webcheck/Rich" -> Seq("richPage/richCheck"),
     "server/" -> Nil, "checks/" -> Nil, "webcheck/" -> Nil, "work/" -> Nil, "bugs/" -> Nil)
 
   /** The checks for `paths`, in the order `everything` and `releaseOnly` give them, each once. */

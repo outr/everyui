@@ -1,0 +1,161 @@
+package everyui.webcheck
+
+import fabric.*
+import rapid.*
+
+import java.nio.file.Paths
+import scala.concurrent.duration.*
+
+/** A message written in a rich-text editor inside a thread that scrolls, in a headless, muted Chrome at 1000 by 757,
+  * by the protocol's own keys and a paste (Matt, 2026-12-03: writing an email, the editor grew to its maxHeight of 700
+  * and stopped following the caret, which went on down out of the window, its own scroll and the thread's both still
+  * at 0). The rich page (webcheck/rich-page): room above, the editor, room below. After every edit the editor makes
+  * itself the caret must show in the editor's own scroll, in every scroll it is in and in the window:
+  *
+  *  - thirty Enters, a line typed after each, and both scrolls moved on with it;
+  *  - a key typed where the caret already shows moves no scroll;
+  *  - forty lines pasted at the start, the caret after them;
+  *  - a mark by Primary+B at the end with both scrolls away from it, and a heading made by the app's command.
+  *
+  * Exits 1 where a check fails.
+  *
+  *   RichEditCheck <page dir> [--chrome <binary>]
+  */
+object RichEditCheck extends RapidApp {
+  private val usage = "usage: RichEditCheck <page dir> [--chrome <binary>]"
+
+  // the editor's words (`c`), its own scroll (`o`) and the thread it is in (`t`): the nearest scroll around it
+  private val found: String = "var c = document.querySelector('.everyui-rich'), o = c.parentElement, t = o.parentElement; " +
+    "while (t && !(/(auto|scroll)/.test(getComputedStyle(t).overflowY) && t.scrollHeight > t.clientHeight)) " +
+    "t = t.parentElement; "
+
+  // where the caret is drawn, as the editor finds it, and whether it shows in every scroll around it and the window:
+  // [shows, its top, its bottom, the editor's scroll, the thread's]
+  private val caret: String = found +
+    "var s = getSelection(); if (!s.rangeCount) return [false, -1, -1, o.scrollTop, t ? t.scrollTop : -1]; " +
+    "var r = document.createRange(); r.setStart(s.focusNode, s.focusOffset); r.collapse(true); " +
+    "var b = r.getClientRects()[0]; " +
+    "if (!b || (b.height === 0 && b.width === 0)) { var n = s.focusNode; " +
+    "  var at = n.nodeType === 1 && s.focusOffset < n.childNodes.length ? n.childNodes[s.focusOffset] : n; " +
+    "  var e = at.nodeType === 1 ? at : at.parentNode; b = e.getBoundingClientRect(); " +
+    "  if (b.height === 0) b = e.closest('[data-b]').getBoundingClientRect(); } " +
+    "var shows = b.top >= -0.5 && b.bottom <= innerHeight + 0.5; " +
+    "for (var p = o; p; p = p.parentElement) { var st = getComputedStyle(p).overflowY; " +
+    "  if (/(auto|scroll)/.test(st)) { var q = p.getBoundingClientRect(), top = q.top + p.clientTop; " +
+    "    if (b.top < top - 0.5 || b.bottom > top + p.clientHeight + 0.5) shows = false; } } " +
+    "return [shows, b.top, b.bottom, o.scrollTop, t ? t.scrollTop : -1]"
+
+  override def run(args: List[String]): Task[Unit] = {
+    val chrome = args.dropWhile(_ != "--chrome").drop(1).headOption.getOrElse(DevTools.defaultChrome)
+    val page = Paths.get(args.headOption.getOrElse(sys.error(usage))).toAbsolutePath.resolve("index.html").toUri.toString
+    var failed = List.empty[String]
+    def check(what: String, ok: Boolean): Unit = {
+      println((if (ok) "[richedit] ok " else "[richedit] FAILED ") + what)
+      System.out.flush()
+      if (!ok) failed :+= what
+    }
+    DevTools.around(chrome) { browser =>
+      def all(tasks: List[Task[Unit]]): Task[Unit] = tasks.foldLeft(Task.unit)((a, b) => a.flatMap(_ => b))
+      case class Caret(shows: Boolean, top: Double, bottom: Double, own: Double, thread: Double) {
+        override def toString: String = "caret " + math.round(top) + " to " + math.round(bottom) + ", editor at " +
+          math.round(own) + ", thread at " + math.round(thread)
+      }
+      def where: Task[Caret] = browser.value(caret).map(_.asVector).map(v =>
+        Caret(v(0).asBoolean, v(1).asDouble, v(2).asDouble, v(3).asDouble, v(4).asDouble))
+      // past the editor's own drawing, its height followed and the frame after
+      def settle: Task[Unit] = Task.sleep(150.millis)
+      def key(name: String, code: Int, text: String = "", modifiers: Int = 0, at: String = ""): Task[Unit] = {
+        val physical = if (at.nonEmpty) at else name
+        for {
+          _ <- browser.send("Input.dispatchKeyEvent", obj("type" -> str(if (text.isEmpty) "rawKeyDown" else "keyDown"),
+            "key" -> str(name), "code" -> str(physical), "windowsVirtualKeyCode" -> num(code), "modifiers" -> num(modifiers),
+            "text" -> str(text), "unmodifiedText" -> str(text)))
+          _ <- browser.send("Input.dispatchKeyEvent", obj("type" -> str("keyUp"), "key" -> str(name), "code" -> str(physical),
+            "windowsVirtualKeyCode" -> num(code), "modifiers" -> num(modifiers)))
+          _ <- settle
+        } yield ()
+      }
+      def enter: Task[Unit] = key("Enter", 13, "\r")
+      def typed(words: String): Task[Unit] = browser.insertText(words).flatMap(_ => settle)
+      // each box from the editor's scroll out: its overflow, its heights, its scroll and its top
+      def chainNow: Task[String] = browser.value(found + "var out = []; " +
+        "for (var p = o; p; p = p.parentElement) { var q = p.getBoundingClientRect(); " +
+        "out.push(p.className + ' ' + getComputedStyle(p).overflowY + ' sh=' + p.scrollHeight + ' ch=' + p.clientHeight + " +
+        "' st=' + p.scrollTop + ' top=' + q.top); } return out.join(' | ')").map(_.toString)
+      def js(body: String): Task[Unit] = browser.value(body + "; return 0").flatMap(_ => settle)
+      for {
+        _ <- browser.size(1000, 757)
+        _ <- browser.navigate(page)
+        _ <- DevTools.until(Task(browser.lines.toArray.exists(_.toString.contains("rich page ready"))), 30.0)(identity)
+        _ <- js("everyuiRich.focus()")
+        _ <- Task.sleep(300.millis)
+        _ <- typed("Line 0")
+        // thirty Enters, a line after each: the caret shows after every one
+        seen <- (1 to 30).toList.foldLeft(Task.pure(List.empty[(Int, Caret)])) { (acc, i) =>
+          acc.flatMap(list => for {
+            _ <- enter
+            after <- where
+            // (where it is hidden, the scrolls around it said, for whoever reads the log)
+            _ <- if (after.shows) Task.unit else chainNow.map(c => println("[richedit] hidden after Enter " + i + ": " + c))
+            _ <- typed("Line " + i)
+            typedAt <- where
+          } yield list :+ (i -> after) :+ (i -> typedAt))
+        }
+        hidden = seen.filterNot(_._2.shows)
+        _ = check("thirty Enters keep the caret in view (" + seen.last._2 + ")" + hidden.headOption.map { case (i, c) =>
+          ": hidden after Enter " + i + ", " + c }.getOrElse(""), hidden.isEmpty)
+        last = seen.last._2
+        md <- browser.value("return everyuiRich.markdown()").map(_.asString)
+        _ = check("the thirty-one lines written (" + md.split("\n\n").length + ")", md.split("\n\n").length == 31)
+        _ = check("the editor's own scroll and the thread's both moved on with it (" + last + ")",
+          last.own > 0.0 && last.thread > 0.0)
+        // a key where the caret shows moves nothing
+        before <- where
+        _ <- typed("!")
+        after <- where
+        _ = check("a key typed where the caret shows scrolls nothing (" + before + "; " + after + ")",
+          after.shows && after.own == before.own && after.thread == before.thread)
+        // forty lines pasted at the start: the caret after them, in view
+        _ <- js(found + "o.scrollTop = 0; if (t) t.scrollTop = 0; var first = c.querySelector('[data-b]'); " +
+          "getSelection().collapse(first, 0)")
+        start <- where
+        _ = check("the caret at the start shows (" + start + ")", start.shows)
+        _ <- js("var d = new DataTransfer(); d.setData('text/plain', Array.from({ length: 40 }, " +
+          "function(_, i) { return 'Pasted ' + i; }).join('\\n')); document.querySelector('.everyui-rich')" +
+          ".dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }))")
+        pasted <- where
+        md2 <- browser.value("return everyuiRich.markdown()").map(_.asString)
+        _ = check("forty lines pasted at the start keep the caret, after them, in view (" + pasted + ")",
+          pasted.shows && md2.contains("Pasted 39") && pasted.own > 0.0)
+        // a mark at the end, both scrolls away from it
+        _ <- js(found + "var blocks = c.querySelectorAll('[data-b]'), b = blocks[blocks.length - 1]; " +
+          "var w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), n, l = null; while ((n = w.nextNode())) l = n; " +
+          "getSelection().setBaseAndExtent(l, 0, l, l.length)")
+        _ <- js(found + "o.scrollTop = 0; if (t) t.scrollTop = 0")
+        away <- where
+        _ = check("the caret scrolled out of view first (" + away + ")", !away.shows)
+        _ <- key("b", 66, modifiers = 2, at = "KeyB")
+        marked <- where
+        md3 <- browser.value("return everyuiRich.markdown()").map(_.asString)
+        _ = check("Primary+B brings the caret into view (" + marked + ")", marked.shows && md3.contains("**"))
+        _ <- js(found + "o.scrollTop = 0; if (t) t.scrollTop = 0")
+        _ <- js("everyuiRich.heading()")
+        headed <- where
+        md4 <- browser.value("return everyuiRich.markdown()").map(_.asString)
+        _ = check("a heading made by the app's command keeps the caret in view (" + headed + ")",
+          headed.shows && md4.contains("\n# "))
+        // and once it shows, another format moves nothing
+        held <- where
+        _ <- key("i", 73, modifiers = 2, at = "KeyI")
+        still <- where
+        _ = check("a format where the caret shows scrolls nothing (" + held + "; " + still + ")",
+          still.shows && still.own == held.own && still.thread == held.thread)
+        errors = browser.lines.toArray.map(_.toString).filter(l => l.toLowerCase.contains("uncaught") || l.contains("ERROR"))
+        _ = check("no error left uncaught" + errors.headOption.map(": " + _).getOrElse(""), errors.isEmpty)
+      } yield ()
+    }.map { _ =>
+      println(if (failed.isEmpty) "[richedit] all passed" else "[richedit] failed: " + failed.mkString("; "))
+      if (failed.nonEmpty) sys.exit(1)
+    }
+  }
+}

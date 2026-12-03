@@ -31,6 +31,9 @@ class WebRichEditor(val outer: html.Element) {
   // a suggestion drawn after the caret, not the document's (`setGhost`): where, its lines, and its element
   private var ghost: Option[(RichPos, List[String])] = None
   private var ghostEl: Option[dom.Element] = None
+  // how many frames more the caret is brought into view after a change, as the editor and the scroll it is in grow to
+  // what it holds (`revealCaret`)
+  private var revealLeft = 0
 
   WebRichEditor.style()
   outer.classList.add("everyui-rich-scroll")
@@ -74,7 +77,11 @@ class WebRichEditor(val outer: html.Element) {
   dom.document.addEventListener("selectionchange", (_: dom.Event) =>
     if (!placing && composing.isEmpty && dom.document.activeElement == content)
       hearing(RichInput.Selected(selection())))
-  WebFeatures.resized(content, List("input"))(() => heightHeard(content.offsetHeight.toDouble))
+  // (and the caret brought into view again once the editor, and the scroll it is in, have grown to what it holds)
+  WebFeatures.resized(content, List("input")) { () =>
+    heightHeard(content.offsetHeight.toDouble)
+    if (revealLeft > 0 && dom.document.activeElement == content) reveal()
+  }
 
   def hear(f: RichInput => Unit): Unit = hearing = f
   // the editor's keys as commands (`RichTextEditor.keys`): whether one took a press
@@ -110,8 +117,113 @@ class WebRichEditor(val outer: html.Element) {
       pending = None
       render(doc)
       drawGhost()
-      if (dom.document.activeElement == content) place(selection)
+      if (dom.document.activeElement == content) {
+        place(selection)
+        revealCaret()
+      }
     }
+
+  // ---- the caret kept in view ----
+
+  // a change drawn while it has the focus brings the caret into view: now, again as the editor's height follows what
+  // it holds, and on each of the `RevealFrames` frames after, as the editor and the scroll it is in take their new
+  // sizes (each a frame or two later, as their layout comes round, which can take back a scroll of the editor's own
+  // made while it was still growing)
+  private def revealCaret(): Unit = {
+    reveal()
+    val running = revealLeft > 0
+    revealLeft = WebRichEditor.RevealFrames
+    if (!running) {
+      def next(): Unit = dom.window.requestAnimationFrame(_ => {
+        if (dom.document.activeElement == content) reveal()
+        revealLeft -= 1
+        if (revealLeft > 0) next()
+      })
+      next()
+    }
+  }
+
+  /** The caret (the selection's moving end) brought into view in the editor's own scroll and every scroll it is in,
+    * innermost first, each by the least that shows it (whole pixels, outward): nothing moves where it already shows.
+    * Only what scrolls by its style (`overflow` auto or scroll), never a box that clips. Whether it shows in every one
+    * of them after. */
+  private def reveal(): Boolean = caretBox().isEmpty || {
+    var shown = true
+    var el: dom.Element = outer
+    while (el != null) {
+      if (free(el)) {
+        if (scrolls(el)) caretBox().foreach { c =>
+          val (down, across) = needs(el, c)
+          if (down != 0.0) el.scrollTop = el.scrollTop + WebRichEditor.outward(down)
+          if (across != 0.0) el.scrollLeft = el.scrollLeft + WebRichEditor.outward(across)
+        }
+        caretBox().foreach { c =>
+          val (down, across) = needs(el, c)
+          if (math.abs(down) > 0.5 || math.abs(across) > 0.5) shown = false
+        }
+      }
+      el = el.parentNode match {
+        case e: dom.Element => e
+        case _ => null
+      }
+    }
+    shown
+  }
+
+  // how far `el` must scroll, down and across, for `c` to show in it
+  private def needs(el: dom.Element, c: dom.DOMRect): (Double, Double) = {
+    val box = el.getBoundingClientRect()
+    val top = box.top + el.clientTop
+    val left = box.left + el.clientLeft
+    (WebRichEditor.least(c.top, c.bottom, top, top + el.clientHeight),
+      WebRichEditor.least(c.left, c.right, left, left + el.clientWidth))
+  }
+
+  // whether `el` scrolls by its style, down or across
+  private def free(el: dom.Element): Boolean = {
+    val style = dom.window.getComputedStyle(el)
+    def auto(o: String): Boolean = o == "auto" || o == "scroll" || o == "overlay"
+    auto(style.overflowY) || auto(style.overflowX)
+  }
+
+  private def scrolls(el: dom.Element): Boolean = {
+    val tall = el.scrollHeight > el.clientHeight
+    val wide = el.scrollWidth > el.clientWidth
+    (tall || wide) && {
+      val style = dom.window.getComputedStyle(el)
+      def auto(o: String): Boolean = o == "auto" || o == "scroll" || o == "overlay"
+      (tall && auto(style.overflowY)) || (wide && auto(style.overflowX))
+    }
+  }
+
+  // where the caret is drawn in the window: the selection's focus as a range, else what is at that point (a line's
+  // end before its break, a picture), else its block (an empty block is a line of its own)
+  private def caretBox(): Option[dom.DOMRect] = {
+    val s = dom.window.getSelection()
+    if (s == null || s.rangeCount == 0 || s.focusNode == null || !content.contains(s.focusNode)) None
+    else {
+      def sized(r: dom.DOMRect): Option[dom.DOMRect] = Option(r).filter(r => r.height > 0.0 || r.width > 0.0)
+      val range = dom.document.createRange()
+      range.setStart(s.focusNode, s.focusOffset)
+      range.collapse(true)
+      val rects = range.getClientRects()
+      val own = if (rects.length > 0) sized(rects(0)) else None
+      own.orElse {
+        val at: dom.Node = s.focusNode match {
+          case e: dom.Element if s.focusOffset < e.childNodes.length => e.childNodes(s.focusOffset)
+          case n => n
+        }
+        val el: dom.Element = at match {
+          case e: dom.Element => e
+          case n => n.parentNode.asInstanceOf[dom.Element]
+        }
+        sized(el.getBoundingClientRect()).orElse {
+          val block = el.closest("[data-b]")
+          if (block == null) None else sized(block.getBoundingClientRect())
+        }
+      }
+    }
+  }
 
   /** The page's focus put in it: once the key being pressed has done what it does (RenderNode.afterKey), so a dialog's
     * Enter that closes it and hands the focus back here does not then split a block. */
@@ -511,6 +623,19 @@ class WebRichEditor(val outer: html.Element) {
 
 object WebRichEditor {
   private var styled = false
+
+  /** How far a scroll showing `from` to `to` must move for `start` to `end` to show: 0 where it shows already, else the
+    * least that shows it, its start first where it is longer than what shows. */
+  def least(start: Double, end: Double, from: Double, to: Double): Double =
+    if (start < from) start - from
+    else if (end > to) math.min(end - to, start - from)
+    else 0.0
+
+  // how many frames after a change the caret is still brought into view (`revealCaret`)
+  private val RevealFrames = 8
+
+  // a scroll by whole pixels, away from where it is: a part of one would leave the caret a part of one out of view
+  private def outward(by: Double): Double = if (by > 0.0) math.ceil(by) else math.floor(by)
 
   // the editor's look, once for the page: each kind of block and mark, the list markers, the placeholder
   private def style(): Unit = if (!styled) {

@@ -2277,3 +2277,42 @@ lazy val callPage = (project in file("webcheck/call-page"))
       if (failed.nonEmpty) sys.error("the call page's checks failed: " + failed.mkString(", "))
     }
   )
+
+// --- richPage: the web page webcheck's RichEditCheck drives ------------------------------------------------------
+// A message written in a rich-text editor inside a thread that scrolls, in a headless, muted Chrome, by the protocol's
+// own keys and a paste (Matt, 2026-12-03: the caret was left out of view once the editor reached its maxHeight):
+//   sbt richPage/richCheck          fails where an edit leaves the caret out of view, or a scroll moves where it shows
+@transient val richBundle = taskKey[File]("The RichEditCheck page in webcheck/rich-page/out-web: main.js, index.html, the fonts and pictures")
+@transient val richCheck = taskKey[Unit]("Write in the rich page's editor in a headless Chrome, the caret held in view after every edit")
+lazy val richPage = (project in file("webcheck/rich-page"))
+  .enablePlugins(ScalaJSPlugin)
+  .dependsOn(web)
+  .settings(
+    name := "everyui-rich-page",
+    publish / skip := true,
+    scalaJSUseMainModuleInitializer := true,
+    Compile / mainClass := Some("everyui.richpage.RichPage"),
+    scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)
+      .withESFeatures(_.withESVersion(org.scalajs.linker.interface.ESVersion.ES2021))),
+    richBundle := {
+      val root = (ThisBuild / baseDirectory).value
+      val out = baseDirectory.value / "out-web"
+      val linked = (Compile / fastLinkJS).value
+      val dir = (Compile / fastLinkJS / scalaJSLinkerOutputDirectory).value
+      IO.delete(out)
+      IO.copyFile(dir / "main.js", out / "main.js")
+      IO.copyFile(root / "memory" / "web" / "index.html", out / "index.html")
+      (root / "assets" / "fonts" * "*.ttf").get().foreach(f => IO.copyFile(f, out / "fonts" / f.getName))
+      (root / "assets" / "images" * "*").get().foreach(f => IO.copyFile(f, out / "images" / f.getName))
+      out
+    },
+    richCheck := {
+      val page = richBundle.value
+      val conv = fileConverter.value
+      val cp = (webcheck / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
+      val root = (ThisBuild / baseDirectory).value
+      val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
+        cp.mkString(java.io.File.pathSeparator), "everyui.webcheck.RichEditCheck", page.getAbsolutePath)
+      if (scala.sys.process.Process(command, root).! != 0) sys.error("an edit in the rich page left the caret out of view")
+    }
+  )
