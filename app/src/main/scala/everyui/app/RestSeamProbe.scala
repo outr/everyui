@@ -45,19 +45,19 @@ object RestSeamProbe {
     press(" ")
     check("switch keys", sw.on())
     // a field's completions' keys, on the app's own list
-    // (a Var, not a local var: a Roku's anonymous class keeps its own copy of a local var it changes)
-    val did = Var("")
+    // (a local var the list changes, one variable on a Roku as on the JVM: CapturedVarSpec)
+    var did = ""
     val list = new CompletionList {
-      def lightNext(): Unit = did @= did() + "n"
-      def lightPrevious(): Unit = did @= did() + "p"
-      def chooseLit(): Unit = did @= did() + "c"
-      def close(): Unit = did @= did() + "x"
+      def lightNext(): Unit = did += "n"
+      def lightPrevious(): Unit = did += "p"
+      def chooseLit(): Unit = did += "c"
+      def close(): Unit = did += "x"
       def removeLit: Option[() => Unit] = None
     }
     CompletionList.keys.find(KeyEvent(Key.ArrowDown, "ArrowDown"), list).foreach(f => f())
     CompletionList.keys.find(KeyEvent(Key.Tab, "Tab"), list).foreach(f => f())
     val none = CompletionList.keys.find(KeyEvent(Key.Delete, "Delete", shift = true), list).isEmpty
-    check("completion keys", did() == "nc" && none)
+    check("completion keys", did == "nc" && none)
     // a screen's Back: a command by Back's names, rebound and put back
     val backs = Keys.any(UIScreen.keys.chords(UIScreen.back), KeyEvent(Key.Back, "GoBack"))
     UIScreen.keys.rebind(UIScreen.back, Chord("Escape"))

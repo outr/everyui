@@ -1098,6 +1098,10 @@ class RokuEmitter(
         hit
       }
       catch case _: Throwable => false
+    /** A class made where locals are: in a method, or in a val's initialiser (which owns what is made in it). */
+    def isTermOwned(cls: Symbol): Boolean =
+      try cls.owner.exists && (cls.owner.flags.is(Flags.Method) || cls.owner.isValDef)
+      catch case _: Throwable => false
 
     // ── shapes ───────────────────────────────────────────────────────────────
     /** A call into something the emitter does not write (a facade, a runtime
@@ -3455,6 +3459,11 @@ class RokuEmitter(
       case vd: ValDef if moduleAlias(vd).isDefined =>
         moduleAliases(vd.symbol) = moduleAlias(vd).get
         ""
+      // a class with a name of its own made in a method (`class Bumper { … }`, then `new Bumper()`): what is written is
+      // an anonymous class (`new T { … }`), so this is a gap, where it was a call of a function no file defines
+      case cd: ClassDef if isTermOwned(cd.symbol) && !cd.symbol.flags.is(Flags.Module) =>
+        todos += s"unsupported: the local class ${cd.name} (write it as an anonymous class, `new T { … }`)${where(cd)}"
+        ""
       case vd @ ValDef(name, _, Some(rhs)) =>
         val lhs = brLocal(name)
         if (boxedVars.contains(vd.symbol))
@@ -4228,7 +4237,9 @@ class RokuEmitter(
             nested += 1
             super.traverseTree(t)(owner)
             nested -= 1
-          case cd: ClassDef if (try cd.symbol.owner.flags.is(Flags.Method) catch case _: Throwable => false) =>
+          // a class made where a var is, in a method or in a val's initialiser (`val list = new CompletionList { … }`
+          // is owned by `list`): left out, the class took a copy of the var and its changes were never seen outside
+          case cd: ClassDef if isTermOwned(cd.symbol) =>
             nested += 1
             super.traverseTree(t)(owner)
             nested -= 1

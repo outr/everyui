@@ -24,14 +24,16 @@ object RokuDemos {
 
   /** The lines a demo's console must have, in this order (others between them): what `speech` (SpeechDemo) has the
     * Audio Guide told as the focus moves through a heading, a button its hint describes, a check box, a slider named by
-    * the words beside it, and an announcement. */
+    * the words beside it, and an announcement; and `seam` (SeamDemo) that none of its checks failed, which it logs as
+    * a line, not an error. */
   val expected: Map[String, Seq[String]] = Map("speech" -> Seq(
     "[audio guide] Speech check, heading, level 1",
     "[audio guide] Save, button. Saves your changes",
     "[audio guide] Remember me, check box, checked",
     "[audio guide] Volume, slider, 40%",
     "[audio guide] Saved",
-    "[ui] speech done"))
+    "[ui] speech done"),
+    "seam" -> Seq("[ui] seam done: 0 failed"))
 
   /** How long each demo runs, and how many run at once. */
   val seconds: Int = 40
@@ -86,7 +88,8 @@ object RokuDemos {
       }
       else if (missing(lines, expected.getOrElse(demo, Nil)).nonEmpty) {
         val gone = missing(lines, expected.getOrElse(demo, Nil))
-        log("FAILED " + name + ": never said \"" + gone.head + "\" (in order): " + lines.filter(_.startsWith("[audio"))
+        log("FAILED " + name + ": never said \"" + gone.head + "\" (in order): " +
+          lines.filter(l => l.startsWith("[audio") || l.contains(" FAILED "))
           .mkString(" | "))
         Some(name + ": never said " + gone.head)
       }
