@@ -41,7 +41,6 @@ public:
 
 private:
   bool keeping = false;   // `normal` to be read
-  bool wasAway = false;   // minimised, as last told
   void keepNormal();
   // the model placed where this window is on the screen, its own native window too
   void placeModel();

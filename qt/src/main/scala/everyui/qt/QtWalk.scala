@@ -59,6 +59,7 @@ import everyui.render.Platform
   *                 the point takes them); holdto:x:y moved on to another point, held; letgo the files taken away again;
   *                 dropheld:x:y dropped where they are held
   *   away          another window put in front with the system's focus, as Alt+Tab to another app; back: the app's again
+  *   minimise      the window minimised, as its title bar's button does; close: closed as its close button closes it
   *   cursor        the cursor the window shows logged (`cursor <shape>`); focus: `focus <node> <active>` logged; popup:
   *                 `popup <open> <x> <y> <entries>`, a menu open over the window (a field's context menu)
   *   pick          the file chooser opened for a file (the desktop portal's where there is one), what it gives logged
@@ -343,6 +344,8 @@ object QtWalk {
           Platform.log("[walk] drag " + Abi.eui_test_window_drop(4, n(0), n(1), "").toString)
         case "away" => Abi.eui_test_window_away(1)
         case "back" => Abi.eui_test_window_away(0)
+        case "minimise" => Abi.eui_window(0L, 0, 0, 5)
+        case "close" => Abi.eui_window(0L, 0, 0, 4)
         case "cursor" => Platform.log("[walk] cursor " + Abi.eui_test_window_cursor().toString)
         case "popup" =>
           val out = new Array[Double](3)

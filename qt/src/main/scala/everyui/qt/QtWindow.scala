@@ -17,7 +17,8 @@ final class QtWindow private (val window: Window, path: String, var width: Doubl
   /** When it first painted (the layer's clock), -1 until it has. */
   var firstPaint: Double = -1.0
   val facts: WindowFacts = new WindowFacts(path)
-  /** Minimised is away, and restored is back (`Presence`), each told once. */
+  /** Not shown is away (minimised, or none of it shown by the system: `presenceOf` in everyui_qt.cpp), and shown again
+    * is back (`Presence`), each told once. */
   val presence: Presence = new Presence(() => facts.away(), () => facts.resumed())
   /** Asked as it is about to close: whether it is held (the app asks the person first: `Platform.leaveGuard`). */
   var closeAsked: () => Boolean = () => false

@@ -5,7 +5,8 @@ import everyui.render.Platform
 import everyui.ui
 
 /** Each time the app goes away and comes back (`Platform.onAway`, `Platform.onResume`): logged ("[ui] lifecycle:
-  * away 1", "[ui] lifecycle: resumed 1") and written on the screen with how many of each so far. On the web another tab
+  * away 1", "[ui] lifecycle: resumed 1", and "[ui] lifecycle: closed" as the window closes for good, which is no going
+  * away) and written on the screen with how many of each so far. On the web another tab
   * in front, the window minimised or the page left and brought back from the back/forward cache; on an Apple TV
   * another app opened over it or the TV's home screen; on Android another app in front. Launched with `open=<address>`,
   * it hands the address to another app two seconds in (`Platform.openUrl`, "[ui] lifecycle: opened <address> true"), as
@@ -28,6 +29,8 @@ object LifecycleDemo {
       resumes += 1
       show("resumed " + resumes.toString)
     })
+    // closing for good, which is never away
+    Platform.onClose(() => show("closed"))
     // an address handed to another app, as an app hands a show to another streaming app (`open=<address>`)
     val open = Platform.launchArg("open")
     if (open.nonEmpty) Platform.after(2.0, () =>

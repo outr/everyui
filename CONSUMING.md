@@ -9096,8 +9096,18 @@ Platform.onResume(() => handedOver.foreach(show => askWatched(show)))
   change it does not take itself, while the screen is off) is the same app: the return is told as the new one resumes.
 - **Apple TV**: away when the application resigns active (another app opened over it with a URL, the TV's home screen
   or app switcher, the device sleeping) or goes into the background; resumed when it is active again.
-- **Desktop**: away when the window is minimised, resumed when it is restored. Another window in front, or the focus
-  lost, is neither.
+- **Desktop**: away means the window is not shown, and only that: never its close, which is `Platform.onClose`
+  (`Window.onClose` for one window of several). Flush what must be kept in `onClose` (it is told on every platform
+  with windows), and pause what nobody sees in `onAway`. Another window in front, or the focus lost, is neither.
+  - **Qt** (0.1.80): away while the window is minimised, or while the system shows none of it once it has been on the
+    screen (its window not exposed for 250 ms): on X11 a window on another workspace, which the window manager unmaps;
+    on Wayland one the compositor says is suspended (Qt 6.7 and later, where the compositor suspends a window it shows
+    nowhere: KWIN_NOTE); and a window the app hides. Resumed as it is shown again. Before 0.1.80 only a
+    minimise was away, and on Wayland, where a client is never told it is minimised, nothing was.
+  - **JavaFX**: away while the stage is minimised (iconified), resumed as it is restored. JavaFX says nothing of
+    workspaces, so a window on another one is not away there.
+  - **Web on a desktop**: the page hidden, as above (the browser's own idea of a window minimised, on another
+    workspace, or wholly covered).
 - **Roku**: Instant Resume's resume handler is resumed, and the channel suspended away; a channel otherwise starts
   afresh each time.
 
@@ -9122,7 +9132,8 @@ These cover what a web app would otherwise reach the browser for directly, so th
   Android activity's window focus as it was last told, and on Roku and Apple TV whether the app is in front, not sent
   away since. A browser writes to the clipboard only for a focused page (`Clipboard.copyThen`).
 - **Closing.** `Platform.onClose(f)` is told as the window closes for good: the web's `pagehide`, the desktop window
-  hidden, or an Android activity finishing. Do only what can be done at once there, such as clearing a liveness mark.
+  closed (JavaFX's stage hidden for good, Qt's window closed), or an Android activity finishing. A close is not
+  `onAway` on any desktop backend. Do only what can be done at once there, such as clearing a liveness mark.
   A page the browser keeps in its back/forward cache may come back (`onResume`). Roku and Apple TV never tell it.
 - **The network.** `Platform.online` (a `Val[Boolean]`) follows the network. False is certain: there is none. True only
   means a network exists, not that the server answers. Use it to reconnect a socket the moment the network returns

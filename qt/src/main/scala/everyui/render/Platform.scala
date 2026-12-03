@@ -32,12 +32,14 @@ object Platform {
   def corners(): Boolean = false
   def toCorner(): Boolean = false
 
-  /** What to do when the app is at the front again after being away: its window restored after it was minimised,
-    * told once and never at launch. Another window in front of it is not away. */
+  /** What to do when the app is shown again after being away: its window restored, or back on the screen (its
+    * workspace), told once and never at launch. Another window in front of it is not away. */
   def onResume(f: () => Unit): () => Unit = facts.onResume(f)
   def resumed(): Unit = facts.resumed()
 
-  /** What to do when the app goes away from the front: its window minimised. Returns what stops it being told. */
+  /** What to do when the app is no longer shown: its window minimised, or none of it shown by the system for a moment (on
+    * another workspace, hidden, a compositor's suspended window), never as it closes (`onClose`). Returns what stops it
+    * being told. */
   def onAway(f: () => Unit): () => Unit = facts.onAway(f)
   def away(): Unit = facts.away()
 

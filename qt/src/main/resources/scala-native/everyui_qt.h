@@ -136,6 +136,9 @@ struct Win {
   bool leaving = false;       // closing as the program asked, which is not asked again
   bool closed = false;        // closed for good, to be let go
   bool maximize = false;      // shown maximised (eui_window_restore, `--maximized`)
+  bool closing = false;       // closing for good (its EUI_CLOSE 1 told): what it does as it goes is no going away
+  bool seen = false;          // on the screen once (exposed): not shown before that is not away, but a launch
+  bool away = false;          // away as last told (EUI_PRESENCE)
   // the quick renderer's of it (EVERYUI_QT_RENDERER=quick): its QQuickWindow as the window model has one, and the items
   // that draw its nodes; both null under raster, whose top level is the window
   Surface *surface = nullptr;
@@ -146,6 +149,11 @@ EUI_SHARED extern std::vector<Win *> wins;
 // the window a node is in (its root's; 0: the first open), and the window a widget is in; null for none
 EUI_SHARED Win *winOf(uint64_t id);
 EUI_SHARED Win *winAt(const QWidget *w);
+// whether `w` is shown, told where that changed (EUI_PRESENCE: 0 away, 1 back): away while it is minimised, or while the
+// system shows none of it (not exposed: on another workspace, hidden, or a compositor's suspended window), once it has
+// been on the screen, and never as it closes. Where it is only not exposed it is away once that has lasted 250 ms
+// (`settled`), so a window's surface made again goes unremarked.
+EUI_SHARED void presenceOf(Win *w, bool settled = false);
 
 EUI_SHARED Node *node(uint64_t id);
 EUI_SHARED bool emitEvent(uint64_t node, int event, double a, double b, const QString *text = nullptr);

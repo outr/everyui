@@ -103,7 +103,7 @@ void eui_exit_guard(void);
 // it are told with its root as the node. Closed for good (EUI_CLOSE, a 1), it is let go once the loop comes round; the
 // last closed ends the loop, unless eui_keep_running.
 // a window: its size where above 0, and shown (1), hidden (0), brought to the front (2), closed (3: as a close the program
-// held and let go; 4: as its close button closes it, the program asked first) or left (-1)
+// held and let go; 4: as its close button closes it, the program asked first), minimised (5) or left (-1)
 void eui_window(uint64_t win, int32_t width, int32_t height, int32_t shown);
 // the app's id, before eui_init: its desktop file's name, the windows' Wayland app_id and X11 WM_CLASS
 void eui_app_id(const char *id);

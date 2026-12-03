@@ -1266,7 +1266,8 @@ protected:
     const uint64_t r = ownRoot();
     if (e->type() == QEvent::WindowActivate || e->type() == QEvent::WindowDeactivate)
       emitEvent(r, EUI_WINDOW_FOCUS, e->type() == QEvent::WindowActivate ? 1 : 0, 0);
-    if (e->type() == QEvent::WindowStateChange) emitEvent(r, EUI_PRESENCE, isMinimized() ? 0 : 1, 0);
+    // minimised or restored: shown or not (presenceOf, which hears its window's exposure too: Ticks)
+    if (e->type() == QEvent::WindowStateChange || e->type() == QEvent::Hide) presenceOf(winAt(this));
     // maximised or restored, or on another screen: its place may have changed (EUI_PLACED)
     if (e->type() == QEvent::WindowStateChange || e->type() == QEvent::ScreenChangeInternal) emitEvent(r, EUI_PLACED, 0, 0);
     // shown, hidden or minimised: its motions run or rest, and as it is exposed or not (Ticks, on its window, which
@@ -1285,6 +1286,7 @@ protected:
       e->ignore();
       return;
     }
+    if (w) w->closing = true;
     emitEvent(r, EUI_CLOSE, 1, 0);
     QWidget::closeEvent(e);
     if (w) closed(w);
@@ -1330,11 +1332,15 @@ int surfacesLost = 0;
 
 class Ticks : public QObject {
 public:
-  bool eventFilter(QObject *, QEvent *e) override {
+  bool eventFilter(QObject *o, QEvent *e) override {
     if (e->type() == QEvent::PlatformSurface &&
         static_cast<QPlatformSurfaceEvent *>(e)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed)
       surfacesLost++;
-    if (e->type() == QEvent::Expose) motionsLater();   // shown, covered or minimised: its motions run or rest
+    if (e->type() == QEvent::Expose) {
+      motionsLater();   // shown, covered or minimised: its motions run or rest
+      for (Win *w : wins)   // and shown or not (presenceOf)
+        if (w->top && !w->surface && w->top->windowHandle() == o) presenceOf(w);
+    }
     if (e->type() != QEvent::UpdateRequest || !frameAsked) return false;
     // the frame's step, then the window painted as the request asks: it is the window's too (a web view's picture
     // changed: a call's video, an embed), and one taken for the tick alone left it unpainted while frames were asked
@@ -3980,6 +3986,10 @@ void eui_window(uint64_t win, int32_t width, int32_t height, int32_t shown) {
     if (width > 0 && height > 0) w->surface->resize(width, height);
     if (shown == 0) w->startHidden = true;
     if (shown == 3) w->leaving = true;
+    if (shown == 5) {
+      if (QWindow *h = w->surface->native()) h->showMinimized();
+      return;
+    }
     if (shown == 1 && w->maximize) w->surface->show(4);
     else if (shown >= 0) w->surface->show(shown == 4 ? 3 : shown);
     return;
@@ -4004,6 +4014,7 @@ void eui_window(uint64_t win, int32_t width, int32_t height, int32_t shown) {
     top->close();
   }
   else if (shown == 4) top->close();   // closed as its close button closes it: the program asked first
+  else if (shown == 5) top->showMinimized();
 }
 
 void eui_window_place(uint64_t win, int32_t x, int32_t y) {
@@ -6006,10 +6017,40 @@ void frameShownNow(QWidget *model) {
 
 void motionsNow() { motionsLater(); }
 
+// `w` shown or not, told where that changed (EUI_PRESENCE, the program's Platform.onAway and onResume): away while it
+// is minimised, or while the system shows none of it once it has been on the screen (its window not exposed: X11
+// unmaps a window on another workspace, as a window manager minimises one; a Wayland compositor says a window it shows
+// nowhere is suspended, which Qt 6.7 and later hears; the program
+// hiding it), and never as it closes (Window.onClose is that). A window covered by another is still exposed, and so not
+// away. One only not exposed is away once that has lasted 250 ms, so a surface made again goes unremarked.
+void presenceOf(Win *w, bool settled) {
+  if (!w || w->closing || w->closed || !w->top) return;
+  QWindow *h = w->surface ? w->surface->native() : w->top->windowHandle();
+  if (!h) return;
+  const bool exposed = h->isExposed() && h->isVisible();
+  if (exposed) w->seen = true;
+  // (minimised as the system says: on Wayland a client is never told, and Qt holds its own request to minimise for a
+  // moment, then drops it, so there only the compositor's suspending it, its exposure, says)
+  static const bool wayland = QGuiApplication::platformName().startsWith("wayland");
+  const bool minimised = !wayland && ((h->windowStates() & Qt::WindowMinimized) || w->top->isMinimized());
+  const bool away = minimised || (w->seen && !exposed);
+  if (away == w->away) return;
+  if (away && !minimised && !settled) {
+    QPointer<QWidget> top = w->top;
+    QTimer::singleShot(250, w->top, [top] {
+      if (Win *now = top ? winAt(top) : nullptr) presenceOf(now, true);
+    });
+    return;
+  }
+  w->away = away;
+  emitEvent(w->root, EUI_PRESENCE, away ? 0 : 1, 0);
+}
+
 bool closingNow(QWidget *model) {
   Win *w = winAt(model);
   const uint64_t r = w ? w->root : 0;
   if (!(w && w->leaving) && emitEvent(r, EUI_CLOSE, 0, 0)) return false;
+  if (w) w->closing = true;
   emitEvent(r, EUI_CLOSE, 1, 0);
   return true;
 }

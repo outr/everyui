@@ -57,15 +57,10 @@ bool EuiQuickWindow::handed(QEvent::Type type) {
 EuiQuickWindow::EuiQuickWindow(QWidget *model) : model(model) {
   // minimised, maximised or restored, by the system or the program (which Qt tells by this alone, with no event): its
   // being away and its place may have changed (EUI_PRESENCE, EUI_PLACED)
-  QObject::connect(this, &QWindow::windowStateChanged, this, [this](Qt::WindowState s) {
+  QObject::connect(this, &QWindow::windowStateChanged, this, [this](Qt::WindowState) {
     if (property("euiPopup").isValid()) return;
-    const uint64_t r = rootNow(this->model);
-    const bool away = s == Qt::WindowMinimized;
-    if (away != wasAway) {
-      wasAway = away;
-      emitEvent(r, EUI_PRESENCE, away ? 0 : 1, 0);
-    }
-    emitEvent(r, EUI_PLACED, 0, 0);
+    presenceOf(winAt(this->model));
+    emitEvent(rootNow(this->model), EUI_PLACED, 0, 0);
     motionsNow();
   });
 }
@@ -148,6 +143,7 @@ bool EuiQuickWindow::event(QEvent *e) {
     case QEvent::Show:
     case QEvent::Hide:
       motionsNow();   // shown, covered or minimised: its motions run or rest
+      presenceOf(winAt(model));   // and shown or not, by its exposure
       break;
     default:
       break;

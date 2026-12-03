@@ -1908,8 +1908,9 @@ object Platform {
   // what the desktop keeps of the window acting (its paths, its values, who hears it): each window its own
   private def facts: everyui.window.WindowFacts = FxWindow.current.facts
 
-  /** What to do when the app goes away from the front: another app has the screen, or the device is going to sleep.
-    * A player wants to know, because nobody is watching it now. Returns what stops it being told. */
+  /** What to do when the app is no longer shown: here its window minimised (JavaFX says nothing of workspaces), never
+    * as it closes (`onClose`). A player wants to know, because nobody is watching it now. Returns what stops it being
+    * told. */
   def onAway(f: () => Unit): () => Unit = facts.onAway(f)
 
   /** Said by the platform when it happens. */
