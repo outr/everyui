@@ -292,6 +292,10 @@ object Words {
     "call.noiseSuppression" -> "Noise suppression", "call.echoCancellation" -> "Echo cancellation",
     "call.autoGain" -> "Automatic gain control", "call.videoQuality" -> "Video quality", "call.qualityAuto" -> "Auto",
     "call.audioOnly" -> "Audio only",
+    "call.askMicrophone" -> "Use your microphone?", "call.askCamera" -> "Use your camera?",
+    "call.askBoth" -> "Use your camera and microphone?",
+    "call.allow" -> "Allow", "call.refuse" -> "Don't allow",
+    "call.shareChoice" -> "Choose what to share", "call.screen" -> "Screen {n}",
     "push.copied" -> "Copied")
 
   private lazy val german: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Abbrechen", "close" -> "Schließen",
@@ -504,6 +508,10 @@ object Words {
     "call.processing" -> "Audioverarbeitung", "call.noiseSuppression" -> "Rauschunterdrückung",
     "call.echoCancellation" -> "Echounterdrückung", "call.autoGain" -> "Automatische Pegelanpassung",
     "call.videoQuality" -> "Videoqualität", "call.qualityAuto" -> "Automatisch", "call.audioOnly" -> "Nur Audio",
+    "call.askMicrophone" -> "Mikrofon verwenden?", "call.askCamera" -> "Kamera verwenden?",
+    "call.askBoth" -> "Kamera und Mikrofon verwenden?",
+    "call.allow" -> "Zulassen", "call.refuse" -> "Nicht zulassen",
+    "call.shareChoice" -> "Auswählen, was geteilt wird", "call.screen" -> "Bildschirm {n}",
     "push.copied" -> "Kopiert")
 
   private lazy val spanish: Map[String, String] = Map("ok" -> "Aceptar", "cancel" -> "Cancelar", "close" -> "Cerrar",
@@ -713,6 +721,10 @@ object Words {
     "call.processing" -> "Procesamiento de audio", "call.noiseSuppression" -> "Supresión de ruido",
     "call.echoCancellation" -> "Cancelación de eco", "call.autoGain" -> "Control automático de ganancia",
     "call.videoQuality" -> "Calidad de vídeo", "call.qualityAuto" -> "Automática", "call.audioOnly" -> "Solo audio",
+    "call.askMicrophone" -> "¿Usar tu micrófono?", "call.askCamera" -> "¿Usar tu cámara?",
+    "call.askBoth" -> "¿Usar tu cámara y tu micrófono?",
+    "call.allow" -> "Permitir", "call.refuse" -> "No permitir",
+    "call.shareChoice" -> "Elige qué compartir", "call.screen" -> "Pantalla {n}",
     "push.copied" -> "Copiado")
 
   private lazy val french: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Annuler", "close" -> "Fermer",
@@ -927,6 +939,10 @@ object Words {
     "call.echoCancellation" -> "Annulation de l'écho", "call.autoGain" -> "Contrôle automatique du gain",
     "call.videoQuality" -> "Qualité vidéo", "call.qualityAuto" -> "Automatique",
     "call.audioOnly" -> "Audio uniquement",
+    "call.askMicrophone" -> "Utiliser votre micro ?", "call.askCamera" -> "Utiliser votre caméra ?",
+    "call.askBoth" -> "Utiliser votre caméra et votre micro ?",
+    "call.allow" -> "Autoriser", "call.refuse" -> "Ne pas autoriser",
+    "call.shareChoice" -> "Choisir ce qui est partagé", "call.screen" -> "Écran {n}",
     "push.copied" -> "Copié")
 
   private lazy val italian: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Annulla", "close" -> "Chiudi",
@@ -1133,6 +1149,10 @@ object Words {
     "call.processing" -> "Elaborazione audio", "call.noiseSuppression" -> "Soppressione del rumore",
     "call.echoCancellation" -> "Cancellazione dell'eco", "call.autoGain" -> "Controllo automatico del guadagno",
     "call.videoQuality" -> "Qualità video", "call.qualityAuto" -> "Automatica", "call.audioOnly" -> "Solo audio",
+    "call.askMicrophone" -> "Usare il microfono?", "call.askCamera" -> "Usare la fotocamera?",
+    "call.askBoth" -> "Usare fotocamera e microfono?",
+    "call.allow" -> "Consenti", "call.refuse" -> "Non consentire",
+    "call.shareChoice" -> "Scegli cosa condividere", "call.screen" -> "Schermo {n}",
     "push.copied" -> "Copiato")
 
   private lazy val dutch: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Annuleren", "close" -> "Sluiten",
@@ -1341,6 +1361,10 @@ object Words {
     "call.processing" -> "Audioverwerking", "call.noiseSuppression" -> "Ruisonderdrukking",
     "call.echoCancellation" -> "Echo-onderdrukking", "call.autoGain" -> "Automatische versterking",
     "call.videoQuality" -> "Videokwaliteit", "call.qualityAuto" -> "Automatisch", "call.audioOnly" -> "Alleen audio",
+    "call.askMicrophone" -> "Je microfoon gebruiken?", "call.askCamera" -> "Je camera gebruiken?",
+    "call.askBoth" -> "Je camera en microfoon gebruiken?",
+    "call.allow" -> "Toestaan", "call.refuse" -> "Niet toestaan",
+    "call.shareChoice" -> "Kies wat je deelt", "call.screen" -> "Scherm {n}",
     "push.copied" -> "Gekopieerd")
 
   private lazy val portuguese: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Cancelar", "close" -> "Fechar",
@@ -1548,6 +1572,10 @@ object Words {
     "call.echoCancellation" -> "Cancelamento de eco", "call.autoGain" -> "Controle automático de ganho",
     "call.videoQuality" -> "Qualidade do vídeo", "call.qualityAuto" -> "Automática",
     "call.audioOnly" -> "Somente áudio",
+    "call.askMicrophone" -> "Usar seu microfone?", "call.askCamera" -> "Usar sua câmera?",
+    "call.askBoth" -> "Usar sua câmera e seu microfone?",
+    "call.allow" -> "Permitir", "call.refuse" -> "Não permitir",
+    "call.shareChoice" -> "Escolha o que compartilhar", "call.screen" -> "Tela {n}",
     "push.copied" -> "Copiado")
 
   private lazy val turkish: Map[String, String] = Map("ok" -> "Tamam", "cancel" -> "İptal", "close" -> "Kapat",
@@ -1747,6 +1775,10 @@ object Words {
     "call.noiseSuppression" -> "Gürültü bastırma", "call.echoCancellation" -> "Yankı engelleme",
     "call.autoGain" -> "Otomatik kazanç kontrolü", "call.videoQuality" -> "Video kalitesi",
     "call.qualityAuto" -> "Otomatik", "call.audioOnly" -> "Yalnızca ses",
+    "call.askMicrophone" -> "Mikrofonunuz kullanılsın mı?", "call.askCamera" -> "Kameranız kullanılsın mı?",
+    "call.askBoth" -> "Kameranız ve mikrofonunuz kullanılsın mı?",
+    "call.allow" -> "İzin ver", "call.refuse" -> "İzin verme",
+    "call.shareChoice" -> "Paylaşılacak olanı seçin", "call.screen" -> "Ekran {n}",
     "push.copied" -> "Kopyalandı")
 
   // Arabic counts: =2 is the dual, few (3 to 10) a plural, many (11 to 99) and other (100 and up) a singular.
@@ -1958,6 +1990,10 @@ object Words {
     "call.noiseSuppression" -> "كتم الضوضاء", "call.echoCancellation" -> "إلغاء الصدى",
     "call.autoGain" -> "التحكم التلقائي في الكسب", "call.videoQuality" -> "جودة الفيديو",
     "call.qualityAuto" -> "تلقائي", "call.audioOnly" -> "الصوت فقط",
+    "call.askMicrophone" -> "هل تريد استخدام الميكروفون؟", "call.askCamera" -> "هل تريد استخدام الكاميرا؟",
+    "call.askBoth" -> "هل تريد استخدام الكاميرا والميكروفون؟",
+    "call.allow" -> "سماح", "call.refuse" -> "عدم السماح",
+    "call.shareChoice" -> "اختر ما تريد مشاركته", "call.screen" -> "الشاشة {n}",
     "push.copied" -> "تم النسخ")
 
   private lazy val chinese: Map[String, String] = Map("ok" -> "确定", "cancel" -> "取消", "close" -> "关闭",
@@ -2141,6 +2177,10 @@ object Words {
     "call.testSound" -> "播放测试音", "call.processing" -> "音频处理", "call.noiseSuppression" -> "降噪",
     "call.echoCancellation" -> "回声消除", "call.autoGain" -> "自动增益控制", "call.videoQuality" -> "视频质量",
     "call.qualityAuto" -> "自动", "call.audioOnly" -> "仅音频",
+    "call.askMicrophone" -> "使用你的麦克风？", "call.askCamera" -> "使用你的摄像头？",
+    "call.askBoth" -> "使用你的摄像头和麦克风？",
+    "call.allow" -> "允许", "call.refuse" -> "不允许",
+    "call.shareChoice" -> "选择要共享的内容", "call.screen" -> "屏幕 {n}",
     "push.copied" -> "已复制")
 
   private lazy val traditionalChinese: Map[String, String] = Map("ok" -> "確定", "cancel" -> "取消", "close" -> "關閉",
@@ -2324,5 +2364,9 @@ object Words {
     "call.testSound" -> "播放測試音", "call.processing" -> "音訊處理", "call.noiseSuppression" -> "降噪",
     "call.echoCancellation" -> "回音消除", "call.autoGain" -> "自動增益控制", "call.videoQuality" -> "視訊品質",
     "call.qualityAuto" -> "自動", "call.audioOnly" -> "僅音訊",
+    "call.askMicrophone" -> "使用你的麥克風？", "call.askCamera" -> "使用你的攝影機？",
+    "call.askBoth" -> "使用你的攝影機和麥克風？",
+    "call.allow" -> "允許", "call.refuse" -> "不允許",
+    "call.shareChoice" -> "選擇要分享的內容", "call.screen" -> "螢幕 {n}",
     "push.copied" -> "已複製")
 }

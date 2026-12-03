@@ -12,7 +12,8 @@ import reactify.*
   * they are whenever a device is plugged in or taken out. Safari and Firefox on Android choose no speaker
   * (`speakersChosen` false, and `speakers` empty): sound goes where the system sends it.
   *
-  * Only the web has them for now (`supported`); elsewhere the lists are empty and the access refused as unavailable.
+  * The web and Qt with everyui-qt-web have them (`supported`; on Qt EveryUI asks the person itself, `CallPrompts`);
+  * elsewhere the lists are empty and the access refused as unavailable.
   *
   * {{{
   *   MediaDevices.ask(microphone = true, camera = false)(why => why.foreach(r => Toast.show(r.toString)))

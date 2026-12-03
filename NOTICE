@@ -4,7 +4,7 @@ EveryUI's published artifacts bundle third-party software (THIRD-PARTY.md lists 
 and where its licence is). The Apache License 2.0 asks that the NOTICE files of the following be carried with them;
 they read, in full:
 
---- livekit-client 2.23.0 (https://github.com/livekit/client-sdk-js), in everyui-web ---
+--- livekit-client 2.23.0 (https://github.com/livekit/client-sdk-js), in everyui-web and the Qt web modules ---
 
 Copyright 2021 LiveKit, Inc.
 
@@ -20,7 +20,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
---- @livekit/protocol 1.52.1 (https://github.com/livekit/protocol), inside livekit-client, in everyui-web ---
+--- @livekit/protocol 1.52.1 (https://github.com/livekit/protocol), inside livekit-client, in everyui-web and the Qt web modules ---
 
 Copyright 2023 LiveKit, Inc.
 
@@ -36,7 +36,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
---- @livekit/mutex 1.1.1 (https://github.com/livekit/ts-mutex), inside livekit-client, in everyui-web ---
+--- @livekit/mutex 1.1.1 (https://github.com/livekit/ts-mutex), inside livekit-client, in everyui-web and the Qt web modules ---
 
 Copyright 2021 LiveKit, Inc.
 

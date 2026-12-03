@@ -8,6 +8,8 @@ import everyui.qt.{Host, Ids}
 class QtWebGuests extends WebGuests {
   def prepare(): Unit = everyui.qt.Abi.eui_share_gl()
 
+  def calls: CallHost = QtCalls
+
   def make(node: RenderNode, name: String, site: EmbedSite): WebGuest = {
     QtWebGuests.serve(site)
     new QtWebGuest(node, name, site)
@@ -21,15 +23,23 @@ class QtWebGuests extends WebGuests {
 object QtWebGuests {
   private val sites = scala.collection.mutable.Map.empty[String, EmbedSite]
   private var serving = false
+  private var calls = false
+
+  /** The call's page and its files (QtCalls): everyui-embed://everyui-call/<file>, from everyui-qt-web/call/ in the
+    * resources (call.html, call.js, tile.html, and LiveKit's client, project/LiveKitAssets.scala). */
+  def serveCalls(): Unit = if (!calls) {
+    calls = true
+    serve()
+  }
+
+  /** The call's site's name. */
+  val Call = "everyui-call"
 
   /** `site`'s files answered as its page asks for them: everyui-embed://<site>/<path>, from the resources. The first
     * of them are read ahead (`warm`) as the first embed of the site is made. */
   def serve(site: EmbedSite): Unit = {
     sites(site.name) = site
-    if (!serving) {
-      serving = true
-      Host.onWindow(Ids.WebRequest, (job, _, url) => answer(job.toLong, url))
-    }
+    serve()
     if (readAhead && !warming.contains(site.name)) {
       warming += site.name
       Platform.offThread(() => warm(site))
@@ -40,6 +50,11 @@ object QtWebGuests {
         while (keys.hasNext) if (keys.next().startsWith(prefix)) keys.remove()
       })
     }
+  }
+
+  private def serve(): Unit = if (!serving) {
+    serving = true
+    Host.onWindow(Ids.WebRequest, (job, _, url) => answer(job.toLong, url))
   }
 
   /** Whether a site's first files are read ahead as its first embed is made (on unless turned off: a check measures the
@@ -112,13 +127,18 @@ object QtWebGuests {
     val rest = url.stripPrefix("everyui-embed://").takeWhile(c => c != '?' && c != '#')
     val slash = rest.indexOf('/')
     val (name, path) = if (slash < 0) (rest, "") else (rest.substring(0, slash), rest.substring(slash + 1))
-    sites.get(name).filter(_ => !path.contains("..")).flatMap { site =>
+    val call = if (name != Call || !calls || path.contains("..") || path.contains("/")) None
+      else resource("/everyui-qt-web/call/" + path)
+    call.orElse(sites.get(name).filter(_ => !path.contains("..")).flatMap { site =>
       Option(warmed.remove(site.name + "/" + path)).orElse(read(site, path))
-    }.foreach { bytes =>
+    }).foreach { bytes =>
       val data = if (bytes.isEmpty) Array[Byte](0) else bytes
       WebAbi.eui_web_reply(job, data, bytes.length, mime(path))
     }
   }
+
+  private def resource(path: String): Option[Array[Byte]] =
+    Option(getClass.getResourceAsStream(path)).map(in => try in.readAllBytes() finally in.close())
 
   private def mime(path: String): String = path.substring(path.lastIndexOf('.') + 1).toLowerCase match {
     case "js" | "mjs" => "text/javascript"

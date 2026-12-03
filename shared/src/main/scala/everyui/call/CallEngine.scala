@@ -3,8 +3,8 @@ package everyui.call
 import everyui.render.CallAccess
 
 /** What carries a call: a media server's client (LiveKit's), behind what `Call` asks of any. An app can give a
-  * `Call` an engine of its own, for another server; the platform's (`default`) is LiveKit's in a browser, and none
-  * elsewhere for now. */
+  * `Call` an engine of its own, for another server; the platform's (`default`) is LiveKit's in a browser and on Qt
+  * with everyui-qt-web (in a page of Qt WebEngine's), and none elsewhere for now. */
 trait CallEngine {
   /** Its name, for a log ("livekit"). */
   def name: String
@@ -22,8 +22,8 @@ trait CallEngine {
 }
 
 object CallEngine {
-  /** The platform's engine: LiveKit's client in a browser (everyui.render.LiveKitEngine), and `Unavailable`
-    * elsewhere. */
+  /** The platform's engine: LiveKit's client in a browser (everyui.render.LiveKitEngine) and on Qt with everyui-qt-web
+    * (everyui.render.QtCallEngine), and `Unavailable` elsewhere. */
   def default: CallEngine = CallAccess.engine
 
   /** No calls: one ends as it begins, unavailable, and nothing can be sent. */

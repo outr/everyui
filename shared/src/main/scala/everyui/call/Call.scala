@@ -19,8 +19,9 @@ import reactify.*
   * follows a change made during the call at once.
   *
   * The engine is the platform's (`CallEngine.default`: LiveKit's client in a browser, which is loaded the first time
-  * a call connects) or the app's own. Where there is none (`supported` false: the desktop, Android, a Roku, an Apple
-  * TV for now) a call ends as it connects, with `CallEnd.Unavailable`.
+  * a call connects, and the same client in a page of Qt WebEngine's on the Linux desktop with everyui-qt-web) or the
+  * app's own. Where there is none (`supported` false: JavaFX's desktop, Android, a Roku, an Apple TV for now) a call
+  * ends as it connects, with `CallEnd.Unavailable`.
   *
   * {{{
   *   val call = new Call

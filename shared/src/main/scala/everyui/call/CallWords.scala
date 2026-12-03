@@ -58,6 +58,16 @@ object CallWords {
     case VideoQuality.Standard => "360p"
     case VideoQuality.AudioOnly => audioOnly
   }
+  /** EveryUI's own ask for the microphone ([[CallPrompts]]), the camera, or both. */
+  def askMicrophone: String = Words("call.askMicrophone")
+  def askCamera: String = Words("call.askCamera")
+  def askBoth: String = Words("call.askBoth")
+  /** Its buttons. */
+  def allow: String = Words("call.allow")
+  def refuse: String = Words("call.refuse")
+  /** EveryUI's own choice of a screen or a window to share: its title, and a screen the system gave no name. */
+  def shareChoice: String = Words("call.shareChoice")
+  def screen(n: Int): String = Words("call.screen").replace("{n}", n.toString)
   /** "Microphone 2": a device the platform has given no label yet. */
   def device(kind: DeviceKind, n: Int): String = Words(kind match {
     case DeviceKind.Microphone => "call.microphone"

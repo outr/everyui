@@ -34,10 +34,12 @@ object QtOnDisplay {
     * has logged a line with it in (QtDisplaySpec: an app whose display goes away). `env` gives what the app's environment
     * has besides, once its display is known (a bus of the check's own: QtAccessSpec's AT-SPI); `alongside` runs as the app
     * does, given its log as it grows (a check reading the app from outside while its walk waits: `await`). With `wayland`
-    * it runs on a headless KWin of its own instead (`kwin`), through Qt's Wayland platform, scaled by the compositor. */
+    * it runs on a headless KWin of its own instead (`kwin`), through Qt's Wayland platform, scaled by the compositor.
+    * With `scratch` its environment is built from nothing (PATH, HOME, LANG and what is given here), none of the spec's
+    * own reaching it (QtCallSpec: no bus, sound server or device of the person's). */
   def run(command: Seq[String], args: Seq[String], walk: String, scale: String, dir: File, seconds: Int = 180,
           renderer: String = QtOnDisplay.renderer, env: String => Map[String, String] = _ => Map.empty,
-          alongside: File => Unit = _ => (), lose: String = "", wayland: Boolean = false): Ran = {
+          alongside: File => Unit = _ => (), lose: String = "", wayland: Boolean = false, scratch: Boolean = false): Ran = {
     dir.mkdirs()
     // (short: the lock's socket is in it, and a socket's path is at most 108 bytes; a lock and a socket, nothing more, and
     // on Wayland the compositor's)
@@ -48,6 +50,13 @@ object QtOnDisplay {
       val log = new File(dir, "app.log")
       val pb = new ProcessBuilder((command ++ args ++ (if (walk.isEmpty) Nil else List("--walk=" + walk)))*)
       val own = pb.environment()
+      // (an environment built from nothing: none of the spec's own, its buses, sound or devices, reaches the app)
+      if (scratch) {
+        own.clear()
+        own.put("PATH", "/usr/bin:/bin")
+        own.put("HOME", dir.getAbsolutePath)
+        own.put("LANG", "C.UTF-8")
+      }
       own.remove("WAYLAND_DISPLAY")
       own.remove("DISPLAY")
       if (wayland) {

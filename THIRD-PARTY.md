@@ -54,10 +54,11 @@ everyui-desktop depends on `org.apache.pdfbox:pdfbox` 3.0.8 (Apache License 2.0,
 commons-logging, Apache License 2.0 too), which draws a PdfView's pages on the JavaFX desktop; an app resolves it as a
 dependency, as it does JavaFX.
 
-## LiveKit's client, in everyui-web
+## LiveKit's client, in everyui-web, everyui-qt-web and everyui-qt-jvm-web
 
-Under `everyui-livekit/2.23.0/`. The UMD build has its dependencies inside it; their licences are under
-`everyui-livekit/2.23.0/licenses/livekit-client/`. Their versions are what livekit-client 2.23.0's package names: a
+Under `everyui-livekit/2.23.0/` in everyui-web, and the same files under `everyui-qt-web/call/` in the Qt web modules
+(the call's page loads the script beside it, project/LiveKitAssets.scala's `qtRoot`). The UMD build has its
+dependencies inside it; their licences are under `licenses/livekit-client/` there. Their versions are what livekit-client 2.23.0's package names: a
 pinned version, or the least of the range it names (`^`), from which the licence is taken, since the build does not
 record the version it took. NOTICE has the NOTICE files of livekit-client, @livekit/protocol and @livekit/mutex, and
 `everyui-livekit/2.23.0/licenses/NOTICE.txt` is a copy of it.

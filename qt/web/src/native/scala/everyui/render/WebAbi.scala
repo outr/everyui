@@ -7,6 +7,8 @@ import scala.scalanative.unsigned.*
   * edition, over the generated externs (`WebLib`), which go on to the web guests' library as it is loaded
   * (`WebLibrary`, by the first call that needs it); the JVM's (web/src/jvm) has the same calls over FFM. */
 object WebAbi {
+  /** Whether the web guests' library opened (`WebLibrary`). */
+  def available: Boolean = WebLibrary.loaded
   def eui_web_embed(node: Long, url: String, name: String): Unit = if (WebLibrary.loaded)
     Zone.acquire { implicit z => WebLib.eui_web_embed(node, toCString(url), toCString(name)) }
   def eui_web_run(node: Long, script: String): Unit = if (WebLibrary.loaded)
@@ -27,6 +29,14 @@ object WebAbi {
   /** Whether the web engine plays a sound or a video of content type `kind`, by its own answer: 1 or 0. */
   def eui_web_plays(kind: String): Int = if (!WebLibrary.loaded) 0
     else Zone.acquire { implicit z => WebLib.eui_web_plays(toCString(kind)) }
+  def eui_web_call(url: String): Unit = if (WebLibrary.loaded)
+    Zone.acquire { implicit z => WebLib.eui_web_call(toCString(url)) }
+  def eui_web_call_run(script: String): Unit = if (WebLibrary.loaded)
+    Zone.acquire { implicit z => WebLib.eui_web_call_run(toCString(script)) }
+  def eui_web_call_answer(ask: Int, allow: Int): Unit = if (WebLibrary.loaded) WebLib.eui_web_call_answer(ask, allow)
+  def eui_web_call_screen(ask: Int, kind: Int, index: Int): Unit = if (WebLibrary.loaded)
+    WebLib.eui_web_call_screen(ask, kind, index)
+  def eui_web_tile(node: Long): Unit = if (WebLibrary.loaded) WebLib.eui_web_tile(node)
   /** A file asked for by the job `job`: the first `length` of `bytes`, of the type `mime`. */
   def eui_web_reply(job: Long, bytes: Array[Byte], length: Int, mime: String): Unit = if (WebLibrary.loaded)
     Zone.acquire { implicit z => WebLib.eui_web_reply(job, bytes.at(0), length.toCSize, toCString(mime)) }

@@ -725,7 +725,14 @@ def qtNative(web: Boolean, media: Boolean, own: Boolean): Seq[Setting[?]] = {
   * the binary, which opens the web guests' library), and the library's C++ out of scala-native/, where Scala Native
   * would compile it into the binary, as everyui-qt-web/everyui_qt_web.cpp, which sbt-everyui builds into the library as
   * an app links (QtWebLibrary). The JVM's edition builds the same C++ into its libeveryui_qt_web.so. */
+/** LiveKit's client for Qt's calls (everyui.render.QtCalls), beside the call's page in everyui-qt-web/call/ in the
+  * resources (project/LiveKitAssets.scala), where the page loads it: with qt/web, on either edition. */
+lazy val qtCallAssets: Setting[?] = Compile / resourceGenerators += Def.task(LiveKitAssets.generate(
+  streams.value.log.info(_), (ThisBuild / baseDirectory).value / "NOTICE", (Compile / resourceManaged).value,
+  LiveKitAssets.qtRoot)).taskValue
+
 lazy val qtWebNative: Seq[Setting[?]] = Seq(
+  qtCallAssets,
   Compile / unmanagedResourceDirectories ++= Seq(file("qt") / "web" / "src" / "main" / "resources",
     file("qt") / "web" / "src" / "native" / "resources").map(_.getAbsoluteFile),
   Compile / unmanagedResources / excludeFilter := (Compile / unmanagedResources / excludeFilter).value || "everyui_qt_web.cpp",
@@ -1667,7 +1674,9 @@ lazy val qtWebPublished = (project in file("published/qt-web"))
     description := "Web guests in EveryUI's embeds on the Qt backend, over Qt WebEngine",
     excludeDependencies := Nil,
     Compile / unmanagedSourceDirectories += (file("qt") / "web" / "src" / "main" / "scala").getAbsoluteFile,
-    Compile / resourceGenerators += qtHeaders.taskValue
+    Compile / resourceGenerators += qtHeaders.taskValue,
+    // what its own code uses (the calls' JSON, their Vars)
+    libraryDependencies ++= Seq("com.outr" %% "reactify" % reactifyVersion, "org.typelevel" %% "fabric-io" % qtFabricVersion)
   )
   .settings(qtWebNative)
   .settings(qtEdition("native", (file("qt") / "web").getAbsoluteFile))
@@ -1796,7 +1805,8 @@ def qtJvmSources(web: Boolean, media: Boolean): Seq[Setting[?]] = {
     Compile / compile := Def.uncached((Compile / compile).dependsOn(qtJvmCheck).value)
   ) ++ qtEdition("jvm", root) ++ (if (!web) Nil else Seq(
     Compile / unmanagedSourceDirectories += root / "web" / "src" / "main" / "scala",
-    Compile / unmanagedResourceDirectories += root / "web" / "src" / "main" / "resources"
+    Compile / unmanagedResourceDirectories += root / "web" / "src" / "main" / "resources",
+    qtCallAssets
   ) ++ qtEdition("jvm", root / "web")) ++ (if (!media) Nil else Seq(
     Compile / unmanagedSourceDirectories += root / "media" / "src" / "main" / "scala",
     Compile / unmanagedResourceDirectories += root / "media" / "src" / "main" / "resources"
@@ -1997,6 +2007,11 @@ lazy val qtJvmPublished = (project in file("published/qt-jvm"))
   )
 
 def qtJvmModule(part: String): Seq[Setting[?]] = Seq(
+  if (part == "web") qtCallAssets else Compile / resourceGenerators ++= Nil,
+  // what the web guests' own code uses (the calls' JSON, their Vars)
+  libraryDependencies ++= (if (part == "web") Seq("com.outr" %% "reactify" % reactifyVersion,
+    "org.typelevel" %% "fabric-io" % fabricVersion) else Nil),
+  excludeDependencies := (if (part == "web") Nil else excludeDependencies.value),   // (the published reactify)
   Compile / unmanagedSourceDirectories += (file("qt") / part / "src" / "main" / "scala").getAbsoluteFile,
   Compile / unmanagedResourceDirectories += (file("qt") / part / "src" / "main" / "resources").getAbsoluteFile,
   Compile / resourceGenerators += qtHeaders.taskValue,

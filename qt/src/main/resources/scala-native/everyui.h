@@ -75,7 +75,9 @@ enum eui_event {
   // the window's: a press went down on words that can be selected (EUI_SELECTABLE), a selection begun
   EUI_WORDS_PRESSED,
   // a security key's request on a WebView's page (eui_web_auth), as it changes
-  EUI_WEB_AUTH
+  EUI_WEB_AUTH,
+  // the call's page (everyui_qt_web.cpp: eui_web_call): what it says, what it asks of the person, its loading
+  EUI_WEB_CALL
 };
 
 // the window and its loop
@@ -260,6 +262,16 @@ void eui_web_clear(uint64_t node, int32_t on);
 void eui_web_auth(uint64_t node, int32_t action, const char *value);
 // whether the web engine plays a sound or a video of a content type, by its own answer (canPlayType): 1 or 0
 int32_t eui_web_plays(const char *kind);
+// calls (everyui.render.QtCalls): LiveKit's client in a page of its own, never shown, loading `url` once; scripts run
+// in it; what it says told as EUI_WEB_CALL (a 0 its words, 1 its own log, 2 the microphone or the camera asked for: b
+// the ask, the kinds; 3 a screen to share asked for: b the ask, the sources a line each; 4 loaded "1" or "0"); its asks
+// answered; and a node made a box it draws a picture in, by a page it opens ("tile.html#<node>") once the node is
+// shown (EUI_WEB_CALL 5: b the node)
+void eui_web_call(const char *url);
+void eui_web_call_run(const char *script);
+void eui_web_call_answer(int32_t ask, int32_t allow);
+void eui_web_call_screen(int32_t ask, int32_t kind, int32_t index);
+void eui_web_tile(uint64_t node);
 
 // test and measure hooks: input to this window's own nodes, never to the system
 // the window the hooks below address, by its root (0, as they start: the first still open)

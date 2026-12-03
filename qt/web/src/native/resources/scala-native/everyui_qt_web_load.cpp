@@ -30,6 +30,11 @@ void (*sandbox)(uint64_t, int32_t, const char *) = nullptr;
 void (*clear)(uint64_t, int32_t) = nullptr;
 void (*auth)(uint64_t, int32_t, const char *) = nullptr;
 int32_t (*plays)(const char *) = nullptr;
+void (*call)(const char *) = nullptr;
+void (*callRun)(const char *) = nullptr;
+void (*callAnswer)(int32_t, int32_t) = nullptr;
+void (*callScreen)(int32_t, int32_t, int32_t) = nullptr;
+void (*tile)(uint64_t) = nullptr;
 
 template <typename F> bool find(F &f, const char *name) {
   f = reinterpret_cast<F>(dlsym(library, name));
@@ -68,7 +73,9 @@ int32_t eui_web_load(const uint8_t *bytes, size_t length) {
   if (!(find(embed, "eui_web_embed") && find(run, "eui_web_run") && find(focus, "eui_web_focus") &&
         find(release, "eui_web_release") && find(reply, "eui_web_reply") && find(page, "eui_web_page") &&
         find(go, "eui_web_go") && find(agent, "eui_web_agent") && find(sandbox, "eui_web_sandbox") && find(clear, "eui_web_clear") &&
-        find(auth, "eui_web_auth") && find(plays, "eui_web_plays"))) {
+        find(auth, "eui_web_auth") && find(plays, "eui_web_plays") &&
+        find(call, "eui_web_call") && find(callRun, "eui_web_call_run") && find(callAnswer, "eui_web_call_answer") &&
+        find(callScreen, "eui_web_call_screen") && find(tile, "eui_web_tile"))) {
     fprintf(stderr, "[everyui] the web guests' library lacks a call: %s\n", dlerror());
     dlclose(library);
     library = nullptr;
@@ -91,5 +98,10 @@ void eui_web_sandbox(uint64_t node, int32_t flags, const char *script) { if (san
 void eui_web_clear(uint64_t node, int32_t on) { if (clear) clear(node, on); }
 void eui_web_auth(uint64_t node, int32_t action, const char *value) { if (auth) auth(node, action, value); }
 int32_t eui_web_plays(const char *type) { return plays ? plays(type) : 0; }
+void eui_web_call(const char *url) { if (call) call(url); }
+void eui_web_call_run(const char *script) { if (callRun) callRun(script); }
+void eui_web_call_answer(int32_t ask, int32_t allow) { if (callAnswer) callAnswer(ask, allow); }
+void eui_web_call_screen(int32_t ask, int32_t kind, int32_t index) { if (callScreen) callScreen(ask, kind, index); }
+void eui_web_tile(uint64_t node) { if (tile) tile(node); }
 
 }  // extern "C"

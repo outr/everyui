@@ -65,10 +65,13 @@ object LiveKitAssets {
   def root: String = "everyui-livekit/" + livekit.version
 
   /** The resources, written under `out`, with EveryUI's NOTICE (`notice`): every file, for a resource generator. */
-  def generate(log: String => Unit, notice: File, out: File): Seq[File] = {
-    val base = out / root
+  /** Where Qt's call page (everyui-qt-web, QtCalls) has them: beside the page, which loads the script by its name. */
+  def qtRoot: String = "everyui-qt-web/call"
+
+  def generate(log: String => Unit, notice: File, out: File, under: String = root): Seq[File] = {
+    val base = out / under
     // beside the resources rather than among them, so it is not served
-    val stamp = out.getParentFile / (root.replace('/', '-') + ".staged")
+    val stamp = out.getParentFile / (under.replace('/', '-') + ".staged")
     val want = (livekit +: bundled.map(_._1)).map(_.integrity).mkString(" ")
     if (!stamp.exists || IO.read(stamp) != want) {
       IO.delete(base)

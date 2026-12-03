@@ -139,6 +139,8 @@ class RenderNode(val sg: Long, val kind: Int) {
     if (player) releaseMedia()
     if (guest.nonEmpty) releaseEmbed()
     if (webPage.nonEmpty) releaseWeb()
+    letGo.foreach(f => f())
+    letGo = Nil
     Platform.embedNames.remove(sg)
     Host.forget(sg)
     Abi.eui_node_free(sg)
@@ -211,6 +213,9 @@ class RenderNode(val sg: Long, val kind: Int) {
     webPage.foreach(_.release())
     webPage = None
   }
+
+  /** What lets go of something drawn in this node apart from it as it is disposed (a call's picture: QtCalls). */
+  private[render] var letGo: List[() => Unit] = Nil
 
   // ---- an embed (everyui.component.Embed, Nodes.embed): a web guest in a web view of its own, where the build has
   // Qt WebEngine (`WebGuest`); else its fallback shows ----

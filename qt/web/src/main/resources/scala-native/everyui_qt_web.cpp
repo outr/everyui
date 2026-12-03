@@ -35,6 +35,7 @@
 #include <QEvent>
 #include <QHash>
 #include <QWebEngineDownloadRequest>
+#include <QWebEngineNewWindowRequest>
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
 #include <QWebEngineScript>
@@ -57,6 +58,12 @@
 #include <QLibraryInfo>
 #include <QPointer>
 #include <QVersionNumber>
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+#include <QWebEngineDesktopMediaRequest>
+#endif
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+#include <QWebEnginePermission>
+#endif
 #include <functional>
 
 #include "everyui_qt_view.h"
@@ -161,6 +168,9 @@ struct Guest {
   QString mark, script, agent;
   int sandbox = 0;
   bool clear = false;
+  // a box a call draws a picture in (`eui_web_tile`): its page one the call's page opened, given to it as it opens
+  bool isTile = false;
+  bool shown = false;   // (a tile: its node said shown, EUI_WEB_CALL 5, once)
 };
 QHash<uint64_t, Guest *> guests;
 const QString &markOf(uint64_t id) {
@@ -189,6 +199,7 @@ bool pageAllowed(uint64_t id, const QUrl &url) {
 
 void make(uint64_t id);
 void under(Guest *g);
+void tileShown(Guest *g);
 
 // `top` laid over `under` (source over), both opaque or not
 QColor over(const QColor &top, const QColor &under) {
@@ -505,7 +516,10 @@ struct Follow : QObject {
       return false;
     }
     if (!g->view) {
-      if (e->type() == QEvent::Show) make(id);
+      if (e->type() == QEvent::Show) {
+        if (g->isTile) tileShown(g);
+        else make(id);
+      }
       return false;
     }
     if (e->type() == QEvent::Resize && o == g->view->parentWidget()) g->view->setGeometry(g->view->parentWidget()->rect());
@@ -525,6 +539,10 @@ void under(Guest *g) {
   if (!g->view) return;
   for (QWidget *w : g->view->findChildren<QWidget *>()) {
     if (w->testAttribute(Qt::WA_AlwaysStackOnTop)) w->setAttribute(Qt::WA_AlwaysStackOnTop, false);
+    if (g->isTile) {   // (a call's picture takes no pointer and no focus: they are the app's, in the box under it)
+      w->setAttribute(Qt::WA_TransparentForMouseEvents);
+      w->setFocusPolicy(Qt::NoFocus);
+    }
     w->installEventFilter(g->follow);   // (once: a filter installed again is only moved to the front)
   }
 }
@@ -636,7 +654,17 @@ void loaded(uint64_t id, bool ok) {
   k->waiting.clear();
 }
 
+// a tile's node shown, said once (EUI_WEB_CALL 5, b the node): the call's page opens its page then, as a page opened
+// into a view not shown (its node, or a box it is in, hidden) is neither drawn nor drawn later under raster
+void tileShown(Guest *g) {
+  if (g->shown) return;
+  g->shown = true;
+  emitEvent(0, EUI_WEB_CALL, 5, double(g->id));
+}
+
 // the views (their pages with them) let go as the loop ends, before the application, whose end stops the engine
+void letGoCall();
+
 void letGoAll() {
   for (Guest *g : guests) {
     delete g->view;
@@ -654,6 +682,7 @@ void letGoAll() {
     g->heard = nullptr;
     g->loaded = false;
   }
+  letGoCall();
   delete component;
   component = nullptr;
   delete engine;
@@ -671,9 +700,8 @@ void start(bool quick) {
   onQuit(letGoAll);
 }
 
-// guest `id`'s WebEngineView, made in its node's item where the quick renderer draws its window: what it says heard,
-// its focus said, its page loading
-bool makeQuick(uint64_t id, Guest *g, View *v) {
+// the QML engine and the guests' component, made with the first guest: whether they could be
+bool quickReady() {
   if (!engine) {
     engine = new QQmlEngine;
     component = new QQmlComponent(engine);
@@ -684,7 +712,15 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
       return false;
     }
   }
-  if (component->isError()) return false;
+  return !component->isError();
+}
+
+QQuickWebEngineProfile *callQuickProfile();
+
+// guest `id`'s WebEngineView, made in its node's item where the quick renderer draws its window: what it says heard,
+// its focus said, its page loading
+bool makeQuick(uint64_t id, Guest *g, View *v) {
+  if (!quickReady()) return false;
   start(true);
   g->context = new QQmlContext(engine);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
@@ -725,12 +761,18 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
     emitEvent(id, EUI_WEB_FOCUS, on ? 1 : 0, 0);
   });
   // the pointer, the wheel and the keys at its embed's node, which the layer hands on to the guest; its moves as well
-  if (Node *n = node(id)) {
+  // (a call's picture takes none: they are the app's, at the box it is drawn in)
+  if (g->isTile) g->item->setEnabled(false);
+  else if (Node *n = node(id)) {
     n->widget->setProperty("euiGuest", true);
     n->widget->setMouseTracking(true);
   }
   v->embed(id, g->host);
   if (g->isPage) g->item->setProperty("profile", QVariant::fromValue(quickProfileFor(g->agent)));
+  if (g->isTile) {
+    g->item->setProperty("profile", QVariant::fromValue(callQuickProfile()));
+    if (QObject *s = g->item->property("settings").value<QObject *>()) s->setProperty("playbackRequiresUserGesture", false);
+  }
   settle(g);
   if (!g->url.isEmpty()) g->item->setProperty("url", QUrl(g->url));
   if (g->focus) g->item->forceActiveFocus(Qt::OtherFocusReason);
@@ -741,7 +783,7 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
 void make(uint64_t id) {
   Guest *g = guests.value(id);
   Node *n = node(id);
-  if (!g || g->view || g->item || !n) return;
+  if (!g || g->isTile || g->view || g->item || !n) return;   // (a tile's view is made as its page opens: makeTile)
   if (View *v = viewOf(id); v && makeQuick(id, g, v)) return;
   start(false);
   g->view = new QWebEngineView(n->widget);
@@ -760,6 +802,350 @@ void make(uint64_t id) {
   g->view->show();
   if (g->focus) g->view->setFocus(Qt::OtherFocusReason);
   under(g);
+}
+
+
+// ---- calls (everyui.render.QtCalls: DESIGN.md, "Calls on Qt") -----------------------------------------------------
+// LiveKit's browser client runs in a page of its own (everyui-embed://everyui-call/call.html), never shown, in a profile
+// of its own kept off the record: the program's asks run in it (`eui_web_call_run`), and what comes of them is said on
+// its console after a mark, told as EUI_WEB_CALL (a 0, its words; 1 the page's own; 4 loaded, "1" or "0"). What it asks
+// of the person is the program's to answer: the microphone and the camera (2: b the ask, the kinds asked for, "microphone
+// camera"; `eui_web_call_answer`), and a screen or a window to share (3: b the ask, a line each, "s\tname" a screen, "w\t
+// name" a window; `eui_web_call_screen`), where Qt WebEngine has its picker's lists (6.7 on), else the screen alone.
+//
+// A call's picture is drawn in a box of the app's (`eui_web_tile`) by a page the call's page opens (window.open, "tile.
+// html#<node>", of its own origin, so its script draws its tracks in the new page's video element): Qt WebEngine asks
+// for a view for it, and the box's is made then, a guest as an embed's is (drawn under what EveryUI draws over it), but
+// taking no pointer and no focus. Under raster the call's page has a view, never shown, without which the pages it opens
+// are not drawn; under quick it is a WebEngineView item, not visible, in the first window's scene.
+const QString CallSaid = QString(QChar(1)) + "everyui-call:";
+
+void callTold(const QString &message, int line, const QString &source) {
+  if (message.startsWith(CallSaid)) {
+    const QString text = message.mid(CallSaid.size());
+    emitEvent(0, EUI_WEB_CALL, 0, 0, &text);
+  } else {
+    const QString said = QString("%1 (%2:%3)").arg(message, source).arg(line);
+    emitEvent(0, EUI_WEB_CALL, 1, 0, &said);
+  }
+}
+
+bool makeTile(Guest *g);
+
+// the call's page under raster: what it says heard
+struct CallPage : QWebEnginePage {
+  CallPage(QWebEngineProfile *p, QObject *parent) : QWebEnginePage(p, parent) {}
+protected:
+  void javaScriptConsoleMessage(JavaScriptConsoleMessageLevel, const QString &message, int line, const QString &source) override {
+    callTold(message, line, source);
+  }
+};
+
+struct Call {
+  bool loaded = false;
+  QStringList waiting;
+  QWebEngineProfile *profile = nullptr;
+  QWebEngineView *view = nullptr;
+  CallPage *page = nullptr;
+  QQuickWebEngineProfile *quickProfile = nullptr;
+  QQmlComponent *component = nullptr;
+  QQmlContext *context = nullptr;
+  QQmlPropertyMap *heard = nullptr;
+  QQuickItem *item = nullptr;
+  int asked = 0;
+  QHash<int, std::function<void(bool)>> asks;
+  QHash<int, std::function<void(int, int)>> screens;
+};
+Call *call = nullptr;
+
+// the call's page under the quick renderer: what it says and how its loading goes written into `heard`, the page it
+// opens given the item `place` names (set as it asks, `window`), and what it asks of the person handed to the program
+QString callQml() {
+  QString qml = R"(import QtQml
+import QtWebEngine
+WebEngineView {
+  id: root
+  property int told: 0
+  property var place: null
+  // seen (its timers run at their pace; a page not visible runs them once a second), but drawn as nothing and taking
+  // nothing: clear, under all, of no size
+  opacity: 0
+  enabled: false
+  z: -1
+  width: 1
+  height: 1
+  settings.javascriptCanOpenWindows: true
+  settings.playbackRequiresUserGesture: false
+  settings.screenCaptureEnabled: true
+  onJavaScriptConsoleMessage: (level, message, line, source) => { heard.said = [++told, message, line, source] }
+  onLoadingChanged: (info) => { heard.loading = [++told, info.status] }
+  onNewWindowRequested: (request) => {
+    heard.window = [++told, request.requestedUrl.toString()]
+    var t = place
+    place = null
+    if (t) request.openIn(t)
+  }
+)";
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+  qml += "  onPermissionRequested: (permission) => { heard.permission = [++told, permission] }\n";
+#else
+  qml += R"(  onFeaturePermissionRequested: (origin, feature) => {
+    var kinds = feature === WebEngineView.MediaAudioCapture ? "microphone"
+      : feature === WebEngineView.MediaVideoCapture ? "camera"
+      : feature === WebEngineView.MediaAudioVideoCapture ? "microphone camera"
+      : feature === WebEngineView.DesktopVideoCapture || feature === WebEngineView.DesktopAudioVideoCapture ? "screen" : ""
+    heard.feature = [++told, origin, feature, kinds]
+  }
+  function answerFeature(origin, feature, ok) { grantFeaturePermission(origin, feature, ok) }
+)";
+#endif
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+  qml += "  onDesktopMediaRequested: (request) => { heard.screen = [++told, request] }\n";
+#endif
+  return qml + "}\n";
+}
+
+// the profile the call's pages load in: off the record, the embeds' scheme answered in it
+QWebEngineProfile *callProfile() {
+  if (!call->profile) {
+    call->profile = new QWebEngineProfile(qApp);
+    call->profile->installUrlSchemeHandler(Scheme, files);
+  }
+  return call->profile;
+}
+QQuickWebEngineProfile *callQuickProfile() {
+  if (!call->quickProfile) {
+    call->quickProfile = new QQuickWebEngineProfile(qApp);
+    call->quickProfile->installUrlSchemeHandler(Scheme, files);
+  }
+  return call->quickProfile;
+}
+
+void callRun(const QString &js) {
+  if (call->page) call->page->runJavaScript(js);
+  else if (call->item) QMetaObject::invokeMethod(call->item, "runJavaScript", Q_ARG(QString, js));
+}
+
+void callLoaded(bool ok) {
+  if (!call) return;
+  const QString said = ok ? "1" : "0";
+  emitEvent(0, EUI_WEB_CALL, 4, 0, &said);
+  if (!ok) return;
+  call->loaded = true;
+  // seen, for its timers: a page never shown runs them once a second (its meters, its pings to the server, its
+  // pictures' pages kept playing); its view is never shown, so it is told so itself
+  if (call->page) call->page->setVisible(true);
+  for (const QString &js : call->waiting) callRun(js);
+  call->waiting.clear();
+}
+
+// the microphone, the camera (`kinds`) asked for, answered by the program; a screen is the person's own choice, made
+// in the picker (`askScreen`), and is let
+void askScreen(const QStringList &sources, std::function<void(int, int)> chosen);
+void askPermission(const QString &kinds, std::function<void(bool)> answer) {
+  if (kinds.isEmpty()) answer(false);
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+  else if (kinds == "screen") answer(true);
+#else
+  else if (kinds == "screen") askScreen(QStringList{"s\t"}, [answer](int kind, int) { answer(kind >= 0); });
+#endif
+  else {
+    const int n = ++call->asked;
+    call->asks[n] = answer;
+    emitEvent(0, EUI_WEB_CALL, 2, n, &kinds);
+  }
+}
+
+// a screen or a window to share, of `sources` ("s\tname", "w\tname"), chosen by the program: `chosen` its kind (0 a
+// screen, 1 a window, -1 none) and its place among those of its kind
+void askScreen(const QStringList &sources, std::function<void(int, int)> chosen) {
+  const int n = ++call->asked;
+  call->screens[n] = chosen;
+  const QString text = sources.join('\n');
+  emitEvent(0, EUI_WEB_CALL, 3, n, &text);
+}
+
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+QString kindsOf(QWebEnginePermission::PermissionType t) {
+  switch (t) {
+    case QWebEnginePermission::PermissionType::MediaAudioCapture: return "microphone";
+    case QWebEnginePermission::PermissionType::MediaVideoCapture: return "camera";
+    case QWebEnginePermission::PermissionType::MediaAudioVideoCapture: return "microphone camera";
+    case QWebEnginePermission::PermissionType::DesktopVideoCapture:
+    case QWebEnginePermission::PermissionType::DesktopAudioVideoCapture: return "screen";
+    default: return "";
+  }
+}
+void permission(QWebEnginePermission p) {
+  askPermission(kindsOf(p.permissionType()), [p](bool ok) mutable {
+    if (ok) p.grant();
+    else p.deny();
+  });
+}
+#endif
+
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+// the picker's lists, each source by its name, the choice made of the request
+void desktop(const QWebEngineDesktopMediaRequest &r) {
+  QStringList sources;
+  auto add = [&sources](QAbstractListModel *m, const char *kind) {
+    for (int i = 0; m && i < m->rowCount(); i++)
+      sources << QString(kind) + "\t" + m->data(m->index(i), Qt::DisplayRole).toString().replace('\n', ' ');
+  };
+  add(r.screensModel(), "s");
+  add(r.windowsModel(), "w");
+  askScreen(sources, [r](int kind, int index) {
+    if (kind == 0 && r.screensModel() && index < r.screensModel()->rowCount()) r.selectScreen(r.screensModel()->index(index));
+    else if (kind == 1 && r.windowsModel() && index < r.windowsModel()->rowCount()) r.selectWindow(r.windowsModel()->index(index));
+    else r.cancel();
+  });
+}
+#endif
+
+// the box a page the call's page opens is drawn in: its node's, as its address says ("tile.html#<node>")
+Guest *tileAt(const QUrl &url) {
+  bool ok = false;
+  const uint64_t id = url.fragment().toULongLong(&ok);
+  Guest *g = ok ? guests.value(id) : nullptr;
+  return g && g->isTile ? g : nullptr;
+}
+
+// a tile's view (raster's, its page the one opened) or item (quick's), made as its page opens: in its node's widget,
+// shown with it, filling it as it changes size (`Follow`)
+bool makeTile(Guest *g) {
+  Node *n = node(g->id);
+  if (!n) return false;
+  if (g->view || g->item) return true;
+  if (View *v = viewOf(g->id)) return makeQuick(g->id, g, v);
+  g->view = new QWebEngineView(n->widget);
+  g->page = new Page(g->id, callProfile(), g->view);
+  g->page->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
+  g->backdrop = backdrop(g->id);
+  g->page->setBackgroundColor(g->backdrop);
+  g->view->setPage(g->page);
+  g->view->setContextMenuPolicy(Qt::NoContextMenu);
+  g->view->setProperty("euiEmbed", g->name);
+  g->view->setGeometry(n->widget->rect());
+  g->view->installEventFilter(g->follow);
+  g->view->show();
+  under(g);
+  // a picture that moves: its view painted again at the screen's pace, as a frame of its page reaches the window only
+  // with a paint of the window's own under raster (a page that changes now and then waits for the app's next paint)
+  auto *pace = new QTimer(g->view);
+  QWebEngineView *view = g->view;   // (the view, not its guest: the guest is let go before the view, which goes later)
+  QObject::connect(pace, &QTimer::timeout, view, [view] { if (view->isVisible()) view->update(); });
+  pace->start(33);
+  return true;
+}
+
+// what the quick renderer's call page says, heard as `heard` is written
+void callHeard(const QString &key, const QVariant &value) {
+  const QVariantList v = value.toList();
+  if (key == "said" && v.size() >= 4) callTold(v[1].toString(), v[2].toInt(), v[3].toString());
+  if (key == "loading" && v.size() >= 2 && v[1].toInt() >= 1) callLoaded(v[1].toInt() == 2);
+  if (key == "window" && v.size() >= 2) {
+    Guest *g = tileAt(QUrl(v[1].toString()));
+    if (g && makeTile(g) && g->item) call->item->setProperty("place", QVariant::fromValue<QObject *>(g->item));
+  }
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+  if (key == "permission" && v.size() >= 2) permission(v[1].value<QWebEnginePermission>());
+#else
+  if (key == "feature" && v.size() >= 4) {
+    const QVariant origin = v[1], feature = v[2];
+    askPermission(v[3].toString(), [origin, feature](bool ok) {
+      if (call && call->item)
+        QMetaObject::invokeMethod(call->item, "answerFeature", Q_ARG(QVariant, origin), Q_ARG(QVariant, feature),
+                                  Q_ARG(QVariant, QVariant(ok)));
+    });
+  }
+#endif
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+  if (key == "screen" && v.size() >= 2) desktop(v[1].value<QWebEngineDesktopMediaRequest>());
+#endif
+}
+
+// the call's page made, loading `url`: under quick an item in the first window's scene, under raster a page in a view
+// never shown
+void startCall(const QString &url) {
+  call = new Call;
+  if (view) {
+    QQuickWindow *w = qobject_cast<QQuickWindow *>(view->onScreen());
+    if (!w || !quickReady()) {
+      callLoaded(false);
+      return;
+    }
+    start(true);
+    call->component = new QQmlComponent(engine);
+    call->component->setData(callQml().toUtf8(), QUrl());
+    call->context = new QQmlContext(engine);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
+    call->heard = QQmlPropertyMap::create(call->context);
+#else
+    call->heard = new QQmlPropertyMap(call->context);
+#endif
+    call->context->setContextProperty("heard", call->heard);
+    QObject::connect(call->heard, &QQmlPropertyMap::valueChanged, call->context, callHeard);
+    call->item = qobject_cast<QQuickItem *>(call->component->create(call->context));
+    if (!call->item) {
+      qWarning("EveryUI: the call's page was not made: %s", qPrintable(call->component->errorString()));
+      callLoaded(false);
+      return;
+    }
+    call->item->setParentItem(w->contentItem());
+    call->item->setProperty("profile", QVariant::fromValue(callQuickProfile()));
+    call->item->setProperty("url", QUrl(url));
+    return;
+  }
+  start(false);
+  call->view = new QWebEngineView(window);   // (hidden in the first window: a page whose view is in none opens pages
+  call->view->hide();                         // that are not drawn)
+  call->page = new CallPage(callProfile(), call->view);
+  QWebEngineSettings *s = call->page->settings();
+  s->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, true);
+  s->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, false);
+  s->setAttribute(QWebEngineSettings::ScreenCaptureEnabled, true);
+  call->view->setPage(call->page);
+  QObject::connect(call->page, &QWebEnginePage::loadFinished, call->page, [](bool ok) { callLoaded(ok); });
+  QObject::connect(call->page, &QWebEnginePage::newWindowRequested, call->page, [](QWebEngineNewWindowRequest &r) {
+    Guest *g = tileAt(r.requestedUrl());
+    if (g && makeTile(g) && g->page) r.openIn(g->page);
+  });
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+  QObject::connect(call->page, &QWebEnginePage::permissionRequested, call->page, permission);
+#else
+  QObject::connect(call->page, &QWebEnginePage::featurePermissionRequested, call->page,
+                   [](const QUrl &origin, QWebEnginePage::Feature feature) {
+    const QString kinds = feature == QWebEnginePage::MediaAudioCapture ? "microphone"
+      : feature == QWebEnginePage::MediaVideoCapture ? "camera"
+      : feature == QWebEnginePage::MediaAudioVideoCapture ? "microphone camera"
+      : feature == QWebEnginePage::DesktopVideoCapture || feature == QWebEnginePage::DesktopAudioVideoCapture ? "screen" : "";
+    askPermission(kinds, [origin, feature](bool ok) {
+      if (call && call->page)
+        call->page->setFeaturePermission(origin, feature, ok ? QWebEnginePage::PermissionGrantedByUser
+                                                            : QWebEnginePage::PermissionDeniedByUser);
+    });
+  });
+#endif
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+  QObject::connect(call->page, &QWebEnginePage::desktopMediaRequested, call->page, desktop);
+#endif
+  call->page->load(QUrl(url));
+}
+
+// the call's page let go as the loop ends, with the views (before the application, whose end stops the engine)
+void letGoCall() {
+  if (!call) return;
+  delete call->view;   // (its page with it)
+  delete call->item;
+  delete call->context;
+  delete call->component;
+  call->view = nullptr;
+  call->page = nullptr;
+  call->item = nullptr;
+  call->context = nullptr;
+  call->component = nullptr;
+  call->heard = nullptr;
+  call->loaded = false;
 }
 
 }  // namespace
@@ -929,6 +1315,50 @@ void eui_web_reply(uint64_t job, const uint8_t *bytes, size_t length, const char
   buffer->setData(reinterpret_cast<const char *>(bytes), qsizetype(length));
   buffer->open(QIODevice::ReadOnly);
   j->reply(QByteArray(mime), buffer);
+}
+
+
+// the call's page (everyui.render.QtCalls) started loading `url`, once: what it says told as EUI_WEB_CALL
+void eui_web_call(const char *url) {
+  if (!call) startCall(QString::fromUtf8(url));
+}
+
+// a script run in the call's page, held until it has loaded
+void eui_web_call_run(const char *script) {
+  if (!call) return;
+  QString js = QString::fromUtf8(script);
+  if (!call->loaded) call->waiting << js;
+  else callRun(js);
+}
+
+// the program's answer to the call page's ask `ask` for the microphone or the camera (EUI_WEB_CALL 2): let or not
+void eui_web_call_answer(int32_t ask, int32_t allow) {
+  if (!call) return;
+  auto answer = call->asks.take(ask);
+  if (answer) answer(allow != 0);
+}
+
+// the program's choice for the call page's ask `ask` of a screen to share (EUI_WEB_CALL 3): `kind` 0 a screen, 1 a
+// window, -1 none (the sharing refused), `index` its place among its kind's
+void eui_web_call_screen(int32_t ask, int32_t kind, int32_t index) {
+  if (!call) return;
+  auto chosen = call->screens.take(ask);
+  if (chosen) chosen(kind, index);
+}
+
+// node `id` a box a call draws a picture in: its view made as the call's page opens a page for it ("tile.html#<id>")
+void eui_web_tile(uint64_t id) {
+  Node *n = node(id);
+  if (!n || guests.contains(id)) return;
+  auto *g = new Guest;
+  g->id = id;
+  g->isTile = true;
+  g->name = "call";
+  g->follow = new Follow(id);
+  g->follow->setParent(n->widget);
+  n->widget->installEventFilter(g->follow);
+  guests[id] = g;
+  if (viewOf(id) || n->widget->isVisible()) tileShown(g);   // (quick's items draw whatever raster's widgets show)
 }
 
 }  // extern "C"

@@ -4227,6 +4227,70 @@ bodies, dashboards and the pages a terminal opens "In Voidcraft":
   the page's button and heading read over AT-SPI. WebViewProblemSpec (desktop): `Files.typeOf`, `canPlay`'s list there,
   and the problem said and shown in place of the address.
 
+## Calls on Qt: LiveKit's client in a page of its own (2026-12-02)
+
+Voidcraft's desktop audit: on Qt `CallAccess` answered `CallEngine.Unavailable`, so no huddle, meeting or voice channel
+could be joined from the desktop app. With everyui-qt-web a call now runs as on the web, behind the same contract
+(`CallAccess`, `CallEngine`, `CallRoom`, `PreviewMedia`), on both editions and both renderers.
+
+- **The web's engine, in a page never shown.** LiveKit's browser client (the same livekit-client 2.23.0 the web ships,
+  project/LiveKitAssets.scala staging it in everyui-qt-web under `everyui-qt-web/call/`) runs in `call.html`, served
+  from the app's resources under the embeds' scheme (`everyui-embed://everyui-call/`, a secure context, so
+  getUserMedia and WebRTC are there), in a profile of its own kept off the record (`eui_web_call`). Under raster its
+  page has a QWebEngineView, hidden in the first window (a page with no view opens pages that are never drawn); under
+  quick it is a WebEngineView item in the first window's scene, clear, under all, of no size. Either way it is told it
+  is visible: a page Chromium thinks hidden runs its timers once a second (its meters, LiveKit's pings).
+- **Driven as the web's is driven.** call.js is LiveKitRoom, LiveKitPreview and CallAccess (the web's Scala.js) written
+  once more as the page's own script: the program's asks come in as JSON (`everyuiCall.go`, `eui_web_call_run`), what
+  comes of them goes out on the console after a mark (EUI_WEB_CALL), each to what asked by its id (`QtCalls.listen`).
+  `QtCallRoom` and `QtCallPreview` are thin: ids, JSON, and the feed told what the page says. The settings
+  (`CallChoices`), the preview's tracks taken over by the room, the camera sent again at another quality, the
+  microphone's processing changed in place, devices switched, the speaker chosen (`setSinkId`), the meters: all as on
+  the web. The adaptive stream is the page's own (LiveKit's watches elements of its own document, and the pictures are
+  in other documents): a remote picture is received only while a box draws it, at the size the largest draws it.
+- **Pictures are embeds.** A `CallVideo`'s or a `CameraPreview`'s box is a tile (`eui_web_tile`): once its node is
+  shown the call's page opens a page of its own origin for it (`window.open("tile.html#<node>")`), Qt WebEngine asks
+  for a window (`newWindowRequested`, by that address), and the tile's view is made then in the node, as an embed's
+  guest is (raster's QWebEngineView, quick's WebEngineView item, `openIn`), so EveryUI's overlays draw over it. The
+  page draws the track in a `<video>` of the tile's document from the call's realm (`srcObject`; same origin, same
+  process), and a track opened again (another camera, another size) is drawn again. A tile takes no pointer and no
+  focus (a click on a call's tile is the app's). Opened before its node was shown, a raster tile was never drawn, hence
+  the wait for the node (`tileShown`, EUI_WEB_CALL 5). A raster tile is painted again at the screen's pace (33 ms) while
+  shown: a page's new frame reached the window only with a paint of the app's own, so a picture froze whenever the app
+  was still.
+- **A frame tick no longer eats a paint.** The raster window's frame clock took an update request that came while a
+  frame was asked for as the tick alone (`Ticks`), leaving the window unpainted: on X11 an update request comes only
+  for a paint, so a web view's picture moving beside a motion was never put up. The tick now runs and the request goes
+  on to paint (everyui_qt.cpp).
+- **EveryUI asks, not a browser.** Qt WebEngine asks its embedder for the microphone and the camera
+  (`permissionRequested`, Qt 6.8 on; `featurePermissionRequested` before, QML's under quick) and for the screen to
+  share (`desktopMediaRequested`, 6.7 on, its screens' and windows' lists). These go to the program (EUI_WEB_CALL 2
+  and 3) and to `CallPrompts`: the app's own answer where it set one, else EveryUI's dialog (`QtCallPrompt`: Allow /
+  Don't allow, the focus on Don't allow; a picker of screens and windows, Cancel with the focus). A let is kept on the
+  device; a refusal holds for the run, and whatever the engine then calls the failure (an abort, a device it could not
+  read, by version) the program says `MediaRefusal.ByPerson`, as a browser's refusal is. Before 6.7 Qt WebEngine has no
+  picker's lists: the screen alone is offered. A screen's permission is the picker's choice and is let.
+- **Screen sharing.** On X11 Chromium captures the screen or the window chosen. On Wayland (Chromium sees
+  XDG_SESSION_TYPE=wayland and WAYLAND_DISPLAY) it captures through the desktop portal's ScreenCast and PipeWire: Qt's
+  list holds one entry, and the portal's own dialog chooses what is shared. Either way the call's page has
+  `ScreenCaptureEnabled` on: off, as Qt WebEngine has it by default, every getDisplayMedia fails with "Invalid state".
+- **Checked against a LiveKit of the spec's own.** `LocalLiveKit` runs livekit-server on the loopback alone (its
+  binary, else its image in podman; ICE on `lo`, its STUN its own UDP port, so nothing leaves the machine), tokens
+  signed in plain Scala (`LiveKitToken`, as Scala Native has no javax.crypto); the app runs on an X display of the
+  spec's own in an environment built from nothing (`QtOnDisplay`'s `scratch`): Chromium's fake camera and microphone,
+  `--mute-audio`, no sound server, no bus but the spec's, `--allow-loopback-in-peer-connection`. QtCallSpec (the
+  example's `--demo=call`, Ada and Ben in one app): the preview, joining from it, both published and received (both
+  pictures found by their pixels), someone speaking, mute and unmute as Ben hears it, a screen shared, leaving; then a
+  refusal at EveryUI's dialog, the room joined all the same, the microphone turned on refused without asking again, and
+  the picker cancelled. QtCallScreenSpec shares through a Wayland desktop of the spec's own (`ScreenCastStage`: a bus
+  that starts no service, a PipeWire of its own fed GStreamer's SMPTE bars, a fake portal in C on sd-bus,
+  everyui-fake-screencast.c, its Responses sent to the caller alone as the portal sends them, Chromium listening with
+  no match rule) and finds the bars in Ben's view of Ada's screen.
+- **JavaFX: not given calls.** JavaFX's WebView is WebKit without WebRTC or getUserMedia, so LiveKit's client cannot
+  run in it, and there is no maintained WebRTC for the JVM to put LiveKit's Java client on (LiveKit's own is Android's).
+  A JavaFX app would have to start Qt WebEngine or a browser beside itself; the desktop direction (Voidcraft: a web
+  app with a native half) does not need it, so JavaFX keeps `CallEngine.Unavailable`.
+
 ## PdfView: one component, each platform's renderer (2026-12-02)
 
 `everyui.media.PdfView` shows a PDF on every platform. The layout is EveryUI's own, in shared code: the pages one under

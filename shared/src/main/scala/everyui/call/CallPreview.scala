@@ -18,9 +18,10 @@ import reactify.*
   * It records and films as `CallSettings` says (the microphone's processing, the camera's quality, Audio only
   * keeping the camera off), following a change as it is made, so a call joined from it sends what was set here.
   *
-  * The engine is the platform's (LiveKit's in a browser, which is loaded as the preview opens) or a call's own; it
-  * must be the engine of the call that joins with it, or the call opens the devices again. Where there is none (the
-  * desktop, Android, a Roku, an Apple TV for now) both are `PreviewState.Unavailable`.
+  * The engine is the platform's (LiveKit's in a browser, which is loaded as the preview opens, or on Qt with
+  * everyui-qt-web) or a call's own; it must be the engine of the call that joins with it, or the call opens the devices
+  * again. Where there is none (JavaFX's desktop, Android, a Roku, an Apple TV for now) both are
+  * `PreviewState.Unavailable`.
   *
   * {{{
   *   val preview = new CallPreview

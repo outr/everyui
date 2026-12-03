@@ -194,7 +194,7 @@ object Host {
       case Ids.Close if a == 0.0 =>
         guard("close")(if ((if (node == 0L) QtWindow.all.headOption else QtWindow.at(node)).exists(_.closeAsked())) handled = 1)
       case Ids.WindowFocus | Ids.FirstPaint | Ids.Close | Ids.Resize | Ids.Placed | Ids.Dialog | Ids.Presence | Ids.Scheme | Ids.Sound | Ids.WebRequest |
-           Ids.WordsPressed | Ids.PdfDrawn =>
+           Ids.WordsPressed | Ids.PdfDrawn | Ids.WebCall =>
         val said = words
         // a window's own, told it (its root the node), then whatever hears every window's
         (if (node == 0L) QtWindow.all.headOption else QtWindow.at(node)).foreach(w => guard("window")(w.told(event, a, b, said)))

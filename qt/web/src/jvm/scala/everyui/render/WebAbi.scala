@@ -6,6 +6,8 @@ import everyui.qt.Frame
   * edition, over the generated FFM bindings (`WebLib`, in libeveryui_qt_web.so, loaded only by an app that has the
   * module); Scala Native's (web/src/native) has the same calls over its externs. */
 object WebAbi {
+  /** Whether the web guests' library is there: on the JVM, always (its natives come with the module). */
+  def available: Boolean = true
   def eui_web_embed(node: Long, url: String, name: String): Unit = Frame(f => WebLib.eui_web_embed(node, f.str(url), f.str(name)))
   def eui_web_run(node: Long, script: String): Unit = Frame(f => WebLib.eui_web_run(node, f.str(script)))
   def eui_web_focus(node: Long, on: Int): Unit = WebLib.eui_web_focus(node, on)
@@ -19,6 +21,11 @@ object WebAbi {
   def eui_web_auth(node: Long, action: Int, value: String): Unit = Frame(f => WebLib.eui_web_auth(node, action, f.str(value)))
   /** Whether the web engine plays a sound or a video of content type `kind`, by its own answer: 1 or 0. */
   def eui_web_plays(kind: String): Int = Frame(f => WebLib.eui_web_plays(f.str(kind)))
+  def eui_web_call(url: String): Unit = Frame(f => WebLib.eui_web_call(f.str(url)))
+  def eui_web_call_run(script: String): Unit = Frame(f => WebLib.eui_web_call_run(f.str(script)))
+  def eui_web_call_answer(ask: Int, allow: Int): Unit = WebLib.eui_web_call_answer(ask, allow)
+  def eui_web_call_screen(ask: Int, kind: Int, index: Int): Unit = WebLib.eui_web_call_screen(ask, kind, index)
+  def eui_web_tile(node: Long): Unit = WebLib.eui_web_tile(node)
   /** A file asked for by the job `job`: the first `length` of `bytes`, of the type `mime`. */
   def eui_web_reply(job: Long, bytes: Array[Byte], length: Int, mime: String): Unit =
     Frame(f => WebLib.eui_web_reply(job, f.bytes(bytes, length), length.toLong, f.str(mime)))

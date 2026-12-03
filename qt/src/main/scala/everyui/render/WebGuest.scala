@@ -25,6 +25,8 @@ trait WebGuests extends everyui.qt.Instantiable {
   def page(node: RenderNode, bridge: String): WebPage
   /** Whether the engine plays a sound or a video of `contentType`, by its own answer. */
   def plays(contentType: String): Boolean
+  /** Calls, in a page of the engine's own (`QtCalls`). */
+  def calls: CallHost
 }
 
 object WebGuest {
@@ -44,4 +46,6 @@ object WebGuest {
 
   /** Whether this build's engine plays a sound or a video of `contentType` (none without one). */
   def plays(contentType: String): Boolean = maker.exists(_.plays(contentType))
+  /** Calls, if this build can carry them. */
+  def calls: Option[CallHost] = maker.map(_.calls)
 }

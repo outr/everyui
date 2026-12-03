@@ -6226,8 +6226,8 @@ CallSettings.current.attach(c => log("sending at " + c.quality.name))
   and `PreviewMedia.choose` (before the first `open`), and meters the call's own microphone for the dialog through
   `CallRoom.meter`; all three do nothing by default. A `Select` now takes `label`, what a screen reader calls it.
 
-**Where it runs.** In a browser on a secure context (https, or localhost). The desktop, Android, the Roku and the
-Apple TV have no engine yet: `Call.supported` is false, a call ends as it connects with `CallEnd.Unavailable`,
+**Where it runs.** In a browser on a secure context (https, or localhost), and on the Linux desktop with everyui-qt-web
+(below). JavaFX's desktop, Android, the Roku and the Apple TV have no engine yet: `Call.supported` is false, a call ends as it connects with `CallEnd.Unavailable`,
 `MediaDevices` lists nothing, and a `CallPreview`'s camera and microphone are both `PreviewState.Unavailable`. There
 `CallSettings` keeps its choices all the same (for a call should one come), and its dialog opens with "System default"
 alone in each list, the camera's words saying it cannot start, the meter at 0, and no test sound.
@@ -6242,6 +6242,34 @@ script-src 'self'; connect-src <the LiveKit server's wss: and https: origins>; m
 ```
 
 Served somewhere other than next to the page, the web's `everyui.render.LiveKitScript.root` says where.
+
+**On the Linux desktop (Qt).** With everyui-qt-web (either edition, either renderer) a call runs as on the web:
+LiveKit's same browser client, in a page of Qt WebEngine's that is never shown, behind the same `Call`, `CallPreview`,
+`MediaDevices` and `CallSettings`; `Call.supported` and `MediaDevices.supported` are true. Without the module nothing
+changes from before (`CallEnd.Unavailable`). What a browser would ask the person, EveryUI asks (`CallPrompts`):
+
+- **The microphone and the camera.** The first time a call or a preview wants them, EveryUI puts up a dialog of its
+  own ("Use your camera and microphone?", Allow / Don't allow, the focus on Don't allow). A let is kept on the device
+  and not asked again; a refusal holds until the app runs again, and is told as `MediaRefusal.ByPerson`, as a
+  browser's is. An app that asks in its own way (its onboarding, or its own policy) answers instead:
+
+  ```scala
+  CallPrompts.permission @= Some(ask => onboarding.devices(ask.microphone, ask.camera)(ok =>
+    if (ok) ask.allow() else ask.refuse()))
+  ```
+- **A screen to share.** `Call.setScreen(true)` puts up EveryUI's picker of the screens and windows Qt WebEngine
+  offers (Qt 6.7 on; before, the screen alone), Cancel with the focus; cancelled, the share is refused `ByPerson`. On
+  Wayland Chromium shares through the desktop portal's ScreenCast and PipeWire, so the list holds one entry and the
+  portal's own dialog chooses what is shared after it. `CallPrompts.screen @= Some(ask => ...)` chooses instead.
+- **Pictures** (`VideoTile`, `ScreenShareView`, `CameraPreview`, `CallVideo`) are drawn in their boxes as an embed's
+  page is: under every overlay EveryUI draws over them, taking no pointer and no focus (a click on a tile is the
+  app's).
+- **Sound** plays from the call's page, through `MediaDevices.speaker` (Chromium's own outputs: PulseAudio or
+  PipeWire), and `audible`, mute, device choice, the meters and the speaking ring work as on the web. Nothing is held
+  back until a click (`audioBlocked` stays false).
+- **Shipping it.** LiveKit's client comes inside everyui-qt-web (`everyui-qt-web/call/`, served to the page from the
+  app's own resources), nothing from a CDN; a Scala Native app that narrows its embedded resources keeps
+  `everyui-qt-web/**`, which is always embedded. The server's `wss:` address needs no more than the network.
 
 ## Video on the web: HLS through hls.js
 
