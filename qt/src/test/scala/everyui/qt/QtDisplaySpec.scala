@@ -143,8 +143,8 @@ class QtDisplaySpec extends AnyWordSpec with Matchers {
     val dir = new File("target/everyui-qt-display-spec/" + name).getAbsoluteFile
     val env = if (reconnect) Map("QT_WAYLAND_RECONNECT" -> "1") else Map.empty[String, String]
     val ran = QtOnDisplay.run(SpecApps.example, Seq("--size=400x300", "--assets=" + QtOnDisplay.assets), walk, "1", dir,
-      seconds = 50, renderer = renderer, env = _ => env, lose = if (stop) "[walk] log:up" else "", wayland = wayland,
-      loss = loss, compositor = compositor)
+      seconds = 120, renderer = renderer, env = _ => env, lose = if (stop) "[walk] log:up" else "", wayland = wayland,
+      loss = loss, compositor = compositor, ending = 30, endsFrom = "[walk] log:up")
     val left = List(new File(".").getAbsoluteFile, dir).flatMap(d => Option(d.listFiles()).toList.flatten)
       .filter(f => f.getName.startsWith("hs_err_pid") && f.lastModified() >= began - 1000L).map(_.getPath)
     (ran, left)

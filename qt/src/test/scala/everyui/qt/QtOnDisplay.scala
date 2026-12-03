@@ -43,11 +43,16 @@ object QtOnDisplay {
     * and kills KWin (-9), which the wrapper starts again on the same socket; "stand-in" kills it and puts on its socket
     * a stand-in that takes each connection and shuts it, as a compositor going away as the app reconnects. On "restart"
     * KWin has a bus of its own, and `compositor` runs beside the app (as `alongside`, after it) given the app's log, that
-    * bus's address (for `capture`) and the loss, which it makes itself, when it likes. */
+    * bus's address (for `capture`) and the loss, which it makes itself, when it likes. With `ending`, the app is given
+    * that many seconds of waiting from the line it logs with `endsFrom` in it, whatever `seconds` left it: the bound on
+    * its end timed from where it should end (QtDisplaySpec: from its display going), not from its start. A run that does
+    * not end says why in its last lines: whether its display's server is still there, and its threads as the kernel has
+    * them; a server stopped that has not gone five seconds on is killed, and said to have been. */
   def run(command: Seq[String], args: Seq[String], walk: String, scale: String, dir: File, seconds: Int = 180,
           renderer: String = QtOnDisplay.renderer, env: String => Map[String, String] = _ => Map.empty,
           alongside: File => Unit = _ => (), lose: String = "", wayland: Boolean = false, scratch: Boolean = false,
-          loss: String = "stop", compositor: (File, String, () => Unit) => Unit = (_, _, _) => ()): Ran = {
+          loss: String = "stop", compositor: (File, String, () => Unit) => Unit = (_, _, _) => (),
+          ending: Int = 0, endsFrom: String = ""): Ran = {
     dir.mkdirs()
     // (short: the lock's socket is in it, and a socket's path is at most 108 bytes; a lock and a socket, nothing more, and
     // on Wayland the compositor's)
@@ -118,24 +123,46 @@ object QtOnDisplay {
       if (aside.nonEmpty) app.destroyForcibly()
       var lost = false
       var counted = 0L
+      // (with `ending`: the waiting done since the app logged `endsFrom`, -1 before; its own bound from there)
+      var since = -1L
+      // (when the server was stopped, by this count; -1 before, and once it is known to have gone)
+      var stoppedAt = -1L
+      val noted = scala.collection.mutable.ListBuffer.empty[String]
       var last = System.nanoTime()
-      while (app.isAlive && counted < seconds * 1000L) {
+      def said(words: String): Boolean = log.isFile &&
+        new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains(words)
+      while (app.isAlive && counted < seconds * 1000L && (since < 0L || since < ending * 1000L)) {
         app.waitFor(100L, TimeUnit.MILLISECONDS)
         val now = System.nanoTime()
-        counted += math.min((now - last) / 1000000L, 350L)
+        val turn = math.min((now - last) / 1000000L, 350L)
+        counted += turn
+        if (since >= 0L) since += turn
         last = now
-        if (lose.nonEmpty && !lost && log.isFile &&
-            new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains(lose)) {
+        if (ending > 0 && since < 0L && said(endsFrom)) since = 0L
+        if (lose.nonEmpty && !lost && said(lose)) {
           lost = true
           loseServer()
+          stoppedAt = counted
+        }
+        // a server that has not gone five seconds after it was stopped is killed, and said to have been: the app's end is
+        // timed from its display going, which a server slow to go (or never going) would otherwise have stood for
+        if (stoppedAt >= 0L && counted - stoppedAt > 5000L && loss == "stop") {
+          stoppedAt = -1L
+          if (server.isAlive) {
+            noted += "[spec] the display's server was still there 5 s after it was stopped: killed"
+            server.destroyForcibly()
+          }
         }
       }
+      if (app.isAlive) noted += "[spec] still running " + (if (since >= 0L) since + " ms after \"" + endsFrom + "\"" else
+        counted + " ms after it started") + "; the display's server " + (if (server.isAlive) "still there" else "gone") +
+        "; its threads: " + threads(app.pid())
       val code = if (!app.isAlive) app.exitValue() else {
         app.destroyForcibly()
         while (app.isAlive) app.waitFor(100L, TimeUnit.MILLISECONDS)
         -1
       }
-      val lines = new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").linesIterator.toList
+      val lines = new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").linesIterator.toList ++ noted
       aside.foreach(t => throw t)
       Ran(code, lines)
     } finally {
@@ -264,6 +291,18 @@ object QtOnDisplay {
     * and the second's server not yet gone, so it took the display for its own, its app ran on the first's server, and as
     * the first run ended and stopped it, the app lost its display half way through its walk (QtAirspaceSpec's tip
     * "never shown", the journal saying "The X11 connection broke"). */
+  /** A process's threads as the kernel has them: each one's name, state (R running, S sleeping, D waiting on the disk)
+    * and what it waits in (`wchan`), for a run that did not end. */
+  private def threads(pid: Long): String = {
+    def read(f: File): String = try new String(java.nio.file.Files.readAllBytes(f.toPath), "UTF-8").trim
+      catch { case _: Throwable => "?" }
+    Option(new File("/proc/" + pid + "/task").listFiles()).toList.flatten.sortBy(_.getName).map { t =>
+      val stat = read(new File(t, "stat"))
+      val state = stat.drop(stat.lastIndexOf(')') + 2).take(1)
+      read(new File(t, "comm")) + " " + state + " " + read(new File(t, "wchan"))
+    }.mkString(", ")
+  }
+
   private[qt] def xvfb(): (String, Process) = {
     // through a shell that becomes the server and leaves a watcher on the pipe of its standard input, which stops it as
     // the pipe closes: the spec's process killed (SIGKILL: no `finally`) takes its server with it (the build's
