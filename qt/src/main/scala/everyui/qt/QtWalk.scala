@@ -179,7 +179,7 @@ object QtWalk {
     * run at all (the machine giving its time to others, its pages read back from swap) is not waiting: timed by the
     * clock alone, a stall of the whole program ran the bound out and left one look, made the moment it woke, before
     * what it waited for (Qt WebEngine's own processes, a server) had run again (as FxSpec's `waiting` on the desktop). */
-  private def waited(seconds: Double, pause: Double): () => Boolean = {
+  private[qt] def waited(seconds: Double, pause: Double): () => Boolean = {
     var counted = 0.0
     var last = Platform.ticks()
     () => {

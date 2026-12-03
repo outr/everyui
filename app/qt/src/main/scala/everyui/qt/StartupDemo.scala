@@ -12,11 +12,11 @@ import everyui.ui
   * conversation's answer in Markdown (MarkdownDemo's document); and whether the microphone records, asked as the window
   * is built, a voice button shown where it does. The pictures are `--pictures=<dir>`'s files (every `.png` and `.jpg`
   * in it, in the order of their names), else the example's own. With `--embed=<seconds>`, a web guest (the airspace
-  * demo's site) is shown that long after the window is built. Logs `startup built` once the window is made, `startup
-  * microphone <true|false> in <ms> ms` and, once Qt Multimedia's own answer is in, `startup microphone known
-  * <true|false> after <ms> ms`, and `startup embed shown, plays known <true|false>` as the guest is put in (whether the
-  * web engine had been started and asked what it plays). With `--warm=0`, the web engine is not started ahead of the guest
-  * (`WebGuest.warmUp`). */
+  * demo's site) is shown that long after the window is built, of the program's own running (`QtWalk.waited`), not of
+  * the clock. Logs `startup built` once the window is made, `startup microphone <true|false> in <ms> ms` and, once Qt
+  * Multimedia's own answer is in, `startup microphone known <true|false> after <ms> ms`, and `startup embed shown,
+  * plays known <true|false>` as the guest is put in (whether the web engine had been started and asked what it plays).
+  * With `--warm=0`, the web engine is not started ahead of the guest (`WebGuest.warmUp`). */
 object StartupDemo {
   def run(): Unit = {
     ui.backgroundColor := Theme.background()
@@ -75,7 +75,11 @@ object StartupDemo {
       ui.children += voice
     }
     Host.args.get("embed").flatMap(_.toDoubleOption).foreach { seconds =>
-      Platform.after(seconds, () => {
+      // `seconds` of the program's own running, not of the clock (QtWalk.waited): a spell in which it did not run (the
+      // machine's time given to others, the web engine's warming held up with it) put the guest in by the clock before
+      // the engine it was to find ready had answered, and QtLaunchSpec read that as the guest paying for the engine
+      val over = QtWalk.waited(seconds, 0.25)
+      def look(): Unit = if (!over()) Platform.after(0.25, () => look()) else {
         val embed = new Embed("airspace", AirspaceDemo.site)
         embed.position.left @= 320.0
         embed.position.top @= 360.0
@@ -83,7 +87,8 @@ object StartupDemo {
         embed.size.height @= 300.0
         ui.children += embed
         Platform.log("startup embed shown, plays known " + everyui.render.WebGuest.playsKnown)
-      })
+      }
+      look()
     }
     Platform.log("startup built")
   }
