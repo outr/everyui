@@ -850,6 +850,8 @@ lazy val qt = (project in file("qt"))
     // the specs one at a time, as on the JVM (qtJvm): they share the one layer, its window and its loop, and counts of
     // what it did (QtIdleSpec's wakes, QtActivitySpec's calls) took in another spec's run beside them
     Test / parallelExecution := false,
+    // QtIdleSpec last in every run of them (QtScaled.idleLast): it hears what the specs before it leave running
+    Test / definedTests := QtScaled.idleLast((Test / definedTests).value)(_.name),
     // ScalaTest through a framework that lets the layer go as a run ends in the process (QtSpecFramework: Scala Native's
     // shutdown hooks run after Qt's statics have gone), and the run failed where the specs' process then ended badly
     // (SpecExit: a SIGSEGV as it ended hid behind "All tests passed")
@@ -1953,6 +1955,8 @@ lazy val qtJvm = (project in file("qt/jvm"))
     Test / fork := true,
     SpecExit.forkedSpecs,
     Test / parallelExecution := false,
+    // QtIdleSpec last in every run of them (QtScaled.idleLast), as on Scala Native
+    Test / definedTests := QtScaled.idleLast((Test / definedTests).value)(_.name),
     Test / testForkedParallel := false,
     Test / baseDirectory := (ThisBuild / baseDirectory).value,
     Test / javaOptions ++= forkedJvm ++ Seq("--enable-native-access=ALL-UNNAMED", "-Xss8m",

@@ -20,12 +20,20 @@ object QtScaled {
   // and several windows in one runtime and popups, each drawn by it (its own Surface and View)
   // and the input and editing specs (DESIGN.md: "Input and editing on Quick"), which drive the layer's own hooks with
   // quick's window, its input glue and its editors' pictures in place; QtWindowInputSpec and QtWindowFocusSpec run both
-  // renderers themselves, as programs (QtOnDisplay), in every run of the specs. (QtIdleSpec last: it holds in any
-  // order, none before it leaving anything to wake it; FocusMoves asks for no timer as the focus moves.)
+  // renderers themselves, as programs (QtOnDisplay), in every run of the specs. (QtIdleSpec last, as in every run:
+  // `idleLast`; FocusMoves asks for no timer as the focus moves.)
   val inputSpecs: Seq[String] = Seq("QtHistorySpec", "QtTextScrollSpec", "QtPasteNameSpec", "QtWordsSpec", "QtIdleSpec")
     .map("everyui.qt." + _)
-  val quickSpecs: Seq[String] = specs ++ inputSpecs ++ Seq("QtQuickParitySpec", "QtBackdropVideoSpec",
-    "QtWindowsSpec", "QtWindowsProcessSpec", "QtWindowGeometrySpec", "QtPopupSpec").map("everyui.qt." + _)
+  val quickSpecs: Seq[String] = idleLast(specs ++ inputSpecs ++ Seq("QtQuickParitySpec", "QtBackdropVideoSpec",
+    "QtWindowsSpec", "QtWindowsProcessSpec", "QtWindowGeometrySpec", "QtPopupSpec").map("everyui.qt." + _))(identity)
+
+  /** `tests` with QtIdleSpec last, every other in the order given: every run of the Qt specs (`testFull`, `rasterTest`,
+    * `quickTest`, both editions) has it last, where it hears whatever the specs before it left running (a view left
+    * showing, a timer of a component let go), so none may leave anything to wake an idle window. */
+  def idleLast[T](tests: Seq[T])(name: T => String): Seq[T] = {
+    val (idle, rest) = tests.partition(t => name(t).split('.').last == "QtIdleSpec")
+    rest ++ idle
+  }
 
   /** The specs a run is held to where EVERYUI_QT_ONLY names some (a worker's loop: `EVERYUI_QT_ONLY=QtWindowsSpec`),
     * by their short names, comma separated, in the order named (so two specs may be run either way round); every one

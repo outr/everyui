@@ -48,7 +48,8 @@ class BlockActionButton(val action: BlockAction) extends IconButton(action.icon,
   private def acknowledge(mine: Int): Unit = {
     acknowledged @= true
     Platform.announce(action.done)
-    Platform.after(BlockActionBar.acknowledged, () => if (mine == turn) acknowledged @= false)
+    // (nothing, where it has been taken apart meanwhile: a page left as it acknowledged a press)
+    Platform.after(BlockActionBar.acknowledged, () => if (mine == turn && !takenApart) acknowledged @= false)
   }
 
   override def kind: String = "BlockActionButton"

@@ -59,10 +59,12 @@ class QtBlockActionsSpec extends AnyWordSpec with Matchers with OnQtThread {
       QtLayerSpec.rootNode.append(p)
       Abi.eui_test_pump(50.0)
       var q0: Option[QuoteView] = None
+      var b0: Option[BlockActionButton] = None
       try {
         val q = md.children().collectFirst { case q: QuoteView => q }.get
         q0 = Some(q)
         val b = q.actionButtons.head
+        b0 = Some(b)
         b.semantics().label shouldBe "Copy quote"
         // top right, the quote as tall as the button
         (b.absoluteLeft + b.size.width()) shouldBe (q.absoluteLeft + q.size.width() - 4.0 +- 0.01)
@@ -88,6 +90,11 @@ class QtBlockActionsSpec extends AnyWordSpec with Matchers with OnQtThread {
       } finally {
         move(790.0, 590.0)
         q0.foreach(q => q.event.pointer.heard(q.event.pointer.leave, everyui.event.PointerKind.Leave, 790.0, 590.0))
+        // its tick put away (BlockActionBar.acknowledged after the press) before the quote goes, and the view taken apart:
+        // nothing of the spec's is left to wake a window left alone after it (QtIdleSpec, run last)
+        val until = System.nanoTime() + 5000000000L
+        while (b0.exists(_.acknowledging) && System.nanoTime() < until) Abi.eui_test_pump(50.0)
+        md.dispose()
         p.dispose()
         Platform.setUiScale(1.0)
         Abi.eui_window(0L, 800, 600, 1)
