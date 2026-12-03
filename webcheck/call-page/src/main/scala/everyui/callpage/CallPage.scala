@@ -8,10 +8,13 @@ import everyui.ui
   * microphone previewed (a `CallPreview` and its `CameraPreview`), naming them as Voidcraft's does: the one chosen,
   * else the first listed (`MediaDevices`), else none. Logs `call names camera=<name> microphone=<name>` as they
   * change, and `preview camera <state>` and `preview mic <state>`. `?case=dialog` is EveryUI's ask for them as Qt
-  * puts it up instead (`DialogPage`, for DialogReturnCheck). */
+  * puts it up instead (`DialogPage`, for DialogReturnCheck), and `?case=scale` a `ScaleControl` (`ScalePage`, for
+  * ScaleClickCheck). */
 object CallPage {
   def main(args: Array[String]): Unit =
-    if (Platform.launchArg("case") == "dialog") DialogPage.run() else devices()
+    if (Platform.launchArg("case") == "dialog") DialogPage.run()
+    else if (Platform.launchArg("case") == "scale") ScalePage.run()
+    else devices()
 
   private def devices(): Unit = {
     val names = reactify.Val("camera=" + named(MediaDevices.cameras(), MediaDevices.camera()) +

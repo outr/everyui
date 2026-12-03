@@ -63,21 +63,32 @@ class ScaleControlSpec extends FxSpec {
         fx(c.semantics().range.map(_.text)) shouldBe Some("200%")
       }
     }
-    "take a real click on + as a step, though it changes the size the click is read over as it climbs" in {
+    "take a real click on + or − as a step, though it changes the size the click is read over as it climbs" in {
       val c = fx(new ScaleControl())
       onScreen(c) {
         val plus = fx(part(c, MaterialIcon.Add))
-        def clickPlus(): Unit = fx {
-          val at = plus.node.fx.localToScene(ScaleControl.height / 2.0, ScaleControl.height / 2.0)
-          javafx.event.Event.fireEvent(plus.node.fx, new javafx.scene.input.MouseEvent(
+        val minus = fx(part(c, MaterialIcon.Remove))
+        def real(on: Component, x: Double): Unit = fx {
+          val at = on.node.fx.localToScene(x, ScaleControl.height / 2.0)
+          javafx.event.Event.fireEvent(on.node.fx, new javafx.scene.input.MouseEvent(
             javafx.scene.input.MouseEvent.MOUSE_CLICKED, at.getX, at.getY, at.getX, at.getY,
             javafx.scene.input.MouseButton.PRIMARY, 1, false, false, false, false, true, false, false, false, false, true,
             null))
         }
-        clickPlus()
+        real(plus, ScaleControl.height / 2.0)
         fx(UiScale()) shouldBe 1.1
-        clickPlus()
+        real(plus, ScaleControl.height / 2.0)
         fx(UiScale()) shouldBe 1.2
+        real(minus, ScaleControl.height / 2.0)
+        fx(UiScale()) shouldBe 1.1
+        real(minus, ScaleControl.height / 2.0)
+        real(minus, ScaleControl.height / 2.0)
+        fx(UiScale()) shouldBe 0.9
+        // back to 100% on its percentage alone
+        real(fx(middle(c)), ScaleControl.middle / 2.0)
+        fx(UiScale()) shouldBe 1.0
+        real(minus, ScaleControl.height / 2.0)
+        fx(UiScale()) shouldBe 0.9
       }
     }
     "step with Left and Right, - and +, go back to 100% on Enter, and leave Up and Down to the focus" in {

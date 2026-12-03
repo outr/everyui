@@ -343,7 +343,7 @@ class RenderNode(val sg: Long, val kind: Int) {
       case "Menu" => Ids.Menu
       case _ => -1
     }
-    if (event > 0) Host.listenPointer(sg, event, (x, y) => f(Host.unscaled(x), Host.unscaled(y)))
+    if (event > 0) Host.listenPointer(sg, event, (x, y) => f(Host.pointerUnscaled(x), Host.pointerUnscaled(y)))
   }
 
   /** The shared ScrollContainer shifts the content; the node only clips. */

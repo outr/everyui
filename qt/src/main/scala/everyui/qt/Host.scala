@@ -105,6 +105,14 @@ object Host {
   /** The size the app is drawn at (`Platform.setUiScale`): the window's pixels over layout units. */
   var uiScale: Double = 1.0
   def unscaled(v: Double): Double = v / uiScale
+  /** A pointer's place in the app's units: over the size the app was drawn at as its event began (`pointerSerial`), so
+    * one that changes the size as it is heard (a click on ScaleControl's + or −) is the same place to every node it
+    * climbs through, and the one that consumed it is still known for it (`Pointer.blocks` compares the place): read
+    * over the size each node heard it at, the control under the + heard a click elsewhere, not consumed, and took it
+    * as its own (back to 100%). As the desktop's `heardAt` and the web's. */
+  def pointerUnscaled(v: Double): Double = v / heardAt
+  private var heardAt: Double = 1.0
+  private var heardSerial: Long = -1L
   /** `f` told each of `event`, the app's own (the system's scheme, a dialog's answer, a sound, a guest's request) or any
     * window's (a resize, its focus, its closing, its first paint: `QtWindow.onWindow` hears one window's). */
   def onWindow(event: Int, f: (Double, Double, String) => Unit): Unit =
@@ -213,6 +221,12 @@ object Host {
           button = parts(0).toIntOption.getOrElse(0)
           if (parts.length > 1) pointerSerial = parts(1).toLongOption.getOrElse(-1L)
         } else pointerSerial = -1L
+        // the size its climb is read over, kept from its first node (a move carries the serial of the press before it,
+        // so it is read at the size now)
+        if (pointerSerial < 0L || event == Ids.Move || pointerSerial != heardSerial) {
+          heardAt = uiScale
+          heardSerial = if (event == Ids.Move) -1L else pointerSerial
+        }
         val heard = pointers.get(node).flatMap(_.get(event)).getOrElse(Nil)
         if (event == Ids.Wheel && !precise && heard.nonEmpty) glide(heard, a, b)
         else heard.foreach(f => guard("pointer")(f(a, b)))
