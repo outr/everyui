@@ -8,12 +8,16 @@ import javafx.scene.input.{MouseButton, MouseEvent}
 /** A click a button takes is not heard by the card it sits in, however long the button's work takes, while the next
   * click, even at the same pixel, is a click of its own. */
 class ClickConsumeSpec extends FxSpec {
-  // one click of the window's, as JavaFX sends it to the node under it and up through what holds it
+  // one click of the window's, as JavaFX sends it to the node under it and up through what holds it: its press, its
+  // release and the click (a click alone, with no press of its own, was taken for the release of the last press, a
+  // drag that scrolled when DragAxisSpec ran just before, and held back as ScrollPress holds that one's: a real click
+  // always comes after its own press)
   private def click(on: Component): Unit = fx {
     val x = on.absoluteLeft + on.size.width() / 2.0
     val y = on.absoluteTop + on.size.height() / 2.0
-    javafx.event.Event.fireEvent(on.node.fx, new MouseEvent(MouseEvent.MOUSE_CLICKED, x, y, x, y, MouseButton.PRIMARY,
-      1, false, false, false, false, true, false, false, false, false, true, null))
+    for (kind <- List(MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED))
+      javafx.event.Event.fireEvent(on.node.fx, new MouseEvent(kind, x, y, x, y, MouseButton.PRIMARY, 1, false, false,
+        false, false, kind == MouseEvent.MOUSE_PRESSED, false, false, false, false, kind != MouseEvent.MOUSE_PRESSED, null))
   }
 
   "A card holding a button" should {
