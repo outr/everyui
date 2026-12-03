@@ -701,6 +701,17 @@ func RtForce(_ x: V) throws -> V {
     return x
 }
 
+/** A local lazy val's box (`{ v, done, th }`): its initialiser (a thunk) is worked out the first time it is read, and
+ *  kept; one that throws is tried again on the next read, as on the JVM. */
+func RtLazy(_ b: V) throws -> V {
+    if b["done"].rtTrue { return b["v"] }
+    let v = try RtForce(b["th"])
+    b["v"] = v
+    b["done"] = .vBool(true)
+    b["th"] = .vNull
+    return v
+}
+
 // MARK: - exceptions
 
 func rtException(_ cls: String, _ message: String) -> V {

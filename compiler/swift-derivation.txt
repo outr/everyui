@@ -616,7 +616,7 @@ class SwiftEmitter(
           // EVERY use (Scala re-evaluates it — reactify's dependency tracking
           // depends on exactly that)
           case Some(ref) =>
-            if (boxed) ref + ".v" else if (byNameField) s"RtForce(self.${fieldKey(sym)})" else if (byName) s"RtForce($ref)" else ref
+            if (boxed) ref + ".v" else if (lazyLocal) lazyRead(ref) else if (byNameField) s"RtForce(self.${fieldKey(sym)})" else if (byName) s"RtForce($ref)" else ref
           case None =>
             if (inParentArgs && sym.flags.is(Flags.ParamAccessor) && currentClass.exists && sym.owner == currentClass) brLocal(name)
             else if (isModelMember(sym) && inCurrentClass(sym.owner)) emitModelCall(None, sym, Nil)
@@ -628,7 +628,7 @@ class SwiftEmitter(
           // EVERY use (Scala re-evaluates it — reactify's dependency tracking
           // depends on exactly that)
           case Some(ref) =>
-            if (boxed) field(ref, "v") else if (byNameField) s"RtForce(${field("this", fieldKey(sym))})" else if (byName) s"RtForce($ref)" else ref
+            if (boxed) field(ref, "v") else if (lazyLocal) lazyRead(ref) else if (byNameField) s"RtForce(${field("this", fieldKey(sym))})" else if (byName) s"RtForce($ref)" else ref
           case None =>
             if (inParentArgs && sym.flags.is(Flags.ParamAccessor) && currentClass.exists && sym.owner == currentClass) brLocal(name)
             else if (isModelMember(sym) && inCurrentClass(sym.owner)) emitModelCall(None, sym, Nil)
@@ -2072,7 +2072,8 @@ class SwiftEmitter(
       }
 
       // a module: one instance, stored BEFORE its init runs (as the JVM sets MODULE$), so init can refer to it
-      if (sym.flags.is(Flags.Module)) {
+      // (a local object is made as a local class is, where its lazy val is first read: see isNamedLocalClass)
+      if (sym.flags.is(Flags.Module) && !isNamedLocalClass(sym)) {
         val key = brStr("__mod_" + cn)
         sb.append(s"function ${cn}__module() as object\n")
         sb.append("  ga = GetGlobalAA()\n")
@@ -2178,7 +2179,8 @@ class SwiftEmitter(
       }
 
       // a module: one instance, stored BEFORE its init runs (as the JVM sets MODULE$), so init can refer to it
-      if (sym.flags.is(Flags.Module)) {
+      // (a local object is made as a local class is, where its lazy val is first read: see isNamedLocalClass)
+      if (sym.flags.is(Flags.Module) && !isNamedLocalClass(sym)) {
         val key = swStr("__mod_" + cn)
         sb.append(s"func ${cn}__module() throws -> V {\n")
         sb.append(s"  existing = ga[$key]\n")
@@ -2521,6 +2523,16 @@ class SwiftEmitter(
 @@ new
     def shortHead(tmp: String, and: Boolean): String = s"  if ${if (and) "" else "!"}(try $tmp).rtTrue {"
     def shortEnd: String = "  }"
+@@ old
+    def lazyBox: String = "{ v: invalid, done: false, th: invalid }"
+    def lazyInit(box: String, thunk: String): String = s"  $box.th = $thunk"
+    def lazyRead(box: String): String = s"RtLazy($box)"
+    def noOuter: String = "invalid"
+@@ new
+    def lazyBox: String = rtObj(List(s"${swStr("v")}: $NULL", s"${swStr("done")}: V.vBool(false)", s"${swStr("th")}: $NULL"))
+    def lazyInit(box: String, thunk: String): String = s"  ${field(box, "th")} = try $thunk"
+    def lazyRead(box: String): String = s"RtLazy($box)"
+    def noOuter: String = NULL
 @@ output
   // ── output ─────────────────────────────────────────────────────────────
   def writeOutput(): Unit = {

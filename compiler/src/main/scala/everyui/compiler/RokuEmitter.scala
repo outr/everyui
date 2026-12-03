@@ -540,6 +540,12 @@ class RokuEmitter(
                  && s.owner.exists && !s.owner.isClassDef && (s.owner.flags.is(Flags.Method) || s.owner.isValDef)
                  && anonCaptureRef(s).isEmpty)
               found.getOrElseUpdate(s, brLocal(id.name))
+            // a named local class made here: the locals it is made with (`new Bumper()` in a lambda reads its `n`)
+            case New(tpt) =>
+              val ts = try tpt.tpe.typeSymbol catch case _: Throwable => Symbol.noSymbol
+              capturesToMake(ts).foreach { s =>
+                if (!bound.contains(s) && anonCaptureRef(s).isEmpty) found.getOrElseUpdate(s, brLocal(s.name))
+              }
             case sel @ Select(q: This, n) if inParentArgs && sel.symbol.exists && sel.symbol.flags.is(Flags.ParamAccessor)
                 && currentClass.exists && sel.symbol.owner == currentClass && !bound.contains(sel.symbol) =>
               found.getOrElseUpdate(sel.symbol, brLocal(n))
@@ -754,7 +760,10 @@ class RokuEmitter(
     def typeName(s: Symbol): String =
       typeNameOverride.getOrElse(s, if (sharedClassNames(s.name)) fullIdent(s) else brIdent(s.name))
     /** What an object of the program is tagged with (`_cls`), which it prints and is matched by: Scala's simple name. */
-    def clsTag(s: Symbol): String = typeNameOverride.getOrElse(s, brIdent(s.name))
+    // (a named local class is its own name, as a pattern on a local case class and its text read it: its functions' name
+    // is one of its own, typeName)
+    def clsTag(s: Symbol): String =
+      if (isNamedLocalClass(s)) brIdent(s.name.stripSuffix("$")) else typeNameOverride.getOrElse(s, brIdent(s.name))
 
     // BrightScript roAssociativeArray INTERFACE methods. `aa.clear()` calls the
     // built-in ifAssociativeArray.Clear, never a member named `clear`, so a
@@ -1132,12 +1141,157 @@ class RokuEmitter(
       unwrap(e) match {
         case ap: Apply =>
           peel(ap) match {
-            case Select(New(tpt), _) => tpt.tpe.typeSymbol == cd.symbol
+            case Select(New(tpt), _) => tpt.tpe.typeSymbol == cd.symbol && !isNamedLocalClass(cd.symbol)
             case _                   => false
           }
         case _ => false
       }
     }
+
+    // ── local lazy vals and named local classes ─────────────────────────────
+    /** A class with a name of its own made where locals are (`class Bumper { … }` in a method or a block), not an
+      * anonymous one; a case class among them, and an object (`object Once { … }`, a local lazy val made of its class, so
+      * the companion of a local case class too). It is written out of line as an anonymous class is (`emitLocalClass`),
+      * under a name of its own, its enclosing instance and the locals it reads handed to its constructor wherever it is
+      * made. */
+    def isNamedLocalClass(cls: Symbol): Boolean =
+      try cls.exists && cls.isClassDef && isTermOwned(cls) && !cls.name.startsWith("$anon")
+      catch case _: Throwable => false
+    /** A local `lazy val` (in a method, a block or a val's initialiser), or a local object's: a box its initialiser is
+      * worked out into the first time it is read (`lazyBox`), as the JVM does, not where it stands. */
+    def isLazyLocal(s: Symbol): Boolean =
+      try s.exists && s.isValDef && (s.flags.is(Flags.Lazy) || s.flags.is(Flags.Module)) && isLocalSym(s)
+      catch case _: Throwable => false
+    /** `new C(…)` of a named local class, with every argument clause: the class, the constructor and the arguments. A
+      * local case class's companion's own `apply` (`P(1, 2)`) is its constructor too. */
+    def localClassNew(t: Term): Option[(Symbol, Symbol, List[Term])] = {
+      def peel(f: Term, acc: List[Term]): Option[(Symbol, Symbol, List[Term])] = f match {
+        case Apply(g, as)    => peel(g, as ++ acc)
+        case TypeApply(g, _) => peel(g, acc)
+        case ctor @ Select(New(tpt), _) if isNamedLocalClass(tpt.tpe.typeSymbol) =>
+          Some((tpt.tpe.typeSymbol, ctor.symbol, acc))
+        case _ => None
+      }
+      t match {
+        case Apply(fn, args) if localCaseApply(stripTypeApply(fn), t.tpe) =>
+          val cls = t.tpe.widen.dealias.typeSymbol
+          Some((cls, cls.primaryConstructor, args))
+        case ap: Apply => peel(ap, Nil)
+        case _         => None
+      }
+    }
+    /** `fn` is the `apply` Scala makes in a local case class's companion (`result` the class), not one written there. */
+    def localCaseApply(fn: Term, result: TypeRepr): Boolean =
+      try {
+        val cls = result.widen.dealias.typeSymbol
+        val f = fn.symbol
+        isNamedLocalClass(cls) && cls.flags.is(Flags.Case) && (fn match { case Select(_, "apply") => true; case _ => false }) &&
+          f.flags.is(Flags.Synthetic) && f.owner.flags.is(Flags.Module) && f.owner.name.stripSuffix("$") == cls.name &&
+          f.owner.owner == cls.owner
+      } catch case _: Throwable => false
+    /** The case class a local companion is of (`P` for `P$`), found beside it: a local class has no companion to ask. */
+    def localCompanionClass(m: Symbol): Symbol =
+      if (!isNamedLocalClass(m) || !m.flags.is(Flags.Module)) Symbol.noSymbol
+      else allClassDefs.keys.find(c => c != m && !c.flags.is(Flags.Module) && c.name == m.name.stripSuffix("$") &&
+        c.owner == m.owner).getOrElse(Symbol.noSymbol)
+    /** What a class made where locals are reads of them directly, in its body and in what its parents are given (the
+      * locals and local defs of the methods and initialisers around it, not its own), and the named local classes it
+      * makes or extends there. */
+    def localClassReads(cd: ClassDef): (List[Symbol], List[Symbol]) = {
+      val sym = cd.symbol
+      val caps = mutable.LinkedHashSet[Symbol]()
+      val made = mutable.LinkedHashSet[Symbol]()
+      val trav = new TreeTraverser {
+        override def traverseTree(t: Tree)(owner: Symbol): Unit = {
+          t match {
+            case id: Ident =>
+              val sy = id.symbol
+              if (sy.exists && sy.isTerm && (!sy.isDefDef || isLocalDef(sy)) && !isFacade(sy) && !moduleSyms.contains(sy.owner)
+                 && sy.owner.exists && !sy.owner.isClassDef && (sy.owner.flags.is(Flags.Method) || sy.owner.isValDef)
+                 && !isOwnedWithin(sy, sym))
+                caps += sy
+            case New(tpt) =>
+              val ts = try tpt.tpe.typeSymbol catch case _: Throwable => Symbol.noSymbol
+              if (ts != sym && isNamedLocalClass(ts) && !isOwnedWithin(ts, sym)) made += ts
+            case _ =>
+          }
+          super.traverseTree(t)(owner)
+        }
+      }
+      cd.body.foreach(bd => trav.traverseTree(bd)(sym))
+      // and what the parent's constructor is given (`new MaterialIconView(icon, 14.0) { … }` reads `icon`), and a
+      // parent that is a named local class itself
+      cd.parents.foreach(p => trav.traverseTree(p)(sym))
+      cd.parents.foreach { p => val ps = parentInfo(p)._1; if (ps != sym && isNamedLocalClass(ps)) made += ps }
+      (caps.toList, made.toList)
+    }
+    /** The locals each named local class carries: what it reads, and what each named local class it makes or extends
+      * carries (it makes that one with them, or is one of it), worked out together, as they may make one another. */
+    lazy val namedLocalCaptures: Map[Symbol, List[Symbol]] = {
+      val named = allClassDefs.toList.filter((s, _) => isNamedLocalClass(s))
+      val reads = named.map((s, cd) => s -> localClassReads(cd)).toMap
+      val caps = mutable.Map[Symbol, mutable.LinkedHashSet[Symbol]]()
+      named.foreach((s, _) => caps(s) = mutable.LinkedHashSet[Symbol]() ++ reads(s)._1)
+      var changed = true
+      while (changed) {
+        changed = false
+        named.foreach { (s, _) =>
+          reads(s)._2.foreach { m =>
+            caps.get(m).toList.flatMap(_.toList).foreach { c =>
+              if (!isOwnedWithin(c, s) && caps(s).add(c)) changed = true
+            }
+          }
+        }
+      }
+      caps.view.mapValues(_.toList).toMap
+    }
+    /** The locals making `cls` hands over: what a lambda, a local def, a thunk or another class that makes one of a
+      * named local class must carry for it (see freeVarsIn). */
+    def capturesToMake(cls: Symbol): List[Symbol] = if (isNamedLocalClass(cls)) namedLocalCaptures.getOrElse(cls, Nil) else Nil
+    /** The class a local class is written in: the first class around it. */
+    def enclosingClassOf(cls: Symbol): Symbol = {
+      var o = try cls.owner catch case _: Throwable => Symbol.noSymbol
+      var g = 0
+      while (o.exists && !o.isClassDef && !o.isPackageDef && g < 64) { o = o.owner; g += 1 }
+      if (o.exists && o.isClassDef) o else Symbol.noSymbol
+    }
+    /** A named local class, written out of line the first time it is reached (where it stands, or where it is made
+      * before that), as an anonymous class is: under its enclosing class's name, its own and a number. */
+    def emitLocalClass(cls: Symbol): Unit =
+      if (isNamedLocalClass(cls) && !typeNameOverride.contains(cls)) allClassDefs.get(cls).foreach { cd =>
+        // a parent that is a named local class too is written first: its table is the start of this one's
+        cd.parents.foreach { p => val ps = parentInfo(p)._1; if (ps != cls) emitLocalClass(ps) }
+        anonCounter += 1
+        // the class it is written in (its methods' `self`), found from where it stands, not where it is first reached
+        val encl = enclosingClassOf(cls)
+        val outer = if (currentClass.exists) encl else Symbol.noSymbol
+        typeNameOverride(cls) = s"${if (encl.exists) typeNameOverride.getOrElse(encl, brIdent(encl.name.stripSuffix("$"))) else "Local"}_${brIdent(cls.name)}$anonCounter"
+        if (outer.exists) anonOuter(cls) = outer
+        anonCaptures(cls) = capturesToMake(cls)
+        userTypeDefs(cls) = cd
+        objectModelTypes += cls
+        cd.body.foreach { case dd: DefDef => userMethodSyms += dd.symbol; case _ => () }
+        val sb = new StringBuilder
+        emitModelType(cd, sb)
+        closures.append(sb.toString)
+      }
+    /** `new C(…)` of a named local class: its constructor given the enclosing instance, the locals it carries, as they
+      * are where it is made (a local, a lambda's, or a class's own where one is made in a method of one), and the
+      * arguments. */
+    def emitLocalClassNew(cls: Symbol, ctor: Symbol, args: List[Term]): String = {
+      emitLocalClass(cls)
+      val outerArg = anonOuter.get(cls).map(thisRef).getOrElse(noOuter)
+      val capArgs = anonCaptures(cls).map(captureValue)
+      s"${typeNameOverride(cls)}_new(${(outerArg :: capArgs ++ emitArgList(args, ctor)).mkString(", ")})"
+    }
+    // the BrightScript of a local lazy val's box and of no enclosing instance (swift-derivation.txt swaps in Swift's):
+    // the box is made where its block starts, so what is made before it stands (a local def, a lambda) may read it,
+    // and its initialiser handed to it where it stands, a thunk RtLazy works out once
+    def lazyBox: String = "{ v: invalid, done: false, th: invalid }"
+    def lazyInit(box: String, thunk: String): String = s"  $box.th = $thunk"
+    def lazyRead(box: String): String = s"RtLazy($box)"
+    def noOuter: String = "invalid"
+
     /** Side-effect free and cheap — safe to evaluate unconditionally, as
      *  `_iif(c, a, b)` does for both arms. A CALL never is: reactify's
      *  `if useA() then a() else b()` must not register `b` as a dependency. */
@@ -1943,13 +2097,15 @@ class RokuEmitter(
         // a by-name constructor parameter read from a method or closure of its class: the field it was kept in
         val byNameField = byName && anonCaptureRef(sym).isEmpty && !inParentArgs && sym.flags.is(Flags.ParamAccessor) &&
           currentClass.exists && inCurrentClass(sym.owner)
-        val local = anonCaptureRef(sym).orElse(if (boxed || byName) Some(brLocal(name)) else None)
+        // a local lazy val, its box: worked out the first time it is read
+        val lazyLocal = isLazyLocal(sym)
+        val local = anonCaptureRef(sym).orElse(if (boxed || byName || lazyLocal) Some(brLocal(name)) else None)
         local match {
           // a captured box reads its cell; a by-name parameter is forced on
           // EVERY use (Scala re-evaluates it — reactify's dependency tracking
           // depends on exactly that)
           case Some(ref) =>
-            if (boxed) ref + ".v" else if (byNameField) s"RtForce(self.${fieldKey(sym)})" else if (byName) s"RtForce($ref)" else ref
+            if (boxed) ref + ".v" else if (lazyLocal) lazyRead(ref) else if (byNameField) s"RtForce(self.${fieldKey(sym)})" else if (byName) s"RtForce($ref)" else ref
           case None =>
             if (inParentArgs && sym.flags.is(Flags.ParamAccessor) && currentClass.exists && sym.owner == currentClass) brLocal(name)
             else if (isModelMember(sym) && inCurrentClass(sym.owner)) emitModelCall(None, sym, Nil)
@@ -2841,6 +2997,10 @@ class RokuEmitter(
 
     def emitTermU(t0: Term): String =
       unwrap(t0) match {
+        // `new C(…)` of a named local class (see emitLocalClassNew)
+        case ap: Apply if localClassNew(ap).isDefined =>
+          val (cls, ctor, args) = localClassNew(ap).get
+          emitLocalClassNew(cls, ctor, args)
         // a String's bytes in a charset (UTF-8 where none is named): a Charset is its name here, a StandardCharsets
         // member the name it goes by, as Charset.forName takes one
         case Apply(Select(recv, "getBytes"), args) if isStringLike(recv.tpe) && args.size <= 1 =>
@@ -3154,6 +3314,8 @@ class RokuEmitter(
       case Unapply(fun, _, _) =>
         val s = fun.symbol
         if (s.exists && s.owner.exists && s.owner.companionClass.exists) s.owner.companionClass
+        // a local case class's companion has none to ask: the class beside it
+        else if (s.exists && localCompanionClass(s.owner).exists) localCompanionClass(s.owner)
         else p match { case tp: Term => tp.tpe.typeSymbol; case _ => Symbol.noSymbol }
       case TypedOrTest(_, tpt) => tpt.tpe.typeSymbol
       case Typed(_, tpt)       => tpt.tpe.typeSymbol
@@ -3459,11 +3621,14 @@ class RokuEmitter(
       case vd: ValDef if moduleAlias(vd).isDefined =>
         moduleAliases(vd.symbol) = moduleAlias(vd).get
         ""
-      // a class with a name of its own made in a method (`class Bumper { … }`, then `new Bumper()`): what is written is
-      // an anonymous class (`new T { … }`), so this is a gap, where it was a call of a function no file defines
-      case cd: ClassDef if isTermOwned(cd.symbol) && !cd.symbol.flags.is(Flags.Module) =>
-        todos += s"unsupported: the local class ${cd.name} (write it as an anonymous class, `new T { … }`)${where(cd)}"
+      // a class with a name of its own made in a method or a block (`class Bumper { … }`, then `new Bumper()`): written
+      // out of line here, as an anonymous class is where it is made
+      case cd: ClassDef if isNamedLocalClass(cd.symbol) =>
+        emitLocalClass(cd.symbol)
         ""
+      // a local lazy val: its box stands made (see emitStats); here it is given its initialiser, worked out when read
+      case vd @ ValDef(name, _, Some(rhs)) if isLazyLocal(vd.symbol) =>
+        withStatement(lazyInit(brLocal(name), emitThunk(rhs)))
       case vd @ ValDef(name, _, Some(rhs)) =>
         val lhs = brLocal(name)
         if (boxedVars.contains(vd.symbol))
@@ -3484,6 +3649,12 @@ class RokuEmitter(
       * (by then everything it may read is: Scala lets a def name no later val). One that names itself, or a def of the
       * block not made yet, has that capture put in its environment once the closure named exists. */
     def emitStats(stats: List[Statement]): List[String] = {
+      // the block's local lazy vals' boxes, made first: a local def or a lambda made before one stands, or its own
+      // initialiser, may read it
+      val boxes = stats.collect { case vd: ValDef if isLazyLocal(vd.symbol) && vd.rhs.isDefined => s"  ${brLocal(vd.name)} = $lazyBox" }
+      boxes ++ emitStatsIn(stats)
+    }
+    def emitStatsIn(stats: List[Statement]): List[String] = {
       val defs = stats.collect { case dd: DefDef if isLocalDef(dd.symbol) => dd.symbol }.toSet
       if (defs.isEmpty) stats.map(emitStat)
       else {
@@ -3981,7 +4152,8 @@ class RokuEmitter(
       }
 
       // a module: one instance, stored BEFORE its init runs (as the JVM sets MODULE$), so init can refer to it
-      if (sym.flags.is(Flags.Module)) {
+      // (a local object is made as a local class is, where its lazy val is first read: see isNamedLocalClass)
+      if (sym.flags.is(Flags.Module) && !isNamedLocalClass(sym)) {
         val key = brStr("__mod_" + cn)
         sb.append(s"function ${cn}__module() as object\n")
         sb.append("  ga = GetGlobalAA()\n")
@@ -4141,6 +4313,10 @@ class RokuEmitter(
                    && sy.owner.exists && !sy.owner.isClassDef && (sy.owner.flags.is(Flags.Method) || sy.owner.isValDef)
                    && !isOwnedWithin(sy, sym))
                 caps += sy
+              // a named local class made in it, or extended by it: what that one carries
+              case New(tpt) =>
+                val ts = try tpt.tpe.typeSymbol catch case _: Throwable => Symbol.noSymbol
+                capturesToMake(ts).filterNot(isOwnedWithin(_, sym)).foreach(caps += _)
               case _ =>
             }
             super.traverseTree(t)(owner)
@@ -4149,6 +4325,8 @@ class RokuEmitter(
         cd.body.foreach(bd => trav.traverseTree(bd)(sym))
         // and what the parent's constructor is given (`new MaterialIconView(icon, 14.0) { … }` reads `icon`)
         cd.parents.foreach(p => trav.traverseTree(p)(sym))
+        // a parent that is a named local class, written first (its table is the start of this one's)
+        cd.parents.foreach(p => emitLocalClass(parentInfo(p)._1))
         anonCaptures(sym) = caps.toList
         userTypeDefs(sym) = cd
         objectModelTypes += sym
@@ -4221,6 +4399,11 @@ class RokuEmitter(
       var nested = 0
       val trav = new TreeTraverser {
         override def traverseTree(t: Tree)(owner: Symbol): Unit = t match {
+          // a local lazy val's initialiser is a thunk, worked out when it is first read: a var it changes is shared
+          case vd: ValDef if isLazyLocal(vd.symbol) =>
+            nested += 1
+            super.traverseTree(t)(owner)
+            nested -= 1
           case vd: ValDef =>
             val sy = vd.symbol
             if (sy.flags.is(Flags.Mutable) && sy.owner.exists && !sy.owner.isClassDef
@@ -6110,6 +6293,17 @@ class RokuEmitter(
       |        if x.fn <> invalid then return x.fn(x, [])
       |    end if
       |    return x
+      |end function
+      |
+      |' A local lazy val's box (`{ v, done, th }`): its initialiser (a thunk) is worked out the first time it
+      |' is read, and kept; one that throws is tried again on the next read, as on the JVM.
+      |function RtLazy(b as object) as dynamic
+      |    if b.done then return b.v
+      |    v = RtForce(b.th)
+      |    b.v = v
+      |    b.done = true
+      |    b.th = invalid
+      |    return v
       |end function
       |
       |' ── exceptions ─────────────────────────────────────────────────────────────

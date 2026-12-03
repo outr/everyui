@@ -24,8 +24,7 @@ import scala.tasty.inspector.TastyInspector
   * The program (src/test/resources/captured-vars) runs on the JVM, and its Roku channel in brs-engine (`brs-cli`, named
   * by EVERYUI_BRS_CLI or found on the PATH): every line must be the JVM's. The Swift shares the decision (its emitter is
   * derived from the Roku one); it is held to box the same vars, and runs on a Mac alone. A class with a name of its own
-  * made in a method (`class Bumper { … }`), which neither emitter writes, was a call of a function no file defined on a
-  * Roku; it is a gap now, as it was for Swift. */
+  * made in a method (`class Bumper { … }`), a gap for both before, is written as an anonymous class is (LocalLazyClassSpec). */
 class CapturedVarSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
   private val dir = Files.createTempDirectory("everyui-captured-vars")
 
@@ -52,7 +51,7 @@ class CapturedVarSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
     try compile("captured", new String(in.readAllBytes(), StandardCharsets.UTF_8)) finally in.close()
   }
 
-  // a class with a name of its own made in a method, which neither emitter writes
+  // a class with a name of its own made in a method, its var shared
   private lazy val named: Path = compile("named",
     """package probe2 {
       |  object Named {
@@ -174,16 +173,15 @@ class CapturedVarSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
     "be boxed alike for a Roku and for Swift" in {
       val rokuBoxed = boxed(read(roku._2, ".brs"), """^([A-Za-z_][A-Za-z0-9_]*) ?= ?\{ v: \1 \}$""".r)
       val swiftBoxed = boxed(read(swift._2, ".swift"), """^([A-Za-z_][A-Za-z0-9_]*) = rtObj\(\["v": \1\]\)$""".r)
-      // every var of the program is captured, one box each, but the lazy val's: a local lazy val is worked out where
-      // it stands, in the same scope
-      rokuBoxed.size shouldBe 14
-      rokuBoxed should not contain "Captured_lazyLocal.n"
+      // every var of the program is captured, one box each, the lazy val's too: a local lazy val's initialiser is a
+      // thunk worked out when it is first read (LocalLazyClassSpec)
+      rokuBoxed.size shouldBe 15
+      rokuBoxed should contain ("Captured_lazyLocal.n")
       swiftBoxed shouldBe rokuBoxed
     }
-    "name a local class with a name of its own as a gap, which it was not on a Roku" in {
-      val gap = "unsupported: the local class Bumper"
-      emit("roku", named)._1.unsupported.exists(_.startsWith(gap)) shouldBe true
-      emit("swift", named)._1.unsupported.exists(_.startsWith(gap)) shouldBe true
+    "write a local class with a name of its own, a gap before (LocalLazyClassSpec runs them)" in {
+      emit("roku", named)._1.unsupported shouldBe Nil
+      emit("swift", named)._1.unsupported shouldBe Nil
     }
   }
 }
