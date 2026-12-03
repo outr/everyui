@@ -22,6 +22,8 @@ import everyui.render.Platform
   *   beat:on       a heartbeat every 16 ms from here (beat:off stops it); beat logs how late its beats came
   *   tree          every component's place and size logged
   *   memory        the process's RSS and PSS logged (/proc/self/smaps_rollup), and its CPU time so far
+  *   turns         the drawing thread's turns since the last logged (with `--measure=1`, from the loop's start): the
+  *                 longest, the three longest and when each began after the first paint, how many took 50 ms or more
   *   audit         the layer's count since the last (eui_audit_report's first line) logged: under the quick renderer, what
   *                 it drew and made, and the textures and layers it holds
   *   log:words     a line in the log, to find the place by
@@ -115,6 +117,24 @@ object QtWalk {
     late.clear()
     "beats " + v.size + " late median " + at(v, 0.5) + " p99 " + at(v, 0.99) + " max " + at(v, 1.0) + " over50 " +
       v.count(_ >= 50.0)
+  }
+
+  /** When the first window was first drawn, on the layer's clock (`eui_now`), where `--measure=1` heard it. */
+  private[qt] var paintedAt: Double = 0.0
+
+  /** The drawing thread's turns since the last said (`--measure=1` records them from the loop's start): how many, the
+    * longest, the three longest each with when it began (ms after the first paint), how many took 50 ms or more and
+    * their time together (`busy`), in milliseconds. */
+  def turns(): String = {
+    val cap = 100000
+    val out = new Array[Double](cap * 2)
+    val n = math.min(Abi.eui_turns_read(out), cap)
+    val all = (0 until n).map(i => (out(i * 2), out(i * 2 + 1)))
+    val top = all.sortBy(t => -t._2).take(3)
+    def ms(v: Double): String = (math.round(v * 10.0) / 10.0).toString
+    "turns " + n + " longest " + top.headOption.map(t => ms(t._2)).getOrElse("0") + " top " +
+      top.map(t => ms(t._2) + "@" + math.round(t._1 - paintedAt).toString).mkString(",") + " over50 " +
+      all.count(_._2 >= 50.0) + " busy " + math.round(all.map(_._2).sum).toString
   }
 
   private def at(v: Seq[Double], q: Double): String =
@@ -393,6 +413,7 @@ object QtWalk {
         case "beat" if what == "off" => beating += 1
         case "beat" => Platform.log("[measure] " + QtWalk.beats())
         case "frames" => Platform.log("[measure] " + QtWalk.frames())
+        case "turns" => Platform.log("[measure] " + QtWalk.turns())
         case "budget" => Abi.eui_image_cache(new Array[Int](1), what.toDouble * 1024.0)
         case "tree" => QtWalk.tree(everyui.ui, "")
         case "memory" => Platform.log("[measure] " + QtWalk.memory())

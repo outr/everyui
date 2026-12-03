@@ -307,6 +307,10 @@ int32_t eui_test_font_weight(const char *family, int32_t weight, int32_t italic)
 int32_t eui_test_css_weight(const char *weights, int32_t weight);
 void eui_frames_record(int32_t on);
 size_t eui_frames_read(double *out, size_t capacity);
+// the drawing thread's turns recorded from now (each from the first event it delivers to its asking for more), and read:
+// two numbers each, its start on eui_now's clock and its length in ms, the recording emptied; how many there were
+void eui_turns_record(int32_t on);
+size_t eui_turns_read(double *out, size_t capacity);
 uint64_t eui_calls(void);
 double eui_now(void);
 int32_t eui_test_key(const char *name, int32_t pressed);

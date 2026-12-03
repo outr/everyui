@@ -14,6 +14,7 @@
 #include "everyui_qt_view.h"
 #include "everyui_qt_atspi.h"
 
+#include <QAbstractEventDispatcher>
 #include <QAccessibleObject>
 #include <QAccessibleWidget>
 #include <QBackingStore>
@@ -4970,6 +4971,48 @@ size_t eui_frames_read(double *out, size_t cap) {
 
 uint64_t eui_calls() { return calls; }
 double eui_now() { return nowMs(); }
+
+// ---- the drawing thread's turns (`--measure=1`): each turn of the loop from the first event it delivers to its asking
+// for more (the dispatcher's aboutToBlock), its start (eui_now's clock) and length, so a launch's longest is told --------
+
+namespace {
+struct TurnWatch : QObject {
+  double began = -1;   // the first event of the turn running, -1 between turns
+  bool eventFilter(QObject *, QEvent *) override {
+    if (began < 0) began = nowMs();
+    return false;
+  }
+};
+TurnWatch *turnWatch = nullptr;
+std::vector<std::pair<double, double>> turns;   // each turn's start and length (ms)
+bool turnsOn = false;
+}  // namespace
+
+void eui_turns_record(int32_t on) {
+  turnsOn = on != 0;
+  turns.clear();
+  if (turnsOn && !turnWatch && app) {
+    turnWatch = new TurnWatch;
+    app->installEventFilter(turnWatch);
+    QObject::connect(QAbstractEventDispatcher::instance(app->thread()), &QAbstractEventDispatcher::aboutToBlock,
+                     turnWatch, [] {
+      if (turnWatch->began < 0) return;
+      if (turnsOn && turns.size() < 100000) turns.emplace_back(turnWatch->began, nowMs() - turnWatch->began);
+      turnWatch->began = -1;
+    });
+  }
+}
+
+size_t eui_turns_read(double *out, size_t cap) {
+  size_t fit = std::min(cap / 2, turns.size());
+  for (size_t i = 0; i < fit; i++) {
+    out[i * 2] = turns[i].first;
+    out[i * 2 + 1] = turns[i].second;
+  }
+  const size_t n = turns.size();
+  turns.clear();
+  return n;
+}
 
 // ---- the idle audit: what wakes the loop and what it draws, for a window that should be doing nothing ---------------
 

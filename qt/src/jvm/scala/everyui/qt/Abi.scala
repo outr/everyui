@@ -237,6 +237,14 @@ object Abi {
     MemorySegment.copy(o, JAVA_DOUBLE, 0L, out, 0, out.length)
     n.toInt
   }
+  def eui_turns_record(on: Int): Unit = Lib.eui_turns_record(on)
+  /** The turns recorded into `out` (two numbers each), how many turns there were; the recording emptied. */
+  def eui_turns_read(out: Array[Double]): Int = Frame { f =>
+    val o = f.allocate(8L * out.length)
+    val n = Lib.eui_turns_read(o, out.length.toLong)
+    MemorySegment.copy(o, JAVA_DOUBLE, 0L, out, 0, out.length)
+    n.toInt
+  }
   def eui_audit(on: Int): Unit = Lib.eui_audit(on)
   def eui_audit_report(): String = taken(Lib.eui_audit_report())
   inline def eui_calls(): Long = Lib.eui_calls()

@@ -77,6 +77,9 @@ object QtDesktop {
       System.err.println("[everyui] the Qt layer did not start")
       System.exit(1)
     }
+    // `--measure=1`: the first window's build timed, from Qt up to its loop, and the loop's turns recorded from then (QtWalk)
+    val measuring = arg("measure").contains("1")
+    val up = Abi.eui_now()
     everyui.network.UserAgent.runsOn(System.getProperty("os.name", "Linux") + "; " + Host.getStr(0L, Ids.Toolkit))
     at.foreach((x, y) => Abi.eui_window_place(0L, x, y))
     Option(new File(Host.assets, "fonts").listFiles()).getOrElse(Array.empty[File])
@@ -111,13 +114,12 @@ object QtDesktop {
     // `--maximized`: shown maximised (its size and place still what it is restored to)
     if (Host.args.contains("maximized") || QtDesktop.maximized) Abi.eui_window_restore(first.root, 0, 0, 0, 0, 1, 0, "")
     // `--measure=1`: how long after the process began the window was first drawn
-    if (arg("measure").contains("1")) first.onWindow(Ids.FirstPaint, (_, _, _) => {
-      def read(p: String) = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(p)), "UTF-8")
-      val began = read("/proc/self/stat").split(')').last.trim.split(" ")(19).toDouble / 100.0
-      val now = read("/proc/uptime").split(" ")(0).toDouble
-      Platform.log("[measure] first paint " + math.round((now - began) * 1000.0) + " ms after the process began")
+    if (measuring) first.onWindow(Ids.FirstPaint, (painted, _, _) => {
+      QtWalk.paintedAt = painted
+      Platform.log("[measure] first paint " + sinceStart() + " ms after the process began")
     })
 
+    val building = Abi.eui_now()
     first.window.within {
       setup()
       run()
@@ -126,6 +128,12 @@ object QtDesktop {
     Platform.later(() => placed(first))
     arg("walk").foreach(QtWalk.start)
     everyui.debug.Debug.launch()
+    if (measuring) {
+      val now = Abi.eui_now()
+      Platform.log("[measure] first window built in " + math.round(now - up) + " ms (its content " +
+        math.round(now - building) + " ms), " + sinceStart() + " ms after the process began")
+      Abi.eui_turns_record(1)
+    }
     // a loop ended by anything but the app quitting (Qt ends it where its platform fails) ends the process with that
     // code, not 0 as if the app had quit, so what launched it hears it failed. Its X server gone, the layer has ended the
     // process already, with DisplayGoneStatus (everyui_display.cpp)
@@ -134,6 +142,14 @@ object QtDesktop {
       System.err.println("everyui: the window system ended the app (" + ended.toString + ")")
       sys.exit(ended)
     }
+  }
+
+  // how long ago the process began, in ms (/proc: its start in clock ticks since the boot, and the time since the boot)
+  private def sinceStart(): Long = {
+    def read(p: String) = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(p)), "UTF-8")
+    val began = read("/proc/self/stat").split(')').last.trim.split(" ")(19).toDouble / 100.0
+    val now = read("/proc/uptime").split(" ")(0).toDouble
+    math.round((now - began) * 1000.0)
   }
 
   /** `w`'s own events heard: its focus, its being minimised (away) and restored (back: `Presence`), its closing (its size

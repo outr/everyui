@@ -330,6 +330,9 @@ object Abi {
   def eui_frames_record(on: Int): Unit = Lib.eui_frames_record(on)
   /** The frames recorded into `out` (four numbers each), how many numbers. */
   def eui_frames_read(out: Array[Double]): Int = Lib.eui_frames_read(out.at(0), out.length.toCSize).toInt
+  def eui_turns_record(on: Int): Unit = Lib.eui_turns_record(on)
+  /** The turns recorded into `out` (two numbers each), how many turns there were; the recording emptied. */
+  def eui_turns_read(out: Array[Double]): Int = Lib.eui_turns_read(out.at(0), out.length.toCSize).toInt
   def eui_audit(on: Int): Unit = Lib.eui_audit(on)
   def eui_audit_report(): String = taken(Lib.eui_audit_report())
   inline def eui_calls(): Long = Lib.eui_calls()

@@ -1,0 +1,80 @@
+package everyui.qt
+
+import everyui.audio.Microphone
+import everyui.component.{Container, Embed, ImageView, TextView}
+import everyui.markdown.{MarkdownStyle, MarkdownView}
+import everyui.render.Platform
+import everyui.theme.Theme
+import everyui.ui
+
+/** `--demo=startup` (the Qt example only): a first window as a chat app's is at its launch, for the launch probe
+  * (QtLaunchSpec, with `--measure=1`): a list of conversations, each a picture, a name and its last line; a
+  * conversation's answer in Markdown (MarkdownDemo's document); and whether the microphone records, asked as the window
+  * is built, a voice button shown where it does. The pictures are `--pictures=<dir>`'s files (every `.png` and `.jpg`
+  * in it, in the order of their names), else the example's own. With `--embed=<seconds>`, a web guest (the airspace
+  * demo's site) is shown that long after the window is built. Logs `startup built` once the window is made, `startup
+  * microphone <true|false> in <ms> ms`, and `startup embed shown` as the guest is put in. */
+object StartupDemo {
+  def run(): Unit = {
+    ui.backgroundColor := Theme.background()
+    val dir = Host.args.get("pictures").map(new java.io.File(_)).filter(_.isDirectory)
+    val pictures = dir match {
+      case Some(d) => Option(d.listFiles()).toList.flatten
+        .filter(f => f.getName.endsWith(".png") || f.getName.endsWith(".jpg")).sortBy(_.getName).map("file://" + _.getAbsolutePath)
+      case None => List("images/logo.png", "images/icon.png", "images/everyui-mark.png", "images/poster.jpg")
+    }
+    val rows = if (pictures.isEmpty) 0 else math.max(24, pictures.size)
+    val list = new Container
+    list.size.width @= 300.0
+    list.size.height := ui.size.height()
+    list.backgroundColor := Theme.surface()
+    (0 until rows).foreach { i =>
+      val picture = new ImageView
+      picture.sizedByPicture @= false
+      picture.size.width @= 40.0
+      picture.size.height @= 40.0
+      picture.radius @= 20.0
+      picture.position.left @= 12.0
+      picture.position.top @= 8.0 + i * 52.0
+      everyui.image.Image(pictures(i % pictures.size)).map(loaded => picture.image @= loaded).startUnit()
+      val name = TextView.bound("Conversation " + (i + 1), 14.0, Theme.text())
+      name.font.weight @= everyui.component.types.FontWeight.SemiBold
+      name.position.left @= 64.0
+      name.position.top @= 8.0 + i * 52.0
+      val line = TextView.bound("The last thing said in it, cut short where it runs past the list's edge " + i, 12.0,
+        Theme.muted())
+      line.maxWidth @= 220.0
+      line.maxLines @= 1
+      line.position.left @= 64.0
+      line.position.top @= 28.0 + i * 52.0
+      list.children ++= List(picture, name, line)
+    }
+    val answer = new MarkdownView(everyui.app.MarkdownDemo.sample, MarkdownStyle.compact, base = "")
+    answer.position.left @= 320.0
+    answer.position.top @= 16.0
+    answer.size.width := math.min(760.0, ui.size.width() - 340.0)
+    ui.children ++= List(list, answer)
+    // whether the microphone records, as an app asks it to show its voice button
+    val asked = System.nanoTime()
+    val hears = Microphone.supported
+    Platform.log("startup microphone " + hears + " in " + ((System.nanoTime() - asked) / 1000000L).toString + " ms")
+    if (hears) {
+      val voice = TextView.bound("Voice", 14.0, Theme.text())
+      voice.position.left := ui.size.width() - 80.0
+      voice.position.top @= 16.0
+      ui.children += voice
+    }
+    Host.args.get("embed").flatMap(_.toDoubleOption).foreach { seconds =>
+      Platform.after(seconds, () => {
+        val embed = new Embed("airspace", AirspaceDemo.site)
+        embed.position.left @= 320.0
+        embed.position.top @= 360.0
+        embed.size.width @= 600.0
+        embed.size.height @= 300.0
+        ui.children += embed
+        Platform.log("startup embed shown")
+      })
+    }
+    Platform.log("startup built")
+  }
+}
