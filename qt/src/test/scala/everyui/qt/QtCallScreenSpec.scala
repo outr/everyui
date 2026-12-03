@@ -25,16 +25,18 @@ class QtCallScreenSpec extends AnyWordSpec with Matchers {
       lazy val server = new LocalLiveKit(new File(dir, "server"))
       lazy val ran = {
         assume(server.available, "no LiveKit server to run (EVERYUI_LIVEKIT_SERVER, or its image in podman)")
-        assume(stage.available, "no PipeWire, dbus-daemon, cc or libsystemd for the fake portal: " +
-          new File(dir, "desktop").getAbsolutePath)
-        try QtOnDisplay.run(SpecApps.example, Seq("--demo=call", "--size=900x520", "--url=" + server.url,
-          "--token=" + server.token("ada", "Ada"), "--token2=" + server.token("ben", "Ben"), "--allow=1", "--share=1"),
-          List("until:ben state Connected:60", "key:j", "until:call state Connected:60", "wait:2", "key:s",
-            "until:ben people ben:mic:cam:- ada:mic:cam:screen:60",
-            s"shows:$x:$y:$colour:48:60",
-            "screen:" + new File(dir, "shared.png"), "quit").mkString(";"), "1", dir, seconds = 240,
-          renderer = renderer, env = _ => CallSpecs.env(dir) ++ stage.env, scratch = true)
-        finally {
+        // (the server stopped too where the stage cannot be had)
+        try {
+          assume(stage.available, "no PipeWire, dbus-daemon, cc or libsystemd for the fake portal: " +
+            new File(dir, "desktop").getAbsolutePath)
+          QtOnDisplay.run(SpecApps.example, Seq("--demo=call", "--size=900x520", "--url=" + server.url,
+            "--token=" + server.token("ada", "Ada"), "--token2=" + server.token("ben", "Ben"), "--allow=1", "--share=1"),
+            List("until:ben state Connected:60", "key:j", "until:call state Connected:60", "wait:2", "key:s",
+              "until:ben people ben:mic:cam:- ada:mic:cam:screen:60",
+              s"shows:$x:$y:$colour:48:60",
+              "screen:" + new File(dir, "shared.png"), "quit").mkString(";"), "1", dir, seconds = 240,
+            renderer = renderer, env = _ => CallSpecs.env(dir) ++ stage.env, scratch = true)
+        } finally {
           stage.stop()
           server.stop()
         }
