@@ -598,6 +598,44 @@ Modal.keymap(panel).foreach(_.add("form.send", "Send", Chord("Enter", primary = 
 
 `Key` names Home, End, Delete and F1 to F12; a chord matches a key by its name, as before.
 
+The rest of the kinds (0.1.80, Phase 2): a slider's and a range's thumbs' (`slider.on`, `slider.back`, `slider.up`,
+`slider.pageUp`, `slider.start`, `range.other`), the colour area's and its sliders' (`color.right`, `color.adjust`,
+`color.stop`, `colorSlider.left`), the emoji grid's (`emoji.down`, `emoji.choose`), a section card's toggle
+(`section.toggle`, heard and left to go on as Space always was), a chart table's row buttons (`chartTable.press`, on
+`pressKeys`), a field's and a search field's (`input.submit`, `input.endTyping`, `search.submit`, `search.clear`: heard,
+the platform's field still typing Enter), a field's list of completions' (`CompletionList.keys`: `completion.next`,
+`completion.choose`, `completion.close`, `completion.remove`), a message's note and actions (`MessageView.keys`:
+`message.jump`, `message.out`), its answers' chips (`QuickReplies.keys`: `reply.press`, `reply.out`), a transcript's own
+(`transcript.messageKeys`, `replyKeys`), the row of a message's actions (`messageActions.out`), a switch's
+(`switch.toggle`), the scale control's (`scale.larger`, `scale.smaller`) and an embed's Escape (`embed.leave`). Each
+instance's `keys` is made the first time a key asks. Back by every one of its names, a modifier held or not, is
+`Chord.back`.
+
+**A screen's Back** is its command, `screen.back` (`UIScreen.back`) in `UIScreen.keys`: back to the screen before where
+there is one. It is heard last of all, after a dialog's Back and the app's `Focus.onBack` hooks, as the screen
+manager's hook was, and with nothing focused too. Unbound on a screen, Back there is the platform's; a screen's own
+`screen.back` (added to its `keys`) goes where it says; rebound for every screen (`Escape` as well, on the desktop),
+the screens go back on those.
+
+```scala
+home.keys.unbind(UIScreen.back)                                         // Back on Home leaves the app
+settings.keys.add(new KeyCommand[UIScreen](UIScreen.back, () => "Home", Chord.back, _ => Some(() => manager.show(home))))
+UIScreen.keys.rebind(UIScreen.back, (Chord("Escape") :: Chord.back)*)
+```
+
+**Focus travel** is a seam: where an arrow leaving a container goes, nothing inside it lying that way, is its
+`focusTravel` (`FocusTravel`, asked with the container, the arrow and what has the focus as the arrow comes), following
+`Container.defaults.focusTravel` until given its own. EveryUI's is `FocusTravel.stated`: what the container stated
+(`exitFocus`, `stopFocus`, `exitAction`, as `statedExit` reads them). An exit that follows what shows is worked out at
+the arrow, never set again by hand; an app's rule for every container wraps `stated`. `lastFocused` is the part of a
+container that had the focus last.
+
+```scala
+header.focusTravel @= FocusTravel((box, way, from) =>
+  if (way == Key.ArrowDown) Some(FocusExit.To(if (seasons.visible()) seasons else cast))
+  else FocusTravel.stated.exit(box, way, from))
+```
+
 Tab and Shift+Tab move the focus through the screen in tree order.
 
 ### Two focus models: a remote's and a pointer's

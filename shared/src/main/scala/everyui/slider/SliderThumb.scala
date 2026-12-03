@@ -8,9 +8,11 @@ import everyui.theme.{FocusLook, Theme}
   * across, which lights as the pointer is over it, more while it `lit` (its slider has the focus) or has the focus
   * itself, with a ring of the accent round it then, and more again while it is `pressed`. Over it (beside it, on a
   * vertical slider), while `bubble` has words, the value in a label of the accent. Its box is the halo's; the slider
-  * places it. `keeps` is the keys it keeps while it has the focus, where it takes the focus itself (a range's thumbs). */
+  * places it. `keyed` is what its keys do while it has the focus, where it takes the focus itself (a range's thumbs: their
+  * slider's keys), and `keeps` any other key it keeps. */
 class SliderThumb(fill: => everyui.Color, pressed: => Boolean, lit: => Boolean, enabled: => Boolean,
-                  bubble: => Option[String], vertical: Boolean, keeps: KeyEvent => Boolean = _ => false) extends Container {
+                  bubble: => Option[String], vertical: Boolean, keeps: KeyEvent => Boolean = _ => false,
+                  keyed: KeyEvent => Option[() => Unit] = SliderThumb.unkeyed) extends Container {
   // its halo, disc and value label (`Theme.density`), read as it is made
   private val halo = Theme.density().of(SliderThumb.halo)
   private val disc = Theme.density().of(SliderThumb.disc)
@@ -69,12 +71,18 @@ class SliderThumb(fill: => everyui.Color, pressed: => Boolean, lit: => Boolean, 
   // the tip stands out past the halo
   clipsToBox @= Some(false)
 
-  override def keepsEvent(e: KeyEvent): Boolean = keeps(e)
+  override def keepsEvent(e: KeyEvent): Boolean = super.keepsEvent(e) || keeps(e)
+  // its slider's keys, where it takes the focus itself (`keyed`)
+  override def keysFor(e: KeyEvent): Option[() => Unit] = keyed(e)
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  if (!(keyed eq SliderThumb.unkeyed)) event.key.down.attach(k => keysFor(k).foreach(f => f()))
 
   override def kind: String = "SliderThumb"
 }
 
 object SliderThumb {
+  /** A thumb with no keys of its own: its slider has the focus. */
+  val unkeyed: KeyEvent => Option[() => Unit] = _ => None
   // brighter on a remote's screen, where the ring is not drawn (a Roku's Rectangle has no edge) and the room is far
   private[slider] def focusGlow: Double = if (everyui.render.Platform.remoteNavigation()) 0.36 else 0.16
   /** How big the halo is, which is the thumb's box. */

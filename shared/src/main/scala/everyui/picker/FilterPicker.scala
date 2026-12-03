@@ -139,7 +139,7 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
     // the list instead
     override def keysFor(e: KeyEvent): Option[() => Unit] = keysOn(e)
     override def keysListed: List[Command] =
-      keys.listed(new FilterPicker.KeyCtx(FilterPicker.this, KeyEvent(Key.Other, "")))
+      FilterPicker.this.keys.listed(new FilterPicker.KeyCtx(FilterPicker.this, KeyEvent(Key.Other, "")))
   }
   // words to find with, never a sign-in's: kept out of autofill and the password managers
   field.autofill @= Some(Autofill.Off)

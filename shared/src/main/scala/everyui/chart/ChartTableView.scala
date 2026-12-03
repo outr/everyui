@@ -2,7 +2,10 @@ package everyui.chart
 
 import everyui.component.{Component, Container, ScrollContainer, TextView}
 import everyui.component.types.{FontWeight, Semantics}
+import everyui.i18n.Words
+import everyui.keymap.Chord
 import everyui.kit.Mirror
+import everyui.seam.{KeyCommand, Keys}
 import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
@@ -15,6 +18,8 @@ class ChartTableView(data: ChartTable, acts: Int => Option[() => Unit] = _ => No
   private val rowHeight = Theme.density().of(26.0)
   private val columnGap = Theme.density().of(18.0)
   private val cellPoints = Theme.typeScale().size(Theme.typeScale().small, 12.5)
+  /** Its rows' buttons' keys (`ChartTableView.pressKeys`), to rebind, unbind or add to here alone. */
+  lazy val pressKeys: Keys[ChartTableView.Press] = ChartTableView.pressKeys.derive()
   private val cells: Vector[Vector[Component]] = (data.header +: data.rows).zipWithIndex.map { case (row, r) =>
     row.zipWithIndex.map { case (words, c) =>
       val action = if (r > 0 && c == 0) acts(r - 1) else None
@@ -23,7 +28,7 @@ class ChartTableView(data: ChartTable, acts: Int => Option[() => Unit] = _ => No
       if (r == 0) t.font.weight @= FontWeight.SemiBold
       t.copyAs @= (if (r == 0) "th" else "td")
       action match {
-        case Some(act) => ChartTableView.button(t, act)
+        case Some(act) => ChartTableView.button(t, act, this)
         case None =>
           t.semantics @= Semantics(if (r == 0) "columnheader" else if (c == 0) "rowheader" else "cell")
           t
@@ -73,9 +78,17 @@ class ChartTableView(data: ChartTable, acts: Int => Option[() => Unit] = _ => No
 }
 
 object ChartTableView {
+  /** What a row's button's key commands act on: what it does. */
+  final class Press(val act: () => Unit)
+
+  /** Every chart table's rows' buttons' keys (`everyui.seam.Keys`): Space does what the row leads to
+    * ("chartTable.press"), as Enter does by a click. */
+  val pressKeys: Keys[Press] = Keys[Press](new KeyCommand[Press]("chartTable.press", () => Words("keys.activate"),
+    List(Chord("Space")), p => Some(p.act)))
+
   /** A row's name `t` as a button that does `act` (clicked, tapped, or Enter or Space with the focus on it), in its
     * row's header cell: the focus ring round it as the keys bring it there. */
-  private def button(t: TextView, act: () => Unit): Container = {
+  private def button(t: TextView, act: () => Unit, table: ChartTableView): Container = {
     // its room about the name and its corner (`Theme.density`, `Theme.shape`), read as it is made
     val padX = Theme.density().of(4.0)
     val padY = Theme.density().of(2.0)
@@ -92,13 +105,15 @@ object ChartTableView {
       if (FocusLook.glowing) FocusLook.glow(this, () => focusShown())
       borderColor := FocusLook.ringOf(Theme.accent())
       semantics @= Semantics.button()
-      override def keepsKey(key: everyui.event.Key): Boolean = key == everyui.event.Key.Space
+      override def keysFor(e: everyui.event.KeyEvent): Option[() => Unit] = table.pressKeys.find(e, new Press(act))
+      override def keysListed: List[everyui.keymap.Command] = table.pressKeys.listed(new Press(act))
     }
     t.position.left @= padX
     t.position.top @= padY
     press.children += t
     press.event.click.attach(_ => act())
-    press.event.key.down.attach(e => if (e.key == everyui.event.Key.Space) act())
+    // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+    press.event.key.down.attach(e => press.keysFor(e).foreach(f => f()))
     val header = new Container {
       size.width := press.size.width()
       size.height := press.size.height()

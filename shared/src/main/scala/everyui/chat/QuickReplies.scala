@@ -4,10 +4,11 @@ import everyui.component.{Component, Container, TextView}
 import everyui.component.types.{FontWeight, TextDirection, TextOverflow, WhiteSpace}
 import everyui.event.Key
 import everyui.focus.Focus
-import everyui.i18n.Direction
+import everyui.i18n.{Direction, Words}
+import everyui.keymap.Chord
 import everyui.layout.{FlowLayout, VerticalLayout}
 import everyui.render.Platform
-import everyui.seam.Policy
+import everyui.seam.{KeyCommand, Keys, Policy}
 import everyui.theme.Theme
 import reactify.*
 
@@ -18,9 +19,11 @@ import reactify.*
   * replies change.
   *
   * The arrows go along the chips, Left and Right, and between the groups, Up and Down; out of the first and the last
-  * they are `back`, `forward`, `up` and `down`, and Escape or Back is `out`, as the message says. */
+  * they are `back`, `forward`, `up` and `down`; Space presses a chip as Enter does, and Escape or Back is `out`, as the
+  * message says (`keys`: a transcript's `replyKeys`, else every one's, `QuickReplies.keys`). */
 class QuickReplies(m: ChatEntry.Message, list: List[QuickReply], widest: => Double, back: () => Unit,
-                   forward: () => Unit, up: () => Unit, down: () => Unit, out: () => Unit) extends Container {
+                   forward: () => Unit, up: () => Unit, down: () => Unit, out: () => Unit,
+                   val keys: Keys[QuickReplies.KeyCtx] = QuickReplies.keys) extends Container {
   // the sizes they are drawn at (`QuickReplies.defaults.look`), read as it is made
   private val repliesLook: QuickRepliesLook = QuickReplies.defaults.look()
   private val tall: Boolean = QuickReplies.tall()
@@ -98,8 +101,12 @@ class QuickReplies(m: ChatEntry.Message, list: List[QuickReply], widest: => Doub
     val g = chips.indexWhere(_.exists(_ eq c))
     if (g > 0) c.exitFocus(Key.ArrowUp, chips(g - 1).head) else c.exitAction(Key.ArrowUp, up)
     if (g < chips.length - 1) c.exitFocus(Key.ArrowDown, chips(g + 1).head) else c.exitAction(Key.ArrowDown, down)
-    c.event.key.down.attach(e => if (e.key == Key.Escape || e.key == Key.Back) out())
   }
+
+  // its chips' keys (`keys`): heard from the chip with the focus, which keeps none of its own
+  override def keysFor(e: everyui.event.KeyEvent): Option[() => Unit] =
+    keys.find(e, new QuickReplies.KeyCtx(this, all.find(c => Focus.focused().exists(_ eq c)), out))
+  override def keysListed: List[everyui.keymap.Command] = keys.listed(new QuickReplies.KeyCtx(this, None, out))
 
   /** Whether the focus is on one of its chips. */
   def holdsFocus: Boolean = Focus.focused().exists(f => Focus.within(f, this))
@@ -112,6 +119,18 @@ class QuickReplies(m: ChatEntry.Message, list: List[QuickReply], widest: => Doub
 }
 
 object QuickReplies {
+  /** What a message's answers' key commands act on: the answers, the chip with the focus, and the way back to the
+    * message (`out`). */
+  final class KeyCtx(val replies: QuickReplies, val chip: Option[QuickReplyChip], val out: () => Unit)
+
+  /** Every message's answers' keys (`everyui.seam.Keys`), a transcript's following them (`Transcript.replyKeys`): Space
+    * presses the chip with the focus, as Enter does ("reply.press"), and Escape or Back goes back to the message
+    * ("reply.out"). */
+  val keys: Keys[KeyCtx] = Keys[KeyCtx](
+    new KeyCommand[KeyCtx]("reply.press", () => Words("keys.activate"), List(Chord("Space")),
+      c => c.chip.map(chip => () => chip.choose())),
+    new KeyCommand[KeyCtx]("reply.out", () => Words("keys.close"), Chord("Escape") :: Chord.back, c => Some(c.out)))
+
   /** Space between chips, along a line and between lines. */
   val gap: Double = 8.0
   /** Space under a caption, and between groups. */

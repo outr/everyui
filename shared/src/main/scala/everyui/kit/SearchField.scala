@@ -107,15 +107,6 @@ class SearchField(hint: String = everyui.i18n.Words.search, width: Double = 320.
     }
     input.node.onInputDone(() => editing @= false)
     event.click.attach(_ => editing @= true)
-    // typed on a keyboard on the screen (a remote's), Enter ends the typing before submitting, and Up, Down and Back
-    // end it, as in a TextInput
-    event.key.down.attach { k =>
-      if (k.key == Key.Enter && editing()) {
-        if (!direct) editing @= false
-        submitted @= value()
-      }
-      else if (!direct && editing() && TextInput.endsTyping(k.key)) editing @= false
-    }
     children ++= List(icon, input, clear)
     platformField = Some(input)
   } else {
@@ -139,8 +130,10 @@ class SearchField(hint: String = everyui.i18n.Words.search, width: Double = 320.
     // entry): after the words, Backspace taking off the last, Enter submitting
     typeInto(everyui.focus.TextEntry(value, () => submitted @= value()))
   }
-  // Escape empties it; where its field is typed on a keyboard on the screen (a remote's), it ends the typing instead
-  event.key.down.attach(k => if (k.key == Key.Escape && value().nonEmpty && (direct || !native)) value @= "")
+  /** Its keys (`SearchField.keys`), to rebind, unbind or add to here alone: heard as they come to it, and left to go on
+    * (Escape kept while it holds something, as `keepsEvent` says). */
+  lazy val keys: everyui.seam.Keys[SearchField] = SearchField.keys.derive()
+  event.key.down.attach(k => keys.find(k, this).foreach(f => f()))
 
   /** Emptied, as the × and Escape empty it, the caret kept in it. */
   def empty(): Unit = {
@@ -184,6 +177,24 @@ class SearchField(hint: String = everyui.i18n.Words.search, width: Double = 320.
 }
 
 object SearchField {
+  private def command(id: String, word: String, chords: String*)(run: SearchField => Option[() => Unit]): everyui.seam.KeyCommand[SearchField] =
+    new everyui.seam.KeyCommand[SearchField](id, () => everyui.i18n.Words(word), chords.toList.map(everyui.keymap.Chord.parse), run)
+
+  /** Every search field's keys (`everyui.seam.Keys`), heard as they come and left to go on: being typed in, Enter
+    * submits ("search.submit"; typed on a keyboard on the screen, a remote's, it ends the typing first), and there Up,
+    * Down, Back and Escape end the typing ("search.endTyping"); elsewhere Escape empties it ("search.clear"). */
+  val keys: everyui.seam.Keys[SearchField] = everyui.seam.Keys[SearchField](
+    command("search.submit", "keys.send", "Enter", "Shift+Enter", "Primary+Enter", "Alt+Enter")(s =>
+      if (!s.native || !s.editing()) None
+      else Some(() => {
+        if (!s.direct) s.editing @= false
+        s.submitted @= s.value()
+      })),
+    command("search.endTyping", "keys.close", "ArrowUp", "ArrowDown", "Escape", "Back", "BrowserBack", "GoBack", "XF86Back")(s =>
+      if (s.native && !s.direct && s.editing()) Some(() => s.editing @= false) else None),
+    command("search.clear", "keys.clearChoice", "Escape")(s =>
+      if (s.value().nonEmpty && (s.direct || !s.native)) Some(() => s.value @= "") else None))
+
   /** How tall it is: one line. */
   val height: Double = 34.0
   /** The room before the words (the magnifier) and after them (the ×). */

@@ -160,13 +160,8 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
     // screen (a remote's: `direct` false), Enter or the keyboard's Done ends the typing before submitting, and Up, Down
     // and Back end it, the field keeping the focus: Up and Down then move it on, as from any component, and Back goes
     // no further
-    event.key.down.attach { k =>
-      if (!completer.exists(_.key(k)) && k.key == Key.Enter && editing()) {
-        if (!direct) editing @= false
-        submitted @= value()
-      }
-      else if (!direct && editing() && TextInput.endsTyping(k.key)) editing @= false
-    }
+    // (its keys, `TextInput.keys`, heard as they come and left to go on, the platform's field typing Enter)
+    event.key.down.attach(k => if (!completer.exists(_.key(k))) keys.find(k, this).foreach(f => f()))
     completions.attach(s => if (s.nonEmpty && completer.isEmpty) completer = Some(new FieldCompletion(this, input,
       value, editing, completions, completingNow, completed, valuePoints, () => title())))
     children ++= List(caption, input)
@@ -191,6 +186,10 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
       def enter(): Unit = submitted @= value()
     })
   }
+
+  /** Its keys (`TextInput.keys`), to rebind, unbind or add to here alone: heard as they come to it, and left to go on
+    * (Enter to the platform's field, Up and Down to move the focus on). */
+  lazy val keys: everyui.seam.Keys[TextInput] = TextInput.keys.derive()
 
   override private[everyui] def refocus(): Unit = platformField.foreach(_.retake(editing, direct))
 
@@ -219,6 +218,23 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
 }
 
 object TextInput {
+  private def command(id: String, word: String, chords: String*)(run: TextInput => Option[() => Unit]): everyui.seam.KeyCommand[TextInput] =
+    new everyui.seam.KeyCommand[TextInput](id, () => everyui.i18n.Words(word), chords.toList.map(everyui.keymap.Chord.parse), run)
+
+  /** Every field's keys while it is typed in (`everyui.seam.Keys`), heard as they come and left to go on: Enter submits
+    * ("input.submit"; typed on a keyboard on the screen, a remote's, it ends the typing first), and there Up, Down, Back
+    * and Escape end the typing, the field keeping the focus ("input.endTyping": Up and Down then move it on, and Back
+    * goes no further). A key its list of completions takes is not heard. */
+  val keys: everyui.seam.Keys[TextInput] = everyui.seam.Keys[TextInput](
+    command("input.submit", "keys.send", "Enter", "Shift+Enter", "Primary+Enter", "Alt+Enter")(t =>
+      if (!t.editing()) None
+      else Some(() => {
+        if (!t.direct) t.editing @= false
+        t.submitted @= t.value()
+      })),
+    command("input.endTyping", "keys.close", "ArrowUp", "ArrowDown", "Escape", "Back", "BrowserBack", "GoBack", "XF86Back")(t =>
+      if (!t.direct && t.editing()) Some(() => t.editing @= false) else None))
+
   /** Whether `key`, heard while a field is typed in on a keyboard on the screen (a remote's), ends the typing: Up and
     * Down, which go on to move the focus, and Back (`backs`). Left and Right stay the caret's. */
   def endsTyping(key: Key): Boolean = key == Key.ArrowUp || key == Key.ArrowDown || backs(key)

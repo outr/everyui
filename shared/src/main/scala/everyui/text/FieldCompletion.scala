@@ -18,7 +18,8 @@ import reactify.*
   * once, and the source is asked again for the same piece, its answer shown with the same row lit. */
 private[everyui] class FieldCompletion(field: Component, input: InputView, value: Var[String], editing: Var[Boolean],
                                        source: Var[Option[CompletionSource]], open: Var[Boolean],
-                                       completed: Channel[Completion], points: Double, label: () => String) {
+                                       completed: Channel[Completion], points: Double, label: () => String)
+  extends CompletionList {
   private val lit: Var[Int] = Var(0)
   private var shown: Vector[Completion] = Vector.empty
   private var popup: Option[CompletionPopup] = None
@@ -47,26 +48,29 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
   }
   said()
 
-  /** Whether `e` is a key the list takes while it shows (`CompletionKey`): kept from the platform's field and from the
-    * focus layer, so Escape closes the list and nothing else (not Back, not a dialog the field is in). */
-  def keeps(e: KeyEvent): Boolean =
-    popup.nonEmpty && editing() && !Platform.keyComposing() &&
-      (CompletionKey.of(e).nonEmpty || (CompletionKey.removes(e) && removing.nonEmpty))
+  /** Whether `e` is a key the list takes while it shows (`CompletionList.keys`): kept from the platform's field and
+    * from the focus layer, so Escape closes the list and nothing else (not Back, not a dialog the field is in). */
+  def keeps(e: KeyEvent): Boolean = commanded(e).nonEmpty
+
+  // what `e` does to the list, while it shows and nothing is being composed
+  private def commanded(e: KeyEvent): Option[() => Unit] =
+    if (popup.nonEmpty && editing() && !Platform.keyComposing()) CompletionList.keys.find(e, this) else None
+
+  def lightNext(): Unit = lit @= CompletionKey.step(lit(), shown.length, forward = true)
+  def lightPrevious(): Unit = lit @= CompletionKey.step(lit(), shown.length, forward = false)
+  def chooseLit(): Unit = choose(lit())
+  def removeLit: Option[() => Unit] = removing.map(a => () => act(lit(), a))
 
   // the lit row's action that removes it, where it has one
   private def removing: Option[CompletionAction] =
     if (lit() >= 0 && lit() < shown.length) shown(lit()).actions.find(_.removes) else None
 
   /** `e` done, where the list takes it (`keeps`); whether it did. */
-  def key(e: KeyEvent): Boolean = if (!keeps(e)) false else {
-    if (CompletionKey.removes(e)) removing.foreach(a => act(lit(), a))
-    else CompletionKey.of(e).get match {
-      case CompletionKey.Next => lit @= CompletionKey.step(lit(), shown.length, forward = true)
-      case CompletionKey.Previous => lit @= CompletionKey.step(lit(), shown.length, forward = false)
-      case CompletionKey.Choose => choose(lit())
-      case CompletionKey.Close => close()
-    }
-    true
+  def key(e: KeyEvent): Boolean = commanded(e) match {
+    case Some(f) =>
+      f()
+      true
+    case None => false
   }
 
   // the piece at the caret asked about, where the field is being typed in and the source wants it asked

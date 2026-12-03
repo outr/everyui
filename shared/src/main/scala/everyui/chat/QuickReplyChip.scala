@@ -2,7 +2,6 @@ package everyui.chat
 
 import everyui.component.{Container, TextView}
 import everyui.component.types.{FontWeight, Semantics, TextDirection}
-import everyui.event.{Key, KeyEvent}
 import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
@@ -60,11 +59,10 @@ class QuickReplyChip(val reply: QuickReply, tall: Boolean, widest: => Double, pr
     e.consume()
     press()
   }
-  event.key.down.attach(e => if (e.key == Key.Space) press())
+  // (Space presses, as Enter does, and Escape and Back go back to the message: its answers' keys, `QuickReplies.keys`)
 
-  // Space presses, as Enter does; Escape and Back are its row's, back to the message
-  override def keepsEvent(e: KeyEvent): Boolean =
-    e.key == Key.Space || e.key == Key.Escape || e.key == Key.Back || super.keepsEvent(e)
+  /** Pressed, as a click or Space presses it. */
+  def choose(): Unit = press()
 
   override def kind: String = "QuickReplyChip"
 }

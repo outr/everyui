@@ -1,6 +1,5 @@
 package everyui.component
 
-import everyui.event.Key
 import everyui.focus.Focus
 import everyui.render.{Nodes, Platform}
 import reactify.*
@@ -94,7 +93,8 @@ class Embed(val name: String, val site: EmbedSite = null, fallback: => Component
       if (!fromGuest) guestFocus(on)
     }
     node.onEmbedFocus(on => if (on) taken())
-    event.key.down.attach(e => if (e.key == Key.Escape || e.key == Key.Back) leave())
+    // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+    event.key.down.attach(e => keysFor(e).foreach(f => f()))
     node.onEmbedMessage(text => EmbedGuest.secondary(text, id).foreach(s => secondary @= s))
   }
   else if (fallback != null) {
@@ -104,7 +104,11 @@ class Embed(val name: String, val site: EmbedSite = null, fallback: => Component
     children += shown
   }
 
-  override def keepsKey(key: Key): Boolean = (key == Key.Escape || key == Key.Back) && exit().nonEmpty
+  /** Its keys (`Embed.keys`), to rebind, unbind or add to here alone: those the guest gives back, or presses before it
+    * has them. */
+  lazy val keys: everyui.seam.Keys[Embed] = Embed.keys.derive()
+  override def keysFor(e: everyui.event.KeyEvent): Option[() => Unit] = keys.find(e, this)
+  override def keysListed: List[everyui.keymap.Command] = keys.listed(this)
 
   override def dispose(): Unit = {
     if (live) node.releaseEmbed()
@@ -114,4 +118,12 @@ class Embed(val name: String, val site: EmbedSite = null, fallback: => Component
   override def takesTyping: Boolean = live
 
   override def kind: String = "Embed(" + name + ")"
+}
+
+object Embed {
+  /** Every embed's keys (`everyui.seam.Keys`): Escape or Back, given back by the guest, leaves it for where its `exit`
+    * says, where it says somewhere ("embed.leave"); with no exit they go on. */
+  val keys: everyui.seam.Keys[Embed] = everyui.seam.Keys[Embed](
+    new everyui.seam.KeyCommand[Embed]("embed.leave", () => everyui.i18n.Words("keys.close"),
+      everyui.keymap.Chord("Escape") :: everyui.keymap.Chord.back, e => if (e.exit().nonEmpty) Some(() => { e.leave(); () }) else None))
 }

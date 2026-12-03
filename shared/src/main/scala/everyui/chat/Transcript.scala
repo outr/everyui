@@ -100,6 +100,10 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     * is given its own). Changed, its rows are drawn again. */
   val over: Stack[MessageCtx] = MessageView.over.derive(this)
   val under: Stack[MessageCtx] = MessageView.under.derive(this)
+  /** Its messages' keys (`MessageView.keys`) and their answers' (`QuickReplies.keys`), following every one's: to rebind,
+    * unbind or add to in this transcript alone. Made the first time a key asks. */
+  lazy val messageKeys: Keys[MessageView.KeyCtx] = MessageView.keys.derive()
+  lazy val replyKeys: Keys[QuickReplies.KeyCtx] = QuickReplies.keys.derive()
   /** How its messages' bubbles are drawn as they stand (`BubbleTone`): `Transcript.bubbleTone`, the app's, until it is
     * given its own. */
   val bubbleTone: Policy[ChatEntry.Message => BubbleTone] = own(Policy.follow(Transcript.bubbleTone))

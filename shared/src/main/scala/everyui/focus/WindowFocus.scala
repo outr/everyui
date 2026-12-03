@@ -605,6 +605,8 @@ final class WindowFocus private[everyui] (val window: Window) {
       taken = left.head(e)
       left = left.tail
     }
+    // and last of all the showing screen's Back (`UIScreen.keys`'s "screen.back"): back to the screen before
+    if (!taken) taken = screenBack(e)
     // said, since a Back nothing on the screen answered is otherwise indistinguishable from a remote that did nothing
     if (!taken && key == Key.Back) Platform.log("[focus] Back left to the platform, the focus on " +
       focused().map(_.kind).getOrElse("nothing"))
@@ -786,7 +788,14 @@ final class WindowFocus private[everyui] (val window: Window) {
     else if (key == Key.Tab && event.shift) previous()
     else if (key == Key.Tab) next()
     else if (key == Key.Back || key == Key.Escape) goBack(event)
-    else false
+    // a key nothing else took: the screen's Back, where it is rebound to one
+    else screenBack(event)
+  }
+
+  // the showing screen's Back, as its window's screen manager has it (`ScreenManager.backKey`)
+  private def screenBack(e: KeyEvent): Boolean = window.screens match {
+    case Some(m) => m.backKey(e)
+    case None => false
   }
 
   // what the keys of the components `c` is in do with `e`, the nearest first
@@ -856,16 +865,14 @@ final class WindowFocus private[everyui] (val window: Window) {
     // what the focused part states for itself comes first: a button that says where Down goes means it, though it holds
     // nothing to move among
     was match {
-      case own: Container =>
-        own.focusAction(direction).foreach { action =>
+      case own: Container => own.travelFrom(direction, was) match {
+        case Some(FocusExit.Run(action)) =>
           if (!dry) action()
           stopped = true
-        }
-        if (!stopped) own.focusExit(direction) match {
-          case Some(Some(target)) => found = enter(target, was)
-          case Some(None) => stopped = true
-          case None => ()
-        }
+        case Some(FocusExit.To(target)) => found = enter(target, was)
+        case Some(FocusExit.Stop) => stopped = true
+        case None => ()
+      }
       case _ => ()
     }
     while (found.isEmpty && !stopped && !(child eq root) && child.parent().nonEmpty) {
@@ -887,15 +894,14 @@ final class WindowFocus private[everyui] (val window: Window) {
             // a container without a layout moves nothing by itself: what lies which way is for it to state
             case None => None
           }
-          // nothing inside this way: something the container does instead of moving, where it says so
-          if (found.isEmpty) c.focusAction(direction).foreach { action =>
-            if (!dry) action()
-            stopped = true
-          }
-          // nothing inside this way: the container's own exit, if it states one
-          if (found.isEmpty && !stopped) c.focusExit(direction) match {
-            case Some(Some(target)) => found = enter(target, was)
-            case Some(None) => stopped = true
+          // nothing inside this way: where the container's travel says it goes (`Container.focusTravel`: by default
+          // what it stated, an action in place of moving before an exit), if it says
+          if (found.isEmpty) c.travelFrom(direction, was) match {
+            case Some(FocusExit.Run(action)) =>
+              if (!dry) action()
+              stopped = true
+            case Some(FocusExit.To(target)) => found = enter(target, was)
+            case Some(FocusExit.Stop) => stopped = true
             case None => ()
           }
         case _ => ()

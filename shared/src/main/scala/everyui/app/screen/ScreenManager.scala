@@ -3,7 +3,7 @@ package everyui.app.screen
 import everyui.async.Task
 import everyui.component.{Backdrop, Component, Container, Treatment}
 import everyui.task.*
-import everyui.event.Key
+import everyui.event.{Key, KeyEvent}
 import everyui.focus.Focus
 import everyui.keymap.Keymap
 import everyui.layout.LayoutPass
@@ -116,8 +116,6 @@ trait ScreenManager extends TaskSupport {
   /** The screens Back returns to, the most recent first, each with what had the focus when it was left and the address
     * it was shown at. */
   private var backStack: List[(Screen, Option[Component], String)] = Nil
-  // its Back handler on its window's focus taken off, once it is no longer the window's manager (`start`)
-  private var unback: () => Unit = () => ()
   /** The address the showing screen was shown at. */
   private var shownAt: String = ""
   /** Screens to build afresh when they are next shown (`rebuild`). */
@@ -167,15 +165,6 @@ trait ScreenManager extends TaskSupport {
     root.children ++= before
     if (browserHistory) Platform.onPath(path => arrived(path))
     val focus = window.focus
-    // Back, for as long as this is the window's manager: one run in its place, or this let go of (`running = None`),
-    // takes no Back from then on (its history would go back through screens no longer shown) and stops listening
-    unback = focus.onBackEvent { e =>
-      if (window.screens.exists(_ eq this)) e.key == Key.Back && back()
-      else {
-        unback()
-        false
-      }
-    }
     // where the focus goes when it has nowhere else: the showing screen's own default
     focus.home @= (() => active() match {
       case Some(u: UIScreen) => Some(u.defaultFocus())
@@ -248,6 +237,22 @@ trait ScreenManager extends TaskSupport {
       swap(screen, push = false).startUnit()
       true
     case None => false
+  }
+
+  /** Whether there is a screen before this one for Back to go to. */
+  def canGoBack: Boolean = backStack.nonEmpty
+
+  /** Back's last say, for as long as this is its window's manager (the focus layer asks it after the window's Back
+    * handlers): the showing screen's Back (`UIScreen.backKey`, "screen.back": back to the screen before), or for a
+    * screen of another kind Back itself. Whether it took the key. */
+  private[everyui] def backKey(e: KeyEvent): Boolean = active() match {
+    case Some(u: UIScreen) => u.backKey(e) match {
+      case Some(f) =>
+        f()
+        true
+      case None => false
+    }
+    case _ => e.key == Key.Back && back()
   }
 
   /** Back to the screen before this one: whether there was one (at the first, Back is left to the platform). */

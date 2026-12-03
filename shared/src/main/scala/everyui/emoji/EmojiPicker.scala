@@ -5,7 +5,9 @@ import everyui.component.types.Semantics
 import everyui.event.{Key, KeyEvent}
 import everyui.focus.Focus
 import everyui.font.MaterialIcon
-import everyui.i18n.Direction
+import everyui.i18n.{Direction, Words}
+import everyui.keymap.Chord
+import everyui.seam.{KeyCommand, Keys}
 import everyui.kit.SearchField
 import everyui.list.ListRow
 import everyui.render.Platform
@@ -131,8 +133,8 @@ class EmojiPicker(columns: Int = EmojiPicker.columns) extends Container {
     size.width @= across
     focusable @= true
 
-    override def keepsEvent(e: KeyEvent): Boolean = e.key == Key.ArrowDown || e.key == Key.ArrowUp ||
-      e.key == Key.ArrowLeft || e.key == Key.ArrowRight || e.key == Key.Enter
+    override def keysFor(e: KeyEvent): Option[() => Unit] = EmojiPicker.this.keys.find(e, EmojiPicker.this)
+    override def keysListed: List[everyui.keymap.Command] = EmojiPicker.this.keys.listed(EmojiPicker.this)
   }
   grid.content.children += cells
   private val name = new TextView {
@@ -216,32 +218,27 @@ class EmojiPicker(columns: Int = EmojiPicker.columns) extends Container {
     chosen @= emoji
   }
 
-  /** The arrows move the light through the grid (Up from its first row back to the field), Enter chooses. */
-  private def moved(k: KeyEvent): Unit = {
+  /** Its keys (`EmojiPicker.keys`), the grid's while it has the focus, to rebind, unbind or add to here alone. */
+  lazy val keys: Keys[EmojiPicker] = EmojiPicker.keys.derive()
+
+  // the light moved `by` cells through the grid, kept in sight
+  private[emoji] def step(by: Int): Unit = {
     val n = shown().size
-    val forward = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
-    val back = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
-    val next = k.key match {
-      case Key.ArrowDown => lit() + columns
-      case Key.ArrowUp => lit() - columns
-      case `forward` => lit() + 1
-      case `back` => lit() - 1
-      case _ => -2
-    }
-    if (next != -2 && n > 0) {
+    val next = lit() + by
+    if (n > 0) {
       lit @= math.max(0, math.min(n - 1, next))
       val top = (lit() / columns) * cell
       if (top < grid.offset()) grid.scrollTo(top)
       else if (top + cell > grid.offset() + grid.size.height()) grid.scrollTo(top + cell - grid.size.height())
     }
   }
+  // the one the light is on chosen; Up from the first row back to the field, else a row up
+  private[emoji] def chooseLit(): Unit = shown().lift(lit()).foreach(choose)
+  private[emoji] def up(): Unit = if (lit() < columns) field.focus() else step(-columns)
+  private[emoji] def perRow: Int = columns
   field.exitFocus(Key.ArrowDown, cells)
-  cells.event.key.down.attach { k =>
-    if (k.key == Key.Enter) shown().lift(lit()).foreach(choose)
-    // Up from the first row: back to the field
-    else if (k.key == Key.ArrowUp && lit() < columns) field.focus()
-    else moved(k)
-  }
+  // (a press given straight to the grid: through the focus layer, a command runs where `keysFor` finds it)
+  cells.event.key.down.attach(k => cells.keysFor(k).foreach(f => f()))
 
   override def focus(): Unit = field.focus()
 
@@ -249,6 +246,19 @@ class EmojiPicker(columns: Int = EmojiPicker.columns) extends Container {
 }
 
 object EmojiPicker {
+  private def command(id: String, word: String, chord: String)(run: EmojiPicker => Unit): KeyCommand[EmojiPicker] =
+    new KeyCommand[EmojiPicker](id, () => Words(word), List(Chord.parse(chord)), p => Some(() => run(p)))
+
+  /** Every emoji picker's keys while its grid has the focus (`everyui.seam.Keys`): the arrows move the light, Down and
+    * Up a row ("emoji.down", "emoji.up": Up from the first row back to the field), the arrow the words run towards to the
+    * next and the other back ("emoji.next", "emoji.previous"), and Enter chooses the one lit ("emoji.choose"). */
+  val keys: Keys[EmojiPicker] = Keys[EmojiPicker](
+    command("emoji.down", "keys.down", "ArrowDown")(p => p.step(p.perRow)),
+    command("emoji.up", "keys.up", "ArrowUp")(p => p.up()),
+    command("emoji.next", "keys.next", "Onward")(p => p.step(1)),
+    command("emoji.previous", "keys.previous", "Backward")(p => p.step(-1)),
+    command("emoji.choose", "keys.choose", "Enter")(p => p.chooseLit()))
+
   /** How many emoji a row holds, how big a cell is, how big an emoji in it is, and how many rows show. */
   val columns: Int = 8
   val cell: Double = 38.0

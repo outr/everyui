@@ -3,7 +3,7 @@ package everyui.component
 import everyui.Color
 import everyui.component.types.Semantics
 import everyui.easing.Easing
-import everyui.event.{Key, KeyEvent, PointerDrag}
+import everyui.event.{KeyEvent, PointerDrag}
 import everyui.i18n.Direction
 import everyui.kit.Mirror
 import everyui.render.Platform
@@ -95,8 +95,12 @@ class Switch(label: String = "", val on: Var[Boolean] = Var(false), width: Optio
   children += track
 
   on.attach(v => slide(if (v) 1.0 else 0.0))
-  // once a press: a held key's repeats flip nothing
-  event.key.down.attach(e => if (keepsEvent(e) && !Platform.keyRepeat()) on @= !on())
+  /** Its keys (`Switch.keys`), to rebind, unbind or add to here alone. */
+  lazy val keys: everyui.seam.Keys[Switch] = Switch.keys.derive()
+  override def keysFor(e: KeyEvent): Option[() => Unit] = keys.find(e, this)
+  override def keysListed: List[everyui.keymap.Command] = keys.listed(this)
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  event.key.down.attach(e => keysFor(e).foreach(f => f()))
   tapSlop @= true
   // what a screen reader's press, or a platform's click after a tap the drag already took, arrives as
   event.click.attach { e =>
@@ -113,8 +117,6 @@ class Switch(label: String = "", val on: Var[Boolean] = Var(false), width: Optio
     }
     take
   })
-
-  override def keepsEvent(e: KeyEvent): Boolean = !disabled() && (e.key == Key.Enter || e.key == Key.Space)
 
   private def diameter: Double =
     if (pressed()) Switch.pressedThumb else Switch.offThumb + progress() * (Switch.onThumb - Switch.offThumb)
@@ -149,6 +151,13 @@ class Switch(label: String = "", val on: Var[Boolean] = Var(false), width: Optio
 }
 
 object Switch {
+  /** Every switch's keys (`everyui.seam.Keys`): Enter and Space flip it ("switch.toggle"), once a press (a held key's
+    * repeats flip nothing), unless it is disabled. */
+  val keys: everyui.seam.Keys[Switch] = everyui.seam.Keys[Switch](
+    new everyui.seam.KeyCommand[Switch]("switch.toggle", () => everyui.i18n.Words("keys.toggle"),
+      List("Enter", "Shift+Enter", "Space", "Shift+Space").map(everyui.keymap.Chord.parse), s =>
+        if (s.disabled()) None else Some(() => if (!Platform.keyRepeat()) s.on @= !s.on())))
+
   val trackWidth: Double = 52.0
   val trackHeight: Double = 32.0
   /** The thumb's size off, on, and while pressed. */

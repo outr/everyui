@@ -2,8 +2,10 @@ package everyui.slider
 
 import everyui.component.Container
 import everyui.component.types.{SemanticRange, Semantics}
-import everyui.event.{Key, KeyEvent, PointerDrag}
-import everyui.i18n.Direction
+import everyui.event.{KeyEvent, PointerDrag}
+import everyui.i18n.Words
+import everyui.keymap.Chord
+import everyui.seam.{KeyCommand, Keys}
 import everyui.theme.Theme
 import reactify.*
 
@@ -45,10 +47,10 @@ class RangeSlider(val start: Var[Double], val end: Var[Double], min: Double = 0.
   private val track = new SliderTrack(range, vertical, start(), end(), !disabled())
   /** The thumb that sets `start`. */
   val startThumb: SliderThumb = new SliderThumb(SliderTrack.thumb(!disabled()), startPressed(), false, !disabled(),
-    bubble(start(), startPressed(), startKeyed()), vertical, e => keeps(e, true))
+    bubble(start(), startPressed(), startKeyed()), vertical, keyed = e => thumbKeys(e, true))
   /** The thumb that sets `end`. */
   val endThumb: SliderThumb = new SliderThumb(SliderTrack.thumb(!disabled()), endPressed(), false, !disabled(),
-    bubble(end(), endPressed(), endKeyed()), vertical, e => keeps(e, false))
+    bubble(end(), endPressed(), endKeyed()), vertical, keyed = e => thumbKeys(e, false))
 
   if (vertical) {
     size.width @= thickness
@@ -71,8 +73,6 @@ class RangeSlider(val start: Var[Double], val end: Var[Double], min: Double = 0.
   children ++= List(track, startThumb, endThumb)
   startThumb.focused.attach(f => if (!f) startKeyed @= false)
   endThumb.focused.attach(f => if (!f) endKeyed @= false)
-  startThumb.event.key.down.attach(e => key(e, true))
-  endThumb.event.key.down.attach(e => key(e, false))
 
   private val drag = new PointerDrag(this, (x, y) => move(track.valueAt(x, y)), () => {
     startPressed @= false
@@ -114,12 +114,15 @@ class RangeSlider(val start: Var[Double], val end: Var[Double], min: Double = 0.
     if (startPressed()) start @= range.start(v, end(), minGap)
     else if (endPressed()) end @= range.end(v, start(), minGap)
 
-  private def keeps(e: KeyEvent, first: Boolean): Boolean =
-    !disabled() && (e.key == Key.Enter || range.key(e, if (first) start() else end(), vertical, Direction.rtl()).nonEmpty)
+  /** Its thumbs' keys (`RangeSlider.keys`), to rebind, unbind or add to here alone. */
+  lazy val keys: Keys[SliderKey] = RangeSlider.keys.derive()
+  override def keysListed: List[everyui.keymap.Command] = keys.listed(moving(true))
 
-  private def key(e: KeyEvent, first: Boolean): Unit =
-    if (e.key == Key.Enter) (if (first) endThumb else startThumb).focus()
-    else range.key(e, if (first) start() else end(), vertical, Direction.rtl()).foreach { v =>
+  private def thumbKeys(e: KeyEvent, first: Boolean): Option[() => Unit] = if (disabled()) None else keys.find(e, moving(first))
+
+  // the start's value or the end's, for its keys: kept apart from the other, shown while moving, and the change done
+  private def moving(first: Boolean): SliderKey =
+    new SliderKey(range, if (first) start() else end(), vertical, v => {
       if (first) {
         startKeyed @= true
         start @= range.start(v, end(), minGap)
@@ -129,7 +132,7 @@ class RangeSlider(val start: Var[Double], val end: Var[Double], min: Double = 0.
         end @= range.end(v, start(), minGap)
       }
       onChangeEnd @= ((start(), end()))
-    }
+    }, Some(() => (if (first) endThumb else startThumb).focus()))
 
   private def bubble(v: Double, pressed: Boolean, keyed: Boolean): Option[String] = showValue match {
     case ValueLabel.Always => Some(format(v))
@@ -138,4 +141,15 @@ class RangeSlider(val start: Var[Double], val end: Var[Double], min: Double = 0.
   }
 
   override def kind: String = "RangeSlider(" + label + ")"
+}
+
+object RangeSlider {
+  /** Every range's thumbs' keys (`everyui.seam.Keys`): a slider's (`Slider.keys`), which they follow, and OK to the
+    * other thumb ("range.other"), which is how a remote gets there. */
+  val keys: Keys[SliderKey] = {
+    val k = Slider.keys.derive()
+    k.add(new KeyCommand[SliderKey]("range.other", () => Words("keys.next"), List(Chord("Enter"), Chord("Enter", shift = true)),
+      c => c.other))
+    k
+  }
 }

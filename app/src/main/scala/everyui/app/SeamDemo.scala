@@ -328,6 +328,8 @@ object SeamDemo {
     check("dialog keymap", dialogLayer && dialogs == 1 && Keymap.layers().isEmpty)
     // the chat's and Markdown's seams, as an app uses them
     ChatSeamProbe.run(owner, (what, ok) => check(what, ok))
+    // Phase 2: the rest of the kinds' keys, a screen's Back and focus travel
+    RestSeamProbe.run(owner, (what, ok) => check(what, ok))
 
     ui.children -= owner
     owner.dispose()

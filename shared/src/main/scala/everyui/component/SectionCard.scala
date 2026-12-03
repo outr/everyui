@@ -2,7 +2,6 @@ package everyui.component
 
 import everyui.Color
 import everyui.component.types.{FontWeight, Semantics}
-import everyui.event.Key
 import everyui.focus.Focus
 import everyui.font.MaterialIcon
 import everyui.i18n.Direction
@@ -114,6 +113,8 @@ class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) 
     cursor := (if (toggles()) "pointer" else "")
     semantics := (if (toggles()) Semantics.disclosure(title(), open())
       else Semantics.heading(if (sub) 4 else 3).copy(label = title()))
+
+    override def keysListed: List[everyui.keymap.Command] = SectionCard.this.keys.listed(SectionCard.this)
   }
   /** A sub-section's header's ground, dim, rounded and set in as the light is, across the whole header; none for a
     * card's own header. */
@@ -187,7 +188,12 @@ class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) 
       open @= !open()
     }
   }
-  toggle.event.key.down.attach(k => if (toggles() && k.key == Key.Space) open @= !open())
+  /** Its toggle's keys (`SectionCard.keys`), to rebind, unbind or add to here alone: heard as they come to the toggle,
+    * and left to go on, as Space always was. */
+  lazy val keys: everyui.seam.Keys[SectionCard] = SectionCard.keys.derive()
+  toggle.event.key.down.attach(k => keys.find(k, this).foreach(f => f()))
+  // opened or closed, where its toggle is a button
+  private[component] def fold(): Option[() => Unit] = if (toggles()) Some(() => open @= !open()) else None
 
   // the toggle's parts: the chevron, the leading where there is one, the title; one dropped is taken apart
   private def drawToggle(): Unit = {
@@ -323,6 +329,12 @@ class SectionCard(val open: Var[Boolean] = Var(true), val sub: Boolean = false) 
 }
 
 object SectionCard {
+  /** Every card's toggle's keys (`everyui.seam.Keys`): Space opens or closes it ("section.toggle"), where its toggle
+    * is a button (Enter does, by a click); heard, and left to go on. */
+  val keys: everyui.seam.Keys[SectionCard] = everyui.seam.Keys[SectionCard](
+    new everyui.seam.KeyCommand[SectionCard]("section.toggle", () => everyui.i18n.Words("keys.fold"),
+      List(everyui.keymap.Chord("Space")), c => c.fold()))
+
   /** How wide the card's edge is, and how round its corners. */
   val edge: Double = 1.0
   val radius: Double = 10.0

@@ -3,9 +3,9 @@ package everyui.kit
 import everyui.Color
 import everyui.component.{Container, MaterialIconView, TextView}
 import everyui.component.types.{SemanticRange, Semantics}
-import everyui.event.{Key, KeyEvent}
+import everyui.event.KeyEvent
 import everyui.font.MaterialIcon
-import everyui.i18n.{Direction, Words}
+import everyui.i18n.Words
 import everyui.list.ListRow
 import everyui.theme.{FocusLook, Theme, UiScale}
 import reactify.*
@@ -66,23 +66,12 @@ class ScaleControl(label: String = "") extends Container {
   children ++= List(less, middle, more)
   // Enter, and OK on a remote, click it where it stands
   event.click.attach(_ => UiScale.reset())
-  event.key.down.attach { e =>
-    if (steps(e) > 0) UiScale.larger()
-    else if (steps(e) < 0) UiScale.smaller()
-  }
-
-  // a step larger (1), smaller (-1), or none (0): the arrows along it, mirrored right to left, and - and + (= unshifted)
-  private def steps(e: KeyEvent): Int = {
-    val forward = if (Direction.rtl()) -1 else 1
-    if (e.ctrl || e.meta || e.alt) 0
-    else if (e.key == Key.ArrowRight) forward
-    else if (e.key == Key.ArrowLeft) -forward
-    else if (e.name == "+" || e.name == "=") 1
-    else if (e.name == "-") -1
-    else 0
-  }
-
-  override def keepsEvent(e: KeyEvent): Boolean = steps(e) != 0
+  /** Its keys (`ScaleControl.keys`), to rebind, unbind or add to here alone. */
+  lazy val keys: everyui.seam.Keys[ScaleControl] = ScaleControl.keys.derive()
+  override def keysFor(e: KeyEvent): Option[() => Unit] = keys.find(e, this)
+  override def keysListed: List[everyui.keymap.Command] = keys.listed(this)
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  event.key.down.attach(e => keysFor(e).foreach(f => f()))
 
   // − or +: its glyph, faded where `can` says it can go no further, with what it does as its tooltip
   private def part(glyph: MaterialIcon, tip: String, act: () => Unit, can: () => Boolean): Container = new Container {
@@ -108,6 +97,16 @@ class ScaleControl(label: String = "") extends Container {
 }
 
 object ScaleControl {
+  private def command(id: String, word: String, chords: String*)(run: () => Unit): everyui.seam.KeyCommand[ScaleControl] =
+    new everyui.seam.KeyCommand[ScaleControl](id, () => Words(word), chords.toList.map(everyui.keymap.Chord.parse),
+      _ => Some(run))
+
+  /** Every scale control's keys (`everyui.seam.Keys`): the arrow the words run towards, + and = (+ unshifted) a step
+    * larger ("scale.larger"), the other arrow and - a step smaller ("scale.smaller"), Shift held or not. */
+  val keys: everyui.seam.Keys[ScaleControl] = everyui.seam.Keys[ScaleControl](
+    command("scale.larger", "keys.zoomIn", "Onward", "Shift+Onward", "+", "Shift++", "=", "Shift+=")(() => UiScale.larger()),
+    command("scale.smaller", "keys.zoomOut", "Backward", "Shift+Backward", "-", "Shift+-")(() => UiScale.smaller()))
+
   /** How tall it is, and how wide each of − and + is. */
   val height: Double = 36.0
   /** How wide the percentage is. */

@@ -59,6 +59,15 @@ object Chord {
   /** The key of a chord every press is, whatever is held with it (`any`). */
   val AnyKey: String = "AnyKey"
 
+  /** Back by each of the platforms' names for it (`Key.Back`: a remote's, a TV browser's GoBack, a mouse's back button),
+    * as a command bound to Back by default takes it. */
+  val backNames: List[String] = List("Back", "BrowserBack", "GoBack", "XF86Back")
+
+  /** Back as chords, by each of its names (`backNames`), and with a modifier held as well: a desktop's Alt+Left and
+    * Cmd+[ come as BrowserBack with theirs (`History.named`), and Back meant Back whatever was held with it. */
+  def back: List[Chord] = backNames.flatMap(n => List(Chord(n), Chord(n, alt = true), Chord(n, meta = true),
+    Chord(n, ctrl = true), Chord(n, shift = true)))
+
   /** Every press, whatever is held with it: a command that looks at the press itself to decide (a list's `keys` given as
     * one function, its "legacy" command). */
   def any: Chord = Chord(AnyKey)

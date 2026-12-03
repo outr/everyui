@@ -3403,6 +3403,13 @@ list of `MarkdownBlock => List[BlockAction]`. The code block's Copy, which had b
 `BlockAction.copyQuote`. An app's "Run" on a code block or "Copy as CSV" on a table is one more provider. Nothing is
 kept for a block no provider gives an action, so a plain message pays nothing for the seam.
 
+Focus travel and a screen's Back are seams too (Phase 2, 0.1.80): where an arrow leaving a container goes is its
+`focusTravel`, a Policy whose default (`FocusTravel.stated`) reads what the container stated, asked as the arrow comes
+so an exit can follow what shows; and the screen manager's Back is the showing screen's `screen.back` command, asked
+last of all (after a dialog's Back and `Focus.onBack`), so a screen unbinds or replaces it, rather than a hook on the
+window. A kind's keys on an instance are made lazily, the first time a key asks, so a kind given keys costs nothing
+until one comes.
+
 ## Seams: the kernel, `everyui.seam` (2026-11-30)
 
 Matt asked why small app requests kept needing EveryUI changes. The audit (2026-11-30) found EveryUI's base layer built

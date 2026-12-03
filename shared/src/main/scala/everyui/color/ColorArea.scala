@@ -3,7 +3,10 @@ package everyui.color
 import everyui.component.Container
 import everyui.component.types.Semantics
 import everyui.event.{Key, KeyEvent}
+import everyui.i18n.Words
+import everyui.keymap.Chord
 import everyui.render.Platform
+import everyui.seam.{KeyCommand, Keys}
 import everyui.theme.{FocusLook, Theme}
 import everyui.{Color, Gradient}
 import reactify.*
@@ -56,28 +59,57 @@ class ColorArea(hsv: Var[Hsv], width: Double, height: Double) extends Container 
 
   private val drag = new ColorDrag(this, (x, y) => hsv @= hsv().copy(saturation = Hsv.unit(x / width), value = Hsv.unit(1.0 - y / height)))
 
-  event.key.down.attach(e => key(e))
+  /** Its keys (`ColorArea.keys`), to rebind, unbind or add to here alone. */
+  lazy val keys: Keys[ColorArea.KeyCtx] = ColorArea.keys.derive()
+  override def keysFor(e: KeyEvent): Option[() => Unit] = keys.find(e, new ColorArea.KeyCtx(this, e))
+  override def keysListed: List[everyui.keymap.Command] = keys.listed(new ColorArea.KeyCtx(this, KeyEvent(Key.Other, "")))
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  event.key.down.attach(k => keysFor(k).foreach(f => f()))
 
-  override def keepsEvent(e: KeyEvent): Boolean =
-    if (keyboard || adjusting()) e.key == Key.ArrowLeft || e.key == Key.ArrowRight || e.key == Key.ArrowUp ||
-      e.key == Key.ArrowDown || e.key == Key.PageUp || e.key == Key.PageDown || e.name == "Home" || e.name == "End" ||
-      (adjusting() && (e.key == Key.Enter || e.key == Key.Back))
-    else e.key == Key.Enter
-
-  private def key(e: KeyEvent): Unit = {
-    val by = if (e.shift) 0.1 else 0.01
+  // whether the arrows move the thumb: always with a keyboard at hand, on a remote once OK has started it
+  private[color] def arrows: Boolean = keyboard || adjusting()
+  // whether OK starts and stops moving the thumb: on a remote
+  private[color] def remote: Boolean = !keyboard
+  // saturation and value moved by `s` and `v`, or saturation set to `to`
+  private[color] def moveBy(s: Double, v: Double): Unit = {
     val now = hsv()
-    if (e.key == Key.ArrowLeft) hsv @= now.copy(saturation = Hsv.unit(now.saturation - by))
-    else if (e.key == Key.ArrowRight) hsv @= now.copy(saturation = Hsv.unit(now.saturation + by))
-    else if (e.key == Key.ArrowUp) hsv @= now.copy(value = Hsv.unit(now.value + by))
-    else if (e.key == Key.ArrowDown) hsv @= now.copy(value = Hsv.unit(now.value - by))
-    else if (e.key == Key.PageUp) hsv @= now.copy(value = Hsv.unit(now.value + 0.1))
-    else if (e.key == Key.PageDown) hsv @= now.copy(value = Hsv.unit(now.value - 0.1))
-    else if (e.name == "Home") hsv @= now.copy(saturation = 0.0)
-    else if (e.name == "End") hsv @= now.copy(saturation = 1.0)
-    else if (e.key == Key.Enter && !keyboard) adjusting @= !adjusting()
-    else if (e.key == Key.Back) adjusting @= false
+    hsv @= now.copy(saturation = Hsv.unit(now.saturation + s), value = Hsv.unit(now.value + v))
   }
+  private[color] def saturate(to: Double): Unit = hsv @= hsv().copy(saturation = to)
 
   override def kind: String = "ColorArea"
+}
+
+object ColorArea {
+  /** What an area's key commands act on: the area, and the press (Shift moving it ten times as far). */
+  final class KeyCtx(val area: ColorArea, val event: KeyEvent)
+
+  private def command(id: String, word: String, chords: String*)(run: KeyCtx => Option[() => Unit]): KeyCommand[KeyCtx] =
+    new KeyCommand[KeyCtx](id, () => Words(word), chords.toList.map(Chord.parse), run)
+  // a step of saturation `s` and value `v`, ten with Shift, where the arrows move the thumb
+  private def step(c: KeyCtx, s: Double, v: Double): Option[() => Unit] =
+    if (!c.area.arrows) None
+    else {
+      val by = if (c.event.shift) 0.1 else 0.01
+      Some(() => c.area.moveBy(s * by, v * by))
+    }
+  private def when(c: KeyCtx)(f: => Unit): Option[() => Unit] = if (c.area.arrows) Some(() => f) else None
+
+  /** Every colour area's keys (`everyui.seam.Keys`), where the arrows move its thumb (always with a keyboard at hand,
+    * on a remote once OK has started it): Left and Right its saturation a hundredth, a tenth with Shift ("color.left",
+    * "color.right"), Up and Down its value ("color.up", "color.down"), Page Up and Down its value a tenth
+    * ("color.pageUp", "color.pageDown"), Home and End to no colour and all of it ("color.none", "color.full"); and on a
+    * remote OK starts and stops moving it ("color.adjust") and Back stops ("color.stop"). */
+  val keys: Keys[KeyCtx] = Keys[KeyCtx](
+    command("color.left", "keys.left", "ArrowLeft", "Shift+ArrowLeft")(c => step(c, -1.0, 0.0)),
+    command("color.right", "keys.right", "ArrowRight", "Shift+ArrowRight")(c => step(c, 1.0, 0.0)),
+    command("color.up", "keys.up", "ArrowUp", "Shift+ArrowUp")(c => step(c, 0.0, 1.0)),
+    command("color.down", "keys.down", "ArrowDown", "Shift+ArrowDown")(c => step(c, 0.0, -1.0)),
+    command("color.pageUp", "keys.pageUp", "PageUp", "Shift+PageUp")(c => when(c)(c.area.moveBy(0.0, 0.1))),
+    command("color.pageDown", "keys.pageDown", "PageDown", "Shift+PageDown")(c => when(c)(c.area.moveBy(0.0, -0.1))),
+    command("color.none", "keys.first", "Home", "Shift+Home")(c => when(c)(c.area.saturate(0.0))),
+    command("color.full", "keys.last", "End", "Shift+End")(c => when(c)(c.area.saturate(1.0))),
+    command("color.adjust", "keys.activate", "Enter", "Shift+Enter")(c =>
+      if (c.area.remote) Some(() => c.area.adjusting @= !c.area.adjusting()) else None),
+    command("color.stop", "keys.close", "Back", "BrowserBack", "GoBack", "XF86Back")(c => if (c.area.adjusting()) Some(() => c.area.adjusting @= false) else None))
 }

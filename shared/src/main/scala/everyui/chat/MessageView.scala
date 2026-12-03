@@ -5,11 +5,12 @@ import everyui.component.{Button, ButtonStyle, Component, Container, Row, TextVi
 import everyui.component.types.{FontWeight, TextDirection}
 import everyui.event.{Key, KeyEvent}
 import everyui.focus.Focus
-import everyui.i18n.Direction
+import everyui.i18n.{Direction, Words}
+import everyui.keymap.Chord
 import everyui.kit.Spinner
 import everyui.list.ListRow
 import everyui.render.Platform
-import everyui.seam.{Policy, Stack, StackItem}
+import everyui.seam.{KeyCommand, Keys, Policy, Stack, StackItem}
 import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
@@ -283,7 +284,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     }
     // pressed (a click, Enter, OK) while there are highlights to go to; the keys out of it as out of the actions
     val made = new Container {
-      override def keepsKey(key: Key): Boolean = key == Key.Enter && jumps
+      override def keysFor(e: KeyEvent): Option[() => Unit] = MessageView.this.keys.find(e, new MessageView.KeyCtx(MessageView.this, "attention"))
     }
     made.layout @= Some(everyui.layout.HorizontalLayout(messageLook.gap, true))
     made.children ++= List(glyph, said)
@@ -295,10 +296,8 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
         jump()
       }
     }
-    made.event.key.down.attach { e =>
-      if (e.key == Key.Enter && jumps) jump()
-      else if (e.key == Key.Escape || e.key == Key.Back) out.foreach(_.focus())
-    }
+    // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+    made.event.key.down.attach(e => made.keysFor(e).foreach(f => f()))
     val forward = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
     val back = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
     made.exitAction(forward, () => onwardFrom("attention"))
@@ -425,7 +424,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
       forward = () => onwardFrom("replies"),
       up = () => out.foreach(_.focus()),
       down = () => actionButtons.headOption.orElse(out).foreach(_.focus()),
-      out = () => out.foreach(_.focus()))
+      out = () => out.foreach(_.focus()), keys = ctx.transcript.map(_.replyKeys).getOrElse(QuickReplies.keys))
     r.position.left := at(r.size.width())
     r
   }
@@ -444,6 +443,14 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   /** The words under the bubble saying what it asks, where they have been made. */
   private[chat] def asking: Option[Container] = note
   /** The words under the bubble, where a press on them brings its highlights into view. */
+  /** The keys its parts answer to (`MessageView.keys`): its transcript's (`Transcript.messageKeys`), else every
+    * message's. */
+  def keys: Keys[MessageView.KeyCtx] = ctx.transcript.map(_.messageKeys).getOrElse(MessageView.keys)
+  // back to the transcript, where it is in one
+  private[chat] def leave(): Unit = out.foreach(_.focus())
+  private[chat] def hasOut: Boolean = out.nonEmpty
+  private[chat] def jumpable: Boolean = jumps
+
   private[chat] def jumper: Option[Container] = note.filter(_ => jumps)
 
   // the bubble's fill and edge as `tone` gives them, bound again as what it asks or where it goes is first made, to
@@ -581,8 +588,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
         a.action()
         if (a.done.nonEmpty) announce(a.done)
       }, ButtonStyle.Text, Some(a.icon), messageLook.smallPoints) {
-        override def keepsEvent(e: KeyEvent): Boolean =
-          e.key == Key.Escape || e.key == Key.Back || super.keepsEvent(e)
+        override def keysFor(e: KeyEvent): Option[() => Unit] = MessageView.this.keys.find(e, new MessageView.KeyCtx(MessageView.this, "actions"))
       }
     }.toVector
     buttons.zipWithIndex.foreach { case (b, i) =>
@@ -590,7 +596,6 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
         // (the list itself, not the nearest of what it holds; up onto the answers over them, where it has some)
         b.exitAction(Key.ArrowUp, () => replying.flatMap(_.bottom).getOrElse(o).focus())
         b.exitAction(Key.ArrowDown, () => o.focus())
-        b.event.key.down.attach(e => if (e.key == Key.Escape || e.key == Key.Back) o.focus())
       }
       if (i > 0) b.exitFocus(back, buttons(i - 1))
       else out.foreach(_ => b.exitAction(back, () => backFrom("actions")))
@@ -704,6 +709,19 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
 }
 
 object MessageView {
+  /** What a message's key commands act on: the message, and the part of it with the focus (`from`): "attention" its
+    * note over the words, "actions" one of its actions under them. */
+  final class KeyCtx(val view: MessageView, val from: String)
+
+  /** Every message's keys (`everyui.seam.Keys`), a transcript's following them (`Transcript.messageKeys`): Enter on its
+    * note goes to what it points at, where it has highlights to go to ("message.jump"), and Escape or Back from the
+    * note or an action goes back to the transcript ("message.out"; from an action always kept). */
+  val keys: Keys[KeyCtx] = Keys[KeyCtx](
+    new KeyCommand[KeyCtx]("message.jump", () => Words("keys.activate"), List(Chord("Enter")), c =>
+      if (c.from == "attention" && c.view.jumpable) Some(() => c.view.jump()) else None),
+    new KeyCommand[KeyCtx]("message.out", () => Words("keys.close"), Chord("Escape") :: Chord.back, c =>
+      if (c.from == "actions" || c.view.hasOut) Some(() => c.view.leave()) else None))
+
   /** EveryUI's own places over a message's words and under its bubble, drawn by the view itself. */
   val directionItem: StackItem[MessageCtx] = StackItem("direction", (_: MessageCtx) => None, focusable = false)
   val attentionItem: StackItem[MessageCtx] = StackItem("attention", (_: MessageCtx) => None)

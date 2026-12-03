@@ -395,6 +395,30 @@ class Container(node: RenderNode = Nodes.container()) extends Component(node) {
     exitActions = exitActions - direction
   }
 
+  /** What this container stated for an arrow leaving it `direction`'s way (`exitFocus`, `stopFocus`, `exitAction`), an
+    * action before an exit: what `FocusTravel.stated`, every container's travel by default, does. */
+  def statedExit(direction: everyui.event.Key): Option[everyui.focus.FocusExit] = focusAction(direction) match {
+    case Some(action) => Some(everyui.focus.FocusExit.Run(action))
+    case None => focusExit(direction) match {
+      case Some(Some(target)) => Some(everyui.focus.FocusExit.To(target))
+      case Some(None) => Some(everyui.focus.FocusExit.Stop)
+      case None => None
+    }
+  }
+
+  /** Where an arrow leaving this container goes, nothing inside it lying that way (`FocusTravel`): as the app says
+    * (`Container.defaults.focusTravel`: what it stated), until it is given its own. */
+  def focusTravel: everyui.seam.Policy[everyui.focus.FocusTravel] = handOffsMade.travel
+
+  // whether it was given a travel of its own (`focusTravel` asked for), which `Focus.unstated` takes as stating its exits
+  private[everyui] def travelsOwnWay: Boolean = handOffs != null && handOffs.travelMade
+
+  /** What an arrow leaving this container `direction`'s way from `from` does, by its travel (`focusTravel`). */
+  def travelFrom(direction: everyui.event.Key, from: Component): Option[everyui.focus.FocusExit] = {
+    val travel = if (handOffs == null) Container.defaults.focusTravel() else handOffs.travelled
+    travel.exit(this, direction, from)
+  }
+
   /** What an arrow leaving this container `direction`'s way does instead of moving, when the container says. */
   def focusAction(direction: everyui.event.Key): Option[() => Unit] = exitActions.get(direction)
 
@@ -405,6 +429,10 @@ class Container(node: RenderNode = Nodes.container()) extends Component(node) {
   /** The part of this container that had the focus last: where an arrow coming back into it lands, when it states no
     * entry. Kept by [[everyui.focus.Focus]]. */
   private[everyui] var remembered: Option[Component] = None
+
+  /** The part of this container that had the focus last (`remembered`), read only: where an app-built rail or split
+    * lands an arrow coming back. */
+  def lastFocused: Option[Component] = remembered
 
   // its own focus hand-offs, made the first time one is asked for (`focusSuccessor`, `returnFocus`)
   private[everyui] var handOffs: HandOffs = null
@@ -523,5 +551,9 @@ object Container {
     /** Where the focus goes back to as what was put up closes (`ReturnFocus.before`). */
     val returnFocus: everyui.seam.Policy[everyui.focus.ReturnFocus] =
       new everyui.seam.Policy[everyui.focus.ReturnFocus](everyui.focus.ReturnFocus.before)
+    /** Where an arrow leaving a container goes, nothing inside it lying that way (`FocusTravel.stated`: what each one
+      * stated with `exitFocus`, `stopFocus` and `exitAction`). */
+    val focusTravel: everyui.seam.Policy[everyui.focus.FocusTravel] =
+      new everyui.seam.Policy[everyui.focus.FocusTravel](everyui.focus.FocusTravel.stated)
   }
 }

@@ -76,6 +76,18 @@ class Keys[C](parent: Option[Keys[C]]) {
     found
   }
 
+  /** `find` among the commands `among` takes alone: a screen's keys but its Back (`UIScreen.keys`), heard last. */
+  def findAmong(e: KeyEvent, ctx: C, among: KeyCommand[C] => Boolean): Option[() => Unit] = {
+    var found: Option[() => Unit] = None
+    var left = all
+    while (found.isEmpty && left.nonEmpty) {
+      val c = left.head
+      if (among(c) && Keys.any(chordsOf(c), e) && c.when()) found = c.run(ctx)
+      left = left.tail
+    }
+    found
+  }
+
   /** Every command here that applies (`KeyCommand.when`) and has a chord, as a keymap command run on `ctx`: for a list of
     * shortcuts (`Keymap.listed`), a command palette. Made as it is asked. */
   def listed(ctx: C): List[Command] = all.filter(c => c.when() && chordsOf(c).nonEmpty)

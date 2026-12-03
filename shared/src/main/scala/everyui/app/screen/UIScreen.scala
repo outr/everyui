@@ -28,12 +28,18 @@ trait UIScreen extends Screen with PathActivation {
 
   protected lazy val container: Container = {
     val c = new Container {
-      override def keysFor(e: everyui.event.KeyEvent): Option[() => Unit] = keys.find(e, UIScreen.this)
+      // (but its Back, `screen.back`, which is heard last of all: `backKey`)
+      override def keysFor(e: everyui.event.KeyEvent): Option[() => Unit] = keys.findAmong(e, UIScreen.this, UIScreen.notBack)
       override def keysListed: List[everyui.keymap.Command] = keys.listed(UIScreen.this)
     }
     c.position.`type` @= PositionType.Relative
     c
   }
+
+  /** What `e` does as Back's last say on this screen (`UIScreen.back`, "screen.back"): back to the screen before, by
+    * default, after the focused component, what it is in, the screen's other keys and the window's Back handlers have
+    * all left it. */
+  def backKey(e: everyui.event.KeyEvent): Option[() => Unit] = keys.findAmong(e, this, UIScreen.isBack)
 
   /** What the screen shows, whole: where the focus stops looking for what took the place of something gone (Focus). */
   def screenRoot: Component = container
@@ -136,7 +142,18 @@ trait UIScreen extends Screen with PathActivation {
 }
 
 object UIScreen {
-  /** Every screen's keys (`everyui.seam.Keys`), none to begin with: an app's keys for all its screens, each screen's
-    * (`UIScreen.keys` on the screen) following them. */
-  val keys: everyui.seam.Keys[UIScreen] = everyui.seam.Keys[UIScreen]()
+  /** The id of a screen's Back: back to the screen before ("screen.back"). */
+  val back: String = "screen.back"
+  // a screen's Back, and the rest of its keys
+  private[screen] val isBack: everyui.seam.KeyCommand[UIScreen] => Boolean = _.id == back
+  private[screen] val notBack: everyui.seam.KeyCommand[UIScreen] => Boolean = _.id != back
+
+  /** Every screen's keys (`everyui.seam.Keys`): an app's keys for all its screens, each screen's (`UIScreen.keys` on the
+    * screen) following them. EveryUI's own is Back ("screen.back", by Back's names: `Chord.back`), which goes back to
+    * the screen before where there is one, else passes on to the platform; it is heard last of all, after the window's
+    * Back handlers (`Focus.onBack`, a dialog's), as the screen manager's Back always was. Unbound on a screen, Back there
+    * is the platform's; rebound (to Escape as well), the screen goes back on those. */
+  val keys: everyui.seam.Keys[UIScreen] = everyui.seam.Keys[UIScreen](
+    new everyui.seam.KeyCommand[UIScreen](back, () => everyui.i18n.Words("keys.back"), everyui.keymap.Chord.back,
+      s => if (s.manager.canGoBack) Some(() => { s.manager.back(); () }) else None))
 }

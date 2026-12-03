@@ -4,6 +4,9 @@ import everyui.Color
 import everyui.component.Container
 import everyui.component.types.Semantics
 import everyui.event.{Key, KeyEvent}
+import everyui.i18n.Words
+import everyui.keymap.Chord
+import everyui.seam.{KeyCommand, Keys}
 import everyui.theme.{FocusLook, Theme}
 
 /** One of a picker's sliders, `width` wide: a track through `stops` (over checks, where it runs to see-through), and a
@@ -52,26 +55,40 @@ class ColorSlider(label: String, width: Double, at: => Double, stops: => List[Co
 
   private val drag = new ColorDrag(this, (x, _) => set(Hsv.unit((x - inset) / (width - inset * 2.0))))
 
-  event.key.down.attach(e => key(e))
+  /** Its keys (`ColorSlider.keys`), to rebind, unbind or add to here alone. */
+  lazy val keys: Keys[ColorSlider.KeyCtx] = ColorSlider.keys.derive()
+  override def keysFor(e: KeyEvent): Option[() => Unit] = keys.find(e, new ColorSlider.KeyCtx(this, e))
+  override def keysListed: List[everyui.keymap.Command] = keys.listed(new ColorSlider.KeyCtx(this, KeyEvent(Key.Other, "")))
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  event.key.down.attach(k => keysFor(k).foreach(f => f()))
 
-  override def keepsEvent(e: KeyEvent): Boolean =
-    e.key == Key.ArrowLeft || e.key == Key.ArrowRight || e.key == Key.PageUp || e.key == Key.PageDown ||
-      e.name == "Home" || e.name == "End"
-
-  private def key(e: KeyEvent): Unit = {
-    val by = if (e.shift) step * 10.0 else step
-    if (e.key == Key.ArrowLeft) set(Hsv.unit(at - by))
-    else if (e.key == Key.ArrowRight) set(Hsv.unit(at + by))
-    else if (e.key == Key.PageDown) set(Hsv.unit(at - step * 10.0))
-    else if (e.key == Key.PageUp) set(Hsv.unit(at + step * 10.0))
-    else if (e.name == "Home") set(0.0)
-    else if (e.name == "End") set(1.0)
-  }
+  // moved by `steps` of its step, or set to `to`
+  private[color] def moveBy(steps: Double): Unit = set(Hsv.unit(at + step * steps))
+  private[color] def moveTo(to: Double): Unit = set(to)
 
   override def kind: String = "ColorSlider(" + label + ")"
 }
 
 object ColorSlider {
+  /** What a colour slider's key commands act on: the slider, and the press (Shift moving it ten times as far). */
+  final class KeyCtx(val slider: ColorSlider, val event: KeyEvent)
+
+  private def command(id: String, word: String, chords: String*)(run: KeyCtx => Option[() => Unit]): KeyCommand[KeyCtx] =
+    new KeyCommand[KeyCtx](id, () => Words(word), chords.toList.map(Chord.parse), run)
+
+  /** Every colour slider's keys (`everyui.seam.Keys`): Left and Right a step, ten with Shift ("colorSlider.left",
+    * "colorSlider.right"), Page Up and Down ten ("colorSlider.pageUp", "colorSlider.pageDown"), Home and End to its ends
+    * ("colorSlider.start", "colorSlider.end"). Up and Down leave it. */
+  val keys: Keys[KeyCtx] = Keys[KeyCtx](
+    command("colorSlider.left", "keys.left", "ArrowLeft", "Shift+ArrowLeft")(c =>
+      Some(() => c.slider.moveBy(if (c.event.shift) -10.0 else -1.0))),
+    command("colorSlider.right", "keys.right", "ArrowRight", "Shift+ArrowRight")(c =>
+      Some(() => c.slider.moveBy(if (c.event.shift) 10.0 else 1.0))),
+    command("colorSlider.pageUp", "keys.pageUp", "PageUp", "Shift+PageUp")(c => Some(() => c.slider.moveBy(10.0))),
+    command("colorSlider.pageDown", "keys.pageDown", "PageDown", "Shift+PageDown")(c => Some(() => c.slider.moveBy(-10.0))),
+    command("colorSlider.start", "keys.first", "Home", "Shift+Home")(c => Some(() => c.slider.moveTo(0.0))),
+    command("colorSlider.end", "keys.last", "End", "Shift+End")(c => Some(() => c.slider.moveTo(1.0))))
+
   /** How tall a slider is: room for its thumb and the focus ring round it. */
   val height: Double = 28.0
 }

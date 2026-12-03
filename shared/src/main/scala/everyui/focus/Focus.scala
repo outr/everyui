@@ -321,7 +321,7 @@ object Focus {
           val parts = box.children().filter(child => hasCandidate(child))
           def states(c: Component): Boolean = c match {
             case b: Container => List(Key.ArrowUp, Key.ArrowDown, Key.ArrowLeft, Key.ArrowRight)
-              .exists(d => b.focusExit(d).nonEmpty || b.focusAction(d).nonEmpty)
+              .exists(d => b.focusExit(d).nonEmpty || b.focusAction(d).nonEmpty) || b.travelsOwnWay
             case _ => false
           }
           // each part by what takes the focus in it first, and whether it says where its arrows go

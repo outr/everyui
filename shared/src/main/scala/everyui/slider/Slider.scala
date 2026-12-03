@@ -3,7 +3,9 @@ package everyui.slider
 import everyui.component.Container
 import everyui.component.types.{SemanticRange, Semantics}
 import everyui.event.{KeyEvent, PointerDrag}
-import everyui.i18n.Direction
+import everyui.i18n.Words
+import everyui.keymap.Chord
+import everyui.seam.{KeyCommand, Keys}
 import everyui.theme.Theme
 import reactify.*
 
@@ -78,15 +80,19 @@ class Slider(val value: Var[Double], min: Double = 0.0, max: Double = 1.0, step:
     take
   })
 
-  event.key.down.attach { e =>
-    range.key(e, value(), vertical, Direction.rtl()).foreach { v =>
-      keyed @= true
-      value @= v
-      onChangeEnd @= v
-    }
-  }
+  /** Its keys (`Slider.keys`), to rebind, unbind or add to here alone. */
+  lazy val keys: Keys[SliderKey] = Slider.keys.derive()
+  override def keysFor(e: KeyEvent): Option[() => Unit] = if (disabled()) None else keys.find(e, moving)
+  override def keysListed: List[everyui.keymap.Command] = keys.listed(moving)
+  // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+  event.key.down.attach(k => keysFor(k).foreach(f => f()))
 
-  override def keepsEvent(e: KeyEvent): Boolean = !disabled() && range.key(e, value(), vertical, Direction.rtl()).nonEmpty
+  // its value, for its keys: set by one, it shows while moving and the change is done
+  private def moving: SliderKey = new SliderKey(range, value(), vertical, v => {
+    keyed @= true
+    value @= v
+    onChangeEnd @= v
+  }, None)
 
   private def bubble: Option[String] = showValue match {
     case ValueLabel.Always => Some(format(value()))
@@ -98,6 +104,28 @@ class Slider(val value: Var[Double], min: Double = 0.0, max: Double = 1.0, step:
 }
 
 object Slider {
+  private def command(id: String, word: String, chords: String*)(run: SliderKey => Option[() => Unit]): KeyCommand[SliderKey] =
+    new KeyCommand[SliderKey](id, () => Words(word), chords.toList.map(Chord.parse), run)
+  // the value moved `by` from where it is, where the slider stands `vertical` as the key needs (None the other way:
+  // the arrows across it move the focus on)
+  private def step(c: SliderKey, vertical: Boolean, by: Double): Option[() => Unit] =
+    if (c.vertical != vertical) None else Some(() => c.to(c.scale.snap(c.now + by)))
+
+  /** Every slider's keys, and a range's thumbs' (`everyui.seam.Keys`): the arrows along it a step, with Shift too (on one
+    * lying across, the arrow the words run towards up, "slider.on", the other down, "slider.back", so it runs from the
+    * right in a right-to-left language; on one standing, Up up, "slider.up", and Down down, "slider.down"), Page Up and
+    * Page Down a tenth ("slider.pageUp", "slider.pageDown"), Home and End to its ends ("slider.start", "slider.end").
+    * The arrows across it are left to the focus. */
+  val keys: Keys[SliderKey] = Keys[SliderKey](
+    command("slider.on", "keys.next", "Onward", "Shift+Onward")(c => step(c, vertical = false, c.scale.keyStep)),
+    command("slider.back", "keys.previous", "Backward", "Shift+Backward")(c => step(c, vertical = false, -c.scale.keyStep)),
+    command("slider.up", "keys.up", "ArrowUp", "Shift+ArrowUp")(c => step(c, vertical = true, c.scale.keyStep)),
+    command("slider.down", "keys.down", "ArrowDown", "Shift+ArrowDown")(c => step(c, vertical = true, -c.scale.keyStep)),
+    command("slider.pageUp", "keys.pageUp", "PageUp", "Shift+PageUp")(c => Some(() => c.to(c.scale.snap(c.now + c.scale.pageStep)))),
+    command("slider.pageDown", "keys.pageDown", "PageDown", "Shift+PageDown")(c => Some(() => c.to(c.scale.snap(c.now - c.scale.pageStep)))),
+    command("slider.start", "keys.first", "Home", "Shift+Home")(c => Some(() => c.to(c.scale.min))),
+    command("slider.end", "keys.last", "End", "Shift+End")(c => Some(() => c.to(c.scale.max))))
+
   /** How long a slider is unless it says. */
   val length: Double = 240.0
   /** How thick a slider's box is: a thumb's halo. */

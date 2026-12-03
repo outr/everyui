@@ -5,10 +5,12 @@ import everyui.component.{Container, IconButton}
 import everyui.component.types.Semantics
 import everyui.event.{Key, KeyEvent}
 import everyui.focus.Focus
-import everyui.i18n.Direction
+import everyui.i18n.{Direction, Words}
+import everyui.keymap.Chord
 import everyui.layout.HorizontalLayout
 import everyui.list.VirtualList
 import everyui.render.Platform
+import everyui.seam.{KeyCommand, Keys}
 import everyui.theme.{Icons, Theme}
 import reactify.*
 
@@ -166,19 +168,29 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
     a.zip(b).forall { case (x, y) => x.icon == y.icon && x.label == y.label && x.done == y.done }
 
   private def button(a: MessageAction, index: Int): IconButton = {
-    val b = new IconButton(a.icon, a.label, () => run(index)) {
-      override def keepsEvent(e: KeyEvent): Boolean = e.key == Key.Escape || e.key == Key.Back || super.keepsEvent(e)
-    }
+    val b = new IconButton(a.icon, a.label, () => run(index))
     b.focusable := showing()
-    b.event.key.down.attach(e => if (e.key == Key.Escape || e.key == Key.Back) list.focus())
     b.event.pointer.down.attach(_ => pressed())
     b
   }
+
+  /** Its keys (`MessageActions.keys`), heard from the button with the focus, to rebind, unbind or add to here alone. */
+  lazy val keys: Keys[MessageActions] = MessageActions.keys.derive()
+  override def keysFor(e: KeyEvent): Option[() => Unit] = keys.find(e, this)
+  override def keysListed: List[everyui.keymap.Command] = keys.listed(this)
+  // back to the transcript
+  private[chat] def leave(): Unit = list.focus()
 
   override def kind: String = "MessageActions"
 }
 
 object MessageActions {
+  /** Every message's row of actions' keys (`everyui.seam.Keys`): Escape or Back from one of its buttons goes back to the
+    * transcript ("messageActions.out"). */
+  val keys: Keys[MessageActions] = Keys[MessageActions](
+    new KeyCommand[MessageActions]("messageActions.out", () => Words("keys.close"), Chord("Escape") :: Chord.back,
+      a => Some(() => a.leave())))
+
   /** Space between the bubble and the buttons, and kept from the transcript's edges. */
   val gap: Double = 6.0
   val edge: Double = 4.0
