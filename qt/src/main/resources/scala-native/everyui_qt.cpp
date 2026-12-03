@@ -6012,6 +6012,31 @@ int32_t eui_test_window_mouse(int32_t kind, double x, double y) {
   return eui_test_window_pointer(kind == 1 ? 1 : 3, x, y, 1, 0);
 }
 
+// whether the application's event filters hear the events of its own thread's objects: Qt runs them only on the thread it
+// takes for its main one (the first to touch Qt), which is the application's in a program but not in Scala Native's
+// spec runner, where the layer's own hearing of input (`input`) heard nothing an event sent to the window carried
+static bool filtersHeard() {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+  return QThread::isMainThread();
+#else
+  return true;
+#endif
+}
+
+// while eui_test_window_pointer hands the window an event where the filters are not heard: each widget Qt delivers it
+// to on the application's thread handed to the layer's input first, as the application's filter hands it in a program
+// (Qt's notify hook, QInternal's EventNotifyCallback, which runs on every thread: the window itself is passed over,
+// so Qt finds the widget under the point as it does)
+static bool sendingPointer = false;
+static bool pointerHook(void **data) {
+  QObject *o = static_cast<QObject *>(data[0]);
+  if (!sendingPointer || !app || !input || !o || !o->isWidgetType() || QThread::currentThread() != app->thread())
+    return false;
+  if (!input->eventFilter(o, static_cast<QEvent *>(data[1]))) return false;
+  *static_cast<bool *>(data[2]) = true;
+  return true;
+}
+
 // the pointer at the window's point `x`, `y`: pressed (1), moved (2), released (3), pressed as a double click's second
 // (4: as Qt gives it, its MouseButtonDblClick), come into the window (5) or gone from it (6); `button` 1 primary, 2
 // secondary, 3 middle, 4 back, 5 forward (none for a move); `modifiers` as eui_test_chord's, and 16 for a finger's, the
@@ -6054,7 +6079,11 @@ int32_t eui_test_window_pointer(int32_t kind, double x, double y, int32_t button
   QMouseEvent e(type, to, to, global, kind == 2 ? Qt::NoButton : b, held, heldOf(modifiers),
                 modifiers & 16 ? touchScreen() : QPointingDevice::primaryPointingDevice());
   e.setTimestamp(windowStamp());
+  // (where the filters are not heard, handed to the layer's input as they would hand it: `pointerHook`)
+  static const bool hooked = !filtersHeard() && QInternal::registerCallback(QInternal::EventNotifyCallback, pointerHook);
+  sendingPointer = hooked;
   QCoreApplication::sendEvent(w, &e);
+  sendingPointer = false;
   return e.isAccepted() ? taken : 0;
 }
 
