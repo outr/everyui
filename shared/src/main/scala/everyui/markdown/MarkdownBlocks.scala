@@ -39,7 +39,12 @@ private[markdown] object MarkdownBlocks {
 
   // `block` drawn as it is, with what it is when copied
   private def plain(block: MdBlock, ctx: MarkdownContext, width: => Double, depth: Int): Component = {
-    val view = drawn(block, ctx, width, depth)
+    // by its kind's part (`Markdown.parts`), where the app changed it; else EveryUI's own at once
+    val view = Markdown.parts.of(block) match {
+      case Some(part) if !MarkdownParts.plain(part) =>
+        part(new MarkdownPart(block, () => width, depth, () => drawn(block, ctx, width, depth)))
+      case _ => drawn(block, ctx, width, depth)
+    }
     view.copyAs @= copyAs(block)
     view
   }

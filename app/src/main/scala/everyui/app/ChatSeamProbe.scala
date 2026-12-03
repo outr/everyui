@@ -55,7 +55,8 @@ object ChatSeamProbe {
       c.message.toList.map(x => Action.now("quote", "Quote")(() => ()))))
     val ids = Transcript.messageActions(ctx).map(_.id)
     undo()
-    check("chat actions", ids.lastOption.contains("quote") && Transcript.messageActions.providers().length == 1)
+    check("chat actions", ids.contains("quote") &&
+      Transcript.messageActions.providers().map(_.id) == List("copy", "react", "menu.copy", "menu.author"))
 
     // an entry's lifecycle
     val life = EntryLifecycle(evictable = e => e.id != "typed", version = e => e)

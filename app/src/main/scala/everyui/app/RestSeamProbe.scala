@@ -98,5 +98,26 @@ object RestSeamProbe {
     val followed = b.focused()
     top.focusTravel.reset()
     check("focus travel", stated && own && followed && top.lastFocused.exists(_ eq a))
+    // an action's words read again as they show
+    val word = Var("one")
+    val worded = everyui.seam.Action.worded("w", word())(() => ())
+    word @= "two"
+    check("action words", worded.said == "two" && worded.label == "one" && worded.toMenuItem.label == "two")
+    // Markdown's blocks by kind, and a composer's geometry
+    everyui.markdown.Markdown.parts.rule.render @= (_ => {
+      val t = new everyui.component.TextView
+      t.content @= "probe rule"
+      t
+    })
+    val md = new everyui.markdown.MarkdownView("a\n\n---\n\nb")
+    owner.children += md
+    def texts(c: everyui.component.Component): List[String] = c match {
+      case t: everyui.component.TextView => List(t.content())
+      case box: Container => box.children().toList.flatMap(texts)
+      case _ => Nil
+    }
+    val ruled = texts(md).contains("probe rule")
+    everyui.markdown.Markdown.parts.rule.reset()
+    check("markdown parts", ruled && everyui.chat.Composer.defaults.geometry().lineHeight > 0.0)
   }
 }

@@ -18,7 +18,7 @@ class WordsSpec extends FxSpec {
     "moveRight", "moveLeft", "moveDown", "moveUp", "unsplit", "nextGroup", "previousGroup", "maximize", "unmaximize",
     "none", "closeGroup").map("tabs." + _)
   /** The families of words that were English alone until they were given to Words, and how many each has. */
-  private val families = List("chat." -> 59, "composer." -> 16, "date." -> 28, "emoji." -> 16, "log." -> 22, "table." -> 34,
+  private val families = List("chat." -> 60, "composer." -> 16, "date." -> 28, "emoji." -> 16, "log." -> 22, "table." -> 34,
     "list." -> 2, "color." -> 6, "map." -> 2, "graph." -> 1, "markdown." -> 5, "picker." -> 4, "call." -> 33,
     "push." -> 2, "image." -> 1, "media." -> 4, "language." -> 24, "system." -> 9)
 

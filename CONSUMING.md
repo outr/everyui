@@ -3616,6 +3616,25 @@ Transcript.messageActions.add(ActionProvider("quote", ctx => ctx.message.toList.
 chat.transcript.entryLifecycle @= EntryLifecycle(evictable = e => !typed(e.id), version = e => e)
 ```
 
+Phase 2 (0.1.80) adds, each costing nothing until an app uses it:
+
+- **Parts for every row**: `parts.thinking`, `parts.marker`, `parts.working` and `parts.custom` draw reasoning, a note,
+  somebody at work and the app's component (EveryUI's view by default; a part replaced or decorated is drawn through
+  `MessageCtx`, the app's component still the transcript's to keep), and `parts.gutter` draws in the room before every row,
+  `gutterWidth` wide (nothing, and no room, by default).
+- **Widths, read only**: `rowWidth` (what its rows lay out in) and `cardWidth` (an app's component's room, from where the
+  bubbles start to the margin), so an app copies none of the layout's numbers.
+- **One list of a message's actions**: `Transcript.messageActions` (a transcript's own, `entryActions`) feeds the buttons
+  beside it, and (its providers whose ids start "menu.") its context menu and, where `messageMore` is on, a ⋮. EveryUI's own
+  are providers: "copy", "react" (Add reaction, last beside it), "menu.copy" and "menu.author". `messageActions` and
+  `menu`, the function Vars, still work and read it by default.
+- **Words that follow the language**: `Action.worded(id, Words("app.x"))` reads its words again as they show (`said`),
+  in a menu, beside a message, on a Markdown block; `Action.now` keeps its words as given.
+- **Markdown's blocks by kind**: `Markdown.parts.paragraph`, `heading`, `code`, `quote`, `list`, `table`, `rule`, `html`
+  (`MarkdownPart`: the block, its width, its depth and EveryUI's own view); a view's `styled` is its style as a `Var`.
+- **The composer's geometry** (`Composer.defaults.geometry`, `ComposerGeometry`), read as each is made, and a completion
+  row's part (`CompletionPopup.row`, `CompletionRowCtx`).
+
 ### What a transcript keeps, and its memory (`Transcript.evictAfter`)
 
 A transcript makes only the rows that show, but keeps what it made for an entry that is the app's (a

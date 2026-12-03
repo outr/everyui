@@ -38,6 +38,10 @@ object Markdown {
     * }}} */
   val blocks: Registry[Fence => Component] = new Registry[Fence => Component]()
 
+  /** What every view draws for each kind of block (`MarkdownParts`): EveryUI's own until the app replaces or decorates
+    * one. */
+  val parts: MarkdownParts = new MarkdownParts
+
   /** The blocks of `text`. */
   def parse(text: String): List[MdBlock] = {
     val run = BlockParser.parse(lines(text).lines)

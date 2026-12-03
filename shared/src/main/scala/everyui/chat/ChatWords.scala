@@ -92,6 +92,8 @@ object ChatWords {
   def clearQueue: String = word("chat.clearQueue")
   /** The ⋮ holding the queue's actions that do not fit beside it. */
   def queueMore: String = word("chat.queueMore")
+  /** The ⋮ beside a message holding the actions of its context menu (`Transcript.messageMore`). */
+  def messageMore: String = word("chat.messageMore")
   /** The Send beside Stop while a reply is coming. */
   def addToQueue: String = word("chat.addToQueue")
   def edit: String = word("chat.edit")

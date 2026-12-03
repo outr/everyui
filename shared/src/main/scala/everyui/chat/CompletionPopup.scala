@@ -31,7 +31,12 @@ class CompletionPopup(val completions: Vector[Completion], val lit: Var[Int], wi
   private val elevation = Theme.elevation()
   // the room a scrolling list's bar takes at the rows' end, which a row's actions keep clear of
   private val gutter = if (rows > 0 && completions.length > rows) ScrollContainer.barRoom else 0.0
-  private val lines: Vector[Container] = completions.zipWithIndex.map { case (c, i) => row(c, i) }
+  // each row by its part (`CompletionPopup.row`), where the app changed it; else EveryUI's own at once
+  private val lines: Vector[Component] = completions.zipWithIndex.map { case (c, i) =>
+    val part = CompletionPopup.row
+    if (part.all.isEmpty && (part.render() eq CompletionPopup.ownRow)) row(c, i)
+    else part(new CompletionRowCtx(c, i, lit, () => row(c, i)))
+  }
   // the rows in a scroll of their own, where there are more than it shows
   private val scroll: Option[ScrollContainer] =
     if (rows > 0 && completions.length > rows) Some(new ScrollContainer) else None
@@ -160,6 +165,17 @@ class CompletionPopup(val completions: Vector[Completion], val lit: Var[Int], wi
 }
 
 object CompletionPopup {
+  /** EveryUI's own row: the part's default `render`. */
+  val ownRow: CompletionRowCtx => Component = c => c.own()
+
+  /** What every list of completions draws for a row (`CompletionRowCtx`): EveryUI's own (its picture, label, detail and
+    * actions, lit as the keys move) until the app replaces or decorates it. A row of the app's answers to a press and
+    * the keys as EveryUI's does only where it keeps EveryUI's inside it.
+    * {{{
+    *   CompletionPopup.row.decorate("badge") { (c, drawn) => Badged(drawn, c.completion.label) }
+    * }}} */
+  val row: everyui.seam.Part[CompletionRowCtx] = new everyui.seam.Part(ownRow)
+
   /** What a row with `actions` says of them to a screen reader beyond its name: each by its label, the one that
     * removes with the keys that do it from the field ("Remove (Shift+Delete)"); nothing where it has none. */
   def described(actions: Vector[CompletionAction]): String =

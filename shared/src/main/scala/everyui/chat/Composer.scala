@@ -228,15 +228,17 @@ class Composer(onSend: Draft => Unit,
   // (`Theme.dim`) and its glyphs (`Icons`), read as it is made
   private val points = Theme.typeScale().size(Theme.typeScale().body, 15.0)
   private val smallPoints = Theme.typeScale().size(Theme.typeScale().small, 13.0)
-  private val gap = Theme.density().of(6.0)
-  private val tight = Theme.density().of(4.0)
+  // its geometry (`Composer.defaults.geometry`: the tokens', unless the app gives its own), read as it is made
+  private val geometry: ComposerGeometry = Composer.defaults.geometry()
+  private val gap = geometry.gap
+  private val tight = geometry.tight
   private val nudge = Theme.density().of(2.0)
-  private val lineHeight = Theme.density().of(40.0)
-  private val padCompact = Theme.density().of(6.0)
-  private val padWide = Theme.density().of(8.0)
-  private val fieldPad = Theme.density().of(10.0)
-  private val cornerCompact = Theme.shape().corner(Theme.shape().field, 18.0)
-  private val cornerWide = Theme.shape().corner(Theme.shape().field, 20.0)
+  private val lineHeight = geometry.lineHeight
+  private val padCompact = geometry.padCompact
+  private val padWide = geometry.padWide
+  private val fieldPad = geometry.fieldPad
+  private val cornerCompact = geometry.cornerCompact
+  private val cornerWide = geometry.cornerWide
   private val outOfUse = Theme.dim().of(Theme.dim().disabled, 0.5)
   private val fieldOutOfUse = Theme.dim().of(Theme.dim().disabled, 0.6)
   private val addGlyph = Icons.add()
@@ -1115,6 +1117,12 @@ class Composer(onSend: Draft => Unit,
 }
 
 object Composer {
+  object defaults {
+    /** How every composer is laid out (`ComposerGeometry`), read as each is made: EveryUI's own under the app's tokens,
+      * followed as they change, until the app gives its own. */
+    val geometry: everyui.seam.Policy[ComposerGeometry] = new everyui.seam.Policy(ComposerGeometry.fromTokens)
+  }
+
   // a command doing what its first chord does by default (`ComposerKeys`), where that is one of `intents`
   private def command(id: String, word: String, intents: List[ComposerAction], chords: String*): KeyCommand[Composer] = {
     val first = Chord.parse(chords.head)

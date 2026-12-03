@@ -81,6 +81,17 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
   private var foundMade: Option[Var[Vector[Boolean]]] = None
 
   layout @= Some(VerticalLayout(style.spacing))
+  /** Its style as it is drawn (`MarkdownStyle`): `style` to begin with; changed, it is drawn again in the new one. Made
+    * the first time it is asked for. */
+  lazy val styled: Var[MarkdownStyle] = {
+    val v = own(Var(style))
+    v.attach { s =>
+      context = context.copy(style = s)
+      layout @= Some(VerticalLayout(s.spacing))
+      redraw()
+    }
+    v
+  }
   content.attach(show)
   show(initial)
   // every block drawn again, its tables the other way or drawn anew

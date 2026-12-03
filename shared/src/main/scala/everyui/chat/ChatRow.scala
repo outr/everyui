@@ -25,6 +25,8 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
   // message whose part draws none (its "rail" decorator taken away or replaced)
   private var handed: Option[MessageCtx] = None
   private var railOn: Boolean = true
+  // what the app drew in the room before the row, where it drew something
+  private var gutterView: Option[Component] = None
 
   size.height := view().map(_.size.height()).getOrElse(0.0)
   backgroundColor := (if (current() && cursorShown()) FocusLook.fillOf(Theme.accent().withAlpha(0.08)) else Color.Clear)
@@ -42,8 +44,16 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
         v match {
           case c: CustomView => c.release()
           case a: ActivityView => a.release()
-          case _ => handed.flatMap(_.activityDrawn).foreach(_.release())
+          case _ =>
+            handed.flatMap(_.activityDrawn).foreach(_.release())
+            // (an app's component drawn by a part of the app's round EveryUI's view: handed back all the same)
+            if (handed.isEmpty) ChatRow.release(v)
         }
+        gutterView.foreach { g =>
+          children -= g
+          g.dispose()
+        }
+        gutterView = None
         // what the transcript keeps for the entry is out of sight now, and let go a while after (`evictAfter`)
         madeFor.foreach(e => transcript.hid(e.id))
         children -= v
@@ -59,6 +69,12 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
         made.foreach { v =>
           v.position.left := ListRow.along(transcript.gutter(), v.size.width(), size.width())
           children += v
+        }
+        // what the app draws in the room before the row (`parts.gutter`), where it draws something
+        gutterView = wanted.flatMap(e => transcript.gutterFor(e, leading, this))
+        gutterView.foreach { g =>
+          g.position.left := ListRow.along(0.0, g.size.width(), size.width())
+          children += g
         }
         view @= made
         val on = handed.forall(c => c.message.isEmpty || c.railed)
@@ -173,4 +189,15 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
   index.attach(_ => rebuild())
 
   override def kind: String = "ChatRow"
+}
+
+object ChatRow {
+  /** What the transcript keeps in `c` (an app's component, a tool call's details), handed back before `c` is taken
+    * apart: `c` itself, or what an app's part drew round it. */
+  private[chat] def release(c: Component): Unit = c match {
+    case v: CustomView => v.release()
+    case a: ActivityView => a.release()
+    case box: Container => box.children().foreach(release)
+    case _ => ()
+  }
 }

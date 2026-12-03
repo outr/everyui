@@ -136,7 +136,14 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   val menu: Var[ChatEntry => List[MenuItem]] = own(Var((e: ChatEntry) => menuFor(e)))
   /** What the small row of buttons beside a message offers (`MessageActions`): `actionsFor` unless the app says
     * otherwise (Retry, Quote, Edit as well); nothing, no buttons. Asked of messages only. */
-  val messageActions: Var[ChatEntry => List[MessageAction]] = own(Var((e: ChatEntry) => actionsFor(e)))
+  val messageActions: Var[ChatEntry => List[MessageAction]] = own(Var(ownActions))
+  /** What can be done to its messages, one list for the buttons beside a message, its context menu and its ⋮ (the
+    * providers whose ids start "menu.", `Transcript.inMenu`): `Transcript.messageActions`, the app's, which it follows until given its own
+    * providers. `messageActions` and `menu` read it unless the app gives them functions of their own. */
+  val entryActions: Actions[MessageCtx] = Transcript.messageActions.derive(this)
+  /** Whether the buttons beside a message end with a ⋮ holding its context menu's actions (off: no pixel moves unless
+    * an app asks). */
+  val messageMore: Policy[Boolean] = own(Policy.follow(Transcript.messageMore))
   /** The words a message is copied as, wherever the transcript copies one whole: Copy message beside it
     * (`actionsFor`) and in its context menu (`menuFor`), and Ctrl or Command+C with no words selected; and Copy as
     * Markdown where the app offers it with `copiedText`. Its text as it was written by default; an app that draws
@@ -161,7 +168,9 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   // the room it lays its rows out with (`Transcript.defaults.look`), read as it is made
   private[chat] val transcriptLook: TranscriptLook = Transcript.defaults.look()
   // the room kept for the rails, at the start edge (none on a phone: they draw in the side margin)
-  private[chat] val gutter: Val[Double] = own(Val(transcriptLook.gutter(size.width(), rails())))
+  /** The room an app's own drawing before every row takes (`parts.gutter`): none by default, the rows as they were. */
+  val gutterWidth: Var[Double] = own(Var(0.0))
+  private[chat] val gutter: Val[Double] = own(Val(math.max(transcriptLook.gutter(size.width(), rails()), gutterWidth())))
   /** Whether earlier entries are being fetched. */
   val loading: Var[Boolean] = own(Var(false))
   /** Whether `loadOlder` has said there is nothing earlier. */
@@ -226,6 +235,14 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
 
   /** The widest a message's bubble, a tool call or the app's component may be in a transcript this wide. */
   val widest: Val[Double] = own(Val(transcriptLook.widest(list.size.width() - gutter())))
+  /** How wide its rows lay their entries out (its width less the room kept before them, `gutter`), read only: what an
+    * app's own component in it is laid out against. */
+  lazy val rowWidth: Val[Double] = own(Val(list.size.width() - gutter()))
+  /** How wide an app's own component (`ChatEntry.Custom`) can be, read only: from where the messages' bubbles start
+    * (after the avatars' column, or at the margin on a phone) to the margin at the end. It follows the transcript's
+    * width, its rails and the look, so an app need not copy them (Voidcraft's `Cards.width`, its 600, 24 and 80). Both
+    * are made the first time they are asked for. */
+  lazy val cardWidth: Val[Double] = own(Val(math.max(0.0, rowWidth() - transcriptLook.indent(rowWidth()) - transcriptLook.side)))
 
   private[chat] val jump: JumpButton = new JumpButton(pin.unseen, () => toLatest())
   jump.visible := !pin.pinned() && entries().nonEmpty
@@ -394,17 +411,46 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
       ctx.row = Some(row)
       row.hand(ctx)
       parts.activity(ctx)
-    case t: ChatEntry.Thinking => new ThinkingView(t, row.inner, ticker.now)
+    case t: ChatEntry.Thinking => drawnBy(parts.thinking, Transcript.ownThinking, t, leading, row)(thinkingView(t, row))
     case w: ChatEntry.Marker if Grouping.isWork(w) && slotOf(w).nonEmpty =>
-      val s = slotOf(w).get
-      val view = new WorkingView(s, row.inner, ticker.now, workingLines(),
-        () => pressAuthor(AuthorPressed(s.working().who, None)), AuthorPressed.answers(s.working().who, onAuthor()))
-      view.exitFocus(Key.ArrowUp, list)
-      view.exitFocus(Key.ArrowDown, list)
-      view
-    case m: ChatEntry.Marker => new MarkerView(m, row.inner)
-    case c: ChatEntry.Custom => new CustomView(made(c), row.inner, list)
+      drawnBy(parts.working, Transcript.ownWorking, w, leading, row)(workingView(w, row))
+    case m: ChatEntry.Marker => drawnBy(parts.marker, Transcript.ownMarker, m, leading, row)(markerView(m, row))
+    case c: ChatEntry.Custom => drawnBy(parts.custom, Transcript.ownCustom, c, leading, row)(customView(c, row))
   }
+
+  // what `part` draws for `e` in `row`: EveryUI's own (`plain`) at once where the part is as EveryUI made it, so a
+  // transcript no app has changed makes nothing more for the entry; else the part handed it
+  private def drawnBy(part: Part[MessageCtx], own: MessageCtx => Component, e: ChatEntry, leading: Boolean,
+                      row: ChatRow)(plain: => Component): Component =
+    if (part.all.isEmpty && (part.render() eq own)) plain
+    else {
+      val ctx = new MessageCtx(e, leading, Some(this), () => row.inner)
+      ctx.row = Some(row)
+      part(ctx)
+    }
+
+  /** EveryUI's own views of reasoning, somebody at work, a note and the app's component (`parts.thinking`, `working`,
+    * `marker` and `custom`'s default `render`), in the row `ctx` is drawn in. */
+  private[chat] def thinkingView(t: ChatEntry.Thinking, row: ChatRow): Component = new ThinkingView(t, row.inner, ticker.now)
+  private[chat] def markerView(m: ChatEntry.Marker, row: ChatRow): Component = new MarkerView(m, row.inner)
+  private[chat] def customView(c: ChatEntry.Custom, row: ChatRow): Component = new CustomView(made(c), row.inner, list)
+  private[chat] def workingView(w: ChatEntry.Marker, row: ChatRow): Component = {
+    val s = slotOf(w).get
+    val view = new WorkingView(s, row.inner, ticker.now, workingLines(),
+      () => pressAuthor(AuthorPressed(s.working().who, None)), AuthorPressed.answers(s.working().who, onAuthor()))
+    view.exitFocus(Key.ArrowUp, list)
+    view.exitFocus(Key.ArrowDown, list)
+    view
+  }
+
+  /** What `parts.gutter` draws in the room before `row` for `e`, where the app draws something there. */
+  private[chat] def gutterFor(e: ChatEntry, leading: Boolean, row: ChatRow): Option[Component] =
+    if (parts.gutter.all.isEmpty && (parts.gutter.render() eq Transcript.noGutter)) None
+    else {
+      val ctx = new MessageCtx(e, leading, Some(this), () => row.inner)
+      ctx.row = Some(row)
+      Some(parts.gutter(ctx))
+    }
 
   /** EveryUI's own view of a message (`parts.message`'s default `render`), in the row `ctx` is drawn in. */
   private[chat] def messageView(ctx: MessageCtx): MessageView = ctx.entry match {
@@ -729,11 +775,6 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
 
   // the entry for a message's author in its menu, where a press on them does anything: the keyboard's and a remote's
   // way to them, the transcript being one stop for the focus
-  private def authorItem(m: ChatEntry.Message): List[MenuItem] =
-    if (m.self || !AuthorPressed.answers(m.author, onAuthor())) Nil
-    else List(MenuItem.separator, MenuItem(ChatWords.about(m.author.name),
-      () => pressAuthor(AuthorPressed(m.author, Some(m.id))), MaterialIcon.Person))
-
   // ---- copying ----
 
   /** The words `m` is copied as, as `copyText` gives them now: its text as it was written by default. What an app
@@ -745,23 +786,48 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     * words, `copyText`'s, as `MessageAction.copy` puts them) and Select all (the words of the entries drawn), and
     * About the author (`onAuthor`) where a press on them does anything; nothing on anything else. */
   def menuFor(entry: ChatEntry): List[MenuItem] = entry match {
-    case m: ChatEntry.Message if Clipboard.copies =>
-      val whole = MenuItem(ChatWords.copyMessage, () => MessageAction.copy(m, copiedText))
-      if (!Platform.selectsText()) whole :: authorItem(m)
-      else {
-        val selected = Platform.selectedText()
-        // as the Copy key copies them: clean HTML and prose where they lie in Markdown
-        val rich = Clipboard.selection()
-        val copy = () => rich match {
-          case Some(r) => Clipboard.copyRich(r._1, r._2)
-          case None => Clipboard.copy(selected)
+    case m: ChatEntry.Message =>
+      // the "menu." providers', a rule between one's and the next's
+      val ctx = contextOf(m)
+      var entries: List[MenuItem] = Nil
+      entryActions.providers().foreach { p =>
+        if (Transcript.inMenu(p)) {
+          val mine = p.actions(ctx).map(_.toMenuItem)
+          if (mine.nonEmpty) entries = if (entries.isEmpty) mine else (entries :+ MenuItem.separator) ++ mine
         }
-        List(MenuItem(ChatWords.copy, copy, enabled = selected.nonEmpty), whole,
-          MenuItem(ChatWords.selectAll, () => list.selectText())) ++ authorItem(m)
       }
-    case m: ChatEntry.Message => authorItem(m).drop(1)
+      entries
     case _ => Nil
   }
+
+  // a message as its actions are handed it
+  private def contextOf(m: ChatEntry.Message): MessageCtx = new MessageCtx(m, false, Some(this), () => widest())
+
+  // EveryUI's own context menu on `m` (`Transcript.messageActions`' "menu.copy" and "menu.author")
+  private[chat] def copyMenu(m: ChatEntry.Message): List[Action] = if (!Clipboard.copies) Nil else {
+    val whole = Action.worded("menu.copyMessage", ChatWords.copyMessage)(() => MessageAction.copy(m, copiedText))
+    if (!Platform.selectsText()) List(whole)
+    else {
+      val selected = Platform.selectedText()
+      // as the Copy key copies them: clean HTML and prose where they lie in Markdown
+      val rich = Clipboard.selection()
+      val copy = () => rich match {
+        case Some(r) => Clipboard.copyRich(r._1, r._2)
+        case None => Clipboard.copy(selected)
+      }
+      List(Action.worded("menu.copy", ChatWords.copy)(copy).copy(enabled = selected.nonEmpty), whole,
+        Action.worded("menu.selectAll", ChatWords.selectAll)(() => list.selectText()))
+    }
+  }
+  private[chat] def authorMenu(m: ChatEntry.Message): List[Action] =
+    if (m.self || !AuthorPressed.answers(m.author, onAuthor())) Nil
+    else List(Action.worded("menu.author", ChatWords.about(m.author.name), MaterialIcon.Person)(() =>
+      pressAuthor(AuthorPressed(m.author, Some(m.id)))))
+  // Add reaction, where reactions show (`Transcript.messageActions`' "react")
+  private[chat] def reactFor(m: ChatEntry.Message): List[Action] =
+    if (!reactionsEnabled()) Nil
+    else List(MessageAction(MaterialIcon.AddReaction, everyui.emoji.EmojiWords.addReaction,
+      () => pickReaction(m, bar.getOrElse(this)), "", Some(() => everyui.emoji.EmojiWords.addReaction)).toAction("react"))
 
   list.menu.attach { p =>
     val items = if (Grouping.isWork(p.item)) Nil else menu()(p.item)
@@ -777,17 +843,39 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     * and on anything but a message. An app can add Copy as Markdown (`MessageAction.copyMarkdownSource(m,
     * copiedText)`), the same words as they are, there or in `messageActions`. */
   def actionsFor(entry: ChatEntry): List[MessageAction] = entry match {
-    case m: ChatEntry.Message =>
-      Transcript.messageActions(new MessageCtx(m, false, Some(this), () => widest())).map(MessageAction.from)
+    case m: ChatEntry.Message => shownBeside(m).filter(_.id != "react").map(MessageAction.from)
     case _ => Nil
   }
 
-  // what the buttons beside `entry` offer: the app's, and Add reaction where reactions show
-  private def offeredFor(entry: ChatEntry): List[MessageAction] = messageActions()(entry) ++ (entry match {
-    case m: ChatEntry.Message if reactionsEnabled() => List(MessageAction(everyui.font.MaterialIcon.AddReaction,
-      everyui.emoji.EmojiWords.addReaction, () => pickReaction(m, bar.getOrElse(this))))
-    case _ => Nil
-  })
+  // what its actions offer beside `m`: all but the menu's
+  private def shownBeside(m: ChatEntry.Message): List[Action] = {
+    val ctx = contextOf(m)
+    entryActions.providers().filterNot(Transcript.inMenu).flatMap(_.actions(ctx))
+  }
+  // `messageActions` as it starts: `actionsFor`
+  private lazy val ownActions: ChatEntry => List[MessageAction] = (e: ChatEntry) => actionsFor(e)
+
+  // what the buttons beside `entry` offer: its actions (Add reaction among them where reactions show), or the app's
+  // function's and Add reaction after; and the ⋮ where it is asked for and the menu has something
+  private def offeredFor(entry: ChatEntry): List[MessageAction] = entry match {
+    case m: ChatEntry.Message =>
+      val shown = if (messageActions() eq ownActions) {
+        // (Add reaction last, after the app's, as it always came)
+        val all = shownBeside(m)
+        (all.filter(_.id != "react") ++ all.filter(_.id == "react")).map(MessageAction.from)
+      }
+        else messageActions()(entry) ++ reactFor(m).map(MessageAction.from)
+      if (!messageMore()) shown
+      else {
+        val items = menu()(entry)
+        if (items.isEmpty) shown
+        else shown :+ MessageAction(MaterialIcon.MoreVert, ChatWords.messageMore, () => bar.foreach { b =>
+          val anchor = b.actionButtons.lastOption.getOrElse(b)
+          if (Platform.remoteNavigation()) Menu.show(items) else Menu.below(anchor, items)
+        }, "", Some(() => ChatWords.messageMore))
+      }
+    case _ => messageActions()(entry)
+  }
 
   /** An emoji picker under `at` for a reaction to `m`: the one chosen added, or the person's taken away where it is
     * theirs already (`onReact`). */
@@ -1376,7 +1464,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   }
   shown.attach(_ => retarget())
   messageActions.attach(_ => retarget())
-  follow(Transcript.messageActions.providers, (_: List[ActionProvider[MessageCtx]]) => retarget())
+  follow(entryActions.providers, (_: List[ActionProvider[MessageCtx]]) => retarget())
+  follow(messageMore, (_: Boolean) => retarget())
   reactionsEnabled.attach(_ => retarget())
   // its rows drawn again as what draws them changes: its parts, the app's decorators, what is over and under a
   // bubble, and how a bubble is drawn (each heard only as it changes)
@@ -1384,12 +1473,13 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     case r: ChatRow => r.remake()
     case _ => ()
   }
-  List(parts.message, parts.activity).foreach { p =>
+  List(parts.message, parts.activity, parts.thinking, parts.marker, parts.working, parts.custom,
+    parts.gutter).foreach { p =>
     follow(p.render, redrawn)
     follow(p.decorators, redrawn)
   }
-  follow(Transcript.parts.message.decorators, redrawn)
-  follow(Transcript.parts.activity.decorators, redrawn)
+  List(Transcript.parts.message, Transcript.parts.activity, Transcript.parts.thinking, Transcript.parts.marker,
+    Transcript.parts.working, Transcript.parts.custom, Transcript.parts.gutter).foreach(p => follow(p.decorators, redrawn))
   follow(over.items, redrawn)
   follow(under.items, redrawn)
   follow(bubbleTone, redrawn)
@@ -1479,6 +1569,24 @@ object Transcript {
   val ownMessage: MessageCtx => Component = ctx => ctx.transcript.get.messageView(ctx)
   val ownActivity: MessageCtx => Component = ctx => ctx.transcript.get.activityView(ctx)
   val ownTurnHeader: MessageCtx => Component = ctx => ctx.transcript.get.header
+  val ownThinking: MessageCtx => Component = ctx => ctx.entry match {
+    case t: ChatEntry.Thinking => ctx.transcript.get.thinkingView(t, ctx.row.get)
+    case _ => new Container
+  }
+  val ownMarker: MessageCtx => Component = ctx => ctx.entry match {
+    case m: ChatEntry.Marker => ctx.transcript.get.markerView(m, ctx.row.get)
+    case _ => new Container
+  }
+  val ownWorking: MessageCtx => Component = ctx => ctx.entry match {
+    case m: ChatEntry.Marker => ctx.transcript.get.workingView(m, ctx.row.get)
+    case _ => new Container
+  }
+  val ownCustom: MessageCtx => Component = ctx => ctx.entry match {
+    case c: ChatEntry.Custom => ctx.transcript.get.customView(c, ctx.row.get)
+    case _ => new Container
+  }
+  /** What the room before a row holds by default: nothing (never asked, while the app draws nothing there). */
+  val noGutter: MessageCtx => Component = _ => new Container
 
   /** EveryUI's own decorators of a message: "rail", the entry's rail (`ChatEntry.rail`) drawn down the row's start edge
     * the row's whole height, and "highlights", its highlighted passages (`ChatEntry.Message.highlights`) marked in its
@@ -1525,6 +1633,17 @@ object Transcript {
     val look: Policy[TranscriptLook] = new Policy(TranscriptLook.fromTokens)
   }
 
+  /** Whether `p` gives a message's context menu and ⋮ (its id starts "menu."), rather than the buttons beside it. */
+  def inMenu(p: ActionProvider[MessageCtx]): Boolean = p.id.startsWith("menu.")
+
+  // Add reaction, where reactions show; and the context menu's Copy, Copy message and Select all, and About the author
+  private val react: MessageCtx => List[Action] = ctx => ctx.message.flatMap(m => ctx.transcript.map(_.reactFor(m)))
+    .getOrElse(Nil)
+  private val menuCopy: MessageCtx => List[Action] = ctx => ctx.message.flatMap(m => ctx.transcript.map(_.copyMenu(m)))
+    .getOrElse(Nil)
+  private val menuAuthor: MessageCtx => List[Action] = ctx =>
+    ctx.message.flatMap(m => ctx.transcript.map(_.authorMenu(m))).getOrElse(Nil)
+
   // Copy message, where there is a clipboard
   private val copy: MessageCtx => List[Action] = ctx => ctx.message match {
     case Some(m) if Clipboard.copies => List(MessageAction.copyText(m, ctx.copied).toAction("copy"))
@@ -1533,13 +1652,22 @@ object Transcript {
 
   /** What the small row of buttons beside a message offers in every transcript (`MessageActions`), where the
     * transcript's `messageActions` is not given a function of its own: providers in order, each handed the message
-    * (`MessageCtx`). EveryUI's own is "copy", Copy message where there is a clipboard (`MessageAction.copyText`, of the
-    * transcript's `copyText`'s words). Add reaction follows them where reactions show.
+    * (`MessageCtx`), one list for the buttons beside a message, and its context menu and its ⋮ (the
+    * providers whose ids start "menu.", a rule between one provider's and the next's). EveryUI's own are "copy", Copy message beside it
+    * where there is a clipboard (`MessageAction.copyText`, of the transcript's `copyText`'s words); "react", Add
+    * reaction where reactions show (last beside it, after the app's); and in its menu "menu.copy" (Copy the words
+    * selected, Copy message, Select all) and "menu.author" (About the author). A transcript's own (`entryActions`)
+    * follows these.
     * {{{
     *   Transcript.messageActions.add(ActionProvider("quote", ctx => ctx.message.toList.map(m =>
     *     Action.now("quote", "Quote", MaterialIcon.FormatQuote)(() => composer.insert("> " + m.text())))))
     * }}} */
-  val messageActions: Actions[MessageCtx] = new Actions(List(ActionProvider("copy", copy)))
+  val messageActions: Actions[MessageCtx] = new Actions(List(ActionProvider("copy", copy), ActionProvider("react", react),
+    ActionProvider("menu.copy", menuCopy), ActionProvider("menu.author", menuAuthor)))
+
+  /** Whether the buttons beside a message end with a ⋮ holding its context menu (`Transcript.messageMore` on each): off.
+    */
+  val messageMore: Policy[Boolean] = new Policy(false)
   /** How much room a field typed into in an entry is kept from the view's edge (`typing`). */
   val typingMargin: Double = 16.0
   /** A row's height before it has drawn itself. */
