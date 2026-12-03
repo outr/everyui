@@ -3,6 +3,8 @@ package everyui.qt
 /** The apps a spec runs as programs of their own, on a display of the spec's own (QtOnDisplay), on the JVM: a JVM of
   * their own, on the class path the build names (`Test / envVars`). */
 object SpecApps {
+  /** Whether the apps are Scala Native's programs (here, no: the JVM's). */
+  val native: Boolean = false
   /** The example app (everyui.qt.QtApp). */
   def example: Seq[String] = launch("EVERYUI_QT_EXAMPLE_CLASSPATH", "everyui.qt.QtApp")
   /** The Monaco gallery (everyui.monaco.gallery.GalleryQt). */

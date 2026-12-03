@@ -58,38 +58,45 @@ object QtScaled {
   def native(binary: File, tests: Seq[TestDefinition], log: String => Unit, renderer: String = "raster",
              apps: Map[String, String] = Map.empty): Seq[String] =
     runs(renderer) { (scale, specs, env) =>
-    log("QT_SCALE_FACTOR=" + scale + " " + renderer)
-    // what the binary says (Qt's warnings among it) to the log
-    val said = scala.scalanative.build.Logger(_ => (), _ => (), log, log, log)
-    val adapter = new TestAdapter(TestAdapter.Config().withBinaryFile(binary)
-      .withEnvVars(apps ++ env + ("QT_SCALE_FACTOR" -> scale)).withLogger(said))
-    try {
-      val framework = adapter.loadFrameworks(List(List("org.scalatest.tools.Framework"))).head
-        .getOrElse(sys.error("QtScaled: no ScalaTest in " + binary))
-      val runner = framework.runner(Array.empty, Array.empty, getClass.getClassLoader)
-      val failed = scala.collection.mutable.Buffer.empty[String]
-      val handler: EventHandler = (e: Event) =>
-        if (e.status == Status.Failure || e.status == Status.Error) failed += scale + ": " + e.fullyQualifiedName +
-          (e.selector match {
-            case t: TestSelector => " " + t.testName
-            case _ => ""
-          })
-      val logger = new TestLogger {
-        def ansiCodesSupported(): Boolean = false
-        def error(msg: String): Unit = log(msg)
-        def warn(msg: String): Unit = log(msg)
-        def info(msg: String): Unit = log(msg)
-        def debug(msg: String): Unit = ()
-        def trace(t: Throwable): Unit = log(t.toString)
+      log("QT_SCALE_FACTOR=" + scale + " " + renderer)
+      // what the binary says (Qt's warnings among it) to the log
+      val said = scala.scalanative.build.Logger(_ => (), _ => (), log, log, log)
+      // the binary run through a launcher that keeps how it ended (SpecExit): one that ends badly after its specs fails
+      // the run
+      val (failed, ended) = SpecExit.nativeRun(binary, binary.getParentFile / ("spec-exit-" + renderer + "-" + scale)) {
+        launcher =>
+          val adapter = new TestAdapter(TestAdapter.Config().withBinaryFile(launcher)
+            .withEnvVars(apps ++ env + ("QT_SCALE_FACTOR" -> scale)).withLogger(said))
+          try {
+            // ScalaTest, through the framework that lets the layer go as the run ends (QtSpecFramework)
+            val framework = adapter.loadFrameworks(List(List("everyui.qt.QtSpecFramework"))).head
+              .getOrElse(sys.error("QtScaled: no QtSpecFramework in " + binary))
+            val runner = framework.runner(Array.empty, Array.empty, getClass.getClassLoader)
+            val failed = scala.collection.mutable.Buffer.empty[String]
+            val handler: EventHandler = (e: Event) =>
+              if (e.status == Status.Failure || e.status == Status.Error) failed += scale + ": " + e.fullyQualifiedName +
+                (e.selector match {
+                  case t: TestSelector => " " + t.testName
+                  case _ => ""
+                })
+            val logger = new TestLogger {
+              def ansiCodesSupported(): Boolean = false
+              def error(msg: String): Unit = log(msg)
+              def warn(msg: String): Unit = log(msg)
+              def info(msg: String): Unit = log(msg)
+              def debug(msg: String): Unit = ()
+              def trace(t: Throwable): Unit = log(t.toString)
+            }
+            def run(tasks: Array[TestTask]): Unit = tasks.foreach(t => run(t.execute(handler, Array(logger))))
+            // in the order `specs` gives, as the JVM's runs have them
+            run(runner.tasks(specs.flatMap(s => tests.find(_.name == s))
+              .map(t => new TaskDef(t.name, t.fingerprint, t.explicitlySpecified, t.selectors)).toArray))
+            runner.done()
+            failed.toSeq
+          } finally adapter.close()
       }
-      def run(tasks: Array[TestTask]): Unit = tasks.foreach(t => run(t.execute(handler, Array(logger))))
-      // in the order `specs` gives, as the JVM's runs have them
-      run(runner.tasks(specs.flatMap(s => tests.find(_.name == s))
-        .map(t => new TaskDef(t.name, t.fingerprint, t.explicitlySpecified, t.selectors)).toArray))
-      runner.done()
-      failed.toSeq
-    } finally adapter.close()
-  }
+      failed ++ ended.map(scale + ": " + _)
+    }
 
   /** The specs on the JVM at each scale, a JVM forked from `java` with `options`, on `classpath`, in `dir`, with `env`
     * as the specs' own runs have it: what failed, each with its scale (ScalaTest's own runner, its summary read). */

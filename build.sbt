@@ -67,6 +67,7 @@ lazy val compiler = (project in file("compiler"))
     libraryDependencies += "org.typelevel" %% "fabric-io" % fabricVersion % Test,
     // SwiftEmitterSpec reads the derived Swift emitter's templates for the runtime functions they call
     Test / fork := true,
+    SpecExit.forkedSpecs,
     Test / javaOptions ++= forkedJvm,
     Test / javaOptions +=
       s"-Deveryui.swiftEmitter=${(Compile / sourceManaged).value / "everyui" / "compiler" / "SwiftEmitter.scala"}",
@@ -610,6 +611,7 @@ lazy val desktop = (project in file("desktop"))
     // the focus layer checked against real nodes (FocusSpec), on a JavaFX thread of its own
     libraryDependencies += "org.scalatest" %% "scalatest" % "3.2.20" % Test,
     Test / fork := true,
+    SpecExit.forkedSpecs,
     // a spec that finds something not let go of says what holds it (LeakPaths): the classes loaded, and the JDK's own
     // collections, read by reflection (the concurrent ones too: through a ConcurrentHashMap or a timer's queue it could
     // not see, and DisposeSpec's one failure, on a loaded machine, named no holder)
@@ -839,6 +841,11 @@ lazy val qt = (project in file("qt"))
     // the specs one at a time, as on the JVM (qtJvm): they share the one layer, its window and its loop, and counts of
     // what it did (QtIdleSpec's wakes, QtActivitySpec's calls) took in another spec's run beside them
     Test / parallelExecution := false,
+    // ScalaTest through a framework that lets the layer go as a run ends in the process (QtSpecFramework: Scala Native's
+    // shutdown hooks run after Qt's statics have gone), and the run failed where the specs' process then ended badly
+    // (SpecExit: a SIGSEGV as it ended hid behind "All tests passed")
+    Test / testFrameworks := Seq(new TestFramework("everyui.qt.QtSpecFramework")),
+    SpecExit.nativeSpecs,
     // the specs' setup of their environment, Scala Native's own (qt/src/test/native)
     Test / unmanagedSourceDirectories += baseDirectory.value / "src" / "test" / "native" / "scala",
     // shared specs of plain Scala, run on Scala Native as well, beside the backend's own (QtLayerSpec)
@@ -1430,6 +1437,7 @@ lazy val monacoDesktop = (project in file("monaco/desktop"))
     Compile / run / fork := true,
     run / baseDirectory := (ThisBuild / baseDirectory).value,
     Test / fork := true,
+    SpecExit.forkedSpecs,
     Test / javaOptions ++= forkedJvm,
     Test / parallelExecution := false,
     Test / baseDirectory := (ThisBuild / baseDirectory).value
@@ -1549,6 +1557,7 @@ lazy val terminalDesktop = (project in file("terminal/desktop"))
     Compile / run / fork := true,
     run / baseDirectory := (ThisBuild / baseDirectory).value,
     Test / fork := true,
+    SpecExit.forkedSpecs,
     Test / javaOptions ++= forkedJvm,
     Test / parallelExecution := false,
     Test / baseDirectory := (ThisBuild / baseDirectory).value
@@ -1907,6 +1916,7 @@ lazy val qtJvm = (project in file("qt/jvm"))
       .map(n => (file("desktop") / "src" / "test" / "scala" / "everyui" / n).getAbsoluteFile),
     libraryDependencies += "org.scalatest" %% "scalatest" % "3.2.20" % Test,
     Test / fork := true,
+    SpecExit.forkedSpecs,
     Test / parallelExecution := false,
     Test / testForkedParallel := false,
     Test / baseDirectory := (ThisBuild / baseDirectory).value,

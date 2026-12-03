@@ -77,8 +77,10 @@
 #include <functional>
 #include <cstdio>
 #include <cstdlib>
+#include <condition_variable>
 #include <cstring>
 #include <mutex>
+#include <unistd.h>
 #include <vector>
 
 // The collector's defaults on Scala Native (EveryUIQtPlugin's everyuiQtHeapCap and everyuiQtGcThreads, defined as
@@ -3890,6 +3892,10 @@ int32_t eui_load_font(const char *path) {
 }
 
 static void ended();
+static void loopOver();
+static void exitHandedOn();
+// whether Qt's loop runs (eui_run), to which an exit asked for on another thread hands itself (beforeExit)
+static std::atomic<bool> looping{false};
 
 int32_t eui_run() {
   // every window made before the loop shown, but one hidden before it ran (a tray's), which is made and never shown
@@ -3909,8 +3915,11 @@ int32_t eui_run() {
     else w->top->show();
     w->top->windowHandle()->installEventFilter(ticks);
   }
+  looping = true;
   const int code = QApplication::exec();
+  loopOver();
   ended();
+  exitHandedOn();
   return code;
 }
 
@@ -3958,23 +3967,138 @@ void eui_end() {
   if (app && QThread::currentThread() == app->thread() && QThread::currentThread()->loopLevel() == 0) ended();
 }
 
-// At the process's exit (C's `exit`), where Qt was never ended: its thread never came back to end it (the program ended
-// on it, from a handler of its own; or the loop never ran). C++ then lets go of Qt's own statics, Qt Multimedia's among
-// them, with the application and what it made still there, in whatever order it registered them, and Qt Multimedia's
-// reached for one already gone (a SIGSEGV as the process ended, every spec passed). The process ends there instead, with
-// what it was ending with, its output flushed: nothing is left to let go that the system does not take back.
-static void exitGuarded(int status, void *) {
-  bool up;
-  {
-    std::lock_guard<std::mutex> held(appGuard);
-    up = app != nullptr;
-  }
-  if (!up) return;
+// whether Qt is up (the application not yet let go)
+static bool qtUp() {
+  std::lock_guard<std::mutex> held(appGuard);
+  return app != nullptr;
+}
+
+// The process ended where Qt is still up and cannot be let go first (its thread never comes back to end it: the program
+// ends on it, from a handler of its own; or the thread that made it is not one whose loop runs): C++'s teardown of Qt's
+// statics would run with the application and what it made still there, in whatever order they were registered, and Qt
+// Multimedia's reached for one already gone (a SIGSEGV as the process ended, every spec passed). The process ends here
+// instead, with what it was ending with, its output flushed: nothing is left to let go that the system does not take back.
+[[noreturn]] static void endGuarded(int status) {
   fprintf(stderr, "[everyui] the process ended with Qt still up (its thread never came back to end it): ended without "
           "Qt's own teardown\n");
   fflush(nullptr);
   _exit(status);
 }
+
+// At the process's exit (C's `exit`) on the JVM, whose shutdown hooks run before it (eui_exit_guard).
+static void exitGuarded(int status, void *) {
+  if (qtUp()) endGuarded(status);
+}
+
+// --- the program's exit on Scala Native ---------------------------------------------------------------------------
+// Scala Native runs a program's shutdown hooks from a handler of C's `exit` that it registers as the first hook is added
+// (as the layer starts, or before), and C runs those handlers the last registered first: every static Qt registered after
+// it (its global statics, each made as it is first used, Qt Multimedia's and WebEngine's among them) was let go before
+// any hook ran. A hook was too late to end Qt or to guard the exit: the specs' hook ended Qt with its statics gone, a
+// SIGSEGV after "All tests passed" (in QBackingStore, QOffscreenWindow, QPointingDevice, QApplication's post routines),
+// and an app's System.exit let Qt's statics go with its application up, while its loop ran on the other thread.
+// EveryUIQtPlugin links a Scala Native program with C's `exit` wrapped (-Wl,--wrap=exit, EVERYUI_EXIT_WRAPPED), so every
+// exit the program asks for (System.exit, a signal's, the end of a run of specs) comes here before C's handlers run, and
+// Qt is let go first, as an app's loop lets it go, wherever that can be done:
+//   - on Qt's own thread, its loop not running (before the loop, or the specs' thread): let go here (ended), then exit;
+//   - on Qt's own thread in its loop (a handler of the program's): its thread never comes back, so the exit is guarded;
+//   - on another thread while the loop runs: the loop is asked to end, and its thread, once it has let Qt go, ends the
+//     process with this status (exitHandedOn), this thread waiting; where the loop has not ended within three seconds
+//     (as the JVM's hook waits), the exit is guarded;
+//   - on another thread, Qt's not looping: nothing of Qt's is this thread's to let go, and the exit is guarded.
+// The JVM's hooks run before C's exit, where eui_exit_guard and the JVM's own hook (Abi.onGuiThread) do the same.
+#ifdef EVERYUI_EXIT_WRAPPED
+extern "C" [[noreturn]] void __real_exit(int status);
+// Scala Native's collector, told this thread runs none of the program's code while it waits (1, unmanaged), so a
+// collection asked for by the loop's thread as it ends does not wait on it
+extern "C" void scalanative_GC_set_mutator_thread_state(int state);
+namespace {
+std::mutex exitHeld;
+std::condition_variable exitTaken;
+// 0: no exit asked; 1: asked of the loop by another thread; 2: taken on by the loop's thread; 3: given up (guarded);
+// 4: the loop over, Qt let go, with no exit asked of it
+int exitState = 0;
+int exitStatus = 0;
+
+// this thread waiting for the process to end on another, running none of the program's code meanwhile
+[[noreturn]] void waitForTheEnd() {
+  scalanative_GC_set_mutator_thread_state(1);
+  for (;;) pause();
+}
+}  // namespace
+
+static void beforeExit(int status) {
+  QThread *qt = nullptr;
+  {
+    std::lock_guard<std::mutex> held(appGuard);
+    if (app) qt = app->thread();
+  }
+  if (!qt) return;
+  if (QThread::currentThread() == qt) {
+    if (qt->loopLevel() == 0) {
+      ended();
+      return;
+    }
+    endGuarded(status);
+  }
+  std::unique_lock<std::mutex> held(exitHeld);
+  if (exitState == 4) return;   // (the loop ended meanwhile, and let Qt go)
+  if (exitState != 0) {   // (another thread's exit already handed on: this one waits with it)
+    held.unlock();
+    waitForTheEnd();
+  }
+  if (!looping) {
+    held.unlock();
+    endGuarded(status);
+  }
+  exitState = 1;
+  exitStatus = status;
+  held.unlock();
+  eui_quit();
+  scalanative_GC_set_mutator_thread_state(1);
+  held.lock();
+  // the loop's end waited for up to three seconds, then its letting Qt go, however long that takes
+  if (!exitTaken.wait_for(held, std::chrono::seconds(3), [] { return exitState == 2 || !looping; })) {
+    exitState = 3;
+    held.unlock();
+    endGuarded(status);
+  }
+  exitTaken.wait(held, [] { return exitState == 2; });
+  held.unlock();
+  waitForTheEnd();   // (the loop's thread ends the process)
+}
+
+static void loopOver() {
+  {
+    std::lock_guard<std::mutex> held(exitHeld);
+    looping = false;
+  }
+  exitTaken.notify_all();
+}
+
+static void exitHandedOn() {
+  std::unique_lock<std::mutex> held(exitHeld);
+  if (exitState == 0) exitState = 4;
+  else if (exitState == 1) {
+    exitState = 2;
+    const int status = exitStatus;
+    held.unlock();
+    exitTaken.notify_all();
+    __real_exit(status);
+  } else if (exitState == 3) {   // (given up on: the other thread ends the process)
+    held.unlock();
+    waitForTheEnd();
+  }
+}
+
+extern "C" [[noreturn]] void __wrap_exit(int status) {
+  beforeExit(status);
+  __real_exit(status);
+}
+#else
+static void loopOver() { looping = false; }
+static void exitHandedOn() {}
+#endif
 
 void eui_exit_guard() {
 #ifdef __GLIBC__

@@ -3105,6 +3105,32 @@ one line that chooses it.
   hook so that it runs before every static Qt registered, and it says so on stderr). QtExitSpec (both editions, as a
   program): a video and a sound playing, ended by quit, by System.exit on a thread of its own, in a handler and before
   the loop, each exits 0, with no SIGSEGV and no hs_err, the guard heard where Qt was up.
+- **Ending with Qt up on Scala Native** (2026-12-02): the Scala Native spec binary (qt/test, qt/testFull, qt/quickTest,
+  qt/scaledTest) died at every exit, after "All tests passed" (`ScalaNative: Unhandled signal 11`, in `~QBackingStore`,
+  `QOffscreenWindow`'s destructor, `QPointingDevice::primaryPointingDevice` or `qt_call_post_routines` as
+  `~QApplication` ran, as `eui_end` let the windows go), and sbt said `[success]`. Scala Native runs a program's
+  shutdown hooks from a handler of C's `exit` it registers (`atexit`) as the first hook is added, and C runs those
+  handlers the last registered first: every static Qt registers after it (its global statics, each made as it is first
+  used) has gone before any hook runs. The specs' hook ended Qt with its statics gone. Apps met the same: Abi's
+  `eui_exit_guard` was registered from a hook too, so it ran after Qt's statics had gone, and an app's System.exit let
+  them go with the application up (on another thread, while its loop ran). The JVM is not affected (its hooks run
+  before C's `exit`). Now EveryUIQtPlugin links a Scala Native program with `exit` wrapped (`-Wl,--wrap=exit`,
+  `EVERYUI_EXIT_WRAPPED`; Linux), so every exit the program asks for comes to the layer before C's handlers, and Qt is
+  let go first wherever it can be: on its own thread before or after the loop (`ended`, as `eui_end`); from another
+  thread while the loop runs, the loop is asked to end and its thread, once Qt is let go, ends the process with the
+  exit's status (`exitHandedOn`), the asking thread waiting unmanaged (the collector told so); where the loop has not
+  ended within three seconds, in a handler on its own thread, or from another thread with no loop running, the exit
+  is guarded as `eui_exit_guard` guards it (`endGuarded`). Native's Abi no longer registers the guard. The specs end the
+  layer as a run ends in the process (`QtSpecFramework`, ScalaTest's framework with a runner whose `done` calls
+  `QtLayerSpec.end`; the JVM's specs keep their hook). And the harness fails a run whose spec process ends badly after
+  its specs (project/SpecExit.scala): sbt 2's forked tests (ForkTests hears a worker's exit only before its result)
+  and Scala Native's test adapter (its process ends after the run, once the adapter is closed) never looked. Each spec
+  process starts through a launcher of the build's own that writes down how it ended: Scala Native's test binary
+  (qt's `loadedTestFrameworks`, QtScaled's runs) and the `java` of every forked spec JVM (`Test / forkOptions` with a
+  Java home of the build's own: compiler, desktop, monacoDesktop, terminalDesktop, qtJvm). The run's cleanup ends each
+  Native run (`done`, which sbt 2 asks only after the cleanup), closes the adapter and waits for each process (120 s);
+  a signal, a status but 0 (Scala Native's handler ends with the signal's number) or a process still running fails the
+  task, naming it. QtExitSpec on Scala Native: System.exit before the loop now lets Qt go (no guard).
 - **The pointer leaving a guest.** Under quick a guest hears the pointer only through the moves handed to it over its
   embed, so as the pointer went onto an overlay over it (a menu) or out of the window, its page heard nothing and kept
   its hover. The embed's widget hearing the pointer leave now tells the quick window the pointer left (`QEvent::Leave`,

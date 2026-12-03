@@ -29,6 +29,13 @@ object QtPackages {
   /** The C++ layer's options: C++20, for a position-independent binary; and the C++ library it links. */
   val cppOptions: Seq[String] = Seq("-std=c++20", "-fPIC")
   val linkOptions: Seq[String] = Seq("-lstdc++")
+  /** A Scala Native program's own link (never a library's): C's `exit` wrapped, so the layer lets Qt go before C's
+    * handlers run, Scala Native's shutdown hooks among them, which run after every static Qt registered has gone
+    * (everyui_qt.cpp: "the program's exit on Scala Native"); the define the C++ is compiled with, and the link's option.
+    * On Linux (GNU ld's and lld's --wrap); elsewhere neither. */
+  val exitWrapped: Boolean = sys.props.getOrElse("os.name", "").toLowerCase.contains("linux")
+  val exitCppOptions: Seq[String] = if (exitWrapped) Seq("-DEVERYUI_EXIT_WRAPPED") else Nil
+  val exitLinkOptions: Seq[String] = if (exitWrapped) Seq("-Wl,--wrap=exit") else Nil
 
   /** How pkg-config is run: the command and its first words. A build whose compiler is not the machine's own (clang++
     * in a container of an older distribution) runs the container's, so the flags are the ones that compiler can use. */

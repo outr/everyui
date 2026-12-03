@@ -223,14 +223,22 @@ object QtLayerSpec {
       .filter(_.getName.endsWith(".ttf")).foreach(f => Abi.eui_load_font(f.getAbsolutePath))
     // the app's own root (`everyui.ui`), which a view made in a spec (a chat's) reaches for: one window's content for all
     rootNode = everyui.ui.node
+    up = true
     // the layer let go of on its thread as the specs' process ends, its players first, as an app's loop lets it go
     // (eui_end): left up, C++'s own teardown at the exit let go of Qt Multimedia with the application still there, and
     // it reached for what had gone before it (a SIGSEGV in libQt6Multimedia as the JVM edition's process ended, every
-    // spec passed, once players had been made)
-    Runtime.getRuntime.addShutdownHook(new Thread(() => {
-      OnQtThread.within(10.0)(Abi.eui_end())
-      ()
-    }, "everyui-qt-spec-end"))
+    // spec passed, once players had been made). From a shutdown hook on the JVM, whose hooks run before C's exit; on
+    // Scala Native as the run ends (QtSpecFramework), its hooks running inside C's exit, after Qt's statics have gone
+    Runtime.getRuntime.addShutdownHook(new Thread(() => end(), "everyui-qt-spec-end"))
+    ()
+  }
+
+  // whether the layer was started in this process
+  @volatile private var up = false
+
+  /** The layer let go of on its thread, where it was started in this process (eui_end), waited for up to 10 s. */
+  def end(): Unit = if (up) {
+    OnQtThread.within(10.0)(Abi.eui_end())
     ()
   }
 }

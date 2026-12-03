@@ -76,11 +76,11 @@ object EveryUIQtPlugin extends AutoPlugin {
       if (patterns.nonEmpty) c.withEmbedResources(true).withResourceIncludePatterns(patterns.distinct) else c
     withResources.withCompileOptions(c.compileOptions ++
         QtPackages.flags("--cflags", web = false, media, pkgConfig, qtPkgConfig))
-      .withCppOptions(c.cppOptions ++ QtPackages.cppOptions)
+      .withCppOptions(c.cppOptions ++ QtPackages.cppOptions ++ QtPackages.exitCppOptions)
       .withLinkingOptions(c.linkingOptions ++ bundled.fold(QtPackages.flags("--libs", web = false, media, pkgConfig))(
           sdk => QtBundle.byPath(sdk, QtPackages.flags("--libs", web = false, media, pkgConfig, qtPkgConfig))) ++
-        QtPackages.linkOptions ++ (if (web || media) QtModuleLibrary.exportOptions else Nil) ++
-        bundled.toSeq.flatMap(QtBundle.runPath))
+        QtPackages.linkOptions ++ QtPackages.exitLinkOptions ++
+        (if (web || media) QtModuleLibrary.exportOptions else Nil) ++ bundled.toSeq.flatMap(QtBundle.runPath))
   }
 
   /** `c` with Commix, Scala Native's parallel collector (it marks on several threads and sweeps beside the program, where
