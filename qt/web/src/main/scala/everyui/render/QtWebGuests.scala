@@ -133,9 +133,9 @@ object QtWebGuests {
   }
 
   // The files the pages ask for read off the drawing thread, a few at once (Monaco asks for its chunks together): a
-  // request is heard there (Qt WebEngine asks on it), and a file read ahead is answered there at once, a copy; one not
-  // read is read by one of these and answered from it, the reply posted to the drawing thread (everyui_qt_web.cpp), so
-  // the app's frames never wait on a read, Monaco's chunks of up to 2.5 MB among them.
+  // request is heard there (Qt WebEngine asks on it), and answered by one of these: a file read ahead from what was read,
+  // one not read read first, the reply posted to the drawing thread (everyui_qt_web.cpp), so the app's frames never wait
+  // on a read or a copy, Monaco's chunks of up to 2.5 MB among them.
   private lazy val readers: java.util.concurrent.ExecutorService = {
     val count = new java.util.concurrent.atomic.AtomicInteger(0)
     java.util.concurrent.Executors.newFixedThreadPool(3, r => {
@@ -183,8 +183,12 @@ object QtWebGuests {
     }
     else sites.get(name).filter(_ => !path.contains("..")) match {
       case Some(site) =>
+        // (one read ahead answered by a reader as well: the answer's copy into the engine's memory, up to 2.5 MB written
+        // into pages new to the process, twice on the JVM, was nearly all of what serving cost the drawing thread, 1 to 3
+        // ms of its CPU, and once 23 at a load of 30, where faulting new pages in costs more; the reply is posted back to
+        // it, the bytes shared, not copied)
         val ahead = warmed.remove(site.name + "/" + path)
-        if (ahead != null) reply(job, Some(ahead), path)
+        if (ahead != null) offThread(() => Some(ahead))
         else offThread(() => read(site, path))
       case None => reply(job, None, path)
     }
