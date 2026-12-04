@@ -2282,7 +2282,7 @@ final class FieldBox: UIView, UITextFieldDelegate, UITextViewDelegate {
     /// The program's hooks: each edit's words, the keyboard taken, the keyboard gone, the return key, what is chosen, a
     /// box's words' height, a paste's words, whether a paste's pictures are wanted, and the pictures.
     var valued: V = .vNull
-    var focused: V = .vNull
+    var focusHeard: V = .vNull
     var done: V = .vNull
     var acted: V = .vNull
     var chose: V = .vNull
@@ -2473,7 +2473,7 @@ final class FieldBox: UIView, UITextFieldDelegate, UITextViewDelegate {
         editor.isUserInteractionEnabled = true
         FieldBox.editingNow = self
         if selectsAll { DispatchQueue.main.async { [weak self] in self?.select(0, Int.max) } }
-        if rtIsFn(focused) { RtGuard("a field's focus", focused, []) }
+        if rtIsFn(focusHeard) { RtGuard("a field's focus", focusHeard, []) }
     }
 
     /// The keyboard gone: its touches the app's again, the app told, and a hardware keyboard's presses the root's
@@ -2773,7 +2773,7 @@ func fieldBox(_ node: V) -> FieldBox? { view(node) as? FieldBox }
 /// The program's hooks every field holds, roots of the collector while it lives.
 func uiFieldRoots() -> [V] {
     FieldBox.live.allObjects.flatMap { f in
-        [f.valued, f.focused, f.done, f.acted, f.chose, f.measured, f.pasting, f.wantsPictures, f.pictures]
+        [f.valued, f.focusHeard, f.done, f.acted, f.chose, f.measured, f.pasting, f.wantsPictures, f.pictures]
     }
 }
 
@@ -2818,7 +2818,7 @@ func uiFieldScrolled(_ node: V, _ across: V) -> V {
     return .vDbl(Double(rtB(across) ? t.contentOffset.x : t.contentOffset.y))
 }
 func uiFieldOnValue(_ node: V, _ f: V) -> V { fieldBox(node)?.valued = f; return .vNull }
-func uiFieldOnFocus(_ node: V, _ f: V) -> V { fieldBox(node)?.focused = f; return .vNull }
+func uiFieldOnFocus(_ node: V, _ f: V) -> V { fieldBox(node)?.focusHeard = f; return .vNull }
 func uiFieldOnDone(_ node: V, _ f: V) -> V { fieldBox(node)?.done = f; return .vNull }
 func uiFieldOnAction(_ node: V, _ f: V) -> V { fieldBox(node)?.acted = f; return .vNull }
 func uiFieldOnSelection(_ node: V, _ f: V) -> V { fieldBox(node)?.chose = f; return .vNull }
