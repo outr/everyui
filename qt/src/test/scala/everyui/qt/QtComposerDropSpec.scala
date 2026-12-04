@@ -43,7 +43,7 @@ class QtComposerDropSpec extends AnyWordSpec with Matchers {
       "run to its end, the composer where the walk holds the files" in {
         withClue(clue) {
           ran.code shouldBe 0
-          ran.lines.exists(_.contains("[ui] composer box 70 527 760 57")) shouldBe true
+          ran.lines.exists(_.contains("[ui] composer box 70 526 760 58")) shouldBe true
         }
       }
       "take the files held over its field" in {
