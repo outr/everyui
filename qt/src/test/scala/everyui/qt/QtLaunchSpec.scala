@@ -183,6 +183,23 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
           cold.playsKnown shouldBe Some(false)
         }
       }
+      "hold the web engine's start until the app's first content is drawn, where the app says it will tell" in {
+        // Voidcraft on raster: the engine's start, half a second after the first paint, held the drawing thread 0.5 s and
+        // more between the chat's first paint and its transcript ("chat drawn" 3,312 ms after the process began, 2,883
+        // before the engine was started ahead); an app that says it will tell (FirstContent) has the engine started only
+        // a moment after it has, and still ahead of its first guest
+        lazy val held = launch(renderer, Seq("--content=2"))
+        val drawnAt = held.lines.indexWhere(_.contains("startup content drawn"))
+        val warmedAt = held.lines.indexWhere(_.contains("web engine warmed in"))
+        info("content drawn, then the engine warmed " + held.warmed.map(w => w._1.toString + " ms, " + w._2 +
+          " ms after the first paint").getOrElse("-") + "; the first guest's turn " + held.embedLongest + " ms")
+        withClue(held.lines.filter(l => l.contains("[measure]") || l.contains("startup")).mkString("\n")) {
+          drawnAt should be >= 0
+          warmedAt should be > drawnAt
+          held.warmed.get._2 should be > 600L
+          held.playsKnown shouldBe Some(true)
+        }
+      }
       "decode its pictures off the drawing thread, handing them over in the order they were asked for" in {
         // before: each file decoded on the drawing thread as its node was given it (QPixmap(path)), 145 ms of the
         // JVM's build here for its 24 pictures of 640 px (sampled), 0.1 to 0.4 s of Voidcraft's launch

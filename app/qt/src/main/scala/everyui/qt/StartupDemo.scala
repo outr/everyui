@@ -16,12 +16,18 @@ import everyui.ui
   * the clock. Logs `startup built` once the window is made, `startup microphone <true|false> in <ms> ms` and, once Qt
   * Multimedia's own answer is in, `startup microphone known <true|false> after <ms> ms`, and `startup embed shown,
   * plays known <true|false>` as the guest is put in (whether the web engine had been started and asked what it plays).
-  * With `--warm=0`, the web engine is not started ahead of the guest (`WebGuest.warmUp`). */
+  * With `--warm=0`, the web engine is not started ahead of the guest (`WebGuest.warmUp`). With `--content=<seconds>`, the
+  * app says it will tell when its first content is drawn (`FirstContent.expect`) and tells it that long after the window
+  * is built, of the program's own running, logging `startup content drawn`: as a chat app whose transcript waits for
+  * its server, the web engine's start and Qt Multimedia's backend held back until then. */
 object StartupDemo {
   def run(): Unit = {
     ui.backgroundColor := Theme.background()
     // `--warm=0`: no web engine until the first guest asks for it
     if (Host.args.get("warm").contains("0")) everyui.render.WebGuest.warmUp = false
+    // `--content=<seconds>`: the first content drawn that long after the window is built, as a transcript its server sent
+    val content = Host.args.get("content").flatMap(_.toDoubleOption)
+    if (content.nonEmpty) everyui.app.FirstContent.expect()
     val dir = Host.args.get("pictures").map(new java.io.File(_)).filter(_.isDirectory)
     val pictures = dir match {
       case Some(d) => Option(d.listFiles()).toList.flatten
@@ -87,6 +93,14 @@ object StartupDemo {
         embed.size.height @= 300.0
         ui.children += embed
         Platform.log("startup embed shown, plays known " + everyui.render.WebGuest.playsKnown)
+      }
+      look()
+    }
+    content.foreach { seconds =>
+      val over = QtWalk.waited(seconds, 0.25)
+      def look(): Unit = if (!over()) Platform.after(0.25, () => look()) else {
+        Platform.log("startup content drawn")
+        everyui.app.FirstContent.drawn()
       }
       look()
     }

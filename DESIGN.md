@@ -4169,6 +4169,29 @@ limit and its words change; the same pixels as the measured cut where the two cu
 lines, back to a whole word, two lines tall; and 60 cut rows costing the program no more `eui_measure_text` calls than
 the same 60 drawn whole (where 10 rows cut as before took one a try).
 
+## The engine waits for the first content (2026-12-04)
+
+Voidcraft measured 0.1.80's candidate (d45778b5) against 31a5f7fb under raster: "chat drawn" (a `Platform.later` after
+its transcript is built) 3,312 ms after the process began against 2,883 on the terminal launch, 3,683 against 3,537 on
+the chat launch, while Quick and the editor launch improved. Between the two, 8197df42 started the web engine ahead of
+the first guest half a second after the first paint, on the drawing thread (`WebGuest.warm`: 0.5 to 0.6 s, its plays'
+page on the next turn), and Qt Multimedia's backend a second after that. A chat's transcript waits for its server after
+the first paint, so the engine's start lands in that wait, and the transcript that comes during it is built only once
+it is over: the loss is up to what the start takes, and only where the two meet. Why raster and not Quick is not yet
+measured (most likely the two first paints' times against the transcript's arrival); `--measure=1`'s "web engine
+warmed in <ms> ms, <ms> ms after the first paint" against Voidcraft's `--marks=1` "chat drawn" says whether they met.
+The other changes on that path cost nothing there: the pictures decoded off the thread (164c082c) are handed over on
+turns of their own, which "chat drawn" does not wait for; 1003984a and 7414d07e took time off the build; the read-ahead
+and the guests' files are read off the thread.
+
+`everyui.app.FirstContent`: an app says it will tell when its first content is drawn (`expect`, before its first window
+is drawn) and tells it (`drawn`); work a platform starts on its own after the first paint waits for it (`whenDrawn`),
+each a tenth of a second after it on a turn of its own. On Qt that is the engine's start and Qt Multimedia's backend
+(`QtDesktop`), never later than `QtDesktop.contentWait` (4 s) after the first paint (`stopWaiting`; a window never
+drawn, 9 s after the build). An app that never says is not waited for: the engine starts half a second after the first
+paint, as before. StartupDemo's `--content=<seconds>` tells it that long after the build; QtLaunchSpec holds the
+engine's start after it, and still ahead of the guest.
+
 ## A reply streaming in costs about its own words (2026-11-30)
 
 The chat soak streamed a reply into the transcript at 3.2 MB a second (efaa98aa). Measured per token: on the JVM by
@@ -4625,7 +4648,8 @@ bodies, dashboards and the pages a terminal opens "In Voidcraft":
   twenty codecs), its answers kept in a table and the page let go. A question is answered from the table, a type with
   codecs by its container's answer and each codec's in it (a codec by itself, or else by its family: any `avc1` as
   `avc1.42E01E`), and never waits: the page is asked as the engine is started ahead of the first guest, half a second after
-  the first window's first paint (`eui_web_warm`), or at the first question, and until its answers come (about a second) a question is answered from what every
+  the first window's first paint (`eui_web_warm`; where the app said it would tell, once its first content is drawn:
+  "The engine waits for the first content"), or at the first question, and until its answers come (about a second) a question is answered from what every
   Chromium plays (WebM with VP8, VP9, AV1, Opus or Vorbis; Ogg with Opus, Vorbis or FLAC; MP3, FLAC, WAV), nothing of
   MP4's, H.264's, H.265's or AAC's. Before 2026-12-02 it asked once a type in an event loop of its own, up to fifteen
   seconds, the engine started for it: a nested loop, which could run anything that was waiting inside the asking. Qt's binaries, and so the bundle, are built without the codecs a licence is owed for,

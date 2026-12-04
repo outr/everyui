@@ -67,6 +67,10 @@ object QtDesktop {
   private[qt] var content: () => Unit = () => ()
   // `--maximized`
   private var maximized = false
+  /** Seconds after the first paint the web engine's start and Qt Multimedia's backend wait at most for the app's first
+    * content, where it has said it will tell (`everyui.app.FirstContent`): a launch that shows something else first (a
+    * sign-in screen) has them from then. */
+  var contentWait: Double = 4.0
 
   private def started(title: String, icon: String, width: Double, height: Double, at: Option[(Int, Int)],
                       arg: String => Option[String], setup: () => Unit, run: () => Unit): Unit = {
@@ -122,21 +126,34 @@ object QtDesktop {
     // After the first window's first paint, each on a turn of its own: half a second on, the web engine started ahead of
     // the first guest (WebGuest.warm: where the build has one and the app has not said otherwise), and a second after
     // that (half a second where it was not), Qt Multimedia's backend made, where it has been asked for, on a thread of its
-    // own (AudioAccess.prepare: not beside the engine's start, as both start the GPU's libraries). Five seconds in at the
-    // latest for the backend (a window never drawn: `--headless=1`, a tray), never the engine.
+    // own (AudioAccess.prepare: not beside the engine's start, as both start the GPU's libraries). Where the app has said
+    // it will tell when its first content is drawn (FirstContent.expect), neither starts before it is (a moment after
+    // it, on a turn of its own), nor waits past `contentWait` after the first paint: the engine's start holds the thread
+    // that draws 0.5 s and more, and half a second after the first paint it landed between a chat's first paint and its
+    // transcript (Voidcraft on raster: "chat drawn" 3,312 ms after the process began, 2,883 before the engine was started
+    // ahead). Five seconds in at the latest for the backend (a window never drawn: `--headless=1`, a tray), never the
+    // engine.
     var prepared = false
     def prepare(): Unit = if (!prepared) {
       prepared = true
       everyui.render.AudioAccess.prepare()
     }
-    first.onWindow(Ids.FirstPaint, (painted, _, _) => Platform.after(0.5, () => {
+    var warming = false
+    def warm(painted: Double): Unit = if (!warming) {
+      warming = true
       val began = Abi.eui_now()
       val warmed = everyui.render.WebGuest.warm()
       if (measuring && warmed) Platform.log("[measure] web engine warmed in " + math.round(Abi.eui_now() - began) +
         " ms, " + math.round(began - painted) + " ms after the first paint")
       Platform.after(if (warmed) 1.0 else 0.5, () => prepare())
-    }))
-    Platform.after(5.0, () => prepare())
+    }
+    first.onWindow(Ids.FirstPaint, (painted, _, _) => {
+      Platform.after(0.5, () => everyui.app.FirstContent.whenDrawn(() => warm(painted)))
+      Platform.after(QtDesktop.contentWait, () => everyui.app.FirstContent.stopWaiting())
+    })
+    Platform.after(5.0, () => everyui.app.FirstContent.whenDrawn(() => prepare()))
+    // (a window never drawn waits for nothing past that)
+    Platform.after(5.0 + QtDesktop.contentWait, () => everyui.app.FirstContent.stopWaiting())
 
     val building = Abi.eui_now()
     first.window.within {

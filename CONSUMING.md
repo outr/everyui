@@ -7677,6 +7677,15 @@ never started before the window is drawn (it was: the plays' question, asked hal
 ran late inside the turn that drew it), and only where the build has everyui-qt-web; an app that wants no engine until
 its first guest sets `WebGuest.warmUp = false` before its first window is drawn.
 
+An app whose first content waits for something (a chat's transcript for its server) says so, and the engine's start
+waits for it (`everyui.app.FirstContent`, 0.1.81): `FirstContent.expect()` before the first window is drawn, then
+`FirstContent.drawn()` once that content is on the screen (a `Platform.later` after building it). The engine is then
+started a moment after it, on a turn of its own, and Qt Multimedia's backend after that; never later than
+`QtDesktop.contentWait` (4 s) after the first paint, so a launch that shows something else first (a sign-in screen)
+still has them. Otherwise the engine's start (0.5 s and more of the drawing thread) can land between the first paint and
+the content: Voidcraft's "chat drawn" under raster was 3,312 ms after the process began on 0.1.80, 2,883 before the
+engine was started ahead. An app that never says is not waited for.
+
 The first guest's files are read as its embed is made, off the drawing thread, before Qt WebEngine starts with its
 view: its page, what the page names, its site's `warm` (`EmbedSite.warm`: Monaco's loader and first module, whose own
 chunks it names as it defines itself, are read with it). The page asks for each from the drawing thread, which then
