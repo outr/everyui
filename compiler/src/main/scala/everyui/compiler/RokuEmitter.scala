@@ -3260,6 +3260,11 @@ class RokuEmitter(
               case Some(prefix) => s"${prefix}_${memberName(s, name)}()"
               // A paren-less getter on ANOTHER user instance is a method, not a
               // field — `self.getter` only holds the function ref, so call it.
+              // ... unless nothing in the program constructs its class: dead at runtime, as a call with arguments into one is
+              // (see "reachability"), its function not emitted (a Container's `handOffs.travelled` where no container is given
+              // hand-offs of its own: NaboTV's Apple build, "the Swift runtime has no `HandOffs_travelled`")
+              case None if parenlessSelf && pruning && allClassDefs.contains(s.owner) && !keepClass(s.owner) =>
+                s"RtDead(${brStr(s.owner.name.stripSuffix("$") + "." + name)})"
               case None if parenlessSelf => s"${typeName(s.owner)}_${memberName(s, name)}(${emitTerm(q)})"
               // an outer instance's by-name constructor parameter (read from an anonymous class inside it) is forced
               case None if isByNameParam(s) && s.flags.is(Flags.ParamAccessor) => s"RtForce(${emitTerm(q)}.${fieldName(s, name)})"
