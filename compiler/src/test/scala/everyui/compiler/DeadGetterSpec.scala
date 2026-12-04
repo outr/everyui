@@ -13,7 +13,8 @@ import scala.tasty.inspector.TastyInspector
   * with arguments into one is (RtDead): its function is not emitted, so a direct call to it named a function neither
   * output defines. NaboTV's Apple build on 0.1.81: a Container's `handOffs.travelled`, read only where a container was
   * given hand-offs of its own, which NaboTV never does ("the Swift runtime has no `HandOffs_travelled`"). Here `Helper`
-  * is never made, its getter read behind a null check. */
+  * is made only by a method the program's `@main` never reaches (a Container's hand-offs), its getter read behind a
+  * null check. Pruning runs only from an `@main`. */
 class DeadGetterSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
   private val dir = Files.createTempDirectory("everyui-dead-getter")
 
@@ -34,12 +35,11 @@ class DeadGetterSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
       |
       |class Holder {
       |  var helper: Helper = null
+      |  def made(): Helper = { helper = new Helper(this); helper }
       |  def read: Int = if (helper == null) 0 else helper.value
       |}
       |
-      |object DeadGetter {
-      |  def main(args: Array[String]): Unit = println(new Holder().read)
-      |}
+      |@main def deadGetter(): Unit = println(new Holder().read)
       |""".stripMargin
 
   private lazy val classes: Path = {
