@@ -12,7 +12,10 @@ import java.io.File
   * only to a page; a new window replacing the page where popups are allowed, and opening nowhere where they are not),
   * what plays in a page told before it is loaded (`Platform.canPlay`, `WebView.problem`), and its page read by a screen
   * reader as an embed's is. The example's `--demo=webpage` (WebPageDemo), on an X display of the spec's own
-  * (QtOnDisplay), under each renderer, its pages served on this machine alone (PageServer). */
+  * (QtOnDisplay), under each renderer, its pages served on this machine alone (PageServer). Every wait counts waiting
+  * the program did, not the clock (QtWalk's `until`, QtOnDisplay's bound, PageServer.ran), and the `https:` server and
+  * the app's trust of its certificate are checked ready before the app starts; a page over `https:` that never says it
+  * is ready is reported with what it was doing (`httpsReport`). */
 class QtWebViewSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
   QtLayerSpec.started
 
@@ -71,7 +74,30 @@ class QtWebViewSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
                   env: Map[String, String] = Map.empty): QtOnDisplay.Ran = {
     val dir = home.getOrElse(new File(root, renderer + "/" + name))
     QtOnDisplay.run(SpecApps.example, Seq("--demo=webpage", "--size=900x640") ++ args, walk, "1", dir,
-      renderer = renderer, env = _ => env ++ QtWebFileSpec.silent)
+      renderer = renderer, env = _ => QtWebFileSpec.silent ++ env)
+  }
+
+  /** What a page over `https:` was doing as it ran, for a run whose page never said it was ready: its loading as the
+    * layer told it (EVERYUI_QT_WEB_TRACE: `[webview] loading`, `loaded`, `failed to load`, none of them where it never
+    * finished), the engine's own words about TLS and certificates (its log at warnings and over), the errors in its
+    * network log (`--log-net-log`: each `net_error` and how often, -202 an authority it does not trust, -102 a refused
+    * connection, -7 a timeout) and whether it reached the server's address at all, and the server's and the home's state
+    * as they are now (`PageServer.tlsState`). */
+  private def httpsReport(ran: QtOnDisplay.Ran, netLog: File, home: File): String = {
+    val loading = ran.lines.filter(_.contains("[webview] "))
+    val engine = ran.lines.filter(l => List("ssl", "SSL", "cert", "CERT", "handshake", "net_error", "ERR_")
+      .exists(w => l.contains(w))).takeRight(12)
+    val net = if (!netLog.isFile) "no network log" else {
+      val text = new String(java.nio.file.Files.readAllBytes(netLog.toPath), "UTF-8")
+      val errors = "\"net_error\":(-?[0-9]+)".r.findAllMatchIn(text).map(_.group(1)).toList
+        .groupBy(identity).map((e, all) => e + " x" + all.size).mkString(", ")
+      "network log " + text.length + " bytes, errors: " + (if (errors.isEmpty) "none" else errors) +
+        ", the server's address " + (if (text.contains(server.https.stripPrefix("https://").stripSuffix("/")))
+        "reached" else "never named")
+    }
+    List("page: " + (if (loading.isEmpty) "never told loading" else loading.mkString(" / ")),
+      "engine: " + (if (engine.isEmpty) "nothing on TLS" else engine.mkString(" / ")), net,
+      "server: " + server.tlsState(home), "last lines:\n" + ran.lines.takeRight(30).mkString("\n")).mkString("\n")
   }
 
   private def heard(ran: QtOnDisplay.Ran): List[String] =
@@ -90,12 +116,23 @@ class QtWebViewSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
         heard(ran) should contain("ready http:")
       }
       "show a page over https:" in {
-        // (its certificate made for the run, trusted by the app's own NSS database alone)
+        // (its certificate made for the run, trusted by the app's own NSS database alone: the server ready once a client
+        // trusting that certificate alone is handed a page, the home once it lists it trusted, both before the app starts)
         val home = server.trustingHome(new File(root, renderer + "/https/home"))
-        val ran = run(renderer, "https", Seq("--src=" + server.https + "probe.html"), "until:webpage heard ready:60;quit",
-          env = Map("HOME" -> home.getAbsolutePath))
-        clean(ran)
-        heard(ran) should contain("ready https:")
+        val address = server.https + "probe.html"
+        // (what the page does told, for a report of a run whose page is never ready: its loading, and the engine's
+        // network log and its words on TLS)
+        val netLog = new File(root, renderer + "/https/netlog.json")
+        netLog.delete()
+        val ran = run(renderer, "https", Seq("--src=" + address), "until:webpage heard ready:60;quit",
+          env = Map("HOME" -> home.getAbsolutePath, "EVERYUI_QT_WEB_TRACE" -> "1",
+            "QTWEBENGINE_CHROMIUM_FLAGS" -> ("--mute-audio --enable-logging=stderr --log-level=1 --log-net-log=" +
+              netLog.getAbsolutePath)))
+        // (the report made only for a run that failed: it asks the server and the home again)
+        val ready = ran.code == 0 && !ran.lines.exists(_.contains("[walk] until ran out")) &&
+          heard(ran).contains("ready https:")
+        if (!ready) fail("the page over https: never said it was ready (status " + ran.code + ")\n" +
+          httpsReport(ran, netLog, home))
       }
       "show a file" in {
         val ran = run(renderer, "file", Seq("--src=" + new File(site, "probe.html").toURI.toString.replace("file:/", "file:///")),
@@ -218,15 +255,16 @@ class QtWebViewSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
               bus = Some(b)
               val r = new AtSpi(b.path)
               reader = Some(r)
-              val until = System.nanoTime() + 20000000000L
-              while (!r.registryUp && b.registryAlive && System.nanoTime() < until) Thread.sleep(50L)
+              // (20 s of waiting this process did, as every wait here: PageServer.ran)
+              val over = PageServer.ran(20.0)
+              while (!r.registryUp && b.registryAlive && !over()) Thread.sleep(50L)
               b.env ++ QtWebFileSpec.silent
             },
             alongside = { log =>
-              val until = System.nanoTime() + 90000000000L
+              val over = PageServer.ran(90.0)
               def ready: Boolean = log.isFile &&
                 new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains("webpage heard ready")
-              while (!ready && System.nanoTime() < until) Thread.sleep(100L)
+              while (!ready && !over()) Thread.sleep(100L)
               reader.foreach { r =>
                 // (read once the engine has built its page's tree, as it does once asked)
                 def readAll(): Unit = {
@@ -234,7 +272,7 @@ class QtWebViewSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
                   tree = windows.flatMap(w => r.walk(w)).map((n, _) => (r.role(n), r.name(n)))
                 }
                 readAll()
-                while (!tree.exists(_._2 == "Probe button") && System.nanoTime() < until) {
+                while (!tree.exists(_._2 == "Probe button") && !over()) {
                   Thread.sleep(250L)
                   readAll()
                 }

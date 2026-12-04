@@ -45,6 +45,9 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
     case 3 =>
       val cut = text.indexOf('\n')
       if (cut > 0 && heard) frames.foreach(f => f(text.substring(0, cut), text.substring(cut + 1)))
+    // its page loaded, or not (everyui_qt_web.cpp's `loaded`: "1" or "0"), told where the app traces its pages
+    case 4 => if (QtWebPage.traced) Platform.log("[webview] " + (if (text == "1") "loaded " else "failed to load ") +
+      QtWebPage.said(url))
     case _ => ()
   })
   Host.onNodeEvent(node.sg, Ids.WebDownload, (number, state, text) => if (!released) downloaded(number.toInt, state.toInt, text))
@@ -58,6 +61,7 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
   def source(address: String): Unit = {
     url = QtWebPage.resolved(address.trim)
     session = QtWebPage.token()
+    if (QtWebPage.traced) Platform.log("[webview] loading " + QtWebPage.said(url))
     WebAbi.eui_web_go(node.sg, url)
   }
 
@@ -152,6 +156,14 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
 }
 
 object QtWebPage {
+  /** Whether a page's loading is logged (`[webview] loading <address>`, then `[webview] loaded <address>` or `failed to
+    * load`), as EVERYUI_QT_WEB_TRACE=1 asks: what a spec reads of a page that never said it was ready (QtWebViewSpec), its
+    * address cut to 120 characters (a `data:` page's is long). Off by default: nothing is logged. */
+  lazy val traced: Boolean = sys.env.get("EVERYUI_QT_WEB_TRACE").contains("1")
+
+  /** `address` as a trace says it: its first 120 characters. */
+  def said(address: String): String = if (address.length <= 120) address else address.substring(0, 120) + "…"
+
   /** Where a source is read from: an address as it is (`https:`, `http:`, `file:`, `data:`, `Files.source`'s); a
     * site-absolute path (`/pages/help.html`) the app's own file under its assets where it has one, else its server's
     * (`Platform.address`); and a path (`webview.html`) the app's own file under its assets, as on iOS. */
