@@ -154,9 +154,12 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
   }
 
   /** The platform's focus taken again by the field this is the caret of (Component.refocus): at once, where it is being
-    * edited (`editing`); else, with a keyboard at hand (`direct`), by editing it again. */
+    * edited (`editing`); else, with a keyboard at hand (`direct`), by editing it again. Its caret is not brought into view
+    * again where it has the keyboard already: the focus is put back as the field's node moves, a page scrolling past it
+    * among them, which a reveal would take back (TextAreaScrollSpec's page keys). */
   private[everyui] def retake(editing: Var[Boolean], direct: Boolean): Unit =
-    if (editing()) focusInput(true) else if (direct) editing @= true
+    if (editing()) { if (keyboardWatch != null) node.focusInput(true) else focusInput(true) }
+    else if (direct) editing @= true
 
   text.attach(v => if (node.getValue() != v) node.setValue(v))
   // (words the person typed, however they came: no double-tap of a modifier spans them, DoubleTap.typed)
@@ -204,7 +207,9 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
       val root = everyui.ui
       val heard = root.size.height.attach(_ => edited())
       keyboardWatch = () => root.size.height.reactions -= heard
-      edited()
+      // once, as it takes the keyboard: the frames after an edit (`edited`) would take back a scroll the person makes
+      // straight after (a page key); the window's height changing is followed over frames, as the layout comes round
+      Platform.afterTurn(() => showCaret())
     }
   }
 
@@ -218,7 +223,8 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
     val tall = if (caret._2 > 0.0) math.min(caret._2, box) else if (multiline) 0.0 else box
     val top = if (caret._2 > 0.0) math.max(0.0, math.min(caret._1, box - tall)) else 0.0
     // its first or last line shown with the box's edge beside it (the room round its words), less than a line: a box of
-    // lines at the foot of a page was otherwise brought above an iPhone's keyboard all but its foot
+    // lines at the foot of a page was otherwise brought above an iPhone's keyboard all but its foot; only where the page
+    // has to move to show the line at all (nothing moves where it shows) and the two fit in its view together
     val from = if (top < tall) 0.0 else top
     val to = if (box - (top + tall) < tall) box else top + tall
     // (a box of lines whose caret the platform does not say, the web's, which the browser follows itself: none)
@@ -226,7 +232,8 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
     while (at.nonEmpty) {
       at.get match {
         case s: ScrollContainer =>
-          if (s.horizontal) s.revealSpan(absoluteLeft, size.width()) else s.revealSpan(absoluteTop + from, to - from)
+          if (s.horizontal) s.revealSpan(absoluteLeft, size.width())
+          else s.revealSpan(absoluteTop + top, tall, Some((absoluteTop + from, to - from)))
         case _ => ()
       }
       at = at.get.parent()

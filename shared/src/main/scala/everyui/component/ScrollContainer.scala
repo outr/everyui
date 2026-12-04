@@ -377,17 +377,27 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
   /** The span from `from` (on the screen, as `absoluteTop`, or `absoluteLeft` along a rail), `length` long, of what it
     * holds brought into view by the least that shows it, at once, in whole pixels outward: nothing moves where it shows
     * already, and one longer than the viewport shows from its start. As a field's caret is followed after an edit
-    * (`InputView`), where `reveal` would leave a margin and glide. */
-  private[everyui] def revealSpan(from: Double, length: Double): Unit = {
+    * (`InputView`), where `reveal` would leave a margin and glide. Where it has to move, the wider span `around` (holding it)
+    * is shown in its place if it fits: a field's edge beside its first or last line. */
+  private[everyui] def revealSpan(from: Double, length: Double, around: Option[(Double, Double)] = None): Unit = {
     val along = if (horizontal) size.width() else size.height()
     if (along > 0.0) {
-      val left = from - (if (horizontal) content.absoluteLeft else content.absoluteTop)
-      val start = if (fromRight()) content.size.width() - left - length else left
       val at = if (Platform.nativeScroll()) node.scrolled(horizontal) else if (glideRun.nonEmpty) glideAim else offset()
-      val a = math.floor(start)
-      val b = math.ceil(start + length)
-      val to = if (a < at) a else if (b > at + along) math.min(a, b - along) else at
-      if (math.abs(to - at) >= 0.5) scrollTo(to)
+      def aim(from: Double, length: Double): Double = {
+        val left = from - (if (horizontal) content.absoluteLeft else content.absoluteTop)
+        val start = if (fromRight()) content.size.width() - left - length else left
+        val a = math.floor(start)
+        val b = math.ceil(start + length)
+        if (a < at) a else if (b > at + along) math.min(a, b - along) else at
+      }
+      val line = aim(from, length)
+      if (math.abs(line - at) >= 0.5) {
+        val to = around match {
+          case Some((f, l)) if l <= along => aim(f, l)
+          case _ => line
+        }
+        scrollTo(to)
+      }
     }
   }
 
