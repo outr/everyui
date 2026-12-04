@@ -106,6 +106,12 @@ object Ids {
   final val MediaWaiting = 112
   final val MediaVideoWidth = 113
   final val MediaVideoHeight = 114
+  // words the layer cuts itself as they are drawn (RenderNode.setTextCut): the cut asked for; read, whether it cut them
+  // short, and the box they are drawn in
+  final val Cut = 120
+  final val Elided = 121
+  final val DrawnWidth = 122
+  final val DrawnHeight = 123
 
   final val Down = 1
   final val Up = 2

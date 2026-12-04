@@ -593,6 +593,11 @@ class RenderNode(val sg: SGNode) {
     if (width > 0.0 && wholeWidth() > width) wrapLimit = width
     uiSetWidth(sg, wrapLimit)
   }
+  /** Words cut by the platform itself as it draws them (Qt's layer): none here, where `TextView` measures and cuts
+    * them, so it takes no cut (false). */
+  def setTextCut(width: Double, lines: Int, side: String): Boolean = false
+  /** Whether the platform's own cut (`setTextCut`) cut the words short: never here. */
+  def textElided(): Boolean = false
   /** Whether words held to a limit (`setTextLimit`) wrap at it here: they do. */
   def wrapsToLimit(): Boolean = true
   /** Words measure as they will be drawn from the moment they are set. */

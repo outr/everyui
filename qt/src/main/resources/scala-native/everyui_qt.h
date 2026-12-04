@@ -69,6 +69,19 @@ struct Node {
   std::optional<QSizeF> whole;
   double wrappedAt = -1;
   QSizeF wrapped;
+  // words the layer cuts itself as they are drawn (EUI_CUT, `cutOf`): a line at `cutWidth` (the program's pixels), its
+  // ellipsis at its end, start or middle (`cutSide` 0, 1, 2), or the lines they wrap to at `cutLines`. What was cut: the
+  // words drawn (keepWhole's joiners in them) where they are cut short, the width they were cut at (-2 for not yet, after
+  // a change), whether they were cut short, and how many times they have been cut (what a drawn layout follows); and the
+  // size of the words as cut, with the width they were laid out at for it
+  double cutWidth = 0;
+  int cutLines = 0, cutSide = 0;
+  QString cutText;
+  double cutAt = -2;
+  bool elided = false;
+  uint64_t cutSerial = 0;
+  QSizeF cutSize;
+  double cutSizeAt = -2;
   // a picture
   QPixmap pixmap;
   QByteArray svg;   // an SVG picture's document, drawn at the node's size rather than scaled

@@ -1764,6 +1764,7 @@ found by name; `DBusSocket`, `LocalLock` and `SecureRandom` over POSIX).
 | `eui_set_f64/i32/str`, `eui_get_f64/i32/str`, `eui_free_str` | ~70 properties: place and size, look (paints, border, shadows, focus ring, tint, darken, blur, fade, figures as SVG), words (face, line height, spacing, alignment, direction, outline, gradient), meaning (role, name, description, state), a field's caret and selection, a player's source, tracks, rate, volume, position |
 | `eui_set_font` | a node's face and line at once (family, weight, size, slant, line height, baseline), its words laid out again once; words in no parent yet are not laid out to size them until they are put in one, a colour set draws them again without measuring them, and the joiner kept after a slash is the one their face has (U+2060, else U+FEFF), so no character is looked for in every fallback family |
 | `eui_select`, `eui_measure_text`, `eui_runs_clear`, `eui_run_add`, `eui_motion` | a selection; words measured as they are drawn; styled runs (links heard as `EUI_LINK`); motion tracks the layer runs |
+| `EUI_CUT`, `EUI_ELIDED`, `EUI_DRAWN_WIDTH`, `EUI_DRAWN_HEIGHT` | words the layer cuts itself as it draws them (`RenderNode.setTextCut`, "Qt cuts words itself"): a line at a width with its ellipsis at its end, start or middle, or wrapped words at a number of lines, by Qt's own elision; read, whether it cut them, the words as drawn, and the box they are drawn in, so no try is written and measured from the program |
 | `eui_image_add`, `eui_image_size`, `eui_image_cells`, `eui_image_decode` | pictures by a file's path or by their bytes (an SVG kept as its document, drawn sharp at every size); what a node shows decoded by the layer's two threads and handed to the drawing thread in the order asked (EUI_PICTURE), a file's held for that turn alone, the bytes' kept in the cache |
 | `eui_listen`, `eui_focus`, `eui_after`, `eui_next_frame` | events, focus, timers from any thread, the frame clock (Wayland's frame callbacks, else a timer at the screen's rate) |
 | `eui_clipboard_set/get`, `eui_open_url`, `eui_file_dialog(_close)`, `eui_keep_running`, `eui_screen_area`, `eui_popup`, `eui_announce`, `eui_zone_offset/next`, `eui_collate` | the platform: QClipboard, QDesktopServices, Qt's own file dialog where there is no portal, the tray's needs, AT-SPI announcements, QTimeZone, QCollator |
@@ -4116,6 +4117,57 @@ still pointer while a bar moves every frame elsewhere; and the pointer still fol
 after, on the same page and machine: main thread 185 ms to 27 (by the clock 213 to 28; the longest task 47 to 18),
 `readsAfterAWrite` 573 to 4, writes 1,024 to 305, boxless writes 390 to 86, and 180 hit tests in 3 s of the still pointer
 to none. memory/memoryCheck within its budgets; desktop/testFull passes.
+
+## Qt cuts words itself (2026-12-04)
+
+A Qt app's first window did about 5,600 layouts of words for 660 views (1003984a's `eui_text_report`), and
+`eui_measure_text` was about 60 ms of the JVM edition's build: most of it `TextView`'s cut. A line held to `maxWidth`
+with an ellipsis, or wrapped words held to `maxLines`, was cut by writing each try (half the letters, then half of what
+was left) and measuring it, some ten layouts a line, each a call across the boundary. The web leaves its end cut to CSS
+(`Platform.cutsAtLimit`, "A kept workspace switch on the web"); Qt now cuts in the layer, as it draws.
+
+**The seam.** `RenderNode.setTextCut(width, lines, side)` hands the cut to the platform and says whether it took it;
+`textElided()` says whether it cut the words short. Every backend but Qt takes none (false), and `TextView` measures and
+cuts there as before (`measureTo`). On Qt, `TextView.cutTo` hands over (`cutWhereDrawn`) a line held to a width (no
+wrap, no line break in it) with its ellipsis at its end, start or middle (`elide`), and words that wrap held to their
+lines with no limit of their own (their own width, the box's, or the width `setTextLimit` holds them to); what is both
+(a limit and lines) is measured as before. Words kept to their box hand over the line they are cut to there as well
+(`single`, the box's room): the measures that decide whether they pass their box stay, the tries go. The cut is let go
+of as the words are fitted again (`drawCut`), so what is read before it (the words whole, against the box) is read
+whole.
+
+**The layer** (`everyui_qt.cpp`, "words the layer cuts itself"): `EUI_CUT` ("<width> <lines> <side>", "" for none)
+sets the cut; `cutOf` makes it once a change of the words, their face, the cut or the width they are drawn at
+(`cutWidthOf`: a line's limit, or its own width where narrower; wrapped lines at the width `wordsBox` lays them out at),
+with Qt's own `QFontMetricsF::elidedText` at that width, in the layout's fine units (`fineOf`). A line is cut only where
+it is wider than its room measured whole, as before. Lines are laid out where they are drawn; past `lines`, the last kept
+is the rest of the words elided to the width (two ellipses after them, so Qt cuts whatever fits), then back to the last
+whole word where one ends past half of all that is kept, with an ellipsis, as `measureTo` cut them. `place` sizes the
+widget by `wordsBox` (the words as drawn: whole, or as cut), `EuiText::ensure` lays the cut words out (`laidCut` follows
+`cutSerial`), both renderers drawing them through `paintWords`; a selection is of the words as drawn. Read back:
+`EUI_ELIDED`, and `EUI_DRAWN_WIDTH` / `EUI_DRAWN_HEIGHT`, the box the words are drawn in, which the Qt `RenderNode`'s
+`getWidth` and `getHeight` read for words it handed a cut to (no `eui_measure_text`). `getText` is the words whole, as on
+the web; `drawnText()` (Qt's alone) the words as drawn. `eui_text_report` adds `measured <n>` (the program's calls of
+`eui_measure_text`) and `cut <n>` (words the layer cut).
+
+**Where Qt's cut differs from the one measured before.** Pixel for pixel the same words draw the same (QtTextCutSpec
+compares a cut drawn by the layer with the same words cut by measuring, where the two cut alike). The words kept can
+differ:
+- *End and start:* Qt measures the letters kept and the ellipsis apart and adds them, where the tries measured them laid
+  out together; with a kerning pair or a ligature across the cut the two can keep a letter more or less. Qt cuts at a
+  grapheme's edge (an emoji with a joiner, a letter and its accent kept whole), where the tries could split one.
+- *Middle:* Qt balances the two ends by width; the tries kept half the letters before the ellipsis and half after, so a
+  path of wide letters at one end and narrow at the other keeps a different number of each.
+- *The ellipsis:* Qt draws U+2026 where the face has it, else three full stops; a room too narrow for anything is drawn
+  as the ellipsis alone, as before.
+- *Lines:* the last line is cut by width, where the tries cut by the height of the words with the ellipsis after them;
+  the same where the last line ends in a word, and back to a whole word either way.
+
+**Checked.** QtTextCutSpec (both editions): a line cut at its end, start and middle, its words, `elided` and its width
+within the limit, within a letter of the cut measured before; drawn whole and not elided where it fits, cut again as its
+limit and its words change; the same pixels as the measured cut where the two cut alike; a synopsis 220 wide cut to two
+lines, back to a whole word, two lines tall; and 60 cut rows costing the program no more `eui_measure_text` calls than
+the same 60 drawn whole (where 10 rows cut as before took one a try).
 
 ## A reply streaming in costs about its own words (2026-11-30)
 

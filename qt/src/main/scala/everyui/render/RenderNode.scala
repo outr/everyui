@@ -30,6 +30,8 @@ class RenderNode(val sg: Long, val kind: Int) {
   private var fontSize: Double = 0.0
   private var italic: Boolean = false
   private var ownLineHeight: Double = 0.0
+  // the cut the layer makes as it draws the words (setTextCut), as last asked: "" for none
+  private var cutAsked: String = ""
   private var released: Boolean = false
 
   private def f64(prop: Int, v: Double): Unit = Abi.eui_set_f64(sg, prop, v)
@@ -119,10 +121,12 @@ class RenderNode(val sg: Long, val kind: Int) {
   def onPage: Boolean = true
 
   /** Words are as wide as the app made them; else as they are whole, or as the width they wrap at where they pass it
-    * (`setTextLimit`). Anything else is as wide as it was made. */
+    * (`setTextLimit`); words the layer cut (`setTextCut`) as it drew them, read from it. Anything else is as wide as it
+    * was made. */
   def getWidth(): Double =
     if (explicitWidth >= 0.0) explicitWidth
     else if (!text) 0.0
+    else if (cutAsked.nonEmpty) Abi.eui_get_f64(sg, Ids.DrawnWidth)   // (as the layer cut them: setTextCut)
     else {
       val whole = textWidth()
       if (wrapping && wrapLimit > 0.0 && whole > wrapLimit) wrapLimit else whole
@@ -135,6 +139,7 @@ class RenderNode(val sg: Long, val kind: Int) {
   def getHeight(): Double =
     if (explicitHeight >= 0.0) explicitHeight
     else if (!text) 0.0
+    else if (cutAsked.nonEmpty) Abi.eui_get_f64(sg, Ids.DrawnHeight)
     else if (wrapping && (explicitWidth > 0.0 || wrapLimit > 0.0))
       math.ceil(Host.measure(sg, if (explicitWidth > 0.0) explicitWidth else wrapLimit)._2)
     else if (wrapping) math.ceil(Host.measure(sg, -1.0)._2)   // words that wrap measure in whole pixels, as JavaFX's do
@@ -615,6 +620,22 @@ class RenderNode(val sg: Long, val kind: Int) {
     if (width > 0.0 && textWidth() > width) wrapLimit = width
     f64(Ids.WrapLimit, wrapLimit)
   }
+  /** Words cut by the layer itself as it draws them (`TextView`'s cut): a line held to `width` with an ellipsis at its
+    * `side` ("end", "start" or "middle"), or the lines wrapped words take cut at `lines` with one at the end; none for 0
+    * and 0. Qt's own elision (`QFontMetricsF::elidedText`) at the width the words are drawn at, once a change, so no try
+    * is written and measured from here, each a layout (DESIGN.md: "Qt cuts words itself"). Words take every cut. */
+  def setTextCut(width: Double, lines: Int, side: String): Boolean = text && {
+    val asked = if (width > 0.0 || lines > 0) width.toString + " " + lines.toString + " " + side else ""
+    if (asked != cutAsked) {
+      cutAsked = asked
+      words(Ids.Cut, asked)
+    }
+    true
+  }
+  /** Whether the layer's cut (`setTextCut`) cut the words short. */
+  def textElided(): Boolean = cutAsked.nonEmpty && Abi.eui_get_i32(sg, Ids.Elided) != 0
+  /** The words as the layer draws them: as it cut them, where it did; else as they were set. */
+  def drawnText(): String = if (cutAsked.nonEmpty) Host.getStr(sg, Ids.Cut) else getText()
   def wrapsToLimit(): Boolean = true
   def textMeasurable(ready: () => Unit): Boolean = true
 

@@ -662,11 +662,12 @@ double webBaseline(const Node &n, const QTextLine &line, double lineHeight, doub
 }
 
 // the words laid out at `width` (on their own lines where it is 0 or less), `fine` times larger than they are drawn
-// (fineOf): their size as drawn, each line placed in the layout's own units
+// (fineOf): their size as drawn, each line placed in the layout's own units; `words` in place of their own where
+// given (keepWhole's, as the layer cut them: cutOf)
 uint64_t wordsLaidOut = 0;   // how many times words have been laid out (eui_text_report)
-QSizeF layOut(const Node &n, QTextLayout &layout, double width, double fine) {
+QSizeF layOut(const Node &n, QTextLayout &layout, double width, double fine, const QString *words = nullptr) {
   wordsLaidOut++;
-  QString text = keepWhole(n);
+  QString text = words ? *words : keepWhole(n);
   QList<QTextLayout::FormatRange> formats;
   if (!n.runs.empty()) runFormats(n, text, formats, fine);
   text.replace('\n', QChar::LineSeparator);
@@ -712,6 +713,116 @@ QSizeF measure(Node &n, double width) {
   }
   return n.wrapped;
 }
+
+// ---- words the layer cuts itself (EUI_CUT) -------------------------------------------------------------------------
+// A line of words held to a width with an ellipsis, or wrapped words held to a number of lines, was cut by the program:
+// it wrote each try (half the letters, then half of what was left) and measured it, some ten layouts a line, the most
+// of a first window's layouts (Voidcraft's: 5,600 for 660 views). The layer cuts them itself, as the web leaves its cut
+// to CSS: Qt's own elision (QFontMetricsF::elidedText) at the width they are drawn at, once a change of the words, their
+// face, the cut or that width; and it says whether it cut them (EUI_ELIDED) and the box they take (EUI_DRAWN_WIDTH,
+// EUI_DRAWN_HEIGHT), so nothing of theirs is measured but the words whole. DESIGN.md: "Qt cuts words itself".
+
+uint64_t textMeasured = 0, wordsCut = 0;   // eui_measure_text's calls, and the words the layer cut (eui_text_report)
+
+// the width a node's words are cut at, the window's pixels: a line's, its limit, or its own width where narrower; the
+// lines' where they wrap, as `wordsBox` lays them out (their own width, else their limit where they pass it, to the whole
+// pixel at or past it, as `ensure` lays them out), -1 for the lines they were written with; 0 for no cut
+double cutWidthOf(Node &n) {
+  if (n.kind != EUI_TEXT || !n.runs.empty()) return 0;
+  const double w = n.w > 0 ? Z(n.w) : 0;
+  if (n.cutLines > 0) {
+    if (!n.wrap) return -1;
+    if (w > 0) return std::ceil(w);
+    if (n.wrapLimit > 0) return std::ceil(std::min(measure(n, -1).width(), Z(n.wrapLimit)));
+    return -1;
+  }
+  if (n.cutWidth > 0 && !n.wrap) return w > 0 ? std::min(w, Z(n.cutWidth)) : Z(n.cutWidth);
+  return 0;
+}
+
+// the words cut as EUI_CUT asks, at the width they are drawn at now (cutWidthOf): once a change
+void cutOf(Node &n) {
+  const double at = cutWidthOf(n);
+  if (at == n.cutAt) return;
+  n.cutAt = at;
+  n.cutSerial++;
+  n.cutSizeAt = -2;
+  n.elided = false;
+  n.cutText.clear();
+  if (at == 0) return;
+  const double fine = fineOf(n);
+  const QString whole = keepWhole(n);
+  const QFontMetricsF fm(fontOf(n, fine));
+  const QChar ellipsis(0x2026);
+  QString cut;
+  if (n.cutLines <= 0) {
+    // a line, cut where it is wider than its room (measured whole, as the program measured it) to the most of its letters
+    // that fit with the ellipsis: at its end, its start, or its middle
+    if (measure(n, -1).width() <= at) return;
+    const Qt::TextElideMode mode = n.cutSide == 1 ? Qt::ElideLeft : n.cutSide == 2 ? Qt::ElideMiddle : Qt::ElideRight;
+    cut = fm.elidedText(whole, mode, at * fine);
+    if (cut.isEmpty()) cut = QString(ellipsis);   // (room for none of them: the ellipsis alone, as the program left it)
+  } else {
+    // lines, laid out where they are drawn: past `cutLines` of them, the last kept ends in an ellipsis, the rest of its
+    // words cut to fit it, then back to the last whole word where one ends past half of all that is kept (as the program
+    // cut them)
+    QTextLayout l;
+    layOut(n, l, at, fine);
+    if (l.lineCount() <= n.cutLines) return;
+    const QString laid = l.text();   // (keepWhole's, a line break a line separator)
+    const int start = l.lineAt(n.cutLines - 1).textStart();
+    QString rest = laid.mid(start);
+    if (const int br = int(rest.indexOf(QChar(QChar::LineSeparator))); br >= 0) rest.truncate(br);
+    const double room = at > 0 ? at * fine : 1e9;
+    int keep = int(rest.size());
+    if (fm.horizontalAdvance(rest + ellipsis) > room) {
+      // (two ellipses after it, so Qt cuts it whatever fits: what it keeps is of the line's own words, and its ellipsis)
+      const QString e = fm.elidedText(rest + ellipsis + ellipsis, Qt::ElideRight, room);
+      keep = std::min(keep, std::max(0, int(e.size()) - 1));
+    }
+    const int total = start + keep;
+    const int space = int(laid.left(total).lastIndexOf(QChar(' ')));
+    cut = laid.left(space > total / 2 ? space : total).trimmed() + ellipsis;
+  }
+  if (cut.isEmpty() || cut == whole) return;
+  n.cutText = cut;
+  n.elided = true;
+  wordsCut++;
+}
+
+// the size of a node's words as they are drawn, at `width` as `measure` takes it: as the layer cut them, where it did
+QSizeF drawn(Node &n, double width) {
+  cutOf(n);
+  if (!n.elided) return measure(n, width);
+  if (n.cutSizeAt != width) {
+    QTextLayout l;
+    n.cutSize = layOut(n, l, width, fineOf(n), &n.cutText);
+    n.cutSizeAt = width;
+  }
+  return n.cutSize;
+}
+
+// the box a node's words are drawn in, the window's pixels, before the room for a shadow: as wide as the program made
+// it, else as its words (whole, or as the layer cut them), or the width they wrap at where they pass it; as tall as
+// their lines there
+QSizeF wordsBox(Node &n) {
+  const double w = n.w > 0 ? Z(n.w) : n.w, h = n.h > 0 ? Z(n.h) : n.h;
+  const double cw = w > 0 ? w : n.wrap && n.wrapLimit > 0 ? std::min(drawn(n, -1).width(), Z(n.wrapLimit)) : drawn(n, -1).width();
+  const double ch = h > 0 ? h : n.wrap ? drawn(n, std::ceil(cw)).height() : drawn(n, -1).height();
+  return QSizeF(cw, ch);
+}
+
+// the words a node draws, as they read: as the layer cut them (its joiners gone, a line separator a line break), else
+// its own
+QString drawnWords(Node &n) {
+  cutOf(n);
+  if (!n.elided) return n.text;
+  QString s = n.cutText;
+  s.remove(joinerOf(n));
+  s.replace(QChar(QChar::LineSeparator), QChar('\n'));
+  return s;
+}
+
 // ---- what a widget cannot be by itself: turned, scaled, blurred, darkened, tinted, faded, seen through ------------
 
 // what an effect drew again since the last report (the idle audit's): its node's pixels drawn offscreen, logical
@@ -1114,6 +1225,7 @@ public:
   using QWidget::QWidget;
   QTextLayout layout;
   double laidAt = -2, laidRatio = 0;   // (its baseline rounded to the screen's pixels: webBaseline)
+  uint64_t laidCut = 0;   // the cut its words were laid out with (Node::cutSerial)
   double fine = 1;   // its layout's units to the widget's (fineOf): what the layout says is that many times larger
   bool stale = true;
 
@@ -1126,17 +1238,19 @@ public:
     if (rightToLeft(n) && align != 1) align = 2 - align;
     return (align == 1 ? room / 2 : align == 2 ? room : 0) - line.x();
   }
-  // its words laid out as they are drawn now, at its width
+  // its words laid out as they are drawn now, at its width: as the layer cut them, where it did (cutOf)
   void ensure() {
     Node *n = node(idOf(this));
     if (!n) return;
     double wrapAt = n->wrap ? inner(*n) : -1;
     double ratio = devicePixelRatioF();
-    if (stale || laidAt != wrapAt || laidRatio != ratio) {
+    cutOf(*n);
+    if (stale || laidAt != wrapAt || laidRatio != ratio || laidCut != n->cutSerial) {
       fine = fineOf(*n);
-      layOut(*n, layout, wrapAt, fine);
+      layOut(*n, layout, wrapAt, fine, n->elided ? &n->cutText : nullptr);
       laidAt = wrapAt;
       laidRatio = ratio;
+      laidCut = n->cutSerial;
       stale = false;
     }
   }
@@ -1506,11 +1620,10 @@ void place(uint64_t id) {
   if (!n || n->top) return;
   if (n->kind == EUI_TEXT && !n->parent) return;
   double w = n->w > 0 ? Z(n->w) : n->w, h = n->h > 0 ? Z(n->h) : n->h;
-  if (n->kind == EUI_TEXT) {
-    double cw = w > 0 ? w : n->wrap && n->wrapLimit > 0 ? std::min(measure(*n, -1).width(), Z(n->wrapLimit)) : measure(*n, -1).width();
-    double ch = h > 0 ? h : n->wrap ? measure(*n, std::ceil(cw)).height() : measure(*n, -1).height();
-    w = cw;
-    h = ch;
+  if (n->kind == EUI_TEXT) {   // (its words as drawn: whole, or as the layer cut them)
+    const QSizeF box = wordsBox(*n);
+    w = box.width();
+    h = box.height();
     if (n->textShadow.on) {   // room for the shadow beside and under the words
       w += Z(std::abs(n->textShadow.x) + 2 * n->textShadow.blur);
       h += Z(std::abs(n->textShadow.y) + 2 * n->textShadow.blur);
@@ -1584,6 +1697,7 @@ void restyle(uint64_t id) {
   if (!n) return;
   n->whole.reset();
   n->wrappedAt = -1;
+  n->cutAt = -2;   // (cut again as it is next drawn or read: cutOf)
   if (n->kind == EUI_TEXT) {
     auto *t = static_cast<EuiText *>(n->widget);
     t->stale = true;
@@ -2985,7 +3099,7 @@ void selectedPieces(const Node &n, const std::function<void(const QString &, con
     piece.remove(r ? joinerOf(n, *r) : joinerOf(n));
     if (!piece.isEmpty()) f(piece, r);
   };
-  if (n.runs.empty()) cut(keepWhole(n), 0, nullptr, nullptr);
+  if (n.runs.empty()) cut(n.elided ? n.cutText : keepWhole(n), 0, nullptr, nullptr);   // (as laid out: cut, where the layer cut them)
   int at = 0;
   for (const Run &r : n.runs) {
     QString laid = r.image.isEmpty() ? keepWhole(n, r) : QString(QChar(0x2002));
@@ -4591,6 +4705,7 @@ void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
     case EUI_WRAP:
       n->wrap = v != 0;
       n->wrappedAt = -1;
+      n->cutAt = -2;
       if (n->kind == EUI_TEXT) static_cast<EuiText *>(n->widget)->stale = true;
       if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget)) {
         a->setLineWrapMode(n->wrap ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
@@ -4682,6 +4797,23 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
     return;
   }
   switch (prop) {
+    case EUI_CUT: {   // "<width> <lines> <end|start|middle>", "" for none: cut by the layer as the words are drawn (cutOf)
+      const QStringList p = text.split(QChar(' '), Qt::SkipEmptyParts);
+      const double width = p.size() > 0 ? p[0].toDouble() : 0;
+      const int lines = p.size() > 1 ? p[1].toInt() : 0;
+      const int side = p.size() > 2 && p[2] == "start" ? 1 : p.size() > 2 && p[2] == "middle" ? 2 : 0;
+      if (n->kind == EUI_TEXT && (width != n->cutWidth || lines != n->cutLines || side != n->cutSide)) {
+        n->cutWidth = width;
+        n->cutLines = lines;
+        n->cutSide = side;
+        n->cutAt = -2;
+        static_cast<EuiText *>(n->widget)->stale = true;
+        n->widget->update();
+        place(id);
+        wordsTouched(id);
+      }
+      break;
+    }
     case EUI_TEXT_P:
     case EUI_VALUE:
       if (n->kind == EUI_TEXT) {
@@ -4895,6 +5027,12 @@ double eui_get_f64(uint64_t id, int32_t prop) {
     case EUI_SCROLLED_X:
       if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget)) return a->horizontalScrollBar()->value() / zoom;
       return 0;
+    case EUI_DRAWN_WIDTH:
+    case EUI_DRAWN_HEIGHT: {   // the box its words are drawn in (wordsBox): wrapped lines in whole pixels, as RenderNode measures them
+      if (n->kind != EUI_TEXT) return 0;
+      const QSizeF b = wordsBox(*n) / zoom;
+      return prop == EUI_DRAWN_WIDTH ? b.width() : n->wrap ? std::ceil(b.height()) : b.height();
+    }
     default: return 0;
   }
 }
@@ -4918,6 +5056,10 @@ int32_t eui_get_i32(uint64_t id, int32_t prop) {
     case EUI_SELECTION_START: return s;
     case EUI_SELECTION_END: return e;
     case EUI_FOCUSED: return n->widget->hasFocus() ? 1 : 0;
+    case EUI_ELIDED:   // whether the layer cut its words short (cutOf)
+      if (n->kind != EUI_TEXT) return 0;
+      cutOf(*n);
+      return n->elided ? 1 : 0;
     case EUI_WORDS:   // whether the selection reaches into it
       for (uint64_t at : lit)
         for (uint64_t up = at; up; up = node(up) ? node(up)->parent : 0)
@@ -4952,7 +5094,7 @@ char *eui_get_str(uint64_t id, int32_t prop) {
     Surface *drawn = n && n->popup ? popupSurfaces.value(id) : w && w->root == id ? w->surface : nullptr;
     if (n && (n->popup || (w && w->root == id))) s = drawn ? drawn->describe() : QString("Widgets (raster)");
   } else if (Node *n = node(id)) {
-    if (n->kind == EUI_TEXT) s = n->text;
+    if (n->kind == EUI_TEXT) s = prop == EUI_CUT ? drawnWords(*n) : n->text;
     else if (auto *e = qobject_cast<QLineEdit *>(n->widget)) s = n->kind == EUI_SECRET && prop == EUI_SELECTED ? QString() : prop == EUI_SELECTED ? e->selectedText() : e->text();
     else if (auto *a = qobject_cast<QPlainTextEdit *>(n->widget)) s = prop == EUI_SELECTED ? a->textCursor().selectedText().replace(QChar::ParagraphSeparator, '\n') : a->toPlainText();
   }
@@ -4979,6 +5121,7 @@ void eui_select(uint64_t id, int32_t start, int32_t end) {
 
 void eui_measure_text(uint64_t id, double wrap, double *out_w, double *out_h) {
   asked();
+  textMeasured++;
   Node *n = node(id);
   QSizeF s = n && n->kind == EUI_TEXT ? measure(*n, wrap > 0 ? Z(wrap) : wrap) / zoom : QSizeF(0, 0);
   *out_w = s.width();
@@ -5092,12 +5235,13 @@ uint64_t eui_image_decode(const char *name, const uint8_t *bytes, size_t length)
   return d->ticket;
 }
 
-// how many times words have been laid out, and how many nodes of words there are: `laid <n> words <n>`
+// how many times words have been laid out, how many nodes of words there are, how many times the program measured
+// words (eui_measure_text) and how many words the layer cut itself (cutOf): `laid <n> words <n> measured <n> cut <n>`
 char *eui_text_report(void) {
   uint64_t words = 0;
   for (Node *k : nodes)
     if (k && k->kind == EUI_TEXT) words++;
-  const QString s = QString("laid %1 words %2").arg(wordsLaidOut).arg(words);
+  const QString s = QString("laid %1 words %2 measured %3 cut %4").arg(wordsLaidOut).arg(words).arg(textMeasured).arg(wordsCut);
   return strdup(s.toUtf8().constData());
 }
 

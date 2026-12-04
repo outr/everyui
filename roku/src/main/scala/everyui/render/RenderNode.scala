@@ -781,6 +781,11 @@ class RenderNode(val sg: SGNode) {
       if (richWidth >= 0.0) drawText()
     }
   }
+  /** Words cut by the platform itself as it draws them (Qt's layer): none here, where `TextView` measures and cuts
+    * them, so it takes no cut (false). */
+  def setTextCut(width: Double, lines: Int, side: String): Boolean = false
+  /** Whether the platform's own cut (`setTextCut`) cut the words short: never here. */
+  def textElided(): Boolean = false
   /** Whether words held to a limit wrap at it here: they do, the Label given its width. */
   def wrapsToLimit(): Boolean = true
   /** Words measure as they will be drawn from the moment they are set, but for words in a face the channel fetches

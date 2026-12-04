@@ -1396,6 +1396,11 @@ class RenderNode(val el: html.Element) {
   /** A word too long for its line broken where it must be (a URL, a path), so it never runs past the box. */
   def setWrapAnywhere(on: Boolean): Unit =
     el.style.setProperty("overflow-wrap", if (on) WebFeatures.wrapAnywhere else "")
+  /** Words cut by the platform itself as it draws them (Qt's layer): not through this here, where the page cuts a line
+    * at its end itself (`Platform.cutsAtLimit`) and `TextView` measures and cuts the rest, so it takes no cut (false). */
+  def setTextCut(width: Double, lines: Int, side: String): Boolean = false
+  /** Whether the platform's own cut (`setTextCut`) cut the words short: never here. */
+  def textElided(): Boolean = false
   /** Words cut short to fit (`TextView.maxWidth`, `maxLines`) held to their room by the page until the cut is made
     * (TextFit). */
   /** Whether words held to a limit (`setTextLimit`) wrap at it here: they do. */

@@ -1658,6 +1658,11 @@ class RenderNode(val view: View) {
   def setWrapAnywhere(on: Boolean): Unit = ()
   /** Words that wrap are measured whole on one line here already, and wrap only at a width or a limit. */
   def setTextWhole(on: Boolean): Unit = ()
+  /** Words cut by the platform itself as it draws them (Qt's layer): none here, where `TextView` measures and cuts
+    * them, so it takes no cut (false). */
+  def setTextCut(width: Double, lines: Int, side: String): Boolean = false
+  /** Whether the platform's own cut (`setTextCut`) cut the words short: never here. */
+  def textElided(): Boolean = false
   /** Words cut short to fit (`TextView.maxWidth`, `maxLines`) are cut by measuring alone; words that wrap and are
     * given no width of their own wrap at `width` where they would run past it (kept to their box), the view as wide. */
   /** Whether words held to a limit (`setTextLimit`) wrap at it here: they do. */

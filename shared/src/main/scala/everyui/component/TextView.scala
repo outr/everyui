@@ -356,10 +356,16 @@ class TextView(node: RenderNode = Nodes.text()) extends Component(node) {
     written = words
   }
 
-  private def drawCut(wanted: String, limit: Double, lines: Int, boxRoom: Double, own: Double, before: Double): Unit =
+  private def drawCut(wanted: String, limit: Double, lines: Int, boxRoom: Double, own: Double, before: Double): Unit = {
+    // the cut the platform made as it drew them let go of first: from here they are read whole, and cut again as asked
+    if (cutAsDrawn) {
+      cutAsDrawn = false
+      node.setTextCut(0.0, 0, "")
+    }
     if (!(Platform.cutsAtLimit && limit > 0.0 && lines == 0 && boxRoom <= 0.0 && own <= 0.0 && !boxed &&
       (wraps || whiteSpaceNow != WhiteSpace.NoWrap || elideSide == Elide.End) && cutByPlatform(wanted, limit)))
       measureCut(wanted, limit, lines, boxRoom, own, before)
+  }
 
   /** The words held to `limit` by the platform itself (`Platform.cutsAtLimit`, the web): a line cut there with an
     * ellipsis, wrapping words wrapped there, and nothing measured, where measuring the words just after writing them
@@ -441,8 +447,8 @@ class TextView(node: RenderNode = Nodes.text()) extends Component(node) {
       if (own > 0.0 && !surely(own) && node.textWidth() > own + 0.5) {
         if (wraps) wrapToFit() else cutTo(wanted, own, 0, whole = true)
       }
-      // (made only once they are cut: most words never are)
-      val short = node.getText() != wanted
+      // (made only once they are cut: most words never are; cut as the platform drew them, it says whether it cut them)
+      val short = if (cutAsDrawn) node.textElided() else node.getText() != wanted
       if (short || elidedMade) elided @= short
       val kept = if (wrapAt > 0.0 && (single == 0.0 || wrapAt < single)) wrapAt else single
       held = asked || boxed
@@ -517,7 +523,31 @@ class TextView(node: RenderNode = Nodes.text()) extends Component(node) {
   }
 
   // (`whole`: measured whole, as words given a width of their own are, where the node is as wide as that)
-  private def cutTo(wanted: String, limit: Double, lines: Int, whole: Boolean = false): Unit = {
+  private def cutTo(wanted: String, limit: Double, lines: Int, whole: Boolean = false): Unit =
+    if (whole || !cutWhereDrawn(wanted, limit, lines)) measureTo(wanted, limit, lines, whole)
+
+  // whether the words are cut by the platform as it draws them (`RenderNode.setTextCut`, Qt's layer)
+  private var cutAsDrawn = false
+  /** The words cut by the platform itself as it draws them, where it can (`RenderNode.setTextCut`: Qt's layer, with
+    * Qt's own elision at the width they are drawn at): a line held to `limit`, with its ellipsis where `elide` says, or
+    * words that wrap held to `lines`, with nothing measured here, where each try written and measured was a layout,
+    * some ten a line (`measureTo`). Words that both wrap and have a limit of their own, a line with a break in it, and
+    * every platform that takes no cut are measured and cut as before. Whether it took the cut. */
+  private def cutWhereDrawn(wanted: String, limit: Double, lines: Int): Boolean = {
+    val wrapping = whiteSpaceNow != WhiteSpace.NoWrap || wrappedToFit
+    val line = limit > 0.0 && lines == 0 && !wrapping && wanted.indexOf('\n') < 0
+    val many = lines > 0 && limit <= 0.0 && wrapping && wanted.nonEmpty
+    val side = elideSide
+    val at = if (side == Elide.Start) "start" else if (side == Elide.Middle) "middle" else "end"
+    if ((line || many) && node.setTextCut(if (line) limit else 0.0, if (many) lines else 0, if (line) at else "end")) {
+      cutAsDrawn = true
+      true
+    }
+    else false
+  }
+
+  /** The words cut to `limit` and to `lines` by measuring them: the most letters kept, each try written and measured. */
+  private def measureTo(wanted: String, limit: Double, lines: Int, whole: Boolean): Unit = {
     def wide: Double = if (whole) node.textWidth() else node.getWidth()
     if (limit > 0.0 && !surely(limit) && wide > limit) {
       // the most letters kept, found in as many measures as halvings: a Roku measures each one

@@ -61,7 +61,12 @@ enum eui_prop {
   // read only, its length, whether it waits for data and its picture's size
   EUI_MEDIA_SOURCE = 100, EUI_MEDIA_LANGUAGES, EUI_MEDIA_TRACK, EUI_MEDIA_PLAYING, EUI_MEDIA_LOOP, EUI_MEDIA_MUTED,
   EUI_MEDIA_COVER, EUI_MEDIA_VOLUME, EUI_MEDIA_RATE, EUI_MEDIA_POSITION, EUI_MEDIA_START, EUI_MEDIA_DURATION,
-  EUI_MEDIA_WAITING, EUI_MEDIA_VIDEO_WIDTH, EUI_MEDIA_VIDEO_HEIGHT
+  EUI_MEDIA_WAITING, EUI_MEDIA_VIDEO_WIDTH, EUI_MEDIA_VIDEO_HEIGHT,
+  // words the layer cuts itself as they are drawn (TextView, through RenderNode.setTextCut): "<width> <lines> <side>",
+  // a line cut at `width` with an ellipsis at its side (end, start or middle), or the lines the words wrap to cut at
+  // `lines` with one at the end; "" for no cut; read, the words as drawn (words). Read only: whether they are cut short
+  // (a flag), and the box they are drawn in, the program's pixels (numbers)
+  EUI_CUT = 120, EUI_ELIDED, EUI_DRAWN_WIDTH, EUI_DRAWN_HEIGHT
 };
 
 enum eui_event {
