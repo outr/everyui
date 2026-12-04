@@ -12,7 +12,8 @@ import scala.tasty.inspector.TastyInspector
 /** A paren-less getter read on an instance of a class nothing in the program constructs is dead at runtime, as a call
   * with arguments into one is (RtDead): its function is not emitted, so a direct call to it named a function neither
   * output defines. NaboTV's Apple build on 0.1.81: a Container's `handOffs.travelled`, read only where a container was
-  * given hand-offs of its own, which NaboTV never does ("the Swift runtime has no `HandOffs_travelled`"). */
+  * given hand-offs of its own, which NaboTV never does ("the Swift runtime has no `HandOffs_travelled`"). Here `Helper`
+  * is never made, its getter read behind a null check. */
 class DeadGetterSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
   private val dir = Files.createTempDirectory("everyui-dead-getter")
 
@@ -33,7 +34,6 @@ class DeadGetterSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
       |
       |class Holder {
       |  var helper: Helper = null
-      |  def made(): Helper = { helper = new Helper(this); helper }
       |  def read: Int = if (helper == null) 0 else helper.value
       |}
       |
