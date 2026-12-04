@@ -10,7 +10,8 @@ import reactify.*
 
 /** The platform's own text fields, as a person types in them (tvos/iosInputCheck: an iPhone's, through XCTest): a page
   * that scrolls, holding a name (plain words, submitted with the keyboard's return key), an email address (its
-  * keyboard), a PIN (hidden, on the number pad), "Edit name" (the app giving the name field the keyboard,
+  * keyboard, its return key Next, which moves on to the PIN with the keyboard up and submits nothing:
+  * `TextInput.action`), a PIN (hidden, on the number pad), "Edit name" (the app giving the name field the keyboard,
   * `focusInput(true)`), "Stop typing" (the focus moved off, which takes the keyboard away), a search box made as
   * NaboTV's DeviceField is (a bare InputView in a box the focus stops on, its return key "search" heard as its action,
   * `onInputAction`), and, at the foot of the screen where the keyboard comes up over it, a box of lines that grows.
@@ -21,6 +22,7 @@ import reactify.*
   *   [ui] fields: name=Ann
   *   [ui] fields: name selected 3-3
   *   [ui] fields: name submitted Ann
+  *   [ui] fields: pin editing true                (the email address's Next)
   *   [ui] fields: search done
   *   [ui] fields: search action dune
   *   [ui] fields: notes=one|two|three|four|five   (its line breaks as |)
@@ -39,7 +41,10 @@ object FieldsDemo {
 
     val email = new TextInput("Email")
     email.autofill @= Some(Autofill.Email)
+    // Next on its keyboard goes on to the PIN, submitting nothing (logged were it to)
+    email.action @= "next"
     email.value.attach(v => note("email=" + v))
+    email.submitted.attach(v => note("email submitted " + v))
 
     val pin = new TextInput("PIN", secure = true)
     pin.numeric @= true

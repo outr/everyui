@@ -25,8 +25,11 @@ import everyui.file.PickedFile
   * keyboard's GIFs and stickers then come as (`committed`, by `PasteConnection.commitContent`). */
 final class FieldView(context: Context) extends EditText(context) {
   var done: () => Unit = () => ()
-  // its action key pressed (Done, Search, Next), which also puts the keyboard away
-  var action: () => Unit = () => ()
+  // its action key pressed (Done, Search, Next), which also puts the keyboard away, where the app hears it
+  // (`onInputAction`); None, the key is Enter to the app (`RenderNode.acting`)
+  var action: Option[() => Unit] = None
+  /** What its action key says it does (`InputView.action`: "done", "search", "next", "go", "send"). */
+  var actionName: String = "done"
   /** What a paste becomes, asked with its words before they land (`InputView.pasted`). */
   var pasting: Option[String => PasteAction] = None
   /** Where a paste's pictures and files go, and whether the field takes them now (`InputView.pastedFiles`). */

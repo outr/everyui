@@ -275,6 +275,9 @@ if missing=$(in_order "$log" "[ui] fields: name selected 3-3"); then ok "the nam
 else bad "the name: the caret after its words" "the app never logged \"$missing\""; fi
 step "the email address: its keyboard's @, typed, the keyboard taken away as the focus moves off" testEmail \
   "[ui] fields: email=ann@example.com" "[ui] fields: stop"
+step "the email address's Next: nothing submitted, the PIN typed in next, the keyboard kept up" testNext \
+  "[ui] fields: pin editing true" "[ui] fields: stop" "[ui] fields: pin editing false"
+if grep -aqF "[ui] fields: email submitted" "$log"; then bad "the email address's Next" "Next submitted the field"; fi
 step "the PIN: hidden, on the number pad, its digits the app's" testPin \
   "[ui] fields: pin editing true" "[ui] fields: pin=1234" "[ui] fields: pin editing false"
 step "the search box (DeviceField's): its Search key heard as its action, after the keyboard is put away" testSearch \

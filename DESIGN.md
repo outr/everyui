@@ -4720,7 +4720,11 @@ web; no dialog (`uiEditText`, an Apple TV's way) on a phone.
   `TextInput`'s `input.submit` runs (its typing ended first, with the keyboard on the screen); a hardware keyboard's
   Return in a field of one line is not passed to the hook as well (`fieldTakesReturn`), which would submit twice. A box
   of lines keeps Return as a line break, and an input method composing words takes Return to finish them before the
-  field is asked.
+  field is asked. Since 0.1.81 this is every platform's rule (`everyui.text.ReturnKey`, CONSUMING.md "Return in a field
+  of one line"): Android's action key, which had only ended the typing, is Enter to the app as Return is here; the
+  keyboard on the screen is put away after where the field still has it and the app left Enter to it, on Android, here
+  and in a phone's browser alike; `"send"` keeps it up; and a `TextInput`'s `action` of `"next"` moves the focus on to
+  the next field, which takes the keyboard, rather than submitting.
 - **Marked text.** Each edit is told with the field's words as UIKit has them, an input method's marked words in them
   (as the web's `input` and Android's `Editable` have them); words the app sets that are already the field's are not
   set again while words are marked, which would end the composition. The drive's `mark` and `unmark` compose words in

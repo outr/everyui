@@ -2490,16 +2490,31 @@ final class FieldBox: UIView, UITextFieldDelegate, UITextViewDelegate {
         }
     }
 
-    /// The return key of a field of one line: where the app hears it (`onInputAction`), the keyboard's end and then its
-    /// action, as Android's action key; else Enter, pressed and let go, as a keyboard's (a TextInput's submit). Never
-    /// a line break. An input method composing words takes Return itself to finish them, and this is not asked.
+    /// The return key of a field of one line, as every platform has it (`everyui.text.ReturnKey`, CONSUMING.md "Return
+    /// in a field of one line"), and as Android's action key is (`RenderNode.acting`): where the app hears it
+    /// (`onInputAction`), the keyboard's end (`onInputDone`; with the keyboard on the screen, the keyboard put away
+    /// too) and then its action; else Enter, pressed and let go, as a keyboard's (a TextInput's return key: submitted,
+    /// or the focus moved on for "next"), and then, with the keyboard on the screen, the keyboard put away where the
+    /// field still has it and the app's key hook left Enter to it. A return key saying Send (`action` "send") leaves
+    /// the field typed in, its keyboard up, and is heard as the action alone. Never a line break. An input method
+    /// composing words takes Return itself to finish them, and this is not asked.
     func textFieldShouldReturn(_ f: UITextField) -> Bool {
+        // the keyboard on the screen, not a keyboard of keys (an iPad's, whose Return keeps the field typed in)
+        var soft = true
+        if #available(iOS 14.0, tvOS 14.0, *) { soft = GCKeyboard.coalesced == nil }
+        let ends = f.returnKeyType != .send
         if rtIsFn(acted) {
-            if rtIsFn(done) { RtGuard("a field's return key", done, []) }
+            // put away, the keyboard's end is heard as it goes (ended); a keyboard of keys' Return is the end told, as
+            // Android's Enter key is
+            if soft && ends && editor.isFirstResponder { focus(false) }
+            else if (!soft || ends) && rtIsFn(done) { RtGuard("a field's return key", done, []) }
             RtGuard("a field's return key", acted, [])
         } else {
-            uiKey("Enter", true)
-            uiKey("Enter", false)
+            let taken = uiKey("Enter", true)
+            _ = uiKey("Enter", false)
+            // a key the app took for itself (a completion chosen, a row editor's commit, a press) leaves the keyboard
+            // to it
+            if !taken && soft && ends && editing && editor.isFirstResponder { focus(false) }
         }
         return false
     }

@@ -2709,7 +2709,8 @@ its own (`nativeInput` false), its fields asking the platform's keyboard for the
 - **Return** in a field of one line, where the app hears its action (`onInputAction`, as `DeviceField` does), is
   `onInputDone` and then the action, as Android's action key is. Where it does not, Return is Enter, pressed and let go
   as a keyboard's is, so a `TextInput` submits (`submitted`) and, with the keyboard on the screen, ends its typing,
-  as on the web. In a box of lines Return is a line break.
+  as on the web; then the keyboard is put away where the field still has it, unless its key says Send. "Return in a
+  field of one line" below is the rule on every platform. In a box of lines Return is a line break.
 - **What it asks for** (`autofill`, `numeric`, `literal`, `secure`, `action`) is said as UIKit has it: `secure` hides
   what is typed (`isSecureTextEntry`), as a password's token does; the token is its `textContentType`, so a sign-in
   offers the Keychain's passwords (`Username`, `CurrentPassword`), a new one suggests one (`NewPassword`) and a code
@@ -2735,6 +2736,50 @@ A box of lines' words scroll in it while it is edited, and a growing `TextArea` 
 lines out (`onWordsHeight`). Code (`TextArea.code`) wraps its long lines there: a `UITextView` does not scroll
 sideways. `tvos/iosInputCheck` types into all of this on an iPhone simulator (demo=fields), and `tools/apple-drive.sh
 type` types into the field the keyboard is in.
+
+### Return in a field of one line (`action`, `ReturnKey`)
+
+Return in a field of one line does the same on every platform: Return on a keyboard (the web, the desktop, Qt, an
+iPad's), Enter on a remote, the action key of a keyboard on the screen (Android's, an iPhone's, a phone browser's) and
+the OK of the platform's keyboard where there is no field of its own (a Roku, an Apple TV). What it does is the field's
+`action` (`TextInput.action`, `InputView.action`), which is also what the key says on a keyboard that labels it:
+
+| `action` | Return | where the keyboard is on the screen |
+|---|---|---|
+| `"done"` (the default), `"go"`, `"search"` | submits (`submitted`) | the typing ends, the keyboard put away |
+| `"send"` | submits | the typing goes on, the keyboard kept up for the next message |
+| `"next"` | submits nothing; the focus moves on to the next field, as Tab moves it | the next field is typed in, the keyboard kept up |
+
+```scala
+val email = new TextInput("Email")
+email.action @= "next"          // on to the password
+val password = new TextInput("Password", secure = true)
+password.submitted.attach(_ => signIn())   // "done": submits, the keyboard put away
+```
+
+A field with a keyboard at hand keeps its typing after it submits, as a browser's does; its focus is its caret. A
+`SearchField`'s key says Search. A `TextArea`'s Return is a line break (Primary+Enter submits it). The rule is
+`everyui.text.ReturnKey`, and each backend brings the key to the app the same way:
+
+- **A field the app hears the action of** (`InputView.node.onInputAction`, as NaboTV's `DeviceField` does): the key is
+  `onInputDone` and then the action on Android and an iPhone, the keyboard on the screen put away first; the web hears
+  the action as Enter goes down, and a phone's browser puts its keyboard away after. A `"send"` key leaves the keyboard
+  up and is heard as the action alone.
+- **Every other field** (a `TextInput`, a `SearchField`, a bare `InputView`): the key is Enter, pressed and let go
+  through the app's key hook, as a keyboard's Return is on the web and the desktop, which a `TextInput` takes as its
+  return key (`TextInput.keys`' `input.submit`). Where the keyboard is on the screen and the field still has it once
+  the app has heard Enter and left it to the field, the keyboard is put away and `onInputDone` told, unless the key
+  says Send; an Enter the app's key hook took (a completion chosen, a row editor's commit, a press) is the app's to
+  finish, the keyboard left as it is. Android's action
+  key had only ended the typing, `submitted` never heard, before 0.1.81; it is Enter now, as an iPhone's Return is.
+- **A Roku and an Apple TV**: the platform keyboard's OK sets the value and is the return key, and so is Enter typed
+  in from a phone's remote app (`Container.typeInto`); "next" moves the focus on, lighting the next field without
+  opening its keyboard.
+
+A phone's browser is told apart by its touch screen with no fine pointer (`Nodes.touchKeyboard`); a TV's browser keeps
+its keyboard's own ways (`SystemKeyboard`). JavaFX and Qt have a keyboard of keys, and nothing is put away there.
+`FieldReturnSpec` checks the rule with a keyboard at hand and with the keyboard on the screen, and
+`tvos/iosInputCheck` presses an iPhone's Return, Next and Search keys (demo=fields).
 
 ### TextArea (`everyui.text`)
 

@@ -10,15 +10,16 @@ import everyui.theme.Theme
 import reactify.*
 
 /** A labelled text field, `width` wide (bind `size.width` to follow a form): its label in the corner, what it holds
-  * under it, and an edge that lights with the focus. `value` is what it holds, both ways; Enter while typing in it
-  * fires `submitted`. `invalid` ("Enter an email address") marks what it holds wrong: its edge and its label in the
-  * theme's danger, and a screen reader told so and why.
+  * under it, and an edge that lights with the focus. `value` is what it holds, both ways; Return while typing in it (a
+  * keyboard's, a remote's Enter, a phone keyboard's action key) fires `submitted`, or for an `action` of "next" moves
+  * the focus on to the next field. `invalid` ("Enter an email address") marks what it holds wrong: its edge and its
+  * label in the theme's danger, and a screen reader told so and why.
   *
   * Where the platform has a text field of its own (a browser, a desktop, a phone) the field is that. With a keyboard at
   * hand the focus moving onto it puts the caret there. Where the keyboard is on the screen (a TV remote, a phone) the
   * focus only lights the field, and Enter or a tap starts `editing` and brings the keyboard up, so moving across a form
-  * never opens it; the keyboard's Done or Back ends it, and so do Up and Down, which then move the focus on. Where it
-  * has none (a Roku, an Apple TV) the field shows its value, and Enter or a click asks the platform's keyboard for a
+  * never opens it; the keyboard's return key (Done, Search, Go) or Back ends it, and so do Up and Down, which then
+  * move the focus on. Where it has none (a Roku, an Apple TV) the field shows its value, and Enter or a click asks the platform's keyboard for a
   * new one (`Platform.editText`); what is typed while it has the focus (a Roku's phone app, its voice entry:
   * `Container.typeInto`) goes straight in. */
 class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) extends Container {
@@ -26,6 +27,13 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
   /** What the label says; bind it to change it (a language change, say). */
   val title: Var[String] = own(Var(label))
   val submitted: Channel[String] = Channel[String]
+  /** What its return key says it does, and does (`InputView.action`, `everyui.text.ReturnKey`): "done", the default,
+    * "go" and "search" submit it, its typing ended where the keyboard is on the screen; "send" submits it and leaves
+    * it typed in, the keyboard kept up for the next; "next" submits nothing and moves the focus on to the next field
+    * (Tab's way), which takes the keyboard where it is on the screen. Return on a keyboard, Enter on a remote, a
+    * phone's action key and the platform's keyboard's OK where there is no field of its own (a Roku, an Apple TV) all
+    * do it. */
+  val action: Var[String] = own(Var("done"))
   /** Whether the caret is in it. */
   val editing: Var[Boolean] = own(Var(false))
   /** What it asks for, so the platform's autofill and a password manager can fill it (`Autofill`); None says nothing. */
@@ -152,6 +160,8 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
     input.literal := literal()
     input.numeric := numeric()
     input.direction := direction()
+    // the keyboard's return key says what it does
+    input.action := action()
     input.pasted := pasted()
     input.pastedFiles := pastedFiles()
     // named by its label, which is drawn beside it rather than being its own; a combo box where it offers completions,
@@ -194,16 +204,48 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
       Platform.editField(title(), value(), hidden, Autofill.resolve(autofill()).map(Autofill.token).getOrElse(""),
         numeric(), v => {
         value @= v
-        submitted @= v
+        // the keyboard's OK is its return key: submitted, or the focus moved on for "next"
+        returned()
       }))
     children ++= List(caption, shown)
     // typed straight in as well, where something types without the platform's keyboard (a Roku's phone app, its voice
-    // entry): after the words, Backspace taking off the last, Enter submitting
+    // entry): after the words, Backspace taking off the last, Enter as the return key
     typeInto(new everyui.focus.TextEntry {
       def typed(s: String): Unit = if (!readOnly()) value @= value() + s
       def erase(): Unit = if (!readOnly() && value().nonEmpty) value @= value().substring(0, value().length - 1)
-      def enter(): Unit = submitted @= value()
+      def enter(): Unit = returned()
     })
+  }
+
+  /** Its return key, as `action` says (`everyui.text.ReturnKey`): for "next" the focus moved on to the next field,
+    * which takes the keyboard where it is on the screen; else what it holds submitted, its typing ended first where the
+    * keyboard is on the screen, unless the action keeps it typed in ("send"). */
+  private[everyui] def returned(): Unit = {
+    val said = action()
+    if (everyui.text.ReturnKey.movesOn(said)) onward()
+    else {
+      if (native && !direct && !everyui.text.ReturnKey.keepsTyping(said)) editing @= false
+      submitted @= value()
+    }
+  }
+
+  // the focus moved on to the next thing that takes it, as Tab moves it; a field there typed in at once where the
+  // keyboard is on the screen, as a phone's Next goes on to the next field with its keyboard up. With a keyboard at
+  // hand the focus arriving puts the caret there already, and where the platform has no field of its own it is only lit
+  private def onward(): Unit = {
+    val focus = window.focus
+    focus.next()
+    var begun = false
+    focus.focused().foreach {
+      case next: TextInput =>
+        if ((next ne this) && next.native && !next.direct && !next.readOnly()) {
+          next.editing @= true
+          begun = true
+        }
+      case _ => ()
+    }
+    // nothing after it that types: its own typing ends, where the focus stayed on it (the form's only field)
+    if (!begun && native && !direct && focused()) editing @= false
   }
 
   /** Its keys (`TextInput.keys`), to rebind, unbind or add to here alone: heard as they come to it, and left to go on
@@ -240,17 +282,15 @@ object TextInput {
   private def command(id: String, word: String, chords: String*)(run: TextInput => Option[() => Unit]): everyui.seam.KeyCommand[TextInput] =
     new everyui.seam.KeyCommand[TextInput](id, () => everyui.i18n.Words(word), chords.toList.map(everyui.keymap.Chord.parse), run)
 
-  /** Every field's keys while it is typed in (`everyui.seam.Keys`), heard as they come and left to go on: Enter submits
-    * ("input.submit"; typed on a keyboard on the screen, a remote's, it ends the typing first), and there Up, Down, Back
-    * and Escape end the typing, the field keeping the focus ("input.endTyping": Up and Down then move it on, and Back
-    * goes no further). A key its list of completions takes is not heard. */
+  /** Every field's keys while it is typed in (`everyui.seam.Keys`), heard as they come and left to go on: Enter is its
+    * return key ("input.submit", `TextInput.action`: it submits, typed on a keyboard on the screen, a remote's or a
+    * phone's, ending the typing first unless the action is "send"; for "next" it moves the focus on to the next field
+    * instead), and there Up, Down, Back and Escape end the typing, the field keeping the focus ("input.endTyping": Up
+    * and Down then move it on, and Back goes no further). A key its list of completions takes is not heard. */
   val keys: everyui.seam.Keys[TextInput] = everyui.seam.Keys[TextInput](
     command("input.submit", "keys.send", "Enter", "Shift+Enter", "Primary+Enter", "Alt+Enter")(t =>
       if (!t.editing()) None
-      else Some(() => {
-        if (!t.direct) t.editing @= false
-        t.submitted @= t.value()
-      })),
+      else Some(() => t.returned())),
     command("input.endTyping", "keys.close", "ArrowUp", "ArrowDown", "Escape", "Back", "BrowserBack", "GoBack", "XF86Back")(t =>
       if (!t.direct && t.editing()) Some(() => t.editing @= false) else None))
 

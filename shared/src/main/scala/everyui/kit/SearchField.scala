@@ -96,6 +96,8 @@ class SearchField(hint: String = everyui.i18n.Words.search, width: Double = 320.
     input.numeric := numeric()
     input.direction := direction()
     input.autofill := autofill()
+    // its keyboard's return key says Search, and submits it (`everyui.text.ReturnKey`)
+    input.action @= "search"
     input.semantics := Semantics(label = placeholder())
     input.text.attach(v => if (value() != v) value @= v)
     value.attach(v => if (input.text() != v) input.text @= v)

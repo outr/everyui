@@ -1338,6 +1338,10 @@ class RenderNode(val view: View) {
         else if (action == "go") EditorInfo.IME_ACTION_GO else if (action == "send") EditorInfo.IME_ACTION_SEND
         else EditorInfo.IME_ACTION_DONE
       e.setImeOptions(code | EditorInfo.IME_FLAG_NO_EXTRACT_UI)
+      e match {
+        case f: FieldView => f.actionName = action
+        case _ => ()
+      }
     case _ => ()
   }
   /** Every edit, with the new contents. */
@@ -1366,17 +1370,20 @@ class RenderNode(val view: View) {
     case e: EditText => e.setOnFocusChangeListener((_, has) => if (has) f())
     case _ => ()
   }
-  /** The field's keyboard finished: its Done (or Next, or Go), or Back putting it away. */
+  /** The field's keyboard finished: Back putting it away, or its action key (Done, Next, Go) putting it away
+    * (`RenderNode.acting`). */
   def onInputDone(f: () => Unit): Unit = if (Hop.needed(this)) Hop(() => onInputDone(f)) else view match {
     case e: FieldView =>
       e.done = f
       RenderNode.acting(e)
     case _ => ()
   }
-  /** The keyboard's action key (Done, Search, Next), after `onInputDone` has heard the keyboard put away. */
+  /** The keyboard's action key (Done, Search, Next), after `onInputDone` has heard the keyboard put away. A field whose
+    * app does not hear it hears Enter instead, pressed and let go through the app's key hook, as on an iPhone and the
+    * web (a TextInput's return key: `RenderNode.acting`). */
   def onInputAction(f: () => Unit): Unit = if (Hop.needed(this)) Hop(() => onInputAction(f)) else view match {
     case e: FieldView =>
-      e.action = f
+      e.action = Some(f)
       RenderNode.acting(e)
     case _ => ()
   }
@@ -1500,19 +1507,15 @@ class RenderNode(val view: View) {
   def focusInput(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => focusInput(on)) else view match {
     case e: FieldView =>
       val keyboard = Host.activity.getSystemService(Context.INPUT_METHOD_SERVICE).asInstanceOf[android.view.inputmethod.InputMethodManager]
-      if (on) e.edit(true)
-      if (on && !e.hasFocus) {
-        e.requestFocus()
-        // once the focus has landed, or the keyboard ignores it; none for a read-only field
-        if (!e.isReadOnly) e.post(() => keyboard.showSoftInput(e, 0))
+      if (on) {
+        e.edit(true)
+        if (!e.hasFocus) {
+          e.requestFocus()
+          // once the focus has landed, or the keyboard ignores it; none for a read-only field
+          if (!e.isReadOnly) e.post(() => keyboard.showSoftInput(e, 0))
+        }
       }
-      else if (!on) keyboard.hideSoftInputFromWindow(e.getWindowToken, 0)
-      if (!on && e.hasFocus) {
-        // to the root rather than clearFocus, which hands Android's focus straight back to the first field
-        Host.root.setFocusableInTouchMode(true)
-        Host.root.requestFocus()
-      }
-      if (!on) e.edit(false)
+      else RenderNode.release(e)
     case _ => ()
   }
 
@@ -1870,12 +1873,62 @@ object RenderNode {
   /** Whether a picture's address is one that is fetched (a download or a file), rather than one of the APK's own. */
   def fetched(uri: String): Boolean = uri.startsWith("http") || uri.startsWith("file:")
 
-  /** A field's action key: the keyboard put away, then the action. */
-  def acting(e: FieldView): Unit = e.setOnEditorActionListener((_, _, _) => {
-    e.done()
-    e.action()
+  /** A field of one line's return key, as every platform has it (`everyui.text.ReturnKey`, CONSUMING.md "Return in a
+    * field of one line"). The keyboard on the screen's action key (Done, Search, Next, Go, Send: no key event) is, where
+    * the app hears the field's action (`onInputAction`: NaboTV's DeviceField), the keyboard put away, `onInputDone`,
+    * then the action, unless the action keeps the field typed in ("send"), when the keyboard stays and only the action
+    * is heard; and where it does not, Enter pressed and let go through the app's key hook, as a keyboard's Return is on
+    * the web and an iPhone (a TextInput's return key: submitted, or the focus moved on for "next"), then the keyboard
+    * put away and `onInputDone` where the field still has it after the app has heard it and left it to the field (not
+    * taken by the app's key hook), unless its action is "send".
+    * A keyboard's own Enter key (a key event, which the app's key hook has heard already in
+    * `EveryUIActivity.dispatchKeyEvent`, and which comes here as it goes down and again as it comes up) is the action
+    * where the app hears it, once, as it goes down; elsewhere the app's hearing it was all. In a box of lines
+    * (`FieldView.box`: a TextArea's) Return is a line break, the platform's own, as on an iPhone and the web. */
+  def acting(e: FieldView): Unit = e.setOnEditorActionListener((_, _, key) => if (e.box) false else {
+    val soft = key == null
+    val ends = everyui.text.ReturnKey.endsTyping(e.actionName)
+    e.action match {
+      case Some(act) =>
+        if (soft) {
+          if (ends) {
+            release(e)
+            e.done()
+          }
+          act()
+        }
+        else if (key.getAction == KeyEvent.ACTION_DOWN) {
+          e.done()
+          act()
+        }
+      case None =>
+        if (soft && Host.key != null) {
+          // as a key comes, with nothing held: whatever the last key held is let go by now
+          Host.modifiers = everyui.event.Modifiers(false, false, false, false)
+          val taken = Host.key("Enter", true)
+          Host.key("Enter", false)
+          // a key the app took for itself (a completion chosen, a row editor's commit, a press) leaves the keyboard to it
+          if (!taken && ends && e.hasFocus) {
+            release(e)
+            e.done()
+          }
+        }
+    }
     true
   })
+
+  /** The field's keyboard taken away: the keyboard on the screen put away, Android's focus moved to the root, and the
+    * field no longer a field until it is edited again (`FieldView.edit`). */
+  def release(e: FieldView): Unit = {
+    val keyboard = Host.activity.getSystemService(Context.INPUT_METHOD_SERVICE).asInstanceOf[android.view.inputmethod.InputMethodManager]
+    keyboard.hideSoftInputFromWindow(e.getWindowToken, 0)
+    if (e.hasFocus) {
+      // to the root rather than clearFocus, which hands Android's focus straight back to the first field
+      Host.root.setFocusableInTouchMode(true)
+      Host.root.requestFocus()
+    }
+    e.edit(false)
+  }
 
   /** The maker and the model as one name, the maker left off where the model already starts with it ("Google Streamer",
     * not "Google Google Streamer"). `named` is for what a device calls itself: the maker capitalised, and a name even
@@ -2932,6 +2985,9 @@ object Nodes {
     e.setTextSize(TypedValue.COMPLEX_UNIT_PX, 16.0f)
     // from where the root reads, not the edit style's left: an empty field's caret starts at the right in Arabic
     e.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START)
+    // its return key the app's from the start, as every platform's is (`RenderNode.acting`), whether or not the app
+    // listens for the keyboard's end or its action
+    RenderNode.acting(e)
     new RenderNode(e)
   }
 

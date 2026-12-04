@@ -1614,9 +1614,12 @@ class RenderNode(val el: html.Element) {
     el.addEventListener("blur", (_: dom.Event) => f())
     FieldBlur.watch(el)
   }
-  /** Enter in the field, its keyboard's action key. */
-  def onInputAction(f: () => Unit): Unit =
+  /** Enter in the field, its keyboard's action key; on a touch screen its keyboard put away after, as every platform's
+    * is (`Nodes.input`, `everyui.text.ReturnKey`). */
+  def onInputAction(f: () => Unit): Unit = {
+    el.asInstanceOf[js.Dynamic].everyuiActs = true
     el.addEventListener("keydown", (e: dom.KeyboardEvent) => if (WebFeatures.key(e) == "Enter" && !e.shiftKey) f())
+  }
   /** All of what the field holds chosen, so what is typed next replaces it. */
   def selectAllInput(): Unit = el.asInstanceOf[js.Dynamic].select()
   /** All of what the field holds chosen as it takes the keyboard, or not (`SelectOnFocus`). */
@@ -1817,6 +1820,9 @@ object RenderNode {
   /** Whether a key is being pressed now (`Platform.onKey`): the browser does what the key does by default once the
     * app has heard it, to whatever has the page's focus then. */
   private[render] var inKey: Boolean = false
+  /** Whether the app took the last Enter pressed for itself (`Platform.onKey`: a completion chosen, a row editor's
+    * commit, a press), which leaves its field's keyboard to it (`Nodes.input`'s Return). */
+  private[render] var enterTaken: Boolean = false
 
   /** `f` once the key being pressed has done what it does, where one is (else at once): the focus put in a field or an
     * editor as a key is heard (a dialog's Enter closing it, the focus going back to the editor it was opened from)
@@ -2531,8 +2537,41 @@ object Nodes {
     el.style.background = "transparent"
     el.style.setProperty("box-sizing", "border-box")
     el.style.setProperty(WebFeatures.userSelect, "text")
+    // Return on the keyboard on a touch screen (a phone's, a tablet's), as every platform has it
+    // (`everyui.text.ReturnKey`, CONSUMING.md "Return in a field of one line"): the app hears it first (its action,
+    // `onInputAction`, and Enter through its key hook: a TextInput's return key), and then, where the field still has
+    // the page's focus and the app's key hook left Enter to the field (`RenderNode.enterTaken`: a completion chosen or
+    // a row editor's commit is the app's to finish), the keyboard is put away (the field let go: `onInputDone`), unless
+    // its return key says Send. Not while an input method composes words, whose Return finishes them; not on a TV's
+    // browser, whose keyboard goes down by itself with the field kept (`SystemKeyboard`); and not with a keyboard of keys
+    // or a mouse, whose Return leaves the field typed in
+    el.addEventListener("keydown", (e: dom.KeyboardEvent) => {
+      val composing = e.asInstanceOf[js.Dynamic].isComposing.asInstanceOf[js.UndefOr[Boolean]].getOrElse(false) ||
+        e.keyCode == 229
+      if (WebFeatures.key(e) == "Enter" && !e.shiftKey && !composing && Nodes.touchKeyboard() &&
+        everyui.text.ReturnKey.endsTyping(Option(el.getAttribute("enterkeyhint")).getOrElse("done")))
+        dom.window.setTimeout(() => {
+          val left = Nodes.acts(el) || !RenderNode.enterTaken
+          if ((dom.document.activeElement eq el) && left) {
+            // the app's doing, not the person's: the focus layer keeps the field focused (`FieldBlur`)
+            FieldBlur.blurring = true
+            try el.blur() finally FieldBlur.blurring = false
+          }
+        }, 0)
+    })
     new RenderNode(el)
   }
+
+  /** Whether a field's keyboard is the one on the screen: a touch screen with no fine pointer (a phone, a tablet with
+    * no mouse or trackpad), not a TV's browser, which is driven by a remote and keeps its own keyboard's ways. */
+  def touchKeyboard(): Boolean = !Platform.remoteNavigation() && Platform.touchSupport() &&
+    !dom.window.matchMedia("(any-pointer: fine)").matches
+
+  /** Whether the app hears `el`'s action (`RenderNode.onInputAction`): its Return then always puts a touch screen's
+    * keyboard away after, as Android's and an iPhone's action key does, whatever the app made of Enter (NaboTV's
+    * DeviceField's stop pressed again). Kept on the element, not the node, so a node costs nothing more for it. */
+  def acts(el: dom.Element): Boolean =
+    el.asInstanceOf[js.Dynamic].everyuiActs.asInstanceOf[js.UndefOr[Boolean]].getOrElse(false)
 
   /** An image node — an `<img>`, asked for only as the browser sees it near the view (`loading="lazy"`: a card built
     * ahead of the view, or culled out of it, fetches nothing yet) and decoded off the page's thread (`decoding="async"`),
@@ -3734,6 +3773,7 @@ object Platform {
       val name = RenderNode.keyName(e)
       RenderNode.inKey = pressed
       val taken = try f(name, pressed) finally RenderNode.inKey = false
+      if (pressed && name == "Enter") RenderNode.enterTaken = taken
       if (taken && !typed) e.preventDefault()
       else if (leaves(name, pressed, taken)) e.preventDefault()
     }

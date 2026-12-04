@@ -94,6 +94,26 @@ final class EveryUIInputTests: XCTestCase {
         said("done")
     }
 
+    /// The email address's return key says Next (`TextInput.action` "next"): Return there submits nothing and moves the
+    /// focus on to the PIN, which takes the keyboard, kept up; then the focus moved off.
+    func testNext() {
+        let email = app.textFields["Email"]
+        press(email, "the email field")
+        let keyboard = keyboardUp("the email field tapped")
+        XCTAssertTrue(hasKey(keyboard, "next"), "the return key does not say next: \(keysOf(keyboard))")
+        app.typeText("\n")
+        said("Return in the email field")
+        let pin = app.secureTextFields["PIN"]
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: pin)
+        XCTAssertEqual(XCTWaiter().wait(for: [moved], timeout: 10), .completed,
+                       "Next in the email field did not give the PIN the keyboard")
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "Next in the email field put the keyboard away")
+        said("the PIN has the keyboard")
+        press(app.buttons["Stop typing"], "Stop typing")
+        keyboardDown("the focus moved off the PIN field")
+        said("done")
+    }
+
     /// A hidden PIN on the number pad (`secure`, `numeric`): a secure text field, digits and no letters on its keyboard.
     func testPin() {
         let pin = app.secureTextFields["PIN"]
