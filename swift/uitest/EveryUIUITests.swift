@@ -101,8 +101,8 @@ final class EveryUIUITests: XCTestCase {
             XCTAssertEqual(heading?.label, "Speech check", "the heading's label as the focus landed")
             XCTAssertEqual(slider?.label, "Volume", "the slider's label as the focus landed")
         } else {
-            // and with it off, nothing is worked out for it: the heading has no name of its own
-            XCTAssertEqual(heading?.label, "", "the heading named with VoiceOver off")
+            // and with it off, named all the same by the words drawn in it (NodeView), as a button is by its words
+            XCTAssertEqual(heading?.label, "Speech check", "the heading named by its words with VoiceOver off")
         }
         said("done")
     }
@@ -110,7 +110,7 @@ final class EveryUIUITests: XCTestCase {
     /// demo=speech with `dialog=1`: a dialog goes up over the demo's parts once its focus walk is done, and what it
     /// covers is hidden from VoiceOver (`uiReaderHidden`, as the dialog's sheet covers them): the accessibility tree has
     /// the dialog's title and button and none of the parts under it; once its button (which has the focus) is pressed
-    /// and it goes down, they are read again. (A button's words are not its label with VoiceOver off: the title is.)
+    /// and it goes down, they are read again.
     func testSpeechDialog() throws {
         app.activate()
         // the dialog goes up three and a half seconds in

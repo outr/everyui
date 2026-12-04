@@ -167,7 +167,7 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
     if (grow) input.node.onWordsHeight(h => drawn @= h)
     value.attach(v => if (input.text() != v) input.text @= v)
     focused.attach(f => if (direct || !f) editing @= f)
-    editing.attach(e => input.node.focusInput(e))
+    editing.attach(e => input.focusInput(e))
     input.node.onInputFocus { () =>
       focus()
       editing @= true

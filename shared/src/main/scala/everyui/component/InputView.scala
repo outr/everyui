@@ -156,7 +156,7 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
   /** The platform's focus taken again by the field this is the caret of (Component.refocus): at once, where it is being
     * edited (`editing`); else, with a keyboard at hand (`direct`), by editing it again. */
   private[everyui] def retake(editing: Var[Boolean], direct: Boolean): Unit =
-    if (editing()) node.focusInput(true) else if (direct) editing @= true
+    if (editing()) focusInput(true) else if (direct) editing @= true
 
   text.attach(v => if (node.getValue() != v) node.setValue(v))
   // (words the person typed, however they came: no double-tap of a modifier spans them, DoubleTap.typed)
@@ -187,6 +187,27 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
     if (revealLeft > 0) Platform.nextFrame(() => revealStep())
   }
 
+  // while it has the keyboard (`focusInput`), the window's height heard, and how to stop hearing it
+  private var keyboardWatch: () => Unit = null
+
+  /** The platform's keyboard given to it (`on`: the field typed in) or taken away, as `node.focusInput`; while it has it
+    * its caret is brought into view (`showCaret`), at once and again as the window changes under it: a phone's keyboard
+    * comes up over the foot of the screen and the app is laid out above it (an iPhone's: `Platform.screenHeight` less
+    * what the keyboard covers), so a field there was otherwise left under the keyboard (tvos/iosInputCheck's notes). */
+  def focusInput(on: Boolean): Unit = {
+    node.focusInput(on)
+    if (keyboardWatch != null) {
+      keyboardWatch()
+      keyboardWatch = null
+    }
+    if (on) {
+      val root = everyui.ui
+      val heard = root.size.height.attach(_ => edited())
+      keyboardWatch = () => root.size.height.reactions -= heard
+      edited()
+    }
+  }
+
   /** Its caret brought into view: in its own words (a box of lines'), then in every ScrollContainer it is in, outward,
     * each by the least that shows the caret's line (a field of one line: the field), at once; nothing moves where it
     * shows. Where the platform does not say where a box of lines' caret is (the web, whose browser follows it), nothing. */
@@ -196,12 +217,16 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
     // its line within its box (what of its words shows is in it)
     val tall = if (caret._2 > 0.0) math.min(caret._2, box) else if (multiline) 0.0 else box
     val top = if (caret._2 > 0.0) math.max(0.0, math.min(caret._1, box - tall)) else 0.0
+    // its first or last line shown with the box's edge beside it (the room round its words), less than a line: a box of
+    // lines at the foot of a page was otherwise brought above an iPhone's keyboard all but its foot
+    val from = if (top < tall) 0.0 else top
+    val to = if (box - (top + tall) < tall) box else top + tall
     // (a box of lines whose caret the platform does not say, the web's, which the browser follows itself: none)
     var at = if (tall > 0.0) parent() else None
     while (at.nonEmpty) {
       at.get match {
         case s: ScrollContainer =>
-          if (s.horizontal) s.revealSpan(absoluteLeft, size.width()) else s.revealSpan(absoluteTop + top, tall)
+          if (s.horizontal) s.revealSpan(absoluteLeft, size.width()) else s.revealSpan(absoluteTop + from, to - from)
         case _ => ()
       }
       at = at.get.parent()

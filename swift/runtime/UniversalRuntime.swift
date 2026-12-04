@@ -473,9 +473,52 @@ func uiGetHeight(_ node: V) -> V {
     return .vDbl(0)
 }
 
-/// A container: a plain view that does not clip, so children animate past its edges as in the DOM.
+/// A container's view. Made an element of its own to VoiceOver with no label given (a Button, named by its words),
+/// it is named by the words drawn in it as they are now (a label bound to change), as the web names a button by its
+/// content; with VoiceOver off nothing else named it, so XCTest found no "Stop typing" button. A field of the
+/// platform's own inside it (NaboTV's DeviceField: a bare field in a box the focus stops on, a button) keeps it from
+/// being an element, which would hide the field from VoiceOver and from XCTest.
+final class NodeView: UIView {
+    override var accessibilityLabel: String? {
+        get {
+            if let given = super.accessibilityLabel { return given }
+            guard super.isAccessibilityElement else { return nil }
+            var words: [String] = []
+            wordsWithin(self, &words)
+            return words.isEmpty ? nil : words.joined(separator: " ")
+        }
+        set { super.accessibilityLabel = newValue }
+    }
+
+    override var isAccessibilityElement: Bool {
+        get { super.isAccessibilityElement && !fieldWithin(self) }
+        set { super.isAccessibilityElement = newValue }
+    }
+}
+
+/// The words of the labels drawn under `v`, in order, an icon's glyph (the private use area) left out.
+func wordsWithin(_ v: UIView, _ words: inout [String]) {
+    for s in v.subviews where !s.isHidden && s.alpha > 0 && !s.accessibilityElementsHidden {
+        if let l = s as? UILabel {
+            let t = (l.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let shown = t.unicodeScalars.contains { c in
+                !(0xE000...0xF8FF).contains(c.value) && c.value < 0xF0000
+            }
+            if shown { words.append(t) }
+        } else {
+            wordsWithin(s, &words)
+        }
+    }
+}
+
+/// Whether a field of the platform's own (FieldBox) is under `v`.
+func fieldWithin(_ v: UIView) -> Bool {
+    v.subviews.contains { s in fieldEditor(s) != nil || fieldWithin(s) }
+}
+
+/// A container: a plain view (NodeView) that does not clip, so children animate past its edges as in the DOM.
 func uiContainer() -> V {
-    let v = UIView()
+    let v = NodeView()
     v.clipsToBounds = false
     place(v, Geo())
     return .vRef(v)

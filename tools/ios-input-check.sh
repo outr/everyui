@@ -219,12 +219,18 @@ heard() {
 }
 crashes() { find "$REPORTS" -maxdepth 1 -name 'EveryUI*' -newer "$1" 2> /dev/null; }
 # Whether `log` has each of the lines after the first, in order (others between them), past its first `FROM` lines;
-# the first missing said where one is
+# the first missing said where one is. A line marked with a leading "~" is wanted anywhere past `FROM`, in no order with
+# the others: the keyboard taken away as a press moves the app's focus off the field, which comes before the press's
+# click is heard (its action's line) or after it, as the press lands
 FROM=0
 in_order() {
   local log=$1; shift
   local from=$((FROM + 1)) at
   for want in "$@"; do
+    if [ "${want#\~}" != "$want" ]; then
+      tail -n +$((FROM + 1)) "$log" | grep -aqF -- "${want#\~}" || { echo "${want#\~}"; return 1; }
+      continue
+    fi
     at=$(tail -n +$from "$log" | grep -anF -- "$want" | head -n 1 | cut -d: -f1)
     if [ -z "$at" ]; then echo "$want"; return 1; fi
     from=$((from + at))
@@ -276,7 +282,7 @@ else bad "the name: the caret after its words" "the app never logged \"$missing\
 step "the email address: its keyboard's @, typed, the keyboard taken away as the focus moves off" testEmail \
   "[ui] fields: email=ann@example.com" "[ui] fields: stop"
 step "the email address's Next: nothing submitted, the PIN typed in next, the keyboard kept up" testNext \
-  "[ui] fields: pin editing true" "[ui] fields: stop" "[ui] fields: pin editing false"
+  "[ui] fields: pin editing true" "~[ui] fields: stop" "~[ui] fields: pin editing false"
 if grep -aqF "[ui] fields: email submitted" "$log"; then bad "the email address's Next" "Next submitted the field"; fi
 step "the PIN: hidden, on the number pad, its digits the app's" testPin \
   "[ui] fields: pin editing true" "[ui] fields: pin=1234" "[ui] fields: pin editing false"
@@ -303,7 +309,7 @@ elif missing=$(in_order "$log" "[ui] fields: name=Ann!にほん") ; [ -n "$missi
 else ok "an input method's words finished, and typed after"; fi
 
 step "Stop typing: the keyboard taken away (focusInput false)" testStop \
-  "[ui] fields: stop" "[ui] fields: name editing false"
+  "~[ui] fields: stop" "~[ui] fields: name editing false"
 step "the notes: at the foot of the screen, scrolled above the keyboard, five lines, the keyboard kept, grown and in sight" \
   testNotes "[ui] fields: notes editing true" "[ui] fields: notes=one|two|three|four|five"
 if grep -aqF "[ui] fields: notes editing false" "$log"; then bad "the notes" "Return in the box of lines ended its editing"; fi

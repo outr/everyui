@@ -71,12 +71,12 @@ class RowEditor(initial: String) extends Container {
   /** The focus and the caret in it, the text chosen to be typed over. */
   def start(): Unit = {
     focus()
-    input.node.focusInput(true)
+    input.focusInput(true)
     input.selectAll()
   }
 
   /** The caret out of it, as it goes. */
-  def stop(): Unit = input.node.focusInput(false)
+  def stop(): Unit = input.focusInput(false)
 
   override def takesTyping: Boolean = true
 

@@ -105,7 +105,7 @@ object FieldsDemo {
       backgroundColor := (if (focused()) Theme.controlLit() else Theme.raised())
     }
     box.children += search
-    searching.attach(on => search.node.focusInput(on))
+    searching.attach(on => search.focusInput(on))
     search.node.onInputFocus { () =>
       if (!box.focused()) box.focus()
       searching @= true
