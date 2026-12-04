@@ -173,8 +173,12 @@ void QuickView::sync() {
   for (uint64_t id : QSet<uint64_t>(layers))
     if (EuiItem *it = items.value(id); it && !done.contains(id))
       if (Node *n = node(id); n && it->parentItem()) layer(*n, *it);
-  for (uint64_t id : QSet<uint64_t>(stacked)) restack(id);
+  // each box a child of which was put in or moved, its children all put in order together
+  QSet<uint64_t> restacking;
+  for (uint64_t id : stacked)
+    if (Node *n = node(id); n && id != root) restacking.insert(n->parent);
   stacked.clear();
+  for (uint64_t id : restacking) restackChildren(id);
   // the shadows and focus rings each box draws round its children, once they are all where they are now
   QSet<uint64_t> decorating;
   for (uint64_t id : done)
@@ -241,25 +245,24 @@ void QuickView::hold(EuiItem &it) {
   g->setSize(QSizeF(it.width(), it.height()));
 }
 
-// put among its parent's items where it is among the node's children: before the first after it that has an item
-void QuickView::restack(uint64_t id) {
-  Node *n = node(id);
-  EuiItem *it = items.value(id);
-  Node *p = n ? node(n->parent) : nullptr;
-  if (!p || !it || !it->parentItem() || id == root) return;
-  const auto &k = p->children;
-  auto at = std::find(k.begin(), k.end(), id);
-  if (at == k.end()) return;
-  for (auto next = at + 1; next != k.end(); ++next)
-    if (EuiItem *after = items.value(*next); after && after->parentItem() == it->parentItem()) {
-      it->stackBefore(after);
-      return;
-    }
-  for (auto before = at; before != k.begin();)
-    if (EuiItem *prior = items.value(*--before); prior && prior->parentItem() == it->parentItem()) {
-      it->stackAfter(prior);
-      return;
-    }
+// its children's items in the order of the node's children, after its embed's guest, as raster draws them: the whole
+// box at once, each put after the one before it. One child at a time, each put beside a neighbour that might not be in
+// its place yet, stacked siblings made in one frame in the order a QSet held them (Voidcraft's rail: a workspace's CPU
+// pie drawn under its picture, a different few of five tiles each time the box was made again).
+void QuickView::restackChildren(uint64_t id) {
+  Node *p = node(id);
+  EuiItem *under = items.value(id);
+  if (!p || !under) return;
+  QList<QQuickItem *> want;
+  if (QQuickItem *g = guests.value(id); g && g->parentItem() == under) want.append(g);
+  for (uint64_t c : p->children)
+    if (EuiItem *it = items.value(c); it && it->parentItem() == under) want.append(it);
+  // (nothing moved where they are in order already: a reorder makes the scene graph rebuild the box's children)
+  QList<QQuickItem *> now;
+  for (QQuickItem *k : under->childItems())
+    if (want.contains(k)) now.append(k);
+  if (now == want) return;
+  for (qsizetype i = 1; i < want.size(); i++) want[i]->stackAfter(want[i - 1]);
 }
 
 // where the node stands in its parent, at fractions of a pixel; shown, seen through, turned and scaled about its own

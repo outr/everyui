@@ -82,7 +82,8 @@ private:
   // (just put in the window) everything under it
   void syncNode(uint64_t id, bool deep, QSet<uint64_t> &done);
   void place(Node &n, EuiItem &it);
-  void restack(uint64_t id);
+  // a node's children's items put in its children's order
+  void restackChildren(uint64_t id);
   // an embed's guest in its node's item, under all it holds, filling it
   void hold(EuiItem &it);
   void layer(Node &n, EuiItem &it);

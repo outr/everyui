@@ -324,6 +324,26 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
       } shouldBe Nil
     }
 
+    "stack the children of a box made in one frame in their order, every time it is made again" in {
+      // Voidcraft's rail: a tile's picture, then the marks over its corners, the tiles made again and again; the items
+      // put in order one at a time in a QSet's order left a different few marks under their pictures each time
+      val found = (1 to 8).toList.flatMap { round =>
+        drawn { page =>
+          val rail = box(page, 20, 20, 120, 560)
+          (0 until 5).foreach { i =>
+            val tile = box(rail, 10, 10 + i * 110, 96, 96)
+            box(tile, 0, 0, 96, 96, "#3366cc").setRadius(12.0)
+            box(tile, -6, -6, 17, 17, "#ff9900").setRadius(8.5)
+            box(tile, 85, -6, 17, 17, "#22aa66").setRadius(8.5)
+            val ring = box(tile, 85, 85, 17, 17)
+            ring.setRadius(8.5)
+            ring.setBorder(3.0, "#cc3366")
+          }
+        }.map(d => s"round $round: $d")
+      }
+      found shouldBe Nil
+    }
+
     "draw words as raster does: sizes, weights, wrapping, lines and directions" in {
       drawn { page =>
         words(page, "Hello, quick and raster", 20, 20, 12.5)
