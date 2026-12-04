@@ -80,6 +80,9 @@ object QtDesktop {
     // `--measure=1`: the first window's build timed, from Qt up to its loop, and the loop's turns recorded from then (QtWalk)
     val measuring = arg("measure").contains("1")
     val up = Abi.eui_now()
+    // and Qt's own start: eui_init's time, its QApplication's, the renderer, and quick's check and first window (DESIGN.md:
+    // "The quick renderer's first window")
+    val upSince = if (measuring) sinceStart() else 0L
     everyui.network.UserAgent.runsOn(System.getProperty("os.name", "Linux") + "; " + Host.getStr(0L, Ids.Toolkit))
     at.foreach((x, y) => Abi.eui_window_place(0L, x, y))
     Option(new File(Host.assets, "fonts").listFiles()).getOrElse(Array.empty[File])
@@ -145,6 +148,7 @@ object QtDesktop {
     arg("walk").foreach(QtWalk.start)
     everyui.debug.Debug.launch()
     if (measuring) {
+      Platform.log("[measure] Qt up: " + Abi.eui_start_report() + ", " + upSince + " ms after the process began")
       val now = Abi.eui_now()
       Platform.log("[measure] first window built in " + math.round(now - up) + " ms (its content " +
         math.round(now - building) + " ms), " + sinceStart() + " ms after the process began" + ", words " + Abi.eui_text_report())

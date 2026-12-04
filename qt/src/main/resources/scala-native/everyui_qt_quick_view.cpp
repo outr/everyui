@@ -2,6 +2,7 @@
 #include "everyui_qt_quick_view.h"
 
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QOpenGLContext>
 #include <QPainter>
 #include <QSvgRenderer>
@@ -674,25 +675,58 @@ bool QuickView::seen(const Node &n) {
   return r.adjusted(-1, -1, 1, 1).intersects(QRectF(0, 0, quick->width(), quick->height()));
 }
 
+// How the first quick window came up, for eui_start_report: how long the check took and how it was answered, and how
+// long the first QuickView took to make (its QQuickWindow, whose making chooses Qt Quick's render loop and so starts
+// the platform's GL: "The quick renderer's first window")
+namespace {
+double checkMs = -1, windowMs = -1;
+QString answeredBy = "none";
+}
+
 // why Qt Quick's scene graph will not draw through a GPU API here, or nothing where it will, worked out once, as the
 // first window is. Where the platform renders nothing through the RHI (Qt's offscreen, minimal, linuxfb and vnc
 // platforms: no RhiBasedRendering, which Qt Quick reads from the platform's private side, offscreen even where it can
-// make a GLX context on an X display) or has no GL (no driver, Wayland with no EGL: an OpenGL context made and
-// dropped, a few milliseconds of the driver Qt Quick loads anyway), Qt Quick takes its software adaptation by itself,
-// unasked, and its renderer crashed on the first frame over the layer's own materials (a null in its node walk,
-// before `sceneGraphInitialized` could say it); found when quick became the default and the smoke walk ran
-// offscreen. Another API asked for (QSG_RHI_BACKEND=vulkan) is Qt Quick's to start, and `sceneGraphError` says it
+// make a GLX context on an X display) or has no GL (no driver, Wayland with no EGL), Qt Quick takes its software
+// adaptation by itself, unasked, and its renderer crashed on the first frame over the layer's own materials (a null in
+// its node walk, before `sceneGraphInitialized` could say it); found when quick became the default and the smoke walk
+// ran offscreen. Another API asked for (QSG_RHI_BACKEND=vulkan) is Qt Quick's to start, and `sceneGraphError` says it
 // where it cannot.
+//
+// Whether GL works is first asked of Qt itself, as Qt Quick asks it the moment its window is made, to choose its render
+// loop (QSGRenderLoop::instance: the platform's ThreadedOpenGL), an answer Qt works out once and keeps: on xcb's GLX by
+// making a context and making it current (QGLXContext::queryDummyContext), on Wayland by EGL coming up for its client
+// buffers. Where Qt says yes, GL is up and nothing more is made here (it was a context made and dropped on the drawing
+// thread, beside the one Qt makes for the same question, before the app's content was built); a context that still
+// cannot be made is the scene graph's to say (`sceneGraphError`), and raster takes the window then, as for any failure.
+// Where Qt says no, that may be no GL or GL Qt keeps to one thread (llvmpipe, nouveau, an old Mesa,
+// QT_XCB_NO_THREADED_OPENGL), so a context is made and dropped, as before, and that answers it.
 static QString noGpuHere() {
   static const QString why = [] {
+    QElapsedTimer took;
+    took.start();
     const QString platform = QGuiApplication::platformName();
-    if (platform == "offscreen" || platform == "minimal" || platform == "linuxfb" || platform == "vnc")
-      return "Qt's " + platform + " platform draws through no GPU API";
-    if (QQuickWindow::graphicsApi() != QSGRendererInterface::OpenGL) return QString();
-    QOpenGLContext probe;
-    return probe.create() ? QString() : "no OpenGL context can be made on Qt's " + platform + " platform";
+    QString answer;
+    if (platform == "offscreen" || platform == "minimal" || platform == "linuxfb" || platform == "vnc") {
+      answer = "Qt's " + platform + " platform draws through no GPU API";
+      answeredBy = "platform";
+    } else if (QQuickWindow::graphicsApi() != QSGRendererInterface::OpenGL) {
+      answeredBy = "api";
+    } else if (QOpenGLContext::supportsThreadedOpenGL()) {
+      answeredBy = "qt";
+    } else {
+      answeredBy = "probe";
+      QOpenGLContext probe;
+      if (!probe.create()) answer = "no OpenGL context can be made on Qt's " + platform + " platform";
+    }
+    checkMs = took.nsecsElapsed() / 1e6;
+    return answer;
   }();
   return why;
+}
+
+// the check and the first window, in ms (eui_start_report): `check <ms> <how> window <ms>`, -1 for what was not done
+QString quickStarted() {
+  return QString("check %1 %2 window %3").arg(qRound(checkMs)).arg(answeredBy).arg(qRound(windowMs));
 }
 
 // the quick renderer's view of a window, where Qt Quick can draw with a GPU API here (a software adaptation asked for
@@ -703,6 +737,7 @@ View *quickView(QWidget *model, Surface **made) {
   const auto software = [](const QByteArray &b) { return b == "software" || b == "softwarecontext"; };
   if (software(QQuickWindow::sceneGraphBackend().toUtf8()) || software(qgetenv("QT_QUICK_BACKEND")) ||
       software(qgetenv("QMLSCENE_DEVICE")) || QQuickWindow::graphicsApi() == QSGRendererInterface::Software) {
+    if (checkMs < 0) answeredBy = "asked";
     fallBack("Qt Quick is asked for its software adaptation, which draws no custom material");
     return nullptr;
   }
@@ -711,10 +746,13 @@ View *quickView(QWidget *model, Surface **made) {
     fallBack(noGpu);
     return nullptr;
   }
+  QElapsedTimer took;
+  took.start();
   model->setAttribute(Qt::WA_DontShowOnScreen);
   auto *v = new QuickView(model);
   model->installEventFilter(&v->unpainted);   // drawn only when asked for a picture of it (render), never to a store
   *made = v->surface;
+  if (windowMs < 0) windowMs = took.nsecsElapsed() / 1e6;
   return v;
 }
 

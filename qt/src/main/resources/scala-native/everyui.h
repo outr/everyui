@@ -127,7 +127,8 @@ void eui_window(uint64_t win, int32_t width, int32_t height, int32_t shown);
 void eui_app_id(const char *id);
 // before eui_init, where the app has embeds (everyui-qt-web): OpenGL contexts shared, as Qt WebEngine asks of the application
 // it may start in later (its library is loaded only with the first embed), and the window composed through
-// Qt's RHI from the first, so the first embed's view does not make it again
+// Qt's RHI from the first where raster draws it, so the first embed's view does not make it again (a quick window is
+// the scene graph's, and its embeds items in it)
 void eui_share_gl(void);
 // the window put at x, y on the screen (its frame's corner), where the platform lets an app place it (X11, not Wayland)
 void eui_window_place(uint64_t win, int32_t x, int32_t y);
@@ -198,6 +199,11 @@ uint64_t eui_image_decode(const char *name, const uint8_t *bytes, size_t length)
 char *eui_image_report(void);
 // how many times words have been laid out, and how many nodes of words there are: `laid <n> words <n>`
 char *eui_text_report(void);
+// how the layer came up, in ms: `init <n> app <n> renderer <quick|raster> rhi <0|1>` (eui_init, its QApplication, and
+// whether raster's widgets are composed through the RHI: QT_WIDGETS_RHI), and where quick was asked for, `check <n>
+// <how> window <n>` (whether Qt Quick can draw here, answered by `platform`, `api`, `qt`, `probe` or `asked`; the first
+// quick window made)
+char *eui_start_report(void);
 int32_t eui_image_size(const char *name, double *width, double *height);
 // a picture as `across` by `down` cells of its average colour (0xRRGGBB), row by row
 int32_t eui_image_cells(const char *name, int32_t across, int32_t down, int32_t *out);

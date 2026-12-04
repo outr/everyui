@@ -3322,8 +3322,9 @@ follow-ups), the Qt editions draw with quick unless told otherwise, and raster i
   its software adaptation (by the program, or by `QT_QUICK_BACKEND` or `QMLSCENE_DEVICE`, which Qt Quick reads only as
   its scene graph starts: QtRendererSpec found such a run crashed as the offscreen one below did), where the platform
   draws through no GPU API (Qt's offscreen, minimal, linuxfb and vnc platforms) or no OpenGL context can be made (both
-  checked once, before the first window: `noGpuHere`, a context made and dropped, a few milliseconds of the driver Qt
-  Quick loads anyway), where its scene graph comes up as the software adaptation, or where it fails (`sceneGraphError`).
+  checked once, before the first window: `noGpuHere`, Qt's own answer where it has one, else a context made and dropped;
+  "The quick renderer's first window" below), where its scene graph comes up as the software adaptation, or where it
+  fails (`sceneGraphError`).
   Each says it on stderr itself, once whichever window finds it (`fallBack`): `[everyui] the quick renderer cannot draw here (<why>): raster, the fallback, draws every
   window. ...`, with what quick needs and how to choose raster outright; Qt's own log would go to the journal where
   stderr is no terminal. The check came of making quick the default: on Qt's offscreen platform (the smoke walk's, any
@@ -3401,6 +3402,78 @@ quick, 2.2 to 2.5 % under raster). What is left of quick's extra is the driver's
 an X display of its own with Mesa's llvmpipe: under quick the textures and layers within a window and a half, no more
 as it runs, and the items' pictures under 1 MB (4,042 KB before: the photo); on Scala Native quick's private dirty
 memory within 64 MB of raster's (37 MB measured there), and neither growing by more than 16 MB as it runs.
+
+## The quick renderer's first window (2026-12-04)
+
+Voidcraft measured its desktop launch (the JVM edition, its jars cached) on 0.1.80's candidate d45778b5: its content
+began ("window start", its own mark as the launch's `run` starts) 997 ms after the process under quick, 796 under raster
+and 778 on 31a5f7fb, before quick. Everything before the content is `eui_init` and what QtDesktop does around it, and
+what differs between the renderers is in `eui_init`, on the drawing thread:
+
+- **Both:** the QApplication, the first window's widget (`madeWindow`, no native window yet), input and ticks.
+- **Quick, before:** `quickView`, which (1) asked whether GL works by making a context and dropping it (`noGpuHere`'s
+  probe: where GL had not come up yet, the driver loaded and set up here); (2) made the QQuickWindow, whose constructor
+  chooses Qt Quick's render loop (`QSGRenderLoop::instance`) from the platform's ThreadedOpenGL capability, which on
+  xcb's GLX makes a context of Qt's own and makes it current (`QGLXContext::queryDummyContext`) and on Wayland brings
+  EGL up for its client buffers; and (3) made raster's undisplayed widget tree a native window for input
+  (`QuickInput`: `model->winId()`). With `QT_WIDGETS_RHI=1`, which `eui_share_gl` set for any app with embeds
+  (Voidcraft has them) so raster's window is composed through the RHI from the first, `QWidget::create` made that
+  window an OpenGL surface and called `createRhi` at once: a GL context and a QRhi on the drawing thread for a window
+  that is never on the screen and never flushes (`QWidgetRepaintManager::flush` returns for WA_DontShowOnScreen). Up to
+  three GL contexts before the app's first component, two of them thrown away or never used.
+- **Raster:** nothing of GL until its window is shown in `eui_run`, after the content is built.
+
+After the content, quick's first frame is the render thread's (Qt's threaded loop wherever GL is threaded): its
+context, the global share context (`AA_ShareOpenGLContexts`, made lazily by the first to ask, here the scene graph),
+the QRhi, the shaders (the .qsb packs read from the layer's resources and made as each material is first drawn), and
+the frame. None of it is on the drawing thread, so it runs while the drawing thread finishes its turn.
+
+**What changed.**
+- **No RHI for raster's widgets under quick.** `eui_share_gl` only asks for it (`rhiAsked`), and `eui_init` sets
+  `QT_WIDGETS_RHI` once it knows raster draws (`composedByRhi`), before any widget has a native window: Qt reads the
+  variable once, at the first (`QBackingStoreRhiSupport::checkForceRhi`). Under quick the model's window is a plain
+  one with a backing store it never flushes, so it makes no GL surface, context or QRhi, and holds none of their memory.
+  Every window and popup under quick gains the same (each `quickView` makes its model a native window). Raster, asked
+  for or fallen back to in `eui_init`, is composed through the RHI as before (QtAirspaceSpec). One case loses it:
+  where Qt Quick started and then failed (`sceneGraphError`, the software adaptation found late: `rasterNow`), the
+  widgets' windows were made without the RHI, so the first embed there makes its window again, as before 0.1.79; a
+  failure found before the first window (`noGpuHere`, the software adaptation asked for) still sets it.
+- **Qt's answer, not a probe.** `noGpuHere` asks `QOpenGLContext::supportsThreadedOpenGL()`, the very question Qt
+  Quick's constructor asks next, which Qt answers once and keeps. Yes (NVIDIA, a current Mesa on X11 or Wayland): GL
+  is up and nothing more is made; a context that still cannot be made is the scene graph's error and raster takes the
+  window, as for any failure. No (no GL integration, or GL Qt keeps to one thread: llvmpipe, nouveau, an old Mesa,
+  `QT_XCB_NO_THREADED_OPENGL`): a context is made and dropped, as before, and that answers it. The offscreen, minimal,
+  linuxfb and vnc platforms and the software adaptation asked for are refused before any of it, as before.
+
+So before the content quick now makes one GL context on the drawing thread on X11 (Qt's own, to choose its render loop)
+and none on Wayland (EGL brought up), where it made up to three.
+
+**What stays, and why.**
+- **The render loop's choice brings the platform's GL up in `eui_init`.** Qt Quick chooses its loop in the
+  QQuickWindow's constructor, and the question needs the GUI thread (the dummy context's QOffscreenSurface is made on
+  it). Making the QQuickWindow later, at `eui_run`, would move the same cost from before the content to before the
+  first paint, and every node's item, the input model and the window's surface are the view's from `eui_init` on.
+  Qt Quick's own GL work (the render thread's context, the RHI, the shaders) starts only as the window is first
+  exposed; there is no public way to start it while the app builds. Loading the driver's libraries on a thread of
+  EveryUI's own, outside Qt, would only overlap something if it started before `eui_init` (on X11 before Qt's
+  XInitThreads, in QApplication's constructor): in the layer's library constructor, so in every process that loads
+  the layer, raster's runs and the spec JVMs included, loading a GPU driver none of them may use. Not done; it is the
+  lever left if the measure below shows quick's `window` still most of the gap to raster on the GPU.
+- **Raster's widget tree beside the items** is the input model, the editors and what a screen reader reads; it is
+  built once, from the same calls, and never painted (`unpainted`, and Qt's flush skips it). The items are made from
+  the nodes in the view's first polish, before the first frame. Nothing is built twice.
+- **The shaders** are read and made on the render thread as the first frame draws, not on the drawing thread.
+
+**Measuring it.** With `--measure=1`, QtDesktop logs `[measure] Qt up: init <ms> app <ms> renderer <quick|raster>
+rhi <0|1> check <ms> <how> window <ms>, <ms> after the process began` (`eui_start_report`: `eui_init`'s whole time, its
+QApplication's, the renderer drawing, whether raster's widgets go through the RHI, quick's check and how it was answered:
+`platform`, `api`, `qt`, `probe` or `asked`, and the first QuickView's making). QtLaunchSpec's "A chat app's first
+window under the quick renderer" launches `--demo=startup` to its first paint three times under each renderer,
+interleaved, and holds quick's model to no RHI (raster's to the RHI, the example having embeds), quick's least `init`
+within 100 ms of raster's and its least first paint within 250 ms of raster's. Those margins are for Xvfb with Mesa's
+llvmpipe, where Qt keeps GL to one thread (Qt Quick's basic loop: the first frame on the drawing thread); on the GPU the
+numbers to read are Voidcraft's: `--demo=startup --measure=1` and Voidcraft's own launch on NVIDIA (X11 and Wayland),
+quick against raster, 0.1.80 against this.
 
 ## Several windows in one runtime (2026-12-01)
 

@@ -156,6 +156,8 @@ void rasterNow();
 // the quick renderer's view of a window and its surface (`made`), made by eui_init and eui_window_open for
 // the quick renderer, the default (everyui_qt_quick_view.cpp): null where Qt Quick cannot draw here, and raster draws
 View *quickView(QWidget *model, Surface **made);
+// how the quick renderer's first window came up, for eui_start_report: `check <ms> <how> window <ms>`
+QString quickStarted();
 
 }  // namespace eui
 

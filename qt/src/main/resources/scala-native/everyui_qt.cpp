@@ -4003,6 +4003,25 @@ static QByteArray appId;   // eui_app_id: the desktop file's name, else the app'
 
 void eui_app_id(const char *id) { appId = QByteArray(id ? id : ""); }
 
+// eui_share_gl asked for raster's windows composed through the RHI (the app has embeds), set by eui_init once it knows
+// raster draws (composedByRhi)
+static bool rhiAsked = false;
+
+// how the layer came up (eui_start_report): eui_init's whole time, its QApplication's, the renderer chosen, and the
+// quick renderer's check and first window (quickStarted), in ms
+static QString startReport;
+
+// raster's windows composed through Qt's RHI from the first, where eui_share_gl asked it and raster draws: set before
+// any widget's native window is made, as Qt reads QT_WIDGETS_RHI once, at the first (QBackingStoreRhiSupport). Not
+// under quick: its windows are the scene graph's, and raster's widgets beside them are never on the screen, so the
+// variable gave the undisplayed model's window (made as the quick window is: QuickInput) a GL surface and a QRhi of its
+// own, a second GL context made on the drawing thread inside eui_init before the app's content was built (DESIGN.md:
+// "The quick renderer's first window")
+static void composedByRhi() {
+  if (rhiAsked && qgetenv("QT_QPA_PLATFORM") != "offscreen" && !qEnvironmentVariableIsSet("QT_WIDGETS_RHI"))
+    qputenv("QT_WIDGETS_RHI", "1");
+}
+
 // a window of the app's made, `width` by `height`, not yet shown: white under whatever the app draws, as the JavaFX
 // desktop's scene is, whatever the desktop's own scheme
 static Win *madeWindow(int32_t width, int32_t height) {
@@ -4027,8 +4046,10 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   // the id as the program's name: X11's WM_CLASS is made of it, and Wayland's app_id of the desktop file's name
   static QByteArray argv0 = appId.isEmpty() ? title : appId;
   static char *argv[] = {argv0.data(), nullptr};
+  const double began = nowMs();
   QApplication::setDesktopFileName(QString::fromUtf8(argv0));
   app = new QApplication(argc, argv);
+  const double appUp = nowMs();
   euiWatchDisplay();   // (the window system going away: everyui_display.cpp)
   QApplication::setApplicationName(QString::fromUtf8(argv0));
   QApplication::setApplicationDisplayName(QString::fromUtf8(title));
@@ -4056,10 +4077,17 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
             renderer.constData());
   if (renderer != "raster") view = wins[0]->view = quickView(window, &wins[0]->surface);
   if (view) surface = wins[0]->surface;
-  if (!view) surface = rasterSurface();
+  if (!view) {
+    composedByRhi();
+    surface = rasterSurface();
+  }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
   QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, [] { tellScheme(); });
 #endif
+  const double up = nowMs();
+  startReport = QString("init %1 app %2 renderer %3 rhi %4").arg(qRound(up - began)).arg(qRound(appUp - began))
+                    .arg(view ? "quick" : "raster").arg(qEnvironmentVariableIntValue("QT_WIDGETS_RHI"));
+  if (renderer != "raster") startReport += " " + quickStarted();
   return 0;
 }
 
@@ -4216,11 +4244,11 @@ void eui_test_display_lost() { euiTestDisplayLost(); }
 // compositor's next frame (Qt on Wayland waits for its frame callback before the swap), so a window with a spinner
 // turning spent most of each second blocked in its paints (Voidcraft: 795 to 955 ms a second "painting" at 16 to 24
 // frames, its own work waiting behind them). Frames are paced as before: by the motions' clock, and on Wayland by the
-// compositor's frame callbacks, which the window's update requests wait for whatever the swap does
+// compositor's frame callbacks, which the window's update requests wait for whatever the swap does. The RHI is asked
+// for here and set by eui_init where raster draws (composedByRhi): the quick renderer's windows need none of it
 void eui_share_gl() {
   QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
-  if (qgetenv("QT_QPA_PLATFORM") != "offscreen" && !qEnvironmentVariableIsSet("QT_WIDGETS_RHI"))
-    qputenv("QT_WIDGETS_RHI", "1");
+  rhiAsked = true;
   QSurfaceFormat f = QSurfaceFormat::defaultFormat();
   f.setSwapInterval(0);
   QSurfaceFormat::setDefaultFormat(f);
@@ -5072,6 +5100,10 @@ char *eui_text_report(void) {
   const QString s = QString("laid %1 words %2").arg(wordsLaidOut).arg(words);
   return strdup(s.toUtf8().constData());
 }
+
+// how the layer came up, in ms: `init <n> app <n> renderer <quick|raster> rhi <0|1>`, and where quick was asked for,
+// `check <n> <how> window <n>` (eui_init's startReport; DESIGN.md: "The quick renderer's first window")
+char *eui_start_report(void) { return strdup(startReport.toUtf8().constData()); }
 
 // what has been decoded where: `off <n> there <n> shown <n> order <name>,<name>...` (the nodes given a file's picture
 // decoded off the drawing thread, and the first names handed over, in order)

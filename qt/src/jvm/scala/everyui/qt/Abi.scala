@@ -149,6 +149,9 @@ object Abi {
   }
   def eui_image_report(): String = taken(Lib.eui_image_report())
   def eui_text_report(): String = taken(Lib.eui_text_report())
+  /** How the layer came up (ms): `init <n> app <n> renderer <quick|raster> rhi <0|1>`, and where quick was asked
+    * for, `check <n> <how> window <n>` (everyui.h). */
+  def eui_start_report(): String = taken(Lib.eui_start_report())
   /** The picture's natural size into `out(0)` and `out(1)`; 0 where it has one. */
   def eui_image_size(name: String, out: Array[Double]): Int = Frame { f =>
     val o = f.allocate(16L)

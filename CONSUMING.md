@@ -7668,7 +7668,9 @@ it) holds its guests back as long, though no longer any more than that.
 
   Now an app with everyui-qt-web (or everyui-qt-jvm-web) composes its window through Qt's RHI from the start
   (`QT_WIDGETS_RHI=1`, set as the window is prepared unless it is set already; never on the offscreen platform). Qt
-  WebEngine itself still loads with the first embed.
+  WebEngine itself still loads with the first embed. From 0.1.81 it is set only where raster draws: under the quick
+  renderer (the default since 0.1.80) the window is the scene graph's, and the variable made a GL context for raster's
+  widgets kept beside it, never shown, before the app's first component.
 - `Ids.FirstPaint` (and so a `--walk=`) comes with the window's first paint of anything. It waited for the root's own
   paint, which a window filled by an embed never gave.
 - `Platform.log` on Qt writes each line out at once: Scala Native held lines going to a file or a pipe in its buffer,

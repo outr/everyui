@@ -71,6 +71,84 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
     l
   }
 
+  /** How a launch's first window came up (QtDesktop's `Qt up` and `first paint` lines): eui_init's time (ms), the
+    * renderer that drew, whether raster's widgets were composed through the RHI, quick's check (ms) and how it was
+    * answered, quick's first window (ms, -1 under raster), and its first paint (ms after the process began). */
+  case class Start(init: Long, renderer: String, rhi: Int, check: Long, how: String, window: Long, painted: Long)
+
+  /** The startup demo to its first paint and no further (no guest, no web engine warmed), its start read. */
+  private def start(renderer: String, run: Int): Start = {
+    val pictures = LaunchPictures.write(new File(root, "pictures"), 24, 640)
+    val ran = QtOnDisplay.run(SpecApps.example, Seq("--demo=startup", "--measure=1", "--size=1280x800",
+      "--pictures=" + pictures.getAbsolutePath), "until:first paint:60;quit", "1",
+      new File(root, "start-" + renderer + "-" + run.toString), seconds = 90, renderer = renderer,
+      env = _ => QtWebFileSpec.silent, scratch = true)
+    withClue(ran.lines.takeRight(30).mkString("\n")) {
+      ran.code shouldBe 0
+    }
+    val up = ran.lines.flatMap(l => ("Qt up: init ([0-9]+) app [0-9]+ renderer ([a-z]+) rhi ([0-9]+)" +
+      "(?: check (-?[0-9]+) ([a-z]+) window (-?[0-9]+))?").r.findFirstMatchIn(l)).headOption
+    val painted = ran.lines.flatMap(l => "first paint ([0-9]+) ms".r.findFirstMatchIn(l).map(_.group(1).toLong))
+      .headOption.getOrElse(-1L)
+    withClue(ran.lines.filter(_.contains("[measure]")).mkString("\n")) {
+      up.nonEmpty shouldBe true
+    }
+    val m = up.get
+    def group(i: Int, or: String): String = Option(m.group(i)).getOrElse(or)
+    Start(m.group(1).toLong, m.group(2), m.group(3).toInt, group(4, "-1").toLong, group(5, "none"),
+      group(6, "-1").toLong, painted)
+  }
+
+  "A chat app's first window under the quick renderer" should {
+    // Voidcraft measured its launch on 0.1.80's candidate (the JVM edition): its content began 997 ms after the process
+    // under quick and 796 under raster. Before the content, inside eui_init, quick made its first window's undisplayed
+    // model a native window composed through the RHI (QT_WIDGETS_RHI, which eui_share_gl set for raster: a GL surface,
+    // a context and a QRhi for a window never on the screen), and a context made and dropped to see GL works, beside
+    // the one Qt makes to choose Qt Quick's render loop (DESIGN.md: "The quick renderer's first window"). Three launches
+    // of each renderer, interleaved, the least of each held: a launch is a process, and the machine's load moves any one
+    lazy val starts: Map[String, List[Start]] = {
+      val runs = (1 to 3).toList.flatMap(i => QtOnDisplay.renderers.map(r => r -> start(r, i)))
+      runs.groupBy(_._1).map((r, s) => r -> s.map(_._2))
+    }
+    def least(r: String, f: Start => Long): Long = starts(r).map(f).min
+    def said: String = QtOnDisplay.renderers.map(r => r + ": " + starts(r).map(s => "init " + s.init + " (" + s.how +
+      " check " + s.check + ", window " + s.window + "), first paint " + s.painted).mkString("; ")).mkString(" | ")
+
+    "make no RHI for raster's undisplayed widgets beside its window" in {
+      info(said)
+      withClue(said) {
+        starts("quick").foreach { s =>
+          s.renderer shouldBe "quick"
+          s.rhi shouldBe 0
+          s.window should be >= 0L
+          // asked of Qt where it answers; Xvfb's llvmpipe is GL Qt keeps to one thread, so there a context is made
+          Set("qt", "probe") should contain(s.how)
+        }
+        // raster, the example having embeds, still composed through the RHI from the first (QtAirspaceSpec)
+        starts("raster").foreach { s =>
+          s.renderer shouldBe "raster"
+          s.rhi shouldBe 1
+          s.window shouldBe -1L
+        }
+      }
+    }
+    "be up, and first drawn, within a margin of raster's" in {
+      val (quickInit, rasterInit) = (least("quick", _.init), least("raster", _.init))
+      val (quickPaint, rasterPaint) = (least("quick", _.painted), least("raster", _.painted))
+      info("Qt up in " + quickInit + " ms under quick, " + rasterInit + " under raster; first paint " + quickPaint +
+        " ms after the process began under quick, " + rasterPaint + " under raster (least of three)")
+      withClue(said) {
+        rasterPaint should be > 0L
+        quickPaint should be > 0L
+        // quick still makes its QQuickWindow in eui_init (Qt chooses its render loop there, which brings the platform's
+        // GL up); raster makes nothing of GL before its window is shown
+        quickInit should be <= rasterInit + 100L
+        // raster's first paint makes its RHI's context on the drawing thread; quick's, its scene graph's on its own
+        quickPaint should be <= rasterPaint + 250L
+      }
+    }
+  }
+
   for (renderer <- QtOnDisplay.renderers) {
     s"A chat app's launch under the $renderer renderer" should {
       lazy val first = launch(renderer)
