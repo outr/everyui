@@ -19,7 +19,7 @@ class QtFileDropSpec extends AnyWordSpec with Matchers {
 
   for (renderer <- QtOnDisplay.renderers) {
     s"Files dragged in from outside under the $renderer renderer" should {
-      lazy val dir = new File("target/everyui-qt-file-drop-spec/" + renderer).getAbsoluteFile
+      lazy val dir = SpecTarget("everyui-qt-file-drop-spec/" + renderer).getAbsoluteFile
       lazy val file = {
         dir.mkdirs()
         val f = new File(dir, "notes.txt")

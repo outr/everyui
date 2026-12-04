@@ -18,7 +18,7 @@ class QtComposerDropSpec extends AnyWordSpec with Matchers {
 
   for (renderer <- QtOnDisplay.renderers) {
     s"Files held over a Composer's field under the $renderer renderer" should {
-      lazy val dir = new File("target/everyui-qt-composer-drop-spec/" + renderer).getAbsoluteFile
+      lazy val dir = SpecTarget("everyui-qt-composer-drop-spec/" + renderer).getAbsoluteFile
       def shot(name: String): File = new File(dir, name + ".png")
       lazy val file = {
         dir.mkdirs()

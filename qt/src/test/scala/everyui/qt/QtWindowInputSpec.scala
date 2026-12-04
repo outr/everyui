@@ -34,7 +34,7 @@ class QtWindowInputSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   // a file to drop
   private lazy val dropped: File = {
-    val f = new File("target/everyui-qt-window-input-spec/dropped.txt").getAbsoluteFile
+    val f = SpecTarget("everyui-qt-window-input-spec/dropped.txt").getAbsoluteFile
     f.getParentFile.mkdirs()
     java.nio.file.Files.write(f.toPath, "dropped".getBytes("UTF-8"))
     f
@@ -80,7 +80,7 @@ class QtWindowInputSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   for (scale <- List("1", "1.75")) {
     lazy val runs: Map[String, (QtOnDisplay.Ran, File)] = QtOnDisplay.renderers.map { renderer =>
-      val dir = new File("target/everyui-qt-window-input-spec/" + scale + "-" + renderer).getAbsoluteFile
+      val dir = SpecTarget("everyui-qt-window-input-spec/" + scale + "-" + renderer).getAbsoluteFile
       Option(dir.listFiles()).toList.flatten.filter(_.getName.endsWith(".png")).foreach(_.delete())
       renderer -> (QtOnDisplay.run(SpecApps.example, Seq("--demo=input", "--size=900x640", "--assets=" + QtOnDisplay.assets),
         walk(dir), scale, dir, renderer = renderer), dir)

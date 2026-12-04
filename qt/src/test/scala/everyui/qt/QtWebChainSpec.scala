@@ -16,7 +16,7 @@ import java.io.File
 class QtWebChainSpec extends AnyWordSpec with Matchers {
   QtLayerSpec.started
 
-  private val root = new File("target/everyui-qt-webchain-spec").getAbsoluteFile
+  private val root = SpecTarget("everyui-qt-webchain-spec").getAbsoluteFile
   private val notch = 120.0
 
   private def write(name: String, body: String): File = {

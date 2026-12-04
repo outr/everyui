@@ -19,7 +19,7 @@ class QtRendererSpec extends AnyWordSpec with Matchers {
   /** The example's widgets demo, its walk logging the renderer, with the renderer `asked` (EVERYUI_QT_RENDERER, "" for
     * none) and `env` besides: its exit code and lines. */
   private def drawn(name: String, asked: String, env: Map[String, String] = Map.empty): QtOnDisplay.Ran = {
-    val dir = new File("target/everyui-qt-renderer/" + name + "-" + System.nanoTime()).getAbsoluteFile
+    val dir = SpecTarget("everyui-qt-renderer/" + name + "-" + System.nanoTime()).getAbsoluteFile
     QtOnDisplay.run(SpecApps.example, Seq("--demo=widgets", "--assets=" + QtOnDisplay.assets), "wait:1;renderer;quit",
       "1", dir, seconds = 120, renderer = asked, env = _ => env)
   }

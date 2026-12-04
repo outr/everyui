@@ -15,7 +15,7 @@ import java.io.File
 class QtWebGrowSpec extends AnyWordSpec with Matchers {
   QtLayerSpec.started
 
-  private val root = new File("target/everyui-qt-webgrow-spec").getAbsoluteFile
+  private val root = SpecTarget("everyui-qt-webgrow-spec").getAbsoluteFile
 
   // bands 200 px tall down 6000 px (taller than the screen), red, blue, green over again; the page says its height as it is laid out and each
   // time it changes, as Voidcraft's message pages do (its `fitScript`: nothing said until it has one)

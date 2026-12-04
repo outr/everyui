@@ -46,9 +46,9 @@ class QtFirstTextSpec extends AnyWordSpec with Matchers {
   for (renderer <- QtOnDisplay.renderers) {
     s"The first text of a program's first web guest under the $renderer renderer" should {
       lazy val term = QtOnDisplay.run(SpecApps.terminalDemo, Seq("--check=first"), "", "1",
-        new File("target/everyui-qt-first-text-spec/terminal-" + renderer).getAbsoluteFile, seconds = 90, renderer = renderer)
+        SpecTarget("everyui-qt-first-text-spec/terminal-" + renderer).getAbsoluteFile, seconds = 90, renderer = renderer)
       lazy val monaco = QtOnDisplay.run(SpecApps.monacoGallery, Seq("--check=input"), "until:monaco first:60;quit", "1",
-        new File("target/everyui-qt-first-text-spec/monaco-" + renderer).getAbsoluteFile, seconds = 90, renderer = renderer)
+        SpecTarget("everyui-qt-first-text-spec/monaco-" + renderer).getAbsoluteFile, seconds = 90, renderer = renderer)
 
       "show in a terminal within six seconds of the program's start" in {
         val took = ms(term.lines, "first text")
@@ -68,9 +68,9 @@ class QtFirstTextSpec extends AnyWordSpec with Matchers {
       }
 
       lazy val busyTerm = QtOnDisplay.run(SpecApps.terminalDemo, Seq("--check=first", "--busy=150", "--readahead=0"), "", "1",
-        new File("target/everyui-qt-first-text-spec/terminal-busy-" + renderer).getAbsoluteFile, seconds = 90, renderer = renderer)
+        SpecTarget("everyui-qt-first-text-spec/terminal-busy-" + renderer).getAbsoluteFile, seconds = 90, renderer = renderer)
       lazy val busyMonaco = QtOnDisplay.run(SpecApps.monacoGallery, Seq("--check=input", "--busy=150"), "until:monaco first:60;quit", "1",
-        new File("target/everyui-qt-first-text-spec/monaco-busy-" + renderer).getAbsoluteFile, seconds = 90, renderer = renderer)
+        SpecTarget("everyui-qt-first-text-spec/monaco-busy-" + renderer).getAbsoluteFile, seconds = 90, renderer = renderer)
 
       "show in a terminal within twenty seconds with the drawing thread busy, its files costing that thread next to nothing" in {
         val took = ms(busyTerm.lines, "first text")

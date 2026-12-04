@@ -34,7 +34,7 @@ class QtDoubleTapSpec extends AnyWordSpec with Matchers with OnQtThread {
   for (renderer <- QtOnDisplay.renderers) {
     s"A double-tap of Shift under the $renderer renderer" should {
       lazy val ran = {
-        val dir = new File("target/everyui-qt-double-tap-spec/" + renderer).getAbsoluteFile
+        val dir = SpecTarget("everyui-qt-double-tap-spec/" + renderer).getAbsoluteFile
         QtOnDisplay.run(SpecApps.example, Seq("--demo=input", "--size=900x640"), walk, "1", dir, renderer = renderer)
       }
       // the lines logged after the walk's `log:<step>`, before the next `log:`

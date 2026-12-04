@@ -27,7 +27,7 @@ class QtExitSpec extends AnyWordSpec with Matchers {
   /** One run of the demo ended `how`: its exit code, its log's lines, whether it left an hs_err file, and its directory. */
   private def ended(how: String, debug: Boolean, aot: Option[File] = None): (Int, List[String], Boolean, File) = {
     val mark = "qt-exit-" + how + (if (debug) "-debug" else "") + "-" + System.nanoTime()
-    val dir = new File("target/everyui-qt-exit/" + mark).getAbsoluteFile
+    val dir = SpecTarget("everyui-qt-exit/" + mark).getAbsoluteFile
     // (short: a runtime directory's socket paths are at most 108 bytes)
     val runtime = java.nio.file.Files.createTempDirectory("eui-exit").toFile
     dir.mkdirs()
@@ -154,7 +154,7 @@ class QtExitSpec extends AnyWordSpec with Matchers {
     for (debug <- List(false, true))
       s"write it as it quits${if (debug) ", the debug log's events on" else ""}" in {
         assume(!SpecApps.native, "(the JVM's own cache: Scala Native's binary has none)")
-        val aot = new File("target/everyui-qt-exit/aot-" + debug + "-" + System.nanoTime() + ".aot").getAbsoluteFile
+        val aot = SpecTarget("everyui-qt-exit/aot-" + debug + "-" + System.nanoTime() + ".aot").getAbsoluteFile
         aot.getParentFile.mkdirs()
         try {
           clean("quit", guarded = Some(false), debug = debug, aot = Some(aot))

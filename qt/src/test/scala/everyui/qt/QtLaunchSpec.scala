@@ -15,7 +15,7 @@ import java.io.File
 class QtLaunchSpec extends AnyWordSpec with Matchers {
   QtLayerSpec.started
 
-  private val root = new File("target/everyui-qt-launch-spec").getAbsoluteFile
+  private val root = SpecTarget("everyui-qt-launch-spec").getAbsoluteFile
 
   /** What a launch said: its build and its content's (ms), its first paint (ms after the process began), the
     * microphone's answer and how long it took, and the drawing thread's longest turn (ms) from the loop's start to three

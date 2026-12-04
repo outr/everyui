@@ -20,7 +20,7 @@ class QtTranscriptMemorySpec extends AnyWordSpec with Matchers {
 
   // each renderer's run: its RSS (kB) as it opens and once scrolled, and its audits
   private lazy val runs: Map[String, (List[Double], List[String])] = QtOnDisplay.renderers.map { renderer =>
-    val dir = new File("target/everyui-qt-transcript-memory/" + renderer).getAbsoluteFile
+    val dir = SpecTarget("everyui-qt-transcript-memory/" + renderer).getAbsoluteFile
     val ran = QtOnDisplay.run(SpecApps.example, Seq("--demo=chatperf", "--n=300", "--size=1100x800",
       "--assets=" + QtOnDisplay.assets), walk, "1", dir, seconds = 300, renderer = renderer)
     withClue(ran.lines.takeRight(30).mkString("\n")) { ran.code shouldBe 0 }

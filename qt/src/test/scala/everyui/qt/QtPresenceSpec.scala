@@ -43,7 +43,7 @@ class QtPresenceSpec extends AnyWordSpec with Matchers with OnQtThread {
   for (renderer <- QtOnDisplay.renderers) {
     s"A window drawn by $renderer on an X server" should {
       lazy val ran = {
-        val dir = new File("target/everyui-qt-presence-spec/x11-" + renderer).getAbsoluteFile
+        val dir = SpecTarget("everyui-qt-presence-spec/x11-" + renderer).getAbsoluteFile
         val unmapped = new File(dir, "unmapped")
         val mapped = new File(dir, "mapped")
         List(unmapped, mapped).foreach(_.delete())
@@ -81,7 +81,7 @@ class QtPresenceSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   "A window on a Wayland compositor" should {
     lazy val ran = {
-      val dir = new File("target/everyui-qt-presence-spec/wayland").getAbsoluteFile
+      val dir = SpecTarget("everyui-qt-presence-spec/wayland").getAbsoluteFile
       val walk = List("wait:3", "log:minimise", "minimise", "until:lifecycle: away:10",
         "wait:0.5", "log:close", "close", "wait:3", "quit").mkString(";")
       QtOnDisplay.run(SpecApps.example, Seq("--demo=lifecycle", "--size=480x320", "--assets=" + QtOnDisplay.assets),

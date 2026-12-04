@@ -28,7 +28,7 @@ class QtTerminalStreamSpec extends AnyWordSpec with Matchers {
 
   for (renderer <- QtOnDisplay.renderers) {
     s"fish's line redrawn as it is typed, under the $renderer renderer" should {
-      lazy val dir = new File("target/everyui-qt-terminal-stream-spec/" + renderer).getAbsoluteFile
+      lazy val dir = SpecTarget("everyui-qt-terminal-stream-spec/" + renderer).getAbsoluteFile
       lazy val shot = new File(dir, "shot.png")
       lazy val ran = {
         shot.delete()
