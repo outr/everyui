@@ -46,7 +46,7 @@ class QtSidewaysSpec extends AnyWordSpec with Matchers with OnQtThread {
   for (renderer <- QtOnDisplay.renderers) {
     s"A scroll sideways in a page under the $renderer renderer" should {
       lazy val ran = {
-        val dir = new File("target/everyui-qt-sideways-spec/" + renderer).getAbsoluteFile
+        val dir = SpecTarget("everyui-qt-sideways-spec/" + renderer).getAbsoluteFile
         QtOnDisplay.run(SpecApps.example, Seq("--demo=wheel", "--size=900x640"), walk, "1", dir, renderer = renderer)
       }
       // what the demo said last by the end of the walk's `log:<step>` (the next `log:`): page, rail, table, and the

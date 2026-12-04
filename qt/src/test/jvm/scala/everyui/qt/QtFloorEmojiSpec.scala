@@ -14,7 +14,7 @@ class QtFloorEmojiSpec extends AnyWordSpec with Matchers {
   private val name = "everyui-floor-emoji-" + ProcessHandle.current().pid() + "-" + System.nanoTime()
 
   private lazy val ran: (QtOnDisplay.Ran, File) = {
-    val dir = new File("target/everyui-qt-floor-emoji-spec").getAbsoluteFile
+    val dir = SpecTarget("everyui-qt-floor-emoji-spec").getAbsoluteFile
     val assets = new File(dir, "assets")
     new File(assets, "fonts").mkdirs()
     val data = new File("qt/src/test/data/emoji").getAbsoluteFile

@@ -17,7 +17,7 @@ class QtCallPromptSpec extends AnyWordSpec with Matchers {
   for (renderer <- QtOnDisplay.renderers) {
     s"EveryUI's ask for a call's devices under the $renderer renderer" should {
       def answered(name: String, key: String, ends: String): QtOnDisplay.Ran = {
-        val dir = CallSpecs.fresh(new File("target/everyui-qt-call-prompt-spec/" + renderer + "-" + name).getAbsoluteFile)
+        val dir = CallSpecs.fresh(SpecTarget("everyui-qt-call-prompt-spec/" + renderer + "-" + name).getAbsoluteFile)
         QtOnDisplay.run(SpecApps.example, Seq("--demo=call", "--size=900x520"),
           List("until:[call] asking for the microphone and the camera:60", "wait:1", "key:" + key,
             "until:preview camera " + ends + ":30", "until:preview mic " + ends + ":30", "wait:1", "quit").mkString(";"),

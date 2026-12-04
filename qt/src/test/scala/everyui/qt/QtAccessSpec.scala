@@ -29,7 +29,7 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
   private val (wx, wy, ww, wh) = (60, 40, 900, 640)
 
   private def read(scale: String): AtSpiSeen = {
-    val dir = new File("target/everyui-qt-access-spec/" + renderer + "-" + scale).getAbsoluteFile
+    val dir = SpecTarget("everyui-qt-access-spec/" + renderer + "-" + scale).getAbsoluteFile
     dir.mkdirs()
     val treeRead = new File(dir, "tree-read")
     val eventsRead = new File(dir, "events-read")

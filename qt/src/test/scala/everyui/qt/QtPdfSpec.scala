@@ -20,7 +20,7 @@ class QtPdfSpec extends AnyWordSpec with Matchers {
 
   for (renderer <- QtOnDisplay.renderers) {
     s"A PdfView under the $renderer renderer" should {
-      lazy val base = new File("target/everyui-qt-pdf-spec/" + renderer).getAbsoluteFile
+      lazy val base = SpecTarget("everyui-qt-pdf-spec/" + renderer).getAbsoluteFile
       def run(name: String, args: Seq[String], steps: List[String]): (QtOnDisplay.Ran, File) = {
         val dir = new File(base, name)
         val shot = new File(dir, "shot.png")

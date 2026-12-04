@@ -26,7 +26,7 @@ class QtMonacoInputSpec extends AnyWordSpec with Matchers with OnQtThread {
   for (scale <- List("1", "1.75")) {
     s"Monaco at a scale of $scale" should {
       lazy val ran = QtOnDisplay.run(SpecApps.monacoGallery, Seq("--check=input", "--assets=" + QtOnDisplay.assets),
-        walk, scale, new File("target/everyui-qt-monaco-input-spec/" + scale).getAbsoluteFile)
+        walk, scale, SpecTarget("everyui-qt-monaco-input-spec/" + scale).getAbsoluteFile)
       def said(from: String, what: String): List[String] =
         ran.after("[walk] log:" + from).filter(_.contains("[ui] monaco " + what + " ")).map(_.split("monaco " + what + " ").last)
 

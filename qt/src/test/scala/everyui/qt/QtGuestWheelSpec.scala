@@ -31,7 +31,7 @@ class QtGuestWheelSpec extends AnyWordSpec with Matchers {
   private val monospace = "'Roboto Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', " +
     "'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', monospace"
 
-  private val root = new File("target/everyui-qt-guest-wheel-spec").getAbsoluteFile
+  private val root = SpecTarget("everyui-qt-guest-wheel-spec").getAbsoluteFile
 
   private def write(name: String, text: String): File = {
     root.mkdirs()

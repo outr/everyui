@@ -29,7 +29,7 @@ class QtFloorAccessSpec extends AnyWordSpec with Matchers {
   }
 
   private lazy val floor: Floor = {
-    val dir = new File("target/everyui-qt-floor-access-spec").getAbsoluteFile
+    val dir = SpecTarget("everyui-qt-floor-access-spec").getAbsoluteFile
     dir.mkdirs()
     val treeRead = new File(dir, "tree-read")
     treeRead.delete()

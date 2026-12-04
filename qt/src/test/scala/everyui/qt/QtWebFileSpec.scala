@@ -19,7 +19,7 @@ class QtWebFileSpec extends AnyWordSpec with Matchers {
 
   for (renderer <- QtOnDisplay.renderers) {
     s"A PDF given as bytes under the $renderer renderer" should {
-      lazy val dir = new File("target/everyui-qt-webfile-spec/" + renderer).getAbsoluteFile
+      lazy val dir = SpecTarget("everyui-qt-webfile-spec/" + renderer).getAbsoluteFile
       lazy val shot = new File(dir, "pdf.png")
       lazy val ran = {
         shot.delete()

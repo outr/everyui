@@ -17,7 +17,7 @@ class QtTerminalRepliesSpec extends AnyWordSpec with Matchers with OnQtThread {
   for ((label, args) <- List("on view" -> Nil, "hidden" -> List("--hidden=1"), "after a replayed history" -> List("--replay=1"))) {
     s"A program in a terminal $label" should {
       lazy val ran = QtOnDisplay.run(SpecApps.terminalDemo, Seq("--check=replies") ++ args, "", "1",
-        new File("target/everyui-qt-terminal-replies-spec/" + label.replace(' ', '-')).getAbsoluteFile, seconds = 120)
+        SpecTarget("everyui-qt-terminal-replies-spec/" + label.replace(' ', '-')).getAbsoluteFile, seconds = 120)
       def said: String = ran.lines.filter(_.contains("replies")).mkString("\n")
       def reply(what: String): Option[String] =
         ran.lines.find(_.contains("[ui] replies " + what + " ")).map(_.split("replies " + what + " ").last.trim)

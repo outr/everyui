@@ -53,7 +53,7 @@ class QtGrowSpec extends AnyWordSpec with Matchers with OnQtThread {
     val what = if (tall) "a reply's boxes growing to 700" else "a box of lines that grows"
     s"In $what, under the $renderer renderer at $scale, it" should {
       lazy val ran = {
-        val dir = new File(s"target/everyui-qt-grow-spec/${if (tall) "tall-" else ""}$renderer-$scale").getAbsoluteFile
+        val dir = SpecTarget(s"everyui-qt-grow-spec/${if (tall) "tall-" else ""}$renderer-$scale").getAbsoluteFile
         QtOnDisplay.run(SpecApps.example, Seq("--demo=grow") ++ (if (tall) Seq("--grow=tall", "--size=1240x760")
           else Seq("--size=1240x700")), walk(tall), scale, dir, renderer = renderer)
       }

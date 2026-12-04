@@ -24,7 +24,7 @@ class QtWindowFocusSpec extends AnyWordSpec with Matchers with OnQtThread {
   for (renderer <- QtOnDisplay.renderers) {
     s"A field drawn by $renderer" should {
       lazy val ran = QtOnDisplay.run(SpecApps.example, Seq("--demo=input", "--size=900x640", "--assets=" + QtOnDisplay.assets),
-        walk, "1", new File("target/everyui-qt-window-focus-spec/" + renderer).getAbsoluteFile, renderer = renderer)
+        walk, "1", SpecTarget("everyui-qt-window-focus-spec/" + renderer).getAbsoluteFile, renderer = renderer)
       def phase(name: String): List[String] =
         ran.after("[walk] log:" + name).drop(1).takeWhile(l => !l.contains("[walk] log:"))
       lazy val field: String = ran.lines.find(_.contains("[ui] input ids ")).toList

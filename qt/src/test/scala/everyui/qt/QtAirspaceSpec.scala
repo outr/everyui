@@ -47,7 +47,7 @@ class QtAirspaceSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll wi
 
   for (scale <- List("1", "1.75")) {
     s"An embed at a scale of $scale" should {
-      lazy val dir = new File("target/everyui-qt-airspace-spec/" + scale).getAbsoluteFile
+      lazy val dir = SpecTarget("everyui-qt-airspace-spec/" + scale).getAbsoluteFile
       lazy val ran = {
         new File(dir, "base.png").delete()
         QtOnDisplay.run(SpecApps.example, Seq("--demo=airspace", "--size=900x640", "--assets=" + QtOnDisplay.assets),

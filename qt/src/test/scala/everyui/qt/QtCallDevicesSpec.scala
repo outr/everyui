@@ -18,7 +18,7 @@ class QtCallDevicesSpec extends AnyWordSpec with Matchers {
 
   for (renderer <- QtOnDisplay.renderers) {
     s"A call's preview under the $renderer renderer" should {
-      lazy val dir = CallSpecs.fresh(new File("target/everyui-qt-call-devices-spec/" + renderer).getAbsoluteFile)
+      lazy val dir = CallSpecs.fresh(SpecTarget("everyui-qt-call-devices-spec/" + renderer).getAbsoluteFile)
       def preview(ends: String, args: String*): QtOnDisplay.Ran =
         QtOnDisplay.run(SpecApps.example, Seq("--demo=call", "--size=900x520") ++ args,
           List("until:preview camera " + ends + ":60", "until:preview mic " + ends + ":60", "wait:1", "quit")

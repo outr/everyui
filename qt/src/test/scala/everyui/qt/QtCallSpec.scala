@@ -24,7 +24,7 @@ class QtCallSpec extends AnyWordSpec with Matchers {
 
   for (renderer <- QtOnDisplay.renderers) {
     s"A call under the $renderer renderer" should {
-      lazy val dir = CallSpecs.fresh(new File("target/everyui-qt-call-spec/" + renderer).getAbsoluteFile)
+      lazy val dir = CallSpecs.fresh(SpecTarget("everyui-qt-call-spec/" + renderer).getAbsoluteFile)
       lazy val server = new LocalLiveKit(new File(dir, "server"))
       lazy val ran = {
         assume(server.available, "no LiveKit server to run (EVERYUI_LIVEKIT_SERVER, or its image in podman)")
@@ -96,7 +96,7 @@ class QtCallSpec extends AnyWordSpec with Matchers {
     }
 
     s"A call's preview through a spell in which the program did not run, under the $renderer renderer" should {
-      lazy val dir = CallSpecs.fresh(new File("target/everyui-qt-call-spec/" + renderer + "-frozen").getAbsoluteFile)
+      lazy val dir = CallSpecs.fresh(SpecTarget("everyui-qt-call-spec/" + renderer + "-frozen").getAbsoluteFile)
       lazy val server = new LocalLiveKit(new File(dir, "server"))
       lazy val thawed = new File(dir, "thawed")
       lazy val ran = {
@@ -133,7 +133,7 @@ class QtCallSpec extends AnyWordSpec with Matchers {
     }
 
     s"A call whose devices are refused under the $renderer renderer" should {
-      lazy val dir = CallSpecs.fresh(new File("target/everyui-qt-call-spec/" + renderer + "-refused").getAbsoluteFile)
+      lazy val dir = CallSpecs.fresh(SpecTarget("everyui-qt-call-spec/" + renderer + "-refused").getAbsoluteFile)
       lazy val server = new LocalLiveKit(new File(dir, "server"))
       lazy val ran = {
         assume(server.available, "no LiveKit server to run (EVERYUI_LIVEKIT_SERVER, or its image in podman)")

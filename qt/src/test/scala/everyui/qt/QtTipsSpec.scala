@@ -60,7 +60,7 @@ class QtTipsSpec extends AnyWordSpec with Matchers with OnQtThread {
     "log:end", "quit").mkString(";")
 
   private def see(renderer: String): Seen = {
-    val dir = new File("target/everyui-qt-tips-spec/" + renderer).getAbsoluteFile
+    val dir = SpecTarget("everyui-qt-tips-spec/" + renderer).getAbsoluteFile
     dir.mkdirs()
     val treeRead = new File(dir, "tree-read")
     treeRead.delete()

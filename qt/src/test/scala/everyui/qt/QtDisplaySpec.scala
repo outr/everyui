@@ -57,7 +57,7 @@ class QtDisplaySpec extends AnyWordSpec with Matchers {
       // as Qt ends it where its X server goes away (`qGuiApp->exit` with xcb's error): the process ended 0 before, and
       // a run whose display was lost half way through its walk read as one that had run to its end
       val ran = QtOnDisplay.run(SpecApps.example, Seq("--size=400x300", "--assets=" + QtOnDisplay.assets),
-        "log:up;exit:3", "1", new File("target/everyui-qt-display-spec").getAbsoluteFile, seconds = 50)
+        "log:up;exit:3", "1", SpecTarget("everyui-qt-display-spec").getAbsoluteFile, seconds = 50)
       withClue(ran.lines.takeRight(12).mkString("\n")) {
         ran.code shouldBe 3
         ran.lines.exists(_.contains("the window system ended the app (3)")) shouldBe true
@@ -140,7 +140,7 @@ class QtDisplaySpec extends AnyWordSpec with Matchers {
                    reconnect: Boolean = false, loss: String = "stop",
                    compositor: (File, String, () => Unit) => Unit = (_, _, _) => ()): (QtOnDisplay.Ran, List[String]) = {
     val began = System.currentTimeMillis()
-    val dir = new File("target/everyui-qt-display-spec/" + name).getAbsoluteFile
+    val dir = SpecTarget("everyui-qt-display-spec/" + name).getAbsoluteFile
     val env = if (reconnect) Map("QT_WAYLAND_RECONNECT" -> "1") else Map.empty[String, String]
     val ran = QtOnDisplay.run(SpecApps.example, Seq("--size=400x300", "--assets=" + QtOnDisplay.assets), walk, "1", dir,
       seconds = 120, renderer = renderer, env = _ => env, lose = if (stop) "[walk] log:up" else "", wayland = wayland,

@@ -17,7 +17,7 @@ class QtTerminalMenuSpec extends AnyWordSpec with Matchers {
 
   for (renderer <- QtOnDisplay.renderers) {
     s"A right-click in a terminal under the $renderer renderer" should {
-      lazy val dir = new File("target/everyui-qt-terminal-menu-spec/" + renderer).getAbsoluteFile
+      lazy val dir = SpecTarget("everyui-qt-terminal-menu-spec/" + renderer).getAbsoluteFile
       lazy val ran = QtOnDisplay.run(SpecApps.terminalDemo, Nil,
         List("until:terminal at:60", "wait:1", "log:click", "wclick:300:320:2", "wait:0.8", "log:close", "wkey:Escape",
           "wait:0.5", "quit").mkString(";"), "1", dir, seconds = 120, renderer = renderer)

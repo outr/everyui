@@ -13,7 +13,7 @@ import java.io.File
   * says it has no renderer, the PDFs' library not loaded. On the edition the specs run on, on a display of its own
   * (QtOnDisplay), in an environment of its own (no bus or sound server of the person's). */
 class QtPdfLazySpec extends AnyWordSpec with Matchers {
-  private lazy val base = new File("target/everyui-qt-pdf-lazy-spec").getAbsoluteFile
+  private lazy val base = SpecTarget("everyui-qt-pdf-lazy-spec").getAbsoluteFile
 
   // (a file the loader takes for libQt6Pdf.so.6 and refuses: "file too short")
   private lazy val hidden: File = {

@@ -20,7 +20,7 @@ class QtCallScreenSpec extends AnyWordSpec with Matchers {
 
   for (renderer <- QtOnDisplay.renderers) {
     s"A screen shared on Wayland under the $renderer renderer" should {
-      lazy val dir = CallSpecs.fresh(new File("target/everyui-qt-call-screen-spec/" + renderer).getAbsoluteFile)
+      lazy val dir = CallSpecs.fresh(SpecTarget("everyui-qt-call-screen-spec/" + renderer).getAbsoluteFile)
       lazy val stage = new ScreenCastStage(new File(dir, "desktop"))
       lazy val server = new LocalLiveKit(new File(dir, "server"))
       lazy val ran = {

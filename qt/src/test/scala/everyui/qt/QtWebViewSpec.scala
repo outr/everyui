@@ -16,7 +16,7 @@ import java.io.File
 class QtWebViewSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
   QtLayerSpec.started
 
-  private val root = new File("target/everyui-qt-webview-spec").getAbsoluteFile
+  private val root = SpecTarget("everyui-qt-webview-spec").getAbsoluteFile
 
   private def write(dir: File, name: String, text: String): File = {
     dir.mkdirs()

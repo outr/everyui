@@ -19,8 +19,8 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
   private val close = 10   // levels a channel may differ by anywhere (a gradient's ramp, a picture's filtering)
   private val slack = 12   // and past raster's range about it, at an edge
 
-  // each case's two pictures, kept to look at (target/everyui-qt-parity/<scale>/<case>-raster.png and -quick.png)
-  private val kept = new java.io.File("target/everyui-qt-parity/" + sys.env.getOrElse("QT_SCALE_FACTOR", "1")).getAbsoluteFile
+  // each case's two pictures, kept to look at (target/qt-<edition>/everyui-qt-parity/<scale>/<case>-raster.png and -quick.png)
+  private val kept = SpecTarget("everyui-qt-parity/" + sys.env.getOrElse("QT_SCALE_FACTOR", "1")).getAbsoluteFile
   private var cases = 0
   private def pixels(take: String => Int, name: String): (Array[Int], Int, Int) = {
     kept.mkdirs()
