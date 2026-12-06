@@ -20,7 +20,8 @@ import java.io.File
   *                          window manager's choice for another)
   *   --freeze=0.434         step the animation that far on a virtual clock and stop (tools/check.sh)
   *   --screenshot=out.png   with --freeze: save the frozen frame, then exit
-  *   --assets=dir           where images/ and fonts/ are (default: assets)
+  *   --assets=dir           where images/ and fonts/ are (default: assets); a face not in its fonts/ is read from
+  *                          the classpath (everyui/fonts/, in the backend's jar)
   *   --path=/somewhere      the path to start at, as a page's address would be
   *   --maximized            the window shown maximised (its size and place what it is restored to)
   *   --headless=1           no window shown: the app runs in the background (a tray icon, `everyui.tray.Tray`)

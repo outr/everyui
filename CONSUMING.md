@@ -2643,6 +2643,8 @@ from the classpath with nothing to pass:
 
 - `everyui-desktop-tray-macos` and `everyui-desktop-tray-windows`: the tray's native calls (the FFM downcalls and
   upcalls, and what they are found by);
+- `everyui-desktop-fonts`: EveryUI's faces (`everyui/fonts/*.ttf`), which `Host.font` reads from the classpath where the
+  app has no `assets/fonts/` beside it;
 - `everyui-desktop-javafx-macos` and `everyui-desktop-javafx-windows`: what JavaFX needs there to start, open a window
   and draw: glass's window, view and menu bar classes and the JNI they speak, the fonts' (Core Text, DirectWrite),
   every stock shader and effect of Prism (ES2 on macOS, Direct3D on Windows, and the software pipeline on both), and
@@ -7399,7 +7401,10 @@ other has on its classpath.
 
 ### Desktop
 
-The desktop reads its fonts and images from `assets/` under the working directory (`--assets=dir` elsewhere):
+The desktop reads its fonts and images from `assets/` under the working directory (`--assets=dir` elsewhere). A face
+not in `assets/fonts/` is read from the classpath instead (`everyui/fonts/`, which the `everyui-desktop` jar carries
+EveryUI's faces in), so a tray or a single native executable with no assets beside it still draws EveryUI's; an app's
+own faces (`everyuiAppFonts`) are found only in `assets/fonts/` unless it puts them on its classpath there too:
 
 ```scala
 lazy val desktop = project.in(file("desktop"))

@@ -620,6 +620,9 @@ lazy val desktop = (project in file("desktop"))
     // a PdfView's renderer on the JavaFX desktop: Apache PDFBox (Apache-2.0, pure Java)
     libraryDependencies += "org.apache.pdfbox" % "pdfbox" % pdfboxVersion,
     libraryDependencies ++= Seq("base", "graphics", "controls", "media").map(m => ("org.openjfx" % s"javafx-$m" % javafxVersion).classifier(javafxPlatform)),
+    // the faces on the classpath as the published everyui-desktop carries them, where Host.font finds a face its
+    // assets lack (FaceResourceSpec)
+    Compile / resourceGenerators += fontResources.taskValue,
     // the focus layer checked against real nodes (FocusSpec), on a JavaFX thread of its own
     libraryDependencies += "org.scalatest" %% "scalatest" % "3.2.20" % Test,
     Test / fork := true,

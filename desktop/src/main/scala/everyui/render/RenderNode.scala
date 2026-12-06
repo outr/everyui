@@ -1432,12 +1432,34 @@ object Host {
     * on any thread that makes text (a worker building a row), so the names are locked. */
   def font(face: Face, size: Double): Font = {
     val name = fontNames.synchronized(fontNames.getOrElseUpdate(face.file, {
-      val loaded = Font.loadFont(new File(assets, "fonts/" + face.file).toURI.toString, size)
-      if (loaded == null) throw new IllegalStateException("could not load font " + face.file)
+      val loaded = loadFace(face.file, size)
       FontWeights.forget()
       loaded.getName
     }))
     new Font(name, size)
+  }
+
+  /** Where EveryUI's own faces are on the classpath: the backend's jar carries them (build.sbt's fontResources). */
+  private[everyui] val faceResources: String = "everyui/fonts/"
+
+  /** The face file `file` loaded at `size`: from `assets/fonts/` where it is there (an app's own faces, or EveryUI's
+    * copied out beside them), else from the classpath (`faceResources`), so an app with no assets beside it (a tray, a
+    * single native executable, a working directory elsewhere) still draws EveryUI's. Found in neither, an
+    * IllegalStateException naming both places looked. */
+  private[everyui] def loadFace(file: String, size: Double): Font = {
+    val onDisk = new File(assets, "fonts/" + file)
+    val fromDisk = if (onDisk.isFile) Font.loadFont(onDisk.toURI.toString, size) else null
+    if (fromDisk != null) fromDisk
+    else {
+      val resource = faceResources + file
+      val in = getClass.getClassLoader.getResourceAsStream(resource)
+      val fromClasspath = if (in == null) null else try Font.loadFont(in, size) finally in.close()
+      if (fromClasspath == null) {
+        throw new IllegalStateException("could not load font " + file + ": not at " + onDisk.getAbsolutePath +
+          " nor on the classpath as " + resource)
+      }
+      fromClasspath
+    }
   }
 
   /** An image by URI, cached (the longest-unwanted let go of once they come to more than the budget: an app that
