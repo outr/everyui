@@ -90,19 +90,21 @@ object ChatPerfDemo {
         val furthest = math.max(0.0, list.total - list.size.height())
         val started = Platform.ticks()
         var last = started
-        val waits = scala.collection.mutable.ArrayBuffer.empty[Double]
+        var waits = Vector.empty[Double]
         def frame(): Unit = {
           val now = Platform.ticks()
-          if (now > started) waits += now - last
+          if (now > started) waits = waits :+ (now - last)
           last = now
           val along = (now - started) / (seconds * 1000.0)
           if (along >= 1.0) {
             val sorted = waits.sorted
             def at(p: Double): Int =
-              if (sorted.isEmpty) 0 else sorted(math.min(sorted.length - 1, (p * sorted.length).toInt)).round.toInt
-            val mean = if (sorted.isEmpty) 0.0 else sorted.sum / sorted.length
-            Platform.log(f"chatperf scroll frames ${sorted.length}%d mean $mean%.2f p50 ${at(0.5)}%d p95 ${at(0.95)}%d " +
-              f"p99 ${at(0.99)}%d longest ${if (sorted.isEmpty) 0 else sorted.last.round.toInt}%d")
+              if (sorted.isEmpty) 0 else math.round(sorted(math.min(sorted.length - 1, (p * sorted.length).toInt))).toInt
+            val mean = if (sorted.isEmpty) 0.0 else math.round(sorted.sum / sorted.length * 100.0) / 100.0
+            val longest = if (sorted.isEmpty) 0 else math.round(sorted.last).toInt
+            Platform.log("chatperf scroll frames " + sorted.length.toString + " mean " + mean.toString + " p50 " +
+              at(0.5).toString + " p95 " + at(0.95).toString + " p99 " + at(0.99).toString + " longest " +
+              longest.toString)
             done()
           } else {
             // from the foot to the head in the first half, and back in the second
