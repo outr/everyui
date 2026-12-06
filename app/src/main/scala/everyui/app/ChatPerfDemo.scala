@@ -21,7 +21,8 @@ import reactify.*
   * `reply=<words>` adds the agent's answer in those words as the newest entry, and `older=<seconds>` has earlier
   * pages come that long after they are asked for. `rails=1` gives the entries rails (`ChatEntry.rail`), a topic of seven
   * at a time in `ChatDemo.topicColors`. `theme=light` for the light theme, `rtl=1` for right to left, `picture=1` for a
-  * picture behind the conversation, the others' bubbles letting it through as an app's picture theme does. */
+  * picture behind the conversation, the others' bubbles letting it through as an app's picture theme does.
+  * `scroll=<seconds>` scrolls it from its foot to its head and back once it is complete, timing every frame. */
 object ChatPerfDemo {
   private def you: Participant = Participant("u-you", "You")
   private def sam: Participant = Participant("u-sam", "Sam", Some(Platform.resolvePath("/images/everyui-mark.png")))
@@ -63,7 +64,7 @@ object ChatPerfDemo {
       Platform.log("chatperf ok " + first + " " + (Platform.ticks() - started).toInt.toString + " rows " +
         made.toString)
     })
-    watch(chat, started, () => if (again > 0) {
+    watch(chat, started, () => scrolled(chat, () => if (again > 0) {
       val next = if (Platform.launchArg("prepare") != "1") None else {
         val ahead = made(n)
         ahead.prepare(ui.size.width(), ui.size.height())
@@ -74,8 +75,44 @@ object ChatPerfDemo {
         chat.dispose()
         open(n, again - 1, next)
       })
-    })
+    }))
   }
+
+  // with scroll=<seconds>, once it is complete, the conversation scrolled from its foot to its head and back again, the
+  // offset set every frame (as a wheel or a glide moves it), that long in all: `chatperf scroll frames <n> mean <ms> p50
+  // <ms> p95 <ms> p99 <ms> longest <ms>` of the waits between frames, the rows made on the way counted in
+  // (a renderer measured against another: QSG_RHI_BACKEND for Qt Quick); then `done`
+  private def scrolled(chat: ChatView, done: () => Unit): Unit =
+    Platform.launchArg("scroll").toDoubleOption.filter(_ > 0.0) match {
+      case None => done()
+      case Some(seconds) =>
+        val list = chat.transcript.list
+        val furthest = math.max(0.0, list.total - list.size.height())
+        val started = Platform.ticks()
+        var last = started
+        val waits = scala.collection.mutable.ArrayBuffer.empty[Double]
+        def frame(): Unit = {
+          val now = Platform.ticks()
+          if (now > started) waits += now - last
+          last = now
+          val along = (now - started) / (seconds * 1000.0)
+          if (along >= 1.0) {
+            val sorted = waits.sorted
+            def at(p: Double): Int =
+              if (sorted.isEmpty) 0 else sorted(math.min(sorted.length - 1, (p * sorted.length).toInt)).round.toInt
+            val mean = if (sorted.isEmpty) 0.0 else sorted.sum / sorted.length
+            Platform.log(f"chatperf scroll frames ${sorted.length}%d mean $mean%.2f p50 ${at(0.5)}%d p95 ${at(0.95)}%d " +
+              f"p99 ${at(0.99)}%d longest ${if (sorted.isEmpty) 0 else sorted.last.round.toInt}%d")
+            done()
+          } else {
+            // from the foot to the head in the first half, and back in the second
+            val up = if (along < 0.5) along * 2.0 else (1.0 - along) * 2.0
+            list.scrollTop(furthest * (1.0 - up))
+            Platform.nextFrame(() => frame())
+          }
+        }
+        Platform.nextFrame(() => frame())
+    }
 
   // the conversation, made (and with reply=, the agent's answer in those words last)
   private def made(n: Int): ChatView = {
