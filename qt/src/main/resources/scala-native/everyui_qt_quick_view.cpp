@@ -248,7 +248,10 @@ void QuickView::hold(EuiItem &it) {
 // its children's items in the order of the node's children, after its embed's guest, as raster draws them: the whole
 // box at once, each put after the one before it. One child at a time, each put beside a neighbour that might not be in
 // its place yet, stacked siblings made in one frame in the order a QSet held them (Voidcraft's rail: a workspace's CPU
-// pie drawn under its picture, a different few of five tiles each time the box was made again).
+// pie drawn under its picture, a different few of five tiles each time the box was made again). A layered item takes
+// the items Qt made for its layer with it, right after it: Qt moves them only as the item itself is moved, so a later
+// sibling put after the item alone stood between it and its effect, which drew it over that sibling (Voidcraft's
+// rail again: every mark under a round-cut picture of a tile made with its picture loaded).
 void QuickView::restackChildren(uint64_t id) {
   Node *p = node(id);
   EuiItem *under = items.value(id);
@@ -256,13 +259,31 @@ void QuickView::restackChildren(uint64_t id) {
   QList<QQuickItem *> want;
   if (QQuickItem *g = guests.value(id); g && g->parentItem() == under) want.append(g);
   for (uint64_t c : p->children)
-    if (EuiItem *it = items.value(c); it && it->parentItem() == under) want.append(it);
+    if (EuiItem *it = items.value(c); it && it->parentItem() == under) {
+      want.append(it);
+      if (it->layered) layerItems(*it, want);
+    }
   // (nothing moved where they are in order already: a reorder makes the scene graph rebuild the box's children)
   QList<QQuickItem *> now;
   for (QQuickItem *k : under->childItems())
     if (want.contains(k)) now.append(k);
   if (now == want) return;
   for (qsizetype i = 1; i < want.size(); i++) want[i]->stackAfter(want[i - 1]);
+}
+
+// the items an item's layer (QQuickItemLayer) put in its parent, as Qt stacks them after it: its ShaderEffectSource,
+// then its effect, then, where the effect has a layer of its own (a blur's second pass), that one's source and effect.
+// Each found from the effect the view knows (effectOf), whose "source" is its ShaderEffectSource
+void QuickView::layerItems(QQuickItem &it, QList<QQuickItem *> &into) {
+  QQuickItem *from = &it;
+  for (int depth = 0; depth < 4; depth++) {   // (two passes at most)
+    QQuickItem *e = effectOf(*from);
+    if (!e) return;
+    if (auto *s = qvariant_cast<QQuickItem *>(e->property("source")); s && s->parentItem() == it.parentItem())
+      into.append(s);
+    into.append(e);
+    from = e;
+  }
 }
 
 // where the node stands in its parent, at fractions of a pixel; shown, seen through, turned and scaled about its own

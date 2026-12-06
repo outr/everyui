@@ -82,8 +82,10 @@ private:
   // (just put in the window) everything under it
   void syncNode(uint64_t id, bool deep, QSet<uint64_t> &done);
   void place(Node &n, EuiItem &it);
-  // a node's children's items put in its children's order
+  // a node's children's items put in its children's order, each with the items Qt made for its layer
   void restackChildren(uint64_t id);
+  // the items Qt made for an item's layer in its parent, in the order they stand after it
+  void layerItems(QQuickItem &it, QList<QQuickItem *> &into);
   // an embed's guest in its node's item, under all it holds, filling it
   void hold(EuiItem &it);
   void layer(Node &n, EuiItem &it);

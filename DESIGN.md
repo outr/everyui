@@ -2676,7 +2676,9 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
   multiply, fade and blur on what holds children, and a box that cuts something small turned at its exact edges
   (raster's `cutsExactly`). A layer's texture starts on a whole pixel of the screen where its item stands, in whole
   pixels, so it is drawn pixel for pixel; a layer's texture is taken as the frame is drawn, so its first frame is never
-  empty. A rectangular clip is the item's own (`setClip`). Rotation, scale and
+  empty. Qt puts the layer's source and effect in the item's parent right after it, and moves them only as the item
+  moves: a box's children are stacked together, each item with its layer's items (`restackChildren`), so nothing stacked
+  after it comes between the item and its effect. A rectangular clip is the item's own (`setClip`). Rotation, scale and
   opacity, motions' too, are the item's transform and opacity: nothing is drawn again for a step.
 - **Shaders** are GLSL 440 in qt/src/main/resources/everyui-qt-quick/, baked with `qsb` (Qt Shader Tools) into packs
   for OpenGL and GLES, SPIR-V, HLSL and MSL, then into Qt resources by `rcc`, as the link compiles: EveryUIQtPlugin's

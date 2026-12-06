@@ -344,6 +344,49 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
       found shouldBe Nil
     }
 
+    "keep a layered picture's effect with it as the marks after it are stacked, every time it is made again" in {
+      // Voidcraft's rail again: a tile's picture drawn through a layer (cut to its rounded corners, faded as a whole, or
+      // blurred in two passes), the layer on as the tile is made, then marks over its corners. Qt puts the layer's source
+      // and effect right after the picture and moves them only as the picture moves: a mark stacked after the picture
+      // alone stood between it and its effect, and the effect drew the picture over every mark
+      def picture(in: RenderNode): RenderNode = {
+        val n = Nodes.image("/images/everyui-mark.png", 96, 96)
+        n.setWidth(96)
+        n.setHeight(96)
+        in.append(n)
+        made += n
+        n
+      }
+      val found = (1 to 6).toList.flatMap { round =>   // (from the second round on, made with the picture loaded)
+        drawn { page =>
+          val rail = box(page, 20, 20, 120, 560)
+          (0 until 5).foreach { i =>
+            val tile = box(rail, 10, 10 + i * 110, 96, 96)
+            i % 3 match {
+              case 0 =>   // round-cut: the picture reaches its box's rounded corners
+                val cut = box(tile, 0, 0, 96, 96)
+                cut.setRadius(24.0)
+                cut.setBoxClip(true, 96.0, 96.0)
+                picture(cut)
+              case 1 =>   // faded as a whole: more than one thing in it
+                val faded = box(tile, 0, 0, 96, 96, "#202020")
+                picture(faded)
+                box(faded, 30, 30, 36, 36, "#ffffff")
+                faded.setOpacity(0.6)
+              case _ =>   // blurred: two passes, the second pass's source and effect after the first's
+                picture(tile).setBlur(3.0)
+            }
+            box(tile, -6, -6, 17, 17, "#ff9900").setRadius(8.5)
+            box(tile, 85, -6, 17, 17, "#22aa66").setRadius(8.5)
+            val ring = box(tile, 85, 85, 17, 17)
+            ring.setRadius(8.5)
+            ring.setBorder(3.0, "#cc3366")
+          }
+        }.map(d => s"round $round: $d")
+      }
+      found shouldBe Nil
+    }
+
     "draw words as raster does: sizes, weights, wrapping, lines and directions" in {
       drawn { page =>
         words(page, "Hello, quick and raster", 20, 20, 12.5)
