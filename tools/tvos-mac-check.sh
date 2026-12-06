@@ -193,11 +193,19 @@ launch() {
   : > "$log"
   (nohup xcrun simctl launch --console-pty --terminate-running-process "$UDID" $BUNDLE "$@" >> "$log" 2>&1 &)
 }
+# `$@` run for at most `seconds` (macOS has no `timeout`: perl's alarm ends it), its status 142 where it was ended. A
+# simctl call can wait without end on a busy simulator (a macCheck sat an hour on demo=bench after `ok demo hello`, the
+# app still running), which is then a step failed and named (`hung`), and the demos after it still run.
+bounded() {
+  local seconds=$1; shift
+  perl -e 'alarm shift; exec @ARGV or exit 127' "$seconds" "$@"
+}
 # Whether the app is running on the simulator (the list read whole first: `grep -q` ending the pipe early fails it
-# under pipefail, as the list is cut short)
+# under pipefail, as the list is cut short); `hung` said where the list never came
 running() {
   local listed
-  listed=$(xcrun simctl spawn "$UDID" launchctl list 2> /dev/null)
+  listed=$(bounded 30 xcrun simctl spawn "$UDID" launchctl list 2> /dev/null)
+  [ $? = 142 ] && hung="simctl spawn launchctl list did not return in 30 s"
   grep -q "UIKitApplication:$BUNDLE\[" <<< "$listed"
 }
 # Crash reports of the app's newer than the marker file
@@ -231,13 +239,16 @@ for demo in "${DEMOS[@]}"; do
   touch "$LOGS/mark"
   launch "$log" ${args[@]+"${args[@]}"}
   sleep "$SECONDS_EACH"
+  hung=""
   alive=1
   running || alive=0
-  xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+  bounded 30 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+  [ $? = 142 ] && hung="simctl terminate did not return in 30 s"
   sleep 1
   trouble=$(console_trouble "$log")
   crash=$(crashes "$LOGS/mark" | head -n 1)
-  if [ -n "$crash" ]; then bad "demo $name" "crashed ($crash)"; cp "$crash" "$LOGS/" 2> /dev/null
+  if [ -n "$hung" ]; then bad "demo $name" "$hung (alive $alive): $(tail -n 2 "$log" | tr '\n' '|')"
+  elif [ -n "$crash" ]; then bad "demo $name" "crashed ($crash)"; cp "$crash" "$LOGS/" 2> /dev/null
   elif [ $alive = 0 ]; then bad "demo $name" "the app was gone before it was stopped: $(tail -n 2 "$log" | tr '\n' '|')"
   elif [ -n "$trouble" ]; then bad "demo $name" "$trouble"
   else ok "demo $name"; fi
