@@ -2805,6 +2805,41 @@ OK brings up the platform's keyboard. A component that wraps a platform field sa
 `Component.typesEvent`; those keys reach its `event.key.down` and then the platform, untouched. `TextInput` now does
 this too. Before, it kept Backspace, Space and the arrows from its own field while it was being edited.
 
+### Wheel and touchpad speed (`wheelSpeed`, `touchpadSpeed`)
+
+How far the wheel scrolls is two Policies of `Double`, the app's in `ScrollContainer.defaults` and each scroll's own:
+`wheelSpeed` multiplies the platform's distance for a mouse wheel's notch, `touchpadSpeed` the pixels a touchpad
+gives. Both are 1 by default. A scroll's own value, once set, takes the app's place; it does not multiply it. So a
+scroll goes at its own speed if it has one, else at the app's, times the platform's distance. Each turn reads the
+speed as it comes, so a change applies from the next notch.
+
+```scala
+ScrollContainer.defaults.wheelSpeed @= 1.5      // every scroll: a notch half as far again
+ScrollContainer.defaults.touchpadSpeed @= 0.8   // every scroll: a touchpad's pixels a little slower
+sidebar.wheelSpeed @= 0.5                       // this one: half the platform's notch, whatever the app's
+sidebar.wheelSpeed.reset()                      // the app's again
+```
+
+The scrolls that have them are `ScrollContainer` and `VirtualList`, with the tables and logs built on a list going
+sideways at their list's speed. A `PdfView`'s pages follow the app's. The platform's distance for a notch:
+
+| Platform | A notch | A touchpad |
+| --- | --- | --- |
+| Qt (Linux) | 120 px (Chrome's three lines of 40) × the system's lines a notch / 3 | its pixels; told by the device (X11) or the system's source (Wayland) |
+| Qt (Windows) | 100 px × the system's lines / 3 | Windows gives no pixels: its fraction of a notch, at `wheelSpeed` |
+| Qt (macOS) | the system's accelerated lines × 40 px (`macNotch`) | its pixels |
+| JavaFX | JavaFX's delta (40 px a notch) | its delta, where JavaFX says fingers turned it (macOS); on Linux and Windows a touchpad's turn is taken for a wheel's |
+| Android | 40 px | not told apart: every turn at `wheelSpeed` |
+| web | the browser's | the browser's |
+
+A high-resolution wheel (Logitech's, which Linux gives in eighths of a notch) goes a notch for eight eighths on Qt,
+whatever pixels or phase Qt gives beside them. Fractions of a pixel are kept from one turn to the next.
+
+On the web a `ScrollContainer` is scrolled by the browser, at its own pace, and its speeds have no effect there. A
+`VirtualList` scrolls its rows itself on the web too, so its speeds apply. The browser gives a touchpad's turn and a
+wheel's both in pixels and does not say which, so every turn there goes at `wheelSpeed`. A Roku and an Apple TV have no
+wheel. A box of lines (`TextArea`) scrolls its words at the platform's own pace before the page.
+
 ### A TextArea in a page that scrolls (`scrollChain`, `ScrollChain`)
 
 Matt's ruling (2026-11-30): a scroll over a `TextArea` whose words overflow scrolls its words first, and only once they

@@ -119,9 +119,12 @@ class PdfView extends Container {
 
   // ---- what the person does ----
   event.pointer.wheel.attach { e =>
+    // its pages scrolled as fast as the app's scrolls go (`ScrollContainer.defaults`); a zoom by the turn as it came
+    val k = everyui.component.ScrollContainer.speed(e, everyui.component.ScrollContainer.defaults.wheelSpeed(),
+      everyui.component.ScrollContainer.defaults.touchpadSpeed())
     if (e.primary || e.ctrl) zoomBy(math.pow(2.0, -math.max(-1000.0, math.min(1000.0, e.y)) / 250.0))
-    else if (e.shift && e.x == 0.0) scrollBy(e.y, 0.0)
-    else scrollBy(e.x, e.y)
+    else if (e.shift && e.x == 0.0) scrollBy(e.y * k, 0.0)
+    else scrollBy(e.x * k, e.y * k)
   }
   Gestures.take(viewport.node, (f, _, _) => zoomBy(f), () => ())
   viewport.event.pointer.down.attach(e => fingerDown = e.finger)

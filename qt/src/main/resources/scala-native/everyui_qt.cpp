@@ -3208,6 +3208,10 @@ public:
     Qt::KeyboardModifiers modifiers;
   };
   QHash<uint64_t, Turn> turns;
+  // what of a turn was under a whole pixel, kept for the next where it goes on in whole pixels: what a guest's page left
+  // (`guestLeft`), and a box of lines' sideways scroll (`wheel`), each by its node
+  QHash<uint64_t, QPointF> guestCarried;
+  QHash<uint64_t, double> acrossCarried;
 
   // a person's event that came to the node of an embed whose guest is an item of the quick renderer's (its widget is
   // what lies on top there, or has the focus), handed to the guest through the window's items, at the window's point
@@ -3598,16 +3602,25 @@ public:
     return true;
   }
 
-  // Whether a turn is a touchpad's, in its own pixels, rather than a mouse wheel's notches. Wayland gives a wheel's notch
-  // pixels too (Qt from 6.10: the compositor's 15 or so a notch, which the layer took for a touchpad's, so a notch moved
-  // 15 pixels), and the two are told apart by where they came from: a wheel's is the device's own
-  // (MouseEventNotSynthesized, no phase), a finger's or a continuous source's the system's, in a phase. X11 gives pixels
-  // only for a touchpad (QPointingDevice's TouchPad).
+  // Whether a turn is a touchpad's, in its own pixels, rather than a mouse wheel's notches. A turn with an angle from
+  // anything but a touchpad is a wheel's, gone by its angle (a notch 120, a high-resolution wheel's eighth of one 15),
+  // whatever pixels come with it: Wayland gives a wheel's turn pixels too (the compositor's 15 or so a notch), and Qt
+  // before 6.10 a phase with them, so a high-resolution wheel's eighths (Logitech's, hid-logitech-hidpp's
+  // REL_WHEEL_HI_RES) were taken for a touchpad's few pixels each and a notch went some 15 pixels in place of 120. A
+  // touchpad is told by its device where the system names it (X11: QPointingDevice's TouchPad) and by where its turn
+  // came from where it does not (Wayland, one pointer for every device on the seat: a finger's or a continuous source's
+  // turn is the system's, MouseEventSynthesizedBySystem, a wheel's the device's own, MouseEventNotSynthesized); pixels
+  // with no angle are a touchpad's whatever the device. On macOS as before: a phase is a trackpad's, and a wheel's
+  // pixels there are the system's accelerated lines (`macNotch`).
   static bool smooth(QWheelEvent *e) {
     if (e->pixelDelta().isNull()) return false;
-    if (e->source() != Qt::MouseEventNotSynthesized || e->phase() != Qt::NoScrollPhase) return true;
     const QPointingDevice *by = e->pointingDevice();
-    return by && by->type() == QInputDevice::DeviceType::TouchPad;
+    const bool touchpad = by && by->type() == QInputDevice::DeviceType::TouchPad;
+#if defined(Q_OS_MACOS)
+    return e->source() != Qt::MouseEventNotSynthesized || e->phase() != Qt::NoScrollPhase || touchpad;
+#else
+    return touchpad || e->angleDelta().isNull() || e->source() != Qt::MouseEventNotSynthesized;
+#endif
   }
 
   // How far a wheel's notch scrolls, in the window's pixels: as far as Chrome on the same platform scrolls a page for
@@ -3716,7 +3729,13 @@ public:
         return (by > 0 && bar->value() < bar->maximum()) || (by < 0 && bar->value() > bar->minimum());
       };
       if (sideways && goes(across, d.x())) {
-        across->setValue(across->value() + int(std::lround(d.x())));
+        // in the bar's whole pixels, what is under one kept for the next turn: a high-resolution wheel's eighth of a
+        // notch, or a touchpad's slow pixel, is never lost
+        double &carried = acrossCarried[idOf(a)];
+        const double by = d.x() + carried;
+        const int whole = int(std::lround(by));
+        carried = by - whole;
+        across->setValue(across->value() + whole);
         return true;
       }
       Node *n = node(idOf(a));
@@ -4024,7 +4043,11 @@ Node *node(uint64_t id) { return id >= 1 && id <= nodes.size() ? nodes[id - 1] :
 void guestLeft(uint64_t id, double dx, double dy) {
   Node *n = node(id);
   if (!input || !n || !n->widget || !input->turns.contains(id)) return;
-  const QPoint pixels(int(std::lround(-dx)), int(std::lround(-dy)));
+  // in whole pixels, as a turn's are, what is under one kept for what the page leaves next
+  QPointF &carried = input->guestCarried[id];
+  const QPointF want(-dx + carried.x(), -dy + carried.y());
+  const QPoint pixels(int(std::lround(want.x())), int(std::lround(want.y())));
+  carried = want - QPointF(pixels);
   if (pixels.isNull()) return;
   const Input::Turn t = input->turns.value(id);
   QWheelEvent left(t.at, t.global, pixels, pixels, Qt::NoButton, t.modifiers, Qt::ScrollUpdate, false,
@@ -6625,7 +6648,7 @@ uint64_t eui_test_window_focus(int32_t *active) {
 extern "C" {
 
 // a touchpad's scroll of `dx` and `dy` pixels at the root's point `x`, `y`, as `eui_test_point` presses (in this window
-// only): heard by the layer, and where it took none of it, by the widget there, as Qt would hand it on (a box of lines
+// only), in a phase and from the system, as Wayland gives a finger's: heard by the layer, and where it took none of it, by the widget there, as Qt would hand it on (a box of lines
 // scrolling its words); whether the layer took it
 int32_t eui_test_wheel(double x, double y, double dx, double dy) {
   Node *r = node(testRoot());
@@ -6634,7 +6657,7 @@ int32_t eui_test_wheel(double x, double y, double dx, double dy) {
   if (!at) at = r->widget;
   QPointF local = at->mapFrom(r->widget, QPointF(x, y));
   QWheelEvent e(local, r->widget->mapToGlobal(QPointF(x, y)), QPoint(int(-dx), int(-dy)), QPoint(int(-dx * 3), int(-dy * 3)),
-                Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+                Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false, Qt::MouseEventSynthesizedBySystem);
   static ulong stamp = 0;
   e.setTimestamp(++stamp);   // each one new to the layer's hearing, which skips an event offered twice
   if (input->eventFilter(at, &e)) return 1;
@@ -6655,6 +6678,33 @@ int32_t eui_test_notch(double x, double y, double notches, double pixels) {
                 QPoint(0, int(std::lround(-notches * 120))), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false,
                 Qt::MouseEventNotSynthesized);
   static ulong stamp = 1ul << 43;
+  e.setTimestamp(++stamp);
+  if (input->eventFilter(at, &e)) return 1;
+  QApplication::sendEvent(at, &e);
+  return 0;
+}
+
+// a turn down at the root's point `x`, `y` as any platform may give one, handed to the layer as eui_test_notch hands a
+// notch: `angle` in Qt's eighths of a degree (120 a notch, 15 a high-resolution wheel's eighth of one; 0 none), `pixels`
+// beside it (0 none), down for more than 0; `how` its bits: 1 in a phase (ScrollUpdate, as Qt before 6.10 gave a
+// Wayland wheel's), 2 from the system (MouseEventSynthesizedBySystem, Wayland's finger or continuous source), 4 from
+// a device that is a touchpad (QPointingDevice's TouchPad, as X11 names one); whether the layer took it
+int32_t eui_test_turn(double x, double y, double angle, double pixels, int32_t how) {
+  Node *r = node(testRoot());
+  if (!r) return 0;
+  static const QPointingDevice *touchpad =
+      new QPointingDevice(QStringLiteral("everyui test touchpad"), 1ll << 40, QInputDevice::DeviceType::TouchPad,
+                          QPointingDevice::PointerType::Finger,
+                          QInputDevice::Capability::Position | QInputDevice::Capability::Scroll, 2, 2);
+  QWidget *at = r->widget->childAt(QPoint(int(x), int(y)));
+  if (!at) at = r->widget;
+  QPointF local = at->mapFrom(r->widget, QPointF(x, y));
+  QWheelEvent e(local, r->widget->mapToGlobal(QPointF(x, y)), QPoint(0, int(std::lround(-pixels))),
+                QPoint(0, int(std::lround(-angle))), Qt::NoButton, Qt::NoModifier,
+                (how & 1) ? Qt::ScrollUpdate : Qt::NoScrollPhase, false,
+                (how & 2) ? Qt::MouseEventSynthesizedBySystem : Qt::MouseEventNotSynthesized,
+                (how & 4) ? touchpad : QPointingDevice::primaryPointingDevice());
+  static ulong stamp = 3ul << 43;
   e.setTimestamp(++stamp);
   if (input->eventFilter(at, &e)) return 1;
   QApplication::sendEvent(at, &e);

@@ -94,6 +94,16 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   /** When its cursor is drawn lit (`Lighting`): as the app says (`Theme.lighting`) until it is given its own. Its rows
     * are lit by it (`ListRow.cursorShown`), and a list that shades the row under a mouse does so where it says. */
   val lighting: Policy[Lighting] = own(Policy.follow(Theme.lighting))
+  /** How far a mouse wheel's notch and a touchpad's turn scroll its rows, as multiples of the platform's own
+    * distances: the app's (`ScrollContainer.defaults.wheelSpeed` and `touchpadSpeed`, 1) until it is given its own,
+    * which takes the app's place, as a ScrollContainer's do (`ScrollContainer.wheelSpeed`). The list scrolls its
+    * rows itself on every platform, the web too, where a touchpad's turn goes by `wheelSpeed` (a browser does not
+    * tell it from a wheel's). */
+  val wheelSpeed: Policy[Double] = own(Policy.follow(everyui.component.ScrollContainer.defaults.wheelSpeed))
+  val touchpadSpeed: Policy[Double] = own(Policy.follow(everyui.component.ScrollContainer.defaults.touchpadSpeed))
+  /** What the wheel's turn `e` is multiplied by here (`wheelSpeed`, `touchpadSpeed`): for what scrolls with the rows
+    * by it (a table's columns, a log's long lines, sideways). */
+  def wheelSped(e: PointerEvent): Double = everyui.component.ScrollContainer.speed(e, wheelSpeed(), touchpadSpeed())
   /** Whether a finger held on a row shows its tip (`ListRow.tip`) where that opens no menu. None, by default, lets
     * each hold say: a finger's does, on any device, as does any on a touch screen with no pointer of its own (a
     * phone); `Some` says for every hold. */
@@ -656,7 +666,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   cursor @= "default"
   event.pointer.wheel.attach { e =>
     stopFling()
-    scrollBy(e.y)
+    scrollBy(e.y * wheelSped(e))
   }
   // a finger drags the rows along, one for one, each move from the last (so rows put in above while it drags, an
   // earlier page of a chat, do not move what is under it), and a flick carries on once it lifts, slowing as a phone's

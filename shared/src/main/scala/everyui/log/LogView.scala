@@ -653,7 +653,7 @@ class LogView(val options: LogOptions = LogOptions()) extends Container {
     if (matches() > 0) Some(() => if (next) nextMatch() else previousMatch()) else None
 
   // the wheel's sideways turn, and a finger dragged across
-  list.event.pointer.wheel.attach(e => if (!wrap() && e.x != 0.0) scrollSideways(e.x))
+  list.event.pointer.wheel.attach(e => if (!wrap() && e.x != 0.0) scrollSideways(e.x * list.wheelSped(e)))
   list.dragAcross.attach(d => if (!wrap()) scrollSideways(d))
 
   // ---- following what changes ----

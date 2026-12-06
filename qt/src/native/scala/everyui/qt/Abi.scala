@@ -370,6 +370,7 @@ object Abi {
   def eui_test_mouse(kind: Int, x: Double, y: Double, modifiers: Int): Int = Lib.eui_test_mouse(kind, x, y, modifiers)
   def eui_test_wheel(x: Double, y: Double, dx: Double, dy: Double): Int = Lib.eui_test_wheel(x, y, dx, dy)
   def eui_test_notch(x: Double, y: Double, notches: Double, pixels: Double): Int = Lib.eui_test_notch(x, y, notches, pixels)
+  def eui_test_turn(x: Double, y: Double, angle: Double, pixels: Double, how: Int): Int = Lib.eui_test_turn(x, y, angle, pixels, how)
   def eui_test_wheel_lines(lines: Int): Int = Lib.eui_test_wheel_lines(lines)
   def eui_test_reachability(reachability: Int): Unit = Lib.eui_test_reachability(reachability)
   def eui_online(): Int = Lib.eui_online()

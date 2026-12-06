@@ -382,6 +382,10 @@ int32_t eui_test_wheel(double x, double y, double dx, double dy);
 // a mouse wheel's turn of `notches` (down for more than 0) at the root's point, as X11 gives it (`pixels` 0) or as Wayland
 // does (the compositor's `pixels` for it beside its angle, no phase, no touchpad); whether the layer took it
 int32_t eui_test_notch(double x, double y, double notches, double pixels);
+// a turn down at the root's point as any platform may give one: `angle` in eighths of a degree (120 a notch), `pixels`
+// beside it, down for more than 0 (0 none); `how` 1 in a phase, 2 from the system, 4 from a touchpad; whether the layer
+// took it
+int32_t eui_test_turn(double x, double y, double angle, double pixels, int32_t how);
 // the system's lines a wheel's notch scrolls (QStyleHints' wheelScrollLines, a desktop's own setting), `lines` 0 the platform's
 // own again; the lines in effect after
 int32_t eui_test_wheel_lines(int32_t lines);

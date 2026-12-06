@@ -240,7 +240,8 @@ class VirtualTable[T](val items: Var[Vector[T]], val keyOf: T => String, val lab
   }
   bar.event.click.attach(_.consume())
   // a sideways wheel (a trackpad's)
-  list.event.pointer.wheel.attach(e => if (e.x != 0.0) scrollSideways(scrollX() + (if (Direction.rtl()) -e.x else e.x)))
+  list.event.pointer.wheel.attach(e =>
+    if (e.x != 0.0) scrollSideways(scrollX() + (if (Direction.rtl()) -e.x else e.x) * list.wheelSped(e)))
   // Left and Right scroll the columns where they are wider than the table, and leave the table where they are not; F2
   // edits the row's first cell that edits
   list.host = this

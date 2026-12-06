@@ -215,6 +215,7 @@ object Host {
           if (said.length > 1) said(1).toIntOption.foreach(m => modifierBits = m)
           pointerSerial = -1L
           everyui.event.Pointer.wheelTold()
+          everyui.event.Pointer.wheelFine = precise
         }
         else if (text != null) {
           val parts = text.split(' ')
@@ -248,6 +249,8 @@ object Host {
     val shares = List(0.4, 0.25, 0.15, 0.1, 0.06, 0.04)
     def step(left: List[Double]): Unit = left match {
       case share :: rest =>
+        // (a notch's, however a touchpad's turn came between its frames)
+        everyui.event.Pointer.wheelFine = false
         heard.foreach(f => guard("pointer")(f(dx * share, dy * share)))
         if (rest.nonEmpty) nextFrame(() => step(rest))
       case Nil => ()

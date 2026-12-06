@@ -71,6 +71,12 @@ object Pointer {
     if (down) leftDown = true
   }
 
+  /** Whether the wheel's turn being told is a touchpad's, in its own pixels, rather than a mouse wheel's notches
+    * (`PointerEvent.fine`): set by the platform before it tells each turn, where it can tell them apart (Qt, by its
+    * layer's `smooth`; JavaFX, where it says fingers turned it). The web cannot (a browser gives both in pixels), and
+    * Android's wheel is a mouse's (a touchpad's two fingers come to it as a drag): there every turn is a wheel's. */
+  private[everyui] var wheelFine: Boolean = false
+
   /** A new turn of the wheel being told: nothing of it left yet (`wheelLeft`). */
   private[everyui] def wheelTold(): Unit = {
     leftAcross = false

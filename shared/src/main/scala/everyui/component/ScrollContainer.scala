@@ -8,6 +8,7 @@ import everyui.Color
 import everyui.component.feature.ContainerFeature
 import everyui.component.types.{Plain, Prop}
 import everyui.render.Platform
+import everyui.seam.Policy
 import everyui.theme.{Palette, Theme}
 import everyui.task.*
 import reactify.*
@@ -61,6 +62,17 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
   /** How much room `reveal` leaves around what it brings into view: enough for whatever sits beside it and should be
     * seen with it (a rail's name, above its titles). */
   val revealMargin: Var[Double] = own(Plain[Double](16.0))
+  /** How far a mouse wheel's notch scrolls it, as a multiple of the platform's own distance for one (Qt: Chrome's on
+    * the same platform, 120 pixels on Linux, 100 on Windows, times the system's lines over three; JavaFX's 40; Android's
+    * 40): the app's (`ScrollContainer.defaults.wheelSpeed`, 1) until it is given its own, which takes the app's place
+    * rather than multiplying it. Read as each turn comes, so a change goes for the next notch. The web scrolls it
+    * itself, at the browser's pace, and this does nothing there. */
+  val wheelSpeed: Policy[Double] = own(Policy.follow(ScrollContainer.defaults.wheelSpeed))
+  /** How far a touchpad's turn scrolls it, as a multiple of the pixels the platform gives for it: the app's
+    * (`ScrollContainer.defaults.touchpadSpeed`, 1) until it is given its own, as `wheelSpeed`. Only where the platform
+    * tells a touchpad's turn from a wheel's (`PointerEvent.fine`: Qt, and JavaFX where it says fingers turned it);
+    * elsewhere every turn goes by `wheelSpeed`. */
+  val touchpadSpeed: Policy[Double] = own(Policy.follow(ScrollContainer.defaults.touchpadSpeed))
   // a rail's thin bar on the desktop (`placeThumb`): made as first wanted, dragged, lingering after a scroll, and whether
   // the pointer is over the rail
   private var thumbMade: Option[Container] = None
@@ -190,9 +202,11 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
     // is in, as a browser's does; and what it cannot go the way of is left to what it is in (`Pointer.leaveWheel`): a
     // page down, holding a table that scrolls sideways, scrolls by a turn down over the table
     event.pointer.wheel.attach { e =>
-      val across = if (e.x != 0.0) e.x else if (e.shift) e.y else 0.0
+      // as fast as it is told to go (`wheelSpeed`, `touchpadSpeed`), its own or the app's
+      val k = ScrollContainer.speed(e, wheelSpeed(), touchpadSpeed())
+      val across = (if (e.x != 0.0) e.x else if (e.shift) e.y else 0.0) * k
       if (!horizontal) {
-        val down = if (e.x == 0.0 && e.shift) 0.0 else e.y
+        val down = (if (e.x == 0.0 && e.shift) 0.0 else e.y) * k
         val took = goes(down)
         if (took) scrollBy(down)
         Pointer.leaveWheel(across = true, down = !took)
@@ -598,6 +612,22 @@ object ScrollContainer {
     command("scroll.left", "keys.scrollLeft", Key.ArrowLeft, "ArrowLeft"),
     command("scroll.pageDown", "keys.pageDown", Key.PageDown, "PageDown"),
     command("scroll.pageUp", "keys.pageUp", Key.PageUp, "PageUp"))
+
+  /** The app's values every scroll follows until it is given its own: a ScrollContainer, a VirtualList (and the tables
+    * and logs over one), a PdfView's pages. */
+  object defaults {
+    /** How far a mouse wheel's notch scrolls, as a multiple of the platform's own distance for one (1: Chrome's on the
+      * same platform under Qt, 120 pixels on Linux, 100 on Windows, times the system's lines over three; 40 on JavaFX and
+      * Android). A scroll's own `wheelSpeed`, once set, takes its place. */
+    val wheelSpeed: Policy[Double] = new Policy[Double](1.0)
+    /** How far a touchpad's turn scrolls, as a multiple of the pixels the platform gives for it (1: as they come). A
+      * scroll's own `touchpadSpeed`, once set, takes its place. */
+    val touchpadSpeed: Policy[Double] = new Policy[Double](1.0)
+  }
+
+  /** What a wheel's turn `e` is multiplied by in a scroll going at `wheel` and `touchpad` (its `wheelSpeed` and
+    * `touchpadSpeed`): the one for a touchpad where the platform says it is one (`PointerEvent.fine`), else the wheel's. */
+  def speed(e: PointerEvent, wheel: Double, touchpad: Double): Double = if (e.fine) touchpad else wheel
 
   /** Where a ScrollContainer's `reveal` puts the focus unless it says otherwise, for an app to set once before it
     * builds any: a television's wants 0.5, the focus followed down the middle of the screen. */

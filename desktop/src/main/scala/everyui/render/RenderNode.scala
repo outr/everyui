@@ -471,6 +471,9 @@ class RenderNode(val fx: Node) {
   def onPointer(kind: PointerKind, f: (Double, Double) => Unit): Unit = if (Hop.needed(this)) Hop(() => onPointer(kind, f)) else if (kind == PointerKind.Wheel)
     fx.addEventHandler(ScrollEvent.SCROLL, (e: ScrollEvent) => {
       Platform.pointed(0, e.isControlDown, e.isMetaDown, e.isAltDown, e.isShiftDown)
+      // a touchpad's where JavaFX says fingers turned it, or it glides on after them; a wheel's notches otherwise (GTK's
+      // smooth scroll gives a touchpad's turn no mark of its own, so on Linux it is taken for a wheel's)
+      everyui.event.Pointer.wheelFine = e.getTouchCount > 0 || e.isInertia
       f(-e.getDeltaX, -e.getDeltaY)
     })
   else if (kind == PointerKind.Menu) {

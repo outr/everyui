@@ -11,8 +11,11 @@ import org.scalatest.wordspec.AnyWordSpec
   * the system's lines a notch over three (`QApplication::wheelScrollLines`, three here), whether the platform gives the
   * notch as its angle alone (X11) or with a distance of the compositor's beside it (Wayland, 15 pixels a notch on KDE),
   * at any scale of the screen (qt/scaledTest runs it at 1, 1.25, 1.75 and 2) and of the app (`Platform.setUiScale`). A
-  * touchpad's pixels still go as they come, and a box of lines still scrolls its own words first. Given to the layer
-  * as Qt hands it a turn (`eui_test_notch`, `eui_test_wheel`), on both editions. */
+  * touchpad's pixels still go as they come, and a box of lines still scrolls its own words first. A high-resolution
+  * wheel's eighths of a notch go a notch for eight, whatever pixels or phase Qt gives beside them (Qt before 6.10 on
+  * Wayland gave both, and they were taken for a touchpad's pixels); a touchpad is told by its device or the system's
+  * source. The app's and a scroll's own `wheelSpeed` and `touchpadSpeed` multiply those distances, a scroll's own in
+  * place of the app's. Given to the layer as Qt hands it a turn (`eui_test_notch`, `eui_test_wheel`, `eui_test_turn`), on both editions. */
 class QtWheelSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
@@ -91,6 +94,93 @@ class QtWheelSpec extends AnyWordSpec with Matchers with OnQtThread {
       Abi.eui_test_wheel(200.0, 150.0, 0.0, 5.0)
       Abi.eui_test_pump(60.0)
       page.offset() shouldBe 42.0
+    }
+  }
+
+  // `eui_test_turn`'s bits: in a phase, from the system (Wayland's finger or continuous source), from a touchpad device
+  private val phase = 1
+  private val system = 2
+  private val touchpadDevice = 4
+
+  "A high-resolution wheel's eighths of a notch (Logitech's, 15 of Qt's 120 each)" should {
+    "scroll a whole notch for eight, with the compositor's few pixels and a phase beside each (Qt 6.4 on Wayland)" in
+      onPage { page =>
+        (1 to 8).foreach(_ => Abi.eui_test_turn(200.0, 150.0, 15.0, 2.0, phase))
+        settle()
+        page.offset() shouldBe notch +- 0.5
+      }
+    "scroll a whole notch for eight by their angle alone" in onPage { page =>
+      (1 to 8).foreach(_ => Abi.eui_test_turn(200.0, 150.0, 15.0, 0.0, 0))
+      settle()
+      page.offset() shouldBe notch +- 0.5
+      (1 to 8).foreach(_ => Abi.eui_test_turn(200.0, 150.0, -15.0, -2.0, phase))
+      settle()
+      page.offset() shouldBe 0.0 +- 0.5
+    }
+  }
+
+  "A touchpad's turn, an angle beside its pixels" should {
+    "go its pixels where the system gave it (Wayland's finger source)" in onPage { page =>
+      Abi.eui_test_turn(200.0, 150.0, 120.0, 12.0, phase | system)
+      Abi.eui_test_pump(60.0)
+      page.offset() shouldBe 12.0
+    }
+    "go its pixels where the device is a touchpad (X11)" in onPage { page =>
+      Abi.eui_test_turn(200.0, 150.0, 72.0, 9.0, phase | touchpadDevice)
+      Abi.eui_test_pump(60.0)
+      page.offset() shouldBe 9.0
+    }
+    "go its pixels with no angle beside them, whatever the device" in onPage { page =>
+      Abi.eui_test_turn(200.0, 150.0, 0.0, 7.0, 0)
+      Abi.eui_test_pump(60.0)
+      page.offset() shouldBe 7.0
+    }
+  }
+
+  // the app's speeds as they were after
+  private def speeds(test: => Unit): Unit =
+    try test
+    finally {
+      ScrollContainer.defaults.wheelSpeed.reset()
+      ScrollContainer.defaults.touchpadSpeed.reset()
+    }
+
+  "The wheel's speed" should {
+    "double a notch at the app's wheelSpeed of 2, and leave a touchpad's pixels until touchpadSpeed is set" in
+      onPage { page =>
+        speeds {
+          ScrollContainer.defaults.wheelSpeed @= 2.0
+          Abi.eui_test_notch(200.0, 150.0, 1.0, 15.0)
+          settle()
+          page.offset() shouldBe 2 * notch +- 0.5
+          Abi.eui_test_turn(200.0, 150.0, 120.0, 12.0, phase | system)
+          Abi.eui_test_pump(60.0)
+          page.offset() shouldBe 2 * notch + 12.0 +- 0.5
+          ScrollContainer.defaults.touchpadSpeed @= 0.5
+          Abi.eui_test_turn(200.0, 150.0, 120.0, 12.0, phase | system)
+          Abi.eui_test_pump(60.0)
+          page.offset() shouldBe 2 * notch + 18.0 +- 0.5
+        }
+      }
+    "take a scroll's own wheelSpeed in place of the app's" in onPage { page =>
+      speeds {
+        ScrollContainer.defaults.wheelSpeed @= 2.0
+        page.wheelSpeed @= 0.5
+        (1 to 8).foreach(_ => Abi.eui_test_turn(200.0, 150.0, 15.0, 2.0, phase))
+        settle()
+        page.offset() shouldBe notch / 2 +- 0.5
+      }
+    }
+    "go by a changed wheelSpeed from the next notch" in onPage { page =>
+      speeds {
+        Abi.eui_test_notch(200.0, 150.0, 1.0, 0.0)
+        settle()
+        page.offset() shouldBe notch +- 0.5
+        ScrollContainer.defaults.wheelSpeed @= 1.5
+        Abi.eui_test_notch(200.0, 150.0, 1.0, 0.0)
+        settle()
+        page.offset() shouldBe notch * 2.5 +- 0.5
+      }
     }
   }
 
