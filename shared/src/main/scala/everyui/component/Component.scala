@@ -231,8 +231,12 @@ class Component(val node: RenderNode) {
     * comes back. */
   lazy val motion: Prop[List[Track]] = own(new Prop[List[Track]](Nil, t => {
     ownMotion = t.nonEmpty
-    if (ownMotion) Component.motionAbove(this)
-    runMotion(Component.inWindow(this), t)
+    // (the containers it is in walked as a motion is set, which a value's function making it does: none of them a
+    // dependency of the value)
+    Val.untracked {
+      if (ownMotion) Component.motionAbove(this)
+      runMotion(Component.inWindow(this), t)
+    }
   }))
   private var ownMotion = false
   // whether the platform runs its motion now

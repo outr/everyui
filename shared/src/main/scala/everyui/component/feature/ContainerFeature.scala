@@ -35,11 +35,16 @@ class ContainerFeature(val component: Component) extends Plain[Vector[Component]
   private[feature] def place(): Unit = if (!placing) {
     placing = true
     try {
-      while (!(placed eq get)) {
-        val old = placed
-        val current = get
-        placed = current
-        change(old, current)
+      // what placing reads (where each one sits, whether it is in a window, sizes) is no dependency of a value whose
+      // function made the change (`children := { ... new Container ... }`): its function was run again as each one it
+      // made was put in its place, and made more, without end where what it made had a motion under it
+      Val.untracked {
+        while (!(placed eq get)) {
+          val old = placed
+          val current = get
+          placed = current
+          change(old, current)
+        }
       }
     } finally placing = false
   }
@@ -192,13 +197,15 @@ class ContainerFeature(val component: Component) extends Plain[Vector[Component]
   private[everyui] def release(child: Component): Unit =
     if (references.isEmpty && get.exists(_ eq child)) static(get.filterNot(_ eq child))
 
-  def +=(child: Component): Unit = grow(get :+ child)
-  def -=(child: Component): Unit = static(get.filterNot(_ eq child))
-  def ++=(seq: Seq[Component]): Unit = grow(get ++ seq)
+  // (what the list holds read to change it, which is no dependency of a value whose function changes it: one making a
+  // box and putting something in it was run again as the box's list changed after)
+  def +=(child: Component): Unit = grow(Val.untracked(get) :+ child)
+  def -=(child: Component): Unit = static(Val.untracked(get).filterNot(_ eq child))
+  def ++=(seq: Seq[Component]): Unit = grow(Val.untracked(get) ++ seq)
   def clear(): Unit = static(Vector.empty)
 
   private def grow(to: Vector[Component]): Unit = {
-    grownFrom = get
+    grownFrom = Val.untracked(get)
     grownTo = to
     try static(to)
     finally {

@@ -7377,6 +7377,13 @@ cost every component 100 to 500 bytes more on the web, which 4.2.8 gives back. 4
 current where a reaction was attached, made current again as it runs), which the desktop installs so that a reaction
 runs in the window that attached it (`Windows on the desktop`); it costs nothing where none is installed.
 
+EveryUI 0.1.85 carries reactify 4.3.1, which adds `Val.untracked { ... }`: what the block reads is no dependency of a
+value being worked out around it. EveryUI places what a binding makes (`children := { ... new Container ... }`), sets
+its motions and changes its lists (`+=`, `++=`, `-=`) that way, so a binding that makes components runs once for each
+change to what it reads itself. Before, placing what it made read where each one sat: a box made with something moving
+in it (a loader) had the binding depend on its own parent, and putting the box in its place ran the binding again,
+without end, on every platform. An app that names reactify itself should name 4.3.1.
+
 ### A phone's screen: its bars and its safe area (`Platform.safeArea`)
 
 On an Android phone or tablet the app keeps the status and navigation bars, and is drawn edge to edge behind them.
