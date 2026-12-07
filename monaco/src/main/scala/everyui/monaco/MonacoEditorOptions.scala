@@ -67,7 +67,9 @@ case class MonacoEditorOptions(
   tabCompletion: Option[MonacoTabCompletion] = None,
   snippetSuggestions: Option[MonacoSnippetSuggestions] = None,
   suggestOnTriggerCharacters: Option[Boolean] = None,
-  wordBasedSuggestions: Option[Boolean] = None,
+  wordBasedSuggestions: Option[MonacoWordBasedSuggestions] = None,
+  // by language, over wordBasedSuggestions: re-applied as the editor shows another model, or its model another language
+  wordBasedSuggestionsByLanguage: Option[Map[String, MonacoWordBasedSuggestions]] = None,
   parameterHints: Option[Boolean] = None,
   // scrolling
   mouseWheelScrollSensitivity: Option[Double] = None,

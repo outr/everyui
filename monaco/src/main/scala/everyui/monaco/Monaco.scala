@@ -30,7 +30,7 @@ object Monaco {
   /** Where the editor's files are: served next to the app's page on the web (`everyui-monaco/<version>/`, relative to
     * it, or a whole address), read from the classpath on the desktop, and from the APK's assets on Android. */
   var site: EmbedSite = EmbedSite("monaco", "everyui-monaco/" + version, "host.html",
-    List("bridge/monaco_bridge.js?v=provider-nothing-1"),
+    List("bridge/monaco_bridge.js?v=ide-1"),
     warm = List("require.js", "vs/editor/editor.main.css", "bridge/everyui-monaco.css", "vs/editor/editor.main.js"))
 
   /** Seconds a call waits for its answer before failing. */

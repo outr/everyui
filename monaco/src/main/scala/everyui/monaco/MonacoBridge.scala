@@ -165,6 +165,8 @@ class MonacoBridge(val runtime: String) {
         }
       }
       else if (kind.startsWith("language.") && kind.endsWith(".request")) MonacoLanguages.answer(this, kind, payload)
+      else if (kind == "language.cancel") MonacoLanguages.cancel(this, payload)
+      else if (kind == "command.invoked") MonacoLanguages.invoked(payload)
       else if (kind == "models.resolve.request") MonacoLanguages.resolve(this, payload)
       else if (kind == "editor.open.request") MonacoLanguages.open(this, payload)
       // a copy the engine could not make itself (see the bridge): the system's clipboard, through the platform

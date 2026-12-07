@@ -146,9 +146,11 @@
     // made on a model the app opened (models.open), shared with every other editor showing it, rather than its own
     var shown = args.uri ? sharedModel(args.uri) : null;
     if (shown) { delete options.value; delete options.language; options.model = shown; }
+    var words = { byLanguage: null, fallback: undefined, applied: undefined };
+    takeWords(words, options);
     var editor = monaco.editor.create(container, options);
     var entry = { editor: editor, disposers: [], commands: Object.create(null), actions: Object.create(null),
-                  eol: null, container: container, views: Object.create(null) };
+                  eol: null, container: container, views: Object.create(null), words: words };
     bridge._editors[editorId] = entry;
     wireEditor(entry, editor, 'editor.', { editorId: editorId });
     entry.disposers.push(editor.onDidChangeModel(function () {
@@ -156,7 +158,10 @@
       var model = editor.getModel();
       bridge.emit('editor.modelChange', { editorId: editorId, uri: model ? uriOf(model) : null,
         versionId: model ? model.getVersionId() : 0, value: model ? model.getValue() : '' });
+      applyWords(entry);
     }));
+    entry.disposers.push(editor.onDidChangeModelLanguage(function () { applyWords(entry); }));
+    applyWords(entry);
     if (args.width > 0 && args.height > 0 && !window.everyuiEmbed.hosted) editor.layout({ width: args.width, height: args.height });
     else editor.layout();
     var model = editor.getModel();
@@ -397,9 +402,40 @@
   handlers['editor.updateOptions'] = function (a) {
     var options = Object.assign({}, a.options || {});
     delete options.automaticLayout;
-    editorEntry(a.editorId).editor.updateOptions(options);
+    var entry = editorEntry(a.editorId);
+    takeWords(entry.words, options);
+    entry.editor.updateOptions(options);
+    applyWords(entry);
     return null;
   };
+
+  // Word-based suggestions by language (`wordBasedSuggestionsByLanguage`, over the editor's own
+  // `wordBasedSuggestions`): taken out of the options Monaco is given, and the mode of the model's language set as the
+  // editor shows another model, or its model changes language. With no languages given, the option is Monaco's alone.
+  function takeWords(words, options) {
+    if ('wordBasedSuggestionsByLanguage' in options) {
+      words.byLanguage = options.wordBasedSuggestionsByLanguage || null;
+      delete options.wordBasedSuggestionsByLanguage;
+      words.applied = undefined;
+    }
+    if ('wordBasedSuggestions' in options) {
+      words.fallback = options.wordBasedSuggestions;
+      words.applied = undefined;
+      if (words.byLanguage) delete options.wordBasedSuggestions;
+    }
+  }
+
+  function applyWords(entry) {
+    var words = entry.words;
+    if (!words || !words.byLanguage) return;
+    var model = entry.editor.getModel();
+    var language = model ? model.getLanguageId() : null;
+    var mode = (language && words.byLanguage[language]) || words.fallback || 'matchingDocuments';
+    if (mode === words.applied) return;
+    words.applied = mode;
+    entry.editor.updateOptions({ wordBasedSuggestions: mode });
+  }
+
   handlers['editor.executeEdits'] = function (a) {
     var editor = editorEntry(a.editorId).editor;
     return editor.executeEdits(a.source || 'everyui', (a.edits || []).map(function (e) {
@@ -615,35 +651,60 @@
   // nothing: no hover, no suggestions, no locations) when the app says it failed or does not answer in
   // providerTimeoutMs, with a warning in the console: a rejected provider is reported by Monaco as an error nothing
   // caught, thrown into the page, for what is only a hover or a suggestion that did not come.
-  function ask(type, providerId, model, position, extra) {
-    return asked(type, providerId, model, position, extra).catch(function (err) {
+  function ask(type, providerId, model, position, extra, token) {
+    return asked(type, providerId, model, position, extra, token).catch(function (err) {
       console.warn('[monacoBridge] ' + String(err && err.message || err) + '; answered with nothing');
       return null;
     });
   }
 
-  function asked(type, providerId, model, position, extra) {
+  function asked(type, providerId, model, position, extra, token) {
+    return request(type, Object.assign({
+      providerId: providerId, uri: uriOf(model), languageId: model.getLanguageId(),
+      versionId: model.getVersionId(), line: position.lineNumber, column: position.column
+    }, extra || {}), token);
+  }
+
+  // A request of the app's, answered through languages.respond. Monaco's cancellation token, where it gives one, is
+  // followed: cancelled, the request is answered as nothing at once and the app told (`language.cancel`), so a slow
+  // answer (a language server's) can stop early; one cancelled before it is sent is never sent.
+  function request(type, payload, token) {
+    if (token && token.isCancellationRequested) return Promise.resolve(null);
     var requestId = 'req-' + (bridge._nextRequest++);
     return new Promise(function (resolve, reject) {
-      var timer = setTimeout(function () {
-        if (bridge._pending[requestId]) {
-          delete bridge._pending[requestId];
+      var pending = { resolve: resolve, reject: reject, timer: null, stop: null };
+      pending.timer = setTimeout(function () {
+        if (bridge._pending[requestId] === pending) {
+          settle(requestId);
           reject(new Error(type + ' timed out after ' + bridge.providerTimeoutMs + 'ms'));
         }
       }, bridge.providerTimeoutMs);
-      bridge._pending[requestId] = { resolve: resolve, reject: reject, timer: timer };
-      bridge.emit(type, Object.assign({
-        providerId: providerId, requestId: requestId, uri: uriOf(model), languageId: model.getLanguageId(),
-        versionId: model.getVersionId(), line: position.lineNumber, column: position.column
-      }, extra || {}));
+      if (token && typeof token.onCancellationRequested === 'function') {
+        pending.stop = token.onCancellationRequested(function () {
+          if (bridge._pending[requestId] !== pending) return;
+          settle(requestId);
+          bridge.emit('language.cancel', { requestId: requestId });
+          resolve(null);
+        });
+      }
+      bridge._pending[requestId] = pending;
+      bridge.emit(type, Object.assign({ requestId: requestId }, payload));
     });
   }
 
-  handlers['languages.respond'] = function (a) {
-    var pending = bridge._pending[a.requestId];
+  // A request done with: no longer pending, its timer and its listening to the token stopped.
+  function settle(requestId) {
+    var pending = bridge._pending[requestId];
     if (!pending) return null;
-    delete bridge._pending[a.requestId];
+    delete bridge._pending[requestId];
     clearTimeout(pending.timer);
+    if (pending.stop) { try { pending.stop.dispose(); } catch (e) { console.error(e); } }
+    return pending;
+  }
+
+  handlers['languages.respond'] = function (a) {
+    var pending = settle(a.requestId);
+    if (!pending) return null;
     if (a.error) pending.reject(new Error(a.error)); else pending.resolve(a.result);
     return null;
   };
@@ -661,28 +722,64 @@
   }
 
   handlers['languages.registerCompletionProvider'] = function (a) {
-    return provider(a, monaco.languages.registerCompletionItemProvider(a.languageId, {
+    var completions = {
       triggerCharacters: a.triggerCharacters || [],
-      provideCompletionItems: function (model, position, context) {
+      provideCompletionItems: function (model, position, context, token) {
         return ask('language.completion.request', a.providerId, model, position, {
           context: { triggerKind: context.triggerKind, triggerCharacter: context.triggerCharacter || null }
-        }).then(function (result) {
+        }, token).then(function (result) {
           if (!result) return { suggestions: [] };
-          var word = model.getWordUntilPosition(position);
-          var here = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
+          var ranges = wordRanges(model, position);
           return {
-            suggestions: (result.suggestions || []).map(function (item) { return completionItem(item, here); }),
+            suggestions: (result.suggestions || []).map(function (item) { return completionItem(item, ranges); }),
             incomplete: !!result.incomplete
           };
         });
       }
-    }));
+    };
+    // only where the app fills suggestions in: Monaco asks every suggestion it shows the details of
+    if (a.resolves) completions.resolveCompletionItem = function (item, token) {
+      if (!item || !item.__everyui) return null;
+      return askApp('language.completion.resolve.request', { providerId: a.providerId, item: item.__everyui }, token)
+        .then(function (resolved) { return resolved ? resolvedItem(resolved) : null; }, function (err) {
+          console.warn('[monacoBridge] ' + String(err && err.message || err) + '; the suggestion kept as it was');
+          return null;
+        });
+    };
+    return provider(a, monaco.languages.registerCompletionItemProvider(a.languageId, completions));
+  };
+
+  // What a suggestion that gives none replaces: the word up to the caret where it is inserted (Enter), the whole word
+  // at the caret where it replaces (Tab).
+  function wordRanges(model, position) {
+    var until = model.getWordUntilPosition(position);
+    var insert = new monaco.Range(position.lineNumber, until.startColumn, position.lineNumber, until.endColumn);
+    var at = model.getWordAtPosition ? model.getWordAtPosition(position) : null;
+    var replace = at && at.startColumn === until.startColumn ?
+      new monaco.Range(position.lineNumber, at.startColumn, position.lineNumber, Math.max(at.endColumn, until.endColumn)) : insert;
+    return { insert: insert, replace: replace };
+  }
+
+  // The app's commands (MonacoLanguages.registerCommand), run by Monaco wherever a command is (a suggestion's, a code
+  // action's, a keybinding's), each told to the app with its arguments.
+  var appCommands = Object.create(null);
+  handlers['commands.register'] = function (a) {
+    var id = a.commandId;
+    if (appCommands[id]) appCommands[id].dispose();
+    appCommands[id] = monaco.editor.registerCommand(id, function () {
+      bridge.emit('command.invoked', { commandId: id, arguments: Array.prototype.slice.call(arguments, 1) });
+    });
+    return null;
+  };
+  handlers['commands.unregister'] = function (a) {
+    if (appCommands[a.commandId]) { appCommands[a.commandId].dispose(); delete appCommands[a.commandId]; }
+    return null;
   };
 
   handlers['languages.registerHoverProvider'] = function (a) {
     return provider(a, monaco.languages.registerHoverProvider(a.languageId, {
-      provideHover: function (model, position) {
-        return ask('language.hover.request', a.providerId, model, position).then(function (result) {
+      provideHover: function (model, position, token) {
+        return ask('language.hover.request', a.providerId, model, position, null, token).then(function (result) {
           if (!result) return null;
           return { contents: result.contents || [], range: result.range ? range(result.range) : undefined };
         });
@@ -698,7 +795,7 @@
         return ask('language.signatureHelp.request', a.providerId, model, position, {
           context: { triggerKind: context.triggerKind, triggerCharacter: context.triggerCharacter || null,
                      isRetrigger: !!context.isRetrigger }
-        }).then(function (result) {
+        }, token).then(function (result) {
           if (!result) return null;
           return {
             value: { signatures: result.signatures || [], activeSignature: result.activeSignature || 0,
@@ -712,8 +809,8 @@
 
   handlers['languages.registerDefinitionProvider'] = function (a) {
     return provider(a, monaco.languages.registerDefinitionProvider(a.languageId, {
-      provideDefinition: function (model, position) {
-        return ask('language.definition.request', a.providerId, model, position).then(function (result) {
+      provideDefinition: function (model, position, token) {
+        return ask('language.definition.request', a.providerId, model, position, null, token).then(function (result) {
           if (!result) return null;
           return located(Array.isArray(result) ? result : [result]);
         });
@@ -723,10 +820,10 @@
 
   handlers['languages.registerReferenceProvider'] = function (a) {
     return provider(a, monaco.languages.registerReferenceProvider(a.languageId, {
-      provideReferences: function (model, position, context) {
+      provideReferences: function (model, position, context, token) {
         return ask('language.references.request', a.providerId, model, position, {
           context: { includeDeclaration: !!(context && context.includeDeclaration) }
-        }).then(function (result) { return located(result || []); });
+        }, token).then(function (result) { return located(result || []); });
       }
     }));
   };
@@ -738,8 +835,8 @@
     }
     return provider(a, monaco.languages.registerDocumentSymbolProvider(a.languageId, {
       displayName: a.displayName || undefined,
-      provideDocumentSymbols: function (model) {
-        return ask('language.documentSymbols.request', a.providerId, model, { lineNumber: 1, column: 1 })
+      provideDocumentSymbols: function (model, token) {
+        return ask('language.documentSymbols.request', a.providerId, model, { lineNumber: 1, column: 1 }, null, token)
           .then(function (result) { return (result || []).map(symbol); });
       }
     }));
@@ -791,16 +888,7 @@
   }
 
   // A request of the app's that is not a provider's: answered through languages.respond like one.
-  function askApp(type, payload) {
-    var requestId = 'req-' + (bridge._nextRequest++);
-    return new Promise(function (resolve, reject) {
-      var timer = setTimeout(function () {
-        if (bridge._pending[requestId]) { delete bridge._pending[requestId]; reject(new Error(type + ' timed out')); }
-      }, bridge.providerTimeoutMs);
-      bridge._pending[requestId] = { resolve: resolve, reject: reject, timer: timer };
-      bridge.emit(type, Object.assign({ requestId: requestId }, payload));
-    });
-  }
+  function askApp(type, payload, token) { return request(type, payload, token); }
 
   // Go to definition (and a peek's "open") into a file the editor does not show: asked of the app, which opens it
   // its own way (a tab) and says whether it did; otherwise Monaco does what it does by itself. editor.setOpener turns
@@ -1034,17 +1122,40 @@
     return { startLineNumber: r.startLine, startColumn: r.startColumn, endLineNumber: r.endLine, endColumn: r.endColumn };
   }
 
-  function completionItem(item, here) {
-    var out = { label: item.label, kind: item.kind, insertText: item.insertText, insertTextRules: item.insertTextRules || 0,
-                range: item.range ? range(item.range) : here };
-    if (item.detail != null) out.detail = item.detail;
-    if (item.documentation != null) out.documentation = item.documentation;
+  // A suggestion for Monaco, the app's own kept on it (`__everyui`) to give back as it is resolved. Its label an object
+  // where it has a detail or a description; its range the one it gives, its insert and replace ranges, or the word's
+  // (`ranges`, wordRanges), what it gives of the last two filled in from those.
+  function completionItem(item, ranges) {
+    var label = item.labelDetail != null || item.labelDescription != null ?
+      { label: item.label, detail: item.labelDetail || undefined, description: item.labelDescription || undefined } : item.label;
+    var out = { label: label, kind: item.kind, insertText: item.insertText, insertTextRules: item.insertTextRules || 0,
+                range: item.insertRange || item.replaceRange ?
+                  { insert: item.insertRange ? range(item.insertRange) : ranges.insert,
+                    replace: item.replaceRange ? range(item.replaceRange) : ranges.replace } :
+                  item.range ? range(item.range) : ranges };
     if (item.sortText != null) out.sortText = item.sortText;
     if (item.filterText != null) out.filterText = item.filterText;
     if (item.preselect != null) out.preselect = item.preselect;
     if (item.commitCharacters != null) out.commitCharacters = item.commitCharacters;
+    out.__everyui = item;
+    return Object.assign(out, resolvedItem(item));
+  }
+
+  // What resolving a suggestion can fill in, for Monaco to put over the suggestion it has (Object.assign): its label,
+  // its range and its text were taken as it was first shown.
+  function resolvedItem(item) {
+    var out = { __everyui: item };
+    if (item.detail != null) out.detail = item.detail;
+    if (item.documentation != null) out.documentation = item.documentation;
+    if (item.additionalTextEdits) out.additionalTextEdits = item.additionalTextEdits.map(textEdit);
+    if (item.tags) out.tags = item.tags;
+    if (item.command) out.command = command(item.command);
     return out;
   }
+
+  function textEdit(e) { return { range: range(e.range), text: e.text == null ? '' : String(e.text) }; }
+
+  function command(c) { return { id: c.id, title: c.title || '', arguments: c.arguments || [] }; }
 
   // Words before or after a range (`before`, `after`): the standalone editor draws no injected text, so they become
   // generated content on a class of their own, the one given styling them too.

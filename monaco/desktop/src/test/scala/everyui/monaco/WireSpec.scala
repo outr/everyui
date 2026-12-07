@@ -26,6 +26,16 @@ class WireSpec extends AnyWordSpec with Matchers {
       MonacoEditorOptions(fontSize = Some(12.0), raw = obj("fontSize" -> num(20), "lightbulb" -> obj("enabled" -> str("on"))))
         .toJson("fontSize").asInt shouldBe 20
     }
+    "write word-based suggestions as Monaco names them, and by language as an object the bridge takes out" in {
+      val json = MonacoEditorOptions(wordBasedSuggestions = Some(MonacoWordBasedSuggestions.CurrentDocument),
+        wordBasedSuggestionsByLanguage = Some(Map("scala" -> MonacoWordBasedSuggestions.Off,
+          "markdown" -> MonacoWordBasedSuggestions.AllDocuments))).toJson
+      json("wordBasedSuggestions").asString shouldBe "currentDocument"
+      json("wordBasedSuggestionsByLanguage")("scala").asString shouldBe "off"
+      json("wordBasedSuggestionsByLanguage")("markdown").asString shouldBe "allDocuments"
+      MonacoWordBasedSuggestions.values.map(_.wire).toList shouldBe List("off", "currentDocument", "matchingDocuments",
+        "allDocuments")
+    }
     "merge, the later set over the earlier" in {
       val merged = MonacoEditorOptions(fontSize = Some(12.0), tabSize = Some(2)).mergedWith(MonacoEditorOptions(tabSize = Some(4)))
       merged.fontSize shouldBe Some(12.0)
@@ -51,6 +61,29 @@ class WireSpec extends AnyWordSpec with Matchers {
       s.endLine shouldBe 3
       import fabric.rw.*
       s.json.as[MonacoSelection] shouldBe s
+    }
+  }
+
+  "MonacoTextEdit.applyTo" should {
+    "make every edit against the text as it was, or none if one is outside it or two overlap" in {
+      val text = "object A {\r\n  val x = 1\n}"
+      MonacoTextEdit.applyTo(text, List(
+        MonacoTextEdit(MonacoRange(2, 7, 2, 8), "renamed"),
+        MonacoTextEdit.insert(MonacoPosition(1, 1), "// top\n"),
+        MonacoTextEdit(MonacoRange(3, 1, 3, 2), "} // end"))) shouldBe
+        Some("// top\nobject A {\r\n  val renamed = 1\n} // end")
+      // the end of a line is the last column; the line end itself is not in it
+      MonacoTextEdit.applyTo(text, List(MonacoTextEdit.insert(MonacoPosition(1, 11), "!"))) shouldBe
+        Some("object A {!\r\n  val x = 1\n}")
+      MonacoTextEdit.applyTo(text, List(MonacoTextEdit.insert(MonacoPosition(1, 12), "!"))) shouldBe None
+      MonacoTextEdit.applyTo(text, List(MonacoTextEdit.insert(MonacoPosition(4, 1), "!"))) shouldBe None
+      // two over one another: none made
+      MonacoTextEdit.applyTo(text, List(MonacoTextEdit(MonacoRange(2, 3, 2, 8), "a"),
+        MonacoTextEdit(MonacoRange(2, 7, 2, 10), "b"))) shouldBe None
+      // two insertions at one place, in the order given
+      MonacoTextEdit.applyTo("ab", List(MonacoTextEdit.insert(MonacoPosition(1, 2), "1"),
+        MonacoTextEdit.insert(MonacoPosition(1, 2), "2"))) shouldBe Some("a12b")
+      MonacoTextEdit.applyTo("", List(MonacoTextEdit.insert(MonacoPosition(1, 1), "x"))) shouldBe Some("x")
     }
   }
 

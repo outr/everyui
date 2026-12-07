@@ -24,6 +24,7 @@ object MonacoOptionSet {
     case o: MonacoOptionSet => o.toJson
     case j: Json => j
     case l: List[?] => arr(l.map(value)*)
+    case m: Map[?, ?] => fabric.obj(m.toList.map { case (k, x) => k.toString -> value(x) }*)
     case other => str(other.toString)
   }
 }

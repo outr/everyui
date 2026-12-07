@@ -10383,6 +10383,44 @@ hover, no suggestions, no signature help, no definition, no references, no symbo
 console (`[monacoBridge] language.hover.request timed out after 8000ms; answered with nothing`), never an error
 thrown into the page. `node tools/monaco-bridge-check.js` checks every provider's timeout and error without a browser.
 
+**Completion as an IDE's (0.1.86).** A `MonacoCompletionItem` carries what a language server gives:
+
+```scala
+MonacoCompletionItem("Future", MonacoCompletionKind.Class, "Future",
+  additionalTextEdits = List(MonacoTextEdit.insert(MonacoPosition(3, 1), "import scala.concurrent.Future\n")),
+  labelDetail = Some("[T]"), labelDescription = Some("scala.concurrent"),   // right after the name; at the right edge
+  tags = List(MonacoCompletionItemTag.Deprecated),                         // struck through
+  insertRange = Some(MonacoRange(5, 3, 5, 6)),                              // Enter inserts over this
+  replaceRange = Some(MonacoRange(5, 3, 5, 12)),                            // Tab replaces this
+  command = Some(MonacoCommand.triggerParameterHints),                      // run once it is accepted
+  data = Some(lspItemJson))                                                 // the app's own, given back to resolve
+```
+
+- `additionalTextEdits` are made as the item is accepted, in the same undo step as the item (an auto-import).
+- `range` gives one range; `insertRange` and `replaceRange` give both (LSP's `InsertReplaceEdit`), and one given alone
+  takes the other from the default. **Changed in 0.1.86:** an item with none no longer replaces only the word up to
+  the caret: Enter inserts over the word up to the caret and Tab replaces the whole word at it (Monaco's
+  `{insert, replace}`), as VS Code's does. An item that relied on the old default for Tab gives `range` now.
+- `labelDetail` and `labelDescription` make Monaco's label object; the label alone is as before.
+- `command` is a `MonacoCommand(id, title, arguments)`: one of Monaco's own (`MonacoCommand.triggerParameterHints`,
+  `triggerSuggest`, any `editor.action.*`) or one of the app's, registered with
+  `MonacoLanguages.registerCommand(id)(args => ...)` (global, in every editor now and later, its arguments as JSON).
+- `MonacoCompletionProvider.resolving(triggers*)(provide)((item, token) => ...)` (or overriding
+  `resolveCompletionItem`) fills an item in as the selection lands on it, as Metals gives documentation only on
+  `completionItem/resolve`: it is handed the item as it was given, `data` untouched, and answers it filled in
+  (`documentation`, `detail`, `additionalTextEdits`, `command`, `tags`; the label, range and text stay as first
+  shown). A provider without it is never asked.
+- Every request carries Monaco's cancellation: `params.token` (`MonacoCancellationToken`, on completion, hover,
+  signature help, definition, references and symbols, and the resolve's second argument) is cancelled as Monaco stops
+  waiting (the user typed on, the list closed), on every platform: `token.onCancel { lsp.cancel(id) }`,
+  `token.isCancellationRequested`. Monaco is answered with nothing at once; what the app answers later is let go of.
+- A parameter's label can be where it is in its signature's label: `MonacoParameterInformation.at(start, end, docs)`,
+  so an overload whose parameter's text is in the label twice lights the right one.
+- `MonacoEditorOptions.wordBasedSuggestions` is a `MonacoWordBasedSuggestions` (`Off`, `CurrentDocument`,
+  `MatchingDocuments`, `AllDocuments`), as Monaco 0.57 takes it (**changed in 0.1.86** from a `Boolean`, which Monaco
+  no longer read). `wordBasedSuggestionsByLanguage = Some(Map("scala" -> MonacoWordBasedSuggestions.Off))` sets it per
+  language over that editor-wide default, set again as the editor shows another model or its model changes language.
+
 `MonacoDiffEditor` / `MonacoDiffController` are the diff editor. `changes` (and `onDidUpdateDiff`) are its changed regions as
 `MonacoLineChange`s, with their character changes; `checks` puts checkboxes in the modified gutter, a change's or a
 line's, ticked as the app says, and `onGutterClick` hears a click on one with the change it belongs to;

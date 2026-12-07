@@ -11,25 +11,77 @@ import scala.concurrent.Future
   * registration hands back a MonacoDisposable that takes it away again.
   *
   * Monaco asks with the model's uri, version and the position; the text comes from the editor's own copy on this
-  * side (TextMirror), fetched only when that copy is not of the version asked about. */
+  * side (TextMirror), fetched only when that copy is not of the version asked about. Each request carries a
+  * MonacoCancellationToken, cancelled as Monaco stops waiting for it. */
 object MonacoLanguages {
+  // `answer` answers a request about a model and a position; `plain` one about neither (a suggestion to resolve)
   private case class Entry(languageId: String, method: String, args: Json,
-                           answer: (String, Json, MonacoProviderParams) => Future[Json])
+                           answer: (String, Json, MonacoProviderParams) => Future[Json],
+                           plain: (MonacoBridge, String, Json, MonacoCancellationToken) => Future[Json])
 
   private val entries = scala.collection.mutable.LinkedHashMap.empty[Int, Entry]
   private var next = 0
+  // the requests being answered, by the bridge that asked and its id: cancelled as it says (language.cancel)
+  private val asking = scala.collection.mutable.Map.empty[(MonacoBridge, String), MonacoCancellationToken]
+  // the app's commands, by id (registerCommand)
+  private val commands = scala.collection.mutable.LinkedHashMap.empty[String, List[Json] => Unit]
 
   def registerCompletionProvider(languageId: String, provider: MonacoCompletionProvider): Future[MonacoDisposable] =
     register(languageId, "languages.registerCompletionProvider",
-      obj("triggerCharacters" -> arr(provider.triggerCharacters.map(c => str(c))*)), (_, payload, p) => {
+      obj("triggerCharacters" -> arr(provider.triggerCharacters.map(c => str(c))*),
+        "resolves" -> bool(provider.resolveCompletionItem.nonEmpty)), (_, payload, p) => {
         import Monaco.uiThread
         val context = payload.get("context").getOrElse(obj())
         val params = MonacoCompletionParams(p.uri, p.languageId, p.value, p.position, MonacoCompletionContext(
           MonacoCompletionTriggerKind.fromWire(Wire.int(context, "triggerKind")),
-          context.get("triggerCharacter").filter(_.isStr).map(_.asString)))
+          context.get("triggerCharacter").filter(_.isStr).map(_.asString)), p.token)
         provider.provideCompletionItems(params).map(list =>
           obj("suggestions" -> arr(list.suggestions.map(_.toJson)*), "incomplete" -> bool(list.incomplete)))
+      }, (_, _, payload, token) => {
+        import Monaco.uiThread
+        // a suggestion the selection landed on, as it was given: filled in by the provider, or as it was
+        val item = MonacoCompletionItem.fromJson(payload.get("item").getOrElse(obj()))
+        provider.resolveCompletionItem match {
+          case Some(resolve) => resolve(item, token).map(_.toJson)
+          case None => Future.successful(item.toJson)
+        }
       })
+
+  /** `handler` run with the command's arguments whenever command `id` runs: a suggestion's or a code action's
+    * `MonacoCommand`, or a keybinding's. Global as providers are, and given to every Monaco there is and every one made
+    * later. A second handler for the same id replaces the first. */
+  def registerCommand(id: String)(handler: List[Json] => Unit): Future[MonacoDisposable] = {
+    import Monaco.uiThread
+    commands(id) = handler
+    Future.sequence(Monaco.live.map(_.call("commands.register", obj("commandId" -> str(id))))).map { _ =>
+      new MonacoDisposable(() => {
+        if (commands.get(id).exists(_ eq handler)) {
+          commands.remove(id)
+          Future.sequence(Monaco.live.map(_.call("commands.unregister", obj("commandId" -> str(id))))).map(_ => ())
+        }
+        else Future.unit
+      })
+    }
+  }
+
+  /** `command` run here if it is the app's (registerCommand): whether it was. */
+  private[monaco] def runCommand(command: MonacoCommand): Boolean = commands.get(command.id) match {
+    case Some(handler) =>
+      try handler(command.arguments) catch {
+        case t: Throwable => Platform.log("[monaco] command " + command.id + " failed: " + t.getMessage)
+      }
+      true
+    case None => false
+  }
+
+  /** The guest running one of the app's commands (`command.invoked`). */
+  private[monaco] def invoked(payload: Json): Unit =
+    runCommand(MonacoCommand(Wire.string(payload, "commandId"), "",
+      payload.get("arguments").filter(_.isArr).map(_.asVector.toList).getOrElse(Nil)))
+
+  /** The guest no longer waiting for a request (`language.cancel`): its token cancelled. */
+  private[monaco] def cancel(bridge: MonacoBridge, payload: Json): Unit =
+    asking.remove(bridge -> Wire.string(payload, "requestId")).foreach(_.cancel())
 
   def registerHoverProvider(languageId: String, provider: MonacoHoverProvider): Future[MonacoDisposable] =
     register(languageId, "languages.registerHoverProvider", obj(), (_, _, p) => {
@@ -45,7 +97,7 @@ object MonacoLanguages {
         val context = payload.get("context").getOrElse(obj())
         val params = MonacoSignatureHelpParams(p.uri, p.languageId, p.value, p.position, MonacoSignatureHelpContext(
           MonacoSignatureHelpTriggerKind.fromWire(Wire.int(context, "triggerKind")),
-          context.get("triggerCharacter").filter(_.isStr).map(_.asString), Wire.bool(context, "isRetrigger")))
+          context.get("triggerCharacter").filter(_.isStr).map(_.asString), Wire.bool(context, "isRetrigger")), p.token)
         provider.provideSignatureHelp(params).map(_.map(_.toJson).getOrElse(Null))
       })
 
@@ -60,7 +112,7 @@ object MonacoLanguages {
       import Monaco.uiThread
       val context = payload.get("context").getOrElse(obj())
       provider.provideReferences(MonacoReferenceParams(p.uri, p.languageId, p.value, p.position,
-        Wire.bool(context, "includeDeclaration"))).map(list => arr(list.map(_.toJson)*))
+        Wire.bool(context, "includeDeclaration"), p.token)).map(list => arr(list.map(_.toJson)*))
     })
 
   /** `displayName` names the provider in the outline where more than one gives symbols. */
@@ -132,11 +184,13 @@ object MonacoLanguages {
   }
 
   private def register(languageId: String, method: String, args: Json,
-                       answer: (String, Json, MonacoProviderParams) => Future[Json]): Future[MonacoDisposable] = {
+                       answer: (String, Json, MonacoProviderParams) => Future[Json],
+                       plain: (MonacoBridge, String, Json, MonacoCancellationToken) => Future[Json] =
+                         (_, _, _, _) => Future.successful(Null)): Future[MonacoDisposable] = {
     import Monaco.uiThread
     next += 1
     val id = next
-    val entry = Entry(languageId, method, args, answer)
+    val entry = Entry(languageId, method, args, answer, plain)
     entries(id) = entry
     Future.sequence(Monaco.live.map(b => b.call(method, registration(id, entry)))).map { _ =>
       new MonacoDisposable(() => {
@@ -152,10 +206,14 @@ object MonacoLanguages {
   /** What a copy of Monaco that has just loaded is given first. */
   private[monaco] def replay(bridge: MonacoBridge): List[Future[Json]] =
     entries.toList.map { case (id, entry) => bridge.send(entry.method, registration(id, entry), Monaco.callTimeout) } ++
+      commands.keys.toList.map(id => bridge.send("commands.register", obj("commandId" -> str(id)), Monaco.callTimeout)) ++
       resolver.toList.map(_ => bridge.send("models.setResolver", obj("enabled" -> bool(true)), Monaco.callTimeout))
 
+  // requests about no model or position: a suggestion to resolve, a code action to apply
+  private def plain(kind: String): Boolean = kind.endsWith(".resolve.request") || kind.endsWith(".apply.request")
+
   /** Monaco asking a provider: the answer, or the failure, sent back (`languages.respond`). A provider gone since
-    * answers nothing, so Monaco is not left waiting. */
+    * answers nothing, so Monaco is not left waiting. Its token is cancelled should Monaco stop waiting first. */
   private[monaco] def answer(bridge: MonacoBridge, kind: String, payload: Json): Unit = {
     import Monaco.uiThread
     val requestId = Wire.string(payload, "requestId")
@@ -167,15 +225,23 @@ object MonacoLanguages {
     entries.get(Wire.int(payload, "providerId")) match {
       case None => respond(Null, None)
       case Some(entry) =>
-        val text: Future[String] = bridge.texts.get(uri).filter(_.versionId == version) match {
-          case Some(mirror) => Future.successful(mirror.value)
-          case None => bridge.call("models.getValue", obj("uri" -> str(uri))).map(j => Wire.string(j, "value"))
-        }
-        text.flatMap { value =>
-          val params = MonacoProviderParams(uri, Wire.string(payload, "languageId"), value,
-            MonacoPosition(Wire.int(payload, "line"), Wire.int(payload, "column")))
-          entry.answer(kind, payload, params)
-        }.onComplete { result =>
+        val token = new MonacoCancellationToken
+        asking(bridge -> requestId) = token
+        val answered: Future[Json] =
+          if (plain(kind)) Future.unit.flatMap(_ => entry.plain(bridge, kind, payload, token))
+          else {
+            val text: Future[String] = bridge.texts.get(uri).filter(_.versionId == version) match {
+              case Some(mirror) => Future.successful(mirror.value)
+              case None => bridge.call("models.getValue", obj("uri" -> str(uri))).map(j => Wire.string(j, "value"))
+            }
+            text.flatMap { value =>
+              val params = MonacoProviderParams(uri, Wire.string(payload, "languageId"), value,
+                MonacoPosition(Wire.int(payload, "line"), Wire.int(payload, "column")), token)
+              entry.answer(kind, payload, params)
+            }
+          }
+        answered.onComplete { result =>
+          asking.remove(bridge -> requestId)
           result.failed.foreach(t => Platform.log("[monaco] " + kind + " failed: " + t.getMessage))
           respond(result.getOrElse(Null), result.failed.toOption.map(t => String.valueOf(t.getMessage)))
         }
