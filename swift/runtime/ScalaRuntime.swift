@@ -113,8 +113,16 @@ final class Obj {
 }
 
 final class Arr {
-    var items: [V]
+    /// (any change to them lets go of what was known of them by identity)
+    var items: [V] { didSet { idsKnown = false; ids = nil } }
     var mark: UInt32 = 0
+    /// Whether `ids` was worked out for the items as they are, and, where every item is an object compared by identity
+    /// (`rtIdentityObj`), their identities; nil where one is not. Made the first time a large set is looked in
+    /// (`rtSetHas`) and carried on to the set an item is added to: a set of a value's dependencies, looked in once for
+    /// each of them at every evaluation, was compared item by item with `rtEq`, and a value reading a screen's
+    /// thousands of others did not finish on iOS.
+    var idsKnown = false
+    var ids: Set<ObjectIdentifier>? = nil
     init(_ items: [V]) { self.items = items }
 }
 
@@ -834,7 +842,7 @@ func _collectCases(_ xs: V, _ pf: V, _ first: Bool) throws -> V {
     }
     return first ? .vNull : rtArr(r)
 }
-func _contains(_ xs: V, _ x: V) -> V { .vBool(rtItems(xs).contains { rtEq($0, x) }) }
+func _contains(_ xs: V, _ x: V) -> V { .vBool(rtSetHas(xs, x)) }
 func _arrIndexOf(_ xs: V, _ x: V) -> V { .vInt(rtItems(xs).firstIndex { rtEq($0, x) } ?? -1) }
 func _optToList(_ o: V) -> V { if case .vNull = o { return rtArr([]) }; return rtArr([o]) }
 func _mkString(_ xs: V, _ sep: V) -> V { .vStr(rtItems(xs).map(rtS).joined(separator: rtS(sep))) }
@@ -1002,19 +1010,61 @@ func _eitherMerge(_ t: V) -> V { t["value"] }
 
 // MARK: - immutable Set (array-backed, `==` membership)
 
-func _setHas(_ s: V, _ x: V) -> V { .vBool(rtItems(s).contains { rtEq($0, x) }) }
-func _setAdd(_ s: V, _ x: V) -> V { _setHas(s, x).rtTrue ? rtArr(rtItems(s)) : rtArr(rtItems(s) + [x]) }
+/// An object `rtEq` compares by identity alone: one of the program's classes that is not a case class (a `_cls`, no
+/// `_fields`) and not a Map. Two such are equal only where they are the same object.
+func rtIdentityObj(_ v: V) -> Obj? {
+    guard case .vObj(let o) = v, o.fields["_cls"] != nil, o.fields["_fields"] == nil, o.fields["_map"] == nil else {
+        return nil
+    }
+    return o
+}
+/// The identities of a collection's items, where every one is compared by identity; nil where one is not.
+func rtIds(_ a: Arr) -> Set<ObjectIdentifier>? {
+    if a.idsKnown { return a.ids }
+    var s = Set<ObjectIdentifier>(minimumCapacity: a.items.count)
+    var all = true
+    for e in a.items {
+        guard let o = rtIdentityObj(e) else { all = false; break }
+        s.insert(ObjectIdentifier(o))
+    }
+    a.ids = all ? s : nil
+    a.idsKnown = true
+    return a.ids
+}
+/// `xs.contains(x)` by Scala's `==`: for an object compared by identity in a large collection of them, by their
+/// identities (`rtIds`, kept with the collection) rather than an item at a time.
+func rtSetHas(_ xs: V, _ x: V) -> Bool {
+    if case .vArr(let a) = xs, a.items.count > 8, let o = rtIdentityObj(x), let ids = rtIds(a) {
+        return ids.contains(ObjectIdentifier(o))
+    }
+    return rtItems(xs).contains { rtEq($0, x) }
+}
+func _setHas(_ s: V, _ x: V) -> V { .vBool(rtSetHas(s, x)) }
+func _setAdd(_ s: V, _ x: V) -> V {
+    if rtSetHas(s, x) { return rtArr(rtItems(s)) }
+    let r = Arr(rtItems(s) + [x])
+    // what was known of the set by identity, carried on, so that a set grown an item at a time is not gone through again
+    if case .vArr(let a) = s, a.idsKnown {
+        if let ids = a.ids, let o = rtIdentityObj(x) {
+            var more = ids
+            more.insert(ObjectIdentifier(o))
+            r.ids = more
+        }
+        r.idsKnown = true
+    }
+    return .vArr(r)
+}
 func _setRemove(_ s: V, _ x: V) -> V { rtArr(rtItems(s).filter { !rtEq($0, x) }) }
 func _setDiff(_ a: V, _ b: V) -> V {
     if rtItems(a).isEmpty || rtItems(b).isEmpty { return a }
-    return rtArr(rtItems(a).filter { !_setHas(b, $0).rtTrue })
+    return rtArr(rtItems(a).filter { !rtSetHas(b, $0) })
 }
 func _setUnion(_ a: V, _ b: V) -> V {
-    var r = rtItems(a)
-    for e in rtItems(b) where !r.contains(where: { rtEq($0, e) }) { r.append(e) }
-    return rtArr(r)
+    var extra: [V] = []
+    for e in rtItems(b) where !rtSetHas(a, e) && !extra.contains(where: { rtEq($0, e) }) { extra.append(e) }
+    return rtArr(rtItems(a) + extra)
 }
-func _setIntersect(_ a: V, _ b: V) -> V { rtArr(rtItems(a).filter { _setHas(b, $0).rtTrue }) }
+func _setIntersect(_ a: V, _ b: V) -> V { rtArr(rtItems(a).filter { rtSetHas(b, $0) }) }
 
 // MARK: - immutable Map with object keys (an entry list)
 
