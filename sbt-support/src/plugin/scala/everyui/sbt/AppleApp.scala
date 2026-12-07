@@ -46,16 +46,37 @@ object AppleApp {
     * puts them in a package and an APK holds them in its assets: the app's translations (`l10n/app_en.arb`, which
     * `Strings` reads as `/l10n/app_en.arb`) and any other file it reads by its path (`Platform.readText`). A build
     * puts everything here but the Swift, the Info.plist and the icons into the app's bundle as it lies
-    * (tools/tvos-run.sh). */
+    * (tools/tvos-run.sh).
+    *
+    * The runtime goes in with only what the program in `out` (the emitted Swift beside it) calls (`needed`): an app
+    * that never asks where it is has no Core Location linked, and no purpose strings for it for the App Store to ask
+    * for (NaboTV's ITMS-90683). */
   def assemble(out: File, runtime: Seq[File], infoPlist: File, assetCatalog: Option[File], images: Seq[File],
                fonts: Seq[File], files: Seq[(String, File)]): File = {
-    runtime.foreach(f => IO.copyFile(f, out / f.getName))
+    val runtimeNames = runtime.map(_.getName).toSet
+    val program = (out * "*.swift").get().filterNot(f => runtimeNames(f.getName)).map(f => IO.read(f)).mkString("\n")
+    runtime.foreach(f => IO.write(out / f.getName, needed(IO.read(f), program)))
     IO.copyFile(infoPlist, out / "Info.plist")
     assetCatalog.foreach(c => IO.copyDirectory(c, out / "Assets.xcassets"))
     images.filter(_.isDirectory).foreach(d => IO.copyDirectory(d, out / "images"))
     fonts.foreach(d => (d * "*.ttf").get().foreach(f => IO.copyFile(f, out / "fonts" / f.getName)))
     files.foreach { case (path, f) => IO.copyFile(f, out / path) }
     out
+  }
+
+  /** `runtime` with each block between a line `// @needs <names>` and a line `// @end needs` kept where `program`
+    * calls one of the names (a name is a prefix: `uiLocation` is any of `uiLocationAsk`, `uiLocationStatus`…) and
+    * left out where it calls none; the marking lines themselves left out either way. */
+  def needed(runtime: String, program: String): String = {
+    val out = new StringBuilder
+    var skipping = false
+    runtime.linesWithSeparators.foreach { line =>
+      val t = line.trim
+      if (t.startsWith("// @needs ")) skipping = !t.stripPrefix("// @needs ").split(' ').filter(_.nonEmpty).exists(program.contains)
+      else if (t == "// @end needs") skipping = false
+      else if (!skipping) out ++= line
+    }
+    out.toString
   }
 
   /** The same with no files of the app's own: kept as it was, so a build compiled against an earlier sbt-everyui still

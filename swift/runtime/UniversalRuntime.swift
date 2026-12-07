@@ -14,7 +14,11 @@ import CoreImage
 import MediaAccessibility
 import GameController
 import Security
+// A block between `// @needs <names>` and `// @end needs` is left out of an app whose program calls none of the
+// names (AppleApp.assemble): an app with no location has no Core Location, and no purpose strings for it to give.
+// @needs uiLocation uiVisits
 import CoreLocation
+// @end needs
 #if os(iOS)
 import WebKit   // WebView: there is no WebKit on tvOS, so a tvOS build neither references nor links it
 #endif
@@ -3673,6 +3677,7 @@ func uiDriveStart() {}
 
 #endif
 
+// @needs uiLocation uiVisits
 // MARK: - the location (everyui.location): Core Location on an iPhone or an iPad; an Apple TV gives an app none
 
 /// A location manager and what its delegate tells: a fix, a failure, the leave changed, a visit. One for each request
@@ -3881,6 +3886,7 @@ func uiVisitsStop() -> V {
     #endif
     return .vNull
 }
+// @end needs
 
 /// Whether VoiceOver is on: what it is given of a node is worked out only then (RenderNode.readerFocus).
 func uiVoiceOverOn() -> V {

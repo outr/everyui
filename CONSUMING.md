@@ -6180,7 +6180,9 @@ Both ask for the permission where it has not been given; `Location.permission` (
 - **iPhone, iPad**: Core Location. `everyuiLocation := Some(LocationUse(purpose = "To show places near you"))` writes
   the Info.plist's `NSLocationWhenInUseUsageDescription` (and, with `background`,
   `NSLocationAlwaysAndWhenInUseUsageDescription`) in the words iOS shows in its prompt; without them iOS refuses
-  without asking. (Written for iOS, not yet built on a Mac.)
+  without asking. (Written for iOS, not yet built on a Mac.) An app whose program never asks where it is gets no Core
+  Location at all: `AppleApp.assemble` leaves the runtime's location code and its import out (its `// @needs` blocks),
+  so the App Store has no reason to ask for the purpose strings (ITMS-90683).
 - **Desktop, Roku, Apple TV**: none; `supported` is false and every request answers `LocationUnsupported`.
 
 `demo=platform` finds where the device is and follows it 25 m at a time.
