@@ -62,6 +62,28 @@ class MonacoModel private[monaco] (val uri: String, initialValue: String, initia
     }
   }
 
+  /** `edits` made as one step the user can undo, each range as the text was before any of them, in every editor showing
+    * it: all of them, or none if a range is outside the text or two overlap. Whether they were made. Heard as the
+    * user's change (`onDidChangeContent`), as a rename or a quick fix is. `prefer` names the Monaco whose copy makes
+    * them, where it has one (the one that asked). */
+  def applyEdits(edits: List[MonacoTextEdit], prefer: Option[MonacoBridge] = None): Future[Boolean] = {
+    check()
+    prefer.flatMap(b => copies.get(b).map(b -> _)).orElse(copies.headOption) match {
+      case Some((bridge, made)) =>
+        made.flatMap(_ => bridge.call("models.applyTextEdits", obj("uri" -> str(uri), "edits" -> MonacoTextEdit.json(edits))))
+          .map(j => Wire.bool(j, "applied"))
+      case None =>
+        // no Monaco holds it yet: made here, on the text every copy is made from
+        MonacoTextEdit.applyTo(mirror.value, edits) match {
+          case Some(value) =>
+            replaced(value)
+            onDidChangeContent @= value
+            Future.successful(true)
+          case None => Future.successful(false)
+        }
+    }
+  }
+
   def setLanguage(language: String): Future[Unit] = {
     check()
     lang @= language

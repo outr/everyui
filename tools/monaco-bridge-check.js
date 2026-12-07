@@ -5,6 +5,12 @@
 // it (no hover, no suggestions, no locations), with a warning in the console, never a rejected promise, which Monaco
 // throws into the page as an error nothing caught. A request answered comes back as before.
 //
+// Then what an IDE needs of it: suggestions as Monaco takes them (label parts, the word's insert and replace ranges,
+// auto-imports, tags, commands) and resolved with the app's own item; Monaco's cancellation answered at once and told to
+// the app; the app's commands; word-based suggestions by language; code actions handed back to the app as they are
+// chosen; rename prepared and its edits left to the app; formatting; implementations, type definitions and
+// declarations; and a file's part of a workspace edit made whole or not at all.
+//
 //   node tools/monaco-bridge-check.js [bridge.js]   (exits 1, saying what failed, where one does not)
 'use strict';
 const fs = require('fs');
@@ -21,7 +27,21 @@ const unhandled = [];
 process.on('unhandledRejection', err => unhandled.push(String(err && err.message || err)));
 
 const register = kind => (languageId, p) => { providers[kind] = p; return { dispose() {} }; };
-class Range { constructor(a, b, c, d) { Object.assign(this, { a, b, c, d }); } }
+class Position {
+  constructor(l, c) { this.lineNumber = l; this.column = c; }
+  isBefore(o) { return this.lineNumber < o.lineNumber || (this.lineNumber === o.lineNumber && this.column < o.column); }
+}
+class Range {
+  constructor(a, b, c, d) { Object.assign(this, { a, b, c, d, startLineNumber: a, startColumn: b, endLineNumber: c, endColumn: d }); }
+  getStartPosition() { return new Position(this.a, this.b); }
+  getEndPosition() { return new Position(this.c, this.d); }
+  static lift(r) { return new Range(r.startLineNumber, r.startColumn, r.endLineNumber, r.endColumn); }
+  static equalsRange(x, y) {
+    return x.startLineNumber === y.startLineNumber && x.startColumn === y.startColumn && x.endLineNumber === y.endLineNumber &&
+      x.endColumn === y.endColumn;
+  }
+  static compareRangesUsingStarts(x, y) { return x.startLineNumber - y.startLineNumber || x.startColumn - y.startColumn; }
+}
 const monaco = {
   Range,
   Uri: { parse: s => ({ toString: () => s }) },
@@ -31,7 +51,16 @@ const monaco = {
   languages: {
     registerCompletionItemProvider: register('completion'), registerHoverProvider: register('hover'),
     registerSignatureHelpProvider: register('signatureHelp'), registerDefinitionProvider: register('definition'),
-    registerReferenceProvider: register('references'), registerDocumentSymbolProvider: register('documentSymbols')
+    registerReferenceProvider: register('references'), registerDocumentSymbolProvider: register('documentSymbols'),
+    registerCodeActionProvider: (languageId, p, metadata) => {
+      providers.codeAction = p;
+      providers.codeActionKinds = metadata && metadata.providedCodeActionKinds || [];
+      return { dispose() {} };
+    },
+    registerRenameProvider: register('rename'), registerDocumentFormattingEditProvider: register('formatting'),
+    registerDocumentRangeFormattingEditProvider: register('rangeFormatting'),
+    registerImplementationProvider: register('implementation'), registerTypeDefinitionProvider: register('typeDefinition'),
+    registerDeclarationProvider: register('declaration')
   }
 };
 const window = {
@@ -164,6 +193,7 @@ const check = (what, ok) => { if (!ok) failures.push(what); };
 
   // ---- word-based suggestions by language ----
   const updates = [];
+  const triggered = [];
   let made = null;
   const listeners = {};
   let language = 'scala';
@@ -171,6 +201,7 @@ const check = (what, ok) => { if (!ok) failures.push(what); };
   monaco.editor.create = (container, options) => {
     made = options;
     const own = { getModel: () => shownModel, updateOptions: o => updates.push(o), layout() {},
+                  trigger: (source, id) => triggered.push(id),
                   getDomNode: () => ({}), getContainerDomNode: () => ({}) };
     return new Proxy(own, { get: (t, k) => k in t ? t[k] : String(k).startsWith('on') ?
       (fn => { (listeners[k] = listeners[k] || []).push(fn); return { dispose() {} }; }) : () => null });
@@ -188,6 +219,113 @@ const check = (what, ok) => { if (!ok) failures.push(what); };
   language = 'scala';
   listeners.onDidChangeModel.forEach(fn => fn());
   check('another model: its language looked up again', updates[updates.length - 1].wordBasedSuggestions === 'currentDocument');
+
+  // ---- code actions ----
+  bridge.invoke('languages.registerCodeActionProvider', { providerId: 7, languageId: 'scala', kinds: ['quickfix'] });
+  check('code actions registered with their kinds', providers.codeAction && providers.codeActionKinds.join() === 'quickfix');
+  const offering = providers.codeAction.provideCodeActions(model, { startLineNumber: 3, startColumn: 2, endLineNumber: 3, endColumn: 8 }, {
+    trigger: 1, only: 'quickfix',
+    markers: [{ startLineNumber: 3, startColumn: 2, endLineNumber: 3, endColumn: 8, severity: 8, message: 'not found: Future',
+                code: { value: 'E1', target: { toString: () => 'https://example.com/E1' } }, tags: [1] }] }, null);
+  const offered = last();
+  check('code actions asked with the range, the markers and why', offered.type === 'language.codeAction.request' &&
+        offered.payload.range.startLine === 3 && offered.payload.range.endColumn === 8 && offered.payload.trigger === 1 &&
+        offered.payload.only === 'quickfix' && offered.payload.markers[0].message === 'not found: Future' &&
+        offered.payload.markers[0].code.target === 'https://example.com/E1' && offered.payload.markers[0].severity === 8);
+  const fix = { title: 'Import scala.concurrent.Future', kind: 'quickfix', isPreferred: true, data: 'x',
+                edit: { 'file:///a.scala': [{ range: at(1, 1), text: 'import scala.concurrent.Future\n' }] },
+                command: { id: 'editor.action.formatDocument', title: '', arguments: [] } };
+  bridge.invoke('languages.respond', { requestId: offered.payload.requestId, result: [fix] });
+  const actions = (await offering).actions;
+  check('an action for Monaco: its title, kind and preference, no edit of its own, our command',
+        actions.length === 1 && actions[0].title === fix.title && actions[0].kind === 'quickfix' && actions[0].isPreferred &&
+        actions[0].edit === undefined && actions[0].command.id === 'everyui.codeAction.apply' &&
+        actions[0].command.arguments[0].action.data === 'x' && actions[0].command.arguments[0].providerId === 7);
+  check('the apply command registered', typeof commands['everyui.codeAction.apply'] === 'function');
+  listeners.onDidFocusEditorText.forEach(fn => fn());
+  const applying = commands['everyui.codeAction.apply'](null, actions[0].command.arguments[0]);
+  const applyAsked = last();
+  check('chosen: the action handed back to the app', applyAsked.type === 'language.codeAction.apply.request' &&
+        applyAsked.payload.action.title === fix.title && applyAsked.payload.providerId === 7);
+  bridge.invoke('languages.respond', { requestId: applyAsked.payload.requestId, result: { command: fix.command } });
+  await applying;
+  check("Monaco's command answered run in the editor", triggered.indexOf('editor.action.formatDocument') >= 0);
+
+  // ---- rename ----
+  bridge.invoke('languages.registerRenameProvider', { providerId: 8, languageId: 'scala', prepares: true });
+  const renames = providers.rename;
+  check('rename prepares', typeof renames.resolveRenameLocation === 'function');
+  let preparing = renames.resolveRenameLocation(model, position, null);
+  check('prepare asked', last().type === 'language.renameLocation.request');
+  bridge.invoke('languages.respond', { requestId: last().payload.requestId, result: { rejectReason: 'not a symbol' } });
+  check('refused with its reason', (await preparing).rejectReason === 'not a symbol');
+  preparing = renames.resolveRenameLocation(model, position, null);
+  bridge.invoke('languages.respond', { requestId: last().payload.requestId,
+                                       result: { range: { startLine: 1, startColumn: 7, endLine: 1, endColumn: 10 }, text: 'Foo' } });
+  const prepared = await preparing;
+  check('prepared: the range and text', prepared.range.startColumn === 7 && prepared.text === 'Foo' && !prepared.rejectReason);
+  let renaming = renames.provideRenameEdits(model, position, 'Bar', null);
+  check('rename asked with the new name', last().type === 'language.rename.request' && last().payload.newName === 'Bar');
+  bridge.invoke('languages.respond', { requestId: last().payload.requestId, result: { changed: ['file:///a.scala'] } });
+  const renamed = await renaming;
+  check('renamed by the app: Monaco given no edits to make', renamed.edits.length === 0 && !renamed.rejectReason);
+  renaming = renames.provideRenameEdits(model, position, 'Bar', null);
+  bridge.invoke('languages.respond', { requestId: last().payload.requestId, result: { rejectReason: 'Not renamed in file:///b.scala' } });
+  check('a file that failed is the reason shown', (await renaming).rejectReason === 'Not renamed in file:///b.scala');
+
+  // ---- formatting ----
+  bridge.invoke('languages.registerDocumentFormattingEditProvider', { providerId: 9, languageId: 'scala' });
+  const formatting = providers.formatting.provideDocumentFormattingEdits(model, { tabSize: 2, insertSpaces: true }, null);
+  check('format asked with the indentation', last().type === 'language.formatting.request' && last().payload.tabSize === 2 &&
+        last().payload.insertSpaces === true);
+  bridge.invoke('languages.respond', { requestId: last().payload.requestId, result: [{ range: at(2, 1), text: '  ' }] });
+  const formatted = await formatting;
+  check('format answered as edits', formatted.length === 1 && formatted[0].range.startLineNumber === 2 && formatted[0].text === '  ');
+  bridge.invoke('languages.registerDocumentRangeFormattingEditProvider', { providerId: 10, languageId: 'scala' });
+  const ranging = providers.rangeFormatting.provideDocumentRangeFormattingEdits(model,
+    { startLineNumber: 2, startColumn: 1, endLineNumber: 4, endColumn: 1 }, { tabSize: 4, insertSpaces: false }, null);
+  check('range format asked with its range', last().type === 'language.rangeFormatting.request' &&
+        last().payload.range.endLine === 4 && last().payload.insertSpaces === false);
+  bridge.invoke('languages.respond', { requestId: last().payload.requestId, error: 'formatter fell over' });
+  check('a failed format is nothing', (await ranging).length === 0);
+
+  // ---- implementations, type definitions, declarations ----
+  for (const [name, kind] of [['Implementation', 'implementation'], ['TypeDefinition', 'typeDefinition'], ['Declaration', 'declaration']]) {
+    bridge.invoke('languages.register' + name + 'Provider', { providerId: 'p-' + kind, languageId: 'scala' });
+    const jumping = providers[kind]['provide' + name](model, position, null);
+    check(kind + ' asked', last().type === 'language.' + kind + '.request');
+    bridge.invoke('languages.respond', { requestId: last().payload.requestId,
+                                         result: [{ uri: 'file:///b.scala', range: { startLine: 4, startColumn: 3, endLine: 4, endColumn: 9 } }] });
+    const found = await jumping;
+    check(kind + ' answered as locations', found.length === 1 && found[0].uri.toString() === 'file:///b.scala' &&
+          found[0].range.startLineNumber === 4);
+  }
+
+  // ---- a file's part of a workspace edit ----
+  const lines = ['object A {', '  val x = 1', '}'];
+  const pushed = [];
+  const file = {
+    uri: { toString: () => 'file:///w.scala' },
+    validateRange: r => {
+      const l = Math.max(1, Math.min(lines.length, r.startLineNumber)), e = Math.max(1, Math.min(lines.length, r.endLineNumber));
+      return new Range(l, Math.max(1, Math.min(lines[l - 1].length + 1, r.startColumn)), e,
+                       Math.max(1, Math.min(lines[e - 1].length + 1, r.endColumn)));
+    },
+    pushStackElement() { pushed.push('stop'); },
+    pushEditOperations(_, edits) { pushed.push(edits); return null; }
+  };
+  bridge._shared['file:///w.scala'] = { model: file };
+  const edit = (l1, c1, l2, c2, text) => ({ range: { startLine: l1, startColumn: c1, endLine: l2, endColumn: c2 }, text });
+  let fileMade = bridge.invoke('models.applyTextEdits', { uri: 'file:///w.scala', edits: [edit(2, 7, 2, 8, 'y'), edit(1, 1, 1, 1, '// top\n')] });
+  check('a file open: its edits made as one step', fileMade.found && fileMade.applied && pushed.length === 3 &&
+        pushed[0] === 'stop' && pushed[1].length === 2 && pushed[2] === 'stop');
+  pushed.length = 0;
+  fileMade = bridge.invoke('models.applyTextEdits', { uri: 'file:///w.scala', edits: [edit(2, 7, 2, 8, 'y'), edit(2, 1, 2, 40, 'z')] });
+  check('a range outside the text: none made', fileMade.found && !fileMade.applied && pushed.length === 0);
+  fileMade = bridge.invoke('models.applyTextEdits', { uri: 'file:///w.scala', edits: [edit(2, 3, 2, 8, 'a'), edit(2, 7, 2, 10, 'b')] });
+  check('two overlapping: none made', fileMade.found && !fileMade.applied && pushed.length === 0);
+  fileMade = bridge.invoke('models.applyTextEdits', { uri: 'file:///elsewhere.scala', edits: [edit(1, 1, 1, 1, 'x')] });
+  check('a file not here: not found', !fileMade.found && !fileMade.applied);
   await new Promise(r => setTimeout(r, 10));
   check('no unhandled rejection (' + unhandled.join('; ') + ')', unhandled.length === 0);
   if (failures.length) {
@@ -195,5 +333,6 @@ const check = (what, ok) => { if (!ok) failures.push(what); };
     process.exit(1);
   }
   console.log('monaco bridge: ' + Object.keys(kinds).length + ' providers answer a timeout and an error as nothing, ' +
-              'an answer as it was');
+              'an answer as it was; suggestions, cancellation, commands, word suggestions, code actions, rename, formatting, ' +
+              'jumps and file edits as Monaco and the app take them');
 })();

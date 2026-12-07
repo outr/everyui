@@ -280,7 +280,7 @@
         scrollHeightChanged: !!e.scrollHeightChanged, scrollWidthChanged: !!e.scrollWidthChanged
       });
     }));
-    d.push(editor.onDidFocusEditorText(function () { emit('focus'); }));
+    d.push(editor.onDidFocusEditorText(function () { bridge._lastEditor = editor; emit('focus'); }));
     d.push(editor.onDidBlurEditorText(function () { emit('blur'); }));
     d.push(editor.onKeyDown(function (e) { emit('keyDown', key(e)); }));
     d.push(editor.onKeyUp(function (e) { emit('keyUp', key(e)); }));
@@ -295,6 +295,27 @@
       'editorTextFocus && editorReadonly');
     editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.Tab, function () { emit('handBack', { key: 'Tab', shift: true }); },
       'editorTextFocus && editorReadonly');
+    // Alt+Enter, IntelliJ's, opens the quick-fix menu as Ctrl+. does; an app's own command on it (addCommand) wins
+    editor.addCommand(monaco.KeyMod.Alt | monaco.KeyCode.Enter, function () {
+      editor.trigger('keyboard', 'editor.action.quickFix', null);
+    }, 'editorTextFocus && !editorReadonly');
+    // the lightbulb answers a tap as it does a click, with the same menu: Monaco hears only a mouse press on it, which
+    // a touch screen's engine may never make of a tap
+    var bulb = function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      var cls = t.getAttribute && t.getAttribute('class') || '';
+      if (!t.closest('.lightBulbWidget') && cls.indexOf('codicon-gutter-lightbulb') < 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      editor.focus();
+      editor.trigger('touch', 'editor.action.quickFix', null);
+    };
+    var root = editor.getContainerDomNode();
+    if (root && root.addEventListener) {
+      root.addEventListener('touchend', bulb, true);
+      d.push({ dispose: function () { root.removeEventListener('touchend', bulb, true); } });
+    }
     // where the engine has no asynchronous clipboard (JavaFX's WebKit), Monaco's copy and cut reach nothing: they go to
     // the app, which puts the text on the system's clipboard itself (Platform.copyText)
     if (window.everyuiEmbed.hosted && !(navigator.clipboard && navigator.clipboard.writeText)) {
@@ -842,6 +863,154 @@
     }));
   };
 
+  // Quick fixes and refactorings. An action is given to Monaco with no edit of its own: choosing it runs
+  // everyui.codeAction.apply, which hands the action as the app gave it back to the app, which resolves it, applies its
+  // edit across its files (MonacoWorkspace: one undo step in each open file's own model, the rest through the app) and
+  // runs its command if it is the app's, or answers it for the editor to run if it is Monaco's. Monaco's own bulk edit
+  // takes only files it has a model of, all in one page; this way a file in another web view, or none, takes its part.
+  handlers['languages.registerCodeActionProvider'] = function (a) {
+    installCodeActions();
+    var kinds = a.kinds && a.kinds.length ? a.kinds : undefined;
+    return provider(a, monaco.languages.registerCodeActionProvider(a.languageId, {
+      provideCodeActions: function (model, r, context, token) {
+        return ask('language.codeAction.request', a.providerId, model, { lineNumber: r.startLineNumber, column: r.startColumn }, {
+          range: { startLine: r.startLineNumber, startColumn: r.startColumn, endLine: r.endLineNumber, endColumn: r.endColumn },
+          markers: (context && context.markers || []).map(markerData), only: context && context.only || null,
+          trigger: context && context.trigger || 1
+        }, token).then(function (result) {
+          return { actions: (result || []).map(function (action) { return codeAction(a.providerId, model, action); }),
+                   dispose: function () {} };
+        });
+      }
+    }, { providedCodeActionKinds: kinds }));
+  };
+
+  function codeAction(providerId, model, action) {
+    var out = { title: action.title, isPreferred: !!action.isPreferred,
+                command: { id: 'everyui.codeAction.apply', title: action.title,
+                           arguments: [{ providerId: providerId, uri: uriOf(model), action: action }] } };
+    if (action.kind) out.kind = action.kind;
+    if (action.diagnostics) out.diagnostics = action.diagnostics.map(marker);
+    if (action.disabled) out.disabled = action.disabled;
+    return out;
+  }
+
+  var codeActionsInstalled = false;
+  function installCodeActions() {
+    if (codeActionsInstalled) return;
+    codeActionsInstalled = true;
+    monaco.editor.registerCommand('everyui.codeAction.apply', function (accessor, chosen) {
+      if (!chosen) return null;
+      var editor = focusedEditor();
+      return askApp('language.codeAction.apply.request', chosen).then(function (answer) {
+        if (answer && answer.failed) console.warn('[monacoBridge] a code action could not change ' + answer.failed.join(', '));
+        var next = answer && answer.command;
+        if (next && editor) editor.trigger('everyui', next.id, (next.arguments || [])[0]);
+      }, function (err) {
+        console.warn('[monacoBridge] ' + String(err && err.message || err) + '; the code action not applied');
+      });
+    });
+  }
+
+  // The editor the user is in (a code action is chosen from its menu), else the last one that was.
+  function focusedEditor() {
+    for (var id in bridge._editors) {
+      var e = bridge._editors[id].editor;
+      if (e.hasWidgetFocus && e.hasWidgetFocus()) return e;
+    }
+    return bridge._lastEditor || null;
+  }
+
+  // Rename. The edits the app answers are applied by the app across their files (MonacoWorkspace), as a code action's
+  // are, so Monaco is given none to make; a file that could not take them comes back as the reason Monaco shows.
+  handlers['languages.registerRenameProvider'] = function (a) {
+    var renames = {
+      provideRenameEdits: function (model, position, newName, token) {
+        return ask('language.rename.request', a.providerId, model, position, { newName: newName }, token).then(function (result) {
+          if (!result) return null;
+          return result.rejectReason ? { edits: [], rejectReason: result.rejectReason } : { edits: [] };
+        });
+      }
+    };
+    if (a.prepares) renames.resolveRenameLocation = function (model, position, token) {
+      return ask('language.renameLocation.request', a.providerId, model, position, null, token).then(function (result) {
+        if (!result) return null;
+        if (result.rejectReason) return { rejectReason: result.rejectReason };
+        return { range: range(result.range), text: result.text || '' };
+      });
+    };
+    return provider(a, monaco.languages.registerRenameProvider(a.languageId, renames));
+  };
+
+  // Formatting: the whole document, or a range of it, answered as the edits that format it.
+  handlers['languages.registerDocumentFormattingEditProvider'] = function (a) {
+    return provider(a, monaco.languages.registerDocumentFormattingEditProvider(a.languageId, {
+      provideDocumentFormattingEdits: function (model, options, token) {
+        return ask('language.formatting.request', a.providerId, model, { lineNumber: 1, column: 1 }, {
+          tabSize: options && options.tabSize || 4, insertSpaces: !!(options && options.insertSpaces)
+        }, token).then(function (result) { return (result || []).map(textEdit); });
+      }
+    }));
+  };
+
+  handlers['languages.registerDocumentRangeFormattingEditProvider'] = function (a) {
+    return provider(a, monaco.languages.registerDocumentRangeFormattingEditProvider(a.languageId, {
+      provideDocumentRangeFormattingEdits: function (model, r, options, token) {
+        return ask('language.rangeFormatting.request', a.providerId, model, { lineNumber: r.startLineNumber, column: r.startColumn }, {
+          range: { startLine: r.startLineNumber, startColumn: r.startColumn, endLine: r.endLineNumber, endColumn: r.endColumn },
+          tabSize: options && options.tabSize || 4, insertSpaces: !!(options && options.insertSpaces)
+        }, token).then(function (result) { return (result || []).map(textEdit); });
+      }
+    }));
+  };
+
+  // Implementations, type definitions and declarations: locations as definitions are, a file no editor shows going to
+  // the app's opener.
+  [['Implementation', 'implementation'], ['TypeDefinition', 'typeDefinition'], ['Declaration', 'declaration']].forEach(function (n) {
+    handlers['languages.register' + n[0] + 'Provider'] = function (a) {
+      var p = {};
+      p['provide' + n[0]] = function (model, position, token) {
+        return ask('language.' + n[1] + '.request', a.providerId, model, position, null, token).then(function (result) {
+          if (!result) return null;
+          return located(Array.isArray(result) ? result : [result]);
+        });
+      };
+      return provider(a, monaco.languages['register' + n[0] + 'Provider'](a.languageId, p));
+    };
+  });
+
+  // Edits to one of the app's models (a workspace edit's part for this file), as one step that can be undone: all of
+  // them or, if a range is outside the text or two overlap, none. `found` says whether this Monaco has the file: a
+  // model the app opened or made, or one an editor shows; never a copy made only for a peek (the resolver's).
+  handlers['models.applyTextEdits'] = function (a) {
+    var model = appModel(a.uri);
+    if (!model) return { found: false, applied: false };
+    var edits = (a.edits || []).map(function (e) {
+      return { range: monaco.Range.lift(range(e.range)), text: e.text == null ? '' : String(e.text) };
+    });
+    for (var i = 0; i < edits.length; i++) {
+      if (!monaco.Range.equalsRange(model.validateRange(edits[i].range), edits[i].range)) return { found: true, applied: false };
+    }
+    var sorted = edits.slice().sort(function (x, y) { return monaco.Range.compareRangesUsingStarts(x.range, y.range); });
+    for (i = 1; i < sorted.length; i++) {
+      if (sorted[i].range.getStartPosition().isBefore(sorted[i - 1].range.getEndPosition())) return { found: true, applied: false };
+    }
+    if (!edits.length) return { found: true, applied: true };
+    model.pushStackElement();
+    model.pushEditOperations([], edits, function () { return null; });
+    model.pushStackElement();
+    return { found: true, applied: true };
+  };
+
+  function appModel(uri) {
+    if (bridge._shared[uri]) return bridge._shared[uri].model;
+    var model = monaco.editor.getModel(monaco.Uri.parse(uri));
+    if (!model) return null;
+    if (bridge._models[model.uri.toString()] === model || model.__everyuiUri) return model;
+    for (var id in bridge._editors) if (bridge._editors[id].editor.getModel() === model) return model;
+    return null;
+  }
+
   // ------------------------------------------------------------------------------------------------------------
   // Other files: opening them (the app's tabs) and showing their lines (the peek widget)
   // ------------------------------------------------------------------------------------------------------------
@@ -1173,6 +1342,20 @@
       }
       out[p[1]] = cls + (words.inlineClassName ? ' ' + words.inlineClassName : '');
       delete out[p[0]];
+    });
+    return out;
+  }
+
+  // A marker Monaco gives (IMarkerData: a code action's context) as the app reads one (MonacoMarker).
+  function markerData(m) {
+    var out = { startLine: m.startLineNumber, startColumn: m.startColumn, endLine: m.endLineNumber, endColumn: m.endColumn,
+                severity: m.severity, message: m.message || '' };
+    if (m.source) out.source = m.source;
+    if (m.code != null) out.code = typeof m.code === 'object' ? { value: String(m.code.value), target: String(m.code.target) } : m.code;
+    if (m.tags) out.tags = m.tags;
+    if (m.relatedInformation) out.relatedInformation = m.relatedInformation.map(function (r) {
+      return { resource: String(r.resource), message: r.message, startLine: r.startLineNumber, startColumn: r.startColumn,
+               endLine: r.endLineNumber, endColumn: r.endColumn };
     });
     return out;
   }

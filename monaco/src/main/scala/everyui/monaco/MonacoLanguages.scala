@@ -6,7 +6,8 @@ import fabric.rw.*
 
 import scala.concurrent.Future
 
-/** Language providers: suggestions, hovers, signature help and definitions for a language, worked out by the app.
+/** Language providers: suggestions, hovers, signature help, definitions and other jumps, code actions, rename and
+  * formatting for a language, worked out by the app.
   * Global to a page as Monaco's are, and given to every editor there is and every one made later. Each
   * registration hands back a MonacoDisposable that takes it away again.
   *
@@ -16,7 +17,7 @@ import scala.concurrent.Future
 object MonacoLanguages {
   // `answer` answers a request about a model and a position; `plain` one about neither (a suggestion to resolve)
   private case class Entry(languageId: String, method: String, args: Json,
-                           answer: (String, Json, MonacoProviderParams) => Future[Json],
+                           answer: (MonacoBridge, String, Json, MonacoProviderParams) => Future[Json],
                            plain: (MonacoBridge, String, Json, MonacoCancellationToken) => Future[Json])
 
   private val entries = scala.collection.mutable.LinkedHashMap.empty[Int, Entry]
@@ -29,7 +30,7 @@ object MonacoLanguages {
   def registerCompletionProvider(languageId: String, provider: MonacoCompletionProvider): Future[MonacoDisposable] =
     register(languageId, "languages.registerCompletionProvider",
       obj("triggerCharacters" -> arr(provider.triggerCharacters.map(c => str(c))*),
-        "resolves" -> bool(provider.resolveCompletionItem.nonEmpty)), (_, payload, p) => {
+        "resolves" -> bool(provider.resolveCompletionItem.nonEmpty)), (_, _, payload, p) => {
         import Monaco.uiThread
         val context = payload.get("context").getOrElse(obj())
         val params = MonacoCompletionParams(p.uri, p.languageId, p.value, p.position, MonacoCompletionContext(
@@ -84,7 +85,7 @@ object MonacoLanguages {
     asking.remove(bridge -> Wire.string(payload, "requestId")).foreach(_.cancel())
 
   def registerHoverProvider(languageId: String, provider: MonacoHoverProvider): Future[MonacoDisposable] =
-    register(languageId, "languages.registerHoverProvider", obj(), (_, _, p) => {
+    register(languageId, "languages.registerHoverProvider", obj(), (_, _, _, p) => {
       import Monaco.uiThread
       provider.provideHover(p).map(_.map(_.toJson).getOrElse(Null))
     })
@@ -92,7 +93,7 @@ object MonacoLanguages {
   def registerSignatureHelpProvider(languageId: String, provider: MonacoSignatureHelpProvider): Future[MonacoDisposable] =
     register(languageId, "languages.registerSignatureHelpProvider",
       obj("triggerCharacters" -> arr(provider.triggerCharacters.map(c => str(c))*),
-        "retriggerCharacters" -> arr(provider.retriggerCharacters.map(c => str(c))*)), (_, payload, p) => {
+        "retriggerCharacters" -> arr(provider.retriggerCharacters.map(c => str(c))*)), (_, _, payload, p) => {
         import Monaco.uiThread
         val context = payload.get("context").getOrElse(obj())
         val params = MonacoSignatureHelpParams(p.uri, p.languageId, p.value, p.position, MonacoSignatureHelpContext(
@@ -102,13 +103,13 @@ object MonacoLanguages {
       })
 
   def registerDefinitionProvider(languageId: String, provider: MonacoDefinitionProvider): Future[MonacoDisposable] =
-    register(languageId, "languages.registerDefinitionProvider", obj(), (_, _, p) => {
+    register(languageId, "languages.registerDefinitionProvider", obj(), (_, _, _, p) => {
       import Monaco.uiThread
       provider.provideDefinition(p).map(list => if (list.isEmpty) Null else arr(list.map(_.toJson)*))
     })
 
   def registerReferenceProvider(languageId: String, provider: MonacoReferenceProvider): Future[MonacoDisposable] =
-    register(languageId, "languages.registerReferenceProvider", obj(), (_, payload, p) => {
+    register(languageId, "languages.registerReferenceProvider", obj(), (_, _, payload, p) => {
       import Monaco.uiThread
       val context = payload.get("context").getOrElse(obj())
       provider.provideReferences(MonacoReferenceParams(p.uri, p.languageId, p.value, p.position,
@@ -119,10 +120,106 @@ object MonacoLanguages {
   def registerDocumentSymbolProvider(languageId: String, provider: MonacoDocumentSymbolProvider,
                                      displayName: String = ""): Future[MonacoDisposable] =
     register(languageId, "languages.registerDocumentSymbolProvider",
-      if (displayName.isEmpty) obj() else obj("displayName" -> str(displayName)), (_, _, p) => {
+      if (displayName.isEmpty) obj() else obj("displayName" -> str(displayName)), (_, _, _, p) => {
         import Monaco.uiThread
         provider.provideDocumentSymbols(p).map(list => arr(list.map(_.toJson)*))
       })
+
+  /** Quick fixes and refactorings (MonacoCodeActionProvider), shown by the lightbulb and opened by Alt+Enter, Ctrl+. or a
+    * tap on the lightbulb. A chosen action is resolved if it came without its edit, its edit applied across its files
+    * (MonacoWorkspace), and then its command run: the app's own here (registerCommand), Monaco's in the editor. */
+  def registerCodeActionProvider(languageId: String, provider: MonacoCodeActionProvider): Future[MonacoDisposable] =
+    register(languageId, "languages.registerCodeActionProvider",
+      obj("kinds" -> arr(provider.providedCodeActionKinds.map(k => str(k))*)), (_, _, payload, p) => {
+        import Monaco.uiThread
+        val params = MonacoCodeActionParams(p.uri, p.languageId, p.value,
+          payload.get("range").filter(_.isObj).map(_.as[MonacoRange]).getOrElse(MonacoRange.collapsed(p.position)),
+          payload.get("markers").filter(_.isArr).map(_.asVector.toList.map(MonacoMarker.fromJson)).getOrElse(Nil),
+          MonacoCodeActionTriggerKind.fromWire(Wire.int(payload, "trigger")),
+          payload.get("only").filter(_.isStr).map(_.asString), p.token)
+        provider.provideCodeActions(params).map(list => arr(list.map(_.toJson)*))
+      }, (bridge, _, payload, token) => {
+        import Monaco.uiThread
+        val chosen = MonacoCodeAction.fromJson(payload.get("action").getOrElse(obj()))
+        val resolved = (chosen.edit, provider.resolveCodeAction) match {
+          case (None, Some(resolve)) => resolve(chosen, token)
+          case _ => Future.successful(chosen)
+        }
+        resolved.flatMap { action =>
+          val applied = action.edit match {
+            case Some(edit) => MonacoWorkspace.applying(edit, Some(bridge))
+            case None => Future.successful(MonacoWorkspaceEditResult())
+          }
+          applied.map { result =>
+            if (!result.applied) obj("failed" -> arr(result.failed.map(u => str(u))*))
+            else action.command match {
+              // the app's own run here; Monaco's in the editor the action was chosen in
+              case Some(command) if !runCommand(command) => obj("command" -> command.toJson)
+              case _ => obj()
+            }
+          }
+        }
+      })
+
+  /** Rename symbol (MonacoRenameProvider): the edits it answers applied across their files (MonacoWorkspace), open
+    * files as one undo step each; a file that could not take its edits is named in the message Monaco shows. */
+  def registerRenameProvider(languageId: String, provider: MonacoRenameProvider): Future[MonacoDisposable] =
+    register(languageId, "languages.registerRenameProvider", obj("prepares" -> bool(provider.prepareRename.nonEmpty)),
+      (bridge, kind, payload, p) => {
+        import Monaco.uiThread
+        if (kind == "language.renameLocation.request") {
+          provider.prepareRename match {
+            case Some(prepare) => prepare(p).map {
+              case Right(location) => obj("range" -> location.range.json, "text" -> str(location.text))
+              case Left(reason) => obj("rejectReason" -> str(reason))
+            }
+            case None => Future.successful(Null)
+          }
+        }
+        else provider.provideRenameEdits(MonacoRenameParams(p.uri, p.languageId, p.value, p.position,
+          Wire.string(payload, "newName"), p.token)).flatMap {
+          // Monaco no longer waiting (the rename box closed): nothing is changed
+          case Some(edit) if !p.token.isCancellationRequested => MonacoWorkspace.applying(edit, Some(bridge)).map { result =>
+            if (result.applied) obj("changed" -> arr(result.changed.map(u => str(u))*))
+            else obj("rejectReason" -> str("Not renamed in " + result.failed.mkString(", ")))
+          }
+          case _ => Future.successful(Null)
+        }
+      })
+
+  /** Format Document (`editor.action.formatDocument`): the edits that format the whole document, made as one undo step. */
+  def registerDocumentFormattingEditProvider(languageId: String, provider: MonacoFormattingProvider): Future[MonacoDisposable] =
+    formatting(languageId, "languages.registerDocumentFormattingEditProvider", provider)
+
+  /** Format Selection (`editor.action.formatSelection`): the edits that format a range of the document. */
+  def registerDocumentRangeFormattingEditProvider(languageId: String, provider: MonacoFormattingProvider): Future[MonacoDisposable] =
+    formatting(languageId, "languages.registerDocumentRangeFormattingEditProvider", provider)
+
+  private def formatting(languageId: String, method: String, provider: MonacoFormattingProvider): Future[MonacoDisposable] =
+    register(languageId, method, obj(), (_, _, payload, p) => {
+      import Monaco.uiThread
+      provider.provideFormattingEdits(MonacoFormattingParams(p.uri, p.languageId, p.value,
+        payload.get("range").filter(_.isObj).map(_.as[MonacoRange]), Wire.int(payload, "tabSize"),
+        Wire.bool(payload, "insertSpaces"), p.token)).map(MonacoTextEdit.json)
+    })
+
+  /** Go to Implementations (`editor.action.goToImplementation`, Ctrl+F12). */
+  def registerImplementationProvider(languageId: String, provider: MonacoLocationProvider): Future[MonacoDisposable] =
+    locations(languageId, "languages.registerImplementationProvider", provider)
+
+  /** Go to Type Definition (`editor.action.goToTypeDefinition`). */
+  def registerTypeDefinitionProvider(languageId: String, provider: MonacoLocationProvider): Future[MonacoDisposable] =
+    locations(languageId, "languages.registerTypeDefinitionProvider", provider)
+
+  /** Go to Declaration (`editor.action.revealDeclaration`). */
+  def registerDeclarationProvider(languageId: String, provider: MonacoLocationProvider): Future[MonacoDisposable] =
+    locations(languageId, "languages.registerDeclarationProvider", provider)
+
+  private def locations(languageId: String, method: String, provider: MonacoLocationProvider): Future[MonacoDisposable] =
+    register(languageId, method, obj(), (_, _, _, p) => {
+      import Monaco.uiThread
+      provider.provideLocations(p).map(list => if (list.isEmpty) Null else arr(list.map(_.toJson)*))
+    })
 
   private var openers: List[(Int, (String, Option[MonacoRange]) => Boolean)] = Nil
   private var resolver: Option[String => Future[Option[MonacoModelSource]]] = None
@@ -184,7 +281,7 @@ object MonacoLanguages {
   }
 
   private def register(languageId: String, method: String, args: Json,
-                       answer: (String, Json, MonacoProviderParams) => Future[Json],
+                       answer: (MonacoBridge, String, Json, MonacoProviderParams) => Future[Json],
                        plain: (MonacoBridge, String, Json, MonacoCancellationToken) => Future[Json] =
                          (_, _, _, _) => Future.successful(Null)): Future[MonacoDisposable] = {
     import Monaco.uiThread
@@ -237,7 +334,7 @@ object MonacoLanguages {
             text.flatMap { value =>
               val params = MonacoProviderParams(uri, Wire.string(payload, "languageId"), value,
                 MonacoPosition(Wire.int(payload, "line"), Wire.int(payload, "column")), token)
-              entry.answer(kind, payload, params)
+              entry.answer(bridge, kind, payload, params)
             }
           }
         answered.onComplete { result =>

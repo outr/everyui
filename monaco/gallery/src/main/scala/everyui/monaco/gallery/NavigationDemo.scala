@@ -12,7 +12,9 @@ import scala.concurrent.Future
 /** What a code browser needs: a model per open file (each keeping its own undo), a dirty mark and Save on
   * Primary+S (a keymap command the editor leaves to the app), go to definition, find usages, the outline, compile
   * errors, changed-line marks and blame, a range revealed and lit, and back and forward through the places jumped
-  * from (the mouse's side buttons, Primary+Alt+Left and Right). */
+  * from (the mouse's side buttons, Primary+Alt+Left and Right); and an IDE's edits: a quick fix (Alt+Enter, or the
+  * lightbulb), rename across both files (F2), Format Document (Shift+Alt+F) and Format Selection, go to implementation
+  * and to type definition, the edits to a file no editor holds going to the app (MonacoWorkspace.registerFileEditor). */
 object NavigationDemo {
   val files: List[(String, String)] = List(
     "file:///@0/demo/Greeter.scala" ->
@@ -52,6 +54,22 @@ object NavigationDemo {
       }
     }
 
+  /** `text` re-indented by its braces, `tabSize` a level, with spaces or a tab: an edit for each line whose indentation
+    * changes, among the lines in `lines` (every line when it is empty). */
+  def indented(text: String, tabSize: Int, insertSpaces: Boolean, lines: Range = 1 to 0): List[MonacoTextEdit] = {
+    var depth = 0
+    text.split("\n", -1).toList.zipWithIndex.flatMap { case (line, i) =>
+      val trimmed = line.dropWhile(c => c == ' ' || c == '\t')
+      val level = if (trimmed.startsWith("}")) depth - 1 else depth
+      depth += trimmed.count(_ == '{') - trimmed.count(_ == '}')
+      val wanted = if (trimmed.isEmpty) "" else if (insertSpaces) " " * (tabSize * math.max(0, level)) else "\t" * math.max(0, level)
+      val has = line.length - trimmed.length
+      if ((lines.isEmpty || lines.contains(i + 1)) && line.substring(0, has) != wanted)
+        Some(MonacoTextEdit(MonacoRange(i + 1, 1, i + 1, has + 1), wanted))
+      else None
+    }
+  }
+
   /** Every whole-word use of `word` in `text`. */
   def uses(text: String, word: String): List[MonacoRange] =
     if (word.isEmpty) Nil
@@ -69,6 +87,16 @@ object NavigationDemo {
     val saved = scala.collection.mutable.Map.empty[String, Boolean]
 
     def name(uri: String): String = uri.substring(uri.lastIndexOf('/') + 1)
+    // the files as the app keeps them: what one no editor has made yet is made from, and where its edits are written
+    val texts = scala.collection.mutable.Map(files*)
+    // every file's text, the one asked about as the editor has it (the other as the app last had it)
+    def current(uri: String, value: String): List[(String, String)] =
+      files.map { case (u, _) => u -> (if (u == uri) value else texts.getOrElse(u, "")) }
+    // the files a model has been made for in the editor: their edits are made there, and kept here as they are made
+    val made = scala.collection.mutable.Set.empty[String]
+    def kept(edit: MonacoWorkspaceEdit): Unit = edit.changes.foreach { case (uri, edits) =>
+      if (made.contains(uri)) MonacoTextEdit.applyTo(texts.getOrElse(uri, ""), edits).foreach(text => texts(uri) = text)
+    }
 
     val providers = Future.sequence(List(
       MonacoLanguages.registerDefinitionProvider("scala", MonacoDefinitionProvider { p =>
@@ -101,8 +129,70 @@ object NavigationDemo {
           MonacoDocumentSymbol(word, symbol, MonacoRange(at.startLine, 1, at.endLine, at.endColumn), Some(at))
         })
       }, "demo"),
+      // Alt+Enter (or the lightbulb) on greet(42): the argument taken out here, or greet given a parameter in
+      // Greeter.scala, that one's edit made only once it is chosen
+      MonacoLanguages.registerCodeActionProvider("scala", MonacoCodeActionProvider.resolving(MonacoCodeActionKind.QuickFix) { p =>
+        Future.successful(p.markers.filter(_.message.startsWith("too many arguments")).flatMap { m =>
+          val argument = MonacoRange(m.range.startLine, m.range.endColumn + 1, m.range.startLine, m.range.endColumn + 3)
+          List(
+            MonacoCodeAction("Remove the argument", Some(MonacoCodeActionKind.QuickFix), isPreferred = true,
+              edit = Some(MonacoWorkspaceEdit.of(p.uri -> List(MonacoTextEdit(argument, "")))), diagnostics = List(m)),
+            MonacoCodeAction("Give greet a parameter (Greeter.scala)", Some(MonacoCodeActionKind.QuickFix),
+              diagnostics = List(m), data = Some("parameter")))
+        })
+      } { (action, _) =>
+        log.say("resolved " + action.title)
+        val edit = MonacoWorkspaceEdit.of(files.head._1 ->
+          List(MonacoTextEdit.insert(MonacoPosition(7, 13), "times: Int")))
+        kept(edit)
+        Future.successful(action.copy(edit = Some(edit)))
+      }),
+      // F2 on a name declared in these files: every use of it in both, the file not open written by the app below
+      MonacoLanguages.registerRenameProvider("scala", MonacoRenameProvider.preparing { p =>
+        val word = IntelliSenseDemo.wordAt(p.value, p.position.line, p.position.column)
+        val declared = current(p.uri, p.value).exists { case (_, text) => declarations(text).exists(_._2 == word) }
+        Future.successful(uses(p.value, word).find(r => r.startLine == p.position.line && r.startColumn <= p.position.column &&
+          p.position.column <= r.endColumn) match {
+          case Some(r) if declared => Right(MonacoRenameLocation(r, word))
+          case _ => Left("Only a name declared in these files can be renamed")
+        })
+      } { p =>
+        val word = IntelliSenseDemo.wordAt(p.value, p.position.line, p.position.column)
+        val edit = MonacoWorkspaceEdit(current(p.uri, p.value).map { case (uri, text) =>
+          uri -> uses(text, word).map(r => MonacoTextEdit(r, p.newName))
+        }.filter(_._2.nonEmpty).toMap)
+        kept(edit)
+        log.say(s"rename $word to ${p.newName} in ${edit.changes.keys.map(name).mkString(", ")}")
+        Future.successful(Some(edit))
+      }),
+      // Shift+Alt+F, and Format Selection: re-indented by the braces, at the editor's tab size
+      MonacoLanguages.registerDocumentFormattingEditProvider("scala", MonacoFormattingProvider(p =>
+        Future.successful(indented(p.value, p.tabSize, p.insertSpaces)))),
+      MonacoLanguages.registerDocumentRangeFormattingEditProvider("scala", MonacoFormattingProvider(p =>
+        Future.successful(indented(p.value, p.tabSize, p.insertSpaces,
+          p.range.map(r => r.startLine to r.endLine).getOrElse(1 to 0))))),
+      // Go to Implementations on a method's name: its body; Go to Type Definition on greeter: the class Greeter
+      MonacoLanguages.registerImplementationProvider("scala", MonacoLocationProvider { p =>
+        val word = IntelliSenseDemo.wordAt(p.value, p.position.line, p.position.column)
+        Future.successful(current(p.uri, p.value).flatMap { case (uri, text) =>
+          declarations(text).filter(d => d._1 == "def" && d._2 == word).map(d => MonacoLocation(uri, d._3))
+        })
+      }),
+      MonacoLanguages.registerTypeDefinitionProvider("scala", MonacoLocationProvider { p =>
+        val word = IntelliSenseDemo.wordAt(p.value, p.position.line, p.position.column)
+        Future.successful(current(p.uri, p.value).flatMap { case (uri, text) =>
+          declarations(text).filter(d => d._1 == "class" && d._2.equalsIgnoreCase(word)).map(d => MonacoLocation(uri, d._3))
+        })
+      }),
+      // a rename's or a fix's edits to a file no editor has made yet: written to the app's own copy
+      MonacoWorkspace.registerFileEditor { (uri, edits) =>
+        val written = MonacoTextEdit.applyTo(texts.getOrElse(uri, ""), edits)
+        written.foreach(text => texts(uri) = text)
+        log.say(s"${if (written.nonEmpty) "wrote" else "could not write"} ${edits.size} edits to ${name(uri)}")
+        Future.successful(written.nonEmpty)
+      },
       // a file no editor has shown yet, for the peek widget and go to definition: the app's own copy
-      MonacoLanguages.registerModelResolver(uri => Future.successful(files.find(_._1 == uri).map(f => MonacoModelSource(f._2, "scala"))))))
+      MonacoLanguages.registerModelResolver(uri => Future.successful(texts.get(uri).map(MonacoModelSource(_, "scala"))))))
 
     // the compile errors, changed lines and blame of the file showing
     var marks: List[String] = Nil
@@ -120,6 +210,7 @@ object NavigationDemo {
     controller.ready.foreach { _ =>
       // the first file only: the other is made when it is first needed, by the resolver or its tab
       controller.createModel(files.head._2, "scala", Some(files.head._1)).foreach { _ =>
+        made += files.head._1
         controller.switchToModel(open()).foreach(_ => decorate(open()))
       }
     }
@@ -132,8 +223,9 @@ object NavigationDemo {
     def show(uri: String, at: Option[MonacoRange]): Unit = {
       open @= uri
       tabs.value @= name(uri)
-      val text = files.find(_._1 == uri).map(_._2).getOrElse("")
+      val text = texts.getOrElse(uri, "")
       controller.createModel(text, "scala", Some(uri)).flatMap(_ => controller.switchToModel(uri)).foreach { _ =>
+        made += uri
         decorate(uri)
         at.foreach { r =>
           controller.setPosition(r.start)
@@ -157,6 +249,7 @@ object NavigationDemo {
       jumped()
       show(location.uri, Some(location.range))
     }
+    controller.onDidChangeContent.attach(text => texts(open()) = text)
     controller.onDidChangeCursor.attach { c =>
       log.say(s"cursor ${c.position.line}:${c.position.column} by ${c.source} (${c.reason})")
       if (c.isJump) jumped()
@@ -186,6 +279,7 @@ object NavigationDemo {
     val reveal = new Button("Reveal line 7", () => controller.revealAndHighlight(MonacoRange(7, 1, 7, 40), lines = true), ButtonStyle.Tonal)
     // the outline opens in the editor, which needs the focus back from the button
     val outline = new Button("Outline", () => controller.focus().foreach(_ => controller.trigger("editor.action.quickOutline")), ButtonStyle.Tonal)
+    val format = new Button("Format", () => controller.focus().foreach(_ => controller.formatDocument()), ButtonStyle.Tonal)
 
     val editor = new MonacoEditor(controller)
     val body = new Container {
@@ -196,7 +290,7 @@ object NavigationDemo {
       log.size.height @= 120.0
       children ++= List(editor, log)
     }
-    new DemoPage(demo, body, List(tabs, dirty, reveal, outline), () => {
+    new DemoPage(demo, body, List(tabs, dirty, reveal, outline, format), () => {
       GalleryScreen.keymap.remove(save.id)
       GalleryScreen.keymap.remove(back.id)
       GalleryScreen.keymap.remove(forward.id)

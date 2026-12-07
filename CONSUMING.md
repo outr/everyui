@@ -10421,6 +10421,58 @@ MonacoCompletionItem("Future", MonacoCompletionKind.Class, "Future",
   no longer read). `wordBasedSuggestionsByLanguage = Some(Map("scala" -> MonacoWordBasedSuggestions.Off))` sets it per
   language over that editor-wide default, set again as the editor shows another model or its model changes language.
 
+**An IDE's edits (0.1.86).** Code actions, rename, formatting and the other jumps are providers as the rest are, and
+their edits across files are made by EveryUI, file by file, wherever each file is:
+
+```scala
+MonacoLanguages.registerCodeActionProvider("scala", MonacoCodeActionProvider.resolving(MonacoCodeActionKind.QuickFix) { p =>
+  // p.range, p.markers (the diagnostics there, as MonacoMarker), p.trigger (Invoke or Auto), p.only, p.token
+  lsp.codeActions(p).map(_.map(a => MonacoCodeAction(a.title, Some(MonacoCodeActionKind.QuickFix), isPreferred = a.preferred,
+    edit = None, command = None, diagnostics = p.markers, disabled = None, data = Some(a.json))))
+} { (action, token) => lsp.resolve(action.data).map(edit => action.copy(edit = Some(edit))) })
+
+MonacoLanguages.registerRenameProvider("scala", MonacoRenameProvider.preparing { p =>
+  lsp.prepareRename(p).map(_.toRight("Cannot rename this").map(r => MonacoRenameLocation(r.range, r.placeholder)))
+} { p => lsp.rename(p.uri, p.position, p.newName) })        // Future[Option[MonacoWorkspaceEdit]]
+
+MonacoLanguages.registerDocumentFormattingEditProvider("scala", MonacoFormattingProvider(p =>
+  lsp.format(p.uri, p.tabSize, p.insertSpaces)))           // List[MonacoTextEdit]; p.range on the range one
+MonacoLanguages.registerDocumentRangeFormattingEditProvider("scala", MonacoFormattingProvider(p => lsp.format(p)))
+MonacoLanguages.registerImplementationProvider("scala", MonacoLocationProvider(p => lsp.implementation(p)))
+MonacoLanguages.registerTypeDefinitionProvider("scala", MonacoLocationProvider(p => lsp.typeDefinition(p)))
+MonacoLanguages.registerDeclarationProvider("scala", MonacoLocationProvider(p => lsp.declaration(p)))
+
+MonacoWorkspace.registerFileEditor((uri, edits) => files.write(uri, edits))   // Future[Boolean]: a file no editor holds
+MonacoWorkspace.applyWorkspaceEdit(edit).foreach(r => if (!r.applied) warn(r.failed))   // MonacoWorkspaceEditResult
+```
+
+- A `MonacoCodeAction` is `title`, `kind` (`MonacoCodeActionKind.QuickFix`, `Refactor`, `RefactorExtract`,
+  `RefactorInline`, `RefactorRewrite`, `Source`, `SourceOrganizeImports`, `SourceFixAll`, or any LSP kind string),
+  `isPreferred` (the one `editor.action.autoFix` applies), `edit` (a `MonacoWorkspaceEdit`), `command` (a
+  `MonacoCommand`), `diagnostics`, `disabled` (shown greyed with the reason) and `data` (the app's own, given back).
+  The provider's kinds (`MonacoCodeActionProvider(kinds*)`) are Monaco's `providedCodeActionKinds`.
+- An action chosen without its edit is resolved first (`resolveCodeAction`, given the action as it was given); one
+  that has it is not. Its edit is then made, and then its command: one the app registered
+  (`MonacoLanguages.registerCommand`) runs in the app, one of Monaco's in the editor. A file that could not take the
+  edit is left as it was and the command is not run.
+- Alt+Enter opens the quick fixes at the caret (Monaco's Ctrl+. still does); on a touch screen a tap on the lightbulb
+  opens its menu.
+- Rename: `preparing` answers `Right(MonacoRenameLocation(range, text))` (the symbol, its text the box's placeholder)
+  or `Left(reason)`, which Monaco shows instead of the box; `MonacoRenameProvider(f)` alone never refuses. The edit the
+  provider answers is made (Monaco itself is given nothing to make); a file that could not take it is named in
+  Monaco's message, the others made. Once Monaco stops waiting (the box closed), what the app answers is not made.
+- Formatting answers `MonacoTextEdit`s against the text as given: `p.tabSize`, `p.insertSpaces`, and on the range
+  provider `p.range`. Shift+Alt+F, Format Selection, `controller.formatDocument()`.
+- Implementation, type definition and declaration answer `MonacoLocation`s; one in a file the editor does not show
+  goes through `onOpenLocation` / the opener and the model resolver as go to definition does.
+- A `MonacoWorkspaceEdit(changes: Map[uri, List[MonacoTextEdit]])` (or `MonacoWorkspaceEdit.of(uri -> edits, ...)`)
+  is made file by file: a `MonacoModels` model's edits as one undo step in every editor showing it (or on its text
+  when none does yet), a model of the app's in a Monaco (`createModel`, an editor's own) there, as one undo step,
+  anything else through the file editor (one at a time; registering another replaces it). Each file's edits are made
+  all or none: a range outside its text, or two that overlap, leaves it as it was and in `failed`. The edits are heard
+  as the user's (`onDidChangeContent`, `dirty`). `MonacoWorkspaceEditResult(changed, failed)`, `applied` when none
+  failed. The same file-by-file rule makes a code action's and a rename's edits.
+
 `MonacoDiffEditor` / `MonacoDiffController` are the diff editor. `changes` (and `onDidUpdateDiff`) are its changed regions as
 `MonacoLineChange`s, with their character changes; `checks` puts checkboxes in the modified gutter, a change's or a
 line's, ticked as the app says, and `onGutterClick` hears a click on one with the change it belongs to;
