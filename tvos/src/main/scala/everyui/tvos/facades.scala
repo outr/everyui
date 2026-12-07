@@ -308,6 +308,10 @@ class SGNode
 @native object uiWebClear {
   def apply(node: SGNode, clear: Boolean): Unit = native.value
 }
+/** The colour scheme ("light" or "dark") sandboxed pages' framing documents are in: the theme's, put on each shown. */
+@native object uiWebScheme {
+  def apply(scheme: String): Unit = native.value
+}
 @native object uiWebRun {
   def apply(node: SGNode, script: String): Unit = native.value
 }

@@ -36,6 +36,8 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
   // unsandboxed, its links stay in the view, as they do once a sandbox is taken off: a web view with no client of its
   // own hands every link (and so every download) to the system's browser, and the app is left
   view.setWebViewClient(new WebViewClient)
+  // its framing document in the theme's colour scheme, as it changes (`declareScheme`)
+  WebSandbox.follow(this)
 
   /** Whether the page is sandboxed: told nothing, and heard only where the app asked (`hear`). */
   def sandboxed: Boolean = flags.nonEmpty
@@ -82,6 +84,7 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
   // it posts to its parent handed to the bridge, and an ask posted to this document handed on to it
   private def host(): String = {
     shown += 1
+    val scheme = WebSandbox.scheme
     def attr(s: String): String = s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;")
     val listen = if (!hearing) "" else "<script>(function () { var w = window, b = w[" +
       everyui.component.EmbedGuest.quote(bridge) + "]; function page() { var f = document.querySelector('iframe'); " +
@@ -90,8 +93,9 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
       "if (!page() || e.source !== page() || !b) return; " +
       "b.postMessage(typeof d === 'string' ? d : JSON.stringify(d)); }); })();</script>"
     "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">" +
-      "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>html,body{margin:0;width:100%;" +
-      "height:100%;overflow:hidden;background:transparent}iframe{display:block;border:0;width:100%;height:100%}</style>" +
+      "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"color-scheme\" content=\"" +
+      scheme + "\"><style>:root{color-scheme:" + scheme + "}html,body{margin:0;width:100%;height:100%;overflow:hidden;" +
+      "background:transparent}iframe{display:block;border:0;width:100%;height:100%}</style>" +
       listen + "</head><body><iframe sandbox=\"" + attr(flags.getOrElse(Set.empty).toList.sorted.mkString(" ")) +
       "\" allow=\"autoplay; encrypted-media; fullscreen\" src=\"" + attr(framedSource) + "\"></iframe></body></html>"
   }
@@ -107,6 +111,15 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
       catch { case _: java.io.IOException => None }
     }
     else None
+
+  /** The theme's colour scheme put on the framing document shown (the theme changed since it was made, or before it came):
+    * its root's `color-scheme` and its `<meta>`'s, as the web's app document follows it, so a page of the same scheme
+    * is drawn clear over it rather than on an opaque canvas of its own. Unsandboxed, the page is its own document and
+    * nothing is put on it. */
+  private[render] def declareScheme(): Unit = view.post(() => if (sandboxed && source.nonEmpty)
+    view.evaluateJavascript("(function (s) { var r = document.documentElement; if (!r) return; r.style.colorScheme = s; " +
+      "var m = document.querySelector('meta[name=color-scheme]'); if (m) m.setAttribute('content', s); })('" +
+      WebSandbox.scheme + "')", null))
 
   /** A sandboxed page's frame sent to `url` (a new window it opened, the top it navigated): where a page may go,
     * sandboxed as it was. */
@@ -144,6 +157,26 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
 }
 
 object WebSandbox {
+  /** The colour scheme framing documents are made in: the theme's (Theme.colorScheme), followed from the first
+    * sandbox on. Chromium draws a frame whose scheme is not its embedder's on an opaque canvas of its own, so a clear
+    * page saying `color-scheme: dark` in a framing document that said nothing (light) was drawn on black. */
+  @volatile private[render] var scheme: String = "light"
+  // the sandboxes alive, each told as the scheme changes (held weakly: a page let go goes)
+  private val live = java.util.Collections.newSetFromMap(new java.util.WeakHashMap[WebSandbox, java.lang.Boolean]())
+  private var following = false
+
+  private[render] def follow(sandbox: WebSandbox): Unit = live.synchronized {
+    live.add(sandbox)
+    if (!following) {
+      following = true
+      scheme = reactify.Val.untracked(everyui.theme.Theme.colorScheme())
+      everyui.theme.Theme.colorScheme.attach { now =>
+        scheme = now
+        live.synchronized(new java.util.ArrayList[WebSandbox](live)).forEach(_.declareScheme())
+      }
+    }
+  }
+
   /** Where a sandboxed page's framing document is, which nothing is fetched from (SandboxClient answers it). */
   val Host: String = "everyui-sandbox.invalid"
   /** An asset's address in a web view. */

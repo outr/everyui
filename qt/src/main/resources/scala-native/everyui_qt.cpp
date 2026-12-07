@@ -3340,15 +3340,19 @@ public:
           return true;
         }
         // in an embed's web view: told to the program as on its embed, and then the guest's, which places its caret, selects
-        // and scrolls by it (taken from it, a guest never heard a click)
+        // and scrolls by it (taken from it, a guest never heard a click). A drag that starts in it is the guest's alone, as
+        // a drag in a browser's iframe never reaches the page round it: its moves with a button held are not told (a
+        // scroll the guest was in dragged with them, some 180 px as words were selected in an email: Voidcraft's report
+        // of 2026-12-07), its press and release are
+        const bool guestDrag = m->type() == QEvent::MouseMove && m->buttons() != Qt::NoButton;
         if (inEmbed(w)) {
-          pointer(w, m);
+          if (!guestDrag) pointer(w, m);
           return false;
         }
         // on the quick renderer's guest, the embed's node what lies on top here: the same, the guest's through its
         // window
         if (w->property("euiGuest").isValid()) {
-          pointer(w, m);
+          if (!guestDrag) pointer(w, m);
           toGuest(w, e);
           return true;
         }

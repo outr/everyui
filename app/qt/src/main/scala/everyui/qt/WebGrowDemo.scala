@@ -13,14 +13,25 @@ import everyui.ui
   * the view is hidden as it is made and shown that long after, as a tab restored after a restart shows a view first at
   * a size its page did not load at. `--below=<px>` adds that much room under the view. Logs `webgrow up <address>`,
   * `webgrow height <px>` as it is set, `webgrow heard <words>` for whatever the page says, and `webgrow shown` (once the
-  * walk can hear it); with `--watch=1`, `webgrow scroll <offset>` as the scroll moves. */
+  * walk can hear it); with `--watch=1`, `webgrow scroll <offset>` as the scroll moves. `--ground=<rrggbb>` is the
+  * window's ground the view sits on (grey by default); `--theme=light` or `dark` the theme's palette, which F8 switches
+  * to the other, logging `webgrow theme <scheme>` (Theme.colorScheme). */
 object WebGrowDemo {
   val top: Double = 120.0
   val margin: Double = 20.0
 
   def run(): Unit = {
     def arg(name: String): String = Host.args.getOrElse(name, "")
-    ui.backgroundColor @= everyui.Color.fromHex("#808080")
+    ui.backgroundColor @= everyui.Color.fromHex("#" + (if (arg("ground").nonEmpty) arg("ground") else "808080"))
+    if (arg("theme").nonEmpty) {
+      def show(scheme: String): Unit = {
+        everyui.theme.Theme.palette @= (if (scheme == "light") everyui.theme.Palette.light else everyui.theme.Palette.dark)
+        Platform.log("webgrow theme " + everyui.theme.Theme.colorScheme())
+      }
+      show(arg("theme"))
+      everyui.keymap.Keymap.global.add("webgrow.theme", "Theme", everyui.keymap.Chord.parse("F8"))(
+        show(if (everyui.theme.Theme.colorScheme() == "light") "dark" else "light"))
+    }
     val scroll = new ScrollContainer
     scroll.size.width := ui.size.width()
     scroll.size.height := ui.size.height()

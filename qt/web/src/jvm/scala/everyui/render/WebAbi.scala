@@ -18,6 +18,8 @@ object WebAbi {
   def eui_web_sandbox(node: Long, flags: Int, script: String): Unit =
     Frame(f => WebLib.eui_web_sandbox(node, flags, f.str(script)))
   def eui_web_clear(node: Long, on: Int): Unit = WebLib.eui_web_clear(node, on)
+  /** The colour scheme ("light" or "dark") sandboxed pages' frames are in: the theme's, followed as it changes. */
+  def eui_web_scheme(scheme: String): Unit = Frame(f => WebLib.eui_web_scheme(f.str(scheme)))
   def eui_web_auth(node: Long, action: Int, value: String): Unit = Frame(f => WebLib.eui_web_auth(node, action, f.str(value)))
   /** Whether the web engine plays a sound or a video of content type `kind`, by its own answers, never waited for: 1 or 0. */
   def eui_web_plays(kind: String): Int = Frame(f => WebLib.eui_web_plays(f.str(kind)))

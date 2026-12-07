@@ -308,6 +308,10 @@ void eui_web_go(uint64_t node, const char *url);
 void eui_web_agent(uint64_t node, const char *agent);
 void eui_web_sandbox(uint64_t node, int32_t flags, const char *script);
 void eui_web_clear(uint64_t node, int32_t on);
+// the colour scheme ("light" or "dark") a sandboxed page's frame is in, as the app's document declares the theme's on
+// the web (everyui.theme.Theme.colorScheme): its host document's, followed as it changes, so a page of the same scheme
+// is drawn clear over it rather than on an opaque canvas of its own
+void eui_web_scheme(const char *scheme);
 // a security key's request on a WebView's page (Qt WebEngine's WebAuthn, from Qt 6.7), told as EUI_WEB_AUTH as it changes:
 // a its state (1 an account to choose, 2 a PIN, 3 the key to touch, 4 failed, 5 cancelled, 6 done), text the site then,
 // a line each, the accounts' names; the PIN's reason (0 set, 1 change, 2 asked), error, least length and attempts left;

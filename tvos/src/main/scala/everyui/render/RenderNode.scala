@@ -731,7 +731,20 @@ object Nodes {
 
   /** A page of the web: a WKWebView on iOS, its page lent `<bridge>.postMessage("...")`; an empty view on tvOS,
     * which has no WebKit. */
-  def web(bridge: String): RenderNode = new RenderNode(uiWeb(bridge))
+  def web(bridge: String): RenderNode = {
+    followScheme()
+    new RenderNode(uiWeb(bridge))
+  }
+
+  // the theme's colour scheme (Theme.colorScheme) given to sandboxed pages' framing documents (uiWebScheme), from the
+  // first page on and as it changes, as the web's app document declares it: a page of the same scheme is drawn clear
+  // over its frame rather than on an opaque canvas of its own
+  private var followingScheme = false
+  private def followScheme(): Unit = if (!followingScheme) {
+    followingScheme = true
+    uiWebScheme(reactify.Val.untracked(everyui.theme.Theme.colorScheme()))
+    everyui.theme.Theme.colorScheme.attach(scheme => uiWebScheme(scheme))
+  }
 
   /** An embed's box (everyui.component.Embed): a plain view, which holds its fallback. */
   def embed(name: String, site: everyui.component.EmbedSite): RenderNode = container()

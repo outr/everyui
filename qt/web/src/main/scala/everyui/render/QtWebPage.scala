@@ -55,6 +55,7 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
   private[everyui] val auth: QtWebAuth = new QtWebAuth(everyui.Window.current, (action, value) =>
     if (!released) WebAbi.eui_web_auth(node.sg, action, value))
   Host.onNodeEvent(node.sg, Ids.WebAuth, (state, _, text) => if (!released) auth.heard(state.toInt, text))
+  QtWebPage.followScheme()
   WebAbi.eui_web_page(node.sg, mark)
   settle()
 
@@ -163,6 +164,17 @@ object QtWebPage {
 
   /** `address` as a trace says it: its first 120 characters. */
   def said(address: String): String = if (address.length <= 120) address else address.substring(0, 120) + "…"
+
+  // The theme's colour scheme (Theme.colorScheme) given to the layer for the documents sandboxed pages are framed in
+  // (`eui_web_scheme`), from the first page on and as it changes, as the web's app document declares it: Chromium draws
+  // a frame whose scheme is not its embedder's on an opaque canvas of its own, so a clear page of the theme's scheme in
+  // a host that declared none was drawn on black (Voidcraft's report of 2026-12-07)
+  private var followingScheme = false
+  private[render] def followScheme(): Unit = if (!followingScheme) {
+    followingScheme = true
+    WebAbi.eui_web_scheme(reactify.Val.untracked(everyui.theme.Theme.colorScheme()))
+    everyui.theme.Theme.colorScheme.attach(scheme => WebAbi.eui_web_scheme(scheme))
+  }
 
   /** Where a source is read from: an address as it is (`https:`, `http:`, `file:`, `data:`, `Files.source`'s); a
     * site-absolute path (`/pages/help.html`) the app's own file under its assets where it has one, else its server's

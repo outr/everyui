@@ -295,17 +295,45 @@ void framed(uint64_t id, const QString &url) {
   showPage(g);
 }
 
+// The colour scheme the host documents are in (`eui_web_scheme`): the theme's, as the web's app document declares it
+// (everyui.theme.Theme.colorScheme). Chromium draws an opaque canvas of its own (#121212 dark, white light) behind a
+// frame whose scheme is not its embedder's, whatever the page's background, so a clear page saying `color-scheme: dark`
+// in a host that said nothing (light) was drawn on black where the web shows it clear (Voidcraft's report of
+// 2026-12-07). Each host is made in it and follows it as it changes (`declareScheme`).
+QString colorScheme = "light";
+
+// what puts the scheme on a host document already shown: its root's `color-scheme` and its `<meta>`'s
+QString schemeScript() {
+  return QString("(function (s) { var r = document.documentElement; if (!r) return; r.style.colorScheme = s; "
+                 "var m = document.querySelector('meta[name=color-scheme]'); if (m) m.setAttribute('content', s); })('%1')")
+      .arg(colorScheme);
+}
+
+// the scheme put on guest `g`'s host document, where it shows one (a sandboxed page's); run in a world of the app's own,
+// the page's script (none of the host's but where it is heard) never seeing it
+void declareScheme(Guest *g) {
+  if (!g || !g->isPage || !(g->sandbox & Sandboxed)) return;
+  if (g->page) g->page->runJavaScript(schemeScript(), QWebEngineScript::ApplicationWorld);
+  else if (g->item)
+    QMetaObject::invokeMethod(g->item, "runJavaScript", Q_ARG(QString, schemeScript()),
+                              Q_ARG(quint32, quint32(QWebEngineScript::ApplicationWorld)));
+}
+
 // the document a sandboxed page is framed in: the iframe filling it, with the app's flags, and nothing of its own to
-// see (its ground clear, so the page's own shows, or what is behind the view where it is drawn clear)
+// see (its ground clear, so the page's own shows, or what is behind the view where it is drawn clear), in the theme's
+// colour scheme (`colorScheme`)
 QByteArray hostDocument(Guest *g) {
   QStringList flags;
   for (const auto &f : flagNames)
     if (g->sandbox & f.first) flags << QString::fromLatin1(f.second);
   return QString("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">"
-                 "<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}"
-                 "iframe{display:block;border:0;width:100%;height:100%;background:transparent}</style></head>"
-                 "<body><iframe sandbox=\"%1\" allow=\"autoplay; encrypted-media; fullscreen\" src=\"%2\"></iframe>"
-                 "</body></html>").arg(flags.join(' ').toHtmlEscaped(), g->url.toHtmlEscaped()).toUtf8();
+                 "<meta name=\"color-scheme\" content=\"%3\">"
+                 "<style>:root{color-scheme:%3}html,body{margin:0;width:100%;height:100%;overflow:hidden;"
+                 "background:transparent}iframe{display:block;border:0;width:100%;height:100%;background:transparent}"
+                 "</style></head><body><iframe sandbox=\"%1\" allow=\"autoplay; encrypted-media; fullscreen\" "
+                 "src=\"%2\"></iframe></body></html>")
+      .arg(flags.join(' ').toHtmlEscaped(), g->url.toHtmlEscaped(), colorScheme)
+      .toUtf8();
 }
 
 // the pages' schemes: each sandboxed page's host document, by its address (frame/<guest>/<n>)
@@ -679,6 +707,49 @@ struct Follow : QObject {
   }
 };
 
+// whether guest `g` has the keys: under the quick renderer its item's active focus, or its embed's node's (which hands
+// them on to it); under raster its view or a widget in it (the proxy Qt WebEngine makes)
+bool focused(Guest *g) {
+  if (g->item) {
+    if (g->item->hasActiveFocus()) return true;
+    Node *n = node(g->id);
+    return n && n->widget->hasFocus();
+  }
+  if (!g->view) return false;
+  QWidget *f = QApplication::focusWidget();
+  return f && (f == g->view || g->view->isAncestorOf(f));
+}
+
+// guest `g`'s focus taken from it, as a browser's press outside an iframe blurs it: its page told so (`blur`,
+// `document.hasFocus()` false), its selection drawn as not focused, and the keys its window's root's, the app's
+void blur(Guest *g) {
+  if (g->item && g->item->hasActiveFocus() && g->item->window()) g->item->window()->contentItem()->forceActiveFocus();
+  if (Win *w = winOf(g->id); w && node(w->root)) node(w->root)->widget->setFocus(Qt::OtherFocusReason);
+}
+
+// A press anywhere in a window but on a guest takes the focus from the guest there that has it (`blur`), as in a
+// browser, under either renderer. The focus was let go only as it went elsewhere, and a press on what takes none (words,
+// a box, most of the screen) moved none: the guest kept the keys and its selection lit (Voidcraft's report of
+// 2026-12-07). Heard of the application before the layer's own input, being installed after it (`start`); a press on
+// the guest itself, or on a widget in its view, is its own.
+struct PressAway : QObject {
+  bool eventFilter(QObject *o, QEvent *e) override {
+    if (e->type() != QEvent::MouseButtonPress || !o->isWidgetType()) return false;
+    auto *w = static_cast<QWidget *>(o);
+    QList<uint64_t> away;
+    for (Guest *g : guests) {
+      Node *n = g->isTile ? nullptr : node(g->id);
+      if (!n || n->widget->window() != w->window() || !focused(g)) continue;
+      const bool inside = w == n->widget || (g->view && (w == g->view || g->view->isAncestorOf(w)));
+      if (!inside) away << g->id;
+    }
+    // (each found again: what a guest's going tells the program may let another go)
+    for (uint64_t id : away)
+      if (Guest *g = guests.value(id)) blur(g);
+    return false;
+  }
+};
+
 // guest `g`'s view's own widgets, which Qt WebEngine makes as its page first loads (the picture's, the view's focus
 // proxy): none stacked over the window's other widgets (Qt::WA_AlwaysStackOnTop, which Qt WebEngine sets where the
 // page is seen through), so its picture goes under them, through the hole Qt leaves; and each followed, so the focus
@@ -972,6 +1043,8 @@ void loaded(uint64_t id, bool ok) {
     else if (k->item) QMetaObject::invokeMethod(k->item, "runJavaScript", Q_ARG(QString, js));
   };
   if (k->isPage) {   // a WebView's page: its loading told (EUI_WEB_MESSAGE 4), and no channel of an embed's
+    // (a sandboxed one's host in the scheme as it is now: it may have changed since the host was asked for)
+    declareScheme(k);
     const QString said = ok ? "1" : "0";
     emitEvent(id, EUI_WEB_MESSAGE, 4, 0, &said);
   } else run(QString::fromUtf8(connect));
@@ -1031,6 +1104,9 @@ void start(bool quick) {
   }
   onBackdrop(restyleLater);
   onQuit(letGoAll);
+  auto *away = new PressAway;
+  away->setParent(qApp);
+  qApp->installEventFilter(away);
   QTimer::singleShot(0, [] { probeStart(); });   // (what the engine plays, asked as it starts, on a turn of its own)
 }
 
@@ -1597,6 +1673,16 @@ void eui_web_clear(uint64_t id, int32_t on) {
   if (!g || !g->isPage) return;
   g->clear = on != 0;
   settle(g);
+}
+
+// the colour scheme sandboxed pages' frames are in (`colorScheme`: "dark", else "light"), for the hosts made after it and
+// put on each shown now
+void eui_web_scheme(const char *said) {
+  const QString now = QString::fromUtf8(said) == "dark" ? "dark" : "light";
+  if (now == colorScheme) return;
+  colorScheme = now;
+  for (Guest *g : guests)
+    if (g->loaded) declareScheme(g);
 }
 
 // words to the guest's channel (everyuiEmbed.receive), held until its page has loaded

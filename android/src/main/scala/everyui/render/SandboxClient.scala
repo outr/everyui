@@ -31,6 +31,9 @@ class SandboxClient(forms: Boolean, sandbox: WebSandbox) extends WebViewClient {
     else new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", new java.util.HashMap[String, String](),
       new java.io.ByteArrayInputStream(Array.emptyByteArray))
   }
+
+  // the framing document loaded: the theme's colour scheme put on it, where the theme changed as it came
+  override def onPageFinished(view: WebView, url: String): Unit = sandbox.declareScheme()
 }
 
 object SandboxClient {

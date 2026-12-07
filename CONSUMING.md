@@ -7764,6 +7764,13 @@ it) holds its guests back as long, though no longer any more than that.
 - An embed's picture does not take the effects of the boxes it is in (opacity, blur, turning) on Qt, as before.
 - The pointer and the wheel over an embed belong to its guest. The layer used to take them, so Monaco placed no caret
   on a click, never scrolled, and, never focused by a click, took no typing. The app still hears a press on the embed.
+  From 0.1.86 a drag that starts in a guest (an embed's or a `WebView`'s page) is the guest's alone, as a drag in a
+  browser's iframe: the app hears its press and release but not its moves, so a `ScrollContainer` round it no longer
+  scrolls as words are selected in the page (Voidcraft's email thread moved some 180 px). And a press anywhere in the
+  window outside the guest that has the focus takes the focus from it, as a browser blurs an iframe, under either
+  renderer: its page hears `blur` (`document.hasFocus()` false), its selection is drawn as not focused, and the keys
+  are the app's again. Before, the focus left a guest only as it went to something else, and a press on words or a
+  plain box moves none, so the guest kept the keys and its selection drawn active.
 - The first embed no longer remakes the window. A window first drawn with plain pixels was destroyed and made again as
   Qt WebEngine's first view came, so it closed and opened again on the screen; whatever watches the app's window (a
   launcher that starts the app when its window goes) could then launch it again, and the running app opened a second
@@ -10164,6 +10171,11 @@ What each platform honours:
   source. Heard (`hearSandboxed`), what it posts to its parent is heard, and an `ask` is posted to it, by the frame's
   document; it is lent nothing. Downloads only with "allow-downloads". Before 0.1.80 a sandboxed page kept its address's
   origin, its cookies and storage with it.
+  From 0.1.86 the framing document is in the theme's colour scheme (`Theme.colorScheme`), followed as it changes, as
+  the web's app document is, so a clear page (`clear`) of the theme's scheme shows what is behind it; a page of the
+  other scheme is drawn on its own opaque canvas, as a browser draws a frame whose scheme is not its embedder's. From
+  0.1.80 to 0.1.85 the framing document said no scheme, so a page saying `color-scheme: dark` was drawn on #121212.
+  Android's and iOS's framing documents follow the theme's scheme the same way.
 - **The JavaFX desktop, the Roku and the Apple TV.** No engine lends a page there (`Platform.webViews()` is false), so
   the view is an empty box and `sandbox` is ignored with it.
 

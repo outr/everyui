@@ -1908,6 +1908,10 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     static var spare: WebPage? = nil
     /// Every page alive, whose handlers are roots of the collector (uiHooks) while it is.
     static let live = NSHashTable<WebPage>.weakObjects()
+    /// The colour scheme ("light" or "dark") a sandboxed page's framing document is in: the theme's (uiWebScheme), as
+    /// the web's app document declares it, so a page of the same scheme is drawn clear over it rather than on an opaque
+    /// canvas of its own, as a browser draws a frame whose scheme is not its embedder's.
+    static var scheme = "light"
 
     let content: WKUserContentController
     var bridge = ""
@@ -2054,11 +2058,24 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
             "if (e.source === w) { if (d && d.everyui === 'ask' && page()) page().postMessage(d, '*'); return; } " +
             "if (!page() || e.source !== page() || !b) return; " +
             "b.postMessage(typeof d === 'string' ? d : JSON.stringify(d)); }); })();</script>"
-        return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">" +
-            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>html,body{margin:0;width:100%;" +
-            "height:100%;overflow:hidden;background:transparent}iframe{display:block;border:0;width:100%;height:100%}</style>" +
+        // (in the theme's colour scheme, WebPage.scheme; built in parts, for the type checker)
+        let scheme = WebPage.scheme
+        let head = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">" +
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"color-scheme\" content=\"" +
+            scheme + "\">"
+        return head + "<style>:root{color-scheme:" + scheme + "}html,body{margin:0;width:100%;height:100%;" +
+            "overflow:hidden;background:transparent}iframe{display:block;border:0;width:100%;height:100%}</style>" +
             listen + "</head><body><iframe sandbox=\"" + attr(allowed) + "\" allow=\"autoplay; encrypted-media; fullscreen\" " +
             "src=\"" + attr(framed) + "\"></iframe></body></html>"
+    }
+
+    /// The theme's colour scheme put on the framing document shown (the theme changed since it was made, or as it came):
+    /// its root's `color-scheme` and its `<meta>`'s. Unsandboxed, the page is its own document and nothing is put on it.
+    func declareScheme() {
+        if !sandboxed || released || source.isEmpty { return }
+        evaluateJavaScript("(function (s) { var r = document.documentElement; if (!r) return; r.style.colorScheme = s; " +
+            "var m = document.querySelector('meta[name=color-scheme]'); if (m) m.setAttribute('content', s); })(" +
+            webJson(WebPage.scheme) + ")", completionHandler: nil)
     }
 
     /// A sandboxed page's frame sent to `url` (a new window it opened, the top it navigated), sandboxed as it was.
@@ -2156,6 +2173,9 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
 
+    // the framing document loaded: the theme's colour scheme put on it, where the theme changed as it came
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { declareScheme() }
+
     func failed(_ error: Error) {
         let e = error as NSError
         if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
@@ -2231,6 +2251,15 @@ func uiWebHearSandboxed(_ node: V, _ on: V) -> V { webPage(node)?.hear(rtB(on));
 
 func uiWebClear(_ node: V, _ clear: V) -> V { webPage(node)?.setClear(rtB(clear)); return .vNull }
 
+/// The colour scheme sandboxed pages' framing documents are in ("dark", else "light"), put on each shown now.
+func uiWebScheme(_ scheme: V) -> V {
+    let now = rtS(scheme) == "dark" ? "dark" : "light"
+    if now == WebPage.scheme { return .vNull }
+    WebPage.scheme = now
+    for page in WebPage.live.allObjects { page.declareScheme() }
+    return .vNull
+}
+
 /// Script run in the page, where it is not sandboxed.
 func uiWebRun(_ node: V, _ script: V) -> V {
     if let page = webPage(node), !page.sandboxed, !page.released {
@@ -2268,6 +2297,7 @@ func uiWebAgent(_ node: V, _ agent: V) -> V { .vNull }
 func uiWebSandbox(_ node: V, _ on: V, _ flags: V) -> V { .vNull }
 func uiWebHearSandboxed(_ node: V, _ on: V) -> V { .vNull }
 func uiWebClear(_ node: V, _ clear: V) -> V { .vNull }
+func uiWebScheme(_ scheme: V) -> V { .vNull }
 func uiWebRun(_ node: V, _ script: V) -> V { .vNull }
 func uiWebAsk(_ node: V, _ id: V, _ request: V) -> V { .vBool(false) }
 func uiWebOnMessage(_ node: V, _ f: V) -> V { .vNull }
