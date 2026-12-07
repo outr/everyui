@@ -10991,6 +10991,16 @@ tree.decorate @= (f => Decoration(icon = Some(MaterialIcon.Description), badge =
 
 `demo=rowtips` (app/full) shows a project's files in a tree, each with its path as its tip (`n=`, `menu=1`).
 
+A row's icon can say the row is at work: `Decoration.iconBusy` (false by default, the last field, so a decoration
+made before is unchanged) sets the icon's `MaterialIconView.busy`, its `busyMotion` left on `Auto`, so Sync, Refresh
+or an hourglass turns and any other glyph breathes, standing still at half strength where less motion is asked for
+(`ReduceMotion`). It follows the decoration: a node updated, or `redecorate`d, to a still one stops. Without an icon
+it does nothing. The same on every platform, a Roku and an Apple TV included.
+
+```scala
+tree.decorate @= (f => Decoration(icon = Some(MaterialIcon.Sync), iconBusy = f.importing))
+```
+
 A node changed in the model (`model.update(entry.copy(status = "M"))`) is dressed again at once, on the row already
 showing. Where the look comes from outside the node (a status map the app keeps), `tree.redecorate(key)` or
 `tree.redecorateAll()` asks `decorate` again; lists and tables have the same.

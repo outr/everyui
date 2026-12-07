@@ -49,12 +49,17 @@ class RowLabel(text: => String, look: => Decoration, width: => Double, height: =
   /** The badge, cut to the room between the text and the tail. (Made as it is asked for, where the decoration has had
     * none.) */
   private[everyui] def badge: TextView = badgeMade.get.getOrElse(makeBadge())
+  /** The icon, turning while the decoration says it is busy. (Made as it is asked for, where the decoration has had
+    * none.) */
+  private[everyui] def glyph: MaterialIconView = glyphMade.get.getOrElse(makeGlyph())
 
   private def makeGlyph(): MaterialIconView = {
     val g = new MaterialIconView(MaterialIcon.Empty, points + 4.0) {
       icon := look.icon.getOrElse(MaterialIcon.Empty)
       color := look.iconColor.getOrElse(Theme.muted())
       visible := look.icon.nonEmpty
+      // at work, it turns or breathes as its glyph does (`busyMotion` left on Auto)
+      busy := look.iconBusy && look.icon.nonEmpty
       position.left := ListRow.along(0.0, points + 4.0, width)
       position.top := (height - (points + 4.0)) / 2.0
     }
