@@ -63,7 +63,7 @@ class MonacoCompletionSpec extends MonacoFxSpec {
         Future.successful(MonacoCompletionList(List(future))))))
       fx(guest.calls.filter(_._1 == "languages.registerCompletionProvider").last._2("resolves").asBoolean) shouldBe false
       val lazily = fx(MonacoLanguages.registerCompletionProvider("scala", MonacoCompletionProvider.resolving(".")(_ =>
-        Future.successful(MonacoCompletionList(List(future.copy(documentation = None)))))) { (item, token) =>
+        Future.successful(MonacoCompletionList(List(future.copy(documentation = None))))) { (item, token) =>
         resolved = resolved :+ (item -> token.isCancellationRequested)
         Future.successful(item.copy(documentation = Some("docs of " + item.data.getOrElse(""))))
       }))

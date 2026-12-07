@@ -172,7 +172,9 @@ object WebSandbox {
       scheme = reactify.Val.untracked(everyui.theme.Theme.colorScheme())
       everyui.theme.Theme.colorScheme.attach { now =>
         scheme = now
-        live.synchronized(new java.util.ArrayList[WebSandbox](live)).forEach(_.declareScheme())
+        // (an iterator, not forEach: a Consumer is API 24)
+        val each = live.synchronized(new java.util.ArrayList[WebSandbox](live)).iterator()
+        while (each.hasNext) each.next().declareScheme()
       }
     }
   }
