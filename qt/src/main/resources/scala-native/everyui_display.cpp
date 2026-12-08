@@ -62,12 +62,16 @@ using ConnectionHasError = int (*)(xcb_connection_t *);
 
 void *qtDisplay = nullptr;   // Qt's own (Xlib's Display), whose exit handler is the layer's where libX11 has it
 bool exitHandled = false;
-DisplayString displayString = nullptr;
+// Qt's display's name, copied as it is watched: a display whose connection broke is never read again, its name
+// neither (XDisplayString, on another thread as Qt's let it go, was a strlen through freed memory: a SIGSEGV in libc
+// under the JVM, quick, the X server stopped, 2026-12-07)
+char qtDisplayName[256] = {0};
 
 [[noreturn]] void xGone(void *display) {
-  const char *name = display && displayString ? displayString(display) : getenv("DISPLAY");
-  const QByteArray what = "the connection to the X server " + QByteArray(name ? name : "") + " broke";
-  gone(what.constData());
+  const char *name = display == qtDisplay && qtDisplayName[0] ? qtDisplayName : getenv("DISPLAY");
+  static char what[320];   // (nothing allocated on the way out)
+  snprintf(what, sizeof what, "the connection to the X server %s broke", name ? name : "");
+  gone(what);
 }
 
 // Xlib's fatal IO error, on whichever thread's call failed, for any display of the process's (Qt's, or one another
@@ -87,8 +91,10 @@ void watchX(QNativeInterface::QX11Application *x) {
   if (!xlib) return;   // (no Xlib here: nothing that could call C's exit for it)
   auto setHandler = reinterpret_cast<SetIOErrorHandler>(dlsym(xlib, "XSetIOErrorHandler"));
   auto setExitHandler = reinterpret_cast<SetIOErrorExitHandler>(dlsym(xlib, "XSetIOErrorExitHandler"));
-  displayString = reinterpret_cast<DisplayString>(dlsym(xlib, "XDisplayString"));
+  auto displayString = reinterpret_cast<DisplayString>(dlsym(xlib, "XDisplayString"));
   qtDisplay = x->display();
+  if (qtDisplay && displayString)
+    if (const char *n = displayString(qtDisplay)) snprintf(qtDisplayName, sizeof qtDisplayName, "%s", n);
   if (setExitHandler && qtDisplay) {
     setExitHandler(qtDisplay, ioExit, nullptr);
     exitHandled = true;
