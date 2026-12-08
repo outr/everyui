@@ -300,12 +300,16 @@ void framed(uint64_t id, const QString &url) {
 // frame whose scheme is not its embedder's, whatever the page's background, so a clear page saying `color-scheme: dark`
 // in a host that said nothing (light) was drawn on black where the web shows it clear (Voidcraft's report of
 // 2026-12-07). Each host is made in it and follows it as it changes (`declareScheme`).
+//
+// The scheme is the iframe element's, never the host's root's: Qt WebEngine paints a top-level document whose root says
+// `dark` on Chromium's dark base (#121212) whatever the page's background colour, so a host saying dark hid what is
+// behind the view under any page, of either scheme. The frame's canvas is chosen against the iframe element's scheme,
+// as CSS Color Adjustment has it, so the element saying it is all a clear page needs.
 QString colorScheme = "light";
 
-// what puts the scheme on a host document already shown: its root's `color-scheme` and its `<meta>`'s
+// what puts the scheme on a host document already shown: its iframe's `color-scheme`
 QString schemeScript() {
-  return QString("(function (s) { var r = document.documentElement; if (!r) return; r.style.colorScheme = s; "
-                 "var m = document.querySelector('meta[name=color-scheme]'); if (m) m.setAttribute('content', s); })('%1')")
+  return QString("(function (s) { var f = document.querySelector('iframe'); if (f) f.style.colorScheme = s; })('%1')")
       .arg(colorScheme);
 }
 
@@ -327,9 +331,8 @@ QByteArray hostDocument(Guest *g) {
   for (const auto &f : flagNames)
     if (g->sandbox & f.first) flags << QString::fromLatin1(f.second);
   return QString("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">"
-                 "<meta name=\"color-scheme\" content=\"%3\">"
-                 "<style>:root{color-scheme:%3}html,body{margin:0;width:100%;height:100%;overflow:hidden;"
-                 "background:transparent}iframe{display:block;border:0;width:100%;height:100%;background:transparent}"
+                 "<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}"
+                 "iframe{display:block;border:0;width:100%;height:100%;background:transparent;color-scheme:%3}"
                  "</style></head><body><iframe sandbox=\"%1\" allow=\"autoplay; encrypted-media; fullscreen\" "
                  "src=\"%2\"></iframe></body></html>")
       .arg(flags.join(' ').toHtmlEscaped(), g->url.toHtmlEscaped(), colorScheme)

@@ -93,9 +93,9 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
       "if (!page() || e.source !== page() || !b) return; " +
       "b.postMessage(typeof d === 'string' ? d : JSON.stringify(d)); }); })();</script>"
     "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">" +
-      "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"color-scheme\" content=\"" +
-      scheme + "\"><style>:root{color-scheme:" + scheme + "}html,body{margin:0;width:100%;height:100%;overflow:hidden;" +
-      "background:transparent}iframe{display:block;border:0;width:100%;height:100%}</style>" +
+      "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>html,body{margin:0;" +
+      "width:100%;height:100%;overflow:hidden;background:transparent}iframe{display:block;border:0;width:100%;" +
+      "height:100%;color-scheme:" + scheme + "}</style>" +
       listen + "</head><body><iframe sandbox=\"" + attr(flags.getOrElse(Set.empty).toList.sorted.mkString(" ")) +
       "\" allow=\"autoplay; encrypted-media; fullscreen\" src=\"" + attr(framedSource) + "\"></iframe></body></html>"
   }
@@ -113,13 +113,13 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
     else None
 
   /** The theme's colour scheme put on the framing document shown (the theme changed since it was made, or before it came):
-    * its root's `color-scheme` and its `<meta>`'s, as the web's app document follows it, so a page of the same scheme
-    * is drawn clear over it rather than on an opaque canvas of its own. Unsandboxed, the page is its own document and
-    * nothing is put on it. */
+    * its iframe's `color-scheme`, so a page of the same scheme is drawn clear over it rather than on an opaque canvas of
+    * its own. The iframe element's, not the root's: Chromium paints a top-level document whose root says `dark` on its
+    * dark base (#121212) whatever the view's background, which hid what is behind a clear page of either scheme.
+    * Unsandboxed, the page is its own document and nothing is put on it. */
   private[render] def declareScheme(): Unit = view.post(() => if (sandboxed && source.nonEmpty)
-    view.evaluateJavascript("(function (s) { var r = document.documentElement; if (!r) return; r.style.colorScheme = s; " +
-      "var m = document.querySelector('meta[name=color-scheme]'); if (m) m.setAttribute('content', s); })('" +
-      WebSandbox.scheme + "')", null))
+    view.evaluateJavascript("(function (s) { var f = document.querySelector('iframe'); if (f) f.style.colorScheme = s; " +
+      "})('" + WebSandbox.scheme + "')", null))
 
   /** A sandboxed page's frame sent to `url` (a new window it opened, the top it navigated): where a page may go,
     * sandboxed as it was. */

@@ -2061,20 +2061,20 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         // (in the theme's colour scheme, WebPage.scheme; built in parts, for the type checker)
         let scheme = WebPage.scheme
         let head = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">" +
-            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"color-scheme\" content=\"" +
-            scheme + "\">"
-        return head + "<style>:root{color-scheme:" + scheme + "}html,body{margin:0;width:100%;height:100%;" +
-            "overflow:hidden;background:transparent}iframe{display:block;border:0;width:100%;height:100%}</style>" +
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        return head + "<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}" +
+            "iframe{display:block;border:0;width:100%;height:100%;color-scheme:" + scheme + "}</style>" +
             listen + "</head><body><iframe sandbox=\"" + attr(allowed) + "\" allow=\"autoplay; encrypted-media; fullscreen\" " +
             "src=\"" + attr(framed) + "\"></iframe></body></html>"
     }
 
     /// The theme's colour scheme put on the framing document shown (the theme changed since it was made, or as it came):
-    /// its root's `color-scheme` and its `<meta>`'s. Unsandboxed, the page is its own document and nothing is put on it.
+    /// its iframe's `color-scheme` (the element's, not the root's, as on Qt and Android, whose Chromium paints a
+    /// top-level document saying `dark` on its dark base whatever the view's background). Unsandboxed, the page is its
+    /// own document and nothing is put on it.
     func declareScheme() {
         if !sandboxed || released || source.isEmpty { return }
-        evaluateJavaScript("(function (s) { var r = document.documentElement; if (!r) return; r.style.colorScheme = s; " +
-            "var m = document.querySelector('meta[name=color-scheme]'); if (m) m.setAttribute('content', s); })(" +
+        evaluateJavaScript("(function (s) { var f = document.querySelector('iframe'); if (f) f.style.colorScheme = s; })(" +
             webJson(WebPage.scheme) + ")", completionHandler: nil)
     }
 

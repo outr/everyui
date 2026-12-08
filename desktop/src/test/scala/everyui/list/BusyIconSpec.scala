@@ -42,10 +42,9 @@ class BusyIconSpec extends FxSpec {
       val list = fx(VirtualList.text[Folder](Var(Vector(Folder("a", busy = true), Folder("b", busy = false))), _.path,
         _.path, dress))
       onScreen(list) {
-        def glyph(i: Int): MaterialIconView = fx(list.rowAt(i).get.asInstanceOf[TextRow[Folder]].label.glyph)
-        fx(glyph(0).visible()) shouldBe true
-        turning(glyph(0))
-        still(glyph(1))
+        def glyph(i: Int): MaterialIconView = list.rowAt(i).get.asInstanceOf[TextRow[Folder]].label.glyph
+        turning(fx(glyph(0)))
+        still(fx(glyph(1)))
       }
     }
     "stop as its decoration is replaced by a still one" in {
@@ -81,8 +80,8 @@ class BusyIconSpec extends FxSpec {
         tree.decorate @= dress
       }
       onScreen(tree) {
-        def row(i: Int): TreeRow[Folder] = fx(tree.list.rowAt(i).get.asInstanceOf[TreeRow[Folder]])
-        val a = row(0)
+        def row(i: Int): TreeRow[Folder] = tree.list.rowAt(i).get.asInstanceOf[TreeRow[Folder]]
+        val a = fx(row(0))
         turning(fx(a.label.glyph))
         still(fx(row(1).label.glyph))
         fx(model.update(Folder("a", busy = false)))

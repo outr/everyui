@@ -10171,11 +10171,16 @@ What each platform honours:
   source. Heard (`hearSandboxed`), what it posts to its parent is heard, and an `ask` is posted to it, by the frame's
   document; it is lent nothing. Downloads only with "allow-downloads". Before 0.1.80 a sandboxed page kept its address's
   origin, its cookies and storage with it.
-  From 0.1.86 the framing document is in the theme's colour scheme (`Theme.colorScheme`), followed as it changes, as
-  the web's app document is, so a clear page (`clear`) of the theme's scheme shows what is behind it; a page of the
-  other scheme is drawn on its own opaque canvas, as a browser draws a frame whose scheme is not its embedder's. From
+  From 0.1.86 the framing document's iframe is in the theme's colour scheme (`Theme.colorScheme`), followed as it
+  changes, as the web's app document is (the iframe element's scheme, not the framing document's root's: Chromium
+  paints a top-level document saying `dark` on its dark base whatever the view's background), so a clear page
+  (`clear`) of the theme's scheme shows what is behind it; a page of the other scheme is drawn on its own opaque
+  canvas, as a browser draws a frame whose scheme is not its embedder's. From
   0.1.80 to 0.1.85 the framing document said no scheme, so a page saying `color-scheme: dark` was drawn on #121212.
   Android's and iOS's framing documents follow the theme's scheme the same way.
+  On Qt, a page that loaded in the theme's scheme stays clear if the theme then changes to the other one; a browser
+  would put it on its own canvas. Chromium in Qt WebEngine chooses a frame's canvas as the page loads. A page that
+  loaded in the other scheme follows the theme both ways.
 - **The JavaFX desktop, the Roku and the Apple TV.** No engine lends a page there (`Platform.webViews()` is false), so
   the view is an empty box and `sandbox` is ignored with it.
 
