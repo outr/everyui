@@ -2849,6 +2849,27 @@ On the web a `ScrollContainer` is scrolled by the browser, at its own pace, and 
 wheel's both in pixels and does not say which, so every turn there goes at `wheelSpeed`. A Roku and an Apple TV have no
 wheel. A box of lines (`TextArea`) scrolls its words at the platform's own pace before the page.
 
+### A scroll bar for a component that scrolls itself (`ScrollBar`)
+
+`everyui.component.ScrollBar` is the thin bar a rail (`ScrollContainer(horizontal = true)`) draws along its foot on Qt
+and JavaFX, for a component that moves what it holds itself rather than in a ScrollContainer (a `PdfView`'s pages): a
+rounded handle 6 thick in the theme's muted colour, 2 in from the edge (along the foot, or down the right side, the left
+in a right-to-left language), as long against the edge as what shows is against the whole (at least 24). It shows
+while there is more than shows, as long as the pointer is over the component it is put in, a moment after the scroll
+moves, and while it is dragged. Dragging it calls back with the offset to scroll to; with a paging callback, a press on
+the track either side of the handle pages that way (-1 back, 1 on). The component tells it where the scroll is as that
+changes:
+
+```scala
+val bar = new ScrollBar(viewport, vertical = true, to => scrollTo(to), Some(way => scrollBy(way * viewHeight)))
+bar.place(offset, contentHeight, viewHeight, shown = barOn)   // reversed = true runs it back from the far end
+bar.inset = 8.0                                                // stop short of the corner another bar runs into
+```
+
+`ScrollBar.drawn` says whether a scroll shows a bar here: where a ScrollContainer shows one, which is the desktop and
+the web but for a touch screen alone; not Android, an Apple device or a television. A ScrollContainer's own rail bar is
+this one, looking and behaving as before.
+
 ### A TextArea in a page that scrolls (`scrollChain`, `ScrollChain`)
 
 Matt's ruling (2026-11-30): a scroll over a `TextArea` whose words overflow scrolls its words first, and only once they
@@ -10336,6 +10357,14 @@ pdf.problem.attach(_.foreach(p => log(p.words)))
 - `next()`, `previous()`, `zoomIn()`, `zoomOut()` (a quarter at a time, from a quarter to eight times), `selectAll()`,
   `copy()` (Ctrl or Command C too), `save()` (the platform's save, `Files.save`), `openElsewhere()` (the PDF in the app
   the platform opens PDFs in, from `Files.source`: a browser's tab on the web, the desktop's PDF reader).
+- **Scrolling.** The wheel scrolls the pages wherever the view is, with nothing round it: on the web too, where the
+  pages' pinch handling had kept the wheel from reaching the view (before 0.1.86 a bare PdfView in a browser did not
+  scroll at all). A click or a press on the pages gives it the focus, as a list's does, so its keys work without the
+  app focusing it. Where a scroll shows a bar (`ScrollBar.drawn`: the desktop, and the web but for a touch screen
+  alone) it draws a rail's thin bar (`ScrollBar`, above) down its right side, sized to the view against the pages, and
+  along its foot while a zoom makes the pages wider than the view. Dragging a bar scrolls there, the page said ("3 of
+  5") following; a press on the track either side pages by the view's height (or width). `scrollbars @= false` turns
+  them off, as a ScrollContainer's `bar` does.
 - **Selecting.** A drag across the words selects them, in the reading order the renderer gives (across pages), drawn as
   a blue wash over them; a finger's drag scrolls instead. Where the renderer reads no words, nothing is selected.
 - **Where it does not show.** `problem` says why: `PdfProblem.Damaged` (no renderer opens it), `Encrypted` (locked by a
@@ -10365,10 +10394,13 @@ build without everyui-qt-media says `NoRenderer` too. A bundle carries Qt PDF (`
 media modules) and its licences; the JVM edition's libraries are built against it in the floor's container.
 
 `demo=pdf` shows the sample PDF (`everyui.app.SamplePdf`: three pages of a coloured square and two lines of words, made
-for the checks), with `file=damaged`, `fit=page`, `zoom=`, `page=`, `select=1` and `src=`, logging what it does. The
-checks: QtPdfSpec (both Qt editions, both renderers), the desktop's PdfViewSpec, webcheck's PdfCheck (a headless
-Chrome, on `sbt pdfPage/pdfBundle`'s page: the demo linked by sbt with pdf.js beside it) and checks' PdfAndroidCheck (an emulator); each finds the page count, a page's pixels, a zoom, a page gone to,
-a damaged file's words and, where the renderer reads them, the selection.
+for the checks; `SamplePdf.pages(n)` as many pages as asked), with `file=damaged`, `fit=page`, `zoom=`, `page=`,
+`select=1`, `pages=<n>`, `unfocused=1` and `src=`, logging what it does. The checks: QtPdfSpec (both Qt editions, both
+renderers), the desktop's PdfViewSpec, webcheck's PdfCheck (a headless Chrome, on `sbt pdfPage/pdfBundle`'s page: the
+demo linked by sbt with pdf.js beside it) and checks' PdfAndroidCheck (an emulator); each finds the page count, a
+page's pixels, a zoom, a page gone to, a damaged file's words and, where the renderer reads them, the selection.
+PdfCheck also scrolls five pages by the wheel, the keys (after a click) and a finger, and the desktop's
+PdfScrollBarSpec checks the scroll bars.
 
 ## Monaco (everyui-monaco)
 

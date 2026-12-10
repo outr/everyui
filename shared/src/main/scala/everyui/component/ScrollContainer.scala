@@ -73,13 +73,8 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
     * tells a touchpad's turn from a wheel's (`PointerEvent.fine`: Qt, and JavaFX where it says fingers turned it);
     * elsewhere every turn goes by `wheelSpeed`. */
   val touchpadSpeed: Policy[Double] = own(Policy.follow(ScrollContainer.defaults.touchpadSpeed))
-  // a rail's thin bar on the desktop (`placeThumb`): made as first wanted, dragged, lingering after a scroll, and whether
-  // the pointer is over the rail
-  private var thumbMade: Option[Container] = None
-  private var thumbDragged = false
-  private var lingering = false
-  private var lingers = 0
-  private var thumbOver: () => Boolean = () => false
+  // a rail's thin bar on the desktop (`placeThumb`, a ScrollBar): made as the rail is, where the desktop draws one
+  private var thumbBar: Option[ScrollBar] = None
 
   /** The scrollbar's colour, where the platform draws one (the web: a thin one, on a clear track). */
   lazy val scrollbar: Prop[Color] = own(new Prop[Color](
@@ -220,21 +215,8 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
     }
     if (horizontal && ScrollContainer.drawsThumb) {
       // its thin bar, while the pointer is over it, a moment after it scrolls, and while it is dragged (`placeThumb`)
-      val over = event.pointer.over
-      thumbOver = () => over()
-      over.attach(_ => placeThumb())
-      offset.attach { _ =>
-        if (!thumbDragged) {
-          lingering = true
-          lingers += 1
-          val mine = lingers
-          Platform.after(0.9, () => if (mine == lingers) {
-            lingering = false
-            placeThumb()
-          })
-        }
-        placeThumb()
-      }
+      thumbBar = Some(new ScrollBar(this, vertical = false, to => scrollTo(to)))
+      offset.attach(_ => placeThumb())
       furthest.attach(_ => placeThumb())
       size.width.attach(_ => placeThumb())
       size.height.attach(_ => placeThumb())
@@ -550,50 +532,14 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
   private def goes(by: Double): Boolean = (by > 0.0 && offset() < furthest() - 0.5) || (by < 0.0 && offset() > 0.5)
 
   // A rail's thin bar along its foot where the platform draws no scrollbar of its own (the desktop's Qt and JavaFX,
-  // `drawsThumb`), styled as a list's thumb (VirtualList): a rounded handle 6 high over the content, 2 above its foot,
-  // as long against the rail as what shows is against the whole (at least 24), shown while there is more than shows
-  // and `bar` is on, as long as the pointer is over it, a moment after it scrolls (as a box of lines' thin bar lingers,
-  // EuiThinBar on Qt), and while it is dragged, which scrolls it. Made as it is first wanted.
+  // `drawsThumb`): the ScrollBar any scroll of its own draws, along the rail, shown while there is more than shows and
+  // `bar` is on, as long as the pointer is over it, a moment after it scrolls (as a box of lines' thin bar lingers,
+  // EuiThinBar on Qt), and while it is dragged, which scrolls it, back from the right in a rail from the right.
   /** The thin bar along a rail's foot, where the desktop shows one (`placeThumb`): None until first shown. */
-  private[everyui] def thumbShown: Option[Container] = thumbMade.filter(_.visible())
+  private[everyui] def thumbShown: Option[Container] = thumbBar.flatMap(_.thumbShown)
 
-  private def thumb: Container = thumbMade.getOrElse {
-    val t = new Container
-    t.size.height @= 6.0
-    t.radius @= Theme.shape().of(3.0)
-    t.backgroundColor := Theme.muted().withAlpha(0.45)
-    t.event.pointer.down.attach(e => if (e.button == PointerEvent.PrimaryButton) {
-      e.consume()
-      val from = e.x
-      val was = offset()
-      val room = math.max(1.0, size.width() - t.size.width())
-      thumbDragged = true
-      everyui.list.Pointers.track(m => {
-        val moved = (m.x - from) * furthest() / room
-        scrollTo(was + (if (fromRight()) -moved else moved))
-      }, _ => {
-        thumbDragged = false
-        placeThumb()
-      })
-    })
-    t.event.click.attach(_.consume())
-    thumbMade = Some(t)
-    children += t
-    t
-  }
-
-  private def placeThumb(): Unit = {
-    val wanted = bar() && furthest() > 0.5 && (thumbOver() || thumbDragged || lingering)
-    if (wanted || thumbMade.nonEmpty) {
-      val t = thumb
-      val width = size.width()
-      val length = math.max(24.0, math.min(width, width * width / math.max(1.0, width + furthest())))
-      val share = if (furthest() <= 0.0) 0.0 else math.max(0.0, math.min(1.0, offset() / furthest()))
-      t.size.width @= length
-      t.position.left @= (if (fromRight()) 1.0 - share else share) * (width - length)
-      t.position.top @= size.height() - 8.0
-      t.visible @= wanted
-    }
+  private def placeThumb(): Unit = thumbBar.foreach { b =>
+    b.place(offset(), size.width() + furthest(), size.width(), bar(), fromRight())
   }
 }
 
@@ -655,9 +601,9 @@ object ScrollContainer {
     }
 
   // whether a rail draws its own thin bar (`placeThumb`): on the desktop, whose platforms draw none for it
-  private def drawsThumb: Boolean = Platform.kind == everyui.PlatformKind.Desktop && !Platform.nativeScroll()
+  private[component] def drawsThumb: Boolean = Platform.kind == everyui.PlatformKind.Desktop && !Platform.nativeScroll()
 
   // whether the platform draws a scrollbar a rail must keep room for: the web's, but where only a finger points (a
   // phone's lies over the content and fades)
-  private def drawsBar: Boolean = Platform.nativeScroll() && !(Platform.touchSupport() && !Platform.pointerSupport())
+  private[component] def drawsBar: Boolean = Platform.nativeScroll() && !(Platform.touchSupport() && !Platform.pointerSupport())
 }

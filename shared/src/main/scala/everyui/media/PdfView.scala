@@ -1,7 +1,7 @@
 package everyui.media
 
 import everyui.Color
-import everyui.component.{Button, Column, Container, IconButton, Row, TextView}
+import everyui.component.{Button, Column, Container, IconButton, Row, ScrollBar, TextView}
 import everyui.event.{Key, KeyEvent, PointerDrag}
 import everyui.file.Files
 import everyui.font.MaterialIcon
@@ -15,7 +15,10 @@ import reactify.*
   * Command and the wheel, a pinch, or Ctrl + and -, fitted to the view's width (`PdfFit.Width`, the default) or a whole
   * page (`PdfFit.Page`), and a bar along its top (`toolbar`) with the page before and after, which page of how many, the
   * zoom and the two fits. Only the pages in sight are drawn, each at the screen's own pixels for its zoom, and drawn
-  * again once a zoom settles.
+  * again once a zoom settles. Where a scroll shows a bar (`ScrollBar.drawn`: the desktop, and the web but for a touch
+  * screen alone) it draws a ScrollContainer's thin bar down its right side, and along its foot while a zoom makes the
+  * pages wider than the view: dragged, it scrolls there; a press on its track either side pages by the view's height
+  * (or width). A click or a press on the pages gives it the focus, for its keys, as a list's does.
   *
   * Words are selected by dragging across them (a finger drags the pages instead), and copied with Ctrl or Command C,
   * where the renderer reads them (`PdfDocument.readsWords`: not Android's before Android 15). `selection` is what is
@@ -53,6 +56,9 @@ class PdfView extends Container {
   private val chosen: Var[String] = own(Var(""))
   /** The words selected, as a copy would put them. */
   val selection: Val[String] = own(Val(chosen()))
+  /** Whether its scroll bars show, where a scroll shows one (`ScrollBar.drawn`), as a ScrollContainer's `bar`: off, it
+    * draws none, and scrolls as before. */
+  val scrollbars: Var[Boolean] = own(Var(true))
 
   // the document, its bytes (for a save, an open elsewhere), and its pages as laid out
   private var doc: Option[PdfDocument] = None
@@ -80,7 +86,17 @@ class PdfView extends Container {
   private val counter: TextView = TextView("", 13.0, Theme.text())
   private val percent: TextView = TextView("", 13.0, Theme.muted())
 
+  // its scroll bars, down the view and along its foot, over the pages, where a scroll shows one: dragged, each sets the
+  // scroll at once, so the page said follows; a press on the track either side pages by the view's height (or width)
+  private val downBar: Option[ScrollBar] = if (!ScrollBar.drawn) None else Some(new ScrollBar(viewport, vertical = true,
+    to => scrollTo(scrollX, to), Some(way => scrollBy(0.0, way * viewport.size.height()))))
+  private val acrossBar: Option[ScrollBar] = if (!ScrollBar.drawn) None else Some(new ScrollBar(viewport,
+    vertical = false, to => scrollTo(to, scrollY), Some(way => scrollBy(way * viewport.size.width(), 0.0))))
+
   focusable @= true
+  // a click on it focuses it, for its keys, as a list's does (`Component.clickFocus`); a press on the pages does too
+  // (`pressed`), as the drag there takes the press from the click
+  clickFocus @= true
   clipsToBox @= Some(true)
   viewport.clipsToBox @= Some(true)
   viewport.backgroundColor @= PdfView.ground
@@ -118,18 +134,16 @@ class PdfView extends Container {
   page.attach(_ => count())
 
   // ---- what the person does ----
-  event.pointer.wheel.attach { e =>
-    // its pages scrolled as fast as the app's scrolls go (`ScrollContainer.defaults`); a zoom by the turn as it came
-    val k = everyui.component.ScrollContainer.speed(e, everyui.component.ScrollContainer.defaults.wheelSpeed(),
-      everyui.component.ScrollContainer.defaults.touchpadSpeed())
-    if (e.primary || e.ctrl) zoomBy(math.pow(2.0, -math.max(-1000.0, math.min(1000.0, e.y)) / 250.0))
-    else if (e.shift && e.x == 0.0) scrollBy(e.y * k, 0.0)
-    else scrollBy(e.x * k, e.y * k)
-  }
+  // The wheel is heard on the pages' viewport (and on the bar of buttons, which is beside it, not over it), not on the
+  // view itself: the viewport's gestures (`Gestures.take`) keep the wheel from the page on the web, which stops it
+  // there, so a wheel heard on the view never came at all and its pages did not scroll in a browser.
+  viewport.event.pointer.wheel.attach(e => wheeled(e))
+  bar.event.pointer.wheel.attach(e => wheeled(e))
   Gestures.take(viewport.node, (f, _, _) => zoomBy(f), () => ())
-  viewport.event.pointer.down.attach(e => fingerDown = e.finger)
+  viewport.event.pointer.down.attach(e => pressed(e))
   new PointerDrag(viewport, (x, y) => dragged(x, y), () => lastDrag = None, (_, _) => doc.nonEmpty)
   event.key.down.attach(k => keyed(k))
+  scrollbars.attach(_ => bars())
 
   /** The next page, and the one before. */
   def next(): Unit = goTo(page() + 1)
@@ -155,6 +169,22 @@ class PdfView extends Container {
 
   /** The PDF opened in the app the platform opens PDFs in (a browser's tab on the web). */
   def openElsewhere(): Unit = bytes.foreach(b => Platform.openUrl(Files.source(b, "application/pdf")))
+
+  // its pages scrolled as fast as the app's scrolls go (`ScrollContainer.defaults`); a zoom by the turn as it came
+  private def wheeled(e: everyui.event.PointerEvent): Unit = {
+    val k = everyui.component.ScrollContainer.speed(e, everyui.component.ScrollContainer.defaults.wheelSpeed(),
+      everyui.component.ScrollContainer.defaults.touchpadSpeed())
+    if (e.primary || e.ctrl) zoomBy(math.pow(2.0, -math.max(-1000.0, math.min(1000.0, e.y)) / 250.0))
+    else if (e.shift && e.x == 0.0) scrollBy(e.y * k, 0.0)
+    else scrollBy(e.x * k, e.y * k)
+  }
+
+  // a press on the pages: a finger's drags them, the mouse's selects words, and either gives it the focus for its keys,
+  // where a click would (the drag takes the press, and the viewport is not what has the focus)
+  private def pressed(e: everyui.event.PointerEvent): Unit = {
+    fingerDown = e.finger
+    if (focusable() && everyui.focus.Focus.clickFocuses(this) && !focused()) focus()
+  }
 
   // ---- the document ----
   private def load(s: Option[PdfSource]): Unit = {
@@ -213,6 +243,7 @@ class PdfView extends Container {
     reach = None
     chosen @= ""
     counted @= 0
+    bars()
   }
 
   private def failed(why: PdfProblem): Unit = {
@@ -308,6 +339,7 @@ class PdfView extends Container {
       i += 1
     }
     marks()
+    bars()
     // the page at the top: the last whose top is above the view's top edge (and the gap over it)
     var top = 0
     i = 0
@@ -340,11 +372,39 @@ class PdfView extends Container {
     }
   }
 
-  private def scrollBy(dx: Double, dy: Double): Unit = if (sizes.nonEmpty) {
-    scrollX += dx
-    scrollY += dy
+  private def scrollBy(dx: Double, dy: Double): Unit = scrollTo(scrollX + dx, scrollY + dy)
+
+  // scrolled to `x` across and `y` down, as far as the pages go (a scroll bar's drag sets it here)
+  private def scrollTo(x: Double, y: Double): Unit = if (sizes.nonEmpty) {
+    scrollX = x
+    scrollY = y
     place()
   }
+
+  // the scroll bars told where the scroll is (none with no pages): the one along the foot only while the pages are wider
+  // than the view, which it otherwise has nothing to scroll, and each stopping short of the corner while both show
+  private def bars(): Unit = {
+    val (vw, vh) = (viewport.size.width(), viewport.size.height())
+    val (wide, tall) = if (sizes.isEmpty) (0.0, 0.0) else (pagesWide, pagesTall)
+    val on = scrollbars() && sizes.nonEmpty
+    downBar.foreach { b =>
+      b.inset = if (wide > vw + 0.5) 8.0 else 0.0
+      b.place(scrollY, tall, vh, on)
+    }
+    acrossBar.foreach { b =>
+      b.inset = if (tall > vh + 0.5) 8.0 else 0.0
+      b.place(scrollX, wide, vw, on)
+    }
+  }
+
+  /** The pages' view, under the bar of buttons, which holds the scroll bars. */
+  private[everyui] def pagesView: Container = viewport
+  /** Its scroll bars (`ScrollBar.drawn`): down it, and along its foot. */
+  private[everyui] def downScrollBar: Option[ScrollBar] = downBar
+  private[everyui] def acrossScrollBar: Option[ScrollBar] = acrossBar
+  /** How far its pages are scrolled, across and down, in pixels; and the page it says it is on ("1 of 5"). */
+  private[everyui] def scrolled: (Double, Double) = (scrollX, scrollY)
+  private[everyui] def pageSaid: String = counter.content()
 
   // a zoom about the view's middle, the same point of the page kept there
   private def zoomBy(f: Double): Unit = if (sizes.nonEmpty) {

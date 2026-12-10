@@ -8,7 +8,8 @@ import everyui.ui
 /** `demo=pdf`: the sample PDF (`SamplePdf`, three pages of coloured squares and words) in a PdfView filling the window
   * inside a margin of `margin`, for the checks of every backend. `file=damaged` gives it bytes no renderer opens;
   * `fit=page` fits a whole page; `zoom=<z>` sets a zoom; `page=<n>` goes to a page (from 0); `select=1` selects every
-  * word once the document is open; `src=<url>` reads it from an address instead. Logs `pdf pages <n>` once it is open,
+  * word once the document is open; `pages=<n>` makes the sample that many pages long; `unfocused=1` leaves the view
+  * unfocused, for a click to focus; `src=<url>` reads it from an address instead. Logs `pdf pages <n>` once it is open,
   * `pdf page <n>` as the page at the top changes, `pdf zoom <z>` as the zoom does, `pdf problem <words>` where it
   * cannot show it, and `pdf selection <words>` (its new lines as `|`) as the selection changes. */
 object PdfDemo {
@@ -38,7 +39,8 @@ object PdfDemo {
     val src = Platform.launchArg("src")
     view.source @= Some(
       if (src.nonEmpty) PdfSource.Url(src)
-      else PdfSource.Bytes(if (Platform.launchArg("file") == "damaged") SamplePdf.damaged else SamplePdf.bytes))
-    view.focus()
+      else PdfSource.Bytes(if (Platform.launchArg("file") == "damaged") SamplePdf.damaged
+        else Platform.launchArg("pages").toIntOption.map(n => SamplePdf.pages(n)).getOrElse(SamplePdf.bytes)))
+    if (Platform.launchArg("unfocused") != "1") view.focus()
   }
 }
