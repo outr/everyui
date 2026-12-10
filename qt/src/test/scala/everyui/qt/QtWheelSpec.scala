@@ -128,7 +128,7 @@ class QtWheelSpec extends AnyWordSpec with Matchers with OnQtThread {
       page.offset() shouldBe 12.0
     }
     "go its pixels where the device is a touchpad (X11)" in onPage { page =>
-      Abi.eui_test_turn(200.0, 150.0, 72.0, 9.0, touchpadDevice)| touchpadDevice)
+      Abi.eui_test_turn(200.0, 150.0, 72.0, 9.0, touchpadDevice)
       Abi.eui_test_pump(60.0)
       page.offset() shouldBe 9.0
     }

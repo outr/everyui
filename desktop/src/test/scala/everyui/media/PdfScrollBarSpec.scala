@@ -16,7 +16,7 @@ class PdfScrollBarSpec extends FxSpec {
   private val view = 556.0
   private val tall = 5 * 300.0 * 4.14 + 4 * PdfView.gap + 2 * PdfView.margin
   private val furthest = tall - view
-  private val length = view * view / tall
+  private val thumbLength = view * view / tall
 
   private def opened(): PdfView = fx {
     ui.children.clear()
@@ -70,7 +70,7 @@ class PdfScrollBarSpec extends FxSpec {
         near(left, 852.0) shouldBe true
         near(top, 0.0) shouldBe true
         near(width, 6.0) shouldBe true
-        near(height, length) shouldBe true
+        near(height, thumbLength) shouldBe true
         // fitted to the width, nothing to scroll across: no bar along the foot
         fx(v.acrossScrollBar.flatMap(_.thumbShown)) shouldBe None
         val pages = fx(v.pagesView)
@@ -78,9 +78,9 @@ class PdfScrollBarSpec extends FxSpec {
         wheel(pages, -600.0)
         eventually(v.scrolled._2 > 0.0) shouldBe true
         eventually(v.downScrollBar.flatMap(_.thumbShown).exists(t =>
-          near(t.position.top(), v.scrolled._2 / furthest * (view - length)))) shouldBe true
+          near(t.position.top(), v.scrolled._2 / furthest * (view - thumbLength)))) shouldBe true
         fx(v.downScrollBar.get.thumbShown.get.position.top()) should be > 0.0
-        fx(v.downScrollBar.get.thumbShown.get.size.height()) shouldBe length +- 0.5
+        fx(v.downScrollBar.get.thumbShown.get.size.height()) shouldBe thumbLength +- 0.5
       }
     }
     "go where its thumb is dragged, the page said following" in {
@@ -91,7 +91,7 @@ class PdfScrollBarSpec extends FxSpec {
           (t, t.absoluteLeft + 3.0, t.absoluteTop + t.size.height() / 2.0)
         }
         // to the middle of its run: half way down the pages, on the third
-        val to = y + (view - length) / 2.0
+        val to = y + (view - thumbLength) / 2.0
         mouse(thumb, MouseEvent.MOUSE_PRESSED, x, y)
         mouse(thumb, MouseEvent.MOUSE_DRAGGED, x, (y + to) / 2.0)
         mouse(thumb, MouseEvent.MOUSE_DRAGGED, x, to)

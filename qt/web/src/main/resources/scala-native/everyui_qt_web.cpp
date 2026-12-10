@@ -682,6 +682,45 @@ void restyleLater() {
   });
 }
 
+// script `js` run in guest `g`'s view's document (a sandboxed page's host), in a world of the app's own (the page's
+// script never sees it run)
+void runApp(Guest *g, const QString &js) {
+  if (g->page) g->page->runJavaScript(js, QWebEngineScript::ApplicationWorld);
+  else if (g->item)
+    QMetaObject::invokeMethod(g->item, "runJavaScript", Q_ARG(QString, js),
+                              Q_ARG(quint32, quint32(QWebEngineScript::ApplicationWorld)));
+}
+
+// The keys come into a sandboxed guest: its page's frame focused in its host document, and kept so while the guest has
+// them. A press in the page focuses its frame as Chromium hears it, but Chromium hears the view's focus apart from the
+// press (another channel), and where the focus came after it Chromium gave it to the host's own frame: the page was
+// blurred as it was pressed, and its selection drawn inactive until a second press (QtWebSelectionSpec, under either
+// renderer). So the host, told the guest has the keys (`framed`, in the app's world), hands its frame's focus back to
+// the page's whenever its own frame takes it, until a press away (`blurPage`) says otherwise; and focuses the page's at
+// once where it has the focus now. (Its frame's window focused, not its element: the host may still name the element its
+// focused one as its own frame takes the focus back, and a focused window's focus is no change.)
+void focusPage(Guest *g) {
+  if (!g->isPage || !(g->sandbox & Sandboxed)) return;
+  runApp(g, QStringLiteral(
+                "(function () { window.framed = true; "
+                "function into() { var f = document.querySelector('iframe'); "
+                "if (window.framed && f && f.contentWindow) f.contentWindow.focus(); } "
+                "if (!window.framing) { window.framing = true; addEventListener('focus', into); } "
+                "if (document.hasFocus()) into(); })()"));
+}
+
+// the quick renderer's guest `g`'s item no longer the focus, if it was: the focus let go along its chain up to its
+// window's root, and given to the root. Forcing the root's focus alone left it where it was, the root a focus scope
+// that keeps the item it holds: the page went on drawing its selection active after a press away
+void letGoItem(Guest *g) {
+  QQuickWindow *win = g->item ? g->item->window() : nullptr;
+  if (!win || !g->item->hasActiveFocus()) return;
+  QQuickItem *root = win->contentItem();
+  for (QQuickItem *i = win->activeFocusItem(); i && i != root; i = i->parentItem())
+    if (i->hasFocus()) i->setFocus(false);
+  root->forceActiveFocus(Qt::OtherFocusReason);
+}
+
 // the view made as its node is first shown; then the view following the node's size, and the focus coming into the
 // view or leaving it said
 struct Follow : QObject {
@@ -691,8 +730,8 @@ struct Follow : QObject {
     Guest *g = guests.value(id);
     if (!g) return false;
     if (g->item) {   // the quick renderer's: the focus leaving its embed's node leaves the guest
-      if (e->type() == QEvent::FocusOut && g->item->hasActiveFocus() && g->item->window())
-        g->item->window()->contentItem()->forceActiveFocus();
+      if (e->type() == QEvent::FocusOut) letGoItem(g);
+      if (e->type() == QEvent::FocusIn) focusPage(g);
       return false;
     }
     if (!g->view) {
@@ -704,6 +743,7 @@ struct Follow : QObject {
     }
     if (e->type() == QEvent::Resize && o == g->view->parentWidget()) g->view->setGeometry(g->view->parentWidget()->rect());
     if (e->type() == QEvent::ChildPolished && o == g->view) under(g);   // its picture's widget made, or made again
+    if (e->type() == QEvent::FocusIn) focusPage(g);
     if (e->type() == QEvent::FocusIn || e->type() == QEvent::FocusOut)
       emitEvent(id, EUI_WEB_FOCUS, e->type() == QEvent::FocusIn ? 1 : 0, 0);
     return false;
@@ -734,19 +774,15 @@ bool focused(Guest *g) {
 // has no focus). A press back in the page focuses its frame again, and its selection is drawn active.
 void blurPage(Guest *g) {
   if (!g->isPage) return;
-  const QString js = QStringLiteral("(function () { var a = document.activeElement; "
-                                    "if (a && a !== document.body && a.blur) a.blur(); })()");
-  if (g->page) g->page->runJavaScript(js, QWebEngineScript::ApplicationWorld);
-  else if (g->item)
-    QMetaObject::invokeMethod(g->item, "runJavaScript", Q_ARG(QString, js),
-                              Q_ARG(quint32, quint32(QWebEngineScript::ApplicationWorld)));
+  runApp(g, QStringLiteral("(function () { window.framed = false; var a = document.activeElement; "
+                           "if (a && a !== document.body && a.blur) a.blur(); })()"));
 }
 
 // guest `g`'s focus taken from it, as a browser's press outside an iframe blurs it: its page told so (`blur`,
 // `document.hasFocus()` false), its selection drawn as not focused (`blurPage`), and the keys its window's root's, the
 // app's
 void blur(Guest *g) {
-  if (g->item && g->item->hasActiveFocus() && g->item->window()) g->item->window()->contentItem()->forceActiveFocus();
+  letGoItem(g);
   if (Win *w = winOf(g->id); w && node(w->root)) node(w->root)->widget->setFocus(Qt::OtherFocusReason);
   blurPage(g);
 }
@@ -1727,7 +1763,7 @@ void eui_web_focus(uint64_t id, int32_t on) {
         g->item->forceActiveFocus(Qt::OtherFocusReason);
         if (Node *n = node(id)) n->widget->setFocus(Qt::OtherFocusReason);
       }
-      else if (g->item->hasActiveFocus() && g->item->window()) g->item->window()->contentItem()->forceActiveFocus();
+      else letGoItem(g);
       if (!on)
         if (Win *w = winOf(id); w && node(w->root)) node(w->root)->widget->setFocus(Qt::OtherFocusReason);
       return;
