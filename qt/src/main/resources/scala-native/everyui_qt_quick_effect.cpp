@@ -35,9 +35,12 @@ class Drawn : public EuiPictureNode {
 public:
   QPointer<QSGTextureProvider> heard;
   QPointer<QQuickItem> source;   // the layer's ShaderEffectSource
-  QSGTexture *quieted = nullptr;  // the layer's picture whose asking for frames it no longer hears
+  // the layer's picture whose asking for frames it no longer hears (guarded: a layer made where one was let go, at the
+  // same address, is another, and is quieted again)
+  QPointer<QSGTexture> quieted;
   QSGTexture *blank = nullptr;
   std::atomic<bool> *waiting = nullptr;   // its item's: drawn with no picture of the layer's yet
+  std::atomic<bool> *fresh = nullptr;     // its item's: the layer's picture to be rendered anew (EuiEffectItem::renew)
   Drawn() { setFlag(UsePreprocess); }
   ~Drawn() override {
     setTexture(nullptr, false);
@@ -50,6 +53,11 @@ public:
       QObject::disconnect(now, SIGNAL(updateRequested()), source, SLOT(update()));
       quieted = now;
     }
+    // renewed: the layer marked to be drawn again from its item (QSGLayer's markDirtyTexture, a slot of its meta-object,
+    // reached with no private header), which EuiPictureNode::preprocess's updateTexture below does in this frame, so its
+    // texture holds its own item's pixels whatever its memory held before, not only once something in the layer changes.
+    // (A blur's first pass is drawn inside its second's layer: renewing both, the second's grab runs this for the first)
+    if (now && fresh && fresh->exchange(false)) QMetaObject::invokeMethod(now, "markDirtyTexture", Qt::DirectConnection);
     setTexture(now ? now : blank, false);
     setFlag(UsePreprocess);   // (setTexture leaves it as it found an owned texture)
     EuiPictureNode::preprocess();
@@ -94,6 +102,7 @@ QSGNode *EuiEffectItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     drawn->heard = provider;
   }
   drawn->waiting = &waiting;
+  drawn->fresh = &fresh;
   drawn->source = source;
   if (!provider->texture()) waiting = true;
   if (!drawn->texture()) drawn->setTexture(provider->texture() ? provider->texture() : drawn->blank, false);

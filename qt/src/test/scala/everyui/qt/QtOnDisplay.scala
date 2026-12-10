@@ -45,14 +45,16 @@ object QtOnDisplay {
     * KWin has a bus of its own, and `compositor` runs beside the app (as `alongside`, after it) given the app's log, that
     * bus's address (for `capture`) and the loss, which it makes itself, when it likes. With `ending`, the app is given
     * that many seconds of waiting from the line it logs with `endsFrom` in it, whatever `seconds` left it: the bound on
-    * its end timed from where it should end (QtDisplaySpec: from its display going), not from its start. A run that does
+    * its end timed from where it should end (QtDisplaySpec: from its display going), not from its start. With `wm`, on X, i3 manages
+    * the display (`i3`), so the app's window is active as a person's is; a display with no window manager has no window
+    * active, and Chromium draws a page's selection in a window that is not active as it draws one not focused. A run that does
     * not end says why in its last lines: whether its display's server is still there, and its threads as the kernel has
     * them; a server stopped that has not gone five seconds on is killed, and said to have been. */
   def run(command: Seq[String], args: Seq[String], walk: String, scale: String, dir: File, seconds: Int = 180,
           renderer: String = QtOnDisplay.renderer, env: String => Map[String, String] = _ => Map.empty,
           alongside: File => Unit = _ => (), lose: String = "", wayland: Boolean = false, scratch: Boolean = false,
           loss: String = "stop", compositor: (File, String, () => Unit) => Unit = (_, _, _) => (),
-          ending: Int = 0, endsFrom: String = ""): Ran = {
+          ending: Int = 0, endsFrom: String = "", wm: Boolean = false): Ran = {
     dir.mkdirs()
     // (short: the lock's socket is in it, and a socket's path is at most 108 bytes; a lock and a socket, nothing more, and
     // on Wayland the compositor's)
@@ -61,6 +63,14 @@ object QtOnDisplay {
     val mark = "everyui-kwin-" + System.nanoTime()
     val bus = if (wayland && loss == "restart") Some(dbus(runtime)) else None
     val (display, server) = if (wayland) kwin(runtime, scale, dir, loss == "restart", mark, bus.map(_._1)) else xvfb()
+    val manager = if (!wm || wayland) None else
+      try Some(i3(display, dir))
+      catch {
+        case t: Throwable =>
+          server.destroyForcibly()
+          removeAll(runtime)
+          throw t
+      }
     var standIn: Option[Process] = None
     def loseServer(): Unit = loss match {
       case "restart" => stop(holding(mark).filter(p => cmdline(p).startsWith("/usr/bin/kwin_wayland\u0000")))
@@ -166,6 +176,10 @@ object QtOnDisplay {
       aside.foreach(t => throw t)
       Ran(code, lines)
     } finally {
+      manager.foreach { case (p, own) =>
+        p.destroyForcibly()
+        removeAll(own)
+      }
       server.destroy()
       if (!server.waitFor(10L, TimeUnit.SECONDS)) server.destroyForcibly()
       standIn.foreach(_.destroyForcibly())
@@ -206,6 +220,38 @@ object QtOnDisplay {
       throw new IllegalStateException("KWin made no Wayland socket (" + new File(dir, "kwin.log") + ")")
     }
     (socket.get.getName, server)
+  }
+
+  /** i3 managing the X display `display`, as a person's window manager does: each window floating at the size and place
+    * it asks for (none tiled over the screen) with no border, and given the focus as it is mapped, so the app's window is
+    * the active one. Its configuration and log in `dir`, its runtime directory (its IPC socket) one of its own, apart
+    * from the app's: its process and that directory, once its socket is there (it then manages the display). */
+  private[qt] def i3(display: String, dir: File): (Process, File) = {
+    val config = new File(dir, "i3.config")
+    java.nio.file.Files.write(config.toPath, ("# i3 config file (v4)\n" + "font pango:monospace 8\n" +
+      "for_window [class=\".*\"] floating enable, border none\n" + "focus_on_window_activation focus\n" +
+      "focus_follows_mouse no\n").getBytes("UTF-8"))
+    val own = java.nio.file.Files.createTempDirectory("eui-i3").toFile
+    val pb = new ProcessBuilder("i3", "-c", config.getAbsolutePath)
+    val env = pb.environment()
+    env.clear()
+    env.put("PATH", "/usr/bin:/bin")
+    env.put("HOME", dir.getAbsolutePath)
+    env.put("DISPLAY", display)
+    env.put("XDG_RUNTIME_DIR", own.getAbsolutePath)
+    env.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/everyui-qt-i3-spec-bus")
+    pb.redirectErrorStream(true)
+    pb.redirectOutput(new File(dir, "i3.log"))
+    val wm = pb.start()
+    def socket: Boolean = Option(new File(own, "i3").listFiles()).toList.flatten.exists(_.getName.startsWith("ipc-socket"))
+    val end = System.nanoTime() + 20000000000L
+    while (!socket && wm.isAlive && System.nanoTime() < end) Thread.sleep(50L)
+    if (!socket) {
+      wm.destroyForcibly()
+      removeAll(own)
+      throw new IllegalStateException("i3 made no IPC socket (" + new File(dir, "i3.log") + ")")
+    }
+    (wm, own)
   }
 
   /** A D-Bus session bus of the spec's own, its socket in `runtime`: its address, and its process. */

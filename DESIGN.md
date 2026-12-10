@@ -2688,7 +2688,17 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
   pixels, so it is drawn pixel for pixel; a layer's texture is taken as the frame is drawn, so its first frame is never
   empty. Qt puts the layer's source and effect in the item's parent right after it, and moves them only as the item
   moves: a box's children are stacked together, each item with its layer's items (`restackChildren`), so nothing stacked
-  after it comes between the item and its effect. A rectangular clip is the item's own (`setClip`). Rotation, scale and
+  after it comes between the item and its effect. A layer's texture is drawn again only as something in it changes, so whatever
+  its texture came to hold stayed on the screen: Voidcraft's desktop (0.1.83, Qt 6.12.1, KDE, 2026-12-07) showed a
+  Monaco tab's code blurred and squeezed into its theme's glow (a box blurred and cut round) until Chromium drew a fresh
+  frame. An effect can now be renewed (`EuiEffectItem::renew`): before it is next drawn its layer is marked to be drawn
+  again (QSGLayer's `markDirtyTexture`, a slot reached through its meta-object) and is drawn from its item in that frame.
+  A layered child moved among its box's children is renewed, and every layer is (`renewAll`) once a web guest is put in
+  the window, shown, or moved among its box's children, or the window comes back into sight, each guest's items then
+  updated so Qt WebEngine's delegate puts its page's latest frame in the scene graph again: a frame's work at those
+  moments, never at every frame. A blur's first pass is drawn inside its second's layer, so both are renewed, the second's
+  grab renewing the first. QtEmbedLayerSpec: a page over part of a blurred glow, the page and the glow each its own
+  colour straight after a restack and after the page's box is put away and shown. A rectangular clip is the item's own (`setClip`). Rotation, scale and
   opacity, motions' too, are the item's transform and opacity: nothing is drawn again for a step.
 - **Shaders** are GLSL 440 in qt/src/main/resources/everyui-qt-quick/, baked with `qsb` (Qt Shader Tools) into packs
   for OpenGL and GLES, SPIR-V, HLSL and MSL, then into Qt resources by `rcc`, as the link compiles: EveryUIQtPlugin's

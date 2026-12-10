@@ -48,6 +48,12 @@ QuickView::QuickView(QWidget *model)
     quickCounts.frames++;
     frameShownNow(model);
   }, Qt::QueuedConnection);
+  // the window back in sight (restored, mapped again): every layer drawn again from its item (renewAll)
+  QObject::connect(quick, &QWindow::visibilityChanged, quick, [this](QWindow::Visibility v) {
+    if (v == QWindow::Hidden || v == QWindow::Minimized) return;
+    guestsMoved = true;
+    ask();
+  });
   // a scene graph that cannot draw here (no GPU API, or Qt's software adaptation, which draws no custom material):
   // every window is raster's
   QObject::connect(quick, &QQuickWindow::sceneGraphError, quick, [](QQuickWindow::SceneGraphError, const QString &m) {
@@ -154,7 +160,7 @@ void QuickView::sync() {
     if (root) dirty.insert(root);
     everything = false;
   }
-  if (dirty.isEmpty() && stacked.isEmpty() && stepped.isEmpty()) return;
+  if (dirty.isEmpty() && stacked.isEmpty() && stepped.isEmpty() && !guestsMoved) return;
   QSet<uint64_t> done;
   const QSet<uint64_t> now = dirty;
   dirty.clear();
@@ -179,6 +185,11 @@ void QuickView::sync() {
     if (Node *n = node(id); n && id != root) restacking.insert(n->parent);
   stacked.clear();
   for (uint64_t id : restacking) restackChildren(id);
+  // a web guest put in the window, shown or moved among its box's children: every layer drawn again (renewAll)
+  if (guestsMoved) {
+    guestsMoved = false;
+    renewAll();
+  }
   // the shadows and focus rings each box draws round its children, once they are all where they are now
   QSet<uint64_t> decorating;
   for (uint64_t id : done)
@@ -218,6 +229,7 @@ void QuickView::syncNode(uint64_t id, bool deep, QSet<uint64_t> &done) {
     it->setParentItem(under);
     it->remake = true;   // (its paint node went as it left the window: the pictures it let go of made again)
     stacked.insert(id);
+    if (guests.contains(id) || holdsGuest(*it)) guestsMoved = true;
   }
   place(*n, *it);
   lookOf(*n, *it);
@@ -238,7 +250,10 @@ void QuickView::embed(uint64_t id, QQuickItem *guest) {
 void QuickView::hold(EuiItem &it) {
   QQuickItem *g = guests.value(it.id);
   if (!g) return;
-  if (g->parentItem() != &it) g->setParentItem(&it);
+  if (g->parentItem() != &it) {
+    g->setParentItem(&it);
+    guestsMoved = true;
+  }
   const QList<QQuickItem *> kids = it.childItems();
   if (!kids.isEmpty() && kids.first() != g) g->stackBefore(kids.first());
   g->setPosition(QPointF(0, 0));
@@ -269,6 +284,13 @@ void QuickView::restackChildren(uint64_t id) {
     if (want.contains(k)) now.append(k);
   if (now == want) return;
   for (qsizetype i = 1; i < want.size(); i++) want[i]->stackAfter(want[i - 1]);
+  // each layered child that moved among them drawn again from its item, and every layer where what moved holds a web
+  // guest (renewAll): what a texture held before a restack is not left on the screen until something in it changes
+  for (qsizetype i = 0; i < want.size(); i++) {
+    if (i < now.size() && now[i] == want[i]) continue;
+    if (EuiItem *it = items.value(want[i]->property("eui").toULongLong()); it == want[i] && it->layered) renew(*it);
+    if (holdsGuest(*want[i])) guestsMoved = true;
+  }
 }
 
 // the items an item's layer (QQuickItemLayer) put in its parent, as Qt stacks them after it: its ShaderEffectSource,
@@ -297,7 +319,9 @@ void QuickView::place(Node &n, EuiItem &it) {
     it.setPosition(QPointF(z * (n.x + n.moveX), z * (n.y + n.moveY)));
     it.setSize(n.ownF.size());
   }
+  const bool was = it.isVisible();
   it.setVisible(shownNow(n));
+  if (!was && it.isVisible() && holdsGuest(it)) guestsMoved = true;   // (a tab holding a guest shown)
   it.setOpacity(opacityNow(n));
   it.turn->set(QPointF(it.width() / 2, it.height() / 2), rotationNow(n), scaleNow(n));
   it.setClip(n.clip && &n != node(root) && !(it.layered && it.layerCut >= 0));   // (a layer that cuts clips it)
@@ -435,6 +459,40 @@ void QuickView::refreshEffect(EuiItem &it) {
     first->update();
     if (QQuickItem *second = effectOf(*first)) second->update();
   }
+}
+
+// an item's layer drawn again from the item in the next frame: its first pass's effect, and a blur's second, whose layer
+// holds the first and is drawn first (each EuiEffectItem::renew)
+void QuickView::renew(EuiItem &it) {
+  if (auto *first = EuiEffectItem::of(effectOf(it))) {
+    first->renew();
+    if (auto *second = EuiEffectItem::of(effectOf(*first))) second->renew();
+  }
+}
+
+bool QuickView::holdsGuest(QQuickItem &it) const {
+  for (const QPointer<QQuickItem> &g : guests)
+    if (g && (g == &it || it.isAncestorOf(g))) return true;
+  return false;
+}
+
+// Every layer drawn again from its item, and each web guest's items drawn again (each update()d, so Qt WebEngine's
+// delegate puts its page's latest frame in the scene graph anew), once a guest has been put in the window, shown or
+// restacked, or the window has come back into sight. Voidcraft's desktop (0.1.83, Qt 6.12.1, KDE, 2026-12-07) showed a
+// Monaco tab's code, blurred and squeezed into the oval of the theme's glow (a picture blurred and cut round, drawn
+// through its layer), where the editor stood, until the pointer moved over it: the glow's layer texture held the web
+// page's frame, which neither changes in the glow (none) nor Chromium (no new frame, nothing moving) replaced. A
+// layer's texture is drawn only as something in it changes, so whatever its memory came to hold stayed on the screen;
+// now each layer is drawn whole again at those moments, a frame's work for each, never at every frame
+void QuickView::renewAll() {
+  for (uint64_t id : layers)
+    if (EuiItem *it = items.value(id); it && it->parentItem()) renew(*it);
+  std::function<void(QQuickItem *)> again = [&](QQuickItem *i) {
+    i->update();
+    for (QQuickItem *c : i->childItems()) again(c);
+  };
+  for (const QPointer<QQuickItem> &g : guests)
+    if (g && g->window()) again(g);
 }
 
 EuiEffectItem::Treatment QuickView::treatment(uint64_t id) {

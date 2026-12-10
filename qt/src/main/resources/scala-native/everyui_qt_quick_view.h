@@ -97,6 +97,15 @@ private:
   EuiItem::Picture painted(uint64_t id, Node &n, bool words, EuiItem::Picture *inverted = nullptr);
   EuiItem::Picture shadowOf(Node &child, EuiItem &it);
   void refreshEffect(EuiItem &it);
+  // an item's layer drawn again from the item in the next frame, both of a blur's passes (EuiEffectItem::renew)
+  void renew(EuiItem &it);
+  // whether a web guest is in the item, or is it
+  bool holdsGuest(QQuickItem &it) const;
+  // a web guest put in the window, shown, or restacked in this sync (`guestsMoved`), or the window come back into
+  // sight: every layer drawn again from its item, and each guest's items drawn again from its page's latest frame, at the
+  // sync's end
+  bool guestsMoved = false;
+  void renewAll();
   QQuickItem *effectOf(QQuickItem &source);
   void blurred(EuiItem &it, bool blurs);
 };

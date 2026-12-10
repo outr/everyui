@@ -15,7 +15,12 @@ import everyui.ui
   * `webgrow height <px>` as it is set, `webgrow heard <words>` for whatever the page says, and `webgrow shown` (once the
   * walk can hear it); with `--watch=1`, `webgrow scroll <offset>` as the scroll moves. `--ground=<rrggbb>` is the
   * window's ground the view sits on (grey by default); `--theme=light` or `dark` the theme's palette, which F8 switches
-  * to the other, logging `webgrow theme <scheme>` (Theme.colorScheme). */
+  * to the other, logging `webgrow theme <scheme>` (Theme.colorScheme). `--glow=1` puts behind it all a glow as a theme's
+  * backdrop has one (Voidcraft's moon): a yellow box 380 by 560 at 500, 60, its corners rounded into an oval and blurred
+  * by 6, so it is drawn through a layer and an effect, the view standing over part of it; F9 restacks the window's boxes
+  * (a plain box put before the glow, or taken away again: the glow and the scroll the view is in each moved), logging
+  * `webgrow restacked`, F10 hides the view's box as a tab is put away and F11 shows it again, logging `webgrow hidden`
+  * and `webgrow shown again`. */
 object WebGrowDemo {
   val top: Double = 120.0
   val margin: Double = 20.0
@@ -64,6 +69,33 @@ object WebGrowDemo {
     scroll.content.size.width := ui.size.width()
     scroll.content.size.height := top + held.size.height() + margin + arg("below").toDoubleOption.getOrElse(0.0)
     scroll.content.children ++= List(band, held)
+    // the glow behind it all, drawn through a layer (blurred), and what restacks and hides what stands over it
+    if (arg("glow") == "1") {
+      val glow = new Container
+      glow.position.left @= 500.0
+      glow.position.top @= 60.0
+      glow.size.width @= 380.0
+      glow.size.height @= 560.0
+      glow.radius @= 190.0
+      glow.backgroundColor @= everyui.Color.fromHex("#e0c020")
+      glow.blur @= 6.0
+      val spacer = new Container
+      spacer.size.width @= 10.0
+      spacer.size.height @= 10.0
+      ui.children += glow
+      everyui.keymap.Keymap.global.add("webgrow.restack", "Restack", everyui.keymap.Chord.parse("F9")) {
+        ui.children @= (if (ui.children().exists(_ eq spacer)) Vector(glow, scroll) else Vector(spacer, glow, scroll))
+        Platform.log("webgrow restacked")
+      }
+      everyui.keymap.Keymap.global.add("webgrow.hide", "Hide", everyui.keymap.Chord.parse("F10")) {
+        held.visible @= false
+        Platform.log("webgrow hidden")
+      }
+      everyui.keymap.Keymap.global.add("webgrow.show", "Show", everyui.keymap.Chord.parse("F11")) {
+        held.visible @= true
+        Platform.log("webgrow shown again")
+      }
+    }
     ui.children += scroll
     view.clear @= arg("clear") == "1"
     val heard: String => Unit = words => {

@@ -723,11 +723,32 @@ bool focused(Guest *g) {
   return f && (f == g->view || g->view->isAncestorOf(f));
 }
 
+// The focus taken out of guest `g`'s page, as a browser's press outside an iframe takes it, in a world of the app's own
+// (the page's script never sees it run). Taking Qt's focus from the guest (`blur`) gives the keys back to the app, but
+// Chromium keeps the page focused as a whole while its window is active, so the frame that had the focus kept it and
+// its selection stayed drawn in the active colour (Voidcraft's check of 0.1.86 under i3, 2026-12-08; under no window
+// manager the whole window is inactive, and it was drawn grey). A sandboxed page is an iframe in its host document
+// (`hostDocument`): the iframe element blurred there, the host's body has the focus and the page's frame has none, so
+// its selection is drawn inactive, as a browser draws it. An unsandboxed page is the view's own document: its focused
+// element blurred (a field's caret gone; what is selected in its text stays, drawn as Chromium draws a page whose view
+// has no focus). A press back in the page focuses its frame again, and its selection is drawn active.
+void blurPage(Guest *g) {
+  if (!g->isPage) return;
+  const QString js = QStringLiteral("(function () { var a = document.activeElement; "
+                                    "if (a && a !== document.body && a.blur) a.blur(); })()");
+  if (g->page) g->page->runJavaScript(js, QWebEngineScript::ApplicationWorld);
+  else if (g->item)
+    QMetaObject::invokeMethod(g->item, "runJavaScript", Q_ARG(QString, js),
+                              Q_ARG(quint32, quint32(QWebEngineScript::ApplicationWorld)));
+}
+
 // guest `g`'s focus taken from it, as a browser's press outside an iframe blurs it: its page told so (`blur`,
-// `document.hasFocus()` false), its selection drawn as not focused, and the keys its window's root's, the app's
+// `document.hasFocus()` false), its selection drawn as not focused (`blurPage`), and the keys its window's root's, the
+// app's
 void blur(Guest *g) {
   if (g->item && g->item->hasActiveFocus() && g->item->window()) g->item->window()->contentItem()->forceActiveFocus();
   if (Win *w = winOf(g->id); w && node(w->root)) node(w->root)->widget->setFocus(Qt::OtherFocusReason);
+  blurPage(g);
 }
 
 // A press anywhere in a window but on a guest takes the focus from the guest there that has it (`blur`), as in a

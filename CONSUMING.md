@@ -7798,9 +7798,14 @@ it) holds its guests back as long, though no longer any more than that.
   browser's iframe: the app hears its press and release but not its moves, so a `ScrollContainer` round it no longer
   scrolls as words are selected in the page (Voidcraft's email thread moved some 180 px). And a press anywhere in the
   window outside the guest that has the focus takes the focus from it, as a browser blurs an iframe, under either
-  renderer: its page hears `blur` (`document.hasFocus()` false), its selection is drawn as not focused, and the keys
-  are the app's again. Before, the focus left a guest only as it went to something else, and a press on words or a
-  plain box moves none, so the guest kept the keys and its selection drawn active.
+  renderer: its page hears `blur` (`document.hasFocus()` false) and the keys are the app's again. Before, the focus left
+  a guest only as it went to something else, and a press on words or a plain box moves none, so the guest kept the keys
+  and its selection drawn active. In 0.1.86 the selection still stayed drawn in the active colour in an active window
+  under a window manager (Chromium kept the frame that had the focus focused while the page as a whole was; with no
+  window manager no window is active, and it was drawn grey). From 0.1.87 the press also takes the focus inside the
+  page, as a browser does: a sandboxed page's iframe is blurred in its host document, so the host's body has the focus
+  and the page's selection is drawn inactive; an unsandboxed page's focused element is blurred. A press back in the page
+  draws its selection active again. What is selected stays selected either way.
 - The first embed no longer remakes the window. A window first drawn with plain pixels was destroyed and made again as
   Qt WebEngine's first view came, so it closed and opened again on the screen; whatever watches the app's window (a
   launcher that starts the app when its window goes) could then launch it again, and the running app opened a second

@@ -42,6 +42,16 @@ public:
   static EuiEffectItem *of(QQuickItem *item);
   // drawn with no picture of its layer's yet, to be drawn again once the layer has one (set on the render thread)
   std::atomic<bool> waiting{false};
+  // its layer's picture rendered anew from what the layer holds before it is next drawn, whether or not anything in it
+  // changed (`renew`, on the GUI thread; taken on the render thread as the effect is drawn)
+  std::atomic<bool> fresh{false};
+  // its layer drawn again from its item in the next frame, every pixel of its texture its own: asked as the item is
+  // restacked, shown, or a web guest comes into the window, so a texture holds nothing of another's (DESIGN.md: "Groups,
+  // clips and effects")
+  void renew() {
+    fresh = true;
+    update();
+  }
 
 protected:
   QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
