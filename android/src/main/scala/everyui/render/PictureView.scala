@@ -6,7 +6,7 @@ import android.widget.ImageView
 
 /** A picture node's view: an `ImageView` that can draw itself blurred before Android 12, which has no RenderEffect
   * ([[SoftBlur]]). */
-final class PictureView(context: Context) extends ImageView(context) {
+final class PictureView(context: Context) extends ImageView(context) with DrawnGround {
   private var soft: SoftBlur = null
 
   def blur(sigma: Double): Unit = {

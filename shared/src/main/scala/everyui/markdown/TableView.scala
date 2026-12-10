@@ -26,7 +26,7 @@ class TableView(table: MdBlock.TableBlock, ctx: MarkdownContext, width: => Doubl
   private val columns = table.align.size
   private val contents: Vector[Vector[List[TextRun]]] = (table.header :: table.rows).toVector.zipWithIndex.map { r =>
     r._1.toVector.map(content => MarkdownRuns.parts(content, points, if (r._2 == 0) look.headerWeight else 400,
-      ctx.breaks, ctx.mentions(), ctx.pressesMentions()).flatMap(_.runs))
+      ctx.breaks, ctx.mentions(), ctx.pressesMentions(), code = MarkdownRuns.codeColor(ctx.style)).flatMap(_.runs))
   }
   // its columns from the right where its words read right to left, as a DataTable finds it from its header
   private val mirrored = everyui.text.Bidi.rightToLeft(ctx.direction.value,
@@ -189,7 +189,7 @@ class TableView(table: MdBlock.TableBlock, ctx: MarkdownContext, width: => Doubl
   // a cell drawn: its words on one line where its column has room, else wrapped to the column
   private def cell(shown: List[TextRun], r: Int, c: Int): RichText = new RichText {
     font.size @= points
-    color := (if (ctx.quiet) Theme.muted() else Theme.text())
+    color := ctx.style.wordsColor(ctx.quiet)
     follow = href => ctx.press(href, this)
     semantics @= Semantics(if (r == 0) "columnheader" else "cell")
     copyAs @= (if (r == 0) "th" else "td")

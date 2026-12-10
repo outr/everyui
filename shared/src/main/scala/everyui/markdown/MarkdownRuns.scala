@@ -10,11 +10,12 @@ import everyui.text.TextRun
 private[markdown] object MarkdownRuns {
   /** The lines of `content`, set at `points` with `weight` as the words' own; with `breaks`, each line break of the
     * text starts a new line too, as a chat's messages have it; "@" and one of `mentions` drawn as a mention, and as a
-    * link to the name where it is `pressable` (`Mentions.href`). */
+    * link to the name where it is `pressable` (`Mentions.href`); a code span's words in `code` (`codeColor`), or in the
+    * words' own colour where it is "". */
   def parts(content: List[MdInline], points: Double, weight: Int, breaks: Boolean = false,
             mentions: Set[String] = Set.empty, pressable: Boolean = false,
-            look: RunsLook = RunsLook.now()): List[MdPart] = {
-    val out = new MarkdownRuns(points, breaks, mentions, pressable, look)
+            look: RunsLook = RunsLook.now(), code: String = ""): List[MdPart] = {
+    val out = new MarkdownRuns(points, breaks, mentions, pressable, look, code)
     out.add(content, TextRun("", weight = weight))
     out.done()
   }
@@ -54,11 +55,18 @@ private[markdown] object MarkdownRuns {
     * span's wash over a picture, `MarkdownView.codeBackground`), which the web and Android read. */
   def hex(c: everyui.Color): String = if (c.alpha >= 1.0) c.toHex else c.toHexAlpha
 
+  /** The colour a code span's words are drawn in under `style` (`MarkdownStyle.codeSpanColor`), as a run takes it, or ""
+    * for the words' own colour around it, as it always was. */
+  def codeColor(style: MarkdownStyle): String = style.codeSpanColor match {
+    case Some(c) => hex(c)
+    case None => ""
+  }
+
 }
 
 /** Runs gathered a line at a time (`MarkdownRuns.parts`). */
 private[markdown] class MarkdownRuns(points: Double, breaks: Boolean, mentions: Set[String], pressable: Boolean,
-                                      look: RunsLook) {
+                                      look: RunsLook, code: String) {
   private var lines: List[MdPart] = Nil
   private var line: List[TextRun] = Nil
 
@@ -121,8 +129,9 @@ private[markdown] class MarkdownRuns(points: Double, breaks: Boolean, mentions: 
     case MdInline.Emphasis(inside) => add(inside, style.copy(italic = true))
     case MdInline.Strong(inside) => add(inside, style.copy(weight = 700))
     case MdInline.Strike(inside) => add(inside, style.copy(strike = true))
-    case MdInline.CodeSpan(code) => line = style.copy(text = code, family = look.mono, size = points * 0.88,
-      background = look.code) :: line
+    // (in the app's colour for code where it gives one, but a link's colour inside a link)
+    case MdInline.CodeSpan(words) => line = style.copy(text = words, family = look.mono, size = points * 0.88,
+      background = look.code, color = if (code.isEmpty || style.href.nonEmpty) style.color else code) :: line
     case MdInline.Hyperlink(href, title, inside) =>
       add(inside, style.copy(href = href, title = title, color = look.link, underline = true))
     case i: MdInline.Picture =>

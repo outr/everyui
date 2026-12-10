@@ -20,7 +20,8 @@ import reactify.*
   *
   * A link's click (or Enter on a paragraph that holds links, a remote's OK) goes to `onLink`, which by default shows a
   * path of this app in place and opens anything else (`Link.follow`). A picture's relative URL is found against
-  * `base` (by default the platform's origin, `Platform.origin()`: the page's on the web). The colours are the theme's:
+  * `base` (by default the platform's origin, `Platform.origin()`: the page's on the web). The words are in the style's
+  * colours where it gives them (`MarkdownStyle.textColor`, `MarkdownStyle.codeSpanColor`); the rest are the theme's:
   * the link colour, the code wash and the quote bar are `Theme.extra` "markdown.link", "markdown.code" and
   * "markdown.quote" where the palette names them, else the accent, the raised colour and the border.
   *

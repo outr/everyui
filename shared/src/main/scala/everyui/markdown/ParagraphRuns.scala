@@ -6,7 +6,7 @@ package everyui.markdown
   * many came before it. Anything else (other words before it, the look of the runs or the mentions changed) makes all of
   * them again. The pieces are read where they are (`MdPieces`, by index), only those of the lines made taken out as a
   * list. */
-private[markdown] final class ParagraphRuns(points: Double, weight: Int, breaks: Boolean) {
+private[markdown] final class ParagraphRuns(points: Double, weight: Int, breaks: Boolean, code: String = "") {
   private var content: MdPieces = null
   private var look: RunsLook = null
   private var mentions: Set[String] = Set.empty
@@ -42,7 +42,7 @@ private[markdown] final class ParagraphRuns(points: Double, weight: Int, breaks:
     if (last >= 0) {
       // (each the line it was where it is the same, as the line ended by the break was a token ago: what follows the
       // lines by what they are, the probes measuring them and the lines drawn, finds it the same at once)
-      MarkdownRuns.parts(now.slice(settledCount, last + 1), points, weight, breaks, names, presses, l).foreach { p =>
+      MarkdownRuns.parts(now.slice(settledCount, last + 1), points, weight, breaks, names, presses, l, code).foreach { p =>
         val j = settled.size
         settled = settled :+ (if (j < made.size && made(j) == p) made(j) else p)
       }
@@ -51,7 +51,7 @@ private[markdown] final class ParagraphRuns(points: Double, weight: Int, breaks:
     // (the lines after them added one at a time: a builder for them all cost more than the line)
     var out = settled
     var after = if (settledCount >= now.size) Nil
-      else MarkdownRuns.parts(now.slice(settledCount, now.size), points, weight, breaks, names, presses, l)
+      else MarkdownRuns.parts(now.slice(settledCount, now.size), points, weight, breaks, names, presses, l, code)
     while (after.nonEmpty) {
       out = out :+ after.head
       after = after.tail

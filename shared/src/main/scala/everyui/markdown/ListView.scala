@@ -105,7 +105,7 @@ class ListView(list: MdBlock.BulletList, ctx: MarkdownContext, width: => Double,
       val words =
         if (list.ordered) (list.start + i).toString + "."
         else if (depth % 3 == 0) "•" else if (depth % 3 == 1) "◦" else "▪"
-      val mark = TextView(words, style.points, if (ctx.quiet) Theme.muted() else Theme.text())
+      val mark = TextView(words, style.points, style.wordsColor(ctx.quiet))
       // "1." reads as the list does: ".1" in a list that reads right to left
       mark.direction := (if (rtl) TextDirection.RightToLeft else TextDirection.LeftToRight)
       val numberGap = Theme.density().of(6.0)

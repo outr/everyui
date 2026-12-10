@@ -30,7 +30,7 @@ class ParagraphView(content: MdPieces, ctx: MarkdownContext, width: => Double, p
   // its lines as runs, worked out once for each change of its words, the look of its runs or the mentions, for
   // everything that reads them (its lines, their measures, its links): as its words stream in, only the lines after
   // the last line break they had (`ParagraphRuns`)
-  private val lineRuns = new ParagraphRuns(points, weight, ctx.breaks)
+  private val lineRuns = new ParagraphRuns(points, weight, ctx.breaks, MarkdownRuns.codeColor(ctx.style))
   private val parts: Val[Vector[MdPart]] = own(Val(lineRuns(pieces(), RunsLook.now(), ctx.mentions(),
     ctx.pressesMentions())))
   // its links, and the mentions a press on answers (`MarkdownContext.pressesMentions`), each once: worked out with its
@@ -235,8 +235,9 @@ class ParagraphView(content: MdPieces, ctx: MarkdownContext, width: => Double, p
   private def line(i: Int): RichText = new RichText {
     size.width := ParagraphView.this.size.width()
     font.size @= points
-    // (the words' own colour bound only where it is not the one a RichText binds already)
-    if (ctx.quiet) color := Theme.muted()
+    // (the words' own colour bound only where it is not the one a RichText binds already: a quote's, or the app's,
+    // `MarkdownStyle.textColor`)
+    if (ctx.quiet || ctx.style.textColor.nonEmpty) color := ctx.style.wordsColor(ctx.quiet)
     direction @= ctx.direction
     wrapAnywhere @= true
     follow = href => ctx.press(href, this)

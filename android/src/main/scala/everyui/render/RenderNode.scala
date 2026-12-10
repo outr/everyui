@@ -243,6 +243,7 @@ class RenderNode(val view: View) {
         case _ => ()
       }
       g.addView(child.view)
+      NodeGroup.recheck(g)
     case _ => ()
   }
 
@@ -255,6 +256,7 @@ class RenderNode(val view: View) {
         case _ => ()
       }
       g.addView(child.view, math.max(0, math.min(index, g.getChildCount)))
+      NodeGroup.recheck(g)
     case _ => ()
   }
 
@@ -453,7 +455,9 @@ class RenderNode(val view: View) {
   def releaseMedia(): Unit = if (Hop.offThread) Hop(() => releaseMedia()) else media.foreach(_.release())
 
   def remove(): Unit = if (Hop.needed(this)) Hop(() => remove()) else view.getParent match {
-    case g: ViewGroup => g.removeView(view)
+    case g: ViewGroup =>
+      g.removeView(view)
+      NodeGroup.recheck(g)
     case _ => ()
   }
 
@@ -466,6 +470,7 @@ class RenderNode(val view: View) {
     params.width = math.max(0L, math.round(width * EmbedView.scaleOf(view))).toInt
     view.setLayoutParams(params)
     sharpen()
+    NodeGroup.recheck(view)
   }
 
   def setHeight(height: Double): Unit = if (Hop.needed(this)) Hop(() => setHeight(height)) else {
@@ -474,6 +479,7 @@ class RenderNode(val view: View) {
     params.height = math.max(0L, math.round(height * EmbedView.scaleOf(view))).toInt
     view.setLayoutParams(params)
     sharpen()
+    NodeGroup.recheck(view)
   }
 
   /** `"#rrggbb"`, or `""` for transparent. */
@@ -545,29 +551,45 @@ class RenderNode(val view: View) {
     * before it a container or a picture blurred by hand (SoftBlur); anything else is drawn sharp there. */
   def setBlur(radius: Double): Unit =
     if (Hop.needed(this)) Hop(() => setBlur(radius))
-    else if (android.os.Build.VERSION.SDK_INT >= 31) {
-      val r = SoftBlur.radius(radius).toFloat
-      view.setRenderEffect(if (radius <= 0.0) null
-      else android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP))
-    }
-    else view match {
-      case g: NodeGroup => g.blur(radius)
-      case p: PictureView => p.blur(radius)
-      case _ => ()
+    else {
+      if (android.os.Build.VERSION.SDK_INT >= 31) {
+        val r = SoftBlur.radius(radius).toFloat
+        view.setRenderEffect(if (radius <= 0.0) null
+        else android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP))
+      }
+      else view match {
+        case g: NodeGroup => g.blur(radius)
+        case p: PictureView => p.blur(radius)
+        case _ => ()
+      }
+      // drawn past its box, over what is beside it (`Overlap`)
+      view match {
+        case d: DrawnGround if d.blurred != (radius > 0.0) =>
+          d.blurred = radius > 0.0
+          NodeGroup.recheck(view)
+        case _ => ()
+      }
     }
   def setShadow(x: Double, y: Double, blur: Double, hex: String): Unit =
     if (Hop.needed(this)) Hop(() => setShadow(x, y, blur, hex))
-    else if (hex.isEmpty) view.setElevation(0f)
     else {
-      val colour = android.graphics.Color.parseColor(hex)
-      // a coloured shadow is Android 9's; before it the glow is the platform's own dark one, which still lifts
-      if (android.os.Build.VERSION.SDK_INT >= 28) {
-        view.setOutlineSpotShadowColor(colour)
-        view.setOutlineAmbientShadowColor(colour)
+      if (hex.isEmpty) view.setElevation(0f)
+      else {
+        val colour = android.graphics.Color.parseColor(hex)
+        // a coloured shadow is Android 9's; before it the glow is the platform's own dark one, which still lifts
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+          view.setOutlineSpotShadowColor(colour)
+          view.setOutlineAmbientShadowColor(colour)
+        }
+        view.setElevation((blur / 2.0).toFloat)
       }
-      view.setElevation((blur / 2.0).toFloat)
+      // a shadow lies under what is beside it (`Overlap`)
+      NodeGroup.recheck(view)
     }
-  /** A hardware layer: the view is drawn into a texture once, and again only when it changes. */
+  /** A hardware layer: the view is drawn into a texture once, and again only when it changes. The texture is the view's
+    * own size in its own units, which the render root is scaled from (`Host.scaleRoot`, the display's density): it is
+    * drawn stretched, and words in it would be soft. EveryUI caches only the screen's washes (`ScreenManager.washes`),
+    * gradients a stretch does not show in; an app's `cached` node is as soft on a phone. */
   def setCached(cached: Boolean): Unit =
     if (Hop.needed(this)) Hop(() => setCached(cached)) else     view.setLayerType(if (cached) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE, null)
 
@@ -594,6 +616,16 @@ class RenderNode(val view: View) {
   def setMotionOwner(owner: () => String): Unit = if (Hop.needed(this)) Hop(() => setMotionOwner(owner)) else moves.owner = owner
   def setMotion(motion: List[everyui.motion.Track]): Unit = if (Hop.needed(this)) Hop(() => setMotion(motion)) else {
     tracks = motion
+    // a group a motion fades says whether its drawing overlaps itself before the fade begins (`Overlap`)
+    view match {
+      case g: NodeGroup =>
+        val fades = motion.exists(_.property == everyui.motion.Track.Opacity)
+        if (fades != g.fading) {
+          g.fading = fades
+          if (fades) g.invalidate()
+        }
+      case _ => ()
+    }
     animate()
   }
 
@@ -761,6 +793,19 @@ class RenderNode(val view: View) {
     if (gradient.length >= 2 && radial.isEmpty && radius == 0f && borderWidth == 0 && math.abs(gradientAngle / 90.0 - math.round(gradientAngle / 90.0)) < 0.01)
       view.setBackground(RenderNode.strip(gradient, gradientAt, quarter))
     else paintShape()
+    // whether any of it shows, for whether what it holds lies on a ground (`Overlap`): a box rounded and clear keeps a
+    // clear drawable for its outline
+    view match {
+      case d: DrawnGround =>
+        val fill = if (gradient.nonEmpty) gradient.exists(c => android.graphics.Color.alpha(c) != 0)
+          else android.graphics.Color.alpha(background) != 0
+        val paints = fill || (borderWidth > 0 && android.graphics.Color.alpha(borderColor) != 0)
+        if (paints != d.grounded) {
+          d.grounded = paints
+          NodeGroup.recheck(view)
+        }
+      case _ => ()
+    }
     // the app's own ground, opaque, over the whole window: the window's launch background under it is never seen
     // again, and drawing it anyway was a whole screen's worth of the GPU's time in every frame. With the washes kept
     // in a layer (ScreenManager.washes), a Google TV Streamer's GPU went from 12ms a frame to 8 or 9
@@ -1058,6 +1103,8 @@ class RenderNode(val view: View) {
       g.setVerticalFadingEdgeEnabled(on && !horizontal)
       g.setHorizontalFadingEdgeEnabled(on && horizontal)
       g.invalidate()
+      // faded at its edges in a layer of its own (`Overlap`)
+      NodeGroup.recheck(g)
     case _ => ()
   }
   def setScrollTop(y: Double): Unit = ()
@@ -1082,8 +1129,15 @@ class RenderNode(val view: View) {
   /** Laid out while hidden: a hidden view is laid out here already (INVISIBLE), and measures where it is. */
   def setLaidOutHidden(on: Boolean): Unit = ()
   def setOpacity(opacity: Double): Unit = if (Hop.needed(this)) Hop(() => setOpacity(opacity)) else {
+    val was = ownOpacity
     ownOpacity = opacity
     view.setAlpha(opacity.toFloat)
+    // a group first seen through records its drawing again, to say whether it overlaps itself (`Overlap`): Android reads
+    // that only as it records, and a group drawn whole does not look (`NodeGroup.hasOverlappingRendering`)
+    if (opacity < 1.0 && was >= 1.0) view match {
+      case g: NodeGroup => g.invalidate()
+      case _ => ()
+    }
   }
 
   def setClip(width: Double, height: Double): Unit = if (Hop.needed(this)) Hop(() => setClip(width, height)) else view match {
@@ -1526,6 +1580,8 @@ class RenderNode(val view: View) {
       if (hex.isEmpty) t.outline(0f, 0)
       else t.outline((width * Host.scale).toFloat, android.graphics.Color.parseColor(
         if (hex.length == 9) "#" + hex.substring(7) + hex.substring(1, 7) else hex))
+      // its letters drawn over their edge (`Overlap`)
+      NodeGroup.recheck(t)
     case _ => ()
   }
 
@@ -1536,6 +1592,8 @@ class RenderNode(val view: View) {
         android.graphics.Color.parseColor(
           // Android reads a translucent colour alpha first, where the CSS form this comes in puts it last
           if (hex.length == 9) "#" + hex.substring(7) + hex.substring(1, 7) else hex))
+      // its letters drawn over their shadow (`Overlap`)
+      NodeGroup.recheck(t)
     case _ => ()
   }
 
@@ -1765,7 +1823,10 @@ class RenderNode(val view: View) {
   // the group it is in, where that is laid out over its children's reach (NodeGroup.childMoved), told it moved
   private def moved(): Unit = {
     view.getParent match {
-      case g: NodeGroup => g.childMoved()
+      case g: NodeGroup =>
+        g.childMoved()
+        // where it is, against what is beside it, is whether a group seen through overlaps itself (`Overlap`)
+        NodeGroup.recheck(g)
       case _ => ()
     }
     // a motion looks again at whether it is in sight (Motion)
@@ -2051,9 +2112,60 @@ object RenderNode {
 /** A container: each child is laid out at its own size at the origin and placed by its translation — absolute
   * positioning, as the DOM and SceneGraph backends have it. Children are never squeezed to fit the group, and draw
   * outside its bounds, like a `div` without `overflow`. */
-final class NodeGroup(context: Context) extends ViewGroup(context) {
+final class NodeGroup(context: Context) extends ViewGroup(context) with DrawnGround {
   setClipChildren(false)
   setClipToPadding(false)
+  /** Whether a motion fades it (`RenderNode.setMotion`), which takes its alpha below 1 without its node hearing of it. */
+  private[render] var fading = false
+  // a child's box in this group's units, for `kind`
+  private lazy val hit = new android.graphics.Rect
+
+  /** Whether what it draws overlaps itself (`Overlap`), read by Android as its drawing is recorded and used only while
+    * it is seen through. Where it does not, Android fades it a draw at a time, at the screen's own pixels; where it does,
+    * into a layer of its own size that the scaled root stretches (`Host.scaleRoot`), which softens the words in it. A
+    * group drawn whole (an alpha of 1, no fading motion) is not looked through: Android never reads the answer then, and
+    * its node records it again as it is first seen through (`RenderNode.setOpacity`). */
+  override def hasOverlappingRendering(): Boolean =
+    if (getAlpha >= 1f && !fading) true
+    else Overlap.overlaps(kind(Array(NodeGroup.overlapBudget)))
+
+  /** What its drawing is to `Overlap`, from its own ground and what it holds, looking through no more than `budget(0)`
+    * more views (taken from it as they are looked at), past which it is taken to overlap. */
+  private[render] def kind(budget: Array[Int]): Int = {
+    val count = getChildCount
+    budget(0) -= 1 + count
+    if (budget(0) < 0 || blurred || (soft != null && soft.on) || fades._1 > 0f || fades._2 > 0f) Overlap.Overlaps
+    else {
+      val kinds = new Array[Int](count)
+      val boxes = new Array[Float](count * 4)
+      var drawn = 0
+      var overlapping = false
+      var i = 0
+      while (!overlapping && i < count) {
+        val child = getChildAt(i)
+        if (child.getVisibility == View.VISIBLE && child.getAlpha > 0f) {
+          val k = child match {
+            case g: NodeGroup => g.kind(budget)
+            case t: OutlinedText => t.kind
+            case p: PictureView => Overlap.picture(p.grounded, p.blurred)
+            case _ => Overlap.Overlaps
+          }
+          // a shadow is drawn under it, over whatever is beside it
+          kinds(drawn) = if (child.getElevation > 0f || child.getTranslationZ > 0f) k | Overlap.Overlaps else k
+          if (Overlap.overlaps(kinds(drawn))) overlapping = true
+          child.getHitRect(hit)
+          boxes(drawn * 4) = hit.left.toFloat
+          boxes(drawn * 4 + 1) = hit.top.toFloat
+          boxes(drawn * 4 + 2) = hit.right.toFloat
+          boxes(drawn * 4 + 3) = hit.bottom.toFloat
+          drawn += 1
+        }
+        i += 1
+      }
+      if (overlapping) Overlap.Overlaps
+      else Overlap.group(grounded, kinds, drawn, Overlap.crosses(boxes, kinds, drawn, 1f))
+    }
+  }
   /** Its node, once it hears the pointer (`RenderNode.listen`). */
   private[render] var hearer: RenderNode = null
 
@@ -2244,6 +2356,30 @@ final class NodeGroup(context: Context) extends ViewGroup(context) {
 }
 
 object NodeGroup {
+  /** How many views a group seen through looks through to say whether its drawing overlaps itself (`Overlap`), past
+    * which it is taken to: a long answer's paragraphs and their lines are well inside it, and a whole screen faded is
+    * drawn in a layer, as it always was. */
+  val overlapBudget: Int = 512
+
+  /** What `view` paints, or where it is, changed (its ground, a shadow, a blur, a child come or gone, moved or sized):
+    * every group it is in that is seen through, itself too, records its drawing again, so it says again whether that
+    * overlaps (`NodeGroup.hasOverlappingRendering`), which Android reads only as a group's drawing is recorded and
+    * which a change inside it does not record again. A group drawn whole is left as it is, and looked at once it is seen
+    * through. */
+  def recheck(view: View): Unit = {
+    var at: android.view.ViewParent = view match {
+      case p: android.view.ViewParent => p
+      case _ => view.getParent
+    }
+    while (at != null) {
+      at match {
+        case g: NodeGroup if g.getAlpha < 1f || g.fading => g.invalidate()
+        case _ => ()
+      }
+      at = at.getParent
+    }
+  }
+
   /** Whether a scroll the way `along` goes (`NodeGroup.scrollsAlong`) that can still go `toward` (`NodeGroup.goes`)
     * lies inside `group` under the point `x`, `y` on the screen, where a finger went down: a list in a dialog's scroll,
     * a panel that scrolls in a list's row; or a page's web view whose page can still scroll `toward` (1 on, -1 back)

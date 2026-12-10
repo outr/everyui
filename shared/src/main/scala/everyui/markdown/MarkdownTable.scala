@@ -138,7 +138,16 @@ private[everyui] object MarkdownTable {
   def cells(table: MdBlock.TableBlock, ctx: MarkdownContext): Vector[Vector[DataCell]] =
     table.rows.toVector.map(_.toVector.map(content => DataCell(MdInline.plain(content), runs(content, ctx, 400))))
 
-  private def runs(content: List[MdInline], ctx: MarkdownContext, weight: Int): List[TextRun] =
-    MarkdownRuns.parts(content, points(ctx), weight, ctx.breaks, ctx.mentions(), ctx.pressesMentions())
-      .flatMap(_.runs)
+  // a cell's runs, its words in the app's colour where it gives one (`MarkdownStyle.textColor`), as a table drawn as it
+  // is has them: a data table's cells are otherwise in its own
+  private def runs(content: List[MdInline], ctx: MarkdownContext, weight: Int): List[TextRun] = {
+    val all = MarkdownRuns.parts(content, points(ctx), weight, ctx.breaks, ctx.mentions(), ctx.pressesMentions(),
+      code = MarkdownRuns.codeColor(ctx.style)).flatMap(_.runs)
+    ctx.style.textColor match {
+      case Some(c) =>
+        val words = MarkdownRuns.hex(c)
+        all.map(r => if (r.color.isEmpty) r.copy(color = words) else r)
+      case None => all
+    }
+  }
 }

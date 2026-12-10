@@ -407,6 +407,19 @@ nothing. For motions that stand still, launch it with `--es motionLog 1` (releas
 it logs, under `[motion]`, how many steps ran, whether a step is asked for and whether the app is away, how many
 motions run and why each one set is not running, with the activities' lifecycle and the window's focus as they come.
 
+A box seen through (`opacity` below 1) keeps its words sharp on Android. Android fades a view whose drawing overlaps
+itself in a layer of the view's own size, and EveryUI's root is scaled by the display's density, so that layer was
+drawn at a third of a phone's pixels and stretched: a `MarkdownView` at 0.72 drew its words soft. A box now says its
+drawing overlaps only where it does, and Android fades the rest a draw at a time, at the screen's pixels: words, a
+column of paragraphs and lines, and words on a ground (a code block's wash, a code span's) are faded that way, a wash
+then showing faintly through the letters on it. A box with a ground under another ground (a card on a panel, a picture
+on a fill), whose children's boxes cross where one has a ground, or that holds a field, a drawing, a web page, a video,
+something raised (a shadow), blurred or faded at its edges, or more than 512 views, is still faded in a layer, so
+nothing in it shows through another part of it, and its words are as soft as before. To dim words in such a box, dim
+their colour (`MarkdownStyle.textColor`, a `TextView`'s `color`) rather than the box. A `cached` node is a layer of its
+own size too, as soft on a phone; EveryUI caches only the screen's washes. Qt and JavaFX fade a box offscreen at the
+screen's own pixels, and their words stay sharp.
+
 ### Out of sight: what rests (`Component.isActive`, `everyui.component.Activity`)
 
 A component is active (`isActive: Val[Boolean]`) only while it is actually on the screen: in a window, neither it nor
@@ -2058,6 +2071,18 @@ answer.content := message().text          // may grow token by token while the a
   theme's; a palette's `extras` can name
   "markdown.link", "markdown.code" and "markdown.quote", and "code.keyword", "code.string", "code.comment",
   "code.number" and "code.type" for the code.
+- `MarkdownStyle(textColor = Some(c), codeSpanColor = Some(k))` (both `Option[Color]`, `None` by default, the theme's)
+  gives the words colours of the app's: `textColor` is every word's but a link's and a mention's (paragraphs, headings,
+  lists and their marks, a quote's words, which are otherwise `Theme.muted`, and a table's cells), and `codeSpanColor` a
+  code span's, on its wash (none: the words' around it, `textColor` where given). A code block keeps its highlighting's
+  colours. Given neither, every word is drawn as it always was. Dim words this way rather than with the view's `opacity`,
+  which Android draws soft in a box whose drawing overlaps itself ("A box seen through", with the notes on motion). On
+  a Roku and an Apple TV, which draw no styled runs, a code span takes the words' colour.
+
+  ```scala
+  val quiet = new MarkdownView(text, MarkdownStyle(points = 13, codePoints = 12, textColor = Some(Theme.muted()),
+    codeSpanColor = Some(Theme.muted())))
+  ```
 - The code wash (behind a code block, a terminal's block and a code span) follows the theme's translucency,
   `Theme.surfaceOpacity` (1 by default, a `Var[Double]`): while it is 1 the wash is "markdown.code", else the raised
   colour, drawn whole, exactly as before. Below 1, for an app that shows a picture or a video behind its screens, a

@@ -7,7 +7,7 @@ import android.widget.TextView
 /** A TextView that can draw an edge round its letters (TextView.textOutline): the words drawn twice, as a stroke in
   * the edge's colour and then filled in their own, so the edge is outside every letter rather than eating into it.
   * Android's text has a shadow and no outline; this is the outline. */
-final class OutlinedText(context: Context) extends TextView(context) {
+final class OutlinedText(context: Context) extends TextView(context) with DrawnGround {
   private var stroke = 0f
   private var edge = 0
   // the colour is swapped for the stroke's while it is drawn, and a TextView redraws itself whenever its colour is
@@ -25,6 +25,16 @@ final class OutlinedText(context: Context) extends TextView(context) {
   }
 
   override def invalidate(): Unit = if (!drawing) super.invalidate()
+
+  /** What its drawing is to `Overlap`: words, over an edge or a shadow of their own where it draws one, on its ground
+    * where it paints one. */
+  private[render] def kind: Int =
+    Overlap.text(grounded, stroke > 0f, getShadowRadius > 0f && android.graphics.Color.alpha(getShadowColor) != 0, blurred)
+
+  /** Whether its drawing overlaps itself (`Overlap`): a TextView says it does wherever it holds spans, and Android then
+    * fades it, seen through, in a layer of its own size, stretched to the scaled root's pixels and soft. Words on their
+    * own, a code span's wash under them included, are faded a draw at a time instead. */
+  override def hasOverlappingRendering(): Boolean = Overlap.overlaps(kind)
 
   override def onDraw(canvas: Canvas): Unit =
     if (stroke <= 0f) super.onDraw(canvas)
