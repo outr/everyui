@@ -2863,7 +2863,7 @@ Wayland's finger or continuous source), with pixels and no angle, or from a devi
 is a mouse wheel's and goes by its angle in proportion, whatever pixels come with it: (angle / 120) × the notch above ×
 `wheelSpeed`, never rounded per turn and never held until a whole notch has built up. On Wayland the device says nothing:
 Qt hands every turn from the seat's one pointing device, which it names a `TouchPad` wherever the compositor offers
-pointer gestures (KWin and Mutter do), so before 0.1.86 a wheel's turn on KDE Plasma went the compositor's 15 pixels a
+pointer gestures (KWin and Mutter do), so before 0.1.87 a wheel's turn on KDE Plasma went the compositor's 15 pixels a
 notch in place of 120. A high-resolution wheel (Logitech's, which Linux gives in eighths of a notch, 15 each) goes a
 notch for eight eighths. KDE's ScrollFactor scales the angle before Qt sees it and is honoured as Chrome honours it: at
 1.5 a click sums to 180 (eighths of 22 and 23) and scrolls 180 px. Fractions of a pixel are kept from one turn to the
@@ -10388,7 +10388,7 @@ pdf.problem.attach(_.foreach(p => log(p.words)))
   `copy()` (Ctrl or Command C too), `save()` (the platform's save, `Files.save`), `openElsewhere()` (the PDF in the app
   the platform opens PDFs in, from `Files.source`: a browser's tab on the web, the desktop's PDF reader).
 - **Scrolling.** The wheel scrolls the pages wherever the view is, with nothing round it: on the web too, where the
-  pages' pinch handling had kept the wheel from reaching the view (before 0.1.86 a bare PdfView in a browser did not
+  pages' pinch handling had kept the wheel from reaching the view (before 0.1.87 a bare PdfView in a browser did not
   scroll at all). A click or a press on the pages gives it the focus, as a list's does, so its keys work without the
   app focusing it. Where a scroll shows a bar (`ScrollBar.drawn`: the desktop, and the web but for a touch screen
   alone) it draws a rail's thin bar (`ScrollBar`, above) down its right side, sized to the view against the pages, and
