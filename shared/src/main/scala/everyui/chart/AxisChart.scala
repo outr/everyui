@@ -138,11 +138,11 @@ abstract class AxisChart extends Chart {
     Pointed(categories().lift(m.category).getOrElse(""), if (s.size > 1) s(m.series).name else "",
       Chart.valueAt(s(m.series), m.category), m.category, m.series, pressed)
   }
-  /** Every series' value at the category, the value first. */
+  /** Every series' value at the category, the value first ("—" for a gap). */
   protected def tipOf(p: Pointed): (String, Vector[(Color, String, String)]) = {
     val all = series()
-    (p.category, all.indices.toVector.map(i => (Chart.colour(all, i), format()(Chart.valueAt(all(i), p.categoryIndex)),
-      if (all.size > 1) all(i).name else "")))
+    (p.category, all.indices.toVector.map(i => (Chart.colour(all, i),
+      Chart.written(format(), Chart.valueAt(all(i), p.categoryIndex)), if (all.size > 1) all(i).name else "")))
   }
   override protected def legendEntries: Vector[LegendEntry] = {
     val all = series()

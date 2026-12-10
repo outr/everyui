@@ -154,6 +154,51 @@ class ChartSpec extends FxSpec {
         (xs(2) - xs(1)) shouldBe ((xs(1) - xs(0)) * 2.0) +- 0.01
       })
     }
+    "break its line at a gap, with no dot there, leave the gap out of its axis and write it '—'" in {
+      shown(LineChart(days, Vector(Series.gaps("Temp", Vector(Some(12.0), None, Some(14.0))))))(chart => {
+        fx(chart.fromZero @= false)
+        fx(chart.valueScale().low) should be > 0.0
+        val dots = fx(chart.dots())
+        dots(0)(1)._2.isNaN shouldBe true
+        fx(chart.markAt(dots(0)(1)._1, dots(0)(0)._2)) shouldBe None
+        // the keys step over the gap
+        def press(k: Key): Unit = fx(chart.event.key.down @= KeyEvent(k, k.toString))
+        press(Key.ArrowRight)
+        press(Key.ArrowRight)
+        fx(chart.hovered().map(_.category)) shouldBe Some("Wed")
+        fx(chart.spoken(Pointed("Tue", "", Double.NaN, 1, 0))) shouldBe "Tue, —"
+        fx(chart.table @= true)
+        val cells = fx(all(chart).collect { case v: ChartTableView => v }.flatMap(all)
+          .collect { case t: everyui.component.TextView => t.content() })
+        cells should contain inOrder("Temp", "Mon", "12", "Tue", "—", "Wed", "14")
+      })
+    }
+  }
+
+  "A scatter chart" should {
+    "put a dot at each point, tell the app which, and list x and y in its table" in {
+      val points = Vector((2.0, 10.0), (5.0, 30.0), (8.0, 20.0))
+      shown(ScatterChart(Vector(PointSeries("Runs", points)), ChartFormat.number(_), ChartFormat.number(_)))(chart => {
+        val (x, y) = fx((chart.placedX()(5.0), chart.placedY()(30.0)))
+        fx(chart.pointAt(x, y, pressed = false))
+        fx(chart.hovered()) shouldBe Some(Pointed("5", "", 30.0, 1, 0))
+        fx(chart.semantics().label) shouldBe "Scatter chart: Runs. 3 values, from 10 to 30; highest x 5, 30."
+        // chosen and actionable as on the other charts
+        val heard = fx {
+          var told = List.empty[Pointed]
+          chart.chosen.attach(p => told = told :+ p)
+          () => told
+        }
+        fx(chart.actionable @= (p => p.value > 15.0))
+        fx(chart.semantics().description) shouldBe fx(ChartWords.pressPoint)
+        fx(chart.event.key.down @= KeyEvent(Key.Enter, Key.Enter.toString))
+        fx(heard().map(_.categoryIndex)) shouldBe List(1)
+        fx(chart.table @= true)
+        val cells = fx(all(chart).collect { case v: ChartTableView => v }.flatMap(all)
+          .collect { case t: everyui.component.TextView => t.content() })
+        cells should contain inOrder("x", "y", "Runs", "2", "10", "Runs", "5", "30", "Runs", "8", "20")
+      })
+    }
   }
 
   "A donut chart" should {
@@ -234,7 +279,7 @@ class ChartSpec extends FxSpec {
           ChartWords.value, ChartWords.share, ChartWords.showTable, ChartWords.showChart, ChartWords.range(3, "1", "9"),
           ChartWords.highest("Tue", "9"), ChartWords.of("1", "2"), ChartWords.up("3%"), ChartWords.down("3%"),
           ChartWords.noData, ChartWords.pressBar, ChartWords.pressPoint, ChartWords.pressSlice, ChartWords.pressCell,
-          ChartWords.opens))
+          ChartWords.opens, ChartWords.scatter))
         said.foreach { s =>
           withClue(code + ": ")(s.startsWith("chart.") shouldBe false)
           withClue(code + ": ")(s should not include "{")

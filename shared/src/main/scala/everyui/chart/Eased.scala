@@ -46,7 +46,8 @@ object Eased {
   /** How long a change takes. */
   val seconds: Double = 0.35
 
-  /** The values `t` of the way from `a` to `b`, which have the same shape. */
+  /** The values `t` of the way from `a` to `b`, which have the same shape; a gap in either is `b`'s at once. */
   def between(a: Vector[Vector[Double]], b: Vector[Vector[Double]], t: Double): Vector[Vector[Double]] =
-    a.indices.toVector.map(i => a(i).indices.toVector.map(j => a(i)(j) + (b(i)(j) - a(i)(j)) * t))
+    a.indices.toVector.map(i => a(i).indices.toVector.map(j =>
+      if (a(i)(j).isNaN || b(i)(j).isNaN) b(i)(j) else a(i)(j) + (b(i)(j) - a(i)(j)) * t))
 }

@@ -9,7 +9,9 @@ import reactify.*
   * a baseline at nothing, or along it (`horizontal`, for many categories or long names). A value axis with round ticks
   * at the start (the right in a right-to-left language), the categories along the other, their labels thinned or
   * turned where they would run into each other, and a legend for two series or more. Each bar is at most 24 pixels
-  * thick, its end rounded and its foot square, with a 2 pixel gap between bars that touch.
+  * thick, its end rounded and its foot square, with a 2 pixel gap between bars that touch. A gap in a series (a NaN
+  * among its values, `Series.gaps`) has no bar, is left out of the value axis's range, and is written "—" in the tip
+  * and the table.
   *
   * {{{
   *   val spend = BarChart(days(), Vector(Series("Spend", amounts())), ChartFormat.money("$"))
@@ -83,7 +85,7 @@ object BarChart {
   }
 
   /** The lowest and highest a value axis must reach for `values` (series by category), nothing among them; stacked,
-    * the sums of each category's values above nothing and below it. */
+    * the sums of each category's values above nothing and below it. Gaps are left out. */
   def extent(values: Vector[Vector[Double]], stacked: Boolean): (Double, Double) = {
     val n = values.foldLeft(0)((m, s) => math.max(m, s.size))
     var low = 0.0
@@ -93,7 +95,7 @@ object BarChart {
       high = math.max(high, at.filter(_ > 0.0).sum)
       low = math.min(low, at.filter(_ < 0.0).sum)
     }
-    else values.foreach(_.foreach { v =>
+    else values.foreach(_.filterNot(_.isNaN).foreach { v =>
       high = math.max(high, v)
       low = math.min(low, v)
     })
@@ -104,7 +106,7 @@ object BarChart {
     * categories), with the side its data end is on ("top", "bottom", "left", "right"; "" for a segment inside a
     * stack, which is square). Side by side, a category's bars share its band's middle, each at most `thickest` thick
     * and `gap` apart; stacked, each category's values rise from nothing in order (those below nothing fall from it),
-    * a `gap` left between segments. */
+    * a `gap` left between segments. A gap (NaN) has no bar, and its place in a group is left empty. */
   def bars(values: Vector[Vector[Double]], scale: LinearScale, band: BandScale, stacked: Boolean,
            horizontal: Boolean): Vector[(ChartMark, String)] = {
     val k = values.size
@@ -138,7 +140,7 @@ object BarChart {
             val v = value(values, s, c)
             val start = if (v >= 0.0) above else below
             val stop = start + v
-            if (v >= 0.0) above = stop else below = stop
+            if (v >= 0.0) above = stop else if (v < 0.0) below = stop
             val first = start == 0.0
             // the gap at the segment's foot, where another sits under it
             val foot = if (first || v == 0.0) 0.0 else gap * (if (scale(stop) > scale(start)) 1.0 else -1.0)
@@ -153,7 +155,7 @@ object BarChart {
             box(c, s, v, zero, scale(v), middle - group / 2.0 + s * (thick + gap), side(v))
           }
         }
-      }
+      }.filterNot(_._1.value.isNaN)
     }
   }
 

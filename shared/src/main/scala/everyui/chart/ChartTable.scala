@@ -7,8 +7,9 @@ case class ChartTable(header: Vector[String], rows: Vector[Vector[String]])
 
 object ChartTable {
   /** `categories` down the side and `series` across, each value written by `format`, under a first column headed
-    * `heading`. */
+    * `heading`; a gap is written `Chart.gap`. */
   def of(heading: String, categories: Vector[String], series: Vector[Series], format: Double => String): ChartTable =
     ChartTable(heading +: series.map(_.name),
-      categories.indices.toVector.map(i => categories(i) +: series.map(s => format(Chart.valueAt(s, i)))))
+      categories.indices.toVector.map(i =>
+        categories(i) +: series.map(s => Chart.written(format, Chart.valueAt(s, i)))))
 }

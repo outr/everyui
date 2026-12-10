@@ -130,10 +130,10 @@ abstract class Chart extends Container {
   /** Whether `p` leads somewhere. */
   def acts(p: Pointed): Boolean = actionable()(p)
 
-  /** What `p` is, said to a screen reader: its category, series and value, and, where it leads somewhere, what choosing
-    * it does ("Thu, $9, Open the calendar on Thursday"). */
+  /** What `p` is, said to a screen reader: its category, series and value ("—" for a gap), and, where it leads
+    * somewhere, what choosing it does ("Thu, $9, Open the calendar on Thursday"). */
   def spoken(p: Pointed): String = {
-    val said = (Vector(p.category, p.series).filter(_.nonEmpty) :+ format()(p.value)).mkString(", ")
+    val said = (Vector(p.category, p.series).filter(_.nonEmpty) :+ Chart.written(format(), p.value)).mkString(", ")
     if (!acts(p)) said
     else {
       val does = actionWords()(p)
@@ -401,27 +401,30 @@ object Chart {
     t
   }
 
-  /** Series `s`'s value at category `i`: 0 where it has none. */
+  /** Series `s`'s value at category `i`: 0 where it has none, and NaN where it has a gap. */
   def valueAt(s: Series, i: Int): Double = if (i >= 0 && i < s.values.size) s.values(i) else 0.0
+
+  /** What a gap (a value that is not a number) is written as in the tips, the table and to a screen reader. */
+  val gap: String = "—"
+
+  /** `v` as `format` writes it, or `gap` where it is a gap. */
+  def written(format: Double => String, v: Double): String = if (v.isNaN) gap else format(v)
 
   /** The colour of series `i` of `all`, as its tone says. */
   def colour(all: Vector[Series], i: Int): Color = all(i).tone.colour(i)
 
   /** What a chart of `kind` over `categories` and `series` shows, in a sentence: "Bar chart: Spend. 7 values, from $0
-    * to $48; highest Wed, $48." */
+    * to $48; highest Wed, $48." Gaps are left out. */
   def describe(kind: String, categories: Vector[String], series: Vector[Series], format: Double => String): String = {
-    val values = series.flatMap(s => categories.indices.map(i => valueAt(s, i)))
+    val values = series.flatMap(s => categories.indices.map(i => valueAt(s, i))).filterNot(_.isNaN)
     val named = series.map(_.name).filter(_.nonEmpty).mkString(", ")
     val head = if (named.isEmpty) kind else kind + ": " + named
     if (values.isEmpty) head + ". " + ChartWords.noData
     else {
-      var best = 0
-      var bestSeries = 0
-      series.indices.foreach(s => categories.indices.foreach(i =>
-        if (valueAt(series(s), i) > valueAt(series(bestSeries), best)) {
-          best = i
-          bestSeries = s
-        }))
+      val (bestSeries, best) = (for {
+        s <- series.indices
+        i <- categories.indices if !valueAt(series(s), i).isNaN
+      } yield (s, i)).maxBy { case (s, i) => valueAt(series(s), i) }
       val top = valueAt(series(bestSeries), best)
       val where = if (series.size > 1) categories(best) + " (" + series(bestSeries).name + ")" else categories(best)
       head + ". " + ChartWords.range(values.size, format(values.min), format(values.max)) + "; " +

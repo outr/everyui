@@ -2332,7 +2332,7 @@ tile.upIsGood @= false                                              // a rise in
 tile.trend := days().map(_.spend)                                   // a small line, its latest point in the accent
 ```
 
-What every chart (`BarChart`, `LineChart`, `DonutChart`, `Heatmap`) has:
+What every chart (`BarChart`, `LineChart`, `ScatterChart`, `DonutChart`, `Heatmap`) has:
 
 - **Axes.** A value axis with round ticks (`LinearScale.nice`: steps of 1, 2 or 5 times a power of ten) written by the
   chart's `format` (`Double => String`: `ChartFormat.number`, `compact` (12.9K), `money`, `percent`, `hours`, or the
@@ -2381,6 +2381,27 @@ bars and cells are plain rectangles, a line chart is its dots (squares), with no
 bar of its parts over the same legend, a gauge a bar, and a stat tile's trend small bars; every chart's words, legend,
 tips, keys and table are the same. A remote's arrows move on from a chart rather than along it (it takes no focus where
 the platform navigates by remote), so offer its table, or the values beside it, there.
+
+**Scatter charts and gaps (0.1.88).** `ScatterChart(series, xFormat, yFormat)` takes `PointSeries(name, points, tone)`,
+each point an `(x, y)`, and draws a dot for each in its series' colour over two linear axes with round ticks
+(`LinearScale.nice`, as the other charts' value axes). Its tip names both values through the formats, and its table
+lists x and y for each series' points, under `xName` and `yName` ("x" and "y" by default). A point is a mark as a bar
+is: `pointed`, `hovered`, `actionable`, `actionWords` and `chosen` work as on the other charts, its `Pointed` carrying
+the point's x written as its `category`, its y as its `value`, its series as `seriesIndex` and its place in that series
+as `categoryIndex`.
+
+A NaN in `Series.values` is a gap: a line chart's line breaks there with no dot, an area chart's fill too, and a bar
+chart draws no bar; the gap is left out of the value axis's range (not counted as 0), and the tip, the table and a
+screen reader write it "—". Data without a NaN draws as before. `Series.gaps(name, values, tone)` makes a series from
+`Vector[Option[Double]]`, each None a gap.
+
+```scala
+val fit = ScatterChart(Vector(PointSeries("Runs", runs.map(r => (r.km, r.minutes)))), ChartFormat.number(_),
+  ChartFormat.number(_))
+fit.xName @= "km"
+fit.chosen.attach(p => openRun(p.seriesIndex, p.categoryIndex))
+val temps = LineChart(days, Vector(Series.gaps("Temperature", Vector(Some(12.0), None, Some(14.5)))))
+```
 
 ### ZoomCanvas (`everyui.zoom`)
 

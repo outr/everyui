@@ -169,4 +169,36 @@ class ChartScaleSpec extends AnyWordSpec with Matchers {
       ChartFormat.percent(0.456) shouldBe "46%"
     }
   }
+
+  "Gaps" should {
+    "break a line into runs, the gaps left out" in {
+      LineChart.runs(Vector((0.0, 1.0), (1.0, Double.NaN), (2.0, 3.0), (3.0, 4.0), (4.0, Double.NaN))) shouldBe
+        Vector(Vector((0.0, 1.0)), Vector((2.0, 3.0), (3.0, 4.0)))
+      LineChart.runs(Vector((0.0, Double.NaN))) shouldBe Vector.empty
+    }
+    "be left out of a bar chart's range and its bars, side by side and stacked" in {
+      BarChart.extent(Vector(Vector(3.0, Double.NaN, -2.0)), stacked = false) shouldBe (-2.0, 3.0)
+      BarChart.extent(Vector(Vector(1.0), Vector(Double.NaN), Vector(2.0)), stacked = true) shouldBe (0.0, 3.0)
+      val scale = LinearScale(0.0, 3.0, 1.0).placed(300.0, 0.0)
+      BarChart.bars(Vector(Vector(1.0, Double.NaN, 2.0)), scale, BandScale(3, 0.0, 300.0), stacked = false,
+        horizontal = false).map(_._1.category) shouldBe Vector(0, 2)
+      val stack = BarChart.bars(Vector(Vector(1.0), Vector(Double.NaN), Vector(2.0)), scale, BandScale(1, 0.0, 100.0),
+        stacked = true, horizontal = false)
+      stack.map(_._1.series) shouldBe Vector(0, 2)
+      stack.map(_._1.y).min shouldBe 0.0 +- 1e-9
+    }
+    "come in at once as they ease, rather than from NaN" in {
+      Eased.between(Vector(Vector(Double.NaN, 0.0)), Vector(Vector(1.0, 2.0)), 0.5) shouldBe Vector(Vector(1.0, 1.0))
+      Eased.between(Vector(Vector(4.0)), Vector(Vector(Double.NaN)), 0.5).head.head.isNaN shouldBe true
+    }
+    "be made from None by Series.gaps" in {
+      val s = Series.gaps("A", Vector(Some(1.0), None))
+      s.values.head shouldBe 1.0
+      s.values(1).isNaN shouldBe true
+    }
+    "leave a scatter chart's axis range" in {
+      ScatterChart.extent(Vector(2.0, Double.NaN, 8.0)) shouldBe (2.0, 8.0)
+      ScatterChart.extent(Vector(Double.NaN)) shouldBe (0.0, 1.0)
+    }
+  }
 }

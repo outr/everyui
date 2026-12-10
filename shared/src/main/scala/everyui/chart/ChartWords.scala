@@ -10,6 +10,7 @@ object ChartWords {
   def area: String = Words("chart.area")
   def donut: String = Words("chart.donut")
   def pie: String = Words("chart.pie")
+  def scatter: String = Words("chart.scatter")
   def heatmap: String = Words("chart.heatmap")
   def gauge: String = Words("chart.gauge")
   /** The table's first column, over the categories. */
