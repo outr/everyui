@@ -610,6 +610,9 @@ func RtMin(_ a: V, _ b: V) -> V { rtCompare(a, b) < 0 ? a : b }
 func RtMax(_ a: V, _ b: V) -> V { rtCompare(a, b) > 0 ? a : b }
 func RtDoubleMax() -> V { .vDbl(Double.greatestFiniteMagnitude) }
 func RtDoubleMin() -> V { .vDbl(-Double.greatestFiniteMagnitude) }
+/// A fraction's NaN (Double.NaN, a gap in a chart's series): Swift holds one, as the JVM does.
+func RtNaN() -> V { .vDbl(Double.nan) }
+func _isNaN(_ v: V) -> V { .vBool(rtD(v)?.isNaN ?? false) }
 func _cmpNum(_ a: V, _ b: V) -> V { .vInt(rtCompare(a, b)) }
 func rtMath(_ v: V, _ f: (Double) -> Double) -> V { .vDbl(f(rtD(v) ?? 0)) }
 func rtSqrt(_ v: V) -> V { rtMath(v, sqrt) }

@@ -60,8 +60,8 @@ class SwiftEmitter(
       case LongConstant(l)    => if (l == Long.MinValue) "(-9223372036854775807& - 1&)" else s"$l&"
       // an infinity is the largest number BrightScript holds, with its sign (it cannot write one down; `_div` makes the
       // same divergence for a fraction over zero)
-      case DoubleConstant(d)  => if (d.isPosInfinity) "RtDoubleMax()" else if (d.isNegInfinity) "RtDoubleMin()" else d.toString
-      case FloatConstant(f)   => if (f.isInfinite) emitConst(DoubleConstant(f.toDouble)) else f.toString
+      case DoubleConstant(d)  => if (d.isNaN) "RtNaN()" else if (d.isPosInfinity) "RtDoubleMax()" else if (d.isNegInfinity) "RtDoubleMin()" else d.toString
+      case FloatConstant(f)   => if (f.isInfinite || f.isNaN) emitConst(DoubleConstant(f.toDouble)) else f.toString
       case StringConstant(s)  => brStr(s)
       case BooleanConstant(b) => b.toString
       case CharConstant(ch)   => brStr(ch.toString)

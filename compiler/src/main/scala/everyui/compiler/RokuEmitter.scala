@@ -97,8 +97,8 @@ class RokuEmitter(
       case LongConstant(l)    => if (l == Long.MinValue) "(-9223372036854775807& - 1&)" else s"$l&"
       // an infinity is the largest number BrightScript holds, with its sign (it cannot write one down; `_div` makes the
       // same divergence for a fraction over zero)
-      case DoubleConstant(d)  => if (d.isPosInfinity) "RtDoubleMax()" else if (d.isNegInfinity) "RtDoubleMin()" else d.toString
-      case FloatConstant(f)   => if (f.isInfinite) emitConst(DoubleConstant(f.toDouble)) else f.toString
+      case DoubleConstant(d)  => if (d.isNaN) "RtNaN()" else if (d.isPosInfinity) "RtDoubleMax()" else if (d.isNegInfinity) "RtDoubleMin()" else d.toString
+      case FloatConstant(f)   => if (f.isInfinite || f.isNaN) emitConst(DoubleConstant(f.toDouble)) else f.toString
       case StringConstant(s)  => brStr(s)
       case BooleanConstant(b) => b.toString
       case CharConstant(ch)   => brStr(ch.toString)
@@ -1396,6 +1396,14 @@ class RokuEmitter(
       case "toLower" | "toUpper" if args.size == 1 => s"_ch${if (name == "toLower") "Lower" else "Upper"}(${emitTerm(args.head)})"
       case _ => todo(fn)
     }
+    /** A fraction, or the box or rich wrapper one is read through (`double2Double(x).isNaN`, `doubleWrapper(x)`). */
+    def isFraction(q: Term): Boolean = Set("scala.Double", "scala.Float", "java.lang.Double", "java.lang.Float",
+      "scala.runtime.RichDouble", "scala.runtime.RichFloat").contains(fqnOf(q.tpe))
+    /** The number a box or rich wrapper `q` holds, or `q` itself. */
+    def unboxed(q: Term): Term = q match {
+      case Apply(conv, List(x)) if isRichNumWrapper(conv) || Set("double2Double", "float2Float").contains(stripTypeApply(conv).symbol.name) => x
+      case _ => q
+    }
     def isRichNumWrapper(wrap: Term): Boolean = {
       val sy = stripTypeApply(wrap).symbol
       sy.exists && Set("doubleWrapper", "intWrapper", "longWrapper", "floatWrapper", "shortWrapper",
@@ -2376,6 +2384,8 @@ class RokuEmitter(
             // a whole number or a fraction read from a String (in tens), and a Char's case, as Java's boxes give them
             case _ if (fnIs(fn, "java.lang.Integer", "parseInt") || fnIs(fn, "java.lang.Long", "parseLong")) && args.size == 1 =>
               s"_strToInt(${emitArgVal(args.head)})"
+            case _ if (fnIs(fn, "java.lang.Double", "isNaN") || fnIs(fn, "java.lang.Float", "isNaN")) && args.size == 1 =>
+              s"_isNaN(${emitArgVal(args.head)})"
             case _ if (fnIs(fn, "java.lang.Double", "parseDouble") || fnIs(fn, "java.lang.Float", "parseFloat")) && args.size == 1 =>
               s"_strToDouble(${emitArgVal(args.head)})"
             case _ if (fnIs(fn, "java.lang.Character", "toLowerCase") || fnIs(fn, "java.lang.Character", "toUpperCase")) && args.size == 1 =>
@@ -3104,8 +3114,13 @@ class RokuEmitter(
         case id @ Ident(n) => emitRef(id.symbol, n)
         case Select(q, "toString")             => s"_str(${emitTerm(q)})"
         case Apply(Select(q, "toString"), Nil) => s"_str(${emitTerm(q)})"
+        // a fraction's NaN, which BrightScript cannot hold: the runtime's own number for it (RtNaN), and a test for it
+        case Apply(Select(q, "isNaN"), Nil) if isFraction(q) => s"_isNaN(${emitTerm(unboxed(q))})"
+        case Select(q, "isNaN") if isFraction(q)           => s"_isNaN(${emitTerm(unboxed(q))})"
         // `Double.PositiveInfinity` and its kin, a library module's vals, read as the constants they are (each a
         // `Double_.PositiveInfinity` otherwise, a member of nothing on a Roku)
+        case sel @ Select(_, "NaN") if Set("scala.Double", "scala.Float", "java.lang.Double", "java.lang.Float").contains(ownerFqn(sel.symbol)) =>
+          emitConst(DoubleConstant(Double.NaN))
         case sel @ Select(_, n @ ("PositiveInfinity" | "NegativeInfinity"))
             if Set("scala.Double", "scala.Float").contains(ownerFqn(sel.symbol)) =>
           emitConst(DoubleConstant(if (n == "PositiveInfinity") Double.PositiveInfinity else Double.NegativeInfinity))
@@ -6356,6 +6371,15 @@ class RokuEmitter(
       |end function
       |function RtDoubleMin() as double
       |    return -1.7976931348623157e+308#
+      |end function
+      |' a fraction's NaN: BrightScript has none to write down, so a number of its own stands for it, the next above the
+      |' lowest (RtDoubleMin), and _isNaN knows it. Arithmetic does not carry it as a NaN
+      |' would: a NaN is to be found (`isNaN`) before it is used, as the charts' gaps are
+      |function RtNaN() as double
+      |    return -1.7976931348623155e+308#
+      |end function
+      |function _isNaN(x as dynamic) as boolean
+      |    return x = RtNaN()
       |end function
       |
       |' ── Option (a nullable: Some(x) is x, None is invalid) ─────────────────────

@@ -196,7 +196,9 @@ class ChartSpec extends FxSpec {
         fx(chart.table @= true)
         val cells = fx(all(chart).collect { case v: ChartTableView => v }.flatMap(all)
           .collect { case t: everyui.component.TextView => t.content() })
-        cells should contain inOrder("x", "y", "Runs", "2", "10", "Runs", "5", "30", "Runs", "8", "20")
+        // (each row names its series: read in order from the header, inOrder taking no value twice)
+        cells.dropWhile(_ != "x").take(11).toList shouldBe List("x", "y", "Runs", "2", "10", "Runs", "5", "30", "Runs", "8",
+          "20")
       })
     }
   }

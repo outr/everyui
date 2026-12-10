@@ -12,7 +12,8 @@ import scala.tasty.inspector.TastyInspector
   * `Double_` is nothing on a Roku, `invalid`, and the `.` on it stopped the channel (ProbeShelf's and TextProbes'
   * `Double.NegativeInfinity` took the chat and Markdown demos down in brs-engine), and no strict build said so, the gap
   * check knowing only methods. An infinity is now the largest number the target holds, with its sign, on a Roku (it
-  * cannot write one down) and itself in Swift; any other such val is a gap a strict build names. */
+  * cannot write one down) and itself in Swift, and a NaN the runtime's own number for it on a Roku (RtNaN, found by
+  * isNaN); any other such val is a gap a strict build names. */
 class LibraryValSpec extends AnyWordSpec with Matchers {
   private val source =
     """package app {
@@ -22,6 +23,8 @@ class LibraryValSpec extends AnyWordSpec with Matchers {
       |    def floatHigh: Float = Float.PositiveInfinity
       |    def notANumber: Double = Double.NaN
       |    def most: Double = Double.MaxValue
+      |    def tiny: Double = Double.MinPositiveValue
+      |    def gap(x: Double): Boolean = x.isNaN
       |  }
       |}
       |""".stripMargin
@@ -72,11 +75,17 @@ class LibraryValSpec extends AnyWordSpec with Matchers {
       body(swift, "Probe_high") should include("V.vDbl(Double.infinity)")
       body(swift, "Probe_floatHigh") should include("V.vDbl(Double.infinity)")
     }
+    "write a NaN as the runtime's own number for it on a Roku, and itself in Swift, and find it by isNaN" in {
+      body(roku, "Probe_notANumber") should include("RtNaN()")
+      body(roku, "Probe_gap") should include("_isNaN(")
+      body(swift, "Probe_notANumber") should include("V.vDbl(Double.nan)")
+      body(swift, "Probe_gap") should include("_isNaN(")
+    }
     "name any other val of a library module as a gap" in {
-      rokuGaps.mkString("\n") should include("NaN on scala.Double")
-      swiftGaps.mkString("\n") should include("NaN on scala.Double")
-      rokuGaps.filterNot(_.contains("NaN")) shouldBe Nil
-      swiftGaps.filterNot(_.contains("NaN")) shouldBe Nil
+      rokuGaps.mkString("\n") should include("MinPositiveValue on scala.Double")
+      swiftGaps.mkString("\n") should include("MinPositiveValue on scala.Double")
+      rokuGaps.filterNot(_.contains("MinPositiveValue")) shouldBe Nil
+      swiftGaps.filterNot(_.contains("MinPositiveValue")) shouldBe Nil
     }
   }
 }
