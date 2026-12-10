@@ -1814,7 +1814,17 @@ any `pixelDelta` for a touchpad's and moved by it. The editions did the same on 
 40 and 15 on both before the change), so the slow one in the report was the one running on Wayland. What tells them
 apart now is where a turn came from (`smooth` in everyui_qt.cpp): a mouse wheel's is `MouseEventNotSynthesized` with
 no phase, a finger's or a continuous source's on Wayland is the system's and comes in a phase, and X11 gives pixels
-only for a touchpad's (its device a TouchPad; xcb's `rawDelta`, from an increment over 15). A Wayland wheel with a
+only for a touchpad's (its device a TouchPad; xcb's `rawDelta`, from an increment over 15). Off macOS a turn in a
+phase, from the system, or with pixels and no angle is a touchpad's; so is one from a TouchPad device, but only where
+the platform names devices (`devicesNamed`: not Wayland). Qt's Wayland plugin hands every turn from the seat's one
+device (`QWaylandWindow::handleMouse`: `QPointingDevice::primaryPointingDevice` of the seat), and the seat registers
+no mouse, only a TouchPad where the compositor offers pointer gestures, which `primaryPointingDevice` then returns: on
+KDE Plasma (KWin 6.8, Qt 6.12) every wheel's turn came named a touchpad's, went its compositor's pixels, and a
+notch some 15 pixels in place of 120, a Logitech MX Vertical's high-resolution eighths 2 each (Voidcraft, 2026-12-10).
+Anything else is a wheel's, by its angle in proportion (KDE's ScrollFactor of 1.5 makes a click 180, scrolled 180,
+as Chrome does). `eui_test_turn` (to the layer) and `eui_test_window_turn` (to the window, the walk's `turnat`) hand a
+turn with any angle, pixels, phase, source and device, bit 8 as Wayland hands it; QtWheelDistanceSpec drives a
+Transcript, a ScrollContainer and a VirtualList at wheelSpeed 1 and 2 by each kind of click and by a touchpad. A Wayland wheel with a
 high-resolution notch gives its angle in fractions of 120, which the notch's share follows. A box of lines' own scroll
 is still Qt's (three lines a notch, by the angle). QtWheelSpec, both editions and in qt/scaledTest at 1, 1.25, 1.75
 and 2: a notch as X11 and as Wayland give it, two, one back, the desktop's lines at 5 and 1, with the app drawn at 1.75, a

@@ -60,6 +60,9 @@ import everyui.render.Platform
   *   notchat:x:y:n:px:m  a mouse wheel's `n` notches (`px` the compositor's pixels for them, as Wayland gives; 0 as X11);
   *                 notchacross:x:y:n:px:m a sideways wheel's (buttons 6 and 7, right for more than 0); pan:x:y:dx:dy a
   *                 touchpad's turn of its own pixels across and down
+  *   turnat:x:y:a:px:how  a turn down of angle `a` (eighths of a degree: 120 a notch, 15 a high-resolution wheel's eighth)
+  *                 and `px` pixels beside it; `how` 1 in a phase, 2 from the system, 4 from a touchpad device, 8 as
+  *                 Wayland hands every turn (the seat's one device, named a touchpad)
   *   touch:x:y:x2:y2  a finger put down, moved in steps to `x2`, `y2` (a tap where none), lifted
   *   ime:pre:commit  an input method's preedit and commit for the focus, then `ime <takes> <x> <y> <w> <h>` logged: the
   *                 caret's box where its candidates go
@@ -376,6 +379,9 @@ object QtWalk {
         case "notchacross" =>
           val n = what.split(':').map(_.toDouble)
           Abi.eui_test_window_notch_across(n(0), n(1), n(2), n.lift(3).getOrElse(0.0), n.lift(4).map(_.toInt).getOrElse(0))
+        case "turnat" =>
+          val n = what.split(':').map(_.toDouble)
+          Abi.eui_test_window_turn(n(0), n(1), n(2), n.lift(3).getOrElse(0.0), n.lift(4).map(_.toInt).getOrElse(0))
         case "pan" =>
           val n = what.split(':').map(_.toDouble)
           Abi.eui_test_window_pan(n(0), n(1), n(2), n(3))

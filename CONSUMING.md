@@ -2825,15 +2825,24 @@ sideways at their list's speed. A `PdfView`'s pages follow the app's. The platfo
 
 | Platform | A notch | A touchpad |
 | --- | --- | --- |
-| Qt (Linux) | 120 px (Chrome's three lines of 40) × the system's lines a notch / 3 | its pixels; told by the device (X11) or the system's source (Wayland) |
+| Qt (Linux) | 120 px (Chrome's three lines of 40) × the system's lines a notch / 3, by the angle in proportion | its pixels, 1:1 |
 | Qt (Windows) | 100 px × the system's lines / 3 | Windows gives no pixels: its fraction of a notch, at `wheelSpeed` |
 | Qt (macOS) | the system's accelerated lines × 40 px (`macNotch`) | its pixels |
 | JavaFX | JavaFX's delta (40 px a notch) | its delta, where JavaFX says fingers turned it (macOS); on Linux and Windows a touchpad's turn is taken for a wheel's |
 | Android | 40 px | not told apart: every turn at `wheelSpeed` |
 | web | the browser's | the browser's |
 
-A high-resolution wheel (Logitech's, which Linux gives in eighths of a notch) goes a notch for eight eighths on Qt,
-whatever pixels or phase Qt gives beside them. Fractions of a pixel are kept from one turn to the next.
+How Qt tells a wheel from a touchpad (off macOS): a turn is a touchpad's, and goes by its own pixels one for one, where
+it comes in a scroll phase (Qt gives one to a finger's scroll alone), from the system (`MouseEventSynthesizedBySystem`,
+Wayland's finger or continuous source), with pixels and no angle, or from a device X11 names a `TouchPad`. Anything else
+is a mouse wheel's and goes by its angle in proportion, whatever pixels come with it: (angle / 120) × the notch above ×
+`wheelSpeed`, never rounded per turn and never held until a whole notch has built up. On Wayland the device says nothing:
+Qt hands every turn from the seat's one pointing device, which it names a `TouchPad` wherever the compositor offers
+pointer gestures (KWin and Mutter do), so before 0.1.86 a wheel's turn on KDE Plasma went the compositor's 15 pixels a
+notch in place of 120. A high-resolution wheel (Logitech's, which Linux gives in eighths of a notch, 15 each) goes a
+notch for eight eighths. KDE's ScrollFactor scales the angle before Qt sees it and is honoured as Chrome honours it: at
+1.5 a click sums to 180 (eighths of 22 and 23) and scrolls 180 px. Fractions of a pixel are kept from one turn to the
+next, through to the scroll's offset.
 
 On the web a `ScrollContainer` is scrolled by the browser, at its own pace, and its speeds have no effect there. A
 `VirtualList` scrolls its rows itself on the web too, so its speeds apply. The browser gives a touchpad's turn and a

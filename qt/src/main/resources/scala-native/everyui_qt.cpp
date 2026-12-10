@@ -3606,16 +3606,18 @@ public:
     return true;
   }
 
-  // Whether a turn is a touchpad's, in its own pixels, rather than a mouse wheel's notches. A turn with an angle from
-  // anything but a touchpad is a wheel's, gone by its angle (a notch 120, a high-resolution wheel's eighth of one 15),
-  // whatever pixels come with it: Wayland gives a wheel's turn pixels too (the compositor's 15 or so a notch), and Qt
-  // before 6.10 a phase with them, so a high-resolution wheel's eighths (Logitech's, hid-logitech-hidpp's
-  // REL_WHEEL_HI_RES) were taken for a touchpad's few pixels each and a notch went some 15 pixels in place of 120. A
-  // touchpad is told by its device where the system names it (X11: QPointingDevice's TouchPad) and by where its turn
-  // came from where it does not (Wayland, one pointer for every device on the seat: a finger's or a continuous source's
-  // turn is the system's, MouseEventSynthesizedBySystem, a wheel's the device's own, MouseEventNotSynthesized); pixels
-  // with no angle are a touchpad's whatever the device. On macOS as before: a phase is a trackpad's, and a wheel's
-  // pixels there are the system's accelerated lines (`macNotch`).
+  // Whether a turn is a touchpad's, in its own pixels, rather than a mouse wheel's notches. A touchpad's turn is in a
+  // phase (Qt gives one to a finger's scroll alone: Wayland's finger source, macOS's trackpad), from the system
+  // (MouseEventSynthesizedBySystem: Wayland's finger or continuous source), pixels with no angle, or from a device the
+  // system names a touchpad (X11's XInput2 names each); anything else is a mouse wheel's, gone by its angle in
+  // proportion (a notch 120, a high-resolution wheel's eighth of one 15, a notch under KDE's ScrollFactor of 1.5 180),
+  // whatever pixels come with it (Wayland gives a wheel's turn the compositor's 15 or so a notch). The device is not
+  // asked on Wayland (`devicesNamed`): Qt hands every turn there from the seat's one pointing device
+  // (QWaylandWindow::handleMouse: QPointingDevice::primaryPointingDevice of the seat), and the seat registers no mouse,
+  // only a TouchPad wherever the compositor offers pointer gestures (KWin and Mutter do), which the seat's primary then
+  // is; so on KDE Plasma every wheel's turn came named a touchpad's, went its compositor's pixels, and a notch some 15
+  // pixels in place of 120 (a Logitech MX Vertical's hi-res eighths each 2). On macOS as before: a phase is a
+  // trackpad's, and a wheel's pixels there are the system's accelerated lines (`macNotch`).
   static bool smooth(QWheelEvent *e) {
     if (e->pixelDelta().isNull()) return false;
     const QPointingDevice *by = e->pointingDevice();
@@ -3623,8 +3625,17 @@ public:
 #if defined(Q_OS_MACOS)
     return e->source() != Qt::MouseEventNotSynthesized || e->phase() != Qt::NoScrollPhase || touchpad;
 #else
-    return touchpad || e->angleDelta().isNull() || e->source() != Qt::MouseEventNotSynthesized;
+    return e->phase() != Qt::NoScrollPhase || e->source() != Qt::MouseEventNotSynthesized ||
+           e->angleDelta().isNull() || (touchpad && devicesNamed());
 #endif
+  }
+  // Whether the platform names the device each turn came from (X11, Windows) rather than the seat's one (Wayland: see
+  // `smooth`); a spec's word in the platform's place while it stands (`seatFaked`: 1 as Wayland, 0 as X11, -1 none)
+  static inline int seatFaked = -1;
+  static bool devicesNamed() {
+    if (seatFaked >= 0) return seatFaked == 0;
+    static const bool wayland = QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+    return !wayland;
   }
 
   // How far a wheel's notch scrolls, in the window's pixels: as far as Chrome on the same platform scrolls a page for
@@ -6313,6 +6324,11 @@ static bool pointerHook(void **data) {
   *static_cast<bool *>(data[2]) = true;
   return true;
 }
+// whether `pointerHook` is wanted (the filters not heard here), put in place the first time it is asked, once
+static bool pointerHooked() {
+  static const bool hooked = !filtersHeard() && QInternal::registerCallback(QInternal::EventNotifyCallback, pointerHook);
+  return hooked;
+}
 
 // the pointer at the window's point `x`, `y`: pressed (1), moved (2), released (3), pressed as a double click's second
 // (4: as Qt gives it, its MouseButtonDblClick), come into the window (5) or gone from it (6); `button` 1 primary, 2
@@ -6357,8 +6373,7 @@ int32_t eui_test_window_pointer(int32_t kind, double x, double y, int32_t button
                 modifiers & 16 ? touchScreen() : QPointingDevice::primaryPointingDevice());
   e.setTimestamp(windowStamp());
   // (where the filters are not heard, handed to the layer's input as they would hand it: `pointerHook`)
-  static const bool hooked = !filtersHeard() && QInternal::registerCallback(QInternal::EventNotifyCallback, pointerHook);
-  sendingPointer = hooked;
+  sendingPointer = pointerHooked();
   QCoreApplication::sendEvent(w, &e);
   sendingPointer = false;
   return e.isAccepted() ? taken : 0;
@@ -6414,6 +6429,42 @@ int32_t eui_test_window_pan(double x, double y, double dx, double dy) {
                 Qt::NoModifier, Qt::NoScrollPhase, false, Qt::MouseEventSynthesizedBySystem);
   e.setTimestamp(windowStamp());
   QCoreApplication::sendEvent(w, &e);
+  return e.isAccepted() ? 1 : 0;
+}
+
+// a touchpad device of the specs' own, as X11 names one (and as Wayland names the seat's one device)
+static const QPointingDevice *testTouchpad() {
+  static const QPointingDevice *touchpad =
+      new QPointingDevice(QStringLiteral("everyui test touchpad"), 1ll << 40, QInputDevice::DeviceType::TouchPad,
+                          QPointingDevice::PointerType::Finger,
+                          QInputDevice::Capability::Position | QInputDevice::Capability::Scroll, 2, 2);
+  return touchpad;
+}
+
+// a turn down at the window's point `x`, `y` as any platform may hand one, to the window as eui_test_window_notch hands a
+// notch: `angle` in Qt's eighths of a degree (120 a notch, 15 a high-resolution wheel's eighth of one, 180 a notch under
+// KDE's ScrollFactor of 1.5; 0 none) and `pixels` beside it (0 none), each in whole units as Qt's event holds them,
+// down for more than 0; `how` its bits: 1 in a phase (ScrollUpdate, a finger's scroll), 2 from the system
+// (MouseEventSynthesizedBySystem, Wayland's finger or continuous source), 4 from a device named a touchpad (X11's
+// XInput2), 8 as Wayland hands every turn: from the seat's one device, named a touchpad wherever the compositor offers
+// pointer gestures, the platform taken for Wayland while it goes (`Input::seatFaked`)
+int32_t eui_test_window_turn(double x, double y, double angle, double pixels, int32_t how) {
+  QWindow *w = shownWindow();
+  if (!w) return 0;
+  const QPointF at(x, y);
+  const bool seat = how & 8;
+  QWheelEvent e(at, w->mapToGlobal(at), QPoint(0, int(std::lround(-pixels))), QPoint(0, int(std::lround(-angle))),
+                Qt::NoButton, Qt::NoModifier, (how & 1) ? Qt::ScrollUpdate : Qt::NoScrollPhase, false,
+                (how & 2) ? Qt::MouseEventSynthesizedBySystem : Qt::MouseEventNotSynthesized,
+                (how & 4) || seat ? testTouchpad() : QPointingDevice::primaryPointingDevice());
+  e.setTimestamp(windowStamp());
+  const int was = Input::seatFaked;
+  Input::seatFaked = seat ? 1 : 0;
+  // (where the filters are not heard, handed to the layer's input as they would hand it, as eui_test_window_pointer)
+  sendingPointer = pointerHooked();
+  QCoreApplication::sendEvent(w, &e);
+  sendingPointer = false;
+  Input::seatFaked = was;
   return e.isAccepted() ? 1 : 0;
 }
 
@@ -6690,16 +6741,14 @@ int32_t eui_test_notch(double x, double y, double notches, double pixels) {
 
 // a turn down at the root's point `x`, `y` as any platform may give one, handed to the layer as eui_test_notch hands a
 // notch: `angle` in Qt's eighths of a degree (120 a notch, 15 a high-resolution wheel's eighth of one; 0 none), `pixels`
-// beside it (0 none), down for more than 0; `how` its bits: 1 in a phase (ScrollUpdate, as Qt before 6.10 gave a
-// Wayland wheel's), 2 from the system (MouseEventSynthesizedBySystem, Wayland's finger or continuous source), 4 from
-// a device that is a touchpad (QPointingDevice's TouchPad, as X11 names one); whether the layer took it
+// beside it (0 none), down for more than 0; `how` its bits as eui_test_window_turn's: 1 in a phase (ScrollUpdate, a
+// finger's scroll), 2 from the system (MouseEventSynthesizedBySystem, Wayland's finger or continuous source), 4 from
+// a device that is a touchpad (QPointingDevice's TouchPad, as X11 names one), 8 as Wayland hands every turn, from the
+// seat's one device named a touchpad; whether the layer took it
 int32_t eui_test_turn(double x, double y, double angle, double pixels, int32_t how) {
   Node *r = node(testRoot());
   if (!r) return 0;
-  static const QPointingDevice *touchpad =
-      new QPointingDevice(QStringLiteral("everyui test touchpad"), 1ll << 40, QInputDevice::DeviceType::TouchPad,
-                          QPointingDevice::PointerType::Finger,
-                          QInputDevice::Capability::Position | QInputDevice::Capability::Scroll, 2, 2);
+  const bool seat = how & 8;
   QWidget *at = r->widget->childAt(QPoint(int(x), int(y)));
   if (!at) at = r->widget;
   QPointF local = at->mapFrom(r->widget, QPointF(x, y));
@@ -6707,12 +6756,15 @@ int32_t eui_test_turn(double x, double y, double angle, double pixels, int32_t h
                 QPoint(0, int(std::lround(-angle))), Qt::NoButton, Qt::NoModifier,
                 (how & 1) ? Qt::ScrollUpdate : Qt::NoScrollPhase, false,
                 (how & 2) ? Qt::MouseEventSynthesizedBySystem : Qt::MouseEventNotSynthesized,
-                (how & 4) ? touchpad : QPointingDevice::primaryPointingDevice());
+                (how & 4) || seat ? testTouchpad() : QPointingDevice::primaryPointingDevice());
   static ulong stamp = 3ul << 43;
   e.setTimestamp(++stamp);
-  if (input->eventFilter(at, &e)) return 1;
-  QApplication::sendEvent(at, &e);
-  return 0;
+  const int was = Input::seatFaked;
+  Input::seatFaked = seat ? 1 : 0;
+  const bool took = input->eventFilter(at, &e);
+  if (!took) QApplication::sendEvent(at, &e);
+  Input::seatFaked = was;
+  return took ? 1 : 0;
 }
 
 // The system's network as Qt's network information says it (QNetworkInformation, Qt 6.1 on; its reachability, followed

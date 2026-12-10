@@ -12,9 +12,9 @@ import org.scalatest.wordspec.AnyWordSpec
   * notch as its angle alone (X11) or with a distance of the compositor's beside it (Wayland, 15 pixels a notch on KDE),
   * at any scale of the screen (qt/scaledTest runs it at 1, 1.25, 1.75 and 2) and of the app (`Platform.setUiScale`). A
   * touchpad's pixels still go as they come, and a box of lines still scrolls its own words first. A high-resolution
-  * wheel's eighths of a notch go a notch for eight, whatever pixels or phase Qt gives beside them (Qt before 6.10 on
-  * Wayland gave both, and they were taken for a touchpad's pixels); a touchpad is told by its device or the system's
-  * source. The app's and a scroll's own `wheelSpeed` and `touchpadSpeed` multiply those distances, a scroll's own in
+  * wheel's eighths of a notch go a notch for eight, whatever pixels Qt gives beside them, and from whatever device Wayland
+  * names (the seat's one, a touchpad wherever the compositor offers gestures); a touchpad is told by its phase, the
+  * system's source, pixels with no angle, or a device X11 names a touchpad. The app's and a scroll's own `wheelSpeed` and `touchpadSpeed` multiply those distances, a scroll's own in
   * place of the app's. Given to the layer as Qt hands it a turn (`eui_test_notch`, `eui_test_wheel`, `eui_test_turn`), on both editions. */
 class QtWheelSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
@@ -98,14 +98,16 @@ class QtWheelSpec extends AnyWordSpec with Matchers with OnQtThread {
   }
 
   // `eui_test_turn`'s bits: in a phase, from the system (Wayland's finger or continuous source), from a touchpad device
+  // (as X11 names one), as Wayland hands every turn (the seat's one device, named a touchpad)
   private val phase = 1
   private val system = 2
   private val touchpadDevice = 4
+  private val seat = 8
 
   "A high-resolution wheel's eighths of a notch (Logitech's, 15 of Qt's 120 each)" should {
-    "scroll a whole notch for eight, with the compositor's few pixels and a phase beside each (Qt 6.4 on Wayland)" in
+    "scroll a whole notch for eight, with the compositor's few pixels beside each, from the seat's touchpad (Wayland)" in
       onPage { page =>
-        (1 to 8).foreach(_ => Abi.eui_test_turn(200.0, 150.0, 15.0, 2.0, phase))
+        (1 to 8).foreach(_ => Abi.eui_test_turn(200.0, 150.0, 15.0, 2.0, seat))
         settle()
         page.offset() shouldBe notch +- 0.5
       }
@@ -113,7 +115,7 @@ class QtWheelSpec extends AnyWordSpec with Matchers with OnQtThread {
       (1 to 8).foreach(_ => Abi.eui_test_turn(200.0, 150.0, 15.0, 0.0, 0))
       settle()
       page.offset() shouldBe notch +- 0.5
-      (1 to 8).foreach(_ => Abi.eui_test_turn(200.0, 150.0, -15.0, -2.0, phase))
+      (1 to 8).foreach(_ => Abi.eui_test_turn(200.0, 150.0, -15.0, -2.0, seat))
       settle()
       page.offset() shouldBe 0.0 +- 0.5
     }
@@ -126,7 +128,7 @@ class QtWheelSpec extends AnyWordSpec with Matchers with OnQtThread {
       page.offset() shouldBe 12.0
     }
     "go its pixels where the device is a touchpad (X11)" in onPage { page =>
-      Abi.eui_test_turn(200.0, 150.0, 72.0, 9.0, phase | touchpadDevice)
+      Abi.eui_test_turn(200.0, 150.0, 72.0, 9.0, touchpadDevice)| touchpadDevice)
       Abi.eui_test_pump(60.0)
       page.offset() shouldBe 9.0
     }
@@ -166,7 +168,7 @@ class QtWheelSpec extends AnyWordSpec with Matchers with OnQtThread {
       speeds {
         ScrollContainer.defaults.wheelSpeed @= 2.0
         page.wheelSpeed @= 0.5
-        (1 to 8).foreach(_ => Abi.eui_test_turn(200.0, 150.0, 15.0, 2.0, phase))
+        (1 to 8).foreach(_ => Abi.eui_test_turn(200.0, 150.0, 15.0, 2.0, seat))
         settle()
         page.offset() shouldBe notch / 2 +- 0.5
       }

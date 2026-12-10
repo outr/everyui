@@ -385,6 +385,8 @@ object Abi {
   def eui_test_window_notch_across(x: Double, y: Double, notches: Double, pixels: Double, modifiers: Int): Int =
     Lib.eui_test_window_notch_across(x, y, notches, pixels, modifiers)
   def eui_test_window_pan(x: Double, y: Double, dx: Double, dy: Double): Int = Lib.eui_test_window_pan(x, y, dx, dy)
+  def eui_test_window_turn(x: Double, y: Double, angle: Double, pixels: Double, how: Int): Int =
+    Lib.eui_test_window_turn(x, y, angle, pixels, how)
   def eui_test_window_key(name: String, modifiers: Int, kind: Int): Int =
     Zone.acquire { implicit z => Lib.eui_test_window_key(cstr(name), modifiers, kind) }
   /** An input method's `preedit` (none for null) and `commit` for the window's focus; `out`: whether it takes one, and
