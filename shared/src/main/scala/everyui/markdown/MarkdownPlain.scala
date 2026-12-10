@@ -6,8 +6,9 @@ import everyui.log.AnsiText
   * there are no styles. Paragraphs, headings and quotes are their words, a blank line between each; the marks of bold,
   * slant and code go; a list's items start "- " or "1. ", a list inside an item stood in under its words; a link is
   * its words and where it goes, "docs (https://…)", or only where it goes where those are its words; a code block is
-  * its lines as they are (a terminal's output without its escapes, `CodeBlockView.plain`); a rule is the blank line
-  * it stands for; a table is a line to a row, its cells apart by tabs.
+  * its lines as they are (a terminal's output without its escapes, `CodeBlockView.plain`), or what the app says of it
+  * where it draws that language itself (`Markdown.blocks`' `spoken`: "Bar chart: Revenue by region, 3 months"); a
+  * rule is the blank line it stands for; a table is a line to a row, its cells apart by tabs.
   *
   * With `breaks`, a line break in the text is a line break, as a chat's messages have it (`MessageMarkdown`). Without
   * `hrefs`, a link is its words alone, where it goes only where it has no words of its own: as `spoken` reads it.
@@ -39,7 +40,7 @@ object MarkdownPlain {
   private def block(b: MdBlock, breaks: Boolean, hrefs: Boolean): String = b match {
     case MdBlock.ParagraphList(content) => inlines(content, breaks, hrefs)
     case MdBlock.Heading(_, content) => inlines(content, breaks, hrefs)
-    case MdBlock.CodeBlock(language, code, _) => trimEnd(CodeBlockView.plain(language, code))
+    case MdBlock.CodeBlock(language, code, _) => fence(language, code)
     case MdBlock.Html(source) => trimEnd(source)
     case MdBlock.Quote(inside) => blocks(inside, breaks, hrefs)
     case MdBlock.BulletList(ordered, start, tight, items) =>
@@ -57,6 +58,13 @@ object MarkdownPlain {
       (if (header.isEmpty) rows else header :: rows).map(r => r.map(c => inlines(c, breaks, hrefs)).mkString("\t"))
         .mkString("\n")
     case MdBlock.Definitions(_) => ""
+  }
+
+  /** A code block in `language` as plain text: what the app says of it, where it draws one of that language itself and
+    * says (`Markdown.blocks`' `spoken`), else its lines as they read (`CodeBlockView.plain`). */
+  def fence(language: String, code: String): String = Markdown.blocks.spoken(language) match {
+    case Some(spoken) => trimEnd(spoken(code))
+    case None => trimEnd(CodeBlockView.plain(language, code))
   }
 
   /** A task's box before its item's words: ☑ ticked, ☐ not; nothing for an item that is not a task. */

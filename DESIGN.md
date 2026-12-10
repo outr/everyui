@@ -3898,11 +3898,11 @@ action types, `MessageAction`, `QueueAction`, `QueuedAction` and `ComposerItem`,
 a queued message is drawn by a Part, and the app's own messages (`held`, `HeldDraft`) share the queue, never sent by
 the composer, with Edit and Remove the app's and waiting on its answer: Voidcraft's own queue strip, drawn "in the look
 of" EveryUI's, is no longer needed. Markdown's block actions are `Markdown.blockActions` ("copy.code", "copy.quote"),
-`MarkdownView.blockActions` its older form as functions; a fence of the app's language is a `Registry`
-(`Markdown.blocks`), as are languages' colourings (`Highlight.languages`, "diff" and "ansi" EveryUI's own); code is set
-in `Theme.monoFamily`. Every default reproduces what was drawn before, each existing spec unchanged; `ChatSeamSpec`,
-`TranscriptLifecycleSpec`, `ComposerSeamSpec` and `MarkdownSeamSpec` replay the requests app-side, and `demo=seam`
-probes them on the Roku and in Swift.
+`MarkdownView.blockActions` its older form as functions; a fence of the app's language is registered, with what it
+is as plain text (`Markdown.blocks`, `FenceBlocks`), as are languages' colourings (`Highlight.languages`, "diff" and
+"ansi" EveryUI's own); code is set in `Theme.monoFamily`. Every default reproduces what was drawn before, each
+existing spec unchanged; `ChatSeamSpec`, `TranscriptLifecycleSpec`, `ComposerSeamSpec` and `MarkdownSeamSpec` replay
+the requests app-side, and `demo=seam` probes them on the Roku and in Swift.
 
 **The tokens swept in.** The literal corners, paddings, gaps, row heights, type sizes, shadows, mono family, glyphs
 and out-of-use opacities of every built-in kind (98 radii, about 590 sizes, the shadows of raised parts) now read the

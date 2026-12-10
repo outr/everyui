@@ -4,7 +4,8 @@ package everyui.markdown
   * paragraphs, headings, strong and emphasis, lists, links, code, quotes, rules and tables — with no style, class,
   * colour or font of its own, so an email or a document pastes it in its own look. Everything it holds is escaped; raw
   * HTML in the Markdown comes out as the text it is, as `MarkdownView` shows it. A code block of a terminal's output
-  * is its words without their escapes (`CodeBlockView.plain`), uncoloured as every other block is.
+  * is its words without their escapes (`CodeBlockView.plain`), uncoloured as every other block is. One the app draws
+  * itself and says (`Markdown.blocks`' `spoken`) is a paragraph of what it says.
   *
   * With `breaks`, a line break in the text is a line break, as a chat's messages have it (`MessageMarkdown`).
   *
@@ -32,7 +33,8 @@ object MarkdownHtml {
       val tag = "h" + math.max(1, math.min(6, level)).toString
       "<" + tag + ">" + inlines(content, breaks) + "</" + tag + ">"
     case MdBlock.CodeBlock(language, code, _) =>
-      "<pre><code>" + escape(MarkdownPlain.trimEnd(CodeBlockView.plain(language, code))) + "</code></pre>"
+      val words = escape(MarkdownPlain.fence(language, code))
+      if (Markdown.blocks.spoken(language).nonEmpty) "<p>" + words + "</p>" else "<pre><code>" + words + "</code></pre>"
     case MdBlock.Html(source) => "<pre><code>" + escape(MarkdownPlain.trimEnd(source)) + "</code></pre>"
     case MdBlock.Quote(inside) => "<blockquote>\n" + blocks(inside, breaks) + "\n</blockquote>"
     case MdBlock.BulletList(ordered, start, tight, items) =>

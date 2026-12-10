@@ -1,7 +1,6 @@
 package everyui.markdown
 
-import everyui.component.Component
-import everyui.seam.{Actions, Placement, Registry}
+import everyui.seam.{Actions, Placement}
 
 /** Markdown, parsed: CommonMark's blocks and inlines, with GFM's tables, strikethrough, task lists and bare links. Raw
   * HTML is kept as the text it is (`MdBlock.Html`, and `<` in a paragraph as a `<`), never rendered.
@@ -34,11 +33,14 @@ object Markdown {
   /** How a fenced code block is drawn, by its language (the fence's first word, as it is written: "mermaid"), where the
     * app draws one itself (`Fence`: its code, followed as it streams in, and its width): a diagram, a chart, a terminal
     * of its own. None by default, and a language registered nowhere is drawn as EveryUI draws code (`CodeBlockView`).
-    * A block drawn so keeps its actions (`blockActions`: a code block's Copy) in its corner, as a paragraph does.
+    * A block drawn so keeps its actions (`blockActions`: a code block's Copy) in its corner, as a paragraph does. What
+    * it is as plain text (`MarkdownPlain`: a screen reader's, speech's and a copy's words) is its code, or what the
+    * app's `spoken` makes of it ("Bar chart: Revenue by region, 3 months").
     * {{{
     *   val undo = Markdown.blocks.register("mermaid")(f => new Diagram(f.code, f.width))
+    *   Markdown.blocks.register("chart", spoken = code => Charts.summary(code))(f => new ChartView(f.code, f.width))
     * }}} */
-  val blocks: Registry[Fence => Component] = new Registry[Fence => Component]()
+  val blocks: FenceBlocks = new FenceBlocks
 
   /** What every view draws for each kind of block (`MarkdownParts`): EveryUI's own until the app replaces or decorates
     * one. */

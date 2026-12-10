@@ -1,6 +1,6 @@
 package everyui.push
 
-import everyui.markdown.{CodeBlockView, MarkdownPlain, MdBlock, MdInline}
+import everyui.markdown.{Markdown, MarkdownPlain, MdBlock, MdInline}
 import everyui.text.TextRun
 
 /** A push's Markdown (`PushFormat.Markdown`) as a notification shows it, read by the parser a chat's messages are read
@@ -12,9 +12,10 @@ import everyui.text.TextRun
   * back, a notification showing no strikethrough (Android 15's shade drops the span), and the spaces either side of
   * them made one (a line, a paragraph or an item struck whole goes); a link is its words alone (where it
   * goes only where it has no words of its own), since a notification opens no link in its words; a picture is its alt
-  * text. A heading is its words, a quote its words without the `>`, a code block its lines; a list's items start
-  * "• " ("☐ " or "☑ " after it for a task) or their number, "1. ", an item's further lines and a list inside it stood
-  * in under its words; a table is a line to a row, its cells apart by tabs; a rule is the blank line it stands for.
+  * text. A heading is its words, a quote its words without the `>`, a code block its lines (or what
+  * the app says of it, where it draws that language itself: `Markdown.blocks`' `spoken`); a list's items start "• "
+  * ("☐ " or "☑ " after it for a task) or their number, "1. ", an item's further lines and a list inside it stood in
+  * under its words; a table is a line to a row, its cells apart by tabs; a rule is the blank line it stands for.
   * Paragraphs and other blocks have a blank line between them. A mark with no partner stays as it was written.
   *
   * {{{
@@ -33,7 +34,7 @@ object PushText {
 
   /** `markdown` as styled runs, their words `plain`'s, merged where one is styled as the one before it. */
   def runs(markdown: String): List[TextRun] = {
-    val lines = blocks(everyui.markdown.Markdown.parse(markdown), blank = true)
+    val lines = blocks(Markdown.parse(markdown), blank = true)
     TextRun.merged(lines.zipWithIndex.flatMap((l, i) => if (i == 0) l else TextRun("\n") :: l))
       .filter(_.text.nonEmpty)
   }
@@ -49,8 +50,10 @@ object PushText {
   private def block(b: MdBlock): List[Line] = b match {
     case MdBlock.ParagraphList(content) => inlines(content, TextRun(""))
     case MdBlock.Heading(_, content) => inlines(content, TextRun("", weight = 700))
-    case MdBlock.CodeBlock(language, code, _) => written(MarkdownPlain.trimEnd(CodeBlockView.plain(language, code)),
-      TextRun("", family = "monospace"))
+    case MdBlock.CodeBlock(language, code, _) =>
+      // (one the app draws itself and says, as its words, `Markdown.blocks`' `spoken`)
+      val said = Markdown.blocks.spoken(language).nonEmpty
+      written(MarkdownPlain.fence(language, code), if (said) TextRun("") else TextRun("", family = "monospace"))
     case MdBlock.Html(source) => written(MarkdownPlain.trimEnd(source), TextRun(""))
     case MdBlock.Quote(inside) => blocks(inside, blank = true)
     case MdBlock.BulletList(ordered, start, tight, items) =>

@@ -1993,13 +1993,20 @@ answer.content := message().text          // may grow token by token while the a
   }), before = "copy.code")
   view.actions.remove("copy.quote")     // this view alone
   ```
-- A fenced block in a language the app draws itself is the app's: `Markdown.blocks` (a `Registry`) maps a fence's
+- A fenced block in a language the app draws itself is the app's: `Markdown.blocks` (`FenceBlocks`) maps a fence's
   first word, as it is written, to a function of the `Fence` (its `language`, its `code` as a `Val` that follows the
   block while an answer streams in, its `width`) giving the component. It keeps its actions (a code block's Copy) in
-  its corner, as a paragraph does. The function `register` returns takes it away again:
+  its corner, as a paragraph does. The function `register` returns takes it away again. From 0.1.88 `register` also
+  takes what the block is as plain text (`spoken`, a function of its code): `MarkdownPlain` gives that in place of
+  the code wherever a document's plain text is read (what a screen reader and speech are given, `MarkdownPlain.spoken`
+  and `Transcript`'s messages; Copy message's words and HTML, a paragraph of it there; a notification's
+  words, `PushText`), so a chart reads "Bar chart: Revenue by region, 3 months" rather than its JSON. Without it a
+  block is its code, as before. A block's own Copy (`"copy.code"`) still copies its code, words selected across it
+  copy what its component shows, and a web push's service worker, which runs none of the app's code, shows its code:
 
   ```scala
   val undo = Markdown.blocks.register("mermaid")(f => new Diagram(f.code, f.width))
+  Markdown.blocks.register("chart", spoken = code => Charts.summary(code))(f => new ChartView(f.code, f.width))
   ```
 - How a language is coloured is `Highlight.languages` (a `Registry`, by the language's name in lower case), which
   `Highlight.runs` asks before its own lexer: EveryUI's own are `diff` and `patch` (below) and `ansi` and `terminal`
