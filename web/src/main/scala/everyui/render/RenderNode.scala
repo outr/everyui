@@ -1603,6 +1603,9 @@ class RenderNode(val el: html.Element) {
   def onValue(f: String => Unit): Unit = {
     val changed: js.Function1[dom.Event, Unit] = (_: dom.Event) => f(getValue())
     List("input", "change", "blur").foreach(name => el.addEventListener(name, changed))
+    // an input method composing words in it, until it commits them (`inputComposing`)
+    el.addEventListener("compositionstart", (_: dom.Event) => el.asInstanceOf[js.Dynamic].everyuiComposing = true)
+    el.addEventListener("compositionend", (_: dom.Event) => el.asInstanceOf[js.Dynamic].everyuiComposing = false)
     el.addEventListener("animationstart", (e: dom.Event) =>
       if (e.asInstanceOf[js.Dynamic].animationName.asInstanceOf[String] == "everyui-autofill") f(getValue()))
   }
@@ -1636,6 +1639,9 @@ class RenderNode(val el: html.Element) {
     case _ => ()
   }
   private var selecting: SelectOnFocus = null
+  /** Whether an input method is composing words in the field: between its `compositionstart` and `compositionend`
+    * (heard from `onValue` on). */
+  def inputComposing(): Boolean = el.asInstanceOf[js.Dynamic].everyuiComposing.asInstanceOf[js.UndefOr[Boolean]].getOrElse(false)
   /** Where the field's caret is, counted in the words' UTF-16 units from the start: the start of any selection. */
   def getCaret(): Int = el match {
     case i: html.Input => i.selectionStart

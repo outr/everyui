@@ -4,7 +4,8 @@ package everyui.emoji
   * know them by (GitHub's table: `EmojiData`), with Slack's `:skin-tone-2:` to `:skin-tone-6:` after one that takes a
   * skin tone. What a composer turns a name into as its closing colon is typed (`everyui.chat.Composer.emojiShortcodes`),
   * what a picker shows and searches (`EmojiPicker`), and what an app turns words it is given into: an agent's
-  * `:white_check_mark:` (`convert`, which leaves code alone).
+  * `:white_check_mark:` (`convert`, which leaves code alone). And the faces written in letters (`faces`: `:)` is 🙂),
+  * which a field makes emoji of as they are typed, as it does names (`convertTyped`, the same on every platform).
   *
   * {{{
   *   Emoji.convert("Shipped :tada: — see `:not_this:`")   // "Shipped 🎉 — see `:not_this:`"
@@ -145,6 +146,205 @@ object Emoji {
     }
     out.toString
   }
+
+  /** The faces written in letters that become emoji as they are typed (`convertTyped`), each with its emoji. */
+  val faces: Vector[(String, String)] = Vector(":)" -> "🙂", ":-)" -> "🙂", ";)" -> "😉", ":(" -> "🙁", ":D" -> "😃",
+    ":P" -> "😛", ":p" -> "😛", ":O" -> "😮", ":'(" -> "😢", "<3" -> "❤️", "</3" -> "💔", ":|" -> "😐", "XD" -> "😆")
+
+  /** The emoji the face `typed` is (`faces`): `":)"` is 🙂. */
+  def face(typed: String): Option[String] = faces.find(_._1 == typed).map(_._2)
+
+  /** A change to a field's words, from `was` to `now`, with the caret at `caret` after it, converted as typing is: the
+    * `:name:` of an emoji become the emoji as its closing colon is typed (`emojiShortcodes`), and a face (`faces`)
+    * become its emoji as a space or a new line is typed after it (`emoticons`), where it stands alone as a word, at
+    * the start or after a space. Neither in code (a span between backticks, or a block between fences, either still
+    * open), in a link, or in an address. A Backspace straight after a conversion (`last.converted`) puts back what was
+    * typed, and that spot is never converted again. A change not `typed` (one the app made, or a remote's) converts
+    * nothing, and the spots taken back follow it. `last` is what the change before came to (`EmojiTyped.none` for the
+    * first), and what this comes to is handed to the next.
+    * {{{
+    *   Emoji.convertTyped("hi :)", "hi :) ", 6).text   // "hi 🙂 "
+    * }}} */
+  def convertTyped(was: String, now: String, caret: Int, last: EmojiTyped = EmojiTyped.none,
+                   emojiShortcodes: Boolean = true, emoticons: Boolean = true, typed: Boolean = true): EmojiTyped = {
+    val (first, removed, added) = changed(was, now)
+    val undone = moved(last.undone, first, removed, added).filter(u => now.startsWith(u.typed, u.at))
+    val same = EmojiTyped(now, if (caret < 0 || caret > now.length) first + added else caret, None, undone)
+    val back = if (!typed || added != 0 || removed == 0) None else last.converted.flatMap(c => takenFrom(was, now, c, removed))
+    if (!typed) same
+    else back match {
+      case Some((c, at)) =>
+        // a Backspace straight after one: what was typed, put back (and the space after a face, where it took that)
+        val words = was.substring(0, c.at) + c.typed + was.substring(c.at + c.emoji.length)
+        val tail = if (at + removed > c.at + c.emoji.length) c.after.length else 0
+        val kept = moved(last.undone, c.at, c.emoji.length, c.typed.length).filter(u => words.startsWith(u.typed, u.at))
+        EmojiTyped(words, c.at + c.typed.length + tail, None, (kept :+ c).takeRight(32))
+      case None if removed == 0 && added > 0 =>
+        // (where the caret goes is found by what changed: a field may say where its caret is only once the change has
+        // been heard, and a page may say a few keys at once)
+        val end = first + added
+        val closing = now.charAt(end - 1)
+        val colon = now.lastIndexOf(':', end - 1)
+        if (emoticons && (closing == ' ' || closing == '\n'))
+          faceBefore(now, end - 1, undone).getOrElse(same)
+        else if (emojiShortcodes && colon >= first) nameBefore(now, colon + 1, end, undone).getOrElse(same)
+        else same
+      case None => same
+    }
+  }
+
+  /** `text` as it is sent, its last word made its emoji where it is a face (`faces`) standing alone, not yet closed by a
+    * space: as typing would have made it (`convertTyped`), but not where `last` says it was taken back. */
+  def convertSent(text: String, last: EmojiTyped = EmojiTyped.none): String =
+    if (text.isEmpty || space(text.charAt(text.length - 1))) text
+    else {
+      var start = text.length
+      while (start > 0 && !space(text.charAt(start - 1))) start -= 1
+      val word = text.substring(start)
+      face(word) match {
+        case Some(emoji) if plainAt(text, start) && !last.undone.exists(u => u.at == start && u.typed == word) =>
+          text.substring(0, start) + emoji
+        case _ => text
+      }
+    }
+
+  /** Whether the spot `at` in `text` is in its plain words, where what is typed may become an emoji: not in code (a
+    * span between backticks, or one still open on its line; a block between lines of three backticks or tildes, or one
+    * still open), not in a link (its words between `[` and `](`, or its address), and not in an address
+    * (`https://…`, `www.…`). */
+  def plainAt(text: String, at: Int): Boolean = {
+    var i = 0
+    var fenced = false
+    var lineStart = true
+    var inside = false
+    while (!inside && i < at && i < text.length) {
+      val c = text.charAt(i)
+      if (lineStart && (text.startsWith("```", i) || text.startsWith("~~~", i))) {
+        // a fence's line (its language too) is the block's
+        val end = text.indexOf('\n', i)
+        if (end < 0 || end >= at) inside = true
+        else {
+          fenced = !fenced
+          i = end + 1
+        }
+      }
+      else if (fenced) {
+        lineStart = c == '\n'
+        i += 1
+      }
+      else if (c == '`') {
+        // a code span: to the same run of backticks on its line, or while it is still open, to the line's end
+        var run = 0
+        while (i + run < text.length && text.charAt(i + run) == '`') run += 1
+        val line = lineEnd(text, i)
+        val close = text.indexOf("`" * run, i + run)
+        val stop = if (close < 0 || close >= line) line else close + run
+        if (stop > at) inside = true
+        else {
+          lineStart = false
+          i = stop
+        }
+      }
+      else if (c == '[') {
+        // a link: its words to `](`, and its address to `)`
+        val close = text.indexOf("](", i + 1)
+        if (close >= 0 && close < lineEnd(text, i)) {
+          val line = lineEnd(text, close)
+          val paren = text.indexOf(')', close + 2)
+          val stop = if (paren < 0 || paren >= line) line else paren + 1
+          if (stop > at) inside = true
+          else i = stop
+        }
+        else i += 1
+        lineStart = false
+      }
+      else {
+        lineStart = c == '\n'
+        i += 1
+      }
+    }
+    val to = math.min(at, text.length)
+    var start = to
+    while (start > 0 && !space(text.charAt(start - 1))) start -= 1
+    val word = text.substring(start, to)
+    !inside && !fenced && word.indexOf("://") < 0 && !word.startsWith("www.")
+  }
+
+  // the face that ends at `end` in `text` (where a space or a new line was just typed) as its emoji, the caret after
+  // that space, where it stands alone in plain words and was not taken back there
+  private def faceBefore(text: String, end: Int, undone: Vector[EmojiConversion]): Option[EmojiTyped] = {
+    var start = end
+    while (start > 0 && !space(text.charAt(start - 1))) start -= 1
+    val word = text.substring(start, end)
+    // (a space typed beside one already there leaves the face before them as it was)
+    val beside = end + 1 < text.length && space(text.charAt(end + 1))
+    face(word).filter(_ => !beside && plainAt(text, start) && !undone.exists(u => u.at == start && u.typed == word))
+      .map { emoji =>
+        EmojiTyped(text.substring(0, start) + emoji + text.substring(end), start + emoji.length + 1,
+          Some(EmojiConversion(start, word, emoji, text.substring(end, end + 1))),
+          moved(undone, start, word.length, emoji.length))
+      }
+  }
+
+  // the `:name:` whose closing colon was just typed, ending at `end` in `text`, as its emoji, the caret where the
+  // typing ended (`typedTo`) less the name, where it stands apart in plain words and was not taken back there
+  private def nameBefore(text: String, end: Int, typedTo: Int, undone: Vector[EmojiConversion]): Option[EmojiTyped] = {
+    var start = end - 2
+    while (start >= 0 && nameChar(text.charAt(start))) start -= 1
+    if (start < 0 || text.charAt(start) != ':' || (start > 0 && wordy(text.charAt(start - 1)))) None
+    else {
+      val word = text.substring(start, end)
+      named(text, start).filter(_._2 == end)
+        .filter(_ => plainAt(text, start) && !undone.exists(u => u.at == start && u.typed == word)).map { case (emoji, _) =>
+          EmojiTyped(text.substring(0, start) + emoji + text.substring(end), typedTo - word.length + emoji.length,
+            Some(EmojiConversion(start, word, emoji)), moved(undone, start, word.length, emoji.length))
+        }
+    }
+  }
+
+  // where `was` and `now` first differ, how much of `was` was taken away there, and how much of `now` was put in its
+  // place: a change that could have been made in more than one place (a space typed beside a space) put at the last
+  private def changed(was: String, now: String): (Int, Int, Int) = {
+    val most = math.min(was.length, now.length)
+    var first = 0
+    while (first < most && was.charAt(first) == now.charAt(first)) first += 1
+    var tail = 0
+    while (tail < most - first && was.charAt(was.length - 1 - tail) == now.charAt(now.length - 1 - tail)) tail += 1
+    (first, was.length - first - tail, now.length - first - tail)
+  }
+
+  // where `removed` characters were taken from `was`, making `now`, within what the conversion `c` put in (its emoji,
+  // and the space typed after a face), where that is what was taken: a Backspace straight after it
+  private def takenFrom(was: String, now: String, c: EmojiConversion, removed: Int): Option[(EmojiConversion, Int)] =
+    if (!was.startsWith(c.emoji + c.after, c.at)) None
+    else {
+      var at = c.at
+      var found = -1
+      while (found < 0 && at + removed <= c.at + c.emoji.length + c.after.length) {
+        if (was.substring(0, at) + was.substring(at + removed) == now) found = at
+        at += 1
+      }
+      if (found < 0) None else Some((c, found))
+    }
+
+  // the spots in `spots` where they are after `removed` characters at `at` were replaced by `added`: one the change
+  // touched is gone
+  private def moved(spots: Vector[EmojiConversion], at: Int, removed: Int, added: Int): Vector[EmojiConversion] =
+    if (removed == 0 && added == 0) spots
+    else spots.flatMap { s =>
+      if (at >= s.at + s.typed.length) Vector(s)
+      else if (at + removed <= s.at) Vector(s.copy(at = s.at + added - removed))
+      else Vector.empty
+    }
+
+  // the end of the line `at` is on: its new line, or the end of `text`
+  private def lineEnd(text: String, at: Int): Int = {
+    val end = text.indexOf('\n', at)
+    if (end < 0) text.length else end
+  }
+
+  // a space, a tab or a new line: what a word stands apart by
+  private def space(c: Char): Boolean = c == ' ' || c == '\n' || c == '\t' || c == '\r'
 
   /** The emoji the `:name:` starting at `at` names and where it ends, where it is one standing apart. */
   private[everyui] def named(text: String, at: Int): Option[(String, Int)] = {

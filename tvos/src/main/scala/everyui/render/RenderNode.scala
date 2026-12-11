@@ -654,6 +654,8 @@ class RenderNode(val sg: SGNode) {
   /** All of its words chosen as it takes the keyboard, so what is typed next replaces them; not on an Apple TV, whose
     * fields are only their words, edited in the platform's keyboard. */
   def setSelectOnFocus(on: Boolean): Unit = if (field) uiFieldSelectOnFocus(sg, on)
+  /** Whether an input method is composing words in the field: not said here, so never. */
+  def inputComposing(): Boolean = false
   /** Where the caret is, in characters from the start: the start of what is chosen. On an Apple TV, which has no caret,
     * 0. */
   def getCaret(): Int = if (field) uiFieldSelection(sg, false) else 0

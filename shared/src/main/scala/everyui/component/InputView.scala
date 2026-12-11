@@ -124,6 +124,11 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
   /** Where the caret is, in characters from the start of `text` (where the platform has no caret, 0). */
   def caret: Int = node.getCaret()
 
+  /** Whether an input method is still composing words in it (a phone's keyboard, the word being typed underlined),
+    * not yet committed to what it holds: Android says so, and the web (between `compositionstart` and
+    * `compositionend`); elsewhere never. */
+  def composing: Boolean = node.inputComposing()
+
   /** The caret put at `at`, in characters from the start of `text`, nothing chosen. */
   def moveCaret(at: Int): Unit = node.setCaret(at)
 

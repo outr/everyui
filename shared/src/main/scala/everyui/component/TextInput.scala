@@ -5,7 +5,7 @@ import everyui.component.types.{Autofill, PasteAction, Semantics, TextDirection}
 import everyui.event.Key
 import everyui.file.PickedFile
 import everyui.render.Platform
-import everyui.text.{CompletionList, CompletionSource, FieldCompletion}
+import everyui.text.{CompletionList, CompletionSource, EmojiTyping, FieldCompletion}
 import everyui.theme.Theme
 import reactify.*
 
@@ -71,6 +71,16 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
   val completions: Var[Option[CompletionSource]] = own(Var(None))
   /** The completion chosen from its list, once it is in the field. */
   val completed: Channel[Completion] = Channel[Completion]
+  /** Whether an emoji's name typed between colons (`:tada:`) becomes the emoji as its closing colon is typed, with a
+    * list of the emoji whose names start with what follows a colon, after two letters, as completions are listed; and
+    * a Backspace straight after one puts the name back (`everyui.text.TextArea.emojiShortcodes`). Off, the default.
+    * Only where the platform has a field of its own, and never in a secret. */
+  val emojiShortcodes: Var[Boolean] = own(Var(false))
+  /** Whether a face typed in letters (`:)`, `;)`, `:D`, `<3`) becomes its emoji as a space is typed after it, or as the
+    * field is submitted, where it stands alone as a word; a Backspace straight after puts back what was typed
+    * (`everyui.text.TextArea.emoticons`). Off, the default. Only where the platform has a field of its own, and never in
+    * a secret. */
+  val emoticons: Var[Boolean] = own(Var(false))
   /** Whether its list of completions shows. */
   val completing: Val[Boolean] = completingNow
   private lazy val completingNow: Var[Boolean] = own(Var(false))
@@ -102,6 +112,8 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
   private var platformField: Option[InputView] = None
   // its list of completions, made the first time it is given a source
   private var completer: Option[FieldCompletion] = None
+  // emoji made as it is typed, once `emojiShortcodes` or `emoticons` is first turned on
+  private var emojiTyping: Option[EmojiTyping] = None
   /** The platform's own field it wraps, where the platform has one (not a Roku's or an Apple TV's): for its caret and
     * what is chosen in it (`InputView.selection`, `select`, `replace`, `selected`). */
   def field: Option[InputView] = platformField
@@ -174,7 +186,10 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
     input.invalid := invalid()
     // and labelled by its label, where a reader relates the two
     input.labelledBy @= Some(caption)
-    input.text.attach(v => if (value() != v) value @= v)
+    input.text.attach(v => if (value() != v) emojiTyping match {
+      case Some(t) => t.typed(v)
+      case None => value @= v
+    })
     value.attach(v => if (input.text() != v) input.text @= v)
     focused.attach(f => if (direct || !f) editing @= f)
     editing.attach(e => input.focusInput(e))
@@ -190,9 +205,21 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
     // no further
     // (its keys, `TextInput.keys`, heard as they come and left to go on, the platform's field typing Enter)
     event.key.down.attach(k => if (!completer.exists(_.key(k))) keys.find(k, this).foreach(f => f()))
-    completions.attach(s => if (s.nonEmpty && completer.isEmpty) completer = Some(new FieldCompletion(this, input,
-      value, editing, completions, completingNow, completed, valuePoints, () => title(),
-      () => completionKeysMade.getOrElse(CompletionList.keys), () => completionRowMade.getOrElse(CompletionPopup.row))))
+    // its list of completions made the first time it is given a source or completes emoji names, and emoji made as it
+    // is typed the first time either is turned on
+    def completing(): Unit = if (completer.isEmpty && (completions().nonEmpty || emojiShortcodes()))
+      completer = Some(new FieldCompletion(this, input, value, editing, completions, completingNow, completed,
+        valuePoints, () => title(), () => completionKeysMade.getOrElse(CompletionList.keys),
+        () => completionRowMade.getOrElse(CompletionPopup.row), () => emojiShortcodes() && !hidden && !readOnly()))
+    def emojiOn(): Unit = if (emojiTyping.isEmpty && (emojiShortcodes() || emoticons()))
+      emojiTyping = Some(new EmojiTyping(value, Some(input), () => emojiShortcodes() && !hidden && !readOnly(),
+        () => emoticons() && !hidden && !readOnly()))
+    completions.attach(_ => completing())
+    emojiShortcodes.attach { _ =>
+      completing()
+      emojiOn()
+    }
+    emoticons.attach(_ => emojiOn())
     children ++= List(caption, input)
     platformField = Some(input)
   } else {
@@ -225,6 +252,8 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
     if (everyui.text.ReturnKey.movesOn(said)) onward()
     else {
       if (native && !direct && !everyui.text.ReturnKey.keepsTyping(said)) editing @= false
+      // a face it ends with made its emoji first, as a message sent is
+      emojiTyping.foreach(_.send())
       submitted @= value()
     }
   }

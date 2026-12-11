@@ -1451,6 +1451,12 @@ class RenderNode(val view: View) {
     case e: FieldView => e.selectOnFocus(on)
     case _ => ()
   }
+  /** Whether the keyboard is composing words in the field (the word being typed, underlined), not yet committed: the
+    * field's words hold a composing span. */
+  def inputComposing(): Boolean = view match {
+    case e: EditText => android.view.inputmethod.BaseInputConnection.getComposingSpanStart(e.getText) >= 0
+    case _ => false
+  }
   /** Where the field's caret is, in characters from the start: the start of any selection. */
   def getCaret(): Int = view match {
     case e: EditText => math.max(0, e.getSelectionStart)

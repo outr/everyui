@@ -999,6 +999,8 @@ class RenderNode(val fx: Node) {
     case _ => ()
   }
   private var selecting: SelectOnFocus = null
+  /** Whether an input method is composing words in the field: JavaFX does not say, so never. */
+  def inputComposing(): Boolean = false
   /** Where a text field's caret is, in characters from the start. */
   def getCaret(): Int = fx match {
     case field: TextInputControl => field.getCaretPosition

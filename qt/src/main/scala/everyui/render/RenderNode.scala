@@ -683,6 +683,9 @@ class RenderNode(val sg: Long, val kind: Int) {
   } else selectsOnFocus = on
   private var selectsOnFocus = false
   private var hearsFocus = false
+  /** Whether an input method is composing words in the field: Qt keeps them out of its words until it commits them
+    * (its preedit), so never. */
+  def inputComposing(): Boolean = false
   /** Where a field's caret is, in characters from the start. */
   def getCaret(): Int = Abi.eui_get_i32(sg, Ids.Caret)
   def setCaret(at: Int): Unit = if (field) Abi.eui_select(sg, at, at)

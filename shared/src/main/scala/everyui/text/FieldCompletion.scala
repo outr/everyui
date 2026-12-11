@@ -18,18 +18,23 @@ import reactify.*
   * row's removing one by Shift+Delete, runs it without choosing the row: the list stays, a removed row gone from it at
   * once, and the source is asked again for the same piece, its answer shown with the same row lit. Its keys are
   * `keysOf`'s and its rows `rowOf`'s, asked as they are used: the field's own where it has made them
-  * (`completionKeys`, `completionRow`), else every field's (`CompletionList.keys`, `CompletionPopup.row`). */
+  * (`completionKeys`, `completionRow`), else every field's (`CompletionList.keys`, `CompletionPopup.row`). Where
+  * `named` says, an emoji's name being typed (a colon and two letters: `EmojiTyping.nameAt`) is completed first, with the
+  * emoji whose names start with it (`EmojiTyping.completions`), the one chosen in its place and a space after it. */
 private[everyui] class FieldCompletion(field: Component, input: InputView, value: Var[String], editing: Var[Boolean],
                                        source: Var[Option[CompletionSource]], open: Var[Boolean],
                                        completed: Channel[Completion], points: Double, label: () => String,
                                        keysOf: () => Keys[CompletionList] = () => CompletionList.keys,
-                                       rowOf: () => Part[CompletionRowCtx] = () => CompletionPopup.row)
+                                       rowOf: () => Part[CompletionRowCtx] = () => CompletionPopup.row,
+                                       named: () => Boolean = () => false)
   extends CompletionList {
   private val lit: Var[Int] = Var(0)
   private var shown: Vector[Completion] = Vector.empty
   private var popup: Option[CompletionPopup] = None
   // the piece the list is for, and the piece last asked about (a caret moved within it asks nothing again)
   private var token: Option[CompletionToken] = None
+  // the emoji name the list is for, where it is for one
+  private var word: Option[everyui.chat.TriggerWord] = None
   private var asking: Option[CompletionToken] = None
   // the answers asked for so far: an answer for one before the last is dropped
   private var asked = 0
@@ -41,7 +46,7 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
   private val gap: Double = Theme.density().of(4.0)
 
   private val reactions: List[() => Unit] = {
-    val typed = value.attach(_ => if (source().nonEmpty) Platform.later(() => lookup()))
+    val typed = value.attach(_ => if (source().nonEmpty || named()) Platform.later(() => lookup()))
     val moved = input.selected.attach(_ => if (popup.nonEmpty) Platform.later(() => lookup()))
     val left = field.focused.attach(f => if (!f) close())
     val stopped = editing.attach(e => if (!e) close())
@@ -78,8 +83,28 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
     case None => false
   }
 
-  // the piece at the caret asked about, where the field is being typed in and the source wants it asked
-  private def lookup(): Unit = source() match {
+  // the emoji name at the caret listed, where names are completed (`named`); else the piece at the caret asked about
+  private def lookup(): Unit = {
+    val now = value()
+    val name = if (named()) EmojiTyping.nameAt(now, math.max(0, math.min(now.length, input.caret))) else None
+    name match {
+      case Some(w) if field.focused() && editing() && !quiet.contains(now) =>
+        quiet = None
+        val t = CompletionToken(w.start, w.end, ":" + w.prefix)
+        if (!asking.contains(t)) {
+          asked += 1
+          asking = Some(t)
+          word = Some(w)
+          show(t, EmojiTyping.completions(w.prefix))
+        }
+      case _ =>
+        if (word.nonEmpty) close()
+        ask()
+    }
+  }
+
+  // the piece at the caret asked of the source, where the field is being typed in and the source wants it asked
+  private def ask(): Unit = source() match {
     case Some(s) if field.focused() && editing() && !quiet.contains(value()) =>
       quiet = None
       val now = value()
@@ -102,7 +127,7 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
       token = Some(t)
       shown = found
       lit @= math.max(0, math.min(at, found.length - 1))
-      val rows = source().map(_.rows).getOrElse(0)
+      val rows = if (word.nonEmpty) 0 else source().map(_.rows).getOrElse(0)
       var p = new CompletionPopup(found, lit, field.size.width(), points, rows, actions = true, rowPart = rowOf())
       field.window.root.children += p
       // where neither under the field nor over it has room for its rows (a phone with its keyboard up), as many as fit
@@ -146,7 +171,7 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
       val left = shown.patch(i, Nil, 1)
       show(t, left, if (lit() > i) lit() - 1 else lit())
     }
-    if (popup.nonEmpty) source().foreach { s =>
+    if (popup.nonEmpty && word.isEmpty) source().foreach { s =>
       asked += 1
       val mine = asked
       asking = Some(t)
@@ -158,12 +183,17 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
   private def choose(i: Int): Unit = {
     val chosen = if (i >= 0 && i < shown.length) Some(shown(i)) else None
     val at = token
+    val emoji = word
     val s = source()
     close()
     chosen.foreach { c =>
       at.foreach { t =>
-        val (next, caret) = CompletionToken.replace(value(), t, c.insert, s.map(_.after).getOrElse(""),
-          s.map(_.separators).getOrElse(""))
+        // an emoji in its name's place with a space after it, as a composer puts it; else in the piece's place
+        val (next, caret) = emoji match {
+          case Some(w) => everyui.chat.TriggerWord.replace(value(), w, c.insert)
+          case None => CompletionToken.replace(value(), t, c.insert, s.map(_.after).getOrElse(""),
+            s.map(_.separators).getOrElse(""))
+        }
         quiet = Some(next)
         value @= next
         input.moveCaret(caret)
@@ -172,7 +202,8 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
         // a click on the list may have taken the platform's field out of typing
         editing @= true
       }
-      completed @= c
+      // (an emoji is the field's own, not one of the app's completions)
+      if (emoji.isEmpty) completed @= c
     }
   }
 
@@ -181,6 +212,7 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
     asked += 1
     asking = None
     token = None
+    word = None
     shown = Vector.empty
     drop()
     if (open()) open @= false
@@ -196,7 +228,7 @@ private[everyui] class FieldCompletion(field: Component, input: InputView, value
   }
 
   // the field said to a screen reader as a combo box, its list the one showing and its lit row the active one
-  private def said(): Unit = input.node.setCompletionList(source().nonEmpty, popup.map(_.node),
+  private def said(): Unit = input.node.setCompletionList(source().nonEmpty || named(), popup.map(_.node),
     popup.flatMap(_.rowAt(lit())).map(_.node),
     () => if (lit() < 0 || lit() >= shown.length) label()
       else shown(lit()).label + shown(lit()).detail.map(d => ", " + d).getOrElse(""))

@@ -76,6 +76,18 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
     * the lit one in the piece's place (heard on `completed`), and Escape closes the list alone; without them Enter is
     * a new line again. None, the default, offers nothing. Only where the platform has a field of its own. */
   val completions: Var[Option[CompletionSource]] = own(Var(None))
+  /** Whether an emoji's name typed between colons (`:tada:`) becomes the emoji as its closing colon is typed, with a
+    * list of the emoji whose names start with what follows a colon, after two letters, as completions are listed; and
+    * a Backspace straight after one puts the name back. As a [[everyui.chat.Composer]]'s `emojiShortcodes` does, the
+    * same on every platform (`EmojiTyping`). Off, the default. Only where the platform has a field of its own, and never
+    * in code, a link or an address. */
+  val emojiShortcodes: Var[Boolean] = own(Var(false))
+  /** Whether a face typed in letters (`:)`, `;)`, `:D`, `<3`: `everyui.emoji.Emoji.faces`) becomes its emoji as a space
+    * or a new line is typed after it, or as the box is submitted, where it stands alone as a word; a Backspace straight
+    * after puts back what was typed, and that spot is left as it is from then on. As a [[everyui.chat.Composer]]'s
+    * `emoticons` does. Off, the default. Only where the platform has a field of its own, and never in code, a link or an
+    * address. */
+  val emoticons: Var[Boolean] = own(Var(false))
   /** The completion chosen from its list, once it is in the box. */
   val completed: Channel[everyui.chat.Completion] = Channel[everyui.chat.Completion]
   /** Whether its list of completions shows. */
@@ -110,6 +122,8 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
   private val direct = Platform.keyboardSupport()
   // its list of completions, made the first time it is given a source
   private var completer: Option[FieldCompletion] = None
+  // emoji made as it is typed, once `emojiShortcodes` or `emoticons` is first turned on
+  private var emojiTyping: Option[EmojiTyping] = None
   // its room about its words (`Theme.density`) and the family code is set in (`codeFace`), read as it is made
   private val pad = Theme.density().of(10.0)
   private val codeFamily: String = TextArea.codeFace
@@ -163,7 +177,10 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
     input.literal := literal() || code()
     look(input, input.font)
     input.direction := direction()
-    input.text.attach(v => if (value() != v) value @= v)
+    input.text.attach(v => if (value() != v) emojiTyping match {
+      case Some(t) => t.typed(v)
+      case None => value @= v
+    })
     if (grow) input.node.onWordsHeight(h => drawn @= h)
     value.attach(v => if (input.text() != v) input.text @= v)
     focused.attach(f => if (direct || !f) editing @= f)
@@ -176,9 +193,21 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
     event.click.attach(_ => editing @= true)
     // a key the list of completions takes is heard by it alone
     event.key.down.attach(k => completer.foreach(_.key(k)))
-    completions.attach(s => if (s.nonEmpty && completer.isEmpty) completer = Some(new FieldCompletion(this, input,
-      value, editing, completions, completingNow, completed, points, () => if (label().nonEmpty) label() else hint(),
-      () => completionKeysMade.getOrElse(CompletionList.keys), () => completionRowMade.getOrElse(CompletionPopup.row))))
+    // its list of completions made the first time it is given a source or completes emoji names, and emoji made as it
+    // is typed the first time either is turned on
+    def completing(): Unit = if (completer.isEmpty && (completions().nonEmpty || emojiShortcodes()))
+      completer = Some(new FieldCompletion(this, input, value, editing, completions, completingNow, completed, points,
+        () => if (label().nonEmpty) label() else hint(), () => completionKeysMade.getOrElse(CompletionList.keys),
+        () => completionRowMade.getOrElse(CompletionPopup.row), () => emojiShortcodes() && !readOnly()))
+    def emojiOn(): Unit = if (emojiTyping.isEmpty && (emojiShortcodes() || emoticons()))
+      emojiTyping = Some(new EmojiTyping(value, Some(input), () => emojiShortcodes() && !readOnly(),
+        () => emoticons() && !readOnly()))
+    completions.attach(_ => completing())
+    emojiShortcodes.attach { _ =>
+      completing()
+      emojiOn()
+    }
+    emoticons.attach(_ => emojiOn())
     // a scroll its words cannot take goes on to the page it is in, or is kept (`scrollChain`); and so does a page key while
     // it is edited, where the page is EveryUI's to scroll (a browser's does it itself): one that moved neither the
     // caret nor the words (at their end, or their start) moves the page
@@ -212,7 +241,11 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
         v => value @= v))
     children += shown
   }
-  event.key.down.attach(k => if (editing() && TextArea.submit.matches(k)) submitted @= value())
+  event.key.down.attach(k => if (editing() && TextArea.submit.matches(k)) {
+    // a face it ends with made its emoji first, as a message sent is
+    emojiTyping.foreach(_.send())
+    submitted @= value()
+  })
 
   // its words in code's face, with code's tab stops and each line kept `whole` while it is `code`, else as a note's
   private def look(words: Component, font: FontFeature, whole: Boolean = true): Unit = {

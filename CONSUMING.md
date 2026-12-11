@@ -3125,6 +3125,21 @@ these fields; its '@' and '/' completions are unchanged and draw no actions. The
 and Cc address fields, a city searched by the whole field, each city with a × that forgets it, a box of lines
 completing `#tags`, and the city in a dialog (`dialog=1`).
 
+**Emoji in a field (`emojiShortcodes`, `emoticons`, 0.1.90).** A `TextInput` and a `TextArea` have the composer's
+two flags, both off by default: `emojiShortcodes` makes `:tada:` 🎉 as its closing colon is typed and lists the emoji
+whose names start with what follows a colon after two letters (`:smi`), in the field's own list of completions, ahead
+of its `completions` source (the one chosen in its name's place with a space after it, and not told on `completed`);
+`emoticons` makes `:)` 🙂 and the composer's other faces as a space or a new line is typed after them, or as the field
+is submitted. Backspace straight after either puts back what was typed. They work as the composer's do (see Composer:
+the same converter, `Emoji.convertTyped`), only on what the person types, never in a secret field or a read-only one,
+and only where the platform has a field of its own. The rich text editor does not have them yet.
+
+```scala
+val note = new TextArea(placeholder = "Note")
+note.emojiShortcodes @= true
+note.emoticons @= true
+```
+
 ### Italic (`font.italic`)
 
 `font.italic @= true` slants the words of anything with a `font`: a `TextView`, a `RichText` (every run, as the
@@ -4094,6 +4109,25 @@ composer.queueAfterStop @= QueueAfterStop.Drain     // Pause, the default for no
   on. `demo=chat&queue=1` shows it, each reply streaming for some seconds (`afterstop=drain` to go on after Stop,
   `seed=1` for a paused queue), with an app action, "Stop tools", on the paused line, and Send now and Stop and send
   on each queued message.
+
+**Emoji as they are typed (`emojiShortcodes`, `emoticons`, 0.1.90).** `emojiShortcodes` (on by default) makes an
+emoji's name its emoji as its closing colon is typed (`:tada:` 🎉) and lists the emoji whose names start with what
+follows a colon, after two letters (`:smi`). `emoticons` (`Var[Boolean]`, on by default, beside it) makes a face typed
+in letters its emoji as a space or a new line is typed after it, or as the message is sent: `:)` and `:-)` 🙂, `;)`
+😉, `:(` 🙁, `:D` 😃, `:P` and `:p` 😛, `:O` 😮, `:'(` 😢, `<3` ❤️, `</3` 💔, `:|` 😐 and `XD` 😆, and nothing else
+(not `B)`). Either converts only where it stands alone as a word (at the start, or after a space: never `http://`,
+`a:b` or `std::`), and never in code (a span between backticks, a fenced block, either still open), in a link or in an
+address. A Backspace straight after a conversion puts back exactly what was typed, and that spot is not converted
+again, by more typing or by sending. Only what the person types is converted: what the app sets (`text`, `insert`, a
+queued message taken back to edit) never is, and a remote never converts. While a phone's keyboard is still composing
+a word (Android, and the web between `compositionstart` and `compositionend`) nothing is converted until it commits it.
+The converter is one pure function every field shares, `Emoji.convertTyped(was, now, caret, last)`, which answers an
+`EmojiTyped` (the words, the caret, the `EmojiConversion` a Backspace takes back, the spots taken back) to hand to the
+next call; `Emoji.convertSent(text, last)` is the send, `Emoji.faces` the table.
+
+```scala
+composer.emoticons @= false             // names still convert; faces stay as typed
+```
 
 **Customising a composer** (`everyui.seam`, under "Customising components"). Each seam is the app's on the companion
 for every composer, and a composer's own follows it; the older members above are its providers, so they work as before.
