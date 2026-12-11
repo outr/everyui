@@ -4,15 +4,24 @@ import everyui.menu.MenuItem
 import reactify.*
 
 /** A tray icon's menu served over D-Bus as DBusMenu (`com.canonical.dbusmenu`, at `TrayMenu.Path`), which the panel
-  * draws as its own menu: the app's `MenuItem`s, each numbered by where it is (0 the menu itself, then each entry and
-  * its submenu's entries in order). Given new entries, it tells the panel what changed: only their words, ticks or
-  * whether they can be chosen (a line of live numbers) as `ItemsPropertiesUpdated`, which a menu that is open shows
-  * where it is; anything more (an entry come or gone, a submenu) as a new layout. A ticked entry with an `on` is told
-  * again as `on` changes. Choosing one runs its action on the app's thread. */
+  * draws as its own menu: the app's `MenuItem`s, 0 the menu itself and each entry an id of its own. Given new entries,
+  * it tells the panel what changed: only their words, ticks or whether they can be chosen (a line of live numbers) as
+  * `ItemsPropertiesUpdated`, which a menu that is open shows where it is; anything more (an entry come or gone, a
+  * submenu) as a new layout. A ticked entry with an `on` is told again as `on` changes. Choosing one runs its action on
+  * the app's thread.
+  *
+  * An entry keeps its id while it is the same kind (a separator, a submenu, a tick, a plain entry) in the same place;
+  * anything else is given an id never used before, and an id of an earlier layout chooses nothing. Ids were each
+  * entry's place, so as Voidcraft's menu grew once its client was reached an id that had been a separator became an
+  * entry and one that had been an entry a separator: Plasma (6.8.2) kept what it had of each id, drawing an entry's
+  * words where a separator stood (a separator says only its type) and a separator's line under words. */
 class TrayMenu(bus: DBusConnection, rtl: => Boolean) {
-  private var items: Vector[MenuItem] = Vector.empty
-  // each entry's id's children, the menu's own (0) first
+  // each id's entry, and each id's children, the menu's own (0) first
+  private var entries: Map[Int, MenuItem] = Map.empty
   private var children: Map[Int, Vector[Int]] = Map(0 -> Vector.empty)
+  // each entry's id by its place (where it is in each menu, from the top) and kind, and the last id given
+  private var known: Map[(List[Int], String), Int] = Map.empty
+  private var last = 0
   private var revision = 1
   // the properties each entry was last told with
   private var told: Map[Int, Map[String, DBusVariant]] = Map.empty
@@ -22,12 +31,17 @@ class TrayMenu(bus: DBusConnection, rtl: => Boolean) {
   /** The entries shown, the menu told of whatever changed. */
   def set(entries: List[MenuItem]): Unit = {
     val (flat, kids) = TrayMenu.flatten(entries)
-    val sameShape = kids == children && flat.size == items.size &&
-      flat.indices.forall(i => flat(i).separator == items(i).separator)
-    items = flat
-    children = kids
+    val places = TrayMenu.places(kids)
+    val keys = flat.indices.map(i => (places(i + 1), TrayMenu.kind(flat(i))))
+    val ids = keys.map(k => known.getOrElse(k, { last += 1; last }))
+    val byId = kids.map { case (p, ks) => (if (p == 0) 0 else ids(p - 1)) -> ks.map(k => ids(k - 1)) }
+    // the same ids under the same ids: the same layout, each id the kind it was
+    val sameShape = byId == children
+    known = keys.zip(ids).toMap
+    this.entries = ids.zip(flat).toMap
+    children = byId
     watch()
-    val now = (1 to items.size).map(id => id -> props(id)).toMap
+    val now = ids.map(id => id -> props(id)).toMap
     if (sameShape) {
       val changed = now.toList.filter { case (id, p) => !told.get(id).contains(p) }
       if (changed.nonEmpty) bus.signal(TrayMenu.Path, TrayMenu.Interface, "ItemsPropertiesUpdated", "a(ia{sv})a(ias)",
@@ -43,18 +57,18 @@ class TrayMenu(bus: DBusConnection, rtl: => Boolean) {
   // the `on` of each ticked entry followed, so a tick changed elsewhere shows in the menu
   private def watch(): Unit = {
     watching.foreach(_())
-    watching = items.toList.flatMap(_.on.toList).map { v =>
+    watching = entries.values.toList.flatMap(_.on.toList).map { v =>
       val r = v.attach(_ => set(current))
       () => v.reactions -= r
     }
   }
 
-  private def current: List[MenuItem] = TrayMenu.rebuild(items, children)
+  private def current: List[MenuItem] = TrayMenu.rebuild(entries, children)
 
   private def props(id: Int): Map[String, DBusVariant] = {
     if (id == 0) Map("children-display" -> DBusVariant("s", "submenu"))
-    else {
-      val m = items(id - 1)
+    // (an id of an earlier layout: nothing of it now)
+    else entries.get(id).fold(Map.empty[String, DBusVariant]) { m =>
       if (m.separator) Map("type" -> DBusVariant("s", "separator"))
       else {
         var p = Map[String, DBusVariant](
@@ -93,12 +107,12 @@ class TrayMenu(bus: DBusConnection, rtl: => Boolean) {
     case (TrayMenu.Interface, "GetGroupProperties") =>
       val ids = m.body.head.asInstanceOf[Vector[Int]]
       val names = m.body(1).asInstanceOf[Vector[String]]
-      val known = (if (ids.isEmpty) 0 to items.size else ids).filter(id => id >= 0 && id <= items.size)
-      Some(("a(ia{sv})", List(known.map(id => DBusStruct(List(id, chosen(names, id)))).toVector)))
+      val shown = (if (ids.isEmpty) 0 +: children.values.flatten.toVector.sorted else ids).filter(here)
+      Some(("a(ia{sv})", List(shown.map(id => DBusStruct(List(id, chosen(names, id)))).toVector)))
     case (TrayMenu.Interface, "GetProperty") =>
       val id = m.body.head.asInstanceOf[Int]
       val name = m.body(1).toString
-      props(id).get(name).map(v => ("v", List(v)))
+      (if (here(id)) props(id).get(name) else None).map(v => ("v", List(v)))
     case (TrayMenu.Interface, "Event") =>
       event(m.body.head.asInstanceOf[Int], m.body(1).toString)
       Some(("", Nil))
@@ -123,12 +137,13 @@ class TrayMenu(bus: DBusConnection, rtl: => Boolean) {
     case _ => None
   }
 
-  // an entry clicked: its action, where it does one
+  // an entry clicked: its action, where it does one (an id of an earlier layout, the panel not yet told of this one,
+  // chooses nothing: it may be another entry now)
   private def event(id: Int, kind: String): Unit =
-    if (kind == "clicked" && id >= 1 && id <= items.size) {
-      val m = items(id - 1)
-      if (m.choosable && m.submenu.isEmpty) m.action()
-    }
+    if (kind == "clicked") entries.get(id).filter(m => m.choosable && m.submenu.isEmpty).foreach(_.action())
+
+  // whether `id` is the menu's or one of its entries now
+  private def here(id: Int): Boolean = id == 0 || entries.contains(id)
 }
 
 object TrayMenu {
@@ -156,10 +171,23 @@ object TrayMenu {
     (flat, kids)
   }
 
-  // the entries back from their numbering, with each one's submenu as it is now
-  private def rebuild(flat: Vector[MenuItem], kids: Map[Int, Vector[Int]]): List[MenuItem] = {
+  /** Each entry's place, as `flatten` numbers it: where it is in its menu, after where that menu's entry is. */
+  def places(kids: Map[Int, Vector[Int]]): Map[Int, List[Int]] = {
+    def under(id: Int, at: List[Int]): Map[Int, List[Int]] =
+      kids.getOrElse(id, Vector.empty).zipWithIndex.map { case (k, i) => under(k, at :+ i) + (k -> (at :+ i)) }
+        .foldLeft(Map.empty[Int, List[Int]])(_ ++ _)
+    under(0, Nil)
+  }
+
+  /** What an entry is to a panel, which keeps what it had of an id: a separator, a submenu, a tick or a plain entry. */
+  def kind(m: MenuItem): String =
+    if (m.separator) "separator" else if (m.submenu.nonEmpty) "submenu" else if (m.checked.nonEmpty || m.on.nonEmpty) "tick"
+    else "entry"
+
+  // the entries back from their ids, with each one's submenu as it is now
+  private def rebuild(byId: Map[Int, MenuItem], kids: Map[Int, Vector[Int]]): List[MenuItem] = {
     def under(id: Int): List[MenuItem] = kids.getOrElse(id, Vector.empty).toList.map { k =>
-      val m = flat(k - 1)
+      val m = byId(k)
       if (m.submenu.nonEmpty) m.copy(submenu = under(k)) else m
     }
     under(0)

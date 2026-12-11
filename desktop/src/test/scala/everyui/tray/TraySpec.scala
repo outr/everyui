@@ -140,6 +140,49 @@ class TraySpec extends FxSpec {
         } finally t.hide()
       } finally w.close()
     }
+    "keep each id the kind it was as the menu grows and shrinks, and choose nothing by an id it no longer has" in {
+      // (Voidcraft's: short until its client is reached, then longer, then short again as it is lost; Plasma kept what
+      // it had of each id, so an id that had been a separator and became an entry was drawn a heading on a line)
+      val w = watcher()
+      try {
+        val t = Tray.show(TrayImage.disc(Color.Red, 16), "grows").get
+        try {
+          val ran = new ConcurrentLinkedQueue[String]()
+          def entry(name: String): MenuItem = MenuItem(name, () => ran.add(name))
+          val short = List(entry("Start the client"), MenuItem.separator, entry("Quit"))
+          // (an entry where the short one has its separator, and a separator where it has an entry, as Voidcraft's has)
+          val long = List(MenuItem("Connected", enabled = false), entry("Stop the client"), MenuItem.separator,
+            entry("Open"), MenuItem.separator, entry("Quit"))
+          // each id laid out, with what it is: a separator, or an entry by its words
+          def laidOut(): Map[Int, String] = {
+            val root = ask(t.name, TrayMenu.Path, TrayMenu.Interface, "GetLayout", "iias", List(0, -1, Vector.empty))
+              .body(1).asInstanceOf[DBusStruct]
+            root.fields(2).asInstanceOf[Vector[DBusVariant]].map(_.value.asInstanceOf[DBusStruct]).map { s =>
+              val p = s.fields(1).asInstanceOf[Vector[(String, DBusVariant)]].toMap
+              s.fields.head.asInstanceOf[Int] -> (if (p.contains("type")) "separator" else p("label").value.toString)
+            }.toMap
+          }
+          val layouts = List(short, long, short).map { m =>
+            fx(t.menu @= m)
+            laidOut()
+          }
+          layouts.map(_.values.toList.sorted) shouldBe List(short, long, short)
+            .map(_.map(m => if (m.separator) "separator" else m.label).sorted)
+          // an id is a separator in every layout it is in, or in none
+          val seen = layouts.flatMap(_.toList).groupBy(_._1).view.mapValues(_.map(_._2 == "separator").distinct)
+          seen.filter(_._2.size > 1).keys shouldBe empty
+          // "Open"'s id, from the long menu, is not in the short one shown now: choosing it runs nothing
+          def click(id: Int): Unit =
+            ask(t.name, TrayMenu.Path, TrayMenu.Interface, "Event", "isvu", List(id, "clicked", DBusVariant("i", 0), 0))
+          val open = layouts(1).collectFirst { case (id, "Open") => id }.get
+          layouts(2).contains(open) shouldBe false
+          click(open)
+          click(layouts(2).collectFirst { case (id, "Start the client") => id }.get)
+          eventually(ran.contains("Start the client")) shouldBe true
+          ran.toArray.toList shouldBe List("Start the client")
+        } finally t.hide()
+      } finally w.close()
+    }
     "register again with a watcher that starts after it (the panel restarted)" in {
       val w = watcher()
       val t = Tray.show(TrayImage.disc(Color.Red, 16), "again").get
