@@ -34,6 +34,9 @@
 #include <QEvent>
 #include <QHash>
 #include <QWebEngineDownloadRequest>
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+#include <QWebEngineFrame>
+#endif
 #include <QWebEngineNewWindowRequest>
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
@@ -364,6 +367,10 @@ Hosts *hostsMade() {
 
 void make(uint64_t id);
 void under(Guest *g);
+QWebEngineScript pressScript();
+// whether a quick guest's frames below its top document are reached from QML (a frame's children: Qt 6.10 and later),
+// which the press's script needs (`settleFrames`); raster's are reached where the layer is built with Qt 6.8 or later
+bool framesReached() { return QLibraryInfo::version() >= QVersionNumber(6, 10); }
 void tileShown(Guest *g);
 
 // `top` laid over `under` (source over), both opaque or not
@@ -449,6 +456,16 @@ WebEngineView {
     s.worldId = WebEngineScript.MainWorld
     s.runOnSubframes = false
     userScripts.insert(s)
+  }
+  // script `js` run in each frame below its top document, in the app's world (`settleFrames`). A frame's runJavaScript in
+  // QML takes a world only with a callback: given a world alone it took it as its callback and ran in the page's
+  // own world
+  function inFrames(js) {
+    function each(f) {
+      var k = f.children
+      for (var i = 0; i < k.length; i++) { k[i].runJavaScript(js, WebEngineScript.ApplicationWorld, function () {}); each(k[i]) }
+    }
+    each(mainFrame)
   }
 })";
 
@@ -541,6 +558,9 @@ QWebEngineProfile *profileFor(const QString &agent) {
   QWebEngineProfile *p = made.value(agent);
   if (!p) {
     p = new QWebEngineProfile(storageFor(agent), qApp);
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    p->scripts()->insert(pressScript());   // (a profile's scripts run in every frame, a page's only in its top document's process)
+#endif
     if (!agent.isEmpty()) p->setHttpUserAgent(agent);
     for (const QByteArray &scheme : {PageScheme, PageSchemeOpen}) p->installUrlSchemeHandler(scheme, hostsMade());
     made[agent] = p;
@@ -555,6 +575,8 @@ QQuickWebEngineProfile *quickProfileFor(const QString &agent) {
     p = new QQuickWebEngineProfile(qApp);
     p->setStorageName(storageFor(agent));
     p->setOffTheRecord(false);
+    if (QObject *scripts = p->property("userScripts").value<QObject *>(); scripts && framesReached())
+      QMetaObject::invokeMethod(scripts, "insert", Q_ARG(QWebEngineScript, pressScript()));
     if (!agent.isEmpty()) p->setHttpUserAgent(agent);
     for (const QByteArray &scheme : {PageScheme, PageSchemeOpen}) p->installUrlSchemeHandler(scheme, hostsMade());
     made[agent] = p;
@@ -709,12 +731,64 @@ void focusPage(Guest *g) {
                 "if (document.hasFocus()) into(); })()"));
 }
 
+// A first press in a sandboxed page's frame focused the frame and was then blurred (QtWebSelectionSpec, real presses as
+// well as sent ones, under either renderer): Qt WebEngine focuses the view's top document as it hands a press on, and
+// the press goes to the page's frame, a process of its own, so which comes last is a race; where the top document's
+// focus came last the page heard its press unfocused and was blurred after it, and the host's script (`focusPage`)
+// focusing the frame from outside it was not heard. So the frame takes its focus back itself: after a press in it, the
+// first blur focuses its own window, once, a turn later where its document then has no focus (a window focused as it
+// heard its blur, or as it was pressed, stayed blurred: the press's own focus is still to come). A press away or the
+// focus leaving the view (`settleFrames`) says the next blur is not the press's. Only below a host document (`isHost`),
+// in the app's world: the page's script never sees it. And only where the frames can be told (`framesReached`), as
+// elsewhere a press away would be undone: there the first press is as it was.
+const QString PressScript = QStringLiteral(
+    "(function () { if (window === top || window.everyuiPress) return; "
+    "var o = location.ancestorOrigins; "
+    "if (!o || !o.length || !/^everyui-page(-open)?:/.test(o[o.length - 1])) return; "
+    "var p = window.everyuiPress = { want: false, back: false }; "
+    "addEventListener('pointerdown', function () { p.want = true; }, true); "
+    "addEventListener('blur', function (e) { "
+    "if (e.target !== window || !p.want) return; "
+    "p.want = false; p.back = true; "
+    "setTimeout(function () { if (p.back) { p.back = false; if (!document.hasFocus()) window.focus(); } }, 0); }, true); "
+    "})()");
+QWebEngineScript pressScript() {
+  QWebEngineScript script;
+  script.setName("everyui-press");
+  script.setSourceCode(PressScript);
+  script.setInjectionPoint(QWebEngineScript::DocumentCreation);
+  script.setWorldId(QWebEngineScript::ApplicationWorld);
+  script.setRunsOnSubFrames(true);
+  return script;
+}
+
+// the frames below guest `g`'s host told a blur to come is not a press's (`PressScript`)
+void settleFrames(Guest *g) {
+  if (!g->isPage || !(g->sandbox & Sandboxed)) return;
+  const QString js = QStringLiteral("window.everyuiPress && (window.everyuiPress.want = window.everyuiPress.back = false)");
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+  if (g->page) {
+    std::function<void(const QWebEngineFrame &)> each = [&](const QWebEngineFrame &f) {
+      for (const QWebEngineFrame &k : f.children()) {
+        QWebEngineFrame(k).runJavaScript(js, QWebEngineScript::ApplicationWorld);
+        each(k);
+      }
+    };
+    each(g->page->mainFrame());
+    return;
+  }
+#endif
+  if (g->item && framesReached())
+    QMetaObject::invokeMethod(g->item, "inFrames", Q_ARG(QVariant, QVariant(js)));
+}
+
 // the quick renderer's guest `g`'s item no longer the focus, if it was: the focus let go along its chain up to its
 // window's root, and given to the root. Forcing the root's focus alone left it where it was, the root a focus scope
 // that keeps the item it holds: the page went on drawing its selection active after a press away
 void letGoItem(Guest *g) {
   QQuickWindow *win = g->item ? g->item->window() : nullptr;
   if (!win || !g->item->hasActiveFocus()) return;
+  settleFrames(g);
   QQuickItem *root = win->contentItem();
   for (QQuickItem *i = win->activeFocusItem(); i && i != root; i = i->parentItem())
     if (i->hasFocus()) i->setFocus(false);
@@ -730,7 +804,10 @@ struct Follow : QObject {
     Guest *g = guests.value(id);
     if (!g) return false;
     if (g->item) {   // the quick renderer's: the focus leaving its embed's node leaves the guest
-      if (e->type() == QEvent::FocusOut) letGoItem(g);
+      if (e->type() == QEvent::FocusOut) {
+        settleFrames(g);
+        letGoItem(g);
+      }
       if (e->type() == QEvent::FocusIn) focusPage(g);
       return false;
     }
@@ -743,6 +820,7 @@ struct Follow : QObject {
     }
     if (e->type() == QEvent::Resize && o == g->view->parentWidget()) g->view->setGeometry(g->view->parentWidget()->rect());
     if (e->type() == QEvent::ChildPolished && o == g->view) under(g);   // its picture's widget made, or made again
+    if (e->type() == QEvent::FocusOut) settleFrames(g);
     if (e->type() == QEvent::FocusIn) focusPage(g);
     if (e->type() == QEvent::FocusIn || e->type() == QEvent::FocusOut)
       emitEvent(id, EUI_WEB_FOCUS, e->type() == QEvent::FocusIn ? 1 : 0, 0);
@@ -774,6 +852,7 @@ bool focused(Guest *g) {
 // has no focus). A press back in the page focuses its frame again, and its selection is drawn active.
 void blurPage(Guest *g) {
   if (!g->isPage) return;
+  settleFrames(g);
   runApp(g, QStringLiteral("(function () { window.framed = false; var a = document.activeElement; "
                            "if (a && a !== document.body && a.blur) a.blur(); })()"));
 }
