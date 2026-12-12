@@ -207,16 +207,16 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
     event.key.down.attach(k => if (!completer.exists(_.key(k))) keys.find(k, this).foreach(f => f()))
     // its list of completions made the first time it is given a source or completes emoji names, and emoji made as it
     // is typed the first time either is turned on
-    def completing(): Unit = if (completer.isEmpty && (completions().nonEmpty || emojiShortcodes()))
+    def completerOn(): Unit = if (completer.isEmpty && (completions().nonEmpty || emojiShortcodes()))
       completer = Some(new FieldCompletion(this, input, value, editing, completions, completingNow, completed,
         valuePoints, () => title(), () => completionKeysMade.getOrElse(CompletionList.keys),
         () => completionRowMade.getOrElse(CompletionPopup.row), () => emojiShortcodes() && !hidden && !readOnly()))
     def emojiOn(): Unit = if (emojiTyping.isEmpty && (emojiShortcodes() || emoticons()))
       emojiTyping = Some(new EmojiTyping(value, Some(input), () => emojiShortcodes() && !hidden && !readOnly(),
         () => emoticons() && !hidden && !readOnly()))
-    completions.attach(_ => completing())
+    completions.attach(_ => completerOn())
     emojiShortcodes.attach { _ =>
-      completing()
+      completerOn()
       emojiOn()
     }
     emoticons.attach(_ => emojiOn())

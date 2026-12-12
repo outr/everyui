@@ -178,7 +178,8 @@ object Emoji {
         val words = was.substring(0, c.at) + c.typed + was.substring(c.at + c.emoji.length)
         val tail = if (at + removed > c.at + c.emoji.length) c.after.length else 0
         val kept = moved(last.undone, c.at, c.emoji.length, c.typed.length).filter(u => words.startsWith(u.typed, u.at))
-        EmojiTyped(words, c.at + c.typed.length + tail, None, (kept :+ c).takeRight(32))
+        val spots = kept :+ c   // (the last 32: drop, not takeRight, which the Roku compiler has not)
+        EmojiTyped(words, c.at + c.typed.length + tail, None, spots.drop(spots.length - 32))
       case None if removed == 0 && added > 0 =>
         // (where the caret goes is found by what changed: a field may say where its caret is only once the change has
         // been heard, and a page may say a few keys at once)
