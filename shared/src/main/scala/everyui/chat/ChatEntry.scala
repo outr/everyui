@@ -50,6 +50,7 @@ object ChatEntry {
     private var highlightsMade: Option[Var[Vector[MessageHighlight]]] = None
     private var directionMade: Option[Var[Option[MessageDirection]]] = None
     private var repliesMade: Option[Var[List[QuickReply]]] = None
+    private var revealMade: Option[everyui.motion.RevealCue] = None
     private[chat] var made: List[() => Unit] = Nil
 
     /** Whether it asks something of the person (`Attention`): None by default, an open question (`Attention.asking`)
@@ -105,6 +106,18 @@ object ChatEntry {
       made.foreach(_())
       v
     }
+    /** Its words scrambled in as they arrive (`everyui.motion.RevealCue`): the app plays it once, as the message comes
+      * (`reply.reveal.play()`), and the bubble drawing it then, or the first drawn for it within `RevealCue.patience`,
+      * scrambles its words in (`everyui.motion.Reveal`), each letter settling from the first to the last over half a
+      * second. Kept with the message, not the bubble: a bubble made again for it (scrolled back to, a row the
+      * transcript let go and made again) shows the words as they are. Made the first time it is asked for, so a message
+      * never revealed costs nothing. */
+    def reveal: everyui.motion.RevealCue = revealMade.getOrElse {
+      val c = new everyui.motion.RevealCue
+      revealMade = Some(c)
+      made.foreach(_())
+      c
+    }
     // which of `replies` were pressed, by group, for the list they were pressed in (none for any other)
     private[chat] var pressedReplies: Option[(List[QuickReply], Map[Option[String], Int])] = None
     private[chat] def pressedNow(list: List[QuickReply]): Map[Option[String], Int] =
@@ -120,6 +133,7 @@ object ChatEntry {
     private[chat] def directionKept: Boolean = directionMade.nonEmpty
     private[chat] def repliesNow: List[QuickReply] = repliesMade.map(_()).getOrElse(Nil)
     private[chat] def repliesKept: Boolean = repliesMade.nonEmpty
+    private[chat] def revealKept: Boolean = revealMade.nonEmpty
   }
 
   /** A tool call, as one line: what it does (`summary`) and how it stands. `details` makes what there is to see of it

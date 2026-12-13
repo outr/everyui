@@ -676,6 +676,10 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   private var marking = false
   private var going = false
   private var answering = false
+  // its words scrambled in where the app asked (`ChatEntry.Message.reveal`): by the first view to draw them once it
+  // has, the cue then spent, so a view made for the message again shows them as they are
+  private var cued = false
+  private val scrambles: () => Unit = () => if (!takenApart) everyui.motion.Reveal.scrambleOnce(words, m.reveal)
   private def watch(): Unit = {
     if (!marking && highlighting && m.highlightsKept) {
       marking = true
@@ -702,6 +706,13 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     if (!answering && m.repliesKept) {
       answering = true
       follow(m.replies, replied)
+    }
+    if (!cued && m.revealKept) {
+      cued = true
+      val cue = m.reveal
+      cue.heard = Some(scrambles)
+      onDispose(() => if (cue.heard.exists(_ eq scrambles)) cue.heard = None)
+      scrambles()
     }
   }
   private val watcher: () => Unit = () => watch()

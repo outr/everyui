@@ -123,6 +123,13 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
   /** The blocks it shows, as parsed. */
   def blocks: Vector[MdBlock] = stream.blocks
 
+  /** Its words scrambled in over `duration` seconds (`everyui.motion.Reveal.scramble`): each letter a random one of its
+    * script, settling into the real words from the first block's first letter to the last's, every block in its place
+    * from the start. Links, headings, lists and tables keep their look; code (blocks and spans) and a list's marks stay
+    * as they are throughout. The app's to play once, as the words arrive; nothing plays it again. */
+  def scrambleIn(duration: Double = everyui.motion.Reveal.duration): Unit =
+    everyui.motion.Reveal.scramble(this, duration)
+
   /** `text` shown: the blocks that did not change keep their components, a paragraph or code block that grew takes
     * its new content in place, and the rest are made. */
   private def show(text: String): Unit = {

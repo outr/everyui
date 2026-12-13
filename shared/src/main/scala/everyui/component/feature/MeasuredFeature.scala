@@ -113,6 +113,7 @@ class MeasuredFeature(private[everyui] val component: Component) extends Reactio
     val timed = everyui.debug.Debug.perf
     val began = if (timed) everyui.render.Platform.ticks() else 0.0
     val (width, height) = component.node.getSize()
+    component.afterRead()
     if (timed) everyui.debug.DebugPerf.measured(everyui.render.Platform.ticks() - began)
     readWidth = width
     readHeight = height
@@ -260,6 +261,8 @@ object MeasuredFeature {
           m.readHeight = height
           MeasuredFeature.wasRead(m)
         }
+        // what was put back for the reads drawn as it was, after them all (a write between two reads laid the page out)
+        round.foreach(_.component.afterRead())
         // laid out once they are all set, not once for each: a column of lines measured together was laid out again
         // for every line
         everyui.layout.LayoutPass.batch(round.foreach(_.set()))

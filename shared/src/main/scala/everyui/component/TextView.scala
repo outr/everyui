@@ -272,8 +272,15 @@ class TextView(node: RenderNode = Nodes.text()) extends Component(node) {
 
   // words that could not be measured when they were set are cut once they can be: as they join the page, whose sizes
   // are read then, or once their face has loaded; words not cut are measured again once it has
-  override private[everyui] def beforeRead(): Unit =
+  override private[everyui] def beforeRead(): Unit = {
+    // (scrambled in, the real words are what is measured: drawn scrambled again after, `afterRead`)
+    if (scrambled) {
+      scrambled = false
+      unscrambled = true
+      node.setText(written)
+    }
     if (node.textMeasurable(refit) && unfit) fit(announce = false, why = "unmeasured")
+  }
   private val refit: () => Unit = () => if (!takenApart) {
     // a face loaded: the same words take other room
     stale = true
@@ -351,10 +358,73 @@ class TextView(node: RenderNode = Nodes.text()) extends Component(node) {
   // the words last written to the node, so the same written again (a limit changed that cuts them as before, words
   // that fit either way) is not written: each wrote the page, and was read after as a change
   private var written: String = node.getText()
-  private def write(words: String): Unit = if (words != written) {
+  private def write(words: String): Unit = if (words != written || scrambled) {
     node.setText(words)
     written = words
+    scrambled = false
   }
+
+  // ---- scrambled in (`everyui.motion.Reveal`): `written` stays the real words, measured and cut as ever, and the
+  // node holds the scramble only between reads of its size ----
+  // the run of the reveal that has these words, if one does
+  private[everyui] var revealedBy: AnyRef = null
+  // the scramble last drawn and the words it was made from, whether the node holds it now, whether it was put back
+  // for a read (`afterRead` draws it again), and the name given the words for whatever reads the screen meanwhile
+  private var scramble = ""
+  private var scrambledFrom = ""
+  private var scrambled = false
+  private var unscrambled = false
+  private var revealName = ""
+  /** The words as they are drawn when not scrambled: what a reveal scrambles, letter for letter. */
+  private[everyui] def revealWords: String = written
+  /** `words`, a scramble of `revealWords` as long as they are, drawn in their place, the real words kept as their
+    * name for whatever reads the screen. */
+  private[everyui] def drawScramble(words: String): Unit = {
+    scramble = words
+    scrambledFrom = written
+    unscrambled = false
+    if (words != written) {
+      node.setText(words)
+      scrambled = true
+    }
+    // (a name the app gave them stands)
+    val real = content()
+    if (revealName != real) {
+      val ours =
+        if (revealName.isEmpty) semantics() == Semantics.Plain else semantics() == Semantics(label = revealName)
+      if (ours && real.nonEmpty) {
+        revealName = real
+        semantics @= Semantics(label = real)
+      }
+    }
+  }
+  /** The real words drawn again, the reveal over, and their name as it was. */
+  private[everyui] def settleScramble(): Unit = {
+    scramble = ""
+    scrambledFrom = ""
+    unscrambled = false
+    if (scrambled) {
+      scrambled = false
+      node.setText(written)
+    }
+    if (revealName.nonEmpty) {
+      if (semantics() == Semantics(label = revealName)) semantics @= Semantics.Plain
+      revealName = ""
+      if (cutShort || described.nonEmpty) describe(content())
+    }
+  }
+  override private[everyui] def afterRead(): Unit = if (unscrambled) {
+    unscrambled = false
+    if (scramble.nonEmpty && scrambledFrom == written && scramble != written) {
+      node.setText(scramble)
+      scrambled = true
+    }
+  }
+  /** The words scrambled in over `duration` seconds (`everyui.motion.Reveal.scramble`): each letter a random one of its
+    * script, settling into the real words from the first to the last, their layout theirs from the start. The app's
+    * to play once, as they arrive; nothing plays it again. */
+  def scrambleIn(duration: Double = everyui.motion.Reveal.duration): Unit =
+    everyui.motion.Reveal.scramble(this, duration)
 
   private def drawCut(wanted: String, limit: Double, lines: Int, boxRoom: Double, own: Double, before: Double): Unit = {
     // the cut the platform made as it drew them let go of first: from here they are read whole, and cut again as asked

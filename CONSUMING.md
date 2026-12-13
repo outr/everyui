@@ -3455,6 +3455,35 @@ UIKit's kern. JavaFX has no letter spacing at all, so the desktop draws the lett
 spaced width for their box: everything around them sits as it does elsewhere, the letters themselves a little closer
 together. A field on the desktop is not spaced. A Roku's Label spaces none, and measures unspaced.
 
+### Words scrambled in (`everyui.motion.Reveal`, `scrambleIn`, `RevealCue`, 0.1.91)
+
+Words can arrive scrambled: each letter first a random one of its own script, settling into the real words one letter
+at a time from the first to the last, over half a second by default. `Reveal.scramble(component, duration)` does it to
+every `TextView` and `RichText` shown in a component, in reading order; `TextView.scrambleIn(duration)` and
+`MarkdownView.scrambleIn(duration)` are the same for one view. It is the app's to say when, once: nothing plays it
+again as the words are drawn again or scrolled back to. Where it is once for the data, the data holds whether it has
+played: a `RevealCue` kept with it, played as the data arrives (`cue.play()`) and taken by what draws it
+(`Reveal.scrambleOnce(view, cue)`), spent once taken, so a row a lazy list made again shows the words as they are. A
+cue not taken within `RevealCue.patience` (2 s) lapses. A transcript's message has one, `ChatEntry.Message.reveal`,
+which its bubble takes.
+
+```scala
+reply.reveal.play()                        // a message as it arrives: its bubble scrambles its words in, once
+title.scrambleIn()                         // a TextView, now, over 0.5 s
+Reveal.scrambleOnce(row.words, item.cue)   // an app's own row, once for its item
+```
+
+The words are laid out as they are from the start: what is drawn scrambled is measured as the real words (the real
+words are put back for each read of their size), so nothing moves as it plays. A letter goes to one of its own case and
+about its width (Latin), digits to digits, Greek, Cyrillic, Hebrew, Arabic, kana, Hangul and Han to letters of their
+own block; spaces, line breaks, punctuation and emoji stay, so lines wrap where they will. In Markdown only the words
+scramble: links, headings, lists and tables keep their look; code blocks, code spans and a list's marks stay as they
+are. Screen readers have the real words throughout (`Access` names words by their content, and the node is named with
+them while it is scrambled), and a selection made into words still scrambling settles them at once. With less motion
+asked for (`ReduceMotion`) the words show at once. It runs on the platform's frames only while it plays, and words
+taken apart as it plays are let go. The web, Android and the desktop (Qt and JavaFX) play it; a Roku and an Apple
+device show the words at once.
+
 ### Busy ring (`Avatar.busy`, `everyui.kit.BusyRing`)
 
 Somebody at work (an agent running a tool, thinking) has a ring around their avatar in the accent: `avatar.busy @= true`,

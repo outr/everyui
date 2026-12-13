@@ -1,7 +1,7 @@
 package everyui.component
 
 import everyui.component.feature.FontFeature
-import everyui.component.types.{Prop, TextDirection, WhiteSpace}
+import everyui.component.types.{Prop, Semantics, TextDirection, WhiteSpace}
 import everyui.render.Nodes
 import everyui.text.TextRun
 import everyui.theme.Theme
@@ -44,7 +44,67 @@ class RichText(node: everyui.render.RenderNode = Nodes.richText()) extends Compo
   // measured again once a face its words wait for has loaded: code drawn in a fallback face first was narrower, and
   // the paragraph took fewer lines than it does in its own
   private val faceLoaded: () => Unit = () => if (!takenApart) measure.trigger()
-  override private[everyui] def beforeRead(): Unit = node.textMeasurable(faceLoaded)
+  override private[everyui] def beforeRead(): Unit = {
+    // (scrambled in, the real runs are what is measured: drawn scrambled again after, `afterRead`)
+    if (scrambled) {
+      scrambled = false
+      unscrambled = true
+      drawn(runs())
+    }
+    node.textMeasurable(faceLoaded)
+  }
+
+  // ---- scrambled in (`everyui.motion.Reveal`): `runs` stay the real ones, and the node holds the scramble only
+  // between reads of its size ----
+  // the run of the reveal that has these words, if one does
+  private[everyui] var revealedBy: AnyRef = null
+  // the scramble last drawn and the runs it was made from, whether the node holds it now, whether it was put back for
+  // a read, and the name given the words for whatever reads the screen meanwhile
+  private var scramble: List[TextRun] = Nil
+  private var scrambledFrom: List[TextRun] = Nil
+  private var scrambled = false
+  private var unscrambled = false
+  private var revealName = ""
+  private def drawn(r: List[TextRun]): Unit = node.setRuns(TextRun.merged(r.map(Link.titled)), href => follow(href))
+  /** `shown`, a scramble of `runs` letter for letter, drawn in their place, the real words kept as their name for
+    * whatever reads the screen. */
+  private[everyui] def drawScramble(shown: List[TextRun]): Unit = {
+    scramble = shown
+    scrambledFrom = runs()
+    unscrambled = false
+    drawn(shown)
+    scrambled = true
+    val real = runs().map(_.text).mkString
+    if (revealName != real) {
+      val ours =
+        if (revealName.isEmpty) semantics() == Semantics.Plain else semantics() == Semantics(label = revealName)
+      if (ours && real.nonEmpty) {
+        revealName = real
+        semantics @= Semantics(label = real)
+      }
+    }
+  }
+  /** The real runs drawn again, the reveal over, and their name as it was. */
+  private[everyui] def settleScramble(): Unit = {
+    scramble = Nil
+    scrambledFrom = Nil
+    unscrambled = false
+    if (scrambled) {
+      scrambled = false
+      drawn(runs())
+    }
+    if (revealName.nonEmpty) {
+      if (semantics() == Semantics(label = revealName)) semantics @= Semantics.Plain
+      revealName = ""
+    }
+  }
+  override private[everyui] def afterRead(): Unit = if (unscrambled) {
+    unscrambled = false
+    if (scramble.nonEmpty && (scrambledFrom eq runs())) {
+      drawn(scramble)
+      scrambled = true
+    }
+  }
   // wrapped to a width that changes, the words take a different number of lines
   size.width.attach(_ => if (size.width.explicit) measure.trigger())
 }

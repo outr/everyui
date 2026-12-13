@@ -103,6 +103,9 @@ class Component(val node: RenderNode) {
   /** Just before the node's size is read (MeasuredFeature): what could not be measured until now (words cut short to
     * fit, made off the page) is made ready to be. */
   private[everyui] def beforeRead(): Unit = ()
+  /** Just after the node's size is read (MeasuredFeature): what was put back for the read is drawn as it was (words
+    * scrambled in, `everyui.motion.Reveal`, measured as their real words and drawn scrambled again). */
+  private[everyui] def afterRead(): Unit = ()
   /** The room `words`, a child of this, have in their box (`TextView.textOverflow`), telling them what to watch to
     * look again (`TextView.watchesRoom`). Only a container holds anything: 0, for no limit. */
   private[everyui] def roomOf(words: TextView): Double = 0.0
