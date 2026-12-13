@@ -258,14 +258,15 @@ object Emoji {
     spans.exists(s => s.at < to && from < s.at + s.length)
 
   // `text` without its spaces, tabs and new lines
+  // (gathered as letters and joined: the Roku compiler has no StringBuilder)
   private def spaceless(text: String): String = {
-    val out = new StringBuilder
+    var out = Vector.empty[Char]
     var i = 0
     while (i < text.length) {
-      if (!space(text.charAt(i))) out.append(text.charAt(i))
+      if (!space(text.charAt(i))) out = out :+ text.charAt(i)
       i += 1
     }
-    out.toString
+    out.mkString
   }
 
   // the last 32 of `spans` (drop, not takeRight, which the Roku compiler has not)

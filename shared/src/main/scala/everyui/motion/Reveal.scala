@@ -110,14 +110,15 @@ object Reveal {
   def scrambled(real: String, settled: Int, step: Int, seed: Int): String =
     if (settled >= real.length) real
     else {
-      val out = new StringBuilder
+      // (gathered as letters and joined: the Roku compiler has no StringBuilder)
+      var out = Vector.empty[Char]
       var i = 0
       while (i < real.length) {
         val c = real.charAt(i)
-        if (i < settled) out.append(c) else out.append(glyph(c, i + seed, step))
+        out = out :+ (if (i < settled) c else glyph(c, i + seed, step))
         i += 1
       }
-      out.toString
+      out.mkString
     }
 
   /** `runs` as they are drawn with their first `settled` letters settled, counted across them all: each run's words
