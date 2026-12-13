@@ -13,8 +13,9 @@ import everyui.ui
   * once, and `webpage plays known <type> <in a page>` once the engine's own answers are in. Once the page says
   * something with `ready` in it: `--ask=<request>` asks it, and `--run=<script>` runs in it. Logs `webpage up <address>`
   * (or `webpage none` without a web view), `webpage heard <words>`, `webpage frame <origin> <words>`, `webpage answered
-  * <reply>` (`none` unanswered), `webpage download <name> <type>` and `webpage problem <problem or none> on <the
-  * theme's ground>`. */
+  * <reply>` (`none` unanswered), `webpage download <name> <type>`, `webpage problem <problem or none> on <the
+  * theme's ground>`, `webpage ground <the theme's ground> painted <painted>` as it starts, and `webpage painted <b>` and
+  * `webpage loaded <b>` as they change. */
 object WebPageDemo {
   val margin: Double = 20.0
 
@@ -49,6 +50,11 @@ object WebPageDemo {
     }
     if (arg("hear") == "1") view.hearSandboxed(heard) else view.hear(heard)
     view.hearFrames((origin, words) => Platform.log("webpage frame " + origin + " " + words))
+    // what the page shows as it comes, and the ground the view is drawn on until it has painted
+    Platform.log("webpage ground " + everyui.theme.Theme.background().toHex.stripPrefix("#") + " painted " +
+      view.painted().toString)
+    view.painted.attach(p => Platform.log("webpage painted " + p.toString))
+    view.loaded.attach(l => Platform.log("webpage loaded " + l.toString))
     view.problem.attach(p => Platform.log("webpage problem " + p.map(_.toString).getOrElse("none") + " on " +
       everyui.theme.Theme.background().toHex.stripPrefix("#")))
     // what plays here, in a page and in a player, answered at once; and once the engine's own answers are in, a page's

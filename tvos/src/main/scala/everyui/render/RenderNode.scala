@@ -205,6 +205,13 @@ class RenderNode(val sg: SGNode) {
     uiWebSandbox(sg, flags.nonEmpty, flags.map(f => f.mkString(",")).getOrElse(""))
   /** The view drawn clear rather than black, so a transparent page shows what is behind it. */
   def setWebClear(clear: Boolean): Unit = uiWebClear(sg, clear)
+  /** What the view is drawn on where it is not clear (WebView's: the theme's until its page has loaded, then black). */
+  def setWebGround(ground: everyui.Color): Unit = uiWebGround(sg, ground.toHex)
+  // what the page shows, told as it comes (WebView.painted, loaded): by WebKit's load alone on iOS, which says no first
+  // paint; on an Apple TV there is no page, nothing is told, and the view takes both as true at once
+  def webReportsLoads(): Boolean = uiWebViews()
+  def onWebPainted(f: () => Unit): Unit = ()
+  def onWebLoaded(f: () => Unit): Unit = uiWebOnLoaded(sg, f)
   /** Say something to the page, in its own language: nothing where it is sandboxed. */
   def runWebScript(script: String): Unit = uiWebRun(sg, script)
   /** Hear what the page says back through its bridge. */

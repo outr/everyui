@@ -10138,6 +10138,34 @@ if (Platform.canPlay(kind, PlayIn.WebView)) page.source @= Files.source(bytes, k
 else if (Platform.canPlay(kind, PlayIn.VideoView)) video.source @= Files.source(bytes, kind)
 ```
 
+**What the page has shown (0.1.91).** `painted` and `loaded` (`Val[Boolean]`) say how far the document `source` last
+gave has come, the same on every platform: both false from each `source` until the engine tells them, `painted` once
+it first draws something of the page and `loaded` once it has finished loading it, loaded or failed (either way the
+engine has done all it will; `problem` says what is known before a load). `painted` is never behind `loaded`. Where no
+engine shows a page (the JavaFX desktop, a Qt build without everyui-qt-web, the Roku, the Apple TV) both are true
+throughout, so nothing waits on them. What tells each:
+
+| | `painted` | `loaded` |
+|---|---|---|
+| Android | `onPageCommitVisible` (the first frame committed to be drawn); a sandboxed page as it has loaded, its first frame being its framing document's | `onPageFinished` |
+| Web | as it has loaded (a frame says no first paint) | the iframe's `load` |
+| Qt (either renderer) | as it has loaded (Qt WebEngine says no first paint) | `loadFinished` (quick: `loadingChanged`'s end) |
+| iOS | as it has loaded (WebKit says no first paint) | `didFinish`, or a load that failed |
+
+Only the load asked for last is told: the end of one it replaced is not taken for it. A sandbox changed, which loads
+the page again, does not set them back, nor does a page going elsewhere by itself (a link it follows). An app that
+shows its own cover over a page that may be slow to come (a spinner, "Loading…") takes it off on `painted`:
+
+```scala
+cover.visible := !page.painted()
+```
+
+Before its page has painted, a view that is not `clear` is drawn on the theme's background (`Theme.background`),
+followed as the theme changes, where before 0.1.91 it was black until the page came (seconds of a black box for a
+page far away); once it has painted, black, as before, for a page that draws no ground of its own (a video's
+letterbox). A page that draws its own ground covers either. On Qt's raster renderer the view itself is filled with the
+ground too, as its page's picture is made only once the page begins to load.
+
 ```scala
 val page = new WebView("naboBridge")   // the page calls naboBridge.postMessage("...")
 page.hear(message => handle(message))
@@ -10221,7 +10249,7 @@ empty), picture in picture allowed. The bridge is put on the page's window as it
 (`window.<bridge>.postMessage(string)`, a string as Android's is; what the page posts reaches WebKit's message handler
 of that name), from the page's own frame alone; `run` is WebKit's `evaluateJavaScript`, and as on Android a script run
 before the page has loaded is not kept for it. `ask` posts as on Android, and its reply comes back over the bridge.
-`clear` draws the view clear rather than black, `agent` is WebKit's `customUserAgent`. A source that is a path
+`clear` draws the view clear rather than on its ground, `agent` is WebKit's `customUserAgent`. A source that is a path
 (`webview.html`, `/pages/help.html`) is the app bundle's file where the bundle holds one, a site-absolute one it does
 not is the app's server's (`Platform.origin()`), and anything else is loaded as it is (`https:`, `data:`). Taken apart,
 the page is stopped, left on `about:blank`, its bridge taken off and the view taken out of the tree. `WebView.prewarm()`
@@ -10229,7 +10257,8 @@ makes one WKWebView ahead, its page process started on `about:blank`, for the ne
 process iOS ends to have its memory back is shown again rather than left blank, and a page that fails to load is
 logged (`[ui] web: …`). The view is not in the app's focus: touches reach it as UIKit gives them, and a field in the
 page takes the keyboard as it would in Safari. `Platform.tint` draws nothing on Apple devices, so there is no tint to
-reach the page. There is no title or navigation event to hear, on iOS as on every platform.
+reach the page. There is no title or navigation event to hear, on iOS as on every platform, beyond `painted` and
+`loaded`.
 
 A YouTube embed (`https://www.youtube.com/embed/<id>`) loaded as the view's own address is refused by YouTube
 ("Error 153") on iOS, as it is wherever the request carries no referrer: show it from a page of the app's own server

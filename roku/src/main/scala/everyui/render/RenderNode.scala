@@ -275,6 +275,12 @@ class RenderNode(val sg: SGNode) {
   def onWebFrameMessage(f: Option[(String, String) => Unit]): Unit = ()
   // a download from the page (WebView.onDownload): no engine shows a page here
   def onWebDownload(f: everyui.component.WebDownload => Unit): Unit = ()
+  // what the page shows, told as it comes (WebView.painted, loaded), and the ground behind it: no engine here to tell
+  // or draw it, so the view takes both as true at once
+  def webReportsLoads(): Boolean = false
+  def onWebPainted(f: () => Unit): Unit = ()
+  def onWebLoaded(f: () => Unit): Unit = ()
+  def setWebGround(ground: everyui.Color): Unit = ()
   // ---- a rich document's editing surface: none here yet (Platform.richEditing); the editor edits its Markdown ----
   def setRichDoc(doc: everyui.rich.RichDoc, selection: everyui.rich.RichRange): Unit = ()
   def setRichLook(look: everyui.rich.RichLook, placeholder: String, readOnly: Boolean): Unit = ()

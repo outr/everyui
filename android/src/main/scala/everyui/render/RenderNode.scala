@@ -329,12 +329,21 @@ class RenderNode(val view: View) {
   /** The page sandboxed with `flags` allowed, as near as Android's WebView comes to it (WebSandbox). */
   def setWebSandbox(flags: Option[Set[String]]): Unit = if (Hop.offThread) Hop(() => setWebSandbox(flags)) else if (webSandbox != null) webSandbox.set(flags)
 
-  /** The view drawn clear rather than black, so a transparent page shows what is behind it. */
-  def setWebClear(clear: Boolean): Unit = if (Hop.offThread) Hop(() => setWebClear(clear)) else view match {
-    case w: android.webkit.WebView =>
-      w.setBackgroundColor(if (clear) android.graphics.Color.TRANSPARENT else android.graphics.Color.BLACK)
-    case _ => ()
-  }
+  /** The view drawn clear rather than on its ground, so a transparent page shows what is behind it. */
+  def setWebClear(clear: Boolean): Unit = if (Hop.offThread) Hop(() => setWebClear(clear))
+    else if (webSandbox != null) webSandbox.drawClear(clear)
+
+  /** What the view is drawn on where it is not clear (WebView's: the theme's until its page has painted, then black). */
+  def setWebGround(ground: everyui.Color): Unit = if (Hop.offThread) Hop(() => setWebGround(ground))
+    else if (webSandbox != null)
+      webSandbox.drawOn(android.graphics.Color.argb(ground.alphaInt, ground.redInt, ground.greenInt, ground.blueInt))
+
+  /** Whether the page says what it shows as it comes: a page's node, through its client (PageClient). */
+  def webReportsLoads(): Boolean = webSandbox != null
+  /** Told as the page last shown commits its first frame to be drawn (a sandboxed one: as it has loaded). */
+  def onWebPainted(f: () => Unit): Unit = if (webSandbox != null) webSandbox.painted = f
+  /** Told as the page last shown has finished loading, whether it loaded or not. */
+  def onWebLoaded(f: () => Unit): Unit = if (webSandbox != null) webSandbox.loaded = f
 
   /** Say something to the page, in its own language. */
   def runWebScript(script: String): Unit = if (Hop.offThread) Hop(() => runWebScript(script)) else view match {
@@ -385,6 +394,10 @@ class RenderNode(val view: View) {
     webListener = _ => ()
     webReplier = (_, _) => ()
     webDownload = _ => ()
+    if (webSandbox != null) {
+      webSandbox.painted = () => ()
+      webSandbox.loaded = () => ()
+    }
     view match {
       // an embed's web view lets itself go (EmbedView.release)
       case w: android.webkit.WebView if !webReleased && !w.isInstanceOf[EmbedView] =>

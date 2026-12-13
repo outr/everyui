@@ -209,6 +209,12 @@ class RenderNode(val sg: Long, val kind: Int) {
   // an empty box ----
   private[render] var webPage: Option[WebPage] = None
   def setWebSource(url: String): Unit = webPage.foreach(_.source(url))
+  // what the page shows, told as it comes (WebView.painted, loaded): by Qt WebEngine's load alone, which says no first
+  // paint; where the build has no engine, nothing is told and the view takes both as true at once
+  def webReportsLoads(): Boolean = webPage.nonEmpty
+  def onWebPainted(f: () => Unit): Unit = ()
+  def onWebLoaded(f: () => Unit): Unit = webPage.foreach(_.onLoaded(f))
+  def setWebGround(ground: everyui.Color): Unit = webPage.foreach(_.ground(ground))
   def setWebAgent(agent: String): Unit = webPage.foreach(_.agent(agent))
   def setWebSandbox(flags: Option[Set[String]]): Unit = webPage.foreach(_.sandbox(flags))
   def setWebClear(clear: Boolean): Unit = webPage.foreach(_.clear(clear))

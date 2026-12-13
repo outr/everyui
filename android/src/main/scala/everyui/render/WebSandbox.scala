@@ -1,6 +1,6 @@
 package everyui.render
 
-import android.webkit.{CookieManager, WebView, WebViewClient}
+import android.webkit.{CookieManager, WebView}
 
 /** A page of the web's sandbox here (`everyui.component.WebView.sandbox`): Android's WebView has no `sandbox`, so the
   * nearest its settings come to an iframe's, put on as the view loads its page (and the page loaded again as they
@@ -34,8 +34,9 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
   private var flags: Option[Set[String]] = None
   private var hearing: Boolean = false
   // unsandboxed, its links stay in the view, as they do once a sandbox is taken off: a web view with no client of its
-  // own hands every link (and so every download) to the system's browser, and the app is left
-  view.setWebViewClient(new WebViewClient)
+  // own hands every link (and so every download) to the system's browser, and the app is left; the client tells what
+  // the page shows as it comes (PageClient)
+  view.setWebViewClient(new PageClient(this))
   // its framing document in the theme's colour scheme, as it changes (`declareScheme`)
   WebSandbox.follow(this)
 
@@ -64,13 +65,46 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
     show()
   }
 
-  private def show(): Unit =
+  private def show(): Unit = {
+    awaited = true
+    begun = false
     if (sandboxed) view.loadDataWithBaseURL(WebSandbox.base(source), host(), "text/html", "UTF-8", null)
     else FileAccess.held(source) match {
       case Some((bytes, mime)) =>
         view.loadDataWithBaseURL(null, new String(bytes, "UTF-8"), mime.takeWhile(_ != ';').trim, "UTF-8", null)
       case None => view.loadUrl(source)
     }
+  }
+
+  // What the page shows, told to the WebView as it comes (PageClient): its first frame (`painted`) and its load
+  // finished (`loaded`), of the load asked for last (`show`) alone. A load asked for is awaited, and only once the
+  // engine has begun on it (`started`) is what comes taken for it, so the end of a load it replaced is not; a sandboxed
+  // page's first frame is its framing document's, drawn before the page in it, so it is told as it has loaded.
+  private[render] var painted: () => Unit = () => ()
+  private[render] var loaded: () => Unit = () => ()
+  private var awaited = false
+  private var begun = false
+  private[render] def started(): Unit = if (awaited) begun = true
+  private[render] def committed(): Unit = if (begun && !sandboxed) painted()
+  private[render] def finished(): Unit = if (begun) {
+    awaited = false
+    begun = false
+    loaded()
+  }
+
+  // What the view is drawn on where it is not clear (WebView's ground: the theme's until the page has painted, then
+  // black), and whether it is clear: transparent, so a transparent page shows what is behind it.
+  private var clear = false
+  private var ground: Int = android.graphics.Color.BLACK
+  def drawClear(on: Boolean): Unit = {
+    clear = on
+    paint()
+  }
+  def drawOn(colour: Int): Unit = {
+    ground = colour
+    paint()
+  }
+  private def paint(): Unit = view.setBackgroundColor(if (clear) android.graphics.Color.TRANSPARENT else ground)
 
   /** What the frame of a sandboxed page loads: its source, or where SandboxClient answers with an asset or a
     * `Files.source`'s bytes (`served`). */
@@ -150,7 +184,7 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
     }
     else {
       view.addJavascriptInterface(bridgeObject, bridge)
-      view.setWebViewClient(new WebViewClient)
+      view.setWebViewClient(new PageClient(this))
     }
     if (source.nonEmpty) show()
   }

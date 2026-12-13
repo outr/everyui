@@ -308,6 +308,14 @@ class SGNode
 @native object uiWebClear {
   def apply(node: SGNode, clear: Boolean): Unit = native.value
 }
+/** What the page is drawn on where it is not clear, a colour as #rrggbb (WebView's ground). */
+@native object uiWebGround {
+  def apply(node: SGNode, colour: String): Unit = native.value
+}
+/** Told as the page last shown has finished loading, whether it loaded or not (WebKit says no first paint). */
+@native object uiWebOnLoaded {
+  def apply(node: SGNode, f: () => Unit): Unit = native.value
+}
 /** The colour scheme ("light" or "dark") sandboxed pages' framing documents are in: the theme's, put on each shown. */
 @native object uiWebScheme {
   def apply(scheme: String): Unit = native.value

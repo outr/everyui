@@ -236,6 +236,10 @@ struct Guest {
   QString mark, script, agent;
   int sandbox = 0;
   bool clear = false;
+  // its ground, what it is drawn on where it is not clear (`eui_web_ground`: the theme's background until its page has
+  // loaded, then black), and whether the load asked for last has begun (its end alone is told: `loaded`)
+  QColor ground = QColor(Qt::black);
+  bool started = false;
   // a box a call draws a picture in (`eui_web_tile`): its page one the call's page opened, given to it as it opens
   bool isTile = false;
   bool shown = false;   // (a tile: its node said shown, EUI_WEB_CALL 5, once)
@@ -621,9 +625,30 @@ void download(Guest *g, QWebEngineDownloadRequest *d) {
   d->accept();
 }
 
+// a WebView's page drawn as `clear` and its ground say: clear, raster's in the colour its embed sits on (as an embed's
+// page, kept by `restyle`) and quick's seen through; else on its ground (`eui_web_ground`), raster's view filled with it
+// too, as the view's own widgets, which draw its page, are made only as the page begins to load (a page slow to come
+// showed the view's own nothing until then)
+void grounded(Guest *g) {
+  if (g->page) {
+    g->backdrop = g->clear ? backdrop(g->id) : g->ground;
+    g->page->setBackgroundColor(g->backdrop);
+    if (g->view) {
+      if (!g->clear) {
+        QPalette p = g->view->palette();
+        p.setColor(QPalette::Window, g->ground);
+        g->view->setPalette(p);
+      }
+      g->view->setAutoFillBackground(!g->clear);
+    }
+  } else if (g->item) {
+    g->item->setProperty("backgroundColor", g->clear ? QColor(Qt::transparent) : g->ground);
+  }
+}
+
 // a WebView's page as its settings say: new windows and files by its sandbox (script and storage by its frame's, framed); the PDF viewer and the
 // plugins it is one of on for every guest (a page shows a PDF as a browser does); its document's script; drawn clear
-// (raster: in the colour it sits on, as an embed's page) or on black
+// (raster: in the colour it sits on, as an embed's page) or on its ground (`grounded`)
 void settle(Guest *g) {
   const bool sandboxed = g->sandbox & Sandboxed;
   auto allows = [&](int flag) { return !sandboxed || (g->sandbox & flag); };
@@ -648,8 +673,7 @@ void settle(Guest *g) {
       script.setRunsOnSubFrames(false);
       g->page->scripts().insert(script);
     }
-    g->backdrop = g->clear ? backdrop(g->id) : QColor(Qt::black);
-    g->page->setBackgroundColor(g->backdrop);
+    grounded(g);
   } else if (g->item && g->isPage) {
     if (QObject *s = g->item->property("settings").value<QObject *>()) {
       s->setProperty("javascriptEnabled", true);
@@ -661,7 +685,7 @@ void settle(Guest *g) {
     g->item->setProperty("popupsAllowed", !sandboxed || (g->sandbox & Popups));
     g->item->setProperty("sandboxedPage", sandboxed);
     g->item->setProperty("given", QUrl(g->url).toString());
-    g->item->setProperty("backgroundColor", g->clear ? QColor(Qt::transparent) : QColor(Qt::black));
+    grounded(g);
     QMetaObject::invokeMethod(g->item, "setScript", Q_ARG(QVariant, QVariant(g->script)));
   }
 }
@@ -683,7 +707,7 @@ void restyle() {
   for (auto it = guests.begin(); it != guests.end(); ++it) {
     Guest *g = it.value();
     if (!g->page) continue;   // (a quick guest is seen through: it takes no colour)
-    if (g->isPage && !g->clear) continue;   // (a WebView's page not drawn clear is on black)
+    if (g->isPage && !g->clear) continue;   // (a WebView's page not drawn clear is on its ground)
     QColor c = backdrop(it.key());
     if (c != g->backdrop) {
       g->backdrop = c;
@@ -1165,13 +1189,22 @@ void probeStart() {
 }
 
 
-// a guest's page loaded (or not): the host's channel connected, and what waited for it run
+// a guest's page begun loading: what its end says is the load's asked for (`loaded`)
+void begun(uint64_t id) {
+  if (Guest *g = guests.value(id)) g->started = true;
+}
+
+// a guest's page loaded (or not): the host's channel connected, and what waited for it run; a WebView's told
+// (EUI_WEB_MESSAGE 4), of the load asked for last alone, once it has begun (`started`), so the end of one it replaced,
+// which may come after it was asked for, is not taken for its own
 void loaded(uint64_t id, bool ok) {
   Guest *k = guests.value(id);
   if (!k) return;
   if (k->view) under(k);   // (the view's picture is made as its page first loads)
+  const bool asked = k->started;
+  k->started = false;
   if (!ok) {
-    if (k->isPage) {
+    if (k->isPage && asked) {
       const QString said = "0";
       emitEvent(id, EUI_WEB_MESSAGE, 4, 0, &said);
     }
@@ -1185,7 +1218,7 @@ void loaded(uint64_t id, bool ok) {
     // (a sandboxed one's host in the scheme as it is now: it may have changed since the host was asked for)
     declareScheme(k);
     const QString said = ok ? "1" : "0";
-    emitEvent(id, EUI_WEB_MESSAGE, 4, 0, &said);
+    if (asked) emitEvent(id, EUI_WEB_MESSAGE, 4, 0, &said);
   } else run(QString::fromUtf8(connect));
   k->loaded = true;
   for (const QString &js : k->waiting) run(js);
@@ -1282,6 +1315,7 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
     const QVariantList v = value.toList();
     if (key == "said" && v.size() >= 5) told(id, v[2].toString(), v[3].toInt(), v[4].toString());
     // (LoadStartedStatus 0, LoadStoppedStatus 1, LoadSucceededStatus 2, LoadFailedStatus 3)
+    if (key == "loading" && v.size() >= 2 && v[1].toInt() == 0) begun(id);
     if (key == "loading" && v.size() >= 2 && v[1].toInt() >= 1) loaded(id, v[1].toInt() == 2);
     if (key == "download" && v.size() >= 2)
       download(guests.value(id), qobject_cast<QWebEngineDownloadRequest *>(v[1].value<QObject *>()));
@@ -1338,6 +1372,7 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
 void showPage(Guest *g) {
   if (g->url.isEmpty()) return;
   g->loaded = false;
+  g->started = false;
   g->waiting.clear();
   if (g->view) g->view->load(shownOf(g));
   else if (g->item) {
@@ -1371,6 +1406,7 @@ void make(uint64_t id) {
   g->view->setGeometry(n->widget->rect());
   g->view->installEventFilter(g->follow);
   hearAuth(id, g->page);
+  QObject::connect(g->page, &QWebEnginePage::loadStarted, g->view, [id] { begun(id); });
   QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) { loaded(id, ok); });
   if (!g->url.isEmpty()) g->view->load(shownOf(g));
   g->view->show();
@@ -1770,6 +1806,7 @@ void eui_web_go(uint64_t id, const char *url) {
   if (!g || !g->isPage) return;
   g->url = QString::fromUtf8(url);
   g->loaded = false;
+  g->started = false;
   g->waiting.clear();
   if (g->url.isEmpty()) return;
   showPage(g);
@@ -1783,12 +1820,14 @@ void eui_web_agent(uint64_t id, const char *agent) {
   if (g->view) {   // (a page's profile is its own from its making: a new page in the view, its settings as they were)
     Page *old = g->page;
     g->page = new Page(id, profileFor(g->agent), g->view);
+    QObject::connect(g->page, &QWebEnginePage::loadStarted, g->view, [id] { begun(id); });
     QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) { loaded(id, ok); });
     g->view->setPage(g->page);
     hearAuth(id, g->page);
     settle(g);
     delete old;
     g->loaded = false;
+    g->started = false;
     if (!g->url.isEmpty()) g->view->load(shownOf(g));
   } else if (g->item) {
     g->item->setProperty("profile", QVariant::fromValue(quickProfileFor(g->agent)));
@@ -1806,12 +1845,21 @@ void eui_web_sandbox(uint64_t id, int32_t flags, const char *script) {
 }
 
 // a WebView's page drawn clear (1: what is behind it shows where the page is clear; raster's the colour it sits on)
-// or on black (0)
+// or on its ground (0: `eui_web_ground`)
 void eui_web_clear(uint64_t id, int32_t on) {
   Guest *g = guests.value(id);
   if (!g || !g->isPage) return;
   g->clear = on != 0;
   settle(g);
+}
+
+// a WebView's page's ground, 0xrrggbb: what it is drawn on where it is not clear (the theme's background until its page
+// has loaded, then black), given to its page and view now where they are made, else as they are
+void eui_web_ground(uint64_t id, int32_t rgb) {
+  Guest *g = guests.value(id);
+  if (!g || !g->isPage) return;
+  g->ground = QColor((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff);
+  if (!g->clear) grounded(g);
 }
 
 // the colour scheme sandboxed pages' frames are in (`colorScheme`: "dark", else "light"), for the hosts made after it and

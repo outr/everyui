@@ -1899,8 +1899,9 @@ func webFileType(_ path: String) -> String {
 }
 
 /// A page of the web: a WKWebView configured as Android's WebView is (`Nodes.web`): script and storage on, media
-/// that plays inline and without a touch, black behind the page until the app makes it clear. Its page is lent
-/// `window.<bridge>.postMessage(string)`, which reaches `heard`; a reply to `ask` (`{everyui: "reply", session, id,
+/// that plays inline and without a touch, on its ground behind the page (WebView's: the theme's until it has loaded,
+/// then black) until the app makes it clear. Its load's end, of the one asked for last, reaches `loadedTo`. Its page
+/// is lent `window.<bridge>.postMessage(string)`, which reaches `heard`; a reply to `ask` (`{everyui: "reply", session, id,
 /// reply}`, this showing's session) reaches `replied` instead. A sandbox comes as near to an iframe's as WebKit lets it
 /// after the view is made (`sandbox`).
 final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
@@ -1917,6 +1918,13 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     var bridge = ""
     var heard: V = .vNull
     var replied: V = .vNull
+    /// Told as the page last shown has finished loading, whether it loaded or not (WebView.loaded; WebKit says no first
+    /// paint), once for each load asked for (`awaiting`): a load replaced ends cancelled, and is not told.
+    var loadedTo: V = .vNull
+    var awaiting = false
+    /// What the view is drawn on where it is not clear, and whether it is.
+    var ground: UIColor = .black
+    var clear = false
     /// This showing's: new as each source is set, so a reply from a page no longer showing is not this one's.
     var session = ""
     var source = ""
@@ -1979,11 +1987,28 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     }
 
     func setClear(_ clear: Bool) {
-        let ground: UIColor = clear ? .clear : .black
+        self.clear = clear
+        paint()
+    }
+
+    func setGround(_ ground: UIColor) {
+        self.ground = ground
+        paint()
+    }
+
+    func paint() {
+        let under: UIColor = clear ? .clear : ground
         isOpaque = false
-        backgroundColor = ground
-        scrollView.backgroundColor = ground
-        underPageBackgroundColor = ground
+        backgroundColor = under
+        scrollView.backgroundColor = under
+        underPageBackgroundColor = under
+    }
+
+    /// The load asked for last told ended, once.
+    func ended() {
+        if !awaiting { return }
+        awaiting = false
+        if rtIsFn(loadedTo) { RtGuard("a web page", loadedTo, []) }
     }
 
     /// Show `url`: a path the app's bundle holds is that file; a site-absolute one it does not, the app's server's
@@ -1997,6 +2022,7 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     func navigate(_ origin: String) {
         self.origin = origin
         if source.isEmpty || released { return }
+        awaiting = true
         // sandboxed: framed, as the web frames it (`frameDocument`): the page an origin of its own without
         // "allow-same-origin", its address's cookies and storage out of its reach, and reading no file but its own
         if sandboxed {
@@ -2121,6 +2147,7 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     func release() {
         if released { return }
         released = true
+        loadedTo = .vNull
         heard = .vNull
         replied = .vNull
         stopLoading()
@@ -2173,13 +2200,18 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
 
-    // the framing document loaded: the theme's colour scheme put on it, where the theme changed as it came
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { declareScheme() }
+    // the page loaded (sandboxed: its framing document, and the page in its frame with it): told, and the theme's colour
+    // scheme put on the framing document, where the theme changed as it came
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        declareScheme()
+        ended()
+    }
 
     func failed(_ error: Error) {
         let e = error as NSError
         if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
         print("[ui] web: \(source) did not load: \(e.localizedDescription)")
+        ended()
     }
 
     // iOS ends a page's process to have its memory back, which leaves the view blank: the page is shown again
@@ -2209,7 +2241,7 @@ func webPage(_ node: V) -> WebPage? { view(node) as? WebPage }
 func uiWebViews() -> V { .vBool(true) }
 
 /// Each live page's handlers, roots of the collector (uiHooks).
-func uiWebRoots() -> [V] { WebPage.live.allObjects.flatMap { [$0.heard, $0.replied] } }
+func uiWebRoots() -> [V] { WebPage.live.allObjects.flatMap { [$0.heard, $0.replied, $0.loadedTo] } }
 
 /// A view made ready, with its page process started, for the next WebView to take (WebView.prewarm).
 func uiWebPrewarm() -> V {
@@ -2250,6 +2282,10 @@ func uiWebSandbox(_ node: V, _ on: V, _ flags: V) -> V {
 func uiWebHearSandboxed(_ node: V, _ on: V) -> V { webPage(node)?.hear(rtB(on)); return .vNull }
 
 func uiWebClear(_ node: V, _ clear: V) -> V { webPage(node)?.setClear(rtB(clear)); return .vNull }
+
+func uiWebGround(_ node: V, _ colour: V) -> V { webPage(node)?.setGround(uiColor(rtS(colour))); return .vNull }
+
+func uiWebOnLoaded(_ node: V, _ f: V) -> V { if let p = webPage(node), !p.released { p.loadedTo = f }; return .vNull }
 
 /// The colour scheme sandboxed pages' framing documents are in ("dark", else "light"), put on each shown now.
 func uiWebScheme(_ scheme: V) -> V {
@@ -2297,6 +2333,8 @@ func uiWebAgent(_ node: V, _ agent: V) -> V { .vNull }
 func uiWebSandbox(_ node: V, _ on: V, _ flags: V) -> V { .vNull }
 func uiWebHearSandboxed(_ node: V, _ on: V) -> V { .vNull }
 func uiWebClear(_ node: V, _ clear: V) -> V { .vNull }
+func uiWebGround(_ node: V, _ colour: V) -> V { .vNull }
+func uiWebOnLoaded(_ node: V, _ f: V) -> V { .vNull }
 func uiWebScheme(_ scheme: V) -> V { .vNull }
 func uiWebRun(_ node: V, _ script: V) -> V { .vNull }
 func uiWebAsk(_ node: V, _ id: V, _ request: V) -> V { .vBool(false) }

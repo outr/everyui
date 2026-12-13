@@ -108,6 +108,49 @@ class QtWebViewSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
     ran.lines.exists(_.contains("[walk] until ran out")) shouldBe false
   }
 
+  /** A page served on this machine alone, at its address's root, only once `release` is let go: a page slow to come,
+    * as one from a machine far away is, for as long as the spec wants. Anything else asked of it (a favicon) is not
+    * there. Its address, and what stops it. */
+  private def heldServer(page: String, release: java.util.concurrent.CountDownLatch): (String, () => Unit) = {
+    val socket = new java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
+    val serving = new Thread(() => {
+      while (!socket.isClosed) {
+        try {
+          val s = socket.accept()
+          val answering = new Thread(() => {
+            try {
+              s.setSoTimeout(130000)
+              val in = s.getInputStream
+              val head = new StringBuilder
+              while (!head.toString.endsWith("\r\n\r\n")) {
+                val b = in.read()
+                if (b < 0) throw new IllegalStateException("closed")
+                head.append(b.toChar)
+              }
+              val path = head.toString.linesIterator.next().split(' ').lift(1).getOrElse("/")
+              val out = s.getOutputStream
+              if (path != "/" && !path.startsWith("/?"))
+                out.write("HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n".getBytes("US-ASCII"))
+              else {
+                release.await(120L, java.util.concurrent.TimeUnit.SECONDS)
+                val bytes = page.getBytes("UTF-8")
+                out.write(("HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " +
+                  bytes.length + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").getBytes("US-ASCII"))
+                out.write(bytes)
+              }
+              out.flush()
+            } catch { case _: Throwable => () } finally s.close()
+          })
+          answering.setDaemon(true)
+          answering.start()
+        } catch { case _: Throwable => () }
+      }
+    })
+    serving.setDaemon(true)
+    serving.start()
+    ("http://127.0.0.1:" + socket.getLocalPort + "/", () => socket.close())
+  }
+
   for (renderer <- QtOnDisplay.renderers) {
     s"A WebView under the $renderer renderer" should {
       "show a page over http:, as its own origin" in {
@@ -147,6 +190,39 @@ class QtWebViewSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
         val ran = run(renderer, "data", Seq("--src=" + page), "shows:450:320:c08020:24:60;quit")
         clean(ran)
         ran.lines.exists(_.contains("[walk] shows ran out")) shouldBe false
+      }
+      "show the theme's ground while a page is slow to come, and say it has painted once it has" in {
+        // (the theme's background as the app has it, which the view is drawn on before its page paints)
+        val first = run(renderer, "ground", Seq("--src=about:blank"), "wait:1;quit")
+        clean(first)
+        val ground = first.lines.find(_.contains("webpage ground ")).get.split("webpage ground ").last.split(' ').head
+        // (the page answered only once the walk has seen the view on that ground: its own ground then covers it)
+        val release = new java.util.concurrent.CountDownLatch(1)
+        val (address, close) = heldServer("<!doctype html><html><body style=\"margin:0;background:#3070a0\">" +
+          "<script>parent.postMessage('ready held', '*');</script></body></html>", release)
+        val ran = try QtOnDisplay.run(SpecApps.example, Seq("--demo=webpage", "--size=900x640", "--src=" + address),
+          s"until:webpage up:60;shows:450:320:$ground:8:60;log:release;until:webpage loaded true:60;" +
+            "shows:450:320:3070a0:24:60;quit", "1", new File(root, renderer + "/held"), renderer = renderer,
+          env = _ => QtWebFileSpec.silent,
+          alongside = { log =>
+            val over = PageServer.ran(120.0)
+            def released: Boolean = log.isFile &&
+              new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains("[walk] release")
+            while (!released && !over()) Thread.sleep(100L)
+            release.countDown()
+          })
+        finally close()
+        clean(ran)
+        withClue(ran.lines.filter(l => l.contains("webpage ") || l.contains("[walk]")).mkString("\n")) {
+          ran.lines.exists(_.contains("[walk] shows ran out")) shouldBe false
+          ran.lines.exists(_.contains("webpage ground " + ground + " painted false")) shouldBe true
+          val released = ran.lines.indexWhere(_.contains("[walk] release"))
+          val painted = ran.lines.indexWhere(_.contains("webpage painted true"))
+          val loaded = ran.lines.indexWhere(_.contains("webpage loaded true"))
+          released should be >= 0
+          painted should be > released
+          loaded should be > released
+        }
       }
       "show a page given as bytes, through Files.source" in {
         val ran = run(renderer, "source", Seq("--file=" + new File(site, "probe.html").getAbsolutePath, "--type=text/html"),

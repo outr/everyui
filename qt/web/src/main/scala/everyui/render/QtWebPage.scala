@@ -29,6 +29,7 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
   private var replier: (Int, String) => Unit = (_, _) => ()
   private var frames: Option[(String, String) => Unit] = None
   private var downloader: WebDownload => Unit = _.save()
+  private var told: () => Unit = () => ()
   private var released = false
   // each download as it comes: its file once all in (or None where it failed), and where it is to be saved
   private val files = scala.collection.mutable.Map.empty[Int, Either[Boolean, String]]
@@ -45,9 +46,12 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
     case 3 =>
       val cut = text.indexOf('\n')
       if (cut > 0 && heard) frames.foreach(f => f(text.substring(0, cut), text.substring(cut + 1)))
-    // its page loaded, or not (everyui_qt_web.cpp's `loaded`: "1" or "0"), told where the app traces its pages
-    case 4 => if (QtWebPage.traced) Platform.log("[webview] " + (if (text == "1") "loaded " else "failed to load ") +
-      QtWebPage.said(url))
+    // its page loaded, or not (everyui_qt_web.cpp's `loaded`: "1" or "0", the load asked for last alone), told to the
+    // WebView either way, and where the app traces its pages
+    case 4 =>
+      if (QtWebPage.traced) Platform.log("[webview] " + (if (text == "1") "loaded " else "failed to load ") +
+        QtWebPage.said(url))
+      told()
     case _ => ()
   })
   Host.onNodeEvent(node.sg, Ids.WebDownload, (number, state, text) => if (!released) downloaded(number.toInt, state.toInt, text))
@@ -76,6 +80,9 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
 
   def clear(on: Boolean): Unit = WebAbi.eui_web_clear(node.sg, if (on) 1 else 0)
 
+  def ground(colour: everyui.Color): Unit =
+    WebAbi.eui_web_ground(node.sg, (colour.redInt << 16) | (colour.greenInt << 8) | colour.blueInt)
+
   def run(script: String): Unit = if (!sandboxed && !released) WebAbi.eui_web_run(node.sg, script)
 
   def hear(f: String => Unit): Unit = listener = f
@@ -100,10 +107,13 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
 
   def onDownload(f: WebDownload => Unit): Unit = downloader = f
 
+  def onLoaded(f: () => Unit): Unit = told = f
+
   def release(): Unit = if (!released) {
     released = true
     auth.close()
     listener = _ => ()
+    told = () => ()
     WebAbi.eui_web_release(node.sg)
   }
 

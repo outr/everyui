@@ -1131,8 +1131,14 @@ class RenderNode(val el: html.Element) {
   // the browser says who is asking, and a page cannot be told otherwise
   def setWebAgent(agent: String): Unit = ()
   def setWebSandbox(flags: Option[Set[String]]): Unit = if (webFrame != null) webFrame.sandbox(flags)
-  /** The frame itself drawn clear rather than black, so a transparent page shows what is behind it. */
-  def setWebClear(clear: Boolean): Unit = if (webFrame != null) el.style.background = if (clear) "transparent" else "#000"
+  /** The frame itself drawn clear rather than on its ground, so a transparent page shows what is behind it. */
+  def setWebClear(clear: Boolean): Unit = if (webFrame != null) webFrame.drawClear(clear)
+  /** What the frame is drawn on where it is not clear (WebView's: the theme's until the page has loaded, then black). */
+  def setWebGround(ground: everyui.Color): Unit = if (webFrame != null) webFrame.drawOn(ground.toHex)
+  // the page told loaded as its frame's `load` comes (the browser says no first paint of a frame)
+  def webReportsLoads(): Boolean = webFrame != null
+  def onWebPainted(f: () => Unit): Unit = ()
+  def onWebLoaded(f: () => Unit): Unit = if (webFrame != null) webFrame.onLoaded(f)
   def runWebScript(script: String): Unit = if (webFrame != null) webFrame.run(script)
   def onWebMessage(f: String => Unit): Unit = if (webFrame != null) webFrame.hear(f)
   def setWebHearSandboxed(on: Boolean): Unit = if (webFrame != null) webFrame.hearSandboxed(on)

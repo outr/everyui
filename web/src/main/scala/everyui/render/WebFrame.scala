@@ -33,6 +33,9 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
   private var sandboxed: Boolean = false
   private var hearsSandboxed: Boolean = false
   private var session: String = ""
+  private var told: () => Unit = () => ()
+  private var clear: Boolean = false
+  private var ground: String = "#000"
 
   private val heard: js.Function1[dom.MessageEvent, Unit] = (e: dom.MessageEvent) =>
     if (e.source != null && (e.source eq frame.contentWindow)) {
@@ -49,6 +52,8 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
     val scripts = waiting.reverse
     waiting = Nil
     scripts.foreach(run)
+    // (and the WebView told, after what waited for it: its `loaded`, and its ground no longer the theme's)
+    if (!released) told()
   })
   dom.window.addEventListener("message", heard)
 
@@ -73,6 +78,24 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
   }
 
   def hear(f: String => Unit): Unit = hearing = f
+
+  /** Told each time the page in the frame has loaded (its `load`): about:blank, which the frame holds before a source
+    * and once let go, is not told. */
+  def onLoaded(f: () => Unit): Unit = told = f
+
+  /** The frame drawn clear (`on`), so a transparent page shows what is behind it, or on its ground (`drawOn`). */
+  def drawClear(on: Boolean): Unit = {
+    clear = on
+    paint()
+  }
+
+  /** What the frame is drawn on where it is not clear, a colour of CSS's. */
+  def drawOn(colour: String): Unit = {
+    ground = colour
+    paint()
+  }
+
+  private def paint(): Unit = frame.style.background = if (clear) "transparent" else ground
 
   /** What a sandboxed page posts from this frame heard as well (`on`), though nothing is lent it or run in it. */
   def hearSandboxed(on: Boolean): Unit = hearsSandboxed = on
@@ -128,6 +151,7 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
     released = true
     dom.window.removeEventListener("message", heard)
     hearing = _ => ()
+    told = () => ()
     replying = (_, _) => ()
     nestedHearing = None
     waiting = Nil

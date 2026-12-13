@@ -1,5 +1,6 @@
 package everyui.component
 
+import everyui.Color
 import everyui.component.types.Prop
 import everyui.file.Files
 import everyui.media.{MediaTypes, PlayIn}
@@ -37,15 +38,50 @@ class WebView(bridge: String, supplied: RenderNode = null)
     * None while it shows. The same on every platform. */
   val problem: Val[Option[WebProblem]] = own(Val(troubled()))
 
-  private def show(url: String): Unit = Files.typeOf(url).filter(t => MediaTypes.isMedia(t) &&
-    !everyui.render.Platform.canPlay(t, PlayIn.WebView)) match {
-    case Some(kind) =>
-      val trouble = WebProblem.CannotPlay(kind)
-      troubled @= Some(trouble)
-      this.node.setWebSource(WebView.said(trouble.words))
-    case None =>
-      troubled @= None
-      this.node.setWebSource(url)
+  // what the engine has said of the document `source` last gave it; where there is no engine to say it (a Roku, an
+  // Apple TV, the JavaFX desktop) there is nothing to wait for, and both are true from the start
+  private val drew: Var[Boolean] = own(Var(!this.node.webReportsLoads()))
+  private val done: Var[Boolean] = own(Var(!this.node.webReportsLoads()))
+  /** Whether the document `source` last gave has drawn itself: false from each `source` until the engine first shows
+    * something of it, then true. Android says it as the page's first frame is committed to be drawn (a sandboxed page
+    * as it has loaded, its own document being in a frame the first frame says nothing of); the web, Qt and iOS, which
+    * say no first paint, as it has loaded (`loaded`), so it is true whenever `loaded` is. Where no engine shows a page
+    * it is true throughout. What an app waits on to take its own cover (a spinner, "Loading…") off a page that is slow
+    * to come. CONSUMING.md, WebView. */
+  val painted: Val[Boolean] = own(Val(drew()))
+  /** Whether the document `source` last gave has loaded: false from each `source` until the engine says it has finished
+    * loading it (Android's `onPageFinished`, the iframe's `load`, Qt WebEngine's `loadFinished`, WebKit's `didFinish`),
+    * whether it loaded or failed to, since either way the engine has done all it will; true throughout where no engine
+    * shows a page. A sandbox changed, which loads the page again, does not set it back. */
+  val loaded: Val[Boolean] = own(Val(done()))
+  this.node.onWebPainted(() => drew @= true)
+  this.node.onWebLoaded(() => {
+    drew @= true
+    done @= true
+  })
+
+  // What the view shows behind its page where it is not `clear`: the theme's background until the page has painted, so
+  // a view waiting on a page that is slow to come is the app's own ground and not a black hole, following the theme as
+  // it changes; black once it has, as a page drawing no ground of its own (a video's letterbox) always had. A page that
+  // draws its own ground covers either.
+  private val ground: Val[Color] = own(Val(if (drew()) Color.Black else everyui.theme.Theme.background()))
+  this.node.setWebGround(Val.untracked(ground()))
+  follow(ground, (c: Color) => this.node.setWebGround(c))
+
+  private def show(url: String): Unit = {
+    if (this.node.webReportsLoads()) {
+      drew @= false
+      done @= false
+    }
+    Files.typeOf(url).filter(t => MediaTypes.isMedia(t) && !everyui.render.Platform.canPlay(t, PlayIn.WebView)) match {
+      case Some(kind) =>
+        val trouble = WebProblem.CannotPlay(kind)
+        troubled @= Some(trouble)
+        this.node.setWebSource(WebView.said(trouble.words))
+      case None =>
+        troubled @= None
+        this.node.setWebSource(url)
+    }
   }
 
   /** Who the page is told is asking, where the engine lets it be said: set before `source`, since it goes with the
@@ -61,8 +97,9 @@ class WebView(bridge: String, supplied: RenderNode = null)
     * engine it is ignored, as the view is. */
   lazy val sandbox: Prop[Option[Set[String]]] = own(new Prop[Option[Set[String]]](None, s => this.node.setWebSandbox(s)))
 
-  /** Whether nothing of its own is behind the page: off (the default), a page that draws no ground of its own shows on
-    * black, as a video's letterbox wants; on, what is behind the view shows through wherever the page is transparent
+  /** Whether nothing of its own is behind the page: off (the default), the view is the theme's background until its
+    * page has painted (`painted`), and a page that draws no ground of its own shows on black after, as a video's
+    * letterbox wants; on, what is behind the view shows through wherever the page is transparent
     * (`html, body { background: transparent }`, its colour scheme the app's so the browser backs it with nothing
     * either): a page laid over the app's own backdrop. Where there is no engine it is ignored, as the view is. */
   lazy val clear: Prop[Boolean] = own(new Prop[Boolean](false, c => this.node.setWebClear(c)))

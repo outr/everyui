@@ -301,13 +301,15 @@ void eui_web_release(uint64_t node);
 void eui_web_reply(uint64_t job, const uint8_t *bytes, size_t length, const char *mime);
 // a WebView's page (everyui.component.WebView) in a node, by the same guests: made showing nothing, its console's words
 // for the app marked with `mark` (EUI_WEB_MESSAGE: a 0 its bridge, 1 its own, 2 a reply, 3 a frame's, 4 loaded "1" or
-// "0"); an address loaded, who it says is asking, its sandbox (flags) and the script at the start of its documents, drawn
-// clear or on black; its downloads told as EUI_WEB_DOWNLOAD (a the download, b 0 begun, 1 done, 2 failed)
+// "0", of the load asked for last alone); an address loaded, who it says is asking, its sandbox (flags) and the script at
+// the start of its documents, drawn clear or on its ground (0xrrggbb: the theme's until it has loaded, then black); its
+// downloads told as EUI_WEB_DOWNLOAD (a the download, b 0 begun, 1 done, 2 failed)
 void eui_web_page(uint64_t node, const char *mark);
 void eui_web_go(uint64_t node, const char *url);
 void eui_web_agent(uint64_t node, const char *agent);
 void eui_web_sandbox(uint64_t node, int32_t flags, const char *script);
 void eui_web_clear(uint64_t node, int32_t on);
+void eui_web_ground(uint64_t node, int32_t rgb);
 // the colour scheme ("light" or "dark") a sandboxed page's frame is in, as the app's document declares the theme's on
 // the web (everyui.theme.Theme.colorScheme): its host document's, followed as it changes, so a page of the same scheme
 // is drawn clear over it rather than on an opaque canvas of its own

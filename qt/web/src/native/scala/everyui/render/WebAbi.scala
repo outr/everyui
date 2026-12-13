@@ -24,6 +24,8 @@ object WebAbi {
   def eui_web_sandbox(node: Long, flags: Int, script: String): Unit = if (WebLibrary.loaded)
     Zone.acquire { implicit z => WebLib.eui_web_sandbox(node, flags, toCString(script)) }
   def eui_web_clear(node: Long, on: Int): Unit = if (WebLibrary.loaded) WebLib.eui_web_clear(node, on)
+  /** What a WebView's page is drawn on where it is not clear: `rgb` as 0xrrggbb. */
+  def eui_web_ground(node: Long, rgb: Int): Unit = if (WebLibrary.loaded) WebLib.eui_web_ground(node, rgb)
   /** The colour scheme ("light" or "dark") sandboxed pages' frames are in: the theme's, followed as it changes. */
   def eui_web_scheme(scheme: String): Unit = if (WebLibrary.loaded)
     Zone.acquire { implicit z => WebLib.eui_web_scheme(toCString(scheme)) }

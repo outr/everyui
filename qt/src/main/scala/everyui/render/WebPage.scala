@@ -10,6 +10,8 @@ trait WebPage {
   def agent(agent: String): Unit
   def sandbox(flags: Option[Set[String]]): Unit
   def clear(on: Boolean): Unit
+  /** What the page is drawn on where it is not clear (WebView's ground). */
+  def ground(colour: everyui.Color): Unit
   def run(script: String): Unit
   def hear(f: String => Unit): Unit
   def hearSandboxed(on: Boolean): Unit
@@ -17,5 +19,7 @@ trait WebPage {
   def onReply(f: (Int, String) => Unit): Unit
   def onFrames(f: Option[(String, String) => Unit]): Unit
   def onDownload(f: WebDownload => Unit): Unit
+  /** Told as the page last shown has finished loading, whether it loaded or not (Qt WebEngine says no first paint). */
+  def onLoaded(f: () => Unit): Unit
   def release(): Unit
 }
