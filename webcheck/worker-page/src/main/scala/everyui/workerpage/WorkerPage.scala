@@ -1,0 +1,91 @@
+package everyui.workerpage
+
+import everyui.worker.Worker
+import org.scalajs.dom
+import rapid.Task
+
+import scala.scalajs.js
+import scala.scalajs.js.typedarray.Uint8Array
+import scala.util.{Failure, Success, Try}
+
+/** The page webcheck's WorkerCheck drives: each of its two workers (sbt-everyui's `everyuiWebWorkers`: "adder", its
+  * .wasm started through a stand-in for wasm-bindgen's glue, and "plain", which instantiates it itself) asked a round
+  * trip through `Worker.ask`, under the bundle's own Content-Security-Policy. It says each check on the console as
+  * `[worker-page] ok …` or `[worker-page] FAILED …`, any policy the page breaks as `[worker-page] csp …`, and
+  * `[worker-page] done` last. */
+object WorkerPage {
+  private def say(line: String): Unit = dom.console.log("[worker-page] " + line)
+
+  private def check(what: String, ok: Boolean): Unit = say((if (ok) "ok " else "FAILED ") + what)
+
+  private def bytes(values: Int*): Uint8Array = {
+    val out = new Uint8Array(values.length)
+    values.indices.foreach(i => out(i) = values(i).toShort)
+    out
+  }
+
+  private def text(b: Uint8Array): String =
+    new String((0 until b.length).map(i => b(i).toByte).toArray, "UTF-8")
+
+  private def failedWith(t: Try[Uint8Array], words: String): Boolean = t match {
+    case Failure(e) => Option(e.getMessage).exists(_.contains(words))
+    case Success(_) => false
+  }
+
+  // the checks of one worker, in order
+  private def round(name: String): Task[Unit] = {
+    val worker = Worker(name)
+    val big = new Uint8Array(1 << 20)
+    (0 until big.length by 4096).foreach(i => big(i) = (i / 4096 % 251).toShort)
+    for {
+      sum <- worker.ask("add", bytes(2, 40)).attempt
+      _ = check(s"$name: add 2 and 40 in the module (${sum.map(b => b(0).toString).getOrElse(sum.toString)})",
+        sum.toOption.exists(b => b.length == 1 && b(0) == 42))
+      order <- worker.ask("order", new Uint8Array(0)).attempt
+      _ = check(s"$name: its glue, then its module, then its Scala.js (${order.map(text).getOrElse(order.toString)})",
+        order.toOption.map(text).exists(t => t.contains(s"name=$name ") && t.contains("wasm=true") &&
+          t.contains("adder.wasm?v=") && (name != "adder" || t.contains("glue=true"))))
+      echoed <- worker.ask("echo", big).attempt
+      _ = check(s"$name: a megabyte moved there and back, not copied (${big.length} left here)",
+        big.length == 0 && echoed.toOption.exists(b => b.length == (1 << 20) && b(4096 * 7) == 7))
+      failed <- worker.ask("fail", bytes()).attempt
+      _ = check(s"$name: a failed task fails the ask", failedWith(failed, "asked to fail"))
+      thrown <- worker.ask("nothing", bytes()).attempt
+      _ = check(s"$name: a throw fails the ask, and the worker still serves", failedWith(thrown, "no nothing"))
+      again <- worker.ask("add", bytes(1, 1)).attempt
+      _ = check(s"$name: asked again after", again.toOption.exists(_(0) == 2))
+      both <- Task.defer {
+        // both posted before either is answered
+        val first = Task.completable[Try[Uint8Array]]
+        val second = Task.completable[Try[Uint8Array]]
+        worker.ask("add", bytes(3, 4)).attempt.map(first.success(_)).startUnit()
+        worker.ask("add", bytes(5, 6)).attempt.map(second.success(_)).startUnit()
+        first.flatMap(a => second.map(b => (a, b)))
+      }
+      _ = check(s"$name: two asks at once, each its own answer",
+        both._1.toOption.exists(_(0) == 7) && both._2.toOption.exists(_(0) == 11))
+      _ = worker.close()
+      closed <- worker.ask("add", bytes(1, 2)).attempt
+      _ = check(s"$name: an ask after close fails", failedWith(closed, "closed") && worker.closed)
+    } yield ()
+  }
+
+  def main(args: Array[String]): Unit = {
+    dom.document.addEventListener("securitypolicyviolation", (e: dom.Event) => {
+      val v = e.asInstanceOf[js.Dynamic]
+      say(s"csp ${v.violatedDirective} ${v.blockedURI}")
+    })
+    check("the page is cross-origin isolated, as its server asked", js.Dynamic.global.crossOriginIsolated.asInstanceOf[Boolean])
+    val missing = Worker.at("everyui-workers/none/worker.js")
+    val all = for {
+      _ <- round("adder")
+      _ <- round("plain")
+      gone <- missing.ask("add", bytes(1, 2)).attempt
+      _ = check("a worker that is not there fails its ask", failedWith(gone, "failed to load or start") && missing.closed)
+    } yield say("done")
+    all.attempt.map {
+      case Failure(e) => say("FAILED the checks threw " + e)
+      case Success(_) => ()
+    }.startUnit()
+  }
+}

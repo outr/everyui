@@ -325,7 +325,9 @@ lazy val web = (project in file("web"))
     Compile / unmanagedSourceDirectories += sharedSources,
     libraryDependencies ++= Seq(
       "org.scala-js" %% "scalajs-dom" % "2.8.1",
-      "com.outr" %% "reactify" % reactifyVersion
+      "com.outr" %% "reactify" % reactifyVersion,
+      // the Task a web worker's asks answer with (everyui.worker), as the network module's answer
+      "com.outr" %% "rapid-core" % rapidVersion
     ),
     Compile / resourceGenerators += fontResources.taskValue,
     Compile / resourceGenerators += sharedLicenses.taskValue,
@@ -1233,7 +1235,9 @@ lazy val webcheck = (project in file("webcheck"))
     // the memory check's table (MemoryCheck), shared with the memory cases
     Compile / unmanagedSources ++= Seq("MemoryTable.scala", "MemoryRow.scala").map(memoryCaseSources / "everyui" / "memory" / _),
     // the passkey page a desktop app hands its passkeys to (PasskeyPageCheck), as a server serves it
-    Compile / unmanagedSources ++= Seq("PasskeyPage.scala", "WellKnownAnswer.scala")
+    // and a web bundle's manifest and the headers it is served with (WorkerCheck)
+    Compile / unmanagedSources ++= Seq("PasskeyPage.scala", "WellKnownAnswer.scala", "BundleManifest.scala", "BundleFile.scala",
+      "BundleWorker.scala", "BundleJson.scala", "BundlePolicy.scala", "BundlePolicyOptions.scala")
       .map(n => (file("seo") / "src" / "main" / "scala" / "everyui" / "seo" / n).getAbsoluteFile),
     // the web app's worker, as an app's build writes it (NoticeCheck)
     Compile / unmanagedSources ++= Seq("WebApp.scala", "WebAppManifest.scala", "WebAppIcon.scala", "WebPushText.scala",
@@ -2343,5 +2347,56 @@ lazy val richPage = (project in file("webcheck/rich-page"))
       val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
         cp.mkString(java.io.File.pathSeparator), "everyui.webcheck.RichEditCheck", page.getAbsolutePath)
       if (scala.sys.process.Process(command, root).! != 0) sys.error("an edit in the rich page left the caret out of view")
+    }
+  )
+
+// --- workerPage: the web page webcheck's WorkerCheck drives ------------------------------------------------------
+// Two dedicated workers (everyuiWebWorkers) with a .wasm each, sealed as an app's bundle is and served with the headers
+// its manifest gives (BundlePolicy, cross-origin isolated), in a headless, muted Chrome:
+//   sbt workerPage/workerCheck      fails where a round trip through Worker.ask, or the bundle's policy, does
+@transient val workerBundle = taskKey[File]("The WorkerCheck page in webcheck/worker-page/out-web: main.js, index.html, and its workers' files, sealed")
+@transient val workerCheck = taskKey[Unit]("Ask the worker page's two workers round trips in a headless Chrome, under the bundle's own policy")
+// the module the workers start, written here byte by byte (nothing builds WebAssembly in this build): a type
+// (i32, i32) -> i32, one function of it, exported as "add", whose body adds its two locals
+lazy val adderWasm: Array[Byte] = ("0061736d01000000" + "0107016002" + "7f7f017f" + "03020100" + "070701036164640000" +
+  "0a09010700200020016a0b").grouped(2).map(h => Integer.parseInt(h, 16).toByte).toArray
+lazy val workerPage = (project in file("webcheck/worker-page"))
+  .enablePlugins(ScalaJSPlugin)
+  .dependsOn(web)
+  .settings(
+    name := "everyui-worker-page",
+    publish / skip := true,
+    scalaJSUseMainModuleInitializer := true,
+    Compile / mainClass := Some("everyui.workerpage.WorkerPage"),
+    scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)
+      .withESFeatures(_.withESVersion(org.scalajs.linker.interface.ESVersion.ES2021))),
+    everyuiWebStage := WebStage.Fast,
+    everyuiWebWorkers := {
+      val wasm = WebAsset(target.value / "adder.wasm", "adder.wasm")
+      Seq(
+        WebWorker("adder", entry = Some("everyui.workerpage.AdderWorker"),
+          scripts = Seq(WebAsset(baseDirectory.value / "adder-glue.js", "adder-glue.js")), wasm = Some(wasm),
+          init = WasmInit.Bindgen("adder_bindgen")),
+        WebWorker("plain", entry = Some("everyui.workerpage.AdderWorker"), wasm = Some(wasm), init = WasmInit.Instantiate))
+    },
+    workerBundle := Def.uncached {
+      val out = baseDirectory.value / "out-web"
+      val scripts = everyuiWebScripts.value
+      val workers = everyuiWebWorkerFiles.value
+      IO.write(target.value / "adder.wasm", adderWasm)
+      IO.delete(out)
+      scripts.writeTo(out, baseDirectory.value / "index.html")
+      workers.writeTo(out)
+      WebBundle.seal(out, compress = false)
+      out
+    },
+    workerCheck := Def.uncached {
+      val page = workerBundle.value
+      val conv = fileConverter.value
+      val cp = (webcheck / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
+      val root = (ThisBuild / baseDirectory).value
+      val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
+        cp.mkString(java.io.File.pathSeparator), "everyui.webcheck.WorkerCheck", page.getAbsolutePath)
+      if (scala.sys.process.Process(command, root).! != 0) sys.error("a round trip through a web worker failed")
     }
   )

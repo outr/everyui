@@ -7505,6 +7505,123 @@ the original's `Content-Type`, and `Vary: Accept-Encoding`; `web-assets.json`'s 
   `setHeader("Content-Encoding", "br")`. Spice's Undertow leaves a response that says its encoding as it is, and
   gzips the rest as it answers.
 
+### Web workers and wasm (0.1.92)
+
+A web app can run a WebAssembly library (wasm-bindgen's `--target no-modules` output, say) in a dedicated worker of
+its own, with Scala.js of its own in it, shipped in the bundle and fingerprinted with it. The worker is named in the
+build:
+
+```scala
+everyuiWebWorkers += WebWorker("crypto",
+  entry = Some("voidcraft.mls.CryptoWorker"),   // an object with main(args: Array[String])
+  scripts = Seq(WebAsset(mls / "voidcraft_mls.js", "voidcraft_mls.js")),   // importScripts, in order
+  wasm = Some(WebAsset(mls / "voidcraft_mls_bg.wasm", "voidcraft_mls_bg.wasm")),
+  init = WasmInit.Bindgen())   // await wasm_bindgen({ module_or_path }); WasmInit.Instantiate for a module of no imports
+```
+
+and written in the bundle task once the scripts have written the page:
+
+```scala
+everyuiWebScripts.value.writeTo(out, baseDirectory.value / "index.html")
+everyuiWebWorkerFiles.value.writeTo(out)   // everyui-workers/crypto/: worker.js, the glue, the .wasm, main.js
+WebAsset.writeTo(everyuiWebAssets.value, out)   // any other file that is not Scala.js
+WebBundle.seal(out)
+```
+
+- The worker's Scala.js is the same project's: `entry` is linked on its own from the project's IR
+  (`everyuiWebWorkerLinkJS`, at `everyuiWebStage`), as a script (`NoModule`, one module, Closure where the page's full
+  link has it), so it carries only what its code reaches, and none of the page.
+- Its script, `everyui-workers/<name>/worker.js`, loads in order: the glue (`importScripts`), the .wasm (awaited:
+  `wasm_bindgen({ module_or_path: <its URL> })`, or instantiated itself), then the Scala.js. Messages the page sends
+  meanwhile are held for it; where any step fails, every ask fails with why.
+- Each file is named in it with `?v=<hash>` of its bytes, and the worker's script so in the page (`<meta
+  name="everyui-worker" data-name="crypto" content="everyui-workers/crypto/worker.js?v=…">`), so a reload never pairs a
+  new glue with an old .wasm; sealed, they are all under `a/<hash>/` too, cached for good. `precompress` writes their
+  Brotli and gzip copies (OpenMLS's 3.36 MB .wasm is 0.63 MB in Brotli).
+- `everyuiWebAssets` are files at paths under a directory (`mls/table.bin`), sealed with the rest; the page finds one
+  with `everyui.render.WebAssets.url(path)`.
+
+The page asks the worker by bytes, from everyui-web (the web alone has workers; this is no cross-platform API):
+
+```scala
+import everyui.worker.Worker
+val crypto = Worker("crypto")   // the bundle's, by its meta; Worker.at(url) for any other script
+crypto.ask("encrypt", plaintext).map(ciphertext => …)   // rapid's Task[Uint8Array]
+crypto.close()
+```
+
+and the worker answers with `WorkerSide.serve`:
+
+```scala
+object CryptoWorker {
+  def main(args: Array[String]): Unit = WorkerSide.serve { (op, bytes) =>
+    op match {
+      case "encrypt" => Task(js.Dynamic.global.wasm_bindgen.call(1, bytes).asInstanceOf[Uint8Array])
+      case other => Task.error(new IllegalArgumentException(s"no $other"))
+    }
+  }
+}
+```
+
+- The bytes are moved, not copied (their buffer is transferred, and the sender's array left empty); a view of part of
+  its buffer is copied first, so the rest of the buffer stays.
+- Each ask has an id its reply carries back, so asks may overlap. Its Task fails (`WorkerFailure`) with the handler's
+  failure or throw, where the worker cannot load or start (every ask then and after fails), where an error escapes it
+  (the asks waiting fail), and on `close`.
+- `WorkerSide.wasm` is what the .wasm's start answered (its exports), `WorkerSide.wasmUrl` its URL, `WorkerSide.name`
+  the worker's.
+
+#### The manifest and the policy
+
+`seal` writes `bundle-manifest.json` beside the page (`WebBundleManifest.write(out)` for a bundle not sealed): every
+file a host serves, with its size, SHA-256 (hex, and `sha256-<base64>` as SRI and CSP write it), `Content-Type`
+(`application/wasm` for a .wasm), role (`page`, `service-worker`, `worker`, `worker-script`, `wasm`, `script`,
+`asset`), worker and whether it is immutable; the page's inline scripts by their hashes; the workers; and the build's
+`fingerprint`, the SHA-256 of the listing (each file's path, a space and its hex SHA-256, a line each), which anyone
+with the files can work out again. Only the manifest and the `.br`/`.gz` copies (which decode to a listed file) are
+not in it.
+
+A server reads it with everyui-seo (plain Scala, JVM) and answers each file with what it says:
+
+```scala
+import everyui.seo.{BundleManifest, BundlePolicy, BundlePolicyOptions}
+val manifest = BundleManifest.read(bundleDir)   // and manifest.check(bundleDir): what differs on disk
+BundlePolicy.headers(manifest, request.path)    // a bundle file's: type, nosniff, Cache-Control, its policy
+BundlePolicy.pageHeaders(manifest)              // the page, wherever it is answered (an app route too)
+```
+
+For a typical bundle (main.js, a worker `crypto` with a .wasm, no inline script) the policies are:
+
+```
+page:   script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'
+crypto: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'
+```
+
+- Nothing may evaluate text as code: `'unsafe-eval'` is in no policy, and `BundlePolicyOptions` refuses it.
+  `'wasm-unsafe-eval'` (compiling WebAssembly) is only in a worker that starts a .wasm, and in the page only where the
+  app itself is built as WebAssembly (`WebTarget.Wasm` or `Both`). An inline script of the page is allowed by its hash
+  alone.
+- **A worker's policy is its own**: a worker started from a script of the page's origin is held to the
+  `Content-Security-Policy` of that script's response, not the page's. So `everyui-workers/<name>/worker.js` must be
+  served with `BundlePolicy.worker(manifest, name)` (which `headers` gives it). Its glue and Scala.js need
+  `Content-Type: text/javascript`, its .wasm `Content-Type: application/wasm` (`WebAssembly.instantiateStreaming`
+  refuses any other; the worker falls back to compiling from the bytes, slower, with a warning) and all
+  `X-Content-Type-Options: nosniff`.
+- `BundlePolicyOptions` adds the server's own: `scriptSources`, `workerSources` (`blob:` for Monaco's workers, which an
+  encrypted view should rather do without; EveryUI's busy timer falls back to the page's own where blob workers are
+  refused), `styleSources` (`'self' 'unsafe-inline'` by default: the faces' rules are inline and the runtime makes
+  style elements as it runs), `workerConnectSources` (`'self'`), and `extra` directives (`img-src`,
+  `connect-src`, `frame-ancestors`, …), which the bundle does not govern.
+- `isolated = true` (off by default) adds `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp` to the page, `Cross-Origin-Embedder-Policy: require-corp` to each
+  worker's script (a worker of an isolated page must say so itself) and `Cross-Origin-Resource-Policy: same-origin`
+  to every other file, for `SharedArrayBuffer` and `Atomics.wait` between the page and its workers. It cuts the page
+  off from a window it opens and from any other origin's picture or script that does not say it may be embedded.
+- The host still says how it encodes a file (`Content-Encoding`, `Vary: Accept-Encoding`), as above.
+
+`sbt workerPage/workerCheck` (webcheck/worker-page) runs two workers, one through a stand-in for wasm-bindgen's glue and
+one instantiating its module itself, in a headless Chrome under these headers, isolated.
+
 ### Size
 
 The full link runs Scala.js's minifier on both builds: `everyuiWebMinify`, true by default (sbt-scalajs already

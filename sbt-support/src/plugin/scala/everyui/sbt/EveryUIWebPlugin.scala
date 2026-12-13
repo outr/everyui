@@ -1,6 +1,6 @@
 package everyui.sbt
 
-import org.scalajs.linker.interface.{ESVersion, ModuleKind, StandardConfig}
+import org.scalajs.linker.interface.{ESVersion, ModuleInitializer, ModuleKind, ModuleSplitStyle, StandardConfig}
 import org.scalajs.sbtplugin.ScalaJSPlugin
 import org.scalajs.sbtplugin.ScalaJSPlugin.autoImport.*
 import sbt.*
@@ -22,6 +22,8 @@ import scala.concurrent.duration.Duration
   *     everyuiWebScripts.value.writeTo(out, baseDirectory.value / "index.html")
   *     everyuiWebFaceFiles.value.writeTo(out)   // fonts/<face>.woff2, cut to what the app draws, and their rules
   *     IO.copyDirectory(everyuiWebGuests.value, out)   // everyui-hls/<version>/, everyui-monaco/<version>/, ...
+  *     everyuiWebWorkerFiles.value.writeTo(out)   // everyui-workers/<name>/: each worker's script, glue, .wasm, Scala.js
+  *     WebAsset.writeTo(everyuiWebAssets.value, out)   // the app's own files that are not Scala.js
   *     // icons, …
   *     WebBundle.seal(out)   // for a CDN: hashed names, everything but index.html cached for good (optional)
   *     out
@@ -37,7 +39,12 @@ import scala.concurrent.duration.Duration
   * over the wire.
   *
   * `everyuiWebStage := WebStage.Fast` links both builds with `fastLinkJS`'s configuration instead, unminified, for
-  * development; the bundle task's log says which stage built it. */
+  * development; the bundle task's log says which stage built it.
+  *
+  * A dedicated worker (`everyuiWebWorkers`, `WebWorker`) has Scala.js of its own: its `entry`, an object with a
+  * `main`, linked from the same IR on its own (`everyuiWebWorkerLinkJS`), with the stage's configuration made a script
+  * (`ModuleKind.NoModule`, one module, Closure where the page's would take it), which a classic worker loads with
+  * `importScripts` after its glue and its .wasm. Nothing of the page's is linked into it but what the entry reaches. */
 object EveryUIWebPlugin extends AutoPlugin {
   // EveryUIPlugin's settings (everyuiAppFonts) first
   override def requires: Plugins = ScalaJSPlugin && EveryUIPlugin
@@ -55,6 +62,14 @@ object EveryUIWebPlugin extends AutoPlugin {
     type WebGlyphs = everyui.sbt.WebGlyphs
     val WebGlyphs: everyui.sbt.WebGlyphs.type = everyui.sbt.WebGlyphs
     type WebFaces = everyui.sbt.WebFaces
+    type WebAsset = everyui.sbt.WebAsset
+    val WebAsset: everyui.sbt.WebAsset.type = everyui.sbt.WebAsset
+    type WebWorker = everyui.sbt.WebWorker
+    val WebWorker: everyui.sbt.WebWorker.type = everyui.sbt.WebWorker
+    type WasmInit = everyui.sbt.WasmInit
+    val WasmInit: everyui.sbt.WasmInit.type = everyui.sbt.WasmInit
+    type WebWorkerFiles = everyui.sbt.WebWorkerFiles
+    val WebBundleManifest: everyui.sbt.WebBundleManifest.type = everyui.sbt.WebBundleManifest
 
     val everyuiWebTarget = settingKey[WebTarget]("What the web app is built as: WebTarget.Js (the default), WebTarget.Wasm, or WebTarget.Both (WebAssembly where the browser runs it, JavaScript elsewhere)")
     val everyuiWebStage = settingKey[WebStage]("How far the web app is linked: WebStage.Full (the default, fullLinkJS, a release) or WebStage.Fast (fastLinkJS, for development), for its JavaScript and WebAssembly builds alike")
@@ -67,6 +82,10 @@ object EveryUIWebPlugin extends AutoPlugin {
     val everyuiWebFaceTrueType = settingKey[Boolean]("Ship each face as TrueType too, after its WOFF2, for an engine that reads no WOFF2 of today's (webOS 3's Chromium 38): false by default")
     val everyuiWebFaceFiles = taskKey[WebFaces]("everyuiWebFaces over everyuiWebFonts: writeTo(out), once the scripts are written, writes their files into out/fonts and their rules into out/index.html")
     val everyuiWebGuests = taskKey[File]("The web guests' files (everyui-web's hls.js, everyui-monaco's editor, everyui-terminal's xterm.js), taken from their modules on the classpath: a directory whose everyui-<module>/ directories the bundle copies next to the page")
+    val everyuiWebAssets = settingKey[Seq[WebAsset]]("Files the web bundle ships that are not Scala.js (a .wasm, its glue, data), each at its path under a directory, which WebAsset.writeTo(everyuiWebAssets.value, out) copies into the bundle for WebBundle.seal to fingerprint: none by default")
+    val everyuiWebWorkers = settingKey[Seq[WebWorker]]("The dedicated web workers the bundle ships (WebWorker: its glue scripts, its .wasm and its Scala.js entry), each started by everyui-web's everyui.worker.Worker(name): none by default")
+    val everyuiWebWorkerLinkJS = taskKey[Map[String, File]]("Each everyuiWebWorkers entry linked on its own at everyuiWebStage as a script (NoModule), by the worker's name: its main.js")
+    val everyuiWebWorkerFiles = taskKey[WebWorkerFiles]("everyuiWebWorkers with their linked Scala.js: writeTo(out), once the scripts have written index.html, writes everyui-workers/<name>/ and names each worker in the page")
   }
   import autoImport.*
 
@@ -77,6 +96,8 @@ object EveryUIWebPlugin extends AutoPlugin {
     everyuiWebClosure := true,
     everyuiWebFaces := WebFace.bundled,
     everyuiWebFaceTrueType := false,
+    everyuiWebAssets := Nil,
+    everyuiWebWorkers := Nil,
     everyuiWebFaceFiles :=
       Def.uncached(WebFaces(everyuiWebFonts.value, everyuiWebFaces.value, everyuiWebFaceTrueType.value)),
     Compile / fullLinkJS / scalaJSLinkerConfig := {
@@ -101,6 +122,36 @@ object EveryUIWebPlugin extends AutoPlugin {
       Await.result(linker.link(ir, initializers, impl.outputDirectory(out.toPath), logger), Duration.Inf)
       out
     },
+    everyuiWebWorkerLinkJS := Def.uncached(Def.taskDyn {
+      val entries = everyuiWebWorkers.value.flatMap(w => w.entry.map(w.name -> _))
+      if (entries.isEmpty) Def.task(Map.empty[String, File])
+      else Def.task {
+        val log = streams.value.log
+        val impl = (Compile / scalaJSLinkerImpl).value
+        val stage = everyuiWebStage.value
+        val closing = everyuiWebClosure.value
+        // a classic worker's script whatever the page is: importScripts takes no module, and a no-modules glue
+        // defines its global in none
+        val script = linkerConfig.value.withModuleKind(ModuleKind.NoModule).withModuleSplitStyle(ModuleSplitStyle.FewestModules)
+        val config = closure(script, stage == WebStage.Full && closing && closes(script))
+        val ir = (Compile / scalaJSIR).value.data
+        val logger = scalaJSLoggerFactory.value(log)
+        val app = name.value
+        val root = target.value / "everyui-workers"
+        IO.delete(root)
+        import scala.concurrent.ExecutionContext.Implicits.global
+        entries.map { case (worker, entry) =>
+          val out = root / worker
+          IO.createDirectory(out)
+          log.info(s"Linking $app's web worker $worker ($entry), ${stageName(stage)}, in $out")
+          val linker = impl.clearableLinker(config)
+          Await.result(linker.link(ir, Seq(ModuleInitializer.mainMethodWithArgs(entry, "main")),
+            impl.outputDirectory(out.toPath), logger), Duration.Inf)
+          worker -> out / "main.js"
+        }.toMap
+      }
+    }.value),
+    everyuiWebWorkerFiles := Def.uncached(WebWorkerFiles(everyuiWebWorkers.value, everyuiWebWorkerLinkJS.value)),
     everyuiWebFonts := Def.uncached {
       val converter = fileConverter.value
       val jar = (Compile / dependencyClasspath).value.map(a => converter.toPath(a.data).toFile)

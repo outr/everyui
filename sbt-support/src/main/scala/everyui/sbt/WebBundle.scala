@@ -24,7 +24,11 @@ import java.util.regex.{Matcher, Pattern}
   * straight after a quote or `url(`, with `./` or `/` before it or nothing. index.html and the other files at the top
   * (sw.js, manifest.webmanifest, a favicon, robots.txt) stay where they are, to be revalidated; so do dot directories
   * (.well-known) and those named in `keep`. The service worker's cache (WebApp) is named by the bundle's hash.
-  * `web-assets.json`, written beside index.html, lists what is immutable, for the host's `Cache-Control`. Last, every
+  * `web-assets.json`, written beside index.html, lists what is immutable, for the host's `Cache-Control`, and
+  * `bundle-manifest.json` (`WebBundleManifest`) every file with its SHA-256, type and role, for a host's integrity
+  * checks and Content-Security-Policy (everyui-seo's `BundleManifest` and `BundlePolicy`). The workers' files
+  * (`WebWorkerFiles`, in everyui-workers/) and the app's own assets (`WebAsset`) are in directories, so they move
+  * under the base with the rest, and the page's `<meta name="everyui-worker">` with them. Last, every
   * text file is compressed beside itself (`precompress`), unless `compress` is false (for a development build, where
   * Brotli at its best takes seconds over a large unminified main.js).
   *
@@ -79,7 +83,7 @@ object WebBundle {
 
     val immutable = base +: renamed.map(_._2)
     val revalidate = out.listFiles().map(f => if (f.isDirectory) f.getName + "/" else f.getName)
-      .filterNot(n => n == assets + "/" || immutable.contains(n)).sorted.toSeq :+ listing
+      .filterNot(n => n == assets + "/" || immutable.contains(n)).sorted.toSeq :+ listing :+ WebBundleManifest.fileName
     def list(names: Seq[String]): String = names.map(n => "    \"" + n + "\"").mkString("[\n", ",\n", "\n  ]")
     write(new File(out, listing), s"""{
   "version": "$bundle",
@@ -87,6 +91,7 @@ object WebBundle {
   "revalidate": ${list(revalidate.distinct)}
 }
 """)
+    WebBundleManifest.write(out, immutable, Some(bundle))
     if (compress) precompress(out)
     bundle
   }

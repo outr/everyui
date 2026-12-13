@@ -67,6 +67,8 @@ object DirectoryPath {
   def contentType(file: File): ContentType = file.getName.substring(file.getName.lastIndexOf('.') + 1).toLowerCase match {
     case "woff2" => ContentType.parse("font/woff2")
     case "arb" => ContentType.`application/json`
+    // a worker's WebAssembly, which WebAssembly.instantiateStreaming takes under this type alone
+    case "wasm" => ContentType.parse("application/wasm")
     case _ => ContentType.byFileName(file.getName)
   }
 }
