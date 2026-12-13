@@ -4738,6 +4738,44 @@ own, so a sort chosen before the change is not carried over.)
 - An empty String is kept by forgetting the key, because no backend tells an empty document from none, so it comes
   back as the default.
 
+### Secure keys (`everyui.secure.SecureKeys`, 0.1.92)
+
+Keys that seal bytes on the device, kept where the platform keeps keys. In the network module, the same on every
+platform:
+
+```scala
+import everyui.secure.{SecureKeys, SecureKeyKind}
+
+SecureKeys.app = "voidcraft"                     // on a desktop: keeps this app's keys apart from another's ("everyui" while "")
+SecureKeys.seal("group-state", bytes)            // Task[Array[Byte]]: 12-byte nonce ++ ciphertext ++ 16-byte tag (AES-256-GCM)
+SecureKeys.open("group-state", box)              // Task[Array[Byte]]: fails on another key, a changed byte, a cut
+SecureKeys.forget("group-state")                 // Task[Unit]: the key deleted; nothing sealed under it opens again
+SecureKeys.kind                                  // SecureKeyKind: Hardware, Os, Browser, Plain or Unavailable
+```
+
+A key is made the first time its name is sealed with. Names are 1 to 128 letters, digits, `.`, `-`, `_`, not
+starting with `.`. A failure is a `SecureKeyException` saying why. Each call may wait on the system (the keystore after
+the device wakes, a keyring's unlock prompt), so run it off the thread that draws (start the task; never `sync()` it
+there).
+
+| Platform | Where the key is | `kind` |
+| --- | --- | --- |
+| Web | a non-extractable `CryptoKey` in IndexedDB (`everyui-secure-keys`), never localStorage; `navigator.storage.persist()` asked once | Browser |
+| Android | the Android keystore (`everyui-sk-<name>`), StrongBox where the device has one | Hardware where the key is in secure hardware, else Os |
+| Linux desktop (JavaFX, Qt) | the Secret Service on the session bus (GNOME Keyring, KWallet, KeePassXC): a random key an item, sealed in the process | Os |
+| macOS desktop (JavaFX, Qt) | the Keychain: a random key a generic password item (**unverified**) | Os |
+| Windows desktop (JavaFX, Qt) | a random key protected by DPAPI in the person's scope, kept in the app's files (**unverified**) | Os |
+| Roku, Apple TV, iOS | none: every call fails | Unavailable |
+
+- **Never plain by default.** Where no store is reachable (a Linux session with no Secret Service, as a bare i3 one,
+  or `everyui-network` on a JVM with no UI layer), every call fails and `kind` is Unavailable. Only where the app sets
+  `SecureKeys.allowPlain = true` does a desktop keep the key in a file of the app's own instead
+  (`SecureKeys.directory`, by default `$XDG_DATA_HOME/<app>/secure-keys` and the like), protected by nothing but its
+  permissions, and then `kind` is Plain. Decide it once for a device: a key kept plainly is not moved into a store that
+  answers later.
+- A locked keyring is unlocked through its own prompt; a prompt the person dismisses fails the call, saying so.
+- Inside Flatpak the Secret Service is reached only with `--talk-name=org.freedesktop.secrets`.
+
 ### Sealed store (`everyui.secure.SealedStore`, 0.1.92)
 
 For what must never lie on the disk plain: an encrypted conversation's decrypted copy, each device's group state (a

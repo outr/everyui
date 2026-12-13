@@ -653,6 +653,8 @@ lazy val desktop = (project in file("desktop"))
     Test / unmanagedSources ++= Seq("WebOSFacts.scala", "WebOSApps.scala", "LaunchParams.scala", "SystemKeyboard.scala", "TvUnits.scala",
       "KeyCodes.scala", "TvEngine.scala", "HostUrls.scala", "AppHost.scala")
       .map(n => (file("web") / "src" / "main" / "scala" / "everyui" / "render" / n).getAbsoluteFile),
+    // and Qt's AES-GCM, plain Scala, checked here against the known answers and the JDK's (AesGcmSpec, AesGcmJceSpec)
+    Test / unmanagedSources += (networkBackend("qt") / "everyui" / "secure" / "AesGcm.scala").getAbsoluteFile,
     // and the player's: the MIME types codecs are asked as (CodecMime), what a TV says it shows (WebOSDisplay), an HLS
     // playlist's renditions (HlsRenditions) and WebVTT subtitles (HlsVtt), SubRip as WebVTT (SubRipVtt), the seeks that
     // land a place (ResumeSeek), whether a move let a video's source go (MoveReset), and the surface's pixel ratio
@@ -738,6 +740,11 @@ def qtNative(web: Boolean, media: Boolean, own: Boolean): Seq[Setting[?]] = {
     // and its passkeys, handed to the browser on the app's origin and answered on the loopback
     Compile / unmanagedSources ++= Seq("BrowserPasskeys", "BrowserPasskeyRequest")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "passkey" / (n + ".scala")).getAbsoluteFile),
+    // and its secure keys: the Secret Service over the same bus, and the JVM desktop's keys over a store (WrappedKeys) and its
+    // key files (KeyFiles, PlainKeys), the sealing with EveryUI's own AES-GCM (network/qt's AesGcm)
+    Compile / unmanagedSources += (file("desktop") / "src" / "main" / "scala" / "everyui" / "secure" / "SecretServiceKeys.scala").getAbsoluteFile,
+    Compile / unmanagedSources ++= Seq("WrappedKeys", "KeyFiles", "PlainKeys")
+      .map(n => (networkBackend("jvm") / "everyui" / "secure" / (n + ".scala")).getAbsoluteFile),
     libraryDependencies ++= Seq(
       "com.outr" %% "reactify" % reactifyVersion,
       "com.outr" %% "spice-client-curl" % qtSpiceVersion,
@@ -889,7 +896,10 @@ lazy val qt = (project in file("qt"))
       // a bus of the spec's own, and a notification server and the portal's on it (QtNoticeSpec), and a browser's stub
       // (QtPasskeySpec)
       "tray/QuietBus.scala", "tray/FakeNotify.scala", "tray/FakeNotifications.scala", "tray/FakeNotificationPortal.scala",
-      "passkey/StubBrowser.scala")
+      "passkey/StubBrowser.scala",
+      // SecureKeys on Scala Native: EveryUI's own AES-GCM against the known answers, and the keys over a store of the
+      // spec's own and a Secret Service of its own on its bus
+      "secure/AesGcmSpec.scala", "secure/SecureKeysSpec.scala", "secure/FakeSecretService.scala", "secure/MemoryKeys.scala")
       .map(n => (file("desktop") / "src" / "test" / "scala" / "everyui" / n).getAbsoluteFile),
     // the example's demos walked headless (Qt's offscreen platform: no display is touched, no input but the app's own
     // hooks), a screenshot of each in qt/out-smoke; a demo that ends badly, logs an error or saves no picture fails it
@@ -1897,6 +1907,8 @@ def qtJvmSources(web: Boolean, media: Boolean): Seq[Setting[?]] = {
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "window" / (n + ".scala")).getAbsoluteFile),
     Compile / unmanagedSources ++= Seq("BrowserPasskeys", "BrowserPasskeyRequest")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "passkey" / (n + ".scala")).getAbsoluteFile),
+    // and its secure keys on Linux: the Secret Service over the same bus (found by its name by network/jvm's backend)
+    Compile / unmanagedSources += (file("desktop") / "src" / "main" / "scala" / "everyui" / "secure" / "SecretServiceKeys.scala").getAbsoluteFile,
     // an app's own native library, found where a bundle puts it (NativeLibrary, the JavaFX backend's too)
     Compile / unmanagedSources += (file("desktop") / "src" / "main" / "scala" / "everyui" / "nativelib" / "NativeLibrary.scala").getAbsoluteFile,
     libraryDependencies ++= Seq(
@@ -1977,7 +1989,9 @@ lazy val qtJvm = (project in file("qt/jvm"))
       "log/RedactSpec.scala", "log/AnsiParserSpec.scala", "log/LogClassifierSpec.scala",
       "trickplay/BifIndexSpec.scala", "trickplay/Bifs.scala", "event/FlingSpec.scala",
       "tray/QuietBus.scala", "tray/FakeNotify.scala", "tray/FakeNotifications.scala", "tray/FakeNotificationPortal.scala",
-      "passkey/StubBrowser.scala")
+      "passkey/StubBrowser.scala",
+      // SecureKeys on the JVM's backend, with the Secret Service found by its name, on the spec's own bus
+      "secure/SecureKeysSpec.scala", "secure/FakeSecretService.scala", "secure/MemoryKeys.scala")
       .map(n => (file("desktop") / "src" / "test" / "scala" / "everyui" / n).getAbsoluteFile),
     libraryDependencies += "org.scalatest" %% "scalatest" % "3.2.20" % Test,
     Test / fork := true,

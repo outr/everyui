@@ -1,0 +1,21 @@
+{
+  "reflection": [
+    {
+      "type": "everyui.secure.SecretServiceKeys",
+      "methods": [{"name": "<init>", "parameterTypes": []}]
+    }
+  ],
+  "foreign": {
+    "downcalls": [
+      {"returnType": "void*", "parameterTypes": ["void*", "void*", "jint"]},
+      {"returnType": "void*", "parameterTypes": ["void*", "void*", "jlong"]},
+      {"returnType": "jlong", "parameterTypes": ["void*"]},
+      {"returnType": "void*", "parameterTypes": ["void*"]},
+      {"returnType": "void*", "parameterTypes": ["void*", "void*", "void*", "jlong", "void*", "void*"]},
+      {"returnType": "void", "parameterTypes": ["void*"]},
+      {"returnType": "jint", "parameterTypes": ["void*", "void*"]},
+      {"returnType": "jint", "parameterTypes": ["void*"]},
+      {"returnType": "jint", "parameterTypes": ["void*", "void*", "void*", "void*", "void*", "jint", "void*"]}
+    ]
+  }
+}

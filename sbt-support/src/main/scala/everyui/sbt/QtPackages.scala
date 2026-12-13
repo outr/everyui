@@ -30,7 +30,16 @@ object QtPackages {
     * macOS libc++, Xcode's: Scala Native links with clang, not clang++). */
   val cppOptions: Seq[String] = Seq("-std=c++20", "-fPIC")
   def cppLibrary(os: String): Seq[String] = if (os.toLowerCase.contains("mac")) Seq("-lc++") else Seq("-lstdc++")
-  val linkOptions: Seq[String] = cppLibrary(sys.props.getOrElse("os.name", ""))
+  /** The system's own libraries the layer's C++ calls besides Qt (everyui_secure.cpp, SecureKeys): macOS's Security
+    * and CoreFoundation frameworks (the Keychain), Windows' crypt32 (DPAPI); none on Linux. */
+  def systemLibraries(os: String): Seq[String] = {
+    val name = os.toLowerCase
+    if (name.contains("mac")) Seq("-framework", "Security", "-framework", "CoreFoundation")
+    else if (name.contains("windows")) Seq("-lcrypt32")
+    else Nil
+  }
+  val linkOptions: Seq[String] = cppLibrary(sys.props.getOrElse("os.name", "")) ++
+    systemLibraries(sys.props.getOrElse("os.name", ""))
   /** A Scala Native program's own link (never a library's): every way it ends (C's `exit`, main's return) comes to the
     * layer first, so it lets Qt go before C's handlers run, Scala Native's shutdown hooks among them, which run after
     * every static Qt registered has gone (everyui_exit.cpp: "the program's exit on Scala Native"): the define the C++ is

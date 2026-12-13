@@ -460,6 +460,21 @@ void eui_test_pump(double ms);
 void eui_audit(int32_t on);
 char *eui_audit_report(void);
 
+// secure keys (everyui_secure.cpp; SecureKeys on Qt): where the system keeps an app's wrapping keys: 1 the macOS
+// Keychain, 2 Windows' DPAPI, 0 nothing of the layer's (Linux: the program asks the Secret Service over D-Bus).
+int32_t eui_secure_store_kind(void);
+// the Keychain's generic password item (service, account): its bytes (given back with eui_free_bytes), its length in
+// `length`, or null with the OSStatus in `status` (errSecItemNotFound -25300 where there is none); kept, in place of
+// what was kept, labelled; deleted. Each answers its OSStatus (0 done); -4 off macOS
+uint8_t *eui_secure_keychain_read(const char *service, const char *account, size_t *length, int32_t *status);
+int32_t eui_secure_keychain_write(const char *service, const char *account, const char *label, const uint8_t *bytes,
+                                  size_t length);
+int32_t eui_secure_keychain_delete(const char *service, const char *account);
+// `bytes` protected (`protect` 1) or unprotected (0) by DPAPI in the person's scope with `entropy`: the result (given
+// back with eui_free_bytes), its length in `out`; null where DPAPI refuses, and always off Windows
+uint8_t *eui_secure_dpapi(const uint8_t *bytes, size_t length, const uint8_t *entropy, size_t entropy_length,
+                          int32_t protect, size_t *out);
+
 #ifdef __cplusplus
 }
 #endif
