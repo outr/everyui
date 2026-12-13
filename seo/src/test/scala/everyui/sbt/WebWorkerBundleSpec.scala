@@ -195,7 +195,7 @@ class WebWorkerBundleSpec extends AnyWordSpec with Matchers {
       page("Cache-Control") shouldBe BundlePolicy.revalidate
       page.keySet should not contain "Cross-Origin-Opener-Policy"
       BundlePolicy.headers(manifest, "/settings") shouldBe empty
-      BundlePolicy.pageHeaders(manifest).toMap("Content-Security-Policy") shouldBe BundlePolicy.page(manifest)
+      BundlePolicy.pageHeaders(manifest).toMap.apply("Content-Security-Policy") shouldBe BundlePolicy.page(manifest)
     }
     "make the page cross-origin isolated only when asked, its worker and files saying they may be embedded" in {
       val isolated = BundlePolicyOptions(isolated = true)

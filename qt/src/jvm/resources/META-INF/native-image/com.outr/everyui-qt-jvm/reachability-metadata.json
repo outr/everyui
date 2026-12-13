@@ -61,7 +61,10 @@
       { "returnType": "jint", "parameterTypes": ["jint", "jdouble", "jdouble", "jint", "jint"] },
       { "returnType": "jlong", "parameterTypes": ["void*"] },
       { "returnType": "jint", "parameterTypes": ["jint", "jdouble", "jdouble", "void*"] },
-      { "returnType": "void", "parameterTypes": ["jdouble"] }
+      { "returnType": "void", "parameterTypes": ["jdouble"] },
+      { "returnType": "void*", "parameterTypes": ["void*", "void*", "void*", "void*"] },
+      { "returnType": "jint", "parameterTypes": ["void*", "void*", "void*", "void*", "jlong"] },
+      { "returnType": "void*", "parameterTypes": ["void*", "jlong", "void*", "jlong", "jint", "void*"] }
     ],
     "directUpcalls": [
       { "class": "everyui.qt.Lib", "method": "eui_event_fnUpcall", "returnType": "jint", "parameterTypes": ["jlong", "jint", "jdouble", "jdouble", "void*"] }

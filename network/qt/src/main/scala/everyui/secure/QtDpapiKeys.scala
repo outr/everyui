@@ -25,9 +25,9 @@ final class QtDpapiKeys extends SecureKeyHolder {
 
   private def transform(protect: Boolean, bytes: Array[Byte], name: String): Array[Byte] = {
     val entropy = ("everyui-secure-keys:" + SecureKeys.appName + ":" + name).getBytes(StandardCharsets.UTF_8)
-    val given = if (bytes.isEmpty) new Array[Byte](1) else bytes
+    val input = if (bytes.isEmpty) new Array[Byte](1) else bytes
     val length = stackalloc[CSize]()
-    val p = Lib.eui_secure_dpapi(given.at(0), bytes.length.toCSize, entropy.at(0), entropy.length.toCSize,
+    val p = Lib.eui_secure_dpapi(input.at(0), bytes.length.toCSize, entropy.at(0), entropy.length.toCSize,
       if (protect) 1 else 0, length)
     if (p == null) throw new SecureKeyException("DPAPI refused to " + (if (protect) "protect" else "unprotect") +
       " a key (another account's, or another machine's)")

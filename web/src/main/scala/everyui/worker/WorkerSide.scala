@@ -51,12 +51,12 @@ object WorkerSide {
   def serve(handler: (String, Uint8Array) => Task[Uint8Array]): Unit = {
     if (serving) throw new IllegalStateException("this worker serves already")
     serving = true
-    val listener: js.Function1[dom.MessageEvent, Unit] = e => answer(handler, e.data)
+    val listener: js.Function1[dom.MessageEvent, Unit] = e => answer(handler, e.data.asInstanceOf[js.Any])
     val held: List[js.Any] = boot.toOption.toList.flatMap { b =>
       if (!js.isUndefined(b.hold)) global.removeEventListener("message", b.hold)
       val queued = b.held.asInstanceOf[js.UndefOr[js.Array[dom.MessageEvent]]].toOption.map(_.toList).getOrElse(Nil)
       b.held = js.Array()
-      queued.map(_.data)
+      queued.map(_.data.asInstanceOf[js.Any])
     }
     global.addEventListener("message", listener)
     global.postMessage(js.Dynamic.literal(everyuiReady = true))

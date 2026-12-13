@@ -40,7 +40,7 @@ object SealedBackend {
     transact[List[String]]("readonly", _.getAllKeys(range(store)), found => {
       val keys = found.asInstanceOf[js.Array[js.Any]]
       val prefix = store + "/"
-      keys.toList.collect { case k: String if k.startsWith(prefix) => k.substring(prefix.length) }
+      keys.toList.map(k => k: Any).collect { case k: String if k.startsWith(prefix) => k.substring(prefix.length) }
         .filter(SealedStore.valid)
     })
 

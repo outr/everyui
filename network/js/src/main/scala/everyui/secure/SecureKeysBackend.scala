@@ -19,7 +19,7 @@ object SecureKeysBackend {
   private val Database = "everyui-secure-keys"
   private val Keys = "keys"
 
-  private def global: js.Dynamic = js.Dynamic.global
+  private def global: js.Dynamic = js.Dynamic.global.globalThis
   private def defined(v: js.Dynamic): Boolean = !js.isUndefined(v) && v != null
 
   private def subtle: js.Dynamic = {

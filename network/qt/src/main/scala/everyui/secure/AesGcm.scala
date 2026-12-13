@@ -94,7 +94,7 @@ object AesGcm {
       diff |= (tag(i) ^ box(12 + n + i)) & 0xff
       i += 1
     }
-    if (diff != 0) throw new SecureKeyException("The tag does not match: sealed under another key, or changed")
+    if (diff != 0) throw new SecureKeyException("The bytes do not open: sealed under another key, changed, or cut short")
     val out = new Array[Byte](n)
     ctr(rk, nonce, box, 12, n, out, 0)
     out
