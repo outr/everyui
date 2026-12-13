@@ -247,6 +247,10 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
     submitted @= value()
   })
 
+  // a face its words end with made its emoji, as they are submitted, where faces are made: for an editor that sends
+  // what it holds itself (the rich editor's Markdown, `RichTextEditor.convertForSend`)
+  private[everyui] def sendEmoji(): Unit = emojiTyping.foreach(_.send())
+
   // its words in code's face, with code's tab stops and each line kept `whole` while it is `code`, else as a note's
   private def look(words: Component, font: FontFeature, whole: Boolean = true): Unit = {
     val plain = font.family()

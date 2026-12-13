@@ -129,6 +129,17 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
     * `compositionend`); elsewhere never. */
   def composing: Boolean = node.inputComposing()
 
+  /** The words of the paste last heard landing in it, once, then forgotten: asked as a change to `text` is heard, to
+    * tell a paste from typing (`everyui.text.EmojiTyping`, which converts only what is typed). Heard from the platform's
+    * own paste, before it lands (the web's `paste` event, JavaFX's `paste`, Android's Paste and its keyboard's, Qt's
+    * and UIKit's), as `pasted` is asked; a paste `pasted` stops is not kept. A Roku and an Apple TV have no pasting. */
+  private[everyui] def takePaste(): Option[String] = {
+    val words = pasteLanding
+    pasteLanding = None
+    words
+  }
+  private var pasteLanding: Option[String] = None
+
   /** The caret put at `at`, in characters from the start of `text`, nothing chosen. */
   def moveCaret(at: Int): Unit = node.setCaret(at)
 
@@ -244,7 +255,17 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
       at = at.get.parent()
     }
   }
-  node.onPaste(words => pasted().map(f => f(words)).getOrElse(PasteAction.Insert))
+  node.onPaste { words =>
+    val answer = pasted().map(f => f(words)).getOrElse(PasteAction.Insert)
+    // the words that land, kept for the change they make (`takePaste`): every platform that pastes asks this before
+    // the paste lands, so the change heard next is the paste's
+    pasteLanding = answer match {
+      case PasteAction.Insert => Some(words)
+      case PasteAction.InsertText(other) => Some(other)
+      case PasteAction.Ignore => None
+    }
+    answer
+  }
   node.onPasteFiles(() => pastedFiles().nonEmpty,
     files => pastedFiles().foreach(f => files.foreach(file => f(named(file)))))
 

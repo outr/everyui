@@ -2259,6 +2259,17 @@ send(markdown = editor.markdown, html = editor.html)
 - **Pictures**: one pasted or dropped is handed to `pictures` (its type and bytes) for the address to show it from.
   By default that is its bytes as a source of their own (`Files.source`); an app that stores pictures uploads them
   there and answers with its own address.
+- **Emoji** (0.1.91): `emojiShortcodes` and `emoticons` (`Var[Boolean]`, both off by default) make emoji as the
+  document is typed, by the rules a `TextArea`'s follow (below, under Emoji in a field): `:tada:` 🎉 as its closing
+  colon is typed, with the `:smi` list of emoji under the editor (its keys taken before the editor's while it shows),
+  and `:)` 🙂 as a space, a line break or Enter is typed after it, where it stands alone as a word. The emoji keeps the
+  marks at that spot (bold, italic). Never in a code span or block, a link's words or address, an address, or beside an
+  inline picture; never while an input method is still composing; and only what the person types: never the document
+  the app sets, a suggestion taken, a picture put in or a paste (what a paste put in never converts, by typing after it
+  or as it is sent). A Backspace straight after puts back exactly what was typed, and that spot is not converted again.
+  `convertForSend()` makes a face the document ends with its emoji (one change undo takes back; not one pasted or
+  taken back), as a field's submit does: call it as the app sends, before reading `markdown` or `html`. Where the
+  document is edited as its Markdown (`Platform.richEditing` off), its text area does the same.
 - **Suggestions**: `editor.suggestion @= Some(markdown)` offers what might come next (a reply drafted for an empty
   message, the end of a sentence). It is drawn dimmed after the caret, never the document's, and the caret and the
   focus stay where they are. A screen reader hears "Suggestion: …. Tab to accept." Tab, `acceptSuggestion()`, or the
@@ -3132,7 +3143,19 @@ of its `completions` source (the one chosen in its name's place with a space aft
 `emoticons` makes `:)` 🙂 and the composer's other faces as a space or a new line is typed after them, or as the field
 is submitted. Backspace straight after either puts back what was typed. They work as the composer's do (see Composer:
 the same converter, `Emoji.convertTyped`), only on what the person types, never in a secret field or a read-only one,
-and only where the platform has a field of its own. The rich text editor does not have them yet.
+and only where the platform has a field of its own. The rich text editor has them too (`RichTextEditor`, 0.1.91).
+
+**A paste never converts (0.1.91).** In every field (a `TextInput`, a `TextArea`, a `Composer` and the rich text
+editor) only what the person types makes emoji: a paste never does, and neither does what it put in, by a space or a
+colon typed after it or as the words are sent or submitted, so a pasted log ending in `:)` stays exactly as written; a
+face typed after it still converts, and is sent as its emoji. A field knows a paste from its platform's own (the web's
+`paste` event, JavaFX's `paste`, Android's Paste and its keyboard's, Qt's and UIKit's, all heard before the words
+land, as `pasted` is asked), so words put in several at a time that are not a paste (an input method's commit,
+autocorrect) are typing, and a face they close converts. A phone keyboard's own clipboard chip types its words rather
+than pasting them, and a word dragged into a field is not a paste, so those are taken for typing. The converter
+remembers what was pasted in `EmojiTyped.pasted` (each a `PastedSpan(at, length)`, following the words as they
+change); `Emoji.convertTyped(…, pasted = true)` is a paste. A face typed at the end of a line above another now
+converts too (a space typed before a new line was taken for one beside a space).
 
 ```scala
 val note = new TextArea(placeholder = "Note")
@@ -4148,7 +4171,8 @@ in letters its emoji as a space or a new line is typed after it, or as the messa
 `a:b` or `std::`), and never in code (a span between backticks, a fenced block, either still open), in a link or in an
 address. A Backspace straight after a conversion puts back exactly what was typed, and that spot is not converted
 again, by more typing or by sending. Only what the person types is converted: what the app sets (`text`, `insert`, a
-queued message taken back to edit) never is, and a remote never converts. While a phone's keyboard is still composing
+queued message taken back to edit) never is, nor is a paste or what it put in (0.1.91: see A paste never converts,
+under Emoji in a field), and a remote never converts. While a phone's keyboard is still composing
 a word (Android, and the web between `compositionstart` and `compositionend`) nothing is converted until it commits it.
 The converter is one pure function every field shares, `Emoji.convertTyped(was, now, caret, last)`, which answers an
 `EmojiTyped` (the words, the caret, the `EmojiConversion` a Backspace takes back, the spots taken back) to hand to the

@@ -160,18 +160,26 @@ object Emoji {
     * the start or after a space. Neither in code (a span between backticks, or a block between fences, either still
     * open), in a link, or in an address. A Backspace straight after a conversion (`last.converted`) puts back what was
     * typed, and that spot is never converted again. A change not `typed` (one the app made, or a remote's) converts
-    * nothing, and the spots taken back follow it. `last` is what the change before came to (`EmojiTyped.none` for the
-    * first), and what this comes to is handed to the next.
+    * nothing, and the spots taken back follow it. A change `pasted` (the field heard a paste land: `InputView`) converts
+    * nothing either, and what it put in is remembered (`EmojiTyped.pasted`): a face or a name any of whose characters
+    * were pasted is never converted, by a space or a colon typed after it, or as the words are sent, so a pasted log
+    * ending in `:)` stays as it was written. Words put in several at a time but not pasted (an input method's commit,
+    * autocorrect, a page saying a few keys at once) are typed, and convert as keys do. `last` is what the change before
+    * came to (`EmojiTyped.none` for the first), and what this comes to is handed to the next.
     * {{{
     *   Emoji.convertTyped("hi :)", "hi :) ", 6).text   // "hi 🙂 "
     * }}} */
   def convertTyped(was: String, now: String, caret: Int, last: EmojiTyped = EmojiTyped.none,
-                   emojiShortcodes: Boolean = true, emoticons: Boolean = true, typed: Boolean = true): EmojiTyped = {
+                   emojiShortcodes: Boolean = true, emoticons: Boolean = true, typed: Boolean = true,
+                   pasted: Boolean = false): EmojiTyped = {
     val (first, removed, added) = changed(was, now)
     val undone = moved(last.undone, first, removed, added).filter(u => now.startsWith(u.typed, u.at))
-    val same = EmojiTyped(now, if (caret < 0 || caret > now.length) first + added else caret, None, undone)
-    val back = if (!typed || added != 0 || removed == 0) None else last.converted.flatMap(c => takenFrom(was, now, c, removed))
-    if (!typed) same
+    val followed = movedSpans(last.pasted, first, removed, added)
+    val spans = if (pasted && added > 0) latest(followed :+ PastedSpan(first, added)) else followed
+    val same = EmojiTyped(now, if (caret < 0 || caret > now.length) first + added else caret, None, undone, spans)
+    val back = if (!typed || pasted || added != 0 || removed == 0) None
+      else last.converted.flatMap(c => takenFrom(was, now, c, removed))
+    if (!typed || pasted) same
     else back match {
       case Some((c, at)) =>
         // a Backspace straight after one: what was typed, put back (and the space after a face, where it took that)
@@ -179,7 +187,8 @@ object Emoji {
         val tail = if (at + removed > c.at + c.emoji.length) c.after.length else 0
         val kept = moved(last.undone, c.at, c.emoji.length, c.typed.length).filter(u => words.startsWith(u.typed, u.at))
         val spots = kept :+ c   // (the last 32: drop, not takeRight, which the Roku compiler has not)
-        EmojiTyped(words, c.at + c.typed.length + tail, None, spots.drop(spots.length - 32))
+        EmojiTyped(words, c.at + c.typed.length + tail, None, spots.drop(spots.length - 32),
+          movedSpans(last.pasted, c.at, c.emoji.length, c.typed.length))
       case None if removed == 0 && added > 0 =>
         // (where the caret goes is found by what changed: a field may say where its caret is only once the change has
         // been heard, and a page may say a few keys at once)
@@ -187,27 +196,80 @@ object Emoji {
         val closing = now.charAt(end - 1)
         val colon = now.lastIndexOf(':', end - 1)
         if (emoticons && (closing == ' ' || closing == '\n'))
-          faceBefore(now, end - 1, undone).getOrElse(same)
-        else if (emojiShortcodes && colon >= first) nameBefore(now, colon + 1, end, undone).getOrElse(same)
+          faceBefore(now, end - 1, undone, spans).getOrElse(same)
+        else if (emojiShortcodes && colon >= first) nameBefore(now, colon + 1, end, undone, spans).getOrElse(same)
         else same
       case None => same
     }
   }
 
   /** `text` as it is sent, its last word made its emoji where it is a face (`faces`) standing alone, not yet closed by a
-    * space: as typing would have made it (`convertTyped`), but not where `last` says it was taken back. */
+    * space: as typing would have made it (`convertTyped`), but not where `last` says it was taken back, nor where any
+    * of it was pasted. */
   def convertSent(text: String, last: EmojiTyped = EmojiTyped.none): String =
-    if (text.isEmpty || space(text.charAt(text.length - 1))) text
-    else {
-      var start = text.length
-      while (start > 0 && !space(text.charAt(start - 1))) start -= 1
-      val word = text.substring(start)
-      face(word) match {
-        case Some(emoji) if plainAt(text, start) && !last.undone.exists(u => u.at == start && u.typed == word) =>
-          text.substring(0, start) + emoji
-        case _ => text
-      }
+    lastFace(text).filter(c => plainAt(text, c.at) && !held(last, c.at, c.typed)) match {
+      case Some(c) => text.substring(0, c.at) + c.emoji
+      case None => text
     }
+
+  /** Whether the paste the field heard (`words`, as the app's `pasted` hook let them land) is the change from `was` to
+    * `now`: something was put in, and it is those words (somewhere in `now`, as long as they are), or what was put in,
+    * without its spaces and new lines, begins them without theirs (a field that takes new lines out of what it is given,
+    * or cuts it short). So a paste the field did not take after all (the same words over themselves) is not taken for
+    * the key typed after it, which puts in one character where the paste would have put in its words. */
+  private[everyui] def landed(was: String, now: String, words: String): Boolean = {
+    val c = changed(was, now)
+    val put = now.substring(c._1, c._1 + c._3)
+    val bare = spaceless(put)
+    c._3 > 0 && words.nonEmpty &&
+      ((c._3 == words.length && now.indexOf(words) >= 0) || (bare.nonEmpty && spaceless(words).startsWith(bare)))
+  }
+
+  /** The face `text` ends with, where it is a word of its own (after a space or at the start) not yet closed by a space:
+    * where it starts, what it is and its emoji. Whether it is in plain words is not asked (`plainAt`). */
+  private[everyui] def lastFace(text: String): Option[EmojiConversion] =
+    if (text.isEmpty || space(text.charAt(text.length - 1))) None else faceEnding(text, text.length)
+
+  /** The face that ends at `end` in `text`, a word of its own (after a space, or at the start): where it starts, what it
+    * is and its emoji. Whether it is in plain words, or was taken back or pasted, is not asked. */
+  private[everyui] def faceEnding(text: String, end: Int): Option[EmojiConversion] = {
+    var start = end
+    while (start > 0 && !space(text.charAt(start - 1))) start -= 1
+    val word = text.substring(start, end)
+    face(word).map(emoji => EmojiConversion(start, word, emoji))
+  }
+
+  /** The `:name:` of an emoji whose closing colon ends at `end` in `text`, standing apart from the words around it:
+    * where it starts, the name with its colons, and its emoji. Whether it is in plain words is not asked. */
+  private[everyui] def nameEnding(text: String, end: Int): Option[EmojiConversion] = {
+    var start = end - 2
+    while (start >= 0 && nameChar(text.charAt(start))) start -= 1
+    if (start < 0 || text.charAt(start) != ':' || (start > 0 && wordy(text.charAt(start - 1)))) None
+    else named(text, start).filter(_._2 == end).map(n => EmojiConversion(start, text.substring(start, end), n._1))
+  }
+
+  /** Whether `word`, at `at`, is one `last` says is to be left as it is: taken back there by a Backspace, or pasted
+    * (any of its characters). */
+  private[everyui] def held(last: EmojiTyped, at: Int, word: String): Boolean =
+    last.undone.exists(u => u.at == at && u.typed == word) || pastedIn(last.pasted, at, at + word.length)
+
+  // whether any of `from` to `to` was pasted
+  private def pastedIn(spans: Vector[PastedSpan], from: Int, to: Int): Boolean =
+    spans.exists(s => s.at < to && from < s.at + s.length)
+
+  // `text` without its spaces, tabs and new lines
+  private def spaceless(text: String): String = {
+    val out = new StringBuilder
+    var i = 0
+    while (i < text.length) {
+      if (!space(text.charAt(i))) out.append(text.charAt(i))
+      i += 1
+    }
+    out.toString
+  }
+
+  // the last 32 of `spans` (drop, not takeRight, which the Roku compiler has not)
+  private def latest(spans: Vector[PastedSpan]): Vector[PastedSpan] = spans.drop(spans.length - 32)
 
   /** Whether the spot `at` in `text` is in its plain words, where what is typed may become an emoji: not in code (a
     * span between backticks, or one still open on its line; a block between lines of three backticks or tildes, or one
@@ -272,34 +334,29 @@ object Emoji {
   }
 
   // the face that ends at `end` in `text` (where a space or a new line was just typed) as its emoji, the caret after
-  // that space, where it stands alone in plain words and was not taken back there
-  private def faceBefore(text: String, end: Int, undone: Vector[EmojiConversion]): Option[EmojiTyped] = {
-    var start = end
-    while (start > 0 && !space(text.charAt(start - 1))) start -= 1
-    val word = text.substring(start, end)
-    // (a space typed beside one already there leaves the face before them as it was)
-    val beside = end + 1 < text.length && space(text.charAt(end + 1))
-    face(word).filter(_ => !beside && plainAt(text, start) && !undone.exists(u => u.at == start && u.typed == word))
-      .map { emoji =>
-        EmojiTyped(text.substring(0, start) + emoji + text.substring(end), start + emoji.length + 1,
-          Some(EmojiConversion(start, word, emoji, text.substring(end, end + 1))),
-          moved(undone, start, word.length, emoji.length))
-      }
+  // that space, where it stands alone in plain words and was neither taken back nor pasted there
+  private def faceBefore(text: String, end: Int, undone: Vector[EmojiConversion],
+                         spans: Vector[PastedSpan]): Option[EmojiTyped] = {
+    // (a space typed beside one already there leaves the face before them as it was; a new line after it, the next
+    // line's, does not: a face typed at the end of a line above another converts as one on the last line does)
+    val beside = end + 1 < text.length && (text.charAt(end + 1) == ' ' || text.charAt(end + 1) == '\t')
+    val kept = EmojiTyped(text, 0, None, undone, spans)
+    faceEnding(text, end).filter(c => !beside && plainAt(text, c.at) && !held(kept, c.at, c.typed)).map { c =>
+      EmojiTyped(text.substring(0, c.at) + c.emoji + text.substring(end), c.at + c.emoji.length + 1,
+        Some(EmojiConversion(c.at, c.typed, c.emoji, text.substring(end, end + 1))),
+        moved(undone, c.at, c.typed.length, c.emoji.length), movedSpans(spans, c.at, c.typed.length, c.emoji.length))
+    }
   }
 
   // the `:name:` whose closing colon was just typed, ending at `end` in `text`, as its emoji, the caret where the
-  // typing ended (`typedTo`) less the name, where it stands apart in plain words and was not taken back there
-  private def nameBefore(text: String, end: Int, typedTo: Int, undone: Vector[EmojiConversion]): Option[EmojiTyped] = {
-    var start = end - 2
-    while (start >= 0 && nameChar(text.charAt(start))) start -= 1
-    if (start < 0 || text.charAt(start) != ':' || (start > 0 && wordy(text.charAt(start - 1)))) None
-    else {
-      val word = text.substring(start, end)
-      named(text, start).filter(_._2 == end)
-        .filter(_ => plainAt(text, start) && !undone.exists(u => u.at == start && u.typed == word)).map { case (emoji, _) =>
-          EmojiTyped(text.substring(0, start) + emoji + text.substring(end), typedTo - word.length + emoji.length,
-            Some(EmojiConversion(start, word, emoji)), moved(undone, start, word.length, emoji.length))
-        }
+  // typing ended (`typedTo`) less the name, where it stands apart in plain words and was neither taken back nor pasted
+  // there
+  private def nameBefore(text: String, end: Int, typedTo: Int, undone: Vector[EmojiConversion],
+                         spans: Vector[PastedSpan]): Option[EmojiTyped] = {
+    val kept = EmojiTyped(text, 0, None, undone, spans)
+    nameEnding(text, end).filter(c => plainAt(text, c.at) && !held(kept, c.at, c.typed)).map { c =>
+      EmojiTyped(text.substring(0, c.at) + c.emoji + text.substring(end), typedTo - c.typed.length + c.emoji.length,
+        Some(c), moved(undone, c.at, c.typed.length, c.emoji.length), movedSpans(spans, c.at, c.typed.length, c.emoji.length))
     }
   }
 
@@ -336,6 +393,21 @@ object Emoji {
       if (at >= s.at + s.typed.length) Vector(s)
       else if (at + removed <= s.at) Vector(s.copy(at = s.at + added - removed))
       else Vector.empty
+    }
+
+  // the stretches pasted (`spans`) where they are after `removed` characters at `at` were replaced by `added`: what the
+  // change took of one is no longer in it, and what it put in is not (typed inside a paste, or after it, is typed)
+  private def movedSpans(spans: Vector[PastedSpan], at: Int, removed: Int, added: Int): Vector[PastedSpan] =
+    if (spans.isEmpty || (removed == 0 && added == 0)) spans
+    else spans.flatMap { s =>
+      val end = s.at + s.length
+      if (at >= end) Vector(s)
+      else if (at + removed <= s.at) Vector(PastedSpan(s.at + added - removed, s.length))
+      else {
+        val before = if (at > s.at) Vector(PastedSpan(s.at, at - s.at)) else Vector.empty[PastedSpan]
+        val after = if (at + removed < end) Vector(PastedSpan(at + added, end - at - removed)) else Vector.empty[PastedSpan]
+        before ++ after
+      }
     }
 
   // the end of the line `at` is on: its new line, or the end of `text`

@@ -10,9 +10,10 @@ import reactify.*
   * [[TextArea]] and a [[everyui.component.TextInput]], on every platform: an emoji's `:name:` becomes the emoji as its
   * closing colon is typed (`shortcodes`), a face (`:)`) as a space or a new line is typed after it (`faces`), and a
   * Backspace straight after either puts back what was typed. `value` is the field's words: what the person types is
-  * handed to `typed`, and any other change to `value` (the app's) converts nothing. A conversion is made a turn after
-  * the change it answers (the platform's field is still making it), where nothing has changed the words since, the
-  * caret of the platform's field (`input`) put after it. While an input method is still composing words in the field
+  * handed to `typed`, and any other change to `value` (the app's) converts nothing; nor does a paste (the platform's
+  * field says it heard one: `InputView.takePaste`), whose words are never converted, by typing after them or as they
+  * are sent. A conversion is made a turn after the change it answers (the platform's field is still making it), where
+  * nothing has changed the words since, the caret of the platform's field (`input`) put after it. While an input method is still composing words in the field
   * (`InputView.composing`: a phone's keyboard) nothing is converted, and once it has committed them the change since
   * the words it last committed is converted as one. */
 private[everyui] class EmojiTyping(value: Var[String], input: Option[InputView], shortcodes: () => Boolean,
@@ -33,7 +34,12 @@ private[everyui] class EmojiTyping(value: Var[String], input: Option[InputView],
     else if (!(typing && input.exists(_.composing))) {
       val was = before
       before = now
-      state = Emoji.convertTyped(was, now, input.map(_.caret).getOrElse(now.length), state, shortcodes(), faces(), typing)
+      // a paste the field heard landing just before this change, which is it: never converted, and what it put in
+      // never is (`Emoji.convertTyped`'s `pasted`). Several characters put in at once without one (an input method's
+      // commit, autocorrect) are typed, so a face the person closes with a space still converts
+      val paste = typing && input.flatMap(_.takePaste()).exists(w => Emoji.landed(was, now, w))
+      state = Emoji.convertTyped(was, now, input.map(_.caret).getOrElse(now.length), state, shortcodes(), faces(), typing,
+        paste)
       if (state.text != now) swap(now, state.text, state.caret)
     }
   }

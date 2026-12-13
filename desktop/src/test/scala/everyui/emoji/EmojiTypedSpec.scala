@@ -7,7 +7,8 @@ import org.scalatest.wordspec.AnyWordSpec
   * as a space or a new line is typed after it, and nothing else does (not `B)`); a name as its closing colon is typed;
   * only where it stands alone as a word, never in code, a link or an address; a Backspace straight after puts back what
   * was typed, and that spot is not converted again, by typing or by sending; and a change the app makes converts
-  * nothing. */
+  * nothing, nor does a paste, whose words are never converted, by typing after them or by sending; words put in
+  * several at a time but not pasted (an input method's commit) convert as typing does. */
 class EmojiTypedSpec extends AnyWordSpec with Matchers {
   // `words` typed a character at a time at the caret of `from`, each change converted as a field converts it
   private def typed(words: String, from: EmojiTyped = EmojiTyped.none): EmojiTyped = {
@@ -30,6 +31,13 @@ class EmojiTypedSpec extends AnyWordSpec with Matchers {
   // `words` put in place of what the field holds by the app, the caret after them
   private def set(s: EmojiTyped, words: String, caret: Int): EmojiTyped =
     Emoji.convertTyped(s.text, words, caret, s, typed = false)
+
+  // `words` pasted by the person over `from` to `to` (the caret, where they are the same), the caret after them
+  private def paste(s: EmojiTyped, words: String, from: Int, to: Int = -1): EmojiTyped = {
+    val end = if (to < 0) from else to
+    val now = s.text.substring(0, from) + words + s.text.substring(end)
+    Emoji.convertTyped(s.text, now, from + words.length, s, pasted = true)
+  }
 
   "Typing a face" should {
     "make each face its emoji as a space is typed after it, the caret after the space" in {
@@ -86,6 +94,9 @@ class EmojiTypedSpec extends AnyWordSpec with Matchers {
     "leave a face be where the space is typed beside one already there" in {
       Emoji.convertTyped(":) x", ":)  x", 3).text shouldBe ":)  x"
       Emoji.convertTyped("hi :) ", "hi :)  ", 7).text shouldBe "hi :)  "
+    }
+    "make one at the end of a line above another its emoji" in {
+      Emoji.convertTyped("hi :)\nmore", "hi :) \nmore", 6).text shouldBe "hi 🙂 \nmore"
     }
     "make a face its emoji where a few keys come at once" in {
       Emoji.convertTyped("hi", "hi :) ", 6).text shouldBe "hi 🙂 "
@@ -238,6 +249,80 @@ class EmojiTypedSpec extends AnyWordSpec with Matchers {
       Emoji.convertSent("`x :)") shouldBe "`x :)"
       Emoji.convertSent("```\n:)") shouldBe "```\n:)"
       Emoji.convertSent("") shouldBe ""
+    }
+  }
+
+  "A paste" should {
+    "never be converted, a face or a name it ends with left as it was written" in {
+      val face = paste(EmojiTyped.none, "log :) ", 0)
+      face.text shouldBe "log :) "
+      face.converted shouldBe None
+      face.pasted shouldBe Vector(PastedSpan(0, 7))
+      paste(EmojiTyped.none, "Shipped :tada:", 0).text shouldBe "Shipped :tada:"
+      // over what was chosen: what it put in is what was pasted
+      val over = paste(typed("ab"), ":tada:", 1, 2)
+      over.text shouldBe "a:tada:"
+      over.pasted shouldBe Vector(PastedSpan(1, 6))
+    }
+    "leave what it put in as it is when a space or a colon is typed after it" in {
+      val s = paste(EmojiTyped.none, "log :)", 0)
+      typed(" ", s).text shouldBe "log :) "
+      typed("\n", s).text shouldBe "log :)\n"
+      val name = paste(EmojiTyped.none, "see :tada", 0)
+      typed(":", name).text shouldBe "see :tada:"
+      // a name begun by typing and ended by a paste, or begun by a paste and closed by typing
+      val half = paste(typed("go :ta"), "da", 6)
+      typed(":", half).text shouldBe "go :tada:"
+    }
+    "not be made an emoji as the words are sent, where a face typed after it is" in {
+      val s = paste(EmojiTyped.none, "tail -f app.log :)", 0)
+      Emoji.convertSent(s.text, s) shouldBe "tail -f app.log :)"
+      val more = typed(" ok :)", s)
+      more.text shouldBe "tail -f app.log :) ok :)"
+      Emoji.convertSent(more.text, more) shouldBe "tail -f app.log :) ok 🙂"
+    }
+    "leave faces typed before it and after it to be made" in {
+      val s = paste(typed("hi "), "see log", 3)
+      typed(" :) ", s).text shouldBe "hi see log 🙂 "
+      val before = typed(":) ", EmojiTyped.none)
+      before.text shouldBe "🙂 "
+      paste(before, ":(", before.caret).text shouldBe "🙂 :("
+    }
+    "follow the words as they change around it, and lose what is changed in it" in {
+      val s = paste(EmojiTyped.none, ":) x", 0)
+      // typed before it: moved on, and still not sent as an emoji
+      val log = paste(EmojiTyped.none, "log :)", 0)
+      val moved = Emoji.convertTyped(log.text, "a log :)", 2, log)
+      moved.pasted shouldBe Vector(PastedSpan(2, 6))
+      Emoji.convertSent(moved.text, moved) shouldBe "a log :)"
+      // typed inside it: what is typed there is not pasted, what is either side of it still is
+      val inside = Emoji.convertTyped(s.text, ":)y x", 3, s)
+      inside.pasted shouldBe Vector(PastedSpan(0, 2), PastedSpan(3, 2))
+      // the app's change over all of it: gone
+      set(s, "new words", 9).pasted shouldBe Vector.empty
+      // and a Backspace after a conversion beside it keeps it where it is
+      val b = backspace(typed(" :) ", s))
+      b.text shouldBe ":) x :) "
+      b.pasted shouldBe Vector(PastedSpan(0, 4))
+    }
+    "be told from a key typed after a paste that did not land" in {
+      Emoji.landed("ab", "aXYb", "XY") shouldBe true
+      // (put in where the change could be found in more than one place, and found elsewhere)
+      Emoji.landed("ab", "abab", "ba") shouldBe true
+      // a field that takes new lines out of what is pasted, or cuts it short
+      Emoji.landed("", "one two", "one\ntwo") shouldBe true
+      Emoji.landed("", "one", "one two") shouldBe true
+      Emoji.landed("log", "logx", "log") shouldBe false
+      Emoji.landed("ab", "a", "XY") shouldBe false
+      Emoji.landed("ab", "ab ", "XY") shouldBe false
+    }
+  }
+
+  "Words put in several at a time, not pasted" should {
+    "convert as typing does: an input method's commit, autocorrect" in {
+      Emoji.convertTyped("hi", "hi :) ", 6).text shouldBe "hi 🙂 "
+      Emoji.convertTyped("ok", "ok :tada:", 9).text shouldBe "ok 🎉"
+      Emoji.convertTyped("hi", "hi :) ", 6).pasted shouldBe Vector.empty
     }
   }
 

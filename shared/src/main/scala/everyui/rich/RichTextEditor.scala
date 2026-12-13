@@ -71,6 +71,18 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
   val suggestion: Var[Option[String]] = own(Var(None))
   /** Each suggestion taken, its Markdown. */
   val suggestionAccepted: Channel[String] = Channel[String]
+  /** Whether an emoji's name typed between colons (`:tada:`) becomes the emoji as its closing colon is typed, with a
+    * list of the emoji whose names start with what follows a colon, after two letters; and a Backspace straight after
+    * one puts the name back. As a [[everyui.text.TextArea]]'s `emojiShortcodes` does, by the same rules: only what is
+    * typed (never the document the app sets, a suggestion taken, a picture put in or a paste), never while an input
+    * method is still composing, and never in code (a code span or block), a link's words or address, an address or
+    * beside a picture. The emoji keeps the marks of the name it replaces. Off, the default. */
+  val emojiShortcodes: Var[Boolean] = own(Var(false))
+  /** Whether a face typed in letters (`:)`, `;)`, `:D`, `<3`: `everyui.emoji.Emoji.faces`) becomes its emoji as a space
+    * or a new line is typed after it, where it stands alone as a word; a Backspace straight after puts back what was
+    * typed, and that spot is left as it is from then on. By the rules `emojiShortcodes` follows; and a face the
+    * document ends with is made its emoji as it is sent (`convertForSend`), but for one pasted. Off, the default. */
+  val emoticons: Var[Boolean] = own(Var(false))
 
   // the marks the next words typed are given, toggled at a caret before they are typed; gone as the caret moves
   private val pendingMarks: Var[Option[Set[Mark]]] = own(Var(None))
@@ -94,14 +106,21 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
   private val markdownArea: Option[TextArea] =
     if (rich) None else Some(new TextArea(width = width, grow = grow, minHeight = minHeight, maxHeight = maxHeight))
 
+  // emoji made as the document is typed on the surface (`emojiShortcodes`, `emoticons`: `RichEmojiTyping`), and its
+  // list of emoji for a name being typed, made the first time names are turned on. Where the document is edited as its
+  // Markdown, the text area makes them, and lists them, itself
+  private val emoji: Option[RichEmojiTyping] = if (rich) Some(new RichEmojiTyping(start)) else None
+  private var emojiList: Option[RichEmojiCompletion] = None
+
   size.width @= width
   surface.foreach { s =>
     s.size.width := size.width()
     s.size.height := size.height()
     size.height @= minHeight
     s.node.onRichInput(heard)
-    // its keys as commands (`RichTextEditor.keys`), which the surface asks before it types a press
-    s.node.onRichKeys(e => keys.find(e, this) match {
+    // its keys as commands (`RichTextEditor.keys`), which the surface asks before it types a press; while its list of
+    // emoji shows, the list's keys first
+    s.node.onRichKeys(e => if (emojiList.exists(_.key(e))) true else keys.find(e, this) match {
       case Some(run) =>
         run()
         true
@@ -145,10 +164,18 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
       area.value @= d.typed
       chosen.foreach(c => area.field.foreach(_.select(c.start, c.end)))
     })
+    // emoji made as it is typed, and listed, by the text area itself, by the same rules as on the surface
+    area.emojiShortcodes := emojiShortcodes() && !readOnly()
+    area.emoticons := emoticons() && !readOnly()
     size.height := area.size.height()
     children += area
   }
   selection.attach(_ => pendingMarks @= None)
+  // every change to the document followed (the spots taken back, the stretches pasted)
+  document.attach(d => emoji.foreach(_.follow(d)))
+  emojiShortcodes.attach(on => if (on && emojiList.isEmpty) surface.foreach { s =>
+    emojiList = Some(new RichEmojiCompletion(this, s, (range, words, offset) => completedName(range, words, offset)))
+  })
 
   // ---- a suggestion ----
 
@@ -215,6 +242,22 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
   def setMarkdown(source: String, atEnd: Boolean = false): Unit = {
     val d = RichDoc.fromMarkdown(source)
     change(d, RichRange.at(if (atEnd) d.end else RichPos(0, 0)), "set")
+  }
+
+  /** The face the document ends with made its emoji, as the app sends what the editor holds: call it before reading
+    * `markdown` or `html` to send them, as a message is sent from a [[everyui.text.TextArea]] (its submit). As typing
+    * would have made it (`emoticons`), where it stands alone as a word in plain words, but not where a Backspace took
+    * it back, nor where it was pasted (a pasted log ending in `:)` stays as it was written). One change undo takes
+    * back; nothing where `emoticons` is off or the editor is read-only. */
+  def convertForSend(): Unit = if (emoticons() && !readOnly()) {
+    markdownArea.foreach(_.sendEmoji())
+    emoji.foreach { e =>
+      val now = document()
+      e.sent(now).foreach { next =>
+        val atEnd = selection().end == now.end
+        change(next, if (atEnd) RichRange.at(next.end) else selection(), "emoji")
+      }
+    }
   }
 
   /** The suggestion made the document's, after the caret (or at the end, where the document is edited as Markdown), as
@@ -301,32 +344,50 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
       shortcut match {
         case Some((next, place)) => change(next, RichRange.at(place), "kind")
         // a space ends a run of typing, so undo takes back a word at a time
-        case None => change(d, RichRange.at(caret), if (words.exists(_.isWhitespace)) "spaced" else "type")
+        case None => typedChange(d, caret, if (words.exists(_.isWhitespace)) "spaced" else "type")
       }
-    case RichInput.Deleted(range, backward, _) =>
+    case RichInput.Deleted(range, backward, byWord) =>
       val doc = document()
-      val (d, caret) =
-        if (!range.collapsed) doc.delete(range)
-        else if (backward) doc.backspace(range.start)
-        else {
-          val p = doc.clamp(range.start)
-          val b = doc.blocks(p.block)
-          if (p.offset < b.length) doc.delete(RichRange(p, RichPos(p.block, p.offset + 1)))
-          else if (p.block < doc.blocks.length - 1) doc.delete(RichRange(p, RichPos(p.block + 1, 0)))
-          else (doc, p)
-        }
-      change(d, RichRange.at(caret), "delete")
+      // a Backspace straight after an emoji typing made: what was typed, put back. The surface says the character it
+      // takes (an emoji's two halves, as a browser targets them) or the caret alone; where nothing was chosen, the caret
+      // is where that character ends
+      val caretAt = if (range.collapsed) Some(range.start) else if (selection().collapsed) Some(range.end) else None
+      val undoing = if (backward && !byWord) caretAt.flatMap(at => emoji.flatMap(_.backspace(doc, at))) else None
+      undoing match {
+        case Some(back) =>
+          change(back._1, RichRange.at(back._2), "delete")
+          emoji.foreach(_.undone(back._3))
+        case None =>
+          val (d, caret) =
+            if (!range.collapsed) doc.delete(range)
+            else if (backward) doc.backspace(range.start)
+            else {
+              val p = doc.clamp(range.start)
+              val b = doc.blocks(p.block)
+              if (p.offset < b.length) doc.delete(RichRange(p, RichPos(p.block, p.offset + 1)))
+              else if (p.block < doc.blocks.length - 1) doc.delete(RichRange(p, RichPos(p.block + 1, 0)))
+              else (doc, p)
+            }
+          change(d, RichRange.at(caret), "delete")
+      }
     case RichInput.Split(range) =>
-      val (d, caret) = document().split(range)
-      change(d, RichRange.at(caret), "split")
+      val before = document()
+      val (d, caret) = before.split(range)
+      // (Enter in an empty list item, which ends the list, makes no new line, and closes no face)
+      if (d.blocks.length > before.blocks.length) typedChange(d, caret, "split")
+      else change(d, RichRange.at(caret), "split")
     case RichInput.LineBreak(range) =>
       val (d, caret) = document().typed(range, "\n", marks())
-      change(d, RichRange.at(caret), "type")
+      typedChange(d, caret, "type")
     case RichInput.Pasted(range, html, text) =>
       val read = if (html.trim.nonEmpty) RichDoc.fromHtml(html) else RichDoc.plain(text)
       val landed = pasting().map(f => f(read)).getOrElse(read)
       val (d, caret) = document().insert(range, landed)
-      change(d, RichRange.at(caret), "paste")
+      // what it puts in is pasted, and never made emoji
+      emoji match {
+        case Some(e) => e.pasted(() => change(d, RichRange.at(caret), "paste"))
+        case None => change(d, RichRange.at(caret), "paste")
+      }
     case RichInput.Pictures(range, found) =>
       select(range)
       found.foreach { case (mime, bytes) =>
@@ -369,6 +430,27 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
     }
   }
 
+  // `d`, as typing made it with the caret at `caret`, shown as a change (`what`), with the face or the name it closes
+  // made its emoji where the surface makes them and no input method is still composing there (the surface says what
+  // one composed only once it is done, as typing)
+  private def typedChange(d: RichDoc, caret: RichPos, what: String): Unit = {
+    val made = if (readOnly() || (!emojiShortcodes() && !emoticons()) || surface.exists(_.node.inputComposing())) None
+      else emoji.flatMap(_.typed(d, caret, emojiShortcodes(), emoticons()))
+    made match {
+      case Some(m) =>
+        change(m._1, RichRange.at(m._2), what)
+        emoji.foreach(_.made(m._3))
+      case None => change(d, RichRange.at(caret), what)
+    }
+  }
+
+  // an emoji chosen from its list in the name's place (`range`), with the marks the name had, the caret at `offset` in
+  // its block, as one change undo takes back
+  private def completedName(range: RichRange, words: String, offset: Int): Unit = if (!readOnly()) {
+    val placed = document().typed(range, words, document().marksIn(range))
+    change(placed._1, RichRange.at(RichPos(range.start.block, offset)), "spaced")
+  }
+
   // a change made: the document and the caret, and a step for undo (typing run together while it goes on)
   private def change(next: RichDoc, caret: RichRange, what: String): Unit = {
     val now = Platform.ticks()
@@ -400,6 +482,12 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
 
   /** The editor's surface, focused with the caret where it was. */
   override def focus(): Unit = surface.map(_.focus()).getOrElse(markdownArea.foreach(_.focus()))
+
+  override def dispose(): Unit = {
+    // (its list of emoji is the window's, not its own)
+    emojiList.foreach(_.close())
+    super.dispose()
+  }
 
   override def kind: String = "RichTextEditor"
 }
