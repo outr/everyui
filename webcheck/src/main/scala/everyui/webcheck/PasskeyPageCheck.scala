@@ -19,8 +19,9 @@ import java.util.concurrent.CopyOnWriteArrayList
   * answer carrying the request's state and the credential as `toJSON()` writes it (its clientDataJSON a
   * webauthn.create on the page's own origin, with the request's challenge, and an attestationObject); a sign-in with
   * it, an assertion (webauthn.get, the challenge, a signature); the person's Cancel answered as cancelled; a request
-  * whose answer is not the loopback refused, the page answering nowhere; and the request gone from the address.
-  * Exits 1 where a check fails.
+  * whose answer is not the loopback refused, the page answering nowhere; the request gone from the address; the
+  * passkey made with a PRF (its authenticator has one: `hasPrf`), and two sign-ins with the same salt, each posted to
+  * the loopback in a form's body with 32 bytes, the same both times. Exits 1 where a check fails.
   *
   *   PasskeyPageCheck [--chrome <binary>]
   */
@@ -54,9 +55,13 @@ object PasskeyPageCheck extends RapidApp {
     site.start()
     // the app's loopback, hearing each answer's query
     val answers = new CopyOnWriteArrayList[String]()
+    // and how each came: a GET, or a form posted (a credential with its PRF's results), its body heard as a query
+    val methods = new CopyOnWriteArrayList[String]()
     val app = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
     app.createContext("/everyui-passkey", (x: HttpExchange) => try {
-      answers.add(Option(x.getRequestURI.getRawQuery).getOrElse(""))
+      methods.add(x.getRequestMethod)
+      answers.add(if (x.getRequestMethod == "POST") new String(x.getRequestBody.readAllBytes(), UTF_8)
+        else Option(x.getRequestURI.getRawQuery).getOrElse(""))
       val bytes = "<!doctype html><p>done</p>".getBytes(UTF_8)
       x.sendResponseHeaders(200, bytes.length.toLong)
       x.getResponseBody.write(bytes)
@@ -85,13 +90,14 @@ object PasskeyPageCheck extends RapidApp {
     val creation = "{\"publicKey\":{\"challenge\":\"" + challenge + "\",\"rp\":{\"name\":\"Check\",\"id\":\"localhost\"}," +
       "\"user\":{\"id\":\"" + b64u("user-1".getBytes(UTF_8)) + "\",\"name\":\"ada\",\"displayName\":\"Ada\"}," +
       "\"pubKeyCredParams\":[{\"type\":\"public-key\",\"alg\":-7}],\"authenticatorSelection\":" +
-      "{\"residentKey\":\"preferred\",\"userVerification\":\"preferred\"},\"timeout\":60000}}"
+      "{\"residentKey\":\"preferred\",\"userVerification\":\"preferred\"},\"timeout\":60000,\"extensions\":{\"prf\":{}}}}"
 
     val all = DevTools.around(chrome) { b =>
       for {
         _ <- b.send("WebAuthn.enable", obj("enableUI" -> bool(false)))
         added <- b.send("WebAuthn.addVirtualAuthenticator", obj("options" -> obj("protocol" -> str("ctap2"),
           "transport" -> str("internal"), "hasResidentKey" -> bool(true), "hasUserVerification" -> bool(true),
+          "hasPrf" -> bool(true),
           "isUserVerified" -> bool(true), "automaticPresenceSimulation" -> bool(true))))
         authenticator = added("authenticatorId").asString
         // a passkey made
@@ -108,6 +114,8 @@ object PasskeyPageCheck extends RapidApp {
             c("type").asString == "webauthn.create" && c("origin").asString == origin && c("challenge").asString == challenge)
           check("an attestationObject, its id and type", madeCredential("response").get("attestationObject").nonEmpty &&
             madeCredential("type").asString == "public-key" && madeCredential("id").asString.nonEmpty)
+          check("its passkey has a PRF (clientExtensionResults.prf.enabled)",
+            scala.util.Try(madeCredential("clientExtensionResults")("prf")("enabled").asBoolean).getOrElse(false))
           check("the request gone from the page's address (" + address.toString + ")", !address.toString.contains("everyui="))
         }
         id = madeCredential("id").asString
@@ -139,6 +147,25 @@ object PasskeyPageCheck extends RapidApp {
         title <- b.value("return document.getElementById('title').textContent")
         _ = check("a request that answers elsewhere refused, and nothing answered (" + title.toString + ")",
           title.toString.contains("not complete") && answers.size == 3)
+        // a sign-in with a PRF's salt, twice: its result posted in a form's body, 32 bytes, the same each time
+        _ <- b.send("WebAuthn.setAutomaticPresenceSimulation", obj("authenticatorId" -> str(authenticator), "enabled" -> bool(true)))
+        salted = "{\"challenge\":\"" + challenge + "\",\"rpId\":\"localhost\",\"allowCredentials\":[{\"type\":" +
+          "\"public-key\",\"id\":\"" + id + "\"}],\"userVerification\":\"preferred\",\"timeout\":60000," +
+          "\"extensions\":{\"prf\":{\"eval\":{\"first\":\"" + b64u("a salt of the app's".getBytes(UTF_8)) + "\"}}}}"
+        // (a query of its own: the page is still open, its fragment gone, and a new fragment alone would not load it again)
+        _ <- b.navigate(page + "?prf=1" + fragment("get", salted, "state-five", back))
+        once <- answered(4)
+        _ <- b.navigate(page + "?prf=2" + fragment("get", salted, "state-six", back))
+        twice <- answered(5)
+        _ = {
+          def first(i: Int): String = scala.util.Try(
+            credential(query(answers.get(i)))("clientExtensionResults")("prf")("results")("first").asString).getOrElse("")
+          check("a sign-in with a PRF's salt posts its answer in a form's body, with its state",
+            once && methods.get(3) == "POST" && query(answers.get(3)).get("state").contains("state-five"))
+          check("its result 32 bytes, as base64url", first(3).nonEmpty && unb64u(first(3)).length == 32)
+          check("the same passkey and salt give the same result",
+            twice && methods.get(4) == "POST" && first(4).nonEmpty && first(4) == first(3))
+        }
         _ = check("no error in the page: " + b.lines.toArray.mkString(" | "), !b.lines.toArray.exists(_.toString.contains("[uncaught]")))
       } yield ()
     }

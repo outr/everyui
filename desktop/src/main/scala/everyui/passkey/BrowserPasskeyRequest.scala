@@ -90,17 +90,27 @@ final class BrowserPasskeyRequest(seconds: Double, words: String => String,
     socket.setSoTimeout(5000)
     val in = new BufferedReader(new InputStreamReader(socket.getInputStream, UTF_8))
     val line = Option(in.readLine()).getOrElse("")
-    // the headers read through, unused
+    // the headers read through, only the length of a form's body kept
+    var length = 0
     var header = in.readLine()
-    while (header != null && header.nonEmpty) header = in.readLine()
+    while (header != null && header.nonEmpty) {
+      val colon = header.indexOf(':')
+      if (colon > 0 && header.substring(0, colon).trim.equalsIgnoreCase("Content-Length"))
+        length = header.substring(colon + 1).trim.toIntOption.getOrElse(0)
+      header = in.readLine()
+    }
     val words = line.split(" ")
     val method = words.headOption.getOrElse("")
     val target = words.lift(1).getOrElse("")
     val path = target.takeWhile(_ != '?')
-    val query = BrowserPasskeyRequest.query(target.dropWhile(_ != '?').drop(1))
+    // a credential with its PRF's results comes in a form's body (never an address, which the browser keeps in its
+    // history); everything else in the address's query
+    val query =
+      if (method == "POST") BrowserPasskeyRequest.query(BrowserPasskeyRequest.body(in, length))
+      else BrowserPasskeyRequest.query(target.dropWhile(_ != '?').drop(1))
     val (status, body, result) =
       if (path != BrowserPasskeys.Answer) ("404 Not Found", "", None)
-      else if (method != "GET") ("405 Method Not Allowed", "", None)
+      else if (method != "GET" && method != "POST") ("405 Method Not Allowed", "", None)
       else if (!query.get("state").exists(s => BrowserPasskeyRequest.same(s, state))) ("400 Bad Request", expiredPage, None)
       else BrowserPasskeyRequest.result(query) match {
         case None => ("400 Bad Request", expiredPage, None)
@@ -129,6 +139,23 @@ object BrowserPasskeyRequest {
     def decode(s: String): String = if (s.isEmpty) s else try URLDecoder.decode(s, "UTF-8") catch { case _: Exception => s }
     decode(k) -> decode(v)
   }.toMap
+
+  /** The most of a form's body read: a credential's JSON is a few kilobytes. */
+  val MaxBody: Int = 256 * 1024
+
+  /** A form's body (`application/x-www-form-urlencoded`, all ASCII, so its characters are its bytes): `length` of
+    * them, at most MaxBody, or as many as came before the browser stopped. */
+  def body(in: java.io.Reader, length: Int): String = {
+    val wanted = math.min(math.max(length, 0), MaxBody)
+    val chars = new Array[Char](wanted)
+    var got = 0
+    var more = true
+    while (more && got < wanted) {
+      val n = in.read(chars, got, wanted - got)
+      if (n < 0) more = false else got += n
+    }
+    new String(chars, 0, got)
+  }
 
   /** The same state, compared in a time that says nothing of where they differ. */
   def same(a: String, b: String): Boolean = a.nonEmpty && b.nonEmpty && {

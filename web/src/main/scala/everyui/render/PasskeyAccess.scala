@@ -1,6 +1,6 @@
 package everyui.render
 
-import everyui.passkey.PasskeyResult
+import everyui.passkey.{PasskeyPrf, PasskeyResult, PrfRequest}
 import org.scalajs.dom
 
 import scala.scalajs.js
@@ -22,13 +22,13 @@ object PasskeyAccess {
   def supported(): Boolean = dom.window.asInstanceOf[js.Dynamic].isSecureContext.asInstanceOf[Boolean] &&
     js.typeOf(publicKeyCredential) == "function" && !js.isUndefined(credentials)
 
-  def create(options: String, done: PasskeyResult => Unit): Unit =
-    ask(options, done) { json =>
+  def create(options: String, prf: Option[PrfRequest], done: PasskeyResult => Unit): Unit =
+    ask(PasskeyPrf.request(options, prf, creating = true), done) { json =>
       js.Dynamic.literal(publicKey = parsed(json, "parseCreationOptionsFromJSON", decodeCreation))
     }(credentials.create(_))
 
-  def get(options: String, done: PasskeyResult => Unit): Unit =
-    ask(options, done) { json =>
+  def get(options: String, prf: Option[PrfRequest], done: PasskeyResult => Unit): Unit =
+    ask(PasskeyPrf.request(options, prf, creating = false), done) { json =>
       js.Dynamic.literal(publicKey = parsed(json, "parseRequestOptionsFromJSON", decodeRequest))
     }(credentials.get(_))
 
@@ -38,10 +38,10 @@ object PasskeyAccess {
       .`then`[Unit]((available: Boolean) => done(available))
       .`catch`[Unit]((_: Any) => done(false))
 
-  def autofill(options: String, done: PasskeyResult => Unit): Unit =
+  def autofill(options: String, prf: Option[PrfRequest], done: PasskeyResult => Unit): Unit =
     autofillable { available =>
       if (!available) done(PasskeyResult.PasskeyUnsupported)
-      else ask(options, done) { json =>
+      else ask(PasskeyPrf.request(options, prf, creating = false), done) { json =>
         js.Dynamic.literal(publicKey = parsed(json, "parseRequestOptionsFromJSON", decodeRequest), mediation = "conditional")
       }(credentials.get(_))
     }
@@ -64,7 +64,8 @@ object PasskeyAccess {
           start(req).asInstanceOf[js.Promise[js.Dynamic]]
             .`then`[Unit] { (credential: js.Dynamic) =>
               if (waiting.exists(_ eq abort)) waiting = None
-              done(if (credential == null) PasskeyResult.PasskeyCancelled else PasskeyResult.Credential(json(credential)))
+              done(if (credential == null) PasskeyResult.PasskeyCancelled
+                else PasskeyPrf.answer(PasskeyResult.Credential(json(credential))))
             }
             .`catch`[Unit] { (e: Any) =>
               if (waiting.exists(_ eq abort)) waiting = None
@@ -78,12 +79,51 @@ object PasskeyAccess {
     }
 
   /** The options inside `json` (bare, or under "publicKey"), parsed by the browser's `parser` where it has one and
-    * otherwise decoded here. */
+    * otherwise decoded here. The PRF's salts (`extensions.prf`) are decoded here on every browser, apart from its
+    * parser, which not every browser that has one knows them by. */
   private def parsed(json: js.Dynamic, parser: String, decode: js.Dynamic => js.Dynamic): js.Dynamic = {
     val options = if (js.isUndefined(json.publicKey)) json else json.publicKey
+    val prf = takePrf(options)
     val own = publicKeyCredential.selectDynamic(parser)
-    if (js.typeOf(own) == "function") publicKeyCredential.applyDynamic(parser)(options) else decode(options)
+    val made = if (js.typeOf(own) == "function") publicKeyCredential.applyDynamic(parser)(options) else decode(options)
+    prf.foreach { p =>
+      if (absent(made.extensions)) made.extensions = js.Dynamic.literal()
+      made.extensions.prf = prfInputs(p)
+    }
+    made
   }
+
+  // the options' `extensions.prf`, taken out of them
+  private def takePrf(options: js.Dynamic): Option[js.Dynamic] = {
+    val extensions = options.extensions
+    if (absent(extensions) || absent(extensions.prf)) None
+    else {
+      val prf = extensions.prf
+      js.special.delete(extensions, "prf")
+      Some(prf)
+    }
+  }
+
+  // the prf extension's inputs with their salts as bytes: `eval`, and `evalByCredential` by the passkeys' ids
+  private def prfInputs(prf: js.Dynamic): js.Dynamic = {
+    val out = js.Dynamic.literal()
+    if (!absent(prf.eval)) out.eval = prfValues(prf.eval)
+    val by = prf.evalByCredential
+    if (!absent(by)) {
+      val decoded = js.Dynamic.literal()
+      js.Object.keys(by.asInstanceOf[js.Object]).foreach(id => decoded.updateDynamic(id)(prfValues(by.selectDynamic(id))))
+      out.evalByCredential = decoded
+    }
+    out
+  }
+
+  private def prfValues(values: js.Dynamic): js.Dynamic = {
+    val out = js.Dynamic.literal(first = bytes(values.first))
+    if (!absent(values.second)) out.second = bytes(values.second)
+    out
+  }
+
+  private def absent(value: js.Dynamic): Boolean = js.isUndefined(value) || value == null
 
   private def decodeCreation(o: js.Dynamic): js.Dynamic = {
     o.challenge = bytes(o.challenge)
@@ -103,9 +143,12 @@ object PasskeyAccess {
     if (!js.isUndefined(ids)) ids.asInstanceOf[js.Array[js.Dynamic]].foreach(c => c.id = bytes(c.id))
   }
 
-  /** The credential as JSON: the browser's own `toJSON()`, or the same written out here. */
-  private def json(credential: js.Dynamic): String =
-    if (js.typeOf(credential.toJSON) == "function") js.JSON.stringify(credential.toJSON())
+  /** The credential as JSON: the browser's own `toJSON()`, or the same written out here, with its PRF's answer as
+    * base64url (`PasskeyPrf` reads it, and takes the results out before the app sees the JSON). */
+  private def json(credential: js.Dynamic): String = js.JSON.stringify(withPrf(written(credential), credential))
+
+  private def written(credential: js.Dynamic): js.Dynamic =
+    if (js.typeOf(credential.toJSON) == "function") credential.toJSON()
     else {
       val r = credential.response
       val response = js.Dynamic.literal(clientDataJSON = text(r.clientDataJSON))
@@ -124,10 +167,39 @@ object PasskeyAccess {
         response.signature = text(r.signature)
         response.userHandle = if (r.userHandle == null || js.isUndefined(r.userHandle)) null else text(r.userHandle)
       }
-      js.JSON.stringify(js.Dynamic.literal(id = credential.id, rawId = text(credential.rawId), `type` = credential.`type`,
+      js.Dynamic.literal(id = credential.id, rawId = text(credential.rawId), `type` = credential.`type`,
         authenticatorAttachment = if (js.isUndefined(credential.authenticatorAttachment)) null else credential.authenticatorAttachment,
-        response = response, clientExtensionResults = credential.getClientExtensionResults()))
+        response = response, clientExtensionResults = credential.getClientExtensionResults())
     }
+
+  // `out`'s clientExtensionResults.prf written from the browser's own (`enabled`, and its results' bytes as
+  // base64url), in place of whatever `toJSON` made of them, as not every browser's writes them
+  private def withPrf(out: js.Dynamic, credential: js.Dynamic): js.Dynamic = {
+    val prf =
+      if (js.typeOf(credential.getClientExtensionResults) == "function") credential.getClientExtensionResults().prf
+      else js.undefined.asInstanceOf[js.Dynamic]
+    if (!absent(prf)) {
+      val said = js.Dynamic.literal()
+      if (js.typeOf(prf.enabled) == "boolean") said.enabled = prf.enabled
+      val results = prf.results
+      if (!absent(results) && !absent(results.first)) {
+        val r = js.Dynamic.literal(first = text(buffer(results.first)))
+        if (!absent(results.second)) r.second = text(buffer(results.second))
+        said.results = r
+      }
+      if (absent(out.clientExtensionResults)) out.clientExtensionResults = js.Dynamic.literal()
+      out.clientExtensionResults.prf = said
+    }
+    out
+  }
+
+  // an ArrayBuffer, or the bytes a view of one (a Uint8Array) shows, as one of their own
+  private def buffer(value: js.Dynamic): js.Dynamic =
+    if (js.Dynamic.global.ArrayBuffer.isView(value).asInstanceOf[Boolean]) {
+      val from = value.byteOffset.asInstanceOf[Int]
+      value.buffer.slice(from, from + value.byteLength.asInstanceOf[Int])
+    }
+    else value
 
   private def bytes(value: js.Dynamic): ArrayBuffer = Base64Url.decode(value.asInstanceOf[String]).buffer
 

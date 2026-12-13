@@ -13,6 +13,10 @@ import everyui.render.PasskeyAccess
   * request to the person's browser on the app's own origin, at its passkey page (`browserPage`), and hears the answer
   * back on the loopback; `supported` there once the app names that page. A Roku and an Apple TV have none.
   *
+  * A request may also ask the passkey's PRF (WebAuthn's `prf` extension, a `PrfRequest`): a secret of 32 bytes for
+  * each salt, the same each time for the same passkey and salt, which the app keeps from its server (it is taken out
+  * of the credential's JSON) and derives its own keys from (`PasskeyResult.prf`).
+  *
   * {{{
   *   Passkeys.get(optionsFromServer).map {
   *     case PasskeyResult.Credential(json) => verifyOnServer(json)
@@ -29,12 +33,18 @@ object Passkeys {
   /** Whether this platform makes and signs in with passkeys. */
   def supported: Boolean = PasskeyAccess.supported()
 
-  /** A new passkey for the account, from the server's registration (creation) options. Best started from a click. */
-  def create(options: String): Task[PasskeyResult] = Task.async[PasskeyResult](done => PasskeyAccess.create(options, done))
+  /** A new passkey for the account, from the server's registration (creation) options. Best started from a click.
+    * With `prf` the passkey is asked whether it has a PRF (`PasskeyResult.prfEnabled`), and evaluated at its salts
+    * where the platform evaluates it as it makes one (`PasskeyResult.prf`; many evaluate it only at a sign-in). */
+  def create(options: String, prf: Option[PrfRequest] = None): Task[PasskeyResult] =
+    Task.async[PasskeyResult](done => PasskeyAccess.create(options, prf, done))
 
   /** A sign-in with one of the site's passkeys, from the server's authentication (request) options: the platform asks
-    * the person to choose one. Best started from a click. */
-  def get(options: String): Task[PasskeyResult] = Task.async[PasskeyResult](done => PasskeyAccess.get(options, done))
+    * the person to choose one. Best started from a click. With `prf` the chosen passkey's PRF is evaluated at its
+    * salts (`PasskeyResult.prf`: 32 bytes a salt, the same for the same passkey and salt), where the platform and the
+    * authenticator have one; without one it signs in as ever, with `prf` None. */
+  def get(options: String, prf: Option[PrfRequest] = None): Task[PasskeyResult] =
+    Task.async[PasskeyResult](done => PasskeyAccess.get(options, prf, done))
 
   /** Whether the site's passkeys can be offered in a field's autofill here (`autofill`). */
   def autofillable: Task[Boolean] = Task.async[Boolean](done => PasskeyAccess.autofillable(done))
@@ -42,7 +52,7 @@ object Passkeys {
   /** A sign-in offered quietly in the autofill of the page's username field (a `TextInput` with `passkey` set): it
     * answers once the person chooses a passkey there, and stays open until then. Started as the sign-in shows, not from
     * a click. A `create` or `get` started meanwhile ends it (PasskeyCancelled), as does a second `autofill`: a page has
-    * one request at a time, and each ends the one still waiting. */
-  def autofill(options: String): Task[PasskeyResult] =
-    Task.async[PasskeyResult](done => PasskeyAccess.autofill(options, done))
+    * one request at a time, and each ends the one still waiting. `prf` as `get`'s. */
+  def autofill(options: String, prf: Option[PrfRequest] = None): Task[PasskeyResult] =
+    Task.async[PasskeyResult](done => PasskeyAccess.autofill(options, prf, done))
 }

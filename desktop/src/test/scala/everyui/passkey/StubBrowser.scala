@@ -33,7 +33,19 @@ object StubBrowser {
 
   /** A GET of `path` (and its query) at `returnTo`'s host and port, as a browser sends one: its status (0 where nothing
     * answered: the port closed) and its body. */
-  def get(returnTo: String, target: String): (Int, String) = {
+  def get(returnTo: String, target: String): (Int, String) =
+    send(returnTo, hostPort => "GET " + target + " HTTP/1.1\r\nHost: " + hostPort +
+      "\r\nUser-Agent: stub\r\nAccept: text/html\r\nConnection: close\r\n\r\n")
+
+  /** A form posted to the answer's path at `returnTo`, as the page posts a credential with its PRF's results: `form`
+    * its body (`application/x-www-form-urlencoded`). Its status and body as `get`'s. */
+  def post(returnTo: String, form: String): (Int, String) =
+    send(returnTo, hostPort => "POST " + BrowserPasskeys.Answer + " HTTP/1.1\r\nHost: " + hostPort +
+      "\r\nUser-Agent: stub\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: " +
+      form.getBytes(UTF_8).length.toString + "\r\nConnection: close\r\n\r\n" + form)
+
+  // `request` (given the host and port) sent to `returnTo`'s port: the status and body answered
+  private def send(returnTo: String, request: String => String): (Int, String) = {
     val hostPort = returnTo.stripPrefix("http://").takeWhile(_ != '/')
     val port = hostPort.dropWhile(_ != ':').drop(1).toInt
     try {
@@ -41,8 +53,7 @@ object StubBrowser {
       try {
         socket.setSoTimeout(10000)
         val out = socket.getOutputStream
-        out.write(("GET " + target + " HTTP/1.1\r\nHost: " + hostPort + "\r\nUser-Agent: stub\r\nAccept: text/html\r\n" +
-          "Connection: close\r\n\r\n").getBytes(UTF_8))
+        out.write(request(hostPort).getBytes(UTF_8))
         out.flush()
         val in = new BufferedReader(new InputStreamReader(socket.getInputStream, UTF_8))
         val status = Option(in.readLine()).flatMap(_.split(" ").lift(1)).flatMap(_.toIntOption).getOrElse(0)
@@ -65,4 +76,8 @@ object StubBrowser {
 
   /** A credential's JSON as the page sends it. */
   def credential(json: String): String = "credential=" + BrowserPasskeys.base64url(json.getBytes(UTF_8))
+
+  /** The form the page posts a credential with its PRF's results in, with `state`. */
+  def form(state: String, json: String): String =
+    "state=" + java.net.URLEncoder.encode(state, "UTF-8") + "&" + credential(json)
 }

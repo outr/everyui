@@ -25,7 +25,10 @@ object PasskeyPage {
   /** The page's script: it reads the request from the fragment (and takes it out of the address), runs
     * `navigator.credentials.create` or `get` with the options (the browser's JSON parsers where it has them), and
     * answers the loopback with the credential's JSON (`toJSON()`, or written as it writes it), a cancel, or the
-    * browser's error. A NotAllowedError (closed, timed out, or a browser that wants a click first) offers Try again. */
+    * browser's error. A NotAllowedError (closed, timed out, or a browser that wants a click first) offers Try again.
+    * The PRF's salts (`extensions.prf`) are decoded here, apart from the browser's parser, and its answer written with
+    * its results as base64url; a credential that has them is posted to the loopback in a form's body, never put in an
+    * address, which the browser would keep in its history. */
   val script: String =
     """(function () {
       |  "use strict";
@@ -73,9 +76,51 @@ object PasskeyPage {
       |    el("no").disabled = true;
       |    location.replace(back + "?state=" + encodeURIComponent(request.state) + "&" + what);
       |  }
+      |  function post(credential) {
+      |    if (done) return;
+      |    done = true;
+      |    el("go").disabled = true;
+      |    el("no").disabled = true;
+      |    var f = document.createElement("form");
+      |    f.method = "post";
+      |    f.action = back;
+      |    [["state", request.state], ["credential", credential]].forEach(function (field) {
+      |      var i = document.createElement("input");
+      |      i.type = "hidden";
+      |      i.name = field[0];
+      |      i.value = field[1];
+      |      f.appendChild(i);
+      |    });
+      |    document.body.appendChild(f);
+      |    f.submit();
+      |  }
+      |  function salts(v) {
+      |    var s = { first: bytes(v.first) };
+      |    if (v.second != null) s.second = bytes(v.second);
+      |    return s;
+      |  }
+      |  function prfInputs(p) {
+      |    var out = {};
+      |    if (p.eval) out.eval = salts(p.eval);
+      |    if (p.evalByCredential) {
+      |      out.evalByCredential = {};
+      |      Object.keys(p.evalByCredential).forEach(function (id) { out.evalByCredential[id] = salts(p.evalByCredential[id]); });
+      |    }
+      |    return out;
+      |  }
       |  function options() {
       |    var o = JSON.parse(request.options);
       |    if (o && o.publicKey) o = o.publicKey;
+      |    var prf = o && o.extensions && o.extensions.prf;
+      |    if (prf) delete o.extensions.prf;
+      |    var made = parsed(o);
+      |    if (prf) {
+      |      made.extensions = made.extensions || {};
+      |      made.extensions.prf = prfInputs(prf);
+      |    }
+      |    return made;
+      |  }
+      |  function parsed(o) {
       |    var P = window.PublicKeyCredential;
       |    if (request.mode === "create") {
       |      if (P && typeof P.parseCreationOptionsFromJSON === "function") return P.parseCreationOptionsFromJSON(o);
@@ -89,8 +134,22 @@ object PasskeyPage {
       |    (o.allowCredentials || []).forEach(function (c) { c.id = bytes(c.id); });
       |    return o;
       |  }
+      |  function written(c) {
+      |    var out = json(c), raw = typeof c.getClientExtensionResults === "function" ? c.getClientExtensionResults() : {};
+      |    if (raw && raw.prf) {
+      |      var p = {};
+      |      if (typeof raw.prf.enabled === "boolean") p.enabled = raw.prf.enabled;
+      |      if (raw.prf.results && raw.prf.results.first) {
+      |        p.results = { first: b64u(raw.prf.results.first) };
+      |        if (raw.prf.results.second) p.results.second = b64u(raw.prf.results.second);
+      |      }
+      |      out.clientExtensionResults = out.clientExtensionResults || {};
+      |      out.clientExtensionResults.prf = p;
+      |    }
+      |    return out;
+      |  }
       |  function json(c) {
-      |    if (typeof c.toJSON === "function") { try { return JSON.stringify(c.toJSON()); } catch (e) {} }
+      |    if (typeof c.toJSON === "function") { try { return c.toJSON(); } catch (e) {} }
       |    var r = c.response, out = { id: c.id, rawId: b64u(c.rawId), type: c.type,
       |      authenticatorAttachment: c.authenticatorAttachment || null,
       |      clientExtensionResults: typeof c.getClientExtensionResults === "function" ? c.getClientExtensionResults() : {},
@@ -106,7 +165,7 @@ object PasskeyPage {
       |      out.response.signature = b64u(r.signature);
       |      out.response.userHandle = r.userHandle ? b64u(r.userHandle) : null;
       |    }
-      |    return JSON.stringify(out);
+      |    return out;
       |  }
       |  function run() {
       |    if (busy || done) return;
@@ -119,7 +178,9 @@ object PasskeyPage {
       |      : navigator.credentials.get({ publicKey: publicKey });
       |    asked.then(function (c) {
       |      if (!c) throw { name: "NotAllowedError", message: "" };
-      |      answer("credential=" + b64u(new TextEncoder().encode(json(c))));
+      |      var out = written(c), credential = b64u(new TextEncoder().encode(JSON.stringify(out)));
+      |      var prf = out.clientExtensionResults && out.clientExtensionResults.prf;
+      |      if (prf && prf.results) post(credential); else answer("credential=" + credential);
       |    }).catch(function (e) {
       |      busy = false;
       |      var name = e && e.name ? String(e.name) : "Error";
@@ -147,10 +208,11 @@ object PasskeyPage {
       "</script></body></html>\n"
 
   /** The headers to serve it with: nothing cached, no referrer, never framed, and nothing run but its own script
-    * (by its hash), which reaches nothing (it answers the app by a navigation). */
+    * (by its hash), which reaches nothing (it answers the app by a navigation, or by a form posted to the loopback,
+    * the only place a form may go). */
   def headers: List[(String, String)] = List(
     "Content-Security-Policy" -> ("default-src 'none'; script-src '" + scriptHash + "'; style-src 'unsafe-inline'; " +
-      "connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"),
+      "connect-src 'none'; form-action http://127.0.0.1:*; base-uri 'none'; frame-ancestors 'none'"),
     "Cache-Control" -> "no-store",
     "Referrer-Policy" -> "no-referrer",
     "X-Content-Type-Options" -> "nosniff")

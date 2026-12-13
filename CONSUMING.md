@@ -10395,6 +10395,63 @@ PasskeyPage.answer(request.path) match {
 }
 ```
 
+#### Passkey PRF (0.1.92)
+
+A passkey can also give the app a secret: WebAuthn's PRF extension (`prf`, Level 3; CTAP2's `hmac-secret` beneath it).
+Ask for it with a `PrfRequest` on `create`, `get` or `autofill`, and read `PasskeyResult.prf`: a `PrfOutput` with
+32 bytes for each salt (`first`, and `second` where a second salt was asked), the same every time for the same
+passkey and the same salt, and different for any other passkey or salt. A salt is any bytes of the app's (the
+platform hashes it with WebAuthn's own label before the authenticator sees it). Voidcraft derives the key to its
+encrypted conversations' backup from it.
+
+```scala
+import everyui.passkey.{PasskeyResult, Passkeys, PrfRequest}
+
+val salt = "voidcraft backup v1".getBytes("UTF-8")
+Passkeys.get(options, Some(PrfRequest.salts(salt))).map { result =>
+  result match {
+    case PasskeyResult.Credential(json) => server.verifyPasskey(json)   // the JSON has no PRF results in it
+    case other => error @= other.toString
+  }
+  result.prf.foreach(out => unlockBackup(hkdf(out.first, info = "voidcraft backup key v1")))
+}.start()
+```
+
+- **Never use the output as a key as it is**: derive one from it with HKDF-SHA-256 and a label (`info`) naming what
+  it is for, one label a use, so one passkey's secret makes independent keys. Keep it in memory only.
+- **It never reaches the server.** The results are taken out of the credential's `clientExtensionResults` before the
+  app sees its JSON (`enabled`, which says nothing secret, is kept); `prf` has them. Send `json` as ever.
+- **Absent is not an error.** A platform, browser or authenticator without a PRF signs in as ever, with `prf` None;
+  a passkey that has one may still give none at registration. Fall back (a recovery code, say) where it is None.
+- **Registration**: `Passkeys.create(options, Some(PrfRequest.enabledOnly))` asks whether the new passkey has a PRF:
+  `prfEnabled` is `Some(true)` or `Some(false)` where the platform says, None where it says nothing. Salts given
+  there are evaluated where the platform does so at registration (some browsers do, many only at a sign-in): sign in
+  once after making a passkey to read its output.
+- **Two salts** (`PrfRequest.salts(current, Some(next))`) give two outputs in one ceremony, for rotating a key.
+  `PrfRequest(byCredential = Map(id -> PrfSalts(salt)))` gives each passkey (by its base64url id, as named in the
+  options' `allowCredentials`, which must then list them) its own salts on a sign-in; `eval` is used for the others.
+  A registration takes no `byCredential`.
+- The request goes into the server's options as `extensions.prf` (`eval.first` and `.second` as base64url, in place
+  of any `prf` the server put there; `PasskeyPrf.request`), and the results are read from the answer
+  (`PasskeyPrf.answer`); both are the same JSON on every platform, so a server that asks for `prf` itself is read the
+  same way.
+
+Where it works:
+
+- **Web**: `navigator.credentials` with the extension, its salts decoded apart from the browser's own JSON parser.
+  Chromium (Chrome, Edge), Safari 18 and later and recent Firefox have the extension; whether a passkey evaluates it
+  is its authenticator's to say (Google Password Manager, iCloud Keychain and security keys with `hmac-secret` do).
+- **Android**: Credential Manager, the extension in the request's JSON and the results read from the response's.
+  Google Password Manager evaluates it; another provider may not, and gives None. Not yet checked on a device.
+- **Desktop** (Qt, both editions, and JavaFX; Linux, macOS and Windows alike): the person's browser at the app's
+  passkey page, which evaluates it as the web does. A credential with PRF results is posted back to the loopback in a
+  form's body, never in an address (the browser keeps those in its history): serve the page with the 0.1.92
+  `PasskeyPage.headers`, whose Content-Security-Policy lets a form go to `http://127.0.0.1` alone. A page from an
+  older EveryUI gives `prf` None, or puts the results in the address; update the server with the app. There is no
+  native macOS (AuthenticationServices) or Windows (webauthn.dll) passkey path in EveryUI; the browser is the path
+  there too.
+- **Roku, Apple TV**: no passkeys, so no PRF.
+
 **Pages in a WebView.** A page shown in a `WebView` on Qt that asks for a passkey (`navigator.credentials`) reaches
 security keys through Qt WebEngine (Qt 6.7 and later, the bundle's 6.12 among them; found by Qt's meta-objects as the
 app runs, so a layer built against an older Qt still has it): EveryUI puts the key's questions to the person in its

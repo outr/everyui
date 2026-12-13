@@ -26,12 +26,19 @@ class PasskeyPageSpec extends AnyWordSpec with Matchers {
       csp should include("script-src 'sha256-" + java.util.Base64.getEncoder.encodeToString(digest) + "'")
       csp should include("frame-ancestors 'none'")
       csp should include("connect-src 'none'")
+      // a form only to the loopback, for a credential with its PRF's results
+      csp should include("form-action http://127.0.0.1:*;")
       PasskeyPage.headers.toMap.apply("Referrer-Policy") shouldBe "no-referrer"
       PasskeyPage.headers.toMap.apply("Cache-Control") shouldBe "no-store"
     }
 
     "answer only a loopback" in {
       PasskeyPage.script should include("""/^http:\/\/(127\.0\.0\.1|\[::1\]):[0-9]{1,5}\/everyui-passkey$/""")
+    }
+
+    "post a credential with its PRF's results in a form's body, never in an address" in {
+      PasskeyPage.script should include("if (prf && prf.results) post(credential); else answer(\"credential=\" + credential);")
+      PasskeyPage.script should include("f.method = \"post\";")
     }
   }
 }
