@@ -201,7 +201,7 @@ class QtWebViewSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
         val (address, close) = heldServer("<!doctype html><html><body style=\"margin:0;background:#3070a0\">" +
           "<script>parent.postMessage('ready held', '*');</script></body></html>", release)
         val ran = try QtOnDisplay.run(SpecApps.example, Seq("--demo=webpage", "--size=900x640", "--src=" + address),
-          s"until:webpage up:60;shows:450:320:$ground:8:60;log:release;until:webpage loaded true:60;" +
+          s"shows:450:320:$ground:8:60;log:release;until:webpage loaded true:60;" +
             "shows:450:320:3070a0:24:60;quit", "1", new File(root, renderer + "/held"), renderer = renderer,
           env = _ => QtWebFileSpec.silent,
           alongside = { log =>
