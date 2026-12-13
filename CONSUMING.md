@@ -4738,6 +4738,40 @@ own, so a sort chosen before the change is not carried over.)
 - An empty String is kept by forgetting the key, because no backend tells an empty document from none, so it comes
   back as the default.
 
+### Sealed store (`everyui.secure.SealedStore`, 0.1.92)
+
+For what must never lie on the disk plain: an encrypted conversation's decrypted copy, each device's group state (a
+megabyte or two for a large group). In the network module, every record sealed under a `SecureKeys` key before it is
+written and opened as it is read.
+
+```scala
+import everyui.secure.SealedStore
+
+val store = SealedStore("conversations", "conversations-key")   // the store's name, and the SecureKeys key it seals with
+store.put(conversationId, bytes)       // Task[Unit]: complete once the record is durable
+store.get(conversationId)              // Task[Option[Array[Byte]]]: None where there is none; fails where it does not open
+store.delete(conversationId)           // Task[Unit]
+store.ids                              // Task[List[String]]
+store.clear()                          // Task[Unit]: the key is SecureKeys.forget's
+```
+
+- **Where:** a file a record under `<the app's data>/sealed/<store>/` on Android (the files kept out of backups), the
+  JavaFX desktop (`~/.<app>/sealed`) and Qt (`$XDG_DATA_HOME/<app>/sealed`); IndexedDB in a browser (one database,
+  "everyui-sealed", binary values, never localStorage). `SealedStore.directory` names another directory for the files.
+  A Roku and an Apple television keep none: every call fails there.
+- **Atomic:** a record is written to a temporary file beside it, synced, and renamed over the old one (the directory
+  synced after); in a browser one transaction a call. A write cut short leaves the old record or the new one.
+- **Ordered:** every call on a store takes its turn as it is called (not as its task is run) and runs after the one
+  called before it, so a commit's new state is on the disk before the next message's, and a `get` reads what the
+  `put`s called before it wrote. The write is made whether or not the task `put` returns is run. One process keeps a
+  store.
+- **Ids are opaque and kept plain** (as the files' names and the database's keys): a conversation's server id, never
+  its title or who is in it. 1 to 128 of letters, digits, `.`, `-`, `_`, not starting with `.` (`SealedStore.valid`);
+  anything else fails the call. Keep to one case: a Mac's or Windows' disk takes `Ab` and `ab` for one file. The id
+  and store name are sealed with the record and checked as it opens, so a record moved to another id does not open.
+- This is the seam a sealed collection in a future LightDB module would use (`sealedWith = Some(keyName)`); there is
+  no such module yet.
+
 ## The size the app is drawn at (`everyui.theme.UiScale`)
 
 `UiScale.factor` (a `Var[Double]`, 1 by default) draws the whole app larger or smaller, as a browser's zoom draws a

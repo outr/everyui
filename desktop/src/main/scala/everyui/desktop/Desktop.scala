@@ -55,6 +55,9 @@ object Desktop {
     Windows.id = if (id.nonEmpty) id else Windows.idOf(title)
     // what the network client says it is (its User-Agent), where the app has not said: its title and build
     if (!everyui.network.UserAgent.named) everyui.network.UserAgent.name(title.trim.replace(' ', '-'), arg("build").getOrElse(""))
+    // where the sealed records go (everyui.secure.SealedStore), where the app has not said: beside its other files
+    if (everyui.secure.SealedStore.directory.isEmpty) everyui.secure.SealedStore.directory =
+      new java.io.File(new java.io.File(System.getProperty("user.home"), "." + Host.app.toLowerCase), "sealed").getPath
     Windows.args = args.toSeq
     Host.args = args.collect { case a if a.startsWith("--") && a.contains('=') =>
       val eq = a.indexOf('='); a.substring(2, eq) -> a.substring(eq + 1) }.toMap
