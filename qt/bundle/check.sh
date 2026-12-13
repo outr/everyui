@@ -42,6 +42,38 @@ from() { grep -q "$2/lib/libQt6Core.so.6" /proc/$1/maps 2>/dev/null && ! grep "l
 
 bundle=$(dirname "$example")
 
+# 0. the bundle's libraries that are not Qt's (the JVM's Qt layer, libeveryui_qt*.so, and the app's own native
+# libraries, everyuiNativeLibraries) find all they need in the bundle or in the base system, and nothing of Qt's from
+# outside it; with any of the app's own, the JVM's launcher puts lib/ on java.library.path, where NativeLibrary finds them
+libraries() {   # libraries <name> <launcher>
+  local name=$1 launcher=$2 b bad= own=
+  b=$(dirname "$launcher")
+  for f in "$b"/lib/*.so*; do
+    [ -f "$f" ] || continue
+    local n
+    n=$(basename "$f")
+    # Qt's own, taken from its prefix as LICENSES/INDEX.txt lists them (their real names, which start with the soname)
+    grep -q "^lib/$n" "$b/LICENSES/INDEX.txt" && continue
+    case "$n" in libeveryui_qt*) ;; *) own="$own $n";; esac
+    local resolved outside
+    resolved=$(ldd "$f" 2>&1)
+    outside=$(echo "$resolved" | grep "=> /" | grep -v "=> $b/lib/" | grep -vE "=> (/usr)?/lib(64)?/")
+    if echo "$resolved" | grep -q "not found"; then
+      bad="$bad $n needs what is not there: $(echo "$resolved" | grep "not found" | head -2 | tr '\n' ' ');"
+    elif echo "$resolved" | grep "libQt6" | grep -qv "=> $b/lib/"; then
+      bad="$bad $n takes Qt from outside the bundle;"
+    elif [ -n "$outside" ]; then
+      bad="$bad $n takes from outside the bundle and the system: $(echo "$outside" | head -2 | tr '\n' ' ');"
+    fi
+  done
+  if [ -n "$own" ] && [ "$label" = jvm ] && ! grep -q -- '-Djava.library.path=$here/lib' "$launcher"; then
+    bad="$bad the launcher puts no lib/ on java.library.path for the app's own:$own;"
+  fi
+  if [ -n "$bad" ]; then failed "$name" "$bad"; else ok "$name"; fi
+}
+libraries libraries-example "$example"
+libraries libraries-monaco "$monaco"
+
 # 1. it starts on X11 (xcb), its web guest in Qt WebEngine (the airspace demo), every library of Qt's from the bundle,
 # drawn by raster, the fallback, asked for by name
 display 11; bus start

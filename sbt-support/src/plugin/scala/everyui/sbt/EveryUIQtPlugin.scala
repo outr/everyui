@@ -152,9 +152,16 @@ object EveryUIQtPlugin extends AutoPlugin {
       // (the libraries the binary carries in it: their needs are carried too)
       val carried = everyuiQtWebLibrary.value.map(_ / QtWebLibrary.library).filter(_.isFile) ++
         everyuiQtPdfLibrary.value.map(_ / QtPdfLibrary.library).filter(_.isFile)
+      // the app's own native libraries in lib/, which the binary finds by its run path ($ORIGIN/../lib) where it links
+      // them or opens them by that path
+      val appLibraries = NativeLibs.staged(EveryUIPlugin.autoImport.everyuiNativeLibraries.value,
+          target.value / "everyui-qt-bundle-app-native") match {
+        case Left(problem) => throw new sbt.internal.util.MessageOnlyException(problem)
+        case Right(files) => files
+      }
       QtBundle.assemble(target.value / "everyui-qt-bundle" / everyuiQtBundleName.value, everyuiQtBundleName.value,
         cache, sdk, version, Some(binary), None, everyuiQtWeb.value, everyuiQtMedia.value, fcitx5, carried,
-        everyuiQtBundleContact.value, log.info(_)).dir
+        everyuiQtBundleContact.value, log.info(_), appLibraries).dir
     },
     everyuiQtCheck := Def.uncached {
       val (web, media, pkgConfig) = (everyuiQtWeb.value, everyuiQtMedia.value, everyuiQtPkgConfig.value)

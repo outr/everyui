@@ -21,7 +21,9 @@ import sbt.internal.util.MessageOnlyException
   * once as the app starts (or found where -Deveryui.qt.lib says). `run` is forked with native access enabled.
   * `everyuiQtNativeImage` makes a native image of the app with GraalVM 25.3 or later (GRAALVM_HOME).
   * `everyuiQtBundle` lays the app out with the Qt it carries (QtBundle): its jars, and the Qt layer's libraries built
-  * against that Qt, the Qt Project's official binaries of `everyuiQtVersion`, in a podman container. */
+  * against that Qt, the Qt Project's official binaries of `everyuiQtVersion`, in a podman container. The app's own native
+  * libraries (`everyuiNativeLibraries`, NativeLibs) go into the bundle's lib/ beside the layer's, which its launcher puts
+  * on java.library.path, and `run` has a copy of its own on it, where everyui.nativelib.NativeLibrary finds them. */
 object EveryUIQtJvmPlugin extends AutoPlugin {
   override def requires: Plugins = EveryUIPlugin
   override def trigger: PluginTrigger = noTrigger
@@ -38,7 +40,7 @@ object EveryUIQtJvmPlugin extends AutoPlugin {
     val everyuiQtBundleJavaOptions = settingKey[Seq[String]]("The JVM options a bundle's launcher runs the app with, beside native access and the Qt layer's place: none by default")
   }
   import autoImport.*
-  import EveryUIPlugin.autoImport.everyuiVersion
+  import EveryUIPlugin.autoImport.{everyuiNativeLibraries, everyuiVersion}
 
   /** The C++ and headers the everyui-qt-jvm jars carry (scala-native/ in each), and the quick renderer's shaders
     * (everyui-qt-quick/), taken out into `out`. */
@@ -108,7 +110,18 @@ object EveryUIQtJvmPlugin extends AutoPlugin {
     },
     Compile / compile := Def.uncached((Compile / compile).dependsOn(everyuiQtJvmCheck).value),
     run / fork := true,
-    run / javaOptions += "--enable-native-access=ALL-UNNAMED"
+    run / javaOptions += "--enable-native-access=ALL-UNNAMED",
+    // the app's own native libraries (everyuiNativeLibraries) for this machine, on java.library.path before what the JVM
+    // has without the option, where NativeLibrary.load finds them as it does in a bundle's lib/
+    run / javaOptions ++= Def.uncached {
+      val dir = target.value / "everyui-native-libraries"
+      NativeLibs.staged(everyuiNativeLibraries.value, dir) match {
+        case Left(problem) => throw new MessageOnlyException(problem)
+        case Right(Nil) => Nil
+        case Right(_) => Seq("-Djava.library.path=" + (dir.getAbsolutePath +: sys.props.get("java.library.path").toSeq)
+          .mkString(java.io.File.pathSeparator))
+      }
+    }
   ) ++ bundleSettings
 
   import EveryUIQtPlugin.autoImport.{everyuiQtBundle, everyuiQtBundleContact, everyuiQtBundleName, everyuiQtCache,
@@ -174,10 +187,15 @@ object EveryUIQtJvmPlugin extends AutoPlugin {
       }).toSeq
       val main = (Compile / mainClass).value.getOrElse(throw new MessageOnlyException("everyuiQtBundle: no " +
         "Compile / mainClass"))
+      // the app's own native libraries for this machine, beside the Qt layer's in lib/
+      val appLibraries = NativeLibs.staged(everyuiNativeLibraries.value, work / "app-native") match {
+        case Left(problem) => throw new MessageOnlyException(problem)
+        case Right(files) => files
+      }
       val fcitx5 = if (everyuiQtFcitx5.value) Some(Fcitx5Qt.build(cache, version, sdk, log.info(_))) else None
       QtBundle.assemble(target.value / "everyui-qt-bundle" / everyuiQtBundleName.value, everyuiQtBundleName.value,
         cache, sdk, version, None, Some(QtBundleJvm(unique, libraries, main, everyuiQtBundleJavaOptions.value)), web,
-        media, fcitx5, Nil, everyuiQtBundleContact.value, log.info(_)).dir
+        media, fcitx5, Nil, everyuiQtBundleContact.value, log.info(_), appLibraries).dir
     }
   )
 }

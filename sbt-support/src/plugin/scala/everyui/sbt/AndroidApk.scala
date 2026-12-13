@@ -48,12 +48,18 @@ object AndroidApk {
     *
     * The APK carries a baseline profile (BaselineProfile) unless `baselineProfile` is false: the rules of the jars
     * on `program` (everyui-android's), of the archives (`libraries`) and the app's own (`profileRules`, the plugin's
-    * `everyuiProfileRules`), renamed by R8 as it renames the program and compiled against the dex (Profgen). */
+    * `everyuiProfileRules`), renamed by R8 as it renames the program and compiled against the dex (Profgen).
+    *
+    * `jniLibs` are the app's own native libraries (`everyuiAndroidJniLibs`), each at lib/<abi>/ of the APK or the
+    * bundle's module: in an APK stored, not compressed, their data on a 16 KB page (NativeLibs.store, then zipalign -P 16,
+    * which needs build-tools 35 or later, and apksigner keeping that alignment), checked once the APK is signed; in a
+    * bundle with bundletool told to make its APKs the same way (NativeLibs.bundleConfig). The manifest gets
+    * android:extractNativeLibs="false" unless it says otherwise, so the libraries are mapped from the APK as it is. */
   def build(log: String => Unit, sdk: File, platform: String, buildTools: String, minSdk: String, targetSdk: String,
             program: Seq[File], manifest: File, resources: File, assets: File, rules: Seq[File], work: File, apk: File,
             versionName: String, versionCode: Int, signing: Signing, desugar: Option[Desugar] = None,
             bundletool: Option[Seq[File]] = None, libraries: Seq[AndroidArchive] = Nil, profileRules: Seq[File] = Nil,
-            baselineProfile: Boolean = true, javaOptions: Seq[String] = ToolJava.options): File = {
+            baselineProfile: Boolean = true, javaOptions: Seq[String] = ToolJava.options, jniLibs: Seq[AbiLib] = Nil): File = {
     val tools = sdk / "build-tools" / buildTools
     val androidJar = sdk / "platforms" / platform / "android.jar"
     IO.delete(work)
@@ -61,6 +67,22 @@ object AndroidApk {
     def exec(cmd: Seq[String], env: (String, String)*): Unit = {
       val rc = sys.process.Process(cmd, None, env*).!
       if (rc != 0) sys.error(s"AndroidApk: ${cmd.head} exited $rc")
+    }
+
+    // the app's native libraries checked before anything is built: each for its ABI's processor and 16 KB pages
+    val jniProblems = NativeLibs.androidProblems(jniLibs)
+    if (jniProblems.nonEmpty) sys.error("AndroidApk: " + jniProblems.mkString("\n  "))
+    if (jniLibs.nonEmpty && bundletool.isEmpty && !buildTools.takeWhile(_.isDigit).toIntOption.exists(_ >= 35))
+      sys.error(s"AndroidApk: native libraries are page-aligned to 16 KB by zipalign -P 16, which build-tools 35 and " +
+        s"later have, not $buildTools")
+    // and mapped from the APK, not copied out at install
+    val linkedManifest = if (jniLibs.isEmpty) manifest else {
+      val out = work / "manifest" / "AndroidManifest.xml"
+      NativeLibs.manifest(IO.read(manifest)) match {
+        case Left(why) => sys.error(s"AndroidApk: $why ($manifest)")
+        case Right(text) => IO.write(out, text)
+      }
+      out
     }
 
     // the resources first: linked with those of the archives whose classes read them (`libraries`), whose R classes
@@ -82,7 +104,7 @@ object AndroidApk {
       if (linking.isEmpty) Seq(compiled.toString)
       else libraryZips.map(_.toString) ++ Seq("-R", compiled.toString, "--auto-add-overlay",
         "--java", rSources.toString, "--extra-packages", linking.map(_.packageName).mkString(":"))
-    exec(Seq((tools / "aapt2").toString, "link", "-o", linked.toString, "--manifest", manifest.toString,
+    exec(Seq((tools / "aapt2").toString, "link", "-o", linked.toString, "--manifest", linkedManifest.toString,
       "-I", androidJar.toString, "-A", assets.toString) ++ resourceInputs ++
       Seq("--min-sdk-version", minSdk, "--target-sdk-version", targetSdk,
         "--version-code", versionCode.toString, "--version-name", versionName) ++
@@ -197,13 +219,23 @@ object AndroidApk {
             out.write(IO.readBytes(d))
             out.closeEntry()
           }
+          // the native libraries at the module's lib/<abi>/, where bundletool takes them from
+          jniLibs.sortBy(_.entry).foreach { l =>
+            out.putNextEntry(new java.util.zip.ZipEntry(l.entry))
+            out.write(IO.readBytes(l.file))
+            out.closeEntry()
+          }
         } finally {
           in.close()
           out.close()
         }
         IO.delete(apk)
+        // with native libraries, the APKs made from the bundle carry them uncompressed on 16 KB pages
+        val config = work / "BundleConfig.json"
+        if (jniLibs.nonEmpty) IO.write(config, NativeLibs.bundleConfig)
         exec(ToolJava.command(Seq("-cp", tool.mkString(java.io.File.pathSeparator), "com.android.tools.build.bundletool.BundleToolMain") ++
           Seq("build-bundle", "--modules=" + module, "--output=" + apk) ++
+          (if (jniLibs.nonEmpty) Seq("--config=" + config) else Nil) ++
           // where Play takes a bundle's profile from, as the Gradle plugin puts it
           (if (profiled) Seq(prof, profm).map(f => s"--metadata-file=com.android.tools.build.profiles/${f.getName}:$f") else Nil), javaOptions))
         // a bundle is signed as a jar is, not as an APK: apksigner will not take one
@@ -216,7 +248,9 @@ object AndroidApk {
         // the linked APK, entry for entry (stored entries keep their sizes and CRCs), with the dex files added
         val withDex = work / "with-dex.apk"
         val in = new java.util.zip.ZipFile(linked)
-        val out = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(withDex))
+        // counted, so a native library's header is padded to put its data on a page (NativeLibs.store)
+        val counting = new CountingOutput(new java.io.BufferedOutputStream(new java.io.FileOutputStream(withDex)))
+        val out = new java.util.zip.ZipOutputStream(counting)
         try {
           val entries = in.entries()
           while (entries.hasMoreElements) {
@@ -239,19 +273,31 @@ object AndroidApk {
           }
           // the profiles stored, not compressed, where profileinstaller and ART look for them
           if (profiled) BaselineProfile.entries(prof, profm, art).foreach { case (name, f) => BaselineProfile.store(out, name, f) }
+          // the native libraries stored at lib/<abi>/, each one's data on a 16 KB page
+          jniLibs.sortBy(_.entry).foreach(l => NativeLibs.store(out, counting, l.entry, IO.readBytes(l.file)))
         } finally {
           in.close()
           out.close()
         }
 
         val aligned = work / "aligned.apk"
-        exec(Seq((tools / "zipalign").toString, "-f", "-p", "4", withDex.toString, aligned.toString))
+        // with native libraries, page-aligned to 16 KB (-P 16, which -p's 4 KB would undo); without, as ever
+        exec(Seq((tools / "zipalign").toString, "-f") ++ (if (jniLibs.nonEmpty) Seq("-P", "16") else Seq("-p")) ++
+          Seq("4", withDex.toString, aligned.toString))
         // the passwords go through the environment, never the argument list, so they stay out of `ps` and any command echo
         exec(Seq((tools / "apksigner").toString, "sign", "--ks", signing.keystore.toString,
-          "--ks-pass", "env:APK_KS_PASS", "--key-pass", "env:APK_KEY_PASS", "--ks-key-alias", signing.alias,
-          "--out", apk.toString, aligned.toString),
+          "--ks-pass", "env:APK_KS_PASS", "--key-pass", "env:APK_KEY_PASS", "--ks-key-alias", signing.alias) ++
+          // zipalign's 16 KB pages kept as they are (an older apksigner's own was 4 KB)
+          (if (jniLibs.nonEmpty) Seq("--alignment-preserved") else Nil) ++
+          Seq("--out", apk.toString, aligned.toString),
           "APK_KS_PASS" -> signing.storePass, "APK_KEY_PASS" -> signing.keyPass)
         if (profiled) BaselineProfile.problem(apk).foreach(p => sys.error("AndroidApk: " + p))
+        // and the native libraries where the system maps them from: stored, each on a 16 KB page
+        if (jniLibs.nonEmpty) {
+          val misplaced = NativeLibs.problems(apk)
+          if (misplaced.nonEmpty) sys.error("AndroidApk: " + misplaced.mkString("\n  "))
+          log(s"AndroidApk: native libraries ${jniLibs.map(_.entry).sorted.mkString(", ")}, stored on 16 KB pages")
+        }
         log(s"AndroidApk: $apk (v$versionCode $versionName, signed ${signing.keystore.getName} alias ${signing.alias})")
         apk
     }

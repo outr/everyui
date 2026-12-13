@@ -87,6 +87,17 @@ object EveryUIPlugin extends AutoPlugin {
     val everyuiProfileDevice = settingKey[Option[String]]("The device or emulator everyuiCollectProfile runs on (its adb serial; ANDROID_SERIAL's, or the only one, by default): Android 14 or later")
     val everyuiAndroidSdk = settingKey[File]("The Android SDK whose adb and aapt2 everyuiCollectProfile runs (ANDROID_HOME's)")
     @transient val everyuiCollectProfile = taskKey[File]("Run the APK (everyuiProfileApk) on an emulator, cold, once for each of everyuiProfileLaunches, and write the methods and classes it ran, named as in the source, as the first of everyuiProfileRules")
+
+    // the app's own native libraries (NativeLibs): on the desktop in a bundle's lib/, on Android at lib/<abi>/ of the APK
+    type NativeLib = everyui.sbt.NativeLib
+    def NativeLib: everyui.sbt.NativeLib.type = everyui.sbt.NativeLib
+    type NativePlatform = everyui.sbt.NativePlatform
+    def NativePlatform: everyui.sbt.NativePlatform.type = everyui.sbt.NativePlatform
+    type AbiLib = everyui.sbt.AbiLib
+    def AbiLib: everyui.sbt.AbiLib.type = everyui.sbt.AbiLib
+    val everyuiNativeLibraries = settingKey[Seq[NativeLib]]("The app's own native libraries on the desktop, each its name and its file for each platform (NativeLib(\"voidcraft_mls\", Map(NativePlatform.LinuxX64 -> file(...)))): a Qt bundle carries the file for the platform it is made on in its lib/, the JVM's launcher with lib/ on java.library.path, and the JVM's `run` has them on it too, for NativeLibrary.load; none by default")
+    val everyuiAndroidJniLibs = settingKey[Seq[AbiLib]]("The app's own native libraries on Android, one for each ABI (AbiLib(\"arm64-v8a\", file(.../libvoidcraft_mls.so))), for AndroidApk.build's jniLibs: the APK and the bundle carry each at lib/<abi>/, stored and on a 16 KB page, the manifest says extractNativeLibs=\"false\", and the shrinker keeps every native method's class and name; none by default")
+    val everyuiAndroidKeep = settingKey[Seq[String]]("Classes the shrinker keeps whole (\"e2ee.JniMls\"), in everyuiAndroidRules: what an app's native library calls back into by name, which R8 cannot see; none by default")
   }
   import autoImport.*
 
@@ -185,8 +196,14 @@ object EveryUIPlugin extends AutoPlugin {
     everyuiAndroidRules := Def.uncached {
       val unpacked = unpack(jar(classpath.value, "everyui-android"), "everyui/android", target.value / "everyui-android")
       val backend = unpacked / "proguard-rules.pro"
+      // and the native libraries' (their classes' JNI names, and what they call back into), where there are any
+      val nativeRules = target.value / "everyui-native-rules" / "native-rules.pro"
+      val jniRules = NativeLibs.rules(everyuiAndroidJniLibs.value.nonEmpty, everyuiAndroidKeep.value).toSeq.map { r =>
+        IO.write(nativeRules, r)
+        nativeRules
+      }
       // with the widgets' and the background's, where there are any: one file, as before
-      val more = everyuiWidgetRules.value ++ everyuiBackgroundRules.value
+      val more = everyuiWidgetRules.value ++ everyuiBackgroundRules.value ++ jniRules
       if (more.isEmpty) backend
       else {
         val all = target.value / "everyui-app-rules" / "proguard-rules.pro"
@@ -194,6 +211,9 @@ object EveryUIPlugin extends AutoPlugin {
         all
       }
     },
+    everyuiNativeLibraries := Nil,
+    everyuiAndroidJniLibs := Nil,
+    everyuiAndroidKeep := Nil,
     everyuiWidgets := None,
     everyuiWidgetKinds := Nil,
     everyuiAndroidManifestSource := baseDirectory.value / "AndroidManifest.xml",

@@ -9489,6 +9489,101 @@ form moves over the fields, types in one only after OK, and ends the typing with
 page, an arrow or the keyboard's Enter, with the TV's keyboard stubbed as the Simulator has it (webcheck's
 `WebOSCheck`, with `--simulator` for the Simulator's page).
 
+## App native libraries (0.1.92)
+
+An app can carry a native library of its own (a Rust crate's `cdylib`, a C library) on the desktop's JVM and on
+Android, and load it by name at run time. The build names its files (sbt-everyui; the types come with the plugin's
+autoImport) and the backends find them (`everyui.nativelib.NativeLibrary`).
+
+```scala
+// the desktop: each platform's file; a bundle carries the one for the platform it is made on
+everyuiNativeLibraries += NativeLib("voidcraft_mls", Map(
+  NativePlatform.LinuxX64 -> file("native/linux-x86_64/libvoidcraft_mls.so"),
+  NativePlatform.MacArm64 -> file("native/macos-aarch64/libvoidcraft_mls.dylib"),
+  NativePlatform.WindowsX64 -> file("native/windows-x86_64/voidcraft_mls.dll"))),
+// Android: one file for each ABI, named lib<name>.so
+everyuiAndroidJniLibs ++= Seq(
+  AbiLib("arm64-v8a", file("native/android/arm64-v8a/libvoidcraft_mls.so")),
+  AbiLib("x86_64", file("native/android/x86_64/libvoidcraft_mls.so"))),
+// what the library calls back into by name (FindClass, GetMethodID), which R8 cannot see
+everyuiAndroidKeep += "e2ee.JniMlsCallbacks"
+```
+
+`NativePlatform` is `LinuxX64`, `LinuxArm64`, `MacArm64`, `MacX64`, `WindowsX64` or `WindowsArm64`; a library goes
+in under the name the JVM gives it there (`lib<name>.so`, `lib<name>.dylib`, `<name>.dll`), whatever its file is
+called. An `AbiLib`'s ABI is `arm64-v8a`, `x86_64`, `armeabi-v7a` or `x86`.
+
+**On the desktop.** The Qt bundle (`everyuiQtBundle`, either edition) puts the file for the machine it is made on in
+its `lib/`, beside the Qt layer's libraries; what the library needs of Qt is carried too. On the JVM the launcher puts
+`lib/` first on `java.library.path` (then `LD_LIBRARY_PATH`'s and the JVM's own, so a system library loaded by name is
+found as before), and runs with `--enable-native-access=ALL-UNNAMED`, as it always has for the Qt layer's FFM. The JVM
+edition's `run` (EveryUIQtJvmPlugin) copies the files to `target/everyui-native-libraries` and puts that on
+`java.library.path` the same way. A Scala Native binary finds `lib/` by its run path (`$ORIGIN/../lib`) where it links
+the library or opens it by that path. The build fails where a library has no file for the platform, its file is not
+there, or on Linux it is built for another processor. A JavaFX app has no bundle of the plugin's: give the JVM
+`-Djava.library.path` (and `--enable-native-access=ALL-UNNAMED` for FFM) where it lays the library out. The bundle's
+check (`qtBundleCheck`, `qt/bundle/check.sh`) finds that every library of the bundle's that is not Qt's (the layer's
+and the app's own) gets all it needs from the bundle or the base system, nothing of Qt's from outside, and that the
+JVM's launcher has `lib/` on `java.library.path`; the JVM example carries the system's zlib as an app's library for it.
+
+```scala
+import everyui.nativelib.NativeLibrary
+
+// JNI: System.load, tied to the class path's loader, so the app's native methods find their functions
+NativeLibrary.load("voidcraft_mls"): Either[String, java.nio.file.Path]
+// FFM (Java 22+): the library's symbols, opened once for the program's life (the global arena)
+NativeLibrary.lookup("voidcraft_mls") match {
+  case Right(symbols) =>
+    val linker = java.lang.foreign.Linker.nativeLinker()
+    val call = linker.downcallHandle(symbols.find("vcmls_call").get, descriptor)   // vcmls_call's FunctionDescriptor
+  case Left(why) => scribe.warn(why)
+}
+```
+
+Both look in `java.library.path`'s directories and then the Qt layer's (`-Deveryui.qt.lib`), answer the file (or its
+symbols) or why not (which directories were looked in, or what `System.load` or `dlopen` said), never throw, and load a
+library once. `find(name, dirs)`, `load(name, dirs)` and `lookup(name, dirs)` look in directories of the app's own.
+They are in `everyui-desktop` and `everyui-qt-jvm`.
+
+**On Android.** The APK carries each library at `lib/<abi>/`, **stored** (not compressed) with its data starting on a
+**16 KB page** of the file, which Android 15 and later on devices of 16 KB pages need and Google Play asks of every app
+that targets Android 15: AndroidApk writes each one's header padded to the page, zipalign runs with `-P 16` (so
+build-tools 35 or later, which the build checks), apksigner keeps that alignment (`--alignment-preserved`), and the
+signed APK is read back: a library compressed or off its page fails the build. The manifest gets
+`android:extractNativeLibs="false"` on its application (unless it says either already), so the system maps the
+library from the APK as it is rather than copying it out at install. An app bundle (`.aab`) carries them at its
+module's `lib/<abi>/`, and bundletool is configured to make its APKs (Play's) the same way, uncompressed and aligned to
+16 KB (`uncompressNativeLibraries` with `PAGE_ALIGNMENT_16K`). Before anything is built each file is checked: it is
+an ELF library named `lib<name>.so`, built for its ABI's processor (the desktop's x86-64 build in `arm64-v8a/` fails),
+and a 64-bit one's segments are aligned to 16 KB (the NDK does this from r28; with an older one link with
+`-Wl,-z,max-page-size=16384`). Pass the setting to the build: `AndroidApk.build(..., jniLibs =
+everyuiAndroidJniLibs.value)`.
+
+The shrinker: with `everyuiAndroidJniLibs`, `everyuiAndroidRules` keeps every class with a native method under its
+name and those methods' (`-keepclasseswithmembernames class * { native <methods>; }`), since JNI finds them by name
+(`Java_e2ee_JniMls_call` for `e2ee.JniMls.call`). EveryUI cannot know what the library calls back into by name, so
+name those classes in `everyuiAndroidKeep` (each kept whole), or keep them with a rule of the app's own. A Scala
+`object`'s native method is on its module class: `object JniMls { @native def call(...) }` is
+`Java_e2ee_JniMls_00024_call`; a `class` (or a Java class) is `Java_e2ee_JniMls_call`.
+
+```scala
+import everyui.nativelib.NativeLibrary
+
+NativeLibrary.load("voidcraft_mls"): Either[String, java.nio.file.Path]   // Android 8 (API 26) and later
+NativeLibrary.loadPlace("voidcraft_mls"): Either[String, String]           // any level, the place as a string
+```
+
+`load` calls `System.loadLibrary` (the app's class loader, the APK's `lib/<abi>/` for the device's ABI) and answers
+where the library is: with `extractNativeLibs` false, a place inside the installed APK
+(`.../base.apk!/lib/arm64-v8a/libvoidcraft_mls.so`), no file of its own; where the installer copied the libraries out,
+the file under `applicationInfo.nativeLibraryDir`. Without a file for the device's ABI it says which ABIs the device
+has. It is in `everyui-android`.
+
+**Not yet checked.** The macOS and Windows files are named and carried by the same rules (`.dylib`, `.dll`), but no
+bundle of the plugin's runs there yet and neither has been tried on a Mac or on Windows; a Mach-O or PE file is taken
+as it is, unread. The Linux bundle, the APK's layout and alignment, and the loaders' JVM side are covered by specs
+(`NativeLibsSpec`, `NativeLibrarySpec`).
+
 ## Launches (`Platform.launchArg`, `Platform.onLaunch`)
 
 `Platform.launchArg(name)` is what the app was launched with, or "": `?name=value` in a page's URL, `--name=value` on

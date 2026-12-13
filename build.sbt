@@ -632,6 +632,8 @@ lazy val desktop = (project in file("desktop"))
     // not see, and DisposeSpec's one failure, on a loaded machine, named no holder)
     Test / javaOptions ++= forkedJvm ++ Seq("--add-opens=java.base/java.lang=ALL-UNNAMED", "--add-opens=java.base/java.util=ALL-UNNAMED",
       "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED"),
+    // and native access, as an app's own library opened through FFM needs it (NativeLibrarySpec)
+    Test / javaOptions += "--enable-native-access=ALL-UNNAMED",
     // the specs share one `ui` and one window, so they take turns
     Test / parallelExecution := false,
     Test / testForkedParallel := false,
@@ -1891,6 +1893,8 @@ def qtJvmSources(web: Boolean, media: Boolean): Seq[Setting[?]] = {
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "window" / (n + ".scala")).getAbsoluteFile),
     Compile / unmanagedSources ++= Seq("BrowserPasskeys", "BrowserPasskeyRequest")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "passkey" / (n + ".scala")).getAbsoluteFile),
+    // an app's own native library, found where a bundle puts it (NativeLibrary, the JavaFX backend's too)
+    Compile / unmanagedSources += (file("desktop") / "src" / "main" / "scala" / "everyui" / "nativelib" / "NativeLibrary.scala").getAbsoluteFile,
     libraryDependencies ++= Seq(
       "com.outr" %% "reactify" % reactifyVersion,
       "com.outr" %% "spice-client-jvm" % spiceVersion,
@@ -1949,6 +1953,11 @@ lazy val qtJvm = (project in file("qt/jvm"))
   .settings(
     name := "everyui-qt-jvm-example",
     publish / skip := true,
+    // an app's own native library in the bundle (everyuiNativeLibraries), for the bundle's check (qt/bundle/check.sh: it
+    // finds what it needs in the bundle or the system, and the launcher puts lib/ on java.library.path): the system's
+    // zlib under a name of its own, which needs nothing but the C library, where this machine has it
+    everyuiNativeLibraries := Seq("/usr/lib/libz.so.1", "/usr/lib64/libz.so.1", "/lib/x86_64-linux-gnu/libz.so.1")
+      .map(file).find(_.isFile).toSeq.map(f => NativeLib("everyui_check_z", Map(NativePlatform.LinuxX64 -> f))),
     Compile / unmanagedSourceDirectories ++= Seq(appSources, demoSources("jvm"), protocolSources,
       (file("app") / "qt" / "src" / "main" / "scala").getAbsoluteFile),
     Compile / unmanagedSources ++= Seq("TrayDemo.scala", "WindowsDemo.scala")

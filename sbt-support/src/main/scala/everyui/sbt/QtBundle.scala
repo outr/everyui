@@ -15,7 +15,9 @@ import scala.sys.process.*
   *   bin/<name>        the program (Scala Native), its run path $ORIGIN/../lib; bin/qt.conf (Prefix = ..)
   *   app/              the JVM edition's jars
   *   lib/              Qt's libraries the app needs, as Qt ships them (each under its soname), and on the JVM the Qt
-  *                     layer's (libeveryui_qt*.so, run path $ORIGIN); found only by following what needs what
+  *                     layer's (libeveryui_qt*.so, run path $ORIGIN); found only by following what needs what;
+  *                     and the app's own native libraries (everyuiNativeLibraries, NativeLibs), on the JVM's
+  *                     java.library.path, what they need of Qt carried too
   *   plugins/          platforms (wayland, xcb, offscreen) and Wayland's and xcb's own, image formats, the SVG icon
   *                     engine, the input contexts (IBus, compose, and fcitx5's, Fcitx5Qt), the portal's theme, the network
   *                     information backends (`Platform.online`), and with players Qt Multimedia's FFmpeg
@@ -52,10 +54,12 @@ object QtBundle {
 
   /** The bundle of `name` in `out` (made anew), on Qt `version` at `prefix`, with `program` (Scala Native's binary) or
     * `jvm`; `web` and `media` for Qt WebEngine and Qt Multimedia; `fcitx5` the input context built against this Qt;
-    * `roots` more files whose needs are carried (the web guests' library, which the binary carries in it). */
+    * `roots` more files whose needs are carried (the web guests' library, which the binary carries in it). `appLibraries`
+    * the app's own native libraries, named as the JVM finds them (NativeLibs.stage), copied into lib/ and their needs
+    * of Qt carried; on the JVM the launcher puts lib/ on java.library.path for them. */
   def assemble(out: File, name: String, cache: File, prefix: File, version: String, program: Option[File],
                jvm: Option[QtBundleJvm], web: Boolean, media: Boolean, fcitx5: Option[File], roots: Seq[File],
-               contact: String, log: String => Unit): Made = {
+               contact: String, log: String => Unit, appLibraries: Seq[File] = Nil): Made = {
     QtFiles.delete(out)
     out.mkdirs()
     val lib = new File(out, "lib")
@@ -118,6 +122,12 @@ object QtBundle {
       app.mkdirs()
       j.jars.foreach(f => Files.copy(f.toPath, new File(app, f.getName).toPath))
       j.libraries.map(f => Files.copy(f.toPath, new File(lib, f.getName).toPath).toFile)
+    } ++ appLibraries.map { f =>
+      // the app's own beside the Qt layer's: a name of theirs, or of Qt's, is not taken twice
+      val to = new File(lib, f.getName)
+      if (to.exists()) throw new IllegalStateException("QtBundle: the app's native library " + f.getName + " has the " +
+        "name of one the bundle carries already")
+      Files.copy(f.toPath, to.toPath).toFile
     }
     // Qt's libraries, following what needs what from each of them
     val (needed, system) = libraries(prefix, programs ++ pluginFiles ++ ime ++ webFiles ++ roots, n => new File(lib, n).isFile)
@@ -127,7 +137,7 @@ object QtBundle {
       problems.mkString("\n  "))
     // the launcher
     val launcher = new File(out, name)
-    Files.write(launcher.toPath, script(name, version, program.isDefined, jvm).getBytes("UTF-8"))
+    Files.write(launcher.toPath, script(name, version, program.isDefined, jvm, appLibraries.nonEmpty).getBytes("UTF-8"))
     // everything executable that should be
     (launcher +: (programs.filter(_.getParentFile.getName == "bin") ++ webFiles))
       .foreach(f => Files.setPosixFilePermissions(f.toPath, PosixFilePermissions.fromString("rwxr-xr-x")))
@@ -203,8 +213,14 @@ object QtBundle {
     Files.write(new File(dir, "qt.conf").toPath, "[Paths]\nPrefix = ..\n".getBytes("UTF-8"))
   }
 
-  /** The launcher. */
-  def script(name: String, version: String, native: Boolean, jvm: Option[QtBundleJvm]): String = {
+  /** The JVM's java.library.path in a launcher with the app's own libraries: the bundle's lib/ first, then what the
+    * JVM has without the option (LD_LIBRARY_PATH's, then HotSpot's own on Linux), so a library of the system's the
+    * app loads by name is found as before. */
+  val libraryPath: String = "$here/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}:/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib"
+
+  /** The launcher; with `appLibraries`, on the JVM, the bundle's lib/ on java.library.path, where NativeLibrary.load
+    * finds the app's own native libraries (a native program finds them by its run path, $ORIGIN/../lib). */
+  def script(name: String, version: String, native: Boolean, jvm: Option[QtBundleJvm], appLibraries: Boolean = false): String = {
     def quote(s: String) = "'" + s.replace("'", "'\\''") + "'"
     val run = if (native) "exec \"$here/bin/" + name + "\" \"$@\"\n" else {
       val j = jvm.get
@@ -212,6 +228,7 @@ object QtBundle {
         "elif [ -n \"$JAVA_HOME\" ]; then java=\"$JAVA_HOME/bin/java\"\n" +
         "else java=java; fi\n" +
         "exec \"$java\" --enable-native-access=ALL-UNNAMED \"-Deveryui.qt.lib=$here/lib\" " +
+        (if (appLibraries) "\"-Djava.library.path=" + libraryPath + "\" " else "") +
         j.javaOptions.map(quote).map(_ + " ").mkString + "-cp \"$here/app/*\" " + quote(j.mainClass) + " \"$@\"\n"
     }
     "#!/bin/sh\n" +
