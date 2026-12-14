@@ -7619,6 +7619,14 @@ WebBundle.seal(out)
 - Its script, `everyui-workers/<name>/worker.js`, loads in order: the glue (`importScripts`), the .wasm (awaited:
   `wasm_bindgen({ module_or_path: <its URL> })`, or instantiated itself), then the Scala.js. Messages the page sends
   meanwhile are held for it; where any step fails, every ask fails with why.
+- **The glue's global by its name (0.1.93).** wasm-bindgen's no-modules glue declares its global with a top-level `let`
+  (0.2.130's begins `let wasm_bindgen = (function(exports) {`), which in a worker's classic script is a global binding
+  reached by its name alone, never a property of `self`. 0.1.92's worker looked for `self["wasm_bindgen"]` and so
+  never started real glue ("its scripts define no wasm_bindgen"); the worker's script now names it bare
+  (`typeof wasm_bindgen === "function" ? wasm_bindgen : self["wasm_bindgen"]`, never `eval`, which its policy
+  refuses). So `WasmInit.Bindgen(global)` must be a JavaScript identifier (`WasmInit.isGlobalName`: letters, digits,
+  `_` and `$`, not a reserved word), checked as the build reads `everyuiWebWorkers`. The Scala.js side reads it as
+  before (`js.Dynamic.global.wasm_bindgen`), which Scala.js also writes as the bare name.
 - Each file is named in it with `?v=<hash>` of its bytes, and the worker's script so in the page (`<meta
   name="everyui-worker" data-name="crypto" content="everyui-workers/crypto/worker.js?v=…">`), so a reload never pairs a
   new glue with an old .wasm; sealed, they are all under `a/<hash>/` too, cached for good. `precompress` writes their
@@ -7661,10 +7669,10 @@ object CryptoWorker {
 `seal` writes `bundle-manifest.json` beside the page (`WebBundleManifest.write(out)` for a bundle not sealed): every
 file a host serves, with its size, SHA-256 (hex, and `sha256-<base64>` as SRI and CSP write it), `Content-Type`
 (`application/wasm` for a .wasm), role (`page`, `service-worker`, `worker`, `worker-script`, `wasm`, `script`,
-`asset`), worker and whether it is immutable; the page's inline scripts by their hashes; the workers; and the build's
-`fingerprint`, the SHA-256 of the listing (each file's path, a space and its hex SHA-256, a line each), which anyone
-with the files can work out again. Only the manifest and the `.br`/`.gz` copies (which decode to a listed file) are
-not in it.
+`frame` (0.1.93, below), `asset`), worker and whether it is immutable; the page's inline scripts by their hashes;
+the workers; and the build's `fingerprint`, the SHA-256 of the listing (each file's path, a space and its hex SHA-256,
+a line each), which anyone with the files can work out again. Only the manifest and the `.br`/`.gz` copies (which
+decode to a listed file) are not in it.
 
 A server reads it with everyui-seo (plain Scala, JVM) and answers each file with what it says:
 
@@ -7686,6 +7694,18 @@ crypto: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 's
   `'wasm-unsafe-eval'` (compiling WebAssembly) is only in a worker that starts a .wasm, and in the page only where the
   app itself is built as WebAssembly (`WebTarget.Wasm` or `Both`). An inline script of the page is allowed by its hash
   alone.
+- **pdf.js is a worker of its own (0.1.93).** A PdfView's pdf.js (everyui-pdfjs/<version>/) carries three image
+  decoders as .wasm (`jbig2.wasm`, `openjpeg.wasm`, `qcms_bg.wasm`). pdf.js 6 fetches and compiles them inside its own
+  worker, `pdf.worker.min.mjs`, which the page starts (`new Worker(…, { type: "module" })`); its page module,
+  `pdf.min.mjs`, compiles no WebAssembly. 0.1.92's manifest listed them as nobody's, so `pageWasm` was true and the
+  page took `'wasm-unsafe-eval'`. The manifest now lists `pdf.worker.min.mjs` as the worker `pdfjs`'s script and
+  `wasm/` as its files (the decoders, their JavaScript fallbacks), so `headers` serves its script with
+  `BundlePolicy.worker(manifest, "pdfjs")` (`default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src
+  'self'`, which its fetches of CMaps, fonts and decoders need) and the page has none. Where the worker cannot start,
+  pdf.js runs its code in the page instead, where the decoders are refused and their JavaScript fallbacks used
+  (slower, nothing broken); there is no flag to give the page WebAssembly for it. `pageWasm` counts only a .wasm of no
+  worker. A server that answers `pdf.worker.min.mjs` itself, not through `headers`, gives it that policy. An app
+  cannot name a worker of its own `pdfjs`.
 - **A worker's policy is its own**: a worker started from a script of the page's origin is held to the
   `Content-Security-Policy` of that script's response, not the page's. So `everyui-workers/<name>/worker.js` must be
   served with `BundlePolicy.worker(manifest, name)` (which `headers` gives it). Its glue and Scala.js need
@@ -7704,8 +7724,75 @@ crypto: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 's
   off from a window it opens and from any other origin's picture or script that does not say it may be embedded.
 - The host still says how it encodes a file (`Content-Encoding`, `Vary: Accept-Encoding`), as above.
 
-`sbt workerPage/workerCheck` (webcheck/worker-page) runs two workers, one through a stand-in for wasm-bindgen's glue and
-one instantiating its module itself, in a headless Chrome under these headers, isolated.
+#### A WebView's own HTML under the page's policy (0.1.93)
+
+A document the page makes from its own text, a `blob:` or `data:` address in a frame or a `srcdoc`, is held to the
+page's Content-Security-Policy as well as its own: the browser has it inherit the policy of the document that made it.
+So under `script-src 'self'` a WebView showing HTML the app made (sandboxed with `allow-scripts`, its own `<meta
+http-equiv="Content-Security-Policy">` and a `<script nonce=…>` to say its height) has that script refused, whatever its
+own policy allows. Adding `'unsafe-inline'` to the page's `scriptSources` lets it through only while the page has no
+inline script: with a hash in `script-src` a browser ignores `'unsafe-inline'`. A policy that is a static file of the
+server's cannot know a frame's nonce either.
+
+The way out is a frame the page did not make, the frame host: everyui-web carries a small page of its own,
+`everyui-frame/frame.html`, which `everyuiWebGuests` copies beside the page with pdf.js and the rest and the manifest
+lists with the role `frame`; `BundlePolicy.headers` answers it with the frame's own policy, never the page's. The app
+opts in, on the web, before any such view shows:
+
+```scala
+WebView.frameHost = Some(WebView.frameShell)   // or the address of a route the app's server answers with the page
+```
+
+From then on a WebView sandboxed with `allow-scripts` and without `allow-same-origin` (`WebView.framed` says which)
+whose `source` is HTML the app made (a `blob:` address, or `data:text/html`) is shown through it:
+
+1. the page reads the HTML from its own address (its `Content-Type` HTML or none; anything else, or one it cannot read,
+   loads as it is);
+2. the frame loads the frame host with a token of 128 random bits in its fragment (`frame.html#<token>`), which is
+   never sent to the server, so the frame host's response holds nothing of the app's and may be cached;
+3. the frame host posts `{ everyuiFrame: "ready", token }` to its parent; the page, hearing its own token from its own
+   frame, posts back `{ everyuiFrame: "show", token, html }`; the frame host takes it only from its parent with its
+   token, writes it over itself (`document.open`, `write`, `close`) and says `shown`, which is the WebView's `loaded`
+   and `painted`. A frame that loads again (moved, its sandbox changed) says `ready` again and is handed the HTML again;
+   a page the frame was taken to (a link) knows no token and is handed nothing.
+
+The HTML never leaves the device (an encrypted conversation's stays end-to-end), and nothing is kept for it on the
+server: there is no store and no upload, the frame host is a static file. It runs in the frame's own window under the
+frame host's policy and its own `<meta>` one, both, so its nonce'd script runs and nothing else of it does. It is
+heard (`hearSandboxed`) and asked (`ask`) as any sandboxed page is, from the same window.
+
+The frame host's policy (`BundlePolicy.frame`, its headers `BundlePolicy.frameHeaders`, for a server that answers it at
+a route of its own) by default:
+
+```
+default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; img-src data: blob: https:;
+media-src data: blob: https:; font-src data: https:; base-uri 'none'; form-action 'none'; frame-ancestors 'self';
+sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads
+```
+
+with `Content-Type: text/html`, `nosniff`, `Cache-Control: no-cache` (sealed or not: its policy is in its headers),
+`Referrer-Policy: no-referrer`, and where `isolated` `Cross-Origin-Embedder-Policy: require-corp` and
+`Cross-Origin-Resource-Policy: same-origin`, which a frame of an isolated page must say itself.
+
+- It is the outer bound of every such HTML's own policy, which narrows it. Its scripts are `'unsafe-inline'` alone and
+  fixed: the frame host's own script is inline, and the HTML's own policy says which of its inline scripts run (by
+  nonce or hash), as a hash here would make the browser ignore `'unsafe-inline'`. `'unsafe-eval'` is refused.
+- Its `sandbox` directive keeps it in an origin of its own (opaque) wherever it is loaded, even outside a sandboxed
+  iframe; the WebView's own `sandbox` narrows the flags again. `FramePolicyOptions` (`BundlePolicyOptions.frame`)
+  changes the flags (never `allow-same-origin` or a top navigation; always `allow-scripts`), `imgSources`,
+  `mediaSources`, `fontSources`, `styleSources`, `connectSources` (none by default), `ancestors` (`'self'`; the page's
+  origin where the frame host is another's) and `extra` directives, which take the place of the frame host's own of
+  the same name (`"form-action" -> "https://example.com"`), but not its `script-src`, `sandbox` or `default-src`.
+- The page's own policy needs nothing for it: `frame-src` falls back to `default-src`, which the page's policy does not
+  set. A server that sets `default-src` in `extra` adds `frame-src 'self'` (or the frame host's origin), and one that
+  sets `connect-src` adds `blob:` and `data:`, which the page reads the HTML from.
+- Without `frameHost` nothing changes: the HTML loads as it is, under both policies, as in 0.1.92.
+
+`sbt workerPage/workerCheck` (webcheck/worker-page) runs two workers, one through a stand-in for wasm-bindgen's glue
+(declaring its global with a top-level `let`, as the real glue does) and one instantiating its module itself, in a
+headless Chrome under these headers, isolated; holds pdf.js's .wasm, copied in with the frame host, to be its worker's;
+and shows a WebView's own HTML (a blob with a nonce'd script, sandboxed with scripts alone) through the frame host under
+the page's `script-src 'self'`.
 
 ### Size
 
@@ -10725,7 +10812,10 @@ What each platform honours:
   navigates and the frame sent to its `source` again as it changes. Without "allow-same-origin" the page has an origin
   of its own (`null`): it cannot reach its parent's document or origin, `document.cookie` and `localStorage` throw, and
   its requests are cross-origin to the app; without "allow-scripts" none of its script runs; forms, popups, top
-  navigation, modals and the rest only as their flags allow, by the browser's rules.
+  navigation, modals and the rest only as their flags allow, by the browser's rules. HTML the app made (a `blob:` or
+  `data:` address) is held to the page's Content-Security-Policy as well as its own, which refuses its inline scripts
+  under `script-src 'self'`; `WebView.frameHost` shows it through a frame host of its own policy instead (0.1.93: "A
+  WebView's own HTML under the page's policy", under Web builds).
 - **Android.** Its WebView has no sandbox, so `WebSandbox` sets what comes nearest, again before the page loads and
   loading it again as it changes. Sandboxed at all: the bridge taken off the page's window; file and content access,
   geolocation and third-party cookies off; links that would leave for something other than a page (`intent:`,

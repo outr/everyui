@@ -1,0 +1,22 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title></title></head><body><script>
+// EveryUI's frame host (WebView.frameHost): a WebView shows HTML the app made through this page, served with a policy
+// of its own (BundlePolicy.frame), where a blob: or data: frame would inherit the page's. The HTML never leaves the
+// device: the page posts it here, and this page writes it over itself, so it runs under this page's policy and its own.
+// The token in the address, which the page made and nothing else knows, says the HTML is for this frame alone.
+(function () {
+  var token = location.hash.slice(1);
+  if (!token || parent === window) return;
+  var heard = function (e) {
+    var d = e.data;
+    if (e.source !== parent || !d || d.everyuiFrame !== "show" || d.token !== token || typeof d.html !== "string") return;
+    window.removeEventListener("message", heard);
+    document.open();
+    document.write(d.html);
+    document.close();
+    parent.postMessage({ everyuiFrame: "shown", token: token }, "*");
+  };
+  window.addEventListener("message", heard);
+  parent.postMessage({ everyuiFrame: "ready", token: token }, "*");
+})();
+</script></body></html>

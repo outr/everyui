@@ -26,6 +26,20 @@ package everyui.seo
   *   page:   script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'
   *   crypto: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'
   * }}}
+  *
+  * pdf.js (a PdfView's) is a worker too, `pdfjs` in the manifest: its pdf.worker.min.mjs compiles its image decoders
+  * (jbig2.wasm, openjpeg.wasm, qcms_bg.wasm) in itself, so it has `'wasm-unsafe-eval'` and the page does not. Where its
+  * worker cannot start, pdf.js runs the worker's code in the page instead, where the decoders, refused, fall back to
+  * their JavaScript (slower; the page still needs no WebAssembly).
+  *
+  * A frame the page makes of its own text, a `blob:` or `data:` address or a `srcdoc`, is held to the page's policy as
+  * well as its own, as a browser has it inherit the policy of the document that made it: under `script-src 'self'` a
+  * WebView whose HTML is the app's (sandboxed, with its own `<meta>` policy and a nonce'd script) has its script
+  * refused, whatever its own policy allows, and `'unsafe-inline'` in the page, the only source that would let it
+  * through, is ignored once the page has an inline script's hash. The way out is a frame the page did not make: the
+  * frame host (everyui-frame/frame.html, a guest's file in the bundle, role `frame`), which `headers` answers with
+  * `frame`'s policy, never the page's, and which a WebView shows its HTML through where the app sets
+  * `WebView.frameHost` (CONSUMING.md, "A WebView's own HTML under the page's policy"). (0.1.93)
   */
 object BundlePolicy {
   val ContentSecurityPolicy: String = "Content-Security-Policy"
@@ -54,15 +68,38 @@ object BundlePolicy {
       "connect-src" -> options.workerConnectSources), Nil)
   }
 
+  /** The frame host's policy (everyui-frame/frame.html): a document in an origin of its own (`sandbox`, whatever frames
+    * it), framed by the app's page alone, its scripts inline and the HTML it is given the app's, which that HTML's own
+    * `<meta>` policy narrows; nothing loaded from anywhere but what `options` allow. */
+  def frame(options: FramePolicyOptions = FramePolicyOptions()): String = {
+    val own = Seq("default-src" -> Seq("'none'"), "script-src" -> Seq("'unsafe-inline'"),
+      "style-src" -> options.styleSources, "img-src" -> options.imgSources, "media-src" -> options.mediaSources,
+      "font-src" -> options.fontSources, "connect-src" -> options.connectSources, "base-uri" -> Seq("'none'"),
+      "form-action" -> Seq("'none'"), "frame-ancestors" -> options.ancestors)
+    val named = options.extra.map(_._1.trim.toLowerCase).toSet
+    write(own.filterNot(d => named(d._1)) :+ ("sandbox" -> options.sandbox), options.extra)
+  }
+
+  /** The headers to answer the frame host's page with, in the bundle (`headers` gives them its path) or at a route of
+    * the server's own: HTML, `nosniff`, never cached for good (its policy is in its headers, which a cache would keep
+    * with it), no referrer, `frame`'s policy, and where `isolated` what a frame of an isolated page must say itself. */
+  def frameHeaders(options: BundlePolicyOptions = BundlePolicyOptions()): Seq[(String, String)] =
+    Seq("Content-Type" -> "text/html; charset=utf-8", "X-Content-Type-Options" -> "nosniff",
+      "Cache-Control" -> revalidate, "Referrer-Policy" -> "no-referrer", ContentSecurityPolicy -> frame(options.frame)) ++
+      (if (options.isolated) Seq("Cross-Origin-Embedder-Policy" -> "require-corp",
+        "Cross-Origin-Resource-Policy" -> "same-origin") else Nil)
+
   /** The headers to answer `path` (a request's, with or without its leading `/` and query) with, where it is one of
     * the bundle's files: its `Content-Type`, `X-Content-Type-Options: nosniff` and `Cache-Control` (`immutable` or
-    * `revalidate`), and the page's policy for the page, a worker's for its script. Where `isolated`, the page has
-    * `isolation`, a worker's script `Cross-Origin-Embedder-Policy: require-corp` (a worker of an isolated page must say
-    * so itself), and every other file `Cross-Origin-Resource-Policy: same-origin`. Empty for a path not in the bundle.
-    * The host still says how it encodes a file (`Content-Encoding`, `Vary: Accept-Encoding`). */
+    * `revalidate`), and the page's policy for the page, a worker's for its script (pdf.js's among them), the frame host's
+    * page `frameHeaders`. Where `isolated`, the page has `isolation`, a worker's script
+    * `Cross-Origin-Embedder-Policy: require-corp` (a worker of an isolated page must say so itself), and every other
+    * file `Cross-Origin-Resource-Policy: same-origin`. Empty for a path not in the bundle. The host still says
+    * how it encodes a file (`Content-Encoding`, `Vary: Accept-Encoding`). */
   def headers(manifest: BundleManifest, path: String,
               options: BundlePolicyOptions = BundlePolicyOptions()): Seq[(String, String)] = manifest.file(path) match {
     case None => Nil
+    case Some(f) if f.role == BundleFile.Frame => frameHeaders(options)
     case Some(f) =>
       val common = Seq("Content-Type" -> f.contentType, "X-Content-Type-Options" -> "nosniff",
         "Cache-Control" -> (if (f.immutable) immutable else revalidate))

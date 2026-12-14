@@ -14,7 +14,9 @@ import java.nio.file.{Files, Paths}
   * own, `application/wasm`. First the bundle on disk is held to its manifest (`BundleManifest.check`); then the page
   * asks each worker a round trip through `Worker.ask` and says how each went: the module's `add`, the order the
   * worker loaded in, a megabyte moved there and back, a failure and a throw failing their asks, two asks at once, an
-  * ask after `close`, and a worker that is not there. Any policy the page breaks fails it. Exits 1 where a check fails.
+  * ask after `close`, a worker that is not there, and a WebView's own HTML (a blob with a nonce'd script) shown through
+  * the frame host under the page's `script-src 'self'`; and pdf.js's .wasm, copied in with the frame host, are held to
+  * be its worker's, not the page's. Any policy the page breaks fails it. Exits 1 where a check fails.
   *
   *   WorkerCheck <page dir> [--chrome <binary>]
   */
@@ -34,6 +36,11 @@ object WorkerCheck extends RapidApp {
     }
     val differs = manifest.check(dir.toFile)
     check("the bundle on disk is the one its manifest lists" + differs.map("\n    " + _).mkString, differs.isEmpty)
+    // pdf.js compiles its image decoders in its own worker, so they are that worker's and the page asks no WebAssembly
+    check("pdf.js's .wasm are its worker's, with WebAssembly in its policy and none in the page's",
+      manifest.worker("pdfjs").exists(_.wasm) && !manifest.pageWasm &&
+        BundlePolicy.worker(manifest, "pdfjs", options).contains("'wasm-unsafe-eval'") &&
+        !BundlePolicy.page(manifest, options).contains("wasm-unsafe-eval"))
 
     val site = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
     site.createContext("/", (x: HttpExchange) => try {
@@ -65,8 +72,8 @@ object WorkerCheck extends RapidApp {
             check(rest.dropWhile(_ != ' ').trim, rest.startsWith("ok "))
           }
           val oks = said.count(_.startsWith("[worker-page] ok "))
-          // isolation, eight for each worker, and the one not there
-          check(s"the page said each of its checks ($oks of 18 ok)", oks == 18)
+          // isolation, eight for each worker, the one not there, and the frame host
+          check(s"the page said each of its checks ($oks of 19 ok)", oks == 19)
           check("the page said it was done", said.contains("[worker-page] done"))
           check("no policy broken (" + said.filter(_.contains(" csp ")).mkString("; ") + ")",
             !said.exists(_.startsWith("[worker-page] csp ")))

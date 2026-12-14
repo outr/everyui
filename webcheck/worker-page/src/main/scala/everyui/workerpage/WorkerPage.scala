@@ -1,5 +1,7 @@
 package everyui.workerpage
 
+import everyui.component.WebView
+import everyui.render.WebFrame
 import everyui.worker.Worker
 import org.scalajs.dom
 import rapid.Task
@@ -10,7 +12,8 @@ import scala.util.{Failure, Success, Try}
 
 /** The page webcheck's WorkerCheck drives: each of its two workers (sbt-everyui's `everyuiWebWorkers`: "adder", its
   * .wasm started through a stand-in for wasm-bindgen's glue, and "plain", which instantiates it itself) asked a round
-  * trip through `Worker.ask`, under the bundle's own Content-Security-Policy. It says each check on the console as
+  * trip through `Worker.ask`, under the bundle's own Content-Security-Policy, and a WebView's own HTML shown through the
+  * frame host (`WebView.frameHost`) running its nonce'd script under the same. It says each check on the console as
   * `[worker-page] ok …` or `[worker-page] FAILED …`, any policy the page breaks as `[worker-page] csp …`, and
   * `[worker-page] done` last. */
 object WorkerPage {
@@ -70,6 +73,33 @@ object WorkerPage {
     } yield ()
   }
 
+  // A WebView's own HTML, as Voidcraft's are: a blob in a frame sandboxed with scripts alone, with a policy of its own
+  // whose script runs by its nonce and posts to the page. Under this page's script-src 'self' a blob frame inherits
+  // that policy and its script is refused; through the frame host (everyui-frame/frame.html, served with
+  // BundlePolicy.frame's policy) it runs. True where the page hears it within ten seconds.
+  private def framed(): Task[Boolean] = Task.defer {
+    val ran = Task.completable[Boolean]
+    var answered = false
+    def answer(ok: Boolean): Unit = if (!answered) {
+      answered = true
+      ran.success(ok)
+    }
+    WebView.frameHost = Some(WebView.frameShell)
+    val iframe = dom.document.createElement("iframe").asInstanceOf[dom.html.IFrame]
+    dom.document.body.appendChild(iframe)
+    val frame = new WebFrame(iframe, "bridge")
+    frame.sandbox(Some(Set("allow-scripts")))
+    frame.hearSandboxed(true)
+    frame.hear(said => if (said == "frame-ran") answer(true))
+    val html = "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" " +
+      "content=\"default-src 'none'; script-src 'nonce-n0nce'\"></head><body><p>Its own HTML</p>" +
+      "<script nonce=\"n0nce\">parent.postMessage('frame-ran', '*');</script></body></html>"
+    val blob = new dom.Blob(js.Array(html), new dom.BlobPropertyBag { `type` = "text/html" })
+    frame.source(dom.URL.createObjectURL(blob))
+    dom.window.setTimeout(() => answer(false), 10000)
+    ran
+  }
+
   def main(args: Array[String]): Unit = {
     dom.document.addEventListener("securitypolicyviolation", (e: dom.Event) => {
       val v = e.asInstanceOf[js.Dynamic]
@@ -82,6 +112,8 @@ object WorkerPage {
       _ <- round("plain")
       gone <- missing.ask("add", bytes(1, 2)).attempt
       _ = check("a worker that is not there fails its ask", failedWith(gone, "failed to load or start") && missing.closed)
+      ran <- framed()
+      _ = check("a WebView's own HTML, shown through the frame host, runs its nonce'd script under the page's script-src 'self'", ran)
     } yield say("done")
     all.attempt.map {
       case Failure(e) => say("FAILED the checks threw " + e)

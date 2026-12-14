@@ -21,6 +21,9 @@ object BundleFile {
   val Wasm: String = "wasm"
   /** Any other script: main.js, the loader, webapp.js, a guest's. */
   val Script: String = "script"
+  /** The frame host's page (everyui-frame/frame.html), which a WebView's own HTML is shown through: answered with a
+    * frame's own policy (`BundlePolicy.frame`), never the page's. */
+  val Frame: String = "frame"
   /** Anything else: fonts, pictures, translations, data. */
   val Asset: String = "asset"
 }

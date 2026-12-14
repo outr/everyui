@@ -1,6 +1,6 @@
 package everyui.sbt
 
-import everyui.seo.{BundleFile, BundleManifest, BundlePolicy, BundlePolicyOptions, BundleWorker}
+import everyui.seo.{BundleFile, BundleManifest, BundlePolicy, BundlePolicyOptions, BundleWorker, FramePolicyOptions}
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
@@ -51,6 +51,28 @@ class WebWorkerBundleSpec extends AnyWordSpec with Matchers {
     WebAsset.writeTo(Seq(WebAsset(data, "data/table.bin")), out)
     if (sealing) WebBundle.seal(out) else WebBundleManifest.write(out)
     out
+  }
+
+  private def jsString(s: String): String =
+    "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+
+  /** A worker's script (`WebWorker.bootstrap`, one glue script and a .wasm started by `WasmInit.Bindgen()`) run in
+    * Node, in a context of its own whose `importScripts` runs `glue` there, as a worker's classic scripts share one
+    * global scope: what the start answered and why it failed, if it did. */
+  private def started(glue: String): String = {
+    val script = WebWorker.bootstrap("w", Seq("glue.js"), Some("m.wasm?v=1"), WasmInit.Bindgen(), None)
+    val js = "const vm = require('vm');\n" +
+      "const ctx = { URL: URL, console: { error: function () {} }, location: { href: 'https://app.example/w/worker.js' } };\n" +
+      "ctx.self = ctx;\nctx.addEventListener = function () {};\nctx.postMessage = function () {};\nvm.createContext(ctx);\n" +
+      s"ctx.importScripts = function () { vm.runInContext(${jsString(glue)}, ctx); };\n" +
+      s"vm.runInContext(${jsString(script)}, ctx);\n" +
+      "setTimeout(function () { console.log(JSON.stringify({ wasm: ctx.everyuiWorker.wasm, failed: ctx.everyuiWorker.failed })); }, 100);\n"
+    val node = new ProcessBuilder("node", "-").redirectErrorStream(true).start()
+    node.getOutputStream.write(js.getBytes(UTF_8))
+    node.getOutputStream.close()
+    val printed = new String(node.getInputStream.readAllBytes(), UTF_8).trim
+    node.waitFor() shouldBe 0
+    printed
   }
 
   private lazy val out = bundle()
@@ -118,13 +140,37 @@ class WebWorkerBundleSpec extends AnyWordSpec with Matchers {
       def v(name: String): String = name + "?v=" + WebScripts.hash(bytes(new File(dir, name)))
       val glue = script.indexOf(s"""importScripts(at("${v("voidcraft_mls.js")}"))""")
       val wasm = script.indexOf(s"""wasmUrl: at("${v("voidcraft_mls_bg.wasm")}")""")
-      val start = script.indexOf("""await self["wasm_bindgen"]({ module_or_path: worker.wasmUrl })""")
+      val start = script.indexOf("""await glued({ module_or_path: worker.wasmUrl })""")
       val scala = script.indexOf(s"""importScripts(at("${v("main.js")}"))""")
       Seq(wasm, glue, start, scala).forall(_ >= 0) shouldBe true
       glue should be < start
       start should be < scala
       script should include("self.addEventListener(\"message\", worker.hold)")
       script should include("everyuiFailed")
+    }
+    "name wasm-bindgen's global bare, as its glue's top-level let is no property of self, and refuse one that is no identifier" in {
+      val script = text(new File(out, base + "everyui-workers/crypto/worker.js"))
+      script should include("""const glued = typeof wasm_bindgen === "function" ? wasm_bindgen : self["wasm_bindgen"];""")
+      script should not include "eval("
+      val named = WebWorker.bootstrap("w", Seq("g.js"), Some("m.wasm"), WasmInit.Bindgen("my_glue$1"), None)
+      named should include("""typeof my_glue$1 === "function" ? my_glue$1 : self["my_glue$1"]""")
+      Seq("wasm-bindgen", "1glue", "let", "self", "worker", "glued", "a;b", "", "wasm_bindgen()").foreach { bad =>
+        WasmInit.isGlobalName(bad) shouldBe false
+        an[IllegalArgumentException] should be thrownBy WebWorker("w", wasm = None, init = WasmInit.Bindgen(bad))
+      }
+      WasmInit.isGlobalName("wasm_bindgen") shouldBe true
+      WasmInit.isGlobalName("$mls") shouldBe true
+      an[IllegalArgumentException] should be thrownBy WebWorker(WebBundleManifest.pdfjsWorker)
+    }
+    "start wasm-bindgen's no-modules glue, whose global is a top-level let, in Node" in {
+      // the shape wasm-bindgen 0.2.130's --target no-modules glue has: `let wasm_bindgen = (function(exports) {…})(…)`
+      val letGlue = "let wasm_bindgen = (function (exports) {\n  async function init(o) { return { started: o.module_or_path }; }\n" +
+        "  return Object.assign(init, exports);\n})({});\n"
+      val selfGlue = "self.wasm_bindgen = async function (o) { return { started: 'on self ' + o.module_or_path }; };\n"
+      started(letGlue) shouldBe """{"wasm":{"started":"https://app.example/w/m.wasm?v=1"},"failed":null}"""
+      started(selfGlue) shouldBe """{"wasm":{"started":"on self https://app.example/w/m.wasm?v=1"},"failed":null}"""
+      started("var nothing = 1;\n") shouldBe
+        """{"wasm":null,"failed":"the worker w failed to start: its scripts define no wasm_bindgen to start its WebAssembly"}"""
     }
     "never pair one build's glue with another's .wasm: a new .wasm is a new base and a new name in the script" in {
       val other = bundle(wasmText = "\u0000asm" + "other wasm bytes " * 300)
@@ -206,6 +252,116 @@ class WebWorkerBundleSpec extends AnyWordSpec with Matchers {
         .get("Cross-Origin-Embedder-Policy") shouldBe Some("require-corp")
       BundlePolicy.headers(manifest, base + "everyui-workers/crypto/voidcraft_mls_bg.wasm", isolated).toMap
         .get("Cross-Origin-Resource-Policy") shouldBe Some("same-origin")
+    }
+  }
+
+  /** A bundle with EveryUI's own guests in it, as `everyuiWebGuests` copies them beside the page: pdf.js (its page
+    * module, its worker, its image decoders and their JavaScript fallbacks, its CMaps) and the frame host; sealed. */
+  private lazy val guests: File = {
+    val src = Files.createTempDirectory("guests-src").toFile
+    val out = Files.createTempDirectory("guests-bundle").toFile
+    val page = put(src, "index.html", "<!doctype html><html><head><title>G</title></head><body><script src=\"main.js\"></script></body></html>")
+    val main = put(src, "main.js", (1 to 300).map(i => s"function m$i(a){return a*$i;}").mkString("\n"))
+    WebScripts(Some(main), jsModule = false, None).writeTo(out, page)
+    val pdfjs = "everyui-pdfjs/6.5.438/"
+    put(out, pdfjs + "pdf.min.mjs", "export const display = 1;")
+    put(out, pdfjs + "load.mjs", "import * as pdfjs from \"./pdf.min.mjs\";")
+    put(out, pdfjs + "pdf.worker.min.mjs", "WebAssembly.instantiate(bytes, imports);")
+    put(out, pdfjs + "wasm/jbig2.wasm", "\u0000asm jbig2")
+    put(out, pdfjs + "wasm/qcms_bg.wasm", "\u0000asm qcms")
+    put(out, pdfjs + "wasm/jbig2_nowasm_fallback.js", "export default function () {}")
+    put(out, pdfjs + "wasm/LICENSE_JBIG2", "a licence")
+    put(out, pdfjs + "cmaps/Adobe-Japan1-0.bcmap", "a cmap")
+    put(out, WebBundleManifest.frameShell, "<!doctype html><html><body><script>/* the frame host */</script></body></html>")
+    WebBundle.seal(out, compress = false)
+    out
+  }
+  private lazy val guestManifest = BundleManifest.read(guests)
+  private lazy val guestBase = """a/[0-9a-f]{12}/""".r.findFirstIn(text(new File(guests, "index.html"))).get
+
+  "pdf.js's files" should {
+    def at(path: String): BundleFile =
+      guestManifest.file(guestBase + "everyui-pdfjs/6.5.438/" + path).getOrElse(fail(s"$path is not listed"))
+
+    "be listed as the worker pdfjs's, its image decoders with it, since pdf.js compiles them in its worker" in {
+      (at("pdf.worker.min.mjs").role, at("pdf.worker.min.mjs").worker) shouldBe ((BundleFile.Worker, Some("pdfjs")))
+      (at("wasm/jbig2.wasm").role, at("wasm/jbig2.wasm").worker) shouldBe ((BundleFile.Wasm, Some("pdfjs")))
+      at("wasm/qcms_bg.wasm").worker shouldBe Some("pdfjs")
+      (at("wasm/jbig2_nowasm_fallback.js").role, at("wasm/jbig2_nowasm_fallback.js").worker) shouldBe
+        ((BundleFile.WorkerScript, Some("pdfjs")))
+      at("wasm/LICENSE_JBIG2").role shouldBe BundleFile.Asset
+      (at("pdf.min.mjs").role, at("pdf.min.mjs").worker) shouldBe ((BundleFile.Script, None))
+      (at("load.mjs").role, at("load.mjs").worker) shouldBe ((BundleFile.Script, None))
+      (at("cmaps/Adobe-Japan1-0.bcmap").role, at("cmaps/Adobe-Japan1-0.bcmap").worker) shouldBe ((BundleFile.Asset, None))
+      guestManifest.workers shouldBe Seq(BundleWorker("pdfjs", guestBase + "everyui-pdfjs/6.5.438/pdf.worker.min.mjs", wasm = true))
+      guestManifest.check(guests) shouldBe empty
+    }
+    "not make the page a WebAssembly page: pdf.js's worker has 'wasm-unsafe-eval', the page none" in {
+      guestManifest.pageWasm shouldBe false
+      BundlePolicy.page(guestManifest) shouldBe
+        "script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'"
+      BundlePolicy.worker(guestManifest, "pdfjs") shouldBe
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
+      BundlePolicy.headers(guestManifest, guestBase + "everyui-pdfjs/6.5.438/pdf.worker.min.mjs").toMap
+        .get("Content-Security-Policy") shouldBe Some(BundlePolicy.worker(guestManifest, "pdfjs"))
+      BundlePolicy.headers(guestManifest, guestBase + "everyui-pdfjs/6.5.438/pdf.min.mjs").toMap
+        .get("Content-Security-Policy") shouldBe None
+    }
+    "be listed the same in a bundle not sealed" in {
+      val dir = Files.createTempDirectory("pdfjs-unsealed").toFile
+      put(dir, "index.html", "<!doctype html><html><body></body></html>")
+      put(dir, "everyui-pdfjs/6.5.438/pdf.worker.min.mjs", "worker")
+      put(dir, "everyui-pdfjs/6.5.438/wasm/openjpeg.wasm", "\u0000asm")
+      WebBundleManifest.write(dir)
+      val read = BundleManifest.read(dir)
+      read.workers shouldBe Seq(BundleWorker("pdfjs", "everyui-pdfjs/6.5.438/pdf.worker.min.mjs", wasm = true))
+      read.pageWasm shouldBe false
+    }
+  }
+
+  "A frame host" should {
+    val shell = WebBundleManifest.frameShell
+    val strict = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; " +
+      "img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; base-uri 'none'; " +
+      "form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads"
+
+    "be listed as the frame, and answered with a policy of its own, never the page's" in {
+      val listed = guestManifest.file(guestBase + shell).getOrElse(fail("the frame host is not listed"))
+      (listed.role, listed.worker, listed.contentType) shouldBe ((BundleFile.Frame, None, "text/html; charset=utf-8"))
+      BundlePolicy.frame() shouldBe strict
+      val headers = BundlePolicy.headers(guestManifest, "/" + guestBase + shell + "#3f2a").toMap
+      headers shouldBe BundlePolicy.frameHeaders().toMap
+      headers("Content-Security-Policy") shouldBe strict
+      headers("Content-Security-Policy") should not be BundlePolicy.page(guestManifest)
+      headers("Cache-Control") shouldBe BundlePolicy.revalidate
+      headers("Referrer-Policy") shouldBe "no-referrer"
+      headers("X-Content-Type-Options") shouldBe "nosniff"
+      headers.keySet should not contain "Cross-Origin-Embedder-Policy"
+    }
+    "say, in an isolated page, that it may be embedded there" in {
+      val isolated = BundlePolicy.headers(guestManifest, guestBase + shell, BundlePolicyOptions(isolated = true)).toMap
+      isolated.get("Cross-Origin-Embedder-Policy") shouldBe Some("require-corp")
+      isolated.get("Cross-Origin-Resource-Policy") shouldBe Some("same-origin")
+    }
+    "take the server's sources and directives in place of its own, never its scripts, its sandbox or its default" in {
+      val options = FramePolicyOptions(connectSources = Seq("https://api.example.com"), imgSources = Seq("data:"),
+        ancestors = Seq("https://app.example.com"), extra = Seq("form-action" -> "https://example.com"))
+      BundlePolicy.frame(options) shouldBe "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; " +
+        "img-src data:; media-src data: blob: https:; font-src data: https:; connect-src https://api.example.com; " +
+        "base-uri 'none'; frame-ancestors https://app.example.com; " +
+        "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads; form-action https://example.com"
+      BundlePolicy.frameHeaders(BundlePolicyOptions(frame = options)).toMap.apply("Content-Security-Policy") shouldBe
+        BundlePolicy.frame(options)
+      an[IllegalArgumentException] should be thrownBy FramePolicyOptions(sandbox = Seq("allow-scripts", "allow-same-origin"))
+      an[IllegalArgumentException] should be thrownBy FramePolicyOptions(sandbox = Seq("allow-scripts", "allow-top-navigation"))
+      an[IllegalArgumentException] should be thrownBy FramePolicyOptions(sandbox = Seq("allow-popups"))
+      an[IllegalArgumentException] should be thrownBy FramePolicyOptions(extra = Seq("script-src" -> "'self'"))
+      an[IllegalArgumentException] should be thrownBy FramePolicyOptions(extra = Seq("sandbox" -> "allow-same-origin"))
+      an[IllegalArgumentException] should be thrownBy FramePolicyOptions(connectSources = Seq("'unsafe-eval'"))
+    }
+    "leave the page's own policy as it was" in {
+      BundlePolicy.page(guestManifest, BundlePolicyOptions(frame = FramePolicyOptions(imgSources = Seq("data:")))) shouldBe
+        BundlePolicy.page(guestManifest)
     }
   }
 }

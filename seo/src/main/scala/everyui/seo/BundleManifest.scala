@@ -23,7 +23,9 @@ case class BundleManifest(format: Int, version: String, fingerprint: String, pag
   /** The worker of `name`. */
   def worker(name: String): Option[BundleWorker] = workers.find(_.name == name)
 
-  /** Whether the page itself runs WebAssembly (an app built as `WebTarget.Wasm` or `Both`): a .wasm of no worker. */
+  /** Whether the page itself runs WebAssembly (an app built as `WebTarget.Wasm` or `Both`): a .wasm of no worker. A
+    * worker's .wasm is not the page's, pdf.js's image decoders among them (listed as the worker `pdfjs`'s since 0.1.93,
+    * as pdf.js compiles them in its worker). */
   def pageWasm: Boolean = files.exists(f => f.role == BundleFile.Wasm && f.worker.isEmpty)
 
   /** What `fingerprint` is the SHA-256 of. */

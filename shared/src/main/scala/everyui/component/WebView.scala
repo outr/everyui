@@ -176,4 +176,30 @@ object WebView {
     * process, for the next WebView to take. Calling it again while one is ready does nothing. Where the platform has
     * no engine to warm (the web's iframes start with their page; a Roku, an Apple TV, the desktop) it does nothing. */
   def prewarm(): Unit = everyui.render.Platform.prewarmWeb()
+
+  /** The frame host bundled with everyui-web (sbt-everyui copies it beside the page; its manifest role is `frame`):
+    * what `frameHost` names to use it. */
+  val frameShell: String = "everyui-frame/frame.html"
+
+  /** On the web, where HTML the app made (a `blob:` or `data:text/html` address) is shown: None (the default) loads
+    * it into the frame as it is, where the browser holds it to the page's own Content-Security-Policy as well as its
+    * own, as it does any document the page makes; `Some(address)` (`frameShell`, or the address of a route the app's
+    * server answers with it) loads the frame host there instead and hands it the HTML, which it writes over itself, so
+    * the HTML runs under the frame host's policy (everyui-seo's `BundlePolicy.frame`) and its own `<meta>` one, never
+    * the page's, and a page may keep `script-src 'self'` with a WebView that runs its own nonce'd script. Only for a
+    * view sandboxed with `allow-scripts` and without `allow-same-origin` (one with it would be the app's own origin,
+    * which the frame host never is); the HTML never leaves the device, posted from the page to the frame. Set it once,
+    * before any such view shows. Other platforms ignore it: their engines hold no page's policy. CONSUMING.md, "A
+    * WebView's own HTML under the page's policy". (0.1.93) */
+  var frameHost: Option[String] = None
+
+  /** Whether `url`, in a view sandboxed with `sandbox`, is shown through the frame host `host`: HTML the app made, a
+    * `blob:` address or a `data:text/html` one, in a view sandboxed with `allow-scripts` (the frame host is a script;
+    * without it the HTML runs none for the page's policy to refuse) and without `allow-same-origin`, where there is a
+    * host. */
+  def framed(url: String, sandbox: Option[Set[String]], host: Option[String] = frameHost): Boolean = {
+    val u = url.trim.toLowerCase
+    host.exists(_.trim.nonEmpty) && sandbox.exists(s => s.contains("allow-scripts") && !s.contains("allow-same-origin")) &&
+      (u.startsWith("blob:") || u.startsWith("data:text/html"))
+  }
 }

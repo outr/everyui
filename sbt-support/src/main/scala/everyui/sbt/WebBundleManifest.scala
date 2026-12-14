@@ -33,7 +33,10 @@ import java.util.Base64
   *
   * A file's `role` is `page` (index.html), `service-worker` (sw.js), `worker` (a worker's own script), `worker-script`
   * (a worker's other scripts: its glue, its Scala.js), `wasm` (a WebAssembly module, the page's or a worker's),
-  * `script` (any other script: main.js, the loader, a guest's) or `asset`. `inlineScripts` are the hashes of the page's
+  * `script` (any other script: main.js, the loader, a guest's), `frame` (the frame host's page, `frameShell`, answered
+  * with a frame's own policy) or `asset`. pdf.js's worker (everyui-pdfjs/<version>/pdf.worker.min.mjs) is listed as the
+  * worker `pdfjs`, with its image decoders (wasm/) as its files: they are compiled in that worker, never in the page,
+  * so they ask WebAssembly of its policy and not the page's. `inlineScripts` are the hashes of the page's
   * inline scripts (a `<script>` with no `src`, not a JSON data block), as a policy's `script-src` names them. The paths
   * are sorted, `/` between their parts, with no leading `/`. */
 object WebBundleManifest {
@@ -129,14 +132,30 @@ object WebBundleManifest {
     case _ => "application/octet-stream"
   }
 
+  /** The worker pdf.js's files are listed under: its own worker script and its image decoders. */
+  val pdfjsWorker: String = "pdfjs"
+
+  /** The frame host's page (everyui-web's, a guest's file), which a WebView's own HTML is shown through
+    * (`WebView.frameHost`), listed with the role `frame` so a host answers it with the frame's own policy. */
+  val frameShell: String = "everyui-frame/frame.html"
+
   // a worker's directory, sealed (a/<hash>/everyui-workers/<name>/…) or not
   private val workerPath = ("""^(?:""" + WebBundle.assets + """/[^/]+/)?""" + WebWorker.directory + """/([^/]+)/(.+)$""").r
 
+  // pdf.js's worker (everyui-web's PdfView, everyui-pdfjs/<version>/): pdf.worker.min.mjs, a module worker the page
+  // starts, and wasm/, its image decoders (jbig2.wasm, openjpeg.wasm, qcms_bg.wasm, and the JavaScript each falls
+  // back to), which pdf.js 6 fetches and compiles inside that worker alone: pdf.min.mjs, in the page, compiles no
+  // WebAssembly. Listed as a worker's, they give the worker 'wasm-unsafe-eval' and not the page.
+  private val pdfjsPath = ("""^(?:""" + WebBundle.assets + """/[^/]+/)?everyui-pdfjs/[^/]+/(pdf\.worker\.min\.mjs|wasm/.+)$""").r
+
+  private val framePath = ("""^(?:""" + WebBundle.assets + """/[^/]+/)?""" + java.util.regex.Pattern.quote(frameShell) + "$").r
+
   private def workerOf(path: String): Option[String] = workerFile(path).map(_._1)
 
-  // the worker a path is in and its path in the worker's directory
-  private def workerFile(path: String): Option[(String, String)] = path match {
-    case workerPath(name, rest) => Some(name -> rest)
+  // the worker a path is in, and whether it is that worker's own script
+  private def workerFile(path: String): Option[(String, Boolean)] = path match {
+    case workerPath(name, rest) => Some(name -> (rest == WebWorker.script))
+    case pdfjsPath(rest) => Some(pdfjsWorker -> (rest == "pdf.worker.min.mjs"))
     case _ => None
   }
 
@@ -146,7 +165,8 @@ object WebBundleManifest {
     if (path == "index.html") "page"
     else if (path == "sw.js") "service-worker"
     else if (ext == "wasm") "wasm"
-    else if (workerFile(path).exists(_._2 == WebWorker.script)) "worker"
+    else if (workerFile(path).exists(_._2)) "worker"
+    else if (framePath.matches(path)) "frame"
     else if (worker.isDefined && (ext == "js" || ext == "mjs")) "worker-script"
     else if (ext == "js" || ext == "mjs") "script"
     else "asset"

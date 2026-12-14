@@ -26,6 +26,11 @@ case class WebWorker(name: String, entry: Option[String] = None, scripts: Seq[We
   require(paths.distinct.size == paths.size, s"the web worker $name has two files at the same path")
   require(!paths.exists(p => p == WebWorker.script || p == WebWorker.main),
     s"the web worker $name's files cannot be ${WebWorker.script} or ${WebWorker.main}, which are its own")
+  require(name != WebBundleManifest.pdfjsWorker, s"a web worker cannot be named $name: the bundle's manifest names pdf.js's own so")
+  init match {
+    case WasmInit.Bindgen(global) => WebWorker.requireGlobal(name, global)
+    case WasmInit.Instantiate => ()
+  }
 }
 
 object WebWorker {
@@ -45,8 +50,12 @@ object WebWorker {
     val start = wasm.fold("") { _ =>
       init match {
         case WasmInit.Bindgen(global) =>
-          s"""    if (typeof self[${quote(global)}] !== "function") throw new Error("its scripts define no " + ${quote(global)} + " to start its WebAssembly");
-             |    worker.wasm = await self[${quote(global)}]({ module_or_path: worker.wasmUrl });
+          requireGlobal(name, global)
+          // by its bare name: the glue's top-level let is a global binding, never a property of self, and eval is out
+          // (the worker's policy refuses it); self's still, where a glue puts its global there itself
+          s"""    const glued = typeof $global === "function" ? $global : self[${quote(global)}];
+             |    if (typeof glued !== "function") throw new Error("its scripts define no " + ${quote(global)} + " to start its WebAssembly");
+             |    worker.wasm = await glued({ module_or_path: worker.wasmUrl });
              |""".stripMargin
         case WasmInit.Instantiate =>
           """    const response = await fetch(worker.wasmUrl);
@@ -82,6 +91,11 @@ object WebWorker {
        |})();
        |""".stripMargin
   }
+
+  // the glue's global is written into the script as an identifier, so it has to be one
+  private[sbt] def requireGlobal(name: String, global: String): Unit =
+    require(WasmInit.isGlobalName(global), s"the web worker $name's WasmInit.Bindgen global is not a JavaScript " +
+      s"identifier it can be named by (letters, digits, '_' and '$$', not a reserved word): $global")
 
   private def quote(s: String): String =
     "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("<", "\\u003c") + "\""

@@ -14,14 +14,17 @@ package everyui.seo
   *    style elements as it runs, so `'unsafe-inline'` by default; styles run no code);
   *  - `workerConnectSources`: where a worker may fetch from, its .wasm among them (`'self'` by default);
   *  - `extra`: further directives of the page's, as they are written (`"img-src" -> "'self' data: https:"`,
-  *    `"frame-ancestors" -> "'none'"`), after the bundle's own.
+  *    `"frame-ancestors" -> "'none'"`), after the bundle's own;
+  *  - `frame`: what the frame host's page, which a WebView's own HTML is shown through, is allowed
+  *    (`FramePolicyOptions`, `BundlePolicy.frame`). (0.1.93)
   *
   * `'unsafe-eval'` is refused in any of them: nothing of EveryUI's evaluates code from text. */
 case class BundlePolicyOptions(isolated: Boolean = false, scriptSources: Seq[String] = Nil,
                                workerSources: Seq[String] = Nil,
                                styleSources: Seq[String] = Seq("'self'", "'unsafe-inline'"),
                                workerConnectSources: Seq[String] = Seq("'self'"),
-                               extra: Seq[(String, String)] = Nil) {
+                               extra: Seq[(String, String)] = Nil,
+                               frame: FramePolicyOptions = FramePolicyOptions()) {
   require(!(scriptSources ++ workerSources ++ styleSources ++ workerConnectSources ++ extra.map(_._2))
     .exists(_.toLowerCase.contains("'unsafe-eval'")), "a bundle's policy never allows 'unsafe-eval'")
 }

@@ -2401,6 +2401,9 @@ lazy val workerPage = (project in file("webcheck/worker-page"))
       IO.delete(out)
       scripts.writeTo(out, baseDirectory.value / "index.html")
       workers.writeTo(out)
+      // EveryUI's guests the check needs: the frame host, and pdf.js, whose .wasm the page's policy must not take for its own
+      val guests = everyuiWebGuests.value
+      Seq("everyui-frame", "everyui-pdfjs").foreach(d => IO.copyDirectory(guests / d, out / d))
       WebBundle.seal(out, compress = false)
       out
     },

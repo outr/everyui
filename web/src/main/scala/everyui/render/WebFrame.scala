@@ -4,6 +4,7 @@ import org.scalajs.dom
 import org.scalajs.dom.html
 
 import scala.scalajs.js
+import scala.scalajs.js.typedarray.Uint8Array
 
 /** A page of the web in an `<iframe>` (Nodes.web): the browser is the engine it lends.
   *
@@ -20,7 +21,12 @@ import scala.scalajs.js
   *
   * `ask` posts `{everyui: "ask", session, id, request}` and hears `{everyui: "reply", session, id, reply}` back, the
   * session the one this frame's `source` was given, so a page that is no longer showing is not heard answering. What
-  * the frames inside the page post is heard only where the app asked (`nested`), with their origin. */
+  * the frames inside the page post is heard only where the app asked (`nested`), with their origin.
+  *
+  * HTML the app made (a `blob:` or `data:text/html` address) in a frame sandboxed without `allow-same-origin` is shown
+  * through the frame host where the app names one (`WebView.frameHost`): the frame loads the host, a page served with
+  * a policy of its own, and the HTML is posted to it to write over itself, so the page's policy, which a blob or data
+  * frame would inherit, does not hold it. It is heard and asked as any sandboxed page is, from the same window. */
 class WebFrame(val frame: html.IFrame, bridge: String) {
   private var hearing: String => Unit = _ => ()
   private var replying: (Int, String) => Unit = (_, _) => ()
@@ -36,9 +42,13 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
   private var told: () => Unit = () => ()
   private var clear: Boolean = false
   private var ground: String = "#000"
+  private var flags: Option[Set[String]] = None
+  // the token and the HTML of a source shown through the frame host (WebView.frameHost), while it is the one showing
+  private var hosted: Option[(String, String)] = None
 
   private val heard: js.Function1[dom.MessageEvent, Unit] = (e: dom.MessageEvent) =>
-    if (e.source != null && (e.source eq frame.contentWindow)) {
+    if (e.source != null && (e.source eq frame.contentWindow) && fromHost(e)) ()
+    else if (e.source != null && (e.source eq frame.contentWindow)) {
       val fromPage = if (sandboxed) hearsSandboxed && (e.origin == "null" || e.origin == origin) else e.origin == origin
       if (fromPage) said(e.data.asInstanceOf[js.Any])
     }
@@ -53,18 +63,79 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
     waiting = Nil
     scripts.foreach(run)
     // (and the WebView told, after what waited for it: its `loaded`, and its ground no longer the theme's)
-    if (!released) told()
+    // (the frame host's own load is not the page's: it says when it has shown the HTML, `fromHost`)
+    if (!released && hosted.isEmpty) told()
   })
   dom.window.addEventListener("message", heard)
 
-  /** Show this address. */
+  /** Show this address: HTML the app made through the frame host, where it has one and the frame is sandboxed for it
+    * (`WebView.framed`), anything else as it is. */
   def source(url: String): Unit = if (url.trim.nonEmpty) {
     current = url.trim
-    origin = new dom.URL(url.trim, dom.document.baseURI).origin
     loaded = false
+    hosted = None
     session = java.lang.Long.toString((math.random() * 1.0e12).toLong, 36)
-    frame.src = url.trim
+    val host = everyui.component.WebView.frameHost
+    if (everyui.component.WebView.framed(current, flags, host)) throughHost(current, host.get.trim, session)
+    else open(current)
+  }
+
+  private def open(url: String): Unit = {
+    origin = new dom.URL(url, dom.document.baseURI).origin
+    frame.src = url
     early(600)
+  }
+
+  // The HTML read from its address (the page's own blob, or the data: address) here, then the frame host loaded with
+  // a token in its fragment, which never goes to the server and which nothing but this frame's address carries, and
+  // handed the HTML as it says it is ready (`fromHost`): the HTML never leaves the device, and runs under the frame
+  // host's policy, not the page's. What is not HTML, or cannot be read, is loaded as it is.
+  private def throughHost(url: String, host: String, asked: String): Unit = {
+    origin = ""
+    def still: Boolean = session == asked && !released
+    def plainly(why: String): Unit = if (still) {
+      Platform.log("[web] shown as it is, not through the frame host: " + why)
+      open(url)
+    }
+    dom.fetch(url).`then`[Unit]((r: dom.Response) => {
+      val kind = Option(r.headers.get("Content-Type")).map(_.toString.trim.toLowerCase).getOrElse("")
+      if (!r.ok) plainly("status " + r.status.toString)
+      else if (kind.nonEmpty && !kind.startsWith("text/html")) plainly("it is " + kind)
+      else {
+        r.text().`then`[Unit]((html: String) => if (still) {
+          val bytes = new Uint8Array(16)
+          js.Dynamic.global.crypto.getRandomValues(bytes)
+          val token = (0 until bytes.length).map(i => Integer.toHexString(0x100 | bytes(i).toInt).substring(1)).mkString
+          hosted = Some(token -> html)
+          val shell = new dom.URL(WebAssets.url(host), dom.document.baseURI)
+          origin = shell.origin
+          shell.hash = token
+          frame.src = shell.href
+        }, js.defined((e: Any) => plainly(String.valueOf(e))): js.UndefOr[js.Function1[Any, Unit]])
+        ()
+      }
+    }, js.defined((e: Any) => plainly(String.valueOf(e))): js.UndefOr[js.Function1[Any, Unit]])
+  }
+
+  // The frame host saying it is ready for its HTML (again, where the frame has loaded again) or that it has shown it:
+  // its own token tells it from whatever else the frame posts, as the HTML, written over the host, posts from the same
+  // window. Handed the HTML to "*", as a frame of no origin of its own can be addressed no other way: the token says
+  // the window asking is the frame host this frame was given.
+  private def fromHost(e: dom.MessageEvent): Boolean = hosted match {
+    case Some((token, html)) if e.origin == "null" && js.typeOf(e.data) == "object" && e.data != null =>
+      val d = e.data.asInstanceOf[js.Dynamic]
+      val asking = (d.token: Any) == token
+      if (asking && (d.everyuiFrame: Any) == "ready") {
+        frame.contentWindow.postMessage(js.Dynamic.literal(everyuiFrame = "show", token = token, html = html), "*")
+        true
+      }
+      else if (asking && (d.everyuiFrame: Any) == "shown") {
+        loaded = true
+        if (!released) told()
+        true
+      }
+      else false
+    case _ => false
   }
 
   // the bridge lent as soon as the page loading has a window of its own, looked for a frame at a time until it has
@@ -111,6 +182,7 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
   def sandbox(flags: Option[Set[String]]): Unit = {
     val was = Option(frame.getAttribute("sandbox"))
     val now = flags.map(_.toList.sorted.mkString(" "))
+    this.flags = flags
     sandboxed = flags.nonEmpty
     now match {
       case Some(s) => frame.setAttribute("sandbox", s)
@@ -155,6 +227,7 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
     replying = (_, _) => ()
     nestedHearing = None
     waiting = Nil
+    hosted = None
     origin = ""
     frame.src = "about:blank"
   }
