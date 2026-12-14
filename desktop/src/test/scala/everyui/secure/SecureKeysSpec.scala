@@ -12,8 +12,10 @@ import java.io.File
   * other, a byte changed or cut refuses to open, a key forgotten opens nothing it sealed; with no store reachable every
   * call is refused unless the app allows plain keys, and then they are files of their own; and the Secret Service on a
   * bus of the spec's own, with a Secret Service of its own (`FakeSecretService`), its keyring locked and unlocked by a
-  * prompt the person answers or dismisses. Nothing reaches the person's session bus (the bus's path is passed to the
-  * store explicitly) or their files (the key files go to a directory of the spec's own). */
+  * prompt the person answers or dismisses, and as GNOME Keyring with no keyring and no prompter (Unavailable), a prompt
+  * that cannot be shown (Unavailable after it, plain keys taking over where allowed) and one the person dismissed. Nothing
+  * reaches the person's session bus (the bus's path is passed to the store explicitly) or their files (the key files go
+  * to a directory of the spec's own). */
 class SecureKeysSpec extends AnyWordSpec with Matchers with BeforeAndAfterEach with BeforeAndAfterAll {
   private val scratch: File = {
     val dir = new File("/data/storage/everyui-scratch/secure")
@@ -209,6 +211,95 @@ class SecureKeysSpec extends AnyWordSpec with Matchers with BeforeAndAfterEach w
         run(SecureKeys.seal("new-one", p))
         service.prompts shouldBe 3
         service.items.size shouldBe 2
+      } finally {
+        service.stop()
+        bus.stop()
+      }
+    }
+    "be Unavailable where GNOME Keyring has no keyring and no prompter to make one, saying so, plain where allowed" in {
+      val bus = new QuietBus
+      val service = new FakeSecretService(bus)
+      try {
+        service.asGnomeKeyring(prompter = false)
+        service.hasCollection = false
+        SecureKeys.holder = Some(new SecretServiceKeys(() => Some(bus.path)))
+        SecureKeys.kind shouldBe SecureKeyKind.Unavailable
+        SecureKeys.kindProblem.getOrElse("") should include("couldn't be unlocked or created in this session")
+        val failed = fails(SecureKeys.seal("k", text(4, 16L)))
+        failed should include("couldn't be unlocked or created in this session")
+        failed should include("SecureKeys.allowPlain")
+        failed should not include "dismissed"
+        service.prompts shouldBe 0
+        SecureKeys.allowPlain = true
+        SecureKeys.kind shouldBe SecureKeyKind.Plain
+        val p = text(32, 17L)
+        val box = run(SecureKeys.seal("k", p))
+        new File(SecureKeys.directory, "k" + PlainKeys.Suffix).isFile shouldBe true
+        service.items shouldBe empty
+        run(SecureKeys.open("k", box)).toSeq shouldBe p.toSeq
+      } finally {
+        service.stop()
+        bus.stop()
+      }
+    }
+    "fail a call whose prompt cannot be shown, saying so, and be Unavailable after, plain taking that call where allowed" in {
+      val bus = new QuietBus
+      val service = new FakeSecretService(bus)
+      try {
+        service.asGnomeKeyring(prompter = true)
+        service.hasCollection = false
+        service.promptFails = true
+        SecureKeys.holder = Some(new SecretServiceKeys(() => Some(bus.path)))
+        // a prompter is on the bus, so it may be able to make the keyring: kind cannot know without asking
+        SecureKeys.kind shouldBe SecureKeyKind.Os
+        SecureKeys.kindProblem shouldBe None
+        val failed = fails(SecureKeys.seal("k", text(4, 18L)))
+        failed should include("couldn't be unlocked or created in this session")
+        failed should include("could not be shown")
+        failed should not include "dismissed"
+        SecureKeys.kind shouldBe SecureKeyKind.Unavailable
+        SecureKeys.kindProblem.getOrElse("") should include("couldn't be unlocked or created in this session")
+        fails(SecureKeys.seal("k", text(4, 18L))) should include("SecureKeys.allowPlain")
+        // another process, plain keys allowed: the call that finds the prompt cannot be shown keeps its key plainly
+        SecureKeys.holder = Some(new SecretServiceKeys(() => Some(bus.path)))
+        SecureKeys.allowPlain = true
+        SecureKeys.kind shouldBe SecureKeyKind.Os
+        val p = text(40, 19L)
+        val box = run(SecureKeys.seal("k2", p))
+        SecureKeys.kind shouldBe SecureKeyKind.Plain
+        new File(SecureKeys.directory, "k2" + PlainKeys.Suffix).isFile shouldBe true
+        service.items shouldBe empty
+        run(SecureKeys.open("k2", box)).toSeq shouldBe p.toSeq
+      } finally {
+        service.stop()
+        bus.stop()
+      }
+    }
+    "say the person dismissed GNOME Keyring's prompt where they did, failing only that call" in {
+      val bus = new QuietBus
+      val service = new FakeSecretService(bus)
+      try {
+        service.asGnomeKeyring(prompter = true)
+        service.hasCollection = false
+        service.dismiss = true
+        // longer than GNOME Keyring takes to close a prompt it could not show
+        service.answerAfter = 700L
+        SecureKeys.holder = Some(new SecretServiceKeys(() => Some(bus.path)))
+        SecureKeys.kind shouldBe SecureKeyKind.Os
+        val failed = fails(SecureKeys.seal("k", text(4, 20L)))
+        failed should include("The person dismissed the keyring's prompt to make a keyring")
+        failed should not include "couldn't be unlocked"
+        service.prompts shouldBe 1
+        SecureKeys.kind shouldBe SecureKeyKind.Os
+        SecureKeys.kindProblem shouldBe None
+        service.dismiss = false
+        service.answerAfter = 0L
+        val p = text(24, 21L)
+        val box = run(SecureKeys.seal("k", p))
+        service.prompts shouldBe 2
+        service.hasCollection shouldBe true
+        service.items.size shouldBe 1
+        run(SecureKeys.open("k", box)).toSeq shouldBe p.toSeq
       } finally {
         service.stop()
         bus.stop()

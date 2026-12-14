@@ -7,8 +7,11 @@ package everyui.secure
 trait SecureKeyHolder {
   /** What kind of store it is. */
   def kind: SecureKeyKind
-  /** Whether it can be reached now (its service answers, its library is there). */
+  /** Whether it can keep a key now (its service answers with somewhere to keep one, its library is there). */
   def available: Boolean
+  /** Why it cannot, where `available` is false and it can say (a keyring with nothing unlocked and no prompt that can
+    * show); None by default. */
+  def problem: Option[String] = None
   /** The key kept under `name`, a copy; None where none is kept. */
   def load(name: String): Option[Array[Byte]]
   /** `key` kept under `name`, in place of any kept there before. */

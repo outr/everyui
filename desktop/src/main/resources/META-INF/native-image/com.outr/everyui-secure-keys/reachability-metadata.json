@@ -15,7 +15,8 @@
       {"returnType": "void", "parameterTypes": ["void*"]},
       {"returnType": "jint", "parameterTypes": ["void*", "void*"]},
       {"returnType": "jint", "parameterTypes": ["void*"]},
-      {"returnType": "jint", "parameterTypes": ["void*", "void*", "void*", "void*", "void*", "jint", "void*"]}
+      {"returnType": "jint", "parameterTypes": ["void*", "void*", "void*", "void*", "void*", "jint", "void*"], "options": {"captureCallState": true}},
+      {"returnType": "jint", "parameterTypes": ["jint", "void*", "jint", "jint", "void*", "jint", "void*"]}
     ]
   }
 }

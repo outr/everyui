@@ -10,8 +10,10 @@ import java.util.concurrent.ConcurrentHashMap
   * (`AesGcm`, on Scala Native).
   *
   * A key is asked of its store once a process and kept here after, as long as the store it came from is the one in use;
-  * two calls making a name's first key at once make one. Every call may wait on its store (a keyring unlocked by a
-  * prompt), so it is made inside the task, off the thread that draws. */
+  * two calls making a name's first key at once make one. A store counts only while it can keep a key (`available`):
+  * one that answers with nowhere to keep it is no store (its `problem` says why), and one that finds so in a call (a
+  * keyring's prompt that could not be shown) lets plain keys, where allowed, take that call over. Every call may wait
+  * on its store (a keyring unlocked by a prompt), so it is made inside the task, off the thread that draws. */
 final class WrappedKeys(system: () => Option[SecureKeyHolder],
                         encrypt: (Array[Byte], Array[Byte], Array[Byte]) => Array[Byte],
                         decrypt: (Array[Byte], Array[Byte]) => Array[Byte],
@@ -35,13 +37,27 @@ final class WrappedKeys(system: () => Option[SecureKeyHolder],
   // the system's store, or a spec's
   private def store(): Option[SecureKeyHolder] = SecureKeys.holder.orElse(system())
 
-  /** The store keys are kept in now: the system's where it answers, else the plain files where they are allowed. */
+  private def usable(h: SecureKeyHolder): Boolean = try h.available catch { case _: Throwable => false }
+
+  /** The store keys are kept in now: the system's where it can keep a key, else the plain files where they are
+    * allowed. */
   def holder(): Option[SecureKeyHolder] = {
-    val own = store().filter(h => try h.available catch { case _: Throwable => false })
+    val own = store().filter(usable)
     if (own.nonEmpty) own else if (SecureKeys.allowPlain) Some(plainHere()) else None
   }
 
   def kind: SecureKeyKind = holder().fold(SecureKeyKind.Unavailable)(_.kind)
+
+  /** Why the system's store is not the one in use, where it is not (keys kept plainly, or refused): what the store
+    * says, or that there is none. */
+  def problem: Option[String] = store() match {
+    case Some(h) if usable(h) => None
+    case Some(h) => Some(try h.problem.getOrElse(nowhere) catch { case _: Throwable => nowhere })
+    case None => Some(nowhere)
+  }
+
+  // the failure of a call where no store can keep a key and plain keys are not allowed
+  private def refused(): SecureKeyException = SecureKeys.refused(problem.getOrElse(nowhere))
 
   def seal(name: String, plaintext: Array[Byte]): Array[Byte] = {
     val nonce = new Array[Byte](12)
@@ -65,9 +81,9 @@ final class WrappedKeys(system: () => Option[SecureKeyHolder],
     keys.remove(name)
     // a key kept plainly before is deleted too, whether or not plain keys are allowed now
     plainHere().delete(name)
-    val own = store().filter(h => try h.available catch { case _: Throwable => false })
+    val own = store().filter(usable)
     own.foreach(_.delete(name))
-    if (own.isEmpty && !SecureKeys.allowPlain) throw SecureKeys.refused(nowhere)
+    if (own.isEmpty && !SecureKeys.allowPlain) throw refused()
   }
 
   private def lock(name: String): AnyRef = {
@@ -77,7 +93,17 @@ final class WrappedKeys(system: () => Option[SecureKeyHolder],
   }
 
   private def key(name: String, create: Boolean): Array[Byte] = {
-    val h = holder().getOrElse(throw SecureKeys.refused(nowhere))
+    val h = holder().getOrElse(throw refused())
+    try keyIn(h, name, create)
+    catch {
+      // the store found in this call that it can keep nothing here after all (a keyring whose prompt could not be
+      // shown): with plain keys allowed, this call and every one after keeps them plainly
+      case _: SecureKeyException if SecureKeys.allowPlain && !h.isInstanceOf[PlainKeys] && !usable(h) =>
+        keyIn(plainHere(), name, create)
+    }
+  }
+
+  private def keyIn(h: SecureKeyHolder, name: String, create: Boolean): Array[Byte] = {
     val cached = keys.get(name)
     if (cached != null && (cached._1 eq h)) cached._2
     else lock(name).synchronized {

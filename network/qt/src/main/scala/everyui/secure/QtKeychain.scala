@@ -12,7 +12,7 @@ import scala.scalanative.unsigned.*
   *
   * UNVERIFIED: not yet built or run on a Mac (Voidcraft checks it on a MacBook). */
 final class QtKeychain extends SecureKeyHolder {
-  private val ItemNotFound = -25300   // errSecItemNotFound
+  private val ItemNotFound = KeychainStatus.ItemNotFound
 
   def kind: SecureKeyKind = SecureKeyKind.Os
   def available: Boolean = Lib.eui_secure_store_kind() == 1
@@ -25,7 +25,7 @@ final class QtKeychain extends SecureKeyHolder {
     val p = Lib.eui_secure_keychain_read(toCString(service), toCString(name), length, status)
     if (p == null) {
       if (!status == ItemNotFound) None
-      else throw new SecureKeyException("The Keychain refused to read the key " + name + " (OSStatus " + !status + ")")
+      else throw KeychainStatus.failure("read the key " + name, !status)
     }
     else {
       val n = (!length).toInt
@@ -39,13 +39,12 @@ final class QtKeychain extends SecureKeyHolder {
   def save(name: String, key: Array[Byte]): Unit = Zone.acquire { implicit z =>
     val status = Lib.eui_secure_keychain_write(toCString(service), toCString(name),
       toCString("EveryUI key " + name + " (" + SecureKeys.appName + ")"), key.at(0), key.length.toCSize)
-    if (status != 0) throw new SecureKeyException("The Keychain refused to keep the key " + name + " (OSStatus " +
-      status + ")")
+    if (status != 0) throw KeychainStatus.failure("keep the key " + name, status)
   }
 
   def delete(name: String): Unit = Zone.acquire { implicit z =>
     val status = Lib.eui_secure_keychain_delete(toCString(service), toCString(name))
     if (status != 0 && status != ItemNotFound)
-      throw new SecureKeyException("The Keychain refused to delete the key " + name + " (OSStatus " + status + ")")
+      throw KeychainStatus.failure("delete the key " + name, status)
   }
 }

@@ -21,6 +21,8 @@ object SecureKeysBackend {
     else "no Secret Service answers on the session bus")
 
   def kind: SecureKeyKind = keys.kind
+  def kindNow: Task[SecureKeyKind] = Task(keys.kind)
+  def kindProblem: Option[String] = keys.problem
   def seal(name: String, plaintext: Array[Byte]): Task[Array[Byte]] = Task(keys.seal(name, plaintext))
   def open(name: String, box: Array[Byte]): Task[Array[Byte]] = Task(keys.open(name, box))
   def forget(name: String): Task[Unit] = Task(keys.forget(name))

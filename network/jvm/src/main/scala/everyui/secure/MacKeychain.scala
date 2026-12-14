@@ -31,8 +31,7 @@ final class MacKeychain extends SecureKeyHolder {
       val status = call(SecItemCopyMatching, query, result).asInstanceOf[Int]
       release(query, service, account)
       if (status == ItemNotFound) None
-      else if (status != 0) throw new SecureKeyException("The Keychain refused to read the key " + name + " (OSStatus " +
-        status + ")")
+      else if (status != 0) throw KeychainStatus.failure("read the key " + name, status)
       else {
         val data = result.get(P, 0L)
         val n = call(CFDataGetLength, data).asInstanceOf[Long]
@@ -63,8 +62,7 @@ final class MacKeychain extends SecureKeyHolder {
         release(item)
       }
       release(query, change, data, service, account, label)
-      if (status != 0) throw new SecureKeyException("The Keychain refused to keep the key " + name + " (OSStatus " +
-        status + ")")
+      if (status != 0) throw KeychainStatus.failure("keep the key " + name, status)
     } finally arena.close()
   }
 
@@ -78,7 +76,7 @@ final class MacKeychain extends SecureKeyHolder {
       val status = call(SecItemDelete, query).asInstanceOf[Int]
       release(query, service, account)
       if (status != 0 && status != ItemNotFound)
-        throw new SecureKeyException("The Keychain refused to delete the key " + name + " (OSStatus " + status + ")")
+        throw KeychainStatus.failure("delete the key " + name, status)
     } finally arena.close()
   }
 
@@ -89,7 +87,7 @@ object MacKeychain {
   private val P = ValueLayout.ADDRESS
   private val J = ValueLayout.JAVA_LONG
   private val I = ValueLayout.JAVA_INT
-  private val ItemNotFound = -25300   // errSecItemNotFound
+  private val ItemNotFound = KeychainStatus.ItemNotFound
   private val Utf8 = 0x08000100       // kCFStringEncodingUTF8
 
   private lazy val linker = Linker.nativeLinker()

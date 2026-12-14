@@ -5,8 +5,11 @@ import everyui.tray.{DBusConnection, DBusPath, DBusStruct, DBusVariant, QuietBus
 /** A Secret Service of a spec's own (`org.freedesktop.secrets`) on a spec's bus (`QuietBus`), as GNOME Keyring answers:
   * sessions, a default collection (`login`) that may be locked, items found by their attributes, their secrets, made
   * (replacing one of the same attributes) and deleted, and a prompt to unlock that the spec has the person answer or
-  * dismiss (`dismiss`). It records the prompts shown and keeps each item's attributes and secret for the spec to look
-  * at. `stop()` lets the name and the connection go. */
+  * dismiss (`dismiss`, after `answerAfter`). As GNOME Keyring (`asGnomeKeyring`) it owns `org.gnome.keyring` too, and
+  * its prompter's name where it has one; with no default collection (`hasCollection` false) it makes one through a
+  * prompt, and a prompt may fail to be shown at all (`promptFails`: its Prompt call refused). It records the prompts
+  * shown and keeps each item's attributes and secret for the spec to look at. `stop()` lets the name and the connection
+  * go. */
 class FakeSecretService(bus: QuietBus) {
   import SecretServiceKeys.*
 
@@ -26,6 +29,12 @@ class FakeSecretService(bus: QuietBus) {
   @volatile var locked: Boolean = false
   /** Whether the person dismisses the prompts shown. */
   @volatile var dismiss: Boolean = false
+  /** How long the person takes to answer a prompt, in milliseconds. */
+  @volatile var answerAfter: Long = 0L
+  /** Whether the default collection is there; while not, CreateCollection makes it through a prompt. */
+  @volatile var hasCollection: Boolean = true
+  /** Whether a prompt's Prompt call is refused, as where nothing can show it. */
+  @volatile var promptFails: Boolean = false
   /** How many prompts were shown. */
   @volatile var prompts: Int = 0
   /** The items, by path: their attributes and their secret's bytes. */
@@ -55,23 +64,45 @@ class FakeSecretService(bus: QuietBus) {
   private def matching(wanted: Map[String, String]): Vector[String] =
     items.toVector.filter(i => wanted.forall(kv => i._2._1.get(kv._1).contains(kv._2))).map(_._1).sorted
 
-  private def prompt(asked: Vector[String]): String = synchronized {
+  // a prompt to unlock `asked`
+  private def prompt(asked: Vector[String]): String =
+    prompt(DBusVariant("ao", Vector.empty[DBusPath]), DBusVariant("ao", asked.map(DBusPath(_))),
+      () => { locked = false })
+
+  // a prompt answering `nothing` where it is dismissed, else `result` once `answered` has made it so
+  private def prompt(nothing: DBusVariant, result: DBusVariant, answered: () => Unit): String = synchronized {
     next += 1
     val path = "/org/freedesktop/secrets/prompt/p" + next
     connection.serve(path) { m =>
-      if (m.interface == PromptInterface && m.member == "Prompt") {
+      if (m.interface == PromptInterface && m.member == "Prompt" && !promptFails) {
         prompts += 1
         val dismissed = dismiss
-        said {
-          if (!dismissed) locked = false
-          connection.signal(path, PromptInterface, "Completed", "bv",
-            List(dismissed, DBusVariant("ao", if (dismissed) Vector.empty[DBusPath] else asked.map(DBusPath(_)))))
-        }
+        val wait = answerAfter
+        val person = new Thread(() => {
+          if (wait > 0L) Thread.sleep(wait)
+          said {
+            if (!dismissed) answered()
+            connection.signal(path, PromptInterface, "Completed", "bv",
+              List(dismissed, if (dismissed) nothing else result))
+          }
+        }, "everyui-fake-person")
+        person.setDaemon(true)
+        person.start()
         Some(("", Nil))
       }
+      else if (m.interface == PromptInterface && m.member == "Dismiss") Some(("", Nil))
       else None
     }
     path
+  }
+
+  /** It answers as GNOME Keyring does: `org.gnome.keyring` owned by the same connection, and its system prompter's
+    * name too where it has one (`prompter`). */
+  def asGnomeKeyring(prompter: Boolean): Unit = {
+    connection.ask(DBusConnection.Bus, DBusConnection.BusPath, DBusConnection.Bus, "RequestName", "su",
+      List(GnomeKeyring, 4))
+    if (prompter) connection.ask(DBusConnection.Bus, DBusConnection.BusPath, DBusConnection.Bus, "RequestName", "su",
+      List(Prompters.head, 4))
   }
 
   private def serveItem(path: String): Unit = connection.serve(path) { m =>
@@ -99,7 +130,13 @@ class FakeSecretService(bus: QuietBus) {
         if (!locked) Some(("aoo", List(asked.map(DBusPath(_)), DBusPath("/"))))
         else Some(("aoo", List(Vector.empty[DBusPath], DBusPath(prompt(asked)))))
       case "ReadAlias" =>
-        Some(("o", List(DBusPath(if (m.body.headOption.contains("default")) Collection else "/"))))
+        val found = m.body.headOption.contains("default") && hasCollection
+        Some(("o", List(DBusPath(if (found) Collection else "/"))))
+      case "CreateCollection" =>
+        // as GNOME Keyring makes one: through a prompt asking for its password
+        if (hasCollection) Some(("oo", List(DBusPath(Collection), DBusPath("/"))))
+        else Some(("oo", List(DBusPath("/"), DBusPath(prompt(DBusVariant("o", DBusPath("/")),
+          DBusVariant("o", DBusPath(Collection)), () => { hasCollection = true; locked = false })))))
       case _ => None
     }
   }

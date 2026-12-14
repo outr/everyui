@@ -1,29 +1,46 @@
 package everyui.secure
 
-import android.os.Build
+import android.os.{Build, Looper}
 import android.security.keystore.{KeyGenParameterSpec, KeyInfo, KeyProperties, StrongBoxUnavailableException}
 import rapid.Task
 
 import java.security.KeyStore
-import java.util.concurrent.{ConcurrentHashMap, Executors}
+import java.util.concurrent.{Callable, ConcurrentHashMap, Executors, FutureTask, TimeUnit, TimeoutException}
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.{AEADBadTagException, Cipher, KeyGenerator, SecretKey, SecretKeyFactory}
 
 /** Android's keys: an AES-GCM key of 256 bits a name in the Android keystore (alias `everyui-sk-<name>`), made in
   * StrongBox where the device has one (API 28 on, falling back to the keystore's own where it has none), so the key's
-  * bytes never leave the keystore and the sealing is done inside it. Kind Hardware where the key is in secure hardware
-  * (StrongBox, or the trusted environment: KeyInfo's security level from API 31, `isInsideSecureHardware` before), Os
-  * where the keystore is software's alone. A key is loaded once a process and kept here; the keystore answers slowly
-  * after the device wakes, so every call is made on a thread of its own, never the main thread.
+  * bytes never leave the keystore and the sealing is done inside it. A key is loaded once a process and kept here; the
+  * keystore answers slowly after the device wakes, so every call is made on a thread of its own, never the main thread.
+  *
+  * `kind` is one answer for the process, from a real key, never from the device's declared features: KeyInfo's
+  * security level (`KeystoreLevel`: StrongBox, the trusted environment and "unknown but secure" Hardware, software Os,
+  * from API 31; `isInsideSecureHardware` before). The first time it is asked, the probe answers it, on a thread of the
+  * pool: the level of a key the app already keeps, or where it keeps none, of a probe key made exactly as a real key is
+  * (StrongBox first) under `ProbeAlias` and deleted again. Every key loaded or made after is noted too, and one kept
+  * less securely than the answer so far (StrongBox refusing that key) lowers it from then on, logged; nothing raises
+  * it. A level that cannot be read is Os, a keystore that can make no key at all Unavailable, the reason logged and kept
+  * for `kindProblem`. `kindNow` waits for the probe on the pool; `kind` waits for it too, except on the main thread,
+  * where it waits at most `MainWait` and, where the keystore has still not answered (just after the device wakes),
+  * answers Os for that call with `kindProblem` saying the answer is not known yet.
   *
   * StrongBox is a secure element with a slow bus: a group's state of 2 MB passes through it whole on every seal and
   * open, which has not yet been timed on a device. */
 object SecureKeysBackend {
   private val Prefix = "everyui-sk-"
+  /** The probe key's alias: a key's name never starts with '.' (`SecureKeys.valid`), so no key of the app's is it. */
+  val ProbeAlias: String = Prefix + ".probe"
+  // how long `kind` waits for the probe on the main thread: well inside the five seconds before Android calls the app
+  // not responding
+  private val MainWait = 2000L
+  private val NotYet = "not known yet: the Android keystore has not answered the probe (SecureKeys.kindNow waits for it)"
 
-  // the keys loaded, by alias, and what they say of where they are
+  // the keys loaded, by alias
   private val keys = new ConcurrentHashMap[String, SecretKey]()
+  // the kind kept for the process, and why it is no better where something stopped it
   @volatile private var known: Option[SecureKeyKind] = None
+  @volatile private var problem: Option[String] = None
 
   private val pool = Executors.newCachedThreadPool { (r: Runnable) =>
     val t = new Thread(r, "everyui-secure-keys")
@@ -44,15 +61,33 @@ object SecureKeysBackend {
     store
   }
 
-  /** Hardware where a key made or loaded here is in secure hardware, or the device has StrongBox or a hardware
-    * keystore; Os otherwise. */
+  // the probe, started the first time the kind is asked before a key has answered it
+  // (a FutureTask, not a CompletableFuture, which Android has only from API 24)
+  private lazy val probe: FutureTask[SecureKeyKind] = {
+    val answer = new FutureTask[SecureKeyKind](new Callable[SecureKeyKind] {
+      def call(): SecureKeyKind = try probed() catch { case t: Throwable => unavailable("the probe failed: " + why(t)) }
+    })
+    pool.execute(answer)
+    answer
+  }
+
+  /** Where keys are kept, from a real key: see the object's note. */
   def kind: SecureKeyKind = known.getOrElse {
-    val pm = try Option(everyui.activity.ServiceRuntime.context).map(_.getPackageManager) catch { case _: Throwable => None }
-    val hardware = pm.exists { p =>
-      (Build.VERSION.SDK_INT >= 28 && p.hasSystemFeature("android.hardware.strongbox_keystore")) ||
-        (Build.VERSION.SDK_INT >= 31 && p.hasSystemFeature("android.hardware.hardware_keystore"))
+    val main = Looper.myLooper() != null && Looper.myLooper() == Looper.getMainLooper()
+    try {
+      if (main) probe.get(MainWait, TimeUnit.MILLISECONDS) else probe.get()
+    } catch {
+      // the main thread is not kept waiting on a slow keystore: Os for this call, and kindProblem says so
+      case _: TimeoutException => SecureKeyKind.Os
+      case _: Exception => known.getOrElse(SecureKeyKind.Os)
     }
-    if (hardware) SecureKeyKind.Hardware else SecureKeyKind.Os
+  }
+
+  def kindNow: Task[SecureKeyKind] = off(kind)
+
+  def kindProblem: Option[String] = {
+    kind
+    if (known.isEmpty) Some(NotYet) else problem
   }
 
   def seal(name: String, plaintext: Array[Byte]): Task[Array[Byte]] = off {
@@ -101,7 +136,7 @@ object SecureKeysBackend {
           made(alias)
         }
         keys.put(alias, k)
-        known = Some(where(k))
+        noted(k)
         k
       }
     }
@@ -128,16 +163,74 @@ object SecureKeysBackend {
     else generate(strongBox = false)
   }
 
-  // where the keystore says the key is
-  private def where(k: SecretKey): SecureKeyKind = try {
+  // the kind from a real key: one the app keeps, else a probe key made as one is and deleted again
+  private def probed(): SecureKeyKind =
+    (try Right(keystore()) catch { case t: Throwable => Left(t) }) match {
+      case Left(t) => unavailable("the Android keystore could not be opened: " + why(t))
+      case Right(store) =>
+        kept(store) match {
+          case Some(k) => noted(k)
+          case None =>
+            (try Right(made(ProbeAlias)) catch { case t: Throwable => Left(t) }) match {
+              case Left(t) => unavailable("the Android keystore could make no key: " + why(t))
+              case Right(k) =>
+                try noted(k)
+                finally {
+                  try store.deleteEntry(ProbeAlias)
+                  catch { case t: Throwable => everyui.scribe.warn("SecureKeys: the probe key was not deleted: " + why(t)) }
+                }
+            }
+        }
+    }
+
+  // a key the app keeps already, where it keeps one it can load
+  private def kept(store: KeyStore): Option[SecretKey] = {
+    import scala.jdk.CollectionConverters.*
+    try store.aliases().asScala.filter(a => a.startsWith(Prefix) && a != ProbeAlias).flatMap { a =>
+      try Option(store.getKey(a, null)).collect { case k: SecretKey => k } catch { case _: Throwable => None }
+    }.nextOption()
+    catch { case _: Throwable => None }
+  }
+
+  // the kind where the keystore can make no key; a real key's level, should one have been noted since, stands
+  private def unavailable(reason: String): SecureKeyKind = synchronized {
+    everyui.scribe.warn("SecureKeys: kind Unavailable: " + reason)
+    if (known.isEmpty) {
+      known = Some(SecureKeyKind.Unavailable)
+      problem = Some(reason)
+    }
+    known.get
+  }
+
+  // `k`'s level noted: the kind from now on
+  private def noted(k: SecretKey): SecureKeyKind = {
+    val (level, unsure) = try levelOf(k)
+      catch { case t: Throwable => (SecureKeyKind.Os, Some("the keystore did not say where its key is kept: " + why(t))) }
+    unsure.foreach(u => everyui.scribe.warn("SecureKeys: kind Os: " + u))
+    synchronized {
+      val before = known
+      val now = KeystoreLevel.next(before, level)
+      if (!before.contains(now)) {
+        before.filter(_ != SecureKeyKind.Unavailable).foreach { b =>
+          everyui.scribe.warn("SecureKeys: a key was kept at " + level + ", below the " + b + " of the keys before it " +
+            "(StrongBox refused it?): kind is " + now + " from now on")
+        }
+        known = Some(now)
+        problem = unsure
+      }
+      else if (level == now && problem.isEmpty) problem = unsure
+      now
+    }
+  }
+
+  // what KeyInfo says of where `k` is kept
+  private def levelOf(k: SecretKey): (SecureKeyKind, Option[String]) = {
     val info = SecretKeyFactory.getInstance(k.getAlgorithm, "AndroidKeyStore").getKeySpec(k, classOf[KeyInfo])
       .asInstanceOf[KeyInfo]
-    val secure =
-      if (Build.VERSION.SDK_INT >= 31) {
-        val level = info.getSecurityLevel
-        level == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT || level == KeyProperties.SECURITY_LEVEL_STRONGBOX
-      }
-      else info.isInsideSecureHardware
-    if (secure) SecureKeyKind.Hardware else SecureKeyKind.Os
-  } catch { case _: Throwable => SecureKeyKind.Os }
+    if (Build.VERSION.SDK_INT >= 31) KeystoreLevel.kind(info.getSecurityLevel)
+    else (KeystoreLevel.kindBefore31(info.isInsideSecureHardware), None)
+  }
+
+  private def why(t: Throwable): String =
+    t.getClass.getSimpleName + Option(t.getMessage).fold("")(m => ": " + m)
 }

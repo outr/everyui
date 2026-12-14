@@ -4761,6 +4761,8 @@ SecureKeys.seal("group-state", bytes)            // Task[Array[Byte]]: 12-byte n
 SecureKeys.open("group-state", box)              // Task[Array[Byte]]: fails on another key, a changed byte, a cut
 SecureKeys.forget("group-state")                 // Task[Unit]: the key deleted; nothing sealed under it opens again
 SecureKeys.kind                                  // SecureKeyKind: Hardware, Os, Browser, Plain or Unavailable
+SecureKeys.kindNow                               // Task[SecureKeyKind]: the same, worked out off the drawing thread (0.1.93)
+SecureKeys.kindProblem                           // Option[String]: why kind is no better, where something stopped it (0.1.93)
 ```
 
 A key is made the first time its name is sealed with. Names are 1 to 128 letters, digits, `.`, `-`, `_`, not
@@ -4771,8 +4773,8 @@ there).
 | Platform | Where the key is | `kind` |
 | --- | --- | --- |
 | Web | a non-extractable `CryptoKey` in IndexedDB (`everyui-secure-keys`), never localStorage; `navigator.storage.persist()` asked once | Browser |
-| Android | the Android keystore (`everyui-sk-<name>`), StrongBox where the device has one | Hardware where the key is in secure hardware, else Os |
-| Linux desktop (JavaFX, Qt) | the Secret Service on the session bus (GNOME Keyring, KWallet, KeePassXC): a random key an item, sealed in the process | Os |
+| Android | the Android keystore (`everyui-sk-<name>`), StrongBox where the device has one | Hardware where a real key is in secure hardware, else Os (below) |
+| Linux desktop (JavaFX, Qt) | the Secret Service on the session bus (GNOME Keyring, KWallet, KeePassXC): a random key an item, sealed in the process | Os where it can keep a key, else Unavailable (below) |
 | macOS desktop (JavaFX, Qt) | the Keychain: a random key a generic password item (**unverified**) | Os |
 | Windows desktop (JavaFX, Qt) | a random key protected by DPAPI in the person's scope, kept in the app's files (**unverified**) | Os |
 | Roku, Apple TV, iOS | none: every call fails | Unavailable |
@@ -4783,7 +4785,42 @@ there).
   (`SecureKeys.directory`, by default `$XDG_DATA_HOME/<app>/secure-keys` and the like), protected by nothing but its
   permissions, and then `kind` is Plain. Decide it once for a device: a key kept plainly is not moved into a store that
   answers later.
-- A locked keyring is unlocked through its own prompt; a prompt the person dismisses fails the call, saying so.
+- A locked keyring is unlocked through its own prompt; a prompt the person dismisses fails the call, saying so ("The
+  person dismissed the keyring's prompt to …"), and only that call.
+- **Linux: a Secret Service with nowhere to keep a key is no store (0.1.93).** `kind` is Os only where the service can
+  keep a key: its default keyring is there and unlocked, or a prompt to unlock or make it can be shown. GNOME Keyring
+  (the service whose owner also owns `org.gnome.keyring`) shows its prompts through gcr's prompter, so without
+  `org.gnome.keyring.SystemPrompter` or `org.gnome.keyring.PrivatePrompter` owned or activatable on the bus (a headless
+  or ssh session, a private `dbus-run-session`) a locked or missing keyring makes `kind` Unavailable, without a prompt
+  being tried. Any other service (KWallet, KeePassXC) shows its own prompts, so `kind` takes it that one can be shown.
+  Where `kind` could not know and a call then finds the prompt could not be shown (the Prompt call failed, GNOME
+  Keyring closed it as dismissed within half a second, which is its prompter failing rather than a person, or it went
+  five minutes unanswered) or the keyring could not be made, the call fails with "The keyring couldn't be unlocked or
+  created in this session: …" and from then on, for the rest of the process, `kind` is Unavailable, `kindProblem` says
+  the same, and every call is refused ("No key store is reachable here (the keyring couldn't be unlocked or created in
+  this session: …)"), or with `SecureKeys.allowPlain` kept plainly (Plain), the call that found it out included.
+- **macOS messages (0.1.93):** a Keychain failure keeps its OSStatus and says what the common ones mean: "The Keychain
+  could not keep the key k (OSStatus -25308): the Keychain can't be used from this session (no signed-in desktop
+  session)", which a process started over ssh gets; -25300 no such item, -25293 a refused password or access, -128 the
+  person canceled, -25291 no keychain available, -25294, -25307, -25299, -34018 and -4 likewise.
+- **Windows messages (0.1.93):** a DPAPI failure carries GetLastError's number (an HRESULT in hex) and the system's own
+  text for it, and says which way it failed. A protect that fails for want of the account's master key (errors 2, 3, 5,
+  1312, 0x8009000B, 0x8009000D, 0x80090345) says "DPAPI could not protect a key: the account's DPAPI keys aren't
+  available in this session (no signed-in profile) (error …)": an OpenSSH logon by key has none, a signed-in session
+  (console or ssh) does. Only an unprotect that fails as bytes of another account or machine do (13, and 0x8009000B,
+  which may also be a session without the keys) says "protected by another account's, or another machine's, DPAPI keys".
+- **Android `kind` (0.1.93)** is one answer for the process, from a real key, never from the device's declared
+  features: KeyInfo's security level (from API 31: StrongBox, the trusted environment and unknown-but-secure are
+  Hardware, software Os; `isInsideSecureHardware` before). The first time it is asked, the level of a key the app
+  already keeps answers it, or where it keeps none, a probe key made exactly as a real key is (StrongBox first) under
+  `everyui-sk-.probe`, which no name can collide with (a name never starts with `.`), and deleted again. A key made
+  later that StrongBox refused, kept lower than the answer so far, lowers it from then on (logged); nothing raises it.
+  A level that cannot be read is Os, a keystore that can make no key at all Unavailable, the reason logged and in
+  `kindProblem`. `kindNow` waits for the probe off the main thread; `kind` waits for it too, but on the main thread at
+  most two seconds, then answers Os for that call with `kindProblem` "not known yet" (just after the device wakes).
+- `kindProblem` is None where nothing stopped `kind` being better; elsewhere it says why: the Linux keyring above, no
+  store reachable on a desktop, the Android keystore's level unreadable or no key made, a page with no `crypto.subtle`
+  or IndexedDB, and "this platform keeps none" on a Roku and an Apple TV.
 - Inside Flatpak the Secret Service is reached only with `--talk-name=org.freedesktop.secrets`.
 
 ### Sealed store (`everyui.secure.SealedStore`, 0.1.92)

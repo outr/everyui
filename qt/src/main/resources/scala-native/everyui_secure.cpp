@@ -135,8 +135,9 @@ int32_t eui_secure_keychain_delete(const char *service, const char *account) {
 }
 
 uint8_t *eui_secure_dpapi(const uint8_t *bytes, size_t length, const uint8_t *entropy, size_t entropy_length,
-                          int32_t protect, size_t *out) {
+                          int32_t protect, size_t *out, int32_t *error) {
   *out = 0;
+  *error = 0;
 #if defined(_WIN32)
   DATA_BLOB in{static_cast<DWORD>(length), const_cast<BYTE *>(bytes)};
   DATA_BLOB salt{static_cast<DWORD>(entropy_length), const_cast<BYTE *>(entropy)};
@@ -144,7 +145,11 @@ uint8_t *eui_secure_dpapi(const uint8_t *bytes, size_t length, const uint8_t *en
   BOOL ok = protect
     ? CryptProtectData(&in, L"EveryUI key", &salt, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &result)
     : CryptUnprotectData(&in, nullptr, &salt, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &result);
-  if (!ok) return nullptr;
+  // the reason, kept before anything else on the thread can change it
+  if (!ok) {
+    *error = static_cast<int32_t>(GetLastError());
+    return nullptr;
+  }
   uint8_t *copy = copied(result.pbData, result.cbData);
   SecureZeroMemory(result.pbData, result.cbData);
   LocalFree(result.pbData);
@@ -156,7 +161,27 @@ uint8_t *eui_secure_dpapi(const uint8_t *bytes, size_t length, const uint8_t *en
   (void) entropy;
   (void) entropy_length;
   (void) protect;
+  *error = 50;  // ERROR_NOT_SUPPORTED
   return nullptr;
+#endif
+}
+
+char *eui_secure_error_text(int32_t error) {
+#if defined(_WIN32)
+  wchar_t wide[512];
+  DWORD n = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr,
+                           static_cast<DWORD>(error), 0, wide, 512, nullptr);
+  int bytes = n > 0 ? WideCharToMultiByte(CP_UTF8, 0, wide, static_cast<int>(n), nullptr, 0, nullptr, nullptr) : 0;
+  char *text = static_cast<char *>(malloc(static_cast<size_t>(bytes) + 1));
+  if (text == nullptr) return nullptr;
+  if (bytes > 0) WideCharToMultiByte(CP_UTF8, 0, wide, static_cast<int>(n), text, bytes, nullptr, nullptr);
+  text[bytes > 0 ? bytes : 0] = '\0';
+  return text;
+#else
+  (void) error;
+  char *text = static_cast<char *>(malloc(1));
+  if (text != nullptr) text[0] = '\0';
+  return text;
 #endif
 }
 

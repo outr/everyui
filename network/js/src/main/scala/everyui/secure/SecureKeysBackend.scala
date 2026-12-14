@@ -30,6 +30,11 @@ object SecureKeysBackend {
   def kind: SecureKeyKind =
     if (defined(subtle) && defined(global.selectDynamic("indexedDB"))) SecureKeyKind.Browser else SecureKeyKind.Unavailable
 
+  def kindNow: Task[SecureKeyKind] = Task.pure(kind)
+
+  def kindProblem: Option[String] =
+    if (kind == SecureKeyKind.Unavailable) Some("no crypto.subtle or IndexedDB on this page") else None
+
   // each name's key, as a promise of it (shared by the calls that ask while it loads)
   private var keys: Map[String, js.Dynamic] = Map.empty
   private var database: js.Dynamic = null

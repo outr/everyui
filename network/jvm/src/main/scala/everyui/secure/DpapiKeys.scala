@@ -41,9 +41,21 @@ object DpapiKeys {
   private def function(in: SymbolLookup, name: String, d: FunctionDescriptor): MethodHandle =
     linker.downcallHandle(in.find(name).orElseThrow(), d)
 
-  private lazy val CryptProtectData = function(crypt32, "CryptProtectData", FunctionDescriptor.of(I, P, P, P, P, P, I, P))
-  private lazy val CryptUnprotectData = function(crypt32, "CryptUnprotectData", FunctionDescriptor.of(I, P, P, P, P, P, I, P))
+  // the calls that fail with their reason in GetLastError: kept as the call returns (captureCallState), before the
+  // JVM's own work on the thread can overwrite it, in a segment handed to the call first
+  private lazy val lastError = Linker.Option.captureCallState("GetLastError")
+  private lazy val callState = Linker.Option.captureStateLayout()
+  private lazy val lastErrorAt = callState.byteOffset(MemoryLayout.PathElement.groupElement("GetLastError"))
+  private def capturing(in: SymbolLookup, name: String, d: FunctionDescriptor): MethodHandle =
+    linker.downcallHandle(in.find(name).orElseThrow(), d, lastError)
+
+  private lazy val CryptProtectData = capturing(crypt32, "CryptProtectData", FunctionDescriptor.of(I, P, P, P, P, P, I, P))
+  private lazy val CryptUnprotectData = capturing(crypt32, "CryptUnprotectData", FunctionDescriptor.of(I, P, P, P, P, P, I, P))
   private lazy val LocalFree = function(kernel32, "LocalFree", FunctionDescriptor.of(P, P))
+  // FormatMessageW: the system's text for an error, in UTF-16
+  private lazy val FormatMessageW = function(kernel32, "FormatMessageW", FunctionDescriptor.of(I, I, P, I, I, P, I, P))
+  private val FromSystem = 0x1000      // FORMAT_MESSAGE_FROM_SYSTEM
+  private val IgnoreInserts = 0x200    // FORMAT_MESSAGE_IGNORE_INSERTS
 
   private def call(h: MethodHandle, args: Any*): AnyRef = h.invokeWithArguments(args.map(_.asInstanceOf[AnyRef]).asJava)
 
@@ -59,14 +71,31 @@ object DpapiKeys {
     b
   }
 
+  // the system's text for `code` ("" where it has none)
+  private def text(code: Int): String = {
+    val arena = Arena.ofConfined()
+    try {
+      val chars = 512
+      val buffer = arena.allocate(chars * 2L)
+      val n = call(FormatMessageW, FromSystem | IgnoreInserts, MemorySegment.NULL, code, 0, buffer, chars,
+        MemorySegment.NULL).asInstanceOf[Int]
+      if (n <= 0) "" else new String(buffer.asSlice(0L, n * 2L).toArray(ValueLayout.JAVA_BYTE),
+        StandardCharsets.UTF_16LE).trim
+    } catch { case _: Throwable => "" }
+    finally arena.close()
+  }
+
   private def transform(protect: Boolean, bytes: Array[Byte], entropy: Array[Byte]): Array[Byte] = {
     val arena = Arena.ofConfined()
     try {
       val out = arena.allocate(Blob)
-      val ok = call(if (protect) CryptProtectData else CryptUnprotectData, blob(arena, bytes), MemorySegment.NULL,
+      val state = arena.allocate(callState)
+      val ok = call(if (protect) CryptProtectData else CryptUnprotectData, state, blob(arena, bytes), MemorySegment.NULL,
         blob(arena, entropy), MemorySegment.NULL, MemorySegment.NULL, UiForbidden, out).asInstanceOf[Int]
-      if (ok == 0) throw new SecureKeyException("DPAPI refused to " + (if (protect) "protect" else "unprotect") +
-        " a key (another account's, or another machine's)")
+      if (ok == 0) {
+        val code = state.get(I, lastErrorAt)
+        throw DpapiFailure.failure(protect, code, text(code))
+      }
       val n = out.get(I, 0L)
       val held = out.get(P, 8L).reinterpret(n.toLong)
       val result = held.toArray(ValueLayout.JAVA_BYTE)

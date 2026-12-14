@@ -471,9 +471,12 @@ int32_t eui_secure_keychain_write(const char *service, const char *account, cons
                                   size_t length);
 int32_t eui_secure_keychain_delete(const char *service, const char *account);
 // `bytes` protected (`protect` 1) or unprotected (0) by DPAPI in the person's scope with `entropy`: the result (given
-// back with eui_free_bytes), its length in `out`; null where DPAPI refuses, and always off Windows
+// back with eui_free_bytes), its length in `out`; null where DPAPI refuses, with GetLastError's code in `error`, and
+// always off Windows (ERROR_NOT_SUPPORTED, 50)
 uint8_t *eui_secure_dpapi(const uint8_t *bytes, size_t length, const uint8_t *entropy, size_t entropy_length,
-                          int32_t protect, size_t *out);
+                          int32_t protect, size_t *out, int32_t *error);
+// the system's text for a Windows error code (FormatMessage, UTF-8), given back with eui_free_str; "" off Windows
+char *eui_secure_error_text(int32_t error);
 
 #ifdef __cplusplus
 }

@@ -16,6 +16,19 @@ import rapid.Task
   * sets `allowPlain`, and then a desktop keeps the key in a file of the app's own with only its permissions round it
   * (Plain). Never plain without the app asking.
   *
+  * A Secret Service that answers but has nowhere to keep a key counts as no store: its default keyring is locked or
+  * missing and no prompt to unlock or make it can be shown (GNOME Keyring with no prompter on the bus), or a prompt it
+  * was asked to show could not be (the Prompt call failed, it closed at once with no one to answer it, it went five
+  * minutes unanswered) or the keyring could not be made. From then on, for the rest of the process, `kind` is
+  * Unavailable and, with `allowPlain`, keys are kept plainly, the call that found it included. A prompt the person
+  * dismissed fails only that call.
+  *
+  * Android decides `kind` from a real key: the first key loaded or made, or where there is none yet a probe key made as
+  * a real one is (`everyui-sk-.probe`, which no name can collide with, a name never starting with '.') and deleted
+  * again; the answer is kept for the process and only ever lowered, where a later key is kept less securely than the
+  * first. `kindNow` waits for that off the thread that draws; `kind` answers what is known, waiting for the probe only
+  * off the main thread (on it, at most two seconds, then Os with `kindProblem` saying it is not known yet).
+  *
   * A name is 1 to 128 letters, digits, '.', '-' and '_', not starting with '.'; anything else fails the call. */
 object SecureKeys {
   /** Whether a desktop with no key store reachable keeps keys in the app's own files (Plain), protected only by their
@@ -50,8 +63,18 @@ object SecureKeys {
   def forget(name: String): Task[Unit] =
     if (valid(name)) SecureKeysBackend.forget(name) else Task.error(badName(name))
 
-  /** Where keys are kept here, now. */
+  /** Where keys are kept here, now. It may ask the system (the session bus, the keystore): `kindNow` asks off the
+    * thread that draws. */
   def kind: SecureKeyKind = SecureKeysBackend.kind
+
+  /** `kind`, worked out inside the task: on Android once the keystore has answered for a real key (a probe key where
+    * none is kept yet), on a desktop once the system's store has said whether it can keep a key. */
+  def kindNow: Task[SecureKeyKind] = SecureKeysBackend.kindNow
+
+  /** Why `kind` is what it is, where something stopped it being better: the platform's store answers but cannot keep a
+    * key here (a Linux keyring that cannot be unlocked or made in this session), the keystore's security level could
+    * not be read (Os) or it could make no key (Unavailable), the probe has not answered yet; None where nothing did. */
+  def kindProblem: Option[String] = SecureKeysBackend.kindProblem
 
   /** Whether `name` may name a key. */
   def valid(name: String): Boolean = {

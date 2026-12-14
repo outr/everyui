@@ -27,14 +27,28 @@ final class QtDpapiKeys extends SecureKeyHolder {
     val entropy = ("everyui-secure-keys:" + SecureKeys.appName + ":" + name).getBytes(StandardCharsets.UTF_8)
     val input = if (bytes.isEmpty) new Array[Byte](1) else bytes
     val length = stackalloc[CSize]()
+    val error = stackalloc[CInt]()
     val p = Lib.eui_secure_dpapi(input.at(0), bytes.length.toCSize, entropy.at(0), entropy.length.toCSize,
-      if (protect) 1 else 0, length)
-    if (p == null) throw new SecureKeyException("DPAPI refused to " + (if (protect) "protect" else "unprotect") +
-      " a key (another account's, or another machine's)")
+      if (protect) 1 else 0, length, error)
+    if (p == null) {
+      val code = !error
+      throw DpapiFailure.failure(protect, code, text(code))
+    }
     val n = (!length).toInt
     val out = new Array[Byte](n)
     if (n > 0) memcpy(out.at(0), p, n.toCSize)
     Lib.eui_free_bytes(p)
     out
+  }
+
+  // the system's text for a Windows error ("" where it has none)
+  private def text(code: Int): String = {
+    val p = Lib.eui_secure_error_text(code)
+    if (p == null) ""
+    else {
+      val s = fromCString(p)
+      Lib.eui_free_str(p)
+      s.trim
+    }
   }
 }
