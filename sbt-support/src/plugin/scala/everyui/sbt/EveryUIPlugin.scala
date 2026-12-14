@@ -61,7 +61,7 @@ object EveryUIPlugin extends AutoPlugin {
     val everyuiWidgets = settingKey[Option[String]]("The app's home-screen widgets on Android: the WidgetApp object with its kinds (\"com.example.MyWidgets\"), or None, the default, for none")
     val everyuiWidgetKinds = settingKey[Seq[AndroidWidget]]("Each widget kind as the launcher knows it (key, label, sizes, description, preview, update period, configurable): its key, label, description and sizes are checked against the WidgetApp's own kinds, and a difference fails the build")
     val everyuiAndroidManifestSource = settingKey[File]("The app's own AndroidManifest.xml, which everyuiAndroidManifest adds the widgets to (android/AndroidManifest.xml under the project)")
-    @transient val everyuiAndroidManifest = taskKey[File]("The manifest for AndroidApk.build: the app's own as it is, or with its widgets' receivers, their meta-data and the configure screen where everyuiWidgets names any, and with what runs with the app closed where everyuiBackground names it")
+    @transient val everyuiAndroidManifest = taskKey[File]("The manifest for AndroidApk.build: the app's own as it is, or with its widgets' receivers, their meta-data and the configure screen where everyuiWidgets names any, and with what runs with the app closed where everyuiBackground names it, and with the provider and receiver of push notifications' pictures where it declares PushService")
     val everyuiAndroidRes = settingKey[File]("The app's own Android resources (res under the project), which everyuiAndroidResources adds the widgets' to")
     val everyuiToolJavaOptions = settingKey[Seq[String]]("JVM options for the tools the build runs in a java of their own: R8, L8 and bundletool (pass `javaOptions = everyuiToolJavaOptions.value` to AndroidApk.build) and EveryUI's compiler. `-Xmx8g`, collected by four threads, unless -Deveryui.toolJavaOptions or EVERYUI_TOOL_JAVA_OPTIONS says otherwise: with none, a JVM takes a quarter of the machine's memory")
     @transient val everyuiAndroidResources = taskKey[File]("The resources for AndroidApk.build: the app's own as they are, or with EveryUI's widget layouts (everyuiWidgetLayouts) and each kind's appwidget-provider where everyuiWidgets names any")
@@ -233,7 +233,9 @@ object EveryUIPlugin extends AutoPlugin {
       if (location.exists(_.background) && background.isEmpty)
         sys.error("sbt-everyui: everyuiLocation's background location needs everyuiBackground: the BackgroundApp " +
           "its positions and visits are heard in")
-      if (widgets.isEmpty && background.isEmpty && location.isEmpty) source
+      // an app with push (PushService declared) gets the provider and receiver of its notifications' pictures
+      val pushes = source.exists && AndroidNotices.wanted(IO.read(source))
+      if (widgets.isEmpty && background.isEmpty && location.isEmpty && !pushes) source
       else {
         def written(step: Either[String, String]): String = step match {
           case Right(text) => text
@@ -267,8 +269,10 @@ object EveryUIPlugin extends AutoPlugin {
         }
         // and the location's permissions before the application
         val withLocation = location.fold(text)(use => written(LocationUse.manifest(text, use)))
+        // and the entries for the pictures inside push notifications, at the end of the application
+        val withNotices = written(AndroidNotices.manifest(withLocation))
         val out = target.value / "everyui-manifest" / "AndroidManifest.xml"
-        IO.write(out, withLocation)
+        IO.write(out, withNotices)
         out
       }
     },

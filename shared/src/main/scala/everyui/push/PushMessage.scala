@@ -49,6 +49,12 @@ import everyui.font.MaterialIcon
   * messages, and a browser titles "Sender · Conversation". A plain "conversationId", "senderName" or "isGroup" is the
   * app's own data, unread.
   *
+  * `picture` is a picture inside the message (`NoticeImage`: "noticeImage", an http(s) URL, and "noticeImageType"),
+  * shown large as a messaging app shows a photo it was sent: on Android in the conversation's message, or under a plain
+  * notification's words; on the web as the notification's image where the browser shows one. `visibility` is what a
+  * locked screen shows of it (`NoticeVisibility`: "visibility", "publicTitle", "publicBody"), None the platform's
+  * default.
+  *
   * A push with neither title nor body, or with `"dataOnly": "true"`, is no notification but a data push
   * (`PushMessage.isData`), never shown: its keys go to the app's `BackgroundApp.onPush`, or `Push.data`. */
 case class PushMessage(title: String, body: String, path: Option[String], tag: Option[String] = None,
@@ -57,12 +63,21 @@ case class PushMessage(title: String, body: String, path: Option[String], tag: O
                        lines: Vector[String] = Vector.empty, silent: Boolean = false,
                        channel: Option[PushChannel] = None, format: PushFormat = PushFormat.Plain,
                        noticeIcon: Option[String] = None, noticeColor: Option[Color] = None,
-                       noticePicture: Option[String] = None, conversation: Option[PushConversation] = None) {
+                       noticePicture: Option[String] = None, conversation: Option[PushConversation] = None,
+                       picture: Option[NoticeImage] = None, visibility: Option[NoticeVisibility] = None) {
   /** The Material icon `noticeIcon` names, None where it names none the font has. */
   def shownIcon: Option[MaterialIcon] = noticeIcon.flatMap(MaterialIcon.named)
 
   /** `noticePicture` where it is one to fetch: an http or https URL. */
   def fetchedPicture: Option[String] = noticePicture.filter(PushMessage.fetchable)
+
+  /** `picture` where it is one to fetch: an http or https URL. */
+  def fetchedImage: Option[NoticeImage] = picture.filter(_.fetchable)
+
+  /** The words a notification shows for it: its body as plain words, else `sentPicture` ("Sent a picture") where it
+    * carries a picture, else its title. */
+  def pictureText(sentPicture: String): String =
+    if (body.nonEmpty) shownBody else if (picture.nonEmpty) sentPicture else shownTitle
 
   /** The tag it is shown under: its own, or for a group's summary the group's, so that a summary takes the place of
     * the group's last and a close of the group (`{"close": group}`) takes it away. */
@@ -98,7 +113,9 @@ case class PushMessage(title: String, body: String, path: Option[String], tag: O
       "channelImportance" -> (if (c.importance == NoticeImportance.Default) "" else c.importance.word),
       "format" -> (if (format == PushFormat.Plain) "" else format.word), "noticeIcon" -> noticeIcon.getOrElse(""),
       "noticeColor" -> noticeColor.map(PushMessage.hex).getOrElse(""), "noticePicture" -> noticePicture.getOrElse(""))
-      .filter((_, v) => v.nonEmpty) ++ conversation.map(_.fields).getOrElse(Map.empty[String, String])
+      .filter((_, v) => v.nonEmpty) ++ conversation.map(_.fields).getOrElse(Map.empty[String, String]) ++
+      picture.map(_.fields).getOrElse(Map.empty[String, String]) ++
+      visibility.map(v => NoticeVisibility.fields(v)).getOrElse(Map.empty[String, String])
   }
 }
 
@@ -124,7 +141,8 @@ object PushMessage {
   /** The keys a push's data says what it is with; the rest are its `data`. */
   val keys: Set[String] = Set("title", "body", "path", "tag", "renotify", "close", "actions", "group", "groupSummary",
     "lines", "silent", "channel", "channelName", "channelGroup", "channelGroupName", "channelImportance",
-    "format", "noticeIcon", "noticeColor", "noticePicture", dataOnlyKey) ++ PushConversation.keys
+    "format", "noticeIcon", "noticeColor", "noticePicture", dataOnlyKey) ++ PushConversation.keys ++ NoticeImage.keys ++
+    NoticeVisibility.keys
 
   /** A push from its data as the server sent it, every value text (an FCM data message's): its title, body, path,
     * tag, renotify ("true"), its buttons (`PushButton.parse` of "actions"), its group, whether it is the group's
@@ -133,7 +151,7 @@ object PushMessage {
     * its importance "channelImportance", `NoticeImportance.named`: default where it names none it knows),
     * its format ("format": "markdown", `PushFormat.named`: plain where it names none it knows), how Android shows it
     * ("noticeIcon", "noticeColor" where it is a colour, `colorOf`, and "noticePicture"), its conversation
-    * (`PushConversation.of`),
+    * (`PushConversation.of`), its picture (`NoticeImage.of`) and its visibility (`NoticeVisibility.of`),
     * and the rest as `data`, less what the push service adds itself (keys from "google." and "gcm."). */
   def of(data: Map[String, String]): PushMessage = {
     val text = (k: String) => data.getOrElse(k, "")
@@ -146,7 +164,8 @@ object PushMessage {
       some("channel").map(id => PushChannel(id, some("channelName").getOrElse(id), group,
         some("channelGroupName").getOrElse(group), NoticeImportance.named(text("channelImportance")))),
       PushFormat.named(text("format")), some("noticeIcon").map(_.trim).filter(_.nonEmpty),
-      colorOf(text("noticeColor")), some("noticePicture").map(_.trim).filter(_.nonEmpty), PushConversation.of(data))
+      colorOf(text("noticeColor")), some("noticePicture").map(_.trim).filter(_.nonEmpty), PushConversation.of(data),
+      NoticeImage.of(data), NoticeVisibility.of(data))
   }
 
   /** The colour a push's "noticeColor" names: `#RRGGBB`, or `#AARRGGBB` as Android writes a colour with its alpha

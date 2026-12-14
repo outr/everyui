@@ -18,7 +18,8 @@ private[render] object NoticePicture {
   /** The most bytes a picture may be. */
   val most: Int = 2 * 1024 * 1024
 
-  private val pool = Executors.newCachedThreadPool(new ThreadFactory {
+  // shared with the pictures inside notifications (NoticeImages)
+  private[render] val pool = Executors.newCachedThreadPool(new ThreadFactory {
     override def newThread(r: Runnable): Thread = {
       val t = new Thread(r, "everyui-notice-picture")
       t.setDaemon(true)
@@ -30,6 +31,9 @@ private[render] object NoticePicture {
   }
 
   private def onMain: Boolean = Looper.myLooper == Looper.getMainLooper
+
+  /** Whether this is off the main thread, where a picture may be fetched. */
+  def offMain: Boolean = !onMain
 
   /** Whether `url`'s picture is to hand now: fetched already, or fetched here, off the main thread. */
   def ready(context: Context, url: String): Boolean = !onMain || cached(key(context, url)).nonEmpty

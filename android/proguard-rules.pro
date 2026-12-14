@@ -14,6 +14,11 @@
 -keep class everyui.activity.WidgetTapActivity { *; }
 -keep class * implements everyui.widget.WidgetApp { *; }
 
+# The pictures inside push notifications: sbt-everyui names their provider and receiver in the manifest of an app
+# that declares PushService (AndroidNotices).
+-keep class everyui.render.NoticeFileProvider { *; }
+-keep class everyui.render.NoticeFilesReceiver { *; }
+
 # Scala's runtime reaches for JDK internals the Android platform does not declare; the references are
 # guarded at runtime.
 -dontwarn scala.**

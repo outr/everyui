@@ -1,8 +1,8 @@
 package everyui.render
 
 import everyui.Permission
-import everyui.push.{Push, PushAction, PushAnswer, PushButton, PushChannel, PushConversation, PushFormat, PushMessage,
-  PushToken}
+import everyui.push.{NoticeImage, NoticeVisibility, Push, PushAction, PushAnswer, PushButton, PushChannel,
+  PushConversation, PushFormat, PushMessage, PushToken}
 import org.scalajs.dom
 
 import scala.scalajs.js
@@ -168,6 +168,9 @@ object PushAccess {
         "noticeConversationPicture" -> text(m.noticeConversationPicture),
         "noticeSenderName" -> text(m.noticeSenderName),
         "noticeSenderPicture" -> text(m.noticeSenderPicture),
-        "noticeIsGroup" -> (if ((m.noticeIsGroup: Any) == true) "true" else ""))))
+        "noticeIsGroup" -> (if ((m.noticeIsGroup: Any) == true) "true" else ""))),
+      picture = NoticeImage.of(Map(NoticeImage.urlKey -> text(m.noticeImage), NoticeImage.typeKey -> text(m.noticeImageType))),
+      visibility = NoticeVisibility.of(Map(NoticeVisibility.key -> text(m.visibility),
+        NoticeVisibility.titleKey -> text(m.publicTitle), NoticeVisibility.bodyKey -> text(m.publicBody))))
   }
 }

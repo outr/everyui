@@ -3,6 +3,7 @@ package everyui.render
 import android.app.{ActivityManager, Notification, NotificationChannel, NotificationChannelGroup, NotificationManager,
   PendingIntent, RemoteInput}
 import android.content.{Context, Intent}
+import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.os.{Build, Bundle, Handler, Looper}
 import everyui.Permission
@@ -30,7 +31,9 @@ import scala.jdk.CollectionConverters.*
   * the picture of its "noticePicture" (`NoticePicture`), else its icon white on a circle of its colour (`LargeIcon`),
   * where it names them; a group's summary that names no icon looks as the latest of its group. A conversation's
   * message ("noticeConversation") is posted as the conversation's, stacked with its recent messages
-  * (`ConversationNotices`). */
+  * (`ConversationNotices`). A picture inside a message ("noticeImage", `NoticeImages`) shows in its conversation's
+  * message, else under its words (BigPictureStyle), kept as a file until nothing shown names it (`NoticeFiles`); its
+  * "visibility" is what a locked screen shows of it (`NoticeLock`). */
 object PushAccess {
   /** A notification's button that runs in the background, as `BackgroundReceiver` hears it. */
   val actionIntent = "everyui.push.ACTION"
@@ -97,8 +100,13 @@ object PushAccess {
       if (opening(Host.activity, intent, action))
         Push.chose(action, go = true, opened = intent.getBooleanExtra(unlockExtra, false))
     }
-    // one of the app's own: the push whole, its buttons and data with it
-    else if (intent != null && intent.hasExtra(messageExtra)) Push.tapped(actionOf(intent).message)
+    // one of the app's own: the push whole, its buttons and data with it; the pictures it showed deleted
+    else if (intent != null && intent.hasExtra(messageExtra)) {
+      val context = Host.activity
+      if (context != null && intent.hasExtra(NoticeFileRules.extra))
+        NoticePicture.later("push: pictures not deleted", () => NoticeFiles.letGo(context, intent))
+      Push.tapped(actionOf(intent).message)
+    }
     else if (intent != null && (intent.hasExtra("everyui.push") || intent.hasExtra("google.message_id"))) {
       val text = (names: List[String]) => names.flatMap(n => Option(intent.getStringExtra(n))).headOption.getOrElse("")
       Push.tapped(PushMessage(text(List("everyui.push.title", "gcm.notification.title")),
@@ -121,8 +129,14 @@ object PushAccess {
     * conversation shown under it, or whose id it is, forgotten too (`ConversationNotices.closed`). */
   def withdraw(context: Context, tag: String): Unit = {
     val notify = manager(context)
+    val before = NoticeFiles.shownAt(notify, tag, tagged)
     notify.cancel(tag, tagged)
     ConversationNotices.closed(notify, tag)
+    // the pictures it showed deleted (NoticeFiles), off the main thread
+    NoticePicture.later("push: pictures not deleted", () => {
+      NoticeFiles.replaced(context, notify, before, Set.empty, tag, tagged)
+      NoticeFiles.sweep(context, notify, (t, i) => t == tag && i == tagged)
+    })
   }
 
   /** `message` posted: as `at` (its tag and id) where it is posted again in its own place, else under its shown tag or
@@ -132,7 +146,8 @@ object PushAccess {
     * the main thread where a picture is still to fetch (`NoticePicture`). */
   private def show(context: Context, message: PushMessage, at: Option[(String, Int)] = None,
                    replies: Vector[String] = Vector.empty, own: Boolean = true): Unit =
-    if (pictures(message).forall(u => NoticePicture.ready(context, u))) post(context, message, at, replies, own)
+    if (pictures(message).forall(u => NoticePicture.ready(context, u)) &&
+      (message.fetchedImage.isEmpty || NoticePicture.offMain)) post(context, message, at, replies, own)
     else NoticePicture.later("push: notification not posted", () => post(context, message, at, replies, own))
 
   /** The pictures `message` shows, to fetch before it is posted. */
@@ -150,11 +165,17 @@ object PushAccess {
     val conversation = message.conversation.filter(_ => ConversationNotices.supported && !message.summary)
     val shownAs = at.getOrElse(message.shownTag.orElse(conversation.map(c => PushConversation.shortcutId(c.id)))
       .map(t => (t, tagged)).getOrElse(("", id)))
+    // the picture inside it begun at once, while the rest is made, and waited for no longer than the faces are
+    // (NoticeImages): a conversation's message posted again with a reply (not `own`) adds no message to carry it
+    val image = message.fetchedImage.filter(_ => conversation.isEmpty || own)
+      .map(i => NoticeImages.begin(context, i, System.currentTimeMillis() + NoticePicture.budget))
     val launch = put(launcher(context), message, None)
     message.path.foreach(p => launch.putExtra("path", p))
     val info = context.getApplicationInfo
     // a Markdown body styled (the collapsed view its first line), its title and lines plain words: PushSpans
-    val body = PushSpans.body(message)
+    val sentPicture = PushCopy.word("push.sentPicture")
+    // "Sent a picture" where a message with a picture has no words of its own
+    val body: CharSequence = if (message.body.isEmpty && message.picture.nonEmpty) sentPicture else PushSpans.body(message)
     val title = if (message.title.nonEmpty) message.shownTitle else context.getPackageManager.getApplicationLabel(info).toString
     val builder = NoticeChannels.builder(context, channel.id, channel.importance)
       .setSmallIcon(NoticeIcon.small(context, message.shownIcon))
@@ -164,11 +185,32 @@ object PushAccess {
       .setAutoCancel(true)
       // in place of the one shown with its tag, sounding again only where it says so; a conversation's at each message
       .setOnlyAlertOnce(at.nonEmpty || (conversation.isEmpty && message.shownTag.nonEmpty && !message.renotify))
-      .setContentIntent(PendingIntent.getActivity(context, id, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
     message.noticeColor.foreach(c => builder.setColor(NoticeIcon.argb(c)))
+    val fetched = image.flatMap(waiting => waiting())
+    val drawn = NoticeLook.of(conversation.nonEmpty, message.summary && message.group.nonEmpty && message.lines.nonEmpty,
+      fetched.nonEmpty)
+    // a plain notice's picture under its words while it is open (BigPictureStyle), and beside them, cut square, while
+    // it is closed, which the open view clears (bigLargeIcon(null)) so the picture shows once
+    if (drawn == NoticeLook.Picture) fetched.foreach { f =>
+      builder.setStyle(new Notification.BigPictureStyle().bigPicture(f.bitmap).bigLargeIcon(null.asInstanceOf[Bitmap])
+        .setBigContentTitle(title).setSummaryText(body))
+      builder.setLargeIcon(NoticeImages.thumbnail(context, f.bitmap))
+    }
     // its picture, else its icon on a circle of its colour: Android 16 heads each notification with the app's icon,
     // so the large icon is where its kind shows in the shade
-    if (conversation.isEmpty) NoticeIcon.large(context, LargeIcon.of(message)).foreach(b => builder.setLargeIcon(b))
+    else if (conversation.isEmpty) NoticeIcon.large(context, LargeIcon.of(message)).foreach(b => builder.setLargeIcon(b))
+    // what a locked screen shows of it (PushMessage.visibility; NoticeLock): a private one's public version its public
+    // words, else the app's name and "New notification", never the message's own
+    NoticeLock.level(message.visibility).foreach(v => builder.setVisibility(v))
+    NoticeLock.publicVersion(message.visibility, context.getPackageManager.getApplicationLabel(info).toString,
+      PushCopy.word("push.newNotification")).foreach { (publicTitle, publicBody) =>
+      val shown = NoticeChannels.builder(context, channel.id, channel.importance)
+        .setSmallIcon(NoticeIcon.small(context, message.shownIcon))
+        .setContentTitle(publicTitle)
+      if (publicBody.nonEmpty) shown.setContentText(publicBody)
+      message.noticeColor.foreach(c => shown.setColor(NoticeIcon.argb(c)))
+      builder.setPublicVersion(shown.build())
+    }
     // its look kept on it, for a summary of its group posted after it (`kindOf`)
     if (!message.summary && message.noticeIcon.nonEmpty) builder.addExtras(look(message))
     message.group.foreach(g => builder.setGroup(g))
@@ -188,13 +230,23 @@ object PushAccess {
       if (message.group.isEmpty) builder.setGroup("everyui.silent")
       builder.setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
     }
-    conversation.foreach { c =>
+    // the files of the pictures it shows: a conversation's, those of its messages still kept; a plain notice's, its own
+    val files = conversation.map { c =>
       val now = System.currentTimeMillis()
-      val added = replies.map(r => ConversationLine.reply(r, now)) ++
-        (if (own) Vector(ConversationLine.of(message, now)) else Vector.empty)
+      // the message's words ("Sent a picture" where it has none and carries one), and the picture inside it where it
+      // came in time and is kept as a file
+      val line = fetched.flatMap(f => f.file.map(n => (n, f.mimeType))) match {
+        case Some((n, t)) => ConversationLine.withImage(message, now, n, t, sentPicture)
+        case None => ConversationLine.of(message, now).copy(text = message.pictureText(sentPicture))
+      }
+      val added = replies.map(r => ConversationLine.reply(r, now)) ++ (if (own) Vector(line) else Vector.empty)
       ConversationNotices.style(context, notify, builder, c, added, shownAs._1, shownAs._2, message.shownTitle,
         message.path, message.group, message.shownIcon, message.noticeColor)
-    }
+    }.getOrElse(if (drawn == NoticeLook.Picture) fetched.flatMap(_.file).toSet else Set.empty[String])
+    // named on it, so they are deleted once it is dismissed, tapped or posted again without them (NoticeFiles)
+    NoticeFiles.named(context, builder, files, shownAs._1, shownAs._2)
+    builder.setContentIntent(PendingIntent.getActivity(context, id, NoticeFiles.marked(launch, files, shownAs._1,
+      shownAs._2), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
     if (conversation.isEmpty && replies.nonEmpty && Build.VERSION.SDK_INT >= 24) builder.setRemoteInputHistory(replies.toArray[CharSequence])
     // its buttons: one that runs in the background, takes a reply or copies, a broadcast to the BackgroundReceiver
     // where the app has a BackgroundApp, else (and one that opens the app) the app's launch with the button chosen;
@@ -226,10 +278,15 @@ object PushAccess {
       builder.addAction(action.build())
     }
     val notification = builder.build()
+    val before = NoticeFiles.shownAt(notify, shownAs._1, shownAs._2)
     try {
       if (shownAs._1.nonEmpty) notify.notify(shownAs._1, shownAs._2, notification) else notify.notify(shownAs._2, notification)
     }
     catch { case t: SecurityException => android.util.Log.w("everyui", "notification not posted: " + t.getMessage) }
+    // the pictures of the one it replaced that it no longer shows deleted, and any that nothing shows swept: a
+    // conversation's message gone past the ten kept, one dismissed while the app's process was not there to hear it
+    NoticeFiles.replaced(context, notify, before, files, shownAs._1, shownAs._2)
+    NoticeFiles.sweep(context, notify, (t, i) => t == shownAs._1 && i == shownAs._2, files)
   }
 
   /** `message` as it is shown: a summary naming no icon of its own looks as the latest of its group does

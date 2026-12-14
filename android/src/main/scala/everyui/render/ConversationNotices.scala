@@ -40,10 +40,12 @@ private[render] object ConversationNotices {
   /** `builder` made conversation `c`'s notification, posted as `tag` and `id`, with `added` its newest messages and the
     * conversation's recent ones before them; `title` the notice's own, `path` where its shortcut opens the app, `group`
     * the group it names (else one of its own), `icon` and `color` the notice's look (a person's picture where they have
-    * none). */
+    * none). A message with a picture inside it (`ConversationLine.image`) carries it as its data
+    * (`Message.setData`: a content URI of EveryUI's provider, read granted to the shade, `NoticeFiles`). Answers the
+    * files of the pictures it shows. */
   def style(context: Context, notify: NotificationManager, builder: Notification.Builder, c: PushConversation,
             added: Vector[ConversationLine], tag: String, id: Int, title: String, path: Option[String],
-            group: Option[String], icon: Option[MaterialIcon], color: Option[Color]): Unit = {
+            group: Option[String], icon: Option[MaterialIcon], color: Option[Color]): Set[String] = {
     val lines = synchronized {
       store = added.foldLeft(previous(notify, c.id, tag, id))((s, l) => s.added(c.id, tag, l))
       store.of(c.id)
@@ -54,10 +56,13 @@ private[render] object ConversationNotices {
     // in a group of its own where it names none: Android 7 to 15 bundle an app's fourth notification with no group and
     // those before it under the app, conversations among them, out of the Conversations section
     builder.setGroup(group.getOrElse(PushConversation.shortcutId(c.id)))
+    // the pictures still kept, which the shade can read where the app's manifest has EveryUI's provider
+    val images = if (!NoticeFiles.provided(context)) Set.empty[String]
+      else lines.map(_.image).filter(n => n.nonEmpty && NoticeFiles.exists(context, n)).toSet
     if (Build.VERSION.SDK_INT >= 28) {
       val style = new Notification.MessagingStyle(new Person.Builder().setName(Words.you).setKey("everyui.me").build())
-      lines.foreach(l => style.addMessage(new Notification.MessagingStyle.Message(l.text, l.time,
-        if (l.me) null else person(context, l, icon, color))))
+      lines.foreach(l => style.addMessage(pictured(context, images, l,
+        new Notification.MessagingStyle.Message(l.text, l.time, if (l.me) null else person(context, l, icon, color)))))
       if (c.isGroup) style.setConversationTitle(label)
       style.setGroupConversation(c.isGroup)
       builder.setStyle(style)
@@ -66,7 +71,8 @@ private[render] object ConversationNotices {
     }
     else if (Build.VERSION.SDK_INT >= 24) {
       val style = new Notification.MessagingStyle(Words.you)
-      lines.foreach(l => style.addMessage(l.text, l.time, if (l.me) null else l.sender))
+      lines.foreach(l => style.addMessage(pictured(context, images, l,
+        new Notification.MessagingStyle.Message(l.text, l.time, if (l.me) null else l.sender))))
       if (c.isGroup) style.setConversationTitle(label)
       builder.setStyle(style)
       lines.filter(!_.me).lastOption
@@ -82,6 +88,15 @@ private[render] object ConversationNotices {
     extras.putString(idExtra, c.id)
     extras.putStringArray(linesExtra, lines.map(_.encoded).toArray)
     builder.addExtras(extras)
+    images
+  }
+
+  /** `message` carrying `line`'s picture where it is among `images`, the files kept that the shade can read: a content
+    * URI of EveryUI's provider, read granted to the shade (Android 7 and later, as the style is). */
+  private def pictured(context: Context, images: Set[String], line: ConversationLine,
+                       message: Notification.MessagingStyle.Message): Notification.MessagingStyle.Message = {
+    if (images.contains(line.image)) message.setData(line.imageType, NoticeFiles.uri(context, line.image))
+    message
   }
 
   /** The conversations a close of `tag` takes away forgotten, and their notifications taken away. */

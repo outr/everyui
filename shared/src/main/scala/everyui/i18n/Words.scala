@@ -297,7 +297,8 @@ object Words {
     "call.askBoth" -> "Use your camera and microphone?",
     "call.allow" -> "Allow", "call.refuse" -> "Don't allow",
     "call.shareChoice" -> "Choose what to share", "call.screen" -> "Screen {n}",
-    "push.copied" -> "Copied")
+    "push.copied" -> "Copied", "push.sentPicture" -> "Sent a picture",
+    "push.newNotification" -> "New notification")
 
   private lazy val german: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Abbrechen", "close" -> "Schließen",
     "window.failed" -> "Dieses Fenster konnte nicht geöffnet werden.",
@@ -514,7 +515,8 @@ object Words {
     "call.askBoth" -> "Kamera und Mikrofon verwenden?",
     "call.allow" -> "Zulassen", "call.refuse" -> "Nicht zulassen",
     "call.shareChoice" -> "Auswählen, was geteilt wird", "call.screen" -> "Bildschirm {n}",
-    "push.copied" -> "Kopiert")
+    "push.copied" -> "Kopiert", "push.sentPicture" -> "Hat ein Bild gesendet",
+    "push.newNotification" -> "Neue Benachrichtigung")
 
   private lazy val spanish: Map[String, String] = Map("ok" -> "Aceptar", "cancel" -> "Cancelar", "close" -> "Cerrar",
     "window.failed" -> "No se pudo abrir esta ventana.",
@@ -728,7 +730,8 @@ object Words {
     "call.askBoth" -> "¿Usar tu cámara y tu micrófono?",
     "call.allow" -> "Permitir", "call.refuse" -> "No permitir",
     "call.shareChoice" -> "Elige qué compartir", "call.screen" -> "Pantalla {n}",
-    "push.copied" -> "Copiado")
+    "push.copied" -> "Copiado", "push.sentPicture" -> "Envió una imagen",
+    "push.newNotification" -> "Nueva notificación")
 
   private lazy val french: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Annuler", "close" -> "Fermer",
     "window.failed" -> "Cette fenêtre n'a pas pu s'ouvrir.",
@@ -947,7 +950,8 @@ object Words {
     "call.askBoth" -> "Utiliser votre caméra et votre micro ?",
     "call.allow" -> "Autoriser", "call.refuse" -> "Ne pas autoriser",
     "call.shareChoice" -> "Choisir ce qui est partagé", "call.screen" -> "Écran {n}",
-    "push.copied" -> "Copié")
+    "push.copied" -> "Copié", "push.sentPicture" -> "A envoyé une image",
+    "push.newNotification" -> "Nouvelle notification")
 
   private lazy val italian: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Annulla", "close" -> "Chiudi",
     "window.failed" -> "Impossibile aprire questa finestra.",
@@ -1158,7 +1162,8 @@ object Words {
     "call.askBoth" -> "Usare fotocamera e microfono?",
     "call.allow" -> "Consenti", "call.refuse" -> "Non consentire",
     "call.shareChoice" -> "Scegli cosa condividere", "call.screen" -> "Schermo {n}",
-    "push.copied" -> "Copiato")
+    "push.copied" -> "Copiato", "push.sentPicture" -> "Ha inviato un'immagine",
+    "push.newNotification" -> "Nuova notifica")
 
   private lazy val dutch: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Annuleren", "close" -> "Sluiten",
     "window.failed" -> "Dit venster kon niet worden geopend.",
@@ -1371,7 +1376,8 @@ object Words {
     "call.askBoth" -> "Je camera en microfoon gebruiken?",
     "call.allow" -> "Toestaan", "call.refuse" -> "Niet toestaan",
     "call.shareChoice" -> "Kies wat je deelt", "call.screen" -> "Scherm {n}",
-    "push.copied" -> "Gekopieerd")
+    "push.copied" -> "Gekopieerd", "push.sentPicture" -> "Heeft een afbeelding gestuurd",
+    "push.newNotification" -> "Nieuwe melding")
 
   private lazy val portuguese: Map[String, String] = Map("ok" -> "OK", "cancel" -> "Cancelar", "close" -> "Fechar",
     "window.failed" -> "Não foi possível abrir esta janela.",
@@ -1583,7 +1589,8 @@ object Words {
     "call.askBoth" -> "Usar sua câmera e seu microfone?",
     "call.allow" -> "Permitir", "call.refuse" -> "Não permitir",
     "call.shareChoice" -> "Escolha o que compartilhar", "call.screen" -> "Tela {n}",
-    "push.copied" -> "Copiado")
+    "push.copied" -> "Copiado", "push.sentPicture" -> "Enviou uma imagem",
+    "push.newNotification" -> "Nova notificação")
 
   private lazy val turkish: Map[String, String] = Map("ok" -> "Tamam", "cancel" -> "İptal", "close" -> "Kapat",
     "window.failed" -> "Bu pencere açılamadı.",
@@ -1787,7 +1794,8 @@ object Words {
     "call.askBoth" -> "Kameranız ve mikrofonunuz kullanılsın mı?",
     "call.allow" -> "İzin ver", "call.refuse" -> "İzin verme",
     "call.shareChoice" -> "Paylaşılacak olanı seçin", "call.screen" -> "Ekran {n}",
-    "push.copied" -> "Kopyalandı")
+    "push.copied" -> "Kopyalandı", "push.sentPicture" -> "Bir resim gönderdi",
+    "push.newNotification" -> "Yeni bildirim")
 
   // Arabic counts: =2 is the dual, few (3 to 10) a plural, many (11 to 99) and other (100 and up) a singular.
   private lazy val arabic: Map[String, String] = Map("ok" -> "موافق", "cancel" -> "إلغاء", "close" -> "إغلاق",
@@ -2003,7 +2011,8 @@ object Words {
     "call.askBoth" -> "هل تريد استخدام الكاميرا والميكروفون؟",
     "call.allow" -> "سماح", "call.refuse" -> "عدم السماح",
     "call.shareChoice" -> "اختر ما تريد مشاركته", "call.screen" -> "الشاشة {n}",
-    "push.copied" -> "تم النسخ")
+    "push.copied" -> "تم النسخ", "push.sentPicture" -> "أرسل صورة",
+    "push.newNotification" -> "إشعار جديد")
 
   private lazy val chinese: Map[String, String] = Map("ok" -> "确定", "cancel" -> "取消", "close" -> "关闭",
     "window.failed" -> "无法打开此窗口。",
@@ -2191,7 +2200,8 @@ object Words {
     "call.askBoth" -> "使用你的摄像头和麦克风？",
     "call.allow" -> "允许", "call.refuse" -> "不允许",
     "call.shareChoice" -> "选择要共享的内容", "call.screen" -> "屏幕 {n}",
-    "push.copied" -> "已复制")
+    "push.copied" -> "已复制", "push.sentPicture" -> "发送了一张图片",
+    "push.newNotification" -> "新通知")
 
   private lazy val traditionalChinese: Map[String, String] = Map("ok" -> "確定", "cancel" -> "取消", "close" -> "關閉",
     "window.failed" -> "無法開啟此視窗。",
@@ -2379,5 +2389,6 @@ object Words {
     "call.askBoth" -> "使用你的攝影機和麥克風？",
     "call.allow" -> "允許", "call.refuse" -> "不允許",
     "call.shareChoice" -> "選擇要分享的內容", "call.screen" -> "螢幕 {n}",
-    "push.copied" -> "已複製")
+    "push.copied" -> "已複製", "push.sentPicture" -> "傳送了一張圖片",
+    "push.newNotification" -> "新通知")
 }

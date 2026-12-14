@@ -86,8 +86,10 @@ object WebApp {
     * icon where it names none of its own under "icon", else a conversation's "noticeSenderPicture" or
     * "noticeConversationPicture"; a conversation's message ("noticeConversation") is titled with its sender and the
     * conversation ("Ann · Team chat", `everyui.push.PushConversation.heading`), and its keys handed to a window with
-    * the rest; a plain "conversationId" or "senderName" is the push's data. A path off the app's own origin opens the
-    * app's start instead.
+    * the rest; a plain "conversationId" or "senderName" is the push's data. A push's "noticeImage" (an http(s) URL) is its
+    * notification's image, which Chrome and Edge show large and others leave; its "visibility", "publicTitle" and
+    * "publicBody" are handed to a window and change nothing, a page having no say over a locked screen. A path off the
+    * app's own origin opens the app's start instead.
     * A subscription the browser renews is subscribed again with the same key and handed to the open windows
     * (`everyui.push.Push.tokens`). A notification a page showed itself (`Platform.showNotice`) is answered by the page:
     * a click on it focuses the window that showed it, which the page learnt by asking the worker its id
@@ -171,6 +173,7 @@ object WebApp {
        |  'silent', 'channel', 'channelName', 'channelGroup', 'channelGroupName', 'channelImportance', 'format',
        |  'noticeIcon', 'noticeColor', 'noticePicture', 'noticeConversation', 'noticeConversationTitle',
        |  'noticeConversationPicture', 'noticeSenderName', 'noticeSenderPicture', 'noticeIsGroup', 'dataOnly'];
+       |KEYS.push('noticeImage', 'noticeImageType', 'visibility', 'publicTitle', 'publicBody');
        |const yes = v => v === true || v === 'true';
        |${WebPushText.function}
        |self.addEventListener('push', e => {
@@ -201,7 +204,11 @@ object WebApp {
        |    noticeConversationPicture: m.noticeConversationPicture ? String(m.noticeConversationPicture) : null,
        |    noticeSenderName: m.noticeSenderName ? String(m.noticeSenderName) : null,
        |    noticeSenderPicture: m.noticeSenderPicture ? String(m.noticeSenderPicture) : null,
-       |    noticeIsGroup: yes(m.noticeIsGroup) };
+       |    noticeIsGroup: yes(m.noticeIsGroup),
+       |    noticeImage: m.noticeImage ? String(m.noticeImage) : null,
+       |    noticeImageType: m.noticeImageType ? String(m.noticeImageType) : null,
+       |    visibility: m.visibility ? String(m.visibility) : null, publicTitle: m.publicTitle ? String(m.publicTitle) : null,
+       |    publicBody: m.publicBody ? String(m.publicBody) : null };
        |  // a Markdown push shown as plain words, a notification showing no styles (the window is handed it as it was sent)
        |  const plain = t => message.format === 'markdown' ? pushText(t) : t;
        |  // those shown with a tag taken away (read elsewhere), and nothing more where that is all the push is
@@ -234,6 +241,9 @@ object WebApp {
        |    // sender's face, or the conversation's, where it names none
        |    const picture = message.noticePicture || message.noticeSenderPicture || message.noticeConversationPicture;
        |    if (picture && !m.icon) options.icon = picture;
+       |    // the picture inside the message (noticeImage) shown large where the browser shows one (Chrome, Edge); its
+       |    // visibility on a locked screen is none of the page's, so read and left
+       |    if (message.noticeImage && /^https?:[/][/][^/]/i.test(message.noticeImage)) options.image = message.noticeImage;
        |    // a copy button left out: a browser writes the clipboard only from a page, as the person acts in it
        |    const shown = actions.filter(a => !a.copy);
        |    if (shown.length) options.actions = shown.map(a => a.input

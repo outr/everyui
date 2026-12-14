@@ -6030,6 +6030,76 @@ icon does not head), with the conversation's recent messages stacked in it:
   the window with the rest (`PushMessage.conversation`).
 - **Apple, desktop, Roku, Apple TV**: no push; the fields are read as anywhere.
 
+### Notification pictures (0.1.93)
+
+A message can carry a picture the person sees in the notification itself, as a messaging app shows a photo it was
+sent:
+
+```json
+{"title": "Ann", "body": "From the summit", "tag": "chat:team", "noticeConversation": "team",
+ "noticeSenderName": "Ann", "noticeImage": "https://x.io/s/p1.jpg?sig=...", "noticeImageType": "image/jpeg"}
+```
+
+- `noticeImage` is the picture's URL (http or https) and `noticeImageType` its type where the server knows it
+  (`image/jpeg`, `image/png`, `image/webp` or `image/gif`). In code, `PushMessage(..., picture = Some(NoticeImage(url,
+  Some("image/jpeg"))))`, and `fields` writes the keys (a server that builds its pushes with `PushMessage` writes none
+  by hand); `PushMessage.of` reads them back, and they are never the push's `data`. A plain `image` is the app's own data.
+- The device fetches it as it fetches the faces: a plain GET, no sign-in and no cookies, so send a signed link that
+  lasts a few minutes. Up to 8 MB (`NoticeImage.most`), refused past it, whether the response says so or it is found
+  reading; its type from `noticeImageType`, else the Content-Type, else its first bytes, and only those four (a GIF
+  shows its first frame). It has the faces' time, 5 seconds of the push's ten, fetched while the rest is made; late,
+  too large, of another type or not there, the notification is posted without it, never late and never dropped.
+- A message with a picture and no words of its own shows "Sent a picture" (`push.sentPicture`, in the device's
+  language); it still needs a title (a push with neither title nor body is a data push).
+- **Android**: decoded sampled down (`inSampleSize`) to the size it is shown at (the screen's width and 256 dp high,
+  neither past 1080 pixels), so a large photo never costs its full size in memory, and kept as a file under the app's
+  cache (`everyui-notices/`). In a conversation (`noticeConversation`, Android 7 on) it goes inside the message
+  (`MessagingStyle.Message.setData` with a `content://<package>.everyui.notices/<file>` URI, read granted to the
+  shade), and the conversation's earlier messages keep theirs. On a plain notification it shows under the words
+  when it is open (`BigPictureStyle`) and, cut square, beside them when it is closed, cleared from the open view
+  (`bigLargeIcon(null)`). The URI is EveryUI's own provider's, not androidx.core's `FileProvider` (which wants its
+  paths as an XML resource of the app's): sbt-everyui adds it, not exported and granting read, with the receiver that
+  hears a dismissal, to the manifest of an app that declares `everyui.render.PushService`, and EveryUI's shrinker
+  rules keep both, so an app adds nothing. A manifest written another way declares them itself:
+
+  ```xml
+  <provider android:name="everyui.render.NoticeFileProvider" android:authorities="<package>.everyui.notices"
+    android:exported="false" android:grantUriPermissions="true" />
+  <receiver android:name="everyui.render.NoticeFilesReceiver" android:exported="false" />
+  ```
+
+  Without the provider a conversation's message is posted without its picture; a plain one still shows it.
+- **Clean-up**: each notification names the files it shows. A file is deleted once nothing shown names it: the
+  notification dismissed (its delete intent), tapped, closed (`Push.close`, `{"close": tag}`), or posted again
+  without it (a plain one replaced, a conversation's message gone past the ten kept). Each push also sweeps what
+  nothing shown names past a minute old, and, where Android will not say what it shows, anything past a day, for a
+  notification gone while the app's process was not there to hear it.
+- **Web**: the service worker sets the notification's `image` to it (an http or https URL), which Chrome and Edge show
+  large under the words and Firefox and Safari leave out; the keys reach the window with the rest.
+- **Apple, desktop, Roku, Apple TV**: no push; the fields are read as anywhere.
+
+### Lock-screen visibility (0.1.93)
+
+A push says how much of it a locked screen shows:
+
+```json
+{"title": "Ann", "body": "The door code is 4512", "visibility": "private",
+ "publicTitle": "Voidcraft", "publicBody": "1 new message"}
+```
+
+- `visibility` is `public` (shown whole), `private` (shown as `publicTitle` and `publicBody` while locked) or `secret`
+  (not shown while locked). In code, `PushMessage(..., visibility = Some(NoticeVisibility.PrivateNotice(Some("Voidcraft"),
+  Some("1 new message"))))`, or `PublicNotice` and `SecretNotice`, written to and read from the keys like the rest.
+- A push that names none is as before: None, the platform's default, which on Android is private with the system's
+  own stand-in (the app's name, "Contents hidden") where the person hides what notifications say.
+- **Android**: `setVisibility(VISIBILITY_PUBLIC / PRIVATE / SECRET)`, and a private one gets a public version
+  (`setPublicVersion`) with its public title and body; one that names neither shows the app's name and "New
+  notification" (`push.newNotification`, in the device's language), so the message's own words never show while the
+  device is locked. A conversation's notification honours it as any other. What the person chose in the settings
+  still wins: a screen set to show no notifications shows none.
+- **Web**: a page has no say over a locked screen; the keys are read, handed to the window, and change nothing.
+- **Apple, desktop, Roku, Apple TV**: no push; the fields are read as anywhere.
+
 ### Data pushes (`dataOnly`, `BackgroundApp.onPush`, `Push.data`)
 
 A server tells the app something changed with a push that shows nothing: "sync now", after mail or a calendar
