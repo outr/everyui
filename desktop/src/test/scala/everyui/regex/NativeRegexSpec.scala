@@ -19,9 +19,9 @@ class NativeRegexSpec extends AnyWordSpec with Matchers {
 
     "be read: its regular expressions found, in the shared layer and the backend alike" in {
       val all = NativeRoots.literals
-      all.map(_.file).toSet should contain allOf ("shared/src/main/scala/everyui/rich/RichMarkdown.scala",
+      all.map(_.file).toSet should contain allOf ("shared/src/main/scala/everyui/emoji/Emoji.scala",
         "qt/src/main/scala/everyui/qt/Settings.scala")
-      all.exists(_.pattern == "([a-zA-Z]+)\\s*=\\s*\"([^\"]*)\"") shouldBe true
+      all.exists(_.pattern == "[^a-z0-9.-]+") shouldBe true
     }
   }
 
