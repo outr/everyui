@@ -3857,6 +3857,53 @@ full width: what runs in the background, say, unfolding upward into its list as 
 room it takes, and it takes none while the slot is empty or what it holds is hidden. It stays on the composer at a
 phone's width and with the keyboard up, and the keys and a screen reader reach it after the transcript.
 
+### Reactions turned off with a reason (0.1.93)
+
+`transcript.reactionsUnavailable @= Some("Reactions are not kept in an encrypted conversation yet")` (also
+`ChatView.reactionsUnavailable`, a `Var[Option[String]]`, None by default) keeps reactions showing but refuses to change
+them, saying why. With `reactionsEnabled` on, every control stays in its place: the "+" after a message's reactions
+and Add reaction among the buttons beside it are drawn out of use (the opacity of `Theme.dim().disabled`, 0.38 unless
+the app says, and `disabled` for a screen reader, the focus still reaching them), and their tooltips and names read
+"Add reaction: <reason>" ("Add reaction" being `EmojiWords.addReaction`, in Words' languages). A press on either (a
+click, a tap, Enter or OK on the button), on a reaction already there (which would add or take away the person's), or
+a call to `transcript.pickReaction`, opens no picker and hears nothing on `onReact`: it shows the reason in a toast
+(`Toast.show`, which a screen reader reads out politely, or the app's `Toast.presenter`). Reactions already there
+still show, with who reacted in their tips. Add reaction as a menu's entry (`transcript.reactionItem(m)`, an
+`Option[MenuItem]` for an app that builds its own ⋮, as `actionsFor` gives the rest; the "react" action of
+`entryActions` likewise) is disabled with the reason as its `detail`. The reason wins over `reactionsEnabled` being
+on; with `reactionsEnabled` off nothing shows, as before. Changed, what is on the screen follows where it is: no row
+or button is made again, and the focus stays on the button it was on.
+
+A button beside a message out of use is general: `MessageAction(…, unavailable = Some(reason))` (and
+`MessageAction.from` of a disabled `Action`, its `detail` the reason) is drawn and refused the same way, and
+`MessageAction.offered` is its words with the reason after them (`MessageAction.refusedSaid`).
+
+```scala
+chat.reactionsEnabled @= signedIn
+chat.reactionsUnavailable @= (if (encrypted) Some("Reactions are not kept in an encrypted conversation yet") else None)
+transcript.reactionItem(m).toList ++ myItems   // Add reaction in an app's own menu, disabled with the reason
+```
+
+### Working row detail (0.1.93)
+
+`Working(…, detail = Some("Reading the build files"))` gives a row of somebody at work (`workingInline`) a second,
+muted line: plain text (as `what` is: pass `MarkdownLine.words(md)` for Markdown's words), drawn under what they are
+doing, in the box, in `Theme.muted` and italic, while `what` keeps its colour. `WorkingView.defaults.look` holds its
+style (`WorkingViewLook.detailItalic`, `detailPoints`, `detailGap`: `fromTokens.copy(detailItalic = false)` for it
+upright). It is cut to `transcript.workingDetailLines` lines (4, `WorkingView.detailLines`) behind a Show more and
+Show less of its own ("chat.showMore", "chat.showLess"; `WorkingView.detailMore`), and whether it is open is kept with
+the work's id, so it survives every update. Given again under the same `id` (as often as every 300 ms), it changes in
+the same view (`WorkingView.detail`, the same `TextView`) and the same row, taken up once a frame however many came
+meanwhile. A screen reader hears it after what they are doing in the row's name ("Helix, busy, thinking, Reading the
+build files"), and a change is read out politely ("Helix, Reading the build files") at most once every
+`WorkingView.sayEvery` seconds (5), the newest once the time is up. `detail = None` takes it and its room away. Nothing
+is made for it until the work first has one, and what is made is in the box, taken apart with the row.
+
+```scala
+working @= Vector(Working("w-codex", codex, "thinking", since, cancel, detail = Some(summary)))
+chat.transcript.workingDetailLines @= 6   // optional: more lines before its Show more
+```
+
 ### The turn header (`Transcript.turnHeader`, `TurnHeader`)
 
 A conversation of turns (your message, then everything an agent does about it) can name the turn being read over the

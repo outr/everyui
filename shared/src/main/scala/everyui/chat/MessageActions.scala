@@ -22,7 +22,10 @@ import reactify.*
   *
   * The arrows move along it, and on out of either end, up or down, Escape or Back go back to the transcript. An action
   * that says what it has `done` shows a tick for a moment, with the words as its tooltip, and has them read out.
-  * `pressed` is told as a press goes down on one of the buttons, before its click lets the focus go. */
+  * `pressed` is told as a press goes down on one of the buttons, before its click lets the focus go. One that cannot be
+  * done for now (`MessageAction.unavailable`) stays in its place drawn out of use (`Theme.dim`), says why in its
+  * tooltip and its name, and shows the reason when pressed; it changes where it is as that does, the focus kept on
+  * it. */
 class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: () => Unit,
                      pressed: () => Unit = () => ()) extends Container {
   /** The message the actions are for, while they show. */
@@ -40,6 +43,8 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
   private val nudge: Double = Theme.density().of(4.0)
   private val bubblePadY: Double = Transcript.defaults.look().padY
   private val tick = Icons.done()
+  // how faint a button out of use is (`Theme.dim`), read as it is made
+  private val outOfUse: Double = Theme.dim().of(Theme.dim().disabled, 0.38)
 
   // where it goes, against the bubble of the row, in the transcript (the list's box): None where none of it shows
   private val after: Val[Boolean] = own(Val(message().exists(_.self) == Direction.rtl()))
@@ -119,7 +124,15 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
       }
       buttons = actions.zipWithIndex.map { case (a, i) => button(a, i) }.toVector
       children ++= buttons
-    } else if (moved) settle()
+    } else {
+      if (moved) settle()
+      // the same buttons: one now out of use, or back in use, changed where it is (the focus stays on it)
+      var i = 0
+      while (i < buttons.length) {
+        if (shown(i).unavailable != actions(i).unavailable) look(buttons(i), actions(i))
+        i += 1
+      }
+    }
     shown = actions
     buttonsMade @= buttons.nonEmpty
     message @= target
@@ -139,7 +152,16 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
   /** The action at `index` done, for the message they show for, and acknowledged where it says what it has done. */
   def run(index: Int): Unit = if (index >= 0 && index < shown.length) {
     val a = shown(index)
-    a.action()
+    // out of use: the reason shown, nothing done
+    if (a.unavailable.nonEmpty) a.unavailable.foreach(why => Transcript.refuse(why))
+    else {
+      a.action()
+      acknowledge(index, a)
+    }
+  }
+
+  // `a`, at `index`, acknowledged where it says what it has done
+  private def acknowledge(index: Int, a: MessageAction): Unit = {
     if (a.done.nonEmpty) buttons.lift(index).foreach { b =>
       turn += 1
       val mine = turn
@@ -166,15 +188,25 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
   private def same(a: List[MessageAction], b: List[MessageAction]): Boolean = a.length == b.length &&
     a.zip(b).forall { case (x, y) => x.icon == y.icon && x.said == y.said && x.done == y.done }
 
-  // its tooltip and its name to a screen reader, `a`'s words as they read, following the language where they do
+  // its tooltip and its name to a screen reader, `a`'s words as they read, following the language where they do, and
+  // the reason after them where it cannot be done (`MessageAction.offered`)
   private def worded(b: IconButton, a: MessageAction): Unit = {
-    b.tooltip := a.said
-    b.semantics := Semantics.button(a.said)
+    b.tooltip := a.offered
+    b.semantics := Semantics.button(a.offered)
+  }
+
+  // `b` drawn as `a` stands: out of use, faint and saying so to whatever reads the screen (the focus still reaches it,
+  // and a press shows why), or in use
+  private def look(b: IconButton, a: MessageAction): Unit = {
+    b.opacity @= (if (a.unavailable.nonEmpty) outOfUse else 1.0)
+    b.disabled @= a.unavailable.nonEmpty
+    worded(b, a)
   }
 
   private def button(a: MessageAction, index: Int): IconButton = {
     val b = new IconButton(a.icon, a.said, () => run(index))
-    if (a.words.nonEmpty) worded(b, a)
+    if (a.unavailable.nonEmpty) look(b, a)
+    else if (a.words.nonEmpty) worded(b, a)
     b.focusable := showing()
     b.event.pointer.down.attach(_ => pressed())
     b

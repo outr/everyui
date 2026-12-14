@@ -157,6 +157,15 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     * (`onReact`), and the app updates `reactions` from its store. Off, the default: a transcript of an app with none (a
     * guest's) shows nothing of them. */
   val reactionsEnabled: Var[Boolean] = own(Var(false))
+  /** Why reactions cannot be added or taken away for now, where they show (`reactionsEnabled`): Some(reason) ("Reactions
+    * are not kept in an encrypted conversation yet") keeps every control in its place, drawn out of use (`Theme.dim`),
+    * says "Add reaction: <reason>" for the button beside a message and the "+" under it (their tooltips, and what a
+    * screen reader hears), makes Add reaction a disabled entry with the reason under it wherever it is in a menu
+    * (`reactionItem`), and answers a press on any of them, or on a reaction already there (which still shows, and
+    * whose press would add or take away the person's), with the reason in a toast (`Toast.show`), nothing heard on
+    * `onReact`. None, the default, they are as `reactionsEnabled` has them. It wins over `reactionsEnabled` being on;
+    * with that off nothing shows, as before. Changed, what is on the screen follows where it is, no row made again. */
+  val reactionsUnavailable: Var[Option[String]] = own(Var(None))
   /** A reaction pressed: added (`on`) or taken away, on which message. */
   val onReact: Channel[Reacted] = Channel[Reacted]
   /** Whether room is kept at the start edge for the entries' rails (`ChatEntry.rail`), so the rows line up whether or
@@ -182,6 +191,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   val working: Var[Vector[Working]] = own(Var(Vector.empty))
   /** How many lines of what somebody at work is doing show before Show more. */
   val workingLines: Var[Int] = own(Var(3))
+  /** How many lines of the detail on what somebody at work is doing (`Working.detail`) show before its own Show more. */
+  val workingDetailLines: Var[Int] = own(Var(WorkingView.detailLines))
   /** Which entries start a turn, and what the turn header says of each (`TurnHeader`): Some for an entry that starts
     * one (the person's message), None for the rest. With it, a compact header over the transcript's top edge
     * (`TurnHeaderView`) names the turn the topmost entry in view belongs to, the last entry at or above it that starts
@@ -324,7 +335,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   private def saidOf(entry: ChatEntry, words: Option[String]): String = entry match {
     case w: ChatEntry.Marker if Grouping.isWork(w) => slotOf(w).map { s =>
       val work = s.working()
-      work.who.name + ", " + ChatWords.busy + ", " + work.what
+      // (the detail after what they are doing, where there is any)
+      work.who.name + ", " + ChatWords.busy + ", " + work.what + work.detail.map(d => ", " + d).getOrElse("")
     }.getOrElse("")
     case m: ChatEntry.Message =>
       val text = words.getOrElse(m.text())
@@ -437,7 +449,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   private[chat] def workingView(w: ChatEntry.Marker, row: ChatRow): Component = {
     val s = slotOf(w).get
     val view = new WorkingView(s, row.inner, ticker.now, workingLines(),
-      () => pressAuthor(AuthorPressed(s.working().who, None)), AuthorPressed.answers(s.working().who, onAuthor()))
+      () => pressAuthor(AuthorPressed(s.working().who, None)), AuthorPressed.answers(s.working().who, onAuthor()),
+      workingDetailLines())
     view.exitFocus(Key.ArrowUp, list)
     view.exitFocus(Key.ArrowDown, list)
     view
@@ -461,7 +474,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
         reactionsEnabled(), (emoji: String, on: Boolean) => onReact @= Reacted(m.id, emoji, on),
         (at: Component) => pickReaction(m, at), (s: String) => if (announces()) Platform.announce(s), Some(list),
         () => toBar(m), () => row.resay(), (c: Component) => revealIn(m.id, c), () => Platform.later(() => regroup()),
-        highlighted = false, tone = bubbleTone(), over = over, under = under, context = Some(ctx))
+        highlighted = false, tone = bubbleTone(), over = over, under = under, context = Some(ctx),
+        unavailable = reactionsUnavailable(), refused = (why: String) => Transcript.refuse(why))
     case _ => throw new IllegalArgumentException("not a message: " + ctx.entry.id)
   }
 
@@ -815,11 +829,18 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     if (m.self || !AuthorPressed.answers(m.author, onAuthor())) Nil
     else List(Action.worded("menu.author", ChatWords.about(m.author.name), MaterialIcon.Person)(() =>
       pressAuthor(AuthorPressed(m.author, Some(m.id)))))
-  // Add reaction, where reactions show (`Transcript.messageActions`' "react")
+  // Add reaction, where reactions show (`Transcript.messageActions`' "react"): out of use, saying why, while they
+  // cannot be added (`reactionsUnavailable`)
   private[chat] def reactFor(m: ChatEntry.Message): List[Action] =
     if (!reactionsEnabled()) Nil
     else List(MessageAction(MaterialIcon.AddReaction, everyui.emoji.EmojiWords.addReaction,
-      () => pickReaction(m, bar.getOrElse(this)), "", Some(() => everyui.emoji.EmojiWords.addReaction)).toAction("react"))
+      () => pickReaction(m, bar.getOrElse(this)), "", Some(() => everyui.emoji.EmojiWords.addReaction),
+      reactionsUnavailable()).toAction("react"))
+
+  /** Add reaction on `m` as a menu's entry, for a menu of the app's own (a ⋮ it builds from `actionsFor`): an emoji
+    * picker for a reaction, under the buttons beside the message; disabled, the reason as its detail, while reactions
+    * cannot be added (`reactionsUnavailable`); None where reactions do not show (`reactionsEnabled` off). */
+  def reactionItem(m: ChatEntry.Message): Option[MenuItem] = reactFor(m).headOption.map(_.toMenuItem)
 
   list.menu.attach { p =>
     val items = if (Grouping.isWork(p.item)) Nil else menu()(p.item)
@@ -867,10 +888,13 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   }
 
   /** An emoji picker under `at` for a reaction to `m`: the one chosen added, or the person's taken away where it is
-    * theirs already (`onReact`). */
-  def pickReaction(m: ChatEntry.Message, at: Component): Unit =
-    everyui.emoji.EmojiPicker.open(at, emoji =>
+    * theirs already (`onReact`); none, the reason shown instead, while reactions cannot be added
+    * (`reactionsUnavailable`). */
+  def pickReaction(m: ChatEntry.Message, at: Component): Unit = reactionsUnavailable() match {
+    case Some(why) => Transcript.refuse(why)
+    case None => everyui.emoji.EmojiPicker.open(at, emoji =>
       onReact @= Reacted(m.id, emoji, !m.reactions().exists(r => r.mine && r.emoji == emoji)))
+  }
 
   // the message under the pointer, and where the pointer is down the list while it is over it (a scroll under a
   // still pointer brings another under it)
@@ -1456,6 +1480,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   follow(entryActions.providers, (_: List[ActionProvider[MessageCtx]]) => retarget())
   follow(messageMore, (_: Boolean) => retarget())
   reactionsEnabled.attach(_ => retarget())
+  reactionsUnavailable.attach(_ => retarget())
   // its rows drawn again as what draws them changes: its parts, the app's decorators, what is over and under a
   // bubble, and how a bubble is drawn (each heard only as it changes)
   private val redrawn: Any => Unit = _ => list.rows.foreach {
@@ -1621,6 +1646,10 @@ object Transcript {
       * the app's tokens, followed as they change, until the app gives its own. */
     val look: Policy[TranscriptLook] = new Policy(TranscriptLook.fromTokens)
   }
+
+  /** A press on a reaction's control refused while reactions cannot be added (`Transcript.reactionsUnavailable`): the
+    * reason shown as a short notice (`Toast`, which a screen reader reads out), where there is one. */
+  private[chat] def refuse(why: String): Unit = if (why.nonEmpty) everyui.kit.Toast.show(why)
 
   /** Whether `p` gives a message's context menu and ⋮ (its id starts "menu."), rather than the buttons beside it, for
     * its actions that do not say where they go (`Placement.Default`). */

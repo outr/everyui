@@ -37,6 +37,9 @@ class ChatView(val entries: Var[Vector[ChatEntry]],
   def onMention: Var[Option[MentionPressed => Unit]] = transcript.onMention
   /** Whether messages' reactions show, and can be added and taken away (`Transcript.reactionsEnabled`). */
   def reactionsEnabled: Var[Boolean] = transcript.reactionsEnabled
+  /** Why reactions cannot be added or taken away for now, their controls kept in place out of use
+    * (`Transcript.reactionsUnavailable`). */
+  def reactionsUnavailable: Var[Option[String]] = transcript.reactionsUnavailable
   /** A reaction pressed (`Transcript.onReact`). */
   def onReact: Channel[Reacted] = transcript.onReact
   /** Whether the transcript keeps room at the start edge for the entries' rails (`ChatEntry.rail`,

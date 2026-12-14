@@ -1,8 +1,10 @@
 package everyui.chat
 
+import everyui.access.LiveRegions
 import everyui.component.{Button, ButtonStyle, Container, IconButton, Row, TextView}
 import everyui.component.types.{FontWeight, TextDirection, WhiteSpace}
 import everyui.list.ListRow
+import everyui.render.Platform
 import everyui.seam.Policy
 import everyui.theme.Theme
 import reactify.*
@@ -13,9 +15,16 @@ import reactify.*
   * more that opens it whole (and Show less again); and after the box, where the work can be stopped, a control that
   * cancels it. On a phone (`width` under `Transcript.narrow`) the avatar goes small at the start of the name's line,
   * and the box takes all the width but the side margins and the control's room. A click on the avatar or the name is
-  * `pressAuthor`, under the hand where it `answers`. */
+  * `pressAuthor`, under the hand where it `answers`.
+  *
+  * Where the work has a `detail` (`Working.detail`), it goes under the words in the box, in the theme's muted tone and
+  * italic (`WorkingViewLook.detailItalic`), the words keeping theirs, cut to `detailLines` lines behind a Show more of
+  * its own, which stays open or shut as the detail changes. It is drawn as it stands once a frame however often it
+  * changes, in the same view, and a change is read out politely, at most once every `WorkingView.sayEvery` seconds;
+  * none takes it and its room away. Nothing is made for it until the work first has one. */
 class WorkingView(slot: WorkingSlot, width: => Double, now: Val[Long], lines: => Int,
-                  pressAuthor: () => Unit = () => (), answers: => Boolean = false) extends Container {
+                  pressAuthor: () => Unit = () => (), answers: => Boolean = false,
+                  detailLines: => Int = WorkingView.detailLines) extends Container {
   // the sizes it is drawn at, and the room of the transcript it is in (`WorkingView.defaults.look`), read as it is made
   private val workingLook: WorkingViewLook = WorkingView.defaults.look()
   private def rowsLook: TranscriptLook = workingLook.rows
@@ -77,10 +86,27 @@ class WorkingView(slot: WorkingSlot, width: => Double, now: Val[Long], lines: =>
   more.label := (if (slot.expanded()) ChatWords.showLess else ChatWords.showMore)
   more.visible := slot.expanded() || words.elided()
 
+  // the detail as it is drawn (`Working.detail`): taken up once a frame however often the app changes it, the views
+  // for it made the first time there is one (`detailMade`) and kept, hidden while there is none
+  private val detailNow: Var[Option[String]] = own(Var(slot.working().detail))
+  private val detailMade: Var[Boolean] = own(Var(false))
+  private var detailView: Option[TextView] = None
+  private var detailToggle: Option[Button] = None
+  // the room the detail takes in the box, across and down: none while there is none (read in bindings, so they follow)
+  private def detailWidth: Double =
+    if (!detailMade() || detailNow().isEmpty) 0.0
+    else math.max(detailView.get.size.width(),
+      if (detailToggle.get.visible()) detailToggle.get.size.width() - workingLook.moreInset else 0.0)
+  private def detailHeight: Double =
+    if (!detailMade() || detailNow().isEmpty) 0.0
+    else workingLook.detailGap + detailView.get.size.height() +
+      (if (detailToggle.get.visible()) detailToggle.get.size.height() else 0.0)
+
   private val box: Container = new Container {
-    size.width := math.max(words.size.width(), if (more.visible()) more.size.width() - workingLook.moreInset else 0.0) +
-      rowsLook.padX * 2.0
-    size.height := words.size.height() + rowsLook.padY * 2.0 + (if (more.visible()) more.size.height() else 0.0)
+    size.width := math.max(math.max(words.size.width(),
+      if (more.visible()) more.size.width() - workingLook.moreInset else 0.0), detailWidth) + rowsLook.padX * 2.0
+    size.height := words.size.height() + rowsLook.padY * 2.0 + (if (more.visible()) more.size.height() else 0.0) +
+      detailHeight
     radius @= workingLook.corner
     borderWidth @= 1.0
     borderColor := Theme.border()
@@ -92,6 +118,95 @@ class WorkingView(slot: WorkingSlot, width: => Double, now: Val[Long], lines: =>
   // the button's words in line with the box's (it has its own padding)
   more.position.left := ListRow.along(rowsLook.padX - workingLook.moreInset, more.size.width(), box.size.width())
   more.position.top := rowsLook.padY + words.size.height()
+
+  // the detail's views, made the first time there is a detail and kept in the box from then on: the words on one line,
+  // out of sight, for how wide they would be, as the words' are measured; the detail wrapped and cut; its Show more
+  private def makeDetail(): Unit = if (detailView.isEmpty) {
+    val measure = new TextView {
+      content := detailNow().getOrElse("")
+      font.size @= workingLook.detailPoints
+      font.italic @= workingLook.detailItalic
+      whiteSpace @= WhiteSpace.Pre
+      visible @= false
+    }
+    val said = new TextView {
+      content := detailNow().getOrElse("")
+      font.size @= workingLook.detailPoints
+      font.italic @= workingLook.detailItalic
+      whiteSpace @= WhiteSpace.PreWrap
+      direction @= TextDirection.Auto
+      wrapAnywhere @= true
+      color := Theme.muted()
+      maxLines := (if (slot.detailExpanded()) 0 else math.max(1, detailLines))
+    }
+    said.size.width := math.min(room(), math.ceil(measure.size.width()) + 1.0)
+    said.visible := detailNow().nonEmpty
+    val toggle = new Button(ChatWords.showMore, () => slot.detailExpanded @= !slot.detailExpanded(), ButtonStyle.Text,
+      points = workingLook.morePoints)
+    toggle.label := (if (slot.detailExpanded()) ChatWords.showLess else ChatWords.showMore)
+    toggle.visible := detailNow().nonEmpty && (slot.detailExpanded() || said.elided())
+    said.position.left := ListRow.along(rowsLook.padX, said.size.width(), box.size.width())
+    said.position.top := rowsLook.padY + words.size.height() + (if (more.visible()) more.size.height() else 0.0) +
+      workingLook.detailGap
+    toggle.position.left := ListRow.along(rowsLook.padX - workingLook.moreInset, toggle.size.width(), box.size.width())
+    toggle.position.top := said.position.top() + said.size.height()
+    detailView = Some(said)
+    detailToggle = Some(toggle)
+    box.children ++= List(measure, said, toggle)
+    detailMade @= true
+  }
+  if (detailNow().nonEmpty) makeDetail()
+
+  // the app's changes taken up on the next frame, the newest then, however many came meanwhile (every 300 ms, say)
+  private var detailDue = false
+  private def detailCame(): Unit = if (!detailDue && slot.working().detail != detailNow()) {
+    detailDue = true
+    Platform.nextFrame(() => {
+      detailDue = false
+      if (!takenApart) {
+        val latest = slot.working().detail
+        if (latest != detailNow()) detailNow @= latest
+      }
+    })
+  }
+  follow(slot.working, (_: Working) => detailCame())
+
+  // a change read out politely, at most once every `sayEvery` seconds (the newest once the time is up), while it shows;
+  // the wait's doing is held through this cell alone and emptied as the view is taken apart, as a wait cannot be called
+  // off and would otherwise keep the view until it fell due
+  private var saidAt: Long = 0L
+  private var saidOnce = false
+  private var sayDue = false
+  private val sayLater: Array[Option[() => Unit]] = Array(Some(() => {
+    sayDue = false
+    sayNow()
+  }))
+  onDispose(() => sayLater(0) = None)
+  private def sayNow(): Unit = if (!takenApart && isActive()) detailNow().foreach { d =>
+    saidOnce = true
+    saidAt = Ticker.clock()
+    LiveRegions.say(slot.working().who.name + ", " + d)
+  }
+  private def sayDetail(): Unit = if (!sayDue && detailNow().nonEmpty) {
+    val waited = Ticker.clock() - saidAt
+    val every = (WorkingView.sayEvery * 1000.0).toLong
+    if (!saidOnce || waited >= every) sayNow()
+    else {
+      sayDue = true
+      val cell = sayLater
+      Ticker.after((every - waited).toDouble / 1000.0, () => cell(0).foreach(f => f()))
+    }
+  }
+  detailNow.attach { d =>
+    if (d.nonEmpty) makeDetail()
+    sayDetail()
+  }
+
+  /** The detail under the words (`Working.detail`), once the work has had one: the same view however often it
+    * changes, hidden while there is none. */
+  def detail: Option[TextView] = detailView
+  /** Show more and Show less for the detail, once the work has had one. */
+  def detailMore: Option[Button] = detailToggle
 
   // whether it is drawn as on a phone: the avatar small beside the name
   private val narrow: Val[Boolean] = own(Val(width < Transcript.narrow))
@@ -143,6 +258,11 @@ object WorkingView {
   /** The words' size, and the space between the box and the control that cancels. */
   val points: Double = 13.0
   val gap: Double = 4.0
+  /** How many lines of the detail (`Working.detail`) show before its Show more, the room over it, and how seldom a
+    * change of it is read out, in seconds. */
+  val detailLines: Int = 4
+  val detailGap: Double = 4.0
+  val sayEvery: Double = 5.0
   // how far Show more is moved out toward the box's edge, its words then about in line with the box's (a text button
   // pads its words by 1.1 times their size, 13.2 at 12 points), its lit pill just inside the box's edge
   private[chat] val moreInset: Double = 11.0

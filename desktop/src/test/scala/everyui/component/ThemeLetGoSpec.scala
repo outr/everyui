@@ -1,7 +1,7 @@
 package everyui.component
 
-import everyui.chat.{ActivityLead, ActivityStatus, ActivityView, ChatEntry, Composer, MessageCtx, MessageMarkdown,
-  MessageView, Participant, Transcript}
+import everyui.chat.{ActivityLead, ActivityStatus, ActivityView, ChatEntry, ChatReaction, Composer, MessageCtx,
+  MessageMarkdown, MessageView, Participant, Transcript, Working, WorkingView}
 import everyui.dialog.{DialogAction, DialogPanel}
 import everyui.focus.Focus
 import everyui.font.MaterialIcon
@@ -31,6 +31,47 @@ class ThemeLetGoSpec extends FxSpec {
     val m = ChatEntry.message(if (self) "own" else "other", if (self) ada else coder, self, words,
       Some(1790000000000L), meta = Some("edited"))
     new MessageView(m, true, 600.0, Var(1790000060000L), MessageMarkdown.render, under = under)
+  }
+
+  // why reactions cannot be added, as a transcript hands it its messages (`Transcript.reactionsUnavailable`)
+  private val refusal: Var[Option[String]] = Var(None)
+  private def reacting(): Component = {
+    refusal @= None
+    val m = ChatEntry.message("other", coder, false, words, Some(1790000000000L))
+    m.reactions @= List(ChatReaction("🎉", 2, mine = true, who = List("Ada", "Coder")),
+      ChatReaction("👀", 1, mine = false))
+    new MessageView(m, true, 600.0, Var(1790000060000L), MessageMarkdown.render, reacting = true,
+      unavailable = refusal())
+  }
+  private def refused(c: Component): Unit = List(Some("Not in this conversation"), None, Some("Not now"), None)
+    .foreach(r => fx(refusal @= r))
+
+  // a transcript with somebody at work, whose detail comes, changes, is opened and goes
+  private def working(): Component = {
+    val t = new Transcript(Var(Vector[ChatEntry](ChatEntry.message("m0", ada, self = true, "Fix the build",
+      Some(1790000000000L)))))
+    t.dayMarkers @= false
+    t.size.width @= 700.0
+    t.size.height @= 400.0
+    t.working @= Vector(Working("w", coder, "thinking", 1790000000000L))
+    t
+  }
+  private def detailed(c: Component): Unit = c match {
+    case t: Transcript =>
+      val long = (1 to 12).map(i => "Step " + i.toString).mkString("\n")
+      List(Some("Reading"), Some(long), Some(long + "\nStep 13"), None, Some("Again")).foreach { d =>
+        fx(t.working @= Vector(Working("w", coder, "thinking", 1790000000000L, detail = d)))
+        settle()
+        fx(t.list.refresh())
+        // its Show more opened once there is something to open
+        fx(found(t).flatMap(_.detailMore).filter(_.visible()).foreach(_.press()))
+      }
+    case _ => ()
+  }
+  private def found(c: Component): List[WorkingView] = c match {
+    case w: WorkingView => List(w)
+    case k: Container => k.children().toList.flatMap(found)
+    case _ => Nil
   }
 
   private def activity(lead: ActivityLead, id: String = "call", time: Long = 1790000000000L): ChatEntry.Activity = {
@@ -124,6 +165,8 @@ class ThemeLetGoSpec extends FxSpec {
         ActivityLead.Icon(MaterialIcon.Description))),
     ("A Transcript of own and others' messages and led calls, scrolled through and its rows let go",
       () => transcript(), scrolled),
+    ("A MessageView with reactions, turned off with a reason and on again", () => reacting(), refused),
+    ("A Transcript with somebody at work, the detail come, changed, opened and gone", () => working(), detailed),
     ("A Composer, written in", () => new Composer(_ => (), touch = false),
       (c: Component) => c match {
         case k: Composer => fx(k.text @= "Hello there")

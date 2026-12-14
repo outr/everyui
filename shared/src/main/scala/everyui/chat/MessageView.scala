@@ -29,7 +29,10 @@ import reactify.*
   *
   * Where the transcript shows reactions (`reacting`), the message's (`ChatEntry.Message.reactions`) go under the bubble
   * as small pills, an emoji and how many, the person's own lit, who reacted in each one's tip: a click on one adds the
-  * person's or takes it away (`react`), and a "+" after them opens a picker for another (`addReaction`).
+  * person's or takes it away (`react`), and a "+" after them opens a picker for another (`addReaction`). While they
+  * cannot be added or taken away (`unavailable`: `Transcript.reactionsUnavailable`) they still show, the "+" drawn out
+  * of use (`Theme.dim`) and saying "Add reaction: <reason>", and a press on any of them is `refused` the reason
+  * (a toast) rather than heard; each follows it as it changes, nothing made again.
   *
   * A message that asks something of the person (`ChatEntry.Message.attention`) has its bubble edged and washed in the
   * warning tone, its words, where it has any, under the bubble; one set aside, the edge dimmed. Neither moves the
@@ -62,7 +65,8 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
                   regroup: () => Unit = () => (), highlighted: Boolean = true,
                   tone: ChatEntry.Message => BubbleTone = Transcript.bubbleTone(),
                   over: Stack[MessageCtx] = MessageView.over, under: Stack[MessageCtx] = MessageView.under,
-                  context: Option[MessageCtx] = None) extends Container {
+                  context: Option[MessageCtx] = None, unavailable: => Option[String] = None,
+                  refused: String => Unit = (_: String) => ()) extends Container {
   // the sizes it is drawn at, and the room of the transcript it is in (`MessageView.defaults.look`), read as it is made
   private val messageLook: MessageViewLook = MessageView.defaults.look()
   private def rowsLook: TranscriptLook = messageLook.rows
@@ -172,6 +176,13 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   })
   private val reactions: Boolean = ownsUnder(MessageView.reactionsItem)
   private val reactionsShown: Val[Boolean] = own(Val(reactions && reacting && m.reactions().nonEmpty))
+  // why they cannot be added or taken away for now, made only once they are drawn (most messages have none)
+  private lazy val refusal: Val[Option[String]] = own(Val(unavailable))
+  // a press on a reaction or the "+": refused the reason while there is one, else `act`
+  private def pressed(act: () => Unit): Unit = refusal() match {
+    case Some(why) => refused(why)
+    case None => act()
+  }
   private def pills(): Unit = if (reacting && reactions) {
     val made: Vector[Component] = m.reactions().toVector.map(pill) :+ adder()
     reacted.children.replaceMaking(made)
@@ -199,13 +210,15 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
       else Theme.control())
     tooltip @= r.who.mkString(", ")
     semantics @= everyui.component.types.Semantics.button(r.emoji + " " + r.count.toString)
-    cursor @= "pointer"
+    // (still drawn as it is while reactions cannot be added: who reacted shows, and a press says why it is refused)
+    disabled := refusal().nonEmpty
+    cursor := (if (refusal().nonEmpty) "default" else "pointer")
     line.position.left @= messageLook.pillPad
     line.position.middle := size.middle()
     children += line
     event.click.attach { e =>
       e.consume()
-      react(r.emoji, !r.mine)
+      pressed(() => react(r.emoji, !r.mine))
     }
   }
   // the "+" after them, for another
@@ -219,16 +232,20 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     borderWidth @= 1.0
     borderColor := Theme.border()
     backgroundColor := (if (event.pointer.over()) Theme.controlLit() else everyui.Color.Clear)
-    tooltip := everyui.emoji.EmojiWords.addReaction
-    semantics := everyui.component.types.Semantics.button(everyui.emoji.EmojiWords.addReaction)
-    cursor @= "pointer"
+    tooltip := MessageAction.refusedSaid(everyui.emoji.EmojiWords.addReaction, refusal())
+    semantics := everyui.component.types.Semantics.button(
+      MessageAction.refusedSaid(everyui.emoji.EmojiWords.addReaction, refusal()))
+    // out of use while reactions cannot be added: faint, as a control out of use is (`Theme.dim`), said so
+    opacity := (if (refusal().nonEmpty) Theme.dim().of(Theme.dim().disabled, 0.38) else 1.0)
+    disabled := refusal().nonEmpty
+    cursor := (if (refusal().nonEmpty) "default" else "pointer")
     glyph.position.center := size.center()
     glyph.position.middle := size.middle()
     children += glyph
     private val self = this
     event.click.attach { e =>
       e.consume()
-      addReaction(self)
+      pressed(() => addReaction(self))
     }
   }
   // on one line where they fit, else wrapped at the widest a bubble is
