@@ -670,6 +670,13 @@ lazy val desktop = (project in file("desktop"))
       .map(n => (file("android") / "src" / "main" / "scala" / "everyui" / "render" / n).getAbsoluteFile),
     // the web service worker's reading of a Markdown push (WebPushText), plain Scala, checked against PushText here
     Test / unmanagedSources += (file("sbt-support") / "src" / "main" / "scala" / "everyui" / "sbt" / "WebPushText.scala").getAbsoluteFile,
+    // and Health Connect's plain side (everyui-health-android): its records made into HealthRecords, its permissions,
+    // its state, and its paging and changes over the client's seam, with the build's HealthUse they agree with
+    Test / unmanagedSources ++= Seq("ConnectClient", "ConnectChanges", "ConnectDevice", "ConnectMedical",
+      "ConnectMedicalPage", "ConnectPage", "ConnectRecord", "ConnectSample", "ConnectStage", "ConnectStatus",
+      "HealthFailures", "HealthPermissions", "HealthReader", "HealthRecords")
+      .map(n => (file("health") / "android" / "src" / "main" / "scala" / "everyui" / "health" / (n + ".scala")).getAbsoluteFile),
+    Test / unmanagedSources += (file("sbt-support") / "src" / "main" / "scala" / "everyui" / "sbt" / "HealthUse.scala").getAbsoluteFile,
     // the memory cases (MemorySpec), the same the web's memory check measures
     Test / unmanagedSourceDirectories += memoryCaseSources,
     Compile / mainClass := Some("everyui.desktop.DesktopApp"),
@@ -1346,7 +1353,7 @@ lazy val root = (project in file("."))
   .aggregate(compiler, compilerApi, reactive, reactiveTest, roku, tvos, desktop, android, webcheck, checks, server, seo,
     web, networkJvm, networkJs, monaco, terminal, sbtEveryui, seoJs, memory,
     desktopPublished, androidPublished, rokuPublished, tvosPublished, monacoDesktopPublished, monacoAndroidPublished,
-    terminalDesktopPublished, terminalAndroidPublished, qt, qtPublished, qtWebPublished, qtMediaPublished,
+    terminalDesktopPublished, terminalAndroidPublished, healthAndroidPublished, qt, qtPublished, qtWebPublished, qtMediaPublished,
     qtJvm, qtJvmPublished, qtJvmWebPublished, qtJvmMediaPublished, qtJvmNativesPublished,
     monacoQtPublished, terminalQtPublished)
   .settings(
@@ -1728,6 +1735,34 @@ lazy val terminalAndroidPublished = (project in file("published/terminal-android
   .settings(name := "everyui-terminal-android",
     description := "A terminal (xterm.js) as an EveryUI component, over everyui-android's web view")
   .settings(embedAndroid(terminalSources, terminalResources))
+
+// --- health: everyui-health-android, Health Connect behind everyui.health.Health -----------------------------------
+// The API (everyui.health) is shared, and every backend answers it (unsupported but here); this is Android's store,
+// over Health Connect's client library, kept out of everyui-android so an app that reads no health data carries none
+// of it: the backend finds the store by its name (HealthAccess), and an app opts in with the module, the library
+// (EveryUILibraries.health) and `everyuiHealth`. Its plain parts are checked on the JVM with the desktop's specs
+// (HealthReaderSpec, HealthRecordsSpec, HealthPermissionsSpec); health/README.md has the emulator's check.
+//
+//   sbt healthAndroidPublished/publishLocal   everyui-health-android
+lazy val healthAndroidSources = (file("health") / "android" / "src" / "main" / "scala").getAbsoluteFile
+
+lazy val healthAndroidPublished = (project in file("published/health-android"))
+  .dependsOn(androidPublished % Provided)
+  .settings(published)
+  .settings(
+    name := "everyui-health-android",
+    description := "Health Connect behind EveryUI's health API (everyui.health), for everyui-android",
+    excludeDependencies := Nil,
+    Compile / unmanagedSourceDirectories += healthAndroidSources,
+    resolvers += EveryUILibraries.google,
+    // what its own code imports, left to the app as the backend's archives are: Health Connect's client and
+    // androidx.activity's contract (health), and Kotlin's standard library, which its suspend functions are called
+    // with (android, through work)
+    libraryDependencies ++= (EveryUILibraries.android ++ EveryUILibraries.health).map(_ % Provided),
+    Compile / unmanagedJars += Attributed.blank[xsbti.HashedVirtualFileRef](fileConverter.value.toVirtualFile(androidJar.toPath)),
+    Compile / scalacOptions ++= Seq("-release", "17", "-Ylegacy-lazy-vals", "-encoding", "UTF-8")
+  )
+  .settings(androidApiChecked)
 
 // --- the Monaco gallery and the terminal demo on the Qt backend: their guests in Qt WebEngine (qt/web) -----------------
 //   sbt monacoQt/nativeLink terminalQt/nativeLink     (run under xvfb-run; `--shot=out.png` saves a frame)

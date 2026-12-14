@@ -94,6 +94,25 @@ object EveryUILibraries {
     else (group % name % version).intransitive()
   }
 
+  /** Health Connect's client library, which everyui-health-android reads health data through
+    * (`everyui.health.Health`), and what it runs with that `android` does not have already: its protocol buffers,
+    * androidx.activity (whose ActivityResultContract its permission request is; the rest of the archive, which reaches
+    * for ViewModel and SavedState, is shrunk away, HealthUse.rules) and Kotlin's coroutines over Guava's futures, at
+    * the coroutines' version `work` has. Kotlin's standard library, its coroutines, Guava and androidx.core come with
+    * `android`. An app that reads health data adds these with the module and `everyuiHealth`; one that does not has
+    * none of it. */
+  val healthConnectVersion: String = "1.1.0"
+
+  def health: Seq[ModuleID] = Seq(
+    ("androidx.health.connect", "connect-client", healthConnectVersion, "aar"),
+    ("androidx.health.connect", "connect-client-proto", healthConnectVersion, "jar"),
+    ("androidx.health.connect", "connect-client-external-protobuf", healthConnectVersion, "jar"),
+    ("androidx.activity", "activity", "1.13.0", "aar"),
+    ("org.jetbrains.kotlinx", "kotlinx-coroutines-guava", "1.9.0", "jar")).map { (group, name, version, kind) =>
+    if (kind == "aar") (group % name % version).intransitive().artifacts(Artifact(name, "aar", "aar"))
+    else (group % name % version).intransitive()
+  }
+
   /** androidx.profileinstaller, which hands an APK's baseline profile (sbt-everyui's AndroidApk writes it) to ART on
     * its first launch where the installer did not (everyui.activity.ProfileInstall calls it, as its own initialiser
     * would through androidx.startup). What it runs with is in `work` (startup, concurrent-futures) or `android`

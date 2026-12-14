@@ -287,10 +287,11 @@ abstract class EveryUIActivity extends Activity {
     everyui.render.Platform.launched(params)
   }
 
-  // what an activity started for its answer said: the document picker's files (FileAccess.pick)
+  // what an activity started for its answer said: the document picker's files (FileAccess.pick), or what an optional
+  // module started (ActivityResults.start: Health Connect's permission screen)
   override def onActivityResult(code: Int, result: Int, data: android.content.Intent): Unit = {
     super.onActivityResult(code, result, data)
-    everyui.render.FileAccess.answered(code, result, data)
+    if (!everyui.render.FileAccess.answered(code, result, data)) everyui.render.ActivityResults.answered(code, result, data)
   }
 
   /** The app's path history, kept for the activity Android makes in this one's place (Host.savePaths). */

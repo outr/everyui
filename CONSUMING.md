@@ -6675,6 +6675,109 @@ the app closed (or not in use), and what for, ending in the person's consent; th
 Apps that cannot justify it are rejected, so declare it only in the build that ships the feature. Apple asks for the
 same in App Review: a purpose string that says why, and the location used only for the feature it names.
 
+## Health Connect (`everyui.health`, 0.1.93)
+
+`everyui.health.Health` reads health data on the device with the person's leave: on Android, Health Connect, through
+the optional module everyui-health-android; everywhere else (the web, the desktop, Qt, a Roku, an Apple TV, and for
+now an iPhone, whose HealthKit would be another store behind the same API) `availability` is `Unsupported` and every
+call answers `HealthUnsupported`. It only reads; nothing is written.
+
+```scala
+import everyui.health.*
+
+Health.availability.flatMap {
+  case HealthAvailability.Installed =>
+    Health.request(Set(HealthType.Sleep, HealthType.HeartRate), medical = Set(MedicalType.Conditions)).flatMap {
+      case Right(grants) if grants.has(HealthType.Sleep) =>
+        Health.read(HealthType.Sleep, weekAgo, now).map {
+          case Right(records) => nights @= records.collect { case s: HealthRecord.SleepRecord => s }
+          case Left(why) => Toast.show("No sleep: " + why)
+        }
+      case _ => Task.unit
+    }
+  case HealthAvailability.NeedsUpdate => Task(Health.openUpdate())   // Health Connect's Play listing
+  case HealthAvailability.Unsupported => Task.unit
+}.start()
+```
+
+- **`Health.availability`**: `Installed`, `NeedsUpdate` (Android 9 to 13 without the Health Connect app, or with one
+  too old: `Health.openUpdate()` opens its Play listing) or `Unsupported` (no store, Android before 9).
+  **`Health.features`**: whether this device's Health Connect has medical records (`medical`, its
+  FEATURE_PERSONAL_HEALTH_RECORD), reading with the app closed (`background`) and reading further back than 30 days
+  before the first grant (`history`).
+- **Answers.** Every call but those two answers `Either[HealthFailure, T]`, since EveryUI's `Task` has no failure of
+  its own and the app acts on why: `HealthUnsupported`, `HealthNeedsUpdate`, `HealthNotGranted(message)`,
+  `HealthTokenExpired`, `HealthError(message)`. Times are milliseconds since 1970. Answers come on the thread that
+  draws.
+- **Types.** `HealthType`: `Sleep` (sessions with their stages), `HeartRate` (series of samples), `RestingHeartRate`,
+  `HeartRateVariability` (RMSSD), `Steps`, `Weight`, `BloodPressure`, `BloodGlucose`, `BodyTemperature`,
+  `OxygenSaturation`. `MedicalType`, FHIR records: `Allergies`, `Conditions`, `LabResults`, `Medications`,
+  `PersonalDetails`, `PractitionerDetails`, `Pregnancy`, `Procedures`, `SocialHistory`, `Vaccines`, `Visits`,
+  `VitalSigns`.
+- **Permissions.** `Health.request(types, medical, background = false, history = false)` shows Android's permission
+  screen (Health Connect's own app's before 14), each type a choice of its own, and answers `HealthGrants`: every type
+  and medical type granted now, and whether `background` and `history` are, never one yes or no (`grants.has(kind)`,
+  `grants.hasMedical(kind)`). Only what the build declares and the device offers is asked; reading in the background
+  is asked on its own after the rest, and only where something was granted. `Health.granted` reads the same without
+  asking. Android shows the screen at most twice for what the person refused; after that they grant it in Health
+  Connect's settings, which `Health.openSettings()` opens at the app's page. With no window nothing is asked.
+- **Records.** `Health.read(kind, from, to)` answers every record of `kind` in the range (a span's where it starts
+  there), oldest first, every page of them, each a `HealthRecord` in plain units: `SleepRecord` (stages with
+  `SleepStageKind`), `HeartRateRecord` (samples in bpm), `RestingHeartRateRecord` (bpm),
+  `HeartRateVariabilityRecord` (`rmssdMillis`), `StepsRecord` (`count`), `WeightRecord` (`kilograms`),
+  `BloodPressureRecord` (`systolic` and `diastolic` in mmHg, the body's position and the arm or wrist),
+  `BloodGlucoseRecord` (`mmolPerLitre` and `mgPerDecilitre`, the meal and the specimen), `BodyTemperatureRecord`
+  (`celsius`, where it was taken), `OxygenSaturationRecord` (`percent`, 0 to 100). Each has the store's `id`, its
+  `start` and `end` (`time` for a measurement taken at a moment), and its `origin`: the app that wrote it (its
+  package), the device (`HealthDevice`: kind, manufacturer, model) where that app gave it, how it was taken
+  (`HealthRecording`: `Active`, `Automatic`, `Manual`) and when it last changed. `HealthUnits` converts for showing
+  (Fahrenheit, pounds, mg/dL).
+- **Medical records.** `Health.readMedical(kind)` answers every `MedicalRecord` of `kind` from every source: the FHIR
+  resource's JSON as its source wrote it (EveryUI parses it no further), its `resourceType` ("Condition",
+  "Observation"...), its FHIR version, and its `MedicalSource` (the app that wrote it, the source's name, its FHIR
+  server's address). `HealthUnsupported` where `features.medical` is false.
+- **Changes.** `Health.changesToken(types)` takes a token; `Health.changes(token)` answers `HealthChanges`: the
+  records written or changed since (`upserted`, in full), the ids `deleted`, the `next` token, and `hasMore`, to ask
+  again at once with `next`. A token Health Connect no longer knows (it keeps changes 30 days) answers
+  `HealthTokenExpired`: read in full again and take a new token.
+- **With the app closed** (a `BackgroundApp`'s work), the same calls read from the application's context once the
+  person has granted reading in the background; without it Health Connect refuses (`HealthNotGranted`). Nothing there
+  asks.
+
+**The build.** An app adds the module and Health Connect's client library, and names what it reads; only then does
+sbt-everyui add anything to its manifest:
+
+```scala
+libraryDependencies += "com.outr" %% "everyui-health-android" % everyuiVersion.value,
+libraryDependencies ++= EveryUILibraries.health,     // connect-client 1.1.0, its protobufs, androidx.activity, coroutines-guava
+everyuiHealth := Some(HealthUse(Seq("Sleep", "HeartRate", "Steps", "BloodPressure"),
+  medical = Seq("Conditions", "Medications"), background = true, history = false)),
+everyuiHealthPrivacyPolicy := "https://example.com/privacy"
+```
+
+The types are named as `HealthType`'s and `MedicalType`'s cases, and a name there is none of fails the build, as do
+no policy and `background` without `everyuiBackground`. The manifest gains each type's
+`android.permission.health.READ_*` (and `READ_HEALTH_DATA_IN_BACKGROUND`, `READ_HEALTH_DATA_HISTORY` where asked),
+Health Connect's package among its `<queries>`, the activity Health Connect opens for the app's privacy policy
+(`androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`, and an alias with `VIEW_PERMISSION_USAGE` and
+`HEALTH_PERMISSIONS` for Android 14's permission usage), which opens `everyuiHealthPrivacyPolicy` in the browser, and
+the client library's own service; the shrinker keeps what EveryUI loads by name. Declaring a permission asks the person
+nothing. An app without `everyuiHealth` gets none of it, and needs neither the module nor the library.
+
+**Google Play.** An app that declares Health Connect permissions must fill in the Play Console's health apps
+declaration (App content > Health apps): which data types it reads and why each is needed for a feature the person
+sees, with the permissions it declares matching that list exactly (declare only what the shipping build reads).
+Reading in the background and reading history are declared and justified separately, and medical records are
+reviewed on their own. The privacy policy (`everyuiHealthPrivacyPolicy`) must say how health data is collected, used
+and shared, and Google's limited-use rules apply: no advertising, no sale, no use beyond the features declared.
+Health Connect itself shows the policy from its permissions screen, which is why the build needs it.
+
+**Unverified.** The specs cover the plain side on the JVM (records, units, permissions, paging, changes and token
+expiry over a stand-in client, the manifest's entries, `Unsupported` elsewhere); the client library itself has not
+yet run on a device: the suspend binding, the permission screens on 14+ and on 9 to 13 through the Health Connect app,
+background reads, medical records (which need an Android whose Health Connect offers them), and the shrinker's rules
+in a release build (health/README.md has the emulator's check). Apple's HealthKit is not built.
+
 ## Calls (`everyui.call`)
 
 A `Call` puts this person in a room of a media server with others: their sound plays by itself, their cameras and

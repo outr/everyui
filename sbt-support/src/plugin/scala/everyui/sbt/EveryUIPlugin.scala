@@ -76,6 +76,12 @@ object EveryUIPlugin extends AutoPlugin {
     def LocationUse: everyui.sbt.LocationUse.type = everyui.sbt.LocationUse
     val everyuiLocation = settingKey[Option[LocationUse]]("The app's use of the location: Some(LocationUse(background, purpose)) writes the Android manifest's location permissions (ACCESS_BACKGROUND_LOCATION with background, which needs everyuiBackground) and the iOS Info.plist's reasons; declaring a permission asks the person nothing. None, the default, writes none")
     @transient val everyuiBackgroundRules = taskKey[Seq[File]]("The shrinker's rules for what runs with the app closed: the BackgroundApp object, EveryUI's receiver and job service, or none without everyuiBackground (everyuiAndroidRules has them too)")
+    // Health Connect (HealthUse): nothing written unless everyuiHealth names what the app reads
+    type HealthUse = everyui.sbt.HealthUse
+    def HealthUse: everyui.sbt.HealthUse.type = everyui.sbt.HealthUse
+    val everyuiHealth = settingKey[Option[HealthUse]]("The health data the app reads on Android through everyui-health-android: Some(HealthUse(types, medical, background, history)), the types named as everyui.health.HealthType's and MedicalType's cases, writes their Health Connect read permissions, the privacy policy's activity and alias, and Health Connect's package among the queries into the manifest, and the shrinker's rules; it needs everyuiHealthPrivacyPolicy, and background reading everyuiBackground. None, the default, writes none")
+    val everyuiHealthPrivacyPolicy = settingKey[String]("The address of the app's privacy policy, which Health Connect links to from its permissions screen (opened in the browser): needed with everyuiHealth")
+    @transient val everyuiHealthRules = taskKey[Seq[File]]("The shrinker's rules for Health Connect: the store EveryUI loads by name and what the manifest names, or none without everyuiHealth (everyuiAndroidRules has them too)")
 
     // the APK's baseline profile (BaselineProfile): EveryUI's rules and the archives' come by themselves, the app's own
     // are its baseline-prof.txt, which everyuiCollectProfile writes from a run on an emulator
@@ -203,7 +209,7 @@ object EveryUIPlugin extends AutoPlugin {
         nativeRules
       }
       // with the widgets' and the background's, where there are any: one file, as before
-      val more = everyuiWidgetRules.value ++ everyuiBackgroundRules.value ++ jniRules
+      val more = everyuiWidgetRules.value ++ everyuiBackgroundRules.value ++ everyuiHealthRules.value ++ jniRules
       if (more.isEmpty) backend
       else {
         val all = target.value / "everyui-app-rules" / "proguard-rules.pro"
@@ -233,9 +239,21 @@ object EveryUIPlugin extends AutoPlugin {
       if (location.exists(_.background) && background.isEmpty)
         sys.error("sbt-everyui: everyuiLocation's background location needs everyuiBackground: the BackgroundApp " +
           "its positions and visits are heard in")
+      // Health Connect's entries, only where the app names what it reads, with the module and the library there
+      val health = everyuiHealth.value
+      health.foreach { use =>
+        val wrong = HealthUse.problems(use, everyuiHealthPrivacyPolicy.value, background.nonEmpty)
+        if (wrong.nonEmpty) sys.error("sbt-everyui: " + wrong.mkString("\n  ", "\n  ", ""))
+        if (!program.exists(_.getName.startsWith("everyui-health-android")))
+          sys.error("sbt-everyui: everyuiHealth needs everyui-health-android: add libraryDependencies += " +
+            "\"com.outr\" %% \"everyui-health-android\" % everyuiVersion.value")
+        if (!program.exists(_.getName.startsWith("connect-client-")))
+          sys.error("sbt-everyui: everyuiHealth needs Health Connect's client library: add libraryDependencies ++= " +
+            "EveryUILibraries.health")
+      }
       // an app with push (PushService declared) gets the provider and receiver of its notifications' pictures
       val pushes = source.exists && AndroidNotices.wanted(IO.read(source))
-      if (widgets.isEmpty && background.isEmpty && location.isEmpty && !pushes) source
+      if (widgets.isEmpty && background.isEmpty && location.isEmpty && !pushes && health.isEmpty) source
       else {
         def written(step: Either[String, String]): String = step match {
           case Right(text) => text
@@ -269,8 +287,10 @@ object EveryUIPlugin extends AutoPlugin {
         }
         // and the location's permissions before the application
         val withLocation = location.fold(text)(use => written(LocationUse.manifest(text, use)))
+        // and Health Connect's permissions and queries before it, and its entries at the end of the application
+        val withHealth = written(HealthUse.manifest(withLocation, health, everyuiHealthPrivacyPolicy.value))
         // and the entries for the pictures inside push notifications, at the end of the application
-        val withNotices = written(AndroidNotices.manifest(withLocation))
+        val withNotices = written(AndroidNotices.manifest(withHealth))
         val out = target.value / "everyui-manifest" / "AndroidManifest.xml"
         IO.write(out, withNotices)
         out
@@ -309,6 +329,17 @@ object EveryUIPlugin extends AutoPlugin {
     },
     everyuiBackground := None,
     everyuiLocation := None,
+    everyuiHealth := None,
+    everyuiHealthPrivacyPolicy := "",
+    everyuiHealthRules := Def.uncached {
+      everyuiHealth.value match {
+        case None => Nil
+        case Some(_) =>
+          val out = target.value / "everyui-health" / "health-rules.pro"
+          IO.write(out, HealthUse.rules)
+          Seq(out)
+      }
+    },
     everyuiAndroidLibraries := Def.uncached(Aars.archives(streams.value.log.info(_), update.value, Aars.room)),
     // every archive's classes on the classpath, so the app compiles against them and its program holds them: an app
     // opens none itself (uncached: the task is transient, so a cached list would never hear of an archive added since)
