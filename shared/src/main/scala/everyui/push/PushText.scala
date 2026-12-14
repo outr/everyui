@@ -98,7 +98,8 @@ object PushText {
       case MdInline.SoftBreak | MdInline.HardBreak =>
         lines = line.reverse :: lines
         line = Nil
-      case MdInline.Tag(source) => line = style.copy(text = source) :: line
+      // an underline (`<u>`, as a rich composer writes it) is its words alone in a notification
+      case MdInline.Tag(source) => if (!MdInline.underline(source)) line = style.copy(text = source) :: line
       case MdInline.Pending(source) => line = style.copy(text = source) :: line
     }
     add(content, style)

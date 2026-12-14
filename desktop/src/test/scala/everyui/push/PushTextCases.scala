@@ -8,6 +8,8 @@ object PushTextCases {
     "*slanted* and _slanted_" -> "slanted and slanted",
     "~~struck~~ and ~struck~" -> "and",
     "It had ~~2~~ 0 failures" -> "It had 0 failures",
+    "Read <u>this</u> first" -> "Read this first",
+    "<u>All of it</u> underlined" -> "All of it underlined",
     "Done ~~soon~~." -> "Done.",
     "Kept~~gone~~ and **bold ~~gone~~ kept**" -> "Kept and bold kept",
     "- one\n- ~~two~~\n- three" -> "• one\n• three",

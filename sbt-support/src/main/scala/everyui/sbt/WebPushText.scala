@@ -42,6 +42,7 @@ object WebPushText {
       |    t = t.replace(new RegExp('\\[([^\\]]*)\\]' + target, 'g'),
       |      (m, words, href) => !words.trim() || words === href ? href.replace(/^mailto:/, '') : words);
       |    t = t.replace(/<((?:https?|ftp):[^\s<>]*|mailto:([^\s<>]*)|([^\s<>@]+@[^\s<>@]+))>/gi, (m, u, mail, at) => mail || at || u);
+      |    t = t.replace(/<\/?u>/g, ''); // an underline (as a rich composer writes it) is its words alone
       |    for (let before = ''; before !== t;) {
       |      before = t;
       |      t = t.replace(/\*\*(?![\s*])([\s\S]*?[^\s])\*\*/g, '$1')
