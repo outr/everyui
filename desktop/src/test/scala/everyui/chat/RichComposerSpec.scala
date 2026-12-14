@@ -62,8 +62,9 @@ class RichComposerSpec extends FxSpec {
   }
 
   // the text area written in: the plain field's, or the rich editor's Markdown
-  private def area(c: Composer): TextArea = fx(if (c.rich()) c.richField.editor.area.get else c.field)
-  private def caret(c: Composer): Int = fx(area(c).field.get.caret)
+  // (on the JavaFX thread: in an `fx` or an `eventually`, which waits there)
+  private def area(c: Composer): TextArea = if (c.rich()) c.richField.editor.area.get else c.field
+  private def caret(c: Composer): Int = area(c).field.get.caret
 
   // every `T` under `c`, in tree order
   private def under[T](c: Component)(using t: scala.reflect.ClassTag[T]): Vector[T] = {

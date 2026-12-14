@@ -142,6 +142,8 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
   // whether a command on it is being written in, to choose the same words again in what it writes
   private var chosenInArea = false
   private var remap = false
+  // while the app sets the whole document with the caret at its end (`setMarkdown` or `setTyped` atEnd)
+  private var settingAtEnd = false
 
   // emoji made as the document is typed on the surface (`emojiShortcodes`, `emoticons`: `RichEmojiTyping`), and its
   // list of emoji for a name being typed, made the first time names are turned on. Where the document is edited as its
@@ -201,7 +203,8 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
       val chosen = area.field.map(_.selection)
       area.value @= d.typed
       // a command on what the person chose in it (a toolbar's): the same words chosen in what is written now
-      if (remap) {
+      // and the whole document set with a caret of its own (`setMarkdown`, a draft put back): that caret
+      if (remap || settingAtEnd) {
         val s = selection()
         area.field.foreach(_.select(d.typedOffset(s.start), d.typedOffset(s.end)))
       }
@@ -294,14 +297,19 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
   /** The document read from Markdown, as a change undo takes back. */
   def setMarkdown(source: String, atEnd: Boolean = false): Unit = {
     val d = RichDoc.fromMarkdown(source)
-    change(d, RichRange.at(if (atEnd) d.end else RichPos(0, 0)), "set")
+    if (atEnd) placed(() => change(d, RichRange.at(d.end), "set")) else change(d, RichRange.at(RichPos(0, 0)), "set")
   }
 
   /** The document read from Markdown as a person types it, each new line a new line (`RichDoc.fromTyped`, what `typed`
     * writes), as a change undo takes back: a composer's draft put back. */
   def setTyped(source: String, atEnd: Boolean = false): Unit = {
     val d = RichDoc.fromTyped(source)
-    change(d, RichRange.at(if (atEnd) d.end else RichPos(0, 0)), "set")
+    if (atEnd) placed(() => change(d, RichRange.at(d.end), "set")) else change(d, RichRange.at(RichPos(0, 0)), "set")
+  }
+
+  private def placed(set: () => Unit): Unit = {
+    settingAtEnd = true
+    try set() finally settingAtEnd = false
   }
 
   /** The face the document ends with made its emoji, as the app sends what the editor holds: call it before reading

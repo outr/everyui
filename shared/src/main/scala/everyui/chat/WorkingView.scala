@@ -88,7 +88,9 @@ class WorkingView(slot: WorkingSlot, width: => Double, now: Val[Long], lines: =>
 
   // the detail as it is drawn (`Working.detail`): taken up once a frame however often the app changes it, the views
   // for it made the first time there is one (`detailMade`) and kept, hidden while there is none
-  private val detailNow: Var[Option[String]] = own(Var(slot.working().detail))
+  // (its first value read here: Var(slot.working().detail) would follow the slot itself, every change at once)
+  private val firstDetail: Option[String] = slot.working().detail
+  private val detailNow: Var[Option[String]] = own(Var(firstDetail))
   private val detailMade: Var[Boolean] = own(Var(false))
   private var detailView: Option[TextView] = None
   private var detailToggle: Option[Button] = None

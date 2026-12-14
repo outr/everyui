@@ -168,8 +168,8 @@ class ReactionsUnavailableSpec extends FxSpec {
         fx(t.reactionsUnavailable @= Some(why))
         settle(t)
         fx(view(t) eq v) shouldBe true
-        fx(pills(t).last eq plus) shouldBe true
-        fx(reactButton(t).exists(_ eq b)) shouldBe true
+        (pills(t).last eq plus) shouldBe true
+        reactButton(t).exists(_ eq b) shouldBe true
         fx(Focus.focused().exists(_ eq b)) shouldBe true
         fx(plus.tooltip()) shouldBe refusedWords
         fx(plus.opacity()) should be < 1.0
@@ -185,7 +185,7 @@ class ReactionsUnavailableSpec extends FxSpec {
         // and on again: in use where they are
         fx(t.reactionsUnavailable @= None)
         settle(t)
-        fx(reactButton(t).exists(_ eq b)) shouldBe true
+        reactButton(t).exists(_ eq b) shouldBe true
         fx(plus.tooltip()) shouldBe EmojiWords.addReaction
         fx(plus.opacity()) shouldBe 1.0
         fx(plus.disabled()) shouldBe false

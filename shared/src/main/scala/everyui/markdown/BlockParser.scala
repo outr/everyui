@@ -386,7 +386,8 @@ private[markdown] object BlockParser {
         if (name.isEmpty) false
         else if (rawTags.contains(name) && !rest.startsWith("/")) true
         else if (blockTags.contains(name)) true
-        else !interrupting && line.trim.endsWith(">")
+        // any other tag only alone on its line (CommonMark's seventh kind), so a paragraph that starts with <u> is words
+        else !interrupting && { val t = line.trim; t.endsWith(">") && t.indexOf(">") == t.length - 1 }
       }
     }
   }
