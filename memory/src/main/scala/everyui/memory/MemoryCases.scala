@@ -348,7 +348,19 @@ object MemoryCases {
   // it to `Clock.now`) that each tick moves on a second
   private def runningCalls(): MemoryRig = {
     val clock = Var(1790000000000L)
-    val calls = transcript(i => running(i, clock))
+    var made: List[ChatEntry.Activity] = Nil
+    val calls = transcript { i =>
+      val a = running(i, clock)
+      made = a :: made
+      a
+    }
+    // the asides are the app's, bound to the clock and, through the words of how long a call has run (`ChatTime.span`),
+    // to the language, which held each entry, two reactions a call, after the transcript was taken apart: an app lets
+    // such a binding go as the call ends or its conversation goes, and so does the case
+    calls.root.onDispose(() => made.foreach { a =>
+      Component.unbind(a.aside)
+      Component.unbind(a.asideHint)
+    })
     new MemoryRig {
       def root: Component = calls.root
       def add(n: Int): Unit = calls.add(n)
@@ -359,7 +371,7 @@ object MemoryCases {
     }
   }
 
-  private def running(i: Int, clock: Val[Long]): ChatEntry = {
+  private def running(i: Int, clock: Val[Long]): ChatEntry.Activity = {
     val began = 1790000000000L - i * 7000L
     val a = ChatEntry.activity("r" + i.toString, "Ran `sbt test`", ActivityStatus.Running, time = Some(began))
     a.aside := "9:42:13 AM · " + ChatTime.span(clock() - began)

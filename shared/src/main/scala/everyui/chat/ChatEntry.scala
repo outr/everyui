@@ -153,7 +153,9 @@ object ChatEntry {
     * for both and never cut;
     * `asideHint` is what a tip on it says (the pointer resting on it, or the keys bringing the transcript's cursor to
     * the call) and is read out after the summary and the aside. Both are empty by default, and an empty aside takes no
-    * room. Nothing ticks for it: an app showing a running call's time binds it to `everyui.util.Clock.now` itself. */
+    * room. Nothing ticks for it: an app showing a running call's time binds it to `everyui.util.Clock.now` itself, and
+    * sets it once the call has run (or lets the binding go with the conversation): the clock, and the language a time
+    * is said in (`ChatTime.span`), hold an entry for as long as it is bound to them. */
   final class Activity(val id: String, val details: Option[() => Component] = None, val time: Option[Long] = None)
     extends ChatEntry {
     val summary: Var[String] = Var("")
