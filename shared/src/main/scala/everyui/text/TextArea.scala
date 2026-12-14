@@ -88,6 +88,10 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
     * `emoticons` does. Off, the default. Only where the platform has a field of its own, and never in code, a link or an
     * address. */
   val emoticons: Var[Boolean] = own(Var(false))
+  /** Whether its own list shows the emoji whose names are being typed (`emojiShortcodes`): on, the default; off where
+    * what holds it lists them itself (a composer's rich field, `everyui.rich.RichTextEditor.listsEmoji`), names still
+    * made emoji as their closing colon is typed. Set before names are turned on. */
+  val emojiListed: Var[Boolean] = own(Var(true))
   /** The completion chosen from its list, once it is in the box. */
   val completed: Channel[everyui.chat.Completion] = Channel[everyui.chat.Completion]
   /** Whether its list of completions shows. */
@@ -195,10 +199,10 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
     event.key.down.attach(k => completer.foreach(_.key(k)))
     // its list of completions made the first time it is given a source or completes emoji names, and emoji made as it
     // is typed the first time either is turned on
-    def completing(): Unit = if (completer.isEmpty && (completions().nonEmpty || emojiShortcodes()))
+    def completing(): Unit = if (completer.isEmpty && (completions().nonEmpty || (emojiShortcodes() && emojiListed())))
       completer = Some(new FieldCompletion(this, input, value, editing, completions, completingNow, completed, points,
         () => if (label().nonEmpty) label() else hint(), () => completionKeysMade.getOrElse(CompletionList.keys),
-        () => completionRowMade.getOrElse(CompletionPopup.row), () => emojiShortcodes() && !readOnly()))
+        () => completionRowMade.getOrElse(CompletionPopup.row), () => emojiShortcodes() && emojiListed() && !readOnly()))
     def emojiOn(): Unit = if (emojiTyping.isEmpty && (emojiShortcodes() || emoticons()))
       emojiTyping = Some(new EmojiTyping(value, Some(input), () => emojiShortcodes() && !readOnly(),
         () => emoticons() && !readOnly()))

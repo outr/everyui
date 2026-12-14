@@ -7,6 +7,7 @@ import everyui.focus.Focus
 import everyui.font.MaterialIcon
 import everyui.kit.TabGroups
 import everyui.memory.ThemeReactions
+import everyui.rich.{FormatBar, RichDoc, RichPos, RichRange, RichTextEditor}
 import everyui.seam.Stack
 import everyui.theme.Theme
 import everyui.{FxSpec, ui}
@@ -133,6 +134,52 @@ class ThemeLetGoSpec extends FxSpec {
     case _ => ()
   }
 
+  private def richComposer(): Component = {
+    val k = new Composer(_ => (), touch = false)
+    k.rich @= true
+    k
+  }
+  // written in, the toolbar shown and hidden, words chosen under the floating toolbar and the choice let go
+  private def formatted(c: Component): Unit = c match {
+    case k: Composer =>
+      fx {
+        k.text @= "Hello **there**"
+        k.formatting @= true
+      }
+      fx(k.formatting @= false)
+      fx {
+        k.input.stop.focus()
+        k.richField.editor.select(RichRange(RichPos(0, 0), RichPos(0, 5)))
+      }
+      Thread.sleep(50L)
+      fx(k.richField.editor.select(RichRange.at(RichPos(0, 0))))
+      Thread.sleep(400L)
+      fx(k.rich @= false)
+    case _ => ()
+  }
+  // a format bar beside the editor it formats, its buttons pressed over a mixed choice
+  private def formatBar(): Component = {
+    val box = new Container
+    val editor = new RichTextEditor(RichDoc.empty, 300.0, 60.0, 120.0)
+    box.children += editor
+    box.children += new FormatBar(editor, () => ())
+    box
+  }
+  // bold, a quote and bold again over words partly bold already
+  private def barPressed(c: Component): Unit = c match {
+    case box: Container =>
+      val editor = box.children().collectFirst { case e: RichTextEditor => e }
+      val bar = box.children().collectFirst { case b: FormatBar => b }
+      editor.foreach { e =>
+        fx {
+          e.setTyped("one **two** three")
+          e.select(RichRange(RichPos(0, 0), RichPos(0, 7)))
+        }
+      }
+      bar.foreach(b => List(0, 7, 0).foreach(i => fx(b.buttons(i).activate())))
+    case _ => ()
+  }
+
   // a view bound to the theme, made by its container and never placed, as MessageView's name was
   private class Unplaced(owned: Boolean) extends Container {
     private val name: TextView = new TextView {
@@ -172,6 +219,9 @@ class ThemeLetGoSpec extends FxSpec {
         case k: Composer => fx(k.text @= "Hello there")
         case _ => ()
       }),
+    ("A Composer, rich, written in, its toolbar shown and hidden, words chosen under the floating toolbar",
+      () => richComposer(), formatted),
+    ("A FormatBar beside its editor, pressed over words partly bold", () => formatBar(), barPressed),
     ("A DialogPanel with no title", () => new DialogPanel("", List(new TextView { content @= "Words" }),
       List(DialogAction("OK", () => (), default = true))), nothing),
     ("TabGroups, a tab marked unsaved and not, again and again", () => tabs(), dirtied)

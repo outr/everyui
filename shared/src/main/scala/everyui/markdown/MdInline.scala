@@ -19,7 +19,9 @@ object MdInline {
   /** `![alt](src "title")`: a picture, `alt` its words for whatever cannot see it. */
   case class Picture(src: String, title: String, alt: String) extends MdInline
   /** One of the few HTML tags a rich-text document writes into its Markdown (`<u>`, `</u>`, `<img …>`: an underline,
-    * a picture with a size), kept as it was written so the document reads it back; drawn as the words it is. */
+    * a picture with a size), kept as it was written so the document reads it back. An underline's tags underline the
+    * words between them as a `MarkdownView` draws them (in its HTML they are `<u>`, in its plain words nothing); any other
+    * is drawn as the words it is. */
   case class Tag(source: String) extends MdInline
   /** A line ending inside a paragraph: a space when it is drawn. */
   case object SoftBreak extends MdInline
@@ -42,7 +44,10 @@ object MdInline {
     case Picture(_, _, alt) => alt
     case SoftBreak => " "
     case HardBreak => "\n"
-    case Tag(s) => s
+    case Tag(s) => if (underline(s)) "" else s
     case Pending(s) => s
   }
+
+  /** Whether `source` is a tag that opens or closes an underline (`<u>`, `</u>`), which is drawn as one, not as words. */
+  def underline(source: String): Boolean = source == "<u>" || source == "</u>"
 }

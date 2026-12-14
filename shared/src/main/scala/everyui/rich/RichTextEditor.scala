@@ -1,8 +1,10 @@
 package everyui.rich
 
 import everyui.async.Task
-import everyui.component.{Container, TextView}
-import everyui.component.types.Semantics
+import everyui.component.{Component, Container, InputView, TextView}
+import everyui.component.types.{PasteAction, Semantics}
+import everyui.event.{Key, KeyEvent}
+import everyui.file.PickedFile
 import everyui.i18n.Words
 import everyui.theme.Theme
 import everyui.focus.Focus
@@ -19,10 +21,12 @@ import reactify.*
   * The app draws its own toolbar: the commands (`toggleMark`, `setLink`, `setKind`, `indent`, `insertImage`, `undo`,
   * `redo`) and what is on where the caret is (`marks`, `blockKind`) are for it.
   *
-  * Its keys: Primary+B, I and U a mark, Primary+K asks the app for a link (`linkAsked`), Primary+Z and Primary+Shift+Z
-  * (or Y) undo and redo, Tab and Shift+Tab nest a list item further in and out (elsewhere they move the focus on),
-  * Enter splits a block (an empty list item ends its list) and Shift+Enter breaks a line. Typed at a paragraph's start,
-  * "- " makes a bulleted item, "1. " a numbered one, "> " a quote and "# " to "### " a heading.
+  * Its keys: Primary+B, I and U a mark, Primary+Shift+X strikes words through and Primary+E makes them code, Primary+K
+  * asks the app for a link (`linkAsked`), Primary+Z and Primary+Shift+Z (or Y) undo and redo, Tab and Shift+Tab nest a
+  * list item further in and out (elsewhere they move the focus on), Enter splits a block (an empty list item or quote
+  * ends it; in code it is a new line, and on an empty last line ends the code) and Shift+Enter breaks a line. Typed at
+  * a paragraph's start, "- " makes a bulleted item, "1. " a numbered one, "> " a quote, "```" code and "# " to "### " a
+  * heading. What holds it can take keys before it (`firstKeys`: a composer's Enter that sends).
   *
   * A paste of HTML is read as the document's blocks and marks (`RichDoc.fromHtml`), else as plain lines, through
   * `pasting` where the app gives one; a picture pasted or dropped is handed to `pictures` for an address to show it
@@ -30,7 +34,10 @@ import reactify.*
   * `minHeight` and `maxHeight` with `grow`, scrolling beyond; `minHeight` without.
   *
   * Where the platform has no editing surface of its own yet (`Platform.richEditing` false: everywhere but the web, for
-  * now), the document is edited as its Markdown in a text area, read back as it changes.
+  * now), the document is edited as its Markdown in a text area, read back as it changes. What the person chooses in it
+  * is followed as the document's places (`selection`), so a toolbar's state and commands are the same there: a mark
+  * toggled with nothing chosen puts its delimiters in at the caret (`**|**`), and Enter on a list item or a quote
+  * begins the next (an empty one ends it), as on the surface.
   *
   * {{{
   *   val editor = new RichTextEditor(RichDoc.fromMarkdown(draft), width = 560.0)
@@ -58,6 +65,14 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
     * gives back; None leaves it out. By default the bytes as a source of their own (`Files.source`). */
   val pictures: Var[(String, Array[Byte]) => Task[Option[RichImage]]] =
     own(Var((mime: String, bytes: Array[Byte]) => Task.pure(Some(RichImage(everyui.file.Files.source(bytes, mime))))))
+  /** What a paste of words becomes before it lands, asked with its plain words (as a field's `InputView.pasted`): they
+    * land (read as HTML where the clipboard has it), other words land in their place as plain words, or nothing does (a
+    * composer taking a long paste as a file). None, the default, lets every paste land. */
+  val pastedText: Var[Option[String => PasteAction]] = own(Var(None))
+  /** Where a paste's pictures and files go in place of the document (as a field's `InputView.pastedFiles`: a composer's
+    * attachments), each as a file, a picture with no name of its own named as `InputView.defaults.pasteName` says. None,
+    * the default, puts pictures in the document (`pictures`). */
+  val pastedFiles: Var[Option[PickedFile => Unit]] = own(Var(None))
   /** Primary+K, with what is chosen: for the app to ask for an address and `setLink` it. */
   val linkAsked: Channel[RichRange] = Channel[RichRange]
   /** A link pressed: with Primary held while editing, or any press while read-only. */
@@ -83,6 +98,12 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
     * typed, and that spot is left as it is from then on. By the rules `emojiShortcodes` follows; and a face the
     * document ends with is made its emoji as it is sent (`convertForSend`), but for one pasted. Off, the default. */
   val emoticons: Var[Boolean] = own(Var(false))
+  /** Whether its own list of emoji shows for a name being typed (`emojiShortcodes`): on, the default; off where what
+    * holds it lists them itself among its own completions (a composer's). Set before names are turned on. */
+  val listsEmoji: Var[Boolean] = own(Var(true))
+  /** Keys asked before its own, as each comes while it is typed in: what the function gives is run and the key goes no
+    * further (a composer's Enter that sends, its list of completions' arrows). None, the default, asks nothing. */
+  val firstKeys: Var[Option[KeyEvent => Option[() => Unit]]] = own(Var(None))
 
   // the marks the next words typed are given, toggled at a caret before they are typed; gone as the caret moves
   private val pendingMarks: Var[Option[Set[Mark]]] = own(Var(None))
@@ -104,7 +125,23 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
   private val rich = Platform.richEditing()
   private val surface: Option[RichSurface] = if (rich) Some(new RichSurface(() => selection())) else None
   private val markdownArea: Option[TextArea] =
-    if (rich) None else Some(new TextArea(width = width, grow = grow, minHeight = minHeight, maxHeight = maxHeight))
+    if (rich) None else Some(new TextArea(width = width, grow = grow, minHeight = minHeight, maxHeight = maxHeight) {
+      // the keys asked first (`firstKeys`), then the marks' and a link's of its own, and Enter going on with a list
+      override def keysFor(e: KeyEvent): Option[() => Unit] = areaKeys(e)
+    })
+  // (a press given straight to the text area: through the focus layer, a command runs where `keysFor` finds it)
+  markdownArea.foreach(a => a.event.key.down.attach(e => areaKeys(e).foreach(f => f())))
+
+  /** The text area its Markdown is edited in, where the platform has no editing surface of its own. */
+  private[everyui] def area: Option[TextArea] = markdownArea
+  /** What is typed in and given the focus: the platform's editing surface, or the text area its Markdown is edited in. */
+  private[everyui] def typedIn: Component = surface.getOrElse(markdownArea.get)
+  /** Whether it is being typed in: the focus on its surface, or its text area. */
+  val typing: Val[Boolean] = own(Val(surface.exists(_.focused()) || markdownArea.exists(_.focused())))
+  // in the text area: whether `selection` is what the person chose there (else what the app chose, `select`), and
+  // whether a command on it is being written in, to choose the same words again in what it writes
+  private var chosenInArea = false
+  private var remap = false
 
   // emoji made as the document is typed on the surface (`emojiShortcodes`, `emoticons`: `RichEmojiTyping`), and its
   // list of emoji for a name being typed, made the first time names are turned on. Where the document is edited as its
@@ -120,7 +157,8 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
     s.node.onRichInput(heard)
     // its keys as commands (`RichTextEditor.keys`), which the surface asks before it types a press; while its list of
     // emoji shows, the list's keys first
-    s.node.onRichKeys(e => if (emojiList.exists(_.key(e))) true else keys.find(e, this) match {
+    s.node.onRichKeys(e => if (emojiList.exists(_.key(e))) true
+      else firstKeys().flatMap(f => f(e)).orElse(keys.find(e, this)) match {
       case Some(run) =>
         run()
         true
@@ -162,18 +200,33 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
     document.attach(d => if (!typing && area.value() != d.typed) {
       val chosen = area.field.map(_.selection)
       area.value @= d.typed
-      chosen.foreach(c => area.field.foreach(_.select(c.start, c.end)))
+      // a command on what the person chose in it (a toolbar's): the same words chosen in what is written now
+      if (remap) {
+        val s = selection()
+        area.field.foreach(_.select(d.typedOffset(s.start), d.typedOffset(s.end)))
+      }
+      else chosen.foreach(c => area.field.foreach(_.select(c.start, c.end)))
     })
-    // emoji made as it is typed, and listed, by the text area itself, by the same rules as on the surface
+    // what the person chooses in it followed as the document's places, for a toolbar's state and its commands; and
+    // again as what is typed is read in, since the platform may say where the caret went before it says the words
+    area.field.foreach { input =>
+      input.selected.attach(_ => follow(input))
+      area.value.attach(_ => if (chosenInArea) follow(input))
+    }
+    // emoji made as it is typed, and listed, by the text area itself, by the same rules as on the surface (listed by
+    // what holds the editor where it lists them itself, `listsEmoji`)
     area.emojiShortcodes := emojiShortcodes() && !readOnly()
     area.emoticons := emoticons() && !readOnly()
+    area.emojiListed := listsEmoji()
+    area.pasted := pastedText()
+    area.pastedFiles := pastedFiles()
     size.height := area.size.height()
     children += area
   }
   selection.attach(_ => pendingMarks @= None)
   // every change to the document followed (the spots taken back, the stretches pasted)
   document.attach(d => emoji.foreach(_.follow(d)))
-  emojiShortcodes.attach(on => if (on && emojiList.isEmpty) surface.foreach { s =>
+  emojiShortcodes.attach(on => if (on && emojiList.isEmpty && listsEmoji()) surface.foreach { s =>
     emojiList = Some(new RichEmojiCompletion(this, s, (range, words, offset) => completedName(range, words, offset)))
   })
 
@@ -244,6 +297,13 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
     change(d, RichRange.at(if (atEnd) d.end else RichPos(0, 0)), "set")
   }
 
+  /** The document read from Markdown as a person types it, each new line a new line (`RichDoc.fromTyped`, what `typed`
+    * writes), as a change undo takes back: a composer's draft put back. */
+  def setTyped(source: String, atEnd: Boolean = false): Unit = {
+    val d = RichDoc.fromTyped(source)
+    change(d, RichRange.at(if (atEnd) d.end else RichPos(0, 0)), "set")
+  }
+
   /** The face the document ends with made its emoji, as the app sends what the editor holds: call it before reading
     * `markdown` or `html` to send them, as a message is sent from a [[everyui.text.TextArea]] (its submit). As typing
     * would have made it (`emoticons`), where it stands alone as a word in plain words, but not where a Backspace took
@@ -273,23 +333,55 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
     case _ => false
   }
 
-  /** `mark` toggled on what is chosen; at a caret, on the words typed next. */
+  /** `mark` toggled on what is chosen; at a caret, on the words typed next (where the document is edited as its
+    * Markdown, its delimiters put in at the caret, the caret between them). */
   def toggleMark(mark: Mark): Unit = {
     val range = selection()
-    if (range.collapsed) {
+    if (range.collapsed && markdownArea.nonEmpty) RichTextEditor.delimiters(mark).foreach { d =>
+      // written as its Markdown, the delimiters put in at the caret, to type between
+      markdownArea.flatMap(_.field).foreach { input =>
+        val at = input.caret
+        input.replace(at, at, d._1 + d._2)
+        input.moveCaret(at + d._1.length)
+      }
+    }
+    else if (range.collapsed) {
       val now = marks()
       pendingMarks @= Some(
         if (now.contains(mark)) now - mark else if (mark == Mark.Code) Set(Mark.Code) else now + mark)
     }
-    else change(document().toggleMark(range, mark), range, "mark")
+    else commanded(() => change(document().toggleMark(range, mark), range, "mark"))
   }
 
   /** What is chosen linked to `href`, or not linked where None. */
   def setLink(href: Option[String], range: RichRange = selection()): Unit =
-    if (!range.collapsed) change(document().setLink(range, href), range, "link")
+    if (!range.collapsed) commanded(() => change(document().setLink(range, href), range, "link"))
 
   /** The blocks the selection touches made `kind`. */
-  def setKind(kind: BlockKind): Unit = change(document().setKind(selection(), kind), selection(), "kind")
+  def setKind(kind: BlockKind): Unit = commanded(() => change(document().setKind(selection(), kind), selection(), "kind"))
+
+  /** The blocks the selection touches made `kind`, or paragraphs again where every one of them is that kind already
+    * (`allKinds`): a toolbar's quote, code block and lists. */
+  def toggleKind(kind: BlockKind): Unit = setKind(if (allKinds(kind)) BlockKind.Paragraph else kind)
+
+  /** Whether every block the selection touches is `kind` (a list at any depth, code in any language): what a toolbar
+    * shows as on. */
+  def allKinds(kind: BlockKind): Boolean = document().allKinds(selection(), kind)
+
+  /** `range` replaced by `words`, with the marks the words there had, the caret after them, as one change undo takes
+    * back: a completion put in a word's place. Never made emoji, as the app's own words are not. */
+  def replace(range: RichRange, words: String): Unit = if (!readOnly()) {
+    val placed = document().typed(range, words, document().marksIn(range))
+    change(placed._1, RichRange.at(placed._2), "spaced")
+  }
+
+  /** `href` put in at `range` as words of its own, linked to itself, the caret after them: a link asked for with nothing
+    * chosen to make it of. */
+  def insertLink(range: RichRange, href: String): Unit = if (!readOnly() && href.nonEmpty) {
+    val around = document().marksIn(RichRange.at(range.start)).filterNot(_.isInstanceOf[Mark.Link])
+    val placed = document().typed(range, href, around + Mark.Link(href))
+    change(placed._1, RichRange.at(placed._2), "link")
+  }
 
   /** The list items the selection touches nested `by` further in, or out. */
   def indent(by: Int): Unit = change(document().indent(selection(), by), selection(), "indent")
@@ -312,9 +404,57 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
 
   /** `range` chosen. */
   def select(range: RichRange): Unit = {
+    chosenInArea = false
     selection @= range
     surface.foreach(_.node.setRichDoc(document(), range))
   }
+
+  // a command run on the selection: where the document is edited as its Markdown and the person chose the words there,
+  // the same words chosen again in what is written
+  private def commanded(run: () => Unit): Unit = {
+    remap = markdownArea.nonEmpty && chosenInArea
+    try run() finally remap = false
+  }
+
+  // what is chosen in the text area, as the document's places
+  private def follow(input: InputView): Unit = {
+    val r = input.selection
+    val d = document()
+    val now = RichRange(d.typedPlace(r.start), d.typedPlace(r.end, after = r.end > r.start))
+    chosenInArea = true
+    if (selection() != now) selection @= now
+  }
+
+  // a key in the text area its Markdown is edited in: those asked first (`firstKeys`), then the marks' and a link's of
+  // its own keys (its undo is the text area's, which has the typing), and Enter going on with a list or a quote
+  private def areaKeys(e: KeyEvent): Option[() => Unit] =
+    if (readOnly()) None
+    else firstKeys().flatMap(f => f(e))
+      .orElse(keys.findAmong(e, this, c => RichTextEditor.marking.contains(c.id)))
+      .orElse(markdownArea.flatMap(_.field).flatMap(input => listGoesOn(e, input)))
+
+  // Enter in a list item or a quote, in the text area: the next item begun, its marker after a new line ("- ", "2. ",
+  // "> "), or on one that holds nothing yet, the list or the quote ended, its marker taken off
+  private def listGoesOn(e: KeyEvent, input: InputView): Option[() => Unit] =
+    if (e.key != Key.Enter || e.shift || e.ctrl || e.meta || e.alt || !markdownArea.exists(_.editing())) None
+    else {
+      val words = input.text()
+      val chosen = input.selection
+      val caret = chosen.end
+      val lineStart = if (caret <= 0) 0 else words.lastIndexOf("\n", caret - 1) + 1
+      val lineEnd = {
+        val n = words.indexOf("\n", caret)
+        if (n < 0) words.length else n
+      }
+      RichTextEditor.marker(words.substring(lineStart, caret)) match {
+        case Some(m) if chosen.start == chosen.end && caret >= lineStart + m.length =>
+          // (a blank line in its place, so what is written next is a paragraph of its own rather than more of the item)
+          if (words.substring(lineStart, lineEnd).trim == m.trim)
+            Some(() => input.replace(lineStart, lineEnd, if (lineStart > 0) "\n" else ""))
+          else Some(() => input.replace(caret, caret, "\n" + RichTextEditor.nextMarker(m)))
+        case _ => None
+      }
+    }
 
   // ---- what the person does ----
 
@@ -340,7 +480,7 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
     case RichInput.Command("dismiss") => suggestion @= None
     case RichInput.Typed(range, words) =>
       val (d, caret) = document().typed(range, words, marks())
-      val shortcut = if (words == " " && range.collapsed) shortcutAt(d, caret) else None
+      val shortcut = if ((words == " " || words == "`") && range.collapsed) shortcutAt(d, caret) else None
       shortcut match {
         case Some((next, place)) => change(next, RichRange.at(place), "kind")
         // a space ends a run of typing, so undo takes back a word at a time
@@ -380,23 +520,43 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
       val (d, caret) = document().typed(range, "\n", marks())
       typedChange(d, caret, "type")
     case RichInput.Pasted(range, html, text) =>
-      val read = if (html.trim.nonEmpty) RichDoc.fromHtml(html) else RichDoc.plain(text)
-      val landed = pasting().map(f => f(read)).getOrElse(read)
-      val (d, caret) = document().insert(range, landed)
-      // what it puts in is pasted, and never made emoji
-      emoji match {
-        case Some(e) => e.pasted(() => change(d, RichRange.at(caret), "paste"))
-        case None => change(d, RichRange.at(caret), "paste")
+      // what the app makes of the words first (`pastedText`): as they are, others in their place, or none
+      val asked = pastedText().map(f => f(text)).getOrElse(PasteAction.Insert)
+      val read = asked match {
+        case PasteAction.InsertText(other) => Some(RichDoc.plain(other))
+        case PasteAction.Ignore => None
+        case _ => Some(if (html.trim.nonEmpty) RichDoc.fromHtml(html) else RichDoc.plain(text))
       }
-    case RichInput.Pictures(range, found) =>
-      select(range)
-      found.foreach { case (mime, bytes) =>
-        pictures()(mime, bytes).map(_.foreach(image => insertImage(image))).start()
+      read.foreach { r =>
+        val landed = pasting().map(f => f(r)).getOrElse(r)
+        val (d, caret) = document().insert(range, landed)
+        // what it puts in is pasted, and never made emoji
+        emoji match {
+          case Some(e) => e.pasted(() => change(d, RichRange.at(caret), "paste"))
+          case None => change(d, RichRange.at(caret), "paste")
+        }
       }
+    case RichInput.Pictures(range, found) => pastedFiles() match {
+      // the app's, as files (a composer's attachments), each named as a picture pasted is
+      case Some(take) => found.foreach { p =>
+        val mime = p._1
+        val bytes = p._2
+        val name = PickedFile.unique(InputView.defaults.pasteName()(mime, System.currentTimeMillis()))
+        val preview = if (mime.startsWith("image/")) Some(everyui.file.Files.source(bytes, mime)) else None
+        take(PickedFile(name, bytes.length.toLong, mime, Task.pure(bytes), preview))
+      }
+      case None =>
+        select(range)
+        found.foreach { case (mime, bytes) =>
+          pictures()(mime, bytes).map(_.foreach(image => insertImage(image))).start()
+        }
+    }
     case RichInput.Selected(range) => if (range != selection()) selection @= range
     case RichInput.Command("bold") => toggleMark(Mark.Bold)
     case RichInput.Command("italic") => toggleMark(Mark.Italic)
     case RichInput.Command("underline") => toggleMark(Mark.Underline)
+    case RichInput.Command("strike") => toggleMark(Mark.Strike)
+    case RichInput.Command("code") => toggleMark(Mark.Code)
     case RichInput.Command("link") => linkAsked @= selection()
     case RichInput.Command("undo") => undo()
     case RichInput.Command("redo") => redo()
@@ -408,7 +568,8 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
     case RichInput.LinkPressed(href) => linkPressed @= href
   }
 
-  // Markdown typed at a paragraph's start, a space after it: the block made what it says, the marks typed taken off
+  // Markdown typed at a paragraph's start, a space after it (or a third backtick, for code): the block made what it says,
+  // the marks typed taken off
   private def shortcutAt(d: RichDoc, caret: RichPos): Option[(RichDoc, RichPos)] = {
     val b = d.blocks(caret.block)
     if (b.kind != BlockKind.Paragraph) None
@@ -418,6 +579,7 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
         case "- " | "* " | "+ " => Some(BlockKind.Bullet())
         case "1. " | "1) " => Some(BlockKind.Numbered())
         case "> " => Some(BlockKind.Quote)
+        case "```" => Some(BlockKind.Code())
         case "# " => Some(BlockKind.Heading(1))
         case "## " => Some(BlockKind.Heading(2))
         case "### " => Some(BlockKind.Heading(3))
@@ -496,19 +658,64 @@ object RichTextEditor {
   private def command(id: String, word: String, name: String, chords: String*): KeyCommand[RichTextEditor] =
     new KeyCommand[RichTextEditor](id, () => Words(word), chords.toList.map(Chord.parse), e => Some(() => e.command(name)))
 
-  /** Every rich editor's keys (`everyui.seam.Keys`), where the platform has an editing surface (the web): the primary
-    * modifier with B, I and U a mark ("rich.bold", "rich.italic", "rich.underline"), with K a link asked of the app
-    * ("rich.link"), with Z undo ("rich.undo") and with Shift+Z or Y redo ("rich.redo"); Tab and Shift+Tab nest a list
-    * item further in and out ("rich.indent", "rich.outdent"), handing the key back elsewhere. */
+  /** Every rich editor's keys (`everyui.seam.Keys`): the primary modifier with B, I and U a mark ("rich.bold",
+    * "rich.italic", "rich.underline"), with Shift+X struck through ("rich.strike") and with E code ("rich.code"), with K a
+    * link asked of the app ("rich.link"), with Z undo ("rich.undo") and with Shift+Z or Y redo ("rich.redo"); Tab and
+    * Shift+Tab nest a list item further in and out ("rich.indent", "rich.outdent"), handing the key back elsewhere.
+    * Where the document is edited as its Markdown in a text area, only the marks' and the link's (`marking`): the text
+    * area's own undo has the typing, and Tab moves the focus on. */
   val keys: everyui.seam.Keys[RichTextEditor] = everyui.seam.Keys[RichTextEditor](
     command("rich.bold", "keys.bold", "bold", "Primary+B", "Primary+Shift+B"),
     command("rich.italic", "keys.italic", "italic", "Primary+I", "Primary+Shift+I"),
     command("rich.underline", "keys.underline", "underline", "Primary+U", "Primary+Shift+U"),
+    command("rich.strike", "rich.strike", "strike", "Primary+Shift+X"),
+    command("rich.code", "rich.code", "code", "Primary+E"),
     command("rich.link", "keys.link", "link", "Primary+K", "Primary+Shift+K"),
     command("rich.undo", "keys.undo", "undo", "Primary+Z"),
     command("rich.redo", "keys.redo", "redo", "Primary+Shift+Z", "Primary+Y", "Primary+Shift+Y"),
     command("rich.indent", "keys.indent", "indent", "Tab"),
     command("rich.outdent", "keys.outdent", "outdent", "Shift+Tab"))
+
+  /** The keys of `keys` that work where the document is edited as its Markdown in a text area: the marks' and the
+    * link's. */
+  val marking: Set[String] = Set("rich.bold", "rich.italic", "rich.underline", "rich.strike", "rich.code", "rich.link")
+
+  /** What `mark` is written as round words in Markdown, to put in at a caret: None for a link, which has an address. */
+  def delimiters(mark: Mark): Option[(String, String)] = mark match {
+    case Mark.Bold => Some(("**", "**"))
+    case Mark.Italic => Some(("*", "*"))
+    case Mark.Underline => Some(("<u>", "</u>"))
+    case Mark.Strike => Some(("~~", "~~"))
+    case Mark.Code => Some(("`", "`"))
+    case Mark.Link(_) => None
+  }
+
+  /** The marker `line` starts with as a list item or a quote in Markdown, its indent with it ("  - ", "3. ", "> "), or
+    * None. */
+  def marker(line: String): Option[String] = {
+    var i = 0
+    while (i < line.length && line.charAt(i) == ' ') i += 1
+    val rest = line.substring(i)
+    val indent = line.substring(0, i)
+    if (rest.startsWith("- ") || rest.startsWith("* ") || rest.startsWith("+ ") || rest.startsWith("> "))
+      Some(indent + rest.substring(0, 2))
+    else {
+      var j = 0
+      while (j < rest.length && rest.charAt(j).isDigit) j += 1
+      if (j > 0 && j < 10 && rest.length > j + 1 && (rest.charAt(j) == '.' || rest.charAt(j) == ')') &&
+        rest.charAt(j + 1) == ' ') Some(indent + rest.substring(0, j + 2))
+      else None
+    }
+  }
+
+  /** The marker of the item after one marked `m`: the same, a number one more. */
+  def nextMarker(m: String): String = {
+    var i = 0
+    while (i < m.length && m.charAt(i) == ' ') i += 1
+    var j = i
+    while (j < m.length && m.charAt(j).isDigit) j += 1
+    if (j == i) m else m.substring(0, i) + (m.substring(i, j).toInt + 1).toString + m.substring(j)
+  }
 
   /** How many changes undo goes back through. */
   val steps: Int = 200

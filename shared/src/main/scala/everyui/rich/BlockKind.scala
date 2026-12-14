@@ -23,6 +23,15 @@ object BlockKind {
     case _ => true
   }
 
+  /** Whether `a` is the same kind of block as `b`, whatever a list item's depth or a code block's language. */
+  def same(a: BlockKind, b: BlockKind): Boolean = (a, b) match {
+    case (Bullet(_), Bullet(_)) => true
+    case (Numbered(_), Numbered(_)) => true
+    case (Code(_), Code(_)) => true
+    case (Heading(x), Heading(y)) => x == y
+    case _ => a == b
+  }
+
   /** A list item's depth, None for any other block. */
   def depth(kind: BlockKind): Option[Int] = kind match {
     case Bullet(d) => Some(d)

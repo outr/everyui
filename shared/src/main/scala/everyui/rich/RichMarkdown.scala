@@ -24,6 +24,33 @@ object RichMarkdown {
     p(math.min(at.offset, p.length - 1))
   }
 
+  /** Where `at` falls in `writeTyped(doc)`. */
+  def typedOffset(doc: RichDoc, at: RichPos): Int = {
+    val places = written(doc, true)._2
+    val p = places(at.block)
+    p(math.min(at.offset, p.length - 1))
+  }
+
+  /** The place in `doc` that `offset` in `writeTyped(doc)` stands for: the last whose Markdown starts at or before it,
+    * or with `after`, the first at or after it, so a selection over a word's delimiters (`**`) takes the word whole. */
+  def typedPlace(doc: RichDoc, offset: Int, after: Boolean): RichPos = {
+    val places = written(doc, true)._2
+    var before = RichPos(0, 0)
+    var next: Option[RichPos] = None
+    var i = 0
+    while (i < places.length) {
+      val p = places(i)
+      var k = 0
+      while (k < p.length) {
+        if (p(k) <= offset) before = RichPos(i, k)
+        if (p(k) >= offset && next.isEmpty) next = Some(RichPos(i, k))
+        k += 1
+      }
+      i += 1
+    }
+    if (after) next.getOrElse(doc.end) else before
+  }
+
   // ---- writing ----
 
   // the Markdown, and for each block where each of its offsets falls in it (one more than the block is long)

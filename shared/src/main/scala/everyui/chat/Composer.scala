@@ -13,6 +13,7 @@ import everyui.seam.KeyCommand
 import everyui.kit.Toast
 import everyui.layout.{FlowLayout, HorizontalLayout}
 import everyui.render.Platform
+import everyui.rich.FormatBar
 import everyui.seam.{Action, ActionProvider, Actions, Part, Placement, Stack, StackItem}
 import everyui.theme.{FocusLook, Icons, Theme}
 import everyui.{Color, ui}
@@ -23,9 +24,17 @@ import reactify.*
   * nothing of where a message goes: `onSend` hears each [[Draft]], and the field is empty again.
   *
   *  - '''Keys''' ([[ComposerKeys]]): Enter sends and Shift+Enter starts a new line; where the keyboard is on the screen
-  *    (`touch`) Enter starts a new line and the Send button sends. An input method's Enter chooses its words and never
-  *    sends. While a reply is coming (`busy`) the field can still be written in, Enter does nothing (so nothing half
-  *    written goes out after a reply the person has not read), and Send is Stop, heard by `onStop`.
+  *    (`touch`) Enter starts a new line and the Send button sends. With `enterSends` off, Enter is a new line and
+  *    Primary+Enter sends. An input method's Enter chooses its words and never sends. While a reply is coming (`busy`)
+  *    the field can still be written in, Enter does nothing (so nothing half written goes out after a reply the person
+  *    has not read), and Send is Stop, heard by `onStop`.
+  *  - '''Formatting''' (`rich`, off by default): the field shows formatting as formatting (`ComposerRichField`, a
+  *    [[everyui.rich.RichTextEditor]]) and the message is its Markdown, so `onSend`, the queue and a draft put back are
+  *    Markdown as before. A button beside Send shows or hides its toolbar (`formatting`: bold, italic, underline,
+  *    strikethrough, a link, numbered and bulleted lists, a quote, code, a block of code), which also floats over words
+  *    chosen in it, and on a phone sits over the field, above the keyboard. Primary+B, I and U, Primary+Shift+X, Primary+E
+  *    and Primary+K format as the toolbar does, as does Markdown typed at a line's start ("- ", "1. ", "> ", "```"); in a
+  *    list or a block of code Enter goes on with it, and on an empty item ends it. Everything else here is the same.
   *  - '''Queued messages''' (`queueWhileBusy`, off by default): while a reply comes, Enter (or the Send beside Stop)
   *    puts the draft, words and files, at the end of `queue`, and the field is empty for the next. The queue shows
   *    over the field ([[DraftQueue]]), a chip for each in the order they go: the first line of its words and how many
@@ -224,6 +233,17 @@ class Composer(onSend: Draft => Unit,
     * Edit and Remove, in order: none by default. A press runs one, and the message leaves the queue where it answers
     * true. */
   val queuedActions: Var[Draft => List[QueuedAction]] = own(Var((_: Draft) => Nil))
+  /** Whether the field shows formatting as formatting (`richField`, a [[everyui.rich.RichTextEditor]]), its toolbar a
+    * button away, the message its Markdown as typed (`RichDoc.typed`): what is sent, queued and put back is Markdown,
+    * as a box of plain lines sends it. What is written stays as the field changes. Off, the default; a remote never
+    * has it. */
+  val rich: Var[Boolean] = own(Var(false))
+  /** Whether Enter alone sends (the default; Shift+Enter a new line). Off, Enter is a new line and Primary+Enter sends,
+    * in a rich field and a plain one alike. Either way, in a rich field's list or block of code Enter goes on with it. */
+  val enterSends: Var[Boolean] = own(Var(true))
+  /** Whether the rich field's toolbar shows over it (`rich`): its button beside Send turns it over. Off, the default; it
+    * floats over words chosen in the field all the same, and on a phone shows while they are chosen. */
+  val formatting: Var[Boolean] = own(Var(false))
 
   /** Whether the controls are a phone's. */
   val compact: Val[Boolean] = own(Val(size.width() < compactWidth()))
@@ -319,6 +339,50 @@ class Composer(onSend: Draft => Unit,
     if (intents.contains(action)) Some(() => act(action)) else None
   }
 
+  /** The box of plain lines as the composer talks to it (`ComposerInput`): the words are `text`, as they always were. */
+  private val plainInput: ComposerInput = new ComposerInput {
+    def view: Component = field
+    def stop: Component = field
+    def value: Var[String] = field.value
+    def inFocus: Val[Boolean] = field.focused
+    def lines: Val[Double] = field.lines
+    def editing: Boolean = field.editing()
+    def edit(): Unit = {
+      field.focus()
+      field.editing @= true
+    }
+    def atStart: Boolean = field.field.exists(_.caret == 0)
+    def inBlock: Boolean = false
+    def spot: ComposerSpot = ComposerSpot(text(), field.field.map(_.caret).getOrElse(text().length), first = true)
+    def replace(from: Int, to: Int, words: String, caret: Int): Unit = {
+      val now = text()
+      text @= now.substring(0, math.max(0, math.min(from, now.length))) + words +
+        now.substring(math.max(0, math.min(to, now.length)))
+      field.field.foreach(f => Platform.later(() => f.moveCaret(caret)))
+    }
+    def insert(words: String): Unit = {
+      val now = text()
+      val caret = math.max(0, math.min(now.length, field.field.map(_.caret).getOrElse(now.length)))
+      replace(caret, caret, words, caret + words.length)
+    }
+    def caretToEnd(): Unit = field.field.foreach(f => Platform.later(() => f.moveCaret(text().length)))
+    // (a face it ends with made its emoji, as a space after it would have made it)
+    def sent(): String = emojiTyping.sent(text())
+  }
+  // the field written in now: the plain one, or the rich one while `rich` is on
+  private val current: Var[ComposerInput] = own(Var(plainInput))
+  /** The field written in now (`ComposerInput`): the box of plain lines (`field`), or the rich one (`richField`) while
+    * `rich` is on. */
+  def input: ComposerInput = current()
+  // whether the field is the rich one: asked for, and never on a remote
+  private val richOn: Val[Boolean] = own(Val(rich() && !remote))
+  // the rich field, once it is first asked for
+  private var richMade: Option[ComposerRichField] = None
+  // its toolbar over the line, made with it
+  private var barMade: Option[FormatBar] = None
+  /** The rich field (`rich`), made the first time it is asked for: its editor (`editor`), and what its toolbar does. */
+  def richField: ComposerRichField = richMade.getOrElse(makeRich())
+
   private val card = new Container
   private val ghost = new TextView {
     whiteSpace @= WhiteSpace.Normal
@@ -328,6 +392,12 @@ class Composer(onSend: Draft => Unit,
   // the "+" at the start of the line, opening the menu of what can go with a message; on a phone, its entry in the tray
   private lazy val plusButton: IconButton = aside(new IconButton(addGlyph, words.add, () => openPlus(plusButton)))
   private val moreButton = aside(new IconButton(addGlyph, words.more, () => trayOpen @= !trayOpen()))
+  // beside Send while the field is the rich one: the toolbar shown over the line, or not (`formatting`)
+  private lazy val formatButton: ToggleButton = {
+    val b = aside(new ToggleButton(formatting, FormatBar.formatting, MaterialIcon.TextFormat))
+    b.disabled := !enabled()
+    b
+  }
   private lazy val emojiButton: IconButton = aside(new IconButton(MaterialIcon.InsertEmoticon,
     everyui.emoji.EmojiWords.emoji, () => everyui.emoji.EmojiPicker.open(emojiButton, emoji => insert(emoji))))
   private lazy val trayPlus: Button = aside {
@@ -385,9 +455,9 @@ class Composer(onSend: Draft => Unit,
   }
   private val queueSpace: Val[Double] = own(Val(if (queueShown()) queueView.size.height() + gap else 0.0))
 
-  private def state(): ComposerState = ComposerState(touch, enabled(), busy(), field.editing(), sendable(),
+  private def state(): ComposerState = ComposerState(touch, enabled(), busy(), current().editing, sendable(),
     suggesting() && !asChip, popup.nonEmpty, queueWhileBusy(), queueShown(),
-    (queueShown() || chipsShown()) && field.field.exists(_.caret == 0), chipsShown())
+    (queueShown() || chipsShown()) && current().atStart, chipsShown(), enterSends(), current().inBlock)
 
   size.width @= width
 
@@ -399,23 +469,14 @@ class Composer(onSend: Draft => Unit,
   field.value.attach(v => if (text() != v) emojiTyping.typed(v))
   text.attach { v =>
     if (field.value() != v) field.value @= v
+    // (the rich field, while it is the one written in, follows too: Markdown put back read into its document)
+    richMade.foreach(r => if (richOn() && r.value() != v) r.value @= v)
     if ((complete.nonEmpty || emojiShortcodes()) && !remote) Platform.later(() => lookup())
   }
   suggestion.attach(_ => dismissed @= false)
   field.hint := (if (suggesting() && !asChip) "" else placeholder())
   field.disabled := !enabled()
-  field.pasted @= Some(words => pasted() match {
-    case Some(f) => f(words) match {
-      case ComposerPaste.AsText(action) => action
-      case ComposerPaste.Attach(a) =>
-        if (!attachable()) PasteAction.Insert
-        else {
-          if (enabled()) attach(a)
-          PasteAction.Ignore
-        }
-    }
-    case None => PasteAction.Insert
-  })
+  field.pasted @= Some(pastedWords)
   field.pastedFiles := (if (attachable() && !remote) Some(pastedFile) else None)
   field.field.foreach { f =>
     f.disabled := !enabled()
@@ -428,9 +489,9 @@ class Composer(onSend: Draft => Unit,
   // the words it shows behind the field, as tall as they need the field to be
   ghost.content := (if (suggesting() && !asChip) suggestion().getOrElse("") else "")
   ghost.visible := suggesting() && !asChip
-  ghost.size.width := field.size.width() - fieldPad * 2.0
-  ghost.position.left := field.position.left() + fieldPad
-  ghost.position.top := field.position.top() + fieldPad
+  ghost.size.width := current().view.size.width() - fieldPad * 2.0
+  ghost.position.left := current().view.position.left() + fieldPad
+  ghost.position.top := current().view.position.top() + fieldPad
   field.size.height := {
     val wanted = math.max(field.lines(), if (suggesting() && !asChip) ghost.size.height() + fieldPad * 2.0 else 0.0)
     if (remote) lineHeight else math.max(lineHeight, math.min(maxHeight, wanted))
@@ -494,12 +555,13 @@ class Composer(onSend: Draft => Unit,
   card.backgroundColor := Theme.raised()
   // its ring outside it where the app's focus look sets it off (`FocusLook.ringOffset`), its edge at rest
   if (FocusLook.offset) FocusLook.ringOutside(card,
-    () => !dropping() && field.focused(), () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.0))
-  card.borderWidth := (if (dropping()) 2.0 else if (field.focused() && FocusLook.onEdge(card)) FocusLook.widthOf(2.0) else 1.0)
+    () => !dropping() && current().inFocus(), () => FocusLook.ringOf(Theme.accent()), () => FocusLook.widthOf(2.0))
+  card.borderWidth := (if (dropping()) 2.0
+    else if (current().inFocus() && FocusLook.onEdge(card)) FocusLook.widthOf(2.0) else 1.0)
   // glowing while ringed, where the app's focus look has a glow (`FocusLook.glow`)
-  if (FocusLook.glowing) FocusLook.glow(card, () => !dropping() && field.focused())
+  if (FocusLook.glowing) FocusLook.glow(card, () => !dropping() && current().inFocus())
   card.borderColor := (if (dropping()) Theme.accent()
-    else if (field.focused() && FocusLook.onEdge(card)) FocusLook.ringOf(Theme.accent()) else Theme.border())
+    else if (current().inFocus() && FocusLook.onEdge(card)) FocusLook.ringOf(Theme.accent()) else Theme.border())
 
   private val trayShown: Val[Boolean] = own(Val(crowded() && trayOpen()))
   // how many chips the row holds (`chips`: the files', the app's, and those of the app's places)
@@ -507,9 +569,24 @@ class Composer(onSend: Draft => Unit,
   /** Whether the row of chips shows: the files, the app's own (`extraChips`), and what the app's places (`chips`)
     * show. */
   val chipsShown: Val[Boolean] = own(Val(chipCount() > 0))
+  // the rich field's toolbar over the line: while `formatting` is on, or on a phone while words are chosen in it (where
+  // it floats over them elsewhere, `floatingBar`)
+  private val barShown: Val[Boolean] = own(Val(current() match {
+    case r: ComposerRichField => enabled() && (formatting() || (touch && compact() && !r.editor.selection().collapsed))
+    case _ => false
+  }))
+  private val barSpace: Val[Double] =
+    own(Val(if (barShown()) barMade.map(_.size.height() + gap).getOrElse(0.0) else 0.0))
   private val lineTop: Val[Double] = own(Val(pad() + queueSpace() +
-    (if (trayShown()) tray.size.height() + gap else 0.0) + (if (chipsShown()) chipRow.size.height() + gap else 0.0)))
-  private val line: Val[Double] = own(Val(math.max(field.size.height(), lineHeight)))
+    (if (trayShown()) tray.size.height() + gap else 0.0) + (if (chipsShown()) chipRow.size.height() + gap else 0.0) +
+    barSpace()))
+  // the line's height: the plain field's own (which makes room for a suggestion), or the rich field's, with room for one
+  private val line: Val[Double] = own(Val(current() match {
+    case r: ComposerRichField =>
+      val wanted = if (suggesting() && !asChip) ghost.size.height() + fieldPad * 2.0 else 0.0
+      math.max(lineHeight, math.max(r.size.height(), math.min(maxHeight, wanted)))
+    case _ => math.max(field.size.height(), lineHeight)
+  }))
 
   tray.position.left := pad()
   tray.position.top := pad() + queueSpace()
@@ -519,9 +596,7 @@ class Composer(onSend: Draft => Unit,
   start.position.top := lineTop() + line() - (lineHeight + start.size.height()) / 2.0
   end.position.left := card.size.width() - pad() - end.size.width()
   end.position.top := lineTop() + line() - (lineHeight + end.size.height()) / 2.0
-  field.position.left := pad() + (if (start.children().isEmpty) tight else start.size.width() + nudge)
-  field.position.top := lineTop()
-  field.size.width := end.position.left() - field.position.left() - nudge
+  onLine(field)
   card.size.height := lineTop() + line() + pad()
   card.position.top := (if (chipShown()) chip.size.height() + gap else 0.0)
   size.height := card.position.top() + card.size.height()
@@ -552,6 +627,13 @@ class Composer(onSend: Draft => Unit,
 
   card.children ++= List(ghost, field, start, end)
   children += card
+
+  // the field on the line, between the controls at its start and those at its end
+  private def onLine(view: Component): Unit = {
+    view.position.left := pad() + (if (start.children().isEmpty) tight else start.size.width() + nudge)
+    view.position.top := lineTop()
+    view.size.width := end.position.left() - view.position.left() - nudge
+  }
 
   // what is in the card follows what shows: a part out of sight is out of the tree, so the focus never lands on it
   chipShown.attach(on => if (on) children += chip else children -= chip)
@@ -631,6 +713,107 @@ class Composer(onSend: Draft => Unit,
   // the person clearing the field after an edit: what they write next is a message of its own, for the queue's end
   sendable.attach(on => if (!on) returning = None)
 
+  // --- the rich field --------------------------------------------------------------------------------------------
+  richOn.attach(on => switchTo(if (on) richField else plainInput))
+  formatting.attach(_ => floatSoon())
+  enabled.attach(_ => floatSoon())
+
+  // the rich field made: as the plain one is drawn, placed and wired, its editor's keys the composer's first, and its
+  // toolbar made with it
+  private def makeRich(): ComposerRichField = {
+    val r = aside(new ComposerRichField(lineHeight, maxHeight, points))
+    richMade = Some(r)
+    r.hint := (if (suggesting() && !asChip) "" else placeholder())
+    r.disabled := !enabled()
+    r.opacity := (if (enabled()) 1.0 else fieldOutOfUse)
+    onLine(r)
+    val e = r.editor
+    e.firstKeys @= Some((k: KeyEvent) => keysOn(k))
+    // the composer lists emoji by name among its completions, as it does for the plain field
+    e.listsEmoji @= false
+    e.emojiShortcodes := emojiShortcodes()
+    e.emoticons := emoticons()
+    e.pastedText @= Some(pastedWords)
+    e.pastedFiles := (if (attachable()) Some(pastedFile) else None)
+    r.value @= text()
+    r.value.attach(v => if (richOn() && text() != v) text @= v)
+    r.inFocus.attach { f =>
+      if (!f) closeCompletions()
+      floatSoon()
+    }
+    e.selection.attach { _ =>
+      floatSoon()
+      // the caret moved without the words changing (a click, the arrows): completions for the word it is in now
+      if ((complete.nonEmpty || emojiShortcodes()) && popup.nonEmpty) Platform.later(() => lookup())
+    }
+    val b = aside(new FormatBar(e, () => r.askLink()))
+    barMade = Some(b)
+    b.position.left := pad()
+    b.position.top := lineTop() - b.size.height() - gap
+    b.maxWidth := card.size.width() - pad() * 2.0
+    barShown.attach(on => if (on) card.children += b else card.children -= b)
+    r
+  }
+
+  // the field written in changed: the other in its place in the card, with what is written and the focus
+  private def switchTo(next: ComposerInput): Unit = if (!(current() eq next)) {
+    val was = current()
+    val focused = was.inFocus()
+    closeCompletions()
+    next.value @= text()
+    card.children @= card.children().map(c => if (c eq was.view) next.view else c)
+    current @= next
+    chipRow.exitFocus(Key.ArrowDown, next.stop)
+    chip.exitFocus(Key.ArrowDown, next.stop)
+    arrange()
+    floatSoon()
+    if (focused) {
+      next.view.focus()
+      next.caretToEnd()
+    }
+  }
+
+  // the rich field's toolbar floating over the words chosen in it, near them and within the window, where it is not
+  // over the line already (`formatting`, a phone's): shown at once, and put away a moment after what is chosen or the
+  // focus leaves, so a press on one of its buttons (which takes the focus off the editor until it gives it back) lands
+  private var floating: Option[FormatBar] = None
+  private var floats = 0
+  private def floatWanted: Boolean = current() match {
+    case r: ComposerRichField => enabled() && !barShown() && popup.isEmpty && r.inFocus() &&
+      !r.editor.selection().collapsed
+    case _ => false
+  }
+  private def floatSoon(): Unit = {
+    floats += 1
+    val mine = floats
+    if (floatWanted) Platform.later(() => if (mine == floats && floatWanted) floatOver())
+    else if (floating.nonEmpty) Platform.after(0.25, () => if (mine == floats && !floatWanted) floatAway())
+  }
+  private def floatOver(): Unit = if (floating.isEmpty) richMade.foreach { r =>
+    val root = card.window.root
+    val b = new FormatBar(r.editor, () => r.askLink())
+    b.maxWidth := root.size.width() - margin * 2.0
+    // over the field's first line, or under the card where there is no room over it
+    b.position.left := math.max(margin, math.min(card.absoluteLeft + r.position.left(),
+      root.size.width() - b.size.width() - margin))
+    b.position.top := {
+      val over = card.absoluteTop + r.position.top() - b.size.height() - gap
+      if (over >= margin) over else card.absoluteTop + card.size.height() + gap
+    }
+    root.children += b
+    floating = Some(b)
+  }
+  private def floatAway(): Unit = {
+    floating.foreach { b =>
+      b.window.root.children -= b
+      b.dispose()
+    }
+    floating = None
+  }
+
+  /** The rich field's toolbar as it floats over the words chosen in it, while it does. */
+  def floatingBar: Option[FormatBar] = floating
+
   // --- files dropped on it ---------------------------------------------------------------------------------------
   if (!remote) Files.dropTarget(this)(over => dropping @= over && enabled() && attachable())(files =>
     if (enabled() && attachable()) add(files))
@@ -642,15 +825,15 @@ class Composer(onSend: Draft => Unit,
   plusButton.exitFocus(Key.ArrowRight, field)
   moreButton.exitFocus(Key.ArrowRight, field)
 
-  /** The field given the focus: where the person writes next. */
-  def focusField(): Unit = field.focus()
+  /** The field given the focus: where the person writes next (the rich one while `rich` is on). */
+  def focusField(): Unit = current().view.focus()
 
   /** The draft sent, if there is one to send and the composer may: `onSend` hears it, and the field is empty. Where
     * messages are queued (`queueWhileBusy`) and the composer is `holding`, it goes into the queue instead: at its end,
     * or, for a message taken back out of it to edit, into the place it left. */
   def send(): Unit = if (enabled() && sendable() && (!busy() || queueWhileBusy())) {
     // (a face it ends with made its emoji, as a space after it would have made it)
-    val draft = Draft(emojiTyping.sent(text()), attachments())
+    val draft = Draft(current().sent(), attachments())
     val queued = holding()
     val back = returning
     returning = None
@@ -662,7 +845,7 @@ class Composer(onSend: Draft => Unit,
     attachments @= Nil
     trayOpen @= false
     // back to the field from the Send button, to write the next
-    field.focus()
+    focusField()
     if (!queued) {
       if (queueWhileBusy()) {
         begin()
@@ -696,12 +879,12 @@ class Composer(onSend: Draft => Unit,
     val q = queue()
     val at = q.indexWhere(_ eq draft)
     if (at >= 0) {
-      val current = if (sendable()) Some(Draft(text(), attachments())) else None
+      val writing = if (sendable()) Some(Draft(text(), attachments())) else None
       val rest = q.filterNot(_ eq draft)
       closeCompletions()
       shuffling = true
       try {
-        queue @= (current match {
+        queue @= (writing match {
           case Some(c) => rest.take(at) ++ (c :: rest.drop(at))
           case None => rest
         })
@@ -709,10 +892,9 @@ class Composer(onSend: Draft => Unit,
         attachments @= draft.attachments
       }
       finally shuffling = false
-      returning = current.orElse(if (at < rest.length) Some(rest(at)) else None)
-      field.focus()
-      if (!touch) field.editing @= true
-      field.field.foreach(f => Platform.later(() => f.moveCaret(draft.text.length)))
+      returning = writing.orElse(if (at < rest.length) Some(rest(at)) else None)
+      if (touch) focusField() else current().edit()
+      current().caretToEnd()
     }
   }
 
@@ -765,21 +947,18 @@ class Composer(onSend: Draft => Unit,
   /** `words` put in the message at the caret (in place of what is chosen in it), the caret after them, the field
     * focused: an emoji the picker chose, or anything an app puts in. */
   def insert(words: String): Unit = if (enabled()) {
-    val now = text()
-    val caret = math.max(0, math.min(now.length, field.field.map(_.caret).getOrElse(now.length)))
-    text @= now.substring(0, caret) + words + now.substring(caret)
-    field.focus()
-    field.field.foreach(f => Platform.later(() => f.moveCaret(caret + words.length)))
+    current().insert(words)
+    focusField()
   }
 
   /** The suggestion written into the field, the caret after it. */
   def acceptSuggestion(): Unit = if (suggesting()) suggestion().foreach { s =>
     dismissed @= true
     text @= s
-    field.focus()
+    focusField()
     // a tap on the chip brings the keyboard up to go on writing
-    if (touch) field.editing @= true
-    field.field.foreach(f => Platform.later(() => f.moveCaret(s.length)))
+    if (touch) current().edit()
+    current().caretToEnd()
     onAcceptSuggestion(s)
   }
 
@@ -822,9 +1001,9 @@ class Composer(onSend: Draft => Unit,
 
   /** An "@" put in at the caret, a space before it where it would touch a word, and the mentions listed. */
   def mention(): Unit = {
-    val now = text()
-    val caret = math.max(0, math.min(now.length, field.field.map(_.caret).getOrElse(now.length)))
-    insert(if (caret > 0 && !now.charAt(caret - 1).isWhitespace) " @" else "@")
+    val at = current().spot
+    val caret = math.max(0, math.min(at.words.length, at.caret))
+    insert(if (caret > 0 && !at.words.charAt(caret - 1).isWhitespace) " @" else "@")
   }
 
   /** The platform's picker, for files to go with the message. */
@@ -836,6 +1015,21 @@ class Composer(onSend: Draft => Unit,
   /** Files the person chose or dropped, each added where `accept`, `allow` and `maxSize` agree, and refused with a word
     * where they do not. */
   def add(files: List[PickedFile]): Unit = files.foreach(f => attach(Attachment.of(f)))
+
+  // words pasted into the field, made what the app's `pasted` says before they land: as they are, others, nothing, or
+  // a file going with the message
+  private def pastedWords(words: String): PasteAction = pasted() match {
+    case Some(f) => f(words) match {
+      case ComposerPaste.AsText(action) => action
+      case ComposerPaste.Attach(a) =>
+        if (!attachable()) PasteAction.Insert
+        else {
+          if (enabled()) attach(a)
+          PasteAction.Ignore
+        }
+    }
+    case None => PasteAction.Insert
+  }
 
   // a picture or file pasted into the field, made what the app's `pastedFiles` says, and added as a dropped one is
   private def pastedFile(file: PickedFile): Unit = if (enabled() && attachable()) {
@@ -901,7 +1095,7 @@ class Composer(onSend: Draft => Unit,
   /** One attachment taken off the message. */
   def remove(a: Attachment): Unit = if (enabled()) {
     attachments @= attachments().filterNot(_ eq a)
-    field.focus()
+    focusField()
   }
 
   /** The send and stop commands on `keymap`, by `sendChord` and `stopChord` (Primary+Enter and Primary+., which is Cmd+.
@@ -947,6 +1141,7 @@ class Composer(onSend: Draft => Unit,
       if (plusShown()) start.children += plusButton
       if (leading.children().nonEmpty) start.children += leading
     }
+    if (richOn()) end.children += formatButton
     if (emojiPicker() && !emojiInMenu() && !remote) end.children += emojiButton
     if (trailing.children().nonEmpty) end.children += trailing
     if (queueing()) end.children += queueButton
@@ -973,12 +1168,15 @@ class Composer(onSend: Draft => Unit,
   }
 
   // the completions for the word at the caret: the emoji whose names start with what follows a colon (two letters on),
-  // else the app's; an answer for a word since changed is dropped
+  // else the app's; an answer for a word since changed is dropped. In the words the caret is in (`ComposerInput.spot`):
+  // the message, or a rich field's block, where a command's trigger counts only in the first
   private def lookup(): Unit = {
-    val caret = field.field.map(_.caret).getOrElse(text().length)
-    val named = if (!emojiShortcodes()) None else everyui.text.EmojiTyping.nameAt(text(), caret)
+    val at = current().spot
+    val caret = at.caret
+    val named = if (!emojiShortcodes()) None else everyui.text.EmojiTyping.nameAt(at.words, caret)
+    val typing = current().inFocus()
     named match {
-      case Some(w) if enabled() && field.focused() =>
+      case Some(w) if enabled() && typing =>
         asked += 1
         word = Some(w)
         // one of the app's own as its picture and its name, which is what goes in
@@ -987,8 +1185,8 @@ class Composer(onSend: Draft => Unit,
         case Some(f) =>
           asked += 1
           val mine = asked
-          TriggerWord.at(text(), caret, triggers) match {
-            case Some(w) if enabled() && field.focused() =>
+          TriggerWord.at(at.words, caret, if (at.first) triggers else triggers.filterNot(_.atStart)) match {
+            case Some(w) if enabled() && typing =>
               word = Some(w)
               f(w.trigger, w.prefix).map(found => if (mine == asked) showCompletions(found)).startUnit()
             case _ => closeCompletions()
@@ -1034,18 +1232,21 @@ class Composer(onSend: Draft => Unit,
     closeCompletions()
     chosen.foreach { c =>
       at.foreach { w =>
-        val (replaced, caret) = TriggerWord.replace(text(), w, c.insert)
-        text @= replaced
-        field.field.foreach(f => Platform.later(() => f.moveCaret(caret)))
-        field.focus()
-        // a click on the list took the platform's field out of typing
-        field.editing @= true
+        // the word's place in the words the caret is in, the completion and a space after it put there
+        val words = current().spot.words
+        val made = TriggerWord.replace(words, w, c.insert)
+        val put = made._1.substring(w.start, made._1.length - (words.length - w.end))
+        current().replace(w.start, w.end, put, made._2)
+        // (a click on the list took the platform's field out of typing)
+        current().edit()
       }
     }
   }
 
   override def dispose(): Unit = {
     closeCompletions()
+    floats += 1
+    floatAway()
     super.dispose()
     asides.foreach(_.dispose())
     // (chips whose place was taken out of the row, out of it)

@@ -4239,6 +4239,57 @@ next call; `Emoji.convertSent(text, last)` is the send, `Emoji.faces` the table.
 composer.emoticons @= false             // names still convert; faces stay as typed
 ```
 
+**Rich composer (0.1.93).** `rich` (`Var[Boolean]`, off by default, and off the composer is exactly as it was) makes
+the field a `RichTextEditor` that shows its formatting as it is written, as Slack's does. What is sent is still
+Markdown, through the same `onSend`, queue and drafts: chat-style Markdown, a new line a bare new line, `**bold**`,
+`*italic*`, `<u>underline</u>`, `~~strike~~`, `` `code` ``, `> quote`, fenced code, `1. ` and `- ` lists and
+`[words](url)`. A queued message taken back to edit, `text` set by the app and a draft put back are read into the
+document. On a Roku or an Apple TV it stays the platform's keyboard.
+
+```scala
+composer.rich @= true
+composer.enterSends @= false     // Enter is a new line, Primary+Enter sends (both modes)
+composer.formatting @= true      // the toolbar above the field; its Aa button toggles it
+```
+
+- **Toolbar** (`FormatBar`): Bold, Italic, Underline, Strikethrough, Link, Numbered list, Bulleted list, Quote, Code,
+  Code block, each a `FormatBarButton` (`on: Val[Boolean]`, a toggle to a screen reader, named in EveryUI's eleven
+  languages under `rich.*` and `keys.*` in `Words`). The composer's Aa button (`formatting`) shows it above the field;
+  `FormatBar.formatting` names it. A button is on where its mark or block covers the whole selection, so a mixed one
+  shows off and a press puts it on everywhere; marks combine. It scrolls sideways where it does not fit, and on a phone
+  (`compactWidth`, a touch screen) it shows above the keyboard while words are chosen. `bar.button(name)` finds one,
+  `bar.maxWidth` caps it.
+- **Floating toolbar**: while words are chosen in the field and the toolbar is not already shown, the same toolbar
+  floats above the composer inside the window (`composer.floatingBar`, `Option[FormatBar]`), and goes a moment after
+  the choice is gone or the field loses the focus, so a click on it lands.
+- **Link** asks for the address (`Dialogs.prompt`, `FormatBar.addLink`, "https://" offered, the link's own where it is
+  in one): with words chosen it links them, an empty answer takes the link off, and with nothing chosen it puts the
+  address in as a link of its own words. `composer.richField.askLink()` and `link(range, href)` do it from the app.
+- **Keys**: Primary+B, I and U, Primary+Shift+X strike, Primary+E code (`rich.strike`, `rich.code` in
+  `RichTextEditor.keys`), and Markdown typed at a line's start: `1. `, `- `, `* `, `> ` and ```` ``` ````. At a caret a
+  mark's key starts the mark there.
+- **`enterSends`** (`Var[Boolean]`, on by default): off, Enter starts a new line and Primary+Enter sends, in a plain
+  composer too. In the rich field, in a list or a code block, Enter goes on with it (the next item, its number one
+  more; a new line in the code), and Enter in an empty item, or on an empty last line of code, ends it; Primary+Enter
+  still sends.
+- Everything else is as in a plain composer: completions (`@`, `/`, `:emoji`), emoticons and shortcodes, a pasted
+  picture or file as a chip (`pastedFiles`, `pasted`), the suggestion, the app's chips, the queue and its keys, an input
+  method, a touch keyboard and a screen reader.
+- The field is a `ComposerInput` (`composer.input`): `view`, `stop` (what takes the focus), `value` (the Markdown),
+  `inFocus`, `lines`, `editing`, `atStart`, `inBlock`, `spot` (a `ComposerSpot`: the words about the caret, the caret,
+  whether they are the field's first block), `replace`, `insert`, `caretToEnd` and `sent()`, which the plain
+  `TextArea` and `ComposerRichField` (`composer.richField`: its `editor`, `value`, `hint`) both are; the composer asks
+  only that.
+- `RichTextEditor` gains what the composer needed, for any app: `firstKeys` (keys asked before its own), `listsEmoji`,
+  `pastedText` and `pastedFiles`, `typing`, `setTyped(markdown, atEnd)`, `toggleKind(kind)` and `allKinds(kind)`,
+  `replace(range, words)` and `insertLink(range, href)`; `RichDoc.typedOffset`, `typedPlace` and `allKinds`;
+  `TextArea.emojiListed`. `ComposerState.enterSends` and `inBlock` feed `ComposerKeys.action`.
+- `MarkdownView` (and `MarkdownRuns`, `MarkdownHtml`, `MarkdownPlain`) draws `<u>…</u>` underlined, the one tag it
+  takes as more than words; any other tag shows as written.
+- Where a platform has no rich editing (`Platform.richEditing()`: everywhere but the web, for now) the field is its
+  Markdown, written as Markdown, the toolbar and keys putting the marks around the chosen words; what is sent is the
+  same.
+
 **Customising a composer** (`everyui.seam`, under "Customising components"). Each seam is the app's on the companion
 for every composer, and a composer's own follows it; the older members above are its providers, so they work as before.
 

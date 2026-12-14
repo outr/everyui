@@ -49,6 +49,20 @@ case class RichDoc(blocks: Vector[RichBlock]) {
   /** Where `at` falls in `markdown`, in characters: the start of the words it is before. */
   def markdownOffset(at: RichPos): Int = RichMarkdown.offset(this, clamp(at))
 
+  /** Where `at` falls in `typed`, in characters. */
+  def typedOffset(at: RichPos): Int = RichMarkdown.typedOffset(this, clamp(at))
+
+  /** The place `offset` characters into `typed` stands for: the last at or before it, or with `after` the first at or
+    * after it (a selection's end), so a selection over a stretch's delimiters takes its words. */
+  def typedPlace(offset: Int, after: Boolean = false): RichPos = RichMarkdown.typedPlace(this, offset, after)
+
+  /** Whether every block `range` touches is `kind`: a list of either depth, code in any language. */
+  def allKinds(range: RichRange, kind: BlockKind): Boolean = {
+    val s = clamp(range.start)
+    val e = clamp(range.end)
+    (s.block to e.block).forall(i => BlockKind.same(blocks(i).kind, kind))
+  }
+
   /** The runs from `range`'s start to its end, as a document of their own (what a copy takes). */
   def slice(range: RichRange): RichDoc = {
     val (s, e) = (clamp(range.start), clamp(range.end))
@@ -98,14 +112,23 @@ case class RichDoc(blocks: Vector[RichBlock]) {
   }
 
   /** The block at `at` split there (Enter): the words after it in a new block below, of the same kind where it is a
-    * list item, a quote or code, a paragraph after a heading. Enter in an empty list item ends the list instead: the
-    * item becomes a paragraph. */
+    * list item or a quote, a paragraph after a heading. Enter in an empty list item or quote ends the list or the quote
+    * instead: it becomes a paragraph. In code Enter is a new line of the code, and on an empty last line (Enter twice
+    * at its end) it ends the code: that line goes, and a paragraph follows (or the block is one, where nothing was
+    * written in it). */
   def split(range: RichRange): (RichDoc, RichPos) = {
     val (cut, at) = delete(range)
     val b = cut.blocks(at.block)
     b.kind match {
-      case BlockKind.Bullet(_) | BlockKind.Numbered(_) if b.length == 0 =>
+      case BlockKind.Bullet(_) | BlockKind.Numbered(_) | BlockKind.Quote if b.length == 0 =>
         (cut.set(at.block, b.copy(kind = BlockKind.Paragraph)), at)
+      case BlockKind.Code(_) if at.offset == b.length && b.text.endsWith("\n") =>
+        val kept = b.text.substring(0, b.text.length - 1)
+        if (kept.isEmpty) (cut.set(at.block, RichBlock.paragraph()), RichPos(at.block, 0))
+        else (RichDoc.of(cut.blocks.patch(at.block, Vector(b.copy(inlines = Vector(Text(kept))),
+          RichBlock.paragraph()), 1)), RichPos(at.block + 1, 0))
+      case BlockKind.Code(_) =>
+        (cut.set(at.block, b.replace(at.offset, at.offset, Vector(Text("\n")))), RichPos(at.block, at.offset + 1))
       case BlockKind.Rule | BlockKind.Picture(_) =>
         (RichDoc.of(cut.blocks.patch(at.block + 1, Vector(RichBlock.paragraph()), 0)), RichPos(at.block + 1, 0))
       case kind =>

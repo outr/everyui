@@ -24,7 +24,9 @@ import reactify.*
   * send it, and Clear queue, then the app's `queueActions`), in that order; where they do not all fit beside the words,
   * Resume stays and those after it that do not fit go, in order, into a ⋮ menu at the end. Left and Right go along
   * them, Down to the first chip and Up from it to Resume. */
-class DraftQueue(composer: Composer, field: Component) extends Container {
+class DraftQueue(composer: Composer, plainField: Component) extends Container {
+  // the field written in now: the plain one, or the rich one while the composer's `rich` is on
+  private def field: Component = composer.input.stop
   private val queue: Var[List[Draft]] = composer.queue
   private val paused: Val[Boolean] = composer.queuePaused
   private val held: Val[List[HeldDraft]] = composer.held

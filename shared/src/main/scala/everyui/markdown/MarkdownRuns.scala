@@ -14,10 +14,30 @@ private[markdown] object MarkdownRuns {
     * words' own colour where it is "". */
   def parts(content: List[MdInline], points: Double, weight: Int, breaks: Boolean = false,
             mentions: Set[String] = Set.empty, pressable: Boolean = false,
-            look: RunsLook = RunsLook.now(), code: String = ""): List[MdPart] = {
-    val out = new MarkdownRuns(points, breaks, mentions, pressable, look, code)
+            look: RunsLook = RunsLook.now(), code: String = "", underlined: Int = 0): List[MdPart] = {
+    val out = new MarkdownRuns(points, breaks, mentions, pressable, look, code, underlined)
     out.add(content, TextRun("", weight = weight))
     out.done()
+  }
+
+  /** How many underlines are open after `content` (`<u>` and `</u>`, `MdInline.underline`), `from` open before it: where
+    * a paragraph's lines are made a stretch at a time (`ParagraphRuns`), what the next stretch starts with. */
+  def underlinedAfter(content: List[MdInline], from: Int): Int = {
+    var open = from
+    var rest = content
+    while (rest.nonEmpty) {
+      rest.head match {
+        case MdInline.Tag(source) if source == "<u>" => open += 1
+        case MdInline.Tag(source) if source == "</u>" => if (open > 0) open -= 1
+        case MdInline.Emphasis(inside) => open = underlinedAfter(inside, open)
+        case MdInline.Strong(inside) => open = underlinedAfter(inside, open)
+        case MdInline.Strike(inside) => open = underlinedAfter(inside, open)
+        case MdInline.Hyperlink(_, _, inside) => open = underlinedAfter(inside, open)
+        case _ => ()
+      }
+      rest = rest.tail
+    }
+    open
   }
 
   /** The links in `content`: each one's words and where it goes. */
@@ -64,11 +84,16 @@ private[markdown] object MarkdownRuns {
 
 }
 
-/** Runs gathered a line at a time (`MarkdownRuns.parts`). */
+/** Runs gathered a line at a time (`MarkdownRuns.parts`), `underlined` underlines open as they start. */
 private[markdown] class MarkdownRuns(points: Double, breaks: Boolean, mentions: Set[String], pressable: Boolean,
-                                      look: RunsLook, code: String) {
+                                      look: RunsLook, code: String, underlined: Int = 0) {
   private var lines: List[MdPart] = Nil
   private var line: List[TextRun] = Nil
+  // how many underlines are open (a `<u>` whose `</u>` has not come yet): the words in them underlined
+  private var under = underlined
+
+  // `style`, underlined while an underline is open
+  private def underOf(style: TextRun): TextRun = if (under > 0 && !style.underline) style.copy(underline = true) else style
 
   private def lineEnd(): Unit = {
     lines = MdPart(line.reverse, None) :: lines
@@ -95,7 +120,7 @@ private[markdown] class MarkdownRuns(points: Double, breaks: Boolean, mentions: 
           rest = rest.tail
         case _ => more = false
       }
-      if (words.nonEmpty) text(words, style)
+      if (words.nonEmpty) text(words, underOf(style))
       if (rest.nonEmpty) {
         one(rest.head, style)
         rest = rest.tail
@@ -121,10 +146,15 @@ private[markdown] class MarkdownRuns(points: Double, breaks: Boolean, mentions: 
       line = emoji.map(e => style.copy(text = part, image = e.source)).getOrElse(style.copy(text = part)) :: line
     }
 
-  private def one(inline: MdInline, style: TextRun): Unit = inline match {
+  private def one(inline: MdInline, given: TextRun): Unit = oneStyled(inline, underOf(given))
+
+  private def oneStyled(inline: MdInline, style: TextRun): Unit = inline match {
     case MdInline.Text(t) => text(t, style)
     case MdInline.SoftBreak => if (breaks) lineEnd() else line = style.copy(text = " ") :: line
     case MdInline.HardBreak => lineEnd()
+    // an underline's tags underline what is between them, and only theirs: any other tag is the words it is
+    case MdInline.Tag(source) if source == "<u>" => under += 1
+    case MdInline.Tag(source) if source == "</u>" && under > 0 => under -= 1
     case MdInline.Tag(source) => text(source, style)
     case MdInline.Emphasis(inside) => add(inside, style.copy(italic = true))
     case MdInline.Strong(inside) => add(inside, style.copy(weight = 700))

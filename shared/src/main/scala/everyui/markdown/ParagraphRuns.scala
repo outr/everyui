@@ -14,6 +14,9 @@ private[markdown] final class ParagraphRuns(points: Double, weight: Int, breaks:
   // how many of its pieces lead up to and take in its last line break at the top, and the lines they make
   private var settledCount = 0
   private var settled: Vector[MdPart] = Vector.empty
+  // how many underlines are open after the settled lines (a `<u>` whose `</u>` is still to come): the lines after them
+  // start underlined
+  private var settledUnder = 0
   // the lines last given
   private var made: Vector[MdPart] = Vector.empty
 
@@ -32,6 +35,7 @@ private[markdown] final class ParagraphRuns(points: Double, weight: Int, breaks:
     if (n < settledCount) {
       settledCount = 0
       settled = Vector.empty
+      settledUnder = 0
     }
     content = now
     look = l
@@ -42,16 +46,19 @@ private[markdown] final class ParagraphRuns(points: Double, weight: Int, breaks:
     if (last >= 0) {
       // (each the line it was where it is the same, as the line ended by the break was a token ago: what follows the
       // lines by what they are, the probes measuring them and the lines drawn, finds it the same at once)
-      MarkdownRuns.parts(now.slice(settledCount, last + 1), points, weight, breaks, names, presses, l, code).foreach { p =>
+      val settling = now.slice(settledCount, last + 1)
+      MarkdownRuns.parts(settling, points, weight, breaks, names, presses, l, code, settledUnder).foreach { p =>
         val j = settled.size
         settled = settled :+ (if (j < made.size && made(j) == p) made(j) else p)
       }
+      settledUnder = MarkdownRuns.underlinedAfter(settling, settledUnder)
       settledCount = last + 1
     }
     // (the lines after them added one at a time: a builder for them all cost more than the line)
     var out = settled
     var after = if (settledCount >= now.size) Nil
-      else MarkdownRuns.parts(now.slice(settledCount, now.size), points, weight, breaks, names, presses, l, code)
+      else MarkdownRuns.parts(now.slice(settledCount, now.size), points, weight, breaks, names, presses, l, code,
+        settledUnder)
     while (after.nonEmpty) {
       out = out :+ after.head
       after = after.tail
