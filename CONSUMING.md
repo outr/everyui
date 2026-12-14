@@ -9966,6 +9966,14 @@ Platform.onLaunch(params => params.get("open").foreach(path => App.openLink(path
   `Platform.onDeepLink`, as before. The console says `[launch] arrived: open=/settings`.
 - **Android**: an intent to the running activity (`onNewIntent`) with string extras (`am start --es open /settings`),
   a tap on a push notification's included. One with none (the launcher's icon again) is not one.
+  Warm launches (0.1.93) are told as a cold launch is: the new intent is the activity's, so `launchArg` reads it, and
+  its parameters are the same as a cold launch's (extras that are text, numbers or Booleans, `--ei` and `--ez` too, as
+  text, and the intent's data, `am start -d`, as `data` unless an extra has that name), a `path` extra goes to its
+  path (unless a tap of EveryUI's own goes there itself), and a notification's tap reaches `Push.opened`. Where Android
+  makes a new activity for the launch in the running process rather than handing the intent to the one there (an
+  activity taken away to make room, an app whose manifest launches another), it is told the same, once; one made again
+  from its saved state or brought back from the recent apps is not, its intent having been told already. A sign-in's
+  redirect is the sign-in's, not a launch.
 - **webOS**: the TV launching the running app again (`webOSRelaunch`), with parameters (`ares-launch --params`, a
   deep link from the TV's home); the app chosen again in the launcher, with none, is not a launch. One with a
   `contentId` also goes to `Platform.onDeepLink`, as on a Roku (LG webOS TVs, above).

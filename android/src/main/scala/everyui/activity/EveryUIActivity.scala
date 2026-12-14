@@ -75,8 +75,14 @@ abstract class EveryUIActivity extends Activity {
     BackCallback.register(this)
 
     if (!adopted) run()
+    // made anew for a launch of the app already running in this process (a notification tapped, an intent sent, where
+    // Android made another activity rather than handing this one's the new intent): told as onNewIntent tells it.
+    // Not one made again from its saved state or brought back from the recent apps, whose intent was told already.
+    if (adopted) {
+      if (everyui.render.LaunchParams.fresh(savedInstanceState != null, getIntent.getFlags)) arrived(getIntent)
+    }
     // started by a push notification's button that opens the app: Push.acted hears it, the app now listening
-    everyui.render.PushAccess.launched(getIntent)
+    else everyui.render.PushAccess.launched(getIntent)
     // debug logging, where the launch asks (`--es debug perf,memory`, `--es idleAudit 1`)
     everyui.debug.Debug.launch()
     everyui.render.MotionLog.start(this)
@@ -255,27 +261,30 @@ abstract class EveryUIActivity extends Activity {
   // notices (Platform.showNotice), or with extras of its own (Platform.onLaunch), which launchArg reads from now on
   override def onNewIntent(intent: android.content.Intent): Unit = {
     super.onNewIntent(intent)
-    setIntent(intent)
-    // the redirect of a sign-in with another site (everyui.auth.SignIn), back from its Custom Tab
-    Option(intent.getData).foreach(uri => everyui.render.SignInAccess.returned(uri.toString))
+    if (intent != null) arrived(intent)
+  }
+
+  /** An intent to the app already running, told to it as a cold launch tells the app what it started with: the intent
+    * the activity has from now on (`launchArg` reads its extras and data), each tap's own handler, the path of a plain
+    * launch gone to (as a cold launch starts there: `LaunchParams.path`), and `Platform.onLaunch` told of its
+    * parameters. Nothing that is done once as the app starts is done again. */
+  private def arrived(intent: android.content.Intent): Unit = {
+    // the redirect of a sign-in with another site (everyui.auth.SignIn), back from its Custom Tab, which is the
+    // sign-in's alone: launchArg does not read it as the launch's data
+    val signIn = Option(intent.getData).exists(uri => everyui.render.SignInAccess.returned(uri.toString))
+    setIntent(if (signIn) new android.content.Intent(intent).setData(null) else intent)
     everyui.render.PushAccess.tapped(intent)
     everyui.render.Notices.tapped(intent)
     // a home-screen widget's tap, to its path (everyui.widget.WidgetTap.Open)
     everyui.render.WidgetAccess.tapped(intent)
     // an ongoing notice's tap that opens the app at a path (everyui.push.NoticeTap.OpenApp)
     everyui.render.BackgroundAccess.tapped(intent)
-    everyui.render.Platform.launched(extras(intent))
-  }
-
-  /** An intent's string extras, by name. */
-  private def extras(intent: android.content.Intent): Map[String, String] = Option(intent.getExtras) match {
-    case Some(bundle) =>
-      import scala.jdk.CollectionConverters.*
-      bundle.keySet.asScala.toList.flatMap(key => bundle.get(key) match {
-        case s: String => Some(key -> s)
-        case _ => None
-      }).toMap
-    case None => Map.empty
+    val params = everyui.render.Platform.launchParams(getIntent)
+    everyui.render.LaunchParams.path(params).foreach { p =>
+      if (everyui.app.screen.ScreenManager.running.nonEmpty) everyui.app.screen.ScreenManager.navigate(p)
+      else Host.path = p
+    }
+    everyui.render.Platform.launched(params)
   }
 
   // what an activity started for its answer said: the document picker's files (FileAccess.pick)

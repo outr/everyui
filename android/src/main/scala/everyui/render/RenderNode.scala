@@ -4041,15 +4041,28 @@ object Platform {
     * (tools/check.sh). Negative when absent. */
   def freezeSeconds(): Double = Host.freeze
 
-  /** `--es name value` on the launch intent, or "". */
-  def launchArg(name: String): String = {
-    val value = Host.activity.getIntent.getStringExtra(name)
-    if (value == null) "" else value
-  }
+  /** `--es name value` on the launch intent (or `--ei`, `--ez`: any extra that is text, a number or a Boolean, as
+    * text), its data as "data" (`LaunchParams`), or "". */
+  def launchArg(name: String): String = launchParams(Host.activity.getIntent).getOrElse(name, "")
+
+  /** What `intent` says to the app (`LaunchParams.of`): its extras that are text, numbers or Booleans, and its data.
+    * An extra that cannot be read (a Parcelable of a class this process does not have) is left out. */
+  private[everyui] def launchParams(intent: android.content.Intent): Map[String, String] =
+    if (intent == null) Map.empty
+    else {
+      import scala.jdk.CollectionConverters.*
+      val extras = Option(intent.getExtras).toList.flatMap { bundle =>
+        bundle.keySet.asScala.toList.flatMap(key =>
+          try Option(bundle.get(key): Any).map(v => key -> v)
+          catch { case _: Throwable => None })
+      }.toMap
+      LaunchParams.of(extras, Option(intent.getDataString))
+    }
 
   /** Each launch that reaches the app once it is running, with what it was launched with: here an intent to the
-    * running activity (`onNewIntent`) with extras, as their names and values. One with none (the launcher's icon
-    * again) is not one. `launchArg` reads the new intent's extras from then on. Returns what stops it being told. */
+    * running activity (`onNewIntent`, or an activity made anew in the running process for it) with extras or data, as
+    * `launchParams` reads them. One with none (the launcher's icon again) is not one. `launchArg` reads the new
+    * intent's from then on. Returns what stops it being told. */
   def onLaunch(f: Map[String, String] => Unit): () => Unit = {
     launchers = launchers :+ f
     () => launchers = launchers.filterNot(_ eq f)
