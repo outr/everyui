@@ -278,7 +278,7 @@ class ThemeLetGoSpec extends FxSpec {
           cycle(c._2, c._3)
           // (what lets go a turn or two later given its turns, what never does failing after the wait; fewer is what
           // an earlier spec left going meanwhile)
-          val back = eventually(held() <= before)
+          val back = eventually(ThemeReactions.count() <= before)
           if (!back) info("held after it was taken apart: " + differs(was, fx(ThemeReactions.each())))
           back shouldBe true
         } finally fx {

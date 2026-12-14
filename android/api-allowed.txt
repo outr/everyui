@@ -2,3 +2,8 @@
 # AndroidApiCheck cannot follow: a Boolean kept from an SDK_INT comparison, an Option only ever set behind one. One a
 # line, as the check names it (everyui.render.Host$.safeFrom), with the guard that keeps it safe in a comment. Prefer
 # writing the guard where the check can see it: `if (Build.VERSION.SDK_INT >= N)` around the call.
+# everyui-health-android: HealthConnect touches the client only from ConnectStatus.minSdk (Health Connect's own floor), and
+# an app's APK desugars java.time (AndroidApk.Desugar) besides, so Instant is safe wherever this code can run
+everyui.health.AndroidConnectClient.medicalSources$$anonfun$2$$anonfun$1$$anonfun$1$$anonfun$4
+everyui.health.AndroidConnectClient.readOf
+everyui.health.ConnectRead$.millis

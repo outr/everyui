@@ -146,7 +146,7 @@ private[markdown] class MarkdownRuns(points: Double, breaks: Boolean, mentions: 
       line = emoji.map(e => style.copy(text = part, image = e.source)).getOrElse(style.copy(text = part)) :: line
     }
 
-  private def one(inline: MdInline, given: TextRun): Unit = oneStyled(inline, underOf(given))
+  private def one(inline: MdInline, run: TextRun): Unit = oneStyled(inline, underOf(run))
 
   private def oneStyled(inline: MdInline, style: TextRun): Unit = inline match {
     case MdInline.Text(t) => text(t, style)
