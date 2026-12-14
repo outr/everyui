@@ -253,7 +253,7 @@ private[rich] object RichHtmlReader {
       val text = Entities.decode(raw).replace(' ', ' ')
       if (pre > 0) add(Text(text, marks))
       else {
-        val out = new StringBuilder
+        var out = Vector.empty[Char]   // (letters joined: the Roku compiler has no StringBuilder)
         text.foreach { c =>
           if (c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\f') space = true
           else {
@@ -262,12 +262,12 @@ private[rich] object RichHtmlReader {
               case Text(t, _) => t.endsWith("\n") || t.endsWith(" ")
               case _ => false
             }
-            if (space && !atStart && !afterBreak) out.append(' ')
+            if (space && !atStart && !afterBreak) out = out :+ ' '
             space = false
-            out.append(c)
+            out = out :+ c
           }
         }
-        if (out.nonEmpty) add(Text(out.toString, marks))
+        if (out.nonEmpty) add(Text(out.mkString, marks))
       }
     }
   }

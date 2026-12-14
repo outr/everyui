@@ -8,29 +8,29 @@ import everyui.rich.RichInline.{Image, Text}
   * address that is not a page, mail or a picture's (`javascript:`) is left out. */
 object RichHtml {
   def write(doc: RichDoc): String = {
-    val out = new StringBuilder
+    val out = new RichWriter
     // the lists open, innermost last, each with its tag
     var lists: List[String] = Nil
     var quoted = false
     def closeLists(to: Int): Unit = while (lists.length > to) {
-      out.append("</li></" + lists.head + ">")
+      out.add("</li></" + lists.head + ">")
       lists = lists.tail
     }
     doc.blocks.foreach { b =>
       if (b.kind != BlockKind.Quote && quoted) {
-        out.append("</blockquote>")
+        out.add("</blockquote>")
         quoted = false
       }
       // a list item: a nested list opened inside the item above it, which stays open
       def item(tag: String, depth: Int): Unit = {
         closeLists(depth + 1)
         if (lists.length == depth + 1 && lists.head != tag) closeLists(depth)
-        if (lists.length == depth + 1) out.append("</li><li>")
+        if (lists.length == depth + 1) out.add("</li><li>")
         else while (lists.length < depth + 1) {
-          out.append("<" + tag + "><li>")
+          out.add("<" + tag + "><li>")
           lists = tag :: lists
         }
-        out.append(inlines(b.inlines))
+        out.add(inlines(b.inlines))
       }
       b.kind match {
         case BlockKind.Bullet(d) => item("ul", d)
@@ -38,26 +38,26 @@ object RichHtml {
         case _ => closeLists(0)
       }
       b.kind match {
-        case BlockKind.Paragraph => out.append("<p>" + inlines(b.inlines) + "</p>")
+        case BlockKind.Paragraph => out.add("<p>" + inlines(b.inlines) + "</p>")
         case BlockKind.Heading(level) =>
           val h = "h" + math.max(1, math.min(3, level)).toString
-          out.append("<" + h + ">" + inlines(b.inlines) + "</" + h + ">")
+          out.add("<" + h + ">" + inlines(b.inlines) + "</" + h + ">")
         case BlockKind.Quote =>
-          if (!quoted) out.append("<blockquote>")
+          if (!quoted) out.add("<blockquote>")
           quoted = true
-          out.append("<p>" + inlines(b.inlines) + "</p>")
+          out.add("<p>" + inlines(b.inlines) + "</p>")
         case BlockKind.Code(language) =>
           val named = if (language.isEmpty) "" else " class=\"language-" + escape(language) + "\""
-          out.append("<pre><code" + named + ">" +
+          out.add("<pre><code" + named + ">" +
             escape(b.text) + "</code></pre>")
-        case BlockKind.Rule => out.append("<hr>")
-        case BlockKind.Picture(image) => out.append("<p>" + picture(image) + "</p>")
+        case BlockKind.Rule => out.add("<hr>")
+        case BlockKind.Picture(image) => out.add("<p>" + picture(image) + "</p>")
         case _ => ()
       }
     }
     closeLists(0)
-    if (quoted) out.append("</blockquote>")
-    out.toString
+    if (quoted) out.add("</blockquote>")
+    out.text
   }
 
   private def inlines(pieces: Vector[RichInline]): String = pieces.map {

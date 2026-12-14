@@ -621,7 +621,9 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
     lastStep = what
     if (joins) steps = steps.updated(at, next -> caret)
     else {
-      steps = (steps.take(at + 1) :+ (next -> caret)).takeRight(RichTextEditor.steps)
+      // the last `RichTextEditor.steps` (drop, not takeRight, which the Roku compiler has not)
+      val all = steps.take(at + 1) :+ (next -> caret)
+      steps = all.drop(all.length - RichTextEditor.steps)
       at = steps.length - 1
     }
     show(next, caret)

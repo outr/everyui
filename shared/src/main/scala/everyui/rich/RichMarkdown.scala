@@ -55,7 +55,7 @@ object RichMarkdown {
 
   // the Markdown, and for each block where each of its offsets falls in it (one more than the block is long)
   private def written(doc: RichDoc, typed: Boolean): (String, Vector[Array[Int]]) = {
-    val out = new StringBuilder
+    val out = new RichWriter
     var places = Vector.empty[Array[Int]]
     // each list depth's indent for what is nested in it, from the item last written at that depth
     var indents = Vector.empty[Int]
@@ -70,7 +70,7 @@ object RichMarkdown {
         case (Some(BlockKind.Quote), BlockKind.Quote) => "\n>\n"
         case _ => "\n\n"
       }
-      out.append(gap)
+      out.add(gap)
       if (listDepth.isEmpty) {
         indents = Vector.empty
         numbers = Vector.empty
@@ -79,44 +79,50 @@ object RichMarkdown {
       b.kind match {
         case BlockKind.Paragraph => runs(out, b.inlines, place, "", start = true, typed)
         case BlockKind.Heading(level) =>
-          out.append("#" * math.max(1, math.min(3, level)) + " ")
+          out.add("#" * math.max(1, math.min(3, level)) + " ")
           runs(out, b.inlines, place, "", start = false, typed)
         case BlockKind.Quote =>
-          out.append("> ")
+          out.add("> ")
           runs(out, b.inlines, place, "> ", start = true, typed)
         case BlockKind.Code(language) =>
           val code = b.text
           val fence = "`" * math.max(3, longest(code, '`') + 1)
-          out.append(fence + language + "\n")
+          out.add(fence + language + "\n")
+          val from = out.length
           var k = 0
           while (k <= code.length) {
-            place(k) = out.length
-            if (k < code.length) out.append(code.charAt(k))
+            place(k) = from + k
             k += 1
           }
-          out.append("\n" + fence)
+          out.add(code + "\n" + fence)
         case BlockKind.Rule =>
           place(0) = out.length
-          out.append("---")
+          out.add("---")
         case BlockKind.Picture(image) =>
           place(0) = out.length
-          out.append(picture(image))
+          out.add(picture(image))
         case kind =>
           val depth = listDepth.getOrElse(0)
           val indent = (0 until depth).map(d => indents.lift(d).getOrElse(2)).sum
           val ordered = kind.isInstanceOf[BlockKind.Numbered]
-          numbers = numbers.take(depth + 1).padTo(depth + 1, 0)
+          numbers = sized(numbers, depth + 1, 0)
           val number = if (ordered && previous.exists(p => sameList(p, kind, depth))) numbers(depth) + 1 else 1
           numbers = numbers.updated(depth, if (ordered) number else 0)
           val marker = if (ordered) number.toString + ". " else "- "
-          indents = indents.take(depth).padTo(depth, 2) :+ marker.length
-          out.append(" " * indent + marker)
+          indents = sized(indents, depth, 2) :+ marker.length
+          out.add(" " * indent + marker)
           runs(out, b.inlines, place, " " * (indent + marker.length), start = true, typed)
       }
       places = places :+ place
       previous = Some(b.kind)
     }
-    (out.toString, places)
+    (out.text, places)
+  }
+
+  // the first `n` of `xs`, filled out with `fill` where it has fewer (padTo, which the Roku compiler has not)
+  private def sized(xs: Vector[Int], n: Int, fill: Int): Vector[Int] = {
+    val kept = xs.take(n)
+    if (kept.length < n) kept ++ Vector.fill(n - kept.length)(fill) else kept
   }
 
   // whether a numbered item at `depth` goes on the list `previous` was in (one at the same depth, or nested deeper)
@@ -139,7 +145,7 @@ object RichMarkdown {
   // the marks written as delimiters, outermost first; underline as a tag, code as a span of its own
   private val delimited: List[(Mark, String)] = List(Mark.Bold -> "**", Mark.Italic -> "*", Mark.Strike -> "~~")
 
-  private def runs(out: StringBuilder, inlines: Vector[RichInline], place: Array[Int], continuation: String,
+  private def runs(out: RichWriter, inlines: Vector[RichInline], place: Array[Int], continuation: String,
                    start: Boolean, typed: Boolean): Unit = {
     val pieces = spaced(inlines)
     var open: List[Mark] = Nil
@@ -168,10 +174,10 @@ object RichMarkdown {
       val wanted = piece.marks.filterNot(_ == Mark.Code).toList.sortBy(order)
       // close down to the longest run of open marks this piece keeps, then open the rest
       val keep = open.zip(wanted).takeWhile { case (a, b) => a == b }.length
-      open.drop(keep).reverse.foreach(m => out.append(closing(m)))
+      open.drop(keep).reverse.foreach(m => out.add(closing(m)))
       open = open.take(keep)
       wanted.drop(keep).foreach { m =>
-        out.append(opening(m))
+        out.add(opening(m))
         lineStart = false
       }
       open = open ++ wanted.drop(keep)
@@ -181,12 +187,10 @@ object RichMarkdown {
           // a space each side where a backtick or a space at both ends would be taken for the span's own
           val padded = t.startsWith("`") || t.endsWith("`") || (t.startsWith(" ") && t.endsWith(" ") && t.trim.nonEmpty)
           val pad = if (padded) " " else ""
-          out.append(ticks + pad)
-          t.indices.foreach { k =>
-            place(at + k) = out.length
-            out.append(if (t.charAt(k) == '\n') ' ' else t.charAt(k))
-          }
-          out.append(pad + ticks)
+          out.add(ticks + pad)
+          val from = out.length
+          t.indices.foreach(k => place(at + k) = from + k)
+          out.add(t.replace('\n', ' ') + pad + ticks)
           at += t.length
           lineStart = false
         case Text(t, _) =>
@@ -194,23 +198,23 @@ object RichMarkdown {
             place(at + k) = out.length
             val c = t.charAt(k)
             if (c == '\n') {
-              out.append((if (typed) "\n" else "\\\n") + continuation)
+              out.add((if (typed) "\n" else "\\\n") + continuation)
               lineStart = true
             }
             else {
-              out.append(escaped(t, k, lineStart))
+              out.add(escaped(t, k, lineStart))
               lineStart = false
             }
           }
           at += t.length
         case Image(image, _) =>
           place(at) = out.length
-          out.append(picture(image))
+          out.add(picture(image))
           at += 1
           lineStart = false
       }
     }
-    open.reverse.foreach(m => out.append(closing(m)))
+    open.reverse.foreach(m => out.add(closing(m)))
     place(at) = out.length
   }
 
@@ -253,7 +257,7 @@ object RichMarkdown {
       image.width.map(w => " width=\"" + number(w) + "\"").getOrElse("") +
       image.height.map(h => " height=\"" + number(h) + "\"").getOrElse("") + ">"
 
-  private def number(d: Double): String = if (d == math.rint(d)) d.toLong.toString else d.toString
+  private def number(d: Double): String = if (d == math.floor(d)) d.toLong.toString else d.toString
 
   private def attribute(s: String): String =
     s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
@@ -367,10 +371,41 @@ object RichMarkdown {
   }
 
   private def imageTag(source: String): Option[RichImage] = {
-    val attr = """([a-zA-Z]+)\s*=\s*"([^"]*)"""".r
-    val found = attr.findAllMatchIn(source).map(m => m.group(1).toLowerCase -> unattribute(m.group(2))).toMap
+    val found = attributes(source).toMap
     found.get("src").map(src => RichImage(src, found.getOrElse("alt", ""),
       found.get("width").flatMap(_.toDoubleOption), found.get("height").flatMap(_.toDoubleOption)))
+  }
+
+  // each name="value" in a tag, in order, its name in lower case: a hand scan for what the pattern
+  // ([a-zA-Z]+)\s*=\s*"([^"]*)" finds (the Roku compiler has no findAllMatchIn)
+  private def attributes(source: String): Vector[(String, String)] = {
+    def letter(c: Char): Boolean = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+    def blank(c: Char): Boolean = c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\u000b'
+    def blanks(from: Int): Int = {
+      var j = from
+      while (j < source.length && blank(source.charAt(j))) j += 1
+      j
+    }
+    var found = Vector.empty[(String, String)]
+    var i = 0
+    while (i < source.length) {
+      if (!letter(source.charAt(i))) i += 1
+      else {
+        val start = i
+        while (i < source.length && letter(source.charAt(i))) i += 1
+        val name = source.substring(start, i)
+        val equals = blanks(i)
+        if (equals < source.length && source.charAt(equals) == '=') {
+          val quote = blanks(equals + 1)
+          val end = if (quote < source.length && source.charAt(quote) == '"') source.indexOf('"', quote + 1) else -1
+          if (end >= 0) {
+            found = found :+ (name.toLowerCase -> unattribute(source.substring(quote + 1, end)))
+            i = end + 1
+          }
+        }
+      }
+    }
+    found
   }
 
   private def lone(s: String): Boolean =
