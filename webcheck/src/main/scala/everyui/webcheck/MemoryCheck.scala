@@ -14,13 +14,15 @@ import java.nio.file.{Files, Path, Paths}
   * or more readings taken straight after a collection (`HeapProfiler.collectGarbage`); the DOM nodes and event
   * listeners (`Performance.getMetrics`); the live components (`Component.liveNow`). Then another step, read again, and
   * the rig taken apart, read once more. A unit costs the difference between the two steps over the step, so what the
-  * first of them set up once is left out; "components left" is what taking the rig apart did not let go, per unit. Where the
-  * case shows a clock (`MemoryRig.tick`), it is moved on `ticks` seconds before the rig is taken apart, each let draw,
-  * and the DOM nodes the page made meanwhile counted, per unit and second ("nodes made per tick"; a MutationObserver's
-  * added nodes, with what each holds): a line whose time moves on writes its words in place, and makes nothing. So are
-  * its role and ARIA attributes written meanwhile ("aria writes per tick"): a name that followed the clock would be
-  * written each second, and a screen reader on it could say it again each time, where its time belongs in its
-  * description, which is words in place.
+  * first of them set up once is left out; "components left" is what taking the rig apart did not let go, per unit, and
+  * "theme reactions left" the same of the reactions held by the theme's and the language's values (`ThemeReactions`):
+  * a view dropped undisposed and still bound to one, which holds it and all it held for as long as the page is open.
+  * Where the case shows a clock (`MemoryRig.tick`), it is moved on `ticks` seconds before the rig is taken apart, each
+  * let draw, and the DOM nodes the page made meanwhile counted, per unit and second ("nodes made per tick"; a
+  * MutationObserver's added nodes, with what each holds): a line whose time moves on writes its words in place, and
+  * makes nothing. So are its role and ARIA attributes written meanwhile ("aria writes per tick"): a name that followed
+  * the clock would be written each second, and a screen reader on it could say it again each time, where its time
+  * belongs in its description, which is words in place.
   *
   * Each case taken apart must hold no player (`everyuiMemory.media()`: the page's elements with a source, hls.js's
   * players, `MediaSupport.held`): one that does fails the check, whatever its numbers.
@@ -32,7 +34,7 @@ import java.nio.file.{Files, Path, Paths}
   */
 object MemoryCheck extends RapidApp {
   private val columns = Vector("JS heap bytes", "DOM heap bytes", "DOM nodes", "listeners", "components",
-    "components left", "nodes made per tick", "aria writes per tick")
+    "components left", "nodes made per tick", "aria writes per tick", "theme reactions left")
   /** How far over its baseline each measure may go: a tenth. Blink's heap had a quarter while it moved by up to a
     * quarter from run to run, which was a transcript's hidden spinner turning (`RenderNode.setMotion`) and its clock
     * (`collections`); read as it is now, it moves by a few bytes in ten runs. */
@@ -147,9 +149,10 @@ object MemoryCheck extends RapidApp {
         println("[memory] HELD " + name + ": after it was taken apart, " + players(0) + " elements with a source, " +
           players(1) + " hls.js players, MediaSupport.held " + players(2))
       }
-      val per = second.indices.map(i => (second(i) - first(i)) / step).toVector
+      // (the reactions on the theme counted only as left: a step's views hold theirs while they show)
+      val per = (0 until 5).map(i => (second(i) - first(i)) / step).toVector
       val row = MemoryRow(name, unit, per :+ (after(4) - before(4)) / (2 * step) :+
-        ticking._1 / (ticks * 2 * step) :+ ticking._2 / (ticks * 2 * step))
+        ticking._1 / (ticks * 2 * step) :+ ticking._2 / (ticks * 2 * step) :+ (after(5) - before(5)) / (2 * step))
       println("[memory] " + name + ": " + columns.indices.map(i => columns(i) + " " +
         MemoryTable.show(columns(i), row.values(i))).mkString(", "))
       System.out.flush()
@@ -197,12 +200,13 @@ object MemoryCheck extends RapidApp {
     heaps <- collected(browser, Vector.empty)
     metrics <- browser.send("Performance.getMetrics")
     live <- browser.eval("return everyuiMemory.live()")
+    themed <- browser.eval("return everyuiMemory.themeReactions()")
     _ <- browser.eval("(window.everyuiStilled || []).forEach(v => v.play().catch(() => {})); window.everyuiStilled = []; " +
       "return 0")
   } yield {
     val named = metrics.result.value("metrics").asVector.map(m => m("name").asString -> m("value").asDouble).toMap
     Vector(heaps.map(_._1).min, heaps.map(_._2).min, named("Nodes"), named("JSEventListeners"),
-      live("result")("value").asDouble)
+      live("result")("value").asDouble, themed("result")("value").asDouble)
   }
 
   // the heaps read straight after a collection, again, until there have been `collections` readings and the least of

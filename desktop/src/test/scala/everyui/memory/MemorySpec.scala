@@ -10,9 +10,12 @@ import java.nio.file.{Files, Path, Paths}
 
 /** What EveryUI's components cost on the desktop, case by case (`MemoryCases`, the cases the web's memory check
   * measures), held to tools/memory-baseline-desktop.md: per unit, the components made, the JavaFX nodes under the
-  * window and the components a case taken apart did not let go, which are the same on every run, in any company. Each
-  * is the difference between the case's rig with a step of its units and with two, over the step, so what the first of
-  * them sets up once is left out. One over its baseline by more than a tenth fails.
+  * window and the components a case taken apart did not let go, which are the same on every run, in any company. So
+  * are the reactions it left on the theme's and the language's values (`ThemeReactions`: a view dropped undisposed and
+  * still bound to one, held with all it held for as long as the app runs) and the message views it left undisposed,
+  * which no case may leave at all. Each is the difference between the case's rig with a step of its units and with
+  * two, over the step, so what the first of them sets up once is left out. One over its baseline by more than a tenth
+  * fails.
   *
   * The heap the units hold (used after collecting three times) is written beside them, within a percent from run to
   * run alone, but not held to anything: run after the rest of the suite, what a transcript keeps of a message off its
@@ -22,8 +25,10 @@ import java.nio.file.{Files, Path, Paths}
   *
   * With EVERYUI_MEMORY_BASELINE=1 in the environment the run's table is written as the baseline instead. */
 class MemorySpec extends FxSpec {
-  private val columns = Vector("components", "JavaFX nodes", "components left", "heap bytes")
-  private val held = Vector("components", "JavaFX nodes", "components left")
+  private val columns = Vector("components", "JavaFX nodes", "components left", "heap bytes", "theme reactions left",
+    "message views left")
+  private val held = Vector("components", "JavaFX nodes", "components left", "theme reactions left",
+    "message views left")
   private val baselineFile = Paths.get("tools", "memory-baseline-desktop.md")
   private val updating = sys.env.get("EVERYUI_MEMORY_BASELINE").contains("1")
   private val baseline =
@@ -77,11 +82,13 @@ class MemorySpec extends FxSpec {
     ManagementFactory.getMemoryMXBean.getHeapMemoryUsage.getUsed.toDouble
   }
 
-  // the live components, the nodes under the window, the heap used, and the live components by kind
+  // the live components, the nodes under the window, the heap used, the reactions on the theme, and the live
+  // components by kind
   private def read(): (Vector[Double], Map[String, Int]) = {
     settle()
     val (live, fxNodes, byKind) = fx((Component.liveNow.toDouble, nodes(Host.root).toDouble, Component.liveByKind()))
-    (Vector(live, fxNodes, heap()), byKind)
+    val themed = fx(ThemeReactions.count().toDouble)
+    (Vector(live, fxNodes, heap(), themed), byKind)
   }
 
   private def measure(c: MemoryCase): MemoryRow = {
@@ -100,7 +107,7 @@ class MemorySpec extends FxSpec {
       rig.root.dispose()
     }
     val (after, afterKinds) = read()
-    val per = (second.indices.map(i => (second(i) - first(i)) / c.step)).toVector
+    val per = ((0 until 3).map(i => (second(i) - first(i)) / c.step)).toVector
     val made = secondKinds.keySet.toList.map(k => k -> (secondKinds(k) - firstKinds.getOrElse(k, 0)).toDouble / c.step)
       .filter(_._2 > 0.0).sortBy(-_._2)
     kinds = kinds :+ ("- " + c.name + ", per " + c.unit + ": " + made.map((k, n) => k + " " +
@@ -109,7 +116,10 @@ class MemorySpec extends FxSpec {
     val left = afterKinds.keySet.toList.map(k => k -> (afterKinds(k) - beforeKinds.getOrElse(k, 0))).filter(_._2 > 0)
     if (left.nonEmpty) kinds = kinds :+ ("  - left, of " + (2 * c.step).toString + " " + c.unit + "s: " +
       left.sortBy(-_._2).map((k, n) => k + " " + n.toString).mkString(", "))
-    MemoryRow(c.name, c.unit, Vector(per(0), per(1), (after(0) - before(0)) / (2 * c.step), per(2)))
+    // what taking it apart left on the theme, and the message views it left undisposed
+    val views = afterKinds.getOrElse("MessageView", 0) - beforeKinds.getOrElse("MessageView", 0)
+    MemoryRow(c.name, c.unit, Vector(per(0), per(1), (after(0) - before(0)) / (2 * c.step), per(2),
+      (after(3) - before(3)) / (2 * c.step), views.toDouble / (2 * c.step)))
   }
 
   "EveryUI's memory on the desktop" should {
@@ -118,6 +128,8 @@ class MemorySpec extends FxSpec {
         val row = measure(c)
         rows = rows :+ row
         info(columns.indices.map(i => columns(i) + " " + MemoryTable.show(columns(i), row.values(i))).mkString(", "))
+        // (no case may leave a message view, whatever its baseline: one left held its whole message)
+        row.values(columns.indexOf("message views left")) shouldBe 0.0
         if (!updating) baseline.foreach { b =>
           MemoryTable(held, Vector(MemoryRow(row.name, row.unit, held.map(h => row.values(columns.indexOf(h))))))
             .over(b, _ => 0.1, (_, _) => 0.01) shouldBe Vector.empty

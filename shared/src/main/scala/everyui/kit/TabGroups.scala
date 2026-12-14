@@ -271,7 +271,12 @@ class TabGroups[K](val label: K => String, val content: K => Component, val id: 
   /** `k` marked as holding unsaved work, or not: a dot after its label on every tab of it, and on any opened after. */
   def dirty(k: K, on: Boolean): Unit = {
     dirtyKeys @= (if (on) dirtyKeys() + k else dirtyKeys() - k)
-    tab(k).foreach(t => t.marker @= (if (on) Some(TabGroups.dirtyDot()) else None))
+    // (the dot it had let go: bound to the theme's colour, one dropped stayed held by it)
+    tab(k).foreach { t =>
+      val was = t.marker()
+      t.marker @= (if (on) Some(TabGroups.dirtyDot()) else None)
+      was.foreach(_.dispose())
+    }
   }
 
   /** Whether `k` is marked as holding unsaved work (`dirty`). */

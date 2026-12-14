@@ -76,13 +76,15 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   private def ownsOver(item: StackItem[MessageCtx]): Boolean = overItems.exists(_ eq item)
   private def ownsUnder(item: StackItem[MessageCtx]): Boolean = underItems.exists(_ eq item)
 
-  private val name: TextView = new TextView {
+  // the author's name, over everybody else's messages alone: one made for the person's own was never placed, and its
+  // binding to the theme held the whole view for as long as the page was open
+  private val name: Option[TextView] = if (m.self) None else Some(ownView(new TextView {
     content @= m.author.name
     direction @= TextDirection.Auto
     font.size @= messageLook.namePoints
     font.weight @= FontWeight.SemiBold
     color := Theme.text()
-  }
+  }))
   private val when: TextView = new TextView {
     content := m.time.map(t => ChatTime.relative(t, now(), dated)).getOrElse("")
     direction @= TextDirection.Auto
@@ -90,8 +92,10 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     color := Theme.muted()
   }
   m.time.foreach(t => when.tooltip @= everyui.util.Format.time(t))
-  private val header: Container = if (m.self) Row(messageLook.headerGap, middle = true)(when)
-    else Row(messageLook.headerGap, middle = true)(name, when)
+  private val header: Container = name match {
+    case Some(n) => Row(messageLook.headerGap, middle = true)(n, when)
+    case None => Row(messageLook.headerGap, middle = true)(when)
+  }
   header.visible @= leads
 
   // the words as they are drawn: as the message has them, but while they stream in taken up once a frame however many
@@ -138,7 +142,8 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     color := Theme.muted()
     maxWidth := rowsLook.widest(width)
   }
-  private val footer: Container = Row(messageLook.footerGap, middle = true)(meta)
+  // (placed only where the transcript has a "meta" place under the bubble: taken apart with the view either way)
+  private val footer: Container = ownView(Row(messageLook.footerGap, middle = true)(meta))
   // the small spinner before the meta line while the words are still arriving, made only then: a message done with
   // keeps none, nor its turning
   private var spinner: Option[Spinner] = None
@@ -162,9 +167,9 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
 
   // the reactions under the bubble, made while the transcript shows them: on one line as wide as they are, or wrapped
   // at the bubble's widest
-  private val reacted: Container = new Container {
+  private val reacted: Container = ownView(new Container {
     layout @= Some(everyui.layout.FlowLayout(messageLook.gap, messageLook.gap))
-  }
+  })
   private val reactions: Boolean = ownsUnder(MessageView.reactionsItem)
   private val reactionsShown: Val[Boolean] = own(Val(reactions && reacting && m.reactions().nonEmpty))
   private def pills(): Unit = if (reacting && reactions) {
@@ -657,7 +662,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   }
   faced(narrow())
   narrow.attach(small => faced(small))
-  if (!m.self) MessageView.pressable(name, pressAuthor, answers)
+  name.foreach(n => MessageView.pressable(n, pressAuthor, answers))
   size.width := width
   children ++= List(header, bubble) ++ (if (reactions) List(reacted) else Nil) ++
     (if (ownsUnder(MessageView.metaItem)) List(footer) else Nil)

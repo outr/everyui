@@ -61,6 +61,9 @@ object WidgetConfigure {
     val parts: Vector[Component] = Vector(TextView(kind.name, Theme.typeScale().size(Theme.typeScale().title, 22.0)),
       TextView.wrapped(kind.description, width, Theme.typeScale().size(Theme.typeScale().body, 14.0), Theme.muted())) ++
       groups ++ settings ++ (if (kind.privacy) Vector(counts) else Vector.empty) :+ buttons
-    Column(Theme.density().of(12.0), padding = Theme.density().of(16.0))(parts*)
+    val column = Column(Theme.density().of(12.0), padding = Theme.density().of(16.0))(parts*)
+    // (the counts-only box, made for every kind and shown for a private one alone, taken apart with the rest)
+    column.ownView(counts)
+    column
   }
 }

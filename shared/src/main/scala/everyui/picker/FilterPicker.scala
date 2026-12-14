@@ -143,11 +143,12 @@ class FilterPicker[T](query: String => Task[Vector[T]], keyOf: T => String, labe
   }
   // words to find with, never a sign-in's: kept out of autofill and the password managers
   field.autofill @= Some(Autofill.Off)
-  /** The options' toggle buttons, at the field's end: those for the segment chosen. Empty without `toggles`. */
-  val toggleBar: Container = new Container {
+  /** The options' toggle buttons, at the field's end: those for the segment chosen. Empty without `toggles`, and then
+    * never placed, but taken apart with the picker all the same. */
+  val toggleBar: Container = ownView(new Container {
     layout @= Some(HorizontalLayout(Theme.density().of(4.0), middle = true))
     children ++= toggles.map(button)
-  }
+  })
   /** The second field, under the field, where there is one: shown for its segments. */
   val extraInput: Option[SearchField] = extraField.map { f =>
     new SearchField(f.placeholder, across - pickerPad * 2.0, MaterialIcon.FilterList) {

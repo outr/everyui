@@ -69,6 +69,16 @@ class Component(val node: RenderNode) {
     onDispose(() => to.reactions -= reaction)
   }
 
+  /** `view`, one this made, disposed of with this where it is in no container then: one made for a place it may never
+    * be put in (shown on one branch alone, held aside while another stands in for it, taken out and kept) is reached by
+    * no container's dispose, and a binding of its to something that lives on (`color := Theme.text()`) held it, and
+    * through it this and all this holds, for as long as that lived. One in a container then is taken apart with it, and
+    * one disposed of already is passed by. */
+  def ownView[C <: Component](view: C): C = {
+    onDispose(() => if (view.parent().isEmpty) view.dispose())
+    view
+  }
+
   /** The properties made for this component so far (a lazy one is made on first use), for `dispose` to unbind: an
     * array grown as it fills, the newest last, where a list cost a cell for each. */
   private var owned: Array[Val[?]] = null

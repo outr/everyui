@@ -15,6 +15,7 @@ import scala.scalajs.js as sjs
   *  - `add(n)`: `n` more of its units;
   *  - `tick()`: its clock moved on a second, where it shows one, and whether it does;
   *  - `live()`: `Component.liveNow`;
+  *  - `themeReactions()`: the reactions held by the theme's and the language's values (`ThemeReactions`);
   *  - `media()`: what holds a player: the page's elements with a source, hls.js's players (`WebMedia.held`), and
   *    `MediaSupport.held`;
   *  - `dispose()`: the rig off the screen and taken apart. */
@@ -58,6 +59,7 @@ object MemoryPage {
       add = ((n: Int) => rig.foreach(_.add(n))): sjs.Function1[Int, Unit],
       tick = (() => rig.exists(_.tick())): sjs.Function0[Boolean],
       live = (() => Component.liveNow): sjs.Function0[Int],
+      themeReactions = (() => ThemeReactions.count()): sjs.Function0[Int],
       media = (() => sjs.Array(WebMedia.held._1, WebMedia.held._2, MediaSupport.held)): sjs.Function0[sjs.Array[Int]],
       dispose = (() => rig.foreach { r =>
         ui.children -= r.root

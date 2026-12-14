@@ -183,6 +183,16 @@ taken apart before what it holds, so nothing is measured, laid out or sized agai
 (`[dispose] dialog Container taken apart: 24 components in 52 ms over 5 turns, 1208 ms from start to end`) gives the
 time its slices took first; the rest is whatever ran between them, a screen opening meanwhile.
 
+A component's own parts that may never be placed (one shown on one branch alone, held aside while another stands in
+its place, swapped out as something changes) are reached by no container's `dispose`, and one bound to the theme held
+itself and the whole component through it: a person's own message kept its MessageView so, by a name never shown.
+`ownView(view)` disposes of such a part with its maker unless it is in a container then (which takes it apart in turn)
+or disposed of already (0.1.93):
+
+```scala
+private val footer: Container = ownView(Row(8.0, middle = true)(meta))   // placed only where the meta line is
+```
+
 ### Moving a component to another container
 
 A component put in another container (`children @=`, `+=`, `++=`, `replaceMaking`, `bind`) leaves the one it was in,

@@ -61,8 +61,9 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
     size.height @= activityLook.mark
     children ++= List(spinner, glyph)
   }
-  // (out of the line while a lead stands in its place, kept to be put back, and taken apart with the view)
-  Component.heldAside(status)
+  // (out of the line while a lead stands in its place, kept to be put back, and taken apart with the view whether it
+  // is in the line then or not: disposed only while a lead stood, one left out as the lead came and went was kept)
+  ownView(Component.heldAside(status))
   spinner.position.left @= (activityLook.mark - activityLook.spinner) / 2.0
   spinner.position.top @= (activityLook.mark - activityLook.spinner) / 2.0
 
@@ -264,7 +265,7 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
   private val bodyHeight: Var[Double] = own(Var(0.0))
   private val lineHeight: Var[Double] = own(Var(0.0))
   // (out of the box while there is no body, and taken apart with this whether it is in it or not)
-  private val clip: Container = Component.heldAside(new Container)
+  private val clip: Container = ownView(Component.heldAside(new Container))
   private var words: Option[Component] = None
   private def write(): Unit = if (words.isEmpty && hasBody()) {
     val made = render(own(Val(a.body())), own(Val(bodyWidest())))
@@ -360,8 +361,6 @@ class ActivityView(a: ChatEntry.Activity, width: => Double, details: () => Optio
     case ActivityLead.Person(_) | ActivityLead.Icon(_) => lead(a.lead())
     case _ => ()
   }
-  onDispose(() => if (leading().nonEmpty) status.dispose())
-  onDispose(() => clip.dispose())
 
   box.position.left := ListRow.along(rowsLook.indent(width), box.size.width(), width)
   box.position.top @= rowsLook.lineGap + activityLook.rowGap

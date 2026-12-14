@@ -151,6 +151,9 @@ class ImageViewer(sources: List[String], start: Int, closed: () => Unit = () => 
       override def keysListed: List[everyui.keymap.Command] = ImageViewer.keys.listed(keyCtx)
       children ++= List(leaving, view, pill) ++ (if (saves) List(save) else Nil)
     }
+    // (the download button, where it does not show, taken apart with the viewer all the same: bound to the screen's
+    // width, it was held by it)
+    panel.ownView(save)
     def local(e: PointerEvent): (Double, Double) = (e.x - panel.absoluteLeft, e.y - panel.absoluteTop)
     // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
     panel.event.key.down.attach(k => panel.keysFor(k).foreach(f => f()))

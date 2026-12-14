@@ -31,7 +31,7 @@ class AttachmentChip(val attachment: Attachment, removeLabel: String, remove: ()
   tile.children += glyph
   attachment.preview.filter(_ => attachment.image).foreach { source =>
     Image(source).map { loaded =>
-      if (loaded.width > 0.0 && loaded.height > 0.0) {
+      if (!takenApart && loaded.width > 0.0 && loaded.height > 0.0) {
         val scale = math.min(side / loaded.width, side / loaded.height)
         val picture = new ImageView
         picture.sizedByPicture @= false
@@ -43,6 +43,8 @@ class AttachmentChip(val attachment: Attachment, removeLabel: String, remove: ()
         picture.position.top @= (side - loaded.height * scale) / 2.0
         tile.children -= glyph
         tile.children += picture
+        // (the icon it stood in for let go: bound to the theme's colour, it was held by it)
+        glyph.dispose()
       }
     }.startUnit()
   }

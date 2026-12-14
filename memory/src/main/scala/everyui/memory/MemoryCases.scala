@@ -2,7 +2,7 @@ package everyui.memory
 
 import everyui.Color
 import everyui.chart.{BarChart, DonutChart, Heatmap, LineChart, Meter, Series, StatTile}
-import everyui.chat.{ActivityStatus, ChatEntry, ChatTime, Participant, Transcript}
+import everyui.chat.{ActivityLead, ActivityStatus, ChatEntry, ChatTime, Participant, Transcript}
 import everyui.component.{Button, Component, Container, ImageView, ScrollContainer, TextView, VideoView}
 import everyui.font.MaterialIcon
 import everyui.kit.TabGroups
@@ -45,6 +45,9 @@ object MemoryCases {
     MemoryCase("Transcript, tool call running", "message", 20, () => runningCalls()),
     MemoryCase("Transcript in 900 px, plain", "message", 200,
       () => transcript(i => message(i, "Sounds good, go ahead."), height = 900.0)),
+    // messages scrolled past, their rows made again for those after, and what was kept for them let go: what a long
+    // conversation open for days does, which kept a person's every own message whole (`ThemeReactions`)
+    MemoryCase("Transcript, scrolled past and let go, own and others'", "message", 60, () => scrolledPast()),
     MemoryCase("BarChart, 7 days by 3 series", "chart", 10, () => stacked(i => sized(BarChart(days,
       (0 until 3).toVector.map(s => Series("Series " + s.toString,
         days.indices.toVector.map(d => ((d + s + i) % 7 + 1).toDouble))))))),
@@ -290,6 +293,44 @@ object MemoryCases {
       made += n
     }
   }
+
+  // a transcript a window tall, given its messages a few at a time and kept at its end, so each is drawn and then
+  // scrolled past, its row made again for those after: the person's own and an agent's in turn, now and then a tool
+  // call led by the agent's face (its status mark held aside while the face stands in its place), and whatever is kept
+  // for an entry let go as soon as it is out of sight (`Transcript.evictAfter`)
+  private def scrolledPast(): MemoryRig = new MemoryRig {
+    private val entries = Var(Vector.empty[ChatEntry])
+    private val t = new Transcript(entries)
+    t.size.width @= 800.0
+    t.size.height @= 400.0
+    t.evictAfter @= Some(scala.concurrent.duration.Duration.Zero)
+    private var made = 0
+    def root: Component = t
+    def add(n: Int): Unit = {
+      var left = n
+      while (left > 0) {
+        val few = math.min(3, left)
+        entries @= entries() ++ (made until made + few).map(passing)
+        made += few
+        left -= few
+        t.list.scrollTop(t.list.total)
+        t.list.refresh()
+      }
+    }
+  }
+
+  private val person = Participant("person", "Ada")
+
+  private def passing(i: Int): ChatEntry =
+    if (i % 5 == 4) {
+      val a = ChatEntry.activity("p" + i.toString, "Read `Transcript.scala`", ActivityStatus.Succeeded,
+        Some(ChatEntry.textDetails("Transcript.scala", "1,800 lines")), Some(1790000000000L + i * 60000L))
+      a.lead @= ActivityLead.Person(agent)
+      a
+    }
+    else if (i % 2 == 0) ChatEntry.message("p" + i.toString, person, self = true, "And the Android side?",
+      Some(1790000000000L + i * 60000L))
+    else ChatEntry.message("p" + i.toString, agent, self = false, paragraph, Some(1790000000000L + i * 60000L))
 
   private val agent = Participant("agent", "Coder")
 

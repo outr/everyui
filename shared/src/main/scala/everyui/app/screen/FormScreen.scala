@@ -77,6 +77,9 @@ trait FormScreen extends UIScreen {
     card.children.bind(
       List(top) ++ present(fields) ++ (if (error().nonEmpty) List(errorBox) else Nil) ++
         (if (notice().nonEmpty) List(noticeBox) else Nil) ++ present(actions) ++ present(links))(c => c)
+    // (the boxes out of the card while they have nothing to say taken apart with it all the same)
+    card.ownView(errorBox)
+    card.ownView(noticeBox)
     val scroll = new ScrollContainer
     // the card's least room from the screen's edges (`Theme.density`), read as it is made
     val sideRoom = Theme.density().of(16.0)

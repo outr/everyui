@@ -45,13 +45,14 @@ class DialogPanel(title: String, body: List[Component], actions: List[DialogActi
   private val across: Var[Double] = own(Var(math.min(math.max(wide, widest() + margin * 2.0 + DialogPanel.ring * 2.0),
     window.root.size.width() - panelLook.screenSides)))
   private val inner: Val[Double] = own(Val(across() - margin * 2.0))
-  private val heading = new TextView {
+  // (placed only where there is a title: taken apart with the panel either way)
+  private val heading = ownView(new TextView {
     content @= title
     font.size @= panelLook.titlePoints
     font.weight @= FontWeight.Bold
     color := Theme.text()
     maxWidth := inner()
-  }
+  })
   private val stack = new Container {
     size.width := inner()
     layout @= Some(VerticalLayout(panelLook.gap))
