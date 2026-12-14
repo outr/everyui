@@ -18,8 +18,7 @@ object DpapiFailure {
 
   /** The errors a session gets where the account's master key is out of its reach (no signed-in profile). */
   private def noProfile(code: Int): Boolean = code match {
-    case FileNotFound | PathNotFound | AccessDenied | NoSuchLogonSession | BadKeyState | NoKey | DelegationRequired =>
-      true| PathNotFound | AccessDenied | NoSuchLogonSession | BadKeyState | NoKey | DelegationRequired => true
+    case FileNotFound | PathNotFound | AccessDenied | NoSuchLogonSession | BadKeyState | NoKey | DelegationRequired => true
     case _ => false
   }
 

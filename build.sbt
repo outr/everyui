@@ -1247,7 +1247,8 @@ lazy val webcheck = (project in file("webcheck"))
     // the passkey page a desktop app hands its passkeys to (PasskeyPageCheck), as a server serves it
     // and a web bundle's manifest and the headers it is served with (WorkerCheck)
     Compile / unmanagedSources ++= Seq("PasskeyPage.scala", "WellKnownAnswer.scala", "BundleManifest.scala", "BundleFile.scala",
-      "BundleWorker.scala", "BundleJson.scala", "BundlePolicy.scala", "BundlePolicyOptions.scala")
+      "BundleWorker.scala", "BundleJson.scala", "BundlePolicy.scala", "BundlePolicyOptions.scala",
+      "FramePolicyOptions.scala")
       .map(n => (file("seo") / "src" / "main" / "scala" / "everyui" / "seo" / n).getAbsoluteFile),
     // the web app's worker, as an app's build writes it (NoticeCheck)
     Compile / unmanagedSources ++= Seq("WebApp.scala", "WebAppManifest.scala", "WebAppIcon.scala", "WebPushText.scala",
