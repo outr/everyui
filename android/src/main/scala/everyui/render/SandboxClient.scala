@@ -19,14 +19,7 @@ class SandboxClient(forms: Boolean, sandbox: WebSandbox) extends PageClient(sand
 
   override def shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse = {
     val url = request.getUrl
-    if (url.getHost == WebSandbox.Host) {
-      val path = Option(url.getPath).getOrElse("").stripPrefix("/")
-      sandbox.served(path) match {
-        case Some((in, mime)) => new WebResourceResponse(mime, "UTF-8", in)
-        case None => new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
-          new java.util.HashMap[String, String](), new java.io.ByteArrayInputStream(Array.emptyByteArray))
-      }
-    }
+    if (url.getHost == WebSandbox.Host) sandbox.answer(request)
     else if (forms || !request.isForMainFrame || request.getMethod != "POST") null
     else new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", new java.util.HashMap[String, String](),
       new java.io.ByteArrayInputStream(Array.emptyByteArray))

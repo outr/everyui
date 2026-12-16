@@ -3265,8 +3265,9 @@ object Platform {
   /** The page's language (`zh-Hant`), which the browser chooses CJK faces by. */
   def setLanguage(code: String): Unit = dom.document.documentElement.setAttribute("lang", code.replace("_", "-"))
 
-  /** A page has one thread: the work is done at once, and what it hands back by `later` comes on a turn after. */
-  def offThread(f: () => Unit): Unit = f()
+  /** A page has one thread: the work is done at once, and what it hands back by `later` comes on a turn after. A throw
+    * out of it is caught and told (`Errors.onCallbackThrow`, as "Platform.offThread"), as on the other platforms. */
+  def offThread(f: () => Unit): Unit = everyui.error.Errors.callback("Platform.offThread", f)
 
   /** Whether this is the thread that draws: the only one there is here. */
   def onDrawingThread(): Boolean = true
@@ -3275,7 +3276,7 @@ object Platform {
 
   def later(f: () => Unit): Unit = {
     if (everyui.debug.Debug.events) everyui.debug.DebugEvents.later()
-    dom.window.setTimeout(() => f(), 0)
+    dom.window.setTimeout(() => everyui.error.Errors.callback("Platform.later", f), 0)
   }
   /** `f` once what is running now is done, before the browser draws (a microtask): what follows from it is drawn in
     * the same frame, where `later` can come after a frame drawn in between. */
@@ -3283,7 +3284,7 @@ object Platform {
   /** `f` once `seconds` have passed. */
   def after(seconds: Double, f: () => Unit): Unit = {
     if (everyui.debug.Debug.events) everyui.debug.DebugEvents.after(seconds)
-    dom.window.setTimeout(() => f(), seconds * 1000.0)
+    dom.window.setTimeout(() => everyui.error.Errors.callback("Platform.after", f), seconds * 1000.0)
   }
 
   /** A value kept across visits (`localStorage`), or "" when there is none. */
@@ -3300,6 +3301,14 @@ object Platform {
 
   def saveSetting(name: String, value: String): Unit =
     if (value.isEmpty) dom.window.localStorage.removeItem(name) else dom.window.localStorage.setItem(name, value)
+  /** Keep `value` under `name` before this returns ("" forgets it): `localStorage` is written as it is set, as
+    * `saveSetting` writes it, the browser keeping it as durably as a page can. Whether it was kept: false where the
+    * browser refused it (its storage full, or none to the page). */
+  def saveSettingNow(name: String, value: String): Boolean =
+    try {
+      saveSetting(name, value)
+      true
+    } catch { case t: Throwable => log("The setting " + name + " was not written: " + WebErrors.message(t)); false }
 
   /** The device's own store of documents (see [[everyui.store.Store]]).
     *

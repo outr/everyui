@@ -1286,8 +1286,9 @@ object Platform {
   def online: reactify.Val[Boolean] = onlineNow
 
   /** A channel's interface has the render thread alone: the work is done at once, and what it hands back by `later`
-    * comes on a turn after. */
-  def offThread(f: () => Unit): Unit = f()
+    * comes on a turn after. A throw out of it is caught and told (`Errors.onCallbackThrow`, as
+    * "Platform.offThread"), as on the other platforms. */
+  def offThread(f: () => Unit): Unit = everyui.error.Errors.callback("Platform.offThread", f)
   /** Whether this is the thread that draws: the only one there is here. */
   def onDrawingThread(): Boolean = true
   /** Whether `node` is read on the thread that draws rather than here: never, this being it. */
@@ -1297,14 +1298,14 @@ object Platform {
     * setTimeout gives, and what keeps a chain of callbacks from nesting into a Roku's small stack. */
   def later(f: () => Unit): Unit = {
     if (everyui.debug.Debug.events) everyui.debug.DebugEvents.later()
-    uiLater(f)
+    uiLater(() => everyui.error.Errors.callback("Platform.later", f))
   }
   /** `f` once what is running now is done: `later` here. */
   def afterTurn(f: () => Unit): Unit = later(f)
   /** `f` once `seconds` have passed, from a Timer of its own. */
   def after(seconds: Double, f: () => Unit): Unit = {
     if (everyui.debug.Debug.events) everyui.debug.DebugEvents.after(seconds)
-    uiAfter(seconds, f)
+    uiAfter(seconds, () => everyui.error.Errors.callback("Platform.after", f))
   }
 
   /** A packaged file (`pkg:/l10n/app_en.arb`), read at once. */
@@ -1331,6 +1332,9 @@ object Platform {
   def secretThen(name: String, got: String => Unit): Unit = got(secret(name))
 
   def saveSetting(name: String, value: String): Unit = uiSaveSetting(name, value)
+  /** Keep `value` under `name` in the registry and on its store before this returns ("" forgets it): the section
+    * flushed, as `saveSetting` already flushes it here. Whether the flush wrote it. */
+  def saveSettingNow(name: String, value: String): Boolean = uiSaveSettingNow(name, value)
 
   /** The device's own store of documents (see [[everyui.store.Store]]). `cachefs:` here: it outlives a channel
     * restart where `tmp:` does not, and the box may clear it whenever it likes — so a read can always come back

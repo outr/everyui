@@ -459,6 +459,10 @@ class SGNode
 @native object uiSettingPut {
   def apply(name: String, value: String): Unit = native.value
 }
+/** A value kept across launches (UserDefaults) and written to disk before this returns (`synchronize`); whether it was. */
+@native object uiSettingPutNow {
+  def apply(name: String, value: String): Boolean = native.value
+}
 /** A value kept across launches in the Keychain, "" for none; "" kept forgets it. */
 @native object uiSecretGet {
   def apply(name: String): String = native.value

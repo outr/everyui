@@ -1,6 +1,6 @@
 package everyui.render
 
-import android.webkit.{CookieManager, WebView}
+import android.webkit.{CookieManager, WebResourceResponse, WebView}
 
 /** A page of the web's sandbox here (`everyui.component.WebView.sandbox`): Android's WebView has no `sandbox`, so the
   * nearest its settings come to an iframe's, put on as the view loads its page (and the page loaded again as they
@@ -65,15 +65,19 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
     show()
   }
 
+  // (a `Files.source` unsandboxed is served at an address of its own as a stream of its file, as a sandboxed one's frame
+  // is: never the whole of it as one string to `loadDataWithBaseURL`, which copied it twice more, base64 the second,
+  // and ended the app with an OutOfMemoryError for a video of tens of megabytes; and its bytes as they are, where a
+  // string read them as UTF-8 and mangled anything but text)
   private def show(): Unit = {
     awaited = true
     begun = false
     if (sandboxed) view.loadDataWithBaseURL(WebSandbox.base(source), host(), "text/html", "UTF-8", null)
-    else FileAccess.held(source) match {
-      case Some((bytes, mime)) =>
-        view.loadDataWithBaseURL(null, new String(bytes, "UTF-8"), mime.takeWhile(_ != ';').trim, "UTF-8", null)
-      case None => view.loadUrl(source)
+    else if (FileAccess.held(source).nonEmpty) {
+      shown += 1
+      view.loadUrl(WebSandbox.base(source) + "source/" + shown.toString)
     }
+    else view.loadUrl(source)
   }
 
   // What the page shows, told to the WebView as it comes (PageClient): its first frame (`painted`) and its load
@@ -134,14 +138,38 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
       "\" allow=\"autoplay; encrypted-media; fullscreen\" src=\"" + attr(framedSource) + "\"></iframe></body></html>"
   }
 
-  /** What SandboxClient answers for `path` under the framing document's address: the page's own bytes (a
-    * `Files.source`'s) or an asset of the app's, with its type; None for anything else. */
-  private[render] def served(path: String): Option[(java.io.InputStream, String)] =
-    if (path.startsWith("source/")) FileAccess.held(source).map((bytes, mime) =>
-      (new java.io.ByteArrayInputStream(bytes), mime.takeWhile(_ != ';').trim))
+  /** What is answered at `request`, an address under WebSandbox.Host (SandboxClient's framing document's, or a
+    * `Files.source` shown unsandboxed, PageClient): what `served` has there, streamed, a range of it where one is asked
+    * (a video seeking); 404 for anything else. On the engine's own thread. */
+  private[render] def answer(request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse = {
+    val path = Option(request.getUrl.getPath).getOrElse("").stripPrefix("/")
+    val asked = Option(request.getRequestHeaders).flatMap { headers =>
+      val each = headers.entrySet().iterator()
+      var range: Option[String] = None
+      while (each.hasNext) {
+        val e = each.next()
+        if (e.getKey != null && e.getKey.equalsIgnoreCase("Range")) range = Option(e.getValue)
+      }
+      range
+    }
+    try served(path) match {
+      case Some((in, mime, length)) => WebSandbox.respond(in, mime, length, asked)
+      case None => WebSandbox.missing
+    } catch { case t: Throwable =>
+      Platform.logError("Serving " + path + " to a web view", t)
+      WebSandbox.missing
+    }
+  }
+
+  /** What is served for `path` under WebSandbox.Host: the page's own bytes (a `Files.source`'s, a stream of its file,
+    * never read whole) or an asset of the app's, with its type and its length where it is known (-1 where not); None
+    * for anything else. */
+  private[render] def served(path: String): Option[(java.io.InputStream, String, Long)] =
+    if (path.startsWith("source/")) FileAccess.held(source).map((file, mime) =>
+      (new java.io.FileInputStream(file), mime.takeWhile(_ != ';').trim, file.length()))
     else if (path.startsWith("asset/") && !path.contains("..")) {
       val name = path.substring(6).takeWhile(c => c != '?' && c != '#')
-      try Some((view.getContext.getAssets.open(name), WebSandbox.typeOf(name)))
+      try Some((view.getContext.getAssets.open(name), WebSandbox.typeOf(name), -1L))
       catch { case _: java.io.IOException => None }
     }
     else None
@@ -221,6 +249,42 @@ object WebSandbox {
   /** The framing document's address for a page at `source`: `http:` for an `http:` page (which a secure document may not
     * frame), else `https:`. */
   def base(source: String): String = (if (source.regionMatches(true, 0, "http:", 0, 5)) "http://" else "https://") + Host + "/"
+
+  /** Nothing there: a 404 with no body. */
+  private[render] def missing: WebResourceResponse = new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
+    new java.util.HashMap[String, String](), new java.io.ByteArrayInputStream(Array.emptyByteArray))
+
+  /** `in`, of type `mime` and `length` bytes (-1 where it is not known), answered as a stream, never read whole here:
+    * all of it, or the range a `Range: bytes=a-b` header asks for (`range`) where its length is known, as a 206 with
+    * where it lies, so a video can seek; a range past its end a 416. A text type is said to be UTF-8, as a page of the
+    * app's is. */
+  private[render] def respond(in: java.io.InputStream, mime: String, length: Long, range: Option[String]): WebResourceResponse = {
+    val headers = new java.util.HashMap[String, String]()
+    headers.put("Accept-Ranges", if (length >= 0L) "bytes" else "none")
+    headers.put("Cache-Control", "no-store")
+    val encoding = if (mime.startsWith("text/") || mime.endsWith("+xml") || mime.endsWith("/json")) "UTF-8" else null
+    val wanted = if (length < 0L) None else range.flatMap(r => ByteRange.of(r, length))
+    wanted match {
+      case Some((from, to)) if from >= length || from > to =>
+        in.close()
+        headers.put("Content-Range", "bytes */" + length.toString)
+        new WebResourceResponse(mime, encoding, 416, "Range Not Satisfiable", headers,
+          new java.io.ByteArrayInputStream(Array.emptyByteArray))
+      case Some((from, to)) =>
+        var skipped = 0L
+        var stuck = false
+        while (skipped < from && !stuck) {
+          val n = in.skip(from - skipped)
+          if (n <= 0L) stuck = true else skipped += n
+        }
+        headers.put("Content-Range", "bytes " + from.toString + "-" + to.toString + "/" + length.toString)
+        headers.put("Content-Length", (to - from + 1L).toString)
+        new WebResourceResponse(mime, encoding, 206, "Partial Content", headers, new BoundedStream(in, to - from + 1L))
+      case None =>
+        if (length >= 0L) headers.put("Content-Length", length.toString)
+        new WebResourceResponse(mime, encoding, 200, "OK", headers, in)
+    }
+  }
 
   /** An asset's type, by its name's extension. */
   def typeOf(name: String): String = name.substring(name.lastIndexOf('.') + 1).toLowerCase match {

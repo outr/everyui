@@ -46,22 +46,34 @@ object Settings {
 
   def get(name: String): String = loaded.getOrElse(name, "")
 
-  /** `value` kept under `name`; "" forgets it. */
-  def put(name: String, value: String): Unit = locked {
-    read = Long.MinValue
-    val was = loaded
-    val next = if (value.isEmpty) was - name else was + (name -> value)
-    if (next != was) {
-      try {
-        val json: Json = Obj(next.toSeq.sortBy(_._1).map((k, v) => k -> (Str(v): Json))*)
-        val f = file
-        val temp = new File(f.getParentFile, f.getName + ".new")
-        Files.write(temp.toPath, JsonFormatter.Default(json).getBytes("UTF-8"))
-        Files.move(temp.toPath, f.toPath, StandardCopyOption.REPLACE_EXISTING)
-        values = next
-        read = f.lastModified() * 31L + f.length()
-      } catch { case t: Throwable => System.err.println("[ui] settings not saved: " + t) }
+  /** `value` kept under `name`; "" forgets it. `durable`, the file is synced to the disk before it is moved into place
+    * (`Platform.saveSettingNow`), so what is kept outlives a crash or a power cut a moment later. Whether it is kept. */
+  def put(name: String, value: String, durable: Boolean = false): Boolean = {
+    var kept = false
+    locked {
+      read = Long.MinValue
+      val was = loaded
+      val next = if (value.isEmpty) was - name else was + (name -> value)
+      if (next == was) kept = true
+      else {
+        try {
+          val json: Json = Obj(next.toSeq.sortBy(_._1).map((k, v) => k -> (Str(v): Json))*)
+          val f = file
+          val temp = new File(f.getParentFile, f.getName + ".new")
+          val out = new java.io.FileOutputStream(temp)
+          try {
+            out.write(JsonFormatter.Default(json).getBytes("UTF-8"))
+            out.flush()
+            if (durable) out.getFD.sync()
+          } finally out.close()
+          Files.move(temp.toPath, f.toPath, StandardCopyOption.REPLACE_EXISTING)
+          values = next
+          read = f.lastModified() * 31L + f.length()
+          kept = true
+        } catch { case t: Throwable => System.err.println("[ui] settings not saved: " + t) }
+      }
     }
+    kept
   }
 
   // `f` with the lock beside the file held, which another window waits for in turn

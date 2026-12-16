@@ -3290,6 +3290,12 @@ func uiSettingPut(_ name: V, _ value: V) -> V {
     if v.isEmpty { UserDefaults.standard.removeObject(forKey: key) } else { UserDefaults.standard.set(v, forKey: key) }
     return .vNull
 }
+/// A setting kept as `uiSettingPut` keeps it, and written to disk before this returns (Platform.saveSettingNow): UserDefaults'
+/// `synchronize`, which waits for the write where it would otherwise come in its own time. Whether it was written.
+func uiSettingPutNow(_ name: V, _ value: V) -> V {
+    _ = uiSettingPut(name, value)
+    return .vBool(UserDefaults.standard.synchronize())
+}
 
 /// A value that must not be readable off the device (a session's token), kept across launches in the Keychain as a
 /// generic password of the app's (its bundle id the service, `name` the account), readable once the device has been

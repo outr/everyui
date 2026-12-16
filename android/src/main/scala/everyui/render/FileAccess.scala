@@ -203,8 +203,8 @@ object FileAccess {
   }
 
   /** `bytes` written to a file in the app's cache (deleted by `release`, and with the rest as the app starts again),
-    * as its address: a picture and a player read it as a file; a WebView is handed what it holds (WebSandbox.load), as
-    * it reads no file sandboxed. */
+    * as its address: a picture and a player read it as a file; a WebView is served it as a stream at an address of its
+    * own (WebSandbox.served), sandboxed or not, as it reads no file sandboxed. */
   def source(bytes: Array[Byte], mime: String): String = {
     val file = java.io.File.createTempFile("everyui-", "." + FileTypes.extensionOf(mime), sourceDir)
     Host.writeFile(file, bytes)
@@ -214,11 +214,10 @@ object FileAccess {
     address
   }
 
-  /** What a `source` holds, and its type, where `address` is one. */
-  private[render] def held(address: String): Option[(Array[Byte], String)] = sources.get(address).flatMap { file =>
-    try Some((Host.fileBytes(file), mimes.getOrElse(address, "text/html")))
-    catch { case _: java.io.IOException => None }
-  }
+  /** The file a `source` was written to, and its type, where `address` is one and its file is still there: read as a
+    * stream where it is shown (WebSandbox.served), never whole. */
+  private[render] def held(address: String): Option[(java.io.File, String)] =
+    sources.get(address).filter(_.isFile).map(file => (file, mimes.getOrElse(address, "text/html")))
 
   // the files of the last run gone as this one makes its first
   private lazy val sourceDir: java.io.File = {

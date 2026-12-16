@@ -14,4 +14,11 @@ object WebProblem {
   case class CannotPlay(contentType: String) extends WebProblem {
     def words: String = everyui.i18n.Words("media.cannotPlay")
   }
+
+  /** What `source` holds is `bytes` long, more than `WebView.largestSource` lets a view take (`limit`): a `Files.source`
+    * by its size (`Files.sizeOf`), a `data:` address by its length. Refused before the engine is given it, the same on
+    * every platform, rather than risk the memory it would take. (0.1.94) */
+  case class TooLarge(bytes: Long, limit: Long) extends WebProblem {
+    def words: String = everyui.i18n.Words("media.tooLarge")
+  }
 }

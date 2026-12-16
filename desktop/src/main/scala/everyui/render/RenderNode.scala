@@ -2280,9 +2280,10 @@ object Platform {
   def online: reactify.Val[Boolean] = onlineNow
 
   /** `f` on a thread that does not draw, for work a frame should not wait on (a large document parsed or written);
-    * whatever it hands back goes by `later`. A failure is logged and goes no further. */
+    * whatever it hands back goes by `later`. A failure is logged, told (`Errors.onCallbackThrow`, as "Platform.offThread")
+    * and goes no further. */
   def offThread(f: () => Unit): Unit = RenderNode.work.execute(() =>
-    try f() catch { case t: Throwable => logError("Off the FX thread", t) })
+    try f() catch { case t: Throwable => everyui.error.Errors.callbackThrew("Platform.offThread", t) })
 
   /** Whether this is the thread that draws, the FX thread: where a change to what is drawn is made at once (`Hop`). */
   def onDrawingThread(): Boolean = javafx.application.Platform.isFxApplicationThread
@@ -2293,7 +2294,7 @@ object Platform {
   def later(f: () => Unit): Unit = {
     if (everyui.debug.Debug.events) everyui.debug.DebugEvents.later()
     val told = inWindow(f)
-    javafx.application.Platform.runLater(() => told())
+    javafx.application.Platform.runLater(() => guarded("Platform.later", told))
   }
   // asked on the FX thread, told in the window acting then (`everyui.Window.current`), whatever acts as it comes
   private def inWindow(f: () => Unit): () => Unit = {
@@ -2305,8 +2306,19 @@ object Platform {
   /** `f` on the FX thread once `seconds` have passed, on a later turn of it (Timers). */
   def after(seconds: Double, f: () => Unit): Unit = {
     if (everyui.debug.Debug.events) everyui.debug.DebugEvents.after(seconds)
-    Timers.after(seconds, inWindow(f))
+    val told = inWindow(f)
+    Timers.after(seconds, () => guarded("Platform.after", told))
   }
+  // A callback run on the FX thread for the app (`later`, `after`): a throw out of it, which went to the thread's
+  // handler and the console, caught, counted (`errorsSeen`) and told (`Errors.onCallbackThrow`), as on Android; only
+  // the VM's own breakdowns go on.
+  private def guarded(where: String, f: () => Unit): Unit =
+    try f() catch {
+      case t: Throwable =>
+        if (t.isInstanceOf[InternalError] || t.isInstanceOf[UnknownError]) throw t
+        uncaught.incrementAndGet()
+        everyui.error.Errors.callbackThrew(where, t)
+    }
 
   /** A value kept across launches (the user's preferences store), or "" when there is none. */
   def setting(name: String): String = Host.settings.get(name, "")
@@ -2321,6 +2333,14 @@ object Platform {
     if (value.isEmpty) Host.settings.remove(name) else Host.settings.put(name, value)
     Host.settings.flush()
   }
+  /** Keep `value` under `name` on disk before this returns ("" forgets it): the preferences flushed to their store,
+    * as `saveSetting` already does here. Whether it was written. */
+  def saveSettingNow(name: String, value: String): Boolean =
+    try {
+      if (value.isEmpty) Host.settings.remove(name) else Host.settings.put(name, value)
+      Host.settings.flush()
+      true
+    } catch { case t: Throwable => logError("The setting " + name + " was not written", t); false }
 
   /** The device's own store of documents (see [[everyui.store.Store]]). Files beside the app's own directory in
     * the home folder, rather than the preferences, which are meant for small values and have a limit on each. */

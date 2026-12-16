@@ -34,8 +34,9 @@ class WebView(bridge: String, supplied: RenderNode = null)
   lazy val source: Prop[String] = own(new Prop[String]("", url => show(url)))
 
   private val troubled: Var[Option[WebProblem]] = own(Var[Option[WebProblem]](None))
-  /** Why what `source` holds is not shown, where that is known before it loads: `WebProblem.CannotPlay` with its type.
-    * None while it shows. The same on every platform. */
+  /** Why what `source` holds is not shown, where that is known before it loads: `WebProblem.CannotPlay` with its type;
+    * `WebProblem.TooLarge` where it is larger than `WebView.largestSource`. None while it shows. The same on every
+    * platform. */
   val problem: Val[Option[WebProblem]] = own(Val(troubled()))
 
   // what the engine has said of the document `source` last gave it; where there is no engine to say it (a Roku, an
@@ -73,15 +74,13 @@ class WebView(bridge: String, supplied: RenderNode = null)
       drew @= false
       done @= false
     }
-    Files.typeOf(url).filter(t => MediaTypes.isMedia(t) && !everyui.render.Platform.canPlay(t, PlayIn.WebView)) match {
-      case Some(kind) =>
-        val trouble = WebProblem.CannotPlay(kind)
-        troubled @= Some(trouble)
-        this.node.setWebSource(WebView.said(trouble.words))
-      case None =>
-        troubled @= None
-        this.node.setWebSource(url)
+    val unplayable = Files.typeOf(url).filter(t => MediaTypes.isMedia(t) && !everyui.render.Platform.canPlay(t, PlayIn.WebView))
+    val trouble: Option[WebProblem] = unplayable.map(kind => WebProblem.CannotPlay(kind)).orElse {
+      val limit = WebView.largestSource
+      WebView.sizeOf(url).filter(_ > limit).map(bytes => WebProblem.TooLarge(bytes, limit))
     }
+    troubled @= trouble
+    this.node.setWebSource(trouble.fold(url)(t => WebView.said(t.words)))
   }
 
   /** Who the page is told is asking, where the engine lets it be said: set before `source`, since it goes with the
@@ -158,6 +157,20 @@ class WebView(bridge: String, supplied: RenderNode = null)
 }
 
 object WebView {
+  /** The most bytes a view takes in `source`, where their number is known before it loads: a `Files.source` by its size
+    * (`Files.sizeOf`), a `data:` address by its length. Larger is refused, the view's `problem` `WebProblem.TooLarge`
+    * and its words shown in its place, on every platform, so no app is ended by the memory a page of a large file would
+    * take. A source is never copied whole to the engine anywhere (Android serves it as a stream of its file, as the
+    * web its object URL and Qt its file), so this guards what is left: a `data:` address handed over as one string, and
+    * the HTML of a framed page read as text (the web's frame host). 256 MiB by default; set it once, before any view
+    * shows. Addresses the engine fetches itself (`https:`, a file) are not weighed. CONSUMING.md, WebView. (0.1.94) */
+  @volatile var largestSource: Long = 256L * 1024L * 1024L
+
+  /** How many bytes `url` holds, where that is known without loading it (`largestSource`): a `Files.source`'s size, a
+    * `data:` address's length; None for anything the engine fetches itself. */
+  def sizeOf(url: String): Option[Long] =
+    Files.sizeOf(url).orElse(if (url.length >= 5 && url.substring(0, 5).toLowerCase == "data:") Some(url.length.toLong) else None)
+
   /** A page of `words` alone, centred in the theme's colours: what the view shows of a problem (`problem`). */
   def said(words: String): String = {
     def html(s: String): String =

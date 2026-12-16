@@ -1583,6 +1583,13 @@ sub uiSaveSetting(name as string, value as string)
     section.Flush()
 end sub
 
+' A setting kept as uiSaveSetting keeps it (Platform.saveSettingNow), and whether the registry's flush wrote it.
+function uiSaveSettingNow(name as string, value as string) as boolean
+    section = CreateObject("roRegistrySection", "everyui")
+    if value = "" then section.Delete(name) else section.Write(name, value)
+    return section.Flush()
+end function
+
 ' Documents kept on the device between launches, in named spaces: what the app caches so a screen can be drawn
 ' before the server has answered. The registry above is the wrong home for this -- it holds a few small values and
 ' a cache of rails would not fit -- so these go to `cachefs:`, which survives a channel restart where `tmp:` does

@@ -241,6 +241,10 @@ class SGNode
 @native object uiSaveSetting {
   def apply(name: String, value: String): Unit = native.value
 }
+/** Keep a setting, the registry flushed before this returns; whether the flush wrote it. */
+@native object uiSaveSettingNow {
+  def apply(name: String, value: String): Boolean = native.value
+}
 /** A document the device kept between launches (`cachefs:`), or "" where there is none — which a cleared cache and
   * a document never written are both allowed to be. */
 @native object uiStoreGet {

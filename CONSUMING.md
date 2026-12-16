@@ -4867,6 +4867,33 @@ own, so a sort chosen before the change is not carried over.)
 - An empty String is kept by forgetting the key, because no backend tells an empty document from none, so it comes
   back as the default.
 
+### A setting on disk before it returns (`Platform.saveSettingNow`, 0.1.94)
+
+`Platform.saveSetting(name, value)` keeps a small value as the platform keeps settings, in its own time: Android's
+shared preferences `apply()` it, writing to disk after the call returns, so a value saved a moment before the app is
+ended (a crash, the system's kill) may be lost. `Platform.saveSettingNow(name, value): Boolean` writes it before it
+returns and says whether it did, for what must outlive the crash that follows it, a crash-loop counter above all.
+`""` forgets the name, as `saveSetting`'s does, and `Platform.setting` reads either back.
+
+| Platform | `saveSettingNow` |
+|---|---|
+| Android | the shared preferences' `commit()`: waits for the disk, so call it off the drawing thread where it can be |
+| JavaFX desktop | the preferences flushed (as `saveSetting` already does here) |
+| Qt | the settings file written, synced to the disk (`fsync`), then moved into place |
+| Web | `localStorage` (written as it is set, as `saveSetting` is); false where the browser refuses it (full, or none) |
+| iOS, Apple TV | UserDefaults, then `synchronize()` |
+| Roku | the registry section written and flushed (as `saveSetting` already does), its `Flush()`'s answer |
+
+```scala
+// counted before the risky part, on disk before it is tried: the next launch sees it if this one dies
+val tries = Platform.setting("restore.tries").toIntOption.getOrElse(0)
+if (tries >= 2) offerToSkipTheRestore() else {
+  Platform.saveSettingNow("restore.tries", (tries + 1).toString)
+  restoreTabs()
+  Platform.after(10.0, () => Platform.saveSetting("restore.tries", ""))
+}
+```
+
 ### Secure keys (`everyui.secure.SecureKeys`, 0.1.92)
 
 Keys that seal bytes on the device, kept where the platform keeps keys. In the network module, the same on every
@@ -10969,6 +10996,25 @@ if (Platform.canPlay(kind, PlayIn.WebView)) page.source @= Files.source(bytes, k
 else if (Platform.canPlay(kind, PlayIn.VideoView)) video.source @= Files.source(bytes, kind)
 ```
 
+**Too large to show (0.1.94).** A `Files.source` is never handed to a page engine whole as one string: Android
+serves it, sandboxed or not, at an address of its own under `everyui-sandbox.invalid` as a stream of the file it was
+written to (`shouldInterceptRequest`), its bytes as they are and with ranges for a video to seek in, where it was
+`loadDataWithBaseURL` of the bytes read as UTF-8 text, which copied a 37 MB video twice more and ended the app with an
+`OutOfMemoryError`; the web shows its object URL and Qt its file, as before. What can still come as one string is
+guarded the same on every platform: a source larger than `WebView.largestSource` (a `Long`, 256 MiB by default; set it
+once before any view shows), weighed by `Files.sizeOf(address): Option[Long]` (a `Files.source`'s size until it is
+released), and a `data:` address longer than it, are not loaded. `problem` is `WebProblem.TooLarge(bytes, limit)` and
+the view shows "This is too large to show here." in the theme's colours. Addresses the engine fetches itself
+(`https:`, a file) are never weighed.
+
+```scala
+WebView.largestSource = 64L * 1024 * 1024
+page.problem.attach {
+  case Some(WebProblem.TooLarge(bytes, _)) => offerDownload(bytes)
+  case _ => ()
+}
+```
+
 **What the page has shown (0.1.91).** `painted` and `loaded` (`Val[Boolean]`) say how far the document `source` last
 gave has come, the same on every platform: both false from each `source` until the engine tells them, `painted` once
 it first draws something of the page and `loaded` once it has finished loading it, loaded or failed (either way the
@@ -11820,6 +11866,24 @@ reading, searching and filtering a few thousand lines.
 Until something listens nothing is caught that was not before: an event's throw goes where it went. Once something
 listens, an event that throws is told and the app goes on, as a web page does. `Errors.report(where, t)` tells one
 of the app's own.
+
+**A callback's throw (0.1.94).** A callback the platform runs for the app on a turn of its own — `Platform.later`,
+`afterTurn`, `after`, and `Platform.offThread`, which runs `Task.off`'s work — is caught where it is run on every
+platform, whether anything listens or not: logged, told to `onProblem` as `"Platform.later"`, `"Platform.after"` or
+`"Platform.offThread"`, and to `Errors.onCallbackThrow(f: (String, Throwable) => Unit): () => Unit` with the
+throwable itself, and the app goes on with its next callback. On Android such a throw reached the main looper and
+ended the process; on the desktop, Qt and the web it was already contained and went to the console, and is now told
+the same way. An `OutOfMemoryError` (a large allocation that failed, given back as the throw unwinds) and a
+`StackOverflowError` are caught as well; only the JVM's own breakdowns (`InternalError`, `UnknownError`) go on. The
+work of a `Task.off` that throws is told and the task never completes, as before. This replaces wrapping each of the
+app's own calls.
+
+```scala
+Errors.onCallbackThrow { (where, t) =>
+  if (t.isInstanceOf[OutOfMemoryError]) caches.clear()       // let go of what can be had again
+  log.error(where + ": " + t)
+}
+```
 
 `RemoteLog` sends them to the app's server, fire and forget: a JSON POST to its endpoint with `level`, `message`, and,
 where it has them, `where`, `stack`, `platform`, `route` (`Platform.path()`) and `build`, plus the app's own `fields`.

@@ -287,8 +287,9 @@ object Platform {
   def online: reactify.Val[Boolean] = onlineNow
 
   /** `f` on a thread that does not draw, for work a frame should not wait on; whatever it hands back goes by `later`.
-    * A failure is logged and goes no further. */
-  def offThread(f: () => Unit): Unit = work.execute(() => try f() catch { case t: Throwable => logError("Off the drawing thread", t) })
+    * A failure is logged, told (`Errors.onCallbackThrow`, as "Platform.offThread") and goes no further. */
+  def offThread(f: () => Unit): Unit =
+    work.execute(() => try f() catch { case t: Throwable => everyui.error.Errors.callbackThrew("Platform.offThread", t) })
   private lazy val work: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor(r => {
     val thread = new Thread(() => { everyui.qt.Os.nameThread("everyui-work"); r.run() }, "everyui-work")
     thread.setDaemon(true)
@@ -299,14 +300,27 @@ object Platform {
   def readsLater(node: RenderNode): Boolean = false
 
   /** `f` on the thread that draws, on a later turn of its loop: from any thread. */
-  def later(f: () => Unit): Unit = Host.after(0.0, f)
+  def later(f: () => Unit): Unit = Host.after(0.0, () => guarded("Platform.later", f))
   def afterTurn(f: () => Unit): Unit = later(f)
   /** `f` on the thread that draws once `seconds` have passed (a precise QTimer). */
-  def after(seconds: Double, f: () => Unit): Unit = Host.after(seconds * 1000.0, f)
+  def after(seconds: Double, f: () => Unit): Unit = Host.after(seconds * 1000.0, () => guarded("Platform.after", f))
+  // A callback run on the thread that draws for the app (`later`, `after`): a throw out of it, which the layer's timer
+  // caught and logged (`uncaughtHere`), caught here, counted (`errorsSeen`) and told (`Errors.onCallbackThrow`) as on
+  // the other platforms; only the VM's own breakdowns go on.
+  private def guarded(where: String, f: () => Unit): Unit =
+    try f() catch {
+      case t: Throwable =>
+        if (t.isInstanceOf[InternalError] || t.isInstanceOf[UnknownError]) throw t
+        uncaught.incrementAndGet()
+        everyui.error.Errors.callbackThrew(where, t)
+    }
 
   /** A value kept across launches (`Settings`: a file in XDG_CONFIG_HOME), or "" when there is none. */
   def setting(name: String): String = Settings.get(name)
-  def saveSetting(name: String, value: String): Unit = Settings.put(name, value)
+  def saveSetting(name: String, value: String): Unit = { Settings.put(name, value); () }
+  /** Keep `value` under `name` on disk before this returns ("" forgets it): written as `saveSetting` writes it, and the
+    * file synced to the disk before it is moved into place. Whether it was written. */
+  def saveSettingNow(name: String, value: String): Boolean = Settings.put(name, value, durable = true)
   // nowhere safer than the settings to keep a secret here, as on the JavaFX desktop
   def secret(name: String): String = setting(name)
   def saveSecret(name: String, value: String): Unit = saveSetting(name, value)

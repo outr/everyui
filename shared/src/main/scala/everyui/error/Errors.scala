@@ -13,6 +13,9 @@ import everyui.render.Platform
   * console, Android's crash). Once one does, an event that throws is told and the app goes on, as a web page does.
   * A listener that throws is not told of it, and a problem met while telling one is not told again.
   *
+  * A callback the platform runs for the app on a turn of its own (`Platform.later`, `after`, `offThread` and so
+  * `Task.off`) is caught whether anything listens or not, and told to `onCallbackThrow` with its throwable (0.1.94).
+  *
   * {{{
   *   Errors.onProblem(p => myLog.error(p.where + ": " + p.message, p.stack))
   * }}} */
@@ -42,6 +45,36 @@ object Errors {
 
   /** A problem with no throwable, told as it is. */
   def report(where: String, message: String, stack: String = ""): Unit = tell(Problem(where, message, stack))
+
+  @volatile private var callbackHooks: List[(String, Throwable) => Unit] = Nil
+
+  /** `f` told every throw out of a callback the platform runs for the app on a turn of its own, from now on, with where
+    * it was ("Platform.later", "Platform.after", or "Platform.offThread", which runs `Task.off`'s work) and the
+    * throwable itself: on every platform such a throw is caught where it is run, logged and told (here, and to
+    * `onProblem` as `where`'s), and the app goes on, where on Android it was the app's crash. An `OutOfMemoryError`
+    * and a `StackOverflowError` are caught as well, the allocation or the calls that failed being let go as the throw
+    * unwinds them; only the JVM's own breakdowns (`InternalError`, `UnknownError`) go on as they went. A hook that
+    * throws is not told of it. Returns what stops it. CONSUMING.md, "Errors". (0.1.94)
+    *
+    * {{{
+    *   Errors.onCallbackThrow((where, t) => if (t.isInstanceOf[OutOfMemoryError]) dropCaches() else log(where, t))
+    * }}} */
+  def onCallbackThrow(f: (String, Throwable) => Unit): () => Unit = {
+    callbackHooks = callbackHooks :+ f
+    () => callbackHooks = callbackHooks.filterNot(_ eq f)
+  }
+
+  /** A throw out of a callback the platform ran (`onCallbackThrow`), caught there: logged, and told to what listens.
+    * Nothing it meets while telling (another `OutOfMemoryError`, say) goes further. */
+  private[everyui] def callbackThrew(where: String, t: Throwable): Unit = {
+    try report(where, t) catch { case _: Throwable => () }
+    callbackHooks.foreach(f => try f(where, t) catch { case _: Throwable => () })
+  }
+
+  /** `f`, a callback run for the app on a turn of its own (`onCallbackThrow`), as a backend with no JVM runs it: any
+    * throw out of it caught and told as `where`'s. */
+  private[everyui] def callback(where: String, f: () => Unit): Unit =
+    try f() catch { case t: Throwable => callbackThrew(where, t) }
 
   /** `f`, run where EveryUI calls the app's code: a throw from it told as `where`'s, `otherwise` in its place, once
     * something listens; before that it is thrown on as it was. */

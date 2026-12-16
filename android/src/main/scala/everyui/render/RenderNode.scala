@@ -3855,9 +3855,10 @@ object Platform {
   }
 
   /** `f` on a thread that does not draw, for work a frame should not wait on (a large document parsed or written);
-    * whatever it hands back goes by `later`. A failure is logged and goes no further: it must not take the app down. */
+    * whatever it hands back goes by `later`. A failure is logged, told (`Errors.onCallbackThrow`, as
+    * "Platform.offThread") and goes no further: it must not take the app down. */
   def offThread(f: () => Unit): Unit = Host.work.execute(() =>
-    try f() catch { case t: Throwable => logError("Off the UI thread", t) })
+    try f() catch { case t: Throwable => everyui.error.Errors.callbackThrew("Platform.offThread", t) })
 
   /** Whether this is the thread that draws, the main thread: where a change to what is drawn is made at once (`Hop`). */
   def onDrawingThread(): Boolean = android.os.Looper.myLooper() eq android.os.Looper.getMainLooper
@@ -3867,15 +3868,25 @@ object Platform {
 
   def later(f: () => Unit): Unit = {
     if (everyui.debug.Debug.events) everyui.debug.DebugEvents.later()
-    new android.os.Handler(android.os.Looper.getMainLooper).post(() => f())
+    new android.os.Handler(android.os.Looper.getMainLooper).post(() => guarded("Platform.later", f))
   }
   /** `f` once what is running now is done: `later` here. */
   def afterTurn(f: () => Unit): Unit = later(f)
   /** `f` on the UI thread once `seconds` have passed. */
   def after(seconds: Double, f: () => Unit): Unit = {
     if (everyui.debug.Debug.events) everyui.debug.DebugEvents.after(seconds)
-    new android.os.Handler(android.os.Looper.getMainLooper).postDelayed(() => f(), math.max(0L, (seconds * 1000.0).toLong))
+    new android.os.Handler(android.os.Looper.getMainLooper).postDelayed(() => guarded("Platform.after", f), math.max(0L, (seconds * 1000.0).toLong))
   }
+  // A callback run on the main thread for the app (`later`, `after`): a throw out of it, which would reach the main
+  // looper and end the process, caught, counted (`errorsSeen`) and told (`Errors.onCallbackThrow`), and the app goes
+  // on; an OutOfMemoryError too, what failed to be allocated being nothing held. Only the VM's own breakdowns go on.
+  private def guarded(where: String, f: () => Unit): Unit =
+    try f() catch {
+      case t: Throwable =>
+        if (t.isInstanceOf[InternalError] || t.isInstanceOf[UnknownError]) throw t
+        uncaught.incrementAndGet()
+        everyui.error.Errors.callbackThrew(where, t)
+    }
 
   /** A value kept across launches (the app's shared preferences), or "" when there is none. */
   def setting(name: String): String = Host.settings.getString(name, "")
@@ -3885,6 +3896,15 @@ object Platform {
     if (value.isEmpty) edit.remove(name) else edit.putString(name, value)
     edit.apply()
   }
+  /** Keep `value` under `name` on disk before this returns ("" forgets it), where `saveSetting` writes it after: the
+    * shared preferences' `commit`, for what must outlive a crash a moment later (a crash-loop counter). Whether it was
+    * written. Run off the main thread where it can be, as it waits for the disk. */
+  def saveSettingNow(name: String, value: String): Boolean =
+    try {
+      val edit = Host.settings.edit()
+      if (value.isEmpty) edit.remove(name) else edit.putString(name, value)
+      edit.commit()
+    } catch { case t: Throwable => logError("The setting " + name + " was not written", t); false }
 
   /** A value that must not be readable off the device (a session's token), kept across launches encrypted under a
     * keystore key ([[Secrets]]), or "" when there is none. The keystore is asked the first time only, which can take

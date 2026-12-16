@@ -1130,8 +1130,9 @@ object Platform {
   /** Whether the device has a network: always here, where nothing follows it; a socket finds out by trying. */
   def online: reactify.Val[Boolean] = onlineNow
 
-  /** Nothing runs beside the interface here yet: the work is done at once. */
-  def offThread(f: () => Unit): Unit = f()
+  /** Nothing runs beside the interface here yet: the work is done at once, a throw out of it caught and told
+    * (`Errors.onCallbackThrow`, as "Platform.offThread"), as on the other platforms. */
+  def offThread(f: () => Unit): Unit = everyui.error.Errors.callback("Platform.offThread", f)
   /** Whether this is the thread that draws: the only one there is here. */
   def onDrawingThread(): Boolean = true
   /** Whether `node` is read on the thread that draws rather than here: never, this being it. */
@@ -1142,14 +1143,14 @@ object Platform {
     * screen ran before it was. */
   def later(f: () => Unit): Unit = {
     if (everyui.debug.Debug.events) everyui.debug.DebugEvents.later()
-    uiLater(f)
+    uiLater(() => everyui.error.Errors.callback("Platform.later", f))
   }
   /** `f` once what is running now is done: `later` here. */
   def afterTurn(f: () => Unit): Unit = later(f)
   /** `f` once `seconds` have passed, on the main queue (uiAfter). */
   def after(seconds: Double, f: () => Unit): Unit = {
     if (everyui.debug.Debug.events) everyui.debug.DebugEvents.after(seconds)
-    uiAfter(seconds, f)
+    uiAfter(seconds, () => everyui.error.Errors.callback("Platform.after", f))
   }
 
   /** An ARB file's messages, parsed by JSONSerialization (uiArbMessages): the Scala parser (everyui.i18n.Arb) took an
@@ -1173,6 +1174,9 @@ object Platform {
   def setting(name: String): String = uiSettingGet(name)
   /** Keep `value` under `name`; "" forgets it. */
   def saveSetting(name: String, value: String): Unit = uiSettingPut(name, value)
+  /** Keep `value` under `name` in the app's UserDefaults and on disk before this returns ("" forgets it), where
+    * `saveSetting` leaves the writing to UserDefaults' own time (uiSettingPutNow: `synchronize`). Whether it was written. */
+  def saveSettingNow(name: String, value: String): Boolean = uiSettingPutNow(name, value)
 
   /** A value that must not be readable off the device (a session's token), kept across launches in the Keychain,
     * never moved to another device, or "" when there is none; in the settings where the Keychain refuses the app (one

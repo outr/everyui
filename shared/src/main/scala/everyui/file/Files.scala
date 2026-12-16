@@ -33,6 +33,7 @@ object Files {
     * nothing. */
   def release(preview: String): Unit = {
     typed = typed - preview
+    sized = sized - preview
     FileAccess.release(preview)
   }
 
@@ -44,12 +45,20 @@ object Files {
   def source(bytes: Array[Byte], mime: String): String = {
     if (everyui.debug.Debug.memory) everyui.debug.Debug.held(bytes.length, "Files.source of " + mime)
     val address = FileAccess.source(bytes, mime)
-    if (address.nonEmpty) typed = typed + (address -> mime)
+    if (address.nonEmpty) {
+      typed = typed + (address -> mime)
+      sized = sized + (address -> bytes.length.toLong)
+    }
     address
   }
 
-  // each source's type, as it was given (`typeOf`)
+  // each source's type, as it was given (`typeOf`), and its size (`sizeOf`)
   private var typed: Map[String, String] = Map.empty
+  private var sized: Map[String, Long] = Map.empty
+
+  /** How many bytes `address` holds, where that is known without reading it: a `source`'s, until it is released;
+    * None for any other address. What a WebView weighs against `WebView.largestSource`. (0.1.94) */
+  def sizeOf(address: String): Option[Long] = sized.get(address)
 
   /** The type of what `address` holds, where it can be told without reading it: a `source`'s as it was given, a `data:`
     * address's own, or by its path's extension (`clip.mp4`, `/media/talk.webm?t=3`); None where none of them says. */
