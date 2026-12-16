@@ -13,9 +13,9 @@ import scala.util.{Failure, Success, Try}
 /** The page webcheck's WorkerCheck drives: each of its two workers (sbt-everyui's `everyuiWebWorkers`: "adder", its
   * .wasm started through a stand-in for wasm-bindgen's glue, and "plain", which instantiates it itself) asked a round
   * trip through `Worker.ask`, under the bundle's own Content-Security-Policy, and a WebView's own HTML shown through the
-  * frame host (`WebView.frameHost`) running its nonce'd script under the same. It says each check on the console as
-  * `[worker-page] ok …` or `[worker-page] FAILED …`, any policy the page breaks as `[worker-page] csp …`, and
-  * `[worker-page] done` last. */
+  * frame host (`WebView.frameHost`) running its nonce'd script under the same, and one framed view given three sources in
+  * a row, each shown. It says each check on the console as `[worker-page] ok …` or `[worker-page] FAILED …`, any
+  * policy the page breaks as `[worker-page] csp …`, and `[worker-page] done` last. */
 object WorkerPage {
   private def say(line: String): Unit = dom.console.log("[worker-page] " + line)
 
@@ -100,6 +100,58 @@ object WorkerPage {
     ran
   }
 
+  // One framed view given three sources in a row, as Voidcraft's email reader re-makes its page: a blob, a new blob,
+  // then the second's HTML rewritten into a third. Each must be a document of its own (the frame host's address with
+  // `?s=<n>`): only the fragment changing would be a navigation within the first page's document, which neither says
+  // it is ready nor shows the new HTML. For each source, whether its script ran and the view was told it was shown
+  // (`onLoaded`, as the frame host says `shown`), with the frame's address.
+  private def reframed(): Task[List[(Boolean, String)]] = {
+    WebView.frameHost = Some(WebView.frameShell)
+    val iframe = dom.document.createElement("iframe").asInstanceOf[dom.html.IFrame]
+    dom.document.body.appendChild(iframe)
+    val frame = new WebFrame(iframe, "bridge")
+    frame.sandbox(Some(Set("allow-scripts")))
+    frame.hearSandboxed(true)
+    def page(label: String, words: String): String =
+      "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" " +
+        "content=\"default-src 'none'; script-src 'nonce-n0nce'\"></head><body><p id=\"words\">" + words + "</p>" +
+        "<script nonce=\"n0nce\">parent.postMessage('" + label + ":' + document.getElementById('words').textContent, '*');" +
+        "</script></body></html>"
+    def blob(html: String): String =
+      dom.URL.createObjectURL(new dom.Blob(js.Array(html), new dom.BlobPropertyBag { `type` = "text/html" }))
+    // shown: `label:words` heard from the page and the view told, within ten seconds
+    def show(url: String, expected: String): Task[(Boolean, String)] = Task.defer {
+      val done = Task.completable[(Boolean, String)]
+      var answered = false
+      var ran = false
+      var told = false
+      def answer(ok: Boolean): Unit = if (!answered) {
+        answered = true
+        done.success(ok -> iframe.src)
+      }
+      frame.hear(said => if (said == expected) {
+        ran = true
+        if (told) answer(true)
+      })
+      frame.onLoaded(() => {
+        told = true
+        if (ran) answer(true)
+      })
+      frame.source(url)
+      dom.window.setTimeout(() => answer(false), 10000)
+      done
+    }
+    val second = page("second", "With its background")
+    for {
+      a <- show(blob(page("first", "The first page")), "first:The first page")
+      b <- show(blob(second), "second:With its background")
+      c <- show(blob(second.replace("With its background", "Its background hidden").replace("'second:", "'third:")),
+        "third:Its background hidden")
+      _ = frame.release()
+      _ = iframe.parentNode.removeChild(iframe)
+    } yield List(a, b, c)
+  }
+
   def main(args: Array[String]): Unit = {
     dom.document.addEventListener("securitypolicyviolation", (e: dom.Event) => {
       val v = e.asInstanceOf[js.Dynamic]
@@ -114,6 +166,11 @@ object WorkerPage {
       _ = check("a worker that is not there fails its ask", failedWith(gone, "failed to load or start") && missing.closed)
       ran <- framed()
       _ = check("a WebView's own HTML, shown through the frame host, runs its nonce'd script under the page's script-src 'self'", ran)
+      shown <- reframed()
+      _ = shown.zipWithIndex.foreach { case ((ok, at), i) =>
+        check(s"a framed view's source ${i + 1} of three in a row, a document of its own ($at), said ready and was shown",
+          ok && at.contains("s=" + (i + 1).toString + "#"))
+      }
     } yield say("done")
     all.attempt.map {
       case Failure(e) => say("FAILED the checks threw " + e)

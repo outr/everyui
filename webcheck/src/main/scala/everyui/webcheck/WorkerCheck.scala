@@ -15,8 +15,9 @@ import java.nio.file.{Files, Paths}
   * asks each worker a round trip through `Worker.ask` and says how each went: the module's `add`, the order the
   * worker loaded in, a megabyte moved there and back, a failure and a throw failing their asks, two asks at once, an
   * ask after `close`, a worker that is not there, and a WebView's own HTML (a blob with a nonce'd script) shown through
-  * the frame host under the page's `script-src 'self'`; and pdf.js's .wasm, copied in with the frame host, are held to
-  * be its worker's, not the page's. Any policy the page breaks fails it. Exits 1 where a check fails.
+  * the frame host under the page's `script-src 'self'`, and one framed view given three sources in a row, each a
+  * document of its own that says it is ready and is shown; and pdf.js's .wasm, copied in with the frame host, are held
+  * to be its worker's, not the page's. Any policy the page breaks fails it. Exits 1 where a check fails.
   *
   *   WorkerCheck <page dir> [--chrome <binary>]
   */
@@ -72,8 +73,8 @@ object WorkerCheck extends RapidApp {
             check(rest.dropWhile(_ != ' ').trim, rest.startsWith("ok "))
           }
           val oks = said.count(_.startsWith("[worker-page] ok "))
-          // isolation, eight for each worker, the one not there, and the frame host
-          check(s"the page said each of its checks ($oks of 19 ok)", oks == 19)
+          // isolation, eight for each worker, the one not there, the frame host, and three sources in a row through it
+          check(s"the page said each of its checks ($oks of 22 ok)", oks == 22)
           check("the page said it was done", said.contains("[worker-page] done"))
           check("no policy broken (" + said.filter(_.contains(" csp ")).mkString("; ") + ")",
             !said.exists(_.startsWith("[worker-page] csp ")))

@@ -337,6 +337,9 @@ class WebWorkerBundleSpec extends AnyWordSpec with Matchers {
       headers("Referrer-Policy") shouldBe "no-referrer"
       headers("X-Content-Type-Options") shouldBe "nosniff"
       headers.keySet should not contain "Cross-Origin-Embedder-Policy"
+      // as a WebView loads it, each source a document of its own (0.1.94)
+      BundlePolicy.headers(guestManifest, "/" + guestBase + shell + "?s=3#3f2a").toMap shouldBe headers
+      BundlePolicy.headers(guestManifest, guestBase + shell + "?v=1&s=12#3f2a").toMap shouldBe headers
     }
     "say, in an isolated page, that it may be embedded there" in {
       val isolated = BundlePolicy.headers(guestManifest, guestBase + shell, BundlePolicyOptions(isolated = true)).toMap

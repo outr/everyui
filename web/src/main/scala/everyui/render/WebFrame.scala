@@ -45,6 +45,10 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
   private var flags: Option[Set[String]] = None
   // the token and the HTML of a source shown through the frame host (WebView.frameHost), while it is the one showing
   private var hosted: Option[(String, String)] = None
+  // the sources shown through the frame host so far, each loading a document of its own (`?s=<n>` on the host's
+  // address): a second source differing only in its fragment would be a navigation within the document the first was
+  // written over, which neither loads nor says it is ready, and the old page would stay
+  private var hostings: Int = 0
 
   private val heard: js.Function1[dom.MessageEvent, Unit] = (e: dom.MessageEvent) =>
     if (e.source != null && (e.source eq frame.contentWindow) && fromHost(e)) ()
@@ -109,6 +113,8 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
           hosted = Some(token -> html)
           val shell = new dom.URL(WebAssets.url(host), dom.document.baseURI)
           origin = shell.origin
+          hostings += 1
+          shell.search = WebFrame.counted(shell.search, hostings)
           shell.hash = token
           frame.src = shell.href
         }, js.defined((e: Any) => plainly(String.valueOf(e))): js.UndefOr[js.Function1[Any, Unit]])
@@ -285,4 +291,13 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
     if (js.typeOf(message) == "string") message.asInstanceOf[String]
     else if (js.isUndefined(message)) ""
     else js.JSON.stringify(message)
+}
+
+object WebFrame {
+  /** The frame host's query (`search`, a URL's, with its `?` or empty) with the count of the source it shows put on
+    * it, `s=<n>`, after whatever the host's address already asked: each source a document of its own. */
+  def counted(search: String, n: Int): String = {
+    val asked = search.stripPrefix("?")
+    "?" + (if (asked.isEmpty) "" else asked + "&") + "s=" + n.toString
+  }
 }
