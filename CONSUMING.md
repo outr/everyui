@@ -5311,7 +5311,7 @@ each, and may be the app's own, so they stay.
 
 | platform | moderate | critical |
 |---|---|---|
-| Android | onTrimMemory RUNNING_MODERATE, RUNNING_LOW, UI_HIDDEN, BACKGROUND | RUNNING_CRITICAL, MODERATE, COMPLETE, onLowMemory; memory running out as a picture is decoded |
+| Android | onTrimMemory RUNNING_MODERATE, RUNNING_LOW, BACKGROUND (not UI_HIDDEN: going out of sight keeps the pictures, so nothing flickers on return) | RUNNING_CRITICAL, MODERATE, COMPLETE, onLowMemory; memory running out as a picture is decoded |
 | desktop (JavaFX), Qt on the JVM | the tenured heap past 85% of its most after a collection (a MemoryPoolMXBean collection usage threshold) | past 95% |
 | web | Chromium's `performance.memory` past 85% of `jsHeapSizeLimit`, read every `Platform.memoryEveryMs` (10 s) while the page is in sight, once something listens | past 95% |
 | Roku | the box's warning that the channel nears its limit; the device's memory level gone low | the device's level gone critical |

@@ -37,8 +37,8 @@ class PictureSampleSpec extends AnyWordSpec with Matchers {
 
   "TrimPressure" should {
     "take the levels for a running app, out of sight or in the background as moderate" in {
-      List(TrimPressure.RunningModerate, TrimPressure.RunningLow, TrimPressure.UiHidden, TrimPressure.Background)
-        .map(TrimPressure.of) shouldBe List.fill(4)(Some(MemoryPressure.Moderate))
+      List(TrimPressure.RunningModerate, TrimPressure.RunningLow, TrimPressure.Background)
+        .map(TrimPressure.of) shouldBe List.fill(3)(Some(MemoryPressure.Moderate))
     }
     "take running critical, moderate and complete as critical" in {
       List(TrimPressure.RunningCritical, TrimPressure.Moderate, TrimPressure.Complete).map(TrimPressure.of) shouldBe
@@ -46,6 +46,7 @@ class PictureSampleSpec extends AnyWordSpec with Matchers {
     }
     "take nothing below as no pressure" in {
       TrimPressure.of(0) shouldBe None
+      TrimPressure.of(TrimPressure.UiHidden) shouldBe None
     }
   }
 }

@@ -13,11 +13,13 @@ object TrimPressure {
   val Moderate: Int = 60
   val Complete: Int = 80
 
-  /** The pressure trim `level` is: RUNNING_MODERATE, RUNNING_LOW, UI_HIDDEN and BACKGROUND moderate (the device is
-    * getting short, or the app has gone out of sight and should let go of what it can have again); RUNNING_CRITICAL,
-    * MODERATE and COMPLETE critical (the app is near the head of the list of those to be ended); none below. */
+  /** The pressure trim `level` is: RUNNING_MODERATE, RUNNING_LOW and BACKGROUND moderate (the device is getting
+    * short); RUNNING_CRITICAL, MODERATE and COMPLETE critical (the app is near the head of the list of those to be
+    * ended); none below, and none for UI_HIDDEN, which says only that the app went out of sight: letting its pictures go
+    * then would have them load again, and flicker, as it comes back. */
   def of(level: Int): Option[MemoryPressure] =
-    if (level == RunningCritical || level >= Moderate) Some(MemoryPressure.Critical)
+    if (level == UiHidden) None
+    else if (level == RunningCritical || level >= Moderate) Some(MemoryPressure.Critical)
     else if (level >= RunningModerate) Some(MemoryPressure.Moderate)
     else None
 }
