@@ -2622,6 +2622,13 @@ LatLngBounds.around(parcels.flatMap(_.ring)).foreach(b => map.fitBounds(b, paddi
   fingers and the + and - buttons (`zoomButtons`) zoom about where they are. A press gives it the keys: the arrows
   pan, + and - zoom; on a remote Fast Forward and Rewind zoom and OK clicks the middle of the view. `map.canvas` is
   the `ZoomCanvas` underneath: the thing to focus.
+- **Box selection.** With `boxSelect` on (`Var[Boolean]`, off by default) a drag with Shift held draws a box in place
+  of a pan, and as the pointer lets go `boxed` (a `Channel[MapBox]`) hears `MapBox(bounds, modifiers)`: the
+  `LatLngBounds` between the drag's ends and the keys held as it began (Shift, and any others, to add to a selection
+  or take from it). A drag without Shift still pans, and a click, Shift held or not, is still `clicked`. It is the
+  pointer's on the web, the desktop and Qt; a finger never draws one. It takes `canvas.grab`, so an app that sets its
+  own grab on the canvas has no box. `ZoomCanvas.press` is the press a grab is asked for, with its keys.
+  `map.boxed.attach(b => select(devices.filter(d => b.bounds.contains(d.at)), add = b.modifiers.ctrl))`
 - **Tiles.** `TileSource(address, attribution, minZoom, maxZoom, retina, link)`: `address(tile, sharp)` is where a
   tile's picture is, so a test (or an app that makes its pictures) gives a function; `TileSource.template` fills
   `{z}`, `{x}`, `{y}`, `{-y}` (TMS), `{s}` (a subdomain, the same for a tile every time) and `{r}` (`@2x` on a screen

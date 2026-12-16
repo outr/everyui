@@ -2,13 +2,14 @@ package everyui.map
 
 import everyui.{Color, Shadow}
 import everyui.component.{Component, Container, IconButton, Link, TextView}
+import everyui.event.Modifiers
 import everyui.font.MaterialIcon
 import everyui.i18n.Words
 import everyui.map.MapFeature.{ClusterFeature, ShapeFeature}
 import everyui.render.Platform
 import everyui.spatial.Rect
 import everyui.theme.Theme
-import everyui.zoom.{ZoomCanvas, ZoomView}
+import everyui.zoom.{ZoomCanvas, ZoomGrab, ZoomView}
 import reactify.*
 
 /** A map that pans and zooms, as OpenStreetMap's does: tiles from a tile server (`tiles`), polygons and lines in
@@ -16,7 +17,8 @@ import reactify.*
   * gathered into clusters where they crowd (`cluster`). It is drawn in Web Mercator (`WebMercator`) at zooms from
   * `minZoom` to `maxZoom` (0, the whole Earth in one tile, to 19, a street's doors), on a [[ZoomCanvas]] (`canvas`),
   * which moves it:
-  *   - a drag, or one finger, pans, and so does the wheel;
+  *   - a drag, or one finger, pans, and so does the wheel; with `boxSelect` on, a drag with Shift held draws a box
+  *     instead, heard as it lets go (`boxed`);
   *   - the wheel with Ctrl (Command on a Mac), a trackpad's pinch, two fingers, and the + and - buttons zoom, about
   *     where they are;
   *   - with the focus on it, the arrows pan and + and - zoom; on a remote Fast Forward and Rewind zoom and OK clicks
@@ -89,6 +91,12 @@ class MapView extends Container {
 
   /** A click on the map, or OK on it: the place, and what is there. */
   val clicked: Channel[MapClick] = Channel[MapClick]
+  /** Whether a drag with Shift held draws a box (`boxed`) rather than panning: off by default. A drag without Shift
+    * still pans and a click is still `clicked`; a finger never draws one. */
+  val boxSelect: Var[Boolean] = own(Var(false))
+  /** A box drawn with a shift-drag, where `boxSelect` is on, heard as the pointer lets go: what it covers, and the keys
+    * held as it began. */
+  val boxed: Channel[MapBox] = Channel[MapBox]
   /** What the pointer is over. */
   val hovered: Var[Option[MapFeature]] = own(Var(None))
 
@@ -117,6 +125,10 @@ class MapView extends Container {
   // would hold)
   private var legendShown: Option[Component] = None
   private var creditLink: Option[Link] = None
+  // a shift-drag box (`boxSelect`): where in the world the press was and the pointer is, and the keys held as it began
+  private var boxFrom: Option[(Double, Double)] = None
+  private var boxTo: Option[(Double, Double)] = None
+  private var boxKeys: Modifiers = Modifiers(false, false, false, false)
 
   // its chrome's room (`Theme.density`): the zoom buttons' plate and where it sits, the room about the credit's and
   // the tip's words, and the margin the plate, the ruler and a legend keep from the edges; read as it is made
@@ -152,6 +164,13 @@ class MapView extends Container {
     radius @= Theme.shape().corner(Theme.shape().overlay, 4.0)
     backgroundColor := Theme.raised()
     shadow @= Some(Theme.elevation().of(Shadow(0.0, 2.0, 6.0, Color.Black.withAlpha(0.3))))
+    visible @= false
+  }
+  // the box a shift-drag draws (`boxSelect`), over the map while it is drawn
+  private val selection = new Container {
+    borderWidth @= 1.0
+    borderColor := Theme.accent()
+    backgroundColor := Theme.accent().withAlpha(0.15)
     visible @= false
   }
 
@@ -203,7 +222,7 @@ class MapView extends Container {
   tip.size.height := tipWords.size.height() + tipPadY * 2.0
   tip.children += tipWords
 
-  children ++= List[Component](canvas, ruler, creditBox, buttons, tip)
+  children ++= List[Component](canvas, selection, ruler, creditBox, buttons, tip)
 
   // ---- where it looks ----
 
@@ -361,6 +380,43 @@ class MapView extends Container {
       }
       case _ => ()
     }
+  }
+
+  // a press with Shift held, where `boxSelect` is on and it is no finger, draws a box in place of a pan: it follows the
+  // pointer once the press is a drag, and is heard (`boxed`) as the pointer lets go; one that never moved is a click
+  canvas.grab = (wx, wy) => canvas.press.filter(p => boxSelect() && p.shift && !p.finger).map { p =>
+    boxFrom = Some((wx, wy))
+    boxTo = None
+    boxKeys = p.modifiers
+    ZoomGrab((mx, my) => boxMoved(mx, my), () => boxDropped())
+  }
+
+  // the box's far corner where the pointer is (in the world), drawn between it and where the press was, in the map's
+  // own pixels
+  private def boxMoved(mx: Double, my: Double): Unit = boxFrom.foreach { case (ax, ay) =>
+    boxTo = Some((mx, my))
+    val (x1, y1) = canvas.toScreen(ax, ay)
+    val (x2, y2) = canvas.toScreen(mx, my)
+    selection.position.left @= math.min(x1, x2)
+    selection.position.top @= math.min(y1, y2)
+    selection.size.width @= math.abs(x2 - x1)
+    selection.size.height @= math.abs(y2 - y1)
+    selection.visible @= true
+  }
+
+  // the pointer let go: the box drawn is heard, where the press became a drag
+  private def boxDropped(): Unit = {
+    selection.visible @= false
+    boxFrom.foreach { case (ax, ay) =>
+      boxTo.foreach { case (bx, by) =>
+        val a = WebMercator.toLatLng(ax, ay)
+        val b = WebMercator.toLatLng(bx, by)
+        boxed @= MapBox(LatLngBounds(math.min(a.lat, b.lat), math.min(a.lng, b.lng), math.max(a.lat, b.lat),
+          math.max(a.lng, b.lng)), boxKeys)
+      }
+    }
+    boxFrom = None
+    boxTo = None
   }
 
   canvas.view.attach(_ => refresh())

@@ -88,6 +88,21 @@ class MapViewSpec extends FxSpec {
     mouse(m.canvas, MouseEvent.MOUSE_CLICKED, x + 10.0, y + 20.0)
   }
 
+  // the pointer at the root's point `x`, `y`, Shift held with it where `shift` says
+  private def shiftMouse(on: Component, kind: javafx.event.EventType[MouseEvent], x: Double, y: Double, shift: Boolean): Unit = fx {
+    javafx.event.Event.fireEvent(on.node.fx, new MouseEvent(kind, x, y, x, y, MouseButton.PRIMARY, 1, shift, false, false,
+      false, true, false, false, false, false, true, null))
+  }
+
+  // a drag from the map's point (ax, ay) to (bx, by), Shift held where `shift` says, and the click that ends it
+  private def dragOn(m: MapView, ax: Double, ay: Double, bx: Double, by: Double, shift: Boolean): Unit = {
+    shiftMouse(m.canvas, MouseEvent.MOUSE_PRESSED, ax + 10.0, ay + 20.0, shift)
+    shiftMouse(m.canvas, MouseEvent.MOUSE_DRAGGED, (ax + bx) / 2.0 + 10.0, (ay + by) / 2.0 + 20.0, shift)
+    shiftMouse(m.canvas, MouseEvent.MOUSE_DRAGGED, bx + 10.0, by + 20.0, shift)
+    shiftMouse(m.canvas, MouseEvent.MOUSE_RELEASED, bx + 10.0, by + 20.0, shift)
+    shiftMouse(m.canvas, MouseEvent.MOUSE_CLICKED, bx + 10.0, by + 20.0, shift)
+  }
+
   private def box(w: Double, h: Double): Component = new Container {
     size.width @= w
     size.height @= h
@@ -314,6 +329,58 @@ class MapViewSpec extends FxSpec {
         // hovering the pin says so
         mouse(m.canvas, MouseEvent.MOUSE_MOVED, 10.0 + fx(m.toScreen(LatLng(0.5, 0.5)))._1, 20.0 + fx(m.toScreen(LatLng(0.5, 0.5)))._2 - 20.0)
         fx(m.hovered()).map(_.key) shouldBe Some("pin")
+      }
+    }
+    "draw a box with a shift-drag where boxSelect is on, and pan and click as before" in {
+      val m = map()
+      var clicks: List[MapClick] = Nil
+      var boxes: List[MapBox] = Nil
+      fx {
+        m.clicked.attach(c => clicks = c :: clicks)
+        m.boxed.attach(b => boxes = b :: boxes)
+      }
+      onScreen(m) {
+        fx(m.setView(LatLng(0.0, 0.0), 7.0))
+        // off, as it is by default: a shift-drag pans, as any drag does
+        val start = fx(m.center())
+        dragOn(m, 200.0, 150.0, 300.0, 250.0, shift = true)
+        boxes shouldBe Nil
+        fx(m.center().lng) should be < start.lng
+        // on: a shift-drag draws a box over the places between its ends, and leaves the view where it was
+        fx {
+          m.boxSelect @= true
+          m.setView(LatLng(0.0, 0.0), 7.0)
+        }
+        val before = fx(m.center())
+        val corner = fx(m.toLatLng(100.0, 80.0))
+        val far = fx(m.toLatLng(300.0, 250.0))
+        dragOn(m, 300.0, 250.0, 100.0, 80.0, shift = true)
+        fx(m.center().lat) shouldBe before.lat +- 1e-9
+        fx(m.center().lng) shouldBe before.lng +- 1e-9
+        boxes.length shouldBe 1
+        val b = boxes.head
+        b.modifiers.shift shouldBe true
+        b.bounds.north shouldBe corner.lat +- 1e-6
+        b.bounds.west shouldBe corner.lng +- 1e-6
+        b.bounds.south shouldBe far.lat +- 1e-6
+        b.bounds.east shouldBe far.lng +- 1e-6
+        clicks shouldBe Nil
+        // a drag without Shift still pans, and draws no box
+        dragOn(m, 200.0, 150.0, 260.0, 180.0, shift = false)
+        boxes.length shouldBe 1
+        fx(m.center().lng) should be < before.lng
+        // a shift-click that does not move is a click, Shift and all, and no box
+        shiftMouse(m.canvas, MouseEvent.MOUSE_PRESSED, 210.0, 170.0, shift = true)
+        shiftMouse(m.canvas, MouseEvent.MOUSE_RELEASED, 210.0, 170.0, shift = true)
+        shiftMouse(m.canvas, MouseEvent.MOUSE_CLICKED, 210.0, 170.0, shift = true)
+        boxes.length shouldBe 1
+        clicks.length shouldBe 1
+        clicks.head.modifiers.shift shouldBe true
+        // a second box is heard as the first was
+        dragOn(m, 50.0, 50.0, 150.0, 120.0, shift = true)
+        boxes.length shouldBe 2
+        boxes.head.bounds.north should be > boxes.head.bounds.south
+        boxes.head.bounds.east should be > boxes.head.bounds.west
       }
     }
     "zoom by its keys and its buttons, a whole zoom at a time" in {

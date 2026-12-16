@@ -133,6 +133,7 @@ class ZoomCanvas extends Container {
   private var pinchAt: Option[(Double, Double)] = None
   private var pointerAt: Option[(Double, Double)] = None
   private var grabbed: Option[ZoomGrab] = None
+  private var pressed: Option[PointerEvent] = None
 
   focusable @= true
   clickFocus @= true
@@ -192,6 +193,11 @@ class ZoomCanvas extends Container {
 
   /** Whether a press is being followed: a drag, a pinch, something grabbed. */
   def pressing: Boolean = dragging || pinching
+
+  /** The press with the primary button, or a finger, being followed, or the last one: its button, the modifier keys held
+    * with it and whether it was a finger. Set before `grab` is asked, so a grab can take hold only with a key held (a
+    * map's shift-drag box, `MapView.boxSelect`). */
+  def press: Option[PointerEvent] = pressed
 
   // how many components are made, shown or waiting
   private[everyui] def made: Int = cache.size
@@ -500,6 +506,7 @@ class ZoomCanvas extends Container {
       pressY = e.y
       last = Some((e.x, e.y))
       grabbed.foreach(_.drop())
+      pressed = Some(e)
       val (lx, ly) = local(e)
       val (wx, wy) = toWorld(lx, ly)
       grabbed = grab(wx, wy)
