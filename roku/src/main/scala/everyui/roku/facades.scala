@@ -470,6 +470,11 @@ class SGNode
 @native object uiOnLifecycle {
   def apply(resumed: () => Unit, away: () => Unit): Unit = native.value
 }
+/** What to call as memory is short, with "moderate" (the box's warning that the channel nears its limit, the device's
+  * level gone low) or "critical" (the device's level gone critical). */
+@native object uiOnMemoryPressure {
+  def apply(f: String => Unit): Unit = native.value
+}
 /** Roku's AppLaunchComplete beacon, once. */
 @native object uiLaunchComplete {
   def apply(): Unit = native.value

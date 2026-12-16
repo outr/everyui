@@ -306,6 +306,9 @@ object WidgetViews {
     override def removeEldestEntry(eldest: java.util.Map.Entry[String, Bitmap]): Boolean = size > 24
   }
 
+  /** The pictures fetched for widgets let go, as memory is short (`Host.dropCaches`): a redraw fetches them again. */
+  def forget(): Unit = fetched.synchronized(fetched.clear())
+
   def points(style: WidgetText): Double = style match {
     case WidgetText.Title => 16.0
     case WidgetText.Body => 14.0

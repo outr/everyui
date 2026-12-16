@@ -1504,6 +1504,32 @@ object Host {
   /** The picture at `uri` no longer cached: its source is gone (`FileAccess.release`), so none will ask for it again. */
   def forgetImage(uri: String): Unit = images.remove(uri).foreach(had => imageBytes -= bytesOf(had))
 
+  private var memoryWatched = false
+
+  /** Memory pressure heard from now on (`HeapWatch`: the JVM's tenured heap), said on the FX thread, and this
+    * backend's caches let go at each (`dropCaches`). Once: as the desktop starts, and as the app first listens. */
+  def watchMemory(): Unit = {
+    val first = synchronized {
+      val was = memoryWatched
+      memoryWatched = true
+      !was
+    }
+    if (first) {
+      everyui.perf.MemoryPressures.cache(_ => dropCaches())
+      HeapWatch.start(level => Platform.later(() => everyui.perf.MemoryPressures.press(level)))
+    }
+  }
+
+  /** What this backend keeps that can be had again let go, as memory is short: the pictures loaded and the text runs'
+    * pictures (each view drawing one keeps its own, and the next to ask loads it again), and the fonts' measures. On
+    * the FX thread. */
+  def dropCaches(): Unit = {
+    images.clear()
+    imageBytes = 0L
+    RichFlow.forgetPictures()
+    fontMetrics.synchronized(fontMetrics.clear())
+  }
+
   /** Where `uri` is read from: a site-absolute path (`/api/portrait/3`) the app's own file under `assets` where there
     * is one, else the app's server's (`Platform.origin`) where it has one; anything else as it is. */
   def address(uri: String): String =
@@ -1966,6 +1992,14 @@ object Platform {
     * as it closes (`onClose`). A player wants to know, because nobody is watching it now. Returns what stops it being
     * told. */
   def onAway(f: () => Unit): () => Unit = facts.onAway(f)
+
+  /** `f` told as the platform says memory is short, on the FX thread, after EveryUI's own caches are let go
+    * (`everyui.perf.MemoryPressures`): here the JVM's tenured heap past 85% of its most after a collection, critical
+    * past 95% (`HeapWatch`). Returns what stops it being told. */
+  def onMemoryPressure(f: everyui.MemoryPressure => Unit): () => Unit = {
+    Host.watchMemory()
+    everyui.perf.MemoryPressures.listen(f)
+  }
 
   /** Said by the platform when it happens. */
   def away(): Unit = facts.away()

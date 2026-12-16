@@ -329,6 +329,20 @@ abstract class EveryUIActivity extends Activity {
     everyui.render.Platform.windowFocus(hasFocus)
   }
 
+  /** Android says memory is short: EveryUI's caches let go and the app told (`Platform.onMemoryPressure`), as the
+    * application's callbacks say it too (`MemoryTrim`, which tells the same level once). An app's activity that
+    * overrides this calls on to it. */
+  override def onTrimMemory(level: Int): Unit = {
+    super.onTrimMemory(level)
+    everyui.render.MemoryTrim.trimmed(level)
+  }
+
+  /** Android says the whole device is short of memory: a critical pressure (`onTrimMemory`). */
+  override def onLowMemory(): Unit = {
+    super.onLowMemory()
+    everyui.render.MemoryTrim.low()
+  }
+
   /** The shared layer's singletons (`ui`, the app) live as long as the process, as they live as long as a page or a
     * channel, so leaving the app ends the process and the next launch starts fresh. */
   override def onDestroy(): Unit = {

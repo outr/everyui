@@ -1475,6 +1475,17 @@ sub uiOnLifecycle(resumed as dynamic, away as dynamic)
     ga.uiAwayHook = away
 end sub
 
+' `f(level)` as memory is short: "moderate" at the box's warning that the channel nears its limit, or the device's
+' level gone low; "critical" at the device's level gone critical (the scene's onMemoryWarning and onMemoryLevel).
+sub uiOnMemoryPressure(f as dynamic)
+    GetGlobalAA().uiMemoryHook = f
+end sub
+
+sub uiMemoryPressed(level as string)
+    ga = GetGlobalAA()
+    if ga.uiMemoryHook <> invalid then RtGuard(ga.uiMemoryHook, [level])
+end sub
+
 ' Each says why, where the box says (lastSuspendOrResumeReason), and how much memory the channel is using: a suspended
 ' channel over its background limit is closed by the box, and one coming back has been closed within seconds of it.
 sub uiSuspended(args as dynamic)

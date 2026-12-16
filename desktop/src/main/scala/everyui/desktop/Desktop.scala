@@ -77,6 +77,8 @@ object Desktop {
     if (Desktop.nativeMac) Desktop.watchStart(started)
     javafx.application.Platform.startup(() => {
       started.set(true)
+      // memory pressure heard, and the backend's caches let go at it, whether or not the app listens
+      everyui.render.Host.watchMemory()
       everyui.network.UserAgent.runsOn(System.getProperty("os.name", "") + "; JavaFX " +
         System.getProperty("javafx.runtime.version", System.getProperty("javafx.version", "")))
       Desktop.named(Windows.id)

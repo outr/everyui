@@ -664,9 +664,10 @@ lazy val desktop = (project in file("desktop"))
       "HlsVtt.scala", "SubRipVtt.scala", "ResumeSeek.scala", "MoveReset.scala", "SurfaceRatio.scala", "BoxClip.scala", "CssColour.scala",
       "CueDrawing.scala", "CuePlace.scala", "CueText.scala").map(n => (file("web") / "src" / "main" / "scala" / "everyui" / "render" / n).getAbsoluteFile),
     // and how Android starts another app for a link (IntentPlan), when a track choice reopens a file (TrackReopen) and
-    // the player's sockets closed at once (MediaSockets), and the players let go kept until released (Leftovers), plain
-    // Scala as well
-    Test / unmanagedSources ++= Seq("IntentPlan.scala", "TrackReopen.scala", "MediaSockets.scala", "Leftovers.scala")
+    // the player's sockets closed at once (MediaSockets), the players let go kept until released (Leftovers), the size a
+    // picture is decoded at (PictureSample) and the trim levels as memory pressure (TrimPressure), plain Scala as well
+    Test / unmanagedSources ++= Seq("IntentPlan.scala", "TrackReopen.scala", "MediaSockets.scala", "Leftovers.scala",
+      "PictureSample.scala", "TrimPressure.scala")
       .map(n => (file("android") / "src" / "main" / "scala" / "everyui" / "render" / n).getAbsoluteFile),
     // the web service worker's reading of a Markdown push (WebPushText), plain Scala, checked against PushText here
     Test / unmanagedSources += (file("sbt-support") / "src" / "main" / "scala" / "everyui" / "sbt" / "WebPushText.scala").getAbsoluteFile,

@@ -3090,6 +3090,21 @@ func uiOnLifecycle(_ resumed: V, _ away: V) -> V {
     return .vNull
 }
 
+var uiMemoryObservers: [NSObjectProtocol] = []
+
+/// `warned()` on the main queue each time the system warns the app that memory is short (UIApplication's
+/// didReceiveMemoryWarningNotification: the app is next to be ended for it); the Scala side tells it as a critical
+/// pressure (everyui.perf.MemoryPressures). Heard from the first call; a later one changes nothing.
+func uiOnMemoryWarning(_ warned: V) -> V {
+    if !uiMemoryObservers.isEmpty { return .vNull }
+    _ = RtHeld.hold(warned)   // held for the collector for good, as the observer is
+    uiMemoryObservers.append(NotificationCenter.default.addObserver(
+        forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
+        RtGuard("the memory warning", warned, [])
+    })
+    return .vNull
+}
+
 // MARK: - the device: which it is, what it has, and what the app's bundle says of itself
 
 /// What the app is running on, as UIKit's idiom has it: "tv" (an Apple TV), "phone", "pad", "mac" (an iPad app on a

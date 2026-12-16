@@ -1079,6 +1079,20 @@ object Platform {
   private var aways: List[() => Unit] = Nil
   private var sentAway: Boolean = false
 
+  /** `f` told as the platform says memory is short, after EveryUI's own caches are let go
+    * (`everyui.perf.MemoryPressures`): a moderate pressure at the box's warning that the channel nears its memory limit
+    * or the device's level gone low, a critical one at the device's level gone critical (the scene's onMemoryWarning and
+    * onMemoryLevel). Returns what stops it being told. */
+  def onMemoryPressure(f: everyui.MemoryPressure => Unit): () => Unit = {
+    if (!memoryWatched) {
+      memoryWatched = true
+      uiOnMemoryPressure((level: String) => everyui.perf.MemoryPressures.press(
+        if (level == "critical") everyui.MemoryPressure.Critical else everyui.MemoryPressure.Moderate))
+    }
+    everyui.perf.MemoryPressures.listen(f)
+  }
+  private var memoryWatched: Boolean = false
+
   /** The app asks before it is left while a guard answers true elsewhere; a TV's Back or Home from the first screen
     * leaves without asking, so nothing is held here. What removes it. */
   def leaveGuard(guard: () => Boolean): () => Unit = () => ()

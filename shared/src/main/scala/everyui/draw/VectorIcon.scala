@@ -54,6 +54,13 @@ object VectorIcon {
   private var kept: Map[String, Option[VectorArt]] = Map.empty
   private var waiting: Map[String, List[Option[VectorArt] => Unit]] = Map.empty
 
+  /** The art read so far let go, as memory is short (`everyui.perf.MemoryPressures`): a mark already drawn keeps its
+    * own, and the next mark of a file reads it again. */
+  def forget(): Unit = kept = Map.empty
+
+  /** How many files' art is kept. */
+  def keptCount: Int = kept.size
+
   /** The art of the SVG file at `url`, to `got` once it is read (None where it could not be read, or holds no SVG). */
   def read(url: String, got: Option[VectorArt] => Unit): Unit = kept.get(url) match {
     case Some(art) => got(art)

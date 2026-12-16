@@ -280,6 +280,11 @@ class SGNode
 @native object uiOnLifecycle {
   def apply(resumed: () => Unit, away: () => Unit): Unit = native.value
 }
+/** `warned()` each time the system warns the app that memory is short (UIApplication's memory warning), from the first
+  * call on; a later call changes nothing. */
+@native object uiOnMemoryWarning {
+  def apply(warned: () => Unit): Unit = native.value
+}
 /** A page of the web (everyui.component.WebView): a WKWebView on iOS, lent `window.<bridge>.postMessage(string)`; on
   * tvOS, which has no WebKit, an empty view, and every call after it does nothing (`uiWebViews` is false there). */
 @native object uiWebViews {

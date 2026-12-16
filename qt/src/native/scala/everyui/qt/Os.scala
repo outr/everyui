@@ -29,6 +29,10 @@ object Os {
   def made[T](name: String): Option[T] =
     Reflect.lookupInstantiatableClass(name).map(_.newInstance().asInstanceOf[T])
 
+  /** Memory pressure watched: nothing here, where the collector's heap has no threshold to say it by (its most is the
+    * machine's memory unless the launch caps it), so `tell` is never told. The JVM's edition watches the tenured heap. */
+  def watchHeap(tell: everyui.MemoryPressure => Unit): Boolean = false
+
   /** The heap the collector has taken from the system so far (it grows as collections take too long or leave it more
     * than half full, and never gives back), in bytes. */
   def committed(): Long = scala.scalanative.runtime.GC.getUsedHeapSize().toLong

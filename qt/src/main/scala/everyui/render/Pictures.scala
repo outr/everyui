@@ -91,6 +91,20 @@ private[render] object Pictures {
     if (Abi.eui_image_size(name, out) != 0) (0.0, 0.0) else (out(0), out(1))
   }
 
+  /** The layer's cache of decoded pictures, in kB: its budget as the layer starts (everyui_qt.cpp's `images`). */
+  val budgetKb: Double = 192.0 * 1024.0
+
+  /** The layer's cache of decoded pictures cut down, as memory is short: to a quarter of its budget at a moderate
+    * pressure, a sixteenth at a critical one, the pictures wanted longest ago let go first; then its budget as it was.
+    * A node showing a picture keeps its own copy; a picture let go is decoded again as it is next asked for (one from
+    * the network fetched again). A picture inside a text run that came from the network is drawn from the cache, so a
+    * run whose picture was let go shows its space empty until it is set again. */
+  def trim(level: everyui.MemoryPressure): Unit = {
+    val entries = new Array[Int](1)
+    Abi.eui_image_cache(entries, if (level == everyui.MemoryPressure.Critical) budgetKb / 16.0 else budgetKb / 4.0)
+    Abi.eui_image_cache(entries, budgetKb)
+  }
+
   private def known(name: String): Boolean = {
     Abi.eui_image_size(name, new Array[Double](2)) == 0
   }

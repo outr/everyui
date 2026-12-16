@@ -7,7 +7,12 @@ import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 object ServiceRuntime {
   @volatile private var application: Context = null
   private val retained = new AtomicInteger()
-  def init(context: Context): Unit = application = context.getApplicationContext
+  /** The runtime started with the application `context` is of, and its memory pressure heard from then on
+    * (`everyui.render.MemoryTrim`: an activity's process, a service's, a widget's). */
+  def init(context: Context): Unit = {
+    application = context.getApplicationContext
+    everyui.render.MemoryTrim.watch(application)
+  }
   def context: Context = Option(application).getOrElse(throw new IllegalStateException("Application runtime is not initialized."))
   def active: Boolean = retained.get() > 0
   def retain(context: Context): AutoCloseable = {

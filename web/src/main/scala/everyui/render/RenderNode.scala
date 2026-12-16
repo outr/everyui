@@ -2675,6 +2675,39 @@ object Platform {
 
   private var aways: List[() => Unit] = Nil
 
+  /** `f` told as the platform says memory is short, after EveryUI's own caches are let go
+    * (`everyui.perf.MemoryPressures`). A browser has no event for it: where it says how much of its script heap is in use
+    * (`performance.memory`, Chromium's), that is read every `memoryEveryMs` while the page is in sight, once something
+    * listens, past 85% of the most it may grow to a moderate pressure and past 95% a critical one; elsewhere (Firefox,
+    * Safari) it is never told. Returns what stops it being told. */
+  def onMemoryPressure(f: everyui.MemoryPressure => Unit): () => Unit = {
+    watchMemory()
+    everyui.perf.MemoryPressures.listen(f)
+  }
+
+  /** How often, in ms, the page's script heap is read for memory pressure. */
+  var memoryEveryMs: Double = 10000.0
+
+  private var memoryWatched = false
+
+  // the script heap read every `memoryEveryMs` while the page is in sight, where the browser says it
+  private def watchMemory(): Unit = if (!memoryWatched) {
+    memoryWatched = true
+    if (!js.isUndefined(dom.window.performance.asInstanceOf[js.Dynamic].memory)) {
+      def look(): Unit = {
+        if (dom.document.visibilityState == "visible") {
+          val pct = memoryUsedPct()
+          if (pct >= 95) everyui.perf.MemoryPressures.press(everyui.MemoryPressure.Critical)
+          else if (pct >= 85) everyui.perf.MemoryPressures.press(everyui.MemoryPressure.Moderate)
+        }
+        dom.window.setTimeout(() => look(), math.max(1000.0, memoryEveryMs))
+        ()
+      }
+      dom.window.setTimeout(() => look(), math.max(1000.0, memoryEveryMs))
+      ()
+    }
+  }
+
   /** The app asks before it is left while `guard` answers true, or any other guard does: here the browser asks with its
     * own "Leave site?" as the page is closed, reloaded or sent to another address (PageLeave), in its own words and
     * only once the person has clicked or typed on the page; a move within the app (`pushPath`) is never asked. What

@@ -342,6 +342,9 @@ object RichFlow {
   // the runs' pictures by address, loaded once, behind the drawing: a custom emoji is in many messages
   private val pictures = scala.collection.mutable.HashMap.empty[String, javafx.scene.image.Image]
 
+  /** The runs' pictures let go, as memory is short (`Host.dropCaches`): a run drawing one keeps its own. */
+  def forgetPictures(): Unit = pictures.clear()
+
   /** The picture at `uri`, loading in the background the first time it is wanted. An address that is not a URL is
     * found as an `ImageView`'s source is (`address`), as the other backends find a run's picture; one that cannot be
     * had is a picture that failed (`isError`), never an exception out of the runs being set. */

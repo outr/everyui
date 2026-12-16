@@ -99,6 +99,45 @@ object Os {
   /** The calling thread named for the system: the JVM names its threads itself. */
   def nameThread(name: String): Unit = ()
 
+  /** The JVM's tenured heap (the old generation, where what lives on ends up) watched with a collection usage
+    * threshold: `tell` told, on the JVM's notification thread, each time a collection leaves it past 85% of the most it
+    * may hold, critical past 95%. Whether it is watched: not where no heap pool takes such a threshold (a native image,
+    * some collectors). Scala Native's edition watches nothing. Once. */
+  def watchHeap(tell: everyui.MemoryPressure => Unit): Boolean = synchronized {
+    if (heapWatched) false
+    else {
+      heapWatched = true
+      try {
+        import java.lang.management.{ManagementFactory, MemoryNotificationInfo, MemoryType}
+        import scala.jdk.CollectionConverters.*
+        val pools = ManagementFactory.getMemoryPoolMXBeans.asScala.toList.filter(p => p.getType == MemoryType.HEAP &&
+          p.isCollectionUsageThresholdSupported && p.getUsage != null && p.getUsage.getMax > 0L)
+        val tenured = pools.find(p => p.getName.toLowerCase.contains("old") || p.getName.toLowerCase.contains("tenured"))
+          .orElse(if (pools.isEmpty) None else Some(pools.maxBy(_.getUsage.getMax)))
+        tenured.exists { pool =>
+          val max = pool.getUsage.getMax
+          pool.setCollectionUsageThreshold(math.max(1L, (max.toDouble * 0.85).toLong))
+          ManagementFactory.getMemoryMXBean.asInstanceOf[javax.management.NotificationEmitter].addNotificationListener(
+            new javax.management.NotificationListener {
+              override def handleNotification(n: javax.management.Notification, handback: AnyRef): Unit =
+                if (n.getType == MemoryNotificationInfo.MEMORY_COLLECTION_THRESHOLD_EXCEEDED) n.getUserData match {
+                  case data: javax.management.openmbean.CompositeData =>
+                    val info = MemoryNotificationInfo.from(data)
+                    if (info.getPoolName == pool.getName) {
+                      val most = if (info.getUsage.getMax > 0L) info.getUsage.getMax else max
+                      tell(if (info.getUsage.getUsed.toDouble >= most.toDouble * 0.95) everyui.MemoryPressure.Critical
+                        else everyui.MemoryPressure.Moderate)
+                    }
+                  case _ => ()
+                }
+            }, null, null)
+          true
+        }
+      } catch { case _: Throwable => false }
+    }
+  }
+  private var heapWatched = false
+
   /** The class `name` made, where the build has it: an `Instantiable` of an optional module's. */
   def made[T](name: String): Option[T] =
     try Some(Class.forName(name).getDeclaredConstructor().newInstance().asInstanceOf[T])

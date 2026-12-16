@@ -30,6 +30,9 @@ private[render] object NoticePicture {
     override def removeEldestEntry(eldest: java.util.Map.Entry[String, Bitmap]): Boolean = this.size > 8
   }
 
+  /** The pictures kept let go, as memory is short (`Host.dropCaches`): a notice posted again fetches its picture again. */
+  def forget(): Unit = kept.synchronized(kept.clear())
+
   private def onMain: Boolean = Looper.myLooper == Looper.getMainLooper
 
   /** Whether this is off the main thread, where a picture may be fetched. */

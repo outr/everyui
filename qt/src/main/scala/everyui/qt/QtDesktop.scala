@@ -84,6 +84,8 @@ object QtDesktop {
       System.err.println("[everyui] the Qt layer did not start")
       System.exit(1)
     }
+    // memory pressure heard, and the layer's pictures cut down at it, whether or not the app listens
+    Platform.watchMemory()
     // `--measure=1`: the first window's build timed, from Qt up to its loop, and the loop's turns recorded from then (QtWalk)
     val measuring = arg("measure").contains("1")
     val up = Abi.eui_now()

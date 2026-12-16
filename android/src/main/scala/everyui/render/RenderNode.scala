@@ -1808,12 +1808,16 @@ class RenderNode(val view: View) {
     }
 
   /** The picture the view draws, or none (which lets the one it was drawing go): the last one asked for, never one
-    * that came after another was. An SVG is drawn again sharper where the view shows it larger than it was drawn. */
+    * that came after another was. An SVG is drawn again sharper where the view shows it larger than it was drawn. A
+    * picture larger than the view is decoded no larger than the view needs where its size is known by then
+    * (`Host.bitmapFor`). */
   def setImageSource(uri: String): Unit = if (Hop.needed(this)) Hop(() => setImageSource(uri)) else view match {
     case i: ImageView =>
       picture = uri
+      val wide = if (explicitWidth > 0.0) math.ceil(explicitWidth * Host.scale).toInt else 0
+      val high = if (explicitHeight > 0.0) math.ceil(explicitHeight * Host.scale).toInt else 0
       if (uri.isEmpty) i.setImageDrawable(null)
-      else Host.bitmapThen(uri)(b => if (b != null && picture == uri) {
+      else Host.bitmapFor(uri, wide, high)(b => if (b != null && picture == uri) {
         i.setImageBitmap(b)
         sharpen()
       })
@@ -2625,8 +2629,39 @@ object Host {
   }
 
   /** The picture at `uri` no longer kept: its source is gone (`FileAccess.release`), so none will ask for it again. */
-  def forgetBitmap(uri: String): Unit =
-    bitmaps.remove(address(uri)).foreach(b => bitmapBytes -= b.getAllocationByteCount.toLong)
+  def forgetBitmap(uri: String): Unit = {
+    val at = address(uri)
+    bitmaps.remove(at).foreach(b => bitmapBytes -= b.getAllocationByteCount.toLong)
+    sampledAt.remove(at)
+  }
+
+  /** What this backend keeps that can be had again let go, as memory is short (`MemoryTrim`): the pictures decoded
+    * (each view drawing one keeps its own, and the next to ask decodes it again), the notices' pictures and the
+    * widgets'. On the main thread. */
+  def dropCaches(level: everyui.MemoryPressure): Unit = {
+    bitmaps.clear()
+    bitmapBytes = 0L
+    NoticePicture.forget()
+    WidgetViews.forget()
+  }
+
+  /** Each picture decoded smaller than its own size (`PictureSample`), by address: its own width and height, and the
+    * power of two it was decoded at a fraction of. Written on the loading threads. */
+  private val sampledAt = new java.util.concurrent.ConcurrentHashMap[String, (Int, Int, Int)]()
+
+  /** The longest side a picture is decoded at where nothing says how large it is shown (`PictureSample.side`). */
+  private def pictureSide: Int = {
+    val metrics = android.content.res.Resources.getSystem.getDisplayMetrics
+    PictureSample.side(metrics.widthPixels, metrics.heightPixels)
+  }
+
+  /** Whether `b`, held for `uri`, will do for a view `wide` by `high` pixels (0 where not known): any whole picture
+    * will, and one decoded smaller unless the view would have it decoded larger. */
+  private def fits(uri: String, b: Bitmap, wide: Int, high: Int): Boolean = {
+    val sampled = sampledAt.get(uri)
+    sampled == null || wide <= 0 || high <= 0 || (b.getWidth >= wide && b.getHeight >= high) ||
+      PictureSample.of(sampled._1, sampled._2, wide, high, pictureSide) >= sampled._3
+  }
 
   /** Keep `b` under `uri`, letting the longest-unwanted go until the rest fit the budget. */
   private def keep(uri: String, b: Bitmap): Unit = if (b != null && !bitmaps.contains(uri)) {
@@ -2672,7 +2707,13 @@ object Host {
   /** A bitmap by URI, then `done` on the main thread: at once from the cache or, for a small one, the APK; after a
     * download, or the decoding of a large one of the APK's own, on one of the loading threads (`null` if it cannot be
     * had). A site-absolute path is the APK's asset, or the app's server's where the APK holds none (`address`). */
-  def bitmapThen(asked: String)(done: Bitmap => Unit): Unit = loaded(address(asked), done)
+  def bitmapThen(asked: String)(done: Bitmap => Unit): Unit = loaded(address(asked), 0, 0, done)
+
+  /** As `bitmapThen`, for a view that draws it `wide` by `high` screen pixels (0 where not known yet): a picture larger
+    * than that is decoded at a fraction of its size that is still no smaller (`PictureSample`), and one held smaller
+    * than the view needs is decoded again. Where nothing says how large it is shown, a picture is decoded no larger
+    * than twice the screen's longer side. */
+  def bitmapFor(asked: String, wide: Int, high: Int)(done: Bitmap => Unit): Unit = loaded(address(asked), wide, high, done)
 
   /** Where `uri` is read from: a site-absolute path (`/api/portrait/3`) from the app's server (`Platform.origin`) where
     * the APK holds no asset there and there is a server to ask, else the asset; anything else as it is. */
@@ -2694,79 +2735,118 @@ object Host {
     catch { case _: java.io.IOException => false })
   private val packaged = mutable.Map.empty[String, Boolean]
 
-  private def loaded(uri: String, done: Bitmap => Unit): Unit = held(uri) match {
-    case Some(b) => done(b)
-    case None if uri.startsWith("http") || uri.startsWith("file:") =>
-      elsewhere(uri, done) {
-        val connection = new java.net.URL(uri).openConnection()
-        if (agent.nonEmpty) connection.setRequestProperty("User-Agent", agent)
-        // a network gone away leaves a read waiting for ever otherwise, and the loading threads with it: no
-        // picture loads again until the app is restarted
-        connection.setConnectTimeout(10000)
-        connection.setReadTimeout(20000)
-        val in = connection.getInputStream
-        // below Full (`everyui.perf.Quality`) a picture with no transparency (a poster, a photo) is decoded in 16 bits
-        // a pixel, half the memory and half the texture to upload; one with transparency is decoded as it is all the same
-        val options = new BitmapFactory.Options()
-        if (everyui.perf.Quality.compactPixels) options.inPreferredConfig = Bitmap.Config.RGB_565
-        try decode(uri, in, Option(connection.getContentType).getOrElse(""), options) finally in.close()
-      }
-    // a picture written into its address (`data:image/svg+xml;base64,…`, `data:image/png;…`)
-    case None if uri.startsWith("data:") =>
-      elsewhere(uri, done) {
-        everyui.image.DataAddress(uri).map { case (kind, bytes) =>
-          decode(uri, new java.io.ByteArrayInputStream(bytes), kind, new BitmapFactory.Options())
-        }.orNull
-      }
-    // a document the person chose (FileAccess): a photo's full size is far more than a preview needs, so it is decoded
-    // scaled down by halves to no more than twice `previewSide`
-    case None if uri.startsWith("content:") =>
-      elsewhere(uri, done) {
-        val address = android.net.Uri.parse(uri)
-        val resolver = activity.getContentResolver
-        val kind = Option(resolver.getType(address)).getOrElse("")
-        val first = resolver.openInputStream(address)
-        val head = try headOf(first) finally first.close()
-        if (everyui.image.SvgImage.named(uri, kind) || everyui.image.SvgImage.sniffed(head)) {
-          val in = resolver.openInputStream(address)
-          try svgBitmap(uri, bytesOf(in)) finally in.close()
-        } else {
-          val bounds = new BitmapFactory.Options()
-          bounds.inJustDecodeBounds = true
-          val probe = resolver.openInputStream(address)
-          try BitmapFactory.decodeStream(probe, null, bounds) finally probe.close()
+  private def loaded(uri: String, wide: Int, high: Int, done: Bitmap => Unit): Unit =
+    held(uri).filter(b => fits(uri, b, wide, high)) match {
+      case Some(b) => done(b)
+      case None if uri.startsWith("http") || uri.startsWith("file:") =>
+        elsewhere(uri, done) {
+          val connection = new java.net.URL(uri).openConnection()
+          if (agent.nonEmpty) connection.setRequestProperty("User-Agent", agent)
+          // a network gone away leaves a read waiting for ever otherwise, and the loading threads with it: no
+          // picture loads again until the app is restarted
+          connection.setConnectTimeout(10000)
+          connection.setReadTimeout(20000)
+          val in = connection.getInputStream
+          // its bytes as they came, read again for the picture's size and then for the picture (`decode`)
+          val bytes = try bytesOf(in) finally in.close()
+          // below Full (`everyui.perf.Quality`) a picture with no transparency (a poster, a photo) is decoded in 16 bits
+          // a pixel, half the memory and half the texture to upload; one with transparency is decoded as it is all the same
           val options = new BitmapFactory.Options()
-          while (math.max(bounds.outWidth, bounds.outHeight) / (options.inSampleSize max 1) > previewSide * 2)
-            options.inSampleSize = (options.inSampleSize max 1) * 2
-          val in = resolver.openInputStream(address)
-          try BitmapFactory.decodeStream(in, null, options) finally in.close()
+          if (everyui.perf.Quality.compactPixels) options.inPreferredConfig = Bitmap.Config.RGB_565
+          decode(uri, () => new java.io.ByteArrayInputStream(bytes), Option(connection.getContentType).getOrElse(""),
+            options, wide, high, pictureSide)
         }
-      }
-    // one the APK does not hold measures 0 and is read on a loading thread, where its failure is a picture missing
-    // rather than an exception out of whatever asked (an activity starting); so does an SVG, which has no pixels to
-    // count until it is drawn
-    case None if pixels(uri) > 0L && pixels(uri) <= decodedHere => done(bitmap(uri))
-    case None =>
-      elsewhere(uri, done) {
-        val in = activity.getAssets.open(uri)
-        try decode(uri, in, "", new BitmapFactory.Options()) finally in.close()
-      }
-  }
+      // a picture written into its address (`data:image/svg+xml;base64,…`, `data:image/png;…`)
+      case None if uri.startsWith("data:") =>
+        elsewhere(uri, done) {
+          everyui.image.DataAddress(uri).map { case (kind, bytes) =>
+            decode(uri, () => new java.io.ByteArrayInputStream(bytes), kind, new BitmapFactory.Options(), wide, high,
+              pictureSide)
+          }.orNull
+        }
+      // a document the person chose (FileAccess): a photo's full size is far more than a preview needs, so it is decoded
+      // scaled down by halves to no more than twice `previewSide`
+      case None if uri.startsWith("content:") =>
+        elsewhere(uri, done) {
+          val address = android.net.Uri.parse(uri)
+          val resolver = activity.getContentResolver
+          val kind = Option(resolver.getType(address)).getOrElse("")
+          decode(uri, () => resolver.openInputStream(address), kind, new BitmapFactory.Options(), wide, high,
+            previewSide * 2)
+        }
+      // one the APK does not hold measures 0 and is read on a loading thread, where its failure is a picture missing
+      // rather than an exception out of whatever asked (an activity starting); so does an SVG, which has no pixels to
+      // count until it is drawn
+      case None if pixels(uri) > 0L && pixels(uri) <= decodedHere => done(bitmap(uri))
+      case None =>
+        elsewhere(uri, done) {
+          decode(uri, () => activity.getAssets.open(uri), "", new BitmapFactory.Options(), wide, high, pictureSide)
+        }
+    }
 
   /** The SVGs drawn so far, by address: each drawn again larger for a view that shows it larger than it was
     * (`sharper`). Written on the loading threads. */
   private val svgs = new java.util.concurrent.ConcurrentHashMap[String, everyui.draw.VectorArt]()
 
-  /** `raw` decoded: an SVG (by its address, the type it came as, or its first bytes) read as VectorArt and drawn
-    * (`svgBitmap`), anything else by BitmapFactory with `options`; null where neither makes a picture of it, as
-    * BitmapFactory says nothing of why. On a loading thread. */
-  private def decode(uri: String, raw: java.io.InputStream, kind: String, options: BitmapFactory.Options): Bitmap = {
-    val in = new java.io.BufferedInputStream(raw, 64 * 1024)
-    in.mark(everyui.image.SvgImage.sniffedBytes * 2)
-    val head = headOf(in)
-    in.reset()
-    if (everyui.image.SvgImage.named(uri, kind) || everyui.image.SvgImage.sniffed(head)) svgBitmap(uri, bytesOf(in))
-    else BitmapFactory.decodeStream(in, null, options)
+  /** The picture `open` reads decoded: an SVG (by its address, the type it came as, or its first bytes) read as
+    * VectorArt and drawn (`svgBitmap`), anything else by BitmapFactory with `options`, its size read first and the
+    * picture decoded at a fraction of it (`PictureSample`: no smaller than a view `wide` by `high` pixels needs, no
+    * longer than `side`); null where neither makes a picture of it, as BitmapFactory says nothing of why. `open` gives
+    * the bytes from their start each time it is called. On a loading thread. */
+  private def decode(uri: String, open: () => java.io.InputStream, kind: String, options: BitmapFactory.Options,
+                     wide: Int, high: Int, side: Int): Bitmap = {
+    val in = new java.io.BufferedInputStream(open(), 64 * 1024)
+    try {
+      in.mark(everyui.image.SvgImage.sniffedBytes * 2)
+      val head = headOf(in)
+      in.reset()
+      if (everyui.image.SvgImage.named(uri, kind) || everyui.image.SvgImage.sniffed(head)) svgBitmap(uri, bytesOf(in))
+      else {
+        val bounds = new BitmapFactory.Options()
+        bounds.inJustDecodeBounds = true
+        BitmapFactory.decodeStream(in, null, bounds)
+        sampled(uri, open, options, bounds.outWidth, bounds.outHeight, PictureSample.of(bounds.outWidth,
+          bounds.outHeight, wide, high, side))
+      }
+    }
+    finally in.close()
+  }
+
+  /** The picture `open` reads, `w` by `h` pixels, decoded at 1/`sample` of its size, and its size remembered where
+    * that is less than its own (`natural`). Memory running out as it is decoded is a critical pressure
+    * (`shortOfMemory`: every cache of EveryUI's let go, and the app told) and the picture tried once more at half that;
+    * running out again, the OutOfMemoryError goes on to `elsewhere`, which has the picture fail. */
+  private def sampled(uri: String, open: () => java.io.InputStream, options: BitmapFactory.Options, w: Int, h: Int,
+                      sample: Int): Bitmap = {
+    def at(s: Int): Bitmap = {
+      options.inSampleSize = s
+      val in = new java.io.BufferedInputStream(open(), 64 * 1024)
+      try BitmapFactory.decodeStream(in, null, options) finally in.close()
+    }
+    var used = sample
+    val b =
+      try at(sample)
+      catch {
+        case _: OutOfMemoryError =>
+          Platform.log("images: out of memory decoding " + everyui.log.LoggedAddress(uri) + " (" + w.toString + "x" +
+            h.toString + " at 1/" + sample.toString + "): EveryUI's caches let go, and tried at 1/" +
+            (sample * 2).toString)
+          shortOfMemory()
+          used = sample * 2
+          at(used)
+      }
+    if (b != null && used > 1) sampledAt.put(uri, (w, h, used)) else sampledAt.remove(uri)
+    b
+  }
+
+  /** Memory gone short decoding on a loading thread: a critical pressure said on the main thread (`MemoryTrim`: every
+    * cache of EveryUI's let go, this backend's pictures among them, and the app told), waited for, a moment at most,
+    * before the picture is tried again smaller. */
+  private def shortOfMemory(): Unit = {
+    val told = new java.util.concurrent.CountDownLatch(1)
+    new android.os.Handler(android.os.Looper.getMainLooper).post(() => try MemoryTrim.low() finally told.countDown())
+    told.await(2L, java.util.concurrent.TimeUnit.SECONDS)
+    ()
   }
 
   // the first bytes of `in` as text, enough to tell an SVG by (`SvgImage.sniffed`)
@@ -2824,9 +2904,15 @@ object Host {
   }
 
   /** The size of the picture asked for at `asked` as the app lays it out: an SVG's own (`VectorArt.natural`),
-    * anything else its pixels. */
-  def natural(asked: String, b: Bitmap): (Double, Double) =
-    Option(svgs.get(address(asked))).map(_.natural).getOrElse((b.getWidth.toDouble, b.getHeight.toDouble))
+    * anything else its pixels, its own where it was decoded smaller (`sampledAt`). */
+  def natural(asked: String, b: Bitmap): (Double, Double) = {
+    val at = address(asked)
+    Option(svgs.get(at)).map(_.natural).getOrElse {
+      val sampled = sampledAt.get(at)
+      if (sampled != null && b.getWidth < sampled._1) (sampled._1.toDouble, sampled._2.toDouble)
+      else (b.getWidth.toDouble, b.getHeight.toDouble)
+    }
+  }
 
   /** The SVG asked for at `asked` drawn at least as large as a view `wide` by `high` (in layout units) shows it on
     * the screen: the one held where it is large enough, else drawn again and held in its place. None where it is no
@@ -2849,13 +2935,17 @@ object Host {
   /** `load` on one of the loading threads, then everyone waiting on `uri` on the main thread: one load per address,
     * however many ask for it, since a rail shows the same artwork more than once, and each picture asks twice over
     * (its natural size, then its pixels). A load that came to nothing without an exception had something that was no
-    * picture (`SvgImage.undecoded`), and an SVG drawn without some of it says so; each logged once. */
+    * picture (`SvgImage.undecoded`), and an SVG drawn without some of it says so; each logged once. Memory running out
+    * as it loads (`sampled` having let EveryUI's caches go and tried smaller once already) is the picture failing, told
+    * through `everyui.error.Errors` on the main thread, never the end of the process. A picture loaded again larger
+    * for a view (`bitmapFor`) takes the place of the one held. */
   private def elsewhere(uri: String, done: Bitmap => Unit)(load: => Bitmap): Unit = pending.get(uri) match {
     case Some(waiting) => pending(uri) = done :: waiting
     case None =>
       pending(uri) = List(done)
       loaders.execute(() => {
         var thrown = false
+        var outOfMemory: Throwable = null
         val b =
           try load
           catch {
@@ -2863,10 +2953,16 @@ object Host {
               Platform.logError("Loading " + everyui.log.LoggedAddress(uri), unaddressed(t, uri, 8))
               thrown = true
               null
+            case t: OutOfMemoryError =>
+              outOfMemory = unaddressed(t, uri, 0)
+              thrown = true
+              null
           }
         activity.runOnUiThread(() => {
+          if (outOfMemory != null) everyui.error.Errors.report("Loading " + everyui.log.LoggedAddress(uri), outOfMemory)
           if (b == null && !thrown) everyui.image.SvgImage.undecoded(uri)
           Option(svgs.get(uri)).foreach(art => everyui.image.SvgImage.drawn(uri, art))
+          if (b != null) bitmaps.remove(uri).foreach(old => bitmapBytes -= old.getAllocationByteCount.toLong)
           keep(uri, b)
           pending.remove(uri).getOrElse(Nil).reverse.foreach(_(b))
         })
@@ -3366,6 +3462,14 @@ object Platform {
   def away(): Unit = aways.foreach(f => f())
 
   private var aways: List[() => Unit] = Nil
+
+  /** `f` told as the platform says memory is short, on the main thread, after EveryUI's own caches are let go
+    * (`everyui.perf.MemoryPressures`): Android's onTrimMemory and onLowMemory, the application's and the activity's
+    * (`MemoryTrim`, `TrimPressure`), and memory running out as a picture is decoded. Returns what stops it being told. */
+  def onMemoryPressure(f: everyui.MemoryPressure => Unit): () => Unit = {
+    MemoryTrim.watch(everyui.activity.ServiceRuntime.context)
+    everyui.perf.MemoryPressures.listen(f)
+  }
 
   /** The app asks before it is left while `guard` answers true, or any other guard does: here Back from the first
     * screen (one nothing in the app takes) asks Stay or Leave, and Leave sends the app to the background, as Back

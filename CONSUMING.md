@@ -5299,6 +5299,51 @@ overlay or a report of the app's own. While it is on, a picture with more than t
 (`blur=30` a blurred picture behind it, `level=Reduced` at that level, `posters=drawn` posters at the size they are
 drawn on a 1080p TV, 240 by 360, as an app asks its own, where `posters=1` stretches a logo to each card).
 
+### Memory pressure (`Platform.onMemoryPressure`, `MemoryPressure`, `MemoryPressures`, 0.1.94)
+
+`Platform.onMemoryPressure(f: MemoryPressure => Unit): () => Unit` tells `f` as the platform says memory is short, on
+the thread that draws, with `MemoryPressure.Moderate` (let go of what can be had again) or `MemoryPressure.Critical`
+(the app is about to be ended for it); what it returns stops it. Before the app is told, EveryUI lets go of its own
+caches: each backend's decoded pictures (a view drawing one keeps its own, and the next to ask decodes it again), the
+pictures `ImageBudget` keeps out of sight, the art `VectorIcon` read, the desktop's text runs' pictures and fonts'
+measures, Android's notices' and widgets' pictures. Looks (`ListLook`, `TranscriptLook` and the rest) are a few numbers
+each, and may be the app's own, so they stay.
+
+| platform | moderate | critical |
+|---|---|---|
+| Android | onTrimMemory RUNNING_MODERATE, RUNNING_LOW, UI_HIDDEN, BACKGROUND | RUNNING_CRITICAL, MODERATE, COMPLETE, onLowMemory; memory running out as a picture is decoded |
+| desktop (JavaFX), Qt on the JVM | the tenured heap past 85% of its most after a collection (a MemoryPoolMXBean collection usage threshold) | past 95% |
+| web | Chromium's `performance.memory` past 85% of `jsHeapSizeLimit`, read every `Platform.memoryEveryMs` (10 s) while the page is in sight, once something listens | past 95% |
+| Roku | the box's warning that the channel nears its limit; the device's memory level gone low | the device's level gone critical |
+| tvOS, iOS | | the system's memory warning |
+| Qt on Scala Native; Firefox, Safari | never | never |
+
+Android hears it through the application's callbacks (registered as the runtime starts, so a service's or a widget's
+process hears it too) and through `EveryUIActivity`'s own `onTrimMemory` and `onLowMemory`: an app's activity that
+overrides them calls `super`. Android tells each component the same level at once, and a JVM's heap stays past its
+threshold collection after collection: a pressure no stronger than one told less than `MemoryPressures.quietMs`
+(5000 ms) before is not told again; a stronger one is told at once.
+
+```scala
+val stop = Platform.onMemoryPressure {
+  case MemoryPressure.Critical => thumbnails.clear(); drafts.flush()
+  case MemoryPressure.Moderate => thumbnails.trimTo(20)
+}
+MemoryPressures.cache(level => myCache.clear())   // an app's own cache, let go with EveryUI's, before any listener
+MemoryPressures.press(MemoryPressure.Moderate)    // said by the app itself (its own reckoning), or a spec
+```
+
+A listener that throws is reported (`everyui.error.Errors`) and the others are still told. `MemoryPressures.pressed`
+and `last` say how many have been told and the last level.
+
+On Android a picture is decoded no larger than it needs to be: its size read first, then decoded at a power-of-two
+fraction of it (`inSampleSize`) that is no smaller than the view draws it, where the view's size is known as its source
+is set, and otherwise no larger than twice the screen's longer side (at least 2048 pixels), never past 16 megapixels.
+Its natural size (`Image`'s `width` and `height`) is still its own. Memory running out as it is decoded is a critical
+pressure (every cache above let go, the app told) and the picture is tried once more at half the size; failing again
+it is reported through `Errors` and fails as any picture that cannot be had does (0 by 0, nothing drawn): the app goes
+on.
+
 ### Debug logging (`everyui.debug.Debug`)
 
 What an app costs, logged on every platform when asked: its frames, its memory, its threads, what wakes it and its

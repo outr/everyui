@@ -4871,6 +4871,7 @@ class RokuEmitter(
       |                info = msg.GetInfo()
       |                if type(info) = "roAssociativeArray" and info.generalMemoryLevel <> invalid
       |                    print "[memory] device level now "; info.generalMemoryLevel; ": "; memoryNow(memory, device)
+      |                    scene.memoryLevel = info.generalMemoryLevel
       |                end if
       |            catch e
       |            end try
@@ -4928,6 +4929,7 @@ class RokuEmitter(
       |  <interface>
       |    <field id="inputArgs" type="assocarray" alwaysNotify="true" onChange="onInputArgs" />
       |    <field id="memoryWarning" type="assocarray" alwaysNotify="true" onChange="onMemoryWarning" />
+      |    <field id="memoryLevel" type="string" alwaysNotify="true" onChange="onMemoryLevel" />
       |    <field id="captionsChanged" type="boolean" alwaysNotify="true" onChange="onCaptionsChanged" />
       |    <field id="lifecycle" type="string" alwaysNotify="true" />
       |  </interface>
@@ -4987,8 +4989,23 @@ class RokuEmitter(
       |' which Main has said already. The cycle collector is not run here: over a large heap RunGarbageCollector takes
       |' longer than the render thread's watchdog allows, and a run at a warning hung a channel in the debugger
       |' (Execution timeout &h23) after freeing nothing, the memory being live. Platform.collect's quiet-time run is the
-      |' collector's place.
+      |' collector's place. What the channel keeps that can be had again is let go, and the app told, as a moderate
+      |' pressure (uiMemoryPressed: everyui.perf.MemoryPressures).
       |sub onMemoryWarning()
+      |    uiMemoryPressed("moderate")
+      |    RtAfterTurn()
+      |end sub
+      |
+      |' The device's own memory level changed (Main's roDeviceInfoEvent): "low" a moderate pressure, "critical" a critical
+      |' one, as the box closes channels to answer it; "normal" says nothing.
+      |sub onMemoryLevel()
+      |    level = LCase(m.top.memoryLevel)
+      |    if level = "critical"
+      |        uiMemoryPressed("critical")
+      |    else if level = "low"
+      |        uiMemoryPressed("moderate")
+      |    end if
+      |    RtAfterTurn()
       |end sub
       |
       |' The viewer changed the device's caption mode (Main's roDeviceInfoEvent)

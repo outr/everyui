@@ -43,6 +43,30 @@ object Platform {
   def onAway(f: () => Unit): () => Unit = facts.onAway(f)
   def away(): Unit = facts.away()
 
+  /** `f` told as the platform says memory is short, on the thread that draws, after EveryUI's own caches are let go
+    * (`everyui.perf.MemoryPressures`): on the JVM its tenured heap past 85% of its most after a collection, critical
+    * past 95% (`everyui.qt.Os.watchHeap`); never on Scala Native. Returns what stops it being told. */
+  def onMemoryPressure(f: everyui.MemoryPressure => Unit): () => Unit = {
+    watchMemory()
+    everyui.perf.MemoryPressures.listen(f)
+  }
+
+  private var memoryWatched = false
+
+  /** Memory pressure heard from now on, and the layer's decoded pictures cut down at each (`Pictures.trim`). Once: as
+    * the desktop starts (`QtDesktop`), and as the app first listens. */
+  private[everyui] def watchMemory(): Unit = {
+    val first = synchronized {
+      val was = memoryWatched
+      memoryWatched = true
+      !was
+    }
+    if (first) {
+      everyui.perf.MemoryPressures.cache(level => Pictures.trim(level))
+      everyui.qt.Os.watchHeap(level => Host.after(0.0, () => everyui.perf.MemoryPressures.press(level)))
+    }
+  }
+
   // what the desktop keeps of the window acting (its paths, its values, who hears it): each window its own
   private def facts: everyui.window.WindowFacts = everyui.qt.QtWindow.current.facts
 

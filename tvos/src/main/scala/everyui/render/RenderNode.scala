@@ -888,6 +888,19 @@ object Platform {
     uiOnLifecycle(() => presence.shown(), () => presence.hidden())
   }
 
+  /** `f` told as the platform says memory is short, on the main queue, after EveryUI's own caches are let go
+    * (`everyui.perf.MemoryPressures`): here the system's memory warning (uiOnMemoryWarning), a critical pressure, the
+    * app being next to be ended for it. The runtime's decoded pictures are an NSCache, which lets them go of itself.
+    * Returns what stops it being told. */
+  def onMemoryPressure(f: everyui.MemoryPressure => Unit): () => Unit = {
+    if (!memoryWatched) {
+      memoryWatched = true
+      uiOnMemoryWarning(() => everyui.perf.MemoryPressures.press(everyui.MemoryPressure.Critical))
+    }
+    everyui.perf.MemoryPressures.listen(f)
+  }
+  private var memoryWatched = false
+
   /** The app asks before it is left while a guard answers true elsewhere; a TV's Back or Home from the first screen
     * leaves without asking, so nothing is held here. What removes it. */
   def leaveGuard(guard: () => Boolean): () => Unit = () => ()
