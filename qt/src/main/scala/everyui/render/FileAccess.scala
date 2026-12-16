@@ -61,8 +61,36 @@ object FileAccess {
         Platform.later(() => done(read))
       })
     }
+    val pieces = (offset: Long, length: Int) => Task.async[Array[Byte]] { done =>
+      Platform.offThread(() => {
+        val read = piece(file, offset, length)
+        Platform.later(() => done(read))
+      })
+    }
     PickedFile(file.getName, file.length(), mime, bytes,
-      if (mime.startsWith("image/")) Some("file://" + file.getAbsolutePath) else None)
+      if (mime.startsWith("image/")) Some("file://" + file.getAbsolutePath) else None, Some(pieces))
+  }
+
+  /** The `length` bytes of `file` from `offset` on, read where they lie (a seek, the file never read through to them),
+    * fewer where the file ends first, none past its end. A RandomAccessFile, which the JVM and Scala Native both have,
+    * so one reader serves both editions. */
+  def piece(file: File, offset: Long, length: Int): Array[Byte] = {
+    val in = new java.io.RandomAccessFile(file, "r")
+    try {
+      val wanted = math.max(0L, math.min(length.toLong, in.length() - offset)).toInt
+      val out = new Array[Byte](wanted)
+      var got = 0
+      if (wanted > 0) {
+        in.seek(offset)
+        var n = in.read(out, 0, wanted)
+        while (n > 0) {
+          got += n
+          n = if (got < wanted) in.read(out, got, wanted - got) else -1
+        }
+      }
+      if (got == wanted) out else java.util.Arrays.copyOf(out, got)
+    }
+    finally in.close()
   }
 
   /** Done with a picked file's `preview` (the file's own, which is kept), or a `source`, whose file is deleted. */

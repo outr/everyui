@@ -58,8 +58,31 @@ object FileAccess {
         Platform.later(() => done(read))
       })
     }
+    val pieces = (offset: Long, length: Int) => Task.async[Array[Byte]] { done =>
+      Platform.offThread(() => {
+        val read = piece(file.toPath, offset, length)
+        Platform.later(() => done(read))
+      })
+    }
     PickedFile(file.getName, file.length(), mime, bytes,
-      if (mime.startsWith("image/")) Some(file.toPath.toUri.toString) else None)
+      if (mime.startsWith("image/")) Some(file.toPath.toUri.toString) else None, Some(pieces))
+  }
+
+  /** The `length` bytes of the file at `path` from `offset` on, read where they lie (a positioned read, the file never
+    * read through to them), fewer where the file ends first, none past its end. */
+  def piece(path: java.nio.file.Path, offset: Long, length: Int): Array[Byte] = {
+    val channel = java.nio.channels.FileChannel.open(path, java.nio.file.StandardOpenOption.READ)
+    try {
+      val wanted = math.max(0L, math.min(length.toLong, channel.size() - offset)).toInt
+      val out = new Array[Byte](wanted)
+      val buffer = java.nio.ByteBuffer.wrap(out)
+      var more = wanted > 0
+      while (more && buffer.hasRemaining) {
+        if (channel.read(buffer, offset + buffer.position().toLong) < 0) more = false
+      }
+      if (buffer.position() == wanted) out else java.util.Arrays.copyOf(out, buffer.position())
+    }
+    finally channel.close()
   }
 
   /** Done with a picked file's `preview` (the file's own, which is kept), or a `source`, whose file is deleted and whose

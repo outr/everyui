@@ -8,12 +8,39 @@ import everyui.date.LocalClock
   * nothing). `bytes` reads all of it, each time it is started, and completes on the thread that draws. `preview` is an
   * address an `ImageView` can show it from, for a picture where the platform has one cheaply.
   *
+  * `read(offset, length)` reads a piece of it, for a file too big to hold whole (an upload of gigabytes sent in pieces):
+  * the platform's own reader where it has one (`pieces`: the web's Blob slice, the desktop's and Qt's positioned read,
+  * Android's document descriptor), else `bytes` read whole and the piece taken from it (a paste's picture, already
+  * held).
+  *
   * {{{
   *   Files.pick(List("image/\*", ".txt")).map(_.foreach(f => f.bytes.map(b => upload(f.name, b)).start())).start()
+  *   def send(f: PickedFile, at: Long): Unit = f.read(at, 32 * 1024 * 1024).map { piece =>
+  *     if (piece.nonEmpty) upload(f.name, at, piece).map(_ => send(f, at + piece.length)).start()
+  *   }.start()
   * }}} */
-case class PickedFile(name: String, size: Long, mime: String, bytes: Task[Array[Byte]], preview: Option[String] = None)
+case class PickedFile(name: String, size: Long, mime: String, bytes: Task[Array[Byte]], preview: Option[String] = None,
+                      pieces: Option[(Long, Int) => Task[Array[Byte]]] = None) {
+  /** The `length` bytes from `offset` on, fewer only where the file ends first, and none where `offset` is at or past
+    * its end (`size`, where the platform said it). Each read starts anew, so pieces may be read in any order; like
+    * `bytes`, it completes on the thread that draws. */
+  def read(offset: Long, length: Int): Task[Array[Byte]] =
+    if (length <= 0 || offset < 0L || (size > 0L && offset >= size)) Task.pure(new Array[Byte](0))
+    else pieces match {
+      case Some(reader) => reader(offset, length)
+      case None => bytes.map(all => PickedFile.piece(all, offset, length))
+    }
+}
 
 object PickedFile {
+  /** The `length` bytes of `all` from `offset` on, fewer where `all` ends first, none past its end. */
+  def piece(all: Array[Byte], offset: Long, length: Int): Array[Byte] =
+    if (offset >= all.length.toLong || length <= 0) new Array[Byte](0)
+    else {
+      val from = offset.toInt
+      all.slice(from, math.min(all.length.toLong, offset + length.toLong).toInt)
+    }
+
   /** EveryUI's own name for a picture pasted with no name of its own (`InputView.defaults.pasteName`), by when it was
     * pasted (`at`, milliseconds since the epoch) on the device's clock, to the second: "Pasted image 2026-11-30 at
     * 13.05.12.png", the extension its type's ("Pasted file …" for anything but a picture). */

@@ -132,7 +132,30 @@ object FileAccess {
         Platform.later(() => done(out.toByteArray))
       })
     }
-    PickedFile(name, size, mime, bytes, if (mime.startsWith("image/")) Some(uri.toString) else None)
+    PickedFile(name, size, mime, bytes, if (mime.startsWith("image/")) Some(uri.toString) else None, Some(pieces(uri)))
+  }
+
+  /** A document's pieces (`PickedFile.read`), each read off the thread that draws: where its descriptor is a file, read
+    * where they lie through its channel; where it is a pipe (a provider making the bytes as they are read), forward
+    * through a stream kept open between pieces (`DocumentPieces`). */
+  private def pieces(uri: Uri): (Long, Int) => Task[Array[Byte]] = {
+    val resolver = Host.activity.getContentResolver
+    val document = new DocumentPieces(() => {
+      val descriptor = resolver.openFileDescriptor(uri, "r")
+      if (descriptor == null) None
+      else if (descriptor.getStatSize < 0L) {
+        // no size to it: not a file, so no seeking in it
+        descriptor.close()
+        None
+      }
+      else Some(new android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).getChannel)
+    }, () => resolver.openInputStream(uri))
+    (offset: Long, length: Int) => Task.async[Array[Byte]] { done =>
+      Platform.offThread(() => {
+        val read = document.read(offset, length)
+        Platform.later(() => done(read))
+      })
+    }
   }
 
   /** A pasted document (a clipboard's `content:` address, a keyboard's picture) read whole on a thread of its own, its

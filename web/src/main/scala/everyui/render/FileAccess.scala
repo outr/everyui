@@ -106,8 +106,15 @@ object FileAccess {
         .`then`[Unit]((b: ArrayBuffer) => done(new Int8Array(b).toArray))
       ()
     }
+    // a piece is the Blob's slice, the browser reading only those bytes of the file (`slice` takes doubles: past
+    // 2 GB an Int would not do)
+    val pieces = (offset: Long, length: Int) => Task.async[Array[Byte]] { done =>
+      f.asInstanceOf[js.Dynamic].slice(offset.toDouble, offset.toDouble + length.toDouble).arrayBuffer()
+        .asInstanceOf[js.Promise[ArrayBuffer]].`then`[Unit]((b: ArrayBuffer) => done(new Int8Array(b).toArray))
+      ()
+    }
     val preview = if (mime.startsWith("image/")) Some(dom.URL.createObjectURL(f)) else None
-    PickedFile(f.name, f.size.toLong, mime, bytes, preview)
+    PickedFile(f.name, f.size.toLong, mime, bytes, preview, Some(pieces))
   }
 
   def savable(): Boolean = true

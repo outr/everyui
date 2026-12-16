@@ -4338,7 +4338,21 @@ false as they go or land, once each.
 
 A `PickedFile` has its name, size, type (the platform's, or by extension: `FileTypes.of`), a `Task` reading its bytes,
 and a `preview` address an `ImageView` can show a picture from. `Files.release(preview)` lets it go (the web's object URL) once
-nothing shows it. `FileTypes.accepts(types, name, mime)` says whether a
+nothing shows it. `read(offset, length)` (a `Task[Array[Byte]]`) reads a piece of it, for a file too big to hold whole
+(an upload of gigabytes in 32 MB requests): `length` bytes, fewer only where the file ends first, and none once
+`offset` is at or past `size`. Each read stands alone, so pieces can be read in any order. The web reads a piece as the
+Blob's `slice`, the desktop and Qt (both editions) as a positioned read of the file, and Android through the document's
+descriptor, or, where the provider hands a pipe rather than a file, forward through one stream kept open (a piece
+behind it opens it again). A file already held (a paste's picture, a shared one on a platform that hands bytes) has its
+pieces taken from `bytes`; so has a `PickedFile` an app makes itself unless it gives `pieces`, its own reader.
+
+```scala
+def send(f: PickedFile, at: Long): Unit = f.read(at, 32 * 1024 * 1024).map { piece =>
+  if (piece.nonEmpty) upload(f.name, at, piece).map(_ => send(f, at + piece.length)).start()
+}.start()
+```
+
+`FileTypes.accepts(types, name, mime)` says whether a
 file is among the web's `accept` words ("image/*", "text/plain", ".md").
 
 **Saving.** `Files.save(bytes, name, mime)` hands the person a file to keep, and `Files.saveUrl(url, name, mime)` what a
@@ -8019,8 +8033,11 @@ whose `source` is HTML the app made (a `blob:` address, or `data:text/html`) is 
 
 1. the page reads the HTML from its own address (its `Content-Type` HTML or none; anything else, or one it cannot read,
    loads as it is);
-2. the frame loads the frame host with a token of 128 random bits in its fragment (`frame.html#<token>`), which is
-   never sent to the server, so the frame host's response holds nothing of the app's and may be cached;
+2. the frame loads the frame host with a token of 128 random bits in its fragment and a count of the view's sources in
+   its query (`frame.html?s=<n>#<token>`, `&s=<n>` after a query `frameHost` already has), so each source is a document
+   of its own (a fragment alone would be a navigation within the last one, which shows nothing new); the token is never
+   sent to the server, so the frame host's response holds nothing of the app's and may be cached, and a server answering
+   the frame host at a route of its own answers it whatever its query (0.1.94);
 3. the frame host posts `{ everyuiFrame: "ready", token }` to its parent; the page, hearing its own token from its own
    frame, posts back `{ everyuiFrame: "show", token, html }`; the frame host takes it only from its parent with its
    token, writes it over itself (`document.open`, `write`, `close`) and says `shown`, which is the WebView's `loaded`
