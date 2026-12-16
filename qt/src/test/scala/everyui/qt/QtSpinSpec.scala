@@ -152,7 +152,11 @@ class QtSpinSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
           Abi.eui_test_pump(at)
           val (shown, sw) = picture(Abi.eui_test_screen)
           val (whole, ww) = picture(Abi.eui_screenshot)
-          sw shouldBe ww
+          // (should they differ in size, the window as it was then: where, how large and whether shown, and the layer's
+          // report of its loop, which says whether the motions ran)
+          if (sw != ww)
+            fail(s"at $zoom times, $at ms on, the screen $sw wide and a whole repaint $ww; the window ${window()}; " +
+              Abi.eui_audit_report().takeWhile(_ != '\n'))
           val apart = shown.indices.count(i => differs(shown(i), whole(i)))
           withClue(s"at $zoom times, $at ms on: ") { apart shouldBe 0 }
         }
@@ -181,6 +185,12 @@ class QtSpinSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
     }
   }
 
+  // window 0's place, size and whether it is shown, as the layer has them
+  private def window(): String = {
+    val at = new Array[Int](5)
+    Abi.eui_window_geometry(0L, at)
+    s"at ${at(0)},${at(1)} ${at(2)} by ${at(3)}, shown ${at(4)}"
+  }
   // a picture of the window, its pixels ARGB and its width
   private def picture(take: String => Int): (Array[Int], Int) = {
     val file = java.io.File.createTempFile("everyui-spin", ".png")
