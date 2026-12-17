@@ -166,6 +166,16 @@ object WebView {
     * shows. Addresses the engine fetches itself (`https:`, a file) are not weighed. CONSUMING.md, WebView. (0.1.94) */
   @volatile var largestSource: Long = 256L * 1024L * 1024L
 
+  /** Whether what is behind a view shows through it where its page is translucent (`clear`, and the page's own ground
+    * clear or with alpha), on this platform: the web, Android, iOS and Qt under either renderer. Where it does not (no
+    * engine shows a page: the JavaFX desktop, a Roku, an Apple TV, a Qt app built without everyui-qt-web),
+    * `whyNotSeenThrough` says why. Under Qt's raster renderer a clear page is seen through while nothing of the app's is
+    * drawn over it and no box it is in is drawn through its effect (rounded corners that cut what it holds, a fade), and
+    * is drawn on the colour it sits on meanwhile (CONSUMING.md, "Seen through"). (0.1.95) */
+  def seenThrough: Boolean = whyNotSeenThrough.isEmpty
+  /** Why what is behind a view does not show through it here, None where it does (`seenThrough`). */
+  def whyNotSeenThrough: Option[String] = everyui.render.Platform.webNotSeenThrough()
+
   /** How many bytes `url` holds, where that is known without loading it (`largestSource`): a `Files.source`'s size, a
     * `data:` address's length; None for anything the engine fetches itself. */
   def sizeOf(url: String): Option[Long] =

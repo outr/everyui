@@ -1974,6 +1974,13 @@ object Platform {
       "audio/aiff", "audio/x-aiff", "application/vnd.apple.mpegurl", "application/x-mpegurl"))
   /** Whether a web guest runs in an embed here: where the app was built with JavaFX's web view (WebGuest). */
   def embeds(): Boolean = WebGuest.available
+  /** Why what is behind a WebView does not show through it where its page is clear (`WebView.seenThrough`): no engine
+    * shows a WebView's page here. */
+  def webNotSeenThrough(): Option[String] = Some("no engine shows a WebView's page on the JavaFX desktop")
+  /** The same of an embed's guest (`Embed.seenThrough`): None where the app was built with JavaFX's web view, whose page
+    * fill is clear. */
+  def embedNotSeenThrough(): Option[String] =
+    if (WebGuest.available) None else Some("built without JavaFX's web view: no guest runs in an embed")
 
   def corners(): Boolean = false
 

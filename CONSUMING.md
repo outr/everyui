@@ -11108,6 +11108,21 @@ page far away); once it has painted, black, as before, for a page that draws no 
 letterbox). A page that draws its own ground covers either. On Qt's raster renderer the view itself is filled with the
 ground too, as its page's picture is made only once the page begins to load.
 
+**Seen through.** A `clear` view whose page leaves its ground clear or translucent (`background: rgba(…, 0.7)`) shows
+what is behind it there, the app's own picture or video included, where `WebView.seenThrough` is true: the web,
+Android, iOS and Qt under either renderer (0.1.95). Where it is false (no engine shows a page: the JavaFX desktop, a
+Roku, an Apple TV, a Qt app built without everyui-qt-web), `WebView.whyNotSeenThrough` says why, and an app that wants
+a translucent look can give the page an opaque ground of its own instead. Under Qt's raster renderer the page is laid
+over the window's own pixels while nothing of the app's is drawn over the view (a dialog and its sheet, a menu, a
+toast, a tip, a box of the app's in front of it) and no box it is in is drawn through its effect (one that cuts what it
+holds at its rounded corners, a fade, a blur, a turn); while something is, the view is drawn as raster drew every view
+before, opaque, on the colour of the boxes it sits in, so what is over it stays over it. A view not `clear` is on its
+own ground everywhere, as before. `Embed.seenThrough` and `Terminal.seenThrough` say the same of an embed's guest.
+
+```scala
+if (!WebView.seenThrough) page.run("document.body.style.background = '#1e1e2e'")   // an opaque ground where none shows
+```
+
 ```scala
 val page = new WebView("naboBridge")   // the page calls naboBridge.postMessage("...")
 page.hear(message => handle(message))
@@ -11739,6 +11754,21 @@ terminal's to set) is how many lines the view is scrolled back from the newest: 
 streaming in at the bottom says nothing. A clicked address is read from the engine's buffer at the cell clicked as it
 is then, not from what was painted there. `read(f)` gives the text the engine holds (the scrollback's lines, then the
 screen's), once what was written before it is parsed.
+
+**A translucent ground.** A theme whose `background` has alpha (`TerminalTheme.of(palette).copy(background =
+surface.withAlpha(0.7))`) is painted once, by the embed, and what is behind the terminal shows through it, the app's
+picture or video included, while a cell background a program sets stays solid, where `Terminal.seenThrough` is true:
+the web, Android, the JavaFX desktop and Qt under either renderer (0.1.95; before it, Qt's raster renderer drew the
+ground on the colour of the boxes under it, so a picture behind never showed). Under Qt's raster renderer it shows
+while nothing of the app's is drawn over the terminal and no box it is in is drawn through its effect (rounded corners
+that cut what it holds, a fade); while something is (a menu, a dialog's sheet), the ground is drawn on the colour of
+the boxes it sits in, as before, and the menu over it. Where it is false (`Terminal.whyNotSeenThrough` says why), give
+the theme an opaque ground.
+
+```scala
+term.theme @= TerminalTheme.of(Theme.palette()).copy(background =
+  if (Terminal.seenThrough) Theme.surface().withAlpha(0.7) else Theme.surface())
+```
 
 Write a program's output in the order the pty gave it. A shell that redraws its line as it is typed (fish with its
 autosuggestions) moves the cursor relatively, a few columns back from where it is, in reads a millisecond apart; two of

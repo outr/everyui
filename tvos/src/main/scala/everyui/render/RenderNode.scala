@@ -848,6 +848,11 @@ object Platform {
       "audio/x-flac"))))
   /** Whether a web guest runs in an embed here: no engine to run one. */
   def embeds(): Boolean = false
+  /** Why what is behind a WebView does not show through it where its page is clear (`WebView.seenThrough`): None on
+    * iOS, whose WebKit view is drawn clear in place; tvOS has no web engine. */
+  def webNotSeenThrough(): Option[String] = if (webViews()) None else Some("tvOS has no web engine")
+  /** The same of an embed's guest (`Embed.seenThrough`): no guest runs in an embed on iOS or tvOS. */
+  def embedNotSeenThrough(): Option[String] = Some("no guest runs in an embed on iOS or tvOS")
 
   def corners(): Boolean = false
 

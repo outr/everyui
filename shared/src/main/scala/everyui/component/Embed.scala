@@ -121,6 +121,16 @@ class Embed(val name: String, val site: EmbedSite = null, fallback: => Component
 }
 
 object Embed {
+  /** Whether what is behind an embed shows through its guest where the guest's page is clear and the embed's own ground
+    * is translucent (a terminal on a theme whose background has alpha, over the app's picture or video), on this
+    * platform: the web, Android, the JavaFX desktop and Qt under either renderer. Where it does not, what is behind is
+    * the colour the embed sits on, or nothing shows at all, and `whyNotSeenThrough` says why. Under Qt's raster renderer a
+    * guest is seen through while nothing of the app's is drawn over it and no box it is in is drawn through its effect,
+    * and is drawn on the colour it sits on meanwhile (CONSUMING.md, "Seen through"). (0.1.95) */
+  def seenThrough: Boolean = whyNotSeenThrough.isEmpty
+  /** Why what is behind an embed does not show through its guest here (no engine runs a guest), None where it does. */
+  def whyNotSeenThrough: Option[String] = Platform.embedNotSeenThrough()
+
   /** Every embed's keys (`everyui.seam.Keys`): Escape or Back, given back by the guest, leaves it for where its `exit`
     * says, where it says somewhere ("embed.leave"); with no exit they go on. */
   val keys: everyui.seam.Keys[Embed] = everyui.seam.Keys[Embed](

@@ -27,6 +27,15 @@ object Platform {
     })
   /** Whether a web guest runs in an embed here: where the app was built with Qt WebEngine (`WebGuest`). */
   def embeds(): Boolean = WebGuest.available
+  /** Why what is behind a WebView does not show through it where its page is clear (`WebView.seenThrough`), None where
+    * it does: wherever the app was built with Qt WebEngine, under either renderer. Under raster a page seen through is
+    * laid over the window's own pixels while nothing of the app's is drawn over it and no box it is in is drawn through
+    * its effect (one that cuts what it holds at rounded corners, or fades it), and is drawn on the colour it sits on
+    * meanwhile (DESIGN.md: "A guest seen through under raster"). */
+  def webNotSeenThrough(): Option[String] =
+    if (WebGuest.available) None else Some("built without everyui-qt-web: no engine shows a page")
+  /** The same of an embed's guest (`Embed.seenThrough`, a terminal on a translucent theme). */
+  def embedNotSeenThrough(): Option[String] = webNotSeenThrough()
   // each embed's name, by its node
   private[render] val embedNames = scala.collection.mutable.LongMap.empty[String]
   def corners(): Boolean = false

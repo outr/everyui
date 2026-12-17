@@ -2647,6 +2647,11 @@ object Platform {
   }
   /** Whether a web guest runs in an embed here: in this very page. */
   def embeds(): Boolean = true
+  /** Why what is behind a WebView does not show through it where its page is clear (`WebView.seenThrough`): None, as
+    * an iframe is drawn clear in the page. */
+  def webNotSeenThrough(): Option[String] = None
+  /** The same of an embed's guest (`Embed.seenThrough`): None, its guest running in this very page. */
+  def embedNotSeenThrough(): Option[String] = None
 
   def corners(): Boolean = false
 

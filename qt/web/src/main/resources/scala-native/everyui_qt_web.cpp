@@ -10,9 +10,10 @@
 // screen with), as anything of the app's own is. Qt draws a web view's picture apart from the window's other widgets
 // and puts it in place as the window goes to the screen: under them, through a hole it leaves for it, or, where the
 // view is seen through (its page's background clear), over all of them, which put every overlay under the guest. So
-// the page is never seen through: its background is the colour the embed sits on (`backdrop`: the boxes' colours
-// under it laid one over another, the window's white under all), kept as those change, and nothing of the view stacks
-// on top (`under`).
+// the page is seen through only where it asks to be (a clear WebView, an embed on a translucent ground: a terminal over
+// the app's backdrop) and nothing of the app's is drawn over it (`seeThrough`); else its background is the colour the
+// embed sits on (`backdrop`: the boxes' colours under it laid one over another, the window's white under all), kept as
+// those change, and nothing of the view stacks on top (`under`).
 //
 // Under the quick renderer (DESIGN.md: "Embeds on Quick") a guest is no widget: it is Qt WebEngine Quick's
 // WebEngineView, an item in the window's scene graph like any other (made from a QML component by a QML engine of
@@ -48,6 +49,8 @@
 #include <QtWebEngineCore/qtwebenginecoreversion.h>
 #include <QWebEngineUrlSchemeHandler>
 #include <QWebEngineView>
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <QThread>
 #include <QTimer>
@@ -244,6 +247,11 @@ struct Guest {
   bool isTile = false;
   bool shown = false;   // (a tile: its node said shown, EUI_WEB_CALL 5, once)
   int hosted = 0;   // the host documents a sandboxed page was framed in, each at an address of its own
+  // under raster, seen through (`seeThrough`): its page clear and its picture laid over the window's own pixels, as
+  // nothing of the app's is drawn over it; and, just put back under them, its picture kept over them a moment more
+  // (`lifting`), until it has been drawn again on the colour it sits on
+  bool onTop = false;
+  bool lifting = false;
 };
 QHash<uint64_t, Guest *> guests;
 const QString &markOf(uint64_t id) {
@@ -371,6 +379,7 @@ Hosts *hostsMade() {
 
 void make(uint64_t id);
 void under(Guest *g);
+void seeThrough(Guest *g);
 QWebEngineScript pressScript();
 // whether a quick guest's frames below its top document are reached from QML (a frame's children: Qt 6.10 and later),
 // which the press's script needs (`settleFrames`); raster's are reached where the layer is built with Qt 6.8 or later
@@ -625,14 +634,18 @@ void download(Guest *g, QWebEngineDownloadRequest *d) {
   d->accept();
 }
 
-// a WebView's page drawn as `clear` and its ground say: clear, raster's in the colour its embed sits on (as an embed's
-// page, kept by `restyle`) and quick's seen through; else on its ground (`eui_web_ground`), raster's view filled with it
-// too, as the view's own widgets, which draw its page, are made only as the page begins to load (a page slow to come
-// showed the view's own nothing until then)
+// a WebView's page drawn as `clear` and its ground say: clear, quick's seen through, and raster's too while nothing of
+// the app's is drawn over it (`seeThrough`), else in the colour its embed sits on (as an embed's page, kept by
+// `restyle`); not clear, on its ground (`eui_web_ground`), raster's view filled with it too, as the view's own widgets,
+// which draw its page, are made only as the page begins to load (a page slow to come showed the view's own nothing until
+// then)
 void grounded(Guest *g) {
   if (g->page) {
-    g->backdrop = g->clear ? backdrop(g->id) : g->ground;
-    g->page->setBackgroundColor(g->backdrop);
+    if (g->view) seeThrough(g);
+    if (!g->onTop) {
+      g->backdrop = g->clear ? backdrop(g->id) : g->ground;
+      g->page->setBackgroundColor(g->backdrop);
+    }
     if (g->view) {
       if (!g->clear) {
         QPalette p = g->view->palette();
@@ -707,6 +720,8 @@ void restyle() {
   for (auto it = guests.begin(); it != guests.end(); ++it) {
     Guest *g = it.value();
     if (!g->page) continue;   // (a quick guest is seen through: it takes no colour)
+    if (g->view) seeThrough(g);   // (its ground's alpha may have changed with what changed)
+    if (g->onTop) continue;   // (one seen through takes no colour either)
     if (g->isPage && !g->clear) continue;   // (a WebView's page not drawn clear is on its ground)
     QColor c = backdrop(it.key());
     if (c != g->backdrop) {
@@ -725,6 +740,131 @@ void restyleLater() {
   QTimer::singleShot(0, [] {
     restyling = false;
     restyle();
+  });
+}
+
+// ---- seen through under raster (DESIGN.md: "A guest seen through under raster") ------------------------------------
+// Qt composes a web view's picture under the window's raster pixels, through the hole its widget punches in them, where
+// its page is opaque, and over all of them, blended, where its page is not (Qt::WA_AlwaysStackOnTop, which Qt WebEngine
+// sets on its picture's widget as a page's background goes clear): the window's own pixels under the view, a picture
+// or a video behind a terminal among them, then show through the page wherever it is clear, as on every other
+// platform, but everything the app draws over the guest (a dialog and its sheet, a menu, a toast, a tip) goes under it.
+// So a guest that asks to be seen through (`wantsThrough`) is, while nothing of the app's is drawn over it and no box it
+// is in is drawn through its effect (offscreen, where the view's picture cannot be laid over what the box holds), and
+// drawn as before, opaque, on the colour it sits on and under what is over it, while something is (`covered`). Which
+// it is is settled before each repaint of its window (`Lift`), so an overlay put up over a guest goes over it from its
+// first frame.
+
+// whether guest `g`'s page asks to be seen through under raster: a WebView's drawn clear, an embed's where its own
+// box's ground is set and is not opaque (a terminal's translucent theme); never a call's tile
+bool wantsThrough(Guest *g) {
+  if (!g->view || !g->page || g->isTile) return false;
+  if (g->isPage) return g->clear;
+  const Node *n = node(g->id);
+  return n && (n->background.isValid() || n->gradient.kind) && ground(*n).alpha() < 255;
+}
+
+// whether node `n` draws anything of its own, rather than only holding what does: a box with no ground, border or
+// shadow (a row, a layer an overlay hangs in) draws nothing
+bool drawsItself(const Node &n) {
+  return n.kind != EUI_BOX || (n.background.isValid() && n.background.alpha() > 0) || n.gradient.kind ||
+         (n.borderWidth > 0 && n.borderColor.isValid()) || n.shadow.on || n.ring.isValid() ||
+         (n.outlineWidth > 0 && n.outline.isValid()) || !n.figures.isEmpty() || !n.pixmap.isNull();
+}
+
+// whether `w`, shown, or anything it holds draws at `r` (its top level's pixels); a widget that is no node's (an editor,
+// a player of Qt's own) is taken to draw all of itself
+bool drawsAt(QWidget *w, const QRect &r, QWidget *top) {
+  if (w->isWindow() || !w->isVisible()) return false;
+  const QPoint at = w->mapTo(top, QPoint(0, 0));
+  if (!QRect(at, w->size()).intersects(r)) return false;
+  const Node *n = node(w->property("eui").toULongLong());
+  if (!n) return true;
+  // (its own box, inside a widget grown to hold what spills from it, and what it casts past it: its shadow, its ring)
+  if (drawsItself(*n)) {
+    double reach = n->outlineWidth;
+    if (n->shadow.on) reach = std::max(reach, n->shadow.blur * 2 + std::max(std::abs(n->shadow.x), std::abs(n->shadow.y)));
+    if (n->ring.isValid()) reach = std::max(reach, std::max(0.0, n->ringOffset) + std::max(2.0, n->ringWidth));
+    if (n->ownF.translated(at).adjusted(-reach, -reach, reach, reach).intersects(QRectF(r))) return true;
+  }
+  for (QObject *o : w->children())
+    if (o->isWidgetType() && drawsAt(static_cast<QWidget *>(o), r, top)) return true;
+  return false;
+}
+
+// whether guest `g` cannot be seen through now: a box it is in drawn through its effect, or something of the app's
+// drawn over its view (what its embed holds after the view, and what comes after each box it is in, up to its window)
+bool covered(Guest *g) {
+  QWidget *top = g->view->window();
+  for (QWidget *w = g->view->parentWidget(); w; w = w->isWindow() ? nullptr : w->parentWidget())
+    if (w->graphicsEffect()) return true;
+  const QRect r(g->view->mapTo(top, QPoint(0, 0)), g->view->size());
+  QWidget *below = g->view;
+  for (QWidget *p = g->view->parentWidget(); p; below = p, p = p->isWindow() ? nullptr : p->parentWidget()) {
+    const QObjectList &held = p->children();
+    for (qsizetype i = held.indexOf(static_cast<QObject *>(below)) + 1; i < held.size(); ++i)
+      if (held[i]->isWidgetType() && drawsAt(static_cast<QWidget *>(held[i]), r, top)) return true;
+  }
+  return false;
+}
+
+// the window's pixels where guest `g`'s view stands drawn again: the hole its picture's widget punches in them punched,
+// or filled again with what is under it
+void redrawUnder(Guest *g) {
+  QWidget *top = g->view->window();
+  top->update(QRect(g->view->mapTo(top, QPoint(0, 0)), g->view->size()));
+}
+
+// what settles each seen-through guest's state before a repaint of the window it is in
+struct Lift : QObject {
+  bool eventFilter(QObject *o, QEvent *e) override {
+    if (e->type() == QEvent::UpdateRequest)
+      for (Guest *g : guests)
+        if (g->view && (g->onTop || wantsThrough(g)) && g->view->window() == o) seeThrough(g);
+    return false;
+  }
+};
+void watch(QWidget *top) {
+  static Lift *lift = new Lift;
+  static QSet<QWidget *> watched;
+  if (watched.contains(top)) return;
+  watched.insert(top);
+  top->installEventFilter(lift);
+  QObject::connect(top, &QObject::destroyed, [top] { watched.remove(top); });
+}
+
+// guest `g` under raster seen through or not, as it asks and as what is over it allows. Seen through, its page's
+// background is clear (Qt WebEngine then lays its picture over the window's pixels, blended); not, the colour it sits on
+// (an embed's, a clear WebView's) or its ground (a WebView's not drawn clear), as before. Put back under the window's
+// pixels, its picture's widget is kept over them until its picture has been drawn again on that colour (`lifting`, 50
+// ms: Qt Quick draws it again a few ms on): punched through at once, the hole would show the window's black under a
+// picture still clear for a frame
+void seeThrough(Guest *g) {
+  if (!g->view || !g->page) return;
+  const bool wants = wantsThrough(g);
+  if (wants) watch(g->view->window());
+  const bool on = wants && !covered(g);
+  if (on == g->onTop) return;
+  g->onTop = on;
+  if (on) {
+    g->lifting = false;
+    g->backdrop = QColor(Qt::transparent);
+    g->page->setBackgroundColor(g->backdrop);
+    under(g);
+    redrawUnder(g);
+    return;
+  }
+  g->backdrop = g->isPage && !g->clear ? g->ground : backdrop(g->id);
+  g->page->setBackgroundColor(g->backdrop);
+  g->lifting = true;
+  under(g);
+  const uint64_t id = g->id;
+  QTimer::singleShot(50, g->view, [id] {
+    Guest *k = guests.value(id);
+    if (!k || !k->view || k->onTop || !k->lifting) return;
+    k->lifting = false;
+    under(k);
+    redrawUnder(k);
   });
 }
 
@@ -915,13 +1055,17 @@ struct PressAway : QObject {
 
 // guest `g`'s view's own widgets, which Qt WebEngine makes as its page first loads (the picture's, the view's focus
 // proxy): none stacked over the window's other widgets (Qt::WA_AlwaysStackOnTop, which Qt WebEngine sets where the
-// page is seen through), so its picture goes under them, through the hole Qt leaves; and each followed, so the focus
-// coming into the proxy (a click in the guest) is said as the view's (the proxy was not there as the view was made, and
-// a guest's click never brought the app's focus to its embed)
+// page is seen through), so its picture goes under them, through the hole Qt leaves, but where the guest is seen
+// through (`seeThrough`), or is just put back under them (`lifting`), when its picture's widget is over them; and each
+// followed, so the focus coming into the proxy (a click in the guest) is said as the view's (the proxy was not there as
+// the view was made, and a guest's click never brought the app's focus to its embed)
 void under(Guest *g) {
   if (!g->view) return;
+  const bool stacked = g->onTop || g->lifting;
   for (QWidget *w : g->view->findChildren<QWidget *>()) {
-    if (w->testAttribute(Qt::WA_AlwaysStackOnTop)) w->setAttribute(Qt::WA_AlwaysStackOnTop, false);
+    if (stacked && w->inherits("QQuickWidget")) {   // (the picture's widget: Qt WebEngine's is a QQuickWidget)
+      if (!w->testAttribute(Qt::WA_AlwaysStackOnTop)) w->setAttribute(Qt::WA_AlwaysStackOnTop, true);
+    } else if (w->testAttribute(Qt::WA_AlwaysStackOnTop)) w->setAttribute(Qt::WA_AlwaysStackOnTop, false);
     if (g->isTile) {   // (a call's picture takes no pointer and no focus: they are the app's, in the box under it)
       w->setAttribute(Qt::WA_TransparentForMouseEvents);
       w->setFocusPolicy(Qt::NoFocus);
@@ -1412,6 +1556,7 @@ void make(uint64_t id) {
   g->view->show();
   if (g->focus) g->view->setFocus(Qt::OtherFocusReason);
   under(g);
+  seeThrough(g);   // (an embed's, by its box's ground; a WebView's settled with its page)
 }
 
 

@@ -985,6 +985,10 @@ object Platform {
       "audio/x-wav", "audio/wave", "audio/flac", "audio/x-flac"))
   /** Whether a web guest runs in an embed here: no engine to run one. */
   def embeds(): Boolean = false
+  /** Why what is behind a WebView does not show through it (`WebView.seenThrough`): a Roku has no web engine. */
+  def webNotSeenThrough(): Option[String] = Some("a Roku has no web engine")
+  /** The same of an embed's guest (`Embed.seenThrough`). */
+  def embedNotSeenThrough(): Option[String] = Some("a Roku has no web engine")
 
   def corners(): Boolean = false
 

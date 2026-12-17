@@ -3413,6 +3413,11 @@ object Platform {
   def canPlay(contentType: String, in: everyui.media.PlayIn): Boolean = MediaDecoders.decodes(contentType)
   /** Whether a web guest runs in an embed here: in a web view of its own (EmbedView). */
   def embeds(): Boolean = true
+  /** Why what is behind a WebView does not show through it where its page is clear (`WebView.seenThrough`): None, as
+    * Android's web view is drawn clear in place. */
+  def webNotSeenThrough(): Option[String] = None
+  /** The same of an embed's guest (`Embed.seenThrough`): None. */
+  def embedNotSeenThrough(): Option[String] = None
 
   def corners(): Boolean =
     Host.activity.getPackageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)

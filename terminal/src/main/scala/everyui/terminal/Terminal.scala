@@ -314,6 +314,13 @@ object Terminal {
   /** The version of xterm.js bundled (project/TerminalAssets.scala). */
   val version: String = "6.0.0"
 
+  /** Whether what is behind a terminal shows through a theme whose background is translucent (`theme`'s `background`
+    * with alpha, over the app's picture or video) on this platform, as `Embed.seenThrough` says: where it does not,
+    * `whyNotSeenThrough` says why, and an app may give the theme an opaque ground instead. (0.1.95) */
+  def seenThrough: Boolean = Embed.seenThrough
+  /** Why what is behind a terminal does not show through its translucent ground here, None where it does. */
+  def whyNotSeenThrough: Option[String] = Embed.whyNotSeenThrough
+
   /** The embed's name: what `Keymap.embed` and `Platform.keyEmbed` call a terminal. */
   val embedName: String = "terminal"
 
