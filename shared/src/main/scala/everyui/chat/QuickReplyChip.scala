@@ -2,13 +2,15 @@ package everyui.chat
 
 import everyui.component.{Container, TextView}
 import everyui.component.types.{FontWeight, Semantics, TextDirection}
+import everyui.render.Platform
 import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** One answer under a message (`QuickReply`): a pill in the theme's accent, edged and lightly washed, its words in the
   * size of a message's. Pressed it is filled with the accent; `dimmed` (another of its group pressed), it is drawn
   * faint but still answers. A click, a tap, Enter or Space is `press`. `tall` makes it a thumb's height (a touch screen,
-  * a remote), and its words wrap within `widest`. */
+  * a remote), and its words wrap within `widest`. With a fine pointer its tooltip is the reply's `full` words, where they
+  * are not its label (`QuickReply.tip`). */
 class QuickReplyChip(val reply: QuickReply, tall: Boolean, widest: => Double, press: () => Unit) extends Container {
   /** Whether it is the answer given: filled. */
   val pressed: Var[Boolean] = own(Var(false))
@@ -51,6 +53,8 @@ class QuickReplyChip(val reply: QuickReply, tall: Boolean, widest: => Double, pr
     else Theme.accent().withAlpha(0.6))
   opacity := (if (dimmed() && !pressed()) repliesLook.faint else 1.0)
   semantics := Semantics.toggle(QuickReply.said(reply), pressed())
+  // its answer in full, where that is more than its label, as a tip: with a fine pointer only, never for a finger held
+  if (Platform.pointerSupport()) tooltip @= QuickReply.tip(reply)
   focusable @= true
   tapSlop @= true
   cursor @= "pointer"

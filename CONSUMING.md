@@ -3741,6 +3741,16 @@ and the actions below, and Escape or Back return to the message. Enter or Space 
 "Reply: Yes", or "Reply to Shall I start with group 1?: Yes" (`chat.quickReply`, `chat.quickReplyTo`), and whether it
 is pressed.
 
+A chip's label can be a short name for a longer answer: `full` (none by default) is the answer in full. A screen
+reader hears it in the label's place ("Reply to Which check?: Gain the unit-rule check and the ..."), and with a fine
+pointer it is the chip's tooltip where it is not the label (`QuickReply.tip`); a finger held on the chip shows no tip.
+The chip still says its label and is as big as it would be without `full`, grouped as before. What the action sends is
+the app's: EveryUI reads out nothing sent.
+
+```scala
+QuickReply("Unit rule", () => send(unitRule), Some("Which check?"), full = Some(unitRule))
+```
+
 ```scala
 ask.replies @= List(QuickReply("Yes", () => answer("yes")), QuickReply("No", () => answer("no")))
 two.replies @= List(

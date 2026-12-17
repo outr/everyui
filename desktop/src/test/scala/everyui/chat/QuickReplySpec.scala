@@ -268,6 +268,34 @@ class QuickReplySpec extends FxSpec {
       }
     }
 
+    "be named by their full words where they have them, and show them as a tip only where they differ" in {
+      val ask = "Which check?"
+      val whole = "Gain the unit-rule check and the dimension check"
+      val m = ChatEntry.message("m1", ada, self = false, "Which first?", replies = List(
+        QuickReply("Unit rule", () => (), Some(ask), Some(whole)),
+        QuickReply("Unit rule", () => (), Some(ask)),
+        QuickReply("Same", () => (), Some(ask), Some("Same")),
+        QuickReply("Plain", () => (), full = Some(whole))))
+      val t = transcript(Vector(m))
+      onScreen(t) {
+        eventually(shown(t, "m1")) shouldBe true
+        // drawn as their labels, in one group as before
+        labels(t, "m1") shouldBe Vector("Unit rule", "Unit rule", "Same", "Plain")
+        captions(t, "m1") shouldBe Vector(ask)
+        fx(view(t, "m1").replyChips.map(_.semantics().label)) shouldBe Vector(
+          "Reply to " + ask + ": " + whole, "Reply to " + ask + ": Unit rule", "Reply to " + ask + ": Same",
+          "Reply: " + whole)
+        // the tip with a fine pointer: the full words where they are not the label, else none
+        fx(view(t, "m1").replyChips.map(_.tooltip())) shouldBe Vector(whole, "", "", whole)
+        // as big with its full words as without
+        val sizes = fx(view(t, "m1").replyChips.map(c => (c.size.width(), c.size.height())))
+        sizes(0)._1 shouldBe (sizes(1)._1 +- 0.01)
+        sizes(0)._2 shouldBe (sizes(1)._2 +- 0.01)
+        QuickReply.said(QuickReply("Yes", () => (), full = Some("Yes, publish it"))) shouldBe "Reply: Yes, publish it"
+        QuickReply.tip(QuickReply("Yes", () => ())) shouldBe ""
+      }
+    }
+
     "make nothing, and listen for nothing, for a message without them" in {
       val before = fx {
         val v = new MessageView(ChatEntry.message("x", ada, self = false, "Morning."), true, 800.0, Var(0L),
