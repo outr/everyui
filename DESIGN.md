@@ -4919,9 +4919,13 @@ So a clear page under a hole shows black, not what is behind; only on top is it 
 top it covers every overlay. No arithmetic in the hole gets both (the texture under it is drawn unblended, so the store
 there can only add to it, never lie beneath it). What is done instead (everyui_qt_web.cpp, `seeThrough`):
 
-- **Who asks.** A WebView drawn `clear`, or an embed whose own box's ground is set and has alpha (a terminal on a
-  translucent theme; an embed with no ground set keeps the colour, so `MonacoEditor(transparent = true)` asks by
-  setting `backgroundColor` to `Color.Clear`). Never a call's tile.
+- **Who asks.** An embed whose own box's ground is set and has alpha (a terminal on a translucent theme; an embed
+  with no ground set keeps the colour, so `MonacoEditor(transparent = true)` asks by setting `backgroundColor` to
+  `Color.Clear`). Never a call's tile, and not a WebView drawn `clear`: laid over the window that way its page first
+  showed its ground over a colour of its own, neither the boxes under it nor the colour it sits on, and came right only
+  once something had covered it and gone (QtSeeThroughSpec found it; its background set clear before the page loaded,
+  after, its view's fill, its stacking redrawn: none of them was it). So it is drawn as before, on the colour it sits
+  on, and `WebView.whyNotSeenThrough` says so under raster.
 - **Seen through while uncovered.** Its page's background clear, its picture's widget left on top (`under` keeps the
   attribute on the QQuickWidget), so it is blended over the store, which holds the window's pixels under it, the box's
   own translucent ground among them.
@@ -4936,8 +4940,9 @@ there can only add to it, never lie beneath it). What is done instead (everyui_q
   more (`lifting`), so the overlay is late by that rather than the guest black.
 
 An opaque guest is not touched: it never asks, and every path it takes is the old one. Specs: QtSeeThroughSpec (both
-renderers: a clear WebView and an embed at 70% over a red box blend with it, a page not clear on its black, a box over
-the guest drawn over it, the blend back once it goes), TerminalSeenThroughSpec (the API on the JavaFX desktop).
+renderers: an embed at 70% over a red box blends with it, a clear WebView too under quick and on the colour it sits on
+under raster, a page not clear on its black, a box over the clear WebView drawn over it and the page back as it was once
+it goes), TerminalSeenThroughSpec (the API on the JavaFX desktop).
 `WebView.seenThrough`, `Embed.seenThrough` and `Terminal.seenThrough` (with `whyNotSeenThrough`) say per platform
 whether a translucent ground shows what is behind, through each backend's `Platform.webNotSeenThrough()` and
 `embedNotSeenThrough()`.

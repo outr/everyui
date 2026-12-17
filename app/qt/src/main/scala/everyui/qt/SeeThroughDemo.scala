@@ -29,10 +29,11 @@ object SeeThroughDemo {
   val grey: Color = Color.fromHex("#808080")
   val yellow: Color = Color.fromHex("#ffd000")
 
-  // the page: its ground the blue at `alpha`, a white square 60 px across at 20, 20
+  // the page: its ground the blue at `alpha`, once (on the root alone: given to body as well it was laid twice, 91%), a
+  // white square 60 px across at 20, 20
   private def page: String = {
-    val html = "<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{margin:0;height:100%;overflow:hidden;" +
-      s"background:rgba(${blue.redInt},${blue.greenInt},${blue.blueInt},$alpha)}" +
+    val html = "<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{margin:0;height:100%;overflow:hidden}" +
+      s"html{background:rgba(${blue.redInt},${blue.greenInt},${blue.blueInt},$alpha)}body{background:transparent}" +
       "div{position:absolute;left:20px;top:20px;width:60px;height:60px;background:white}</style></head><body><div></div>" +
       "</body></html>"
     "data:text/html;charset=utf-8," + html.replace("%", "%25").replace("#", "%23").replace(" ", "%20")

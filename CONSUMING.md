@@ -11110,14 +11110,18 @@ ground too, as its page's picture is made only once the page begins to load.
 
 **Seen through.** A `clear` view whose page leaves its ground clear or translucent (`background: rgba(…, 0.7)`) shows
 what is behind it there, the app's own picture or video included, where `WebView.seenThrough` is true: the web,
-Android, iOS and Qt under either renderer (0.1.95). Where it is false (no engine shows a page: the JavaFX desktop, a
-Roku, an Apple TV, a Qt app built without everyui-qt-web), `WebView.whyNotSeenThrough` says why, and an app that wants
-a translucent look can give the page an opaque ground of its own instead. Under Qt's raster renderer the page is laid
-over the window's own pixels while nothing of the app's is drawn over the view (a dialog and its sheet, a menu, a
-toast, a tip, a box of the app's in front of it) and no box it is in is drawn through its effect (one that cuts what it
-holds at its rounded corners, a fade, a blur, a turn); while something is, the view is drawn as raster drew every view
-before, opaque, on the colour of the boxes it sits in, so what is over it stays over it. A view not `clear` is on its
-own ground everywhere, as before. `Embed.seenThrough` and `Terminal.seenThrough` say the same of an embed's guest.
+Android, iOS and Qt's quick renderer (0.1.95). Where it is false (no engine shows a page: the JavaFX desktop, a Roku,
+an Apple TV, a Qt app built without everyui-qt-web; and Qt's raster renderer, where a clear page is drawn on the
+colour of the boxes it sits in, as before), `WebView.whyNotSeenThrough` says why, and an app that wants a translucent
+look can give the page an opaque ground of its own instead. A view not `clear` is on its own ground everywhere, as
+before.
+
+`Embed.seenThrough` and `Terminal.seenThrough` say the same of an embed's guest, which is seen through under both of
+Qt's renderers: under raster its page is laid over the window's own pixels while nothing of the app's is drawn over the
+embed (a dialog and its sheet, a menu, a toast, a tip, a box of the app's in front of it) and no box it is in is drawn
+through its effect (one that cuts what it holds at its rounded corners, a fade, a blur, a turn); while something is, it
+is drawn as raster drew every guest before, opaque, on the colour of the boxes it sits in, so what is over it stays
+over it.
 
 ```scala
 if (!WebView.seenThrough) page.run("document.body.style.background = '#1e1e2e'")   // an opaque ground where none shows

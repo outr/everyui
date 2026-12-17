@@ -61,16 +61,19 @@ class QtSeeThroughSpec extends AnyWordSpec with Matchers {
   for (renderer <- QtOnDisplay.renderers) {
     s"Web guests on translucent grounds under the $renderer renderer" should {
       lazy val dir = new File(root, renderer)
+      // what a clear WebView shows: under quick the blend over the red box; under raster the colour it sits on, the
+      // window's grey, as before (its page is not laid over the window there: Platform.webNotSeenThrough)
+      val clearShows = if (renderer == "raster") onGrey else onRed
       lazy val ran = {
         List("before.png", "covered.png", "after.png").foreach(n => new File(dir, n).delete())
-        val walk = List("until:seethrough up:60", "until:seethrough clear loaded:90", "until:seethrough opaque loaded:60",
+        val walk = List("until:seethrough clear loaded:90", "until:seethrough opaque loaded:60",
           "until:seethrough embed ready:60", "wait:1",
-          shows(clearGround, onRed, 15), shows(clearSquare, "ffffff", 5), shows(embedMagenta, "ff00ff", 5),
+          shows(clearGround, clearShows, 15), shows(clearSquare, "ffffff", 5), shows(embedMagenta, "ff00ff", 5),
           shows(embedClear, onRed, 5), shows(opaqueGround, onBlack, 5), shows(opaqueSquare, "ffffff", 5),
           "screen:" + new File(dir, "before.png"),
           "log:covering", "key:F9", "until:seethrough covered:5", shows(coverMiddle, "ffd000", 5),
           "screen:" + new File(dir, "covered.png"),
-          "log:uncovering", "key:F10", "until:seethrough uncovered:5", shows(clearGround, onRed, 5),
+          "log:uncovering", "key:F10", "until:seethrough uncovered:5", shows(clearGround, clearShows, 5),
           "screen:" + new File(dir, "after.png"), "quit").mkString(";")
         QtOnDisplay.run(SpecApps.example, Seq("--demo=seethrough", "--size=900x640", "--assets=" + QtOnDisplay.assets),
           walk, "1", dir, renderer = renderer, env = _ => QtWebFileSpec.silent)
@@ -97,7 +100,7 @@ class QtSeeThroughSpec extends AnyWordSpec with Matchers {
         }
       }
       "show the red box through a clear page's translucent ground, its white square white" in {
-        check("before.png", "the clear page's ground", clearGround, onRed)
+        check("before.png", "the clear page's ground", clearGround, clearShows)
         check("before.png", "the clear page's square", clearSquare, "ffffff")
       }
       "show the red box through an embed's translucent ground where its page is clear, its magenta solid" in {
@@ -110,8 +113,8 @@ class QtSeeThroughSpec extends AnyWordSpec with Matchers {
       }
       "draw a box of the app's over a guest seen through, and see through the guest again once it is gone" in {
         check("covered.png", "the box over the clear page", coverMiddle, "ffd000")
-        check("after.png", "the clear page's ground", clearGround, onRed)
-        check("after.png", "where the box was", coverMiddle, onRed)
+        check("after.png", "the clear page's ground", clearGround, clearShows)
+        check("after.png", "where the box was", coverMiddle, clearShows)
       }
     }
   }
