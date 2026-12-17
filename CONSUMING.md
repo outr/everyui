@@ -7260,6 +7260,13 @@ asked once as the app starts; HLG is read as HDR10 (LG names no flag of its own 
 HLG since 2017's), and HDR10+ is a no wherever the TV says anything of HDR (LG has made no set that shows it). A 2017
 OLED on webOS 3.5 answers `getConfigs` with `returnValue` true beside `errorCode` -2 ("Partial configs found",
 `tv.model.soundModeType` missing): the configs it holds are taken. Until that answer is in (a moment after launch), HDR is the engine's.
+`getConfigs` is in the `systemconfig.query` group (LG's webOS reference for the configuration service; its TV ACG guide
+puts `webOS.deviceInfo`, which asks the same service, in that group too, and has no row for `getConfigs` itself), which
+`WebOSApp` declares by default (`WebOSApp.displayACG`): from webOS TV 26 an app that declares `requiredACG` is held
+to it, and from 27 every app must declare it, so an app's own `requiredACG` keeps `WebOSApp.displayACG` in it. An app
+that bundles webOSTV.js 1.2.6 or later, whose `webOS.deviceInfo` EveryUI asks first, declares
+`WebOSApp.deviceInfoACG` (its `settings.query`, `arc.query`, `externalinput.query` and `profile.query` as well). Refused,
+the call reads as nothing said, and HDR stays the engine's.
 
 ```scala
 val direct = Platform.decodes(info.videoCodec, info.container) && Platform.decodes(info.audioCodec, info.container) &&
@@ -9848,7 +9855,7 @@ asks of an app:
   `Platform.openUrl(url, done)` launches the TV's own browser through the Application Manager, as LG's webOSTV.js does
   for `webOSDev.APP.BROWSER` (`luna://com.webos.applicationManager/launch` with `{"id": "com.webos.app.browser",
   "params": {"target": url, "fullMode": true}}`, by webOSTV.js's `webOS.service` or the runtime's PalmServiceBridge;
-  `application.launcher` in `requiredACG` from webOS TV 26, `WebOSApp.appsACG`), and `done` is told whether the TV
+  `application.launcher` in `requiredACG` from webOS TV 26, `WebOSApp.displayACG ++ WebOSApp.appsACG`), and `done` is told whether the TV
   took it: false for an address other than http(s) (a `mailto:`, a path), where the page has no way onto the Luna bus,
   or where the launch is refused, each logged. `Platform.navigate` does the same, and so does a link: a `Link`, a link
   in Markdown or a `RichText`, an `<a>` of the page's own, whatever its target and the keys held. `openWindow` opens
@@ -9907,9 +9914,11 @@ lazy val webos = project.in(file("web"))   // the app's Scala.js project, with i
   )
 ```
 
-`WebOSApp` writes `type` "web", `main` "index.html", `disableBackHistoryAPI` true and `requiredACG` (empty, unless
-the app names the Luna groups it calls: LG's newer store checks want it declared; `WebOSApp.appsACG` for
-`everyui.apps.Apps`, Other apps below); `resolution` is "1920x1080" (the
+`WebOSApp` writes `type` "web", `main` "index.html", `disableBackHistoryAPI` true and `requiredACG` (by default
+`WebOSApp.displayACG`, the configuration service's `systemconfig.query` EveryUI calls as the app starts, else the Luna
+groups the app names, kept with that one: LG's store wants it declared from webOS TV 27, as an empty list where an app
+calls nothing; `++ WebOSApp.appsACG` for `everyui.apps.Apps`, Other apps below; `WebOSApp.deviceInfoACG` with
+webOSTV.js 1.2.6 or later); `resolution` is "1920x1080" (the
 default) or "1280x720", what the page is laid out at (a web app has no 4K); `iconColor`, `requiredMemory`,
 `description` (`appDescription`) and `extra` fields as LG's appinfo.json reference has them. The id and the version are
 held to LG's rules (lowercase reverse DNS, not under com.lge, com.webos, com.palm; three numbers, no leading zeros) and
@@ -10144,7 +10153,8 @@ and leaves by its `platformBack()` there, and Chrome DevTools reaches it as it d
 Not yet seen on a TV (no TV has run these yet): the key codes and `cursorStateChange` as sent, `platformBack` and the
 exit prompt, `launchParams` and `webOSRelaunch` from a real launch, `deviceInfo`'s `platformVersionMajor`, the native
 HLS player with its sound tracks and subtitles, `Platform.decodes`' answers and its `getConfigs` flags (and
-whether webOS 26's `requiredACG` lets the configuration service be asked), a resume on the TV's own player, a decoder
+whether webOS 26 lets the configuration service be asked under `systemconfig.query`, which LG's TV guide does not list
+for it, and an appinfo.json with `requiredACG` installs and runs as before on webOS 25 and older), a resume on the TV's own player, a decoder
 given back as a player is left, and an ipk from `webosPackage` installed
 with `ares-install`. In a headless Chrome made to look like webOS 24 (its user agent, a stubbed `webOSSystem`, or
 `PalmSystem` alone as in the Simulator, the TV's events dispatched), the example's package, staged and loaded from its
@@ -10326,7 +10336,7 @@ Each streaming app takes its own parameters (Netflix's `contentTarget` on webOS,
   webOSTV.js's `webOS.service.request` where the app bundles it, else by the runtime's own `PalmServiceBridge` (webOS
   3 and later, and LG's Simulator); nothing needs webOSTV.js. From webOS TV 26 an app that declares `requiredACG` is
   held to it, and from 27 every app must: `launch` is in the `application.launcher` group and `getAppLoadStatus` in
-  `application.query`, so an app that opens others declares both (`requiredACG = WebOSApp.appsACG`). A call outside
+  `application.query`, so an app that opens others declares both (`requiredACG = WebOSApp.displayACG ++ WebOSApp.appsACG`). A call outside
   the declared groups is refused ("Denied method call"), which reads as not launched and as None. webOS 4 to 25 have
   no ACG. `listApps` is not one a store app may call, so there is no list of the apps installed. A launch refused says
   why on the console (`[ui] webOS: netflix was not launched: {...}`).

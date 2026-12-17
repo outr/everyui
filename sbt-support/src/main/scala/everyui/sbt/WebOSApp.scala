@@ -21,13 +21,16 @@ import java.io.File
   * @param iconColor      the colour of the app's tile in the launcher (LG's default is white).
   * @param requiredMemory the least memory the app starts in, in megabytes.
   * @param description    LG's `appDescription`, a tagline of up to 60 characters.
-  * @param requiredACG    the Luna service groups the app calls (none for an app that calls none, which LG's newer
-  *                       store checks want declared, as an empty list; `WebOSApp.appsACG` for `everyui.apps.Apps`).
+  * @param requiredACG    the Luna service groups the app calls (an app that declares them is held to them from
+  *                       webOS TV 26, and every app must declare them from 27): `WebOSApp.displayACG` by default,
+  *                       the group of the configuration service EveryUI asks of the TV's display as the app
+  *                       starts; `++ WebOSApp.appsACG` for `everyui.apps.Apps`, `WebOSApp.deviceInfoACG` where the
+  *                       app bundles webOSTV.js 1.2.6 or later.
   * @param extra          any other appinfo.json field, as its JSON text (`"transparent" -> "true"`). */
 case class WebOSApp(id: String, version: String, vendor: String, title: String, icon: File,
                     largeIcon: Option[File] = None, splash: Option[File] = None, resolution: String = "1920x1080",
                     iconColor: Option[String] = None, requiredMemory: Option[Int] = None,
-                    description: Option[String] = None, requiredACG: Seq[String] = Nil,
+                    description: Option[String] = None, requiredACG: Seq[String] = WebOSApp.displayACG,
                     extra: Seq[(String, String)] = Nil) {
   /** What LG's packager and store would refuse in this, each said; none where it is right. */
   def problems: List[String] = List(
@@ -81,8 +84,16 @@ object WebOSApp {
   val reserved: List[String] = List("com.palm", "com.webos", "com.lge", "com.palmdts")
 
   /** The groups `everyui.apps.Apps` calls in: the Application Manager's `launch` (`application.launcher`) and
-    * `getAppLoadStatus` (`application.query`), for `requiredACG = WebOSApp.appsACG`. */
+    * `getAppLoadStatus` (`application.query`), for `requiredACG = WebOSApp.displayACG ++ WebOSApp.appsACG`. */
   val appsACG: Seq[String] = Seq("application.launcher", "application.query")
+  /** The group EveryUI's own call is in, as every app starts (`WebOSDisplay`): the configuration service's `getConfigs`
+    * (`systemconfig.query`, as LG's webOS reference names it for that method, and LG's TV guide for `webOS.deviceInfo`,
+    * which asks the same service), the default `requiredACG`. */
+  val displayACG: Seq[String] = Seq("systemconfig.query")
+  /** What webOSTV.js 1.2.6 and later's `webOS.deviceInfo` needs, which EveryUI asks where the app bundles it: LG's TV
+    * guide gives these for 1.2.13 on (`profile.query` the one 1.2.6 to 1.2.12 do not need). */
+  val deviceInfoACG: Seq[String] = Seq("systemconfig.query", "settings.query", "arc.query", "externalinput.query",
+    "profile.query")
 
   // the fields written from the parameters, which `extra` does not write again
   private val written: Set[String] = Set("id", "version", "vendor", "type", "main", "title", "icon", "largeIcon",

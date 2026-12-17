@@ -98,9 +98,17 @@ class WebOSPackageSpec extends AnyWordSpec with Matchers {
       List("\"id\": \"com.example.tv\"", "\"version\": \"1.2.3\"", "\"vendor\": \"Example\"", "\"type\": \"web\"",
         "\"main\": \"index.html\"", "\"title\": \"Example \\\"TV\\\"\"", "\"icon\": \"icon.png\"",
         "\"largeIcon\": \"largeIcon.png\"", "\"resolution\": \"1920x1080\"", "\"disableBackHistoryAPI\": true",
-        "\"requiredACG\": []", "\"splashBackground\": \"splash.png\"", "\"iconColor\": \"#101820\"",
+        "\"requiredACG\": [\"systemconfig.query\"]", "\"splashBackground\": \"splash.png\"",
+        "\"iconColor\": \"#101820\"",
         "\"requiredMemory\": 300", "\"transparent\": false").foreach(f => info should include(f))
       info should not include "ignored"
+    }
+    "declare the configuration service's group by default, and what the app names" in {
+      val root = Files.createTempDirectory("webos").toFile
+      app(root).requiredACG shouldBe WebOSApp.displayACG
+      app(root).copy(requiredACG = WebOSApp.displayACG ++ WebOSApp.appsACG).appinfo should include(
+        "\"requiredACG\": [\"systemconfig.query\", \"application.launcher\", \"application.query\"]")
+      app(root).copy(requiredACG = Nil).appinfo should include("\"requiredACG\": []")
     }
     "say what LG would refuse" in {
       val root = Files.createTempDirectory("webos").toFile
