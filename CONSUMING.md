@@ -9515,6 +9515,55 @@ A picture that cannot be had (no connection, no such host, a status other than 2
 Android and Apple, and the console says `Image: <url> could not be loaded (<why>)` once for it, the address as
 `LoggedAddress` shows it (no query).
 
+**A picture that failed is asked for again (`everyui.image.PictureLoad`, 0.1.97).** An `Avatar`, an `ImageView` given
+its address (`view.load(source)`, which `ImageView(source, height)` uses), a `PictureSquare`, a menu's
+`MenuPicture.Picture`, an `AttachmentChip`'s preview and a Markdown picture ask again by themselves for a picture that
+failed: a phone back on the network, a server that was restarting, a picture that timed out in a burst. Until then the
+avatar keeps its letter and the others what stands in for the picture, as before. A picture that loaded is never asked
+for again.
+
+- **When**: after waits of 2, 5, 15, 30 and 60 s (`PictureLoad.waits`), then every 5 minutes (`PictureLoad.steady`),
+  and at once as the network comes back (`Platform.online`, where the platform follows it: the web, Android, Qt) and
+  as the app comes back to the front (`Platform.onResume`), each of which starts the waits over. An app that knows its server is back before the device
+  says anything (its socket connected again) calls `PictureLoad.again()`.
+- **Only on the screen**: a view at rest or hidden (a tab not in front, a screen kept for Back, `visible` off, the
+  window away; `Component.isActive`) asks for nothing, and asks at once as it is shown again where a try fell due, the
+  network came back or the app came back to the front meanwhile. Nothing is asked once the view is disposed of, and a
+  new address starts afresh, an answer still coming for the old one not heard.
+- **Not there**: where the platform can tell the server said 404 or 410 (or there is no such file), the picture is asked
+  for only `PictureLoad.missingRetries` (3) times more, then given up until its address changes or the app comes back
+  to the front. Where it cannot tell, every failure is taken as one that may pass.
+- **The address as it is**: EveryUI adds nothing to it (no cache-buster), so an app's own retry that adds one (`&r=<n>`)
+  can go. Each try is a new load by the platform's loader, none of which keeps a failure: a new `<img>` on the web
+  (the browser asks again after an error; its HTTP cache answers a 404 only where the server's headers let it keep
+  one), and on the desktop a picture that failed is no longer kept in its cache of pictures, where it answered every
+  later ask with the failure until it was let go (an SVG that could not be had is read again too). Android's, Qt's and
+  Apple's loaders keep only what loaded; Android's and Apple's HTTP caches keep a 404 only as the server's headers say.
+
+| | knows "not there" by |
+|---|---|
+| Web | nothing (an `<img>` says only that it failed) |
+| Desktop (JavaFX) | the JDK's FileNotFoundException: a 404, a 410, no such file |
+| Android | the response's status (404, 410), or no such file |
+| Qt | the response's status (404, 410) |
+| Apple TV, iPhone, iPad | the response's status (404, 410) |
+| Roku | nothing (a Poster says only that it failed; the runtime's own loader tries a failure a few times over first) |
+
+`pictureLoaded` and `pictureFailed` (`Val[Boolean]`) say how it stands on an `Avatar`, a `PictureSquare` and an
+`ImageView` (what `load` asked for last): failed is the latest try failed, so no picture of it shows, and false again
+as a try loads it or another address is asked for. A component of the app's own does the same with a `PictureLoad` of
+its own:
+
+```scala
+private val pictures = new PictureLoad(this, image => { view.image @= image; place(image) })
+pictures.load(url)            // "" for none; the same address again changes nothing
+pictures.failed.attach(...)   // and pictures.loaded
+```
+
+`Image(source)` itself is one load, as it was, and so are what keep a retry of their own (`Backdrop`, which tries its
+`fallbackSource` and a few times more) or show a picture only while it is open (`ImageViewer`), a map's tiles and a
+rich text's pictures.
+
 An SVG is known by its type (`image/svg+xml`), its .svg, or its first bytes, as when a server sends one with no type
 and no extension: its first element is `<svg>` (or `<svg:svg>`), after any byte-order mark, white space, `<?xml …?>`,
 comments and DOCTYPE (`SvgImage.sniffed`), so other XML (`<rss>`, an Android `<vector>`) is not read as one. It is

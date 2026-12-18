@@ -1481,10 +1481,13 @@ object Host {
     * shows thousands of them over an evening kept every one), and one from the network loads in the background. What
     * a view is drawing stays whole — letting go here only drops this hold on it. */
   def image(uri: String): Image = images.remove(uri) match {
-    case Some(had) =>
+    case Some(had) if !had.isError =>
       images.put(uri, had)
       had
-    case None =>
+    case failed =>
+      // one that failed is not kept: asked for again (`everyui.image.PictureLoad`), it is loaded again, where it was
+      // answered with the failure until it was the longest unwanted
+      failed.foreach(had => imageBytes -= bytesOf(had))
       val at = address(uri)
       // an address that cannot be had is a picture that failed (isError), never an exception out of what asked for it
       val loaded = try new Image(at, at.startsWith("http"))
@@ -1507,6 +1510,21 @@ object Host {
 
   /** The picture at `uri` no longer cached: its source is gone (`FileAccess.release`), so none will ask for it again. */
   def forgetImage(uri: String): Unit = images.remove(uri).foreach(had => imageBytes -= bytesOf(had))
+
+  /** Whether `t`, what a picture failed with, says it is not there: the JDK's HTTP connection throws a
+    * FileNotFoundException for a 404 or a 410 (any other status is an IOException of its own), as a file: address
+    * does for no such file. Looked for among its causes, JavaFX's loader wrapping what it caught. */
+  def notThere(t: Throwable): Boolean = {
+    var at = t
+    var depth = 0
+    var found = false
+    while (!found && at != null && depth < 8) {
+      found = at.isInstanceOf[java.io.FileNotFoundException] || at.isInstanceOf[java.nio.file.NoSuchFileException]
+      at = if (at.getCause eq at) null else at.getCause
+      depth += 1
+    }
+    found
+  }
 
   private var memoryWatched = false
 
@@ -1663,9 +1681,12 @@ object Host {
           case Some(a) =>
             svgs(uri) = a
             SvgImage.drawn(uri, a)
+          // (known to be none only once its bytes came: one that could not be had is read again as it is asked again)
           case None =>
-            notSvg += uri
-            if (read.nonEmpty) SvgImage.undecoded(uri)
+            if (read.nonEmpty) {
+              notSvg += uri
+              SvgImage.undecoded(uri)
+            }
         }
         val picture = art.flatMap(_ => sharper(uri, 0.0, 0.0)).orNull
         reading.remove(uri).getOrElse(Nil).reverse.foreach(_(picture))
@@ -2324,6 +2345,10 @@ object Platform {
   /** Whether the device has a network: always here, where nothing follows it; a socket finds out by trying. */
   def online: reactify.Val[Boolean] = onlineNow
 
+  /** The network said to have gone (`false`) or come back (`true`), as a platform that follows it says it: for a spec
+    * of what follows `online`. */
+  private[everyui] def networkIs(on: Boolean): Unit = onlineNow @= on
+
   /** `f` on a thread that does not draw, for work a frame should not wait on (a large document parsed or written);
     * whatever it hands back goes by `later`. A failure is logged, told (`Errors.onCallbackThrow`, as "Platform.offThread")
     * and goes no further. */
@@ -2798,7 +2823,11 @@ object Platform {
   /** Load `uri` and report its natural size (an SVG's own, `Host.natural`): at once from a file, once it arrives from
     * the network, 0 x 0 if it cannot be had or decoded (`Host.imageThen`). */
   def loadImage(uri: String, loaded: (Double, Double) => Unit): Unit = Host.imageThen(uri) { image =>
-    if (image == null || image.isError) loaded(0.0, 0.0)
+    if (image == null || image.isError) {
+      // one the server says is not there (404, 410), or no such file, is asked again only a few times (PictureLoad)
+      if (image != null && Host.notThere(image.getException)) everyui.image.PictureLoad.missing(uri)
+      loaded(0.0, 0.0)
+    }
     else {
       val (w, h) = Host.natural(uri, image)
       loaded(w, h)

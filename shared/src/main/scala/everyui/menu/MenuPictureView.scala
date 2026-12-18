@@ -3,7 +3,7 @@ package everyui.menu
 import everyui.component.{Component, Container, ImageView, MaterialIconView, TextView}
 import everyui.component.types.FontWeight
 import everyui.font.MaterialIcon
-import everyui.image.Image
+import everyui.image.PictureLoad
 import everyui.theme.Theme
 import reactify.*
 
@@ -49,28 +49,23 @@ class MenuPictureView(picture: MenuPicture, side: Double, glyph: MaterialIcon, i
     tile
   }
 
-  private var gone = false
-  onDispose(() => gone = true)
-
   picture match {
     case MenuPicture.Letter(text, colour) => children += letter(text, colour)
     case MenuPicture.Picture(url, fallback) =>
       val waiting = standIn(fallback)
       children += waiting
-      Image(url).map { loaded =>
-        // (one that will not load comes as 0 x 0: what stands in for it stays)
-        if (!gone && loaded.width > 0.0 && loaded.height > 0.0) {
-          val shown = new ImageView {
-            sizedByPicture @= false
-            radius @= corner
-          }
-          shown.image @= loaded
-          shown.size.width @= side
-          shown.size.height @= side
-          children @= Vector(shown)
-          waiting.dispose()
+      // (one that will not load leaves what stands in for it, and is asked for again by itself: `PictureLoad`)
+      new PictureLoad(this, loaded => {
+        val shown = new ImageView {
+          sizedByPicture @= false
+          radius @= corner
         }
-      }.startUnit()
+        shown.image @= loaded
+        shown.size.width @= side
+        shown.size.height @= side
+        children @= Vector(shown)
+        waiting.dispose()
+      }).load(url)
   }
 
   override def kind: String = "MenuPictureView"

@@ -5,7 +5,7 @@ import everyui.component.types.Semantics
 import everyui.event.{Key, KeyEvent}
 import everyui.font.MaterialIcon
 import everyui.i18n.Words
-import everyui.image.Image
+import everyui.image.PictureLoad
 import everyui.theme.{FocusLook, Icons, Theme}
 import reactify.*
 
@@ -29,24 +29,23 @@ class AttachmentChip(val attachment: Attachment, removeLabel: String, remove: ()
   glyph.position.center := tile.size.center()
   glyph.position.middle := tile.size.middle()
   tile.children += glyph
+  // (a preview that fails leaves the glyph, and is asked for again by itself: `PictureLoad`)
   attachment.preview.filter(_ => attachment.image).foreach { source =>
-    Image(source).map { loaded =>
-      if (!takenApart && loaded.width > 0.0 && loaded.height > 0.0) {
-        val scale = math.min(side / loaded.width, side / loaded.height)
-        val picture = new ImageView
-        picture.sizedByPicture @= false
-        picture.image @= loaded
-        picture.alt @= attachment.name
-        picture.size.width @= loaded.width * scale
-        picture.size.height @= loaded.height * scale
-        picture.position.left @= (side - loaded.width * scale) / 2.0
-        picture.position.top @= (side - loaded.height * scale) / 2.0
-        tile.children -= glyph
-        tile.children += picture
-        // (the icon it stood in for let go: bound to the theme's colour, it was held by it)
-        glyph.dispose()
-      }
-    }.startUnit()
+    new PictureLoad(this, loaded => {
+      val scale = math.min(side / loaded.width, side / loaded.height)
+      val picture = new ImageView
+      picture.sizedByPicture @= false
+      picture.image @= loaded
+      picture.alt @= attachment.name
+      picture.size.width @= loaded.width * scale
+      picture.size.height @= loaded.height * scale
+      picture.position.left @= (side - loaded.width * scale) / 2.0
+      picture.position.top @= (side - loaded.height * scale) / 2.0
+      tile.children -= glyph
+      tile.children += picture
+      // (the icon it stood in for let go: bound to the theme's colour, it was held by it)
+      glyph.dispose()
+    }).load(source)
   }
   private val name = new TextView {
     content @= attachment.name

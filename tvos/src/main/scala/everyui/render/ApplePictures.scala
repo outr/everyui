@@ -33,11 +33,24 @@ object ApplePictures {
 
   /** A picture that would not load, said once for its address: "" is one that came but was neither a picture nor an
     * SVG. Its view stays empty, and an Avatar keeps its initial. */
-  def failed(uri: String, why: String): Unit =
+  def failed(uri: String, why: String): Unit = {
+    // the server's word that it is not there, for the load waiting on it (`notThere`)
+    if (why == "HTTP 404" || why == "HTTP 410") missing = missing + (uri -> true)
     if (why.isEmpty) SvgImage.undecoded(uri)
     else if (!told.contains(uri)) {
       told = told + (uri -> true)
       Platform.log("Image: " + LoggedAddress(uri) + " could not be loaded (" + why.replace(uri, LoggedAddress(uri)) +
         ")")
     }
+  }
+
+  // the addresses whose latest download was answered that the picture is not there (a 404 or a 410)
+  private var missing: Map[String, Boolean] = Map.empty
+
+  /** Whether the latest download of `at` (the address the runtime was handed) was answered that the picture is not
+    * there. */
+  def notThere(at: String): Boolean = missing.contains(at)
+
+  /** `at` asked for again: what was said of its last download no longer stands. */
+  def asking(at: String): Unit = if (missing.contains(at)) missing = missing - at
 }

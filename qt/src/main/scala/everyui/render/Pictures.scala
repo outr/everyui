@@ -15,6 +15,13 @@ import scala.collection.mutable
 private[render] object Pictures {
   private val waiting = mutable.Map.empty[String, List[String => Unit]]
   private val failed = mutable.Set.empty[String]
+  // the addresses whose latest download was answered that the picture is not there (a 404 or a 410), each until it is
+  // downloaded again
+  private val missingAt = mutable.Set.empty[String]
+
+  /** Whether the latest download of the picture asked for as `uri` was answered that it is not there: such a picture
+    * is asked again only a few times (`everyui.image.PictureLoad`). */
+  def notThere(uri: String): Boolean = missingAt.contains(Platform.address(uri))
   // the decodes asked of the layer, by their request's number, and what waits for each picture, by its name
   private val decoding = mutable.LongMap.empty[String]
   private val decoded = mutable.Map.empty[String, List[Boolean => Unit]]
@@ -31,9 +38,12 @@ private[render] object Pictures {
     else if (waiting.contains(at)) waiting(at) = done :: waiting(at)
     else {
       waiting(at) = List(done)
+      missingAt -= at
       NetworkBackend.http(HttpCall("GET", at, binary = true, timeout = 30.0)).attempt.map { result =>
         val bytes = result.toOption.filter(r => r.status >= 200 && r.status < 300).flatMap(_.bytes)
+        val gone = result.toOption.exists(r => r.status == 404 || r.status == 410)
         Host.after(0.0, () => {
+          if (gone) missingAt += at
           def told(name: String): Unit = {
             if (name.isEmpty && !failed.contains(at)) {
               failed += at

@@ -3,7 +3,7 @@ package everyui.component
 import reactify.Var
 import everyui.component.types.Prop
 import everyui.file.Files
-import everyui.image.{Image, ImageBudget}
+import everyui.image.{Image, ImageBudget, PictureLoad}
 import everyui.render.{Nodes, Platform, RenderNode}
 
 class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(node) {
@@ -93,6 +93,31 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
   lazy val tint: Prop[Option[everyui.Color]] =
     own(new Prop[Option[everyui.Color]](None, t => node.setTint(t.map(c => c.toHex).getOrElse(""))))
 
+  /** The picture at `source` (a site-absolute path, a relative path to the app's own file, an address with a scheme,
+    * as `Image(source)` takes) shown once it has loaded, and asked for again by itself where it fails (`PictureLoad`:
+    * after a wait that grows, as the network comes back, as the app comes back to the front), never once it has
+    * loaded. Another address puts away what it showed and starts afresh; "" shows nothing. `pictureLoaded` and
+    * `pictureFailed` say how it stands. */
+  def load(source: String): Unit = {
+    // (put away before asking: a file's picture can come at once)
+    if (source != pictures.source && image().source.nonEmpty) image @= Image.empty
+    pictures.load(source)
+  }
+
+  /** Whether the picture `load` asked for last has loaded and is shown. */
+  lazy val pictureLoaded: reactify.Val[Boolean] = pictures.loaded
+
+  /** Whether the latest try at the picture `load` asked for last failed, so none of it is shown: it is asked for again
+    * by itself. */
+  lazy val pictureFailed: reactify.Val[Boolean] = pictures.failed
+
+  // what `load` asks with, made the first time it is wanted
+  private var loads: PictureLoad = null
+  private def pictures: PictureLoad = {
+    if (loads == null) loads = new PictureLoad(this, loaded => image @= loaded)
+    loads
+  }
+
   // the source made for it from bytes (`showBytes`), and one still loading
   private var made = ""
   private var waiting = ""
@@ -102,6 +127,7 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
     * takes its place or the view is disposed of, so the app has none to release. Nothing shows where the platform
     * shows nothing from bytes (a Roku, tvOS). */
   def showBytes(bytes: Array[Byte], mime: String): Unit = {
+    if (loads != null) loads.load("")
     letWaitingGo()
     val source = Files.source(bytes, mime)
     if (source.nonEmpty) {
@@ -164,15 +190,19 @@ object ImageView {
   }
 
   /** The image at `source` (a site-absolute path or a URL), scaled to `height` pixels tall at its own proportions once
-    * it has loaded: a logo, say. */
+    * it has loaded: a logo, say. One that fails is asked for again by itself (`load`). */
   def apply(source: String, height: Double): ImageView = {
     val view = new ImageView
     view.sizedByPicture @= false
-    everyui.image.Image(source).map { loaded =>
-      view.image @= loaded
+    // sized as each try settles: no width while it has not loaded
+    def fit(): Unit = {
+      val loaded = view.image()
       view.size.width @= (if (loaded.height > 0.0) loaded.width * height / loaded.height else 0.0)
       view.size.height @= height
-    }.startUnit()
+    }
+    view.pictureLoaded.attach(on => if (on) fit())
+    view.pictureFailed.attach(on => if (on) fit())
+    view.load(source)
     view
   }
 }

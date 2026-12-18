@@ -928,7 +928,13 @@ object Platform {
     * once for the address (ApplePictures): an Avatar keeps its initial. Only its header is read for it. */
   def loadImage(uri: String, loaded: (Double, Double) => Unit): Unit = {
     ApplePictures.lend()
-    uiLoadImage(address(uri), loaded)
+    val at = address(uri)
+    ApplePictures.asking(at)
+    uiLoadImage(at, (w: Double, h: Double) => {
+      // one the server says is not there (404, 410) is asked again only a few times (`everyui.image.PictureLoad`)
+      if ((w <= 0.0 || h <= 0.0) && ApplePictures.notThere(at)) everyui.image.PictureLoad.missing(uri)
+      loaded(w, h)
+    })
   }
 
   /** Where `uri` is read from: a site-absolute path (`/api/portrait/3`) from the app's server (`origin`) where the

@@ -17,17 +17,23 @@ class PictureSquare(source: String, side: Double, said: String) extends Containe
     semantics @= Semantics.image(said)
   }
   children += view
-  everyui.image.Image(source).map { loaded =>
-    if (!takenApart && loaded.width > 0.0 && loaded.height > 0.0) {
-      val scale = math.min(side / loaded.width, side / loaded.height)
-      view.image @= loaded
-      // (sized once the picture is in: taking it sets the view to its natural size)
-      view.size.width @= loaded.width * scale
-      view.size.height @= loaded.height * scale
-      view.position.left @= (side - loaded.width * scale) / 2.0
-      view.position.top @= (side - loaded.height * scale) / 2.0
-    }
-  }.startUnit()
+  // (asked for again by itself where it fails: `PictureLoad`)
+  private val pictures = new everyui.image.PictureLoad(this, loaded => {
+    val scale = math.min(side / loaded.width, side / loaded.height)
+    view.image @= loaded
+    // (sized once the picture is in: taking it sets the view to its natural size)
+    view.size.width @= loaded.width * scale
+    view.size.height @= loaded.height * scale
+    view.position.left @= (side - loaded.width * scale) / 2.0
+    view.position.top @= (side - loaded.height * scale) / 2.0
+  })
+  pictures.load(source)
+
+  /** Whether the picture has loaded and is shown. */
+  def pictureLoaded: Val[Boolean] = pictures.loaded
+
+  /** Whether the latest try at the picture failed, so nothing shows: it is asked for again by itself. */
+  def pictureFailed: Val[Boolean] = pictures.failed
 
   override def kind: String = "PictureSquare(" + source + ")"
 }

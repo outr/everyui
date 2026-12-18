@@ -2704,6 +2704,14 @@ object Host {
   /** What is on its way, and everyone waiting on it. */
   private val pending = mutable.Map.empty[String, List[Bitmap => Unit]]
 
+  /** The addresses whose latest download was answered that the picture is not there (a 404 or a 410, no such file),
+    * each until it is downloaded again. Written on the loading threads. */
+  private val missingAt: java.util.Set[String] =
+    java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap[String, java.lang.Boolean]())
+
+  /** Whether the latest download of the picture asked for as `asked` was answered that it is not there. */
+  def notThere(asked: String): Boolean = missingAt.contains(address(asked))
+
   /** A bitmap by URI, then `done` on the main thread: at once from the cache or, for a small one, the APK; after a
     * download, or the decoding of a large one of the APK's own, on one of the loading threads (`null` if it cannot be
     * had). A site-absolute path is the APK's asset, or the app's server's where the APK holds none (`address`). */
@@ -2746,7 +2754,20 @@ object Host {
           // picture loads again until the app is restarted
           connection.setConnectTimeout(10000)
           connection.setReadTimeout(20000)
-          val in = connection.getInputStream
+          missingAt.remove(uri)
+          val in = try connection.getInputStream catch {
+            case e: java.io.IOException =>
+              // one the server says is not there (404, 410), or no such file, is said to be (`notThere`): Android's
+              // connection throws a FileNotFoundException for every status from 400, so the status itself is read
+              val gone = connection match {
+                case http: java.net.HttpURLConnection =>
+                  val status = try http.getResponseCode catch { case _: java.io.IOException => -1 }
+                  status == 404 || status == 410
+                case _ => e.isInstanceOf[java.io.FileNotFoundException]
+              }
+              if (gone) missingAt.add(uri)
+              throw e
+          }
           // its bytes as they came, read again for the picture's size and then for the picture (`decode`)
           val bytes = try bytesOf(in) finally in.close()
           // below Full (`everyui.perf.Quality`) a picture with no transparency (a poster, a photo) is decoded in 16 bits
@@ -4311,7 +4332,11 @@ object Platform {
   /** Decode `uri` and report its natural size (an SVG's own, `Host.natural`), 0 x 0 where it cannot be had or
     * decoded. */
   def loadImage(uri: String, loaded: (Double, Double) => Unit): Unit = Host.bitmapThen(uri)(b =>
-    if (b == null) loaded(0.0, 0.0)
+    if (b == null) {
+      // one the server says is not there is asked again only a few times (`everyui.image.PictureLoad`)
+      if (Host.notThere(uri)) everyui.image.PictureLoad.missing(uri)
+      loaded(0.0, 0.0)
+    }
     else {
       val (w, h) = Host.natural(uri, b)
       loaded(w, h)

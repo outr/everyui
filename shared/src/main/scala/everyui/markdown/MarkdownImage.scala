@@ -10,7 +10,15 @@ import reactify.*
 class MarkdownImage(image: MdInline.Picture, ctx: MarkdownContext, width: => Double) extends Container {
   private val view = new ImageView
   private val natural: Var[(Double, Double)] = own(Var((0.0, 0.0)))
-  private val failed: Var[Boolean] = own(Var(false))
+  // the picture, asked for again by itself where it fails (`PictureLoad`), its alt text shown meanwhile
+  private val pictures = new everyui.image.PictureLoad(this, loaded => {
+    view.image @= loaded
+    natural @= (loaded.width, loaded.height)
+    // bound once the picture is in: taking it sets the view to its natural size
+    view.size.width := natural()._1 * shrink
+    view.size.height := natural()._2 * shrink
+  })
+  private val failed: Val[Boolean] = pictures.failed
   private val words = TextView.bound(if (failed()) "[" + (if (image.alt.isEmpty) image.src else image.alt) + "]" else "",
     ctx.style.points * 0.9, Theme.muted())
 
@@ -18,16 +26,7 @@ class MarkdownImage(image: MdInline.Picture, ctx: MarkdownContext, width: => Dou
   semantics @= Semantics.image(image.alt)
   if (image.title.nonEmpty) tooltip @= image.title
   words.visible := failed()
-  everyui.image.Image(MarkdownView.resolve(image.src, ctx.base())).map { loaded =>
-    if (loaded.width <= 0.0 || loaded.height <= 0.0) failed @= true
-    else {
-      view.image @= loaded
-      natural @= (loaded.width, loaded.height)
-      // bound once the picture is in: taking it sets the view to its natural size
-      view.size.width := natural()._1 * shrink
-      view.size.height := natural()._2 * shrink
-    }
-  }.startUnit()
+  pictures.load(MarkdownView.resolve(image.src, ctx.base()))
 
   /** How much smaller than its own size it is drawn: no larger, as wide as `width` and as tall as the style allows at
     * most. */

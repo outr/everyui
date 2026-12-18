@@ -645,7 +645,10 @@ object Platform {
   /** Load `uri` and report its natural size (an SVG's own): at once from a file, once it arrives from the network, 0 x 0
     * if it cannot be had or decoded. */
   def loadImage(uri: String, loaded: (Double, Double) => Unit): Unit = Pictures.load(uri) { name =>
-    if (name.isEmpty) loaded(0.0, 0.0)
+    if (name.isEmpty) {
+      if (Pictures.notThere(uri)) everyui.image.PictureLoad.missing(uri)
+      loaded(0.0, 0.0)
+    }
     else {
       val (w, h) = Pictures.size(name)
       loaded(w, h)

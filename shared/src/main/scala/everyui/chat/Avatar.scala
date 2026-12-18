@@ -5,7 +5,7 @@ import everyui.access.Access
 import everyui.component.{Container, ImageView, MaterialIconView, TextView}
 import everyui.component.types.{FontWeight, Semantics}
 import everyui.font.MaterialIcon
-import everyui.image.Image
+import everyui.image.PictureLoad
 import everyui.kit.BusyRing
 import everyui.list.ListRow
 import everyui.theme.Theme
@@ -15,7 +15,9 @@ import reactify.*
   * fails to load) the first letter of their name on their own colour, white or black, whichever reads on it. A loaded
   * picture hides the letter and is drawn on `pictureGround` rather than their colour, so a picture with clear areas
   * (a logo) shows neither through them. `who` is read reactively, so a row handed one item after another as a list
-  * scrolls can bind it (`new Avatar(item().map(_.who).getOrElse(nobody))`) and the face follows.
+  * scrolls can bind it (`new Avatar(item().map(_.who).getOrElse(nobody))`) and the face follows. A picture that fails
+  * to load is asked for again by itself (`PictureLoad`: after a wait that grows, as the network comes back, as the app
+  * comes back to the front), its address as it is, and `pictureLoaded` and `pictureFailed` say how it stands.
   *
   * While `busy` (an agent at work) a ring turns around it in the accent (`BusyRing`), standing still where people ask
   * for less motion, and gone the moment `busy` is false again. A pointer resting on it then says `busyDetail` ("Running
@@ -154,28 +156,29 @@ class Avatar(who: => Participant, diameter: Double = Theme.density().of(32.0)) e
   dotShown.attach(dotted)
   dotted(dotShown())
 
-  private var gone = false
-  // the picture asked for last: one that loads after another was asked for is not shown
+  // their picture, asked for again by itself where it fails (`PictureLoad`): one that loads after another was asked for
+  // is not shown, and one that will not load leaves their letter and colour
+  private val pictures: PictureLoad = new PictureLoad(this, loaded => {
+    // (a picture takes its own size as it comes: it is drawn at the avatar's)
+    picture.image @= loaded
+    picture.size.width @= diameter
+    picture.size.height @= diameter
+    picture.visible @= true
+    shown @= true
+  })
+  /** Whether their picture has loaded and is shown, the letter hidden. */
+  val pictureLoaded: Val[Boolean] = pictures.loaded
+  /** Whether the latest try at their picture failed, so the letter shows: it is asked for again by itself
+    * (`PictureLoad`), after a wait, as the network comes back and as the app comes back to the front. */
+  val pictureFailed: Val[Boolean] = pictures.failed
+  // the picture asked for last
   private var asked: Option[String] = None
-  onDispose(() => gone = true)
 
   private def load(url: Option[String]): Unit = if (url != asked) {
     asked = url
     picture.visible @= false
     shown @= false
-    url.foreach { u =>
-      Image(u).map { loaded =>
-        // (one that will not load comes as 0 x 0: their letter and colour stay)
-        if (!gone && asked.contains(u) && loaded.width > 0.0 && loaded.height > 0.0) {
-          // (a picture takes its own size as it comes: it is drawn at the avatar's)
-          picture.image @= loaded
-          picture.size.width @= diameter
-          picture.size.height @= diameter
-          picture.visible @= true
-          shown @= true
-        }
-      }.startUnit()
-    }
+    pictures.load(url.getOrElse(""))
   }
   person.attach(p => load(p.avatar))
   load(person().avatar)
