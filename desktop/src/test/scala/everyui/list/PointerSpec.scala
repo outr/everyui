@@ -19,6 +19,14 @@ class PointerSpec extends FxSpec {
       true, null))
   }
 
+  // a click as every platform makes one: the press and its release, then the click (a press starts afresh what the last
+  // one did: a drag another spec left without its release held the first bare click back as the end of a scroll)
+  private def click(on: Component, x: Double, y: Double, shift: Boolean = false, ctrl: Boolean = false): Unit = {
+    mouse(on, MouseEvent.MOUSE_PRESSED, x, y, shift = shift, ctrl = ctrl)
+    mouse(on, MouseEvent.MOUSE_RELEASED, x, y, shift = shift, ctrl = ctrl)
+    mouse(on, MouseEvent.MOUSE_CLICKED, x, y, shift = shift, ctrl = ctrl)
+  }
+
   private def press(code: KeyCode): Unit = fx {
     javafx.event.Event.fireEvent(window, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, false, false, false))
     javafx.event.Event.fireEvent(window, new KeyEvent(KeyEvent.KEY_RELEASED, "", "", code, false, false, false, false))
@@ -44,10 +52,10 @@ class PointerSpec extends FxSpec {
     "carry the modifiers held with it, which pick rows" in {
       val list = fx(VirtualList.text[String](Var((0 until 20).map("r" + _).toVector), s => s, s => s))
       onScreen(list) {
-        mouse(list, MouseEvent.MOUSE_CLICKED, 40.0, rowY(2))
-        mouse(list, MouseEvent.MOUSE_CLICKED, 40.0, rowY(5), shift = true)
+        click(list, 40.0, rowY(2))
+        click(list, 40.0, rowY(5), shift = true)
         fx(list.selection.keys()) shouldBe Set("r2", "r3", "r4", "r5")
-        mouse(list, MouseEvent.MOUSE_CLICKED, 40.0, rowY(9), ctrl = true)
+        click(list, 40.0, rowY(9), ctrl = true)
         fx(list.selection.keys()) shouldBe Set("r2", "r3", "r4", "r5", "r9")
         fx(everyui.event.PointerEvent(everyui.event.PointerKind.Click, 0, 0, ctrl = true).primary) shouldBe true
       }
