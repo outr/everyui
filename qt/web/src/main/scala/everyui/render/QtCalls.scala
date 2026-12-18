@@ -27,12 +27,18 @@ object QtCalls extends CallHost {
   // whether the person cancelled the last screen picker (`QtCallPrompt.share`): what the engine then says of it (an
   // abort, a refusal, by version) is their refusal
   private[render] var shareCancelled = false
+  // whether the page can encrypt a call end to end (LiveKit's `isE2EESupported` there), once it has said
+  private var e2ee: Option[Boolean] = None
 
   def engine: CallEngine = QtCallEngine
 
   def supported(): Boolean = !failed && WebAbi.available
 
   def speakersChosen(): Boolean = supported()
+
+  /** Whether the call's page can encrypt a call end to end (LiveKit's `isE2EESupported` there: insertable streams or
+    * `RTCRtpScriptTransform` in Qt WebEngine's Chromium), as it said once loaded; None before. (0.1.99) */
+  def encryption: Option[Boolean] = e2ee
 
   /** A new id, for an ask or a thing of the page's (a room, a preview, a meter). */
   def next(): String = {
@@ -200,6 +206,10 @@ object QtCalls extends CallHost {
           json.get("visibility").foreach(v => Platform.log("[call] the call's page is " + v.asString))
           if (json.get("devicechange").nonEmpty) changed.foreach(f => f())
           json.get("ready").foreach(r => if (!r.asBoolean) Platform.log("ERROR [call] LiveKit's client is not in the page"))
+          json.get("e2ee").foreach { e =>
+            e2ee = Some(e.asBoolean)
+            if (!e.asBoolean) Platform.log("[call] the call's page cannot encrypt a call end to end")
+          }
       }
     case 1 => Platform.log("[call page] " + said)
     case 2 =>

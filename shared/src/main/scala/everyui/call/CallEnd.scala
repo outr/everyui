@@ -18,6 +18,10 @@ object CallEnd {
   final case class Refused(message: String) extends CallEnd
   /** Nothing on this platform runs calls (`Call.supported` false), or the engine's script could not be loaded. */
   case object Unavailable extends CallEnd
+  /** The call was to be encrypted end to end (`Call.connect` with `CallKeys`) and cannot be here: `why` says why (the
+    * engine does not encrypt, or the browser has no way to reach its frames). It is never joined in the clear instead.
+    * (0.1.99) */
+  final case class NotEncrypted(why: String) extends CallEnd
   /** Anything else, as the engine says it. */
   final case class Failed(message: String) extends CallEnd
 }

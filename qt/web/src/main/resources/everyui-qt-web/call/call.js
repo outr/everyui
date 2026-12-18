@@ -8,6 +8,8 @@
   'use strict';
   var LK = window.LivekitClient;
   var MARK = '\u0001everyui-call:';
+  // LiveKit's end-to-end encryption worker, beside this page (project/LiveKitAssets.scala), started by its address
+  var E2EE_WORKER = 'livekit-client.e2ee.worker.js';
   var media = navigator.mediaDevices;
   if (LK && LK.setLogLevel) LK.setLogLevel('warn');
 
@@ -469,14 +471,20 @@
     'trackUnpublished', 'trackMuted', 'trackUnmuted', 'localTrackPublished', 'localTrackUnpublished',
     'activeSpeakersChanged', 'participantNameChanged', 'connectionQualityChanged', 'trackSubscriptionFailed'];
 
-  function person(p) {
+  // a participant as the program shows them: in a call encrypted end to end (`encrypting`), another's track sent in the
+  // clear is not shown, and they are `encrypted` once every track they send says it is sealed; this person once their
+  // sealing is on (`sealing`)
+  function person(p, encrypting, local, sealing) {
     var track = function (source) {
       var pub = p.getTrackPublication(source);
-      return !pub || pub.isMuted || !pub.track ? null : String(pub.trackSid);
+      if (!pub || pub.isMuted || !pub.track) return null;
+      if (encrypting && !local && !pub.isEncrypted) return null;
+      return String(pub.trackSid);
     };
     return { identity: String(p.identity || ''), name: String(p.name || ''), speaking: !!p.isSpeaking,
       level: typeof p.audioLevel === 'number' ? p.audioLevel : 0, microphone: !!p.isMicrophoneEnabled,
-      camera: track('camera'), screen: track('screen_share'), quality: String(p.connectionQuality || '') };
+      camera: track('camera'), screen: track('screen_share'), quality: String(p.connectionQuality || ''),
+      encrypted: !!encrypting && (local ? !!sealing : !!p.isEncrypted) };
   }
 
   function Room(id) {
@@ -493,6 +501,13 @@
     this.sentQuality = 'auto';
     this.resending = false;
     this.meters = {};
+    // end-to-end encryption (`roomEncrypt`): the keys' options, LiveKit's key provider and worker once made, the keys
+    // handed over before then (their bytes, zeroed once imported), and the imports chained so they land in order
+    this.e2ee = null;
+    this.provider = null;
+    this.worker = null;
+    this.keys = [];
+    this.imports = null;
   }
   Room.prototype.connect = function (m) {
     var self = this;
@@ -502,10 +517,23 @@
       videoCaptureDefaults: videoOptions(this.chosen, devices.camera),
       publishDefaults: publishOptions(this.chosen) };
     if (devices.speaker) options.audioOutput = { deviceId: devices.speaker };
-    var r = this.room = new LK.Room(options);
+    if (this.e2ee) {
+      var why = this.sealing(options);
+      if (why) return this.notEncrypted(why);
+    }
+    var r;
+    try {
+      r = this.room = new LK.Room(options);
+    } catch (e) {
+      // (LiveKit's own check, as the room is made: an engine that cannot reach the frames)
+      if (this.e2ee) return this.notEncrypted(error(e).message);
+      throw e;
+    }
     REFRESHING.forEach(function (event) { r.on(event, function () { self.refresh(); }); });
-    r.on('trackSubscribed', function (track) {
-      if (track.kind === 'audio') self.play(track);
+    r.on('trackSubscribed', function (track, pub) {
+      // (in a call encrypted end to end, nothing sent in the clear is played)
+      if (!self.clearAllowed(pub)) { /* neither played nor drawn */ }
+      else if (track.kind === 'audio') self.play(track);
       else self.fit(track);
       self.refresh();
     });
@@ -525,18 +553,103 @@
       say({ to: self.id, ended: defined(reason) ? reason : -1 });
     });
     r.on('audioPlaybackChanged', function () { self.blocked(); });
-    r.connect(m.url, m.token).then(function () {
-      if (self.left) return r.disconnect();
-      self.joined = true;
-      say({ to: self.id, state: 'connected' });
-      self.blocked();
+    var join = function () {
+      r.connect(m.url, m.token).then(function () {
+        if (self.left) return r.disconnect();
+        self.joined = true;
+        say({ to: self.id, state: 'connected' });
+        self.blocked();
+        self.refresh();
+      }, function (e) {
+        if (self.left) return;
+        self.release();
+        say({ to: self.id, failed: error(e) });
+      });
+    };
+    if (!this.e2ee) return join();
+    r.on('participantEncryptionStatusChanged', function (on, p) {
+      if (p && r.localParticipant && p.identity === r.localParticipant.identity) say({ to: self.id, encrypted: !!on });
       self.refresh();
-    }, function (e) {
-      if (self.left) return;
-      self.release();
-      say({ to: self.id, failed: error(e) });
+    });
+    // (its words never hold a key: the reason, the index, whose)
+    r.on('encryptionError', function (e, p) {
+      say({ to: self.id, decryptFailed: { participant: p && p.identity ? String(p.identity) : null,
+        message: e && defined(e.message) ? String(e.message) : String(e) } });
+    });
+    this.keysIn();
+    // sealing on before the room is joined, so nothing is ever sent in the clear
+    r.setE2EEEnabled(true).then(function () { if (!self.left) join(); }, function (e) {
+      if (!self.left) self.notEncrypted(error(e).message);
     });
   };
+  // LiveKit's encryption in the room's options (`encryption`): its key provider with the keys' options and its worker,
+  // beside this page; or why it cannot be
+  Room.prototype.sealing = function (options) {
+    if (!LK.isE2EESupported || !LK.isE2EESupported()) {
+      return 'Qt WebEngine here cannot encrypt a call\'s media: it has neither RTCRtpScriptTransform nor ' +
+        'insertable streams';
+    }
+    if (!LK.BaseKeyProvider || !LK.createKeyMaterialFromBuffer) {
+      return 'LiveKit\'s client here has no end-to-end encryption';
+    }
+    try {
+      this.worker = new Worker(E2EE_WORKER);
+    } catch (e) {
+      return 'LiveKit\'s encryption worker could not be started: ' + error(e).message;
+    }
+    this.provider = new LK.BaseKeyProvider({ sharedKey: !this.e2ee.perParticipant,
+      ratchetWindowSize: this.e2ee.ratchetWindow, failureTolerance: this.e2ee.failureTolerance,
+      keyringSize: this.e2ee.keyringSize });
+    options.encryption = { keyProvider: this.provider, worker: this.worker };
+    return null;
+  };
+  Room.prototype.notEncrypted = function (why) {
+    this.release();
+    say({ to: this.id, notEncrypted: why });
+  };
+  // a key handed over (in base64), as bytes, imported once the provider is made
+  Room.prototype.setKey = function (m) {
+    var text = atob(m.key);
+    var bytes = new Uint8Array(text.length);
+    for (var i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+    delete m.key;
+    this.keys.push({ kind: 'key', participant: m.participant, index: m.index, bytes: bytes });
+    this.keysIn();
+  };
+  Room.prototype.ratchet = function (m) {
+    this.keys.push({ kind: 'ratchet', participant: m.participant, index: m.index });
+    this.keysIn();
+  };
+  // the keys and ratchets held, handed to LiveKit's provider once it is made, in the order they came: each key imported
+  // after the one before it, so the last set is the one sealed with
+  Room.prototype.keysIn = function () {
+    var self = this;
+    var p = this.provider;
+    if (!p || this.left) return;
+    var held = this.keys;
+    this.keys = [];
+    held.forEach(function (k) {
+      var before = self.imports || Promise.resolve();
+      var who = defined(k.participant) ? k.participant : undefined;
+      if (k.kind === 'ratchet') {
+        self.imports = before.then(function () {
+          if (!self.left && p === self.provider) p.ratchetKey(who, defined(k.index) ? k.index : undefined);
+        });
+        return;
+      }
+      self.imports = before.then(function () { return LK.createKeyMaterialFromBuffer(k.bytes.buffer); })
+        .then(function (material) {
+          k.bytes.fill(0);
+          if (!self.left && p === self.provider) p.onSetEncryptionKey(material, who, k.index);
+        }, function (e) {
+          k.bytes.fill(0);
+          say({ log: 'a call\'s key could not be imported: ' + error(e).message });
+        });
+    });
+  };
+  // whether a remote track of `pub` may be played or drawn: any in a call not encrypted end to end, and only one
+  // LiveKit says is sealed in one that is (a server could otherwise slip a sender in the clear into the call)
+  Room.prototype.clearAllowed = function (pub) { return !this.e2ee || !!(pub && pub.isEncrypted); };
   // a source sent or stopped once the last ask of the same source is answered: LiveKit's second ask while the first
   // still opens its device waits up to ten seconds for that one's track and, where its device could not be had,
   // resolves with nothing sent, which was answered as sent (a microphone refused at EveryUI's ask said as let, the
@@ -720,6 +833,7 @@
     if (!this.room || this.left) return;
     var pub = this.find(m.sid);
     if (!pub) return;
+    if (!pub.isLocal && !this.clearAllowed(pub)) return;
     follow(pub.track);
     draw(m.tile, pub.track, m.sid, m.cover, m.mirror);
     if (pub.setEnabled) this.fit(pub.track);
@@ -752,6 +866,13 @@
   };
   Room.prototype.release = function () {
     var self = this;
+    // the keys not yet imported zeroed, the provider let go (what it imported was never readable), the worker stopped
+    this.keys.forEach(function (k) { if (k.bytes) k.bytes.fill(0); });
+    this.keys = [];
+    this.provider = null;
+    this.imports = null;
+    if (this.worker) this.worker.terminate();
+    this.worker = null;
     if (this.taken) this.taken.stop(this.handed);
     this.taken = null;
     Object.keys(this.sounds).forEach(function (sid) { self.sounds[sid].remove(); });
@@ -774,8 +895,9 @@
     if (!this.room || this.left) return;
     var local = this.room.localParticipant;
     var remote = [];
-    this.room.remoteParticipants.forEach(function (p) { remote.push(person(p)); });
-    say({ to: this.id, people: { local: person(local), remote: remote },
+    var encrypting = !!this.e2ee;
+    this.room.remoteParticipants.forEach(function (p) { remote.push(person(p, encrypting, false, false)); });
+    say({ to: this.id, people: { local: person(local, encrypting, true, !!this.room.isE2EEEnabled), remote: remote },
       sending: { microphone: !!local.isMicrophoneEnabled, camera: !!local.isCameraEnabled,
         screen: !!local.isScreenShareEnabled } });
   };
@@ -790,6 +912,12 @@
     }
   };
   ops.roomSend = function (m) { room(m).send(m); };
+  ops.roomEncrypt = function (m) {
+    room(m).e2ee = { perParticipant: !!m.perParticipant, ratchetWindow: m.ratchetWindow,
+      failureTolerance: m.failureTolerance, keyringSize: m.keyringSize };
+  };
+  ops.roomKey = function (m) { room(m).setKey(m); };
+  ops.roomRatchet = function (m) { room(m).ratchet(m); };
   ops.roomDevice = function (m) { room(m).device(m); };
   ops.roomChoose = function (m) { room(m).choose(m.choices); };
   ops.roomAudible = function (m) { room(m).audible(m.on); };
@@ -813,5 +941,6 @@
   document.addEventListener('visibilitychange', function () { say({ visibility: document.visibilityState }); });
   if (media) media.addEventListener('devicechange', function () { say({ devicechange: true }); });
   window.addEventListener('error', function (e) { say({ log: 'uncaught: ' + e.message }); });
-  say({ ready: !!LK && !!media, visibility: document.visibilityState });
+  say({ ready: !!LK && !!media, visibility: document.visibilityState,
+    e2ee: !!(LK && LK.isE2EESupported && LK.isE2EESupported() && typeof Worker === 'function') });
 })();

@@ -319,6 +319,44 @@ class WebWorkerBundleSpec extends AnyWordSpec with Matchers {
     }
   }
 
+  "LiveKit's encryption worker" should {
+    "be listed as the worker livekit-e2ee, the client beside it a script, sealed or not (0.1.99)" in {
+      val src = Files.createTempDirectory("livekit-src").toFile
+      val out = Files.createTempDirectory("livekit-bundle").toFile
+      val page = put(src, "index.html", "<!doctype html><html><head><title>L</title></head><body><script src=\"main.js\"></script></body></html>")
+      val main = put(src, "main.js", (1 to 300).map(i => s"function m$i(a){return a*$i;}").mkString("\n"))
+      WebScripts(Some(main), jsModule = false, None).writeTo(out, page)
+      val livekit = "everyui-livekit/2.23.0/"
+      put(out, livekit + "livekit-client.umd.js", "var LivekitClient = {};")
+      put(out, livekit + "livekit-client.e2ee.worker.js", "onmessage = function () {};")
+      put(out, livekit + "licenses/livekit-client.txt", "a licence")
+      WebBundle.seal(out, compress = false)
+      val manifest = BundleManifest.read(out)
+      val base = """a/[0-9a-f]{12}/""".r.findFirstIn(text(new File(out, "index.html"))).get
+      def at(path: String): BundleFile = manifest.file(base + livekit + path).getOrElse(fail(s"$path is not listed"))
+      (at("livekit-client.e2ee.worker.js").role, at("livekit-client.e2ee.worker.js").worker) shouldBe
+        ((BundleFile.Worker, Some(WebBundleManifest.livekitWorker)))
+      (at("livekit-client.umd.js").role, at("livekit-client.umd.js").worker) shouldBe ((BundleFile.Script, None))
+      at("licenses/livekit-client.txt").role shouldBe BundleFile.Asset
+      manifest.workers shouldBe Seq(BundleWorker("livekit-e2ee", base + livekit + "livekit-client.e2ee.worker.js", wasm = false))
+      BundlePolicy.worker(manifest, "livekit-e2ee") shouldBe "default-src 'none'; script-src 'self'; connect-src 'self'"
+      BundlePolicy.headers(manifest, base + livekit + "livekit-client.e2ee.worker.js").toMap
+        .get("Content-Security-Policy") shouldBe Some(BundlePolicy.worker(manifest, "livekit-e2ee"))
+      manifest.pageWasm shouldBe false
+      manifest.check(out) shouldBe empty
+
+      val plain = Files.createTempDirectory("livekit-unsealed").toFile
+      put(plain, "index.html", "<!doctype html><html><body></body></html>")
+      put(plain, livekit + "livekit-client.e2ee.worker.js", "worker")
+      WebBundleManifest.write(plain)
+      BundleManifest.read(plain).workers shouldBe
+        Seq(BundleWorker("livekit-e2ee", livekit + "livekit-client.e2ee.worker.js", wasm = false))
+    }
+    "not be a name an app's worker may take" in {
+      an[IllegalArgumentException] should be thrownBy WebWorker("livekit-e2ee")
+    }
+  }
+
   "A frame host" should {
     val shell = WebBundleManifest.frameShell
     val strict = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; " +

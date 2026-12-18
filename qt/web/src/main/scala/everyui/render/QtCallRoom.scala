@@ -1,13 +1,16 @@
 package everyui.render
 
 import everyui.call.*
-import fabric.{Json, Null, bool, obj, str}
+import fabric.{Json, Null, bool, num, obj, str}
 
 /** One call on Qt (QtCallEngine): a LiveKit `Room` in the call's page (call.js's `Room`, the web's LiveKitRoom
   * there), driven by id. What the page says of it (where it stands, who is there and what they send, the sound held
   * back) is told to the call's feed as it comes; each picture is drawn in its `CallVideo`'s box by a page of the
   * call's own there (`QtCalls.tile`). Remote sound plays in the call's page, through the speaker chosen. The adaptive
-  * stream is the page's own: a remote picture is received only while a box draws it, at the size the largest draws it. */
+  * stream is the page's own: a remote picture is received only while a box draws it, at the size the largest draws it.
+  * Encrypted end to end (`encrypt`), the page's room is made with LiveKit's own encryption as the web's is, its keys
+  * handed to the page over the local bridge alone (`everyuiCall.go`, run in the page: never through a server, never
+  * logged). */
 class QtCallRoom(feed: CallFeed) extends CallRoom {
   /** Its id in the call's page. */
   val id: String = QtCalls.next()
@@ -28,6 +31,21 @@ class QtCallRoom(feed: CallFeed) extends CallRoom {
       QtCalls.go("roomTake", "id" -> str(id), "preview" -> str(mine.id))
     case other => other.stop()
   }
+
+  /** Encrypt the call end to end, as `keys` says: told to the page before it connects. */
+  override def encrypt(keys: CallKeys): Unit = if (!left) QtCalls.go("roomEncrypt", "id" -> str(id),
+    "perParticipant" -> bool(keys.perParticipant), "ratchetWindow" -> num(keys.ratchetWindow),
+    "failureTolerance" -> num(keys.failureTolerance), "keyringSize" -> num(keys.keyringSize))
+
+  /** `key` at `index` handed to the page (in base64, in the script run there: the bridge is local), which imports it
+    * as LiveKit's key material and zeroes its bytes. */
+  override def setKey(participant: Option[String], index: Int, key: Array[Byte]): Unit = if (!left)
+    QtCalls.go("roomKey", "id" -> str(id), "participant" -> QtCalls.optional(participant), "index" -> num(index),
+      "key" -> str(java.util.Base64.getEncoder.encodeToString(key)))
+
+  override def ratchet(participant: Option[String], index: Option[Int]): Unit = if (!left)
+    QtCalls.go("roomRatchet", "id" -> str(id), "participant" -> QtCalls.optional(participant),
+      "index" -> index.fold[Json](Null)(i => num(i)))
 
   override def choose(choices: CallChoices): Unit =
     if (!left) QtCalls.go("roomChoose", "id" -> str(id), "choices" -> QtCalls.choices(choices))
@@ -103,6 +121,13 @@ class QtCallRoom(feed: CallFeed) extends CallRoom {
       feed.sending(TrackSource.Screen, s.get("screen").exists(_.asBoolean))
     }
     said.get("blocked").foreach(b => feed.audioBlocked(b.asBoolean))
+    said.get("encrypted").foreach(b => feed.encrypted(b.asBoolean))
+    said.get("decryptFailed").foreach { d =>
+      val message = QtCalls.text(d, "message")
+      feed.decryptFailed(DecryptFailure(Option(QtCalls.text(d, "participant")).filter(_.nonEmpty),
+        DecryptFailure.reasonOf(message), message))
+    }
+    said.get("notEncrypted").foreach(w => end(CallEnd.NotEncrypted(w.asString)))
     said.get("ended").foreach(r => end(LiveKitEnds.ended(r.asInt)))
     said.get("failed").foreach(e => end(LiveKitEnds.failed(QtCalls.text(e, "name"), QtCalls.text(e, "message"),
       e.get("reason").map(_.asInt).getOrElse(-1))))
@@ -132,6 +157,6 @@ object QtCallRoom {
     CallParticipant(identity, QtCalls.text(p, "name"), local, p.get("speaking").exists(_.asBoolean),
       p.get("level").map(_.asDouble).getOrElse(0.0), p.get("microphone").exists(_.asBoolean),
       track("camera", TrackSource.Camera), track("screen", TrackSource.Screen),
-      LiveKitEnds.quality(QtCalls.text(p, "quality")))
+      LiveKitEnds.quality(QtCalls.text(p, "quality")), p.get("encrypted").exists(_.asBoolean))
   }
 }

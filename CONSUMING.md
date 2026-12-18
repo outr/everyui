@@ -7172,8 +7172,9 @@ stage.visible := stage.sharing()
   then the others.
 - **Where it stands.** `state`: `Idle`, `Connecting`, `Connected`, `Reconnecting` (the network went; it carries on once
   the room is reached again), and `Ended(why)`: `Left`, `Removed`, `Replaced` (the same person joined elsewhere),
-  `Closed`, `Lost`, `Refused(message)` (the token was not taken), `Unavailable`, `Failed(message)`. A call is joined
-  once; a new `Call` joins again.
+  `Closed`, `Lost`, `Refused(message)` (the token was not taken), `Unavailable`, `NotEncrypted(why)` (a call with keys
+  that cannot be encrypted here, 0.1.99: "Calls encrypted end to end"), `Failed(message)`. A call is joined once; a
+  new `Call` joins again.
 - **Sending.** `setMicrophone`, `setCamera` and `setScreen` answer why not (`MediaRefusal`: `ByPerson`, `ByPolicy`,
   `NoDevice`, `InUse`, `Unavailable`, `Failed`), and asked before the room is reached they are done once it is. Each
   source is sent once the last ask of it is answered, so a second press before the first is answered is answered on
@@ -7357,6 +7358,79 @@ changes from before (`CallEnd.Unavailable`). What a browser would ask the person
 - **Shipping it.** LiveKit's client comes inside everyui-qt-web (`everyui-qt-web/call/`, served to the page from the
   app's own resources), nothing from a CDN; a Scala Native app that narrows its embedded resources keeps
   `everyui-qt-web/**`, which is always embedded. The server's `wss:` address needs no more than the network.
+
+### Calls encrypted end to end (`CallKeys`, 0.1.99)
+
+A call joined with `CallKeys` is encrypted end to end with LiveKit's own encryption: every frame of sound and
+picture, and every data message, is sealed on the device that sends it (AES-GCM, frame by frame) and opened only on
+devices that hold its key. The media server forwards frames it cannot read. The app derives the keys and EveryUI
+carries them: EveryUI never makes a key, never sends one anywhere but the engine, and never logs one.
+
+```scala
+val keys = new CallKeys   // one key for everyone; CallKeys(perParticipant = true) for each sender's own
+keys.setKey(None, epoch % 16, group.exporter("voidcraft call", callId ++ epochBytes, 32))
+call.join(url, tokenFromServer, preview, encryption = Some(keys))   // or connect(..., encryption = Some(keys))
+
+// the group moved on (a member joined or left): the new epoch's key, at the next index
+group.epochChanged.attach(e => keys.setKey(None, e % 16, group.exporter("voidcraft call", callId ++ bytes(e), 32)))
+
+call.state.attach {
+  case CallState.Ended(CallEnd.NotEncrypted(why)) => Toast.show("This call cannot be encrypted here: " + why)
+  case _ =>
+}
+lock.visible := call.encrypted()                       // this person's sealing is on
+grid.children.bindMaking(call.everyone().map(_.identity))(id => new VideoTile(call, id))
+call.decryptFailed.attach(f => log.warn("frames from " + f.participant + " will not open: " + f.reason))
+```
+
+- **The keys.** `setKey(participant, index, bytes)`: `participant` None for the key shared by all (the default), or a
+  sender's identity where the keys are each sender's own (`perParticipant = true`: this person's seals what they send,
+  the others' open theirs). A key is bytes (32 from the app's own secret: an MLS exporter, or random), from which
+  LiveKit draws its AES key with HKDF. Set before the call is joined it is held and handed on as the call starts; set
+  during the call it goes to the engine at once. The bytes are copied (the app may zero its own as `setKey`
+  returns), and the copy is zeroed once handed on; on the web the engine imports them as a `CryptoKey` that cannot be
+  read back. Nothing of a key is kept in settings. `forget()` drops keys held and not yet handed on, and the call's
+  end drops them too.
+- **Rotation.** A key is set at an index (0 up to `keyringSize` - 1, 16 by default): the last set is the one this
+  device seals with, and each frame names the index it was sealed under, so frames sealed under the key before are
+  still opened while it is in the ring. A new epoch's key at the next index (`epoch % keyringSize`) keeps the old one
+  for the frames in flight until its index comes round again. Every device must set the same key at the same index.
+  `ratchet(participant, index)` is LiveKit's own ratchet (an HKDF step every device makes alike), for keys that move on
+  without being set again; with `ratchetWindow` (0 by default) a frame that will not open is tried that many times
+  under the key ratcheted forward. A call whose keys come afresh from the app's group never needs either.
+  `failureTolerance` (-1 by default: never) is how many frames in a row may fail before a key is taken as wrong.
+- **What it says.** `Call.encrypted` is whether this person's sealing is on (false in a call without keys). Each
+  `CallParticipant`'s `encrypted` is theirs: this person's once their sealing is on, another's once every track they
+  send says it is sealed (false while they send nothing). `Call.decryptFailed` (`DecryptFailure(participant, reason,
+  message)`: `InvalidKey`, `MissingKey` or `Internal`) tells of frames that would not open, a run at a time (LiveKit
+  tells of them at most once a second for a key): a key the app has not set yet, or one that is not this device's.
+- **Never in the clear.** A call with keys where the engine cannot encrypt ends as it connects with
+  `CallEnd.NotEncrypted(why)` (and `join` leaves the preview previewing): it is never joined in the clear instead.
+  `Call.encryptionSupported` and `Call.whyNotEncrypted` say so before. The sealing is turned on before the room is
+  joined, and a frame with no key to seal it is dropped, never sent plain. In a call with keys, a track another sends
+  in the clear (a participant whose device does not encrypt, or one a server slipped in) is neither played nor drawn:
+  their `camera` and `screen` are not given, and they are not `encrypted`.
+- **Recording and the server's own work.** The server receives only sealed frames, so its recording (LiveKit's
+  egress), its transcription and anything else it does with the media get ciphertext. The app stops offering them for
+  an encrypted call (Voidcraft greys "Record" with why); EveryUI does not refuse them. What is not media still works:
+  who is in the room, who speaks (from the audio level the packets carry, not their sound), the connection's quality.
+
+**Where it runs.**
+
+| | Encrypted calls |
+|---|---|
+| Web | Chrome and Edge (insertable streams), Firefox 117+ and Safari (`RTCRtpScriptTransform`), as LiveKit's `isE2EESupported` says; the encryption worker must be of the page's own origin (`LiveKitScript.root` beside the page) |
+| Linux desktop (Qt, everyui-qt-web) | in the call's page, as on the web (Qt 6.12.1's WebEngine runs the encryption worker from `everyui-embed:`; a Qt whose Chromium cannot, the page says so as it loads, and before then a call is let try and ends `NotEncrypted`). The keys reach the page over the local bridge alone (the script EveryUI runs in it), never through a server |
+| JavaFX's desktop, Android, the Roku, the Apple TV | no call engine yet: `encryptionSupported` false ("nothing runs calls here"), and a call ends `Unavailable` as before |
+| An engine of the app's own | `CallEngine.whyNotEncrypted` is Some by default, so a call with keys ends `NotEncrypted`; an engine that encrypts says None and takes `CallRoom.encrypt`, `setKey` and `ratchet`, telling `CallFeed.encrypted` and `decryptFailed` |
+
+**Shipping it.** LiveKit's encryption worker (`livekit-client.e2ee.worker.js`, from the same livekit-client package)
+comes beside the client in `everyui-livekit/<version>/` (and in `everyui-qt-web/call/` for Qt), copied out by
+`everyuiWebGuests` with the rest. It is started by its address on the page's own origin, never from `blob:`, so a page
+under the strict policy ("A strict policy") still has encrypted calls: the bundle's manifest lists it as the worker
+`livekit-e2ee`, and `BundlePolicy.headers` answers it with that worker's own policy. A Content-Security-Policy of
+before needs `worker-src 'self'` (as every bundle's has). Moved elsewhere (`LiveKitScript.root` another origin), the
+worker cannot start, and `whyNotEncrypted` says so.
 
 ## Video on the web: HLS through hls.js
 
@@ -8506,7 +8580,7 @@ meta sets it before the app makes its first component), and `everyui.security.St
 | `Worker` (the bundle's workers) | runs: its script is a file of the page's origin |
 | `PdfView` (pdf.js) | runs: its worker is a file, its fonts' rules go into a constructed sheet, `isEvalSupported` is off |
 | `VideoView` with HLS (hls.js) | runs: its transmuxer worker is its file (`workerPath`); name the streams in `connectSources` (and `media-src` in `extra`, as before) |
-| Calls (LiveKit's client) | runs: no worker, no style of its own; name the LiveKit server in `connectSources`. EveryUI's calls do not use LiveKit's own end-to-end encryption, whose worker it does not ship |
+| Calls (LiveKit's client) | runs: no style of its own; name the LiveKit server in `connectSources`. A call encrypted end to end (`CallKeys`, 0.1.99) starts LiveKit's encryption worker by its address, a file the manifest lists as the worker `livekit-e2ee`, never from `blob:` ("Calls encrypted end to end") |
 | `Capture` (the microphone) | runs: its worklet is a file |
 | A `WebView` of an address | runs under its own server's policy; `run` on a page of the app's own origin is that page's `eval`, which its own policy decides |
 | A `WebView` of HTML the app made (`blob:`, `data:`) | only through the frame host (`WebView.frameHost`), whose policy is its own; shown as it is it inherits the page's strict policy, which refuses its inline scripts and styles. `WebView.whyNotUnderStrict(url, sandbox)` says so |

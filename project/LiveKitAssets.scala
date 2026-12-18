@@ -61,6 +61,12 @@ object LiveKitAssets {
       "package/LICENSE.md"
   )
 
+  /** LiveKit's end-to-end encryption worker (livekit-client's dist/livekit-client.e2ee.worker.js, a classic script),
+    * beside the client: a call encrypted end to end starts it by its address (everyui.render.LiveKitScript.workerUrl;
+    * on Qt, call.js), and a sealed bundle's manifest lists it as the worker `livekit-e2ee` (WebBundleManifest).
+    * (0.1.99) */
+  val e2eeWorker: String = "livekit-client.e2ee.worker.js"
+
   /** Where the root sits in the resources. */
   def root: String = "everyui-livekit/" + livekit.version
 
@@ -72,11 +78,13 @@ object LiveKitAssets {
     val base = out / under
     // beside the resources rather than among them, so it is not served
     val stamp = out.getParentFile / (under.replace('/', '-') + ".staged")
-    val want = (livekit +: bundled.map(_._1)).map(_.integrity).mkString(" ")
+    // (the files staged named too, so a staging from before the worker was shipped is staged again)
+    val want = (livekit +: bundled.map(_._1)).map(_.integrity).mkString(" ") + " " + e2eeWorker
     if (!stamp.exists || IO.read(stamp) != want) {
       IO.delete(base)
       val tgz = MonacoAssets.fetch(log, livekit)
       MonacoAssets.unpack(tgz, base, "package/dist/livekit-client.umd.js", "livekit-client.umd.js")
+      MonacoAssets.unpack(tgz, base, "package/dist/livekit-client.e2ee.worker.js", e2eeWorker)
       MonacoAssets.unpack(tgz, base, "package/LICENSE", "licenses/livekit-client.txt")
       bundled.foreach { case (npm, entry) =>
         val as = base / "licenses" / "livekit-client" / (npm.name.stripPrefix("@").replace('/', '-') + ".txt")
@@ -92,6 +100,9 @@ object LiveKitAssets {
       // global
       IO.write(script, "(function (define, exports, module) {\n" +
         IO.read(script).replaceAll("(?m)^//# sourceMappingURL=.*$", "") + "\n}).call(this);\n")
+      // the worker as it is (a worker has no AMD loader about), but for its source map's comment, not shipped either
+      val worker = base / e2eeWorker
+      IO.write(worker, IO.read(worker).replaceAll("(?m)^//# sourceMappingURL=.*$", ""))
       IO.write(stamp, want)
       log(s"LiveKitAssets: livekit-client ${livekit.version} staged in $base")
     }

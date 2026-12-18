@@ -62,6 +62,8 @@ dependencies inside it; their licences are under `licenses/livekit-client/` ther
 pinned version, or the least of the range it names (`^`), from which the licence is taken, since the build does not
 record the version it took. NOTICE has the NOTICE files of livekit-client, @livekit/protocol and @livekit/mutex, and
 `everyui-livekit/2.23.0/licenses/NOTICE.txt` is a copy of it.
+Beside the UMD build is livekit-client's end-to-end encryption worker (`livekit-client.e2ee.worker.js`, from the same
+package, under the same licence, with loglevel inside it as in the UMD build), which a call encrypted end to end starts.
 
 | Component | Version | Licence | Licence text | Upstream |
 |---|---|---|---|---|

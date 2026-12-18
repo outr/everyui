@@ -19,6 +19,12 @@ trait CallEngine {
     * send (`CallRoom.take`), telling `feed` the microphone's level. None here (`PreviewMedia.unavailable`) unless the
     * engine gives them. */
   def preview(feed: PreviewFeed): PreviewMedia = PreviewMedia.unavailable
+
+  /** Why it cannot encrypt a call end to end here (`Call.connect` with `CallKeys`), or None where it can, so far as it
+    * can tell before the call: an engine says None only where its rooms take `CallRoom.encrypt` and the keys, and end a
+    * call they find at its start they cannot encrypt (`CallEnd.NotEncrypted`) rather than join it in the clear. Some by
+    * default: an engine of the app's own encrypts nothing until it says it does. (0.1.99) */
+  def whyNotEncrypted: Option[String] = Some("the call engine " + name + " does not encrypt calls end to end")
 }
 
 object CallEngine {
@@ -31,6 +37,8 @@ object CallEngine {
     def name: String = "none"
 
     def supported: Boolean = false
+
+    override def whyNotEncrypted: Option[String] = Some("nothing runs calls on this platform")
 
     def room(feed: CallFeed): CallRoom = new CallRoom {
       def connect(url: String, token: String, devices: Map[DeviceKind, String]): Unit =

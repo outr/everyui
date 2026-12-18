@@ -15,4 +15,10 @@ final class CallFeed private[call] (call: Call) {
 
   /** The browser holds the others' sound back until the page is used (`Call.startAudio` from a click), or no longer. */
   def audioBlocked(blocked: Boolean): Unit = call.blockedIs(blocked)
+
+  /** What this person sends is sealed end to end now, or no longer (`Call.encrypted`). (0.1.99) */
+  def encrypted(on: Boolean): Unit = call.encryptedIs(on)
+
+  /** Frames would not open, or would not seal (`Call.decryptFailed`). (0.1.99) */
+  def decryptFailed(failure: DecryptFailure): Unit = call.decryptFailedIs(failure)
 }

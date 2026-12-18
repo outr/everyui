@@ -27,6 +27,8 @@ case class WebWorker(name: String, entry: Option[String] = None, scripts: Seq[We
   require(!paths.exists(p => p == WebWorker.script || p == WebWorker.main),
     s"the web worker $name's files cannot be ${WebWorker.script} or ${WebWorker.main}, which are its own")
   require(name != WebBundleManifest.pdfjsWorker, s"a web worker cannot be named $name: the bundle's manifest names pdf.js's own so")
+  require(name != WebBundleManifest.livekitWorker,
+    s"a web worker cannot be named $name: the bundle's manifest names LiveKit's encryption worker so")
   init match {
     case WasmInit.Bindgen(global) => WebWorker.requireGlobal(name, global)
     case WasmInit.Instantiate => ()

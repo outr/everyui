@@ -28,6 +28,14 @@ object LiveKitScript {
   /** `f` with whether the client is in the page, as `PageScript.load`. */
   def load(f: Boolean => Unit): Unit = script.load(f)
 
+  /** The name of LiveKit's end-to-end encryption worker beside the client (its `livekit-client.e2ee.worker.js`), which a
+    * call encrypted end to end starts as a worker of the page's own origin, by its address (never a `blob:`), so a
+    * strict page (its bundle manifest lists it as the worker `livekit-e2ee`) still has encrypted calls. (0.1.99) */
+  val e2eeWorker: String = "livekit-client.e2ee.worker.js"
+
+  /** Where the encryption worker is: beside the client, a whole address resolved against the page's base. (0.1.99) */
+  def workerUrl: String = PageScript.file(root, e2eeWorker)
+
   private val script = new PageScript("call", () => !js.isUndefined(client),
     () => PageScript.file(root, "livekit-client.umd.js"))
 }

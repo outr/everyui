@@ -36,9 +36,10 @@ import java.util.Base64
   * `script` (any other script: main.js, the loader, a guest's), `frame` (the frame host's page, `frameShell`, answered
   * with a frame's own policy) or `asset`. pdf.js's worker (everyui-pdfjs/<version>/pdf.worker.min.mjs) is listed as the
   * worker `pdfjs`, with its image decoders (wasm/) as its files: they are compiled in that worker, never in the page,
-  * so they ask WebAssembly of its policy and not the page's. `inlineScripts` are the hashes of the page's
-  * inline scripts (a `<script>` with no `src`, not a JSON data block), as a policy's `script-src` names them. The paths
-  * are sorted, `/` between their parts, with no leading `/`. */
+  * so they ask WebAssembly of its policy and not the page's. LiveKit's encryption worker
+  * (everyui-livekit/<version>/livekit-client.e2ee.worker.js) is listed as the worker `livekit-e2ee` (0.1.99).
+  * `inlineScripts` are the hashes of the page's inline scripts (a `<script>` with no `src`, not a JSON data block), as
+  * a policy's `script-src` names them. The paths are sorted, `/` between their parts, with no leading `/`. */
 object WebBundleManifest {
   val fileName: String = "bundle-manifest.json"
   val format: Int = 1
@@ -135,6 +136,11 @@ object WebBundleManifest {
   /** The worker pdf.js's files are listed under: its own worker script and its image decoders. */
   val pdfjsWorker: String = "pdfjs"
 
+  /** The worker LiveKit's end-to-end encryption worker is listed as (everyui-livekit/<version>/
+    * livekit-client.e2ee.worker.js, which a call encrypted end to end starts by its address): its own script, a classic
+    * one that loads nothing else. (0.1.99) */
+  val livekitWorker: String = "livekit-e2ee"
+
   /** The frame host's page (everyui-web's, a guest's file), which a WebView's own HTML is shown through
     * (`WebView.frameHost`), listed with the role `frame` so a host answers it with the frame's own policy. */
   val frameShell: String = "everyui-frame/frame.html"
@@ -148,6 +154,10 @@ object WebBundleManifest {
   // WebAssembly. Listed as a worker's, they give the worker 'wasm-unsafe-eval' and not the page.
   private val pdfjsPath = ("""^(?:""" + WebBundle.assets + """/[^/]+/)?everyui-pdfjs/[^/]+/(pdf\.worker\.min\.mjs|wasm/.+)$""").r
 
+  // LiveKit's encryption worker (everyui-web's calls, everyui-livekit/<version>/), a classic worker the page starts by its
+  // address, so a strict page (no blob: worker) still encrypts its calls
+  private val livekitPath = ("""^(?:""" + WebBundle.assets + """/[^/]+/)?everyui-livekit/[^/]+/livekit-client\.e2ee\.worker\.js$""").r
+
   private val framePath = ("""^(?:""" + WebBundle.assets + """/[^/]+/)?""" + java.util.regex.Pattern.quote(frameShell) + "$").r
 
   private def workerOf(path: String): Option[String] = workerFile(path).map(_._1)
@@ -156,6 +166,7 @@ object WebBundleManifest {
   private def workerFile(path: String): Option[(String, Boolean)] = path match {
     case workerPath(name, rest) => Some(name -> (rest == WebWorker.script))
     case pdfjsPath(rest) => Some(pdfjsWorker -> (rest == "pdf.worker.min.mjs"))
+    case livekitPath() => Some(livekitWorker -> true)
     case _ => None
   }
 

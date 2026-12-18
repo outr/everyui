@@ -15,7 +15,9 @@ import java.io.File
   * (its processes stopped 20 s: Chromium ended the microphone's capture as dead, and the preview said NoDevice under a
   * loaded run of the specs), its microphone opened again. A third refuses the devices at EveryUI's own dialog, the
   * microphone turned on twice at once refused both times (LiveKit's second ask said it was sent), and cancels its
-  * screen picker. */
+  * screen picker. Under the first renderer, three more encrypt the call end to end (0.1.99): both with the same key
+  * (both sealed, Ben's picture opened and drawn, no key in the log), Ben with another (Ada told his frames will not
+  * open), and Ben in the clear (nothing of his drawn, nor counted as sealed). */
 class QtCallSpec extends AnyWordSpec with Matchers {
   QtLayerSpec.started
 
@@ -128,6 +130,94 @@ class QtCallSpec extends AnyWordSpec with Matchers {
           ran.lines.exists(_.contains("ran out")) shouldBe false
           said.exists(_.contains("preview mic NoDevice")) shouldBe false
           said.exists(_.contains("preview level heard again")) shouldBe true
+        }
+      }
+    }
+
+    // encrypted end to end (0.1.99): the sealing is the call page's, whatever draws, so under the first renderer alone
+    if (QtOnDisplay.renderers.headOption.contains(renderer)) {
+      // what a run of the example's call demo with `keys` (its --key and --key2) logged, the walk's own lines left out
+      def encrypted(name: String, keys: Seq[String], walk: List[String]): (QtOnDisplay.Ran, List[String]) = {
+        val dir = CallSpecs.fresh(SpecTarget("everyui-qt-call-spec/" + renderer + "-" + name).getAbsoluteFile)
+        val server = new LocalLiveKit(new File(dir, "server"))
+        assume(server.available, "no LiveKit server to run (EVERYUI_LIVEKIT_SERVER, or its image in podman)")
+        val ran = try QtOnDisplay.run(SpecApps.example, Seq("--demo=call", "--size=900x520", "--url=" + server.url,
+          "--token=" + server.token("ada", "Ada"), "--token2=" + server.token("ben", "Ben"), "--allow=1") ++ keys,
+          walk.mkString(";"), "1", dir, seconds = 240, renderer = renderer, env = _ => CallSpecs.env(dir), scratch = true)
+        finally server.stop()
+        (ran, ran.lines.filterNot(_.contains("[walk]")))
+      }
+      val key = "--key=000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      val key2 = "--key2=000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      val other = "--key2=f0e0d0c0b0a090807060504030201000f0e0d0c0b0a090807060504030201000"
+
+      s"A call encrypted end to end under the $renderer renderer" should {
+        lazy val run = encrypted("sealed", Seq(key, key2), List("until:ben state Connected:60", "key:j",
+          "until:call state Connected:60", "until:call people ada:mic:cam:- ben:mic:cam:-:60",
+          "until:ben people ben:mic:cam:- ada:mic:cam:-:60", "until:call encrypted true:60", "until:ben encrypted true:60",
+          "until:call sealed ada ben:60",
+          // Ben's picture, opened with the key, in his tile
+          s"shows:560:220:$green:48:60", "key:l", "until:call state Ended(Left):30", "quit"))
+        def ran = run._1
+        def said = run._2
+        def clue = ran.lines.takeRight(60).mkString("\n")
+
+        "be one the call's page can encrypt" in {
+          withClue(clue) {
+            said.exists(_.contains("call encryption true -")) shouldBe true
+            ran.code shouldBe 0
+            ran.lines.exists(_.contains("ran out")) shouldBe false
+          }
+        }
+        "have both sides sealed, and Ada see Ben through the same key" in {
+          withClue(clue) {
+            said.exists(_.contains("call encrypted true")) shouldBe true
+            said.exists(_.contains("ben encrypted true")) shouldBe true
+            said.exists(_.contains("call sealed ada ben")) shouldBe true
+            ran.lines.exists(_.contains("[walk] shows:560:220")) shouldBe true
+            said.exists(_.contains("call decrypt ")) shouldBe false
+          }
+        }
+        "never log a key" in {
+          withClue(clue) {
+            ran.lines.exists(l => l.contains("000102030405") || l.contains("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"))
+              .shouldBe(false)
+          }
+        }
+      }
+
+      s"A call encrypted end to end with another's key under the $renderer renderer" should {
+        lazy val run = encrypted("wrong-key", Seq(key, other), List("until:ben state Connected:60", "key:j",
+          "until:call state Connected:60", "until:call encrypted true:60", "until:call decrypt ben InvalidKey:60", "quit"))
+        def ran = run._1
+        def said = run._2
+        def clue = ran.lines.takeRight(60).mkString("\n")
+
+        "tell the app Ben's frames will not open" in {
+          withClue(clue) {
+            ran.code shouldBe 0
+            ran.lines.exists(_.contains("ran out")) shouldBe false
+            said.exists(_.contains("call decrypt ben InvalidKey")) shouldBe true
+          }
+        }
+      }
+
+      s"A call encrypted end to end that someone joins in the clear under the $renderer renderer" should {
+        lazy val run = encrypted("clear-joiner", Seq(key), List("until:ben state Connected:60", "key:j",
+          "until:call state Connected:60", "until:ben people ben:mic:cam:- ada:mic:cam:-:60",
+          "until:call people ada:mic:cam:- ben:mic:-:-:60", "wait:5", "quit"))
+        def ran = run._1
+        def said = run._2
+        def clue = ran.lines.takeRight(60).mkString("\n")
+
+        "neither draw nor count as sealed what Ben sends in the clear" in {
+          withClue(clue) {
+            ran.code shouldBe 0
+            ran.lines.exists(_.contains("ran out")) shouldBe false
+            said.exists(_.contains("call people ada:mic:cam:- ben:mic:-:-")) shouldBe true
+            said.exists(_.contains("call people ada:mic:cam:- ben:mic:cam:")) shouldBe false
+            said.exists(_.matches(".*call sealed .*ben.*")) shouldBe false
+          }
         }
       }
     }

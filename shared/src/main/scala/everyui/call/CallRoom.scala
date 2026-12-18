@@ -23,6 +23,24 @@ trait CallRoom {
     * capture. Nothing by default (the level stays at 0). */
   def meter(level: Double => Unit): () => Unit = () => ()
 
+  /** Encrypt the call end to end, as `keys` says (shared or each sender's own, its ratchet window, failure tolerance
+    * and keyring): told once, before `connect`, and only by an engine whose `whyNotEncrypted` is None. From then on the
+    * room seals all it sends and opens all it hears with the keys `setKey` gives it, tells whether its sealing is on
+    * (`CallFeed.encrypted`) and of frames that would not open (`CallFeed.decryptFailed`), and plays or draws nothing
+    * any other sender sends in the clear. Where it finds as it connects that it cannot (the browser has no way to
+    * reach the frames, its worker would not start) it ends the call, `CallEnd.NotEncrypted`, and never joins in the
+    * clear. Nothing by default. (0.1.99) */
+  def encrypt(keys: CallKeys): Unit = ()
+
+  /** Seal and open with `key` at `index` from now on (for everyone where `participant` is None, else that sender's):
+    * before `connect` as well as after. `key` is zeroed as this returns: the room copies what it keeps (and keeps it
+    * no longer than it must, letting it go as the call is left), and never logs it. Nothing by default. (0.1.99) */
+  def setKey(participant: Option[String], index: Int, key: Array[Byte]): Unit = ()
+
+  /** Ratchet the key at `index` (None: the current one) forward, for everyone or for `participant`'s (`CallKeys.ratchet`).
+    * Nothing by default. (0.1.99) */
+  def ratchet(participant: Option[String], index: Option[Int]): Unit = ()
+
   /** Leave the room and let go of everything it holds: its devices, its tracks, its elements. */
   def leave(): Unit
 

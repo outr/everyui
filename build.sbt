@@ -2355,7 +2355,9 @@ lazy val switchPage = (project in file("webcheck/switch-page"))
 // Chrome with its fake camera and microphone, LiveKit's client beside it as sbt-everyui's everyuiWebGuests lays it out:
 //   sbt callPage/callCheck          fails where a device is named wrong (CallDevicesCheck) or a dialog's Return or
 //                                   Escape presses the wrong button (DialogReturnCheck), or ScaleControl's − or + is no
-//                                   step (ScaleClickCheck)
+//                                   step (ScaleClickCheck), or a call encrypted end to end does not seal, open
+//                                   with the same key, refuse another's or hide a sender in the clear, against a
+//                                   LiveKit server of its own where there is one (CallEncryptionCheck, 0.1.99)
 @transient val callBundle = taskKey[File]("The call checks' page in webcheck/call-page/out-web: main.js, index.html, the fonts and pictures, and everyui-livekit/")
 @transient val callCheck = taskKey[Unit]("Run the call checks on the call page in a headless Chrome with its fake camera and microphone")
 lazy val callPage = (project in file("webcheck/call-page"))
@@ -2388,7 +2390,7 @@ lazy val callPage = (project in file("webcheck/call-page"))
       val conv = fileConverter.value
       val cp = (webcheck / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
       val root = (ThisBuild / baseDirectory).value
-      val failed = Seq("CallDevicesCheck", "DialogReturnCheck", "ScaleClickCheck").filter { check =>
+      val failed = Seq("CallDevicesCheck", "DialogReturnCheck", "ScaleClickCheck", "CallEncryptionCheck").filter { check =>
         val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
           cp.mkString(java.io.File.pathSeparator), "everyui.webcheck." + check, page.getAbsolutePath)
         scala.sys.process.Process(command, root).! != 0
