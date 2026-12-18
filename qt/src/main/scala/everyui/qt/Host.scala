@@ -229,8 +229,14 @@ object Host {
           heardSerial = if (event == Ids.Move) -1L else pointerSerial
         }
         val heard = pointers.get(node).flatMap(_.get(event)).getOrElse(Nil)
-        if (event == Ids.Wheel && !precise && heard.nonEmpty) glide(heard, a, b)
-        else heard.foreach(f => guard("pointer")(f(a, b)))
+        // an enter says whether the pointer moved onto it ("0 7 1") or it moved under a still pointer ("0 7 0"), which
+        // `Pointer.moved` says while it is heard
+        val stirred = event != Ids.Enter || text == null || text.split(' ').lift(2).forall(_ != "0")
+        everyui.event.Pointer.told(stirred)
+        try {
+          if (event == Ids.Wheel && !precise && heard.nonEmpty) glide(heard, a, b)
+          else heard.foreach(f => guard("pointer")(f(a, b)))
+        } finally everyui.event.Pointer.told(true)
         // a turn taken, and what of it went unused, across and down, which the layer hands on up (Pointer.leaveWheel)
         if (event == Ids.Wheel) handled = 1 + everyui.event.Pointer.wheelLeft
     }

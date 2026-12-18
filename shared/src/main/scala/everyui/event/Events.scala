@@ -27,12 +27,20 @@ class Events(component: Component) {
       }
     }
     // a remote's pointer focuses what it comes onto, as it shows (Focus.remotePointer): the TV's own focus, on the
-    // pointer's moves only (`enter`), never on the keys scrolling something under it
-    if (everyui.PlatformKinds.pointerRemote(everyui.render.Platform.kind)) pointer.enter.attach { _ =>
-      if (Focus.remotePointer() && component.focusable() && !Focus.focused().contains(component)) component.focus()
+    // pointer's own moves only (`Pointer.moved`), never on the keys scrolling something under it; and what it moves over
+    // once it has moved, where it came onto it still (a page come up under it, a row the keys moved under it)
+    if (everyui.PlatformKinds.pointerRemote(everyui.render.Platform.kind)) {
+      pointer.enter.attach(_ => pointed())
+      pointer.move.attach(e => if (!e.finger) pointed())
     }
     channel
   }
+
+  // the remote's pointer moved onto, or over, the component: it takes the focus, unless the focus is on it or inside it
+  // already (a card's own button the move came onto first, climbing)
+  private def pointed(): Unit =
+    if (Pointer.moved && Focus.remotePointer() && component.focusable() &&
+      !Focus.focused().exists(f => (f eq component) || Focus.within(f, component))) component.focus()
 
   // the focus on something inside this, put there just now: a field takes it natively as the press goes down
   private def heldInside: Boolean = FocusMoves.justMoved &&

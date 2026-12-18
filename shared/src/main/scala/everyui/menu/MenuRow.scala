@@ -194,9 +194,11 @@ class MenuRow(first: MenuItem, width: => Double, points: Double, widest: => Doub
   // the pointer and clicks heard, while it is in use
   private def listen(): Unit = if (!listening) {
     listening = true
-    event.pointer.enter.attach(e => if (latest.enabled) pointed @= !e.finger)
+    // (only as the pointer moves onto it: one the keys scroll under a still pointer is neither lit nor focused by it,
+    // `Pointer.moved`, and the focus stays where the keys put it)
+    event.pointer.enter.attach(e => if (latest.enabled && everyui.event.Pointer.moved) pointed @= !e.finger)
     event.pointer.leave.attach(_ => pointed @= false)
-    event.pointer.enter.attach(_ => if (latest.enabled) focus())
+    event.pointer.enter.attach(_ => if (latest.enabled && everyui.event.Pointer.moved) focus())
     event.click.attach { e =>
       if (latest.enabled) {
         e.consume()

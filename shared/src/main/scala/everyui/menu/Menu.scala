@@ -166,7 +166,8 @@ class Menu(initial: List[MenuItem], title: String = "", private val under: Optio
     row.opened.attach(_ => if (row.item.submenu.nonEmpty) open(row))
     row.menu = Some(this)
     row.event.key.down.attach(k => keyed(row, k))
-    row.event.pointer.enter.attach(_ => pointedAt(row))
+    // (the pointer's own move onto it, never a still pointer the keys scrolled it under: `Pointer.moved`)
+    row.event.pointer.enter.attach(_ => if (Pointer.moved) pointedAt(row))
     row.event.pointer.leave.attach(_ => if (pointed.exists(_ eq row)) pointed = None)
   }
 

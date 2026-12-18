@@ -3187,6 +3187,18 @@ public:
   const QEvent *last = nullptr;
   ulong lastTime = 0;
   QEvent::Type lastType = QEvent::None;
+  // where the pointer's own events (a move, a press, a release) last put it, on the screen, and whether any has: what
+  // an enter is compared with, to tell the pointer coming onto a widget from a widget shown or moved under a still one
+  // (`Pointer.moved`); kept until the pointer has gone a pixel from it, so a pointer crept along moves at last
+  QPointF cursorAt;
+  bool cursorKnown = false;
+  void cursorMoved(const QPointF &g) {
+    if (!cursorKnown || cursorStirred(g)) cursorAt = g;
+    cursorKnown = true;
+  }
+  bool cursorStirred(const QPointF &g) const {
+    return cursorKnown && (qAbs(g.x() - cursorAt.x()) >= 1.0 || qAbs(g.y() - cursorAt.y()) >= 1.0);
+  }
 
   // a finger on a box of lines (`fingerOn`): its editor, where it went down and was last, the way its drag settled (0 not
   // yet, 1 down, 2 across), whether its words have the drag, and the part of a line moved and not yet scrolled
@@ -3320,6 +3332,8 @@ public:
       case QEvent::MouseButtonRelease:
       case QEvent::MouseMove: {
         auto *m = static_cast<QMouseEvent *>(e);
+        // (where the pointer is, which the enters after it are compared with: Qt says those before the move itself)
+        cursorMoved(m->globalPosition());
         // (the quick window's move where a drag was let go: for its enter and leave alone, made before it reached here)
         if (releaseMove && m->type() == QEvent::MouseMove) return true;
         if (!ours(w) || seen(m)) return false;
@@ -3396,8 +3410,15 @@ public:
         if (ev == EUI_ENTER) beamOver(w);
         if (!listens(id, ev)) return false;
         QPointF rp;
-        if (e->type() == QEvent::Enter) rp = placed(w, static_cast<QEnterEvent *>(e)->position());
-        QString t = "0 " + QString::number(++serial);
+        // whether the pointer moved onto it ("1"), or it was shown or moved under a still pointer ("0"), which Qt says
+        // alike: what takes the focus as the pointer comes onto it takes it only from the first (`Pointer.moved`)
+        bool stirred = true;
+        if (e->type() == QEvent::Enter) {
+          auto *in = static_cast<QEnterEvent *>(e);
+          rp = placed(w, in->position());
+          stirred = cursorStirred(in->globalPosition());
+        }
+        QString t = "0 " + QString::number(++serial) + (stirred ? " 1" : " 0");
         emitEvent(id, ev, rp.x(), rp.y(), ev == EUI_ENTER ? &t : nullptr);
         return false;
       }

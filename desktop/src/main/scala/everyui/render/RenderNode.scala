@@ -495,10 +495,14 @@ class RenderNode(val fx: Node) {
     // and it is what a press on words inside it meets, which keep their selection (`TextSelection`)
     if (kind == PointerKind.Click) fx.getProperties.put(TextSelection.clickKey, java.lang.Boolean.TRUE)
     // a click is the primary button's, as a browser's is: the others have their own uses (a menu, a tab closed)
+    // and an enter or an exit heard with whether the pointer moved, or only what is under it (`FxPointerMoves`)
+    val crossing = kind == PointerKind.Enter || kind == PointerKind.Leave
+    if (crossing) FxPointerMoves.watch(Host.scene)
     fx.addEventHandler(kinds(kind), (e: MouseEvent) => if (kind != PointerKind.Click ||
       (e.getButton == MouseButton.PRIMARY && !PressOwner.splits(e))) {
       pointed(e)
-      f(Host.unscaled(e.getSceneX), Host.unscaled(e.getSceneY))
+      if (crossing) FxPointerMoves.judge(e)(f(Host.unscaled(e.getSceneX), Host.unscaled(e.getSceneY)))
+      else f(Host.unscaled(e.getSceneX), Host.unscaled(e.getSceneY))
     })
     // a pointer moving with a button held is a drag, which JavaFX sends only to the node it went down on: a move all
     // the same, as a browser's pointermove is, so a split's handle follows it

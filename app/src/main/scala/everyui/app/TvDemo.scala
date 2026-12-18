@@ -25,12 +25,14 @@ import everyui.ui
   * On webOS, Back at Home leaves the app by the system's own way ("[ui] webOS: leaving by webOSSystem").
   *
   * With `screen=language` it is an app's first launch instead: a language screen (TvLanguageScreen) made under a
-  * loading overlay, its screens hidden until it shows, then the overlay taken away, as an app's first screen is. */
+  * loading overlay, its screens hidden until it shows, then the overlay taken away, as an app's first screen is. With
+  * `screen=row` it is a row of thirty cards alone (TvRowScreen), the focus starting on the first: "[ui] tv: row shown". */
 object TvDemo extends ScreenManager {
   lazy val home: TvHomeScreen = new TvHomeScreen
   lazy val details: TvDetailScreen = new TvDetailScreen
   lazy val signIn: TvSignInScreen = new TvSignInScreen
   lazy val language: TvLanguageScreen = new TvLanguageScreen
+  lazy val row: TvRowScreen = new TvRowScreen
 
   private lazy val first: Boolean = Platform.launchArg("screen") == "language"
   // where the screens go on a first launch, hidden under the loading overlay until the first is ready
@@ -71,6 +73,8 @@ object TvDemo extends ScreenManager {
       stage.visible @= false
       run(language)
     }
+    // a row of cards alone, for a pointer resting on it as the keys scroll it (`screen=row`)
+    else if (Platform.launchArg("screen") == "row") run(row)
     else run(home, details, signIn)
   }
 

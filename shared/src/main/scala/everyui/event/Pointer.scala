@@ -24,6 +24,43 @@ object Pointer {
   /** Whether a pointer was used just now: a focus that moves now was moved by it, not by a key. */
   def recent: Boolean = Platform.ticks() - usedAt < lately
 
+  /** Whether the pointer's event being heard now came of the pointer itself moving, rather than of what is under a still
+    * pointer moving: a browser (Chrome after a scroll or a layout), JavaFX (at every pulse) and Qt (a widget shown or
+    * moved under it) all say a still pointer came onto what slid under it, at the place it already was. What moves the
+    * focus as the pointer comes onto something (a TV's pointer, `Focus.remotePointer`; a menu's entry) does so only where
+    * this holds, so the keys revealing a card in a row under a resting pointer do not hand the focus to the card that
+    * slides under it, and on to the next (NaboTV's Home on LG's webOS TV 26 Simulator, some 40 cards in 6 s). True on a
+    * platform that tells nothing of it (Android, whose hovers come of the pointer's own moves; tvOS; Roku). */
+  def moved: Boolean = movedNow
+  private var movedNow = true
+  // where the pointer was at its last own event (a move, a press, a release), in the platform's coordinates; NaN until one
+  private var lastX = Double.NaN
+  private var lastY = Double.NaN
+
+  /** Told by the platform, before what hears it does, of a pointer event at `x`, `y` (its own coordinates, any units, the
+    * same for every event: the web's client pixels, the screen's on the desktop): it moved where that is not where the
+    * pointer last was, and never where nothing is known of where it was (a page or a window coming up under a pointer
+    * that has not moved over it yet). `own` is the pointer's own event (a move, a press, a release), where it is from
+    * then on; an enter, an over, a leave or an out is only looked at, since the platform says those as content moves
+    * as well, and a move onto something says them once for each thing it comes onto. Less than `stirs` from where it
+    * was is not a move (an engine that rounds the place it says a still pointer is at, beside the fractions of its
+    * own moves), and where it was stays put until it is moved from: a pointer crept along a fraction at a time moves
+    * once it has come that far. */
+  private[everyui] def at(x: Double, y: Double, own: Boolean): Unit = {
+    val known = !lastX.isNaN
+    movedNow = known && (math.abs(x - lastX) >= stirs || math.abs(y - lastY) >= stirs)
+    if (own && (movedNow || !known)) {
+      lastX = x
+      lastY = y
+    }
+  }
+  /** How far the pointer goes, in the platform's coordinates, before it has moved (`at`). */
+  val stirs: Double = 1.0
+
+  /** Told by a platform that tells it apart itself (Qt, whose layer compares the cursor's place): whether the event about
+    * to be heard came of the pointer moving (`moved`). */
+  private[everyui] def told(moved: Boolean): Unit = movedNow = moved
+
   /** Whether the pointer last pressed, moved or clicked was a finger on the screen (`PointerEvent.finger`) rather than
     * a mouse or a trackpad. */
   var finger: Boolean = false

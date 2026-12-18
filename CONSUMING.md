@@ -1561,7 +1561,8 @@ checkable or a submenu; `MenuItem.separator` is a rule. Up and Down move round t
 and End go to the first and the last, a letter (or letters typed together) goes to the next entry they begin, the same
 letter again on to the one after, and OK, Space or a click chooses (every menu closes, then the action runs). Right
 opens a submenu (so does the pointer resting on its entry for `Menu.hoverDelay`) and Left, Back or Escape closes it,
-and the pointer resting on an entry focuses it; over
+and the pointer moved onto an entry focuses it (an entry the keys scroll under a still pointer is neither focused nor
+lit by it: `Pointer.moved`, on the web, the desktop and Qt); over
 the menu under an open submenu, another entry switches submenus and a plain one closes it, and a click outside every
 menu closes them all. The focus goes back where it was. In a right-to-left language submenus open to the left, and Left and Right swap.
 `Menu.context` wires a component's secondary click (`event.pointer.menu`, the new `PointerKind.Menu`; a long press on
@@ -9856,7 +9857,10 @@ asks of an app:
 - **The Magic Remote's pointer**: while it shows (`cursorStateChange`, or key codes 1536 and 1537 on webOS 1), what it
   comes onto takes the focus, as LG's own apps do, and a click presses it; when it hides (an arrow pressed hides it),
   the focus stays where the pointer left it, drawn, and the arrows go on from there, so something is always focused.
-  `Focus.remotePointer` says whether it shows.
+  `Focus.remotePointer` says whether it shows. Only the pointer's own moves focus (`Pointer.moved`: it has gone a pixel
+  from where it was): what slides under a resting pointer (a row the keys scroll to reveal its focused card, a page
+  coming up under it), which Chrome says as the pointer coming onto it, takes nothing, so the focus stays where the keys
+  or the screen put it; the pointer moved over a card it came onto that way focuses it.
 - **Launches**: `Platform.launchArg(name)` reads the runtime's `launchParams` (a JSON object: strings as they are, other
   values as their JSON), then the page's URL. The TV launching the app again while it runs (`webOSRelaunch`) is a
   launch (`Platform.onLaunch`), with its parameters, which `launchArg` reads from then on; one with no parameters (the

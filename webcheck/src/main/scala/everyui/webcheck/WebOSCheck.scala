@@ -23,6 +23,8 @@ import scala.concurrent.duration.*
   *  - an address opened (`Platform.openUrl`), and an `<a>` of the page's clicked, launch the TV's browser through the
   *    Application Manager, the page staying where it is and no window opened (`window.open` stubbed to record);
   *  - the Magic Remote's pointer focuses what it comes onto while it shows (`cursorStateChange`), and not while hidden;
+  *  - resting on a row of cards (`screen=row`), the pointer leaves the focus where the keys move it, as the row scrolls
+  *    cards under it, and where the screen lands it as the page comes up under it; moved onto a card, it focuses it;
   *  - the page hidden and shown again is away and resumed, and so is the window's focus lost (to the launcher, over
   *    the page still shown, as Back at the root leaves it before webOS 6) and had again;
   *  - the screen is 960 by 540 units at 1080p, a box 100 units across 200 CSS pixels, at a scale of 2 (2.33 where the
@@ -261,6 +263,37 @@ object WebOSCheck extends RapidApp {
         check("the language screen shows its 11 buttons in 3 columns, centred, each drawn (" + laid.mkString(", ") +
           ", " + drawn.toString + " drawn)", laid == Vector(11, 11, 3, 0) && drawn == 11)
       }
+      // what took the focus since the console's line `from`: "Container \"Card 4\"", ...
+      def focusesSince(from: Int): Vector[String] = lines.toArray.map(_.toString).drop(from).toVector
+        .filter(_.contains("tv: focus ")).map(l => l.substring(l.indexOf("tv: focus ") + "tv: focus ".length))
+      def cards(first: Int, last: Int): Vector[String] = (first to last).toVector.map(i => "Container \"Card " + i + "\"")
+      // a row of cards (`screen=row`) with the Magic Remote's pointer resting on it: moved onto a card, it focuses it;
+      // then the keys move the focus along the row, which scrolls to keep it in the middle, and what slides under the
+      // still pointer takes none of it (in NaboTV's Home on the webOS TV 26 Simulator the focus ran along the row on
+      // its own, a card every 150 ms); and the page come up again under the resting pointer lands where the screen
+      // puts the focus, and stays
+      def restingRow: Task[Unit] = for {
+        _ <- browser.navigate(page + "?screen=row")
+        _ <- heard("tv: focus Container \"Card 1\"")
+        _ <- event("cursorStateChange", "{ visibility: true }")
+        _ <- pointTo("Card 3")
+        pointed <- heard("tv: focus Container \"Card 3\"")
+        _ = check("the pointer moved onto a card in a row focuses it", pointed)
+        along = lines.size
+        _ <- (1 to 6).foldLeft(Task.unit)((t, _) => t.flatMap(_ => press(39, "ArrowRight")))
+        _ <- Task.sleep(1500.millis)
+        moved = focusesSince(along)
+        _ = check("the keys move the focus along a row under the resting pointer, the cards it scrolls under it " +
+          "taking none (" + moved.mkString(", ") + ")", moved == cards(4, 9))
+        again = lines.size
+        _ <- browser.navigate(page + "?screen=row")
+        _ <- heard("tv: row shown", 2)
+        _ <- event("cursorStateChange", "{ visibility: true }")
+        _ <- Task.sleep(1500.millis)
+        landed = focusesSince(again)
+        _ = check("the row come up under the resting pointer keeps the focus where it lands (" + landed.mkString(", ") +
+          ")", landed == cards(1, 1))
+      } yield ()
       for {
         _ <- browser.addScript(stub(palm, simulator))
         // the page 1920 by 1080, as a TV's is at 1080p; in the Simulator, a window of no size until the page has started
@@ -417,6 +450,7 @@ object WebOSCheck extends RapidApp {
         _ <- press(461, "GoBack")
         back <- heard("tv: home shown", homes + 1)
         _ = check("Back once the keyboard is away goes back", back)
+        _ <- restingRow
         _ <- languageGrid
         errors = lines.toArray.map(_.toString).filter(l => l.toLowerCase.contains("uncaught") || l.contains("ERROR"))
         _ = check("no errors on the console", errors.isEmpty)

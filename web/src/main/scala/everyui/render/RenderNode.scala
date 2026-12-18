@@ -689,7 +689,12 @@ class RenderNode(val el: html.Element) {
   def watchesOnly(kind: PointerKind, only: Boolean): Unit = ()
   /** A pointer event of `kind` ("down", "up", "move", "enter", "leave", "click", or "wheel" with its deltas) with its
     * place in the app's units: the viewport's over the size the app is drawn at. */
-  def onPointer(kind: PointerKind, f: (Double, Double) => Unit): Unit =
+  def onPointer(kind: PointerKind, f: (Double, Double) => Unit): Unit = {
+    // whether each event came of the pointer moving, looked at before anything hears it (`Pointer.moved`)
+    WebPointerMoves.watch()
+    listenPointer(kind, f)
+  }
+  private def listenPointer(kind: PointerKind, f: (Double, Double) => Unit): Unit =
     if (kind == PointerKind.Wheel) el.addEventListener("wheel", (e: dom.WheelEvent) => {
       Platform.pointed(e)
       WheelDelta(e, el, f)
