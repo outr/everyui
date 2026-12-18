@@ -15,7 +15,8 @@ import scala.scalajs.js.typedarray.Uint8Array
   * message}` (tapped), `{everyui: "act", id, message}` (a button chosen), `{everyui: "data", data}` (a data push, to
   * `Push.data`, in sight or not), `{everyui: "subscription", subscription}` (renewed by the browser). A button chosen
   * with no window of the app open opens it with `everyui-action` and `everyui-push` in its address, which `listen`
-  * reads, hands to `Push.acted` and takes out of the address. */
+  * reads, hands to `Push.acted` and takes out of the address. `{everyui: "handled", id, message, text}` is a reply or a
+  * background button the worker's push module handled (`WebPushModule`, 0.1.98), to `Push.handled`. */
 object PushAccess {
   private def window: js.Dynamic = dom.window.asInstanceOf[js.Dynamic]
   private def workers: js.Dynamic = dom.window.navigator.asInstanceOf[js.Dynamic].serviceWorker
@@ -35,6 +36,9 @@ object PushAccess {
         else if (kind == "open") Push.tapped(message(data.message))
         else if (kind == "act")
           Push.chose(PushAction(String.valueOf(data.id), message(data.message), reply(data.text)), go = true)
+        // a reply or a background button the worker's push module handled (WebPushModule): told, never sent again
+        else if (kind == "handled")
+          Push.handled @= PushAction(String.valueOf(data.id), message(data.message), reply(data.text))
         else if (kind == "data") Push.dataArrived(data.data.asInstanceOf[js.Dictionary[Any]].toMap
           .map((k, v) => k -> String.valueOf(v)), front = true).start()
         else if (kind == "subscription") Push.tokens @= PushToken("webpush", String.valueOf(data.subscription))
@@ -115,6 +119,21 @@ object PushAccess {
   /** No push service to hand data to here: the service worker's own push is what delivers. */
   def deliver(data: Map[String, String]): Unit = ()
 
+  /** `message` shown by the page's service worker as it shows a push (`Push.show`): its keys as sent
+    * (`PushMessage.fields`) handed to the worker (`{everyui: "show", keys}`), which shows it whether or not a window
+    * of the app is in sight. `done` once it is handed over; at once, and nothing shown, where the page has no worker
+    * (or one written before 0.1.98, which does not know the message). */
+  def show(message: PushMessage, done: () => Unit): Unit =
+    if (!supported()) done()
+    else registration {
+      case None => done()
+      case Some(r) =>
+        val worker = r.active
+        if (worker != null && !js.isUndefined(worker))
+          worker.postMessage(js.Dynamic.literal(everyui = "show", keys = js.Dictionary(message.fields.toSeq*)))
+        done()
+    }
+
   /** The notifications the page's service worker shows with `tag` closed. */
   def close(tag: String): Unit = if (supported()) registration {
     case None => ()
@@ -150,7 +169,8 @@ object PushAccess {
   private def reply(v: js.Dynamic): Option[String] =
     if (v == null || js.isUndefined(v)) None else Some(String.valueOf(v))
 
-  private def message(m: js.Dynamic): PushMessage = {
+  /** A push as the service worker hands it over (its own reading of the keys, `WebApp.worker`), as a `PushMessage`. */
+  private[everyui] def message(m: js.Dynamic): PushMessage = {
     val text = (v: js.Dynamic) => if (v == null || js.isUndefined(v)) "" else String.valueOf(v)
     val some = (v: js.Dynamic) => Some(text(v)).filter(_.nonEmpty)
     val buttons = if (js.isUndefined(m.actions) || m.actions == null) Vector.empty[PushButton]

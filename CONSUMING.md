@@ -5985,8 +5985,10 @@ object AppBackground extends BackgroundApp {
 
 Android spins on a notification replied to until it is posted again or taken away, so the answer says which:
 `ReplyShown` posts it again as it was with the reply under it (the conventional answer, and the default),
-`ReplyClosed` takes it away, and `ReplyUpdated(message)` posts `message` in its place ("Sent", or the conversation
-with the reply in it). Each is posted quietly. By default `onPushReply` hands the reply to `onPushAction`, the words in
+`ReplyClosed` takes it away, `ReplyUpdated(message)` posts `message` in its place ("Sent", or the conversation
+with the reply in it), and `ReplyFailed(note)` (0.1.98) posts it again with the reply under it marked as not sent
+("Not sent: See you then", `note` in place of "Not sent" where it is not ""). Each is posted quietly. By default
+`onPushReply` hands the reply to `onPushAction`, the words in
 `PushAction.text`, and answers `ReplyShown`; one that has not answered within the ten seconds a receiver has is shown
 with the reply too. A reply goes on to the server whatever the app shows, so it is `onPushReply`'s with the app open as
 well as closed, never `Push.acted`'s.
@@ -6374,7 +6376,8 @@ it: `"silent": "true"` still means a notification shown with no sound.
   Chrome lets a few pass and then shows its own "This site has been updated in the background", Firefox ends the
   subscription after a few, Safari sooner. So a server sends a browser a data push only while it knows a window is
   open (the page says so over its own connection), or accepts Chrome's notice; better, an open page hears its server
-  over that connection and needs no push.
+  over that connection and needs no push. An app with a push module in its worker (`WebPushModule`, 0.1.98) has the
+  worker word a data push itself, or show its stand-in: [Decrypted pushes](#decrypted-pushes-in-the-apps-own-words-onpushnotice-pushshow-webpushmodule-0198).
 - **Apple**: EveryUI has no push on an Apple device. An app of its own sends a background notification,
   `{"aps": {"content-available": 1}, "sync": "mail"}` with `apns-push-type: background` and `apns-priority: 5`, heard
   by `application(_:didReceiveRemoteNotification:fetchCompletionHandler:)` with about 30 seconds; iOS delivers two or
@@ -6385,6 +6388,183 @@ it: `"silent": "true"` still means a notification shown with no sound.
 with the app in front and by `onPush` with it sent home, one that takes 15 s (past its ten), one that hands a 20 s
 sync to expedited work, a `dataOnly` one with text, never shown, and one delivered in ten seconds by work, in a
 process WorkManager starts with the app killed.
+
+### Decrypted pushes, in the app's own words (`onPushNotice`, `Push.show`, `WebPushModule`) (0.1.98)
+
+An end-to-end encrypted conversation's server cannot say who wrote or what: its push carries no words, only what to
+fetch or decrypt ("Voidcraft", "New message", the conversation's id). The device turns it into the notification a
+messaging app shows, "Ann", "Lunch on Friday?", in the conversation's stack, with Reply and Mark read, as Signal and
+WhatsApp do. The server sends a data push whose own words stand in where the device cannot do better:
+
+```json
+{"dataOnly": "true", "title": "Voidcraft", "body": "New message", "tag": "c:42", "path": "/c/42",
+ "noticeStandIn": "true", "conversationId": "42", "sealed": "<the message, or what to fetch>"}
+```
+
+and the app answers it with the notice to show:
+
+```scala
+object AppBackground extends BackgroundApp {
+  override def onPushNotice(data: Map[String, String]): Task[DataPushNotice] =
+    Sealed.open(data("conversationId"), data("sealed")).map {     // the app's own MLS: a native library on Android
+      case Some(m) => DataPushNotice.NoticeOf(PushMessage(m.sender, m.words, None,
+        actions = Vector(PushButton("reply", "Reply", input = true, hint = "Reply to " + m.sender),
+          PushButton("read", "Mark read", background = true)),
+        data = Map("conversationId" -> m.conversation),
+        conversation = Some(PushConversation(m.conversation, m.title, senderName = m.sender,
+          senderPicture = m.face, isGroup = m.group))))                // m.face: an https URL, or a data: URL
+      case None => DataPushNotice.StandInNotice                        // could not open it: "Voidcraft", "New message"
+    }
+
+  override def onPushReply(a: PushAction): Task[ReplyOutcome] =
+    Sealed.send(a.message.data("conversationId"), a.text.getOrElse("")).map {   // the app seals and sends it
+      case true => ReplyOutcome.ReplyShown        // the conversation shows the reply as the person's own
+      case false => ReplyOutcome.ReplyFailed()    // "Not sent: ..." in its place
+    }
+
+  override def onPushAction(a: PushAction): Task[Unit] =
+    if (a.id == "read") Sealed.markRead(a.message.data("conversationId")) else Task.unit
+}
+```
+
+- **What is shown.** `NoticeOf(message)` is shown as a push the server had sent with those words would be: posted as
+  its conversation's (`PushConversation`: MessagingStyle on Android, stacked with the conversation's recent messages,
+  headed by the sender's face, filed under Conversations with its sharing shortcut), on its channel, with its
+  buttons, its picture and what a locked screen shows of it (`visibility`), each as the sections above say. Its tag,
+  path and group are the push's where it names none (`DataPushNotice.completed`), so the server's tag for the
+  conversation is the one a later message replaces and a close (`{"close": tag}`) takes away. "Ann mentioned you" is
+  the app's own title or body; nothing in EveryUI reads the words. `NoNotice` shows nothing (read elsewhere meanwhile).
+  `StandInNotice`, a notice with neither title, body nor picture, or no answer in time where the push says
+  `"noticeStandIn": "true"` show the stand-in: the push's own keys as a notification (`DataPushNotice.standIn`), its
+  title and body, else the app's name and "New notification" (`push.newNotification`), with its tag, path, buttons
+  and data, so a reply typed into the stand-in still reaches `onPushReply`. Without `noticeStandIn`, no answer shows
+  nothing, as before. By default `onPushNotice` runs `onPush` and shows nothing, so an app that does not override it
+  is as it was.
+- **The words of a reply** reach `onPushReply` with the app closed, the conversation in the notice's `data` (the app's
+  own keys go there, as a push's do), and the app seals and sends them: EveryUI never sends a reply. `ReplyShown`
+  adds the reply to the conversation as the person's own message; `ReplyFailed(note)` (0.1.98) posts it again with
+  the reply under it as "Not sent: See you then" (`note` for "Not sent" where it is not "", else `push.notSent` in the
+  device's language), the person's own in a conversation; `ReplyUpdated` and `ReplyClosed` as before. Mark read is a
+  background button: `onPushAction`, the notice taken away.
+- **Faces given whole.** A face an app that decrypted the message has as bytes, not as an address the device may
+  fetch, is a `data:` URL (`data:image/png;base64,...`, PNG, JPEG, WebP or GIF, at most `PushMessage.inlineMost`,
+  32768 characters: a face of about 24 KB, kept on the notification with each message), in `senderPicture`, the
+  conversation's `picture` or `noticePicture` (`PushMessage.inlinePicture`). Android decodes it as it decodes a fetched
+  one; a browser shows it as the icon. `PushMessage.fetchable` is as it was: http(s) alone.
+- **`Push.show(message)`** shows a push the app made itself, from anywhere its code runs (a message decrypted in
+  expedited work, an update after a reply), as `NoticeOf` would, and answers once it is posted: on Android from any
+  thread, app open or closed, its pictures fetched first; on the web through the page's service worker (`{everyui:
+  "show", keys}`), whatever is in sight; nothing on the desktop, a Roku or an Apple TV, where `Platform.showNotice` is
+  the app's own notice.
+
+**Android.** FCM starts the app's process where it was closed (no activity, no screens); `PushService` hears the data
+message on a thread of its own, makes the app's `BackgroundApp` ready (`prepare`), and starts `onPushNotice` on the
+main thread, as every handler is started (heavy work goes `Task.off`, or into the native library on a thread of the
+app's own). It waits for the answer ten seconds at most (`BackgroundAccess.receiverDeadline`), then posts what is to be
+shown on its own thread, the faces fetched or decoded there (five seconds at most, `NoticePicture.budget`), before
+`onMessageReceived` returns: Firebase holds the process only while it runs, about ten seconds in all on older
+Android, so answer within about five, leaving the faces their time. A decrypt that needs longer (keys to fetch, a
+commit to process first) answers `NoNotice` (or `StandInNotice`, at once) and hands the work to expedited work
+(`Work.once(key, expedited = true)`: minutes, at once on Android 12 and later, within a quota), which shows the
+message with `Push.show` under the same tag, replacing the stand-in. One that does not answer in ten seconds shows
+the stand-in where the push asks for one; what it was doing may be stopped with the process. Send the push with
+`"android": {"priority": "high"}`: a push that shows something is what FCM keeps high priority for. A reply comes to
+EveryUI's `BackgroundReceiver` (held ten seconds with `goAsync`, the reply's notification spinning until the answer)
+and goes to `onPushReply` with the app closed or open; Mark read, a background button, goes to `onPushAction` while the
+app's screens do not run and to `Push.acted` while they do, as any background button. With the app in front,
+`Push.data` hears the push and nothing is shown, as for any data push: the app shows the message its own way (or with
+`Push.show`).
+
+**Web.** The page's service worker runs the app's module for its pushes, named in the bundle task as a worker of
+`everyuiWebWorkers` (its glue, its .wasm, its Scala.js or a plain script) and handed to `WebApp.write` after the
+workers' files are written:
+
+```scala
+everyuiWebWorkers += WebWorker("push", entry = Some("voidcraft.PushModule"),
+  scripts = Seq(WebAsset(mls / "voidcraft_mls.js", "voidcraft_mls.js")),
+  wasm = Some(WebAsset(mls / "voidcraft_mls_bg.wasm", "voidcraft_mls_bg.wasm")))
+// in the bundle task:
+everyuiWebWorkerFiles.value.writeTo(out)
+val push = WebPushModule(everyuiWebWorkers.value.find(_.name == "push").get, standInBody = "New message")
+WebApp.write(out, manifest, version, Some(push.json(out, manifest.name)))
+WebBundle.seal(out)
+```
+
+- **Loading.** sw.js imports the module's scripts, then its Scala.js, as it starts (`importScripts`, each named with
+  `?v=` of its bytes, so a new build of the module is a new service worker; sealed, under `a/<hash>/` with the rest,
+  sw.js rewritten to name them), and starts its .wasm at the first ask (`WasmInit.Bindgen` or `Instantiate`, as a
+  dedicated worker's). The files are the bundle's own, listed in its manifest as the worker's, so a strict page's
+  verifier sees every one; sw.js itself is answered with no policy of its own (`BundlePolicy.headers`, role
+  `service-worker`), so the module compiles its .wasm there whatever the page's policy; the page's strict policy
+  (`worker-src 'self'`) registers sw.js as before. A module that fails to load is said once in the worker's console and
+  left out: every data push then shows its stand-in. The same worker may serve the page as a dedicated worker too
+  (`Worker("push")`), its entry telling which it is in.
+- **The contract**, for a module in plain JavaScript (`ServiceWorkerPush` writes it for one in Scala): it sets
+  `self.everyuiPush` to an object with any of
+  - `onPush(keys, context)`: a data push that arrived with no window of the app in sight, its keys as sent, every
+    value text (less `dataOnly`, `close` and `noticeStandIn`). It answers (or resolves to) the notice to show, an
+    object of a push's keys (`title`, `body`, `tag`, `path`, `noticeConversation`, `noticeSenderName`,
+    `noticeSenderPicture`, `actions` as an array or JSON text, the app's own keys for the tap and the buttons: what a
+    server sends), completed by the push's tag, path and group where it names none; `null` to show none of its own
+    (an open window, hidden, is handed the push as `Push.data`; with none open the stand-in is shown, as a browser
+    shows something for every push); or `{standIn: true}`.
+  - `onReply({id, text, message}, context)`: a reply typed into a notification, `text` its words, `message` the
+    notification's push as the worker reads it (`title`, `body`, `path`, `tag`, `data`, its conversation's keys,
+    `actions`). It sends the reply itself (sealed); it answers a notice to show in the notification's place (the
+    conversation with the reply, or "Not sent"), or `null`.
+  - `onAction({id, text, message}, context)`: a button that runs in the background (`background: true`: Mark read),
+    answered as `onReply` is.
+
+  `context` is `{wasm, windows}`: `wasm()` a promise of the module's started WebAssembly (what wasm-bindgen's start
+  answered, or the module's exports), `windows` how many windows of the app are open. Where the module has no
+  `onReply` or `onAction`, a reply or a button goes to a window of the app as before (`Push.acted`, or the app
+  opened with it in its address); where it has one, it runs in the worker whether or not a window is open, and an
+  open window is told only that it was handled (`Push.handled`, never `Push.acted`, so the page does not send it
+  again).
+- **In Scala** (`everyui.worker.ServiceWorkerPush`, everyui-web), the module's entry:
+
+  ```scala
+  object PushModule {
+    def main(args: Array[String]): Unit =
+      if (ServiceWorkerPush.inServiceWorker) ServiceWorkerPush.serve(
+        onPush = keys => ServiceWorkerPush.wasm().flatMap(mls => Sealed.open(mls, keys)),   // Task[DataPushNotice]
+        onReply = Some(a => Sealed.send(a).map(sent => if (sent) ReplyOutcome.ReplyClosed else ReplyOutcome.ReplyFailed())),
+        onAction = Some(a => Sealed.markRead(a.message.data("conversationId"))))
+      else WorkerSide.serve(Crypto.handler)    // the same entry as the page's dedicated worker
+  }
+  ```
+
+  The handlers' tasks are rapid's, as a dedicated worker's are. `ReplyUpdated(message)` shows `message`,
+  `ReplyFailed(note)` the push again, quietly, with "Not sent: ..." (`note` where it is not ""), and `ReplyShown` and
+  `ReplyClosed` nothing (the browser took the notification away as the reply was sent). Only what the module's code
+  reaches is linked into it: the push's types (`PushMessage`, `PushAction`, `DataPushNotice`), not the page's runtime.
+  It must not touch `Push`, `Platform` or a component, which want a window.
+- **The stand-in rule.** A push subscription is `userVisibleOnly`: every push must show a notification unless a window
+  of the app is in sight. So where the module throws, rejects, has no `onPush`, did not load, answers `{standIn: true}`
+  or a notice with nothing to show, or does not answer within its time (`WebPushModule.answerWithin`, 8 s by default),
+  the worker shows the stand-in: the push's own keys, its title (else `WebPushModule.standInTitle`, the app's name
+  where that is "") and its body (else, where it had neither, `standInBody`, "New notification" by default), and an
+  open window is handed the push too where the module failed. A window in sight is handed the push (`Push.data`) and
+  the module is not asked: the page shows the message its own way. Without a module, all of it is as before.
+- **Time.** The worker waits for `onPush` up to `answerWithin`, then shows the stand-in. A browser keeps a service
+  worker alive for an event a few minutes at most (Chrome five), and Safari ends a subscription whose pushes show
+  nothing promptly, so keep it short. A message decrypted later is shown with the same tag from the page, or from the
+  next push.
+- **Replies in the notification** need a browser that takes text in one (Chrome's action `type: "text"`, on some
+  systems only; not Firefox or Safari), where the module's `onReply` hears it; elsewhere
+  Reply is a plain button that opens the app at the push's path, as before. Buttons show in Chrome and Edge, at most
+  two; Firefox and Safari show none.
+
+**Apple, the desktop, a Roku, an Apple TV**: no push here (an iPhone app of its own would decrypt in a Notification
+Service Extension, `UNNotificationServiceExtension`, which has about 30 seconds). `onPushNotice` is never called;
+`Push.show` shows nothing.
+
+`demo=background`'s "Sealed pushes" pushes, in three seconds, sealed messages as a server sends them, on Android:
+ExampleBackground's `onPushNotice` shows Ann's message in its own words in the conversation "example:sealed" with
+Reply and Mark read, the second's reply answered `ReplyFailed`; one it cannot open (`StandInNotice`) and one too slow
+(twelve seconds) show the push's stand-in, "Example", "New message". `webcheck`'s PushModuleCheck runs the web's in
+Chrome (tools/check.sh, "web: the service worker's push module"), and WebAppPushModuleSpec (seo) the worker's routing
+in Node.
 
 
 ## The app's own notifications and the unread badge (`Platform.showNotice`, `Platform.setBadge`)

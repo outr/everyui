@@ -28,7 +28,8 @@ import java.util.regex.{Matcher, Pattern}
   * `bundle-manifest.json` (`WebBundleManifest`) every file with its SHA-256, type and role, for a host's integrity
   * checks and Content-Security-Policy (everyui-seo's `BundleManifest` and `BundlePolicy`). The workers' files
   * (`WebWorkerFiles`, in everyui-workers/) and the app's own assets (`WebAsset`) are in directories, so they move
-  * under the base with the rest, and the page's `<meta name="everyui-worker">` with them. Last, every
+  * under the base with the rest, and the page's `<meta name="everyui-worker">` with them, and the service worker's
+  * push module's files (`WebPushModule`, 0.1.98) in sw.js with them, which changes its bytes and so the worker. Last, every
   * text file is compressed beside itself (`precompress`), unless `compress` is false (for a development build, where
   * Brotli at its best takes seconds over a large unminified main.js).
   *
@@ -79,7 +80,13 @@ object WebBundle {
     val manifest = new File(out, "manifest.webmanifest")
     if (manifest.isFile) write(manifest, intoBase(new String(read(manifest), UTF_8)))
     val worker = new File(out, "sw.js")
-    if (worker.isFile) write(worker, new String(read(worker), UTF_8).replaceFirst("const CACHE = 'everyui-[^']*';", s"const CACHE = 'everyui-$bundle';"))
+    if (worker.isFile) {
+      val cached = new String(read(worker), UTF_8).replaceFirst("const CACHE = 'everyui-[^']*';", s"const CACHE = 'everyui-$bundle';")
+      // the push module's files (WebPushModule, in everyui-workers/) named in their new places, and nothing else of it
+      val module = Pattern.compile("(?m)^const PUSH = .*$").matcher(cached)
+      write(worker, if (module.find()) cached.substring(0, module.start) + intoBase(module.group) + cached.substring(module.end)
+        else cached)
+    }
 
     val immutable = base +: renamed.map(_._2)
     val revalidate = out.listFiles().map(f => if (f.isDirectory) f.getName + "/" else f.getName)

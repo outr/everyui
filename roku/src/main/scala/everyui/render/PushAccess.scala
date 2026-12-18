@@ -1,7 +1,7 @@
 package everyui.render
 
 import everyui.Permission
-import everyui.push.{PushAnswer, PushChannel}
+import everyui.push.{PushAnswer, PushChannel, PushMessage}
 
 /** Push notifications (`everyui.push.Push`). A television's platform gives an app no push notifications, so there
   * are none here: `supported` is false, the permission is refused, and a subscription answers at once as
@@ -26,4 +26,7 @@ object PushAccess {
   def channelSettings(id: String, done: Boolean => Unit): Unit = done(false)
 
   def deliver(data: Map[String, String]): Unit = ()
+
+  /** No push notifications to show one as (`Push.show`): answered at once, nothing shown. */
+  def show(message: PushMessage, done: () => Unit): Unit = done()
 }

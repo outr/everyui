@@ -9,8 +9,8 @@ import android.os.{Build, Bundle, Handler, Looper}
 import everyui.Permission
 import everyui.activity.ServiceRuntime
 import everyui.background.Background
-import everyui.push.{ConversationLine, LargeIcon, Push, PushAction, PushAnswer, PushButton, PushChannel, PushConversation,
-  PushFormat, PushMessage, PushToken, ReplyOutcome}
+import everyui.push.{ConversationLine, DataPushNotice, LargeIcon, Push, PushAction, PushAnswer, PushButton, PushChannel,
+  PushConversation, PushFormat, PushMessage, PushToken, ReplyOutcome}
 import java.util.concurrent.{CountDownLatch, TimeUnit}
 import scala.jdk.CollectionConverters.*
 
@@ -33,7 +33,9 @@ import scala.jdk.CollectionConverters.*
   * message ("noticeConversation") is posted as the conversation's, stacked with its recent messages
   * (`ConversationNotices`). A picture inside a message ("noticeImage", `NoticeImages`) shows in its conversation's
   * message, else under its words (BigPictureStyle), kept as a file until nothing shown names it (`NoticeFiles`); its
-  * "visibility" is what a locked screen shows of it (`NoticeLock`). */
+  * "visibility" is what a locked screen shows of it (`NoticeLock`). A data push the app words itself
+  * (`BackgroundApp.onPushNotice`, a decrypted message) and a push the app shows itself (`Push.show`) are posted as a
+  * push the server sent with those words: the same channel, conversation, buttons and replies. (0.1.98) */
 object PushAccess {
   /** A notification's button that runs in the background, as `BackgroundReceiver` hears it. */
   val actionIntent = "everyui.push.ACTION"
@@ -437,6 +439,11 @@ object PushAccess {
       // a conversation's with the reply, then the message as its newest
       case ReplyOutcome.ReplyUpdated(message) =>
         show(context, message, Some(at), if (message.conversation.nonEmpty) action.text.toVector else Vector.empty)
+      // posted again as it was, the reply under it marked as not sent ("Not sent: ..."), the person's own in a
+      // conversation
+      case ReplyOutcome.ReplyFailed(note) =>
+        val marked = action.text.map(t => ReplyOutcome.failedText(note, PushCopy.word("push.notSent"), t))
+        show(context, action.message, Some(at), marked.toVector, own = false)
     }
     catch { case t: Throwable => Platform.logError("push: the notification replied to not updated", t) }
   }
@@ -467,16 +474,60 @@ object PushAccess {
     }
   }
 
-  /** A data push: `Push.data` while the app is in front, else the app's `BackgroundApp.onPush`, made ready in this
-    * process where it is not (a process started for the message), held to the receiver's deadline. Nothing is shown. */
+  /** A data push: `Push.data` while the app is in front, else the app's `BackgroundApp.onPushNotice` (`onPush` by
+    * default), made ready in this process where it is not (a process started for the message), held to the receiver's
+    * deadline. What it answers is shown once it has (`noticed`): its notice, the push's stand-in, or nothing, as
+    * `DataPushNotice.shown` says; one that has not answered by the deadline shows the stand-in where the push asks for
+    * one ("noticeStandIn"), else nothing. `held` (`PushService`'s own thread) posts it on that thread, before
+    * `onMessageReceived` returns and Firebase lets the process go; otherwise (`deliver`, on the main thread) it is
+    * posted as soon as it has answered. */
   private def dataArrived(context: Context, sent: Map[String, String], held: Boolean): Unit = {
     val front = inFront()
     if (!front && Background.supported) BackgroundAccess.start(context)
     val heard = new CountDownLatch(1)
-    BackgroundAccess.run("push data", Push.dataArrived(sent, front), BackgroundAccess.receiverDeadline, ())(_ =>
-      heard.countDown())
-    if (held) heard.await(BackgroundAccess.receiverDeadline + 1000L, TimeUnit.MILLISECONDS)
+    val answer = new java.util.concurrent.atomic.AtomicReference[Option[DataPushNotice]](None)
+    BackgroundAccess.run[Option[DataPushNotice]]("push data", Push.dataArrived(sent, front).map(a => Option(a)),
+      BackgroundAccess.receiverDeadline, None) { a =>
+      if (held) {
+        answer.set(a)
+        heard.countDown()
+      }
+      else noticed(context, sent, a, held = false)
+    }
+    if (held) {
+      heard.await(BackgroundAccess.receiverDeadline + 1000L, TimeUnit.MILLISECONDS)
+      noticed(context, sent, answer.get, held = true)
+    }
   }
+
+  /** What the app answered for the data push `sent` shown (`DataPushNotice.shown`), as a push of those words would be:
+    * on this thread where it is `PushService`'s own (`held`, its pictures fetched here within their time), else as
+    * `show` posts one. */
+  private def noticed(context: Context, sent: Map[String, String], answer: Option[DataPushNotice], held: Boolean): Unit =
+    try {
+      val name = context.getPackageManager.getApplicationLabel(context.getApplicationInfo).toString
+      DataPushNotice.shown(sent, answer, name, PushCopy.word("push.newNotification")).foreach { m =>
+        Platform.log("push: data push shown as " + (answer match {
+          case Some(DataPushNotice.NoticeOf(n)) if DataPushNotice.worded(n) => "the app's notice"
+          case _ => "its stand-in"
+        }))
+        if (held) post(context, m, None, Vector.empty, own = true) else show(context, m)
+      }
+    }
+    catch { case t: Throwable => Platform.logError("push: a data push's notice not posted", t) }
+
+  /** `message` shown as a push the server had sent (`Push.show`), from any thread, with the app open or closed, and
+    * `done` on the main thread once it is posted: off the main thread, where its pictures are fetched within their
+    * time (`NoticePicture`), so `done` waits for them. */
+  def show(message: PushMessage, done: () => Unit): Unit =
+    (try Some(ServiceRuntime.context) catch { case _: IllegalStateException => None }) match {
+      case None =>
+        Platform.log("push: no notification shown, the runtime not started")
+        done()
+      case Some(context) => NoticePicture.later("push: notification not posted", () =>
+        try post(context, message, None, Vector.empty, own = true)
+        finally main.post(() => done()))
+    }
 
   /** `data` handled as `PushService` handles a data message (`Push.deliver`), on the main thread, so not held. */
   def deliver(data: Map[String, String]): Unit = handle(ServiceRuntime.context, data, None, None, None, held = false)

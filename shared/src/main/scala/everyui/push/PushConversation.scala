@@ -36,6 +36,13 @@ case class PushConversation(id: String, title: String = "", picture: Option[Stri
   /** `picture` where it is one to fetch. */
   def fetchedPicture: Option[String] = picture.filter(PushMessage.fetchable).map(_.trim)
 
+  /** `noticeSenderPicture` where a device shows it: one to fetch, or a picture given whole (`PushMessage.inlinePicture`,
+    * a face an app that decrypted the message has as bytes). (0.1.98) */
+  def shownSender: Option[String] = senderPicture.filter(PushMessage.pictured).map(_.trim)
+
+  /** `picture` where a device shows it: one to fetch, or one given whole. (0.1.98) */
+  def shownPicture: Option[String] = picture.filter(PushMessage.pictured).map(_.trim)
+
   /** The keys and values it is sent with. */
   def fields: Map[String, String] = Map("noticeConversation" -> id, "noticeConversationTitle" -> title,
     "noticeConversationPicture" -> picture.getOrElse(""), "noticeSenderName" -> senderName,

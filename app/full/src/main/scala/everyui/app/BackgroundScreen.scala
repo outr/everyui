@@ -28,7 +28,9 @@ import reactify.*
   * each (channelImportance), and the loud one's settings opened (Push.openChannelSettings); a one-time code pushed in
   * three seconds, whose Copy puts it on the clipboard with the app closed, and the clipboard read; data pushes
   * (Push.deliver), heard by Push.data in front and by ExampleBackground.onPush otherwise, one slow, one handing a
-  * long sync to expedited work, and one delivered from work with the app killed; places, off until turned on (the
+  * long sync to expedited work, and one delivered from work with the app killed; sealed pushes shown in the app's own
+  * words (ExampleBackground.onPushNotice) with Reply and Mark read, one whose reply is not sent, and two shown as their
+  * stand-in; places, off until turned on (the
   * location with the app closed asked for, then `Visits` started), and where the device is read from work. Under each, what
   * ExampleBackground has noted, read again every two seconds and as the app comes back. */
 class BackgroundScreen extends UIScreen {
@@ -120,6 +122,11 @@ class BackgroundScreen extends UIScreen {
           Work.once("example.datapush", delay = 10.0, data = Map("sync" -> "mail", "from" -> "work"))
           synced @= "Delivered from work in 10 s: kill the app (am kill) meanwhile"
         })),
+      section("Sealed pushes, shown in the app's words, in 3 s", synced)(
+        new Button("A sealed message", () => push(sealedPush("m1", ""))),
+        new Button("Another, its reply not sent", () => push(sealedPush("m2", "") + ("after" -> "fail"))),
+        new Button("One it cannot open", () => push(sealedPush("m3", "fail"))),
+        new Button("One too slow to open", () => push(sealedPush("m3", "slow")))),
       section("Channels and their importance", channeled)(
         new Button("Declare quiet, normal and loud", () => declare()),
         new Button("Low, default and high pushes", () => importances()),
@@ -353,6 +360,13 @@ class BackgroundScreen extends UIScreen {
     }
     channeled @= "Pushing low, default, high, and low into high, from 3 s on"
   }
+
+  /** A sealed message's push, as a server sends one it cannot read (`dataOnly`, its own words "New message", the
+    * stand-in asked for): ExampleBackground.onPushNotice shows it in the words only the device has, or `decrypt`
+    * ("fail", "slow") has it shown as its stand-in. */
+  private def sealedPush(id: String, decrypt: String): Map[String, String] = Map("dataOnly" -> "true", "title" -> "Example",
+    "body" -> "New message", "tag" -> "example:sealed", "path" -> "/background", "noticeStandIn" -> "true",
+    "sealed" -> id, "decrypt" -> decrypt).filter((_, v) => v.nonEmpty)
 
   /** A push delivered in three seconds as the push service would (Push.deliver), time to leave the app first. */
   private def push(data: Map[String, String]): Unit = {

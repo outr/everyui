@@ -96,20 +96,39 @@ object Push {
   def openChannelSettings(id: String): Task[Boolean] =
     Task.async[Boolean](done => PushAccess.channelSettings(id, done))
 
+  /** A reply or a button that runs in the background, handled with a window of the app open by the code the web's
+    * service worker runs for the app (`WebPushModule`, `ServiceWorkerPush`): the module sent the reply, so the page
+    * is told only to show what became of it, never to send it again. Its `text` is the reply's words. Nothing hears
+    * it elsewhere: on Android the app's `BackgroundApp` handles a reply with the app open as with it closed. (0.1.98) */
+  val handled: Channel[PushAction] = Channel[PushAction]
+
+  /** `message` shown as a push notification, as a push the server had sent with these words would be shown on this
+    * device, from anywhere the app's code runs: the app's `BackgroundApp` (a decrypted message shown from expedited
+    * work, `Work.once`, or from `onPushReply`), or its screens. The conversation's notice it names
+    * (`PushMessage.conversation`) is stacked with that conversation's others, its buttons and a reply typed into it
+    * reach `onPushAction` and `onPushReply` as a push's do, its faces are fetched (or decoded where given whole), and
+    * the task answers once it is posted, so the platform holds the process until then. It is shown whether or not the
+    * app is in front (an app in front usually shows a message its own way). On Android the push's channel and
+    * look, as `PushService` posts one; on the web through the page's service worker (`WebApp.write`'s), which shows it
+    * as it shows a push; nothing on the desktop, a Roku or an Apple TV, where `Platform.showNotice` is the app's own
+    * notice. (0.1.98) */
+  def show(message: PushMessage): Task[Unit] = Task.async[Unit](done => PushAccess.show(message, () => done(())))
+
   /** A data push arrived, its keys as sent: heard by `data` where the app's screens are in front (`front`) or no
-    * `BackgroundApp` is made ready in the process, else by its `onPush`, whose task the platform holds the process
-    * for. */
-  private[everyui] def dataArrived(sent: Map[String, String], front: Boolean): Task[Unit] = {
+    * `BackgroundApp` is made ready in the process, else by its `onPushNotice` (which runs `onPush` by default), whose
+    * task the platform holds the process for. Answers what the app would have shown (`DataPushNotice`), `NoNotice` for
+    * `data`. */
+  private[everyui] def dataArrived(sent: Map[String, String], front: Boolean): Task[DataPushNotice] = {
     val keys = PushMessage.dataOf(sent)
     val said = "push: data push (" + keys.keys.toList.sorted.mkString(", ") + ") to "
     Background.app match {
       case Some(app) if !front =>
         Platform.log(said + "onPush")
-        app.onPush(keys)
+        app.onPushNotice(keys)
       case _ =>
         Platform.log(said + "Push.data")
         data @= keys
-        Task.unit
+        Task.pure(DataPushNotice.NoNotice)
     }
   }
 

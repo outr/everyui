@@ -133,16 +133,17 @@ object PushMessage {
       (text("title").isEmpty && text("body").isEmpty && (text("close").isEmpty || dataOf(sent).nonEmpty))
   }
 
-  /** What a data push hands the app: its keys and values as sent, less `dataOnly`, `close` and what the push service
-    * adds itself (keys from "google." and "gcm."). */
+  /** What a data push hands the app: its keys and values as sent, less `dataOnly`, `close`, `noticeStandIn`
+    * (`DataPushNotice.standInKey`) and what the push service adds itself (keys from "google." and "gcm."). */
   def dataOf(sent: Map[String, String]): Map[String, String] =
-    sent.filter((k, _) => k != dataOnlyKey && k != "close" && !k.startsWith("google.") && !k.startsWith("gcm."))
+    sent.filter((k, _) => k != dataOnlyKey && k != "close" && k != DataPushNotice.standInKey &&
+      !k.startsWith("google.") && !k.startsWith("gcm."))
 
   /** The keys a push's data says what it is with; the rest are its `data`. */
   val keys: Set[String] = Set("title", "body", "path", "tag", "renotify", "close", "actions", "group", "groupSummary",
     "lines", "silent", "channel", "channelName", "channelGroup", "channelGroupName", "channelImportance",
-    "format", "noticeIcon", "noticeColor", "noticePicture", dataOnlyKey) ++ PushConversation.keys ++ NoticeImage.keys ++
-    NoticeVisibility.keys
+    "format", "noticeIcon", "noticeColor", "noticePicture", dataOnlyKey, DataPushNotice.standInKey) ++
+    PushConversation.keys ++ NoticeImage.keys ++ NoticeVisibility.keys
 
   /** A push from its data as the server sent it, every value text (an FCM data message's): its title, body, path,
     * tag, renotify ("true"), its buttons (`PushButton.parse` of "actions"), its group, whether it is the group's
@@ -192,6 +193,24 @@ object PushMessage {
     val rest = if (t.startsWith("https://")) t.drop(8) else if (t.startsWith("http://")) t.drop(7) else ""
     rest.nonEmpty && !rest.startsWith("/")
   }
+
+  /** Whether `url` is a picture given whole, as its bytes: a `data:` URL of a PNG, JPEG, WebP or GIF in base64
+    * (`data:image/png;base64,...`), which a device decodes rather than fetches. What an app shows from a push it
+    * decrypted names a face so (`PushConversation.senderPicture`, `noticePicture`), where the face is no address the
+    * device may fetch. At most `inlineMost` characters (a face of about 24 KB): it is kept on the notification with
+    * each of the conversation's messages, which Android limits in size. (0.1.98) */
+  def inlinePicture(url: String): Boolean = {
+    val t = url.trim.toLowerCase
+    t.length <= inlineMost && inlineTypes.exists(k => t.startsWith("data:image/" + k + ";base64,"))
+  }
+
+  /** The longest picture given whole (`inlinePicture`), in characters. */
+  val inlineMost: Int = 32768
+
+  /** Whether `url` is a picture a device shows: one it fetches (`fetchable`) or one given whole (`inlinePicture`). */
+  def pictured(url: String): Boolean = fetchable(url) || inlinePicture(url)
+
+  private val inlineTypes = List("png", "jpeg", "jpg", "webp", "gif")
 
   private val hexDigits = "0123456789abcdef"
 

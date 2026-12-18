@@ -3,6 +3,7 @@ package everyui.render
 import android.content.Context
 import android.graphics.{Bitmap, BitmapFactory}
 import android.os.Looper
+import everyui.push.PushMessage
 import java.io.ByteArrayOutputStream
 import java.net.{HttpURLConnection, URL}
 import java.util.concurrent.{Callable, Executors, ThreadFactory, TimeUnit}
@@ -39,7 +40,8 @@ private[render] object NoticePicture {
   def offMain: Boolean = !onMain
 
   /** Whether `url`'s picture is to hand now: fetched already, or fetched here, off the main thread. */
-  def ready(context: Context, url: String): Boolean = !onMain || cached(key(context, url)).nonEmpty
+  def ready(context: Context, url: String): Boolean =
+    !onMain || PushMessage.inlinePicture(url) || cached(key(context, url)).nonEmpty
 
   /** `task` run off the main thread, where a picture may be fetched, any failure logged. */
   def later(what: String, task: () => Unit): Unit = pool.execute(() =>
@@ -49,7 +51,14 @@ private[render] object NoticePicture {
   def of(context: Context, url: String): Option[Bitmap] = {
     val at = key(context, url)
     cached(at).orElse {
-      if (onMain) None
+      // a picture given whole (a data: URL, PushMessage.inlinePicture): decoded here, on any thread
+      if (PushMessage.inlinePicture(url)) {
+        val (width, height) = size(context)
+        val got = fromData(url, width, height)
+        got.foreach(b => kept.synchronized(kept.put(at, b)))
+        got
+      }
+      else if (onMain) None
       else {
         val (width, height) = size(context)
         val task = pool.submit(new Callable[Option[Bitmap]] {
@@ -94,6 +103,22 @@ private[render] object NoticePicture {
       }
     }
     finally connection.disconnect()
+  }
+
+  /** The picture a `data:` URL gives whole, its base64 decoded, at the large icon's size; None where it is past `most`
+    * or not a picture. */
+  private def fromData(url: String, width: Int, height: Int): Option[Bitmap] = try {
+    val t = url.trim
+    val bytes = android.util.Base64.decode(t.substring(t.indexOf(',') + 1), android.util.Base64.DEFAULT)
+    if (bytes.length > most) {
+      Platform.log("notice: a picture given whole not shown, past " + most.toString + " bytes")
+      None
+    }
+    else decode(bytes, width, height)
+  }
+  catch { case _: IllegalArgumentException =>
+    Platform.log("notice: a picture given whole not shown, its base64 unreadable")
+    None
   }
 
   // its bytes, None past `most`

@@ -35,7 +35,7 @@ private[render] object ConversationNotices {
   def supported: Boolean = Build.VERSION.SDK_INT >= 24
 
   /** The pictures a conversation's notice shows, to fetch before it is posted. */
-  def pictures(c: PushConversation): List[String] = c.fetchedSender.toList ::: c.fetchedPicture.toList
+  def pictures(c: PushConversation): List[String] = c.shownSender.toList ::: c.shownPicture.toList
 
   /** `builder` made conversation `c`'s notification, posted as `tag` and `id`, with `added` its newest messages and the
     * conversation's recent ones before them; `title` the notice's own, `path` where its shortcut opens the app, `group`
@@ -67,7 +67,7 @@ private[render] object ConversationNotices {
       style.setGroupConversation(c.isGroup)
       builder.setStyle(style)
       // a group's picture where Android has no shortcut's to head it with
-      if (c.isGroup) picture(context, c.fetchedPicture, icon, color, label).foreach(b => builder.setLargeIcon(b))
+      if (c.isGroup) picture(context, c.shownPicture, icon, color, label).foreach(b => builder.setLargeIcon(b))
     }
     else if (Build.VERSION.SDK_INT >= 24) {
       val style = new Notification.MessagingStyle(Words.you)
@@ -165,7 +165,7 @@ private[render] object ConversationNotices {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
         .putExtra("everyui.push", true).putExtra("everyui.push.tag", tag)
       path.foreach(p => launch.putExtra("path", p))
-      val face = c.fetchedPicture.orElse(if (c.isGroup) None else c.fetchedSender)
+      val face = c.shownPicture.orElse(if (c.isGroup) None else c.shownSender)
       val info = new ShortcutInfo.Builder(context, id)
         .setShortLabel(label)
         .setLongLabel(label)

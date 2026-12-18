@@ -268,6 +268,16 @@ web_notices() {
   echo "kept or silent as their importance says; Open and Pause shown and handed back to their work"
 }
 
+# the web app's service worker with a push module (WebPushModule) in a headless Chrome, a page of its own
+# (webcheck's PushModuleCheck): data pushes delivered with no window of the app open shown in the module's words, or
+# as their stand-in where it throws, does not answer in time or answers with none; a push the page shows shown
+web_push_module() {
+  timeout 180 java -cp "$(cat webcheck/out/classpath.txt)" everyui.webcheck.PushModuleCheck \
+    > "$LOGS/web-push-module.log" 2>&1 || { grep "\[push-module\]" "$LOGS/web-push-module.log"; return 1; }
+  grep -q "\[push-module\] all passed" "$LOGS/web-push-module.log" || { grep "\[push-module\]" "$LOGS/web-push-module.log"; return 1; }
+  echo "the module's words with no window open; the stand-in where it throws, is late or answers none; Push.show"
+}
+
 input_desktop() {
   command -v xvfb-run > /dev/null || { echo "xvfb-run not found"; return 1; }
   timeout 20 xvfb-run -a -s "-screen 0 1280x720x24" \
@@ -713,6 +723,7 @@ if [ $BUILT = 1 ] && [ $WEB_BUILT = 1 ]; then
   run "web: forms as autofill and password managers see them" web-autofill.log web_autofill
   run "web: a right-to-left rail in the browser's own scroll" web-rtl-scroll.log web_rtl_scroll
   run "web: notices with an importance and buttons (demo=notices)" web-notices.log web_notices
+  run "web: the service worker's push module (decrypted pushes)" web-push-module.log web_push_module
 else
   skip "input: web (probe, then real DOM events)" "build failed"
   skip "input: desktop (probe)" "build failed"

@@ -2,7 +2,7 @@ package everyui.background
 
 import everyui.async.Task
 import everyui.location.VisitEvent
-import everyui.push.{PushAction, ReplyOutcome}
+import everyui.push.{DataPushNotice, PushAction, ReplyOutcome}
 
 /** The app's code that runs with no screen: an object the platform loads by name where the app is not running (on
   * Android, the manifest's meta-data "everyui.background", which sbt-everyui writes from `everyuiBackground`), whose
@@ -50,7 +50,8 @@ trait BackgroundApp {
   /** A reply typed into a push notification (`PushButton.input`), the words in `action.text`, app open or closed: a
     * reply goes on to the server in the background whatever the app shows, so it is heard here alone, never by
     * `Push.acted`. What becomes of the notification once it is handled: posted again with the reply under it
-    * (`ReplyShown`), taken away (`ReplyClosed`) or posted as another (`ReplyUpdated`). By default it goes to
+    * (`ReplyShown`), taken away (`ReplyClosed`), posted as another (`ReplyUpdated`), or posted again with the reply
+    * marked as not sent (`ReplyFailed`, 0.1.98: an encrypted reply that could not be sealed or sent). By default it goes to
     * `onPushAction` and is shown with the reply; one that has not answered in ten seconds is shown so too. */
   def onPushReply(action: PushAction): Task[ReplyOutcome] = onPushAction(action).map(_ => ReplyOutcome.ReplyShown)
 
@@ -61,6 +62,18 @@ trait BackgroundApp {
     * expedited work (`Work.once(key, expedited = true)`, which has minutes) and answers. The web, which runs no app
     * code with no window open, never calls it. */
   def onPush(data: Map[String, String]): Task[Unit] = Task.unit
+
+  /** A data push the app may show in its own words, as `onPush` hears it (with the app not in front, on Android with
+    * it closed): an end-to-end encrypted message fetched or decrypted here and answered as the notice to show
+    * (`DataPushNotice.NoticeOf`: "Ann", "Lunch on Friday?", as a conversation's, with Reply and Mark read), nothing
+    * (`NoNotice`), or the push's stand-in (`StandInNotice`: it could not be decrypted). The notice is shown as a push
+    * the server had sent with those words would be (`PushAccess`: its conversation stacked, its pictures fetched or
+    * given whole), so a reply typed into it reaches `onPushReply` and a background button `onPushAction`, the notice's
+    * own `data` with them. It has the ten seconds `onPush` has; answer within about five, so its faces have time to be
+    * fetched, else hand the work to expedited work and show it from there (`Push.show`). One that does not answer in
+    * time shows the push's stand-in where the push asks for one (`"noticeStandIn": "true"`), else nothing. By default
+    * it runs `onPush` and shows nothing, as before 0.1.98. (0.1.98) */
+  def onPushNotice(data: Map[String, String]): Task[DataPushNotice] = onPush(data).map(_ => DataPushNotice.NoNotice)
 
   /** The device started again, or the app was updated: what the platform forgot then (an ongoing notice) is put back
     * here. Scheduled work is kept through both and needs nothing. It may be heard with no restart (Android 15 tells

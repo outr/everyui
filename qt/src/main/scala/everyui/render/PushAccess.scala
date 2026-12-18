@@ -1,7 +1,7 @@
 package everyui.render
 
 import everyui.Permission
-import everyui.push.{PushAnswer, PushChannel}
+import everyui.push.{PushAnswer, PushChannel, PushMessage}
 
 /** Push notifications (`everyui.push.Push`). A desktop app has no push service to be woken by, and what it hears
   * while it runs comes over its own connection to its server; so there is no push here: `supported` is false, the
@@ -28,4 +28,7 @@ object PushAccess {
   def channelSettings(id: String, done: Boolean => Unit): Unit = done(false)
 
   def deliver(data: Map[String, String]): Unit = ()
+
+  /** No push notifications to show one as (`Push.show`): answered at once, nothing shown. */
+  def show(message: PushMessage, done: () => Unit): Unit = done()
 }

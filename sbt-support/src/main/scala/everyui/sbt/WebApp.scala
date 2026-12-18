@@ -14,15 +14,19 @@ import java.nio.file.Files
   * }}}
   *
   * It writes `manifest.webmanifest`, `sw.js` and `webapp.js` (which registers it) into `out`, and links them from `out/index.html`: the manifest, the theme
-  * colour and an Apple touch icon in its head, the service worker's registration before its body ends. The service
+  * colour and an Apple touch icon in its head, the service worker's registration before its body ends. With a push
+  * module (`push`: `Some(module.json(out, manifest.name))`, `WebPushModule`, 0.1.98), written after the workers' files
+  * (`WebWorkerFiles.writeTo`), the worker imports the app's own code for its pushes, which words a data push with no
+  * window open (a decrypted message) and takes the replies typed into its notifications. The service
   * worker is the least a browser asks for: it answers from the network, keeping what it fetched, so the app still opens
   * without one; `version` names its cache, so a new bundle starts a new one and the old is let go. A manifest with a
   * share target (`WebAppManifest.shareTarget`) has the worker take its POST shares, files and all (`worker`). Plain
   * Scala (and fabric's JSON), for an sbt build to compile in (CONSUMING.md). */
 object WebApp {
-  def write(out: File, manifest: WebAppManifest, version: String): Unit = {
+  def write(out: File, manifest: WebAppManifest, version: String, push: Option[fabric.Json] = None): Unit = {
     Files.write(new File(out, "manifest.webmanifest").toPath, manifest.json.getBytes(UTF_8))
-    Files.write(new File(out, "sw.js").toPath, worker(version, manifest.shareTargetJson).getBytes(UTF_8))
+    Files.write(new File(out, "sw.js").toPath,
+      worker(version, manifest.shareTargetJson, push).getBytes(UTF_8))
     Files.write(new File(out, "webapp.js").toPath, registration.getBytes(UTF_8))
     val page = new File(out, "index.html")
     Files.write(page.toPath, link(new String(Files.readAllBytes(page.toPath), UTF_8), manifest).getBytes(UTF_8))
@@ -99,9 +103,28 @@ object WebApp {
     * text and URL, under the names its params give, and its files, kept in a cache of their own ("everyui-shared", which a
     * new version keeps), and the browser sent to the target's action with `everyui-share=<token>` (303 See Other), where
     * `everyui.share.ShareTarget.received` reads them and lets them go; a share no page read in an hour goes with the
-    * next. */
-  def worker(version: String, shareTarget: Option[fabric.Json] = None): String = {
+    * next.
+    *
+    * And a push module (`push`, what `WebPushModule.json` says of it, 0.1.98): its scripts and its Scala.js imported
+    * as the worker starts (a module that fails to load is said once and left out), its WebAssembly started at the
+    * first ask (`self.everyuiPushModule.wasm()`), its handlers those it puts on `self.everyuiPush`. A data push that
+    * comes with no window of the app in sight is handed to its `onPush(keys, context)` (less `dataOnly`, `close` and
+    * `noticeStandIn`), whose answer, a push's keys, is shown as a push is (its tag, path and group the push's where it
+    * names none); `null` hands it to an open window as before, or shows its stand-in where none is open; `{standIn:
+    * true}`, a throw, a rejection or no answer within its time show the stand-in, the push's own keys as a
+    * notification titled with its title (else the module's `title`) and its body (else, where it had neither, the
+    * module's `body`), an open window handed the push too where it failed. A reply typed into a notification goes to
+    * its `onReply({id, text, message}, context)` and a background button to its `onAction`, where it has them, an open
+    * window told (`{everyui: "handled", ...}`) and nothing more sent; a notice either answers is shown in the
+    * notification's place. A page's `{everyui: "show", keys}` (`Push.show`) is shown as a push is, whatever is in
+    * sight. With no push module, all of it is as before. */
+  def worker(version: String, shareTarget: Option[fabric.Json] = None, push: Option[fabric.Json] = None): String = {
     val share = shareTarget.map(WebAppManifest.compact).getOrElse("null")
+    val module = push.map(WebAppManifest.compact).getOrElse("null")
+    // the glue's global, by its bare name where it is one (a top-level let is no property of self)
+    val global = push.collect { case o: fabric.Obj => o.value.get("global") }.flatten
+      .collect { case s: fabric.Str => s.value }.filter(_.matches("[A-Za-z_$][A-Za-z0-9_$]*"))
+    val glued = global.map(g => s"typeof $g === 'function' ? $g : self[PUSH.global]").getOrElse("self[PUSH.global]")
     s"""const CACHE = 'everyui-$version';
        |self.addEventListener('install', e => e.waitUntil(
        |  caches.open(CACHE).then(c => c.add('./')).catch(() => {}).then(() => self.skipWaiting())));
@@ -174,12 +197,12 @@ object WebApp {
        |  'noticeIcon', 'noticeColor', 'noticePicture', 'noticeConversation', 'noticeConversationTitle',
        |  'noticeConversationPicture', 'noticeSenderName', 'noticeSenderPicture', 'noticeIsGroup', 'dataOnly'];
        |KEYS.push('noticeImage', 'noticeImageType', 'visibility', 'publicTitle', 'publicBody');
+       |KEYS.push('noticeStandIn');
        |const yes = v => v === true || v === 'true';
        |${WebPushText.function}
-       |self.addEventListener('push', e => {
-       |  let m = {};
-       |  try { m = e.data ? e.data.json() : {}; } catch (x) { m = { body: e.data.text() }; }
-       |  // its buttons, an array or JSON text of one, and the rest of what it says as its data
+       |// a push's keys as the worker reads them: its buttons (an array or JSON text of one), its summary's lines, and the
+       |// rest of what it says as its data; what a window is handed and a notification keeps
+       |const read = m => {
        |  let actions = m.actions;
        |  if (typeof actions === 'string') { try { actions = JSON.parse(actions); } catch (x) { actions = []; } }
        |  actions = (Array.isArray(actions) ? actions : []).filter(a => a && a.id).map(a => ({ id: String(a.id),
@@ -193,7 +216,7 @@ object WebApp {
        |  const data = {};
        |  Object.keys(m).filter(k => !KEYS.includes(k))
        |    .forEach(k => { data[k] = typeof m[k] === 'string' ? m[k] : JSON.stringify(m[k]); });
-       |  const message = { title: String(m.title || ''), body: String(m.body || ''), path: m.path ? String(m.path) : null,
+       |  return { title: String(m.title || ''), body: String(m.body || ''), path: m.path ? String(m.path) : null,
        |    tag: m.tag ? String(m.tag) : null, renotify: yes(m.renotify), actions, data, group: m.group ? String(m.group) : null,
        |    summary: yes(m.groupSummary), lines, silent: yes(m.silent),
        |    format: String(m.format || '').trim().toLowerCase() === 'markdown' ? 'markdown' : 'plain',
@@ -209,55 +232,155 @@ object WebApp {
        |    noticeImageType: m.noticeImageType ? String(m.noticeImageType) : null,
        |    visibility: m.visibility ? String(m.visibility) : null, publicTitle: m.publicTitle ? String(m.publicTitle) : null,
        |    publicBody: m.publicBody ? String(m.publicBody) : null };
+       |};
+       |// a push shown as a notification: one with a tag (or a group: a browser stacks nothing, so a group shows as one) in
+       |// place of the one shown with it, sounding again only where it says so; a summary's lines under its body; a
+       |// reply's field where the browser has one (Chrome's type "text"; elsewhere it is a plain button)
+       |const display = m => {
+       |  const message = read(m);
        |  // a Markdown push shown as plain words, a notification showing no styles (the window is handed it as it was sent)
        |  const plain = t => message.format === 'markdown' ? pushText(t) : t;
+       |  const body = message.summary ? [message.body].concat(message.lines).map(plain).filter(l => l).join('\\n')
+       |    : plain(message.body);
+       |  const options = { body, data: message, silent: message.silent };
+       |  const tag = message.tag || message.group;
+       |  if (tag) { options.tag = tag; options.renotify = message.renotify && !message.silent; }
+       |  // its picture as the notification's icon, where the push names none of its own under "icon": a conversation's
+       |  // sender's face, or the conversation's, where it names none
+       |  const picture = message.noticePicture || message.noticeSenderPicture || message.noticeConversationPicture;
+       |  if (picture && !m.icon) options.icon = picture;
+       |  // the picture inside the message (noticeImage) shown large where the browser shows one (Chrome, Edge); its
+       |  // visibility on a locked screen is none of the page's, so read and left
+       |  if (message.noticeImage && /^https?:[/][/][^/]/i.test(message.noticeImage)) options.image = message.noticeImage;
+       |  // a copy button left out: a browser writes the clipboard only from a page, as the person acts in it
+       |  const actions = message.actions;
+       |  const shown = actions.filter(a => !a.copy);
+       |  if (shown.length) options.actions = shown.map(a => a.input
+       |    ? { action: a.id, title: a.label, type: 'text', placeholder: a.hint || a.label } : { action: a.id, title: a.label });
+       |  // a conversation's message titled with its sender and the conversation's title (PushConversation.heading)
+       |  const from = message.noticeSenderName || plain(message.title) || message.noticeConversationTitle || '';
+       |  const about = message.noticeConversationTitle || '';
+       |  const title = !message.noticeConversation ? plain(message.title)
+       |    : !about || about === from ? from : from ? from + ' \\u00b7 ' + about : about;
+       |  return self.registration.showNotification(title, options);
+       |};
+       |// the app's push module (WebPushModule): its scripts and its Scala.js imported as the worker starts, its WebAssembly
+       |// started at the first ask, its handlers those it puts on self.everyuiPush; none where the app has none
+       |const PUSH = $module;
+       |let pushBroken = null;
+       |let pushStarted = null;
+       |const pushStart = async () => {
+       |  const url = new URL(PUSH.wasm, self.location.href).href;
+       |  if (PUSH.init === 'bindgen') {
+       |    const glued = $glued;
+       |    if (typeof glued !== 'function') throw new Error('its scripts define no ' + PUSH.global + ' to start its WebAssembly');
+       |    return glued({ module_or_path: url });
+       |  }
+       |  const response = await fetch(url);
+       |  if (!response.ok) throw new Error(url + ' answered ' + response.status);
+       |  const type = (response.headers.get('Content-Type') || '').split(';')[0].trim();
+       |  const made = type === 'application/wasm' && typeof WebAssembly.instantiateStreaming === 'function'
+       |    ? await WebAssembly.instantiateStreaming(response, {}) : await WebAssembly.instantiate(await response.arrayBuffer(), {});
+       |  return made.instance.exports;
+       |};
+       |// the module's WebAssembly, started once (tried again at the next ask where it failed)
+       |const pushWasm = () => {
+       |  if (!PUSH || !PUSH.wasm) return Promise.reject(new Error('the push module has no WebAssembly'));
+       |  if (!pushStarted) pushStarted = pushStart().catch(x => { pushStarted = null; throw x; });
+       |  return pushStarted;
+       |};
+       |if (PUSH) {
+       |  self.everyuiPushModule = { name: PUSH.name, wasm: pushWasm, wasmUrl: PUSH.wasm };
+       |  try { importScripts.apply(self, PUSH.scripts.concat(PUSH.main ? [PUSH.main] : [])); }
+       |  catch (x) {
+       |    pushBroken = 'the push module did not load: ' + String((x && x.message) || x);
+       |    console.warn('[everyui] ' + pushBroken);
+       |  }
+       |}
+       |const pushSaid = x => String((x && x.message) || x);
+       |const pushHook = name => {
+       |  const hooks = self.everyuiPush;
+       |  return PUSH && hooks && typeof hooks[name] === 'function' ? hooks[name].bind(hooks) : null;
+       |};
+       |// what the module's `name` answers, { answer }, or { failed: why } where it has none, throws, rejects or does not
+       |// answer within its time
+       |const pushAsk = (name, arg, context) => new Promise(done => {
+       |  const hook = pushHook(name);
+       |  if (!hook) return done({ failed: pushBroken || 'the push module has no ' + name });
+       |  const timer = setTimeout(() => done({ failed: 'no answer from ' + name + ' in ' + PUSH.wait + ' ms' }), PUSH.wait);
+       |  const settle = said => { clearTimeout(timer); done(said); };
+       |  try { Promise.resolve(hook(arg, context)).then(answer => settle({ answer }), x => settle({ failed: pushSaid(x) })); }
+       |  catch (x) { settle({ failed: pushSaid(x) }); }
+       |});
+       |const pushContext = ours => ({ wasm: pushWasm, windows: ours.length });
+       |// the module's notice with the push's tag, path and group where it names none
+       |const pushCompleted = (from, notice) => {
+       |  const shown = Object.assign({}, notice);
+       |  ['tag', 'path', 'group'].forEach(k => { if (!shown[k] && from[k]) shown[k] = String(from[k]); });
+       |  return shown;
+       |};
+       |// the push's own keys as a notification: its title, else the module's; its body, else (where it had neither) the
+       |// module's
+       |const pushStandIn = sent => {
+       |  const shown = {};
+       |  Object.keys(sent).filter(k => k !== 'dataOnly' && k !== 'close' && k !== 'noticeStandIn')
+       |    .forEach(k => { shown[k] = sent[k]; });
+       |  const worded = !!(shown.title || shown.body);
+       |  shown.title = shown.title || PUSH.title || '';
+       |  shown.body = worded ? (shown.body || '') : (PUSH.body || '');
+       |  return shown;
+       |};
+       |// a data push with no window in sight: the module's notice shown; for none, an open window handed it, else the
+       |// stand-in; where it failed, the stand-in, and an open window handed it too
+       |const pushNotice = (sent, ours, to) => {
+       |  const keys = Object.assign({}, sent);
+       |  delete keys.noticeStandIn;
+       |  return pushAsk('onPush', keys, pushContext(ours)).then(said => {
+       |    const n = said.answer;
+       |    if (!said.failed && n && typeof n === 'object' && n.standIn !== true && (n.title || n.body || n.noticeImage))
+       |      return display(pushCompleted(sent, n));
+       |    if (!said.failed && (n === null || n === undefined) && to) return tell(to, { everyui: 'data', data: sent });
+       |    if (said.failed) {
+       |      console.warn('[everyui] a data push shown as its stand-in: ' + said.failed);
+       |      if (to) tell(to, { everyui: 'data', data: sent });
+       |    }
+       |    return display(pushStandIn(sent));
+       |  });
+       |};
+       |self.addEventListener('push', e => {
+       |  let m = {};
+       |  try { m = e.data ? e.data.json() : {}; } catch (x) { m = { body: e.data.text() }; }
        |  // those shown with a tag taken away (read elsewhere), and nothing more where that is all the push is
        |  const closing = m.close ? self.registration.getNotifications({ tag: String(m.close) })
        |    .then(shown => shown.forEach(n => n.close())) : Promise.resolve();
        |  // a data push (neither title nor body but more than a close, or dataOnly), its keys as sent, to a window of the
-       |  // app, in sight or not; never shown, so with none open nothing is (and the browser may show its own notice)
+       |  // app, in sight or not; never shown, so with none open nothing is (and the browser may show its own notice),
+       |  // unless the app has a push module, which words it with no window in sight
        |  const sent = {};
        |  Object.keys(m).filter(k => k !== 'dataOnly' && k !== 'close')
        |    .forEach(k => { sent[k] = typeof m[k] === 'string' ? m[k] : JSON.stringify(m[k]); });
        |  if (yes(m.dataOnly) || (!m.title && !m.body && (!m.close || Object.keys(sent).length)))
        |    return e.waitUntil(closing.then(() => windows()).then(list => {
        |      const ours = list.filter(c => c.url.startsWith(self.registration.scope));
-       |      const to = ours.find(c => c.focused || c.visibilityState === 'visible') || ours[0];
-       |      if (to) tell(to, { everyui: 'data', data: sent });
+       |      const seen = ours.find(c => c.focused || c.visibilityState === 'visible');
+       |      const to = seen || ours[0];
+       |      if (!PUSH || seen) { if (to) tell(to, { everyui: 'data', data: sent }); return undefined; }
+       |      return pushNotice(sent, ours, to);
        |    }));
        |  if (m.close && !m.title && !m.body) return e.waitUntil(closing);
        |  e.waitUntil(closing.then(() => windows()).then(list => {
        |    const seen = list.find(c => c.focused || c.visibilityState === 'visible');
-       |    if (seen) return tell(seen, { everyui: 'push', message });
-       |    // one with a tag (or a group: a browser stacks nothing, so a group shows as one) in place of the one shown with
-       |    // it, sounding again only where it says so; a summary's lines under its body; a reply's field where the browser
-       |    // has one (Chrome's type "text"; elsewhere it is a plain button)
-       |    const body = message.summary ? [message.body].concat(message.lines).map(plain).filter(l => l).join('\\n')
-       |      : plain(message.body);
-       |    const options = { body, data: message, silent: message.silent };
-       |    const tag = message.tag || message.group;
-       |    if (tag) { options.tag = tag; options.renotify = message.renotify && !message.silent; }
-       |    // its picture as the notification's icon, where the push names none of its own under "icon": a conversation's
-       |    // sender's face, or the conversation's, where it names none
-       |    const picture = message.noticePicture || message.noticeSenderPicture || message.noticeConversationPicture;
-       |    if (picture && !m.icon) options.icon = picture;
-       |    // the picture inside the message (noticeImage) shown large where the browser shows one (Chrome, Edge); its
-       |    // visibility on a locked screen is none of the page's, so read and left
-       |    if (message.noticeImage && /^https?:[/][/][^/]/i.test(message.noticeImage)) options.image = message.noticeImage;
-       |    // a copy button left out: a browser writes the clipboard only from a page, as the person acts in it
-       |    const shown = actions.filter(a => !a.copy);
-       |    if (shown.length) options.actions = shown.map(a => a.input
-       |      ? { action: a.id, title: a.label, type: 'text', placeholder: a.hint || a.label } : { action: a.id, title: a.label });
-       |    // a conversation's message titled with its sender and the conversation's title (PushConversation.heading)
-       |    const from = message.noticeSenderName || plain(message.title) || message.noticeConversationTitle || '';
-       |    const about = message.noticeConversationTitle || '';
-       |    const title = !message.noticeConversation ? plain(message.title)
-       |      : !about || about === from ? from : from ? from + ' \\u00b7 ' + about : about;
-       |    return self.registration.showNotification(title, options);
+       |    if (seen) return tell(seen, { everyui: 'push', message: read(m) });
+       |    return display(m);
        |  }));
        |});
        |self.addEventListener('message', e => {
        |  if (e.data && e.data.everyui === 'client' && e.source) tell(e.source, { everyui: 'client', id: e.source.id });
+       |  // a push the page shows (Push.show), its keys as sent, shown as a push is
+       |  if (e.data && e.data.everyui === 'show' && e.data.keys && typeof e.data.keys === 'object') {
+       |    const shown = display(e.data.keys).catch(x => console.warn('[everyui] a push the page showed was not: ' + pushSaid(x)));
+       |    if (typeof e.waitUntil === 'function') e.waitUntil(shown);
+       |  }
        |});
        |// a notice the page showed (Platform.showNotice) clicked: the window that showed it told and focused; or one of its
        |// buttons (data.actions): one that opens the app at a path tells the window that showed it (else the app's window
@@ -296,6 +419,19 @@ object WebApp {
        |  const chosen = e.action && Array.isArray(message.actions) ? message.actions.find(a => a.id === e.action) : null;
        |  if (chosen) {
        |    const text = chosen.input && typeof e.reply === 'string' ? e.reply : null;
+       |    // a reply typed into it, or a button that runs in the background, the push module's where it takes them: run
+       |    // here, an open window told it was handled, and the notice it answers shown in the notification's place
+       |    const asked = text !== null ? 'onReply' : chosen.background ? 'onAction' : null;
+       |    if (asked && pushHook(asked)) return e.waitUntil(windows().then(list => {
+       |      const ours = list.filter(c => c.url.startsWith(self.registration.scope));
+       |      return pushAsk(asked, { id: chosen.id, text, message }, pushContext(ours)).then(said => {
+       |        if (ours.length) tell(ours[0], { everyui: 'handled', id: chosen.id, message, text });
+       |        const n = said.answer;
+       |        if (said.failed) console.warn('[everyui] ' + asked + ' of ' + chosen.id + ': ' + said.failed);
+       |        else if (n && typeof n === 'object' && (n.title || n.body)) return display(pushCompleted(message, n));
+       |        return undefined;
+       |      });
+       |    }));
        |    let at = new URL(chosen.path || message.path || './', self.registration.scope);
        |    if (at.origin !== self.location.origin) at = new URL('./', self.registration.scope);
        |    return e.waitUntil(windows().then(list => {

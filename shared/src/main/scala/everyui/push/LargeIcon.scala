@@ -11,7 +11,7 @@ import everyui.font.MaterialIcon
   * circle of its colour, and a stack's children with their large icons where their small icon and colour are the
   * summary's. */
 enum LargeIcon {
-  /** The picture at an http or https URL. */
+  /** The picture at an http or https URL, or one given whole (a `data:` URL, `PushMessage.inlinePicture`). */
   case Picture(url: String)
   /** `icon` white on a circle of `color`. */
   case Glyph(icon: MaterialIcon, color: Color)
@@ -23,10 +23,11 @@ object LargeIcon {
   /** The colour a glyph's circle is where the notice names none: Material's grey 700. */
   val defaultColor: Color = new Color(0x61, 0x61, 0x61, 255)
 
-  /** The large icons to try, the first that is to hand shown: the picture where there is one to fetch, then the icon
-    * on its colour where it names one the font has; none, and Android shows none, where it has neither. */
+  /** The large icons to try, the first that is to hand shown: the picture where there is one to fetch or one given
+    * whole (`PushMessage.pictured`, 0.1.98), then the icon on its colour where it names one the font has; none, and
+    * Android shows none, where it has neither. */
   def choices(picture: Option[String], icon: Option[MaterialIcon], color: Option[Color]): List[LargeIcon] =
-    picture.filter(PushMessage.fetchable).map(u => Picture(u.trim)).toList :::
+    picture.filter(PushMessage.pictured).map(u => Picture(u.trim)).toList :::
       icon.filter(_.nonEmpty).map(i => Glyph(i, color.getOrElse(defaultColor))).toList
 
   def of(message: PushMessage): List[LargeIcon] =
