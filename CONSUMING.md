@@ -12075,6 +12075,30 @@ Over a `source` (any `ListSource`, a server's pages or a log's lines) rows are `
 knows its rows' heights itself without drawing them (`sized`, with `top(index)` and `indexAt(y)`: a log's wrapped
 lines). `dragAcross` reports a finger dragged across the rows, for a list whose rows scroll sideways themselves.
 
+#### Rows kept by key (`rowsByKey`)
+
+By default a row is its place: an item put in near the top hands every row after it the next item, so each is drawn
+again (a workspace added to a switcher of 125 rows rewrote some sixty of them). With `list.rowsByKey @= true` (a
+`Var[Boolean]`, off by default; the key is the list's own `keyOf`) a row stays with its item instead (0.1.96):
+
+- an item put in, taken out or moved before a row leaves the row as it is, moved to its item's new place and handed
+  nothing: only the items new get rows, made or taken from those put away, and a row whose item is gone is put away;
+- an item that changed under the same key is handed to its own row, where it is, as `replace` does;
+- the first row that shows keeps its place on the screen as items come and go above it (the scroll moves by their
+  height), except at the list's very start, which stays at its start so an item put in at the top shows;
+- the cursor and the choice follow their items; one whose item goes moves to the nearest left, the first after it,
+  else the last before it (on a list of many choices the choice goes with the cursor where nothing else chosen stays);
+- items with a key twice are told once to `Errors` (`VirtualList.rowsByKey`) and handed to the rows by place while they
+  have it; never a crash.
+
+Only the rows' places (their tops) change for the items that stay. A list over a `source` keeps its rows by place.
+
+```scala
+val switcher = new VirtualList[Workspace](workspaces, _.id, _.name, rowHeight = 44.0)(() => new WorkspaceRow)
+switcher.rowsByKey @= true
+workspaces @= workspaces().patch(1, Vector(added), 0)   // one row made (or reused), none rebound
+```
+
 #### A list of cards (an inbox)
 
 A list of cards set apart, each as tall as it draws, is a `VirtualList` with `measuredRows`: only the cards that show
@@ -12441,6 +12465,13 @@ chats.selected @= Some(current.id)
 
 A long press opens the menu where the platform turns it into a context-menu request (Android, JavaFX, and browsers that
 fire `contextmenu` on one). `demo=richlist` has 5000 in three sections.
+
+`chats.rowsByKey @= true` keeps each row with its line as the sections change, as `VirtualList`'s does (its list's own
+`Var`, off by default; "Rows kept by key"): a channel added to a team's list makes one row and hands nothing to the
+rows of the others, only the header (whose count changed) drawn again. An item's line the same as it was but for the
+other items of its section is kept as it was, so its row is not handed it again. A key held twice in a section is told
+once and the rows go by place. `selected` stays the app's: an item taken out that was chosen is the app's to choose
+again; the cursor goes to the nearest left.
 
 A section can have actions of its own (a workspace, a folder, a label): `sectionMenu` (`RichSection[T] =>
 List[MenuItem]`, empty by default) gives them, on its header. The secondary button opens them at the pointer (and only

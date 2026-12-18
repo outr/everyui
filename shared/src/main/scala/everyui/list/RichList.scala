@@ -144,6 +144,12 @@ class RichList[T](val sections: Var[Vector[RichSection[T]]], val keyOf: T => Str
   val list: VirtualList[RichLine[T]] = new VirtualList[RichLine[T]](lines, _.key,
     l => if (l.empty) "" else l.item.map(t => lookOf(t).title).getOrElse(l.groupHead.map(_.title).getOrElse(l.section.title)),
     rowSizes.tallHeight, measuredRows = true)(() => new RichRow[T](this))
+  /** Whether each row stays with its line, by key, as the sections change (`VirtualList.rowsByKey`, its list's own
+    * setting): an item put in or taken out of a section moves the rows after it rather than handing each the line now
+    * at its place, so a channel added to a team's list makes one row and rebinds none but its header's (whose count
+    * changed). An item whose line is the same but for its section's other items keeps the line it had, and its row
+    * is not handed it again. Off by default: rows by place, as they always were. */
+  def rowsByKey: Var[Boolean] = list.rowsByKey
   /** The field over the list that narrows it, with `search`: a search box on one line (`SearchField`). */
   val field: Option[SearchField] = if (search) Some(new SearchField(Words.search)) else None
 
@@ -326,6 +332,18 @@ class RichList[T](val sections: Var[Vector[RichSection[T]]], val keyOf: T => Str
     // each item's line, the first where it shows, as pairs made into a map in one go (a Roku's map copies itself for
     // each key added one at a time): reversed, so the first of an item's lines is the one kept
     lineOf = out.flatMap(l => l.item.map(t => keyOf(t) -> l.key).toList).reverse.toMap
+    // with rows kept by key (`rowsByKey`), an item's line that is the same as it was but for its section's other items
+    // (a channel added beside it) is the line it had, so its row, kept with it, is handed nothing: of its section an
+    // item's line is only ever asked the key and the group, which are the same
+    val had = lines.get
+    if (list.rowsByKey() && had.nonEmpty) {
+      val before = had.filter(_.item.nonEmpty).map(l => l.key -> l).toMap
+      out = out.map(l => if (l.item.isEmpty) l else before.get(l.key) match {
+        case Some(o) if !(o eq l) && o.section.key == l.section.key && o.section.group == l.section.group &&
+          l.copy(section = o.section) == o => o
+        case _ => l
+      })
+    }
     lines @= out
   }
 

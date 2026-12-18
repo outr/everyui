@@ -123,6 +123,15 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   /** Whether the rows are kept scrolled to their end as they come, go and are drawn at heights of their own, rather
     * than with the first that shows kept where it is: a chat's transcript while its newest message is in view. */
   val followsEnd: Var[Boolean] = own(Var(false))
+  /** Whether each row stays with its item, by its key (`keyOf`), as `items` change, rather than with its place: an item
+    * put in, taken out or moved before a row leaves the row showing what it showed, moved to the item's new place and
+    * not handed anything, so a workspace added near the top of a switcher makes one row (or takes one put away) and
+    * rebinds none. A row whose item is gone is put away; one whose item changed under the same key is handed the new
+    * value where it is, as `replace` does. The first row that shows keeps its place on the screen as rows come and go
+    * above it, and a list at its very start stays there, so an item put in at the top is shown. Items with a key twice
+    * are told once to `everyui.error.Errors` and handed to the rows by place. Off by default: rows by place, as they
+    * always were (CONSUMING.md, "Rows kept by key"). Not for a list over a `source`, whose rows are its places. */
+  val rowsByKey: Var[Boolean] = own(Var(false))
   /** What stands in a row whose item has not come from the `source`, sized to the row, which draws the cursor and the
     * selection under it (a `PlaceholderRow`): by default a faint bar (`VirtualList.blank`). None hands the app's own
     * row no item instead (`ListRow.item` None, `present` false), for a row that draws its own placeholder. */
@@ -1462,13 +1471,15 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   /** `change` made with the first row that shows kept where it is, when it is still in the list: where it was before
     * rows were drawn at heights of their own, if they were since; or the row `scrollTo` brought into view, where it
     * was brought. */
-  private def keepingPlace(change: => Unit): Unit = {
+  private def keepingPlace(change: => Unit, fromStart: Boolean = false): Unit = {
     val anchor = held.orElse(firstShowing())
     held = None
     change
     if (ownHeights && topsStale) retop()
-    // set once, where it ends up: whatever follows the scroll hears one move, not a step on the way
-    val kept = if (followsEnd()) furthest else aimed.flatMap { case (key, align, covered) => Some(indexOf(key))
+    // set once, where it ends up: whatever follows the scroll hears one move, not a step on the way (and a list kept by
+    // key at its very start kept there, `rowsByKey`, whatever `scrollTo` aimed at, so an item put in at the top shows)
+    val kept = if (followsEnd()) furthest else if (fromStart) 0.0
+      else aimed.flatMap { case (key, align, covered) => Some(indexOf(key))
       .filter(_ >= 0).map(i => aimAt(i, align, covered)) }.orElse(anchor.flatMap { case (key, dy) =>
       Some(indexOf(key)).filter(_ >= 0).map(i => top(i) - dy) }).getOrElse(offset())
     offset @= math.max(0.0, math.min(furthest, kept))
@@ -1593,7 +1604,8 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   def reindex(): Unit = if (source.nonEmpty) reread() else {
     val was = currentAt
     val before = shown
-    keepingPlace {
+    val keyed = rowsByKey()
+    keepingPlace({
       val base = items()
       shown = standIn match {
         case Some((at, t)) => base.patch(math.max(0, math.min(at, base.length)), Vector(t), 0)
@@ -1601,8 +1613,9 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
       }
       // the items both lead with: a few changed after them (an entry added to a chat) are taken in place, the keys,
       // heights, guesses and tops of those before kept, so that an entry added to a long transcript costs that entry
+      // (made again in one go after items with a key twice, whose places the keys kept in place no longer say)
       val same = VirtualList.leading(before, shown)
-      if (before.length + shown.length - same * 2 <= VirtualList.inPlace) {
+      if (!(keyed && twice) && before.length + shown.length - same * 2 <= VirtualList.inPlace) {
         var i = same
         while (i < before.length) {
           val key = keyOf(before(i))
@@ -1634,18 +1647,39 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
         if (ownHeights) stale(0)
         guesses = new Array[Double](0)
       }
+      // with rows kept by key, a key held twice (one place in `indexes` for two items) told once, and the rows handed
+      // out by place this time (where none is, the places kept in place from items that had one made again)
+      twice = false
+      if (keyed && indexes.size != shown.length) {
+        VirtualList.twiceIn(shown, keyOf) match {
+          case Some(key) =>
+            twice = true
+            if (!toldTwice) {
+              toldTwice = true
+              everyui.error.Errors.report("VirtualList.rowsByKey", "the key \"" + key + "\" is held by more than one " +
+                "item: the rows are handed out by place while it is")
+            }
+          case None => indexes = (0 until shown.length).toVector.map(i => keyOf(shown(i)) -> i).toMap
+        }
+      }
       // items put in before the rows made, all of them moved on by as many (an earlier page of a chat): each row
       // keeps its item at its new place, where each was handed the item now at its own and made again (a message's
       // words being selected by a drag were made again under the pointer, and the selection went). Items moved any
-      // other way are handed to the rows at their places, as before.
+      // other way are handed to the rows at their places, as before, unless the rows are kept by key (`rowsByKey`).
       if (placed.nonEmpty && same < before.length) {
-        val shifts = placed.toList.map { case (i, r) =>
-          r.item().map(keyOf).flatMap(indexes.get).map(_ - i).getOrElse(0)
+        if (keyed && !twice) rekey()
+        else {
+          val shifts = placed.toList.map { case (i, r) =>
+            r.item().map(keyOf).flatMap(indexes.get).map(_ - i).getOrElse(0)
+          }
+          val by = shifts.head
+          if (by != 0 && shifts.forall(_ == by)) placed = placed.map { case (i, r) => (i + by, r) }
         }
-        val by = shifts.head
-        if (by != 0 && shifts.forall(_ == by)) placed = placed.map { case (i, r) => (i + by, r) }
       }
-    }
+    }, fromStart = keyed && offset() <= 0.0)
+    // (with rows kept by key, a cursor on a chosen row that goes takes the choice with it, where nothing else chosen
+    // stays)
+    val choiceGoes = keyed && current().exists(k => !indexes.contains(k) && selection.contains(k))
     selection.keep(k => indexes.contains(k))
     current() match {
       // the row under the cursor gone, the cursor goes to what took its place: the first after it still here, else the
@@ -1657,11 +1691,35 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
         val after = before.drop(math.max(0, was)).find(t => indexes.contains(keyOf(t))).map(keyOf)
         val earlier = before.take(math.max(0, was)).reverse.find(t => indexes.contains(keyOf(t))).map(keyOf)
         current @= renamed.orElse(after).orElse(earlier).orElse(if (count == 0) None else Some(keyAt(math.max(0, math.min(was, count - 1)))))
-        if (!selection.multiple()) current().foreach(k => selection.only(k))
+        if (!selection.multiple() || (choiceGoes && selection.isEmpty)) current().foreach(k => selection.only(k))
       case _ => ()
     }
     currentAt = current().flatMap(indexes.get).getOrElse(-1)
     refresh()
+  }
+
+  // whether the items last taken in had a key twice, with rows kept by key (`rowsByKey`), and whether that was told
+  private var twice = false
+  private var toldTwice = false
+
+  // the rows kept with their items (`rowsByKey`): each row moved to its item's new place, untouched, and one whose item
+  // is gone (or that has none) put away; the places of the items new are given rows by `place`, from those put away
+  // first. Only `placed` changes here: a row moved is placed (its top) and handed its item, where it changed, there.
+  private def rekey(): Unit = {
+    var next = Map.empty[Int, ListRow[T]]
+    var moved = false
+    placed.foreach { case (i, r) =>
+      val j = r.item().map(keyOf).flatMap(indexes.get).getOrElse(-1)
+      if (j >= 0 && !next.contains(j)) {
+        if (j != i) moved = true
+        next = next.updated(j, r)
+      } else {
+        putAway(r)
+        moved = true
+      }
+    }
+    if (moved) shuffled = true
+    placed = next
   }
 
   // a source's rows again: the cursor and the chosen keys that stood for places moved onto the rows come there, and the
@@ -1881,6 +1939,19 @@ object VirtualList {
     var k = 0
     while (k < n && a(k) == b(k)) k += 1
     k
+  }
+
+  /** The first key (`keyOf`) held by more than one of `items`, if one is. */
+  private[list] def twiceIn[T](items: Vector[T], keyOf: T => String): Option[String] = {
+    var seen = Set.empty[String]
+    var found: Option[String] = None
+    var i = 0
+    while (found.isEmpty && i < items.length) {
+      val key = keyOf(items(i))
+      if (seen.contains(key)) found = Some(key) else seen = seen + key
+      i += 1
+    }
+    found
   }
 
   /** `a` with room for `length`, its first `keep` kept and the rest to `length` 0: `a` itself where it has the room,
