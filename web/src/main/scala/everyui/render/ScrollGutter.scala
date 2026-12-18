@@ -18,10 +18,8 @@ object ScrollGutter {
   def watch(el: html.Element): Unit = {
     if (!styled) {
       styled = true
-      val style = dom.document.createElement("style")
-      style.textContent = "html[dir=rtl] .everyui-scroll:not(.everyui-ltr) > * { margin-left: calc(-1 * " +
-        "var(--everyui-gutter, 0px)); }"
-      dom.document.head.appendChild(style)
+      PageSheet("html[dir=rtl] .everyui-scroll:not(.everyui-ltr) > * { margin-left: calc(-1 * " +
+        "var(--everyui-gutter, 0px)); }")
     }
     el.classList.add("everyui-scroll")
     // the box inside the scrollbar narrows as one appears, and widens as it goes

@@ -17,6 +17,9 @@ package everyui.seo
   *    `"frame-ancestors" -> "'none'"`), after the bundle's own;
   *  - `frame`: what the frame host's page, which a WebView's own HTML is shown through, is allowed
   *    (`FramePolicyOptions`, `BundlePolicy.frame`). (0.1.93)
+  *  - `strict`: the page held to the strict policy (`StrictPolicyOptions`, `BundlePolicy.strictPage`) in place of the
+  *    policy the fields above write, or, where it is `reportOnly`, reported beside that one, which still holds. None
+  *    by default, and the page's policy is as it was. (0.1.97)
   *
   * `'unsafe-eval'` is refused in any of them: nothing of EveryUI's evaluates code from text. */
 case class BundlePolicyOptions(isolated: Boolean = false, scriptSources: Seq[String] = Nil,
@@ -24,7 +27,8 @@ case class BundlePolicyOptions(isolated: Boolean = false, scriptSources: Seq[Str
                                styleSources: Seq[String] = Seq("'self'", "'unsafe-inline'"),
                                workerConnectSources: Seq[String] = Seq("'self'"),
                                extra: Seq[(String, String)] = Nil,
-                               frame: FramePolicyOptions = FramePolicyOptions()) {
+                               frame: FramePolicyOptions = FramePolicyOptions(),
+                               strict: Option[StrictPolicyOptions] = None) {
   require(!(scriptSources ++ workerSources ++ styleSources ++ workerConnectSources ++ extra.map(_._2))
     .exists(_.toLowerCase.contains("'unsafe-eval'")), "a bundle's policy never allows 'unsafe-eval'")
 }

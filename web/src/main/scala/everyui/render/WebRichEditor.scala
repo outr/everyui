@@ -640,8 +640,7 @@ object WebRichEditor {
   // the editor's look, once for the page: each kind of block and mark, the list markers, the placeholder
   private def style(): Unit = if (!styled) {
     styled = true
-    val css = dom.document.createElement("style")
-    css.textContent =
+    PageSheet(
       """.everyui-rich-scroll { overflow-y: auto; overflow-x: hidden; }
         |.everyui-rich .ghost { opacity: 0.45; pointer-events: none; user-select: none; -webkit-user-select: none; }
         |.everyui-rich .ghost .gl { display: block; }
@@ -674,7 +673,6 @@ object WebRichEditor {
         |.everyui-rich .c { font-family: 'Roboto Mono', monospace; font-size: 0.9em; background: var(--rich-code);
         |  border-radius: 4px; padding: 0 0.2em; }
         |.everyui-rich .a { color: var(--rich-accent); text-decoration: underline; }
-        |""".stripMargin
-    dom.document.head.appendChild(css)
+        |""".stripMargin)
   }
 }

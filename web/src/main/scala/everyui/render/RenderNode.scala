@@ -1816,17 +1816,13 @@ object RenderNode {
   private var barRule = false
   private[render] def barless(): Unit = if (!barRule) {
     barRule = true
-    val style = dom.document.createElement("style")
-    style.textContent = ".everyui-nobar { scrollbar-width: none; } .everyui-nobar::-webkit-scrollbar { display: none; }"
-    dom.document.head.appendChild(style)
+    PageSheet(".everyui-nobar { scrollbar-width: none; } .everyui-nobar::-webkit-scrollbar { display: none; }")
   }
   // the rule that gives a text node the rest of its starting font (`Nodes.text`), put in the page once
   private var textRule = false
   private[render] def textClass(): Unit = if (!textRule) {
     textRule = true
-    val style = dom.document.createElement("style")
-    style.textContent = ".everyui-text { font: 600 32px " + systemFamily + "; }"
-    dom.document.head.appendChild(style)
+    PageSheet(".everyui-text { font: 600 32px " + systemFamily + "; }")
   }
   /** How many of the app's nodes are turned or scaled now, by their own transform or a motion's: while none is, a box
     * read is the laid-out one, and nothing is read twice to tell (`transformed`). */
@@ -2003,11 +1999,7 @@ object RenderNode {
   // could end the rule
   private def plainColour(c: String): Boolean = c.forall(ch => ch.isLetterOrDigit || "#(),.% -".indexOf(ch.toInt) >= 0)
   private val runClasses = js.Dictionary.empty[String]
-  private lazy val runSheet: dom.CSSStyleSheet = {
-    val style = dom.document.createElement("style").asInstanceOf[html.Style]
-    dom.document.head.appendChild(style)
-    style.sheet.asInstanceOf[dom.CSSStyleSheet]
-  }
+  private lazy val runSheet: dom.CSSStyleSheet = PageSheet("").sheet
 
   /** Whether `el` can be lent to the page to be measured: not if it is or holds a frame, which would load again. */
   def movable(el: html.Element): Boolean = el.tagName != "IFRAME" && el.querySelector("iframe") == null
@@ -2336,6 +2328,8 @@ object Nodes {
 
   /** The page's mount point. */
   def root(): RenderNode = {
+    // the page's strict policy, where it has one, and its breaches heard, before anything is put in it (StrictPage)
+    StrictPage.start()
     val existing = dom.document.getElementById("app")
     val app =
       if (existing != null) existing.asInstanceOf[html.Element]
@@ -2362,8 +2356,7 @@ object Nodes {
     app.style.setProperty("transform-origin", "0 0")
     app.style.marginRight = "auto"
     // a link in running text shows it is one under the pointer
-    val style = dom.document.createElement("style")
-    style.textContent = ".everyui-link:hover { text-decoration: underline; text-underline-offset: 3px; }" +
+    PageSheet(".everyui-link:hover { text-decoration: underline; text-underline-offset: 3px; }" +
       // a scroll run from its left in every language, and what it holds in the page's direction
       " .everyui-ltr { direction: ltr; } .everyui-ltr > :not([dir]) { direction: var(--everyui-dir, ltr); }" +
       // what holds the page's focus for the app's draws no outline of the browser's: the app draws its focus, or the
@@ -2373,8 +2366,7 @@ object Nodes {
       // on a TV (`AppHosts`) no scrollbar: a remote scrolls by the focus, and the browser's bar was drawn down Home's edge
       (if (AppHosts.current.nonEmpty) RenderNode.noScrollbars else "") +
       // before Chromium 62 each box after a video, or after a box holding one, out of a layer shared with others
-      (if (WebFeatures.videoSquashes) RenderNode.overVideoStyle else "")
-    dom.document.head.appendChild(style)
+      (if (WebFeatures.videoSquashes) RenderNode.overVideoStyle else ""))
     new RenderNode(app)
   }
 
@@ -2447,7 +2439,7 @@ object Nodes {
     val svg = dom.document.createElementNS(RenderNode.svgNs, "svg")
     svg.setAttribute("width", "100%")
     svg.setAttribute("height", "100%")
-    svg.setAttribute("style", "position:absolute;left:0;top:0;overflow:visible;pointer-events:none")
+    PageSheet.attribute(svg, "position:absolute;left:0;top:0;overflow:visible;pointer-events:none")
     svg.setAttribute("stroke-linecap", "round")
     svg.setAttribute("stroke-linejoin", "round")
     node.el.appendChild(svg)
@@ -3006,7 +2998,7 @@ object Platform {
       val script = dom.document.createElement("script")
       script.setAttribute("type", "application/ld+json")
       script.setAttribute("data-everyui-meta", "")
-      script.textContent = json
+      script.asInstanceOf[js.Dynamic].textContent = TrustedTypes.dataBlock(json)
       head.appendChild(script)
     }
   }
@@ -3058,12 +3050,14 @@ object Platform {
           svg.setAttribute("id", "everyui-tint")
           svg.setAttribute("width", "0")
           svg.setAttribute("height", "0")
-          svg.setAttribute("style", "position:absolute")
+          PageSheet.attribute(svg, "position:absolute")
           dom.document.body.appendChild(svg)
         }
-        svg.innerHTML = "<filter id=\"everyui-tint-matrix\" color-interpolation-filters=\"sRGB\"><feColorMatrix " +
+        // (EveryUI's own markup, numbers alone: a Trusted Type of its policy where the page is strict)
+        svg.asInstanceOf[js.Dynamic].innerHTML = TrustedTypes.html(
+          "<filter id=\"everyui-tint-matrix\" color-interpolation-filters=\"sRGB\"><feColorMatrix " +
           "type=\"matrix\" values=\"" + red.toString + " 0 0 0 0 0 " + green.toString + " 0 0 0 0 0 " + blue.toString +
-          " 0 0 0 0 0 1 0\"/></filter>"
+          " 0 0 0 0 0 1 0\"/></filter>")
         app.style.setProperty(WebFeatures.filter, "url(#everyui-tint-matrix)")
       }
     }
@@ -3211,7 +3205,7 @@ object Platform {
         page.title = waiting
         val words = page.createElement("p")
         words.textContent = waiting
-        words.setAttribute("style", "font: 16px " + RenderNode.systemFamily + "; margin: 3em; text-align: center; color: #555")
+        PageSheet.attribute(words, "font: 16px " + RenderNode.systemFamily + "; margin: 3em; text-align: center; color: #555")
         page.body.appendChild(words)
       }
       catch { case _: Throwable => () }

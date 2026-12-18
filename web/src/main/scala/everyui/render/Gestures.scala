@@ -73,14 +73,15 @@ object Gestures {
     * a table). */
   def passThrough(node: RenderNode): Unit = node.el.style.setProperty("pointer-events", "none")
 
+  private var between = false
+
   /** `node` the pointer's only where one of its children is: a layer over the screen laid in pieces (a spotlight's dim
     * round its hole), whose box would otherwise take the pointer in the gaps between them. */
   def passBetween(node: RenderNode): Unit = {
-    if (dom.document.getElementById("everyui-between") == null) {
-      val rule = dom.document.createElement("style")
-      rule.id = "everyui-between"
-      rule.textContent = "[data-everyui-between] > * { pointer-events: auto; }"
-      dom.document.head.appendChild(rule)
+    // (a constructed sheet under a strict policy has no id to be found by: `between` says it is made)
+    if (!between && dom.document.getElementById("everyui-between") == null) {
+      between = true
+      PageSheet("[data-everyui-between] > * { pointer-events: auto; }", id = "everyui-between")
     }
     node.el.setAttribute("data-everyui-between", "")
     passThrough(node)

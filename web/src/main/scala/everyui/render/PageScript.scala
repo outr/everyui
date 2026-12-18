@@ -25,14 +25,24 @@ class PageScript(what: String, present: () => Boolean, src: () => String, module
         loading = true
         val tag = dom.document.createElement("script").asInstanceOf[dom.html.Script]
         if (module) tag.`type` = "module"   // (an ES module: pdf.js's)
-        tag.src = src()
-        tag.addEventListener("load", (_: dom.Event) => done(present()))
-        tag.addEventListener("error", (_: dom.Event) => {
-          Platform.log("[" + what + "] could not load " + tag.src)
-          tag.parentNode.removeChild(tag)
-          done(false)
-        })
-        dom.document.head.appendChild(tag)
+        // (a Trusted Type of the page's own address where the page is strict, which refuses any other: TrustedTypes)
+        val address = try Some(TrustedTypes.scriptUrl(src())) catch {
+          case refused: IllegalArgumentException =>
+            Platform.log("[" + what + "] could not load " + src() + ": " + refused.getMessage)
+            None
+        }
+        address match {
+          case None => done(false)
+          case Some(a) =>
+            tag.asInstanceOf[js.Dynamic].src = a
+            tag.addEventListener("load", (_: dom.Event) => done(present()))
+            tag.addEventListener("error", (_: dom.Event) => {
+              Platform.log("[" + what + "] could not load " + tag.src)
+              tag.parentNode.removeChild(tag)
+              done(false)
+            })
+            dom.document.head.appendChild(tag)
+        }
       }
     }
 

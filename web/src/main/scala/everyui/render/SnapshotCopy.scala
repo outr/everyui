@@ -71,7 +71,7 @@ private[render] final class SnapshotCopy {
         else {
           val inner = dom.document.createElement("div").asInstanceOf[html.Element]
           val px = SnapshotAccess.px
-          inner.setAttribute("style", "position:absolute;left:" + px(-el.scrollLeft) + ";top:" + px(-el.scrollTop) +
+          PageSheet.attribute(inner, "position:absolute;left:" + px(-el.scrollLeft) + ";top:" + px(-el.scrollTop) +
             ";width:" + px(el.scrollWidth.toDouble) + ";height:" + px(el.scrollHeight.toDouble))
           clone.appendChild(inner)
           inner
@@ -143,7 +143,7 @@ private[render] final class SnapshotCopy {
     val overflow = computed.overflowX == "auto" || computed.overflowX == "scroll" || computed.overflowY == "auto" ||
       computed.overflowY == "scroll"
     if (overflow) out.append("overflow:hidden;")
-    clone.setAttribute("style", out.toString)
+    PageSheet.attribute(clone, out.toString)
   }
 
   /** A URL in a style: another element of the page (an SVG filter) copied in with it, and an address fetched. */
@@ -158,7 +158,7 @@ private[render] final class SnapshotCopy {
     val holder = dom.document.createElementNS("http://www.w3.org/2000/svg", "svg")
     holder.setAttribute("width", "0")
     holder.setAttribute("height", "0")
-    holder.setAttribute("style", "position:absolute")
+    PageSheet.attribute(holder, "position:absolute")
     ids.keys.foreach { id =>
       val found = dom.document.getElementById(id)
       if (found != null) holder.appendChild(found.cloneNode(true))

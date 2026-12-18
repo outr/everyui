@@ -321,6 +321,16 @@ object Terminal {
   /** Why what is behind a terminal does not show through its translucent ground here, None where it does. */
   def whyNotSeenThrough: Option[String] = Embed.whyNotSeenThrough
 
+  /** Why a terminal does not run as it is under the page's strict policy (`everyui.security.StrictPolicy`), None where
+    * the page is not strict: xterm.js writes its look as `<style>` elements and style attributes of its own, which a
+    * `style-src` without `'unsafe-inline'` refuses. Its scripts are files and it makes no worker, markup or code from
+    * text, so it runs where the strict policy's styles allow `'unsafe-inline'` (`StrictPolicyOptions.styleSources`),
+    * scripts still strict. (0.1.97) */
+  def whyNotUnderStrict: Option[String] =
+    if (!everyui.security.StrictPolicy.on) None
+    else Some("xterm.js makes style elements and style attributes, which the strict policy refuses unless its " +
+      "style-src allows 'unsafe-inline' (StrictPolicyOptions.styleSources)")
+
   /** The embed's name: what `Keymap.embed` and `Platform.keyEmbed` call a terminal. */
   val embedName: String = "terminal"
 

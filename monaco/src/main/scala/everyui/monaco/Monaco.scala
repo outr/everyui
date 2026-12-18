@@ -33,6 +33,17 @@ object Monaco {
     List("bridge/monaco_bridge.js?v=ide-1"),
     warm = List("require.js", "vs/editor/editor.main.css", "bridge/everyui-monaco.css", "vs/editor/editor.main.js"))
 
+  /** Why the editor does not run under the page's strict policy (`everyui.security.StrictPolicy`), None where the page
+    * is not strict: Monaco starts its workers from `blob:` addresses, which strict's `worker-src 'self'` refuses; it
+    * writes markup into its own nodes with Trusted Types policies of its own names (`editorViewLayer`,
+    * `defaultWorkerFactory` and others), which strict's `trusted-types` does not name; and it makes `<style>` elements
+    * and style attributes, which strict's `style-src` refuses. A page that shows an editor keeps the policy of before
+    * (CONSUMING.md, "A strict policy"). (0.1.97) */
+  def whyNotUnderStrict: Option[String] =
+    if (!everyui.security.StrictPolicy.on) None
+    else Some("Monaco starts its workers from blob: addresses, writes its markup through Trusted Types policies of its " +
+      "own names, and makes style elements and attributes, all of which the strict policy refuses")
+
   /** Seconds a call waits for its answer before failing. */
   var callTimeout: Double = 15.0
   /** Seconds the editor's files have to load. */

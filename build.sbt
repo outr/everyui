@@ -1240,6 +1240,12 @@ lazy val tvosPublished = (project in file("published/tvos"))
 //   tools/check.sh --web-live       runs the web build live and checks its frame rate
 @transient val webcheckClasspath = taskKey[File]("Compile the web checker and write its runtime classpath to webcheck/out/classpath.txt")
 
+/** The example's web build (web/out-js, as tools/check.sh's web_build stages it) under the strict Content-Security-Policy
+  * in a headless Chrome (webcheck's StrictPolicyCheck): made strict by WebStrict and served with the strict policy
+  * enforced, each demo held to break nothing; then as it was, with strict report-only, its breaches held to reach
+  * PolicyViolations. */
+@transient val strictCheck = taskKey[Unit]("Load the example's demos in a headless Chrome under the strict Content-Security-Policy, enforced and then report-only, failing on any breach")
+
 lazy val webcheck = (project in file("webcheck"))
   .dependsOn(reactive)
   .settings(
@@ -1256,12 +1262,41 @@ lazy val webcheck = (project in file("webcheck"))
     // and a web bundle's manifest and the headers it is served with (WorkerCheck)
     Compile / unmanagedSources ++= Seq("PasskeyPage.scala", "WellKnownAnswer.scala", "BundleManifest.scala", "BundleFile.scala",
       "BundleWorker.scala", "BundleJson.scala", "BundlePolicy.scala", "BundlePolicyOptions.scala",
-      "FramePolicyOptions.scala")
+      "FramePolicyOptions.scala", "StrictPolicyOptions.scala")
       .map(n => (file("seo") / "src" / "main" / "scala" / "everyui" / "seo" / n).getAbsoluteFile),
     // the web app's worker, as an app's build writes it (NoticeCheck)
     Compile / unmanagedSources ++= Seq("WebApp.scala", "WebAppManifest.scala", "WebAppIcon.scala", "WebPushText.scala",
       "WebShareTarget.scala", "WebShareMethod.scala", "WebShareEnctype.scala", "WebShareFiles.scala", "WebShareParams.scala")
       .map(n => (file("sbt-support") / "src" / "main" / "scala" / "everyui" / "sbt" / n).getAbsoluteFile),
+    strictCheck := Def.uncached {
+      val root = (ThisBuild / baseDirectory).value
+      val page = root / "web" / "out-js"
+      if (!(page / "main.js").isFile)
+        sys.error("strictCheck: no example build in web/out-js: build it first (tools/check.sh's web_build)")
+      // EveryUI's guests beside the page, as everyuiWebGuests copies them: the frame host, pdf.js, hls.js, LiveKit's
+      // client, the capture worklet
+      val managed = (web / Compile / resourceManaged).value
+      val unmanaged = (web / Compile / resourceDirectory).value
+      val guests = (web / Compile / resources).value
+        .flatMap(f => IO.relativize(managed, f).orElse(IO.relativize(unmanaged, f)).map(f -> _))
+        .filter { case (_, path) => path.startsWith("everyui-") }
+      val strict = target.value / "strict-page" / "strict"
+      val plain = target.value / "strict-page" / "report-only"
+      IO.delete(target.value / "strict-page")
+      Seq(strict, plain).foreach { out =>
+        IO.copyDirectory(page, out)
+        guests.foreach { case (f, path) => IO.copyFile(f, out / path) }
+      }
+      everyui.sbt.WebStrict.writeTo(strict)
+      Seq(strict, plain).foreach(out => everyui.sbt.WebBundleManifest.write(out))
+      val conv = fileConverter.value
+      val cp = (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
+      val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
+        cp.mkString(java.io.File.pathSeparator), "everyui.webcheck.StrictPolicyCheck", strict.getAbsolutePath,
+        plain.getAbsolutePath)
+      if (scala.sys.process.Process(command, root).! != 0)
+        sys.error("a demo broke the strict policy, or what it would break did not reach PolicyViolations")
+    },
     webcheckClasspath := {
       val conv = fileConverter.value
       val cp = (Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)

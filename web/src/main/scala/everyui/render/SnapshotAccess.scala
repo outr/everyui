@@ -107,7 +107,7 @@ object SnapshotAccess {
         root.style.setProperty("margin", "0px")
         root.style.setProperty("transform", "none")
         val frame = dom.document.createElementNS(xhtml, "div").asInstanceOf[html.Element]
-        frame.setAttribute("style", "position:relative;overflow:hidden;margin:0;width:" + px(width) + ";height:" +
+        PageSheet.attribute(frame, "position:relative;overflow:hidden;margin:0;width:" + px(width) + ";height:" +
           px(height) + ";background:" + ground)
         val style = dom.document.createElementNS(xhtml, "style")
         frame.appendChild(style)

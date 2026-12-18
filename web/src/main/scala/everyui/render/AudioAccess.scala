@@ -17,6 +17,8 @@ import scala.scalajs.js.typedarray.Float32Array
   * A browser keeps a page silent until the person has touched it: the context is resumed on the first pointer or key
   * after it is made, and again on each start of a capture or a chunk played, which a tap lets through. */
 object AudioAccess {
+  // the capture worklet: a blob of this text, or under a strict policy its file, everyui-audio/capture.js (in the
+  // resources), which is this text as it is: a change here is made there too
   private val processor: String =
     """class EveryUICapture extends AudioWorkletProcessor {
       |  constructor() { super(); this.block = new Float32Array(1024); this.n = 0; }
@@ -150,11 +152,23 @@ object AudioAccess {
     }
   }
 
-  /** The capture worklet, added to the context once. */
+  /** Where the capture worklet's file is where the page is strict (`everyui-audio/capture.js`, everyui-web's, which
+    * sbt-everyui's `everyuiWebGuests` copies beside the page): relative to the page's base, or a whole address. The
+    * file is `processor` as it is. (0.1.97) */
+  var workletRoot: String = "everyui-audio"
+
+  /** The capture worklet, added to the context once: from a blob of `processor`, or where the page is strict, whose
+    * policy refuses a worklet from a blob, from its file (`workletRoot`). */
   private def loadWorklet(ctx: js.Dynamic): js.Promise[Any] = worklet.getOrElse {
-    val blob = new dom.Blob(js.Array(processor), new dom.BlobPropertyBag { `type` = "application/javascript" })
-    val url = dom.URL.createObjectURL(blob)
-    val loading = ctx.audioWorklet.addModule(url).asInstanceOf[js.Promise[Any]]
+    val loading =
+      if (StrictPage.on)
+        try ctx.audioWorklet.addModule(TrustedTypes.scriptUrl(PageScript.file(workletRoot, "capture.js"))).asInstanceOf[js.Promise[Any]]
+        catch { case t: Throwable => js.Promise.reject(t.getMessage).asInstanceOf[js.Promise[Any]] }
+      else {
+        val blob = new dom.Blob(js.Array(processor), new dom.BlobPropertyBag { `type` = "application/javascript" })
+        val url = dom.URL.createObjectURL(blob)
+        ctx.audioWorklet.addModule(url).asInstanceOf[js.Promise[Any]]
+      }
     worklet = Some(loading)
     loading
   }

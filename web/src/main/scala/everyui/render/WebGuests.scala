@@ -45,14 +45,22 @@ object WebGuests {
         said.foreach(m => deliver(guest, m))
       case script :: rest =>
         val tag = dom.document.createElement("script").asInstanceOf[dom.html.Script]
-        tag.src = WebAssets.url(site.resolve(script))
-        tag.async = false
-        tag.addEventListener("load", (_: dom.Event) => next(rest))
-        tag.addEventListener("error", (_: dom.Event) => {
-          Platform.log("[embed] " + site.name + ": could not load " + tag.src)
-          next(rest)
-        })
-        dom.document.head.appendChild(tag)
+        // (a Trusted Type of the page's own address where the page is strict, which refuses any other: TrustedTypes)
+        val address = WebAssets.url(site.resolve(script))
+        try {
+          tag.asInstanceOf[js.Dynamic].src = TrustedTypes.scriptUrl(address)
+          tag.async = false
+          tag.addEventListener("load", (_: dom.Event) => next(rest))
+          tag.addEventListener("error", (_: dom.Event) => {
+            Platform.log("[embed] " + site.name + ": could not load " + tag.src)
+            next(rest)
+          })
+          dom.document.head.appendChild(tag)
+        } catch {
+          case refused: IllegalArgumentException =>
+            Platform.log("[embed] " + site.name + ": could not load " + address + ": " + refused.getMessage)
+            next(rest)
+        }
     }
     next(site.scripts)
   }

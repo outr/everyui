@@ -8123,6 +8123,8 @@ crypto: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 's
   worker's script (a worker of an isolated page must say so itself) and `Cross-Origin-Resource-Policy: same-origin`
   to every other file, for `SharedArrayBuffer` and `Atomics.wait` between the page and its workers. It cuts the page
   off from a window it opens and from any other origin's picture or script that does not say it may be embedded.
+- `strict` (0.1.97) holds the page to the strict policy instead, or reports it beside this one: "A strict policy",
+  below.
 - The host still says how it encodes a file (`Content-Encoding`, `Vary: Accept-Encoding`), as above.
 
 #### A WebView's own HTML under the page's policy (0.1.93)
@@ -8197,6 +8199,147 @@ with `Content-Type: text/html`, `nosniff`, `Cache-Control: no-cache` (sealed or 
 headless Chrome under these headers, isolated; holds pdf.js's .wasm, copied in with the frame host, to be its worker's;
 and shows a WebView's own HTML (a blob with a nonce'd script, sandboxed with scripts alone) through the frame host under
 the page's `script-src 'self'`.
+
+#### A strict policy (0.1.97)
+
+A page whose end-to-end encryption a browser extension is to vouch for must run nothing the extension cannot check
+against the bundle's published manifest: every script, worker and WebAssembly module a file the manifest lists by its
+SHA-256, nothing inline, nothing evaluated from text, nothing from a `blob:` or `data:` address. The strict policy
+holds a page to that, and the runtime runs under it. It takes two steps, one in the build and one in the server.
+
+**The build.** `WebStrict.writeTo(out)` (sbt-everyui) makes the page ready, once everything that writes into
+index.html has, before `seal`:
+
+```scala
+everyuiWebScripts.value.writeTo(out, baseDirectory.value / "index.html")
+everyuiWebFaceFiles.value.writeTo(out)
+IO.copyDirectory(everyuiWebGuests.value, out)
+WebStrict.writeTo(out)
+WebBundle.seal(out)
+```
+
+- Each inline `<style>` of the page (the faces' rules among them) moves into a style sheet of its own under
+  `everyui-strict/`, linked where it was, its relative `url(…)`s made relative to the sheet; each inline script into a
+  script file there, loaded where it was. A JSON data block stays (it runs nothing). Sealed, the directory moves under
+  the base and is fingerprinted with the rest, so the manifest's `inlineScripts` is empty.
+- `<meta name="everyui-policy" content="strict">` goes first in the head (after its charset), and before every other
+  script `everyui-strict/trusted-types.js`, which makes the page's `default` Trusted Types policy (below).
+- What it cannot move fails the build, naming each: a `style` attribute in the page's own markup, an inline event
+  handler (`onload=`), a `javascript:` address.
+
+**The server.** `BundlePolicyOptions(strict = Some(StrictPolicyOptions(...)))` gives the page `BundlePolicy.strictPage`
+in place of its policy of before; `headers` and `pageHeaders` take it as they take the rest:
+
+```scala
+val options = BundlePolicyOptions(strict = Some(StrictPolicyOptions(
+  connectSources = Seq("wss://chat.example.com", "https://lk.example.com"))))
+BundlePolicy.pageHeaders(manifest, options)
+```
+
+For a typical bundle:
+
+```
+script-src 'self'; worker-src 'self'; style-src 'self'; connect-src 'self' blob: data: wss://chat.example.com
+https://lk.example.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';
+require-trusted-types-for 'script'; trusted-types everyui default
+```
+
+- `script-src` is `'self'`, with the manifest's inline-script hashes only where the page still has some, and
+  `'wasm-unsafe-eval'` only where the app itself is built as WebAssembly, as before. `'unsafe-inline'`,
+  `'unsafe-eval'`, `'unsafe-hashes'`, a nonce, `blob:`, `data:` and `*` are refused in `scriptSources` and
+  `workerSources`, which may add origins.
+- `worker-src` is `'self'`: no `blob:`, no `data:`. The workers' own policies (`BundlePolicy.worker`) and the frame
+  host's are as they were.
+- `style-src` is `'self'` (`styleSources`): the runtime writes its own rules into constructed style sheets and its
+  styles through the CSSOM, which no `style-src` governs. `'unsafe-inline'` there runs no code, and lets a guest that
+  writes `<style>` elements of its own run (the terminal, below); scripts stay strict.
+- `connect-src` is `'self'`, the page's own `blob:` and `data:` addresses (which reach no server: a WebView's HTML is
+  read from them) and `connectSources`: the app's API and socket origins, a call's LiveKit server (`wss:` and
+  `https:`), the streams a video plays. A `Snapshot` of a picture from another origin fetches it, so its origin is
+  named here too.
+- `frame-ancestors` is `'none'` by default (`frameAncestors`), `form-action` `'self'` (`formActions`); a directive
+  with no sources is written `'none'`, never left out. `extra` adds directives (`img-src`, `media-src`) and replaces
+  one of the same name, but never the scripts', the workers' or Trusted Types'.
+- `PasskeyPage` keeps its own policy (its form goes to `http://127.0.0.1`).
+
+**Trying it first: report-only.** `StrictPolicyOptions(reportOnly = true)` sends the page's policy of before as its
+`Content-Security-Policy`, which still holds, and strict as `Content-Security-Policy-Report-Only` beside it: the
+browser refuses nothing more and reports every breach strict would make. Built without `WebStrict`, the page runs as
+it did and shows what strict would refuse of it; built with it, the same page runs as it will. `reportTo =
+Some("https://app.example.com/csp")` has the browser post each breach there too (`report-uri`, and `report-to` with a
+`Reporting-Endpoints` header naming `reportGroup`, `everyui-csp` by default).
+
+**Breaches heard in the app.** On the web every `securitypolicyviolation` the document hears, of the enforced policy
+or the report-only one, strict or not, is handed to `everyui.security.PolicyViolations`, from the moment the app's
+root is made: its directive, what was refused (`blocked`), where (`source`, `line`, `column`), its `sample`, and its
+`disposition` (`enforce` or `report`). The first of each kind (directive and what it refused) is told to the log
+(`scribe.warn`, which `scribe.forward` sends on) and to `Errors` (a `Problem` where `Content-Security-Policy`), unless
+`PolicyViolations.report` is false: on a page built strict, and for a breach of a report-only policy (which a page
+holds only where its app sends one). A breach of an enforced policy on a page not built strict (an app's policy of
+before refusing the busy ring's `blob:` worker, say) goes to `onViolation` alone, so an app that asked for nothing is
+told nothing new. Nothing is heard on the other platforms. During the report-only phase:
+
+```scala
+PolicyViolations.onViolation.attach(v => clientLog.warn("csp", v.words))   // "style-src-elem would refuse inline at …"
+PolicyViolations.report = false   // its own log alone
+```
+
+A breach before the app's script runs (an inline style of the page itself, as it is parsed) comes before anything
+listens, and reaches only `reportTo`.
+
+**What the runtime does under it.** Where the page's meta says strict (`StrictPage.on`; a page that cannot carry the
+meta sets it before the app makes its first component), and `everyui.security.StrictPolicy.on` says so to shared code:
+
+- **Styles.** The runtime's own rules (the links' hover, the autofill and select rules, a scroll's gutter, the rich
+  editor's look, a run's colours, the pointer's pass-between) go into constructed sheets the document adopts
+  (`new CSSStyleSheet()`, `document.adoptedStyleSheets`), after the page's own sheets as the `<style>` elements were.
+  A style it wrote as a `style` attribute (a drawing's `<svg>`, the tint's, a snapshot's copies, the window
+  `openUrlLater` holds) is written through the CSSOM (`style.cssText`). Not strict, both are as they were. A browser
+  without constructed sheets (Chromium before 73, Firefox before 101, Safari before 16.4) cannot run a strict page's
+  styles.
+- **Trusted Types.** Under `require-trusted-types-for 'script'` a string handed to a sink that makes markup or code
+  throws. EveryUI makes two policies, and the policy names them (`trusted-types everyui default`; the app's own are
+  added with `StrictPolicyOptions.trustedTypes`):
+  - `everyui`, its own, held in the runtime and never put where another script reaches it, at every sink of
+    EveryUI's: a script's `src` (hls.js, pdf.js, LiveKit's client, a guest's scripts), `new Worker` (`Worker`), the
+    capture worklet's module, the tint's SVG filter (`innerHTML`, markup of EveryUI's own: numbers alone) and a
+    page's JSON-LD (`PageMeta.jsonLd`, a data block, which runs nothing). A script's address is let through only of
+    the page's own origin (http or https; no `blob:`, no `data:`), or of an origin in
+    `everyui.render.TrustedTypes.scriptOrigins`; another is refused, and the script is said not to load.
+  - `default`, which the browser hands any string that reaches a script sink without a policy: a library's own
+    `new Worker` (hls.js's transmuxer, pdf.js's worker), the service worker's registration, the WebAssembly loader's
+    script. It lets through an address of the page's own origin and nothing else, and makes no markup or script at all.
+    `WebStrict`'s `trusted-types.js` makes it first; the runtime makes it where the page has none.
+  - No app or user text is handed to `innerHTML` anywhere in the runtime: rich text, markdown and icons are built as
+    nodes. A favicon's SVG, which the busy ring reads for its size, is read as text under strict rather than parsed.
+  - A browser without Trusted Types ignores the directive, and each sink is handed its string as before.
+- **Workers.** Nothing starts from a `blob:`: the busy ring's timer worker is not made (the page's own timer runs it,
+  as where a policy refuses it), and the capture worklet (`Capture`, the microphone's) is loaded from its file,
+  `everyui-audio/capture.js`, which `everyuiWebGuests` copies beside the page (`AudioAccess.workletRoot` where it is
+  served elsewhere).
+
+**What runs under it, and what does not.**
+
+| | Under strict |
+|---|---|
+| The app's own screens, text, rich text, markdown, pictures, drawings, menus, dialogs | runs |
+| `Worker` (the bundle's workers) | runs: its script is a file of the page's origin |
+| `PdfView` (pdf.js) | runs: its worker is a file, its fonts' rules go into a constructed sheet, `isEvalSupported` is off |
+| `VideoView` with HLS (hls.js) | runs: its transmuxer worker is its file (`workerPath`); name the streams in `connectSources` (and `media-src` in `extra`, as before) |
+| Calls (LiveKit's client) | runs: no worker, no style of its own; name the LiveKit server in `connectSources`. EveryUI's calls do not use LiveKit's own end-to-end encryption, whose worker it does not ship |
+| `Capture` (the microphone) | runs: its worklet is a file |
+| A `WebView` of an address | runs under its own server's policy; `run` on a page of the app's own origin is that page's `eval`, which its own policy decides |
+| A `WebView` of HTML the app made (`blob:`, `data:`) | only through the frame host (`WebView.frameHost`), whose policy is its own; shown as it is it inherits the page's strict policy, which refuses its inline scripts and styles. `WebView.whyNotUnderStrict(url, sandbox)` says so |
+| The terminal (xterm.js) | its scripts run, but it writes its look as `<style>` elements and style attributes: it draws only where `styleSources` allow `'unsafe-inline'`. `Terminal.whyNotUnderStrict` says so |
+| Monaco | does not run: it starts its workers from `blob:` addresses, writes its markup through Trusted Types policies of its own names (`editorViewLayer`, `defaultWorkerFactory` and others), and makes style elements and attributes. A page with an editor keeps the policy of before. `Monaco.whyNotUnderStrict` says so |
+| A Chromium before 62's over-video rule, a page before Chromium 49's direction rule | old engines' paths, with no constructed sheets: not under strict |
+
+`sbt webcheck/strictCheck` builds nothing itself: it takes the example's web build in `web/out-js` (tools/check.sh's
+`web_build`), copies EveryUI's guests in beside it, makes it strict with `WebStrict` and serves it under the strict
+policy enforced in a headless Chrome, each demo held to break nothing (a breach the document hears, an error left
+uncaught, a file asked for that the manifest does not list) and to have taken the strict path (no `<style>` element,
+its rules adopted, the default policy made); then serves the page as it was under its policy of before with strict
+report-only, and holds what strict would refuse to be reported and to reach `PolicyViolations`.
 
 ### Size
 
@@ -11271,7 +11414,8 @@ What each platform honours:
   navigation, modals and the rest only as their flags allow, by the browser's rules. HTML the app made (a `blob:` or
   `data:` address) is held to the page's Content-Security-Policy as well as its own, which refuses its inline scripts
   under `script-src 'self'`; `WebView.frameHost` shows it through a frame host of its own policy instead (0.1.93: "A
-  WebView's own HTML under the page's policy", under Web builds).
+  WebView's own HTML under the page's policy", under Web builds). Under the strict policy such HTML runs only through
+  the frame host, and `WebView.whyNotUnderStrict(url, sandbox)` says so where it would not (0.1.97).
 - **Android.** Its WebView has no sandbox, so `WebSandbox` sets what comes nearest, again before the page loads and
   loading it again as it changes. Sandboxed at all: the bridge taken off the page's window; file and content access,
   geolocation and third-party cookies off; links that would leave for something other than a page (`intent:`,
@@ -11729,10 +11873,11 @@ and its styles with `<link>`: nothing inline. Monaco starts its workers from blo
 script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:
 ```
 
-(`'unsafe-inline'` for styles because Monaco sets style attributes itself.) Monaco runs under require.js, an AMD loader,
-which defines the page's global `define` and `require`: a UMD library loaded after it registers itself as an AMD module
-instead of a global. Link the bundle as `ModuleKind.NoModule` (as above), and load such libraries before the first
-editor is made.
+(`'unsafe-inline'` for styles because Monaco sets style attributes itself.) Under the strict policy (0.1.97)
+Monaco does not run: `Monaco.whyNotUnderStrict` says why ("A strict policy", under the web's builds). Monaco runs
+under require.js, an AMD loader, which defines the page's global `define` and `require`: a UMD library loaded after it
+registers itself as an AMD module instead of a global. Link the bundle as `ModuleKind.NoModule` (as above), and load
+such libraries before the first editor is made.
 
 **On the Qt backend** (Linux, Scala Native) the artifact is `everyui-monaco-qt`, which brings everyui-qt-web: see
 "Embeds on Qt" in the Qt section.

@@ -70,6 +70,7 @@ object EveryUIWebPlugin extends AutoPlugin {
     val WasmInit: everyui.sbt.WasmInit.type = everyui.sbt.WasmInit
     type WebWorkerFiles = everyui.sbt.WebWorkerFiles
     val WebBundleManifest: everyui.sbt.WebBundleManifest.type = everyui.sbt.WebBundleManifest
+    val WebStrict: everyui.sbt.WebStrict.type = everyui.sbt.WebStrict
 
     val everyuiWebTarget = settingKey[WebTarget]("What the web app is built as: WebTarget.Js (the default), WebTarget.Wasm, or WebTarget.Both (WebAssembly where the browser runs it, JavaScript elsewhere)")
     val everyuiWebStage = settingKey[WebStage]("How far the web app is linked: WebStage.Full (the default, fullLinkJS, a release) or WebStage.Fast (fastLinkJS, for development), for its JavaScript and WebAssembly builds alike")

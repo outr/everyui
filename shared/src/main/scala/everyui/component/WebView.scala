@@ -225,4 +225,18 @@ object WebView {
     host.exists(_.trim.nonEmpty) && sandbox.exists(s => s.contains("allow-scripts") && !s.contains("allow-same-origin")) &&
       (u.startsWith("blob:") || u.startsWith("data:text/html"))
   }
+
+  /** Why a view showing `url`, sandboxed with `sandbox`, does not run as it would under the page's strict policy
+    * (`everyui.security.StrictPolicy`), None where it does or the page is not strict: HTML the app made (a `blob:` or
+    * `data:` address) that is not shown through the frame host inherits the page's policy, which refuses its inline
+    * scripts and styles and asks Trusted Types of them. Shown through the frame host (`frameHost`, and a sandbox
+    * `framed` takes) it runs under the frame host's policy instead. A page of an address the engine fetches runs under
+    * its own server's policy. CONSUMING.md, "A strict policy". (0.1.97) */
+  def whyNotUnderStrict(url: String, sandbox: Option[Set[String]]): Option[String] = {
+    val u = url.trim.toLowerCase
+    if (!everyui.security.StrictPolicy.on || !(u.startsWith("blob:") || u.startsWith("data:")) || framed(url, sandbox)) None
+    else Some("HTML the app made (a blob: or data: address) inherits the page's strict policy, which refuses its inline " +
+      "scripts and styles: show it through the frame host (WebView.frameHost, sandboxed with allow-scripts and without " +
+      "allow-same-origin)")
+  }
 }

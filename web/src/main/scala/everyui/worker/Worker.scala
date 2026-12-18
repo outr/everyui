@@ -1,6 +1,6 @@
 package everyui.worker
 
-import everyui.render.WebAssets
+import everyui.render.{StrictPage, TrustedTypes, WebAssets}
 import org.scalajs.dom
 import rapid.Task
 import rapid.task.Completable
@@ -32,7 +32,10 @@ final class Worker private (val url: String) {
   private var ended: Option[String] = None
 
   private val worker: Option[dom.Worker] = try {
-    val w = new dom.Worker(url)
+    // (handed a Trusted Type of the page's own address where the page is strict, which refuses any other)
+    val w =
+      if (StrictPage.on) js.Dynamic.newInstance(js.Dynamic.global.Worker)(TrustedTypes.scriptUrl(url)).asInstanceOf[dom.Worker]
+      else new dom.Worker(url)
     w.onmessage = (e: dom.MessageEvent) => heard(e.data.asInstanceOf[WorkerReply])
     w.addEventListener("error", (e: dom.Event) => {
       // said here, not again as the page's own uncaught error

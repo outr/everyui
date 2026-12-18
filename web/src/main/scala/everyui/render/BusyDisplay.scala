@@ -93,7 +93,8 @@ object BusyDisplay {
     }
   }
 
-  private lazy val worker: Option[dom.Worker] = try {
+  // (none under a strict policy, which refuses a worker from a blob: the page's own timer, as where it fails)
+  private lazy val worker: Option[dom.Worker] = if (StrictPage.on) None else try {
     val script = new dom.Blob(js.Array[dom.BlobPart](clock), new dom.BlobPropertyBag { `type` = "text/javascript" })
     val w = new dom.Worker(dom.URL.createObjectURL(script))
     w.onmessage = (_: dom.MessageEvent) => ticked()
@@ -230,8 +231,16 @@ object BusyDisplay {
     * up), but Chrome shows no icon for it in the tab at all: said once, since the page looks broken while idle. */
   private def sized(href: String): Unit =
     WebFetch.response(href).`then`[String](_.text()).`then`[Unit] { (text: String) =>
-      val root = new dom.DOMParser().parseFromString(text, dom.MIMEType.`image/svg+xml`).documentElement
-      if (root.localName == "svg" && !(root.hasAttribute("width") && root.hasAttribute("height")))
+      val bare = if (StrictPage.on) {
+        // (its tag read as text: a strict policy's Trusted Types make no markup of an icon's text)
+        """(?is)<svg\b([^>]*)>""".r.findFirstMatchIn(text).exists { m =>
+          !("""(?i)\swidth\s*=""".r.findFirstIn(m.group(1)).isDefined && """(?i)\sheight\s*=""".r.findFirstIn(m.group(1)).isDefined)
+        }
+      } else {
+        val root = new dom.DOMParser().parseFromString(text, dom.MIMEType.`image/svg+xml`).documentElement
+        root.localName == "svg" && !(root.hasAttribute("width") && root.hasAttribute("height"))
+      }
+      if (bare)
         warn(s"$href has no width and height of its own, so Chrome shows no icon for it in the tab$unsized", ring = false)
     }
 

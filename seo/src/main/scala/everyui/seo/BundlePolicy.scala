@@ -40,9 +40,18 @@ package everyui.seo
   * frame host (everyui-frame/frame.html, a guest's file in the bundle, role `frame`), which `headers` answers with
   * `frame`'s policy, never the page's, and which a WebView shows its HTML through where the app sets
   * `WebView.frameHost` (CONSUMING.md, "A WebView's own HTML under the page's policy"). (0.1.93)
+  *
+  * A page whose every script, worker and WebAssembly module must be a file the manifest lists, for a verifier to check,
+  * is held to `strictPage` instead (`BundlePolicyOptions.strict`, or reported beside today's policy first): nothing
+  * inline, no `blob:` worker, no `'unsafe-inline'` style, and Trusted Types required of every script sink.
+  * (CONSUMING.md, "A strict policy".) (0.1.97)
   */
 object BundlePolicy {
   val ContentSecurityPolicy: String = "Content-Security-Policy"
+  /** A policy the browser reports breaches of and holds nothing to (`StrictPolicyOptions.reportOnly`). (0.1.97) */
+  val ContentSecurityPolicyReportOnly: String = "Content-Security-Policy-Report-Only"
+  /** The header naming where a policy's `report-to` group posts (`StrictPolicyOptions.reportTo`). (0.1.97) */
+  val ReportingEndpoints: String = "Reporting-Endpoints"
 
   /** The headers that make a page cross-origin isolated (`BundlePolicyOptions.isolated`). */
   val isolation: Seq[(String, String)] =
@@ -59,6 +68,52 @@ object BundlePolicy {
     write(Seq("script-src" -> scripts, "worker-src" -> ("'self'" +: options.workerSources),
       "style-src" -> options.styleSources, "object-src" -> Seq("'none'"), "base-uri" -> Seq("'self'")), options.extra)
   }
+
+  /** The page's strict policy (`StrictPolicyOptions`): its scripts and workers from its own origin alone (and the
+    * origins `strict` adds), its inline scripts by their hashes only where the page still has some (a page `WebStrict`
+    * wrote has none), `'wasm-unsafe-eval'` only where the app itself is built as WebAssembly, no `blob:` or `data:`
+    * worker, styles from files and constructed sheets (`'self'`, no `'unsafe-inline'`), its fetches and sockets to its
+    * own origin, its own `blob:` and `data:` addresses and the origins `strict` names, no plugin, its base and forms
+    * its own, framed by nobody, and every string a script sink is handed passed through a Trusted Types policy:
+    * EveryUI's two (`StrictPolicyOptions.policies`) and the app's. For a typical bundle:
+    *
+    * {{{
+    *   script-src 'self'; worker-src 'self'; style-src 'self'; connect-src 'self' blob: data:; object-src 'none';
+    *   base-uri 'self'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script';
+    *   trusted-types everyui default
+    * }}}
+    *
+    * `strict.extra` replaces a directive of the same name (`connect-src`, `style-src`), never the scripts', the
+    * workers' or Trusted Types'. A directive whose sources are none is written `'none'`, never left out, as a directive
+    * left out allows everything. (0.1.97) */
+  def strictPage(manifest: BundleManifest, strict: StrictPolicyOptions = StrictPolicyOptions()): String = {
+    def orNone(sources: Seq[String]): Seq[String] = if (sources.isEmpty) Seq("'none'") else sources
+    val scripts = Seq("'self'") ++ manifest.inlineScripts.map(h => s"'$h'") ++
+      (if (manifest.pageWasm) Seq("'wasm-unsafe-eval'") else Nil) ++ strict.scriptSources
+    val reports = strict.reportTo.toSeq.flatMap(to => Seq("report-uri" -> Seq(to), "report-to" -> Seq(strict.reportGroup)))
+    val own = Seq("script-src" -> scripts, "worker-src" -> ("'self'" +: strict.workerSources),
+      "style-src" -> orNone(strict.styleSources), "connect-src" -> (Seq("'self'", "blob:", "data:") ++ strict.connectSources),
+      "object-src" -> Seq("'none'"), "base-uri" -> Seq("'self'"), "form-action" -> orNone(strict.formActions),
+      "frame-ancestors" -> orNone(strict.frameAncestors), "require-trusted-types-for" -> Seq("'script'"),
+      "trusted-types" -> (StrictPolicyOptions.policies ++ strict.trustedTypes)) ++ reports
+    val named = strict.extra.map(_._1.trim.toLowerCase).toSet
+    write(own.filterNot(d => named(d._1)), strict.extra)
+  }
+
+  /** The page's policies as its headers, by `options.strict`: `page`'s as `Content-Security-Policy` where it is None
+    * (as before 0.1.97); `strictPage`'s in its place where it is set; and where it is `reportOnly`, `page`'s still,
+    * with `strictPage`'s as `Content-Security-Policy-Report-Only` beside it. Where strict has an address to report to
+    * (`reportTo`), the `Reporting-Endpoints` header naming its group comes after. (0.1.97) */
+  def pagePolicies(manifest: BundleManifest, options: BundlePolicyOptions = BundlePolicyOptions()): Seq[(String, String)] =
+    options.strict match {
+      case None => Seq(ContentSecurityPolicy -> page(manifest, options))
+      case Some(strict) =>
+        val policies =
+          if (strict.reportOnly) Seq(ContentSecurityPolicy -> page(manifest, options),
+            ContentSecurityPolicyReportOnly -> strictPage(manifest, strict))
+          else Seq(ContentSecurityPolicy -> strictPage(manifest, strict))
+        policies ++ strict.reportTo.map(to => ReportingEndpoints -> (strict.reportGroup + "=\"" + to + "\""))
+    }
 
   /** The policy of the worker of `name`, for its script's response. */
   def worker(manifest: BundleManifest, name: String, options: BundlePolicyOptions = BundlePolicyOptions()): String = {
@@ -91,8 +146,9 @@ object BundlePolicy {
 
   /** The headers to answer `path` (a request's, with or without its leading `/` and query) with, where it is one of
     * the bundle's files: its `Content-Type`, `X-Content-Type-Options: nosniff` and `Cache-Control` (`immutable` or
-    * `revalidate`), and the page's policy for the page, a worker's for its script (pdf.js's among them), the frame host's
-    * page `frameHeaders`. Where `isolated`, the page has `isolation`, a worker's script
+    * `revalidate`), and the page's policies for the page (`pagePolicies`: strict where `options.strict` says), a
+    * worker's for its script (pdf.js's among them), the frame host's page `frameHeaders`. Where `isolated`, the page
+    * has `isolation`, a worker's script
     * `Cross-Origin-Embedder-Policy: require-corp` (a worker of an isolated page must say so itself), and every other
     * file `Cross-Origin-Resource-Policy: same-origin`. Empty for a path not in the bundle. The host still says
     * how it encodes a file (`Content-Encoding`, `Vary: Accept-Encoding`). */
@@ -104,7 +160,7 @@ object BundlePolicy {
       val common = Seq("Content-Type" -> f.contentType, "X-Content-Type-Options" -> "nosniff",
         "Cache-Control" -> (if (f.immutable) immutable else revalidate))
       val own = f.role match {
-        case BundleFile.Page => (ContentSecurityPolicy -> page(manifest, options)) +: (if (options.isolated) isolation else Nil)
+        case BundleFile.Page => pagePolicies(manifest, options) ++ (if (options.isolated) isolation else Nil)
         case BundleFile.Worker if f.worker.exists(w => manifest.worker(w).isDefined) =>
           (ContentSecurityPolicy -> worker(manifest, f.worker.get, options)) +:
             (if (options.isolated) Seq("Cross-Origin-Embedder-Policy" -> "require-corp") else Nil)
