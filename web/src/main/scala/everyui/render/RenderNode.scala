@@ -3400,7 +3400,10 @@ object Platform {
   /** What it is, as its maker names it; the same as its name where the platform knows no more than that. */
   def deviceModel(): String = deviceName()
 
-  def launchesApps(): Boolean = false
+  /** Whether the app can open another app here (`Apps.launches`, the same answer): an LG TV's Application Manager, where
+    * its Luna bus answers (WebOSTv); a browser opens none. It was false everywhere on the web, so an app that asked it on
+    * an LG TV handed a title to another device where the TV could have opened its app. */
+  def launchesApps(): Boolean = AppsAccess.launches()
   /** Whether the browser plays `codec`, by a media server's name for it ("vp9", "hevc", "aac") or a whole MIME type
     * with its codecs (WebCodecs). */
   def decodes(codec: String): Boolean = WebCodecs.plays(codec)
