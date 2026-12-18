@@ -1619,6 +1619,25 @@ MenuItem(alert.title, () => open(alert), detail = alert.firstLine,
   tip = Some(_ => RichTip(alert.title, lines = List(RichTipLine(MaterialIcon.Terminal, alert.command)))))
 ```
 
+A menu that is up follows its entries: `menu.items` (`Var[List[MenuItem]]`) is what it was made from, and setting it
+is the update, as a change of what it shows rather than a new menu. Each entry is matched to the row that showed it by
+its `MenuItem.key` (`Option[String]`, None by default), else by its label and detail, entries alike in both taken in
+their order. An entry drawn as before (`MenuItem.drawsAs`: its words, icon, detail, picture, tick, state, and its
+submenu's words; what it does is not compared, so a new action on it is taken quietly) keeps its row untouched, and
+an update that changes nothing changes nothing on the screen. A changed entry is drawn again in its row, only what
+changed (its words, its icon, its tick, its detail or what trails it coming or going); a row is made again only where
+its shape changes (an entry becoming a separator, or gaining or losing a tip). New entries come where they fall, and
+gone ones are taken apart. The scroll stays where it was; the focus stays on its entry, or, the entry gone, goes to
+the nearest left after it, else before it; a submenu open from an entry kept stays open and follows its own entries,
+and closes with its entry. The menu's width and height follow its rows (a sheet's too), and it stays where it was put,
+under its anchor, the usual edges kept. `menu.submenu` is the submenu open from it, if one is.
+
+```scala
+val inbox = Menu.below(bell, alerts().map(entryOf))
+alerts.attach(a => inbox.items @= a.map(entryOf))   // one alert more: one row more, the rest untouched
+def entryOf(a: Alert): MenuItem = MenuItem(a.title, () => open(a), detail = a.when, key = Some(a.id))
+```
+
 Back closes the menu on top, sheet or dropdown, before anything under it (a dialog it was opened over, then the
 screen), with nothing for the app to do: on Android it is the system's Back, by the gesture or the button, as a key
 or, where the app has opted in to predictive back (`android:enableOnBackInvokedCallback="true"`), through the

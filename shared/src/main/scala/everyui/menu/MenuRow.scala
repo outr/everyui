@@ -9,8 +9,8 @@ import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.kit.Mirror
 import everyui.theme.{FocusLook, Icons, Lighting, Theme}
-import everyui.tooltip.Tooltip
-import everyui.component.types.Semantics
+import everyui.tooltip.{TipContext, Tooltip}
+import everyui.component.types.{Plain, Semantics}
 import reactify.*
 
 /** A row of a [[Menu]], `width` wide: a slot for the tick, the icon or the picture, the label (and its detail under
@@ -20,7 +20,7 @@ import reactify.*
   * the first arrow then lights the entry the focus is on rather than moving on from it (`firstArrow`). It stays
   * half lit while it is the menu's current choice (`active`), ringed in the accent with its words in it; `chosen` hears
   * it clicked or entered, and `opened` the arrow into its submenu. A separator is a rule. */
-class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => Double = 0.0,
+class MenuRow(first: MenuItem, width: => Double, points: Double, widest: => Double = 0.0,
               lighting: Val[Lighting] = Theme.lighting, firstArrow: Val[FirstArrow] = Menu.defaults.firstArrow,
               look: MenuLook = null)
   extends Container {
@@ -31,6 +31,14 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
   /** The arrow pressed into its submenu. */
   val opened: Channel[Unit] = Channel[Unit]
 
+  // the entry last given it, what choosing it does with it (`update`)
+  private var latest: MenuItem = first
+  /** The entry it shows: the one it was made for, or the last its menu gave it (`Menu.items`). */
+  def item: MenuItem = latest
+  // the entry as it is drawn, which what it shows follows: set only where what is drawn changes, so an entry given
+  // again as it was (a new action, the same words) touches nothing
+  private val drawn: Var[MenuItem] = own(Plain[MenuItem](first))
+
   // its room, corner and faintness its menu's look gives (`MenuLook`), and the tick's glyph (`Icons`), read as it
   // is made
   private val pad: Double = menuLook.rowPad
@@ -39,70 +47,86 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
   /** Whether a hovering pointer (a mouse, not a finger, which rests nowhere) is on it: coming onto it, or onto it
     * through the sheet of a submenu opened over its menu (`Menu.pointer`). */
   private[menu] val pointed: Var[Boolean] = own(Var(false))
-  private val ink: Val[Color] = own(Val(
-    if (!item.enabled) Theme.muted().withAlpha(menuLook.outOfUseInk) else if (item.danger) Theme.dangerText()
-    else if (item.active) Theme.accentText() else Theme.text()))
+  private val ink: Val[Color] = own(Val {
+    val i = drawn()
+    if (!i.enabled) Theme.muted().withAlpha(menuLook.outOfUseInk) else if (i.danger) Theme.dangerText()
+    else if (i.active) Theme.accentText() else Theme.text()
+  })
 
-  // whether it can be ticked, and so has a tick to show, where it is on
-  private val tickable: Boolean = item.on.nonEmpty || item.checked.nonEmpty
   // a tick that follows the app (`MenuItem.on`) is there however it starts, shown as it is on; a picture takes the
   // place, its tick then at the row's end (`trail`); each the one size (`MenuRow.lead`), a picture whatever its own,
   // so it is as far from its words as an icon is and every row's words line up
-  private val lead: Option[Component] =
-    if (item.picture.nonEmpty) Some(new MenuPictureView(item.picture.get, MenuRow.lead(points), item.icon, ink()) {
-      opacity @= (if (item.enabled) 1.0 else menuLook.outOfUse)
+  private def leadFor(i: MenuItem): Option[Component] =
+    if (i.picture.nonEmpty) Some(new MenuPictureView(i.picture.get, MenuRow.lead(points), i.icon, ink()) {
+      opacity := (if (drawn().enabled) 1.0 else menuLook.outOfUse)
     })
-    else if (item.on.nonEmpty) Some(new MaterialIconView(item.icon, MenuRow.lead(points)) {
-      icon := (if (item.ticked) tick else item.icon)
+    else if (i.on.nonEmpty) Some(new MaterialIconView(i.icon, MenuRow.lead(points)) {
+      icon := (if (drawn().ticked) tick else drawn().icon)
     })
-    else if (item.checked.contains(true)) Some(new MaterialIconView(tick, MenuRow.lead(points)))
-    else if (item.icon.nonEmpty) Some(new MaterialIconView(item.icon, MenuRow.lead(points)))
+    else if (i.checked.contains(true)) Some(new MaterialIconView(tick, MenuRow.lead(points)))
+    else if (i.icon.nonEmpty) Some(new MaterialIconView(i.icon, MenuRow.lead(points)) {
+      icon := drawn().icon
+    })
     else None
+  private var lead: Option[Component] = leadFor(first)
+  // what kind of lead it has, made again where that changes
+  private var leadIs: Int = MenuRow.leadKind(first)
+  // and the picture it shows, and the icon that stands in for it: a lead made again where either changes
+  private var leadPicture: Option[MenuPicture] = first.picture
+  private var leadIcon: MaterialIcon = first.icon
   private val label = new TextView {
-    content @= item.label
+    content := drawn().label
     font.size @= points
     color := ink()
   }
-  private val detail: Option[TextView] = if (item.detail.isEmpty) None else Some(new TextView {
-    content @= item.detail
+  private def detailFor(): TextView = new TextView {
+    content := drawn().detail
     font.size @= points * 0.85
     color := Theme.muted()
-  })
+  }
+  private var detail: Option[TextView] = if (first.detail.isEmpty) None else Some(detailFor())
   private val words = Column(menuLook.wordsGap)((label :: detail.toList)*)
-  private val trail: Option[Component] =
-    if (item.submenu.nonEmpty) Some(new MaterialIconView(MaterialIcon.ChevronRight, points * 1.15) {
+  private def trailFor(i: MenuItem): Option[Component] = MenuRow.trailKind(i) match {
+    case 1 => Some(new MaterialIconView(MaterialIcon.ChevronRight, points * 1.15) {
       icon := Mirror.onward
       color := ink()
     })
     // the tick of one with a picture where its icon would be, at its end, there however it starts
-    else if (item.picture.nonEmpty && tickable) Some(new MaterialIconView(tick, points * 1.15) {
-      icon := (if (item.ticked) tick else MaterialIcon.Empty)
+    case 2 => Some(new MaterialIconView(tick, points * 1.15) {
+      icon := (if (drawn().ticked) tick else MaterialIcon.Empty)
       color := ink()
       // as wide ticked or not, so the row does not change as it is
       size.width @= points * 1.15
     })
-    else item.shortcut.map(_.label).orElse(Option(item.note).filter(_.nonEmpty)).map { hint =>
-      new TextView {
-        content @= hint
-        font.size @= points * 0.9
-        color := Theme.muted()
-      }
-    }
+    case 3 => Some(new TextView {
+      content := MenuRow.hint(drawn())
+      font.size @= points * 0.9
+      color := Theme.muted()
+    })
+    case _ => None
+  }
+  private val trail: Var[Option[Component]] = own(Plain[Option[Component]](trailFor(first)))
+  private var trailIs: Int = MenuRow.trailKind(first)
 
   // its words wrapped within the widest a row may be (the screen's, less the menu's edges), less the slot and what
   // trails them: a menu on a phone wraps a long entry rather than running off the screen (words wrap by default)
   private val wordsRoom: Val[Double] = own(Val(if (widest <= 0.0) 0.0 else math.max(points * 4.0,
-    widest - pad * 2.0 - slot - trail.map(t => points * 2.0 + t.size.width()).getOrElse(0.0))))
+    widest - pad * 2.0 - slot - trail().map(t => points * 2.0 + t.size.width()).getOrElse(0.0))))
   label.maxWidth := wordsRoom()
   detail.foreach(d => d.maxWidth := wordsRoom())
 
   /** How wide it would be with the room it asks for: what the menu is made as wide as, for its widest row. */
   val natural: Val[Double] = own(Val(
-    if (item.separator) 0.0
-    else pad * 2.0 + slot + words.size.width() + trail.map(t => points * 2.0 + t.size.width()).getOrElse(0.0)))
+    if (first.separator) 0.0
+    else pad * 2.0 + slot + words.size.width() + trail().map(t => points * 2.0 + t.size.width()).getOrElse(0.0)))
+
+  // whether it hears the pointer and clicks (from when it is first in use), and is ringed as the current choice (from
+  // when it first is): a row never in use or never the choice is as it always was
+  private var listening = false
+  private var ringed = false
 
   size.width := width
-  if (item.separator) {
+  if (first.separator) {
     val rule = new Container {
       size.width := MenuRow.this.size.width() - pad
       size.height @= 1.0
@@ -115,57 +139,129 @@ class MenuRow(val item: MenuItem, width: => Double, points: Double, widest: => D
     children += rule
   }
   else {
-    focusable @= item.enabled
+    focusable := drawn().enabled
     // a screen reader hears an entry of a menu, ticked or not where it can be, and out of use where it is
-    semantics := Semantics(if (item.on.nonEmpty || item.checked.nonEmpty) "menuitemcheckbox" else "menuitem",
-      label = item.label, checked = if (item.on.nonEmpty || item.checked.nonEmpty) Some(item.ticked) else None)
-    disabled @= !item.enabled
+    semantics := {
+      val i = drawn()
+      val tickable = i.on.nonEmpty || i.checked.nonEmpty
+      Semantics(if (tickable) "menuitemcheckbox" else "menuitem", label = i.label,
+        checked = if (tickable) Some(i.ticked) else None)
+    }
+    disabled := !drawn().enabled
     size.height := words.size.height() + menuLook.rowRise
     // lit where the focus is drawn, or under the mouse that brought it, as its lighting says (`Lighting`)
     backgroundColor :=
-      MenuRow.fill(lighting().lit(focused(), focusShown() || (lighting().hover && pointed())), item.active)
-    // the current choice ringed in the accent, its words in it too: plainer than a mark before it
-    if (item.active) {
-      borderWidth @= MenuRow.ring
-      borderColor := Theme.accent()
-    }
+      MenuRow.fill(lighting().lit(focused(), focusShown() || (lighting().hover && pointed())), drawn().active)
+    if (first.active) ring()
     radius @= menuLook.rowCorner
-    lead.foreach { l =>
-      l match {
-        case glyph: TextView => glyph.color := ink()
-        case _ => ()
-      }
-      Mirror.place(l, () => size.width(), () => pad)
-      l.position.top := (size.height() - l.size.height()) / 2.0
-    }
+    lead.foreach(placeLead)
     Mirror.place(words, () => size.width(), () => pad + slot)
     words.position.top := (size.height() - words.size.height()) / 2.0
-    trail.foreach { t =>
-      Mirror.place(t, () => size.width(), () => size.width() - pad - t.size.width())
-      t.position.top := (size.height() - t.size.height()) / 2.0
-    }
-    children ++= lead.toList ++ List(words) ++ trail.toList
+    trail().foreach(placeTrail)
+    children ++= parts
     // its tip: a view of its own, its words then what a screen reader hears; else its words, in the one tip host
-    item.tip match {
-      case Some(view) =>
-        tipView @= Some(view)
-        if (item.tooltip.nonEmpty) tooltip @= item.tooltip
-      case None if item.tooltip.nonEmpty =>
-        accessibleDescription @= item.tooltip
-        Tooltip(this, item.tooltip)
+    first.tip match {
+      case Some(_) =>
+        tipView @= Some((ctx: TipContext) => latest.tip.get(ctx))
+        if (first.tooltip.nonEmpty) tooltip := drawn().tooltip
+      case None if first.tooltip.nonEmpty =>
+        accessibleDescription := drawn().tooltip
+        Tooltip(this, latest.tooltip)
       case None => ()
     }
-    if (item.enabled) {
-      event.pointer.enter.attach(e => pointed @= !e.finger)
-      event.pointer.leave.attach(_ => pointed @= false)
-      event.pointer.enter.attach(_ => focus())
-      event.click.attach { e =>
+    if (first.enabled) listen()
+    // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
+    event.key.down.attach(k => keysFor(k).foreach(f => f()))
+  }
+
+  // what it holds, in order: its lead, its words and what trails them
+  private def parts: Vector[Component] = (lead.toList ++ List(words) ++ trail().toList).toVector
+
+  private def placeLead(l: Component): Unit = {
+    l match {
+      case glyph: TextView => glyph.color := ink()
+      case _ => ()
+    }
+    Mirror.place(l, () => size.width(), () => pad)
+    l.position.top := (size.height() - l.size.height()) / 2.0
+  }
+
+  private def placeTrail(t: Component): Unit = {
+    Mirror.place(t, () => size.width(), () => size.width() - pad - t.size.width())
+    t.position.top := (size.height() - t.size.height()) / 2.0
+  }
+
+  // the pointer and clicks heard, while it is in use
+  private def listen(): Unit = if (!listening) {
+    listening = true
+    event.pointer.enter.attach(e => if (latest.enabled) pointed @= !e.finger)
+    event.pointer.leave.attach(_ => pointed @= false)
+    event.pointer.enter.attach(_ => if (latest.enabled) focus())
+    event.click.attach { e =>
+      if (latest.enabled) {
         e.consume()
         chosen @= (())
       }
     }
-    // (a press given straight to it: through the focus layer, a command runs where `keysFor` finds it)
-    event.key.down.attach(k => keysFor(k).foreach(f => f()))
+  }
+
+  // the current choice ringed in the accent, its words in it too: plainer than a mark before it
+  private def ring(): Unit = if (!ringed) {
+    ringed = true
+    borderWidth := (if (drawn().active) MenuRow.ring else 0.0)
+    borderColor := Theme.accent()
+  }
+
+  /** `next` shown in its place, as its menu's entries change (`Menu.items`): an entry of the same shape
+    * (`MenuRow.sameShape`). Drawn the same (`MenuItem.drawsAs`), it is only taken, for what it does; else what changed
+    * is drawn again where it is, and a lead, a detail or what trails the words that comes or goes, or changes kind,
+    * is made again in its place, the row staying. */
+  private[menu] def update(next: MenuItem): Unit = {
+    val was = latest
+    latest = next
+    if (!next.drawsAs(was)) {
+      if (next.separator) drawn @= next
+      else {
+        if (next.enabled) listen()
+        if (next.active) ring()
+        val newLead = MenuRow.leadKind(next) != leadIs ||
+          (leadIs == 1 && (next.picture != leadPicture || next.icon != leadIcon))
+        val newTrail = MenuRow.trailKind(next) != trailIs
+        val newDetail = next.detail.nonEmpty != detail.nonEmpty
+        // what goes is taken out and apart before the row is drawn as `next`, so nothing of it is drawn again first
+        val goes = (if (newLead) lead.toList else Nil) ++ (if (newTrail) trail().toList else Nil)
+        val wordsGo = if (newDetail) detail.toList else Nil
+        if (newLead) lead = None
+        if (newDetail) {
+          detail = None
+          if (wordsGo.nonEmpty) words.children @= Vector(label)
+        }
+        if (goes.nonEmpty) children @= (lead.toList ++ List(words) ++
+          (if (newTrail) Nil else trail().toList)).toVector
+        (goes ++ wordsGo).foreach(_.dispose())
+        drawn @= next
+        if (newLead) {
+          lead = leadFor(next)
+          leadIs = MenuRow.leadKind(next)
+          leadPicture = next.picture
+          leadIcon = next.icon
+          lead.foreach(placeLead)
+        }
+        if (newTrail) {
+          val t = trailFor(next)
+          trailIs = MenuRow.trailKind(next)
+          t.foreach(placeTrail)
+          trail @= t
+        }
+        if (newDetail && next.detail.nonEmpty) {
+          val d = detailFor()
+          d.maxWidth := wordsRoom()
+          detail = Some(d)
+          words.children += d
+        }
+        if (newLead || newTrail) children @= parts
+      }
+    }
   }
 
   /** The menu it is in, whose keys it answers by (`Menu.keys`). */
@@ -210,4 +306,29 @@ object MenuRow {
       lit.withAlpha(lit.alpha * 0.5)
     }
     else Color.Clear
+
+  /** Whether a row made for `a` can show `b` in its place (`MenuRow.update`): both separators or both entries, with
+    * the same kind of tip (a view of its own, words, or none). A row made for one shape is made again for another. */
+  def sameShape(a: MenuItem, b: MenuItem): Boolean =
+    a.separator == b.separator && a.tip.isEmpty == b.tip.isEmpty && a.tooltip.nonEmpty == b.tooltip.nonEmpty
+
+  /** What an entry's row leads with, by kind: a picture (1), a tick that follows the app (2), a tick (3), an icon (4),
+    * or nothing (0). A row given an entry of another kind, or another picture, makes its lead again. */
+  private[menu] def leadKind(i: MenuItem): Int =
+    if (i.picture.nonEmpty) 1
+    else if (i.on.nonEmpty) 2
+    else if (i.checked.contains(true)) 3
+    else if (i.icon.nonEmpty) 4
+    else 0
+
+  /** What trails an entry's words, by kind: the way into its submenu (1), the tick of one with a picture (2), its
+    * shortcut or note (3), or nothing (0). */
+  private[menu] def trailKind(i: MenuItem): Int =
+    if (i.submenu.nonEmpty) 1
+    else if (i.picture.nonEmpty && (i.on.nonEmpty || i.checked.nonEmpty)) 2
+    else if (i.shortcut.nonEmpty || hint(i).nonEmpty) 3
+    else 0
+
+  /** The hint after an entry's words: its shortcut, else its note. */
+  private[menu] def hint(i: MenuItem): String = i.shortcut.map(_.label).getOrElse(if (i.note == null) "" else i.note)
 }

@@ -27,7 +27,11 @@ import reactify.Val
   * or a finger is held on it, and what a screen reader hears of it after its label. `tip` is a view of its own for that
   * tip instead (`Component.tipView`: a `RichTip`, an approval's whole command), made as it opens and taken apart as it
   * closes; its `tooltip` is then only what a screen reader hears (and drawn in its place where views are not). Either
-  * leaves the menu as it is: open, its keys its own (Escape closes it, and the tip with it). */
+  * leaves the menu as it is: open, its keys its own (Escape closes it, and the tip with it).
+  *
+  * `key` tells an entry from the others as a menu that is up is given new ones (`Menu.items`): the row showing the
+  * entry with the same key shows it again, kept as it is where it is drawn the same (`drawsAs`). Without one an entry
+  * is matched by its label and detail, entries alike in both taken in their order. */
 case class MenuItem(label: String,
                     action: () => Unit = () => (),
                     icon: MaterialIcon = MaterialIcon.Empty,
@@ -44,9 +48,20 @@ case class MenuItem(label: String,
                     keepOpen: Boolean = false,
                     picture: Option[MenuPicture] = None,
                     tooltip: String = "",
-                    tip: Option[TipContext => Component] = None) {
+                    tip: Option[TipContext => Component] = None,
+                    key: Option[String] = None) {
   /** Whether it can be chosen, and so take the focus. */
   def choosable: Boolean = enabled && !separator
+
+  /** Whether it is drawn as `o` is, and so a row showing `o` is left as it is given this in its place
+    * (`Menu.items`): the same words, icon, detail, picture, tick, state and submenu's words. What it does (`action`,
+    * `tip`'s view) is not compared: a new action on an entry drawn the same is taken quietly. */
+  def drawsAs(o: MenuItem): Boolean =
+    label == o.label && icon == o.icon && enabled == o.enabled && shortcut == o.shortcut && note == o.note &&
+      detail == o.detail && checked == o.checked && danger == o.danger && separator == o.separator &&
+      active == o.active && keepOpen == o.keepOpen && picture == o.picture && tooltip == o.tooltip &&
+      tip.isEmpty == o.tip.isEmpty && key == o.key && MenuItem.sameOn(on, o.on) &&
+      MenuItem.drawAlike(submenu, o.submenu)
 
   /** Whether it is ticked now: as `on` is, else as `checked` was made. */
   def ticked: Boolean = on.map(_()).orElse(checked).contains(true)
@@ -73,4 +88,24 @@ object MenuItem {
   /** An entry that opens `items` beside it. */
   def sub(label: String, items: List[MenuItem], icon: MaterialIcon = MaterialIcon.Empty): MenuItem =
     MenuItem(label, icon = icon, submenu = items)
+
+  /** Whether `a` and `b` are drawn alike, entry by entry (`drawsAs`). */
+  def drawAlike(a: List[MenuItem], b: List[MenuItem]): Boolean = (a eq b) || {
+    var x = a
+    var y = b
+    while (x.nonEmpty && y.nonEmpty && x.head.drawsAs(y.head)) {
+      x = x.tail
+      y = y.tail
+    }
+    x.isEmpty && y.isEmpty
+  }
+
+  /** Whether a row showing `a` is the one to show `b` as a menu's entries change (`Menu.items`): the same `key`, where
+    * `b` has one; else, neither having one, the same label and detail. */
+  def matches(a: MenuItem, b: MenuItem): Boolean =
+    if (b.key.nonEmpty) a.key == b.key else a.key.isEmpty && a.label == b.label && a.detail == b.detail
+
+  // the same tick to follow: the very one, or none
+  private def sameOn(a: Option[Val[Boolean]], b: Option[Val[Boolean]]): Boolean =
+    if (a.isEmpty || b.isEmpty) a.isEmpty && b.isEmpty else a.get eq b.get
 }

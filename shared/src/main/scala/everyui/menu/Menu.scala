@@ -1,7 +1,7 @@
 package everyui.menu
 
 import everyui.component.*
-import everyui.component.types.{FontWeight, Semantics}
+import everyui.component.types.{FontWeight, Plain, Semantics}
 import everyui.event.{FocusMoves, Key, KeyEvent, Pointer}
 import everyui.focus.{FirstArrow, Focus}
 import everyui.i18n.{Direction, Words}
@@ -34,6 +34,16 @@ import reactify.*
   * as a sheet from the foot of the screen instead, over a dimmed screen that closes it tapped, with a grip at its top
   * dragged down to close it (a Close button to a screen reader); the rest is a menu's as ever.
   *
+  * A menu that is up follows its entries (`items`): set them, and only what changed changes. An entry drawn as before
+  * keeps its row untouched (a new action on it is taken quietly), one changed is drawn again in its row, and rows come
+  * and go only with entries that come and go, matched by their `MenuItem.key`, else by their label and detail. The
+  * scroll stays, the focus stays on its entry (or goes to the nearest left, its entry gone), an open submenu stays open
+  * and follows its own entries, and the menu's size follows its rows where it was put.
+  * {{{
+  *   val inbox = Menu.below(bell, entriesOf(alerts()))
+  *   alerts.attach(a => inbox.items @= entriesOf(a))
+  * }}}
+  *
   * {{{
   *   Menu.context(fileRow) {
   *     List(MenuItem("Open", () => open(file)),
@@ -45,7 +55,7 @@ import reactify.*
   *   }
   *   Menu.below(moreButton, items)
   * }}} */
-class Menu(items: List[MenuItem], title: String = "", private val under: Option[Menu] = None) extends Container {
+class Menu(initial: List[MenuItem], title: String = "", private val under: Option[Menu] = None) extends Container {
   // whether a finger asked for it, read as it is asked for: making its rows can outlast `Pointer.lately` on a slow
   // device, after which the press that asked would no longer count as just now
   private val byTouch: Boolean = Menu.touch
@@ -75,9 +85,17 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
     case Some(m) => Policy.follow(m.presentation)
     case None => Policy.follow(Menu.defaults.presentation)
   })
-  val rows: List[MenuRow] =
-    items.map(i => new MenuRow(i, across() - inset * 2.0, points, Menu.widest - inset * 2.0, lighting, firstArrow,
-      menuLook))
+  /** Its entries: what it is made from, and what it follows while it is up. Setting them is the update, made as a
+    * change of what it shows (`refresh`): an entry drawn as before (`MenuItem.drawsAs`) keeps its row untouched, one
+    * changed is drawn again in its row, rows come and go only for entries that come and go, and the scroll, the focus
+    * and an open submenu stay. */
+  val items: Var[List[MenuItem]] = own(Plain[List[MenuItem]](initial))
+  // its rows, one for each of its entries, in their order
+  private val shown: Var[List[MenuRow]] = own(Plain[List[MenuRow]](initial.map(rowFor)))
+  /** Its rows, one for each of its entries. */
+  def rows: List[MenuRow] = shown()
+  private def rowFor(i: MenuItem): MenuRow =
+    new MenuRow(i, across() - inset * 2.0, points, Menu.widest - inset * 2.0, lighting, firstArrow, menuLook)
   // a menu to a screen reader, named by its title where it has one, its rows its entries
   semantics @= Semantics("menu", label = title)
   private val column = new Container {
@@ -134,14 +152,18 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
   column.exitAction(Key.ArrowRight, () => if (under.nonEmpty && Direction.rtl()) Modal.remove(this))
   column.exitAction(Key.ArrowLeft, () => if (under.nonEmpty && !Direction.rtl()) Modal.remove(this))
 
-  rows.foreach { row =>
-    if (row.item.submenu.nonEmpty) {
-      row.chosen.attach(_ => open(row))
-      row.opened.attach(_ => open(row))
+  rows.foreach(wire)
+  items.attach(refresh)
+
+  // `row` answering as an entry of this menu: chosen, it opens its submenu, does its work where it is (one that keeps
+  // the menu open, the focus staying on it) or is chosen; as the entry it shows is then, which can change while it is up
+  private def wire(row: MenuRow): Unit = {
+    row.chosen.attach { _ =>
+      if (row.item.submenu.nonEmpty) open(row)
+      else if (row.item.keepOpen) row.item.action()
+      else choose(row.item)
     }
-    // one that keeps the menu open does its work where it is, the focus staying on it
-    else if (row.item.keepOpen) row.chosen.attach(_ => row.item.action())
-    else row.chosen.attach(_ => choose(row.item))
+    row.opened.attach(_ => if (row.item.submenu.nonEmpty) open(row))
     row.menu = Some(this)
     row.event.key.down.attach(k => keyed(row, k))
     row.event.pointer.enter.attach(_ => pointedAt(row))
@@ -241,6 +263,131 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
   /** The entries that can be chosen, in order. */
   def choosable: List[MenuRow] = rows.filter(_.item.choosable)
 
+  // `sub` level with `row`, the entry it opened from, kept on the screen
+  private def beside(sub: Menu, row: MenuRow): Unit =
+    sub.position.top := Menu.fit(row.absoluteTop - inset, sub.size.height(), sub.window.root)
+
+  /** The submenu open from it, while one is. */
+  def submenu: Option[Menu] = opened
+
+  // how far its entries are scrolled
+  private[menu] def scrolled: Var[Double] = scroll.offset
+
+  /** Its entries become `next` (`items`), as a change of what it shows: each matched to the row that showed it
+    * (`MenuItem.matches`: by its key, else by its label and detail, alike ones in their order). A row whose entry is
+    * drawn as before is left untouched; one whose entry changed draws it in place (`MenuRow.update`), and is made again
+    * only where its shape changed (`MenuRow.sameShape`); rows come for new entries where they fall, and go, taken
+    * apart, with entries gone. The scroll stays where it was; the focus stays on its row, or goes to the one made
+    * again in its place, or, its entry gone, to the nearest that is left after it, else before it; and an open
+    * submenu stays open and follows its entry's own entries, or closes with its entry. Its size follows its rows, and
+    * where it is put (under its anchor, at the pointer) with it. */
+  private def refresh(next: List[MenuItem]): Unit = if (!takenApart) Val.untracked {
+    val old = shown().toArray
+    val taken = new Array[Boolean](old.length)
+    // the row of `old` each entry of `next` goes to, or -1 for a new one
+    val from = next.map { i =>
+      var found = -1
+      var k = 0
+      while (found < 0 && k < old.length) {
+        if (!taken(k) && MenuItem.matches(old(k).item, i)) found = k
+        k += 1
+      }
+      if (found >= 0) taken(found) = true
+      found
+    }.toArray
+    val entries = next.toArray
+    // what becomes of each old row: kept (itself), made again (the new one), or gone (null)
+    val becomes = new Array[MenuRow](old.length)
+    // and what each entry's row is, where it is kept
+    val rowsNow = new Array[MenuRow](entries.length)
+    var i = 0
+    while (i < entries.length) {
+      val k = from(i)
+      if (k >= 0 && MenuRow.sameShape(old(k).item, entries(i))) {
+        rowsNow(i) = old(k)
+        becomes(k) = old(k)
+      }
+      i += 1
+    }
+    val unchanged = old.length == entries.length && {
+      var same = true
+      var j = 0
+      while (same && j < old.length) {
+        same = (rowsNow(j) eq old(j)) && entries(j).drawsAs(old(j).item)
+        j += 1
+      }
+      same
+    }
+    if (unchanged) {
+      // nothing drawn changes: each row only takes its entry, for what it does
+      var j = 0
+      while (j < old.length) {
+        old(j).update(entries(j))
+        j += 1
+      }
+      openedFrom.foreach(r => opened.foreach(_.items @= r.item.submenu))
+    }
+    else {
+      // the submenu open from an entry that goes, or no longer has one, closes first
+      val subAt = openedFrom.map(r => old.indexWhere(_ eq r)).getOrElse(-1)
+      val subTo = if (subAt < 0) -1 else from.indexWhere(_ == subAt)
+      if (openedFrom.nonEmpty && (subTo < 0 || entries(subTo).submenu.isEmpty)) closeOpened()
+      // the rows kept draw what changed; the others are made, for what is new and where a shape changed
+      i = 0
+      while (i < entries.length) {
+        if (rowsNow(i) != null) rowsNow(i).update(entries(i))
+        else {
+          val made = rowFor(entries(i))
+          wire(made)
+          rowsNow(i) = made
+          if (from(i) >= 0) becomes(from(i)) = made
+        }
+        i += 1
+      }
+      // where the focus goes: its row, the one made in its place, or the nearest left after it, else before it
+      val focusAt = old.indexWhere(r => Focus.focused().exists(_ eq r))
+      val focusTo: Option[MenuRow] =
+        if (focusAt < 0) None
+        else {
+          def left(k: Int): Boolean = becomes(k) != null && becomes(k).item.choosable
+          val after = (focusAt + 1 until old.length).find(left)
+          val before = (0 until focusAt).reverse.find(left)
+          if (left(focusAt)) Some(becomes(focusAt))
+          else after.orElse(before).map(becomes(_))
+            .orElse(rowsNow.find(_.item.choosable))
+        }
+      // (a row kept is focused before the others go, so the focus never passes through another on the way)
+      focusTo.foreach(r => if (old.exists(_ eq r) && !Focus.focused().exists(_ eq r)) r.focus())
+      // the pointer stays on a row kept, and on no other
+      pointed = pointed.filter { p =>
+        val k = old.indexWhere(_ eq p)
+        k >= 0 && (becomes(k) eq p)
+      }
+      val list = rowsNow.toList
+      shown @= list
+      column.children @= list.toVector
+      if (focusAt >= 0) {
+        if (focusTo.isEmpty) focus()
+        else if (!old.exists(_ eq focusTo.get)) focusTo.get.focus()
+      }
+      // the submenu left open follows its entry: its row, or the one made in its place
+      if (openedFrom.nonEmpty && subTo >= 0) {
+        val row = rowsNow(subTo)
+        if (!(row eq openedFrom.get)) {
+          openedFrom = Some(row)
+          opened.foreach(beside(_, row))
+        }
+        opened.foreach(_.items @= row.item.submenu)
+      }
+      // and the rows gone, or made again, taken apart
+      var k = 0
+      while (k < old.length) {
+        if (!(becomes(k) eq old(k))) old(k).dispose()
+        k += 1
+      }
+    }
+  }
+
   /** Everything chosen, every menu closes (this one and those it opened from), and then the entry does its work. */
   private def choose(item: MenuItem): Unit = {
     root.settled = true
@@ -261,7 +408,7 @@ class Menu(items: List[MenuItem], title: String = "", private val under: Option[
       if (Direction.rtl()) (if (left >= 8.0 || !fitsRight) math.max(8.0, left) else right)
       else if (fitsRight) right else math.max(8.0, left)
     }
-    sub.position.top := Menu.fit(row.absoluteTop - inset, sub.size.height(), sub.window.root)
+    beside(sub, row)
     opened = Some(sub)
     openedFrom = Some(row)
     sub.up(over = true)
