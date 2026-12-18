@@ -78,9 +78,11 @@ class RenderNode(val el: html.Element) {
       if (held != null) held -= property
       el.style.setProperty(property, value)
     }
-  // a property as it is, or as it will be once shown
+  // a property as it is, or as it will be once shown; "" where it is not set (Chromium before 39 says null, as webOS 3
+  // does: a position's left read back before it was written broke NaboTV's first screen there)
   private def styleOf(property: String): String =
-    if (held != null && held.contains(property)) held(property) else el.style.getPropertyValue(property)
+    if (held != null && held.contains(property)) held(property)
+    else Option(el.style.getPropertyValue(property)).getOrElse("")
   // what was kept while it was hidden, written as it shows
   private def unheld(): Unit = if (held != null) {
     val kept = held
@@ -1764,7 +1766,7 @@ class RenderNode(val el: html.Element) {
   private var textFilled: Boolean = false
 
   private def px(value: String): Double =
-    value.stripSuffix("px").toDoubleOption.getOrElse(0.0)
+    if (value == null) 0.0 else value.stripSuffix("px").toDoubleOption.getOrElse(0.0)
 }
 
 object RenderNode {

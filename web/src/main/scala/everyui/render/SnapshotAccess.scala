@@ -241,7 +241,7 @@ object SnapshotAccess {
     var i = 0
     while (i < computed.length) {
       val name = computed.item(i)
-      all += name -> computed.getPropertyValue(name)
+      all += name -> Option(computed.getPropertyValue(name)).getOrElse("")
       i += 1
     }
     doc.body.removeChild(made)

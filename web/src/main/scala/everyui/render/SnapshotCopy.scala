@@ -132,7 +132,7 @@ private[render] final class SnapshotCopy {
     var i = 0
     while (i < computed.length) {
       val name = computed.item(i)
-      val value = computed.getPropertyValue(name)
+      val value = Option(computed.getPropertyValue(name)).getOrElse("")
       if (!plain.get(name).contains(value) && !name.startsWith("transition") && !name.startsWith("animation") &&
           name != "will-change") {
         out.append(name).append(':').append(value).append(';')

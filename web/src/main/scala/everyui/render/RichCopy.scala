@@ -211,7 +211,7 @@ object RichCopy {
     var said = ""
     while (said.isEmpty && at != null) {
       at match {
-        case e: html.Element => said = e.style.getPropertyValue(WebFeatures.userSelect)
+        case e: html.Element => said = Option(e.style.getPropertyValue(WebFeatures.userSelect)).getOrElse("")
         case _ => ()
       }
       at = at.parentNode
