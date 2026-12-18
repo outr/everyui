@@ -228,13 +228,21 @@ class KeyedRowsSpec extends FxSpec {
       val (sections, list) = team(60)
       eventually(list.list.rowAt(1).exists(_.size.height() > 0.0)) shouldBe true
       val before = fx(placedRows(list.list))
+      // the keys of the rows that show (those kept beyond the view may be put away while the new row is guessed taller
+      // than it draws, and taken again once it is measured)
+      val showing = fx {
+        val l = list.list
+        (l.indexAt(l.offset()) to l.indexAt(l.offset() + l.size.height())).flatMap(i => l.rowAt(i).flatMap(_.item()).map(_.key)).toSet
+      }
       val made = fx(list.list.rowsMade)
       val binds = counting(list)
       channels(sections)(_.patch(2, Vector(Chat("new", "New")), 0))
-      fx(binds().filterNot(_ == header)) should (equal(Nil) or equal(List(line("new"))))
+      // no row that shows handed anything but the header its count, and the new channel bound
+      fx(binds().filter(k => k != header && showing.contains(k))) shouldBe Nil
+      fx(binds()) should contain(line("new"))
       fx(list.list.rowsMade) should be <= made + 1
       val after = fx(placedRows(list.list))
-      before.foreach { case (k, r) => after.get(k).foreach(a => (a eq r) shouldBe true) }
+      before.filter { case (k, _) => showing.contains(k) }.foreach { case (k, r) => after.get(k).foreach(a => (a eq r) shouldBe true) }
       fx(list.list.rowAt(3).flatMap(_.item()).flatMap(_.item).map(_.id)) shouldBe Some("new")
       fx(list.list.rowAt(4).flatMap(_.item()).flatMap(_.item).map(_.id)) shouldBe Some("c2")
       fx(list.list.rowAt(0).flatMap(_.item()).map(_.count)) shouldBe Some(61)

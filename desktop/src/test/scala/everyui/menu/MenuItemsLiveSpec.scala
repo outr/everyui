@@ -118,7 +118,10 @@ class MenuItemsLiveSpec extends FxSpec {
       fx(rows(4).focus())
       fx(menu.items @= entries(List(1, 2, 4)))
       focusedRow.exists(_ eq rows(3)) shouldBe true
-      // and the keys go on from there
+      // and the keys go on from there (focused by the app, nothing is lit where a pointer is used: the first arrow lights
+      // the entry, the next moves on, as MenuSpec holds)
+      press("ArrowUp")
+      focusedRow.exists(_ eq rows(3)) shouldBe true
       press("ArrowUp")
       focusedRow.exists(_ eq rows(1)) shouldBe true
     }
