@@ -34,6 +34,9 @@ class WebRichEditor(val outer: html.Element) {
   // how many frames more the caret is brought into view after a change, as the editor and the scroll it is in grow to
   // what it holds (`revealCaret`)
   private var revealLeft = 0
+  // the height of a line of its words (`look`), and how far a line is drawn down its box to sit at the box's middle
+  private var lineSpan = 0.0
+  private var middleBy = 0.0
 
   WebRichEditor.style()
   outer.classList.add("everyui-rich-scroll")
@@ -77,10 +80,44 @@ class WebRichEditor(val outer: html.Element) {
   dom.document.addEventListener("selectionchange", (_: dom.Event) =>
     if (!placing && composing.isEmpty && dom.document.activeElement == content)
       hearing(RichInput.Selected(selection())))
-  // (and the caret brought into view again once the editor, and the scroll it is in, have grown to what it holds)
+  // a press in the box about the words (under them, or about a line drawn at its middle) is a press in the words, as a
+  // field's box takes one anywhere: the focus in them and the caret at their end (the press kept from taking the focus
+  // away first; never one on the box's scroll bar)
+  outer.addEventListener("mousedown", (e: dom.MouseEvent) => if (about(e)) e.preventDefault())
+  outer.addEventListener("click", (e: dom.MouseEvent) => if (about(e)) {
+    val end = RichRange.at(if (drawn.isEmpty) RichPos(0, 0) else RichPos(drawn.length - 1, drawn.last.length))
+    content.focus()
+    place(end)
+    hearing(RichInput.Selected(end))
+  })
+  // its height is its words' own (the content is never stretched to its box), so it follows them both ways: grown by
+  // more lines or a suggestion, and back as they go (and the caret brought into view again once the editor, and the
+  // scroll it is in, have grown to what it holds)
   WebFeatures.resized(content, List("input")) { () =>
     heightHeard(content.offsetHeight.toDouble)
+    middle()
     if (revealLeft > 0 && dom.document.activeElement == content) reveal()
+  }
+  WebFeatures.resized(outer)(() => middle())
+
+  // a press on the box itself, within what shows of it (not its scroll bar), where it can be edited
+  private def about(e: dom.MouseEvent): Boolean = editable && e.button == 0 && e.target == outer && {
+    val box = outer.getBoundingClientRect()
+    e.clientX - box.left < outer.clientWidth && e.clientY - box.top < outer.clientHeight
+  }
+
+  // one line of words in a box about a line tall (a composer's, shorter than two of the line) drawn at the box's
+  // middle, as a field draws its line; more than a line, or a taller box (an email's body), from the top. Moved by a
+  // margin, which leaves the words' own height (what is measured) as it is
+  private def middle(): Unit = {
+    val words = content.offsetHeight.toDouble
+    val box = outer.clientHeight.toDouble
+    val by = if (lineSpan > 0.0 && words < lineSpan * 2.0 && words < box && box < words * 2.0) (box - words) / 2.0
+      else 0.0
+    if (by != middleBy) {
+      middleBy = by
+      content.style.marginTop = if (by > 0.0) by.toString + "px" else ""
+    }
   }
 
   def hear(f: RichInput => Unit): Unit = hearing = f
@@ -107,6 +144,9 @@ class WebRichEditor(val outer: html.Element) {
     s.setProperty("--rich-code", look.codeBackground.toRGBA)
     s.setProperty("--rich-bar", look.quoteBar.toRGBA)
     s.setProperty("--rich-selection", look.selection.toRGBA)
+    // (a paragraph's line: its size by the line height of `.everyui-rich`)
+    lineSpan = look.size * 1.5
+    middle()
   }
 
   /** The document drawn, and `selection` put in it where it has the focus; while a composition is going on, kept for
@@ -641,18 +681,19 @@ object WebRichEditor {
   private def style(): Unit = if (!styled) {
     styled = true
     PageSheet(
-      """.everyui-rich-scroll { overflow-y: auto; overflow-x: hidden; }
+      """.everyui-rich-scroll { overflow-y: auto; overflow-x: hidden; cursor: text; }
         |.everyui-rich .ghost { opacity: 0.45; pointer-events: none; user-select: none; -webkit-user-select: none; }
         |.everyui-rich .ghost .gl { display: block; }
         |.everyui-rich .ghost span::after { content: attr(data-text); }
         |.everyui-rich[data-empty][data-ghosting]::before { content: none; }
-        |.everyui-rich { outline: none; min-height: 100%; box-sizing: border-box; padding: 2px 0;
+        |.everyui-rich { outline: none; box-sizing: border-box; padding: 2px 0;
         |  color: var(--rich-text); font-family: var(--rich-family); font-size: var(--rich-size); line-height: 1.5;
         |  white-space: pre-wrap; overflow-wrap: anywhere; caret-color: var(--rich-accent); cursor: text; }
         |.everyui-rich ::selection { background: var(--rich-selection); }
         |.everyui-rich[data-empty]::before { content: attr(data-placeholder); color: var(--rich-muted);
         |  position: absolute; pointer-events: none; }
         |.everyui-rich .rb { margin: 0 0 0.5em 0; position: relative; }
+        |.everyui-rich .rb:last-child { margin-bottom: 0; }
         |.everyui-rich .h1 { font-size: 1.6em; font-weight: 700; line-height: 1.3; }
         |.everyui-rich .h2 { font-size: 1.3em; font-weight: 700; line-height: 1.3; }
         |.everyui-rich .h3 { font-size: 1.1em; font-weight: 700; }

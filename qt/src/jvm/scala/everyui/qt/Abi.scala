@@ -131,6 +131,8 @@ object Abi {
     out(0) = o.getAtIndex(JAVA_DOUBLE, 0L)
     out(1) = o.getAtIndex(JAVA_DOUBLE, 1L)
   }
+  /** Which of a text node's styled runs has its letters under `x`, `y` in its box, -1 for none. */
+  inline def eui_run_at(node: Long, x: Double, y: Double): Int = Lib.eui_run_at(node, x, y)
   def eui_motion(node: Long, tracks: String): Unit = Frame(f => Lib.eui_motion(node, f.str(tracks)))
   inline def eui_runs_clear(node: Long): Unit = Lib.eui_runs_clear(node)
   def eui_run_add(node: Long, text: String, family: String, weight: Int, size: Double, flags: Int, color: String,

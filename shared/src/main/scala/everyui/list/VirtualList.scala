@@ -458,11 +458,12 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   def activate(index: Int): Unit = if (index >= 0 && index < count) itemAt(index).foreach(t => activated @= t)
 
   /** The context menu asked for on row `index`, at `x`, `y`, the pointer's place (the row's start, where not given: the
-    * keys asking). */
+    * keys asking), with the link the pointer is on in the row's words, where it is on one (`ListPoint.link`). */
   def menuAt(index: Int, x: Double = -1.0, y: Double = -1.0): Unit = if (index >= 0 && index < count) {
     val atX = if (x < 0.0) absoluteLeft + editStartOf(index) else x
     val atY = if (y < 0.0) absoluteTop + top(index) - offset() + heightAt(index) else y
-    itemAt(index).foreach(t => menu @= ListPoint(t, keyAt(index), atX, atY, x >= 0.0))
+    val link = if (x < 0.0) None else placed.get(index).flatMap(row => everyui.component.Link.under(row, x, y))
+    itemAt(index).foreach(t => menu @= ListPoint(t, keyAt(index), atX, atY, x >= 0.0, link))
   }
 
   private def editStartOf(index: Int): Double = placed.get(index).map(_.editStart).getOrElse(listLook.inset)

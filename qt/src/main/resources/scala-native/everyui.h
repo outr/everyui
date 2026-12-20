@@ -185,6 +185,8 @@ void eui_free_str(char *s);
 void eui_plain_tips(int32_t held);
 void eui_select(uint64_t node, int32_t start, int32_t end);
 void eui_measure_text(uint64_t node, double wrap, double *width, double *height);
+// which of a text node's styled runs has its letters under x, y in its box (the app's units), -1 for none
+int32_t eui_run_at(uint64_t node, double x, double y);
 // styled runs of words, in place of a text node's words (flags: 1 italic, 2 underline, 4 strike, 8 its own letter
 // spacing); a run with a picture is the picture, an em and a quarter square; a link is heard as EUI_LINK
 // the tracks a node runs on its own, a line each: "property seconds delay at:a:b ...", position, rotation, opacity or

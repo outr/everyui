@@ -121,6 +121,74 @@ object Link {
     else if (newTab) Platform.openUrl(href)
     else if (!ScreenManager.navigate(href)) Platform.navigate(href)
 
+  // ---- the link under the pointer, and a context menu over it ----
+
+  /** On the web, whether a right click on a link of an address (an `https` one, a path) opens the app's context menu
+    * where it puts one up (a transcript's, a list's), as a link of the app's own does, rather than the browser's (Open
+    * in new tab, Copy link address): off, the default, the browser's. On, the app's menu is handed the link
+    * (`ListPoint.link`) and leads with its entries (`menuActions`: Copy link address), and Shift with the right click
+    * still gives the browser's own. Read as the menu is asked for. Elsewhere every link has the app's menu already. */
+  val appMenu: reactify.Var[Boolean] = reactify.Var(false)
+
+  /** What a context menu over a link offers, ahead of the menu's own entries (`menuOver`): providers, in order, each
+    * handed the link under the pointer (`TextLink`) and giving none or more actions. EveryUI's own is "menu.link.copy"
+    * (`copyAddress`: Copy link address, the `href` put on the clipboard), for an address, not a link of the app's own
+    * (`appOwn`: a mention, a scheme it answers that no platform opens). An app adds its own for the links it answers
+    * (Copy path for `file:`, Show their card for a mention), puts one in its place by the same id to say what a link
+    * copies, or takes it away (`remove("menu.link.copy")`), as one that builds its link entries itself does.
+    * {{{
+    *   Link.menuActions.add(ActionProvider("menu.link.file", l =>
+    *     if (!l.href.startsWith("file:")) Nil
+    *     else List(Action.now("copyPath", "Copy path")(() => Clipboard.copy(l.href.stripPrefix("file:"))))))
+    * }}} */
+  val menuActions: everyui.seam.Actions[everyui.text.TextLink] =
+    new everyui.seam.Actions[everyui.text.TextLink](List(copyProvider))
+
+  /** EveryUI's own entry for a link (`menuActions`' "menu.link.copy"): Copy link address, where there is a clipboard and
+    * the link is an address, not the app's own (`appOwn`); nothing otherwise. */
+  def copyAddress(link: everyui.text.TextLink): List[everyui.seam.Action] =
+    if (!everyui.clipboard.Clipboard.copies || appOwn(link.href)) Nil
+    else List(everyui.seam.Action.worded("menu.link.copyAddress", everyui.i18n.Words("link.copyAddress"))(() =>
+      everyui.clipboard.Clipboard.copy(link.href)))
+  private lazy val copyProvider: everyui.seam.ActionProvider[everyui.text.TextLink] =
+    everyui.seam.ActionProvider("menu.link.copy", copyAddress)
+
+  /** A context menu's entries with those for `link` ahead of them (`menuActions`), a rule between: `items` as they are
+    * where the pointer is on no link, or nothing is offered for it. */
+  def menuOver(link: Option[everyui.text.TextLink], items: List[everyui.menu.MenuItem]): List[everyui.menu.MenuItem] =
+    link match {
+      case None => items
+      case Some(l) =>
+        val own = menuActions.menu(l)
+        if (own.isEmpty) items
+        else if (items.isEmpty) own
+        else (own :+ everyui.menu.MenuItem.separator) ++ items
+    }
+
+  /** The link whose letters are under `x`, `y`, in the root's coordinates (a pointer's place), among the words `c`
+    * draws: in a `RichText` it holds (`RichText.linkAt`), its paragraphs, a Markdown view's, a message's. None where
+    * the pointer is on no link, or the platform has none (a Roku, an Apple TV). */
+  def under(c: Component, x: Double, y: Double): Option[everyui.text.TextLink] =
+    if (c.takenApart || !c.shownNow) None
+    else c match {
+      case t: RichText =>
+        val left = t.absoluteLeft
+        val top = t.absoluteTop
+        if (x < left || y < top || x >= left + t.size.width.get || y >= top + t.size.height.get) None
+        else t.linkAt(x - left, y - top)
+      case k: Container =>
+        // (the last drawn over the others first)
+        val held = k.children.get
+        var found: Option[everyui.text.TextLink] = None
+        var i = held.length - 1
+        while (found.isEmpty && i >= 0) {
+          found = under(held(i), x, y)
+          i -= 1
+        }
+        found
+      case _ => None
+    }
+
   /** A link around `content`. */
   def apply(href: String, newTab: Boolean = false)(content: Component*): Link = {
     val link = new Link(href, newTab)

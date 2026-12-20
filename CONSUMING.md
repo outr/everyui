@@ -1377,6 +1377,29 @@ Beyond the core components (`Button`, `Dialog`, `Table`, `ScrollContainer`, and 
   to the last tab. `addLabel` (default "New…", `Words("tabs.add")`) is its tooltip and its name to a screen reader.
   Its glyph is muted as a tab's close button is, brightening on a plate under the pointer, and it is lit as a tab is
   while focused. With `addMenu` None there is no "+" and the bar is exactly as it was.
+  Where the tabs overflow (0.1.100), the strip draws no scrollbar on any platform and keeps no room for one (the web's
+  lay over the tabs' foot, its thumb hiding the shown tab's underline on a phone): it scrolls by a finger, a touchpad,
+  the wheel turned sideways or with Shift and, since most mice have no sideways wheel, turned down too (the strip's
+  `ScrollContainer.wheelAlong`; what it cannot take at its ends goes on to what it is in), and by the keys, the tab the
+  focus moves to and the tab shown brought into view (`revealMargin` now at least the fade's length). Each end with
+  more beyond it fades, `TabBar.fade` (24 px under `Theme.density`) from the bar's own fill (else the theme's
+  background) to clear, only on the side that has more, following the scroll and the reading direction; the fades stop
+  3 px short of the tabs' foot, so no underline and not the rule is ever faded, and the pointer goes through them. They
+  are on the bar only while the tabs overflow (`overflowing`), where the platform draws a gradient (not a Roku or an
+  Apple device). A "▾" then sits at the bar's end, after the "+" and before `trailing`, listing every tab
+  (`overflowList: Var[TabOverflow]`: `WhileOverflowing` by default, `Never`, or `Always`): it comes and goes as the bar
+  is resized and tabs open and close, the strip ending before it. A click, a tap, Enter, Space and OK drop the list
+  under it (a sheet for a finger where it is long, a panel on a television), and so does Down where a keyboard drives
+  the app; Up and Down move through it, Escape closes it and gives the focus back to the "▾". The list has every tab
+  in the strip's order, the one shown its active entry, those in view set apart by a rule from those out of view either
+  side; each entry is `TabBar.entryOf(tab)` by default, its label, its lead's icon or the leading person's face (their
+  picture, else their letter on their colour) and its marker as a note (`TabItem.markNote`, a dot "●" by default, or
+  the app's words: "3"), or the app's own (`listEntry: Var[TabItem => MenuItem]`). Choosing one shows its tab, scrolled
+  into view, as a click on it does (`pick(key)`), and then runs the entry's own action, if any. It is reached along the
+  strip by the arrow onward and Tab after the "+", and left by the arrow back; `listLabel` (default "Show all tabs",
+  `Words("tabs.list")`) is its tooltip, its name to a screen reader and the list's title on a television;
+  `listButton`, `openList()` and `listItems()` reach it from the app. Its keys are `TabListButton.keys` ("tabs.list",
+  "tabs.listDown").
 - `TabGroups[K]`: tabs in groups split across and down, as an editor splits its files (below).
 - `Toast.show(words, seconds, top, margin)`: one short message at a time. Each one's words pass through
   `Toast.shown` (a `Channel[String]`) as it shows, for the app to keep: `RemoteLog.install(toasts = true)` sends them
@@ -1655,6 +1678,48 @@ hears Back only where nothing registered after it takes it first.
 `Modal.show` and `Modal.over` take `dim = false` (leave what is under the dialog as it is) and `centre = false` (the
 caller places the panel), which is how menus sit where they were opened. A panel is taken apart a turn after it closes,
 as one made for its showing; `keep = true` leaves it whole, to be put up again.
+
+#### The link under the pointer (0.1.100)
+
+A context menu over a link knows which link it is: right-click it, or hold a finger on it on Android, and the menu is
+handed the link whose letters were under the pointer, with all its words, on either line of one that wraps. On the
+web, JavaFX, Qt and Android; a Roku and an Apple TV have no pointer, and the menu key or OK held finds no link.
+
+- **Hit test**: `RichText.linkAt(x, y)` and `MarkdownView.linkAt(x, y)`, in the component's own box, give an
+  `Option[TextLink]`: `TextLink(href, text, title)`, its address, all its words (a link wrapped over lines, or drawn in
+  runs of several looks, is one) and what it says on a hover. None between two links, between lines and beside the
+  words. `Link.under(component, x, y)` does the same in the root's coordinates (a pointer's place) for anything holding
+  words: a row, a message, a card.
+- **The menu event**: a list's context menu (`VirtualList.menu`, a `Tree`'s, a transcript's) is handed it as
+  `ListPoint.link`, none where the pointer was on no link or the keys asked.
+- **A transcript's menu**: `Transcript.menuAt: Var[ListPoint[ChatEntry] => List[MenuItem]]` builds it from the whole
+  `ListPoint`; by default `menuOf(p)`, the link's entries, a rule, then `menu`'s for the entry (so an app's own `menu`
+  keeps working and gains them).
+- **EveryUI's own entry**: `Link.menuActions`, an `Actions[TextLink]` seam, gives the entries for the link (and
+  `Link.menuOver(link, items)` puts them ahead of any menu's own). Its one provider is "menu.link.copy" (`copyAddress`:
+  Copy link address, the `href` put on the clipboard, the words `link.copyAddress` in every language), offered for an
+  address and never for a link of the app's own (`Link.appOwn`: a mention, a scheme it answers that no platform opens).
+  Add a provider for the links you answer, replace "menu.link.copy" by its id to say what an address copies, or remove
+  it where you build the link's entries yourself.
+- **Web**: a link of an address keeps the browser's own menu (Open in new tab, Copy link address) unless the app asks
+  for its own there: `Link.appMenu @= true`. Then the app's menu shows over every link, and Shift with the right click
+  still gives the browser's. Elsewhere, and for a link of the app's own on the web, the app's menu always shows.
+
+```scala
+import everyui.component.Link
+import everyui.seam.{Action, ActionProvider}
+
+Link.appMenu @= true                                      // the web: our menu over links too
+Link.menuActions.add(ActionProvider("menu.link.file", l =>
+  if (!l.href.startsWith("file:")) Nil
+  else List(Action.now("copyPath", "Copy path")(() => Clipboard.copy(l.href.stripPrefix("file:"))),
+    Action.now("openFile", "Open file")(() => openFile(l.href)))))
+
+transcript.menuAt @= { p =>                               // or a menu entirely of your own
+  val forLink = p.link.toList.flatMap(l => linkEntries(l))
+  forLink ++ transcript.menu()(p.item)
+}
+```
 
 ### Dialogs (`everyui.dialog`)
 
@@ -2265,7 +2330,12 @@ The app draws its own toolbar and works the editor through it:
 - **What is on**: `marks` and `blockKind`, a `Val` each, for the toolbar's on/off states.
 - **Its own settings**: `readOnly`, `placeholder` and `look` (a `RichLook`, the theme's until the app sets its own).
 - **Size**: as tall as what it holds, between `minHeight` and `maxHeight` with `grow`, scrolling beyond; `minHeight`
-  without.
+  without. The height follows the words both ways (0.1.100): lines typed, a suggestion or a longer document set grow
+  it, and it is shorter again as they are deleted, sent, put away or set shorter (on the web it used to keep its
+  tallest height). The web measures the words, not the box; a press anywhere in the box still puts the caret in them.
+  A single line in a box about a line tall (a composer's 40 px line) sits at the box's middle, as a plain field's line
+  does; more than a line, or a taller box such as an email body, starts at the top. Nothing for the app to do: drop
+  any workaround that put `size.height` back to `minHeight`.
 
 ```scala
 val editor = new RichTextEditor(RichDoc.fromMarkdown(draft), width = 560.0, minHeight = 120.0, maxHeight = 420.0)
@@ -9107,7 +9177,10 @@ sideways at all, and a turn down over it did not move the page. A handler of the
 no longer scrolls a page down on JavaFX. And a rail (`ScrollContainer(horizontal = true)`) on Qt and JavaFX, which draw
 no scrollbar of their own, shows a thin bar along its foot while its content is wider than it and the pointer is over
 it, a moment after it scrolls, and while the bar is dragged, which scrolls it: a rounded handle 6 high over the
-content, styled as a VirtualList's thumb. `bar @= false` turns it off, as it turns the web's off.
+content, styled as a VirtualList's thumb. `bar @= false` turns it off, as it turns the web's off. A rail with `wheelAlong @= true`
+(0.1.100, off by default) also takes a turn down, along it, on every platform (the web keeping from the page only what
+it took), for a strip with nothing to scroll down past it, since most mice have no sideways wheel: a `TabBar`'s strip
+has it on; Ctrl with the wheel stays a zoom's.
 
 **A background video on Qt (0.1.80).** A `Backdrop`'s `videoSource` plays on Qt where the app has everyui-qt-media
 (`Platform.backdropVideo` is true there; it was false, so only the picture showed), as in a browser: muted, looping
@@ -13516,7 +13589,12 @@ place; the last stays, saying so. `focusedGroup` is the group the focus is in or
 `openIn(g, k)` in `g`. `addMenu` (`Option[TabGroup[K] => List[MenuItem]]`, None by default) gives every group a "+"
 after its last tab (`TabBar.addMenu`, above), groups made later by a split, a move or a drag too, its menu made for the
 group whose "+" was pressed so the app opens its new tabs there with `openIn`; each "+" goes with its group, and
-`addLabel` names them all. `contentBackground` (`Option[Color]`, None for the theme's background) fills the area under
+`addLabel` names them all. A group whose tabs do not fit has a "▾" at its strip's end listing them all (0.1.100,
+`TabBar.overflowList`, above), groups made later too: `overflowList` (`Var[TabOverflow]`, `WhileOverflowing` by default)
+sets it for every group, `listLabel` names them all ("Show all tabs" by default), and `listEntry` (`(K, MenuItem) => MenuItem`, EveryUI's own entry as it is by default) makes
+each tab's entry the app's way from EveryUI's own (its lead, its label, a dot where it is `dirty`): a `detail`, a note
+of its own. Choosing one shows it in its group, scrolled into view.
+`contentBackground` (`Option[Color]`, None for the theme's background) fills the area under
 every group's tabs, groups made later too: `Some(Color.Clear)` lets a picture behind the screen (a `Backdrop`) show
 through what the tabs show, the strip of tabs keeping the theme's background; `barBackground` (the same, for every group's strip of
 tabs) gives the strip one too, a colour with some alpha letting the picture through it, the tab shown keeping its mark.

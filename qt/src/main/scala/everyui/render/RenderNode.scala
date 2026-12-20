@@ -364,6 +364,8 @@ class RenderNode(val sg: Long, val kind: Int) {
   def setLeftToRight(): Unit = ()
   def setScrollbarColor(hex: String): Unit = ()
   def setScrollbarShown(shown: Boolean): Unit = ()
+  /** The shared ScrollContainer turns a wheel turned down over a rail along it (`wheelAlong`): nothing for the node. */
+  def setWheelAlong(on: Boolean): Unit = ()
   def setCulled(culled: Boolean, found: () => Unit): Unit = ()
   /** Its ends faded to clear over `start` and `end` pixels (its left and right, or its top and bottom), showing what is
     * behind: drawn through a gradient mask over the widget (EuiEffect). */
@@ -518,6 +520,7 @@ class RenderNode(val sg: Long, val kind: Int) {
     * underlined, a picture an em and a quarter square, a link underlined and followed by `follow` as it is clicked. */
   def setRuns(runs: List[everyui.text.TextRun], follow: String => Unit): Unit = {
     following = follow
+    runsDrawn = runs.toVector
     if (!hearsLinks) {
       hearsLinks = true
       Host.listen(sg, Ids.Link, href => following(href))
@@ -534,6 +537,16 @@ class RenderNode(val sg: Long, val kind: Int) {
   }
   private var following: String => Unit = _ => ()
   private var hearsLinks = false
+  // the runs handed it last (`setRuns`), as the layer has them, one for one
+  private var runsDrawn: Vector[everyui.text.TextRun] = Vector.empty
+  /** The run drawn under `x`, `y` in its own box, in the app's units, where there is one: on a line's letters only
+    * (`eui_run_at`), so a link wrapped over two lines is found on either and nothing between lines or beside them. */
+  def runAt(x: Double, y: Double): Option[everyui.text.TextRun] =
+    if (runsDrawn.isEmpty) None
+    else {
+      val i = Abi.eui_run_at(sg, x, y)
+      if (i >= 0 && i < runsDrawn.size) Some(runsDrawn(i)) else None
+    }
   /** A shadow behind the letters, `blur` its spread, or none for `""`. */
   def setTextShadow(x: Double, y: Double, blur: Double, hex: String): Unit =
     words(Ids.TextShadow, if (hex.isEmpty) "" else x.toString + " " + y.toString + " " + blur.toString + " " + hex)

@@ -15,7 +15,8 @@ import scala.scalajs.js as sjs
   *  - `working(on)`: a bar in the main area moved every frame from now, or still (an agent at work, away from the
   *    pointer).
   *  - `swapTiles()`: the first two tiles change places;
-  *  - `over()`: the tiles the pointer is over, by `event.pointer.over`. */
+  *  - `over()`: the tiles the pointer is over, by `event.pointer.over`;
+  *  - `manyTabs()`: two dozen tabs more opened in the workspace shown, more than its strip shows. */
 object SwitchPage {
   def main(args: Array[String]): Unit = {
     PerfCounters.on = true
@@ -31,7 +32,8 @@ object SwitchPage {
       show = ((w: Int) => screen.show(w)): sjs.Function1[Int, Unit],
       working = ((on: Boolean) => screen.working(on)): sjs.Function1[Boolean, Unit],
       swapTiles = (() => screen.swapTiles()): sjs.Function0[Unit],
-      over = (() => sjs.Array(screen.overTiles*)): sjs.Function0[sjs.Array[Int]])
+      over = (() => sjs.Array(screen.overTiles*)): sjs.Function0[sjs.Array[Int]],
+      manyTabs = (() => screen.manyTabs()): sjs.Function0[Unit])
     sjs.Dynamic.global.window.updateDynamic("everyuiSwitch")(api)
     Platform.log("switch page ready")
   }

@@ -1269,6 +1269,31 @@ public:
     }
     return QString();
   }
+  // the run whose letters are under a point in the widget, -1 where there is none: only on a line's letters, so
+  // nothing between two lines or beside the words, and a run wrapped over two lines on either
+  int runAt(QPointF at) {
+    Node *n = node(idOf(this));
+    if (!n || n->runs.empty()) return -1;
+    ensure();
+    at = (at - n->ownF.topLeft()) * fine;
+    for (int i = 0; i < layout.lineCount(); i++) {
+      QTextLine line = layout.lineAt(i);
+      if (at.y() < line.y() || at.y() >= line.y() + line.height()) continue;
+      double x = at.x() - lineShift(*n, line);
+      if (x < line.x() || x >= line.x() + line.naturalTextWidth()) return -1;
+      int pos = line.xToCursor(x, QTextLine::CursorOnCharacter);
+      // (counted as runFormats lays the runs out: a picture is one place)
+      int start = 0;
+      for (int k = 0; k < int(n->runs.size()); k++) {
+        const Run &r = n->runs[k];
+        int length = r.image.isEmpty() ? int(keepWhole(*n, r).size()) : 1;
+        if (pos >= start && pos < start + length) return k;
+        start += length;
+      }
+      return -1;
+    }
+    return -1;
+  }
 
   // its words painted by `p`, at its widget's corner, with `opacity` (raster's paint, and the quick renderer's picture
   // of them: paintWordsNow)
@@ -5185,6 +5210,13 @@ void eui_measure_text(uint64_t id, double wrap, double *out_w, double *out_h) {
   QSizeF s = n && n->kind == EUI_TEXT ? measure(*n, wrap > 0 ? Z(wrap) : wrap) / zoom : QSizeF(0, 0);
   *out_w = s.width();
   *out_h = s.height();
+}
+
+int32_t eui_run_at(uint64_t id, double x, double y) {
+  asked();
+  Node *n = node(id);
+  if (!n || n->kind != EUI_TEXT || n->runs.empty() || !n->widget) return -1;
+  return static_cast<EuiText *>(n->widget)->runAt(n->ownF.topLeft() + QPointF(Z(x), Z(y)));
 }
 
 int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length) {

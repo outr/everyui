@@ -596,6 +596,36 @@ class RenderNode(val el: html.Element) {
   // the runs its nodes draw (`setRuns`)
   private var drawnRuns: List[everyui.text.TextRun] = Nil
 
+  /** The run drawn under `x`, `y` in its own box, in the app's units (`setRuns`), where there is one: found among the
+    * boxes the page lays each run's words out in, one for each line it takes, so a link wrapped over two lines is
+    * found on either and nothing is found between two lines or beside the words. */
+  def runAt(x: Double, y: Double): Option[everyui.text.TextRun] =
+    if (drawnRuns.isEmpty || el.childNodes.length != drawnRuns.size) None
+    else {
+      val box = el.getBoundingClientRect()
+      // (the page's pixels for each of the app's: a zoom or a transform on the way to it)
+      val scale = if (el.offsetWidth > 0.0) box.width / el.offsetWidth else 1.0
+      val cx = box.left + x * scale
+      val cy = box.top + y * scale
+      val range = dom.document.createRange()
+      var found: Option[everyui.text.TextRun] = None
+      var rest = drawnRuns
+      var i = 0
+      while (found.isEmpty && rest.nonEmpty) {
+        range.selectNodeContents(el.childNodes(i))
+        val rects = range.getClientRects()
+        var k = 0
+        while (found.isEmpty && k < rects.length) {
+          val r = rects(k)
+          if (cx >= r.left && cx < r.right && cy >= r.top && cy < r.bottom) found = Some(rest.head)
+          k += 1
+        }
+        rest = rest.tail
+        i += 1
+      }
+      found
+    }
+
   // a run drawn: a span, or an `<a>` for a link
   private def runSpan(run: everyui.text.TextRun, follow: String => Unit): html.Element = {
     val span = dom.document.createElement(if (run.href.nonEmpty) "a" else "span").asInstanceOf[html.Element]
@@ -662,8 +692,10 @@ class RenderNode(val el: html.Element) {
           follow(run.href)
         }
       })
-      // its right click is the browser's, whatever menu the app has around it: open in a new tab, copy the address
-      span.addEventListener("contextmenu", (e: dom.MouseEvent) => e.stopPropagation())
+      // its right click is the browser's, whatever menu the app has around it (open in a new tab, copy the address),
+      // unless the app puts up its own over links (`Link.appMenu`); with Shift held, the browser's all the same
+      span.addEventListener("contextmenu", (e: dom.MouseEvent) =>
+        if (e.shiftKey || !everyui.component.Link.appMenu.get) e.stopPropagation())
     }
     else {
       if (look.nonEmpty) span.className = look
@@ -797,6 +829,26 @@ class RenderNode(val el: html.Element) {
     el.style.setProperty("scrollbar-width", if (shown) "thin" else "none")
     ScrollGutter.measure(el)
   }
+  /** A wheel turned down over it scrolls it sideways (`ScrollContainer.wheelAlong`), as far as it goes, and only that
+    * far is kept from the page; a sideways turn, or one with Shift (the browser's own way) or Ctrl (a zoom), is left
+    * to the browser. */
+  def setWheelAlong(on: Boolean): Unit = {
+    wheelAlong = on
+    if (on && !wheelAlongHeard) {
+      wheelAlongHeard = true
+      el.addEventListener("wheel", (e: dom.WheelEvent) =>
+        if (wheelAlong && !e.shiftKey && !e.ctrlKey && e.deltaX == 0.0 && e.deltaY != 0.0) WheelDelta(e, el, (_, down) => {
+          val at = scrolled(true)
+          val to = math.max(0.0, math.min(el.scrollWidth - el.clientWidth, at + down))
+          if (math.abs(to - at) >= 0.5) {
+            setScrollLeft(to)
+            e.preventDefault()
+          }
+        }), WebFeatures.listening(capture = false, passive = false))
+    }
+  }
+  private var wheelAlong = false
+  private var wheelAlongHeard = false
   /** Its ends faded to clear over `start` and `end` pixels (its left and right, or its top and bottom), showing what is
     * behind: a mask on the node, which stays where the node is as what it holds scrolls under it. */
   def setEdgeFade(horizontal: Boolean, start: Double, end: Double): Unit = {

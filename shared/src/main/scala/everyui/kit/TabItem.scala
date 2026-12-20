@@ -47,6 +47,9 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
   val busyDetail: Var[String] = Var("")
   val icon: Var[Option[Component]] = Var(None)
   val marker: Var[Option[Component]] = Var(None)
+  /** What its `marker` says in its bar's list of tabs (`TabBar.listEntry`), where a view cannot go: a dot ("●") while
+    * it has one, by default (None); the app's own words ("3", "unsaved") instead. */
+  val markNote: Var[Option[String]] = Var(None)
 
   private def selected: Boolean = current() == key
   // whether a pointer rests on it: the bar's divider before what trails the tabs hides beside a last tab lit so

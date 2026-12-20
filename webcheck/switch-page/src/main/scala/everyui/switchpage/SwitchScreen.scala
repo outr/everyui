@@ -149,6 +149,10 @@ class SwitchScreen {
     current = w
   }
 
+  /** Two dozen tabs more opened in the workspace shown, more than its strip shows: its strip scrolls, with no
+    * scrollbar over the tabs, and its "▾" lists them. */
+  def manyTabs(): Unit = (0 until 24).foreach(i => tabs.open("extra-" + i.toString, focus = false))
+
   // a tab's kept conversation under its title, cut to fit
   private def chat(k: String): Component = chats.getOrElse(k, {
     val title = new TextView {

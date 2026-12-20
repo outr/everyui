@@ -34,7 +34,8 @@ import scala.concurrent.duration.{DurationInt, FiniteDuration}
   *
   * `focusedGroup` is the group the focus is in, or was last; `open(k)` opens a tab there, or shows it where it is
   * open already, and `openIn(g, k)` in `g`. With an `addMenu` each group has a "+" after its last tab dropping the menu
-  * it makes for that group, where the app opens its new tabs. `commands(keymap)` puts the actions on the keyboard.
+  * it makes for that group, where the app opens its new tabs. A group whose tabs do not fit has a "▾" at its strip's
+  * end listing them all, to show one (`overflowList`, `listEntry`). `commands(keymap)` puts the actions on the keyboard.
   * `tabLayout` is how it all lies, to keep (`layoutChanged`) and `restore`.
   *
   * `maximize(g)` shows one group alone, taking the whole area (VS Code's Maximize Group, IntelliJ's Hide Other
@@ -91,9 +92,18 @@ class TabGroups[K](val label: K => String, val content: K => Component, val id: 
   val addMenu: Var[Option[TabGroup[K] => List[MenuItem]]] = own(Var(None))
   /** What each group's "+" is called: its tooltip and its name to a screen reader. */
   val addLabel: Var[String] = own(Var(TabBar.addWord))
+  /** What each group's "▾" is called (`TabBar.listLabel`): its tooltip and its name to a screen reader. */
+  val listLabel: Var[String] = own(Var(TabBar.listWord))
   /** The app's own controls after each group's "+" (`TabBar.trailing`: a pin, a split), made for that group: each
     * group has its own, set apart from its last tab by the divider before them all. None by default. */
   val trailing: Var[TabGroup[K] => List[Component]] = own(Var((_: TabGroup[K]) => Nil))
+  /** When each group has a "▾" at its strip's end listing every tab of the group, to show one (`TabBar.overflowList`):
+    * while its tabs are wider than the group, by default. */
+  val overflowList: Var[TabOverflow] = own(Var(TabOverflow.WhileOverflowing))
+  /** Each tab's entry in its group's list, given EveryUI's own for it (`TabBar.entryOf`: its lead, its label, a dot
+    * where it is `dirty`) to keep, add to (a `detail`, a `note` of the app's) or replace: EveryUI's own as it is, by
+    * default. Choosing it shows the tab in its group, and then does the entry's own action, if any. */
+  val listEntry: Var[(K, MenuItem) => MenuItem] = own(Var((_: K, m: MenuItem) => m))
   /** What fills the area under each group's tabs, where its tab shows its content: the theme's background by default
     * (None). An app showing a picture behind its screens (a `Backdrop`) sets `Some(Color.Clear)`, or a tint, and the
     * picture shows through every group, present and future; the strip of tabs stays on the theme's background

@@ -431,6 +431,8 @@ class RenderNode(val sg: SGNode) {
   def setScrollbarColor(hex: String): Unit = ()
   /** No scrollbar is drawn here, and no fade: what is out of the viewport is cut at its edge. */
   def setScrollbarShown(shown: Boolean): Unit = ()
+  /** The shared ScrollContainer turns a wheel turned down over a rail along it (`wheelAlong`): nothing for the node. */
+  def setWheelAlong(on: Boolean): Unit = ()
   /** Hidden from the page by the scroll it is in, out of its view, and found again by the page's find (the web's): here
     * a scroll hides what is out of its view by its `visible`, and nothing is done. */
   def setCulled(culled: Boolean, found: () => Unit): Unit = ()
@@ -662,6 +664,8 @@ class RenderNode(val sg: SGNode) {
                   inset: Double): Unit = ()
   /** Styled runs are drawn as the paragraph's own style, their words run together. */
   def setRuns(runs: List[everyui.text.TextRun], follow: String => Unit): Unit = setText(runs.map(r => r.text).mkString)
+  /** No run is found under a point: the runs are drawn as plain words, and there is no pointer. */
+  def runAt(x: Double, y: Double): Option[everyui.text.TextRun] = None
 
   // The fill and the edge are painted at the end of the turn, once, for the box as it is by then: a component sets its
   // colour, its corners, its border and its size one after another as it is made, and each painted at once made a

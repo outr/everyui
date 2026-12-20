@@ -87,6 +87,11 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
     * draw no scrollbar of their own. */
   val bar: Var[Boolean] = own(Plain[Boolean](true))
 
+  /** Whether a wheel turned down over a rail scrolls it along (off by default: only a sideways turn, or one with Shift,
+    * does, and a turn down goes on to what it is in). For a strip with nothing to scroll down past it (a bar of tabs),
+    * since most mice have no sideways wheel; what it cannot take, at its ends, still goes on. */
+  val wheelAlong: Var[Boolean] = own(Plain[Boolean](false))
+
   /** How long a fade is at each end that has more beyond it, in pixels (0, the default: none): the content goes to
     * clear over that length, showing what is behind it, at the start once it has scrolled from there and at the end
     * while there is more to come, following the scroll and the viewport's size, never more than half the viewport.
@@ -105,6 +110,7 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
   node.setScrollable(!horizontal, horizontal)
   node.setScrollbarColor(Component.css(scrollbar()))
   bar.attach(shown => node.setScrollbarShown(shown))
+  wheelAlong.attach(on => if (horizontal) node.setWheelAlong(on))
   // across, the content is the viewport's size; along, as long as what it holds reaches, unless it is given a length (a
   // content with no length draws nothing on Android, which clips a view to its box)
   if (horizontal) {
@@ -199,7 +205,7 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
     event.pointer.wheel.attach { e =>
       // as fast as it is told to go (`wheelSpeed`, `touchpadSpeed`), its own or the app's
       val k = ScrollContainer.speed(e, wheelSpeed(), touchpadSpeed())
-      val across = (if (e.x != 0.0) e.x else if (e.shift) e.y else 0.0) * k
+      val across = (if (e.x != 0.0) e.x else if (e.shift || (horizontal && wheelAlong() && !e.ctrl)) e.y else 0.0) * k
       if (!horizontal) {
         val down = (if (e.x == 0.0 && e.shift) 0.0 else e.y) * k
         val took = goes(down)
@@ -362,7 +368,9 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
       case Some(share) if length + margin < along => start - margin - (along - length - margin) * share
       case Some(_) => start - margin
       case None =>
-        if (start < at + margin || length + margin >= along) start - margin
+        // (a margin cut to what is left where it and the whole of `c` do not both fit, so all of `c` shows where it can)
+        if (length + margin >= along) start - math.max(0.0, math.min(margin, (along - length) / 2.0))
+        else if (start < at + margin) start - margin
         else if (start + length > at + along) start + length - along + 16.0
         else at
     }

@@ -3,7 +3,7 @@ package everyui.component
 import everyui.component.feature.FontFeature
 import everyui.component.types.{Prop, Semantics, TextDirection, WhiteSpace}
 import everyui.render.Nodes
-import everyui.text.TextRun
+import everyui.text.{TextLink, TextRun}
 import everyui.theme.Theme
 
 /** A paragraph of styled runs, wrapped to its width: bold, italic, code, links (see [[TextRun]]). A link to a path in
@@ -17,8 +17,9 @@ class RichText(node: everyui.render.RenderNode = Nodes.richText()) extends Compo
   /** What a click on a link does with its `href`: by default a path in this app is shown in place, and anything else
     * opened (`Link.follow`). */
   var follow: String => Unit = href => Link.follow(href, newTab = !RichText.inApp(href))
-  lazy val runs: Prop[List[TextRun]] = own(new Prop[List[TextRun]](Nil,
-    r => node.setRuns(TextRun.merged(r.map(Link.titled)), href => follow(href)), () => measure.trigger()))
+  // the runs the node draws, as it was handed them (merged, titled): what a link under the pointer is found among
+  private var drawnRuns: List[TextRun] = Nil
+  lazy val runs: Prop[List[TextRun]] = own(new Prop[List[TextRun]](Nil, r => drawn(r), () => measure.trigger()))
 
   /** A shadow behind the letters, as [[TextView.textShadow]] has it: a subtitle's edge over a picture. */
   lazy val textShadow: Prop[Option[everyui.Shadow]] = own(new Prop[Option[everyui.Shadow]](None, s => s match {
@@ -38,6 +39,28 @@ class RichText(node: everyui.render.RenderNode = Nodes.richText()) extends Compo
     * the box's edge. It matters for wrapped words alone. */
   lazy val wrapAnywhere: Prop[Boolean] =
     own(new Prop[Boolean](false, on => node.setWrapAnywhere(on), () => measure.trigger()))
+
+  /** The link whose letters are under `x`, `y` in its own box (from its top left), where there is one: its address,
+    * all its words (a link wrapped over lines, or drawn in runs of several looks, is one) and what it says on a hover.
+    * None between two links, between lines, beside the words, and where the platform has no pointer to ask with (a
+    * Roku, an Apple TV). What a context menu over a list's row is handed (`ListPoint.link`). */
+  def linkAt(x: Double, y: Double): Option[TextLink] = node.runAt(x, y).filter(_.href.nonEmpty).map { run =>
+    // (the runs either side with the same address are the same link's)
+    val all = drawnRuns.toVector
+    val at = all.indexWhere(_ eq run) match {
+      case -1 => all.indexWhere(_ == run)
+      case i => i
+    }
+    if (at < 0) TextLink(run.href, run.text, run.title)
+    else {
+      var from = at
+      while (from > 0 && all(from - 1).href == run.href) from -= 1
+      var to = at
+      while (to + 1 < all.length && all(to + 1).href == run.href) to += 1
+      TextLink(run.href, all.slice(from, to + 1).map(_.text).mkString,
+        all.slice(from, to + 1).map(_.title).find(_.nonEmpty).getOrElse(""))
+    }
+  }
 
   whiteSpace @= WhiteSpace.Normal
   color := Theme.text()
@@ -65,7 +88,11 @@ class RichText(node: everyui.render.RenderNode = Nodes.richText()) extends Compo
   private var scrambled = false
   private var unscrambled = false
   private var revealName = ""
-  private def drawn(r: List[TextRun]): Unit = node.setRuns(TextRun.merged(r.map(Link.titled)), href => follow(href))
+  private def drawn(r: List[TextRun]): Unit = {
+    val shown = TextRun.merged(r.map(Link.titled))
+    drawnRuns = shown
+    node.setRuns(shown, href => follow(href))
+  }
   /** `shown`, a scramble of `runs` letter for letter, drawn in their place, the real words kept as their name for
     * whatever reads the screen. */
   private[everyui] def drawScramble(shown: List[TextRun]): Unit = {

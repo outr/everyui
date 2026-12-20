@@ -438,6 +438,13 @@ class RenderNode(val fx: Node) {
     }
   }
 
+  /** The run drawn under `x`, `y` in its own box, in the app's units, where its runs are styled (`RichFlow.runAt`):
+    * none for a plain `Text`. */
+  def runAt(x: Double, y: Double): Option[everyui.text.TextRun] = fx match {
+    case f: RichFlow => f.runAt(x, y)
+    case _ => None
+  }
+
   private def setPlainRuns(runs: List[everyui.text.TextRun]): Unit = {
     setText(runs.map(_.text).mkString)
     fx match {
@@ -529,6 +536,8 @@ class RenderNode(val fx: Node) {
   /** The shared ScrollContainer draws no scrollbar here. */
   def setScrollbarColor(hex: String): Unit = ()
   def setScrollbarShown(shown: Boolean): Unit = ()
+  /** The shared ScrollContainer turns a wheel turned down over a rail along it (`wheelAlong`): nothing for the node. */
+  def setWheelAlong(on: Boolean): Unit = ()
   /** Hidden from the page by the scroll it is in, out of its view, and found again by the page's find (the web's): here
     * a scroll hides what is out of its view by its `visible`, and nothing is done. */
   def setCulled(culled: Boolean, found: () => Unit): Unit = ()

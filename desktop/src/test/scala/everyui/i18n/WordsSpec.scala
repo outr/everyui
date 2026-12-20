@@ -16,11 +16,11 @@ class WordsSpec extends FxSpec {
   private val english = Words.languages("en")
   private val tabs = List("add", "close", "closeOthers", "closeAll", "closeLeft", "closeRight", "openRight", "openDown",
     "moveRight", "moveLeft", "moveDown", "moveUp", "unsplit", "nextGroup", "previousGroup", "maximize", "unmaximize",
-    "none", "closeGroup").map("tabs." + _)
+    "none", "closeGroup", "list").map("tabs." + _)
   /** The families of words that were English alone until they were given to Words, and how many each has. */
   private val families = List("chat." -> 60, "composer." -> 16, "date." -> 28, "emoji." -> 16, "log." -> 22, "table." -> 34,
     "list." -> 2, "color." -> 6, "map." -> 2, "graph." -> 1, "markdown." -> 5, "picker." -> 4, "call." -> 33,
-    "push." -> 5, "image." -> 1, "media." -> 5, "language." -> 24, "system." -> 9)
+    "push." -> 5, "image." -> 1, "media." -> 5, "language." -> 24, "system." -> 9, "link." -> 1)
 
   /** The names of a message's arguments: `{n}`, `{n, plural, …}`, not a plural's own branches. */
   private def arguments(message: String): Set[String] = "\\{(\\w+)[,}]".r.findAllMatchIn(message).map(_.group(1)).toSet
@@ -62,7 +62,8 @@ class WordsSpec extends FxSpec {
     CallWords.testSound, CallWords.processing, CallWords.noiseSuppression, CallWords.echoCancellation,
     CallWords.autoGain,
     CallWords.videoQuality, CallWords.qualityAuto, CallWords.audioOnly, CallWords.micLevel, CallWords.preview,
-    CallWords.cameraOff, CallWords.screenOf("Ada"), CallWords.device(DeviceKind.Speaker, 2), Words("push.copied")) ++ {
+    CallWords.cameraOff, CallWords.screenOf("Ada"), CallWords.device(DeviceKind.Speaker, 2), Words("push.copied"),
+    Words("link.copyAddress")) ++ {
     val c = ComposerWords()
     List(c.send, c.stop, c.attach, c.more, c.remove, c.drop, c.suggestion, c.accept, c.tooLarge, c.notAccepted,
       c.unavailable)

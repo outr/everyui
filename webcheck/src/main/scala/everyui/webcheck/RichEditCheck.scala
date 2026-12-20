@@ -17,6 +17,11 @@ import scala.concurrent.duration.*
   *  - forty lines pasted at the start, the caret after them;
   *  - a mark by Primary+B at the end with both scrolls away from it, and a heading made by the app's command.
   *
+  * First, in the page's composer's line (a rich-text editor 40 high, growing to 360: Voidcraft's composer, 2026-12-19),
+  * that its height follows its words both ways and a single line sits at its box's middle, as a field's line does:
+  * empty, one line, three lines grown and deleted again, emptied by the app as a message sent is, and a suggestion of
+  * four lines offered and taken away, or put away by typing.
+  *
   * Exits 1 where a check fails.
   *
   *   RichEditCheck <page dir> [--chrome <binary>]
@@ -44,6 +49,12 @@ object RichEditCheck extends RapidApp {
     "  if (/(auto|scroll)/.test(st)) { var q = p.getBoundingClientRect(), top = q.top + p.clientTop; " +
     "    if (b.top < top - 0.5 || b.bottom > top + p.clientHeight + 0.5) shows = false; } } " +
     "return [shows, b.top, b.bottom, o.scrollTop, t ? t.scrollTop : -1]"
+
+  // the composer's line (the page's last `.everyui-rich`): its height, and how far the middle of its first line is
+  // from its box's: [height, off]
+  private val lineNow: String = "var ls = document.querySelectorAll('.everyui-rich'), lc = ls[ls.length - 1], " +
+    "lo = lc.parentElement, q = lo.getBoundingClientRect(), b = lc.querySelector('[data-b]').getBoundingClientRect(); " +
+    "return [everyuiLine.height(), (b.top + b.bottom) / 2 - (q.top + q.bottom) / 2]"
 
   override def run(args: List[String]): Task[Unit] = {
     val chrome = args.dropWhile(_ != "--chrome").drop(1).headOption.getOrElse(DevTools.defaultChrome)
@@ -76,6 +87,14 @@ object RichEditCheck extends RapidApp {
         } yield ()
       }
       def enter: Task[Unit] = key("Enter", 13, "\r")
+      def lineBreak: Task[Unit] = key("Enter", 13, "\r", modifiers = 8)
+      // the composer's line: a line tall (40) and its first line's middle within a pixel of its box's
+      case class Level(height: Double, off: Double) {
+        def ok: Boolean = math.abs(height - 40.0) < 0.5 && math.abs(off) <= 1.0
+        override def toString: String = "height " + height + ", its line " + (math.round(off * 10.0) / 10.0) +
+          " from the middle"
+      }
+      def level: Task[Level] = browser.value(lineNow).map(_.asVector).map(v => Level(v(0).asDouble, v(1).asDouble))
       def typed(words: String): Task[Unit] = browser.insertText(words).flatMap(_ => settle)
       // each box from the editor's scroll out: its overflow, its heights, its scroll and its top
       def chainNow: Task[String] = browser.value(found + "var out = []; " +
@@ -87,6 +106,42 @@ object RichEditCheck extends RapidApp {
         _ <- browser.size(1000, 757)
         _ <- browser.navigate(page)
         _ <- DevTools.until(Task(browser.lines.toArray.exists(_.toString.contains("rich page ready"))), 30.0)(identity)
+        // the composer's line: a line tall and level while it holds a line, grown by more, and back as they go
+        _ <- js("everyuiLine.focus()")
+        _ <- Task.sleep(300.millis)
+        empty <- level
+        _ = check("an empty composer's line is a line tall, its hint at the box's middle (" + empty + ")", empty.ok)
+        _ <- typed("Hello")
+        one <- level
+        _ = check("a line typed sits at the box's middle (" + one + ")", one.ok)
+        _ <- all(List(lineBreak, typed("two"), lineBreak, typed("three")))
+        three <- level
+        _ = check("three lines grow it (" + three + ")", three.height > 60.0)
+        _ <- js("var ls = document.querySelectorAll('.everyui-rich'); getSelection().selectAllChildren(ls[ls.length - 1])")
+        _ <- key("Backspace", 8)
+        deleted <- level
+        left <- browser.value("return everyuiLine.markdown()").map(_.asString)
+        _ = check("its lines deleted, it is a line tall again, its hint at the middle (" + deleted + ")",
+          left.trim.isEmpty && deleted.ok)
+        _ <- all(List(typed("one"), lineBreak, typed("two"), lineBreak, typed("three")))
+        written <- level
+        _ <- js("everyuiLine.set('')")
+        sent <- level
+        _ = check("emptied as a message is sent, it is a line tall again (" + written + "; " + sent + ")",
+          written.height > 60.0 && sent.ok)
+        _ <- js("everyuiLine.suggest('Alpha\\n\\nBeta\\n\\nGamma\\n\\nDelta')")
+        offered <- level
+        _ <- js("everyuiLine.suggest('')")
+        withdrawn <- level
+        _ = check("a suggestion of four lines grows it, and taken away it is a line tall again (" + offered + "; " +
+          withdrawn + ")", offered.height > 60.0 && withdrawn.ok)
+        _ <- js("everyuiLine.suggest('Alpha\\n\\nBeta\\n\\nGamma\\n\\nDelta')")
+        _ <- typed("x")
+        overtyped <- level
+        typedMd <- browser.value("return everyuiLine.markdown()").map(_.asString)
+        _ = check("a suggestion put away by typing leaves a line, at the middle (" + overtyped + ")",
+          typedMd == "x" && overtyped.ok)
+        _ <- js("everyuiLine.set('')")
         _ <- js("everyuiRich.focus()")
         _ <- Task.sleep(300.millis)
         _ <- typed("Line 0")

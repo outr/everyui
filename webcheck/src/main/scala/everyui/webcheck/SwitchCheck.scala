@@ -28,10 +28,13 @@ import scala.concurrent.duration.*
   * `document.elementFromPoint` calls and their time over a switch and the 5 s after it, then over 3 s of the bar alone;
   * and the tiles changing places under the still pointer, which must follow them (`event.pointer.over`).
   *
-  * Each is held to its budget (`budgets`): over one, the pointer not following, or an error on the page fails the
-  * check (exit 1). The time is the median of the switches' thread time, so a loaded machine's odd slow switch does not
-  * fail it; the counts are each switch's most. `--trace` and `--profile` write the last switch's trace (Chrome's trace
-  * format) and CPU profile (`.cpuprofile`).
+  * Last, two dozen tabs more in the workspace shown: its strip of tabs, wider than it shows, must scroll with no
+  * scrollbar over the tabs (0.1.100: the thumb hid the shown tab's underline), its "▾" there to list them.
+  *
+  * Each is held to its budget (`budgets`): over one, the pointer not following, a scrollbar over the tabs, or an
+  * error on the page fails the check (exit 1). The time is the median of the switches' thread time, so a loaded
+  * machine's odd slow switch does not fail it; the counts are each switch's most. `--trace` and `--profile` write the
+  * last switch's trace (Chrome's trace format) and CPU profile (`.cpuprofile`).
   *
   *   SwitchCheck <page dir> [--chrome <binary>] [--switches <n>] [--report <file>] [--trace <file>]
   *     [--profile <file>] [--no-budgets]
@@ -76,6 +79,15 @@ object SwitchCheck extends RapidApp {
       |      .observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style'], attributeOldValue: true });
       |  };
       |})();""".stripMargin
+
+  // each strip of tabs on the page (a `tablist`'s first scrolling element): [1 where its tabs run past it, else 0, the
+  // height its scrollbar takes (0: none)]
+  private val stripsScript: String =
+    """return Array.from(document.querySelectorAll('[role="tablist"]')).map(function(b) {
+      |  var s = Array.from(b.querySelectorAll('*')).find(function(e) {
+      |    var x = getComputedStyle(e).overflowX; return x === 'auto' || x === 'scroll'; });
+      |  return s ? [s.scrollWidth > s.clientWidth + 1 ? 1 : 0, s.offsetHeight - s.clientHeight] : [0, 0];
+      |});""".stripMargin
 
   override def run(args: List[String]): Task[Unit] = {
     def opt(name: String): Option[String] = args.dropWhile(_ != name).drop(1).headOption
@@ -201,6 +213,13 @@ object SwitchCheck extends RapidApp {
         })
         _ <- if (!debug) Task.unit else browser.value("return JSON.stringify(Object.entries(window.__who || {})" +
           ".sort(function(a, b) { return b[1] - a[1]; }).slice(0, 30))").map(j => println("[who] " + j.asString))
+        // last, a strip of more tabs than it shows: it scrolls with no scrollbar over its tabs (the shown one's
+        // underline under the thumb, Voidcraft's ask for 0.1.100), and its "▾" is there
+        _ <- browser.value("everyuiSwitch.manyTabs(); return 0")
+        strips <- DevTools.until(browser.value(stripsScript).map(_.asVector.map(_.asVector.map(_.asDouble))), 10.0)(
+          _.exists(s => s(0) > 0.0))
+        lists <- browser.value("return document.querySelectorAll('[aria-label=\"Show all tabs\"]').length").map(_.asInt)
+        barless = strips.nonEmpty && strips.exists(_(0) > 0.0) && strips.forall(_(1) == 0.0)
         errors = browser.lines.toArray.map(_.toString).filter(l => l.toLowerCase.contains("uncaught") || l.contains("ERROR"))
       } yield {
         def median(xs: Seq[Double]): Double = { val s = xs.sorted; s(s.size / 2) }
@@ -227,7 +246,9 @@ object SwitchCheck extends RapidApp {
           "a still pointer follows tiles moved under it: " + follows + " (over " + onFirst.mkString("+") + ", swapped " +
             swapped.mkString("+") + ", back " + back.mkString("+") + ")",
           "boxless style writes: max " + boxless.max + " (hidden+gone: " + census.map(c => c(0).toString + "+" + c(1))
-            .mkString(", ") + "); boxed: " + census.map(_(2)).mkString(", "))
+            .mkString(", ") + "); boxed: " + census.map(_(2)).mkString(", "),
+          "strips of tabs, [overflowing, scrollbar height]: " + strips.map(_.map(_.toInt).mkString("/")).mkString(", ") +
+            "; no scrollbar over an overflowing strip: " + barless + "; \"Show all tabs\" buttons: " + lists)
         if (args.contains("--console")) browser.lines.toArray.foreach(l => println("[console] " + l))
         lines.foreach(l => println("[switch] " + l))
         report.foreach(p => Files.writeString(p, lines.mkString("\n") + "\n"))
@@ -236,8 +257,9 @@ object SwitchCheck extends RapidApp {
         val overBudget = budgets.toList.sortBy(_._1).filter { case (k, b) => measured(k) > b }
         overBudget.foreach { case (k, b) => println("[switch] OVER " + k + ": " + r(measured(k)) + " > " + r(b)) }
         if (!follows) println("[switch] the still pointer did not follow the tiles moved under it")
+        if (!barless) println("[switch] a strip of tabs that overflows draws a scrollbar, or none overflowed")
         if (errors.nonEmpty) println("[switch] errors: " + errors.mkString("; "))
-        if (gated && (overBudget.nonEmpty || errors.nonEmpty || !follows)) {
+        if (gated && (overBudget.nonEmpty || errors.nonEmpty || !follows || !barless)) {
           println("[switch] FAILED")
           sys.exit(1)
         }

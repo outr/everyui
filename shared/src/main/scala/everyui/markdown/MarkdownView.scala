@@ -120,6 +120,11 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
       widths.width
     }
 
+  /** The link whose letters are under `x`, `y` in its own box (from its top left), where there is one, in any of its
+    * blocks (a paragraph, a heading, a list, a quote, a table's cell): its address, all its words (one wrapped over
+    * lines is one link) and what it says on a hover (`RichText.linkAt`). None between links and beside the words. */
+  def linkAt(x: Double, y: Double): Option[everyui.text.TextLink] = Link.under(this, absoluteLeft + x, absoluteTop + y)
+
   /** The blocks it shows, as parsed. */
   def blocks: Vector[MdBlock] = stream.blocks
 

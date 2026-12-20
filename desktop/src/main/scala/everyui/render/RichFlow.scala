@@ -42,6 +42,35 @@ class RichFlow extends TextFlow with Related {
     * words): what the places among the flow's words (`hitTest`, `rangeShape`) count. */
   def laid: List[(TextRun, String)] = drawn.toList.map(d => (d._1, d._2))
 
+  /** The run whose letters are under `x`, `y` in the flow's own box, where there is one: the letter JavaFX finds there
+    * (`hitTest`) taken only where its box is under the point, so nothing is found between two lines or beside the
+    * words, and a run wrapped over two lines is found on either. */
+  def runAt(x: Double, y: Double): Option[TextRun] = if (drawn.isEmpty) None else {
+    // (laid out at its own size where no layout has reached it yet: unlaid, every point is on its first letter)
+    if (getWidth <= 0.0 || getHeight <= 0.0) {
+      autosize()
+      layout()
+    }
+    val hit = hitTest(new javafx.geometry.Point2D(x, y))
+    val at = if (hit == null) -1 else hit.getCharIndex
+    // (as the places among the words are counted: a picture is one)
+    var start = 0
+    var found: Option[TextRun] = None
+    var k = 0
+    while (found.isEmpty && k < drawn.size && at >= 0) {
+      val length = if (drawn(k)._1.image.nonEmpty) 1 else drawn(k)._2.length
+      if (at < start + length) {
+        val under = RichFlow.boxes(rangeShape(at, at + 1)).exists(b =>
+          x >= b._1 && x < b._1 + b._3 && y >= b._2 && y < b._2 + b._4)
+        found = if (under) Some(drawn(k)._1) else None
+        k = drawn.size
+      }
+      start += length
+      k += 1
+    }
+    found
+  }
+
   /** The words selected with the pointer lit behind their letters, from one place among the laid-out words to another
     * (`TextSelection`); none where the two are one. */
   def setLit(from: Int, to: Int): Unit = if (from != litFrom || to != litTo) {

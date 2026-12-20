@@ -2,14 +2,14 @@ package everyui.chat
 
 import everyui.async.Task
 import everyui.clipboard.Clipboard
-import everyui.component.{Component, Container, OnScreen}
+import everyui.component.{Component, Container, Link, OnScreen}
 import everyui.component.types.Semantics
 import everyui.event.{Key, KeyEvent, Pointer}
 import everyui.focus.Focus
 import everyui.font.MaterialIcon
 import everyui.i18n.Direction
 import everyui.kit.Spinner
-import everyui.list.{ListKeys, ListRow, VirtualList}
+import everyui.list.{ListKeys, ListPoint, ListRow, VirtualList}
 import everyui.log.AnsiText
 import everyui.markdown.{MarkdownLine, MarkdownPlain}
 import everyui.menu.{Menu, MenuItem}
@@ -42,7 +42,9 @@ import scala.concurrent.duration.{DurationInt, FiniteDuration}
   * message it lands on. With nothing selected, Ctrl or Command+C copies the message under the cursor; Ctrl or
   * Command+A selects every word, as Select all does. The context menu (the secondary button, the menu key, a long
   * press, OK held) offers what `menu` says for the entry, by default on a message Copy (the words selected), Copy
-  * message and Select all (`menuFor`); over an entry it offers nothing for, and over a link, the browser's own shows.
+  * message and Select all (`menuFor`), led over a link by its own entries (`menuAt`: Copy link address); over an entry
+  * it offers nothing for the browser's own shows, and over a link of an address too unless the app asks for its own
+  * there (`Link.appMenu`).
   * A message copied whole goes on the clipboard as clean HTML and as plain prose (`MessageAction.copy`), so it pastes
   * into an email as its words rather than its Markdown, its words being its text unless the app gives others
   * (`copyText`); words selected on the web copy the same way, as they are drawn (`Component.copyAs`).
@@ -134,6 +136,11 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   val onAuthor: Var[Option[AuthorPressed => Unit]] = own(Var(None))
   /** What the context menu on an entry offers: `menuFor` unless the app says otherwise; nothing, no menu. */
   val menu: Var[ChatEntry => List[MenuItem]] = own(Var((e: ChatEntry) => menuFor(e)))
+  /** What the context menu offers where it is asked for (`ListPoint`: the entry, the place, and the link the pointer is
+    * on in its words, `ListPoint.link`): `menuOf` unless the app says otherwise, the link's entries (Copy link address)
+    * ahead of `menu`'s for the entry; nothing, no menu. An app that offers its own for the link under the pointer
+    * gives its function here, or adds them to `Link.menuActions`. */
+  val menuAt: Var[ListPoint[ChatEntry] => List[MenuItem]] = own(Var((p: ListPoint[ChatEntry]) => menuOf(p)))
   /** What the small row of buttons beside a message offers (`MessageActions`): `actionsFor` unless the app says
     * otherwise (Retry, Quote, Edit as well); nothing, no buttons. Asked of messages only. */
   val messageActions: Var[ChatEntry => List[MessageAction]] = own(Var(ownActions))
@@ -806,6 +813,11 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     case _ => Nil
   }
 
+  /** What a context menu asked for at `p` offers by default: the entries for the link the pointer is on (`p.link`, by
+    * `Link.menuActions`: Copy link address), a rule, then `menu`'s for the entry (on a group of work, only the link's). */
+  def menuOf(p: ListPoint[ChatEntry]): List[MenuItem] =
+    Link.menuOver(p.link, if (Grouping.isWork(p.item)) Nil else menu()(p.item))
+
   // a message as its actions are handed it
   private def contextOf(m: ChatEntry.Message): MessageCtx = new MessageCtx(m, false, Some(this), () => widest())
 
@@ -843,7 +855,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   def reactionItem(m: ChatEntry.Message): Option[MenuItem] = reactFor(m).headOption.map(_.toMenuItem)
 
   list.menu.attach { p =>
-    val items = if (Grouping.isWork(p.item)) Nil else menu()(p.item)
+    val items = menuAt()(p)
     if (items.nonEmpty) {
       if (Platform.remoteNavigation()) Menu.show(items) else Menu.at(p.x, p.y, items)
     }

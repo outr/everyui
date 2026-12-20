@@ -35,6 +35,8 @@ class TabAddSpec extends FxSpec {
   private def barOf(width: Double, n: Int): TabBar = fx {
     ui.children.clear()
     val bar = new TabBar(Var("t0"), width, showOnFocus = false)
+    // (the "+" alone: the list of tabs a bar that overflows has after it is TabListSpec's)
+    bar.overflowList @= TabOverflow.Never
     (0 until n).foreach(i => bar.add("t" + i.toString, "Tab number " + i.toString, closable = true))
     bar.position.left @= 100.0
     bar.position.top @= 50.0

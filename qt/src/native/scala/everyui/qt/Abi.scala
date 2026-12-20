@@ -236,6 +236,8 @@ object Abi {
       out(1) = !measuredDown
     }
     else Lib.eui_measure_text(node, wrapWidth, out.at(0), out.at(1))
+  /** Which of a text node's styled runs has its letters under `x`, `y` in its box, -1 for none. */
+  inline def eui_run_at(node: Long, x: Double, y: Double): Int = Lib.eui_run_at(node, x, y)
   // where the drawing thread's measures are written, made once (`Array.at` made a pointer for each, twice a measure)
   private lazy val measuredAcross: Ptr[Double] = malloc(16.toCSize).asInstanceOf[Ptr[Double]]
   private lazy val measuredDown: Ptr[Double] = measuredAcross + 1

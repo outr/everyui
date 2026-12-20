@@ -742,11 +742,13 @@ class RenderNode(val view: View) {
       val span: (Any, Int, Int) => Unit = (what, from, to) =>
         text.setSpan(what, from, to, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
       val tips = Vector.newBuilder[(Int, Int, String)]
+      val placed = Vector.newBuilder[(Int, Int, everyui.text.TextRun)]
       runs.foreach { run =>
         val from = text.length
         text.append(run.text)
         val to = text.length
         if (to > from && run.title.nonEmpty) tips += ((from, to, run.title))
+        if (to > from) placed += ((from, to, run))
         if (to > from) {
           if (run.color.nonEmpty) span(new android.text.style.ForegroundColorSpan(RenderNode.color(run.color)), from, to)
           // a highlighted passage's wash in place of a code span's, and its line under it
@@ -787,6 +789,7 @@ class RenderNode(val view: View) {
       t.setText(tabbed(FaceSpan.fallen(text, t.getPaint), t))
       // each run's tip (`TextRun.title`) the view's as the pointer is over it: a mouse's or a stylus's hover
       runTips = tips.result()
+      runsPlaced = placed.result()
       if (runTips.nonEmpty) hearHover()
       if (textDirection == "auto") applyAlign()
       // as many lines as the runs are written as, where they are not wrapped (see setText)
@@ -904,6 +907,28 @@ class RenderNode(val view: View) {
   // the pointer is over no run's
   private var runTips: Vector[(Int, Int, String)] = Vector.empty
   private var ownTip: String = ""
+  // each run of words, where it lies in the text (`setRuns`)
+  private var runsPlaced: Vector[(Int, Int, everyui.text.TextRun)] = Vector.empty
+
+  /** The run drawn under `x`, `y` in its own box, in the app's units, where there is one: the letter under it as a
+    * tap on a link finds it (`Layout.getOffsetForHorizontal`), on a line's letters only, so a link wrapped over two
+    * lines is found on either and nothing between lines or beside them. */
+  def runAt(x: Double, y: Double): Option[everyui.text.TextRun] = view match {
+    case t: TextView if runsPlaced.nonEmpty && t.getLayout != null =>
+      val layout = t.getLayout
+      val px = (x * Host.scale).toFloat - t.getTotalPaddingLeft + t.getScrollX
+      val py = (y * Host.scale).toFloat - t.getTotalPaddingTop + t.getScrollY
+      if (py < 0f || py >= layout.getHeight) None
+      else {
+        val line = layout.getLineForVertical(py.toInt)
+        if (px < layout.getLineLeft(line) || px >= layout.getLineRight(line)) None
+        else {
+          val at = layout.getOffsetForHorizontal(line, px)
+          runsPlaced.find(r => at >= r._1 && at < r._2).map(_._3)
+        }
+      }
+    case _ => None
+  }
 
   // The view's tip, there only while a pointer that hovers (a mouse, a stylus) is over it, and the one of the run it is
   // over as it moves: Android has one tip a view, shown as the pointer rests on it (and kept up to date while it shows),
@@ -1099,6 +1124,8 @@ class RenderNode(val view: View) {
   /** The shared ScrollContainer draws no scrollbar here. */
   def setScrollbarColor(hex: String): Unit = ()
   def setScrollbarShown(shown: Boolean): Unit = ()
+  /** The shared ScrollContainer turns a wheel turned down over a rail along it (`wheelAlong`): nothing for the node. */
+  def setWheelAlong(on: Boolean): Unit = ()
   /** Hidden from the page by the scroll it is in, out of its view, and found again by the page's find (the web's): here
     * a scroll hides what is out of its view by its `visible`, and nothing is done. */
   def setCulled(culled: Boolean, found: () => Unit): Unit = ()

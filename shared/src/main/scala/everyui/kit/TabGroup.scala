@@ -106,9 +106,20 @@ class TabGroup[K](owner: TabGroups[K]) extends Container {
   follow(owner.addMenu, (m: Option[TabGroup[K] => List[MenuItem]]) => addFor(m))
   bar.addLabel @= owner.addLabel()
   follow(owner.addLabel, (w: String) => bar.addLabel @= w)
+  bar.listLabel @= owner.listLabel()
+  follow(owner.listLabel, (w: String) => bar.listLabel @= w)
   // the app's own controls after the "+", made for this group
   bar.trailing @= owner.trailing()(this)
   follow(owner.trailing, (f: TabGroup[K] => List[Component]) => bar.trailing @= f(this))
+  // the groups' "▾" listing this group's tabs, and each one's entry in it, the app's way
+  bar.overflowList @= owner.overflowList()
+  follow(owner.overflowList, (o: TabOverflow) => bar.overflowList @= o)
+  private def entriesBy(f: (K, MenuItem) => MenuItem): Unit = bar.listEntry @= ((t: TabItem) => {
+    val own = TabBar.entryOf(t)
+    keyOf(t.key).map(k => f(k, own)).getOrElse(own)
+  })
+  entriesBy(owner.listEntry())
+  follow(owner.listEntry, (f: (K, MenuItem) => MenuItem) => entriesBy(f))
   // between the tabs and what the one shown shows, said rather than found by where they lie
   bar.exitAction(Key.ArrowDown, () => Focus.candidates(body).headOption.foreach(_.focus()))
   body.exitAction(Key.ArrowUp, () => if (owner.barShown()) focusTab())

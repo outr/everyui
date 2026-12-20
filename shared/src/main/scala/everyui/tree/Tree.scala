@@ -444,7 +444,7 @@ class Tree[T](val model: TreeModel[T], val labelOf: T => String,
       activated @= t
     }
   }
-  list.menu.attach(p => p.item.value.foreach(t => menu @= ListPoint(t, p.key, p.x, p.y, p.pointer)))
+  list.menu.attach(p => p.item.value.foreach(t => menu @= ListPoint(t, p.key, p.x, p.y, p.pointer, p.link)))
 
   model.changed.attach { _ =>
     settle()
