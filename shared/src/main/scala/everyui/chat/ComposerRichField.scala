@@ -29,7 +29,9 @@ class ComposerRichField(minimum: Double, maximum: Double, points: Double, width:
   // a change of the document being written into `value`, not to be read back in
   private var writing = false
 
-  editor.look := RichLook.themed(points)
+  // its words with room about them to a line's box (`RichLook.lineBox`), as the plain field's have: the last line kept
+  // level with the controls as it grows
+  editor.look := RichLook.themed(points).copy(lineBox = minimum)
   editor.placeholder := hint()
   editor.readOnly := disabled()
   editor.size.width := size.width()

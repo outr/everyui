@@ -106,9 +106,10 @@ class WebRichEditor(val outer: html.Element) {
     e.clientX - box.left < outer.clientWidth && e.clientY - box.top < outer.clientHeight
   }
 
-  // one line of words in a box about a line tall (a composer's, shorter than two of the line) drawn at the box's
-  // middle, as a field draws its line; more than a line, or a taller box (an email's body), from the top. Moved by a
-  // margin, which leaves the words' own height (what is measured) as it is
+  // one line of words in a box about a line tall (shorter than two of the line) drawn at the box's middle, as a field
+  // draws its line; more than a line, or a taller box (an email's body), from the top. Moved by a margin, which leaves
+  // the words' own height (what is measured) as it is. (With a line's box, `RichLook.lineBox`, the words' room already
+  // makes one line the box's height, at its middle: nothing to move)
   private def middle(): Unit = {
     val words = content.offsetHeight.toDouble
     val box = outer.clientHeight.toDouble
@@ -146,6 +147,15 @@ class WebRichEditor(val outer: html.Element) {
     s.setProperty("--rich-selection", look.selection.toRGBA)
     // (a paragraph's line: its size by the line height of `.everyui-rich`)
     lineSpan = look.size * 1.5
+    // room above and below the words to a line's box (`RichLook.lineBox`, a composer's): one line that tall at its
+    // middle, and the last of more as far from the bottom, level with the controls beside it, as a field's padding
+    // keeps its last line. Padding, so measured with the words (a change of it alone is not a resize: heard here)
+    val room = if (look.lineBox > 0.0) math.max(0.0, (look.lineBox - lineSpan) / 2.0).toString + "px" else ""
+    if (s.paddingTop != room) {
+      s.paddingTop = room
+      s.paddingBottom = room
+      heightHeard(content.offsetHeight.toDouble)
+    }
     middle()
   }
 

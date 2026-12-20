@@ -33,7 +33,9 @@ import reactify.*
   * from (by default its bytes as a source of their own: `Files.source`). It is as tall as what it holds between
   * `minHeight` and `maxHeight` with `grow`, scrolling beyond; `minHeight` without. The height follows its words both
   * ways: lines, a suggestion or a document set grow it, and it is shorter again as they go. A single line in a box about
-  * a line tall (a composer's) sits at the box's middle, as a field's line does; more, or a taller box, from the top.
+  * a line tall sits at the box's middle, as a field's line does; more, or a taller box, from the top. Given a line's box
+  * (`RichLook.lineBox`, a composer's), its words have room above and below as a field's do: one line is the box's
+  * height at its middle, and grown, the last line stays as far from the bottom, level with what is beside it.
   *
   * Where the platform has no editing surface of its own yet (`Platform.richEditing` false: everywhere but the web, for
   * now), the document is edited as its Markdown in a text area, read back as it changes. What the person chooses in it

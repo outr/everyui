@@ -2335,7 +2335,10 @@ The app draws its own toolbar and works the editor through it:
   tallest height). The web measures the words, not the box; a press anywhere in the box still puts the caret in them.
   A single line in a box about a line tall (a composer's 40 px line) sits at the box's middle, as a plain field's line
   does; more than a line, or a taller box such as an email body, starts at the top. Nothing for the app to do: drop
-  any workaround that put `size.height` back to `minHeight`.
+  any workaround that put `size.height` back to `minHeight`. `RichLook.lineBox` (0.1.101, 0 by default) gives the
+  words room above and below as a field's padding does: one line is the box's height with its middle at the box's, and
+  as lines grow it the last stays as far from the bottom, level with what sits beside it. A composer's rich field sets
+  it to its line (40).
 
 ```scala
 val editor = new RichTextEditor(RichDoc.fromMarkdown(draft), width = 560.0, minHeight = 120.0, maxHeight = 420.0)
@@ -4379,6 +4382,10 @@ composer.formatting @= true      // the toolbar above the field; its Aa button t
   composer too. In the rich field, in a list or a code block, Enter goes on with it (the next item, its number one
   more; a new line in the code), and Enter in an empty item, or on an empty last line of code, ends it; Primary+Enter
   still sends.
+- **Grown, level with Send** (0.1.101): as the rich field grows its last line stays level with the controls beside
+  it (Send, Aa), as a plain field's does; on the web its words have the plain field's room about them
+  (`RichLook.lineBox`), where in 0.1.100 three lines sat 6.3 px under the controls. A rich composer is a little taller
+  than a plain one for the same lines only by its taller line (22.5 against 20 at 15 px). Nothing for the app to do.
 - Everything else is as in a plain composer: completions (`@`, `/`, `:emoji`), emoticons and shortcodes, a pasted
   picture or file as a chip (`pastedFiles`, `pasted`), the suggestion, the app's chips, the queue and its keys, an input
   method, a touch keyboard and a screen reader.

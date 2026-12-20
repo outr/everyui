@@ -20,7 +20,10 @@ import scala.concurrent.duration.*
   * First, in the page's composer's line (a rich-text editor 40 high, growing to 360: Voidcraft's composer, 2026-12-19),
   * that its height follows its words both ways and a single line sits at its box's middle, as a field's line does:
   * empty, one line, three lines grown and deleted again, emptied by the app as a message sent is, and a suggestion of
-  * four lines offered and taken away, or put away by typing.
+  * four lines offered and taken away, or put away by typing. Then in two composers, a rich one and a plain one
+  * (Voidcraft, 2026-12-20: a grown rich composer's last line sat 6.3 px under its controls), that the middle of the
+  * field's last line is within a pixel of Send's, empty, with one, two and three lines (Shift+Enter) and emptied again,
+  * the card back to its height.
   *
   * Exits 1 where a check fails.
   *
@@ -55,6 +58,21 @@ object RichEditCheck extends RapidApp {
   private val lineNow: String = "var ls = document.querySelectorAll('.everyui-rich'), lc = ls[ls.length - 1], " +
     "lo = lc.parentElement, q = lo.getBoundingClientRect(), b = lc.querySelector('[data-b]').getBoundingClientRect(); " +
     "return [everyuiLine.height(), (b.top + b.bottom) / 2 - (q.top + q.bottom) / 2]"
+
+  // a composer's field (the rich one's words, the page's second `.everyui-rich`, or the plain one's textarea), how far
+  // the middle of its last line is from Send's beside it, and the heights of the field and its card (the nearest box
+  // round the field and Send): [off, field, card]
+  private def composerNow(rich: Boolean): String =
+    "var f = " + (if (rich) "document.querySelectorAll('.everyui-rich')[1]" else "document.querySelector('textarea')") +
+    ", card = f.parentElement, a = null; " +
+    "while (card && !(a = card.querySelector('[aria-label=\"Send\"]'))) card = card.parentElement; " +
+    "var cs = getComputedStyle(f), lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2, " +
+    "fr = f.getBoundingClientRect(), ar = a.getBoundingClientRect(), last; " +
+    "if (f.tagName === 'TEXTAREA') { var pt = parseFloat(cs.paddingTop) || 0, pb = parseFloat(cs.paddingBottom) || 0, " +
+    "  n = Math.max(1, Math.round((f.scrollHeight - pt - pb) / lh)); last = fr.top + pt + (n - 0.5) * lh; } " +
+    "else { var bs = Array.from(f.querySelectorAll('[data-b]')).filter(function(e) { " +
+    "  return e.getBoundingClientRect().height > 0; }); last = bs[bs.length - 1].getBoundingClientRect().bottom - lh / 2; } " +
+    "return [last - (ar.top + ar.height / 2), fr.height, card.getBoundingClientRect().height]"
 
   override def run(args: List[String]): Task[Unit] = {
     val chrome = args.dropWhile(_ != "--chrome").drop(1).headOption.getOrElse(DevTools.defaultChrome)
@@ -102,6 +120,40 @@ object RichEditCheck extends RapidApp {
         "out.push(p.className + ' ' + getComputedStyle(p).overflowY + ' sh=' + p.scrollHeight + ' ch=' + p.clientHeight + " +
         "' st=' + p.scrollTop + ' top=' + q.top); } return out.join(' | ')").map(_.toString)
       def js(body: String): Task[Unit] = browser.value(body + "; return 0").flatMap(_ => settle)
+      // a composer's last line against Send, as it grows and is emptied again
+      case class Beside(off: Double, field: Double, card: Double) {
+        def ok: Boolean = math.abs(off) <= 1.0
+        override def toString: String = "its last line " + (math.round(off * 10.0) / 10.0) + " from Send's middle, " +
+          "the field " + field + " high, the card " + card
+      }
+      def beside(rich: Boolean): Task[Beside] = browser.value(composerNow(rich)).map(_.asVector).map(v =>
+        Beside(v(0).asDouble, v(1).asDouble, v(2).asDouble))
+      def composerLevel(rich: Boolean): Task[Unit] = {
+        val which = if (rich) "the rich composer" else "the plain composer"
+        val field = if (rich) "document.querySelectorAll('.everyui-rich')[1]" else "document.querySelector('textarea')"
+        for {
+          _ <- js("everyuiComposers.focus(" + rich + ")")
+          _ <- Task.sleep(300.millis)
+          empty <- beside(rich)
+          _ = check(which + ", empty: its line level with Send (" + empty + ")", empty.ok)
+          _ <- typed("one")
+          one <- beside(rich)
+          _ = check(which + ", one line (" + one + ")", one.ok)
+          _ <- all(List(lineBreak, typed("two")))
+          two <- beside(rich)
+          _ = check(which + ", two lines: grown, its last line level with Send (" + two + ")",
+            two.ok && two.card > one.card)
+          _ <- all(List(lineBreak, typed("three")))
+          three <- beside(rich)
+          _ = check(which + ", three lines: grown, its last line level with Send (" + three + ")",
+            three.ok && three.card > two.card)
+          _ <- js(if (rich) "getSelection().selectAllChildren(" + field + ")" else field + ".select()")
+          _ <- key("Backspace", 8)
+          emptied <- beside(rich)
+          _ = check(which + ", emptied: as tall as it was empty, its line level with Send (" + emptied + ")",
+            emptied.ok && math.abs(emptied.card - empty.card) < 0.5)
+        } yield ()
+      }
       for {
         _ <- browser.size(1000, 757)
         _ <- browser.navigate(page)
@@ -142,6 +194,9 @@ object RichEditCheck extends RapidApp {
         _ = check("a suggestion put away by typing leaves a line, at the middle (" + overtyped + ")",
           typedMd == "x" && overtyped.ok)
         _ <- js("everyuiLine.set('')")
+        // the composers: the last line level with Send at every height, rich and plain alike
+        _ <- composerLevel(rich = true)
+        _ <- composerLevel(rich = false)
         _ <- js("everyuiRich.focus()")
         _ <- Task.sleep(300.millis)
         _ <- typed("Line 0")

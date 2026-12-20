@@ -1,5 +1,6 @@
 package everyui.richpage
 
+import everyui.chat.Composer
 import everyui.component.{Column, Container, ScrollContainer, TextView}
 import everyui.render.Platform
 import everyui.rich.{BlockKind, RichTextEditor}
@@ -23,7 +24,11 @@ import scala.scalajs.js as sjs
   *  - `height()`: its height (`size.height`);
   *  - `markdown()`: its document as Markdown;
   *  - `set(md)`: its document set, as a message sent empties it;
-  *  - `suggest(md)`: a suggestion offered, an empty one taking it away. */
+  *  - `suggest(md)`: a suggestion offered, an empty one taking it away.
+  *
+  * Under it, two composers 560 wide, a rich one (`Composer.rich`) and a plain one, for their last line level with Send
+  * as they grow (Voidcraft, 2026-12-20; made before the line, so the line is still the page's last `.everyui-rich`).
+  * Through `window.everyuiComposers`: `focus(rich)`, its field focused. */
 object RichPage {
   def main(args: Array[String]): Unit = {
     ui.backgroundColor := Theme.background()
@@ -35,10 +40,15 @@ object RichPage {
     }
     val line = new RichTextEditor(width = 400.0, minHeight = 40.0, maxHeight = 360.0)
     line.placeholder @= "Message"
+    val richComposer = new Composer(_ => (), width = 560.0)
+    richComposer.rich @= true
+    richComposer.position.top @= 420.0
+    val plainComposer = new Composer(_ => (), width = 560.0)
+    plainComposer.position.top @= 620.0
     val below = new Container {
       size.width @= 600.0
-      size.height @= 400.0
-      children += line
+      size.height @= 820.0
+      children ++= List(richComposer, plainComposer, line)
     }
     val body = Column(16.0)(above, editor, below)
     body.position.left @= 16.0
@@ -60,6 +70,9 @@ object RichPage {
       set = ((md: String) => line.setMarkdown(md, atEnd = true)): sjs.Function1[String, Unit],
       suggest = ((md: String) => line.suggestion @= (if (md.isEmpty) None else Some(md))): sjs.Function1[String, Unit])
     sjs.Dynamic.global.window.updateDynamic("everyuiLine")(lineApi)
+    val composersApi = sjs.Dynamic.literal(
+      focus = ((rich: Boolean) => (if (rich) richComposer else plainComposer).focusField()): sjs.Function1[Boolean, Unit])
+    sjs.Dynamic.global.window.updateDynamic("everyuiComposers")(composersApi)
     Platform.after(0.3, () => Platform.log("rich page ready"))
   }
 }

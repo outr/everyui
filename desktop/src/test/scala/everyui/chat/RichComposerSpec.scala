@@ -335,4 +335,30 @@ class RichComposerSpec extends FxSpec {
       done(c)
     }
   }
+
+  "A rich composer's line" should {
+    "give its words a line's box, grow by its lines and come back to a line, as a plain one does (0.1.101)" in {
+      val box = fx(Composer.defaults.geometry().lineHeight)
+      val heights = List(false, true).map { rich =>
+        val c = make(rich)
+        if (rich) fx(c.richField.editor.look().lineBox) shouldBe box
+        val empty = fx(c.size.height())
+        fx(c.text @= "one")
+        val one = fx(c.size.height())
+        fx(c.text @= "one\ntwo")
+        eventually(c.size.height() > one) shouldBe true
+        val two = fx(c.size.height())
+        fx(c.text @= "one\ntwo\nthree")
+        eventually(c.size.height() > two) shouldBe true
+        val three = fx(c.size.height())
+        fx(c.text @= "")
+        eventually(c.size.height() == empty) shouldBe true
+        done(c)
+        List(empty, one, two, three)
+      }
+      // (a line tall with one line as empty; the rich field's Markdown is drawn at the text area's own size here, so
+      // its grown heights are not the plain one's to the pixel)
+      heights.foreach(h => h.head shouldBe h(1))
+    }
+  }
 }
