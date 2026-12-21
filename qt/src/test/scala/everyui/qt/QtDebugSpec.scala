@@ -33,9 +33,7 @@ class QtDebugSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
     // until no timer of the program's waits, so none fires in a spec after this one (QtIdleSpec counted it in its quiet
     // seconds)
     val waits = "timers waiting ([0-9]+)".r
-    val until = System.nanoTime() + ((Debug.every + 1.0) * 1e9).toLong
-    while (waits.findFirstMatchIn(Host.census).exists(_.group(1) != "0") && System.nanoTime() < until)
-      Abi.eui_test_pump(50.0)
+    Progress.pumped(Debug.every + 1.0, 50.0)(!waits.findFirstMatchIn(Host.census).exists(_.group(1) != "0"))
     Abi.eui_window(0L, 0, 0, 0)
   }
 
@@ -106,8 +104,7 @@ class QtDebugSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with 
       }
       made shouldBe 300000
       // Commix adds a collection's time as its sweep, beside the program, is done
-      val deadline = System.nanoTime() + 5000000000L
-      while (DebugProbe.collectedMs() <= before && System.nanoTime() < deadline) Abi.eui_test_pump(20.0)
+      Progress.pumped(5.0)(DebugProbe.collectedMs() > before)
       heard = Nil
       Debug.report()
       Abi.eui_test_pump(50.0)

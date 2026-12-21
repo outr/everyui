@@ -17,9 +17,7 @@ class QtWindowGeometrySpec extends AnyWordSpec with Matchers with OnQtThread wit
 
   private def pump(ms: Double = 80.0): Unit = Abi.eui_test_pump(ms)
   private def until(seconds: Double)(f: => Boolean): Boolean = {
-    val end = System.nanoTime() + (seconds * 1e9).toLong
-    while (!f && System.nanoTime() < end) pump(20.0)
-    f
+    Progress.pumped(seconds)(f)
   }
   private def root(w: Window): Long = QtWindow.of(w).root
   private def geometry(w: Window): WindowGeometry = w.geometry().get

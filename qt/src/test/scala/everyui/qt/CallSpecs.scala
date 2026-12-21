@@ -65,8 +65,12 @@ object CallSpecs {
     dir
   }
 
+  // (`--disable-audio-output`: no sound device opened at all. With the sound servers named away below, Chromium's audio
+  // process now and then never came back from opening ALSA's default, and until its own watchdog ended it, minutes on,
+  // no camera went live and no level was heard)
   def env(dir: File, bus: String = "unix:path=/nonexistent/everyui-call-spec-bus"): Map[String, String] = Map(
-    "QTWEBENGINE_CHROMIUM_FLAGS" -> ("--use-fake-device-for-media-stream --mute-audio --allow-loopback-in-peer-connection " +
+    "QTWEBENGINE_CHROMIUM_FLAGS" -> ("--use-fake-device-for-media-stream --mute-audio --disable-audio-output " +
+      "--allow-loopback-in-peer-connection " +
       "--use-file-for-fake-audio-capture=" + tone(dir).getAbsolutePath),
     "PULSE_SERVER" -> "unix:/nonexistent/everyui-call-spec-pulse",
     "PIPEWIRE_REMOTE" -> "/nonexistent/everyui-call-spec-pipewire",

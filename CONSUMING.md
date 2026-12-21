@@ -9214,11 +9214,16 @@ lines against the box less a pixel, so a last line as tall as the room for it, o
 measures a line at 20.5 where Qt rounds it to 21), counted as a line that does not show. Words now fit where their
 height is within a pixel a line of the box (at most half a line).
 
-A `--walk=` has `until:words[:seconds]` (wait for a logged line), `click:x:y`, `wheelat:x:y:dy` and
+A `--walk=` has `until:words[:seconds]` (wait for a logged line), `settle:words[:quiet]` (wait for a logged line and
+then none more for `quiet` seconds: a reading taken once it stops changing), `click:x:y`, `wheelat:x:y:dy` and
 `typein:words` (input handed to the window as the system hands it, so an overlay or an embed's web view takes it as
 it would a person's, and a popup of the app's over the point, a page's dropdown, takes a click), `window` (the window's
 native id and how many times its surface was let go), and `audit` (the layer's count since the last: under the quick
-renderer the frames it drew, the nodes it synced, the textures and layers it made and drew, and those it holds).
+renderer the frames it drew, the nodes it synced, the textures and layers it made and drew, and those it holds). Its
+waits for something (`until`, `settle`, `shows`, `await`) count only the time the app and the processes it started (Qt
+WebEngine's) were given of the CPU they asked for, from /proc's schedstat, so a machine starved of it does not run a
+wait out on work never done; ten times its seconds by the clock end it whatever it counted. A plain `wait:seconds` is by
+the clock.
 
 In EveryUI's own build, `sbt monacoQt/nativeLink` and `terminalQt/nativeLink` build the gallery and the demo, and
 `monacoQtPublished/publishLocal` and `terminalQtPublished/publishLocal` the artifacts. Players and voice audio are in

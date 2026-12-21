@@ -17,10 +17,8 @@ class QtPresenceSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
   private def logged(log: File, words: String, seconds: Double): Boolean = {
-    val until = System.nanoTime() + (seconds * 1e9).toLong
     def has: Boolean = log.isFile && new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains(words)
-    while (!has && System.nanoTime() < until) Thread.sleep(100L)
-    has
+    Progress.patiently(seconds)(has)
   }
 
   // xdotool on the spec's own display `display`, in an environment of its own (nothing of the desktop's); its output

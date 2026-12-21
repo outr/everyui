@@ -75,15 +75,13 @@ class QtTipsSpec extends AnyWordSpec with Matchers with OnQtThread {
           bus = Some(b)
           val r = new AtSpi(b.path)
           reader = Some(r)
-          val until = System.nanoTime() + 20000000000L
-          while (!r.registryUp && b.registryAlive && System.nanoTime() < until) Thread.sleep(50L)
+          Progress.patiently(20.0, 0.05)(r.registryUp || !b.registryAlive)
           b.env
         },
         alongside = { log =>
-          val until = System.nanoTime() + 120000000000L
           def has: Boolean = log.isFile &&
             new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains("[walk] log:tree")
-          while (!has && System.nanoTime() < until) Thread.sleep(100L)
+          Progress.patiently(120.0)(has)
           reader.foreach { r =>
             val windows = r.apps.map(r.children).find(_.exists(w => r.role(w) == "frame")).getOrElse(Nil)
             val all = windows.flatMap(w => r.walk(w)).map(_._1)

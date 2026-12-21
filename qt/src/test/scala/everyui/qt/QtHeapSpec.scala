@@ -34,12 +34,11 @@ class QtHeapSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
   private def collected(): everyui.debug.DebugHeap = {
     val n = Os.collections()
     System.gc()
-    val deadline = System.nanoTime() + 20000000000L
     def done = {
       val c = Os.collections()
       c > n && Os.collectionsDone() >= c
     }
-    while (!done && System.nanoTime() < deadline) Abi.eui_test_pump(20.0)
+    Progress.pumped(20.0)(done)
     done shouldBe true
     DebugProbe.heap()
   }

@@ -18,7 +18,7 @@ import everyui.ui
   * plays known <true|false>` as the guest is put in (whether the web engine had been started and asked what it plays).
   * With `--warm=0`, the web engine is not started ahead of the guest (`WebGuest.warmUp`). With `--content=<seconds>`, the
   * app says it will tell when its first content is drawn (`FirstContent.expect`) and tells it that long after the window
-  * is built, of the program's own running, logging `startup content drawn`: as a chat app whose transcript waits for
+  * is built, on the clock as a server's answer, logging `startup content drawn`: as a chat app whose transcript waits for
   * its server, the web engine's start and Qt Multimedia's backend held back until then. */
 object StartupDemo {
   def run(): Unit = {
@@ -96,13 +96,13 @@ object StartupDemo {
       }
       look()
     }
+    // (on the clock, as a server's answer comes: a client starved of the CPU does not make its server slower, and the
+    // backend's own wait for it, `QtDesktop.contentWait`, is on the clock too)
     content.foreach { seconds =>
-      val over = QtWalk.waited(seconds, 0.25)
-      def look(): Unit = if (!over()) Platform.after(0.25, () => look()) else {
+      Platform.after(seconds, () => {
         Platform.log("startup content drawn")
         everyui.app.FirstContent.drawn()
-      }
-      look()
+      })
     }
     Platform.log("startup built")
   }

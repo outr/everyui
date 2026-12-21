@@ -92,8 +92,7 @@ class QtBlockActionsSpec extends AnyWordSpec with Matchers with OnQtThread {
         q0.foreach(q => q.event.pointer.heard(q.event.pointer.leave, everyui.event.PointerKind.Leave, 790.0, 590.0))
         // its tick put away (BlockActionBar.acknowledged after the press) before the quote goes, and the view taken apart:
         // nothing of the spec's is left to wake a window left alone after it (QtIdleSpec, run last)
-        val until = System.nanoTime() + 5000000000L
-        while (b0.exists(_.acknowledging) && System.nanoTime() < until) Abi.eui_test_pump(50.0)
+        Progress.pumped(5.0, 50.0)(!b0.exists(_.acknowledging))
         md.dispose()
         p.dispose()
         Platform.setUiScale(1.0)

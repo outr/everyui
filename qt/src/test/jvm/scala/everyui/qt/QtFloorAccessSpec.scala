@@ -45,10 +45,8 @@ class QtFloorAccessSpec extends AnyWordSpec with Matchers {
     var spans = Map.empty[AtSpiNode, (Int, Int, Int, Int)]
     var introspected = Map.empty[AtSpiNode, String]
     def logged(log: File, words: String, seconds: Double): Boolean = {
-      val until = System.nanoTime() + (seconds * 1e9).toLong
       def has: Boolean = log.isFile && new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains(words)
-      while (!has && System.nanoTime() < until) Thread.sleep(100L)
-      has
+      Progress.patiently(seconds)(has)
     }
     // (drawn by raster, by name: the floor's container has no GL driver, so quick, the default, would fall back there)
     try {
@@ -59,8 +57,7 @@ class QtFloorAccessSpec extends AnyWordSpec with Matchers {
           bus = Some(b)
           val r = new AtSpi(b.path)
           reader = Some(r)
-          val until = System.nanoTime() + 20000000000L
-          while (!r.registryUp && b.registryAlive && System.nanoTime() < until) Thread.sleep(50L)
+          Progress.patiently(20.0, 0.05)(r.registryUp || !b.registryAlive)
           r.listen("object:state-changed:", "focus:", "window:")
           launcher = Some(new AtSpiLauncher(b))
           // (found as a desktop's app finds it, through the session bus: Qt 6.4 given its address turns nothing on)

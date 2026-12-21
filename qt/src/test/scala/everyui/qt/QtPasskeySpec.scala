@@ -40,9 +40,7 @@ class QtPasskeySpec extends AnyWordSpec with Matchers with OnQtThread with Befor
   private def pump(ms: Double = 40.0): Unit = Abi.eui_test_pump(ms)
 
   private def until(seconds: Double)(f: => Boolean): Boolean = {
-    val end = System.nanoTime() + (seconds * 1e9).toLong
-    while (!f && System.nanoTime() < end) pump(20.0)
-    f
+    Progress.pumped(seconds)(f)
   }
 
   private val options = """{"publicKey":{"challenge":"Y2hhbGxlbmdl","rpId":"app.example","timeout":60000,"userVerification":"preferred"}}"""

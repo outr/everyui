@@ -44,7 +44,7 @@ class QtThreadsSpec extends AnyWordSpec with Matchers with OnQtThread {
         val sleeps = (1 to 1000).map(_ => rapid.Task.sleep(scala.concurrent.duration.FiniteDuration(5, "s")).start())
         started = calls ++ sleeps
         (1 to 1000).foreach(_ => everyui.render.Platform.offThread(() => ()))
-        Thread.sleep(2000)
+        Progress.sleep(Seq(Progress.self), 2.0)
         val during = named()
         // no more than rapid's pool (a worker a core) and a few of EveryUI's and Qt's own
         (during.size - before) should be <= Runtime.getRuntime.availableProcessors() + 8

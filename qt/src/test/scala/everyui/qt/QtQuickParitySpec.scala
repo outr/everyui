@@ -313,12 +313,7 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
             (px(math.floor(cy * scale).toInt * w + math.floor(cx * scale).toInt) & 0xffffff) != 0xffffff
           }
         }
-        var tries = 0
-        while (!showing() && tries < 100) {
-          Abi.eui_test_pump(100.0)
-          tries += 1
-        }
-        withClue("the players showed no frame in 10 s: ") { tries should be < 100 }
+        withClue("the players showed no frame in 10 s: ") { Progress.pumped(10.0, 100.0)(showing()) shouldBe true }
         players.foreach(_._1.setMediaPlaying(false))
         Abi.eui_test_pump(400.0)
       } shouldBe Nil

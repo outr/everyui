@@ -7,7 +7,7 @@ import everyui.render.Platform
   * frames have settled:
   *
   * {{{
-  *   wait:1.5      wait that many seconds
+  *   wait:1.5      wait that many seconds, on the clock (the app's own delays are)
   *   key:Tab       a key pressed and released, by the web's name (Enter, ArrowDown, Escape, " ")
   *   type:words    words typed into the field that has the focus, as its own key events
   *   point:x:y     a press of the primary button at the window's point `x`, `y` and its release (a click)
@@ -32,7 +32,12 @@ import everyui.render.Platform
   *   log:words     a line in the log, to find the place by
   *   until:words   wait until the app has logged a line with `words` in it since the walk began (`:seconds` after,
   *                 60 by default, of waiting the program did, not of the clock: `waited`; past them the walk goes on,
-  *                 the wait logged as run out; `shows` and `await` count theirs so too)
+  *                 the wait logged as run out; `shows`, `await` and `settle` count theirs so too, and each
+  *                 spell only as much as the app and the processes it started were given of the CPU they asked for:
+  *                 `Progress`, so a machine starved of it does not run a wait out on work never done)
+  *   settle:words:q  wait until the app has logged a line with `words` in it since the step before this one began (the
+  *                 notch, the key that moves it), and then none more for `q` seconds (1 by default): a reading the app
+  *                 logs as it changes, taken once it has stopped changing (60 s at most, then logged as run out)
   *   shows:x:y:rrggbb  wait until the screen shows the colour `rrggbb` at the window's point `x`, `y`, within 24 of each
   *                 channel (`:tolerance` after it, then `:seconds`, 60 by default; past them the walk goes on, logged as
   *                 run out): a page or a document drawn by an engine of its own, which tells nothing as it draws
@@ -181,20 +186,20 @@ object QtWalk {
     * out. A look counts for no more than its pause and a quarter of a second, so a spell in which the program did not
     * run at all (the machine giving its time to others, its pages read back from swap) is not waiting: timed by the
     * clock alone, a stall of the whole program ran the bound out and left one look, made the moment it woke, before
-    * what it waited for (Qt WebEngine's own processes, a server) had run again (as FxSpec's `waiting` on the desktop). */
+    * what it waited for (Qt WebEngine's own processes, a server) had run again (as FxSpec's `waiting` on the desktop).
+    * And a spell counts as much of it as the program and the processes it started (Qt WebEngine's) were given of the
+    * CPU they asked for (`Progress`): on a machine starved of it (load at three times its cores) a call's audio thread
+    * had barely run as 30 s of the clock went by, and `until:preview level heard:30` ran out. */
   private[qt] def waited(seconds: Double, pause: Double): () => Boolean = {
-    var counted = 0.0
-    var last = Platform.ticks()
-    () => {
-      val now = Platform.ticks()
-      counted += math.min(now - last, pause * 1000.0 + 250.0)
-      last = now
-      counted > seconds * 1000.0
-    }
+    val progress = Progress.own(pause)
+    () => progress.over(seconds)
   }
 
   // what the app has logged since the walk began, for `until`
   private val logged = scala.collection.mutable.ArrayBuffer.empty[String]
+  // where in it the step before this one began, and this one, for `settle`
+  private var before = 0
+  private var begun = 0
 
   // whether the walk's pointer is in the window (`hover` brings it in, `leave` takes it out)
   private var inside = false
@@ -225,10 +230,14 @@ object QtWalk {
   private def next(steps: List[String]): Unit = steps match {
     case Nil => ()
     case step :: rest =>
+      before = begun
+      begun = logged.size
       val colon = step.indexOf(':')
       val (verb, what) = if (colon < 0) (step, "") else (step.substring(0, colon), step.substring(colon + 1))
       var pause = 0.25
       verb match {
+        // (on the clock: time let pass, as the app measures its own delays (a tip's, a double click's), so a step after
+        // it sees what that time does; a wait for something to happen is `until`, `shows`, `await` or `settle`)
         case "wait" => pause = what.toDoubleOption.getOrElse(1.0)
         case "key" =>
           Abi.eui_test_key(what, 1)
@@ -279,6 +288,30 @@ object QtWalk {
               Platform.log("[walk] until ran out: " + words)
               next(rest)
             } else Platform.after(0.05, () => look())
+          look()
+          return
+        case "settle" =>
+          val parts = what.split(':')
+          val quiet = if (parts.length > 1) parts.last.toDoubleOption.getOrElse(1.0) else 1.0
+          val words = if (parts.length > 1 && parts.last.toDoubleOption.nonEmpty) parts.init.mkString(":") else what
+          val from = before
+          val over = waited(60.0, 0.05)
+          var heard = 0
+          var still = waited(quiet, 0.05)
+          def look(): Unit = {
+            val now = (from until logged.size).count(i => logged(i).contains(words))
+            if (now != heard) {
+              heard = now
+              still = waited(quiet, 0.05)
+            }
+            if (heard > 0 && still()) {
+              Platform.log("[walk] " + step)
+              next(rest)
+            } else if (over()) {
+              Platform.log("[walk] settle ran out: " + words)
+              next(rest)
+            } else Platform.after(0.05, () => look())
+          }
           look()
           return
         case "shows" =>

@@ -55,10 +55,8 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
     var windowHits = Map.empty[String, Option[AtSpiNode]]
     var apps = List.empty[String]
     def logged(log: File, words: String, seconds: Double): Boolean = {
-      val until = System.nanoTime() + (seconds * 1e9).toLong
       def has: Boolean = log.isFile && new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains(words)
-      while (!has && System.nanoTime() < until) Thread.sleep(100L)
-      has
+      Progress.patiently(seconds)(has)
     }
     try {
       val ran = QtOnDisplay.run(SpecApps.example, Seq("--demo=access", "--size=" + ww + "x" + wh,
@@ -69,8 +67,7 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
           bus = Some(b)
           val r = new AtSpi(b.path)
           reader = Some(r)
-          val until = System.nanoTime() + 20000000000L
-          while (!r.registryUp && b.registryAlive && System.nanoTime() < until) Thread.sleep(50L)
+          Progress.patiently(20.0, 0.05)(r.registryUp || !b.registryAlive)
           // what Orca listens for
           r.listen("object:state-changed:", "object:text-caret-moved", "object:text-changed:", "object:announcement",
             "focus:", "window:")
@@ -86,11 +83,9 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
               tree = windows.flatMap(w => r.walk(w)).map((n, depth) => AtSpiRead.of(r, n, depth))
             }
             // (the guest's page is read once its engine has built its tree, as it does once asked)
-            val until = System.nanoTime() + 30000000000L
-            readAll()
-            while (!tree.exists(t => t.name == "Guest button") && System.nanoTime() < until) {
-              Thread.sleep(250L)
+            Progress.patiently(30.0, 0.25) {
               readAll()
+              tree.exists(t => t.name == "Guest button")
             }
             // what is at the middle of some of them (where the app put them; the guest's button where it was read), asked
             // of their window as Orca asks what the pointer is over
@@ -114,10 +109,9 @@ class QtAccessSpec extends AnyWordSpec with Matchers with OnQtThread {
             // the walk's keys, until the last focus is heard (the box of lines'), then a moment for what follows it
             if (logged(log, "[walk] log:end", 120)) {
               val area = tree.find(t => t.role == "text" && t.text == "first line\nsecond line").map(_.node)
-              val till = System.nanoTime() + 10000000000L
-              while (!r.events.exists(e => area.contains(e.of) && e.member == "StateChanged" && e.detail == "focused" &&
-                e.one == 1) && System.nanoTime() < till) Thread.sleep(50L)
-              Thread.sleep(300L)
+              Progress.patiently(10.0, 0.05)(r.events.exists(e => area.contains(e.of) && e.member == "StateChanged" &&
+                e.detail == "focused" && e.one == 1))
+              Progress.sleep(Seq(Progress.self), 0.3)
               // what was shown as an alert meanwhile (an announcement before Qt 6.8)
               alerts = r.events.filter(e => e.member == "StateChanged" && e.detail == "showing" && e.one == 1)
                 .map(_.of).distinct.map(n => (r.role(n), r.name(n)))

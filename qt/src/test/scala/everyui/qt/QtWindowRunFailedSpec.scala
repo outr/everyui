@@ -25,9 +25,7 @@ class QtWindowRunFailedSpec extends AnyWordSpec with Matchers with OnQtThread wi
   private def pump(ms: Double = 60.0): Unit = Abi.eui_test_pump(ms)
 
   private def until(seconds: Double)(f: => Boolean): Boolean = {
-    val end = System.nanoTime() + (seconds * 1e9).toLong
-    while (!f && System.nanoTime() < end) pump(20.0)
-    f
+    Progress.pumped(seconds)(f)
   }
 
   override def beforeAll(): Unit = OnQtThread.run {

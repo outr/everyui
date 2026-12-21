@@ -69,10 +69,10 @@ class QtGuestWheelSpec extends AnyWordSpec with Matchers {
       new File(root, "chrome-terminal-" + scale + (if (mouse) "-mouse" else "")))
     try {
       chrome.until("window.written") shouldBe true
-      Thread.sleep(500L)
+      chrome.pause(0.5)
       chrome.wheel(640.0, 400.0, -chromeNotch)
-      Thread.sleep(1500L)
-      chrome.eval(if (mouse) "window.reports" else "term.buffer.active.baseY - term.buffer.active.viewportY").toInt
+      // (read once it has stopped moving: none at the bottom before, and no report sent)
+      chrome.settled(if (mouse) "window.reports" else "term.buffer.active.baseY - term.buffer.active.viewportY", "0").toInt
     } finally chrome.close()
   }
 
@@ -95,10 +95,9 @@ class QtGuestWheelSpec extends AnyWordSpec with Matchers {
     val chrome = ChromePage.open(page.toURI.toString, 1280, 800, scale, new File(root, "chrome-monaco-" + scale))
     try {
       chrome.until("window.editor !== null", 60.0) shouldBe true
-      Thread.sleep(1000L)
+      chrome.pause(1.0)
       chrome.wheel(640.0, 400.0, chromeNotch)
-      Thread.sleep(1500L)
-      chrome.eval("Math.round(editor.getScrollTop())").toInt
+      chrome.settled("Math.round(editor.getScrollTop())", "0").toInt
     } finally chrome.close()
   }
 
@@ -122,11 +121,9 @@ class QtGuestWheelSpec extends AnyWordSpec with Matchers {
     val chrome = ChromePage.open(page.toURI.toString, 860, 600, scale, new File(root, "chrome-page-" + scale))
     try {
       chrome.wheel(400.0, 300.0, chromeNotch)
-      Thread.sleep(1500L)
-      val notched = chrome.eval("Math.round(scrollY)").toInt
+      val notched = chrome.settled("Math.round(scrollY)", "0").toInt
       chrome.wheel(400.0, 300.0, 40.0)
-      Thread.sleep(1500L)
-      (notched, chrome.eval("Math.round(scrollY)").toInt)
+      (notched, chrome.settled("Math.round(scrollY)", notched.toString).toInt)
     } finally chrome.close()
   }
 
@@ -161,13 +158,13 @@ class QtGuestWheelSpec extends AnyWordSpec with Matchers {
       "take it back as many lines as Chrome's notch takes the same xterm.js" in {
         val dir = new File(root, s"terminal-$renderer-$platform-$scale")
         val ran = QtOnDisplay.run(SpecApps.terminalDemo, Seq("--check=wheel"),
-          s"until:wheel ready:60;log:notching;notchat:640:400:-1:${-pixels};wait:1.5;log:notched;quit",
+          s"until:wheel ready:60;log:notching;notchat:640:400:-1:${-pixels};settle:wheel back:1.5;log:notched;quit",
           scale, dir, renderer = renderer, wayland = wayland)
         val backs = ran.after("[walk] log:notching").takeWhile(!_.contains("[walk] log:notched"))
           .filter(_.contains("wheel back ")).map(_.split("wheel back ").last.trim.toInt)
         withClue(ran.lines.takeRight(30).mkString("\n")) {
           ran.code shouldBe 0
-          ran.lines.exists(_.contains("[walk] until ran out")) shouldBe false
+          ran.lines.exists(_.matches(".*\\[walk\\] [a-z]+ ran out.*")) shouldBe false
           val want = terminalIn(scale)
           want should be > 0
           backs.lastOption shouldBe Some(want)
@@ -178,13 +175,13 @@ class QtGuestWheelSpec extends AnyWordSpec with Matchers {
       "send as many wheel reports as Chrome's notch has the same xterm.js send" in {
         val dir = new File(root, s"reports-$renderer-$platform-$scale")
         val ran = QtOnDisplay.run(SpecApps.terminalDemo, Seq("--check=wheel", "--mouse=1"),
-          s"until:wheel ready:60;log:notching;notchat:640:400:-1:${-pixels};wait:1.5;log:notched;quit",
+          s"until:wheel ready:60;log:notching;notchat:640:400:-1:${-pixels};settle:wheel reports:1.5;log:notched;quit",
           scale, dir, renderer = renderer, wayland = wayland)
         val counts = ran.after("[walk] log:notching").takeWhile(!_.contains("[walk] log:notched"))
           .filter(_.contains("wheel reports ")).map(_.split("wheel reports ").last.trim.toInt)
         withClue(ran.lines.takeRight(30).mkString("\n")) {
           ran.code shouldBe 0
-          ran.lines.exists(_.contains("[walk] until ran out")) shouldBe false
+          ran.lines.exists(_.matches(".*\\[walk\\] [a-z]+ ran out.*")) shouldBe false
           val want = reportsIn(scale)
           want should be > 0
           counts.lastOption shouldBe Some(want)
@@ -195,13 +192,13 @@ class QtGuestWheelSpec extends AnyWordSpec with Matchers {
       "scroll it as far as Chrome's notch scrolls the same editor" in {
         val dir = new File(root, s"monaco-$renderer-$platform-$scale")
         val ran = QtOnDisplay.run(SpecApps.monacoGallery, Seq("--check=input", "--assets=" + QtOnDisplay.assets),
-          s"until:monaco ready:120;wait:2;log:notching;notchat:640:400:1:$pixels;wait:1.5;log:notched;quit",
+          s"until:monaco ready:120;wait:2;log:notching;notchat:640:400:1:$pixels;settle:monaco scroll:1.5;log:notched;quit",
           scale, dir, renderer = renderer, wayland = wayland)
         val tops = ran.after("[walk] log:notching").takeWhile(!_.contains("[walk] log:notched"))
           .filter(_.contains("[ui] monaco scroll ")).map(_.split("monaco scroll ").last.trim.toInt)
         withClue(ran.lines.takeRight(30).mkString("\n")) {
           ran.code shouldBe 0
-          ran.lines.exists(_.contains("[walk] until ran out")) shouldBe false
+          ran.lines.exists(_.matches(".*\\[walk\\] [a-z]+ ran out.*")) shouldBe false
           val want = monacoIn(scale)
           want should be > 0
           tops.lastOption shouldBe Some(want)

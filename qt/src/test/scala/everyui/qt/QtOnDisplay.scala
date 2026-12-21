@@ -79,8 +79,7 @@ object QtOnDisplay {
         socket.delete()
         standIn = Some(new ProcessBuilder("socat", "UNIX-LISTEN:" + socket.getPath + ",fork", "/dev/null")
           .redirectErrorStream(true).redirectOutput(new File(dir, "stand-in.log")).start())
-        val end = System.nanoTime() + 5000000000L
-        while (!socket.exists && System.nanoTime() < end) Thread.sleep(20L)
+        Progress.until(standIn.toSeq.map(_.pid()), 5.0, 0.02)(socket.exists)
         server.destroyForcibly()
       case _ => server.destroy()
     }
@@ -128,27 +127,31 @@ object QtOnDisplay {
       // waited for until it has ended (`isAlive`), a short wait at a time: Scala Native's timed `waitFor` reaps whichever
       // child ended and can come back before this one has, and a run read its log, and took its display away, half way
       // through its walk
-      // (`seconds` of waiting this process did, a turn counting for no more than 350 ms, so a spell in which it did not
-      // run at all is not counted, as QtWalk's bounds count theirs)
+      // (`seconds` of waiting counted as QtWalk's bounds count theirs, on the app and the processes it started: a turn
+      // counting for no more than 350 ms, so a spell in which this process did not run at all is not counted, and each
+      // only as much as the app was given of the CPU it asked for, `Progress`; its walk's waits, so counted, fit in it
+      // however starved the machine)
       if (aside.nonEmpty) app.destroyForcibly()
       var lost = false
+      val progress = new Progress(Seq(app.pid()), 0.1)
       var counted = 0L
       // (with `ending`: the waiting done since the app logged `endsFrom`, -1 before; its own bound from there)
       var since = -1L
+      var endsAt = -1L
       // (when the server was stopped, by this count; -1 before, and once it is known to have gone)
       var stoppedAt = -1L
       val noted = scala.collection.mutable.ListBuffer.empty[String]
-      var last = System.nanoTime()
       def said(words: String): Boolean = log.isFile &&
         new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains(words)
-      while (app.isAlive && counted < seconds * 1000L && (since < 0L || since < ending * 1000L)) {
+      while (app.isAlive && counted < seconds * 1000L && progress.clock < seconds * Progress.cap &&
+        (since < 0L || since < ending * 1000L)) {
         app.waitFor(100L, TimeUnit.MILLISECONDS)
-        val now = System.nanoTime()
-        val turn = math.min((now - last) / 1000000L, 350L)
-        counted += turn
-        if (since >= 0L) since += turn
-        last = now
-        if (ending > 0 && since < 0L && said(endsFrom)) since = 0L
+        counted = math.round(progress.seconds() * 1000.0)
+        if (endsAt >= 0L) since = counted - endsAt
+        if (ending > 0 && endsAt < 0L && said(endsFrom)) {
+          endsAt = counted
+          since = 0L
+        }
         if (lose.nonEmpty && !lost && said(lose)) {
           lost = true
           loseServer()
@@ -200,12 +203,17 @@ object QtOnDisplay {
     val pb = new ProcessBuilder((launch ++
       List("--virtual", "--width=2600", "--height=1700", "--scale=" + scale, "--no-lockscreen", "--no-global-shortcuts",
         "--no-kactivities", "--desktopfile=" + mark))*)
+    // (without its Overview, the one part of it here drawn in QML: loaded on a thread of its own as KWin starts, it now
+    // and then took KWin down with it, Kirigami's plugin crashing in `installEventFilter`, and the app lost its display)
+    val config = new File(dir, "kwin-config")
+    config.mkdirs()
+    java.nio.file.Files.write(new File(config, "kwinrc").toPath, "[Plugins]\noverviewEnabled=false\n".getBytes("UTF-8"))
     val env = pb.environment()
     env.clear()
     env.put("PATH", "/usr/bin:/bin")
     env.put("HOME", dir.getAbsolutePath)
     env.put("XDG_RUNTIME_DIR", runtime.getAbsolutePath)
-    env.put("XDG_CONFIG_HOME", new File(dir, "kwin-config").getAbsolutePath)
+    env.put("XDG_CONFIG_HOME", config.getAbsolutePath)
     env.put("QT_QPA_PLATFORM", "offscreen")
     env.put("DBUS_SESSION_BUS_ADDRESS", bus.getOrElse("unix:path=/nonexistent/everyui-qt-kwin-spec-bus"))
     if (bus.nonEmpty) env.put("KWIN_SCREENSHOT_NO_PERMISSION_CHECKS", "1")
@@ -213,8 +221,7 @@ object QtOnDisplay {
     pb.redirectOutput(new File(dir, "kwin.log"))
     val server = pb.start()
     def socket: Option[File] = Option(runtime.listFiles()).toList.flatten.find(_.getName.matches("wayland-[a-z0-9]+"))
-    val end = System.nanoTime() + 30000000000L
-    while (socket.isEmpty && server.isAlive && System.nanoTime() < end) Thread.sleep(50L)
+    Progress.until(Seq(server.pid()), 30.0, 0.05)(socket.nonEmpty || !server.isAlive)
     if (socket.isEmpty) {
       server.destroyForcibly()
       throw new IllegalStateException("KWin made no Wayland socket (" + new File(dir, "kwin.log") + ")")
@@ -244,8 +251,7 @@ object QtOnDisplay {
     pb.redirectOutput(new File(dir, "i3.log"))
     val wm = pb.start()
     def socket: Boolean = Option(new File(own, "i3").listFiles()).toList.flatten.exists(_.getName.startsWith("ipc-socket"))
-    val end = System.nanoTime() + 20000000000L
-    while (!socket && wm.isAlive && System.nanoTime() < end) Thread.sleep(50L)
+    Progress.until(Seq(wm.pid()), 20.0, 0.05)(socket || !wm.isAlive)
     if (!socket) {
       wm.destroyForcibly()
       removeAll(own)
@@ -260,8 +266,7 @@ object QtOnDisplay {
     val address = "unix:path=" + socket.getPath
     val bus = new ProcessBuilder("dbus-daemon", "--session", "--nofork", "--address=" + address)
       .redirectErrorStream(true).redirectOutput(new File("/dev/null")).start()
-    val end = System.nanoTime() + 10000000000L
-    while (!socket.exists && bus.isAlive && System.nanoTime() < end) Thread.sleep(20L)
+    Progress.until(Seq(bus.pid()), 10.0, 0.02)(socket.exists || !bus.isAlive)
     if (!socket.exists) {
       bus.destroyForcibly()
       throw new IllegalStateException("dbus-daemon made no socket")
@@ -289,8 +294,7 @@ object QtOnDisplay {
           "org.kde.KWin.ScreenShot2 CaptureWindow 'sa{sv}h' \"$1\" 0 3 3>\"$2\"", bus, window, shot.getPath)
         val size = "\"width\" u (\\d+)".r.findFirstMatchIn(said).map(_.group(1).toLong).getOrElse(0L) *
           "\"height\" u (\\d+)".r.findFirstMatchIn(said).map(_.group(1).toLong).getOrElse(0L) * 4L
-        val end = System.nanoTime() + 5000000000L
-        while (size > 0 && shot.length < size && System.nanoTime() < end) Thread.sleep(20L)
+        Progress.until(Seq(Progress.self), 5.0, 0.02)(size <= 0 || shot.length >= size)
         if (size > 0 && shot.length >= size) Some(java.nio.file.Files.readAllBytes(shot.toPath)) else None
       } finally shot.delete()
     }

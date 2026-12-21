@@ -187,16 +187,12 @@ object PageServer {
 
   /** A bound of `seconds` of waiting this process did, asked at each look whether it has run out: a look counts for no
     * more than 350 ms, so a spell in which the process did not run at all (the machine giving its time to others, its
-    * pages read back from swap) is not waiting (QtOnDisplay's bound, QtWalk.waited, FxSpec's `waiting`). */
+    * pages read back from swap) is not waiting (QtOnDisplay's bound, QtWalk.waited, FxSpec's `waiting`), and a spell
+    * counts only as much as this process and what it started (a server, a tool, the web engine) were given of the CPU
+    * they asked for (`Progress`). */
   def ran(seconds: Double): () => Boolean = {
-    var counted = 0L
-    var last = System.nanoTime()
-    () => {
-      val now = System.nanoTime()
-      counted += math.min((now - last) / 1000000L, 350L)
-      last = now
-      counted > (seconds * 1000.0).toLong
-    }
+    val progress = Progress.own(0.1)
+    () => progress.over(seconds)
   }
 
   /** `look` every 50 ms until it answers, for `seconds` of waiting this process did (`ran`) and no more than `looks`

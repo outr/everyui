@@ -63,15 +63,16 @@ class QtExitSpec extends AnyWordSpec with Matchers {
     pb.redirectOutput(ProcessBuilder.Redirect.appendTo(log))
     val p = pb.start()
     try {
-      val end = System.nanoTime() + 90L * 1000000000L
+      // (90 s of waiting counted as the app was given the CPU, `Progress`)
+      val waiting = new Progress(Seq(p.pid()), 0.1)
       // (SIGTERM sent once it says it is ending, as a session or a service manager ends it)
       if (how == "term") {
         def said = log.isFile && new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains("exit ending term")
-        while (p.isAlive && !said && System.nanoTime() < end) Thread.sleep(100L)
-        Thread.sleep(500L)
+        while (p.isAlive && !said && !waiting.over(90.0)) Thread.sleep(100L)
+        Progress.sleep(Seq(p.pid()), 0.5)
         new ProcessBuilder("kill", "-TERM", p.pid().toString).start().waitFor()
       }
-      while (p.isAlive && System.nanoTime() < end) Thread.sleep(100L)
+      while (p.isAlive && !waiting.over(90.0)) Thread.sleep(100L)
       withClue("the app ended by " + how + " was still running after 90 s: ") { p.isAlive shouldBe false }
       val lines = new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").linesIterator.toList
       val crashed = Option(dir.listFiles()).toList.flatten.exists(_.getName.startsWith("hs_err"))

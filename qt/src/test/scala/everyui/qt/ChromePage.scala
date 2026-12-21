@@ -20,16 +20,22 @@ final class ChromePage private (process: Process, profile: File, socket: Socket)
     ChromePage.stringValue(reply).getOrElse(throw new IllegalStateException("no value for " + expression + ": " + reply))
   }
 
-  /** `expression` evaluated until it is "true", every 100 ms, for `seconds` at most: whether it came true. */
-  def until(expression: String, seconds: Double = 30.0): Boolean = {
-    val end = System.nanoTime() + (seconds * 1e9).toLong
-    var yes = false
-    while (!yes && System.nanoTime() < end) {
-      yes = eval(expression) == "true"
-      if (!yes) Thread.sleep(100L)
-    }
-    yes
-  }
+  // Chrome and its own processes (its renderer, its GPU process), whose share of the CPU a wait on the page counts by
+  private def own: Seq[Long] = Seq(process.pid())
+
+  /** `expression` evaluated until it is "true", every 100 ms, for `seconds` of waiting counted as Chrome was given the
+    * CPU (`Progress`): whether it came true. */
+  def until(expression: String, seconds: Double = 30.0): Boolean =
+    Progress.until(own, seconds)(eval(expression) == "true")
+
+  /** `expression` evaluated every 100 ms until what it gives has changed from `from` and then stayed as it is for
+    * `quiet` seconds (counted as `until` counts), for `seconds` at most: what it gave last. A page's reading once what
+    * moves it (a wheel's turn, a scroll's animation) has finished, however long the machine took to finish it. */
+  def settled(expression: String, from: String, quiet: Double = 1.0, seconds: Double = 30.0): String =
+    Progress.settled(own, from, quiet, seconds)(eval(expression))
+
+  /** `seconds` of waiting counted as `until` counts: a settling time of work Chrome was given, not of the clock. */
+  def pause(seconds: Double): Unit = Progress.sleep(own, seconds)
 
   /** A mouse wheel's turn at the page's point `x`, `y` (CSS pixels), `dy` pixels down, as Chrome hands its own. */
   def wheel(x: Double, y: Double, dy: Double): Unit =
@@ -145,7 +151,7 @@ object ChromePage {
       drain.setDaemon(true)
       drain.start()
       val port = line.split("ws://127.0.0.1:").last.takeWhile(_.isDigit).toInt
-      val path = pagePath(port)
+      val path = pagePath(port, process.pid())
       val socket = new Socket("127.0.0.1", port)
       socket.setSoTimeout(60000)
       handshake(socket, port, path)
@@ -162,15 +168,14 @@ object ChromePage {
   }
 
   // the page's own endpoint, from the list Chrome serves (asked until the page is in it)
-  private def pagePath(port: Int): String = {
-    val end = System.nanoTime() + 30000000000L
+  private def pagePath(port: Int, pid: Long): String = {
     var found: Option[String] = None
-    while (found.isEmpty && System.nanoTime() < end) {
+    Progress.until(Seq(pid), 30.0) {
       val body = try get(port, "/json/list") catch { case _: Throwable => "" }
       found = "\"type\":\\s*\"page\"[^}]*?\"webSocketDebuggerUrl\":\\s*\"ws://[^/]+(/[^\"]+)\"".r.findFirstMatchIn(body)
         .map(_.group(1)).orElse("\"webSocketDebuggerUrl\":\\s*\"ws://[^/]+(/devtools/page/[^\"]+)\"".r
           .findFirstMatchIn(body).map(_.group(1)))
-      if (found.isEmpty) Thread.sleep(100L)
+      found.nonEmpty
     }
     found.getOrElse(throw new IllegalStateException("Chrome listed no page"))
   }

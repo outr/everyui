@@ -32,13 +32,12 @@ class QtWindowReactionsSpec extends AnyWordSpec with Matchers with OnQtThread wi
     Window.reactionsInWindows(false)
     wb.close()
     // let go of by the layer before the spec ends, so nothing of it is left to the spec after this one
-    val end = System.nanoTime() + 10000000000L
     def gone: Boolean = {
       val at = new Array[Int](5)
       Abi.eui_window_geometry(root, at)
       at.forall(_ == 0)
     }
-    while (!gone && System.nanoTime() < end) pump(20.0)
+    Progress.pumped(10.0)(gone)
     pump(200.0)
     QtDesktop.content = () => ()
   }

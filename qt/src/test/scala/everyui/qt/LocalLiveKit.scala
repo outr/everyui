@@ -59,13 +59,12 @@ class LocalLiveKit(dir: File) {
       pb.environment().put("HOME", dir.getAbsolutePath)
       pb.redirectErrorStream(true).redirectOutput(new File(dir, "livekit.log"))
       val p = pb.start()
-      // up once it answers on its port
-      val until = System.nanoTime() + 60000000000L
+      // up once it answers on its port (60 s of waiting counted as it was given the CPU, `Progress`)
       def up: Boolean = try {
         new java.net.Socket("127.0.0.1", port).close()
         true
       } catch { case _: java.io.IOException => false }
-      while (!up && p.isAlive && System.nanoTime() < until) Thread.sleep(100)
+      Progress.until(Seq(p.pid()), 60.0)(up || !p.isAlive)
       p
     }
   }

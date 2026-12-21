@@ -105,17 +105,16 @@ class QtDisplaySpec extends AnyWordSpec with Matchers {
           stop = false, wayland = true, reconnect = true, loss = "restart", compositor = (log, bus, restart) => {
             def said(line: String): Boolean = log.isFile &&
               new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains(line)
-            def until(line: String): Unit = {
-              val end = System.nanoTime() + 30000000000L
-              while (!said(line) && System.nanoTime() < end) Thread.sleep(100L)
-            }
+            def until(line: String): Unit = Progress.patiently(30.0)(said(line))
+            // (a second apart in the work the app and KWin were given, not of the clock: `Progress`)
+            def second(): Unit = Progress.sleep(Seq(Progress.self), 1.0)
             until("[walk] log:up")
-            Thread.sleep(1000L)
+            second()
             shots = List(QtOnDisplay.capture(bus))
             restart()
             until("[walk] log:back")
             shots = shots :+ QtOnDisplay.capture(bus)
-            Thread.sleep(1000L)
+            second()
             shots = shots :+ QtOnDisplay.capture(bus)
           })
         withClue(ran.lines.takeRight(20).mkString("\n") + "\n") {

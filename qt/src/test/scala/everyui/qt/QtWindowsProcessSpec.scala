@@ -73,11 +73,7 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
     def unanswered: List[Long] = lines.collect { case Unanswered(ms) => ms.toLong }
     def processes: List[Long] = QtOnDisplay.holding("--check=" + mark)
 
-    def until(seconds: Double)(f: => Boolean): Boolean = {
-      val end = System.nanoTime() + (seconds * 1e9).toLong
-      while (!f && System.nanoTime() < end) Thread.sleep(100L)
-      f
-    }
+    def until(seconds: Double)(f: => Boolean): Boolean = Progress.patiently(seconds)(f)
 
     /** Whether `p` ends within `seconds` with nothing wrong (waited for a short wait at a time: Scala Native's timed
       * `waitFor` may come back for another child). */
@@ -155,7 +151,7 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
     "go on with every window closed where the app keeps going" in run { r =>
       val a = r.start("--auto=keep,close:1")
       r.until(60.0)(r.closed.exists(_._2 == 1) && r.done.nonEmpty) shouldBe true
-      Thread.sleep(2000L)
+      Progress.sleep(Seq(Progress.self), 2.0)
       a.isAlive shouldBe true
       r.done.head._2 shouldBe Nil
     }
@@ -226,7 +222,7 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
       r.unanswered.head should (be >= 1900L and be < 3500L)
     }
     finally signal("CONT")
-    Thread.sleep(3000L)
+    Progress.sleep(Seq(Progress.self), 3.0)
     r.said.exists(s => s._1 == pid && s._3 == "/y/1") shouldBe false
     r.processes.size shouldBe 2
   }

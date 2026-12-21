@@ -110,13 +110,9 @@ class QtCallSpec extends AnyWordSpec with Matchers {
           "--token=" + token, "--allow=1"), List("until:preview level heard:60", "log:freeze", "await:" + thawed.getAbsolutePath + ":60",
             "wait:15", "key:h", "until:preview level heard again:30", "quit").mkString(";"), "1", dir, seconds = 240,
           renderer = renderer, env = _ => CallSpecs.env(dir), scratch = true, alongside = log => {
-            var waited = 0
-            while (waited < 1200 && !(log.isFile &&
-                new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains("[walk] log:freeze"))) {
-              Thread.sleep(100L)
-              waited += 1
-            }
-            if (waited < 1200) CallSpecs.frozen("--token=" + token, 20)
+            val heard = Progress.patiently(120.0)(log.isFile &&
+              new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains("[walk] log:freeze"))
+            if (heard) CallSpecs.frozen("--token=" + token, 20)
             java.nio.file.Files.write(thawed.toPath, Array[Byte]())
           })
         finally server.stop()

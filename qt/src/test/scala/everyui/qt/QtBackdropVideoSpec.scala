@@ -37,9 +37,7 @@ class QtBackdropVideoSpec extends AnyWordSpec with Matchers with OnQtThread {
 
   /** The loop pumped until `ok` holds, for up to `seconds`; whether it did. */
   private def until(seconds: Double)(ok: => Boolean): Boolean = {
-    val end = System.nanoTime() + (seconds * 1e9).toLong
-    while (!ok && System.nanoTime() < end) Abi.eui_test_pump(50.0)
-    ok
+    Progress.pumped(seconds, 50.0)(ok)
   }
 
   "A backdrop's video on Qt" should {
@@ -72,10 +70,11 @@ class QtBackdropVideoSpec extends AnyWordSpec with Matchers with OnQtThread {
         // past its two seconds it plays on from its start, never ended
         var ended = false
         video.events(e => if (e == "ended" || e == "error") ended = true)
-        val start = System.nanoTime()
+        // (3.5 s of playing counted as the process was given the CPU, `Progress`: a starved machine plays slower)
+        val playing = Progress.own(0.05)
         var wrapped = false
         var last = video.playhead()
-        while (System.nanoTime() - start < 3.5e9) {
+        while (!playing.over(3.5)) {
           Abi.eui_test_pump(50.0)
           if (video.playhead() + 0.5 < last) wrapped = true
           last = video.playhead()

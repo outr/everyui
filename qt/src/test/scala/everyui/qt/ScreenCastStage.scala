@@ -40,8 +40,7 @@ class ScreenCastStage(dir: File) {
       pb.environment().put("HOME", dir.getAbsolutePath)
       pb.redirectErrorStream(true).redirectOutput(log)
       shell = Some(pb.start())
-      val end = System.nanoTime() + 120000000000L
-      while (!read(log).contains("stage ") && System.nanoTime() < end) Thread.sleep(100)
+      Progress.until(shell.toSeq.map(_.pid()), 120.0)(read(log).contains("stage "))
       read(log).contains("stage ready")
     }
   }

@@ -61,8 +61,7 @@ class AtSpiBus(display: String, dir: File) {
 
   private def daemon(path: String): Unit = {
     val p = start("dbus.log", "dbus-daemon", "--config-file=" + config(path).getPath, "--nofork", "--nopidfile")
-    val until = System.nanoTime() + 10000000000L
-    while (!new File(path).exists && p.isAlive && System.nanoTime() < until) Thread.sleep(10L)
+    Progress.until(Seq(p.pid()), 10.0, 0.01)(new File(path).exists || !p.isAlive)
     if (!new File(path).exists) {
       stop()
       throw new IllegalStateException("no bus came up at " + path)
