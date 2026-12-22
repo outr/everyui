@@ -2,7 +2,6 @@ import sbt.*
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
-import java.util.concurrent.TimeUnit
 import java.util.zip.{ZipEntry, ZipOutputStream}
 
 /** The example channel's demos run in brs-engine (roku/demoCheck): each launched as `demo=<name>`, left `seconds` to
@@ -37,7 +36,7 @@ object RokuDemos {
     "seam" -> Seq("[ui] seam done: 0 failed"),
     "fields" -> Seq("[ui] fields: native false on Roku"))
 
-  /** How long each demo runs, and how many run at once. */
+  /** How long each demo runs, in seconds of the time it is given to run (RanClock), and how many run at once. */
   val seconds: Int = 40
   val parallel: Int = 5
 
@@ -68,9 +67,11 @@ object RokuDemos {
           else Seq("-k", (("demo=" + demo) +: launchedWith.get(demo).toSeq).mkString(",")))
         new ProcessBuilder(args *).redirectErrorStream(true).redirectOutput(logOf(demo)).start()
       }
-      val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds.toLong)
+      // (`seconds` of the time the wave's processes were given to run, not the clock's: RanClock)
+      val clock = new RanClock(() => running.flatMap(p => p.pid() +: p.descendants().toArray.toSeq
+        .map(_.asInstanceOf[ProcessHandle].pid())))
+      while (running.exists(_.isAlive) && !clock.over(seconds.toDouble)) Thread.sleep(250)
       running.foreach { p =>
-        p.waitFor(math.max(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)
         p.descendants().forEach(d => { d.destroyForcibly(); () })
         p.destroyForcibly().waitFor()
       }

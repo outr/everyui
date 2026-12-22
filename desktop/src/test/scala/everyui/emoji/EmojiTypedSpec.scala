@@ -41,8 +41,10 @@ class EmojiTypedSpec extends AnyWordSpec with Matchers {
 
   "Typing a face" should {
     "make each face its emoji as a space is typed after it, the caret after the space" in {
-      val faces = List(":)" -> "🙂", ":-)" -> "🙂", ";)" -> "😉", ":(" -> "🙁", ":D" -> "😃", ":P" -> "😛", ":p" -> "😛",
-        ":O" -> "😮", ":'(" -> "😢", "<3" -> "❤️", "</3" -> "💔", ":|" -> "😐", "XD" -> "😆")
+      val faces = List(":)" -> "🙂", ":-)" -> "🙂", ";)" -> "😉", ";-)" -> "😉", ":(" -> "🙁", ":-(" -> "🙁", ":D" -> "😃",
+        ":-D" -> "😃", ":P" -> "😛", ":p" -> "😛", ":-P" -> "😛", ":-p" -> "😛", ":O" -> "😮", ":o" -> "😮", ":-O" -> "😮",
+        ":-o" -> "😮", ":'(" -> "😢", "<3" -> "❤️", "</3" -> "💔", ":|" -> "😐", ":-|" -> "😐", ":/" -> "😕", ":-/" -> "😕",
+        "XD" -> "😆", "xD" -> "😆")
       faces.foreach { case (face, emoji) =>
         val s = typed(face + " ")
         withClue(face) {
@@ -60,7 +62,7 @@ class EmojiTypedSpec extends AnyWordSpec with Matchers {
       typed("ok\n<3\n").text shouldBe "ok\n❤️\n"
     }
     "make nothing else an emoji" in {
-      List("B) ", "8) ", ":o ", "xD ", "xd ", ":] ", ":-( ", ";-) ", ":/ ", ":* ", "<\\3 ").foreach { words =>
+      List("B) ", "8) ", "xd ", ":] ", ":* ", "<\\3 ", ":0 ", ":-] ", ":\\ ", "XDD ").foreach { words =>
         withClue(words)(typed(words).text shouldBe words)
       }
     }
@@ -84,6 +86,14 @@ class EmojiTypedSpec extends AnyWordSpec with Matchers {
       typed("std::vector ").text shouldBe "std::vector "
       typed("a:b ").text shouldBe "a:b "
       typed("http://x.com/:) ").text shouldBe "http://x.com/:) "
+      // (a face that is also the start of an address or a path: only where it stands alone, as the others)
+      typed("file://a ").text shouldBe "file://a "
+      typed("a:/b ").text shouldBe "a:/b "
+      typed("C:/ ").text shouldBe "C:/ "
+      typed("x:/ ").text shouldBe "x:/ "
+      typed("xDD ").text shouldBe "xDD "
+      typed("so :/ ").text shouldBe "so 😕 "
+      typed("wow :o ").text shouldBe "wow 😮 "
     }
     "make one typed before other words its emoji, the words after it kept" in {
       // (the space typed between the face and the words after it)

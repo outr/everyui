@@ -18,7 +18,8 @@ import scala.concurrent.duration.*
   *
   *  - the main thread's tasks from the press until 1.5 s after it, read from the browser's own trace (`RunTask` on
   *    CrRendererMain): all of them together, and the longest, each as the thread's own time (what it ran, which a
-  *    loaded machine does not stretch) and as the clock's;
+  *    loaded machine stretches less than the clock, but does: so a fixed piece of the same kind of work is timed
+  *    before and after the switches, and the budget held at the pace it finds, `quietCalibration`) and as the clock's;
   *  - EveryUI's counters (`everyuiCountersJson`): the reads after a write (each a layout the browser was made to do
   *    there and then), reads, writes, sizes measured, words fitted;
   *  - the style writes that land on elements with no box (hidden under `display: none`, or out of the page), counted
@@ -43,6 +44,13 @@ object SwitchCheck extends RapidApp {
   /** The budgets: the switch's main-thread time (ms, the median of the switches), and in any one switch the reads after
     * a write and the style writes without a box, and the hit tests over 3 s of a still pointer while the page changes
     * away from it. */
+  /** The calibration's time (`__calibrate`, ms of the main thread's own) on hero with nothing else running. A
+    * thread's own time is stretched by a machine another's build is loading (shared cores and caches, a lower clock):
+    * the switch at a load of 40 took 40 to 58 ms where it took 17 quiet, so the main thread's budget is held at the
+    * pace the calibration finds, never below the quiet one. 16 ms: at a load of 36 the calibration's median was 24 and
+    * 36 ms beside switches of 28 and 37 (its fastest 16), the two in step, and the switches 17 ms quiet. */
+  val quietCalibration: Double = 16.0
+
   val budgets: Map[String, Double] = Map("main thread ms" -> 50.0, "readsAfterAWrite" -> 8.0, "boxless writes" -> 100.0,
     "still hit tests" -> 0.0)
 
@@ -57,6 +65,15 @@ object SwitchCheck extends RapidApp {
       |  window.__hits = 0; window.__hitMs = 0;
       |  document.elementFromPoint = function(x, y) { var t = performance.now(); var r = hit(x, y);
       |    window.__hitMs += performance.now() - t; window.__hits++; return r; };
+      |  // a fixed piece of work of the switch's kind (elements made, styled, laid out and read, then gone, and some
+      |  // script), timed by the trace as the switches are: what the machine makes of a millisecond of work now
+      |  window.__calibrate = function() { var box = document.createElement('div');
+      |    box.style.cssText = 'position:absolute;left:-20000px;top:0;width:800px'; document.body.appendChild(box);
+      |    var s = 0; for (var r = 0; r < 6; r++) { for (var i = 0; i < 400; i++) { var d = document.createElement('div');
+      |      d.textContent = 'row ' + i + ' of ' + r; d.style.cssText = 'display:flex;padding:' + (i % 5) + 'px;width:' +
+      |      (200 + i % 300) + 'px'; box.appendChild(d); } s += box.offsetHeight;
+      |      for (var j = 0; j < 20000; j++) s += Math.sqrt(j) * (j % 7); box.textContent = ''; }
+      |    box.remove(); return s; };
       |  window.__census = null;
       |  var parse = function(s) { var o = {}; (s || '').split(';').forEach(function(d) { var i = d.indexOf(':');
       |    if (i > 0) o[d.slice(0, i).trim()] = d.slice(i + 1).trim(); }); return o; };
@@ -168,6 +185,15 @@ object SwitchCheck extends RapidApp {
         c("measured").asInt, c("fits").asInt, h(0).toInt, h(1),
         c.get("readsAfterAWriteOf").map(j => JsonFormatter.Compact(j)).getOrElse(""))
       def over(): Task[Vector[Int]] = browser.value("return everyuiSwitch.over()").map(_.asVector.map(_.asInt))
+      // the calibration's time, the thread's own, as the trace has it (its longest task: the work itself)
+      def calibrated: Task[Double] = for {
+        _ <- Task.sleep(300.millis)
+        _ <- traceStart
+        _ <- browser.value("return window.__calibrate()")
+        _ <- Task.sleep(200.millis)
+        _ <- traceEnd
+        runs = tasks()
+      } yield runs.map(_._2).maxOption.getOrElse(0.0)
       for {
         _ <- browser.addScript(instruments)
         _ <- browser.size(1600, 1000)
@@ -176,7 +202,9 @@ object SwitchCheck extends RapidApp {
         _ <- browser.value("window.__watch(); return 0")
         // every workspace shown once, made, then once more, kept
         _ <- all((0 until 8).toList.map(i => press(i % 4).flatMap(_ => Task.sleep(700.millis))))
+        before <- all((0 until 5).toList.map(_ => calibrated))
         ones <- all((0 until switches).toList.map(i => timed(i % 4)))
+        after <- all((0 until 5).toList.map(_ => calibrated))
         // the pointer at rest on a tile while an agent works in the main area (a bar moved every frame): over a switch
         // and the 5 s after it, and then 3 s of the bar alone
         _ <- browser.value("everyuiSwitch.working(true); return 0")
@@ -226,8 +254,14 @@ object SwitchCheck extends RapidApp {
         def r(d: Double): String = (math.round(d * 10.0) / 10.0).toString
         def each(xs: Seq[Double]): String = xs.map(r).mkString(", ")
         val boxless = census.map(c => c(0) + c(1))
+        val calibration = median(before ++ after)
+        // (how much slower than on a quiet machine a millisecond of the page's work runs now: never taken as faster)
+        val pace = math.max(1.0, calibration / quietCalibration)
         val lines = List(
           "switches " + ones.size,
+          "calibration ms, the thread's own time of a fixed piece of the page's kind of work: median " + r(calibration) +
+            " (" + each(before ++ after) + "), quiet " + r(quietCalibration) + ": the machine at " + r(pace) +
+            " times its quiet pace, the main thread's budget " + r(budgets("main thread ms") * pace) + " ms",
           "main thread ms, the thread's own time of all tasks from the press to 1.5 s after: median " +
             r(median(ones.map(_.cpu))) + " (" + each(ones.map(_.cpu)) + ")",
           "main thread ms by the clock: median " + r(median(ones.map(_.wall))) + " (" + each(ones.map(_.wall)) + ")",
@@ -254,7 +288,9 @@ object SwitchCheck extends RapidApp {
         report.foreach(p => Files.writeString(p, lines.mkString("\n") + "\n"))
         val measured = Map("main thread ms" -> median(ones.map(_.cpu)), "readsAfterAWrite" -> ones.map(_.forced).max.toDouble,
           "boxless writes" -> boxless.max.toDouble, "still hit tests" -> still(0))
-        val overBudget = budgets.toList.sortBy(_._1).filter { case (k, b) => measured(k) > b }
+        // (the main thread's time held to its budget at the machine's pace: `quietCalibration`)
+        val held = budgets.map { case (k, b) => k -> (if (k == "main thread ms") b * pace else b) }
+        val overBudget = held.toList.sortBy(_._1).filter { case (k, b) => measured(k) > b }
         overBudget.foreach { case (k, b) => println("[switch] OVER " + k + ": " + r(measured(k)) + " > " + r(b)) }
         if (!follows) println("[switch] the still pointer did not follow the tiles moved under it")
         if (!barless) println("[switch] a strip of tabs that overflows draws a scrollbar, or none overflowed")

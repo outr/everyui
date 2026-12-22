@@ -26,7 +26,7 @@ class QtWindowGeometrySpec extends AnyWordSpec with Matchers with OnQtThread wit
   private def open(path: String, at: Option[WindowGeometry] = None): Window = {
     QtDesktop.content = () => everyui.ui.children += new Container
     // (as the launcher has it: `Platform.openWindow` opening in this process)
-    Windows.openAt = (p, g) => {
+    Windows.openAt = (p, g, _) => {
       QtDesktop.opened(p, g)
       true
     }

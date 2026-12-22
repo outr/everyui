@@ -159,6 +159,16 @@ char *eui_window_screen(uint64_t win);
 // is shown, where it is not yet)
 void eui_window_restore(uint64_t win, int32_t x, int32_t y, int32_t width, int32_t height, int32_t maximized,
                         int32_t placed, const char *screen);
+// Windows the compositor brings back under names of the app's (Wayland's xdg session management, where the compositor
+// and the Qt it runs on have it; nothing anywhere else). Before eui_init, the session to resume: the id
+// eui_window_session_id gave in an earlier run ("" none: a new one). After it, the session's id (given back with
+// eui_free_str), "" where there is none. A window's name before it is first shown, its toplevel then restored under it
+// (place, size, state, output) where the session knows it, and kept in it from then on: 1 where the compositor is asked
+// to, 0 where nothing is (no session, or "" given). And a name forgotten: the compositor's of it removed from the session
+void eui_window_session(const char *id);
+char *eui_window_session_id(void);
+int32_t eui_window_name(uint64_t win, const char *name);
+void eui_window_forget(const char *name);
 
 // the tree
 uint64_t eui_node_new(int32_t kind);

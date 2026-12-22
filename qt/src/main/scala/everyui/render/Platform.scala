@@ -296,10 +296,11 @@ object Platform {
 
   /** A new window of this app at `path` (in the app: `/w/3`, never another site), in this process, its content made by
     * the launch's `run` with it acting (`everyui.Window`, `QtDesktop`): the size of this one and 32 pixels below and to
-    * the right of it, where the window manager lets an app say (X11; under Wayland it chooses). False where the path is
-    * not the app's. */
-  def openWindow(path: String, geometry: Option[everyui.WindowGeometry] = None): Boolean =
-    everyui.window.Windows.valid(path) && everyui.window.Windows.openAt(path, geometry)
+    * the right of it, where the window manager lets an app say (X11; under Wayland it chooses). Named (`name`), it is
+    * kept under the name between runs (`Window.name`): opened under it again, it comes back on its screen, its place, size
+    * and state, where the compositor keeps them (Wayland's session management). False where the path is not the app's. */
+  def openWindow(path: String, geometry: Option[everyui.WindowGeometry] = None, name: String = ""): Boolean =
+    everyui.window.Windows.valid(path) && everyui.window.Windows.openAt(path, geometry, name)
   def richEditing(): Boolean = false
   def safeArea(): everyui.layout.Insets = everyui.layout.Insets.none
   def setEdges(hex: String): Unit = ()
@@ -564,8 +565,12 @@ object Platform {
   def launched(params: Map[String, String]): Unit = launchers.foreach(f => f(params))
   private var launchers: List[Map[String, String] => Unit] = Nil
 
-  /** The window closed and the loop ended: the process ends once `main` returns. */
-  def quit(): Unit = Abi.eui_quit()
+  /** The window closed and the loop ended: the process ends once `main` returns. Its windows closing so keep what the
+    * compositor keeps of them (`Window.name`). */
+  def quit(): Unit = {
+    everyui.qt.QtDesktop.quitting = true
+    Abi.eui_quit()
+  }
 
   /** `millis` since the epoch as local `yyyy-MM-dd HH:mm:ss`, by the zone's offset then (Qt's QTimeZone). */
   def localDateTime(millis: Long): String = {

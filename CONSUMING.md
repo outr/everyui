@@ -4335,14 +4335,16 @@ composer.queueAfterStop @= QueueAfterStop.Drain     // Pause, the default for no
 emoji's name its emoji as its closing colon is typed (`:tada:` 🎉) and lists the emoji whose names start with what
 follows a colon, after two letters (`:smi`). `emoticons` (`Var[Boolean]`, on by default, beside it) makes a face typed
 in letters its emoji as a space or a new line is typed after it, or as the message is sent: `:)` and `:-)` 🙂, `;)`
-😉, `:(` 🙁, `:D` 😃, `:P` and `:p` 😛, `:O` 😮, `:'(` 😢, `<3` ❤️, `</3` 💔, `:|` 😐 and `XD` 😆, and nothing else
-(not `B)`). Either converts only where it stands alone as a word (at the start, or after a space: never `http://`,
-`a:b` or `std::`), and never in code (a span between backticks, a fenced block, either still open), in a link or in an
-address. A Backspace straight after a conversion puts back exactly what was typed, and that spot is not converted
-again, by more typing or by sending. Only what the person types is converted: what the app sets (`text`, `insert`, a
-queued message taken back to edit) never is, nor is a paste or what it put in (0.1.91: see A paste never converts,
-under Emoji in a field), and a remote never converts. While a phone's keyboard is still composing
-a word (Android, and the web between `compositionstart` and `compositionend`) nothing is converted until it commits it.
+and `;-)` 😉, `:(` and `:-(` 🙁, `:D` and `:-D` 😃, `:P`, `:p`, `:-P` and `:-p` 😛, `:O`, `:o`, `:-O` and `:-o` 😮, `:'(`
+😢, `<3` ❤️, `</3` 💔, `:|` and `:-|` 😐, `:/` and `:-/` 😕, and `XD` and `xD` 😆, and nothing else (not `B)`; the nosed
+forms, lower-case `:o`, `xD` and `:/` 0.1.103). Either converts only where it stands alone as a word (at the start, or
+after a space: never `http://`, `a:b` or `std::`), and never in code (a span between backticks, a fenced block,
+either still open), in a link or in an address. A Backspace straight after a conversion puts back exactly what was
+typed, and that spot is not converted again, by more typing or by sending. Only what the person types is converted:
+what the app sets (`text`, `insert`, a queued message taken back to edit) never is, nor is a paste or what it put in
+(0.1.91: see A paste never converts, under Emoji in a field), and a remote never converts. While a phone's keyboard is
+still composing a word (Android, and the web between `compositionstart` and `compositionend`) nothing is converted
+until it commits it.
 The converter is one pure function every field shares, `Emoji.convertTyped(was, now, caret, last)`, which answers an
 `EmojiTyped` (the words, the caret, the `EmojiConversion` a Backspace takes back, the spots taken back) to hand to the
 next call; `Emoji.convertSent(text, last)` is the send, `Emoji.faces` the table.
@@ -9609,7 +9611,49 @@ tray.menu := List(MenuItem("New window", () => Platform.openWindow("/")), …)
   `--position=` and `--maximized`, and each other with `Platform.openWindow(path, Some(geometry))`, which opens it at
   that size and place, maximised as it was. A window whose screen is gone opens on the primary screen; either way it is
   held on the screen, as much of it as fits. **The place is honoured on X11, Windows and macOS only**: under Wayland a
-  window cannot know or choose its place (its `x` and `y` read 0), and only its size and being maximised come back.
+  window cannot know or choose its place (its `x` and `y` read 0), and only its size and being maximised come back,
+  unless the window has a name (next).
+- **Windows brought back under a name** (0.1.103, Qt). Give each window a stable name of the app's own (a layout's
+  name): `Platform.openWindow(path, Some(geometry), name = "editor")` for one opened, `--window-name=main` for the
+  first, beside `--size=` and `--maximized`. `Window.name` reads it back. The default, no name, is what was there before.
+  - **Wayland, with a compositor that has session management** (the standard `xdg_session_manager_v1`; nothing of any
+    one desktop's own): the compositor keeps each named window's output, place, size and state, and puts it back
+    before the window is first drawn, so it never shows somewhere else first. EveryUI keeps the compositor's session id
+    in the app's config directory (`window-session`, a line for each `XDG_CURRENT_DESKTOP`) and resumes that session as
+    the app starts. It works where the Qt the app runs on speaks the protocol (Qt 6.12: the bundle's 6.12.1, or a
+    system Qt 6.12) and the compositor offers it:
+
+    | Desktop | First release | Protocol | What comes back |
+    |---|---|---|---|
+    | KDE Plasma (KWin) | 6.7 | `xdg_session_manager_v1` | output, place (only while the set of outputs is the same), size, maximised, full screen, minimised, desktop |
+    | GNOME (Mutter) | 51 | `xdg_session_manager_v1` | its rect on the monitor that holds it, or maximised / tiled / full screen, minimised, workspace |
+    | COSMIC (cosmic-comp) | none yet (1.0) | none | size and maximised, from the geometry |
+
+    KWin 6.4 to 6.6 and Mutter 47 to 50 have only the earlier draft, `xx_session_manager_v1`, behind a debug variable,
+    which Qt 6.12 does not speak: there it is as on COSMIC. KWin's next release (6.9, KWin commit `ff47f8b1`) restores
+    a window's place and output only for a launch before the person has used the desktop since logging in (an app
+    started with the session); a later launch gets its size and state back, not its output.
+  - **Where nothing is kept** (the first run, an output taken away, a compositor without the protocol): the geometry
+    passed is used as before, its size and being maximised. With the output gone, KWin and Mutter place the window on
+    an output that is there. On Wayland nothing else can put a normal window on an output: the one request that names
+    an output is `set_fullscreen`, and a window shown full screen there and then made normal is seen on one screen and
+    then moves, so EveryUI does not do it.
+  - **X11, Windows and macOS**: the name changes nothing. `Platform.openWindow(path, Some(geometry))` puts the window
+    on its screen by name (`WindowGeometry.screen`), at its place, held on that screen, before it is shown, and a
+    screen that is gone gives the primary; the first window goes where `--position=` says.
+  - **Forgetting.** A named window closed for good while another of the app's windows stays open (the person closed
+    it, or the app did with `Window.close()`) is forgotten: opened again under that name, it starts afresh. The app
+    quitting (`Platform.quit`, the tray's Quit) and the last window closing keep every name. `Window.forget()` forgets
+    one that is open. (Mutter 51 writes a window again as it goes even after it was forgotten, so on GNOME a forgotten
+    name may bring a window back once.)
+  - **The reason** a session is asked for with (the protocol's launch, recover or session_restore) is Qt's: launch
+    for a new session, session_restore for one resumed. Neither KWin nor Mutter reads it, so an app restarting itself
+    and a later launch are treated alike.
+  - The layer finds Qt's session management at run time, so the prebuilt JVM libraries (built against Qt 6.4) have it
+    on the bundle's Qt too; on a Qt without it nothing changes. A window hidden and shown again (a tray's) is kept
+    under its name without Mutter's `name_in_use` error, which would end the app's connection.
+  - QtWindowRestoreSpec proves it under a private KWin and a private Mutter, each headless with three outputs, then
+    two.
 - **Window identity.** `id` (default: the title, lowercased with dashes: "Voidcraft Client" becomes
   `voidcraft-client`) is the app's desktop file's name, `<id>.desktop`. A desktop groups the windows under it:
   - Qt: `QGuiApplication::setDesktopFileName(id)` is Wayland's app_id, and the program's name, `id`, is X11's

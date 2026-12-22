@@ -76,6 +76,8 @@ import everyui.render.Platform
   *                 the point takes them); holdto:x:y moved on to another point, held; letgo the files taken away again;
   *                 dropheld:x:y dropped where they are held
   *   away          another window put in front with the system's focus, as Alt+Tab to another app; back: the app's again
+  *   output:n:s:m  the window named n (`Window.name`) taken to the screen s as a person takes it: full screen on it, then
+  *                 maximised (m 1) or not (QtWindowRestoreSpec, on a compositor with no other way)
   *   minimise      the window minimised, as its title bar's button does; close: closed as its close button closes it
   *   cursor        the cursor the window shows logged (`cursor <shape>`); focus: `focus <node> <active>` logged; popup:
   *                 `popup <open> <x> <y> <entries>`, a menu open over the window (a field's context menu)

@@ -196,12 +196,15 @@ object QtOnDisplay {
     * socket in `runtime`, its output at `scale` (a fractional scale handed to the app as KDE's is): the socket's name,
     * and its process, which logs into `dir`. `wrapped`, behind kwin_wayland_wrapper (Plasma's), which holds the socket
     * (naming it itself) and starts KWin again where it dies; `mark` in each one's command line; on `bus`, where given, a
-    * bus of the spec's own (its screenshots let through: `capture`). */
+    * bus of the spec's own (its screenshots let through: `capture`). `outputs` virtual outputs (side by side), each
+    * `width` by `height` (QtWindowRestoreSpec: windows on outputs of their own, one taken away). */
   private[qt] def kwin(runtime: File, scale: String, dir: File, wrapped: Boolean = false, mark: String = "everyui-kwin",
-                       bus: Option[String] = None): (String, Process) = {
+                       bus: Option[String] = None, outputs: Int = 1, width: Int = 2600,
+                       height: Int = 1700): (String, Process) = {
     val launch = if (wrapped) List("kwin_wayland_wrapper") else List("kwin_wayland", "--socket=wayland-spec")
     val pb = new ProcessBuilder((launch ++
-      List("--virtual", "--width=2600", "--height=1700", "--scale=" + scale, "--no-lockscreen", "--no-global-shortcuts",
+      List("--virtual", "--width=" + width, "--height=" + height, "--scale=" + scale) ++
+      (if (outputs > 1) List("--output-count=" + outputs) else Nil) ++ List("--no-lockscreen", "--no-global-shortcuts",
         "--no-kactivities", "--desktopfile=" + mark))*)
     // (without its Overview, the one part of it here drawn in QML: loaded on a thread of its own as KWin starts, it now
     // and then took KWin down with it, Kirigami's plugin crashing in `installEventFilter`, and the app lost its display)
@@ -261,7 +264,7 @@ object QtOnDisplay {
   }
 
   /** A D-Bus session bus of the spec's own, its socket in `runtime`: its address, and its process. */
-  private def dbus(runtime: File): (String, Process) = {
+  private[qt] def dbus(runtime: File): (String, Process) = {
     val socket = new File(runtime, "bus")
     val address = "unix:path=" + socket.getPath
     val bus = new ProcessBuilder("dbus-daemon", "--session", "--nofork", "--address=" + address)

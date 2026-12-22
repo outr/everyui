@@ -3704,7 +3704,7 @@ object Platform {
   private var closers: List[() => Unit] = Nil
 
   /** One activity draws the app: a second window of it is not opened. */
-  def openWindow(path: String, geometry: Option[everyui.WindowGeometry] = None): Boolean = false
+  def openWindow(path: String, geometry: Option[everyui.WindowGeometry] = None, name: String = ""): Boolean = false
 
   /** Whether a rich document is edited in place here (everyui.rich.RichTextEditor): not yet, its Markdown instead. */
   def richEditing(): Boolean = false

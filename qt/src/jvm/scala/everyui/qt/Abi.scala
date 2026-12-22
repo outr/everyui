@@ -105,6 +105,12 @@ object Abi {
   /** A window put where a session kept it (everyui.h). */
   def eui_window_restore(win: Long, x: Int, y: Int, width: Int, height: Int, maximized: Int, placed: Int, screen: String): Unit =
     Frame(f => Lib.eui_window_restore(win, x, y, width, height, maximized, placed, f.str(screen)))
+  /** Windows the compositor brings back under names (everyui.h): the session to resume, before eui_init; its id; a
+    * window's name, before it is first shown (1 where the compositor is asked to restore it); a name forgotten. */
+  def eui_window_session(id: String): Unit = Frame(f => Lib.eui_window_session(f.str(id)))
+  def eui_window_session_id(): String = taken(Lib.eui_window_session_id())
+  def eui_window_name(win: Long, name: String): Int = Frame(f => Lib.eui_window_name(win, f.str(name)))
+  def eui_window_forget(name: String): Unit = Frame(f => Lib.eui_window_forget(f.str(name)))
 
   inline def eui_node_new(kind: Int): Long = Lib.eui_node_new(kind)
   inline def eui_node_free(node: Long): Unit = Lib.eui_node_free(node)

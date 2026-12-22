@@ -91,8 +91,8 @@ object Desktop {
         stage.setY(y.toDouble)
       }
       // what other launches ask of the app from now on: a window opened in this process, the one acting brought forward
-      Windows.openAt = (path, geometry) => {
-        opened(path, geometry)
+      Windows.openAt = (path, geometry, name) => {
+        opened(path, geometry, name)
         true
       }
       Windows.raise = () => Option(FxWindow.current.stage).foreach { s =>
@@ -193,13 +193,16 @@ object Desktop {
   /** Another window of the app at `path` ("" its own start), in this process: the size of the window acting and, where
     * it is shown, 32 pixels below and to the right of it; its content made by the launch's `run` with it acting, then
     * shown. The window. */
-  private[everyui] def opened(path: String, geometry: Option[everyui.WindowGeometry] = None): Window = {
+  private[everyui] def opened(path: String, geometry: Option[everyui.WindowGeometry] = None, name: String = ""): Window = {
     val from = FxWindow.current
     val was = Option(from.stage).filter(_ => from.window.isOpen)
     val (width, height) = geometry.map(g => (g.width.toDouble, g.height.toDouble)).filter((w, h) => w > 0 && h > 0)
       .orElse(was.map(s => (s.getScene.getWidth, s.getScene.getHeight)).filter((w, h) => w > 0 && h > 0))
       .getOrElse((1920.0, 1080.0))
     val w = FxWindow.made(path)
+    // (its name kept for the app: JavaFX places its windows through X11, XWayland under Wayland, where a session's
+    // place is the window's own)
+    w.window.named = name
     val stage = made(w, width, height)
     geometry match {
       // where a session kept it: on its screen, else the primary, held on it; maximised or not

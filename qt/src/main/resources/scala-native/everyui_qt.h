@@ -165,6 +165,8 @@ struct Win {
   // has one, and the items that draw its nodes; both null under raster, whose top level is the window
   Surface *surface = nullptr;
   View *view = nullptr;
+  // the name the compositor keeps its place under between runs (eui_window_name), "" none
+  QString restoreName;
 };
 // the windows open, the first made first
 EUI_SHARED extern std::vector<Win *> wins;

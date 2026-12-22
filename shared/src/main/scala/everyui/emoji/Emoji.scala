@@ -148,8 +148,10 @@ object Emoji {
   }
 
   /** The faces written in letters that become emoji as they are typed (`convertTyped`), each with its emoji. */
-  val faces: Vector[(String, String)] = Vector(":)" -> "🙂", ":-)" -> "🙂", ";)" -> "😉", ":(" -> "🙁", ":D" -> "😃",
-    ":P" -> "😛", ":p" -> "😛", ":O" -> "😮", ":'(" -> "😢", "<3" -> "❤️", "</3" -> "💔", ":|" -> "😐", "XD" -> "😆")
+  val faces: Vector[(String, String)] = Vector(":)" -> "🙂", ":-)" -> "🙂", ";)" -> "😉", ";-)" -> "😉", ":(" -> "🙁",
+    ":-(" -> "🙁", ":D" -> "😃", ":-D" -> "😃", ":P" -> "😛", ":p" -> "😛", ":-P" -> "😛", ":-p" -> "😛", ":O" -> "😮",
+    ":o" -> "😮", ":-O" -> "😮", ":-o" -> "😮", ":'(" -> "😢", "<3" -> "❤️", "</3" -> "💔", ":|" -> "😐", ":-|" -> "😐",
+    ":/" -> "😕", ":-/" -> "😕", "XD" -> "😆", "xD" -> "😆")
 
   /** The emoji the face `typed` is (`faces`): `":)"` is 🙂. */
   def face(typed: String): Option[String] = faces.find(_._1 == typed).map(_._2)

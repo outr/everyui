@@ -4201,6 +4201,17 @@ static QByteArray appId;   // eui_app_id: the desktop file's name, else the app'
 
 void eui_app_id(const char *id) { appId = QByteArray(id ? id : ""); }
 
+// eui_window_session: the compositor's session of the app's windows to resume ("" none), handed to Qt as it starts
+static QByteArray sessionAsked;
+
+// whether Qt is to start on Wayland, as its own choice of platform goes: QT_QPA_PLATFORM where it is set, else a Wayland
+// display or session. Only then is it handed the session (`-session`), which on X11 would be the X session manager's
+static bool waylandAhead() {
+  const QByteArray asked = qgetenv("QT_QPA_PLATFORM");
+  if (!asked.isEmpty()) return asked.startsWith("wayland");
+  return qEnvironmentVariableIsSet("WAYLAND_DISPLAY") || qgetenv("XDG_SESSION_TYPE") == "wayland";
+}
+
 // eui_share_gl asked for raster's windows composed through the RHI (the app has embeds), set by eui_init once it knows
 // raster draws (composedByRhi)
 static bool rhiAsked = false;
@@ -4243,7 +4254,17 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   static QByteArray title = QByteArray(name && *name ? name : "everyui");
   // the id as the program's name: X11's WM_CLASS is made of it, and Wayland's app_id of the desktop file's name
   static QByteArray argv0 = appId.isEmpty() ? title : appId;
-  static char *argv[] = {argv0.data(), nullptr};
+  // and on Wayland the compositor's session to resume (eui_window_session), as Qt's `-session` names it: Qt asks for it
+  // as it starts (reason session_restore), and for a new one where none is named (reason launch). Not an id with `_` in
+  // it, which Qt takes as an X session's id and key
+  static QByteArray sessionFlag = "-session";
+  static QByteArray sessionId = sessionAsked;
+  static char *argv[] = {argv0.data(), nullptr, nullptr, nullptr};
+  if (!sessionId.isEmpty() && !sessionId.contains('_') && waylandAhead()) {
+    argv[1] = sessionFlag.data();
+    argv[2] = sessionId.data();
+    argc = 3;
+  }
   const double began = nowMs();
   QApplication::setDesktopFileName(QString::fromUtf8(argv0));
   app = new QApplication(argc, argv);
@@ -7191,6 +7212,170 @@ void eui_window_restore(uint64_t win, int32_t x, int32_t y, int32_t width, int32
     if (w->maximize && !top->isMaximized()) top->showMaximized();
     else if (!w->maximize && top->isMaximized()) top->showNormal();
   }
+}
+
+}  // extern "C"
+
+// ---- a window the compositor brings back under a name (eui_window_session, eui_window_name, eui_window_forget) ----
+
+// Wayland's session management (xdg_session_manager_v1, wayland-protocols' staging xdg-session-management): the
+// compositor keeps each named toplevel's place, size, state and output in a session of the app's, and puts a toplevel
+// asked for by its name back as it was, before its first frame. Qt's Wayland client speaks it from Qt 6.12 as private
+// API (6.11 only the earlier draft, xx_session_manager_v1, behind QT_WAYLAND_ENABLE_XX_SESSION_MANAGER), found here
+// at run time rather than compiled against, so the layer built against any Qt 6 (the prebuilt libraries' 6.4) has it
+// where the Qt it runs on does (the bundle's 6.12.1), and does nothing where that has not. Neither KWin nor Mutter
+// reads the reason a session is asked for with, so Qt's (launch for a new one, session_restore for one resumed) fits
+// an app restarting itself and a later launch alike:
+//  - the session: Qt starts one as its application is made (QWaylandSessionManager: reason `launch`, a session the
+//    compositor makes afresh), or resumes the one its `-session <id>` argument names (reason `session_restore`), which
+//    eui_init passes where eui_window_session gave one and Qt is to run on Wayland; QGuiApplication::sessionId() is its
+//    id from then on (a new one where the compositor knew the one asked for no longer);
+//  - a window's name: QtWaylandClient::QWaylandWindow::setSessionRestoreId, its platform window's, before its toplevel
+//    is made (as it is first shown), which Qt then asks restore_toplevel with;
+//  - forgetting: the session's remove_toplevel, through Qt's QWaylandSession (QWaylandSessionManager::session()), whose
+//    xdg_session_v1 wrapper follows its QObject.
+// Each is resolved in libQt6WaylandClient as the Wayland platform plugin loaded it (RTLD_NOLOAD: the very one), and
+// only on Wayland: none of it on X11, macOS, Windows or Qt's offscreen platform, nor where the compositor offers no
+// session manager (Qt then has no session), nor on a Qt without these symbols.
+
+namespace {
+// QWindow's own lookup of its platform window's native interfaces (protected in QWindow, `nativeInterface`'s), by a
+// member pointer named through a class that makes it public
+struct WindowPeek : QWindow {
+  using QWindow::resolveInterface;
+};
+
+// Qt's session management, as resolved (`sessionCalls`)
+struct SessionCalls {
+  void *(*instance)() = nullptr;                          // QWaylandSessionManager::instance()
+  void *(*session)(const void *) = nullptr;               // QWaylandSessionManager::session() const
+  void (*remove)(void *, const QString &) = nullptr;      // QtWayland::xdg_session_v1::remove_toplevel(name)
+  void (*restoreId)(void *, const QString &) = nullptr;   // QtWaylandClient::QWaylandWindow::setSessionRestoreId(name)
+};
+}  // namespace
+
+static const SessionCalls *sessionCalls() {
+  static SessionCalls calls;
+  static bool looked = false;
+  static bool found = false;
+  if (!looked) {
+    looked = true;
+#if defined(__linux__)
+    if (QGuiApplication::platformName().startsWith("wayland")) {
+      if (void *lib = dlopen("libQt6WaylandClient.so.6", RTLD_NOW | RTLD_NOLOAD)) {
+        calls.instance = reinterpret_cast<void *(*)()>(
+          dlsym(lib, "_ZN15QtWaylandClient22QWaylandSessionManager8instanceEv"));
+        calls.session = reinterpret_cast<void *(*)(const void *)>(
+          dlsym(lib, "_ZNK15QtWaylandClient22QWaylandSessionManager7sessionEv"));
+        calls.remove = reinterpret_cast<void (*)(void *, const QString &)>(
+          dlsym(lib, "_ZN9QtWayland14xdg_session_v115remove_toplevelERK7QString"));
+        calls.restoreId = reinterpret_cast<void (*)(void *, const QString &)>(
+          dlsym(lib, "_ZN15QtWaylandClient14QWaylandWindow19setSessionRestoreIdERK7QString"));
+        found = calls.instance && calls.session && calls.remove && calls.restoreId;
+      }
+    }
+#endif
+  }
+  return found ? &calls : nullptr;
+}
+
+// Qt's session (a QtWaylandClient::QWaylandSession), null where there is none: not Wayland, a Qt without it, or a
+// compositor that offers no session manager
+static void *xdgSession() {
+  const SessionCalls *calls = sessionCalls();
+  if (!calls) return nullptr;
+  void *manager = calls->instance();
+  return manager ? calls->session(manager) : nullptr;
+}
+
+// the session's xdg_session_v1 wrapper of Qt's session (after QWaylandSession's QObject): `name` removed from it
+static void removeName(const QString &name) {
+  if (void *session = xdgSession()) sessionCalls()->remove(static_cast<char *>(session) + sizeof(QObject), name);
+}
+
+// A named window shown again (hidden, then shown: a tray's, or its renderer changed) has its toplevel made again, which
+// Qt asks restore_toplevel for under the same name. Mutter 51 keeps a name taken until it is removed, even once the old
+// toplevel and its toplevel session are gone, and raises name_in_use, which ends the app's connection; so as the window
+// is shown again (its Show event comes before Qt makes the toplevel) the name is removed first, the old toplevel's
+// already gone with its hiding, and the new one is kept under it from then on (placed afresh by Mutter; KWin, which
+// lets the name go with the old toplevel session and removes only a name in use, puts it back as it was)
+namespace {
+struct RestoreAgain : QObject {
+  using QObject::QObject;
+  QString name;
+  bool shown = false;
+  bool eventFilter(QObject *, QEvent *e) override {
+    if (e->type() == QEvent::Show) {
+      if (shown && !name.isEmpty()) removeName(name);
+      shown = true;
+    }
+    return false;
+  }
+};
+}  // namespace
+
+// `w`'s toplevel: the quick renderer's window, else raster's widget's (made native for it)
+static QWindow *toplevelOf(Win *w) {
+  if (w->view && w->surface) return w->surface->native();
+  w->top->winId();
+  return w->top->windowHandle();
+}
+
+// `name` ("" none) given `w`'s platform window as the name its toplevel is restored under as it is next made (shown):
+// whether it was
+static bool restoreUnder(Win *w, const QString &name) {
+  const SessionCalls *calls = sessionCalls();
+  if (!calls || !xdgSession()) return false;
+  QWindow *q = toplevelOf(w);
+  if (!q) return false;
+  if (!q->handle()) q->create();
+  // its platform window's QWaylandWindow interface: QtWaylandClient::QWaylandWindow's first base, so the window itself
+  void *(QWindow::*resolve)(const char *, int) const = &WindowPeek::resolveInterface;
+  void *platform = (q->*resolve)("QWaylandWindow", 1);
+  if (!platform) return false;
+  calls->restoreId(platform, name);
+  // (and its name let go of in the session each time it is shown again: RestoreAgain)
+  // (found by its name: it has no meta-object of its own, which findChild's cast would need)
+  auto *again = static_cast<RestoreAgain *>(q->findChild<QObject *>("euiRestoreAgain", Qt::FindDirectChildrenOnly));
+  if (!again) {
+    again = new RestoreAgain(q);
+    again->setObjectName("euiRestoreAgain");
+    again->shown = q->isVisible();
+    q->installEventFilter(again);
+  }
+  again->name = name;
+  return true;
+}
+
+extern "C" {
+
+void eui_window_session(const char *id) { sessionAsked = QByteArray(id ? id : ""); }
+
+char *eui_window_session_id(void) {
+  return strdup(xdgSession() ? qApp->sessionId().toUtf8().constData() : "");
+}
+
+int32_t eui_window_name(uint64_t win, const char *name) {
+  Win *w = winOf(win);
+  if (!w || w->closed) return 0;
+  w->restoreName = QString::fromUtf8(name ? name : "");
+  return !w->restoreName.isEmpty() && restoreUnder(w, w->restoreName) ? 1 : 0;
+}
+
+void eui_window_forget(const char *name) {
+  const QString n = QString::fromUtf8(name ? name : "");
+  void *session = xdgSession();
+  if (n.isEmpty() || !session) return;
+  // removed while its toplevel lives (the window open, as it closes for good, or as the app forgets it): KWin removes
+  // only a name in use, and lets go of what it kept; Mutter 51 takes the name out, but saves the window under it again
+  // as it goes, so a name forgotten on GNOME may still bring a window back once. An open window of that name is out of
+  // the session from then on, were its toplevel made again
+  for (Win *w : wins)
+    if (!w->closed && w->restoreName == n) {
+      w->restoreName.clear();
+      restoreUnder(w, QString());
+    }
+  removeName(n);
 }
 
 }  // extern "C"

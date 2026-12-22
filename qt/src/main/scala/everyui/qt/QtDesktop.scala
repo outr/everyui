@@ -19,6 +19,8 @@ import java.io.File
   *   --assets=dir           where images/ and fonts/ are (default: assets)
   *   --path=/somewhere      the path to start at, as a page's address would be
   *   --maximized            the window shown maximised (its size and place what it is restored to)
+  *   --window-name=main     the name the window is kept under between runs (`Window.name`): where the compositor keeps
+  *                          one (Wayland's session management), back on its screen, its place, size and state
   *   --headless=1           no window shown: the app runs in the background (a tray icon)
   *   --new-window           a new window of the running app (a desktop file's New Window action)
   *   --walk=steps           the app driven through the layer's own hooks, never the system's input (QtWalk)
@@ -70,6 +72,9 @@ object QtDesktop {
   private[qt] var content: () => Unit = () => ()
   // `--maximized`
   private var maximized = false
+  /** The app is quitting (`Platform.quit`): its windows closing as it ends are not closed for good by the person, and
+    * what the compositor keeps of them is kept. */
+  @volatile private[everyui] var quitting = false
   /** Seconds after the first paint the web engine's start and Qt Multimedia's backend wait at most for the app's first
     * content, where it has said it will tell (`everyui.app.FirstContent`): a launch that shows something else first (a
     * sign-in screen) has them from then. */
@@ -84,6 +89,8 @@ object QtDesktop {
     val measuring = arg("measure").contains("1")
     // (and how long of eui_init this thread waited for a CPU: the machine's load, not Qt's start, QtLaunchSpec)
     val waitedBefore = if (measuring) Progress.waitedHere() else 0L
+    // the compositor's session of the app's named windows, resumed (WindowSession)
+    WindowSession.resume()
     if (Abi.eui_init(title, width.toInt, height.toInt) != 0) {
       System.err.println("[everyui] the Qt layer did not start")
       System.exit(1)
@@ -104,8 +111,8 @@ object QtDesktop {
     if (iconFile.isFile) Host.setStr(0L, Ids.Icon, iconFile.getAbsolutePath)
 
     // what other launches ask of the app from now on: a window opened in this process, the one acting brought forward
-    Windows.openAt = (path, geometry) => {
-      opened(path, geometry)
+    Windows.openAt = (path, geometry, name) => {
+      opened(path, geometry, name)
       true
     }
     Windows.raise = () => {
@@ -126,6 +133,8 @@ object QtDesktop {
     if (arg("headless").contains("1")) Abi.eui_window(first.root, 0, 0, 0)
     // `--maximized`: shown maximised (its size and place still what it is restored to)
     if (Host.args.contains("maximized") || QtDesktop.maximized) Abi.eui_window_restore(first.root, 0, 0, 0, 0, 1, 0, "")
+    // `--window-name=`: kept under that name, and put back where the compositor kept it (before it is first shown)
+    arg("window-name").foreach(n => WindowSession.named(first, n))
     // `--measure=1`: how long after the process began the window was first drawn
     if (measuring) first.onWindow(Ids.FirstPaint, (painted, _, _) => {
       QtWalk.paintedAt = painted
@@ -210,6 +219,10 @@ object QtDesktop {
     w.onWindow(Ids.Close, (a, _, _) => if (a == 1.0) {
       val (x, y, width, height, _) = geometry(w.root)
       Windows.closed(x, y, width, height)
+      // a named window closed for good while the app goes on with another open: forgotten, as the person closed it
+      // (quitting, and the last window closing, which ends the app, keep every name)
+      if (w.window.name.nonEmpty && !quitting && QtWindow.all.exists(o => (o ne w) && o.window.isOpen && o.root != 0L))
+        WindowSession.forget(w.window.name)
       w.window.within(w.facts.closing())
       Window.closed(w.window)
       QtWindow.forget(w)
@@ -220,6 +233,7 @@ object QtDesktop {
     })
     w.window.closer = () => Abi.eui_window(w.root, 0, 0, 4)
     w.window.raiser = () => Abi.eui_window(w.root, 0, 0, 2)
+    w.window.forgetter = () => WindowSession.forget(w.window.name)
   }
 
   /** `w`'s place as the layer says it now (`Window.geometry`), told where it changed. */
@@ -240,8 +254,9 @@ object QtDesktop {
 
   /** Another window of the app at `path` ("" its own start), in this process: the size of the window acting and, where
     * that is shown, 32 pixels below and to the right of it; its content made by the launch's `run` with it acting, then
-    * shown. The window. */
-  private[qt] def opened(path: String, at: Option[everyui.WindowGeometry] = None): Window = {
+    * shown. Named (`name`), it is kept under the name, and put back where the compositor kept it, before it is shown
+    * (WindowSession). The window. */
+  private[qt] def opened(path: String, at: Option[everyui.WindowGeometry] = None, name: String = ""): Window = {
     val from = QtWindow.current
     val (x, y, width, height, shown) = if (from.root != 0L && from.window.isOpen) geometry(from.root)
       else (0, 0, QtWindow.startWidth.toInt, QtWindow.startHeight.toInt, false)
@@ -255,6 +270,7 @@ object QtDesktop {
         case Some(g) => Abi.eui_window_restore(w.root, g.x, g.y, g.width, g.height, if (g.maximized) 1 else 0, 1, g.screen)
         case None => if (shown) Abi.eui_window_place(w.root, x + 32, y + 32)
       }
+      WindowSession.named(w, name)
       Platform.setTitle(Host.app)
     }
     // its content: where `run` throws, the window is still shown, as `Window.onRunFailed` has it

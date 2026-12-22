@@ -31,11 +31,12 @@ object Windows {
   /** The launch's own arguments. */
   @volatile private[everyui] var args: Seq[String] = Nil
 
-  /** How a backend opens a window at a path ("" the app's own start) in this process, brings the window acting forward,
+  /** How a backend opens a window at a path ("" the app's own start) in this process (where it was, and the name it is
+    * kept under: `Platform.openWindow`), brings the window acting forward,
     * and says whether any of its windows is shown (a tray's, or one launched with `--headless=1`, never is until the app
     * shows it). */
-  @volatile private[everyui] var openAt: (String, Option[everyui.WindowGeometry]) => Boolean = (_, _) => false
-  private[everyui] def open(path: String): Boolean = openAt(path, None)
+  @volatile private[everyui] var openAt: (String, Option[everyui.WindowGeometry], String) => Boolean = (_, _, _) => false
+  private[everyui] def open(path: String): Boolean = openAt(path, None, "")
   @volatile private[everyui] var raise: () => Unit = () => ()
   @volatile private[everyui] var shown: () => Boolean = () => false
 

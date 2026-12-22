@@ -84,6 +84,18 @@ final class Window private[everyui] (val number: Int) {
     * (`Platform.openWindow(path, Some(geometry))`). */
   def geometry: Val[Option[WindowGeometry]] = placed
 
+  private[everyui] var named: String = ""
+  /** The name the system keeps where it is under between runs, as the app gave it (`Platform.openWindow`'s `name`, the
+    * first window's `--window-name=`): "" for none. Opened again under it in a later run, the window comes back where
+    * the system kept it, on its screen, its size and maximised or not, where the system does so (Wayland's session
+    * management: CONSUMING.md, "Windows brought back under a name"). */
+  def name: String = named
+
+  /** What the system kept of where it was under its `name` forgotten: opened again under it, it starts afresh. A named
+    * window closed for good while another of the app's stays open is forgotten so already; quitting forgets none. */
+  def forget(): Unit = if (named.nonEmpty) forgetter()
+  private[everyui] var forgetter: () => Unit = () => ()
+
   /** How many of the screen's pixels each of its own is: the screen it is on, times the size the app is drawn at. */
   def pixelRatio: Double = within(Platform.pixelRatio())
 
