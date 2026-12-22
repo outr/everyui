@@ -33,7 +33,8 @@ object Landing {
     * the galleries' native links. */
   val releaseOnly: Seq[String] = Seq("android/packageApk", "androidPublished/androidApiCheck") ++
     Seq("qtPublished", "qtWebPublished", "qtMediaPublished", "qtJvmPublished", "qtJvmWebPublished", "qtJvmMediaPublished",
-      "qtJvmNativesPublished", "monacoQtPublished", "terminalQtPublished").map(_ + "/packagedArtifacts") ++
+      "qtJvmNativesPublished", "monacoQtPublished", "terminalQtPublished", "monacoQtJvmPublished", "terminalQtJvmPublished")
+      .map(_ + "/packagedArtifacts") ++
     Seq("monacoQt/nativeLink", "terminalQt/nativeLink")
 
   /** Every check but the release's own, for a change whose reach no rule knows. */

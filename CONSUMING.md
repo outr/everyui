@@ -29,10 +29,12 @@ Between releases, `sbt publishLocal` in this repository publishes the working tr
 | `"com.outr" %% "everyui-monaco-desktop" % "0.1.0"` | the same, over everyui-desktop's web view | JVM (desktop) |
 | `"com.outr" %% "everyui-monaco-android" % "0.1.0"` | the same, over everyui-android's web view | JVM (Android) |
 | `"com.outr" %% "everyui-monaco-qt" % "0.1.0"` | the same, over everyui-qt-web's Qt WebEngine | Scala Native (Linux) |
+| `"com.outr" %% "everyui-monaco-qt-jvm" % "0.1.0"` | the same, over everyui-qt-jvm-web's Qt WebEngine | JVM 22+ (Linux) |
 | `"com.outr" %% "everyui-terminal" % "0.1.0"` | a terminal (xterm.js) as an EveryUI component | Scala.js |
 | `"com.outr" %% "everyui-terminal-desktop" % "0.1.0"` | the same, over everyui-desktop's web view | JVM (desktop) |
 | `"com.outr" %% "everyui-terminal-android" % "0.1.0"` | the same, over everyui-android's web view | JVM (Android) |
 | `"com.outr" %% "everyui-terminal-qt" % "0.1.0"` | the same, over everyui-qt-web's Qt WebEngine | Scala Native (Linux) |
+| `"com.outr" %% "everyui-terminal-qt-jvm" % "0.1.0"` | the same, over everyui-qt-jvm-web's Qt WebEngine | JVM 22+ (Linux) |
 | `"com.outr" %% "everyui-compiler" % "0.1.0"` | Scala 3 TASTy to BrightScript and Swift, run by the plugin | JVM |
 | `"com.outr" %% "everyui-compiler-api" % "0.1.0"` | `@native`, for a facade over a Roku or Apple TV global (comes with everyui-roku and everyui-tvos) | JVM |
 | `addSbtPlugin("com.outr" % "sbt-everyui" % "0.1.0")` | an app's build: web targets, and packaging for every other platform | sbt 2 |
@@ -9081,6 +9083,36 @@ same as on the web (Monaco and Terminal, below). The build machine needs Qt WebE
 above); a user's, its runtime (`libqt6webenginewidgets6` on Debian and Ubuntu, `qt6-webengine` on Arch,
 `qt6-qtwebengine` on Fedora).
 
+On the JVM's Qt backend (0.1.102) they are `everyui-monaco-qt-jvm` and `everyui-terminal-qt-jvm`, compiled over
+everyui-qt-jvm-web, which each brings. The app adds the one it uses beside everyui-qt-jvm, and nothing else: no
+unpacking, no sources of its own.
+
+```scala
+libraryDependencies ++= Seq(
+  "com.outr" %% "everyui-qt-jvm" % everyuiVersion.value,
+  "com.outr" %% "everyui-monaco-qt-jvm" % everyuiVersion.value,      // MonacoEditor, MonacoDiffEditor
+  "com.outr" %% "everyui-terminal-qt-jvm" % everyuiVersion.value)    // Terminal
+```
+
+The files are resources of each artifact's main jar, under the same `everyui-monaco/<version>/` and
+`everyui-terminal/<version>/`, read from the class path and served as `everyui-embed://<site>/<path>` as on Scala
+Native; EveryUIQtJvmPlugin counts either as everyui-qt-jvm-web (`everyuiQtJvmWeb`). On both editions a **sources jar
+carries only the Scala, never the pages** (no `host.html`, `bridge/`, xterm.js or `vs/`): a build that compiles the
+embed's Scala from its sources jar takes the files from the main jar as well, or, better, depends on the artifact.
+
+**A page that is not there** (0.1.102). Where a file an embed's page asks for is not among the program's resources,
+the log says so once for each, naming the resource and the artifact that carries it:
+
+```
+[ui] ERROR an embed's file is not among the program's resources: /everyui-terminal/6.0.0/host.html (it comes in the
+main jar of everyui-terminal-qt (Scala Native) or everyui-terminal-qt-jvm (JVM), as a resource; a sources jar has
+none of an embed's files)
+```
+
+and where it is the embed's page itself, the embed shows a plain page saying which file is missing and what carries it,
+in place of the web engine's own "ERR_FILE_NOT_FOUND". (Files read ahead, `QtWebGuests.readAhead`, are guesses and log
+nothing; only what a page asks for does.)
+
 Qt WebEngine is Chromium, and costs a window a few hundred megabytes once it runs, so it starts as late as it can. The
 binary links none of it: its web guests' layer is a library of its own, libeveryui_qt_web.so, which sbt-everyui builds
 against the machine's Qt WebEngine as the app links (`everyuiQtWebLibrary`, with Scala Native's clang++; again only when
@@ -9287,6 +9319,9 @@ lazy val linux = project.in(file("linux"))
     // as well, for players and voice audio, and for embeds (Monaco, the terminal, web pages):
     //   "com.outr" %% "everyui-qt-jvm-media" % everyuiVersion.value
     //   "com.outr" %% "everyui-qt-jvm-web" % everyuiVersion.value
+    // or, for Monaco or the terminal, the embed alone, which brings everyui-qt-jvm-web (0.1.102):
+    //   "com.outr" %% "everyui-monaco-qt-jvm" % everyuiVersion.value
+    //   "com.outr" %% "everyui-terminal-qt-jvm" % everyuiVersion.value
     Compile / mainClass := Some("myapp.Main"),   // calls everyui.qt.QtDesktop.launch, as on Scala Native
     run / javaOptions += "-XX:+UseSerialGC"
   )
@@ -12267,8 +12302,8 @@ under require.js, an AMD loader, which defines the page's global `define` and `r
 registers itself as an AMD module instead of a global. Link the bundle as `ModuleKind.NoModule` (as above), and load
 such libraries before the first editor is made.
 
-**On the Qt backend** (Linux, Scala Native) the artifact is `everyui-monaco-qt`, which brings everyui-qt-web: see
-"Embeds on Qt" in the Qt section.
+**On the Qt backend** (Linux) the artifact is `everyui-monaco-qt` on Scala Native, which brings everyui-qt-web, and
+`everyui-monaco-qt-jvm` on the JVM, which brings everyui-qt-jvm-web: see "Embeds on Qt" in the Qt section.
 
 **Android and the desktop.** Depend on the platform's own artifact beside its backend:
 `"com.outr" %% "everyui-monaco-desktop" % everyuiVersion.value` or `"com.outr" %% "everyui-monaco-android" %
@@ -12391,7 +12426,8 @@ already in the page. The terminal is set in Roboto Mono, the page's own on the w
 monospace face in a web view of its own.
 
 **Android and the desktop.** As Monaco: depend on `everyui-terminal-desktop` or `everyui-terminal-android` at
-`everyuiVersion.value` beside the backend. On the Qt backend, `everyui-terminal-qt` ("Embeds on Qt" in the Qt section).
+`everyuiVersion.value` beside the backend. On the Qt backend, `everyui-terminal-qt`, or `everyui-terminal-qt-jvm` on
+the JVM ("Embeds on Qt" in the Qt section).
 - **Desktop**: the app adds javafx-web.
 - **Android**: the files go into the APK's assets from `everyuiEmbedAssets`, the same task and directory as Monaco's.
 Where no web engine runs (Roku, tvOS, a desktop without javafx-web) a line saying so shows in its place.

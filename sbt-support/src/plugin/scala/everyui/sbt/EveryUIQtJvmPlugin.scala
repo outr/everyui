@@ -17,8 +17,9 @@ import sbt.internal.util.MessageOnlyException
   * the plugin adds). "host": built here against the machine's own Qt (g++ and pkg-config) from the C++ the everyui-qt-jvm
   * jars carry, into the app's own resources, in place of the prebuilt ones: libeveryui_qt.so, and
   * libeveryui_qt_media.so with everyui-qt-jvm-media among the dependencies (`everyuiQtMedia`), libeveryui_qt_web.so
-  * with everyui-qt-jvm-web (`everyuiQtWeb`). Either way they are on the class path at /native/<os>-<arch>/, copied out
-  * once as the app starts (or found where -Deveryui.qt.lib says). `run` is forked with native access enabled.
+  * with everyui-qt-jvm-web or an embed over it, everyui-monaco-qt-jvm or everyui-terminal-qt-jvm (`everyuiQtJvmWeb`).
+  * Either way they are on the class path at /native/<os>-<arch>/, copied out once as the app starts (or found where
+  * -Deveryui.qt.lib says). `run` is forked with native access enabled.
   * `everyuiQtNativeImage` makes a native image of the app with GraalVM 25.3 or later (GRAALVM_HOME).
   * `everyuiQtBundle` lays the app out with the Qt it carries (QtBundle): its jars, and the Qt layer's libraries built
   * against that Qt, the Qt Project's official binaries of `everyuiQtVersion`, in a podman container. The app's own native
@@ -30,7 +31,7 @@ object EveryUIQtJvmPlugin extends AutoPlugin {
 
   object autoImport {
     val everyuiQtNatives = settingKey[String]("Where the Qt layer's libraries come from: \"prebuilt\" (everyui-qt-jvm-natives, built against Qt 6.4; the default) or \"host\" (built here against this machine's Qt, into the app's resources)")
-    val everyuiQtJvmWeb = settingKey[Boolean]("Build libeveryui_qt_web.so (Qt WebEngine) with everyuiQtNatives \"host\": true where everyui-qt-jvm-web is among libraryDependencies, by default")
+    val everyuiQtJvmWeb = settingKey[Boolean]("Build libeveryui_qt_web.so (Qt WebEngine) with everyuiQtNatives \"host\": true where everyui-qt-jvm-web, everyui-monaco-qt-jvm or everyui-terminal-qt-jvm is among libraryDependencies, by default")
     val everyuiQtJvmMedia = settingKey[Boolean]("Build libeveryui_qt_media.so (Qt Multimedia) with everyuiQtNatives \"host\": true where everyui-qt-jvm-media is among libraryDependencies, by default")
     @transient val everyuiQtJvmLibraries = taskKey[Seq[File]]("The Qt layer's libraries built against this machine's Qt (everyuiQtNatives \"host\"), in the app's resources under native/<os>-<arch>/; none with \"prebuilt\"")
     @transient val everyuiQtNativeImage = taskKey[File]("A native image of the app (its Compile / mainClass) with GraalVM 25.3 or later at GRAALVM_HOME, in target/native-image, the Qt layer's libraries carried in it")
@@ -53,9 +54,12 @@ object EveryUIQtJvmPlugin extends AutoPlugin {
     }
   }
 
+  /** The artifacts that bring Qt WebEngine's embeds on the JVM: everyui-qt-jvm-web, and the embeds over it. */
+  val webArtifacts: Set[String] = Set("everyui-qt-jvm-web", "everyui-monaco-qt-jvm", "everyui-terminal-qt-jvm")
+
   override def projectSettings: Seq[Setting[?]] = Seq(
     everyuiQtNatives := "prebuilt",
-    everyuiQtJvmWeb := libraryDependencies.value.exists(_.name == "everyui-qt-jvm-web"),
+    everyuiQtJvmWeb := libraryDependencies.value.exists(m => webArtifacts(m.name)),
     everyuiQtJvmMedia := libraryDependencies.value.exists(_.name == "everyui-qt-jvm-media"),
     libraryDependencies ++= (if (everyuiQtNatives.value == "prebuilt" && QtNatives.published(QtNatives.platform))
       Seq("com.outr" % ("everyui-qt-jvm-natives-" + QtNatives.platform) % everyuiVersion.value) else Nil),

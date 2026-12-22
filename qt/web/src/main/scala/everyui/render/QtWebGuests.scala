@@ -79,17 +79,49 @@ object QtWebGuests {
   private val warmed = new java.util.concurrent.ConcurrentHashMap[String, Array[Byte]]()
   private val warming = scala.collection.mutable.Set.empty[String]
 
-  private def read(site: EmbedSite, path: String): Option[Array[Byte]] = {
+  // (`ask`: asked for by a page, and logged where it is missing; a read ahead guesses, and a guess not there is not)
+  private def read(site: EmbedSite, path: String, ask: Boolean = true): Option[Array[Byte]] = {
     if (Platform.onDrawingThread()) readThere.incrementAndGet()
     if (path == "everyui-embed.js") Some(EmbedGuest.script.getBytes("UTF-8"))
-    else Option(getClass.getResourceAsStream("/" + site.resolve(path))).map(in => try in.readAllBytes() finally in.close())
+    else resource("/" + site.resolve(path), ask)
+  }
+
+  // The resources asked for and not among the program's, each logged once (a page asks for its files again as it
+  // reloads, and each embed of a site asks for the same).
+  private val missed = new java.util.concurrent.ConcurrentHashMap[String, java.lang.Boolean]()
+
+  /** What carries a resource of EveryUI's own, by where it is under the resources: an embed's files are in its
+    * artifact's main jar (its sources jar carries only its Scala). */
+  private[render] def carrier(resource: String): String = {
+    val r = resource.stripPrefix("/")
+    if (r.startsWith("everyui-monaco/")) "everyui-monaco-qt (Scala Native) or everyui-monaco-qt-jvm (JVM)"
+    else if (r.startsWith("everyui-terminal/")) "everyui-terminal-qt (Scala Native) or everyui-terminal-qt-jvm (JVM)"
+    else if (r.startsWith("everyui-qt-web/")) "everyui-qt-web (Scala Native) or everyui-qt-jvm-web (JVM)"
+    else "the artifact that carries the embed's files"
+  }
+
+  /** `resource` not among the program's resources, logged the first time it is asked for: which, and what carries it. */
+  private def missing(resource: String): Unit = if (missed.putIfAbsent(resource, java.lang.Boolean.TRUE) == null) {
+    Platform.log("ERROR an embed's file is not among the program's resources: " + resource + " (it comes in the main " +
+      "jar of " + carrier(resource) + ", as a resource; a sources jar has none of an embed's files)")
+  }
+
+  /** What a guest shows in place of its page where the page is not among the program's resources, rather than the
+    * web engine's own error: which file, and what carries it. */
+  private[render] def missingPage(resource: String): Array[Byte] = {
+    def esc(s: String): String = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    ("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>html,body{margin:0;height:100%;background:#1e1e1e;" +
+      "color:#ddd;font:14px sans-serif}body{display:flex;align-items:center;justify-content:center}div{max-width:36em;" +
+      "padding:1em;text-align:center}code{color:#fff}</style></head><body><div><p>This view's files are missing from " +
+      "the program.</p><p><code>" + esc(resource.stripPrefix("/")) + "</code> is not among its resources; it comes in " +
+      "the main jar of " + esc(carrier(resource)) + ".</p></div></body></html>").getBytes("UTF-8")
   }
 
   private def warm(site: EmbedSite): Unit = {
     def keep(path: String): Option[Array[Byte]] = {
       val key = site.name + "/" + path
       if (path.contains("..") || warmed.containsKey(key)) None
-      else read(site, path).map { bytes =>
+      else read(site, path, ask = false).map { bytes =>
         warmed.put(key, bytes)
         bytes
       }
@@ -189,7 +221,9 @@ object QtWebGuests {
         // it, the bytes shared, not copied)
         val ahead = warmed.remove(site.name + "/" + path)
         if (ahead != null) offThread(() => Some(ahead))
-        else offThread(() => read(site, path))
+        // (its page missing, a page saying so in its place: `missingPage`)
+        else offThread(() => read(site, path).orElse(
+          if (path == site.page.stripPrefix("/")) Some(missingPage("/" + site.resolve(path))) else None))
       case None => reply(job, None, path)
     }
     val took = System.nanoTime() - began
@@ -210,8 +244,12 @@ object QtWebGuests {
     case None => WebAbi.eui_web_reply(job, Array[Byte](0), 0, "")
   }
 
-  private def resource(path: String): Option[Array[Byte]] =
-    Option(getClass.getResourceAsStream(path)).map(in => try in.readAllBytes() finally in.close())
+  // (one not there logged once where it was asked for: `missing`)
+  private def resource(path: String, ask: Boolean = true): Option[Array[Byte]] = {
+    val found = Option(getClass.getResourceAsStream(path)).map(in => try in.readAllBytes() finally in.close())
+    if (found.isEmpty && ask) missing(path)
+    found
+  }
 
   private def mime(path: String): String = path.substring(path.lastIndexOf('.') + 1).toLowerCase match {
     case "js" | "mjs" => "text/javascript"

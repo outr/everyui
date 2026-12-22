@@ -80,7 +80,7 @@ package, under the same licence, with loglevel inside it as in the UMD build), w
 | webrtc-adapter | 9.0.6 | BSD-3-Clause | `licenses/livekit-client/webrtc-adapter.txt` | https://github.com/webrtchacks/adapter |
 | sdp (inside webrtc-adapter) | ^3.2.0 | MIT | `licenses/livekit-client/sdp.txt` | https://github.com/fippo/sdp |
 
-## Monaco, in everyui-monaco, everyui-monaco-desktop and everyui-monaco-android
+## Monaco, in everyui-monaco, everyui-monaco-desktop, everyui-monaco-android, everyui-monaco-qt and everyui-monaco-qt-jvm
 
 Under `everyui-monaco/0.57.0/`.
 
@@ -91,7 +91,7 @@ Under `everyui-monaco/0.57.0/`.
 | DOMPurify (inside Monaco's min build) | 3.4.15 | Apache License 2.0 or Mozilla Public License 2.0 | `everyui-monaco/0.57.0/licenses/dompurify.txt` (the Apache License 2.0) | https://github.com/cure53/DOMPurify |
 | RequireJS (`require.js`) | 2.3.8 | MIT | `everyui-monaco/0.57.0/licenses/requirejs.txt` (from `monaco/assets/licenses`, as its npm package has no licence file) | https://github.com/requirejs/requirejs |
 
-## xterm.js, in everyui-terminal, everyui-terminal-desktop and everyui-terminal-android
+## xterm.js, in everyui-terminal, everyui-terminal-desktop, everyui-terminal-android, everyui-terminal-qt and everyui-terminal-qt-jvm
 
 Under `everyui-terminal/6.0.0/`.
 

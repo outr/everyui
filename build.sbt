@@ -232,6 +232,7 @@ def backendSources(backend: String, spice: Boolean): Seq[File] =
 //   everyui-qt-media      (Native)     players and voice audio on the Qt backend, over Qt Multimedia
 //   everyui-qt-jvm        (JVM 22+)    the same Qt backend on the JVM, its C++ a shared library called through FFM
 //   everyui-qt-jvm-web, everyui-qt-jvm-media (JVM 22+)    its embeds' guests, and its players and voice audio
+//   everyui-monaco-qt-jvm, everyui-terminal-qt-jvm (JVM 22+)    Monaco and the terminal on it, their files as resources
 //   everyui-qt-jvm-natives-linux-x86_64     its libraries, built against Qt 6.4 in a container (QtFloor)
 //   everyui-roku          (JVM, TASTy) the shared UI layer over SceneGraph, with the network module, for the compiler
 //   everyui-tvos          (JVM, TASTy) the shared UI layer over UIKit, with the network module, for the compiler
@@ -1391,7 +1392,7 @@ lazy val root = (project in file("."))
     desktopPublished, androidPublished, rokuPublished, tvosPublished, monacoDesktopPublished, monacoAndroidPublished,
     terminalDesktopPublished, terminalAndroidPublished, healthAndroidPublished, qt, qtPublished, qtWebPublished, qtMediaPublished,
     qtJvm, qtJvmPublished, qtJvmWebPublished, qtJvmMediaPublished, qtJvmNativesPublished,
-    monacoQtPublished, terminalQtPublished)
+    monacoQtPublished, terminalQtPublished, monacoQtJvmPublished, terminalQtJvmPublished)
   .settings(
     name := "everyui",
     publish / skip := true,
@@ -1885,6 +1886,8 @@ lazy val qtMediaPublished = (project in file("published/qt-media"))
 // app depends on either alone), with Monaco's or xterm's files as resources under everyui-monaco/<version>/ and
 // everyui-terminal/<version>/, which the app's link embeds in its binary (EveryUIQtPlugin's everyuiQtEmbedded) and
 // qt/web serves as everyui-embed://<site>/<path>. Tested through the gallery and the demo (monacoQt, terminalQt).
+// The JVM edition's are everyui-monaco-qt-jvm and everyui-terminal-qt-jvm (monacoQtJvmPublished, below). A sources
+// jar of either carries only the Scala: the files are in the main jar.
 //
 //   sbt monacoQtPublished/publishLocal     everyui-monaco-qt
 //   sbt terminalQtPublished/publishLocal   everyui-terminal-qt
@@ -2241,6 +2244,38 @@ lazy val qtJvmWebPublished = (project in file("published/qt-jvm-web"))
     name := "everyui-qt-jvm-web",
     description := "Web guests in EveryUI's embeds on the Qt backend on the JVM, over Qt WebEngine"
   )
+
+// --- monaco and terminal, published for the JVM's Qt backend: as monacoQtPublished and terminalQtPublished, their Scala
+// compiled over everyui-qt-jvm-web (a dependency, so an app depends on either alone), with Monaco's or xterm's files as
+// resources under everyui-monaco/<version>/ and everyui-terminal/<version>/ in the main jar, which qt/web reads from the
+// class path and serves as everyui-embed://<site>/<path>: nothing to unpack. Tested through the gallery and the demo
+// (monacoQtJvm, terminalQtJvm).
+//
+//   sbt monacoQtJvmPublished/publishLocal     everyui-monaco-qt-jvm
+//   sbt terminalQtJvmPublished/publishLocal   everyui-terminal-qt-jvm
+def embedQtJvm(sources: File, resources: Def.Initialize[Task[Seq[File]]]): Seq[Setting[?]] = Seq(
+  Test / test := Def.uncached(sbt.protocol.testing.TestResult.Passed),
+  Test / testFull := Def.uncached(sbt.protocol.testing.TestResult.Passed),
+  excludeDependencies := Nil,   // the published reactify, as everyui-qt-jvm-web has it
+  // (what their own code imports, which everyui-qt-jvm-web brings as well)
+  libraryDependencies ++= Seq("com.outr" %% "reactify" % reactifyVersion, "org.typelevel" %% "fabric-io" % fabricVersion),
+  Compile / unmanagedSourceDirectories += sources,
+  Compile / resourceGenerators += resources.taskValue
+)
+
+lazy val monacoQtJvmPublished = (project in file("published/monaco-qt-jvm"))
+  .dependsOn(qtJvmWebPublished)
+  .settings(published)
+  .settings(name := "everyui-monaco-qt-jvm",
+    description := "Monaco as EveryUI components on the Qt backend on the JVM, over everyui-qt-jvm-web's Qt WebEngine")
+  .settings(embedQtJvm(monacoSources, monacoResources))
+
+lazy val terminalQtJvmPublished = (project in file("published/terminal-qt-jvm"))
+  .dependsOn(qtJvmWebPublished)
+  .settings(published)
+  .settings(name := "everyui-terminal-qt-jvm",
+    description := "A terminal (xterm.js) as an EveryUI component on the Qt backend on the JVM, over everyui-qt-jvm-web's Qt WebEngine")
+  .settings(embedQtJvm(terminalSources, terminalResources))
 
 lazy val qtJvmMediaPublished = (project in file("published/qt-jvm-media"))
   .dependsOn(qtJvmPublished)
