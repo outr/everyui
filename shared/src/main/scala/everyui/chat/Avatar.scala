@@ -13,7 +13,8 @@ import reactify.*
 
 /** Somebody's face, `diameter` across: their picture once it has loaded, and until then (or without one, or where it
   * fails to load) the first letter of their name on their own colour, white or black, whichever reads on it. A loaded
-  * picture hides the letter and is drawn on `pictureGround` rather than their colour, so a picture with clear areas
+  * picture hides the letter while it is drawn (`ImageView.drawing`: the letter shows again while it is let go out of
+  * sight, so a face is never empty), and is drawn on `pictureGround` rather than their colour, so a picture with clear areas
   * (a logo) shows neither through them. `who` is read reactively, so a row handed one item after another as a list
   * scrolls can bind it (`new Avatar(item().map(_.who).getOrElse(nobody))`) and the face follows. A picture that fails
   * to load is asked for again by itself (`PictureLoad`: after a wait that grows, as the network comes back, as the app
@@ -54,15 +55,6 @@ class Avatar(who: => Participant, diameter: Double = Theme.density().of(32.0)) e
   val statusGround: Var[Color] = own(Var(Theme.background()))
   // whether their picture has loaded and is shown
   private val shown: Var[Boolean] = own(Var(false))
-  private val letter: TextView = new TextView {
-    content := person().initial
-    font.size @= diameter * 0.44
-    font.weight @= FontWeight.SemiBold
-    color := everyui.theme.Theme.wordsOn(person().colour)
-    visible := !shown()
-  }
-  letter.position.center := diameter / 2.0
-  letter.position.middle := diameter / 2.0
   private val picture: ImageView = new ImageView {
     sizedByPicture @= false
     radius @= diameter / 2.0
@@ -70,11 +62,24 @@ class Avatar(who: => Participant, diameter: Double = Theme.density().of(32.0)) e
     size.height @= diameter
     visible @= false
   }
+  // whether it is drawn now: loaded, shown and held (`ImageView.drawing`), not let go out of sight or left undrawn; the
+  // letter and their colour whenever it is not, so a face is never empty
+  private val pictureDrawing: Val[Boolean] = picture.drawing
+  private val drawn: Val[Boolean] = own(Val(shown() && pictureDrawing()))
+  private val letter: TextView = new TextView {
+    content := person().initial
+    font.size @= diameter * 0.44
+    font.weight @= FontWeight.SemiBold
+    color := everyui.theme.Theme.wordsOn(person().colour)
+    visible := !drawn()
+  }
+  letter.position.center := diameter / 2.0
+  letter.position.middle := diameter / 2.0
 
   size.width @= diameter
   size.height @= diameter
   radius @= diameter / 2.0
-  backgroundColor := (if (shown()) pictureGround() else person().colour)
+  backgroundColor := (if (drawn()) pictureGround() else person().colour)
   children ++= List(letter, picture)
   // what a pointer says and a reader hears of the status: its words, where it has any
   private val statusWords: Val[List[String]] = own(Val(status().map(_.words).filter(_.nonEmpty).toList))

@@ -63,6 +63,9 @@ class LazyColumn(val gap: Double = 0.0) extends Container {
   private var asked = false
   // the made rows out of sight, not drawn
   private var unseen: Set[Component] = Set.empty
+  /** Whether `c`, one of its made rows, is out of sight now: its pictures taken up again as it comes back
+    * (`ImageView.scrolledAway`). */
+  private[everyui] def outOfView(c: Component): Boolean = unseen.contains(c)
 
   private val view = new ViewWindow(this, () => fill())
   onDispose(() => view.stop())

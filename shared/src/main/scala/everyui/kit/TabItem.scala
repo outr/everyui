@@ -30,7 +30,8 @@ import reactify.*
   *
   * `menu` is the tab's context menu (`TabBar.tabMenu`): the secondary button opens it at the pointer, keeping the
   * browser's own away only where there is one; the menu key, Shift+F10 and OK held (a remote's long press) drop it from
-  * the tab. A tab is read as a tab (`Semantics("tab")`), by its words. */
+  * the tab. A tab is read as a tab (`Semantics("tab")`), by its words, and says whether it is the one shown
+  * (`selected`: the web's aria-selected), each tab following `current` as it changes. */
 class TabItem(val key: String, title: String, current: Var[String], closable: Boolean = false,
               close: String => Unit = _ => (), showOnFocus: Boolean = true, firstLead: TabLead = TabLead.None,
               menu: String => List[MenuItem] = _ => Nil, lighting: Val[Lighting] = Theme.lighting)
@@ -185,7 +186,8 @@ class TabItem(val key: String, title: String, current: Var[String], closable: Bo
     e.consume()
     close(key)
   }
-  semantics @= Semantics("tab")
+  // selected or not, true and false alike, as `current` changes; an app setting its own (`semantics @= ...`) replaces it
+  semantics := Semantics("tab", selected = Some(selected))
   event.pointer.menu.attach { e =>
     val items = menuItems
     if (items.nonEmpty) {

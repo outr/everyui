@@ -33,11 +33,15 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
   /** Whether the picture is in sight. A view out of sight keeps its picture while those so kept fit in
     * `ImageBudget.megabytes`, and else lets it go (a rail scrolled far past keeps a poster apiece otherwise, which on
     * a television is most of the memory the app takes, and a tab not shown its every picture), taking it up again as it
-    * comes back: what it shows is remembered either way. */
+    * comes back: what it shows is remembered either way. One let go takes it up again by itself as it comes on the
+    * screen (`isActive`), whatever brought it there, unless it is out of a scroll's view: a row a list put away as its
+    * screen was left and put back after the screen came back was walked by nothing (`showing` passes over what is
+    * hidden), and drew nothing for as long as it lived. */
   private[everyui] lazy val holding: Var[Boolean] = {
     val v = Var(true)
     v.attach { on =>
       if (on) {
+        unwatchBack()
         unkeep()
         draw(image().source)
       }
@@ -45,9 +49,22 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
         // (kept is drawn as it was: nothing to do)
         outKept = !ended && ImageBudget.aside(this, drawnBytes, Platform.ticks() - drawnSince)
         if (!outKept) draw("")
+        if (!ended) watchBack()
       }
     }
     v
+  }
+
+  // while it is let go, what hears it come on the screen again
+  private var backWatch: reactify.reaction.Reaction[Boolean] = null
+  private def watchBack(): Unit = if (backWatch == null) {
+    backWatch = isActive.attach { on =>
+      if (on && !ended && !holding() && !ImageView.scrolledAway(this)) holding @= true
+    }
+  }
+  private def unwatchBack(): Unit = if (backWatch != null) {
+    isActive.reactions -= backWatch
+    backWatch = null
   }
 
   // the source the node draws, the bytes it is counted at (`ImageBudget`) and since when, whether it is kept out of
@@ -71,7 +88,16 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
       drawnBytes = bytes
       if (bytes > 0.0) ImageBudget.sized(this, image())
     }
+    if (drawingNow != null) drawingNow @= drawnSource.nonEmpty
   }
+
+  /** Whether it draws a picture now: one is set and it holds it (`holding`, kept out of sight or in sight), not let go.
+    * What an avatar follows to show their letter wherever its picture is not drawn. Made the first time it is asked. */
+  def drawing: reactify.Val[Boolean] = {
+    if (drawingNow == null) drawingNow = own(Var(drawnSource.nonEmpty))
+    drawingNow
+  }
+  private var drawingNow: Var[Boolean] = null
 
   private def unkeep(): Unit = if (outKept) {
     outKept = false
@@ -148,6 +174,7 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
   /** Its picture let go too, in case something that lives on still holds the view, and the source made for it. */
   override def dispose(): Unit = {
     ended = true
+    unwatchBack()
     letGo()
     holding @= false
     letWaitingGo()
@@ -187,6 +214,27 @@ object ImageView {
         }
       }
     }
+  }
+
+  /** Whether `view`, or something it is in, is out of a scroll's view now (a `ScrollContainer`'s child, a
+    * `LazyColumn`'s row, hidden from the page on the web): what does not take its picture up as it comes on the screen,
+    * the scroll taking it up as it comes into view. */
+  private[everyui] def scrolledAway(view: Component): Boolean = {
+    var at: Option[Component] = Some(view)
+    var away = false
+    while (!away && at.nonEmpty) {
+      val c = at.get
+      away = c.parent() match {
+        case Some(l: everyui.list.LazyColumn) => l.outOfView(c)
+        case Some(p) => p.parent() match {
+          case Some(s: ScrollContainer) => s.outOfView(c)
+          case _ => false
+        }
+        case None => false
+      }
+      at = c.parent()
+    }
+    away
   }
 
   /** The image at `source` (a site-absolute path or a URL), scaled to `height` pixels tall at its own proportions once

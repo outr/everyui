@@ -12,18 +12,22 @@ import javafx.scene.text.Text
   * no relation for a description: the words of what describes the node are said after its own help text (`HELP`:
   * macOS's `AXHelp`, Windows' help text), as they stand when a reader asks, as the web reads `aria-describedby`'s.
   * A node a reader passes over (`setReaderHidden`, what a dialog covers) is left out of the children its parent gives a
-  * reader (`CHILDREN`), with all it holds. */
+  * reader (`CHILDREN`), with all it holds. One of a set says whether it is the one chosen (`SELECTED`: a tab in front,
+  * which macOS and Windows read from it for a tab item), as `Semantics.selected` says. */
 trait Related {
   // what labels it and what describes it, null for nothing
   private[render] var labeller: Node = null
   private[render] var describer: Node = null
   // whether a reader passes over it, with all it holds (`setReaderHidden`: what a dialog covers)
   private[render] var readerHidden: Boolean = false
+  // whether it is the one chosen of its set (`Semantics.selected`: a tab in front), None where it says nothing of it
+  private[render] var chosen: Option[Boolean] = None
 
   /** What JavaFX is told of `attribute`, where `asked` is what the node would say of itself: each class overrides
     * `queryAccessibleAttribute` with this, its own super call given as `asked`. */
   protected def answered(attribute: AccessibleAttribute, asked: => Object): Object = attribute match {
     case AccessibleAttribute.LABELED_BY if labeller != null => labeller
+    case AccessibleAttribute.SELECTED if chosen.nonEmpty => java.lang.Boolean.valueOf(chosen.get)
     case AccessibleAttribute.HELP if describer != null => Related.joined(asked, Related.wordsOf(describer))
     case AccessibleAttribute.CHILDREN => asked match {
       case kids: java.util.List[?] if Related.hides(kids) => Related.shown(kids)

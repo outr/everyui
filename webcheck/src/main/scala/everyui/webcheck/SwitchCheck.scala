@@ -106,6 +106,15 @@ object SwitchCheck extends RapidApp {
       |  return s ? [s.scrollWidth > s.clientWidth + 1 ? 1 : 0, s.offsetHeight - s.clientHeight] : [0, 0];
       |});""".stripMargin
 
+  // each strip of tabs on the page: [its tabs, those saying nothing of aria-selected, those saying "true"] (0.1.105,
+  // Voidcraft's ask: a screen reader heard no tab as the one in front)
+  private val selectedScript: String =
+    """return Array.from(document.querySelectorAll('[role="tablist"]')).map(function(b) {
+      |  var t = Array.from(b.querySelectorAll('[role="tab"]'));
+      |  return [t.length, t.filter(function(e) { return !e.hasAttribute('aria-selected'); }).length,
+      |    t.filter(function(e) { return e.getAttribute('aria-selected') === 'true'; }).length];
+      |});""".stripMargin
+
   override def run(args: List[String]): Task[Unit] = {
     def opt(name: String): Option[String] = args.dropWhile(_ != name).drop(1).headOption
     val chrome = opt("--chrome").getOrElse(DevTools.defaultChrome)
@@ -248,6 +257,9 @@ object SwitchCheck extends RapidApp {
           _.exists(s => s(0) > 0.0))
         lists <- browser.value("return document.querySelectorAll('[aria-label=\"Show all tabs\"]').length").map(_.asInt)
         barless = strips.nonEmpty && strips.exists(_(0) > 0.0) && strips.forall(_(1) == 0.0)
+        // every tab of every strip says whether it is the one shown, one of each strip's saying it is
+        said <- browser.value(selectedScript).map(_.asVector.map(_.asVector.map(_.asInt)))
+        tabsSaid = said.exists(_(0) > 0) && said.forall(s => s(0) == 0 || (s(1) == 0 && s(2) == 1))
         errors = browser.lines.toArray.map(_.toString).filter(l => l.toLowerCase.contains("uncaught") || l.contains("ERROR"))
       } yield {
         def median(xs: Seq[Double]): Double = { val s = xs.sorted; s(s.size / 2) }
@@ -282,7 +294,9 @@ object SwitchCheck extends RapidApp {
           "boxless style writes: max " + boxless.max + " (hidden+gone: " + census.map(c => c(0).toString + "+" + c(1))
             .mkString(", ") + "); boxed: " + census.map(_(2)).mkString(", "),
           "strips of tabs, [overflowing, scrollbar height]: " + strips.map(_.map(_.toInt).mkString("/")).mkString(", ") +
-            "; no scrollbar over an overflowing strip: " + barless + "; \"Show all tabs\" buttons: " + lists)
+            "; no scrollbar over an overflowing strip: " + barless + "; \"Show all tabs\" buttons: " + lists,
+          "tabs saying aria-selected, [tabs, saying nothing, true] per strip: " + said.map(_.mkString("/")).mkString(", ") +
+            "; every tab says it, one shown in each strip: " + tabsSaid)
         if (args.contains("--console")) browser.lines.toArray.foreach(l => println("[console] " + l))
         lines.foreach(l => println("[switch] " + l))
         report.foreach(p => Files.writeString(p, lines.mkString("\n") + "\n"))
@@ -294,8 +308,9 @@ object SwitchCheck extends RapidApp {
         overBudget.foreach { case (k, b) => println("[switch] OVER " + k + ": " + r(measured(k)) + " > " + r(b)) }
         if (!follows) println("[switch] the still pointer did not follow the tiles moved under it")
         if (!barless) println("[switch] a strip of tabs that overflows draws a scrollbar, or none overflowed")
+        if (!tabsSaid) println("[switch] a tab says nothing of aria-selected, or a strip has not exactly one selected")
         if (errors.nonEmpty) println("[switch] errors: " + errors.mkString("; "))
-        if (gated && (overBudget.nonEmpty || errors.nonEmpty || !follows || !barless)) {
+        if (gated && (overBudget.nonEmpty || errors.nonEmpty || !follows || !barless || !tabsSaid)) {
           println("[switch] FAILED")
           sys.exit(1)
         }

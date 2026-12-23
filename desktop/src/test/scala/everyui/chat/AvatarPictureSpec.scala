@@ -83,6 +83,31 @@ class AvatarPictureSpec extends FxSpec {
       eventually(shown(face)) shouldBe true
       fx(letter(face).visible()) shouldBe false
     }
+
+    "show the letter and their colour while it is let go, and hide them again once it is drawn" in {
+      val url = logo("letgo")
+      val face = faceOf(Var(ada.copy(avatar = Some(url))))
+      eventually(shown(face)) shouldBe true
+      fx(letter(face).visible()) shouldBe false
+      // no budget, as on Android: out of sight, the picture goes at once
+      fx(everyui.image.ImageBudget.megabytes @= 0.0)
+      fx(ImageView.showing(face, false))
+      fx(letter(face).visible()) shouldBe true
+      fx(face.backgroundColor()) shouldBe ada.colour
+      fx(ImageView.showing(face, true))
+      fx(letter(face).visible()) shouldBe false
+      fx(face.backgroundColor()) shouldBe Color.Clear
+      // taken out and put back, walked by nothing: drawn again by itself, the letter hidden
+      fx {
+        ImageView.showing(face, false)
+        ui.children -= face
+      }
+      fx(letter(face).visible()) shouldBe true
+      fx(ui.children += face)
+      fx(letter(face).visible()) shouldBe false
+      fx(face.backgroundColor()) shouldBe Color.Clear
+      fx(everyui.image.ImageBudget.megabytes @= everyui.image.ImageBudget.byDevice())
+    }
   }
 
   "A picker's row" should {

@@ -1357,7 +1357,9 @@ Beyond the core components (`Button`, `Dialog`, `Table`, `ScrollContainer`, and 
   18 px, and None has neither nor the 6 px gap after it). `leadView` is the view leading it now.
   `tabMenu` (`String => List[MenuItem]`, empty by default) gives a tab a context menu: the secondary button opens it
   at the pointer (keeping the browser's own away only where there is one), the menu key, Shift+F10 and OK held drop it
-  from the tab. The bar is read as a tab list and each tab as a tab. Where the tabs overflow, the tab shown is scrolled
+  from the tab. The bar is read as a tab list and each tab as a tab, each saying whether it is the one shown (0.1.105:
+  `selected`, true or false as `current` changes, on every platform, the web's `aria-selected`, a `TabGroups` group's
+  tabs too; a tab the app gives semantics of its own keeps them). Where the tabs overflow, the tab shown is scrolled
   wholly into view, label and close button with `revealMargin` (16 px) either side, as it is shown, opened, moved or
   renamed and as the bar narrows, never under the "+" or `trailing`, where the scroll ends.
   Home and End go to the first and the last tab, Alt+Shift with the arrow along the bar moves the focused tab one
@@ -9873,6 +9875,9 @@ again from the page's own store of pictures, with no fetch), the desktop's and A
 on only by the platform's cache of pictures, which lets the longest unwanted go), and a Roku's Poster and tvOS's view
 their texture. A screen left behind (on the back stack, or kept to be shown again) lets its pictures go as the next is
 shown, and takes them up as it is shown again; what is hidden under it (a tab kept but not shown) is left as it was.
+Since 0.1.105 a view that let its picture go takes it up again by itself as it comes on the screen (`isActive`) and
+is not out of a scroll's view, however it got there (a list's row put away while its screen was left and put back after),
+and an `Avatar` shows their letter and colour whenever its picture is not drawn (`ImageView.drawing`), never an empty face.
 `showBytes(bytes, mime)` shows a picture from bytes through a source made for the view alone (`Files.source`), which
 it lets go (`Files.release`) as another picture takes its place or the view is disposed of.
 

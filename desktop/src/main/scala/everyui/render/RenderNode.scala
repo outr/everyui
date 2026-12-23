@@ -789,7 +789,16 @@ class RenderNode(val fx: Node) {
                        expanded: Option[Boolean], selected: Option[Boolean], sort: String,
                        current: Boolean, description: String): Unit =
     if (Hop.needed(this)) Hop(() => setSemanticState(range, checked, expanded, selected, sort, current, description))
-    else     fx.setAccessibleHelp(if (description.isEmpty) null else description)
+    else {
+      fx.setAccessibleHelp(if (description.isEmpty) null else description)
+      // one of a set chosen or not (a tab in front), answered as SELECTED (`Related`), a reader told when it changes
+      fx match {
+        case r: Related if r.chosen != selected =>
+          r.chosen = selected
+          fx.notifyAccessibleAttributeChanged(javafx.scene.AccessibleAttribute.SELECTED)
+        case _ => ()
+      }
+    }
   /** What a reader that reads no tree of its own is told as the focus lands here (`everyui.access.Spoken`): nothing
     * here, where the reader reads the platform's own tree (`accessibleFocus`). */
   def readerFocus(describer: () => String, spoken: () => String): Unit = ()
