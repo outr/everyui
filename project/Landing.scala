@@ -38,7 +38,7 @@ object Landing {
     Seq("monacoQt/nativeLink", "terminalQt/nativeLink")
 
   /** Every check but the release's own, for a change whose reach no rule knows. */
-  val everything: Seq[String] = core ++ Seq("seo/testFull", "compiler/testFull") ++ qtDrawn
+  val everything: Seq[String] = core ++ Seq("seo/testFull", "compiler/testFull", "terminalDemo/groundCheck") ++ qtDrawn
 
   /** A path's checks: the first rule whose prefix it has. `None` for a path that needs none (words for people). */
   val rules: Seq[(String, Seq[String])] = Seq(
@@ -62,7 +62,7 @@ object Landing {
     "tvos/" -> Seq("tvos/emitSwift"),
     "seo/" -> Seq("seo/testFull"),
     "monaco/" -> Seq("monacoDesktop/testFull", "monacoQt/nativeLink"),
-    "terminal/" -> Seq("terminalDesktop/testFull", "terminalQt/nativeLink"),
+    "terminal/" -> Seq("terminalDesktop/testFull", "terminalQt/nativeLink", "terminalDemo/groundCheck"),
     "sbt-support/" -> Seq("sbtEveryui/compile", "android/packageApk", "roku/demoCheck", "tvos/emitSwift", "web/fastLinkJS",
       "desktop/testFull", "qt/qtSmoke"),
     "webcheck/switch-page/" -> Seq("switchPage/switchCheck"),
@@ -72,6 +72,7 @@ object Landing {
     "webcheck/src/main/scala/everyui/webcheck/Dialog" -> Seq("callPage/callCheck"),
     "webcheck/rich-page/" -> Seq("richPage/richCheck"),
     "webcheck/src/main/scala/everyui/webcheck/Rich" -> Seq("richPage/richCheck"),
+    "webcheck/src/main/scala/everyui/webcheck/TerminalGround" -> Seq("terminalDemo/groundCheck"),
     "server/" -> Nil, "checks/" -> Nil, "webcheck/" -> Nil, "work/" -> Nil, "bugs/" -> Nil)
 
   /** The checks for `paths`, in the order `everything` and `releaseOnly` give them, each once. */

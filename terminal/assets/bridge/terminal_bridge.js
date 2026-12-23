@@ -8,11 +8,12 @@
 //
 // From the app: create (the options as JSON), write, replay (written with no reply to its queries), options (JSON), fit, focus, blur, paste, clear, reset, selectAll,
 // clearSelection, scrollToBottom, scrollLines (a count), copy, keep (the app's chords, as JSON), read, linkAt ("col,row"),
-// offerPaste ("1": a paste offered to the app first, "" not), dispose.
+// offerPaste ("1": a paste offered to the app first, "" not), ground (a painted ground in force, as JSON, or "": none),
+// dispose.
 // To the app: ready and resize ("cols,rows"), input and binary (what the terminal sends), title, bell, selection (its
 // text), back (the lines the view is scrolled back from the newest), link (an address clicked), copy (the text to put
 // on the clipboard), read (the buffer's text), pasteOffer (the words a paste would send, for the app to send or not),
-// error.
+// error, painted (the colour a program painted drawn at the ground's alpha now, "#rrggbb", or "": none).
 (function () {
   'use strict';
   if (window.terminalBridge) return;
@@ -84,7 +85,9 @@
     if (bridge.terminals[id]) return;
     var options = JSON.parse(payload || '{}');
     var entry = { term: null, fit: null, waiting: [], keep: options.keep || [], observer: null, disposed: false,
-                  fontSize: options.fontSize, scale: uiScale(), fitFrame: 0, backFrame: 0, back: 0, resume: false, id: id, quiet: 0, live: false };
+                  fontSize: options.fontSize, scale: uiScale(), fitFrame: 0, backFrame: 0, back: 0, resume: false, id: id, quiet: 0, live: false,
+                  theme: options.theme || {}, box: null, ground: null, painted: null, paintedSaid: '', groundClass: '', groundFrame: 0, groundNow: false, groundFade: 0,
+                  groundStyle: null };
     bridge.terminals[id] = entry;
     var container = window.everyuiEmbed.container(id);
     if (!container) throw new Error('no element "' + id + '"');
@@ -176,6 +179,8 @@
         term.textarea.setAttribute('data-form-type', 'other');
       }
       entry.term = term;
+      entry.box = box;
+      followGround(entry, term);
       entry.fit = fit;
       fitNow(entry);
       if (window.ResizeObserver) {
@@ -389,6 +394,169 @@
     });
   }
 
+  // A program's painted ground (Terminal.paintedGround). While it is in force (entry.ground, from the app: the ground,
+  // its alpha and the rule) the embed's own ground is clear and the terminal's box paints it instead: the theme's
+  // ground or, while one painted background is behind most of the screen's cells (entry.painted: an RGB colour as a
+  // number, or a palette index as -1 - index), that colour at the ground's alpha, with the cells painted it drawn clear
+  // over it. So that colour is laid over what is behind once, never over the ground as well, and the few cells left at
+  // the default background (and the room round the grid) are drawn in it too. Cells are counted by the background they
+  // are drawn on, over the screen as the view shows it; reverse video counts for none. The cursor, the selection and
+  // reverse video on the default colours stay solid; a reverse-video cell drawn on that very colour from two colours of
+  // its own is drawn as any cell of it, the renderer drawing the two alike.
+  //
+  // The rule: a colour over `over` of the cells is drawn so at once (from none, or in place of another); the one drawn
+  // stays while it covers `under` or more, and goes once it has been under for `settle` ms on end, or at once as the
+  // screen itself changes (the alternate screen entered or left, a reset, a clear). Judged once a frame where anything
+  // was written, scrolled or resized, after xterm's own drawing of that frame, so the cells and the colour under them
+  // change in the same picture.
+  var groundCount = 0;
+  function followGround(entry, term) {
+    term.onWriteParsed(function () { judgeSoon(entry, false); });
+    term.onScroll(function () { judgeSoon(entry, false); });
+    term.onResize(function () { judgeSoon(entry, false); });
+    term.buffer.onBufferChange(function () { judgeSoon(entry, true); });
+  }
+
+  function judgeSoon(entry, now) {
+    if (!entry.ground || entry.disposed || !entry.term) return;
+    if (now) entry.groundNow = true;
+    if (entry.groundFrame) return;
+    entry.groundFrame = window.requestAnimationFrame(function () {
+      entry.groundFrame = 0;
+      var at = entry.groundNow;
+      entry.groundNow = false;
+      judge(entry, at);
+    });
+  }
+
+  function judge(entry, now) {
+    var g = entry.ground;
+    if (!g || entry.disposed || !entry.term) return;
+    var seen = cellsSeen(entry.term), current = entry.painted;
+    var share = current !== null && seen.total > 0 ? (seen.counts.get(current) || 0) / seen.total : 0;
+    var want = current;
+    if (seen.key !== null && seen.key !== current && seen.share > g.over) want = seen.key;
+    else if (current !== null && share < g.under) {
+      if (now) want = null;
+      else {
+        // under for a moment (a program clearing its screen to draw it again): looked at again once it has settled
+        if (!entry.groundFade) entry.groundFade = window.setTimeout(function () {
+          entry.groundFade = 0;
+          judgeSoon(entry, true);
+        }, g.settle);
+        return;
+      }
+    }
+    if (entry.groundFade) {
+      window.clearTimeout(entry.groundFade);
+      entry.groundFade = 0;
+    }
+    if (want !== current) {
+      entry.painted = want;
+      paintGround(entry);
+    }
+  }
+
+  // How many of the screen's cells (as the view shows it) are drawn on each painted background, and the one on most.
+  function cellsSeen(term) {
+    var buffer = term.buffer.active, cell = buffer.getNullCell(), counts = new Map();
+    var key = null, most = 0, total = term.cols * term.rows;
+    for (var y = 0; y < term.rows; y++) {
+      var line = buffer.getLine(buffer.viewportY + y);
+      if (!line) continue;
+      for (var x = 0; x < term.cols; x++) {
+        if (!line.getCell(x, cell)) break;
+        // reverse video draws on its foreground: counted for none
+        if (cell.isInverse()) continue;
+        var k = cell.isBgRGB() ? (cell.getBgColor() & 0xffffff) : cell.isBgPalette() ? -1 - cell.getBgColor() : null;
+        if (k === null) continue;
+        var n = (counts.get(k) || 0) + 1;
+        counts.set(k, n);
+        if (n > most) { most = n; key = k; }
+      }
+    }
+    return { key: key, share: total > 0 ? most / total : 0, counts: counts, total: total };
+  }
+
+  var ansiNames = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white', 'brightBlack', 'brightRed',
+    'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'];
+  // xterm's own sixteen, where a theme names none
+  var ansiDefault = ['#2e3436', '#cc0000', '#4e9a06', '#c4a000', '#3465a4', '#75507b', '#06989a', '#d3d7cf', '#555753',
+    '#ef2929', '#8ae234', '#fce94f', '#729fcf', '#ad7fa8', '#34e2e2', '#eeeeec'];
+
+  // A CSS colour as the theme gives it ("#rrggbb", "rgba(r, g, b, a)"), as its red, green and blue, or null.
+  function rgbOf(css) {
+    var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(css || '');
+    if (m) return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+    m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(css || '');
+    return m ? [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)] : null;
+  }
+
+  // The red, green and blue of a painted background's key (cellsSeen): an RGB colour, a theme's ANSI colour, or one of
+  // the 256-colour palette's (its cube, then its greys).
+  function keyColor(entry, key) {
+    if (key >= 0) return [(key >> 16) & 255, (key >> 8) & 255, key & 255];
+    var index = -1 - key;
+    if (index < 16) return rgbOf(entry.theme[ansiNames[index]]) || rgbOf(ansiDefault[index]);
+    if (index < 232) {
+      var levels = [0, 95, 135, 175, 215, 255], c = index - 16;
+      return [levels[Math.floor(c / 36)], levels[Math.floor(c / 6) % 6], levels[c % 6]];
+    }
+    var grey = 8 + (index - 232) * 10;
+    return [grey, grey, grey];
+  }
+
+  function hex6(n) { return ('00000' + n.toString(16)).slice(-6); }
+
+  // The ground as it is to be drawn now (entry.ground, entry.painted), and the cells painted the colour drawn at its
+  // alpha drawn clear: the renderer draws an RGB background as a style attribute ("background-color:#rrggbb;", or
+  // "background-color: rgb(r, g, b)" once the span's style has been set otherwise too) and a palette one as a class.
+  function paintGround(entry) {
+    var box = entry.box, g = entry.ground;
+    if (!box) return;
+    var key = g ? entry.painted : null, rgb = key === null ? null : keyColor(entry, key);
+    box.style.backgroundColor = !g ? '' : rgb ? 'rgba(' + rgb.join(', ') + ', ' + g.alpha + ')' : g.background;
+    var css = '';
+    if (rgb) {
+      if (!entry.groundClass) {
+        entry.groundClass = 'everyui-terminal-ground-' + (++groundCount);
+        box.classList.add(entry.groundClass);
+      }
+      var cells = key >= 0
+        ? ['[style*="background-color:#' + hex6(key) + ';"]', '[style*="background-color: rgb(' + rgb.join(', ') + ')"]']
+        : ['.xterm-bg-' + (-1 - key)];
+      css = cells.map(function (c) {
+        return '.' + entry.groundClass + ' .xterm-rows span' + c +
+          ':not(.xterm-cursor):not(.xterm-decoration-top):not(.xterm-fg-' + INVERTED_DEFAULT + ')';
+      }).join(',\n') + ' { background-color: transparent !important; }';
+    }
+    if (css && !entry.groundStyle) {
+      entry.groundStyle = document.createElement('style');
+      document.head.appendChild(entry.groundStyle);
+    }
+    if (entry.groundStyle && entry.groundStyle.textContent !== css) entry.groundStyle.textContent = css;
+    var said = rgb ? '#' + hex6((rgb[0] << 16) | (rgb[1] << 8) | rgb[2]) : '';
+    if (said !== entry.paintedSaid) {
+      entry.paintedSaid = said;
+      bridge.emit('painted', entry.id, said);
+    }
+  }
+  // the class xterm's DOM renderer gives the foreground of reverse video on the default background
+  var INVERTED_DEFAULT = 257;
+
+  handlers['ground'] = function (id, payload) {
+    withTerminal(id, function (e) {
+      e.ground = payload ? JSON.parse(payload) : null;
+      if (e.groundFade) {
+        window.clearTimeout(e.groundFade);
+        e.groundFade = 0;
+      }
+      if (!e.ground) e.painted = null;
+      paintGround(e);
+      if (e.ground) judge(e, true);
+    });
+  };
+
   handlers['write'] = function (id, data) { withTerminal(id, function (e) { e.term.write(data); }); };
   // a history replayed: drawn, the replies to the queries in it dropped (answering) until xterm has parsed it
   handlers['replay'] = function (id, data) {
@@ -408,8 +576,8 @@
   handlers['fit'] = function (id) { withTerminal(id, scheduleFit); };
   handlers['focus'] = function (id) { withTerminal(id, function (e) { scheduleFit(e); e.term.focus(); }); };
   handlers['blur'] = function (id) { withTerminal(id, function (e) { e.term.blur(); }); };
-  handlers['clear'] = function (id) { withTerminal(id, function (e) { e.term.clear(); }); };
-  handlers['reset'] = function (id) { withTerminal(id, function (e) { e.term.reset(); }); };
+  handlers['clear'] = function (id) { withTerminal(id, function (e) { e.term.clear(); judgeSoon(e, true); }); };
+  handlers['reset'] = function (id) { withTerminal(id, function (e) { e.term.reset(); judgeSoon(e, true); }); };
   handlers['selectAll'] = function (id) { withTerminal(id, function (e) { e.term.selectAll(); }); };
   handlers['clearSelection'] = function (id) { withTerminal(id, function (e) { e.term.clearSelection(); }); };
   handlers['scrollToBottom'] = function (id) { withTerminal(id, function (e) { e.term.scrollToBottom(); }); };
@@ -450,7 +618,11 @@
   handlers['options'] = function (id, payload) {
     var options = JSON.parse(payload || '{}');
     withTerminal(id, function (e) {
-      if (options.theme) e.term.options.theme = options.theme;
+      if (options.theme) {
+        e.term.options.theme = options.theme;
+        e.theme = options.theme;
+        paintGround(e);
+      }
       if (options.fontSize) {
         e.fontSize = options.fontSize;
         e.term.options.fontSize = options.fontSize * e.scale;
@@ -468,6 +640,9 @@
     if (entry.observer) entry.observer.disconnect();
     if (entry.fitFrame) window.cancelAnimationFrame(entry.fitFrame);
     if (entry.backFrame) window.cancelAnimationFrame(entry.backFrame);
+    if (entry.groundFrame) window.cancelAnimationFrame(entry.groundFrame);
+    if (entry.groundFade) window.clearTimeout(entry.groundFade);
+    if (entry.groundStyle) entry.groundStyle.remove();
     if (entry.disposeTouchScroll) entry.disposeTouchScroll();
     if (entry.term) entry.term.dispose();
   };

@@ -123,19 +123,26 @@ class ComposerQueueSpec extends FxSpec {
       texts(c) shouldBe Nil
       fx(under[DraftQueue](c)).isEmpty shouldBe true
     }
-    "be queued by the Send beside Stop, Stop still there" in {
+    "be queued by Send, which says so and never stops, Stop a button of its own before it" in {
       val c = make()
       fx(c.busy @= true)
       val buttons = fx(under[SendButton](c))
-      buttons.length shouldBe 2
-      fx(buttons.map(_.stopping())) shouldBe Vector(false, true)
+      buttons.length shouldBe 1
+      val send = buttons.head
+      fx(send.stopping()) shouldBe false
+      fx(send.semantics().label) shouldBe ChatWords.addToQueue
       fx(c.text @= "By the button")
-      click(buttons.head)
+      click(send)
       texts(c) shouldBe List("By the button")
-      click(buttons(1))
+      stops shouldBe 0
+      val stop = fx(under[StopButton](c))
+      stop.length shouldBe 1
+      click(stop.head)
       stops shouldBe 1
       fx(c.busy @= false)
-      fx(under[SendButton](c).length) shouldBe 1
+      fx(under[SendButton](c)) shouldBe Vector(send)
+      fx(under[StopButton](c)).isEmpty shouldBe true
+      fx(send.semantics().label) shouldBe "Send"
     }
     "go with its files, their count on its chip" in {
       val c = make()
@@ -304,7 +311,7 @@ class ComposerQueueSpec extends FxSpec {
     "pause the queue by default, which waits until resumed" in {
       val c = three()
       fx(c.queueAfterStop()) shouldBe QueueAfterStop.Pause
-      click(fx(under[SendButton](c)(1)))
+      click(fx(under[StopButton](c).head))
       stops shouldBe 1
       fx(c.queuePaused()) shouldBe true
       fx(c.busy @= false)

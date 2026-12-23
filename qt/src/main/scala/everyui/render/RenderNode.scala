@@ -730,6 +730,9 @@ class RenderNode(val sg: Long, val kind: Int) {
   /** Passed over by a screen reader, with all it holds (under a dialog): out of AT-SPI's tree, its parent's children
     * without it, and not shown to one that holds it still. */
   def setReaderHidden(hidden: Boolean): Unit = flag(Ids.ReaderHidden, hidden)
+  /** An embed whose guest paints its ground itself (`Embed.groundByGuest`): under raster its page is seen through, as
+    * though its own box had a translucent ground, though the box draws none. */
+  def setGroundByGuest(on: Boolean): Unit = flag(Ids.GuestGround, on)
   /** Read-only, or editable again: a field shows its words, which can be chosen and copied, but takes no typing. */
   def setReadOnly(on: Boolean): Unit = flag(Ids.ReadOnly, on)
   /** Whether a box of lines keeps a turn of the wheel its words cannot take while they overflow (`ScrollChain.Contain`),

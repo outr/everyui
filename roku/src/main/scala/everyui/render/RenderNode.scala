@@ -857,6 +857,8 @@ class RenderNode(val sg: SGNode) {
   /** Nothing reads the nodes here: the Audio Guide hears only what the focus lands on (`readerFocus`), which an open
     * dialog keeps to itself. */
   def setReaderHidden(hidden: Boolean): Unit = ()
+  /** An embed whose guest paints its ground itself (`Embed.groundByGuest`): no guest runs here. */
+  def setGroundByGuest(on: Boolean): Unit = ()
   /** What shows its name and its description: no relation is read here, and the Audio Guide is told their words with
     * the rest as the focus lands (`readerFocus`). */
   def setLabelledBy(label: Option[RenderNode]): Unit = ()

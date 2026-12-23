@@ -1603,6 +1603,7 @@ lazy val monacoAndroid = (project in file("monaco/android"))
 //
 //   sbt terminal/publishLocal            everyui-terminal (Scala.js)
 //   sbt terminalDemo/demoBundle          the demo for the web, in terminal/demo/out-web
+//   sbt terminalDemo/groundCheck         a program's painted ground read from the page's pixels in a headless Chrome
 //   sbt terminalDesktop/run              the demo on the desktop (JavaFX's web view)
 //   sbt terminalDesktop/test             the wire, the UTF-8 stream, and xterm.js driven in a web view
 //   sbt terminalAndroid/packageApk       the demo for Android, in terminal/android/out-apk/everyui-terminal.apk
@@ -1613,6 +1614,7 @@ lazy val terminalResources = Def.task {
     (Compile / resourceManaged).value)
 }
 @transient val demoBundle = taskKey[File]("Link the terminal demo and put it, its page and xterm.js's files in terminal/demo/out-web")
+@transient val groundCheck = taskKey[Unit]("Read a full-screen program's painted ground (Terminal.paintedGround) from the terminal demo's page in a headless Chrome")
 
 lazy val terminal = (project in file("terminal"))
   .enablePlugins(ScalaJSPlugin)
@@ -1648,6 +1650,18 @@ lazy val terminalDemo = (project in file("terminal/demo"))
       (terminal / Compile / resources).value.filter(_.getPath.startsWith(staged.getPath))
         .foreach(f => IO.copyFile(f, out / IO.relativize(staged, f).get))
       out
+    },
+    // a full-screen program's painted background at the ground's alpha, read from the page's pixels in a headless, muted
+    // Chrome (webcheck's TerminalGroundCheck over the page with `?check=ground`)
+    groundCheck := {
+      val page = demoBundle.value
+      val conv = fileConverter.value
+      val cp = (webcheck / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
+      val root = (ThisBuild / baseDirectory).value
+      val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
+        cp.mkString(java.io.File.pathSeparator), "everyui.webcheck.TerminalGroundCheck", page.getAbsolutePath)
+      if (scala.sys.process.Process(command, root).! != 0)
+        sys.error("a program's painted ground was not drawn at the ground's alpha on the web")
     }
   )
 
@@ -2479,12 +2493,19 @@ lazy val richPage = (project in file("webcheck/rich-page"))
 // Two dedicated workers (everyuiWebWorkers) with a .wasm each, sealed as an app's bundle is and served with the headers
 // its manifest gives (BundlePolicy, cross-origin isolated), in a headless, muted Chrome:
 //   sbt workerPage/workerCheck      fails where a round trip through Worker.ask, or the bundle's policy, does
+//   VOIDCRAFT_MLS_WEB=<dir> sbt workerPage/workerCheck   also round trips through Voidcraft's real MLS library (voidcraftMlsWeb)
 @transient val workerBundle = taskKey[File]("The WorkerCheck page in webcheck/worker-page/out-web: main.js, index.html, and its workers' files, sealed")
 @transient val workerCheck = taskKey[Unit]("Ask the worker page's two workers round trips in a headless Chrome, under the bundle's own policy")
 // the module the workers start, written here byte by byte (nothing builds WebAssembly in this build): a type
 // (i32, i32) -> i32, one function of it, exported as "add", whose body adds its two locals
 lazy val adderWasm: Array[Byte] = ("0061736d01000000" + "0107016002" + "7f7f017f" + "03020100" + "070701036164640000" +
   "0a09010700200020016a0b").grouped(2).map(h => Integer.parseInt(h, 16).toByte).toArray
+// Voidcraft's real MLS library (voidcraft-mls over OpenMLS, its web build: wasm-bindgen's no-modules glue
+// voidcraft_mls.js and voidcraft_mls_bg.wasm, as Voidcraft's `scripts/mls-native.sh app` writes to
+// <MLS_SCRATCH>/out/app/web), read from where VOIDCRAFT_MLS_WEB names, never copied here; with it the worker page has a
+// third worker, "mls", and the check a round trip through it (MlsRound). Without it that round is skipped, and said so.
+lazy val voidcraftMlsWeb: Option[File] = sys.env.get("VOIDCRAFT_MLS_WEB").filter(_.trim.nonEmpty).map(file)
+def voidcraftMlsComplete(dir: File): Boolean = (dir / "voidcraft_mls.js").isFile && (dir / "voidcraft_mls_bg.wasm").isFile
 lazy val workerPage = (project in file("webcheck/worker-page"))
   .enablePlugins(ScalaJSPlugin)
   .dependsOn(web)
@@ -2502,7 +2523,12 @@ lazy val workerPage = (project in file("webcheck/worker-page"))
         WebWorker("adder", entry = Some("everyui.workerpage.AdderWorker"),
           scripts = Seq(WebAsset(baseDirectory.value / "adder-glue.js", "adder-glue.js")), wasm = Some(wasm),
           init = WasmInit.Bindgen("adder_bindgen")),
-        WebWorker("plain", entry = Some("everyui.workerpage.AdderWorker"), wasm = Some(wasm), init = WasmInit.Instantiate))
+        WebWorker("plain", entry = Some("everyui.workerpage.AdderWorker"), wasm = Some(wasm), init = WasmInit.Instantiate)) ++
+        voidcraftMlsWeb.filter(voidcraftMlsComplete).map { dir =>
+          WebWorker("mls", entry = Some("everyui.workerpage.MlsWorker"),
+            scripts = Seq(WebAsset(dir / "voidcraft_mls.js", "voidcraft_mls.js")),
+            wasm = Some(WebAsset(dir / "voidcraft_mls_bg.wasm", "voidcraft_mls_bg.wasm")), init = WasmInit.Bindgen())
+        }.toSeq
     },
     workerBundle := Def.uncached {
       val out = baseDirectory.value / "out-web"
@@ -2519,6 +2545,14 @@ lazy val workerPage = (project in file("webcheck/worker-page"))
       out
     },
     workerCheck := Def.uncached {
+      val log = streams.value.log
+      voidcraftMlsWeb match {
+        case Some(dir) if !voidcraftMlsComplete(dir) =>
+          sys.error(s"VOIDCRAFT_MLS_WEB names $dir, which has no voidcraft_mls.js and voidcraft_mls_bg.wasm (Voidcraft's scripts/mls-native.sh app builds them)")
+        case Some(dir) => log.info(s"workerCheck: Voidcraft's MLS library from $dir")
+        case None => log.warn("workerCheck: skipping the round trip through Voidcraft's real MLS library: VOIDCRAFT_MLS_WEB is not set " +
+          "(the directory of its web build, voidcraft_mls.js and voidcraft_mls_bg.wasm)")
+      }
       val page = workerBundle.value
       val conv = fileConverter.value
       val cp = (webcheck / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)

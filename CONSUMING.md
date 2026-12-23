@@ -4195,7 +4195,7 @@ val composer = new Composer(draft => chat.send(draft.text, draft.attachments), o
   triggers = List(CompletionTrigger('@'), CompletionTrigger('/', atStart = true)),
   accept = List("image/*", ".txt"), maxSize = Some(10L * 1024L * 1024L))
 composer.size.width := ui.size.width() - 32.0
-composer.busy := chat.replying()            // Send becomes Stop; Enter sends nothing until the reply is done
+composer.busy := chat.replying()            // Stop shows before Send; Enter sends nothing until the reply is done
 composer.enabled := chat.connected()        // out of use: dimmed, read-only, and a screen reader hears it
 composer.placeholder := (if (chat.connected()) "Message" else "Reconnecting…")
 composer.suggestion := chat.nextGuess()     // Option[String]: the app's guess at the next message
@@ -4207,6 +4207,13 @@ composer.commands(Keymap.global)            // Primary+Enter sends, Primary+. st
 - Enter sends, Shift+Enter starts a new line, Primary+Enter sends too. An input method's Enter chooses its words
   (`Platform.keyComposing`) and never sends. On a touch screen (`touch`) Enter starts a new line and the Send button
   sends. While `busy` or out of use, Enter is kept and does nothing.
+- **Stop is a button of its own** (0.1.104, every platform). While `busy`, Stop (`StopButton`, an outline with the stop
+  glyph, quieter than Send's filled circle) shows before Send, far enough from it that their touch targets do not
+  touch. Send never becomes Stop and never moves: it stays last, out of use while `busy`, or saying "Add to queue"
+  where `queueWhileBusy` queues; Stop's room is taken from the field. A press on Send sends or queues, never stops.
+  The arrows go field, Stop, Send and back; Stop focused as the reply ends hands the focus to Send. `onStop`,
+  `stop()`, Primary+. and the stop command are as before. (Until 0.1.103 Send turned into Stop in its place, and a
+  second Send showed beside it while queueing.)
 - The suggestion shows in the accent colour in the empty field, in the placeholder's place. Tab or Right takes it (the
   caret after it), Escape or typing puts it away until the next one. On a touch screen or a remote it is a chip above
   the field. A screen reader is told it has come and how to take it.
@@ -4269,7 +4276,7 @@ composer.queue.attach(q => saved.store(q))
 composer.queueAfterStop @= QueueAfterStop.Drain     // Pause, the default for now, or Drain
 ```
 
-- While `busy`, Enter (or the Send beside Stop, which stays) puts the draft, words and files, at the end of `queue`,
+- While `busy`, Enter (or Send, which says "Add to queue") puts the draft, words and files, at the end of `queue`,
   and the field is empty for the next. An empty draft queues nothing.
 - The queue shows over the field (`DraftQueue`), a chip for each in the order they go: the first line of its words,
   cut short to fit, and how many files go with it. Its handle drags it into another place; Edit takes it back into the
@@ -12407,6 +12414,36 @@ the theme an opaque ground.
 ```scala
 term.theme @= TerminalTheme.of(Theme.palette()).copy(background =
   if (Terminal.seenThrough) Theme.surface().withAlpha(0.7) else Theme.surface())
+```
+
+**A program's painted ground (0.1.104).** The ground shows what is behind only through cells left at the default
+background, so a full-screen program that paints every cell one colour (a Textual app's `48;2` near-black, a vim or
+htop theme) hides it whatever its alpha. `term.paintedGround @= true` (off by default) draws the one background colour
+behind most of the screen's cells at the ground's own alpha, in place of the ground, so the two never add up: the
+colour kept, what is behind showing through it as through the ground. Every other painted colour (a status bar, a row
+lit, the selection), the cursor, reverse video on the default colours and the text stay solid. `paintedColor` (an
+`Option[Color]`, the terminal's to set) is the colour so drawn now.
+
+- **The rule.** Cells are counted over the screen as the view shows it, each by the background it is drawn on; reverse
+  video counts for none. A colour covering over `Terminal.paintedOver` (60%) of them is drawn so at once, from none or
+  in place of another. The one drawn stays while it covers `Terminal.paintedUnder` (40%) or more, and goes once it has
+  been under that for `Terminal.paintedSettle` (0.25 s) on end, so a program clearing its screen to draw it again does
+  not flicker it; leaving or entering the alternate screen (the program ending), `reset()` and `clear()` judge it at
+  once. It is judged once a frame where anything was written, scrolled or resized, after the
+  engine's drawing of that frame, so the cells and the colour under them change in the same picture.
+- **While it is drawn** the whole box is that colour at the ground's alpha, so the few cells a program left at the
+  default background, and the room round the grid, are drawn in it too (on a screen painted whole there are none). A
+  reverse-video cell drawn on that very colour from two colours of its own is drawn translucent with it: the engine
+  draws the two alike.
+- **Where.** It takes effect where the ground is seen through (`Terminal.seenThrough`; `Terminal.whyNotPaintedGround`
+  says why not, the same reason) and has alpha: on an opaque ground, or where nothing is seen through, nothing changes.
+  The same on every platform a terminal runs on (the web, Qt, the JavaFX desktop, Android: xterm.js's DOM renderer in
+  each), the ground then painted by the terminal's page rather than by the embed's box. The terminal says so with
+  `Embed.groundByGuest`, which any embed whose guest paints its own ground can set (false by default): Qt's raster
+  renderer then sees the guest through though the box draws no ground; elsewhere it changes nothing.
+
+```scala
+term.paintedGround @= settings.seeThroughPrograms          // Voidcraft's checkbox under its opacity slider
 ```
 
 Write a program's output in the order the pty gave it. A shell that redraws its line as it is typed (fish with its

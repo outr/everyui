@@ -1763,6 +1763,9 @@ class RenderNode(val el: html.Element) {
       List("selectionchange", "select", "input", "keyup", "pointerup", "focus").foreach(el.addEventListener(_, look))
     case _ => ()
   }
+  /** An embed whose guest paints its ground itself (`Embed.groundByGuest`): nothing to change, its page's clear parts
+    * show what is behind already. */
+  def setGroundByGuest(on: Boolean): Unit = ()
   /** Passed over by a screen reader, with all it holds (`aria-hidden`): what a dialog covers. */
   def setReaderHidden(hidden: Boolean): Unit =
     if (hidden) el.setAttribute("aria-hidden", "true") else el.removeAttribute("aria-hidden")

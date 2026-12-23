@@ -94,7 +94,7 @@ object ChatWords {
   def queueMore: String = word("chat.queueMore")
   /** The ⋮ beside a message holding the actions of its context menu (`Transcript.messageMore`). */
   def messageMore: String = word("chat.messageMore")
-  /** The Send beside Stop while a reply is coming. */
+  /** What Send says while a reply is coming and it adds to the queue (`Composer.queueWhileBusy`). */
   def addToQueue: String = word("chat.addToQueue")
   def edit: String = word("chat.edit")
   def remove: String = word("chat.remove")

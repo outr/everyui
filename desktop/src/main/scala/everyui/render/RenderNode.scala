@@ -1054,6 +1054,9 @@ class RenderNode(val fx: Node) {
       })
     case _ => ()
   }
+  /** An embed whose guest paints its ground itself (`Embed.groundByGuest`): nothing to change, its page's clear parts
+    * show what is behind already. */
+  def setGroundByGuest(on: Boolean): Unit = ()
   /** Passed over by a screen reader, with all it holds (under a dialog): left out of the children of what holds it as
     * JavaFX gives them to a reader (`Related`), which walks the tree by them; what is at a point is still JavaFX's own
     * pick, which a dialog's sheet covers. */

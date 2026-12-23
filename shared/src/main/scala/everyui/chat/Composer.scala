@@ -27,7 +27,9 @@ import reactify.*
   *    (`touch`) Enter starts a new line and the Send button sends. With `enterSends` off, Enter is a new line and
   *    Primary+Enter sends. An input method's Enter chooses its words and never sends. While a reply is coming (`busy`)
   *    the field can still be written in, Enter does nothing (so nothing half written goes out after a reply the person
-  *    has not read), and Send is Stop, heard by `onStop`.
+  *    has not read), and Stop, heard by `onStop`, shows before Send, apart from it and quieter (an outline; Send is the
+  *    filled one). Send never becomes Stop and never moves: it stays last, out of use (or queueing, below), and the room
+  *    Stop takes is the field's. A press on Send sends or queues, never stops, whatever changed under the finger.
   *  - '''Formatting''' (`rich`, off by default): the field shows formatting as formatting (`ComposerRichField`, a
   *    [[everyui.rich.RichTextEditor]]) and the message is its Markdown, so `onSend`, the queue and a draft put back are
   *    Markdown as before. A button beside Send shows or hides its toolbar (`formatting`: bold, italic, underline,
@@ -35,7 +37,7 @@ import reactify.*
   *    chosen in it, and on a phone sits over the field, above the keyboard. Primary+B, I and U, Primary+Shift+X, Primary+E
   *    and Primary+K format as the toolbar does, as does Markdown typed at a line's start ("- ", "1. ", "> ", "```"); in a
   *    list or a block of code Enter goes on with it, and on an empty item ends it. Everything else here is the same.
-  *  - '''Queued messages''' (`queueWhileBusy`, off by default): while a reply comes, Enter (or the Send beside Stop)
+  *  - '''Queued messages''' (`queueWhileBusy`, off by default): while a reply comes, Enter (or Send, saying "Add to queue")
   *    puts the draft, words and files, at the end of `queue`, and the field is empty for the next. The queue shows
   *    over the field ([[DraftQueue]]), a chip for each in the order they go: the first line of its words and how many
   *    files, a handle to drag it into another place (or Alt+Up and Alt+Down), Edit (Enter or E) and Remove (Delete or
@@ -154,7 +156,8 @@ class Composer(onSend: Draft => Unit,
   /** Whether a file's chip opens at all: one this says no to is no button (a zip the app has nothing to show of), and
     * one it says yes to opens as `onAttachmentOpen` says. Every file, by default. */
   val canOpen: Var[Attachment => Boolean] = own(Var((_: Attachment) => true))
-  /** Whether a reply is coming: Send is Stop, and Enter sends nothing. */
+  /** Whether a reply is coming: Stop shows before Send, Send stays where it is and sends nothing (unless it queues,
+    * `queueWhileBusy`), and Enter sends nothing. */
   val busy: Var[Boolean] = own(Var(false))
   /** Whether it is in use at all. */
   val enabled: Var[Boolean] = own(Var(true))
@@ -405,7 +408,8 @@ class Composer(onSend: Draft => Unit,
     b.label := words.add
     b
   }
-  private val sendButton = aside(new SendButton(words.send, words.stop))
+  // Stop, before Send while a reply is coming: a button of its own, never in Send's place
+  private val stopButton = aside(new StopButton(words.stop))
   private val start = Row(tight, middle = true)()
   private val end = Row(tight, middle = true)()
   private val tray = aside(Row(gap, middle = true)())
@@ -430,9 +434,15 @@ class Composer(onSend: Draft => Unit,
     * start and end, and while messages already wait to go (unless the queue is paused). */
   val holding: Val[Boolean] =
     own(Val(queueWhileBusy() && (busy() || awaiting() || (queue().nonEmpty && !queuePaused()))))
-  // the queue shows over the field, and the Send beside Stop while a reply comes
+  // the queue shows over the field, and Send says it adds to the queue while a reply comes
   private val queueShown: Val[Boolean] = own(Val((queueWhileBusy() && queue().nonEmpty) || held().nonEmpty))
   private val queueing: Val[Boolean] = own(Val(queueWhileBusy() && busy()))
+  // Send, always last and in the same place: it sends, or while a reply comes queues ("Add to queue") or is out of use;
+  // it is never Stop
+  private val sendButton = aside(new SendButton(if (queueing()) ChatWords.addToQueue else words.send, words.stop))
+  // Stop and Send, apart by more than a finger's reach of each (their 44 targets do not touch), Send at the end
+  private val stopGap = math.max(gap, Theme.density().of(44.0) - Theme.density().of(36.0) + gap)
+  private val sendPair = aside(Row(stopGap, middle = true)())
   // whether the next queued message may go: the composer idle, nothing it sent still to start and end, not paused
   private val drainable: Val[Boolean] = own(Val(queueWhileBusy() && enabled() && !busy() && !awaiting() &&
     !queuePaused() && queue().nonEmpty))
@@ -446,12 +456,6 @@ class Composer(onSend: Draft => Unit,
     q.position.top := pad()
     q.size.width := card.size.width() - pad() * 2.0
     aside(q)
-  }
-  private lazy val queueButton: SendButton = {
-    val b = new SendButton(ChatWords.addToQueue, words.stop)
-    b.usable := enabled() && sendable()
-    b.pressed.attach(_ => send())
-    aside(b)
   }
   private val queueSpace: Val[Double] = own(Val(if (queueShown()) queueView.size.height() + gap else 0.0))
 
@@ -503,9 +507,11 @@ class Composer(onSend: Draft => Unit,
   moreButton.disabled := !enabled()
   trayPlus.enabled := enabled()
   moreButton.icon.icon := (if (trayOpen()) closeGlyph else addGlyph)
-  sendButton.usable := enabled() && (busy() || sendable())
-  sendButton.stopping := busy()
-  sendButton.pressed.attach(_ => if (busy()) stop() else send())
+  // (a press on Send only ever sends or queues: it reads nothing of `busy` to stop)
+  sendButton.usable := enabled() && sendable() && (!busy() || queueWhileBusy())
+  sendButton.pressed.attach(_ => send())
+  stopButton.usable := enabled()
+  stopButton.pressed.attach(_ => stop())
   start.opacity := (if (enabled()) 1.0 else outOfUse)
   end.opacity := (if (enabled()) 1.0 else outOfUse)
   tray.opacity := (if (enabled()) 1.0 else outOfUse)
@@ -682,6 +688,11 @@ class Composer(onSend: Draft => Unit,
   queueShown.attach(on =>
     if (on) chipRow.exitAction(Key.ArrowUp, () => queueView.focusLast()) else chipRow.dropExit(Key.ArrowUp))
   arrange()
+  // Stop shows while a reply comes and goes with it; the focus on it as it goes is given to Send first, never to nothing
+  busy.attach { on =>
+    if (!on && stopButton.focused()) sendButton.focus()
+    arrange()
+  }
 
   // --- the queue -------------------------------------------------------------------------------------------------
   queueShown.attach { on =>
@@ -689,7 +700,6 @@ class Composer(onSend: Draft => Unit,
     if (on) card.children @= queueView +: card.children()
     else if (queueMade) card.children -= queueView
   }
-  queueing.attach(_ => arrange())
   queue.attach { q =>
     // a message that left the queue (sent, taken off, or cleared by the app) lets its files' pictures go
     if (!shuffling) letGo(waiting.flatMap(_.attachments))
@@ -819,8 +829,7 @@ class Composer(onSend: Draft => Unit,
     if (enabled() && attachable()) add(files))
 
   // --- where the arrows go, for a remote and for the parts that are not the field --------------------------------------
-  field.exitFocus(Key.ArrowRight, sendButton)
-  sendButton.exitFocus(Key.ArrowLeft, field)
+  // (the field, Stop and Send: `arrange` sets them as Stop shows or goes)
   chip.exitFocus(Key.ArrowDown, field)
   plusButton.exitFocus(Key.ArrowRight, field)
   moreButton.exitFocus(Key.ArrowRight, field)
@@ -1144,8 +1153,22 @@ class Composer(onSend: Draft => Unit,
     if (richOn()) end.children += formatButton
     if (emojiPicker() && !emojiInMenu() && !remote) end.children += emojiButton
     if (trailing.children().nonEmpty) end.children += trailing
-    if (queueing()) end.children += queueButton
-    end.children += sendButton
+    // Stop and Send last, Send at the very end: the row grows to the left as Stop shows, so Send stays where it is
+    sendPair.children.clear()
+    if (busy()) sendPair.children += stopButton
+    sendPair.children += sendButton
+    end.children += sendPair
+    // the arrows from the field to Stop to Send, and back; to Send alone while there is no Stop
+    if (busy()) {
+      field.exitFocus(Key.ArrowRight, stopButton)
+      stopButton.exitFocus(Key.ArrowLeft, field)
+      stopButton.exitFocus(Key.ArrowRight, sendButton)
+      sendButton.exitFocus(Key.ArrowLeft, stopButton)
+    }
+    else {
+      field.exitFocus(Key.ArrowRight, sendButton)
+      sendButton.exitFocus(Key.ArrowLeft, field)
+    }
   }
 
   // the focusable parts under `slot` out of the focus's way while the composer is out of use, and back after

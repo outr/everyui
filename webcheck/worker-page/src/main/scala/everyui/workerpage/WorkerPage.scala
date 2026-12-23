@@ -171,6 +171,8 @@ object WorkerPage {
         check(s"a framed view's source ${i + 1} of three in a row, a document of its own ($at), said ready and was shown",
           ok && at.contains("s=" + (i + 1).toString + "#"))
       }
+      // Voidcraft's real MLS library, where the build was given it and the check asks for it (`?mls`)
+      _ <- if (dom.window.location.search.contains("mls")) MlsRound.run(check) else Task.unit
     } yield say("done")
     all.attempt.map {
       case Failure(e) => say("FAILED the checks threw " + e)

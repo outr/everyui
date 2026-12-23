@@ -756,14 +756,15 @@ void restyleLater() {
 // first frame.
 
 // whether guest `g`'s page asks to be seen through under raster: an embed's where its own box's ground is set and
-// is not opaque (a terminal's translucent theme); never a call's tile, nor a WebView's (one drawn clear and laid over
+// is not opaque (a terminal's translucent theme), or where its guest paints that ground itself and the box draws none
+// (EUI_GUEST_GROUND: a terminal's painted ground); never a call's tile, nor a WebView's (one drawn clear and laid over
 // the window first showed neither the boxes under it nor the colour it sits on, but its ground over a colour of its own,
 // and came right only once something had covered it and gone: QtSeeThroughSpec. It is drawn as before, on the colour it
 // sits on, and WebView.seenThrough says so under raster)
 bool wantsThrough(Guest *g) {
   if (!g->view || !g->page || g->isTile || g->isPage) return false;
   const Node *n = node(g->id);
-  return n && (n->background.isValid() || n->gradient.kind) && ground(*n).alpha() < 255;
+  return n && (n->guestGround || ((n->background.isValid() || n->gradient.kind) && ground(*n).alpha() < 255));
 }
 
 // whether node `n` draws anything of its own, rather than only holding what does: a box with no ground, border or

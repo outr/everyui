@@ -97,8 +97,29 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
   /** How many lines that have gone off the top are kept to scroll back to: `TerminalOptions.scrollback` (1000) to
     * begin with, and changed as it runs. Each line kept costs the engine its cells, about 7 MB for 5000 lines. */
   val scrollback: Var[Int] = own(Var(options.scrollback))
+  /** Whether what is behind shows through a full-screen program's painted background too, off to begin with. A
+    * translucent ground (`theme`'s `background` with alpha) shows what is behind only where a cell keeps the default
+    * background, so a program that paints every cell one colour (a Textual app's `48;2` near-black) hides it whatever
+    * the alpha. On, the one colour behind most of the screen's cells (`Terminal.paintedOver`) is drawn at the ground's
+    * alpha in place of the ground, so the two never add up, while every other painted colour (a status bar, a row
+    * lit, the selection), the cursor, reverse video on the default colours and the text stay solid. It follows the
+    * screen as it is drawn: the program ending, the alternate screen, the theme, a resize. It takes effect only where
+    * it shows (`Terminal.seenThrough`, a ground with alpha): elsewhere nothing changes. (0.1.104) */
+  val paintedGround: Var[Boolean] = own(Var(false))
+  /** The program's colour drawn at the ground's alpha now (`paintedGround`), None while none is. The terminal's to set. */
+  val paintedColor: Var[Option[everyui.Color]] = own(Var(None))
   /** Whether a clicked link is also opened in the platform's browser (`Platform.openUrl`). */
   var openLinks: Boolean = true
+
+  // whether the guest paints the ground (`paintedGround` in force): the embed's own ground is then clear, so the
+  // colour drawn in place of it is the only one under those cells
+  private val groundPainted: Val[Boolean] =
+    own(Val(paintedGround() && ready() && Terminal.paintsGround(theme().background)))
+  // what the guest is told of it: the ground and the rule while in force, nothing otherwise
+  private val groundSaid: Val[String] = own(Val(
+    if (groundPainted()) TerminalWire.ground(theme().background, Terminal.paintedOver, Terminal.paintedUnder,
+      Terminal.paintedSettle)
+    else ""))
 
   private val waiting = new StringBuilder
   // who asked for the text (`read`), answered in turn
@@ -111,7 +132,9 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
   private val utf8 = new Utf8Stream
 
   if (live) {
-    backgroundColor := theme().background
+    backgroundColor := (if (groundPainted()) everyui.Color.Clear else theme().background)
+    groundByGuest := groundPainted()
+    groundSaid.attach(payload => if (made) say("ground", payload))
     semantics @= Semantics("region", label = "Terminal")
     hear(text => TerminalWire.parse(text).foreach { case (name, from, payload) => if (from == id) receive(name, payload) })
     guestFocus = on => if (made) {
@@ -282,6 +305,7 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
         onResize @= s
       }
     }
+    else if (name == "painted") paintedColor @= (if (payload.isEmpty) None else Some(everyui.Color.fromHex(payload)))
     else if (name == "title") title @= payload
     else if (name == "bell") onBell @= (())
     else if (name == "back") payload.toIntOption.foreach(scrolledBack @= _)
@@ -321,6 +345,24 @@ object Terminal {
   /** Why what is behind a terminal does not show through its translucent ground here, None where it does. */
   def whyNotSeenThrough: Option[String] = Embed.whyNotSeenThrough
 
+  /** Why a program's painted background does not follow the ground (`Terminal.paintedGround`) here, None where it
+    * does: wherever the ground is seen through (`whyNotSeenThrough`), the same drawing on every engine. (0.1.104) */
+  def whyNotPaintedGround: Option[String] = whyNotSeenThrough
+
+  /** The share of the screen's cells one painted background must cover to be drawn at the ground's alpha
+    * (`Terminal.paintedGround`): over 60%, at once, from none or from another colour. */
+  var paintedOver: Double = 0.6
+  /** The share under which the colour drawn at the ground's alpha stops being: under 40%, for `paintedSettle` seconds
+    * on end (a program clearing its screen to draw it again never flickers it off), or at once as the screen changes
+    * (the alternate screen left or entered, the terminal reset). Between the two it stays as it is. */
+  var paintedUnder: Double = 0.4
+  /** How long, in seconds, the colour stays under `paintedUnder` before it stops being drawn so. */
+  var paintedSettle: Double = 0.25
+
+  /** Whether a terminal on `background` paints its ground itself while `paintedGround` is on: where the ground is seen
+    * through and has alpha (on an opaque one nothing would show through, and nothing changes). */
+  private[terminal] def paintsGround(background: everyui.Color): Boolean = seenThrough && background.alphaInt < 255
+
   /** Why a terminal does not run as it is under the page's strict policy (`everyui.security.StrictPolicy`), None where
     * the page is not strict: xterm.js writes its look as `<style>` elements and style attributes of its own, which a
     * `style-src` without `'unsafe-inline'` refuses. Its scripts are files and it makes no worker, markup or code from
@@ -337,7 +379,7 @@ object Terminal {
   /** Where the terminal's files are: served next to the app's page on the web (`everyui-terminal/<version>/`, relative
     * to it, or a whole address), read from the classpath on the desktop, and from the APK's assets on Android. */
   var site: EmbedSite = EmbedSite(embedName, "everyui-terminal/" + version, "host.html",
-    List("xterm.js", "addon-fit.js", "addon-web-links.js", "bridge/terminal_bridge.js?v=replay-1"))
+    List("xterm.js", "addon-fit.js", "addon-web-links.js", "bridge/terminal_bridge.js?v=ground-1"))
 
   /** How many characters written to a terminal not yet made (one in a tab never shown) wait for it: past it, the
     * oldest half goes, from the start of a line, and the terminal says how much as it is first drawn (`dropped`). The

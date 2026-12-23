@@ -90,6 +90,8 @@ struct Node {
   int headingLevel = 0;
   // passed over by a screen reader, with all it holds (EUI_READER_HIDDEN: what a dialog covers)
   bool readerHidden = false;
+  // an embed whose guest paints its ground itself, its own box drawing none (EUI_GUEST_GROUND: Embed.groundByGuest)
+  bool guestGround = false;
   // what its motion moves (eui_motion): an offset from where it is placed, and in place of its own turn, opacity and
   // scale while it runs
   QObject *motion = nullptr;

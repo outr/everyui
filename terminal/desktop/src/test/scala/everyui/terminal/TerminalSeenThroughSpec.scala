@@ -9,6 +9,7 @@ class TerminalSeenThroughSpec extends TerminalFxSpec {
   "A terminal on the JavaFX desktop" should {
     "be seen through, with no reason it is not, as every embed is" in {
       fx((Terminal.seenThrough, Terminal.whyNotSeenThrough)) shouldBe ((true, None))
+      fx(Terminal.whyNotPaintedGround) shouldBe None
       fx((Embed.seenThrough, Embed.whyNotSeenThrough)) shouldBe ((true, None))
     }
   }

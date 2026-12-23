@@ -111,6 +111,12 @@ class RichComposerSpec extends FxSpec {
         press(KeyCode.ENTER)
         sent shouldBe Nil
         fx(c.text()) shouldBe "Next"
+        // Stop a button of its own before Send, which stays last and out of use; gone with the reply
+        val parts = fx(under[Component](c).filter(p => p.isInstanceOf[StopButton] || p.isInstanceOf[SendButton]))
+        fx(parts.map(_.kind)) shouldBe Vector("StopButton", "SendButton")
+        fx(under[SendButton](c).head.usable()) shouldBe false
+        fx(c.busy @= false)
+        fx(under[StopButton](c)).isEmpty shouldBe true
         done(c)
       }
       "take the suggestion with Tab" in {

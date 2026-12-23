@@ -30,6 +30,12 @@ class TerminalWireSpec extends AnyWordSpec with Matchers {
         "[{\"key\":\"=\",\"ctrl\":true,\"meta\":false,\"alt\":false,\"shift\":false}," +
           "{\"key\":\"space\",\"ctrl\":false,\"meta\":true,\"alt\":false,\"shift\":true}]"
     }
+    "write a painted ground's rule as the guest takes it" in {
+      TerminalWire.ground(Color.fromHex("1e1e2e").withAlpha(0.4), 0.6, 0.4, 0.25) shouldBe
+        "{\"on\":true,\"background\":\"rgba(30, 30, 46, 0.4)\",\"alpha\":0.4,\"over\":0.6,\"under\":0.4,\"settle\":250}"
+      Terminal.paintsGround(Color.fromHex("1e1e2e").withAlpha(0.4)) shouldBe Terminal.seenThrough
+      Terminal.paintsGround(Color.fromHex("1e1e2e")) shouldBe false
+    }
     "write a theme as xterm.js takes it" in {
       val json = TerminalWire.theme(TerminalTheme.of(Palette.dark))
       json should include("\"background\":\"#1e1e1e\"")

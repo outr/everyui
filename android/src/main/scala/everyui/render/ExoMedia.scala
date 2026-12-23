@@ -547,7 +547,7 @@ class ExoMedia(frame: Option[VideoFrame]) {
             val label = Option(format.label).map(_.trim).getOrElse("")
             // a text track says what it is written in, as the Flutter menu names it: two English tracks, one SRT
             // and one PGS, are otherwise the same line twice
-            val written = if (kind == MediaTrack.Text) ExoMedia.written(format.sampleMimeType) else ""
+            val written = if (kind == MediaTrack.Text) ExoMedia.written(ExoMedia.textType(format)) else ""
             List(MediaTrack(g.toString + ":" + t.toString, kind, language, label, written))
           }
         }
@@ -1060,6 +1060,15 @@ object ExoMedia {
   }
 
   /** What a text track is written in, from its sample type, as the Flutter menu names it; "" for anything else. */
+  /** The type a text track is written in: Media3 (1.4 on) parses subtitles as it extracts them, an embedded one's or a
+    * sidecar's, and says the track is its own cues (`application/x-media3-cues`), the type it was written in (SubRip,
+    * VobSub, PGS) moved to its codecs. */
+  def textType(format: androidx.media3.common.Format): String = {
+    import androidx.media3.common.MimeTypes
+    if (format.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES && format.codecs != null) format.codecs
+    else format.sampleMimeType
+  }
+
   def written(mime: String): String = {
     import androidx.media3.common.MimeTypes
     if (mime == null) ""

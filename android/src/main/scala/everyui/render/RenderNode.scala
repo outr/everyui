@@ -1549,6 +1549,9 @@ class RenderNode(val view: View) {
   }
   /** What shows its description on the screen: Android has no relation for one; its own description says it. */
   def setDescribedBy(by: Option[RenderNode]): Unit = ()
+  /** An embed whose guest paints its ground itself (`Embed.groundByGuest`): nothing to change, its page's clear parts
+    * show what is behind already. */
+  def setGroundByGuest(on: Boolean): Unit = ()
   // how much it mattered to TalkBack before a dialog covered it (`setReaderHidden`), given back as the dialog closes
   private var importance: Option[Int] = None
   /** Passed over by TalkBack, with all it holds: what a dialog covers. */

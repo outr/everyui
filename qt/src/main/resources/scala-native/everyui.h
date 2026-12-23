@@ -40,6 +40,8 @@ enum eui_prop {
   EUI_CONTAINED,
   // passed over by a screen reader, with all it holds (Component.readerHidden: what a dialog covers)
   EUI_READER_HIDDEN,
+  // an embed whose guest paints its ground itself: seen through as though its own box had a translucent one (Embed.groundByGuest)
+  EUI_GUEST_GROUND,
   // words (eui_set_str, eui_get_str)
   EUI_TEXT_P = 40, EUI_COLOR, EUI_BACKGROUND, EUI_FONT_FAMILY, EUI_IMAGE_P, EUI_PLACEHOLDER, EUI_TEXT_ALIGN,
   EUI_TOOLTIP, EUI_CURSOR, EUI_A11Y_LABEL, EUI_A11Y_ROLE, EUI_VALUE, EUI_BORDER_COLOR, EUI_SHADOW, EUI_TEXT_SHADOW,

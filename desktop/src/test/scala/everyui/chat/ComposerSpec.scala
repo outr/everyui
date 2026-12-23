@@ -3,7 +3,7 @@ package everyui.chat
 import com.sun.javafx.scene.input.DragboardHelper
 import com.sun.javafx.tk.TKClipboard
 import everyui.async.Task
-import everyui.event.{PointerEvent, PointerKind}
+import everyui.event.{Key, PointerEvent, PointerKind}
 import everyui.focus.Focus
 import everyui.{FxSpec, ui}
 import javafx.scene.input.{DataFormat, DragEvent, KeyCode, KeyEvent, TransferMode}
@@ -54,6 +54,12 @@ class ComposerSpec extends FxSpec {
     }
     found
   }
+
+  private def click(c: everyui.component.Component): Unit = fx(c.event.click @= PointerEvent(PointerKind.Click, 0.0, 0.0))
+
+  // where an arrow `key` from `from` goes, as the composer stated it (read on the FX thread)
+  private def exit(from: everyui.component.Container, key: Key): Option[everyui.component.Component] =
+    from.statedExit(key).collect { case everyui.focus.FocusExit.To(t) => t }
 
   "A suggestion" should {
     "show in the empty field and be taken by Tab, the caret after it" in {
@@ -153,7 +159,7 @@ class ComposerSpec extends FxSpec {
       sent.map(_.text) shouldBe List("Hello")
       fx(c.text()) shouldBe ""
     }
-    "do nothing while a reply comes, and Send be Stop" in {
+    "do nothing while a reply comes, Send out of use and never Stop, Stop a button of its own" in {
       val c = make()
       fx {
         c.busy @= true
@@ -162,7 +168,18 @@ class ComposerSpec extends FxSpec {
       press(KeyCode.ENTER)
       sent shouldBe Nil
       fx(c.text()) shouldBe "Next"
-      fx(under[SendButton](c).foreach(_.event.click @= PointerEvent(PointerKind.Click, 0.0, 0.0)))
+      val send = fx(under[SendButton](c))
+      send.length shouldBe 1
+      fx(send.head.usable()) shouldBe false
+      fx(send.head.semantics().label) shouldBe "Send"
+      click(send.head)
+      stops shouldBe 0
+      sent shouldBe Nil
+      fx(c.text()) shouldBe "Next"
+      val stop = fx(under[StopButton](c))
+      stop.length shouldBe 1
+      fx(stop.head.semantics().label) shouldBe "Stop"
+      click(stop.head)
       stops shouldBe 1
     }
     "do nothing while it is out of use, the field taking no typing" in {
@@ -177,6 +194,82 @@ class ComposerSpec extends FxSpec {
       fx(Focus.focused()) shouldBe Some(c.field)
       fx(c.enabled @= true)
       fx(c.field.field.get.node.fx.asInstanceOf[javafx.scene.control.TextArea].isEditable) shouldBe true
+    }
+  }
+
+  "Stop and Send" should {
+    "keep Send where it is as Stop shows and goes, the field giving Stop its room" in {
+      val c = make()
+      fx(c.text @= "Hello")
+      val send = fx(under[SendButton](c).head)
+      eventually(send.absoluteLeft > c.size.width() / 2.0) shouldBe true
+      val (left, top, wide) = fx((send.absoluteLeft, send.absoluteTop, c.field.size.width()))
+      fx(c.busy @= true)
+      eventually(under[StopButton](c).nonEmpty && c.field.size.width() < wide) shouldBe true
+      fx(math.abs(send.absoluteLeft - left) + math.abs(send.absoluteTop - top)) should be < 0.001
+      fx(under[SendButton](c).last eq send) shouldBe true
+      fx(c.busy @= false)
+      eventually(under[StopButton](c).isEmpty && math.abs(c.field.size.width() - wide) < 0.001) shouldBe true
+      fx(math.abs(send.absoluteLeft - left) + math.abs(send.absoluteTop - top)) should be < 0.001
+    }
+    "show Stop before Send, apart from it by more than their 44 targets' reach, quieter than Send" in {
+      val c = make()
+      fx {
+        c.text @= "Hello"
+        c.busy @= true
+      }
+      eventually(under[StopButton](c).nonEmpty) shouldBe true
+      val stop = fx(under[StopButton](c).head)
+      val send = fx(under[SendButton](c).head)
+      eventually(stop.absoluteLeft + stop.size.width() < send.absoluteLeft) shouldBe true
+      val (stopRight, sendLeft, stopWide, sendWide) =
+        fx((stop.absoluteLeft + stop.size.width(), send.absoluteLeft, stop.size.width(), send.size.width()))
+      // each reaches (44 - its width) / 2 past its edges: what lies between them is more than both reaches
+      (sendLeft - stopRight) should be > ((44.0 - stopWide) / 2.0 + (44.0 - sendWide) / 2.0)
+      fx(math.abs((stop.absoluteTop + stop.size.height() / 2.0) - (send.absoluteTop + send.size.height() / 2.0))) should be < 0.001
+      // an outline, where Send is the filled one
+      fx(stop.borderWidth()) should be > 0.0
+      fx(send.borderWidth()) shouldBe 0.0
+      // and the focus goes field, Stop, Send
+      val order = fx(Focus.candidates(c).filter(p => (p eq c.field) || (p eq stop) || (p eq send)))
+      order.map(p => if (p eq c.field) "field" else if (p eq stop) "stop" else "send") shouldBe
+        Vector("field", "stop", "send")
+    }
+    "take the arrows field, Stop, Send and back, and field, Send without Stop" in {
+      val c = make()
+      val send = fx(under[SendButton](c).head)
+      fx(exit(c.field, Key.ArrowRight)) shouldBe Some(send)
+      fx(exit(send, Key.ArrowLeft)) shouldBe Some(c.field)
+      fx(c.busy @= true)
+      val stop = fx(under[StopButton](c).head)
+      fx(exit(c.field, Key.ArrowRight)) shouldBe Some(stop)
+      fx(exit(stop, Key.ArrowRight)) shouldBe Some(send)
+      fx(exit(send, Key.ArrowLeft)) shouldBe Some(stop)
+      fx(exit(stop, Key.ArrowLeft)) shouldBe Some(c.field)
+      fx(c.busy @= false)
+      fx(exit(c.field, Key.ArrowRight)) shouldBe Some(send)
+      fx(exit(send, Key.ArrowLeft)) shouldBe Some(c.field)
+    }
+    "send what a press on Send began, as the reply started under the finger, and never stop" in {
+      val c = make()
+      fx(c.text @= "Go")
+      val send = fx(under[SendButton](c).head)
+      fx(c.busy @= true)
+      fx(c.busy @= false)
+      click(send)
+      sent.map(_.text) shouldBe List("Go")
+      stops shouldBe 0
+    }
+    "give the focus to Send when Stop goes while it has it" in {
+      val c = make()
+      fx(c.busy @= true)
+      val stop = fx(under[StopButton](c).head)
+      val send = fx(under[SendButton](c).head)
+      fx(stop.focus())
+      eventually(Focus.focused().exists(_ eq stop)) shouldBe true
+      fx(c.busy @= false)
+      fx(under[StopButton](c)).isEmpty shouldBe true
+      eventually(Focus.focused().exists(_ eq send)) shouldBe true
     }
   }
 

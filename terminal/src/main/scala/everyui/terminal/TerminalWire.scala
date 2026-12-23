@@ -47,6 +47,13 @@ object TerminalWire {
     "selectionInactiveBackground" -> color(t.selection.withAlpha(t.selection.alpha * 0.6))) ++
     ansiNames.indices.filter(_ < t.ansi.size).map(i => ansiNames(i) -> color(t.ansi(i))))*)
 
+  /** A painted ground in force (`Terminal.paintedGround`), as the guest takes it: the ground it paints itself, its alpha,
+    * and the rule (the share over which a colour is drawn at that alpha, under which it stops, and how long, in ms,
+    * it is under before it does). */
+  def ground(background: Color, over: Double, under: Double, settle: Double): String = obj(
+    "on" -> bool(true), "background" -> color(background), "alpha" -> num(background.alpha), "over" -> num(over),
+    "under" -> num(under), "settle" -> num(math.round(settle * 1000.0).toDouble))
+
   /** Chords as the guest matches them: the key's name lowercased ("space" for the space bar), and the modifiers as
     * this platform resolves them. */
   def chords(chords: List[(String, Boolean, Boolean, Boolean, Boolean)]): String =

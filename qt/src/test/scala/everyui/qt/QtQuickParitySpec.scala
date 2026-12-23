@@ -29,6 +29,14 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
     QtOnDisplay.decode(file)
   }
 
+  /** How many times a node has been given a picture's pixels (`eui_image_report`'s shown, decoded off the drawing thread,
+    * and there, read on it). */
+  private def picturesTaken: Long = {
+    val report = Abi.eui_image_report()
+    def count(word: String): Long = (word + " (\\d+)").r.findFirstMatchIn(report).map(_.group(1).toLong).getOrElse(0L)
+    count("shown") + count("there")
+  }
+
   /** Where `quick` differs from `raster` past anti-aliasing (QtPixels). */
   private def unlike(raster: (Array[Int], Int, Int), quick: (Array[Int], Int, Int), limit: Int = 8): List[String] =
     QtPixels.unlike(raster, quick, limit, close, slack)
@@ -268,6 +276,7 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
         box(tinted, 20, 20, 50, 50, "#000000")
         tinted.setTint("#4000ff80")
         tinted.setBlur(3.0)
+        val taken = picturesTaken
         val pic = Nodes.image("/images/everyui-mark.png", 96, 96)
         pic.setX(20)
         pic.setY(160)
@@ -282,6 +291,13 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
         rounded.setBoxClip(true, 120.0, 90.0)
         box(rounded, -10, -10, 60, 60, "#ffffff")
         rounded.setBlur(4.0)
+        // the picture given to its node before the two are drawn: it is decoded off the drawing thread, and under load
+        // (a gate at a load of 40) it came after the blur's first frames, whose layers quick then drew again only from
+        // what had changed in each (EuiEffectItem's Drawn: the second pass holds the first's picture); the frames pumped
+        // here draw the blur first without it, as there, and the comparison is of the picture blurred, never of none
+        withClue("the blurred picture was not decoded in 10 s: ") {
+          Progress.pumped(10.0)(picturesTaken > taken) shouldBe true
+        }
       } shouldBe Nil
     }
 

@@ -4822,6 +4822,12 @@ void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
     case EUI_ITALIC: if (n->italic != (v != 0)) { n->italic = v != 0; restyle(id); } break;
     case EUI_TAB_SIZE: if (n->tabSize != v) { n->tabSize = v; restyle(id); } break;
     case EUI_HEADING_LEVEL: n->headingLevel = v; break;
+    case EUI_GUEST_GROUND:   // (whether its guest is seen through is settled again, as for its ground)
+      if (n->guestGround != (v != 0)) {
+        n->guestGround = v != 0;
+        backdropChanged();
+      }
+      break;
     case EUI_READER_HIDDEN:
       if (n->readerHidden != (v != 0)) {
         n->readerHidden = v != 0;

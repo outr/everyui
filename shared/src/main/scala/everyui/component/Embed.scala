@@ -37,6 +37,11 @@ class Embed(val name: String, val site: EmbedSite = null, fallback: => Component
   /** Where the focus goes when the guest hands it out; none leaves the key to do what it does anywhere else. */
   val exit: Var[Option[Component]] = own(Var(None))
 
+  /** Whether the guest paints this embed's ground itself while its box draws none (`backgroundColor` clear): what is
+    * behind is seen through the guest as though the box had a translucent ground. Only Qt's raster renderer needs to
+    * be told; elsewhere a guest's clear parts show what is behind anyway. (0.1.104) */
+  val groundByGuest: Var[Boolean] = own(Var(false))
+
   /** What the guest does as the app's focus arrives here (true) or leaves (false). */
   var guestFocus: Boolean => Unit = _ => ()
 
@@ -86,6 +91,7 @@ class Embed(val name: String, val site: EmbedSite = null, fallback: => Component
   private var fromGuest = false
 
   if (live) {
+    groundByGuest.attach(on => node.setGroundByGuest(on))
     focusable @= true
     clickFocus @= true
     focused.attach { on =>

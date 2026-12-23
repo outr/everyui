@@ -690,6 +690,8 @@ class RenderNode(val sg: SGNode) {
   }
   /** Passed over by VoiceOver, with all it holds (its view's accessibilityElementsHidden): what a dialog covers. */
   def setReaderHidden(hidden: Boolean): Unit = uiReaderHidden(sg, hidden)
+  /** An embed whose guest paints its ground itself (`Embed.groundByGuest`): no guest runs here. */
+  def setGroundByGuest(on: Boolean): Unit = ()
   /** What shows its name on the screen: UIKit has no relation for it, so its words name this one's view where it has no
     * name of its own, as the focus lands (`readerFocus`). */
   def setLabelledBy(label: Option[RenderNode]): Unit = reading().labeller = label

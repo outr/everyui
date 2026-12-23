@@ -5,6 +5,7 @@
 
 #include <QPointer>
 #include <QQuickWindow>
+#include <QSGDynamicTexture>
 #include <QSGTextureProvider>
 
 namespace eui {
@@ -41,6 +42,9 @@ public:
   QSGTexture *blank = nullptr;
   std::atomic<bool> *waiting = nullptr;   // its item's: drawn with no picture of the layer's yet
   std::atomic<bool> *fresh = nullptr;     // its item's: the layer's picture to be rendered anew (EuiEffectItem::renew)
+  // a blur's second pass: the first pass's layer, the item's own picture, which its own layer holds through the first
+  // pass's effect
+  QPointer<QSGTextureProvider> inner;
   Drawn() { setFlag(UsePreprocess); }
   ~Drawn() override {
     setTexture(nullptr, false);
@@ -58,6 +62,17 @@ public:
     // texture holds its own item's pixels whatever its memory held before, not only once something in the layer changes.
     // (A blur's first pass is drawn inside its second's layer: renewing both, the second's grab runs this for the first)
     if (now && fresh && fresh->exchange(false)) QMetaObject::invokeMethod(now, "markDirtyTexture", Qt::DirectConnection);
+    // a blur's second pass: the first pass's layer drawn again where what the item holds changed, and then this pass's
+    // layer too, which holds that picture through the first pass's effect. A layer is drawn again only as something in
+    // it changes, and nothing in the second's does as the first's picture is drawn anew (the first pass's effect draws
+    // the same texture): a picture decoded after the blur's first frame (QtQuickParitySpec's, under load) stayed blank,
+    // as did any change in a blurred box, until something renewed both passes
+    if (inner)
+      if (auto *first = qobject_cast<QSGDynamicTexture *>(inner->texture()); first && first->updateTexture()) {
+        quickCounts.layers++;
+        quickCounts.layerPixels += uint64_t(first->textureSize().width()) * first->textureSize().height();
+        if (now) QMetaObject::invokeMethod(now, "markDirtyTexture", Qt::DirectConnection);
+      }
     setTexture(now ? now : blank, false);
     setFlag(UsePreprocess);   // (setTexture leaves it as it found an owned texture)
     EuiPictureNode::preprocess();
@@ -104,6 +119,10 @@ QSGNode *EuiEffectItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
   drawn->waiting = &waiting;
   drawn->fresh = &fresh;
   drawn->source = source;
+  // (the second pass's source item is the first pass's effect, whose source is the item's own layer)
+  QQuickItem *first = pass == 2 ? qvariant_cast<QQuickItem *>(source->property("sourceItem")) : nullptr;
+  QQuickItem *firstSource = of(first) ? sourceOf(first) : nullptr;
+  drawn->inner = firstSource ? firstSource->textureProvider() : nullptr;
   if (!provider->texture()) waiting = true;
   if (!drawn->texture()) drawn->setTexture(provider->texture() ? provider->texture() : drawn->blank, false);
   const Treatment t = treatment(id);

@@ -7,14 +7,15 @@ import everyui.font.MaterialIcon
 import everyui.theme.{FocusLook, Icons, Theme}
 import reactify.*
 
-/** A [[Composer]]'s round button at the end of its line: Send, filled in the accent while there is something to send;
-  * Stop while a reply is coming (`stopping`). Out of use (`usable` false) it is muted, and a press does nothing. Its labels are read where they are said, so words of
+/** A [[Composer]]'s round button at the end of its line: Send, filled in the accent while there is something to send.
+  * The composer never makes it Stop (its Stop is a [[StopButton]] of its own before it); `stopping` turns one an app
+  * places itself into a Stop in the same look. Out of use (`usable` false) it is muted, and a press does nothing. Its labels are read where they are said, so words of
   * the language in use follow a change of it. */
 class SendButton(sendLabel: => String, stopLabel: => String, points: Double = Theme.density().of(36.0))
   extends Container {
   /** Whether a press does anything. */
   val usable: Var[Boolean] = own(Var(false))
-  /** Whether it stops rather than sends. */
+  /** Whether it stops rather than sends (never so in a [[Composer]]). */
   val stopping: Var[Boolean] = own(Var(false))
   /** A press, while it is usable. */
   val pressed: Channel[Unit] = Channel[Unit]

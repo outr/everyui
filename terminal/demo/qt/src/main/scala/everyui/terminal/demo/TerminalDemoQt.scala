@@ -7,7 +7,8 @@ import everyui.render.Platform
   * window `--after=` seconds in (6 by default) and ends; with `--check=stream`, once the stream has been written and
   * read (TerminalStreamCheck). `--check=replies` (TerminalRepliesCheck), `--check=stream` (TerminalStreamCheck),
   * `--check=wheel` (TerminalWheelCheck) and `--check=first` (TerminalFirstCheck: how long the first text takes to show,
-  * `--readahead=0` without the guest's files read ahead) run a check's terminal instead of the demo; `--busy=<ms>` keeps
+  * `--readahead=0` without the guest's files read ahead) and `--check=ground` (TerminalGroundCheck: a program's painted
+  * ground at the ground's alpha) run a check's terminal instead of the demo; `--busy=<ms>` keeps
   * the drawing thread held that long a turn from the start (QtWalk.busy). */
 object TerminalDemoQt {
   /** When the program started, for a check that measures from it (`System.nanoTime`). */
@@ -23,6 +24,7 @@ object TerminalDemoQt {
       else if (check.contains("stream")) TerminalStreamCheck.run()
       else if (check.contains("wheel")) TerminalWheelCheck.run()
       else if (check.contains("first")) TerminalFirstCheck.run()
+      else if (check.contains("ground")) TerminalGroundCheck.run()
       else TerminalDemo.run()
       Host.args.get("shot").foreach { file =>
         def shoot(): Unit = {
