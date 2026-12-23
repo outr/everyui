@@ -38,11 +38,13 @@ object DataPushNotice {
   }
 
   /** `message` with the tag, path and group of `sent` (the data push it was made from) where it names none of its own:
-    * the server's tag for the conversation stays the one a later message or a close (`{"close": tag}`) finds. */
+    * the server's tag for the conversation stays the one a later message or a close (`{"close": tag}`) finds.
+    * Where the push names who it is for (`onlyFor`), so does the message, whatever it said itself. */
   def completed(sent: Map[String, String], message: PushMessage): PushMessage = {
     val some = (k: String) => Some(sent.getOrElse(k, "").trim).filter(_.nonEmpty)
     message.copy(tag = message.tag.orElse(some("tag")), path = message.path.orElse(some("path")),
-      group = message.group.orElse(some("group")))
+      group = message.group.orElse(some("group")),
+      onlyFor = Some(sent.getOrElse(PushMessage.onlyForKey, "")).filter(_.nonEmpty).getOrElse(message.onlyFor))
   }
 
   /** Whether `message` has anything to show: a title, a body or a picture inside it. */

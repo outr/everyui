@@ -27,8 +27,13 @@ object AudioAccess {
 
   def playable(): Boolean = true
 
-  def capture(rate: Int, echoCancellation: Boolean, opened: Int => Unit, heard: Array[Float] => Unit,
-              ended: CaptureEnd => Unit): () => Unit = {
+  /** Whether the device has an AcousticEchoCanceler. */
+  def cancelsEcho(): Boolean =
+    try capturable() && AcousticEchoCanceler.isAvailable
+    catch { case _: Throwable => false }
+
+  def capture(rate: Int, echoCancellation: Boolean, desktopCanceller: Boolean, opened: (Int, Boolean) => Unit,
+              heard: Array[Float] => Unit, ended: CaptureEnd => Unit): () => Unit = {
     val running = new AtomicBoolean(true)
     if (!capturable()) ended(CaptureEnd.Unavailable)
     else Permissions.ask(android.Manifest.permission.RECORD_AUDIO) { granted =>
@@ -46,17 +51,17 @@ object AudioAccess {
                 }
               else None
             val deviceRate = recorder.getSampleRate
-            opened(deviceRate)
+            opened(deviceRate, canceller.exists(_.getEnabled))
             val reader = new Thread(() => {
               // about 20 ms a read, so the level keeps up with the voice
               val samples = new Array[Short](math.max(1, deviceRate / 50))
-              var why: Option[CaptureEnd] = None
+              var why: Option[() => CaptureEnd] = None
               try {
                 recorder.startRecording()
-                if (recorder.getRecordingState != AudioRecord.RECORDSTATE_RECORDING) why = Some(CaptureEnd.Unavailable)
+                if (recorder.getRecordingState != AudioRecord.RECORDSTATE_RECORDING) why = Some(() => CaptureEnd.Unavailable)
                 while (running.get && why.isEmpty) {
                   val n = recorder.read(samples, 0, samples.length)
-                  if (n < 0) why = Some(if (n == AudioRecord.ERROR_DEAD_OBJECT) CaptureEnd.Lost else CaptureEnd.Failed("AudioRecord.read " + n))
+                  if (n < 0) why = Some(() => if (n == AudioRecord.ERROR_DEAD_OBJECT) CaptureEnd.Lost else CaptureEnd.broke("AudioRecord.read " + n))
                   else if (n > 0) {
                     val block = new Array[Float](n)
                     var i = 0
@@ -68,13 +73,13 @@ object AudioAccess {
                   }
                 }
               }
-              catch { case t: Throwable => why = Some(CaptureEnd.Failed(String.valueOf(t.getMessage))) }
+              catch { case t: Throwable => why = Some(() => CaptureEnd.broke(t.toString)) }
               finally {
                 try recorder.stop() catch { case _: Throwable => () }
                 recorder.release()
                 canceller.foreach(_.release())
               }
-              why.foreach(w => Platform.later(() => ended(w)))
+              why.foreach(w => Platform.later(() => ended(w())))
             }, "everyui-pcm-in")
             reader.setDaemon(true)
             reader.start()

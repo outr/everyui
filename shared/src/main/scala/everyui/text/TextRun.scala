@@ -62,6 +62,11 @@ object TextRun {
     }
   }
 
+  /** Whether run `now` is `was`, or is it with another wash and line as part of a highlighted passage (`mark`,
+    * `markLine`), both being part of one: what is drawn for it is kept, and only its colours change. */
+  private[everyui] def rewashed(was: TextRun, now: TextRun): Boolean = was == now ||
+    (was.mark.nonEmpty && now.mark.nonEmpty && was.copy(mark = now.mark, markLine = now.markLine) == now)
+
   // whether `b` is drawn just as `a` in every way but its words, and neither is a picture
   private[everyui] def alike(a: TextRun, b: TextRun): Boolean = a.image.isEmpty && b.image.isEmpty &&
     a.family == b.family && a.weight == b.weight && a.italic == b.italic && a.size == b.size && a.color == b.color &&

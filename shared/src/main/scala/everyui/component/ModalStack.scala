@@ -116,7 +116,7 @@ final class ModalStack private[everyui] (owner: Window) {
     }
     // put up from the one on top, where that one is in view: its own, and closed with it
     val from = layers.headOption.filter(l => !covered() && Focus.showing(l.sheet))
-    val layer = new ModalLayer(sheet, panel, held.focused(), after, focus, dismissible, centre, keep, from)
+    val layer = new ModalLayer(sheet, panel, held.before, after, focus, dismissible, centre, keep, from)
     puts += 1
     sheet.event.click.attach(_ => if (layer.dismissible && layers.headOption.exists(_ eq layer)) take(layer))
     panel.event.click.attach(_.consume())

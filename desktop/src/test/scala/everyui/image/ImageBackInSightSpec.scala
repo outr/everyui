@@ -1,13 +1,40 @@
 package everyui.image
 
 import everyui.component.{Activity, Container, ImageView, RestCause}
+import everyui.render.Host
 import everyui.{FxSpec, ui}
+
+import java.io.File
 
 /** With no budget (Android's, the desktop's), a picture let go out of sight is drawn again as it comes back on the
   * screen, whatever brings it there: its row taken out and put back, or a row a list put away while its screen was left
-  * and put back after the screen came back, which the screen's walk passes over. Pictures here are 100 by 100. */
+  * and put back after the screen came back, which the screen's walk passes over. One whose
+  * new load fails says it is not drawn, and is asked for again as it next comes on the screen. Pictures here are 100 by
+  * 100. */
 class ImageBackInSightSpec extends FxSpec {
-  private def picture(n: Int): Image = new Image("/images/back-" + n.toString + ".png", 100.0, 100.0)
+  private def file(n: Int): File = new File("target/imageback", "back-" + n.toString + ".png").getAbsoluteFile
+
+  /** Picture `n`, its file written: 100 by 100, of one colour. */
+  private def picture(n: Int): Image = {
+    val at = file(n)
+    at.getParentFile.mkdirs()
+    val image = new java.awt.image.BufferedImage(100, 100, java.awt.image.BufferedImage.TYPE_INT_RGB)
+    (0 until 100).foreach(x => (0 until 100).foreach(y => image.setRGB(x, y, 0x2244cc)))
+    javax.imageio.ImageIO.write(image, "png", at)
+    new Image("file://" + at.getPath, 100.0, 100.0)
+  }
+
+  /** Picture `n`'s file gone, and the copy the backend keeps of it. */
+  private def lose(n: Int): Unit = {
+    file(n).delete()
+    fx(Host.forgetImage("file://" + file(n).getPath))
+  }
+
+  /** What the view draws: a picture that loaded. */
+  private def pixels(v: ImageView): Boolean = fx(v.node.fx match {
+    case i: javafx.scene.image.ImageView => i.getImage != null && !i.getImage.isError && i.getImage.getWidth == 100.0
+    case _ => false
+  })
 
   private def drawn(v: ImageView): String = fx(v.drawnSource)
 
@@ -95,6 +122,45 @@ class ImageBackInSightSpec extends FxSpec {
       drawn(view) shouldBe ""
       fx(row.visible @= true)
       drawn(view) should endWith("back-1.png")
+    }
+
+    "say it is not drawn where its new load fails, and be asked for again as it next comes on the screen" in {
+      val (screen, row, view) = made()
+      fx(view.drawing()) shouldBe true
+      fx {
+        ImageView.showing(row, false)
+        screen.children -= row
+      }
+      lose(1)
+      fx(screen.children += row)
+      drawn(view) should endWith("back-1.png")
+      // a picture asked for after it that fails too: once that has been told, the first has been answered
+      var settled = false
+      fx(Host.imageThen("file://" + file(9).getPath)(_ => settled = true))
+      eventually(settled) shouldBe true
+      fx(view.drawing()) shouldBe false
+      pixels(view) shouldBe false
+      // its file back, and nothing said to the view: still not drawn
+      fx(picture(1))
+      fx(view.drawing()) shouldBe false
+      // off the screen and on again, walked by nothing
+      fx(screen.children -= row)
+      fx(screen.children += row)
+      eventually(fx(view.drawing())) shouldBe true
+      pixels(view) shouldBe true
+    }
+
+    "keep the picture it draws where another asked for in its place fails" in {
+      val (_, _, view) = made()
+      fx(view.drawing()) shouldBe true
+      picture(2)
+      lose(2)
+      fx(view.image @= new Image("file://" + file(2).getPath, 100.0, 100.0))
+      var settled = false
+      fx(Host.imageThen("file://" + file(9).getPath)(_ => settled = true))
+      eventually(settled) shouldBe true
+      pixels(view) shouldBe true
+      fx(view.drawing()) shouldBe true
     }
   }
 }

@@ -533,6 +533,12 @@ class RenderNode(val sg: SGNode) {
       uiSetImageSized(sg, imageUri, px(boxWidth), px(boxHeight))
     }
     else uiSetImageSource(sg, imageUri)
+  /** `f` told whether the picture asked for last is drawn (`setImageSource`), as it comes or fails: (true, false), or
+    * (false, false), as the one before it goes as another is asked for here. `unhearImage` tells nobody any more. */
+  def hearImage(f: (Boolean, Boolean) => Unit): Unit = uiHearImage(sg, f)
+  def unhearImage(): Unit = uiUnhearImage(sg)
+  /** Whether the picture asked for last is still on its way: not said here, only that it came or failed. */
+  def imageComing(): Boolean = false
   /** The picture in one colour, its transparency kept (a Poster's blend colour on a white picture), or as it is. */
   def setTint(hex: String): Unit = uiSetTint(sg, hex)
 
@@ -666,6 +672,8 @@ class RenderNode(val sg: SGNode) {
   def setRuns(runs: List[everyui.text.TextRun], follow: String => Unit): Unit = setText(runs.map(r => r.text).mkString)
   /** No run is found under a point: the runs are drawn as plain words, and there is no pointer. */
   def runAt(x: Double, y: Double): Option[everyui.text.TextRun] = None
+  /** Nowhere: a label does not say where its letters are. */
+  def wordBoxes(from: Int, to: Int): Vector[everyui.spatial.Rect] = Vector.empty
 
   // The fill and the edge are painted at the end of the turn, once, for the box as it is by then: a component sets its
   // colour, its corners, its border and its size one after another as it is made, and each painted at once made a

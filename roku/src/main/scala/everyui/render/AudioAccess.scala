@@ -10,8 +10,10 @@ object AudioAccess {
 
   def playable(): Boolean = false
 
-  def capture(rate: Int, echoCancellation: Boolean, opened: Int => Unit, heard: Array[Float] => Unit,
-              ended: CaptureEnd => Unit): () => Unit = {
+  def cancelsEcho(): Boolean = false
+
+  def capture(rate: Int, echoCancellation: Boolean, desktopCanceller: Boolean, opened: (Int, Boolean) => Unit,
+              heard: Array[Float] => Unit, ended: CaptureEnd => Unit): () => Unit = {
     ended(CaptureEnd.Unavailable)
     () => ()
   }

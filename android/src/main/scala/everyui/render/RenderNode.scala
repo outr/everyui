@@ -930,6 +930,46 @@ class RenderNode(val view: View) {
     case _ => None
   }
 
+  /** Where the words from character `from` up to `to` of its runs' words are drawn, in its own box, in the app's units:
+    * a rectangle for each stretch of one direction on each line (`Layout.getSelectionPath`, a stretch at a time, as the
+    * path of several does not say where each is). */
+  def wordBoxes(from: Int, to: Int): Vector[everyui.spatial.Rect] = view match {
+    case t: TextView if to > from && runsPlaced.nonEmpty =>
+      // (its lines as they are at the width it has been given, where the window has not laid it out yet)
+      if (wrapping) measure(t)
+      val layout = t.getLayout
+      val a = math.max(0, from)
+      val b = if (layout == null) 0 else math.min(to, layout.getText.length)
+      if (b <= a) Vector.empty
+      else {
+        val across = t.getTotalPaddingLeft - t.getScrollX
+        val down = t.getTotalPaddingTop - t.getScrollY
+        val path = new android.graphics.Path
+        val box = new android.graphics.RectF
+        var out = Vector.empty[everyui.spatial.Rect]
+        var line = layout.getLineForOffset(a)
+        val last = layout.getLineForOffset(b - 1)
+        while (line <= last) {
+          var start = math.max(a, layout.getLineStart(line))
+          val end = math.min(b, layout.getLineVisibleEnd(line))
+          while (start < end) {
+            val rtl = layout.isRtlCharAt(start)
+            var next = start + 1
+            while (next < end && layout.isRtlCharAt(next) == rtl) next += 1
+            path.reset()
+            layout.getSelectionPath(start, next, path)
+            path.computeBounds(box, true)
+            if (box.width > 0f && box.height > 0f) out = out :+ everyui.spatial.Rect((box.left + across) / Host.scale,
+              (box.top + down) / Host.scale, box.width / Host.scale, box.height / Host.scale)
+            start = next
+          }
+          line += 1
+        }
+        out
+      }
+    case _ => Vector.empty
+  }
+
   // The view's tip, there only while a pointer that hovers (a mouse, a stylus) is over it, and the one of the run it is
   // over as it moves: Android has one tip a view, shown as the pointer rests on it (and kept up to date while it shows),
   // and none for a span of its text. Never on the view otherwise: a view with a tip takes every touch that lands on
@@ -1843,21 +1883,32 @@ class RenderNode(val view: View) {
     * (`Host.bitmapFor`). */
   def setImageSource(uri: String): Unit = if (Hop.needed(this)) Hop(() => setImageSource(uri)) else view match {
     case i: ImageView =>
-      picture = uri
+      pictured.ask(uri)
       val wide = if (explicitWidth > 0.0) math.ceil(explicitWidth * Host.scale).toInt else 0
       val high = if (explicitHeight > 0.0) math.ceil(explicitHeight * Host.scale).toInt else 0
       if (uri.isEmpty) i.setImageDrawable(null)
-      else Host.bitmapFor(uri, wide, high)(b => if (b != null && picture == uri) {
+      // (one that fails, asked for again after it was let go: what the view still draws stays, and it is told)
+      else Host.bitmapFor(uri, wide, high)(b => if (drawn.came(uri, b != null)) {
         i.setImageBitmap(b)
         sharpen()
       })
     case _ => ()
   }
-  // the address of the picture it draws
-  private var picture: String = ""
+  // the picture it was asked for last, and whether it is drawn: made with the first
+  private var drawn: everyui.image.PictureDrawn = null
+  private def pictured: everyui.image.PictureDrawn = {
+    if (drawn == null) drawn = new everyui.image.PictureDrawn
+    drawn
+  }
+  /** `f` told whether the picture asked for last is drawn (`setImageSource`), as it comes or fails: (true, false), or
+    * (false, whether the one before it still is). `unhearImage` tells nobody any more. */
+  def hearImage(f: (Boolean, Boolean) => Unit): Unit = pictured.hear(f)
+  def unhearImage(): Unit = if (drawn != null) drawn.hear(null)
+  /** Whether the picture asked for last is still on its way, and nothing drawn meanwhile. */
+  def imageComing(): Boolean = drawn != null && drawn.coming
   // an SVG drawn again where the view shows it larger than it was drawn
-  private def sharpen(): Unit = if (picture != null && picture.nonEmpty) view match {
-    case i: ImageView => Host.sharper(picture, explicitWidth, explicitHeight).foreach { b =>
+  private def sharpen(): Unit = if (drawn != null && drawn.source.nonEmpty) view match {
+    case i: ImageView => Host.sharper(drawn.source, explicitWidth, explicitHeight).foreach { b =>
       val shown = i.getDrawable match {
         case d: android.graphics.drawable.BitmapDrawable => d.getBitmap
         case _ => null

@@ -28,12 +28,9 @@ object Platform {
   /** Whether a web guest runs in an embed here: where the app was built with Qt WebEngine (`WebGuest`). */
   def embeds(): Boolean = WebGuest.available
   /** Why what is behind a WebView does not show through it where its page is clear (`WebView.seenThrough`), None where
-    * it does: under the quick renderer, wherever the app was built with Qt WebEngine. Under raster a clear WebView's page
-    * is drawn on the colour it sits on: laid over the window's own pixels it first showed neither (DESIGN.md: "A guest
-    * seen through under raster"). */
-  def webNotSeenThrough(): Option[String] =
-    embedNotSeenThrough().orElse(
-      if (rasterDrawn) Some("under Qt's raster renderer a clear page is drawn on the colour it sits on") else None)
+    * it does: wherever the app was built with Qt WebEngine, under either renderer, under raster as an embed's guest is
+    * (`embedNotSeenThrough`; since 0.1.107). */
+  def webNotSeenThrough(): Option[String] = embedNotSeenThrough()
   /** Why what is behind an embed's guest does not show through its translucent ground (`Embed.seenThrough`, a terminal on
     * a translucent theme), None where it does: wherever the app was built with Qt WebEngine, under either renderer. Under
     * raster it is laid over the window's own pixels while nothing of the app's is drawn over it and no box it is in is
@@ -41,8 +38,6 @@ object Platform {
     * sits on meanwhile. */
   def embedNotSeenThrough(): Option[String] =
     if (WebGuest.available) None else Some("built without everyui-qt-web: no engine shows a page")
-  // whether raster draws the app's windows (the layer's own line names the renderer: QtRendererSpec)
-  private lazy val rasterDrawn: Boolean = Abi.eui_get_str(0L, Ids.Info).contains("renderer raster")
   // each embed's name, by its node
   private[render] val embedNames = scala.collection.mutable.LongMap.empty[String]
   def corners(): Boolean = false

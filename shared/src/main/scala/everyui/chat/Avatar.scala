@@ -5,7 +5,7 @@ import everyui.access.Access
 import everyui.component.{Container, ImageView, MaterialIconView, TextView}
 import everyui.component.types.{FontWeight, Semantics}
 import everyui.font.MaterialIcon
-import everyui.image.PictureLoad
+import everyui.image.{Image, PictureLoad}
 import everyui.kit.BusyRing
 import everyui.list.ListRow
 import everyui.theme.Theme
@@ -14,9 +14,10 @@ import reactify.*
 /** Somebody's face, `diameter` across: their picture once it has loaded, and until then (or without one, or where it
   * fails to load) the first letter of their name on their own colour, white or black, whichever reads on it. A loaded
   * picture hides the letter while it is drawn (`ImageView.drawing`: the letter shows again while it is let go out of
-  * sight, so a face is never empty), and is drawn on `pictureGround` rather than their colour, so a picture with clear areas
-  * (a logo) shows neither through them. `who` is read reactively, so a row handed one item after another as a list
-  * scrolls can bind it (`new Avatar(item().map(_.who).getOrElse(nobody))`) and the face follows. A picture that fails
+  * sight, and where it then fails to come back, so a face is never empty), and is drawn on `pictureGround` rather than
+  * their colour, so a picture with clear areas (a logo) shows neither through them. `who` is read reactively, so a
+  * row handed one item after another as a list scrolls can bind it (`new
+  * Avatar(item().map(_.who).getOrElse(nobody))`) and the face follows. A picture that fails
   * to load is asked for again by itself (`PictureLoad`: after a wait that grows, as the network comes back, as the app
   * comes back to the front), its address as it is, and `pictureLoaded` and `pictureFailed` say how it stands.
   *
@@ -183,6 +184,8 @@ class Avatar(who: => Participant, diameter: Double = Theme.density().of(32.0)) e
     asked = url
     picture.visible @= false
     shown @= false
+    // (another person's picture is not left under it, to be drawn on where theirs fails)
+    if (picture.image().source.nonEmpty) picture.image @= Image.empty
     pictures.load(url.getOrElse(""))
   }
   person.attach(p => load(p.avatar))

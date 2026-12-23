@@ -36,7 +36,8 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
     * comes back: what it shows is remembered either way. One let go takes it up again by itself as it comes on the
     * screen (`isActive`), whatever brought it there, unless it is out of a scroll's view: a row a list put away as its
     * screen was left and put back after the screen came back was walked by nothing (`showing` passes over what is
-    * hidden), and drew nothing for as long as it lived. */
+    * hidden), and drew nothing for as long as it lived. One that failed as it was taken up is asked for again the next
+    * time it comes on the screen. */
   private[everyui] lazy val holding: Var[Boolean] = {
     val v = Var(true)
     v.attach { on =>
@@ -55,11 +56,16 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
     v
   }
 
-  // while it is let go, what hears it come on the screen again
+  // while it is let go, or its picture failed as it was drawn again, what hears it come on the screen again
   private var backWatch: reactify.reaction.Reaction[Boolean] = null
   private def watchBack(): Unit = if (backWatch == null) {
     backWatch = isActive.attach { on =>
-      if (on && !ended && !holding() && !ImageView.scrolledAway(this)) holding @= true
+      if (on && !ended) {
+        if (holding()) {
+          if (failed) draw(image().source)
+        }
+        else if (!ImageView.scrolledAway(this)) holding @= true
+      }
     }
   }
   private def unwatchBack(): Unit = if (backWatch != null) {
@@ -78,9 +84,17 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
   /** `source` drawn (or nothing, for ""), counted as its picture's bytes. */
   private def draw(source: String): Unit = {
     if (source.nonEmpty) drawnSince = Platform.ticks()
-    if (source != drawnSource || source.isEmpty) {
+    if (source != drawnSource || source.isEmpty || failed) {
+      if (!ended && (drawnSource.nonEmpty || (drawingNow != null && source.nonEmpty))) listen()
+      // the one that failed, asked for again: a node given the address it has may do nothing
+      if (failed && !olderDrawn && source.nonEmpty && source == drawnSource) node.setImageSource("")
+      failed = false
+      olderDrawn = false
+      coming = false
       drawnSource = source
+      // (it can come, or fail, before this returns)
       node.setImageSource(source)
+      coming = listening && source.nonEmpty && node.imageComing()
     }
     val bytes = if (source.isEmpty) 0.0 else ImageBudget.bytesOf(image())
     if (bytes != drawnBytes) {
@@ -88,13 +102,42 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
       drawnBytes = bytes
       if (bytes > 0.0) ImageBudget.sized(this, image())
     }
-    if (drawingNow != null) drawingNow @= drawnSource.nonEmpty
+    if (drawingNow != null) drawingNow @= isDrawn
   }
 
-  /** Whether it draws a picture now: one is set and it holds it (`holding`, kept out of sight or in sight), not let go.
-    * What an avatar follows to show their letter wherever its picture is not drawn. Made the first time it is asked. */
+  // what the node says of the picture it was given last: heard once a second is asked for or it is let go (the first is
+  // usually given it loaded) and wherever `drawing` is followed. That it failed, whether the one before it is still
+  // drawn, and that it is on its way with nothing drawn meanwhile
+  private var listening = false
+  private var failed = false
+  private var olderDrawn = false
+  private var coming = false
+  private def listen(): Unit = if (!listening) {
+    listening = true
+    node.hearImage((drawn, older) => told(drawn, older))
+  }
+  private def told(drawn: Boolean, older: Boolean): Unit = if (!ended && drawnSource.nonEmpty) {
+    coming = false
+    failed = !drawn
+    olderDrawn = older
+    // one that failed is asked for again as it next comes on the screen
+    if (failed) watchBack() else if (holding()) unwatchBack()
+    if (drawingNow != null) drawingNow @= isDrawn
+  }
+  private def isDrawn: Boolean = drawnSource.nonEmpty && !coming && (!failed || olderDrawn)
+
+  /** Whether it draws a picture now: one is set, it holds it (`holding`, kept out of sight or in sight), not let go,
+    * and it has come. False while one let go is on its way again, and where it then failed, unless the picture before
+    * it is still drawn; one that failed is asked for again as the view next comes on the screen. What an avatar follows
+    * to show their letter wherever its picture is not drawn. Made the first time it is asked. */
   def drawing: reactify.Val[Boolean] = {
-    if (drawingNow == null) drawingNow = own(Var(drawnSource.nonEmpty))
+    if (drawingNow == null) {
+      if (drawnSource.nonEmpty && !ended) {
+        listen()
+        if (!failed) coming = node.imageComing()
+      }
+      drawingNow = own(Var(isDrawn))
+    }
     drawingNow
   }
   private var drawingNow: Var[Boolean] = null
@@ -175,6 +218,7 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
   override def dispose(): Unit = {
     ended = true
     unwatchBack()
+    if (listening) node.unhearImage()
     letGo()
     holding @= false
     letWaitingGo()

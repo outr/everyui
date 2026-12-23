@@ -15,8 +15,11 @@ import reactify.*
   * in the accent and current. The cells of the columns in `sized` are also measured out of sight on one line and a
   * word to a line, for how wide their columns are to be. A row the filter hides takes no room (and so no place in
   * the table's column of rows). */
-private[table] class DataRow(table: DataTable, val index: Int, val content: Vector[DataCell], val sized: Set[Int])
+private[table] class DataRow(table: DataTable, val index: Int, first: Vector[DataCell], val sized: Set[Int])
   extends Container {
+  private var held = first
+  /** Its cells as they are drawn. */
+  def content: Vector[DataCell] = held
   private val header = index < 0
   private val look = table.style.look
   private val pad = look.vertical(header)
@@ -110,6 +113,20 @@ private[table] class DataRow(table: DataTable, val index: Int, val content: Vect
       gone.foreach(_.dispose())
       styled = (row, changed)
     }
+  }
+
+  /** Whether it draws `next`: the cells it has, or the same but for the wash of a passage marked in them
+    * (`TextRun.rewashed`), which it takes in place, so that what is selected in its words stays selected. */
+  def takes(next: Vector[DataCell]): Boolean = next == held || {
+    val same = next.size == held.size && held.indices.forall(c => DataRow.rewashed(held(c), next(c)))
+    if (same) {
+      val was = held
+      held = next
+      val struck = styled._1.contains(EditState.Deleted)
+      cells.indices.foreach(c => if (was(c) != next(c))
+        cells(c).runs @= DataRow.runs(next(c), header, look.headerWeight, struck))
+    }
+    same
   }
 
   // a changed cell's wash, over its column as tall as the row, under its words
@@ -232,6 +249,11 @@ private[table] object DataRow {
       else List(TextRun(cell.text, weight = if (header) weight else 0))
     if (struck) drawn.map(_.copy(strike = true)) else drawn
   }
+
+  /** Whether cell `now` is `was`, or is drawn as it is but for the wash of the passages marked in it. */
+  def rewashed(was: DataCell, now: DataCell): Boolean = was == now ||
+    (was.text == now.text && was.nothing == now.nothing && was.runs.size == now.runs.size &&
+      was.runs.zip(now.runs).forall(p => TextRun.rewashed(p._1, p._2)))
 
   /** What a screen reader is told of a body's cell: "null" for one holding no value, and the edit pending on it. */
   def cellSemantics(cell: DataCell, state: Option[EditState]): Semantics =

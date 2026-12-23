@@ -101,13 +101,7 @@ class SearchField(hint: String = everyui.i18n.Words.search, width: Double = 320.
     input.semantics := Semantics(label = placeholder())
     input.text.attach(v => if (value() != v) value @= v)
     value.attach(v => if (input.text() != v) input.text @= v)
-    focused.attach(f => if (direct || !f) editing @= f)
-    editing.attach(e => input.focusInput(e))
-    input.node.onInputFocus { () =>
-      focus()
-      editing @= true
-    }
-    input.node.onInputDone(() => editing @= false)
+    input.typedIn(this, editing, direct)
     event.click.attach(_ => editing @= true)
     children ++= List(icon, input, clear)
     platformField = Some(input)

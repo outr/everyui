@@ -181,7 +181,10 @@ object ChatEntry {
     def time: Option[Long] = Some(started)
   }
 
-  /** A note between the rest, centred and quiet: "Topic renamed: Budget", a date. */
+  /** A note between the rest, centred and quiet: "Topic renamed: Budget", a date. Its `time`, where it is given one,
+    * dates it for the day separators and shows after its words in the same quiet style ("Agent restarted while idle ·
+    * 7:02 AM"), following the clock as a message's does, its exact time in a tip (`Transcript.markerTimes`); with
+    * none, its words alone. */
   final class Marker(val id: String, val time: Option[Long] = None) extends ChatEntry {
     val text: Var[String] = Var("")
   }

@@ -60,7 +60,7 @@ class RichFlow extends TextFlow with Related {
     while (found.isEmpty && k < drawn.size && at >= 0) {
       val length = if (drawn(k)._1.image.nonEmpty) 1 else drawn(k)._2.length
       if (at < start + length) {
-        val under = RichFlow.boxes(rangeShape(at, at + 1)).exists(b =>
+        val under = lineBoxes(at, at + 1).exists(b =>
           x >= b._1 && x < b._1 + b._3 && y >= b._2 && y < b._2 + b._4)
         found = if (under) Some(drawn(k)._1) else None
         k = drawn.size
@@ -69,6 +69,41 @@ class RichFlow extends TextFlow with Related {
       k += 1
     }
     found
+  }
+
+  /** Where the words from character `from` up to `to` of its runs' words (as given, with none of the line breaks put in
+    * here) are drawn in the flow's own box: a rectangle for each line, or for each stretch of one direction on a line, a
+    * picture reached whole. Laid out first at the width it has been given, where the window has not got to it yet. */
+  def wordBoxes(from: Int, to: Int): Vector[everyui.spatial.Rect] = if (drawn.isEmpty || to <= from) Vector.empty else {
+    autosize()
+    layout()
+    // where each run starts, among the words given and among the places laid out
+    var at = 0
+    var place = 0
+    var start = -1
+    var end = -1
+    drawn.foreach { case (run, words, _) =>
+      val a = math.max(from - at, 0)
+      val b = math.min(to - at, run.text.length)
+      if (b > a) {
+        val picture = run.image.nonEmpty
+        if (start < 0) start = place + (if (picture) 0 else RichFlow.placeOf(run.text, words, a))
+        end = place + (if (picture) 0 else RichFlow.placeOf(run.text, words, b - 1)) + 1
+      }
+      at += run.text.length
+      place += (if (run.image.nonEmpty) 1 else words.length)
+    }
+    if (start < 0) Vector.empty else lineBoxes(start, end).toVector.map(b => everyui.spatial.Rect(b._1, b._2, b._3, b._4))
+  }
+
+  // the boxes of the places from `from` up to `to` where they are drawn, from the flow's left: JavaFX gives a range's
+  // shape from its right in a flow turned right to left, though it draws the words, and finds the letter under a point,
+  // from the left (26 and 28, as tried), so a passage's wash and the words selected were lit at the other side
+  private def lineBoxes(from: Int, to: Int): List[(Double, Double, Double, Double)] = {
+    val all = RichFlow.boxes(rangeShape(from, to))
+    if (getEffectiveNodeOrientation == javafx.geometry.NodeOrientation.RIGHT_TO_LEFT)
+      all.map(b => (getWidth - b._1 - b._3, b._2, b._3, b._4))
+    else all
   }
 
   /** The words selected with the pointer lit behind their letters, from one place among the laid-out words to another
@@ -233,7 +268,7 @@ class RichFlow extends TextFlow with Related {
     var at = 0
     var open: Option[(Int, TextRun)] = None
     def close(end: Int): Unit = open.foreach { case (start, run) =>
-      RichFlow.boxes(rangeShape(start, end)).foreach { case (x, y, w, h) =>
+      lineBoxes(start, end).foreach { case (x, y, w, h) =>
         val wash = new javafx.scene.shape.Rectangle(x, y, w, h)
         wash.setFill(Color.web(run.mark))
         shapes += wash
@@ -253,7 +288,7 @@ class RichFlow extends TextFlow with Related {
       at += length
     }
     close(at)
-    if (litTo > litFrom) RichFlow.boxes(rangeShape(litFrom, litTo)).foreach { case (x, y, w, h) =>
+    if (litTo > litFrom) lineBoxes(litFrom, litTo).foreach { case (x, y, w, h) =>
       val lit = new javafx.scene.shape.Rectangle(x, y, w, h)
       lit.setFill(TextSelection.highlight)
       shapes += lit
@@ -361,6 +396,24 @@ object RichFlow {
     }
     done()
     out.reverse.filter(b => b._3 > 0.0 && b._4 > 0.0)
+  }
+
+  /** Where character `i` of a run's `text` is among its words as they are laid out (`laid`, `RtlText.lines`: a line
+    * break in place of a space, and one put in where a word longer than a line is broken). */
+  def placeOf(text: String, laid: String, i: Int): Int = if (laid.length == text.length) i else {
+    var k = 0
+    var j = 0
+    var looking = true
+    while (looking && j < laid.length) {
+      val put = laid.charAt(j) == '\n' && (k >= text.length || (text.charAt(k) != '\n' && text.charAt(k) != ' '))
+      if (put) j += 1
+      else if (k < i) {
+        k += 1
+        j += 1
+      }
+      else looking = false
+    }
+    j
   }
 
   /** Whether run `now` is drawn as `was` in every way but its words, neither a picture: in the same face, its node is

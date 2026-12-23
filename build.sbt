@@ -894,6 +894,8 @@ lazy val qt = (project in file("qt"))
     SpecExit.nativeSpecs,
     // the specs' setup of their environment, Scala Native's own (qt/src/test/native)
     Test / unmanagedSourceDirectories += baseDirectory.value / "src" / "test" / "native" / "scala",
+    // the displays and browsers the specs start, watched as the build's and the web checks' are (WatchedStart)
+    Test / unmanagedSources += (file("webcheck") / "src" / "main" / "scala" / "everyui" / "webcheck" / "WatchedStart.scala").getAbsoluteFile,
     // shared specs of plain Scala, run on Scala Native as well, beside the backend's own (QtLayerSpec)
     Test / unmanagedSources ++= Seq("app/PathHistorySpec.scala", "app/PresenceSpec.scala", "app/BusySpec.scala",
       // EveryUI's User-Agent, against a server of the spec's own (both editions' network clients)
@@ -2072,6 +2074,8 @@ lazy val qtJvm = (project in file("qt/jvm"))
     // with the JVM's setup of their environment (qt/src/test/jvm): a forked JVM, offscreen, its settings in a directory
     // of the run's own, and no bus of the desktop's
     Test / unmanagedSourceDirectories ++= Seq("scala", "jvm/scala").map(d => (file("qt") / "src" / "test" / d).getAbsoluteFile),
+    // the displays and browsers the specs start, watched as the build's and the web checks' are (WatchedStart)
+    Test / unmanagedSources += (file("webcheck") / "src" / "main" / "scala" / "everyui" / "webcheck" / "WatchedStart.scala").getAbsoluteFile,
     Test / unmanagedSources ++= Seq("app/PathHistorySpec.scala", "app/PresenceSpec.scala", "app/BusySpec.scala",
       // EveryUI's User-Agent, against a server of the spec's own (both editions' network clients)
       "network/UserAgentSpec.scala", "network/HeaderServer.scala",
@@ -2407,7 +2411,9 @@ lazy val switchPage = (project in file("webcheck/switch-page"))
 //                                   step (ScaleClickCheck), or a call encrypted end to end does not seal, open
 //                                   with the same key, refuse another's or hide a sender in the clear, against a
 //                                   LiveKit server of its own where there is one (CallEncryptionCheck, 0.1.99), or a
-//                                   right click on a link in a transcript gives the wrong menu (LinkMenuCheck, 0.1.100)
+//                                   right click on a link in a transcript gives the wrong menu (LinkMenuCheck, 0.1.100), or a
+//                                   highlighted passage's boxes are not where it is drawn or a change of its
+//                                   wash drops the words selected (PassageCheck, 0.1.107)
 @transient val callBundle = taskKey[File]("The call checks' page in webcheck/call-page/out-web: main.js, index.html, the fonts and pictures, and everyui-livekit/")
 @transient val callCheck = taskKey[Unit]("Run the call checks on the call page in a headless Chrome with its fake camera and microphone")
 lazy val callPage = (project in file("webcheck/call-page"))
@@ -2441,7 +2447,7 @@ lazy val callPage = (project in file("webcheck/call-page"))
       val cp = (webcheck / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
       val root = (ThisBuild / baseDirectory).value
       val failed = Seq("CallDevicesCheck", "DialogReturnCheck", "ScaleClickCheck", "CallEncryptionCheck",
-        "LinkMenuCheck").filter { check =>
+        "LinkMenuCheck", "PassageCheck").filter { check =>
         val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
           cp.mkString(java.io.File.pathSeparator), "everyui.webcheck." + check, page.getAbsolutePath)
         scala.sys.process.Process(command, root).! != 0
@@ -2486,6 +2492,51 @@ lazy val richPage = (project in file("webcheck/rich-page"))
       val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
         cp.mkString(java.io.File.pathSeparator), "everyui.webcheck.RichEditCheck", page.getAbsolutePath)
       if (scala.sys.process.Process(command, root).! != 0) sys.error("an edit in the rich page left the caret out of view")
+    }
+  )
+
+// --- voicePage: the web page webcheck's MicrophoneCheck drives ---------------------------------------------------
+// The microphone captured and a PcmPlayer played (everyui.audio), in a bundle sealed as an app's is and served with the
+// headers its manifest gives, in a headless, muted Chrome with its fake microphone:
+//   sbt voicePage/microphoneCheck   fails where a capture hears nothing, or a policy is broken, under BundlePolicy's page
+//                                   policy or its strict one, with the capture worklet's file served, and without it
+//                                   (not there, answered with HTML, never answered), when the ScriptProcessor records
+@transient val voiceBundles = taskKey[Seq[File]]("The MicrophoneCheck page in webcheck/voice-page/out-web, sealed: page/ as it is, and strict/ made strict by WebStrict")
+@transient val microphoneCheck = taskKey[Unit]("Capture the microphone and play PCM in a headless Chrome, under the page's policy and the strict one, with and without the capture worklet's file")
+lazy val voicePage = (project in file("webcheck/voice-page"))
+  .enablePlugins(ScalaJSPlugin)
+  .dependsOn(web)
+  .settings(
+    name := "everyui-voice-page",
+    publish / skip := true,
+    scalaJSUseMainModuleInitializer := true,
+    Compile / mainClass := Some("everyui.voicepage.VoicePage"),
+    scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.NoModule)
+      .withESFeatures(_.withESVersion(org.scalajs.linker.interface.ESVersion.ES2021))),
+    everyuiWebStage := WebStage.Fast,
+    voiceBundles := Def.uncached {
+      val out = baseDirectory.value / "out-web"
+      val scripts = everyuiWebScripts.value
+      val guests = everyuiWebGuests.value
+      IO.delete(out)
+      Seq("page", "strict").map { name =>
+        val dir = out / name
+        scripts.writeTo(dir, baseDirectory.value / "index.html")
+        IO.copyDirectory(guests / "everyui-audio", dir / "everyui-audio")
+        if (name == "strict") WebStrict.writeTo(dir)
+        WebBundle.seal(dir, compress = false)
+        dir
+      }
+    },
+    microphoneCheck := Def.uncached {
+      val pages = voiceBundles.value
+      val conv = fileConverter.value
+      val cp = (webcheck / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toAbsolutePath.toString)
+      val root = (ThisBuild / baseDirectory).value
+      val command = Seq(sys.props("java.home") + "/bin/java") ++ forkedJvm ++ Seq("-cp",
+        cp.mkString(java.io.File.pathSeparator), "everyui.webcheck.MicrophoneCheck") ++ pages.map(_.getAbsolutePath)
+      if (scala.sys.process.Process(command, root).! != 0)
+        sys.error("the microphone or a PcmPlayer failed under a policy of BundlePolicy's")
     }
   )
 

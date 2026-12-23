@@ -157,6 +157,14 @@ class SGNode
 @native object uiRemove {
   def apply(node: SGNode): Unit = native.value
 }
+/** `f` told whether the picture the node was given last is drawn: (true, false) as it comes, (false, false) as it fails
+  * (nothing is drawn then: the one before it went as this one was asked for); and nobody told any more. */
+@native object uiHearImage {
+  def apply(node: SGNode, f: (Boolean, Boolean) => Unit): Unit = native.value
+}
+@native object uiUnhearImage {
+  def apply(node: SGNode): Unit = native.value
+}
 /** Load `uri` and report its natural size. */
 @native object uiLoadImage {
   def apply(uri: String, loaded: (Double, Double) => Unit): Unit = native.value

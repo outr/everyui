@@ -96,6 +96,8 @@ final class WindowFocus private[everyui] (val window: Window) {
   private var lastDown: Option[PointerEvent] = None
   private var lastDownAt = 0.0
   private var lastDownEvent = -1L
+  // the field the press's click took the caret from, and the count of focus moves it was left at
+  private var letGo: Option[(Component, Int)] = None
 
   /** A pointer went down (`PointerEvents`, once for each component it climbs through). Where a pointer is used, the
     * keys are no longer moving the focus (`visible`). */
@@ -112,19 +114,26 @@ final class WindowFocus private[everyui] (val window: Window) {
       pressedY = e.y
       pressedMoves = moves
       pressTaken = false
+      letGo = None
     }
   }
 
   /** The pointer let go. Once its click has been heard, a press that no click took, that moved no focus, and that was
     * not on what has the focus (the page's empty space, words, a card that is no control) lets the focus go, as a
     * browser's does: a field so pressed away from no longer has the caret. Not under a coach mark, whose region holds
-    * the focus. */
+    * the focus. A press elsewhere that leaves the focus where it is (a drag took it: a scrollbar's) gives a field that
+    * has it the platform's focus again, which the platform took off it as the press went down (Qt's, a browser's):
+    * left without, the field looked typed in, and neither letters nor its keys did anything. Not where the drag chose
+    * words, which the field taking the platform's focus would let go of. */
   private[everyui] def pointerUp(): Unit = if (pressing) {
     pressing = false
-    Platform.later(() => if (!pressTaken && moves == pressedMoves && confined.isEmpty) focused().foreach { c =>
+    Platform.later(() => if (moves == pressedMoves) focused().foreach { c =>
       val on = pressedX >= c.absoluteLeft && pressedX < c.absoluteLeft + c.size.width() &&
         pressedY >= c.absoluteTop && pressedY < c.absoluteTop + c.size.height()
-      if (!on && showing(c)) focused @= None
+      if (!on && showing(c)) {
+        if (!pressTaken && confined.isEmpty) focused @= None
+        else if (c.takesTyping && Platform.keyboardSupport() && Platform.selectedText().isEmpty) c.refocus()
+      }
     })
   }
 
@@ -134,8 +143,19 @@ final class WindowFocus private[everyui] (val window: Window) {
     * to the field written in). */
   private[everyui] def clicked(c: Component, takes: Boolean): Unit = {
     pressTaken = true
-    if (!takes && !focused().exists(_ eq c) && confined.isEmpty) focused @= None
+    if (!takes && !focused().exists(_ eq c) && confined.isEmpty) {
+      val had = focused()
+      focused @= None
+      letGo = had.filter(h => h.takesTyping && Platform.keyboardSupport()).map(h => (h, moves))
+    }
   }
+
+  /** What had the focus as a dialog goes up, for it to go back to: what has it, or, with a keyboard at hand, the field
+    * the click that put the dialog up took the caret from (a button takes no focus from a click), if nothing has had
+    * the focus since. Without, a dialog opened with the pointer and closed left nobody writing: what was typed next
+    * went nowhere until the field was clicked again. */
+  private[everyui] def before: Option[Component] =
+    focused().orElse(letGo.filter { case (c, at) => at == moves && !c.takenApart && showing(c) }.map(_._1))
 
   /** A press a drag took (`PointerDrag`, `Pointers.track`: a slider, a column's edge, a scrollbar): it lets no focus
     * go as it ends. */

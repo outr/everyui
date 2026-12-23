@@ -35,9 +35,6 @@
 #include <QEvent>
 #include <QHash>
 #include <QWebEngineDownloadRequest>
-#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-#include <QWebEngineFrame>
-#endif
 #include <QWebEngineNewWindowRequest>
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
@@ -61,6 +58,7 @@
 #include <QQmlEngine>
 #include <QQmlPropertyMap>
 #include <QQuickItem>
+#include <QQuickWidget>
 #include <QQuickWindow>
 #include <QtWebEngineQuick/QQuickWebEngineProfile>
 #include <QLibraryInfo>
@@ -381,9 +379,6 @@ void make(uint64_t id);
 void under(Guest *g);
 void seeThrough(Guest *g);
 QWebEngineScript pressScript();
-// whether a quick guest's frames below its top document are reached from QML (a frame's children: Qt 6.10 and later),
-// which the press's script needs (`settleFrames`); raster's are reached where the layer is built with Qt 6.8 or later
-bool framesReached() { return QLibraryInfo::version() >= QVersionNumber(6, 10); }
 void tileShown(Guest *g);
 
 // `top` laid over `under` (source over), both opaque or not
@@ -469,16 +464,6 @@ WebEngineView {
     s.worldId = WebEngineScript.MainWorld
     s.runOnSubframes = false
     userScripts.insert(s)
-  }
-  // script `js` run in each frame below its top document, in the app's world (`settleFrames`). A frame's runJavaScript in
-  // QML takes a world only with a callback: given a world alone it took it as its callback and ran in the page's
-  // own world
-  function inFrames(js) {
-    function each(f) {
-      var k = f.children
-      for (var i = 0; i < k.length; i++) { k[i].runJavaScript(js, WebEngineScript.ApplicationWorld, function () {}); each(k[i]) }
-    }
-    each(mainFrame)
   }
 })";
 
@@ -571,9 +556,7 @@ QWebEngineProfile *profileFor(const QString &agent) {
   QWebEngineProfile *p = made.value(agent);
   if (!p) {
     p = new QWebEngineProfile(storageFor(agent), qApp);
-#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     p->scripts()->insert(pressScript());   // (a profile's scripts run in every frame, a page's only in its top document's process)
-#endif
     if (!agent.isEmpty()) p->setHttpUserAgent(agent);
     for (const QByteArray &scheme : {PageScheme, PageSchemeOpen}) p->installUrlSchemeHandler(scheme, hostsMade());
     made[agent] = p;
@@ -588,7 +571,7 @@ QQuickWebEngineProfile *quickProfileFor(const QString &agent) {
     p = new QQuickWebEngineProfile(qApp);
     p->setStorageName(storageFor(agent));
     p->setOffTheRecord(false);
-    if (QObject *scripts = p->property("userScripts").value<QObject *>(); scripts && framesReached())
+    if (QObject *scripts = p->property("userScripts").value<QObject *>())
       QMetaObject::invokeMethod(scripts, "insert", Q_ARG(QWebEngineScript, pressScript()));
     if (!agent.isEmpty()) p->setHttpUserAgent(agent);
     for (const QByteArray &scheme : {PageScheme, PageSchemeOpen}) p->installUrlSchemeHandler(scheme, hostsMade());
@@ -755,14 +738,12 @@ void restyleLater() {
 // it is is settled before each repaint of its window (`Lift`), so an overlay put up over a guest goes over it from its
 // first frame.
 
-// whether guest `g`'s page asks to be seen through under raster: an embed's where its own box's ground is set and
-// is not opaque (a terminal's translucent theme), or where its guest paints that ground itself and the box draws none
-// (EUI_GUEST_GROUND: a terminal's painted ground); never a call's tile, nor a WebView's (one drawn clear and laid over
-// the window first showed neither the boxes under it nor the colour it sits on, but its ground over a colour of its own,
-// and came right only once something had covered it and gone: QtSeeThroughSpec. It is drawn as before, on the colour it
-// sits on, and WebView.seenThrough says so under raster)
+// whether guest `g`'s page asks to be seen through under raster: a WebView's drawn clear; an embed's where its own
+// box's ground is set and is not opaque (a terminal's translucent theme), or where its guest paints that ground itself
+// and the box draws none (EUI_GUEST_GROUND: a terminal's painted ground); never a call's tile
 bool wantsThrough(Guest *g) {
-  if (!g->view || !g->page || g->isTile || g->isPage) return false;
+  if (!g->view || !g->page || g->isTile) return false;
+  if (g->isPage) return g->clear;
   const Node *n = node(g->id);
   return n && (n->guestGround || ((n->background.isValid() || n->gradient.kind) && ground(*n).alpha() < 255));
 }
@@ -871,6 +852,26 @@ void seeThrough(Guest *g) {
   });
 }
 
+// Guest `id`'s picture's widget `q` cleared to the colour given to its page (`backdrop`), where it asks to be seen
+// through. As a page's first frame comes, Chromium takes the page's own ground (its root's background, `html { background:
+// rgba(…, 0.7) }`) for the view's background, before the one the app gave, and Qt WebEngine clears its picture's widget to
+// it (RenderWidgetHostViewQt::UpdateBackgroundColor), so a translucent ground was drawn twice, the page's over the same
+// colour under it, and what is behind showed at 9% where 30% should (QtSeeThroughSpec: #4473e3 for #6558a6), until a
+// background given again (something covering the guest and going) took its place. Set back as it changes, so no frame is
+// drawn on it; and since Qt WebEngine then stacks the widget by the colour it meant, `under` says that again after it.
+void holdClear(uint64_t id, QQuickWidget *q) {
+  Guest *g = guests.value(id);
+  if (!g || !wantsThrough(g) || !g->backdrop.isValid() || !g->view->isAncestorOf(q)) return;
+  if (q->quickWindow()->color().rgba() == g->backdrop.rgba()) return;
+  q->setClearColor(g->backdrop);
+  QMetaObject::invokeMethod(q, [id] {
+    Guest *k = guests.value(id);
+    if (!k || !k->view) return;
+    under(k);
+    redrawUnder(k);
+  }, Qt::QueuedConnection);
+}
+
 // script `js` run in guest `g`'s view's document (a sandboxed page's host), in a world of the app's own (the page's
 // script never sees it run)
 void runApp(Guest *g, const QString &js) {
@@ -902,22 +903,39 @@ void focusPage(Guest *g) {
 // well as sent ones, under either renderer): Qt WebEngine focuses the view's top document as it hands a press on, and
 // the press goes to the page's frame, a process of its own, so which comes last is a race; where the top document's
 // focus came last the page heard its press unfocused and was blurred after it, and the host's script (`focusPage`)
-// focusing the frame from outside it was not heard. So the frame takes its focus back itself: after a press in it, the
-// first blur focuses its own window, once, a turn later where its document then has no focus (a window focused as it
-// heard its blur, or as it was pressed, stayed blurred: the press's own focus is still to come). A press away or the
-// focus leaving the view (`settleFrames`) says the next blur is not the press's. Only below a host document (`isHost`),
-// in the app's world: the page's script never sees it. And only where the frames can be told (`framesReached`), as
-// elsewhere a press away would be undone: there the first press is as it was.
+// focusing the frame from outside it was not heard. So the frame takes its focus back itself: the first blur after a
+// press in it asks its host whether the keys are still the guest's, and where they are its window is focused, its
+// document then having none. The host says no once a press away or the focus leaving the view has told it (`unframed`),
+// and to a frame that was not the last pressed (a frame in the page, blurred by a press in the page round it).
+//
+// Frame and host speak by messages (postMessage), heard in the app's world before any of the page's own script, or the
+// host's bridge, and stopped there (the listeners the first, capturing), so neither sees them. So nothing is asked of
+// Qt's own frames (QWebEngineFrame, Qt 6.8; QML's `children`, 6.10), and the oldest Qt does as the newest: the JVM
+// edition's library is built with Qt 6.4. In order, too: the host is told of the keys leaving, by its frame's own
+// channel, before Chromium hears of it, so before the blur it makes can be asked about.
 const QString PressScript = QStringLiteral(
-    "(function () { if (window === top || window.everyuiPress) return; "
+    "(function () { if (window.everyuiPress) return; window.everyuiPress = true; "
+    "var host = /^everyui-page(-open)?:/, press = 'everyui-press', back = 'everyui-press-back'; "
+    "if (window === top) { "
+    "if (!host.test(location.href)) return; "
+    "var last = null; "
+    "addEventListener('message', function (e) { "
+    "if (e.data !== press && e.data !== back) return; "
+    "e.stopImmediatePropagation(); "
+    "if (e.data === press) last = e.source; "
+    "else if (window.framed !== false && e.source && e.source === last) e.source.postMessage(back, '*'); }, true); "
+    "return; } "
     "var o = location.ancestorOrigins; "
-    "if (!o || !o.length || !/^everyui-page(-open)?:/.test(o[o.length - 1])) return; "
-    "var p = window.everyuiPress = { want: false, back: false }; "
-    "addEventListener('pointerdown', function () { p.want = true; }, true); "
+    "if (!o || !o.length || !host.test(o[o.length - 1])) return; "
+    "var pressed = false; "
+    "addEventListener('pointerdown', function () { pressed = true; top.postMessage(press, '*'); }, true); "
     "addEventListener('blur', function (e) { "
-    "if (e.target !== window || !p.want) return; "
-    "p.want = false; p.back = true; "
-    "setTimeout(function () { if (p.back) { p.back = false; if (!document.hasFocus()) window.focus(); } }, 0); }, true); "
+    "if (e.target !== window || !pressed) return; "
+    "pressed = false; top.postMessage(back, '*'); }, true); "
+    "addEventListener('message', function (e) { "
+    "if (e.source !== top || e.data !== back) return; "
+    "e.stopImmediatePropagation(); "
+    "if (!document.hasFocus()) window.focus(); }, true); "
     "})()");
 QWebEngineScript pressScript() {
   QWebEngineScript script;
@@ -929,24 +947,10 @@ QWebEngineScript pressScript() {
   return script;
 }
 
-// the frames below guest `g`'s host told a blur to come is not a press's (`PressScript`)
-void settleFrames(Guest *g) {
-  if (!g->isPage || !(g->sandbox & Sandboxed)) return;
-  const QString js = QStringLiteral("window.everyuiPress && (window.everyuiPress.want = window.everyuiPress.back = false)");
-#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-  if (g->page) {
-    std::function<void(const QWebEngineFrame &)> each = [&](const QWebEngineFrame &f) {
-      for (const QWebEngineFrame &k : f.children()) {
-        QWebEngineFrame(k).runJavaScript(js, QWebEngineScript::ApplicationWorld);
-        each(k);
-      }
-    };
-    each(g->page->mainFrame());
-    return;
-  }
-#endif
-  if (g->item && framesReached())
-    QMetaObject::invokeMethod(g->item, "inFrames", Q_ARG(QVariant, QVariant(js)));
+// guest `g`'s host told the keys are no longer its page's, so a blur to come is not a press's (`PressScript`), until the
+// focus comes into the guest again (`focusPage`)
+void unframed(Guest *g) {
+  if (g->isPage && (g->sandbox & Sandboxed)) runApp(g, QStringLiteral("window.framed = false"));
 }
 
 // the quick renderer's guest `g`'s item no longer the focus, if it was: the focus let go along its chain up to its
@@ -955,7 +959,7 @@ void settleFrames(Guest *g) {
 void letGoItem(Guest *g) {
   QQuickWindow *win = g->item ? g->item->window() : nullptr;
   if (!win || !g->item->hasActiveFocus()) return;
-  settleFrames(g);
+  unframed(g);
   QQuickItem *root = win->contentItem();
   for (QQuickItem *i = win->activeFocusItem(); i && i != root; i = i->parentItem())
     if (i->hasFocus()) i->setFocus(false);
@@ -972,7 +976,7 @@ struct Follow : QObject {
     if (!g) return false;
     if (g->item) {   // the quick renderer's: the focus leaving its embed's node leaves the guest
       if (e->type() == QEvent::FocusOut) {
-        settleFrames(g);
+        unframed(g);
         letGoItem(g);
       }
       if (e->type() == QEvent::FocusIn) focusPage(g);
@@ -987,7 +991,7 @@ struct Follow : QObject {
     }
     if (e->type() == QEvent::Resize && o == g->view->parentWidget()) g->view->setGeometry(g->view->parentWidget()->rect());
     if (e->type() == QEvent::ChildPolished && o == g->view) under(g);   // its picture's widget made, or made again
-    if (e->type() == QEvent::FocusOut) settleFrames(g);
+    if (e->type() == QEvent::FocusOut) unframed(g);
     if (e->type() == QEvent::FocusIn) focusPage(g);
     if (e->type() == QEvent::FocusIn || e->type() == QEvent::FocusOut)
       emitEvent(id, EUI_WEB_FOCUS, e->type() == QEvent::FocusIn ? 1 : 0, 0);
@@ -1019,7 +1023,6 @@ bool focused(Guest *g) {
 // has no focus). A press back in the page focuses its frame again, and its selection is drawn active.
 void blurPage(Guest *g) {
   if (!g->isPage) return;
-  settleFrames(g);
   runApp(g, QStringLiteral("(function () { window.framed = false; var a = document.activeElement; "
                            "if (a && a !== document.body && a.blur) a.blur(); })()"));
 }
@@ -1064,6 +1067,7 @@ struct PressAway : QObject {
 // the view was made, and a guest's click never brought the app's focus to its embed)
 void under(Guest *g) {
   if (!g->view) return;
+  const uint64_t id = g->id;
   const bool stacked = g->onTop || g->lifting;
   for (QWidget *w : g->view->findChildren<QWidget *>()) {
     if (stacked && w->inherits("QQuickWidget")) {   // (the picture's widget: Qt WebEngine's is a QQuickWidget)
@@ -1072,6 +1076,11 @@ void under(Guest *g) {
     if (g->isTile) {   // (a call's picture takes no pointer and no focus: they are the app's, in the box under it)
       w->setAttribute(Qt::WA_TransparentForMouseEvents);
       w->setFocusPolicy(Qt::NoFocus);
+    }
+    if (auto *q = qobject_cast<QQuickWidget *>(w); q && !g->isTile && !q->property("euiHeld").toBool()) {
+      q->setProperty("euiHeld", true);
+      QObject::connect(q->quickWindow(), &QQuickWindow::colorChanged, q, [id, q] { holdClear(id, q); });
+      holdClear(id, q);   // (it may have been cleared to its page's ground before it was heard)
     }
     w->installEventFilter(g->follow);   // (once: a filter installed again is only moved to the front)
   }
@@ -1968,6 +1977,7 @@ void eui_web_agent(uint64_t id, const char *agent) {
   if (g->view) {   // (a page's profile is its own from its making: a new page in the view, its settings as they were)
     Page *old = g->page;
     g->page = new Page(id, profileFor(g->agent), g->view);
+    g->page->setBackgroundColor(g->backdrop);   // (as the last was: one seen through is not given it again)
     QObject::connect(g->page, &QWebEnginePage::loadStarted, g->view, [id] { begun(id); });
     QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) { loaded(id, ok); });
     g->view->setPage(g->page);

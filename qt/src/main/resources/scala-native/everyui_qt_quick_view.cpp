@@ -103,8 +103,9 @@ void QuickView::moved(uint64_t id) {
   ask();
 }
 
-void QuickView::inserted(uint64_t id) {
+void QuickView::inserted(uint64_t id, bool back) {
   stacked.insert(id);
+  if (back) returned.insert(id);
   touched(id);
 }
 
@@ -114,6 +115,7 @@ void QuickView::freed(uint64_t id) {
   stepped.remove(id);
   layers.remove(id);
   stacked.remove(id);
+  returned.remove(id);
   editors.forget(id);
   if (id == root) root = 0;
   if (EuiItem *it = items.take(id)) {
@@ -125,6 +127,7 @@ void QuickView::freed(uint64_t id) {
 void QuickView::rooted(uint64_t id) {
   if (EuiItem *was = items.value(root); was && root != id) was->setParentItem(nullptr);
   root = id;
+  if (id) returned.insert(id);
   touched(id);
 }
 
@@ -162,8 +165,17 @@ void QuickView::sync() {
   }
   if (dirty.isEmpty() && stacked.isEmpty() && stepped.isEmpty() && !guestsMoved) return;
   QSet<uint64_t> done;
-  const QSet<uint64_t> now = dirty;
+  const QSet<uint64_t> now = dirty, back = returned;
   dirty.clear();
+  returned.clear();
+  // what came back into the window first, each with all it holds: a change made to what is in no window is told to no
+  // view, so a box taken out, changed and put back in one turn (its item never moved meanwhile) looked unchanged but for
+  // itself. A Composer's row of Stop and Send is changed so with every reply: Stop's item was left in the row's after
+  // Stop had gone, went out of the window and back with the row as its page did, its words' texture gone with its
+  // paint node and nothing making it again (`remade` finds no view for a node in no window), and as Stop came back it
+  // was its circle alone. (Before the rest: one of what it holds, touched too, would be brought up to date alone, and be
+  // taken as done.)
+  for (uint64_t id : back) syncNode(id, true, done);
   for (uint64_t id : now) syncNode(id, false, done);
   // a motion's steps: placed, turned and faded again, drawn the same
   for (uint64_t id : stepped)
@@ -236,8 +248,21 @@ void QuickView::syncNode(uint64_t id, bool deep, QSet<uint64_t> &done) {
   layer(*n, *it);
   hold(*it);
   it->update();
-  if (fresh || deep)   // just put in the window: all it holds, as it is now
+  if (fresh || deep) {   // just put in the window: all it holds, as it is now, and nothing it no longer holds
+    putAside(id, *it);
     for (uint64_t c : n->children) syncNode(c, true, done);
+  }
+}
+
+// a child taken from a box that was itself out of the window went with nothing told of it: its item was still in the
+// box's, drawn there, as the box came back
+void QuickView::putAside(uint64_t id, EuiItem &it) {
+  const QList<QQuickItem *> held = it.childItems();
+  for (QQuickItem *k : held) {
+    const uint64_t c = k->property("eui").toULongLong();
+    if (!c || items.value(c) != k) continue;   // (a guest's, or one Qt made for a layer)
+    if (Node *n = node(c); !n || n->parent != id) k->setParentItem(nullptr);
+  }
 }
 
 void QuickView::embed(uint64_t id, QQuickItem *guest) {

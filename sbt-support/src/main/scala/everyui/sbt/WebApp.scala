@@ -26,7 +26,7 @@ object WebApp {
   def write(out: File, manifest: WebAppManifest, version: String, push: Option[fabric.Json] = None): Unit = {
     Files.write(new File(out, "manifest.webmanifest").toPath, manifest.json.getBytes(UTF_8))
     Files.write(new File(out, "sw.js").toPath,
-      worker(version, manifest.shareTargetJson, push).getBytes(UTF_8))
+      worker(version, manifest.shareTargetJson, push, manifest.name).getBytes(UTF_8))
     Files.write(new File(out, "webapp.js").toPath, registration.getBytes(UTF_8))
     val page = new File(out, "index.html")
     Files.write(page.toPath, link(new String(Files.readAllBytes(page.toPath), UTF_8), manifest).getBytes(UTF_8))
@@ -117,9 +117,17 @@ object WebApp {
     * its `onReply({id, text, message}, context)` and a background button to its `onAction`, where it has them, an open
     * window told (`{everyui: "handled", ...}`) and nothing more sent; a notice either answers is shown in the
     * notification's place. A page's `{everyui: "show", keys}` (`Push.show`) is shown as a push is, whatever is in
-    * sight. With no push module, all of it is as before. */
-  def worker(version: String, shareTarget: Option[fabric.Json] = None, push: Option[fabric.Json] = None): String = {
+    * sight. With no push module, all of it is as before.
+    *
+    * A push that names who it is for ("onlyFor", `everyui.push.Push.onlyFor`, 0.1.107) is compared with the mark the
+    * page keeps in IndexedDB (a worker cannot read localStorage) before anything else is done with it, and again before a
+    * window is handed it or it is shown; one shown as the mark changed (a browser fetches its picture first) is closed.
+    * One for someone else is dropped, and a browser that ends the subscription of a site that shows nothing for a push
+    * (Firefox, Safari) is shown a quiet notice of `name`, the app's, and nothing more; Chrome, which does not, none. */
+  def worker(version: String, shareTarget: Option[fabric.Json] = None, push: Option[fabric.Json] = None,
+             name: String = ""): String = {
     val share = shareTarget.map(WebAppManifest.compact).getOrElse("null")
+    val app = WebAppManifest.compact(fabric.str(name))
     val module = push.map(WebAppManifest.compact).getOrElse("null")
     // the glue's global, by its bare name where it is one (a top-level let is no property of self)
     val global = push.collect { case o: fabric.Obj => o.value.get("global") }.flatten
@@ -198,8 +206,44 @@ object WebApp {
        |  'noticeConversationPicture', 'noticeSenderName', 'noticeSenderPicture', 'noticeIsGroup', 'dataOnly'];
        |KEYS.push('noticeImage', 'noticeImageType', 'visibility', 'publicTitle', 'publicBody');
        |KEYS.push('noticeStandIn');
+       |KEYS.push('onlyFor');
        |const yes = v => v === true || v === 'true';
        |${WebPushText.function}
+       |// who a push is for (PushMessage.onlyFor), '' where it names no one, and whether that is who is signed in here
+       |// (PushMessage.isFor), by the mark the page keeps in IndexedDB (PushMark), '' where it keeps none or it cannot be read
+       |const named = m => !m || m.onlyFor === undefined || m.onlyFor === null ? ''
+       |  : typeof m.onlyFor === 'string' ? m.onlyFor : JSON.stringify(m.onlyFor);
+       |const isFor = (mark, kept) => mark === '' || mark === kept;
+       |const keptMark = () => new Promise(done => {
+       |  try {
+       |    const asked = self.indexedDB.open('everyui-push', 1);
+       |    asked.onupgradeneeded = () => asked.result.createObjectStore('kept');
+       |    asked.onerror = () => done('');
+       |    asked.onsuccess = () => {
+       |      const db = asked.result;
+       |      const end = mark => { db.close(); done(typeof mark === 'string' ? mark : ''); };
+       |      try {
+       |        const got = db.transaction('kept').objectStore('kept').get('onlyFor');
+       |        got.onsuccess = () => end(got.result);
+       |        got.onerror = () => end('');
+       |      } catch (x) { end(''); }
+       |    };
+       |  } catch (x) { done(''); }
+       |});
+       |// `then` where the push `m` is for who is signed in here now, else `otherwise`; at once where it names no one
+       |const offer = (m, then, otherwise) => named(m) === '' ? then() : keptMark().then(kept => {
+       |  if (isFor(named(m), kept)) return then();
+       |  console.info('[everyui] a push for someone not signed in here dropped');
+       |  return otherwise ? otherwise() : undefined;
+       |});
+       |// a push dropped, with no window in sight: Chrome lets one that shows nothing pass, and at worst says itself that
+       |// the site was updated; Firefox and Safari count it and end the subscription, the next person's too, so there a quiet
+       |// notice of the app's name alone, one however many are dropped, which a tap opens the app from
+       |const APP = $app;
+       |const unshown = () => /Chrom(e|ium)[/]/.test((self.navigator && self.navigator.userAgent) || '') ? undefined
+       |  : windows().then(list => list.some(c => c.focused || c.visibilityState === 'visible') ? undefined
+       |    : self.registration.showNotification(APP || self.location.host,
+       |      { tag: 'everyui-only-for', silent: true, data: { everyui: 'notice', key: '' } }));
        |// a push's keys as the worker reads them: its buttons (an array or JSON text of one), its summary's lines, and the
        |// rest of what it says as its data; what a window is handed and a notification keeps
        |const read = m => {
@@ -216,6 +260,7 @@ object WebApp {
        |  const data = {};
        |  Object.keys(m).filter(k => !KEYS.includes(k))
        |    .forEach(k => { data[k] = typeof m[k] === 'string' ? m[k] : JSON.stringify(m[k]); });
+       |  const who = named(m) === '' ? {} : { onlyFor: named(m) };
        |  return { title: String(m.title || ''), body: String(m.body || ''), path: m.path ? String(m.path) : null,
        |    tag: m.tag ? String(m.tag) : null, renotify: yes(m.renotify), actions, data, group: m.group ? String(m.group) : null,
        |    summary: yes(m.groupSummary), lines, silent: yes(m.silent),
@@ -231,7 +276,7 @@ object WebApp {
        |    noticeImage: m.noticeImage ? String(m.noticeImage) : null,
        |    noticeImageType: m.noticeImageType ? String(m.noticeImageType) : null,
        |    visibility: m.visibility ? String(m.visibility) : null, publicTitle: m.publicTitle ? String(m.publicTitle) : null,
-       |    publicBody: m.publicBody ? String(m.publicBody) : null };
+       |    publicBody: m.publicBody ? String(m.publicBody) : null, ...who };
        |};
        |// a push shown as a notification: one with a tag (or a group: a browser stacks nothing, so a group shows as one) in
        |// place of the one shown with it, sounding again only where it says so; a summary's lines under its body; a
@@ -264,6 +309,14 @@ object WebApp {
        |    : !about || about === from ? from : from ? from + ' \\u00b7 ' + about : about;
        |  return self.registration.showNotification(title, options);
        |};
+       |// `m` shown where it is for who is signed in here, and closed again where that changed while the browser fetched its
+       |// picture; one that names no one simply shown
+       |const displayed = (m, otherwise) => offer(m, () => named(m) === '' ? display(m) : display(m).then(() =>
+       |  offer(m, () => undefined, () => {
+       |    const shown = read(m);
+       |    return self.registration.getNotifications().then(list => list.filter(n => n.data && n.data.onlyFor === shown.onlyFor &&
+       |      n.data.title === shown.title && n.data.body === shown.body && n.data.tag === shown.tag).forEach(n => n.close()));
+       |  })), otherwise);
        |// the app's push module (WebPushModule): its scripts and its Scala.js imported as the worker starts, its WebAssembly
        |// started at the first ask, its handlers those it puts on self.everyuiPush; none where the app has none
        |const PUSH = $module;
@@ -313,10 +366,11 @@ object WebApp {
        |  catch (x) { settle({ failed: pushSaid(x) }); }
        |});
        |const pushContext = ours => ({ wasm: pushWasm, windows: ours.length });
-       |// the module's notice with the push's tag, path and group where it names none
+       |// the module's notice with the push's tag, path and group where it names none, for whom the push is
        |const pushCompleted = (from, notice) => {
        |  const shown = Object.assign({}, notice);
        |  ['tag', 'path', 'group'].forEach(k => { if (!shown[k] && from[k]) shown[k] = String(from[k]); });
+       |  if (named(from) !== '') shown.onlyFor = named(from);
        |  return shown;
        |};
        |// the push's own keys as a notification: its title, else the module's; its body, else (where it had neither) the
@@ -338,18 +392,18 @@ object WebApp {
        |  return pushAsk('onPush', keys, pushContext(ours)).then(said => {
        |    const n = said.answer;
        |    if (!said.failed && n && typeof n === 'object' && n.standIn !== true && (n.title || n.body || n.noticeImage))
-       |      return display(pushCompleted(sent, n));
-       |    if (!said.failed && (n === null || n === undefined) && to) return tell(to, { everyui: 'data', data: sent });
-       |    if (said.failed) {
-       |      console.warn('[everyui] a data push shown as its stand-in: ' + said.failed);
-       |      if (to) tell(to, { everyui: 'data', data: sent });
-       |    }
-       |    return display(pushStandIn(sent));
+       |      return displayed(pushCompleted(sent, n), unshown);
+       |    return offer(sent, () => {
+       |      if (!said.failed && (n === null || n === undefined) && to) return tell(to, { everyui: 'data', data: sent });
+       |      if (said.failed) {
+       |        console.warn('[everyui] a data push shown as its stand-in: ' + said.failed);
+       |        if (to) tell(to, { everyui: 'data', data: sent });
+       |      }
+       |      return displayed(pushStandIn(sent), unshown);
+       |    }, unshown);
        |  });
        |};
-       |self.addEventListener('push', e => {
-       |  let m = {};
-       |  try { m = e.data ? e.data.json() : {}; } catch (x) { m = { body: e.data.text() }; }
+       |const arrived = m => {
        |  // those shown with a tag taken away (read elsewhere), and nothing more where that is all the push is
        |  const closing = m.close ? self.registration.getNotifications({ tag: String(m.close) })
        |    .then(shown => shown.forEach(n => n.close())) : Promise.resolve();
@@ -360,25 +414,31 @@ object WebApp {
        |  Object.keys(m).filter(k => k !== 'dataOnly' && k !== 'close')
        |    .forEach(k => { sent[k] = typeof m[k] === 'string' ? m[k] : JSON.stringify(m[k]); });
        |  if (yes(m.dataOnly) || (!m.title && !m.body && (!m.close || Object.keys(sent).length)))
-       |    return e.waitUntil(closing.then(() => windows()).then(list => {
+       |    return closing.then(() => windows()).then(list => offer(m, () => {
        |      const ours = list.filter(c => c.url.startsWith(self.registration.scope));
        |      const seen = ours.find(c => c.focused || c.visibilityState === 'visible');
        |      const to = seen || ours[0];
        |      if (!PUSH || seen) { if (to) tell(to, { everyui: 'data', data: sent }); return undefined; }
        |      return pushNotice(sent, ours, to);
-       |    }));
-       |  if (m.close && !m.title && !m.body) return e.waitUntil(closing);
-       |  e.waitUntil(closing.then(() => windows()).then(list => {
+       |    }, unshown));
+       |  if (m.close && !m.title && !m.body) return closing;
+       |  return closing.then(() => windows()).then(list => offer(m, () => {
        |    const seen = list.find(c => c.focused || c.visibilityState === 'visible');
        |    if (seen) return tell(seen, { everyui: 'push', message: read(m) });
-       |    return display(m);
-       |  }));
+       |    return displayed(m, unshown);
+       |  }, unshown));
+       |};
+       |self.addEventListener('push', e => {
+       |  let m = {};
+       |  try { m = e.data ? e.data.json() : {}; } catch (x) { m = { body: e.data.text() }; }
+       |  // who it is for, before anything of it is read, shown or handed on
+       |  e.waitUntil(offer(m, () => arrived(m), unshown));
        |});
        |self.addEventListener('message', e => {
        |  if (e.data && e.data.everyui === 'client' && e.source) tell(e.source, { everyui: 'client', id: e.source.id });
        |  // a push the page shows (Push.show), its keys as sent, shown as a push is
        |  if (e.data && e.data.everyui === 'show' && e.data.keys && typeof e.data.keys === 'object') {
-       |    const shown = display(e.data.keys).catch(x => console.warn('[everyui] a push the page showed was not: ' + pushSaid(x)));
+       |    const shown = Promise.resolve(displayed(e.data.keys)).catch(x => console.warn('[everyui] a push the page showed was not: ' + pushSaid(x)));
        |    if (typeof e.waitUntil === 'function') e.waitUntil(shown);
        |  }
        |});
@@ -428,7 +488,7 @@ object WebApp {
        |        if (ours.length) tell(ours[0], { everyui: 'handled', id: chosen.id, message, text });
        |        const n = said.answer;
        |        if (said.failed) console.warn('[everyui] ' + asked + ' of ' + chosen.id + ': ' + said.failed);
-       |        else if (n && typeof n === 'object' && (n.title || n.body)) return display(pushCompleted(message, n));
+       |        else if (n && typeof n === 'object' && (n.title || n.body)) return displayed(pushCompleted(message, n));
        |        return undefined;
        |      });
        |    }));

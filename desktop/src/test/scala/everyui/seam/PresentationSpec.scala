@@ -189,7 +189,7 @@ class PresentationSpec extends FxSpec {
   }
 
   "A select's presentation (Select.defaults.presentation)" should {
-    "step through its choices in place by default, and put them up as a menu once the app says so" in onScreen { box =>
+    "put its choices up as a menu by default, step in place at inPlace, and go up as a sheet when told" in onScreen { box =>
       val select = fx {
         val s = new Select(List("Low", "Medium", "High"))
         s.size.width @= 160.0
@@ -197,6 +197,15 @@ class PresentationSpec extends FxSpec {
         box.children += s
         s
       }
+      // EveryUI's own off the web (0.1.107): a mouse's menu dropped from it
+      fx {
+        mouse()
+        select.event.click @= PointerEvent(PointerKind.Click, 0.0, 0.0)
+      }
+      fx(Modal.top.collect { case m: Menu => m.isSheet }) shouldBe Some(false)
+      fx(Modal.close())
+      fx(select.selected()) shouldBe 0
+      fx(select.presentation @= Select.inPlace)
       fx(select.event.click @= PointerEvent(PointerKind.Click, 0.0, 0.0))
       fx(select.selected()) shouldBe 1
       fx(Modal.showing) shouldBe false

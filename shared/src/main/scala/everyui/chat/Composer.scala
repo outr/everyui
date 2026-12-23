@@ -8,6 +8,7 @@ import everyui.event.{Key, KeyEvent}
 import everyui.file.{Files, PickedFile}
 import everyui.focus.Focus
 import everyui.font.MaterialIcon
+import everyui.i18n.Direction
 import everyui.keymap.{Chord, Command, Keymap}
 import everyui.seam.KeyCommand
 import everyui.kit.Toast
@@ -59,7 +60,8 @@ import reactify.*
   *  - '''A suggestion''' (`suggestion`, the app's guess at the next message) shows in the accent colour in the empty
   *    field, in the placeholder's place. Tab or Right takes it (`onAcceptSuggestion` hears it and it is written in,
   *    the caret after it); typing puts it away while there is anything in the field, and it is back once the field is
-  *    emptied again; Escape, taking it, or sending what was written puts it away until the next suggestion. Where
+  *    emptied again; Escape, taking it, or sending what was written puts it away until the next suggestion. Right in the
+  *    field never goes on to Stop or Send with a keyboard (Tab does), so one pressed before it shows costs nothing. Where
   *    there is no Tab or Right (a touch screen, a remote) it is a chip above the field instead, taken with a tap or OK.
   *    A screen reader is told a suggestion has come, and how to take it.
   *  - '''Files''': the attach button opens the platform's picker (`Files.pick`) and files dropped on the composer
@@ -778,6 +780,8 @@ class Composer(onSend: Draft => Unit,
     current @= next
     chipRow.exitFocus(Key.ArrowDown, next.stop)
     chip.exitFocus(Key.ArrowDown, next.stop)
+    plusButton.exitFocus(Key.ArrowRight, next.stop)
+    moreButton.exitFocus(Key.ArrowRight, next.stop)
     arrange()
     floatSoon()
     if (focused) {
@@ -1162,17 +1166,26 @@ class Composer(onSend: Draft => Unit,
     if (busy()) sendPair.children += stopButton
     sendPair.children += sendButton
     end.children += sendPair
-    // the arrows from the field to Stop to Send, and back; to Send alone while there is no Stop
+    // the arrows from the field to Stop to Send, and back; to Send alone while there is no Stop (right to left, the
+    // other way, as they are drawn). With a keyboard, none leaves the field for them: Right there takes a suggestion,
+    // and one pressed a moment before it came moved nothing; Tab goes on to them. A remote has only its arrows
+    val ahead: Key = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
+    val back: Key = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
+    val written = current().stop
+    val first = if (busy()) stopButton else sendButton
+    written match {
+      case box: Container => if (remote) box.exitFocus(ahead, first) else box.stopFocus(ahead)
+      case _ => ()
+    }
+    stopButton.dropExit(back)
+    stopButton.dropExit(ahead)
+    sendButton.dropExit(ahead)
     if (busy()) {
-      field.exitFocus(Key.ArrowRight, stopButton)
-      stopButton.exitFocus(Key.ArrowLeft, field)
-      stopButton.exitFocus(Key.ArrowRight, sendButton)
-      sendButton.exitFocus(Key.ArrowLeft, stopButton)
+      stopButton.exitFocus(back, written)
+      stopButton.exitFocus(ahead, sendButton)
+      sendButton.exitFocus(back, stopButton)
     }
-    else {
-      field.exitFocus(Key.ArrowRight, sendButton)
-      sendButton.exitFocus(Key.ArrowLeft, field)
-    }
+    else sendButton.exitFocus(back, written)
   }
 
   // the focusable parts under `slot` out of the focus's way while the composer is out of use, and back after

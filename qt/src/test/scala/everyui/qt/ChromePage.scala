@@ -1,5 +1,7 @@
 package everyui.qt
 
+import everyui.webcheck.WatchedStart
+
 import java.io.{BufferedReader, File, InputStream, InputStreamReader, OutputStream}
 import java.net.Socket
 import java.util.concurrent.TimeUnit
@@ -272,12 +274,9 @@ object ChromePage {
   /** Chrome's command started through a shell that becomes it (`exec`: the process started is Chrome) and leaves a
     * watcher on the pipe of its standard input: once the pipe closes (`close`, or the kernel as the spec's process dies,
     * SIGKILL among it, where no hook runs) it stops Chrome where it is still there (its pid still a Chrome's) and removes
-    * `profile`, so no failing spec leaves a Chrome running. As the build's QtXvfb.command keeps Xvfb from outliving its
-    * starter. */
-  def watched(profile: String): Seq[String] = Seq("sh", "-c",
-    "exec 3<&0; (read -r _ <&3; case \"$(cat /proc/$$/comm 2>/dev/null)\" in chrom*|headless*) kill $$; sleep 3; " +
-      "case \"$(cat /proc/$$/comm 2>/dev/null)\" in chrom*|headless*) kill -9 $$;; esac;; esac; rm -rf \"$0\") " +
-      ">/dev/null 2>&1 </dev/null & exec \"$@\" </dev/null 3<&-", profile)
+    * `profile`, so no failing spec leaves a Chrome running, nor its watcher (`WatchedStart`, the text shared with the
+    * displays' and the web checks'). */
+  def watched(profile: String): Seq[String] = WatchedStart.browser(profile)
 
   private[qt] def removeAll(f: File): Unit = {
     Option(f.listFiles()).toList.flatten.foreach(removeAll)

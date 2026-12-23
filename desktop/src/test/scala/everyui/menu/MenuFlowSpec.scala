@@ -45,6 +45,13 @@ class MenuFlowSpec extends FxSpec {
     ran
   }
 
+  /** Whether the frame loop comes to rest once what it still asks for has run: a turn put off by a busy machine may ask
+    * for one more frame after `settle`, which leaves the loop running until that frame is given. */
+  private def idles(): Boolean = eventually {
+    frames()
+    !fx(Frames.running)
+  }
+
   private def press(key: String): Unit = fx {
     Focus.key(key, true)
     Focus.key(key, false)
@@ -150,7 +157,7 @@ class MenuFlowSpec extends FxSpec {
     fx(Modal.showing) shouldBe false
     fx(Focus.scope()) shouldBe None
     fx(Focus.focused()) shouldBe Some(cards.head)
-    fx(Frames.running) shouldBe false
+    idles() shouldBe true
     // the arrows move along the rail, and the rail glides after the focus
     (1 to 5).foreach { i =>
       press("ArrowRight")
@@ -158,7 +165,7 @@ class MenuFlowSpec extends FxSpec {
       frames()
     }
     fx(rail.offset()) should be > 0.0
-    fx(Frames.running) shouldBe false
+    idles() shouldBe true
   }
 
   "Mark Watched from a card's menu" should {

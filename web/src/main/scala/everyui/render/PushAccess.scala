@@ -16,7 +16,8 @@ import scala.scalajs.js.typedarray.Uint8Array
   * `Push.data`, in sight or not), `{everyui: "subscription", subscription}` (renewed by the browser). A button chosen
   * with no window of the app open opens it with `everyui-action` and `everyui-push` in its address, which `listen`
   * reads, hands to `Push.acted` and takes out of the address. `{everyui: "handled", id, message, text}` is a reply or a
-  * background button the worker's push module handled (`WebPushModule`, 0.1.98), to `Push.handled`. */
+  * background button the worker's push module handled (`WebPushModule`, 0.1.98), to `Push.handled`. A push that names
+  * who it is for is compared by the worker, and again here as it comes to the app, with the mark `PushMark` keeps. */
 object PushAccess {
   private def window: js.Dynamic = dom.window.asInstanceOf[js.Dynamic]
   private def workers: js.Dynamic = dom.window.navigator.asInstanceOf[js.Dynamic].serviceWorker
@@ -32,15 +33,20 @@ object PushAccess {
       val data = e.data
       if (data != null && !js.isUndefined(data) && !js.isUndefined(data.everyui)) {
         val kind = String.valueOf(data.everyui)
-        if (kind == "push") Push.received @= message(data.message)
+        if (kind == "push") {
+          val pushed = message(data.message)
+          PushMark.wanted(pushed.onlyFor)(() => Push.received @= pushed)
+        }
         else if (kind == "open") Push.tapped(message(data.message))
         else if (kind == "act")
           Push.chose(PushAction(String.valueOf(data.id), message(data.message), reply(data.text)), go = true)
         // a reply or a background button the worker's push module handled (WebPushModule): told, never sent again
         else if (kind == "handled")
           Push.handled @= PushAction(String.valueOf(data.id), message(data.message), reply(data.text))
-        else if (kind == "data") Push.dataArrived(data.data.asInstanceOf[js.Dictionary[Any]].toMap
-          .map((k, v) => k -> String.valueOf(v)), front = true).start()
+        else if (kind == "data") {
+          val keys = data.data.asInstanceOf[js.Dictionary[Any]].toMap.map((k, v) => k -> String.valueOf(v))
+          PushMark.wanted(keys.getOrElse(PushMessage.onlyForKey, ""))(() => Push.dataArrived(keys, front = true).start())
+        }
         else if (kind == "subscription") Push.tokens @= PushToken("webpush", String.valueOf(data.subscription))
       }
     })
@@ -119,6 +125,9 @@ object PushAccess {
   /** No push service to hand data to here: the service worker's own push is what delivers. */
   def deliver(data: Map[String, String]): Unit = ()
 
+  /** The mark of who is signed in kept where the service worker reads it (`Push.onlyFor`), "" forgetting it. */
+  def onlyFor(mark: String, done: Boolean => Unit): Unit = if (supported()) PushMark.keep(mark, done) else done(true)
+
   /** `message` shown by the page's service worker as it shows a push (`Push.show`): its keys as sent
     * (`PushMessage.fields`) handed to the worker (`{everyui: "show", keys}`), which shows it whether or not a window
     * of the app is in sight. `done` once it is handed over; at once, and nothing shown, where the page has no worker
@@ -191,6 +200,7 @@ object PushAccess {
         "noticeIsGroup" -> (if ((m.noticeIsGroup: Any) == true) "true" else ""))),
       picture = NoticeImage.of(Map(NoticeImage.urlKey -> text(m.noticeImage), NoticeImage.typeKey -> text(m.noticeImageType))),
       visibility = NoticeVisibility.of(Map(NoticeVisibility.key -> text(m.visibility),
-        NoticeVisibility.titleKey -> text(m.publicTitle), NoticeVisibility.bodyKey -> text(m.publicBody))))
+        NoticeVisibility.titleKey -> text(m.publicTitle), NoticeVisibility.bodyKey -> text(m.publicBody))),
+      onlyFor = text(m.onlyFor))
   }
 }

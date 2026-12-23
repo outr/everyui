@@ -244,6 +244,10 @@ object Abi {
     else Lib.eui_measure_text(node, wrapWidth, out.at(0), out.at(1))
   /** Which of a text node's styled runs has its letters under `x`, `y` in its box, -1 for none. */
   inline def eui_run_at(node: Long, x: Double, y: Double): Int = Lib.eui_run_at(node, x, y)
+  /** Where the words of its runs from character `from` up to `to` are drawn, in its box: x, y, width and height of a box
+    * for each stretch of a line, as many as `out` holds, and how many there are. */
+  def eui_run_boxes(node: Long, from: Int, to: Int, out: Array[Double]): Int =
+    Lib.eui_run_boxes(node, from, to, out.at(0), out.length / 4)
   // where the drawing thread's measures are written, made once (`Array.at` made a pointer for each, twice a measure)
   private lazy val measuredAcross: Ptr[Double] = malloc(16.toCSize).asInstanceOf[Ptr[Double]]
   private lazy val measuredDown: Ptr[Double] = measuredAcross + 1
@@ -360,6 +364,7 @@ object Abi {
   def eui_audit_report(): String = taken(Lib.eui_audit_report())
   inline def eui_calls(): Long = Lib.eui_calls()
   inline def eui_now(): Double = Lib.eui_now()
+  def eui_instructions(): Double = Lib.eui_instructions()
   def eui_test_key(name: String, pressed: Int): Int = Zone.acquire { implicit z => Lib.eui_test_key(cstr(name), pressed) }
   def eui_test_chord(name: String, modifiers: Int): Int =
     Zone.acquire { implicit z => Lib.eui_test_chord(cstr(name), modifiers) }

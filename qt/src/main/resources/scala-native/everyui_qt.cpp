@@ -89,6 +89,11 @@
 #include <mutex>
 #include <deque>
 #include <vector>
+#if defined(__linux__)
+#include <linux/perf_event.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 // The collector's defaults on Scala Native (EveryUIQtPlugin's everyuiQtHeapCap and everyuiQtGcThreads, defined as
 // EVERYUI_GC_MAXIMUM_HEAP_SIZE and EVERYUI_GC_NPROCS): put in the environment before main, where Scala Native starts
@@ -1293,6 +1298,72 @@ public:
       return -1;
     }
     return -1;
+  }
+
+  // where the runs' words from character `from` up to `to` are laid (counted as the program gave them, a picture's words
+  // too), a box for each stretch of a line, in the program's units from the node's own corner: x, y, width and height of
+  // each in `out`, as many as `room` holds, and how many there are. A line of words of both directions has several
+  int boxesOf(int from, int to, double *out, int room) {
+    Node *n = node(idOf(this));
+    if (!n || n->runs.empty() || to <= from) return 0;
+    ensure();
+    // the same places in the layout's words: a joiner put in after a slash is one more, a picture one alone (runFormats)
+    int first = -1, last = -1, at = 0, place = 0;
+    for (const Run &r : n->runs) {
+      const int length = int(r.text.size()), laid = r.image.isEmpty() ? int(keepWhole(*n, r).size()) : 1;
+      const int a = std::max(from - at, 0), b = std::min(to - at, length);
+      if (b > a) {
+        auto placeOf = [&](int i) {
+          if (!r.image.isEmpty()) return place;
+          int joined = 0;
+          if (laid != length)
+            for (int k = 0; k < i; k++)
+              if ((r.text[k] == QChar('/') || r.text[k] == QChar('\\')) && k + 1 < length && !r.text[k + 1].isSpace()) joined++;
+          return place + i + joined;
+        };
+        if (first < 0) first = placeOf(a);
+        last = placeOf(b - 1) + 1;
+      }
+      at += length;
+      place += laid;
+    }
+    if (first < 0) return 0;
+    int found = 0;
+    const double unit = 1 / fine / zoom;
+    for (int i = 0; i < layout.lineCount(); i++) {
+      QTextLine line = layout.lineAt(i);
+      const int start = std::max(first, line.textStart()), end = std::min(last, line.textStart() + line.textLength());
+      const double shift = lineShift(*n, line), low = line.x(), high = line.x() + line.naturalTextWidth();
+      double l = 0, r = 0;
+      bool open = false;
+      auto close = [&]() {
+        if (open && found < room) {
+          out[found * 4] = (l + shift) * unit;
+          out[found * 4 + 1] = line.y() * unit;
+          out[found * 4 + 2] = (r - l) * unit;
+          out[found * 4 + 3] = line.height() * unit;
+        }
+        if (open) found++;
+        open = false;
+      };
+      for (int p = start; p < end; p++) {
+        const double x = line.cursorToX(p, QTextLine::Leading), y = line.cursorToX(p, QTextLine::Trailing);
+        // (the space a line broke at hangs past its words)
+        const double a = std::clamp(std::min(x, y), low, high), b = std::clamp(std::max(x, y), low, high);
+        if (b - a < 0.01) continue;
+        if (open && (std::abs(a - r) < 0.5 || std::abs(b - l) < 0.5)) {
+          l = std::min(l, a);
+          r = std::max(r, b);
+        } else {
+          close();
+          l = a;
+          r = b;
+          open = true;
+        }
+      }
+      close();
+    }
+    return found;
   }
 
   // its words painted by `p`, at its widget's corner, with `opacity` (raster's paint, and the quick renderer's picture
@@ -4370,7 +4441,9 @@ int32_t eui_run() {
     if (w->closed) continue;
     if (Node *r = node(w->root)) {
       r->widget->setFocusPolicy(Qt::ClickFocus);
-      r->widget->setFocus();
+      // (not from a field the program focused before its window was shown: it was left without the caret, and what was
+      // typed went nowhere, while the focus layer had it focused)
+      if (!w->top->focusWidget()) r->widget->setFocus();
     }
     if (w->view) {   // the quick renderer's window, shown through its surface
       if (!w->startHidden) w->surface->show(w->maximize ? 4 : 1);
@@ -4677,6 +4750,7 @@ void eui_remove(uint64_t child) {
 
 void eui_insert(uint64_t parent, uint64_t child, int32_t index) {
   count(parent);
+  const bool back = !inWindow(child);   // (made, or changed out of any view's hearing: View::inserted)
   eui_remove(child);
   Node *p = node(parent), *c = node(child);
   if (!p || !c) return;
@@ -4693,7 +4767,7 @@ void eui_insert(uint64_t parent, uint64_t child, int32_t index) {
   if (p->children.size() == 1) applyEffect(parent);   // no longer a leaf
   else relook(parent);
   backdropChanged();
-  if (View *v = view ? viewOf(child) : nullptr) v->inserted(child);
+  if (View *v = view ? viewOf(child) : nullptr) v->inserted(child, back);
 }
 
 void eui_append(uint64_t parent, uint64_t child) { eui_insert(parent, child, -1); }
@@ -5246,6 +5320,13 @@ int32_t eui_run_at(uint64_t id, double x, double y) {
   return static_cast<EuiText *>(n->widget)->runAt(n->ownF.topLeft() + QPointF(Z(x), Z(y)));
 }
 
+int32_t eui_run_boxes(uint64_t id, int32_t from, int32_t to, double *out, int32_t room) {
+  asked();
+  Node *n = node(id);
+  if (!n || n->kind != EUI_TEXT || n->runs.empty() || !n->widget) return 0;
+  return static_cast<EuiText *>(n->widget)->boxesOf(from, to, out, room);
+}
+
 int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length) {
   looks++;
   QByteArray data(reinterpret_cast<const char *>(bytes), qsizetype(length));
@@ -5649,6 +5730,28 @@ size_t eui_frames_read(double *out, size_t cap) {
 
 uint64_t eui_calls() { return calls; }
 double eui_now() { return nowMs(); }
+
+// The work done since the first call, counted by the processor (`--measure=1`): the calling thread's instructions and
+// those of the threads it starts from then on (`inherit`: Qt Quick's render thread, Mesa's rasterizers, the decoders).
+// The same launch runs the same instructions whatever else the machine does, to a fifth of a percent, where its time by
+// the clock, or on the CPU, half as long again beside others at work (the caches and the cores' halves shared).
+double eui_instructions() {
+#if defined(__linux__)
+  static const int counter = [] {
+    perf_event_attr a = {};
+    a.size = sizeof a;
+    a.type = PERF_TYPE_HARDWARE;
+    a.config = PERF_COUNT_HW_INSTRUCTIONS;
+    a.exclude_kernel = 1;
+    a.exclude_hv = 1;
+    a.inherit = 1;
+    return int(::syscall(SYS_perf_event_open, &a, 0, -1, -1, PERF_FLAG_FD_CLOEXEC));
+  }();
+  uint64_t n = 0;
+  if (counter >= 0 && ::read(counter, &n, sizeof n) == ssize_t(sizeof n)) return double(n);
+#endif
+  return -1;
+}
 
 // ---- the drawing thread's turns (`--measure=1`): each turn of the loop from the first event it delivers to its asking
 // for more (the dispatcher's aboutToBlock), its start (eui_now's clock) and length, so a launch's longest is told --------

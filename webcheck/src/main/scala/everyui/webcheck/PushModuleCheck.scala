@@ -20,7 +20,8 @@ import scala.concurrent.duration.DurationInt
   * (`getNotifications`): the module's own words for one it opens ("Ann", "Lunch on Friday?", under the push's tag and
   * with its path), the push's own title and body as its stand-in for one it throws on and one it does not answer in
   * time, the module's stand-in words for one with none of its own that it answers with none, and a push the page
-  * shows (`{everyui: "show"}`, `Push.show`). Clicks and replies are WebAppPushModuleSpec's (seo), in Node. Exits 1
+  * shows (`{everyui: "show"}`, `Push.show`); and one that names who it is for ("onlyFor", 0.1.107) shown only where that
+  * is the mark the page kept in IndexedDB (as `PushMark` keeps it). Clicks and replies are WebAppPushModuleSpec's (seo), in Node. Exits 1
   * where a check fails.
   *
   *   PushModuleCheck [--chrome <binary>]
@@ -127,6 +128,15 @@ object PushModuleCheck extends RapidApp {
         _ = check("the worker registered (" + found + ")", found.nonEmpty)
         _ = check("the worker names the module",
           new String(Files.readAllBytes(dir.resolve("sw.js")), UTF_8).contains("everyui-workers/push/push.js"))
+        // who is signed in, kept as the page keeps it (PushMark)
+        _ <- b.eval("window.__kept = false; const asked = indexedDB.open('everyui-push', 1);" +
+          "asked.onupgradeneeded = () => asked.result.createObjectStore('kept');" +
+          "asked.onsuccess = () => { const db = asked.result;" +
+          "const change = db.transaction('kept', 'readwrite', { durability: 'strict' });" +
+          "change.oncomplete = () => { db.close(); window.__kept = true; };" +
+          "change.objectStore('kept').put('s-1', 'onlyFor'); }; return true;")
+        marked <- DevTools.until(b.value("return window.__kept"), 10.0)(_.asBoolean)
+        _ = check("the mark kept", marked.asBoolean)
         // no window of the app: the page on another origin
         _ <- b.navigate(away)
         _ <- pushed(b, "dataOnly" -> "true", "title" -> "Voidcraft", "body" -> "New message", "tag" -> "c:1",
@@ -136,14 +146,18 @@ object PushModuleCheck extends RapidApp {
         _ <- pushed(b, "dataOnly" -> "true", "title" -> "Voidcraft", "body" -> "New message", "tag" -> "c:3",
           "mode" -> "slow")
         _ <- pushed(b, "tag" -> "c:4", "mode" -> "none", "sync" -> "mail")
+        _ <- pushed(b, "title" -> "Mine", "tag" -> "c:5", "onlyFor" -> "s-1")
+        _ <- pushed(b, "title" -> "Another's", "tag" -> "c:6", "onlyFor" -> "s-2")
         _ <- Task.sleep(4.seconds)
         _ <- b.navigate(origin + "/")
-        list <- DevTools.until(notices(b), 20.0)(_.size >= 4)
+        list <- DevTools.until(notices(b), 20.0)(_.size >= 5)
         _ = {
           def by(tag: String): Json = list.find(_("tag").asString == tag).getOrElse(obj())
           def words(tag: String): (String, String) =
             (by(tag).get("title").map(_.asString).getOrElse(""), by(tag).get("body").map(_.asString).getOrElse(""))
-          check("four shown (" + list.map(_("tag").asString).mkString(", ") + ")", list.size == 4)
+          check("five shown (" + list.map(_("tag").asString).mkString(", ") + ")", list.size == 5)
+          check("the one for who is signed in among them (" + words("c:5") + "), not the one for another",
+            words("c:5")._1 == "Mine" && words("c:6")._1.isEmpty)
           check("the module's words for the one it opened (" + words("c:1") + ")", words("c:1") == ("Ann", "Lunch on Friday?"))
           check("with the push's path, and no window open", by("c:1").get("data").exists(d =>
             d.get("path").map(_.asString).contains("/c/1") &&

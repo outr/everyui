@@ -570,7 +570,9 @@ class RenderNode(val el: html.Element) {
     * draws them, only those from the first that changed made again: code that grows as an answer streams in writes its
     * last lines, not the whole block. A run drawn as the one in its place in every way but its words keeps its node
     * too, its words written into it (`RenderNode.reworded`), so a line whose time moves on each second makes nothing of
-    * the page's. A run's colour, lines and wash are a class of the page's (`RenderNode.runClass`), one for each look,
+    * the page's. One in a highlighted passage whose wash alone changed (its tone) keeps its node and the words in it, only
+    * its class another (`RenderNode.rewashed`), and so does every run after it: the page's selection, which is held by
+    * the nodes it starts and ends in, stays. A run's colour, lines and wash are a class of the page's (`RenderNode.runClass`), one for each look,
     * rather than a style on each span; its face, weight, slant, size and spacing stay on the span, where the faces its
     * words wait for are found (`TextFit`). */
   def setRuns(runs: List[everyui.text.TextRun], follow: String => Unit): Unit = {
@@ -580,7 +582,8 @@ class RenderNode(val el: html.Element) {
       var was = drawnRuns
       var now = runs
       while (was.nonEmpty && now.nonEmpty && (was.head == now.head || RenderNode.rewordable(was.head, now.head) &&
-        RenderNode.reworded(el.childNodes(kept), now.head.text))) {
+        RenderNode.reworded(el.childNodes(kept), now.head.text) ||
+        RenderNode.rewashed(el.childNodes(kept), was.head, now.head))) {
         kept += 1
         was = was.tail
         now = now.tail
@@ -624,6 +627,49 @@ class RenderNode(val el: html.Element) {
         i += 1
       }
       found
+    }
+
+  /** Where the words from character `from` up to `to` of its runs' words are drawn, in its own box, in the app's units:
+    * the boxes the page lays them out in, one for each line and stretch of one direction, a run's picture whole. */
+  def wordBoxes(from: Int, to: Int): Vector[everyui.spatial.Rect] =
+    if (to <= from || drawnRuns.isEmpty || el.childNodes.length != drawnRuns.size) Vector.empty
+    else {
+      val box = el.getBoundingClientRect()
+      // (as `runAt`: the page's pixels for each of the app's; a width of part of a pixel is no zoom)
+      val scale = if (el.offsetWidth <= 0.0 || math.abs(box.width - el.offsetWidth) < 1.0) 1.0 else box.width / el.offsetWidth
+      val range = dom.document.createRange()
+      var out = Vector.empty[everyui.spatial.Rect]
+      var rest = drawnRuns
+      var i = 0
+      var at = 0
+      while (rest.nonEmpty && at < to) {
+        val end = at + rest.head.text.length
+        if (end > from) {
+          val node = el.childNodes(i)
+          val text = if (node.nodeType == dom.Node.TEXT_NODE) node
+            else if (rest.head.image.isEmpty && node.firstChild != null && node.firstChild.nodeType == dom.Node.TEXT_NODE)
+              node.firstChild
+            else null
+          if (text == null) range.selectNodeContents(node)
+          else {
+            val length = text.nodeValue.length
+            range.setStart(text, math.min(length, math.max(0, from - at)))
+            range.setEnd(text, math.min(length, math.min(to, end) - at))
+          }
+          val rects = range.getClientRects()
+          var k = 0
+          while (k < rects.length) {
+            val r = rects(k)
+            if (r.width > 0.0 && r.height > 0.0) out = out :+ everyui.spatial.Rect((r.left - box.left) / scale,
+              (r.top - box.top) / scale, r.width / scale, r.height / scale)
+            k += 1
+          }
+        }
+        at = end
+        rest = rest.tail
+        i += 1
+      }
+      out
     }
 
   // a run drawn: a span, or an `<a>` for a link
@@ -1117,10 +1163,27 @@ class RenderNode(val el: html.Element) {
   /** The picture the `img` draws, or none: its `src` taken away, so the page holds nothing decoded for it while it is
     * out of sight (`ImageView.showing`), and set again as it comes back, from the page's own store of pictures. */
   def setImageSource(uri: String): Unit = {
+    if (images != null) images.ask(uri)
     if (uri.isEmpty) el.removeAttribute("src") else el.setAttribute("src", uri)
     // a tint set before the picture came masks with it now: set first, it had masked with no picture, and drew nothing
     if (tint.nonEmpty) masked()
   }
+  /** `f` told whether the picture asked for last is drawn (`setImageSource`), as it comes or fails: (true, false), or
+    * (false, whether the one before it still is). `unhearImage` tells nobody any more. */
+  def hearImage(f: (Boolean, Boolean) => Unit): Unit = el match {
+    case img: html.Image =>
+      unhearImage()
+      images = new ImageWatch(img, f, () => if (tint.nonEmpty) masked())
+    case _ => ()
+  }
+  def unhearImage(): Unit = if (images != null) {
+    images.stop()
+    images = null
+  }
+  /** Whether the picture asked for last is still on its way, and nothing drawn meanwhile. */
+  def imageComing(): Boolean = images != null && images.coming
+  // what the page says of the pictures it is given, while something listens
+  private var images: ImageWatch = null
 
   // ---- a `video` or `audio` element (`Nodes.video`, `Nodes.audio`); on any other node these do nothing ----
   private def media: Option[js.Dynamic] =
@@ -1868,6 +1931,22 @@ object RenderNode {
     if (text != null && text.nodeValue != words) text.nodeValue = words
     text != null
   }
+
+  /** `node`, drawing run `was`, drawing `now` in its place where the two are one run of a highlighted passage in
+    * another wash (`TextRun.rewashed`): its class changed and nothing in it made again, so words selected in it stay
+    * selected. Whether it was: not where a colour is not one a class can say (`runClass`). */
+  def rewashed(node: dom.Node, was: everyui.text.TextRun, now: everyui.text.TextRun): Boolean =
+    everyui.text.TextRun.rewashed(was, now) && node.nodeType == dom.Node.ELEMENT_NODE && {
+      val before = runClass(was.color, was.underline, was.strike, was.background, was.mark, was.markLine)
+      val after = runClass(now.color, now.underline, now.strike, now.background, now.mark, now.markLine)
+      val both = before.nonEmpty && after.nonEmpty
+      if (both && before != after) {
+        val classes = node.asInstanceOf[html.Element].classList
+        classes.remove(before)
+        classes.add(after)
+      }
+      both
+    }
 
   // the rule that takes a scroll's scrollbar away where it has none (`setScrollbarShown`), put in the page once
   private var barRule = false

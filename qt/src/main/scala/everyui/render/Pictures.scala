@@ -62,15 +62,16 @@ private[render] object Pictures {
   }
 
   /** As `load`, for a node to show: a file's picture decoded off the thread that draws first (an SVG's drawn from its
-    * document, at once, as it was). */
+    * document, at once, as it was); "" where there is none to show. */
   def shown(uri: String)(done: String => Unit): Unit = {
     val at = Platform.address(uri)
     if (at.startsWith("data:") || at.startsWith("everyui-pdf:") || at.startsWith("http://") || at.startsWith("https://"))
       load(uri)(done)
     else {
       val path = Host.file(at)
-      // (one that does not decode is shown as it was: the layer reads the file there, and draws nothing)
-      decode(path, Array.emptyByteArray)(_ => done(path))
+      // (one that did not decode but has a size is still the layer's to read there, as it was; one that is no file, or no
+      // picture, has failed)
+      decode(path, Array.emptyByteArray)(ok => done(if (ok || size(path)._1 > 0.0) path else ""))
     }
   }
 
@@ -87,7 +88,8 @@ private[render] object Pictures {
     if (decoded.contains(name)) decoded(name) = done :: decoded(name)
     else {
       val ticket = Abi.eui_image_decode(name, bytes)
-      if (ticket == 0L) done(true)
+      // (an SVG's file, drawn from its document as it is shown: there or not)
+      if (ticket == 0L) done(new java.io.File(name).isFile)
       else {
         decoding(ticket) = name
         decoded(name) = List(done)

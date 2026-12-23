@@ -423,6 +423,12 @@ class RenderNode(val sg: SGNode) {
     if (uri.nonEmpty) ApplePictures.lend()
     uiSetImageSource(sg, Platform.address(uri))
   }
+  /** `f` told whether the picture asked for last is drawn (`setImageSource`), as it comes or fails: (true, false), or
+    * (false, false), as the one before it goes as another is asked for here. `unhearImage` tells nobody any more. */
+  def hearImage(f: (Boolean, Boolean) => Unit): Unit = uiHearImage(sg, f)
+  def unhearImage(): Unit = uiUnhearImage(sg)
+  /** Whether the picture asked for last is still on its way: not said here, only that it came or failed. */
+  def imageComing(): Boolean = false
   /** The picture in one colour (`"#rrggbb"`), its transparency kept, or as it is for `""`. */
   def setTint(hex: String): Unit = uiSetTint(sg, hex)
 
@@ -515,6 +521,8 @@ class RenderNode(val sg: SGNode) {
   def setRuns(runs: List[everyui.text.TextRun], follow: String => Unit): Unit = setText(runs.map(r => r.text).mkString)
   /** No run is found under a point: the runs are drawn as plain words, and there is no pointer. */
   def runAt(x: Double, y: Double): Option[everyui.text.TextRun] = None
+  /** Nowhere: a label does not say where its letters are. */
+  def wordBoxes(from: Int, to: Int): Vector[everyui.spatial.Rect] = Vector.empty
   /** Labels sit where they are placed. */
   /** A shadow behind the letters, `blur` its spread, or none for `""`: the label's layer's, which follows its
     * glyphs. */

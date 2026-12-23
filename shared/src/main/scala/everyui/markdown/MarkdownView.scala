@@ -196,7 +196,8 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
     foundMade.get
   }
 
-  /** What draws the start of passage `i` (a line, a table cell), to be brought into view: none where it is not found. */
+  /** What draws the start of passage `i` (a line, a table cell), to be brought into view: none where it is not found.
+    * Which passage is under a point is `passageAt(x, y)`, and where one is drawn `passageBoxes`. */
   def passageAt(i: Int): Option[Component] = {
     val all = markables(this)
     passagesMade.flatMap { v =>
@@ -213,17 +214,58 @@ class MarkdownView(initial: String = "", val style: MarkdownStyle = MarkdownStyl
     }
   }
 
+  /** Which of `passages` is under `x`, `y` in its own box (from its top left), by its place in `passages`: the one
+    * whose letters are there, on any line of one that wraps, in any block it runs through. Never by its words, which two
+    * passages can share. Where two overlap it is the one whose wash is drawn there: on each line (each table cell), the
+    * one that starts first, or the one given first where both start together. None beside the words, between two lines and
+    * where the platform does not say (a Roku, an Apple TV). It only answers: a press is still the link's where the
+    * words are one (`linkAt`), and a drag still selects. */
+  def passageAt(x: Double, y: Double): Option[Int] =
+    if (marked.isEmpty || !PassageBoxes.drawn(this)) None
+    else {
+      var found: Option[Int] = None
+      marked.foreach { case (block, spans) =>
+        var u = 0
+        while (found.isEmpty && u < spans.size) {
+          if (spans(u).nonEmpty) block.markText(u).foreach { t =>
+            if (PassageBoxes.near(this, t, x, y))
+              found = spans(u).find(s => PassageBoxes.under(this, t, s.from, s.to, x, y)).map(_.passage)
+          }
+          u += 1
+        }
+      }
+      found
+    }
+
+  /** Where the passage at `index` of `passages` is drawn, in this view's own coordinates (pixels from its top left): a
+    * box for each line it takes, in the order they read, through every paragraph, list item and table cell it runs
+    * through. The last one's `end` is where the passage ends, to hang something of the app's at. Whole, where another
+    * passage is drawn over part of it; cut to what shows, in a table scrolled sideways. Empty for a passage not found
+    * or not given, while the view is hidden or not laid out, and on a Roku and an Apple TV. Read as it is asked, so ask
+    * again once the view's width, content or passages have changed; nothing is kept or followed between. */
+  def passageBoxes(index: Int): Vector[PassageBox] = marked.flatMap { case (block, spans) =>
+    spans.indices.toVector.flatMap(u => spans(u).filter(_.passage == index).flatMap(s =>
+      block.markText(u).toVector.flatMap(t => PassageBoxes.of(this, t, s.from, s.to))))
+  }
+
+  // each block with words and where the passages lie in them, as last marked: none until the app gives some
+  private var marked: Vector[(Markable, Vector[Vector[MarkSpan]])] = Vector.empty
+
   // every block's passages found and marked again
   private def remark(): Unit = passagesMade.foreach { v =>
     val all = markables(this)
     val words = all.map(_.markWords)
     val spans = Passages.find(words.flatten, v())
     var k = 0
+    var now: Vector[(Markable, Vector[Vector[MarkSpan]])] = Vector.empty
     all.indices.foreach { b =>
       val n = words(b).size
-      all(b).mark(spans.slice(k, k + n))
+      val lie = spans.slice(k, k + n)
+      all(b).mark(lie)
+      if (lie.exists(_.nonEmpty)) now = now :+ (all(b), lie)
       k += n
     }
+    marked = now
     val found = v().indices.toVector.map(p => spans.exists(_.exists(_.passage == p)))
     foundMade.foreach(f => if (f() != found) f @= found)
   }

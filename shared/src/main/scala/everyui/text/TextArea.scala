@@ -187,13 +187,7 @@ class TextArea(placeholder: String = "", width: Double = 360.0, grow: Boolean = 
     })
     if (grow) input.node.onWordsHeight(h => drawn @= h)
     value.attach(v => if (input.text() != v) input.text @= v)
-    focused.attach(f => if (direct || !f) editing @= f)
-    editing.attach(e => input.focusInput(e))
-    input.node.onInputFocus { () =>
-      focus()
-      editing @= true
-    }
-    input.node.onInputDone(() => editing @= false)
+    input.typedIn(this, editing, direct)
     event.click.attach(_ => editing @= true)
     // a key the list of completions takes is heard by it alone
     event.key.down.attach(k => completer.foreach(_.key(k)))

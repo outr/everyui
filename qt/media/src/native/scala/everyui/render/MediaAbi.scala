@@ -13,8 +13,14 @@ object MediaAbi {
   def eui_audio_prepare(): Unit = MediaLib.eui_audio_prepare()
   /** Whether a player plays a sound or a video of content type `kind`: 1 or 0. */
   def eui_media_plays(kind: String): Int = Zone.acquire { implicit z => MediaLib.eui_media_plays(toCString(kind)) }
-  /** A capture from the default microphone at `rate`, the rate it opened at into `opened(0)`; 0 where there is none. */
-  def eui_audio_in(rate: Int, opened: Array[Int]): Long = MediaLib.eui_audio_in(rate, opened.at(0))
+  /** Whether a capture's echo can be cancelled here: 1 or 0. */
+  def eui_audio_cancels(): Int = MediaLib.eui_audio_cancels()
+  /** A capture from the default microphone at `rate`, its echo cancelled where `echo` is 1 and it can be; 0 where there
+    * is none. The rate it runs at into `now(0)`, and whether its echo is cancelled into `now(1)`: 1, 0, or -1, not known
+    * yet. */
+  def eui_audio_in(rate: Int, echo: Int, now: Array[Int]): Long = MediaLib.eui_audio_in(rate, echo, now.at(0))
+  /** What a capture is now, as `eui_audio_in` says it. */
+  def eui_audio_in_now(capture: Long, now: Array[Int]): Unit = MediaLib.eui_audio_in_now(capture, now.at(0))
   /** Up to `capacity` frames heard, into `out`: how many. */
   def eui_audio_read(capture: Long, out: Array[Short], capacity: Int): Int =
     if (capacity <= 0) 0 else MediaLib.eui_audio_read(capture, out.at(0), capacity)

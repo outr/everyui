@@ -35,7 +35,9 @@ import scala.jdk.CollectionConverters.*
   * message, else under its words (BigPictureStyle), kept as a file until nothing shown names it (`NoticeFiles`); its
   * "visibility" is what a locked screen shows of it (`NoticeLock`). A data push the app words itself
   * (`BackgroundApp.onPushNotice`, a decrypted message) and a push the app shows itself (`Push.show`) are posted as a
-  * push the server sent with those words: the same channel, conversation, buttons and replies. (0.1.98) */
+  * push the server sent with those words: the same channel, conversation, buttons and replies. (0.1.98) One that names
+  * who it is for ("onlyFor") is compared with the mark the app keeps (`onlyFor`) as it is heard, before all else, and
+  * again as it is posted. (0.1.107) */
 object PushAccess {
   /** A notification's button that runs in the background, as `BackgroundReceiver` hears it. */
   val actionIntent = "everyui.push.ACTION"
@@ -55,6 +57,10 @@ object PushAccess {
   private val latest = new java.util.concurrent.ConcurrentHashMap[String, PushMessage]
   private val lookIcon = "everyui.push.noticeIcon"
   private val lookColor = "everyui.push.noticeColor"
+  // the setting the mark of who is signed in is kept under, and what is held while it is written and while a notice is
+  // compared with it and posted: once a change is answered, nothing for the mark before it is posted any more
+  private val markKept = "everyui.push.onlyFor"
+  private val marking = new Object
 
   private lazy val present: Boolean = try Firebase.present() catch { case _: LinkageError => false }
 
@@ -90,9 +96,30 @@ object PushAccess {
   /** A token FCM replaced, from `PushService` on a thread of its own. */
   def renewed(token: String): Unit = main.post(() => Push.tokens @= PushToken("fcm", token))
 
+  /** The mark of who is signed in kept (`Push.onlyFor`), "" forgetting it: written to disk off the main thread, once
+    * any notice being posted is, and `done` on the main thread after. */
+  def onlyFor(mark: String, done: Boolean => Unit): Unit = NoticePicture.later("push: the mark not kept", () => {
+    val written = try {
+      ServiceRuntime.context
+      marking.synchronized(Platform.saveSettingNow(markKept, mark))
+    }
+    catch { case t: Throwable =>
+      Platform.logError("push: the mark not kept", t)
+      false
+    }
+    main.post(() => done(written))
+  })
+
+  /** Whether a push that names `mark` is for who is signed in here now (`PushMessage.isFor`). */
+  private def wanted(mark: String): Boolean =
+    mark.isEmpty || PushMessage.isFor(mark, marking.synchronized(Platform.setting(markKept)))
+
+  // (neither its words nor the marks)
+  private def dropped(): Unit = Platform.log("push: one for someone not signed in here dropped")
+
   /** A message, from `PushService` on a thread of its own: the app's while it is in front, else a notification. */
   def arrived(context: Context, message: PushMessage): Unit =
-    if (inFront()) main.post(() => Push.received @= message)
+    if (inFront()) main.post(() => if (wanted(message.onlyFor)) Push.received @= message else dropped())
     else show(context, message)
 
   /** The activity's new intent: a tap on one of the app's notifications, or on one the system showed for FCM. */
@@ -113,7 +140,8 @@ object PushAccess {
       val text = (names: List[String]) => names.flatMap(n => Option(intent.getStringExtra(n))).headOption.getOrElse("")
       Push.tapped(PushMessage(text(List("everyui.push.title", "gcm.notification.title")),
         text(List("everyui.push.body", "gcm.notification.body")), Option(intent.getStringExtra("path")).filter(_.nonEmpty),
-        Option(intent.getStringExtra("everyui.push.tag")).orElse(Option(intent.getStringExtra("tag"))).filter(_.nonEmpty)))
+        Option(intent.getStringExtra("everyui.push.tag")).orElse(Option(intent.getStringExtra("tag"))).filter(_.nonEmpty),
+        onlyFor = text(List(PushMessage.onlyForKey))))
     }
 
   private def inFront(): Boolean = {
@@ -157,7 +185,20 @@ object PushAccess {
     message.fetchedPicture.toList ::: message.conversation.toList.flatMap(ConversationNotices.pictures)
 
   private def post(context: Context, sent: PushMessage, at: Option[(String, Int)],
-                   replies: Vector[String], own: Boolean): Unit = {
+                   replies: Vector[String], own: Boolean): Unit =
+    if (wanted(sent.onlyFor)) posting(context, sent, at, replies, own) else unposted(context, at)
+
+  /** A notice for someone no longer signed in here not posted: one posted again in its place (a reply's, which Android
+    * spins on) taken away, and the pictures fetched for it deleted. */
+  private def unposted(context: Context, at: Option[(String, Int)]): Unit = {
+    dropped()
+    val notify = manager(context)
+    at.foreach((tag, id) => if (tag.nonEmpty) notify.cancel(tag, id) else notify.cancel(id))
+    NoticeFiles.sweep(context, notify)
+  }
+
+  private def posting(context: Context, sent: PushMessage, at: Option[(String, Int)],
+                      replies: Vector[String], own: Boolean): Unit = {
     val notify = manager(context)
     val message = kindOf(notify, sent)
     val channel = message.channel.getOrElse(PushChannel.default.copy(name = PushCopy.word("system.notifications")))
@@ -243,7 +284,7 @@ object PushAccess {
       }
       val added = replies.map(r => ConversationLine.reply(r, now)) ++ (if (own) Vector(line) else Vector.empty)
       ConversationNotices.style(context, notify, builder, c, added, shownAs._1, shownAs._2, message.shownTitle,
-        message.path, message.group, message.shownIcon, message.noticeColor)
+        message.path, message.group, message.shownIcon, message.noticeColor, () => wanted(message.onlyFor))
     }.getOrElse(if (drawn == NoticeLook.Picture) fetched.flatMap(_.file).toSet else Set.empty[String])
     // named on it, so they are deleted once it is dismissed, tapped or posted again without them (NoticeFiles)
     NoticeFiles.named(context, builder, files, shownAs._1, shownAs._2)
@@ -281,14 +322,25 @@ object PushAccess {
     }
     val notification = builder.build()
     val before = NoticeFiles.shownAt(notify, shownAs._1, shownAs._2)
-    try {
-      if (shownAs._1.nonEmpty) notify.notify(shownAs._1, shownAs._2, notification) else notify.notify(shownAs._2, notification)
+    // who it is for compared once more, its pictures having taken their time, with the mark held until it is posted
+    val posted = marking.synchronized {
+      val still = wanted(message.onlyFor)
+      if (still) try {
+        if (shownAs._1.nonEmpty) notify.notify(shownAs._1, shownAs._2, notification) else notify.notify(shownAs._2, notification)
+      }
+      catch { case t: SecurityException => android.util.Log.w("everyui", "notification not posted: " + t.getMessage) }
+      still
     }
-    catch { case t: SecurityException => android.util.Log.w("everyui", "notification not posted: " + t.getMessage) }
-    // the pictures of the one it replaced that it no longer shows deleted, and any that nothing shows swept: a
-    // conversation's message gone past the ten kept, one dismissed while the app's process was not there to hear it
-    NoticeFiles.replaced(context, notify, before, files, shownAs._1, shownAs._2)
-    NoticeFiles.sweep(context, notify, (t, i) => t == shownAs._1 && i == shownAs._2, files)
+    if (posted) {
+      // the pictures of the one it replaced that it no longer shows deleted, and any that nothing shows swept: a
+      // conversation's message gone past the ten kept, one dismissed while the app's process was not there to hear it
+      NoticeFiles.replaced(context, notify, before, files, shownAs._1, shownAs._2)
+      NoticeFiles.sweep(context, notify, (t, i) => t == shownAs._1 && i == shownAs._2, files)
+    }
+    else {
+      conversation.foreach(c => ConversationNotices.forget(c.id))
+      unposted(context, at)
+    }
   }
 
   /** `message` as it is shown: a summary naming no icon of its own looks as the latest of its group does
@@ -437,7 +489,9 @@ object PushAccess {
       case ReplyOutcome.ReplyClosed => dismiss(context, intent)
       case ReplyOutcome.ReplyShown => show(context, action.message, Some(at), action.text.toVector, own = false)
       // a conversation's with the reply, then the message as its newest
-      case ReplyOutcome.ReplyUpdated(message) =>
+      case ReplyOutcome.ReplyUpdated(updated) =>
+        // for whom the push replied to was, where that named someone
+        val message = if (action.message.onlyFor.isEmpty) updated else updated.copy(onlyFor = action.message.onlyFor)
         show(context, message, Some(at), if (message.conversation.nonEmpty) action.text.toVector else Vector.empty)
       // posted again as it was, the reply under it marked as not sent ("Not sent: ..."), the person's own in a
       // conversation
@@ -455,13 +509,18 @@ object PushAccess {
     if (opening(Host.activity, intent, action)) main.post(() => Push.chose(action, go = false))
   }
 
-  /** A message as `PushService` hears it, with what a notification message says where the data does not: a close
-    * first, then a data push (`PushMessage.isData`) to the app, or a notification, unless a close is all it is.
+  /** A message as `PushService` hears it, with what a notification message says where the data does not, and nothing at
+    * all of one for someone not signed in here (`onlyFor`): a close first, then a data push (`PushMessage.isData`) to the app, or a notification, unless a close is all it is.
     * `held` (`PushService`, on a thread of its own) waits for a data push's handler to answer, or for its deadline,
     * as Firebase holds the process only while `onMessageReceived` runs. */
   def handle(context: Context, data: Map[String, String], title: Option[String], body: Option[String],
              tag: Option[String], held: Boolean): Unit = {
     ServiceRuntime.init(context)
+    if (wanted(data.getOrElse(PushMessage.onlyForKey, ""))) heard(context, data, title, body, tag, held) else dropped()
+  }
+
+  private def heard(context: Context, data: Map[String, String], title: Option[String], body: Option[String],
+                    tag: Option[String], held: Boolean): Unit = {
     val closing = data.getOrElse("close", "")
     if (closing.nonEmpty) withdraw(context, closing)
     val shown = data ++ List("title" -> title, "body" -> body)
@@ -486,7 +545,13 @@ object PushAccess {
     if (!front && Background.supported) BackgroundAccess.start(context)
     val heard = new CountDownLatch(1)
     val answer = new java.util.concurrent.atomic.AtomicReference[Option[DataPushNotice]](None)
-    BackgroundAccess.run[Option[DataPushNotice]]("push data", Push.dataArrived(sent, front).map(a => Option(a)),
+    // compared again on the main thread, the app's BackgroundApp made ready meanwhile
+    BackgroundAccess.run[Option[DataPushNotice]]("push data",
+      if (wanted(sent.getOrElse(PushMessage.onlyForKey, ""))) Push.dataArrived(sent, front).map(a => Option(a))
+      else {
+        dropped()
+        everyui.async.Task.pure(Option[DataPushNotice](DataPushNotice.NoNotice))
+      },
       BackgroundAccess.receiverDeadline, None) { a =>
       if (held) {
         answer.set(a)

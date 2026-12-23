@@ -70,7 +70,7 @@ import everyui.render.Platform
   *                 Wayland hands every turn (the seat's one device, named a touchpad)
   *   touch:x:y:x2:y2  a finger put down, moved in steps to `x2`, `y2` (a tap where none), lifted
   *   ime:pre:commit  an input method's preedit and commit for the focus, then `ime <takes> <x> <y> <w> <h>` logged: the
-  *                 caret's box where its candidates go
+  *                 caret's box where its candidates go; imeoff  the composition ended with nothing committed
   *   drop:x:y:paths  files (their paths, `,` between them) dragged over the window's point and dropped there
   *   hold:x:y:paths  files dragged over the window's point and held there (`drag <taken>` logged: whether what is under
   *                 the point takes them); holdto:x:y moved on to another point, held; letgo the files taken away again;
@@ -432,6 +432,7 @@ object QtWalk {
           val out = new Array[Double](5)
           Abi.eui_test_window_ime(if (pre.isEmpty) null else pre, commit, out)
           Platform.log("[walk] ime " + out.map(d => math.round(d).toString).mkString(" "))
+        case "imeoff" => Abi.eui_test_window_ime("", "", new Array[Double](5))
         case "drop" =>
           val parts = what.split(':')
           val (x, y, paths) = (parts(0).toDouble, parts(1).toDouble, parts.drop(2).mkString(":").replace(",", "\n"))

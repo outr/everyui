@@ -80,6 +80,9 @@ object QtDesktop {
     * sign-in screen) has them from then. */
   var contentWait: Double = 4.0
 
+  // instructions as `--measure=1` says them: in millions, -1 where they are not counted
+  private def millions(n: Double): String = (if (n < 0.0) -1L else math.round(n / 1e6)).toString
+
   private def started(title: String, icon: String, width: Double, height: Double, at: Option[(Int, Int)],
                       arg: String => Option[String], setup: () => Unit, run: () => Unit): Unit = {
     Host.drawing = Thread.currentThread()
@@ -89,12 +92,15 @@ object QtDesktop {
     val measuring = arg("measure").contains("1")
     // (and how long of eui_init this thread waited for a CPU: the machine's load, not Qt's start, QtLaunchSpec)
     val waitedBefore = if (measuring) Progress.waitedHere() else 0L
+    // (and the work done, in instructions, counted from here: the same under any load, which QtLaunchSpec holds)
+    if (measuring) Abi.eui_instructions()
     // the compositor's session of the app's named windows, resumed (WindowSession)
     WindowSession.resume()
     if (Abi.eui_init(title, width.toInt, height.toInt) != 0) {
       System.err.println("[everyui] the Qt layer did not start")
       System.exit(1)
     }
+    val initWork = if (measuring) Abi.eui_instructions() else 0.0
     val initWaited = if (measuring) Progress.waitedHere() - waitedBefore else 0L
     // memory pressure heard, and the layer's pictures cut down at it, whether or not the app listens
     Platform.watchMemory()
@@ -138,8 +144,9 @@ object QtDesktop {
     // `--measure=1`: how long after the process began the window was first drawn
     if (measuring) first.onWindow(Ids.FirstPaint, (painted, _, _) => {
       QtWalk.paintedAt = painted
+      val work = Abi.eui_instructions()
       Platform.log("[measure] first paint " + sinceStart() + " ms after the process began, " + Progress.waitedStarting() +
-        " ms of it waiting for a CPU")
+        " ms of it waiting for a CPU, work " + QtDesktop.millions(work))
     })
     // After the first window's first paint, each on a turn of its own: half a second on, the web engine started ahead of
     // the first guest (WebGuest.warm: where the build has one and the app has not said otherwise), and a second after
@@ -183,8 +190,9 @@ object QtDesktop {
     arg("walk").foreach(QtWalk.start)
     everyui.debug.Debug.launch()
     if (measuring) {
+      val builtWork = Abi.eui_instructions()
       Platform.log("[measure] Qt up: " + Abi.eui_start_report() + ", " + upSince + " ms after the process began, init waited " +
-        initWaited + " ms for a CPU")
+        initWaited + " ms for a CPU, work " + QtDesktop.millions(initWork) + " up " + QtDesktop.millions(builtWork) + " built")
       val now = Abi.eui_now()
       Platform.log("[measure] first window built in " + math.round(now - up) + " ms (its content " +
         math.round(now - building) + " ms), " + sinceStart() + " ms after the process began" + ", words " + Abi.eui_text_report())

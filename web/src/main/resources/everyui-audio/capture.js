@@ -1,5 +1,11 @@
 class EveryUICapture extends AudioWorkletProcessor {
-  constructor() { super(); this.block = new Float32Array(1024); this.n = 0; }
+  constructor() {
+    super();
+    this.block = new Float32Array(1024);
+    this.n = 0;
+    this.live = true;
+    this.port.onmessage = () => { this.live = false; };
+  }
   process(inputs) {
     const input = inputs[0];
     if (input && input.length > 0) {
@@ -15,7 +21,7 @@ class EveryUICapture extends AudioWorkletProcessor {
         }
       }
     }
-    return true;
+    return this.live;
   }
 }
 registerProcessor('everyui-capture', EveryUICapture);

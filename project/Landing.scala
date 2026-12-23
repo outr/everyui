@@ -20,7 +20,7 @@ object Landing {
     * build of the others. */
   val core: Seq[String] = Seq("desktop/testFull", "qt/testFull", "qtJvm/testFull", "qt/rasterTest", "qtJvm/rasterTest",
     "web/fastLinkJS", "android/compile", "roku/demoCheck", "tvos/emitSwift", "memory/memoryCheck", "switchPage/switchCheck",
-    "callPage/callCheck", "richPage/richCheck")
+    "callPage/callCheck", "richPage/richCheck", "voicePage/microphoneCheck")
 
   /** The Qt specs drawn by raster, the fallback (`testFull` draws them with quick, the default renderer). */
   val qtRaster: Seq[String] = Seq("qt/rasterTest", "qtJvm/rasterTest")
@@ -45,7 +45,7 @@ object Landing {
     "shared/" -> core, "app/" -> core, "reactive/" -> core, "network/" -> core, "assets/" -> core,
     "desktop/" -> (Seq("desktop/testFull", "qt/testFull", "qtJvm/testFull") ++ qtRaster),
     "web/" -> Seq("web/fastLinkJS", "memory/memoryCheck", "switchPage/switchCheck", "callPage/callCheck", "richPage/richCheck",
-      "desktop/testFull"),
+      "voicePage/microphoneCheck", "desktop/testFull"),
     "memory/" -> Seq("memory/memoryCheck", "desktop/testFull"),
     "tools/memory-baseline-web.md" -> Seq("memory/memoryCheck"),
     "tools/memory-baseline-desktop.md" -> Seq("desktop/testFull"),
@@ -60,7 +60,7 @@ object Landing {
     "swift/" -> Seq("compiler/testFull", "tvos/emitSwift"),
     "roku/" -> Seq("roku/demoCheck"),
     "tvos/" -> Seq("tvos/emitSwift"),
-    "seo/" -> Seq("seo/testFull"),
+    "seo/" -> Seq("seo/testFull", "voicePage/microphoneCheck"),
     "monaco/" -> Seq("monacoDesktop/testFull", "monacoQt/nativeLink"),
     "terminal/" -> Seq("terminalDesktop/testFull", "terminalQt/nativeLink", "terminalDemo/groundCheck"),
     "sbt-support/" -> Seq("sbtEveryui/compile", "android/packageApk", "roku/demoCheck", "tvos/emitSwift", "web/fastLinkJS",
@@ -72,6 +72,8 @@ object Landing {
     "webcheck/src/main/scala/everyui/webcheck/Dialog" -> Seq("callPage/callCheck"),
     "webcheck/rich-page/" -> Seq("richPage/richCheck"),
     "webcheck/src/main/scala/everyui/webcheck/Rich" -> Seq("richPage/richCheck"),
+    "webcheck/voice-page/" -> Seq("voicePage/microphoneCheck"),
+    "webcheck/src/main/scala/everyui/webcheck/Microphone" -> Seq("voicePage/microphoneCheck"),
     "webcheck/src/main/scala/everyui/webcheck/TerminalGround" -> Seq("terminalDemo/groundCheck"),
     "server/" -> Nil, "checks/" -> Nil, "webcheck/" -> Nil, "work/" -> Nil, "bugs/" -> Nil)
 

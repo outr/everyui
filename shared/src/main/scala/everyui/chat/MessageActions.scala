@@ -67,7 +67,7 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
     at
   }
   private val across: Val[Double] = own(Val(row().flatMap(r => r.message.map(v => (r, v))).map { case (r, v) =>
-    val b = v.bubble
+    val b = v.box
     // (the message drawn after the room a transcript keeps for its rails)
     val left = inRow(b, r, top = false)
     val width = b.size.width()
@@ -76,7 +76,7 @@ class MessageActions(list: VirtualList[ChatEntry], changed: () => Unit, away: ()
     else math.min(list.size.width() - size.width() - edge, left)
   }.getOrElse(0.0)))
   private val down: Val[Option[Double]] = own(Val(row().flatMap(r => r.message.flatMap { v =>
-    val b = v.bubble
+    val b = v.box
     val top = r.position.top() + inRow(b, r, top = true)
     val height = b.size.height()
     val h = size.height()

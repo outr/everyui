@@ -445,6 +445,13 @@ class RenderNode(val fx: Node) {
     case _ => None
   }
 
+  /** Where the words from character `from` up to `to` of its runs' words are drawn, in its own box
+    * (`RichFlow.wordBoxes`): none for a plain `Text`. */
+  def wordBoxes(from: Int, to: Int): Vector[everyui.spatial.Rect] = fx match {
+    case f: RichFlow => f.wordBoxes(from, to)
+    case _ => Vector.empty
+  }
+
   private def setPlainRuns(runs: List[everyui.text.TextRun]): Unit = {
     setText(runs.map(_.text).mkString)
     fx match {
@@ -1149,22 +1156,33 @@ class RenderNode(val fx: Node) {
     * loads; an SVG once it is drawn (`Host.imageThen`), at the view's size times the screen's density. */
   def setImageSource(uri: String): Unit = if (Hop.needed(this)) Hop(() => setImageSource(uri)) else fx match {
     case i: ImageView =>
-      picture = uri
+      pictured.ask(uri)
       if (uri.isEmpty) i.setImage(null)
       else {
-        if (!Host.drawnLater(uri)) i.setImage(Host.image(uri))
-        Host.imageThen(uri)(image => if (picture == uri && image != null && !image.isError) {
+        // (one drawn stays until the next has come, and where it fails)
+        if (i.getImage == null && !Host.drawnLater(uri)) i.setImage(Host.image(uri))
+        Host.imageThen(uri)(image => if (drawn.came(uri, image != null && !image.isError)) {
           if (!(image eq i.getImage)) i.setImage(image)
           sharpen(i)
-        })
+        } else if (drawn.source == uri && i.getImage != null && i.getImage.isError) i.setImage(null))
       }
     case _ => ()
   }
-  // the address of the picture it draws
-  private var picture: String = ""
+  // the picture it was asked for last, and whether it is drawn: made with the first
+  private var drawn: everyui.image.PictureDrawn = null
+  private def pictured: everyui.image.PictureDrawn = {
+    if (drawn == null) drawn = new everyui.image.PictureDrawn
+    drawn
+  }
+  /** `f` told whether the picture asked for last is drawn (`setImageSource`), as it comes or fails: (true, false), or
+    * (false, whether the one before it still is). `unhearImage` tells nobody any more. */
+  def hearImage(f: (Boolean, Boolean) => Unit): Unit = pictured.hear(f)
+  def unhearImage(): Unit = if (drawn != null) drawn.hear(null)
+  /** Whether the picture asked for last is still on its way, and nothing drawn meanwhile. */
+  def imageComing(): Boolean = drawn != null && drawn.coming
   // an SVG drawn again where the view shows it larger than it was drawn
-  private def sharpen(i: ImageView): Unit = if (picture != null && picture.nonEmpty)
-    Host.sharper(picture, explicitWidth, explicitHeight)
+  private def sharpen(i: ImageView): Unit = if (drawn != null && drawn.source.nonEmpty)
+    Host.sharper(drawn.source, explicitWidth, explicitHeight)
     .foreach(image => if (!(image eq i.getImage)) i.setImage(image))
 
   // JavaFX Media takes no request headers: what it is given is an address and nothing else

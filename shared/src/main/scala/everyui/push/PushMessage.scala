@@ -55,6 +55,10 @@ import everyui.font.MaterialIcon
   * locked screen shows of it (`NoticeVisibility`: "visibility", "publicTitle", "publicBody"), None the platform's
   * default.
   *
+  * `onlyFor` is the mark of who it is for (`"onlyFor": "s-81f2"`): shown, and handed to the app, only while it is
+  * exactly the mark the app keeps on this device (`Push.onlyFor`), so one still on its way as a person signs out never
+  * shows to the next (`PushMessage.isFor`); "" for one that names none, which is shown to whoever is there. (0.1.107)
+  *
   * A push with neither title nor body, or with `"dataOnly": "true"`, is no notification but a data push
   * (`PushMessage.isData`), never shown: its keys go to the app's `BackgroundApp.onPush`, or `Push.data`. */
 case class PushMessage(title: String, body: String, path: Option[String], tag: Option[String] = None,
@@ -64,7 +68,8 @@ case class PushMessage(title: String, body: String, path: Option[String], tag: O
                        channel: Option[PushChannel] = None, format: PushFormat = PushFormat.Plain,
                        noticeIcon: Option[String] = None, noticeColor: Option[Color] = None,
                        noticePicture: Option[String] = None, conversation: Option[PushConversation] = None,
-                       picture: Option[NoticeImage] = None, visibility: Option[NoticeVisibility] = None) {
+                       picture: Option[NoticeImage] = None, visibility: Option[NoticeVisibility] = None,
+                       onlyFor: String = "") {
   /** The Material icon `noticeIcon` names, None where it names none the font has. */
   def shownIcon: Option[MaterialIcon] = noticeIcon.flatMap(MaterialIcon.named)
 
@@ -112,7 +117,8 @@ case class PushMessage(title: String, body: String, path: Option[String], tag: O
       "channelGroup" -> c.group, "channelGroupName" -> c.groupName,
       "channelImportance" -> (if (c.importance == NoticeImportance.Default) "" else c.importance.word),
       "format" -> (if (format == PushFormat.Plain) "" else format.word), "noticeIcon" -> noticeIcon.getOrElse(""),
-      "noticeColor" -> noticeColor.map(PushMessage.hex).getOrElse(""), "noticePicture" -> noticePicture.getOrElse(""))
+      "noticeColor" -> noticeColor.map(PushMessage.hex).getOrElse(""), "noticePicture" -> noticePicture.getOrElse(""),
+      PushMessage.onlyForKey -> onlyFor)
       .filter((_, v) => v.nonEmpty) ++ conversation.map(_.fields).getOrElse(Map.empty[String, String]) ++
       picture.map(_.fields).getOrElse(Map.empty[String, String]) ++
       visibility.map(v => NoticeVisibility.fields(v)).getOrElse(Map.empty[String, String])
@@ -122,6 +128,15 @@ case class PushMessage(title: String, body: String, path: Option[String], tag: O
 object PushMessage {
   /** The key that makes a push a data push whatever else it says (`"dataOnly": "true"`): `isData`. */
   val dataOnlyKey: String = "dataOnly"
+
+  /** The key that names who a push is for (`"onlyFor": "s-81f2"`): `isFor`. (0.1.107) */
+  val onlyForKey: String = "onlyFor"
+
+  /** Whether a push that names `mark` (its `onlyFor`, "" where it names none) is for the person whose mark this device
+    * keeps (`kept`, `Push.onlyFor`; "" where it keeps none): one that names none always, one that names a mark only
+    * where it is exactly the one kept, so never where none is. The web's service worker compares the same way
+    * (`isFor` in sw.js). (0.1.107) */
+  def isFor(mark: String, kept: String): Boolean = mark.isEmpty || mark == kept
 
   /** Whether a push, its keys as sent, is a data push, never shown: one with `dataOnly` true, or one with neither a
     * title nor a body that is not a close alone (a close with keys of its own closes, then is a data push too). The
@@ -142,7 +157,7 @@ object PushMessage {
   /** The keys a push's data says what it is with; the rest are its `data`. */
   val keys: Set[String] = Set("title", "body", "path", "tag", "renotify", "close", "actions", "group", "groupSummary",
     "lines", "silent", "channel", "channelName", "channelGroup", "channelGroupName", "channelImportance",
-    "format", "noticeIcon", "noticeColor", "noticePicture", dataOnlyKey, DataPushNotice.standInKey) ++
+    "format", "noticeIcon", "noticeColor", "noticePicture", dataOnlyKey, onlyForKey, DataPushNotice.standInKey) ++
     PushConversation.keys ++ NoticeImage.keys ++ NoticeVisibility.keys
 
   /** A push from its data as the server sent it, every value text (an FCM data message's): its title, body, path,
@@ -166,7 +181,7 @@ object PushMessage {
         some("channelGroupName").getOrElse(group), NoticeImportance.named(text("channelImportance")))),
       PushFormat.named(text("format")), some("noticeIcon").map(_.trim).filter(_.nonEmpty),
       colorOf(text("noticeColor")), some("noticePicture").map(_.trim).filter(_.nonEmpty), PushConversation.of(data),
-      NoticeImage.of(data), NoticeVisibility.of(data))
+      NoticeImage.of(data), NoticeVisibility.of(data), text(onlyForKey))
   }
 
   /** The colour a push's "noticeColor" names: `#RRGGBB`, or `#AARRGGBB` as Android writes a colour with its alpha

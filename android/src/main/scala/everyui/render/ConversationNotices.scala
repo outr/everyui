@@ -42,10 +42,12 @@ private[render] object ConversationNotices {
     * the group it names (else one of its own), `icon` and `color` the notice's look (a person's picture where they have
     * none). A message with a picture inside it (`ConversationLine.image`) carries it as its data
     * (`Message.setData`: a content URI of EveryUI's provider, read granted to the shade, `NoticeFiles`). Answers the
-    * files of the pictures it shows. */
+    * files of the pictures it shows. Its shortcut is pushed only where it is still `wanted` once its face is there (a
+    * push for someone who has signed out meanwhile, `PushMessage.onlyFor`). */
   def style(context: Context, notify: NotificationManager, builder: Notification.Builder, c: PushConversation,
             added: Vector[ConversationLine], tag: String, id: Int, title: String, path: Option[String],
-            group: Option[String], icon: Option[MaterialIcon], color: Option[Color]): Set[String] = {
+            group: Option[String], icon: Option[MaterialIcon], color: Option[Color],
+            wanted: () => Boolean = () => true): Set[String] = {
     val lines = synchronized {
       store = added.foldLeft(previous(notify, c.id, tag, id))((s, l) => s.added(c.id, tag, l))
       store.of(c.id)
@@ -83,7 +85,7 @@ private[render] object ConversationNotices {
       builder.setShortcutId(PushConversation.shortcutId(c.id))
       builder.setLocusId(new LocusId(c.id))
     }
-    if (Build.VERSION.SDK_INT >= 30) shortcut(context, c, lines, label, tag, path, icon, color)
+    if (Build.VERSION.SDK_INT >= 30) shortcut(context, c, lines, label, tag, path, icon, color, wanted)
     val extras = new Bundle
     extras.putString(idExtra, c.id)
     extras.putStringArray(linesExtra, lines.map(_.encoded).toArray)
@@ -98,6 +100,10 @@ private[render] object ConversationNotices {
     if (images.contains(line.image)) message.setData(line.imageType, NoticeFiles.uri(context, line.image))
     message
   }
+
+  /** Conversation `id`'s messages forgotten, its newest not posted after all: what Android still shows of it is read
+    * back at its next. */
+  def forget(id: String): Unit = synchronized { store = store.cleared(id) }
 
   /** The conversations a close of `tag` takes away forgotten, and their notifications taken away. */
   def closed(notify: NotificationManager, tag: String): Unit = {
@@ -151,7 +157,8 @@ private[render] object ConversationNotices {
     * a one-to-one conversation's sender's), the sender of a one-to-one conversation as its person, opening the app at
     * `path`. The oldest conversations' shortcuts make room for it where the app has as many as it may. */
   private def shortcut(context: Context, c: PushConversation, lines: Vector[ConversationLine], label: String,
-                       tag: String, path: Option[String], icon: Option[MaterialIcon], color: Option[Color]): Unit =
+                       tag: String, path: Option[String], icon: Option[MaterialIcon], color: Option[Color],
+                       wanted: () => Boolean): Unit =
     if (Build.VERSION.SDK_INT >= 30) try {
       val shortcuts = context.getSystemService(classOf[ShortcutManager])
       val id = PushConversation.shortcutId(c.id)
@@ -176,7 +183,8 @@ private[render] object ConversationNotices {
         .setLocusId(new LocusId(c.id))
         .setCategories(Set(ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION).asJava)
       if (!c.isGroup) lines.filter(!_.me).lastOption.foreach(l => info.setPerson(person(context, l, icon, color)))
-      shortcuts.pushDynamicShortcut(info.build())
+      val made = info.build()
+      if (wanted()) shortcuts.pushDynamicShortcut(made)
     }
     catch { case t: Throwable => Platform.logError("push: conversation " + c.id + "'s shortcut not pushed", t) }
 

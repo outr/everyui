@@ -18,9 +18,13 @@ import everyui.window.Relaunch
   * Qt example's own); with `--demo=tips`, a rail's rich tips and a plain one (`TipsDemo`, the Qt example's own); with `--demo=wheel`,
   * scrolls sideways inside a page that scrolls down (`WheelDemo`, the Qt example's own); with `--demo=grow`,
   * boxes of lines growing to their most (`GrowDemo`, the Qt example's own); with `--demo=streamedlist`, a Markdown list
-  * streamed into a chat's bubble (`StreamedListDemo`, the Qt example's own). Every
-  * other demo is an app by itself (`Relaunch.Independent`), so that the build's checks, which launch it side by side,
-  * never hand themselves to another. */
+  * streamed into a chat's bubble (`StreamedListDemo`, the Qt example's own); with `--demo=plays`, files played to their
+  * end beside what `Platform.canPlay` says of them (`PlaysDemo`, the Qt example's own); with `--demo=putback`,
+  * controls taken out of the window and put back (`PutBackDemo`, the Qt example's own); with `--demo=suggest`, a rich
+  * composer's suggestion taken by Right after each way its focus moves (`SuggestDemo`, the Qt example's own); with
+  * `--demo=echo`, the microphone with its echo cancelled (`EchoDemo`, the Qt example's own). Every other demo is an app
+  * by itself (`Relaunch.Independent`), so that the build's checks, which launch it side by side, never hand themselves
+  * to another. */
 object QtApp {
   def main(args: Array[String]): Unit = {
     val windows = args.contains("--demo=windows")
@@ -49,6 +53,10 @@ object QtApp {
       else if (args.contains("--demo=wheel")) WheelDemo.run()
       else if (args.contains("--demo=grow")) GrowDemo.run()
       else if (args.contains("--demo=streamedlist")) StreamedListDemo.run()
+      else if (args.contains("--demo=plays")) PlaysDemo.run()
+      else if (args.contains("--demo=putback")) PutBackDemo.run()
+      else if (args.contains("--demo=suggest")) SuggestDemo.run()
+      else if (args.contains("--demo=echo")) EchoDemo.run()
       else everyui.app.main())
   }
 }

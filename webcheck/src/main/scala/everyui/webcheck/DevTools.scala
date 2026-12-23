@@ -231,11 +231,9 @@ object DevTools {
   /** A browser's command started through a shell that becomes it (`exec`: the process started is the browser) and leaves
     * a watcher on the pipe of its standard input: once the pipe closes (`close`, or the kernel as the checker's process
     * dies, SIGKILL among it, where no hook runs) it stops the browser where it is still there (its pid still a Chrome's)
-    * and removes `profile`. As the build's QtXvfb.command keeps Xvfb from outliving its starter. */
-  def watched(profile: String): List[String] = List("sh", "-c",
-    "exec 3<&0; (read -r _ <&3; case \"$(cat /proc/$$/comm 2>/dev/null)\" in chrom*|headless*) kill $$; sleep 3; " +
-      "case \"$(cat /proc/$$/comm 2>/dev/null)\" in chrom*|headless*) kill -9 $$;; esac;; esac; rm -rf \"$0\") " +
-      ">/dev/null 2>&1 </dev/null & exec \"$@\" </dev/null 3<&-", profile)
+    * and removes `profile`, and goes itself (`WatchedStart`, the text shared with the build's displays and the Qt
+    * specs'). */
+  def watched(profile: String): List[String] = WatchedStart.browser(profile)
 
   private def start(binary: String, agent: Option[String], gpu: Boolean, extra: List[String],
                     env: Map[String, String]): DevTools = {

@@ -14,7 +14,8 @@ import reactify.*
   * at it (live, from `now`); under them what they are doing, wrapped in a quiet box, cut to `lines` lines with a Show
   * more that opens it whole (and Show less again); and after the box, where the work can be stopped, a control that
   * cancels it. On a phone (`width` under `Transcript.narrow`) the avatar goes small at the start of the name's line,
-  * and the box takes all the width but the side margins and the control's room. A click on the avatar or the name is
+  * and the box takes all the width but the side margins and the control's room; with `faceInLine` so at any width (a
+  * compact transcript, `RowPlace.faceInLine`). A click on the avatar or the name is
   * `pressAuthor`, under the hand where it `answers`.
   *
   * Where the work has a `detail` (`Working.detail`), it goes under the words in the box, in the theme's muted tone and
@@ -24,7 +25,7 @@ import reactify.*
   * none takes it and its room away. Nothing is made for it until the work first has one. */
 class WorkingView(slot: WorkingSlot, width: => Double, now: Val[Long], lines: => Int,
                   pressAuthor: () => Unit = () => (), answers: => Boolean = false,
-                  detailLines: => Int = WorkingView.detailLines) extends Container {
+                  detailLines: => Int = WorkingView.detailLines, faceInLine: => Boolean = false) extends Container {
   // the sizes it is drawn at, and the room of the transcript it is in (`WorkingView.defaults.look`), read as it is made
   private val workingLook: WorkingViewLook = WorkingView.defaults.look()
   private def rowsLook: TranscriptLook = workingLook.rows
@@ -210,18 +211,20 @@ class WorkingView(slot: WorkingSlot, width: => Double, now: Val[Long], lines: =>
   /** Show more and Show less for the detail, once the work has had one. */
   def detailMore: Option[Button] = detailToggle
 
-  // whether it is drawn as on a phone: the avatar small beside the name
-  private val narrow: Val[Boolean] = own(Val(width < Transcript.narrow))
+  // whether it is drawn as on a phone: the avatar small beside the name, and all from the side margin
+  private val narrow: Val[Boolean] = own(Val(faceInLine || width < Transcript.narrow))
+  // where the box starts, and the name where the avatar is in its own room
+  private def start: Double = if (narrow()) rowsLook.side else rowsLook.indent(width)
   private val lineHeight: Val[Double] = own(Val(if (narrow()) math.max(header.size.height(), rowsLook.smallAvatar)
     else header.size.height()))
 
-  header.position.left := (if (!narrow()) ListRow.along(rowsLook.indent(width), header.size.width(), width)
+  header.position.left := (if (!narrow()) ListRow.along(start, header.size.width(), width)
     else ListRow.along(rowsLook.side + rowsLook.smallAvatar + rowsLook.smallGap, header.size.width(), width))
   header.position.top := top + (lineHeight() - header.size.height()) / 2.0
-  box.position.left := ListRow.along(rowsLook.indent(width), box.size.width(), width)
+  box.position.left := ListRow.along(start, box.size.width(), width)
   box.position.top := top + lineHeight() + workingLook.headerUnder
   // after the box's end edge, level with its first line
-  cancel.position.left := ListRow.along(rowsLook.indent(width) + box.size.width() + workingLook.gap,
+  cancel.position.left := ListRow.along(start + box.size.width() + workingLook.gap,
     cancel.size.width(), width)
   cancel.position.top := box.position.top() + rowsLook.padY + one.size.height() / 2.0 - cancel.size.height() / 2.0
 

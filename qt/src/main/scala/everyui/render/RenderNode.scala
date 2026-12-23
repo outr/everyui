@@ -434,11 +434,23 @@ class RenderNode(val sg: Long, val kind: Int) {
     * the app's once a thread of the layer's has decoded it; one from the network once it has come and been decoded
     * (`Pictures`). */
   def setImageSource(uri: String): Unit = {
-    picture = uri
+    pictured.ask(uri)
     if (uri.isEmpty) words(Ids.ImageP, "")
-    else Pictures.shown(uri)(name => if (picture == uri && !released) words(Ids.ImageP, name))
+    // (one that fails leaves the one drawn before it, and is told)
+    else Pictures.shown(uri)(name => if (!released && drawn.came(uri, name.nonEmpty)) words(Ids.ImageP, name))
   }
-  private var picture = ""
+  // the picture it was asked for last, and whether it is drawn: made with the first
+  private var drawn: everyui.image.PictureDrawn = null
+  private def pictured: everyui.image.PictureDrawn = {
+    if (drawn == null) drawn = new everyui.image.PictureDrawn
+    drawn
+  }
+  /** `f` told whether the picture asked for last is drawn (`setImageSource`), as it comes or fails: (true, false), or
+    * (false, whether the one before it still is). `unhearImage` tells nobody any more. */
+  def hearImage(f: (Boolean, Boolean) => Unit): Unit = pictured.hear(f)
+  def unhearImage(): Unit = if (drawn != null) drawn.hear(null)
+  /** Whether the picture asked for last is still on its way, and nothing drawn meanwhile. */
+  def imageComing(): Boolean = drawn != null && drawn.coming
   /** The picture in one colour (`"#rrggbb"`), its transparency kept, or as it is for `""`. */
   def setTint(hex: String): Unit = words(Ids.Tint, hex)
 
@@ -546,6 +558,19 @@ class RenderNode(val sg: Long, val kind: Int) {
     else {
       val i = Abi.eui_run_at(sg, x, y)
       if (i >= 0 && i < runsDrawn.size) Some(runsDrawn(i)) else None
+    }
+  /** Where the words from character `from` up to `to` of its runs' words are drawn, in its own box, in the app's units
+    * (`eui_run_boxes`): a rectangle for each stretch of one direction on each line. */
+  def wordBoxes(from: Int, to: Int): Vector[everyui.spatial.Rect] =
+    if (runsDrawn.isEmpty || to <= from) Vector.empty
+    else {
+      var out = new Array[Double](4 * 16)
+      var n = Abi.eui_run_boxes(sg, from, to, out)
+      if (n * 4 > out.length) {
+        out = new Array[Double](n * 4)
+        n = math.min(n, Abi.eui_run_boxes(sg, from, to, out))
+      }
+      (0 until n).toVector.map(i => everyui.spatial.Rect(out(i * 4), out(i * 4 + 1), out(i * 4 + 2), out(i * 4 + 3)))
     }
   /** A shadow behind the letters, `blur` its spread, or none for `""`. */
   def setTextShadow(x: Double, y: Double, blur: Double, hex: String): Unit =

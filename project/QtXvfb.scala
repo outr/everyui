@@ -1,3 +1,4 @@
+import everyui.webcheck.WatchedStart
 import sbt.*
 
 import java.util.concurrent.TimeUnit
@@ -47,15 +48,10 @@ object QtXvfb {
     if (!server.waitFor(10L, TimeUnit.SECONDS)) server.destroyForcibly()
   }
 
-  /** Xvfb's command, `args` its own, so the server ends with the process that starts it however that ends: the shell
-    * hands the pipe that is its standard input to a watcher of its own and becomes the server (`exec`: the process
-    * started is the server, which `destroy` stops as before), and the watcher, once the pipe closes, stops the server
-    * where it is still there. The kernel closes the pipe as its starter dies (an sbt killed by SIGKILL, whose shutdown
-    * hook never runs, which left its server running for good), and the JDK as the server ends. No timer: the watcher
-    * sleeps in its read. */
-  def command(args: String*): Seq[String] = Seq("sh", "-c",
-    "exec 3<&0; (read -r _ <&3; [ \"$(cat /proc/$$/comm 2>/dev/null)\" = Xvfb ] && kill $$) >/dev/null 2>&1 & " +
-      "exec Xvfb \"$@\" </dev/null 3<&-", "xvfb") ++ args
+  /** Xvfb's command, `args` its own, so the server ends with the process that starts it however that ends (an sbt killed
+    * by SIGKILL, whose shutdown hook never runs, left its server running for good), and leaves nothing of its own once
+    * it has: `WatchedStart`, the text shared with the specs' displays and browsers. */
+  def command(args: String*): Seq[String] = WatchedStart.xvfb(args*)
 
   // a display Xvfb picks itself (`-displayfd`): the first whose lock it can make, which no other server then can, said
   // once it listens; chosen here by the first display with no socket and no lock, two runs at once could take the same

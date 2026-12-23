@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
   * started again on the same socket, and ends as where none is (Qt's reconnect, trusting what it reached, crashed). */
 class QtDisplaySpec extends AnyWordSpec with Matchers {
   "Displays started at once" should {
-    "each be a display of its own, its server alive and listening there" in {
+    "each be a display of its own, its server alive and listening there, and leave no watcher once stopped" in {
       val count = 6
       val started = new java.util.concurrent.ConcurrentLinkedQueue[(String, Process)]()
       val failed = new java.util.concurrent.ConcurrentLinkedQueue[Throwable]()
@@ -36,6 +36,8 @@ class QtDisplaySpec extends AnyWordSpec with Matchers {
       go.countDown()
       threads.foreach(_.join(30000L))
       val all = started.toArray(new Array[(String, Process)](0)).toList
+      // what each server's start left beside it (WatchedStart): its watcher, the server's child
+      val watchers = all.map((_, server) => Progress.tree(Seq(server.pid())).filterNot(_ == server.pid()))
       try {
         failed.toArray.toList shouldBe Nil
         all.map(_._1).distinct.size shouldBe count
@@ -48,6 +50,12 @@ class QtDisplaySpec extends AnyWordSpec with Matchers {
       } finally all.foreach { case (_, server) =>
         server.destroy()
         if (!server.waitFor(10L, TimeUnit.SECONDS)) server.destroyForcibly()
+      }
+      // on Scala Native a program is handed every descriptor open as it starts: each watcher held the others' pipes open,
+      // and the six waited on each other for days after their servers and this process had gone
+      withClue("watchers " + watchers.mkString(", ") + ": ") {
+        watchers.forall(_.nonEmpty) shouldBe true
+        Progress.patiently(20.0)(!watchers.flatten.exists(p => new File("/proc/" + p).isDirectory)) shouldBe true
       }
     }
   }
@@ -101,7 +109,11 @@ class QtDisplaySpec extends AnyWordSpec with Matchers {
         // itself before the restart and twice after it, a second apart: there each time, and moving (the example's
         // animation), so the app draws on the new compositor
         var shots = List.empty[Option[Array[Byte]]]
-        val (ran, left) = lost("restart-" + renderer, renderer, "log:up;wait:6;log:back;wait:5;log:alive;quit",
+        // there once the window has been captured, for the app to go on to its end: ended by a clock of its own, it had
+        // quit before a KWin slow to start on a busy machine had its window again
+        val seen = new File(SpecTarget("everyui-qt-display-spec").getAbsoluteFile, "seen-" + renderer)
+        seen.delete()
+        val (ran, left) = lost("restart-" + renderer, renderer, "log:up;await:" + seen.getPath + ":90;log:alive;quit",
           stop = false, wayland = true, reconnect = true, loss = "restart", compositor = (log, bus, restart) => {
             def said(line: String): Boolean = log.isFile &&
               new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains(line)
@@ -112,10 +124,16 @@ class QtDisplaySpec extends AnyWordSpec with Matchers {
             second()
             shots = List(QtOnDisplay.capture(bus))
             restart()
-            until("[walk] log:back")
-            shots = shots :+ QtOnDisplay.capture(bus)
+            until("the Wayland compositor went and another is there")
+            var again = Option.empty[Array[Byte]]
+            Progress.patiently(30.0) {
+              again = QtOnDisplay.capture(bus)
+              again.isDefined
+            }
             second()
-            shots = shots :+ QtOnDisplay.capture(bus)
+            shots = shots ::: List(again, QtOnDisplay.capture(bus))
+            seen.getParentFile.mkdirs()
+            seen.createNewFile()
           })
         withClue(ran.lines.takeRight(20).mkString("\n") + "\n") {
           ran.code shouldBe 0

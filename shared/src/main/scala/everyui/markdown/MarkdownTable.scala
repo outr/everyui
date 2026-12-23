@@ -1,6 +1,6 @@
 package everyui.markdown
 
-import everyui.component.{Component, Container}
+import everyui.component.{Component, Container, RichText}
 import everyui.render.Platform
 import everyui.table.{DataCell, DataColumn, DataTable, DataTableStyle}
 import everyui.text.TextRun
@@ -77,6 +77,21 @@ private[everyui] class MarkdownTable(table: MdBlock.TableBlock, ctx: MarkdownCon
   def markUnit(i: Int): Component = view() match {
     case t: TableView => t.markUnit(i)
     case _ => this
+  }
+
+  def markText(i: Int): Option[RichText] = view.get match {
+    case t: TableView => t.markText(i)
+    case _ => rich.flatMap { t =>
+      // (the header's cells are the first units, then each row's)
+      val sizes = block.header.size :: block.rows.map(_.size)
+      var row = 0
+      var c = i
+      while (row < sizes.size && c >= sizes(row)) {
+        c -= sizes(row)
+        row += 1
+      }
+      if (row < sizes.size && c >= 0) t.cellWords(row - 1, c) else None
+    }
   }
 
   // the rows' cells, with the passages marked in them

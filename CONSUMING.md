@@ -689,6 +689,8 @@ Everywhere else (a desktop browser, the JavaFX desktop, a phone or a tablet) the
   on a remote; a field built again in its own place keeps it. With nothing focused, an arrow is the page's to scroll
   by, and Tab starts at the first part.
 - A dialog still takes the focus as it opens, and gives it back as it closes, drawn only while the keys are moving it.
+  With a keyboard at hand, one opened with a click gives it back to the field that click took the caret from (0.1.107),
+  so whoever was writing goes on writing.
   A tip follows the focus only where it is drawn (`Tooltip.onFocus`).
 - A menu (`Menu`: one dropped from a button, a context menu, a table's row menu, a chat message's ⋮) opened by a click
   or a tap has the focus on its first entry (or its current choice, half lit as ever) but lights nothing until a key is
@@ -1257,8 +1259,10 @@ whether a finger opened it, whether it fits where it would drop, the screen's wi
 `Sheet` (the one sheet, `OverlaySheet`: from the foot of the screen with a grip to drag it down by), `Centred` or
 `Full`. EveryUI's own ways are the defaults: a menu drops (a finger's too tall for its place as a sheet; a remote's
 centred), a picker is centred a fifth of the way down, a date's calendar drops from the field where it is typed in
-and the screen is 600 wide (else a dialog), a time's picker and a dialog are centred, and a select steps through its
-choices in place (`Select.inPlace`; on the web the page's own `<select>`, its list the browser's). Each kind's is
+and the screen is 600 wide (else a dialog), a time's picker and a dialog are centred, and a select puts its choices up
+as a menu in the form a menu's presentation answers on every platform but the web, a TV's too (`Select.ownWay`,
+0.1.107; `Select.inPlace` steps through them in place everywhere), on the web the
+page's own `<select>`, its list the browser's. Each kind's is
 `X.defaults.presentation` and its instances' `presentation`. A select given a presentation of the app's puts its
 choices up as a menu in that form on every platform, the web included: there the browser draws the page's list, which
 no presentation reaches, so the page's select is put by (EveryUI draws the chosen option's words, as elsewhere, in its
@@ -1269,6 +1273,13 @@ Menu.defaults.presentation @= (a => if (a.finger) OverlayForm.Sheet else a.asked
 DateField.defaults.presentation @= (_ => OverlayForm.Centred)                        // always in a dialog
 select.presentation @= (_ => OverlayForm.Sheet)                                      // its choices as a sheet
 ```
+
+**A select's chevron (0.1.107).** Where a press puts a select's choices up as a menu (everywhere but the page's own
+`<select>`, which draws its own arrow, and never at `Select.inPlace`), a small down chevron stands at its trailing
+edge (the leading edge right to left) in the theme's muted words, faded with the select while it is `disabled`; the
+chosen option's words keep to the room before it, wrapping within it as words do. It is only drawn: a screen
+reader passes it by (the select is named as before) and a press on it is a press on the select. `Select.defaults.chevron`
+(on) and each select's `chevron` turn it off: `Select.defaults.chevron @= false`.
 
 A picker and a dialog have nothing to drop from unless they are opened with one: given an `anchor` (the button that
 opened them), a `Drop` goes under it as a menu does (over it where below has no room, `OverlayDrop`), and `fits` says
@@ -3817,6 +3828,46 @@ It is made the first time it is read or set, so a message never given one costs 
 or clearing it draws that bubble again in place (only a row whose grouping changes is made again). `demo=chat` ends
 with a reply to another session, a message from one, and one of Helper's own after them.
 
+### Times in a transcript (`groupGap`, `grouping`, `footTimes`, `markerTimes`; 0.1.107)
+
+Every message and every note with a time (`ChatEntry.time`) shows it, so a run of replies an hour apart no longer
+shares one time:
+
+- **A gap starts a group.** A message by the same author more than `groupGap` after the one straight before it leads
+  again, with its name, face and time: 5 minutes by default (`Transcript.defaults.groupGap`, a transcript's own
+  `groupGap` following it), None never parting a run by time. The gap is between neighbours, not from the group's
+  first message, so 4-minute steps stay one group however long they run. It holds for the person's own messages, for
+  one put in between (its neighbours are grouped again) and for earlier ones loaded above (the entry that was first
+  keeps its header, as before, so nothing that shows moves).
+- **The rule is the app's.** `Transcript.defaults.grouping` (a transcript's own: `grouping`) is handed the entry
+  before and the entry, and answers whether the entry leads; it reads the app's own data through them. EveryUI's is
+  `Grouping.standard` (author, direction and `groupGap`). Changed while shown, or its gap, every row is asked again and
+  drawn again where it leads otherwise. `Grouping.leads(before, entry, gap)` is EveryUI's rule to build on.
+- **A grouped message's own time at its foot.** Each message in a group but its first shows its time small and muted
+  at the bubble's trailing foot (mirrored right to left), as the first's is shown (relative, "5m", or the time of day,
+  dated where the days are not named) and following the clock, its exact date and time in a tip. It sits in the room
+  the last line leaves where the words say how wide that is (`MessageWords.lastLine`: `MessageMarkdown` does, for a
+  last paragraph that does not wrap), else beside the words where the bubble can widen for it, with no more height
+  either way; else on a line of its own under them. Never on hover alone, and not while the words are still arriving:
+  it shows once the message is whole. `Transcript.defaults.footTimes` (on; a transcript's own: `footTimes`) turns it
+  off.
+- **Said with the message.** A row's name to a screen reader ends with its message's time, once, as the time of day
+  (dated on another day: `ChatTime.said`), which holds still as the clock moves; not while its words are arriving.
+  `Transcript.said` (what is announced) is unchanged.
+- **A note's time.** A `ChatEntry.Marker` given a time (`ChatEntry.marker(id, text, time = Some(at))`, which already
+  dated it for the day separators) shows it after its words, joined by " · " in the same quiet style ("Agent
+  restarted while idle · 7:02 AM"), following the clock as a message's does, its exact time in a tip and in its name.
+  One with no time is as before, and so is a day's separator. `Transcript.defaults.markerTimes` (on; a transcript's
+  own: `markerTimes`) turns it off.
+
+```scala
+Transcript.defaults.groupGap @= Some(10.minutes)               // every transcript
+transcript.groupGap @= None                                    // this one: never parted by time
+transcript.grouping @= ((before, entry) => true)               // every message with its name and time
+transcript.grouping @= Grouping.byAuthorAndGap(Some(2.minutes)) // EveryUI's rule with a fixed gap
+transcript.footTimes @= false                                  // no time at a grouped message's foot
+```
+
 ### Answers in one press (`ChatEntry.Message.replies`, `QuickReply`)
 
 A message that asks a closed question can carry its answers as chips under the bubble, easy to hit with a thumb:
@@ -3905,6 +3956,75 @@ words under the bubble still count them and bring each into view. A Markdown tab
 pointer over it) keeps the marks in its rows, not its header. A `MarkdownView` of its own marks passages the same way
 (`MarkdownView.passages`, `Passage`). `demo=chat` has a long reply with three questions highlighted, and
 `demo=bubbles&highlight=1` two over a backdrop.
+
+#### Leading somewhere from a passage (0.1.107)
+
+An app can learn which passage a pointer is on and where one is drawn, by its place in `highlights` (never by its
+words, which two passages can share). Both are asked of what draws the words, in its own coordinates:
+
+- **`MarkdownView.passageAt(x, y): Option[Int]`**: the passage whose letters are under the point, from the view's top
+  left, on any line, list item or table cell it runs through. None beside the words, between two lines and where no
+  passage is.
+- **`MarkdownView.passageBoxes(index): Vector[PassageBox]`**: a box for each line it takes, in the order they read (`x`,
+  `y`, `width`, `height`, `rightToLeft`). The last box's `end` is where the passage ends (its right edge, its left where
+  the line reads right to left): hang an icon there. Empty for a passage not found, and while the view is hidden or not
+  yet laid out.
+
+The view is `MessageWords.markdownOf(words)` for any words a transcript's `render` or a words piece made (a
+`MessageMarkdown`'s is its `view`); its `passages` are the message's `highlights`, in order. Words drawn plain with
+`MessagePieces.marked` answer the same two themselves (it gives a `MarkedWords`), by the same index
+(`WordsHighlight.index`, kept where a highlight before it is not found). A `MarkdownView` of its own answers for its
+`passages`.
+
+- **Overlaps**: under a point where two passages lie, the one whose wash is drawn there answers: on each line, the one
+  that starts first, or the first given where both start together. `passageBoxes` gives each whole all the same.
+- **A reflow**: the boxes are read as they are asked, so ask again as the view's width or height, its `passagesFound` or
+  its `passages` change; nothing is kept, bound or measured between, nor for a message with no highlights. In a table
+  scrolled sideways, a box is cut to what shows.
+- **It only answers.** Nothing here hears a press: a link in a passage is still the link's (`linkAt`), and a drag still
+  selects.
+- **Another tone keeps the words' nodes.** `highlights` (or `passages`) given again with another `tone`, as for a hover,
+  changes the colour in place: on the web the page's selection in that paragraph stays, as it does on the two desktops,
+  and a table's row is not made again. On Android the paragraph's text is set again, which lets a selection in it go. Passages added, taken away or moved cut the words otherwise, and those words' nodes
+  are made again from the first that changed.
+- **Where**: the web, Qt under either renderer, the JavaFX desktop and Android. A Roku and an Apple TV draw the words as
+  one plain label, which does not say where its letters are: no passage is under a point and none has a box.
+
+A passage that leads somewhere should not be the pointer's alone. Two ways reach it by the keys, a remote and a screen
+reader. The simple one, on every platform and with any words: an action under the message (`ChatEntry.Message.actions`,
+`MessageAction(icon, "Open goal: Ship the beta", open)`), which the forward arrow on the message comes to and a screen
+reader reads out. Or the icon itself, hung by a words piece and put in the message's focus chain (`PieceCtx.stop`), with
+its own name:
+
+```scala
+MessageView.parts.words.decorate("goal") { (w, drawn) =>
+  MessageWords.markdownOf(drawn) match {
+    case Some(v) if goalOf(w.piece.m).nonEmpty =>
+      val open = new Button("Open goal", () => openGoal(w.piece.m))      // a button: Enter or OK presses it
+      val held = new Container
+      held.children ++= List(drawn, open)
+      held.size.width := drawn.size.width()
+      held.size.height := drawn.size.height()
+      def hang(): Unit = v.passageBoxes(0).lastOption match {
+        case Some(b) =>
+          open.position.left @= (if (b.rightToLeft) b.end - open.size.width() else b.end)
+          open.position.top @= b.y
+          open.visible @= true
+        case None => open.visible @= false                                // its words not there yet, or no longer
+      }
+      v.passagesFound.attach(_ => hang())
+      v.size.width.attach(_ => hang())
+      v.size.height.attach(_ => hang())
+      hang()
+      w.piece.stop(open)
+      held
+    case _ => drawn
+  }
+}
+```
+
+An icon shown only while the pointer rests on the passage is no stop while it is hidden: give the message the action
+too. The passage itself is not a stop; a screen reader hears its label and words after the message, as before.
 
 ### Threads (`ChatEntry.rail`, `Transcript.rails`)
 
@@ -4073,6 +4193,8 @@ the entry, or from a map by its id. Changed, the rows shown are drawn again.
   edge) and `"highlights"` (its passages marked): take one away and a message has none of it, or give one of the same
   id to draw it your way. The turn header's is handed the entry that starts the turn; a drawing of the app's takes the
   header's place over the top edge (`transcript.toTurn(ctx.entry)` is what a press on it does).
+  A message's own pieces (its face, header, words, bubble and foot) are parts of their own, and the day's separator
+  has `parts.day`: see "Conversation looks and pieces" below.
 - `MessageView.over` and `MessageView.under`, `Stack[MessageCtx]`s (a transcript's own: `over`, `under`): the places in
   the bubble over its words (`"direction"`) and under the bubble (`"attention"`, `"replies"`, `"reactions"`, `"meta"`,
   `"actions"`), in order. A place of the app's (`StackItem`) shows what it gives for the message at the bubble's edge
@@ -4088,6 +4210,10 @@ the entry, or from a map by its id. Changed, the rows shown are drawn again.
   what is kept for an entry may be let go after `evictAfter` (a card the person typed in, kept until it leaves), and
   `version`, what it was made for (made once per id by default; `e => e` makes a card put in again under its id again).
   `transcript.remake(id)` makes one again at once.
+- `Transcript.defaults.grouping`, a `Policy[(Option[ChatEntry], ChatEntry) => Boolean]` (a transcript's own:
+  `grouping`; 0.1.107): which entries lead a group, handed the entry before (none for the first) and the entry. EveryUI's
+  is `Grouping.standard`, by author, direction and the transcript's `groupGap` (`Grouping.byAuthorAndGap(gap)` for a
+  fixed gap); see "Times in a transcript" below.
 
 ```scala
 // Voidcraft's actions under the person's waiting message, at the bubble's end edge, reached by the forward arrow
@@ -4122,6 +4248,104 @@ Phase 2 (0.1.80) adds, each costing nothing until an app uses it:
 - **The composer's geometry** (`Composer.defaults.geometry`, `ComposerGeometry`), read as each is made, and a completion
   row's part (`CompletionPopup.row`, `CompletionRowCtx`), every list's, a field's too; one field's own rows are its
   `completionRow` (a `TextInput`'s or a `TextArea`'s, derived from it), as its own keys are `completionKeys`.
+
+### Conversation looks and pieces (`ConversationLook`, `MessageParts`, `MessagePieces`; 0.1.107)
+
+A message is drawn of five pieces, each a `Part` of its own (`MessageView.parts`, every transcript's; a transcript's own
+is `transcript.messageParts`), and laid out by a layout (`MessageLayout`). Both come from the conversation's look
+(`Transcript.conversationLook`, a transcript's own `conversationLook` following it), which sits beside the room the rows
+are laid out with: a `TranscriptLook` (`Transcript.defaults.look`) holds sizes, a `ConversationLook` the pieces and
+their places. With nothing set a transcript is drawn exactly as before (`Transcript.looks.bubbles`, EveryUI's own code
+moved, no more made for a message than before), and picks up each version's improvements.
+
+- `face` (`PieceCtx`): the author's `Avatar`, pressable (`MessagePieces.face`); `MessagePieces.none` for none.
+- `header` (`PieceCtx`): the name and when it was said over a group's first (`MessagePieces.header`, of `name` and
+  `time`).
+- `words` (`WordsCtx`: `shown`, the words as they are to be drawn, taken up once a frame while they stream; `across`,
+  the widest they may be; `render`, the transcript's; `highlights`): the transcript's `render` by default.
+- `bubble` (`BoxCtx`: `content`, the words under the places over them, with the room inside a bubble; `foot`): a rounded
+  fill in the message's tone (`MessagePieces.bubble`); `MessagePieces.bare(b.content)` draws on nothing.
+- `foot` (`PieceCtx`): the time at a grouped message's foot (`MessagePieces.foot`, 0.1.107); `MessagePieces.none` for none.
+
+What a message does is EveryUI's whatever draws its pieces: its words streaming in (a words piece is handed `shown`,
+never `m.text`), selection (set on whatever the words piece gives; copying goes through `copyText`), what it asks, its
+answers, reactions, the meta line and the app's actions under the box, its keys and focus chain, its tone, the screen
+reader's words, the rail, eviction, and the actions beside it, which sit by whatever box the bubble piece gave.
+
+**The ladder, least to most** (each a line; `PieceCtx` carries the message, `m`, `self`, `leads`, `now`, `narrow`,
+`tone`, `streaming`, `look`, `press`, `answers` and the `conversation` it is drawn in):
+
+```scala
+// (a) a setting
+Transcript.conversationLook @= Transcript.looks.plainRows
+Transcript.defaults.look @= TranscriptLook.fromTokens.copy(groupGap = 18)
+// (b) EveryUI's piece decorated
+MessageView.parts.header.decorate("pin")((c, h) => if (pinned(c.m.id)) Row(4)(h, PinIcon()) else h)
+// (c) EveryUI's piece with one of its own swapped
+MessageView.parts.header.render @= (c => MessagePieces.header(c, time = MessagePieces.time(c, absolute = true)))
+MessageView.parts.face.render @= (c => MessagePieces.face(c, diameter = 24))
+// (d) a piece drawn from nothing
+MessageView.parts.bubble.render @= (b => MyCard(b.content, b.foot))
+```
+
+Precedence: a look gives each part's drawing; an app's own `render` on a part wins over the look; decorators draw over
+either. One part changed remakes the rows in view and nothing else. `MessagePieces.none` (told by `eq`) makes nothing.
+
+**Ready-made looks** (`Transcript.looks`, `ConversationLook`s, changed with `copy`):
+
+- `bubbles`: the transcript as it always was.
+- `plainRows` (`MessageLayout.rows`): every message at the start edge, the person's own too, face and header over the
+  words on nothing; no foot times; 12 above a group, nothing inside a bubble.
+- `compact` (`MessageLayout.inline`): the time of day and the name at the start of the words' line, no faces, 4 above a
+  group; tool calls, reasoning, cards and somebody at work at the side margin, notes and the day's separator 6 nearer
+  either side. Somebody at work keeps their face, small (20) at the start of their name's line; `face = c =>
+  MessagePieces.face(c)` puts the messages' own there, at the same size and place.
+
+```scala
+chat.transcript.conversationLook @= Transcript.looks.plainRows.copy(foot = c => MessagePieces.time(c, absolute = true))
+```
+
+A look's other fields: `ownAtEnd` (the person's own at the end edge, without their face and name), `room` (the room
+messages are laid out with, from the transcript's `TranscriptLook`), `estimate` (below) and `rows` (below). A layout of
+the app's implements `MessageLayout` (`place`, `face`, `under`, `across`, `height`), binding positions once and
+measuring only from the message's edge through `Placing.along`, which applies the edge and right to left.
+
+**Every row follows the look** (`ConversationLook.rows`, `RowPlaces`): tool calls (`activity`), reasoning (`thinking`),
+notes (`marker`), the day's separator (`day`), somebody at work (`working`) and the app's cards (`custom`) each keep
+their own drawing (their parts) and have a `RowPlace`: where they start (`start`, handed the row's width; the view's own
+start, `TranscriptLook.indent`, moved there), room added over and under (`above`, `below`, less than none taking some
+away) and the width they are laid out in (`width`). `faceInLine`, for `working`, puts the
+face small in the name's line and all of it at the side margin whatever the width, as on a phone; a layout that places
+a message's face so says it with `MessageLayout.smallFace`. `RowPlace.asIs` (every one, by default) moves nothing and costs
+nothing; `RowPlace.atSide()` starts a row at the side margin, as `compact` does. The day's separator has a part of its
+own, `Transcript.parts.day` (`DayCtx`: `day`, `said`, `width`, the `entry`); while it is as EveryUI made it, day entries
+still go to `parts.marker`, so a marker part that tests `Grouping.isDay` works as before.
+
+**Highlights in words drawn from nothing**: words drawn by `render` (or a piece wrapping `MessagePieces.words(w)`) mark
+the highlights as before. A piece drawn from nothing is handed them as `WordsCtx.highlights` (`WordsHighlight`: `from`,
+`to` in `shown`, `tone`, `said`, `index`), following the message, and `MessagePieces.marked(w)` (or `marked(text, highlights,
+widest)`) draws plain words with them marked as Markdown marks them. The count under the bubble ("2 questions for you")
+and the press that brings the next into view need the Markdown; words drawn otherwise have the highlights marked only.
+
+**Press targets and the focus chain**: EveryUI's own face and name are pressable alone (`MessageView.pressable`: a
+click is `press`, under the hand while it `answers`); they are no stops for the focus, and the keys reach the author
+through the message's context menu (About the author). A press target an app puts in a face or a header takes its place
+in the message's focus chain with `MessagePieces.pressTarget(c, target, said)`: pressable as EveryUI's are, focusable
+and read out as a button named `said` (the author's name by default) while it answers, Enter or OK pressing it. The
+forward arrow on the message comes to such stops first, in the order the pieces put them there (the face's, then the
+header's), then to the places under the bubble (what it asks, its answers, its actions); the arrows along go between
+them, back from the first to the message, Up and Down back to the message. `PieceCtx.stop(c)` puts a component there
+without the rest.
+
+**Compact on a narrow transcript**: below `MessageLayout.inlineNarrow` (480, a phone held upright and a little more) a
+compact transcript puts the header over the words, as rows do, so the words keep the width.
+
+**Heights per look**: a look's `estimate` (`(ChatEntry, Double) => Option[Double]`, None for the transcript's own guess)
+is asked for every row not yet drawn, as the transcript opens (a long conversation opened at its newest, "Jump to
+latest" and the count of those new since the person left land where they should) and after a switch: on a switch the
+heights of the rows out of view are forgotten and guessed again under the new look, the top row in view kept where it
+is, or the newest at the bottom where the transcript was pinned there; only the rows in view are made again.
+`plainRows` and `compact` give their own (`Transcript.estimateRows`, `estimateCompact`).
 
 ### What a transcript keeps, and its memory (`Transcript.evictAfter`)
 
@@ -4213,7 +4437,9 @@ composer.commands(Keymap.global)            // Primary+Enter sends, Primary+. st
   glyph, quieter than Send's filled circle) shows before Send, far enough from it that their touch targets do not
   touch. Send never becomes Stop and never moves: it stays last, out of use while `busy`, or saying "Add to queue"
   where `queueWhileBusy` queues; Stop's room is taken from the field. A press on Send sends or queues, never stops.
-  The arrows go field, Stop, Send and back; Stop focused as the reply ends hands the focus to Send. `onStop`,
+  A remote's arrows go field, Stop, Send and back; with a keyboard Right never leaves the field for them (0.1.107: one
+  pressed a moment before a suggestion shows costs nothing), Tab goes on to them, and Left comes back (right to left,
+  the other way round). Stop focused as the reply ends hands the focus to Send. `onStop`,
   `stop()`, Primary+. and the stop command are as before. (Until 0.1.103 Send turned into Stop in its place, and a
   second Send showed beside it while queueing.)
 - The suggestion shows in the accent colour in the empty field, in the placeholder's place. Tab or Right takes it (the
@@ -5843,7 +6069,8 @@ while it lasts) and send it, so the server always has the current one. `Push.uns
 `path` is the app's own path, where a tap takes the person; one off the app's origin opens the app at its start. A body
 written in Markdown says so with `"format": "markdown"`: [Markdown in a push](#markdown-in-a-push-format-markdown-pushtext).
 A push with neither a title nor a body is shown never, and handed to the app's code instead:
-[Data pushes](#data-pushes-dataonly-backgroundapponpush-pushdata). A push names its small icon, its colour and a
+[Data pushes](#data-pushes-dataonly-backgroundapponpush-pushdata). One meant for the person signed in and nobody after
+them names them: [A push for one person only](#a-push-for-one-person-only-onlyfor-pushonlyfor-01107). A push names its small icon, its colour and a
 picture on Android: [A push's icon, colour and picture](#a-pushs-icon-colour-and-picture-noticeicon-noticecolor-noticepicture).
 
 **Grouping and closing.** Two more keys group a conversation's notifications: `"tag": "c42"` shows one in place of
@@ -5913,6 +6140,72 @@ the push service with 404 or 410 at the next send; delete it then, and the app s
   hears its server over its own connection while it runs, and tells the person with its own notices
   (`Platform.showNotice`, below), which the desktop shows while the app runs; with the app closed nothing is pushed to
   it, as a desktop browser has no push for a closed site either. `Push.close(tag)` takes the app's own notice away.
+
+### A push for one person only (`onlyFor`, `Push.onlyFor`) (0.1.107)
+
+A push still on its way when a person signs out would show its words to the next person who signs in on that device,
+and the app cannot stop it, since EveryUI shows pushes with the app closed. So the app keeps a mark of who is signed
+in, and the server puts the same mark in every push meant for them alone:
+
+```scala
+// signed in: the mark first, then the subscription, so the server knows which mark goes with this device
+Push.onlyFor(session.pushMark).flatMap(_ => Push.subscribe(vapidPublicKey)).map {
+  case PushAnswer.Subscribed(token) => server.registerPush(token, session.pushMark)
+  case other => scribe.warn(other.toString)
+}.start()
+
+// signing out: first the mark, then the rest
+Push.onlyForNoOne().flatMap(_ => server.signOut()).start()
+```
+
+```json
+{"title": "Ann", "body": "Lunch on Friday?", "path": "/c/42", "onlyFor": "s-81f2c7"}
+```
+
+- **The rule** (`PushMessage.isFor`): a push that names no `onlyFor` (or "") is shown as ever. One that names a mark is
+  for the app and the person only where it is exactly the mark kept, case and spaces too; where none is kept, it is
+  dropped. A dropped one is not shown, closes nothing, fetches no picture and reaches no code of the app
+  (`Push.received`, `Push.data`, `onPush`, `onPushNotice`, a push module); the log says only that one was dropped.
+- **The mark** is best a new random one at each sign-in (so the same person signing in again does not get what was sent
+  to the session before), saying nothing of the person: it is kept in the clear, is no secret and must not be a token.
+- **When.** Both are tasks, which do nothing until started. True means the change is on the device's disk, so it holds
+  with the app closed and after a restart; false that it could not be written, and may not hold after one. The mark is
+  compared as a push comes, and again just before it is shown, its pictures fetched and its words decrypted between.
+  Keep the mark on a start with someone already signed in too (the first start after an update has none kept), before
+  the server sends marked pushes to that device: until then they are dropped.
+- **A sealed push** ([Decrypted pushes](#decrypted-pushes-in-the-apps-own-words-onpushnotice-pushshow-webpushmodule-0198))
+  names it in the clear, beside `dataOnly` and `conversationId`, never inside the sealed part: it is compared before
+  the app is asked to open it. What the app answers is for whom the push was, and compared again. A message shown with
+  `Push.show` names it itself: `PushMessage(..., onlyFor = mark)`, the push's own (`data("onlyFor")`), not the one
+  kept by then.
+- **Notifications already showing stay** when the mark changes or is forgotten: only what comes after is held to it.
+  Take them away after the mark is forgotten, not before, so none comes between (`Push.close(tag)` closes those of a
+  tag). A tap, a button or a reply on one that stayed still reaches the app, its `message.onlyFor` saying whom it was
+  for, for the app to compare; and a conversation's next message is stacked with those still showing.
+- **Android**: `PushService` compares it before all else, and holds the mark while a notification is posted, so once
+  `onlyForNoOne` has answered none for the person who left is posted. Send data messages only: a message with a
+  `notification` is shown by the system while the app is not in front, and neither EveryUI nor the app can stop it.
+- **Web**: the page keeps the mark in IndexedDB, where the service worker reads it. A subscription promises that every
+  push shows something (`userVisibleOnly`), and browsers differ in what they do when one does not: Chrome (and Edge)
+  spends a budget of the site's, then shows a quiet notice of its own that names only the site ("This site has been
+  updated in the background"), and ends nothing; Firefox counts it unless a notification of the site is showing, and
+  ends the subscription once its count is spent; Safari ends the subscription. A subscription ended would be the next
+  person's too. So with no window in sight Chrome is shown nothing, and any other browser a silent notice of the app's
+  name alone (the manifest's `name`), one however many are dropped, which a tap opens the app from. The browser fetches
+  a notification's picture itself as it is shown, so one whose mark changes just then can show for a moment before the
+  worker closes it. A browser runs the worker of the last version it loaded: one from before 0.1.107 shows every push
+  until the person next opens the app.
+- **Apple**: EveryUI has no push in an app on an Apple device; a web app on an iPhone's home screen is as the web
+  above. For an app of its own: the system shows an alert push itself with the app closed, and the app cannot stop
+  it. A Notification Service Extension can change its words but not hold it back (without an entitlement Apple grants on
+  request). So the server sends an alert that says nothing ("New message") with `mutable-content` and the words sealed
+  or beside it, and the extension puts them in only where `onlyFor` is the mark the app keeps in its app group.
+- **Desktop, Roku, Apple TV**: no push, so nothing is kept (and both answer true). The app's own notices
+  (`Platform.showNotice`) are shown by the app while it runs, which knows who is signed in.
+
+The server should still stop at its end: forget the device's token or subscription as the person signs out, so only
+what is already on its way is left for the device to drop (a phone signed out while offline tells nobody). An app
+version from before 0.1.107 shows a marked push as any other, `onlyFor` among its `data`.
 
 ### Buttons on a push (`PushButton`, `Push.acted`)
 
@@ -8665,9 +8958,8 @@ meta sets it before the app makes its first component), and `everyui.security.St
     nodes. A favicon's SVG, which the busy ring reads for its size, is read as text under strict rather than parsed.
   - A browser without Trusted Types ignores the directive, and each sink is handed its string as before.
 - **Workers.** Nothing starts from a `blob:`: the busy ring's timer worker is not made (the page's own timer runs it,
-  as where a policy refuses it), and the capture worklet (`Capture`, the microphone's) is loaded from its file,
-  `everyui-audio/capture.js`, which `everyuiWebGuests` copies beside the page (`AudioAccess.workletRoot` where it is
-  served elsewhere).
+  as where a policy refuses it). The capture worklet (`Capture`, the microphone's) is loaded from its file, as on every
+  page since 0.1.107 ("Serving the microphone's worklet").
 
 **What runs under it, and what does not.**
 
@@ -9951,6 +10243,13 @@ relative path of the app's own files, or a `data:` address (base64 or percent-en
 A picture that cannot be had (no connection, no such host, a status other than 2xx, no such file) comes as 0 by 0 on
 Android and Apple, and the console says `Image: <url> could not be loaded (<why>)` once for it, the address as
 `LoggedAddress` shows it (no query).
+
+**A picture let go that fails as it comes back (0.1.107).** One let go out of sight is asked for again as it comes back
+on the screen, and that can fail (no network by then, its address out of date). `ImageView.drawing` is then false, so
+an `Avatar` shows its letter and the person's colour rather than an empty circle, and the picture is asked for again
+each time the view next comes on the screen. While one let go is on its way back `drawing` is false too. A view given another
+address keeps the picture it draws where the new one fails, on Android, Qt, the desktop and the web; a Roku's and
+Apple's views let the old one go as they are given the new.
 
 **A picture that failed is asked for again (`everyui.image.PictureLoad`, 0.1.97).** An `Avatar`, an `ImageView` given
 its address (`view.load(source)`, which `ImageView(source, height)` uses), a `PictureSquare`, a menu's
@@ -11696,10 +11995,15 @@ anything that is not a sound or a video.
 | Web | the browser's `canPlayType` | the same, and HLS through hls.js |
 | Android | the device's decoders (MediaCodecList) | the same |
 | iOS | MP4, MOV, HLS, MP3, AAC, M4A, WAV, FLAC | VLCKit: all of them |
-| Qt | Qt WebEngine's own `canPlayType`, asked of the build once and kept (the bundle's has no H.264 or AAC); never waited for: until its answers are in (about a second after the first window shows), what every Chromium plays (WebM, Ogg, MP3, FLAC, WAV) | Qt Multimedia's FFmpeg, what it decodes |
+| Qt | Qt WebEngine's own `canPlayType`, asked of the build once and kept (the bundle's has no H.264 or AAC); never waited for: until its answers are in (about a second after the first window shows), what every Chromium plays (WebM, Ogg, MP3, FLAC, WAV) | what Qt Multimedia's FFmpeg reads and decodes (in the bundle: every kind here, and Matroska and Ogg; since 0.1.107, below) |
 | JavaFX desktop | nothing (no page engine) | MP4, M4A, MP3, WAV, AIFF, HLS |
 | Roku | nothing | MP4, MOV, MKV, HLS, DASH, MP3, AAC, M4A, WAV, FLAC |
 | Apple TV | nothing | VLCKit: all of them |
+
+Until 0.1.107 Qt's answer for a player was Qt's own list of formats, which under FFmpeg is of what that build can
+*write*: with the Qt a bundle carries, MP3, Ogg and WebM sounds were told no though they play, and MP4 and WebM videos
+too on a machine whose graphics card encodes neither. An app that tries the player whatever `canPlay` says needs that no
+longer.
 
 A WebView given a sound or a video its engine cannot play does not load it (Qt WebEngine would download it, Safari
 would show nothing): `problem` (a `Val[Option[WebProblem]]`) is `WebProblem.CannotPlay(contentType)` and the view
@@ -11762,18 +12066,18 @@ ground too, as its page's picture is made only once the page begins to load.
 
 **Seen through.** A `clear` view whose page leaves its ground clear or translucent (`background: rgba(…, 0.7)`) shows
 what is behind it there, the app's own picture or video included, where `WebView.seenThrough` is true: the web,
-Android, iOS and Qt's quick renderer (0.1.95). Where it is false (no engine shows a page: the JavaFX desktop, a Roku,
-an Apple TV, a Qt app built without everyui-qt-web; and Qt's raster renderer, where a clear page is drawn on the
-colour of the boxes it sits in, as before), `WebView.whyNotSeenThrough` says why, and an app that wants a translucent
+Android, iOS and Qt under either renderer (its quick renderer alone before 0.1.107, a clear page under raster drawn on
+the colour of the boxes it sits in). Where it is false (no engine shows a page: the JavaFX desktop, a Roku, an Apple
+TV, a Qt app built without everyui-qt-web), `WebView.whyNotSeenThrough` says why, and an app that wants a translucent
 look can give the page an opaque ground of its own instead. A view not `clear` is on its own ground everywhere, as
 before.
 
 `Embed.seenThrough` and `Terminal.seenThrough` say the same of an embed's guest, which is seen through under both of
-Qt's renderers: under raster its page is laid over the window's own pixels while nothing of the app's is drawn over the
-embed (a dialog and its sheet, a menu, a toast, a tip, a box of the app's in front of it) and no box it is in is drawn
-through its effect (one that cuts what it holds at its rounded corners, a fade, a blur, a turn); while something is, it
-is drawn as raster drew every guest before, opaque, on the colour of the boxes it sits in, so what is over it stays
-over it.
+Qt's renderers too. Under raster a page, a clear view's or an embed's, is laid over the window's own pixels while
+nothing of the app's is drawn over it (a dialog and its sheet, a menu, a toast, a tip, a box of the app's in front of
+it) and no box it is in is drawn through its effect (one that cuts what it holds at its rounded corners, a fade, a
+blur, a turn); while something is, it is drawn as raster drew every guest before, opaque, on the colour of the boxes it
+sits in, so what is over it stays over it.
 
 ```scala
 if (!WebView.seenThrough) page.run("document.body.style.background = '#1e1e2e'")   // an opaque ground where none shows
@@ -13882,7 +14186,10 @@ capture.stop()                                          // the rest comes as a s
 - The platform records at its own rate (48 kHz, usually) and the chunks are resampled to `sampleRate`, averaged
   going down so little folds back as noise. Chunks are exactly `frames` long except the last.
 - `ended` hears one of `Stopped`, `Denied`, `Unavailable` (no microphone), `Lost` (unplugged, or taken by the
-  system) or `Failed(message)`, once, after the last chunk.
+  system) or `Failed(message)`, once, after the last chunk. `message` is a plain sentence for the person in the
+  language in use (`Words`, `audio.microphoneFailed`: "The microphone couldn't be used."); what the platform said (an
+  exception, a code) goes to the log, and to `scribe.forward`, as "The microphone failed: …" (0.1.107; it was the
+  message before).
 - Permission: the first capture asks. On the web that is the browser's prompt (the page must be served over HTTPS
   or from localhost). On Android the app's manifest must declare
   `<uses-permission android:name="android.permission.RECORD_AUDIO" />`, and for a television
@@ -13891,15 +14198,76 @@ capture.stop()                                          // the rest comes as a s
 - Echo: `echoCancellation` (on by default) asks the platform to take the player's sound out of the microphone, so
   the person can talk over it. The web passes it to `getUserMedia` (with noise suppression and gain control);
   Android records from VOICE_COMMUNICATION and turns on an `AcousticEchoCanceler` where the device has one (off, it
-  records from VOICE_RECOGNITION). Java Sound has none, so on the desktop use a headset or the sound server's echo
-  cancelling (PipeWire's echo-cancel module).
+  records from VOICE_RECOGNITION). Java Sound has none, so on the JavaFX desktop use a headset or the sound server's
+  echo cancelling (PipeWire's echo-cancel module). The Qt desktop's capture is the microphone's own sound too, unless
+  the app asks for its canceller (next).
+- **The Qt desktop's canceller (0.1.107, off unless asked for).** `Microphone.capture(16000, 2048, desktopCanceller =
+  true)(…)` takes what the default speakers play, the app's voice or anything else, out of the recording, on Linux with
+  PipeWire: its own echo-cancel module, loaded in the app's process (a room's own noise is left as it is). It needs
+  `echoCancellation` on as well (it is by default). Other platforms ignore it.
+  - **A person talking over the voice loses half or more of what they say.** The canceller mutes the microphone while it
+    is not sure whose sound it hears. With the voice as loud at the microphone as the person, 37 to 45 % of
+    their speech came through (of its 20 ms pieces, those within 10 dB of what was said); with the voice 10 dB quieter, 50
+    to 71 %. What is left is harder to understand than the microphone's own sound with the voice in it (STOI, a measure
+    of intelligibility from 0 to 1: 0.43 to 0.74 before, 0.36 to 0.53 after, equally loud), so it does not suit taking
+    down what somebody says over the voice. Whether it is enough to notice that they have begun, and to lower the voice
+    for them, has not been measured. Talking while the voice is silent loses nothing to speak of (STOI 0.95 and more).
+    The voice itself is taken out by 43 dB and more in its first five seconds and about 65 dB after, below hearing.
+  - Those numbers come from a simulated room (computed reverberation, synthetic and recorded voices, no real speakers or
+    microphone). A real room, small speakers that distort, or Bluetooth's delay is likely to do worse, and has not been
+    measured.
+  - It adds about 26 ms to the microphone's delay.
+  - `Microphone.cancelsEcho` says whether an echo can be cancelled here, asked for or not: `true` on the Qt desktop where
+    PipeWire, its module and that module's WebRTC plugin (a package of its own on some distributions) are there; the
+    browser's and the device's answer on the web and Android; `false` on a Mac, Windows, plain PulseAudio and JavaFX.
+  - `capture.cancelsEcho`, a `Val`, says whether THIS capture's echo is being cancelled now, on every platform: `false`
+    until the microphone is open, and changing with it. The capture always opens: where the canceller cannot be had, or
+    goes away meanwhile, the microphone's own sound is heard in its place within about a second, and `cancelsEcho` turns
+    `false`; it turns back where the canceller does. So it is, too, while the sound server is made to work in
+    pieces longer than the canceller's 10 ms (PipeWire does in a virtual machine, and by a person's own `clock.min-quantum`
+    or `clock.force-quantum`), as its module would lose part of what the person says: `Microphone.cancelsEcho` is `true`
+    there and the capture's `false`.
+  - It follows the default microphone and speakers as they change (headphones plugged in, a device unplugged). Only the
+    default speakers' sound is taken out: a voice sent to another device is heard. What the speakers play is the
+    canceller's to compare with, and is never recorded, handed to the app or kept. Nothing of it is a device in the
+    system's settings, no default changes, and nothing is left when the capture ends or the app is killed.
+
+  ```scala
+  val capture = Microphone.capture(16000, 2048, desktopCanceller = Microphone.cancelsEcho)(heard, ended)
+  capture.cancelsEcho.attach(b => suggestHeadphones @= !b)   // and once the first chunk has come, as it starts false
+  ```
+
+  There is no signal of its own for the person starting to speak: `chunk.level` is the nearest, as with the canceller
+  the app's voice alone leaves it at about 0.
 - Autoplay: a browser makes no sound until the person has touched the page. EveryUI resumes the page's audio on the
   first pointer or key, so start voice from a tap; sound queued before one waits for it.
 - Playback is gapless while chunks arrive faster than they play. `drained` fires once when the queue runs dry
   after the last chunk, including when the next chunk is merely late, so the app knows whether more is coming.
   `stop()` silences it at once and fires nothing; `volume` is 0 to 1; `close()` lets the platform's output go.
-- The web records through an AudioWorklet whose code ships inside `everyui-web` (a Blob URL), falling back to a
-  ScriptProcessor where there is no AudioWorklet; the desktop through `TargetDataLine` and `SourceDataLine`;
-  Android through `AudioRecord` and a streaming `AudioTrack` used as an assistant's speech.
+- The web records through an AudioWorklet, a file of the bundle's: `everyui-audio/capture.js`, which
+  `everyuiWebGuests` copies beside the page with the other guests ("Serving the microphone's worklet", below); the
+  desktop through `TargetDataLine` and `SourceDataLine`; Android through `AudioRecord` and a streaming `AudioTrack`
+  used as an assistant's speech.
 - `demo=voice` in the example app records with a level meter, plays back what it recorded (or, with Loopback,
   as it is heard), and streams a tone that Stop cuts off.
+
+**Serving the microphone's worklet (web, 0.1.107).** To a Content-Security-Policy a worklet's module is a script, held to
+`script-src` and never to `worker-src`, so the `blob:` address the worklet was loaded from before was refused under
+`script-src 'self'`, `BundlePolicy.page`'s own, and no capture started. It is now loaded from its file on every page, as
+the strict policy already had it, and `blob:` belongs in no `script-src` for it. A server has to:
+
+- serve `everyui-audio/capture.js` from the page's own origin with a JavaScript `Content-Type`. A bundle whose task does
+  `IO.copyDirectory(everyuiWebGuests.value, out)` has it, `WebBundle.seal` moves it under the hashed base with the rest,
+  and `bundle-manifest.json` lists it (role `script`), so `BundlePolicy.headers` answers it. A bundle that copies only
+  some guests' directories adds `everyui-audio`. `AudioAccess.workletRoot` names another place, resolved against the
+  page's base;
+- not answer it with the app's page where it is missing (a 404 is better, though either is recovered from).
+
+Nothing else is needed: no directive, no header. Where the file does not load (missing, refused by a policy or a proxy,
+an old page asking a new server for its hashed name) or has not loaded in five seconds, the same capture goes on with a
+ScriptProcessor, as in a browser without AudioWorklet, and the log says why (`[microphone] recording without the
+capture worklet: …`). A page not served over HTTP (a TV's package, from `file:`), which can load no module from a file,
+has the worklet from its own copy of that text. `PcmPlayer` loads nothing: it schedules buffers.
+
+`sbt voicePage/microphoneCheck` (in `releaseCheck`) captures and plays in a headless Chrome with a fake microphone under
+`BundlePolicy.page`'s policy and the strict one, with the file served, missing, answered with HTML and never answered.

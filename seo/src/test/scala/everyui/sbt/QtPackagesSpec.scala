@@ -18,9 +18,9 @@ class QtPackagesSpec extends AnyWordSpec with Matchers {
       QtPackages.packages(web = false, media = false) shouldBe qt :+ "libcurl"
       QtPackages.packages(web = false, media = true) shouldBe qt ++ Seq("Qt6Multimedia", "Qt6Pdf", "libcurl")
       QtPackages.packages(web = true, media = false) shouldBe
-        qt ++ Seq("Qt6WebEngineWidgets", "Qt6WebEngineQuick", "libcurl")
+        qt ++ Seq("Qt6WebEngineWidgets", "Qt6WebEngineQuick", "Qt6QuickWidgets", "libcurl")
       QtPackages.packages(web = true, media = true) shouldBe
-        qt ++ Seq("Qt6Multimedia", "Qt6Pdf", "Qt6WebEngineWidgets", "Qt6WebEngineQuick", "libcurl")
+        qt ++ Seq("Qt6Multimedia", "Qt6Pdf", "Qt6WebEngineWidgets", "Qt6WebEngineQuick", "Qt6QuickWidgets", "libcurl")
     }
 
     "read pkg-config's flags as their words" in {
@@ -34,9 +34,9 @@ class QtPackagesSpec extends AnyWordSpec with Matchers {
       QtPackages.missing(web = false, media = false, found) shouldBe Seq("Qt6Svg", "Qt6Quick", "Qt6Network") ++ dbus
       QtPackages.missing(web = true, media = true, found) shouldBe
         Seq("Qt6Svg", "Qt6Quick", "Qt6Network") ++ dbus ++
-          Seq("Qt6Multimedia", "Qt6Pdf", "Qt6WebEngineWidgets", "Qt6WebEngineQuick")
+          Seq("Qt6Multimedia", "Qt6Pdf", "Qt6WebEngineWidgets", "Qt6WebEngineQuick", "Qt6QuickWidgets")
       QtPackages.missing(web = true, media = true, found ++ dbus ++ Set("Qt6Svg", "Qt6Quick", "Qt6Network",
-        "Qt6Multimedia", "Qt6Pdf", "Qt6WebEngineWidgets", "Qt6WebEngineQuick")) shouldBe Nil
+        "Qt6Multimedia", "Qt6Pdf", "Qt6WebEngineWidgets", "Qt6WebEngineQuick", "Qt6QuickWidgets")) shouldBe Nil
       val said = QtPackages.problem(web = true, media = true, Seq("Qt6Svg", "Qt6WebEngineWidgets"))
       said should include("which finds no Qt6Svg, Qt6WebEngineWidgets:")
       said should include(
@@ -47,7 +47,7 @@ class QtPackagesSpec extends AnyWordSpec with Matchers {
     }
     "link no Qt PDF into the program, whose own library links it" in {
       QtPackages.linked(web = true, media = true) shouldBe
-        qt ++ Seq("Qt6Multimedia", "Qt6WebEngineWidgets", "Qt6WebEngineQuick", "libcurl")
+        qt ++ Seq("Qt6Multimedia", "Qt6WebEngineWidgets", "Qt6WebEngineQuick", "Qt6QuickWidgets", "libcurl")
       QtPdfLibrary.module.packages shouldBe Seq("Qt6Widgets", "Qt6Pdf")
     }
 

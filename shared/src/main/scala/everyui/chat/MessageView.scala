@@ -10,13 +10,15 @@ import everyui.keymap.Chord
 import everyui.kit.Spinner
 import everyui.list.ListRow
 import everyui.render.Platform
-import everyui.seam.{KeyCommand, Keys, Policy, Stack, StackItem}
+import everyui.seam.{KeyCommand, Keys, Part, Policy, Stack, StackItem}
 import everyui.theme.{FocusLook, Theme}
 import reactify.*
 
 /** A message in the transcript, `width` wide: a bubble of its words (`render` makes them), at the start edge under the
   * author's avatar and name, or at the end edge for the person using the app. A message that `leads` its group has the
-  * avatar, the name and when it was said (`now` keeps "5m" current); the rest of the group sit close under it. Under
+  * avatar, the name and when it was said (`now` keeps "5m" current); the rest of the group sit close under it, each
+  * with its own time small and muted at its bubble's trailing foot where `footTime` says (once its words are whole):
+  * in the room its last line leaves, else beside its words where the bubble can widen, else on a line of its own. Under
   * the bubble go the app's `meta` line and, while the words are still arriving, a small spinner. When it was said has
   * its date too unless the transcript names the days (`dated`). The words can be selected and copied
   * (`Component.selectable`). A click on the avatar or the name is `pressAuthor`, under the hand where it `answers`.
@@ -54,7 +56,13 @@ import reactify.*
   * arrow on the message comes to them before its actions.
   *
   * On a phone (`width` under `Transcript.narrow`) everybody else's avatar goes small at the start of the name's line,
-  * and the bubble under them takes all the width but the side margins. */
+  * and the bubble under them takes all the width but the side margins.
+  *
+  * What it is drawn of are pieces (`pieces`, `MessageView.parts` by default: its face, header, words, bubble and foot,
+  * `MessageParts`), each its conversation's look's (`conversation`, `ConversationLook`) unless the app gives a part its
+  * own, and where they go is the look's layout (`MessageLayout`). Whatever draws them, what it does stays its own: its
+  * words streaming in, selection, highlights, what it asks, its answers, reactions, actions, keys and focus chain, and
+  * the actions beside it, which sit by the box its bubble piece drew (`box`). */
 class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: Val[Long],
                   render: (Val[String], Val[Double]) => Component, dated: Boolean = true,
                   pressAuthor: () => Unit = () => (), answers: => Boolean = false,
@@ -66,9 +74,15 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
                   tone: ChatEntry.Message => BubbleTone = Transcript.bubbleTone(),
                   over: Stack[MessageCtx] = MessageView.over, under: Stack[MessageCtx] = MessageView.under,
                   context: Option[MessageCtx] = None, unavailable: => Option[String] = None,
-                  refused: String => Unit = (_: String) => ()) extends Container {
-  // the sizes it is drawn at, and the room of the transcript it is in (`MessageView.defaults.look`), read as it is made
-  private val messageLook: MessageViewLook = MessageView.defaults.look()
+                  refused: String => Unit = (_: String) => (), footTime: Boolean = false,
+                  conversation: ConversationLook = Transcript.conversationLook(),
+                  pieces: MessageParts = MessageView.parts) extends Container {
+  // the sizes it is drawn at, and the room of the transcript it is in (`MessageView.defaults.look`) as its
+  // conversation's look has it (`ConversationLook.room`), read as it is made
+  private val messageLook: MessageViewLook = {
+    val base = MessageView.defaults.look()
+    if (conversation.room eq ConversationLook.sameRoom) base else base.copy(rows = conversation.room(base.rows))
+  }
   private def rowsLook: TranscriptLook = messageLook.rows
   private val top: Double = if (leads) rowsLook.groupGap else rowsLook.lineGap
   /** The message as the places over and under its bubble are handed it. */
@@ -80,27 +94,62 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   private def ownsOver(item: StackItem[MessageCtx]): Boolean = overItems.exists(_ eq item)
   private def ownsUnder(item: StackItem[MessageCtx]): Boolean = underItems.exists(_ eq item)
 
-  // the author's name, over everybody else's messages alone: one made for the person's own was never placed, and its
-  // binding to the theme held the whole view for as long as the page was open
-  private val name: Option[TextView] = if (m.self) None else Some(ownView(new TextView {
-    content @= m.author.name
-    direction @= TextDirection.Auto
-    font.size @= messageLook.namePoints
-    font.weight @= FontWeight.SemiBold
-    color := Theme.text()
-  }))
-  private val when: TextView = new TextView {
-    content := m.time.map(t => ChatTime.relative(t, now(), dated)).getOrElse("")
-    direction @= TextDirection.Auto
-    font.size @= messageLook.smallPoints
-    color := Theme.muted()
+  // whether it is drawn as on a phone: the avatar small beside the name, the bubble the width less the margins
+  private val narrow: Val[Boolean] = own(Val(width < Transcript.narrow))
+
+  // ---- what its pieces may ask for as they are made (kept before them: they are made next) ----
+
+  // whether the bubble's content is painted in its tone (EveryUI's own bubble, `BoxCtx.paint`), and the tone as a value
+  // for a piece that asks (`PieceCtx.tone`), made then
+  private var painting = false
+  private var toneMade: Option[Var[BubbleTone]] = None
+  private def toneValue: Val[BubbleTone] = toneMade.getOrElse {
+    val v: Var[BubbleTone] = own(Var(tone(m)))
+    v := tone(m)
+    toneMade = Some(v)
+    v
   }
-  m.time.foreach(t => when.tooltip @= everyui.util.Format.time(t))
-  private val header: Container = name match {
-    case Some(n) => Row(messageLook.headerGap, middle = true)(n, when)
-    case None => Row(messageLook.headerGap, middle = true)(when)
+  // whether its highlights are marked in its words (a transcript's "highlights" decorator turns it on), and where they
+  // lie in its words for a words piece that asks (`WordsCtx.highlights`), made then
+  private var highlighting = highlighted
+  private var wordsMarks: Option[Var[Vector[WordsHighlight]]] = None
+  // whether a piece took the time at the foot out of the bubble's content (`BoxCtx.foot`)
+  private var footTaken = false
+
+  /** The message as its pieces are handed it (`MessageParts`). */
+  private[chat] val piece: PieceCtx = new PieceCtx(ctx, m, m.self, leads, now, dated, narrow, toneValue, m.streaming,
+    messageLook, pressAuthor, answers, conversation)
+  piece.stopped = (c: Component) => stopWired(c)
+  private val messageLayout: MessageLayout = conversation.layout
+  private val spot: Placing = new Placing(piece, () => width, this, top)
+
+  // the face, where its piece gives one: made again as the width crosses a phone's (its size, and its place in the
+  // header's line, follow), and placed once the rest is
+  private var face: Option[Component] = None
+  private var facePlaced = false
+  private def faced(): Unit = {
+    face.foreach { f =>
+      piece.stops = piece.stops.filterNot(s => Focus.within(s, f))
+      children -= f
+      f.dispose()
+    }
+    val made = MessageView.drawn(pieces.face, MessagePieces.ownFace, conversation.face, piece)
+    face = if (made eq MessagePieces.none) None else Some(made)
+    spot.faceNow = face
+    face.foreach { f =>
+      children += f
+      if (facePlaced) messageLayout.face(spot, f)
+    }
   }
-  header.visible @= leads
+  faced()
+  spot.faced = face.nonEmpty
+
+  // the header (its name and time), where its piece gives one: by default over a group's first alone
+  private val header: Option[Component] = {
+    val made = MessageView.drawn(pieces.header, MessagePieces.ownHeader, conversation.header, piece)
+    if (made eq MessagePieces.none) None else Some(made)
+  }
+  spot.headerNow = header
 
   // the words as they are drawn: as the message has them, but while they stream in taken up once a frame however many
   // tokens came in it, and not while it is out of sight (a tab behind another, the window away: `isActive`), all that
@@ -126,18 +175,125 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     }
   follow(m.text, (_: String) => took())
   follow(m.streaming, (_: Boolean) => took())
-  private val words: Component = render(shownWords,
-    own(Val(rowsLook.widest(width) - rowsLook.padX * 2.0)))
+  // the widest the words may be, as the layout has it
+  private val wordsAcross: Val[Double] = own(Val(messageLayout.across(spot)))
+  private val words: Component = {
+    val part = pieces.words
+    if (part.all.isEmpty && (part.render() eq MessagePieces.ownWords)) render(shownWords, wordsAcross)
+    else part(new WordsCtx(piece, shownWords, wordsAcross, render, wordsHighlights))
+  }
+  spot.wordsNow = Some(words)
   // there to be read and copied: a drag selects them, on into the next message
   words.selectable @= true
+
+  // where its highlights lie in its words as they are shown, for a words piece drawn from nothing
+  private def marksNow(): Vector[WordsHighlight] =
+    if (!highlighting || !m.highlightsKept) Vector.empty else WordsHighlight.in(shownWords(), m.highlightsNow)
+  private def markWords(): Unit = wordsMarks.foreach { v =>
+    val now = marksNow()
+    if (v() != now) v @= now
+  }
+  private def wordsHighlights: Val[Vector[WordsHighlight]] = wordsMarks.getOrElse {
+    val v: Var[Vector[WordsHighlight]] = own(Var(marksNow()))
+    wordsMarks = Some(v)
+    follow(shownWords, (_: String) => markWords())
+    v
+  }
+
+  // ---- its own time at the bubble's trailing foot, where it does not lead its group (`footTime`) ----
+
+  /** Its time at the bubble's trailing foot, where it is drawn (its foot piece, `MessageParts.foot`): a message in a
+    * group, not its first, with a time, in a transcript showing them (`Transcript.footTimes`). By default small and
+    * muted, as the time over a group's first is (relative or dated, following the clock), its exact time in a tip;
+    * hidden while its words are still arriving, whatever draws it. */
+  private[chat] val foot: Option[Component] =
+    if (leads || !footTime || m.time.isEmpty) None
+    else {
+      val made = MessageView.drawn(pieces.foot, MessagePieces.ownFoot, conversation.foot, piece)
+      if (made eq MessagePieces.none) None else Some(ownView(made))
+    }
+  /** The time at the foot, where its piece drew it as words (EveryUI's own does). */
+  private[chat] val footStamp: Option[TextView] = foot match {
+    case Some(t: TextView) => Some(t)
+    case _ => None
+  }
+  // whether it shows: once the words are whole
+  private val footShown: Var[Boolean] = own(Var(foot.nonEmpty && !m.streaming()))
+  foot.foreach { s =>
+    follow(m.streaming, (on: Boolean) => footShown @= !on)
+    s.visible := footShown()
+  }
+  // how wide the words' last line is, where they say (`MessageWords.lastLine`)
+  private val lastLine: Option[Val[Option[Double]]] =
+    if (foot.isEmpty) None else MessageWords.lastLineOf(words)
+  // where the time at the foot is (`footAt`): none once a piece took it out of the bubble's content to place it
+  private val footWhere: Var[Int] = own(Var(MessageView.FootNone))
+  footWhere := (foot match {
+    case Some(s) if footShown() =>
+      val room = messageLook.footerGap + s.size.width()
+      val across = words.size.width()
+      if (lastLine.flatMap(_()).exists(l => l + room <= across + 0.5)) MessageView.FootIn
+      else if (across + room <= wordsAcross()) MessageView.FootBeside
+      else MessageView.FootUnder
+    case _ => MessageView.FootNone
+  })
+  /** Where the time at the foot is: `MessageView.FootIn` the room the last line leaves, `FootBeside` after the words
+    * on their last line (the bubble widened for it, where it can be), `FootUnder` a line of its own; `FootNone` while
+    * none shows in the bubble. Only `FootUnder` makes the bubble taller. */
+  private[chat] val footAt: Val[Int] = footWhere
+  // what the time adds to the bubble's words: across beside them, down on its own line
+  private val footWide: Val[Double] = own(Val(footAt() match {
+    case MessageView.FootBeside => messageLook.footerGap + foot.get.size.width()
+    case MessageView.FootUnder => math.max(0.0, foot.get.size.width() - words.size.width())
+    case _ => 0.0
+  }))
+  private val footTall: Val[Double] = own(Val(
+    if (footAt() == MessageView.FootUnder) messageLook.gap + foot.get.size.height() else 0.0))
+
+  /** What is in the bubble: its words, under the places over them, with the room inside a bubble about them, and the
+    * time at its foot. EveryUI's own bubble piece draws on it (`MessagePieces.bubble`); another draws round it (`box`). */
   private[chat] val bubble: Container = new Container {
-    size.width := math.max(rowsLook.padX * 2.0 + messageLook.least, words.size.width() + rowsLook.padX * 2.0)
-    size.height := words.size.height() + rowsLook.padY * 2.0
-    radius @= messageLook.corner
+    size.width := math.max(rowsLook.padX * 2.0 + messageLook.least,
+      words.size.width() + footWide() + rowsLook.padX * 2.0)
+    size.height := words.size.height() + rowsLook.padY * 2.0 + footTall()
     children += words
   }
   words.position.left := ListRow.along(rowsLook.padX, words.size.width(), bubble.size.width())
   words.position.top @= rowsLook.padY
+  // the time at the trailing edge (mirrored right to left), level with the words' foot, or under them on its own line
+  foot.foreach { s =>
+    s.position.left := ListRow.along(bubble.size.width() - rowsLook.padX - s.size.width(), s.size.width(),
+      bubble.size.width())
+    s.position.top := (if (footAt() == MessageView.FootUnder)
+      words.position.top() + words.size.height() + messageLook.gap
+      else words.position.top() + words.size.height() - s.size.height())
+    bubble.children += s
+  }
+  // the time at the foot taken out of the content, for the bubble piece to place: the content no wider or taller for it
+  private def takeFoot(): Option[Component] = {
+    foot.foreach { s =>
+      if (!footTaken) {
+        footTaken = true
+        Component.unbind(s.position.left)
+        Component.unbind(s.position.top)
+        bubble.children -= s
+        footWhere @= MessageView.FootNone
+      }
+    }
+    foot
+  }
+
+  // the box round the content, as the bubble piece draws it: the content itself, by default, painted in its tone
+  private val boxCtx: BoxCtx = new BoxCtx(piece, bubble, () => takeFoot())
+  boxCtx.painter = () => {
+    painting = true
+    if (tone eq MessageView.toneOf) bubble.backgroundColor := tone(m).fill else paint()
+  }
+  /** The box its bubble piece drew round its words: what the actions beside it sit by (`MessageActions`), the places
+    * under the bubble under it. The bubble's content (`bubble`) itself, by default. */
+  private[chat] val box: Component =
+    MessageView.drawn(pieces.bubble, MessagePieces.ownBubble, conversation.bubble, boxCtx)
+  spot.boxNow = Some(box)
 
   private val meta: TextView = new TextView {
     content := m.meta().getOrElse("")
@@ -328,7 +484,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     out.foreach { o =>
       List(back, Key.ArrowUp).foreach(k => made.exitAction(k, () => o.focus()))
     }
-    made.position.left := at(made.size.width())
+    made.position.left := underAt(made.size.width())
     note = Some(made)
     noteWords = Some(said)
     children += made
@@ -342,7 +498,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     item.view(ctx).toList.map { c =>
       val forward = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
       val back = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
-      c.position.left := at(c.size.width())
+      c.position.left := underAt(c.size.width())
       c match {
         case k: Container =>
           k.exitAction(forward, () => onwardFrom(item.id))
@@ -385,8 +541,10 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     found
   }
 
-  /** The first stop for the focus under the bubble, in the places' order: the forward arrow on the message goes to it. */
-  private[chat] def firstStop: Option[Component] = stopIn(underItems, last = false)
+  /** The first stop for the focus past the message: a press target its pieces put in its focus chain
+    * (`PieceCtx.stop`), else the first under the bubble, in the places' order. The forward arrow on the message goes
+    * to it. */
+  private[chat] def firstStop: Option[Component] = piece.stops.headOption.orElse(stopIn(underItems, last = false))
 
   // the forward arrow out of the place `id`: onto the first stop after it, else on past the message (`onward`)
   private def onwardFrom(id: String): Unit = stopIn(underItems.dropWhile(_.id != id).drop(1), last = false) match {
@@ -394,9 +552,34 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     case None => onward()
   }
 
-  // the back arrow out of the place `id`: onto the last stop before it, else back to the message (`out`)
+  // the back arrow out of the place `id`: onto the last stop before it (the pieces' last, before the first place),
+  // else back to the message (`out`)
   private def backFrom(id: String): Unit =
-    stopIn(underItems.takeWhile(_.id != id).reverse, last = true).orElse(out).foreach(_.focus())
+    stopIn(underItems.takeWhile(_.id != id).reverse, last = true).orElse(piece.stops.lastOption).orElse(out)
+      .foreach(_.focus())
+
+  // a press target a piece put in the focus chain (`PieceCtx.stop`): the arrows along go on to the next (past the
+  // last, onto the first place under the bubble, else on past the message) and back (before the first, back to the
+  // message), Up and Down back to the message; Escape and Back from it as from the message's actions
+  private def stopWired(c: Component): Unit = c match {
+    case k: Container =>
+      val forward = if (Direction.rtl()) Key.ArrowLeft else Key.ArrowRight
+      val back = if (Direction.rtl()) Key.ArrowRight else Key.ArrowLeft
+      k.exitAction(forward, () => {
+        val i = piece.stops.indexWhere(_ eq k)
+        if (i >= 0 && i + 1 < piece.stops.length) piece.stops(i + 1).focus()
+        else stopIn(underItems, last = false) match {
+          case Some(s) => s.focus()
+          case None => onward()
+        }
+      })
+      k.exitAction(back, () => {
+        val i = piece.stops.indexWhere(_ eq k)
+        if (i > 0) piece.stops(i - 1).focus() else out.foreach(_.focus())
+      })
+      out.foreach(o => List(Key.ArrowUp, Key.ArrowDown).foreach(d => k.exitAction(d, () => o.focus())))
+    case _ => ()
+  }
 
   // the room each place keeps before it and after it, as they always were (the app's: 4 before, none after)
   private def gapsOf(item: StackItem[MessageCtx]): (Double, Double) =
@@ -410,7 +593,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   // each place under the bubble under the one before it (where that shows), and the view as tall as the last: bound
   // again as one of EveryUI's own is made
   private def place(): Unit = {
-    var above: () => Double = () => bubble.position.top() + bubble.size.height()
+    var above: () => Double = () => box.position.top() + box.size.height()
     underItems.foreach { item =>
       shownUnder(item).foreach { c =>
         val (before, after) = gapsOf(item)
@@ -420,7 +603,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
       }
     }
     val end = above
-    size.height := end()
+    size.height := messageLayout.height(spot, end())
   }
 
   // ---- its answers (ChatEntry.Message.replies): nothing made or bound for a message with none ----
@@ -447,7 +630,7 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
       up = () => out.foreach(_.focus()),
       down = () => actionButtons.headOption.orElse(out).foreach(_.focus()),
       out = () => out.foreach(_.focus()), keys = ctx.transcript.map(_.replyKeys).getOrElse(QuickReplies.keys))
-    r.position.left := at(r.size.width())
+    r.position.left := underAt(r.size.width())
     r
   }
   /** Its answers' chips, group after group, while it has some. */
@@ -476,14 +659,17 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
   private[chat] def jumper: Option[Container] = note.filter(_ => jumps)
 
   // the bubble's fill and edge as `tone` gives them, bound again as what it asks or where it goes is first made, to
-  // follow both: EveryUI's own tone fills alone until then, as it always has
+  // follow both: EveryUI's own tone fills alone until then, as it always has. Where the bubble piece paints the content
+  // (`BoxCtx.paint`: EveryUI's own) it is painted; the tone a piece asked for (`PieceCtx.tone`) follows either way
   private def paint(): Unit = {
-    bubble.backgroundColor := tone(m).fill
-    // (an edge drawn inside the box: the words stay where they are)
-    bubble.borderWidth := tone(m).edgeWidth
-    bubble.borderColor := tone(m).edge
+    if (painting) {
+      bubble.backgroundColor := tone(m).fill
+      // (an edge drawn inside the box: the words stay where they are)
+      bubble.borderWidth := tone(m).edgeWidth
+      bubble.borderColor := tone(m).edge
+    }
+    toneMade.foreach(_ := tone(m))
   }
-  if (tone eq MessageView.toneOf) bubble.backgroundColor := tone(m).fill else paint()
 
   // ---- what is over its words: where it goes or came from, and the app's ----
 
@@ -548,22 +734,23 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     val under = below
     words.position.top := under()
     bubble.size.width := math.max(rowsLook.padX * 2.0 + messageLook.least,
-      shown.foldLeft(words.size.width())((w, c) => if (c.visible()) math.max(w, c.size.width()) else w) +
+      shown.foldLeft(words.size.width() + footWide())((w, c) => if (c.visible()) math.max(w, c.size.width()) else w) +
         rowsLook.padX * 2.0)
-    bubble.size.height := words.size.height() + under() + rowsLook.padY
+    bubble.size.height := words.size.height() + under() + rowsLook.padY + footTall()
   }
 
   // ---- its highlights: nothing made or bound for a message with none ----
 
-  // whether its highlights are marked in its words (a transcript's "highlights" decorator turns it on)
-  private var highlighting = highlighted
-
   // the Markdown its words are drawn in, which marks them, wherever the render put it (`MessageWords`): words drawn
   // otherwise mark none
   private def markdown: Option[everyui.markdown.MarkdownView] = MessageWords.markdownOf(words)
-  private def mark(list: Vector[MessageHighlight]): Unit = markdown.foreach { v =>
-    val now = list.map(_.passage)
-    if (v.passages() != now) v.passages @= now
+  private def mark(list: Vector[MessageHighlight]): Unit = {
+    markdown.foreach { v =>
+      val now = list.map(_.passage)
+      if (v.passages() != now) v.passages @= now
+    }
+    // (and where they lie, for a words piece drawn from nothing that asked)
+    markWords()
   }
   // the highlights found in its words, by their index, once there are any
   private def found: Vector[Int] = if (!highlighting || !m.highlightsKept) Vector.empty
@@ -631,57 +818,27 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     val row = Row(messageLook.gap, middle = true)()
     row.children ++= buttons
     // the glyph of the first in line with the bubble's edge, the buttons' padding past it
-    val pad = (if (m.self) 1.0 else -1.0) * (if (Direction.rtl()) -1.0 else 1.0) * messageLook.smallPoints * 1.1
-    row.position.left := at(row.size.width()) + pad
+    val pad = (if (spot.edge == Edge.End) 1.0 else -1.0) * (if (Direction.rtl()) -1.0 else 1.0) * messageLook.smallPoints * 1.1
+    row.position.left := underAt(row.size.width()) + pad
     row
   }
   /** The app's actions under the bubble, in order, while it has some. */
   private[chat] def actionButtons: Vector[Component] = acting.map(_.children().toVector).getOrElse(Vector.empty)
 
-  // whether it is drawn as on a phone: the avatar small beside the name, the bubble the width less the margins
-  private val narrow: Val[Boolean] = own(Val(width < Transcript.narrow))
-  // whether the small avatar shares the header's line
-  private val faceInLine: Val[Boolean] = own(Val(narrow() && !m.self && leads))
+  // where something `length` long under the box starts along the row, as the layout has it
+  private def underAt(length: Double): Double = messageLayout.under(spot, length)
 
-  // along the row: the start edge, past the avatar where it has its own room, for everybody else's; the end edge for
-  // one's own
-  private def at(length: Double): Double =
-    if (m.self) ListRow.along(width - rowsLook.side - length, length, width)
-    else ListRow.along(rowsLook.indent(width), length, width)
-
-  // the header's line: as tall as the small avatar where it is in it
-  private val lineHeight: Val[Double] = own(Val(if (faceInLine()) math.max(header.size.height(), rowsLook.smallAvatar)
-    else header.size.height()))
-  private val headerHeight: Val[Double] = own(Val(if (leads) lineHeight() + messageLook.headerUnder else 0.0))
-  header.position.left := (if (!faceInLine()) at(header.size.width())
-    else ListRow.along(rowsLook.side + rowsLook.smallAvatar + rowsLook.smallGap, header.size.width(), width))
-  header.position.top := top + (lineHeight() - header.size.height()) / 2.0
-  bubble.position.left := at(bubble.size.width())
-  bubble.position.top := top + headerHeight()
-  footer.position.left := at(footer.size.width())
-  reacted.position.left := at(reacted.size.width())
-
-  // the avatar, where the message leads its group: large in its own room, or small beside the name on a phone, made
-  // again as the width crosses from one to the other
-  private var face: Option[Avatar] = None
-  private def faced(small: Boolean): Unit = if (!m.self && leads) {
-    face.foreach { f =>
-      children -= f
-      f.dispose()
-    }
-    val d = if (small) rowsLook.smallAvatar else rowsLook.avatar
-    val made = new Avatar(m.author, d)
-    made.position.left := ListRow.along(rowsLook.side, d, width)
-    made.position.top := (if (small) top + (lineHeight() - d) / 2.0 else top)
-    MessageView.pressable(made, pressAuthor, answers)
-    children += made
-    face = Some(made)
-  }
-  faced(narrow())
-  narrow.attach(small => faced(small))
-  name.foreach(n => MessageView.pressable(n, pressAuthor, answers))
+  // the header and the box where the layout puts them, bound once; the meta line and the reactions under the box
+  messageLayout.place(spot)
+  footer.position.left := underAt(footer.size.width())
+  reacted.position.left := underAt(reacted.size.width())
+  // the face, where it has one: large in its own room, or small beside the name on a phone, made again as the width
+  // crosses from one to the other
+  facePlaced = true
+  face.foreach(f => messageLayout.face(spot, f))
+  narrow.attach(_ => faced())
   size.width := width
-  children ++= List(header, bubble) ++ (if (reactions) List(reacted) else Nil) ++
+  children ++= header.toList ++ List(box) ++ (if (reactions) List(reacted) else Nil) ++
     (if (ownsUnder(MessageView.metaItem)) List(footer) else Nil)
   if (appOver.nonEmpty) overPlace()
   place()
@@ -746,6 +903,14 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
 }
 
 object MessageView {
+  /** Where a grouped message's time at its bubble's foot is (`MessageView.footAt`): none shown, in the room its
+    * last line leaves, beside its words on their last line (the bubble widened for it), or on a line of its own under
+    * them. */
+  final val FootNone = 0
+  final val FootIn = 1
+  final val FootBeside = 2
+  final val FootUnder = 3
+
   /** What a message's key commands act on: the message, and the part of it with the focus (`from`): "attention" its
     * note over the words, "actions" one of its actions under them. */
   final class KeyCtx(val view: MessageView, val from: String)
@@ -828,6 +993,32 @@ object MessageView {
     /** The sizes every message is drawn at (`MessageViewLook`): EveryUI's own under the app's tokens, followed as they
       * change, until the app gives its own. */
     val look: Policy[MessageViewLook] = new Policy(MessageViewLook.fromTokens)
+  }
+
+  /** The pieces every message is drawn of (`MessageParts`: its face, header, words, bubble and foot), each drawn by the
+    * conversation's look (`ConversationLook`) until the app gives a part its own render, which wins; decorators draw
+    * over either. A transcript's own (`Transcript.messageParts`) follows these.
+    * {{{
+    *   MessageView.parts.face.render @= (c => MessagePieces.face(c, diameter = 24))
+    *   MessageView.parts.header.decorate("pin")((c, h) => if (pinned(c.m.id)) Row(4)(h, PinIcon()) else h)
+    * }}} */
+  val parts: MessageParts = new MessageParts()
+
+  /** What `part` draws for `c`: the look's piece (`look`) while the part's render is EveryUI's own (`own`), else the
+    * app's; then the part's decorators. A part as EveryUI made it draws the look's piece at once, nothing more made. */
+  private[chat] def drawn[C](part: Part[C], own: C => Component, look: C => Component, c: C): Component = {
+    val r = part.render()
+    val decorators = part.all
+    if (decorators.isEmpty && (r eq own)) look(c)
+    else {
+      var d = (if (r eq own) look else r)(c)
+      var left = decorators
+      while (left.nonEmpty) {
+        d = left.head.f(c, d)
+        left = left.tail
+      }
+      d
+    }
   }
 
   /** How tall a reaction's pill is. */

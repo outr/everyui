@@ -24,7 +24,9 @@ object QtPackages {
   val webEngine: String = "Qt6WebEngineWidgets"
   // and Qt WebEngine Quick, whose WebEngineView a guest is under the quick renderer (an item in the scene graph)
   val webEngineQuick: String = "Qt6WebEngineQuick"
-  val web: Seq[String] = Seq(webEngine, webEngineQuick)
+  // and Qt Quick Widgets, which Qt WebEngine's widgets stand on (Qt Declarative's): a view's picture is a QQuickWidget
+  val quickWidgets: String = "Qt6QuickWidgets"
+  val web: Seq[String] = Seq(webEngine, webEngineQuick, quickWidgets)
   val curl: String = "libcurl"
   /** The C++ layer's options: C++20, for a position-independent binary; and the C++ library it links (libstdc++, on
     * macOS libc++, Xcode's: Scala Native links with clang, not clang++). */

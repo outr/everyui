@@ -2,7 +2,7 @@ package everyui.chat
 
 import everyui.async.Task
 import everyui.clipboard.Clipboard
-import everyui.component.{Component, Container, Link, OnScreen}
+import everyui.component.{Component, Container, Link, OnScreen, Row}
 import everyui.component.types.Semantics
 import everyui.event.{Key, KeyEvent, Pointer}
 import everyui.focus.Focus
@@ -102,6 +102,14 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     * is given its own). Changed, its rows are drawn again. */
   val over: Stack[MessageCtx] = MessageView.over.derive(this)
   val under: Stack[MessageCtx] = MessageView.under.derive(this)
+  /** The pieces its messages are drawn of (`MessageParts`: face, header, words, bubble, foot): `MessageView.parts`, the
+    * app's, until a part is given its own. Changed, its rows are drawn again. */
+  val messageParts: MessageParts = MessageView.parts.derive(this)
+  /** How its messages are drawn and laid out, and where its other rows sit (`ConversationLook`):
+    * `Transcript.conversationLook`, the app's, until it is given its own (`Transcript.looks.plainRows`, say). Changed,
+    * the rows in view are drawn again, the heights of those out of view guessed again under it (`estimate`), the top
+    * one in view kept where it is, or the newest at the bottom where it was. */
+  val conversationLook: Policy[ConversationLook] = own(Policy.follow(Transcript.conversationLook))
   /** Its messages' keys (`MessageView.keys`) and their answers' (`QuickReplies.keys`), following every one's: to rebind,
     * unbind or add to in this transcript alone. Made the first time a key asks. */
   lazy val messageKeys: Keys[MessageView.KeyCtx] = MessageView.keys.derive()
@@ -114,6 +122,27 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   val entryLifecycle: Policy[EntryLifecycle] = own(Policy.follow(Transcript.entryLifecycle))
   /** Whether a separator names the day wherever it changes between entries. */
   val dayMarkers: Var[Boolean] = own(Var(true))
+  /** How long after the message before it a message by the same author leads a group again, with its name, face and
+    * time (`Grouping.leads`): measured between neighbours, never from the group's first message. None never parts a
+    * run by time. `Transcript.defaults.groupGap` (5 minutes) until it is given its own. Changed, its rows are grouped
+    * again. */
+  val groupGap: Policy[Option[FiniteDuration]] = own(Policy.follow(Transcript.defaults.groupGap))
+  /** Which entries lead a group (the avatar, the name and the time), handed the entry before (none for the first) and
+    * the entry, each with the app's own data: `Transcript.defaults.grouping` until it is given its own; EveryUI's
+    * (`Grouping.standard`) by author, direction and `groupGap`. Asked again for the rows a change of the entries
+    * touches (earlier ones put above, one put in between) and, changed while shown, for every row, drawn again where it
+    * leads otherwise than it did.
+    * {{{
+    *   transcript.grouping @= ((before, entry) => true)   // every message with its name and time
+    * }}} */
+  val grouping: Policy[(Option[ChatEntry], ChatEntry) => Boolean] = own(Policy.follow(Transcript.defaults.grouping))
+  /** Whether a message in a group, not its first, shows its own time small and muted at the bubble's trailing foot
+    * (in the room its last line leaves, else beside its words or on a line of its own), once its words are whole:
+    * `Transcript.defaults.footTimes` (on) until it is given its own. Changed, its rows are drawn again. */
+  val footTimes: Policy[Boolean] = own(Policy.follow(Transcript.defaults.footTimes))
+  /** Whether a note with a time (`ChatEntry.Marker.time`) shows it after its words ("… restarted while idle · 7:02 AM"):
+    * `Transcript.defaults.markerTimes` (on) until it is given its own. Changed, its rows are drawn again. */
+  val markerTimes: Policy[Boolean] = own(Policy.follow(Transcript.defaults.markerTimes))
   /** How many lines of a tool call's `body` show before it is opened. */
   val bodyLines: Var[Int] = own(Var(3))
   /** Whether a tool call's summary too long for its line is cut to one line with an ellipsis, its words whole in a tip,
@@ -286,7 +315,13 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   list.size.width := size.width()
   list.size.height := size.height()
   list.estimate = (e: ChatEntry) =>
-    if (Grouping.isWork(e)) Transcript.workGuess else Transcript.estimate(e, list.size.width() - gutter(), bodyLines())
+    if (Grouping.isWork(e)) Transcript.workGuess
+    else {
+      val across = list.size.width() - gutter()
+      val look = conversationLook()
+      val guessed = if (look.estimate eq ConversationLook.noEstimate) None else look.estimate(e, across)
+      guessed.getOrElse(Transcript.estimate(e, across, bodyLines()))
+    }
   list.semantics := Semantics("list", label = ChatWords.conversation)
   size.width @= 400.0
   size.height @= 400.0
@@ -294,11 +329,18 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
 
   // ---- what shows ----
 
-  /** Whether the entry at `index` of the list starts a group (see `Grouping.leads`), with the avatar and the name. The
+  /** Whether the entry at `index` of the list starts a group (by `grouping`), with the avatar and the name. The
     * entry that was the first there was keeps them when earlier ones by the same author come in above it, so nothing
     * that shows changes or moves as history arrives. */
   def leads(index: Int, entry: ChatEntry): Boolean = headed.contains(entry.id) ||
-    Grouping.leads(if (index > 0 && index <= list.count) Some(list(index - 1)) else None, entry)
+    leadsAfter(if (index > 0 && index <= list.count) Some(list(index - 1)) else None, entry)
+
+  /** Whether `entry`, coming after `previous` (none for the first), starts a group by this transcript's rule
+    * (`grouping`): EveryUI's (`Grouping.standard`) with this transcript's `groupGap`. */
+  def leadsAfter(previous: Option[ChatEntry], entry: ChatEntry): Boolean = {
+    val rule = grouping()
+    if (rule eq Grouping.standard) Grouping.byAuthorAndGap(groupGap())(previous, entry) else rule(previous, entry)
+  }
 
   /** How an entry is read out: a message by its author and words, a tool call by what it does, its aside and the
     * aside's hint, its body and how it stands; then its rail's `railLabel`, where it has one. A message's words, a
@@ -317,7 +359,18 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     * `nameEvery` seconds while they stream in) rather than as they are. */
   private[chat] def named(entry: ChatEntry, words: Option[String]): String = entry match {
     case a: ChatEntry.Activity => railed(a, activitySaid(a, ""))
-    case _ => railed(entry, saidOf(entry, words))
+    case _ => railed(entry, saidOf(entry, words) + timeSaid(entry))
+  }
+
+  // when a message or a note was, after its words in its row's name, once: a message's once its words are whole, a
+  // note's where it shows it (`markerTimes`); as the time of day, dated on another day (`ChatTime.said`), which does not
+  // count up as "5m" does, so the name holds still as the clock moves on
+  private def timeSaid(entry: ChatEntry): String = entry match {
+    case m: ChatEntry.Message if m.time.nonEmpty && !m.streaming() =>
+      ", " + ChatTime.said(m.time.get, Transcript.clock())
+    case m: ChatEntry.Marker if m.time.nonEmpty && markerTimes() && !Grouping.isDay(m) && !Grouping.isWork(m) =>
+      ", " + ChatTime.said(m.time.get, Transcript.clock())
+    case _ => ""
   }
 
   /** What a screen reader hears of an entry after its name (`named`): a tool call's aside and the aside's hint, said as
@@ -433,6 +486,9 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     case t: ChatEntry.Thinking => drawnBy(parts.thinking, Transcript.ownThinking, t, leading, row)(thinkingView(t, row))
     case w: ChatEntry.Marker if Grouping.isWork(w) && slotOf(w).nonEmpty =>
       drawnBy(parts.working, Transcript.ownWorking, w, leading, row)(workingView(w, row))
+    // (a day's separator by its own part where the app changed it; else as a note, as it always was)
+    case d: ChatEntry.Marker if Grouping.isDay(d) && !dayAsMarker =>
+      parts.day(new DayCtx(d.id.substring(Grouping.dayKey("").length), d, this, () => row.inner))
     case m: ChatEntry.Marker => drawnBy(parts.marker, Transcript.ownMarker, m, leading, row)(markerView(m, row))
     case c: ChatEntry.Custom => drawnBy(parts.custom, Transcript.ownCustom, c, leading, row)(customView(c, row))
   }
@@ -448,16 +504,32 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
       part(ctx)
     }
 
+  // whether a day's separator is drawn as a note (`parts.marker`), as before `parts.day`: while that part is as
+  // EveryUI made it
+  private def dayAsMarker: Boolean = parts.day.all.isEmpty && (parts.day.render() eq Transcript.ownDay)
+
+  /** EveryUI's own separator naming a day (`parts.day`'s default `render`): a note (`MarkerView`). */
+  private[chat] def dayView(c: DayCtx): Component =
+    new MarkerView(c.entry, c.width, if (markerTimes()) Some(ticker.now) else None, !dayMarkers())
+
+  /** Where the row for `e` puts its view under the conversation's look (`ConversationLook.rows`): as it is, for a
+    * message (its layout places it) and wherever the look moves nothing. */
+  private[chat] def rowPlace(e: ChatEntry): RowPlace = {
+    val places = conversationLook().rows
+    if (places eq RowPlaces.asIs) RowPlace.asIs else places.of(e)
+  }
+
   /** EveryUI's own views of reasoning, somebody at work, a note and the app's component (`parts.thinking`, `working`,
     * `marker` and `custom`'s default `render`), in the row `ctx` is drawn in. */
   private[chat] def thinkingView(t: ChatEntry.Thinking, row: ChatRow): Component = new ThinkingView(t, row.inner, ticker.now)
-  private[chat] def markerView(m: ChatEntry.Marker, row: ChatRow): Component = new MarkerView(m, row.inner)
+  private[chat] def markerView(m: ChatEntry.Marker, row: ChatRow): Component =
+    new MarkerView(m, row.inner, if (markerTimes()) Some(ticker.now) else None, !dayMarkers())
   private[chat] def customView(c: ChatEntry.Custom, row: ChatRow): Component = new CustomView(made(c), row.inner, list)
   private[chat] def workingView(w: ChatEntry.Marker, row: ChatRow): Component = {
     val s = slotOf(w).get
     val view = new WorkingView(s, row.inner, ticker.now, workingLines(),
       () => pressAuthor(AuthorPressed(s.working().who, None)), AuthorPressed.answers(s.working().who, onAuthor()),
-      workingDetailLines())
+      workingDetailLines(), row.faceInLine)
     view.exitFocus(Key.ArrowUp, list)
     view.exitFocus(Key.ArrowDown, list)
     view
@@ -482,7 +554,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
         (at: Component) => pickReaction(m, at), (s: String) => if (announces()) Platform.announce(s), Some(list),
         () => toBar(m), () => row.resay(), (c: Component) => revealIn(m.id, c), () => Platform.later(() => regroup()),
         highlighted = false, tone = bubbleTone(), over = over, under = under, context = Some(ctx),
-        unavailable = reactionsUnavailable(), refused = (why: String) => Transcript.refuse(why))
+        unavailable = reactionsUnavailable(), refused = (why: String) => Transcript.refuse(why),
+        footTime = footTimes(), conversation = conversationLook(), pieces = messageParts)
     case _ => throw new IllegalArgumentException("not a message: " + ctx.entry.id)
   }
 
@@ -746,6 +819,9 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   private def showAll(from: Int = 1): Unit = {
     shown @= dated ++ slots.map(_.entry)
     bridge(from)
+    // (the rows whose entry now follows another than it did asked again whether it leads: one put in between, one
+    // taken out, earlier ones put above; a row whose entry leads as it did keeps its view)
+    regroup()
   }
 
   private def slotOf(entry: ChatEntry): Option[WorkingSlot] = slots.find(_.entry eq entry)
@@ -979,7 +1055,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
 
   private[chat] def rowMoved(row: ChatRow): Unit = bar.foreach(_.rowMoved(row))
 
-  /** The rows shown grouped again (`Grouping.leads`): a message's direction changed, which joins it to its neighbours
+  /** The rows shown grouped again (`grouping`): a message's direction changed, which joins it to its neighbours
     * or parts it from them. A row whose entry leads its group as it did keeps its view. */
   private[chat] def regroup(): Unit = list.rows.foreach {
     case r: ChatRow => r.regroup()
@@ -1094,7 +1170,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
       Some((list.keyAt(i), list.top(i) - list.offset()))
     }
     // the entry that was first keeps its header, though it now continues a group
-    entries().headOption.foreach(first => if (!Grouping.leads(earlier.lastOption, first)) headed = headed + first.id)
+    entries().headOption.foreach(first => if (!leadsAfter(earlier.lastOption, first)) headed = headed + first.id)
     entries @= earlier ++ entries()
     anchor.foreach { case (key, dy) =>
       val i = list.indexOf(key)
@@ -1509,6 +1585,33 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   follow(over.items, redrawn)
   follow(under.items, redrawn)
   follow(bubbleTone, redrawn)
+  follow(footTimes, redrawn)
+  follow(markerTimes, redrawn)
+  // a message's pieces, the app's and this one's, as they change (each part heard alone: one changed remakes the rows
+  // in view, nothing else)
+  private def followPiece[C](own: Part[C], app: Part[C]): Unit = {
+    follow(own.render, redrawn)
+    follow(own.decorators, redrawn)
+    follow(app.decorators, redrawn)
+  }
+  followPiece(messageParts.face, MessageView.parts.face)
+  followPiece(messageParts.header, MessageView.parts.header)
+  followPiece(messageParts.words, MessageView.parts.words)
+  followPiece(messageParts.bubble, MessageView.parts.bubble)
+  followPiece(messageParts.foot, MessageView.parts.foot)
+  followPiece(parts.day, Transcript.parts.day)
+  // another conversation's look: the heights of rows out of view forgotten and guessed again under it (its `estimate`),
+  // the top row in view kept where it is (or the newest at the bottom, pinned there), and the rows in view made again
+  private val switched: Any => Unit = _ => {
+    list.forgetHeights()
+    redrawn(())
+    if (pin.pinned()) list.scrollTop(list.total)
+  }
+  follow(conversationLook, switched)
+  // and grouped again as the rule changes, or its gap: each row asked whether it leads, drawn again where that changed
+  private val regrouped: Any => Unit = _ => regroup()
+  follow(grouping, regrouped)
+  follow(groupGap, regrouped)
   private val turnRedrawn: Any => Unit = _ => drawTurn(again = true)
   follow(parts.turnHeader.render, turnRedrawn)
   follow(parts.turnHeader.decorators, turnRedrawn)
@@ -1613,6 +1716,8 @@ object Transcript {
   }
   /** What the room before a row holds by default: nothing (never asked, while the app draws nothing there). */
   val noGutter: MessageCtx => Component = _ => new Container
+  /** EveryUI's separator naming a day (`parts.day`'s default `render`): a note, as `parts.marker` draws it. */
+  val ownDay: DayCtx => Component = c => c.transcript.dayView(c)
 
   /** EveryUI's own decorators of a message: "rail", the entry's rail (`ChatEntry.rail`) drawn down the row's start edge
     * the row's whole height, and "highlights", its highlighted passages (`ChatEntry.Message.highlights`) marked in its
@@ -1649,6 +1754,61 @@ object Transcript {
     * }}} */
   val bubbleTone: Policy[ChatEntry.Message => BubbleTone] = new Policy(MessageView.toneOf)
 
+  /** The conversation's look every transcript draws its messages in (`ConversationLook`, a transcript's own
+    * `conversationLook` following it): EveryUI's own bubbles (`looks.bubbles`), the transcript as it always was, until
+    * the app picks another, or changes one.
+    * {{{
+    *   Transcript.conversationLook @= Transcript.looks.plainRows
+    * }}} */
+  val conversationLook: Policy[ConversationLook] = new Policy(looks.bubbles)
+
+  /** The conversation's looks EveryUI has ready (`ConversationLook`), each picked in a line and changed as any case
+    * class is (`copy`): `bubbles`, `plainRows` and `compact`. */
+  object looks {
+    /** Bubbles: everybody else's at the start edge under their face and name, the person's own at the end edge, each on
+      * a rounded fill in its tone, a grouped message's time at its foot. EveryUI's own: the transcript as it always
+      * was. */
+    val bubbles: ConversationLook = ConversationLook(MessageLayout.bubbles, ownAtEnd = true,
+      face = c => MessagePieces.face(c), header = c => MessagePieces.header(c), bubble = b => MessagePieces.bubble(b),
+      foot = c => MessagePieces.foot(c))
+
+    /** Plain rows: every message at the start edge, the person's own too, with its face and its header (name and time)
+      * over its words on nothing, the rest of a group under them; no time at a grouped message's foot. A little more
+      * room above a group, none inside a bubble. Tool calls, reasoning and the app's cards line up with the words, past
+      * the faces' room, as they do in bubbles. */
+    val plainRows: ConversationLook = ConversationLook(MessageLayout.rows, ownAtEnd = false,
+      face = c => MessagePieces.face(c), header = c => MessagePieces.header(c),
+      bubble = b => MessagePieces.bare(b.content), foot = _ => MessagePieces.none,
+      room = r => r.copy(groupGap = Theme.density().of(12.0), lineGap = Theme.density().of(2.0), padX = 0.0,
+        padY = Theme.density().of(1.0)),
+      estimate = (e, width) => estimateRows(e, width))
+
+    /** Compact: one line a message where it fits, its time of day and its author's name at the start of the words'
+      * line (`MessageLayout.inline`), no faces, little room between them; on a phone (`MessageLayout.inlineNarrow`) the
+      * time and name over the words. Tool calls, reasoning and the app's cards at the side margin with the words, and
+      * somebody at work too, their face small at the start of their name's line, where a face put in a message goes;
+      * the notes and the day's separator closer to their neighbours. */
+    val compact: ConversationLook = plainRows.copy(layout = MessageLayout.inline,
+      face = _ => MessagePieces.none,
+      header = c => compactHeader(c),
+      room = r => r.copy(groupGap = Theme.density().of(4.0), lineGap = 0.0, padX = 0.0, padY = Theme.density().of(1.0)),
+      estimate = (e, width) => estimateCompact(e, width),
+      rows = RowPlaces(activity = RowPlace.atSide(), thinking = RowPlace.atSide(), custom = RowPlace.atSide(),
+        marker = RowPlace(above = -compactTrim, below = -compactTrim), day = RowPlace(above = -compactTrim,
+          below = -compactTrim), working = RowPlace.atSide(above = -compactTrim).copy(faceInLine = true)))
+
+    // compact's header: the time of day, then the name
+    private def compactHeader(c: PieceCtx): Component = {
+      val row = Row(Theme.density().of(6.0), middle = true)()
+      row.children ++= List(MessagePieces.time(c, absolute = true), MessagePieces.name(c))
+      row
+    }
+  }
+
+  // how much nearer a note and a day's separator are to their neighbours in a compact transcript, either side, and
+  // somebody at work to what is over them (the room over a row less this is what is over a compact message)
+  private def compactTrim: Double = 6.0
+
   /** How long what every transcript makes for an entry lives (`EntryLifecycle`, a transcript's own `entryLifecycle`
     * following it): let go once out of sight for `evictAfter`, made once per id, by default. */
   val entryLifecycle: Policy[EntryLifecycle] = new Policy(EntryLifecycle.default)
@@ -1657,6 +1817,22 @@ object Transcript {
     /** The room every transcript lays its rows out with (`TranscriptLook`), and every row in it: EveryUI's own under
       * the app's tokens, followed as they change, until the app gives its own. */
     val look: Policy[TranscriptLook] = new Policy(TranscriptLook.fromTokens)
+    /** How long after the message before it a message by the same author leads a group again in every transcript
+      * (a transcript's own `groupGap` follows it): 5 minutes; None never parts a run by time. */
+    val groupGap: Policy[Option[FiniteDuration]] = new Policy[Option[FiniteDuration]](Some(5.minutes))
+    /** Which entries lead a group in every transcript (a transcript's own `grouping` follows it), handed the entry
+      * before and the entry: EveryUI's (`Grouping.standard`), by author, direction and the transcript's `groupGap`.
+      * {{{
+      *   Transcript.defaults.grouping @= ((before, entry) => Grouping.leads(before, entry) || pinned(entry.id))
+      * }}} */
+    val grouping: Policy[(Option[ChatEntry], ChatEntry) => Boolean] =
+      new Policy[(Option[ChatEntry], ChatEntry) => Boolean](Grouping.standard)
+    /** Whether a message in a group, not its first, shows its own time at its bubble's foot in every transcript (a
+      * transcript's own `footTimes` follows it): on. */
+    val footTimes: Policy[Boolean] = new Policy[Boolean](true)
+    /** Whether a note with a time shows it after its words in every transcript (a transcript's own `markerTimes`
+      * follows it): on. */
+    val markerTimes: Policy[Boolean] = new Policy[Boolean](true)
   }
 
   /** A press on a reaction's control refused while reactions cannot be added (`Transcript.reactionsUnavailable`): the
@@ -1772,6 +1948,37 @@ object Transcript {
     case _: ChatEntry.Marker => 42.0
     case _: ChatEntry.Custom => guess
   }
+
+  /** About how tall `entry` draws in plain rows (`looks.plainRows`) in a transcript `width` wide: a message as a group's
+    * first, its header over its words on nothing, as wide as a bubble may be (`widest`); None for the rest, guessed as in
+    * bubbles. */
+  def estimateRows(entry: ChatEntry, width: Double): Option[Double] = entry match {
+    case m: ChatEntry.Message =>
+      val across = widest(width)
+      Some(12.0 + headerGuess(width) + 2.0 + estimateText(m.text(), across) + messageExtras(m))
+    case _ => None
+  }
+
+  /** About how tall `entry` draws in a compact transcript (`looks.compact`) `width` wide: a message's words after its
+    * time and name (over them on a phone, `MessageLayout.inlineNarrow`); a note and a day's separator a little closer
+    * to their neighbours; None for the rest, guessed as in bubbles. */
+  def estimateCompact(entry: ChatEntry, width: Double): Option[Double] = entry match {
+    case m: ChatEntry.Message =>
+      val stacked = width < MessageLayout.inlineNarrow
+      val across = math.max(80.0, width - side * 2.0 - (if (stacked) 0.0 else compactHeaderGuess))
+      Some(4.0 + 2.0 + (if (stacked) 18.0 else 0.0) + math.max(InlineLayout.line, estimateText(m.text(), across)) +
+        messageExtras(m))
+    case _: ChatEntry.Marker => Some(42.0 - compactTrim * 2.0)
+    case _ => None
+  }
+
+  // about how wide a compact header is (a time of day and a name)
+  private def compactHeaderGuess: Double = 110.0
+
+  // what goes with a message's words, near enough: the meta line, the line saying where it goes, its answers
+  private def messageExtras(m: ChatEntry.Message): Double =
+    (if (m.meta().nonEmpty || m.streaming()) 18.0 else 0.0) + (if (m.directionNow.nonEmpty) 20.0 else 0.0) +
+      QuickReplies.estimate(m.repliesNow)
 
   // Markdown's height in a bubble's words `across` wide, near enough: a line of words is about 7 pixels a letter and 20
   // tall, a line of code 17, and a code block, a table's rows and a picture take what they do around them

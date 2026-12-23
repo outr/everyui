@@ -64,6 +64,14 @@ class ParagraphView(content: MdPieces, ctx: MarkdownContext, width: => Double, p
     * again, or none where they are other lines. */
   val natural: Val[Option[Double]] = own(Val(
     if (!ctx.measures || pictures()) None else probes.widths().map(ParagraphView.widest)))
+  /** How wide its last line is drawn, from its start edge, where that is known: it measures, holds no picture, its
+    * last line's words fit on one line of its width (read, not wrapped) and run the page's way
+    * (`everyui.i18n.Direction`), so the room after them is at the line's end. None otherwise. What a message's time at
+    * its bubble's foot sits in the room of (`everyui.chat.MessageWords.lastLine`). */
+  lazy val lastLine: Val[Option[Double]] = own(Val(
+    if (!ctx.measures || pictures()) None
+    else probes.widths().flatMap(_.lastOption).filter(w => w > 0.0 && w < size.width())
+      .filter(_ => ParagraphView.runsThePageWay(ctx.direction, parts().lastOption.map(_.runs).getOrElse(Nil)))))
   private var lineCount = -1
   // the lines last measured
   private var lastLines: Vector[List[TextRun]] = Vector.empty
@@ -221,6 +229,14 @@ class ParagraphView(content: MdPieces, ctx: MarkdownContext, width: => Double, p
 
   def markUnit(i: Int): Component = children().lift(i).getOrElse(this)
 
+  // (its lines are the first of its children, what measures them after)
+  def markText(i: Int): Option[RichText] =
+    if (i < 0 || i >= shape.size || shape(i).nonEmpty) None
+    else children.get.lift(i) match {
+      case Some(r: RichText) => Some(r)
+      case _ => None
+    }
+
   // line `i`'s runs, with the passages in it marked
   private def runsOf(i: Int): List[TextRun] = {
     val all = parts()
@@ -248,6 +264,19 @@ class ParagraphView(content: MdPieces, ctx: MarkdownContext, width: => Double, p
 }
 
 object ParagraphView {
+  /** Whether a line of `runs`, drawn `direction`, runs the way the page does (`everyui.i18n.Direction.rtl`): its own
+    * way where it is given one, the page's where it inherits it, else by its first letter with a direction
+    * (`everyui.text.Bidi.firstStrong`); a line with none is not known to. */
+  def runsThePageWay(direction: everyui.component.types.TextDirection, runs: List[TextRun]): Boolean = {
+    val rtl = direction match {
+      case everyui.component.types.TextDirection.RightToLeft => Some(true)
+      case everyui.component.types.TextDirection.LeftToRight => Some(false)
+      case everyui.component.types.TextDirection.Inherit => Some(everyui.i18n.Direction.rtl())
+      case _ => everyui.text.Bidi.firstStrong(runs.map(_.text).mkString)
+    }
+    rtl.contains(everyui.i18n.Direction.rtl())
+  }
+
   /** The links of `content` drawn as `lines`, and, where a press on a mention is answered (`pressesMentions`), its
     * mentions, each once. */
   def linksOf(content: MdPieces, lines: Vector[MdPart], pressesMentions: Boolean): List[(String, String)] = {

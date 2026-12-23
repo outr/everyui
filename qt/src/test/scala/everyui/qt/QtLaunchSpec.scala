@@ -73,15 +73,18 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
 
   /** How a launch's first window came up (QtDesktop's `Qt up` and `first paint` lines): eui_init's time (ms), the
     * renderer that drew, whether raster's widgets were composed through the RHI, quick's check (ms) and how it was
-    * answered, quick's first window (ms, -1 under raster), and its first paint (ms after the process began); and of
-    * eui_init and of the time to the first paint, how long the threads that bring the window up waited, runnable, for a
-    * CPU (`Progress.waitedStarting`): the machine's load, not the launch's own work. */
+    * answered, quick's first window (ms, -1 under raster), and its first paint (ms after the process began); how
+    * long of each of those the threads that bring the window up waited, runnable, for a CPU (`Progress.waitedStarting`);
+    * and the launch's work, in millions of instructions from eui_init on (`eui_instructions`: the drawing thread's and
+    * those of the threads it started), as eui_init ended, as the content was built and at the first paint (-1 where they
+    * are not counted). */
   case class Start(init: Long, renderer: String, rhi: Int, check: Long, how: String, window: Long, painted: Long,
-                   initWaited: Long, paintWaited: Long) {
-    /** eui_init's time and the first paint's, less what of each was spent waiting for a CPU: each launch's own work,
-      * as it would be on an idle machine. */
-    def initOwn: Long = init - initWaited
-    def paintedOwn: Long = painted - paintWaited
+                   initWaited: Long, paintWaited: Long, initWork: Long, builtWork: Long, paintWork: Long) {
+    /** Whether the kernel counted the launch's instructions. */
+    def counted: Boolean = initWork >= 0L && builtWork >= 0L && paintWork >= 0L
+    /** The work of building the content, and of all after it to the first paint. */
+    def buildingWork: Long = builtWork - initWork
+    def drawingWork: Long = paintWork - builtWork
   }
 
   /** The startup demo to its first paint and no further (no guest, no web engine warmed), its start read. */
@@ -98,16 +101,18 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
       "(?: check (-?[0-9]+) ([a-z]+) window (-?[0-9]+))?").r.findFirstMatchIn(l)).headOption
     val painted = ran.lines.flatMap(l => "first paint ([0-9]+) ms".r.findFirstMatchIn(l).map(_.group(1).toLong))
       .headOption.getOrElse(-1L)
-    def waited(pattern: String): Long = ran.lines.flatMap(l => pattern.r.findFirstMatchIn(l).map(_.group(1).toLong))
-      .headOption.getOrElse(0L)
+    def number(pattern: String, or: Long): Long = ran.lines.flatMap(l => pattern.r.findFirstMatchIn(l)
+      .map(_.group(1).toLong)).headOption.getOrElse(or)
     withClue(ran.lines.filter(_.contains("[measure]")).mkString("\n")) {
       up.nonEmpty shouldBe true
     }
     val m = up.get
     def group(i: Int, or: String): String = Option(m.group(i)).getOrElse(or)
     Start(m.group(1).toLong, m.group(2), m.group(3).toInt, group(4, "-1").toLong, group(5, "none"),
-      group(6, "-1").toLong, painted, waited("init waited ([0-9]+) ms for a CPU"),
-      waited("first paint [0-9]+ ms after the process began, ([0-9]+) ms of it waiting for a CPU"))
+      group(6, "-1").toLong, painted, number("init waited ([0-9]+) ms for a CPU", 0L),
+      number("first paint [0-9]+ ms after the process began, ([0-9]+) ms of it waiting for a CPU", 0L),
+      number("for a CPU, work (-?[0-9]+) up", -1L), number("for a CPU, work -?[0-9]+ up (-?[0-9]+) built", -1L),
+      number("first paint .* for a CPU, work (-?[0-9]+)", -1L))
   }
 
   "A chat app's first window under the quick renderer" should {
@@ -116,9 +121,7 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
     // model a native window composed through the RHI (QT_WIDGETS_RHI, which eui_share_gl set for raster: a GL surface,
     // a context and a QRhi for a window never on the screen), and a context made and dropped to see GL works, beside
     // the one Qt makes to choose Qt Quick's render loop (DESIGN.md: "The quick renderer's first window"). Three launches
-    // of each renderer, interleaved, the least of each held: a launch is a process, and the machine's load moves any one;
-    // and each less the time its threads waited for a CPU (`Start.initOwn`, `paintedOwn`): on a starved machine (load at
-    // three times its cores) the least of three by the clock was still the load's, and the margins ran over
+    // of each renderer, interleaved, the least of each held
     lazy val starts: Map[String, List[Start]] = {
       val runs = (1 to 3).toList.flatMap(i => QtOnDisplay.renderers.map(r => r -> start(r, i)))
       runs.groupBy(_._1).map((r, s) => r -> s.map(_._2))
@@ -126,7 +129,8 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
     def least(r: String, f: Start => Long): Long = starts(r).map(f).min
     def said: String = QtOnDisplay.renderers.map(r => r + ": " + starts(r).map(s => "init " + s.init + " (" + s.how +
       " check " + s.check + ", window " + s.window + ", waited " + s.initWaited + "), first paint " + s.painted + " (waited " +
-      s.paintWaited + ")").mkString("; ")).mkString(" | ")
+      s.paintWaited + "), work " + s.initWork + " up, " + s.builtWork + " built, " + s.paintWork + " painted").mkString("; "))
+      .mkString(" | ")
 
     "make no RHI for raster's undisplayed widgets beside its window" in {
       info(said)
@@ -146,20 +150,26 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
         }
       }
     }
-    "be up, and first drawn, within a margin of raster's" in {
-      val (quickInit, rasterInit) = (least("quick", _.initOwn), least("raster", _.initOwn))
-      val (quickPaint, rasterPaint) = (least("quick", _.paintedOwn), least("raster", _.paintedOwn))
-      info("Qt up in " + quickInit + " ms under quick, " + rasterInit + " under raster; first paint " + quickPaint +
-        " ms after the process began under quick, " + rasterPaint +
-        " under raster (least of three, less the time spent waiting for a CPU)")
+    // Held by the work, not by a clock: beside others at work the same launch took half as long again and more with no
+    // wait for a CPU to take off (the caches and the cores' halves shared), and quick's more than raster's, as it draws
+    // its first frame with llvmpipe: 60 ms apart on an idle machine, 230 to 340 at a load of 28 on 32 cores, over the
+    // 250 ms this allowed. Its instructions were the same to 0.2% in each launch at that load: 2,767 million to
+    // raster's first paint and 5,070 to quick's (Scala Native), some 6.7 million a millisecond of the launch. What this
+    // does not see is a launch that waits without working (for another process, a timer): `said` has its times.
+    "be up, and first drawn, for little more work than raster's" in {
+      info(said)
+      assume(QtOnDisplay.renderers.forall(r => starts(r).forall(_.counted)),
+        "the kernel counts no instructions for a process here (perf_event_paranoid, or a virtual machine)")
       withClue(said) {
-        rasterPaint should be > 0L
-        quickPaint should be > 0L
         // quick still makes its QQuickWindow in eui_init (Qt chooses its render loop there, which brings the platform's
-        // GL up); raster makes nothing of GL before its window is shown
-        quickInit should be <= rasterInit + 100L
-        // raster's first paint makes its RHI's context on the drawing thread; quick's, its scene graph's on its own
-        quickPaint should be <= rasterPaint + 250L
+        // GL up); raster makes nothing of GL before its window is shown: 280 million, and
+        // some 60 ms of work over that at the most
+        least("quick", _.initWork) should be <= least("raster", _.initWork) + 700L
+        // the content is the same nodes built by the same calls: the same work (1.00 times raster's), whatever draws them
+        least("quick", _.buildingWork).toDouble should be <= least("raster", _.buildingWork) * 1.5
+        // raster's first paint makes its RHI's context, quick's the scene graph's, its shaders and its first frame:
+        // 2,000 million more, and 250 ms of work over that at the most
+        least("quick", _.drawingWork) should be <= least("raster", _.drawingWork) + 3700L
       }
     }
   }
@@ -189,9 +199,10 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
           first.warmed.nonEmpty shouldBe true
           first.warmed.get._2 should be >= 0L
           first.playsKnown shouldBe Some(true)
-          // the guest's turn a part of what starting the engine took, whatever the machine's load
-          first.embedLongest should be < math.max(first.warmed.get._1.toDouble, 100.0)
-          first.embedLongest should be < 1000.0
+          // (the guest's turn is told and not bounded by the clock: 3.5 s at a load of 78, where the engine's start took
+          // 4.4; that the engine was up before the guest is what spares the guest its start)
+          val at = (what: String) => first.lines.indexWhere(_.contains(what))
+          at("web engine warmed in") should (be >= 0 and be < at("startup embed shown"))
         }
         withClue(cold.lines.filter(l => l.contains("[measure]") || l.contains("startup")).mkString("\n")) {
           cold.warmed shouldBe None

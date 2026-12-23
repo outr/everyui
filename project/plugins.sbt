@@ -9,6 +9,10 @@ addSbtPlugin("org.scala-native" % "sbt-scala-native" % "0.5.13")
 Compile / unmanagedSourceDirectories ++= Seq("main", "plugin")
   .map(d => baseDirectory.value.getParentFile / "sbt-support" / "src" / d / "scala")
 
+// how a display is started so that nothing of it outlives its starter (QtXvfb), shared with the web checks and the Qt specs
+Compile / unmanagedSources += baseDirectory.value.getParentFile / "webcheck" / "src" / "main" / "scala" / "everyui" / "webcheck" /
+  "WatchedStart.scala"
+
 // ASM for AndroidRuntime, which rewrites Scala 3's VarHandle lazy vals for Android before API 33
 libraryDependencies += "org.ow2.asm" % "asm-tree" % "9.10.1"
 

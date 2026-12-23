@@ -1239,6 +1239,43 @@ sub uiSetImageSized(node as object, uri as string, width as float, height as flo
     end if
 end sub
 
+' `f` told whether the picture a Poster was given last is drawn (true, false) or failed (false, false), as its
+' loadStatus says: what an avatar shows its letter by where its picture, let go out of sight, fails as it is asked for
+' again. Heard by the node's id, given one where it has none; uiUnhearImage lets it go with its node's view.
+sub uiHearImage(node as object, f as dynamic)
+    if node = invalid or not node.hasField("loadStatus") then return
+    ga = GetGlobalAA()
+    if ga.uiImageListeners = invalid then ga.uiImageListeners = {}
+    if node.id = ""
+        if ga.uiImageListenerSeq = invalid then ga.uiImageListenerSeq = 0
+        ga.uiImageListenerSeq = ga.uiImageListenerSeq + 1
+        node.id = "uiImage" + ga.uiImageListenerSeq.ToStr()
+    end if
+    ga.uiImageListeners[node.id] = f
+    node.unobserveField("loadStatus")
+    node.observeField("loadStatus", "uiOnImageDrawn")
+end sub
+
+sub uiUnhearImage(node as object)
+    if node = invalid then return
+    ga = GetGlobalAA()
+    if ga.uiImageListeners = invalid or node.id = "" or not ga.uiImageListeners.DoesExist(node.id) then return
+    ga.uiImageListeners.Delete(node.id)
+    node.unobserveField("loadStatus")
+end sub
+
+sub uiOnImageDrawn(event as object)
+    status = event.getData()
+    if status <> "ready" and status <> "failed" then return
+    node = event.getRoSGNode()
+    ' (another picture asked for since, or none: not what this says)
+    if node = invalid or node.loadStatus <> status or node.uri = "" then return
+    f = GetGlobalAA().uiImageListeners[node.id]
+    if f = invalid then return
+    if status = "failed" then print "[image] failed, drawn again: "; node.uri
+    RtGuard(f, [status = "ready", false])
+end sub
+
 sub uiRemove(node as object)
     if m.uiPerf <> invalid then m.uiPerf.removes = m.uiPerf.removes + 1
     if node = invalid then return

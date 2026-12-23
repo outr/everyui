@@ -63,8 +63,9 @@ struct View {
   virtual void touched(uint64_t id) = 0;
   // moved, turned, scaled or faded by its motion's step: drawn the same, only placed again
   virtual void moved(uint64_t id) = 0;
-  // put in its parent's children at its place there, or taken out of them
-  virtual void inserted(uint64_t id) = 0;
+  // put in its parent's children at its place there; `back` where it was in no window just before (made, or taken out
+  // and put back, perhaps in one turn): what it holds may have changed meanwhile with nothing told of it
+  virtual void inserted(uint64_t id, bool back) = 0;
   // let go
   virtual void freed(uint64_t id) = 0;
   // the window's root

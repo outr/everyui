@@ -27,7 +27,7 @@ public:
 
   void touched(uint64_t id) override;
   void moved(uint64_t id) override;
-  void inserted(uint64_t id) override;
+  void inserted(uint64_t id, bool back) override;
   void freed(uint64_t id) override;
   void rooted(uint64_t id) override;
   void all() override;
@@ -70,6 +70,7 @@ private:
   QHash<uint64_t, EuiItem *> items;
   QHash<uint64_t, QPointer<QQuickItem>> guests;   // the embeds' guests, by their node
   QSet<uint64_t> dirty, stacked, stepped, layers;   // (layers: the items drawn through their layers)
+  QSet<uint64_t> returned;   // put in the window from out of it since the last sync: each brought up to date whole
   uint64_t root = 0;
   bool everything = false;
   quint64 pictures = 0;   // the pictures made for items, numbered
@@ -81,6 +82,8 @@ private:
   // a node's item brought up to date: put in its parent's, placed, shown, turned, seen through, drawn; and with `deep`
   // (just put in the window) everything under it
   void syncNode(uint64_t id, bool deep, QSet<uint64_t> &done);
+  // the items in a node's item of nodes no longer its children, put aside
+  void putAside(uint64_t id, EuiItem &it);
   void place(Node &n, EuiItem &it);
   // a node's children's items put in its children's order, each with the items Qt made for its layer
   void restackChildren(uint64_t id);

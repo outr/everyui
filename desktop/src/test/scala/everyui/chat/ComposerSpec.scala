@@ -235,20 +235,41 @@ class ComposerSpec extends FxSpec {
       order.map(p => if (p eq c.field) "field" else if (p eq stop) "stop" else "send") shouldBe
         Vector("field", "stop", "send")
     }
-    "take the arrows field, Stop, Send and back, and field, Send without Stop" in {
+    "take a remote's arrows field, Stop, Send and back, and field, Send without Stop" in {
+      val was = fx(everyui.render.Host.args)
+      fx(everyui.render.Host.args = was + ("remote" -> "true"))
+      try {
+        val c = make()
+        val send = fx(under[SendButton](c).head)
+        fx(exit(c.field, Key.ArrowRight)) shouldBe Some(send)
+        fx(exit(send, Key.ArrowLeft)) shouldBe Some(c.field)
+        fx(c.busy @= true)
+        val stop = fx(under[StopButton](c).head)
+        fx(exit(c.field, Key.ArrowRight)) shouldBe Some(stop)
+        fx(exit(stop, Key.ArrowRight)) shouldBe Some(send)
+        fx(exit(send, Key.ArrowLeft)) shouldBe Some(stop)
+        fx(exit(stop, Key.ArrowLeft)) shouldBe Some(c.field)
+        fx(c.busy @= false)
+        fx(exit(c.field, Key.ArrowRight)) shouldBe Some(send)
+        fx(exit(send, Key.ArrowLeft)) shouldBe Some(c.field)
+      } finally fx(everyui.render.Host.args = was)
+    }
+    "with a keyboard, keep Right in the field, and take the arrows back to it from Stop and Send" in {
       val c = make()
       val send = fx(under[SendButton](c).head)
-      fx(exit(c.field, Key.ArrowRight)) shouldBe Some(send)
+      fx(c.field.statedExit(Key.ArrowRight)) shouldBe Some(everyui.focus.FocusExit.Stop)
       fx(exit(send, Key.ArrowLeft)) shouldBe Some(c.field)
       fx(c.busy @= true)
       val stop = fx(under[StopButton](c).head)
-      fx(exit(c.field, Key.ArrowRight)) shouldBe Some(stop)
+      fx(c.field.statedExit(Key.ArrowRight)) shouldBe Some(everyui.focus.FocusExit.Stop)
       fx(exit(stop, Key.ArrowRight)) shouldBe Some(send)
       fx(exit(send, Key.ArrowLeft)) shouldBe Some(stop)
       fx(exit(stop, Key.ArrowLeft)) shouldBe Some(c.field)
-      fx(c.busy @= false)
-      fx(exit(c.field, Key.ArrowRight)) shouldBe Some(send)
-      fx(exit(send, Key.ArrowLeft)) shouldBe Some(c.field)
+      // Tab is the way to them
+      (1 to 12).exists { _ =>
+        press(KeyCode.TAB)
+        fx(Focus.focused().exists(_ eq send))
+      } shouldBe true
     }
     "send what a press on Send began, as the reply started under the finger, and never stop" in {
       val c = make()

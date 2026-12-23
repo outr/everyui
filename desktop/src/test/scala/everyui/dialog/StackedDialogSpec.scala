@@ -35,6 +35,8 @@ class StackedDialogSpec extends FxSpec {
     val select = new Select(List("Low", "Normal", "High"))
     select.size.width @= 200.0
     select.size.height @= 40.0
+    // stepping in place, so its choices are made without a menu over the form (a press opens one by default, 0.1.107)
+    select.presentation @= Select.inPlace
     val deleted: Var[Option[Boolean]] = Var(None)
     val delete = new Button("Delete", () => Dialogs.confirm("Delete it?", "It cannot be undone.", "Delete",
       danger = true).map(yes => deleted @= Some(yes)).start())

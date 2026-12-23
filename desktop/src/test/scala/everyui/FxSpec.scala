@@ -25,6 +25,12 @@ trait FxSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll {
   protected def fx[T](f: => T): T = {
     // a toolkit that never started (no display) holds runLater forever: fail instead, so the run goes on
     if (!FxSpec.started) fail("JavaFX did not start")
+    // asked for from the thread itself (one helper in another): run there, as waiting for it would never end
+    if (javafx.application.Platform.isFxApplicationThread) f
+    else onFx(f)
+  }
+
+  private def onFx[T](f: => T): T = {
     var result: Option[Either[Throwable, T]] = None
     val done = new CountDownLatch(1)
     javafx.application.Platform.runLater(() => {

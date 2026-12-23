@@ -25,8 +25,11 @@ object AudioAccess {
     try rates(24000).exists(r => AudioSystem.isLineSupported(new DataLine.Info(classOf[SourceDataLine], format(r))))
     catch { case _: Throwable => false }
 
-  def capture(rate: Int, echoCancellation: Boolean, opened: Int => Unit, heard: Array[Float] => Unit,
-              ended: CaptureEnd => Unit): () => Unit = {
+  /** Java Sound has none. */
+  def cancelsEcho(): Boolean = false
+
+  def capture(rate: Int, echoCancellation: Boolean, desktopCanceller: Boolean, opened: (Int, Boolean) => Unit,
+              heard: Array[Float] => Unit, ended: CaptureEnd => Unit): () => Unit = {
     val running = new java.util.concurrent.atomic.AtomicBoolean(true)
     Platform.offThread(() => {
       val line = open(rate)
@@ -34,16 +37,16 @@ object AudioAccess {
         case None => Platform.later(() => ended(CaptureEnd.Unavailable))
         case Some(l) =>
           val deviceRate = l.getFormat.getSampleRate.toInt
-          Platform.later(() => opened(deviceRate))
+          Platform.later(() => opened(deviceRate, false))
           // about 20 ms a read, so the level keeps up with the voice
           val bytes = new Array[Byte](math.max(2, deviceRate / 50 * 2))
-          var why: Option[CaptureEnd] = None
+          var why: Option[() => CaptureEnd] = None
           try {
             l.start()
             while (running.get && why.isEmpty) {
               val n = l.read(bytes, 0, bytes.length)
               if (n <= 0) {
-                if (running.get) why = Some(CaptureEnd.Lost)
+                if (running.get) why = Some(() => CaptureEnd.Lost)
               }
               else {
                 val block = new Array[Float](n / 2)
@@ -56,11 +59,11 @@ object AudioAccess {
               }
             }
           }
-          catch { case t: Throwable => why = Some(CaptureEnd.Failed(String.valueOf(t.getMessage))) }
+          catch { case t: Throwable => why = Some(() => CaptureEnd.broke(t.toString)) }
           finally {
             try l.close() catch { case _: Throwable => () }
           }
-          why.foreach(w => Platform.later(() => ended(w)))
+          why.foreach(w => Platform.later(() => ended(w())))
       }
     })
     () => running.set(false)

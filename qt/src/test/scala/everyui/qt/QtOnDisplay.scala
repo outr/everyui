@@ -1,5 +1,7 @@
 package everyui.qt
 
+import everyui.webcheck.WatchedStart
+
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -357,13 +359,10 @@ object QtOnDisplay {
   }
 
   private[qt] def xvfb(): (String, Process) = {
-    // through a shell that becomes the server and leaves a watcher on the pipe of its standard input, which stops it as
-    // the pipe closes: the spec's process killed (SIGKILL: no `finally`) takes its server with it (the build's
-    // QtXvfb.command)
-    val server = new ProcessBuilder("sh", "-c",
-      "exec 3<&0; (read -r _ <&3; [ \"$(cat /proc/$$/comm 2>/dev/null)\" = Xvfb ] && kill $$) >/dev/null 2>&1 & " +
-        "exec Xvfb \"$@\" </dev/null 3<&-", "xvfb", "-displayfd", "1", "-screen", "0", "2600x1700x24", "-nolisten",
-      "tcp", "-noreset").redirectError(new File("/dev/null")).start()
+    // (watched: the spec's process killed, SIGKILL and no `finally`, takes its server with it, and the watcher goes with
+    // the server, however many are started at once: WatchedStart)
+    val server = new ProcessBuilder(WatchedStart.xvfb("-displayfd", "1", "-screen", "0", "2600x1700x24", "-nolisten",
+      "tcp", "-noreset")*).redirectError(new File("/dev/null")).start()
     val said = new java.io.BufferedReader(new java.io.InputStreamReader(server.getInputStream, "UTF-8")).readLine()
     if (said == null || said.trim.isEmpty || !said.trim.forall(_.isDigit)) {
       server.destroyForcibly()

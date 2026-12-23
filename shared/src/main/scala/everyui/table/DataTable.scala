@@ -670,6 +670,15 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
   }
   private def idAt(place: Int): Int = if (source.nonEmpty) place else shown().lift(place).getOrElse(-1)
   private def placeOf(id: Int): Int = if (source.nonEmpty) id else shown().indexOf(id)
+  /** The words drawn in column `c` of row `row` (-1 the header's), where that row is drawn and shows. */
+  private[everyui] def cellWords(row: Int, c: Int): Option[RichText] = {
+    val drawn: Option[Container] = if (row < 0) Option(head.get) else rowOf(row)
+    drawn match {
+      case Some(r: DataRow) if r.shown.get => r.cells.lift(c)
+      case _ => None
+    }
+  }
+
   /** Where row `id` shows among the rows showing, for its stripe: -1 where it does not. */
   private[table] def stripeOf(id: Int): Int = if (source.nonEmpty) id else places().lift(id).getOrElse(-1)
 
@@ -700,7 +709,12 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
       var changed = false
       rowsDrawn.foreach { case (place, (id, content, drawn)) =>
         val now = if (place >= first && place <= last) idAt(place) else -1
-        if (now == id && now >= 0 && lineOf(id).map(padded) == content) next = next.updated(place, (id, content, drawn))
+        val line = if (now == id && now >= 0) lineOf(id).map(padded) else None
+        val kept = now == id && now >= 0 && (line == content || (drawn match {
+          case r: DataRow => line.exists(r.takes)
+          case _ => false
+        }))
+        if (kept) next = next.updated(place, (id, line, drawn))
         else {
           drawn.dispose()
           changed = true
@@ -1010,7 +1024,7 @@ class DataTable(initialColumns: Vector[DataColumn] = Vector.empty, initialCells:
     val every = if (whole) (0 until n).toSet else Set.empty[Int]
     val old = slots
     slots = if (!drawsAll) Vector.empty
-      else content.indices.toVector.map(i => old.lift(i).flatten.filter(r => r.content == content(i) && r.sized == every))
+      else content.indices.toVector.map(i => old.lift(i).flatten.filter(r => r.sized == every && r.takes(content(i))))
     val kept = slots.flatten.toSet
     old.flatten.filterNot(kept.contains).foreach(_.dispose())
     letGo(samples.flatMap(s => Vector(s._2, s._3)))

@@ -61,9 +61,9 @@ class QtSeeThroughSpec extends AnyWordSpec with Matchers {
   for (renderer <- QtOnDisplay.renderers) {
     s"Web guests on translucent grounds under the $renderer renderer" should {
       lazy val dir = new File(root, renderer)
-      // what a clear WebView shows: under quick the blend over the red box; under raster the colour it sits on, the
-      // window's grey, as before (its page is not laid over the window there: Platform.webNotSeenThrough)
-      val clearShows = if (renderer == "raster") onGrey else onRed
+      // what a clear WebView shows: the blend over the red box, once (raster first drew its page's ground twice, #4473e3,
+      // its picture's widget cleared to it as well: everyui_qt_web's holdClear)
+      val clearShows = onRed
       lazy val ran = {
         List("before.png", "covered.png", "after.png").foreach(n => new File(dir, n).delete())
         val walk = List("until:seethrough clear loaded:90", "until:seethrough opaque loaded:60",

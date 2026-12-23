@@ -177,6 +177,48 @@ class InputView(secure: Boolean = false, multiline: Boolean = false)
     if (editing()) { if (keyboardWatch != null) node.focusInput(true) else focusInput(true) }
     else if (direct) editing @= true
 
+  // whether the platform's focus is on it, as the platform last said (`typedIn`)
+  private var held = false
+
+  /** This the platform's field of `holder`, which has the focus for it and is being typed in while `editing`: the
+    * platform's focus goes with the focus layer's both ways. With a keyboard at hand (`direct`) it is edited as `holder`
+    * has the focus, and not once it has gone. The platform's focus arriving by itself (a click, or handed on by the
+    * platform: Qt gives it to the next field as the one that had it leaves the window) takes the focus to `holder`; where
+    * the focus layer will not have it there yet, a dialog being up, it is settled a turn later (`settle`). And one put
+    * out of use while it had the focus, which the platform takes its own off for, has it again as it is back in use. */
+  private[everyui] def typedIn(holder: Component, editing: Var[Boolean], direct: Boolean): Unit = {
+    holder.focused.attach(f => if (direct || !f) editing @= f)
+    editing.attach(e => focusInput(e))
+    node.onInputFocus { () =>
+      held = true
+      holder.focus()
+      if (holder.focused()) editing @= true
+      else Platform.later(() => settle(holder, editing))
+    }
+    node.onInputDone { () =>
+      held = false
+      editing @= false
+    }
+    disabled.attach(off => if (!off && direct) Platform.later(() =>
+      if (!holder.takenApart && holder.focused()) retake(editing, direct)))
+  }
+
+  // the platform's focus on this field, whose `holder` was refused the focus as it came: the platform hands it on by
+  // itself (Qt, to the next field, as what had it leaves the window) while a dialog still holds the focus layer's. Left
+  // so, letters went into a field the focus layer did not have the focus on, and its keys (a composer's Right taking the
+  // suggestion, Enter sending) did nothing until it was focused again. Where nothing on the screen has the focus by now,
+  // `holder` has it, as the caret shows; else the platform's goes back to what does
+  private def settle(holder: Component, editing: Var[Boolean]): Unit =
+    if (held && !holder.takenApart && !holder.focused()) {
+      val layer = holder.window.focus
+      if (layer.focused().forall(c => !everyui.focus.Focus.showing(c))) holder.focus()
+      if (holder.focused()) editing @= true
+      else {
+        node.focusInput(false)
+        layer.focused().foreach(_.refocus())
+      }
+    }
+
   text.attach(v => if (node.getValue() != v) node.setValue(v))
   // (words the person typed, however they came: no double-tap of a modifier spans them, DoubleTap.typed)
   node.onValue(v => if (text() != v) {

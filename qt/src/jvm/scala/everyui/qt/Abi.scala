@@ -139,6 +139,14 @@ object Abi {
   }
   /** Which of a text node's styled runs has its letters under `x`, `y` in its box, -1 for none. */
   inline def eui_run_at(node: Long, x: Double, y: Double): Int = Lib.eui_run_at(node, x, y)
+  /** Where the words of its runs from character `from` up to `to` are drawn, in its box: x, y, width and height of a box
+    * for each stretch of a line, as many as `out` holds, and how many there are. */
+  def eui_run_boxes(node: Long, from: Int, to: Int, out: Array[Double]): Int = Frame { f =>
+    val o = f.allocate(8L * out.length)
+    val n = Lib.eui_run_boxes(node, from, to, o, out.length / 4)
+    MemorySegment.copy(o, JAVA_DOUBLE, 0L, out, 0, out.length)
+    n
+  }
   def eui_motion(node: Long, tracks: String): Unit = Frame(f => Lib.eui_motion(node, f.str(tracks)))
   inline def eui_runs_clear(node: Long): Unit = Lib.eui_runs_clear(node)
   def eui_run_add(node: Long, text: String, family: String, weight: Int, size: Double, flags: Int, color: String,
@@ -272,6 +280,7 @@ object Abi {
   def eui_audit_report(): String = taken(Lib.eui_audit_report())
   inline def eui_calls(): Long = Lib.eui_calls()
   inline def eui_now(): Double = Lib.eui_now()
+  def eui_instructions(): Double = Lib.eui_instructions()
   def eui_test_key(name: String, pressed: Int): Int = Frame(f => Lib.eui_test_key(f.str(name), pressed))
   def eui_test_chord(name: String, modifiers: Int): Int = Frame(f => Lib.eui_test_chord(f.str(name), modifiers))
   def eui_test_click(node: Long): Int = Lib.eui_test_click(node)

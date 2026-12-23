@@ -16,6 +16,9 @@ import everyui.audio.{CaptureEnd, PcmOutput, SilentOutput}
 object AudioAccess {
   def capturable(): Boolean = QtMedia.found.exists(_.capturable())
   def playable(): Boolean = QtMedia.found.exists(_.playable())
+  /** Whether an echo can be cancelled here: on Linux with PipeWire, its echo-cancel module and that module's WebRTC
+    * plugin. Asked of the sound server, a few milliseconds, at most every five seconds. */
+  def cancelsEcho(): Boolean = QtMedia.found.exists(_.cancelsEcho())
   /** Whether Qt Multimedia's own answers are in (true without the module: there is nothing to wait for). */
   def known: Boolean = QtMedia.found.forall(_.audioKnown())
 
@@ -24,11 +27,16 @@ object AudioAccess {
     * at once. */
   def prepare(): Unit = QtMedia.found.foreach(_.prepareAudio())
 
-  /** The microphone at `rate` (or the nearest it takes), told `opened` with the rate it runs at, then each block it
-    * hears as samples from -1 to 1; what stops it. */
-  def capture(rate: Int, echoCancellation: Boolean, opened: Int => Unit, heard: Array[Float] => Unit,
-              ended: CaptureEnd => Unit): () => Unit = QtMedia.found match {
-    case Some(media) => media.capture(rate, echoCancellation, opened, heard, ended)
+  /** The microphone at `rate` (or the nearest it takes), told `opened` with the rate it runs at and whether its
+    * echo is cancelled (again where either changes), then each block it hears as samples from -1 to 1; what stops it.
+    *
+    * With `echoCancellation` alone it is the microphone's own sound. With `desktopCanceller` too, where that can be done
+    * (`cancelsEcho`), what is heard is PipeWire's own canceller's: its echo-cancel module in this process, which follows
+    * the system's default microphone and speakers as they change. The microphone's own sound stands in wherever that
+    * gives nothing. The speakers' sound is the canceller's reference and comes to nobody else ("echo cancelling" in everyui_qt_media.cpp). */
+  def capture(rate: Int, echoCancellation: Boolean, desktopCanceller: Boolean, opened: (Int, Boolean) => Unit,
+              heard: Array[Float] => Unit, ended: CaptureEnd => Unit): () => Unit = QtMedia.found match {
+    case Some(media) => media.capture(rate, echoCancellation && desktopCanceller, opened, heard, ended)
     case None =>
       Platform.later(() => ended(CaptureEnd.Unavailable))
       () => ()

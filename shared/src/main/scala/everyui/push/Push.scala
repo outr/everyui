@@ -70,6 +70,25 @@ object Push {
   /** No more pushes to this app: the subscription (or token) let go. */
   def unsubscribe(): Task[Unit] = Task.async[Unit](done => PushAccess.unsubscribe(() => done(())))
 
+  /** Who is signed in here, by a `mark` the server also puts in the pushes meant for them alone (`PushMessage.onlyFor`,
+    * the push's "onlyFor"): from then on one that names another mark is dropped before anything of it is shown, stored,
+    * fetched, decrypted or handed to the app, and one that names none is shown as ever. The mark is best new at each
+    * sign-in and says nothing of the person (it is no secret, and is kept in the clear). It is kept on the device, so
+    * it holds with the app closed and after a restart; one task run as the person signs in, and `onlyForNoOne` as they
+    * sign out. True once it is on disk; false where it could not be written. Notifications already showing stay.
+    * Where there are no pushes (`supported`), nothing is kept, and it is true. (0.1.107)
+    *
+    * {{{
+    *   Push.onlyFor(session.pushMark).flatMap(_ => server.registerPush(token, session.pushMark)).start()
+    *   // signing out: first the mark, then what shows, then the rest
+    *   Push.onlyForNoOne().flatMap(_ => signOut()).start()
+    * }}} */
+  def onlyFor(mark: String): Task[Boolean] = Task.async[Boolean](done => PushAccess.onlyFor(mark, done))
+
+  /** Nobody is signed in here: the mark forgotten (`onlyFor`), so no push that names one is shown until another is
+    * kept. True once that is on disk. (0.1.107) */
+  def onlyForNoOne(): Task[Boolean] = onlyFor("")
+
   /** The notifications the system shows on this device with `tag` (`PushMessage.tag`) taken away: the conversation
     * they are for read here. Nothing where there are none, or no push. */
   def close(tag: String): Unit = if (tag.nonEmpty) PushAccess.close(tag)

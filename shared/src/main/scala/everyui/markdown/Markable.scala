@@ -1,6 +1,6 @@
 package everyui.markdown
 
-import everyui.component.Component
+import everyui.component.{Component, RichText}
 
 /** A block of a `MarkdownView` that passages can be marked in (`MarkdownView.passages`): a paragraph or a heading by
   * its lines, a table by its cells, row by row. Code is none. */
@@ -13,4 +13,8 @@ private[markdown] trait Markable {
 
   /** What draws unit `i`, to be brought into view. */
   def markUnit(i: Int): Component
+
+  /** The words drawn for unit `i` as it is now, where its passages lie (`MarkdownView.passageBoxes`): none where they are
+    * not drawn (a row a table filters out, or has not made). */
+  def markText(i: Int): Option[RichText]
 }

@@ -16,12 +16,22 @@ object MediaAbi {
   def eui_audio_prepare(): Unit = MediaLib.eui_audio_prepare()
   /** Whether a player plays a sound or a video of content type `kind`: 1 or 0. */
   def eui_media_plays(kind: String): Int = Frame(f => MediaLib.eui_media_plays(f.str(kind)))
-  /** A capture from the default microphone at `rate`, the rate it opened at into `opened(0)`; 0 where there is none. */
-  def eui_audio_in(rate: Int, opened: Array[Int]): Long = Frame { f =>
-    val o = f.allocate(4L)
-    val id = MediaLib.eui_audio_in(rate, o)
-    opened(0) = o.get(ValueLayout.JAVA_INT, 0L)
+  /** Whether a capture's echo can be cancelled here: 1 or 0. */
+  def eui_audio_cancels(): Int = MediaLib.eui_audio_cancels()
+  /** A capture from the default microphone at `rate`, its echo cancelled where `echo` is 1 and it can be; 0 where there
+    * is none. The rate it runs at into `now(0)`, and whether its echo is cancelled into `now(1)`: 1, 0, or -1, not known
+    * yet. */
+  def eui_audio_in(rate: Int, echo: Int, now: Array[Int]): Long = Frame { f =>
+    val o = f.allocate(8L)
+    val id = MediaLib.eui_audio_in(rate, echo, o)
+    MemorySegment.copy(o, ValueLayout.JAVA_INT, 0L, now, 0, 2)
     id
+  }
+  /** What a capture is now, as `eui_audio_in` says it. */
+  def eui_audio_in_now(capture: Long, now: Array[Int]): Unit = Frame { f =>
+    val o = f.allocate(8L)
+    MediaLib.eui_audio_in_now(capture, o)
+    MemorySegment.copy(o, ValueLayout.JAVA_INT, 0L, now, 0, 2)
   }
   /** Up to `capacity` frames heard, into `out`: how many. */
   def eui_audio_read(capture: Long, out: Array[Short], capacity: Int): Int =

@@ -191,13 +191,7 @@ class TextInput(label: String, secure: Boolean = false, width: Double = 320.0) e
       case None => value @= v
     })
     value.attach(v => if (input.text() != v) input.text @= v)
-    focused.attach(f => if (direct || !f) editing @= f)
-    editing.attach(e => input.focusInput(e))
-    input.node.onInputFocus { () =>
-      focus()
-      editing @= true
-    }
-    input.node.onInputDone(() => editing @= false)
+    input.typedIn(this, editing, direct)
     event.click.attach(_ => editing @= true)
     // a key the list of completions takes (Enter choosing from it) is not the field's. Typed on a keyboard on the
     // screen (a remote's: `direct` false), Enter or the keyboard's Done ends the typing before submitting, and Up, Down

@@ -108,6 +108,35 @@ class AvatarPictureSpec extends FxSpec {
       fx(face.backgroundColor()) shouldBe Color.Clear
       fx(everyui.image.ImageBudget.megabytes @= everyui.image.ImageBudget.byDevice())
     }
+
+    "show the letter and their colour where a picture let go fails as it is drawn again, until it is drawn" in {
+      val url = logo("lost")
+      val face = faceOf(Var(ada.copy(avatar = Some(url))))
+      eventually(shown(face)) shouldBe true
+      fx(letter(face).visible()) shouldBe false
+      fx(everyui.image.ImageBudget.megabytes @= 0.0)
+      fx {
+        ImageView.showing(face, false)
+        ui.children -= face
+      }
+      // its file gone, and the copy kept of it
+      new File(url.stripPrefix("file://")).delete()
+      fx(everyui.render.Host.forgetImage(url))
+      fx(ui.children += face)
+      // another that fails, asked for after it: once that is answered, the face's has been
+      var settled = false
+      fx(everyui.render.Host.imageThen("file:///nowhere/after/lost.png")(_ => settled = true))
+      eventually(settled) shouldBe true
+      fx(letter(face).visible()) shouldBe true
+      fx(face.backgroundColor()) shouldBe ada.colour
+      // there again: drawn as the face next comes on the screen, the letter hidden
+      logo("lost")
+      fx(ui.children -= face)
+      fx(ui.children += face)
+      eventually(!fx(letter(face).visible())) shouldBe true
+      fx(face.backgroundColor()) shouldBe Color.Clear
+      fx(everyui.image.ImageBudget.megabytes @= everyui.image.ImageBudget.byDevice())
+    }
   }
 
   "A picker's row" should {

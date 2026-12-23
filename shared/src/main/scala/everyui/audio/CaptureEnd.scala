@@ -13,6 +13,14 @@ object CaptureEnd {
   case object Unavailable extends CaptureEnd
   /** The microphone went away while it was recording: unplugged, or taken by the system. */
   case object Lost extends CaptureEnd
-  /** Anything else, as the platform put it. */
+  /** Anything else: `message` is for the person, in the language in use (`Words`), and what the platform said of it is
+    * in the log. (0.1.107; before, the platform's own words) */
   case class Failed(message: String) extends CaptureEnd
+
+  /** What the platform said of a capture it could not make or go on with (an exception, a code), told to the log, and
+    * the end the person is told of in its place. */
+  private[everyui] def broke(detail: String): CaptureEnd = {
+    everyui.scribe.warn("The microphone failed: " + detail)
+    Failed(everyui.i18n.Words("audio.microphoneFailed"))
+  }
 }

@@ -186,6 +186,8 @@ class TableView(table: MdBlock.TableBlock, ctx: MarkdownContext, width: => Doubl
     if (i >= 0 && i < all.size) all(i) else this
   }
 
+  def markText(i: Int): Option[RichText] = cells.flatten.lift(i)
+
   // a cell drawn: its words on one line where its column has room, else wrapped to the column
   private def cell(shown: List[TextRun], r: Int, c: Int): RichText = new RichText {
     font.size @= points

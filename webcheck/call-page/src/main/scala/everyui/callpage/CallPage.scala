@@ -10,13 +10,15 @@ import everyui.ui
   * change, and `preview camera <state>` and `preview mic <state>`. `?case=dialog` is EveryUI's ask for them as Qt
   * puts it up instead (`DialogPage`, for DialogReturnCheck), and `?case=scale` a `ScaleControl` (`ScalePage`, for
   * ScaleClickCheck), and `?case=e2ee` a call encrypted end to end (`E2eePage`, for CallEncryptionCheck, 0.1.99), and
-  * `?case=links` a transcript with a link (`LinksPage`, for LinkMenuCheck, 0.1.100). */
+  * `?case=links` a transcript with a link (`LinksPage`, for LinkMenuCheck, 0.1.100), and
+  * `?case=passage` one with passages highlighted (`PassagePage`, for PassageCheck, 0.1.107). */
 object CallPage {
   def main(args: Array[String]): Unit =
     if (Platform.launchArg("case") == "dialog") DialogPage.run()
     else if (Platform.launchArg("case") == "scale") ScalePage.run()
     else if (Platform.launchArg("case") == "e2ee") E2eePage.run()
     else if (Platform.launchArg("case") == "links") LinksPage.run()
+    else if (Platform.launchArg("case") == "passage") PassagePage.run()
     else devices()
 
   private def devices(): Unit = {

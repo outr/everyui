@@ -1,16 +1,43 @@
 package everyui.chat
 
+import scala.concurrent.duration.FiniteDuration
+
 /** How a transcript's entries run together: consecutive messages by the same author are one group, with the avatar and
-  * name on the first alone, and a separator goes in wherever the day changes between one dated entry and the next. */
+  * name on the first alone, and a separator goes in wherever the day changes between one dated entry and the next.
+  * Which entries lead a group is a transcript's rule (`Transcript.grouping`), EveryUI's own (`standard`) by default. */
 object Grouping {
-  /** Whether `entry`, coming after `previous`, starts a group of its own: anything but a message by the same author
-    * (by id: two people can share a name) straight after one of theirs. A message sent elsewhere or come from elsewhere
-    * (`ChatEntry.Message.direction`) is a group of its own, never joined to its author's messages either side. */
+  /** Whether `entry`, coming after `previous`, starts a group of its own by author and direction alone: anything but a
+    * message by the same author (by id: two people can share a name) straight after one of theirs. A message sent
+    * elsewhere or come from elsewhere (`ChatEntry.Message.direction`) is a group of its own, never joined to its
+    * author's messages either side. */
   def leads(previous: Option[ChatEntry], entry: ChatEntry): Boolean = (previous, entry) match {
     case (Some(p: ChatEntry.Message), m: ChatEntry.Message) =>
       p.author.id != m.author.id || p.directionNow.nonEmpty || m.directionNow.nonEmpty
     case _ => true
   }
+
+  /** `leads`, and a message more than `gap` after the one straight before it (`apart`) leads again, with its name,
+    * face and time: the gap is between neighbours, never from the group's first message. None never parts them by
+    * time. */
+  def leads(previous: Option[ChatEntry], entry: ChatEntry, gap: Option[FiniteDuration]): Boolean =
+    leads(previous, entry) || apart(previous, entry, gap)
+
+  /** Whether `entry` came more than `gap` after `previous`: both with a time (`ChatEntry.time`), and a gap given. */
+  def apart(previous: Option[ChatEntry], entry: ChatEntry, gap: Option[FiniteDuration]): Boolean =
+    (previous.flatMap(_.time), entry.time, gap) match {
+      case (Some(before), Some(at), Some(g)) => at - before > g.toMillis
+      case _ => false
+    }
+
+  /** EveryUI's rule with `gap`: by author and direction, and parted by time (`leads(previous, entry, gap)`). */
+  def byAuthorAndGap(gap: Option[FiniteDuration]): (Option[ChatEntry], ChatEntry) => Boolean =
+    (previous, entry) => leads(previous, entry, gap)
+
+  /** EveryUI's own rule, every transcript's by default (`Transcript.defaults.grouping`): `byAuthorAndGap` with the gap
+    * of the transcript asking (`Transcript.groupGap`), or asked outside one, every transcript's
+    * (`Transcript.defaults.groupGap`). */
+  val standard: (Option[ChatEntry], ChatEntry) => Boolean =
+    (previous, entry) => leads(previous, entry, Transcript.defaults.groupGap())
 
   /** `entries` with a separator before the first entry of each day: `dayOf` says which day an entry falls on (none for
     * one with no time, which takes no separator and changes no day), and `separator` makes the one for a day, which is

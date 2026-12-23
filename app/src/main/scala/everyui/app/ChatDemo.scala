@@ -13,9 +13,14 @@ import everyui.ui
 import everyui.util.Clock
 import reactify.*
 
-/** A group room in `everyui.chat.ChatView`: three people (one of them you, one writing in Arabic) and two agents, with
-  * 2000 earlier entries to scroll back through, fetched a hundred at a time. Once it opens, timers play a conversation:
-  * an agent thinks, messages The Oracle (the words it sent arriving after it starts, and failing), runs a tool that
+/** A group room in `everyui.chat.ChatView`, under a switch across the top that draws it as bubbles, plain rows or
+  * compact (`Transcript.looks`, set as `Transcript.conversationLook`), live, the rows in sight drawn again and the
+  * place kept (`look=rows` or `look=compact` to open in one; `chat look <name>` logged as it changes). Its opening
+  * holds every kind of row each look places: messages from several people and agents and your own, reasoning, tool
+  * calls, a card of the app's (`ChatEntry.Custom`), notes with their times, the day's separator, somebody at work,
+  * mentions (`ChatView.mentions`) and highlighted questions. The room: three people (one of them you, one writing in
+  * Arabic) and two agents, with 2000 earlier entries to scroll back through, fetched a hundred at a time. Once it
+  * opens, timers play a conversation: an agent thinks, messages The Oracle (the words it sent arriving after it starts, and failing), runs a tool that
   * succeeds and one that fails, and streams a long reply while the status bar shows who is working; another asks for
   * approval with a card of its own. Before them, tool calls led by The Oracle's portrait (with the message sent, cut
   * to three lines), a search icon and a terminal icon (with the command), and a call watching a CI run that never
@@ -35,11 +40,11 @@ import reactify.*
   * (`ChatEntry.Message.actions`) setting it aside, as Scout's already is, and asks three more in a long reply,
   * each highlighted where it is (`ChatEntry.Message.highlights`), the words under it counting them and bringing each
   * into view in turn (`jump=<n>` presses them n times, a second apart). `turns=1` shows a turn header naming the
-  * message of yours each reply answers (`Transcript.turnHeader`). `working=inline` shows who is working in the transcript
-  * (`ChatView.workingInline`) rather than over the composer, the release notes' worker with a long brief, cut to three
-  * lines. Helper's first message links a file shared in the room (`demo-file:plan.md`), which the app answers
-  * (`Link.handle`), logging `chat file plan.md`. Last, Helper's reply to another session and a message come
-  * from one say so over their words (`ChatEntry.Message.direction`), and Helper asks a question answered by a chip
+  * message of yours each reply answers (`Transcript.turnHeader`). Who is working shows in the transcript, a row each
+  * (`ChatView.workingInline`: Layla from the start), the release notes' worker with a long brief, cut to three lines;
+  * `working=bar` shows them over the composer instead. Helper's first message links a file shared in the room
+  * (`demo-file:plan.md`), which the app answers (`Link.handle`), logging `chat file plan.md`. Last, Helper's reply to
+  * another session and a message come from one say so over their words (`ChatEntry.Message.direction`), and Helper asks a question answered by a chip
   * under it (`ChatEntry.Message.replies`), and two more with a group of chips each, every press logged (`chat reply
   * <id> <label>`); `answer=1` presses the first of each group a second on, and `still=1` leaves the conversation as it
   * opens, nothing played. In `queue=1` where the message is sent from is a
@@ -121,8 +126,14 @@ object ChatDemo {
     }
     chat.rails @= railed
     chat.workingInline @= inline
+    // the look the conversation is drawn in, chosen at the top: under it, the conversation
+    val switch = lookSwitch(chat)
+    chat.position.top := switch.size.height()
     chat.size.width := ui.size.width()
-    chat.size.height := ui.size.height()
+    chat.size.height := math.max(0.0, ui.size.height() - switch.size.height())
+    chat.mentions @= Set("Sam", "Helper")
+    // somebody at work from the start, in the transcript's own row unless `working=bar`
+    working @= Vector(Working("w-layla", layla, "checking the Arabic release notes", start - 90000L))
     field.submitted.attach { text =>
       if (text.trim.nonEmpty) {
         field.value @= ""
@@ -144,6 +155,7 @@ object ChatDemo {
       chat.onAuthor @= Some((p: AuthorPressed) =>
         Platform.log("chat author " + p.participant.id + " " + p.messageId.getOrElse("-")))
     if (Platform.launchArg("more") == "1") more(chat)
+    ui.children += switch
     ui.children += chat
     chat.focus()
     composer match {
@@ -294,7 +306,80 @@ object ChatDemo {
     "#05a2c2", "#0090ff", "#3e63dd", "#8e4ec6", "#d6409f", "#a18072").map(Color.fromHex)
 
   private def railed: Boolean = Platform.launchArg("rails") == "1"
-  private def inline: Boolean = Platform.launchArg("working") == "inline"
+  private def inline: Boolean = Platform.launchArg("working") != "bar"
+
+  /** The ready-made looks the switch at the top chooses from, each in one line, and what each is called. */
+  def looks: Vector[(String, ConversationLook)] = Vector(
+    "Bubbles" -> Transcript.looks.bubbles,
+    "Plain rows" -> Transcript.looks.plainRows,
+    "Compact" -> Transcript.looks.compact)
+  // the look to open in: `look=rows` or `look=compact`, else bubbles
+  private def lookAtStart: Int = Platform.launchArg("look") match {
+    case "rows" => 1
+    case "compact" => 2
+    case _ => 0
+  }
+
+  // a segmented switch across the top choosing the conversation's look (`Transcript.conversationLook`), live: the rows
+  // in sight drawn again, the place scrolled to kept. The arrows go along it, and Down into the transcript. Logs
+  // `chat look <name>` as it changes.
+  private def lookSwitch(chat: ChatView): Container = {
+    val chosen: Var[Int] = Var(lookAtStart)
+    val choices = looks.zipWithIndex.map { case ((name, _), i) => new Choice(name, chosen() == i, () => chosen @= i) }
+    val forward = if (Direction.rtl()) everyui.event.Key.ArrowLeft else everyui.event.Key.ArrowRight
+    val back = if (Direction.rtl()) everyui.event.Key.ArrowRight else everyui.event.Key.ArrowLeft
+    choices.zipWithIndex.foreach { case (c, i) =>
+      if (i > 0) c.exitFocus(back, choices(i - 1))
+      if (i < choices.length - 1) c.exitFocus(forward, choices(i + 1))
+      c.exitFocus(everyui.event.Key.ArrowDown, chat.transcript.list)
+    }
+    val line = Row(6.0, middle = true)(choices*)
+    line.semantics @= everyui.component.types.Semantics("radiogroup", label = "Conversation look")
+    val bar = new Container {
+      size.width := ui.size.width()
+      size.height @= 44.0
+      backgroundColor := Theme.surface()
+      children += line
+    }
+    line.position.left := (bar.size.width() - line.size.width()) / 2.0
+    line.position.top := (bar.size.height() - line.size.height()) / 2.0
+    def chose(i: Int): Unit = {
+      chat.transcript.conversationLook @= looks(i)._2
+      Platform.log("chat look " + looks(i)._1)
+    }
+    if (chosen() != 0) chose(chosen())
+    chosen.attach(chose)
+    bar
+  }
+
+  // a card of the app's own in the conversation (`ChatEntry.Custom`): the build that is out, with a button of its own
+  private def buildCard(): Component = {
+    val title = new TextView {
+      content @= "Release candidate 2.0.0-rc1"
+      font.size @= 13.5
+      font.weight @= FontWeight.SemiBold
+      color := Theme.text()
+    }
+    val said = new TextView {
+      content @= "Built 8 minutes ago · 412 of 413 tests pass"
+      font.size @= 12.5
+      color := Theme.muted()
+    }
+    val open = new Button("Open the build", () => Platform.log("chat card open"))
+    val column = Column(6.0)(title, said, open)
+    val card = new Container {
+      size.width @= 320.0
+      size.height := column.size.height() + 24.0
+      radius @= 12.0
+      borderWidth @= 1.0
+      borderColor := Theme.border()
+      backgroundColor := Theme.raised()
+      children += column
+    }
+    column.position.left @= 12.0
+    column.position.top @= 12.0
+    card
+  }
   // `tables=1`: messages after the opening's, each holding a table, narrow (it fits) and wide (a long path in it
   // scrolls it sideways), with a link in each, for touches that begin on a table's body
   private def tables(start: Long): Vector[ChatEntry] = if (Platform.launchArg("tables") != "1") Vector.empty else
@@ -382,6 +467,9 @@ object ChatDemo {
     ChatEntry.message("o1", sam, self = false, "Morning! Where are we with the release?", Some(start - 540000L)),
     ChatEntry.message("o2", sam, self = false, "I need the notes by noon.", Some(start - 530000L)),
     ChatEntry.message("o3", you, self = true, "Close. Helper, can you check what is left?", Some(start - 300000L)),
+    // Helper's reasoning before it answers, done
+    ChatEntry.thinking("t0", start - 295000L, "Sam needs the notes by noon. I should read the open issues and the " +
+      "last test runs before I say what is left.", Some(6000L)),
     ChatEntry.message("o4", helper, self = false, "On it. I'll look through the open issues and the test runs first, as [the plan](demo-file:plan.md) says.",
       Some(start - 280000L), meta = Some("model small · 212 tokens · 1.4s")),
     timed(ChatEntry.activity("o-msg", "Message to The Oracle", ActivityStatus.Succeeded,
@@ -403,7 +491,12 @@ object ChatDemo {
     timed(ChatEntry.activity("o-ar", "قرأت `src/A.scala` و**عدّلت** سطرًا واحدًا", ActivityStatus.Succeeded,
       time = Some(start - 254000L)), 40L),
     ticking(ChatEntry.activity("o-watch", "Watching CI run 413", time = Some(start - 250000L))),
+    // a card of the app's own, among the rest
+    ChatEntry.custom("o-build", () => buildCard(), Some(start - 245000L)),
     ChatEntry.message("o5", layla, self = false, "صباح الخير! هل ملاحظات الإصدار جاهزة؟", Some(start - 240000L)),
+    // mentions, drawn as such (`ChatView.mentions`)
+    ChatEntry.message("o6", scout, self = false, "@Sam the draft of the notes is in the plan. @Helper, can you check " +
+      "its links before noon?", Some(start - 230000L)),
     setAside(ChatEntry.message("q0", scout, self = false, "Should the notes mention the old sync API, or leave it for 2.1?",
       Some(start - 200000L))),
     asks(ChatEntry.message("q1", helper, self = false,

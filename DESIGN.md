@@ -1769,10 +1769,10 @@ found by name; `DBusSocket`, `LocalLock` and `SecureRandom` over POSIX).
 | `eui_listen`, `eui_focus`, `eui_after`, `eui_next_frame` | events, focus, timers from any thread, the frame clock (Wayland's frame callbacks, else a timer at the screen's rate) |
 | `eui_clipboard_set/get`, `eui_open_url`, `eui_file_dialog(_close)`, `eui_keep_running`, `eui_screen_area`, `eui_popup`, `eui_announce`, `eui_zone_offset/next`, `eui_collate` | the platform: QClipboard, QDesktopServices, Qt's own file dialog where there is no portal, the tray's needs, AT-SPI announcements, QTimeZone, QCollator |
 | `eui_media_tracks/info` | a player's tracks and diagnostics (none, and a failure saying why, without everyui-qt-media) |
-| `eui_media_install`, `eui_audio_*` | everyui-qt-media's: its players put in the tree; voice audio in and out (QAudioSource, QAudioSink) |
+| `eui_media_install`, `eui_audio_*` | everyui-qt-media's: its players put in the tree; voice audio in and out (QAudioSource, QAudioSink; with an app's `desktopCanceller`, in through PipeWire's echo-cancel module loaded in the process, libpipewire opened at run time) |
 | `eui_plain_tips` | Qt's own plain tips (a node's EUI_TOOLTIP) held back while EveryUI draws a tip (`Tooltip`, through `Gestures.plainTips`), the one showing hidden: a component's rich tip is the only tip over it, whatever its parts' or a neighbour's plain tips are |
 | `eui_snapshot`, `eui_picture`, `eui_free_bytes` | PNGs of a node or the window, and of a picture or figures |
-| `eui_screenshot`, `eui_frames_*`, `eui_calls`, `eui_now`, `eui_test_key/click/type`, `eui_test_tooltip` | test hooks: input to the app's own nodes, never the system's |
+| `eui_screenshot`, `eui_frames_*`, `eui_calls`, `eui_now`, `eui_instructions`, `eui_test_key/click/type`, `eui_test_tooltip` | test hooks: input to the app's own nodes, never the system's |
 
 ### Drawing
 
@@ -2688,7 +2688,11 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
   pixels, so it is drawn pixel for pixel; a layer's texture is taken as the frame is drawn, so its first frame is never
   empty. Qt puts the layer's source and effect in the item's parent right after it, and moves them only as the item
   moves: a box's children are stacked together, each item with its layer's items (`restackChildren`), so nothing stacked
-  after it comes between the item and its effect. A layer's texture is drawn again only as something in it changes, so whatever
+  after it comes between the item and its effect. What is put in the window
+  from out of it is brought up to date whole, all it holds with it, before anything else touched (`View::inserted`'s `back`,
+  `putAside`): a change to what is in no window is told to no view, so a row taken out, changed and put back in one turn
+  (a Composer's Stop and Send, with every reply) kept the item of a child it no longer held, and showed a child put back
+  without the words it had let go of. QtPutBackSpec. A layer's texture is drawn again only as something in it changes, so whatever
   its texture came to hold stayed on the screen: Voidcraft's desktop (0.1.83, Qt 6.12.1, KDE, 2026-12-07) showed a
   Monaco tab's code blurred and squeezed into its theme's glow (a box blurred and cut round) until Chromium drew a fresh
   frame. An effect can now be renewed (`EuiEffectItem::renew`): before it is next drawn its layer is marked to be drawn
@@ -2895,6 +2899,15 @@ what the system hands the window.
   of the app's windows keeps its own (QtWindowFocusSpec, both renderers, `eui_test_window_away`). The JavaFX desktop
   kept it already (its field is no longer `focused` while the window is away, but stays the scene's focus owner, and
   TextInput's hand-off to the window acts only on a focused field): WindowAwaySpec holds it there.
+- **The two focuses kept the same** (0.1.107, `InputView.typedIn`, every platform). An editor given
+  Qt's focus while the layer refuses it (a dialog up: Qt hands it to the next editor as what had it leaves the window) is
+  settled a turn later: it has the layer's focus where nothing else does, else gives Qt's back; left, it was typed into
+  and its keys did nothing. A dialog a click opened gives the focus back to the field that click took the caret from
+  (`WindowFocus.before`; a button takes none itself): the layer had nothing to go back to, and the leaving editor's
+  FocusOut puts Qt's on the root, so letters went nowhere. A field focused before its window is shown keeps it
+  (`eui_run` gives it to the root only where nothing has it). And Qt's focus is given again to the editor the layer still has it on, where Qt took
+  it off by itself: after a press a drag took (a scrollbar's), and as an editor out of use (disabled, which Qt clears
+  the focus of) is back in use. QtSuggestSpec (both renderers), ComposerFocusSpec on the JavaFX desktop.
 - **Editors drawn as they repaint themselves** (`QuickEditors`). An editor's item is a picture of its widget's own paint
   (both grounds, as words are), made again when its editing engine asks to be drawn: QLineEdit's line control
   (`updateNeeded`) and QPlainTextEdit's text control (`updateRequest`), QObject children reached by their signals'
@@ -3492,9 +3505,12 @@ rhi <0|1> check <ms> <how> window <ms>, <ms> after the process began` (`eui_star
 QApplication's, the renderer drawing, whether raster's widgets go through the RHI, quick's check and how it was answered:
 `platform`, `api`, `qt`, `probe` or `asked`, and the first QuickView's making). QtLaunchSpec's "A chat app's first
 window under the quick renderer" launches `--demo=startup` to its first paint three times under each renderer,
-interleaved, and holds quick's model to no RHI (raster's to the RHI, the example having embeds), quick's least `init`
-within 100 ms of raster's and its least first paint within 250 ms of raster's. Those margins are for Xvfb with Mesa's
-llvmpipe, where Qt keeps GL to one thread (Qt Quick's basic loop: the first frame on the drawing thread); on the GPU the
+interleaved, and holds quick's model to no RHI (raster's to the RHI, the example having embeds), and quick's least work to
+raster's: in `eui_init` 700 million instructions over it at the most, in building the content 1.5 times it, and from
+there to the first paint 3,700 million over it (0.1.107; 280 million, 1.0 times and 2,000 million as measured). Work, not
+time (`eui_instructions`, the kernel's count for the drawing thread and those it starts, in the log's `work`): the same
+launch is the same instructions to 0.2% under any load, where its time differed by more than the margins it was held to
+until then (100 ms and 250 ms). Those margins are for Xvfb with Mesa's llvmpipe, where Qt keeps GL to one thread (Qt Quick's basic loop: the first frame on the drawing thread); on the GPU the
 numbers to read are Voidcraft's: `--demo=startup --measure=1` and Voidcraft's own launch on NVIDIA (X11 and Wayland),
 quick against raster, 0.1.80 against this.
 
@@ -4676,8 +4692,13 @@ bodies, dashboards and the pages a terminal opens "In Voidcraft":
   MP4's, H.264's, H.265's or AAC's. Before 2026-12-02 it asked once a type in an event loop of its own, up to fifteen
   seconds, the engine started for it: a nested loop, which could run anything that was waiting inside the asking. Qt's binaries, and so the bundle, are built without the codecs a licence is owed for,
   a distribution's (Arch's) often with them, so the build is asked rather than a list kept. `PlayIn.VideoView` is Qt
-  Multimedia's FFmpeg (`eui_media_plays`, QMediaFormat's decodable formats and codecs: an MP4 needs H.264, H.265 or
-  AV1, an M4A AAC). A WebView given a sound or a video its engine cannot play (shared, every backend: its type by
+  Multimedia's FFmpeg (`eui_media_plays`): its reader of the container and a decoder of the codecs such a file is made
+  with (an MP4 needs H.264, H.265 or AV1, an M4A AAC), asked of the very FFmpeg the players use, its functions found at
+  run time through Qt's plugin (`Decoding`). Not QMediaFormat's decodable formats, which it was until 0.1.107: Qt's
+  FFmpeg backend lists what the build can encode as what it can decode (qffmpegmediaformatinfo.cpp), and the FFmpeg in
+  Qt's binaries has no encoder of MP3, Vorbis, Opus or Theora and only NVENC's and VA-API's of H.264, H.265, VP8, VP9 and
+  AV1, so MP3 and Ogg were told no, and MP4 and WebM by the machine's card. It still answers under GStreamer. QtCanPlaySpec
+  plays a file of each kind beside the answer. A WebView given a sound or a video its engine cannot play (shared, every backend: its type by
   `Files.typeOf`, a `Files.source`'s as given, a `data:` address's own, else its extension) does not load it, which in
   Qt WebEngine would download it: `problem` is `WebProblem.CannotPlay(type)` and the view shows the words ("This can't
   be played here.") on the theme's ground, a page of its own.
@@ -4919,13 +4940,19 @@ So a clear page under a hole shows black, not what is behind; only on top is it 
 top it covers every overlay. No arithmetic in the hole gets both (the texture under it is drawn unblended, so the store
 there can only add to it, never lie beneath it). What is done instead (everyui_qt_web.cpp, `seeThrough`):
 
-- **Who asks.** An embed whose own box's ground is set and has alpha (a terminal on a translucent theme; an embed
+- **Who asks.** A WebView drawn `clear` (since 0.1.107); an embed whose own box's ground is set and has alpha (a terminal on a translucent theme; an embed
   with no ground set keeps the colour, so `MonacoEditor(transparent = true)` asks by setting `backgroundColor` to
-  `Color.Clear`). Never a call's tile, and not a WebView drawn `clear`: laid over the window that way its page first
-  showed its ground over a colour of its own, neither the boxes under it nor the colour it sits on, and came right only
-  once something had covered it and gone (QtSeeThroughSpec found it; its background set clear before the page loaded,
-  after, its view's fill, its stacking redrawn: none of them was it). So it is drawn as before, on the colour it sits
-  on, and `WebView.whyNotSeenThrough` says so under raster.
+  `Color.Clear`). Never a call's tile.
+- **Its clear colour held (0.1.107).** Laid over the window, a clear WebView's page first showed its ground over a colour
+  of its own (#4473e3 where the blend over the red box is #6558a6), and came right only once something had covered it
+  and gone. The page's own ground was drawn twice. As a page's frame comes, Chromium takes the root's background for the
+  view's (RenderWidgetHostViewBase: a content background goes before the one the app gave), and Qt WebEngine clears the
+  picture's QQuickWidget to it (UpdateBackgroundColor, SetClearColor), so the page's 70% blue was blended over the same
+  blue at 70%: 9% of the red showed, not 30%. Under quick the item clears nothing. `holdClear` hears the widget's
+  window change its colour (QQuickWindow::colorChanged) and sets it back at once, before a frame is drawn, then its
+  stacking, which Qt WebEngine sets by the colour it meant. An embed's guest is held too, whose page may lay a ground on
+  its root as well. Chromium's own compositor is not reached so: a page that changes its root from an opaque ground to a
+  translucent one after it has loaded is still blended over the opaque one.
 - **Seen through while uncovered.** Its page's background clear, its picture's widget left on top (`under` keeps the
   attribute on the QQuickWidget), so it is blended over the store, which holds the window's pixels under it, the box's
   own translucent ground among them.

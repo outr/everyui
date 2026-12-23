@@ -199,6 +199,9 @@ void eui_select(uint64_t node, int32_t start, int32_t end);
 void eui_measure_text(uint64_t node, double wrap, double *width, double *height);
 // which of a text node's styled runs has its letters under x, y in its box (the app's units), -1 for none
 int32_t eui_run_at(uint64_t node, double x, double y);
+// where the words of its runs from character `from` up to `to` are drawn, in its box: x, y, width and height of a box for
+// each stretch of a line, up to `room` boxes, and how many there are
+int32_t eui_run_boxes(uint64_t node, int32_t from, int32_t to, double *out, int32_t room);
 // styled runs of words, in place of a text node's words (flags: 1 italic, 2 underline, 4 strike, 8 its own letter
 // spacing); a run with a picture is the picture, an em and a quarter square; a link is heard as EUI_LINK
 // the tracks a node runs on its own, a line each: "property seconds delay at:a:b ...", position, rotation, opacity or
@@ -274,8 +277,9 @@ char *eui_media_info(uint64_t node, int32_t field);
 // the optional everyui-qt-media (everyui_qt_media.cpp, Qt Multimedia): its players installed in the tree, before any
 // is made (without it a player is a box, and a source set on it fails at once, EUI_MEDIA "error"); and voice audio,
 // 16-bit mono PCM: a capture from the default microphone (EUI_SOUND with a its number and b the frames
-// waiting, read with eui_audio_read), and an output to the default speakers (EUI_SOUND every 20 ms while it plays, a its
-// number and b the frames played since it opened or was flushed)
+// waiting, read with eui_audio_read, or -1 where what it is has changed, eui_audio_in_now), and an output to the
+// default speakers (EUI_SOUND every 20 ms while it plays, a its number and b the frames played since it opened or was
+// flushed)
 void eui_media_install(void);
 // whether a player (everyui-qt-media) plays a sound or a video of a content type, by what its FFmpeg decodes: 1 or 0
 int32_t eui_media_plays(const char *kind);
@@ -297,7 +301,13 @@ int32_t eui_audio_capturable(void);
 int32_t eui_audio_playable(void);
 int32_t eui_audio_known(void);
 void eui_audio_prepare(void);
-uint64_t eui_audio_in(int32_t rate, int32_t *opened);
+// whether what the speakers play can be taken out of a capture here (Linux, PipeWire with its echo-cancel module and that
+// module's WebRTC plugin): 1 or 0
+int32_t eui_audio_cancels(void);
+// a capture at `rate`, its echo cancelled where `echo` and it can be: its number, 0 where none opens. now[0] the rate it
+// runs at, now[1] whether its echo is cancelled: 1, 0, or -1 (nothing heard yet to say so: EUI_SOUND's -1 tells)
+uint64_t eui_audio_in(int32_t rate, int32_t echo, int32_t *now);
+void eui_audio_in_now(uint64_t capture, int32_t *now);
 int32_t eui_audio_read(uint64_t capture, int16_t *out, int32_t capacity);
 void eui_audio_in_stop(uint64_t capture);
 uint64_t eui_audio_out(int32_t rate);
@@ -376,6 +386,10 @@ void eui_turns_record(int32_t on);
 size_t eui_turns_read(double *out, size_t capacity);
 uint64_t eui_calls(void);
 double eui_now(void);
+// how many instructions (user space) the calling thread and every thread started from it since the first call have run,
+// 0 at that first call; -1 where the kernel does not count them for the process (not Linux, a virtual machine without
+// the processor's counters, perf_event_paranoid above 2)
+double eui_instructions(void);
 int32_t eui_test_key(const char *name, int32_t pressed);
 // a key pressed and released with modifiers held (1 Control, 2 Meta, 4 Alt, 8 Shift), as eui_test_key tells it
 int32_t eui_test_chord(const char *name, int32_t modifiers);

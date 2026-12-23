@@ -27,8 +27,12 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
   private var railOn: Boolean = true
   // what the app drew in the room before the row, where it drew something
   private var gutterView: Option[Component] = None
+  // where the view sits in it under the conversation's look (`ConversationLook.rows`): as it is, for most
+  private var place: RowPlace = RowPlace.asIs
 
-  size.height := view().map(_.size.height()).getOrElse(0.0)
+  size.height := view().map { v =>
+    if (place.still) v.size.height() else math.max(0.0, v.size.height() + place.above + place.below)
+  }.getOrElse(0.0)
   backgroundColor := (if (current() && cursorShown()) FocusLook.fillOf(Theme.accent().withAlpha(0.08)) else Color.Clear)
   borderWidth := (if (current() && cursorShown()) 1.0 else 0.0)
 
@@ -62,12 +66,22 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
       madeFor = wanted
       madeLeading = leading
       handed = None
+      place = wanted.map(transcript.rowPlace).getOrElse(RowPlace.asIs)
       // laid out once it is in the row: in the page, where the web reads its sizes with the rest of the turn's, rather
       // than part by part as it is made out of it, each read laying the page out again
       everyui.layout.LayoutPass.batch {
         val made = wanted.map(e => transcript.viewFor(e, leading, this))
         made.foreach { v =>
-          v.position.left := ListRow.along(transcript.gutter(), v.size.width(), size.width())
+          if (place.still) v.position.left := ListRow.along(transcript.gutter(), v.size.width(), size.width())
+          else {
+            // (moved along by where the look starts it, from where its view does; and down by the room over it)
+            val p = place
+            def from: Double =
+              if (p.faceInLine) transcript.transcriptLook.side else transcript.transcriptLook.indent(inner)
+            v.position.left := ListRow.along(transcript.gutter() + p.start.map(s => s(full) - from).getOrElse(0.0),
+              v.size.width(), size.width())
+            v.position.top @= p.above
+          }
           children += v
         }
         // what the app draws in the room before the row (`parts.gutter`), where it draws something
@@ -86,8 +100,14 @@ class ChatRow(transcript: Transcript) extends ListRow[ChatEntry] {
     }
   }
 
-  /** How wide the view is: the row, less the room kept for the rails. */
-  private[chat] def inner: Double = size.width() - transcript.gutter()
+  /** How wide the view is: the row, less the room kept for the rails (as wide as the look lays its kind out in,
+    * `RowPlace.width`, where it says). */
+  private[chat] def inner: Double = if (place.width.isEmpty) full else place.width.get(full)
+  /** Whether somebody at work is drawn with their face in their name's line, from the side margin, whatever the width
+    * (`RowPlace.faceInLine`). */
+  private[chat] def faceInLine: Boolean = place.faceInLine
+  // the row, less the room kept for the rails
+  private def full: Double = size.width() - transcript.gutter()
 
   // ---- a rail (ChatEntry.rail): its line made the first time the row shows one, so others have none ----
   /** The line down the row's start edge in its entry's rail colour, the row's whole height (the space above the entry

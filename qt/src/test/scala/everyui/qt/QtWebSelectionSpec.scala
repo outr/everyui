@@ -65,9 +65,6 @@ class QtWebSelectionSpec extends AnyWordSpec with Matchers {
     val kind = if (sandboxed) "sandboxed" else "unsandboxed"
     s"A selection in an $kind WebView under the $renderer renderer, in an active window" should {
       "be drawn inactive after a press outside the page, and active again after a press back in it" in {
-        // (the JVM's web library is built with Qt 6.4, the oldest supported, which cannot reach a page's frame from raster:
-        // there a sandboxed page's first press is still a race, everyui_qt_web's PressScript, QtWebPressSpec)
-        if (sandboxed && renderer == "raster" && !SpecApps.native) pending
         val dir = new File(root, renderer + "/" + kind)
         val shot = (name: String) => new File(dir, name + ".png")
         // (pressed in the page below its line, through the window as a person's press comes; then on the band above it,

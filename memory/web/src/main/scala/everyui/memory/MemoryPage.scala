@@ -49,6 +49,9 @@ object MemoryPage {
 
   def main(args: Array[String]): Unit = {
     MemoryCases.clip = wav()
+    // the marks for "no piece" and "EveryUI's own", which every transcript shares and none lets go of: made before
+    // anything is counted
+    val _ = (everyui.chat.MessagePieces.none, everyui.chat.MessagePieces.asOwn)
     val api = sjs.Dynamic.literal(
       cases = (() => listed): sjs.Function0[String],
       start = ((name: String) => MemoryCases.all.find(_.name == name).foreach { c =>

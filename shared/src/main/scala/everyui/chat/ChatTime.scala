@@ -24,6 +24,13 @@ object ChatTime {
     }
   }
 
+  /** When `time` was as a screen reader hears it with its entry, seen at `now`: its time of day ("7:02 AM"), with its
+    * date on another day than `now`'s. It does not count up as "now" and "5m" do, so a name holding it holds still. */
+  def said(time: Long, now: Long): String = {
+    val day = LocalClock.date(time)
+    if (day == LocalClock.date(now)) clock(time) else DateText.monthDay(day.month, day.day) + " " + clock(time)
+  }
+
   /** How long ago `time` was, seen at `now`, as a list of conversations says it beside each one: under a minute "now",
     * then "5m", "3h", and "2d" within the week, and after that its date in numbers, the month and the day in the order
     * the language writes them ("9/16", "16/9"), with the year after them from another year ("9/16/25"). A time after

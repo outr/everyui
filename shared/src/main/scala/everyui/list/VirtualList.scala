@@ -153,6 +153,21 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   private var heights: Map[String, Double] = Map.empty
   /** How many rows' heights the list keeps, for a spec: one for each item drawn that is still in it. */
   private[everyui] def keptHeights: Int = heights.size
+
+  /** The heights its rows were drawn at forgotten, and its guesses (`estimate`) asked again: the rows are to draw at
+    * other heights (a transcript's conversation drawn in another look): those of the rows placed now kept until they are
+    * drawn again (each made again then, and heard at its new height), the rest guessed until they are drawn. The first
+    * row showing is kept where it is, or the end where it follows it (`followsEnd`). */
+  private[everyui] def forgetHeights(): Unit = if (ownHeights && (heights.nonEmpty || guesses.length > 0)) {
+    keepingPlace {
+      val showing: Set[String] = placed.values.flatMap(_.item().map(keyOf)).toSet
+      heights = heights.filter { case (k, _) => showing.contains(k) }
+      guesses = new Array[Double](0)
+      stale(0)
+    }
+    // (the rows placed read again once they are drawn, whatever they came out at)
+    later()
+  }
   private var tops: Array[Double] = Array(0.0)
   private var topsStale = false
   // the first row whose top may have moved, while `topsStale`

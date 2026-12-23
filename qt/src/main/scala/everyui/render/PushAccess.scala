@@ -29,6 +29,9 @@ object PushAccess {
 
   def deliver(data: Map[String, String]): Unit = ()
 
+  /** No push comes here, so there is no mark to hold one to (`Push.onlyFor`). */
+  def onlyFor(mark: String, done: Boolean => Unit): Unit = done(true)
+
   /** No push notifications to show one as (`Push.show`): answered at once, nothing shown. */
   def show(message: PushMessage, done: () => Unit): Unit = done()
 }

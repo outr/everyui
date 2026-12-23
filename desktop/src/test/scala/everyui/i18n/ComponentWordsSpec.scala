@@ -1,5 +1,6 @@
 package everyui.i18n
 
+import everyui.audio.CaptureEnd
 import everyui.chat.Composer
 import everyui.component.{Component, Container, IconButton, MediaTrack, Modal}
 import everyui.emoji.{CustomEmoji, EmojiWords}
@@ -35,6 +36,21 @@ class ComponentWordsSpec extends FxSpec {
       in("zh_Hant")(c.placeholder()) shouldBe "訊息"
       fx(c.placeholder @= "Ask anything")
       in("de")(c.placeholder()) shouldBe "Ask anything"
+    }
+  }
+
+  "A microphone that failed" should {
+    "say so in the language in use, with what the platform said of it in the log alone" in {
+      val was = everyui.scribe.forward
+      var logged = List.empty[String]
+      everyui.scribe.forward = (_, line) => logged = line :: logged
+      try {
+        val said = "AbortError: Failed to load worklet module script"
+        in("en")(CaptureEnd.broke(said)) shouldBe CaptureEnd.Failed("The microphone couldn't be used.")
+        in("de")(CaptureEnd.broke(said)) shouldBe CaptureEnd.Failed("Das Mikrofon konnte nicht verwendet werden.")
+        logged.count(_.contains(said)) shouldBe 2
+      }
+      finally everyui.scribe.forward = was
     }
   }
 

@@ -74,6 +74,7 @@ enum UI {
 func uiHooks() -> [V] {
     var all: [V] = [UI.tick, UI.key, UI.drive] + UI.resized + UI.schemes
     all.append(contentsOf: [Pictures.svg, Pictures.failed])
+    all.append(contentsOf: uiPictureRoots())
     all.append(contentsOf: uiPointerRoots())
     all.append(contentsOf: uiWebRoots())
     all.append(contentsOf: uiFieldRoots())
@@ -635,6 +636,31 @@ final class PictureView: UIImageView {
     var blurredFor = ""
     /// A look at its size is waiting for the turn to end (place, as it is resized).
     var looking = false
+    /// Told whether the picture asked for last is drawn (uiHearImage): the program's, a root of the collector while the
+    /// view lives (uiPictureRoots).
+    var told: V = .vNull
+    /// The views something listens to.
+    static let heard = NSHashTable<PictureView>.weakObjects()
+    /// (drawn, false) told, where something listens: the picture before it goes as another is asked for.
+    func tell(_ drawn: Bool) {
+        if rtIsFn(told) { RtGuard("a picture drawn", told, [.vBool(drawn), .vBool(false)]) }
+    }
+}
+
+func uiPictureRoots() -> [V] { PictureView.heard.allObjects.map { $0.told } }
+
+/// `f(drawn, false)` as the picture the view was given last comes (true) or fails (false); and nobody told any more.
+func uiHearImage(_ node: V, _ f: V) -> V {
+    guard let iv = view(node) as? PictureView else { return .vNull }
+    iv.told = f
+    PictureView.heard.add(iv)
+    return .vNull
+}
+func uiUnhearImage(_ node: V) -> V {
+    guard let iv = view(node) as? PictureView else { return .vNull }
+    iv.told = .vNull
+    PictureView.heard.remove(iv)
+    return .vNull
 }
 
 /// A picture decoded: its image (none where only its size was read), its natural size in pixels, the longer side in
@@ -971,6 +997,7 @@ func uiSetImageSource(_ node: V, _ uri: V) -> V {
     // (the same address decoded smaller stands in until it comes larger)
     if let p = Pictures.decoded.object(forKey: s as NSString) {
         showPicture(iv, p)
+        if p.image != nil { iv.tell(true) }
         if Pictures.enough(p, pictureSide(iv)) { return .vNull }
     }
     let ticket = iv.ticket
@@ -997,8 +1024,13 @@ func askPicture(_ iv: PictureView) {
     iv.waiter = Pictures.want(iv.uri, side) { [weak iv] p in
         guard let iv = iv, iv.ticket == ticket else { return }
         iv.waiter = 0
-        guard let p = p, p.image != nil else { return }
+        guard let p = p, p.image != nil else {
+            // (one drawn smaller, asked for larger, still is)
+            if iv.decoded?.image == nil { iv.tell(false) }
+            return
+        }
         showPicture(iv, p)
+        iv.tell(true)
         // decoded for a waiter that wanted less, or before the view grew: once more, at its size
         if !Pictures.enough(p, pictureSide(iv)) && !iv.askedAgain {
             iv.askedAgain = true

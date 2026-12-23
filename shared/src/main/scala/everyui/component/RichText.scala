@@ -62,6 +62,13 @@ class RichText(node: everyui.render.RenderNode = Nodes.richText()) extends Compo
     }
   }
 
+  /** Where its words from character `from` up to `to` (of its runs' words one after another, a picture's counted) are
+    * drawn, in its own box: a rectangle for each stretch of a line, in the order they read, several on one line only where
+    * it holds words of both directions; a picture reached is whole. None while it is not laid out, nor on a Roku or an
+    * Apple TV, whose labels do not say where their letters are. */
+  private[everyui] def wordBoxes(from: Int, to: Int): Vector[everyui.spatial.Rect] =
+    if (to <= from) Vector.empty else node.wordBoxes(from, to)
+
   whiteSpace @= WhiteSpace.Normal
   color := Theme.text()
   // measured again once a face its words wait for has loaded: code drawn in a fallback face first was narrower, and
