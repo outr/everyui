@@ -106,14 +106,14 @@ class ComposerRichField(minimum: Double, maximum: Double, points: Double, width:
     case Some(a) => a.field.exists(f => f.selection.start == 0 && f.selection.end == 0)
     case None => editor.selection() == RichRange.at(RichPos(0, 0))
   }
-  // read from the Markdown where it is edited as Markdown: a list item's marker on the caret's line, or a fence still
-  // open above it, as the document's place for a caret on a blank line after a list is still the list's end
+  // read from the Markdown where it is edited as Markdown: a list item's or a quote's marker on the caret's line, or a
+  // fence still open above it, as the document's place for a caret on a blank line after a list is still the list's end
   def inBlock: Boolean = editor.area match {
     case Some(a) =>
       val words = a.value()
       val caret = math.max(0, math.min(a.field.map(_.caret).getOrElse(words.length), words.length))
       val lineStart = if (caret <= 0) 0 else words.lastIndexOf("\n", caret - 1) + 1
-      val listed = RichTextEditor.marker(words.substring(lineStart, caret)).exists(m => !m.trim.startsWith(">"))
+      val listed = RichTextEditor.marker(words.substring(lineStart, caret)).nonEmpty
       var fences = 0
       var from = 0
       while (from < lineStart) {
@@ -124,10 +124,12 @@ class ComposerRichField(minimum: Double, maximum: Double, points: Double, width:
       }
       listed || fences % 2 == 1
     case None => editor.blockKind() match {
-      case BlockKind.Bullet(_) | BlockKind.Numbered(_) | BlockKind.Code(_) => true
+      case BlockKind.Bullet(_) | BlockKind.Numbered(_) | BlockKind.Quote | BlockKind.Code(_) => true
       case _ => false
     }
   }
+  // Shift+Enter there, where Enter sends: what the editor's own Enter does (`RichTextEditor.enter`)
+  override def goOn(): Unit = editor.enter()
   def spot: ComposerSpot = editor.area match {
     case Some(a) => ComposerSpot(a.value(), a.field.map(_.caret).getOrElse(a.value().length), first = true)
     case None =>

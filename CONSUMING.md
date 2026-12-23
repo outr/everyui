@@ -4392,9 +4392,16 @@ composer.formatting @= true      // the toolbar above the field; its Aa button t
   `RichTextEditor.keys`), and Markdown typed at a line's start: `1. `, `- `, `* `, `> ` and ```` ``` ````. At a caret a
   mark's key starts the mark there.
 - **`enterSends`** (`Var[Boolean]`, on by default): off, Enter starts a new line and Primary+Enter sends, in a plain
-  composer too. In the rich field, in a list or a code block, Enter goes on with it (the next item, its number one
-  more; a new line in the code), and Enter in an empty item, or on an empty last line of code, ends it; Primary+Enter
+  composer too. In the rich field, in a list, a quote or a code block, Enter goes on with it (the next item, its number
+  one more; a new line in the code), and Enter in an empty item, or on an empty last line of code, ends it; Primary+Enter
   still sends.
+- **Enter in a list sends** (0.1.106): with `enterSends` on and no touch keyboard, Enter sends in a list, a quote and
+  a code block too (completions, an input method and a reply coming as anywhere), and Shift+Enter there does what
+  Enter does with `enterSends` off: the next item, numbered or bulleted, an empty one ending the list; the quote going
+  on; a new line of the code. Outside one Shift+Enter is a new line, as before. It is `composer.goOn` in
+  `Composer.keys` (Shift+Enter, `ComposerAction.GoOn`, `ComposerInput.goOn()`), and `RichTextEditor.enter()` does what
+  the editor's Enter does where the caret is; a `RichTextEditor` on its own keeps Enter and Shift+Enter as they were.
+  `ComposerInput.inBlock` takes in a quote now.
 - **Grown, level with Send** (0.1.101): as the rich field grows its last line stays level with the controls beside
   it (Send, Aa), as a plain field's does; on the web its words have the plain field's room about them
   (`RichLook.lineBox`), where in 0.1.100 three lines sat 6.3 px under the controls. A rich composer is a little taller
@@ -4403,7 +4410,7 @@ composer.formatting @= true      // the toolbar above the field; its Aa button t
   picture or file as a chip (`pastedFiles`, `pasted`), the suggestion, the app's chips, the queue and its keys, an input
   method, a touch keyboard and a screen reader.
 - The field is a `ComposerInput` (`composer.input`): `view`, `stop` (what takes the focus), `value` (the Markdown),
-  `inFocus`, `lines`, `editing`, `atStart`, `inBlock`, `spot` (a `ComposerSpot`: the words about the caret, the caret,
+  `inFocus`, `lines`, `editing`, `atStart`, `inBlock`, `goOn()`, `spot` (a `ComposerSpot`: the words about the caret, the caret,
   whether they are the field's first block), `replace`, `insert`, `caretToEnd` and `sent()`, which the plain
   `TextArea` and `ComposerRichField` (`composer.richField`: its `editor`, `value`, `hint`) both are; the composer asks
   only that.

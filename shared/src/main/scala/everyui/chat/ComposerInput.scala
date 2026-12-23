@@ -24,8 +24,13 @@ trait ComposerInput {
   def edit(): Unit
   /** Whether the caret is at its very start, nothing chosen. */
   def atStart: Boolean
-  /** Whether the caret is in a list or a block of code, where Enter goes on with it rather than sending. */
+  /** Whether the caret is in a list, a quote or a block of code, where Shift+Enter goes on with it (`goOn`) while Enter
+    * sends, and Enter goes on with it where it does not send. */
   def inBlock: Boolean
+  /** The list, the quote or the block of code the caret is in gone on with, as Enter does there where it does not send:
+    * the next item (numbered or bulleted; an empty one ending the list), the quote going on (an empty line of it ending
+    * it), a new line of the code. Where it is in none, a new line, the default. */
+  def goOn(): Unit = insert("\n")
   /** The words the caret is in, and where in them. */
   def spot: ComposerSpot
   /** `from` to `to` in the words of `spot` replaced by `words`, the caret then at `caret` in them: as the app's change,

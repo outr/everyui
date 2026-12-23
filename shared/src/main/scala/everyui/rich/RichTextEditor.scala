@@ -26,7 +26,8 @@ import reactify.*
   * list item further in and out (elsewhere they move the focus on), Enter splits a block (an empty list item or quote
   * ends it; in code it is a new line, and on an empty last line ends the code) and Shift+Enter breaks a line. Typed at
   * a paragraph's start, "- " makes a bulleted item, "1. " a numbered one, "> " a quote, "```" code and "# " to "### " a
-  * heading. What holds it can take keys before it (`firstKeys`: a composer's Enter that sends).
+  * heading. What holds it can take keys before it (`firstKeys`: a composer's Enter that sends), and have what Enter does
+  * done by another key (`enter`: a composer's Shift+Enter going on with a list).
   *
   * A paste of HTML is read as the document's blocks and marks (`RichDoc.fromHtml`), else as plain lines, through
   * `pasting` where the app gives one; a picture pasted or dropped is handed to `pictures` for an address to show it
@@ -449,24 +450,27 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
   // "> "), or on one that holds nothing yet, the list or the quote ended, its marker taken off
   private def listGoesOn(e: KeyEvent, input: InputView): Option[() => Unit] =
     if (e.key != Key.Enter || e.shift || e.ctrl || e.meta || e.alt || !markdownArea.exists(_.editing())) None
-    else {
-      val words = input.text()
-      val chosen = input.selection
-      val caret = chosen.end
-      val lineStart = if (caret <= 0) 0 else words.lastIndexOf("\n", caret - 1) + 1
-      val lineEnd = {
-        val n = words.indexOf("\n", caret)
-        if (n < 0) words.length else n
-      }
-      RichTextEditor.marker(words.substring(lineStart, caret)) match {
-        case Some(m) if chosen.start == chosen.end && caret >= lineStart + m.length =>
-          // (a blank line in its place, so what is written next is a paragraph of its own rather than more of the item)
-          if (words.substring(lineStart, lineEnd).trim == m.trim)
-            Some(() => input.replace(lineStart, lineEnd, if (lineStart > 0) "\n" else ""))
-          else Some(() => input.replace(caret, caret, "\n" + RichTextEditor.nextMarker(m)))
-        case _ => None
-      }
+    else goesOn(input)
+
+  // the list or the quote the caret is on gone on with, in the text area, where it is on one
+  private def goesOn(input: InputView): Option[() => Unit] = {
+    val words = input.text()
+    val chosen = input.selection
+    val caret = chosen.end
+    val lineStart = if (caret <= 0) 0 else words.lastIndexOf("\n", caret - 1) + 1
+    val lineEnd = {
+      val n = words.indexOf("\n", caret)
+      if (n < 0) words.length else n
     }
+    RichTextEditor.marker(words.substring(lineStart, caret)) match {
+      case Some(m) if chosen.start == chosen.end && caret >= lineStart + m.length =>
+        // (a blank line in its place, so what is written next is a paragraph of its own rather than more of the item)
+        if (words.substring(lineStart, lineEnd).trim == m.trim)
+          Some(() => input.replace(lineStart, lineEnd, if (lineStart > 0) "\n" else ""))
+        else Some(() => input.replace(caret, caret, "\n" + RichTextEditor.nextMarker(m)))
+      case _ => None
+    }
+  }
 
   // ---- what the person does ----
 
@@ -474,6 +478,21 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
   val keys: everyui.seam.Keys[RichTextEditor] = RichTextEditor.keys.derive()
   // a command as the platform's own keys and menus send it
   private[rich] def command(name: String): Unit = heard(RichInput.Command(name))
+
+  /** What Enter does where the caret is, done as though it were pressed, for what holds it and gives Enter a meaning of
+    * its own (a composer whose Enter sends, its Shift+Enter going on with a list): the block split on its surface (the
+    * next list item, an empty one ending the list; the quote going on; a new line of code), and in the text area its
+    * Markdown is edited in, the list or the quote going on as its Enter does there (a new line elsewhere, in code too).
+    * Its own keys are as they are: Enter splits and Shift+Enter breaks a line. */
+  def enter(): Unit = if (!readOnly()) surface match {
+    case Some(_) => heard(RichInput.Split(selection()))
+    case None => markdownArea.flatMap(_.field).foreach { input =>
+      goesOn(input) match {
+        case Some(run) => run()
+        case None => input.replace(input.selection.start, input.selection.end, "\n")
+      }
+    }
+  }
 
   private def heard(input: RichInput): Unit = if (!readOnly() || input.isInstanceOf[RichInput.Selected] ||
     input.isInstanceOf[RichInput.LinkPressed]) {

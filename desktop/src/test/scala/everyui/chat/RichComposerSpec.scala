@@ -4,7 +4,7 @@ import everyui.async.Task
 import everyui.component.Component
 import everyui.focus.Focus
 import everyui.i18n.Words
-import everyui.rich.{BlockKind, FormatBar, Mark, RichPos, RichRange}
+import everyui.rich.{BlockKind, FormatBar, Mark, RichDoc, RichPos, RichRange, RichTextEditor}
 import everyui.text.TextArea
 import everyui.{FxSpec, ui}
 import javafx.scene.control.TextInputControl
@@ -16,8 +16,9 @@ import reactify.*
 /** A composer written in as rich text (`Composer.rich`) on the desktop backend, where the rich field is its Markdown
   * in a text area: what a plain composer does, run in both (Enter, the suggestion, completions, a reply holding Enter,
   * a queued message put back, a pasted picture); the Markdown each mark and block sends; the toolbar's buttons over a
-  * mixed choice; the keys; the toolbar floating over words chosen; `enterSends` both ways; and a list going on with
-  * Enter until an empty item ends it. */
+  * mixed choice; the keys; the toolbar floating over words chosen; `enterSends` both ways; Enter sending in a list or a
+  * block of code, and Shift+Enter going on with it until an empty item ends it (Enter with `enterSends` off); and a
+  * rich editor on its own going on with a list with Enter, as before. */
 class RichComposerSpec extends FxSpec {
   private var sent: List[Draft] = Nil
   private var before: Option[java.util.Map[DataFormat, AnyRef]] = None
@@ -305,40 +306,116 @@ class RichComposerSpec extends FxSpec {
     }
   }
 
+  // `words` written in `c`'s rich field, the caret put at their end
+  private def writeAtEnd(c: Composer, words: String): Unit = {
+    fx(c.text @= words)
+    fx(c.richField.caretToEnd())
+    eventually(caret(c) == words.length) shouldBe true
+  }
+
   "Enter in a rich composer's list" should {
-    "begin the next item, and in an empty one end the list, sending nothing" in {
+    "send, as it does anywhere (0.1.106)" in {
       val c = make(rich = true)
-      fx(c.text @= "- a")
-      fx(c.richField.caretToEnd())
-      eventually(caret(c) == 3) shouldBe true
+      writeAtEnd(c, "1. a")
+      fx(c.richField.inBlock) shouldBe true
       press(KeyCode.ENTER)
-      eventually(c.text() == "- a\n- ") shouldBe true
+      sent.map(_.text) shouldBe List("1. a")
+      fx(c.text()) shouldBe ""
+      done(c)
+    }
+    "send in a fenced code block too" in {
+      val c = make(rich = true)
+      writeAtEnd(c, "```\nval x = 1")
+      fx(c.richField.inBlock) shouldBe true
       press(KeyCode.ENTER)
-      eventually(c.text() == "- a\n\n") shouldBe true
-      sent shouldBe Nil
-      fx(c.richField.inBlock) shouldBe false
-      fx(c.text @= "1. a")
-      fx(c.richField.caretToEnd())
-      eventually(caret(c) == 4) shouldBe true
+      sent.length shouldBe 1
+      done(c)
+    }
+    "with enterSends off, begin the next item, and send with Primary+Enter" in {
+      val c = make(rich = true)
+      fx(c.enterSends @= false)
+      writeAtEnd(c, "1. a")
       press(KeyCode.ENTER)
       eventually(c.text() == "1. a\n2. ") shouldBe true
+      sent shouldBe Nil
       press(KeyCode.ENTER, ctrl = true)
       sent.length shouldBe 1
       done(c)
     }
+  }
+
+  "Shift+Enter in a rich composer's list" should {
+    "begin the next item, and in an empty one end the list, sending nothing (0.1.106)" in {
+      val c = make(rich = true)
+      writeAtEnd(c, "- a")
+      press(KeyCode.ENTER, shift = true)
+      eventually(c.text() == "- a\n- ") shouldBe true
+      press(KeyCode.ENTER, shift = true)
+      eventually(c.text() == "- a\n\n") shouldBe true
+      sent shouldBe Nil
+      fx(c.richField.inBlock) shouldBe false
+      writeAtEnd(c, "1. a")
+      press(KeyCode.ENTER, shift = true)
+      eventually(c.text() == "1. a\n2. ") shouldBe true
+      sent shouldBe Nil
+      press(KeyCode.ENTER)
+      sent.length shouldBe 1
+      done(c)
+    }
+    "go on with a quote, an empty line of it ending it" in {
+      val c = make(rich = true)
+      writeAtEnd(c, "> a")
+      fx(c.richField.inBlock) shouldBe true
+      press(KeyCode.ENTER, shift = true)
+      eventually(c.text() == "> a\n> ") shouldBe true
+      press(KeyCode.ENTER, shift = true)
+      eventually(c.text() == "> a\n\n") shouldBe true
+      sent shouldBe Nil
+      done(c)
+    }
     "go on with a fenced code block until it is closed" in {
       val c = make(rich = true)
-      fx(c.text @= "```\nval x = 1")
-      fx(c.richField.caretToEnd())
-      eventually(caret(c) == 13) shouldBe true
+      writeAtEnd(c, "```\nval x = 1")
       fx(c.richField.inBlock) shouldBe true
-      press(KeyCode.ENTER)
+      press(KeyCode.ENTER, shift = true)
+      eventually(c.text() == "```\nval x = 1\n") shouldBe true
       sent shouldBe Nil
-      fx(c.text @= "```\nval x = 1\n```\ndone")
-      fx(c.richField.caretToEnd())
-      eventually(caret(c) == 22) shouldBe true
+      writeAtEnd(c, "```\nval x = 1\n```\ndone")
       fx(c.richField.inBlock) shouldBe false
       done(c)
+    }
+  }
+
+  "A rich editor on its own (not a composer's)" should {
+    "go on with a list with Enter, as before (0.1.106), and `enter` do the same" in {
+      val e = fx {
+        val r = new RichTextEditor(RichDoc.empty, 300.0, 24.0, 200.0, grow = true)
+        ui.children.clear()
+        Focus.focused @= None
+        ui.children += r
+        r.focus()
+        r.area.foreach(_.editing @= true)
+        r.area.get.value @= "- a"
+        r
+      }
+      fx(e.area.get.field.get.moveCaret(3))
+      eventually(e.area.get.field.get.caret == 3) shouldBe true
+      press(KeyCode.ENTER)
+      eventually(e.area.get.value() == "- a\n- ") shouldBe true
+      press(KeyCode.ENTER)
+      eventually(e.area.get.value() == "- a\n\n") shouldBe true
+      fx {
+        e.area.get.value @= "1. a"
+        e.area.get.field.get.moveCaret(4)
+      }
+      eventually(e.area.get.field.get.caret == 4) shouldBe true
+      fx(e.enter())
+      eventually(e.area.get.value() == "1. a\n2. ") shouldBe true
+      fx {
+        ui.children.clear()
+        e.dispose()
+        Focus.focused @= None
+      }
     }
   }
 

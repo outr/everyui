@@ -10,6 +10,9 @@ object ComposerAction {
   case object Hold extends ComposerAction
   /** The draft sent, or queued while a reply comes. */
   case object Send extends ComposerAction
+  /** The list, the quote or the block of code the caret is in gone on with, as Enter would where it does not send
+    * (`ComposerInput.goOn`): Shift+Enter there, where Enter sends. */
+  case object GoOn extends ComposerAction
   /** The suggestion taken into the field. */
   case object Accept extends ComposerAction
   /** The suggestion put away for this turn. */

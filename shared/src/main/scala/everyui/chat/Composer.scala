@@ -23,7 +23,8 @@ import reactify.*
   * the files going with it as chips, the app's own controls around it (`leading`, `trailing`), and Send. It knows
   * nothing of where a message goes: `onSend` hears each [[Draft]], and the field is empty again.
   *
-  *  - '''Keys''' ([[ComposerKeys]]): Enter sends and Shift+Enter starts a new line; where the keyboard is on the screen
+  *  - '''Keys''' ([[ComposerKeys]]): Enter sends and Shift+Enter starts a new line (in a rich field's list, quote or
+  *    block of code, goes on with it); where the keyboard is on the screen
   *    (`touch`) Enter starts a new line and the Send button sends. With `enterSends` off, Enter is a new line and
   *    Primary+Enter sends. An input method's Enter chooses its words and never sends. While a reply is coming (`busy`)
   *    the field can still be written in, Enter does nothing (so nothing half written goes out after a reply the person
@@ -36,7 +37,9 @@ import reactify.*
   *    strikethrough, a link, numbered and bulleted lists, a quote, code, a block of code), which also floats over words
   *    chosen in it, and on a phone sits over the field, above the keyboard. Primary+B, I and U, Primary+Shift+X, Primary+E
   *    and Primary+K format as the toolbar does, as does Markdown typed at a line's start ("- ", "1. ", "> ", "```"); in a
-  *    list or a block of code Enter goes on with it, and on an empty item ends it. Everything else here is the same.
+  *    list, a quote or a block of code Enter still sends and Shift+Enter goes on with it (the next item, numbered or
+  *    bulleted, an empty one ending the list; a new line of the code); where Enter does not send (`enterSends` off, a
+  *    keyboard on the screen), Enter goes on with it. Everything else here is the same.
   *  - '''Queued messages''' (`queueWhileBusy`, off by default): while a reply comes, Enter (or Send, saying "Add to queue")
   *    puts the draft, words and files, at the end of `queue`, and the field is empty for the next. The queue shows
   *    over the field ([[DraftQueue]]), a chip for each in the order they go: the first line of its words and how many
@@ -1121,6 +1124,7 @@ class Composer(onSend: Draft => Unit,
   // what a key the field was asked about does
   private[chat] def act(action: ComposerAction): Unit = action match {
     case ComposerAction.Send => send()
+    case ComposerAction.GoOn => current().goOn()
     case ComposerAction.Accept => acceptSuggestion()
     case ComposerAction.Dismiss => dismissSuggestion()
     case ComposerAction.Next =>
@@ -1311,7 +1315,8 @@ object Composer {
     * ("composer.accept") and Escape puts it away ("composer.dismiss"); Up at the field's very start goes to the chips
     * ("composer.toChips") or the queue ("composer.toQueue"); Enter sends where the keyboard is not on the screen
     * ("composer.send"), and the primary modifier with Enter everywhere ("composer.sendPrimary"), kept and doing
-    * nothing while a reply comes. */
+    * nothing while a reply comes; Shift+Enter in a list, a quote or a block of code, where Enter sends, goes on with it
+    * ("composer.goOn"). */
   val keys: everyui.seam.Keys[Composer] = everyui.seam.Keys[Composer](
     command("composer.next", "keys.down", List(ComposerAction.Next), "ArrowDown"),
     command("composer.previous", "keys.up", List(ComposerAction.Previous), "ArrowUp"),
@@ -1322,7 +1327,8 @@ object Composer {
     command("composer.toChips", "keys.up", List(ComposerAction.ToChips), "ArrowUp"),
     command("composer.toQueue", "keys.up", List(ComposerAction.ToQueue), "ArrowUp"),
     command("composer.send", "keys.send", List(ComposerAction.Send, ComposerAction.Hold), "Enter"),
-    command("composer.sendPrimary", "keys.send", List(ComposerAction.Send, ComposerAction.Hold), "Primary+Enter"))
+    command("composer.sendPrimary", "keys.send", List(ComposerAction.Send, ComposerAction.Hold), "Primary+Enter"),
+    command("composer.goOn", "keys.goOn", List(ComposerAction.GoOn), "Shift+Enter"))
 
   /** EveryUI's own places in a composer's row of chips (`chips`), drawn by the composer itself (their `view` gives
     * nothing): the files' chips and the app's `extraChips`. */
