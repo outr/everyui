@@ -6,8 +6,9 @@ import everyui.render.Platform
   * (`PointerEvent.PrimaryButton`, `MiddleButton` or `SecondaryButton`; a finger is the primary) and the modifier keys
   * held with it: a remote holds none. `finger` is a touch on the screen rather than a mouse or a trackpad: what a
   * scrolling surface follows and flicks on, on any device, a touch laptop as much as a phone. `consume()` keeps it
-  * from the components underneath: a button's click is not also its card's. For the wheel, `fine` is a touchpad's turn,
-  * in its own pixels, rather than a mouse wheel's notches, where the platform tells them apart (`Pointer.wheelFine`):
+  * from the components underneath: a button's click is not also its card's, and a turn of the wheel does not scroll the page
+  * as well, the browser's own scroll on the web too (0.1.108). For the wheel, `fine` is a touchpad's turn, in its own
+  * pixels, rather than a mouse wheel's notches, where the platform tells them apart (`Pointer.wheelFine`):
   * what a scroll's `touchpadSpeed` multiplies rather than its `wheelSpeed` (`ScrollContainer.sped`). */
 case class PointerEvent(kind: PointerKind, x: Double, y: Double, button: Int = 0, ctrl: Boolean = false,
                         meta: Boolean = false, alt: Boolean = false, shift: Boolean = false,

@@ -7,11 +7,12 @@ import android.os.Build
 import android.text.{SpannableString, Spanned}
 import android.text.style.StyleSpan
 import android.util.TypedValue
-import android.view.View
+import android.view.{Gravity, View}
 import android.widget.RemoteViews
 import everyui.Color
+import everyui.push.NoticeFit
 import everyui.theme.{Palette, Tones}
-import everyui.widget.{WidgetColour, WidgetGround, WidgetNode, WidgetPicture, WidgetTap, WidgetText, Widgets}
+import everyui.widget.{WidgetAlign, WidgetColour, WidgetGround, WidgetNode, WidgetPicture, WidgetTap, WidgetText, Widgets}
 
 /** One draw of a widget: its trees (one for each size it is drawn at) as RemoteViews, which the launcher draws in its
   * own process. RemoteViews inflate only the app's own layouts, so a tree is built from a fixed few (res/layout's
@@ -26,11 +27,15 @@ import everyui.widget.{WidgetColour, WidgetGround, WidgetNode, WidgetPicture, Wi
   * (RemoteCollectionItems); Android gives its rows one tap between them, the list's template, each part filling in
   * its own tap (`WidgetTap.extras`), so the template is EveryUI's tap activity (`everyui.activity.WidgetTapActivity`),
   * which opens the app at a path or sends an action to the receiver as a tap outside a list does. Before 12 a list is
-  * its first rows, unscrolled, their taps their own. */
-final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: ComponentName) {
+  * its first rows, unscrolled, their taps their own.
+  *
+  * A notice's own look (`NoticeViews`) is drawn from the same parts, on the notification's ground (`notice`): in the
+  * colours `day` and `night`, each tap what `pressing` makes of it in place of a widget's (null for none: a view made
+  * only to be measured). */
+final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: ComponentName,
+                        day: Palette = Widgets.light, night: Palette = Widgets.dark,
+                        pressing: Option[WidgetTap => PendingIntent] = None) {
   private val density = context.getResources.getDisplayMetrics.density
-  private val day = Widgets.light
-  private val night = Widgets.dark
   // each tap's PendingIntent its own request code, across every size drawn at once: one a size shared with another
   // would carry the other's path
   private var taps = 0
@@ -40,12 +45,35 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
   private var list: Option[RemoteViews.RemoteCollectionItems] = None
   // what the words of the part being drawn are scaled by: the product of the `Scaled` it is within, held
   private var scale = 1.0
+  // the frame of a tapped part of a column: a finger's height in an opened notice
+  private var frame = "tap"
+  // whether the words, buttons, rows and columns are a notice's, whose layouts keep to the little room it has
+  private var noticed = false
+
+  /** `node` as a notice's own look, on the notification's ground: `open` once it is opened, where each tapped row of a
+    * column is as high as a finger needs. */
+  def notice(node: WidgetNode, open: Boolean): RemoteViews = {
+    list = None
+    scale = 1.0
+    frame = if (open) "notice_tap" else "tap"
+    noticed = true
+    val pressed = WidgetViews.bare(node) match {
+      case WidgetNode.Column(_, _, Some(_), None) => true
+      case _ => false
+    }
+    val views = new RemoteViews(context.getPackageName, layout(if (pressed) "notice_pressed" else "notice"))
+    val content = WidgetViews.id(context, "everyui_widget_content")
+    views.removeAllViews(content)
+    place(views, content, node)
+    views
+  }
 
   /** `node` on the widget's ground, the whole of it named `name` to a screen reader, the ground `opacity` opaque
     * (`WidgetKind.groundOpacity`). */
   def root(node: WidgetNode, name: String, opacity: Double = 1.0): RemoteViews = {
     list = None
     scale = 1.0
+    noticed = false
     // a root of its own where the whole widget is tapped, so no draw's tap is left on views a later draw reapplies
     // without one (`framed`)
     val tapped = WidgetViews.bare(node) match {
@@ -91,7 +119,7 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
   private def part(node: WidgetNode, inRow: Boolean, fills: Boolean, inList: Boolean): RemoteViews = node match {
     case WidgetNode.Text(words, style, colour, lines, label) =>
       val views = new RemoteViews(context.getPackageName,
-        layout(if (!inRow) "text" else if (fills) "text_fill" else "text_wrap"))
+        own(if (!inRow) "text" else if (fills) "text_fill" else "text_wrap"))
       val at = WidgetViews.id(context, "everyui_widget_text")
       views.setTextViewText(at, styled(words, style))
       views.setTextViewTextSize(at, TypedValue.COMPLEX_UNIT_SP, (WidgetViews.points(style) * scale).toFloat)
@@ -109,26 +137,29 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
       }
       if (label.nonEmpty) views.setContentDescription(at, label)
       views
-    case WidgetNode.Row(parts, gap, tap, ground) =>
+    case WidgetNode.Row(parts, gap, tap, ground, align) =>
       // within a row, as wide as its parts, or sharing the row's width where it has room to fill (a `Spacer`, a
       // column or such a row); on a card or in a tap's frame, which then take that width, it fills them
       val room = if (!inRow) "" else if (WidgetNode.stretches(parts)) "fill" else "wrap"
       val boxed = ground.nonEmpty || tap.nonEmpty
       val views = new RemoteViews(context.getPackageName,
-        layout(if (room == "wrap") "row_wrap" else if (room == "fill" && !boxed) "row_fill" else "row"))
+        own(if (room == "wrap") "row_wrap" else if (room == "fill" && !boxed) "row_fill" else "row"))
       val at = WidgetViews.id(context, "everyui_widget_row")
-      fill(views, at, parts, gap, inRow = true, WidgetViews.filler(parts), inList)
+      aligned(views, at, align)
+      val lead = if (noticed) NoticeFit.leading(parts) else 0
+      if (lead > 0) led(views, at, parts, lead, gap, align, inList)
+      else fill(views, at, parts, gap, inRow = true, WidgetViews.filler(parts), inList)
       boxedUp(views, at, tap, ground, inList, room)
     case WidgetNode.Column(parts, gap, tap, ground) =>
       // within a row it shares the row's width; on a card or in a tap's frame, which then share it, it fills them
       val room = if (inRow) "fill" else ""
       val boxed = ground.nonEmpty || tap.nonEmpty
-      val views = new RemoteViews(context.getPackageName, layout(if (inRow && !boxed) "column_fill" else "column"))
+      val views = new RemoteViews(context.getPackageName, own(if (inRow && !boxed) "column_fill" else "column"))
       val at = WidgetViews.id(context, "everyui_widget_column")
       fill(views, at, parts, gap, inRow = false, filler = -1, inList)
       boxedUp(views, at, tap, ground, inList, room)
     case WidgetNode.Button(label, icon, tap) =>
-      val views = new RemoteViews(context.getPackageName, layout("button"))
+      val views = new RemoteViews(context.getPackageName, own("button"))
       tint(views, WidgetViews.id(context, "everyui_widget_button_ground"), "setColorFilter", _.accent)
       val words = WidgetViews.id(context, "everyui_widget_button_label")
       views.setTextViewText(words, label)
@@ -164,8 +195,9 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
       WidgetGround.radius(ground.radius).toString))
     val pick = (p: Palette) => ground.exact.getOrElse(WidgetViews.colour(ground.colour)(p))
     shade(views, under, pick, ground.alpha)
-    val room = pixels(math.max(0.0, ground.padding))
-    inner.setViewPadding(at, room, room, room, room)
+    val rise = if (ground.rise > 0.0) pixels(ground.rise) else 0
+    val side = if (ground.side > 0.0) pixels(ground.side) else 0
+    inner.setViewPadding(at, side, rise, side, rise)
     val content = WidgetViews.id(context, "everyui_widget_card_content")
     views.removeAllViews(content)
     views.addView(content, inner)
@@ -179,19 +211,48 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
     views.setInt(at, "setImageAlpha", alpha)
   }
 
+  // a row's parts level by their middles or by their tops, said by every draw: a later one may be drawn on its views
+  private def aligned(views: RemoteViews, row: Int, align: WidgetAlign): Unit = {
+    views.setInt(row, "setGravity", if (align == WidgetAlign.Top) Gravity.TOP else Gravity.CENTER_VERTICAL)
+    // words beside words have their first lines' feet level otherwise, not their tops
+    views.setBoolean(row, "setBaselineAligned", align != WidgetAlign.Top)
+  }
+
+  /** A notice's row whose first `lead` parts stand together before its `Spacer` (`NoticeFit.leading`): they have the
+    * room the parts after it leave, so long words among them are cut short rather than push the others out. */
+  private def led(views: RemoteViews, row: Int, parts: Vector[WidgetNode], lead: Int, gap: Double, align: WidgetAlign,
+                  inList: Boolean): Unit = {
+    views.removeAllViews(row)
+    val frame = new RemoteViews(context.getPackageName, layout("notice_row_lead"))
+    val first = parts.take(lead)
+    aligned(frame, row, align)
+    fill(frame, row, first, gap, inRow = true, WidgetViews.filler(first), inList)
+    views.addView(row, frame)
+    val after = parts.drop(lead + 1)
+    if (after.nonEmpty) between(views, row, gap)
+    add(views, row, after, gap, inRow = true, filler = -1, inList)
+  }
+
   /** `parts` into `container`, `gap` apart, the one at `filler` taking the room left. */
   private def fill(views: RemoteViews, container: Int, parts: Vector[WidgetNode], gap: Double, inRow: Boolean,
                    filler: Int, inList: Boolean): Unit = {
     views.removeAllViews(container)
+    add(views, container, parts, gap, inRow, filler, inList)
+  }
+
+  private def between(views: RemoteViews, container: Int, gap: Double): Unit =
+    WidgetViews.gap(gap).foreach(g => views.addView(container,
+      new RemoteViews(context.getPackageName, layout("gap_" + g.toString))))
+
+  private def add(views: RemoteViews, container: Int, parts: Vector[WidgetNode], gap: Double, inRow: Boolean,
+                  filler: Int, inList: Boolean): Unit =
     parts.zipWithIndex.foreach { (p, i) =>
       // no gap beside the room left: it is room already
       val beside = i > 0 && WidgetViews.bare(p) != WidgetNode.Spacer &&
         WidgetViews.bare(parts(i - 1)) != WidgetNode.Spacer
-      if (beside) WidgetViews.gap(gap).foreach(g => views.addView(container,
-        new RemoteViews(context.getPackageName, layout("gap_" + g.toString))))
+      if (beside) between(views, container, gap)
       views.addView(container, part(p, inRow, i == filler, inList))
     }
-  }
 
   private def items(rows: Vector[WidgetNode], empty: String): RemoteViews =
     if (Build.VERSION.SDK_INT >= 31) {
@@ -234,7 +295,7 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
       val kind = if (room.isEmpty || tap.nonEmpty && room == "fill") "card" else "card_" + room
       card(inner, at, g, kind)
     }
-    tap.fold(carded)(t => framed(carded, t, if (room.isEmpty) "tap" else "tap_" + room, inList))
+    tap.fold(carded)(t => framed(carded, t, if (room.isEmpty) frame else "tap_" + room, inList))
   }
 
   /** `inner` in a frame of the `kind` layout whose content carries `tap`: a PendingIntent of its own, or in a list's
@@ -264,11 +325,14 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
   }
 
   // a tap outside a list: a PendingIntent of its own
-  private def tapOn(views: RemoteViews, at: Int, tap: WidgetTap): Unit = tap match {
-    case WidgetTap.Open(path) =>
-      views.setOnClickPendingIntent(at, WidgetViews.opening(context, path, code()))
-    case WidgetTap.Action(name, args) =>
-      views.setOnClickPendingIntent(at, WidgetViews.acting(context, receiver, id, name, args, code()))
+  private def tapOn(views: RemoteViews, at: Int, tap: WidgetTap): Unit = pressing match {
+    case Some(press) => Option(press(tap)).foreach(p => views.setOnClickPendingIntent(at, p))
+    case None => tap match {
+      case WidgetTap.Open(path) =>
+        views.setOnClickPendingIntent(at, WidgetViews.opening(context, path, code()))
+      case WidgetTap.Action(name, args) =>
+        views.setOnClickPendingIntent(at, WidgetViews.acting(context, receiver, id, name, args, code()))
+    }
   }
 
   private def code(): Int = {
@@ -293,6 +357,9 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
   private def pixels(points: Double): Int = math.max(1, math.round(points * density).toInt)
 
   private def layout(name: String): Int = WidgetViews.layout(context, "everyui_widget_" + name)
+
+  // a layout that a notice has one of its own of (words with no font padding, and what holds them)
+  private def own(name: String): Int = layout(if (noticed) "notice_" + name else name)
 }
 
 object WidgetViews {
@@ -309,12 +376,7 @@ object WidgetViews {
   /** The pictures fetched for widgets let go, as memory is short (`Host.dropCaches`): a redraw fetches them again. */
   def forget(): Unit = fetched.synchronized(fetched.clear())
 
-  def points(style: WidgetText): Double = style match {
-    case WidgetText.Title => 16.0
-    case WidgetText.Body => 14.0
-    case WidgetText.Caption => 12.0
-    case WidgetText.Count => 30.0
-  }
+  def points(style: WidgetText): Double = WidgetText.points(style)
 
   def colour(role: WidgetColour)(p: Palette): Color = role match {
     case WidgetColour.Text => p.text
@@ -414,6 +476,7 @@ object WidgetViews {
   def bitmap(context: Context, source: WidgetPicture, pixels: Int): Option[Bitmap] =
     try source match {
       case WidgetPicture.Icon(icon) => Some(glyph(context, icon.glyph, pixels))
+      case WidgetPicture.Disc(icon, colour) => NoticeIcon.disc(context, icon, colour, pixels)
       case WidgetPicture.Asset(path) =>
         val in = context.getAssets.open(path)
         try Option(BitmapFactory.decodeStream(in)).map(b => within(b, pixels)) finally in.close()

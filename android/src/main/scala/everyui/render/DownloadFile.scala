@@ -102,8 +102,10 @@ object DownloadFile {
         .setAutoCancel(true)
         .setContentIntent(PendingIntent.getActivity(context, uri.hashCode, open,
           PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
-        .build()
-      try manager.notify("everyui.download:" + uri, 0, notification)
+      if (Build.VERSION.SDK_INT >= 26)
+        everyui.push.NoticeTime.millis(everyui.component.WebDownload.noticeSeconds)
+          .foreach(ms => notification.setTimeoutAfter(ms))
+      try manager.notify("everyui.download:" + uri, 0, notification.build())
       catch { case t: SecurityException => Platform.log("[web] the download's notification not posted: " + t.getMessage) }
     }
     else Host.activity.runOnUiThread(() =>

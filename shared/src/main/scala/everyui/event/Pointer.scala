@@ -124,6 +124,11 @@ object Pointer {
     * dialog) up for it (PointerEvents). Where it was not, the platform's own shows, as a browser's Copy and Look Up. */
   def menuAnswered: Boolean = consumed.exists(_.kind == PointerKind.Menu) && Platform.ticks() - consumedAt < hold
 
+  /** Whether the wheel's turn being heard now was taken by what heard it (`PointerEvent.consume`), here or in something
+    * inside it: the browser's own scroll, which no component hears, is then kept from it too. */
+  private[everyui] def wheelTaken: Boolean =
+    consumed.exists(_.kind == PointerKind.Wheel) && same(consumedEvent, consumedAt)
+
   private var textAt: Double = -1.0e9
 
   /** Told by the platform: a press went down on words that can be selected (`Component.selectable`). */

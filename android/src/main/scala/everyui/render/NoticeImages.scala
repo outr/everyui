@@ -19,6 +19,9 @@ private[render] object NoticeImages {
     override def removeEldestEntry(eldest: java.util.Map.Entry[String, FetchedImage]): Boolean = this.size > 4
   }
 
+  /** The pictures kept let go (`PushAccess.signedOut`). */
+  def forget(): Unit = kept.synchronized(kept.clear())
+
   /** The largest a picture is shown: the screen's width, a big picture's 256 dp high, neither past 1080 pixels. */
   def box(context: Context): (Int, Int) = {
     val metrics = context.getResources.getDisplayMetrics

@@ -146,6 +146,9 @@ object Platform {
     * window is away (`onAway`) or nobody has used the app for its `idleSeconds`, under either renderer. */
   def backdropVideo(): Boolean = QtMedia.found.nonEmpty
 
+  /** A light tick under the finger (`everyui.event.Haptics`): nothing here has one to give. */
+  def hapticTick(): Unit = ()
+
   /** Whether people ask for less motion: no setting of the desktop's is read here, as on the JavaFX desktop. */
   def reduceMotion(): Boolean = false
   def watchReduceMotion(f: Boolean => Unit): Unit = ()

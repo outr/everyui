@@ -485,6 +485,8 @@ class RenderNode(val fx: Node) {
   def onPointer(kind: PointerKind, f: (Double, Double) => Unit): Unit = if (Hop.needed(this)) Hop(() => onPointer(kind, f)) else if (kind == PointerKind.Wheel)
     fx.addEventHandler(ScrollEvent.SCROLL, (e: ScrollEvent) => {
       Platform.pointed(0, e.isControlDown, e.isMetaDown, e.isAltDown, e.isShiftDown)
+      // which turn it is: two notches of a wheel within `Pointer.hold` are two
+      Platform.pointedEvent(e.getPickResult)
       // a touchpad's where JavaFX says fingers turned it, or it glides on after them; a wheel's notches otherwise (GTK's
       // smooth scroll gives a touchpad's turn no mark of its own, so on Linux it is taken for a wheel's)
       everyui.event.Pointer.wheelFine = e.getTouchCount > 0 || e.isInertia
@@ -2142,6 +2144,9 @@ object Platform {
     * platform's nodes (`setSemantics`), so nothing is said. */
   /** Whether a `Backdrop` plays a video behind a screen (`videoSource`): not here, where it keeps its picture. */
   def backdropVideo(): Boolean = false
+
+  /** A light tick under the finger (`everyui.event.Haptics`): nothing here has one to give. */
+  def hapticTick(): Unit = ()
 
   /** Whether people ask for less motion (`everyui.motion.ReduceMotion`): no setting is read here, so never. */
   def reduceMotion(): Boolean = false

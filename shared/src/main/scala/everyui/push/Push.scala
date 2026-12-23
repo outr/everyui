@@ -80,8 +80,8 @@ object Push {
     *
     * {{{
     *   Push.onlyFor(session.pushMark).flatMap(_ => server.registerPush(token, session.pushMark)).start()
-    *   // signing out: first the mark, then what shows, then the rest
-    *   Push.onlyForNoOne().flatMap(_ => signOut()).start()
+    *   // signing out: first the mark and what shows, then the rest
+    *   Push.signedOut().flatMap(_ => signOut()).start()
     * }}} */
   def onlyFor(mark: String): Task[Boolean] = Task.async[Boolean](done => PushAccess.onlyFor(mark, done))
 
@@ -89,9 +89,28 @@ object Push {
     * kept. True once that is on disk. (0.1.107) */
   def onlyForNoOne(): Task[Boolean] = onlyFor("")
 
+  /** The person signed out here: nothing of theirs left in the system's hands for the next. In this order, the mark is
+    * forgotten (`onlyForNoOne`), every notification closed as `closeAll` closes them, and on Android the shortcuts of
+    * their conversations removed (names and faces, which the share sheet and the system's list of conversations show),
+    * with the messages, faces and pictures kept for notifications, in memory and as files. A conversation the person
+    * pinned on their home screen only they can remove: it is disabled, under the app's own name and icon. True once
+    * all that is done and the mark is off the disk; false where it could not be written, all else done all the same.
+    * With the app closed too (from a `BackgroundApp`'s handler). (0.1.108) */
+  def signedOut(): Task[Boolean] = onlyForNoOne().flatMap(forgotten =>
+    Task.async[Boolean](done => PushAccess.signedOut(() => done(forgotten))))
+
   /** The notifications the system shows on this device with `tag` (`PushMessage.tag`) taken away: the conversation
     * they are for read here. Nothing where there are none, or no push. */
   def close(tag: String): Unit = if (tag.nonEmpty) PushAccess.close(tag)
+
+  /** Every notification of the app's own on this device taken away, a push's and a notice's alike (for the person
+    * signing out, `signedOut` does this and the rest): Android's with the app closed too (from a `BackgroundApp`'s handler), conversations with their
+    * messages forgotten and groups with their heads; a browser's of the app's origin; a desktop's shown by this run of
+    * the app. What says that something runs stays: an ongoing notice (`Ongoing.clear` takes one away by its key), a
+    * service's own and a player's. On Android one that came before and is still being made ready (its picture fetched)
+    * is not shown after; one the device has yet to hear of shows when it comes. The app is not told of any
+    * (`BackgroundApp.onNoticeDismissed` is for the person's own swipe). (0.1.108) */
+  def closeAll(): Unit = PushAccess.closeAll()
 
   /** The app's channels made now where they are not yet (Android 8 and later), so the settings list them, for the
     * person to tune, before the first push of each kind: each at its importance, which Android keeps from then on (the

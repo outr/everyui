@@ -69,6 +69,30 @@ class NoticeSpec extends FxSpec {
       } finally server.stop()
     }
 
+    "close every one showing, with a tag or none, and one on its way" in {
+      val server = new FakeNotifications(bus)
+      try {
+        until(5.0)(Platform.notificationPermission() == Permission.Granted) shouldBe true
+        fx(Platform.showNotice(Notice("Ada", tag = "ada", onlyWhenHidden = false), () => ()))
+        fx(Platform.showNotice(Notice("No tag", onlyWhenHidden = false), () => ()))
+        until(5.0)(server.notified.size == 2) shouldBe true
+        // the third asked for and all closed in one turn, before the server can have answered with its number
+        fx {
+          Platform.showNotice(Notice("Late", onlyWhenHidden = false), () => ())
+          Push.closeAll()
+        }
+        until(5.0)(server.closed.size == 3) shouldBe true
+        server.closed.toSet shouldBe server.notified.map(_.id).toSet
+        // and one shown after it stands
+        fx(Platform.showNotice(Notice("Next", tag = "ada", onlyWhenHidden = false), () => ()))
+        until(5.0)(server.notified.size == 4) shouldBe true
+        server.closed should not contain server.notified(3).id
+        // but goes as the person signs out
+        fx(Push.signedOut().start())
+        until(5.0)(server.closed.contains(server.notified(3).id)) shouldBe true
+      } finally server.stop()
+    }
+
     "take a badge and clear it" in {
       fx(Platform.setBadge(12))
       fx(Platform.setBadge(0))

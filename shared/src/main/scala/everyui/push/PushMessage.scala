@@ -59,6 +59,12 @@ import everyui.font.MaterialIcon
   * exactly the mark the app keeps on this device (`Push.onlyFor`), so one still on its way as a person signs out never
   * shows to the next (`PushMessage.isFor`); "" for one that names none, which is shown to whoever is there. (0.1.107)
   *
+  * `onlyIfShowing` (`"onlyIfShowing": "true"`) updates the notification shown with its tag (or its conversation's),
+  * with no sound unless it says `renotify`, and posts nothing where none is shown: one the person swiped away stays
+  * away. `set` keeps at most so many of a set standing (`NoticeSet`: "noticeSet", "noticeSetMost"), and `timeoutAfter`
+  * (`"noticeTimeoutAfter": "3600"`, seconds) has Android take it away by itself (`NoticeTime`). These three are
+  * Android's; elsewhere the push is shown as if it did not say them. (0.1.108)
+  *
   * A push with neither title nor body, or with `"dataOnly": "true"`, is no notification but a data push
   * (`PushMessage.isData`), never shown: its keys go to the app's `BackgroundApp.onPush`, or `Push.data`. */
 case class PushMessage(title: String, body: String, path: Option[String], tag: Option[String] = None,
@@ -69,7 +75,8 @@ case class PushMessage(title: String, body: String, path: Option[String], tag: O
                        noticeIcon: Option[String] = None, noticeColor: Option[Color] = None,
                        noticePicture: Option[String] = None, conversation: Option[PushConversation] = None,
                        picture: Option[NoticeImage] = None, visibility: Option[NoticeVisibility] = None,
-                       onlyFor: String = "") {
+                       onlyFor: String = "", onlyIfShowing: Boolean = false, set: Option[NoticeSet] = None,
+                       timeoutAfter: Option[Double] = None) {
   /** The Material icon `noticeIcon` names, None where it names none the font has. */
   def shownIcon: Option[MaterialIcon] = noticeIcon.flatMap(MaterialIcon.named)
 
@@ -121,13 +128,19 @@ case class PushMessage(title: String, body: String, path: Option[String], tag: O
       PushMessage.onlyForKey -> onlyFor)
       .filter((_, v) => v.nonEmpty) ++ conversation.map(_.fields).getOrElse(Map.empty[String, String]) ++
       picture.map(_.fields).getOrElse(Map.empty[String, String]) ++
-      visibility.map(v => NoticeVisibility.fields(v)).getOrElse(Map.empty[String, String])
+      visibility.map(v => NoticeVisibility.fields(v)).getOrElse(Map.empty[String, String]) ++
+      (if (onlyIfShowing) Map(PushMessage.onlyIfShowingKey -> "true") else Map.empty[String, String]) ++
+      set.map(s => NoticeSet.fields(s)).getOrElse(Map.empty[String, String]) ++
+      timeoutAfter.map(t => NoticeTime.fields(t)).getOrElse(Map.empty[String, String])
   }
 }
 
 object PushMessage {
   /** The key that makes a push a data push whatever else it says (`"dataOnly": "true"`): `isData`. */
   val dataOnlyKey: String = "dataOnly"
+
+  /** The key that makes a push an update alone (`"onlyIfShowing": "true"`): `PushMessage.onlyIfShowing`. */
+  val onlyIfShowingKey: String = "onlyIfShowing"
 
   /** The key that names who a push is for (`"onlyFor": "s-81f2"`): `isFor`. (0.1.107) */
   val onlyForKey: String = "onlyFor"
@@ -158,7 +171,8 @@ object PushMessage {
   val keys: Set[String] = Set("title", "body", "path", "tag", "renotify", "close", "actions", "group", "groupSummary",
     "lines", "silent", "channel", "channelName", "channelGroup", "channelGroupName", "channelImportance",
     "format", "noticeIcon", "noticeColor", "noticePicture", dataOnlyKey, onlyForKey, DataPushNotice.standInKey) ++
-    PushConversation.keys ++ NoticeImage.keys ++ NoticeVisibility.keys
+    PushConversation.keys ++ NoticeImage.keys ++ NoticeVisibility.keys ++ NoticeSet.keys ++
+    Set(onlyIfShowingKey, NoticeTime.key)
 
   /** A push from its data as the server sent it, every value text (an FCM data message's): its title, body, path,
     * tag, renotify ("true"), its buttons (`PushButton.parse` of "actions"), its group, whether it is the group's
@@ -167,7 +181,8 @@ object PushMessage {
     * its importance "channelImportance", `NoticeImportance.named`: default where it names none it knows),
     * its format ("format": "markdown", `PushFormat.named`: plain where it names none it knows), how Android shows it
     * ("noticeIcon", "noticeColor" where it is a colour, `colorOf`, and "noticePicture"), its conversation
-    * (`PushConversation.of`), its picture (`NoticeImage.of`) and its visibility (`NoticeVisibility.of`),
+    * (`PushConversation.of`), its picture (`NoticeImage.of`) and its visibility (`NoticeVisibility.of`), whether it
+    * is an update alone ("onlyIfShowing": "true"), its set (`NoticeSet.of`) and its time (`NoticeTime.of`),
     * and the rest as `data`, less what the push service adds itself (keys from "google." and "gcm."). */
   def of(data: Map[String, String]): PushMessage = {
     val text = (k: String) => data.getOrElse(k, "")
@@ -181,7 +196,8 @@ object PushMessage {
         some("channelGroupName").getOrElse(group), NoticeImportance.named(text("channelImportance")))),
       PushFormat.named(text("format")), some("noticeIcon").map(_.trim).filter(_.nonEmpty),
       colorOf(text("noticeColor")), some("noticePicture").map(_.trim).filter(_.nonEmpty), PushConversation.of(data),
-      NoticeImage.of(data), NoticeVisibility.of(data), text(onlyForKey))
+      NoticeImage.of(data), NoticeVisibility.of(data), text(onlyForKey), text(onlyIfShowingKey) == "true",
+      NoticeSet.of(data), NoticeTime.of(data))
   }
 
   /** The colour a push's "noticeColor" names: `#RRGGBB`, or `#AARRGGBB` as Android writes a colour with its alpha

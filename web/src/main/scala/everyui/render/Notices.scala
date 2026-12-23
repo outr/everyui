@@ -67,6 +67,8 @@ object Notices {
   /** What a click on each notification shown does, by its key (its tag, or a number for one without), the latest kept. */
   private val clicks = mutable.LinkedHashMap.empty[String, () => Unit]
   private var shown = 0
+  // those of the page's own, shown with no service worker, to close
+  private var own = Vector.empty[js.Dynamic]
   private var client = ""
   private var listening = false
 
@@ -76,7 +78,7 @@ object Notices {
       shown += 1
       val key = if (notice.tag.nonEmpty) "tag:" + notice.tag else "n" + shown
       clicks.remove(key)
-      clicks(key) = onClick
+      clicks(key) = Notice.clicked(notice, onClick)
       while (clicks.size > 100) clicks.remove(clicks.head._1)
       val options = js.Dynamic.literal(body = notice.body,
         data = js.Dynamic.literal(everyui = "notice", key = key, client = client))
@@ -110,6 +112,8 @@ object Notices {
           .`catch`[Any]((e: Any) => Platform.log("notification not shown: " + WebErrors.message(e)))
         case None => try {
           val shownHere = js.Dynamic.newInstance(window.Notification)(title, options)
+          own = (own :+ shownHere).takeRight(100)
+          shownHere.onclose = (_: js.Any) => own = own.filterNot(_ eq shownHere)
           shownHere.onclick = (_: js.Any) => {
             window.focus()
             shownHere.close()
@@ -118,6 +122,22 @@ object Notices {
         } catch { case e: Throwable => Platform.log("notification not shown: " + e.getMessage) }
       }
     }
+
+  /** Every notification of the app's closed: the page's own, and those its service worker shows (`Push.closeAll`),
+    * and `done` once they are. */
+  def closeAll(done: () => Unit): Unit = {
+    clicks.clear()
+    val here = own
+    own = Vector.empty
+    here.foreach(n => n.close())
+    registration {
+      case None => done()
+      case Some(r) => r.getNotifications().asInstanceOf[js.Promise[js.Array[js.Dynamic]]]
+        .`then`[Unit]((all: js.Array[js.Dynamic]) => all.foreach(n => n.close()))
+        .`catch`[Unit]((_: Any) => ())
+        .`then`[Unit]((_: Unit) => done())
+    }
+  }
 
   /** The page in sight and its window with the focus: the person is looking at it. */
   private def inSight(): Boolean = dom.document.visibilityState == "visible" && dom.document.hasFocus()

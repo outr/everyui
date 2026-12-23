@@ -25,6 +25,14 @@ class PushOnlyForSpec extends AnyWordSpec with Matchers {
       none.onlyFor shouldBe ""
       none.fields.keySet should not contain "onlyFor"
     }
+    "name it beside what else says whether and how long it shows" in {
+      val sent = Map("title" -> "Ann", "onlyFor" -> "s-1", "onlyIfShowing" -> "true", "noticeSet" -> "asks",
+        "noticeSetMost" -> "3", "noticeTimeoutAfter" -> "3600", "room" -> "7")
+      val m = PushMessage.of(sent)
+      (m.onlyFor, m.onlyIfShowing, m.set, m.timeoutAfter) shouldBe ("s-1", true, Some(NoticeSet("asks", 3)), Some(3600.0))
+      m.data shouldBe Map("room" -> "7")
+      PushMessage.of(m.fields) shouldBe m
+    }
     "be no data push for naming it, and hand it to the app where it is one" in {
       PushMessage.isData(Map("title" -> "Ann", "onlyFor" -> "s-1")) shouldBe false
       PushMessage.dataOf(Map("sync" -> "mail", "onlyFor" -> "s-1")) shouldBe Map("sync" -> "mail", "onlyFor" -> "s-1")

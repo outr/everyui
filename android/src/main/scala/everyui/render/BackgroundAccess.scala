@@ -25,8 +25,14 @@ import scala.jdk.CollectionConverters.*
 object BackgroundAccess {
   /** An ongoing notice's action that runs in the background, as `BackgroundReceiver` hears it. */
   val noticeIntent = "everyui.background.NOTICE"
-  /** An ongoing notice swiped away. */
+  /** An ongoing notice swiped away, or a plain one that tells of it (`Notice.tellsDismissal`). */
   val dismissedIntent = "everyui.background.DISMISSED"
+  /** A notification of a set taken away for a newer one (`NoticeSets`), its set's name with it (`setExtra`). */
+  val foldedIntent = "everyui.background.FOLDED"
+  val setExtra = "everyui.background.set"
+  /** On a plain notice's dismissal: when its time runs out (the clock since the device started, milliseconds; 0 for
+    * none), as Android tells of that the same way. */
+  val deadlineExtra = "everyui.background.deadline"
   val noticeExtra = "everyui.background.notice"
   val actionExtra = "everyui.background.action"
   val argsExtra = "everyui.background.args"
@@ -136,6 +142,8 @@ object BackgroundAccess {
         val args = Option(intent.getBundleExtra(argsExtra)).map(b =>
           b.keySet.asScala.toList.flatMap(k => Option(b.getString(k)).map(k -> _)).toMap)
           .getOrElse(Map.empty[String, String])
+        // the notice's own press perhaps, which takes it away: the last of its group, its head with it
+        NoticeGroups.settleSoon(context)
         Some(("notice " + notice + " action " + name) -> (() => Background.noticeAction(notice, name, args)))
       case PushAccess.actionIntent =>
         val chosen = PushAccess.actionOf(intent)
@@ -147,7 +155,21 @@ object BackgroundAccess {
           Some(("push action " + chosen.id + " (the app hears it)") -> (() => Task.unit))
         }
         else Some(("push action " + chosen.id) -> (() => Background.pushAction(chosen)))
-      case `dismissedIntent` => Some(("notice " + notice + " dismissed") -> (() => Background.noticeDismissed(notice)))
+      case `dismissedIntent` =>
+        // a plain notice's (`Notices`), whose time may have run out rather than the person swiped it away
+        if (intent.hasExtra(deadlineExtra)) {
+          NoticeSets.left(Notices.tagOf(notice), 0)
+          NoticeGroups.settle(context)
+        }
+        if (NoticeSetRules.swiped(intent.getLongExtra(deadlineExtra, 0L), android.os.SystemClock.elapsedRealtime()))
+          Some(("notice " + notice + " dismissed") -> (() => Background.noticeDismissed(notice)))
+        else {
+          Platform.log("background: notice " + notice + " timed out")
+          None
+        }
+      case `foldedIntent` =>
+        val set = Option(intent.getStringExtra(setExtra)).getOrElse("")
+        Some(("notice " + notice + " of " + set + " folded") -> (() => Background.noticeFolded(notice, set)))
       case other =>
         Platform.log("background: nothing to do for " + other)
         None
@@ -158,8 +180,13 @@ object BackgroundAccess {
       case (Some(chosen), _) =>
         val what = "push reply " + chosen.id
         Platform.log("background: " + what)
+        // not one its set takes away while the reply is on its way
+        val at = PushAccess.shownAt(intent)
+        NoticeSets.reply(at, on = true)
+        val since = PushAccess.gate.now
         run(what, Background.pushReply(chosen), receiverDeadline, ReplyOutcome.ReplyShown) { outcome =>
-          PushAccess.replied(context, intent, chosen, outcome)
+          NoticeSets.reply(at, on = false)
+          PushAccess.replied(context, intent, chosen, outcome, since)
           finish()
         }
       case (None, Some((what, handler))) =>
@@ -198,7 +225,11 @@ object BackgroundAccess {
   // a notice whose button was tapped taken away (`cancelExtra`: its tag)
   private[everyui] def cancelled(context: Context, intent: Intent): Unit =
     Option(intent).flatMap(i => Option(i.getStringExtra(cancelExtra))).foreach { tag =>
-      try context.getSystemService(classOf[android.app.NotificationManager]).cancel(tag, 0)
+      try {
+        context.getSystemService(classOf[android.app.NotificationManager]).cancel(tag, 0)
+        NoticeSets.left(tag, 0)
+        NoticeGroups.settle(context)
+      }
       catch { case t: Throwable => Platform.logError("notice " + tag + " not taken away", t) }
     }
 

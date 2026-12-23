@@ -11,6 +11,12 @@ class WebDownload(val url: String, val name: String, val mime: String, val size:
 }
 
 object WebDownload {
+  /** How long, in seconds, the "Download complete" notification EveryUI itself posts on Android stands (for a Blob or a
+    * `data:` address, from Android 10); 0, the default, leaves it until it is pressed or swiped away. For an app that
+    * keeps a quiet notification of its own up: Android 16 and later fold an app's quiet ones together from two of them.
+    * An `http(s)` download's notification is the system's own, and never folded with the app's. */
+  var noticeSeconds: Double = 0.0
+
   /** Whether a page with this `sandbox` may download at all: unsandboxed, or sandboxed with "allow-downloads", as an
     * iframe's sandbox allows it. */
   def allowed(sandbox: Option[Set[String]]): Boolean = sandbox.forall(_.contains("allow-downloads"))

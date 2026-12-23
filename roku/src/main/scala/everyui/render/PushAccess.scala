@@ -21,6 +21,11 @@ object PushAccess {
 
   def close(tag: String): Unit = ()
 
+  def closeAll(): Unit = ()
+
+  /** Nothing is shown, so there is nothing of the person who signed out to take away (`Push.signedOut`). */
+  def signedOut(done: () => Unit): Unit = done()
+
   def declare(channels: List[PushChannel]): Unit = ()
 
   def channelSettings(id: String, done: Boolean => Unit): Unit = done(false)

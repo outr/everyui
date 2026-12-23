@@ -1019,6 +1019,10 @@ object Platform {
   /** Whether a `Backdrop` plays a video behind a screen (`videoSource`): not here, where it keeps its picture. */
   def backdropVideo(): Boolean = false
 
+  /** A light tick under the finger (`everyui.event.Haptics`): an iPhone's selection, which it gives as System Haptics
+    * is set; none on an Apple TV. */
+  def hapticTick(): Unit = uiHapticTick()
+
   /** Whether people ask for less motion (`everyui.motion.ReduceMotion`): Reduce Motion in Accessibility. */
   def reduceMotion(): Boolean = uiReduceMotion()
   /** The setting as it changes, read again as the app comes back to the front. */

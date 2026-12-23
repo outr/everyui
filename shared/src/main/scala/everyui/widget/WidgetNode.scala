@@ -15,9 +15,10 @@ enum WidgetNode {
             lines: Int = 1, label: String = "")
   /** A picture `size` points square. */
   case Picture(source: WidgetPicture, size: Double, label: String = "")
-  /** Parts side by side, `gap` points apart, on a tinted card where it has a `ground`. */
+  /** Parts side by side, `gap` points apart, on a tinted card where it has a `ground`; those lower than the highest in
+    * its middle, or at its top (`align`, 0.1.108). */
   case Row(parts: Vector[WidgetNode], gap: Double = 8.0, tap: Option[WidgetTap] = None,
-           ground: Option[WidgetGround] = None)
+           ground: Option[WidgetGround] = None, align: WidgetAlign = WidgetAlign.Centre)
   /** Parts one above another, `gap` points apart, on a tinted card where it has a `ground`. */
   case Column(parts: Vector[WidgetNode], gap: Double = 4.0, tap: Option[WidgetTap] = None,
               ground: Option[WidgetGround] = None)
@@ -52,7 +53,7 @@ object WidgetNode {
   private def stretching(node: WidgetNode): Boolean = node match {
     case Spacer => true
     case _: Column => true
-    case Row(inner, _, _, _) => stretches(inner)
+    case Row(inner, _, _, _, _) => stretches(inner)
     case Scaled(_, inner) => stretching(inner)
     case _ => false
   }

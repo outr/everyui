@@ -11,7 +11,8 @@ import reactify.*
   * where the language's clock runs to 12 hours (`DateText.twelveHour`), one for the morning or the afternoon, in that
   * order whatever the reading direction, as a time's digits are; above them the time chosen in words ("3:30 PM").
   * `value` is a `Var` the app gives and reads, in step both ways with the wheels: a wheel turned sets it, and a time
-  * the app sets turns them. With nothing chosen they show `start` until one is turned.
+  * the app sets turns them. With nothing chosen they show `start` until one is turned. A wheel dragged or flicked sets
+  * it to each time as it comes to the middle, so OK pressed while one still spins answers with the time that shows.
   *
   * `TimePicker.pick` asks for a time in a dialog; `TimeField` is the field that does it.
   *

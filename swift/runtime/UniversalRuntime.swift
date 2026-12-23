@@ -1269,6 +1269,20 @@ func uiLater(_ f: V) -> V {
 
 func uiFreezeSeconds() -> V { .vDbl(UI.freeze) }
 
+#if os(iOS)
+/// What ticks as a wheel turned by a finger passes a value (uiHapticTick): one kept, as making one takes a moment.
+enum SelectionTick {
+    static let generator = UISelectionFeedbackGenerator()
+}
+#endif
+/// An iPhone's selection tick, as its System Haptics setting has it; nothing on an Apple TV.
+func uiHapticTick() -> V {
+    #if os(iOS)
+    SelectionTick.generator.selectionChanged()
+    #endif
+    return .vNull
+}
+
 /// Whether Reduce Motion is on in Accessibility.
 func uiReduceMotion() -> V { .vBool(UIAccessibility.isReduceMotionEnabled) }
 

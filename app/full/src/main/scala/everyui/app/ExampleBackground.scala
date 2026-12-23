@@ -95,10 +95,17 @@ object ExampleBackground extends BackgroundApp {
   }
 
   override def onNoticeDismissed(notice: String): Task[Unit] = Task {
-    note("notice " + notice + " dismissed: shown again")
-    val state = Platform.setting("example.bg.ongoing")
-    if (state.nonEmpty) show(paused = state == "paused")
+    // a plain notice's too (NoticesDemo's gathered one), which stays away
+    if (notice != "status") note("notice " + notice + " dismissed")
+    else {
+      note("notice " + notice + " dismissed: shown again")
+      val state = Platform.setting("example.bg.ongoing")
+      if (state.nonEmpty) show(paused = state == "paused")
+    }
   }
+
+  override def onNoticeFolded(notice: String, set: String): Task[Unit] = Task(note("notice " + notice + " of " + set +
+    " folded"))
 
   override def onPushAction(action: PushAction): Task[Unit] = Task {
     note("push action " + action.id + " on " + action.message.title + " (" +

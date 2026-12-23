@@ -151,6 +151,13 @@ object PushAccess {
       .`catch`[Unit]((_: Any) => ())
   }
 
+  /** Every notification of the app's closed: those its service worker shows, whichever page or push they came from, and
+    * this page's own (`Notices`). */
+  def closeAll(): Unit = Notices.closeAll(() => ())
+
+  /** The notifications are all a browser has of the person who signed out besides the mark (`Push.signedOut`). */
+  def signedOut(done: () => Unit): Unit = Notices.closeAll(done)
+
   /** A browser has no channels: a notification's sound and importance are the browser's, so nothing to declare. */
   def declare(channels: List[PushChannel]): Unit = ()
 

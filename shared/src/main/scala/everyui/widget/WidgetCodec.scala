@@ -92,10 +92,20 @@ object WidgetCodec {
         case WidgetPicture.Asset(path) =>
           out.append('a')
           words(path, out)
+        case WidgetPicture.Disc(icon, colour) =>
+          out.append('d')
+          words(icon.name, out)
+          words(icon.glyph, out)
+          words(colour.toHexAlpha, out)
       }
       number(size, out)
       words(label, out)
-    case WidgetNode.Row(parts, gap, tap, ground) =>
+    case WidgetNode.Row(parts, gap, tap, ground, align) =>
+      // the way its parts stand before it, only where they do not stand as they always did
+      if (align != WidgetAlign.Centre) {
+        out.append('y')
+        count(align.ordinal, out)
+      }
       // a capital where it has a ground, written after the rest: a tree without one is kept as it always was
       out.append(if (ground.isEmpty) 'r' else 'R')
       nodes(parts, out)
@@ -141,12 +151,14 @@ object WidgetCodec {
     number(ground.opacity, out)
     number(ground.radius, out)
     number(ground.padding, out)
+    // two more flags where the sides have a room of their own, which a ground kept before them never has
     ground.exact match {
       case Some(c) =>
-        out.append('1')
+        out.append(if (ground.sides.isEmpty) '1' else '3')
         words(c.toHexAlpha, out)
-      case None => out.append('0')
+      case None => out.append(if (ground.sides.isEmpty) '0' else '2')
     }
+    ground.sides.foreach(s => number(s, out))
   }
 
   private def maybeTap(tap: Option[WidgetTap], out: StringBuilder): Unit = tap match {
@@ -194,6 +206,11 @@ object WidgetCodec {
         case 'a' =>
           val (path, x) = wordsAt(text, at + 2)
           (WidgetPicture.Asset(path), x)
+        case 'd' =>
+          val (name, x) = wordsAt(text, at + 2)
+          val (glyph, y) = wordsAt(text, x)
+          val (hex, z) = wordsAt(text, y)
+          (WidgetPicture.Disc(MaterialIcon(name, glyph), Color.fromHex(hex)), z)
         case other => throw new IllegalArgumentException("picture " + other)
       }
       val (size, b) = numberAt(text, a)
@@ -205,6 +222,12 @@ object WidgetCodec {
       val (tap, c) = maybeTapAt(text, b)
       val (ground, d) = maybeGroundAt(text, c, text.charAt(at) == 'R')
       (WidgetNode.Row(parts, gap, tap, ground), d)
+    case 'y' =>
+      val (align, a) = countAt(text, at + 1)
+      node(text, a) match {
+        case (row: WidgetNode.Row, b) => (row.copy(align = WidgetAlign.fromOrdinal(align)), b)
+        case (other, _) => throw new IllegalArgumentException("no row to align: " + other)
+      }
     case 'c' | 'C' =>
       val (parts, a) = nodesAt(text, at + 1)
       val (gap, b) = numberAt(text, a)
@@ -252,13 +275,20 @@ object WidgetCodec {
       val (opacity, b) = numberAt(text, a)
       val (radius, c) = numberAt(text, b)
       val (padding, d) = numberAt(text, c)
+      val sided = text.charAt(d) == '2' || text.charAt(d) == '3'
       val (exact, e) =
-        if (flagAt(text, d)) {
+        if (text.charAt(d) == '3' || (!sided && flagAt(text, d))) {
           val (hex, x) = wordsAt(text, d + 1)
           (Some(Color.fromHex(hex)), x)
         }
         else (None, d + 1)
-      (Some(WidgetGround(WidgetColour.fromOrdinal(colour), opacity, radius, padding, exact)), e)
+      val (sides, f) =
+        if (sided) {
+          val (s, x) = numberAt(text, e)
+          (Some(s), x)
+        }
+        else (None, e)
+      (Some(WidgetGround(WidgetColour.fromOrdinal(colour), opacity, radius, padding, exact, sides)), f)
     }
 
   private def maybeTapAt(text: String, at: Int): (Option[WidgetTap], Int) =

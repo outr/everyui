@@ -57,6 +57,12 @@ object NoticeIcon {
       kept(drawn, LargeIcon.letterKey(m.letter, m.color, pixels), Some(letter(m.letter, pixels, argb(m.color))))
   }.nextOption()
 
+  /** `icon` white on a circle of `color` `pixels` across, as a notice's large icon is (`WidgetPicture.Disc`). */
+  def disc(context: Context, icon: MaterialIcon, color: Color, pixels: Int): Option[Bitmap] =
+    if (icon.isEmpty) None
+    else kept(drawn, LargeIcon.key(icon, color, pixels),
+      draw(context, icon, pixels, math.round(pixels * 0.6f), Some(argb(color))))
+
   /** `color` as Android writes one, alpha first. */
   def argb(color: Color): Int = (color.alphaInt << 24) | (color.redInt << 16) | (color.greenInt << 8) | color.blueInt
 

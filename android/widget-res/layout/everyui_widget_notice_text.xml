@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A notice's words within a column, as wide as it: a line as high as the font's own ascent and descent, with no font
+     padding, as a notice has little room. A capital with two accents stands above that and a view cuts its words at
+     its edges, so there are 2dp of padding above and below, given back by the margins: no room is taken. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/everyui_widget_text"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:layout_marginTop="-2dp"
+  android:layout_marginBottom="-2dp"
+  android:ellipsize="end"
+  android:includeFontPadding="false"
+  android:maxLines="1"
+  android:paddingTop="2dp"
+  android:paddingBottom="2dp"
+  android:textSize="14sp" />

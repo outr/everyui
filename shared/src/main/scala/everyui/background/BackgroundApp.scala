@@ -40,8 +40,14 @@ trait BackgroundApp {
   def onNoticeAction(notice: String, action: String, args: Map[String, String]): Task[Unit] = Task.unit
 
   /** An ongoing notice swiped away, by its key: Android 14 and later let the person do so. The app may show it again,
-    * or take the swipe as a wish to stop. */
+    * or take the swipe as a wish to stop. A plain notice that asks for it (`Notice.tellsDismissal`, 0.1.108) is told
+    * so too, by its tag, so an app with both gives them names of their own. */
   def onNoticeDismissed(notice: String): Task[Unit] = Task.unit
+
+  /** A notification taken away because one more of its set was posted than may stand (`NoticeSet`): its tag (a push's
+    * conversation, where it has no tag), and the set's name, for the app to count it in its gathered notice instead.
+    * One with neither a tag nor a conversation is taken away and not told. Android's, app open or closed. (0.1.108) */
+  def onNoticeFolded(notice: String, set: String): Task[Unit] = Task.unit
 
   /** A push notification's button that runs in the background (`PushButton.background`) chosen while the app's
     * screens do not run: a reminder ticked off, a request approved. While they run, `Push.acted` hears it instead. */

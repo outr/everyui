@@ -23,6 +23,11 @@ class PushSpec extends FxSpec {
       answer[Unit](done => Push.unsubscribe().map(done).start()) shouldBe (())
       // and nothing shown to close
       fx(Push.close("c1"))
+      fx(Push.closeAll())
+    }
+
+    "answer a sign-out, with no mark to forget" in {
+      answer[Boolean](done => Push.signedOut().map(done).start()) shouldBe true
     }
 
     "hear a tap on opened" in {

@@ -182,6 +182,10 @@ class SGNode
 @native object uiSetTranslation {
   def apply(node: SGNode, x: Double, y: Double): Unit = native.value
 }
+/** An iPhone's selection tick (UISelectionFeedbackGenerator); nothing on an Apple TV. */
+@native object uiHapticTick {
+  def apply(): Unit = native.value
+}
 /** Whether Reduce Motion is on in Accessibility. */
 @native object uiReduceMotion {
   def apply(): Boolean = native.value

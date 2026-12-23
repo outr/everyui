@@ -70,6 +70,7 @@ object Landing {
     "webcheck/call-page/" -> Seq("callPage/callCheck"),
     "webcheck/src/main/scala/everyui/webcheck/Call" -> Seq("callPage/callCheck"),
     "webcheck/src/main/scala/everyui/webcheck/Dialog" -> Seq("callPage/callCheck"),
+    "webcheck/src/main/scala/everyui/webcheck/TimeWheel" -> Seq("callPage/callCheck"),
     "webcheck/rich-page/" -> Seq("richPage/richCheck"),
     "webcheck/src/main/scala/everyui/webcheck/Rich" -> Seq("richPage/richCheck"),
     "webcheck/voice-page/" -> Seq("voicePage/microphoneCheck"),

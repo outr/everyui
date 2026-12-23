@@ -3451,6 +3451,15 @@ object Platform {
   /** Whether a `Backdrop` plays a video behind a screen (`videoSource`): not here, where it keeps its picture. */
   def backdropVideo(): Boolean = false
 
+  /** A light tick under the finger (`everyui.event.Haptics`): the view system's own, a frequent segment's (Android 14 on)
+    * or a clock's, which asks for no permission and which the person's touch feedback setting turns off. */
+  def hapticTick(): Unit = if (Hop.offThread) Hop(() => hapticTick()) else if (Host.root != null) {
+    Host.root.performHapticFeedback(
+      if (android.os.Build.VERSION.SDK_INT >= 34) android.view.HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+      else android.view.HapticFeedbackConstants.CLOCK_TICK)
+    ()
+  }
+
   /** Whether people ask for less motion (`everyui.motion.ReduceMotion`): animations removed, or their duration scale
     * set to none, in the accessibility or developer settings. */
   def reduceMotion(): Boolean =

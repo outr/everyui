@@ -35,6 +35,7 @@ class BackgroundSpec extends AnyWordSpec with Matchers {
       heard :+= "action " + notice + " " + action + " " + args.toList.sorted.mkString(",")
     }
     override def onNoticeDismissed(notice: String): Task[Unit] = Task(heard :+= "dismissed " + notice)
+    override def onNoticeFolded(notice: String, set: String): Task[Unit] = Task(heard :+= "folded " + notice + " of " + set)
     override def onRestart(reason: RestartReason): Task[Unit] = Task(heard :+= "restart " + reason.toString)
   }
 
@@ -110,10 +111,11 @@ class BackgroundSpec extends AnyWordSpec with Matchers {
       Background.start(app)
       answer(Background.noticeAction("status", "pause", Map("until" -> "18:00"))) shouldBe Some(())
       answer(Background.noticeDismissed("status")) shouldBe Some(())
+      answer(Background.noticeFolded("question:7", "questions")) shouldBe Some(())
       answer(Background.restart(RestartReason.Booted)) shouldBe Some(())
       answer(Background.restart(RestartReason.Updated)) shouldBe Some(())
-      app.heard shouldBe Vector("action status pause (until,18:00)", "dismissed status", "restart Booted",
-        "restart Updated")
+      app.heard shouldBe Vector("action status pause (until,18:00)", "dismissed status", "folded question:7 of questions",
+        "restart Booted", "restart Updated")
       Background.forget()
     }
     "leave work failed, and the rest done, where there is none" in {

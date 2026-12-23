@@ -1187,6 +1187,9 @@ object Platform {
   /** Whether a `Backdrop` plays a video behind a screen (`videoSource`): not here, where it keeps its picture. */
   def backdropVideo(): Boolean = false
 
+  /** A light tick under the finger (`everyui.event.Haptics`): nothing here has one to give. */
+  def hapticTick(): Unit = ()
+
   /** Whether people ask for less motion (`everyui.motion.ReduceMotion`): a Roku has no such setting, so never. */
   def reduceMotion(): Boolean = false
   /** The setting as it changes: it never does here. */

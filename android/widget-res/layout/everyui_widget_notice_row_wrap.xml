@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A notice's row as wide as its parts: as everyui_widget_row_wrap, its words let past its edges, where an accent stands
+     (everyui_widget_notice_text). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/everyui_widget_row"
+  android:layout_width="wrap_content"
+  android:layout_height="wrap_content"
+  android:clipChildren="false"
+  android:clipToPadding="false"
+  android:gravity="center_vertical"
+  android:orientation="horizontal" />

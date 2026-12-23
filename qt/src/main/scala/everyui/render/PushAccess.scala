@@ -23,6 +23,15 @@ object PushAccess {
   /** The app's own notice with `tag` (`Platform.showNotice`) taken away: on Linux, by the notification server. */
   def close(tag: String): Unit = Platform.notices.close(tag)
 
+  /** Every notice this run of the app shows taken away. */
+  def closeAll(): Unit = Platform.notices.closeAll()
+
+  /** The notices are all there is of the person who signed out (`Push.signedOut`). */
+  def signedOut(done: () => Unit): Unit = {
+    closeAll()
+    done()
+  }
+
   def declare(channels: List[PushChannel]): Unit = ()
 
   def channelSettings(id: String, done: Boolean => Unit): Unit = done(false)

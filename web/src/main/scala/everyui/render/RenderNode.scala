@@ -778,6 +778,9 @@ class RenderNode(val el: html.Element) {
     if (kind == PointerKind.Wheel) el.addEventListener("wheel", (e: dom.WheelEvent) => {
       Platform.pointed(e)
       WheelDelta(e, el, f)
+      // a turn something here took (consumed) is its alone, as on every platform: the page, and whatever else the
+      // browser would scroll by it, stays where it is (unless the browser is scrolling by the same gesture already)
+      if (e.cancelable && everyui.event.Pointer.wheelTaken) e.preventDefault()
     })
     // the app's context menu in place of the browser's, where it put one up (Pointer.menuAnswered): elsewhere, and
     // with Shift held, the browser's own (Copy, Look Up, Inspect)
@@ -3043,6 +3046,10 @@ object Platform {
 
   /** Whether a `Backdrop` plays a video behind a screen (`videoSource`): a browser does, muted, inline and looping. */
   def backdropVideo(): Boolean = true
+
+  /** A light tick under the finger (`everyui.event.Haptics`): none here, where a browser has only a buzz
+    * (`navigator.vibrate`), too strong for it and deaf to the person's own touch setting. */
+  def hapticTick(): Unit = ()
 
   /** Whether people ask for less motion (`everyui.motion.ReduceMotion`): the page told `prefers-reduced-motion`. */
   def reduceMotion(): Boolean = dom.window.matchMedia(lessMotion).matches

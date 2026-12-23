@@ -207,6 +207,7 @@ object WebApp {
        |KEYS.push('noticeImage', 'noticeImageType', 'visibility', 'publicTitle', 'publicBody');
        |KEYS.push('noticeStandIn');
        |KEYS.push('onlyFor');
+       |KEYS.push('onlyIfShowing', 'noticeSet', 'noticeSetMost', 'noticeTimeoutAfter');
        |const yes = v => v === true || v === 'true';
        |${WebPushText.function}
        |// who a push is for (PushMessage.onlyFor), '' where it names no one, and whether that is who is signed in here

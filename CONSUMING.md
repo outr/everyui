@@ -5109,8 +5109,18 @@ Anything else is said under it (`error`), and a field emptied is None. Its clock
 opens a `TimePicker` in a dialog. The picker has wheels for the hour, the minute in `step`s, and, where the clock
 runs to 12 hours, the morning or the afternoon. The arrows turn a wheel, Page Up and Down a sixth of the way, Home and
 End to its ends, and digits typed go to the value they begin. A pointer's wheel turns one, and a click on the value
-above or below goes to it. A screen reader hears each as a spin button. `TimePicker.pick(title, initial, step)` asks
-in a dialog, starting at `initial`, or else at the time now to the nearest step.
+above or below goes to it. Since 0.1.108 a finger, or a mouse held down, drags a wheel up or down with its values moving
+under it, on every platform with a pointer; a flick spins it on and it slows to rest on a value, and a press stops one
+spinning, which then settles on the nearest value rather than the one tapped. The page or the dialog behind never
+scrolls under the drag, and with less motion asked for (`ReduceMotion`) a wheel settles at once. A mouse's wheel
+over one turns it and scrolls nothing it is in, on the web too since 0.1.108 (with Ctrl held it does not turn it: that is
+the browser's zoom). The picker's `value` is the time in the middle throughout: it changes as each value comes there,
+not only once the wheel rests, so OK pressed while one spins answers with what shows, and what saves each change should
+wait a moment. A phone ticks as a finger turns a wheel past each value: Android's own tick, which needs no permission and
+follows the person's touch feedback setting, and an iPhone's selection; `everyui.event.Haptics.tick` is that tick, to use for a control of your
+own, or to set to another or to none (`Haptics.tick = () => ()`). A screen reader hears each as a spin button.
+`TimePicker.pick(title, initial, step)` asks in a dialog, starting at `initial`, or else at the time now to the nearest
+step.
 
 ```scala
 import everyui.date.{ClockTime, TimeField, TimePicker}
@@ -6154,8 +6164,8 @@ Push.onlyFor(session.pushMark).flatMap(_ => Push.subscribe(vapidPublicKey)).map 
   case other => scribe.warn(other.toString)
 }.start()
 
-// signing out: first the mark, then the rest
-Push.onlyForNoOne().flatMap(_ => server.signOut()).start()
+// signing out: first the mark, every notification and the conversations' shortcuts, then the rest (0.1.108)
+Push.signedOut().flatMap(_ => server.signOut()).start()
 ```
 
 ```json
@@ -6178,12 +6188,25 @@ Push.onlyForNoOne().flatMap(_ => server.signOut()).start()
   the app is asked to open it. What the app answers is for whom the push was, and compared again. A message shown with
   `Push.show` names it itself: `PushMessage(..., onlyFor = mark)`, the push's own (`data("onlyFor")`), not the one
   kept by then.
-- **Notifications already showing stay** when the mark changes or is forgotten: only what comes after is held to it.
-  Take them away after the mark is forgotten, not before, so none comes between (`Push.close(tag)` closes those of a
-  tag). A tap, a button or a reply on one that stayed still reaches the app, its `message.onlyFor` saying whom it was
+- **Signing out: `Push.signedOut()`** (0.1.108) does it all in the one order that leaves no gap: the mark forgotten
+  (`onlyForNoOne`), then every notification closed (`Push.closeAll()`), then, on Android, the shortcuts of the person's
+  conversations removed, which hold names and faces and show in the share sheet and the system's own list of
+  conversations, long-lived and cached ones too, and the messages, faces and pictures kept for notifications deleted,
+  in memory and as files. It answers once all is done: true where the mark is off the disk, false where that could not
+  be written (the rest is done either way). It works with the app closed too, and elsewhere than Android forgets the
+  mark and closes the notifications. What remains, which no app can take away: a conversation the person pinned on
+  their home screen, which is disabled and put under the app's name and icon (Android may refuse the new name where
+  the app is not in front and changed many: then it is disabled under its old one; it works again once a message of
+  that conversation comes); and Android's notification history, where the person turned that on. An ongoing notice
+  stays, as with `closeAll`: `Ongoing.clear(key)` it, and stop what runs. `closeAll()` alone leaves the shortcuts, which
+  also hold the person's settings for each conversation, so an app may use it for a "Clear all" of its own.
+- **Notifications already showing stay** when the mark changes or is forgotten by `onlyFor` or `onlyForNoOne`: only
+  what comes after is held to it. Take them away after the mark is forgotten, not before, so none comes between, as
+  `Push.signedOut()` does (`Push.close(tag)` closes those of a tag). A tap, a button or a reply on one that stayed still reaches the app, its `message.onlyFor` saying whom it was
   for, for the app to compare; and a conversation's next message is stacked with those still showing.
-- **Android**: `PushService` compares it before all else, and holds the mark while a notification is posted, so once
-  `onlyForNoOne` has answered none for the person who left is posted. Send data messages only: a message with a
+- **Android**: `PushService` compares it before all else (before `onlyIfShowing` looks for one to update), and holds
+  the mark while a notification is posted, its group's head and the room its set makes with it, so once `onlyForNoOne`
+  has answered none for the person who left is posted, and no head or shortcut for one that was not. Send data messages only: a message with a
   `notification` is shown by the system while the app is not in front, and neither EveryUI nor the app can stop it.
 - **Web**: the page keeps the mark in IndexedDB, where the service worker reads it. A subscription promises that every
   push shows something (`userVisibleOnly`), and browsers differ in what they do when one does not: Chrome (and Edge)
@@ -6271,7 +6294,10 @@ same group with `groupSummary` and its `lines` (JSON text of an array, the newes
  "channel": "mail.ann", "channelName": "Mail: ann@example.com"}
 ```
 
-- `group` stacks a push with the others of its group. A summary (`"groupSummary": "true"`) is shown under the group's
+- `group` stacks a push with the others of its group. On Android 7 and later a group whose server sends no summary has
+  a head of EveryUI's, unseen, that sounds nothing and goes with the last of the group (0.1.108): it keeps the group
+  from being folded with the app's others by Android 16. A summary the server sends is the head in its place, never a
+  second. A summary (`"groupSummary": "true"`) is shown under the group's
   tag where it has no tag of its own, so each takes the place of the last, and `{"close": "ann@example.com"}` takes
   the summary away (a group's messages are closed by their own tags). Its `lines` are its expanded view, under its
   title, with its body beside the app's name.
@@ -6291,8 +6317,8 @@ same group with `groupSummary` and its `lines` (JSON text of an array, the newes
   a child alerting only through a summary it never has (Android 8 and later; before it EveryUI's pushes make no
   sound). From Android 7 the shade shows a group as one stack under the app's name, a stack of one as the message
   alone, and the summary only as the stack's header; on Android 6 the summary is what shows, its children going only
-  to a watch. A summary is what keeps a group together: with none, Android 7 and later stack four or more of an app's
-  notifications as one group of their own. Channels are Android 8's; before it there are none, and the channel keys
+  to a watch. A summary is what keeps a group together, the server's or EveryUI's own; notifications that name no group
+  Android 7 and later stack as one of their own from four of an app's (16 from two). Channels are Android 8's; before it there are none, and the channel keys
   do nothing.
 - **Web**: a browser stacks nothing, so a group is the tag of a push that has none, and a group shows as one
   notification, the newest in place of the last; a summary shows its lines under its body; silent is the
@@ -7052,6 +7078,118 @@ Platform.showNotice(Notice(sender, preview, tag = "conversation:" + id), () => o
   Its small icon is the app's `everyui_notice` drawable, as a push's is (monochrome white on transparent, at each
   density), the app's icon where it has none.
 
+### A notification drawn by the app, with the app closed (Android, 0.1.108)
+
+One gathered, quiet notification with a row for each section, each row a press of its own, beside the few that stand
+alone. It is posted from a push with the app closed, and drawn with the parts a [home-screen
+widget](#home-screen-widgets-everyuiwidget) is drawn with:
+
+```scala
+import everyui.async.Task
+import everyui.background.BackgroundApp
+import everyui.push.*
+import everyui.render.Platform
+import everyui.widget.*
+
+object AppBackground extends BackgroundApp {
+  // a section with its first `most` lines, its icon level with its heading
+  private def row(s: Section, most: Int): WidgetNode = WidgetNode.Row(Vector(
+    WidgetNode.Picture(WidgetPicture.Disc(s.icon, s.colour), 28.0),           // white on a circle of its colour
+    WidgetNode.Column(WidgetNode.Row(Vector(WidgetNode.Text(s.name, WidgetText.Title),
+      WidgetNode.Row(Vector(WidgetNode.Text(s.count.toString, WidgetText.Caption)),
+        ground = Some(WidgetGround(WidgetColour.Raised, radius = 8.0, padding = 0.0, sides = Some(7.0)))),
+      WidgetNode.Spacer)) +: s.newest.take(most).map(l => WidgetNode.Text(l, colour = WidgetColour.Muted)), gap = 0.0)),
+    gap = 12.0, tap = Some(WidgetTap.Open(s.path)), align = WidgetAlign.Top)
+
+  private def rows(all: Sections, most: Int): WidgetNode =
+    WidgetNode.Column(all.sections.map(s => row(s, most)), gap = 0.0)
+
+  override def onPush(data: Map[String, String]): Task[Unit] = Sections.fetch(data).map { all =>
+    Platform.showNotice(Notice(all.title, all.words, tag = "gathered",        // what a watch says, and every fallback
+      tap = Some(NoticeTap.OpenApp("/new")),
+      channel = Some(PushChannel("gathered", "What is new", "me", "ann@example.com", NoticeImportance.Low)),
+      visibility = Some(NoticeVisibility.PrivateNotice(Some("Example"), Some(all.count.toString + " new"))),
+      view = Some(NoticeView(
+        collapsed = WidgetNode.Text(all.title, WidgetText.Title),
+        expanded = rows(all, 3),
+        smaller = Vector(rows(all, 2), rows(all, 1)))),                       // where the phone has less room
+      onlyIfShowing = data.contains("quietly"),                               // swiped away, it stays away
+      tellsDismissal = true), () => ())
+  }
+
+  override def onNoticeDismissed(notice: String): Task[Unit] = Sections.seen(notice)
+  override def onNoticeFolded(notice: String, set: String): Task[Unit] = Sections.gather(notice)
+}
+```
+
+- **`view`** (`NoticeView(collapsed, expanded, smaller)`): any `WidgetNode`. `WidgetTap.Open(path)` opens the app
+  there; `WidgetTap.Action(name, args)` runs `onNoticeAction(tag, name, args)` with the app left closed. A row's press
+  leaves the notification standing (the app updates it, or closes it with `Push.close(tag)`); a press anywhere else is
+  the notice's `tap`, and takes it away. Pictures are bundled icons alone, `Icon` or `Disc`, at most 48 points and
+  twelve of them; one by address is left out. An `Items` is its first eight rows, unscrolled. The colours are EveryUI's
+  light and dark ones on Android's own ground, with the accent and danger of `Widgets.light` and `Widgets.dark`.
+  A notice of a conversation (`conversation`) keeps the conversation's look, and its view is not drawn.
+- **The room is small, and Android's to give**: 48 dp closed, and open as little as 252 dp, five pressed rows of 48
+  (give their column `gap = 0`, which is no gap at all). `smaller` are lesser versions tried in order where `expanded`
+  does not fit with 8 dp to spare, and where none does, the last of them loses its last parts, whole rows, never cut
+  through. Each version is made and measured in the app's own process as the notice is posted, at the phone's width and
+  the person's text size, so its height is the drawn one's (an estimate where it cannot be). The room itself no app can
+  ask: 252 dp, the least Android promises, but on Google's phones with Android 12 to 17, whose shade is Android's own
+  and gives 358 dp times the text size, less its frame: 252 on Android 12 to 15, 266 on 16 and 17, and 333 there at a
+  text size of 120%.
+- **Its words** have no font padding (their lines as close as the font allows, accents whole), and one of `lines = 1`,
+  the default, is always one line, cut short with an ellipsis, whatever line breaks it was given. In a row with a
+  `Spacer`, long words before it are cut short rather than push a count or a time beside them out. They are the
+  colours of EveryUI's on Android's own light or dark ground (before Android 10 there is no dark one), never the
+  shade's theme's.
+- **The title and body say the whole of it by themselves.** They are what a watch and every other platform show, and
+  what Android shows where it does not draw an app's view (Android 16 and 17 have a switch of their own that drops
+  every one), or where the app was built without the layouts: sbt-everyui adds those to the app's resources
+  (`everyuiAndroidResources`) where it names a `BackgroundApp` (`everyuiBackground`) or widgets.
+- **`tap`** is what a press on a notice does with the app closed too, in place of the `onClick` passed to
+  `showNotice`, which is gone with the process that showed it. It works on every platform.
+- **`showNotice` with the app closed**: from any `BackgroundApp` handler, once the person has allowed notices.
+- **`tellsDismissal`**: the person's swipe (or Clear all) is told to `BackgroundApp.onNoticeDismissed` with the
+  notice's tag, app open or closed; not a press, a timeout, nor the app's own `Push.close`. It needs a tag and is off
+  by default, as that handler was an ongoing notice's alone: an app with both tells them apart by name.
+- **`onlyIfShowing`**: changes the notification with that tag in place, with no sound, and posts nothing where there is
+  none. Android is asked what shows, so it holds after the process was killed.
+- **`set = Some(NoticeSet("questions", 3))`**: as a fourth is posted the oldest goes, by when each was last posted, and
+  `onNoticeFolded(tag, "questions")` hears which. Never the one being posted, nor one whose reply was sent and is not
+  answered yet. Android does not tell an app that the person is typing: it keeps such a notification on the screen
+  itself until they send or leave it, though it was taken away, and the reply still arrives.
+- **`channel`** and **`visibility`**: a `PushChannel` (its group's heading, its importance) and a `NoticeVisibility`,
+  as a push has them. Android keeps a channel's importance as it was first made: choose `Low` for the gathered one
+  from its first release. A locked screen shows the public words, never the view.
+- **`timeoutAfter`**, in seconds: Android 8 and later take it away by themselves, counted again by each update.
+- **In a push**: `"onlyIfShowing": "true"`, `"noticeSet": "questions"` with `"noticeSetMost": "3"` (both, or there is no
+  set), and `"noticeTimeoutAfter": "3600"`, or `PushMessage`'s `onlyIfShowing`, `set` and `timeoutAfter`. A set counts
+  pushes and notices together. The `view` is not sent in a push: the app draws it in `onPush`, within that
+  handler's ten seconds, from a data push the server sends at high priority.
+- **Groups and their heads** (`group = Some("questions")`). Android 16 and later fold an app's notifications together by
+  themselves, its quiet ones in one pile and its sounding ones in another, but for those of a group that has a head (a
+  group summary). So EveryUI gives every group it posts into one: a notice with a `view` has a group of its own, a
+  conversation has, and any notice joins one shared with others by naming it in `group`, a push's of the same `group`
+  among them. The head says nothing and never sounds. One alone in its group shows as the notification it is, with no
+  second beside it; two or more show as one card of their lines, on every Android from 7. The head goes with the last of
+  its group, however that goes: swiped (with the app closed too), pressed, timed out, closed, or folded from its set. A
+  swipe of the whole card tells `onNoticeDismissed` of each that asked for it, once. On a Pixel with Android 17 a gathered
+  notice, questions and messages each in a group of their own stood apart, where the same with no groups were folded.
+  Name one group for each kind and no more: with more than about six groups of fewer than three, Android 16 and later
+  fold them all the same. Those with no group are still folded.
+- `Push.close(tag)`, and a push of `{"close": tag}`, take away a notice the app showed itself on Android too, as they
+  did on the web and the desktop, and `Push.close` works from a `BackgroundApp`'s handler.
+- **`Push.closeAll()`** takes away every notification of the app's own (as a person signs out, `Push.signedOut()` does
+  it and the rest: see [A push for one person only](#a-push-for-one-person-only-onlyfor-pushonlyfor-01107)): pushes, notices,
+  conversations and their messages, finished downloads and groups' heads on Android, with the app closed too; on the web all
+  those of the app's service worker and the page's own; on a desktop those this run of the app showed. What says that something
+  runs stays: an ongoing notice (`Ongoing.clear(key)`), a service's, a player's. On Android one that had come and was
+  still being made ready, its picture being fetched, is not shown after; one yet to reach the device shows as it comes.
+
+Everywhere else the new fields are taken and the title and body shown: a browser and a desktop show an
+`onlyIfShowing` one as any other, so a server sends such a push to Android's tokens alone. `demo=notices&post=view`
+shows a gathered notice of five sections, an ongoing one beside it, and four questions of a set of three in a group.
+
 No flashing title: a changing tab title is the app's to do, if it wants one. `demo=platform` allows notices, shows one
 now or while away (tagged, so each replaces the last), and counts unread on the badge.
 
@@ -7091,10 +7229,11 @@ same kinds as it starts (`MailWidgets.kinds.foreach(Widgets.register)`), and red
 A widget can be translucent, the wallpaper showing through it as through the Pixel's own weather widget.
 `WidgetKind.groundOpacity` is how opaque its ground is, from 0 (none) to 1 (the theme's surface, the default), in light
 and dark alike, its corners still rounded. Its words then usually sit on cards: a `Row` or a `Column` with a `ground`,
-`WidgetGround(colour, opacity, radius, padding, exact)`, is drawn on a rounded ground of a theme role
+`WidgetGround(colour, opacity, radius, padding, exact, sides)`, is drawn on a rounded ground of a theme role
 (`WidgetColour.Surface` by default, or `Raised`, `Accent` and the rest) or of an exact colour (its alpha multiplied into
-`opacity`), with `padding` points of room around its parts and its tap covering the whole card. Android draws the
-corners from a fixed few shapes, square, 8, 12 and 16 points (`WidgetGround.radii`), the nearest to `radius`.
+`opacity`), with `padding` points of room around its parts and its tap covering the whole card; `sides` is the room at
+the start and the end where it is another (a count's pill: `padding = 0.0, sides = Some(7.0)`; 0.1.108). A row's parts
+stand by their middles, or by their tops with `align = WidgetAlign.Top` (0.1.108). Android draws the corners from a fixed few shapes, square, 8, 12 and 16 points (`WidgetGround.radii`), the nearest to `radius`.
 
 ```scala
 val card = Some(WidgetGround(WidgetColour.Surface, opacity = 0.8, radius = 12.0))
@@ -7257,7 +7396,8 @@ answers), nine and a half minutes for work, which is then tried again.
   quiet, not swiped away, on a channel of the app's own, updated in place by key, from the app or a handler. An
   action runs `onNoticeAction` with the app closed (`NoticeTap.RunAction`) or opens the app at a path
   (`NoticeTap.OpenApp`); three are shown at most. From Android 14 the person may swipe one away all the same:
-  `onNoticeDismissed` hears it. Android 13 and later need the person's leave first
+  `onNoticeDismissed` hears it (and a plain notice's swipe, where it asks: [A notification drawn by the
+  app](#a-notification-drawn-by-the-app-with-the-app-closed-android-01108)). Android 13 and later need the person's leave first
   (`Platform.askNotificationPermission`); the small icon is the drawable `everyui_notice` where the app has one.
 - **Restarts** (`onRestart(RestartReason.Booted | Updated)`): what the platform forgot, an ongoing notice above all,
   is put back here. Scheduled work needs nothing.
@@ -9104,7 +9244,7 @@ The plugin's tasks, on every project:
 | `everyuiAndroidRules` | the Android backend's shrinker rules, out of everyui-android, for `AndroidApk.build`, with the widgets' where there are any |
 | `everyuiToolJavaOptions` | JVM options for the tools run in a `java` of their own: R8, L8 and bundletool (pass `javaOptions = everyuiToolJavaOptions.value` to `AndroidApk.build`) and EveryUI's compiler for Roku and Swift. `-Xmx8g -XX:+UseParallelGC -XX:ParallelGCThreads=4` by default; `-Deveryui.toolJavaOptions="-Xmx4g"` or `EVERYUI_TOOL_JAVA_OPTIONS` sets it for a whole build. R8 shrinks with four threads (`-Deveryui.r8Threads=n` or `EVERYUI_R8_THREADS` for more), which on a 32-core machine took EveryUI's APK from 830 CPU-seconds to 600. Unbounded, a JVM takes a quarter of the machine's memory: R8 reached 21.5 GB on a 124 GB machine |
 | `everyuiAndroidManifest` | the manifest for `AndroidApk.build`: the app's own (`everyuiAndroidManifestSource`, `AndroidManifest.xml` under the project) as it is, or with its home-screen widgets' entries |
-| `everyuiAndroidResources` | the resources for `AndroidApk.build`: the app's own (`everyuiAndroidRes`, `res` under the project) as they are, or with EveryUI's widget layouts (`everyuiWidgetLayouts`, out of everyui-android) and each widget's `appwidget-provider` |
+| `everyuiAndroidResources` | the resources for `AndroidApk.build`: the app's own (`everyuiAndroidRes`, `res` under the project) as they are, or with EveryUI's widget layouts (`everyuiWidgetLayouts`, out of everyui-android), which a notice's own look is drawn with too (added where the app has widgets or names a `BackgroundApp`), and each widget's `appwidget-provider` |
 | `everyuiWidgets`, `everyuiWidgetKinds` | the app's home-screen widgets on Android, settings: none by default ([Home-screen widgets](#home-screen-widgets-everyuiwidget)) |
 | `everyuiBackground`, `everyuiBackgroundRules` | what runs with the app closed on Android: the `BackgroundApp` object, none by default, and the shrinker's rules for it ([With the app closed](#with-the-app-closed-everyuibackground)) |
 | `everyuiAndroidLibraries` | every Android archive among the project's dependencies, each once, opened: its classes (which the plugin puts on the compile classpath), its shrinker rules, and its resources where its classes read their own R class, for `AndroidApk.build`'s `libraries`, which dexes, applies and links them ([Android](#android)) |
@@ -9522,7 +9662,10 @@ with the wheel, which turns it sideways on Linux and Windows) and leaves a turn 
 end leaves the turn to the one it is in. On Qt the nearest component that heard the wheel kept all of it before, so a
 DataTable's rows, a scroll down inside its scroll sideways, took every turn over the table: it could not be scrolled
 sideways at all, and a turn down over it did not move the page. A handler of the app's own says what it leaves with
-`Pointer.leaveWheel(across, down)`; one that says nothing keeps the whole turn, as before. A Shift turn of the wheel
+`Pointer.leaveWheel(across, down)`; one that says nothing keeps the whole turn, as before. On the web, where the browser
+scrolls a page itself, a handler keeps the turn from it by consuming the event (`event.pointer.wheel.attach(e =>
+e.consume())`, since 0.1.108), as consuming it keeps it from the scrolls it is in elsewhere; one that does not leaves
+the browser to scroll too. A Shift turn of the wheel
 no longer scrolls a page down on JavaFX. And a rail (`ScrollContainer(horizontal = true)`) on Qt and JavaFX, which draw
 no scrollbar of their own, shows a thin bar along its foot while its content is wider than it and the pointer is over
 it, a moment after it scrolls, and while the bar is dragged, which scrolls it: a rounded handle 6 high over the
@@ -10060,7 +10203,7 @@ one window, `Window.current` is always it, and `ui` is its root as ever.
 
 The backend is plain JVM bytecode compiled against android.jar, published as a jar rather than an Android archive (it
 has no manifest of its own, and its only resources, the layouts a home-screen widget is drawn with, are added by
-`everyuiAndroidResources` where the app has widgets), and the app's build dexes it with everything else. An app's activity extends
+`everyuiAndroidResources` where the app has widgets or names a `BackgroundApp`), and the app's build dexes it with everything else. An app's activity extends
 `everyui.activity.EveryUIActivity`.
 
 ```scala
@@ -10111,7 +10254,7 @@ that and passes `libraries = everyuiAndroidLibraries.value`; an archive the app 
 with its version named, `.intransitive()` and with `.artifacts(Artifact(name, "aar", "aar"))` as
 `EveryUILibraries.android` names its own (an archive's dependencies are archives too, and only those named are taken).
 
-Without widgets, `everyuiAndroidManifest` and `everyuiAndroidResources` are the app's own manifest and `res`, so the APK
+Without widgets or a `BackgroundApp`, `everyuiAndroidManifest` and `everyuiAndroidResources` are the app's own manifest and `res`, so the APK
 is what it was; with them, they add what the widgets need (below).
 
 The app's own `proguard-rules.pro` keeps its activity (`-keep class myapp.MainActivity { *; }`) and anything else the
@@ -12343,6 +12486,8 @@ changes one, and reads no `filename*`), and a path, `..` or a character a file s
   handed over 512 KB at a time as base64 through the view's own script calls, so nothing is lent the page for it and
   a sandboxed page with no bridge downloads too. Both are written into MediaStore's Downloads from Android 10, with a
   notification that opens the file when it is done (a toast where the app may not notify, or on a television).
+  `WebDownload.noticeSeconds` (0, the default: until it is pressed or swiped away) takes that notification away after
+  so many seconds, for an app whose own quiet notification Android 16 would fold together with it.
   Before Android 10 writing into the public Downloads takes WRITE_EXTERNAL_STORAGE: declare it in the app's manifest
   as `<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />` and it
   is asked for once, as the first download is saved; without it, or refused, a download goes into the app's own Downloads

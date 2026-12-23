@@ -9,8 +9,8 @@ import android.os.{Build, Bundle, Handler, Looper}
 import everyui.Permission
 import everyui.activity.ServiceRuntime
 import everyui.background.Background
-import everyui.push.{ConversationLine, DataPushNotice, LargeIcon, Push, PushAction, PushAnswer, PushButton, PushChannel,
-  PushConversation, PushFormat, PushMessage, PushToken, ReplyOutcome}
+import everyui.push.{ConversationLine, DataPushNotice, LargeIcon, NoticeTime, Push, PushAction, PushAnswer, PushButton,
+  PushChannel, PushConversation, PushFormat, PushMessage, PushToken, ReplyOutcome}
 import java.util.concurrent.{CountDownLatch, TimeUnit}
 import scala.jdk.CollectionConverters.*
 
@@ -60,7 +60,7 @@ object PushAccess {
   // the setting the mark of who is signed in is kept under, and what is held while it is written and while a notice is
   // compared with it and posted: once a change is answered, nothing for the mark before it is posted any more
   private val markKept = "everyui.push.onlyFor"
-  private val marking = new Object
+  private[render] val gate = new NoticeGate
 
   private lazy val present: Boolean = try Firebase.present() catch { case _: LinkageError => false }
 
@@ -101,7 +101,7 @@ object PushAccess {
   def onlyFor(mark: String, done: Boolean => Unit): Unit = NoticePicture.later("push: the mark not kept", () => {
     val written = try {
       ServiceRuntime.context
-      marking.synchronized(Platform.saveSettingNow(markKept, mark))
+      gate.hold(Platform.saveSettingNow(markKept, mark))
     }
     catch { case t: Throwable =>
       Platform.logError("push: the mark not kept", t)
@@ -112,15 +112,15 @@ object PushAccess {
 
   /** Whether a push that names `mark` is for who is signed in here now (`PushMessage.isFor`). */
   private def wanted(mark: String): Boolean =
-    mark.isEmpty || PushMessage.isFor(mark, marking.synchronized(Platform.setting(markKept)))
+    mark.isEmpty || PushMessage.isFor(mark, gate.hold(Platform.setting(markKept)))
 
   // (neither its words nor the marks)
   private def dropped(): Unit = Platform.log("push: one for someone not signed in here dropped")
 
   /** A message, from `PushService` on a thread of its own: the app's while it is in front, else a notification. */
-  def arrived(context: Context, message: PushMessage): Unit =
+  private def arrived(context: Context, message: PushMessage, since: Int): Unit =
     if (inFront()) main.post(() => if (wanted(message.onlyFor)) Push.received @= message else dropped())
-    else show(context, message)
+    else show(context, message, since)
 
   /** The activity's new intent: a tap on one of the app's notifications, or on one the system showed for FCM. */
   def tapped(intent: Intent): Unit =
@@ -152,16 +152,65 @@ object PushAccess {
 
   private def manager(context: Context): NotificationManager = context.getSystemService(classOf[NotificationManager])
 
-  /** The notifications shown with `tag` taken away. */
-  def close(tag: String): Unit = if (Host.activity != null) withdraw(Host.activity, tag)
+  /** The notifications shown with `tag` taken away, from a `BackgroundApp`'s handler with no activity too. */
+  def close(tag: String): Unit = reached.foreach(c => withdraw(c, tag))
+
+  /** Every notification of the app's own taken away (`Push.closeAll`): pushes, notices, downloads, their groups'
+    * heads and what is known of their conversations, with no activity too. Ongoing ones stay, and a service's and a
+    * player's (`NoticeSetRules.stays`). */
+  def closeAll(): Unit = reached.foreach { context =>
+    val notify = manager(context)
+    val pictures = NoticeFiles.shown(notify, (_, _) => false).getOrElse(Set.empty)
+    // none that came before is posted after, its pictures still being fetched
+    gate.close {
+      NoticeSets.clear(notify)
+      ConversationNotices.forget()
+    }
+    NoticePicture.later("push: pictures not deleted", () => {
+      NoticeFiles.delete(context, pictures)
+      NoticeFiles.sweep(context, notify, (_, _) => true)
+    })
+  }
+
+  /** What notifications hold of the person who signed out taken away (`Push.signedOut`, the mark forgotten already):
+    * everything `closeAll` does, and the shortcuts Android has of their conversations, with their names and faces, the
+    * faces and pictures kept, in memory and as files. Off the main thread, and `done` on it after. */
+  def signedOut(done: () => Unit): Unit = NoticePicture.later("push: not all taken away", () =>
+    try reached.foreach { context =>
+      gate.close {
+        NoticeSets.clear(manager(context))
+        ConversationNotices.forget()
+        ConversationNotices.unlisted(context)
+        latest.clear()
+      }
+      NoticePicture.forget()
+      NoticeImages.forget()
+      NoticeFiles.empty(context)
+    }
+    finally main.post(() => done()))
+
+  // the activity, or the application where there is none
+  private def reached: Option[Context] =
+    if (Host.activity != null) Some(Host.activity)
+    else try Some(ServiceRuntime.context) catch { case _: IllegalStateException => None }
 
   /** The notifications shown with `tag` taken away: `Push.close`, or a message of `{"close": tag}` (`PushService`); a
-    * conversation shown under it, or whose id it is, forgotten too (`ConversationNotices.closed`). */
+    * conversation shown under it, or whose id it is, forgotten too (`ConversationNotices.closed`), and a notice the
+    * app showed itself with it (`Notices`) taken away as well. */
   def withdraw(context: Context, tag: String): Unit = {
     val notify = manager(context)
     val before = NoticeFiles.shownAt(notify, tag, tagged)
     notify.cancel(tag, tagged)
+    NoticeSets.left(tag, tagged)
+    notify.cancel(Notices.tagOf(tag), 0)
+    NoticeSets.left(Notices.tagOf(tag), 0)
+    // a server's summary standing where EveryUI's own head of its group did, and the group with it, as Android has it
+    NoticeGroups.summaries(notify, tag).filter(_.at != (tag -> tagged)).foreach { s =>
+      notify.cancel(s.tag, s.id)
+      NoticeSets.left(s.tag, s.id)
+    }
     ConversationNotices.closed(notify, tag)
+    NoticeGroups.settle(context)
     // the pictures it showed deleted (NoticeFiles), off the main thread
     NoticePicture.later("push: pictures not deleted", () => {
       NoticeFiles.replaced(context, notify, before, Set.empty, tag, tagged)
@@ -173,32 +222,56 @@ object PushAccess {
     * an id of its own; quietly where it is posted again, with `replies` under it (Android's reply history). A
     * conversation's message (`ConversationNotices`) is posted with the conversation's recent messages, `replies` among
     * them as the person's own, and itself the newest where it is `own`, a message come in (not one replied to). Off
-    * the main thread where a picture is still to fetch (`NoticePicture`). */
-  private def show(context: Context, message: PushMessage, at: Option[(String, Int)] = None,
+    * the main thread where a picture is still to fetch (`NoticePicture`). `since` is when it came (`NoticeGate.now`):
+    * with all closed meanwhile it is not posted. */
+  private def show(context: Context, message: PushMessage, since: Int, at: Option[(String, Int)] = None,
                    replies: Vector[String] = Vector.empty, own: Boolean = true): Unit =
     if (pictures(message).forall(u => NoticePicture.ready(context, u)) &&
-      (message.fetchedImage.isEmpty || NoticePicture.offMain)) post(context, message, at, replies, own)
-    else NoticePicture.later("push: notification not posted", () => post(context, message, at, replies, own))
+      (message.fetchedImage.isEmpty || NoticePicture.offMain)) post(context, message, at, replies, own, since)
+    else NoticePicture.later("push: notification not posted", () => post(context, message, at, replies, own, since))
 
   /** The pictures `message` shows, to fetch before it is posted. */
   private def pictures(message: PushMessage): List[String] =
     message.fetchedPicture.toList ::: message.conversation.toList.flatMap(ConversationNotices.pictures)
 
   private def post(context: Context, sent: PushMessage, at: Option[(String, Int)],
-                   replies: Vector[String], own: Boolean): Unit =
-    if (wanted(sent.onlyFor)) posting(context, sent, at, replies, own) else unposted(context, at)
+                   replies: Vector[String], own: Boolean, since: Int): Unit =
+    // whom it is for first, then whether there is one to update
+    if (!wanted(sent.onlyFor)) {
+      dropped()
+      unposted(context, at, Set.empty)
+    }
+    else if (at.isEmpty && sent.onlyIfShowing && !shown(manager(context), sent))
+      Platform.log("push: an update alone, and none is shown: not posted")
+    else place(context, sent, at, replies, own, since)
 
-  /** A notice for someone no longer signed in here not posted: one posted again in its place (a reply's, which Android
-    * spins on) taken away, and the pictures fetched for it deleted. */
-  private def unposted(context: Context, at: Option[(String, Int)]): Unit = {
-    dropped()
+  /** Whether the notification `message` updates is shown: its shown tag's, or its conversation's under any. */
+  private def shown(notify: NotificationManager, message: PushMessage): Boolean = {
+    val conversation = message.conversation.filter(_ => ConversationNotices.supported && !message.summary)
+    message.shownTag.orElse(conversation.map(c => PushConversation.shortcutId(c.id)))
+      .exists(t => NoticeSets.showing(notify, t, tagged) ||
+        (message.summary && NoticeGroups.summaries(notify, t).nonEmpty)) ||
+      conversation.exists(c => ConversationNotices.shows(notify, c.id))
+  }
+
+  /** A notice not posted after all, for someone no longer signed in here or with all closed since it came: one posted
+    * again in its place (a reply's, which Android spins on) taken away, its group's head with it where it was the last,
+    * and the pictures fetched for it (`files`) deleted but those another still shows. */
+  private def unposted(context: Context, at: Option[(String, Int)], files: Set[String]): Unit = {
     val notify = manager(context)
-    at.foreach((tag, id) => if (tag.nonEmpty) notify.cancel(tag, id) else notify.cancel(id))
+    at.foreach { (tag, id) =>
+      if (tag.nonEmpty) notify.cancel(tag, id) else notify.cancel(id)
+      NoticeSets.left(tag, id)
+      NoticeGroups.settle(context)
+    }
+    val others = if (files.isEmpty) files
+      else NoticeFiles.shown(notify, (t, i) => at.contains((t, i))).getOrElse(Set.empty)
+    NoticeFiles.delete(context, NoticeFileRules.dropped(files, others))
     NoticeFiles.sweep(context, notify)
   }
 
-  private def posting(context: Context, sent: PushMessage, at: Option[(String, Int)],
-                      replies: Vector[String], own: Boolean): Unit = {
+  private def place(context: Context, sent: PushMessage, at: Option[(String, Int)],
+                    replies: Vector[String], own: Boolean, since: Int): Unit = {
     val notify = manager(context)
     val message = kindOf(notify, sent)
     val channel = message.channel.getOrElse(PushChannel.default.copy(name = PushCopy.word("system.notifications")))
@@ -207,7 +280,9 @@ object PushAccess {
     // a conversation's message stacked with its others (not a summary, which lists its group's)
     val conversation = message.conversation.filter(_ => ConversationNotices.supported && !message.summary)
     val shownAs = at.getOrElse(message.shownTag.orElse(conversation.map(c => PushConversation.shortcutId(c.id)))
-      .map(t => (t, tagged)).getOrElse(("", id)))
+      .map(t => (t, tagged)).map(own => message.group.filter(_ => message.summary)
+        // a group's summary where EveryUI's own head of the group stands, in its place: a group has one head
+        .map(g => NoticeGroups.summaryAt(notify, g, own._1, own)).getOrElse(own)).getOrElse(("", id)))
     // the picture inside it begun at once, while the rest is made, and waited for no longer than the faces are
     // (NoticeImages): a conversation's message posted again with a reply (not `own`) adds no message to carry it
     val image = message.fetchedImage.filter(_ => conversation.isEmpty || own)
@@ -227,7 +302,13 @@ object PushAccess {
       .setStyle(new Notification.BigTextStyle().bigText(body))
       .setAutoCancel(true)
       // in place of the one shown with its tag, sounding again only where it says so; a conversation's at each message
-      .setOnlyAlertOnce(at.nonEmpty || (conversation.isEmpty && message.shownTag.nonEmpty && !message.renotify))
+      .setOnlyAlertOnce(at.nonEmpty || ((conversation.isEmpty && message.shownTag.nonEmpty || message.onlyIfShowing) &&
+        !message.renotify))
+    // taken away by Android itself after its time, and counted in its set (NoticeSets; a summary is no one of it)
+    if (Build.VERSION.SDK_INT >= 26) message.timeoutAfter.flatMap(NoticeTime.millis).foreach(t => builder.setTimeoutAfter(t))
+    val set = message.set.filter(_ => !message.summary)
+    val told = message.shownTag.orElse(message.conversation.map(_.id)).getOrElse("")
+    NoticeSets.mark(builder, set, told)
     message.noticeColor.foreach(c => builder.setColor(NoticeIcon.argb(c)))
     val fetched = image.flatMap(waiting => waiting())
     val drawn = NoticeLook.of(conversation.nonEmpty, message.summary && message.group.nonEmpty && message.lines.nonEmpty,
@@ -244,21 +325,21 @@ object PushAccess {
     else if (conversation.isEmpty) NoticeIcon.large(context, LargeIcon.of(message)).foreach(b => builder.setLargeIcon(b))
     // what a locked screen shows of it (PushMessage.visibility; NoticeLock): a private one's public version its public
     // words, else the app's name and "New notification", never the message's own
-    NoticeLock.level(message.visibility).foreach(v => builder.setVisibility(v))
-    NoticeLock.publicVersion(message.visibility, context.getPackageManager.getApplicationLabel(info).toString,
-      PushCopy.word("push.newNotification")).foreach { (publicTitle, publicBody) =>
-      val shown = NoticeChannels.builder(context, channel.id, channel.importance)
-        .setSmallIcon(NoticeIcon.small(context, message.shownIcon))
-        .setContentTitle(publicTitle)
-      if (publicBody.nonEmpty) shown.setContentText(publicBody)
-      message.noticeColor.foreach(c => shown.setColor(NoticeIcon.argb(c)))
-      builder.setPublicVersion(shown.build())
-    }
+    NoticeCover(context, builder, message.visibility, channel.id, channel.importance, message.shownIcon,
+      message.noticeColor)
     // its look kept on it, for a summary of its group posted after it (`kindOf`)
     if (!message.summary && message.noticeIcon.nonEmpty) builder.addExtras(look(message))
     message.group.foreach(g => builder.setGroup(g))
-    if (message.summary && message.group.nonEmpty) {
+    // a conversation's of its own where it names none (ConversationNotices). Each group has a head (NoticeGroups),
+    // which goes with the last of it: the delete intent says so, that of its pictures (NoticeFiles, below) where it
+    // has some
+    val group = message.group.orElse(conversation.map(c => PushConversation.shortcutId(c.id))).getOrElse("")
+    val heads = message.summary && message.group.nonEmpty
+    if (group.nonEmpty && !heads)
+      NoticeGroups.leaving(context, shownAs._1, shownAs._2).foreach(i => builder.setDeleteIntent(i))
+    if (heads) {
       builder.setGroupSummary(true)
+      NoticeGroups.mark(builder, told)
       if (message.lines.nonEmpty) {
         val inbox = new Notification.InboxStyle().setBigContentTitle(title)
         message.shownLines.foreach(l => inbox.addLine(l))
@@ -268,7 +349,8 @@ object PushAccess {
       // the summary never sounds: the newest of the group does as it comes
       if (Build.VERSION.SDK_INT >= 26) builder.setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
     }
-    // silenced as NotificationCompat silences one: a group's child alerting only through a summary it never has
+    // silenced as NotificationCompat silences one: a group's child alerting only through its summary, which it does not
+    // have or which never sounds
     else if (message.silent && Build.VERSION.SDK_INT >= 26) {
       if (message.group.isEmpty) builder.setGroup("everyui.silent")
       builder.setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
@@ -284,7 +366,8 @@ object PushAccess {
       }
       val added = replies.map(r => ConversationLine.reply(r, now)) ++ (if (own) Vector(line) else Vector.empty)
       ConversationNotices.style(context, notify, builder, c, added, shownAs._1, shownAs._2, message.shownTitle,
-        message.path, message.group, message.shownIcon, message.noticeColor, () => wanted(message.onlyFor))
+        message.path, message.group, message.shownIcon, message.noticeColor,
+        push => gate.pass(since, wanted(message.onlyFor))(push()))
     }.getOrElse(if (drawn == NoticeLook.Picture) fetched.flatMap(_.file).toSet else Set.empty[String])
     // named on it, so they are deleted once it is dismissed, tapped or posted again without them (NoticeFiles)
     NoticeFiles.named(context, builder, files, shownAs._1, shownAs._2)
@@ -322,14 +405,16 @@ object PushAccess {
     }
     val notification = builder.build()
     val before = NoticeFiles.shownAt(notify, shownAs._1, shownAs._2)
-    // who it is for compared once more, its pictures having taken their time, with the mark held until it is posted
-    val posted = marking.synchronized {
-      val still = wanted(message.onlyFor)
-      if (still) try {
-        if (shownAs._1.nonEmpty) notify.notify(shownAs._1, shownAs._2, notification) else notify.notify(shownAs._2, notification)
+    val headed = if (heads) None else Some(NoticeGroupLook(channel.id, channel.importance, message.shownIcon,
+      message.noticeColor, message.visibility))
+    // who it is for compared once more, its pictures having taken their time, with the mark held until it is posted,
+    // its group's head with it and the room its set makes (so none of the three is there for one that is not)
+    val posted = gate.pass(since, wanted(message.onlyFor)) {
+      try NoticeGroups.post(context, notify, shownAs._1, shownAs._2, set, told, group, headed) {
+        if (shownAs._1.nonEmpty) notify.notify(shownAs._1, shownAs._2, notification)
+        else notify.notify(shownAs._2, notification)
       }
       catch { case t: SecurityException => android.util.Log.w("everyui", "notification not posted: " + t.getMessage) }
-      still
     }
     if (posted) {
       // the pictures of the one it replaced that it no longer shows deleted, and any that nothing shows swept: a
@@ -338,8 +423,9 @@ object PushAccess {
       NoticeFiles.sweep(context, notify, (t, i) => t == shownAs._1 && i == shownAs._2, files)
     }
     else {
+      Platform.log("push: one no longer to be shown not posted")
       conversation.foreach(c => ConversationNotices.forget(c.id))
-      unposted(context, at)
+      unposted(context, at, files ++ fetched.flatMap(_.file))
     }
   }
 
@@ -407,7 +493,7 @@ object PushAccess {
   /** `channel` made at its importance where it is not yet, or its name, description (or group) brought up to date
     * (Android 8 and later). Android keeps the importance it was made with, the person's to change and never the app's,
     * so one that has another than `channel` asks for is left as it is, and said once (at debug). */
-  private def open(notify: NotificationManager, channel: PushChannel): Unit = if (Build.VERSION.SDK_INT >= 26) {
+  private[render] def open(notify: NotificationManager, channel: PushChannel): Unit = if (Build.VERSION.SDK_INT >= 26) {
     val had = notify.getNotificationChannel(channel.id)
     val group = Option(channel.group).filter(_.nonEmpty)
     val level = NoticeChannels.level(channel.importance)
@@ -472,32 +558,41 @@ object PushAccess {
     PushAction(Option(intent.getStringExtra(actionExtra)).getOrElse(""), PushMessage.of(fields), reply.map(_.toString))
   }
 
+  /** What the notification a button was chosen on is shown as: its tag ("" for none) and id. */
+  def shownAt(intent: Intent): (String, Int) =
+    (Option(intent.getStringExtra("everyui.push.shownTag")).getOrElse(""), intent.getIntExtra("everyui.push.shownId", 0))
+
   /** The notification a button was chosen on taken away: Android leaves it showing. */
   def dismiss(context: Context, intent: Intent): Unit =
     if (context != null && intent.hasExtra("everyui.push.shownId")) {
       val tag = Option(intent.getStringExtra("everyui.push.shownTag")).getOrElse("")
       val id = intent.getIntExtra("everyui.push.shownId", 0)
-      try { if (tag.nonEmpty) manager(context).cancel(tag, id) else manager(context).cancel(id) }
+      try {
+        if (tag.nonEmpty) manager(context).cancel(tag, id) else manager(context).cancel(id)
+        NoticeSets.left(tag, id)
+        NoticeGroups.settle(context)
+      }
       catch { case _: Throwable => () }
     }
 
   /** A reply handled (`BackgroundApp.onPushReply`): the notification it was typed into posted again in its place, with
-    * the reply or as another, or taken away, as `outcome` says; Android spins on it until one or the other. */
-  def replied(context: Context, intent: Intent, action: PushAction, outcome: ReplyOutcome): Unit = {
-    val at = (Option(intent.getStringExtra("everyui.push.shownTag")).getOrElse(""), intent.getIntExtra("everyui.push.shownId", 0))
+    * the reply or as another, or taken away, as `outcome` says; Android spins on it until one or the other. `since` is
+    * when the reply came: with all closed meanwhile it is not posted again. */
+  def replied(context: Context, intent: Intent, action: PushAction, outcome: ReplyOutcome, since: Int): Unit = {
+    val at = shownAt(intent)
     try outcome match {
       case ReplyOutcome.ReplyClosed => dismiss(context, intent)
-      case ReplyOutcome.ReplyShown => show(context, action.message, Some(at), action.text.toVector, own = false)
+      case ReplyOutcome.ReplyShown => show(context, action.message, since, Some(at), action.text.toVector, own = false)
       // a conversation's with the reply, then the message as its newest
       case ReplyOutcome.ReplyUpdated(updated) =>
         // for whom the push replied to was, where that named someone
         val message = if (action.message.onlyFor.isEmpty) updated else updated.copy(onlyFor = action.message.onlyFor)
-        show(context, message, Some(at), if (message.conversation.nonEmpty) action.text.toVector else Vector.empty)
+        show(context, message, since, Some(at), if (message.conversation.nonEmpty) action.text.toVector else Vector.empty)
       // posted again as it was, the reply under it marked as not sent ("Not sent: ..."), the person's own in a
       // conversation
       case ReplyOutcome.ReplyFailed(note) =>
         val marked = action.text.map(t => ReplyOutcome.failedText(note, PushCopy.word("push.notSent"), t))
-        show(context, action.message, Some(at), marked.toVector, own = false)
+        show(context, action.message, since, Some(at), marked.toVector, own = false)
     }
     catch { case t: Throwable => Platform.logError("push: the notification replied to not updated", t) }
   }
@@ -510,26 +605,29 @@ object PushAccess {
   }
 
   /** A message as `PushService` hears it, with what a notification message says where the data does not, and nothing at
-    * all of one for someone not signed in here (`onlyFor`): a close first, then a data push (`PushMessage.isData`) to the app, or a notification, unless a close is all it is.
+    * all of one for someone not signed in here (`onlyFor`): a close first, then a data push (`PushMessage.isData`) to
+    * the app, or a notification, unless a close is all it is.
     * `held` (`PushService`, on a thread of its own) waits for a data push's handler to answer, or for its deadline,
     * as Firebase holds the process only while `onMessageReceived` runs. */
   def handle(context: Context, data: Map[String, String], title: Option[String], body: Option[String],
              tag: Option[String], held: Boolean): Unit = {
     ServiceRuntime.init(context)
-    if (wanted(data.getOrElse(PushMessage.onlyForKey, ""))) heard(context, data, title, body, tag, held) else dropped()
+    val since = gate.now
+    if (wanted(data.getOrElse(PushMessage.onlyForKey, ""))) heard(context, data, title, body, tag, held, since)
+    else dropped()
   }
 
   private def heard(context: Context, data: Map[String, String], title: Option[String], body: Option[String],
-                    tag: Option[String], held: Boolean): Unit = {
+                    tag: Option[String], held: Boolean, since: Int): Unit = {
     val closing = data.getOrElse("close", "")
     if (closing.nonEmpty) withdraw(context, closing)
     val shown = data ++ List("title" -> title, "body" -> body)
       .collect { case (k, Some(v)) if v.nonEmpty && data.getOrElse(k, "").isEmpty => k -> v }
-    if (PushMessage.isData(shown)) dataArrived(context, shown, held)
+    if (PushMessage.isData(shown)) dataArrived(context, shown, held, since)
     else {
       val sent = PushMessage.of(shown)
       val pushed = sent.copy(tag = sent.tag.orElse(tag.filter(_.nonEmpty)))
-      if (pushed.title.nonEmpty || pushed.body.nonEmpty) arrived(context, pushed)
+      if (pushed.title.nonEmpty || pushed.body.nonEmpty) arrived(context, pushed, since)
     }
   }
 
@@ -540,7 +638,7 @@ object PushAccess {
     * one ("noticeStandIn"), else nothing. `held` (`PushService`'s own thread) posts it on that thread, before
     * `onMessageReceived` returns and Firebase lets the process go; otherwise (`deliver`, on the main thread) it is
     * posted as soon as it has answered. */
-  private def dataArrived(context: Context, sent: Map[String, String], held: Boolean): Unit = {
+  private def dataArrived(context: Context, sent: Map[String, String], held: Boolean, since: Int): Unit = {
     val front = inFront()
     if (!front && Background.supported) BackgroundAccess.start(context)
     val heard = new CountDownLatch(1)
@@ -557,18 +655,19 @@ object PushAccess {
         answer.set(a)
         heard.countDown()
       }
-      else noticed(context, sent, a, held = false)
+      else noticed(context, sent, a, held = false, since)
     }
     if (held) {
       heard.await(BackgroundAccess.receiverDeadline + 1000L, TimeUnit.MILLISECONDS)
-      noticed(context, sent, answer.get, held = true)
+      noticed(context, sent, answer.get, held = true, since)
     }
   }
 
   /** What the app answered for the data push `sent` shown (`DataPushNotice.shown`), as a push of those words would be:
     * on this thread where it is `PushService`'s own (`held`, its pictures fetched here within their time), else as
     * `show` posts one. */
-  private def noticed(context: Context, sent: Map[String, String], answer: Option[DataPushNotice], held: Boolean): Unit =
+  private def noticed(context: Context, sent: Map[String, String], answer: Option[DataPushNotice], held: Boolean,
+                      since: Int): Unit =
     try {
       val name = context.getPackageManager.getApplicationLabel(context.getApplicationInfo).toString
       DataPushNotice.shown(sent, answer, name, PushCopy.word("push.newNotification")).foreach { m =>
@@ -576,7 +675,7 @@ object PushAccess {
           case Some(DataPushNotice.NoticeOf(n)) if DataPushNotice.worded(n) => "the app's notice"
           case _ => "its stand-in"
         }))
-        if (held) post(context, m, None, Vector.empty, own = true) else show(context, m)
+        if (held) post(context, m, None, Vector.empty, own = true, since) else show(context, m, since)
       }
     }
     catch { case t: Throwable => Platform.logError("push: a data push's notice not posted", t) }
@@ -589,9 +688,11 @@ object PushAccess {
       case None =>
         Platform.log("push: no notification shown, the runtime not started")
         done()
-      case Some(context) => NoticePicture.later("push: notification not posted", () =>
-        try post(context, message, None, Vector.empty, own = true)
-        finally main.post(() => done()))
+      case Some(context) =>
+        val since = gate.now
+        NoticePicture.later("push: notification not posted", () =>
+          try post(context, message, None, Vector.empty, own = true, since)
+          finally main.post(() => done()))
     }
 
   /** `data` handled as `PushService` handles a data message (`Push.deliver`), on the main thread, so not held. */

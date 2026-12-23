@@ -4,15 +4,23 @@ import everyui.Color
 
 /** A tinted ground behind a row or a column, so it reads as a card: its colour by its role in the theme (light and
   * dark, as the device is set), or an exact one in both; how opaque it is, so the wallpaper shows through a translucent
-  * widget; its corners' radius; and the room inside it around the parts. An exact colour's own alpha is multiplied
-  * into `opacity`.
+  * widget; its corners' radius; and the room inside it around the parts, `padding` all round, or above and below alone
+  * where `sides` says another for the start and the end (a count's pill: `padding = 0.0, sides = Some(7.0)`; 0.1.108).
+  * An exact colour's own alpha is multiplied into `opacity`.
   *
   * Android draws the corners from a fixed few shapes (`WidgetGround.radii`), the nearest to `radius`. */
 case class WidgetGround(colour: WidgetColour = WidgetColour.Surface,
                         opacity: Double = 1.0,
                         radius: Double = 12.0,
                         padding: Double = 8.0,
-                        exact: Option[Color] = None) {
+                        exact: Option[Color] = None,
+                        sides: Option[Double] = None) {
+  /** The room above the parts, and as much below them. */
+  def rise: Double = math.max(0.0, padding)
+
+  /** The room at the parts' start, and as much at their end. */
+  def side: Double = math.max(0.0, sides.getOrElse(padding))
+
   /** How opaque it is drawn, 0 to 255: `opacity`, held to 0..1, times an exact colour's alpha. */
   def alpha: Int = WidgetGround.alpha(opacity * exact.fold(1.0)(_.alpha))
 }

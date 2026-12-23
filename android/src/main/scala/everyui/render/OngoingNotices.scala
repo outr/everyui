@@ -90,11 +90,12 @@ object OngoingNotices {
   private[render] def code(key: String, part: Int): Int = (key + "#" + part.toString).hashCode
 
   /** What a tap on a notice `key` (its tag) does, as an intent Android sends for it: `cancel` the notification's own
-    * tag where the tap takes it away (`Notices`, its buttons: an ongoing notice stays). */
+    * tag where the tap takes it away (`Notices`, its buttons: an ongoing notice stays). `identifier`, where it has one,
+    * tells it from every other whatever their codes, from Android 10 (`NoticeViews`, a view's taps). */
   private[render] def pending(context: Context, key: String, tap: NoticeTap, code: Int,
-                              cancel: Option[String] = None): PendingIntent = tap match {
+                              cancel: Option[String] = None, identifier: String = ""): PendingIntent = tap match {
     case NoticeTap.RunAction(name, args) =>
-      broadcast(context, BackgroundAccess.noticeIntent, key, name, args, code, cancel)
+      broadcast(context, BackgroundAccess.noticeIntent, key, name, args, code, cancel, identifier)
     case NoticeTap.OpenApp(path) =>
       val launch = Option(context.getPackageManager.getLaunchIntentForPackage(context.getPackageName))
         .getOrElse(new Intent(Intent.ACTION_MAIN).setPackage(context.getPackageName))
@@ -102,16 +103,27 @@ object OngoingNotices {
         .putExtra("path", path)
         .putExtra(BackgroundAccess.openedExtra, true)
       cancel.foreach(c => launch.putExtra(BackgroundAccess.cancelExtra, c))
+      if (identifier.nonEmpty && Build.VERSION.SDK_INT >= 29) launch.setIdentifier(identifier)
       PendingIntent.getActivity(context, code, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
   }
 
+  /** What Android sends as a plain notice `tag` goes without being pressed (`Notice.tellsDismissal`): the person's
+    * swipe, or its time run out, at `deadline` (0 for none), which it says no differently (`BackgroundAccess`). */
+  private[render] def dismissed(context: Context, tag: String, code: Int, deadline: Long): PendingIntent =
+    PendingIntent.getBroadcast(context, code, new Intent(context, classOf[BackgroundReceiver])
+      .setAction(BackgroundAccess.dismissedIntent)
+      .putExtra(BackgroundAccess.noticeExtra, tag)
+      .putExtra(BackgroundAccess.deadlineExtra, deadline),
+      PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
+
   private def broadcast(context: Context, action: String, key: String, name: String, args: Map[String, String],
-                        code: Int, cancel: Option[String] = None): PendingIntent = {
+                        code: Int, cancel: Option[String] = None, identifier: String = ""): PendingIntent = {
     val intent = new Intent(context, classOf[BackgroundReceiver]).setAction(action)
       .putExtra(BackgroundAccess.noticeExtra, key)
       .putExtra(BackgroundAccess.actionExtra, name)
       .putExtra(BackgroundAccess.argsExtra, BackgroundAccess.bundle(args))
     cancel.foreach(c => intent.putExtra(BackgroundAccess.cancelExtra, c))
+    if (identifier.nonEmpty && Build.VERSION.SDK_INT >= 29) intent.setIdentifier(identifier)
     PendingIntent.getBroadcast(context, code, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
   }
 }

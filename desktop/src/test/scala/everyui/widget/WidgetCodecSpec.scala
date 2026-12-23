@@ -1,5 +1,6 @@
 package everyui.widget
 
+import everyui.Color
 import everyui.font.MaterialIcon
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
@@ -26,6 +27,22 @@ class WidgetCodecSpec extends AnyWordSpec with Matchers {
   "A widget's tree" should {
     "read back as it was kept" in {
       WidgetCodec.decode(WidgetCodec.encode(tree)) shouldBe Some(tree)
+    }
+    "keep how a row's parts stand, and a row kept before they could stand otherwise as it was" in {
+      val top = WidgetNode.Row(Vector(WidgetNode.Text("Ada")), tap = Some(WidgetTap.Open("/")),
+        ground = Some(WidgetGround()), align = WidgetAlign.Top)
+      val within = WidgetNode.Column(Vector(top, top.copy(ground = None), WidgetNode.Spacer))
+      WidgetCodec.decode(WidgetCodec.encode(within)) shouldBe Some(within)
+      val plain = "w1|r1;t3:Ada0;0;1;0:8.0;0"
+      WidgetCodec.decode(plain).map { case r: WidgetNode.Row => r.align; case other => fail("no row: " + other) } shouldBe
+        Some(WidgetAlign.Centre)
+      WidgetCodec.decode(plain).map(WidgetCodec.encode) shouldBe Some(plain)
+      WidgetCodec.decode("w1|y1;s") shouldBe None
+      WidgetCodec.decode("w1|y9;r0;8.0;0") shouldBe None
+    }
+    "keep an icon on a circle of its own colour" in {
+      val disc = WidgetNode.Picture(WidgetPicture.Disc(MaterialIcon.Mail, Color.fromHex("0ea5e980")), 28.0, "Mail")
+      WidgetCodec.decode(WidgetCodec.encode(disc)) shouldBe Some(disc)
     }
     "keep words with the codec's own marks in them, and every language's" in {
       val words = WidgetNode.Text("5:hello; 1;0 t\u0000 مرحبا 📨 \n", label = ":;")

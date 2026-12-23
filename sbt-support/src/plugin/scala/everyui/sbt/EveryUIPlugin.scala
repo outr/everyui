@@ -64,7 +64,7 @@ object EveryUIPlugin extends AutoPlugin {
     @transient val everyuiAndroidManifest = taskKey[File]("The manifest for AndroidApk.build: the app's own as it is, or with its widgets' receivers, their meta-data and the configure screen where everyuiWidgets names any, and with what runs with the app closed where everyuiBackground names it, and with the provider and receiver of push notifications' pictures where it declares PushService")
     val everyuiAndroidRes = settingKey[File]("The app's own Android resources (res under the project), which everyuiAndroidResources adds the widgets' to")
     val everyuiToolJavaOptions = settingKey[Seq[String]]("JVM options for the tools the build runs in a java of their own: R8, L8 and bundletool (pass `javaOptions = everyuiToolJavaOptions.value` to AndroidApk.build) and EveryUI's compiler. `-Xmx8g`, collected by four threads, unless -Deveryui.toolJavaOptions or EVERYUI_TOOL_JAVA_OPTIONS says otherwise: with none, a JVM takes a quarter of the machine's memory")
-    @transient val everyuiAndroidResources = taskKey[File]("The resources for AndroidApk.build: the app's own as they are, or with EveryUI's widget layouts (everyuiWidgetLayouts) and each kind's appwidget-provider where everyuiWidgets names any")
+    @transient val everyuiAndroidResources = taskKey[File]("The resources for AndroidApk.build: the app's own as they are, or with EveryUI's widget layouts (everyuiWidgetLayouts) and each kind's appwidget-provider where everyuiWidgets names any (the layouts alone where only everyuiBackground names one: a notice's own look is drawn with them)")
     @transient val everyuiWidgetLayouts = taskKey[File]("EveryUI's layouts and drawables a widget is drawn with, taken out of the everyui-android jar: a resource directory")
     @transient val everyuiWidgetRules = taskKey[Seq[File]]("The shrinker's rules for the widgets: the WidgetApp object and each kind's receiver, or none without widgets (everyuiAndroidRules has them too)")
 
@@ -300,16 +300,20 @@ object EveryUIPlugin extends AutoPlugin {
       val res = everyuiAndroidRes.value
       val layouts = everyuiWidgetLayouts.value
       val out = target.value / "everyui-widgets" / "res"
-      everyuiWidgets.value match {
-        case None => res
-        case Some(app) =>
-          val kinds = widgetKinds(app, everyuiWidgetKinds.value)
+      val widgets = everyuiWidgets.value
+      val named = everyuiWidgetKinds.value
+      // the layouts where the app has widgets, or a BackgroundApp, which may show a notice of its own look
+      // (Notice.view) drawn from the same ones
+      (widgets, everyuiBackground.value) match {
+        case (None, None) => res
+        case _ =>
+          val kinds = widgets.toSeq.flatMap(app => widgetKinds(app, named))
           IO.delete(out)
           if (res.exists) IO.copyDirectory(res, out)
           (layouts ** "*").get().filter(_.isFile).foreach { f =>
             val to = out / IO.relativize(layouts, f).getOrElse(f.getName)
             if (to.exists)
-              sys.error(s"sbt-everyui: the app's resources have ${to.getName}, which EveryUI's widgets draw with")
+              sys.error(s"sbt-everyui: the app's resources have ${to.getName}, which EveryUI's widgets and notices draw with")
             IO.copyFile(f, to)
           }
           kinds.foreach(k =>

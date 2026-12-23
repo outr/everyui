@@ -77,6 +77,14 @@ private[render] object NoticeFiles {
     if (names.isEmpty) intent
     else intent.putExtra(NoticeFileRules.extra, names.toArray).putExtra(tagExtra, tag).putExtra(idExtra, id)
 
+  /** `intent` naming the notification shown as `tag` and `id`, for `atOf` to read (`NoticeGroups.leaving`). */
+  def at(intent: Intent, tag: String, id: Int): Intent = intent.putExtra(tagExtra, tag).putExtra(idExtra, id)
+
+  /** The notification a delete intent names (`marked`, `at`), None where it names none. */
+  def atOf(intent: Intent): Option[(String, Int)] =
+    if (intent == null || !intent.hasExtra(idExtra)) None
+    else Some((Option(intent.getStringExtra(tagExtra)).getOrElse(""), intent.getIntExtra(idExtra, 0)))
+
   /** The files the notification shown as `tag` and `id` names, where it is shown. */
   def shownAt(notify: NotificationManager, tag: String, id: Int): Set[String] = try {
     notify.getActiveNotifications.toList
@@ -137,7 +145,12 @@ private[render] object NoticeFiles {
     sweep(context, notify, except)
   }
 
-  private def delete(context: Context, names: Set[String]): Unit = names.filter(NoticeFileRules.valid).foreach { n =>
+  /** Every file kept deleted, with none shown any more. */
+  def empty(context: Context): Unit =
+    delete(context, Option(directory(context).listFiles).toList.flatMap(_.toList).filter(_.isFile).map(_.getName).toSet)
+
+  /** The files `names` deleted, whatever shows them. */
+  def delete(context: Context, names: Set[String]): Unit = names.filter(NoticeFileRules.valid).foreach { n =>
     try context.revokeUriPermission(Uri.parse(NoticeFileRules.uri(context.getPackageName, n)),
       Intent.FLAG_GRANT_READ_URI_PERMISSION)
     catch { case _: Throwable => () }

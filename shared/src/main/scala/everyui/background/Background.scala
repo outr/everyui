@@ -59,6 +59,9 @@ object Background {
   private[everyui] def noticeDismissed(notice: String): Task[Unit] =
     started.map(_.onNoticeDismissed(notice)).getOrElse(Task.unit)
 
+  private[everyui] def noticeFolded(notice: String, set: String): Task[Unit] =
+    started.map(_.onNoticeFolded(notice, set)).getOrElse(Task.unit)
+
   private[everyui] def pushAction(action: everyui.push.PushAction): Task[Unit] =
     started.map(_.onPushAction(action)).getOrElse(Task.unit)
 

@@ -1,6 +1,8 @@
 package everyui.push
 
 import everyui.Color
+import everyui.app.screen.ScreenManager
+import everyui.background.Background
 import everyui.font.MaterialIcon
 
 /** A notification the app shows itself (`Platform.showNotice`), as a mail app tells of a new message: `title` and `body`;
@@ -23,12 +25,37 @@ import everyui.font.MaterialIcon
   * (`NoticeTap.OpenApp`, the window that asked brought to the front) or running the app's `BackgroundApp.onNoticeAction`
   * with the notice's tag, the action's name and args (`NoticeTap.RunAction`), as an ongoing notice's do: on the Linux
   * desktop, on Android (either takes the notice away; an action runs with the app closed too) and on the web where the
-  * page's service worker shows it (a browser shows a page's own notification with no buttons). */
+  * page's service worker shows it (a browser shows a page's own notification with no buttons).
+  *
+  * `tap` is what a press on it does where it is to work with the app closed too, in place of the `onClick` it is shown
+  * with (which a process that has ended since no longer has): the app opened at a path, or an action run. (0.1.108)
+  *
+  * The rest are Android's (0.1.108), where a notice may be shown with the app closed (from `BackgroundApp.onPush`);
+  * every other platform takes them and shows the title and body:
+  *  - `view` draws it from a widget's parts, each with a press of its own (`NoticeView`). Not a conversation's.
+  *  - `channel` posts it on a channel of the app's own (`PushChannel`: its name, its group's heading in the settings,
+  *    its importance), as a push's does, in place of its importance's.
+  *  - `visibility` is what a locked screen shows of it, as a push's does (`NoticeVisibility`).
+  *  - `onlyIfShowing` updates the notification shown with its tag, with no sound, and posts nothing where there is none:
+  *    one the person swiped away stays away.
+  *  - `set` keeps at most so many of a set standing (`NoticeSet`).
+  *  - `timeoutAfter`, in seconds, has Android take it away by itself after that long, counted again by each update.
+  *  - `tellsDismissal` has the person's swiping it away told to `BackgroundApp.onNoticeDismissed` with its tag, the
+  *    app open or closed, as an ongoing notice's is: not a press, a timeout, nor the app's own taking it away. It
+  *    needs a tag.
+  *  - `group` stands it with the others of that group, a push's of the same `group` among them, as one card where there
+  *    are two or more; EveryUI gives the group its head, which Android 16 asks of one it is not to fold with the
+  *    app's others. None is a notice by itself (a conversation's and one with a `view` have a group of their own). */
 case class Notice(title: String, body: String = "", tag: String = "", icon: String = "", onlyWhenHidden: Boolean = true,
                   noticeIcon: Option[MaterialIcon] = None, noticeColor: Option[Color] = None,
                   conversation: Option[PushConversation] = None,
                   importance: NoticeImportance = NoticeImportance.Default,
-                  actions: Vector[NoticeAction] = Vector.empty) {
+                  actions: Vector[NoticeAction] = Vector.empty,
+                  tap: Option[NoticeTap] = None, view: Option[NoticeView] = None,
+                  channel: Option[PushChannel] = None, visibility: Option[NoticeVisibility] = None,
+                  onlyIfShowing: Boolean = false, set: Option[NoticeSet] = None,
+                  timeoutAfter: Option[Double] = None, tellsDismissal: Boolean = false,
+                  group: Option[String] = None) {
   /** The buttons shown: the first `Notice.mostActions`. */
   def shownActions: Vector[NoticeAction] = actions.take(Notice.mostActions)
 }
@@ -36,4 +63,13 @@ case class Notice(title: String, body: String = "", tag: String = "", icon: Stri
 object Notice {
   /** The most buttons a notice shows. */
   val mostActions: Int = 3
+
+  /** What a press on `notice` does in the app that shows it: its `tap`, else `onClick`. */
+  private[everyui] def clicked(notice: Notice, onClick: () => Unit): () => Unit = notice.tap match {
+    case Some(NoticeTap.OpenApp(path)) =>
+      () => if (path.nonEmpty) ScreenManager.running.foreach(_.go(path))
+    case Some(NoticeTap.RunAction(name, args)) =>
+      () => Background.noticeAction(notice.tag, name, args).start()
+    case None => onClick
+  }
 }

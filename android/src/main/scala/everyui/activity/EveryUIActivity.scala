@@ -306,6 +306,8 @@ abstract class EveryUIActivity extends Activity {
   override def onResume(): Unit = {
     super.onResume()
     EveryUIActivity.presence.resumed(this)
+    // opened by a notification's press perhaps, the last of its group, whose head goes with it
+    everyui.render.NoticeGroups.settleSoon(this)
   }
 
   /** A change it takes itself (`configChanges`): the night mode among them, which the app hears as the system's scheme

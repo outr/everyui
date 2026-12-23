@@ -85,6 +85,8 @@ final class DesktopNotices(appName: () => String, linux: () => Boolean, private[
   private var tokens = Map.empty[String, String]
   private var waiting = Map.empty[String, Option[() => Unit]]
   private var numbered = 0
+  // how many times all were closed: one asked for before the last of them is closed as its number comes
+  private var closings = 0
 
   private def listen(b: DBusConnection): Unit = {
     b.addMatch("type='signal',interface='" + Notifications + "'")
@@ -144,12 +146,15 @@ final class DesktopNotices(appName: () => String, linux: () => Boolean, private[
     if (tag.nonEmpty && waiting.contains(tag)) waiting += tag -> Some(() => post(notice, onClick, window))
     else {
       if (tag.nonEmpty) waiting += tag -> None
-      val entry = NoticeShown(tag, window, onClick, notice.shownActions)
+      val entry = NoticeShown(tag, window, Notice.clicked(notice, onClick), notice.shownActions)
       val title = notice.conversation.map(_.heading(notice.title)).filter(_.nonEmpty).getOrElse(notice.title)
       val icon = if (notice.icon.trim.nonEmpty) notice.icon.trim
         else notice.conversation.flatMap(c => c.fetchedSender.orElse(c.fetchedPicture)).getOrElse("")
+      val asked = closings
       picture(icon) { picture =>
-        if (sandboxed) toPortal(b, notice, title, picture, entry)
+        // all closed while its picture was fetched
+        if (asked != closings) settled(tag)
+        else if (sandboxed) toPortal(b, notice, title, picture, entry)
         else toServer(b, notice, title, picture, entry)
       }
     }
@@ -166,6 +171,7 @@ final class DesktopNotices(appName: () => String, linux: () => Boolean, private[
                        entry: NoticeShown): Unit = {
     val replaces = tags.get(entry.tag).flatMap(_.toLongOption).getOrElse(0L)
     val actions = (Vector("default", "") ++ entry.actions.zipWithIndex.flatMap { case (a, i) => Vector("a" + i.toString, a.label) })
+    val asked = closings
     val hints = Vector[(String, DBusVariant)]("urgency" -> DBusVariant("y", urgency(notice.importance))) ++
       (if (everyui.window.Windows.id.nonEmpty) Vector("desktop-entry" -> DBusVariant("s", everyui.window.Windows.id)) else Vector.empty) ++
       picture.file.map(f => "image-path" -> DBusVariant("s", f)).toVector
@@ -176,6 +182,7 @@ final class DesktopNotices(appName: () => String, linux: () => Boolean, private[
         if (replaces != 0L && replaces.toString != k) forget(replaces.toString)
         shown += k -> entry
         if (entry.tag.nonEmpty) tags += entry.tag -> k
+        if (asked != closings) take(k)
       }
       else Platform.log("notice: the notification server refused it: " + reply.errorName)
       settled(entry.tag)
@@ -188,6 +195,7 @@ final class DesktopNotices(appName: () => String, linux: () => Boolean, private[
       numbered += 1
       "n" + numbered.toString
     }
+    val asked = closings
     val priority = notice.importance match {
       case NoticeImportance.Min | NoticeImportance.Low => "low"
       case NoticeImportance.Default => "normal"
@@ -207,6 +215,7 @@ final class DesktopNotices(appName: () => String, linux: () => Boolean, private[
       if (reply.kind == DBusMessage.Return) {
         shown += id -> entry
         if (entry.tag.nonEmpty) tags += entry.tag -> id
+        if (asked != closings) take(id)
       }
       else Platform.log("notice: the portal refused it: " + reply.errorName)
       settled(entry.tag)
@@ -216,13 +225,23 @@ final class DesktopNotices(appName: () => String, linux: () => Boolean, private[
   /** The notice showing with `tag` taken away (`Push.close`). */
   def close(tag: String): Unit = if (tag.nonEmpty) {
     if (waiting.contains(tag)) waiting += tag -> Some(() => close(tag))
-    else tags.get(tag).foreach { k =>
-      bus.foreach { b =>
-        if (sandboxed) b.call(PortalService, PortalPath, PortalNotification, "RemoveNotification", "s", List(k))()
-        else b.call(Notifications, NotificationsPath, Notifications, "CloseNotification", "u", List(k.toLong.toInt))()
-      }
-      forget(k)
+    else tags.get(tag).foreach(take)
+  }
+
+  /** Every notice showing taken away, those without a tag too, and those on their way (`Push.closeAll`): what waited
+    * to replace one of them is not shown. */
+  def closeAll(): Unit = {
+    closings += 1
+    waiting = waiting.map((tag, _) => tag -> None)
+    shown.keys.toVector.foreach(take)
+  }
+
+  private def take(key: String): Unit = {
+    bus.foreach { b =>
+      if (sandboxed) b.call(PortalService, PortalPath, PortalNotification, "RemoveNotification", "s", List(key))()
+      else b.call(Notifications, NotificationsPath, Notifications, "CloseNotification", "u", List(key.toLong.toInt))()
     }
+    forget(key)
   }
 
   // a notice's action chosen: a click on it ("default") or one of its buttons

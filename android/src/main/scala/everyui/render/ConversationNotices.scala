@@ -42,16 +42,19 @@ private[render] object ConversationNotices {
     * the group it names (else one of its own), `icon` and `color` the notice's look (a person's picture where they have
     * none). A message with a picture inside it (`ConversationLine.image`) carries it as its data
     * (`Message.setData`: a content URI of EveryUI's provider, read granted to the shade, `NoticeFiles`). Answers the
-    * files of the pictures it shows. Its shortcut is pushed only where it is still `wanted` once its face is there (a
-    * push for someone who has signed out meanwhile, `PushMessage.onlyFor`). */
+    * files of the pictures it shows. Its messages are kept, and its shortcut pushed once its face is there, through
+    * `letting`: neither where the notice is no longer to be shown (someone who has signed out meanwhile,
+    * `PushAccess.gate`). */
   def style(context: Context, notify: NotificationManager, builder: Notification.Builder, c: PushConversation,
             added: Vector[ConversationLine], tag: String, id: Int, title: String, path: Option[String],
             group: Option[String], icon: Option[MaterialIcon], color: Option[Color],
-            wanted: () => Boolean = () => true): Set[String] = {
-    val lines = synchronized {
+            letting: (() => Unit) => Boolean): Set[String] = {
+    var kept = added
+    letting(() => synchronized {
       store = added.foldLeft(previous(notify, c.id, tag, id))((s, l) => s.added(c.id, tag, l))
-      store.of(c.id)
-    }
+      kept = store.of(c.id)
+    })
+    val lines = kept
     val label = c.label(title, appName(context))
     Some(c.heading(title)).filter(_.nonEmpty).foreach(h => builder.setContentTitle(h))
     lines.lastOption.foreach(l => builder.setContentText(l.text))
@@ -85,7 +88,7 @@ private[render] object ConversationNotices {
       builder.setShortcutId(PushConversation.shortcutId(c.id))
       builder.setLocusId(new LocusId(c.id))
     }
-    if (Build.VERSION.SDK_INT >= 30) shortcut(context, c, lines, label, tag, path, icon, color, wanted)
+    if (Build.VERSION.SDK_INT >= 30) shortcut(context, c, lines, label, tag, path, icon, color, letting)
     val extras = new Bundle
     extras.putString(idExtra, c.id)
     extras.putStringArray(linesExtra, lines.map(_.encoded).toArray)
@@ -113,10 +116,44 @@ private[render] object ConversationNotices {
       store = ids.foldLeft(store)((s, i) => s.cleared(i))
       shown
     }
-    tags.filter(_ != tag).foreach(t => notify.cancel(t, 0))
+    tags.filter(_ != tag).foreach { t =>
+      notify.cancel(t, 0)
+      NoticeSets.left(t, 0)
+    }
     // one shown before this process began, closed by its conversation's id
-    active(notify, tag).foreach(s => notify.cancel(s.getTag, s.getId))
+    active(notify, tag).foreach { s =>
+      notify.cancel(s.getTag, s.getId)
+      NoticeSets.left(Option(s.getTag).getOrElse(""), s.getId)
+    }
   }
+
+  /** Every conversation's messages forgotten, their notifications taken away already (`PushAccess.closeAll`). */
+  def forget(): Unit = synchronized { store = ConversationStore() }
+
+  /** The shortcuts of every conversation gone from Android (`PushAccess.signedOut`), those it keeps as the share sheet
+    * and its own conversation lists show them too (dynamic, long-lived and cached). One the person pinned on their home
+    * screen only they can remove: its name, face and person are made the app's own, and it is disabled, until a message
+    * of that conversation pushes it anew. */
+  def unlisted(context: Context): Unit = if (Build.VERSION.SDK_INT >= 30) try {
+    val shortcuts = context.getSystemService(classOf[ShortcutManager])
+    val ours = shortcuts.getShortcuts(ShortcutManager.FLAG_MATCH_DYNAMIC | ShortcutManager.FLAG_MATCH_CACHED |
+      ShortcutManager.FLAG_MATCH_PINNED).asScala.toList.filter(_.getId.startsWith(prefix))
+    val pinned = ours.filter(_.isPinned).map(_.getId)
+    if (pinned.nonEmpty) try {
+      val name = appName(context)
+      val launch = Option(context.getPackageManager.getLaunchIntentForPackage(context.getPackageName))
+        .getOrElse(new Intent(Intent.ACTION_MAIN).setPackage(context.getPackageName))
+      val renamed = shortcuts.updateShortcuts(pinned.map(id => new ShortcutInfo.Builder(context, id)
+        .setShortLabel(name).setLongLabel(name).setIntent(launch).setPersons(Array.empty[Person])
+        .setIcon(Icon.createWithResource(context, NoticeIcon.of(context))).build()).asJava)
+      // (Android lets an app change them only so often while it is not in front)
+      if (!renamed) Platform.log("push: pinned conversations disabled, their names left as they were")
+      shortcuts.disableShortcuts(pinned.asJava)
+    }
+    catch { case t: Throwable => Platform.logError("push: pinned conversations not made the app's own", t) }
+    if (ours.nonEmpty) shortcuts.removeLongLivedShortcuts(ours.map(_.getId).asJava)
+  }
+  catch { case t: Throwable => Platform.logError("push: conversations' shortcuts not removed", t) }
 
   /** What is known of conversation `id` before its next message: its lines where Android still shows it (rebuilt from
     * the notification where the process is new), taken away where it is shown under another tag; forgotten where the
@@ -130,6 +167,9 @@ private[render] object ConversationNotices {
         else store.rebuilt(id, tag, Option(shown.getNotification.extras.getStringArray(linesExtra)).toVector
           .flatMap(_.toVector).flatMap(ConversationLine.decoded))
     }
+
+  /** Whether Android shows a notification for conversation `id`, under whatever tag. */
+  def shows(notify: NotificationManager, id: String): Boolean = active(notify, id).nonEmpty
 
   /** The notification Android shows for conversation `id`, where it shows one. */
   private def active(notify: NotificationManager, id: String): Option[StatusBarNotification] = try {
@@ -158,7 +198,7 @@ private[render] object ConversationNotices {
     * `path`. The oldest conversations' shortcuts make room for it where the app has as many as it may. */
   private def shortcut(context: Context, c: PushConversation, lines: Vector[ConversationLine], label: String,
                        tag: String, path: Option[String], icon: Option[MaterialIcon], color: Option[Color],
-                       wanted: () => Boolean): Unit =
+                       letting: (() => Unit) => Boolean): Unit =
     if (Build.VERSION.SDK_INT >= 30) try {
       val shortcuts = context.getSystemService(classOf[ShortcutManager])
       val id = PushConversation.shortcutId(c.id)
@@ -166,7 +206,6 @@ private[render] object ConversationNotices {
       val ours = dynamic.filter(_.getId.startsWith(prefix)).map(s => (s.getId, s.getRank))
       val evicted = ConversationStore.evicting(ours, id,
         shortcuts.getMaxShortcutCountPerActivity - (dynamic.length - ours.length))
-      if (evicted.nonEmpty) shortcuts.removeDynamicShortcuts(evicted.asJava)
       val launch = Option(context.getPackageManager.getLaunchIntentForPackage(context.getPackageName))
         .getOrElse(new Intent(Intent.ACTION_MAIN).setPackage(context.getPackageName))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -184,7 +223,10 @@ private[render] object ConversationNotices {
         .setCategories(Set(ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION).asJava)
       if (!c.isGroup) lines.filter(!_.me).lastOption.foreach(l => info.setPerson(person(context, l, icon, color)))
       val made = info.build()
-      if (wanted()) shortcuts.pushDynamicShortcut(made)
+      letting { () =>
+        if (evicted.nonEmpty) shortcuts.removeDynamicShortcuts(evicted.asJava)
+        shortcuts.pushDynamicShortcut(made)
+      }
     }
     catch { case t: Throwable => Platform.logError("push: conversation " + c.id + "'s shortcut not pushed", t) }
 

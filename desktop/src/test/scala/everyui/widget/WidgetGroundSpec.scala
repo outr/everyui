@@ -38,6 +38,29 @@ class WidgetGroundSpec extends AnyWordSpec with Matchers {
     }
   }
 
+  "A ground's sides" should {
+    val pill = WidgetGround(WidgetColour.Raised, radius = 8.0, padding = 0.0, sides = Some(7.0))
+
+    "have a room of their own, or the padding's" in {
+      (pill.rise, pill.side) shouldBe ((0.0, 7.0))
+      (card.rise, card.side) shouldBe ((8.0, 8.0))
+      (WidgetGround(padding = -1.0).rise, WidgetGround(sides = Some(-1.0)).side) shouldBe ((0.0, 0.0))
+    }
+    "read back as they were kept, with an exact colour and without" in {
+      List(pill, pill.copy(exact = Some(Color.fromHex("33669980")))).foreach { g =>
+        val row = WidgetNode.Row(Vector(WidgetNode.Text("2")), ground = Some(g))
+        WidgetCodec.decode(WidgetCodec.encode(row)) shouldBe Some(row)
+        (1 to 6).foreach(n => WidgetCodec.decode(WidgetCodec.encode(row).dropRight(n)) shouldBe None)
+      }
+    }
+    "be the padding's in a ground kept before them, which is kept as it was" in {
+      val old = "w1|R1;s8.0;00;1.0;12.0;8.0;0"
+      val row = WidgetNode.Row(Vector(WidgetNode.Spacer), ground = Some(WidgetGround(WidgetColour.Text)))
+      WidgetCodec.encode(row) shouldBe old
+      WidgetCodec.decode(old) shouldBe Some(row)
+    }
+  }
+
   "A tree kept before grounds" should {
     "read as it did, with no grounds" in {
       // a column of a row of words, as an earlier EveryUI kept it
