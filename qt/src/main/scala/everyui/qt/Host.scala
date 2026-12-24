@@ -96,8 +96,8 @@ object Host {
     pastes(node) = f
     Abi.eui_listen(node, Ids.Paste)
   }
-  /** The files of a paste into `node` (a picture copied, files copied in a file manager), by their paths: whether `f`
-    * took them. */
+  /** The files of a paste into `node`: files copied in a file manager by their paths, a picture copied as a `data:`
+    * address: whether `f` took them. */
   def onPasteFiles(node: Long, f: List[String] => Boolean): Unit = {
     pastedFiles(node) = f
     Abi.eui_listen(node, Ids.PasteFiles)

@@ -2040,8 +2040,10 @@ object RenderNode {
     case _ => ""
   }
 
-  /** Whether a picture's address is one that is fetched (a download or a file), rather than one of the APK's own. */
-  def fetched(uri: String): Boolean = uri.startsWith("http") || uri.startsWith("file:")
+  /** Whether a picture's address is one that is fetched (a download, a file, bytes in memory), rather than one of the
+    * APK's own. */
+  def fetched(uri: String): Boolean =
+    uri.startsWith("http") || uri.startsWith("file:") || everyui.file.HeldBytes.is(uri)
 
   /** A field of one line's return key, as every platform has it (`everyui.text.ReturnKey`, CONSUMING.md "Return in a
     * field of one line"). The keyboard on the screen's action key (Done, Search, Next, Go, Send: no key event) is, where
@@ -2714,6 +2716,8 @@ object Host {
     val at = address(uri)
     bitmaps.remove(at).foreach(b => bitmapBytes -= b.getAllocationByteCount.toLong)
     sampledAt.remove(at)
+    svgs.remove(at)
+    ()
   }
 
   /** What this backend keeps that can be had again let go, as memory is short (`MemoryTrim`): the pictures decoded
@@ -2862,6 +2866,17 @@ object Host {
       case None if uri.startsWith("data:") =>
         elsewhere(uri, done) {
           everyui.image.DataAddress(uri).map { case (kind, bytes) =>
+            decode(uri, () => new java.io.ByteArrayInputStream(bytes), kind, new BitmapFactory.Options(), wide, high,
+              pictureSide)
+          }.orNull
+        }
+      // a picture held in memory (`Files.source`): nothing kept of one released as it was decoded
+      case None if everyui.file.HeldBytes.is(uri) =>
+        elsewhere(uri, b => {
+          if (everyui.file.HeldBytes(uri).isEmpty) forgetBitmap(uri)
+          done(b)
+        }) {
+          everyui.file.HeldBytes(uri).map { case (kind, bytes) =>
             decode(uri, () => new java.io.ByteArrayInputStream(bytes), kind, new BitmapFactory.Options(), wide, high,
               pictureSide)
           }.orNull

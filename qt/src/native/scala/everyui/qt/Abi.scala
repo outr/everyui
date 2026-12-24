@@ -271,8 +271,11 @@ object Abi {
         cstr(background), letterSpacing, cstr(href), cstr(image))
     }
 
-  def eui_image_add(name: String, bytes: Array[Byte]): Int =
-    Zone.acquire { implicit z => Lib.eui_image_add(cstr(name), bytes.at(0), bytes.length.toCSize) }
+  /** A picture's bytes under `name`, 0 where they are one; none lets the picture of that name go. */
+  def eui_image_add(name: String, bytes: Array[Byte]): Int = {
+    val handed = if (bytes.isEmpty) new Array[Byte](1) else bytes
+    Zone.acquire { implicit z => Lib.eui_image_add(cstr(name), handed.at(0), bytes.length.toCSize) }
+  }
   /** A file's picture (`bytes` empty: `name` its path) or a picture's bytes decoded off the drawing thread: the request's
     * number, told as `Ids.Picture` once it is handed over; 0 where there is nothing to wait for. */
   def eui_image_decode(name: String, bytes: Array[Byte]): Long = {

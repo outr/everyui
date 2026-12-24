@@ -29,8 +29,8 @@ object Files {
     Task.async[List[PickedFile]](done => FileAccess.pick(types, multiple, done))
 
   /** Done with a file's `preview` address, or a `source`: the web lets its object URL (and what it holds) go, the
-    * desktop and Android the file it was written to; elsewhere nothing is held. After this the address shows
-    * nothing. */
+    * desktop and Android the file it was written to, or the bytes held `inMemory`; elsewhere nothing is held but those.
+    * After this the address shows nothing. */
   def release(preview: String): Unit = {
     typed = typed - preview
     sized = sized - preview
@@ -41,10 +41,21 @@ object Files {
     * shows one) can be shown from, of type `mime` (`image/png`, `text/html`, `video/mp4`), however large, where a
     * `data:` address would be too long: an object URL on the web, a file of the app's own on the desktop and Android
     * (a WebView there reads it whatever its sandbox). Held until `release`, which every source wants once it is shown
-    * no more. "" where the platform shows none (a Roku, an Apple TV). */
-  def source(bytes: Array[Byte], mime: String): String = {
+    * no more. "" where the platform shows none (a Roku, an Apple TV).
+    *
+    * With `inMemory` no copy is left on the device's disk (0.1.109), for a picture nobody else may read: `bytes`, held
+    * as they are, are the picture, at a short address an ImageView, an Avatar and a picture in styled words draw, on a
+    * Roku (in its `tmp:`, which is memory) and an Apple TV too. Only a picture's: "" for any other type, but on the web,
+    * where every source is in memory. Not for a WebView, a player or another app, which read a file.
+    *
+    * {{{
+    *   val photo = Files.source(opened, "image/jpeg", inMemory = true)
+    *   view.load(photo)
+    *   view.onDispose(() => Files.release(photo))
+    * }}} */
+  def source(bytes: Array[Byte], mime: String, inMemory: Boolean = false): String = {
     if (everyui.debug.Debug.memory) everyui.debug.Debug.held(bytes.length, "Files.source of " + mime)
-    val address = FileAccess.source(bytes, mime)
+    val address = FileAccess.source(bytes, mime, inMemory)
     if (address.nonEmpty) {
       typed = typed + (address -> mime)
       sized = sized + (address -> bytes.length.toLong)
@@ -150,7 +161,7 @@ object Files {
 
   private def absolute(url: String): String = {
     val origin = everyui.render.Platform.origin()
-    if (url.contains("://") || url.startsWith("blob:") || url.startsWith("data:") || origin.isEmpty) url
+    if (url.contains("://") || everyui.image.Image.scheme(url) || origin.isEmpty) url
     else if (url.startsWith("//")) origin.substring(0, origin.indexOf(":") + 1) + url
     else origin.stripSuffix("/") + (if (url.startsWith("/")) url else "/" + url)
   }

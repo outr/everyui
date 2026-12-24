@@ -79,6 +79,8 @@ object Desktop {
       started.set(true)
       // memory pressure heard, and the backend's caches let go at it, whether or not the app listens
       everyui.render.Host.watchMemory()
+      // what runs that were killed left of theirs in the temporary directory
+      everyui.render.FileAccess.clearLeftovers()
       everyui.network.UserAgent.runsOn(System.getProperty("os.name", "") + "; JavaFX " +
         System.getProperty("javafx.runtime.version", System.getProperty("javafx.version", "")))
       Desktop.named(Windows.id)

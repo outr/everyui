@@ -125,7 +125,7 @@ class ComposerPasteFilesSpec extends FxSpec {
       first.name should fullyMatch regex stamped
       first.mime shouldBe "image/png"
       first.image shouldBe true
-      first.preview.nonEmpty shouldBe true
+      first.preview.exists(_.startsWith(everyui.file.HeldBytes.scheme)) shouldBe true
       val bytes = read(first.bytes)
       bytes.length.toLong shouldBe first.size
       bytes.take(4).toList shouldBe signature

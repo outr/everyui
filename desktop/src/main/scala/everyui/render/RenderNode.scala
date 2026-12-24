@@ -11,6 +11,7 @@ import javafx.scene.layout.{Background, BackgroundFill, Border, BorderStroke, Bo
 import javafx.scene.paint.{Color, CycleMethod, LinearGradient, Paint, Stop}
 import javafx.scene.text.{Font, FontSmoothingType, Text, TextAlignment}
 import javafx.scene.{Node, Scene}
+import everyui.file.HeldBytes
 import everyui.font.{Face, Faces}
 import everyui.PlatformKind
 import everyui.draw.VectorArt
@@ -1531,7 +1532,8 @@ object Host {
       failed.foreach(had => imageBytes -= bytesOf(had))
       val at = address(uri)
       // an address that cannot be had is a picture that failed (isError), never an exception out of what asked for it
-      val loaded = try new Image(at, at.startsWith("http"))
+      val loaded = try HeldBytes(at).map(held => new Image(new java.io.ByteArrayInputStream(held._2)))
+        .getOrElse(new Image(at, at.startsWith("http")))
       catch {
         case t: IllegalArgumentException =>
           // (the address as a log shows it, in JavaFX's words too: LoggedAddress)
@@ -1550,7 +1552,11 @@ object Host {
   }
 
   /** The picture at `uri` no longer cached: its source is gone (`FileAccess.release`), so none will ask for it again. */
-  def forgetImage(uri: String): Unit = images.remove(uri).foreach(had => imageBytes -= bytesOf(had))
+  def forgetImage(uri: String): Unit = {
+    images.remove(uri).foreach(had => imageBytes -= bytesOf(had))
+    svgs.remove(uri)
+    notSvg -= uri
+  }
 
   /** Whether `t`, what a picture failed with, says it is not there: the JDK's HTTP connection throws a
     * FileNotFoundException for a 404 or a 410 (any other status is an IOException of its own), as a file: address
@@ -1745,6 +1751,7 @@ object Host {
   // the bytes at `at` and the type they came as ("" where they say none); None where they cannot be had
   private def fetch(at: String): Option[(String, Array[Byte])] =
     if (at.startsWith("data:")) DataAddress(at)
+    else if (HeldBytes.is(at)) HeldBytes(at)
     else try {
       val connection = new java.net.URI(at).toURL.openConnection()
       connection.setConnectTimeout(10000)

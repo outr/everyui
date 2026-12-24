@@ -5,14 +5,14 @@ import android.graphics.{Bitmap, Color}
 import android.os.ParcelFileDescriptor
 import everyui.media.{PdfDocument, PdfProblem, PdfWord}
 
-import java.io.File
+import java.io.{File, FileOutputStream}
 import java.util.concurrent.{ExecutorService, Executors}
 
-/** A PDF Android's PdfRenderer has open (PdfAccess): its bytes in a file of the app's own (PdfRenderer reads a file
-  * descriptor), drawn a page at a time on a thread of its own (PdfRenderer opens one page at once), onto white, as a
-  * PNG held as a source (`FileAccess.source`) until `release`. PdfRenderer reads no words before Android 15, and its
-  * words since are by the line, not the word, so none are read here. */
-class AndroidPdfDocument(file: File, descriptor: ParcelFileDescriptor, renderer: PdfRenderer, worker: ExecutorService)
+/** A PDF Android's PdfRenderer has open (PdfAccess): its bytes in a file with no name (PdfRenderer reads a file
+  * descriptor), gone with the process however it ends, drawn a page at a time on a thread of its own (PdfRenderer opens
+  * one page at once), onto white, as a PNG held in memory as a source (`FileAccess.source`) until `release`. PdfRenderer
+  * reads no words before Android 15, and its words since are by the line, not the word, so none are read here. */
+class AndroidPdfDocument(descriptor: ParcelFileDescriptor, renderer: PdfRenderer, worker: ExecutorService)
   extends PdfDocument {
   private var held: Set[String] = Set.empty
   @volatile private var closed = false
@@ -40,7 +40,7 @@ class AndroidPdfDocument(file: File, descriptor: ParcelFileDescriptor, renderer:
       Some(out.toByteArray)
     } catch { case _: Throwable => None }
     Platform.later(() => if (closed || png.isEmpty) done(None) else {
-      val address = FileAccess.source(png.get, "image/png")
+      val address = FileAccess.source(png.get, "image/png", inMemory = true)
       held += address
       done(Some(address))
     })
@@ -62,8 +62,6 @@ class AndroidPdfDocument(file: File, descriptor: ParcelFileDescriptor, renderer:
     worker.execute(() => {
       try renderer.close() catch { case _: Throwable => () }
       try descriptor.close() catch { case _: Throwable => () }
-      file.delete()
-      ()
     })
     worker.shutdown()
   }
@@ -75,31 +73,29 @@ object AndroidPdfDocument {
 
   /** `bytes` opened, on the thread asking (not the main one): locked or damaged as PdfRenderer says. */
   def open(bytes: Array[Byte]): Either[PdfProblem, PdfDocument] = {
-    val file = File.createTempFile("everyui-pdf-", ".pdf", Host.activity.getCacheDir)
     try {
-      Host.writeFile(file, bytes)
-      val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+      // (its name deleted before anything is written to it, so a process killed leaves nothing to read)
+      val file = File.createTempFile("everyui-", ".pdf", FileAccess.directory())
+      val descriptor = try ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE) finally file.delete()
       try {
+        new FileOutputStream(descriptor.getFileDescriptor).write(bytes)
         val renderer = new PdfRenderer(descriptor)
         val worker = Executors.newSingleThreadExecutor { r =>
           val t = new Thread(r, "everyui-pdf")
           t.setDaemon(true)
           t
         }
-        Right(new AndroidPdfDocument(file, descriptor, renderer, worker))
+        Right(new AndroidPdfDocument(descriptor, renderer, worker))
       } catch {
         case _: SecurityException =>
           descriptor.close()
-          file.delete()
           Left(PdfProblem.Encrypted)
         case t: Throwable =>
           descriptor.close()
-          file.delete()
           Left(PdfProblem.Damaged(String.valueOf(t.getMessage)))
       }
     } catch {
       case t: Throwable =>
-        file.delete()
         Left(PdfProblem.Damaged(String.valueOf(t.getMessage)))
     }
   }

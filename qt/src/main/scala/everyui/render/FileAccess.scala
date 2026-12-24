@@ -1,8 +1,8 @@
 package everyui.render
 
 import everyui.async.Task
-import everyui.file.{DropPoint, FileDrop, FileTypes, PickedFile, SaveResult}
-import everyui.qt.{Host, Ids}
+import everyui.file.{DropPoint, FileDrop, FileTypes, HeldBytes, PickedFile, RunFiles, SaveResult, TempFiles}
+import everyui.qt.{Host, Ids, Os}
 
 import java.io.File
 import java.nio.file.Files
@@ -43,13 +43,16 @@ object FileAccess {
     DropPoint(number(0), number(1))
   }
 
-  /** A file on the disk, by its path, as the shared layer takes one (a paste's files: `RenderNode.onPasteFiles`): a
-    * picture the layer kept of a paste (`pasteFile`) with no name, for the field to name (`InputView.pasteName`). */
-  def picked(path: String): Option[PickedFile] = Some(new File(path)).filter(_.isFile).map(f =>
-    if (pasteFile(f)) file(f).copy(name = "") else file(f))
+  /** A paste's file as the shared layer takes one (`RenderNode.onPasteFiles`): one on the disk, by its path; or a
+    * picture (a bitmap on the clipboard), which everyui_qt.cpp's `offerPaste` hands over as a `data:` address, its bytes
+    * and its preview held in memory, never in a file, and with no name, for the field to name (`InputView.pasteName`). */
+  def picked(said: String): Option[PickedFile] =
+    if (said.startsWith("data:")) everyui.image.DataAddress(said).filter(_._2.nonEmpty).map((mime, bytes) =>
+      PickedFile("", bytes.length.toLong, mime, Task.pure(bytes), Some(source(bytes, mime, inMemory = true))))
+    else Some(new File(said)).filter(_.isFile).map(f => if (pasteFile(f)) file(f).copy(name = "") else file(f))
 
-  /** Whether `f` is a picture the layer kept of a paste (a bitmap on the clipboard), named as everyui_qt.cpp's
-    * `offerPaste` names it in the temporary directory: "everyui-paste-<pid>-<n>.png". */
+  /** Whether `f` is a picture an EveryUI before 0.1.109 kept of a paste, in the temporary directory:
+    * "everyui-paste-<pid>-<n>.png". None is written now. */
   def pasteFile(f: File): Boolean = f.getName.matches("everyui-paste-[0-9]+-[0-9]+\\.png")
 
   /** A file on the disk as the shared layer takes one. */
@@ -93,16 +96,23 @@ object FileAccess {
     finally in.close()
   }
 
-  /** Done with a picked file's `preview` (the file's own, which is kept), or a `source`, whose file is deleted. */
-  def release(preview: String): Unit = if (sources.contains(preview)) {
-    sources = sources - preview
-    try new File(preview.stripPrefix("file://")).delete() catch { case _: Exception => false }
-    ()
-  }
+  /** Done with a picked file's `preview` (the file's own, which is kept), or a `source`, whose file is deleted, or whose
+    * bytes in memory are let go, and the layer's picture of them. */
+  def release(preview: String): Unit =
+    if (HeldBytes.release(preview)) Pictures.forget(preview)
+    else if (sources.contains(preview)) {
+      sources = sources - preview
+      try new File(preview.stripPrefix("file://")).delete() catch { case _: Exception => false }
+      ()
+    }
 
-  /** `bytes` written to a file of the app's own (deleted by `release`, or as the app exits), as its address. */
-  def source(bytes: Array[Byte], mime: String): String = {
-    val file = File.createTempFile("everyui-", "." + FileTypes.extensionOf(mime), sourceDir)
+  /** `bytes` written to a file of the app's own (deleted by `release`, or as the app exits), which only its user can
+    * read, as its address; or a picture's held `inMemory`, with no file. */
+  def source(bytes: Array[Byte], mime: String, inMemory: Boolean = false): String =
+    if (inMemory) HeldBytes.keep(bytes, mime) else inFile(bytes, mime)
+
+  private def inFile(bytes: Array[Byte], mime: String): String = {
+    val file = Files.createTempFile(kept.directory().toPath, "everyui-", "." + FileTypes.extensionOf(mime)).toFile
     file.deleteOnExit()
     Files.write(file.toPath, bytes)
     val address = "file://" + file.getAbsolutePath
@@ -110,11 +120,18 @@ object FileAccess {
     address
   }
 
-  private lazy val sourceDir: File = {
-    val dir = Files.createTempDirectory("everyui-sources").toFile
-    dir.deleteOnExit()
-    dir
-  }
+  // this run's files, in a directory of its own (a process is running where the kernel has it in /proc; where there is
+  // none to look in, any may be)
+  private lazy val kept: RunFiles =
+    TempFiles(Os.pid(), pid => !new File("/proc/self").exists || new File("/proc/" + pid).exists)
+
+  /** What runs that were killed left in the temporary directory deleted, off the thread that draws: as the app starts.
+    * (Qt's is $TMPDIR, where pastes were kept before 0.1.109, which the JVM's is not.) */
+  private[everyui] def clearLeftovers(): Unit = Platform.offThread(() => {
+    kept.clear()
+    sys.env.get("TMPDIR").filter(_.nonEmpty).foreach(dir => kept.clear(new File(dir)))
+  })
+
   private var sources: Set[String] = Set.empty
 
   def savable(): Boolean = true
@@ -126,9 +143,10 @@ object FileAccess {
   def download(bytes: Array[Byte], name: String, mime: String, done: SaveResult => Unit): Unit =
     save(bytes, name, mime, done)
 
-  /** Fetched into the file chosen (`Downloads.fetchInto`). */
+  /** Fetched into the file chosen (`Downloads.fetchInto`); a picture held in memory saved as bytes are. */
   def saveUrl(url: String, name: String, mime: String, done: SaveResult => Unit): Unit =
-    chooseSave(name) {
+    if (HeldBytes(url).nonEmpty) HeldBytes(url).foreach(held => save(held._2, name, mime, done))
+    else chooseSave(name) {
       case None => done(SaveResult.Cancelled)
       case Some(file) => Downloads.fetchInto(url, file, ok => done(
         if (ok) SaveResult.Saved(Some(file.getPath)) else SaveResult.SaveFailed("Could not fetch " + everyui.log.Redact(url))))

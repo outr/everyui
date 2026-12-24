@@ -80,8 +80,10 @@ object FileAccess {
   /** Done with a picked file's `preview`, or a `source`: its object URL let go, and what it held with it. */
   def release(preview: String): Unit = if (preview.startsWith("blob:")) dom.URL.revokeObjectURL(preview)
 
-  /** `bytes` as an object URL (`blob:`) of type `mime`, however large, held until `release`. */
-  def source(bytes: Array[Byte], mime: String): String = dom.URL.createObjectURL(blobOf(bytes, mime))
+  /** `bytes` as an object URL (`blob:`) of type `mime`, however large, held until `release`: the browser's own memory,
+    * whether or not `inMemory` asks. */
+  def source(bytes: Array[Byte], mime: String, inMemory: Boolean = false): String =
+    dom.URL.createObjectURL(blobOf(bytes, mime))
 
   private var guarded = false
 

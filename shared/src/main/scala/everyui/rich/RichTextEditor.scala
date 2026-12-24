@@ -573,7 +573,7 @@ class RichTextEditor(initial: RichDoc = RichDoc.empty, width: Double = 480.0, va
         val mime = p._1
         val bytes = p._2
         val name = PickedFile.unique(InputView.defaults.pasteName()(mime, System.currentTimeMillis()))
-        val preview = if (mime.startsWith("image/")) Some(everyui.file.Files.source(bytes, mime)) else None
+        val preview = if (mime.startsWith("image/")) Some(everyui.file.Files.source(bytes, mime, inMemory = true)) else None
         take(PickedFile(name, bytes.length.toLong, mime, Task.pure(bytes), preview))
       }
       case None =>

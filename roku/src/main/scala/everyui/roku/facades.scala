@@ -600,6 +600,11 @@ class SGNode
   def apply(url: String, headers: List[String], from: Int, length: Int, done: (Int, String) => Unit): Unit =
     native.value
 }
+/** A picture's bytes in a file of their own in tmp:, named with an extension: its path, "" where it could not be
+  * written. */
+@native object uiTmpPicture {
+  def apply(bytes: Array[Byte], extension: String): String = native.value
+}
 /** A file in tmp: taken away. */
 @native object uiTmpDelete {
   def apply(path: String): Unit = native.value

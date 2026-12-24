@@ -1,7 +1,7 @@
 package everyui.render
 
 import everyui.async.Task
-import everyui.file.{DropPoint, FileDrop, FileTypes, PickedFile, SaveResult}
+import everyui.file.{DropPoint, FileDrop, FileTypes, HeldBytes, PickedFile, RunFiles, SaveResult, TempFiles}
 import javafx.scene.input.{DragEvent, TransferMode}
 import javafx.stage.FileChooser
 
@@ -86,17 +86,28 @@ object FileAccess {
   }
 
   /** Done with a picked file's `preview` (the file's own, which is kept), or a `source`, whose file is deleted and whose
-    * picture, where one was drawn from it, leaves the cache of pictures. */
-  def release(preview: String): Unit = if (sources.contains(preview)) {
-    sources = sources - preview
-    Host.forgetImage(preview)
-    try new java.io.File(new java.net.URI(preview)).delete() catch { case _: Exception => false }
-    ()
+    * picture, where one was drawn from it, leaves the caches of pictures (as the bytes of one in memory go). */
+  def release(preview: String): Unit =
+    if (HeldBytes.release(preview)) forgotten(preview)
+    else if (sources.contains(preview)) {
+      sources = sources - preview
+      forgotten(preview)
+      try new java.io.File(new java.net.URI(preview)).delete() catch { case _: Exception => false }
+      ()
+    }
+
+  private def forgotten(address: String): Unit = {
+    Host.forgetImage(address)
+    RichFlow.forgetPicture(address)
   }
 
-  /** `bytes` written to a file of the app's own (deleted by `release`, or as the app exits), as its address. */
-  def source(bytes: Array[Byte], mime: String): String = {
-    val file = java.io.File.createTempFile("everyui-", "." + FileTypes.extensionOf(mime), sourceDir)
+  /** `bytes` written to a file of the app's own (deleted by `release`, or as the app exits), which only its user can
+    * read, as its address; or a picture's held `inMemory`, with no file. */
+  def source(bytes: Array[Byte], mime: String, inMemory: Boolean = false): String =
+    if (inMemory) HeldBytes.keep(bytes, mime) else inFile(bytes, mime)
+
+  private def inFile(bytes: Array[Byte], mime: String): String = {
+    val file = java.nio.file.Files.createTempFile(kept.directory().toPath, "everyui-", "." + FileTypes.extensionOf(mime)).toFile
     file.deleteOnExit()
     java.nio.file.Files.write(file.toPath, bytes)
     val address = file.toURI.toString
@@ -104,11 +115,13 @@ object FileAccess {
     address
   }
 
-  private lazy val sourceDir: java.io.File = {
-    val dir = java.nio.file.Files.createTempDirectory("everyui-sources").toFile
-    dir.deleteOnExit()
-    dir
-  }
+  // this run's files, in a directory of its own
+  private lazy val kept: RunFiles =
+    TempFiles(ProcessHandle.current().pid(), pid => ProcessHandle.of(pid).isPresent)
+
+  /** What runs that were killed left in the temporary directory deleted, off the thread that draws: as the app starts. */
+  private[everyui] def clearLeftovers(): Unit = Platform.offThread(() => kept.clear())
+
   private var sources: Set[String] = Set.empty
 
   def savable(): Boolean = true
@@ -120,9 +133,10 @@ object FileAccess {
   def download(bytes: Array[Byte], name: String, mime: String, done: SaveResult => Unit): Unit =
     save(bytes, name, mime, done)
 
-  /** Fetched straight into the file chosen, as it arrives. */
+  /** Fetched straight into the file chosen, as it arrives; a picture held in memory saved as bytes are. */
   def saveUrl(url: String, name: String, mime: String, done: SaveResult => Unit): Unit =
-    chooseAndWrite(name, done) { file =>
+    if (HeldBytes(url).nonEmpty) HeldBytes(url).foreach(held => save(held._2, name, mime, done))
+    else chooseAndWrite(name, done) { file =>
       val connection = new java.net.URI(url).toURL.openConnection()
       val in = connection.getInputStream
       try java.nio.file.Files.copy(in, file.toPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING)

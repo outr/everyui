@@ -1,5 +1,6 @@
 package everyui.render
 
+import everyui.file.HeldBytes
 import everyui.font.{Face, Faces}
 import everyui.text.{Bidi, TextRun}
 import javafx.scene.paint.Color
@@ -427,12 +428,19 @@ object RichFlow {
   /** The runs' pictures let go, as memory is short (`Host.dropCaches`): a run drawing one keeps its own. */
   def forgetPictures(): Unit = pictures.clear()
 
+  /** The picture at `uri` no longer kept: its source is gone (`FileAccess.release`). */
+  def forgetPicture(uri: String): Unit = {
+    pictures.remove(uri)
+    ()
+  }
+
   /** The picture at `uri`, loading in the background the first time it is wanted. An address that is not a URL is
     * found as an `ImageView`'s source is (`address`), as the other backends find a run's picture; one that cannot be
     * had is a picture that failed (`isError`), never an exception out of the runs being set. */
   def picture(uri: String): javafx.scene.image.Image = pictures.getOrElseUpdate(uri, {
     val at = address(uri)
-    try new javafx.scene.image.Image(at, true)
+    try HeldBytes(at).map(held => new javafx.scene.image.Image(new java.io.ByteArrayInputStream(held._2)))
+      .getOrElse(new javafx.scene.image.Image(at, true))
     catch {
       case t: IllegalArgumentException =>
         Platform.log("image: " + everyui.log.LoggedAddress(uri) + " cannot be loaded (" +

@@ -2,6 +2,7 @@ package everyui.render
 
 import everyui.async.Task
 import everyui.file.{PickedFile, SaveResult}
+import everyui.tvos.{uiPictureHold, uiPictureRelease}
 
 /** Files from the person (`everyui.file.Files`). A remote has no picker and nothing is dragged onto a television, so
   * this platform offers neither: a pick answers at once with nothing, and no drop ever comes. Nor is there anywhere
@@ -15,11 +16,13 @@ object FileAccess {
 
   def onDrop(node: RenderNode, over: Option[everyui.file.DropPoint] => Unit, dropped: everyui.file.FileDrop => Unit): Unit = ()
 
-  /** Done with a picked file's `preview`: nothing is held for one here. */
-  def release(preview: String): Unit = ()
+  /** Done with a picture held in memory (`source`); nothing is held for a picked file's `preview` here. */
+  def release(preview: String): Unit = uiPictureRelease(preview)
 
-  /** Nothing is shown from bytes here. */
-  def source(bytes: Array[Byte], mime: String): String = ""
+  /** A picture's bytes held in memory where that is asked, at an address an image view shows; nothing else is shown from
+    * bytes here. */
+  def source(bytes: Array[Byte], mime: String, inMemory: Boolean = false): String =
+    if (inMemory && mime.toLowerCase.startsWith("image/")) uiPictureHold(bytes, mime) else ""
 
   def savable(): Boolean = false
 

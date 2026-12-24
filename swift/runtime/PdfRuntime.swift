@@ -4,8 +4,8 @@ import UIKit
 
 /// PDFs on an Apple TV (everyui.media.PdfView): PDFKit, which the tvOS SDK has, weakly linked (an older tvOS without it
 /// shows none: `uiPdfAvailable` false). A document opened from its bytes (a number, or -1 damaged, -2 locked by a
-/// password), its pages' sizes in points, a page drawn onto white as a PNG file of the app's own (its `file:` address,
-/// which a picture shows) and let go, and a page's words with their boxes ("word\tleft\ttop\twidth\theight" a line
+/// password), its pages' sizes in points, a page drawn onto white as a PNG held in memory (its address, which a
+/// picture shows, `Pictures.hold`) and let go, and a page's words with their boxes ("word\tleft\ttop\twidth\theight" a line
 /// each, in points from the page's top left).
 enum PdfDocs {
     static var open: [Int: PDFDocument] = [:]
@@ -48,13 +48,11 @@ func uiPdfRender(_ id: V, _ index: V, _ scale: V) -> V {
         page.draw(with: .cropBox, to: ctx.cgContext)
     }
     guard let png = image.pngData() else { return .vStr("") }
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("everyui-pdf-\(UUID().uuidString).png")
-    do { try png.write(to: url) } catch { return .vStr("") }
-    return .vStr(url.absoluteString)
+    return .vStr(Pictures.hold(png, "image/png"))
 }
 
 func uiPdfRelease(_ address: V) -> V {
-    if let url = URL(string: rtS(address)), url.isFileURL { try? FileManager.default.removeItem(at: url) }
+    Pictures.release(rtS(address))
     return .vNull
 }
 

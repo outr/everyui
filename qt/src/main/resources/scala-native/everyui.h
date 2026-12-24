@@ -211,7 +211,7 @@ void eui_runs_clear(uint64_t node);
 void eui_run_add(uint64_t node, const char *text, const char *family, int32_t weight, double size, int32_t flags,
                  const char *color, const char *background, double letter_spacing, const char *href, const char *image);
 
-// pictures, by a file's path or by a name given their bytes
+// pictures, by a file's path or by a name given their bytes (`length` 0: the picture of that name let go)
 int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length);
 // a file's picture (`length` 0: `name` its path) or a picture's bytes, under `name`, decoded by the layer's threads, then
 // handed to the drawing thread in the order asked and told as EUI_PICTURE with the request's number, which this returns

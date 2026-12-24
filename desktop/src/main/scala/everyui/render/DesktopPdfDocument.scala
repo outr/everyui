@@ -6,7 +6,7 @@ import org.apache.pdfbox.pdmodel.PDDocument
 import java.util.concurrent.{ExecutorService, Executors}
 
 /** A PDF PDFBox has open (PdfAccess): read on a thread of its own (PDFBox is not to be used from two at once), a page
-  * drawn to a picture (`Png`, held as a source of the app's own, `FileAccess.source`) and let go with `release`; a
+  * drawn to a picture (`Png`, held in memory as a source, `FileAccess.source`) and let go with `release`; a
   * page's words read by PDFBox's text stripper with each letter's place, put together at the spaces. */
 class DesktopPdfDocument(doc: PDDocument, worker: ExecutorService) extends PdfDocument {
   private val renderer = new org.apache.pdfbox.rendering.PDFRenderer(doc)
@@ -30,7 +30,7 @@ class DesktopPdfDocument(doc: PDDocument, worker: ExecutorService) extends PdfDo
     javax.imageio.ImageIO.write(image, "png", out)
     out.toByteArray
   } { png =>
-    val address = FileAccess.source(png, "image/png")
+    val address = FileAccess.source(png, "image/png", inMemory = true)
     held += address
     Some(address)
   }

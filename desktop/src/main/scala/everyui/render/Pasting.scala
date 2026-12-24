@@ -73,7 +73,7 @@ object Pasting {
     Platform.offThread(() => {
       val png = SnapshotAccess.encoded(width, height, argb)
       Platform.later(() => f(List(PickedFile("", png.length.toLong, "image/png", Task.pure(png),
-        Some(FileAccess.source(png, "image/png"))))))
+        Some(FileAccess.source(png, "image/png", inMemory = true))))))
     })
   }
 

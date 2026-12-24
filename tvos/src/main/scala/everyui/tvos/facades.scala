@@ -502,6 +502,14 @@ class SGNode
 @native object uiPictureHooks {
   def apply(svg: (String, String, Double) => Unit, failed: (String, String) => Unit): Unit = native.value
 }
+/** A picture's bytes of a type held in memory: the address an image node shows them from. */
+@native object uiPictureHold {
+  def apply(bytes: Array[Byte], mime: String): String = native.value
+}
+/** The bytes held at an address let go, and the picture decoded from them; nothing for any other address. */
+@native object uiPictureRelease {
+  def apply(address: String): Unit = native.value
+}
 /** The User-Agent pictures are fetched with; URLSession's own for "". */
 @native object uiPictureAgent {
   def apply(agent: String): Unit = native.value
@@ -615,8 +623,9 @@ class SGNode
   def apply(node: SGNode, label: String, hint: String): Unit = native.value
 }
 /** PDFs (swift/runtime/PdfRuntime.swift, over PDFKit): whether it is here, a document opened from its bytes (its
-  * number, or -1 damaged, -2 locked), its pages and their sizes in points, a page drawn as a PNG file's address and let
-  * go, a page's words ("word\tleft\ttop\twidth\theight" a line each), the document let go. */
+  * number, or -1 damaged, -2 locked), its pages and their sizes in points, a page drawn as a picture held in
+  * memory (its address) and let go, a page's words ("word\tleft\ttop\twidth\theight" a line each), the document let
+  * go. */
 @native object uiPdfAvailable {
   def apply(): Boolean = native.value
 }

@@ -749,6 +749,8 @@ def qtNative(web: Boolean, media: Boolean, own: Boolean): Seq[Setting[?]] = {
     // and its passkeys, handed to the browser on the app's origin and answered on the loopback
     Compile / unmanagedSources ++= Seq("BrowserPasskeys", "BrowserPasskeyRequest")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "passkey" / (n + ".scala")).getAbsoluteFile),
+    // and its files in the temporary directory, named for the run (FileAccess)
+    Compile / unmanagedSources += (file("desktop") / "src" / "main" / "scala" / "everyui" / "file" / "TempFiles.scala").getAbsoluteFile,
     // and its secure keys: the Secret Service over the same bus, and the JVM desktop's keys over a store (WrappedKeys) and its
     // key files (KeyFiles, PlainKeys), the sealing with EveryUI's own AES-GCM (network/qt's AesGcm)
     Compile / unmanagedSources += (file("desktop") / "src" / "main" / "scala" / "everyui" / "secure" / "SecretServiceKeys.scala").getAbsoluteFile,
@@ -902,6 +904,8 @@ lazy val qt = (project in file("qt"))
       "network/UserAgentSpec.scala", "network/HeaderServer.scala",
       "log/RedactSpec.scala", "log/AnsiParserSpec.scala", "log/LogClassifierSpec.scala",
       "trickplay/BifIndexSpec.scala", "trickplay/Bifs.scala", "event/FlingSpec.scala",
+      // a run's own files in the temporary directory, and what killed runs left there
+      "file/TempFilesSpec.scala",
       // the scan of the sources' regular expressions, which RegexOnNativeSpec compiles with Native's own regex
       "regex/RegexLiteral.scala", "regex/NativeRoots.scala",
       // a bus of the spec's own, and a notification server and the portal's on it (QtNoticeSpec), and a browser's stub
@@ -1998,6 +2002,8 @@ def qtJvmSources(web: Boolean, media: Boolean): Seq[Setting[?]] = {
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "window" / (n + ".scala")).getAbsoluteFile),
     Compile / unmanagedSources ++= Seq("BrowserPasskeys", "BrowserPasskeyRequest")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "passkey" / (n + ".scala")).getAbsoluteFile),
+    // and its files in the temporary directory, named for the run (FileAccess)
+    Compile / unmanagedSources += (file("desktop") / "src" / "main" / "scala" / "everyui" / "file" / "TempFiles.scala").getAbsoluteFile,
     // and its secure keys on Linux: the Secret Service over the same bus (found by its name by network/jvm's backend)
     Compile / unmanagedSources += (file("desktop") / "src" / "main" / "scala" / "everyui" / "secure" / "SecretServiceKeys.scala").getAbsoluteFile,
     // an app's own native library, found where a bundle puts it (NativeLibrary, the JavaFX backend's too)
@@ -2081,6 +2087,8 @@ lazy val qtJvm = (project in file("qt/jvm"))
       "network/UserAgentSpec.scala", "network/HeaderServer.scala",
       "log/RedactSpec.scala", "log/AnsiParserSpec.scala", "log/LogClassifierSpec.scala",
       "trickplay/BifIndexSpec.scala", "trickplay/Bifs.scala", "event/FlingSpec.scala",
+      // a run's own files in the temporary directory, and what killed runs left there
+      "file/TempFilesSpec.scala",
       "tray/QuietBus.scala", "tray/FakeNotify.scala", "tray/FakeNotifications.scala", "tray/FakeNotificationPortal.scala",
       "passkey/StubBrowser.scala",
       // SecureKeys on the JVM's backend, with the Secret Service found by its name, on the spec's own bus

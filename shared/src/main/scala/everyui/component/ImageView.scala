@@ -194,11 +194,11 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
   /** `bytes`, a picture of type `mime`, shown once it has loaded, from a source made for this view alone
     * (`Files.source`: an object URL on the web, a file elsewhere): it is let go (`Files.release`) as another picture
     * takes its place or the view is disposed of, so the app has none to release. Nothing shows where the platform
-    * shows nothing from bytes (a Roku, tvOS). */
-  def showBytes(bytes: Array[Byte], mime: String): Unit = {
+    * shows nothing from bytes (a Roku, tvOS). With `inMemory` no file is written, and those show it too (0.1.109). */
+  def showBytes(bytes: Array[Byte], mime: String, inMemory: Boolean = false): Unit = {
     if (loads != null) loads.load("")
     letWaitingGo()
-    val source = Files.source(bytes, mime)
+    val source = Files.source(bytes, mime, inMemory)
     if (source.nonEmpty) {
       waiting = source
       Platform.loadImage(source, (w, h) => if (waiting == source) {

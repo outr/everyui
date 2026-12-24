@@ -715,6 +715,10 @@ enum Pictures {
         c.totalCostLimit = 48 << 20
         return c
     }()
+    /// Pictures held as bytes until they are released, by the address each was given (`hold`), on the main thread.
+    static var held: [String: Fetched] = [:]
+    static let heldScheme = "everyui-bytes:"
+    static var holds = 0
     static var loads: [String: PictureLoad] = [:]
     static var waiting = 0
     /// The User-Agent pictures are fetched with (Platform.identify); URLSession's own when empty.
@@ -787,15 +791,30 @@ enum Pictures {
 
     static func keep(_ uri: String, _ p: Picture) {
         guard let image = p.image else { return }
+        // (one released while it was decoded)
+        if uri.hasPrefix(heldScheme) && held[uri] == nil { return }
         if let held = decoded.object(forKey: uri as NSString), held.image != nil, held.side > p.side { return }
         let px = image.size.width * image.scale * image.size.height * image.scale
         decoded.setObject(p, forKey: uri as NSString, cost: Int(px) * 4)
     }
 
+    /// `data` held in memory, a picture of type `type`: its address.
+    static func hold(_ data: Data, _ type: String) -> String {
+        holds += 1
+        let uri = heldScheme + String(holds)
+        held[uri] = Fetched(data, type)
+        return uri
+    }
+
+    /// What `uri` holds let go, and the picture decoded from it; nothing for any other address.
+    static func release(_ uri: String) {
+        if held.removeValue(forKey: uri) != nil { decoded.removeObject(forKey: uri as NSString) }
+    }
+
     /// The file's bytes, from memory, the network, the bundle, a file or the address itself; then `got` on the main
     /// queue.
     static func fetch(_ uri: String, _ load: PictureLoad) {
-        if let f = fetched.object(forKey: uri as NSString) {
+        if let f = held[uri] ?? fetched.object(forKey: uri as NSString) {
             DispatchQueue.main.async { got(uri, load, f) }
             return
         }
@@ -1139,6 +1158,15 @@ func uiLoadImage(_ uri: V, _ loaded: V) throws -> V {
 func uiPictureHooks(_ svg: V, _ failed: V) -> V {
     Pictures.svg = svg
     Pictures.failed = failed
+    return .vNull
+}
+
+/// A picture's bytes held in memory, and let go (`Files.source` with `inMemory`, `Files.release`).
+func uiPictureHold(_ bytes: V, _ mime: V) -> V {
+    .vStr(Pictures.hold(Data(rtItems(bytes).map { UInt8(truncatingIfNeeded: Int(dbl($0))) }), rtS(mime)))
+}
+func uiPictureRelease(_ address: V) -> V {
+    Pictures.release(rtS(address))
     return .vNull
 }
 

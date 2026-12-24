@@ -18,6 +18,7 @@
 #include <QAccessibleObject>
 #include <QAccessibleWidget>
 #include <QBackingStore>
+#include <QBuffer>
 #include <QCache>
 #include <QClipboard>
 #include <QDesktopServices>
@@ -3900,8 +3901,8 @@ Input *input = nullptr;
 // ---- editors that ask the program before a paste lands ----------------------------------------------------------
 
 // a paste of `data` into the editor `id`, offered to the program first: its files (copied in a file manager, or a
-// picture, kept as a PNG of the app's own) where it hears them, else its words; whether the program took it (the
-// picture named so that FileAccess.pasteFile knows it for a paste with no name of its own)
+// picture, as a PNG in a `data:` address: never a file, which whoever reads the temporary directory could read) where
+// it hears them, else its words; whether the program took it
 bool offerPaste(uint64_t id, const QMimeData *data) {
   if (!data) return false;
   if (listens(id, EUI_PASTE_FILES)) {
@@ -3909,9 +3910,9 @@ bool offerPaste(uint64_t id, const QMimeData *data) {
     for (const QUrl &u : data->urls())
       if (u.isLocalFile()) paths << u.toLocalFile();
     if (paths.isEmpty() && data->hasImage()) {
-      static int pasted = 0;
-      QString path = QDir::temp().filePath(QString("everyui-paste-%1-%2.png").arg(QCoreApplication::applicationPid()).arg(++pasted));
-      if (qvariant_cast<QImage>(data->imageData()).save(path, "PNG")) paths << path;
+      QBuffer png;
+      if (png.open(QIODevice::WriteOnly) && qvariant_cast<QImage>(data->imageData()).save(&png, "PNG"))
+        paths << "data:image/png;base64," + QString::fromLatin1(png.data().toBase64());
     }
     QString lines = paths.join('\n');
     if (!paths.isEmpty() && emitEvent(id, EUI_PASTE_FILES, 0, 0, &lines)) return true;
@@ -5329,6 +5330,11 @@ int32_t eui_run_boxes(uint64_t id, int32_t from, int32_t to, double *out, int32_
 
 int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length) {
   looks++;
+  if (!length) {   // let go
+    images.remove(str(name));
+    svgs.remove(str(name));
+    return 1;
+  }
   QByteArray data(reinterpret_cast<const char *>(bytes), qsizetype(length));
   if (QSvgRenderer(data).isValid()) {   // an SVG is kept as its document, drawn at each node's size
     svgs.insert(str(name), svgSized(data));
@@ -6176,8 +6182,6 @@ char *eui_media_info(uint64_t id, int32_t field) {
 }
 
 }  // extern "C"
-
-#include <QBuffer>
 
 namespace {
 

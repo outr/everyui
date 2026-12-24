@@ -1926,7 +1926,22 @@ function uiRangeHeaders(headers as object, first as integer, length as integer) 
     return out
 end function
 
-' A file in tmp: taken away (a trick-play frame no longer kept).
+' A picture's bytes (a Scala Array[Byte]) in a file of their own in tmp:, for a Poster (Files.source with inMemory): its
+' path, "" where it could not be written. Each is named afresh, so a Poster never shows one it decoded before.
+function uiTmpPicture(bytes as object, extension as string) as string
+    ga = GetGlobalAA()
+    if ga.uiTmpPictures = invalid then ga.uiTmpPictures = 0
+    ga.uiTmpPictures = ga.uiTmpPictures + 1
+    ba = CreateObject("roByteArray")
+    for each b in bytes
+        ba.Push(b and 255)
+    end for
+    path = "tmp:/everyui-bytes-" + ga.uiTmpPictures.ToStr() + "." + extension
+    if not ba.WriteFile(path) then return ""
+    return path
+end function
+
+' A file in tmp: taken away (a trick-play frame no longer kept, a picture's bytes released).
 sub uiTmpDelete(path as string)
     if Left(path, 5) <> "tmp:/" then return
     fs = CreateObject("roFileSystem")

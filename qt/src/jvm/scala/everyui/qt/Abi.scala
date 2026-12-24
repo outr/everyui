@@ -155,8 +155,11 @@ object Abi {
       letterSpacing, f.str(href), f.str(image))
   }
 
-  def eui_image_add(name: String, bytes: Array[Byte]): Int =
-    Frame(f => Lib.eui_image_add(f.str(name), f.bytes(bytes, bytes.length), bytes.length.toLong))
+  /** A picture's bytes under `name`, 0 where they are one; none lets the picture of that name go. */
+  def eui_image_add(name: String, bytes: Array[Byte]): Int = {
+    val handed = if (bytes.isEmpty) new Array[Byte](1) else bytes
+    Frame(f => Lib.eui_image_add(f.str(name), f.bytes(handed, handed.length), bytes.length.toLong))
+  }
   /** A file's picture (`bytes` empty: `name` its path) or a picture's bytes decoded off the drawing thread: the request's
     * number, told as `Ids.Picture` once it is handed over; 0 where there is nothing to wait for. */
   def eui_image_decode(name: String, bytes: Array[Byte]): Long = {

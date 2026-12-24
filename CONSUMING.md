@@ -4697,8 +4697,8 @@ they land, on the web, the desktop, Android and Qt. `dropTarget` is the same hea
 false as they go or land, once each.
 
 A `PickedFile` has its name, size, type (the platform's, or by extension: `FileTypes.of`), a `Task` reading its bytes,
-and a `preview` address an `ImageView` can show a picture from. `Files.release(preview)` lets it go (the web's object URL) once
-nothing shows it. `read(offset, length)` (a `Task[Array[Byte]]`) reads a piece of it, for a file too big to hold whole
+and a `preview` address an `ImageView` can show a picture from. `Files.release(preview)` lets it go (the web's object URL,
+a pasted picture's bytes) once nothing shows it. `read(offset, length)` (a `Task[Array[Byte]]`) reads a piece of it, for a file too big to hold whole
 (an upload of gigabytes in 32 MB requests): `length` bytes, fewer only where the file ends first, and none once
 `offset` is at or past `size`. Each read stands alone, so pieces can be read in any order. The web reads a piece as the
 Blob's `slice`, the desktop and Qt (both editions) as a positioned read of the file, and Android through the document's
@@ -4747,14 +4747,15 @@ A relative URL is found against `Platform.origin()`.
 **Bytes shown as a source.** `Files.source(bytes, mime)` is an address that an `ImageView`, a `VideoView`, an
 `AudioPlayer` or a `WebView` (HTML, a PDF where the engine shows one) can show `bytes` from. It works however large
 the bytes are, where a `data:` address would be too long: a file read from another machine, an email's sanitized HTML,
-or a rendered preview. `Files.release(source)` lets it go once nothing shows it.
+or a rendered preview. `Files.release(source)` lets it go once nothing shows it. Everywhere but the web that is a file,
+which a private picture need not be: **A picture held in memory**, below.
 
 - **Web**: an object URL (`blob:`).
-- **Desktop** (JavaFX and Qt): a file of the app's own (`file://`, named with the type's extension: `.pdf`), deleted on
-  release or as the app exits. On Qt a `WebView` shows it as Chromium does: a PDF in Qt WebEngine's PDF viewer, a video
+- **Desktop** (JavaFX and Qt): a file of the app's own (`file://`, named with the type's extension: `.pdf`), in a
+  directory only the user can read, deleted on release or as the app exits. On Qt a `WebView` shows it as Chromium does: a PDF in Qt WebEngine's PDF viewer, a video
   or a sound in its player (open codecs: WebM, Ogg, WAV; not H.264 or AAC, which the Qt bundle's WebEngine is built
   without). A `data:` address is no way to hand one a PDF: Chromium shows none at the top of a page.
-- **Android**: a file in the app's cache, deleted on release (and the last run's as the app starts). A `WebView` is
+- **Android**: a file in the app's cache, deleted on release (and what a process that was killed left, as the app starts). A `WebView` is
   handed what the file holds (`loadDataWithBaseURL`), because a sandboxed page reads no file.
 - **Roku, Apple TV**: "", which shows nothing.
 
@@ -4763,6 +4764,37 @@ val source = Files.source(html.getBytes("UTF-8"), "text/html")
 preview.source @= source
 preview.onDispose(() => Files.release(source))
 ```
+
+**A picture held in memory (0.1.109).** `Files.source(bytes, mime, inMemory = true)` shows a picture with no copy of it
+on the device's disk: one that arrived encrypted, a photo nobody else may read. The address is short, whatever the
+picture's size; an `ImageView`, an `Avatar` and a picture in styled words show it, and `Files.release` lets the bytes go
+(they are held as given, not copied, so do not change the array). `ImageView.showBytes(bytes, mime, inMemory = true)` does
+both for one view. The default is as it was, a file.
+
+```scala
+val photo = Files.source(opened, "image/jpeg", inMemory = true)
+view.load(photo)
+view.onDispose(() => Files.release(photo))
+```
+
+- **Web**: an object URL, as every source there is: the browser holds the bytes.
+- **Desktop** (JavaFX and Qt, both editions and renderers), **Android**, **iPhone, iPad, Apple TV**: the app's own memory
+  (`everyui-bytes:<n>`), an SVG's too. Memory may still be swapped out by the system.
+- **Roku**: a file in `tmp:`, since a Poster reads nothing but files: the box's memory, the channel's own, gone as it
+  ends. For small pictures, as the bytes are walked on the render thread; no SVG.
+
+Only a picture is held so: another type is "", which shows nothing, but on the web. A `WebView`, a `VideoView`, an
+`AudioPlayer` and `Platform.openUrl` do not read such an address off the web, as they read a file or a server;
+`Files.saveUrl` does, where files are saved.
+
+**What a killed run left (0.1.109).** An app that is killed deletes nothing as it goes, so its files are cleared as the
+app next starts, off the thread that draws: on Android the cache's (`everyui-sources-<pid>-<n>` directories, and the
+`everyui-sources` and `everyui-pdf-*.pdf` of versions before), whether an activity or a service started it, and on the
+desktop the temporary directory's (`everyui-sources-<pid>.<namespace>-<n>` directories, and the `everyui-paste-<pid>-<n>.png`
+Qt kept before 0.1.109). Only what is named exactly so, is the user's own, is no symbolic link and is of a process no
+longer running is deleted, whichever EveryUI app it was of. A desktop directory of a version before
+(`everyui-sources<number>`, with no process in its name) is left, as nothing says whether an app still uses it: delete
+those by hand once no app of an older EveryUI runs.
 
 **HTML read as text.** `everyui.text.HtmlText.read(html)` turns HTML into plain text, with no DOM, on every platform.
 It suits HTML from elsewhere, such as a calendar event's description, shown as words with buttons for its links.
@@ -4963,7 +4995,7 @@ field.
 `pastedFiles` on an `InputView`, a `TextInput` and a `TextArea` (`Var[Option[PickedFile => Unit]]`, None by default)
 hears each picture and file in a paste, as a `PickedFile`, the type a picker or a drop hands over: its name, size, type
 and bytes, and a picture's preview. A picture with no name of its own (a screenshot, a bitmap an image viewer copied, a
-keyboard's sticker, the picture Qt keeps of a pasted bitmap) is named "Pasted image 2026-11-30 at 13.05.12.png", in the
+keyboard's sticker) is named "Pasted image 2026-11-30 at 13.05.12.png", in the
 device's local time to the second, with " (2)", " (3)" before the extension for another within the same second, and the
 extension its type's; a file copied keeps its own name. The clipboard's words, where it holds some beside them, still
 land as words (`pasted` asked about them as ever). Without a hook a paste of pictures does what the platform's field
@@ -4982,6 +5014,10 @@ notes.pasteName @= ((_, _) => "sketch.png")
 
 A `Composer` takes them itself, as chips (`Composer.pastedFiles` above decides what each becomes).
 
+A pasted picture is never written to the disk (0.1.109): its bytes and its `preview` are held in memory (**A picture held
+in memory**, under Files), the preview until `Files.release(file.preview)`, which whoever takes the file calls once it
+is shown no more. The preview is an address to show, not a path to read: the bytes are the file's `bytes`.
+
 - **Web**: the `paste` event's `clipboardData.files` (else its items that are files). Chrome and Firefox on Linux offer
   a screenshot tool's or an image viewer's copy (Spectacle, Dolphin on KDE, Wayland or X) as image/png, named
   "image.png", which is taken as a picture with no name. The default is prevented only where files were taken and the
@@ -4992,8 +5028,9 @@ A `Composer` takes them itself, as chips (`Composer.pastedFiles` above decides w
   whole, its words still landing; and a keyboard's GIFs and stickers, the field telling the keyboard it takes
   `image/*` (`EditorInfo.contentMimeTypes`) and taking what the keyboard commits (`commitContent`, Android 7.1 on),
   with no name of its own whatever its provider calls it.
-- **Qt**: its clipboard's files by their own names, else its picture, kept as a PNG in the temporary directory
-  ("everyui-paste-<pid>-<n>.png", `FileAccess.pasteFile`) and handed over with no name of its own.
+- **Qt**: its clipboard's files by their own names, else its picture, encoded as a PNG and handed over with no name of
+  its own. Before 0.1.109 it was a file in the temporary directory ("everyui-paste-<pid>-<n>.png") that nothing deleted;
+  those are cleared as an app starts.
 - **iPhone, iPad**: the pasteboard's pictures (`UIPasteboard.images`), each encoded as a PNG and handed over with no
   name of its own, its words still landing; the edit menu offers Paste for a pasteboard of pictures alone where the
   field takes them.
@@ -10321,7 +10358,8 @@ Since 0.1.105 a view that let its picture go takes it up again by itself as it c
 is not out of a scroll's view, however it got there (a list's row put away while its screen was left and put back after),
 and an `Avatar` shows their letter and colour whenever its picture is not drawn (`ImageView.drawing`), never an empty face.
 `showBytes(bytes, mime)` shows a picture from bytes through a source made for the view alone (`Files.source`), which
-it lets go (`Files.release`) as another picture takes its place or the view is disposed of.
+it lets go (`Files.release`) as another picture takes its place or the view is disposed of. With `inMemory = true` no file
+is written for it, and a Roku and an Apple TV show it too (0.1.109).
 
 **A picture not yet near.** On the web every `ImageView`'s `<img>` is `loading="lazy"` and `decoding="async"`, its
 box's width and height stated on it as well: one built ahead of the view, or culled out of it, asks for nothing until
@@ -12579,6 +12617,10 @@ library links Qt PDF (the build reads their ELF `NEEDED` entries and fails where
 without Qt PDF the players load and play, and a PdfView says `NoRenderer` (the log says the library did not load). A
 build without everyui-qt-media says `NoRenderer` too. A bundle carries Qt PDF (`qtpdf`, an extension module of its own, fetched with the
 media modules) and its licences; the JVM edition's libraries are built against it in the floor's container.
+
+Since 0.1.109 the pages drawn are held in memory on every platform, never written to a file, and Android's copy of the
+PDF, which PdfRenderer reads from a file, has its name deleted before anything is written to it: a killed app leaves none
+of it. `openElsewhere()` and `save()` do write the PDF, as that is what they are for.
 
 `demo=pdf` shows the sample PDF (`everyui.app.SamplePdf`: three pages of a coloured square and two lines of words, made
 for the checks; `SamplePdf.pages(n)` as many pages as asked), with `file=damaged`, `fit=page`, `zoom=`, `page=`,

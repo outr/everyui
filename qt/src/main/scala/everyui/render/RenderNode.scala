@@ -543,8 +543,7 @@ class RenderNode(val sg: Long, val kind: Int) {
         (if (r.letterSpacing.nonEmpty) 8 else 0)
       val family = if (r.family.isEmpty) "" else Faces(r.family, if (r.weight > 0) r.weight else fontWeight).family
       Abi.eui_run_add(sg, r.text, family, r.weight, r.size, flags, r.color, if (r.mark.nonEmpty) r.mark else r.background,
-        r.letterSpacing.getOrElse(0.0), r.href, if (r.image.isEmpty) "" else Host.file(r.image))
-      if (r.image.nonEmpty) Pictures.load(r.image)(_ => ())
+        r.letterSpacing.getOrElse(0.0), r.href, if (r.image.isEmpty) "" else Pictures.inWords(r.image))
     }
   }
   private var following: String => Unit = _ => ()

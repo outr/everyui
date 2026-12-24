@@ -3,7 +3,7 @@ package everyui.render
 import everyui.media.{PdfDocument, PdfWord}
 import everyui.tvos.{uiPdfClose, uiPdfPageHeight, uiPdfPageWidth, uiPdfPages, uiPdfRelease, uiPdfRender, uiPdfWords}
 
-/** A PDF PDFKit has open (PdfAccess): a page drawn as a PNG file of the app's own, its `file:` address held until
+/** A PDF PDFKit has open (PdfAccess): a page drawn as a PNG held in memory, its address held until
   * `release`; a page's words with their boxes, as PDFKit reads them. */
 class TvPdfDocument(id: Int) extends PdfDocument {
   private var held: List[String] = Nil

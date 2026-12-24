@@ -1,5 +1,6 @@
 package everyui.render
 
+import everyui.file.HeldBytes
 import everyui.network.{HttpCall, NetworkBackend}
 import everyui.qt.{Abi, Host, Ids}
 
@@ -32,6 +33,7 @@ private[render] object Pictures {
   def load(uri: String)(done: String => Unit): Unit = {
     val at = Platform.address(uri)
     if (at.startsWith("data:")) done(added(at, everyui.image.DataAddress(at).map(_._2)))
+    else if (HeldBytes.is(at)) held(at, done)
     else if (at.startsWith("everyui-pdf:")) done(if (known(at)) at else "")   // (a PDF's page, kept by the layer: QtPdfDocument)
     else if (!at.startsWith("http://") && !at.startsWith("https://")) done(Host.file(at))
     else if (known(at)) done(at)
@@ -65,8 +67,8 @@ private[render] object Pictures {
     * document, at once, as it was); "" where there is none to show. */
   def shown(uri: String)(done: String => Unit): Unit = {
     val at = Platform.address(uri)
-    if (at.startsWith("data:") || at.startsWith("everyui-pdf:") || at.startsWith("http://") || at.startsWith("https://"))
-      load(uri)(done)
+    if (at.startsWith("data:") || at.startsWith("everyui-pdf:") || HeldBytes.is(at) || at.startsWith("http://") ||
+      at.startsWith("https://")) load(uri)(done)
     else {
       val path = Host.file(at)
       // (one that did not decode but has a size is still the layer's to read there, as it was; one that is no file, or no
@@ -74,6 +76,35 @@ private[render] object Pictures {
       decode(path, Array.emptyByteArray)(ok => done(if (ok || size(path)._1 > 0.0) path else ""))
     }
   }
+
+  // a picture held in memory (`Files.source`), decoded off the thread that draws as the network's are, and again where
+  // the layer's cache has let it go
+  private def held(at: String, done: String => Unit): Unit =
+    if (known(at)) done(at)
+    else HeldBytes(at) match {
+      case Some((_, bytes)) if bytes.nonEmpty => decode(at, bytes) { ok =>
+        // (released meanwhile: nothing kept of it)
+        val still = HeldBytes(at).nonEmpty
+        if (!still) forget(at)
+        done(if (ok && still) at else "")
+      }
+      case _ => done("")
+    }
+
+  /** The layer's picture of `name` let go: its bytes are gone (`FileAccess.release`). A node showing it keeps its own. */
+  def forget(name: String): Unit = {
+    Abi.eui_image_add(name, Array.emptyByteArray)
+    ()
+  }
+
+  /** The name a run of words has its picture at `uri` by, asked for as the run is set; one held in memory decoded at
+    * once, as the words are not drawn again when it comes. */
+  def inWords(uri: String): String =
+    if (HeldBytes.is(uri)) { if (known(uri)) uri else added(uri, HeldBytes(uri).map(_._2)) }
+    else {
+      load(uri)(_ => ())
+      Host.file(uri)
+    }
 
   // `name`'s picture decoded by the layer's threads, from its file (`bytes` empty) or its bytes: `done` told whether it
   // was, once it is handed over, the pictures asked for one after another handed over in that order; asked again while

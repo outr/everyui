@@ -198,6 +198,8 @@ object QtDesktop {
         math.round(now - building) + " ms), " + sinceStart() + " ms after the process began" + ", words " + Abi.eui_text_report())
       Abi.eui_turns_record(1)
     }
+    // what runs that were killed left of theirs in the temporary directory
+    everyui.render.FileAccess.clearLeftovers()
     // a loop ended by anything but the app quitting (Qt ends it where its platform fails) ends the process with that
     // code, not 0 as if the app had quit, so what launched it hears it failed. Its X server gone, the layer has ended the
     // process already, with DisplayGoneStatus (everyui_display.cpp)

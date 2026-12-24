@@ -6,7 +6,7 @@ import android.provider.OpenableColumns
 import android.view.{DragEvent, View}
 import android.webkit.MimeTypeMap
 import everyui.async.Task
-import everyui.file.{DropPoint, FileDrop, FileTypes, PickedFile, SaveResult}
+import everyui.file.{DropPoint, FileDrop, FileTypes, HeldBytes, PickedFile, RunFiles, SaveResult}
 
 /** Files from the person (`everyui.file.Files`): the system's document picker for a pick, answered through the
   * activity's result (`EveryUIActivity.onActivityResult` hands it to [[answered]]), and files dragged onto a view from
@@ -161,7 +161,7 @@ object FileAccess {
   /** A pasted document (a clipboard's `content:` address, a keyboard's picture) read whole on a thread of its own, its
     * permission let go of once it is (`release`), and handed to `done` on the one that draws: its name as the provider
     * gives it (none where it gives none, for the field to number), its type `mime` where the provider says none, and a
-    * picture's preview a file of the app's own (`source`), as the address may not be readable after. Nothing is handed
+    * picture's preview held in memory (`source`), as the address may not be readable after. Nothing is handed
     * over where it cannot be read. */
   private[render] def pasted(uri: Uri, mime: String, release: () => Unit)(done: PickedFile => Unit): Unit =
     Platform.offThread(() => {
@@ -189,24 +189,31 @@ object FileAccess {
       } catch { case t: Exception => Platform.logError("Reading the pasted " + uri, t); None }
       finally try release() catch { case _: Exception => () }
       read.foreach { case (name, kind, bytes) => Platform.later(() => done(PickedFile(name, bytes.length.toLong, kind,
-        Task.pure(bytes), if (kind.startsWith("image/")) Some(source(bytes, kind)) else None)))
+        Task.pure(bytes), if (kind.startsWith("image/")) Some(source(bytes, kind, inMemory = true)) else None)))
       }
     })
 
   /** Done with a picked file's `preview` (the content's own address, which holds nothing), or a `source`, whose file
-    * is deleted and whose picture, where one was drawn from it, leaves the cache of pictures. */
-  def release(preview: String): Unit = sources.get(preview).foreach { file =>
-    sources = sources - preview
-    Host.forgetBitmap(preview)
-    mimes = mimes - preview
-    file.delete()
-  }
+    * is deleted (or its bytes in memory let go) and whose picture, where one was drawn from it, leaves the cache of
+    * pictures. */
+  def release(preview: String): Unit =
+    if (HeldBytes.release(preview)) Host.forgetBitmap(preview)
+    else sources.get(preview).foreach { file =>
+      sources = sources - preview
+      Host.forgetBitmap(preview)
+      mimes = mimes - preview
+      file.delete()
+    }
 
   /** `bytes` written to a file in the app's cache (deleted by `release`, and with the rest as the app starts again),
     * as its address: a picture and a player read it as a file; a WebView is served it as a stream at an address of its
-    * own (WebSandbox.served), sandboxed or not, as it reads no file sandboxed. */
-  def source(bytes: Array[Byte], mime: String): String = {
-    val file = java.io.File.createTempFile("everyui-", "." + FileTypes.extensionOf(mime), sourceDir)
+    * own (WebSandbox.served), sandboxed or not, as it reads no file sandboxed. A picture's is held `inMemory` instead
+    * where that is asked, with no file. */
+  def source(bytes: Array[Byte], mime: String, inMemory: Boolean = false): String =
+    if (inMemory) HeldBytes.keep(bytes, mime) else inFile(bytes, mime)
+
+  private def inFile(bytes: Array[Byte], mime: String): String = {
+    val file = java.io.File.createTempFile("everyui-", "." + FileTypes.extensionOf(mime), directory())
     Host.writeFile(file, bytes)
     val address = android.net.Uri.fromFile(file).toString
     sources = sources + (address -> file)
@@ -219,13 +226,32 @@ object FileAccess {
   private[render] def held(address: String): Option[(java.io.File, String)] =
     sources.get(address).filter(_.isFile).map(file => (file, mimes.getOrElse(address, "text/html")))
 
-  // the files of the last run gone as this one makes its first
-  private lazy val sourceDir: java.io.File = {
-    val dir = new java.io.File(Host.activity.getCacheDir, "everyui-sources")
-    Option(dir.listFiles()).foreach(_.foreach(_.delete()))
-    dir.mkdirs()
-    dir
+  /** This process's directory for files of the app's own, in its cache. */
+  private[render] def directory(): java.io.File = kept.directory()
+
+  // (the application's cache, there with no activity; its processes are those of /proc it can see; what versions before
+  // 0.1.109 left has no process in its name, and none of theirs lives past the update)
+  private lazy val kept: RunFiles = {
+    val cache = everyui.activity.ServiceRuntime.context.getCacheDir
+    new RunFiles(cache, android.os.Process.myPid().toString, name => {
+      val dir = new java.io.File(cache, name + System.nanoTime().toString)
+      dir.mkdirs()
+      dir
+    }, pid => !new java.io.File("/proc/self").exists || new java.io.File("/proc/" + pid).exists, RunFiles.plain,
+      name => name == "everyui-sources" || name.matches("everyui-pdf--?[0-9]+\\.pdf"))
   }
+
+  /** What processes of the app's that were killed left in its cache deleted, on a thread of its own: once, as the
+    * process's runtime starts, with an activity or without (`ServiceRuntime.init`). */
+  private[everyui] def clearLeftovers(): Unit = if (clearing.compareAndSet(false, true)) {
+    val thread = new Thread(() =>
+      try kept.clear() catch { case t: Exception => Platform.logError("Clearing the last run's files", t) },
+      "everyui-leftovers")
+    thread.setDaemon(true)
+    thread.setPriority(Thread.MIN_PRIORITY)
+    thread.start()
+  }
+  private val clearing = new java.util.concurrent.atomic.AtomicBoolean(false)
   private var sources: Map[String, java.io.File] = Map.empty
   private var mimes: Map[String, String] = Map.empty
 
@@ -238,9 +264,10 @@ object FileAccess {
   def download(bytes: Array[Byte], name: String, mime: String, done: SaveResult => Unit): Unit =
     save(bytes, name, mime, done)
 
-  /** Fetched straight into the document created, as it arrives. */
+  /** Fetched straight into the document created, as it arrives; a picture held in memory saved as bytes are. */
   def saveUrl(url: String, name: String, mime: String, done: SaveResult => Unit): Unit =
-    create(name, mime, done) { out =>
+    if (HeldBytes(url).nonEmpty) HeldBytes(url).foreach(held => save(held._2, name, mime, done))
+    else create(name, mime, done) { out =>
       val in = new java.net.URI(url).toURL.openStream()
       try {
         val buffer = new Array[Byte](64 * 1024)
