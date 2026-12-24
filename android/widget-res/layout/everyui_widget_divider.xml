@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A line across a widget's or a notice's column, between its rows (everyui.widget.WidgetNode.Divider): white, to be
+     tinted, and drawn faint (everyui.render.WidgetViews). -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/everyui_widget_divider"
+  android:layout_width="match_parent"
+  android:layout_height="1dp"
+  android:importantForAccessibility="no"
+  android:scaleType="fitXY"
+  android:src="@drawable/everyui_widget_card_0" />

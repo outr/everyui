@@ -21,4 +21,11 @@ object WebProblem {
   case class TooLarge(bytes: Long, limit: Long) extends WebProblem {
     def words: String = everyui.i18n.Words("media.tooLarge")
   }
+
+  /** The page was to be shown in a profile of its own (`WebView.fresh`), and cannot be here: `why` (`WebView.whyNotFresh`,
+    * or what the engine said as it was asked), in English, for a log. It is not shown in the profile the app's other pages
+    * share instead. (0.1.111) */
+  case class NotFresh(why: String) extends WebProblem {
+    def words: String = everyui.i18n.Words("web.notFresh")
+  }
 }

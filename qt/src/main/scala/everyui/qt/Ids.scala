@@ -158,4 +158,6 @@ object Ids {
   final val Online = 56
   final val Picture = 57
   final val WordsHeight = 58
+  final val WebAddress = 59
+  final val WebAsk = 60
 }

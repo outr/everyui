@@ -212,6 +212,12 @@ class RenderNode(val sg: SGNode) {
   def webReportsLoads(): Boolean = uiWebViews()
   def onWebPainted(f: () => Unit): Unit = ()
   def onWebLoaded(f: () => Unit): Unit = uiWebOnLoaded(sg, f)
+  /** Told the page's address as each navigation commits (WebView.address). */
+  def onWebAddress(f: String => Unit): Unit = uiWebOnAddress(sg, f)
+  /** Asked of each address the page is about to go to: true, and it does not (WebView.stopAt). */
+  def setWebStopAt(f: Option[String => Boolean]): Unit = uiWebStopAt(sg, f.nonEmpty, f.getOrElse((_: String) => false))
+  /** The page in a data store of its own, never written to the disk (WebView.fresh); WebKit always has one to give. */
+  def setWebFresh(on: Boolean, refused: String => Unit): Unit = uiWebFresh(sg, on)
   /** Say something to the page, in its own language: nothing where it is sandboxed. */
   def runWebScript(script: String): Unit = uiWebRun(sg, script)
   /** Hear what the page says back through its bridge. */
@@ -865,6 +871,11 @@ object Platform {
   /** Why what is behind a WebView does not show through it where its page is clear (`WebView.seenThrough`): None on
     * iOS, whose WebKit view is drawn clear in place; tvOS has no web engine. */
   def webNotSeenThrough(): Option[String] = if (webViews()) None else Some("tvOS has no web engine")
+  /** Whether a WebView says where its page has gone and asks of where it goes (`WebView.followsAddress`,
+    * `stopsNavigations`), and why it has no profile of its own (`whyNotFresh`): all of it on iOS, none on tvOS. */
+  def webFollowsAddress(): Boolean = webViews()
+  def webStopsNavigations(): Boolean = webViews()
+  def webNotFresh(): Option[String] = if (webViews()) None else Some("tvOS has no web engine")
   /** The same of an embed's guest (`Embed.seenThrough`): no guest runs in an embed on iOS or tvOS. */
   def embedNotSeenThrough(): Option[String] = Some("no guest runs in an embed on iOS or tvOS")
 

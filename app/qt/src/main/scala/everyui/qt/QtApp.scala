@@ -9,7 +9,8 @@ import everyui.window.Relaunch
   * `--demo=input`, what a person does at the window (`InputDemo`, the Qt example's own); with `--demo=access`, what a
   * screen reader reads of a window (`AccessDemo`, the Qt example's own); with `--demo=webfile`, bytes shown in a
   * WebView through `Files.source` (`WebFileDemo`); with `--demo=webauth`, a page's security key put to the person in
-  * EveryUI's dialog (`WebAuthDemo`); with `--demo=webpage`, a page in a WebView (`WebPageDemo`); with `--demo=webgrow`,
+  * EveryUI's dialog (`WebAuthDemo`); with `--demo=signin`, a sign-in at a site finished by itself at
+  * its last address (`SignInDemo`); with `--demo=webpage`, a page in a WebView (`WebPageDemo`); with `--demo=webgrow`,
   * a WebView growing to its page's height in a scroll (`WebGrowDemo`); with `--demo=seethrough`, web guests on
   * translucent grounds over boxes of the app's own (`SeeThroughDemo`); with `--demo=call`, a
   * call (`CallDemo`); with `--demo=exit`, players made and the app ended one of the ways an app ends (`ExitDemo`, the Qt
@@ -46,6 +47,7 @@ object QtApp {
       else if (args.contains("--demo=seethrough")) SeeThroughDemo.run()
       else if (args.contains("--demo=exit")) ExitDemo.run()
       else if (args.contains("--demo=webauth")) WebAuthDemo.run()
+      else if (args.contains("--demo=signin")) SignInDemo.run()
       else if (args.contains("--demo=call")) CallDemo.run()
       else if (args.contains("--demo=emoji")) EmojiDemo.run()
       else if (args.contains("--demo=startup")) StartupDemo.run()

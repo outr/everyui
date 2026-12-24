@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A part of a notice thrown off past the end side, fading (everyui.widget.WidgetMotion), mirrored for a language written from right to left. It stands 10000 pixels above
+     its place (everyui_widget_notice_leave), and the first of these brings it there for as long as they play. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+  android:interpolator="@android:interpolator/accelerate_cubic">
+  <translate android:duration="420" android:fromXDelta="0" android:toXDelta="0" android:fromYDelta="10000" android:toYDelta="10000" />
+  <scale android:duration="420" android:fromXScale="1" android:toXScale="0.35" android:fromYScale="1" android:toYScale="0.35"
+    android:pivotX="90%" android:pivotY="50%" />
+  <rotate android:duration="420" android:fromDegrees="0" android:toDegrees="-24" android:pivotX="90%" android:pivotY="100%" />
+  <translate android:duration="420" android:fromXDelta="0" android:toXDelta="-130%" android:fromYDelta="0" android:toYDelta="-60%" />
+  <alpha android:duration="420" android:fromAlpha="1" android:toAlpha="0" />
+</set>

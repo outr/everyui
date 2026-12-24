@@ -2,6 +2,7 @@ package everyui.render
 
 import everyui.push.NoticeFit
 import everyui.theme.Palette
+import everyui.widget.WidgetMotion
 
 /** The plain rules of a notice's own look (`NoticeViews`), apart from Android's classes so that they are checked on the
   * JVM (NoticeViewSpec). */
@@ -54,6 +55,24 @@ private[render] object NoticeViewRules {
   def palette(base: Palette, own: Palette): Palette =
     base.copy(accent = own.accent, accentLit = own.accentLit, onAccent = own.onAccent, danger = own.danger,
       raised = base.controlLit, accentText = None, dangerText = None)
+
+  /** The layout (everyui_widget_ and this) that moves what it holds as `motion` does. A column that closes up is an
+    * ordinary one, each part that rises in a layout of its own (everyui_widget_notice_close). */
+  def moving(motion: WidgetMotion): String = motion match {
+    case WidgetMotion.FromStart => "notice_from_start"
+    case WidgetMotion.FromEnd => "notice_from_end"
+    case WidgetMotion.FromBelow => "notice_from_below"
+    case WidgetMotion.Pop => "notice_pop"
+    case WidgetMotion.Leave => "notice_leave"
+    case WidgetMotion.Close(_, _) => "notice_column"
+  }
+
+  /** The layout that plays the effect `name` (`NoticeView.effect`), as sbt-everyui writes it (AndroidEffects). */
+  def effect(name: String): String = "everyui_widget_effect_" + name
+
+  /** Whether nothing is to move: the person has turned animations off (the system's animators last `duration` times as
+    * long, 0 with them off), or the app asks for less motion itself (`everyui.motion.ReduceMotion`). */
+  def still(duration: Float, less: Boolean): Boolean = duration == 0.0f || less
 
   /** The identifier of tap `n` of the view of the notification `key`: no other's, of any notice. */
   def identifier(key: String, n: Int): String = "everyui.notice.view:" + n.toString + ":" + key

@@ -39,7 +39,8 @@ class PageDownloads(view: WebView, node: RenderNode, allowed: () => Boolean) ext
             case None => Platform.log("[web] a download's data: address could not be read (" + name + ")")
           }
         else if (scheme == "http" || scheme == "https")
-          offer(new WebDownload(url, name, kind, size, () => DownloadSave.fetch(url, name, kind, Option(agent).getOrElse(""), referer)))
+          offer(new WebDownload(url, name, kind, size, () => DownloadSave.fetch(url, name, kind, Option(agent).getOrElse(""), referer,
+            node.webCookies(url))))
         else Platform.log("[web] a download from a " + scheme + ": address is not saved (" + name + ")")
       }
     }

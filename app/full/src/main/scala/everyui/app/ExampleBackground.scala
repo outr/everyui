@@ -90,9 +90,12 @@ object ExampleBackground extends BackgroundApp {
     note("notice " + notice + " action " + action + " with the app " +
       (if (ScreenManager.running.nonEmpty) "open" else "closed"))
     Platform.saveSetting("example.bg.action", action + " at " + now())
+  }.flatMap { _ =>
     if (notice == OpenNotice.tag) OpenNotice.pressed(action, args)
-    else if (action == "pause") show(paused = true)
-    else if (action == "resume") show(paused = false)
+    else Task {
+      if (action == "pause") show(paused = true)
+      else if (action == "resume") show(paused = false)
+    }
   }
 
   /** Words typed into the notice opened in place (OpenNotice), which decide what becomes of them. */

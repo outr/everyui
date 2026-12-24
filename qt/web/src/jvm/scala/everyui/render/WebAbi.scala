@@ -20,6 +20,10 @@ object WebAbi {
   def eui_web_clear(node: Long, on: Int): Unit = WebLib.eui_web_clear(node, on)
   /** What a WebView's page is drawn on where it is not clear: `rgb` as 0xrrggbb. */
   def eui_web_ground(node: Long, rgb: Int): Unit = WebLib.eui_web_ground(node, rgb)
+  /** Whether the program is asked of each navigation of the page's top document (`Ids.WebAsk`). */
+  def eui_web_asks(node: Long, on: Int): Unit = WebLib.eui_web_asks(node, on)
+  /** The page in a profile of its own, gone after it (1), or the shared one (0). */
+  def eui_web_fresh(node: Long, on: Int): Unit = WebLib.eui_web_fresh(node, on)
   /** The colour scheme ("light" or "dark") sandboxed pages' frames are in: the theme's, followed as it changes. */
   def eui_web_scheme(scheme: String): Unit = Frame(f => WebLib.eui_web_scheme(f.str(scheme)))
   def eui_web_auth(node: Long, action: Int, value: String): Unit = Frame(f => WebLib.eui_web_auth(node, action, f.str(value)))

@@ -34,7 +34,9 @@
 #include <QDir>
 #include <QEvent>
 #include <QHash>
+#include <QElapsedTimer>
 #include <QWebEngineDownloadRequest>
+#include <QWebEngineHistory>
 #include <QWebEngineNewWindowRequest>
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
@@ -175,16 +177,36 @@ bool popupsAllowed(uint64_t id);
 bool sandboxed(uint64_t id);
 bool pageAllowed(uint64_t id, const QUrl &url, bool main);
 void framed(uint64_t id, const QString &url);
+bool asks(uint64_t id);
+bool taken(uint64_t id, const QUrl &url, int type);
+bool unpressed(uint64_t id, const QUrl &url);
+void replaced(uint64_t id, const QUrl &url);
 
 // what a sandboxed page opens in a new window, caught before it goes anywhere: its address, shown in the page's own
 // frame, sandboxed as the page is
 struct Opened : QWebEnginePage {
   uint64_t id;
-  Opened(uint64_t id, QWebEngineProfile *p) : QWebEnginePage(p), id(id) {}
+  Opened(uint64_t id, QWebEngineProfile *p, QObject *parent) : QWebEnginePage(p, parent), id(id) {}
 protected:
   bool acceptNavigationRequest(const QUrl &url, NavigationType, bool) override {
     if (!url.isEmpty() && url.scheme() != "about") framed(id, url.toString());
     deleteLater();
+    return false;
+  }
+};
+
+// what a page whose app is asked of its navigations (`eui_web_asks`) opens in a new window, caught before anything is sent
+// to it: the app asked, and what it does not take loaded in the page's place on a turn after, as a new window of a page
+// is (a form posted to it is loaded with GET there). A window opened on nothing waits for where its opener sends it
+struct Popped : QWebEnginePage {
+  uint64_t id;
+  Popped(uint64_t id, QWebEngineProfile *p, QObject *parent) : QWebEnginePage(p, parent), id(id) {}
+protected:
+  bool acceptNavigationRequest(const QUrl &url, NavigationType, bool main) override {
+    if (!main || url.isEmpty() || url.scheme() == "about") return true;
+    const uint64_t of = id;
+    deleteLater();
+    if (!taken(of, url, NavigationTypeOther)) QTimer::singleShot(0, [of, url] { replaced(of, url); });
     return false;
   }
 };
@@ -201,13 +223,17 @@ protected:
   bool acceptNavigationRequest(const QUrl &url, NavigationType type, bool main) override {
     if (type == NavigationTypeFormSubmitted && formsRefused(id)) return false;
     if (!pageAllowed(id, url, main)) return false;
+    // (nothing of this page touched after it is taken: the app may have let the page go as it answered)
+    if (main && taken(id, url, type)) return false;
+    if (unpressed(id, url)) return false;
     return QWebEnginePage::acceptNavigationRequest(url, type, main);
   }
   // a new window (`window.open`, a link to `_blank`) where its sandbox allows popups: unsandboxed it replaces the page,
   // as Android's does; sandboxed, it is shown in the page's frame, sandboxed as the page is
   QWebEnginePage *createWindow(WebWindowType) override {
     if (!popupsAllowed(id)) return nullptr;
-    if (sandboxed(id)) return new Opened(id, profile());
+    if (sandboxed(id)) return new Opened(id, profile(), this);
+    if (asks(id)) return new Popped(id, profile(), this);
     return this;
   }
 };
@@ -250,6 +276,13 @@ struct Guest {
   // (`lifting`), until it has been drawn again on the colour it sits on
   bool onTop = false;
   bool lifting = false;
+  // whether the app is asked of where its page goes (`eui_web_asks`), and the address of its page last told (`tellAddress`)
+  bool asks = false;
+  QString at;
+  // a page in a profile of its own (`eui_web_fresh`), of the renderer that draws it, made with its page
+  bool fresh = false;
+  QWebEngineProfile *profile = nullptr;
+  QQuickWebEngineProfile *quickProfile = nullptr;
 };
 QHash<uint64_t, Guest *> guests;
 const QString &markOf(uint64_t id) {
@@ -268,6 +301,59 @@ bool popupsAllowed(uint64_t id) {
 bool sandboxed(uint64_t id) {
   Guest *g = guests.value(id);
   return g && g->isPage && (g->sandbox & Sandboxed);
+}
+
+bool asks(uint64_t id) {
+  Guest *g = guests.value(id);
+  return g && g->isPage && g->asks && !(g->sandbox & Sandboxed);
+}
+
+// how deep in the app's answers of a page's navigations it is: the engine waits on each, inside the page asked of, so a
+// guest let go meanwhile has its page let go on a turn after (`eui_web_release`)
+int asking = 0;
+
+// Whether the app takes the navigation of guest `id`'s top document to `url` (`WebView.stopAt`; EUI_WEB_ASK, answered by
+// what the program's callback returns, as a key is), asked before anything is sent there: under raster of the page
+// (`acceptNavigationRequest`), under quick of the item's `navigationRequested`, both of which Qt WebEngine asks for each
+// request a navigation makes, a redirect's hops with it, whatever its method, and waits on. Not asked of what the
+// program loads itself (a load of ours is `Typed`, and nothing else is; its source loaded again by the page is the same).
+// Nothing of the guest may be touched after: the app may let it go inside.
+bool taken(uint64_t id, const QUrl &url, int type) {
+  Guest *g = asks(id) ? guests.value(id) : nullptr;
+  if (!g || type == QWebEnginePage::NavigationTypeTyped) return false;
+  if (type == QWebEnginePage::NavigationTypeReload && url == QUrl(g->url)) return false;
+  const QString to = url.toString(QUrl::FullyEncoded);
+  ++asking;
+  const bool stop = emitAnswer(id, EUI_WEB_ASK, 0, 0, &to) != 0;
+  --asking;
+  return stop;
+}
+
+// when a button, a key or a touch last went down or up in the program (PressAway)
+QElapsedTimer pressed;
+
+// Whether `url`, which guest `id`'s page would go to and the app did not take, is for another program (`mailto:`, an
+// app's own scheme) and nothing was pressed in the last five seconds, a browser's measure of a page acting for the person:
+// refused, so no page opens another program by itself. Qt WebEngine refuses such by itself, without asking; but it then
+// asks the app of none either, and a sign-in may end at the app's scheme with nothing just pressed, so a guest whose app is
+// asked has that policy off (`outside`), and it is kept here.
+bool unpressed(uint64_t id, const QUrl &url) {
+  if (!asks(id)) return false;
+  static const QStringList shown{"http", "https", "file", "data", "blob", "about", "javascript", "qrc", "chrome",
+    "devtools", "view-source", "filesystem", "ws", "wss"};
+  const QString scheme = url.scheme();
+  if (scheme.isEmpty() || shown.contains(scheme)) return false;
+  if (QWebEngineUrlScheme::schemeByName(scheme.toLatin1()) != QWebEngineUrlScheme()) return false;
+  return !pressed.isValid() || pressed.elapsed() > 5000;
+}
+
+// guest `g`'s page let ask of addresses for other programs with nothing pressed, where its app is asked (`unpressed`)
+void outside(Guest *g) {
+  const auto policy = asks(g->id) ? QWebEngineSettings::AllowAllUnknownUrlSchemes
+                                  : QWebEngineSettings::AllowUnknownUrlSchemesFromUserInteraction;
+  if (g->page) g->page->settings()->setUnknownUrlSchemePolicy(policy);
+  else if (g->item)
+    if (QObject *s = g->item->property("settings").value<QObject *>()) s->setProperty("unknownUrlSchemePolicy", int(policy));
 }
 
 // the document a sandboxed page is framed in: its address, the page's scheme (`PageSchemeOpen` for an `http:` page),
@@ -300,6 +386,41 @@ bool pageAllowed(uint64_t id, const QUrl &url, bool main) {
 }
 
 void showPage(Guest *g);
+// an unsandboxed page's new window's address shown in the page's place, the app having let it (`Popped`)
+void replaced(uint64_t id, const QUrl &url) {
+  Guest *g = guests.value(id);
+  if (!g || !g->isPage || (g->sandbox & Sandboxed)) return;
+  if (g->view) g->view->load(url);
+  else if (g->item) g->item->setProperty("url", url);
+}
+
+// Where guest `id`'s page has gone, told as it changes (`WebView.address`; EUI_WEB_ADDRESS): its top document's address
+// once its navigation has committed. Qt WebEngine's `url` is the address being gone to while a load of the program's is
+// on its way, so it is told only where the history's entry, which is what has committed, says the same (a `data:`
+// address by its scheme: the two may be cut differently). Heard of as the address changes and as the loading goes on, a
+// commit having no signal of its own. A page of the program's own (a `data:` address, which only it can show at the top,
+// and a file it was given) is told as the source it gave (a 1), a sandboxed one's not at all: its top is its host.
+void tellAddress(uint64_t id) {
+  Guest *g = guests.value(id);
+  if (!g || !g->isPage || (g->sandbox & Sandboxed) || g->url.isEmpty()) return;
+  QWebEngineHistory *history = g->page ? g->page->history()
+    : g->item ? qobject_cast<QWebEngineHistory *>(g->item->property("history").value<QObject *>()) : nullptr;
+  if (!history) return;
+  const QUrl shown = g->page ? g->page->url() : g->item->property("url").toUrl();
+  const QUrl at = history->currentItem().url();
+  if (at.isEmpty() || isHost(at)) return;
+  const bool data = at.scheme() == "data" && shown.scheme() == "data";
+  if (!data && at != shown) return;
+  const QUrl source(g->url);
+  if (at.scheme() == "about" && at != source) return;   // (the nothing a view shows before its first page)
+  const bool own = data || (at.isLocalFile() && at.matches(source, QUrl::RemoveFragment));
+  const QString said = own ? QString() : at.toString(QUrl::FullyEncoded);
+  const QString now = own ? QString("own") : said;
+  if (now == g->at) return;
+  g->at = now;
+  emitEvent(id, EUI_WEB_ADDRESS, own ? 1 : 0, 0, &said);
+}
+
 // a sandboxed page's frame sent to `url` (a new window, the top navigated), sandboxed as it was: where a page may go
 void framed(uint64_t id, const QString &url) {
   Guest *g = guests.value(id);
@@ -417,12 +538,16 @@ WebEngineView {
   property bool formsRefused: false
   property bool popupsAllowed: false
   property bool sandboxedPage: false
+  property bool asks: false
+  property bool stopped: false
   property string given: ""
   backgroundColor: "transparent"
   settings.pdfViewerEnabled: true
   settings.pluginsEnabled: true
   onJavaScriptConsoleMessage: (level, message, line, source) => { heard.said = [++told, level, message, line, source] }
   onLoadingChanged: (info) => { heard.loading = [++told, info.status] }
+  onUrlChanged: heard.at = ++told
+  onLoadProgressChanged: heard.at = ++told
   onContextMenuRequested: (request) => { request.accepted = true }
   onNavigationRequested: (request) => {
     const form = formsRefused && request.navigationType === WebEngineNavigationRequest.FormSubmittedNavigation
@@ -432,8 +557,19 @@ WebEngineView {
     const main = request.isMainFrame !== false
     if (sandboxedPage && main && !host && !form) heard.framed = [++told, to]
     if (form || (sandboxedPage && (main ? !host : (host || !pageAllowed(to))))) {
-      if (typeof request.reject === "function") request.reject(); else request.action = WebEngineNavigationRequest.IgnoreRequest
+      refuse(request)
+      return
     }
+    // the app asked of where the page goes (`taken`), and its answer here as the words are written
+    // (a frame's only as to other programs: `unpressed`)
+    if (asks && !sandboxedPage) {
+      stopped = false
+      heard.asked = [++told, request.url, request.navigationType, main]
+      if (stopped) refuse(request)
+    }
+  }
+  function refuse(request) {
+    if (typeof request.reject === "function") request.reject(); else request.action = WebEngineNavigationRequest.IgnoreRequest
   }
   function isHost(to) { return to.indexOf("everyui-page:") === 0 || to.indexOf("everyui-page-open:") === 0 }
   // where a sandboxed page's frame may go (everyui_qt_web.cpp's pageAllowed)
@@ -452,6 +588,7 @@ WebEngineView {
   onNewWindowRequested: (request) => {
     if (!popupsAllowed) return
     if (sandboxedPage) heard.framed = [++told, String(request.requestedUrl)]
+    else if (asks) heard.popped = [++told, request.requestedUrl]
     else url = request.requestedUrl
   }
   function setScript(source) {
@@ -468,6 +605,7 @@ WebEngineView {
 })";
 
 void loaded(uint64_t id, bool ok);
+void scripted(Guest *g);
 QColor backdrop(uint64_t id);
 
 // A security key's request on a page (Qt WebEngine's WebAuthn UX: QWebEngineWebAuthUxRequest, Qt 6.7 and later), the
@@ -551,16 +689,26 @@ QString storageFor(const QString &agent) {
   const QByteArray hash = QCryptographicHash::hash(agent.toUtf8(), QCryptographicHash::Sha1).toHex().left(16);
   return "pages-" + QString::fromLatin1(hash);
 }
+// (and a page to be `fresh` has a profile of its own, `profileOf`)
+void dress(QWebEngineProfile *p, const QString &agent) {
+  p->scripts()->insert(pressScript());   // (a profile's scripts run in every frame, a page's only in its top document's process)
+  if (!agent.isEmpty()) p->setHttpUserAgent(agent);
+  for (const QByteArray &scheme : {PageScheme, PageSchemeOpen}) p->installUrlSchemeHandler(scheme, hostsMade());
+  QObject::connect(p, &QWebEngineProfile::downloadRequested, p, [](QWebEngineDownloadRequest *d) { download(d); });
+}
+void dress(QQuickWebEngineProfile *p, const QString &agent) {
+  if (QObject *scripts = p->property("userScripts").value<QObject *>())
+    QMetaObject::invokeMethod(scripts, "insert", Q_ARG(QWebEngineScript, pressScript()));
+  if (!agent.isEmpty()) p->setHttpUserAgent(agent);
+  for (const QByteArray &scheme : {PageScheme, PageSchemeOpen}) p->installUrlSchemeHandler(scheme, hostsMade());
+}
 QWebEngineProfile *profileFor(const QString &agent) {
   static QHash<QString, QWebEngineProfile *> made;
   QWebEngineProfile *p = made.value(agent);
   if (!p) {
     p = new QWebEngineProfile(storageFor(agent), qApp);
-    p->scripts()->insert(pressScript());   // (a profile's scripts run in every frame, a page's only in its top document's process)
-    if (!agent.isEmpty()) p->setHttpUserAgent(agent);
-    for (const QByteArray &scheme : {PageScheme, PageSchemeOpen}) p->installUrlSchemeHandler(scheme, hostsMade());
+    dress(p, agent);
     made[agent] = p;
-    QObject::connect(p, &QWebEngineProfile::downloadRequested, p, [](QWebEngineDownloadRequest *d) { download(d); });
   }
   return p;
 }
@@ -571,13 +719,44 @@ QQuickWebEngineProfile *quickProfileFor(const QString &agent) {
     p = new QQuickWebEngineProfile(qApp);
     p->setStorageName(storageFor(agent));
     p->setOffTheRecord(false);
-    if (QObject *scripts = p->property("userScripts").value<QObject *>())
-      QMetaObject::invokeMethod(scripts, "insert", Q_ARG(QWebEngineScript, pressScript()));
-    if (!agent.isEmpty()) p->setHttpUserAgent(agent);
-    for (const QByteArray &scheme : {PageScheme, PageSchemeOpen}) p->installUrlSchemeHandler(scheme, hostsMade());
+    dress(p, agent);
     made[agent] = p;
   }
   return p;
+}
+
+// The profile guest `g`'s page loads in: its agent's, shared, or where it is to be fresh (`eui_web_fresh`) one of its
+// own, off the record (its cookies, storage and cache in memory alone), begun empty and gone after its page.
+QWebEngineProfile *profileOf(Guest *g) {
+  if (!g->fresh) return profileFor(g->agent);
+  if (!g->profile) {
+    g->profile = new QWebEngineProfile(qApp);
+    dress(g->profile, g->agent);
+  }
+  return g->profile;
+}
+QQuickWebEngineProfile *quickProfileOf(Guest *g) {
+  if (!g->fresh) return quickProfileFor(g->agent);
+  if (!g->quickProfile) {
+    g->quickProfile = new QQuickWebEngineProfile(qApp);
+    g->quickProfile->setOffTheRecord(true);
+    dress(g->quickProfile, g->agent);
+  }
+  return g->quickProfile;
+}
+
+// a fresh page's profile let go once what shows its page (`shows`: the page, or quick's item) has gone, never before, as
+// Qt WebEngine asks; those still waiting on it are let go in that order as the loop ends (`letGoAll`)
+QList<std::pair<QPointer<QObject>, QPointer<QObject>>> leaving;
+void letGoProfile(QObject *profile, QObject *shows) {
+  if (!profile) return;
+  if (!shows) {
+    profile->deleteLater();
+    return;
+  }
+  QObject::connect(shows, &QObject::destroyed, profile, &QObject::deleteLater);
+  leaving.removeIf([](const auto &each) { return !each.second; });
+  leaving.emplaceBack(shows, profile);
 }
 
 // a download a page asked for: the guest whose page it is, a WebView's whose sandbox allows it, saved into a folder of
@@ -642,12 +821,28 @@ void grounded(Guest *g) {
   }
 }
 
+// the script a WebView's documents start with, given to its page
+void scripted(Guest *g) {
+  if (g->page) {
+    g->page->scripts().clear();
+    if (g->script.isEmpty()) return;
+    QWebEngineScript script;
+    script.setName("everyui");
+    script.setSourceCode(g->script);
+    script.setInjectionPoint(QWebEngineScript::DocumentCreation);
+    script.setWorldId(QWebEngineScript::MainWorld);
+    script.setRunsOnSubFrames(false);
+    g->page->scripts().insert(script);
+  } else if (g->item) QMetaObject::invokeMethod(g->item, "setScript", Q_ARG(QVariant, QVariant(g->script)));
+}
+
 // a WebView's page as its settings say: new windows and files by its sandbox (script and storage by its frame's, framed); the PDF viewer and the
 // plugins it is one of on for every guest (a page shows a PDF as a browser does); its document's script; drawn clear
 // (raster: in the colour it sits on, as an embed's page) or on its ground (`grounded`)
 void settle(Guest *g) {
   const bool sandboxed = g->sandbox & Sandboxed;
   auto allows = [&](int flag) { return !sandboxed || (g->sandbox & flag); };
+  if (g->isPage) outside(g);
   if (g->page) {
     QWebEngineSettings *s = g->page->settings();
     s->setAttribute(QWebEngineSettings::PluginsEnabled, true);
@@ -659,16 +854,7 @@ void settle(Guest *g) {
     s->setAttribute(QWebEngineSettings::LocalStorageEnabled, true);
     s->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, sandboxed && allows(Popups));
     s->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls, !sandboxed);
-    g->page->scripts().clear();
-    if (!g->script.isEmpty()) {
-      QWebEngineScript script;
-      script.setName("everyui");
-      script.setSourceCode(g->script);
-      script.setInjectionPoint(QWebEngineScript::DocumentCreation);
-      script.setWorldId(QWebEngineScript::MainWorld);
-      script.setRunsOnSubFrames(false);
-      g->page->scripts().insert(script);
-    }
+    scripted(g);
     grounded(g);
   } else if (g->item && g->isPage) {
     if (QObject *s = g->item->property("settings").value<QObject *>()) {
@@ -680,9 +866,10 @@ void settle(Guest *g) {
     g->item->setProperty("formsRefused", sandboxed && !(g->sandbox & Forms));
     g->item->setProperty("popupsAllowed", !sandboxed || (g->sandbox & Popups));
     g->item->setProperty("sandboxedPage", sandboxed);
+    g->item->setProperty("asks", g->asks);
     g->item->setProperty("given", QUrl(g->url).toString());
     grounded(g);
-    QMetaObject::invokeMethod(g->item, "setScript", Q_ARG(QVariant, QVariant(g->script)));
+    scripted(g);
   }
 }
 
@@ -1043,6 +1230,11 @@ void blur(Guest *g) {
 // the guest itself, or on a widget in its view, is its own.
 struct PressAway : QObject {
   bool eventFilter(QObject *o, QEvent *e) override {
+    switch (e->type()) {
+      case QEvent::MouseButtonPress: case QEvent::MouseButtonRelease: case QEvent::KeyPress: case QEvent::KeyRelease:
+      case QEvent::TouchBegin: case QEvent::TouchEnd: pressed.start(); break;
+      default: break;
+    }
     if (e->type() != QEvent::MouseButtonPress || !o->isWidgetType()) return false;
     auto *w = static_cast<QWidget *>(o);
     QList<uint64_t> away;
@@ -1187,11 +1379,10 @@ bool wheelSaid(uint64_t id, const QString &message) {
 // sandboxed page's frame, its origin opaque, is a process of its own. The collection is reached through Qt's
 // meta-objects, its class being private
 void chainWheel(QQuickWebEngineProfile *profile) {
-  static QSet<QQuickWebEngineProfile *> done;
-  if (!profile || done.contains(profile)) return;
+  if (!profile || profile->property("euiWheel").toBool()) return;
   QObject *scripts = profile->property("userScripts").value<QObject *>();
   if (!scripts) return;
-  done.insert(profile);
+  profile->setProperty("euiWheel", true);
   QWebEngineScript script;
   script.setName("everyui-wheel");
   script.setSourceCode(wheelScript());
@@ -1360,6 +1551,9 @@ void loaded(uint64_t id, bool ok) {
   const bool asked = k->started;
   k->started = false;
   if (!ok) {
+    // (Qt WebEngine drops a page's own scripts as it refuses, or hands on, an address for another program (`mailto:`, an
+    // app's own scheme): every document after was without the app's. Such a navigation always ends as a load that failed)
+    if (k->isPage) scripted(k);
     if (k->isPage && asked) {
       const QString said = "0";
       emitEvent(id, EUI_WEB_MESSAGE, 4, 0, &said);
@@ -1412,7 +1606,16 @@ void letGoAll() {
     g->context = nullptr;
     g->heard = nullptr;
     g->loaded = false;
+    delete g->profile;   // (a fresh page's, after its page)
+    g->profile = nullptr;
+    delete g->quickProfile;
+    g->quickProfile = nullptr;
   }
+  for (const auto &each : leaving) {
+    delete each.first.data();
+    delete each.second.data();
+  }
+  leaving.clear();
   letGoCall();
   delete component;
   component = nullptr;
@@ -1472,7 +1675,22 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
     if (key == "said" && v.size() >= 5) told(id, v[2].toString(), v[3].toInt(), v[4].toString());
     // (LoadStartedStatus 0, LoadStoppedStatus 1, LoadSucceededStatus 2, LoadFailedStatus 3)
     if (key == "loading" && v.size() >= 2 && v[1].toInt() == 0) begun(id);
-    if (key == "loading" && v.size() >= 2 && v[1].toInt() >= 1) loaded(id, v[1].toInt() == 2);
+    if (key == "at") tellAddress(id);
+    if (key == "asked" && v.size() >= 4) {
+      QPointer<QObject> item(guests.contains(id) ? guests.value(id)->item : nullptr);
+      const bool stop = (v[3].toBool() && taken(id, v[1].toUrl(), v[2].toInt())) || unpressed(id, v[1].toUrl());
+      if (item) item->setProperty("stopped", stop);
+    }
+    if (key == "popped" && v.size() >= 2) {   // (asked, and shown in the page's place, on a turn of its own)
+      const QUrl to = v[1].toUrl();
+      QTimer::singleShot(0, [id, to] {
+        if (!to.isEmpty() && to.scheme() != "about" && !taken(id, to, QWebEnginePage::NavigationTypeOther)) replaced(id, to);
+      });
+    }
+    if (key == "loading" && v.size() >= 2 && v[1].toInt() >= 1) {
+      tellAddress(id);
+      loaded(id, v[1].toInt() == 2);
+    }
     if (key == "download" && v.size() >= 2)
       download(guests.value(id), qobject_cast<QWebEngineDownloadRequest *>(v[1].value<QObject *>()));
     if (key == "webauth" && v.size() >= 2) webAuth(id, v[1].value<QObject *>());
@@ -1511,8 +1729,8 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
     n->widget->setMouseTracking(true);
   }
   v->embed(id, g->host);
-  if (g->isPage) g->item->setProperty("profile", QVariant::fromValue(quickProfileFor(g->agent)));
-  if (!g->isTile) chainWheel(g->isPage ? quickProfileFor(g->agent) : QQuickWebEngineProfile::defaultProfile());
+  if (g->isPage) g->item->setProperty("profile", QVariant::fromValue(quickProfileOf(g)));
+  if (!g->isTile) chainWheel(g->isPage ? quickProfileOf(g) : QQuickWebEngineProfile::defaultProfile());
   if (g->isTile) {
     g->item->setProperty("profile", QVariant::fromValue(callQuickProfile()));
     if (QObject *s = g->item->property("settings").value<QObject *>()) s->setProperty("playbackRequiresUserGesture", false);
@@ -1543,6 +1761,35 @@ void counted(QWebEngineView *view) {
   QObject::connect(view, &QObject::destroyed, [] { guestViews--; });
 }
 
+// what guest `id`'s page tells under raster, heard: its loads, where it has gone, its security key requests
+void hearPage(uint64_t id, Guest *g) {
+  QObject::connect(g->page, &QWebEnginePage::loadStarted, g->view, [id] { begun(id); });
+  QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) {
+    tellAddress(id);
+    loaded(id, ok);
+  });
+  if (g->isPage) {
+    QObject::connect(g->page, &QWebEnginePage::urlChanged, g->view, [id] { tellAddress(id); });
+    QObject::connect(g->page, &QWebEnginePage::loadProgress, g->view, [id] { tellAddress(id); });
+  }
+  hearAuth(id, g->page);
+}
+
+// guest `g`'s page made again under raster, in the profile it is to have now (a page's profile is its own from its
+// making): a new page in the view, its settings as they were, the old one let go
+void remake(Guest *g) {
+  Page *old = g->page;
+  g->page = new Page(g->id, profileOf(g), g->view);
+  g->page->setBackgroundColor(g->backdrop);   // (as the last was: one seen through is not given it again)
+  hearPage(g->id, g);
+  g->view->setPage(g->page);
+  settle(g);
+  if (asking) old->deleteLater();   // (the engine may be waiting on an answer of its)
+  else delete old;
+  g->loaded = false;
+  g->started = false;
+}
+
 // guest `id`'s view, made in its node and its page loading: the web engine started with the first
 void make(uint64_t id) {
   Guest *g = guests.value(id);
@@ -1552,7 +1799,7 @@ void make(uint64_t id) {
   start(false);
   g->view = new QWebEngineView(n->widget);
   counted(g->view);
-  g->page = new Page(id, g->isPage ? profileFor(g->agent) : QWebEngineProfile::defaultProfile(), g->view);
+  g->page = new Page(id, g->isPage ? profileOf(g) : QWebEngineProfile::defaultProfile(), g->view);
   g->backdrop = backdrop(id);
   g->page->setBackgroundColor(g->backdrop);
   settle(g);
@@ -1561,9 +1808,7 @@ void make(uint64_t id) {
   g->view->setProperty("euiEmbed", g->name);
   g->view->setGeometry(n->widget->rect());
   g->view->installEventFilter(g->follow);
-  hearAuth(id, g->page);
-  QObject::connect(g->page, &QWebEnginePage::loadStarted, g->view, [id] { begun(id); });
-  QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) { loaded(id, ok); });
+  hearPage(id, g);
   if (!g->url.isEmpty()) g->view->load(shownOf(g));
   g->view->show();
   if (g->focus) g->view->setFocus(Qt::OtherFocusReason);
@@ -1962,6 +2207,7 @@ void eui_web_go(uint64_t id, const char *url) {
   Guest *g = guests.value(id);
   if (!g || !g->isPage) return;
   g->url = QString::fromUtf8(url);
+  g->at.clear();   // (its address told again, though it is the same)
   g->loaded = false;
   g->started = false;
   g->waiting.clear();
@@ -1974,21 +2220,46 @@ void eui_web_agent(uint64_t id, const char *agent) {
   Guest *g = guests.value(id);
   if (!g || !g->isPage || g->agent == QString::fromUtf8(agent)) return;
   g->agent = QString::fromUtf8(agent);
-  if (g->view) {   // (a page's profile is its own from its making: a new page in the view, its settings as they were)
-    Page *old = g->page;
-    g->page = new Page(id, profileFor(g->agent), g->view);
-    g->page->setBackgroundColor(g->backdrop);   // (as the last was: one seen through is not given it again)
-    QObject::connect(g->page, &QWebEnginePage::loadStarted, g->view, [id] { begun(id); });
-    QObject::connect(g->page, &QWebEnginePage::loadFinished, g->view, [id](bool ok) { loaded(id, ok); });
-    g->view->setPage(g->page);
-    hearAuth(id, g->page);
-    settle(g);
-    delete old;
-    g->loaded = false;
-    g->started = false;
+  if (g->fresh) {   // (a fresh page's profile is its own: told who is asking, and kept)
+    const QString said = g->agent.isEmpty() ? QString() : g->agent;
+    if (g->profile) g->profile->setHttpUserAgent(said);
+    if (g->quickProfile) g->quickProfile->setHttpUserAgent(said);
+    if (g->profile || g->quickProfile) showPage(g);
+  } else if (g->view) {
+    remake(g);
     if (!g->url.isEmpty()) g->view->load(shownOf(g));
   } else if (g->item) {
-    g->item->setProperty("profile", QVariant::fromValue(quickProfileFor(g->agent)));
+    g->item->setProperty("profile", QVariant::fromValue(quickProfileOf(g)));
+  }
+}
+
+// whether the program is asked of each navigation of a WebView's top document before it is made (`taken`: EUI_WEB_ASK)
+void eui_web_asks(uint64_t id, int32_t on) {
+  Guest *g = guests.value(id);
+  if (!g || !g->isPage) return;
+  g->asks = on != 0;
+  outside(g);
+  if (g->item) g->item->setProperty("asks", g->asks);
+}
+
+// a WebView's page in a profile of its own (1: off the record, shared with no other, gone after its page), or in its
+// agent's again (0), for the loads after it (the app loads its page again)
+void eui_web_fresh(uint64_t id, int32_t on) {
+  Guest *g = guests.value(id);
+  if (!g || !g->isPage || g->fresh == (on != 0)) return;
+  QWebEngineProfile *old = g->profile;
+  QQuickWebEngineProfile *quickOld = g->quickProfile;
+  g->fresh = on != 0;
+  g->profile = nullptr;
+  g->quickProfile = nullptr;
+  if (g->view) {
+    letGoProfile(old, g->page);
+    remake(g);
+  } else if (g->item) {
+    QQuickWebEngineProfile *now = quickProfileOf(g);
+    g->item->setProperty("profile", QVariant::fromValue(now));
+    chainWheel(now);
+    letGoProfile(quickOld, nullptr);   // (the item has another now)
   }
 }
 
@@ -2071,11 +2342,22 @@ void eui_web_release(uint64_t id) {
       g->item->deleteLater();
       g->host->deleteLater();
       g->context->deleteLater();   // (its `heard` with it)
+      letGoProfile(g->quickProfile, g->item);
     }
     if (g->view) {
-      g->view->setPage(nullptr);
-      if (g->page) g->page->deleteLater();
-      g->view->deleteLater();
+      letGoProfile(g->profile, g->page);
+      if (asking) {   // let go of as the app answers of a navigation (`taken`): once the engine has its answer
+        g->view->hide();
+        QMetaObject::invokeMethod(qApp, [view = QPointer<QWebEngineView>(g->view), page = QPointer<QWebEnginePage>(g->page)] {
+          if (view) view->setPage(nullptr);
+          if (page) page->deleteLater();
+          if (view) view->deleteLater();
+        }, Qt::QueuedConnection);
+      } else {
+        g->view->setPage(nullptr);
+        if (g->page) g->page->deleteLater();
+        g->view->deleteLater();
+      }
     }
     delete g;
   }

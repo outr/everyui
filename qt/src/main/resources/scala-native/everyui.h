@@ -92,7 +92,13 @@ enum eui_event {
   // a box of lines' words: how tall they are as it lays them out and draws them (a, in the app's units: each line's
   // height as its document places it, its document's margins and its frame), told once it is listened for and as it
   // changes (its words, its width, its face): what a growing TextArea is as tall as
-  EUI_WORDS_HEIGHT
+  EUI_WORDS_HEIGHT,
+  // where a WebView's page has gone, as each navigation of its top document commits: a 1 the source the program gave it,
+  // else 0, text the address
+  EUI_WEB_ADDRESS,
+  // a navigation a WebView's page is about to make (eui_web_asks), text the address, nothing sent there yet: the
+  // program's answer 1 takes it, and it is not made
+  EUI_WEB_ASK
 };
 
 // the window and its loop
@@ -334,6 +340,10 @@ void eui_web_agent(uint64_t node, const char *agent);
 void eui_web_sandbox(uint64_t node, int32_t flags, const char *script);
 void eui_web_clear(uint64_t node, int32_t on);
 void eui_web_ground(uint64_t node, int32_t rgb);
+// whether the program is asked of each navigation of the page's top document (EUI_WEB_ASK), but its own loads; and the
+// page in a profile of its own, in memory, shared with no other and gone after it (1), or the shared one (0)
+void eui_web_asks(uint64_t node, int32_t on);
+void eui_web_fresh(uint64_t node, int32_t on);
 // the colour scheme ("light" or "dark") a sandboxed page's frame is in, as the app's document declares the theme's on
 // the web (everyui.theme.Theme.colorScheme): its host document's, followed as it changes, so a page of the same scheme
 // is drawn clear over it rather than on an opaque canvas of its own

@@ -19,7 +19,10 @@ import scala.collection.mutable
   * 1920x1080 Android TV lays out exactly as the Roku's 1920x1080 design space does. A node's position is its
   * translation: moving it never asks Android for a layout pass, only a size or font change does.
   */
-class RenderNode(val view: View) {
+class RenderNode(made: View) {
+  private var shown: View = made
+  /** Its view: the one it was made with, but for a page's, which has another once it is to be fresh (`setWebFresh`). */
+  def view: View = shown
   private var left: Double = 0.0
   private var top: Double = 0.0
   private var rotation: Double = 0.0
@@ -317,12 +320,14 @@ class RenderNode(val view: View) {
     // a site-absolute path is the APK's page, or the app's server's where it holds none (Host.address)
     val at = Host.address(url)
     val packaged = url.startsWith("/") && !url.startsWith("//") && at.indexOf("://") < 0
-    webSandbox.load(if (packaged) "file:///android_asset/" + at else at)
+    webSandbox.load(if (packaged) "file:///android_asset/" + at else at, url)
   }
 
   /** Who the page is told is asking, for the loads after this one; empty is the engine's own. */
   def setWebAgent(agent: String): Unit = if (Hop.offThread) Hop(() => setWebAgent(agent)) else view match {
-    case w: android.webkit.WebView => w.getSettings.setUserAgentString(if (agent.trim.isEmpty) null else agent)
+    case w: android.webkit.WebView =>
+      webAgent = agent
+      w.getSettings.setUserAgentString(if (agent.trim.isEmpty) null else agent)
     case _ => ()
   }
 
@@ -344,6 +349,70 @@ class RenderNode(val view: View) {
   def onWebPainted(f: () => Unit): Unit = if (webSandbox != null) webSandbox.painted = f
   /** Told as the page last shown has finished loading, whether it loaded or not. */
   def onWebLoaded(f: () => Unit): Unit = if (webSandbox != null) webSandbox.loaded = f
+
+  /** Told the page's address as each navigation of its top document commits (WebView.address). */
+  def onWebAddress(f: String => Unit): Unit = if (webSandbox != null) webSandbox.addressed = f
+  /** Asked of each address the page's top document is about to go to, on the main thread (WebView.stopAt; PageClient). */
+  def setWebStopAt(f: Option[String => Boolean]): Unit = if (Hop.offThread) Hop(() => setWebStopAt(f))
+    else if (webSandbox != null) webSandbox.stopAt = f
+
+  /** The page in a profile of its own (`on`: WebFresh), or in the one the app's pages share again. A web view is given its
+    * profile before anything else is done with it and keeps it, so the page has a new view in the old one's place, with
+    * what the app has said of the page so far and drawn where the old one was; what listens to the node's view (its
+    * touches) is put on it after, so this comes first. `refused` told why, where the engine had no profile to give after
+    * all: the view then shows no page but its own words (WebSandbox.load). */
+  def setWebFresh(on: Boolean, refused: String => Unit): Unit = if (Hop.offThread) Hop(() => setWebFresh(on, refused)) else view match {
+    case old: android.webkit.WebView if webSandbox != null && !webReleased && (on || webProfile.nonEmpty || webSandbox.unkept) =>
+      val page = new android.webkit.WebView(Host.activity)
+      val had: Either[String, String] = if (on) WebFresh.give(page) else Right("")
+      val before = webSandbox
+      val profile = webProfile
+      webProfile = had.toOption.filter(_.nonEmpty)
+      Nodes.dress(this, page, webBridge)
+      if (webAgent.trim.nonEmpty) page.getSettings.setUserAgentString(webAgent)
+      webSandbox.takeOver(before)
+      webSandbox.unkept = had.isLeft
+      page.setTranslationX(old.getTranslationX)
+      page.setTranslationY(old.getTranslationY)
+      page.setRotation(old.getRotation)
+      page.setPivotX(old.getPivotX)
+      page.setPivotY(old.getPivotY)
+      page.setScaleX(old.getScaleX)
+      page.setScaleY(old.getScaleY)
+      page.setAlpha(old.getAlpha)
+      page.setVisibility(old.getVisibility)
+      page.setElevation(old.getElevation)
+      page.setContentDescription(old.getContentDescription)
+      page.setImportantForAccessibility(old.getImportantForAccessibility)
+      page.setId(old.getId)
+      Option(old.getLayoutParams).foreach(p => page.setLayoutParams(p))
+      val at = old.getParent match {
+        case group: ViewGroup =>
+          val index = group.indexOfChild(old)
+          group.removeView(old)
+          Some((group, index))
+        case _ => None
+      }
+      shown = page
+      at.foreach((group, index) => group.addView(page, index))
+      letGoPage(old, profile, before.isAsking)
+      had.left.foreach(refused)
+    case _ => ()
+  }
+
+  /** The page's cookies for `url`, from its own profile where it has one (a download of its: DownloadSave). */
+  private[render] def webCookies(url: String): Option[String] = {
+    val jar = webProfile match {
+      case Some(name) => WebFresh.cookies(name)
+      case None => Some(android.webkit.CookieManager.getInstance())
+    }
+    jar.flatMap(c => Option(c.getCookie(url)))
+  }
+
+  private[render] var webBridge: String = ""
+  private var webAgent: String = ""
+  // the profile the page has of its own (WebFresh), None for the one the app's pages share
+  private var webProfile: Option[String] = None
 
   /** Say something to the page, in its own language. */
   def runWebScript(script: String): Unit = if (Hop.offThread) Hop(() => runWebScript(script)) else view match {
@@ -397,23 +466,34 @@ class RenderNode(val view: View) {
     if (webSandbox != null) {
       webSandbox.painted = () => ()
       webSandbox.loaded = () => ()
+      webSandbox.addressed = _ => ()
+      webSandbox.stopAt = None
     }
     view match {
       // an embed's web view lets itself go (EmbedView.release)
       case w: android.webkit.WebView if !webReleased && !w.isInstanceOf[EmbedView] =>
         webReleased = true
-        try {
-          w.stopLoading()
-          w.loadUrl("about:blank")
-          w.onPause()
-          remove()
-          w.removeAllViews()
-          w.destroy()
-        }
-        catch { case t: Throwable => Platform.log("[web] the page could not be let go of: " + t.toString) }
+        remove()
+        letGoPage(w, webProfile, webSandbox != null && webSandbox.isAsking)
       case _ => ()
     }
   }
+
+  // a page's view, in no parent now, ended, and the profile of its own it had emptied once it is; in a turn of its own
+  // where the app lets it go as it answers `stopAt` (`asking`): the engine has its answer first
+  private def letGoPage(w: android.webkit.WebView, profile: Option[String], asking: Boolean): Unit =
+    if (asking) { new android.os.Handler(android.os.Looper.getMainLooper).post(() => letGoPage(w, profile, false)); () }
+    else try {
+      w.stopLoading()
+      // (its cache is its profile's: emptied by it where the shared one's is kept)
+      if (profile.nonEmpty) w.clearCache(true)
+      w.loadUrl("about:blank")
+      w.onPause()
+      w.removeAllViews()
+      w.destroy()
+      profile.foreach(WebFresh.empty)
+    }
+    catch { case t: Throwable => Platform.log("[web] the page could not be let go of: " + t.toString) }
 
   private var webReleased = false
 
@@ -3264,6 +3344,16 @@ object Nodes {
   def web(bridge: String): RenderNode = {
     // the one made ready by WebView.prewarm, where there is one
     val view = WebWarm.take().getOrElse(new android.webkit.WebView(Host.activity))
+    // (the engine loaded now: what earlier runs left of pages' own profiles deleted, once)
+    WebFresh.sweep()
+    val node = new RenderNode(view)
+    dress(node, view, bridge)
+    node
+  }
+
+  /** `view` made ready to be `node`'s page: its settings, its bridge named `bridge`, its sandbox, its downloads. */
+  private[render] def dress(node: RenderNode, view: android.webkit.WebView, bridge: String): Unit = {
+    node.webBridge = bridge
     val settings = view.getSettings
     settings.setJavaScriptEnabled(true)
     settings.setDomStorageEnabled(true)
@@ -3277,7 +3367,6 @@ object Nodes {
     Host.shrinkPage(view)
     // in the window while the screen is tinted (Host.tintPages)
     Host.tintPages(view)
-    val node = new RenderNode(view)
     val said = new WebBridge(node)
     view.addJavascriptInterface(said, bridge)
     // and what the page posts to its parent (itself, here) heard through it too, as the web hears a framed page
@@ -3286,7 +3375,6 @@ object Nodes {
     // what the page downloads, saved where its sandbox allows it, and its Blobs named and kept for the saving
     view.setDownloadListener(new PageDownloads(view, node, () => node.webSandbox.downloads))
     PageBlob.lend(view)
-    node
   }
 
   /** An embed's box (everyui.component.Embed): for a `site`, an [[EmbedView]] running it; otherwise a plain group
@@ -3542,6 +3630,12 @@ object Platform {
   /** Why what is behind a WebView does not show through it where its page is clear (`WebView.seenThrough`): None, as
     * Android's web view is drawn clear in place. */
   def webNotSeenThrough(): Option[String] = None
+  /** Whether a WebView says where its page has gone and asks of where it goes (`WebView.followsAddress`,
+    * `stopsNavigations`): through its client (PageClient). */
+  def webFollowsAddress(): Boolean = true
+  def webStopsNavigations(): Boolean = true
+  /** Why a WebView's page has no profile of its own here (`WebView.whyNotFresh`; WebFresh), None where it has. */
+  def webNotFresh(): Option[String] = WebFresh.why
   /** The same of an embed's guest (`Embed.seenThrough`): None. */
   def embedNotSeenThrough(): Option[String] = None
 

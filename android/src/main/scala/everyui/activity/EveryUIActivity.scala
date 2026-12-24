@@ -91,6 +91,8 @@ abstract class EveryUIActivity extends Activity {
     // debug logging, where the launch asks (`--es debug perf,memory`, `--es idleAudit 1`)
     everyui.debug.Debug.launch()
     everyui.render.MotionLog.start(this)
+    // what a run that ended without its pages' own profiles emptied left of them (WebView.fresh)
+    everyui.render.WebFresh.started()
     // the APK's baseline profile, to ART where the installer did not hand it over (ProfileInstall)
     ProfileInstall.later(this)
   }

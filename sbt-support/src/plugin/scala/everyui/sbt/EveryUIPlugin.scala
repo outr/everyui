@@ -64,9 +64,14 @@ object EveryUIPlugin extends AutoPlugin {
     @transient val everyuiAndroidManifest = taskKey[File]("The manifest for AndroidApk.build: the app's own as it is, or with its widgets' receivers, their meta-data and the configure screen where everyuiWidgets names any, and with what runs with the app closed where everyuiBackground names it, and with the provider and receiver of push notifications' pictures where it declares PushService")
     val everyuiAndroidRes = settingKey[File]("The app's own Android resources (res under the project), which everyuiAndroidResources adds the widgets' to")
     val everyuiToolJavaOptions = settingKey[Seq[String]]("JVM options for the tools the build runs in a java of their own: R8, L8 and bundletool (pass `javaOptions = everyuiToolJavaOptions.value` to AndroidApk.build) and EveryUI's compiler. `-Xmx8g`, collected by four threads, unless -Deveryui.toolJavaOptions or EVERYUI_TOOL_JAVA_OPTIONS says otherwise: with none, a JVM takes a quarter of the machine's memory")
-    @transient val everyuiAndroidResources = taskKey[File]("The resources for AndroidApk.build: the app's own as they are, or with EveryUI's widget layouts (everyuiWidgetLayouts) and each kind's appwidget-provider where everyuiWidgets names any (the layouts alone where only everyuiBackground names one: a notice's own look is drawn with them)")
+    @transient val everyuiAndroidResources = taskKey[File]("The resources for AndroidApk.build: the app's own as they are, or with EveryUI's widget layouts (everyuiWidgetLayouts) and each kind's appwidget-provider where everyuiWidgets names any (the layouts alone where only everyuiBackground names one: a notice's own look is drawn with them), and a layout for each of everyuiNoticeEffects")
     @transient val everyuiWidgetLayouts = taskKey[File]("EveryUI's layouts and drawables a widget is drawn with, taken out of the everyui-android jar: a resource directory")
     @transient val everyuiWidgetRules = taskKey[Seq[File]]("The shrinker's rules for the widgets: the WidgetApp object and each kind's receiver, or none without widgets (everyuiAndroidRules has them too)")
+
+    // pictures that play over a notice's own look (AndroidEffects): none unless named
+    type AndroidEffect = everyui.sbt.AndroidEffect
+    def AndroidEffect: everyui.sbt.AndroidEffect.type = everyui.sbt.AndroidEffect
+    val everyuiNoticeEffects = settingKey[Seq[AndroidEffect]]("The app's pictures that play once over a notice's own look on Android (NoticeView.effect): each an animated vector among its resources (drawable/<name>.xml) and how long it plays in milliseconds, for which everyuiAndroidResources writes a layout; none by default")
 
     // what runs with the app closed on Android (AndroidBackground): nothing unless everyuiBackground names one
     val everyuiBackground = settingKey[Option[String]]("What runs with the app closed on Android: the BackgroundApp object (\"com.example.Background\"), whose handlers hear scheduled work, an ongoing notice's actions and the device starting again, or None, the default, for none")
@@ -224,6 +229,7 @@ object EveryUIPlugin extends AutoPlugin {
     everyuiWidgetKinds := Nil,
     everyuiAndroidManifestSource := baseDirectory.value / "AndroidManifest.xml",
     everyuiAndroidRes := baseDirectory.value / "res",
+    everyuiNoticeEffects := Nil,
     everyuiToolJavaOptions := ToolJava.options,
     everyuiWidgetLayouts := Def.uncached {
       unpack(jar(classpath.value, "everyui-android"), "everyui/android/res", target.value / "everyui-widget-res")
@@ -302,10 +308,14 @@ object EveryUIPlugin extends AutoPlugin {
       val out = target.value / "everyui-widgets" / "res"
       val widgets = everyuiWidgets.value
       val named = everyuiWidgetKinds.value
+      val effects = everyuiNoticeEffects.value
       // the layouts where the app has widgets, or a BackgroundApp, which may show a notice of its own look
       // (Notice.view) drawn from the same ones
       (widgets, everyuiBackground.value) match {
-        case (None, None) => res
+        case (None, None) =>
+          if (effects.nonEmpty) sys.error("sbt-everyui: everyuiNoticeEffects needs everyuiBackground (or widgets): a " +
+            "notice's own look, which they play over, is drawn where the app has either")
+          res
         case _ =>
           val kinds = widgets.toSeq.flatMap(app => widgetKinds(app, named))
           IO.delete(out)
@@ -319,6 +329,13 @@ object EveryUIPlugin extends AutoPlugin {
           kinds.foreach(k =>
             IO.write(out / "xml" / (AndroidWidgets.providerName(k.key) + ".xml"), AndroidWidgets.provider(k)))
           AndroidWidgets.strings(kinds).foreach(s => IO.write(out / "values" / "everyui_widgets.xml", s))
+          // and each effect's, which names the app's own picture (so nothing that drops unused resources drops it)
+          val drawables = (name: String) => (out ** (name + ".xml")).get().filter(_.getParentFile.getName.startsWith("drawable"))
+            .sortBy(_.getParentFile.getName).headOption.map(f => IO.read(f))
+          val wrong = AndroidEffects.problems(effects, drawables)
+          if (wrong.nonEmpty) sys.error("sbt-everyui: " + wrong.mkString("\n  ", "\n  ", ""))
+          for (e <- effects; (width, height) <- AndroidEffects.size(e.name, drawables).toSeq;
+               (path, text) <- AndroidEffects.files(e, width, height)) IO.write(out / path, text)
           out
       }
     },

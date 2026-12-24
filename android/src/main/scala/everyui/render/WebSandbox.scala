@@ -31,7 +31,7 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
   private val contentAccess = settings.getAllowContentAccess
   private val thirdParty = CookieManager.getInstance().acceptThirdPartyCookies(view)
   private var source: String = ""
-  private var flags: Option[Set[String]] = None
+  @volatile private var flags: Option[Set[String]] = None
   private var hearing: Boolean = false
   // unsandboxed, its links stay in the view, as they do once a sandbox is taken off: a web view with no client of its
   // own hands every link (and so every download) to the system's browser, and the app is left; the client tells what
@@ -59,9 +59,13 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
     }
   }
 
-  /** Show this address: a `Files.source` as what it holds, since a sandboxed page reads no file. */
-  def load(url: String): Unit = if (url.trim.nonEmpty) {
+  /** Show this address: a `Files.source` as what it holds, since a sandboxed page reads no file; `from` what the app
+    * gave the view, which it was made of. Nothing but a page of the view's own words (a `data:` address) where the page was
+    * to have a profile of its own and could be given none (`unkept`): the app is told so, and what it asked for on its way
+    * here is not shown in the shared one. */
+  def load(url: String, from: String): Unit = if (url.trim.nonEmpty && (!unkept || url.trim.startsWith("data:"))) {
     source = url.trim
+    named = from.trim
     show()
   }
 
@@ -75,9 +79,50 @@ class WebSandbox(view: WebView, bridge: String, bridgeObject: AnyRef) {
     if (sandboxed) view.loadDataWithBaseURL(WebSandbox.base(source), host(), "text/html", "UTF-8", null)
     else if (FileAccess.held(source).nonEmpty) {
       shown += 1
-      view.loadUrl(WebSandbox.base(source) + "source/" + shown.toString)
+      loadedAt = WebSandbox.base(source) + "source/" + shown.toString
+      view.loadUrl(loadedAt)
     }
-    else view.loadUrl(source)
+    else {
+      loadedAt = source
+      view.loadUrl(source)
+    }
+  }
+
+  // Where the page has gone and what it may go to (WebView.address, stopAt), of an unsandboxed page: a sandboxed one's
+  // top document is its framing one. What the app gave, and where it was loaded for it, so a page of the app's own is
+  // said as the app gave it (PageAddress).
+  private var named = ""
+  private var loadedAt = ""
+  private[render] var unkept = false
+  private[render] var addressed: String => Unit = _ => ()
+  @volatile private[render] var stopAt: Option[String => Boolean] = None
+  private[render] def at(url: String): Unit = if (!sandboxed) PageAddress.said(url, loadedAt, named).foreach(addressed)
+  /** Whether the app is asked of where the page goes. */
+  private[render] def asks: Boolean = stopAt.nonEmpty && !sandboxed
+  /** Whether the app takes the navigation to `url`, asked on the main thread. */
+  private[render] def takes(url: String): Boolean = {
+    asking += 1
+    try stopAt.exists(f => f(url)) finally asking -= 1
+  }
+  /** Whether the engine waits on an answer of the app's now: the view is not destroyed inside it (RenderNode.releaseWeb). */
+  private[render] def isAsking: Boolean = asking > 0
+  private var asking = 0
+
+  /** What the app gave `from`'s page, given to this one, which shows in its place. */
+  private[render] def takeOver(from: WebSandbox): Unit = {
+    painted = from.painted
+    loaded = from.loaded
+    addressed = from.addressed
+    stopAt = from.stopAt
+    clear = from.clear
+    ground = from.ground
+    paint()
+    hearing = from.hearing
+    set(from.flags)
+    from.painted = () => ()
+    from.loaded = () => ()
+    from.addressed = _ => ()
+    from.stopAt = None
   }
 
   // What the page shows, told to the WebView as it comes (PageClient): its first frame (`painted`) and its load

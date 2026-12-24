@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A notice's own look with an effect over it (everyui.push.NoticeView.effect): as everyui_widget_notice, and over it a
+     frame as high as it is, so the effect takes no room. The effect's own layout is written by sbt-everyui. One layout
+     whether pressed as a whole or not: Android draws each notice on views made anew. -->
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:clipChildren="false"
+  android:clipToPadding="false">
+  <LinearLayout
+    android:id="@+id/everyui_widget_content"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:orientation="vertical" />
+  <FrameLayout
+    android:id="@+id/everyui_widget_effect"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_alignTop="@id/everyui_widget_content"
+    android:layout_alignBottom="@id/everyui_widget_content"
+    android:importantForAccessibility="noHideDescendants" />
+</RelativeLayout>

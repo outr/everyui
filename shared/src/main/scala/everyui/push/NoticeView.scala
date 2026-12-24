@@ -16,5 +16,18 @@ import everyui.widget.WidgetNode
   * Pictures are bundled icons (`WidgetPicture.Icon`, or `Disc`, white on a circle of its own colour): one by address
   * is left out. A scrolling list (`Items`) is its first rows. The notice's title and body are still what a watch, a
   * screen reader's announcement and every other platform say, and what shows where Android will not draw the view, so
-  * they say the whole of it by themselves. */
-case class NoticeView(collapsed: WidgetNode, expanded: WidgetNode, smaller: Vector[WidgetNode] = Vector.empty)
+  * they say the whole of it by themselves.
+  *
+  * Its parts may move as it is drawn (`WidgetNode.Animated`, 0.1.111): it is drawn anew each time the notice is shown again
+  * by its tag, so what moved moves again unless that drawing leaves the `Animated` out. `effect` names a picture that
+  * plays once over the opened view (0.1.111): an animated vector among the app's Android resources, declared in its build
+  * (sbt-everyui's `everyuiNoticeEffects`), drawn at its own size from the top left and cut off at the view's edges. It
+  * takes no room. Neither plays where the person has turned animations off, and where an effect cannot be drawn the view
+  * shows without it.
+  *
+  * `effectOnRows` says that the effect was drawn for the rows of `expanded` (its lines along their dividers, a burst from
+  * one's icon), each given its height by `WidgetNode.Heightened`: it is then left out where they are not where it was
+  * drawn for, one of those parts being higher than its least height (larger text) or some of `expanded` not shown (one of
+  * `smaller`, or its last parts left out). Without it the effect always plays. */
+case class NoticeView(collapsed: WidgetNode, expanded: WidgetNode, smaller: Vector[WidgetNode] = Vector.empty,
+                      effect: Option[String] = None, effectOnRows: Boolean = false)

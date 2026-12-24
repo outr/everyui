@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a layout holds, thrown off (everyui_widget_leave). -->
+<layoutAnimation xmlns:android="http://schemas.android.com/apk/res/android"
+  android:animation="@anim/everyui_widget_leave"
+  android:delay="0%" />

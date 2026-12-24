@@ -29,6 +29,8 @@ void (*agent)(uint64_t, const char *) = nullptr;
 void (*sandbox)(uint64_t, int32_t, const char *) = nullptr;
 void (*clear)(uint64_t, int32_t) = nullptr;
 void (*ground)(uint64_t, int32_t) = nullptr;
+void (*asks)(uint64_t, int32_t) = nullptr;
+void (*fresh)(uint64_t, int32_t) = nullptr;
 void (*scheme)(const char *) = nullptr;
 void (*auth)(uint64_t, int32_t, const char *) = nullptr;
 int32_t (*plays)(const char *) = nullptr;
@@ -79,6 +81,7 @@ int32_t eui_web_load(const uint8_t *bytes, size_t length) {
         find(release, "eui_web_release") && find(reply, "eui_web_reply") && find(page, "eui_web_page") &&
         find(go, "eui_web_go") && find(agent, "eui_web_agent") && find(sandbox, "eui_web_sandbox") && find(clear, "eui_web_clear") &&
         find(ground, "eui_web_ground") && find(scheme, "eui_web_scheme") &&
+        find(asks, "eui_web_asks") && find(fresh, "eui_web_fresh") &&
         find(auth, "eui_web_auth") && find(plays, "eui_web_plays") &&
         find(call, "eui_web_call") && find(callRun, "eui_web_call_run") && find(callAnswer, "eui_web_call_answer") &&
         find(callScreen, "eui_web_call_screen") && find(tile, "eui_web_tile") &&
@@ -105,6 +108,8 @@ void eui_web_agent(uint64_t node, const char *said) { if (agent) agent(node, sai
 void eui_web_sandbox(uint64_t node, int32_t flags, const char *script) { if (sandbox) sandbox(node, flags, script); }
 void eui_web_clear(uint64_t node, int32_t on) { if (clear) clear(node, on); }
 void eui_web_ground(uint64_t node, int32_t rgb) { if (ground) ground(node, rgb); }
+void eui_web_asks(uint64_t node, int32_t on) { if (asks) asks(node, on); }
+void eui_web_fresh(uint64_t node, int32_t on) { if (fresh) fresh(node, on); }
 void eui_web_scheme(const char *said) { if (scheme) scheme(said); }
 void eui_web_auth(uint64_t node, int32_t action, const char *value) { if (auth) auth(node, action, value); }
 int32_t eui_web_plays(const char *type) { return plays ? plays(type) : 0; }

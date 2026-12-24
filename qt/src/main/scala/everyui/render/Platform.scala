@@ -31,6 +31,14 @@ object Platform {
     * it does: wherever the app was built with Qt WebEngine, under either renderer, under raster as an embed's guest is
     * (`embedNotSeenThrough`; since 0.1.107). */
   def webNotSeenThrough(): Option[String] = embedNotSeenThrough()
+  /** Whether a WebView says where its page has gone and asks of where it goes (`WebView.followsAddress`,
+    * `stopsNavigations`): wherever the app was built with Qt WebEngine. */
+  def webFollowsAddress(): Boolean = WebGuest.available
+  def webStopsNavigations(): Boolean = WebGuest.available
+  /** Why a WebView's page has no profile of its own here (`WebView.whyNotFresh`), None where it has: wherever the app was
+    * built with Qt WebEngine, an off-the-record one. */
+  def webNotFresh(): Option[String] =
+    if (WebGuest.available) None else Some("built without everyui-qt-web: no engine shows a page")
   /** Why what is behind an embed's guest does not show through its translucent ground (`Embed.seenThrough`, a terminal on
     * a translucent theme), None where it does: wherever the app was built with Qt WebEngine, under either renderer. Under
     * raster it is laid over the window's own pixels while nothing of the app's is drawn over it and no box it is in is

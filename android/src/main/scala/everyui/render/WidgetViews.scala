@@ -12,12 +12,13 @@ import android.widget.RemoteViews
 import everyui.Color
 import everyui.push.NoticeFit
 import everyui.theme.{Palette, Tones}
-import everyui.widget.{WidgetAlign, WidgetColour, WidgetGround, WidgetNode, WidgetPicture, WidgetTap, WidgetText, Widgets}
+import everyui.widget.{WidgetAlign, WidgetColour, WidgetGround, WidgetMotion, WidgetNode, WidgetPicture, WidgetStep,
+  WidgetTap, WidgetText, Widgets}
 
 /** One draw of a widget: its trees (one for each size it is drawn at) as RemoteViews, which the launcher draws in its
   * own process. RemoteViews inflate only the app's own layouts, so a tree is built from a fixed few (res/layout's
   * everyui_widget_*), each nested in the last: a column or a row (one kind within a column, as wide as it, and one
-  * within a row), words, a picture, a button, a list, a gap of 4, 8, 12 or 16 points, and the room left. In a row with
+  * within a row), words, a picture, a button, a list, a line, a gap of 4, 8, 12 or 16 points, and the room left. In a row with
   * no `Spacer`, the words with the most of them take the room the rest leave, so a subject is cut short before the
   * time beside it. Colours are the theme's light and dark (`Widgets.light`, `Widgets.dark`): Android 12 and later
   * choose between them as the device's mode changes, and before it they are chosen as the widget is drawn.
@@ -51,32 +52,41 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
   private var noticed = false
 
   /** `node` as a notice's own look, on the notification's ground: `open` once it is opened, where each tapped row of a
-    * column is as high as a finger needs. */
-  def notice(node: WidgetNode, open: Boolean): RemoteViews = {
+    * column is as high as a finger needs. `effect` is the layout of a picture that plays once over it
+    * (`NoticeViews.effect`), which takes no room. */
+  def notice(node: WidgetNode, open: Boolean, effect: Option[Int] = None): RemoteViews = {
     list = None
     scale = 1.0
     frame = if (open) "notice_tap" else "tap"
     noticed = true
-    val pressed = WidgetViews.bare(node) match {
+    val pressed = WidgetNode.bare(node) match {
       case WidgetNode.Column(_, _, Some(_), None) => true
       case _ => false
     }
-    val views = new RemoteViews(context.getPackageName, layout(if (pressed) "notice_pressed" else "notice"))
+    val views = new RemoteViews(context.getPackageName,
+      layout(if (effect.nonEmpty) "notice_effect" else if (pressed) "notice_pressed" else "notice"))
     val content = WidgetViews.id(context, "everyui_widget_content")
     views.removeAllViews(content)
     place(views, content, node)
+    effect.foreach { drawn =>
+      val over = WidgetViews.id(context, "everyui_widget_effect")
+      views.removeAllViews(over)
+      views.addView(over, new RemoteViews(context.getPackageName, drawn))
+    }
     views
   }
 
   /** `node` on the widget's ground, the whole of it named `name` to a screen reader, the ground `opacity` opaque
-    * (`WidgetKind.groundOpacity`). */
+    * (`WidgetKind.groundOpacity`). Nothing in it moves (`WidgetNode.Animated`): a launcher draws a widget
+    * anew, and shows it again, as it likes. */
   def root(node: WidgetNode, name: String, opacity: Double = 1.0): RemoteViews = {
+    val tree = WidgetNode.still(node)
     list = None
     scale = 1.0
     noticed = false
     // a root of its own where the whole widget is tapped, so no draw's tap is left on views a later draw reapplies
     // without one (`framed`)
-    val tapped = WidgetViews.bare(node) match {
+    val tapped = WidgetNode.bare(tree) match {
       case WidgetNode.Column(_, _, Some(_), None) => true
       case _ => false
     }
@@ -88,7 +98,7 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
     // emptied first: a launcher reapplies a new draw of the same layout to the views it has, and each part added
     // without it was added beside the last draw's
     views.removeAllViews(content)
-    place(views, content, node)
+    place(views, content, tree)
     // after the parts, so the list it is aimed at is in the tree
     // a list's rows are Android 12's (`items`), and only there is one kept
     if (Build.VERSION.SDK_INT >= 31) list.foreach { items =>
@@ -106,6 +116,10 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
       fill(views, content, parts, gap, inRow = false, filler = -1, inList = false)
       tap.foreach(t => tapOn(views, content, t))
     case WidgetNode.Scaled(by, inner) => scaled(by)(place(views, content, inner))
+    // the tap the root's own, as for one that keeps still
+    case WidgetNode.Animated(motion, WidgetNode.Column(parts, gap, tap, None)) =>
+      views.addView(content, moving(motion, WidgetNode.Column(parts, gap), inRow = false, fills = false, inList = false))
+      tap.foreach(t => tapOn(views, content, t))
     case other => views.addView(content, part(other, inRow = false, fills = false, inList = false))
   }
 
@@ -116,7 +130,10 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
     try draw finally scale = outer
   }
 
-  private def part(node: WidgetNode, inRow: Boolean, fills: Boolean, inList: Boolean): RemoteViews = node match {
+  // `step` is the least height of what is drawn, in pixels, or of a `Heightened` where its column has reckoned one
+  // (`WidgetStep.of`), and how far a column's top is from where its dp say
+  private def part(node: WidgetNode, inRow: Boolean, fills: Boolean, inList: Boolean,
+                   step: WidgetStep = WidgetStep()): RemoteViews = node match {
     case WidgetNode.Text(words, style, colour, lines, label) =>
       val views = new RemoteViews(context.getPackageName,
         own(if (!inRow) "text" else if (fills) "text_fill" else "text_wrap"))
@@ -137,7 +154,8 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
       }
       if (label.nonEmpty) views.setContentDescription(at, label)
       views
-    case WidgetNode.Row(parts, gap, tap, ground, align) =>
+    case WidgetNode.Row(every, gap, tap, ground, align) =>
+      val parts = WidgetNode.beside(every)
       // within a row, as wide as its parts, or sharing the row's width where it has room to fill (a `Spacer`, a
       // column or such a row); on a card or in a tap's frame, which then take that width, it fills them
       val room = if (!inRow) "" else if (WidgetNode.stretches(parts)) "fill" else "wrap"
@@ -146,6 +164,7 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
         own(if (room == "wrap") "row_wrap" else if (room == "fill" && !boxed) "row_fill" else "row"))
       val at = WidgetViews.id(context, "everyui_widget_row")
       aligned(views, at, align)
+      heightened(views, at, step.least)
       val lead = if (noticed) NoticeFit.leading(parts) else 0
       if (lead > 0) led(views, at, parts, lead, gap, align, inList)
       else fill(views, at, parts, gap, inRow = true, WidgetViews.filler(parts), inList)
@@ -156,7 +175,12 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
       val boxed = ground.nonEmpty || tap.nonEmpty
       val views = new RemoteViews(context.getPackageName, own(if (inRow && !boxed) "column_fill" else "column"))
       val at = WidgetViews.id(context, "everyui_widget_column")
-      fill(views, at, parts, gap, inRow = false, filler = -1, inList)
+      heightened(views, at, step.least)
+      // its parts in the middle of a least height, which only a column with none begins at its top
+      if (!noticed || step.least > 0)
+        views.setInt(at, "setGravity", if (step.least > 0) Gravity.CENTER_VERTICAL else Gravity.TOP)
+      fill(views, at, parts, gap, inRow = false, filler = -1, inList,
+        if (step.least > 0 || tap.nonEmpty || ground.nonEmpty) 0.0 else step.off)
       boxedUp(views, at, tap, ground, inList, room)
     case WidgetNode.Button(label, icon, tap) =>
       val views = new RemoteViews(context.getPackageName, own("button"))
@@ -182,8 +206,98 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
       }
     case WidgetNode.Items(rows, empty) => items(rows, empty)
     case WidgetNode.Spacer => new RemoteViews(context.getPackageName, layout("spacer"))
-    case WidgetNode.Scaled(by, inner) => scaled(by)(part(inner, inRow, fills, inList))
+    case WidgetNode.Divider =>
+      val views = new RemoteViews(context.getPackageName, layout("divider"))
+      shade(views, WidgetViews.id(context, "everyui_widget_divider"), _.muted, WidgetGround.alpha(WidgetViews.faint))
+      views
+    case WidgetNode.Heightened(_, inner) =>
+      val tall = WidgetStep.tall(node)
+      // as its column reckoned it, or by itself
+      val least = if (step.least > 0) step.least else if (tall > 0.0) pixels(tall) else 0
+      WidgetNode.core(inner) match {
+        // as high as its column leaves it
+        case _: WidgetNode.Items => part(inner, inRow, fills, inList)
+        case _ => part(if (least == 0 || WidgetNode.heightens(inner)) inner else boxed(inner, inRow, fills), inRow, fills,
+          inList, step.copy(least = least))
+      }
+    case WidgetNode.Scaled(by, inner) => scaled(by)(part(inner, inRow, fills, inList, step))
+    case WidgetNode.Animated(motion, inner) => moving(motion, inner, inRow, fills, inList, step)
   }
+
+  // `node` in the row or column that has its least height for it, as wide as it would be, a row's tap and card on that
+  private def boxed(node: WidgetNode, inRow: Boolean, fills: Boolean): WidgetNode = {
+    val (inner, tap, ground) = node match {
+      case row: WidgetNode.Row => (row.copy(tap = None, ground = None), row.tap, row.ground)
+      case other => (other, None, None)
+    }
+    if (inRow && !fills && !WidgetNode.stretches(Vector(node))) WidgetNode.Row(Vector(inner), 0.0, tap, ground)
+    else WidgetNode.Column(Vector(inner), 0.0, tap, ground)
+  }
+
+  /** The row or column at `at` at least `least` pixels high, its padding in them. View.setMinimumHeight is among what
+    * RemoteViews may call on every Android a notice is drawn on (24 and later), where a layout's own height is only from
+    * 31. Said by every draw of a widget, with a least height or not: a later one may be drawn on its views. */
+  private def heightened(views: RemoteViews, at: Int, least: Int): Unit =
+    if (!noticed || least > 0) views.setInt(at, "setMinimumHeight", least)
+
+  /** `node` moving as it is first drawn (a notice's, as `NoticeFit.drawn` leaves it): held by a layout that moves what is
+    * in it (its layoutAnimation), as RemoteViews can choose a layout but set no animation. Android draws a notice shown
+    * again on views made anew, so it plays at each drawing that has it, once. */
+  private def moving(motion: WidgetMotion, node: WidgetNode, inRow: Boolean, fills: Boolean, inList: Boolean,
+                     step: WidgetStep = WidgetStep()): RemoteViews =
+    node match {
+      case WidgetNode.Column(parts, gap, tap, ground) if WidgetMotion.parted(motion) =>
+        // its parts move within its width, its height, its card and its tap's frame, which keep still
+        if (inRow || tap.nonEmpty || ground.nonEmpty || step.least > 0)
+          part(WidgetNode.Column(Vector(WidgetNode.Animated(motion, WidgetNode.Column(parts, gap))), 0.0, tap, ground),
+            inRow, fills, inList, step)
+        else parting(motion, parts, gap, inList, step.off)
+      case _ =>
+        val shares = inRow && (fills || WidgetNode.stretches(Vector(node)))
+        val frame = new RemoteViews(context.getPackageName, layout(NoticeViewRules.moving(motion)))
+        frame.addView(WidgetViews.id(context, "everyui_widget_column"),
+          part(node, inRow = inRow && !shares, fills = false, inList, step))
+        if (!inRow) frame
+        else {
+          // as wide in its row as it would be without
+          val views = new RemoteViews(context.getPackageName, layout(if (shares) "notice_column_fill" else "notice_row_wrap"))
+          views.addView(WidgetViews.id(context, if (shares) "everyui_widget_column" else "everyui_widget_row"), frame)
+          views
+        }
+    }
+
+  /** A column whose `parts` move each by itself, the gap above one moving with it, so that they start evenly. */
+  private def parting(motion: WidgetMotion, parts: Vector[WidgetNode], gap: Double, inList: Boolean,
+                      off: Double): RemoteViews = {
+    val views = new RemoteViews(context.getPackageName, layout(NoticeViewRules.moving(motion)))
+    val column = WidgetViews.id(context, "everyui_widget_column")
+    val steps = WidgetStep.of(parts, gap, density.toDouble, off)
+    parts.zipWithIndex.foreach { (p, i) =>
+      val above = if (WidgetStep.apart(parts, i)) gap else 0.0
+      val row = under(above, part(p, inRow = false, fills = false, inList, steps(i)))
+      views.addView(column, motion match {
+        case WidgetMotion.Close(at, ghost) if at >= 0 && i >= at =>
+          val closing = new RemoteViews(context.getPackageName, layout("notice_close"))
+          closing.addView(WidgetViews.id(context, "everyui_widget_rising"), row)
+          if (i == at) closing.addView(WidgetViews.id(context, "everyui_widget_ghost"),
+            under(above, part(ghost, inRow = false, fills = false, inList)))
+          closing
+        case _ => row
+      })
+    }
+    views
+  }
+
+  // `inner` with `gap` above it, as one
+  private def under(gap: Double, inner: RemoteViews): RemoteViews =
+    if (WidgetViews.gap(gap).isEmpty) inner
+    else {
+      val views = new RemoteViews(context.getPackageName, layout("notice_column"))
+      val at = WidgetViews.id(context, "everyui_widget_column")
+      between(views, at, gap)
+      views.addView(at, inner)
+      views
+    }
 
   /** `inner` (whose row or column is `at`) on a card of the `kind` layout: its ground under it, of the shape with the
     * nearest radius, tinted and as opaque as `ground` says, and `ground.padding` around the parts (the row's
@@ -233,11 +347,12 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
     add(views, row, after, gap, inRow = true, filler = -1, inList)
   }
 
-  /** `parts` into `container`, `gap` apart, the one at `filler` taking the room left. */
+  /** `parts` into `container`, `gap` apart, the one at `filler` taking the room left; `off` as a `WidgetStep`'s, a
+    * column's. */
   private def fill(views: RemoteViews, container: Int, parts: Vector[WidgetNode], gap: Double, inRow: Boolean,
-                   filler: Int, inList: Boolean): Unit = {
+                   filler: Int, inList: Boolean, off: Double = 0.0): Unit = {
     views.removeAllViews(container)
-    add(views, container, parts, gap, inRow, filler, inList)
+    add(views, container, parts, gap, inRow, filler, inList, off)
   }
 
   private def between(views: RemoteViews, container: Int, gap: Double): Unit =
@@ -245,14 +360,13 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
       new RemoteViews(context.getPackageName, layout("gap_" + g.toString))))
 
   private def add(views: RemoteViews, container: Int, parts: Vector[WidgetNode], gap: Double, inRow: Boolean,
-                  filler: Int, inList: Boolean): Unit =
+                  filler: Int, inList: Boolean, off: Double = 0.0): Unit = {
+    val steps = if (inRow) Vector.empty else WidgetStep.of(parts, gap, density.toDouble, off)
     parts.zipWithIndex.foreach { (p, i) =>
-      // no gap beside the room left: it is room already
-      val beside = i > 0 && WidgetViews.bare(p) != WidgetNode.Spacer &&
-        WidgetViews.bare(parts(i - 1)) != WidgetNode.Spacer
-      if (beside) between(views, container, gap)
-      views.addView(container, part(p, inRow, i == filler, inList))
+      if (WidgetStep.apart(parts, i)) between(views, container, gap)
+      views.addView(container, part(p, inRow, i == filler, inList, if (inRow) WidgetStep() else steps(i)))
     }
+  }
 
   private def items(rows: Vector[WidgetNode], empty: String): RemoteViews =
     if (Build.VERSION.SDK_INT >= 31) {
@@ -365,6 +479,8 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
 object WidgetViews {
   /** How many of a list's rows are shown before Android 12, where it does not scroll. */
   val firstRows: Int = 8
+  /** How opaque a divider is, in the muted words' colour. */
+  val faint: Double = 0.3
 
   private val resources = new java.util.concurrent.ConcurrentHashMap[String, Integer]
   @volatile private var iconFace: Typeface = null
@@ -392,13 +508,13 @@ object WidgetViews {
 
   /** The gap layout nearest `points`, or none under 2. */
   def gap(points: Double): Option[Int] =
-    if (points < 2.0) None else Some(List(4, 8, 12, 16).minBy(g => math.abs(g - points)))
+    Some(WidgetStep.gap(points).toInt).filter(_ > 0)
 
   /** Which of a row's parts takes the room the others leave: none where it has a `Spacer`, a column or a row that
     * has either (which share the row's width already, `WidgetNode.stretches`), and otherwise the words with the most
     * of them. -1 for none. */
   def filler(all: Vector[WidgetNode]): Int = {
-    val parts = all.map(bare)
+    val parts = all.map(WidgetNode.core)
     if (WidgetNode.stretches(all)) -1
     else {
       val words = parts.zipWithIndex.collect { case (t: WidgetNode.Text, i) => (t.words.length, i) }
@@ -406,11 +522,6 @@ object WidgetViews {
     }
   }
 
-  /** `node` without the `Scaled` around it: what it draws as, at whatever size. */
-  def bare(node: WidgetNode): WidgetNode = node match {
-    case WidgetNode.Scaled(_, inner) => bare(inner)
-    case other => other
-  }
 
   def layout(context: Context, name: String): Int = resource(context, name, "layout")
   def id(context: Context, name: String): Int = resource(context, name, "id")

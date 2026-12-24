@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a layout holds, up from below its place (everyui_widget_rise). -->
+<layoutAnimation xmlns:android="http://schemas.android.com/apk/res/android"
+  android:animation="@anim/everyui_widget_rise"
+  android:delay="0%" />

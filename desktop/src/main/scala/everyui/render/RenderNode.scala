@@ -1254,6 +1254,10 @@ class RenderNode(val fx: Node) {
   def onWebPainted(f: () => Unit): Unit = ()
   def onWebLoaded(f: () => Unit): Unit = ()
   def setWebGround(ground: everyui.Color): Unit = ()
+  // where the page has gone, what it may go to, a profile of its own (WebView.address, stopAt, fresh): no engine here
+  def onWebAddress(f: String => Unit): Unit = ()
+  def setWebStopAt(f: Option[String => Boolean]): Unit = ()
+  def setWebFresh(on: Boolean, refused: String => Unit): Unit = ()
   // ---- a rich document's editing surface: none here yet (Platform.richEditing); the editor edits its Markdown ----
   def setRichDoc(doc: everyui.rich.RichDoc, selection: everyui.rich.RichRange): Unit = ()
   def setRichLook(look: everyui.rich.RichLook, placeholder: String, readOnly: Boolean): Unit = ()
@@ -2057,6 +2061,11 @@ object Platform {
   /** Why what is behind a WebView does not show through it where its page is clear (`WebView.seenThrough`): no engine
     * shows a WebView's page here. */
   def webNotSeenThrough(): Option[String] = Some("no engine shows a WebView's page on the JavaFX desktop")
+  /** Whether a WebView says where its page has gone and asks of where it goes (`WebView.followsAddress`,
+    * `stopsNavigations`), and why it has no profile of its own (`whyNotFresh`): no engine shows a page here. */
+  def webFollowsAddress(): Boolean = false
+  def webStopsNavigations(): Boolean = false
+  def webNotFresh(): Option[String] = Some("no engine shows a WebView's page on the JavaFX desktop")
   /** The same of an embed's guest (`Embed.seenThrough`): None where the app was built with JavaFX's web view, whose page
     * fill is clear. */
   def embedNotSeenThrough(): Option[String] =

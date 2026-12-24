@@ -2014,11 +2014,27 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     /// how many framing documents it has had.
     var framed = ""
     var frames = 0
+    /// Told the page's address as each navigation of its top document commits (WebView.address), and asked of each
+    /// address it is about to go to (WebView.stopAt): neither of a sandboxed page, whose top document is its framing one.
+    var addressed: V = .vNull
+    var stopAt: V = .vNull
+    /// How many answers of the app's are being waited on (`takes`): the page is not let go of inside one.
+    var asking = 0
+    /// Whether the next decision is about the app's own load, which is not asked of; and whether a load is under way that
+    /// has not committed, while the view's `url` may already be where it goes.
+    var own = false
+    var provisional = false
+    var watching: NSKeyValueObservation? = nil
+    /// The page shown in this one's place, filling it, where it is to be `fresh`: a configuration's data store is the
+    /// view's for good, so one in a store of its own is a view of its own.
+    var within: WebPage? = nil
 
-    init() {
+    init(kept: Bool = true) {
         let content = WKUserContentController()
         let c = WKWebViewConfiguration()
         c.userContentController = content
+        // (not kept: cookies, storage and cache in memory, this view's alone, gone with it)
+        if !kept { c.websiteDataStore = .nonPersistent() }
         let serves = WebFramed(nil)
         c.setURLSchemeHandler(serves, forURLScheme: WebFramed.scheme)
         // an embed that waits for a touch, or plays only full screen, is a YouTube trailer that never plays in its box
@@ -2033,6 +2049,72 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         uiDelegate = self
         scrollView.contentInsetAdjustmentBehavior = .never
         setClear(false)
+        // what the page puts there without loading anything (pushState, a fragment): once the turn is over, when a load
+        // begun has said so
+        watching = observe(\.url, options: []) { page, _ in DispatchQueue.main.async { page.tellAddress() } }
+    }
+
+    /// The page's address told, once it has committed: a page of the app's own (a file of the bundle's, a `data:`
+    /// address) as the app gave it. Not the blank page a view was made ready with.
+    func tellAddress() {
+        if released || sandboxed || provisional || !rtIsFn(addressed) { return }
+        guard let at = url else { return }
+        let said = at.absoluteString
+        if said == "about:blank" && source != said { return }
+        let ours = at.scheme == "data" || (at.isFileURL && asked != nil && at.path == asked!.path)
+        RtGuard("a web page's address", addressed, [.vStr(ours ? source : said)])
+    }
+
+    /// Whether the app takes the navigation to `to` (WebView.stopAt): true too where it could not answer, so nothing is
+    /// sent by mistake.
+    func takes(_ to: URL) -> Bool {
+        asking += 1
+        defer { asking -= 1 }
+        if case .vBool(let taken) = RtGuard("a web page's stopAt", stopAt, [.vStr(to.absoluteString)]) { return taken }
+        return true
+    }
+
+    /// What `page` was given by the app, given to this one, which shows in its place.
+    func takeOver(_ page: WebPage) {
+        bridge = page.bridge
+        heard = page.heard
+        replied = page.replied
+        loadedTo = page.loadedTo
+        addressed = page.addressed
+        stopAt = page.stopAt
+        flags = page.flags
+        hearing = page.hearing
+        customUserAgent = page.customUserAgent
+        ground = page.ground
+        setClear(page.clear)
+        lend()
+        page.heard = .vNull
+        page.replied = .vNull
+        page.loadedTo = .vNull
+        page.addressed = .vNull
+        page.stopAt = .vNull
+    }
+
+    /// The page shown in a view of its own, in a data store of its own (`on`), or in this one again. Nothing is loaded in
+    /// it here.
+    func fresh(_ on: Bool) {
+        if released || on == (within != nil) { return }
+        if on {
+            let page = WebPage(kept: false)
+            page.takeOver(self)
+            within = page
+            stopLoading()
+            if !source.isEmpty { load(URLRequest(url: URL(string: "about:blank")!)) }
+            source = ""
+            setClear(true)
+            page.frame = bounds
+            page.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(page)
+        } else if let page = within {
+            within = nil
+            takeOver(page)
+            page.release()
+        }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -2097,6 +2179,8 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         self.origin = origin
         if source.isEmpty || released { return }
         awaiting = true
+        own = true
+        provisional = true
         // sandboxed: framed, as the web frames it (`frameDocument`): the page an origin of its own without
         // "allow-same-origin", its address's cookies and storage out of its reach, and reading no file but its own
         if sandboxed {
@@ -2122,7 +2206,7 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         else if source.hasPrefix("/") && !origin.isEmpty {
             at = (origin.hasSuffix("/") ? String(origin.dropLast()) : origin) + source
         }
-        guard let u = URL(string: at) else { print("[ui] web: not an address: \(source)"); return }
+        guard let u = URL(string: at) else { provisional = false; print("[ui] web: a source that is not an address"); return }
         asked = u
         load(URLRequest(url: u))
     }
@@ -2224,6 +2308,17 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         loadedTo = .vNull
         heard = .vNull
         replied = .vNull
+        addressed = .vNull
+        stopAt = .vNull
+        watching?.invalidate()
+        watching = nil
+        within?.release()
+        within = nil
+        // (let go of by the app as it answered `stopAt`: the engine has its answer first)
+        if asking > 0 { DispatchQueue.main.async { self.letGo() } } else { letGo() }
+    }
+
+    func letGo() {
         stopLoading()
         load(URLRequest(url: URL(string: "about:blank")!))
         content.removeAllUserScripts()
@@ -2254,6 +2349,15 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
                 decisionHandler(.cancel, preferences)
                 return
             }
+        } else if let target = action.targetFrame, target.isMainFrame, let to = action.request.url {
+            // the top document's: asked of the app, a redirect's every hop and a scheme of an app's own too, but for the
+            // load the app asked for itself. (A new window has no frame yet: it is asked of as it takes the page's place)
+            let ours = own && action.navigationType == .other
+            own = false
+            if !ours && rtIsFn(stopAt) && takes(to) {
+                decisionHandler(.cancel, preferences)
+                return
+            }
         }
         decisionHandler(.allow, preferences)
     }
@@ -2268,7 +2372,15 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
         return nil
     }
 
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { provisional = true }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        provisional = false
+        tellAddress()
+    }
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        provisional = false
         failed(error)
     }
 
@@ -2284,14 +2396,20 @@ final class WebPage: WKWebView, WKNavigationDelegate, WKUIDelegate {
     func failed(_ error: Error) {
         let e = error as NSError
         if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
-        print("[ui] web: \(source) did not load: \(e.localizedDescription)")
+        print("[ui] web: \(place()) did not load: \(e.localizedDescription)")
         ended()
     }
 
     // iOS ends a page's process to have its memory back, which leaves the view blank: the page is shown again
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        print("[ui] web: the page's process ended; showing \(source) again")
+        print("[ui] web: the page's process ended; showing \(place()) again")
         navigate(origin)
+    }
+
+    /// Where the page is from, for the log: its address's scheme and host alone, as the rest may hold a one-time code.
+    func place() -> String {
+        guard let u = URL(string: source), let scheme = u.scheme else { return "a page of the app's own" }
+        return scheme + ":" + (u.host.map { "//" + $0 } ?? "")
     }
 }
 
@@ -2310,12 +2428,16 @@ func webText(_ body: Any) -> String {
     return "\(body)"
 }
 
-func webPage(_ node: V) -> WebPage? { view(node) as? WebPage }
+/// The page a node shows: the one in its view's place where it is to be fresh, else its view.
+func webPage(_ node: V) -> WebPage? {
+    let page = view(node) as? WebPage
+    return page?.within ?? page
+}
 
 func uiWebViews() -> V { .vBool(true) }
 
 /// Each live page's handlers, roots of the collector (uiHooks).
-func uiWebRoots() -> [V] { WebPage.live.allObjects.flatMap { [$0.heard, $0.replied, $0.loadedTo] } }
+func uiWebRoots() -> [V] { WebPage.live.allObjects.flatMap { [$0.heard, $0.replied, $0.loadedTo, $0.addressed, $0.stopAt] } }
 
 /// A view made ready, with its page process started, for the next WebView to take (WebView.prewarm).
 func uiWebPrewarm() -> V {
@@ -2361,6 +2483,15 @@ func uiWebGround(_ node: V, _ colour: V) -> V { webPage(node)?.setGround(uiColor
 
 func uiWebOnLoaded(_ node: V, _ f: V) -> V { if let p = webPage(node), !p.released { p.loadedTo = f }; return .vNull }
 
+func uiWebOnAddress(_ node: V, _ f: V) -> V { if let p = webPage(node), !p.released { p.addressed = f }; return .vNull }
+
+func uiWebStopAt(_ node: V, _ on: V, _ f: V) -> V {
+    if let p = webPage(node), !p.released { p.stopAt = rtB(on) ? f : .vNull }
+    return .vNull
+}
+
+func uiWebFresh(_ node: V, _ on: V) -> V { (view(node) as? WebPage)?.fresh(rtB(on)); return .vNull }
+
 /// The colour scheme sandboxed pages' framing documents are in ("dark", else "light"), put on each shown now.
 func uiWebScheme(_ scheme: V) -> V {
     let now = rtS(scheme) == "dark" ? "dark" : "light"
@@ -2393,7 +2524,7 @@ func uiWebOnMessage(_ node: V, _ f: V) -> V { if let p = webPage(node), !p.relea
 
 func uiWebOnReply(_ node: V, _ f: V) -> V { if let p = webPage(node), !p.released { p.replied = f }; return .vNull }
 
-func uiWebRelease(_ node: V) -> V { webPage(node)?.release(); return .vNull }
+func uiWebRelease(_ node: V) -> V { (view(node) as? WebPage)?.release(); return .vNull }
 
 #else
 
@@ -2409,6 +2540,9 @@ func uiWebHearSandboxed(_ node: V, _ on: V) -> V { .vNull }
 func uiWebClear(_ node: V, _ clear: V) -> V { .vNull }
 func uiWebGround(_ node: V, _ colour: V) -> V { .vNull }
 func uiWebOnLoaded(_ node: V, _ f: V) -> V { .vNull }
+func uiWebOnAddress(_ node: V, _ f: V) -> V { .vNull }
+func uiWebStopAt(_ node: V, _ on: V, _ f: V) -> V { .vNull }
+func uiWebFresh(_ node: V, _ on: V) -> V { .vNull }
 func uiWebScheme(_ scheme: V) -> V { .vNull }
 func uiWebRun(_ node: V, _ script: V) -> V { .vNull }
 func uiWebAsk(_ node: V, _ id: V, _ request: V) -> V { .vBool(false) }

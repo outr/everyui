@@ -333,6 +333,20 @@ class SGNode
 @native object uiWebOnLoaded {
   def apply(node: SGNode, f: () => Unit): Unit = native.value
 }
+/** Told the page's address as each navigation of its top document commits (WebView.address); never a sandboxed one's. */
+@native object uiWebOnAddress {
+  def apply(node: SGNode, f: String => Unit): Unit = native.value
+}
+/** Asked (`on`) of each address the page's top document is about to go to, before anything is sent there: true, and it
+  * does not go (WebView.stopAt). */
+@native object uiWebStopAt {
+  def apply(node: SGNode, on: Boolean, f: String => Boolean): Unit = native.value
+}
+/** The page in a data store of its own, kept in memory alone and gone with it (WebView.fresh), or back in the shared one:
+  * nothing is loaded in it until the next uiWebLoad. */
+@native object uiWebFresh {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
 /** The colour scheme ("light" or "dark") sandboxed pages' framing documents are in: the theme's, put on each shown. */
 @native object uiWebScheme {
   def apply(scheme: String): Unit = native.value

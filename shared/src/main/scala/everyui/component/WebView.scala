@@ -28,15 +28,15 @@ class WebView(bridge: String, supplied: RenderNode = null)
   onDispose(() => this.node.releaseWeb())
   this.node.onWebDownload(d => onDownload().fold(d.save())(f => f(d)))
 
-  /** The address showing. Setting it again goes there again. A sound or a video the engine here cannot play
+  /** The address to show (where its page has gone since is `address`). Setting it again goes there again. A sound or a video the engine here cannot play
     * (`Platform.canPlay(type, PlayIn.WebView)`, its type told by `Files.typeOf`: a `Files.source`'s as given, else by
     * its extension) is not loaded: `problem` says so, and the view shows it in words where it has an engine. */
   lazy val source: Prop[String] = own(new Prop[String]("", url => show(url)))
 
   private val troubled: Var[Option[WebProblem]] = own(Var[Option[WebProblem]](None))
   /** Why what `source` holds is not shown, where that is known before it loads: `WebProblem.CannotPlay` with its type;
-    * `WebProblem.TooLarge` where it is larger than `WebView.largestSource`. None while it shows. The same on every
-    * platform. */
+    * `WebProblem.TooLarge` where it is larger than `WebView.largestSource`; `WebProblem.NotFresh` where it was to be
+    * shown `fresh` and cannot be here. None while it shows. The same on every platform. */
   val problem: Val[Option[WebProblem]] = own(Val(troubled()))
 
   // what the engine has said of the document `source` last gave it; where there is no engine to say it (a Roku, an
@@ -55,32 +55,121 @@ class WebView(bridge: String, supplied: RenderNode = null)
     * whether it loaded or failed to, since either way the engine has done all it will; true throughout where no engine
     * shows a page. A sandbox changed, which loads the page again, does not set it back. */
   val loaded: Val[Boolean] = own(Val(done()))
-  this.node.onWebPainted(() => drew @= true)
+  // a navigation taken (`stopAt`) before the page had drawn anything: there is nothing to wait for (`painted` and
+  // `loaded` true), and nothing of a page's to put on black
+  private val blank: Var[Boolean] = own(Var(false))
+  this.node.onWebPainted(() => {
+    blank @= false
+    drew @= true
+  })
   this.node.onWebLoaded(() => {
     drew @= true
     done @= true
+  })
+
+  private val at: Var[String] = own(Var(""))
+  // whether the page is sandboxed: framed, its own address out of reach
+  private var apart: Boolean = false
+  /** Where the page has gone: its top document's address, told as each navigation commits (the engine has the answer and
+    * begins to show it): a redirect's last address, a link's, a form's, back and forward, and what the page's script puts
+    * there without loading anything (`pushState`, a fragment), as the engine says them. "" before the first, and wherever
+    * it cannot be said: where `WebView.followsAddress` is false, of a sandboxed page (it is framed: the top document is
+    * EveryUI's own, and a frame of another origin says nothing of where it is), and while a `problem` is shown in its
+    * place. A page of the app's own (a path, a `Files.source`, a `data:` address) is said as `source` gave it, never at an
+    * address of EveryUI's own that its engine is handed for it. A new `source` leaves it until that commits. What a page
+    * passes through on its way (a redirect's hops) is not told; `stopAt` is asked of them. It may hold a one-time code:
+    * log none of it. CONSUMING.md, "A sign-in in a WebView". (0.1.111) */
+  val address: Val[String] = own(Val(at()))
+  this.node.onWebAddress(url => if (!apart && troubled().isEmpty) {
+    blank @= false
+    at @= url
   })
 
   // What the view shows behind its page where it is not `clear`: the theme's background until the page has painted, so
   // a view waiting on a page that is slow to come is the app's own ground and not a black hole, following the theme as
   // it changes; black once it has, as a page drawing no ground of its own (a video's letterbox) always had. A page that
   // draws its own ground covers either.
-  private val ground: Val[Color] = own(Val(if (drew()) Color.Black else everyui.theme.Theme.background()))
+  private val ground: Val[Color] = own(Val(if (drew() && !blank()) Color.Black else everyui.theme.Theme.background()))
   this.node.setWebGround(Val.untracked(ground()))
   follow(ground, (c: Color) => this.node.setWebGround(c))
 
   private def show(url: String): Unit = {
     if (this.node.webReportsLoads()) {
+      blank @= false
       drew @= false
       done @= false
     }
+    val unkept: Option[WebProblem] =
+      if (!wantsFresh) None else notHad.orElse(WebView.whyNotFresh).map(why => WebProblem.NotFresh(why))
     val unplayable = Files.typeOf(url).filter(t => MediaTypes.isMedia(t) && !everyui.render.Platform.canPlay(t, PlayIn.WebView))
-    val trouble: Option[WebProblem] = unplayable.map(kind => WebProblem.CannotPlay(kind)).orElse {
+    val trouble: Option[WebProblem] = unkept.orElse(unplayable.map(kind => WebProblem.CannotPlay(kind))).orElse {
       val limit = WebView.largestSource
       WebView.sizeOf(url).filter(_ > limit).map(bytes => WebProblem.TooLarge(bytes, limit))
     }
     troubled @= trouble
+    if (trouble.nonEmpty) at @= ""
     this.node.setWebSource(trouble.fold(url)(t => WebView.said(t.words)))
+  }
+
+  /** The page in a profile of its own, for a sign-in that is to leave nothing behind: off (the default), the app's pages
+    * share one, whose cookies and storage may last; on, this view's page has cookies, storage and a cache that no other
+    * view has, begun empty and gone as the view is taken apart (`dispose`). In memory on Qt and iOS; Android's web view
+    * has no such profile, and keeps one on the disk while the view lives (CONSUMING.md). Set it first, before anything
+    * else of the view's: turned on or off after `source`, the page is loaded again. Where a page cannot be shown so
+    * (`WebView.whyNotFresh`) it is not shown at all, never in the shared profile instead: `problem` is
+    * `WebProblem.NotFresh`. (0.1.111) */
+  lazy val fresh: Prop[Boolean] = own(new Prop[Boolean](false, f => {
+    wantsFresh = f
+    notHad = None
+    this.node.setWebFresh(f && WebView.whyNotFresh.isEmpty, why => {
+      notHad = Some(why)
+      if (source().nonEmpty) show(source())
+    })
+    if (source().nonEmpty) show(source())
+  }))
+  private var wantsFresh: Boolean = false
+  // why the engine, which should have had one, could not make a profile of the page's own after all
+  private var notHad: Option[String] = None
+
+  /** The navigations the app takes for itself: asked of each address the page's top document is about to go to, before
+    * anything is sent there, and where it answers true nothing is: the address is not loaded, the page stays as it was,
+    * and `address` with it. So a sign-in that ends at a known address is finished by the app, the one-time code in that
+    * address never sent to its site:
+    * {{{
+    *   view.stopAt @= Some(url => if (!url.startsWith("https://example.com/done?")) false else {
+    *     finish(url)      // may take the view apart, here
+    *     true
+    *   })
+    * }}}
+    * Asked of links, forms, script's (`location = …`), redirects' every hop, a new window that would take the page's
+    * place, and an address of an app's own scheme (`myapp://done`); not of `source` itself, which is the app's own (but of
+    * where it redirects), nor of the page's frames, of what changes the address without loading (`pushState`, a fragment:
+    * `address` tells those), or of a sandboxed page, whose navigations are its frame's. Asked on the thread that draws, and
+    * the engine waits on the answer: answer at once. One that throws is taken for true, so nothing is sent by mistake. A
+    * navigation taken ends the wait for the page (`loaded`), there being nothing more to come. Where
+    * `WebView.stopsNavigations` is false it is never asked. On Android a few navigations are not told of in time:
+    * CONSUMING.md, "A sign-in in a WebView". (0.1.111) */
+  lazy val stopAt: Prop[Option[String => Boolean]] = own(new Prop[Option[String => Boolean]](None, f =>
+    this.node.setWebStopAt(if (f.isEmpty) None else Some((url: String) => taken(url)))))
+
+  private def taken(url: String): Boolean = if (takenApart) true else {
+    val stop = answered(url)
+    if (stop && !takenApart) {
+      if (!drew()) blank @= true
+      drew @= true
+      done @= true
+    }
+    stop
+  }
+
+  // what the app answers of `url`; true where it throws, and what it threw is not said, as its words may hold the address
+  private def answered(url: String): Boolean = {
+    try stopAt().exists(f => f(url))
+    catch {
+      case _: Throwable =>
+        everyui.render.Platform.log("[webview] stopAt failed, and the navigation it was asked of was stopped")
+        true
+    }
   }
 
   /** Who the page is told is asking, where the engine lets it be said: set before `source`, since it goes with the
@@ -94,7 +183,11 @@ class WebView(bridge: String, supplied: RenderNode = null)
     * only honours it as a page loads. A sandboxed page is neither told (`run`) nor heard (`hear`), unless the app
     * asks to hear it (`hearSandboxed`). What each engine honours of it: CONSUMING.md, WebView; where there is no
     * engine it is ignored, as the view is. */
-  lazy val sandbox: Prop[Option[Set[String]]] = own(new Prop[Option[Set[String]]](None, s => this.node.setWebSandbox(s)))
+  lazy val sandbox: Prop[Option[Set[String]]] = own(new Prop[Option[Set[String]]](None, s => {
+    apart = s.nonEmpty
+    if (apart) at @= ""
+    this.node.setWebSandbox(s)
+  }))
 
   /** Whether nothing of its own is behind the page: off (the default), the view is the theme's background until its
     * page has painted (`painted`), and a page that draws no ground of its own shows on black after, as a video's
@@ -175,6 +268,21 @@ object WebView {
   def seenThrough: Boolean = whyNotSeenThrough.isEmpty
   /** Why what is behind a view does not show through it here, None where it does (`seenThrough`). */
   def whyNotSeenThrough: Option[String] = everyui.render.Platform.webNotSeenThrough()
+
+  /** Whether a view says where its page has gone (`address`) on this platform: Qt, Android and iOS. Not the web, where
+    * the page is a frame, and one of another origin does not say where it is; nor where no engine shows a page (the JavaFX
+    * desktop, a Roku, an Apple TV, a Qt app built without everyui-qt-web). (0.1.111) */
+  def followsAddress: Boolean = everyui.render.Platform.webFollowsAddress()
+
+  /** Whether a view asks the app of its page's navigations and stops those it takes (`stopAt`) on this platform: where
+    * `followsAddress` is true. (0.1.111) */
+  def stopsNavigations: Boolean = everyui.render.Platform.webStopsNavigations()
+
+  /** Why a page cannot be shown in a profile of its own (`fresh`) here, None where it can: Qt, iOS, and Android where the
+    * device's web view has profiles (`WebViewFeature.MULTI_PROFILE`) and the app has androidx.webkit. On the web a frame has
+    * the browser's cookies; elsewhere no engine shows a page. On Android the first asking loads the engine, on the thread
+    * that asks. (0.1.111) */
+  def whyNotFresh: Option[String] = everyui.render.Platform.webNotFresh()
 
   /** How many bytes `url` holds, where that is known without loading it (`largestSource`): a `Files.source`'s size, a
     * `data:` address's length; None for anything the engine fetches itself. */

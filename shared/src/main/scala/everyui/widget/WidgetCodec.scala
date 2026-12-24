@@ -139,6 +139,15 @@ object WidgetCodec {
       out.append('z')
       number(scale, out)
       write(inner, out)
+    // a widget kept is drawn again with nothing moving, and the text stays one that every version reads
+    case WidgetNode.Animated(_, inner) => write(inner, out)
+    // letters of their own too (0.1.111). A version before them, which an app gone back to has, reads a tree with one as
+    // nothing kept, and draws the widget from its content: better than rows run together or at other heights
+    case WidgetNode.Divider => out.append('d')
+    case WidgetNode.Heightened(least, inner) =>
+      out.append('h')
+      number(least, out)
+      write(inner, out)
   }
 
   private def nodes(parts: Vector[WidgetNode], out: StringBuilder): Unit = {
@@ -254,6 +263,11 @@ object WidgetCodec {
       val (scale, a) = numberAt(text, at + 1)
       val (inner, b) = node(text, a)
       (WidgetNode.Scaled(scale, inner), b)
+    case 'd' => (WidgetNode.Divider, at + 1)
+    case 'h' =>
+      val (least, a) = numberAt(text, at + 1)
+      val (inner, b) = node(text, a)
+      (WidgetNode.Heightened(least, inner), b)
     case other => throw new IllegalArgumentException("node " + other)
   }
 

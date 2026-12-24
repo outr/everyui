@@ -1,5 +1,6 @@
 package everyui.qt
 
+import everyui.component.Container
 import everyui.render.Nodes
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
@@ -52,6 +53,36 @@ class QtPopupSpec extends AnyWordSpec with Matchers with OnQtThread {
       Abi.eui_get_str(box.sg, Ids.Info) shouldBe ""
       box.dispose()
       pump()
+    }
+
+    "leave what is made after it hearing the pointer over it" in OnQtThread.run {
+      Abi.eui_window(0L, 800, 600, 1)
+      val popped = Nodes.container()
+      Abi.eui_popup(popped.sg, 40, 40, 120, 80, 1)
+      pump(200.0)
+      Abi.eui_popup(popped.sg, 0, 0, 0, 0, 0)
+      pump(200.0)
+      popped.dispose()
+      val after = new Container {
+        size.width @= 200.0
+        size.height @= 100.0
+      }
+      var moves = 0
+      after.event.pointer.move.attach(_ => moves += 1)
+      everyui.ui.children += after
+      pump()
+      try {
+        (1 to 8).foreach { i =>
+          Abi.eui_test_window_pointer(2, after.absoluteLeft + 20.0 * i, after.absoluteTop + 50.0, 0, 0)
+          pump(5.0)
+        }
+        moves should be >= 8
+      } finally {
+        Abi.eui_test_window_pointer(6, 0.0, 0.0, 0, 0)
+        everyui.ui.children -= after
+        after.dispose()
+        pump()
+      }
     }
   }
 }

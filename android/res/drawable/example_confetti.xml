@@ -1,0 +1,748 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The example's effect over a notice (everyui.app.OpenNotice): a ring and confetti from the start of its first row,
+     whose middle is 75.5 dp down (a heading of 44, a line of 1, half a row of 61), and a flash along the lines over its
+     first three rows, at 44, 106 and 168 dp, which shows whether the two fall together. It plays once, for 1.3 seconds
+     (everyuiNoticeEffects in build.sbt), and ends with nothing showing. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:aapt="http://schemas.android.com/aapt">
+  <aapt:attr name="android:drawable">
+    <vector
+      android:width="600dp"
+      android:height="280dp"
+      android:viewportWidth="600"
+      android:viewportHeight="280">
+      <path android:name="lines" android:pathData="M0,44.5h600M0,106.5h600M0,168.5h600" android:strokeColor="#22C55E"
+        android:strokeWidth="1" android:strokeAlpha="0" />
+      <group android:translateY="13.5">
+      <group android:name="ring" android:translateX="14" android:translateY="62" android:scaleX="0" android:scaleY="0">
+        <path android:name="ring_line" android:pathData="M-90,0a90,90 0 1,0 180,0a90,90 0 1,0 -180,0" android:strokeColor="#22C55E"
+          android:strokeWidth="6" android:strokeAlpha="0" />
+      </group>
+      <group android:name="bit1" android:translateX="14" android:translateY="62">
+        <path android:name="bit1_fill" android:pathData="M-2.6,-1.3h5.1v2.6h-5.1z" android:fillColor="#FFD54A" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit2" android:translateX="14" android:translateY="62">
+        <path android:name="bit2_fill" android:pathData="M-2.9,0a2.9,2.9 0 1,0 5.7,0a2.9,2.9 0 1,0 -5.7,0" android:fillColor="#FF5CA8" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit3" android:translateX="14" android:translateY="62">
+        <path android:name="bit3_fill" android:pathData="M-3.5,-1.8h7.0v3.5h-7.0z" android:fillColor="#0EA5E9" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit4" android:translateX="14" android:translateY="62">
+        <path android:name="bit4_fill" android:pathData="M-3.9,0a3.9,3.9 0 1,0 7.8,0a3.9,3.9 0 1,0 -7.8,0" android:fillColor="#A855F7" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit5" android:translateX="14" android:translateY="62">
+        <path android:name="bit5_fill" android:pathData="M-3.7,-1.9h7.5v3.7h-7.5z" android:fillColor="#22C55E" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit6" android:translateX="14" android:translateY="62">
+        <path android:name="bit6_fill" android:pathData="M-2.9,0a2.9,2.9 0 1,0 5.8,0a2.9,2.9 0 1,0 -5.8,0" android:fillColor="#FFD54A" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit7" android:translateX="14" android:translateY="62">
+        <path android:name="bit7_fill" android:pathData="M-3.8,-1.9h7.7v3.8h-7.7z" android:fillColor="#FF5CA8" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit8" android:translateX="14" android:translateY="62">
+        <path android:name="bit8_fill" android:pathData="M-2.4,0a2.4,2.4 0 1,0 4.8,0a2.4,2.4 0 1,0 -4.8,0" android:fillColor="#0EA5E9" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit9" android:translateX="14" android:translateY="62">
+        <path android:name="bit9_fill" android:pathData="M-3.9,-2.0h7.8v3.9h-7.8z" android:fillColor="#A855F7" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit10" android:translateX="14" android:translateY="62">
+        <path android:name="bit10_fill" android:pathData="M-4.2,0a4.2,4.2 0 1,0 8.5,0a4.2,4.2 0 1,0 -8.5,0" android:fillColor="#22C55E" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit11" android:translateX="14" android:translateY="62">
+        <path android:name="bit11_fill" android:pathData="M-2.4,-1.2h4.7v2.4h-4.7z" android:fillColor="#FFD54A" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit12" android:translateX="14" android:translateY="62">
+        <path android:name="bit12_fill" android:pathData="M-3.8,0a3.8,3.8 0 1,0 7.6,0a3.8,3.8 0 1,0 -7.6,0" android:fillColor="#FF5CA8" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit13" android:translateX="14" android:translateY="62">
+        <path android:name="bit13_fill" android:pathData="M-2.2,-1.1h4.3v2.2h-4.3z" android:fillColor="#0EA5E9" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit14" android:translateX="14" android:translateY="62">
+        <path android:name="bit14_fill" android:pathData="M-3.2,0a3.2,3.2 0 1,0 6.5,0a3.2,3.2 0 1,0 -6.5,0" android:fillColor="#A855F7" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit15" android:translateX="14" android:translateY="62">
+        <path android:name="bit15_fill" android:pathData="M-4.4,-2.2h8.8v4.4h-8.8z" android:fillColor="#22C55E" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit16" android:translateX="14" android:translateY="62">
+        <path android:name="bit16_fill" android:pathData="M-2.7,0a2.7,2.7 0 1,0 5.3,0a2.7,2.7 0 1,0 -5.3,0" android:fillColor="#FFD54A" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit17" android:translateX="14" android:translateY="62">
+        <path android:name="bit17_fill" android:pathData="M-3.7,-1.9h7.4v3.7h-7.4z" android:fillColor="#FF5CA8" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit18" android:translateX="14" android:translateY="62">
+        <path android:name="bit18_fill" android:pathData="M-3.8,0a3.8,3.8 0 1,0 7.7,0a3.8,3.8 0 1,0 -7.7,0" android:fillColor="#0EA5E9" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit19" android:translateX="14" android:translateY="62">
+        <path android:name="bit19_fill" android:pathData="M-3.0,-1.5h5.9v3.0h-5.9z" android:fillColor="#A855F7" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit20" android:translateX="14" android:translateY="62">
+        <path android:name="bit20_fill" android:pathData="M-3.6,0a3.6,3.6 0 1,0 7.2,0a3.6,3.6 0 1,0 -7.2,0" android:fillColor="#22C55E" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit21" android:translateX="14" android:translateY="62">
+        <path android:name="bit21_fill" android:pathData="M-3.1,-1.6h6.2v3.1h-6.2z" android:fillColor="#FFD54A" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit22" android:translateX="14" android:translateY="62">
+        <path android:name="bit22_fill" android:pathData="M-2.7,0a2.7,2.7 0 1,0 5.5,0a2.7,2.7 0 1,0 -5.5,0" android:fillColor="#FF5CA8" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit23" android:translateX="14" android:translateY="62">
+        <path android:name="bit23_fill" android:pathData="M-2.9,-1.5h5.8v2.9h-5.8z" android:fillColor="#0EA5E9" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit24" android:translateX="14" android:translateY="62">
+        <path android:name="bit24_fill" android:pathData="M-2.0,0a2.0,2.0 0 1,0 4.1,0a2.0,2.0 0 1,0 -4.1,0" android:fillColor="#A855F7" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit25" android:translateX="14" android:translateY="62">
+        <path android:name="bit25_fill" android:pathData="M-2.8,-1.4h5.6v2.8h-5.6z" android:fillColor="#22C55E" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit26" android:translateX="14" android:translateY="62">
+        <path android:name="bit26_fill" android:pathData="M-3.1,0a3.1,3.1 0 1,0 6.1,0a3.1,3.1 0 1,0 -6.1,0" android:fillColor="#FFD54A" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit27" android:translateX="14" android:translateY="62">
+        <path android:name="bit27_fill" android:pathData="M-3.0,-1.5h6.0v3.0h-6.0z" android:fillColor="#FF5CA8" android:fillAlpha="0" />
+      </group>
+      <group android:name="bit28" android:translateX="14" android:translateY="62">
+        <path android:name="bit28_fill" android:pathData="M-4.5,0a4.5,4.5 0 1,0 8.9,0a4.5,4.5 0 1,0 -8.9,0" android:fillColor="#0EA5E9" android:fillAlpha="0" />
+      </group>
+      </group>
+    </vector>
+  </aapt:attr>
+  <target android:name="lines">
+    <aapt:attr name="android:animation">
+      <objectAnimator android:propertyName="strokeAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="300"
+        android:duration="900" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+    </aapt:attr>
+  </target>
+  <target android:name="ring">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="scaleX" android:valueFrom="0.05" android:valueTo="1" android:startOffset="0"
+          android:duration="650" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="scaleY" android:valueFrom="0.05" android:valueTo="1" android:startOffset="0"
+          android:duration="650" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="ring_line">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="strokeAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="0"
+          android:duration="650" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit1">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="0.1" android:startOffset="62"
+          android:duration="1012" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="-25.4" android:startOffset="62"
+          android:duration="1012" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="440" android:startOffset="62"
+          android:duration="1012" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit1_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="62"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="669"
+          android:duration="404" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit2">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="24.8" android:startOffset="5"
+          android:duration="1199" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="21.0" android:startOffset="5"
+          android:duration="1199" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-263" android:startOffset="5"
+          android:duration="1199" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit2_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="5"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="724"
+          android:duration="479" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit3">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="56.2" android:startOffset="20"
+          android:duration="1115" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="-17.1" android:startOffset="20"
+          android:duration="1115" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="227" android:startOffset="20"
+          android:duration="1115" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit3_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="20"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="689"
+          android:duration="446" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit4">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="62.2" android:startOffset="31"
+          android:duration="917" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="-5.2" android:startOffset="31"
+          android:duration="917" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-206" android:startOffset="31"
+          android:duration="917" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit4_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="31"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="581"
+          android:duration="366" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit5">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="129.2" android:startOffset="36"
+          android:duration="1004" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="-59.3" android:startOffset="36"
+          android:duration="1004" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="413" android:startOffset="36"
+          android:duration="1004" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit5_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="36"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="638"
+          android:duration="401" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit6">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="71.6" android:startOffset="46"
+          android:duration="1082" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="26.9" android:startOffset="46"
+          android:duration="1082" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-420" android:startOffset="46"
+          android:duration="1082" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit6_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="46"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="695"
+          android:duration="432" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit7">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="101.7" android:startOffset="72"
+          android:duration="1167" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="4.7" android:startOffset="72"
+          android:duration="1167" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="194" android:startOffset="72"
+          android:duration="1167" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit7_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="72"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="772"
+          android:duration="466" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit8">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="102.7" android:startOffset="11"
+          android:duration="1024" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="37.7" android:startOffset="11"
+          android:duration="1024" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-295" android:startOffset="11"
+          android:duration="1024" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit8_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="11"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="625"
+          android:duration="409" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit9">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="113.3" android:startOffset="57"
+          android:duration="1168" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="38.8" android:startOffset="57"
+          android:duration="1168" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="195" android:startOffset="57"
+          android:duration="1168" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit9_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="57"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="757"
+          android:duration="467" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit10">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="168.7" android:startOffset="60"
+          android:duration="898" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="31.9" android:startOffset="60"
+          android:duration="898" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-232" android:startOffset="60"
+          android:duration="898" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit10_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="60"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="598"
+          android:duration="359" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit11">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="178.0" android:startOffset="24"
+          android:duration="1176" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="49.3" android:startOffset="24"
+          android:duration="1176" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="224" android:startOffset="24"
+          android:duration="1176" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit11_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="24"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="729"
+          android:duration="470" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit12">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="130.5" android:startOffset="29"
+          android:duration="1134" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="66.4" android:startOffset="29"
+          android:duration="1134" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-451" android:startOffset="29"
+          android:duration="1134" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit12_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="29"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="709"
+          android:duration="453" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit13">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="298.2" android:startOffset="16"
+          android:duration="937" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="62.1" android:startOffset="16"
+          android:duration="937" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="459" android:startOffset="16"
+          android:duration="937" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit13_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="16"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="578"
+          android:duration="374" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit14">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="199.5" android:startOffset="31"
+          android:duration="1102" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="64.9" android:startOffset="31"
+          android:duration="1102" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-368" android:startOffset="31"
+          android:duration="1102" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit14_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="31"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="692"
+          android:duration="440" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit15">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="277.6" android:startOffset="35"
+          android:duration="1091" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="84.6" android:startOffset="35"
+          android:duration="1091" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="318" android:startOffset="35"
+          android:duration="1091" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit15_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="35"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="689"
+          android:duration="436" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit16">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="247.0" android:startOffset="61"
+          android:duration="892" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="104.9" android:startOffset="61"
+          android:duration="892" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-367" android:startOffset="61"
+          android:duration="892" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit16_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="61"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="596"
+          android:duration="356" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit17">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="145.7" android:startOffset="38"
+          android:duration="1094" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="109.9" android:startOffset="38"
+          android:duration="1094" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="395" android:startOffset="38"
+          android:duration="1094" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit17_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="38"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="694"
+          android:duration="437" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit18">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="129.6" android:startOffset="6"
+          android:duration="1021" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="110.6" android:startOffset="6"
+          android:duration="1021" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-376" android:startOffset="6"
+          android:duration="1021" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit18_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="6"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="618"
+          android:duration="408" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit19">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="183.3" android:startOffset="43"
+          android:duration="1183" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="154.6" android:startOffset="43"
+          android:duration="1183" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="248" android:startOffset="43"
+          android:duration="1183" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit19_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="43"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="752"
+          android:duration="473" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit20">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="193.7" android:startOffset="56"
+          android:duration="941" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="179.4" android:startOffset="56"
+          android:duration="941" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-463" android:startOffset="56"
+          android:duration="941" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit20_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="56"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="620"
+          android:duration="376" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit21">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="231.1" android:startOffset="78"
+          android:duration="1169" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="201.8" android:startOffset="78"
+          android:duration="1169" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="395" android:startOffset="78"
+          android:duration="1169" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit21_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="78"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="779"
+          android:duration="467" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit22">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="94.8" android:startOffset="3"
+          android:duration="1187" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="138.2" android:startOffset="3"
+          android:duration="1187" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-234" android:startOffset="3"
+          android:duration="1187" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit22_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="3"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="715"
+          android:duration="474" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit23">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="113.0" android:startOffset="9"
+          android:duration="1190" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="172.4" android:startOffset="9"
+          android:duration="1190" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="204" android:startOffset="9"
+          android:duration="1190" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit23_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="9"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="723"
+          android:duration="476" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit24">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="141.1" android:startOffset="59"
+          android:duration="1123" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="228.3" android:startOffset="59"
+          android:duration="1123" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-342" android:startOffset="59"
+          android:duration="1123" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit24_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="59"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="732"
+          android:duration="449" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit25">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="93.6" android:startOffset="71"
+          android:duration="1119" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="213.3" android:startOffset="71"
+          android:duration="1119" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="205" android:startOffset="71"
+          android:duration="1119" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit25_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="71"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="742"
+          android:duration="447" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit26">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="53.1" android:startOffset="13"
+          android:duration="1196" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="174.4" android:startOffset="13"
+          android:duration="1196" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-418" android:startOffset="13"
+          android:duration="1196" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit26_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="13"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="730"
+          android:duration="478" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit27">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="69.6" android:startOffset="58"
+          android:duration="1032" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="241.0" android:startOffset="58"
+          android:duration="1032" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="336" android:startOffset="58"
+          android:duration="1032" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit27_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="58"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="677"
+          android:duration="412" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit28">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="translateX" android:valueFrom="14" android:valueTo="-10.9" android:startOffset="74"
+          android:duration="961" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="translateY" android:valueFrom="62" android:valueTo="235.4" android:startOffset="74"
+          android:duration="961" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+        <objectAnimator android:propertyName="rotation" android:valueFrom="0" android:valueTo="-436" android:startOffset="74"
+          android:duration="961" android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quint" />
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="bit28_fill">
+    <aapt:attr name="android:animation">
+      <set android:ordering="together">
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="74"
+          android:duration="30" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+        <objectAnimator android:propertyName="fillAlpha" android:valueFrom="1" android:valueTo="0" android:startOffset="650"
+          android:duration="384" android:valueType="floatType" android:interpolator="@android:interpolator/linear" />
+      </set>
+    </aapt:attr>
+  </target>
+</animated-vector>

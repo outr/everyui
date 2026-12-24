@@ -281,6 +281,10 @@ class RenderNode(val sg: SGNode) {
   def onWebPainted(f: () => Unit): Unit = ()
   def onWebLoaded(f: () => Unit): Unit = ()
   def setWebGround(ground: everyui.Color): Unit = ()
+  // where the page has gone, what it may go to, a profile of its own (WebView.address, stopAt, fresh): no engine here
+  def onWebAddress(f: String => Unit): Unit = ()
+  def setWebStopAt(f: Option[String => Boolean]): Unit = ()
+  def setWebFresh(on: Boolean, refused: String => Unit): Unit = ()
   // ---- a rich document's editing surface: none here yet (Platform.richEditing); the editor edits its Markdown ----
   def setRichDoc(doc: everyui.rich.RichDoc, selection: everyui.rich.RichRange): Unit = ()
   def setRichLook(look: everyui.rich.RichLook, placeholder: String, readOnly: Boolean): Unit = ()
@@ -1001,6 +1005,11 @@ object Platform {
   def embeds(): Boolean = false
   /** Why what is behind a WebView does not show through it (`WebView.seenThrough`): a Roku has no web engine. */
   def webNotSeenThrough(): Option[String] = Some("a Roku has no web engine")
+  /** Whether a WebView says where its page has gone and asks of where it goes (`WebView.followsAddress`,
+    * `stopsNavigations`), and why it has no profile of its own (`whyNotFresh`): no engine shows a page here. */
+  def webFollowsAddress(): Boolean = false
+  def webStopsNavigations(): Boolean = false
+  def webNotFresh(): Option[String] = Some("a Roku has no web engine")
   /** The same of an embed's guest (`Embed.seenThrough`). */
   def embedNotSeenThrough(): Option[String] = Some("a Roku has no web engine")
 

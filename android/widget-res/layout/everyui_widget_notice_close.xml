@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A part of a notice's column that rises into the place of one that went, which folds up under it
+     (everyui.widget.WidgetMotion.Close). It is as high as the part alone: the other's margin gives back its height. The other
+     is out of sight but while it folds, as in everyui_widget_notice_leave. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:clipChildren="false">
+  <FrameLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="-2000dp"
+    android:clipChildren="false"
+    android:layoutAnimation="@anim/everyui_widget_fold_each">
+    <LinearLayout
+      android:id="@+id/everyui_widget_ghost"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:clipChildren="false"
+      android:clipToPadding="false"
+      android:importantForAccessibility="noHideDescendants"
+      android:orientation="vertical"
+      android:translationY="-10000px" />
+  </FrameLayout>
+  <LinearLayout
+    android:id="@+id/everyui_widget_rising"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:layoutAnimation="@anim/everyui_widget_rise_each"
+    android:orientation="vertical" />
+</FrameLayout>

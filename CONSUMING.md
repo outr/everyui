@@ -7163,13 +7163,14 @@ object AppBackground extends BackgroundApp {
 }
 ```
 
-- **`view`** (`NoticeView(collapsed, expanded, smaller)`): any `WidgetNode`. `WidgetTap.Open(path)` opens the app
+- **`view`** (`NoticeView(collapsed, expanded, smaller, effect, effectOnRows)`): any `WidgetNode`. `WidgetTap.Open(path)` opens the app
   there; `WidgetTap.Action(name, args)` runs `onNoticeAction(tag, name, args)` with the app left closed. A row's press
   leaves the notification standing (the app updates it, or closes it with `Push.close(tag)`); a press anywhere else is
   the notice's `tap`, and takes it away. Pictures are bundled icons alone, `Icon` or `Disc`, at most 48 points and
   twelve of them; one by address is left out. An `Items` is its first eight rows, unscrolled. The colours are EveryUI's
   light and dark ones on Android's own ground, with the accent and danger of `Widgets.light` and `Widgets.dark`.
   A notice of a conversation (`conversation`) keeps the conversation's look, and its view is not drawn.
+  Parts of it can move, and an `effect` play over it: [0.1.111](#what-moves-in-a-notice-android-01111).
 - **The room is small, and Android's to give**: 48 dp closed, and open as little as 252 dp, five pressed rows of 48
   (give their column `gap = 0`, which is no gap at all). `smaller` are lesser versions tried in order where `expanded`
   does not fit with 8 dp to spare, and where none does, the last of them loses its last parts, whole rows, never cut
@@ -7293,6 +7294,92 @@ override def onNoticeReply(notice: String, action: String, args: Map[String, Str
 `demo=notices&post=open` opens in place: a section, an item, Back, Archive (unlock first), and a Reply where typing
 "nothing", "fail" or "slow" tries a handler that shows nothing, fails, or is late.
 
+#### What moves in a notice (Android, 0.1.111)
+
+The parts of a notice's `view` can move as it is drawn, and an effect of the app's own can play once over it:
+
+```scala
+WidgetNode.Animated(WidgetMotion.FromEnd, WidgetNode.Column(heading +: rows))        // each row in, one after another
+WidgetNode.Animated(WidgetMotion.Pop, WidgetNode.Picture(tick, 28.0))                // one part, grown from nothing
+WidgetNode.Animated(WidgetMotion.Leave, row(m))                                      // thrown off, its place kept
+WidgetNode.Animated(WidgetMotion.Close(at = 2, ghost = row(m)), WidgetNode.Column(heading +: left))  // closing up
+NoticeView(collapsed, expanded, effect = Some("confetti"))                           // over the opened view
+```
+
+```scala
+// the build: res/drawable/confetti.xml, an animated-vector, and how long it plays
+everyuiNoticeEffects := Seq(AndroidEffect("confetti", milliseconds = 1300))
+```
+
+- **`FromStart`, `FromEnd`, `FromBelow`** bring a column's parts in one after another (a gap moves with the part under
+  it), and anything else as one. The sides are the line's own: the start is the right in Arabic or Hebrew. **`Pop`** and
+  **`Leave`** move what they are given as one. An `Animated` straight within another gives way to the outer one.
+- **`Close(at, ghost)`** is a list that has lost a row: show it without that row, `at` its place among the column's parts
+  (a heading counts), `ghost` the row as it was last drawn. What follows starts one of its own heights lower and rises,
+  the ghost folds up under the first of it, and what is above keeps still. It fits best where the rows are equally high.
+  Where the last part went there is nothing to rise, and the list is drawn plain.
+- **Each drawing plays what it has.** Android makes the view anew each time the notice is shown again by its tag, so what
+  is shown again without its `Animated` stands still. A row that is done with is therefore two drawings: the same list,
+  still, but for that row (a tick that pops, or the row leaving), and a moment later the list closing up:
+
+```scala
+list(still, instead = m -> doneRow(m, pops = true), effect = Some("confetti"))
+Task.async[Unit](go => Platform.after(1.2, () => go(()))).map(_ =>                   // within the handler's ten seconds
+  if (nothingElseWasShown) list(WidgetMotion.Close(place, doneRow(m, pops = false))))
+```
+
+- **An effect** is drawn at its vector's own size, never fitted: from the view's top left, a dp to a dp, and cut off at its
+  edges, so a line drawn 48 dp down falls 48 dp down on every phone. Draw it as wide as the widest (600 dp). It adds no
+  height, and is counted in none. It is drawn from the left in a language written from right to left too: where it begins
+  at a row's icon, leave it out there. Its vector says its size in dp (`android:width`, `android:height`; in the file, or
+  the drawable it names), it does not repeat, and it ends with nothing showing: after `milliseconds` Android shows nothing
+  of it. The build fails where the picture is missing, is no `animated-vector`, has no size or repeats without end.
+- **Nothing moves, and no effect plays, where the person has turned animations off** (Android's animator duration scale at
+  0, read as the notice is posted, the app open or closed) or the app has set `ReduceMotion.on` in that process: the view
+  is drawn plain, a `Leave` as the part it holds. A view is drawn without an effect it cannot draw (one not in the build),
+  and a motion that would take a view deeper than Android draws is left out, never what it moves. Neither changes the
+  view's height, nor which of `smaller` is shown.
+- **Opening the shade again plays nothing again.** A motion runs as Android first draws the view, once: with the shade
+  closed, or the notice not opened yet, that is when it is. Android does start an effect's vector again each time the shade
+  opens, so EveryUI shows it for its `milliseconds` alone, counted from the first time.
+- **What no app can stop**: Android makes every notification's view anew, and so plays it again, when the text size, the
+  display size, the wallpaper's colours or dark mode change, or its own interface starts again. EveryUI does not show a
+  notice again by itself to prevent it, since that would spoil a reply being typed. An app that minds shows the notice
+  once more, with nothing moving, a few seconds after, and never while it has a reply button.
+- **Android's edges**: the view is cut off at its own edges, so a last row that rises is cut until it is in. Android 7 and
+  later; elsewhere, and on a home-screen widget, the parts are drawn still.
+- `everyuiAndroidResources` writes each effect's layout, which names its picture, so nothing the build does drops or
+  renames it. An app that shrinks its resources by a tool of its own keeps `everyui_widget_*`.
+
+##### Lines between rows, and rows of one height (0.1.111)
+
+```scala
+def under(row: WidgetNode) = WidgetNode.Column(Vector(WidgetNode.Divider, WidgetNode.Heightened(61.0, row)), gap = 0.0)
+val list = WidgetNode.Column(WidgetNode.Heightened(44.0, heading) +: rows.map(under), gap = 0.0)
+NoticeView(collapsed, list, effect = Some("lines"), effectOnRows = true)
+// the lines are 44, 106, 168 and 230 dp from the view's top: 44 + 62 * i, a line's own 1 dp and a row's 61 being the 62
+```
+
+- **`WidgetNode.Divider`** is a line 1 dp high across the column it is in, the muted words' colour at 30%, in light and dark,
+  in a home-screen widget as in a notice. The column's gap is on both sides of it (0 for rows that touch it). In a row it
+  is nothing, and takes no gap. It moves with a column's entrance as any part does, and a view that loses its last parts
+  does not end with one.
+- **`WidgetNode.Heightened(least, node)`** is `node` at least `least` dp high, its parts in the middle. All of it is
+  counted in: a card's padding, and a pressed row's 48 dp, which is also the least such a row can be in an opened notice.
+  The tap and the card fill it. Larger words make it higher, at any size. Where a view goes as deep as Android draws, the
+  least height is left out, not what it holds.
+- **Where a part begins**: the least heights, the lines (1 dp) and the gaps (4, 8, 12 or 16) above it, summed. Android
+  draws whole pixels, and each least height takes up what those above lost to rounding, so a line is within half a pixel of
+  its sum however many rows are above it.
+- **`effectOnRows = true`** leaves the effect out where it would miss the rows: where a part with a least height came out
+  higher than it (measured as the notice is posted), and where `expanded` is not shown whole (one of `smaller`, or its last
+  parts left out). Without it an effect always plays.
+- **For `Close`**, make a row and its line one part, as `under` does, and the `ghost` too: each part rises by its own
+  height, and a line by itself would rise by 1 dp.
+
+`demo=notices&post=open` moves at every step: the sections from below, a list and an item from the end, Back from the
+start, a row's tick (a mark that pops, confetti, the list closing up) and an item's Archive (its row leaves).
+
 No flashing title: a changing tab title is the app's to do, if it wants one. `demo=platform` allows notices, shows one
 now or while away (tagged, so each replaces the last), and counts unread on the badge.
 
@@ -7412,6 +7499,11 @@ def draw(request: WidgetRequest): Task[WidgetNode] = {
 ```
 
 A kind that leaves out what would not fit (`WidgetRequest.width`, `height`) allows for its words' scale too.
+
+`WidgetNode.Animated` (0.1.111) is a notice's: a widget draws what it holds, standing still. `WidgetNode.Divider`, a line
+between a column's rows, and `WidgetNode.Heightened(least, node)`, a part at least so high, are drawn in both
+([0.1.111](#lines-between-rows-and-rows-of-one-height-01111)); a list (`Items`) given a least height still fills what its
+column leaves.
 
 The build declares them: the object, and each kind as the launcher knows it. sbt-everyui then writes a receiver for
 each kind, the manifest's entries (the receivers, the meta-data naming the object, the lists' tap activity, and the
@@ -9348,7 +9440,8 @@ The plugin's tasks, on every project:
 | `everyuiAndroidRules` | the Android backend's shrinker rules, out of everyui-android, for `AndroidApk.build`, with the widgets' where there are any |
 | `everyuiToolJavaOptions` | JVM options for the tools run in a `java` of their own: R8, L8 and bundletool (pass `javaOptions = everyuiToolJavaOptions.value` to `AndroidApk.build`) and EveryUI's compiler for Roku and Swift. `-Xmx8g -XX:+UseParallelGC -XX:ParallelGCThreads=4` by default; `-Deveryui.toolJavaOptions="-Xmx4g"` or `EVERYUI_TOOL_JAVA_OPTIONS` sets it for a whole build. R8 shrinks with four threads (`-Deveryui.r8Threads=n` or `EVERYUI_R8_THREADS` for more), which on a 32-core machine took EveryUI's APK from 830 CPU-seconds to 600. Unbounded, a JVM takes a quarter of the machine's memory: R8 reached 21.5 GB on a 124 GB machine |
 | `everyuiAndroidManifest` | the manifest for `AndroidApk.build`: the app's own (`everyuiAndroidManifestSource`, `AndroidManifest.xml` under the project) as it is, or with its home-screen widgets' entries |
-| `everyuiAndroidResources` | the resources for `AndroidApk.build`: the app's own (`everyuiAndroidRes`, `res` under the project) as they are, or with EveryUI's widget layouts (`everyuiWidgetLayouts`, out of everyui-android), which a notice's own look is drawn with too (added where the app has widgets or names a `BackgroundApp`), and each widget's `appwidget-provider` |
+| `everyuiAndroidResources` | the resources for `AndroidApk.build`: the app's own (`everyuiAndroidRes`, `res` under the project) as they are, or with EveryUI's widget layouts (`everyuiWidgetLayouts`, out of everyui-android), which a notice's own look is drawn with too (added where the app has widgets or names a `BackgroundApp`), and each widget's `appwidget-provider`, and a layout for each of `everyuiNoticeEffects` |
+| `everyuiNoticeEffects` | the app's pictures that play once over a notice's own look on Android, a setting, none by default: `AndroidEffect(name, milliseconds)`, each an `animated-vector` among its drawables ([What moves in a notice](#what-moves-in-a-notice-android-01111), 0.1.111) |
 | `everyuiWidgets`, `everyuiWidgetKinds` | the app's home-screen widgets on Android, settings: none by default ([Home-screen widgets](#home-screen-widgets-everyuiwidget)) |
 | `everyuiBackground`, `everyuiBackgroundRules` | what runs with the app closed on Android: the `BackgroundApp` object, none by default, and the shrinker's rules for it ([With the app closed](#with-the-app-closed-everyuibackground)) |
 | `everyuiAndroidLibraries` | every Android archive among the project's dependencies, each once, opened: its classes (which the plugin puts on the compile classpath), its shrinker rules, and its resources where its classes read their own R class, for `AndroidApk.build`'s `libraries`, which dexes, applies and links them ([Android](#android)) |
@@ -12186,7 +12279,8 @@ app runs, so a layer built against an older Qt still has it): EveryUI puts the k
 own dialog (`QtWebAuth`): the account to sign in with where the key holds several for the site, its PIN (asked for,
 with the attempts left after a wrong one, or chosen and confirmed), the key to touch, and why it failed, with Try
 again where that can help; Cancel, or Escape, answers the page NotAllowedError. Qt WebEngine has no platform passkeys
-or phones of its own; for those, sign in through `Passkeys` (the browser, above).
+or phones of its own; for those, sign in through `Passkeys` (the browser, above). (Until 0.1.111 the dialog never came, in
+either renderer: the request was told and handed to nothing.)
 
 `demo=platform` makes a passkey and signs in with it, with options made on the page (`rp=<domain>` names the site),
 logging the credential's JSON.
@@ -12622,6 +12716,73 @@ Limits on Android:
 
 `demo=webview&src=<url>` shows a page; add `download=hook` to log each download (`webview download WebDownload(…)`)
 and save it, or `download=keep` to log it and save nothing.
+
+#### A sign-in in a WebView (0.1.111)
+
+An app can show another site's sign-in and finish by itself at the sign-in's last address, whose one-time code is then
+the app's alone: the site at that address is never sent it.
+
+```scala
+val page = new WebView("signIn")
+if (WebView.stopsNavigations && WebView.whyNotFresh.isEmpty) {
+  page.fresh @= true                       // first of all: a profile of its own, gone with the view
+  page.stopAt @= Some { url =>             // asked before anything is sent to url
+    if (!url.startsWith("https://example.com/done?")) false else {
+      box.children -= page
+      page.dispose()                       // the view may be taken apart here
+      finish(url)
+      true
+    }
+  }
+  page.source @= "https://example.com/sign-in"
+} else signInInTheBrowser()
+```
+
+- **`address`** (`Val[String]`) is the top document's address as each navigation commits: a redirect's last, a link's, a
+  form's, back, and what the page's script puts there (`pushState`, a fragment). "" before the first, for a sandboxed page
+  (its top document is EveryUI's own frame), while a `problem` shows, and where `WebView.followsAddress` is false. A page
+  of the app's own (a path, `Files.source`, `data:`) is said as `source` gave it. What an engine says of a page that
+  failed to load differs, so do not read a sign-in's end there: use `stopAt`.
+- **`stopAt`** (`Option[String => Boolean]`) is asked of each address the top document is about to go to; true takes it:
+  nothing is sent, the page and `address` stay as they were, and `loaded` turns true. Asked of links, forms, the script's
+  navigations, every hop of a redirect, a new window that would take the page's place, and schemes of an app's own
+  (`myapp://done`). Not of `source` itself (but of where it redirects), of frames in the page, of `pushState` and fragments,
+  or of a sandboxed page. It runs on the thread that draws and the engine waits: answer at once. One that throws takes
+  the navigation. A sign-in that ends by `pushState` never asks; watch `address` for that.
+- **`fresh`** gives the page cookies, storage and a cache of its own, begun empty, shared with no other view and gone as the
+  view is taken apart. Set it before anything else of the view's. It fails closed: where there can be no such profile
+  (`WebView.whyNotFresh` says why) the page is not loaded at all, never in the shared profile, and `problem` is
+  `WebProblem.NotFresh`, its words shown in the view.
+
+An address may hold a one-time code. EveryUI logs none, not in errors either; an app should not (`EVERYUI_QT_WEB_TRACE=1`,
+a check's own switch, logs what is loaded, of a fresh page its site alone).
+
+| | `address`, `stopAt` | `fresh` |
+|---|---|---|
+| Qt (with everyui-qt-web) | yes, under both renderers | in memory (an off-the-record profile) |
+| Android | yes, but for what is below | where the device's web view has profiles (`MULTI_PROFILE`) and the app has androidx.webkit; on the disk while the view lives |
+| iOS | yes | in memory (`WKWebsiteDataStore.nonPersistent()`) |
+| The web | no: a frame of another origin does not say where it is | no: a frame has the browser's cookies |
+| JavaFX, Roku, Apple TV, Qt without the module | no engine shows a page | no |
+
+- **What may slip through on Android.** Its web view asks an app of links, GET forms, script and redirects, but not of a
+  POST; EveryUI stops a form's POST as the engine comes to fetch it, on a thread of the engine's that waits for the
+  drawing thread's answer (ten seconds at most, then the navigation is stopped). Told by neither, and so sent: a redirect
+  that keeps a POST a POST (307, 308), and going back or forward in the page's history. The redirect after a posted form
+  that sign-ins use (302, 303) is asked of. `address` still says where any of them ended.
+- **Android's profile is on the disk.** Its web view has none in memory, so each fresh page's is a folder of the app's,
+  emptied as the view goes and deleted by a later run (the process that used one cannot delete it). One a killed app left
+  is deleted some seconds after its next start.
+- **An address for another program** (`mailto:`, another app's scheme) that `stopAt` does not take opens on Qt only within
+  five seconds of a press or a key in the app, so no page opens a program by itself. `stopAt` is asked of it either way.
+- **A form posted to a new window on Qt** is loaded in the page's place with GET once `stopAt` is set (under the quick
+  renderer it always was).
+- **Some sites refuse a browser in an app.** Google's sign-in does, and others may, by the engine's name or without
+  saying so; send those to the person's browser. A passkey made for a site is offered to a page here only as the platform's
+  engine allows it ("Pages in a WebView", under Passkeys); `fresh` changes nothing of that.
+
+On the Qt example, `--demo=signin` signs in at a site of its own on the loopback and finishes at an address that site is
+never sent.
 
 ## PdfView (`everyui.media.PdfView`)
 

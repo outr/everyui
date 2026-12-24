@@ -44,6 +44,19 @@ class WidgetCodecSpec extends AnyWordSpec with Matchers {
       val disc = WidgetNode.Picture(WidgetPicture.Disc(MaterialIcon.Mail, Color.fromHex("0ea5e980")), 28.0, "Mail")
       WidgetCodec.decode(WidgetCodec.encode(disc)) shouldBe Some(disc)
     }
+    "keep what moves in a notice as it stands, in the text it always was" in {
+      val moving = WidgetNode.Column(Vector(WidgetNode.Animated(WidgetMotion.Pop, tree)))
+      WidgetCodec.encode(moving) shouldBe WidgetCodec.encode(WidgetNode.Column(Vector(tree)))
+      WidgetCodec.decode(WidgetCodec.encode(moving)) shouldBe Some(WidgetNode.Column(Vector(tree)))
+    }
+    "keep a line and a least height, in letters a tree without them never has" in {
+      val ruled = WidgetNode.Column(Vector(WidgetNode.Heightened(44.0, WidgetNode.Text("Email")), WidgetNode.Divider,
+        WidgetNode.Heightened(61.5, WidgetNode.Row(Vector(tree, WidgetNode.Divider)))), gap = 0.0)
+      WidgetCodec.decode(WidgetCodec.encode(ruled)) shouldBe Some(ruled)
+      WidgetCodec.encode(WidgetNode.Column(Vector(WidgetNode.Divider), gap = 0.0)) shouldBe "w1|c1;d0.0;0"
+      WidgetCodec.encode(WidgetNode.Heightened(44.0, WidgetNode.Spacer)) shouldBe "w1|h44.0;s"
+      WidgetCodec.decode("w1|h44.0;") shouldBe None
+    }
     "keep words with the codec's own marks in them, and every language's" in {
       val words = WidgetNode.Text("5:hello; 1;0 t\u0000 مرحبا 📨 \n", label = ":;")
       WidgetCodec.decode(WidgetCodec.encode(words)) shouldBe Some(words)

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A part of a notice thrown off as it is first drawn, its place kept (everyui.widget.WidgetMotion.Leave). What holds it
+     stands far out of sight and is brought to its place while it moves alone, so it is gone afterwards whatever becomes
+     of the views: an animation's last frame (fillAfter) is lost where Android takes them off its window and puts them
+     back. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:clipChildren="false"
+  android:layoutAnimation="@anim/everyui_widget_leave_each">
+  <LinearLayout
+    android:id="@+id/everyui_widget_column"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:orientation="vertical"
+    android:translationY="-10000px" />
+</FrameLayout>

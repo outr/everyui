@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A part of a notice growing from nothing: as everyui_widget_notice_column, what it holds moving as it is first drawn
+     (everyui.widget.WidgetMotion). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/everyui_widget_column"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:clipChildren="false"
+  android:clipToPadding="false"
+  android:layoutAnimation="@anim/everyui_widget_pop_each"
+  android:orientation="vertical" />

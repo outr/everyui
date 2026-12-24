@@ -225,6 +225,10 @@ class RenderNode(val sg: Long, val kind: Int) {
   def onWebReply(f: (Int, String) => Unit): Unit = webPage.foreach(_.onReply(f))
   def onWebFrameMessage(f: Option[(String, String) => Unit]): Unit = webPage.foreach(_.onFrames(f))
   def onWebDownload(f: everyui.component.WebDownload => Unit): Unit = webPage.foreach(_.onDownload(f))
+  def onWebAddress(f: String => Unit): Unit = webPage.foreach(_.onAddress(f))
+  def setWebStopAt(f: Option[String => Boolean]): Unit = webPage.foreach(_.stopAt(f))
+  // (Qt WebEngine always has a profile to give: `refused` is never told)
+  def setWebFresh(on: Boolean, refused: String => Unit): Unit = webPage.foreach(_.fresh(on))
   // ---- a rich document's editing surface: none here (Platform.richEditing); the editor edits its Markdown ----
   def setRichDoc(doc: everyui.rich.RichDoc, selection: everyui.rich.RichRange): Unit = ()
   def setRichLook(look: everyui.rich.RichLook, placeholder: String, readOnly: Boolean): Unit = ()

@@ -22,6 +22,10 @@ import java.io.File
 class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
   private val mark: String = "\u0001" + QtWebPage.token() + ":"
   private var url = ""
+  // the source as the app gave it, which is what its page's address is said to be (`onAddress`)
+  private var named = ""
+  private var unkept = false
+  private var addressed: String => Unit = _ => ()
   private var flags: Option[Set[String]] = None
   private var hearing = false
   private var session = ""
@@ -50,10 +54,11 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
     // WebView either way, and where the app traces its pages
     case 4 =>
       if (QtWebPage.traced) Platform.log("[webview] " + (if (text == "1") "loaded " else "failed to load ") +
-        QtWebPage.said(url))
+        QtWebPage.said(url, unkept))
       told()
     case _ => ()
   })
+  Host.onNodeEvent(node.sg, Ids.WebAddress, (own, _, text) => if (!released) addressed(if (own == 1.0) named else text))
   Host.onNodeEvent(node.sg, Ids.WebDownload, (number, state, text) => if (!released) downloaded(number.toInt, state.toInt, text))
   /** A security key's request on the page, put to the person in an EveryUI dialog in its window (`QtWebAuth`). */
   private[everyui] val auth: QtWebAuth = new QtWebAuth(everyui.Window.current, (action, value) =>
@@ -64,9 +69,10 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
   settle()
 
   def source(address: String): Unit = {
-    url = QtWebPage.resolved(address.trim)
+    named = address.trim
+    url = QtWebPage.resolved(named)
     session = QtWebPage.token()
-    if (QtWebPage.traced) Platform.log("[webview] loading " + QtWebPage.said(url))
+    if (QtWebPage.traced) Platform.log("[webview] loading " + QtWebPage.said(url, unkept))
     WebAbi.eui_web_go(node.sg, url)
   }
 
@@ -109,11 +115,24 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
 
   def onLoaded(f: () => Unit): Unit = told = f
 
+  def onAddress(f: String => Unit): Unit = addressed = f
+
+  def stopAt(f: Option[String => Boolean]): Unit = if (!released) {
+    Host.onNodeAsked(node.sg, Ids.WebAsk, url => !released && f.exists(stop => stop(url)))
+    WebAbi.eui_web_asks(node.sg, if (f.isEmpty) 0 else 1)
+  }
+
+  def fresh(on: Boolean): Unit = if (!released) {
+    unkept = on
+    WebAbi.eui_web_fresh(node.sg, if (on) 1 else 0)
+  }
+
   def release(): Unit = if (!released) {
     released = true
     auth.close()
     listener = _ => ()
     told = () => ()
+    addressed = _ => ()
     WebAbi.eui_web_release(node.sg)
   }
 
@@ -127,7 +146,7 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
       else if (hearing) QtWebPage.hostScript(mark) else "")
   }
 
-  private def reload(): Unit = if (url.nonEmpty) source(url)
+  private def reload(): Unit = if (url.nonEmpty) source(named)
 
   private def downloaded(number: Int, state: Int, text: String): Unit = state match {
     case 0 =>
@@ -172,8 +191,13 @@ object QtWebPage {
     * address cut to 120 characters (a `data:` page's is long). Off by default: nothing is logged. */
   lazy val traced: Boolean = sys.env.get("EVERYUI_QT_WEB_TRACE").contains("1")
 
-  /** `address` as a trace says it: its first 120 characters. */
-  def said(address: String): String = if (address.length <= 120) address else address.substring(0, 120) + "…"
+  /** `address` as a trace says it: its first 120 characters; a fresh page's (`WebView.fresh`, a sign-in's), which may hold
+    * what is not to be written down, up to its site alone. */
+  def said(address: String, fresh: Boolean = false): String =
+    if (fresh) "^([a-zA-Z][a-zA-Z0-9+.-]*:)((?://[^/?#@]*)?)(@?)".r.findFirstMatchIn(address)
+      .map(m => if (m.group(3).isEmpty) m.group(1) + m.group(2) else m.group(1)).getOrElse("") + "…"   // (no name or password)
+    else if (address.length <= 120) address
+    else address.substring(0, 120) + "…"
 
   // The theme's colour scheme (Theme.colorScheme) given to the layer for the documents sandboxed pages are framed in
   // (`eui_web_scheme`), from the first page on and as it changes, as the web's app document declares it: Chromium draws

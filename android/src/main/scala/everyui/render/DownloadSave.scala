@@ -3,7 +3,6 @@ package everyui.render
 import android.app.DownloadManager
 import android.net.Uri
 import android.os.{Build, Environment}
-import android.webkit.CookieManager
 
 /** A page's download saved into the device's Downloads, as a browser saves it (everyui.component.WebDownload.save).
   *
@@ -32,12 +31,12 @@ object DownloadSave {
     }
     catch { case _: Throwable => false }
 
-  /** `url` fetched into the Downloads as `name`. */
-  def fetch(url: String, name: String, mime: String, agent: String, referer: String): Unit = where { public =>
+  /** `url` fetched into the Downloads as `name`, with the page's `cookies` for it. */
+  def fetch(url: String, name: String, mime: String, agent: String, referer: String, cookies: Option[String]): Unit = where { public =>
     try {
       val context = Host.activity
       val request = new DownloadManager.Request(Uri.parse(url))
-      Option(CookieManager.getInstance().getCookie(url)).filter(_.nonEmpty).foreach(request.addRequestHeader("Cookie", _))
+      cookies.filter(_.nonEmpty).foreach(request.addRequestHeader("Cookie", _))
       if (agent.nonEmpty) request.addRequestHeader("User-Agent", agent)
       if (referer.startsWith("http:") || referer.startsWith("https:")) request.addRequestHeader("Referer", referer)
       if (mime.nonEmpty) request.setMimeType(mime)

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The part that a notice's column has lost, folding up and fading (everyui.widget.WidgetMotion.Close). It stands 10000
+     pixels above its place (everyui_widget_notice_close), and the first of these brings it there for as long as they play. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+  android:interpolator="@android:interpolator/fast_out_slow_in">
+  <translate android:duration="420" android:fromXDelta="0" android:toXDelta="0" android:fromYDelta="10000" android:toYDelta="10000" />
+  <scale android:duration="420" android:fromXScale="1" android:toXScale="1" android:fromYScale="1" android:toYScale="0"
+    android:pivotX="0%" android:pivotY="0%" />
+  <alpha android:duration="260" android:fromAlpha="1" android:toAlpha="0" />
+</set>

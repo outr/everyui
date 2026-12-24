@@ -1097,6 +1097,8 @@ lazy val android = (project in file("android"))
     everyuiWidgetKinds := Seq(AndroidWidget("inbox", "Inbox", Seq("compact", "medium", "large"),
       description = "Unread mail from the accounts you choose", preview = "@mipmap/ic_launcher")),
     everyuiWidgetLayouts := Def.uncached(baseDirectory.value / "widget-res"),
+    // the example's one effect over a notice (OpenNotice, demo=notices&post=open), its animated vector in res/drawable
+    everyuiNoticeEffects := Seq(AndroidEffect("example_confetti", milliseconds = 1300)),
     // what the example runs with the app closed (everyui.app.ExampleBackground, demo=background), as an app declares
     // its own: sbt-everyui adds its meta-data, EveryUI's receiver and job service, and their shrinker rules
     everyuiBackground := Some("everyui.app.ExampleBackground"),

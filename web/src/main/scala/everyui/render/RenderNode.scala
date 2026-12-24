@@ -1264,6 +1264,11 @@ class RenderNode(val el: html.Element) {
   def webReportsLoads(): Boolean = webFrame != null
   def onWebPainted(f: () => Unit): Unit = ()
   def onWebLoaded(f: () => Unit): Unit = if (webFrame != null) webFrame.onLoaded(f)
+  // where the page has gone, what it may go to, a profile of its own (WebView.address, stopAt, fresh): a frame of another
+  // origin tells its page none of it, and has the browser's own cookies
+  def onWebAddress(f: String => Unit): Unit = ()
+  def setWebStopAt(f: Option[String => Boolean]): Unit = ()
+  def setWebFresh(on: Boolean, refused: String => Unit): Unit = ()
   def runWebScript(script: String): Unit = if (webFrame != null) webFrame.run(script)
   def onWebMessage(f: String => Unit): Unit = if (webFrame != null) webFrame.hear(f)
   def setWebHearSandboxed(on: Boolean): Unit = if (webFrame != null) webFrame.hearSandboxed(on)
@@ -2786,6 +2791,12 @@ object Platform {
   /** Why what is behind a WebView does not show through it where its page is clear (`WebView.seenThrough`): None, as
     * an iframe is drawn clear in the page. */
   def webNotSeenThrough(): Option[String] = None
+  /** Whether a WebView says where its page has gone and asks of where it goes (`WebView.followsAddress`,
+    * `stopsNavigations`): a frame of another origin says neither to the page it is in. */
+  def webFollowsAddress(): Boolean = false
+  def webStopsNavigations(): Boolean = false
+  /** Why a WebView's page has no profile of its own here (`WebView.whyNotFresh`). */
+  def webNotFresh(): Option[String] = Some("a frame has the browser's own cookies and storage")
   /** The same of an embed's guest (`Embed.seenThrough`): None, its guest running in this very page. */
   def embedNotSeenThrough(): Option[String] = None
 

@@ -21,5 +21,11 @@ trait WebPage {
   def onDownload(f: WebDownload => Unit): Unit
   /** Told as the page last shown has finished loading, whether it loaded or not (Qt WebEngine says no first paint). */
   def onLoaded(f: () => Unit): Unit
+  /** Told the page's address as each navigation of its top document commits (WebView.address). */
+  def onAddress(f: String => Unit): Unit
+  /** Asked of each navigation of its top document before it is made, true for one the app takes (WebView.stopAt). */
+  def stopAt(f: Option[String => Boolean]): Unit
+  /** The page in a profile of its own, in memory and gone after it (WebView.fresh), or in the shared one. */
+  def fresh(on: Boolean): Unit
   def release(): Unit
 }

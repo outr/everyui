@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a layout holds, folding up (everyui_widget_fold). -->
+<layoutAnimation xmlns:android="http://schemas.android.com/apk/res/android"
+  android:animation="@anim/everyui_widget_fold"
+  android:delay="0%" />

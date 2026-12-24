@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A column's parts in from the start side, one after another (everyui_widget_from_start). -->
+<layoutAnimation xmlns:android="http://schemas.android.com/apk/res/android"
+  android:animation="@anim/everyui_widget_from_start"
+  android:delay="17%" />

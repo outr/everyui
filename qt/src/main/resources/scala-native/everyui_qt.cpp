@@ -6357,6 +6357,11 @@ void eui_popup(uint64_t id, int32_t x, int32_t y, int32_t width, int32_t height,
     n->widget->removeEventFilter(popups);
     popupGone(id);
     n->widget->hide();
+    // a window no longer (quickView asked for one of its own): kept native, it made `limbo` native as it went back there
+    // and every node made after it too, and Qt hands a move with no button down to the window, never to a native child,
+    // so nothing made since heard the pointer over it
+    n->widget->setAttribute(Qt::WA_NativeWindow, false);
+    n->widget->setAttribute(Qt::WA_DontShowOnScreen, false);
     n->widget->setParent(limbo, Qt::Widget);
   }
 }

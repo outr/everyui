@@ -33,6 +33,20 @@ enum WidgetNode {
     * same. A widget's text size, chosen for it in its configure screen (`WidgetSetting`), usually wraps its whole
     * tree. Pictures, gaps and a button's words keep their size. */
   case Scaled(scale: Double, node: WidgetNode)
+  /** `node` moving as a notice that shows it is first drawn (`NoticeView`, Android's, 0.1.111): the notice shown again
+    * draws it anew, so one shown again without it stands still. A home-screen widget, whose launcher draws it when it
+    * likes, draws `node` as it is, and so does a notice where the person has turned animations off. */
+  case Animated(motion: WidgetMotion, node: WidgetNode)
+  /** A line 1 dp high across the column it is in (0.1.111), between its rows: the muted words' colour, faint, light or
+    * dark as they are. A column's gap is on both sides of it as of any part: 0 where rows are to touch it. In a row it is
+    * nothing, and takes no gap. */
+  case Divider
+  /** `node` at least `least` dp high (0.1.111), its parts in the middle of that height, and higher where they need it: rows
+    * of one height whatever they say. The height is the whole part's, its card, its padding and its tap's frame in it, so
+    * the card and the tap fill it. It holds at any text size, which may make the words outgrow it. A pressed row of an
+    * opened notice is never under 48. A list (`Items`) of a home-screen widget, which fills what its column leaves,
+    * keeps to that. */
+  case Heightened(least: Double, node: WidgetNode)
 }
 
 object WidgetNode {
@@ -44,9 +58,39 @@ object WidgetNode {
   def scale(scale: Double): Double =
     if (scale.isNaN) 1.0 else math.max(leastScale, math.min(mostScale, scale))
 
-  /** Whether a row with `parts` has room to fill: a `Spacer`, a column, or a row that has either, through `Scaled`.
-    * Such a row within a row shares the outer row's width, as a column does, where one with none is as wide as its
-    * parts, so a tapped row of a bar, a column of words and a `Spacer` beside a check box takes the room the box
+  /** The most a `Heightened` holds a part to. */
+  val mostHeight: Double = 1000.0
+
+  /** `least` held to 0..`mostHeight`, and 0, which asks for nothing, where it is not a number. */
+  def height(least: Double): Double = if (least.isNaN) 0.0 else math.max(0.0, math.min(mostHeight, least))
+
+  /** `node` without the `Scaled` and the `Animated` around it: what it draws as, at whatever size. */
+  def bare(node: WidgetNode): WidgetNode = node match {
+    case Scaled(_, inner) => bare(inner)
+    case Animated(_, inner) => bare(inner)
+    case other => other
+  }
+
+  /** `node` without any `Heightened` around it either: the words, the picture, the row or the column it is. */
+  def core(node: WidgetNode): WidgetNode = bare(node) match {
+    case Heightened(_, inner) => core(inner)
+    case other => other
+  }
+
+  /** The parts of a row that are drawn in it: all but a `Divider`. */
+  def beside(parts: Vector[WidgetNode]): Vector[WidgetNode] = parts.filter(p => bare(p) != Divider)
+
+  /** Whether `node` can be given a least height as it is, its parts in the middle of it: a column, or a row whose parts
+    * stand by their middles. Anything else is put in one first. */
+  def heightens(node: WidgetNode): Boolean = core(node) match {
+    case _: Column => true
+    case Row(_, _, _, _, align) => align == WidgetAlign.Centre
+    case _ => false
+  }
+
+  /** Whether a row with `parts` has room to fill: a `Spacer`, a column, or a row that has either, through `Scaled`,
+    * `Animated` and `Heightened`. Such a row within a row shares the outer row's width, as a column does, where one with none is as
+    * wide as its parts, so a tapped row of a bar, a column of words and a `Spacer` beside a check box takes the room the box
     * leaves rather than cutting its words short. */
   def stretches(parts: Vector[WidgetNode]): Boolean = parts.exists(p => stretching(p))
 
@@ -55,6 +99,19 @@ object WidgetNode {
     case _: Column => true
     case Row(inner, _, _, _, _) => stretches(inner)
     case Scaled(_, inner) => stretching(inner)
+    case Animated(_, inner) => stretching(inner)
+    case Heightened(_, inner) => stretching(inner)
     case _ => false
+  }
+
+  /** `node` with nothing in it moving: each `Animated` what it holds. */
+  def still(node: WidgetNode): WidgetNode = node match {
+    case row: Row => row.copy(parts = row.parts.map(still))
+    case column: Column => column.copy(parts = column.parts.map(still))
+    case Items(rows, empty) => Items(rows.map(still), empty)
+    case Scaled(by, inner) => Scaled(by, still(inner))
+    case Animated(_, inner) => still(inner)
+    case Heightened(least, inner) => Heightened(least, still(inner))
+    case other => other
   }
 }

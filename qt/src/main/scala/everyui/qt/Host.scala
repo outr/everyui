@@ -75,6 +75,11 @@ object Host {
   }
   private val numbered = mutable.LongMap.empty[mutable.Map[Int, List[(Double, Double, String) => Unit]]]
 
+  /** `f` asked of each `event` on `node`, its words what it is asked of, the layer waiting on the answer. */
+  def onNodeAsked(node: Long, event: Int, f: String => Boolean): Unit =
+    asked.getOrElseUpdate(node, mutable.Map.empty)(event) = f
+  private val asked = mutable.LongMap.empty[mutable.Map[Int, String => Boolean]]
+
   /** The file chooser (the desktop portal's, `Portal.choose`, else Qt's own, `eui_file_dialog`): mode 0 a file, 1
     * files, 2 where to save `name`, 3 a folder; `done` told the paths chosen, none where it was cancelled. */
   def dialog(mode: Int, title: String, name: String, filters: String)(done: List[String] => Unit): Unit =
@@ -124,6 +129,7 @@ object Host {
     heard.remove(node)
     selections.remove(node)
     numbered.remove(node)
+    asked.remove(node)
     pastes.remove(node)
     pastedFiles.remove(node)
   }
@@ -132,7 +138,7 @@ object Host {
   def census: String = {
     val waiting = timers.synchronized(timers.size)
     "pointers " + pointers.size.toString + ", events " + heard.size.toString + ", numbered " + numbered.size.toString +
-      ", selections " + selections.size.toString + ", timers waiting " + waiting.toString + ", frame callbacks " +
+      ", asked " + asked.size.toString + ", selections " + selections.size.toString + ", timers waiting " + waiting.toString + ", frame callbacks " +
       frameWanted.size.toString
   }
 
@@ -188,10 +194,14 @@ object Host {
       case Ids.PasteFiles =>
         val paths = words.split('\n').toList.filter(_.nonEmpty)
         pastedFiles.get(node).foreach(f => guard("paste")(if (f(paths)) handled = 1))
-      case Ids.Pinch | Ids.Drop | Ids.Popup | Ids.WebMessage | Ids.WebFocus | Ids.WebDownload | Ids.WordsHeight =>
+      case Ids.Pinch | Ids.Drop | Ids.Popup | Ids.WebMessage | Ids.WebFocus | Ids.WebDownload | Ids.WebAuth |
+           Ids.WebAddress | Ids.WordsHeight =>
         val said = words
         numbered.get(node).flatMap(_.get(event)).foreach(_.foreach(f => guard("event")(f(a, b, said))))
         handled = 1
+      case Ids.WebAsk =>
+        val said = words
+        asked.get(node).flatMap(_.get(event)).foreach(f => guard("event")(if (f(said)) handled = 1))
       case Ids.Selection => selections.getOrElse(node, Nil).foreach(f => guard("selection")(f(a.toInt, b.toInt)))
       case Ids.ValueE | Ids.Action | Ids.FocusIn | Ids.FocusOut | Ids.Link | Ids.Media =>
         val said = words
