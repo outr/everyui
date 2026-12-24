@@ -62,7 +62,8 @@ abstract class EveryUIActivity extends Activity {
     val window = getWindow
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     // a television's whole screen, a phone's or a tablet's with its bars (everyui.render.Platform.safeArea)
-    if (everyui.render.Platform.remoteNavigation()) immersive(window) else edgeToEdge(window)
+    Host.wholeWindow = everyui.render.Platform.remoteNavigation()
+    if (Host.wholeWindow) immersive(window) else edgeToEdge(window)
     // before Android 11 the keyboard comes in the window's insets only where the window is to be resized for it, which
     // the insets listener then does not do (`keyboard`); left to Android, a television's window was panned instead
     if (android.os.Build.VERSION.SDK_INT < 30) window.setSoftInputMode(

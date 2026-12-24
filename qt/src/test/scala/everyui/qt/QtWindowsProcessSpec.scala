@@ -72,6 +72,12 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
     /** How long each launch the running app did not answer waited, in milliseconds. */
     def unanswered: List[Long] = lines.collect { case Unanswered(ms) => ms.toLong }
     def processes: List[Long] = QtOnDisplay.holding("--check=" + mark)
+    /** Its processes, once `pid` is the only one, or after a wait where another stays: what an app starts (a driver's
+      * helper, Qt WebEngine's) has the app's own command line until it is the other program, a moment after. */
+    def left(pid: Long): List[Long] = {
+      until(10.0)(processes == List(pid))
+      processes
+    }
 
     def until(seconds: Double)(f: => Boolean): Boolean = Progress.patiently(seconds)(f)
 
@@ -115,7 +121,7 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
       val a = r.start()
       r.until(60.0)(r.said.exists(s => s._2 == 1 && s._3 == "/")) shouldBe true
       val pid = r.said.head._1
-      r.processes shouldBe List(pid)
+      r.left(pid) shouldBe List(pid)
       a.isAlive shouldBe true
       val b = r.start()
       r.ended(b, 60.0) shouldBe true
@@ -126,7 +132,7 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
       // every window the first process's, which alone is left running
       r.said.map(_._1).distinct shouldBe List(pid)
       r.said.map(_._2) shouldBe List(1, 2, 3)
-      r.processes shouldBe List(pid)
+      r.left(pid) shouldBe List(pid)
     }
 
     "leave the others working as one closes, and end the process as the last does" in run { r =>
@@ -170,7 +176,7 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
       r.until(30.0)(r.made.contains((pid, 3))) shouldBe true
       r.closed shouldBe Nil
       r.unanswered shouldBe Nil
-      r.processes shouldBe List(pid)
+      r.left(pid) shouldBe List(pid)
     }
 
     "close a window whose run throws where the app's onRunFailed closes it" in run { r =>
@@ -181,7 +187,7 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
       r.ended(b, 60.0) shouldBe true
       r.until(30.0)(r.closed.contains((pid, 2))) shouldBe true
       r.failed shouldBe List((pid, 2))
-      r.processes shouldBe List(pid)
+      r.left(pid) shouldBe List(pid)
     }
 
     "end a launch handed over as soon as the running app hears it, however long its window takes" in run { r =>
@@ -199,7 +205,7 @@ class QtWindowsProcessSpec extends AnyWordSpec with Matchers {
       r.until(60.0)(r.made.contains((pid, 2)) && r.made.contains((pid, 3))) shouldBe true
       r.said.filter(_._2 > 1).map(_._3) shouldBe List("/slow/10/a", "/x/2")
       r.unanswered shouldBe Nil
-      r.processes shouldBe List(pid)
+      r.left(pid) shouldBe List(pid)
     }
 
     "go its own way, after a short wait, where the running app answers nothing (on the lock's socket)" in run(hung)

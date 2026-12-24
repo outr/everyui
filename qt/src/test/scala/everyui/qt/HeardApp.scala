@@ -23,7 +23,7 @@ class HeardApp(val stage: EchoStage, val log: File, voice: File, person: File) {
 
   /** The voice played to the default speakers: whether what is then heard is `ok`. */
   def hearsVoice(ok: List[(Long, Boolean)] => Boolean): Boolean = {
-    val played = stage.ask("play " + voice.getPath).trim
+    val played = stage.ask("on=1 play " + voice.getPath).trim
     val heard = played.isEmpty && hears(ok)
     stage.ask("hush")
     heard
@@ -40,7 +40,7 @@ class HeardApp(val stage: EchoStage, val log: File, voice: File, person: File) {
 
   /** A person speaking into the microphone: whether they are heard, the capture saying `cancelling` of its echo. */
   def hearsPerson(cancelling: Boolean): Boolean = {
-    val speaking = stage.ask("say " + person.getPath + " person").trim
+    val speaking = stage.ask("on=1 say " + person.getPath + " person").trim
     val heard = speaking.isEmpty && hears(_.exists(l => l._1 > HeardApp.spoken && l._2 == cancelling))
     stage.ask("hush")
     heard

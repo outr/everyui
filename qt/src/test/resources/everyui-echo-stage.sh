@@ -56,9 +56,18 @@ device() {
 }
 # unplug <name>: a device taken away
 unplug() { pw-cli destroy "$1" > /dev/null; }
+# again <file>: a WAV of 48 kHz, 16 bit and one channel (EchoStage.voice, its header 44 bytes), its samples over and over
+again() { while tail -c +45 "$1"; do :; done 2> /dev/null; }
+# said <file> <what pw-cat takes>...: a file played once, or over and over until hush where `on` is set: what waits for
+# something to be heard of it waits as long as a busy machine needs, and a sound that ended meanwhile is never heard
+said() {
+  if [ -n "${on:-}" ]; then again "$1" | pw-cat -p --raw --rate 48000 --channels 1 --format s16 "${@:2}" - > /dev/null 2>&1 &
+  else pw-cat -p "${@:2}" "$1" > /dev/null 2>&1 &
+  fi
+}
 # say <file> <name>: a sound played into the microphone alone, as a person speaks into it
 say() {
-  pw-cat -p --target 0 -P "{ node.name=$2 }" "$1" > /dev/null 2>&1 &
+  said "$1" --target 0 -P "{ node.name=$2 }"
   into "$2:output_MONO"
 }
 # into <port>: a port heard by the microphone, once both are there
@@ -73,13 +82,16 @@ room() {
 }
 # play <file>: a sound played to the default speakers, as an app plays a voice
 play() {
-  pw-cat -p -P "{ node.name=voice }" "$1" > /dev/null 2>&1 &
+  said "$1" -P "{ node.name=voice }"
   for i in $(seq 200); do pw-link -l | grep -A1 "^voice:output" | grep -q "|->" && return; sleep 0.05; done
   echo "not played: $1"
 }
 
 # hush: every sound stopped
-hush() { pkill -P $$ -x pw-cat; true; }
+hush() {
+  for p in $$ $(pgrep -P $$); do pkill -P $p -x pw-cat; done
+  true
+}
 pipewire -c "$dir/pipewire.conf" > pipewire.log 2>&1 &
 pw=$!
 for i in $(seq 200); do [ -S "$run/pipewire-0" ] && break; sleep 0.05; done

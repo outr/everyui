@@ -904,12 +904,14 @@ class RenderNode(made: View) {
     }
     // the app's own ground, opaque, over the whole window: the window's launch background under it is never seen
     // again, and drawing it anyway was a whole screen's worth of the GPU's time in every frame. With the washes kept
-    // in a layer (ScreenManager.washes), a Google TV Streamer's GPU went from 12ms a frame to 8 or 9
+    // in a layer (ScreenManager.washes), a Google TV Streamer's GPU went from 12ms a frame to 8 or 9. Only where the
+    // root covers the window: a phone's lies inside its bars, and with no background behind them nothing drew there, so
+    // each of the window's buffers went on showing what it held (on a Pixel, black and the theme's colour by turns)
     if ((view eq Host.root) && Host.activity != null) {
       val opaque =
         if (gradient.length >= 2) gradient.forall(c => android.graphics.Color.alpha(c) == 255)
         else android.graphics.Color.alpha(if (gradient.length == 1) gradient(0) else background) == 255
-      if (opaque && radius == 0f) Host.activity.getWindow.setBackgroundDrawable(null)
+      if (opaque && radius == 0f && Host.coversWindow) Host.activity.getWindow.setBackgroundDrawable(null)
     }
   }
 
@@ -2667,6 +2669,12 @@ object Host {
       keyboardMoved.foreach(f => f())
     }
   }
+
+  /** Whether the app has the whole window, no bars over it: a television's (EveryUIActivity says so as it opens). */
+  var wholeWindow: Boolean = false
+  /** Whether the app's root covers the window: not a phone's or a tablet's, laid out inside its bars with the window's
+    * own ground behind them (`paintEdges`), nor a pinned viewport's, with the window round it. */
+  def coversWindow: Boolean = wholeWindow && viewportWidth <= 0.0
 
   // whether the edges follow the theme yet
   private var paintingEdges = false
