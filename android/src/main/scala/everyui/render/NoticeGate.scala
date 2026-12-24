@@ -9,6 +9,7 @@ package everyui.render
   * `ConversationNotices`' are taken within it, never it within one of them. */
 private[render] final class NoticeGate {
   private var closings = 0
+  private var left = 0
 
   /** Where the closings stand, for what comes now to be compared with as it is posted (`pass`). */
   def now: Int = synchronized(closings)
@@ -20,6 +21,15 @@ private[render] final class NoticeGate {
   def close(f: => Unit): Unit = synchronized {
     closings += 1
     f
+  }
+
+  /** How many times the person here has signed out (`leave`), for what began before to be told from what did after. */
+  def departures: Int = synchronized(left)
+
+  /** `close`, the person here signing out (`Push.signedOut`). */
+  def leave(f: => Unit): Unit = synchronized {
+    left += 1
+    close(f)
   }
 
   /** `post` run where what came at `since` (`now` then) is still to be shown and `wanted`; whether it was. */

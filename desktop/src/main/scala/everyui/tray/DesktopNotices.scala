@@ -146,7 +146,7 @@ final class DesktopNotices(appName: () => String, linux: () => Boolean, private[
     if (tag.nonEmpty && waiting.contains(tag)) waiting += tag -> Some(() => post(notice, onClick, window))
     else {
       if (tag.nonEmpty) waiting += tag -> None
-      val entry = NoticeShown(tag, window, Notice.clicked(notice, onClick), notice.shownActions)
+      val entry = NoticeShown(tag, window, Notice.clicked(notice, onClick), notice.plainActions)
       val title = notice.conversation.map(_.heading(notice.title)).filter(_.nonEmpty).getOrElse(notice.title)
       val icon = if (notice.icon.trim.nonEmpty) notice.icon.trim
         else notice.conversation.flatMap(c => c.fetchedSender.orElse(c.fetchedPicture)).getOrElse("")

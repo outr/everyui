@@ -28,7 +28,8 @@ import reactify.*
   * Where a pointer is used, a menu a click or a tap opened has the focus on its entry but draws it only once a key is
   * pressed, as a page draws its focus only for the keys (`Focus.visible`): nothing in it is lit (but the current
   * choice, half lit) until a key or the mouse comes to an entry, and the first arrow lights the entry the focus is on.
-  * One a key opened, and every menu on a television, has its entry lit at once.
+  * One a key opened, and every menu on a television, has its entry lit at once. An entry stays lit for as long as its
+  * submenu is open, however it was opened and wherever the pointer and the focus are, the one entry of its menu that is.
   *
   * A finger's menu too tall for its place (`Menu.touch`, leaving less than `Menu.tapRoom` to tap outside it) goes up
   * as a sheet from the foot of the screen instead, over a dimmed screen that closes it tapped, with a grip at its top
@@ -90,12 +91,17 @@ class Menu(initial: List[MenuItem], title: String = "", private val under: Optio
     * changed is drawn again in its row, rows come and go only for entries that come and go, and the scroll, the focus
     * and an open submenu stay. */
   val items: Var[List[MenuItem]] = own(Plain[List[MenuItem]](initial))
+  // the submenu open from here, and the row it is open from, while it is up: what keeps that row lit and says it is
+  // expanded (each row follows it, so it is here before they are made)
+  private var opened: Option[Menu] = None
+  private val openedFrom: Var[Option[MenuRow]] = own(Plain[Option[MenuRow]](None))
   // its rows, one for each of its entries, in their order
   private val shown: Var[List[MenuRow]] = own(Plain[List[MenuRow]](initial.map(rowFor)))
   /** Its rows, one for each of its entries. */
   def rows: List[MenuRow] = shown()
   private def rowFor(i: MenuItem): MenuRow =
-    new MenuRow(i, across() - inset * 2.0, points, Menu.widest - inset * 2.0, lighting, firstArrow, menuLook)
+    new MenuRow(i, across() - inset * 2.0, points, Menu.widest - inset * 2.0, lighting, firstArrow, menuLook,
+      openedFrom)
   // a menu to a screen reader, named by its title where it has one, its rows its entries
   semantics @= Semantics("menu", label = title)
   private val column = new Container {
@@ -122,8 +128,6 @@ class Menu(initial: List[MenuItem], title: String = "", private val under: Optio
     content.children += column
   }
   private var settled = false
-  // the submenu this opened, while it is up
-  private var opened: Option[Menu] = None
 
   across := (if (full()) window.root.size.width() else if (sheet()) math.min(window.root.size.width(), Menu.sheetWidest()) else
     math.min(math.max(Menu.minWidth(), rows.map(_.natural()).foldLeft(0.0)(math.max) + inset * 2.0), Menu.widestIn(window.root)))
@@ -209,15 +213,14 @@ class Menu(initial: List[MenuItem], title: String = "", private val under: Optio
   private var typed = ""
   private var typedAt = 0.0
 
-  // the row the pointer is on, and the one whose submenu is open
+  // the row the pointer is on
   private var pointed: Option[MenuRow] = None
-  private var openedFrom: Option[MenuRow] = None
 
   /** The pointer arrived on `row`: it takes the focus; a submenu open from another row closes; and a submenu of its own
     * opens once the pointer has rested there `Menu.hoverDelay`, as a desktop menu does. */
   private def pointedAt(row: MenuRow): Unit = if (!pointed.exists(_ eq row)) {
     pointed = Some(row)
-    if (!openedFrom.exists(_ eq row)) closeOpened()
+    if (!openedFrom().exists(_ eq row)) closeOpened()
     if (row.item.choosable) row.focus()
     if (row.item.choosable && row.item.submenu.nonEmpty && Platform.pointerSupport())
       Platform.after(Menu.hoverDelay(), () =>
@@ -231,7 +234,14 @@ class Menu(initial: List[MenuItem], title: String = "", private val under: Optio
       Modal.remove(m)
     }
     opened = None
-    openedFrom = None
+    openedFrom @= None
+  }
+
+  // the submenu `m` closed, however it did (Left, Back, a choice, the screen gone from under it): nothing is open from
+  // here, unless another has been opened since
+  private def closed(m: Menu): Unit = if (opened.exists(_ eq m)) {
+    opened = None
+    openedFrom @= None
   }
 
   /** Whether `x`, `y` is inside this menu. */
@@ -326,13 +336,13 @@ class Menu(initial: List[MenuItem], title: String = "", private val under: Optio
         old(j).update(entries(j))
         j += 1
       }
-      openedFrom.foreach(r => opened.foreach(_.items @= r.item.submenu))
+      openedFrom().foreach(r => opened.foreach(_.items @= r.item.submenu))
     }
     else {
       // the submenu open from an entry that goes, or no longer has one, closes first
-      val subAt = openedFrom.map(r => old.indexWhere(_ eq r)).getOrElse(-1)
+      val subAt = openedFrom().map(r => old.indexWhere(_ eq r)).getOrElse(-1)
       val subTo = if (subAt < 0) -1 else from.indexWhere(_ == subAt)
-      if (openedFrom.nonEmpty && (subTo < 0 || entries(subTo).submenu.isEmpty)) closeOpened()
+      if (openedFrom().nonEmpty && (subTo < 0 || entries(subTo).submenu.isEmpty)) closeOpened()
       // the rows kept draw what changed; the others are made, for what is new and where a shape changed
       i = 0
       while (i < entries.length) {
@@ -372,10 +382,10 @@ class Menu(initial: List[MenuItem], title: String = "", private val under: Optio
         else if (!old.exists(_ eq focusTo.get)) focusTo.get.focus()
       }
       // the submenu left open follows its entry: its row, or the one made in its place
-      if (openedFrom.nonEmpty && subTo >= 0) {
+      if (openedFrom().nonEmpty && subTo >= 0) {
         val row = rowsNow(subTo)
-        if (!(row eq openedFrom.get)) {
-          openedFrom = Some(row)
+        if (!openedFrom().exists(_ eq row)) {
+          openedFrom @= Some(row)
           opened.foreach(beside(_, row))
         }
         opened.foreach(_.items @= row.item.submenu)
@@ -411,7 +421,7 @@ class Menu(initial: List[MenuItem], title: String = "", private val under: Optio
     }
     beside(sub, row)
     opened = Some(sub)
-    openedFrom = Some(row)
+    openedFrom @= Some(row)
     sub.up(over = true)
     // the pointer over the menus under it reaches them through its sheet: another entry there switches submenus, a
     // plain one closes it, and a click there chooses; a click outside every menu closes them all
@@ -427,7 +437,10 @@ class Menu(initial: List[MenuItem], title: String = "", private val under: Optio
   private[menu] def up(over: Boolean = false, dim: Boolean = false, centre: Boolean = false,
                        dismissed: () => Unit = () => (), room: () => Double = () => window.root.size.height() - 16.0): Unit = {
     val first: Component = choosable.find(_.item.active).orElse(choosable.headOption).getOrElse(this)
-    val after = () => if (under.isEmpty && !settled) dismissed()
+    val after = () => {
+      under.foreach(_.closed(this))
+      if (under.isEmpty && !settled) dismissed()
+    }
     // how it goes up, as its presentation says (`OverlayForm`): by default as asked, but a finger's menu too tall for
     // its place, now or once its entries are measured, as a sheet
     val asked = if (centre) OverlayForm.Centred else OverlayForm.Drop

@@ -17,7 +17,8 @@ import everyui.widget.{WidgetAlign, WidgetColour, WidgetGround, WidgetNode, Widg
   * given beforehand), else by the screen's button. ExampleBackground hears a notice's Pause (`onNoticeAction`).
   * `post=view` (or the screen's other button) shows one gathered notice drawn by the app (`Notice.view`), a row for each
   * of five sections with up to three lines and a press of its own, in fewer lines where the phone has less room, an ongoing notice beside it, and four questions in a group of their own
-  * (`Notice.group`), of which three may stand (`Notice.set`): ExampleBackground is told of the first. `post=signin` and `post=signout` show who a push
+  * (`Notice.group`), of which three may stand (`Notice.set`): ExampleBackground is told of the first. `post=open`
+  * shows one whose rows open in place (OpenNotice). `post=signin` and `post=signout` show who a push
   * is for (`Push.onlyFor`, `Push.signedOut`). */
 object NoticesDemo extends everyui.app.screen.ScreenManager {
   lazy val main: NoticesScreen = new NoticesScreen
@@ -109,6 +110,8 @@ object NoticesDemo extends everyui.app.screen.ScreenManager {
     run(main, opened)
     if (Platform.launchArg("post") == "1") Platform.after(1.0, () => post())
     else if (Platform.launchArg("post") == "view") Platform.after(1.0, () => gathered())
+    else if (Platform.launchArg("post") == "open") Platform.after(1.0, () => OpenNotice.show())
+    else if (Platform.launchArg("post") == "tall") Platform.after(1.0, () => OpenNotice.tall())
     else if (Platform.launchArg("post") == "signin") Platform.after(1.0, () => signIn())
     else if (Platform.launchArg("post") == "signout") Platform.after(1.0, () => signOut())
   }

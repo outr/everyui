@@ -90,8 +90,20 @@ object ExampleBackground extends BackgroundApp {
     note("notice " + notice + " action " + action + " with the app " +
       (if (ScreenManager.running.nonEmpty) "open" else "closed"))
     Platform.saveSetting("example.bg.action", action + " at " + now())
-    if (action == "pause") show(paused = true)
+    if (notice == OpenNotice.tag) OpenNotice.pressed(action, args)
+    else if (action == "pause") show(paused = true)
     else if (action == "resume") show(paused = false)
+  }
+
+  /** Words typed into the notice opened in place (OpenNotice), which decide what becomes of them. */
+  override def onNoticeReply(notice: String, action: String, args: Map[String, String], text: String): Task[Unit] = {
+    note("notice " + notice + " reply " + action + " \"" + text + "\" with the app " + open())
+    text.trim.toLowerCase match {
+      case "nothing" => Task.unit
+      case "fail" => Task(throw new IllegalStateException("a reply that fails, as asked"))
+      case "slow" => later(12.0).map(_ => note("notice " + notice + " reply answered after 12 s"))
+      case _ => Task(OpenNotice.replied(args, text))
+    }
   }
 
   override def onNoticeDismissed(notice: String): Task[Unit] = Task {

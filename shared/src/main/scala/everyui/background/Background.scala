@@ -56,6 +56,10 @@ object Background {
   private[everyui] def noticeAction(notice: String, action: String, args: Map[String, String]): Task[Unit] =
     started.map(_.onNoticeAction(notice, action, args)).getOrElse(Task.unit)
 
+  private[everyui] def noticeReply(notice: String, action: String, args: Map[String, String],
+                                   text: String): Task[Unit] =
+    started.map(_.onNoticeReply(notice, action, args, text)).getOrElse(Task.unit)
+
   private[everyui] def noticeDismissed(notice: String): Task[Unit] =
     started.map(_.onNoticeDismissed(notice)).getOrElse(Task.unit)
 

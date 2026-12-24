@@ -1602,7 +1602,10 @@ opens a submenu (so does the pointer resting on its entry for `Menu.hoverDelay`)
 and the pointer moved onto an entry focuses it (an entry the keys scroll under a still pointer is neither focused nor
 lit by it: `Pointer.moved`, on the web, the desktop and Qt); over
 the menu under an open submenu, another entry switches submenus and a plain one closes it, and a click outside every
-menu closes them all. The focus goes back where it was. In a right-to-left language submenus open to the left, and Left and Right swap.
+menu closes them all. The focus goes back where it was. An entry stays lit while its submenu is open (0.1.110),
+however it was opened and with the pointer or the focus in the submenu, as `lighting` lights
+an entry under the keys (over the half light of a current choice), and tells a screen reader it is expanded; it goes out
+as the submenu closes or another entry takes over. In a right-to-left language submenus open to the left, and Left and Right swap.
 `Menu.context` wires a component's secondary click (`event.pointer.menu`, the new `PointerKind.Menu`; a long press on
 Android), the menu key and OK held on a remote.
 
@@ -7109,7 +7112,8 @@ Platform.showNotice(Notice(sender, preview, tag = "conversation:" + id), () => o
     buttons are the notification's actions: `OpenApp(path)` is the app's launch with the path, as an ongoing
     notice's is, and `RunAction(name, args)` a broadcast to the app's `BackgroundReceiver` (declared where the build
     names a `BackgroundApp`, `everyuiBackground`), which runs `onNoticeAction(tag, name, args)` with the app open or
-    closed. Either takes the notice away.
+    closed. Either takes the notice away, unless it `stays` ([0.1.110](#a-notice-that-opens-in-place-01110), with typed
+    replies and buttons that ask for the unlock).
   The example's `demo=notices` shows one of each importance, the urgent one with Open (`/notices/opened`) and Pause
   (ExampleBackground's action).
   Its small icon is the app's `everyui_notice` drawable, as a push's is (monochrome white on transparent, at each
@@ -7226,6 +7230,68 @@ object AppBackground extends BackgroundApp {
 Everywhere else the new fields are taken and the title and body shown: a browser and a desktop show an
 `onlyIfShowing` one as any other, so a server sends such a push to Android's tokens alone. `demo=notices&post=view`
 shows a gathered notice of five sections, an ongoing one beside it, and four questions of a set of three in a group.
+
+#### A notice that opens in place (0.1.110)
+
+A press on a row can change the same notice to that section's list, then to one item, with Android's own buttons under
+the view: each step is the notice shown again by its tag, from the handler that heard the press, the app left closed.
+
+```scala
+private def item(m: Mail, note: String = ""): Unit = Platform.showNotice(Notice(m.sender, m.preview, tag = "gathered",
+  tap = Some(NoticeTap.OpenApp("/mail/" + m.id)), view = Some(drawn(m, note)),
+  channel = Some(gathered), onlyWhenHidden = false,
+  alertOnce = true,                                                        // changed in place, with no sound
+  actions = Vector(
+    NoticeAction("Reply", NoticeTap.RunAction("reply", Map("id" -> m.id)), input = true, hint = "Reply to " + m.sender,
+      stays = true),
+    NoticeAction("Archive", NoticeTap.RunAction("archive", Map("id" -> m.id)), stays = true, requiresUnlock = true),
+    NoticeAction("Back", NoticeTap.RunAction("back"), stays = true)))), () => ())
+
+override def onNoticeAction(notice: String, action: String, args: Map[String, String]): Task[Unit] = action match {
+  case "open" => Mail.find(args("id")).map(m => item(m))                   // a row's WidgetTap.Action("open", ...)
+  case "archive" => Mail.archive(args("id")).map(_ => list())
+  case _ => Task(list())
+}
+override def onNoticeReply(notice: String, action: String, args: Map[String, String], text: String): Task[Unit] =
+  Mail.reply(args("id"), text).flatMap(sent => Mail.find(args("id")).map(m => item(m, if (sent) "Sent" else "Not sent")))
+```
+
+- **`NoticeAction(label, tap, input = false, hint = "", stays = false, requiresUnlock = false)`**. Without `stays` a
+  press on the button takes the notice away, as before; with it the notice stands, for the handler to show again. Put
+  all that the next step needs in the action's args: the process that drew this one may be gone. An ongoing notice's
+  buttons take the same fields, and it stays whichever is pressed.
+- **`input`** (with a `RunAction`) lets the person type into the notification; the words reach
+  `BackgroundApp.onNoticeReply(notice, action, args, text)`, the app open or closed (by default `onNoticeAction`, with
+  the words among its args as `"text"`). Showing the notice again, or closing it, ends Android's spinner. Where the
+  handler has done neither once it answers, EveryUI does: with `stays`, and for an ongoing notice, it is put back as it
+  was, silently; without, it is taken away. A handler that fails, or has not answered in ten seconds, has it put back
+  too, so it never spins for ever. The words are then shown under a plain notice, not under one with a `view`, which has
+  no room for them. From Android 15 an app cannot take away a notification just replied to: a notice so closed stays,
+  its spinner over, until the person swipes or presses it.
+- **Do not update a notice with a reply button while it may be in use.** Android tells no app that the person has the
+  reply field open or is typing. A notice shown again then has its field squeezed (seen on Android 16), and one shown
+  again without that button loses the field and the words. Hold updates of your own (a push, a timer) while an item with
+  a reply shows. EveryUI never shows a notice again of its own accord, but to end that notice's own reply as above.
+- **`requiresUnlock`** asks for the unlock before the button runs, or before its field opens, on Android 12 and later.
+  Before 12 the button opens the app instead, where the notice's `tap` does, and `onNoticeAction` runs there; a reply
+  opens the app alone, as nothing was typed.
+- **`alertOnce`** (a `Notice`'s) sounds only as the notice first appears, and changes one that stands in place with no
+  sound. It differs from `onlyIfShowing`, which posts nothing where none stands. Android keeps a notice the person opened
+  open through such updates (seen on Android 16): keep its tag, `channel` and `group`, and use `stays`, as one taken away
+  and shown again is a new one, closed and sounding.
+- **A press does what was drawn when it was pressed**: one on the drawing before, still on its way, never runs the next
+  drawing's button.
+- **Someone who signed out**: once `Push.signedOut()` is done, what a handler of theirs still running shows by that
+  notice's tag is not posted (another tag is), for as long as EveryUI waits for it, ten seconds. With `Push.onlyFor`, an
+  action pressed on a notice posted under another mark runs nothing.
+- **The room with buttons**: Android's row of them is counted. Before Android 12 the view has 188 dp with buttons and 252
+  without; from 12 as said above, the row having its place either way. Read from Android's source, not measured.
+- **Where nothing can be typed** (Android 6, an app with no `BackgroundApp`, the web, the Linux desktop) a reply is a
+  plain button that opens the app where the notice's `tap` does. `stays` and `requiresUnlock` do nothing off Android: a
+  browser or a desktop takes the notice away as a button is pressed, and the handler's next one shows as a new one.
+
+`demo=notices&post=open` opens in place: a section, an item, Back, Archive (unlock first), and a Reply where typing
+"nothing", "fail" or "slow" tries a handler that shows nothing, fails, or is late.
 
 No flashing title: a changing tab title is the app's to do, if it wants one. `demo=platform` allows notices, shows one
 now or while away (tagged, so each replaces the last), and counts unread on the badge.
@@ -7432,7 +7498,8 @@ answers), nine and a half minutes for work, which is then tried again.
 - **Ongoing notices** (`Ongoing.show(OngoingNotice(key, title, body, channel, actions, tap))`, `Ongoing.clear(key)`):
   quiet, not swiped away, on a channel of the app's own, updated in place by key, from the app or a handler. An
   action runs `onNoticeAction` with the app closed (`NoticeTap.RunAction`) or opens the app at a path
-  (`NoticeTap.OpenApp`); three are shown at most. From Android 14 the person may swipe one away all the same:
+  (`NoticeTap.OpenApp`); three are shown at most. One may take typed words or ask for the unlock
+  (`NoticeAction.input`, `requiresUnlock`: [0.1.110](#a-notice-that-opens-in-place-01110)). From Android 14 the person may swipe one away all the same:
   `onNoticeDismissed` hears it (and a plain notice's swipe, where it asks: [A notification drawn by the
   app](#a-notification-drawn-by-the-app-with-the-app-closed-android-01108)). Android 13 and later need the person's leave first
   (`Platform.askNotificationPermission`); the small icon is the drawable `everyui_notice` where the app has one.

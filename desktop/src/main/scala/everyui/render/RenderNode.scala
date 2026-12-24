@@ -808,6 +808,13 @@ class RenderNode(val fx: Node) {
           fx.notifyAccessibleAttributeChanged(javafx.scene.AccessibleAttribute.SELECTED)
         case _ => ()
       }
+      // and what it opens open or not (a menu's entry with a submenu), answered as EXPANDED
+      fx match {
+        case r: Related if r.expanded != expanded =>
+          r.expanded = expanded
+          fx.notifyAccessibleAttributeChanged(javafx.scene.AccessibleAttribute.EXPANDED)
+        case _ => ()
+      }
     }
   /** What a reader that reads no tree of its own is told as the focus lands here (`everyui.access.Spoken`): nothing
     * here, where the reader reads the platform's own tree (`accessibleFocus`). */

@@ -89,10 +89,10 @@ object Notices {
         options.requireInteraction = true
       if (notice.tag.nonEmpty) {
         options.tag = notice.tag
-        options.renotify = !quiet
+        options.renotify = !quiet && !notice.alertOnce
       }
-      // its buttons, for the worker to show and hand back (`Notices.acted`)
-      val buttons = notice.shownActions.zipWithIndex.map { (a, i) => a.tap match {
+      // its buttons, for the worker to show and hand back (`Notices.acted`), a reply opening the app
+      val buttons = notice.plainActions.zipWithIndex.map { (a, i) => a.tap match {
         case NoticeTap.OpenApp(path) => js.Dynamic.literal(id = "a" + i, title = a.label, path = path, run = false)
         case NoticeTap.RunAction(name, args) => js.Dynamic.literal(id = "a" + i, title = a.label, run = true,
           name = name, args = js.Dictionary(args.toSeq*))

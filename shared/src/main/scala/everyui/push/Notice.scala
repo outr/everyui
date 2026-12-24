@@ -24,7 +24,8 @@ import everyui.font.MaterialIcon
   * silent. `actions` are buttons on it (the first `Notice.mostActions`), each opening the app at a path
   * (`NoticeTap.OpenApp`, the window that asked brought to the front) or running the app's `BackgroundApp.onNoticeAction`
   * with the notice's tag, the action's name and args (`NoticeTap.RunAction`), as an ongoing notice's do: on the Linux
-  * desktop, on Android (either takes the notice away; an action runs with the app closed too) and on the web where the
+  * desktop, on Android (either takes the notice away unless it `stays`; an action runs with the app closed too, and one
+  * with `input` takes words typed into the notification: `NoticeAction`) and on the web where the
   * page's service worker shows it (a browser shows a page's own notification with no buttons).
   *
   * `tap` is what a press on it does where it is to work with the app closed too, in place of the `onClick` it is shown
@@ -45,7 +46,10 @@ import everyui.font.MaterialIcon
   *    needs a tag.
   *  - `group` stands it with the others of that group, a push's of the same `group` among them, as one card where there
   *    are two or more; EveryUI gives the group its head, which Android 16 asks of one it is not to fold with the
-  *    app's others. None is a notice by itself (a conversation's and one with a `view` have a group of their own). */
+  *    app's others. None is a notice by itself (a conversation's and one with a `view` have a group of their own).
+  *  - `alertOnce` sounds only as it first appears: shown again by its tag while it stands, it changes in place with no
+  *    sound, as `onlyIfShowing` has it, but appears where none stands. (The web's too, for a notice with a tag.)
+  *    (0.1.110) */
 case class Notice(title: String, body: String = "", tag: String = "", icon: String = "", onlyWhenHidden: Boolean = true,
                   noticeIcon: Option[MaterialIcon] = None, noticeColor: Option[Color] = None,
                   conversation: Option[PushConversation] = None,
@@ -55,9 +59,13 @@ case class Notice(title: String, body: String = "", tag: String = "", icon: Stri
                   channel: Option[PushChannel] = None, visibility: Option[NoticeVisibility] = None,
                   onlyIfShowing: Boolean = false, set: Option[NoticeSet] = None,
                   timeoutAfter: Option[Double] = None, tellsDismissal: Boolean = false,
-                  group: Option[String] = None) {
+                  group: Option[String] = None, alertOnce: Boolean = false) {
   /** The buttons shown: the first `Notice.mostActions`. */
   def shownActions: Vector[NoticeAction] = actions.take(Notice.mostActions)
+
+  /** The buttons shown where nothing can be typed into a notification: a reply opens the app where the notice does
+    * (`NoticeAction.plain`). */
+  private[everyui] def plainActions: Vector[NoticeAction] = shownActions.map(a => a.copy(tap = a.plain(tap)))
 }
 
 object Notice {

@@ -19,14 +19,23 @@ private[render] object NoticeViewRules {
     * notification's own): 50 and 56 dp, or 60, to Android 15; from 16, 16 dp and 22 sp above and 54 dp below. That is
     * 252 dp on Android 12, the least the documentation promises, and 333 on a Pixel at 120% on 17, where a little over
     * 320 was seen to fit. Google's phones have that shade. Another maker's may not, and nor may an Android not read
-    * yet: the 252 promised there. */
+    * yet: the 252 promised there.
+    *
+    * Before Android 12 that shade is 294 dp high at the most (9, 10 and 11 read; 284 in 7), its frame 46 above the view
+    * and nothing under it, but a row of 60 where the notification has buttons: 188 are left with them.
+    *
+    * All of the reckoning is here, read and not measured: a phone found to give another room is corrected here. */
   def room(sdk: Int, maker: String, text: Double, buttons: Boolean): Double =
-    if (sdk < 31 || sdk > readTo || !maker.equalsIgnoreCase("Google")) NoticeFit.expandedHeight
+    if (sdk < 31 && buttons) buttoned
+    else if (sdk < 31 || sdk > readTo || !maker.equalsIgnoreCase("Google")) NoticeFit.expandedHeight
     else {
       val size = if (text.isNaN) 1.0 else math.max(1.0, text)
       val frame = if (sdk >= 36) 16.0 + 22.0 * size + 54.0 else if (buttons) 110.0 else 106.0
       math.max(NoticeFit.expandedHeight, 358.0 * size - frame)
     }
+
+  // the room with buttons before Android 12
+  private val buttoned = 188.0
 
   // the last Android whose shade was read (17)
   private val readTo = 37

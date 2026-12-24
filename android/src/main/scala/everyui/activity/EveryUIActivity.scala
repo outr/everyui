@@ -78,11 +78,16 @@ abstract class EveryUIActivity extends Activity {
     // made anew for a launch of the app already running in this process (a notification tapped, an intent sent, where
     // Android made another activity rather than handing this one's the new intent): told as onNewIntent tells it.
     // Not one made again from its saved state or brought back from the recent apps, whose intent was told already.
+    val fresh = everyui.render.LaunchParams.fresh(savedInstanceState != null, getIntent.getFlags)
     if (adopted) {
-      if (everyui.render.LaunchParams.fresh(savedInstanceState != null, getIntent.getFlags)) arrived(getIntent)
+      if (fresh) arrived(getIntent)
     }
-    // started by a push notification's button that opens the app: Push.acted hears it, the app now listening
-    else everyui.render.PushAccess.launched(getIntent)
+    else if (fresh) {
+      // started by a push notification's button that opens the app: Push.acted hears it, the app now listening
+      everyui.render.PushAccess.launched(getIntent)
+      // or by a notice's button that had to be unlocked first, whose action runs now (NoticeAction.opensToUnlock)
+      everyui.render.BackgroundAccess.unlocked(this, getIntent)
+    }
     // debug logging, where the launch asks (`--es debug perf,memory`, `--es idleAudit 1`)
     everyui.debug.Debug.launch()
     everyui.render.MotionLog.start(this)

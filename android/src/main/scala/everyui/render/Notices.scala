@@ -22,9 +22,10 @@ import scala.collection.mutable
   * Its importance is its channel's: Default on that channel, Min, Low and High (Urgent with it, the highest a channel
   * is made at) each on one of their own beside it ("everyui.push.min", "everyui.push.low", "everyui.push.high"), which
   * the person can quieten or turn off apart; before Android 8 the notification's priority, Urgent the highest. Its
-  * actions are buttons (`Notice.shownActions`): one that opens the app is its launch with the path, as an ongoing
-  * notice's is (`OngoingNotices.pending`), one that runs an action a broadcast to `BackgroundReceiver`, which runs the
-  * app's `BackgroundApp.onNoticeAction` with the notice's tag, open or closed; either takes the notice away.
+  * actions are buttons (`Notice.shownActions`, `NoticeButtons`): one that opens the app is its launch with the path, as
+  * an ongoing notice's is (`OngoingNotices.pending`), one that runs an action a broadcast to `BackgroundReceiver`, which
+  * runs the app's `BackgroundApp.onNoticeAction` with the notice's tag, open or closed, or `onNoticeReply` with the words
+  * typed; each takes the notice away unless it says it stays (`NoticeAction.stays`).
   *
   * It needs no activity: a `BackgroundApp`'s handler (`onPush`) shows one from the application's context with the app
   * closed, whose press is its `tap` (`Notice.tap`), as the process that would run its `onClick` may have ended. Its own
@@ -71,6 +72,18 @@ object Notices {
     if (supported() && Build.VERSION.SDK_INT >= 33) Permissions.ask(notifications)(_ => permission @= read())
     else permission @= read()
 
+  private val handlers = new NoticeHandlers
+
+  /** A button, a press or a reply of the notice `tag` heard, its handler about to run: what ends it, once it has
+    * answered or run out of time. Until then nothing is posted by that tag where who it began for has signed out
+    * (`Push.signedOut`, or another's mark kept). */
+  private[render] def handling(tag: String): () => Unit = {
+    val departures = PushAccess.gate.departures
+    val mark = PushAccess.kept
+    val n = handlers.begin(tag, () => PushAccess.gate.departures == departures && PushAccess.wanted(mark))
+    () => handlers.end(n)
+  }
+
   private val taps = mutable.LinkedHashMap.empty[String, () => Unit]
   private var shown = 0
   // before the number of a notice with no tag: another process's, whose notices may stand still, counted from 1 too
@@ -111,8 +124,13 @@ object Notices {
       .getOrElse(new Intent(Intent.ACTION_MAIN).setPackage(context.getPackageName))
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
       .putExtra("everyui.notice", key)
+    // whom its actions are for: heard after another has signed in here, they run nothing (BackgroundAccess)
+    val mark = PushAccess.kept
     val pressed = notice.tap match {
-      case Some(t) => OngoingNotices.pending(context, notice.tag, t, OngoingNotices.code(key, 0))
+      case Some(t) =>
+        val said = NoticeButtonRules.said(t, mark)
+        OngoingNotices.pending(context, notice.tag, t, OngoingNotices.code(key, 0, said), None,
+          NoticeButtonRules.identifier(key, 0, said), mark)
       case None => PendingIntent.getActivity(context, key.hashCode, launch,
         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
     }
@@ -124,7 +142,7 @@ object Notices {
       .setAutoCancel(true)
       .setContentIntent(pressed)
     notice.noticeColor.foreach(c => builder.setColor(NoticeIcon.argb(c)))
-    if (notice.onlyIfShowing) builder.setOnlyAlertOnce(true)
+    if (notice.onlyIfShowing || notice.alertOnce) builder.setOnlyAlertOnce(true)
     NoticeCover(context, builder, notice.visibility, on, importance, notice.noticeIcon, notice.noticeColor)
     // taken away by Android itself after its time, its swipe told where the app asks, and counted in its set
     val time = notice.timeoutAfter.flatMap(NoticeTime.millis)
@@ -136,7 +154,7 @@ object Notices {
     NoticeSets.mark(builder, notice.set, notice.tag)
     val conversation = notice.conversation.filter(_ => ConversationNotices.supported)
     // its own look, whose pictures are its own
-    val drawn = conversation.isEmpty && NoticeViews.set(context, builder, notice, key)
+    val drawn = conversation.isEmpty && NoticeViews.set(context, builder, notice, key, mark)
     // the group it names, or for a conversation's and one with its own look a group of its own (Android folds those
     // with none together). Each group has a head (NoticeGroups), which goes with the last of it: the delete intent
     // says so, that of `tellsDismissal` where the app asked for one
@@ -147,29 +165,30 @@ object Notices {
       if (!notice.tellsDismissal || notice.tag.isEmpty || !Background.supported)
         NoticeGroups.leaving(context, key, 0).foreach(i => builder.setDeleteIntent(i))
     }
-    // its buttons: the app opened at a path, or its BackgroundApp's action run; either takes the notice away
-    val small = NoticeIcon.of(context)
-    notice.shownActions.zipWithIndex.foreach { (a, i) =>
-      builder.addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(context, small),
-        a.label, OngoingNotices.pending(context, notice.tag, a.tap, OngoingNotices.code(key, i + 1), Some(key))).build())
-    }
+    // its buttons: the app opened at a path, its BackgroundApp's action run, or words typed for it
+    NoticeButtons.add(context, builder, notice.shownActions, notice.tap, notice.tag, (key, 0), standing = false, mark)
     if (conversation.isEmpty && !drawn)
       NoticeIcon.large(context, LargeIcon.of(notice)).foreach(b => builder.setLargeIcon(b))
     val since = PushAccess.gate.now
+    // not what a button or a reply of someone who signed out meanwhile has it show
+    val allowed = handlers.allows(notice.tag)
     val post = () => {
       // a conversation's message stacked with its others, its sender's face fetched (off the main thread)
       conversation.foreach(c => ConversationNotices.style(context, notify, builder, c,
         Vector(ConversationLine(c.sender(notice.title), c.senderPicture.getOrElse(""),
           if (notice.body.nonEmpty) notice.body else notice.title, System.currentTimeMillis())),
         key, 0, notice.title, None, Some(group), notice.noticeIcon, notice.noticeColor,
-        push => PushAccess.gate.pass(since)(push())))
+        push => PushAccess.gate.pass(since, allowed)(push())))
       // not with all closed while its faces were fetched (Push.closeAll)
-      val posted = PushAccess.gate.pass(since) {
+      val posted = PushAccess.gate.pass(since, allowed) {
         try NoticeGroups.post(context, notify, key, 0, notice.set, notice.tag, group, Some(NoticeGroupLook(on,
           importance, notice.noticeIcon, notice.noticeColor, notice.visibility)))(notify.notify(key, 0, builder.build()))
         catch { case t: SecurityException => Platform.log("notification not posted: " + t.getMessage) }
       }
-      if (!posted) conversation.foreach(c => ConversationNotices.forget(c.id))
+      if (!posted) {
+        Platform.log("notice: " + notice.tag + " no longer to be shown, not posted")
+        conversation.foreach(c => ConversationNotices.forget(c.id))
+      }
     }
     if (conversation.toList.flatMap(ConversationNotices.pictures).forall(u => NoticePicture.ready(context, u))) post()
     else NoticePicture.later("notice: not posted", post)

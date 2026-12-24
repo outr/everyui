@@ -25,6 +25,12 @@ class NoticeViewSpec extends AnyWordSpec with Matchers {
       NoticeViewRules.room(99, "Google", 1.2, buttons = false) shouldBe 252.0
       NoticeViewRules.room(37, "Google", Double.NaN, buttons = false) shouldBe 266.0 +- 0.01
     }
+    "be less with buttons under it before Android 12, whose shade is lower" in {
+      NoticeViewRules.room(30, "Google", 1.0, buttons = true) shouldBe 188.0
+      NoticeViewRules.room(24, "samsung", 1.3, buttons = true) shouldBe 188.0
+      NoticeViewRules.room(31, "samsung", 1.0, buttons = true) shouldBe 252.0
+      NoticeViewRules.room(36, "Google", 1.0, buttons = true) shouldBe 266.0 +- 0.01
+    }
     "be Android's own shade's on Google's, higher as the text is larger" in {
       NoticeViewRules.room(31, "Google", 1.0, buttons = false) shouldBe 252.0 +- 0.01
       NoticeViewRules.room(35, "Google", 1.0, buttons = true) shouldBe 252.0

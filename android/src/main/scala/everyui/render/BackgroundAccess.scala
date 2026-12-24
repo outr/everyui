@@ -40,6 +40,14 @@ object BackgroundAccess {
   val openedExtra = "everyui.background.opened"
   /** A notice's button tapped: the notification's tag, taken away as the tap is heard (`Notices`). */
   val cancelExtra = "everyui.background.cancel"
+  /** On a notice's reply: what its notification is shown as, its tag and id, and whether it stays once answered. */
+  val replyTagExtra = "everyui.background.reply.tag"
+  val replyIdExtra = "everyui.background.reply.id"
+  val staysExtra = "everyui.background.stays"
+  /** Whom a notice's action is for (`Push.onlyFor`'s mark as it was posted), none where it is for anyone. */
+  val forExtra = "everyui.background.for"
+  /** A notice's button that opened the app to be unlocked, its action to run there (`NoticeAction.opensToUnlock`). */
+  val unlockedExtra = "everyui.background.unlocked"
   private val appMeta = "everyui.background"
 
   /** How long a receiver's handler (a restart, a notice's action) has before the receiver lets go: Android's limit
@@ -126,6 +134,60 @@ object BackgroundAccess {
   def received(context: Context, intent: Intent, finish: () => Unit): Unit = {
     start(context)
     cancelled(context, intent)
+    if (!forWhoIsHere(intent)) {
+      left(context, intent)
+      finish()
+    }
+    else if (intent != null && intent.hasExtra(replyTagExtra)) replied(context, intent, finish)
+    else heard(context, intent, finish)
+  }
+
+  // whether a notice's action is for who is signed in here (`forExtra`)
+  private def forWhoIsHere(intent: Intent): Boolean =
+    intent == null || PushAccess.wanted(Option(intent.getStringExtra(forExtra)).getOrElse(""))
+
+  // a notice's action of someone no longer signed in here: nothing of the app's run, and the notice, were it still
+  // there, taken away
+  private def left(context: Context, intent: Intent): Unit = {
+    Platform.log("background: a notice's action for someone not signed in here dropped")
+    val id = intent.getIntExtra(replyIdExtra, 0)
+    Option(intent.getStringExtra(replyTagExtra))
+      .orElse(Option(intent.getStringExtra(noticeExtra)).filter(_.nonEmpty).map(Notices.tagOf)).foreach { tag =>
+        context.getSystemService(classOf[android.app.NotificationManager]).cancel(tag, id)
+        NoticeSets.left(tag, id)
+        NoticeGroups.settle(context)
+      }
+  }
+
+  // the app's own action that a notice's press runs, and its args
+  private def asked(intent: Intent): (String, Map[String, String]) =
+    (Option(intent.getStringExtra(actionExtra)).getOrElse(""),
+      Option(intent.getBundleExtra(argsExtra)).map(b =>
+        b.keySet.asScala.toList.flatMap(k => Option(b.getString(k)).map(k -> _)).toMap)
+        .getOrElse(Map.empty[String, String]))
+
+  /** Words typed into a notice's button (`NoticeAction.input`): the `BackgroundApp`'s, app open or closed. Where it
+    * shows nothing by then, the notice is taken away once it has answered, or put back as it was where the button
+    * leaves it standing or no answer came (`NoticeReply.settle`), so Android's spinner always ends. */
+  private def replied(context: Context, intent: Intent, finish: () => Unit): Unit = {
+    val notice = Option(intent.getStringExtra(noticeExtra)).getOrElse("")
+    val at = (Option(intent.getStringExtra(replyTagExtra)).getOrElse(""), intent.getIntExtra(replyIdExtra, 0))
+    val stays = intent.getBooleanExtra(staysExtra, false)
+    val (name, args) = asked(intent)
+    val words = NoticeReply.words(intent).getOrElse("")
+    val what = "notice " + notice + " reply " + name
+    Platform.log("background: " + what)
+    // not one its set takes away while the reply is on its way
+    val n = NoticeSets.reply(at)
+    val ended = Notices.handling(notice)
+    run(what, Background.noticeReply(notice, name, args, words).map(_ => true), receiverDeadline, false) { answered =>
+      ended()
+      NoticeReply.settle(context, n, at, words, goes = answered && !stays)
+      finish()
+    }
+  }
+
+  private def heard(context: Context, intent: Intent, finish: () => Unit): Unit = {
     val action = Option(intent).flatMap(i => Option(i.getAction)).getOrElse("")
     val notice = Option(intent).flatMap(i => Option(i.getStringExtra(noticeExtra))).getOrElse("")
     val reply = Option.when(action == PushAccess.actionIntent)(PushAccess.actionOf(intent)).filter(_.text.nonEmpty)
@@ -138,10 +200,7 @@ object BackgroundAccess {
       case LocationAccess.passiveIntent =>
         Some("location (passive)" -> (() => Visits.heard(LocationAccess.passiveFixes(intent))))
       case `noticeIntent` =>
-        val name = Option(intent.getStringExtra(actionExtra)).getOrElse("")
-        val args = Option(intent.getBundleExtra(argsExtra)).map(b =>
-          b.keySet.asScala.toList.flatMap(k => Option(b.getString(k)).map(k -> _)).toMap)
-          .getOrElse(Map.empty[String, String])
+        val (name, args) = asked(intent)
         // the notice's own press perhaps, which takes it away: the last of its group, its head with it
         NoticeGroups.settleSoon(context)
         Some(("notice " + notice + " action " + name) -> (() => Background.noticeAction(notice, name, args)))
@@ -182,16 +241,20 @@ object BackgroundAccess {
         Platform.log("background: " + what)
         // not one its set takes away while the reply is on its way
         val at = PushAccess.shownAt(intent)
-        NoticeSets.reply(at, on = true)
+        val n = NoticeSets.reply(at)
         val since = PushAccess.gate.now
         run(what, Background.pushReply(chosen), receiverDeadline, ReplyOutcome.ReplyShown) { outcome =>
-          NoticeSets.reply(at, on = false)
+          NoticeSets.replied(n)
           PushAccess.replied(context, intent, chosen, outcome, since)
           finish()
         }
       case (None, Some((what, handler))) =>
         Platform.log("background: " + what)
-        run(what, handler(), receiverDeadline, ())(_ => finish())
+        val ended = if (action == noticeIntent) Notices.handling(notice) else () => ()
+        run(what, handler(), receiverDeadline, ()) { _ =>
+          ended()
+          finish()
+        }
       case (None, None) => finish()
     }
   }
@@ -219,6 +282,23 @@ object BackgroundAccess {
       Option(intent.getStringExtra("path")).filter(_.nonEmpty).foreach { p =>
         if (ScreenManager.running.nonEmpty) ScreenManager.navigate(p)
         else Host.path = p
+      }
+      unlocked(Host.activity, intent)
+    }
+
+  /** The app opened by a notice's button that had to be unlocked first (before Android 12: `unlockedExtra`): its action
+    * run, the app open. Called for a launch once the app's `main` has run, and for one already running (`tapped`). */
+  def unlocked(context: Context, intent: Intent): Unit =
+    if (context != null && intent != null && intent.getBooleanExtra(unlockedExtra, false)) {
+      start(context)
+      if (!forWhoIsHere(intent)) left(context, intent)
+      else {
+        val notice = Option(intent.getStringExtra(noticeExtra)).getOrElse("")
+        val (name, args) = asked(intent)
+        val what = "notice " + notice + " action " + name + " (unlocked)"
+        Platform.log("background: " + what)
+        val ended = Notices.handling(notice)
+        run(what, Background.noticeAction(notice, name, args), receiverDeadline, ())(_ => ended())
       }
     }
 

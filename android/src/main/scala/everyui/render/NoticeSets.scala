@@ -14,16 +14,19 @@ import scala.collection.mutable
   *
   * Android does not say that the person is typing a reply. It keeps such a notification on the screen itself until
   * they send it or leave it, though the app takes it away, and what they send still reaches the app; one whose reply
-  * was sent and not yet answered is never taken away. */
+  * was sent and not yet answered is never taken away to make room. From Android 15 one replied to has the same mark
+  * (`extended`) as one taken away and kept for its reply, until it is posted again: while its reply is not answered,
+  * and it was not taken away, it stands. */
 private[render] object NoticeSets {
   private val setExtra = "everyui.notice.set"
   private val toldExtra = "everyui.notice.told"
-  // Notification.FLAG_LIFETIME_EXTENDED_BY_DIRECT_REPLY (Android 15): taken away, and shown until its reply is over
+  // Notification.FLAG_LIFETIME_EXTENDED_BY_DIRECT_REPLY (Android 15): replied to and not posted again since, or taken
+  // away and shown until its reply is over
   private val extended = 0x00010000
 
   private val fresh = mutable.Map.empty[(String, Int), NoticeStanding]
   private val gone = mutable.Map.empty[(String, Int), Long]
-  private val replying = mutable.Set.empty[(String, Int)]
+  private val replying = new NoticeReplying
 
   /** `set` and the name the app is told it by kept on the notification `builder` makes. */
   def mark(builder: Notification.Builder, set: Option[NoticeSet], told: String): Unit = set.foreach { s =>
@@ -43,7 +46,7 @@ private[render] object NoticeSets {
   def room(context: Context, notify: NotificationManager, tag: String, id: Int, set: Option[NoticeSet]): Unit =
     synchronized {
       set.foreach { s =>
-        NoticeSetRules.leaving(standing(notify), s, (tag, id), replying.toSet).foreach(n => fold(context, notify, n))
+        NoticeSetRules.leaving(standing(notify), s, (tag, id), replying.all).foreach(n => fold(context, notify, n))
       }
     }
 
@@ -53,10 +56,12 @@ private[render] object NoticeSets {
     gone.remove((tag, id))
     fresh((tag, id)) = NoticeStanding(tag, id, System.currentTimeMillis(), set.map(_.name.trim).getOrElse(""), told,
       group, head)
+    replying.changed((tag, id))
   }
 
   /** The notification `tag` and `id` was taken away. */
   def left(tag: String, id: Int): Unit = synchronized {
+    replying.changed((tag, id))
     fresh.remove((tag, id))
     gone((tag, id)) = System.currentTimeMillis()
   }
@@ -75,13 +80,17 @@ private[render] object NoticeSets {
       if (tag.nonEmpty) notify.cancel(tag, id) else notify.cancel(id)
       left(tag, id)
     }
-    replying.clear()
   }
 
-  /** A reply typed into the notification `tag` and `id` is on its way to the app (`on`), or was answered. */
-  def reply(at: (String, Int), on: Boolean): Unit = synchronized {
-    if (on) replying += at else replying -= at
-  }
+  /** The notification `tag` and `id` was posted again as it is, or is one that counts in nothing here (an ongoing
+    * notice's), posted or taken away. */
+  def changed(tag: String, id: Int): Unit = synchronized(replying.changed((tag, id)))
+
+  /** A reply typed into the notification `at` (its tag and id) is on its way to the app: its number, for `replied`. */
+  def reply(at: (String, Int)): Long = synchronized(replying.begin(at))
+
+  /** The reply `n` was answered: whether its notification is as it was, neither posted again nor taken away since. */
+  def replied(n: Long): Boolean = synchronized(replying.end(n))
 
   private def standing(notify: NotificationManager): List[NoticeStanding] = all(notify).filter(!_.over)
 
@@ -95,7 +104,8 @@ private[render] object NoticeSets {
         val n = s.getNotification
         val tag = Option(s.getTag).getOrElse("")
         NoticeStanding(tag, s.getId, s.getPostTime, n.extras.getString(setExtra, ""), n.extras.getString(toldExtra, ""),
-          Option(n.getGroup).getOrElse(""), NoticeGroups.read(n, tag), (n.flags & extended) != 0)
+          Option(n.getGroup).getOrElse(""), NoticeGroups.read(n, tag),
+          (n.flags & extended) != 0 && !replying.spins((tag, s.getId)))
       }
     catch { case t: Throwable =>
       Platform.logError("notice: what is shown not read", t)

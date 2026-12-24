@@ -17,12 +17,13 @@ import reactify.*
   * it), and at the right the shortcut, the note, or the way into a submenu. It lights under the focus where the focus is
   * drawn (`focusShown`: the keys moving it, or a remote), and under a mouse resting on it, which brings the focus; a
   * menu a click or a tap opened, its first entry focused, shows nothing lit until a key or the mouse comes to it, and
-  * the first arrow then lights the entry the focus is on rather than moving on from it (`firstArrow`). It stays
-  * half lit while it is the menu's current choice (`active`), ringed in the accent with its words in it; `chosen` hears
+  * the first arrow then lights the entry the focus is on rather than moving on from it (`firstArrow`). While its menu
+  * has a submenu open (`openedFrom`), the entry it is open from is lit, and it alone. It stays half
+  * lit while it is the menu's current choice (`active`), ringed in the accent with its words in it; `chosen` hears
   * it clicked or entered, and `opened` the arrow into its submenu. A separator is a rule. */
 class MenuRow(first: MenuItem, width: => Double, points: Double, widest: => Double = 0.0,
               lighting: Val[Lighting] = Theme.lighting, firstArrow: Val[FirstArrow] = Menu.defaults.firstArrow,
-              look: MenuLook = null)
+              look: MenuLook = null, openedFrom: Val[Option[MenuRow]] = null)
   extends Container {
   // the menu's sizes (`Menu.defaults.look`), as its menu hands them down, or worked out for its points alone
   private val menuLook: MenuLook = if (look == null) MenuLook.at(points) else look
@@ -47,6 +48,16 @@ class MenuRow(first: MenuItem, width: => Double, points: Double, widest: => Doub
   /** Whether a hovering pointer (a mouse, not a finger, which rests nowhere) is on it: coming onto it, or onto it
     * through the sheet of a submenu opened over its menu (`Menu.pointer`). */
   private[menu] val pointed: Var[Boolean] = own(Var(false))
+  // the row of its menu a submenu is open from, if one is (a row in no menu has none)
+  private def open: Option[MenuRow] = if (openedFrom == null) None else openedFrom()
+  // whether it is drawn lit: the entry whose submenu is open, and no other of its menu while one is (the focus and the
+  // pointer are in the submenu then); else where the focus is drawn, or under the mouse that brought it; each as its
+  // lighting says (`Lighting`)
+  private def lit: Boolean = {
+    val from = open
+    if (from.nonEmpty) from.exists(_ eq this) && lighting().lit(true, true)
+    else lighting().lit(focused(), focusShown() || (lighting().hover && pointed()))
+  }
   private val ink: Val[Color] = own(Val {
     val i = drawn()
     if (!i.enabled) Theme.muted().withAlpha(menuLook.outOfUseInk) else if (i.danger) Theme.dangerText()
@@ -140,18 +151,18 @@ class MenuRow(first: MenuItem, width: => Double, points: Double, widest: => Doub
   }
   else {
     focusable := drawn().enabled
-    // a screen reader hears an entry of a menu, ticked or not where it can be, and out of use where it is
+    // a screen reader hears an entry of a menu, ticked or not where it can be, its submenu open or not where it has
+    // one, and out of use where it is
     semantics := {
       val i = drawn()
       val tickable = i.on.nonEmpty || i.checked.nonEmpty
       Semantics(if (tickable) "menuitemcheckbox" else "menuitem", label = i.label,
-        checked = if (tickable) Some(i.ticked) else None)
+        checked = if (tickable) Some(i.ticked) else None,
+        expanded = if (i.submenu.nonEmpty) Some(open.exists(_ eq this)) else None)
     }
     disabled := !drawn().enabled
     size.height := words.size.height() + menuLook.rowRise
-    // lit where the focus is drawn, or under the mouse that brought it, as its lighting says (`Lighting`)
-    backgroundColor :=
-      MenuRow.fill(lighting().lit(focused(), focusShown() || (lighting().hover && pointed())), drawn().active)
+    backgroundColor := MenuRow.fill(lit, drawn().active)
     if (first.active) ring()
     radius @= menuLook.rowCorner
     lead.foreach(placeLead)
@@ -298,7 +309,7 @@ object MenuRow {
   /** The gap between what a row leads with and its words. */
   def gap(points: Double): Double = points * 0.25
 
-  /** A row's ground: lit under the focus; half lit for the menu's current choice (`MenuItem.active`) while the focus is
+  /** A row's ground: lit under the focus, or while its submenu is open; half lit for the menu's current choice (`MenuItem.active`) while the focus is
     * elsewhere, so that the focus is always the plainest to see; clear otherwise. Lit in the app's focus look
     * (`Theme.focusLook`), the lit control colour where it gives no fill, and half lit in the same. */
   def fill(focused: Boolean, active: Boolean): Color =

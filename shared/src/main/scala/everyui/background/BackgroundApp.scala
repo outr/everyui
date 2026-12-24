@@ -35,9 +35,20 @@ trait BackgroundApp {
     * Done, Retry to run it again after its backoff, or Failed. Done by default. */
   def onWork(key: String, data: Map[String, String]): Task[WorkResult] = Task.pure(WorkResult.Done)
 
-  /** An ongoing notice's action tapped (`NoticeTap.RunAction`), with the app left closed: the notice's key, and the
-    * action's name and args. */
+  /** A notice's action tapped (`NoticeTap.RunAction`), an ongoing one's or one of the app's own (its button, a row of its
+    * view, or the notice itself), with the app left closed: the notice's key or tag, and the action's name and args. */
   def onNoticeAction(notice: String, action: String, args: Map[String, String]): Task[Unit] = Task.unit
+
+  /** Words typed into a notice's button (`NoticeAction.input`), app open or closed: the notice's tag or key, its action's
+    * name and args, and what was typed. Android spins on the notice until it is shown again or taken away, so the app
+    * shows it again with what became of the reply (`Platform.showNotice` with its tag, `Ongoing.show` with its key), or
+    * closes it (`Push.close`). Where it has done neither once the task answers, EveryUI does: a button that `stays`, or an
+    * ongoing notice's, has the notice put back as it was, with no sound and the reply under it (not under a view the app
+    * drew, which has no room for it), and any other has it taken away. One that does not answer in ten seconds, or
+    * fails, has the notice put back so too. By default it goes to `onNoticeAction`, the words among its args as "text".
+    * Android's. (0.1.110) */
+  def onNoticeReply(notice: String, action: String, args: Map[String, String], text: String): Task[Unit] =
+    onNoticeAction(notice, action, args + ("text" -> text))
 
   /** An ongoing notice swiped away, by its key: Android 14 and later let the person do so. The app may show it again,
     * or take the swipe as a wish to stop. A plain notice that asks for it (`Notice.tellsDismissal`, 0.1.108) is told

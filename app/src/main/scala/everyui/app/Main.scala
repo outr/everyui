@@ -33,6 +33,7 @@ import everyui.render.Platform
   *   rows       a table of `n=` rows built and then grown a row at a time, timed
   *   swipe      a page of cards a tap is heard on, with a rail across it: a finger swipe scrolls either, however it
   *              starts, and a tap lands; where each comes to rest and each tap logged
+  *   menu       a context menu with a submenu, and another in that, an entry lit while its submenu is open (MenuDemo)
   *   composer   a chat's composer: suggestions, attachments, @-mentions and /commands, a reply faked as busy
   *   filedrop   files dragged in from outside the app: a tree taking them into the folder under them, a box hearing where
   *              they are held and land (FileDropDemo; not on a Roku or an Apple TV: app/full)
@@ -271,6 +272,7 @@ import everyui.render.Platform
   else if (demo == "rtlscroll") RtlScrollDemo.run()
   else if (demo == "rows") RowsDemo.run()
   else if (demo == "swipe") SwipeDemo.run()
+  else if (demo == "menu") MenuDemo.run()
   else if (demo == "composer") ComposerDemo.run()
   else if (demo == "chat") ChatDemo.run()
   else if (demo == "chatperf") ChatPerfDemo.run()

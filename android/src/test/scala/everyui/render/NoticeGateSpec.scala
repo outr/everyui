@@ -25,6 +25,17 @@ class NoticeGateSpec extends AnyWordSpec with Matchers {
       gate.pass(gate.now) { posted :+= "after" } shouldBe true
       posted shouldBe List("after")
     }
+    "not be posted once the person here signed out since it came, which is counted apart" in {
+      val gate = new NoticeGate
+      var posted = 0
+      val before = gate.now
+      gate.close(())
+      gate.departures shouldBe 0
+      gate.leave(())
+      gate.departures shouldBe 1
+      gate.pass(before) { posted += 1 } shouldBe false
+      posted shouldBe 0
+    }
   }
 
   "A close" should {

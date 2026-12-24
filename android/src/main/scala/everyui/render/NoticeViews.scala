@@ -17,15 +17,16 @@ import everyui.widget.{WidgetNode, WidgetTap, Widgets}
   * layouts: sbt-everyui adds them where it names a `BackgroundApp` or widgets) the title and body show, as they do
   * wherever Android itself will not draw an app's view.
   *
-  * Each part's tap is a PendingIntent of its own, told from the others by a request code and, from Android 10, an
-  * identifier (never by its extras, which Android does not tell them apart by): the closed view's and the opened
+  * Each part's tap is a PendingIntent of its own, told from the others, and from those of the notice drawn before it in
+  * its place, by a request code and, from Android 10, an identifier (never by its extras, which Android does not tell them apart by): the closed view's and the opened
   * one's counted together. It takes no notification away. */
 private[render] object NoticeViews {
   /** The request code's part of a view's first tap, past those of the notice's own press and its buttons. */
   private val firstTap = 100
 
-  /** `notice`'s view set on `builder`, its taps under `key` (the notification's tag); whether it was. */
-  def set(context: Context, builder: Notification.Builder, notice: Notice, key: String): Boolean =
+  /** `notice`'s view set on `builder`, its taps under `key` (the notification's tag), their actions for `mark` alone
+    * (`OngoingNotices.pending`); whether it was. */
+  def set(context: Context, builder: Notification.Builder, notice: Notice, key: String, mark: String): Boolean =
     if (Build.VERSION.SDK_INT < 24) false
     else notice.view.exists { view =>
       try {
@@ -36,7 +37,7 @@ private[render] object NoticeViews {
         var taps = 0
         val pressing = (tap: WidgetTap) => {
           taps += 1
-          press(context, notice.tag, key, tap, taps)
+          press(context, notice.tag, key, tap, taps, mark)
         }
         val asked = (context.getResources.getConfiguration.uiMode &
           android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -84,9 +85,14 @@ private[render] object NoticeViews {
     None
   }
 
-  private def press(context: Context, tag: String, key: String, tap: WidgetTap, n: Int): PendingIntent =
-    OngoingNotices.pending(context, tag, tap match {
+  private def press(context: Context, tag: String, key: String, tap: WidgetTap, n: Int, mark: String): PendingIntent = {
+    val does = tap match {
       case WidgetTap.Open(path) => NoticeTap.OpenApp(path)
       case WidgetTap.Action(name, args) => NoticeTap.RunAction(name, args)
-    }, OngoingNotices.code(key, firstTap + n), None, NoticeViewRules.identifier(key, n))
+    }
+    // what it does told too: the notice may be drawn again in place, with another press where this one was
+    val said = NoticeButtonRules.said(does, mark)
+    OngoingNotices.pending(context, tag, does, OngoingNotices.code(key, firstTap + n, said), None,
+      NoticeViewRules.identifier(key, n) + "#" + said, mark)
+  }
 }

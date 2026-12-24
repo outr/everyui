@@ -118,6 +118,23 @@ class BackgroundSpec extends AnyWordSpec with Matchers {
         "restart Booted", "restart Updated")
       Background.forget()
     }
+    "hear words typed into a notice, as its action with the words where it has no answer of its own for them" in {
+      Background.forget()
+      val app = new Noting
+      Background.start(app)
+      answer(Background.noticeReply("mail", "reply", Map("id" -> "7"), "See you then")) shouldBe Some(())
+      app.heard shouldBe Vector("action mail reply (id,7),(text,See you then)")
+      Background.forget()
+      var typed = Vector.empty[String]
+      Background.start(new BackgroundApp {
+        override def onNoticeReply(notice: String, action: String, args: Map[String, String], text: String): Task[Unit] =
+          Task { typed = typed :+ (notice + " " + action + " " + args("id") + " " + text) }
+      })
+      answer(Background.noticeReply("mail", "reply", Map("id" -> "7"), "Yes")) shouldBe Some(())
+      typed shouldBe Vector("mail reply 7 Yes")
+      Background.forget()
+      answer(Background.noticeReply("mail", "reply", Map.empty, "Yes")) shouldBe Some(())
+    }
     "leave work failed, and the rest done, where there is none" in {
       Background.forget()
       Background.app shouldBe None

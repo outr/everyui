@@ -1,7 +1,7 @@
 package everyui.render
 
 import android.app.{ActivityManager, Notification, NotificationChannel, NotificationChannelGroup, NotificationManager,
-  PendingIntent, RemoteInput}
+  PendingIntent}
 import android.content.{Context, Intent}
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
@@ -43,8 +43,6 @@ object PushAccess {
   val actionIntent = "everyui.push.ACTION"
   private val actionExtra = "everyui.push.action"
   private val messageExtra = "everyui.push.message"
-  // the words of a reply, as RemoteInput hands them over
-  private val replyKey = "everyui.push.reply"
   // a background button opening the app to be unlocked (PushButton.opensToUnlock), going to its path as it opens
   private val unlockExtra = "everyui.push.unlock"
   // the id every notification with a tag is shown under: its tag tells it from the others
@@ -111,8 +109,10 @@ object PushAccess {
   })
 
   /** Whether a push that names `mark` is for who is signed in here now (`PushMessage.isFor`). */
-  private def wanted(mark: String): Boolean =
-    mark.isEmpty || PushMessage.isFor(mark, gate.hold(Platform.setting(markKept)))
+  private[render] def wanted(mark: String): Boolean = mark.isEmpty || PushMessage.isFor(mark, kept)
+
+  /** The mark of who is signed in here now, "" where none is kept (`Push.onlyFor`). */
+  private[render] def kept: String = gate.hold(Platform.setting(markKept))
 
   // (neither its words nor the marks)
   private def dropped(): Unit = Platform.log("push: one for someone not signed in here dropped")
@@ -177,7 +177,8 @@ object PushAccess {
     * faces and pictures kept, in memory and as files. Off the main thread, and `done` on it after. */
   def signedOut(done: () => Unit): Unit = NoticePicture.later("push: not all taken away", () =>
     try reached.foreach { context =>
-      gate.close {
+      // (nor is what a notice's button or reply of theirs, still running, shows after: NoticeHandlers)
+      gate.leave {
         NoticeSets.clear(manager(context))
         ConversationNotices.forget()
         ConversationNotices.unlisted(context)
@@ -384,11 +385,11 @@ object PushAccess {
       val flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
       val unlocking = b.opensToUnlock(Build.VERSION.SDK_INT)
       val copies = b.copyText.nonEmpty
-      val takes = b.input && !copies && !unlocking && Background.supported && Build.VERSION.SDK_INT >= 24
+      val takes = b.input && !copies && !unlocking && NoticeReply.supported
       val chosen =
         if (takes || ((b.background || copies) && !unlocking && Background.supported))
           PendingIntent.getBroadcast(context, code, chose(put(new Intent(context, classOf[BackgroundReceiver])
-            .setAction(actionIntent), message, Some(b.id)), shownAs), if (takes) mutable else flags)
+            .setAction(actionIntent), message, Some(b.id)), shownAs), if (takes) NoticeReply.flags else flags)
         else {
           val opening = chose(put(launcher(context), message, Some(b.id)), shownAs)
           if (unlocking) opening.putExtra(unlockExtra, true)
@@ -397,8 +398,7 @@ object PushAccess {
           PendingIntent.getActivity(context, code, opening, flags)
         }
       val action = new Notification.Action.Builder(Icon.createWithResource(context, NoticeIcon.of(context)), b.label, chosen)
-      if (takes) action.addRemoteInput(new RemoteInput.Builder(replyKey)
-        .setLabel(if (b.hint.nonEmpty) b.hint else b.label).build())
+      if (takes) action.addRemoteInput(NoticeReply.field(b.hint, b.label))
       // the unlock asked for before it runs (Android 12 on: PushButton.unlockSdk)
       if (b.requiresUnlock && Build.VERSION.SDK_INT >= 31) action.setAuthenticationRequired(true)
       builder.addAction(action.build())
@@ -485,11 +485,6 @@ object PushAccess {
       true
     }
 
-  /** A reply's intent: the system writes the words into it, so mutable, which Android 12 must be told. */
-  private def mutable: Int =
-    if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
-    else PendingIntent.FLAG_UPDATE_CURRENT
-
   /** `channel` made at its importance where it is not yet, or its name, description (or group) brought up to date
     * (Android 8 and later). Android keeps the importance it was made with, the person's to change and never the app's,
     * so one that has another than `channel` asks for is left as it is, and said once (at debug). */
@@ -554,8 +549,8 @@ object PushAccess {
     val fields = Option(intent.getBundleExtra(messageExtra)).map(b =>
       b.keySet.asScala.toList.flatMap(k => Option(b.getString(k)).map(k -> _)).toMap)
       .getOrElse(Map.empty[String, String])
-    val reply = Option(RemoteInput.getResultsFromIntent(intent)).flatMap(r => Option(r.getCharSequence(replyKey)))
-    PushAction(Option(intent.getStringExtra(actionExtra)).getOrElse(""), PushMessage.of(fields), reply.map(_.toString))
+    PushAction(Option(intent.getStringExtra(actionExtra)).getOrElse(""), PushMessage.of(fields),
+      NoticeReply.words(intent))
   }
 
   /** What the notification a button was chosen on is shown as: its tag ("" for none) and id. */
