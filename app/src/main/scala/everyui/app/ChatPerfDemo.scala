@@ -22,6 +22,8 @@ import reactify.*
   * pages come that long after they are asked for. `rails=1` gives the entries rails (`ChatEntry.rail`), a topic of seven
   * at a time in `ChatDemo.topicColors`. `theme=light` for the light theme, `rtl=1` for right to left, `picture=1` for a
   * picture behind the conversation, the others' bubbles letting it through as an app's picture theme does.
+  * `look=bubbles`, `plain` or `compact` opens it in that look, and `look=turns` in each in turn, every open logging
+  * `chatperf look <name> built <ms> complete <ms> longest <ms>` with a decimal, so that looks are compared under one load.
   * `scroll=<seconds>` scrolls it from its foot to its head and back once it is complete, timing every frame. */
 object ChatPerfDemo {
   private def you: Participant = Participant("u-you", "You")
@@ -38,9 +40,27 @@ object ChatPerfDemo {
     Platform.after(at, () => open(n, Platform.launchArg("again").toIntOption.getOrElse(0), None))
   }
 
+  // the looks look= names, how many were opened so far (look=turns), and what the last took to be built
+  private lazy val looks: Vector[(String, ConversationLook)] = Vector("bubbles" -> Transcript.looks.bubbles,
+    "plain" -> Transcript.looks.plainRows, "compact" -> Transcript.looks.compact)
+  private var opened = 0
+  private var builtIn = 0.0
+
+  // the look the next conversation opens in set, and its name ("" where look= names none)
+  private def nextLook(): String = {
+    val asked = Platform.launchArg("look")
+    val next = if (asked == "turns") Some(looks(opened % looks.length)) else looks.find(_._1 == asked)
+    opened += 1
+    next.foreach(l => Transcript.conversationLook @= l._2)
+    next.map(_._1).getOrElse("")
+  }
+
+  private def tenth(ms: Double): String = (math.round(ms * 10.0) / 10.0).toString
+
   // the conversation built and shown, timed, or shown where it was made ahead (`ready`); `again` more times after it,
   // each a second after the last filled in, each made ahead meanwhile with prepare=1 (`ChatView.prepare`)
   private def open(n: Int, again: Int, ready: Option[ChatView]): Unit = {
+    val look = nextLook()
     val started = Platform.ticks()
     val chat = ready.getOrElse(made(n))
     if (railed) chat.rails @= true
@@ -56,6 +76,7 @@ object ChatPerfDemo {
     chat.size.width := ui.size.width()
     chat.size.height := ui.size.height()
     ui.children += chat
+    builtIn = Platform.ticks() - started
     Platform.log("chatperf built " + (Platform.ticks() - started).toInt.toString + " from " + started.toInt.toString)
     Platform.after(0.0, () => {
       val t = chat.transcript
@@ -64,7 +85,7 @@ object ChatPerfDemo {
       Platform.log("chatperf ok " + first + " " + (Platform.ticks() - started).toInt.toString + " rows " +
         made.toString)
     })
-    watch(chat, started, () => scrolled(chat, () => if (again > 0) {
+    watch(chat, look, started, () => scrolled(chat, () => if (again > 0) {
       val next = if (Platform.launchArg("prepare") != "1") None else {
         val ahead = made(n)
         ahead.prepare(ui.size.width(), ui.size.height())
@@ -129,7 +150,7 @@ object ChatPerfDemo {
   // <n> longest <ms>` once every row in view is made, its sizes read and the view at the bottom, and `chatperf complete
   // <ms> frames <n> longest <ms>` once the rows made beyond the view are too (none more for ten frames), with the
   // longest wait between two frames from the start
-  private def watch(chat: ChatView, started: Double, done: () => Unit): Unit = {
+  private def watch(chat: ChatView, look: String, started: Double, done: () => Unit): Unit = {
     var frames = 0
     var last = started
     var longest = 0.0
@@ -162,6 +183,8 @@ object ChatPerfDemo {
       if ((filled && still >= 10) || frames > 600) {
         Platform.log("chatperf complete " + (madeAt - started).toInt.toString + " frames " + frames.toString +
           " longest " + longest.toInt.toString + " rows " + made.toString)
+        if (look.nonEmpty) Platform.log("chatperf look " + look + " built " + tenth(builtIn) + " complete " +
+          tenth(madeAt - started) + " longest " + tenth(longest))
         done()
       }
       else Platform.nextFrame(() => frame())

@@ -23,6 +23,26 @@ class TranscriptOpenBench extends FxSpec {
       }
       results.forall(_._3 > 0) shouldBe true
     }
+    "be timed in each look, in turn" in {
+      val looks = Vector("bubbles" -> Transcript.looks.bubbles, "plainRows" -> Transcript.looks.plainRows,
+        "compact" -> Transcript.looks.compact)
+      val rounds = sys.props.get("bench.rounds").flatMap(_.toIntOption).getOrElse(2)
+      val was = Transcript.conversationLook()
+      // (each round in every look, which goes first changing at each: whatever the machine does slows them alike)
+      val results = try (0 until rounds).flatMap(r => looks.indices.map { i =>
+        val (name, look) = looks((r + i) % looks.length)
+        fx(Transcript.conversationLook @= look)
+        name -> open()
+      }) finally fx(Transcript.conversationLook @= was)
+      looks.foreach { case (name, _) =>
+        val mine = results.filter(_._1 == name).map(_._2)
+        val settled = mine.drop(mine.length / 3)   // the first third warms the JIT up
+        def median(of: Seq[Double]): Double = of.sorted.apply(of.length / 2)
+        println(f"[bench] transcript-look $name first=${median(settled.map(_._1))}%.1f " +
+          f"full=${median(settled.map(_._2))}%.1f rows=${settled.last._3} made=${settled.last._5}")
+      }
+      results.forall(_._2._3 > 0) shouldBe true
+    }
   }
 
   /** A message as a coding agent writes one: a paragraph, a list, a fenced block and a closing line. */
