@@ -7,8 +7,8 @@ import java.io.File
 
 /** A chat app's launch on Qt, as Voidcraft profiled its own: the example's `--demo=startup` (StartupDemo: a list of
   * conversations with their pictures, an answer in Markdown, the microphone asked about as the window is built, and a
-  * web guest shown eight seconds after it), run as a program of its own on an X display of the spec's own (QtOnDisplay,
-  * its environment made from nothing: no bus, no sound server), under each renderer, with `--measure=1`: the first
+  * web guest shown once the web engine is up, or eight seconds after it), run as a program of its own on an X display
+  * of the spec's own (QtOnDisplay, its environment made from nothing: no bus, no sound server), under each renderer, with `--measure=1`: the first
   * window's build (from Qt up to its loop), its first paint, and the drawing thread's turns (QtWalk's `turns`: each turn
   * of the loop from the first event it delivers to its asking for more), from the loop's start to three seconds after
   * the first paint, and then around the first web guest. Each run's numbers are logged (`launch ...`). */
@@ -43,11 +43,17 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
       .findFirstMatchIn(l).map(_.group(1).toBoolean)).headOption
   }
 
-  private def launch(renderer: String, args: Seq[String] = Nil, env: Map[String, String] = Map.empty): Launch = {
+  // the first guest is shown once the engine, started ahead of it, has said what it plays: some eight seconds after the
+  // window at the latest, as an app's first editor is opened, or the run fails. With `cold` it is shown at eight seconds,
+  // whatever has started by then (nothing may have). Qt Multimedia's own answer is waited for, as the check of it is held
+  // to 20 s
+  private def launch(renderer: String, args: Seq[String] = Nil, env: Map[String, String] = Map.empty,
+                     cold: Boolean = false): Launch = {
     val pictures = LaunchPictures.write(new File(root, "pictures"), 24, 640)
-    val ran = QtOnDisplay.run(SpecApps.example, Seq("--demo=startup", "--measure=1", "--size=1280x800", "--embed=8",
-      "--pictures=" + pictures.getAbsolutePath) ++ args,
-      "until:first paint:60;wait:3;turns;pictures;until:startup embed shown:60;wait:3;turns;quit", "1",
+    val ran = QtOnDisplay.run(SpecApps.example, Seq("--demo=startup", "--measure=1", "--size=1280x800",
+      "--embed=" + (if (cold) "8" else "key"), "--pictures=" + pictures.getAbsolutePath) ++ args,
+      "until:first paint:60;wait:3;turns;pictures;" + (if (cold) "" else "until:startup plays known:4;key:e;") +
+        "until:startup embed shown:60;wait:3;turns;until:startup microphone known:20;quit", "1",
       new File(root, renderer + args.mkString), seconds = 120, renderer = renderer, env = _ => QtWebFileSpec.silent ++ env,
       scratch = true)
     withClue(ran.lines.takeRight(30).mkString("\n")) {
@@ -191,7 +197,7 @@ class QtLaunchSpec extends AnyWordSpec with Matchers {
         // before: the engine started inside the turn that drew the first paint (WebGuest.preparePlays, half a second after
         // the window was made, run late in that turn: 350 ms of its 520 to 860 here); without it started ahead, the first
         // guest's turn starts it (`--warm=0`)
-        lazy val cold = launch(renderer, Seq("--warm=0"))
+        lazy val cold = launch(renderer, Seq("--warm=0"), cold = true)
         info("turn that drew the first paint " + first.paintTurn + " ms; engine warmed in " +
           first.warmed.map(w => w._1.toString + " ms, " + w._2 + " ms after the first paint").getOrElse("-") +
           "; the first guest's turn " + first.embedLongest + " ms, without the engine warmed " + cold.embedLongest + " ms")

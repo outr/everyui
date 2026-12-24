@@ -55,9 +55,10 @@ object FullRunPlugin extends AutoPlugin {
     // the runs of them sbt makes, a line each, tabs between: its name, the renderer, QT_SCALE_FACTOR, and the file of its specs
     // (`test`; `rasterTest`, `scaledTest` and `quickTest`, as QtScaled has them)
     if (Set("jvm", "native")(edition)) {
+      lines("suites-raster", QtScaled.rasterSpecs(every))
       lines("suites-scaled", QtScaled.specs.filter(every.contains))
       lines("suites-quick", QtScaled.quickSpecs.filter(every.contains))
-      lines("runs", Seq("quick\tquick\t-\tsuites", "raster\traster\t1\tsuites") ++
+      lines("runs", Seq("quick\tquick\t-\tsuites", "raster\traster\t1\tsuites-raster") ++
         QtScaled.scales.map(s => "scaled-" + s + "\traster\t" + s + "\tsuites-scaled") ++
         QtScaled.quickScales.map(s => "quick-" + s + "\tquick\t" + s + "\tsuites-quick"))
     } else lines("runs", Seq("test\ttest\t-\tsuites"))

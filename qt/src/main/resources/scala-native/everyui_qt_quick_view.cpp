@@ -31,7 +31,8 @@ void fallBack(const QString &why) {
 }  // namespace
 
 QuickView::QuickView(QWidget *model)
-    : quick(new EuiQuickWindow(model)), surface(new QuickSurface(quick, [this] { sync(); })), stage(new Stage(this)),
+    : quick(new EuiQuickWindow(model)),
+      surface(new QuickSurface(quick, [this] { sync(); }, [this] { return remaking(); })), stage(new Stage(this)),
       input(new QuickInput(quick)), editors([this](uint64_t id) { touched(id); }) {
   quick->setColor(Qt::white);   // under whatever the app draws, as raster's window and JavaFX's scene are
   quick->resize(model->size());
@@ -155,6 +156,16 @@ EuiItem *QuickView::itemOf(uint64_t id) {
   EuiItem *&it = items[id];
   if (!it) it = new EuiItem(id);
   return it;
+}
+
+bool QuickView::remaking() {
+  bool any = false;
+  for (auto i = items.cbegin(); i != items.cend(); ++i)
+    if (i.value()->remake && i.value()->window()) {
+      dirty.insert(i.key());
+      any = true;
+    }
+  return any;
 }
 
 void QuickView::sync() {

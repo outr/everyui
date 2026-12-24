@@ -7,10 +7,10 @@ import org.scalatest.wordspec.AnyWordSpec
 
 /** A window that shows something and is left alone does nothing: no frames, no timers, no paints, no motion's clock
   * ticking for a node nobody can see. The layer's own count says so (`eui_audit_report`, the idle audit's), over two
-  * seconds of its loop run here (`eui_test_pump`), once the calls the specs before it asked for later have come (a
-  * toast's own end, 4 s after it showed; a screen change's watch, 15 s after it): each comes once and is no waking of an
-  * idle window's, where one that asks for itself again waits still and is counted. Scala Native's threads are
-  * QtThreadsSpec's. */
+  * seconds of its loop run here (`eui_test_pump`). A call a spec before it asked for later may come in them (a toast's own
+  * end, 4 s after it showed; a transcript's look at what is long out of sight, two minutes after): it comes once and is no
+  * waking of an idle window's, so they are counted again without it (`quiet`), where one that asks for itself again is
+  * there each time. Scala Native's threads are QtThreadsSpec's. */
 class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with OnQtThread {
   QtLayerSpec.started
 
@@ -27,20 +27,22 @@ class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
   }
   private val spin = "rotation 1 0 0:0:0 1:6.283:0"
 
-  /** The layer's report over `ms` of its loop, after a settling pump of its own: its first line, and the events. */
+  /** The layer's report over `ms` of its loop, after a settling pump of its own: its first line, and the events. Taken
+    * again where a call asked for before came in them and asked for no other (fewer wait than did: `Host.timersWaiting`),
+    * which can be no more times than there were calls waiting. */
+  @scala.annotation.tailrec
   private def quiet(ms: Double): (String, List[String]) = {
     Abi.eui_test_pump(300.0)
+    val waiting = Host.timersWaiting
     Abi.eui_audit_report()
     Abi.eui_test_pump(ms)
     val lines = Abi.eui_audit_report().split('\n').toList.filter(_.nonEmpty)
-    (lines.head, lines.tail)
+    if (Host.timersWaiting < waiting) quiet(ms) else (lines.head, lines.tail)
   }
   private def rate(line: String, what: String): Double =
     (what + " ([0-9.]+)/s").r.findFirstMatchIn(line).map(_.group(1).toDouble).getOrElse(-1.0)
 
   override def beforeAll(): Unit = {
-    // (bounded: what asks for itself again never ends, and the counts below say so)
-    Progress.pumped(20.0)(Host.timersWaiting == 0)
     Abi.eui_window(0L, 800, 600, 1)
     Abi.eui_audit(1)
   }

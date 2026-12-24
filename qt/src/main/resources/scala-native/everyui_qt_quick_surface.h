@@ -12,8 +12,10 @@ namespace eui {
 
 class QuickSurface : public Surface {
 public:
-  // `before` brings what the window draws up to date, before a picture is taken of it
-  QuickSurface(EuiQuickWindow *window, std::function<void()> before) : quick(window), sync(std::move(before)) {}
+  // `before` brings what the window draws up to date, before a picture is taken of it; `lost` has what the last picture
+  // found no texture for made again, and says whether there was any
+  QuickSurface(EuiQuickWindow *window, std::function<void()> before, std::function<bool()> lost)
+      : quick(window), sync(std::move(before)), remake(std::move(lost)) {}
   EuiQuickWindow *const quick;
   QWindow *native() override { return quick; }
   void resize(int width, int height) override;
@@ -35,6 +37,7 @@ public:
 
 private:
   std::function<void()> sync;
+  std::function<bool()> remake;
 };
 
 }  // namespace eui

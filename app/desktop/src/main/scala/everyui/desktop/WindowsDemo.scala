@@ -16,8 +16,9 @@ import reactify.*
   * ("[ui] [windows] pid 4242 window 2 at /w/4242-1, primary true"), and as it closes ("[ui] [windows] pid 4242 window 2
   * closed"), for a check to read. `setup` is the app's once (its tray), `run` each window's. A window at `/fail/…`
   * throws as its content is made, and one at `/slow/<s>/…` takes `s` seconds to make it (the app's thread held, as a
-  * heavy window holds it); a failed one is logged ("[windows] pid 4242 window 3 run failed: …") and shows what EveryUI
-  * shows (`Window.showRunFailed`), or is closed with `--onfail=close`. */
+  * heavy window holds it), or at `/slow/gate/…` until `--gate=<file>` is there; a failed one is logged
+  * ("[windows] pid 4242 window 3 run failed: …") and shows what EveryUI shows (`Window.showRunFailed`), or is closed
+  * with `--onfail=close`. */
 object WindowsDemo {
   private val shades = List("#e3f2fd", "#fff3e0", "#e8f5e9", "#f3e5f5", "#fffde7", "#e0f7fa")
   private lazy val pid = new java.io.File("/proc/self").getCanonicalFile.getName
@@ -102,7 +103,10 @@ object WindowsDemo {
     Windows.primary.attach(_ => if (here.isOpen) said())
     here.onClose(() => Platform.log("[windows] pid " + pid + " window " + here.number + " closed"))
     if (where.startsWith("/fail/")) throw new IllegalStateException("the demo's window at " + where + " fails")
-    if (where.startsWith("/slow/"))
+    if (where.startsWith("/slow/gate/")) {
+      val gate = new java.io.File(Platform.launchArg("gate"))
+      while (!gate.exists) Thread.sleep(20L)
+    } else if (where.startsWith("/slow/"))
       where.split('/').lift(2).flatMap(_.toDoubleOption).foreach(s => Thread.sleep((s * 1000.0).toLong))
 
     val ground = new Container {

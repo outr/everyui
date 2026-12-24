@@ -2252,8 +2252,8 @@ about a pixel off what a whole repaint draws (237 to 369 pixels apart in QtSpinS
 where it is not, so a ring on a disc that cuts it had its lit wedge a screen pixel clockwise at 1.25 (QtRingSpec's
 hung case, 0.05 lit reading purple). The picture now starts at a pixel of the widget's at or before the part that is on
 one of the screen's too (every fourth at 1.25 and 1.75), and is drawn there; a fade across is laid from the widget's
-own corner in it. `qt/scaledTest` and `qtJvm/scaledTest` run the specs that read pixels at QT_SCALE_FACTOR 1, 1.25,
-1.75 and 2 (QtScaled), each of them drawing with the app at 1, 1.25, 1.75 and 2 times its size.
+own corner in it. `qt/scaledTest` and `qtJvm/scaledTest` run the specs that read pixels at QT_SCALE_FACTOR 1.25,
+1.75 and 2 (QtScaled; `rasterTest` has them at 1), each of them drawing with the app at 1, 1.25, 1.75 and 2 times its size.
 
 **JavaFX** had the same kind of waste, less of it: a node turning was drawn turned each pulse (words turned are laid out
 again at each angle, a font strike for each: `FTFontFile.createStrike` in its samples), and a small motion changed the
@@ -2730,7 +2730,7 @@ windows in one runtime on both renderers, H the parity sweep, after which quick 
   quick, the default, on an X display of its own (`test` and `testFull` on both editions, `qt/quickTest` and
   `qtJvm/quickTest` the display specs again at 1.75: Xvfb through Qt's xcb, GL by Mesa's llvmpipe; Qt's offscreen
   platform has no GL, and the software adaptation draws no custom material), and again with raster, the fallback,
-  offscreen (`rasterTest`; `scaledTest` at four scales); "The quick renderer, the default" below.
+  offscreen (`rasterTest`; `scaledTest` at three more scales); "The quick renderer, the default" below.
   `QtQuickParitySpec` draws the same tree both ways in one run, the quick window's pixels against raster's widgets
   drawn, and holds them to a small tolerance for anti-aliasing, for boxes, corners, borders, gradients, pictures,
   clips, transforms and words.
@@ -3377,8 +3377,9 @@ follow-ups), the Qt editions draw with quick unless told otherwise, and raster i
   sbt ends; `Test / envVars` gains it on top of `qtSpecApps`, the rest of their environment). `rasterTest` runs every
   spec again under raster, offscreen, with raster asked for by name (`QtXvfb.raster`), as `test` ran them before; the
   native edition's `SpecEnvironment` asks for raster itself wherever it is not a quick run, the JVM's requires it.
-  `quickTest` is now the display specs at 1.75 alone (`test` has them at 1), and `scaledTest` stays raster's at four
-  scales. The landing tier runs `rasterTest` beside `testFull` wherever the Qt specs run (`Landing.qtRaster`), and
+  `quickTest` is now the display specs at 1.75 alone (`test` has them at 1), and `scaledTest` stays raster's, at 1.25,
+  1.75 and 2 (`rasterTest` has them at 1). The specs that run every app under both renderers themselves and look at
+  nothing their own process draws are left out of `rasterTest` (`QtScaled.bothInTest`): `testFull` has run them whole. The landing tier runs `rasterTest` beside `testFull` wherever the Qt specs run (`Landing.qtRaster`), and
   `releaseCheck` with every check. A spec whose expectation is a renderer's says which by its `assume` and its name:
   raster's paint counts (QtPaintSpec, QtSpinSpec, QtAgentWorkSpec's repaint), quick's own counts (the same specs'
   quick cases, QtAgentWorkSpec's layers: the marks drawn again through their layers alone, within raster's reach, and no

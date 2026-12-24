@@ -1,0 +1,5 @@
+#!/data/storage/everyui-scratch/scripts/bin/lowsh
+# systemd-run in a lane's box (shard-in.sh), which is in a scope of everyui.slice already and has process ids of its own,
+# that systemd would take for others: the command after `--`, run as it is.
+while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+shift; exec "$@"

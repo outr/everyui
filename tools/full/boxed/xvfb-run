@@ -1,0 +1,5 @@
+#!/data/storage/everyui-scratch/scripts/bin/lowsh
+# xvfb-run in a lane's box (shard-in.sh), which has started its display: xvfb-run picks one by the locks in /tmp, the
+# box's own, and would pick one another box has.
+[ "$1" = -a ] && shift
+exec "$@"

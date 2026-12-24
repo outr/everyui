@@ -136,12 +136,19 @@ class QtGuestWheelSpec extends AnyWordSpec with Matchers {
     s"A notch and a touchpad's turn over a page under the $renderer renderer on $platform at $scale" should {
       "scroll it as far as Chrome's notch, and then by the touchpad's pixels exactly" in {
         val dir = new File(root, s"page-$renderer-$platform-$scale")
+        // (a second first for the page to be drawn, which Qt WebEngine says nothing of. The page says where it is 400 ms
+        // after it last moved, so that is where it stopped; each place by its own words, as `until` hears every line
+        // since the walk began)
+        val (atNotch, atPad) = (chromeNotch.toInt, chromeNotch.toInt + 40)
         val ran = QtOnDisplay.run(SpecApps.example, Seq("--demo=webpage", "--size=900x640", "--src=" + page.toURI),
-          s"until:webpage heard ready:60;wait:1;log:notching;notchat:420:320:1:$pixels;until:webpage heard scroll:10;" +
-            "wait:1;log:padding;wheelat:420:320:40;until:webpage heard scroll:10;wait:1;log:padded;quit",
+          s"until:webpage heard ready:60;wait:1;log:notching;notchat:420:320:1:$pixels;" +
+            s"until:webpage heard scroll $atNotch:10;log:padding;wheelat:420:320:40;" +
+            s"until:webpage heard scroll $atPad:10;log:padded;quit",
           scale, dir, renderer = renderer, wayland = wayland)
+        // (the page's own words, not the walk's steps, which name the place they wait for)
         def last(from: String, to: String): Option[Int] = ran.after("[walk] log:" + from)
-          .takeWhile(!_.contains("[walk] log:" + to)).filter(_.contains("webpage heard scroll "))
+          .takeWhile(!_.contains("[walk] log:" + to))
+          .filter(l => l.contains("webpage heard scroll ") && !l.contains("[walk]"))
           .map(_.split("heard scroll ").last.trim.toInt).lastOption
         withClue(ran.lines.takeRight(30).mkString("\n")) {
           ran.code shouldBe 0
@@ -158,7 +165,7 @@ class QtGuestWheelSpec extends AnyWordSpec with Matchers {
       "take it back as many lines as Chrome's notch takes the same xterm.js" in {
         val dir = new File(root, s"terminal-$renderer-$platform-$scale")
         val ran = QtOnDisplay.run(SpecApps.terminalDemo, Seq("--check=wheel"),
-          s"until:wheel ready:60;log:notching;notchat:640:400:-1:${-pixels};settle:wheel back:1.5;log:notched;quit",
+          s"until:wheel ready:60;log:notching;notchat:640:400:-1:${-pixels};settle:wheel back:0.75;log:notched;quit",
           scale, dir, renderer = renderer, wayland = wayland)
         val backs = ran.after("[walk] log:notching").takeWhile(!_.contains("[walk] log:notched"))
           .filter(_.contains("wheel back ")).map(_.split("wheel back ").last.trim.toInt)
@@ -175,7 +182,7 @@ class QtGuestWheelSpec extends AnyWordSpec with Matchers {
       "send as many wheel reports as Chrome's notch has the same xterm.js send" in {
         val dir = new File(root, s"reports-$renderer-$platform-$scale")
         val ran = QtOnDisplay.run(SpecApps.terminalDemo, Seq("--check=wheel", "--mouse=1"),
-          s"until:wheel ready:60;log:notching;notchat:640:400:-1:${-pixels};settle:wheel reports:1.5;log:notched;quit",
+          s"until:wheel ready:60;log:notching;notchat:640:400:-1:${-pixels};settle:wheel reports:0.75;log:notched;quit",
           scale, dir, renderer = renderer, wayland = wayland)
         val counts = ran.after("[walk] log:notching").takeWhile(!_.contains("[walk] log:notched"))
           .filter(_.contains("wheel reports ")).map(_.split("wheel reports ").last.trim.toInt)
@@ -192,7 +199,7 @@ class QtGuestWheelSpec extends AnyWordSpec with Matchers {
       "scroll it as far as Chrome's notch scrolls the same editor" in {
         val dir = new File(root, s"monaco-$renderer-$platform-$scale")
         val ran = QtOnDisplay.run(SpecApps.monacoGallery, Seq("--check=input", "--assets=" + QtOnDisplay.assets),
-          s"until:monaco ready:120;wait:2;log:notching;notchat:640:400:1:$pixels;settle:monaco scroll:1.5;log:notched;quit",
+          s"until:monaco ready:120;wait:2;log:notching;notchat:640:400:1:$pixels;settle:monaco scroll:0.75;log:notched;quit",
           scale, dir, renderer = renderer, wayland = wayland)
         val tops = ran.after("[walk] log:notching").takeWhile(!_.contains("[walk] log:notched"))
           .filter(_.contains("[ui] monaco scroll ")).map(_.split("monaco scroll ").last.trim.toInt)

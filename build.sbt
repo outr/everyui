@@ -705,9 +705,9 @@ lazy val desktop = (project in file("desktop"))
 //   sbt "qt/run --demo=widgets"         the example app, under xvfb-run or with QT_QPA_PLATFORM=offscreen here
 //   sbt qt/test                         the backend's specs, on Scala Native, drawn by the quick renderer (the default)
 //                                       on an X display of their own
-//   sbt qt/rasterTest                   every spec drawn by raster, the fallback, offscreen
+//   sbt qt/rasterTest                   every spec drawn by raster, the fallback, offscreen, but those test runs under both
 //   sbt qt/qtSmoke                      the example's demos walked headless, screenshots in qt/out-smoke
-//   sbt qt/scaledTest                   the specs that read pixels on a screen of 1, 1.25, 1.75 and 2 to the window's
+//   sbt qt/scaledTest                   the specs that read pixels on a screen of 1.25, 1.75 and 2 to the window's
 //   sbt qt/quickTest                    the same and QtQuickParitySpec drawn by the quick renderer, at 1.75
 //   sbt qt/macExitCheck                 QtExitSpec's cases on macOS: the layer's exit in a probe of Homebrew's Qt, on the Mac
 /** The libraries' releases with Scala Native artifacts (spice-client-curl; fabric-io), the same as every other module's
@@ -718,9 +718,9 @@ lazy val qtSpiceVersion = spiceVersion
 lazy val qtRapidVersion = rapidVersion
 lazy val qtFabricVersion = "1.30.7"
 @transient val qtSmoke = taskKey[Unit]("Link the Qt backend's example and walk its demos headless, a screenshot of each in qt/out-smoke")
-@transient val scaledTest = taskKey[Unit]("The Qt specs that read the window's pixels at QT_SCALE_FACTOR 1, 1.25, 1.75 and 2 (QtScaled)")
+@transient val scaledTest = taskKey[Unit]("The Qt specs that read the window's pixels at QT_SCALE_FACTOR 1.25, 1.75 and 2 (QtScaled)")
 @transient val quickTest = taskKey[Unit]("The Qt specs that read the window's pixels, and QtQuickParitySpec, drawn by the quick renderer at QT_SCALE_FACTOR 1.75, on an X display of its own (QtScaled, QtXvfb)")
-@transient val rasterTest = taskKey[Unit]("Every Qt spec drawn by the raster renderer, the fallback, offscreen (QtScaled)")
+@transient val rasterTest = taskKey[Unit]("Every Qt spec drawn by the raster renderer, the fallback, offscreen, but those `test` runs under both (QtScaled)")
 @transient val qtSpecApps = taskKey[Map[String, String]]("The environment of the Qt specs but their display and renderer: the programs some of them run, and no bus of the desktop's")
 /** QtExitSpec's cases on macOS: the layer's exit built on the Mac into a probe of Homebrew's Qt Widgets and run there
   * (project/QtMacExitCheck.scala, tools/qt-mac-exit-check.sh): skipped, and said to be not run, where the Mac does not
@@ -1965,9 +1965,9 @@ lazy val qtHeaders = Def.task {
 //   sbt qtJvm/run                       the example on the JVM (under xvfb-run, or with QT_QPA_PLATFORM=offscreen)
 //   sbt qtJvm/test                      the backend's specs on the JVM (QtLayerSpec, PortalSpec, on buses of their own),
 //                                       drawn by the quick renderer (the default) on an X display of their own
-//   sbt qtJvm/rasterTest                every spec on the JVM drawn by raster, the fallback, offscreen
+//   sbt qtJvm/rasterTest                every spec on the JVM drawn by raster, the fallback, offscreen, but those test runs under both
 //   sbt qtJvm/qtSmoke                   the demos walked headless on the JVM, screenshots in qt/jvm/out-smoke
-//   sbt qtJvm/scaledTest                the specs that read pixels on a screen of 1, 1.25, 1.75 and 2 to the window's
+//   sbt qtJvm/scaledTest                the specs that read pixels on a screen of 1.25, 1.75 and 2 to the window's
 //   sbt qtJvm/quickTest                 the same and QtQuickParitySpec drawn by the quick renderer, at 1.75
 //   sbt qtJvm/qtJvmClasspath            the example's class path, for the checks (qt/check) and a native image
 //   sbt qtJvmNatives/qtJvmLibraries     the libraries, built in the container, in target/qt-jvm-natives

@@ -40,10 +40,13 @@ class QtWindowInputSpec extends AnyWordSpec with Matchers with OnQtThread {
     f
   }
 
+  // (a tenth of a second between its steps, a quarter round the shots of a blinking caret, whose waits are held to its
+  // blink: what a step does is done on the app's own thread, before the next step's turn; what comes later, by a timer or
+  // a frame, has a wait of its own)
   private def walk(dir: File): String = {
     def shot(name: String): String = "screen:" + new File(dir, name + ".png")
     List(
-      "until:input up:60", "activate", "wait:0.5",
+      "until:input up:60", "activate", "wait:0.5", "pace:0.1",
       "log:card", "hover:" + mid("card"), "wait:0.3", "cursor", "wclick:" + mid("card"), "wclick:" + mid("card") + ":2",
       "hover:" + in("page", 480), "leave", "hover:880:600", "cursor",
       "log:offcard", "wdrag:" + mid("card") + ":" + in("page", 480), "wait:0.4",
@@ -52,11 +55,13 @@ class QtWindowInputSpec extends AnyWordSpec with Matchers with OnQtThread {
       "log:alt", "wclick:" + mid("card"), "wkey:ArrowLeft:4", "wait:0.3", "wkey:ArrowRight:4",
       "log:field", "wclick:" + in("field", -6), "hover:" + in("field", -6), "wait:0.3", "cursor", "focus",
       "wkey:End", "typein:X", "wait:0.3", "wkey:z:1", "wait:0.3", "wkey:z:9",
+      "pace:0.25",
       "log:blink", shot("blink1"), "wait:0.3", shot("blink2"), "wait:0.3", shot("blink3"), "wait:0.3", shot("blink4"),
       "log:alt-field", "wkey:ArrowLeft:4", "wait:0.3",
       "log:double", "wdclick:" + in("field", 6), "wait:0.3", shot("selected1"), "wait:0.35", shot("selected2"), "wait:0.35",
       shot("selected3"),
       "log:triple", "wtclick:" + in("field", 6), "wait:0.3",
+      "pace:0.1",
       "log:copy", "wkey:c:1", "wait:0.3", "selected",
       "log:drag", "wdrag:" + in("field", 4) + ":" + in("field", 120), "wait:0.3",
       "log:menu", "wclick:" + in("field", 150) + ":2", "wait:0.6", "popup", "wkey:p", "wait:0.5", "popup",
@@ -69,8 +74,10 @@ class QtWindowInputSpec extends AnyWordSpec with Matchers with OnQtThread {
       "log:code", "wclick:" + in("code", -6), "wkey:End:1", "typein:+2", "wait:0.3",
       "log:words", "notchat:" + mid("area") + ":1", "wait:0.6",
       "log:finger", "touch:" + in("area", 150) + ":" + (box("area")._1 + 150) + ":" + (box("area")._2 + 20), "wait:0.6",
+      "pace:0.25",
       "log:bar", "leave", "wait:1.2", "hover:" + mid("area"), "wait:0.4", shot("bar1"), "wait:0.35", shot("bar2"), "wait:0.35",
       shot("bar3"), "leave", "wait:1.5",
+      "pace:0.1",
       "log:tap", "touch:" + in("field", -6), "wait:0.3", "focus",
       "log:page", "notchat:" + in("page", 470) + ":1", "wait:0.8",
       "log:end", "quit").mkString(";")

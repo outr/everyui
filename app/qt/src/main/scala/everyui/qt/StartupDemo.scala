@@ -13,9 +13,10 @@ import everyui.ui
   * is built, a voice button shown where it does. The pictures are `--pictures=<dir>`'s files (every `.png` and `.jpg`
   * in it, in the order of their names), else the example's own. With `--embed=<seconds>`, a web guest (the airspace
   * demo's site) is shown that long after the window is built, of the program's own running (`QtWalk.waited`), not of
-  * the clock. Logs `startup built` once the window is made, `startup microphone <true|false> in <ms> ms` and, once Qt
-  * Multimedia's own answer is in, `startup microphone known <true|false> after <ms> ms`, and `startup embed shown,
-  * plays known <true|false>` as the guest is put in (whether the web engine had been started and asked what it plays).
+  * the clock; with `--embed=key`, as the key e is pressed, `startup plays known` logged once the web engine has said what
+  * it plays, for a check to press it then. Logs `startup built` once the window is made, `startup microphone
+  * <true|false> in <ms> ms` and, once Qt Multimedia's own answer is in, `startup microphone known <true|false> after <ms>
+  * ms`, and `startup embed shown, plays known <true|false>` as the guest is put in (whether the web engine had been started and asked what it plays).
   * With `--warm=0`, the web engine is not started ahead of the guest (`WebGuest.warmUp`). With `--content=<seconds>`, the
   * app says it will tell when its first content is drawn (`FirstContent.expect`) and tells it that long after the window
   * is built, on the clock as a server's answer, logging `startup content drawn`: as a chat app whose transcript waits for
@@ -80,20 +81,32 @@ object StartupDemo {
       voice.position.top @= 16.0
       ui.children += voice
     }
+    def show(): Unit = {
+      val embed = new Embed("airspace", AirspaceDemo.site)
+      embed.position.left @= 320.0
+      embed.position.top @= 360.0
+      embed.size.width @= 600.0
+      embed.size.height @= 300.0
+      ui.children += embed
+      Platform.log("startup embed shown, plays known " + everyui.render.WebGuest.playsKnown)
+    }
+    if (Host.args.get("embed").contains("key")) {
+      def plays(): Unit = if (everyui.render.WebGuest.playsKnown) Platform.log("startup plays known")
+        else Platform.after(0.05, () => plays())
+      plays()
+      var shown = false
+      everyui.focus.Focus.onKeyEvent(e => if (e.name == "e" && !shown) {
+        shown = true
+        show()
+        true
+      } else false)
+    }
     Host.args.get("embed").flatMap(_.toDoubleOption).foreach { seconds =>
       // `seconds` of the program's own running, not of the clock (QtWalk.waited): a spell in which it did not run (the
       // machine's time given to others, the web engine's warming held up with it) put the guest in by the clock before
       // the engine it was to find ready had answered, and QtLaunchSpec read that as the guest paying for the engine
       val over = QtWalk.waited(seconds, 0.25)
-      def look(): Unit = if (!over()) Platform.after(0.25, () => look()) else {
-        val embed = new Embed("airspace", AirspaceDemo.site)
-        embed.position.left @= 320.0
-        embed.position.top @= 360.0
-        embed.size.width @= 600.0
-        embed.size.height @= 300.0
-        ui.children += embed
-        Platform.log("startup embed shown, plays known " + everyui.render.WebGuest.playsKnown)
-      }
+      def look(): Unit = if (!over()) Platform.after(0.25, () => look()) else show()
       look()
     }
     // (on the clock, as a server's answer comes: a client starved of the CPU does not make its server slower, and the

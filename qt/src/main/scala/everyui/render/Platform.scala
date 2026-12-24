@@ -97,7 +97,8 @@ object Platform {
   // (an address's secrets masked, a stream's token with them, whatever is logged: everyui.log.Redact)
   def log(message: String): Unit = {
     val line = everyui.log.Redact("[ui] " + message)
-    println(line)
+    // (its end with it, in one write: Chromium's processes write to the same place, and one of theirs came between the two)
+    print(line + "\n")
     // out at once: Scala Native holds what goes to a file or a pipe until its buffer fills, and lost the last lines a
     // run logged where it ended (a check reading them, a journal)
     System.out.flush()
@@ -108,7 +109,7 @@ object Platform {
 
   /** A failure with its cause: the console gets the stack, an address's secrets in it masked as well. */
   def logError(message: String, t: Throwable): Unit = {
-    println(everyui.log.Redact("[ui] ERROR " + message + ": " + t.toString))
+    print(everyui.log.Redact("[ui] ERROR " + message + ": " + t.toString) + "\n")
     System.err.print(everyui.log.Redact(stackOf(t)))
   }
 

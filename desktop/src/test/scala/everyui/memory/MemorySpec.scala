@@ -40,6 +40,7 @@ class MemorySpec extends FxSpec {
     super.beforeAll()
     onStage()
     fx(Component.countKinds())
+    collect()
   }
 
   override def afterAll(): Unit = {
@@ -74,25 +75,30 @@ class MemorySpec extends FxSpec {
     Thread.sleep(40L)
   }
 
+  private def collect(): Unit = (1 to 3).foreach { _ =>
+    System.gc()
+    Thread.sleep(30L)
+  }
+
   private def heap(): Double = {
-    (1 to 3).foreach { _ =>
-      System.gc()
-      Thread.sleep(30L)
-    }
+    collect()
     ManagementFactory.getMemoryMXBean.getHeapMemoryUsage.getUsed.toDouble
   }
 
   // the live components, the nodes under the window, the heap used, the reactions on the theme, and the live
-  // components by kind
-  private def read(): (Vector[Double], Map[String, Int]) = {
+  // components by kind (`collected`: just after a collection with nothing made since, so none is made again and no
+  // heap is read)
+  private def read(collected: Boolean = false): (Vector[Double], Map[String, Int]) = {
     settle()
     val (live, fxNodes, byKind) = fx((Component.liveNow.toDouble, nodes(Host.root).toDouble, Component.liveByKind()))
     val themed = fx(ThemeReactions.count().toDouble)
-    (Vector(live, fxNodes, heap(), themed), byKind)
+    val used = if (collected) 0.0 else heap()
+    (Vector(live, fxNodes, used, themed), byKind)
   }
 
   private def measure(c: MemoryCase): MemoryRow = {
-    val (before, beforeKinds) = read()
+    // (the case before was collected once taken apart, and the first follows `beforeAll`'s; its heap is held to nothing)
+    val (before, beforeKinds) = read(collected = true)
     val rig = fx {
       val r = c.rig()
       ui.children += r.root

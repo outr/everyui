@@ -253,19 +253,23 @@ class WindowsHarness(launch: List[String], root: File, bus: Boolean) {
     check("every window is in the one process", processes == List(a.pid))
   }
 
-  /** A launch handed over ends as soon as the primary hears it, however long its window takes (ten seconds, the app's
-    * thread held), and another launch meanwhile is answered at once too. */
+  /** A launch handed over ends as soon as the primary hears it, however long its window takes (the app's thread
+    * held until the check lets it go, once both launches have ended), and another launch meanwhile is answered at once
+    * too. */
   def slow(seconds: Double)(check: (String, Boolean) => Unit): Unit = {
-    val a = start()
+    val gate = new File(dir, "made")
+    val a = start("--gate=" + gate.getPath)
     await(seconds)(s => s.pid == a.pid && s.window == 1)
-    val b = start("--path=/slow/10/a")
+    val b = start("--path=/slow/gate/a")
     val handed = ended(b, seconds)
-    check("a launch whose window takes ten seconds ends on the answer, before its window is made",
+    check("a launch whose window is not made yet ends on the answer, before its window is made",
       handed && !made.exists(_._2 == 2))
     val c = start("--path=/x/2")
-    check("another launch, while the app's thread is held, is answered and ends", ended(c, seconds))
+    check("another launch, while the app's thread is held, is answered and ends", ended(c, seconds) &&
+      !made.exists(_._2 == 2))
+    Files.createFile(gate.toPath)
     check("both windows are made in the primary, in turn", until(seconds)(made.contains((a.pid, 2)) &&
-      made.contains((a.pid, 3))) && said.filter(_.window > 1).map(_.path) == List("/slow/10/a", "/x/2"))
+      made.contains((a.pid, 3))) && said.filter(_.window > 1).map(_.path) == List("/slow/gate/a", "/x/2"))
     check("no launch waited for an answer", unanswered.isEmpty)
     check("every window is in the one process", processes == List(a.pid))
   }

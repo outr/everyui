@@ -91,7 +91,14 @@ public:
       sink = new QVideoSink(this);
       player->setVideoSink(sink);
       QObject::connect(sink, &QVideoSink::videoFrameChanged, this, [this](const QVideoFrame &f) {
-        frame = f.toImage();
+        // (Qt Multimedia empties the sink as a video ends, which left its box blank: its last picture stays instead, as a
+        // browser's, Android's and JavaFX's does, until another source is opened, none is, or the player is let go:
+        // `open` and `letGo` clear it themselves. Pictures come from its thread, so one of the source before may still be on
+        // its way as another is opened: none is taken until that one is ready, which is before its first)
+        if (!ready) return;
+        QImage shown = f.toImage();
+        if (shown.isNull()) return;
+        frame = shown;
         update();
         viewTouched(this->id);   // (and the quick renderer's texture of it)
       });

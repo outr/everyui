@@ -40,6 +40,9 @@ public:
   QQuickItem *guest(uint64_t id) override { return guests.value(id); }
   // every node touched brought up to date now (the stage's polish, and before a picture of the window)
   void sync();
+  // every item whose pictures went with its paint node touched, so the next sync makes them again (EuiItem::remade tells
+  // of each only a turn of the loop later); whether there was any
+  bool remaking();
   // how the layer of a node's item is drawn now (EuiEffectItem::treatment)
   EuiEffectItem::Treatment treatment(uint64_t id);
 

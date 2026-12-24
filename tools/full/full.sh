@@ -1,6 +1,8 @@
 #!/data/storage/everyui-scratch/scripts/bin/lowsh
 # Every check before a release, its parts at once: one compile and one link of the clone it is given, the specs cut into
-# shards of a process each (shard.sh) taken longest first by `jobs` workers, and the platforms' builds and checks beside.
+# shards of a process each (shard.sh) taken longest first by `jobs` workers, and the platforms' builds and checks among
+# them: three lanes of steps, an sbt each in a box of its own as a shard has (`lanes`), once the clone's own sbt has
+# compiled the specs and ended.
 #
 #   full.sh <clone> <run dir> [<commit>]
 #
@@ -34,14 +36,15 @@ lent=()
 for f in FullRunPlugin SpecRun SpecShardJvm SpecShardNative SpecNames SmokeShard; do
   [ -f "$root/project/$f.scala" ] || { cp "$here/../../project/$f.scala" "$root/project/" && lent+=("$root/project/$f.scala"); }
 done
-# (no more shards started while the machine has under 22 GB free, or the slice's programs hold over 40 of its 48 GB)
+# (no more shards started while the machine has under 22 GB free, or the slice's programs hold over 40 of its 48 GB; no
+# lane under 30, or over 32: its sbt and what that forks grow to some 8)
 quota=$(systemctl --user show everyui.slice -p CPUQuotaPerSecUSec --value)
 case $quota in *min*|infinity|"") quota=8 ;; *ms) quota=1 ;; *) quota=${quota%%[!0-9]*} ;; esac
 cpus=${FULL_CPUS:-$quota}; jobs=${FULL_JOBS:-$((cpus * 5 / 4))}
 slice=/sys/fs/cgroup$(systemctl --user show everyui.slice -p ControlGroup --value)
-room() {
-  [ "$(awk '/^MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo)" -ge 22 ] &&
-    [ "$(awk '$1 == "anon" {print int($2 / 1073741824)}' "$slice/memory.stat")" -lt 40 ]
+room() {   # [<GB more>]
+  [ "$(awk '/^MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo)" -ge $((22 + ${1:-0})) ] &&
+    [ "$(awk '$1 == "anon" {print int($2 / 1073741824)}' "$slice/memory.stat")" -lt $((40 - ${1:-0})) ]
 }
 began=$(date +%s); clock() { local s=$(($(date +%s) - began)); printf '%d:%02d' $((s / 60)) $((s % 60)); }
 say() { echo "[$(clock)] $*"; }
@@ -50,30 +53,36 @@ trap finish EXIT
 trap 'say stopped; kill $(jobs -p) 2>/dev/null; exit 130' INT TERM
 say "$root at $(git -C "$root" log -1 --format=%h), $cpus CPUs, $jobs shards at once, logs in $run"
 
-# --- the build: each edition's specs written down as soon as they are compiled, then the platforms -----------------
+# --- the build: each edition's specs written down as soon as they are compiled ------------------------------------
 export PATH=/home/mhicks/.local/share/coursier/bin:$PATH VOIDCRAFT_MLS_WEB=/home/mhicks/voidcraft-dev/scratch/mls/out/app/web
-steps=(roku/demoCheck tvos/emitSwift web/fastLinkJS android/compile memory/memoryCheck switchPage/switchCheck
-  callPage/callCheck voicePage/microphoneCheck richPage/richCheck workerPage/workerCheck webcheck/strictCheck seo/testFull
-  compiler/testFull networkJvm/testFull android/test android/packageApk androidPublished/androidApiCheck
-  healthAndroidPublished/androidApiCheck terminalDemo/groundCheck)
+# the platforms' steps, in lanes run at once: those of a lane follow one another on its sbt's line (it stops at the first
+# that fails), and no step needs what another lane makes. Each lane is one of the `jobs`; about as long as one another
+declare -A lanes=(
+  [android]="android/compile android/test android/packageApk androidPublished/androidApiCheck
+    healthAndroidPublished/androidApiCheck"
+  [emitted]="roku/demoCheck tvos/emitSwift compiler/testFull networkJvm/testFull"
+  [web]="web/fastLinkJS memory/memoryCheck switchPage/switchCheck callPage/callCheck voicePage/microphoneCheck
+    richPage/richCheck workerPage/workerCheck webcheck/strictCheck seo/testFull terminalDemo/groundCheck"
+)
 editions=(); line=""
 for e in jvm native desktop terminal; do
   case $only in *" $e "*) editions+=("$e"); line+="fullExport $e $run; " ;; esac
 done
 platforms=0; case $only in *" platforms "*) platforms=1 ;; esac
 if [ $platforms = 1 ]; then
-  for t in "${steps[@]}"; do line+="$t; fullMark ${t/\//-} $run; "; done
   # (the page, as build.sbt says and tools/check.sh stage beside the program, which webcheck/strictCheck opens)
   ( cd "$root" && mkdir -p web/out-js && cp web/index.html web/webview.html web/sandbox.html web/out-js/ &&
     cp -r assets/images assets/fonts web/out-js/ && nice -n 19 scala-cli --power package --server=false web --js-es-version es5_1 -o web/out-js/main.js -f \
       > "$run/web-package.log" 2>&1; echo $? > "$run/web-package.status" ) &
 fi
-( cd "$root" && "$S/scripts/lowsbt" -J-Xmx10g "${line}shutdown" > "$run/build.log" 2>&1; echo $? > "$run/build.status" ) &
+if [ -n "$line" ]; then
+  ( cd "$root" && "$S/scripts/lowsbt" -J-Xmx10g "${line}shutdown" > "$run/build.log" 2>&1; echo $? > "$run/build.status" ) &
+else : > "$run/build.log"; echo 0 > "$run/build.status"; fi
 
 # --- the shards ----------------------------------------------------------------------------------------------------
 queue=$run/queue/all; : > "$queue"; : > "$run/runs"; : > "$run/names.tsv"
-declare -A left named running; for e in "${editions[@]}"; do left[$e]=1; done
-busy=0
+declare -A left=() named=() running=(); for e in "${editions[@]}"; do left[$e]=1; done
+busy=0; toCome=$platforms; laned=0
 
 start() {   # <shard>
   systemd-run --user --scope --slice=everyui.slice -q -- nice -n 19 "$sh" "$here/shard.sh" "$run" "$1" 8>&- &
@@ -114,10 +123,32 @@ ready() {   # an edition compiled: its shards planned
     plan "$e"
   done
 }
+# the platforms' lanes, first in the queue (the longest there are), once nothing writes in the clone any more: each has it
+# as it is then under a box of its own, and the web lane opens the page packaged in it
+lay() {
+  [ $toCome = 1 ] && [ -f "$run/build.status" ] && [ -f "$run/web-package.status" ] || return
+  toCome=0; local l t what
+  for l in "${!lanes[@]}"; do
+    what=""; for t in ${lanes[$l]}; do what+="$t; fullMark ${t/\//-} $run; "; done
+    echo "${what}shutdown" > "$run/shards/platforms-$l.what"
+    printf 'platforms\tsbt\t-\t1\n' > "$run/shards/platforms-$l.run"; printf '1000\tplatforms-%s\n' "$l" >> "$queue"
+  done
+  say "platforms: ${#lanes[@]} lanes to run"
+}
+# the longest there is room for now, in `next`: a lane 45 seconds after another (its memory is not held at once), and
+# whatever room() asks of a shard where nothing else runs
+pick() {
+  next=""; room || return 1
+  next=$(sort -rn "$queue" | head -1 | cut -f2)
+  case $next in platforms-*)
+    if [ $busy = 0 ] || { [ $(($(date +%s) - laned)) -ge 45 ] && room 8; }; then laned=$(date +%s)
+    else next=$(grep -v $'\tplatforms-' "$queue" | sort -rn | head -1 | cut -f2); fi ;;
+  esac
+  [ -n "$next" ]
+}
 while :; do
-  ready
-  while [ -s "$queue" ] && [ $busy -lt "$jobs" ] && room; do
-    next=$(sort -rn "$queue" | head -1 | cut -f2)
+  ready; lay
+  while [ -s "$queue" ] && [ $busy -lt "$jobs" ] && pick; do
     grep -vP "\t\Q$next\E\$" "$queue" > "$queue.rest"; mv "$queue.rest" "$queue"
     start "$next"
   done
@@ -127,12 +158,11 @@ while :; do
     [ -f "$run/shards/$name.status" ] || echo "$code" > "$run/shards/$name.status"
     [ $code = 0 ] || say "FAILED $name"
   done
-  [ $busy = 0 ] && [ ! -s "$queue" ] && { [ ${#left[@]} = 0 ] || [ -f "$run/build.status" ]; } && break
+  [ $busy = 0 ] && [ ! -s "$queue" ] && [ $toCome = 0 ] && { [ ${#left[@]} = 0 ] || [ -f "$run/build.status" ]; } && break
   sleep 1
 done
 say "the shards are done"
 wait
-[ $platforms = 1 ] && { "$S/scripts/lint.sh" "$root/roku/out-roku" > "$run/lint.log" 2>&1; }
 
 # --- what it came to -----------------------------------------------------------------------------------------------
 {
@@ -141,10 +171,12 @@ wait
   for e in "${!left[@]}"; do fail "$e: never compiled ($run/build.log)"; done
   [ ${#left[@]} = 0 ] || grep -hE '^\[error\]' "$run/build.log" | head -20
   if [ $platforms = 1 ]; then
-    for t in "${steps[@]}"; do [ -f "$run/${t/\//-}.done" ] || fail "$t: failed, or not reached ($run/build.log)"; done
+    for l in "${!lanes[@]}"; do for t in ${lanes[$l]}; do
+      [ -f "$run/${t/\//-}.done" ] || fail "$t: failed, or not reached ($run/shards/platforms-$l.log)"
+    done; done
     [ "$(cat "$run/web-package.status")" = 0 ] || fail "the web package ($run/web-package.log)"
-    grep -q ': 0 error(s)' "$run/lint.log" || fail "the Roku lint ($run/lint.log)"
-    grep -hE '\*\*\* FAILED|FAILED ' "$run/build.log" | head -20
+    grep -qs ': 0 error(s)' "$run/lint.log" || fail "the Roku lint ($run/lint.log)"
+    grep -hE '\*\*\* FAILED|FAILED |^\[error\]' "$run"/shards/platforms-*.log | head -20
   fi
   for r in "$run"/shards/*.run; do
     n=$(basename "$r" .run); c=$(cat "$run/shards/$n.status" 2>/dev/null || echo "never ran")

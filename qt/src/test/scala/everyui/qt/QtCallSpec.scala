@@ -38,8 +38,10 @@ class QtCallSpec extends AnyWordSpec with Matchers {
             // Ben's picture in his tile, Ada's in hers
             s"shows:560:220:$green:48:60", s"shows:120:220:$green:48:60", "screen:" + new File(dir, "call.png"),
             "until:call speaking :60",
-            "key:m", "until:ben people ben:mic:cam:- ada:-:cam:-:30", "key:m", "until:call send Microphone true None:30",
-            "wait:3", "key:s", "until:ben people ben:mic:cam:- ada:mic:cam:screen:60",
+            "key:m", "until:ben people ben:mic:cam:- ada:-:cam:-:30", "key:m",
+            // (heard by Ben again, said since the key, before the screen is shared)
+            "settle:ben people ben:mic:cam:- ada:mic:cam:-:0.1", "until:call send Microphone true None:30", "key:s",
+            "until:ben people ben:mic:cam:- ada:mic:cam:screen:60",
             "key:l", "until:call state Ended(Left):30", "until:ben left ada:30", "quit").mkString(";"), "1", dir,
           seconds = 300,
           renderer = renderer, env = _ => CallSpecs.env(dir), scratch = true)
@@ -108,6 +110,8 @@ class QtCallSpec extends AnyWordSpec with Matchers {
         // that gives nothing for 12 s as dead), then the level heard again some 15 s after
         try QtOnDisplay.run(SpecApps.example, Seq("--demo=call", "--size=900x520", "--url=" + server.url,
           "--token=" + token, "--allow=1"), List("until:preview level heard:60", "log:freeze", "await:" + thawed.getAbsolutePath + ":60",
+            // (on the clock: the page opens an ended capture again itself and says nothing of it, so there is no line to
+            // wait for, and the level said before the capture ends is the old capture's)
             "wait:15", "key:h", "until:preview level heard again:30", "quit").mkString(";"), "1", dir, seconds = 240,
           renderer = renderer, env = _ => CallSpecs.env(dir), scratch = true, alongside = log => {
             val heard = Progress.patiently(120.0)(log.isFile &&

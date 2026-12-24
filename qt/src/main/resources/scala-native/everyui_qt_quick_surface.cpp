@@ -43,6 +43,12 @@ void QuickSurface::show(int shown) {
 // the window drawn now, its items brought up to date first (a spec runs no loop that would polish them)
 QImage QuickSurface::grab() {
   sync();
+  const QImage taken = quick->grabWindow();
+  // (a window not on the screen yet is drawn in a scene graph made for the picture and let go with it, and the items'
+  // pictures, whose pixels are held only in its textures, go too: the next picture finds them gone, and is taken again
+  // once they are made again, not a turn of the loop later)
+  if (!remake()) return taken;
+  sync();
   return quick->grabWindow();
 }
 

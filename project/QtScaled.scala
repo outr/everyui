@@ -4,12 +4,12 @@ import sbt.testing.{Event, EventHandler, Logger as TestLogger, Status, Task as T
 import scala.scalanative.testinterface.adapter.TestAdapter
 import scala.sys.process.*
 
-/** The Qt specs that read the window's pixels, run on a screen of 1, 1.25, 1.75 and 2 pixels to each of the window's
+/** The Qt specs that read the window's pixels, run on a screen of 1.25, 1.75 and 2 pixels to each of the window's
   * (QT_SCALE_FACTOR), as a desktop at those scales has it (qt/scaledTest on Scala Native, qtJvm/scaledTest on the JVM):
   * a picture made at a whole pixel of the window's is between two of the screen's at 1.25 and 1.75, which a run at 1
-  * never sees. Each spec draws with the app at its own size and 1.25, 1.75 and 2 times it as well. */
+  * never sees (`rasterTest` is raster's run of them at 1). Each spec draws with the app at its own size and 1.25, 1.75 and 2 times it as well. */
 object QtScaled {
-  val scales: Seq[String] = Seq("1", "1.25", "1.75", "2")
+  val scales: Seq[String] = Seq("1.25", "1.75", "2")
   val specs: Seq[String] = Seq("QtLayerSpec", "QtRingSpec", "QtSpinSpec", "QtTextCentreSpec", "QtFontSizeSpec",
     "QtFontWeightSpec", "QtSelectionSpec", "QtBlockActionsSpec", "QtPaintSpec", "QtWheelSpec", "QtAreaBarSpec", "QtSvgPictureSpec").map("everyui.qt." + _)
 
@@ -26,6 +26,18 @@ object QtScaled {
     .map("everyui.qt." + _)
   val quickSpecs: Seq[String] = idleLast(specs ++ inputSpecs ++ Seq("QtQuickParitySpec", "QtBackdropVideoSpec",
     "QtWindowsSpec", "QtWindowsProcessSpec", "QtWindowGeometrySpec", "QtPopupSpec").map("everyui.qt." + _))(identity)
+
+  /** The specs `testFull` runs whole for raster too, so `rasterTest` leaves them out: each runs every app of its own as
+    * a program, once a renderer (QtOnDisplay.renderers), and QtOnDisplay.run gives that program its display, platform
+    * and renderer itself, whatever the run around it has; none looks at anything its own process draws. One that comes
+    * to is to be taken off this list. */
+  val bothInTest: Set[String] = Set("QtGrowSpec", "QtGuestWheelSpec", "QtCallSpec", "QtWindowInputSpec", "QtLaunchSpec",
+    "QtWebChainSpec", "QtTipsSpec", "QtSuggestSpec").map("everyui.qt." + _)
+
+  /** The specs of `rasterTest`, of `tests`: every one but those `testFull` has run under raster already (`bothInTest`),
+    * which run in it still where EVERYUI_QT_ONLY names them. */
+  def rasterSpecs(tests: Seq[String]): Seq[String] =
+    if (sys.env.get("EVERYUI_QT_ONLY").exists(_.trim.nonEmpty)) tests else tests.filterNot(bothInTest)
 
   /** `tests` with QtIdleSpec last, every other in the order given: every run of the Qt specs (`testFull`, `rasterTest`,
     * `quickTest`, both editions) has it last, where it hears whatever the specs before it left running (a view left
@@ -46,7 +58,7 @@ object QtScaled {
   }
 
   /** Each scale's run of `renderer`: its scale, the specs it runs, and the environment it runs `f` in. `every`, where
-    * it names specs, is the raster run of all of them (`rasterTest`): at 1, offscreen, raster asked for by name, in the
+    * it names specs, is the raster run of them (`rasterTest`, `rasterSpecs`): at 1, offscreen, raster asked for by name, in the
     * order sbt found them, as `testFull` runs them. */
   private def runs(renderer: String, every: Seq[String])(g: (String, Seq[String], Map[String, String]) => Seq[String]): Seq[String] = {
     // (a scale whose runs EVERYUI_QT_ONLY leaves nothing of is not run: an empty run reads as a failed one)
@@ -54,7 +66,7 @@ object QtScaled {
       val kept = only(specs)
       if (kept.isEmpty) Nil else g(scale, kept, env)
     }
-    if (every.nonEmpty) f("1", every, QtXvfb.raster)
+    if (every.nonEmpty) f("1", rasterSpecs(every), QtXvfb.raster)
     else if (renderer == "quick") quickScales.flatMap(scale => QtXvfb.around(env => f(scale, quickSpecs, env)))
     else scales.flatMap(scale => f(scale, specs, QtXvfb.raster))
   }

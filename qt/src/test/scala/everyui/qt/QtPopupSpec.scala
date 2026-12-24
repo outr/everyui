@@ -55,6 +55,40 @@ class QtPopupSpec extends AnyWordSpec with Matchers with OnQtThread {
       pump()
     }
 
+    "be drawn whole in each picture of it taken before its first frame" in OnQtThread.run {
+      val box = Nodes.container()
+      box.setWidth(160.0)
+      box.setHeight(60.0)
+      box.setBackgroundColor("#ffffff")
+      val words = Nodes.text()
+      words.setText("Twice")
+      words.setFontSize(30.0)
+      words.setColor("#000000")
+      box.append(words)
+      // (no turn of the loop between the window and its pictures: it is not on the screen yet)
+      Abi.eui_popup(box.sg, 40, 40, 160, 60, 1)
+      def dark(): Int = {
+        val file = java.io.File.createTempFile("everyui-popup", ".png")
+        try {
+          Abi.eui_screenshot(file.getAbsolutePath) shouldBe 0
+          QtOnDisplay.decode(file)._1.count(p => (p & 0xff) < 0x80)
+        } finally file.delete()
+      }
+      try {
+        Abi.eui_test_target(box.sg)
+        val first = dark()
+        first should be > 50
+        dark() shouldBe first
+        dark() shouldBe first
+      } finally {
+        Abi.eui_test_target(0L)
+        Abi.eui_popup(box.sg, 0, 0, 0, 0, 0)
+        pump(200.0)
+        box.dispose()
+        pump()
+      }
+    }
+
     "leave what is made after it hearing the pointer over it" in OnQtThread.run {
       Abi.eui_window(0L, 800, 600, 1)
       val popped = Nodes.container()
