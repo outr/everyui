@@ -48,15 +48,7 @@ class AnimationRestSpec extends FxSpec {
   }
 
   /** `check` true on the FX thread within `seconds`: a bound only a screen that never gets there reaches. */
-  private def within(seconds: Int)(check: => Boolean): Boolean = {
-    val until = System.currentTimeMillis() + seconds * 1000L
-    var held = fx(check)
-    while (!held && System.currentTimeMillis() < until) {
-      Thread.sleep(50L)
-      held = fx(check)
-    }
-    held
-  }
+  private def within(seconds: Int)(check: => Boolean): Boolean = waiting(seconds * 1000L, 50L)(fx(check))
 
   private def labels: List[TextView] = ExampleApp.animation.screenRoot.childComponents.toList.collect {
     case t: TextView => t

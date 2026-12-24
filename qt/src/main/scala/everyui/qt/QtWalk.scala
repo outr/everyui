@@ -30,6 +30,8 @@ import everyui.render.Platform
   *   audit         the layer's count since the last (eui_audit_report's first line) logged: under the quick renderer, what
   *                 it drew and made, and the textures and layers it holds
   *   log:words     a line in the log, to find the place by
+  *   pace:0.02     how long each step after this one is given before the next, in place of 0.25 s (a `wait`'s own is its
+  *                 own): for steps that are each followed by an `until` of what they do
   *   until:words   wait until the app has logged a line with `words` in it since the walk began (`:seconds` after,
   *                 60 by default, of waiting the program did, not of the clock: `waited`; past them the walk goes on,
   *                 the wait logged as run out; `shows`, `await` and `settle` count theirs so too, and each
@@ -203,6 +205,9 @@ object QtWalk {
   private var before = 0
   private var begun = 0
 
+  // how long a step is given before the next, where it says nothing of its own (`pace`)
+  private var pace = 0.25
+
   // whether the walk's pointer is in the window (`hover` brings it in, `leave` takes it out)
   private var inside = false
 
@@ -236,11 +241,12 @@ object QtWalk {
       begun = logged.size
       val colon = step.indexOf(':')
       val (verb, what) = if (colon < 0) (step, "") else (step.substring(0, colon), step.substring(colon + 1))
-      var pause = 0.25
+      var pause = pace
       verb match {
         // (on the clock: time let pass, as the app measures its own delays (a tip's, a double click's), so a step after
         // it sees what that time does; a wait for something to happen is `until`, `shows`, `await` or `settle`)
         case "wait" => pause = what.toDoubleOption.getOrElse(1.0)
+        case "pace" => pace = what.toDoubleOption.getOrElse(0.25)
         case "key" =>
           Abi.eui_test_key(what, 1)
           Abi.eui_test_key(what, 0)

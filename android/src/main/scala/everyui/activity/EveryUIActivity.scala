@@ -88,6 +88,8 @@ abstract class EveryUIActivity extends Activity {
       // or by a notice's button that had to be unlocked first, whose action runs now (NoticeAction.opensToUnlock)
       everyui.render.BackgroundAccess.unlocked(this, getIntent)
     }
+    // an update of the app's own on its way (everyui.update.SelfUpdate), where the build has it and there is one
+    if (!adopted) everyui.render.SelfUpdateAccess.opened()
     // debug logging, where the launch asks (`--es debug perf,memory`, `--es idleAudit 1`)
     everyui.debug.Debug.launch()
     everyui.render.MotionLog.start(this)
@@ -368,6 +370,9 @@ object EveryUIActivity {
     * process makes (ActivityPresence). */
   private val presence = new ActivityPresence(new everyui.app.Presence(() => everyui.render.Platform.away(),
     () => everyui.render.Platform.resumed()))
+
+  /** Whether an activity of the app's is there and has not been out of sight since. */
+  private[everyui] def inSight: Boolean = Host.activity != null && presence.inSight
 
   /** What the network client says it is (`UserAgent`), as the first activity is made: the app by its label and its
     * version's name where it has not named itself, on Android's release and the device's model. */

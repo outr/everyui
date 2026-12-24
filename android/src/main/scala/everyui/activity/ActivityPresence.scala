@@ -16,6 +16,9 @@ import everyui.app.Presence
 final class ActivityPresence(presence: Presence) {
   private var front: AnyRef = null
 
+  /** Whether somebody can see the app: an activity was made, and the app is not away. */
+  def inSight: Boolean = front != null && !presence.isAway
+
   /** An activity made: the one the app is in from now on. */
   def created(activity: AnyRef): Unit = front = activity
 

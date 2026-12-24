@@ -70,11 +70,10 @@ class MotionStillSpec extends FxSpec {
   /** Once `c` is drawn `mid` its cycle, `change` in that same turn, and how it is drawn after: the change is made
     * mid-cycle, however busy the machine. */
   private def midway(c: Component, mid: Drawn => Boolean)(change: => Unit): Drawn = {
-    val until = System.currentTimeMillis() + 20000L
     var after: Option[Drawn] = None
-    while (after.isEmpty && System.currentTimeMillis() < until) {
+    waiting(20000L, 10L) {
       after = fx(if (mid(drawn(c))) { change; Some(drawn(c)) } else None)
-      if (after.isEmpty) Thread.sleep(10L)
+      after.nonEmpty
     }
     after.getOrElse(fail("never mid-cycle: " + fx(drawn(c))))
   }

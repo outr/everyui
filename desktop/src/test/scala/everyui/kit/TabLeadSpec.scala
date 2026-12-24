@@ -179,11 +179,10 @@ class TabLeadSpec extends FxSpec {
       // a person for a person kept its avatar: one view per change of kind
       views shouldBe 60
       def count = held.map(_.get()).distinct.count(v => v != null && !(v eq last))
-      val until = System.currentTimeMillis() + 5000L
-      while (count > 0 && System.currentTimeMillis() < until) {
+      waiting(5000L, 50L) {
         fx(())
         System.gc()
-        Thread.sleep(50L)
+        count == 0
       }
       if (count > 0) LeakPaths.find(held.flatMap(r => Option(r.get())).filterNot(_ eq last))
         .foreach(p => info("held: " + p))

@@ -1001,6 +1001,8 @@ lazy val androidBuildTools = "37.0.0"
 lazy val androidMinSdk = "23"
 lazy val androidLibraryMinSdk = androidMinSdk.toInt
 lazy val androidJar = androidSdk / "platforms" / androidPlatform / "android.jar"
+// the example's version code on Android, a higher one for an update of it (`-Dexample.versionCode=2`, as sbt starts)
+lazy val exampleVersionCode: Int = sys.props.get("example.versionCode").flatMap(_.toIntOption).getOrElse(1)
 @transient val packageApk = taskKey[File]("Compile the Android backend and package it as a debug-signed APK in android/out-apk/")
 
 // androidApiCheck fails the published Android jars, and so their publish, on any reference to a newer class, method or
@@ -1104,6 +1106,8 @@ lazy val android = (project in file("android"))
     everyuiBackground := Some("everyui.app.ExampleBackground"),
     // the location with the app closed declared (asked for only as the demo's Places are turned on)
     everyuiLocation := Some(LocationUse(background = true)),
+    // the example updates itself (everyui.app.SelfUpdateDemo, demo=selfupdate), from an APK of a higher version code
+    everyuiSelfUpdate := true,
     packageApk := {
       val conv = fileConverter.value
       val buildRoot = (ThisBuild / baseDirectory).value
@@ -1120,8 +1124,10 @@ lazy val android = (project in file("android"))
         // the archives' own rules (WorkManager's, Room's, Media3's) come with them (libraries), as Gradle applies them
         (baseDirectory.value / "proguard-rules.pro" +: everyuiWidgetRules.value) ++ everyuiBackgroundRules.value,
         target.value / "apk", baseDirectory.value / "out-apk" / "everyui.apk",
-        // the demo app is never uploaded anywhere, so it keeps the throwaway key and a code that need not climb
-        version.value, 1, AndroidApk.debug, desugar = Some(desugarJdkLibs.value),
+        // the demo app is never uploaded anywhere, so it keeps the throwaway key and a code that need not climb, but
+        // for an update to try it with (demo=selfupdate): `-Dexample.versionCode=2`
+        version.value + (if (exampleVersionCode == 1) "" else "+" + exampleVersionCode.toString), exampleVersionCode,
+        AndroidApk.debug, desugar = Some(desugarJdkLibs.value),
         libraries = everyuiAndroidLibraries.value,
         // EveryUI's baseline profile rules (android/baseline-prof.txt), which everyui-android carries
         profileRules = everyuiProfileRules.value)

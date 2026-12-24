@@ -111,8 +111,10 @@ object BackgroundWork {
       case (k, v: String) if k.startsWith(dataPrefix) => k.stripPrefix(dataPrefix) -> v
     }
     running.put(worker.getId, future)
-    BackgroundAccess.run("work " + key, Background.work(key, data), BackgroundAccess.jobDeadline,
-      WorkResult.Retry) { result =>
+    // an app's update of itself is EveryUI's own work (everyui.update.SelfUpdate), and not told to the app
+    val work = if (SelfUpdateAccess.owns(key)) SelfUpdateAccess.work(key) else Background.work(key, data)
+    BackgroundAccess.run("work " + key, work, BackgroundAccess.jobDeadline, WorkResult.Retry,
+      ownUpdate = SelfUpdateAccess.owns(key)) { result =>
       Platform.log("work: " + key + " ran (" + worker.getId.toString + "): " + result.toString)
       running.remove(worker.getId)
       future.set(result match {
@@ -128,6 +130,7 @@ object BackgroundWork {
     * again where it should, and its late answer goes nowhere. */
   def stopped(worker: ListenableWorker): Unit = {
     Option(running.remove(worker.getId)).foreach(_.cancel(false))
+    SelfUpdateAccess.stopped(Option(worker.getInputData.getString(keyData)).getOrElse(""))
     Platform.log("work: " + worker.getId.toString + " stopped by WorkManager")
   }
 }

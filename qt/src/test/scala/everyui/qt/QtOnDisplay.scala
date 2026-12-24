@@ -11,8 +11,10 @@ import java.util.concurrent.TimeUnit
   * specs' offscreen one keeps the window's pixels alone). No bus of the desktop's (an address that leads nowhere), its
   * settings, data and cache in `dir`. Driven by its `--walk=` (QtWalk), it ends as the walk quits. */
 object QtOnDisplay {
-  /** What the app said, a line each, and its exit code (-1 where it ran past `seconds` and was stopped). */
-  case class Ran(code: Int, lines: List[String]) {
+  /** What the app said, a line each, and its exit code (-1 where it ran past `seconds` and was stopped). `share`: how
+    * much of its time it was given, from its start to the line `timed` names (`run`), 1 where nothing kept it waiting for
+    * a CPU. */
+  case class Ran(code: Int, lines: List[String], share: Double = 1.0) {
     /** The lines from the first with `from` in it on (all where none has). */
     def after(from: String): List[String] = lines.dropWhile(l => !l.contains(from))
     /** The lines before the first with `to` in it. */
@@ -51,12 +53,14 @@ object QtOnDisplay {
     * the display (`i3`), so the app's window is active as a person's is; a display with no window manager has no window
     * active, and Chromium draws a page's selection in a window that is not active as it draws one not focused. A run that does
     * not end says why in its last lines: whether its display's server is still there, and its threads as the kernel has
-    * them; a server stopped that has not gone five seconds on is killed, and said to have been. */
+    * them; a server stopped that has not gone five seconds on is killed, and said to have been. With `timed`, the time the app
+    * took to log a line with that in it was the machine's and its own: `Ran.share` is the part it was given (what a
+    * `Progress` counted by then of what the clock did), so a bound on a time the app logs holds what it was given of it. */
   def run(command: Seq[String], args: Seq[String], walk: String, scale: String, dir: File, seconds: Int = 180,
           renderer: String = QtOnDisplay.renderer, env: String => Map[String, String] = _ => Map.empty,
           alongside: File => Unit = _ => (), lose: String = "", wayland: Boolean = false, scratch: Boolean = false,
           loss: String = "stop", compositor: (File, String, () => Unit) => Unit = (_, _, _) => (),
-          ending: Int = 0, endsFrom: String = "", wm: Boolean = false): Ran = {
+          ending: Int = 0, endsFrom: String = "", wm: Boolean = false, timed: String = ""): Ran = {
     dir.mkdirs()
     // (short: the lock's socket is in it, and a socket's path is at most 108 bytes; a lock and a socket, nothing more, and
     // on Wayland the compositor's)
@@ -142,6 +146,8 @@ object QtOnDisplay {
       var endsAt = -1L
       // (when the server was stopped, by this count; -1 before, and once it is known to have gone)
       var stoppedAt = -1L
+      // (the part of its time the app was given by the line `timed` names, 0 before it)
+      var share = 0.0
       val noted = scala.collection.mutable.ListBuffer.empty[String]
       def said(words: String): Boolean = log.isFile &&
         new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").contains(words)
@@ -149,6 +155,7 @@ object QtOnDisplay {
         (since < 0L || since < ending * 1000L)) {
         app.waitFor(100L, TimeUnit.MILLISECONDS)
         counted = math.round(progress.seconds() * 1000.0)
+        if (timed.nonEmpty && share <= 0.0 && said(timed)) share = math.min(1.0, counted / (progress.clock * 1000.0))
         if (endsAt >= 0L) since = counted - endsAt
         if (ending > 0 && endsAt < 0L && said(endsFrom)) {
           endsAt = counted
@@ -179,7 +186,7 @@ object QtOnDisplay {
       }
       val lines = new String(java.nio.file.Files.readAllBytes(log.toPath), "UTF-8").linesIterator.toList ++ noted
       aside.foreach(t => throw t)
-      Ran(code, lines)
+      Ran(code, lines, if (share > 0.0) share else 1.0)
     } finally {
       manager.foreach { case (p, own) =>
         p.destroyForcibly()

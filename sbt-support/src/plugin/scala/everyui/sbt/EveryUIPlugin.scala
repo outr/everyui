@@ -76,6 +76,8 @@ object EveryUIPlugin extends AutoPlugin {
     // what runs with the app closed on Android (AndroidBackground): nothing unless everyuiBackground names one
     val everyuiBackground = settingKey[Option[String]]("What runs with the app closed on Android: the BackgroundApp object (\"com.example.Background\"), whose handlers hear scheduled work, an ongoing notice's actions and the device starting again, or None, the default, for none")
     @transient val everyuiAndroidLibraries = taskKey[Seq[AndroidArchive]]("Every Android archive among the project's dependencies, each once (one a module, at the version resolved), opened: its classes, which the plugin puts on the compile classpath, its shrinker rules, and its resources where its classes read their own R class, for AndroidApk.build's libraries, which dexes, applies and links them")
+    // an app that updates itself on Android (AndroidSelfUpdate): nothing of it unless the build turns it on
+    val everyuiSelfUpdate = settingKey[Boolean]("Whether the app updates itself on Android (everyui.update.SelfUpdate), for one installed outside a store: writes the permissions to install apps and to update them with no question, and the receiver Android answers, into the manifest; it needs everyuiBackground. False, the default, writes none of it: a store's build of the same app has it false")
     // the location's permissions (LocationUse): none written unless everyuiLocation says
     type LocationUse = everyui.sbt.LocationUse
     def LocationUse: everyui.sbt.LocationUse.type = everyui.sbt.LocationUse
@@ -245,6 +247,10 @@ object EveryUIPlugin extends AutoPlugin {
       if (location.exists(_.background) && background.isEmpty)
         sys.error("sbt-everyui: everyuiLocation's background location needs everyuiBackground: the BackgroundApp " +
           "its positions and visits are heard in")
+      // an app that updates itself: its work runs, and it is told, where what runs with the app closed does
+      val selfUpdate = everyuiSelfUpdate.value
+      if (selfUpdate && background.isEmpty)
+        sys.error("sbt-everyui: everyuiSelfUpdate needs everyuiBackground: the BackgroundApp that is told of the update")
       // Health Connect's entries, only where the app names what it reads, with the module and the library there
       val health = everyuiHealth.value
       health.foreach { use =>
@@ -297,8 +303,10 @@ object EveryUIPlugin extends AutoPlugin {
         val withHealth = written(HealthUse.manifest(withLocation, health, everyuiHealthPrivacyPolicy.value))
         // and the entries for the pictures inside push notifications, at the end of the application
         val withNotices = written(AndroidNotices.manifest(withHealth))
+        // and what an app that updates itself needs, only where the build turns it on
+        val withUpdate = written(AndroidSelfUpdate.manifest(withNotices, selfUpdate))
         val out = target.value / "everyui-manifest" / "AndroidManifest.xml"
-        IO.write(out, withNotices)
+        IO.write(out, withUpdate)
         out
       }
     },
@@ -349,6 +357,7 @@ object EveryUIPlugin extends AutoPlugin {
       }
     },
     everyuiBackground := None,
+    everyuiSelfUpdate := false,
     everyuiLocation := None,
     everyuiHealth := None,
     everyuiHealthPrivacyPolicy := "",
@@ -372,7 +381,7 @@ object EveryUIPlugin extends AutoPlugin {
         case Some(app) =>
           AndroidBackground.problem(app).foreach(p => sys.error("sbt-everyui: " + p))
           val out = target.value / "everyui-background" / "background-rules.pro"
-          IO.write(out, AndroidBackground.rules(app))
+          IO.write(out, AndroidBackground.rules(app) + AndroidSelfUpdate.rules(everyuiSelfUpdate.value))
           Seq(out)
       }
     },

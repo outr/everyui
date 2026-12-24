@@ -74,11 +74,10 @@ class ModalDisposeSpec extends FxSpec {
     fx(also.focus())
     fx(elsewhere.focus())
     def count = parts.count(_.get() != null)
-    val until = System.currentTimeMillis() + 5000L
-    while (count > 0 && System.currentTimeMillis() < until) {
+    waiting(5000L, 50L) {
       fx(())
       System.gc()
-      Thread.sleep(50L)
+      count == 0
     }
     if (count > 0) LeakPaths.find(parts.flatMap(r => Option(r.get()))).foreach(p => info("held: " + p))
     count

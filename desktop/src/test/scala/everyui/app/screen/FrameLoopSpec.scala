@@ -61,20 +61,15 @@ class FrameLoopSpec extends FxSpec {
     * frames a change runs, the frames still to come came after it, and were counted as frames run with nothing on the
     * screen (2 where 0, once, on a loaded machine). */
   private def settled(): Boolean = {
-    val until = System.currentTimeMillis() + 20000L
     def still: Boolean = framesIn(500L) == 0 && !fx(Frames.running)
-    var done = still
-    while (!done && System.currentTimeMillis() < until) done = still
-    done
+    waiting(10000L, 1L)(still)   // (each look of half a second counts for a quarter: forty of them)
   }
 
   /** Wait until more than `count` frames have run since `from` (a count of `Manager.frames`): whether they did, before
     * a bound that only frames that never come reach. Counted rather than timed, as a busy machine runs fewer frames a
     * second. */
   private def framesPast(from: Int, count: Int): Boolean = {
-    val until = System.currentTimeMillis() + 20000L
-    while (Manager.frames - from <= count && System.currentTimeMillis() < until) Thread.sleep(10L)
-    Manager.frames - from > count
+    waiting(20000L, 10L)(Manager.frames - from > count)
   }
 
   override def beforeAll(): Unit = {

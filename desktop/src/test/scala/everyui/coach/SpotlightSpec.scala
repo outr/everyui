@@ -205,11 +205,10 @@ class SpotlightSpec extends FxSpec {
         // the cards it followed moving on, as a rail scrolled after the tour would
         fx(rail.offset @= 40.0)
         def count = parts.count(_.get() != null)
-        val until = System.currentTimeMillis() + 5000L
-        while (count > 0 && System.currentTimeMillis() < until) {
+        waiting(5000L, 50L) {
           fx(())
           System.gc()
-          Thread.sleep(50L)
+          count == 0
         }
         if (count > 0) everyui.LeakPaths.find(parts.flatMap(r => Option(r.get()))).foreach(p => info("held: " + p))
         count shouldBe 0

@@ -9,6 +9,7 @@ import everyui.location.{Location, LocationAnswer, Position, VisitEvent}
 import everyui.push.{DataPushNotice, NoticeAction, NoticeChannel, NoticeTap, Ongoing, OngoingNotice, Push, PushAction,
   PushButton, PushConversation, PushMessage, ReplyOutcome}
 import everyui.render.Platform
+import everyui.update.UpdateEvent
 
 /** What the example runs with the app closed (build.sbt names this object, `everyuiBackground`; `demo=background`
   * drives it): each run of scheduled work noted with its time, whether the app was open, and how many runs there have
@@ -185,6 +186,15 @@ object ExampleBackground extends BackgroundApp {
             conversation = Some(PushConversation("example:sealed", "Ann", senderName = "Ann")))))
       }
   }
+
+  /** The example's update of itself (SelfUpdateDemo). */
+  override def onUpdate(event: UpdateEvent): Task[Unit] = Task {
+    note("update " + event.toString + " with the app " + open())
+    SelfUpdateDemo.heard(event)
+  }
+
+  /** `demo=background`'s status notice running is something under way: the update waits for it. */
+  override def busyForUpdate(): Boolean = Platform.setting("example.bg.ongoing") == "running"
 
   override def onRestart(reason: RestartReason): Task[Unit] = Task {
     note("restart " + reason.toString)

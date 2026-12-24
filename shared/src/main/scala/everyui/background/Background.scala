@@ -3,6 +3,7 @@ package everyui.background
 import everyui.async.Task
 import everyui.location.{VisitEvent, Visits}
 import everyui.render.BackgroundAccess
+import everyui.update.UpdateEvent
 
 /** What runs with the app closed: the app's `BackgroundApp`, which the platform loads by name and makes ready once a
   * process, and whose handlers it calls as work comes due, an ongoing notice's action is tapped or the device starts
@@ -76,4 +77,6 @@ object Background {
     started.map(_.onRestart(reason)).getOrElse(Task.unit)
 
   private[everyui] def visit(event: VisitEvent): Task[Unit] = started.map(_.onVisit(event)).getOrElse(Task.unit)
+
+  private[everyui] def update(event: UpdateEvent): Task[Unit] = started.map(_.onUpdate(event)).getOrElse(Task.unit)
 }

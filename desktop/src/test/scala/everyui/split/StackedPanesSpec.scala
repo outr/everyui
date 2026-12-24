@@ -409,11 +409,10 @@ class StackedPanesSpec extends FxSpec {
       fx(ui.children().size) shouldBe 1
       fx(Focus.focused @= Some(other))
       def count = held.count(_.get() != null)
-      val until = System.currentTimeMillis() + 5000L
-      while (count > 0 && System.currentTimeMillis() < until) {
+      waiting(5000L, 50L) {
         fx(())
         System.gc()
-        Thread.sleep(50L)
+        count == 0
       }
       if (count > 0) LeakPaths.find(held.flatMap(r => Option(r.get()))).foreach(p => info("held: " + p))
       count shouldBe 0

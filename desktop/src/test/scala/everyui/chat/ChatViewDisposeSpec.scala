@@ -55,12 +55,11 @@ class ChatViewDisposeSpec extends FxSpec {
       // that let them go not yet come before the last collection (all six still held, nothing holding them)
       onStage()
       try {
-        val until = System.currentTimeMillis() + 10000L
-        while (count > 0 && System.currentTimeMillis() < until) {
+        waiting(10000L, 50L) {
           fx(javafx.application.Platform.requestNextPulse())
           fx(())
           System.gc()
-          Thread.sleep(50L)
+          count == 0
         }
         if (count > 0) LeakPaths.find(held.flatMap(r => Option(r.get()))).foreach(p => info("held: " + p))
         count shouldBe 0

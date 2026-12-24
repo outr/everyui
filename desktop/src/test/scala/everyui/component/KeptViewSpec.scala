@@ -233,11 +233,10 @@ class KeptViewSpec extends FxSpec {
       fx(aside.get().isSpent shouldBe true)
       val everything = refs ++ contents
       def count = everything.count(_.get() != null)
-      val until = System.currentTimeMillis() + 5000L
-      while (count > 0 && System.currentTimeMillis() < until) {
+      waiting(5000L, 50L) {
         fx(())
         System.gc()
-        Thread.sleep(50L)
+        count == 0
       }
       if (count > 0) LeakPaths.find(everything.flatMap(r => Option(r.get()))).foreach(p => info("held: " + p))
       count shouldBe 0

@@ -108,11 +108,22 @@ object BackgroundAccess {
     is
   }
 
+  // how many of the app's handlers are running, its scheduled work, a push's, a notice's button or reply among them
+  private val working = new java.util.concurrent.atomic.AtomicInteger
+
+  /** Whether any of the app's handlers is running with the app closed or open: an update of the app itself waits for it
+    * (`SelfUpdateAccess`), as Android would end it half done. */
+  private[render] def atWork: Boolean = working.get > 0
+
   /** `task` started on the main thread, and `done` with its answer, or with `otherwise` once `deadline` passes or
-    * where it fails; once either way. */
-  def run[T](what: String, task: => Task[T], deadline: Long, otherwise: T)(done: T => Unit): Unit = {
+    * where it fails; once either way. `ownUpdate`: it is of the app's update of itself, which waits for no such
+    * (`atWork`). */
+  def run[T](what: String, task: => Task[T], deadline: Long, otherwise: T, ownUpdate: Boolean = false)
+            (done: T => Unit): Unit = {
     val once = new AtomicBoolean(false)
+    if (!ownUpdate) working.incrementAndGet()
     val answer = (t: T) => if (once.compareAndSet(false, true)) {
+      if (!ownUpdate) working.decrementAndGet()
       try done(t) catch { case e: Throwable => Platform.logError("background: " + what + " answered", e) }
     }
     main.postDelayed(() => if (!once.get) {
@@ -259,12 +270,13 @@ object BackgroundAccess {
     }
   }
 
-  /** The device started or the app updated: the visits put back (what Android forgot of them), then the app's
-    * `onRestart`. */
+  /** The device started or the app updated: the visits put back (what Android forgot of them), an update of the app's
+    * own doing told (`BackgroundApp.onUpdate`), then the app's `onRestart`. */
   private def restarted(reason: RestartReason): Task[Unit] = {
     try Visits.resume()
     catch { case t: Throwable => Platform.logError("background: visits not started again", t) }
-    Background.restart(reason)
+    if (reason == RestartReason.Updated) SelfUpdateAccess.replaced().flatMap(_ => Background.restart(reason))
+    else Background.restart(reason)
   }
 
   /** `args` as an intent's bundle of strings. */

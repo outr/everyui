@@ -61,9 +61,10 @@ object WebPageDemo {
     // again
     val kinds = arg("canplay").split(',').filter(_.nonEmpty).toList
     kinds.foreach { kind =>
-      val asked = System.nanoTime()
+      // (what the answer kept this thread, less what it waited for a CPU, which is the machine's)
+      val (asked, waited) = (System.nanoTime(), Progress.waitedHere())
       val inPage = Platform.canPlay(kind, everyui.media.PlayIn.WebView)
-      val took = (System.nanoTime() - asked) / 1000000L
+      val took = math.max(0L, (System.nanoTime() - asked) / 1000000L - (Progress.waitedHere() - waited))
       Platform.log("webpage canplay " + kind + " " + inPage + " " + Platform.canPlay(kind, everyui.media.PlayIn.VideoView) +
         " in " + took.toString + " ms")
     }

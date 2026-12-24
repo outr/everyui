@@ -215,9 +215,10 @@ object Toast {
     in.showing = Some(plate)
     shown @= words
     everyui.access.LiveRegions.say(words + action.map(a => ". " + a._1).getOrElse(""))
-    // (and kept while a pointer rests on it)
+    // (and kept while a pointer rests on it; one already gone, hidden or closed with its window, is not asked: it is taken
+    // apart, and asking had its node listen again)
     val stays = lasts(words, seconds, action.nonEmpty, tone)
-    def expire(): Unit = if (mark == in.made) {
+    def expire(): Unit = if (mark == in.made && in.showing.exists(_ eq plate)) {
       if (plate.event.pointer.hover()) Platform.after(1.0, () => expire()) else hideIn(in, root)
     }
     Platform.after(stays, () => expire())

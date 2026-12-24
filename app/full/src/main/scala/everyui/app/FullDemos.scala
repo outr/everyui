@@ -131,6 +131,11 @@ object FullDemos {
       NoticesDemo.run()
       true
     }
+    else if (demo == "selfupdate" || everyui.render.Platform.path().startsWith("/selfupdate")) {
+      // the example updating itself (SelfUpdate); its "Update ready" notice opens the app at /selfupdate/install
+      SelfUpdateDemo.run()
+      true
+    }
     else if (demo == "inbox" || everyui.render.Platform.path().startsWith("/inbox")) {
       // the home-screen widget's taps open the app at /inbox (InboxWidgets)
       InboxDemo.run()

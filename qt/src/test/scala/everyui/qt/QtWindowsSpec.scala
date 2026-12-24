@@ -257,7 +257,7 @@ class QtWindowsSpec extends AnyWordSpec with Matchers with OnQtThread with Befor
       two.within(Modal.showing) shouldBe false
       two.within(Toast.hide())
       Tooltip.hide()
-      pump()
+      until(5.0)(!words(two).contains("In two") && two.within(Tooltip.plate).isEmpty) shouldBe true
     }
 
     "rest a window away by itself, the others drawn as ever" in OnQtThread.run {
@@ -272,8 +272,15 @@ class QtWindowsSpec extends AnyWordSpec with Matchers with OnQtThread with Befor
       of(two).home.first.parent().foreach(_.asContainer.foreach(_.children += inTwo))
       of(three).home.first.parent().foreach(_.asContainer.foreach(_.children += inThree))
       pump()
+      // (counted once a tenth of a second has gone by with no call: `eui_calls` is every window's, and what earlier cases
+      // put up and took away may still be being let go; what never rests is no window away)
       def calls(f: => Unit): Long = {
-        pump(100.0)
+        def quiet: Boolean = {
+          val before = Abi.eui_calls()
+          pump(100.0)
+          Abi.eui_calls() == before
+        }
+        withClue("the windows at rest: ") { Progress.pumped(10.0, 1.0)(quiet) shouldBe true }
         val before = Abi.eui_calls()
         f
         pump(100.0)
@@ -288,7 +295,8 @@ class QtWindowsSpec extends AnyWordSpec with Matchers with OnQtThread with Befor
         inThree.isActive() shouldBe true
         two.away() shouldBe true
         three.away() shouldBe false
-        calls((1 to 20).foreach(i => inTwo.content @= "two " + i)) shouldBe 0L
+        val away = calls((1 to 20).foreach(i => inTwo.content @= "two " + i))
+        withClue("two away " + two.away() + ", its words on the screen " + inTwo.node.getText() + ": ") { away shouldBe 0L }
         calls((1 to 20).foreach(i => inThree.content @= "three " + i)) should be > 0L
         inThree.node.getText() shouldBe "three 20"
       } finally two.within(Platform.resumed())

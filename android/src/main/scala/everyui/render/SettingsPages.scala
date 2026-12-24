@@ -34,6 +34,10 @@ object SettingsPages {
       channel ::: List(notifications(activity))
     }
 
+  /** The page where the person lets this app install apps (`everyui.update.SelfUpdate.askLeave`). */
+  def installs(done: Boolean => Unit): Unit = start("installing apps", done)((activity, _) =>
+    List(InstallSession.page(activity)))
+
   def unusedAppRestrictions(done: Boolean => Unit): Unit = done(
     // Android 11 takes an unused app's permissions away; nothing does before it
     Build.VERSION.SDK_INT >= 30 &&

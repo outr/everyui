@@ -134,11 +134,13 @@ object Host {
     pastedFiles.remove(node)
   }
 
+  /** How many calls asked for later (`after`) have not come yet. */
+  private[qt] def timersWaiting: Int = timers.synchronized(timers.size)
+
   /** How many nodes have handlers of each sort, and how many timers wait: what the idle audit watches for growth. */
   def census: String = {
-    val waiting = timers.synchronized(timers.size)
     "pointers " + pointers.size.toString + ", events " + heard.size.toString + ", numbered " + numbered.size.toString +
-      ", asked " + asked.size.toString + ", selections " + selections.size.toString + ", timers waiting " + waiting.toString + ", frame callbacks " +
+      ", asked " + asked.size.toString + ", selections " + selections.size.toString + ", timers waiting " + timersWaiting.toString + ", frame callbacks " +
       frameWanted.size.toString
   }
 

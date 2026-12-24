@@ -313,6 +313,7 @@ class QtQuickParitySpec extends AnyWordSpec with Matchers with OnQtThread {
           v.setHeight(h)
           v.setMediaMuted(true)
           v.setMediaCover(cover)
+          v.setMediaLoop(true)   // (two seconds long: on a slow machine one had ended, its picture gone, before the last began)
           v.setMediaSource(source)
           v.setMediaPlaying(true)
           page.append(v)

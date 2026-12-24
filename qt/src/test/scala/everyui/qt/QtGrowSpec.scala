@@ -22,19 +22,24 @@ import java.io.File
 class QtGrowSpec extends AnyWordSpec with Matchers with OnQtThread {
   QtLayerSpec.started
 
-  // the lines typed into the box at the window's point `x`, `y`: the first, then each after a new line made by `enter`
-  private def typed(lines: Int, wait: String, x: Double, y: Double, enter: String): List[String] =
-    List("wclick:" + x + ":" + y, "wait:0.3", "typein:line 1", "wait:" + wait) ++
-      (2 to lines).toList.flatMap(i => List(enter, "typein:line " + i, "wait:" + wait))
+  // the lines typed into the box `name` at the window's point `x`, `y`: the first, then each after a new line made by
+  // `enter`, once the box has settled at the last (GrowDemo says so, looking at it on its own loop), and after every
+  // eighth a while more (GrowDemo.held), for what a line does late. (The first is given a while by itself: an empty box
+  // is settled at one line already.)
+  private def typed(name: String, lines: Int, x: Double, y: Double, enter: String): List[String] = {
+    def settled(n: Int): List[String] = "until:grow " + name + " settled at " + n + " lines:60" ::
+      (if (GrowDemo.held(n)) List("wait:" + GrowDemo.rest) else Nil)
+    List("wclick:" + x + ":" + y, "wait:0.3", "typein:line 1", "wait:" + GrowDemo.rest) ++
+      (2 to lines).toList.flatMap(i => List(enter, "typein:line " + i) ++ settled(i))
+  }
 
   private def walk(tall: Boolean): String = {
     val lines = if (tall) 40 else 16
-    val wait = if (tall) "0.15" else "0.4"
-    val first = List("until:grow up:60", "activate", "wait:0.5", "until:grow restored:60", "log:composer")
+    val first = List("until:grow up:60", "activate", "wait:0.5", "until:grow restored:60", "pace:0.02", "log:composer")
     val typing = if (tall)
-      typed(lines, wait, 100.0, 40.0, "wkey:Enter:8") ++ List("log:area") ++ typed(lines, wait, 303.0, 40.0, "wkey:Enter") ++
-        List("log:rich") ++ typed(lines, wait, 506.0, 40.0, "wkey:Enter")
-    else typed(lines, wait, 200.0, 40.0, "wkey:Enter:8") ++ List("log:area") ++ typed(lines, wait, 200.0, 360.0, "wkey:Enter")
+      typed("composer", lines, 100.0, 40.0, "wkey:Enter:8") ++ List("log:area") ++ typed("area", lines, 303.0, 40.0, "wkey:Enter") ++
+        List("log:rich") ++ typed("rich", lines, 506.0, 40.0, "wkey:Enter")
+    else typed("composer", lines, 200.0, 40.0, "wkey:Enter:8") ++ List("log:area") ++ typed("area", lines, 200.0, 360.0, "wkey:Enter")
     (first ++ typing ++ List("wait:1.0", "log:end", "quit")).mkString(";")
   }
 

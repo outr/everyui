@@ -57,8 +57,7 @@ class PasskeySpec extends FxSpec {
       request("mode") shouldBe "get"
       StubBrowser.answer(request("return").toString, "wrong", StubBrowser.credential(credential))._1 shouldBe 400
       StubBrowser.answer(request("return").toString, request("state").toString, StubBrowser.credential(credential))._1 shouldBe 200
-      val end = System.nanoTime() + 10000000000L
-      while (fx(result).isEmpty && System.nanoTime() < end) Thread.sleep(20L)
+      eventually(result.nonEmpty)
       result shouldBe Some(PasskeyResult.Credential(credential))
     }
 
@@ -80,8 +79,7 @@ class PasskeySpec extends FxSpec {
       prf("eval").asInstanceOf[Map[String, Any]]("first") shouldBe PasskeyBase64Url.encode(salt)
       StubBrowser.post(request("return").toString, StubBrowser.form("wrong", credential))._1 shouldBe 400
       StubBrowser.post(request("return").toString, StubBrowser.form(request("state").toString, credential))._1 shouldBe 200
-      val end = System.nanoTime() + 10000000000L
-      while (fx(result).isEmpty && System.nanoTime() < end) Thread.sleep(20L)
+      eventually(result.nonEmpty)
       result.flatMap(_.prf).map(_.first.toVector) shouldBe Some(output.toVector)
       result match {
         case Some(PasskeyResult.Credential(sent)) =>

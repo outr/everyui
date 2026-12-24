@@ -1,0 +1,883 @@
+desktop	test	everyui.access.AccessSpec		0.057
+desktop	test	everyui.access.ListAccessSpec		0.123
+desktop	test	everyui.access.LiveRegionSpec		1.399
+desktop	test	everyui.access.MotionTimeSpec		0.599
+desktop	test	everyui.access.ReaderHiddenSpec		0.007
+desktop	test	everyui.access.ReflowSpec		0.078
+desktop	test	everyui.access.RelationSpec		0.021
+desktop	test	everyui.access.SpokenSpec		0.008
+desktop	test	everyui.app.BusySpec		0.013
+desktop	test	everyui.app.BusyTitleSpec		0.015
+desktop	test	everyui.app.HistoryKeysSpec		0.023
+desktop	test	everyui.app.LeaveGuardSpec		0.203
+desktop	test	everyui.app.PathActivationSpec		0.001
+desktop	test	everyui.app.PathHistorySpec		0.002
+desktop	test	everyui.app.PresenceSpec		0.0
+desktop	test	everyui.app.screen.BackAddressSpec		0.104
+desktop	test	everyui.app.screen.ClosedEarlySpec		0.041
+desktop	test	everyui.app.screen.DisposeSpec		4.895
+desktop	test	everyui.app.screen.FrameLoopSpec		21.378
+desktop	test	everyui.app.screen.ManagerBackSpec		0.11
+desktop	test	everyui.app.screen.RebuildSpec		0.469
+desktop	test	everyui.app.screen.ScreenHistorySpec		0.046
+desktop	test	everyui.app.screen.ScreenPicturesSpec		0.102
+desktop	test	everyui.app.screen.ScreenRestSpec		0.056
+desktop	test	everyui.app.screen.ScreenTurnsSpec		0.028
+desktop	test	everyui.audio.AudioSpec		0.168
+desktop	test	everyui.audio.CaptureEchoSpec		0.038
+desktop	test	everyui.audio.DownmixSpec		0.299
+desktop	test	everyui.audio.ListeningAidsSpec		0.693
+desktop	test	everyui.audio.NightModeSpec		0.222
+desktop	test	everyui.audio.SoundTurnsSpec		0.06
+desktop	test	everyui.audio.VoiceClaritySpec		5.124
+desktop	test	everyui.auth.SignInSpec		0.62
+desktop	test	everyui.background.BackgroundSpec		0.008
+desktop	test	everyui.background.WorkRunnerSpec		0.016
+desktop	test	everyui.call.CallEncryptionSpec		0.007
+desktop	test	everyui.call.CallPreviewSpec		0.04
+desktop	test	everyui.call.CallSettingsSpec		0.182
+desktop	test	everyui.call.CallSpec		0.038
+desktop	test	everyui.call.DeviceListSpec		0.004
+desktop	test	everyui.capture.SnapshotSpec		0.178
+desktop	test	everyui.chart.ChartActionSpec		0.028
+desktop	test	everyui.chart.ChartScaleSpec		0.012
+desktop	test	everyui.chart.ChartSpec		0.3
+desktop	test	everyui.chat.ActivityAsideSpec		0.531
+desktop	test	everyui.chat.ActivityCardSpec		0.302
+desktop	test	everyui.chat.ActivityDetailsSpec		0.017
+desktop	test	everyui.chat.ActivityLeadSpec		1.705
+desktop	test	everyui.chat.ActivitySummarySpec		0.675
+desktop	test	everyui.chat.ActivityWrapSpec		1.937
+desktop	test	everyui.chat.AuthorSpec		0.143
+desktop	test	everyui.chat.AvatarPictureSpec		0.518
+desktop	test	everyui.chat.AvatarStatusSpec		0.501
+desktop	test	everyui.chat.BubbleOpacitySpec		0.007
+desktop	test	everyui.chat.ChatModelSpec		0.001
+desktop	test	everyui.chat.ChatSeamCostSpec		0.077
+desktop	test	everyui.chat.ChatSeamSpec		0.107
+desktop	test	everyui.chat.ChatStripSpec		0.011
+desktop	test	everyui.chat.ChatViewDisposeSpec		3.921
+desktop	test	everyui.chat.ComposerChipsSpec		0.199
+desktop	test	everyui.chat.ComposerEmojiSpec		0.116
+desktop	test	everyui.chat.ComposerEnterSendsSpec		0.006
+desktop	test	everyui.chat.ComposerFocusSpec		0.315
+desktop	test	everyui.chat.ComposerKeysSpec		0.017
+desktop	test	everyui.chat.ComposerPasteFilesSpec		0.175
+desktop	test	everyui.chat.ComposerPasteSpec		0.079
+desktop	test	everyui.chat.ComposerPlusSpec		0.026
+desktop	test	everyui.chat.ComposerPreviewSpec		0.112
+desktop	test	everyui.chat.ComposerQueueSpec		6.694
+desktop	test	everyui.chat.ComposerSeamSpec		0.084
+desktop	test	everyui.chat.ComposerSpec		0.501
+desktop	test	everyui.chat.ConversationLookSpec		1.629
+desktop	test	everyui.chat.ConversationLookSwitchSpec		1.905
+desktop	test	everyui.chat.CustomEmojiSpec		0.191
+desktop	test	everyui.chat.DayPartSpec		0.261
+desktop	test	everyui.chat.FootTimeSpec		0.138
+desktop	test	everyui.chat.GroupGapSpec		0.247
+desktop	test	everyui.chat.MarkerTimeSpec		0.012
+desktop	test	everyui.chat.MarkerWrapSpec		0.009
+desktop	test	everyui.chat.MessageActionSpec		0.008
+desktop	test	everyui.chat.MessageActionsSpec		3.236
+desktop	test	everyui.chat.MessageAttentionSpec		0.301
+desktop	test	everyui.chat.MessageDirectionSpec		0.028
+desktop	test	everyui.chat.MessageHighlightSpec		0.285
+desktop	test	everyui.chat.MessageMarkdownSpec		0.088
+desktop	test	everyui.chat.MessagePassageSpec		0.222
+desktop	test	everyui.chat.MessagePiecesSpec		0.115
+desktop	test	everyui.chat.MessageSpinnerSpec		0.066
+desktop	test	everyui.chat.QueuedActionSpec		0.174
+desktop	test	everyui.chat.QuickReplySpec		0.765
+desktop	test	everyui.chat.ReactionsSpec		0.12
+desktop	test	everyui.chat.ReactionsUnavailableSpec		0.034
+desktop	test	everyui.chat.RenderedWordsSpec		0.047
+desktop	test	everyui.chat.RevealClearSpec		0.055
+desktop	test	everyui.chat.RichComposerSpec		1.017
+desktop	test	everyui.chat.StreamCostSpec		26.376
+desktop	test	everyui.chat.TickerSpec		0.038
+desktop	test	everyui.chat.TranscriptCopySpec		0.02
+desktop	test	everyui.chat.TranscriptCopyTextSpec		0.057
+desktop	test	everyui.chat.TranscriptDragSpec		0.28
+desktop	test	everyui.chat.TranscriptEvictSpec		0.052
+desktop	test	everyui.chat.TranscriptLazySpec		0.473
+desktop	test	everyui.chat.TranscriptLifecycleSpec		0.072
+desktop	test	everyui.chat.TranscriptNarrowSpec		0.329
+desktop	test	everyui.chat.TranscriptOpenBench		0.195
+desktop	test	everyui.chat.TranscriptPrepareSpec		0.076
+desktop	test	everyui.chat.TranscriptRailSpec		0.227
+desktop	test	everyui.chat.TranscriptRevealSpec		0.262
+desktop	test	everyui.chat.TranscriptSaidSpec		1.112
+desktop	test	everyui.chat.TranscriptSliceSpec		0.299
+desktop	test	everyui.chat.TranscriptSpec		1.169
+desktop	test	everyui.chat.TurnHeaderSpec		0.474
+desktop	test	everyui.chat.TypingInEntrySpec		0.031
+desktop	test	everyui.chat.WorkingDetailSpec		0.217
+desktop	test	everyui.chat.WorkingInlineSpec		0.587
+desktop	test	everyui.clipboard.ClipboardSpec		0.017
+desktop	test	everyui.coach.SpotlightSpec		0.427
+desktop	test	everyui.color.ColorConversionSpec		0.039
+desktop	test	everyui.color.ColorPickerSpec		0.067
+desktop	test	everyui.component.ActivitySpec		1.353
+desktop	test	everyui.component.AutofillSpec		0.038
+desktop	test	everyui.component.BackdropVideoSpec		3.91
+desktop	test	everyui.component.BindingBuildsSpec		0.021
+desktop	test	everyui.component.BindSpec		0.05
+desktop	test	everyui.component.BusyIconSpec		0.008
+desktop	test	everyui.component.ButtonBusySpec		0.005
+desktop	test	everyui.component.ButtonContentAlignSpec		0.263
+desktop	test	everyui.component.ButtonDisabledSpec		0.002
+desktop	test	everyui.component.ChromeSpec		0.004
+desktop	test	everyui.component.ClipSpec		0.06
+desktop	test	everyui.component.CodecStringSpec		0.002
+desktop	test	everyui.component.DisposeQuietSpec		0.014
+desktop	test	everyui.component.HiddenSpec		0.013
+desktop	test	everyui.component.IconBadgeSpec		0.143
+desktop	test	everyui.component.ImageSizeSpec		0.004
+desktop	test	everyui.component.InputDirectionSpec		0.568
+desktop	test	everyui.component.KeptViewSpec		0.69
+desktop	test	everyui.component.LinkAtSpec		0.475
+desktop	test	everyui.component.LinkDescribeSpec		0.279
+desktop	test	everyui.component.LinkHandleSpec		0.002
+desktop	test	everyui.component.LiveCountSpec		0.011
+desktop	test	everyui.component.MediaFormatSpec		0.0
+desktop	test	everyui.component.MediaHeldSpec		3.232
+desktop	test	everyui.component.ModalDisposeSpec		2.607
+desktop	test	everyui.component.NavigationUrlSpec		0.001
+desktop	test	everyui.component.NestedClipSpec		0.332
+desktop	test	everyui.component.PasteSpec		0.281
+desktop	test	everyui.component.PictureCornerSpec		0.095
+desktop	test	everyui.component.ReparentSpec		0.008
+desktop	test	everyui.component.RightToLeftScrollSpec		0.615
+desktop	test	everyui.component.ScrollBarFadeSpec		0.007
+desktop	test	everyui.component.ScrollCullFocusSpec		0.022
+desktop	test	everyui.component.ScrollCullSpec		1.155
+desktop	test	everyui.component.ScrollSpeedSpec		0.081
+desktop	test	everyui.component.SectionCardSpec		0.282
+desktop	test	everyui.component.SelectChevronSpec		0.075
+desktop	test	everyui.component.SelectionSpec		0.006
+desktop	test	everyui.component.SelectOnFocusSpec		0.119
+desktop	test	everyui.component.ThemeLetGoSpec		11.198
+desktop	test	everyui.component.VideoCaptionsSpec		0.035
+desktop	test	everyui.component.VisualEffectsSpec		0.021
+desktop	test	everyui.component.WebDownloadSpec		0.073
+desktop	test	everyui.component.WebViewFrameHostSpec		0.088
+desktop	test	everyui.component.WebViewPaintedSpec		0.028
+desktop	test	everyui.component.WebViewParentSpec		0.271
+desktop	test	everyui.component.WebViewProblemSpec		0.026
+desktop	test	everyui.component.WebViewReleaseSpec		0.003
+desktop	test	everyui.component.WebViewSandboxSpec		0.002
+desktop	test	everyui.component.WebViewTooLargeSpec		0.009
+desktop	test	everyui.component.WrappedLabelSpec		0.006
+desktop	test	everyui.date.CalendarDateSpec		0.476
+desktop	test	everyui.date.DateParseSpec		0.193
+desktop	test	everyui.date.DatePickerSpec		0.22
+desktop	test	everyui.date.LocalClockSpec		4.27
+desktop	test	everyui.date.RangeChoiceSpec		0.003
+desktop	test	everyui.date.RangePreviewSpec		0.123
+desktop	test	everyui.date.TimePickerSpec		0.009
+desktop	test	everyui.date.TimeWheelDragSpec		1.52
+desktop	test	everyui.debug.DebugSpec		0.236
+desktop	test	everyui.dialog.DialogDefaultSpec		0.083
+desktop	test	everyui.dialog.DialogFitSpec		0.022
+desktop	test	everyui.dialog.DialogSpec		0.153
+desktop	test	everyui.dialog.StackedDialogSpec		0.096
+desktop	test	everyui.draw.DrawSpec		0.017
+desktop	test	everyui.draw.VectorArtSpec		0.005
+desktop	test	everyui.drive.DriveSpec		0.021
+desktop	test	everyui.emoji.EmojiSpec		0.017
+desktop	test	everyui.emoji.EmojiTypedSpec		0.016
+desktop	test	everyui.error.CallbackThrowSpec		0.113
+desktop	test	everyui.error.ErrorsSpec		0.008
+desktop	test	everyui.event.ClickConsumeSpec		0.125
+desktop	test	everyui.event.ClickFocusSpec		1.133
+desktop	test	everyui.event.DragAxisSpec		0.034
+desktop	test	everyui.event.FlingSpec		0.005
+desktop	test	everyui.event.FocusMovesSpec		0.013
+desktop	test	everyui.event.PointerSpec		0.0
+desktop	test	everyui.event.PressOwnerSpec		0.301
+desktop	test	everyui.event.ScrollPressSpec		0.027
+desktop	test	everyui.event.TapSlopSpec		0.008
+desktop	test	everyui.EveryUIReleaseSpec		0.004
+desktop	test	everyui.example.AnimationRestSpec		23.489
+desktop	test	everyui.file.FileDropSpec		0.057
+desktop	test	everyui.file.PickedFileReadSpec		0.104
+desktop	test	everyui.file.SaveSpec		0.065
+desktop	test	everyui.file.TempFilesSpec		0.007
+desktop	test	everyui.focus.ConfineSpec		2.523
+desktop	test	everyui.focus.FocusFallbackSpec		0.238
+desktop	test	everyui.focus.FocusReattachSpec		0.403
+desktop	test	everyui.focus.FocusRingSpec		0.027
+desktop	test	everyui.focus.FocusSpec		0.014
+desktop	test	everyui.focus.KeymapSpec		0.044
+desktop	test	everyui.focus.KeyParitySpec		0.248
+desktop	test	everyui.focus.NavButtonsSpec		0.009
+desktop	test	everyui.focus.PointerFocusSpec		0.091
+desktop	test	everyui.focus.ReaderFocusSpec		0.024
+desktop	test	everyui.focus.TypingSpec		0.004
+desktop	test	everyui.font.MaterialIconSpec		0.411
+desktop	test	everyui.form.FormSpec		0.36
+desktop	test	everyui.graph.ForceLayoutSpec		4.724
+desktop	test	everyui.graph.GraphForceSpec		0.217
+desktop	test	everyui.graph.GraphLayoutSpec		1.679
+desktop	test	everyui.graph.GraphViewSpec		0.024
+desktop	test	everyui.health.HealthPermissionsSpec		0.019
+desktop	test	everyui.health.HealthReaderSpec		0.019
+desktop	test	everyui.health.HealthRecordsSpec		0.02
+desktop	test	everyui.health.HealthUnsupportedSpec		0.006
+desktop	test	everyui.i18n.ComponentWordsSpec		0.276
+desktop	test	everyui.i18n.DateTextSecondsSpec		0.004
+desktop	test	everyui.i18n.LanguageFollowSpec		0.221
+desktop	test	everyui.i18n.StringsSpec		0.026
+desktop	test	everyui.i18n.WordsSpec		0.173
+desktop	test	everyui.image.HostileSvgSpec		3.101
+desktop	test	everyui.image.ImageAddressSpec		0.022
+desktop	test	everyui.image.ImageBackInSightSpec		0.184
+desktop	test	everyui.image.ImageBudgetSpec		0.014
+desktop	test	everyui.image.MemoryPictureSpec		0.006
+desktop	test	everyui.image.PictureLoadSpec		0.073
+desktop	test	everyui.image.SvgImageSpec		0.173
+desktop	test	everyui.kit.BackgroundPanelSpec		4.138
+desktop	test	everyui.kit.BusyRingSpec		3.599
+desktop	test	everyui.kit.DiffHighlightSpec		0.001
+desktop	test	everyui.kit.ImageViewerCoverSpec		0.288
+desktop	test	everyui.kit.KitSpec		0.879
+desktop	test	everyui.kit.MotionPaceSpec		2.028
+desktop	test	everyui.kit.MotionSpec		7.429
+desktop	test	everyui.kit.MotionStillSpec		3.127
+desktop	test	everyui.kit.OffScreenMotionSpec		2.72
+desktop	test	everyui.kit.ReplacedMotionSpec		0.104
+desktop	test	everyui.kit.RingDrawnSpec		0.551
+desktop	test	everyui.kit.ScaleControlSpec		7.958
+desktop	test	everyui.kit.SearchFieldSpec		0.02
+desktop	test	everyui.kit.TabAddSpec		0.275
+desktop	test	everyui.kit.TabBackgroundSpec		0.029
+desktop	test	everyui.kit.TabCloseSpec		0.095
+desktop	test	everyui.kit.TabEmptyGroupSpec		0.075
+desktop	test	everyui.kit.TabEvictSpec		0.09
+desktop	test	everyui.kit.TabGroupsSpec		0.199
+desktop	test	everyui.kit.TabGuardSpec		0.072
+desktop	test	everyui.kit.TabHistorySpec		0.254
+desktop	test	everyui.kit.TabLeadSpec		0.376
+desktop	test	everyui.kit.TabListSpec		0.181
+desktop	test	everyui.kit.TabMaximizeSpec		0.513
+desktop	test	everyui.kit.TabMountedSpec		0.03
+desktop	test	everyui.kit.TabRevealSpec		0.012
+desktop	test	everyui.kit.TabSelectedSpec		0.079
+desktop	test	everyui.kit.TabSideCloseSpec		0.58
+desktop	test	everyui.kit.TabStripSpec		10.283
+desktop	test	everyui.kit.ToastSpec		0.025
+desktop	test	everyui.layout.CollapseSpec		0.003
+desktop	test	everyui.layout.ColumnScaleSpec		3.298
+desktop	test	everyui.layout.ColumnSpec		0.801
+desktop	test	everyui.layout.FlexSpec		0.122
+desktop	test	everyui.layout.MasonrySpec		0.016
+desktop	test	everyui.layout.NarrowSpec		0.052
+desktop	test	everyui.layout.RtlRowWidthSpec		0.656
+desktop	test	everyui.list.BadgeSpec		0.187
+desktop	test	everyui.list.BlocksSpec		0.481
+desktop	test	everyui.list.BusyIconSpec		0.016
+desktop	test	everyui.list.CardListSpec		0.047
+desktop	test	everyui.list.DragSpec		1.07
+desktop	test	everyui.list.EditSpec		0.072
+desktop	test	everyui.list.FingerTapSpec		0.024
+desktop	test	everyui.list.FlickSpec		0.088
+desktop	test	everyui.list.GripSpec		0.402
+desktop	test	everyui.list.GroupSpec		0.439
+desktop	test	everyui.list.KeyedRowsSpec		0.232
+desktop	test	everyui.list.LazyColumnSpec		0.12
+desktop	test	everyui.list.LazyRailSpec		0.404
+desktop	test	everyui.list.ListMenuSpec		0.01
+desktop	test	everyui.list.ListSpec		0.962
+desktop	test	everyui.list.LiveRowSpec		1.374
+desktop	test	everyui.list.PlaceholderSpec		0.195
+desktop	test	everyui.list.PointerSpec		0.498
+desktop	test	everyui.list.ReadingOrderRaceSpec		0.406
+desktop	test	everyui.list.ReadingOrderSpec		0.008
+desktop	test	everyui.list.RichGroupSpec		1.011
+desktop	test	everyui.list.RichListSpec		0.808
+desktop	test	everyui.list.RichMeterSpec		0.105
+desktop	test	everyui.list.RichRowHoverSpec		0.075
+desktop	test	everyui.list.RowActionSpec		0.537
+desktop	test	everyui.list.RowExpandSpec		2.271
+desktop	test	everyui.list.RowTipSpec		11.105
+desktop	test	everyui.list.SectionActionSpec		0.563
+desktop	test	everyui.list.SectionMenuSpec		1.031
+desktop	test	everyui.list.TapJitterSpec		0.193
+desktop	test	everyui.list.VirtualGridSpec		0.036
+desktop	test	everyui.list.WindowingSpec		0.055
+desktop	test	everyui.location.BackgroundAskSpec		0.002
+desktop	test	everyui.location.DwellSpec		0.008
+desktop	test	everyui.location.LocationSpec		0.004
+desktop	test	everyui.location.VisitsSpec		0.085
+desktop	test	everyui.log.AnsiParserSpec		0.082
+desktop	test	everyui.log.AnsiTextSpec		0.005
+desktop	test	everyui.log.LogClassifierSpec		0.004
+desktop	test	everyui.log.LogFeedSpec		0.057
+desktop	test	everyui.log.LogViewSpec		0.604
+desktop	test	everyui.log.RedactSpec		0.07
+desktop	test	everyui.map.MapViewSpec		0.224
+desktop	test	everyui.map.WebMercatorSpec		0.013
+desktop	test	everyui.markdown.BlockActionsSpec		3.315
+desktop	test	everyui.markdown.CodeGroundSpec		0.765
+desktop	test	everyui.markdown.CodeRunsSpec		0.015
+desktop	test	everyui.markdown.MarkdownAnsiSpec		0.061
+desktop	test	everyui.markdown.MarkdownColorSpec		0.023
+desktop	test	everyui.markdown.MarkdownCopyAsSpec		0.098
+desktop	test	everyui.markdown.MarkdownCopySpec		0.005
+desktop	test	everyui.markdown.MarkdownSeamSpec		0.075
+desktop	test	everyui.markdown.MarkdownSpec		0.104
+desktop	test	everyui.markdown.MarkdownSpokenSpec		0.006
+desktop	test	everyui.markdown.MarkdownUnderlineSpec		0.006
+desktop	test	everyui.markdown.MarkdownViewSpec		0.124
+desktop	test	everyui.markdown.MdPiecesSpec		0.038
+desktop	test	everyui.markdown.MentionsSpec		0.039
+desktop	test	everyui.markdown.ParagraphMeasureSpec		0.006
+desktop	test	everyui.markdown.PassagePlaceSpec		1.088
+desktop	test	everyui.markdown.PassagesSpec		0.006
+desktop	test	everyui.markdown.StreamedMarkdownSpec		24.305
+desktop	test	everyui.markdown.TableScrollSpec		0.938
+desktop	test	everyui.markdown.TableViewSpec		0.075
+desktop	test	everyui.markdown.TableWidthsSpec		0.0
+desktop	test	everyui.markdown.TextProbesSpec		2.021
+desktop	test	everyui.media.PdfScrollBarSpec		0.08
+desktop	test	everyui.media.PdfViewSpec		1.329
+desktop	test	everyui.memory.MemorySpec		171.758
+desktop	test	everyui.menu.MenuDangerSpec		0.057
+desktop	test	everyui.menu.MenuFlowSpec		0.637
+desktop	test	everyui.menu.MenuItemsLiveSpec		0.109
+desktop	test	everyui.menu.MenuOpenEntrySpec		0.326
+desktop	test	everyui.menu.MenuPictureSpec		0.682
+desktop	test	everyui.menu.MenuSheetSpec		0.458
+desktop	test	everyui.menu.MenuSpec		1.544
+desktop	test	everyui.menu.SplitButtonSpec		0.013
+desktop	test	everyui.motion.MotionWindowSpec		0.012
+desktop	test	everyui.motion.RevealSpec		2.644
+desktop	test	everyui.nativelib.NativeLibrarySpec		0.018
+desktop	test	everyui.NetSpec		0.003
+desktop	test	everyui.network.HttpFilesSpec		0.191
+desktop	test	everyui.network.HttpResultSpec		0.002
+desktop	test	everyui.network.MultipartSpec		0.024
+desktop	test	everyui.network.MultipartUploadSpec		0.032
+desktop	test	everyui.network.RemoteLogSpec		1.751
+desktop	test	everyui.network.UserAgentSpec		0.104
+desktop	test	everyui.paging.PagedSourceSpec		0.015
+desktop	test	everyui.passkey.PasskeyPrfSpec		0.013
+desktop	test	everyui.passkey.PasskeySpec		0.104
+desktop	test	everyui.perf.FrameLogSpec		0.002
+desktop	test	everyui.perf.LowPowerSpec		0.003
+desktop	test	everyui.perf.MemoryPressuresSpec		0.009
+desktop	test	everyui.perf.PerfCountersSpec		0.026
+desktop	test	everyui.perf.QualityPartsSpec		0.078
+desktop	test	everyui.perf.QualitySpec		0.025
+desktop	test	everyui.picker.FilterPickerSpec		0.904
+desktop	test	everyui.picker.PickerFocusSpec		0.139
+desktop	test	everyui.picker.PickerHeadingSpec		0.035
+desktop	test	everyui.picker.PickerInUseSpec		0.041
+desktop	test	everyui.picker.PickerLitSpec		0.055
+desktop	test	everyui.picker.PickerOptionsSpec		0.357
+desktop	test	everyui.picker.SegmentIconSpec		0.344
+desktop	test	everyui.push.ConversationSpec		0.004
+desktop	test	everyui.push.DataPushNoticeSpec		0.016
+desktop	test	everyui.push.LargeIconSpec		0.018
+desktop	test	everyui.push.NoticeActionSpec		0.005
+desktop	test	everyui.push.NoticeFitSpec		0.02
+desktop	test	everyui.push.NoticeSpec		0.198
+desktop	test	everyui.push.NoticeTapSpec		0.001
+desktop	test	everyui.push.PushActionSpec		0.006
+desktop	test	everyui.push.PushChannelSpec		0.01
+desktop	test	everyui.push.PushCopySpec		0.006
+desktop	test	everyui.push.PushDataSpec		0.002
+desktop	test	everyui.push.PushGroupSpec		0.069
+desktop	test	everyui.push.PushNoticeLookSpec		0.017
+desktop	test	everyui.push.PushOnlyForSpec		0.005
+desktop	test	everyui.push.PushPictureSpec		0.014
+desktop	test	everyui.push.PushSpec		0.003
+desktop	test	everyui.push.PushStandingSpec		0.003
+desktop	test	everyui.push.PushTextJsSpec		0.049
+desktop	test	everyui.push.PushTextSpec		0.078
+desktop	test	everyui.push.PushUnlockSpec		0.001
+desktop	test	everyui.push.PushVisibilitySpec		0.008
+desktop	test	everyui.regex.NativeRegexSpec		0.955
+desktop	test	everyui.render.AppsSpec		0.008
+desktop	test	everyui.render.BoxClipSpec		0.001
+desktop	test	everyui.render.CssColourSpec		0.054
+desktop	test	everyui.render.FaceResourceSpec		0.019
+desktop	test	everyui.render.FaceWaitSpec		0.035
+desktop	test	everyui.render.FlowRelayoutSpec		0.008
+desktop	test	everyui.render.KeyCodesSpec		0.003
+desktop	test	everyui.render.LaunchParamsSpec		0.001
+desktop	test	everyui.render.LaunchSpec		0.001
+desktop	test	everyui.render.LeftoversSpec		0.003
+desktop	test	everyui.render.MoveResetSpec		0.001
+desktop	test	everyui.render.OffThreadSpec		0.838
+desktop	test	everyui.render.PathHistoryBackSpec		0.003
+desktop	test	everyui.render.PictureSampleSpec		0.006
+desktop	test	everyui.render.PlatformApisSpec		0.013
+desktop	test	everyui.render.PointerMovedSpec		0.012
+desktop	test	everyui.render.RichFlowPictureSpec		0.071
+desktop	test	everyui.render.RtlTextSpec		0.013
+desktop	test	everyui.render.SettingNowSpec		0.012
+desktop	test	everyui.render.SurfaceRatioSpec		0.001
+desktop	test	everyui.render.SystemKeyboardSpec		0.002
+desktop	test	everyui.render.TextCentreSpec		0.314
+desktop	test	everyui.render.TextSelectionSpec		0.446
+desktop	test	everyui.render.TrackReopenSpec		0.254
+desktop	test	everyui.render.TvUnitsSpec		0.001
+desktop	test	everyui.render.VideoSquashSpec		0.001
+desktop	test	everyui.render.WebCuesSpec		0.015
+desktop	test	everyui.render.WebDecodesSpec		0.01
+desktop	test	everyui.render.WebOSFactsSpec		0.005
+desktop	test	everyui.render.WebTracksSpec		0.006
+desktop	test	everyui.rich.RichComposerDocSpec		0.009
+desktop	test	everyui.rich.RichDocSpec		0.057
+desktop	test	everyui.rich.RichEditorFallbackSpec		0.03
+desktop	test	everyui.rich.RichEditorHeightSpec		0.014
+desktop	test	everyui.rich.RichEmojiSpec		0.081
+desktop	test	everyui.rich.RichHtmlSpec		0.01
+desktop	test	everyui.rich.SuggestionSpec		0.051
+desktop	test	everyui.seam.ActionWordsSpec		0.077
+desktop	test	everyui.seam.ChatRestSpec		0.038
+desktop	test	everyui.seam.DropAnchorSpec		0.074
+desktop	test	everyui.seam.FirstArrowSpec		0.433
+desktop	test	everyui.seam.FocusCuesSpec		0.025
+desktop	test	everyui.seam.FocusLookSpec		0.066
+desktop	test	everyui.seam.FocusTravelSpec		0.102
+desktop	test	everyui.seam.HandOffSpec		0.063
+desktop	test	everyui.seam.KeysReplaySpec		0.115
+desktop	test	everyui.seam.KeysRestCostSpec		0.041
+desktop	test	everyui.seam.KeysRestReplaySpec		0.026
+desktop	test	everyui.seam.KeysRestSpec		0.086
+desktop	test	everyui.seam.KeysSpec		0.516
+desktop	test	everyui.seam.LightingSpec		0.093
+desktop	test	everyui.seam.LookCostSpec		0.026
+desktop	test	everyui.seam.MenuRowCornerSpec		0.204
+desktop	test	everyui.seam.NaboTokensSpec		0.206
+desktop	test	everyui.seam.PlacementSpec		0.126
+desktop	test	everyui.seam.PresentationSpec		0.349
+desktop	test	everyui.seam.RingOffsetSpec		0.039
+desktop	test	everyui.seam.ScreenBackSpec		0.159
+desktop	test	everyui.seam.SeamCostSpec		0.107
+desktop	test	everyui.seam.SeamSpec		0.148
+desktop	test	everyui.seam.SheetWidthSpec		0.076
+desktop	test	everyui.seam.SweepPhase2Spec		0.026
+desktop	test	everyui.seam.TileReplaySpec		0.017
+desktop	test	everyui.seam.TokenCostSpec		0.172
+desktop	test	everyui.secure.AesGcmJceSpec		0.029
+desktop	test	everyui.secure.AesGcmSpec		0.041
+desktop	test	everyui.secure.SecureKeysSpec		1.038
+desktop	test	everyui.slider.SliderScaleSpec		0.003
+desktop	test	everyui.slider.SliderSpec		0.106
+desktop	test	everyui.split.ResizeHandleSpec		0.116
+desktop	test	everyui.split.SplitKeysSpec		0.01
+desktop	test	everyui.split.SplitPaneSpec		0.508
+desktop	test	everyui.split.StackedPanesSpec		0.48
+desktop	test	everyui.store.CodecSpec		0.063
+desktop	test	everyui.store.StoredSpec		0.973
+desktop	test	everyui.table.CellEditSpec		0.054
+desktop	test	everyui.table.CellValuesSpec		0.05
+desktop	test	everyui.table.ColumnWidthsSpec		0.02
+desktop	test	everyui.table.DataTableEditSpec		0.297
+desktop	test	everyui.table.DataTableOpenSpec		0.093
+desktop	test	everyui.table.DataTableProbesSpec		0.023
+desktop	test	everyui.table.DataTableSpec		0.816
+desktop	test	everyui.table.FingerTapSpec		0.024
+desktop	test	everyui.table.PagedTableSpec		14.817
+desktop	test	everyui.table.TableCursorSpec		0.013
+desktop	test	everyui.table.TableHoverSpec		0.015
+desktop	test	everyui.table.TableKeysSpec		0.014
+desktop	test	everyui.table.TableLookSpec		1.053
+desktop	test	everyui.table.TableSpec		0.486
+desktop	test	everyui.table.WindowedTableSpec		0.575
+desktop	test	everyui.task.FramesSpec		0.576
+desktop	test	everyui.text.AlignSpec		0.018
+desktop	test	everyui.text.BidiSpec		0.01
+desktop	test	everyui.text.CaptionsSpec		0.012
+desktop	test	everyui.text.CaretBlinkSpec		0.044
+desktop	test	everyui.text.CaretRevealSpec		1.774
+desktop	test	everyui.text.CompletionSeamSpec		0.102
+desktop	test	everyui.text.FieldCompletionSpec		0.076
+desktop	test	everyui.text.FieldReturnSpec		0.065
+desktop	test	everyui.text.FontWeightSpec		0.047
+desktop	test	everyui.text.HtmlTextSpec		0.007
+desktop	test	everyui.text.ItalicSpec		0.01
+desktop	test	everyui.text.LetterSpacingSpec		0.008
+desktop	test	everyui.text.ReadOnlySpec		0.009
+desktop	test	everyui.text.RemoteTypingSpec		0.107
+desktop	test	everyui.text.RunWordsSpec		0.009
+desktop	test	everyui.text.TextAreaCodeSpec		0.04
+desktop	test	everyui.text.TextAreaScrollSpec		0.604
+desktop	test	everyui.text.TextAreaSpec		0.059
+desktop	test	everyui.text.TextBoxSpec		0.211
+desktop	test	everyui.text.TextCutSpec		0.009
+desktop	test	everyui.text.TextWrapSpec		0.019
+desktop	test	everyui.text.WindowAwaySpec		0.18
+desktop	test	everyui.theme.PaletteContrastSpec		0.0
+desktop	test	everyui.theme.ScreenFitSpec		0.065
+desktop	test	everyui.theme.SystemSchemeSpec		0.066
+desktop	test	everyui.theme.SystemTextSpec		0.014
+desktop	test	everyui.theme.TonesSpec		0.011
+desktop	test	everyui.theme.UiScaleRoomSpec		0.109
+desktop	test	everyui.theme.UiScaleSpec		0.1
+desktop	test	everyui.tooltip.TipCostSpec		0.02
+desktop	test	everyui.tooltip.TipViewSpec		5.715
+desktop	test	everyui.tooltip.TooltipSpec		1.841
+desktop	test	everyui.tray.DBusSpec		0.027
+desktop	test	everyui.tray.MacTraySpec		0.018
+desktop	test	everyui.tray.TrayDemoSpec		0.077
+desktop	test	everyui.tray.TrayImageSpec		0.019
+desktop	test	everyui.tray.TrayScreenSpec		0.001
+desktop	test	everyui.tray.TraySpec		0.082
+desktop	test	everyui.tray.WinTraySpec		0.022
+desktop	test	everyui.tree.CheckSpec		0.089
+desktop	test	everyui.tree.DecorateSpec		0.087
+desktop	test	everyui.tree.TreeSpec		0.634
+desktop	test	everyui.trickplay.BifIndexSpec		0.004
+desktop	test	everyui.trickplay.TileGridSpec		0.001
+desktop	test	everyui.trickplay.TrickPlaySpec		0.531
+desktop	test	everyui.WaitingSpec		2.012
+desktop	test	everyui.widget.WidgetCodecSpec		0.011
+desktop	test	everyui.widget.WidgetConfigureSpec		0.003
+desktop	test	everyui.widget.WidgetGroundSpec		0.006
+desktop	test	everyui.widget.WidgetSettingSpec		0.006
+desktop	test	everyui.widget.WidgetSetupSpec		0.005
+desktop	test	everyui.widget.WidgetSizeSpec		0.0
+desktop	test	everyui.widget.WidgetStretchSpec		0.005
+desktop	test	everyui.widget.WidgetTapSpec		0.002
+desktop	test	everyui.window.WindowReactionsSpec		0.048
+desktop	test	everyui.window.WindowRunFailedSpec		0.319
+desktop	test	everyui.window.WindowsInOneSpec		0.238
+desktop	test	everyui.window.WindowsSpec		68.49
+desktop	test	everyui.zoom.ZoomCanvasSpec		3.029
+desktop	test	everyui.zoom.ZoomLetGoSpec		0.023
+jvm	quick	everyui.app.BusySpec		0.004
+jvm	quick	everyui.app.PathHistorySpec		0.002
+jvm	quick	everyui.app.PresenceSpec		0.001
+jvm	quick	everyui.auth.QtSignInSpec		0.643
+jvm	quick	everyui.event.FlingSpec		0.003
+jvm	quick	everyui.file.TempFilesSpec		0.027
+jvm	quick	everyui.log.AnsiParserSpec		0.336
+jvm	quick	everyui.log.LogClassifierSpec		0.002
+jvm	quick	everyui.log.RedactSpec		0.023
+jvm	quick	everyui.network.UserAgentSpec		0.163
+jvm	quick	everyui.qt.PortalSpec		2.015
+jvm	quick	everyui.qt.QtAccessSpec		20.692
+jvm	quick	everyui.qt.QtActivitySpec		1.079
+jvm	quick	everyui.qt.QtAgentWorkSpec		10.257
+jvm	quick	everyui.qt.QtAirspaceSpec		70.628
+jvm	quick	everyui.qt.QtAreaBarSpec		5.805
+jvm	quick	everyui.qt.QtBackdropVideoSpec		14.744
+jvm	quick	everyui.qt.QtBlockActionsSpec		6.756
+jvm	quick	everyui.qt.QtCallDevicesSpec		16.176
+jvm	quick	everyui.qt.QtCallPromptSpec		15.563
+jvm	quick	everyui.qt.QtCallScreenSpec		10.424
+jvm	quick	everyui.qt.QtCallSpec		178.881
+jvm	quick	everyui.qt.QtCanPlaySpec		21.042
+jvm	quick	everyui.qt.QtCaretRevealSpec		10.37
+jvm	quick	everyui.qt.QtComposerDropSpec		11.915
+jvm	quick	everyui.qt.QtDebugSpec		2.178
+jvm	quick	everyui.qt.QtDecorationSpec		0.132
+jvm	quick	everyui.qt.QtDisplaySpec		28.448
+jvm	quick	everyui.qt.QtDoubleTapSpec		24.961
+jvm	quick	everyui.qt.QtEchoSpec		28.175
+jvm	quick	everyui.qt.QtEmbedLayerSpec		9.985
+jvm	quick	everyui.qt.QtEmojiSpec		0.169
+jvm	quick	everyui.qt.QtExitSpec		27.205
+jvm	quick	everyui.qt.QtFileAddressSpec		0.117
+jvm	quick	everyui.qt.QtFileDropSpec		10.039
+jvm	quick	everyui.qt.QtFilePieceSpec		0.003
+jvm	quick	everyui.qt.QtFirstTextSpec		44.78
+jvm	quick	everyui.qt.QtFloorAccessSpec		302.005
+jvm	quick	everyui.qt.QtFloorEmojiSpec		0.079
+jvm	quick	everyui.qt.QtFontSizeSpec		0.287
+jvm	quick	everyui.qt.QtFontWeightSpec		0.231
+jvm	quick	everyui.qt.QtGrowSpec		754.202
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1.5, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1.5, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.001
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1.5, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1.5, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	39.745
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.001
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	39.426
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1.5, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1.5, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1.5, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1.5, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	39.461
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.001
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.001
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	39.407
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.25, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.25, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.001
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.25, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.25, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	99.348
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.25, it should show every line of the richDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.25, it should show every line of the rich until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.5, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.5, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.5, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.5, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	99.355
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.5, it should show every line of the richDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.5, it should show every line of the rich until it is at its most, and keep its caret's line in view past it	0.001
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.75, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.75, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.001
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.75, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.75, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	99.437
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.75, it should show every line of the richDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.75, it should show every line of the rich until it is at its most, and keep its caret's line in view past it	0.001
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.001
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	99.336
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1, it should show every line of the richDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1, it should show every line of the rich until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.25, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.001
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.25, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.001
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.25, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.25, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	99.351
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.25, it should show every line of the richDraft until it is at its most, and keep its caret's line in view past it	0.001
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.25, it should show every line of the rich until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.75, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.001
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.75, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.75, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.75, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	99.323
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.75, it should show every line of the richDraft until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.75, it should show every line of the rich until it is at its most, and keep its caret's line in view past it	0.0
+jvm	quick	everyui.qt.QtGuestWheelSpec		148.518
+jvm	quick	everyui.qt.QtHeapSpec		1.088
+jvm	quick	everyui.qt.QtHistorySpec		1.351
+jvm	quick	everyui.qt.QtIdleAllocSpec		4.205
+jvm	quick	everyui.qt.QtIdleSpec		8.116
+jvm	quick	everyui.qt.QtLaunchSpec		172.839
+jvm	quick	everyui.qt.QtLayerSpec		0.02
+jvm	quick	everyui.qt.QtLinkAtSpec		0.229
+jvm	quick	everyui.qt.QtMemoryPictureSpec		0.112
+jvm	quick	everyui.qt.QtMonacoInputSpec		22.748
+jvm	quick	everyui.qt.QtNoticeSpec		2.292
+jvm	quick	everyui.qt.QtOnlineSpec		0.351
+jvm	quick	everyui.qt.QtPaintSpec		17.623
+jvm	quick	everyui.qt.QtPassageSpec		0.281
+jvm	quick	everyui.qt.QtPasskeySpec		2.42
+jvm	quick	everyui.qt.QtPasteNameSpec		0.059
+jvm	quick	everyui.qt.QtPdfLazySpec		8.467
+jvm	quick	everyui.qt.QtPdfSpec		28.482
+jvm	quick	everyui.qt.QtPopupSpec		1.179
+jvm	quick	everyui.qt.QtPresenceSpec		18.727
+jvm	quick	everyui.qt.QtPutBackSpec		48.557
+jvm	quick	everyui.qt.QtQuickMemorySpec		33.323
+jvm	quick	everyui.qt.QtQuickParitySpec		5.787
+jvm	quick	everyui.qt.QtReadingOrderSpec		4.394
+jvm	quick	everyui.qt.QtRendererSpec		22.042
+jvm	quick	everyui.qt.QtRichEditSpec		1.458
+jvm	quick	everyui.qt.QtRingSpec		2.509
+jvm	quick	everyui.qt.QtScaleControlSpec		1.784
+jvm	quick	everyui.qt.QtSeeThroughSpec		8.899
+jvm	quick	everyui.qt.QtSelectionSpec		1.62
+jvm	quick	everyui.qt.QtSidewaysSpec		31.901
+jvm	quick	everyui.qt.QtSpinSpec		9.347
+jvm	quick	everyui.qt.QtStreamedListSpec		4.612
+jvm	quick	everyui.qt.QtStreamedListWaylandSpec		49.03
+jvm	quick	everyui.qt.QtSuggestSpec		64.021
+jvm	quick	everyui.qt.QtSvgPictureSpec		2.101
+jvm	quick	everyui.qt.QtTerminalGroundSpec		9.442
+jvm	quick	everyui.qt.QtTerminalMenuSpec		9.749
+jvm	quick	everyui.qt.QtTerminalRepliesSpec		10.779
+jvm	quick	everyui.qt.QtTerminalStreamSpec		16.752
+jvm	quick	everyui.qt.QtTextCentreSpec		0.398
+jvm	quick	everyui.qt.QtTextCutSpec		0.041
+jvm	quick	everyui.qt.QtTextScrollSpec		36.777
+jvm	quick	everyui.qt.QtTipsSpec		68.145
+jvm	quick	everyui.qt.QtTranscriptMemorySpec		26.636
+jvm	quick	everyui.qt.QtWebAuthSpec		0.777
+jvm	quick	everyui.qt.QtWebChainSpec		105.064
+jvm	quick	everyui.qt.QtWebFileSpec		11.154
+jvm	quick	everyui.qt.QtWebGrowSpec		17.437
+jvm	quick	everyui.qt.QtWebGuestSpec		40.616
+jvm	quick	everyui.qt.QtWebPressSpec		55.523
+jvm	quick	everyui.qt.QtWebSelectionSpec		31.635
+jvm	quick	everyui.qt.QtWebViewSpec		123.874
+jvm	quick	everyui.qt.QtWheelDistanceSpec		31.736
+jvm	quick	everyui.qt.QtWheelSpec		8.401
+jvm	quick	everyui.qt.QtWindowFocusSpec		14.841
+jvm	quick	everyui.qt.QtWindowGeometrySpec		1.196
+jvm	quick	everyui.qt.QtWindowInputSpec		172.635
+jvm	quick	everyui.qt.QtWindowPointerSpec		0.256
+jvm	quick	everyui.qt.QtWindowReactionsSpec		0.005
+jvm	quick	everyui.qt.QtWindowRestoreSpec		65.431
+jvm	quick	everyui.qt.QtWindowRunFailedSpec		0.037
+jvm	quick	everyui.qt.QtWindowsProcessSpec		38.42
+jvm	quick	everyui.qt.QtWindowsSpec		1.732
+jvm	quick	everyui.qt.QtWordsSpec		0.035
+jvm	quick	everyui.render.QtWebGuestsMissingSpec		0.001
+jvm	quick	everyui.secure.SecureKeysSpec		1.003
+jvm	quick	everyui.trickplay.BifIndexSpec		0.002
+native	quick	everyui.app.BusySpec		0.004
+native	quick	everyui.app.PathHistorySpec		0.001
+native	quick	everyui.app.PresenceSpec		0.0
+native	quick	everyui.auth.QtSignInSpec		0.644
+native	quick	everyui.event.FlingSpec		0.002
+native	quick	everyui.file.TempFilesSpec		0.005
+native	quick	everyui.log.AnsiParserSpec		0.484
+native	quick	everyui.log.LogClassifierSpec		0.001
+native	quick	everyui.log.RedactSpec		0.082
+native	quick	everyui.network.UserAgentSpec		0.052
+native	quick	everyui.qt.PortalSpec		2.169
+native	quick	everyui.qt.QtAccessSpec		20.147
+native	quick	everyui.qt.QtActivitySpec		1.018
+native	quick	everyui.qt.QtAgentWorkSpec		10.21
+native	quick	everyui.qt.QtAirspaceSpec		79.952
+native	quick	everyui.qt.QtAreaBarSpec		5.807
+native	quick	everyui.qt.QtBackdropVideoSpec		14.977
+native	quick	everyui.qt.QtBlockActionsSpec		6.753
+native	quick	everyui.qt.QtCallDevicesSpec		15.893
+native	quick	everyui.qt.QtCallPromptSpec		13.925
+native	quick	everyui.qt.QtCallScreenSpec		10.473
+native	quick	everyui.qt.QtCallSpec		175.614
+native	quick	everyui.qt.QtCanPlaySpec		32.371
+native	quick	everyui.qt.QtCaretRevealSpec		10.528
+native	quick	everyui.qt.QtComposerDropSpec		12.37
+native	quick	everyui.qt.QtDebugSpec		1.962
+native	quick	everyui.qt.QtDecorationSpec		0.144
+native	quick	everyui.qt.QtDisplaySpec		46.414
+native	quick	everyui.qt.QtDoubleTapSpec		24.686
+native	quick	everyui.qt.QtEchoSpec		29.775
+native	quick	everyui.qt.QtEmbedLayerSpec		10.146
+native	quick	everyui.qt.QtEmojiSpec		0.177
+native	quick	everyui.qt.QtExitSpec		14.479
+native	quick	everyui.qt.QtFileAddressSpec		0.012
+native	quick	everyui.qt.QtFileDropSpec		9.164
+native	quick	everyui.qt.QtFilePieceSpec		0.095
+native	quick	everyui.qt.QtFirstTextSpec		31.877
+native	quick	everyui.qt.QtFontSizeSpec		0.489
+native	quick	everyui.qt.QtFontWeightSpec		1.635
+native	quick	everyui.qt.QtGrowSpec		749.039
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1.5, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.0
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1.5, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.0
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1.5, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1.5, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	38.938
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.0
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the quick renderer at 1, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	38.955
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1.5, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.0
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1.5, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.0
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1.5, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1.5, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	38.884
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.0
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.0
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.002
+native	quick	everyui.qt.QtGrowSpec	In a box of lines that grows, under the raster renderer at 1, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	39.127
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.25, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.002
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.25, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.002
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.25, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.25, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	99.03
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.25, it should show every line of the richDraft until it is at its most, and keep its caret's line in view past it	0.002
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.25, it should show every line of the rich until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.5, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.002
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.5, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.002
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.5, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.5, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	98.862
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.5, it should show every line of the richDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.5, it should show every line of the rich until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.75, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.75, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.002
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.75, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.002
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.75, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	98.801
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.75, it should show every line of the richDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1.75, it should show every line of the rich until it is at its most, and keep its caret's line in view past it	0.002
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	98.85
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1, it should show every line of the richDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the quick renderer at 1, it should show every line of the rich until it is at its most, and keep its caret's line in view past it	0.002
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.25, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.25, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.002
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.25, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.25, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	98.763
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.25, it should show every line of the richDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.25, it should show every line of the rich until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.75, it should show every line of the areaDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.75, it should show every line of the area until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.75, it should show every line of the composerDraft until it is at its most, and keep its caret's line in view past it	0.002
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.75, it should show every line of the composer until it is at its most, and keep its caret's line in view past it	98.781
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.75, it should show every line of the richDraft until it is at its most, and keep its caret's line in view past it	0.001
+native	quick	everyui.qt.QtGrowSpec	In a reply's boxes growing to 700, under the raster renderer at 1.75, it should show every line of the rich until it is at its most, and keep its caret's line in view past it	0.002
+native	quick	everyui.qt.QtGuestWheelSpec		147.994
+native	quick	everyui.qt.QtHeapSpec		0.676
+native	quick	everyui.qt.QtHistorySpec		0.614
+native	quick	everyui.qt.QtIdleSpec		8.114
+native	quick	everyui.qt.QtLaunchSpec		175.895
+native	quick	everyui.qt.QtLayerSpec		0.04
+native	quick	everyui.qt.QtLinkAtSpec		0.231
+native	quick	everyui.qt.QtMemoryPictureSpec		0.145
+native	quick	everyui.qt.QtMonacoInputSpec		23.142
+native	quick	everyui.qt.QtNoticeSpec		2.567
+native	quick	everyui.qt.QtOnlineSpec		0.351
+native	quick	everyui.qt.QtPaintSpec		18.651
+native	quick	everyui.qt.QtPassageSpec		0.322
+native	quick	everyui.qt.QtPasskeySpec		2.889
+native	quick	everyui.qt.QtPasteNameSpec		0.027
+native	quick	everyui.qt.QtPdfLazySpec		9.189
+native	quick	everyui.qt.QtPdfSpec		26.486
+native	quick	everyui.qt.QtPopupSpec		1.485
+native	quick	everyui.qt.QtPresenceSpec		24.019
+native	quick	everyui.qt.QtPutBackSpec		53.3
+native	quick	everyui.qt.QtQuickMemorySpec		32.368
+native	quick	everyui.qt.QtQuickParitySpec		11.911
+native	quick	everyui.qt.QtReadingOrderSpec		5.104
+native	quick	everyui.qt.QtRendererSpec		23.354
+native	quick	everyui.qt.QtRichEditSpec		1.449
+native	quick	everyui.qt.QtRingSpec		7.483
+native	quick	everyui.qt.QtScaleControlSpec		1.738
+native	quick	everyui.qt.QtSeeThroughSpec		8.921
+native	quick	everyui.qt.QtSelectionSpec		1.559
+native	quick	everyui.qt.QtSidewaysSpec		30.603
+native	quick	everyui.qt.QtSpinSpec		11.909
+native	quick	everyui.qt.QtStreamedListSpec		5.515
+native	quick	everyui.qt.QtStreamedListWaylandSpec		52.842
+native	quick	everyui.qt.QtSuggestSpec		63.66
+native	quick	everyui.qt.QtSvgPictureSpec		0.765
+native	quick	everyui.qt.QtTerminalGroundSpec		8.676
+native	quick	everyui.qt.QtTerminalMenuSpec		9.397
+native	quick	everyui.qt.QtTerminalRepliesSpec		10.277
+native	quick	everyui.qt.QtTerminalStreamSpec		15.628
+native	quick	everyui.qt.QtTextCentreSpec		0.334
+native	quick	everyui.qt.QtTextCutSpec		0.099
+native	quick	everyui.qt.QtTextScrollSpec		37.002
+native	quick	everyui.qt.QtThreadsSpec		10.074
+native	quick	everyui.qt.QtTipsSpec		69.357
+native	quick	everyui.qt.QtTranscriptMemorySpec		25.311
+native	quick	everyui.qt.QtWebAuthSpec		1.469
+native	quick	everyui.qt.QtWebChainSpec		97.538
+native	quick	everyui.qt.QtWebFileSpec		9.721
+native	quick	everyui.qt.QtWebGrowSpec		14.581
+native	quick	everyui.qt.QtWebGuestSpec		36.924
+native	quick	everyui.qt.QtWebPressSpec		59.051
+native	quick	everyui.qt.QtWebSelectionSpec		30.173
+native	quick	everyui.qt.QtWebViewSpec		103.655
+native	quick	everyui.qt.QtWheelDistanceSpec		31.285
+native	quick	everyui.qt.QtWheelSpec		8.394
+native	quick	everyui.qt.QtWindowFocusSpec		13.811
+native	quick	everyui.qt.QtWindowGeometrySpec		1.223
+native	quick	everyui.qt.QtWindowInputSpec		171.463
+native	quick	everyui.qt.QtWindowPointerSpec		0.321
+native	quick	everyui.qt.QtWindowReactionsSpec		0.002
+native	quick	everyui.qt.QtWindowRestoreSpec		61.467
+native	quick	everyui.qt.QtWindowRunFailedSpec		0.08
+native	quick	everyui.qt.QtWindowsProcessSpec		34.165
+native	quick	everyui.qt.QtWindowsSpec		1.719
+native	quick	everyui.qt.QtWordsSpec		0.03
+native	quick	everyui.qt.RegexOnNativeSpec		11.036
+native	quick	everyui.render.QtWebGuestsMissingSpec		0.0
+native	quick	everyui.secure.AesGcmSpec		0.32
+native	quick	everyui.secure.SecureKeysSpec		1.305
+native	quick	everyui.trickplay.BifIndexSpec		0.0
+terminal	test	everyui.terminal.TerminalGroundSpec		2.208
+terminal	test	everyui.terminal.TerminalMenuSpec		4.368
+terminal	test	everyui.terminal.TerminalReplaySpec		2.291
+terminal	test	everyui.terminal.TerminalScaleSpec		0.304
+terminal	test	everyui.terminal.TerminalSeenThroughSpec		0.077
+terminal	test	everyui.terminal.TerminalWaitSpec		0.773
+terminal	test	everyui.terminal.TerminalWebViewSpec		1.017
+terminal	test	everyui.terminal.TerminalWireSpec		0.006

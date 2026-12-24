@@ -28,11 +28,7 @@ class NoticeSpec extends FxSpec {
   }
 
   // until `f`, the FX thread turning meanwhile
-  private def until(seconds: Double)(f: => Boolean): Boolean = {
-    val end = System.nanoTime() + (seconds * 1e9).toLong
-    while (!fx(f) && System.nanoTime() < end) Thread.sleep(20L)
-    fx(f)
-  }
+  private def until(seconds: Double)(f: => Boolean): Boolean = waiting((seconds * 1000.0).toLong, 20L)(fx(f))
 
   "Badge.text" should {
     "say nothing for none, the number up to 9 and 9+ over it" in {

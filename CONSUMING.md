@@ -7622,6 +7622,104 @@ at again every 30 seconds), and an unmetered network is any network, since wheth
 charging, the battery and the device idle cannot be read there, and are taken as met. Expedited work runs as any
 other. On an Apple TV it runs as far as its runtime keeps settings and timers.
 
+## An app that updates itself (0.1.112)
+
+An Android app installed outside a store (from a site, or by adb) has nobody to update it. `everyui.update.SelfUpdate`
+does: the app learns of a newer build from its own server and hands it over; EveryUI downloads it with the app open or
+closed, checks it, and installs it once the app is not in use, or as the person asks.
+
+```scala
+// sbt-everyui, in the build for outside the stores only
+everyuiBackground := Some("com.example.AppBackground")   // it runs, and is told, where the rest does with the app closed
+everyuiSelfUpdate := true
+```
+
+The setting writes the permissions (`REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION`), a receiver no
+other app can reach, and its shrinker rule. A build without it has none of these, so the same app goes to a store with it
+false (from the build's own switch), and `SelfUpdate.support` then says `NotInBuild`.
+
+```scala
+import everyui.update.*
+
+SelfUpdate.support match {
+  case UpdateSupport.CanUpdate =>
+    SelfUpdate.offer(AppUpdate(UpdateSource.FromAddress(build.url, Map("Authorization" -> token)),
+      build.size, build.sha256, unmetered = true))          // None, or why it was not taken
+  case UpdateSupport.NeedsLeave => showUpdatesOff()         // its button: SelfUpdate.askLeave().map(...).start()
+  case UpdateSupport.FromStore(store) => ()                 // a store's: never offered
+  case UpdateSupport.NoSelfUpdate(why) => ()                // OtherPlatform, NotInBuild, ForbiddenByDevice
+}
+
+val done = SelfUpdate.hold()   // busy: a call, a recording, an upload, words not saved
+done()
+
+TextView.bound(SelfUpdate.state() match {
+  case UpdateState.UpdateFetching(received, total) => (100 * received / total).toString + "%"
+  case UpdateState.UpdateStaged => "Ready"
+  case _ => ""
+})
+new Button("Update now", () => SelfUpdate.install())
+
+// as the app starts
+SelfUpdate.updated.foreach(u => Toast.show("Updated from " + u.fromName))
+SelfUpdate.failure.foreach(why => Platform.log("the update failed: " + why))
+SelfUpdate.read()              // both are kept until this
+```
+
+- **What it checks.** The address must be https (http only from the device itself, for a test), and so must each it
+  redirects to; the headers go to the first host alone. The size and SHA-256 must be those said, and the APK must be
+  this app's package, of a higher version code, signed with the certificate the running app is, or with a newer key whose
+  file proves it took over from that one (APK Signature Scheme v3). Anything else is refused, typed (`UpdateFailure`), and
+  its file removed. The bytes are hashed once more as they are written into Android's install session, so what is
+  installed is what was checked. The file stays in the app's private storage, the address and headers are kept sealed
+  (as `Platform.secret` is), and neither is logged.
+- **When** (`AppUpdate.when`). `WhenUnused`: a minute after the app has gone out of sight, or from work with the app
+  closed, unless `hold` or `BackgroundApp.busyForUpdate` says it is busy, a service of its own keeps it running (a
+  call), or a handler of its `BackgroundApp` is running (its work, a push, a notice's reply); then it is looked at again,
+  from a quarter of an hour on. `WhenAsked`: only by `SelfUpdate.install()`.
+  `RightAway`: as soon as it is checked. `install()` goes ahead whatever holds it.
+- **Downloading** is scheduled work: it waits for a network (one not metered with `unmetered`), goes on from where it was
+  after a break where the server answers ranges, and is tried again later after a server's 5xx.
+- **The person's leave.** Android asks them once to let this app install apps (`NeedsLeave`): `askLeave()`, from a press
+  of theirs, opens that very page, and answers as they come back. (Android 11 ends the app as they allow it.)
+
+What becomes of it is told to the `BackgroundApp`, app open or closed. Where Android asks before installing and the app
+is not in front, nothing may be shown over what the person is doing: post a notice whose tap opens the app and installs.
+
+```scala
+override def onUpdate(event: UpdateEvent): Task[Unit] = Task {
+  event match {
+    case UpdateEvent.UpdateNeedsPerson => Platform.showNotice(Notice("Update ready", "Tap to install it",
+      tag = "update", onlyWhenHidden = false, tap = Some(NoticeTap.OpenApp("/update"))), () => ())   // /update: install()
+    case UpdateEvent.UpdateDone(from) if from.asked && !from.returned => Platform.showNotice(Notice("Updated",
+      "Tap to go on", tag = "update", onlyWhenHidden = false, tap = Some(NoticeTap.OpenApp("/"))), () => ())
+    case _ => ()   // UpdateReady, UpdateRefused(why)
+  }
+}
+override def busyForUpdate(): Boolean = Uploads.running
+```
+
+- **With no question**, on Android 12 and later, for an update made for a recent Android (its target SDK): 29 on Android
+  12, 30 on 13, 31 on 14, 33 on 15, 34 on 16, 35 on 17, and higher each year. Seen on an emulator of each, 12 to 16:
+  an app may update itself so from the first time, whoever installed it. A device's maker or Play Protect may have it ask
+  all the same, and a second update within thirty seconds does. Before Android 12 it always asks.
+- **Afterwards** Android has ended the app and does not start it again. The new version hears `UpdateDone` before its
+  `onRestart`, and `SelfUpdate.updated` has the versions. No app may come to the front by itself from Android 10 on
+  (EveryUI does it before that, and where the person lets the app show over others: `returned`), so an app whose person
+  pressed "Update now" posts a notice, as above.
+- **What the app keeps** is safe through it: `Platform.saveSettingNow` and `Push.onlyFor`'s mark are on the disk before
+  they answer, whole or not at all, and all that `saveSetting` was given is written before Android is handed the update.
+  What `saveSetting` is given in the last moment after that may be lost. Work cut short by an update (`install()`, or
+  `RightAway`, waits for none) is run again by the new version, from its beginning.
+- **Android asking after all** (a second update within thirty seconds) is never a failure: over the app its question
+  comes, and otherwise `UpdateNeedsPerson`.
+- **A failure** is kept until read. The person's no, a lack of room and leave taken away keep the checked file, for
+  `install()` to try again; any other gives the update up.
+- Elsewhere (the web, the desktop, an Apple TV, a Roku) `support` is `NoSelfUpdate(OtherPlatform)`.
+
+`Platform.installApp` stays for the apps that have it. It installs only this app, signed by the same key and no older, but
+knows no hash, takes plain http (with a warning in the log) and always asks: use `SelfUpdate`. The example has a page for it (`demo=selfupdate`).
+
 ## Location (`everyui.location`)
 
 `Location.current()` answers where the device is, once, and `Location.watch(distance)` follows it as it moves until
@@ -9444,6 +9542,7 @@ The plugin's tasks, on every project:
 | `everyuiNoticeEffects` | the app's pictures that play once over a notice's own look on Android, a setting, none by default: `AndroidEffect(name, milliseconds)`, each an `animated-vector` among its drawables ([What moves in a notice](#what-moves-in-a-notice-android-01111), 0.1.111) |
 | `everyuiWidgets`, `everyuiWidgetKinds` | the app's home-screen widgets on Android, settings: none by default ([Home-screen widgets](#home-screen-widgets-everyuiwidget)) |
 | `everyuiBackground`, `everyuiBackgroundRules` | what runs with the app closed on Android: the `BackgroundApp` object, none by default, and the shrinker's rules for it ([With the app closed](#with-the-app-closed-everyuibackground)) |
+| `everyuiSelfUpdate` | whether the app updates itself on Android, a setting, false by default: the permissions and the receiver that takes ([An app that updates itself](#an-app-that-updates-itself-01112), 0.1.112) |
 | `everyuiAndroidLibraries` | every Android archive among the project's dependencies, each once, opened: its classes (which the plugin puts on the compile classpath), its shrinker rules, and its resources where its classes read their own R class, for `AndroidApk.build`'s `libraries`, which dexes, applies and links them ([Android](#android)) |
 | `everyuiEmbedAssets` | the files of the embeds on the classpath (everyui-monaco-android's Monaco, everyui-terminal-android's xterm.js), out of their jars: a directory whose contents go into an APK's assets as they are |
 | `everyuiCompiler` | the Roku and Swift compiler (everyui-compiler at `everyuiVersion`, fetched with the build's resolvers) and what it runs with |
@@ -11846,7 +11945,8 @@ These cover what a web app would otherwise reach the browser for directly, so th
 
   `Platform.reload()` loads the page again into whatever the server now serves. Its address is named afresh
   (`?_b=…`) so no cache can answer with the old build, and the parameter is taken off the address again as the page
-  loads. Elsewhere it is false: an update is installed (`installApp`), not reloaded.
+  loads. Elsewhere it is false: an update is installed (on Android by
+  [`SelfUpdate`](#an-app-that-updates-itself-01112)), not reloaded.
 
   ```scala
   if (serverBuild != Platform.buildId() && !Platform.reload()) offerUpdate()

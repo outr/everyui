@@ -49,15 +49,7 @@ class TrickPlaySpec extends FxSpec {
   }
 
   // `test` on the FX thread until it holds, for no more than ten seconds
-  private def until(test: => Boolean): Boolean = {
-    val end = System.currentTimeMillis() + 10000
-    var held = fx(test)
-    while (!held && System.currentTimeMillis() < end) {
-      Thread.sleep(20)
-      held = fx(test)
-    }
-    held
-  }
+  private def until(test: => Boolean): Boolean = waiting(10000L, 20L)(fx(test))
 
   private def bytesOf(f: ThumbFrame): Seq[Byte] = DataAddress(f.address).map(_._2.toSeq).getOrElse(Nil)
 

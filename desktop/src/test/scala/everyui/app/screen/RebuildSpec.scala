@@ -126,11 +126,10 @@ class RebuildSpec extends FxSpec {
       // and JavaFX drawn once: what it last marked to draw it holds until it draws, which a scene in no window never does
       fx(window.snapshot(null))
       def count = old.count(_.get() != null)
-      val until = System.currentTimeMillis() + 8000L
-      while (count > 0 && System.currentTimeMillis() < until) {
+      waiting(8000L, 50L) {
         fx(())
         System.gc()
-        Thread.sleep(50L)
+        count == 0
       }
       count shouldBe 0
     }

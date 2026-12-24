@@ -54,18 +54,13 @@ class BusyRingSpec extends FxSpec {
   /** Wait until no pulse has run for half a second: whether that came before a bound that only pulses that never stop
     * reach, however busy the machine. */
   private def settled(): Boolean = {
-    val until = System.currentTimeMillis() + 20000L
-    var still = pulsesIn(500L) == 0
-    while (!still && System.currentTimeMillis() < until) still = pulsesIn(500L) == 0
-    still
+    waiting(10000L, 1L)(pulsesIn(500L) == 0)   // (each look of half a second counts for a quarter: forty of them)
   }
 
   /** Wait until more than `count` pulses have run since `from` (a count of `pulses`): whether they did, before a bound
     * that only pulses that never come reach. Counted rather than timed, as a busy machine runs fewer a second. */
   private def pulsesPast(from: Int, count: Int): Boolean = {
-    val until = System.currentTimeMillis() + 20000L
-    while (pulses - from <= count && System.currentTimeMillis() < until) Thread.sleep(10L)
-    pulses - from > count
+    waiting(20000L, 10L)(pulses - from > count)
   }
 
   private def shown[C <: everyui.component.Component, T](c: C)(test: => T): T = {

@@ -3,6 +3,7 @@ package everyui.background
 import everyui.async.Task
 import everyui.location.VisitEvent
 import everyui.push.{DataPushNotice, PushAction, ReplyOutcome}
+import everyui.update.UpdateEvent
 
 /** The app's code that runs with no screen: an object the platform loads by name where the app is not running (on
   * Android, the manifest's meta-data "everyui.background", which sbt-everyui writes from `everyuiBackground`), whose
@@ -101,4 +102,15 @@ trait BackgroundApp {
     * makes it is heard (in the visits' work, or a fix another app asked for), held as that is; on an iPhone as the
     * system wakes the app for it. Nothing by default. */
   def onVisit(event: VisitEvent): Task[Unit] = Task.unit
+
+  /** What becomes of an update of the app itself (`everyui.update.SelfUpdate`), app open or closed: it is ready and waits
+    * for the app not to be in use, the person must be asked with the app in front (post a notice whose tap opens the app
+    * and calls `SelfUpdate.install`), the app was updated (heard by the new version, before `onRestart`), or it was
+    * refused. Android's, where the build turns it on (`everyuiSelfUpdate`). Nothing by default. (0.1.112) */
+  def onUpdate(event: UpdateEvent): Task[Unit] = Task.unit
+
+  /** Whether an update of the app itself must wait though nobody sees the app: something is under way that being ended
+    * would break. Asked on the thread that draws, just before a silent install, so it answers from what it knows; asked
+    * again some minutes later where it is so. (0.1.112) */
+  def busyForUpdate(): Boolean = false
 }

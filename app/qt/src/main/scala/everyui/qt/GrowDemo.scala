@@ -12,15 +12,17 @@ import everyui.ui
   * (QtGrowSpec; Voidcraft on 0.1.79: Shift+Enter in a Composer grew the box only part way and its first line scrolled
   * out of view, a bar beside it). In a 1240 by 700 window (`at`): a Composer and a growing TextArea to type into
   * ("composer", "area"), and a Composer and a growing TextArea given their words as a draft is restored
-  * ("composerDraft", "areaDraft"), one line more each `step` seconds from a second after launch up to `lines`.
+  * ("composerDraft", "areaDraft"), one line more at a time from a second after launch up to `lines`, each once every
+  * one of theirs has settled at the last.
   * With `--grow=tall` (a window 1240 by 760), as Voidcraft's email reply: each grows to 700 over 40 lines, six narrower
   * boxes side by side, with a RichTextEditor (minHeight 72, maxHeight 700; on Qt its Markdown TextArea) typed into and
   * one given drafts ("rich", "richDraft"). Each, as it changes, logs `grow <name> n <lines> h <its box's height> max
   * <0|1: at its most> range <the lines Qt scrolls> scrolled <how far its words scrolled> qtbar <Qt's bar shown> thin
   * <its thin bar shown> fits <its words within what shows, a last line half shown or more counting> caret <its caret's
   * line in view> vp <the height that shows> words <the height its words take> spill <how far its words reach past what
-  * shows, in hundredths of the window's pixels>`; `grow up` once drawn, and `grow restored` once the drafts are all
-  * given. */
+  * shows, in hundredths of the window's pixels>`, and `grow <name> settled at <lines> lines` once `alike` looks at it in
+  * a row, turns of the loop its changes come on, found it the same; `grow up` once drawn, and `grow restored` once the
+  * drafts are all given. */
 object GrowDemo {
   /** Whether it runs as Voidcraft's email reply (`--grow=tall`). */
   def tall: Boolean = Host.args.get("grow").contains("tall")
@@ -36,9 +38,16 @@ object GrowDemo {
 
   /** How tall each may grow. */
   def most: Double = if (tall) 700.0 else 200.0
-  /** How many lines the drafts are given, one more at a time, and how often. */
+  /** How many lines the drafts are given, one more at a time. */
   def lines: Int = if (tall) 40 else 16
-  val step: Double = 0.4
+  /** How often the boxes are looked at, in seconds, and how many looks alike have one settled. */
+  val look: Double = 0.02
+  val alike: Int = 5
+  /** Whether a box is left a while (`rest` seconds) at `n` lines before the next, so what a line does late (a bar that
+    * shows itself, a second measure) is seen too. */
+  def held(n: Int): Boolean = n % 8 == 0
+  /** How long it is left there. */
+  val rest: Double = 0.6
 
   private def placed(c: Component, name: String): Unit = {
     val (l, t, w) = at(name)
@@ -90,6 +99,11 @@ object GrowDemo {
       typedRich.toList.map(r => ("rich", r, () => fallback(r).field, () => fallback(r).value())) ++
       restoredRich.toList.map(r => ("richDraft", r, () => fallback(r).field, () => fallback(r).value()))
     var said = Map.empty[String, String]
+    // how many looks in a row found each box as it was, and the lines it last settled at
+    var same = Map.empty[String, Int]
+    var settled = Map.empty[String, Int]
+    // the lines the drafts were last given, until the next are asked for
+    var drafted = 0
     def watch(): Unit = {
       boxes.foreach { (name, box, field, words) =>
         field().foreach { v =>
@@ -114,11 +128,21 @@ object GrowDemo {
             " words " + math.round(out(4)) + " spill " + math.round((out(4) - out(3)) * 100.0)
           if (!said.get(name).contains(now)) {
             said += name -> now
+            same += name -> 0
             log(name + " " + now)
+          } else same += name -> (same.getOrElse(name, 0) + 1)
+          if (same(name) == alike) {
+            settled += name -> n
+            log(name + " settled at " + n + " lines")
           }
         }
       }
-      Platform.after(0.05, () => watch())
+      if (drafted > 0 && boxes.map(_._1).filter(_.endsWith("Draft")).forall(b => settled.get(b).contains(drafted))) {
+        val n = drafted
+        drafted = 0
+        Platform.after(if (held(n)) rest else 0.0, () => restore(n + 1))
+      }
+      Platform.after(look, () => watch())
     }
     // the drafts, a line more at a time, as restoring a longer and longer draft gives them (a rich editor's into its
     // Markdown field, as its words come back as they were typed)
@@ -126,7 +150,7 @@ object GrowDemo {
       restored.text @= draft(n)
       restoredArea.value @= draft(n)
       restoredRich.foreach(r => fallback(r).value @= draft(n))
-      Platform.after(step, () => restore(n + 1))
+      drafted = n
     }
     Platform.after(0.5, () => {
       log("up")

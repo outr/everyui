@@ -4111,7 +4111,8 @@ object Platform {
   /** Where that is given. */
   def openInstallSettings(): Unit = AppInstaller.openSettings()
   /** The APK at `url`, fetched and handed to the system's installer, which asks the viewer; `done` hears nothing when it
-    * has it, or what went wrong. */
+    * has it, or what went wrong: a file that is not this app, signed by the same key and no older, is refused.
+    * `everyui.update.SelfUpdate` is the one to use, and this is kept for the apps that have it. */
   def installApp(url: String, progress: Double => Unit, done: Option[String] => Unit): Unit =
     AppInstaller.install(url, progress, done)
 

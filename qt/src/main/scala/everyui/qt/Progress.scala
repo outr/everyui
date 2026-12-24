@@ -115,8 +115,12 @@ private[qt] object Progress {
     * it started: whether it came to hold (a spec on the layer's own thread). */
   def pumped(seconds: Double, ms: Double = 20.0)(ok: => Boolean): Boolean = {
     val p = own(ms / 1000.0)
-    while (!ok && !p.over(seconds)) Abi.eui_test_pump(ms)
-    ok
+    var yes = ok
+    while (!yes && !p.over(seconds)) {
+      Abi.eui_test_pump(ms)
+      yes = ok
+    }
+    yes
   }
 
   /** `seconds` of waiting counted on `roots` and what they started: a settling time given as work-time, not the clock's. */
