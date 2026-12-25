@@ -288,14 +288,15 @@ object Tooltip {
     // one that is not interactive never has the pointer, which goes on to what is under it (the next of a rail's items,
     // which a tip under one lies over)
     if (!open) everyui.render.Gestures.passThrough(plate.node)
-    // it closes as its window loses the system's focus, and as it or anything it is in is hidden
+    // it closes as its window loses the system's focus, and as it or anything it is in is hidden or
+    // scrolled out of view
     val blurred = target.window.focused.attach(f => if (!f) hideFor(target))
     in.unhooks = (() => target.window.focused.reactions -= blurred) :: in.unhooks
     var shownIn: Option[Component] = Some(target)
     while (shownIn.nonEmpty) {
       val c = shownIn.get
-      val hidden = c.visible.attach(v => if (!v) hideFor(target))
-      in.unhooks = (() => c.visible.reactions -= hidden) :: in.unhooks
+      val hidden = c.showingNow.attach(v => if (!v) hideFor(target))
+      in.unhooks = (() => c.showingNow.reactions -= hidden) :: in.unhooks
       shownIn = c.parent()
     }
     // a press outside an interactive tip a finger opened closes it, and is the tip's: a tap meant nothing else

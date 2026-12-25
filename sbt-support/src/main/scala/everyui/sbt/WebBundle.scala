@@ -29,7 +29,8 @@ import java.util.regex.{Matcher, Pattern}
   * checks and Content-Security-Policy (everyui-seo's `BundleManifest` and `BundlePolicy`). The workers' files
   * (`WebWorkerFiles`, in everyui-workers/) and the app's own assets (`WebAsset`) are in directories, so they move
   * under the base with the rest, and the page's `<meta name="everyui-worker">` with them, and the service worker's
-  * push module's files (`WebPushModule`, 0.1.98) in sw.js with them, which changes its bytes and so the worker. Last, every
+  * push module's files (`WebPushModule`, 0.1.98) in sw.js with them, which changes its bytes and so the worker, as is its
+  * list of the app's own files (`WebApp.list`, 0.1.120). Last, every
   * text file is compressed beside itself (`precompress`), unless `compress` is false (for a development build, where
   * Brotli at its best takes seconds over a large unminified main.js).
   *

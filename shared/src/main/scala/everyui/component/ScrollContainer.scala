@@ -414,23 +414,19 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
     * offset: a glide moves the offset every frame, and a rail of cards each working out its own (a reactive value apiece,
     * its reads followed) cost a Roku more than the rest of the frame.
     *
-    * On the web, where the page scrolls the node itself, a child out of sight is hidden from the page instead
-    * (`RenderNode.setCulled`: laid out and drawn no more, its pictures let go) with its own `visible` left to the app,
-    * and found again by the browser's find in page, which brings it into view. Whatever holds the focus is drawn
-    * wherever it is. */
-  private def cull(c: Component): Unit = if (!culling.contains(c)) {
-    val paged = Platform.nativeScroll()
-    // and what is out of sight lets its pictures go until it comes back (on the web, as it is hidden from the page)
-    val pictures = if (paged) None else Some(c.visible.attach(on => ImageView.showing(c, on)))
-    // and it is placed again as its place or its length along changes
+    * A child's own `visible` is left to the app: out of sight it is marked so (`Component.scrollOut`), and what the app
+    * hid stays hidden, in view and out of it. On the web, where the page scrolls the node itself, a child out of sight is
+    * hidden from the page instead (`RenderNode.setCulled`: laid out and drawn no more), and found again by the browser's
+    * find in page, which brings it into view. Either way its pictures are let go until it comes back. Whatever holds the
+    * focus is drawn wherever it is. */
+  private def cull(c: Component): Unit = if (!culls(c)) {
+    // looked at again as its place or its length along changes
     val placed = (if (horizontal) c.position.left else c.position.top).attach(_ => show(c))
     val length = (if (horizontal) c.size.width else c.size.height).attach(_ => show(c))
     culling = culling.updated(c, () => {
-      pictures.foreach(p => c.visible.reactions -= p)
       (if (horizontal) c.position.left else c.position.top).reactions -= placed
       (if (horizontal) c.size.width else c.size.height).reactions -= length
     })
-    if (!paged) Component.unbind(c.visible)
     show(c)
   }
 
@@ -462,7 +458,11 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
     if (Platform.nativeScroll()) {
       if (outOfPage.contains(c) == (on || along <= 0.0)) seen(c, on || along <= 0.0)
     }
-    else if (c.visible() != on) c.visible @= on
+    else if (c.scrolledOut == on) {
+      c.scrollOut(!on)
+      // (what the app hid takes its pictures up as the app shows it: `shownByApp`)
+      if (!on || c.notHidden) ImageView.showing(c, on)
+    }
   }
 
   // on the web, `c` hidden from the page or shown in it again, with its pictures, unless the app hid it itself; found
@@ -472,6 +472,10 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
     c.node.setCulled(!on, () => if (outOfPage.contains(c)) seen(c, true))
     if (c.notHidden) ImageView.showing(c, on)
   }
+  /** `c`, one of what it holds, shown or hidden by the app (`visible`) while in its view: its pictures drawn again, or,
+    * off the web, let go until it is shown. */
+  private[everyui] def shownByApp(c: Component, on: Boolean): Unit =
+    if (culls(c) && (if (on) !outOfPage.contains(c) else !Platform.nativeScroll())) ImageView.showing(c, on)
   // the children hidden from the page (the web)
   private var outOfPage: Set[Component] = Set.empty
 
@@ -491,9 +495,11 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
 
   // the children culled, each with what stops it following the viewport
   private var culling: Map[Component, () => Unit] = Map.empty
-  /** Whether `c`, one of what it holds, is out of sight now for being out of its view: its pictures drawn again as it
-    * comes back into it (`ImageView.showing`). */
-  private[everyui] def outOfView(c: Component): Boolean = culling.contains(c) && (!c.notHidden || outOfPage.contains(c))
+  /** Whether `c` is one of what it holds, culled as the viewport moves. */
+  private[everyui] def culls(c: Component): Boolean = culling.contains(c)
+  /** Whether `c`, one of what it holds, is out of sight now for being out of its view, whatever the app says of it: its
+    * pictures drawn again as it comes back into it (`ImageView.showing`). */
+  private[everyui] def outOfView(c: Component): Boolean = culls(c) && (c.scrolledOut || outOfPage.contains(c))
   // the content's children as they were last culled
   private var culled: Vector[Component] = Vector.empty
 
@@ -510,11 +516,13 @@ class ScrollContainer(val horizontal: Boolean = false, val followsDirection: Boo
     }
   }
 
-  /** A child taken out of the content is no longer culled: its `visible` stays as it was and stops following the
-    * viewport (which would otherwise hold it for as long as this lived). */
+  /** A child taken out of the content is no longer culled: drawn wherever it goes, where the app has it shown, and no
+    * longer following the viewport (which would otherwise hold it for as long as this lived). */
   private def uncull(c: Component): Unit = culling.get(c).foreach { stop =>
     culling = culling - c
     stop()
+    // (its pictures come back as it comes on the screen: `ImageView.holding`. What is taken apart with this is left)
+    if (!c.takenApart && !content.takenApart) c.scrollOut(false)
     // (on the web, shown in the page again wherever it goes)
     if (outOfPage.contains(c)) {
       outOfPage = outOfPage - c

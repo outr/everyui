@@ -170,7 +170,7 @@ class WebShareTargetSpec extends AnyWordSpec with Matchers {
       WebApp.worker("v1") should include("const SHARE = null;")
       WebApp.worker("v1", Some(WebShareTarget.files("share", WebShareFiles("f", Seq("image/*"))).json)) should include(
         """const SHARE = {"action": "share", "method": "POST", "enctype": "multipart/form-data", "params": """)
-      WebApp.worker("v1") should include("keys.filter(k => k !== CACHE && k !== SHARED)")
+      WebApp.worker("v1") should include("keys.filter(k => k !== CACHE && k !== DATED && k !== SHARED)")
     }
 
     "keep a POST share's words and files, open its action naming them, and touch nothing else" in {

@@ -82,7 +82,7 @@ object Toast {
   // `place`, in the window whose root is `root`
   private def placeIn(root: everyui.WindowRoot, in: ToastSlot, height: Double, top: Boolean, margin: Double): Double = {
     val screen = root.size.height()
-    val there = in.clear().filter(c => c.visible() && Focus.showing(c))
+    val there = in.clear().filter(c => c.showingNow() && Focus.showing(c))
     val heads = there.filter(c => c.absoluteTop + c.size.height() / 2.0 < screen / 2.0)
     val feet = there.filterNot(c => heads.exists(_ eq c))
     val at =

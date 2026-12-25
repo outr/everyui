@@ -318,7 +318,7 @@ class TabEvictSpec extends FxSpec {
       val (open, inFar, rail) = fx(pictures("a"))
       eventually(drawn(open)) shouldBe true
       fx(open.size.width()) shouldBe 8.0
-      fx(inFar.parent().get.visible()) shouldBe false
+      fx(inFar.parent().get.notHidden) shouldBe false
       fx(drawn(inFar)) shouldBe false
       fx(g.open("b"))
       fx(drawn(open)) shouldBe false

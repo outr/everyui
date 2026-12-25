@@ -20,17 +20,50 @@ import java.nio.file.Files
   * window open (a decrypted message) and takes the replies typed into its notifications. The service
   * worker is the least a browser asks for: it answers from the network, keeping what it fetched, so the app still opens
   * without one; `version` names its cache, so a new bundle starts a new one and the old is let go. A manifest with a
-  * share target (`WebAppManifest.shareTarget`) has the worker take its POST shares, files and all (`worker`). Plain
-  * Scala (and fabric's JSON), for an sbt build to compile in (CONSUMING.md). */
+  * share target (`WebAppManifest.shareTarget`) has the worker take its POST shares, files and all (`worker`).
+  *
+  * The worker is told the files in `out` (0.1.120): those are the app's own, given back with no network however old, where
+  * any other answer with a `max-age` is given back only while fresh. So it is called once the bundle is written; where
+  * files are added after it, `WebApp.list(out)` names them (`WebBundle.seal` and `WebBundleManifest.write` do so
+  * themselves). `offline` names what the app's server answers that the app needs with no network whatever its max-age:
+  * paths ("config.json"), or everything under one ("pictures/"). Plain Scala (and fabric's JSON), for an sbt build to compile in (CONSUMING.md). */
 object WebApp {
-  def write(out: File, manifest: WebAppManifest, version: String, push: Option[fabric.Json] = None): Unit = {
+  def write(out: File, manifest: WebAppManifest, version: String, push: Option[fabric.Json] = None,
+            offline: Seq[String] = Nil): Unit = {
     Files.write(new File(out, "manifest.webmanifest").toPath, manifest.json.getBytes(UTF_8))
     Files.write(new File(out, "sw.js").toPath,
-      worker(version, manifest.shareTargetJson, push, manifest.name).getBytes(UTF_8))
+      worker(version, manifest.shareTargetJson, push, manifest.name, offline = offline).getBytes(UTF_8))
     Files.write(new File(out, "webapp.js").toPath, registration.getBytes(UTF_8))
     val page = new File(out, "index.html")
     Files.write(page.toPath, link(new String(Files.readAllBytes(page.toPath), UTF_8), manifest).getBytes(UTF_8))
+    list(out)
   }
+
+  /** Names the files now in `out` in its `sw.js` as the app's own, in place of those named before; nothing where it has
+    * none. `under` are directories named whole ("a/<hash>/", the one `WebBundle.seal` makes), and `also` files still to
+    * be written. For files copied in after `write`. A copy compressed before (sw.js.br) is let go where the list
+    * changed. (0.1.120) */
+  def list(out: File, under: Seq[String] = Nil, also: Seq[String] = Nil): Unit = {
+    val script = new File(out, "sw.js")
+    if (script.isFile) {
+      val all = paths(out, "")
+      val present = all.toSet
+      val files = all.filterNot(p => under.exists(u => p.startsWith(u)) ||
+        Seq(".br", ".gz").exists(s => p.endsWith(s) && present(p.stripSuffix(s))))
+      val line = "const BUILT = " + names((under ++ files ++ also).distinct.sorted) + ";"
+      val text = new String(Files.readAllBytes(script.toPath), UTF_8)
+      val listed = text.replaceFirst("(?m)^const BUILT = .*$", java.util.regex.Matcher.quoteReplacement(line))
+      if (listed != text) {
+        Files.write(script.toPath, listed.getBytes(UTF_8))
+        Seq(".br", ".gz").foreach(s => Files.deleteIfExists(new File(out, "sw.js" + s).toPath))
+      }
+    }
+  }
+
+  private def paths(dir: File, at: String): Seq[String] =
+    dir.listFiles().toSeq.flatMap(f => if (f.isDirectory) paths(f, at + f.getName + "/") else Seq(at + f.getName))
+
+  private def names(paths: Seq[String]): String = WebAppManifest.compact(fabric.arr(paths.map(p => fabric.str(p))*))
 
   /** `html` with the manifest, the theme colour, a touch icon and the worker's registration linked in (once). */
   def link(html: String, manifest: WebAppManifest): String = if (html.contains("manifest.webmanifest")) html else {
@@ -66,6 +99,14 @@ object WebApp {
   /** The service worker: the network first, what it fetched kept in a cache named by `version` for when it is not
     * there, and older caches cleared once this one is in charge. Only whole answers (200) are kept: a video, a sound
     * and any request for part of a file (a `Range`, answered 206) are left to the browser, streamed and never kept.
+    * An answer's own `Cache-Control` is heeded (0.1.120): one with `no-store` is not kept, whatever it is, and one with
+    * `max-age` is given back only while fresh and then let go, unless it is the app's own: a file of the build (`list`),
+    * one `offline` names, or a script, a style sheet, a font or WebAssembly by its `Content-Type`, which an app opens
+    * with whoever added it. Those with a `max-age` are in a cache of their own, stamped (`everyui-kept`) with when they
+    * came and when they are stale, by `Date` and `Age` where the answer has them; a clock now earlier than when one came
+    * tells nothing, so it counts as stale. The stale are let go as they are asked for, and all of them about once an hour,
+    * as a page opens or one more is kept. With neither directive (`no-cache`, `private` and `s-maxage` among the rest)
+    * an answer is kept as before. A worker written with no list of files (`worker` by itself) lets no `max-age` run out.
     * The app's page (`./`) is kept as it installs, so a page opened at any of the app's paths while the server is away
     * (a restart) is the app's page, the first visit
     * too; what is neither fetched nor kept is answered 503, a page saying so and trying again every 3 s for a page
@@ -125,7 +166,9 @@ object WebApp {
     * One for someone else is dropped, and a browser that ends the subscription of a site that shows nothing for a push
     * (Firefox, Safari) is shown a quiet notice of `name`, the app's, and nothing more; Chrome, which does not, none. */
   def worker(version: String, shareTarget: Option[fabric.Json] = None, push: Option[fabric.Json] = None,
-             name: String = ""): String = {
+             name: String = "", files: Option[Seq[String]] = None, offline: Seq[String] = Nil): String = {
+    val built = files.fold("null")(names)
+    val needed = names(offline.map(_.stripPrefix("./").stripPrefix("/")))
     val share = shareTarget.map(WebAppManifest.compact).getOrElse("null")
     val app = WebAppManifest.compact(fabric.str(name))
     val module = push.map(WebAppManifest.compact).getOrElse("null")
@@ -137,8 +180,112 @@ object WebApp {
        |self.addEventListener('install', e => e.waitUntil(
        |  caches.open(CACHE).then(c => c.add('./')).catch(() => {}).then(() => self.skipWaiting())));
        |self.addEventListener('activate', e => e.waitUntil(
-       |  caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== SHARED).map(k => caches.delete(k))))
-       |    .then(() => self.clients.claim())));
+       |  caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== DATED && k !== SHARED).map(k => caches.delete(k))))
+       |    .then(() => answers.sweep(CACHE)).catch(() => {}).then(() => self.clients.claim())));
+       |// what is the app's own, given back however old: the files of its build (a path ending in / is all under it; null
+       |// where the build named none) and what it says it needs offline
+       |const BUILT = $built;
+       |const OFFLINE = $needed;
+       |// the answers with a max-age that are not, each with when it came and when it is stale in its KEPT header
+       |const DATED = CACHE + '-dated';
+       |// what is kept and given back, by each answer's Cache-Control (its names its own: a push module's scripts share the
+       |// worker's)
+       |const answers = (() => {
+       |  const APP_TYPES = /javascript|ecmascript|css|font|wasm/i;
+       |  const KEPT = 'everyui-kept';
+       |  const TIDIED = self.location.origin + '/.everyui-tidied';
+       |  const HOUR = 3600000;
+       |  const listed = url => {
+       |    const base = new URL('./', self.location.href).pathname;
+       |    let at = new URL(url).pathname;
+       |    if (!at.startsWith(base)) return false;
+       |    try { at = decodeURIComponent(at.slice(base.length)); } catch (x) { return false; }
+       |    if (at === '' || at.endsWith('/')) at += 'index.html';
+       |    return at === 'index.html' || (BUILT || []).concat(OFFLINE).some(p => p.endsWith('/') ? at.startsWith(p) : at === p);
+       |  };
+       |  const said = response => (response.headers.get('Cache-Control') || '').split(',').map(s => s.trim().toLowerCase());
+       |  const noStore = response => said(response).includes('no-store');
+       |  const millis = text => Math.max(0, parseInt(text, 10) || 0) * 1000;
+       |  // the ms an answer is fresh for (none where its max-age is no number), null where it is the app's own or says none
+       |  const lasts = (url, response) => {
+       |    if (!BUILT || listed(url) || APP_TYPES.test((response.headers.get('Content-Type') || '').split(';')[0])) return null;
+       |    const age = said(response).map(s => s.split('=')).find(s => s[0].trim() === 'max-age');
+       |    return age ? millis((age[1] || '').replace(/"/g, '').trim()) : null;
+       |  };
+       |  // whether a kept answer may be given back; one with no stamp (an older worker's, or a redirected one) by its Date
+       |  const fresh = (url, response) => {
+       |    if (listed(url)) return true;
+       |    const now = Date.now();
+       |    const kept = response.headers.get(KEPT);
+       |    if (kept) { const [came, until] = kept.split(' ').map(Number); return came <= now && now < until; }
+       |    if (noStore(response)) return false;
+       |    const most = lasts(url, response);
+       |    if (most === null) return true;
+       |    const came = Date.parse(response.headers.get('Date'));
+       |    return came <= now && now < came + most - millis(response.headers.get('Age'));
+       |  };
+       |  const letGo = async (name, request) => {
+       |    if (await caches.has(name)) await (await caches.open(name)).delete(request);
+       |  };
+       |  const sweep = async name => {
+       |    const cache = await caches.open(name);
+       |    for (const key of await cache.keys()) {
+       |      const kept = await cache.match(key);
+       |      if (kept && !fresh(key.url, kept)) await cache.delete(key);
+       |    }
+       |  };
+       |  // the stale let go, about once an hour however often the worker starts
+       |  let tidied = 0;
+       |  const tidy = async () => {
+       |    const now = Date.now();
+       |    if (tidied <= now && now < tidied + HOUR) return;
+       |    tidied = now;
+       |    if (!await caches.has(DATED)) return;
+       |    const cache = await caches.open(DATED);
+       |    const last = await cache.match(TIDIED);
+       |    if (last && fresh(TIDIED, last)) return;
+       |    await cache.put(TIDIED, new Response('', { headers: { [KEPT]: now + ' ' + (now + HOUR) } }));
+       |    await sweep(DATED);
+       |  };
+       |  // an answer kept, or not, as it says, in place of what was kept of the same request (copied before any await, as
+       |  // the page reads it next)
+       |  const keep = async (request, response) => {
+       |    const own = listed(request.url);
+       |    const never = noStore(response);
+       |    const most = never ? 0 : lasts(request.url, response);
+       |    if (most === null) {
+       |      const copy = response.clone();
+       |      await (await caches.open(CACHE)).put(request, copy);
+       |      return own ? undefined : letGo(DATED, request);
+       |    }
+       |    if (own) return undefined;
+       |    const now = Date.now();
+       |    const came = Date.parse(response.headers.get('Date'));
+       |    const until = now + most - Math.max(millis(response.headers.get('Age')), now - came || 0);
+       |    if (until > now) {
+       |      const copy = response.clone();
+       |      let kept = copy;
+       |      if (!response.redirected) {
+       |        const headers = new Headers(response.headers);
+       |        headers.set(KEPT, now + ' ' + until);
+       |        kept = new Response(await copy.blob(), { status: 200, statusText: response.statusText, headers });
+       |      }
+       |      await (await caches.open(DATED)).put(request, kept);
+       |    } else await letGo(DATED, request);
+       |    await letGo(CACHE, request);
+       |    return tidy();
+       |  };
+       |  // what was kept for a request, the stale let go
+       |  const given = async request => {
+       |    for (const name of [DATED, CACHE]) {
+       |      const hit = await caches.match(request, { cacheName: name });
+       |      if (hit && fresh(request.url, hit)) return hit;
+       |      if (hit) await letGo(name, request);
+       |    }
+       |    return caches.match(request);
+       |  };
+       |  return { keep, given, sweep, tidy };
+       |})();
        |// a share target's POST (WebShareTarget): what was shared, its words and its files, kept in a cache of its own,
        |// and the target's action opened with everyui-share naming them, for the page to read and let go
        |// (everyui.share.ShareTarget); one no page read in an hour is let go with the next
@@ -188,13 +335,11 @@ object WebApp {
        |  // a video or a sound, or any request for part of a file: the browser's own, streamed and never kept
        |  if (request.headers.has('range') || request.destination === 'video' || request.destination === 'audio') return;
        |  const navigate = request.mode === 'navigate';
+       |  if (navigate) e.waitUntil(answers.tidy().catch(() => {}));
        |  e.respondWith(fetch(request).then(response => {
-       |    if (response.status === 200) {
-       |      const copy = response.clone();
-       |      caches.open(CACHE).then(c => c.put(request, copy)).catch(() => {});
-       |    }
+       |    if (response.status === 200) answers.keep(request, response).catch(() => {});
        |    return response;
-       |  }).catch(() => caches.match(request)
+       |  }).catch(() => answers.given(request).catch(() => undefined)
        |    .then(hit => hit || (navigate ? caches.match('./') : undefined))
        |    .then(hit => hit || unreachable(navigate))));
        |});

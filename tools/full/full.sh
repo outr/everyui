@@ -14,6 +14,9 @@
 # (five for every four CPUs: a shard uses 0.8 of one on the average); FULL_TARGET (150) seconds a shard, FULL_ONLY: the parts run, of "jvm native desktop
 # terminal platforms" (all), FULL_RUNS: of a Qt edition's runs, those whose names match this (.*).
 #
+# FULL_MAC: the Mac the lanes of `macLanes` run on over ssh (mbp; empty: none), beside what runs here (mac.sh); where it
+# does not answer, or has no room, they run here as the others do, and that is said.
+#
 # It ends with status 0 only where every part ran and passed: a spec that did not run, a test of a cut spec that no shard
 # ran, a shard that ended badly and a platform's step not reached each fail it, and each test skipped is named.
 set -u
@@ -64,6 +67,12 @@ declare -A lanes=(
   [web]="web/fastLinkJS memory/memoryCheck switchPage/switchCheck callPage/callCheck voicePage/microphoneCheck
     richPage/richCheck workerPage/workerCheck webcheck/strictCheck seo/testFull terminalDemo/groundCheck"
 )
+# those a Mac runs as well as this machine: nothing in them is of Linux's
+macLanes="android emitted"; mac=${FULL_MAC-mbp}
+if [ -n "$mac" ] && ! "$sh" "$here/mac.sh" "$mac" ready > "$run/mac.log" 2>&1; then
+  say "the Mac $mac cannot be used, its lanes run here: $(tail -1 "$run/mac.log")"; mac=""
+fi
+onMac() { [ -n "$mac" ] && case " $macLanes " in *" $1 "*) true ;; *) false ;; esac; }
 editions=(); line=""
 for e in jvm native desktop terminal; do
   case $only in *" $e "*) editions+=("$e"); line+="fullExport $e $run; " ;; esac
@@ -83,11 +92,19 @@ else : > "$run/build.log"; echo 0 > "$run/build.status"; fi
 queue=$run/queue/all; : > "$queue"; : > "$run/runs"; : > "$run/names.tsv"
 declare -A left=() named=() running=(); for e in "${editions[@]}"; do left[$e]=1; done
 busy=0; toCome=$platforms; laned=0
+# (what runs on the Mac takes no shard's place here: `away`)
+away=0
 
 start() {   # <shard>
   systemd-run --user --scope --slice=everyui.slice -q -- nice -n 19 "$sh" "$here/shard.sh" "$run" "$1" 8>&- &
   running[$!]=$1; busy=$((busy + 1))
 }
+# the Mac's lanes, at once: they have a clone of their own there, and wait for nothing here
+if [ $platforms = 1 ] && [ -n "$mac" ]; then
+  for l in $macLanes; do echo "${lanes[$l]}" > "$run/shards/platforms-$l.what"; done
+  "$sh" "$here/mac.sh" "$mac" run "$root" "$run" $macLanes 8>&- & awayPid=$!; away=1
+  say "on $mac: $macLanes"
+fi
 plan() {   # <edition>
   local e=$1 name renderer scale file
   while IFS=$'\t' read -r name renderer scale file; do
@@ -128,12 +145,14 @@ ready() {   # an edition compiled: its shards planned
 lay() {
   [ $toCome = 1 ] && [ -f "$run/build.status" ] && [ -f "$run/web-package.status" ] || return
   toCome=0; local l t what
+  local n=0
   for l in "${!lanes[@]}"; do
+    onMac "$l" && continue; n=$((n + 1))
     what=""; for t in ${lanes[$l]}; do what+="$t; fullMark ${t/\//-} $run; "; done
     echo "${what}shutdown" > "$run/shards/platforms-$l.what"
     printf 'platforms\tsbt\t-\t1\n' > "$run/shards/platforms-$l.run"; printf '1000\tplatforms-%s\n' "$l" >> "$queue"
   done
-  say "platforms: ${#lanes[@]} lanes to run"
+  say "platforms: $n lanes to run"
 }
 # the longest there is room for now, in `next`: a lane 45 seconds after another (its memory is not held at once), and
 # whatever room() asks of a shard where nothing else runs
@@ -158,7 +177,8 @@ while :; do
     [ -f "$run/shards/$name.status" ] || echo "$code" > "$run/shards/$name.status"
     [ $code = 0 ] || say "FAILED $name"
   done
-  [ $busy = 0 ] && [ ! -s "$queue" ] && [ $toCome = 0 ] && { [ ${#left[@]} = 0 ] || [ -f "$run/build.status" ]; } && break
+  [ $away = 1 ] && ! kill -0 "$awayPid" 2>/dev/null && { away=0; say "the Mac is done"; }
+  [ $away = 0 ] && [ $busy = 0 ] && [ ! -s "$queue" ] && [ $toCome = 0 ] && { [ ${#left[@]} = 0 ] || [ -f "$run/build.status" ]; } && break
   sleep 1
 done
 say "the shards are done"

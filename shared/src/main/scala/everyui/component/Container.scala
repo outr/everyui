@@ -236,16 +236,14 @@ class Container(node: RenderNode = Nodes.container()) extends Component(node) {
       size.width.attach(_ => watchedBy.foreach(TextView.check))
     }
     // and, hidden, as it is shown
-    if (!notHidden && !watchingShown) {
-      watchingShown = true
-      visible.attach(_ => watchedBy.foreach(TextView.check))
-    }
+    if (!notHidden) watchingShown = true
   }
   private[component] def unwatchRoomOf(words: TextView): Unit = {
     watchedBy = watchedBy.filterNot(_ eq words)
     watchedCount = watchedCount - 1
   }
   override private[everyui] def containerChanged(): Unit = watchedBy.foreach(TextView.check)
+  override private[everyui] def shownChanged(): Unit = if (watchingShown) watchedBy.foreach(TextView.check)
   // words it watched for taken apart: let go of on a turn of its own, with every other taken apart meanwhile
   private var lettingGo: Boolean = false
   private[component] def letGoLater(): Unit = if (!lettingGo) {

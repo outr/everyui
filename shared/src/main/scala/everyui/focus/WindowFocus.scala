@@ -529,12 +529,13 @@ final class WindowFocus private[everyui] (val window: Window) {
     seen
   }
 
-  /** Whether the app hid `c` (`visible` false): not a scroll's part out of its view, which it hides only to draw less
-    * (a rail's cards out of sight), and which an arrow still reaches, the rail gliding to it. */
-  private def hidden(c: Component): Boolean = !c.notHidden && !(c.parent().flatMap(_.parent()) match {
-    case Some(scroll: ScrollContainer) => scroll.outOfView(c)
-    case _ => false
-  })
+  /** Whether the app hid `c` (`visible` false): not a scroll's part out of its view, not drawn only to draw less (a
+    * rail's cards out of sight), and which an arrow still reaches, the rail gliding to it. */
+  private def hidden(c: Component): Boolean =
+    !c.notHidden && (!c.saidShown || (c.parent().flatMap(_.parent()) match {
+      case Some(scroll: ScrollContainer) => !scroll.outOfView(c)
+      case _ => true
+    }))
 
   // on the screen, and neither it nor anything it is in hidden
   private def seen(c: Component): Boolean = unhidden(c) && showing(c)

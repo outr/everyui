@@ -1269,7 +1269,7 @@ class RenderNode(made: View) {
   /** The shared ScrollContainer turns a wheel turned down over a rail along it (`wheelAlong`): nothing for the node. */
   def setWheelAlong(on: Boolean): Unit = ()
   /** Hidden from the page by the scroll it is in, out of its view, and found again by the page's find (the web's): here
-    * a scroll hides what is out of its view by its `visible`, and nothing is done. */
+    * a scroll hides what is out of its view by `setVisible` (`Component.scrollOut`), and nothing is done. */
   def setCulled(culled: Boolean, found: () => Unit): Unit = ()
   /** Its ends faded to clear over `start` and `end` (its left and right, or its top and bottom), showing what is
     * behind: the view's own fading edges, as Android's scrolling views fade theirs, told which ends have more

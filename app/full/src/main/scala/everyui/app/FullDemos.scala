@@ -131,6 +131,11 @@ object FullDemos {
       NoticesDemo.run()
       true
     }
+    else if (demo == "bounce") {
+      // videos taken out of their rows and put back just after they began, none of them black
+      BounceDemo.run()
+      true
+    }
     else if (demo == "moving") {
       // GIFs that play, stop and start (ImageView.playing, moves), made by SampleGif
       MovingDemo.run()

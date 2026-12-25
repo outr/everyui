@@ -6,7 +6,7 @@ import reactify.*
 
 import java.lang.ref.WeakReference
 
-/** A scroll culls what is out of sight by binding each child's `visible` to its offset and size: a child taken out of
+/** A scroll leaves what is out of its view undrawn, following each child's place and length: a child taken out of
   * the content must be let go, or the scroll holds it (and everything it holds) for as long as the scroll lives. */
 class ScrollCullSpec extends FxSpec {
   private def row(): Container = new Container {
@@ -95,12 +95,13 @@ class ScrollCullSpec extends FxSpec {
           fx(start @= 1)
           withClue("depth " + depth.toString + ": ") {
             val now = fx(scroll.content.children())
-            // what the content holds follows the viewport, the scroll's one reaction on it culling them all, and is heard
-            // as it shows (letting its pictures go); nothing else is
+            // what the content holds follows the viewport, the scroll's one reaction on it culling them all; nothing else
+            // does, and nothing hears what the app says of any
             fx(scroll.offset.reactions().size) shouldBe bare
             (first ++ later ++ rows).foreach { c =>
               val held = now.exists(_ eq c)
-              fx(c.visible.reactions().size) shouldBe alone + (if (held) 1 else 0)
+              fx(scroll.culls(c)) shouldBe held
+              fx(c.visible.reactions().size) shouldBe alone
             }
           }
         }
@@ -109,13 +110,13 @@ class ScrollCullSpec extends FxSpec {
     "still cull a child put back after it was taken out" in scrolling { scroll =>
       val rows = Vector.fill(20)(row())
       fx(scroll.content.children := rows)
-      fx(rows.last.visible()) shouldBe false
+      fx(rows.last.notHidden) shouldBe false
       fx(scroll.content.children := rows.take(1))
       fx(scroll.content.children := rows)
-      fx(rows.last.visible()) shouldBe false
+      fx(rows.last.notHidden) shouldBe false
       fx(scroll.scrollTo(1000.0))
-      fx(rows.last.visible()) shouldBe true
-      fx(rows.head.visible()) shouldBe false
+      fx(rows.last.notHidden) shouldBe true
+      fx(rows.head.notHidden) shouldBe false
     }
   }
 }

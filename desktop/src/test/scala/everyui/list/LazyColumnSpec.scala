@@ -90,15 +90,41 @@ class LazyColumnSpec extends FxSpec {
     "not draw the made rows out of sight, and draw them again as they come back" in {
       val (s, column) = page(22)
       val first = fx(column.rowAt(0).get)
-      fx(first.visible()) shouldBe true
+      fx(first.notHidden) shouldBe true
       fx(s.scrollTo(300.0 + 220.0 * 15))
       settled()
       fx(column.rowAt(0).exists(_ eq first)) shouldBe true
-      fx(first.visible()) shouldBe false
-      fx(column.rowAt(15).get.visible()) shouldBe true
+      fx(first.notHidden) shouldBe false
+      fx(column.rowAt(15).get.notHidden) shouldBe true
       fx(s.scrollTo(0.0))
       settled()
-      fx(first.visible()) shouldBe true
+      fx(first.notHidden) shouldBe true
+    }
+    "leave its rows' `visible` to the app, out of sight and in it" in {
+      val (s, column) = page(22)
+      settled()
+      val shown = Var(false)
+      val (first, second) = fx((column.rowAt(0).get, column.rowAt(1).get))
+      val tall = fx(column.size.height())
+      fx(first.visible @= false)
+      fx(second.visible := shown())
+      fx(s.scrollTo(300.0 + 220.0 * 15))
+      settled()
+      fx(shown @= true)
+      fx(second.notHidden) shouldBe false
+      // each keeps its room
+      fx(column.size.height()) shouldBe tall
+      fx(second.position.top()) shouldBe 220.0
+      fx(s.scrollTo(0.0))
+      settled()
+      fx(first.notHidden) shouldBe false
+      fx(first.node.fx.isVisible) shouldBe false
+      fx(second.notHidden) shouldBe true
+      fx(second.node.fx.isVisible) shouldBe true
+      fx(shown @= false)
+      fx(second.notHidden) shouldBe false
+      fx(first.visible @= true)
+      fx(first.node.fx.isVisible) shouldBe true
     }
     "let rows far from the view go where it says, and make them again as they come back" in {
       val (s, column) = page(40)

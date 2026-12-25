@@ -29,24 +29,24 @@ class ScrollCullFocusSpec extends FxSpec {
         (scroll, rows)
       }
       try {
-        fx(rows(1).visible()) shouldBe true
-        fx(rows(30).visible()) shouldBe false
+        fx(rows(1).notHidden) shouldBe true
+        fx(rows(30).notHidden) shouldBe false
         fx(rows(1).focus())
         fx(scroll.scrollTo(1400.0))
         // far from the view, and still drawn: it has the focus
-        fx(rows(1).visible()) shouldBe true
-        fx(rows(5).visible()) shouldBe false
+        fx(rows(1).notHidden) shouldBe true
+        fx(rows(5).notHidden) shouldBe false
         // the focus onto one out of view: drawn, and brought into it
         fx(scroll.scrollTo(0.0))
-        fx(rows(35).visible()) shouldBe false
+        fx(rows(35).notHidden) shouldBe false
         fx(rows(35).focus())
-        fx(rows(35).visible()) shouldBe true
+        fx(rows(35).notHidden) shouldBe true
         fx(scroll.offset() > 1000.0) shouldBe true
         // the one it left is culled again
-        fx(rows(1).visible()) shouldBe false
+        fx(rows(1).notHidden) shouldBe false
         fx(Focus.focused @= None)
         fx(scroll.scrollTo(0.0))
-        fx(rows(35).visible()) shouldBe false
+        fx(rows(35).notHidden) shouldBe false
       } finally fx {
         Focus.focused @= None
         ui.children.clear()

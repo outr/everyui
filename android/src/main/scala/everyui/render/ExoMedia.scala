@@ -1,7 +1,7 @@
 package everyui.render
 
 import android.net.Uri
-import android.view.{SurfaceView, TextureView, View}
+import android.view.{SurfaceView, View}
 import androidx.media3.common.{AudioAttributes, C, MediaItem, PlaybackException, PlaybackParameters, Player,
   TrackSelectionOverride, TrackSelectionParameters, Tracks, VideoSize}
 import androidx.media3.exoplayer.{DefaultLoadControl, DefaultRenderersFactory, ExoPlayer}
@@ -209,7 +209,10 @@ class ExoMedia(frame: Option[VideoFrame]) {
             }
             else if (state == Player.STATE_ENDED && !looping) listener("ended")
           }
-          override def onRenderedFirstFrame(): Unit = framed = true
+          override def onRenderedFirstFrame(): Unit = {
+            framed = true
+            pictures.rendered()
+          }
           // sound there is but none of it playable here, neither decoded nor passed through (DTS on a device with no
           // decoder for it and an output that does not take it): nothing for the centre mix to reach
           override def onTracksChanged(tracks: Tracks): Unit = {
@@ -220,7 +223,10 @@ class ExoMedia(frame: Option[VideoFrame]) {
             }
           }
           override def onIsPlayingChanged(on: Boolean): Unit = {
-            if (on) rolled = true
+            if (on) {
+              rolled = true
+              lookOn()
+            }
             session.foreach(_.state(on))
           }
           override def onPositionDiscontinuity(was: Player.PositionInfo, now: Player.PositionInfo, reason: Int): Unit =
@@ -750,18 +756,44 @@ class ExoMedia(frame: Option[VideoFrame]) {
     * from where it is, once, which rebuilds what a clean open builds. */
   private def darkWatch(made: ExoPlayer): Unit = if (frame.nonEmpty && made.getVideoFormat != null && !relit)
     Platform.after(2.5, () => if (player.exists(_ eq made) && !framed && !relit && made.getPlayWhenReady &&
-      made.getPlaybackState == Player.STATE_READY) {
-      relit = true
-      val at = made.getCurrentPosition
-      Platform.log("media: " + source + " is playing with no picture after 2.5s (load errors " + failures.toString +
-        "); preparing it again at " + at.toString + "ms")
-      failures += 1
-      retried = Some(MediaRetry(failures, "recovery", "dark open - reinitializing the player"))
-      listener("retry")
-      made.stop()
-      made.prepare()
-      made.seekTo(at)
-      made.setPlayWhenReady(true)
+      made.getPlaybackState == Player.STATE_READY) relight(made, "after 2.5s", "dark open"))
+
+  /** `made`, playing with no picture, prepared again from where it is: once for a source. */
+  private def relight(made: ExoPlayer, when: String, what: String): Unit = {
+    relit = true
+    val at = made.getCurrentPosition
+    Platform.log("media: " + source + " is playing with no picture " + when + " (load errors " + failures.toString +
+      "); preparing it again at " + at.toString + "ms")
+    failures += 1
+    retried = Some(MediaRetry(failures, "recovery", what + " - reinitializing the player"))
+    listener("retry")
+    made.stop()
+    made.prepare()
+    made.seekTo(at)
+    made.setPlayWhenReady(true)
+  }
+
+  // whether pictures reach the texture the player draws into, once it is not the first: each player's own
+  private var pictures = new SurfaceWatch
+
+  /** The player draws into `t`'s surface from now, or again: a picture is owed there ([[SurfaceWatch]]). */
+  private def moved(t: VideoTexture): Unit = {
+    pictures.moved(t.stamp, framed)
+    lookOn()
+  }
+
+  private def lookOn(): Unit = if (!relit && player.nonEmpty && pictures.begin()) look(pictures)
+
+  private def look(mine: SurfaceWatch): Unit = Platform.after(SurfaceWatch.Every, () => if (mine eq pictures)
+    (player, picture) match {
+      case (Some(p), Some(t: VideoTexture)) =>
+        mine.look(p.isPlaying && p.getVideoFormat != null, t.inSight, t.stamp) match {
+          case SurfaceWatch.Again => look(mine)
+          case SurfaceWatch.Dark if !relit => relight(p, "on the surface it was moved to", "dark surface")
+          case _ => ()
+        }
+      // drawn by the display now, which is not watched
+      case _ => pictures = new SurfaceWatch
     })
 
   /** How large the picture is, as the decoder reports it. */
@@ -868,6 +900,10 @@ class ExoMedia(frame: Option[VideoFrame]) {
     player = None
     was.foreach(ExoMedia.letGo(_, hushing))
     hushing = None
+    picture.foreach {
+      case t: VideoTexture => t.rest()
+      case _ => ()
+    }
     // its connections with it, rather than when its loading thread gets round to them: a server answering the next
     // source (the same file reopened) may be waiting for them to go
     sockets.foreach(_.closeAll())
@@ -890,6 +926,7 @@ class ExoMedia(frame: Option[VideoFrame]) {
     failures = 0
     framed = false
     relit = false
+    pictures = new SurfaceWatch
     frame.foreach(_.cues(Nil))
     mixer = None
     aidsPath = None
@@ -909,7 +946,7 @@ class ExoMedia(frame: Option[VideoFrame]) {
   private def show(): Unit = frame.foreach { f =>
     player.foreach(detach)
     surface = None
-    val made: View = if (direct) surfaced(new VideoSurface(Host.activity)) else new TextureView(Host.activity)
+    val made: View = if (direct) surfaced(new VideoSurface(Host.activity)) else textured()
     f.hold(made)
     picture = Some(made)
     player.foreach(attach)
@@ -951,15 +988,34 @@ class ExoMedia(frame: Option[VideoFrame]) {
     s
   }
 
+  /** A `TextureView` whose surface goes to the player as the view has one, and stays its own while the view is out of
+    * the window for a moment ([[VideoTexture]]): kept for any player with something open, playing or paused. */
+  private def textured(): VideoTexture = {
+    lazy val made: VideoTexture = new VideoTexture(Host.activity,
+      () => player.exists(_.getPlaybackState != Player.STATE_IDLE),
+      s => player.foreach { p =>
+        p.setVideoSurface(s)
+        moved(made)
+      },
+      s => player.foreach(_.clearVideoSurface(s)),
+      () => moved(made))
+    made
+  }
+
   private def attach(p: ExoPlayer): Unit = picture.foreach {
     case _: SurfaceView => surface.foreach(p.setVideoSurface)
-    case t: TextureView => p.setVideoTextureView(t)
+    case t: VideoTexture => t.fresh().foreach { s =>
+      p.setVideoSurface(s)
+      pictures.moved(t.stamp, framed)
+    }
     case _ => ()
   }
 
   private def detach(p: ExoPlayer): Unit = picture.foreach {
     case _: SurfaceView => surface.foreach(p.clearVideoSurface)
-    case t: TextureView => p.clearVideoTextureView(t)
+    case t: VideoTexture =>
+      t.current.foreach(p.clearVideoSurface)
+      t.rest()
     case _ => ()
   }
 

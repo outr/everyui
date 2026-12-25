@@ -291,10 +291,11 @@ object Focus {
   }
 
   /** Whether the app hid `c` (`visible` false): not a scroll's part out of its view, which an arrow still reaches. */
-  private[focus] def hidden(c: Component): Boolean = !c.notHidden && !(c.parent().flatMap(_.parent()) match {
-    case Some(scroll: ScrollContainer) => scroll.outOfView(c)
-    case _ => false
-  })
+  private[focus] def hidden(c: Component): Boolean =
+    !c.notHidden && (!c.saidShown || (c.parent().flatMap(_.parent()) match {
+      case Some(scroll: ScrollContainer) => !scroll.outOfView(c)
+      case _ => true
+    }))
 
   /** Whether `c` is `ancestor` or somewhere under it. */
   def within(c: Component, ancestor: Component): Boolean = {

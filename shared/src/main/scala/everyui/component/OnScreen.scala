@@ -2,8 +2,9 @@ package everyui.component
 
 
 /** Follows whether `c` is on the screen: in `ui`, through each container it is in, with neither it nor any of them
-  * hidden (`visible`). `changed` hears each change of that as it happens, whether `c` itself or a container anywhere
-  * above it was put in, taken out or hidden: a tab's content taken off the screen while another tab shows, a view
+  * hidden (`visible`) or out of its scroll's view. `changed` hears each change of that as it happens, whether `c`
+  * itself or a container anywhere above it was put in, taken out, hidden or scrolled away: a tab's
+  * content taken off the screen while another tab shows, a view
   * kept aside to be shown again.
   *
   * It listens only to `c` and the containers it is in, up to the first in none: taken off the screen, it is held by
@@ -37,12 +38,12 @@ class OnScreen(c: Component, changed: Boolean => Unit) {
     while (at.nonEmpty) {
       val x = at.get
       val moved = x.parent.attach(_ => look())
-      val hidden = x.visible.attach(_ => look())
+      val hidden = x.showingNow.attach(_ => look())
       undo = (() => {
         x.parent.reactions -= moved
-        x.visible.reactions -= hidden
+        x.showingNow.reactions -= hidden
       }) :: undo
-      if (!x.visible()) seen = false
+      if (!x.showingNow()) seen = false
       top = x
       at = x.parent()
     }

@@ -312,7 +312,7 @@ class VirtualMasonry[T](val cells: Var[Vector[T]], val keyOf: T => String, val c
 
   private def seen(c: Component, on: Boolean): Unit = if (unseen.contains(c) == on) {
     unseen = if (on) unseen - c else unseen + c
-    if (Platform.nativeScroll()) c.node.setCulled(!on, () => seen(c, true)) else c.visible @= on
+    if (Platform.nativeScroll()) c.node.setCulled(!on, () => seen(c, true)) else c.scrollOut(!on)
     ImageView.showing(c, on)
   }
 

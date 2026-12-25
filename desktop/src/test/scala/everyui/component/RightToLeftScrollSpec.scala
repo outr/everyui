@@ -97,11 +97,11 @@ class RightToLeftScrollSpec extends FxSpec {
       fx(scroll.offset()) shouldBe 0.0
     }
     "draw what shows at its right end, and not its far end" in rail(20) { (scroll, cards) =>
-      fx(cards.head.visible()) shouldBe true
-      fx(cards.last.visible()) shouldBe false
+      fx(cards.head.notHidden) shouldBe true
+      fx(cards.last.notHidden) shouldBe false
       fx(scroll.scrollTo(10000.0))
-      fx(cards.head.visible()) shouldBe false
-      fx(cards.last.visible()) shouldBe true
+      fx(cards.head.notHidden) shouldBe false
+      fx(cards.last.notHidden) shouldBe true
     }
     "start again at its start when the direction changes, laid out again" in rail(10) { (scroll, cards) =>
       fx(scroll.scrollTo(300.0))
@@ -147,8 +147,8 @@ class RightToLeftScrollSpec extends FxSpec {
         fx(scroll.reveal(cards(5)))
         fx(scroll.offset()) shouldBe 500.0
         shown(scroll, cards(5)) shouldBe 0.0
-        fx(cards(5).visible()) shouldBe true
-        fx(cards.head.visible()) shouldBe false
+        fx(cards(5).notHidden) shouldBe true
+        fx(cards.head.notHidden) shouldBe false
         // and a change of direction leaves it where it is
         fx(Direction.set(false))
         fx(scroll.offset()) shouldBe 500.0

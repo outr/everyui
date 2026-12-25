@@ -45,9 +45,11 @@ object WebBundleManifest {
   val format: Int = 1
 
   /** Writes `out/bundle-manifest.json` for the bundle in `out`; `immutable` are the paths (a directory's ending in
-    * `/`) a host may cache for good, as `web-assets.json` lists them, and `version` the bundle's. Answers the
+    * `/`) a host may cache for good, as `web-assets.json` lists them, and `version` the bundle's. The service worker
+    * (`WebApp.write`'s sw.js, where there is one) is first told the files (`WebApp.list`, 0.1.120). Answers the
     * fingerprint. */
   def write(out: File, immutable: Seq[String] = Nil, version: Option[String] = None): String = {
+    WebApp.list(out, immutable.filter(_.endsWith("/")), Seq(fileName))
     val (text, fingerprint) = json(out, immutable, version)
     Files.write(new File(out, fileName).toPath, text.getBytes(UTF_8))
     fingerprint

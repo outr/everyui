@@ -301,8 +301,9 @@ object ImageView {
 
   /** Whether what is under `c` (and `c` itself) draws its pictures: off while it is out of sight, so a rail scrolled
     * away keeps no poster and a tab not shown no picture, and on again as it comes back, but for a card still out of
-    * its rail's view, which its rail turns on as it comes into it (`ScrollContainer`). What drops a picture is the
-    * platform's: the page's `img` its `src`, JavaFX's and Android's view their bitmap (held on only by the platform's
+    * its rail's view, or hidden in it, which its rail turns on as it comes into it or is shown
+    * (`ScrollContainer`). What drops a picture is the platform's: the page's `img` its `src`, JavaFX's and Android's view
+    * their bitmap (held on only by the platform's
     * cache of pictures, which lets the longest unwanted go), a Roku's Poster and tvOS's view their texture, each once
     * those kept out of sight are past `ImageBudget`. With `passHidden`, what is hidden under `c` (`visible` false: a
     * tab kept but not shown) is passed over, left as it was. Walked with a list rather than by recursion (a Roku's
@@ -313,7 +314,7 @@ object ImageView {
       val at = pending.head
       pending = pending.tail
       val scrolledAway = on && !(at eq c) && at.parent().flatMap(_.parent()).exists {
-        case s: ScrollContainer => s.outOfView(at)
+        case s: ScrollContainer => s.culls(at) && (!at.notHidden || s.outOfView(at))
         case _ => false
       }
       if (!scrolledAway && !(passHidden && !(at eq c) && !at.notHidden)) {

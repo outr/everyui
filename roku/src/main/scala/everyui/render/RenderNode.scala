@@ -438,7 +438,7 @@ class RenderNode(val sg: SGNode) {
   /** The shared ScrollContainer turns a wheel turned down over a rail along it (`wheelAlong`): nothing for the node. */
   def setWheelAlong(on: Boolean): Unit = ()
   /** Hidden from the page by the scroll it is in, out of its view, and found again by the page's find (the web's): here
-    * a scroll hides what is out of its view by its `visible`, and nothing is done. */
+    * a scroll hides what is out of its view by `setVisible` (`Component.scrollOut`), and nothing is done. */
   def setCulled(culled: Boolean, found: () => Unit): Unit = ()
   def setEdgeFade(horizontal: Boolean, start: Double, end: Double): Unit = ()
   def setScrollTop(y: Double): Unit = ()

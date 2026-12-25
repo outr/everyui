@@ -166,26 +166,69 @@ class Component(val node: RenderNode) {
 
   // whether `visible` has been made: one never made is shown, and a look at whether it is need not make it
   private var visibleMade = false
-  private[everyui] def notHidden: Boolean = !visibleMade || visible()
-  /** Whether it is shown (`visible`), read without following it. */
-  private[everyui] def shownNow: Boolean = !visibleMade || visible.get
+  /** Whether the scroll or the list it is in has it out of its view, and so not drawn, whatever `visible` says
+    * (`scrollOut`). Never on the web, where the page hides it (`RenderNode.setCulled`). */
+  private[everyui] var scrolledOut: Boolean = false
+  /** Whether it is drawn: neither hidden by the app (`visible`) nor out of its scroll's view (`scrolledOut`). */
+  private[everyui] def notHidden: Boolean = saidShown && !scrolledOut
+  /** Whether it is drawn (`notHidden`), read without following it. */
+  private[everyui] def shownNow: Boolean = !scrolledOut && (!visibleMade || visible.get)
+  /** Whether the app has it shown (`visible`), in its scroll's view or out of it. */
+  private[everyui] def saidShown: Boolean = !visibleMade || visible()
   /** Whether the platform draws this at all. A component that is not shown keeps its place and its size: it is out of
-    * sight, not out of the layout. */
+    * sight, not out of the layout. The app's to say: a scroll or a list draws no child out of its view, and leaves this
+    * as it is, so what is hidden stays hidden as it comes into view (`isActive` says whether it is on the screen). */
   lazy val visible: Prop[Boolean] = {
     visibleMade = true
     val shown = own(new Prop[Boolean](true, v => {
-      node.setVisible(v)
+      // (out of its scroll's view it is not drawn, shown or hidden)
+      if (!scrolledOut) node.setVisible(v)
       if (collapsesMade) {
         roomChanged()
         Activity.hide(this, RestCause.Hidden, roomless)
       }
-      if (activeBelow) Activity.recheck(this)
-      everyui.access.LiveRegions.changed()
+      if (!scrolledOut) {
+        shownTurned()
+        parent.get.flatMap(_.parent.get).foreach {
+          case s: ScrollContainer => s.shownByApp(this, v)
+          case _ => ()
+        }
+      }
     }))
     // written out at once, at rest or not: whether it shows is what puts it to rest, and wakes it (`Activity`)
     shown.owner = null
     shown
   }
+
+  /** Out of the view of the scroll or the list it is in (`out`), and so not drawn though it keeps its place and its
+    * size, or back in it: drawn then where the app has it shown. `visible` is left to the app, and not made for it. */
+  private[everyui] def scrollOut(out: Boolean): Unit = if (out != scrolledOut) {
+    scrolledOut = out
+    // (what the app hid is not drawn either way)
+    if (!visibleMade || visible.get) {
+      node.setVisible(!out)
+      shownTurned()
+      everyui.task.Frames.wake()
+    }
+  }
+
+  // drawn now, or no longer, by the app's word or its scroll's: what goes by it told
+  private def shownTurned(): Unit = {
+    val on = shownNow
+    if (showingMade != null && showingMade.get != on) showingMade @= on
+    shownChanged()
+    if (activeBelow) Activity.recheck(this)
+    everyui.access.LiveRegions.changed()
+  }
+  /** It is drawn now, or no longer (`notHidden`): words look at their box again then. */
+  private[everyui] def shownChanged(): Unit = ()
+
+  /** Whether it is drawn (`notHidden`), to be followed (`OnScreen`, a tip): made once something asks. */
+  private[everyui] def showingNow: Val[Boolean] = {
+    if (showingMade == null) showingMade = own(Plain[Boolean](shownNow))
+    showingMade
+  }
+  private var showingMade: Var[Boolean] = null
 
   /** Whether, while it is hidden (`visible` false), it is still laid out where the platform would otherwise drop its
     * layout (the web, which lays out nothing under `display: none`): what is hidden only to be measured, and measured
@@ -209,8 +252,9 @@ class Component(val node: RenderNode) {
     v
   }
 
-  /** Whether it takes no room now: hidden, and collapsing while hidden. */
-  private[everyui] def roomless: Boolean = collapsesMade && collapses() && !notHidden
+  /** Whether it takes no room now: hidden by the app, and collapsing while hidden. Out of its scroll's view alone, it
+    * keeps its room. */
+  private[everyui] def roomless: Boolean = collapsesMade && collapses() && !saidShown
 
   // the containers it is in told its room changed, as a change of size tells them
   private def roomChanged(): Unit = containerWatches.foreach(w => w.container.childWatched(w, true))

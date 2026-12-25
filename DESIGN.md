@@ -1253,7 +1253,10 @@ What the DataWrangler dashboard's port asked of the shared layer, each on every 
 - **Scrolling.** `ScrollContainer`: a viewport over `content`. The web scrolls the node itself (`overflow: auto`,
   so the browser's scrollbar, wheel, touch and keys); every other backend clips the node (`RenderNode.setClip`)
   and the shared container shifts the content on the wheel (`event.pointer.wheel`), a drag, or the arrows and page
-  keys while focused. `Platform.nativeScroll` says which.
+  keys while focused. `Platform.nativeScroll` says which. What is out of view is not drawn: the web hides it from the
+  page (`RenderNode.setCulled`), the rest mark it (`Component.scrollOut`, a flag of its own, so `visible` stays the
+  app's), and its node is shown only where both have it shown. What asks whether something is drawn asks
+  `Component.notHidden` (`shownNow` untracked, `showingNow` to follow); what the app said, `saidShown`.
 - **Text.** `Icon`, a text view over a Material Icons glyph. `Component.tooltip` (the DOM's `title`, a JavaFX
   `Tooltip`, Android's tooltip text; nothing on a TV). `TextView.whiteSpace` defaults to `NoWrap`, which is what
   every node starts as; `Normal` with an explicit width wraps on the web. Roboto Mono joins the bundled faces

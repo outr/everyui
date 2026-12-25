@@ -138,7 +138,31 @@ class VirtualMasonrySpec extends FxSpec {
       onScreen() shouldBe was +- 1.0
       fx(g.cellAt(lead).exists(_ eq card)) shouldBe true
       fx(card.size.width()) shouldBe 117.0
-      fx(card.visible()) shouldBe true
+      fx(card.notHidden) shouldBe true
+    }
+    "leave its cards' `visible` to the app, out of sight and in it" in {
+      val (s, g) = grid(1000)
+      settled()
+      val shown = Var(false)
+      val (first, second) = fx((g.cellAt(0).get, g.cellAt(1).get))
+      val tall = fx(g.size.height())
+      fx(first.visible @= false)
+      fx(second.visible := shown())
+      fx(s.scrollTo(6000.0))
+      settled()
+      fx(shown @= true)
+      fx(second.notHidden) shouldBe false
+      fx(g.size.height()) shouldBe tall
+      fx(s.scrollTo(0.0))
+      settled()
+      fx(first.notHidden) shouldBe false
+      fx(first.node.fx.isVisible) shouldBe false
+      fx(second.notHidden) shouldBe true
+      fx(second.node.fx.isVisible) shouldBe true
+      fx(shown @= false)
+      fx(second.notHidden) shouldBe false
+      fx(first.visible @= true)
+      fx(first.node.fx.isVisible) shouldBe true
     }
     "move the focus down and up a column, into cards not made yet" in {
       val (_, g) = grid(400)

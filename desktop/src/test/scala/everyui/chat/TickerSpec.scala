@@ -231,7 +231,7 @@ class TickerSpec extends FxSpec {
       fx(ui.children -= holder)
       fx(told) shouldBe List(true, false, true, false)
       // listening to `ui` only while on the screen: off it, to nothing but the owner and what holds it
-      def onUi: Int = fx(ui.parent.reactions().size + ui.visible.reactions().size)
+      def onUi: Int = fx(ui.parent.reactions().size + ui.showingNow.reactions().size)
       val off = onUi
       fx(ui.children += holder)
       onUi shouldBe off + 2

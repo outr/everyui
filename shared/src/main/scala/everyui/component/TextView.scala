@@ -189,10 +189,7 @@ class TextView(node: RenderNode = Nodes.text()) extends Component(node) {
         if (overflow == TextOverflow.Visible || size.width.explicit) 0.0
         else if (!notHidden) {
           // hidden, they are looked at again as they are shown
-          if (!watchingShown) {
-            watchingShown = true
-            visible.attach(_ => TextView.check(this))
-          }
+          watchingShown = true
           0.0
         }
         else p.roomOf(this)
@@ -224,6 +221,7 @@ class TextView(node: RenderNode = Nodes.text()) extends Component(node) {
   }
   // put in a container or taken out, and measured again, the words look at their box again
   override private[everyui] def containerChanged(): Unit = if (keepsToBox) TextView.check(this)
+  override private[everyui] def shownChanged(): Unit = if (watchingShown) TextView.check(this)
   override private[everyui] def widthRemeasured(): Unit = if (keepsToBox) TextView.check(this)
   // taken apart, the words are let go by what they watched on a turn of its own, all at once (Container.letGoLater): one
   // by one, a screen of them taken apart would go through its box's list once for each

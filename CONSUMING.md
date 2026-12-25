@@ -443,6 +443,9 @@ anything it is in hidden (`visible`) or kept out of sight, and the window not aw
 - a screen left for another and kept for Back (`UIScreen`);
 - everything while the window is away (minimised, the page hidden, another app in front: `Platform.onAway`).
 
+Off the web, a child scrolled out of its `ScrollContainer`'s, `LazyColumn`'s or `VirtualMasonry`'s view is not active
+either, whatever its `visible` says.
+
 `isActive` is worked out once something asks for it, and from then on only as one of those changes, walking only what
 follows it: a component nobody asks about costs nothing. An app stops its own work for what is out of sight with it:
 
@@ -977,6 +980,19 @@ takes its place back as it shows. A form's field shown only later then leaves no
 otherReason.collapses @= true
 otherReason.visible := reason() == Reason.Other
 ```
+
+#### What a scroll leaves undrawn, and `visible` (0.1.120)
+
+A `ScrollContainer`'s children, a `LazyColumn`'s rows and a `VirtualMasonry`'s cards are not drawn while they are out of
+its view (and half a view beside it), on every platform. Each keeps its place and its size, and lets its pictures go. Off
+the web it is not `isActive` meanwhile; on the web, where the browser hides it, it still is.
+
+That is kept apart from `visible`, which is the app's alone: `retry.visible @= false` on a child of `scroll.content`
+stays so however it scrolls, and `retry.visible := failed()` goes on following, in view and out of it. A child is drawn
+where both allow it. Before 0.1.120 a scroll off the web wrote its children's `visible` itself, so a hidden one was
+shown as it came into view and a binding was replaced; one put in a `Container` to keep it hidden needs it no longer.
+So `child.visible()` no longer says off the web whether a child is scrolled out of view: ask `child.isActive`. And one
+taken out of the scroll while out of its view is drawn where it is put next.
 
 ### Masonry columns (`everyui.layout.MasonryLayout`)
 
@@ -6096,8 +6112,9 @@ It writes `manifest.webmanifest` (`display: standalone`, so the app opens in its
 (which registers the worker from a file, so a Content-Security-Policy of `script-src 'self'` allows it), and adds to
 the page's head the manifest link, the theme colour and an Apple touch icon (the largest `any` icon). `version` names
 the worker's cache, so a new bundle starts a new cache (the script's content hash does). The worker answers from the
-network and keeps what it fetched, so the app still opens when the network is gone, and it shows and opens push
-notifications ([Push notifications](#push-notifications-everyuipush)).
+network and keeps what it fetched, so the app still opens when the network is gone ([what it
+keeps](#what-the-service-worker-keeps-01120)), and it shows and opens push notifications ([Push
+notifications](#push-notifications-everyuipush)).
 
 **Icons.** PNG, square: **192×192** and **512×512** with purpose `any` are what browsers require to offer an install;
 add a **512×512 `maskable`** one (the picture within the middle 80%, the rest background) for Android's shaped icons.
@@ -6129,6 +6146,37 @@ WebAppManifest("Voidcraft", icons = icons,
 ```
 
 The manifest is checked as `WebApp.write` writes it: anything wrong fails the build with every problem listed.
+
+#### What the service worker keeps (0.1.120)
+
+The worker asks the network first, always, and gives back what it kept only where the network fails. It keeps the
+same-origin GETs answered 200 (never a `Range`, a video or a sound), until the next build's worker takes over, and heeds
+what an answer's `Cache-Control` says of it:
+
+| The answer says | What the worker does |
+| --- | --- |
+| `no-store` | Never keeps it, whatever it is, and lets go of what it had kept of that request (but not of a file of the build). The app's own page, kept as the worker installs, stays. |
+| `max-age=n` | One of the app's own (below): kept as before, given back however old. Any other: given back only while fresh, then let go. `max-age=0`, or one that is no number, is never kept. |
+| `no-cache`, `private`, `must-revalidate`, `s-maxage`, `Expires`, no `Cache-Control` | Nothing more: kept, and given back offline, as before. `no-cache` asks that the server be asked first, which the worker always does; `private` keeps an answer from shared caches, which this is not; `s-maxage` is for those alone. An answer that must not be given back offline says `no-store`. |
+
+**The app's own** are the page, the files of the build, the paths named in `offline`, and any script, style sheet, font
+or WebAssembly by its `Content-Type`, whoever added it, since an app opens with those. The build's files are listed in
+`sw.js`: `WebApp.write` lists what is in `out`, and `WebBundle.seal` and `WebBundleManifest.write` list it again. A build
+that copies files in after `WebApp.write` and calls neither ends with `WebApp.list(out)`, or those files (a picture, a
+translation) are taken for the server's. What the server answers that the app needs offline whatever its `max-age` is
+named by its path from the page's base, unescaped ("my picture.png", not `my%20picture.png`), or everything under
+one that ends in `/`:
+
+```scala
+WebApp.write(out, manifest, version, offline = Seq("config.json", "pictures/"))
+```
+
+Freshness counts from the answer's `Date` and `Age`, whichever says it is older, else from when it came. It is measured
+by the device's clock, and errs towards stale: with a clock ahead of the server's an answer goes stale that much sooner,
+and one that came later than the clock now says is stale. A stale answer is let go as it is asked for and not
+reached, and all of them about once an hour, as a page of the app opens or another such answer is kept; so with the app
+closed they stay on the device, never given back, until it is next open. An answer with `Vary` is kept and matched by it
+as before. Those an older worker kept are judged by their own headers; one with a `max-age` and no `Date` is let go.
 
 ### A share target (`everyui.share.ShareTarget`)
 
@@ -14141,7 +14189,8 @@ the focus moves into what is not made yet by the order of the items, never by wh
   to row, making the next first; Left and Right are the rows' own. A row whose key stays among `items` stays as it was
   made; one whose key goes is taken apart. `releaseBeyond` (views; 0, by default, keeps every made row) takes apart a
   row that far away, to be made again from its item as it comes back, never the one the focus is in. Its width,
-  unless given one, is its widest made row's; off the web it sets its rows' `visible`.
+  unless given one, is its widest made row's. A row's own `visible` is the app's ([what a scroll leaves
+  undrawn](#what-a-scroll-leaves-undrawn-and-visible-01120)); before 0.1.120 the column set it off the web.
 - **`LazyRail`** is a `ScrollContainer` along its length whose cards, all `cardWidth` wide and `gap` apart, are made
   only in its view and `ahead` cards beyond each end (2 at Full, 1 below), more as it scrolls; it is as long as every
   card would make it, and as tall as its tallest made card with the content's padding, unless given a height. Left and
