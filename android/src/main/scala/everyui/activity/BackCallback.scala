@@ -20,9 +20,7 @@ class BackCallback(activity: Activity) extends OnBackInvokedCallback {
     val taken = hook != null && hook("Back", true)
     if (hook != null) hook("Back", false)
     // nothing took it: back a path where the app listens to its path, as the Back key does, or else out of the app
-    if (!taken && !(Host.paths.takesBack && everyui.render.Platform.historyBack())) {
-      if (LeaveBack.holds()) LeaveBack.ask(activity) else activity.moveTaskToBack(true)
-    }
+    if (!taken && !(Host.paths.takesBack && everyui.render.Platform.historyBack())) LeaveBack.leave(activity)
   }
 }
 

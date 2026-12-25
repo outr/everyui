@@ -19,7 +19,7 @@ class WordsSpec extends FxSpec {
     "none", "closeGroup", "list").map("tabs." + _)
   /** The families of words that were English alone until they were given to Words, and how many each has. */
   private val families = List("chat." -> 60, "composer." -> 16, "date." -> 28, "emoji." -> 16, "log." -> 22, "table." -> 34,
-    "list." -> 2, "color." -> 6, "map." -> 2, "graph." -> 1, "markdown." -> 5, "picker." -> 4, "call." -> 33,
+    "list." -> 2, "color." -> 6, "map." -> 11, "graph." -> 1, "markdown." -> 5, "picker." -> 4, "call." -> 33,
     "push." -> 5, "image." -> 1, "audio." -> 1, "media." -> 5, "language." -> 24, "system." -> 9, "link." -> 1, "web." -> 1)
 
   /** The names of a message's arguments: `{n}`, `{n, plural, …}`, not a plural's own branches. */
@@ -56,7 +56,9 @@ class WordsSpec extends FxSpec {
     TableWords.revertRows(3), TableWords.rowActions, TableWords.column, TableWords.value,
     RichList.moreLabel, RichList.unreadLabel, ColorPicker.hueLabel, ColorPicker.saturationLabel,
     ColorPicker.valueLabel, ColorPicker.alphaLabel, ColorPicker.hexLabel, ColorPicker.recentLabel,
-    Words("map.zoomIn"), Words("map.zoomOut"), Words("graph.graph"), Words("markdown.copy"), Words("markdown.copyQuote"),
+    Words("map.zoomIn"), Words("map.zoomOut"), Words("map.map"), Words("map.marker"),
+    Words("map.shape"), Words("map.features"), Words("map.opens"), Words("map.toFeatures"), Words("map.toMap"),
+    everyui.map.MapWords.here(3), everyui.map.MapWords.markers(3), Words("graph.graph"), Words("markdown.copy"), Words("markdown.copyQuote"),
     Words("markdown.copied"), Words("markdown.done"), Words("markdown.notDone"), PickerWords.matchCase, PickerWords.regex,
     PickerWords.wholeWord, PickerWords.fileMask, CallWords.settings, CallWords.systemDefault, CallWords.speakerChoice,
     CallWords.testSound, CallWords.processing, CallWords.noiseSuppression, CallWords.echoCancellation,

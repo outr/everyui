@@ -8,8 +8,9 @@ import everyui.ui
 /** A map (MapView) over a patch of central Oklahoma: 300 sections of a land survey as polygons in eight colours, each
   * with its number once the map is close enough, a county line dashed round them, a road as a line, five pins that
   * never cluster and a thousand dots that do. Hover a section or a marker for its name; a click on one says what it
-  * is, and a click on a cluster glides in to it. The bar fits it all in again, turns the clustering off and on, and
-  * the scale bar's units between metres and feet; the legend in the corner says what the colours are.
+  * is, and a click on a cluster glides in to it. The bar fits it all in again, turns the clustering off and on, shows
+  * the wells' heat (`heat=1` starts with it) and turns the scale bar's units between metres and feet; the legend in the
+  * corner says what the colours are.
   *
   * The tiles are drawn here by default (`MapTiles.drawn`, pictures made in the page, so the demo asks nothing of any
   * tile server); `tiles=<template>` takes them from a server (a local one: `tiles=http://localhost:8123/{z}/{x}/{y}.png`),

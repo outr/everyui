@@ -1130,6 +1130,9 @@ object Platform {
     * leaves without asking, so nothing is held here. What removes it. */
   def leaveGuard(guard: () => Boolean): () => Unit = () => ()
   def leaveGuardWhile(flag: reactify.Val[Boolean]): () => Unit = () => ()
+  /** Leave the app as Back from its first screen does: nothing, and false. The Roku leaves the channel on the Back the app
+    * does not take, and a channel cannot leave by itself. (0.1.119) */
+  def leaveApp(): Boolean = false
 
   def log(message: String): Unit = uiLog(message)
   def logError(message: String, t: Throwable): Unit = uiLog("ERROR " + message + ": " + t.getMessage)
@@ -1259,6 +1262,9 @@ object Platform {
 
   /** No address bar, and no path to replace. */
   def replacePath(path: String): Unit = ()
+
+  /** No path history here, so nothing to start afresh (`ScreenManager.clearHistory` forgets the screens). (0.1.119) */
+  def clearPaths(): Unit = ()
 
   /** No browser history here: the screen manager keeps its own. */
   def historyForward(): Boolean = false
@@ -1491,6 +1497,8 @@ object Platform {
   def openInstallSettings(): Unit = ()
   def installApp(url: String, progress: Double => Unit, done: Option[String] => Unit): Unit =
     done(Some("Updates install only on Android"))
+  // only a browser says which of a site's own apps are installed
+  def relatedApps(): everyui.async.Task[Option[List[everyui.RelatedApp]]] = everyui.async.Task.pure(None)
   /** Something large was let go (a screen, a scene): free it. BrightScript frees what nothing refers to at once, but a
     * component refers to itself (its features point back at it), and only the cycle collector frees that; it costs
     * half a second on a television, so it is run once things go quiet rather than on a clock. */

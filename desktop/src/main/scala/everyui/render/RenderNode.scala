@@ -1657,6 +1657,24 @@ object Host {
     found
   }
 
+  /** The HTTP status `t`, or what it was caused by, says a server refused with (429, 403, 500): the JDK says it in its
+    * exception's words alone ("Server returned HTTP response code: 429 for URL: ..."). None where it says none, as for a
+    * 404 or a 410 (`notThere`), which it does not tell apart. */
+  def refusal(t: Throwable): Option[Int] = {
+    val words = "HTTP response code: "
+    var at = t
+    var depth = 0
+    var found: Option[Int] = None
+    while (found.isEmpty && at != null && depth < 8) {
+      val said = Option(at.getMessage).getOrElse("")
+      val from = said.indexOf(words)
+      if (from >= 0) found = said.substring(from + words.length).takeWhile(_.isDigit).toIntOption
+      at = if (at.getCause eq at) null else at.getCause
+      depth += 1
+    }
+    found
+  }
+
   private var memoryWatched = false
 
   /** Memory pressure heard from now on (`HeapWatch`: the JVM's tenured heap), said on the FX thread, and this
@@ -2238,6 +2256,9 @@ object Platform {
   def leaveGuard(guard: () => Boolean): () => Unit = everyui.app.LeaveGuards.add(guard)
   /** Guarded while `flag` is set. */
   def leaveGuardWhile(flag: reactify.Val[Boolean]): () => Unit = everyui.app.LeaveGuards.addWhile(flag)
+  /** Leave the app as Back from its first screen does: nothing, and false, as Back leaves no window here. A window closes
+    * with `everyui.Window.close`, and the app ends with `quit`. (0.1.119) */
+  def leaveApp(): Boolean = false
 
   // (an address's secrets masked, a stream's token with them, whatever is logged: everyui.log.Redact)
   def log(message: String): Unit = println(everyui.log.Redact("[ui] " + message))
@@ -2449,6 +2470,10 @@ object Platform {
     Host.paths.replace(path)
     Host.path = path
   }
+
+  /** The history of the window acting started afresh at the path showing, as at a launch there: nothing to go back or
+    * forward to. The app is told nothing, its path being the same. (0.1.119) */
+  def clearPaths(): Unit = Host.paths.clear()
 
   /** Forward a path, as `historyBack`. */
   def historyForward(): Boolean = arrive(Host.paths.forward())
@@ -2743,6 +2768,8 @@ object Platform {
   def openInstallSettings(): Unit = ()
   def installApp(url: String, progress: Double => Unit, done: Option[String] => Unit): Unit =
     done(Some("Updates install only on Android"))
+  // only a browser says which of a site's own apps are installed
+  def relatedApps(): everyui.async.Task[Option[List[everyui.RelatedApp]]] = everyui.async.Task.pure(None)
   /** Something large was let go: nothing to do where the runtime collects on its own. */
   def collect(): Unit = ()
   /** Whether `blur` is drawn: it is, but below Full (`everyui.perf.Quality`). */
@@ -3042,6 +3069,7 @@ object Platform {
     if (image == null || image.isError) {
       // one the server says is not there (404, 410), or no such file, is asked again only a few times (PictureLoad)
       if (image != null && Host.notThere(image.getException)) everyui.image.PictureLoad.missing(uri)
+      if (image != null) Host.refusal(image.getException).foreach(s => everyui.image.PictureLoad.refused(uri, s))
       loaded(0.0, 0.0)
     }
     else {

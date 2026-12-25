@@ -37,7 +37,8 @@ abstract class EveryUIActivity extends Activity {
     if (everyui.render.Hop.audit) everyui.render.Secrets.audit = true
     Host.freeze = extra("freeze").flatMap(_.toDoubleOption).getOrElse(-1.0)
     Host.path = extra("path").getOrElse("")
-    // or where the app's path history is, an activity before this one having gone (Host.resumePaths)
+    // or where the app's path history is, an activity before this one having gone (Host.resumePaths), unless a new intent
+    // says where to be (released)
     Host.resumePaths(savedInstanceState)
     extra("viewport").map(_.split('x')).foreach {
       case Array(w, h) =>
@@ -75,22 +76,57 @@ abstract class EveryUIActivity extends Activity {
     // Back through the dispatcher, where the system sends it nowhere else
     BackCallback.register(this)
 
-    if (!adopted) run()
     // made anew for a launch of the app already running in this process (a notification tapped, an intent sent, where
     // Android made another activity rather than handing this one's the new intent): told as onNewIntent tells it.
     // Not one made again from its saved state or brought back from the recent apps, whose intent was told already.
     val fresh = everyui.render.LaunchParams.fresh(savedInstanceState != null, getIntent.getFlags)
     if (adopted) {
       if (fresh) arrived(getIntent)
+      settled()
     }
-    else if (fresh) {
+    // the process ended and its activity kept: not run until what started it now is known (onNewIntent, released)
+    else if (everyui.render.LaunchParams.waits(savedInstanceState != null, adopted)) held = Some(Nil)
+    else start(fresh)
+  }
+
+  /** The new intents handed over before the app has run (`LaunchParams.waits`), oldest first; None where it waits for
+    * none. */
+  private var held: Option[List[android.content.Intent]] = None
+
+  /** The app run, where it waited for its new intents: afresh at the last of them that says where to be, as a launch
+    * with no saved state starts there (the last run's paths let go, their screens never built), or else from where the
+    * last run was, any new intent told to it as to a running app. */
+  private def released(): Unit = held.foreach { intents =>
+    held = None
+    val at = everyui.render.LaunchParams.startsAt(intents.map(i =>
+      everyui.render.LaunchParams.places(everyui.render.Platform.launchParams(i), Option(i.getDataString))))
+    if (at >= 0) {
+      setIntent(intents(at))
+      // a notice's button that opened the app: the notice taken away, as in onCreate
+      everyui.render.BackgroundAccess.cancelled(this, getIntent)
+      Host.startAt(extra("path").getOrElse(""))
+    }
+    start(at >= 0)
+    // (those before the one it started at are behind it)
+    intents.drop(at + 1).foreach(arrived)
+  }
+
+  /** The app run for the first time in this process; `fresh`, for a launch rather than a return (`LaunchParams.fresh`). */
+  private def start(fresh: Boolean): Unit = {
+    run()
+    if (fresh) {
       // started by a push notification's button that opens the app: Push.acted hears it, the app now listening
       everyui.render.PushAccess.launched(getIntent)
       // or by a notice's button that had to be unlocked first, whose action runs now (NoticeAction.opensToUnlock)
       everyui.render.BackgroundAccess.unlocked(this, getIntent)
     }
     // an update of the app's own on its way (everyui.update.SelfUpdate), where the build has it and there is one
-    if (!adopted) everyui.render.SelfUpdateAccess.opened()
+    everyui.render.SelfUpdateAccess.opened()
+    settled()
+  }
+
+  /** What each activity made does once the app is running. */
+  private def settled(): Unit = {
     // debug logging, where the launch asks (`--es debug perf,memory`, `--es idleAudit 1`)
     everyui.debug.Debug.launch()
     everyui.render.MotionLog.start(this)
@@ -285,6 +321,7 @@ abstract class EveryUIActivity extends Activity {
   // the system's answer to a permission asked for (Permissions.ask)
   override def onRequestPermissionsResult(code: Int, permissions: Array[String], results: Array[Int]): Unit = {
     super.onRequestPermissionsResult(code, permissions, results)
+    released()
     everyui.render.Permissions.answered(code,
       results.nonEmpty && results.forall(_ == android.content.pm.PackageManager.PERMISSION_GRANTED))
   }
@@ -293,7 +330,13 @@ abstract class EveryUIActivity extends Activity {
   // notices (Platform.showNotice), or with extras of its own (Platform.onLaunch), which launchArg reads from now on
   override def onNewIntent(intent: android.content.Intent): Unit = {
     super.onNewIntent(intent)
-    if (intent != null) arrived(intent)
+    if (intent != null) held match {
+      // run now rather than as it resumes: an app's own onNewIntent finds its app running once this returns
+      case Some(before) =>
+        held = Some(before :+ intent)
+        released()
+      case None => arrived(intent)
+    }
   }
 
   /** An intent to the app already running, told to it as a cold launch tells the app what it started with: the intent
@@ -323,11 +366,15 @@ abstract class EveryUIActivity extends Activity {
   // module started (ActivityResults.start: Health Connect's permission screen)
   override def onActivityResult(code: Int, result: Int, data: android.content.Intent): Unit = {
     super.onActivityResult(code, result, data)
+    // an answer comes after any new intent and before onResume: the app is there to hear it
+    released()
     if (!everyui.render.FileAccess.answered(code, result, data)) everyui.render.ActivityResults.answered(code, result, data)
   }
 
   /** The app's path history, kept for the activity Android makes in this one's place (Host.savePaths). */
   override def onSaveInstanceState(state: Bundle): Unit = {
+    // (told before onStop on Android before 9: a history nothing listens to yet would not be saved)
+    released()
     super.onSaveInstanceState(state)
     Host.savePaths(state)
   }
@@ -337,6 +384,7 @@ abstract class EveryUIActivity extends Activity {
     * everything again on its way back read it all twice on the way in. */
   override def onResume(): Unit = {
     super.onResume()
+    released()
     EveryUIActivity.presence.resumed(this)
     // opened by a notification's press perhaps, the last of its group, whose head goes with it
     everyui.render.NoticeGroups.settleSoon(this)
@@ -352,6 +400,8 @@ abstract class EveryUIActivity extends Activity {
   /** Nobody can see it now — another app has the screen, or the device is going to sleep. Stop rather than pause,
     * which a picture-in-picture or a dialog over the top also brings, and neither means nobody is watching. */
   override def onStop(): Unit = {
+    // made only to be stopped, never in front: the app runs all the same
+    released()
     EveryUIActivity.presence.stopped(this)
     super.onStop()
   }

@@ -1,5 +1,7 @@
 package everyui.sbt
 
+import fabric.{Json, obj, str}
+
 import java.io.File
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Files
@@ -24,6 +26,7 @@ import java.nio.file.Files
   *   AppDomains.write(webOut, domains)                    // webOut/.well-known/, for the server (everyui.seo.WellKnown)
   *   IO.write(entitlements, domains.entitlements)          // the Apple app's associated domains
   *   IO.write(res / "values" / "asset_statements.xml", domains.assetStatementsXml)   // with androidManifestMeta
+  *   WebAppManifest("Nabo", domains = Some(domains))       // names the Android app to the browser (Platform.relatedApps)
   * }}} */
 case class AppDomains(domains: Seq[String],
                       androidPackage: String = "",
@@ -85,9 +88,14 @@ case class AppDomains(domains: Seq[String],
   }
 
   /** The Android app's side of the association: a string resource naming the sites whose asset links it trusts, which
-    * `androidManifestMeta` points the manifest at. */
+    * `androidManifestMeta` points the manifest at. Each site is named twice: by its asset links, which Credential
+    * Manager follows, and outright, as Chrome looks for it before it tells the site the app is installed
+    * (`Platform.relatedApps`): it reads the app's own statements alone and follows no `include`. */
   def assetStatementsXml: String = {
-    val statements = domains.map(d => s"""{\\"include\\": \\"https://$d/.well-known/assetlinks.json\\"}""").mkString(", ")
+    val links = domains.map(d => s"""{\\"include\\": \\"https://$d/.well-known/assetlinks.json\\"}""")
+    val sites = domains.map(d => s"""{\\"relation\\": [\\"delegate_permission/common.handle_all_urls\\"], """ +
+      s"""\\"target\\": {\\"namespace\\": \\"web\\", \\"site\\": \\"https://$d\\"}}""")
+    val statements = (links ++ sites).mkString(", ")
     s"""<?xml version="1.0" encoding="utf-8"?>
        |<resources>
        |  <string name="asset_statements" translatable="false">[$statements]</string>
@@ -98,6 +106,11 @@ case class AppDomains(domains: Seq[String],
   /** The `<meta-data>` the Android manifest's `<application>` carries for `assetStatementsXml`. */
   def androidManifestMeta: String =
     """<meta-data android:name="asset_statements" android:resource="@string/asset_statements" />"""
+
+  /** The web app manifest's `related_applications` (`WebAppManifest.domains`): the Android app by its package, none
+    * without one. */
+  def relatedApplications: Seq[Json] =
+    if (androidPackage.isEmpty) Nil else Seq(obj("platform" -> str("play"), "id" -> str(androidPackage)))
 }
 
 object AppDomains {

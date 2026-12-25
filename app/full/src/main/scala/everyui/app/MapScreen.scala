@@ -12,8 +12,8 @@ import everyui.render.Platform
 import everyui.theme.Theme
 import reactify.*
 
-/** The map demo's one screen (MapDemo): a bar with the map's name, what was last clicked, and Fit, Clusters and Units,
-  * over the map. */
+/** The map demo's one screen (MapDemo): a bar with the map's name, what was last clicked, and Fit, Clusters, Heat and
+  * Units, over the map, whose credit follows the view and whose keys go through its wells by place. */
 class MapScreen extends UIScreen {
   override def manager: ScreenManager = MapDemo
   override def title: String = "Map"
@@ -46,23 +46,38 @@ class MapScreen extends UIScreen {
     map.markers @= wells(dots) ++ numbers(sections) ++ pins
     map.legend @= Some(legend)
     map.legendCorner @= MapCorner.BottomRight
-    map.clicked.attach(c => said @= clicked(c))
+    map.label @= "Wells and sections"
+    map.order @= MapOrder.ByPlace
+    // the credit says where the view is, as a provider's line for each view would
+    map.attribution := source.attribution + (if (map.zoom() >= 13.0) ", survey of 1889" else "")
+    map.markLabel @= "Demo Maps"
+    map.mark @= Some(TextView("Demo Maps", 13.0, Color.Black))   // (over the tiles, pale in either theme)
+    map.clicked.attach { c =>
+      map.selected @= c.feature.map(_.key)
+      said @= clicked(c)
+    }
+    map.tileProblems.attach(n => if (n > 0) said @= n.toString + (if (n == 1) " tile has" else " tiles have") + " not come")
+    map.tileFailed.attach(p => Platform.log("map tile " + p.tile.id + " failed, status " +
+      p.status.map(_.toString).getOrElse("unknown") + ", try " + p.tries.toString + (if (p.retrying) "" else ", given up")))
+    if (Platform.launchArg("heat") == "1") map.heat @= Some(warm)
     if (Platform.launchArg("trace") == "1") Val((map.zoom(), map.center())).attach(_ => Platform.log("map view zoom " + round(map.zoom(), 3) +
       " at " + round(map.center().lat, 5) + ", " + round(map.center().lng, 5)))
     map.fitBounds(extent(sections), 24.0, animate = false)
 
     val title = TextView.line("Map", 18.0, Theme.text(), FontWeight.SemiBold)
-    val status = TextView.line(said(), 12.0, Theme.muted(), widest = math.max(80.0, container.size.width() - 420.0))
+    val status = TextView.line(said(), 12.0, Theme.muted(), widest = math.max(80.0, container.size.width() - 500.0))
     val fit = new Button("Fit", () => map.fitBounds(extent(sections), 24.0), style = ButtonStyle.Outlined)
     val clusters = new Button("Clusters", () => map.cluster @= (if (map.cluster().isEmpty) Some(MapCluster()) else None),
       style = ButtonStyle.Outlined)
+    val heat = new Button("Heat", () => map.heat @= (if (map.heat().isEmpty) Some(warm) else None),
+      style = ButtonStyle.Outlined)
     val units = new Button("Units", () => map.imperial @= !map.imperial(), style = ButtonStyle.Outlined)
-    val buttons = Row(8.0, middle = true)(fit, clusters, units)
+    val buttons = Row(8.0, middle = true)(fit, clusters, heat, units)
     title.position.left @= 16.0
     title.position.top := (56.0 - title.size.height()) / 2.0
     status.position.left := title.position.left() + title.size.width() + 16.0
     status.position.top := (56.0 - status.size.height()) / 2.0
-    status.visible := container.size.width() >= 560.0
+    status.visible := container.size.width() >= 640.0
     buttons.position.left := container.size.width() - buttons.size.width() - 12.0
     buttons.position.top := (56.0 - buttons.size.height()) / 2.0
     container.children ++= List(map, title, status, buttons)
@@ -158,6 +173,11 @@ class MapScreen extends UIScreen {
       MapMarker.dot("well-" + (i + 1).toString, at, palette(i % palette.length), 5.0, label = "Well " + (i + 1).toString)
     }
   }
+
+  // where the wells are thickest, every fifth one counting for four
+  private def warm: MapHeat = MapHeat(map.markers().filter(_.key.startsWith("well-")).zipWithIndex.map { case (m, i) =>
+    HeatPoint(m.at, if (i % 5 == 0) 4.0 else 1.0)
+  })
 
   // each section's number, from zoom 13 in, for reading only
   private def numbers(n: Int): Vector[MapMarker] = (0 until n).toVector.filter(_ % 7 != 3).map { i =>

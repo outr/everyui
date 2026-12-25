@@ -37,6 +37,17 @@ class WidgetSettingSpec extends AnyWordSpec with Matchers {
       old.get.settings.isEmpty shouldBe true
       WidgetSetup.resolved(kind, offered, old).settings shouldBe Map("textSize" -> "normal", "ahead" -> "7")
     }
+    "be the one saved where the options are asked for, still offered or not" in {
+      val asked = kind.copy(settings = Vector(textSize, WidgetSetting.asked("list", "List",
+        () => Task.pure(Vector(WidgetSettingOption("a", "A"))), default = "all")))
+      WidgetSetup.settled(asked, Map("list" -> "gone")) shouldBe Map("textSize" -> "normal", "list" -> "gone")
+      WidgetSetup.settled(asked, Map.empty) shouldBe Map("textSize" -> "normal", "list" -> "all")
+    }
+    "be told as they were chosen, apart from their defaults" in {
+      WidgetSetup.chosen(kind, Map.empty).isEmpty shouldBe true
+      WidgetSetup.chosen(kind, Map("textSize" -> "huge", "ahead" -> "30", "gone" -> "x")) shouldBe
+        Map("textSize" -> "huge", "ahead" -> "30")
+    }
     "be none for a kind that offers none" in {
       WidgetSetup.settled(kind.copy(settings = Vector.empty), Map("textSize" -> "large")).isEmpty shouldBe true
     }

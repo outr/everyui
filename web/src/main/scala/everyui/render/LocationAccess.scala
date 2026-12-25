@@ -10,7 +10,7 @@ import scala.scalajs.js
   * time (the site's "location" permission) and answers only on a page served over HTTPS or from `localhost`. A watch
   * is `watchPosition`, which has no distance of its own: `LocationWatch` keeps back what has not moved far enough.
   * A page runs nothing with no window open, so the location with the app closed is the location itself, and there are
-  * no visits. */
+  * no visits, and no places watched. */
 object LocationAccess {
   private def geolocation: js.Dynamic = dom.window.navigator.asInstanceOf[js.Dynamic].geolocation
 
@@ -79,6 +79,16 @@ object LocationAccess {
   def visitsStop(): Unit = ()
 
   def visitsCheck(delay: Double): Unit = ()
+
+  def visitsArm(motion: Boolean, still: Boolean): Unit = ()
+
+  def fixesWake(at: Option[Long]): Unit = ()
+
+  def geofencesSupported(): Boolean = false
+
+  def geofencesStart(): Boolean = false
+
+  def geofencesStop(): Unit = ()
 
   private def located(p: js.Dynamic): LocationAnswer = {
     val c = p.coords

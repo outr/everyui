@@ -44,6 +44,17 @@ class LocationUseSpec extends AnyWordSpec with Matchers {
       LocationUse.manifest(written, LocationUse(background = true)).toOption.get shouldBe written
     }
 
+    "declare the visits' service and what it runs by only with sensors, which need background" in {
+      val written = LocationUse.manifest(manifest, LocationUse(background = true, sensors = true)).toOption.get
+      written should include(permission("ACCESS_BACKGROUND_LOCATION") + permission("FOREGROUND_SERVICE") +
+        permission("FOREGROUND_SERVICE_LOCATION"))
+      written should include("    <service android:name=\"everyui.render.VisitsService\" android:exported=\"false\"\n" +
+        "      android:foregroundServiceType=\"location\" />\n  </application>")
+      LocationUse.manifest(written, LocationUse(background = true, sensors = true)).toOption.get shouldBe written
+      LocationUse.manifest(manifest, LocationUse(sensors = true)).isLeft shouldBe true
+      LocationUse.manifest(manifest, LocationUse(background = true)).toOption.get should not include "FOREGROUND_SERVICE"
+    }
+
     "refuse a manifest with no application" in {
       LocationUse.manifest("<manifest></manifest>", LocationUse()).isLeft shouldBe true
     }

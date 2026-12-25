@@ -8,7 +8,7 @@ import everyui.activity.ServiceRuntime
 import everyui.app.screen.ScreenManager
 import everyui.async.Task
 import everyui.background.{Background, BackgroundApp, RestartReason, WorkRequest}
-import everyui.location.Visits
+import everyui.location.{Fixes, Geofences, Visits}
 import everyui.push.{OngoingNotice, ReplyOutcome}
 import java.util.concurrent.atomic.AtomicBoolean
 import scala.jdk.CollectionConverters.*
@@ -53,6 +53,9 @@ object BackgroundAccess {
   /** How long a receiver's handler (a restart, a notice's action) has before the receiver lets go: Android's limit
     * for a broadcast in the background is a minute, and a short one keeps the process from being taken as hung. */
   val receiverDeadline: Long = 10000L
+  /** How long a position due (`LocationAccess.wakeIntent`) has: 20 seconds to be fixed, and the app's own handler after
+    * it, within the minute Android gives a broadcast in the background, which an alarm's is. */
+  val fixDeadline: Long = 30000L
   /** How long work has before it is taken as needing another try: WorkManager stops a run at ten minutes. */
   val jobDeadline: Long = 570000L
 
@@ -140,7 +143,7 @@ object BackgroundAccess {
   }
 
   /** What `BackgroundReceiver` heard: the device started, the app updated, a notice's action or its dismissal, a
-    * position the passive provider passed on for the visits.
+    * position the passive provider passed on for the visits, or one of theirs due.
     * `finish` once the handler has answered or its deadline has passed. */
   def received(context: Context, intent: Intent, finish: () => Unit): Unit = {
     start(context)
@@ -209,7 +212,9 @@ object BackgroundAccess {
       case Intent.ACTION_MY_PACKAGE_REPLACED =>
         Some("restart (updated)" -> (() => restarted(RestartReason.Updated)))
       case LocationAccess.passiveIntent =>
-        Some("location (passive)" -> (() => Visits.heard(LocationAccess.passiveFixes(intent))))
+        Some("location (passive)" -> (() => Fixes.heard(LocationAccess.passiveFixes(intent))))
+      case LocationAccess.wakeIntent =>
+        Some("location (due)" -> (() => Fixes.woke()))
       case `noticeIntent` =>
         val (name, args) = asked(intent)
         // the notice's own press perhaps, which takes it away: the last of its group, its head with it
@@ -262,7 +267,7 @@ object BackgroundAccess {
       case (None, Some((what, handler))) =>
         Platform.log("background: " + what)
         val ended = if (action == noticeIntent) Notices.handling(notice) else () => ()
-        run(what, handler(), receiverDeadline, ()) { _ =>
+        run(what, handler(), if (action == LocationAccess.wakeIntent) fixDeadline else receiverDeadline, ()) { _ =>
           ended()
           finish()
         }
@@ -270,11 +275,13 @@ object BackgroundAccess {
     }
   }
 
-  /** The device started or the app updated: the visits put back (what Android forgot of them), an update of the app's
-    * own doing told (`BackgroundApp.onUpdate`), then the app's `onRestart`. */
+  /** The device started or the app updated: the visits and the places put back (what Android forgot of them), an
+    * update of the app's own doing told (`BackgroundApp.onUpdate`), then the app's `onRestart`. */
   private def restarted(reason: RestartReason): Task[Unit] = {
     try Visits.resume()
     catch { case t: Throwable => Platform.logError("background: visits not started again", t) }
+    try Geofences.resume()
+    catch { case t: Throwable => Platform.logError("background: places not watched again", t) }
     if (reason == RestartReason.Updated) SelfUpdateAccess.replaced().flatMap(_ => Background.restart(reason))
     else Background.restart(reason)
   }

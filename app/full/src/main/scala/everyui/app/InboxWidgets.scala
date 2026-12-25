@@ -9,7 +9,8 @@ import everyui.widget.{WidgetApp, WidgetCell, WidgetChoice, WidgetColour, Widget
 
 /** The example app's home-screen widgets, "inbox" and "chat" (build.sbt names this object and the kinds,
   * `everyuiWidgets`). "chat" is one cell, a persona's face over their name, chosen from three in its configure screen
-  * (one of them only) or before it is placed (InboxScreen, `Widgets.pin`); a press opens the app at `/inbox/chat-<id>`.
+  * (one of them only) or before it is placed (InboxScreen, `Widgets.pin`); a press opens the app at `/inbox/chat-<id>`,
+  * with the room after it where one was chosen (a setting whose options are asked for, "Room").
   * "inbox" is made-up mail from three made-up accounts, chosen in its configure screen. Compact, the unread count of the chosen
   * accounts; medium, a header with a Refresh (an action, which brings one more message) over the messages that fit in
   * a column, and large over a list of them that scrolls. Each message opens the app at `/inbox/<id>` (InboxDemo) and
@@ -55,9 +56,15 @@ object InboxWidgets extends WidgetApp {
     WidgetChoice("ada", "Ada", picture = Some(WidgetPicture.Disc(MaterialIcon.Star, Color.fromHex("0ea5e9")))),
     WidgetChoice("grace", "Grace", picture = Some(WidgetPicture.Disc(MaterialIcon.Favorite, Color.fromHex("db2777")))),
     WidgetChoice("example", "The example", picture = Some(WidgetPicture.Round(WidgetPicture.Asset("images/icon.png")))))
+  // which room the chat is in: the person's own, asked for as the configure screen opens and half a second in coming,
+  // more than chips would hold
+  private val rooms: Vector[WidgetSettingOption] = (1 to 12).map(n => WidgetSettingOption("room" + n.toString,
+    "Room " + n.toString, Some(WidgetPicture.Disc(MaterialIcon.Mail, Color.fromHex("0ea5e9"))))).toVector
+  private val room = WidgetSetting.asked("room", "Room", () => Task.async[Vector[WidgetSettingOption]](done =>
+    Platform.after(0.5, () => done(rooms))), note = "Where the chat starts: nowhere in particular until one is chosen")
   val chat: WidgetKind = WidgetKind("chat", "Chat", "Start a chat with somebody you choose", "images/icon.png",
     Set(WidgetSize.Cell), () => Task.pure(personas), _.headOption.map(_.key).toSet, face, privacy = false,
-    groundOpacity = 0.6, single = true)
+    groundOpacity = 0.6, settings = Vector(room), single = true)
 
   // each part on a card of the theme's surface, more opaque than the widget's own ground, so the words read over a
   // busy wallpaper that shows through around them
@@ -73,7 +80,8 @@ object InboxWidgets extends WidgetApp {
 
   private def face(request: WidgetRequest): Task[WidgetNode] = Task.pure {
     val who = personas.find(p => request.choices.contains(p.key)).getOrElse(personas.head)
-    WidgetCell(request, who.picture.getOrElse(WidgetPicture.Icon(MaterialIcon.Mail)), "/inbox/chat-" + who.key, who.label)
+    WidgetCell(request, who.picture.getOrElse(WidgetPicture.Icon(MaterialIcon.Mail)),
+      "/inbox/chat-" + who.key + request.chosen.get(room.key).map("-" + _).getOrElse(""), who.label)
   }
 
   private def draw(request: WidgetRequest): Task[WidgetNode] = Task.pure {

@@ -74,6 +74,9 @@ final class FieldView(context: Context) extends EditText(context) {
     edit(editing)
   }
 
+  /** Whether it is being typed in: edited, with the focus, and neither read-only nor out of use. */
+  def typing: Boolean = editing && !fixed && isFocused && isEnabled
+
   /** Whether it is read-only (`readOnly`): no keyboard is brought up for it. */
   def isReadOnly: Boolean = fixed
 

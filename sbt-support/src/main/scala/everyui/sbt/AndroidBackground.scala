@@ -113,13 +113,15 @@ object AndroidBackground {
   }
 
   /** The shrinker's rules for what the manifest names and what is made by name: the app's object, EveryUI's
-    * receiver, provider and worker, WorkManager's components, and what WorkManager, Room and Kotlin's coroutines make
-    * by name (their archives' own rules, for a build that does not pass those). */
+    * receiver, provider and worker, the visits' service (`LocationUse.sensors`), WorkManager's components, and what
+    * WorkManager, Room and Kotlin's coroutines make by name (their archives' own rules, for a build that does
+    * not pass those). */
   def rules(app: String): String =
     "# What runs with the app closed, written by sbt-everyui from everyuiBackground: the object EveryUI loads by\n" +
       "# name, what the manifest names, and what WorkManager makes by name.\n" +
       s"-keep class $app$$ { *; }\n" +
       Seq(receiverClass, startClass, workerClass).map(c => s"-keep class $c { *; }\n").mkString +
+      s"-keep class ${LocationUse.serviceClass} { <init>(); }\n" +
       workComponents.map(c => s"-keep class $c { <init>(); }\n").mkString +
       """-keepnames class * extends androidx.work.ListenableWorker
         |-keepclassmembers public class * extends androidx.work.ListenableWorker { public <init>(...); }

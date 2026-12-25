@@ -94,6 +94,11 @@ class ComposerRichField(minimum: Double, maximum: Double, points: Double, width:
   def stop: Component = editor.typedIn
   def inFocus: Val[Boolean] = editor.typing
   def lines: Val[Double] = editor.size.height
+  // the platform's surface has no room at its sides, and a line of words at the middle of a line's box (WebRichEditor:
+  // `look`); a text area has a field's room, as the plain one
+  override def inset: Option[ComposerInset] =
+    if (editor.area.nonEmpty) None
+    else Some(ComposerInset(0.0, math.max(0.0, (minimum - points * RichLook.lineSpan) / 2.0), RichLook.lineSpan))
   def editing: Boolean = editor.area match {
     case Some(a) => a.editing()
     case None => editor.typing()

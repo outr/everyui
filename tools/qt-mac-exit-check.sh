@@ -26,7 +26,7 @@ set -uo pipefail
 
 HERE=$(pwd)
 SH="$HERE/../sbt-home"
-LOW="nice -n 19 taskpolicy -b"
+LOW="nice -n 15"
 FAILED=0
 LOGS="$HERE/logs"
 REPORTS="$HOME/Library/Logs/DiagnosticReports"

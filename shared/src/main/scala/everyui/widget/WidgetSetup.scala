@@ -41,7 +41,13 @@ object WidgetSetup {
   /** What a widget of `kind` is handed as its settings (`WidgetRequest.settings`): one for each setting the kind
     * offers, the option `saved` where it was chosen and is still offered, and the setting's default otherwise (never
     * set, kept before the setting was offered, or its option since taken away). A saved key the kind no longer
-    * offers is left out. */
+    * offers is left out. A setting whose options are asked for (`WidgetSetting.asked`) has the one saved, offered or
+    * not. */
   def settled(kind: WidgetKind, saved: Map[String, String]): Map[String, String] =
     kind.settings.map(s => s.key -> s.resolve(saved.get(s.key))).toMap
+
+  /** The options `saved` of the settings `kind` offers, as they were kept (`WidgetRequest.chosen`): none for a setting
+    * never chosen, and one no longer offered as it was (0.1.119). */
+  def chosen(kind: WidgetKind, saved: Map[String, String]): Map[String, String] =
+    kind.settings.flatMap(s => saved.get(s.key).map(o => s.key -> o)).toMap
 }

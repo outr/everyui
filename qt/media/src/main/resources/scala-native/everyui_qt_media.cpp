@@ -127,6 +127,15 @@ public:
       failure = said;
       tell("error");
     });
+    // a looping video paused as it came round: Qt Multimedia's FFmpeg player hears of the loop after the pause and starts
+    // its position's timer again, 20 times a second, for as long as it rests (Qt 6.12.1, `onLoopChanged`). The loop tells
+    // a new position first, so it is paused again once that is done, which stops the timer and changes nothing else
+    QObject::connect(player, &QMediaPlayer::positionChanged, this, [this] {
+      if (!wanted && player->playbackState() == QMediaPlayer::PausedState)
+        QMetaObject::invokeMethod(this, [this] {
+          if (player && !wanted && player->playbackState() == QMediaPlayer::PausedState) player->pause();
+        }, Qt::QueuedConnection);
+    });
     QObject::connect(player, &QMediaPlayer::tracksChanged, this, [this] {
       chooseTracks();
       tell("tracks");

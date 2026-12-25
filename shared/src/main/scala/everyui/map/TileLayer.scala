@@ -1,7 +1,7 @@
 package everyui.map
 
 import everyui.component.{Component, Container, ImageView}
-import everyui.image.Image
+import everyui.image.{Image, PictureLoad}
 import everyui.render.Platform
 import everyui.spatial.Rect
 
@@ -10,7 +10,11 @@ import everyui.spatial.Rect
   * tile above it that has (drawn larger), or else by those below it that have, so a zoom never shows a blank. One no
   * longer wanted before it was asked for (by the end of the turn it was wanted in, or while it waited behind others)
   * is not asked for at all, so a pan past a place loads nothing of it; one that came is kept, up to
-  * `MapView.tileCache` of them, the longest unused let go first. */
+  * `MapView.tileCache` of them, the longest unused let go first.
+  *
+  * One that failed is asked for again as a picture is (`PictureLoad`): after its waits, and at once as the network or
+  * the app comes back, while it is wanted and the map is on the screen; one not wanted then waits until it is again,
+  * and a try never comes sooner for a pan away and back. */
 private[map] class TileLayer(map: MapView) {
   /** What the tiles are drawn in, the lower zooms under the higher. */
   val layer: Container = new Container
@@ -27,6 +31,10 @@ private[map] class TileLayer(map: MapView) {
   private var turn = 0
   // what the last pass was for, so a tile that comes can be placed at once
   private var last: Option[(MapFrame, Rect, Double)] = None
+  // from the first failure on: no longer told as pictures are to be asked for again (`PictureLoad.follow`), and whether
+  // the map's coming back on the screen is followed
+  private var unfollow: Option[() => Unit] = None
+  private var watching = false
 
   layer.size.width @= 0.0
   layer.size.height @= 0.0
@@ -57,6 +65,7 @@ private[map] class TileLayer(map: MapView) {
         var show: Vector[TileEntry] = Vector.empty
         var showing: Set[String] = Set.empty
         var ask: Vector[TileEntry] = Vector.empty
+        var failing = 0
         val add: TileEntry => Unit = e => if (!showing.contains(e.tile.id)) {
           showing = showing + e.tile.id
           show = show :+ e
@@ -71,12 +80,15 @@ private[map] class TileLayer(map: MapView) {
           e.used = turn
           if (e.loaded) add(e)
           else {
-            if (!e.started && !e.failed) ask = ask :+ e
+            if (e.failed) failing += 1
+            if (!e.started && (!e.failed || (e.owed && active))) ask = ask :+ e
             cover(t).foreach(add)
           }
         }
-        // what waited and is no longer wanted is never asked for
-        queue.foreach(e => if (e.used != turn) entries = entries - e.tile.id)
+        map.failing(failing)
+        // what waited and is no longer wanted is never asked for (one that has failed is kept, so that its next try
+        // still waits its turn)
+        queue.foreach(e => if (e.used != turn && !e.failed) entries = entries - e.tile.id)
         queue = ask
         soon()
         place(show.sortBy(_.tile.z), frame)
@@ -87,13 +99,22 @@ private[map] class TileLayer(map: MapView) {
   /** Placed again for the last pass: a tile came. */
   def again(): Unit = last.foreach { case (frame, sight, zoom) => update(frame, sight, zoom) }
 
-  /** Every tile let go: the source changed, or the map is going. */
+  /** Every tile let go: the source changed, or there is none. */
   def clear(): Unit = {
     entries.values.foreach(_.view.foreach(_.dispose()))
     entries = Map.empty
     queue = Vector.empty
     source = None
+    unfollow.foreach(f => f())
+    unfollow = None
+    map.failing(0)
     if (layer.children().nonEmpty) layer.children @= Vector.empty
+  }
+
+  /** Every tile let go for good: the map is going, and a tile that comes late places nothing. */
+  def end(): Unit = {
+    clear()
+    last = None
   }
 
   // the nearest tile above `t` that has come, up to six zooms up; or else those of the zoom below that have
@@ -127,9 +148,11 @@ private[map] class TileLayer(map: MapView) {
     val e = queue.head
     queue = queue.tail
     e.started = true
+    e.owed = false
     loading += 1
-    val uri = everyui.image.Image.address(e.address)
-    Platform.loadImage(uri, (w, h) => came(e, uri, w, h))
+    val uri = Image.address(e.address)
+    PictureLoad.forget(uri)
+    PictureLoad.loader(uri, (w, h) => came(e, uri, w, h))
   }
 
   private def came(e: TileEntry, uri: String, w: Double, h: Double): Unit = {
@@ -141,8 +164,9 @@ private[map] class TileLayer(map: MapView) {
         val view = Component.heldAside(new ImageView)
         view.image @= new Image(uri, w, h)
         e.view = Some(view)
+        e.failed = false
       }
-      else e.failed = true
+      else failed(e, uri)
       pump()
       // drawn once the turn is over, with any others that came in it
       if (!arriving) {
@@ -154,6 +178,62 @@ private[map] class TileLayer(map: MapView) {
       }
     }
     else pump()
+  }
+
+  // a try at a tile failed: the app told, and the next one set for when its wait is over
+  private def failed(e: TileEntry, uri: String): Unit = {
+    e.started = false
+    e.failed = true
+    e.failures += 1
+    if (PictureLoad.isMissing(uri)) {
+      e.sure += 1
+      if (e.sure > PictureLoad.missingRetries) e.givenUp = true
+    }
+    follow()
+    if (!e.givenUp) {
+      e.timer += 1
+      val t = e.timer
+      PictureLoad.after(PictureLoad.waitAfter(e.failures), () => if (t == e.timer && !e.started && holds(e)) {
+        e.owed = true
+        // (one not wanted by the last pass is asked for as it next is)
+        if (e.used == turn && active) again()
+      })
+    }
+    map.tileFailed @= TileProblem(e.tile, e.address, PictureLoad.statusOf(uri), e.failures, !e.givenUp)
+  }
+
+  private def holds(e: TileEntry): Boolean = entries.get(e.tile.id).exists(_ eq e)
+
+  // whether the map is on the screen, where a failed tile may be asked for again
+  private def active: Boolean = !watching || map.isActive.get
+
+  private def follow(): Unit = {
+    if (unfollow.isEmpty) unfollow = Some(PictureLoad.follow(fresh => nudge(fresh)))
+    if (!watching) {
+      watching = true
+      map.isActive.attach(on => if (on) again())
+    }
+  }
+
+  // every failed tile asked for again now, or as it is next wanted, its waits starting over; one given up only where
+  // `fresh`
+  private def nudge(fresh: Boolean): Unit = {
+    entries.values.foreach { e =>
+      if (e.failed) {
+        if (fresh) {
+          e.sure = 0
+          e.givenUp = false
+        }
+        if (!e.givenUp) {
+          e.failures = 0
+          if (!e.started) {
+            e.timer += 1
+            e.owed = true
+          }
+        }
+      }
+    }
+    if (active) again()
   }
 
   // each drawn where its box falls on the frame, its edges on whole pixels so neighbours meet without a seam

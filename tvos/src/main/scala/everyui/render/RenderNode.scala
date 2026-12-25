@@ -943,6 +943,9 @@ object Platform {
     * leaves without asking, so nothing is held here. What removes it. */
   def leaveGuard(guard: () => Boolean): () => Unit = () => ()
   def leaveGuardWhile(flag: reactify.Val[Boolean]): () => Unit = () => ()
+  /** Leave the app as Back from its first screen does: nothing, and false. The system leaves the app on the Menu press it
+    * does not take, and gives an app no way to go to the background by itself. (0.1.119) */
+  def leaveApp(): Boolean = false
 
   def log(message: String): Unit = uiLog(message)
   def logError(message: String, t: Throwable): Unit = uiLog("ERROR " + message + ": " + t.getMessage)
@@ -964,6 +967,8 @@ object Platform {
     val at = address(uri)
     ApplePictures.asking(at)
     uiLoadImage(at, (w: Double, h: Double) => {
+      // the status it was refused with, where the server said one
+      if (w <= 0.0 || h <= 0.0) ApplePictures.refusal(at).foreach(s => everyui.image.PictureLoad.refused(uri, s))
       // one the server says is not there (404, 410) is asked again only a few times (`everyui.image.PictureLoad`)
       if ((w <= 0.0 || h <= 0.0) && ApplePictures.notThere(at)) everyui.image.PictureLoad.missing(uri)
       loaded(w, h)
@@ -1108,6 +1113,9 @@ object Platform {
 
   /** No address bar, and no path to replace. */
   def replacePath(path: String): Unit = ()
+
+  /** No path history here, so nothing to start afresh (`ScreenManager.clearHistory` forgets the screens). (0.1.119) */
+  def clearPaths(): Unit = ()
 
   /** No browser history here: the screen manager keeps its own. */
   def historyForward(): Boolean = false
@@ -1343,6 +1351,8 @@ object Platform {
   def openInstallSettings(): Unit = ()
   def installApp(url: String, progress: Double => Unit, done: Option[String] => Unit): Unit =
     done(Some("Updates install only on Android"))
+  // only a browser says which of a site's own apps are installed
+  def relatedApps(): everyui.async.Task[Option[List[everyui.RelatedApp]]] = everyui.async.Task.pure(None)
   /** Something large was let go: nothing to do where the runtime collects on its own. */
   def collect(): Unit = ()
   /** Whether `blur` is drawn: not here, where a picture is drawn sharp. An app that wants a blurred picture draws a tiny

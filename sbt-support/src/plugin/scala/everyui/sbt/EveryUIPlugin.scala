@@ -87,7 +87,7 @@ object EveryUIPlugin extends AutoPlugin {
     // the location's permissions (LocationUse): none written unless everyuiLocation says
     type LocationUse = everyui.sbt.LocationUse
     def LocationUse: everyui.sbt.LocationUse.type = everyui.sbt.LocationUse
-    val everyuiLocation = settingKey[Option[LocationUse]]("The app's use of the location: Some(LocationUse(background, purpose)) writes the Android manifest's location permissions (ACCESS_BACKGROUND_LOCATION with background, which needs everyuiBackground) and the iOS Info.plist's reasons; declaring a permission asks the person nothing. None, the default, writes none")
+    val everyuiLocation = settingKey[Option[LocationUse]]("The app's use of the location: Some(LocationUse(background, purpose, sensors)) writes the Android manifest's location permissions (ACCESS_BACKGROUND_LOCATION with background, which needs everyuiBackground; the visits' foreground service with sensors) and the iOS Info.plist's reasons; declaring a permission asks the person nothing. None, the default, writes none")
     @transient val everyuiBackgroundRules = taskKey[Seq[File]]("The shrinker's rules for what runs with the app closed: the BackgroundApp object, EveryUI's receiver and job service, or none without everyuiBackground (everyuiAndroidRules has them too)")
     // Health Connect (HealthUse): nothing written unless everyuiHealth names what the app reads
     type HealthUse = everyui.sbt.HealthUse

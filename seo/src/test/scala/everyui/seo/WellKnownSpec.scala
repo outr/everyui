@@ -49,5 +49,14 @@ class WellKnownSpec extends AnyWordSpec with Matchers {
       domains.assetStatementsXml should include("https://example.com/.well-known/assetlinks.json")
       domains.androidManifestMeta should include("@string/asset_statements")
     }
+    "name each site outright among the Android app's statements, as Chrome reads them" in {
+      val statement = """<string name="asset_statements" translatable="false">(.*)</string>""".r
+      val text = statement.findFirstMatchIn(domains.copy(domains = Seq("example.com", "www.example.com")).assetStatementsXml)
+        .get.group(1).replace("\\\"", "\"")
+      text shouldBe """[{"include": "https://example.com/.well-known/assetlinks.json"}, """ +
+        """{"include": "https://www.example.com/.well-known/assetlinks.json"}, """ +
+        """{"relation": ["delegate_permission/common.handle_all_urls"], "target": {"namespace": "web", "site": "https://example.com"}}, """ +
+        """{"relation": ["delegate_permission/common.handle_all_urls"], "target": {"namespace": "web", "site": "https://www.example.com"}}]"""
+    }
   }
 }

@@ -44,6 +44,28 @@ class PathHistoryBackSpec extends FxSpec with BeforeAndAfterEach {
     }
   }
 
+  "The desktop's paths cleared" should {
+    "start afresh at the path showing" in {
+      Platform.onPath(_ => ())
+      Platform.pushPath("/a")
+      Platform.pushPath("/b")
+      Platform.clearPaths()
+      Platform.path() shouldBe "/b"
+      Platform.canGoBack() shouldBe false
+      Platform.historyBack() shouldBe false
+      Platform.untaken("BrowserBack") shouldBe false
+      Platform.pushPath("/c")
+      Platform.historyBack() shouldBe true
+      Platform.path() shouldBe "/b"
+    }
+  }
+
+  "Leaving the app as Back does" should {
+    "do nothing on the desktop, whose Back leaves no window" in {
+      Platform.leaveApp() shouldBe false
+    }
+  }
+
   "A BrowserBack nothing took" should {
     "go back a path where the app listens to its path" in {
       var heard = List.empty[String]

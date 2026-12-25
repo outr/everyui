@@ -54,4 +54,45 @@ class LaunchParamsSpec extends AnyWordSpec with Matchers {
       LaunchParams.fromHistory shouldBe 0x00100000
     }
   }
+
+  "An activity being made" should {
+    "wait for its new intents where the process ended and its state was kept" in {
+      LaunchParams.waits(restored = true, running = false) shouldBe true
+    }
+    "not on a first launch, nor where the app is running already (turned, or taken away to make room)" in {
+      LaunchParams.waits(restored = false, running = false) shouldBe false
+      LaunchParams.waits(restored = true, running = true) shouldBe false
+      LaunchParams.waits(restored = false, running = true) shouldBe false
+    }
+  }
+
+  "A launch" should {
+    "place the app by a path, whoever's tap it is" in {
+      LaunchParams.places(Map("path" -> "/quick"), None) shouldBe true
+      LaunchParams.places(Map("path" -> "/quick", "everyui.widget" -> "true"), None) shouldBe true
+      LaunchParams.places(Map("path" -> "/a", "google.message_id" -> "0:1"), None) shouldBe true
+    }
+    "place it by a link the app opens" in {
+      LaunchParams.places(Map("data" -> "voidcraft://chat/42"), Some("voidcraft://chat/42")) shouldBe true
+    }
+    "not place it with neither: the launcher's icon, a widget with no path, an extra of the app's" in {
+      LaunchParams.places(Map.empty, None) shouldBe false
+      LaunchParams.places(Map("everyui.widget" -> "true", "path" -> ""), None) shouldBe false
+      LaunchParams.places(Map("open" -> "/a"), None) shouldBe false
+      LaunchParams.places(Map("data" -> "mine"), None) shouldBe false
+      LaunchParams.places(Map("everyui.push" -> "true"), Some("x:1")) shouldBe false
+    }
+  }
+
+  "A process started again for an activity Android kept" should {
+    "go on from where it was where it is returned to, or launched to nowhere in particular" in {
+      LaunchParams.startsAt(Nil) shouldBe -1
+      LaunchParams.startsAt(List(false)) shouldBe -1
+    }
+    "start afresh at the launch that says where, the last of several" in {
+      LaunchParams.startsAt(List(true)) shouldBe 0
+      LaunchParams.startsAt(List(true, true)) shouldBe 1
+      LaunchParams.startsAt(List(false, true, false)) shouldBe 1
+    }
+  }
 }

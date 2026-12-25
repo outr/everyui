@@ -1,14 +1,14 @@
 package everyui.render
 
-import android.app.PendingIntent
+import android.app.{AlarmManager, PendingIntent}
 import android.content.{Context, Intent}
 import android.content.pm.PackageManager
 import android.location.{LocationListener, LocationManager, LocationRequest, Location => AndroidLocation}
-import android.os.{Build, CancellationSignal, Handler, Looper}
+import android.os.{Build, CancellationSignal, Handler, Looper, SystemClock}
 import everyui.{Permission, SettingsPage}
 import everyui.activity.ServiceRuntime
 import everyui.background.Work
-import everyui.location.{BackgroundAsk, LocationAnswer, Position, VisitOptions, Visits}
+import everyui.location.{BackgroundAsk, Geofences, LocationAnswer, Position, VisitOptions, Visits}
 import scala.jdk.CollectionConverters.*
 
 /** Where the device is (`everyui.location.Location`) through the framework's LocationManager (not Google Play
@@ -20,15 +20,21 @@ import scala.jdk.CollectionConverters.*
   * draws.
   *
   * Nothing here needs the activity: with the app closed (a job, a receiver) the application's context asks, and a
-  * permission is only read, never asked for. Visits (`everyui.location.Visits`) hear the passive provider's positions
-  * (those the device fixes for any app) at `BackgroundReceiver` through a pending intent, which Android forgets as
-  * the device restarts or the app is updated (`Visits.resume` puts it back), and fix one every 15 minutes in work. */
+  * permission is only read, never asked for. Visits (`everyui.location.Visits`) and places (`Geofences`)
+  * hear the passive provider's positions (those the device fixes for any app) at `BackgroundReceiver` through a
+  * pending intent, which Android forgets as the device restarts or the app is updated (`Visits.resume` puts it
+  * back), fix one every 15 minutes in work, and fix another as they have one due, at an alarm
+  * that may go off in Doze (`fixesWake`). Not by a request for updates every few minutes: Android holds one made in the
+  * background to its own pace, about twice an hour. Nor are the places LocationManager's own (`addProximityAlert`): in the background
+  * it fixes no more than twice an hour either, on top of the visits' own fixes, it is forgotten at a restart too, and it takes a rough fix near by for being there. */
 object LocationAccess {
   private val fine = "android.permission.ACCESS_FINE_LOCATION"
   private val coarse = "android.permission.ACCESS_COARSE_LOCATION"
   private val background = "android.permission.ACCESS_BACKGROUND_LOCATION"
   /** The passive provider's positions, as `BackgroundReceiver` hears them. */
   val passiveIntent = "everyui.location.PASSIVE"
+  /** A position of the visits' or the places' due, as `BackgroundReceiver` hears it. */
+  val wakeIntent = "everyui.location.WAKE"
   private lazy val main = new Handler(Looper.getMainLooper)
 
   /** The activity where there is one, else the application's. */
@@ -145,12 +151,13 @@ object LocationAccess {
   /** Visits where the app's `BackgroundApp` is there to hear them (its manifest names one). */
   def visitsSupported(): Boolean = supported() && BackgroundAccess.supported()
 
-  /** The passive provider's positions to `BackgroundReceiver` (at most one a minute, however near the last: a stay is
-    * made of fixes at one place), and a fix every 15 minutes, once the location with the app closed is held. */
-  def visitsStart(options: VisitOptions): Boolean =
+  /** What the visits and the places both hear, once the location with the app closed is held: the passive provider's
+    * positions to `BackgroundReceiver` (at most one a minute, however near the last: a stay is made of fixes at one
+    * place), and a fix every 15 minutes. `what` they are for, in the log. */
+  private def listen(what: String): Boolean =
     if (!visitsSupported()) false
     else if (!backgroundHeld) {
-      Platform.log("visits: not started: the location with the app closed is not allowed (Location.permitBackground)")
+      Platform.log(what + ": not started: the location with the app closed is not allowed (Location.permitBackground)")
       false
     }
     else try {
@@ -159,16 +166,58 @@ object LocationAccess {
     }
     catch {
       case t: SecurityException =>
-        Platform.logError("visits: not started", t)
+        Platform.logError(what + ": not started", t)
         false
     }
 
-  def visitsStop(): Unit = {
+  private def unlisten(): Unit = {
     try manager.removeUpdates(passive(ServiceRuntime.context))
     catch { case t: Throwable => Platform.logError("visits: the passive positions not stopped", t) }
+    fixesWake(None)
     Work.cancel(Visits.workKey)
     Work.cancel(Visits.checkKey)
   }
+
+  /** The visits' positions heard, and the service that hears the motion sensors where `options` have its notice. */
+  def visitsStart(options: VisitOptions): Boolean = {
+    val started = listen("visits")
+    if (started && options.notice.nonEmpty) VisitsService.start(ServiceRuntime.context) else VisitsService.stop()
+    started
+  }
+
+  /** Called once the visits no longer run (`Visits.running`): what the places need goes on. */
+  def visitsStop(): Unit = {
+    VisitsService.stop()
+    if (!Geofences.running) unlisten()
+  }
+
+  /** The motion sensors the visits want next, asked of the service. */
+  def visitsArm(motion: Boolean, still: Boolean): Unit = VisitsService.arm(motion, still)
+
+  /** Places watched where the visits are. */
+  def geofencesSupported(): Boolean = visitsSupported()
+
+  def geofencesStart(): Boolean = listen("geofences")
+
+  /** Called once no place is watched, or none may be: what the visits need goes on. */
+  def geofencesStop(): Unit = if (!Visits.running) unlisten()
+
+  /** `BackgroundReceiver` woken at `at` (milliseconds since 1970), in place of any time asked for before; None for no
+    * more. An inexact alarm, which needs no permission: Android gathers it with others, up to some minutes late, lets it
+    * go off in Doze no more than every nine minutes or so, and gives an app seldom used only a few an hour. */
+  def fixesWake(at: Option[Long]): Unit = try {
+    val context = ServiceRuntime.context
+    val alarms = context.getSystemService(classOf[AlarmManager])
+    val woken = PendingIntent.getBroadcast(context, 7301,
+      new Intent(context, classOf[BackgroundReceiver]).setAction(wakeIntent),
+      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+    at match {
+      case Some(time) => alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+        SystemClock.elapsedRealtime() + math.max(5000L, time - System.currentTimeMillis()), woken)
+      case None => alarms.cancel(woken)
+    }
+  }
+  catch { case t: Throwable => Platform.logError("visits: not to be woken for the next position", t) }
 
   /** The visits' work run once more after `delay` seconds: a stay begun, looked at again once it would be long enough. */
   def visitsCheck(delay: Double): Unit = Work.once(Visits.checkKey, delay = delay)

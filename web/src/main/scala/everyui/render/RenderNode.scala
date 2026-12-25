@@ -1482,10 +1482,13 @@ class RenderNode(val el: html.Element) {
   def readerFocus(describer: () => String, spoken: () => String): Unit = ()
   def accessibleFocus(click: () => Unit, name: () => String): Unit = RenderNode.afterKey(() => {
     val active = dom.document.activeElement
-    if (!(RenderNode.reading eq el)) RenderNode.release()
+    // (what held it for the app until now, inside this one it may be, a tab's close button: let go of here, so the
+    // browser's focus is on nothing, and it is no field of its own to leave it with)
+    val released = if (RenderNode.reading eq el) null else RenderNode.reading
+    if (released != null) RenderNode.release()
     val takes = RenderNode.editable(el) || el.hasAttribute("data-everyui-embed") ||
       el.querySelector("input, textarea, select, [contenteditable], [data-everyui-embed]") != null
-    val holds = active != null && el.contains(active)
+    val holds = active != null && el.contains(active) && !(active eq released)
     if (WebFeatures.connected(el) && !takes && !holds && RenderNode.embedOf(active) != "field") {
       if (!(RenderNode.reading eq el) && !el.hasAttribute("tabindex")) {
         RenderNode.reading = el
@@ -2917,6 +2920,13 @@ object Platform {
     PageLeave.follow
     everyui.app.LeaveGuards.addWhile(flag)
   }
+  /** Leave the app as Back from its first screen does: an app on a TV leaves the way the TV has (its launcher, or its exit
+    * prompt), as an untaken Back does there, with no guard asked. A page has nowhere to go, so nothing, and false.
+    * (0.1.119) */
+  def leaveApp(): Boolean = AppHosts.current.exists { host =>
+    host.exit()
+    true
+  }
 
   // a page hidden is one nobody is watching — another tab, the window minimised, a television's own home screen
   // over the app on webOS and Tizen, the page left for another — and shown again, or brought back from the
@@ -3335,6 +3345,10 @@ object Platform {
   def replacePath(path: String): Unit =
     if (tvPath.nonEmpty) tvPath = Some(path) else dom.window.history.replaceState(dom.window.history.state, "", path)
 
+  /** Nothing: the history is the browser's, and a page cannot take an entry out of it. What must not be gone back to is
+    * written over as it is left (`replacePath`). A TV's app keeps no paths. (0.1.119) */
+  def clearPaths(): Unit = ()
+
   /** Forward is the browser's own, as back is. */
   def historyForward(): Boolean = tvPath.isEmpty && {
     dom.window.history.forward()
@@ -3611,6 +3625,11 @@ object Platform {
   def openInstallSettings(): Unit = ()
   def installApp(url: String, progress: Double => Unit, done: Option[String] => Unit): Unit =
     done(Some("Updates install only on Android"))
+  /** Which of the site's own apps are installed on this device, as Chrome on Android says (RelatedAppsAccess): those the
+    * web manifest names in `related_applications` whose app names the site back, both written from the build's
+    * `AppDomains`. None where the browser cannot say. An empty list is no proof that there is none: Chrome answers it in
+    * a private window too, and for an app that does not name the site. */
+  def relatedApps(): everyui.async.Task[Option[List[everyui.RelatedApp]]] = RelatedAppsAccess.installed()
   /** The hardware facts a performance report is read with: none this platform will say. */
   def deviceProfile(): List[(String, String)] = Nil
 

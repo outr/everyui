@@ -6,7 +6,7 @@
 
 ThisBuild / scalaVersion := "3.10.0"
 ThisBuild / organization := "com.outr"
-ThisBuild / version := "0.1.118-SNAPSHOT"
+ThisBuild / version := "0.1.119-SNAPSHOT"
 
 // --- publishing: Maven Central, under the Apache License 2.0 ------------------------------------------------------
 // sbt's own Central Portal support (sbt-pgp signs): `publishSigned` stages a release in localStaging, and `sonaRelease`
@@ -1108,8 +1108,9 @@ lazy val android = (project in file("android"))
     // what the example runs with the app closed (everyui.app.ExampleBackground, demo=background), as an app declares
     // its own: sbt-everyui adds its meta-data, EveryUI's receiver and job service, and their shrinker rules
     everyuiBackground := Some("everyui.app.ExampleBackground"),
-    // the location with the app closed declared (asked for only as the demo's Places are turned on)
-    everyuiLocation := Some(LocationUse(background = true)),
+    // the location with the app closed declared (asked for only as the demo's Places are turned on), and the
+    // service that hears the motion sensors for its visits
+    everyuiLocation := Some(LocationUse(background = true, sensors = true)),
     // the example updates itself (everyui.app.SelfUpdateDemo, demo=selfupdate), from an APK of a higher version code
     everyuiSelfUpdate := true,
     packageApk := {
@@ -1286,7 +1287,8 @@ lazy val webcheck = (project in file("webcheck"))
       .map(n => (file("seo") / "src" / "main" / "scala" / "everyui" / "seo" / n).getAbsoluteFile),
     // the web app's worker, as an app's build writes it (NoticeCheck)
     Compile / unmanagedSources ++= Seq("WebApp.scala", "WebAppManifest.scala", "WebAppIcon.scala", "WebPushText.scala",
-      "WebShareTarget.scala", "WebShareMethod.scala", "WebShareEnctype.scala", "WebShareFiles.scala", "WebShareParams.scala")
+      "AppDomains.scala", "WebShareTarget.scala", "WebShareMethod.scala", "WebShareEnctype.scala", "WebShareFiles.scala",
+      "WebShareParams.scala")
       .map(n => (file("sbt-support") / "src" / "main" / "scala" / "everyui" / "sbt" / n).getAbsoluteFile),
     strictCheck := Def.uncached {
       val root = (ThisBuild / baseDirectory).value

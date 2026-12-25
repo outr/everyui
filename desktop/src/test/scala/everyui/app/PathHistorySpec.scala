@@ -77,6 +77,26 @@ class PathHistorySpec extends AnyWordSpec with Matchers {
       PathHistory.restored(List("/x"), 5).current shouldBe "/x"
       PathHistory.restored(Nil, 0).current shouldBe ""
     }
+    "start afresh at the path showing, its listeners kept and told nothing" in {
+      val history = new PathHistory("/")
+      var heard = List.empty[String]
+      history.listen(p => heard = heard :+ p)
+      history.push("/a")
+      history.push("/b")
+      history.back()
+      history.clear()
+      history.entries shouldBe List("/a")
+      history.index shouldBe 0
+      history.canBack() shouldBe false
+      history.canForward() shouldBe false
+      history.takesBack shouldBe false
+      history.back() shouldBe None
+      history.forward() shouldBe None
+      heard shouldBe Nil
+      history.push("/c")
+      history.takesBack shouldBe true
+      history.back() shouldBe Some("/a")
+    }
     "tell its listeners the path arrived at" in {
       val history = new PathHistory("/")
       var heard = List.empty[String]

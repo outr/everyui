@@ -18,6 +18,9 @@ trait ComposerInput {
   def inFocus: Val[Boolean]
   /** How tall its lines ask it to be, its room about them with them. */
   def lines: Val[Double]
+  /** Where its words stand in it, where that is not the room a composer's field has (`ComposerGeometry.fieldPad` on every
+    * side): what the suggestion is drawn by, in the words' place. */
+  def inset: Option[ComposerInset] = None
   /** Whether it is being typed in (the caret in it; where the keyboard is on the screen, that up). */
   def editing: Boolean
   /** It given the focus to type in, the keyboard up where it is on the screen. */

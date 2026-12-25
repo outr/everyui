@@ -30,7 +30,7 @@ BUNDLE=com.outr.everyui
 SIM_NAME=everyui-ios-check
 SIM_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
 OPT=${EVERYUI_SWIFT_OPT:--O}
-LOW="nice -n 19 taskpolicy -b"
+LOW="nice -n 15"
 FAILED=0
 LOGS="$HERE/logs"
 rm -rf "$LOGS"
@@ -143,21 +143,31 @@ lacks() {
 }
 
 # A page of the web, for the cookies: sandbox.html served on the Mac's 127.0.0.1 (the simulator's too) with a cookie of
-# its own, one connection at a time, by nc (the app's own pages are of `everyui-page:`, a scheme WebKit keeps no cookies
-# for: `document.cookie` is "" there, sandboxed or not, which WebKit's "cookie-averse" documents answer before it looks
-# at the origin)
+# its own, by perl, each connection in a process of its own: WebKit may open one it asks nothing on, and a server that
+# took one at a time (nc) then never answered the page (the app's own pages are of `everyui-page:`, a scheme WebKit keeps
+# no cookies for: `document.cookie` is "" there, sandboxed or not, which WebKit's "cookie-averse" documents answer before
+# it looks at the origin)
 PORT=$((18000 + $$ % 1000))
 serve() {
-  local length
-  length=$(wc -c < src/sandbox.html | tr -d ' ')
-  while true; do
-    { printf 'HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nSet-Cookie: everyui-sandbox-secret=seen; Path=/\r\nContent-Length: %s\r\nConnection: close\r\n\r\n' "$length"
-      cat src/sandbox.html; } | nc -l 127.0.0.1 $PORT > /dev/null 2>&1 || break
-  done
+  PORT=$PORT exec perl -MIO::Socket::INET -e '
+    $SIG{CHLD} = "IGNORE"; $SIG{PIPE} = "IGNORE";
+    open(my $f, "<", "src/sandbox.html") or die "no page: $!"; binmode $f; local $/; my $page = <$f>; $/ = "\n";
+    my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => $ENV{PORT}, Listen => 16, ReuseAddr => 1)
+      or die "no server: $!";
+    while (1) {
+      my $c = $s->accept or next;
+      if (fork) { close $c; next; }
+      my $asked = 0;
+      while (my $line = <$c>) { $asked = 1; last if $line =~ /^\r?\n$/; }
+      print $c "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n",
+        "Set-Cookie: everyui-sandbox-secret=seen; Path=/\r\nContent-Length: ", length($page), "\r\nConnection: close\r\n\r\n", $page if $asked;
+      close $c;
+      exit;
+    }'
 }
 serve &
 SERVER=$!
-stop_server() { kill $SERVER 2> /dev/null; pkill -f "nc -l 127.0.0.1 $PORT" 2> /dev/null; }
+stop_server() { kill $SERVER 2> /dev/null; }
 trap stop_server EXIT
 
 # --- the sandboxed page: the app's own with allow-scripts alone, then with allow-same-origin; the web's with

@@ -1,7 +1,7 @@
 package everyui.background
 
 import everyui.async.Task
-import everyui.location.{VisitEvent, Visits}
+import everyui.location.{Fixes, GeofenceEvent, Geofences, VisitEvent, Visits}
 import everyui.render.BackgroundAccess
 import everyui.update.UpdateEvent
 
@@ -28,6 +28,7 @@ object Background {
     BackgroundAccess.registered()
     Work.resume()
     Visits.resume()
+    Geofences.resume()
   }
 
   /** `app` made ready, once a process: the platform's, where the app's `main` may not run. */
@@ -43,10 +44,10 @@ object Background {
     started = None
   }
 
-  /** Work `key` run by the app, or Failed where no `BackgroundApp` was made ready; the visits' own work by them
-    * (`Visits`). */
+  /** Work `key` run by the app, or Failed where no `BackgroundApp` was made ready; the visits' and the places' own work
+    * by them (`Fixes`). */
   private[everyui] def work(key: String, data: Map[String, String]): Task[WorkResult] =
-    if (key == Visits.workKey || key == Visits.checkKey) Visits.fix()
+    if (key == Visits.workKey || key == Visits.checkKey) Fixes.work()
     else started match {
       case Some(a) => a.onWork(key, data)
       case None =>
@@ -77,6 +78,9 @@ object Background {
     started.map(_.onRestart(reason)).getOrElse(Task.unit)
 
   private[everyui] def visit(event: VisitEvent): Task[Unit] = started.map(_.onVisit(event)).getOrElse(Task.unit)
+
+  private[everyui] def geofence(event: GeofenceEvent): Task[Unit] =
+    started.map(_.onGeofence(event)).getOrElse(Task.unit)
 
   private[everyui] def update(event: UpdateEvent): Task[Unit] = started.map(_.onUpdate(event)).getOrElse(Task.unit)
 }

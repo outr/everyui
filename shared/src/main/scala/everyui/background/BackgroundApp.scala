@@ -1,7 +1,7 @@
 package everyui.background
 
 import everyui.async.Task
-import everyui.location.VisitEvent
+import everyui.location.{GeofenceEvent, VisitEvent}
 import everyui.push.{DataPushNotice, PushAction, ReplyOutcome}
 import everyui.update.UpdateEvent
 
@@ -102,6 +102,10 @@ trait BackgroundApp {
     * makes it is heard (in the visits' work, or a fix another app asked for), held as that is; on an iPhone as the
     * system wakes the app for it. Nothing by default. */
   def onVisit(event: VisitEvent): Task[Unit] = Task.unit
+
+  /** The person arrived at a place the app named, or left it (`everyui.location.Geofences`), app open or closed: held
+    * as a visit is. Android's. Nothing by default. (0.1.119) */
+  def onGeofence(event: GeofenceEvent): Task[Unit] = Task.unit
 
   /** What becomes of an update of the app itself (`everyui.update.SelfUpdate`), app open or closed: it is ready and waits
     * for the app not to be in use, the person must be asked with the app in front (post a notice whose tap opens the app

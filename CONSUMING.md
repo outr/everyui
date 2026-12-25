@@ -2786,9 +2786,24 @@ LatLngBounds.around(parcels.flatMap(_.ring)).foreach(b => map.fitBounds(b, paddi
   that leaves the view before it was asked for is never asked for; one not yet come shows the nearest tile above it
   drawn larger (or those below it), so a zoom never blanks; `tileCache` (256) that came are kept, the longest unused
   let go first. Past the source's `maxZoom` its closest tiles are drawn larger.
+- **Tiles that fail** (0.1.119). One is asked for again as a picture is (`PictureLoad`: after 2, 5, 15, 30 and 60 s,
+  then every 5 minutes, and at once as the network or the app comes back), while the view wants it and the map is on the
+  screen; one the view has left waits until it is back. One the platform is sure is not there (a 404 or 410) is given up
+  after `PictureLoad.missingRetries` more tries. `tileProblems` (a `Val[Int]`) is how many tiles of this view have failed
+  and not come, 0 where all is well; `tileFailed` (a `Channel[TileProblem]`) hears each failed try: `tile`, `address`,
+  `status` (an `Option[Int]`), `tries` and whether it is `retrying`. The status is the server's on Android, Qt and Apple's
+  (403 for a key refused, 429 for too many); on the desktop it is None for a 404 or 410 (the JDK gives no number there, and
+  it is taken as not there); **on the web and a Roku it is always None**: an `<img>` and a Poster say only that they failed.
+  `map.tileProblems.attach(n => notice @= (if (n > 3) "The map may be out of date" else ""))`
 - **Credit and scale.** The source's `attribution` is always shown in the bottom right (a link where it has one);
-  OpenStreetMap's licence requires it. The scale bar (`scaleBar`) shows a round distance at the middle of the view, in
-  metres or, with `imperial`, feet and miles.
+  OpenStreetMap's licence requires it. `map.attribution` (`Var[String]`, 0.1.119) is that line: the source's until the app
+  says another, for a provider whose credit depends on what is in view, and no tile is asked for again as it changes:
+  `map.attribution := credits.lineFor(map.bounds(), map.zoom())`. A long one wraps. The scale bar (`scaleBar`) shows a
+  round distance at the middle of the view, in metres or, with `imperial`, feet and miles.
+- **The provider's mark** (0.1.119). `mark` (`Var[Option[Component]]`) is a logo in the bottom left, at its own size (give
+  it the height the provider asks, 16 to 19 pixels for Google's), 10 pixels clear at its sides and top and 5 under it: the
+  scale bar and a legend there move above it, the credit stops short of it, and nothing is drawn over it. `markLabel` names
+  it to a screen reader where the component has no name of its own.
 - **Shapes.** `MapShape(key, rings, closed, style, label, hits, from, until)`, or `MapShape.polygon(key, ring, style)`
   and `MapShape.line(key, points, style)`. A polygon's rings fill by the nonzero rule, so a ring wound the other way (a
   GeoJSON hole) is a hole. `MapStyle(fill, stroke, width, opacity, dash)`: the width in pixels of the screen at every
@@ -2805,6 +2820,33 @@ LatLngBounds.around(parcels.flatMap(_.ring)).foreach(b => map.fitBounds(b, paddi
   `MarkerFeature`, `ShapeFeature` or `ClusterFeature`, each with the app's `key`. Markers are found by their box,
   polygons anywhere inside, lines within `slop` (4) pixels. A feature's `label` shows in a tip as the pointer rests on
   it (`tips`). `featureAt(x, y)` asks directly. `hits = false` leaves a feature to the eye alone.
+- **By the keys and a screen reader** (0.1.119). The map is a group named by `label` ("Map" unless the app says what it is
+  of). Tab goes to the map, then to what is on it, one stop for all of it, then to the zoom buttons. On its features Right
+  and Down go to the next, Left and Up to the one before, Home and End to the first and last; each is said by its `label`
+  (else its component's words), brought into view and ringed, and Enter is `clicked` with it, exactly as a press (at the
+  marker's place, or the middle of a shape's box). Left before the first goes back to the map, which pans; past the last the
+  key leaves, so a map holds nobody. `order` is `MapOrder.AsGiven` (the markers, then the shapes), `ByPlace` (as a page is
+  read) or `ByKey(keys)`. A cluster says how many markers it has, and Enter opens it. The focus stays through a zoom, a
+  marker given again or gathered into a cluster: it follows the app's key; if that is gone it goes to what took its place,
+  and to the map itself where nothing is left. A click of the pointer still leaves the focus on the map, with no ring.
+  `focusFeature(key)` goes to one from code (false where the zoom shown has none of that key), `focusedFeature` says which
+  has it, and `featureKeys` (`MapView.featureKeys` for every map) rebinds the keys.
+  On a **remote** OK on the map still clicks its middle; Play/Pause goes to the features and back (`map.canvas.keys`
+  "map.toFeatures", `featureKeys` "map.toMap"), Left and Right go through them, and Up and Down leave the map by the
+  layout's or the screen's stated ways, as from the map itself. An app without that key gives a button calling
+  `focusFeature()`.
+- **The one picked** (0.1.119). `selected` (`Var[Option[String]]`) is a marker's or a shape's key: drawn over its
+  neighbours, found first, never gathered into a cluster, and said as the current one. Set by the app, it is brought into
+  view (a shape whole), as soon as there is one of that key; set while `clicked` is heard, nothing moves. The app draws how
+  it looks: `map.clicked.attach(c => map.selected @= c.feature.map(_.key))`.
+- **Heat** (0.1.119). `heat @= Some(MapHeat(calls.map(c => HeatPoint(c.at, c.count))))` draws where there is much of
+  something as a smooth translucent field over the tiles, under the shapes and the markers. `MapHeat(points, radius, full,
+  colours, opacity, from, until)`: each point warms `radius` (28) pixels round it at every zoom; `full` is the weight in one
+  place drawn in the last colour, or None for the most there is anywhere at that zoom, so a pan changes no colour but a zoom
+  may; `colours` run from the least to the most (yellow to a dark red). It is worked out on the device, on a grid, and
+  outlined at 16 levels: once for the view and a quarter more round it, and again only past that or at each quarter of a
+  zoom. It is for the eye alone: say what it shows in words too. A **Roku, an iPhone, an iPad and an Apple TV**, which draw
+  only rectangles, show it as squares some 20 pixels across in six shades, not as a smooth field.
 - **Legend.** `legend` is any component, shown over the map in `legendCorner` (`MapCorner.TopLeft` by default), clear
   of the buttons, the credit and the scale bar.
 
@@ -5582,6 +5624,16 @@ Platform.leaveGuardWhile(unsaved)   // a Var[Boolean]
   as it was.
 - **Roku, Apple TV**: nothing is asked; the guards are kept nowhere.
 
+**Leaving as Back does (`Platform.leaveApp()`, 0.1.119).** For an app that answers Back itself on some screen, or has a
+control that leaves: the app goes as Back from its first screen takes it, and is not ended (`Platform.quit` ends it). It
+returns whether the app is left so on this platform, true even where the person is asked and stays.
+
+- **Android**: to the background, still running (`moveTaskToBack`), asked first while a guard answers true.
+- **A TV's browser app (webOS)**: the way the TV has (its launcher, or its own exit prompt), as an untaken Back there;
+  no guard is asked.
+- **Web, desktop, Roku, Apple TV, iPhone and iPad**: nothing, and false. Back leaves no desktop window
+  (`everyui.Window.close` closes one), and the others give an app no way to leave by itself.
+
 The dialog's words are EveryUI's (`Words.leaveTitle`, `leaveMessage`, `leave`, `stay`, in its eleven languages);
 `Words.add` rewords them. A guard that throws answers false, so the app can always be left. `demo=leave` in the
 example app tries it: `guard=on` or `guard=off`, F and C to set and clear a flag's guard, G to add a guard, R to remove
@@ -6057,8 +6109,10 @@ chords a browser keeps for itself in a tab (Ctrl+T, Ctrl+N, Ctrl+Tab and others)
 the browser's own choice and changes between browsers, so try the chords the app relies on in the installed window.
 
 **More of the manifest.** `WebAppManifest` types what EveryUI writes (id, name, short_name, description, start_url,
-scope, display, theme_color, background_color, icons, and share_target where `shareTarget` is given). Anything else
-the manifest can say is the app's, as fabric JSON, without waiting for EveryUI to type it:
+scope, display, theme_color, background_color, icons, share_target where `shareTarget` is given, and
+related_applications where `domains` name an Android app: [Whether the app is
+installed](#whether-the-app-is-installed-platformrelatedapps)). Anything else the manifest can say is the app's, as
+fabric JSON, without waiting for EveryUI to type it:
 
 - `extra` adds members EveryUI does not write, after its own (by name). One EveryUI writes fails the build, so a
   member EveryUI comes to write later is never written twice or silently lost.
@@ -7511,11 +7565,13 @@ or a compact size's tap left on the whole widget once it was drawn larger).
 A kind can offer settings, each a choice of one option kept for each placed widget: its text size, how far ahead a
 calendar looks. `WidgetKind.settings` is a `Vector[WidgetSetting]`, each
 `WidgetSetting(key, label, options, default, note)` with its `WidgetSettingOption(key, label)`s; the configure screen
-shows each as a row of chips, one lit, after the choices and before "Counts only", with `note` under it. What was
+shows each as chips, one lit, after the choices and before "Counts only", with `note` under it (more than six as a list
+of rows, 0.1.119). What was
 chosen is kept with the widget's setup (`WidgetSetup.settings`, by the setting's key), and `content` and `action` are
 handed every one of the kind's settings in `WidgetRequest.settings`: the option chosen where it is still offered, the
 setting's default where none was (a widget placed with its configure screen passed by, or kept before the kind offered
-the setting) or the option chosen has since been taken away (`WidgetSetup.settled`).
+the setting) or the option chosen has since been taken away (`WidgetSetup.settled`). Options that are the person's own
+data are asked for as the screen opens ([below](#settings-that-are-the-persons-own-data-01119)).
 
 `WidgetNode.Scaled(scale, node)` multiplies the size of every `Text` within it, a list's rows (which grow with their
 words) and its empty words included, by `scale`, held to 0.5..2 (`WidgetNode.leastScale`, `mostScale`); a `Scaled`
@@ -7620,6 +7676,43 @@ if (Widgets.canPin) Widgets.pin("chat", WidgetSetup("chat", Set("ada"), countsOn
   before. `WidgetRequest.choices` then never has more than one: the first offered of several `defaults`, and one of those a
   widget kept from when its kind took many.
 - **`WidgetRequest.textScale`** is the device's text size, 1 as it comes: a kind that reckons what fits allows for it.
+
+#### Settings that are the person's own data (0.1.119)
+
+A setting's options can be asked for as the configure screen opens, as the kind's `choices` are: the person's workspaces,
+their lists, which are made, renamed and deleted while the kind stays as it was registered.
+
+```scala
+val workspace = WidgetSetting.asked("workspace", "Workspace",
+  () => account.workspaces.map(_.map(w => WidgetSettingOption(w.id, w.name, Some(WidgetPicture.Url(w.logo))))),
+  note = "Where its chats start")
+WidgetKind("chat", ..., single = true, settings = Vector(workspace))
+
+def draw(request: WidgetRequest): Task[WidgetNode] = account.kept.map { all =>
+  request.chosen.get("workspace") match {
+    case None => face(all.home)                                   // never chosen
+    case Some(id) => all.workspaces.find(_.id == id).map(face).getOrElse(gone)   // chosen, and since deleted
+  }
+}
+```
+
+- **`WidgetSetting.asked(key, label, options, default = "", note = "")`** takes a `() => Task[Vector[WidgetSettingOption]]`.
+  A widget is drawn without asking for them, so `WidgetRequest.settings` has the key chosen as it was kept, whether or not it
+  is still offered, and `default` where none was. A setting with a plain `Vector` of options is as it was.
+- **`WidgetRequest.chosen`** has the options chosen alone, by the setting's key, as they were kept, for settings of both
+  sorts: one never chosen is not in it, and one no longer offered still is. A widget kept before the setting has none.
+- In the configure screen an option no longer offered leaves none lit, and Done keeps it as it was until another is
+  chosen. Where none was ever chosen and `default` is none of the options, Done keeps none.
+- **While they load** the screen says "Loading…" in their place, for the `choices` too, and can be left with Cancel. Done
+  waits for the choices, but not for a setting's options. Where the Task throws as it is started, or has not answered
+  within 10 seconds, the screen says it could not be loaded, with a button to ask again; an answer later than that is
+  still shown. The Task is started on the thread that draws, as the app's own are, so work that takes a while belongs in
+  `Task.off`, or a request.
+- **`WidgetSettingOption(key, label, picture)`** has a picture beside its label, as a choice has.
+- **Up to six options are chips**, on as many lines as they need. More than six, any with a picture, or one too long for the
+  screen, are a list of rows with a radio button each, for a plain setting too.
+- **The screen opens at what is chosen**: scrolled to the choice where it is out of view (the setting's option, for a kind
+  that offers no choices), and with the focus on it where the keys or a remote move the focus.
 
 ## Shortcuts on the launcher (`everyui.launcher`, 0.1.116)
 
@@ -7770,6 +7863,8 @@ answers), nine and a half minutes for work, which is then tried again.
   is put back here. Scheduled work needs nothing.
 - **Visits** (`onVisit(VisitEvent.Arrived | Departed)`): the places the device stays at, once the app has started
   `everyui.location.Visits` with the person's leave ([With the app closed](#with-the-app-closed-locationpermitbackground-visits)).
+- **Places to come** (`onGeofence(GeofenceEvent.PlaceEntered | PlaceLeft)`): the places the app has named to
+  `everyui.location.Geofences` ([Places to come](#places-to-come-geofences-01119)).
 - **Settings pages** (`everyui.SystemSettings.open(SettingsPage.App | AppNotifications | AppLocation |
   UnusedAppRestrictions | DeviceLocation)`), answered as the person comes back, and
   `SystemSettings.unusedAppRestrictions`: whether Android may take the app's permissions away and stop its work after
@@ -8010,11 +8105,80 @@ everyuiLocation := Some(LocationUse(background = true, purpose = "To record the 
   would wake the app sooner; a fix rougher than twice the radius (an approximate location) cannot start a stay. The
   passive request is put back as the device starts again or the app is updated (EveryUI's BOOT_COMPLETED and
   MY_PACKAGE_REPLACED receiver, which `everyuiBackground` declares), and as the app registers its `BackgroundApp`.
+- **Noticing short stops on Android** (0.1.119). By default a position is fixed every 15 minutes, so a
+  shorter stop is caught only as the fixes happen to fall. Two options look closer, together or apart, for an app whose
+  people want it:
+  - `VisitOptions(fine = true)` fixes a position (the network's, not the satellites') about every two minutes from the
+    moment the device leaves a place until it has arrived at the next, however long the way. It is asked for by an
+    inexact alarm (`setAndAllowWhileIdle`, no permission), not by a request for updates every two minutes, which Android
+    holds to about two an hour for an app in the background. Android may stretch it: an alarm gathers with others for
+    some minutes, goes off in deep Doze at most about seven times an hour, and an app not used lately has ten an hour,
+    then two, then one.
+  - `VisitOptions(notice = Some(VisitNotice("Noting places", "Until you turn it off")))` has the motion sensors heard:
+    significant motion (or motion detect) to tell that the device moves off, and stationary detect, where there is one,
+    to tell that it has stopped (without it, the motion sensor silent for two minutes does). **Since Android 9 an app in
+    the background is handed no sensor's events unless it runs a foreground service**, so this runs one, of the
+    "location" type, which shows the notice for as long as the visits run. It needs
+    `LocationUse(background = true, sensors = true)` in the build, which declares it with FOREGROUND_SERVICE and
+    FOREGROUND_SERVICE_LOCATION (neither asks the person anything, and without `sensors` neither is there); Google Play
+    wants a declaration of what it is for. No permission for physical activity is asked for: the step detector, which
+    needs one, is not used.
+
+    With them, a position is fixed a minute after the device stops, and the stay is taken to begin as it stopped; again
+    as the stay would be long enough (`minMinutes` and half a minute); and none while it then lies still, but for one
+    every two hours in case the sensor missed it leaving. As it moves, a position is fixed after two minutes, then
+    after 4, 8 and 15 while it is still at the place (somebody walking about at home), and a departure is dated from
+    when it moved off. On the way the quarter-hourly fix goes on, unless one was fixed in the ten minutes before.
+
+    Without the service in the manifest, on a device with no motion sensor that wakes it, or where Android has ended the
+    service and does not let it start again (from Android 12 it may start only from the app open, the device started or
+    the app updated), the visits go on as by default. The person may turn the notice off, or from Android 14 swipe it
+    away: the service runs on.
+- **What the visits know**: `Visits.current` is the visit the device is on (None on its way, or before it has stayed long
+  enough), and `Visits.lastHeard` when the last position was fixed, so an app can say that the phone went quiet: the
+  location off, the app stopped. Where the sensors say it lies still, two hours without one is as it should be.
 - **An iPhone's visits** are the system's own (CLVisit), which wake the app as they happen; `VisitOptions` are not
-  used there. (Written for iOS, not yet built on a Mac.)
+  used there, and `Visits.current` is the last one told of that has not ended. (Written for iOS, not yet built on a Mac.)
 - **Testing on an emulator**: `adb shell pm grant <package> android.permission.ACCESS_BACKGROUND_LOCATION` gives it
   (with the fine location granted first), `adb emu geo fix <longitude> <latitude>` moves the device, and
   `adb shell cmd jobscheduler run -f <package> <id>` runs the visits' work (key `everyui.visits`) now.
+
+### Places to come (`Geofences`, 0.1.119)
+
+`Geofences` watches places the app names, for a reminder as the person comes to one or leaves it, with the app open or
+closed. It wants what the visits want (`Location.permitBackground` given, `LocationUse(background = true)`, a
+`BackgroundApp`), asks for nothing by itself, and runs with or without them. Android's; `supported` is false elsewhere,
+an iPhone among them, and `add` answers false.
+
+```scala
+Geofences.add(Geofence("shop:42", 51.5033, -0.1196, radius = 200.0))   // an id again replaces its place
+Geofences.all; Geofences.inside; Geofences.remove("shop:42"); Geofences.clear()
+
+// in the app's BackgroundApp
+override def onGeofence(event: GeofenceEvent): Task[Unit] = event match {
+  case GeofenceEvent.PlaceEntered(place, position) => Task {
+    Geofences.remove(place.id)      // a reminder is told once
+    Reminders.show(place.id)
+  }
+  case GeofenceEvent.PlaceLeft(place, position) => Task.unit
+}
+```
+
+- The places are kept, and watched again as the app starts, the device starts or the app is updated. An app the person
+  has force-stopped hears nothing until it is opened. Where the location with the app closed is taken back nothing is
+  watched, quietly, and the places are kept for when it is given again and the app starts.
+- **Arriving** takes a position within the radius that is not rougher than twice it; a place the device is at as it is
+  named is told as entered. **Leaving** takes one beyond the radius by 50 metres, or by the position's own accuracy
+  where that is more, so a phone at the edge does not come and go. Give a radius of 100 metres or more.
+- **How often it looks.** It hears the positions the visits hear, and one fix serves both. Its own are due as the device
+  could have reached the nearest place's edge at 180 km/h: 90 km away, in half an hour; two hours at the most. Near by, it
+  is every 15 minutes while the last two positions say the device is still, and every 3 while they say it moves (by the
+  same inexact alarm as `fine`); none while the visits' motion sensor says that it lies still. So an arrival is told some
+  minutes late, up to a quarter of an hour or so after a time at rest near by, and a place only driven through may not
+  be told at all.
+- Android's own `LocationManager.addProximityAlert` is not used: with the app in the background it looks no more than
+  twice an hour, on top of the visits' own fixes, takes a rough position for being there, and is forgotten at a restart
+  as well.
 
 **Google Play's policy.** An app that declares ACCESS_BACKGROUND_LOCATION is reviewed for it: the Play Console's
 location permissions declaration (what the feature is, why it needs the location with the app closed, and a short
@@ -10949,6 +11113,8 @@ for again.
 - **Not there**: where the platform can tell the server said 404 or 410 (or there is no such file), the picture is asked
   for only `PictureLoad.missingRetries` (3) times more, then given up until its address changes or the app comes back
   to the front. Where it cannot tell, every failure is taken as one that may pass.
+- **Why** (0.1.119): `PictureLoad.statusOf(address)` is the HTTP status its latest try was refused with, on Android, Qt,
+  Apple's and the desktop (but for a 404 or 410 there); None on the web and a Roku, which cannot tell.
 - **The address as it is**: EveryUI adds nothing to it (no cache-buster), so an app's own retry that adds one (`&r=<n>`)
   can go. Each try is a new load by the platform's loader, none of which keeps a failure: a new `<img>` on the web
   (the browser asks again after an error; its HTTP cache answers a 404 only where the server's headers let it keep
@@ -11924,6 +12090,17 @@ Platform.onLaunch(params => params.get("open").foreach(path => App.openLink(path
   activity taken away to make room, an app whose manifest launches another), it is told the same, once; one made again
   from its saved state or brought back from the recent apps is not, its intent having been told already. A sign-in's
   redirect is the sign-in's, not a launch.
+  A launch after Android ended the process and kept its task (0.1.119): one that says where to go, with a `path` (an
+  icon's, a widget's, a tile's, a notification's) or a link (its data), is a cold launch. The app starts at that path
+  alone, the last run's paths dropped and their screens never built, so Back leaves it; `launchArg` reads the new
+  intent as the app starts, and neither `Platform.onLaunch` nor `Push.opened` is told of it, as for any launch the app
+  starts with. Before 0.1.119 the old paths came back with the new one after them. The launcher's icon, or a return
+  from the recent apps, goes on where the last run was, as before, and a new intent with neither a path nor a link is
+  told to `onLaunch`. To know which it is, Android has to hand over the new intent first, so where an activity is made
+  again from its saved state in a new process, `run` is called as it hears of the new intent (inside
+  `super.onNewIntent`), or as it is resumed where there is none, rather than in `onCreate`, in the same turn of the main
+  thread. An activity class that overrides `onNewIntent` calls `super` first, as before; one that overrides `onCreate`
+  or `onStart` and uses what `run` built does so in `onResume`, after `super.onResume()`.
 - **webOS**: the TV launching the running app again (`webOSRelaunch`), with parameters (`ares-launch --params`, a
   deep link from the TV's home); the app chosen again in the launcher, with none, is not a launch. One with a
   `contentId` also goes to `Platform.onDeepLink`, as on a Roku (LG webOS TVs, above).
@@ -12057,7 +12234,11 @@ These cover what a web app would otherwise reach the browser for directly, so th
   - **Web**: the window's `focus` and `blur`. Focus moving into one of the page's own frames, such as a `WebView`,
     does not count as leaving.
   - **Desktop**: the stage's focus.
-  - **Android**: the activity's window focus.
+  - **Android**: the activity's window focus. From 0.1.119 `windowFocused()` is false until Android gives the window
+    the focus, a moment after the app starts, and `onFocus` is told of that first focus too (it was true from the start,
+    and the first focus told to nobody). A field told to edit before then (`InputView`, a composer's `edit()`), whose
+    keyboard Android refuses, has it asked for again once the window has the focus, if it is still being typed in: not
+    a read-only field, not on a television, and not a keyboard the person has put away.
   - **Roku and Apple TV**: the same as `onResume` and `onAway`.
 
   `Platform.windowFocused()` asks the same now: the web's `document.hasFocus()`, the desktop stage's focused state, the
@@ -12091,7 +12272,13 @@ These cover what a web app would otherwise reach the browser for directly, so th
     it is where Back returns to.
   - `historyBack()` and `historyForward()` step to the entry before or after, set `Platform.path`, and tell the
     `onPath` listeners. They return false where there is none.
-  - It keeps the last 100 entries. On Android it survives the activity being made again (its saved state).
+  - It keeps the last 100 entries. On Android it survives the activity being made again (its saved state), and from
+    0.1.119 a launch that says where to go starts it afresh where the process had ended (Launches, below).
+  - `Platform.clearPaths()` (0.1.119) starts it afresh at the path showing, as at a launch there: nothing to go back or
+    forward to, and `canGoBack` false. The app is told nothing, its path being the same. `ScreenManager.clearHistory`
+    is its other half: that forgets the screens and leaves the paths, so an app that uses both calls both. On the web it
+    does nothing: a page cannot take entries out of the browser's history, so write over the one that must not be gone
+    back to as it is left (`replacePath`). Roku, Apple TV and a TV's browser app keep no paths, so nothing there either.
   - A Back that nothing in the app took (no dialog, menu, focused component or keymap) goes back one entry before it
     leaves the app, but only for an app that listens to its path (`Platform.onPath`) and has an entry to go back to.
     Otherwise Back leaves the app as before, asking first while it is guarded. On Android this applies to the Back
@@ -12474,6 +12661,55 @@ WellKnown.answer(webRoot, path) match {
 NaboTV would name `nabo.tv` with the Play signing key's fingerprint and the Apple app's id; a site with no app
 (matthicks.com) needs only `changePassword`, if it has such a page. The same association lets the Android app use the
 site's passkeys (below).
+
+### Whether the app is installed (`Platform.relatedApps`)
+
+A page of a site that also has an Android app can ask whether the app is already on the device, and not offer it again.
+`Platform.relatedApps()` is a `Task[Option[List[RelatedApp]]]`, each with its `id` (the package) and `version` (its
+version name, "" where the browser gives none). It is `None` where the browser cannot say: one without
+`navigator.getInstalledRelatedApps`, a page not over https, a page in a frame, any refusal or error, and every platform
+but the web.
+
+Both sides have to name each other, and the same `AppDomains` (above) writes both:
+
+```scala
+// the web app's build
+WebApp.write(out, WebAppManifest("Example", icons = icons, domains = Some(domains)), version)
+// the Android app's build
+IO.write(androidRes / "values" / "asset_statements.xml", domains.assetStatementsXml)  // with androidManifestMeta
+
+// the page
+Platform.relatedApps().map { apps =>
+  if (!apps.exists(_.exists(_.id == "com.example.app"))) offerTheApp()
+}.start()
+```
+
+- **The site names the app** in its web app manifest, which the page has to link: `related_applications` holds
+  `{"platform": "play", "id": "com.example.app"}`. `prefer_related_applications` is not written, so the browser goes on
+  offering the web app for install. Without `domains`, or with no `androidPackage`, the manifest is as it was.
+- **The app names the site** in the `asset_statements` it is built with: a statement whose `target` is
+  `{"namespace": "web", "site": "https://example.com"}`. Chrome compares the page's scheme, host and port with it
+  exactly, so `www.example.com` is a domain of its own to list. It reads the app's own statements and follows no
+  `include`, so `assetStatementsXml` now writes each site outright beside its `include`: **an app built before this is
+  not seen until it is updated**. The site's `assetlinks.json` and the fingerprints play no part in this answer.
+- **Installed from outside the Play Store**: `platform` is "play" all the same. Chromium's code asks Android for the
+  package and its statements and nowhere looks at which store or installer put it there, and Chrome's documentation
+  speaks of installing the app on the device or through other distribution platforms. No page says outright that a
+  sideloaded app is answered for, and it has not been tried on a device here.
+- **An empty list is not a no.** Chrome answers `Some(Nil)` in an Incognito window, installed or not, and for an app that
+  does not name the site. Take an app in the list as installed, and anything else as not known.
+- **Which browsers**: Chrome on Android, 80 and later. Chrome on a computer has the function too (Windows from 85, the
+  others from 140) and answers `Some(Nil)` for an Android app. Other Chromium browsers on Android may have it; that is
+  not confirmed.
+- **Three at most**: Chrome on Android looks at the first three entries of `related_applications` alone. An app that
+  lists more (its installed web app, a Windows app) gives the whole list in `overrides`; an entry of the browser's
+  answer with no id is left out.
+
+Sources: [Chrome's documentation](https://developer.chrome.com/docs/capabilities/get-installed-related-apps), the
+[explainer](https://github.com/WICG/get-installed-related-apps/blob/main/EXPLAINER.md), and Chromium's
+[InstalledAppProviderImpl.java](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/components/installedapp/android/java/src/org/chromium/components/installedapp/InstalledAppProviderImpl.java)
+and [installed_app_controller.cc](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/third_party/blink/renderer/modules/installedapp/installed_app_controller.cc),
+read on 2026-12-25.
 
 ### Passkeys (`everyui.passkey`)
 

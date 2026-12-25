@@ -33,6 +33,6 @@ object MapFeature {
 
   /** Markers drawn as one (`MapCluster`): which they are, and the box they are in. */
   case class ClusterFeature(key: String, markers: Vector[MapMarker], bounds: LatLngBounds) extends MapFeature {
-    def label: String = markers.length.toString + " here"
+    def label: String = MapWords.here(markers.length)
   }
 }

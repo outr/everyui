@@ -41,7 +41,7 @@ BUNDLE=com.outr.everyui
 SIM_NAME=everyui-ios-input
 SIM_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
 OPT=${EVERYUI_SWIFT_OPT:--O}
-LOW="nice -n 19 taskpolicy -b"
+LOW="nice -n 15"
 FAILED=0
 LOGS="$HERE/logs"
 rm -rf "$LOGS"

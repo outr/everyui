@@ -384,6 +384,8 @@ class Composer(onSend: Draft => Unit,
   def input: ComposerInput = current()
   // whether the field is the rich one: asked for, and never on a remote
   private val richOn: Val[Boolean] = own(Val(rich() && !remote))
+  // where the words of the field written in stand in it
+  private val inset: Val[ComposerInset] = own(Val(current().inset.getOrElse(ComposerInset(fieldPad, fieldPad))))
   // the rich field, once it is first asked for
   private var richMade: Option[ComposerRichField] = None
   // its toolbar over the line, made with it
@@ -498,9 +500,11 @@ class Composer(onSend: Draft => Unit,
   // the words it shows behind the field, as tall as they need the field to be
   ghost.content := (if (suggesting() && !asChip) suggestion().getOrElse("") else "")
   ghost.visible := suggesting() && !asChip
-  ghost.size.width := current().view.size.width() - fieldPad * 2.0
-  ghost.position.left := current().view.position.left() + fieldPad
-  ghost.position.top := current().view.position.top() + fieldPad
+  // (in the place of the field's own words: a rich field's surface has no room at its sides)
+  ghost.font.lineHeight := inset().line
+  ghost.size.width := current().view.size.width() - inset().across * 2.0
+  ghost.position.left := current().view.position.left() + inset().across
+  ghost.position.top := current().view.position.top() + inset().down
   field.size.height := {
     val wanted = math.max(field.lines(), if (suggesting() && !asChip) ghost.size.height() + fieldPad * 2.0 else 0.0)
     if (remote) lineHeight else math.max(lineHeight, math.min(maxHeight, wanted))
@@ -594,7 +598,7 @@ class Composer(onSend: Draft => Unit,
   // the line's height: the plain field's own (which makes room for a suggestion), or the rich field's, with room for one
   private val line: Val[Double] = own(Val(current() match {
     case r: ComposerRichField =>
-      val wanted = if (suggesting() && !asChip) ghost.size.height() + fieldPad * 2.0 else 0.0
+      val wanted = if (suggesting() && !asChip) ghost.size.height() + inset().down * 2.0 else 0.0
       math.max(lineHeight, math.max(r.size.height(), math.min(maxHeight, wanted)))
     case _ => math.max(field.size.height(), lineHeight)
   }))

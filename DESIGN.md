@@ -2008,7 +2008,7 @@ galleries do not, and link without it.
 Where the device is (`everyui.location`) comes from the desktop portal's Location, a session the person allows as it
 starts, else GeoClue's client on the system bus. It is opt-in: nothing asks by itself, and declaring a use of it asks
 nothing; only `permit`, `current` and `watch`, which the app calls, start a session (over `Portal`'s buses), and the
-permission is NotAsked until one has this run. No background location and no visits, as on the JavaFX desktop.
+permission is NotAsked until one has this run. No background location, no visits and no places watched, as on the JavaFX desktop.
 PortalSpec checks it against a fake portal on a D-Bus of its own: nothing asked until the app asks, a fix heard, a
 refusal heard as one. GeoClue's too, on a bus of the spec's own standing in for the system's, its Manager, Client and
 Location faked: nothing asked, a fix with its altitude and time, a refusal. The same spec checks the file chooser (its

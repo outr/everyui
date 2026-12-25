@@ -23,6 +23,11 @@ private[render] object Pictures {
   /** Whether the latest download of the picture asked for as `uri` was answered that it is not there: such a picture
     * is asked again only a few times (`everyui.image.PictureLoad`). */
   def notThere(uri: String): Boolean = missingAt.contains(Platform.address(uri))
+  // the HTTP status each address's latest download was refused with, until it is downloaded again
+  private val refusedAt = mutable.Map.empty[String, Int]
+
+  /** The HTTP status the latest download of the picture asked for as `uri` was refused with, where it was. */
+  def refusal(uri: String): Option[Int] = refusedAt.get(Platform.address(uri))
   // the decodes asked of the layer, by their request's number, and what waits for each picture, by its name
   private val decoding = mutable.LongMap.empty[String]
   private val decoded = mutable.Map.empty[String, List[Boolean => Unit]]
@@ -41,11 +46,13 @@ private[render] object Pictures {
     else {
       waiting(at) = List(done)
       missingAt -= at
+      refusedAt -= at
       NetworkBackend.http(HttpCall("GET", at, binary = true, timeout = 30.0)).attempt.map { result =>
         val bytes = result.toOption.filter(r => r.status >= 200 && r.status < 300).flatMap(_.bytes)
         val gone = result.toOption.exists(r => r.status == 404 || r.status == 410)
         Host.after(0.0, () => {
           if (gone) missingAt += at
+          result.toOption.map(_.status).filter(_ >= 400).foreach(s => refusedAt(at) = s)
           def told(name: String): Unit = {
             if (name.isEmpty && !failed.contains(at)) {
               failed += at

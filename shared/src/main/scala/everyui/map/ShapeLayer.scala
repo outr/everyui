@@ -2,6 +2,7 @@ package everyui.map
 
 import everyui.Color
 import everyui.draw.{Drawing, Figure, Path, PathOp}
+import everyui.map.MapFeature.ShapeFeature
 import everyui.spatial.Rect
 
 /** A map's polygons and lines, drawn as one drawing over the layers' frame in pixels of the screen, so they are crisp
@@ -9,12 +10,30 @@ import everyui.spatial.Rect
   * only those that reach into it, each ring thinned to the points a pixel or more apart and cut to the frame where it
   * runs far past it, so a county's outline at a state's zoom is a handful of points and a parcel's edge seen close is
   * not a line a million pixels long. */
-private[map] class ShapeLayer {
+private[map] class ShapeLayer(map: MapView) {
   val drawing: Drawing = new Drawing
   private var all: Vector[ShapeGeometry] = Vector.empty
 
   /** The shapes, laid out in the world. */
   def set(shapes: Vector[MapShape]): Unit = all = shapes.map(ShapeGeometry.of)
+
+  /** What of the shapes drawn at `zoom` the keys can come to, in the order given, those out of view too; and whether
+    * there is anything. */
+  def stops(zoom: Double): Vector[MapStop] = all.filter(g => reached(g, zoom)).map(g =>
+    new MapStop(ShapeFeature(g.shape), g.box, Vector(g.shape.key), g.shape.from, g.shape.until, ""))
+  def reachable(zoom: Double): Boolean = all.exists(g => reached(g, zoom))
+  /** The shape the app calls `key`, drawn at the view's zoom or not. */
+  def stop(key: String): Option[MapStop] = all.find(_.shape.key == key).map(g =>
+    new MapStop(ShapeFeature(g.shape), g.box, Vector(key), g.shape.from, g.shape.until, ""))
+
+  private def reached(g: ShapeGeometry, zoom: Double): Boolean =
+    g.shape.hits && g.shape.rings.exists(_.nonEmpty) && g.shows(zoom)
+
+  // the shape picked, if one is (`MapView.selected`): drawn over the rest, and found first
+  private def isPicked(g: ShapeGeometry): Boolean = map.selected().contains(g.shape.key)
+  private def ordered: Vector[ShapeGeometry] =
+    if (map.selected().isEmpty || !all.exists(isPicked)) all
+    else all.filterNot(isPicked) ++ all.filter(isPicked)
 
   /** How many shapes there are, and how many the last frame drew. */
   def count: Int = all.length
@@ -27,7 +46,7 @@ private[map] class ShapeLayer {
     val sight = frame.world
     var figures: List[Figure] = Nil
     var count = 0
-    all.foreach { g =>
+    ordered.foreach { g =>
       val style = g.shape.style
       val spare = (style.width + 2.0) / frame.scale
       if (g.shows(zoom) && g.box.grow(spare).intersects(sight)) {
@@ -69,9 +88,10 @@ private[map] class ShapeLayer {
     * screen is `pixel` of the world: within `slop` pixels of its line. */
   def hit(x: Double, y: Double, pixel: Double, slop: Double, zoom: Double): Option[MapShape] = {
     var found: Option[MapShape] = None
-    var i = all.length - 1
+    val from = ordered
+    var i = from.length - 1
     while (found.isEmpty && i >= 0) {
-      val g = all(i)
+      val g = from(i)
       if (g.shape.hits && g.shows(zoom) && g.hits(x, y, (slop + g.shape.style.width / 2.0) * pixel)) found = Some(g.shape)
       i -= 1
     }

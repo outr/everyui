@@ -9,6 +9,17 @@ case class Dwell(latitude: Double, longitude: Double, accuracy: Double, since: L
   /** The visit it is, gone where `departed` says when. */
   def visit(departed: Option[Long]): Visit = Visit(latitude, longitude, accuracy, since, departed)
 
+  /** It, the device known to have been there until `until` with no fix that says so (its motion sensor silent till then,
+    * `VisitTracker`), and the arrival that makes, where it is one. */
+  def stayed(options: VisitOptions, until: Long): (Dwell, List[VisitEvent]) = {
+    val longer = copy(last = math.max(last, until))
+    if (!arrived && longer.last - since >= options.minMinutes.toLong * 60000L) {
+      val there = longer.copy(arrived = true)
+      (there, List(VisitEvent.Arrived(there.visit(None))))
+    }
+    else (longer, Nil)
+  }
+
   /** As kept in the app's settings. */
   def written: String = List(latitude.toString, longitude.toString, accuracy.toString, since.toString, last.toString,
     fixes.toString, if (arrived) "1" else "0").mkString(",")
@@ -36,11 +47,8 @@ object Dwell {
           val moved = d.copy(latitude = d.latitude + (position.latitude - d.latitude) / n,
             longitude = d.longitude + (position.longitude - d.longitude) / n,
             accuracy = math.min(d.accuracy, position.accuracy), last = position.time, fixes = n)
-          if (!d.arrived && moved.last - moved.since >= options.minMinutes.toLong * 60000L) {
-            val arrived = moved.copy(arrived = true)
-            (Some(arrived), List(VisitEvent.Arrived(arrived.visit(None))))
-          }
-          else (Some(moved), Nil)
+          val (stayed, said) = moved.stayed(options, position.time)
+          (Some(stayed), said)
         }
         else (begun, if (d.arrived) List(VisitEvent.Departed(d.visit(Some(d.last)))) else Nil)
     }

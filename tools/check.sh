@@ -45,7 +45,7 @@ for arg in "$@"; do
 done
 
 SBT=${SBT:-$(command -v sbt || echo "$HOME/.local/share/coursier/bin/sbt")}
-BSC=${BSC:-/home/mhicks/projects/clients/nabo/app/roku/node_modules/brighterscript/dist/cli.js}
+BSC=${BSC:-/data/storage/everyui-scratch/bsc/node_modules/brighterscript/dist/cli.js}
 CHROME=${CHROME:-$(command -v google-chrome || command -v chromium || echo google-chrome)}
 FREEZE=0.434                      # the moment of youi's reference capture
 LOGS="$ROOT/target/check"

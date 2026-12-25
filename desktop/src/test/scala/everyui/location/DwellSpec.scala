@@ -72,5 +72,23 @@ class DwellSpec extends AnyWordSpec with Matchers {
       VisitOptions.read(options.written) shouldBe Some(options)
       VisitOptions.read("ten,5") shouldBe None
     }
+
+    "keep the options that notice short stops, a notice with an empty line and commas among them" in {
+      options.written shouldBe "10,100.0"
+      val fine = options.copy(fine = true)
+      VisitOptions.read(fine.written) shouldBe Some(fine)
+      val noticed = VisitOptions(5, 75.0, notice = Some(VisitNotice("Places, noted", "", "Places", "/places")))
+      VisitOptions.read(noticed.written) shouldBe Some(noticed)
+      val plain = VisitOptions(notice = Some(VisitNotice("Places")))
+      VisitOptions.read(plain.written) shouldBe Some(plain)
+    }
+
+    "take the device to have stayed until a given time with no fix, which may make an arrival" in {
+      val (dwell, _) = fed(at(0, 0), at(10, 3))
+      dwell.get.stayed(options, 8 * minute) shouldBe ((dwell.get.copy(last = 8 * minute), Nil))
+      val (after, events) = dwell.get.stayed(options, 11 * minute)
+      after.arrived shouldBe true
+      events shouldBe List(VisitEvent.Arrived(after.visit(None)))
+    }
   }
 }

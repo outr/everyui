@@ -4,8 +4,10 @@ import fabric.*
 
 /** What a browser needs to offer a web app for install, and to run it in a window of its own: the manifest's fields.
   *
-  * `shareTarget` makes the installed app a share target (`WebShareTarget`). Anything else a manifest can say is the
-  * app's to add as JSON (fabric's), so a member EveryUI does not type is never waited for:
+  * `shareTarget` makes the installed app a share target (`WebShareTarget`). `domains`, the `AppDomains` that write the
+  * app's asset statements, name its Android app to the browser (`Platform.relatedApps`), which goes on offering the web
+  * app for install (`prefer_related_applications` is left out). Anything else a manifest can say is the app's to add as
+  * JSON (fabric's), so a member EveryUI does not type is never waited for:
   *
   *  - `extra`: members EveryUI does not write ("categories", "shortcuts", "launch_handler", …), after its own. One that
   *    EveryUI writes fails the build, so a member EveryUI comes to write is never silently written twice or lost.
@@ -13,8 +15,8 @@ import fabric.*
   *    does not write fails the build (it belongs in `extra`), as does a key in both.
   *
   * EveryUI writes id, name, short_name, description, start_url, scope, display, theme_color, background_color and
-  * icons, and share_target where `shareTarget` is given. The manifest is checked as it is written (`problems`): a
-  * problem fails the build with what is wrong. */
+  * icons, share_target where `shareTarget` is given, and related_applications where `domains` name an Android app. The
+  * manifest is checked as it is written (`problems`): a problem fails the build with what is wrong. */
 case class WebAppManifest(name: String,
                           shortName: String = "",
                           description: String = "",
@@ -27,14 +29,16 @@ case class WebAppManifest(name: String,
                           id: String = "./",
                           shareTarget: Option[WebShareTarget] = None,
                           extra: Map[String, Json] = Map.empty,
-                          overrides: Map[String, Json] = Map.empty) {
+                          overrides: Map[String, Json] = Map.empty,
+                          domains: Option[AppDomains] = None) {
   /** The members EveryUI writes, in order, before `overrides` and `extra`. */
   def members: Seq[(String, Json)] = Seq(
     "id" -> str(id), "name" -> str(name), "short_name" -> str(if (shortName.isEmpty) name else shortName),
     "description" -> str(description), "start_url" -> str(startUrl), "scope" -> str(scope), "display" -> str(display),
     "theme_color" -> str(themeColor), "background_color" -> str(backgroundColor),
     "icons" -> arr(icons.map(i => obj("src" -> str(i.src), "sizes" -> str(i.sizes), "type" -> str(i.mime),
-      "purpose" -> str(i.purpose)))*)) ++ shareTarget.map(t => "share_target" -> t.json)
+      "purpose" -> str(i.purpose)))*)) ++ shareTarget.map(t => "share_target" -> t.json) ++
+    domains.map(_.relatedApplications).filter(_.nonEmpty).map(apps => "related_applications" -> arr(apps*))
 
   /** The members as written: EveryUI's, each overridden in its place (left out for `Null`), then `extra`'s by name. */
   def written: Seq[(String, Json)] =
@@ -52,7 +56,11 @@ case class WebAppManifest(name: String,
   def problems: List[String] = {
     val ours = members.map(_._1).toSet
     val clashes = extra.keys.toList.sorted.filter(ours).map(k => s"WebAppManifest.extra: \"$k\" is a member EveryUI " +
-      s"writes: replace it deliberately in `overrides`" + (if (k == "share_target") ", or drop `shareTarget`" else ""))
+      s"writes: replace it deliberately in `overrides`" + (k match {
+        case "share_target" => ", or drop `shareTarget`"
+        case "related_applications" => ", or drop `domains`"
+        case _ => ""
+      }))
     val strays = overrides.keys.toList.sorted.filterNot(ours).map(k => s"WebAppManifest.overrides: \"$k\" is not a " +
       "member EveryUI writes, so there is nothing to override: add it in `extra`")
     val both = extra.keySet.intersect(overrides.keySet).toList.sorted

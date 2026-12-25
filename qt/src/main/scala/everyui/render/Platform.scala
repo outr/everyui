@@ -93,6 +93,9 @@ object Platform {
     * Stay or Leave (`WindowLeave`). What removes it. */
   def leaveGuard(guard: () => Boolean): () => Unit = everyui.app.LeaveGuards.add(guard)
   def leaveGuardWhile(flag: reactify.Val[Boolean]): () => Unit = everyui.app.LeaveGuards.addWhile(flag)
+  /** Leave the app as Back from its first screen does: nothing, and false, as Back leaves no window here. A window closes
+    * with `everyui.Window.close`, and the app ends with `quit`. (0.1.119) */
+  def leaveApp(): Boolean = false
 
   // (an address's secrets masked, a stream's token with them, whatever is logged: everyui.log.Redact)
   def log(message: String): Unit = {
@@ -257,6 +260,9 @@ object Platform {
     paths.replace(path)
     facts.path = path
   }
+  /** The history of the window acting started afresh at the path showing, as at a launch there: nothing to go back or
+    * forward to. The app is told nothing, its path being the same. (0.1.119) */
+  def clearPaths(): Unit = paths.clear()
   def historyForward(): Boolean = arrive(paths.forward())
   private def arrive(step: Option[String]): Boolean = facts.arrive(step)
   /** A BrowserBack or BrowserForward nothing in the app took: a path back or forward where the app listens to its path
@@ -492,6 +498,7 @@ object Platform {
   def openInstallSettings(): Unit = ()
   def installApp(url: String, progress: Double => Unit, done: Option[String] => Unit): Unit =
     done(Some("Updates install only on Android"))
+  def relatedApps(): everyui.async.Task[Option[List[everyui.RelatedApp]]] = everyui.async.Task.pure(None)
   def collect(): Unit = ()
   /** Whether `blur` is drawn: it is, but below Full (`everyui.perf.Quality`). */
   def blurs(): Boolean = everyui.perf.Quality.effects
@@ -663,6 +670,7 @@ object Platform {
   def loadImage(uri: String, loaded: (Double, Double) => Unit): Unit = Pictures.load(uri) { name =>
     if (name.isEmpty) {
       if (Pictures.notThere(uri)) everyui.image.PictureLoad.missing(uri)
+      Pictures.refusal(uri).foreach(s => everyui.image.PictureLoad.refused(uri, s))
       loaded(0.0, 0.0)
     }
     else {

@@ -310,7 +310,8 @@ trait ScreenManager extends TaskSupport {
     swap(screen, push = true)
   }
 
-  /** Forget the history: what is shown now is where Back leaves the app (signing in, say). */
+  /** Forget the history: what is shown now is where Back leaves the app (signing in, say). The screens' alone: the paths
+    * an app that listens to its path goes back through are `Platform.clearPaths`'. */
   def clearHistory(): Unit = backStack = Nil
 
   /** Build `screen` afresh, as a change of language or of the theme's structure wants where there is no restarting the

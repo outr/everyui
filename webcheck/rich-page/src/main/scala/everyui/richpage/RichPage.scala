@@ -2,11 +2,14 @@ package everyui.richpage
 
 import everyui.chat.Composer
 import everyui.component.{Column, Container, ScrollContainer, TextView}
+import everyui.i18n.Direction
 import everyui.keymap.{Chord, Keymap, OptionTyping}
+import everyui.kit.TabBar
 import everyui.render.Platform
 import everyui.rich.{BlockKind, RichTextEditor}
 import everyui.theme.Theme
 import everyui.ui
+import reactify.Var
 
 import scala.scalajs.js as sjs
 
@@ -31,7 +34,14 @@ import scala.scalajs.js as sjs
   *
   * Under it, two composers 560 wide, a rich one (`Composer.rich`) and a plain one, for their last line level with Send
   * as they grow (Voidcraft, 2026-12-20; made before the line, so the line is still the page's last `.everyui-rich`).
-  * Through `window.everyuiComposers`: `focus(rich)`, its field focused. */
+  * Through `window.everyuiComposers`:
+  *
+  *  - `focus(rich)`: its field focused;
+  *  - `suggest(words)`: a suggestion offered in the rich one, an empty one taking it away;
+  *  - `empty()`: what is written in the rich one taken away;
+  *  - `rightToLeft(on)`: the app read from right to left.
+  *
+  * Beside them, a bar of two tabs that close. Through `window.everyuiTabs`: `focus()`, the tab shown focused. */
 object RichPage {
   def main(args: Array[String]): Unit = {
     ui.backgroundColor := Theme.background()
@@ -61,6 +71,12 @@ object RichPage {
     }
     thread.content.children += body
     ui.children += thread
+    val tabs = new TabBar(Var("one"), 400.0, showOnFocus = false)
+    val one = tabs.add("one", "One", closable = true)
+    tabs.add("two", "Two", closable = true)
+    tabs.position.left @= 660.0
+    tabs.position.top @= 16.0
+    ui.children += tabs
     var ran = 0
     List("K", "A").foreach(k => Keymap.global.add("rich.alt" + k, "Alt " + k, Chord(k, alt = true))(ran += 1).inEmbeds @= true)
     val api = sjs.Dynamic.literal(
@@ -77,9 +93,16 @@ object RichPage {
       set = ((md: String) => line.setMarkdown(md, atEnd = true)): sjs.Function1[String, Unit],
       suggest = ((md: String) => line.suggestion @= (if (md.isEmpty) None else Some(md))): sjs.Function1[String, Unit])
     sjs.Dynamic.global.window.updateDynamic("everyuiLine")(lineApi)
+    val suggestion: sjs.Function1[String, Unit] =
+      words => richComposer.suggestion @= (if (words.isEmpty) None else Some(words))
     val composersApi = sjs.Dynamic.literal(
-      focus = ((rich: Boolean) => (if (rich) richComposer else plainComposer).focusField()): sjs.Function1[Boolean, Unit])
+      focus = ((rich: Boolean) => (if (rich) richComposer else plainComposer).focusField()): sjs.Function1[Boolean, Unit],
+      suggest = suggestion,
+      empty = (() => richComposer.text @= ""): sjs.Function0[Unit],
+      rightToLeft = ((on: Boolean) => Direction.set(on)): sjs.Function1[Boolean, Unit])
     sjs.Dynamic.global.window.updateDynamic("everyuiComposers")(composersApi)
+    val tabsApi = sjs.Dynamic.literal(focus = (() => one.focus()): sjs.Function0[Unit])
+    sjs.Dynamic.global.window.updateDynamic("everyuiTabs")(tabsApi)
     Platform.after(0.3, () => Platform.log("rich page ready"))
   }
 }

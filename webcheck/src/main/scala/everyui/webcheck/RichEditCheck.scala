@@ -25,6 +25,9 @@ import scala.concurrent.duration.*
   * field's last line is within a pixel of Send's, empty, with one, two and three lines (Shift+Enter) and emptied again,
   * the card back to its height.
   *
+  * Then (Voidcraft, 2026-12-25) that a suggestion in the rich composer stands where the same words do once typed, line for
+  * line, read either way; and that a tab reached back from its own close button has the browser's focus.
+  *
   * Last, the app's chords of Alt and a letter while a field has the focus, the rich editor and a composer's box of lines:
   * Alt+K runs its command and is kept from the browser (Firefox opens a menu by it), Alt+J, which runs nothing, and AltGr's
   * character are left to it. And the page loaded again as a Mac's, where Option and a letter types a character: Option+K
@@ -78,6 +81,23 @@ object RichEditCheck extends RapidApp {
     "else { var bs = Array.from(f.querySelectorAll('[data-b]')).filter(function(e) { " +
     "  return e.getBoundingClientRect().height > 0; }); last = bs[bs.length - 1].getBoundingClientRect().bottom - lh / 2; } " +
     "return [last - (ar.top + ar.height / 2), fr.height, card.getBoundingClientRect().height]"
+
+  // where the lines of `words` stand, in the rich composer's suggestion or, `written`, in its field: the first line's
+  // left, right and top, the last's top, and how many there are; nothing where no such words show
+  // (a space alone at a line's end, which the field keeps past the wrap, is no line's words)
+  private def linesOf(words: String, written: Boolean): String =
+    "var f = document.querySelectorAll('.everyui-rich')[1], w = '" + words + "', t, found = null, " +
+    "it = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); " +
+    "while (t = it.nextNode()) if (t.data.trim() === w && f.contains(t) === " + written + " && " +
+    "  t.parentElement.checkVisibility({visibilityProperty: true})) found = t; " +
+    "if (!found) return []; var r = document.createRange(); r.selectNodeContents(found); " +
+    "var rs = Array.from(r.getClientRects()).filter(function(q) { return q.width > 8; }), a = rs[0], z = rs[rs.length - 1]; " +
+    "return [a.left, a.right, a.top, z.top, new Set(rs.map(function(q) { return Math.round(q.top); })).size]"
+
+  // what holds the browser's focus, as a screen reader is told of it: its role and its words
+  private val holding: String =
+    "var a = document.activeElement; return a === document.body ? 'nothing' : a.getAttribute('role') + ' ' + " +
+    "(a.getAttribute('aria-label') || a.textContent.trim())"
 
   override def run(args: List[String]): Task[Unit] = {
     val chrome = args.dropWhile(_ != "--chrome").drop(1).headOption.getOrElse(DevTools.defaultChrome)
@@ -160,6 +180,20 @@ object RichEditCheck extends RapidApp {
         } yield ()
       }
       // a key's press as the page left it: how many commands the page has run, and whether it was kept from the browser
+      // a suggestion of `words` in the empty rich composer, and the same words typed: line for line in the same place
+      def suggested(words: String, way: String): Task[Unit] = for {
+        _ <- js("everyuiComposers.empty()")
+        _ <- js("everyuiComposers.focus(true)")
+        _ <- js("everyuiComposers.suggest('" + words + "')")
+        offered <- browser.value(linesOf(words, written = false)).map(_.asVector.map(_.asDouble))
+        _ <- js("everyuiComposers.suggest('')")
+        _ <- typed(words)
+        written <- browser.value(linesOf(words, written = true)).map(_.asVector.map(_.asDouble))
+        _ = check("a suggestion read " + way + " stands where its words do once typed, line for line (" +
+          offered.mkString(", ") + "; " + written.mkString(", ") + ")", offered.size == 5 && written.size == 5 &&
+          written(4) > 1.0 && offered.zip(written).forall((a, b) => math.abs(a - b) <= 1.0))
+        _ <- js("everyuiComposers.empty()")
+      } yield ()
       def watchKeys: Task[Unit] = js("window.everyuiKept = null; " +
         "window.addEventListener('keydown', function(e) { window.everyuiKept = e.defaultPrevented; })")
       def pressed(name: String, code: Int, at: String, modifiers: Int): Task[(Int, Boolean)] = for {
@@ -222,6 +256,19 @@ object RichEditCheck extends RapidApp {
         // the composers: the last line level with Send at every height, rich and plain alike
         _ <- composerLevel(rich = true)
         _ <- composerLevel(rich = false)
+        _ <- suggested("Tell me more about how the plan for the week after next was made and who asked for it and why", "left to right")
+        _ <- js("everyuiComposers.rightToLeft(true)")
+        _ <- suggested("ספר לי עוד על התוכנית לשבוע הבא ומי ביקש אותה ומה היא תעלה לנו אם נמשיך בה עד סוף השנה הבאה", "right to left")
+        _ <- js("everyuiComposers.rightToLeft(false)")
+        // to a tab's close button and back: the browser's focus on the tab again, for a reader to hear
+        _ <- js("everyuiTabs.focus()")
+        tab <- browser.value(holding).map(_.asString)
+        _ <- key("Tab", 9)
+        close <- browser.value(holding).map(_.asString)
+        _ <- key("Tab", 9, modifiers = 8)
+        back <- browser.value(holding).map(_.asString)
+        _ = check("a tab reached back from its close button has the browser's focus (" + tab + "; " + close + "; " + back +
+          ")", tab.startsWith("tab") && close != tab && close != "nothing" && back == tab)
         _ <- js("everyuiRich.focus()")
         _ <- Task.sleep(300.millis)
         _ <- typed("Line 0")

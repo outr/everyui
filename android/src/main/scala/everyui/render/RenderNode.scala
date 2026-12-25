@@ -1760,13 +1760,12 @@ class RenderNode(made: View) {
   /** Give the field the keyboard (and the soft keyboard where there is no other), or take both away. */
   def focusInput(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => focusInput(on)) else view match {
     case e: FieldView =>
-      val keyboard = Host.activity.getSystemService(Context.INPUT_METHOD_SERVICE).asInstanceOf[android.view.inputmethod.InputMethodManager]
       if (on) {
         e.edit(true)
         if (!e.hasFocus) {
           e.requestFocus()
           // once the focus has landed, or the keyboard ignores it; none for a read-only field
-          if (!e.isReadOnly) e.post(() => keyboard.showSoftInput(e, 0))
+          if (!e.isReadOnly) e.post(() => RenderNode.askKeyboard(e))
         }
       }
       else RenderNode.release(e)
@@ -2231,6 +2230,21 @@ object RenderNode {
     }
     true
   })
+
+  // the field whose keyboard was refused as the window had not the focus
+  private val keyboardAsk = new KeyboardAsk[FieldView]
+
+  /** The keyboard on the screen asked for `e`, and kept to be asked for again where the window has not the focus yet. */
+  private[render] def askKeyboard(e: FieldView): Unit = {
+    val keyboard = Host.activity.getSystemService(Context.INPUT_METHOD_SERVICE).asInstanceOf[android.view.inputmethod.InputMethodManager]
+    keyboardAsk.asked(e, keyboard.showSoftInput(e, 0), e.hasWindowFocus)
+  }
+
+  /** The window has the focus: the field it was refused for asked for its keyboard again, while it is still typed in; on
+    * a turn of its own, as Android takes the field as the one typed in only after it has told the window. Not on a
+    * television, where the keyboard covers the screen and comes only as a press asks for it. */
+  private[render] def windowFocused(): Unit = keyboardAsk.again(e => e.typing && !Platform.remoteNavigation())
+    .foreach(e => e.post(() => if (e.typing) askKeyboard(e)))
 
   /** The field's keyboard taken away: the keyboard on the screen put away, Android's focus moved to the root, and the
     * field no longer a field until it is edited again (`FieldView.edit`). */
@@ -3109,6 +3123,13 @@ object Host {
   /** Whether the latest download of the picture asked for as `asked` was answered that it is not there. */
   def notThere(asked: String): Boolean = missingAt.contains(address(asked))
 
+  /** The HTTP status each address's latest download was refused with, until it is downloaded again. Written on the
+    * loading threads. */
+  private val refusedAt = new java.util.concurrent.ConcurrentHashMap[String, java.lang.Integer]()
+
+  /** The HTTP status the latest download of the picture asked for as `asked` was refused with, where it was. */
+  def refusal(asked: String): Option[Int] = Option(refusedAt.get(address(asked))).map(_.intValue)
+
   /** A bitmap by URI, then `done` on the main thread: at once from the cache or, for a small one, the APK; after a
     * download, or the decoding of a large one of the APK's own, on one of the loading threads (`null` if it cannot be
     * had). A site-absolute path is the APK's asset, or the app's server's where the APK holds none (`address`). */
@@ -3152,6 +3173,7 @@ object Host {
           connection.setConnectTimeout(10000)
           connection.setReadTimeout(20000)
           missingAt.remove(uri)
+          refusedAt.remove(uri)
           val in = try connection.getInputStream catch {
             case e: java.io.IOException =>
               // one the server says is not there (404, 410), or no such file, is said to be (`notThere`): Android's
@@ -3159,6 +3181,7 @@ object Host {
               val gone = connection match {
                 case http: java.net.HttpURLConnection =>
                   val status = try http.getResponseCode catch { case _: java.io.IOException => -1 }
+                  if (status >= 400) refusedAt.put(uri, status)
                   status == 404 || status == 410
                 case _ => e.isInstanceOf[java.io.FileNotFoundException]
               }
@@ -3584,6 +3607,13 @@ object Host {
     }
   }
 
+  /** The app to start at `path` alone, as a launch with no saved state does: the last run's paths let go. Before the app
+    * has run, so nothing listens to them yet. */
+  def startAt(path: String): Unit = {
+    history = null
+    this.path = path
+  }
+
   private val pathsKey = "everyui.paths"
   private val pathAtKey = "everyui.pathAt"
 }
@@ -3992,6 +4022,20 @@ object Platform {
   /** Guarded while `flag` is set. */
   def leaveGuardWhile(flag: reactify.Val[Boolean]): () => Unit = everyui.app.LeaveGuards.addWhile(flag)
 
+  /** Leave the app as Back from its first screen does: to the background, still running (`moveTaskToBack`), asked first
+    * while it is guarded (`leaveGuard`: Stay keeps it). Whether the app is left so here, true whatever the person then
+    * answers; false with no activity. `quit` ends it instead. (0.1.119) */
+  def leaveApp(): Boolean = if (Hop.offThread) {
+    Hop(() => {
+      leaveApp()
+      ()
+    })
+    true
+  } else Option(Host.activity).exists { activity =>
+    everyui.activity.LeaveBack.leave(activity)
+    true
+  }
+
   /** Every colour on the screen scaled, channel by channel (1 each leaves it as it is): a picture dimmed, or its blue
     * pulled down for the night, the video with it. The root draws the scale last, over all it holds, as a colour
     * multiplied into what is under it (PorterDuff's MULTIPLY, Skia's modulate: the blend unit's own, with nothing
@@ -4077,6 +4121,10 @@ object Platform {
     Host.path = path
   }
 
+  /** The history started afresh at the path showing, as at a launch there: nothing to go back or forward to, so a Back
+    * nothing in the app takes leaves it. The app is told nothing, its path being the same. (0.1.119) */
+  def clearPaths(): Unit = Host.paths.clear()
+
   /** Forward a path, as `historyBack`. */
   def historyForward(): Boolean = arrive(Host.paths.forward())
 
@@ -4125,8 +4173,8 @@ object Platform {
   /** A check a harness reads (`everyui.access.Access.expose`): a web page's alone, so nothing here. */
   def expose(name: String, f: () => String, json: Boolean): Unit = ()
 
-  /** What to do as the app's window gets the focus back from another window in front of it. What stops it being
-    * told. */
+  /** What to do as the app's window gets the focus: as it first has it, once the app has started (from 0.1.119), and
+    * back from another window in front of it. What stops it being told. */
   def onFocus(f: () => Unit): () => Unit = {
     focusers = focusers :+ f
     () => focusers = focusers.filterNot(_ eq f)
@@ -4143,12 +4191,17 @@ object Platform {
   def windowFocused(): Boolean = windowHasFocus
 
   /** Said by the platform as the window gets the focus (`has`) or loses it; told once each way. */
-  def windowFocus(has: Boolean): Unit = if (has != windowHasFocus) {
-    windowHasFocus = has
-    (if (has) focusers else blurrers).foreach(f => f())
+  def windowFocus(has: Boolean): Unit = {
+    // whether or not it is a change: an activity made again has a window of its own
+    if (has) RenderNode.windowFocused()
+    if (has != windowHasFocus) {
+      windowHasFocus = has
+      (if (has) focusers else blurrers).foreach(f => f())
+    }
   }
 
-  private var windowHasFocus: Boolean = true
+  // not until Android says so, so the first focus the window gets is told too
+  private var windowHasFocus: Boolean = false
   private var focusers: List[() => Unit] = Nil
   private var blurrers: List[() => Unit] = Nil
 
@@ -4405,6 +4458,8 @@ object Platform {
     * `everyui.update.SelfUpdate` is the one to use, and this is kept for the apps that have it. */
   def installApp(url: String, progress: Double => Unit, done: Option[String] => Unit): Unit =
     AppInstaller.install(url, progress, done)
+  // only a browser says which of a site's own apps are installed
+  def relatedApps(): everyui.async.Task[Option[List[everyui.RelatedApp]]] = everyui.async.Task.pure(None)
 
   /** Something large was let go: nothing to do where the runtime collects on its own. */
   def collect(): Unit = ()
@@ -4836,6 +4891,7 @@ object Platform {
     if (b == null) {
       // one the server says is not there is asked again only a few times (`everyui.image.PictureLoad`)
       if (Host.notThere(uri)) everyui.image.PictureLoad.missing(uri)
+      Host.refusal(uri).foreach(s => everyui.image.PictureLoad.refused(uri, s))
       loaded(0.0, 0.0)
     }
     else {

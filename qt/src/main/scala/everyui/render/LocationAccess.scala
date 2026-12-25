@@ -11,7 +11,8 @@ import scala.collection.mutable
   * starts), else GeoClue on the system bus, both over EveryUI's own D-Bus client (`Portal`). Opt-in, as ruled: nothing
   * here asks by itself, and declaring a use of it asks nothing; only `permit`, `current` and `watch`, which the app
   * calls, start a session, and so ask. The person's answer is known only from a session's, so the permission is
-  * NotAsked until one has been started this run. No background location on a desktop, and no visits. */
+  * NotAsked until one has been started this run. No background location on a desktop, no visits,
+  * and no places watched. */
 object LocationAccess {
   private val Location = "org.freedesktop.portal.Location"
   private val GeoClue = "org.freedesktop.GeoClue2"
@@ -71,6 +72,11 @@ object LocationAccess {
   def visitsStart(options: VisitOptions): Boolean = false
   def visitsStop(): Unit = ()
   def visitsCheck(delay: Double): Unit = ()
+  def visitsArm(motion: Boolean, still: Boolean): Unit = ()
+  def fixesWake(at: Option[Long]): Unit = ()
+  def geofencesSupported(): Boolean = false
+  def geofencesStart(): Boolean = false
+  def geofencesStop(): Unit = ()
 
   // the portal's session: made, heard (before it starts), then started, which asks the person
   private def portal(bus: DBusConnection, token: Long, precise: Boolean, distance: Double): Unit = {

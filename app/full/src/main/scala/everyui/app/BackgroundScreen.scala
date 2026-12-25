@@ -7,7 +7,7 @@ import everyui.background.{Work, WorkConstraints, WorkNetwork}
 import everyui.clipboard.Clipboard
 import everyui.component.{Button, ButtonStyle, Column, Component, Container, ScrollContainer, TextView}
 import everyui.layout.FlowLayout
-import everyui.location.{Location, VisitOptions, Visits}
+import everyui.location.{Geofence, Geofences, Location, VisitNotice, VisitOptions, Visits}
 import everyui.net.*
 import everyui.push.{NoticeImportance, Ongoing, Push, PushButton, PushChannel}
 import everyui.render.Platform
@@ -31,7 +31,8 @@ import reactify.*
   * long sync to expedited work, and one delivered from work with the app killed; sealed pushes shown in the app's own
   * words (ExampleBackground.onPushNotice) with Reply and Mark read, one whose reply is not sent, and two shown as their
   * stand-in; places, off until turned on (the
-  * location with the app closed asked for, then `Visits` started), and where the device is read from work. Under each, what
+  * location with the app closed asked for, then `Visits` started, finer or with the motion sensors) and a place watched
+  * (`Geofences`), and where the device is read from work. Under each, what
   * ExampleBackground has noted, read again every two seconds and as the app comes back. */
 class BackgroundScreen extends UIScreen {
   override def manager: ScreenManager = BackgroundDemo
@@ -134,17 +135,17 @@ class BackgroundScreen extends UIScreen {
           channeled @= "Loud's settings " + (if (opened) "opened, and back" else "not opened")
         }.start())),
       section("Places, with the app closed (off until turned on)", placed)(
-        new Button("Turn on", () => Location.permitBackground().map { allowed =>
-          val on = allowed && Visits.start(VisitOptions(minMinutes = 5, radius = 100.0))
-          ExampleBackground.place("turned on: " +
-            (if (on) "visits started" else "not allowed (" + allowed.toString + ")"))
-          read()
-        }.start()),
+        new Button("Turn on", () => visits(VisitOptions(minMinutes = 5, radius = 100.0))),
+        new Button("Turn on, finer on the way", () => visits(VisitOptions(minMinutes = 5, radius = 100.0, fine = true))),
+        new Button("Turn on, with the motion sensors", () => visits(VisitOptions(minMinutes = 5, radius = 100.0,
+          notice = Some(VisitNotice("Noting places", "Listening for the phone stopping and moving off",
+            path = "/background"))))),
         new Button("Turn off", () => {
           Visits.stop()
           ExampleBackground.place("turned off")
           read()
         }),
+        new Button("Tell me as I come back here", () => here()),
         new Button("Where, from work in 10 s", () => {
           Work.once("example.where", delay = 10.0)
           placed @= "Asked from work in 10 s: close the app meanwhile"
@@ -169,6 +170,21 @@ class BackgroundScreen extends UIScreen {
     Platform.log("example background: at " + Platform.path())
     read()
   }
+
+  /** Visits started as `options` say, once the location with the app closed is allowed. */
+  private def visits(options: VisitOptions): Unit = Location.permitBackground().map { allowed =>
+    val on = allowed && Visits.start(options)
+    ExampleBackground.place("turned on: " +
+      (if (on) "visits started" else "not allowed (" + allowed.toString + ")"))
+    read()
+  }.start()
+
+  /** The place the device was last at watched, until it has been left and come back to (ExampleBackground.onGeofence). */
+  private def here(): Unit = Location.permitBackground().flatMap(_ => Location.lastKnown()).map { last =>
+    val on = last.exists(p => Geofences.add(Geofence("here", p.latitude, p.longitude, 200.0)))
+    ExampleBackground.place(if (on) "watching here, 200 m around" else "not watching here")
+    read()
+  }.start()
 
   private def tick(): Unit = Platform.after(2.0, () => {
     read()
@@ -198,7 +214,10 @@ class BackgroundScreen extends UIScreen {
     }.start()
     Location.backgroundPermission.map { p =>
       placed @= "Visits " + (if (Visits.running) "on" else "off") + ", the location with the app closed " +
-        p.toString + "\n" + Platform.setting("example.bg.places")
+        p.toString + "\nOn a visit: " +
+        Visits.current.map(v => "since " + Platform.localDateTime(v.arrived)).getOrElse("no") +
+        "; last position " + Visits.lastHeard.map(t => Platform.localDateTime(t)).getOrElse("none") +
+        "; at " + Geofences.inside.map(_.id).mkString(", ") + "\n" + Platform.setting("example.bg.places")
     }.start()
     val restart = Platform.setting("example.bg.restart")
     restarted @= (if (restart.isEmpty) "None heard yet" else "Last: " + restart)

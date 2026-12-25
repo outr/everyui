@@ -4,7 +4,8 @@ import everyui.Permission
 import everyui.location.{LocationAnswer, Position, VisitOptions}
 
 /** Where the device is (`everyui.location.Location`). A Roku gives a channel no location, so there is none here: `supported` is false, the permission is refused (with the
-  * app closed too), a fix or a watch answers at once as unsupported, none is known, and there are no visits. */
+  * app closed too), a fix or a watch answers at once as unsupported, none is known, and there are no visits and no
+  * places watched. */
 object LocationAccess {
   def supported(): Boolean = false
 
@@ -33,4 +34,14 @@ object LocationAccess {
   def visitsStop(): Unit = ()
 
   def visitsCheck(delay: Double): Unit = ()
+
+  def visitsArm(motion: Boolean, still: Boolean): Unit = ()
+
+  def fixesWake(at: Option[Long]): Unit = ()
+
+  def geofencesSupported(): Boolean = false
+
+  def geofencesStart(): Boolean = false
+
+  def geofencesStop(): Unit = ()
 }

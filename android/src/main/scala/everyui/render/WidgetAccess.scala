@@ -234,7 +234,8 @@ object WidgetAccess {
                       shown: Vector[Sized]): WidgetRequest = {
     val (w, h) = room(shown, look)
     WidgetRequest(id, kind.key, look.size, WidgetSetup.held(kind, set).choices, set.countsOnly, dark(context), w, h,
-      WidgetSetup.settled(kind, set.settings), context.getResources.getConfiguration.fontScale.toDouble)
+      WidgetSetup.settled(kind, set.settings), context.getResources.getConfiguration.fontScale.toDouble,
+      WidgetSetup.chosen(kind, set.settings))
   }
 
   @annotation.nowarn("cat=deprecation")
@@ -391,9 +392,8 @@ object WidgetAccess {
   }
 
   /** The activity's new intent: a widget's open tap while the app runs, to its path (a launch has it as
-    * `Host.path`). Where the app's screens are not running yet, the path is the app's, where they start: an activity
-    * made again for a task whose process had gone hears the tap as a new intent before then (an app that reads its
-    * session first, say), and the tap went nowhere. */
+    * `Host.path`). Where the app's screens are not running yet, the path is the app's, where they start: an app
+    * that reads its session first, say, tapped meanwhile, and the tap went nowhere. */
   def tapped(intent: Intent): Unit =
     if (intent != null && intent.getBooleanExtra(openedExtra, false))
       Option(intent.getStringExtra("path")).filter(_.nonEmpty).foreach { p =>
@@ -466,7 +466,8 @@ object WidgetAccess {
   /** `f` with what widget `id` was set to, or, where nothing was chosen, the kind's defaults among its choices as
     * they are now (`WidgetSetup.resolved`), as its configure screen opens on them. They are not kept: a widget placed
     * while the app had no choices to offer (signed out) kept none, and its configure screen opened with nothing ticked
-    * though it drew everything. Nothing chosen where its choices are slow to come. */
+    * though it drew everything. Its settings are left as they were kept, which each request resolves (`request`), so that
+    * one never chosen is told from its default. Nothing chosen where its choices are slow to come. */
   private def withSetup(context: Context, id: Int, kind: WidgetKind)(f: WidgetSetup => Unit): Unit = {
     val saved = setup(context, id).filter(_.kind == kind.key)
     saved match {
@@ -476,7 +477,8 @@ object WidgetAccess {
         main.postDelayed(() => if (once.compareAndSet(false, true))
           f(saved.getOrElse(WidgetSetup(kind.key, Set.empty, countsOnly = false))), deadline / 2)
         onMain(kind.choices()) { offered =>
-          if (once.compareAndSet(false, true)) f(WidgetSetup.resolved(kind, offered, saved))
+          if (once.compareAndSet(false, true)) f(WidgetSetup.resolved(kind, offered, saved)
+            .copy(settings = saved.map(_.settings).getOrElse(Map.empty)))
         }
     }
   }

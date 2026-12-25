@@ -38,7 +38,7 @@ BUNDLE=com.outr.everyui
 SIM_NAME=everyui-check
 SIM_TYPE=com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-1080p
 OPT=${EVERYUI_SWIFT_OPT:--O}
-LOW="nice -n 19 taskpolicy -b"
+LOW="nice -n 15"
 FAILED=0
 LOGS="$HERE/logs"
 rm -rf "$LOGS"

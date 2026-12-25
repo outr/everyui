@@ -10,6 +10,9 @@ object LeaveBack {
   /** Whether a Back nothing took is held to ask first. */
   def holds(): Boolean = LeaveGuards.guarded()
 
+  /** The app left for the background, asking first while it is guarded. */
+  def leave(activity: Activity): Unit = if (holds()) ask(activity) else activity.moveTaskToBack(true)
+
   /** The question put up, and on Leave the app sent to the background. */
   def ask(activity: Activity): Unit =
     LeaveGuards.ask().map(leave => if (leave) activity.moveTaskToBack(true)).startUnit()

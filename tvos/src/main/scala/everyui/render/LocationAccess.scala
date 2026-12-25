@@ -9,8 +9,9 @@ import everyui.tvos.{uiLocationAsk, uiLocationCurrent, uiLocationLast, uiLocatio
   * for while the app is in use, or always (with the app closed: a visit wakes it), as the Info.plist's
   * NSLocationWhenInUseUsageDescription and NSLocationAlwaysAndWhenInUseUsageDescription say why (sbt-everyui writes
   * them from `everyuiLocation`). Visits are the system's (CLVisit), told as they wake the app, so `Visits.resume`
-  * listens again as the app registers its `BackgroundApp`. An Apple TV gives an app no location of its own: there
-  * `supported` is false, the permission refused, and a fix or a watch answers at once as unsupported. */
+  * listens again as the app registers its `BackgroundApp`. No places are watched (`Geofences`). An Apple TV
+  * gives an app no location of its own: there `supported` is false, the permission refused, and a fix or
+  * a watch answers at once as unsupported. */
 object LocationAccess {
   private val askedAlways = "everyui.asked.locationAlways"
 
@@ -81,11 +82,21 @@ object LocationAccess {
       Platform.log("visits: not started: the location is not allowed always (Location.permitBackground)")
       false
     }
-    else uiVisitsStart(said => visit(said).foreach(e => Visits.told(List(e)).start()))
+    else uiVisitsStart(said => visit(said).foreach(e => Visits.system(e).start()))
 
   def visitsStop(): Unit = uiVisitsStop()
 
   def visitsCheck(delay: Double): Unit = ()
+
+  def visitsArm(motion: Boolean, still: Boolean): Unit = ()
+
+  def fixesWake(at: Option[Long]): Unit = ()
+
+  def geofencesSupported(): Boolean = false
+
+  def geofencesStart(): Boolean = false
+
+  def geofencesStop(): Unit = ()
 
   private def answer(said: String): LocationAnswer =
     if (said == "D") LocationAnswer.LocationDenied

@@ -50,6 +50,13 @@ class PathHistory(start: String, val limit: Int = 100) {
   /** `path` in place of the one showing. */
   def replace(path: String): Unit = paths = paths.updated(at, path)
 
+  /** The path showing as the only one, as at a launch there: nothing before it or after it. */
+  def clear(): Unit = {
+    paths = List(current)
+    at = 0
+    moved()
+  }
+
   /** The path before the one showing, now showing; None at the first. */
   def back(): Option[String] = if (at > 0) {
     at -= 1

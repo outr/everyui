@@ -138,7 +138,7 @@ class WebRichEditor(val outer: html.Element) {
     content.setAttribute("data-placeholder", placeholder)
     val s = content.style
     s.setProperty("--rich-size", look.size.toString + "px")
-    s.setProperty("--rich-family", if (look.family.isEmpty) "'Open Sans'" else RenderNode.families(look.family))
+    s.setProperty("--rich-family", if (look.family.isEmpty) RenderNode.systemFaces + ", " + RenderNode.emojiFaces + ", sans-serif" else RenderNode.families(look.family))
     s.setProperty("--rich-text", look.text.toRGBA)
     s.setProperty("--rich-muted", look.muted.toRGBA)
     s.setProperty("--rich-accent", look.accent.toRGBA)
@@ -146,7 +146,7 @@ class WebRichEditor(val outer: html.Element) {
     s.setProperty("--rich-bar", look.quoteBar.toRGBA)
     s.setProperty("--rich-selection", look.selection.toRGBA)
     // (a paragraph's line: its size by the line height of `.everyui-rich`)
-    lineSpan = look.size * 1.5
+    lineSpan = look.size * RichLook.lineSpan
     // room above and below the words to a line's box (`RichLook.lineBox`, a composer's): one line that tall at its
     // middle, and the last of more as far from the bottom, level with the controls beside it, as a field's padding
     // keeps its last line. Padding, so measured with the words (a change of it alone is not a resize: heard here)

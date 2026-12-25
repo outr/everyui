@@ -207,6 +207,15 @@ object PictureLoad {
     * taken as one that may pass. On the thread that draws. */
   def missing(uri: String): Unit = if (uri.nonEmpty) gone = gone + (uri -> true)
 
+  /** Said by a backend that can tell, before it answers a load of `uri` with no picture: the HTTP status the server
+    * refused it with (403, 429, 500), for what reports it (`everyui.map.MapView.tileFailed`). A browser's `<img>` and a
+    * Roku's Poster say none. On the thread that draws. */
+  def refused(uri: String, status: Int): Unit =
+    if (uri.nonEmpty && status >= 400) refusals = refusals + (uri -> status)
+
+  /** The HTTP status the latest load of `uri` was refused with, where the platform told it (`refused`). */
+  def statusOf(uri: String): Option[Int] = refusals.get(uri)
+
   /** What loads a picture, `(address, (width, height))`, 0 by 0 for none: the platform's own loader. A spec stands one
     * in. */
   private[everyui] var loader: (String, (Double, Double) => Unit) => Unit =
@@ -216,6 +225,10 @@ object PictureLoad {
 
   // the addresses said to be missing, each until it is asked for again
   private var gone: Map[String, Boolean] = Map.empty
+  // and the statuses others were refused with, each until it is asked for again
+  private var refusals: Map[String, Int] = Map.empty
+  // what else asks again for what failed as pictures do (a map's tiles), told as they are (`follow`)
+  private var followers: List[Boolean => Unit] = Nil
   // the loads on the screen whose latest try failed, and whether the network and the app's return are followed yet
   private var failing: List[PictureLoad] = Nil
   private var listening = false
@@ -224,8 +237,20 @@ object PictureLoad {
   private[image] var backs: Int = 0
   private[image] var resumes: Int = 0
 
-  private[image] def isMissing(uri: String): Boolean = gone.contains(uri)
-  private[image] def forget(uri: String): Unit = if (gone.contains(uri)) gone = gone - uri
+  private[everyui] def isMissing(uri: String): Boolean = gone.contains(uri)
+  private[everyui] def forget(uri: String): Unit = {
+    if (gone.contains(uri)) gone = gone - uri
+    if (refusals.contains(uri)) refusals = refusals - uri
+  }
+
+  /** `f` told each time failed pictures are to be asked for again now, until what this returns is called: with false as
+    * the network or the app's server is back, with true as the app is at the front again (one given up may be tried
+    * afresh). For what keeps many pictures of its own and asks for them in its own order (a map's tiles). */
+  private[everyui] def follow(f: Boolean => Unit): () => Unit = {
+    listen()
+    followers = f :: followers
+    () => followers = followers.filterNot(_ eq f)
+  }
 
   private[image] def list(p: PictureLoad): Unit = if (!failing.exists(_ eq p)) failing = p :: failing
 
@@ -244,5 +269,6 @@ object PictureLoad {
   private def nudgeAll(fresh: Boolean): Unit = {
     if (fresh) resumes += 1 else backs += 1
     failing.foreach(p => p.nudge(fresh))
+    followers.foreach(f => f(fresh))
   }
 }

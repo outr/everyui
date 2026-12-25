@@ -5,7 +5,7 @@ import everyui.async.Task
 import everyui.background.{BackgroundApp, RestartReason, Work, WorkResult}
 import everyui.Color
 import everyui.font.MaterialIcon
-import everyui.location.{Location, LocationAnswer, Position, VisitEvent}
+import everyui.location.{GeofenceEvent, Geofences, Location, LocationAnswer, Position, VisitEvent}
 import everyui.push.{DataPushNotice, NoticeAction, NoticeChannel, NoticeTap, Ongoing, OngoingNotice, Push, PushAction,
   PushButton, PushConversation, PushMessage, ReplyOutcome}
 import everyui.render.Platform
@@ -64,6 +64,22 @@ object ExampleBackground extends BackgroundApp {
       case VisitEvent.Departed(_) => "departed"
     }) + " " + v.latitude.toString + "," + v.longitude.toString + " (arrived " + Platform.localDateTime(v.arrived) +
       v.departed.map(d => ", last there " + Platform.localDateTime(d)).getOrElse("") + ") with the app " + open())
+  }
+
+  override def onGeofence(event: GeofenceEvent): Task[Unit] = Task {
+    val left = "example.bg.left." + event.place.id
+    event match {
+      case GeofenceEvent.PlaceEntered(fence, p) =>
+        place("came to " + fence.id + " at " + at(p) + " with the app " + open())
+        // back again: told once
+        if (Platform.setting(left).nonEmpty) {
+          Platform.saveSetting(left, "")
+          Geofences.remove(fence.id)
+        }
+      case GeofenceEvent.PlaceLeft(fence, p) =>
+        Platform.saveSetting(left, "1")
+        place("left " + fence.id + " at " + at(p) + " with the app " + open())
+    }
   }
 
   /** A line about places noted, the last five kept for the demo. */

@@ -36,6 +36,8 @@ object ApplePictures {
   def failed(uri: String, why: String): Unit = {
     // the server's word that it is not there, for the load waiting on it (`notThere`)
     if (why == "HTTP 404" || why == "HTTP 410") missing = missing + (uri -> true)
+    if (why.startsWith("HTTP ") && why.length == 8 && why.substring(5).forall(_.isDigit))
+      refused = refused + (uri -> why.substring(5).toInt)
     if (why.isEmpty) SvgImage.undecoded(uri)
     else if (!told.contains(uri)) {
       told = told + (uri -> true)
@@ -51,6 +53,15 @@ object ApplePictures {
     * there. */
   def notThere(at: String): Boolean = missing.contains(at)
 
+  // the HTTP status the latest download of each address was refused with
+  private var refused: Map[String, Int] = Map.empty
+
+  /** The HTTP status the latest download of `at` was refused with, where it was. */
+  def refusal(at: String): Option[Int] = refused.get(at)
+
   /** `at` asked for again: what was said of its last download no longer stands. */
-  def asking(at: String): Unit = if (missing.contains(at)) missing = missing - at
+  def asking(at: String): Unit = {
+    if (missing.contains(at)) missing = missing - at
+    if (refused.contains(at)) refused = refused - at
+  }
 }

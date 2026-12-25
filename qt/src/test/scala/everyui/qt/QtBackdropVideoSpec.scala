@@ -151,6 +151,16 @@ class QtBackdropVideoSpec extends AnyWordSpec with Matchers with OnQtThread {
           withClue("let go as it rested: ") { timers(1500.0) shouldBe Nil }
         } finally Platform.resumed()
         withClue("the window back, nothing to play: ") { timers(1000.0) shouldBe Nil }
+
+        // paused as it comes round: the loop told by the player's thread while this one hears nothing, and the window
+        // gone away before it is heard
+        val round = playing()
+        withClue("well into its two seconds: ") { until(10.0)(round.playhead() > 1.0) shouldBe true }
+        Thread.sleep(1500)
+        Platform.away()
+        try withClue("resting, a loop heard after: ") { timers(1500.0) shouldBe Nil }
+        finally Platform.resumed()
+        withClue("moving again: ") { timers(500.0) should not be empty }
       } finally {
         letGo()
         Abi.eui_window(0L, 800, 600, 1)
