@@ -17,7 +17,10 @@ import everyui.async.Task
   *
   * `settings` are each a choice of one option (a text size, how far ahead a calendar looks), offered in the
   * configure screen after the choices and kept for each placed widget; `content` and `action` are handed every one
-  * of them, chosen or defaulted, in `WidgetRequest.settings`. */
+  * of them, chosen or defaulted, in `WidgetRequest.settings`.
+  *
+  * `single` is a kind that draws from one choice (a persona, a playlist), several being the default: its configure screen
+  * has one chosen in place of another, and its setup never holds more than one (0.1.116). */
 case class WidgetKind(key: String,
                       name: String,
                       description: String,
@@ -29,4 +32,5 @@ case class WidgetKind(key: String,
                       action: (WidgetRequest, String, Map[String, String]) => Task[Unit] = (_, _, _) => Task.unit,
                       privacy: Boolean = true,
                       groundOpacity: Double = 1.0,
-                      settings: Vector[WidgetSetting] = Vector.empty)
+                      settings: Vector[WidgetSetting] = Vector.empty,
+                      single: Boolean = false)

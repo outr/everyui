@@ -81,23 +81,7 @@ object WidgetCodec {
       words(label, out)
     case WidgetNode.Picture(source, size, label) =>
       out.append('p')
-      source match {
-        case WidgetPicture.Icon(icon) =>
-          out.append('i')
-          words(icon.name, out)
-          words(icon.glyph, out)
-        case WidgetPicture.Url(url) =>
-          out.append('u')
-          words(url, out)
-        case WidgetPicture.Asset(path) =>
-          out.append('a')
-          words(path, out)
-        case WidgetPicture.Disc(icon, colour) =>
-          out.append('d')
-          words(icon.name, out)
-          words(icon.glyph, out)
-          words(colour.toHexAlpha, out)
-      }
+      pictured(source, out)
       number(size, out)
       words(label, out)
     case WidgetNode.Row(parts, gap, tap, ground, align) =>
@@ -148,6 +132,31 @@ object WidgetCodec {
       out.append('h')
       number(least, out)
       write(inner, out)
+  }
+
+  private def pictured(picture: WidgetPicture, out: StringBuilder): Unit = picture match {
+    case WidgetPicture.Icon(icon) =>
+      out.append('i')
+      words(icon.name, out)
+      words(icon.glyph, out)
+    case WidgetPicture.Url(url) =>
+      out.append('u')
+      words(url, out)
+    case WidgetPicture.Asset(path) =>
+      out.append('a')
+      words(path, out)
+    case WidgetPicture.Disc(icon, colour) =>
+      out.append('d')
+      words(icon.name, out)
+      words(icon.glyph, out)
+      words(colour.toHexAlpha, out)
+    // letters of their own (0.1.116): a version before them reads the tree as nothing kept
+    case WidgetPicture.Data(base64) =>
+      out.append('b')
+      words(base64, out)
+    case WidgetPicture.Round(inner) =>
+      out.append('o')
+      pictured(inner, out)
   }
 
   private def nodes(parts: Vector[WidgetNode], out: StringBuilder): Unit = {
@@ -204,24 +213,7 @@ object WidgetCodec {
       val (label, e) = wordsAt(text, d)
       (WidgetNode.Text(w, WidgetText.fromOrdinal(style), WidgetColour.fromOrdinal(colour), lines, label), e)
     case 'p' =>
-      val (source, a) = text.charAt(at + 1) match {
-        case 'i' =>
-          val (name, x) = wordsAt(text, at + 2)
-          val (glyph, y) = wordsAt(text, x)
-          (WidgetPicture.Icon(MaterialIcon(name, glyph)), y)
-        case 'u' =>
-          val (url, x) = wordsAt(text, at + 2)
-          (WidgetPicture.Url(url), x)
-        case 'a' =>
-          val (path, x) = wordsAt(text, at + 2)
-          (WidgetPicture.Asset(path), x)
-        case 'd' =>
-          val (name, x) = wordsAt(text, at + 2)
-          val (glyph, y) = wordsAt(text, x)
-          val (hex, z) = wordsAt(text, y)
-          (WidgetPicture.Disc(MaterialIcon(name, glyph), Color.fromHex(hex)), z)
-        case other => throw new IllegalArgumentException("picture " + other)
-      }
+      val (source, a) = pictureAt(text, at + 1)
       val (size, b) = numberAt(text, a)
       val (label, c) = wordsAt(text, b)
       (WidgetNode.Picture(source, size, label), c)
@@ -269,6 +261,31 @@ object WidgetCodec {
       val (inner, b) = node(text, a)
       (WidgetNode.Heightened(least, inner), b)
     case other => throw new IllegalArgumentException("node " + other)
+  }
+
+  private def pictureAt(text: String, at: Int): (WidgetPicture, Int) = text.charAt(at) match {
+    case 'i' =>
+      val (name, x) = wordsAt(text, at + 1)
+      val (glyph, y) = wordsAt(text, x)
+      (WidgetPicture.Icon(MaterialIcon(name, glyph)), y)
+    case 'u' =>
+      val (url, x) = wordsAt(text, at + 1)
+      (WidgetPicture.Url(url), x)
+    case 'a' =>
+      val (path, x) = wordsAt(text, at + 1)
+      (WidgetPicture.Asset(path), x)
+    case 'd' =>
+      val (name, x) = wordsAt(text, at + 1)
+      val (glyph, y) = wordsAt(text, x)
+      val (hex, z) = wordsAt(text, y)
+      (WidgetPicture.Disc(MaterialIcon(name, glyph), Color.fromHex(hex)), z)
+    case 'b' =>
+      val (base64, x) = wordsAt(text, at + 1)
+      (WidgetPicture.Data(base64), x)
+    case 'o' =>
+      val (inner, x) = pictureAt(text, at + 1)
+      (WidgetPicture.Round(inner), x)
+    case other => throw new IllegalArgumentException("picture " + other)
   }
 
   private def nodesAt(text: String, at: Int): (Vector[WidgetNode], Int) = {

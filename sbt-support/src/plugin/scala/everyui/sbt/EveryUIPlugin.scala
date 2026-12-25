@@ -61,12 +61,18 @@ object EveryUIPlugin extends AutoPlugin {
     val everyuiWidgets = settingKey[Option[String]]("The app's home-screen widgets on Android: the WidgetApp object with its kinds (\"com.example.MyWidgets\"), or None, the default, for none")
     val everyuiWidgetKinds = settingKey[Seq[AndroidWidget]]("Each widget kind as the launcher knows it (key, label, sizes, description, preview, update period, configurable): its key, label, description and sizes are checked against the WidgetApp's own kinds, and a difference fails the build")
     val everyuiAndroidManifestSource = settingKey[File]("The app's own AndroidManifest.xml, which everyuiAndroidManifest adds the widgets to (android/AndroidManifest.xml under the project)")
-    @transient val everyuiAndroidManifest = taskKey[File]("The manifest for AndroidApk.build: the app's own as it is, or with its widgets' receivers, their meta-data and the configure screen where everyuiWidgets names any, and with what runs with the app closed where everyuiBackground names it, and with the provider and receiver of push notifications' pictures where it declares PushService")
+    @transient val everyuiAndroidManifest = taskKey[File]("The manifest for AndroidApk.build: the app's own as it is, or with its widgets' receivers, their meta-data and the configure screen where everyuiWidgets names any, and with what runs with the app closed where everyuiBackground names it, and with the provider and receiver of push notifications' pictures where it declares PushService, and with the services of its quick settings tiles where everyuiTiles names any")
     val everyuiAndroidRes = settingKey[File]("The app's own Android resources (res under the project), which everyuiAndroidResources adds the widgets' to")
     val everyuiToolJavaOptions = settingKey[Seq[String]]("JVM options for the tools the build runs in a java of their own: R8, L8 and bundletool (pass `javaOptions = everyuiToolJavaOptions.value` to AndroidApk.build) and EveryUI's compiler. `-Xmx8g`, collected by four threads, unless -Deveryui.toolJavaOptions or EVERYUI_TOOL_JAVA_OPTIONS says otherwise: with none, a JVM takes a quarter of the machine's memory")
     @transient val everyuiAndroidResources = taskKey[File]("The resources for AndroidApk.build: the app's own as they are, or with EveryUI's widget layouts (everyuiWidgetLayouts) and each kind's appwidget-provider where everyuiWidgets names any (the layouts alone where only everyuiBackground names one: a notice's own look is drawn with them), and a layout for each of everyuiNoticeEffects")
     @transient val everyuiWidgetLayouts = taskKey[File]("EveryUI's layouts and drawables a widget is drawn with, taken out of the everyui-android jar: a resource directory")
     @transient val everyuiWidgetRules = taskKey[Seq[File]]("The shrinker's rules for the widgets: the WidgetApp object and each kind's receiver, or none without widgets (everyuiAndroidRules has them too)")
+
+    // quick settings tiles on Android (AndroidTiles): none unless named
+    type AndroidTile = everyui.sbt.AndroidTile
+    def AndroidTile: everyui.sbt.AndroidTile.type = everyui.sbt.AndroidTile
+    val everyuiTiles = settingKey[Seq[AndroidTile]]("The app's tiles among Android's quick settings: each its key (everyui.launcher.Tiles), its label, its icon (\"@drawable/quick_chat\", white on transparent) and the path a press opens the app at; none by default")
+    @transient val everyuiTileRules = taskKey[Seq[File]]("The shrinker's rules for the quick settings tiles: each tile's service, or none without everyuiTiles (everyuiAndroidRules has them too)")
 
     // pictures that play over a notice's own look (AndroidEffects): none unless named
     type AndroidEffect = everyui.sbt.AndroidEffect
@@ -153,6 +159,13 @@ object EveryUIPlugin extends AutoPlugin {
     kinds
   }
 
+  /** The tiles declared, or the build failed with what is wrong with them. */
+  private def tilesOf(tiles: Seq[AndroidTile]): Seq[AndroidTile] = {
+    val wrong = AndroidTiles.problems(tiles)
+    if (wrong.nonEmpty) sys.error("sbt-everyui: " + wrong.mkString("\n  ", "\n  ", ""))
+    tiles
+  }
+
   override def projectSettings: Seq[Setting[?]] = Seq(
     // a snapshot republished to the local repository with other dependencies of its own is resolved again (LocalSnapshots)
     transitiveUpdate := Def.uncached {
@@ -216,7 +229,7 @@ object EveryUIPlugin extends AutoPlugin {
         nativeRules
       }
       // with the widgets' and the background's, where there are any: one file, as before
-      val more = everyuiWidgetRules.value ++ everyuiBackgroundRules.value ++ everyuiHealthRules.value ++ jniRules
+      val more = everyuiWidgetRules.value ++ everyuiTileRules.value ++ everyuiBackgroundRules.value ++ everyuiHealthRules.value ++ jniRules
       if (more.isEmpty) backend
       else {
         val all = target.value / "everyui-app-rules" / "proguard-rules.pro"
@@ -229,6 +242,7 @@ object EveryUIPlugin extends AutoPlugin {
     everyuiAndroidKeep := Nil,
     everyuiWidgets := None,
     everyuiWidgetKinds := Nil,
+    everyuiTiles := Nil,
     everyuiAndroidManifestSource := baseDirectory.value / "AndroidManifest.xml",
     everyuiAndroidRes := baseDirectory.value / "res",
     everyuiNoticeEffects := Nil,
@@ -265,7 +279,8 @@ object EveryUIPlugin extends AutoPlugin {
       }
       // an app with push (PushService declared) gets the provider and receiver of its notifications' pictures
       val pushes = source.exists && AndroidNotices.wanted(IO.read(source))
-      if (widgets.isEmpty && background.isEmpty && location.isEmpty && !pushes && health.isEmpty) source
+      val tiles = tilesOf(everyuiTiles.value)
+      if (widgets.isEmpty && background.isEmpty && location.isEmpty && !pushes && health.isEmpty && tiles.isEmpty) source
       else {
         def written(step: Either[String, String]): String = step match {
           case Right(text) => text
@@ -305,8 +320,10 @@ object EveryUIPlugin extends AutoPlugin {
         val withNotices = written(AndroidNotices.manifest(withHealth))
         // and what an app that updates itself needs, only where the build turns it on
         val withUpdate = written(AndroidSelfUpdate.manifest(withNotices, selfUpdate))
+        // and the quick settings tiles' services
+        val withTiles = written(AndroidTiles.manifest(withUpdate, tiles))
         val out = target.value / "everyui-manifest" / "AndroidManifest.xml"
-        IO.write(out, withUpdate)
+        IO.write(out, withTiles)
         out
       }
     },
@@ -356,6 +373,15 @@ object EveryUIPlugin extends AutoPlugin {
           Seq(out)
       }
     },
+    everyuiTileRules := Def.uncached {
+      val tiles = tilesOf(everyuiTiles.value)
+      if (tiles.isEmpty) Nil
+      else {
+        val out = target.value / "everyui-tiles" / "tile-rules.pro"
+        IO.write(out, AndroidTiles.rules(tiles))
+        Seq(out)
+      }
+    },
     everyuiBackground := None,
     everyuiSelfUpdate := false,
     everyuiLocation := None,
@@ -395,6 +421,15 @@ object EveryUIPlugin extends AutoPlugin {
           IO.write(out, AndroidWidgets.receiverSource(k))
           out
         }
+      }
+    }.taskValue,
+    // and each tile's service
+    Compile / sourceGenerators += Def.task {
+      val dir = (Compile / sourceManaged).value / "everyui-tiles"
+      tilesOf(everyuiTiles.value).map { t =>
+        val out = dir / (AndroidTiles.serviceName(t.key) + ".scala")
+        IO.write(out, AndroidTiles.serviceSource(t))
+        out
       }
     }.taskValue,
     // each embed's files under its own directory, as its EmbedSite asks for them (EmbedClient reads the APK's assets)

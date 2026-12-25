@@ -249,6 +249,9 @@ import everyui.render.Platform
   *   selfupdate the example updating itself on Android (`update=` a file or an address, `size=`, `sha=`, `when=`,
   *              `wifi=1`, `offer=1`, `busy=1`: SelfUpdateDemo); also at a launch to /selfupdate; not on a Roku or an
   *              Apple TV (app/full: FullDemos)
+  *   launcher   shortcuts on Android's launcher, set, renamed, pinned and cleared, and its quick settings tile, changed
+  *              and asked for (LauncherDemo); also at a launch to /launcher; not on a Roku or an Apple TV (app/full:
+  *              FullDemos)
   */
 @main def main(): Unit = {
   val demo = Platform.launchArg("demo")

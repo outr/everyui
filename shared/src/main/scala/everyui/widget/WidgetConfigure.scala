@@ -8,7 +8,8 @@ import everyui.theme.Theme
 import everyui.ui
 
 /** A widget's configure screen, shown as it is placed and as it is set again: its kind's choices by group with a box
-  * each (several mail accounts, calendars across accounts, any mix), each of its settings as a row of chips of which
+  * each (several mail accounts, calendars across accounts, any mix), or a radio button where the kind takes one
+  * (`WidgetKind.single`), their pictures beside them where they have any, each of its settings as a row of chips of which
   * one is lit (`WidgetKind.settings`), "Counts only" where the kind offers it, and Cancel and Done. `done` hears the
   * setup chosen, or None for Cancel. */
 object WidgetConfigure {
@@ -36,7 +37,17 @@ object WidgetConfigure {
 
   private def page(kind: WidgetKind, offered: Vector[WidgetChoice], chosen: WidgetSetup, width: Double,
                    done: Option[WidgetSetup] => Unit): Component = {
-    val boxes = offered.map(c => c -> new Checkbox(c.label, initial = chosen.choices.contains(c.key), width = width))
+    val ticked = reactify.Var(chosen.choices)
+    // a kind with one choice, or with pictures beside them, has rows of its own; the rest boxes as they were
+    val rows = kind.single || offered.exists(_.picture.nonEmpty)
+    def choice(c: WidgetChoice): Component =
+      if (rows) new WidgetChoiceRow(c, kind.single, ticked().contains(c.key),
+        () => ticked @= WidgetSetup.pressed(kind, ticked(), c.key), width)
+      else {
+        val box = new Checkbox(c.label, initial = ticked().contains(c.key), width = width)
+        box.checked.attach(on => ticked @= (if (on) ticked() + c.key else ticked() - c.key))
+        box
+      }
     val counts = new Checkbox(Words("widget.countsOnly"), initial = chosen.countsOnly,
       Some(Words("widget.countsOnlyNote")), width = width)
     // each setting's option, as the widget has it now (`WidgetSetup.settled`)
@@ -51,9 +62,9 @@ object WidgetConfigure {
     val groups: Vector[Component] = grouped(offered).flatMap { (group, choices) =>
       val heading: Vector[Component] = if (group.isEmpty) Vector.empty
         else Vector(TextView(group, Theme.typeScale().size(Theme.typeScale().body, 15.0), Theme.muted()))
-      heading ++ choices.flatMap(c => boxes.find(_._1 eq c).map(_._2))
+      heading ++ choices.map(choice)
     }
-    val finish = () => done(Some(WidgetSetup(kind.key, boxes.filter(_._2.checked()).map(_._1.key).toSet,
+    val finish = () => done(Some(WidgetSetup(kind.key, offered.map(_.key).filter(ticked().contains).toSet,
       kind.privacy && counts.checked(), picked.map((s, v) => s.key -> v()).toMap)))
     val buttons = Row(Theme.density().of(12.0), middle = true)(
       new Button(Words.cancel, () => done(None), style = ButtonStyle.Text),

@@ -44,6 +44,17 @@ class WidgetCodecSpec extends AnyWordSpec with Matchers {
       val disc = WidgetNode.Picture(WidgetPicture.Disc(MaterialIcon.Mail, Color.fromHex("0ea5e980")), 28.0, "Mail")
       WidgetCodec.decode(WidgetCodec.encode(disc)) shouldBe Some(disc)
     }
+    "keep a picture given whole, and one cut to a circle, whatever it is" in {
+      val bytes = Array.tabulate[Byte](300)(i => (i * 7).toByte)
+      val whole = WidgetPicture.of(bytes)
+      val pictures = Vector(whole, WidgetPicture.Round(whole), WidgetPicture.Round(WidgetPicture.Url("https://a.io/x.png")),
+        WidgetPicture.Round(WidgetPicture.Icon(MaterialIcon.Mail)), WidgetPicture.Round(WidgetPicture.Asset("a.png")),
+        WidgetPicture.Round(WidgetPicture.Round(WidgetPicture.Disc(MaterialIcon.Mail, Color.White))))
+      val row = WidgetNode.Row(pictures.map(p => WidgetNode.Picture(p, 24.0, "Ada")))
+      WidgetCodec.decode(WidgetCodec.encode(row)) shouldBe Some(row)
+      WidgetCodec.encode(WidgetNode.Picture(WidgetPicture.Round(WidgetPicture.Url("u")), 24.0)) shouldBe "w1|pou1:u24.0;0:"
+      WidgetCodec.decode("w1|po") shouldBe None
+    }
     "keep what moves in a notice as it stands, in the text it always was" in {
       val moving = WidgetNode.Column(Vector(WidgetNode.Animated(WidgetMotion.Pop, tree)))
       WidgetCodec.encode(moving) shouldBe WidgetCodec.encode(WidgetNode.Column(Vector(tree)))

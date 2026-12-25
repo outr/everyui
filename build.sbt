@@ -1092,13 +1092,17 @@ lazy val android = (project in file("android"))
     Compile / unmanagedJars += Attributed.blank[xsbti.HashedVirtualFileRef](fileConverter.value.toVirtualFile(androidJar.toPath)),
     // lazy vals without a VarHandle, which Android lacks before API 33 (the libraries are rewritten: AndroidRuntime, in sbt-support)
     Compile / scalacOptions ++= Seq("-release", "17", "-Ylegacy-lazy-vals"),
-    // the example's home-screen widget ("inbox", everyui.app.InboxWidgets), as an app declares its own: sbt-everyui
-    // writes its receiver, its manifest entries, its appwidget-provider and its shrinker rules, and draws it with
+    // the example's home-screen widgets ("inbox", "chat", everyui.app.InboxWidgets), as an app declares its own:
+    // sbt-everyui writes their receivers, manifest entries, appwidget-providers and shrinker rules, and draws them with
     // EveryUI's widget layouts, here from the source (widget-res) rather than out of the everyui-android jar
     everyuiWidgets := Some("everyui.app.InboxWidgets"),
     everyuiWidgetKinds := Seq(AndroidWidget("inbox", "Inbox", Seq("compact", "medium", "large"),
-      description = "Unread mail from the accounts you choose", preview = "@mipmap/ic_launcher")),
+      description = "Unread mail from the accounts you choose", preview = "@mipmap/ic_launcher"),
+      AndroidWidget("chat", "Chat", Seq("cell"), description = "Start a chat with somebody you choose",
+        preview = "@mipmap/ic_launcher")),
     everyuiWidgetLayouts := Def.uncached(baseDirectory.value / "widget-res"),
+    // the example's quick settings tile (LauncherDemo, demo=launcher), opening the app at /launcher/opened
+    everyuiTiles := Seq(AndroidTile("quick_chat", "Quick chat", "@drawable/everyui_notice", "/launcher/opened")),
     // the example's one effect over a notice (OpenNotice, demo=notices&post=open), its animated vector in res/drawable
     everyuiNoticeEffects := Seq(AndroidEffect("example_confetti", milliseconds = 1300)),
     // what the example runs with the app closed (everyui.app.ExampleBackground, demo=background), as an app declares
@@ -1122,7 +1126,8 @@ lazy val android = (project in file("android"))
           androidMinSdk, target.value / "android-runtime", streams.value.log.info(_)),
         everyuiAndroidManifest.value, everyuiAndroidResources.value, assets,
         // the archives' own rules (WorkManager's, Room's, Media3's) come with them (libraries), as Gradle applies them
-        (baseDirectory.value / "proguard-rules.pro" +: everyuiWidgetRules.value) ++ everyuiBackgroundRules.value,
+        (baseDirectory.value / "proguard-rules.pro" +: everyuiWidgetRules.value) ++ everyuiTileRules.value ++
+          everyuiBackgroundRules.value,
         target.value / "apk", baseDirectory.value / "out-apk" / "everyui.apk",
         // the demo app is never uploaded anywhere, so it keeps the throwaway key and a code that need not climb, but
         // for an update to try it with (demo=selfupdate): `-Dexample.versionCode=2`

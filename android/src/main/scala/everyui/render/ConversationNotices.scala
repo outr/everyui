@@ -10,6 +10,7 @@ import android.service.notification.StatusBarNotification
 import everyui.Color
 import everyui.font.MaterialIcon
 import everyui.i18n.Words
+import everyui.launcher.ShortcutBudget
 import everyui.push.{ConversationLine, ConversationStore, LargeIcon, PushConversation}
 import scala.jdk.CollectionConverters.*
 
@@ -195,17 +196,14 @@ private[render] object ConversationNotices {
 
   /** Conversation `c`'s long-lived sharing shortcut pushed (Android 11 and later): named `label`, with its picture (or
     * a one-to-one conversation's sender's), the sender of a one-to-one conversation as its person, opening the app at
-    * `path`. The oldest conversations' shortcuts make room for it where the app has as many as it may. */
+    * `path`. The oldest conversations' shortcuts make room for it where the app has as many as it may, and it goes
+    * behind the app's own (`ShortcutBudget`), none of which it takes the place of. */
   private def shortcut(context: Context, c: PushConversation, lines: Vector[ConversationLine], label: String,
                        tag: String, path: Option[String], icon: Option[MaterialIcon], color: Option[Color],
                        letting: (() => Unit) => Boolean): Unit =
     if (Build.VERSION.SDK_INT >= 30) try {
       val shortcuts = context.getSystemService(classOf[ShortcutManager])
       val id = PushConversation.shortcutId(c.id)
-      val dynamic = shortcuts.getDynamicShortcuts.asScala.toList
-      val ours = dynamic.filter(_.getId.startsWith(prefix)).map(s => (s.getId, s.getRank))
-      val evicted = ConversationStore.evicting(ours, id,
-        shortcuts.getMaxShortcutCountPerActivity - (dynamic.length - ours.length))
       val launch = Option(context.getPackageManager.getLaunchIntentForPackage(context.getPackageName))
         .getOrElse(new Intent(Intent.ACTION_MAIN).setPackage(context.getPackageName))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -222,17 +220,28 @@ private[render] object ConversationNotices {
         .setLocusId(new LocusId(c.id))
         .setCategories(Set(ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION).asJava)
       if (!c.isGroup) lines.filter(!_.me).lastOption.foreach(l => info.setPerson(person(context, l, icon, color)))
-      val made = info.build()
       letting { () =>
-        if (evicted.nonEmpty) shortcuts.removeDynamicShortcuts(evicted.asJava)
-        shortcuts.pushDynamicShortcut(made)
+        AppShortcuts.held {
+          val dynamic = AppShortcuts.dynamic(shortcuts)
+          val apps = ShortcutBudget.apps(dynamic)
+          val room = ShortcutBudget.conversations(AppShortcuts.free(shortcuts, dynamic), dynamic)
+          // (a push into a full list takes the last of it away, which may be the app's)
+          if (apps > 0 && room <= 0) Platform.log("push: no room for conversation " + c.id + "'s shortcut")
+          else {
+            val evicted = ConversationStore.evicting(dynamic.filter((d, _) => d.startsWith(prefix)).toList, id, room)
+            if (evicted.nonEmpty) shortcuts.removeDynamicShortcuts(evicted.asJava)
+            // first of the conversations', as it is first of all where the app has none of its own
+            if (apps > 0) info.setRank(apps)
+            shortcuts.pushDynamicShortcut(info.build())
+          }
+        }
       }
     }
     catch { case t: Throwable => Platform.logError("push: conversation " + c.id + "'s shortcut not pushed", t) }
 
   /** `face` in the middle of an adaptive icon's 108 dp, its 72 dp shown: what a launcher or the shade masks to a circle
     * shows it whole. */
-  private def padded(face: Bitmap): Bitmap = {
+  def padded(face: Bitmap): Bitmap = {
     val side = math.round(face.getWidth * 1.5f)
     val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
     new android.graphics.Canvas(out).drawBitmap(face, (side - face.getWidth) / 2f, (side - face.getHeight) / 2f, null)

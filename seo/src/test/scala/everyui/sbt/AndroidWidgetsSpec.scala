@@ -70,6 +70,26 @@ class AndroidWidgetsSpec extends AnyWordSpec with Matchers {
       xml should not include "description"
       xml should not include "configure"
     }
+    "be one cell's where it is a cell, and grow from one where it has larger sizes too" in {
+      val cell = AndroidWidgets.provider(AndroidWidget("chat", "Chat", Seq("cell")))
+      cell should include("""android:minWidth="40dp"""")
+      cell should include("""android:minHeight="40dp"""")
+      cell should include("""android:minResizeWidth="40dp"""")
+      cell should include("""android:minResizeHeight="40dp"""")
+      cell should include("""android:maxResizeWidth="110dp"""")
+      cell should include("""android:maxResizeHeight="110dp"""")
+      cell should include("""android:targetCellWidth="1"""")
+      cell should include("""android:targetCellHeight="1"""")
+      val both = AndroidWidgets.provider(AndroidWidget("chat", "Chat", Seq("compact", "cell")))
+      both should include("""android:targetCellWidth="1"""")
+      both should include("""android:maxResizeWidth="190dp"""")
+    }
+    "place and resize a compact one as it always did" in {
+      val xml = AndroidWidgets.provider(inbox)
+      xml should include("""android:targetCellWidth="2"""")
+      xml should include("""android:minResizeWidth="60dp"""")
+      xml should include("""android:minResizeHeight="60dp"""")
+    }
     "have its description as a string resource, escaped" in {
       AndroidWidgets.strings(Seq(calendar)) shouldBe None
       AndroidWidgets.strings(Seq(inbox)).get should include(

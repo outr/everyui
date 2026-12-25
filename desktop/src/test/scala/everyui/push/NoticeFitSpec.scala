@@ -168,6 +168,10 @@ class NoticeFitSpec extends AnyWordSpec with Matchers {
     "leave out a picture that is no bundled icon" in {
       NoticeFit.drawn(WidgetNode.Picture(WidgetPicture.Url("https://x.io/a.png"), 24.0)) shouldBe None
       NoticeFit.drawn(WidgetNode.Picture(WidgetPicture.Asset("images/a.png"), 24.0)) shouldBe None
+      NoticeFit.drawn(WidgetNode.Picture(WidgetPicture.of(Array[Byte](1, 2)), 24.0)) shouldBe None
+      NoticeFit.drawn(WidgetNode.Picture(WidgetPicture.Round(WidgetPicture.Url("https://x.io/a.png")), 24.0)) shouldBe None
+      val round = WidgetNode.Picture(WidgetPicture.Round(WidgetPicture.Icon(MaterialIcon.Mail)), 24.0)
+      NoticeFit.drawn(round) shouldBe Some(round)
       val icon = WidgetNode.Picture(WidgetPicture.Icon(MaterialIcon.Mail), 24.0, "Mail")
       NoticeFit.drawn(icon) shouldBe Some(icon)
     }

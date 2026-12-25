@@ -56,9 +56,9 @@ object NoticeFit {
               .mkString(" ") else words
             Some(WidgetNode.Text(cut(line), style, colour, lines, cut(label)))
           case WidgetNode.Picture(source, size, label) =>
-            val bundled = source match {
-              case _: WidgetPicture.Url | _: WidgetPicture.Asset => false
-              case _ => true
+            val bundled = WidgetPicture.core(source) match {
+              case _: WidgetPicture.Icon | _: WidgetPicture.Disc => true
+              case _ => false
             }
             if (!bundled) Platform.log("notice: a picture that is no bundled icon left out of its view")
             if (!bundled || pictures <= 0) None

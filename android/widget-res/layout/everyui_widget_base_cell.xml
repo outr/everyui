@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A home-screen widget of one cell (everyui.render.WidgetViews): as everyui_widget_base, with a margin that leaves a
+     cell its room (everyui.widget.WidgetRequest.cellMargin). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/everyui_widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent">
+  <ImageView
+    android:id="@+id/everyui_widget_ground"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:scaleType="fitXY"
+    android:src="@drawable/everyui_widget_ground" />
+  <LinearLayout
+    android:id="@+id/everyui_widget_content"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="4dp" />
+</FrameLayout>

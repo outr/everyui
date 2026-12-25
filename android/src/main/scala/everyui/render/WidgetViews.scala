@@ -78,8 +78,8 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
 
   /** `node` on the widget's ground, the whole of it named `name` to a screen reader, the ground `opacity` opaque
     * (`WidgetKind.groundOpacity`). Nothing in it moves (`WidgetNode.Animated`): a launcher draws a widget
-    * anew, and shows it again, as it likes. */
-  def root(node: WidgetNode, name: String, opacity: Double = 1.0): RemoteViews = {
+    * anew, and shows it again, as it likes. `cell` is a widget of one cell, whose margin is a cell's. */
+  def root(node: WidgetNode, name: String, opacity: Double = 1.0, cell: Boolean = false): RemoteViews = {
     val tree = WidgetNode.still(node)
     list = None
     scale = 1.0
@@ -90,7 +90,8 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
       case WidgetNode.Column(_, _, Some(_), None) => true
       case _ => false
     }
-    val views = new RemoteViews(context.getPackageName, layout(if (tapped) "base_tap" else "base"))
+    val views = new RemoteViews(context.getPackageName,
+      layout((if (cell) "base_cell" else "base") + (if (tapped) "_tap" else "")))
     val ground = WidgetViews.id(context, "everyui_widget_ground")
     shade(views, ground, _.surface, WidgetGround.alpha(opacity))
     views.setContentDescription(ground, name)
@@ -148,9 +149,10 @@ final class WidgetViews(context: Context, id: Int, dark: Boolean, receiver: Comp
       val views = new RemoteViews(context.getPackageName, layout("picture"))
       val at = WidgetViews.id(context, "everyui_widget_picture")
       WidgetViews.bitmap(context, source, pixels(size)).foreach(b => views.setImageViewBitmap(at, b))
-      source match {
+      WidgetPicture.core(source) match {
         case _: WidgetPicture.Icon => tint(views, at, "setColorFilter", WidgetViews.colour(WidgetColour.Text))
-        case _ => ()
+        // none, whatever the views it is drawn over had
+        case _ => views.setInt(at, "setColorFilter", 0)
       }
       if (label.nonEmpty) views.setContentDescription(at, label)
       views
@@ -484,13 +486,9 @@ object WidgetViews {
 
   private val resources = new java.util.concurrent.ConcurrentHashMap[String, Integer]
   @volatile private var iconFace: Typeface = null
-  // pictures fetched for widgets, the most recent few, so a redraw does not fetch them again
-  private val fetched = new java.util.LinkedHashMap[String, Bitmap](16, 0.75f, true) {
-    override def removeEldestEntry(eldest: java.util.Map.Entry[String, Bitmap]): Boolean = size > 24
-  }
 
-  /** The pictures fetched for widgets let go, as memory is short (`Host.dropCaches`): a redraw fetches them again. */
-  def forget(): Unit = fetched.synchronized(fetched.clear())
+  /** The widgets' pictures let go, as memory is short (`Host.dropCaches`): a redraw decodes them again. */
+  def forget(): Unit = LauncherPictures.forget()
 
   def points(style: WidgetText): Double = WidgetText.points(style)
 
@@ -572,6 +570,15 @@ object WidgetViews {
     PendingIntent.getBroadcast(context, code, action(receiver, id, name, args),
       PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
 
+  /** What the launcher sends as it puts a widget the app asked for on the home screen (`WidgetAccess.pin`), to its
+    * `receiver`, `setup` with it as words (`WidgetAccess.pinned`). Mutable, as the launcher fills in the new widget's id,
+    * which is all it can add: the intent names its receiver, not open to other apps, and an extra already in it is not
+    * replaced. Heard once, and an address of its own keeps each apart from those asked for before it. */
+  def pinning(context: Context, receiver: ComponentName, setup: String): PendingIntent =
+    PendingIntent.getBroadcast(context, 0, new Intent(WidgetAccess.pinnedIntent).setComponent(receiver)
+      .setData(android.net.Uri.parse("everyui-widget:" + java.util.UUID.randomUUID.toString))
+      .putExtra(WidgetAccess.setupExtra, setup), PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_ONE_SHOT)
+
   /** The broadcast that runs action `name` with `args` for widget `id`, to its `receiver` (`WidgetAccess.act`). */
   def action(receiver: ComponentName, id: Int, name: String, args: Map[String, String]): Intent = {
     val bundle = new android.os.Bundle
@@ -583,7 +590,8 @@ object WidgetViews {
   }
 
   /** A picture `pixels` square (or within it, its shape kept): an icon drawn white, to be tinted, from the bundled
-    * face; one of the app's assets; or one fetched (off the thread that draws, as every widget's draw is). */
+    * face; one of the app's assets; one fetched (off the thread that draws, as every widget's draw is)
+    * or given whole; or any of them filling a circle (`LauncherPictures`). */
   def bitmap(context: Context, source: WidgetPicture, pixels: Int): Option[Bitmap] =
     try source match {
       case WidgetPicture.Icon(icon) => Some(glyph(context, icon.glyph, pixels))
@@ -591,17 +599,12 @@ object WidgetViews {
       case WidgetPicture.Asset(path) =>
         val in = context.getAssets.open(path)
         try Option(BitmapFactory.decodeStream(in)).map(b => within(b, pixels)) finally in.close()
-      case WidgetPicture.Url(url) =>
-        val key = url + "@" + pixels.toString
-        Option(fetched.synchronized(fetched.get(key))).orElse {
-          val got = fetch(url).map(b => within(b, pixels))
-          got.foreach(b => fetched.synchronized(fetched.put(key, b)))
-          got
-        }
+      case _: WidgetPicture.Url | _: WidgetPicture.Data => LauncherPictures.fitted(context, source, pixels)
+      case _: WidgetPicture.Round => LauncherPictures.square(context, source, pixels)
     }
     catch {
       case t: Throwable =>
-        Platform.logError("widget: no picture for " + source.toString, t)
+        Platform.logError("widget: no picture for " + source.toString.take(200), t)
         None
     }
 
@@ -618,18 +621,7 @@ object WidgetViews {
     bitmap
   }
 
-  private def fetch(url: String): Option[Bitmap] = {
-    val connection = new java.net.URL(url).openConnection().asInstanceOf[java.net.HttpURLConnection]
-    connection.setConnectTimeout(3000)
-    connection.setReadTimeout(3000)
-    try {
-      val in = connection.getInputStream
-      try Option(BitmapFactory.decodeStream(in)) finally in.close()
-    }
-    finally connection.disconnect()
-  }
-
-  private def within(b: Bitmap, pixels: Int): Bitmap = {
+  private[render] def within(b: Bitmap, pixels: Int): Bitmap = {
     val scale = math.min(pixels.toDouble / b.getWidth, pixels.toDouble / b.getHeight)
     if (scale >= 1.0) b
     else Bitmap.createScaledBitmap(b, math.max(1, (b.getWidth * scale).toInt), math.max(1, (b.getHeight * scale).toInt),

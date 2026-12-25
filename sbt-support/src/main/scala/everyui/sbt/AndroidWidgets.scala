@@ -11,7 +11,7 @@ import java.io.File
   * The plugin's tasks put these together (EveryUIPlugin); what is here is the text of each. */
 object AndroidWidgets {
   /** The size classes, smallest first, as `WidgetSize` names them. */
-  val sizeNames: Seq[String] = Seq("compact", "medium", "large")
+  val sizeNames: Seq[String] = Seq("cell", "compact", "medium", "large")
 
   /** The package the receivers are written in. */
   val receiverPackage: String = "everyui.widget.generated"
@@ -119,11 +119,14 @@ object AndroidWidgets {
 
   // the least size of the smallest class, the cells it is placed at, and the most size of the largest
   private def least(size: String): (Int, Int, Int, Int) = size match {
+    // one cell even where cells are 57 points wide, before Android 12, which goes by the points
+    case "cell" => (40, 40, 1, 1)
     case "compact" => (110, 110, 2, 2)
     case "medium" => (250, 110, 4, 2)
     case _ => (250, 250, 4, 4)
   }
   private def most(size: String): (Int, Int) = size match {
+    case "cell" => (110, 110)
     case "compact" => (190, 640)
     case "medium" => (640, 190)
     case _ => (640, 640)
@@ -136,12 +139,12 @@ object AndroidWidgets {
     val ordered = sizeNames.filter(kind.sizes.contains)
     val (width, height, cellsWide, cellsHigh) = least(ordered.headOption.getOrElse("compact"))
     val (maxWidth, maxHeight) = most(ordered.lastOption.getOrElse("compact"))
-    val resizeFrom = if (ordered.headOption.contains("compact")) 60 else width
+    val (fromWidth, fromHeight) = if (ordered.headOption.contains("compact")) (60, 60) else (width, height)
     val lines = Seq(
       s"""  android:minWidth="${width}dp"""",
       s"""  android:minHeight="${height}dp"""",
-      s"""  android:minResizeWidth="${resizeFrom}dp"""",
-      s"""  android:minResizeHeight="${if (resizeFrom == 60) 60 else height}dp"""",
+      s"""  android:minResizeWidth="${fromWidth}dp"""",
+      s"""  android:minResizeHeight="${fromHeight}dp"""",
       s"""  android:maxResizeWidth="${maxWidth}dp"""",
       s"""  android:maxResizeHeight="${maxHeight}dp"""",
       s"""  android:targetCellWidth="$cellsWide"""",

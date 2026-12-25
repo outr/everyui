@@ -136,6 +136,11 @@ object FullDemos {
       SelfUpdateDemo.run()
       true
     }
+    else if (demo == "launcher" || everyui.render.Platform.path().startsWith("/launcher")) {
+      // shortcuts on the launcher and a quick settings tile (LauncherShortcuts, Tiles), which open the app at /launcher/<id>
+      LauncherDemo.run()
+      true
+    }
     else if (demo == "inbox" || everyui.render.Platform.path().startsWith("/inbox")) {
       // the home-screen widget's taps open the app at /inbox (InboxWidgets)
       InboxDemo.run()

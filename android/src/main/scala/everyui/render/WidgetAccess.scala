@@ -4,14 +4,14 @@ import android.appwidget.AppWidgetManager
 import android.content.{ComponentName, Context, Intent}
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.os.{Build, Handler, Looper}
+import android.os.{Build, Bundle, Handler, Looper}
 import android.util.SizeF
 import android.widget.RemoteViews
 import everyui.activity.ServiceRuntime
 import everyui.app.screen.ScreenManager
 import everyui.async.Task
-import everyui.widget.{WidgetApp, WidgetCodec, WidgetColour, WidgetKind, WidgetNode, WidgetRequest, WidgetSetup,
-  WidgetSize, WidgetTap, WidgetText, Widgets}
+import everyui.widget.{WidgetApp, WidgetCodec, WidgetColour, WidgetKind, WidgetNode, WidgetPicture, WidgetRequest,
+  WidgetSetup, WidgetSize, WidgetTap, WidgetText, Widgets}
 import java.util.concurrent.{ConcurrentHashMap, Executors}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 import scala.jdk.CollectionConverters.*
@@ -26,6 +26,9 @@ import scala.jdk.CollectionConverters.*
   * carries the kind's settings as `WidgetSetup.settled` resolves them, so a widget placed with its configure screen
   * passed by, or kept before its kind offered a setting, draws with the defaults.
   *
+  * One placed from the app (`pin`) has its choices already: the launcher tells the kind's receiver the new widget's id
+  * (`pinned`), often after it was first drawn, and a draw begun before its widget was set is not shown (`draw`).
+  *
   * A draw shows what the widget drew last at once, asks the kind's `content` for each size the launcher may show it
   * at (on the thread that draws, as the app would), and draws again as they answer, or with what has answered once
   * `deadline` passes; an answer later than that is drawn when it comes, while the process lasts. */
@@ -37,11 +40,16 @@ object WidgetAccess {
   val argsExtra = "everyui.widget.args"
   /** A list's template's extra: the receiver that draws the widget, flattened, where its rows' actions go. */
   val receiverExtra = "everyui.widget.receiver"
+  /** The launcher has put a widget the app asked for on the home screen (`pin`), and what it is set to. */
+  val pinnedIntent = "everyui.widget.PINNED"
+  val setupExtra = "everyui.widget.setup"
   private val appMeta = "everyui.widgets"
   private val kindMeta = "everyui.widget.kind"
 
   /** How long a draw waits for its content, and an action for its kind, before going on: a receiver has seconds. */
   val deadline: Long = 5000L
+  // how long the launcher is not asked for a widget while its look is awaited
+  private val previewWait: Long = 1500L
 
   private lazy val main = new Handler(Looper.getMainLooper)
   // the drawing, off the thread that draws the app: a picture may be fetched for it
@@ -120,20 +128,41 @@ object WidgetAccess {
   def save(context: Context, id: Int, setup: WidgetSetup): Unit =
     write(new java.io.File(folder(context), id.toString + ".setup"), WidgetCodec.encode(setup))
 
-  private def cacheFile(context: Context, id: Int, size: WidgetSize): java.io.File =
-    new java.io.File(folder(context), id.toString + "-" + size.toString + ".node")
+  private def cacheFile(context: Context, id: Int, look: WidgetLook): java.io.File =
+    new java.io.File(folder(context), id.toString + "-" + look.name + ".node")
 
-  private def cached(context: Context, id: Int, size: WidgetSize): Option[WidgetNode] =
-    read(cacheFile(context, id, size)).flatMap(WidgetCodec.decode)
+  private def cached(context: Context, id: Int, look: WidgetLook): Option[WidgetNode] =
+    read(cacheFile(context, id, look)).flatMap(WidgetCodec.decode)
 
-  private def keep(context: Context, id: Int, size: WidgetSize, node: WidgetNode): Unit =
-    write(cacheFile(context, id, size), WidgetCodec.encode(node))
+  private def keep(context: Context, id: Int, look: WidgetLook, node: WidgetNode): Unit = {
+    val before = cached(context, id, look).map(WidgetPicture.addresses).getOrElse(Set.empty[String])
+    write(cacheFile(context, id, look), WidgetCodec.encode(node))
+    release(context, before -- WidgetPicture.addresses(node))
+  }
 
-  /** Widget `id` removed: what it was set to and what it drew go with it. */
-  def forget(context: Context, id: Int): Unit =
-    Option(folder(context).listFiles()).getOrElse(Array.empty[java.io.File])
-      .filter(f => f.getName.startsWith(id.toString + ".") || f.getName.startsWith(id.toString + "-"))
-      .foreach(f => try f.delete() catch { case _: Throwable => () })
+  /** Widget `id` removed: what it was set to and what it drew go with it, and the pictures no other widget shows. */
+  def forget(context: Context, id: Int): Unit = {
+    val gone = files(context).filter(f => f.getName.startsWith(id.toString + ".") ||
+      f.getName.startsWith(id.toString + "-"))
+    val pictures = addresses(gone)
+    delete(gone)
+    release(context, pictures)
+  }
+
+  private def delete(files: Vector[java.io.File]): Unit =
+    files.foreach(f => try f.delete() catch { case _: Throwable => () })
+
+  private def files(context: Context): Vector[java.io.File] =
+    Option(folder(context).listFiles()).map(_.toVector).getOrElse(Vector.empty)
+
+  // the addresses of the pictures in the trees kept in `files`
+  private def addresses(files: Vector[java.io.File]): Set[String] =
+    files.filter(_.getName.endsWith(".node")).flatMap(f => read(f)).flatMap(t => WidgetCodec.decode(t))
+      .flatMap(WidgetPicture.addresses).toSet
+
+  // the pictures at `gone` no longer kept on the device, but for those a widget still shows
+  private def release(context: Context, gone: Set[String]): Unit =
+    if (gone.nonEmpty) LauncherPictures.drop(context, gone -- addresses(files(context)))
 
   private def read(file: java.io.File): Option[String] =
     if (!file.isFile) None
@@ -165,10 +194,10 @@ object WidgetAccess {
 
   // --- sizes ---------------------------------------------------------------------------------------------------
 
-  // a size the launcher lists (none before Android 12), its class, and its width and height in points
-  private type Sized = (Option[SizeF], WidgetSize, (Double, Double))
+  // a size the launcher lists (none before Android 12), its look, and its width and height in points
+  private type Sized = (Option[SizeF], WidgetLook, (Double, Double))
 
-  /** Each size the launcher may show widget `id` at, with its class and itself in points: the sizes it lists from
+  /** Each size the launcher may show widget `id` at, with its look and itself in points: the sizes it lists from
     * Android 12, and before it the one its options give for the screen's orientation (its least width and most height
     * upright, and the other way about on its side). */
   private def sizes(context: Context, id: Int, kind: WidgetKind): Vector[Sized] = {
@@ -177,7 +206,7 @@ object WidgetAccess {
       if (Build.VERSION.SDK_INT < 31) Vector.empty
       else Option(listedSizes(options)).map(_.asScala.toVector).getOrElse(Vector.empty)
     if (listed.nonEmpty)
-      listed.take(16).map(s => (Some(s), WidgetSize.within(WidgetSize.of(s.getWidth, s.getHeight), kind.sizes),
+      listed.take(16).map(s => (Some(s), looking(kind, s.getWidth.toDouble, s.getHeight.toDouble),
         (s.getWidth.toDouble, s.getHeight.toDouble)))
     else {
       val upright = context.getResources.getConfiguration.orientation != Configuration.ORIENTATION_LANDSCAPE
@@ -185,16 +214,27 @@ object WidgetAccess {
         else AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
       val height = options.getInt(if (upright) AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT
         else AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-      Vector((None, WidgetSize.within(WidgetSize.of(width.toDouble, height.toDouble), kind.sizes),
-        (width.toDouble, height.toDouble)))
+      Vector((None, looking(kind, width.toDouble, height.toDouble), (width.toDouble, height.toDouble)))
     }
   }
 
-  /** The least room the widget may be shown in at size `size`, inside the ground's margin: what its content fits. */
-  private def room(shown: Vector[Sized], size: WidgetSize): (Double, Double) = {
-    val of = shown.filter(_._2 == size).map(_._3)
-    def inside(d: Double): Double = if (d <= 0.0) 0.0 else math.max(0.0, d - 2.0 * WidgetRequest.margin)
+  private def looking(kind: WidgetKind, width: Double, height: Double): WidgetLook =
+    WidgetLook.of(WidgetSize.within(WidgetSize.of(width, height), kind.sizes), width, height)
+
+  /** The least room the widget may be shown in with the look `look`, inside the ground's margin
+    * (`WidgetRequest.marginOf`): what its content fits. */
+  private def room(shown: Vector[Sized], look: WidgetLook): (Double, Double) = {
+    val of = shown.filter(_._2 == look).map(_._3)
+    def inside(d: Double): Double = if (d <= 0.0) 0.0 else math.max(0.0, d - 2.0 * WidgetRequest.marginOf(look.size))
     if (of.isEmpty) (0.0, 0.0) else (inside(of.map(_._1).min), inside(of.map(_._2).min))
+  }
+
+  /** What widget `id` of `kind` asks for with the look `look`, set to `set`, where it may be `shown`. */
+  private def request(context: Context, id: Int, kind: WidgetKind, look: WidgetLook, set: WidgetSetup,
+                      shown: Vector[Sized]): WidgetRequest = {
+    val (w, h) = room(shown, look)
+    WidgetRequest(id, kind.key, look.size, WidgetSetup.held(kind, set).choices, set.countsOnly, dark(context), w, h,
+      WidgetSetup.settled(kind, set.settings), context.getResources.getConfiguration.fontScale.toDouble)
   }
 
   @annotation.nowarn("cat=deprecation")
@@ -238,10 +278,8 @@ object WidgetAccess {
         .flatMap(p => manager(context).getAppWidgetIds(p).toVector).map { id =>
           val set = setup(context, id).getOrElse(WidgetSetup(kind, Set.empty, countsOnly = false))
           val shown = sizes(context, id, k)
-          val size = shown.headOption.map(_._2).getOrElse(WidgetSize.Compact)
-          val (w, h) = room(shown, size)
-          WidgetRequest(id, kind, size, set.choices, set.countsOnly, dark(context), w, h,
-            WidgetSetup.settled(k, set.settings))
+          val look = shown.headOption.map(_._2).getOrElse(WidgetLook(WidgetSize.Compact))
+          request(context, id, k, look, set, shown)
         }
     }
   }
@@ -252,6 +290,104 @@ object WidgetAccess {
       .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
     if (Host.activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     context.startActivity(intent)
+  }
+
+  // --- placed from the app ---------------------------------------------------------------------------------------
+
+  def canPin: Boolean =
+    if (Build.VERSION.SDK_INT < 26) false
+    else try {
+      // none on a device with no widgets, a television
+      val widgets = manager(ServiceRuntime.context)
+      widgets != null && widgets.isRequestPinAppWidgetSupported && providers(ServiceRuntime.context).nonEmpty
+    }
+    catch {
+      case t: Throwable =>
+        Platform.logError("widgets: whether one can be placed", t)
+        false
+    }
+
+  /** The launcher asked to put a widget of `kind`, set to `setup`, on the home screen, shown there as it would be at
+    * `size`; whether it was asked. */
+  def pin(kind: String, setup: WidgetSetup, size: WidgetSize): Task[Boolean] = Task.async[Boolean] { told =>
+    if (!canPin) told(false)
+    else {
+      val context = ServiceRuntime.context
+      start(context)
+      (Widgets.kind(kind), providers(context).find(p => kindKey(context, p).contains(kind))) match {
+        case (Some(k), Some(receiver)) =>
+          val set = WidgetSetup.held(k, setup.copy(kind = kind))
+          preview(context, receiver, k, set, WidgetSize.within(size, k.sizes))(views =>
+            told(requestPin(context, receiver, set, views)))
+        case _ =>
+          Platform.log("widgets: no kind " + kind + " to place")
+          told(false)
+      }
+    }
+  }
+
+  /** `f` on the main thread with the look of a widget of `kind` not placed yet, or None where its content is slow to
+    * come. */
+  private def preview(context: Context, receiver: ComponentName, kind: WidgetKind, set: WidgetSetup, size: WidgetSize)
+                     (f: Option[RemoteViews] => Unit): Unit = {
+    val once = new AtomicBoolean(false)
+    val told = (views: Option[RemoteViews]) => main.post(() => if (once.compareAndSet(false, true)) f(views))
+    main.postDelayed(() => told(None), previewWait)
+    // about what a phone's launcher gives each
+    val shown: (Double, Double) = size match {
+      case WidgetSize.Cell => (73.0, 85.0)
+      case WidgetSize.Compact => (150.0, 150.0)
+      case WidgetSize.Medium => (276.0, 130.0)
+      case WidgetSize.Large => (276.0, 276.0)
+    }
+    val look = WidgetLook(size)
+    onMain(kind.content(request(context, 0, kind, look, set, Vector((None, look, shown))))) { node =>
+      work.execute(() => told(
+        try Some(new WidgetViews(context, 0, dark(context), receiver, pressing = Some((_: WidgetTap) => null))
+          .root(node, kind.name, kind.groundOpacity, size == WidgetSize.Cell))
+        catch {
+          case t: Throwable =>
+            Platform.logError("widgets: a widget to place not drawn", t)
+            None
+        }))
+    }
+  }
+
+  private def requestPin(context: Context, receiver: ComponentName, set: WidgetSetup,
+                         views: Option[RemoteViews]): Boolean =
+    if (Build.VERSION.SDK_INT < 26) false
+    else {
+      val extras = new Bundle
+      if (views.nonEmpty) extras.putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, views.get)
+      try manager(context).requestPinAppWidget(receiver, extras, WidgetViews.pinning(context, receiver,
+        WidgetCodec.encode(set)))
+      catch {
+        // a look too large to hand over, say
+        case t: Throwable if views.nonEmpty =>
+          Platform.logError("widgets: placed with no preview", t)
+          requestPin(context, receiver, set, None)
+        // the app not in front
+        case t: Throwable =>
+          Platform.logError("widgets: the launcher not asked", t)
+          false
+      }
+    }
+
+  /** The launcher has put a widget the app asked for on the home screen: it is set as it was asked for, and drawn again,
+    * `finish` as that draw finishes. Only `receiver`'s own widgets, whatever the launcher filled in. */
+  def pinned(context: Context, receiver: ComponentName, intent: Intent, finish: () => Unit): Unit = {
+    val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+    val set = Option(intent.getStringExtra(setupExtra)).flatMap(WidgetCodec.decodeSetup)
+    if (set.nonEmpty && provider(context, id).contains(receiver)) {
+      save(context, id, set.get)
+      // what it drew before it was set, from the kind's defaults; its pictures stay, as it may show them again
+      delete(files(context).filter(_.getName.startsWith(id.toString + "-")))
+      update(context, receiver, Array(id), finish)
+    }
+    else {
+      Platform.log("widget " + id.toString + ": placed, but not one to set")
+      finish()
+    }
   }
 
   /** The activity's new intent: a widget's open tap while the app runs, to its path (a launch has it as
@@ -294,31 +430,33 @@ object WidgetAccess {
       case None =>
         Platform.log("widget " + id.toString + ": no kind registered to draw it")
         settled()
-      case Some(kind) => withSetup(context, id, kind) { setup =>
-        val shown = sizes(context, id, kind)
-        val classes = shown.map(_._2).distinct
-        val night = dark(context)
-        val before = classes.map(c => c -> cached(context, id, c).getOrElse(waiting(kind))).toMap
-        work.execute(() => show(context, provider, id, kind, shown, before, night))
-        val answers = new ConcurrentHashMap[WidgetSize, WidgetNode]
-        val done = new AtomicBoolean(false)
-        val drawn = () => before ++ answers.asScala
-        val enough = () => if (done.compareAndSet(false, true)) work.execute(() =>
-          try show(context, provider, id, kind, shown, drawn(), night) finally settled())
-        main.postDelayed(() => enough(), deadline)
-        classes.foreach { size =>
-          val (w, h) = room(shown, size)
-          val request = WidgetRequest(id, kind.key, size, setup.choices, setup.countsOnly, night, w, h,
-            WidgetSetup.settled(kind, setup.settings))
-          onMain(kind.content(request)) { node =>
-            answers.put(size, node)
-            work.execute(() => keep(context, id, size, node))
-            // one come after the deadline drawn as it comes
-            if (done.get) work.execute(() => show(context, provider, id, kind, shown, drawn(), night))
-            else if (answers.size == classes.size) enough()
+      case Some(kind) =>
+        // what it is set to as the draw begins: one set again since (placed from the app, its configure screen done) has a
+        // draw of its own coming, and this one's answers are neither shown nor kept over it
+        val began = setup(context, id)
+        def fresh(draw: () => Unit): Unit = if (setup(context, id) == began) draw()
+        withSetup(context, id, kind) { set =>
+          val shown = sizes(context, id, kind)
+          val looks = shown.map(_._2).distinct
+          val night = dark(context)
+          val before = looks.map(c => c -> cached(context, id, c).getOrElse(waiting(kind))).toMap
+          work.execute(() => fresh(() => show(context, provider, id, kind, shown, before, night)))
+          val answers = new ConcurrentHashMap[WidgetLook, WidgetNode]
+          val done = new AtomicBoolean(false)
+          val drawn = () => before ++ answers.asScala
+          val redraw = () => fresh(() => show(context, provider, id, kind, shown, drawn(), night))
+          val enough = () => if (done.compareAndSet(false, true)) work.execute(() => try redraw() finally settled())
+          main.postDelayed(() => enough(), deadline)
+          looks.foreach { look =>
+            onMain(kind.content(request(context, id, kind, look, set, shown))) { node =>
+              answers.put(look, node)
+              work.execute(() => fresh(() => keep(context, id, look, node)))
+              // one come after the deadline drawn as it comes
+              if (done.get) work.execute(() => redraw())
+              else if (answers.size == looks.size) enough()
+            }
           }
         }
-      }
     }
 
   /** What a widget shows before its content has ever answered: its kind's name. */
@@ -350,11 +488,11 @@ object WidgetAccess {
 
   // the trees as the widget's views: one for each size the launcher lists, from Android 12, or the one
   private def show(context: Context, provider: ComponentName, id: Int, kind: WidgetKind,
-                   shown: Vector[Sized], nodes: Map[WidgetSize, WidgetNode],
+                   shown: Vector[Sized], nodes: Map[WidgetLook, WidgetNode],
                    night: Boolean): Unit = try {
     val drawing = new WidgetViews(context, id, night, provider)
-    val tree = (size: WidgetSize) => drawing.root(nodes.getOrElse(size, waiting(kind)), kind.name,
-      kind.groundOpacity)
+    val tree = (look: WidgetLook) => drawing.root(nodes.getOrElse(look, waiting(kind)), kind.name,
+      kind.groundOpacity, look.size == WidgetSize.Cell)
     val sized = shown.collect { case (Some(s), c, _) => s -> c }
     val views =
       if (sized.isEmpty || Build.VERSION.SDK_INT < 31) tree(shown.head._2)
@@ -404,14 +542,11 @@ object WidgetAccess {
     (provider(context, id), kindOf(context, id)) match {
       case (Some(p), Some(kind)) => withSetup(context, id, kind) { set =>
         val shown = sizes(context, id, kind)
-        val size = shown.headOption.map(_._2).getOrElse(WidgetSize.Compact)
-        val (w, h) = room(shown, size)
-        val request = WidgetRequest(id, kind.key, size, set.choices, set.countsOnly, dark(context), w, h,
-          WidgetSetup.settled(kind, set.settings))
+        val look = shown.headOption.map(_._2).getOrElse(WidgetLook(WidgetSize.Compact))
         val once = new AtomicBoolean(false)
         val next = () => if (once.compareAndSet(false, true)) update(context, p, Array(id), finish)
         main.postDelayed(() => next(), deadline)
-        onMain(kind.action(request, name, args))(_ => next())
+        onMain(kind.action(request(context, id, kind, look, set, shown), name, args))(_ => next())
       }
       case _ =>
         Platform.log("widget " + id.toString + ": no kind for its action " + name)

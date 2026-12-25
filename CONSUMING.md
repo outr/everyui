@@ -7389,11 +7389,11 @@ now or while away (tagged, so each replaces the last), and counts unread on the 
 
 ## Home-screen widgets (`everyui.widget`)
 
-An app can put widgets on Android's home screen: a count, the next event, a list of the latest. A widget is a small
-tree each kind describes (`WidgetNode`: words, a picture, rows and columns, a button, a scrolling list), which Android
+An app can put widgets on Android's home screen: a count, the next event, a list of the latest, one tap that starts a chat
+([a widget of one cell](#a-widget-of-one-cell-and-placing-one-from-the-app-01116)). A widget is a small tree each kind describes (`WidgetNode`: words, a picture, rows and columns, a button, a scrolling list), which Android
 draws in the launcher's own process; it is not a `Component` tree. A tap opens the app at a path (`WidgetTap.Open`,
 answered as a link) or runs an action in the background (`WidgetTap.Action`), after which the widget is drawn again.
-The other platforms have none yet: there `Widgets.placed` is empty and the rest does nothing.
+The other platforms have none yet: there `Widgets.placed` is empty, `Widgets.canPin` is false and the rest does nothing.
 
 ```scala
 import everyui.widget.*
@@ -7526,13 +7526,142 @@ everyuiWidgetKinds := Seq(AndroidWidget("inbox", "Inbox", Seq("compact", "medium
 - `key`, `label`, `description` and `sizes` are the kind's own (`WidgetKind.key`, `name`, `description` and `sizes`).
   The build reads the object's kinds once it is compiled and fails where they differ, or where a kind is in one and
   not the other; an empty `description` is not compared. A key is a resource name: lower case, digits and `_`.
-- `sizes` ("compact", "medium", "large") give the launcher's least size (110 by 110 points at two cells square for
-  compact, 250 by 110 at four by two for medium, 250 by 250 at four by four for large) and its most.
+- `sizes` ("cell", "compact", "medium", "large") give the launcher's least size (40 by 40 points at one cell for cell,
+  0.1.116, 110 by 110 at two cells square for compact, 250 by 110 at four by two for medium, 250 by 250 at four by
+  four for large) and its most.
 - `preview` is a resource the widget picker shows (the app's icon where there is none).
 - `updateMinutes` is how often the launcher has it drawn again unasked: 30 at least (Android's floor), or 0 for never.
 - `configurable` shows the configure screen as the widget is placed (it may be passed by, with the kind's
   `defaults` and each setting's `default`) and from a long press on it (Android 12 on): the kind's `choices` by group
   with a box each, its `settings` as rows of chips, "Counts only" where `privacy`, Cancel and Done.
+
+#### A widget of one cell, and placing one from the app (0.1.116)
+
+Android's alone, as every widget is. One tap on the home screen starts a chat with a chosen persona:
+
+```scala
+val chat: WidgetKind = WidgetKind("chat", "Chat", "Start a chat with somebody you choose", "", Set(WidgetSize.Cell),
+  choices = () => personas.map(_.map(p =>
+    WidgetChoice(p.id, p.name, picture = Some(WidgetPicture.Round(WidgetPicture.Url(p.avatar)))))),
+  defaults = offered => offered.headOption.map(_.key).toSet,
+  content = request => persona(request.choices.headOption).map(p =>
+    WidgetCell(request, WidgetPicture.Url(p.avatar), "/chat/new?persona=" + p.id, p.name)),
+  privacy = false, groundOpacity = 0.6, single = true)
+
+// on Ada's own page, where the launcher can be asked
+if (Widgets.canPin) Widgets.pin("chat", WidgetSetup("chat", Set("ada"), countsOnly = false)).map(asked => ...).start()
+```
+
+- **`WidgetSize.Cell`** ("cell" in the build) is one cell, as an app's icon has: placed at 1 by 1 and drawn wherever the
+  widget is under 110 points one way and 130 the other. A kind that does not list it is as it was, compact at its
+  smallest. Its margin is 4 points rather than 12 (`WidgetRequest.marginOf(size)`), already taken off `width` and `height`.
+  An app's own `match` on `WidgetSize` has one more case to answer.
+- **`WidgetCell(request, picture, path, label = "", colour = WidgetColour.Text)`** is what such a widget usually shows: the
+  picture, round, as large as fits (120 points at most), in the middle; `label` under it on one line, cut short with an
+  ellipsis; the whole of it one press that opens the app at `path`. The label is left out where the picture would be under
+  36 points across with it, or the launcher has not said the size, and a screen reader then hears it for the picture. It is
+  a `WidgetNode` like any other. With `groundOpacity = 0.0` it looks like an icon, but its words are then on the
+  wallpaper in the theme's colour: give it a ground, or no label.
+- **`WidgetPicture.of(bytes)`** is an encoded picture (a PNG, a JPEG, a WebP) handed whole, and
+  **`WidgetPicture.Round(picture)`** any picture filling a circle, cut from its middle. One handed whole is kept with the
+  widget's tree for each size it is drawn at, so keep it to tens of kilobytes. In a notice's view, a round icon is drawn as
+  any icon is, and a picture handed whole is left out as one by address is.
+- **A picture by address (`WidgetPicture.Url`) is kept on the device**, so a widget draws it offline and after a restart. It
+  is fetched again once it is six hours old, and where that fails the last good one stays. A picture that changes at once
+  needs another address. 4 MB at most for one; 64 of them and 16 MB in all, those used last; one goes as the last widget
+  that showed it is removed or shows another, or after 14 days unused. It is asked for with no sign-in of the app's: where
+  the address needs one, fetch it in `content` and hand its bytes.
+- **`Widgets.pin(kind, setup, size = WidgetSize.Cell)`** has the launcher ask the person to put a widget on their home
+  screen, set to `setup` already: no configure screen. `size` is the one its preview there is drawn at (the nearest the kind
+  has, waited for up to a second and a half); the widget is placed at the kind's smallest. The answer is whether the
+  launcher was asked, which needs the app in front, not whether the person said yes: `Widgets.placed(kind)` has it once they
+  have. It may show the kind's defaults for a moment before what it was set to. **`Widgets.canPin`** is false before Android
+  8, on a launcher that does not take them, on a television and on every other platform, where `pin` answers false.
+- **`WidgetChoice(key, label, group, picture)`** shows its picture beside its label in the configure screen, and
+  **`WidgetKind(..., single = true)`** takes one choice: radio buttons in place of boxes, a new choice in place of the one
+  before. `WidgetRequest.choices` then never has more than one: the first offered of several `defaults`, and one of those a
+  widget kept from when its kind took many.
+- **`WidgetRequest.textScale`** is the device's text size, 1 as it comes: a kind that reckons what fits allows for it.
+
+## Shortcuts on the launcher (`everyui.launcher`, 0.1.116)
+
+An Android app can offer shortcuts from its icon: a long press on it lists them, and any can be pinned on the home screen
+as an icon of its own, one press from what it opens. The app sets them as it runs, so they are the person's own (a
+chosen persona, a project). **Android alone has them**, from 7.1; elsewhere `LauncherShortcuts.supported` is false and
+the rest does nothing.
+
+```scala
+import everyui.launcher.*
+import everyui.widget.WidgetPicture
+
+LauncherShortcuts.set(personas.map(p => LauncherShortcut(p.id, p.name, Some("Chat with " + p.name),
+  WidgetPicture.Url(p.face), "/chat/new/" + p.id))).map { shown =>
+  if (shown.outcome != ShortcutOutcome.Done) Platform.log("shortcuts: " + shown.outcome)
+}.start()
+```
+
+`LauncherShortcut(id, label, longLabel = None, picture, path)`: the id is the app's own, the label a word or two (the
+long one is shown where a launcher has the room), the picture any `WidgetPicture` (an `Icon` is drawn white on a circle of
+`Widgets.light`'s accent; the app's icon stands in for one that cannot be had). A press opens the app at the path as a
+widget's tap does: as `Platform.path()` where it starts the app, and gone to where it is running.
+
+- `set(shortcuts)` puts the whole list in place of the one before, in order, and answers `ShortcutsShown(ids, left,
+  outcome)`: those there now, and those asked for that are not. One without an id or a label is left out.
+- `limit` is the most it shows. The launcher takes so many (15 for most, fewer on older ones) and the notices of
+  conversations (`PushConversation`) take from the same list from Android 11 on, so up to a third of it, five at most, is
+  left for them: 10 of 15. The app's come first, and neither takes the other's places. Launchers show four or five.
+- `update(shortcut)` changes one by its id, in the list or only pinned, and answers a `ShortcutOutcome`: `Done`,
+  `NotThere`, `Limited`, `Cleared` (a `clear` came first), `Failed` (the log says why) or `Unsupported`.
+- `Limited` is Android's: an app not in front may change its shortcuts about ten times a day. Nothing has changed then;
+  set them again as the app comes to the front.
+- `pin(shortcut)` asks the launcher to pin one, in the list or not, where `canPin`; the launcher asks the person. It
+  answers whether the launcher was asked, not what they said: `pinned` has the id once they have said yes. The app must
+  be in front.
+- `disable(ids, words)` is for what is gone (a persona deleted): out of the list, and greyed where it is pinned, `words`
+  shown on a press. Only the person can take a pinned one off their home screen. `enable(ids)` undoes it, and so does a
+  `set` or a `pin` that has the id.
+  Some launchers, Pixels' among them, show words of their own ("Shortcut isn't available") in place of yours.
+- `clear(words)` is for a sign-out: the list is empty as it returns, a `set` still fetching its pictures changes nothing,
+  and the pinned are disabled under the app's own name and icon, as nothing of the person's may stay. As someone signs in,
+  `set` brings back those it names; for others in `pinned` that are theirs, `update` and then `enable`.
+
+```scala
+LauncherShortcuts.clear("Sign in to chat")
+Tiles.reset()
+```
+
+## A quick settings tile (`everyui.launcher.Tiles`, 0.1.116)
+
+A tile among Android's quick settings, one press from anywhere: it closes the shade and opens the app at a path, asking
+for the device to be unlocked first where it is locked. **Android alone has them**, from 7; elsewhere `Tiles.supported`
+is false and the rest does nothing. The build declares each, and sbt-everyui writes its service, its manifest entry and
+its shrinker rule, through `everyuiAndroidManifest` and `everyuiAndroidRules`:
+
+```scala
+everyuiTiles := Seq(AndroidTile("quick_chat", "Quick chat", "@drawable/quick_chat", "/chat/new"))
+```
+
+`AndroidTile(key, label, icon, path)`: the key is lower case, digits and `_`; the label words or a string resource
+(`"@string/quick_chat"`); the icon a drawable of the app's, white on transparent, which Android tints. A build that lists
+its rules by hand adds `everyuiTileRules.value`. Keep a key once it has shipped: Android knows a placed tile by the
+service named after it.
+
+```scala
+Tiles.set("quick_chat", label = "Chat with Ada", subtitle = "A short one", path = "/chat/new/ada")
+Tiles.ask("quick_chat").map {
+  case TileAnswer.Added | TileAnswer.Already => settings.hasTile @= true
+  case _ => ()
+}.start()
+```
+
+- `set(key, label, subtitle, path)` is kept across restarts and shown as the quick settings are next opened (at once where
+  they are open), with the app closed too. An empty label or path is the declared one. The subtitle is Android 10's.
+- `ask(key)` has Android ask the person to add the tile (Android 13 and later, the app in front): `Added`, `Already`,
+  `Refused`, `NotAsked` (Android would not just then: the log has its code) or `Unsupported`. Once refused a few times,
+  Android answers `Refused` without asking.
+- `reset()` puts every tile back as declared, for a sign-out.
+
+`demo=launcher` in the example app has both.
 
 ## With the app closed (`everyui.background`)
 
@@ -9557,6 +9686,7 @@ The plugin's tasks, on every project:
 | `everyuiAndroidResources` | the resources for `AndroidApk.build`: the app's own (`everyuiAndroidRes`, `res` under the project) as they are, or with EveryUI's widget layouts (`everyuiWidgetLayouts`, out of everyui-android), which a notice's own look is drawn with too (added where the app has widgets or names a `BackgroundApp`), and each widget's `appwidget-provider`, and a layout for each of `everyuiNoticeEffects` |
 | `everyuiNoticeEffects` | the app's pictures that play once over a notice's own look on Android, a setting, none by default: `AndroidEffect(name, milliseconds)`, each an `animated-vector` among its drawables ([What moves in a notice](#what-moves-in-a-notice-android-01111), 0.1.111) |
 | `everyuiWidgets`, `everyuiWidgetKinds` | the app's home-screen widgets on Android, settings: none by default ([Home-screen widgets](#home-screen-widgets-everyuiwidget)) |
+| `everyuiTiles`, `everyuiTileRules` | the app's quick settings tiles on Android, a setting, none by default, and the shrinker's rules for them ([A quick settings tile](#a-quick-settings-tile-everyuilaunchertiles-01116), 0.1.116) |
 | `everyuiBackground`, `everyuiBackgroundRules` | what runs with the app closed on Android: the `BackgroundApp` object, none by default, and the shrinker's rules for it ([With the app closed](#with-the-app-closed-everyuibackground)) |
 | `everyuiSelfUpdate` | whether the app updates itself on Android, a setting, false by default: the permissions and the receiver that takes ([An app that updates itself](#an-app-that-updates-itself-01112), 0.1.112) |
 | `everyuiAndroidLibraries` | every Android archive among the project's dependencies, each once, opened: its classes (which the plugin puts on the compile classpath), its shrinker rules, and its resources where its classes read their own R class, for `AndroidApk.build`'s `libraries`, which dexes, applies and links them ([Android](#android)) |

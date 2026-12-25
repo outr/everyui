@@ -110,6 +110,9 @@ abstract class EveryUIActivity extends Activity {
     // see-through until the app paints its own ground, so the window's launch background (an app's splash) shows
     // from the moment the process starts rather than a white view over it
     root.setBackgroundColor(Color.TRANSPARENT)
+    // no veil of Android's own over the whole app as a hardware key is pressed while the root has the focus: what is
+    // focused shows it itself
+    if (android.os.Build.VERSION.SDK_INT >= 26) root.setDefaultFocusHighlightEnabled(false)
     def extent(size: Double): Int = if (size > 0.0) size.toInt else ViewGroup.LayoutParams.MATCH_PARENT
     setContentView(root, new ViewGroup.LayoutParams(extent(Host.viewportWidth), extent(Host.viewportHeight)))
     Host.root = root

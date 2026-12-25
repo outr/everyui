@@ -1,11 +1,12 @@
 package everyui.widget
 
+import everyui.async.Task
 import everyui.render.WidgetAccess
 import everyui.theme.Palette
 
 /** Home-screen widgets: the kinds the app offers, and redrawing those placed. Android draws them from the tree each
-  * kind's `content` answers (RemoteViews); the other platforms have none yet, where `placed` is empty and the rest
-  * does nothing.
+  * kind's `content` answers (RemoteViews); the other platforms have none yet, where `placed` is empty, `canPin`
+  * is false and the rest does nothing.
   *
   * The app names a `WidgetApp` for the platform to load where the app is not running, and registers the same kinds
   * as it starts, so `refresh` from the app redraws them with what it has just learned:
@@ -43,6 +44,18 @@ object Widgets {
 
   /** A placed widget's configure screen opened (from the app's settings). */
   def configure(id: Int): Unit = WidgetAccess.configure(id)
+
+  /** Whether the launcher can be asked to put one of the app's widgets on the home screen (`pin`): Android 8 and later,
+    * where the launcher does it, and nowhere else (0.1.116). */
+  def canPin: Boolean = WidgetAccess.canPin
+
+  /** Ask for a widget of `kind` on the home screen, set to `setup` already, so its configure screen is not needed ("Chat
+    * with Ada", from Ada's own page): the launcher asks the person, who may say no, and shows them the widget as it would
+    * be at `size` (as the kind has it, `WidgetSize.within`). It is placed at the kind's smallest size, wherever the
+    * launcher puts it or the person drags it. Whether the launcher was asked, which it is only with the app in front;
+    * `placed` has the widget once they have said yes (0.1.116). */
+  def pin(kind: String, setup: WidgetSetup, size: WidgetSize = WidgetSize.Cell): Task[Boolean] =
+    WidgetAccess.pin(kind, setup, size)
 
   /** `app` made ready and its kinds registered, once a process: the platform's, where the app's `main` may not run. */
   private[everyui] def start(app: WidgetApp): Unit = synchronized {
