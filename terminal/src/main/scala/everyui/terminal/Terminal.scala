@@ -6,7 +6,7 @@ import everyui.component.{Embed, EmbedSite, OnScreen, TextView}
 import everyui.menu.Menu
 import everyui.seam.{Action, ActionProvider, Actions}
 import everyui.focus.Focus
-import everyui.keymap.{Chord, Keymap}
+import everyui.keymap.{Chord, Keymap, OptionTyping}
 import everyui.render.Platform
 import everyui.theme.Theme
 import reactify.*
@@ -35,9 +35,10 @@ import reactify.*
   * Tab and Escape too, so the focus never leaves it by a key of the terminal's own. The app's shortcuts still run
   * inside it exactly where they do inside a Monaco editor: a command made to win in embeds (`Command.inEmbeds`), a
   * chord left to the app for terminals (`Terminal.keep`, which is `Keymap.embed("terminal", ...)`), a double-tap of a
-  * modifier, and a remote's Back (to `exit`). Those keys never reach the shell. Copying is Ctrl+Shift+C (Cmd+C on a
-  * Mac), through the platform's clipboard; pasting is Ctrl+Shift+V (Cmd+V), the engine's own paste, sent bracketed
-  * where the program asked for it; `copy()` and `paste(text)` do the same for a menu.
+  * modifier, and a remote's Back (to `exit`). Those keys never reach the shell. On a Mac a chord of Option and a letter
+  * is one of them only as `Keymap.optionTyping` says: by default the key's character is the shell's. Copying is
+  * Ctrl+Shift+C (Cmd+C on a Mac), through the platform's clipboard; pasting is Ctrl+Shift+V (Cmd+V), the engine's own
+  * paste, sent bracketed where the program asked for it; `copy()` and `paste(text)` do the same for a menu.
   *
   * **Its menu.** A right-click in it (a finger held, where the engine takes that for one) opens EveryUI's own `Menu` at
   * the pointer, the same on every platform: Copy (the selection, onto the clipboard as a field's Copy puts it), Paste
@@ -138,14 +139,15 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
     semantics @= Semantics("region", label = "Terminal")
     hear(text => TerminalWire.parse(text).foreach { case (name, from, payload) => if (from == id) receive(name, payload) })
     guestFocus = on => if (made) {
-      if (on) say("keep", TerminalWire.chords(Terminal.kept()))
+      if (on) sayKept()
       say(if (on) "focus" else "blur")
     }
     onSize((_, _) => if (made) say("fit") else make())
     fontSize.attach(points => if (made) say("options", TerminalWire.obj("fontSize" -> TerminalWire.num(points))))
     scrollback.attach(lines => if (made) say("options", TerminalWire.obj("scrollback" -> TerminalWire.num(lines.toDouble))))
     theme.attach(t => if (made) say("options", TerminalWire.obj("theme" -> TerminalWire.theme(t))))
-    follow(Keymap.embeds, (_: Map[String, List[Chord]]) => if (made) say("keep", TerminalWire.chords(Terminal.kept())))
+    follow(Keymap.embeds, (_: Map[String, List[Chord]]) => if (made) sayKept())
+    follow(Keymap.optionTyping, (_: OptionTyping) => if (made) sayKept())
     pasted.attach(hook => if (made) say("offerPaste", if (hook.nonEmpty) "1" else ""))
     secondary.attach { s =>
       val asked = TerminalSecondary(this, s.x, s.y, s.finger, selection())
@@ -254,7 +256,7 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
         "scrollback" -> num(scrollback().toDouble), "cursorStyle" -> str(options.cursor.name),
         "cursorBlink" -> bool(options.cursorBlink), "optionIsMeta" -> bool(options.optionIsMeta),
         "screenReader" -> bool(options.screenReader), "links" -> bool(options.links),
-        "theme" -> TerminalWire.theme(this.theme()), "keep" -> chords(Terminal.kept()))))
+        "theme" -> TerminalWire.theme(this.theme()), "keep" -> chords(Terminal.kept(), Keymap.optionTyping()))))
       flush()
       if (focused()) say("focus")
       if (reading.nonEmpty) say("read")
@@ -294,6 +296,9 @@ class Terminal(val options: TerminalOptions = TerminalOptions())
     flush()
     send(TerminalWire.message(name, id, payload))
   }
+
+  // the chords left to the app, for the guest to leave alone
+  private def sayKept(): Unit = say("keep", TerminalWire.chords(Terminal.kept(), Keymap.optionTyping()))
 
   private def receive(name: String, payload: String): Unit =
     if (name == "input") onInput @= payload
@@ -379,7 +384,7 @@ object Terminal {
   /** Where the terminal's files are: served next to the app's page on the web (`everyui-terminal/<version>/`, relative
     * to it, or a whole address), read from the classpath on the desktop, and from the APK's assets on Android. */
   var site: EmbedSite = EmbedSite(embedName, "everyui-terminal/" + version, "host.html",
-    List("xterm.js", "addon-fit.js", "addon-web-links.js", "bridge/terminal_bridge.js?v=ground-1"))
+    List("xterm.js", "addon-fit.js", "addon-web-links.js", "bridge/terminal_bridge.js?v=keys-1"))
 
   /** How many characters written to a terminal not yet made (one in a tab never shown) wait for it: past it, the
     * oldest half goes, from the start of a line, and the terminal says how much as it is first drawn (`dropped`). The

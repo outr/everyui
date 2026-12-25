@@ -455,6 +455,15 @@ class RenderNode(val sg: Long, val kind: Int) {
   def unhearImage(): Unit = if (drawn != null) drawn.hear(null)
   /** Whether the picture asked for last is still on its way, and nothing drawn meanwhile. */
   def imageComing(): Boolean = drawn != null && drawn.coming
+  /** Whether its picture moves, where it has more than one frame (an animated GIF, a WebP where Qt's plugin is): played by
+    * the layer itself while the node is seen, each frame decoded off the thread that draws at the size it is drawn; off,
+    * it keeps the frame it shows, and goes on from there. */
+  def setImagePlaying(on: Boolean): Unit = flag(Ids.ImagePlaying, on)
+  /** `f` told whether the picture drawn has more than one frame to play: at once, then as that changes. */
+  def hearImageMoves(f: Boolean => Unit): Unit = {
+    Host.onNodeEvent(sg, Ids.PictureMoves, (moves, _, _) => f(moves != 0.0))
+    f(Abi.eui_get_i32(sg, Ids.ImageMoves) != 0)
+  }
   /** The picture in one colour (`"#rrggbb"`), its transparency kept, or as it is for `""`. */
   def setTint(hex: String): Unit = words(Ids.Tint, hex)
 

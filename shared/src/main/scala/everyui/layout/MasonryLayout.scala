@@ -52,12 +52,7 @@ case class MasonryLayout(minColumnWidth: Double, gap: Double = 0.0) extends Layo
           child.position.top @= pad
         }
         else {
-          var col = 0
-          var i = 1
-          while (i < columns) {
-            if (heights(i) < heights(col) - 0.5) col = i
-            i += 1
-          }
+          val col = MasonryPlaces.shortest(heights)
           val x = pad + col * (cell + gap)
           child.size.width @= cell
           child.position.left @= (if (rtl) container.size.width() - x - cell else x)

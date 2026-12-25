@@ -6,8 +6,9 @@ import reactify.*
 
 /** What pictures out of sight may keep decoded. A picture scrolled out of its rail, on a tab not shown or on a screen
   * left behind (`ImageView.showing`) is kept, its source still set, while the pictures so kept take no more than
-  * `megabytes` between them (each counted as 4 bytes a pixel at its own size, as it is decoded); past that, the one
-  * longest out of sight is let go (the page's `img` its `src`, the others' view its bitmap), and taken up again from
+  * `megabytes` between them (each counted as 4 bytes a pixel at its own size, as it is decoded: one that
+  * moves too, a frame or two of it decoded at a time); past that, the one longest out of sight is let
+  * go (the page's `img` its `src`, the others' view its bitmap), and taken up again from
   * its source as it comes back. Kept, a picture comes back at once, as it was; let go, the platform may free it.
   *
   * The budget is the device's (`byDevice`): a browser's on a TV 16 MB, any other browser's 32, and none elsewhere,

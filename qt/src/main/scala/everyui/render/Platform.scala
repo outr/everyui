@@ -611,6 +611,8 @@ object Platform {
     val b = Host.modifierBits
     everyui.event.Modifiers((b & 1) != 0, (b & 2) != 0, (b & 4) != 0, (b & 8) != 0)
   }
+  /** What Option makes of the key being reported, on a Mac. */
+  def optionKey(): everyui.event.OptionKey = Host.option
   def keyRepeat(): Boolean = (Host.modifierBits & 16) != 0
   /** Words an input method composes go to the field itself, never as keys. */
   def keyComposing(): Boolean = false

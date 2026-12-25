@@ -1,7 +1,7 @@
 package everyui.app
 
 import everyui.event.KeyEvent
-import everyui.keymap.Chord
+import everyui.keymap.{Chord, Keymap}
 import everyui.render.Platform
 import everyui.seam.{KeyCommand, Keys, Policy}
 
@@ -61,10 +61,10 @@ object History {
       // (a chord holds a modifier unless the app rebinds it to a key alone; a key with none is every letter typed)
       if (!held.ctrl && !held.meta && !held.alt && keys.bound().isEmpty) name
       else {
-        val e = KeyEvent(everyui.event.Keys.of(name), name, held.ctrl, held.meta, held.alt, held.shift)
+        val e = Keymap.event(name, held, Platform.optionKey(), "")
         // an app's own shortcut on the chord (a keymap's) comes first, and then the keys of what has the focus and of
         // what it is in (a table's Alt+Left narrowing its column, `everyui.seam.Keys`), as they come before any step
-        if (everyui.keymap.Keymap.find(e).nonEmpty || focusedKeys(e)) name
+        if (Keymap.find(e).nonEmpty || focusedKeys(e)) name
         else if (Keys.any(keys.chords("history.back"), e)) BackKey
         else if (Keys.any(keys.chords("history.forward"), e)) ForwardKey
         else name
@@ -90,6 +90,5 @@ object History {
   }
 
   // whether what has the key takes typing, and keeps its chords: a field, a box of lines, an embed (Monaco, a terminal)
-  private def typing: Boolean =
-    Platform.keyEmbed().nonEmpty || everyui.focus.Focus.focused().exists(_.takesTyping)
+  private def typing: Boolean = Keymap.typing(Platform.keyEmbed())
 }

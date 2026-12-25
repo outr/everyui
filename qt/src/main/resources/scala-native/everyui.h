@@ -68,12 +68,16 @@ enum eui_prop {
   // a line cut at `width` with an ellipsis at its side (end, start or middle), or the lines the words wrap to cut at
   // `lines` with one at the end; "" for no cut; read, the words as drawn (words). Read only: whether they are cut short
   // (a flag), and the box they are drawn in, the program's pixels (numbers)
-  EUI_CUT = 120, EUI_ELIDED, EUI_DRAWN_WIDTH, EUI_DRAWN_HEIGHT
+  EUI_CUT = 120, EUI_ELIDED, EUI_DRAWN_WIDTH, EUI_DRAWN_HEIGHT,
+  // a picture of more than one frame (an animated GIF, a WebP): whether it plays them while it is seen (a flag; off, it
+  // keeps the one it shows), and, read only, whether it has them (a flag)
+  EUI_IMAGE_PLAYING = 130, EUI_IMAGE_MOVES
 };
 
 enum eui_event {
   EUI_DOWN = 1, EUI_UP, EUI_CLICK, EUI_MOVE, EUI_ENTER, EUI_LEAVE, EUI_WHEEL, EUI_MENU,
   EUI_VALUE_E = 10, EUI_ACTION, EUI_FOCUS_IN, EUI_FOCUS_OUT, EUI_SELECTION,
+  // a key: `a` the modifiers held, `b` what a Mac's Option makes of it (optionKey in everyui_qt.cpp)
   EUI_KEY_DOWN = 20, EUI_KEY_UP,
   EUI_TIMER = 30, EUI_FRAME, EUI_RESIZE, EUI_WINDOW_FOCUS, EUI_CLOSE, EUI_FIRST_PAINT, EUI_PLACED, EUI_DIALOG,
   EUI_PRESENCE, EUI_SCHEME,
@@ -98,7 +102,9 @@ enum eui_event {
   EUI_WEB_ADDRESS,
   // a navigation a WebView's page is about to make (eui_web_asks), text the address, nothing sent there yet: the
   // program's answer 1 takes it, and it is not made
-  EUI_WEB_ASK
+  EUI_WEB_ASK,
+  // whether a node's picture has more than one frame to play (EUI_IMAGE_MOVES), as that changes: a 1 or 0
+  EUI_PICTURE_MOVES
 };
 
 // the window and its loop
@@ -225,6 +231,9 @@ int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length);
 // <names>` (the nodes given a file's picture decoded off the drawing thread among them)
 uint64_t eui_image_decode(const char *name, const uint8_t *bytes, size_t length);
 char *eui_image_report(void);
+// the moving pictures: `playing <n> resting <n> drew <n> frames, holding <n> KB`, then a line each, `<node> frame <n> turn
+// <n> for <n> ms at <w>x<h> <playing|resting|ended>`
+char *eui_image_moving(void);
 // how many times words have been laid out, and how many nodes of words there are: `laid <n> words <n>`
 char *eui_text_report(void);
 // how the layer came up, in ms: `init <n> app <n> renderer <quick|raster> rhi <0|1>` (eui_init, its QApplication, and

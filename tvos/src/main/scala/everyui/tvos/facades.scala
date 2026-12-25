@@ -165,6 +165,14 @@ class SGNode
 @native object uiUnhearImage {
   def apply(node: SGNode): Unit = native.value
 }
+/** Whether the node's picture moves, where it has more than one frame. */
+@native object uiSetImagePlaying {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+/** `f` told whether the picture the node has moves: at once, and as another takes its place. */
+@native object uiHearImageMoves {
+  def apply(node: SGNode, f: Boolean => Unit): Unit = native.value
+}
 /** Load `uri` and report its natural size. */
 @native object uiLoadImage {
   def apply(uri: String, loaded: (Double, Double) => Unit): Unit = native.value
@@ -431,6 +439,11 @@ class SGNode
   * its button. */
 @native object uiModifier {
   def apply(which: Int): Boolean = native.value
+}
+/** What Option makes of the key being reported: the letter or digit it is without it, a line's end, and the character
+  * it types ("Dead" for an accent), or "". */
+@native object uiOptionKey {
+  def apply(): String = native.value
 }
 @native object uiPointerFinger {
   def apply(): Boolean = native.value

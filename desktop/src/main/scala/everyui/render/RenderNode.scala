@@ -1164,21 +1164,62 @@ class RenderNode(val fx: Node) {
     else new javafx.scene.effect.Blend(javafx.scene.effect.BlendMode.SRC_ATOP, null,
       new javafx.scene.effect.ColorInput(0, 0, 8192, 8192, Color.web(hex))))
 
-  /** The picture the view draws, or none (which lets the one it was drawing go). One JavaFX reads is shown as it
-    * loads; an SVG once it is drawn (`Host.imageThen`), at the view's size times the screen's density. */
+  /** The picture the view draws, or none (which lets the one it was drawing go). One JavaFX reads is shown once it
+    * has loaded, a GIF that moves by its first frame until it is played (`setImagePlaying`), and an SVG once it is
+    * drawn (`Host.imageThen`), at the view's size times the screen's density. */
   def setImageSource(uri: String): Unit = if (Hop.needed(this)) Hop(() => setImageSource(uri)) else fx match {
     case i: ImageView =>
       pictured.ask(uri)
-      if (uri.isEmpty) i.setImage(null)
-      else {
-        // (one drawn stays until the next has come, and where it fails)
-        if (i.getImage == null && !Host.drawnLater(uri)) i.setImage(Host.image(uri))
-        Host.imageThen(uri)(image => if (drawn.came(uri, image != null && !image.isError)) {
+      // (what moved stops, at the frame it is at while it is still drawn)
+      if (player != null) {
+        player.play(false)
+        tellMoves(false)
+      }
+      if (uri.isEmpty) {
+        i.setImage(null)
+        player = null
+      }
+      // (one drawn stays until the next has come, and where it fails)
+      else Host.imageThen(uri)(image =>
+        if (drawn.came(uri, image != null && !image.isError)) {
           if (!(image eq i.getImage)) i.setImage(image)
           sharpen(i)
-        } else if (drawn.source == uri && i.getImage != null && i.getImage.isError) i.setImage(null))
-      }
+          if (player != null) player.play(false)
+          player = image match {
+            case still: MovingStill => new GifPlayer(i, still)
+            case _ => null
+          }
+          moved()
+        }
+        else if (drawn.source == uri) moved())
     case _ => ()
+  }
+  // what plays its picture, where that moves (a GIF), whether it is to, and who hears whether it does and what they were
+  // told
+  private[render] var player: GifPlayer = null
+  private var imagePlaying = false
+  private var movesHeard: Boolean => Unit = null
+  private var movesTold = false
+  // the picture it draws played, where it is to be, and whether it moves told
+  private def moved(): Unit = {
+    if (player != null) player.play(imagePlaying)
+    tellMoves(player != null)
+  }
+  private def tellMoves(on: Boolean): Unit = if (on != movesTold) {
+    movesTold = on
+    if (movesHeard != null) movesHeard(on)
+  }
+  /** Whether its picture moves, where it is one that does (`GifPlayer`): off until told, and stopped at the frame it is
+    * at, to go on from there. */
+  def setImagePlaying(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setImagePlaying(on)) else {
+    imagePlaying = on
+    if (player != null && movesTold) player.play(on)
+  }
+  /** `f` told whether its picture is one that moves (a GIF of more than one frame): now, as one that does comes, and as
+    * another is asked for in its place. */
+  def hearImageMoves(f: Boolean => Unit): Unit = if (Hop.needed(this)) Hop(() => hearImageMoves(f)) else {
+    movesHeard = f
+    f(movesTold)
   }
   // the picture it was asked for last, and whether it is drawn: made with the first
   private var drawn: everyui.image.PictureDrawn = null
@@ -1545,7 +1586,7 @@ object Host {
       failed.foreach(had => imageBytes -= bytesOf(had))
       val at = address(uri)
       // an address that cannot be had is a picture that failed (isError), never an exception out of what asked for it
-      val loaded = try HeldBytes(at).map(held => new Image(new java.io.ByteArrayInputStream(held._2)))
+      val loaded = try gifAt(at).orElse(HeldBytes(at).map(held => new Image(new java.io.ByteArrayInputStream(held._2))))
         .getOrElse(new Image(at, at.startsWith("http")))
       catch {
         case t: IllegalArgumentException =>
@@ -1554,15 +1595,45 @@ object Host {
           Platform.log("image: " + LoggedAddress(uri) + " cannot be loaded (" + said + ")")
           new Image(new java.io.ByteArrayInputStream(Array.emptyByteArray))
       }
-      images.put(uri, loaded)
-      imageBytes += bytesOf(loaded)
-      while (imageBytes > imageBudget && images.size > 1) {
-        val oldest = images.head
-        images.remove(oldest._1)
-        imageBytes -= bytesOf(oldest._2)
-      }
+      hold(uri, loaded)
       loaded
   }
+
+  // `image` kept as the one at `uri`, the longest unwanted let go of past the budget
+  private def hold(uri: String, image: Image): Unit = {
+    images.remove(uri).foreach(had => imageBytes -= bytesOf(had))
+    images.put(uri, image)
+    imageBytes += bytesOf(image)
+    while (imageBytes > imageBudget && images.size > 1) {
+      val oldest = images.head
+      images.remove(oldest._1)
+      imageBytes -= bytesOf(oldest._2)
+    }
+  }
+
+  // a GIF that moves whose bytes are at hand (in memory, in its address, a file's), by its first frame, never handed to
+  // JavaFX, which would play it by itself, every frame of it decoded; None for anything else
+  private def gifAt(at: String): Option[MovingStill] = {
+    val bytes =
+      if (HeldBytes.is(at)) HeldBytes(at).map(_._2)
+      else if (at.startsWith("data:image/gif")) DataAddress(at).map(_._2)
+      else if (at.startsWith("file:")) gifFile(at)
+      else None
+    bytes.flatMap(MovingStill.of)
+  }
+  // the bytes of the file at `at` where its first ones are a GIF's
+  private def gifFile(at: String): Option[Array[Byte]] =
+    try {
+      val in = java.nio.file.Files.newInputStream(java.nio.file.Path.of(new java.net.URI(at)))
+      try {
+        val head = in.readNBytes(6)
+        if (GifFile.is(head)) Some(head ++ in.readAllBytes()) else None
+      } finally in.close()
+    } catch {
+      // (what JavaFX's own reader makes of it says what is wrong)
+      case _: java.io.IOException | _: IllegalArgumentException | _: java.net.URISyntaxException |
+        _: java.nio.file.FileSystemNotFoundException => None
+    }
 
   /** The picture at `uri` no longer cached: its source is gone (`FileAccess.release`), so none will ask for it again. */
   def forgetImage(uri: String): Unit = {
@@ -1623,7 +1694,11 @@ object Host {
     }
 
   // as it will be held once it has loaded (nothing yet while it is on its way)
-  private def bytesOf(image: Image): Long = math.round(image.getWidth * image.getHeight * 4.0)
+  // (and one that moves, its file's bytes)
+  private def bytesOf(image: Image): Long = math.round(image.getWidth * image.getHeight * 4.0) + (image match {
+    case still: MovingStill => still.file.bytes.length.toLong
+    case _ => 0L
+  })
 
   /** The SVGs read so far, by the address each was asked for at, each drawn again larger where a view shows it larger
     * than it was drawn (`sharper`); those still being read, and everyone waiting on each; and those found to be none. */
@@ -1639,25 +1714,71 @@ object Host {
     everyui.theme.UiScale() * math.max(1.0, output)
   }
 
-  /** Whether the picture at `uri` is an SVG, drawn once it is read rather than shown as it loads. */
-  def drawnLater(uri: String): Boolean = svgs.contains(uri) || reading.contains(uri) || SvgImage.named(address(uri))
-
   /** The picture at `uri`, then `done` with it on the FX thread once it has come: at once where it is held, or is a
     * file of one JavaFX reads (PNG, JPEG, GIF, BMP), as it finishes loading otherwise. An SVG (by its address, or by
     * its first bytes once JavaFX has failed on it) is read as VectorArt and drawn on a canvas at its own size times
-    * the screen's density (`svgPicture`). One that cannot be had or decoded comes failed (`isError`), and one that
-    * came but is neither is logged (`SvgImage.undecoded`). */
+    * the screen's density (`svgPicture`). A GIF that moves comes as its first frame (`MovingStill`), read here rather than
+    * by JavaFX. One that cannot be had or decoded comes failed (`isError`), and one that came but is neither is logged (`SvgImage.undecoded`). */
   def imageThen(uri: String)(done: Image => Unit): Unit =
     if (svgs.contains(uri) || reading.contains(uri) || SvgImage.named(address(uri)) && !notSvg.contains(uri))
       svgThen(uri, svg => if (svg != null) done(svg) else {
         val raster = image(uri)
         settled(raster, () => done(raster))
       })
+    // (named a GIF and on the network: read here first, as JavaFX would play it by itself as soon as it had it)
+    else if (namedGif(address(uri)) && !images.get(uri).exists(!_.isError)) gifThen(uri, () => rasterThen(uri, done))
+    else rasterThen(uri, done)
+
+  private def rasterThen(uri: String, done: Image => Unit): Unit = {
+    val raster = image(uri)
+    settled(raster, () =>
+      if (playsItself(raster)) gifThen(uri, () => done(images.get(uri).filterNot(playsItself).getOrElse(stopped(uri, raster))))
+      else if (!raster.isError || notSvg.contains(uri)) done(raster)
+      else svgThen(uri, svg => done(if (svg != null) svg else raster)))
+  }
+
+  // whether JavaFX has made a picture that moves of `image`, which it plays by itself (one whose pixels it will not
+  // give): from an address that did not say it was a GIF's
+  private def playsItself(image: Image): Boolean =
+    image.getProgress >= 1.0 && !image.isError && !image.isInstanceOf[javafx.scene.image.WritableImage] &&
+      image.getPixelReader == null
+  // `image`, whose file could not be had again to play it from, as it is now, still
+  private def stopped(uri: String, image: Image): Image = {
+    val params = new javafx.scene.SnapshotParameters
+    params.setFill(Color.TRANSPARENT)
+    val still = new ImageView(image).snapshot(params, null)
+    hold(uri, still)
+    still
+  }
+  private def namedGif(at: String): Boolean =
+    at.startsWith("http") && at.takeWhile(c => c != '?' && c != '#').toLowerCase.endsWith(".gif")
+
+  // the GIFs being read, and everyone waiting on each
+  private val gifs = mutable.Map.empty[String, List[() => Unit]]
+  // the picture at `uri` read and held (a GIF that moves by its first frame), then `done`, whether it could be or not:
+  // read once however many ask, on a thread of its own from the network
+  private def gifThen(uri: String, done: () => Unit): Unit =
+    if (gifs.contains(uri)) gifs(uri) = done :: gifs(uri)
     else {
-      val raster = image(uri)
-      settled(raster, () =>
-        if (!raster.isError || notSvg.contains(uri)) done(raster)
-        else svgThen(uri, svg => done(if (svg != null) svg else raster)))
+      gifs(uri) = List(done)
+      val at = address(uri)
+      def read(): Option[Image] =
+        try fetch(at).map { case (_, bytes) =>
+          MovingStill.of(bytes).getOrElse(new Image(new java.io.ByteArrayInputStream(bytes)))
+        }.filterNot(_.isError)
+        catch { case scala.util.control.NonFatal(_) => None }
+      def finish(picture: Option[Image]): Unit = {
+        picture.foreach(hold(uri, _))
+        gifs.remove(uri).getOrElse(Nil).reverse.foreach(_())
+      }
+      if (at.startsWith("http")) {
+        val thread = new Thread(() => {
+          val picture = read()
+          javafx.application.Platform.runLater(() => finish(picture))
+        }, "everyui-gif-read")
+        thread.setDaemon(true)
+        thread.start()
+      } else finish(read())
     }
 
   /** The size of the picture at `uri` as the app lays it out: an SVG's own (`VectorArt.natural`), anything else its
@@ -1847,6 +1968,16 @@ object Host {
     // makes of it on a Mac, so a chord of Cmd+Alt and a letter matches there
     if (e.isMetaDown && e.isAltDown && (e.getCode.isLetterKey || e.getCode.isDigitKey)) e.getCode.getName.toLowerCase
     else named.getOrElse(e.getCode, if (e.getText.nonEmpty) e.getText else e.getCode.getName)
+  }
+
+  /** What Option makes of a letter or a digit on a Mac (`Platform.optionKey`): its key, which JavaFX names by the person's
+    * layout, and the character it types, none for an accent waiting for the next key. */
+  def optionOf(e: KeyEvent): everyui.event.OptionKey = {
+    val code = e.getCode
+    if (!e.isAltDown || e.isControlDown || e.isMetaDown || !(code.isLetterKey || code.isDigitKey) ||
+      code.getName.length != 1 || !Platform.commandKey()) everyui.event.OptionKey.none
+    else everyui.event.OptionKey(code.getName.toLowerCase,
+      if (e.getText.isEmpty) everyui.event.OptionKey.Dead else e.getText)
   }
 
   /** With `--screenshot`, save the frozen frame as a PNG and exit. Written by hand (no AWT/ImageIO), so the
@@ -2731,18 +2862,25 @@ object Platform {
     def hear(e: KeyEvent, pressed: Boolean): Unit = {
       held = everyui.event.Modifiers(e.isControlDown, e.isMetaDown, e.isAltDown, e.isShiftDown)
       embedded = Host.embedOf(e.getTarget)
+      option = Host.optionOf(e)
+      if (pressed) typesNothing = false
       // JavaFX says nothing of a repeat: a press of a key already down is one
       repeating = if (pressed) !down.add(e.getCode) else { down.remove(e.getCode); false }
       // a press timed to the frame that answers it, where it is measured
       if (pressed && everyui.perf.Perf.on) everyui.perf.Perf.keyed()
       // a chord of the history's (Alt+Left) by the name of the key made for it, where nothing that types has the key
       val name = everyui.app.History.named(Host.keyName(e))
-      try if (f(name, pressed) || (pressed && untaken(name))) e.consume()
+      try if (f(name, pressed) || (pressed && untaken(name))) {
+        e.consume()
+        // a Mac's JavaFX types the character all the same, the press taken or not
+        if (pressed && option.types.nonEmpty && everyui.keymap.Keymap.ran) typesNothing = true
+      }
       // the embed is the one this key was meant for, and no other: a key sent later from anywhere else (a key given
       // back, one a test sends) is nobody's embed's, nor a repeat
       finally {
         embedded = ""
         repeating = false
+        option = everyui.event.OptionKey.none
       }
     }
     keysHeard = Some((e: KeyEvent, pressed: Boolean) => hear(e, pressed))
@@ -2788,6 +2926,7 @@ object Platform {
       everyui.Window.act(w.window)
       h(e, false)
     })
+    scene.addEventFilter(KeyEvent.KEY_TYPED, (e: KeyEvent) => if (typesNothing) e.consume())
     sidesHeard.foreach(side => List(MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED)
       .foreach(kind => scene.addEventFilter(kind, (e: MouseEvent) => {
         everyui.Window.act(w.window)
@@ -2802,7 +2941,10 @@ object Platform {
   private[everyui] def hearKeysIn(scene: Scene): Unit = keysHeard.foreach { h =>
     scene.addEventFilter(KeyEvent.KEY_PRESSED, (e: KeyEvent) => h(e, true))
     scene.addEventFilter(KeyEvent.KEY_RELEASED, (e: KeyEvent) => h(e, false))
+    scene.addEventFilter(KeyEvent.KEY_TYPED, (e: KeyEvent) => if (typesNothing) e.consume())
   }
+  // whether the last key pressed ran a command with Option, so the character it types is not to be typed
+  private var typesNothing = false
   private var held = everyui.event.Modifiers(false, false, false, false)
   private var button = 0
 
@@ -2837,6 +2979,9 @@ object Platform {
   }
   /** The modifiers held with the key being reported. */
   def modifiers(): everyui.event.Modifiers = held
+  private var option = everyui.event.OptionKey.none
+  /** What Option makes of the key being reported, on a Mac (`Host.optionOf`). */
+  def optionKey(): everyui.event.OptionKey = option
   // the keys down now, as their presses and releases have told
   private val down = scala.collection.mutable.Set.empty[javafx.scene.input.KeyCode]
   private var repeating = false

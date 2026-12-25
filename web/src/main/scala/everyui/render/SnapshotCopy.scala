@@ -52,7 +52,14 @@ private[render] final class SnapshotCopy {
         img
       case "VIDEO" | "CANVAS" =>
         val img = dom.document.createElement("img").asInstanceOf[html.Element]
-        SnapshotAccess.frameOf(el).foreach(data => img.setAttribute("src", data))
+        SnapshotAccess.frameOf(el) match {
+          case Some(data) => img.setAttribute("src", data)
+          // a stopped picture's canvas, of another site's picture: that fetched as the img before it would be
+          case None if el.classList.contains(MovingImage.name) && el.previousSibling != null =>
+            val url = el.previousSibling.asInstanceOf[dom.Element].getAttribute("src")
+            if (url != null && url.nonEmpty) pictures.push((img, "src", url))
+          case None => ()
+        }
         img
       case "IFRAME" | "EMBED" | "OBJECT" => dom.document.createElement("div").asInstanceOf[html.Element]
       case "SELECT" => el.cloneNode(true).asInstanceOf[html.Element]

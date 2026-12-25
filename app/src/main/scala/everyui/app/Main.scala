@@ -177,6 +177,10 @@ import everyui.render.Platform
   *              rails and their cards made as they come near the view (RailPerfDemo)
   *   home       a content site's Home on a phone: words over `rails=` rails (22) of `n=` poster cards (10), made lazily
   *              (LazyColumn, LazyRail) or with `lazy=0` all at once, to compare nodes, pictures and time (HomeDemo)
+  *   moving     pictures that move: a grid of `n=` GIFs (30) with a button that stops and starts them, one that is still, and
+  *              a picture of your own (`gif=`) (MovingDemo)
+  *   masonry    a picker of pictures of every shape in masonry columns (VirtualMasonry): `n=` cards (600), more as the end
+  *              comes near up to `most=` (3000), at least `min=` (160) wide; the cards made logged (MasonryDemo)
   *   pageopen   a title's page of about 200 components (a hero, tabs, `rails=` rails of `n=` cards) opened on OK and
   *              timed, taken apart after Back; `auto=<opens>` opens and closes it by itself (PageOpenDemo)
   *   dialogclose a menu of about 25 components over a title closed as a player opens in its place, the close and its
@@ -318,6 +322,7 @@ import everyui.render.Platform
   else if (demo == "keyboard") KeyboardDemo.run()
   else if (demo == "railperf") RailPerfDemo.run()
   else if (demo == "home") HomeDemo.run()
+  else if (demo == "masonry") MasonryDemo.run()
   else if (demo == "playerbar") PlayerBarDemo.run()
   else if (demo == "httpperf") HttpPerfDemo.run()
   else if (demo == "pageopen") PageOpenDemo.run()

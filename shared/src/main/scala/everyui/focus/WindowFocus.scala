@@ -647,8 +647,9 @@ final class WindowFocus private[everyui] (val window: Window) {
   def key(name: String, pressed: Boolean): Boolean = {
     val key = Keys.of(name)
     val held = Platform.modifiers()
-    val event = KeyEvent(key, name, held.ctrl, held.meta, held.alt, held.shift)
     val embed = Platform.keyEmbed()
+    val event = Keymap.event(name, held, Platform.optionKey(), embed)
+    Keymap.ran = false
     if (pressed) used() else everyui.task.Frames.wake()
     val was = moves
     val hidden = pressed && !visible()
@@ -757,6 +758,7 @@ final class WindowFocus private[everyui] (val window: Window) {
     else if (commanded.nonEmpty) {
       val run = commanded.get
       run()
+      Keymap.ran = true
       true
     }
     // A kept key was consumed by the component it went to, so the platform must leave it alone. Saying otherwise

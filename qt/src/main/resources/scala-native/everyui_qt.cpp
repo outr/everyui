@@ -205,7 +205,17 @@ std::atomic<uint64_t> postCount{0};
 long live = 0;
 QElapsedTimer started;
 bool keepRunning = false;   // going on with the window closed (eui_keep_running)
-QCache<QString, QImage> images(192 * 1024);   // pictures given by their bytes, by name; their cost in KB
+// a picture decoded: its first frame, whole; whether it has more of them (a moving one: "moving pictures"), and those
+// frames' encoded bytes, where it was given by its bytes (a file's are read from the file)
+struct Picture : QImage {
+  bool moves = false;
+  QByteArray bytes;
+  Picture() = default;
+  Picture(const QImage &image) : QImage(image) {}
+  qsizetype kb() const { return std::max<qsizetype>(1, (sizeInBytes() + bytes.size()) / 1024); }
+};
+double pictureBudget = 192 * 1024;            // KB (eui_image_cache), what moving pictures hold taken from it
+QCache<QString, Picture> images(192 * 1024);   // pictures given by their bytes, by name; their cost in KB
 QHash<QString, QByteArray> svgs;              // SVG pictures given by their bytes, by name
 // pictures being decoded by the layer's threads, in the order asked (eui_image_decode)
 struct Decoding {
@@ -214,12 +224,12 @@ struct Decoding {
   bool file = false;
   bool done = false;
   bool ok = false;
-  QImage image;
+  Picture image;
   QByteArray svg;
 };
 std::deque<Decoding *> decodings;
 uint64_t lastDecoding = 0;
-QHash<QString, QImage> handed;   // files' pictures, for the nodes told them on this turn
+QHash<QString, Picture> handed;   // files' pictures, for the nodes told them on this turn
 bool handedClearing = false;
 uint64_t decodedOff = 0, decodedThere = 0;   // pictures decoded by the layer's threads, and on the drawing thread
 uint64_t handedShown = 0;                     // nodes given a file's picture decoded by them
@@ -346,6 +356,8 @@ bool isTop(const QWidget *w) {
   return false;
 }
 void motionsLater();   // (motion: its own section)
+bool filming();        // (whether there is a moving picture, and each played or resting: moving pictures' section)
+void refreshFilms();
 void popupGone(uint64_t id);   // (popups: their own section)
 void relook(uint64_t id);   // (an effect or not: applyEffect's section)
 QObject *tickFilter();   // (the frame clock's, Ticks)
@@ -1818,6 +1830,7 @@ void restyle(uint64_t id) {
 void applyVisible(uint64_t id) {
   Node *n = node(id);
   if (!n || (!n->parent && !n->top)) return;
+  if (n->widget->isHidden() == shown(*n)) motionsLater();   // (what moves in it runs or rests)
   n->widget->setVisible(shown(*n));
   if (Node *p = node(n->parent); p && !p->top && p->kind == EUI_BOX && !p->clip) place(n->parent);
   if (n->shadow.on || n->ring.isValid()) if (Node *p = node(n->parent)) p->widget->update();
@@ -2133,12 +2146,13 @@ void refreshMotions() {
       restMotion(m, !seenMoving(*n));
     }
   paceMotions();
+  if (filming()) refreshFilms();
 }
 
 // refreshMotions once the loop comes round, however many places changed meanwhile (a list scrolled moves every row)
 bool motionsAsked = false;
 void motionsLater() {
-  if (moving.isEmpty() || motionsAsked || motionStep) return;
+  if ((moving.isEmpty() && !filming()) || motionsAsked || motionStep) return;
   motionsAsked = true;
   QTimer::singleShot(0, app, [] {
     motionsAsked = false;
@@ -2190,6 +2204,325 @@ void startMotion(uint64_t id, const QString &spec) {
   if (m->turns()) applyEffect(id);   // its effect from the start, kept the whole cycle
   stepMotion(*m, m->began);   // its first values at once, as it starts
   refreshMotions();
+}
+
+// ---- moving pictures: a picture of more than one frame (an animated GIF; a WebP, or any other Qt's plugins here
+// read as one) played in its node (EUI_IMAGE_PLAYING) ---------------------------------------------------------------
+//
+// Each is read a frame ahead by the layer's decoding threads (after any picture waiting to be shown), scaled there to
+// the pixels it is drawn at, so the drawing thread only puts it in its place: the node's own square under raster, its
+// one texture under quick. Kept of it are the frame drawn, the next one, its encoded bytes (a file's are read from the
+// file) and its reader's own canvas (GIF and WebP draw each frame over the one before). One clock wakes for the frame
+// due soonest, and what is due with it is drawn in the same paint; it stands still while none plays. A picture plays
+// only while it is seen, as a motion does (seenMoving). One at rest, told to stop, out of sight, or played through,
+// keeps the frame it shows alone: its reader goes, and going on, it is read again as far as that frame.
+
+// whether what is read from `from` has more than one frame to play
+bool framesIn(QIODevice &from) {
+  QImageReader r(&from);
+  return r.supportsAnimation() && r.imageCount() > 1;
+}
+bool bytesMove(const QByteArray &bytes) {
+  QBuffer from;
+  from.setData(bytes);
+  return from.open(QIODevice::ReadOnly) && framesIn(from);
+}
+bool fileMoves(const QString &path) {
+  QFile from(path);
+  return from.open(QIODevice::ReadOnly) && framesIn(from);
+}
+
+struct FilmFrame {
+  QImage image;
+  int at = 0;             // which frame it is
+  double delay = 0;       // how long it is shown, ms
+  bool wrapped = false;   // the first again, after the last
+};
+
+// what reads a film's frames, one after another: by one thread at a time (Film::reading)
+class FilmReader {
+public:
+  std::atomic<bool> gone{false};   // its film let go of it: what it is reading is wanted no more
+  // (`file` its path, or `bytes` where that is empty)
+  FilmReader(const QString &file, const QByteArray &bytes) : file(file), bytes(bytes) {}
+
+  // frame `want` at `size` pixels, `ratio` of them to one of the window's; past the last, the first again where the file
+  // asks for another turn after the `turns` it has had; none where it is played through or cannot be read
+  std::optional<FilmFrame> read(int want, int turns, QSize size, double ratio) {
+    FilmFrame f;
+    if ((!reader || want < next) && !open()) return std::nullopt;
+    if (!to(want, size, f.image)) {
+      // (one that has a frame alone after all has nothing to go round)
+      if (gone || want < 2 || (loops >= 0 && turns >= loops)) return std::nullopt;
+      want = 0;
+      f.wrapped = true;
+      if (!open() || !to(0, size, f.image)) return std::nullopt;
+    }
+    f.at = want;
+    // (as browsers have it: a delay too short to have been meant is a tenth of a second)
+    const int ms = reader->nextImageDelay();
+    f.delay = ms < 20 ? 100 : ms;
+    f.image = f.image.convertToFormat(f.image.hasAlphaChannel() ? QImage::Format_ARGB32_Premultiplied : QImage::Format_RGB32);
+    f.image.setDevicePixelRatio(ratio);
+    return f;
+  }
+
+private:
+  const QString file;
+  QByteArray bytes;
+  std::unique_ptr<QIODevice> from;
+  std::unique_ptr<QImageReader> reader;   // (let go before what it reads from)
+  int next = 0;                           // the frame it reads next
+  int loops = 0;                          // how many turns more than one the file asks for, below 0 for no end
+
+  bool open() {
+    reader.reset();
+    if (!from) {
+      if (file.isEmpty()) from = std::make_unique<QBuffer>(&bytes);
+      else from = std::make_unique<QFile>(file);
+      if (!from->open(QIODevice::ReadOnly)) {
+        from.reset();
+        return false;
+      }
+    }
+    if (!from->seek(0)) return false;
+    reader = std::make_unique<QImageReader>(from.get());
+    loops = reader->loopCount();
+    next = 0;
+    return true;
+  }
+  // read on as far as frame `want`, that one alone scaled
+  bool to(int want, QSize size, QImage &into) {
+    for (; next <= want; next++) {
+      if (gone) return false;
+      reader->setScaledSize(next == want ? size : QSize());
+      if (!reader->read(&into)) return false;
+    }
+    return true;
+  }
+};
+
+// a node's moving picture
+struct Film {
+  uint64_t id = 0;
+  QString name;
+  bool file = false;
+  QByteArray bytes;
+  QSize natural;
+  std::shared_ptr<FilmReader> reader;
+  bool reading = false;   // a frame on its way from it
+  bool running = false;
+  bool ended = false;     // played through as often as it asks (or no more of it can be read): it stays as it is
+  int at = 0, turns = 0;  // the frame drawn, and how many times it has gone round
+  QSize size;             // the pixels that frame was scaled to; none while it is the first, whole, as a still picture's
+  double delay = 0;
+  std::optional<FilmFrame> next;
+  double due = 0;         // when the next is drawn
+};
+QHash<uint64_t, std::shared_ptr<Film>> films;   // by their nodes
+QTimer *filmClock = nullptr;
+uint64_t filmFrames = 0;   // the frames drawn after another, in all (eui_image_moving)
+bool filming() { return !films.isEmpty(); }
+
+QThreadPool *decoders() {
+  static QThreadPool *pool = nullptr;
+  if (!pool) {
+    pool = new QThreadPool;
+    pool->setMaxThreadCount(2);
+    pool->setExpiryTimeout(30000);
+    onQuit([] {
+      for (const auto &f : std::as_const(films))
+        if (f->reader) f->reader->gone = true;
+      pool->clear();
+      pool->waitForDone();
+      films.clear();
+    });
+  }
+  return pool;
+}
+
+// the screen's pixels to each of the window's node `id` is in
+double ratioAt(uint64_t id) {
+  if (Win *w = winOf(id); w && w->surface) return w->surface->ratio();
+  for (uint64_t at = id; Node *n = node(at); at = n->parent)
+    if (Surface *s = n->popup ? popupSurfaces.value(at) : nullptr) return s->ratio();
+  Node *n = node(id);
+  return n ? n->widget->devicePixelRatioF() : 1.0;
+}
+// the screen's pixels a picture is drawn at: its own box's, as both renderers scale it to
+QSize drawnPixels(uint64_t id) {
+  Node *n = node(id);
+  return n ? (n->ownF.size() * ratioAt(id)).toSize() : QSize();
+}
+
+// what the films hold, in kB: the frame each shows and the next, their readers' canvases, and the encoded bytes of
+// those the cache no longer has; and the cache kept to what they leave of the pictures' budget (a quarter of it at least)
+double filmsHold() {
+  double bytes = 0;
+  auto pixels = [](QSize s) { return s.isEmpty() ? 0.0 : 4.0 * s.width() * s.height(); };
+  for (const auto &f : std::as_const(films)) {
+    bytes += f->running ? 2 * pixels(drawnPixels(f->id)) : pixels(f->size);
+    if (f->reader) bytes += pixels(f->natural);
+    if (!images.contains(f->name)) bytes += double(f->bytes.size());
+  }
+  return bytes / 1024;
+}
+void roomForPictures() {
+  images.setMaxCost(qsizetype(std::max(pictureBudget / 4, pictureBudget - filmsHold())));
+}
+
+void restFilm(Film &f) {
+  if (f.reader) f.reader->gone = true;
+  f.reader.reset();
+  f.reading = f.running = false;
+  f.next.reset();
+}
+
+void filmRead(uint64_t id, const std::shared_ptr<FilmReader> &reader, std::optional<FilmFrame> frame);
+
+// frame `want` of a film asked of the decoding threads, at the size it is drawn at now
+void readFilm(Film &f, int want) {
+  const QSize size = drawnPixels(f.id);
+  if (f.reading || size.isEmpty()) return;
+  if (!f.reader) f.reader = std::make_shared<FilmReader>(f.file ? f.name : QString(), f.bytes);
+  f.reading = true;
+  decoders()->start([id = f.id, reader = f.reader, want, turns = f.turns, size, ratio = ratioAt(f.id)] {
+    std::optional<FilmFrame> frame = reader->read(want, turns, size, ratio);
+    QMetaObject::invokeMethod(app, [id, reader, frame] { filmRead(id, reader, frame); }, Qt::QueuedConnection);
+  }, -1);   // (behind the pictures not shown yet)
+}
+
+// a frame put in its node, drawn as its picture is: its own square repainted, or its texture made anew
+void showFrame(Film &f, FilmFrame &frame) {
+  Node *n = node(f.id);
+  if (!n) return;
+  f.at = frame.at;
+  if (frame.wrapped) f.turns++;
+  f.size = frame.image.size();
+  f.delay = frame.delay;
+  // (as it was made: not looked through for a pixel seen through, nor converted)
+  n->pixmap = QPixmap::fromImage(frame.image, Qt::NoOpaqueDetection);
+  frame.image = QImage();
+  static_cast<EuiImage *>(n->widget)->scaled = n->pixmap;
+  if (auto *e = static_cast<EuiEffect *>(n->widget->graphicsEffect())) e->stale = true;
+  staleAbove(*n);
+  n->widget->update();
+  viewTouched(f.id);
+}
+
+// the clock set for the frame due soonest, or stopped where none is waiting (one still being read sets it as it comes)
+void filmTick();
+void paceFilms() {
+  double soonest = -1;
+  for (const auto &f : std::as_const(films))
+    if (f->running && f->next && (soonest < 0 || f->due < soonest)) soonest = f->due;
+  if (soonest < 0) {
+    if (filmClock) filmClock->stop();
+    return;
+  }
+  if (!filmClock) {
+    filmClock = new QTimer(app);
+    filmClock->setObjectName("pictures");
+    filmClock->setTimerType(Qt::PreciseTimer);
+    filmClock->setSingleShot(true);
+    QObject::connect(filmClock, &QTimer::timeout, [] { filmTick(); });
+  }
+  filmClock->start(int(std::ceil(std::max(0.0, soonest - nowMs()))));
+}
+
+// every frame due drawn, those due within a few ms with it, and the one after each asked for. One that came late is
+// followed from when it was drawn: no frame is passed over, nor two hurried to make up for it
+void filmTick() {
+  giveBack(false);
+  const double now = nowMs();
+  for (const auto &f : std::as_const(films)) {
+    if (!f->running || !f->next || f->due > now + 4) continue;
+    Node *n = node(f->id);
+    if (!n || !seenMoving(*n)) {   // (seen no longer, by something that moved no widget)
+      restFilm(*f);
+      continue;
+    }
+    FilmFrame frame = std::move(*f->next);
+    f->next.reset();
+    showFrame(*f, frame);
+    filmFrames++;
+    f->due = std::max(f->due + f->delay, now);
+    readFilm(*f, f->at + 1);
+  }
+  paceFilms();
+}
+
+// a frame read: the one drawn already, read again at its size now as the film starts or its box changed, drawn at once;
+// the next kept until it is due. None: the film is over, and stays as it is
+void filmRead(uint64_t id, const std::shared_ptr<FilmReader> &reader, std::optional<FilmFrame> frame) {
+  const std::shared_ptr<Film> f = films.value(id);
+  if (!f || f->reader != reader) return;   // (let go of meanwhile)
+  f->reading = false;
+  if (!frame) {
+    f->ended = true;
+    restFilm(*f);
+  } else if (f->running && (frame->wrapped || frame->at != f->at)) f->next = std::move(frame);
+  else {
+    showFrame(*f, *frame);
+    if (f->running) {
+      f->due = nowMs() + f->delay;
+      readFilm(*f, f->at + 1);
+    } else {
+      restFilm(*f);
+      if (f->size != drawnPixels(id)) readFilm(*f, f->at);   // (its box changed again meanwhile)
+    }
+  }
+  paceFilms();
+}
+
+// each film played while its node is told to and seen, and resting while not; one resting in sight whose box changed has
+// its frame read again at the new size
+void refreshFilms() {
+  bool rested = false;
+  for (const auto &f : std::as_const(films)) {
+    Node *n = node(f->id);
+    if (!n) continue;
+    const bool seen = seenMoving(*n);
+    if (n->playing && !f->ended && seen) {
+      f->running = true;
+      if (!f->reading && !f->next) readFilm(*f, f->at);
+      continue;
+    }
+    if (f->running) {
+      restFilm(*f);
+      rested = true;
+    }
+    if (seen && !f->size.isEmpty() && f->size != drawnPixels(f->id)) readFilm(*f, f->at);
+  }
+  if (rested) giveBack(true);
+  roomForPictures();
+  paceFilms();
+}
+
+// a node's picture has changed: the film of the one before let go of, and one made where this one moves (`moves`; its
+// bytes, or a file's `name`), told where that changed (EUI_PICTURE_MOVES). The last thing done as a picture is given:
+// what hears it may let the node go
+void filmOf(uint64_t id, const QString &name, bool moves, const QByteArray &bytes) {
+  Node *n = node(id);
+  if (!n) return;
+  if (const std::shared_ptr<Film> was = films.take(id)) {
+    restFilm(*was);
+    roomForPictures();
+    paceFilms();
+  }
+  if (moves) {
+    auto f = std::make_shared<Film>();
+    f->id = id;
+    f->name = name;
+    f->file = bytes.isEmpty();
+    f->bytes = bytes;
+    f->natural = n->pixmap.size();
+    films.insert(id, f);
+    motionsLater();   // (played once it is known to be seen)
+  }
+  if (n->moves == moves) return;
+  n->moves = moves;
+  if (n->listens & (uint64_t(1) << EUI_PICTURE_MOVES)) emitEvent(id, EUI_PICTURE_MOVES, moves ? 1 : 0, 0);
 }
 
 // a switch: its own role from Qt 6.11; before it a check box, which says the same checked state (EUI_SEMANTIC_STATE)
@@ -2756,6 +3089,38 @@ QString webKey(QKeyEvent *e) {
     return QString(QChar(((e->modifiers() & Qt::ShiftModifier) ? 'A' : 'a') + (e->key() - Qt::Key_A)));
   if (!e->text().isEmpty() && e->text()[0].isPrint()) return e->text();
   return QKeySequence(e->key()).toString();
+}
+
+// what Option makes of a letter or a digit on a Mac, told with the key (Host.optionOf): the key without it, its low 16
+// bits the character it types, 0 for an accent waiting for the next key; 0 for any other key, and off a Mac, where Alt
+// types nothing. A letter is Qt's name for the key, which is the person's layout's; a digit goes by its place, since a
+// French one's key is "&"
+double optionKey(QKeyEvent *e) {
+#if defined(Q_OS_MACOS)
+  const Qt::KeyboardModifiers m = e->modifiers();
+  if (!(m & Qt::AltModifier) || (m & (Qt::ControlModifier | Qt::MetaModifier))) return 0;
+  int plain = 0;
+  switch (e->nativeVirtualKey()) {   // kVK_ANSI_1 to kVK_ANSI_0
+    case 18: plain = '1'; break;
+    case 19: plain = '2'; break;
+    case 20: plain = '3'; break;
+    case 21: plain = '4'; break;
+    case 23: plain = '5'; break;
+    case 22: plain = '6'; break;
+    case 26: plain = '7'; break;
+    case 28: plain = '8'; break;
+    case 25: plain = '9'; break;
+    case 29: plain = '0'; break;
+    default:
+      if (e->key() >= Qt::Key_A && e->key() <= Qt::Key_Z) plain = 'a' + (e->key() - Qt::Key_A);
+  }
+  if (!plain) return 0;
+  const QString typed = e->text();
+  return double(plain) * 65536.0 + (typed.isEmpty() ? 0.0 : double(typed[0].unicode()));
+#else
+  Q_UNUSED(e);
+  return 0;
+#endif
 }
 
 double modifierBits(Qt::KeyboardModifiers m, bool repeat) {
@@ -3384,7 +3749,7 @@ public:
     Win *in = winOf(host.toULongLong());
     QString name = webKey(k);
     return emitEvent(in ? in->root : 0, e->type() == QEvent::KeyPress ? EUI_KEY_DOWN : EUI_KEY_UP,
-                     modifierBits(k->modifiers(), k->isAutoRepeat()), 0, &name);
+                     modifierBits(k->modifiers(), k->isAutoRepeat()), optionKey(k), &name);
   }
 
   bool seen(QInputEvent *e) {   // the same event offered again to a parent
@@ -3420,7 +3785,7 @@ public:
         if (guest) embed = idOf(w);
         // and any other with its window's root, the window it came to (a popup's: 0)
         if (!embed) embed = keyedRoot(w);
-        const bool taken = emitEvent(embed, e->type() == QEvent::KeyPress ? EUI_KEY_DOWN : EUI_KEY_UP, modifierBits(k->modifiers(), k->isAutoRepeat()), 0, &name);
+        const bool taken = emitEvent(embed, e->type() == QEvent::KeyPress ? EUI_KEY_DOWN : EUI_KEY_UP, modifierBits(k->modifiers(), k->isAutoRepeat()), optionKey(k), &name);
         if (!taken && guest) toGuest(w, e);
         return taken || guest;
       }
@@ -4321,6 +4686,23 @@ static Win *madeWindow(int32_t width, int32_t height) {
   return w;
 }
 
+// Qt's main thread made the one the application is made on. Qt takes the first thread that made a QObject for it, and
+// one of Qt's own libraries makes one as it is loaded (Qt Multimedia, a QLibrary), so where the program's first thread
+// loaded it and another makes the application (the Scala Native specs; a JVM app would, had its first thread loaded it),
+// Qt 6.12.1 waited for good as the application was made under X11, for its main thread to hand on an event. Forgotten,
+// Qt takes the application's thread. Only where another thread was taken: a program that draws on its first is left as
+// it is, as is a Qt with no such thread kept (neither found).
+static void takeMainThread() {
+#if defined(__linux__)
+  using Kept = std::atomic<void *>;
+  auto *id = static_cast<Kept *>(dlsym(RTLD_DEFAULT, "_ZN23QCoreApplicationPrivate15theMainThreadIdE"));
+  auto *thread = static_cast<Kept *>(dlsym(RTLD_DEFAULT, "_ZN23QCoreApplicationPrivate13theMainThreadE"));
+  if (!id || !thread || !id->load() || id->load() == QThread::currentThreadId()) return;
+  thread->store(nullptr);
+  id->store(nullptr);
+#endif
+}
+
 int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn cb) {
   static int argc = 1;
   static QByteArray title = QByteArray(name && *name ? name : "everyui");
@@ -4339,6 +4721,7 @@ int32_t eui_init(const char *name, int32_t width, int32_t height, eui_event_fn c
   }
   const double began = nowMs();
   QApplication::setDesktopFileName(QString::fromUtf8(argv0));
+  takeMainThread();
   app = new QApplication(argc, argv);
   const double appUp = nowMs();
   euiWatchDisplay();   // (the window system going away: everyui_display.cpp)
@@ -4754,7 +5137,15 @@ void eui_insert(uint64_t parent, uint64_t child, int32_t index) {
   const bool back = !inWindow(child);   // (made, or changed out of any view's hearing: View::inserted)
   eui_remove(child);
   Node *p = node(parent), *c = node(child);
-  if (!p || !c) return;
+  if (!p || !c) {   // (one let go, or never made: nothing is drawn of it, and it is said, a few times at most)
+    static int said = 0;
+    if (said < 5) {
+      said++;
+      fprintf(stderr, "[everyui] node %llu was not put in node %llu: the %s was let go of\n", (unsigned long long)child,
+              (unsigned long long)parent, p ? "child" : "parent");
+    }
+    return;
+  }
   size_t len = p->children.size();
   size_t at = index < 0 || size_t(index) >= len ? len : size_t(index);
   c->widget->setParent(p->widget);
@@ -4786,6 +5177,8 @@ void eui_node_free(uint64_t id) {
     }
   turned.remove(id);
   stopMotion(id);
+  n->listens = 0;   // (its picture going is told to nobody)
+  filmOf(id, QString(), false, QByteArray());
   if (media && isPlayer(*n)) media->free(*n);
   semantics.remove(id);
   for (QHash<uint64_t, uint64_t> *related : {&labelsOf, &describersOf}) {
@@ -4870,6 +5263,14 @@ void eui_set_font(uint64_t id, const char *family, int32_t weight, double size, 
 }
 
 void eui_set_i32(uint64_t id, int32_t prop, int32_t v) {
+  if (prop == EUI_IMAGE_PLAYING) {   // (nothing drawn is changed by it: a still picture costs nothing for it)
+    asked();
+    if (Node *k = node(id); k && k->playing != (v != 0)) {
+      k->playing = v != 0;
+      if (films.contains(id)) refreshFilms();
+    }
+    return;
+  }
   count(id);
   Node *n = node(id);
   if (!n || (media && media->setI32(*n, prop, v))) return;
@@ -5071,18 +5472,27 @@ void eui_set_str(uint64_t id, int32_t prop, const char *s) {
     case EUI_IMAGE_P:
       if (n->kind == EUI_IMAGE) {
         n->svg = svgOf(text);
+        bool moves = false;
+        QByteArray frames;   // (the encoded bytes of one that moves, none for a file)
         if (text.isEmpty() || !n->svg.isEmpty()) n->pixmap = QPixmap();
-        else if (QImage *img = images.object(text)) n->pixmap = QPixmap::fromImage(*img);
+        else if (Picture *img = images.object(text)) {
+          n->pixmap = QPixmap::fromImage(*img);
+          moves = img->moves;
+          frames = img->bytes;
+        }
         else if (auto h = handed.constFind(text); h != handed.constEnd()) {
           n->pixmap = QPixmap::fromImage(*h);
+          moves = h->moves;
           handedShown++;
         }
         else {   // (a file not decoded ahead: read here, as it always was)
           decodedThere++;
           n->pixmap = QPixmap(text);
+          moves = !n->pixmap.isNull() && fileMoves(text);
         }
         static_cast<EuiImage *>(n->widget)->scaled = QPixmap();
         n->widget->update();
+        filmOf(id, text, moves, frames);
       }
       break;
     case EUI_PLACEHOLDER:
@@ -5242,6 +5652,7 @@ int32_t eui_get_i32(uint64_t id, int32_t prop) {
     case EUI_SELECTION_START: return s;
     case EUI_SELECTION_END: return e;
     case EUI_FOCUSED: return n->widget->hasFocus() ? 1 : 0;
+    case EUI_IMAGE_MOVES: return n->moves ? 1 : 0;
     case EUI_ELIDED:   // whether the layer cut its words short (cutOf)
       if (n->kind != EUI_TEXT) return 0;
       cutOf(*n);
@@ -5343,7 +5754,12 @@ int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length) {
   decodedThere++;
   QImage img;
   if (!img.loadFromData(data)) return 1;
-  images.insert(str(name), new QImage(img), std::max<qsizetype>(1, img.sizeInBytes() / 1024));
+  auto *made = new Picture(img);
+  if (bytesMove(data)) {
+    made->moves = true;
+    made->bytes = data;
+  }
+  images.insert(str(name), made, made->kb());
   return 0;
 }
 
@@ -5357,20 +5773,6 @@ int32_t eui_image_add(const char *name, const uint8_t *bytes, size_t length) {
 // (`handed`, which EUI_IMAGE_P takes before reading the file itself), then let go, as a file's never was cached. Told
 // as EUI_PICTURE (a the request, b 1 decoded or 0).
 namespace {
-QThreadPool *decoders() {
-  static QThreadPool *pool = nullptr;
-  if (!pool) {
-    pool = new QThreadPool;
-    pool->setMaxThreadCount(2);
-    pool->setExpiryTimeout(30000);
-    onQuit([] {
-      pool->clear();
-      pool->waitForDone();
-    });
-  }
-  return pool;
-}
-
 // what has been decoded handed over, the first asked first, as far as the first still being decoded
 void handOver() {
   while (!decodings.empty() && decodings.front()->done) {
@@ -5389,7 +5791,10 @@ void handOver() {
             handedClearing = false;
           });
         }
-      } else keepPicture(d->name, d->image);
+      } else {
+        looks++;   // (as keepPicture has it)
+        images.insert(d->name, new Picture(d->image), d->image.kb());
+      }
     }
     const uint64_t ticket = d->ticket;
     const bool ok = d->ok;
@@ -5415,7 +5820,7 @@ uint64_t eui_image_decode(const char *name, const uint8_t *bytes, size_t length)
   const QByteArray data = file ? QByteArray() : QByteArray(reinterpret_cast<const char *>(bytes), qsizetype(length));
   const uint64_t ticket = d->ticket;
   decoders()->start([ticket, n, file, data] {
-    QImage img;
+    Picture img;
     QByteArray svg;
     bool ok = false;
     if (!file && QSvgRenderer(data).isValid()) {
@@ -5424,6 +5829,8 @@ uint64_t eui_image_decode(const char *name, const uint8_t *bytes, size_t length)
     } else {
       ok = file ? img.load(n) : img.loadFromData(data);
       if (ok) img = img.convertToFormat(img.hasAlphaChannel() ? QImage::Format_ARGB32_Premultiplied : QImage::Format_RGB32);
+      img.moves = ok && (file ? fileMoves(n) : bytesMove(data));
+      if (img.moves && !file) img.bytes = data;
     }
     QMetaObject::invokeMethod(app, [ticket, img, svg, ok] {
       for (Decoding *d : decodings)
@@ -5460,6 +5867,23 @@ char *eui_image_report(void) {
   const QString s = QString("off %1 there %2 shown %3 order %4").arg(decodedOff).arg(decodedThere).arg(handedShown)
                         .arg(handedOrder.join(','));
   return strdup(s.toUtf8().constData());
+}
+
+// the moving pictures: `playing <n> resting <n> drew <n> frames, holding <n> KB` (the frames in all, since the layer
+// started), then a line each: its node, the frame it shows, the turns it has gone round, how long that frame is shown
+// (ms, 0 while it has not moved), the pixels it was scaled to (0x0 while it has not) and `playing`, `resting` or `ended`
+char *eui_image_moving(void) {
+  int playing = 0;
+  QString each;
+  for (const auto &f : std::as_const(films)) {
+    if (f->running) playing++;
+    each += QString("%1 frame %2 turn %3 for %4 ms at %5x%6 %7\n").arg(f->id).arg(f->at).arg(f->turns).arg(f->delay)
+                .arg(std::max(0, f->size.width())).arg(std::max(0, f->size.height()))
+                .arg(QString(f->running ? "playing" : f->ended ? "ended" : "resting"));
+  }
+  const QString s = QString("playing %1 resting %2 drew %3 frames, holding %4 KB\n").arg(playing)
+                        .arg(films.size() - playing).arg(filmFrames).arg(qRound64(filmsHold()));
+  return strdup((s + each).toUtf8().constData());
 }
 
 int32_t eui_image_size(const char *name, double *out_w, double *out_h) {
@@ -7029,12 +7453,15 @@ void eui_test_pump(double ms) {
 
 extern "C" {
 
-// the pictures' cache: what it holds (kB, as counted: each picture's decoded bytes) and how many, its budget set
-// (kB) where above 0
+// the pictures' cache: what it holds (kB, as counted: each picture's decoded bytes, a moving one's encoded ones, and
+// what those being shown hold) and how many, its budget set (kB) where above 0
 double eui_image_cache(int32_t *entries, double budget) {
-  if (budget > 0) images.setMaxCost(qsizetype(budget));
+  if (budget > 0) {
+    pictureBudget = budget;
+    roomForPictures();
+  }
   *entries = int32_t(images.count() + svgs.size());
-  return double(images.totalCost());
+  return double(images.totalCost()) + filmsHold();
 }
 
 }  // extern "C"
@@ -7060,7 +7487,8 @@ bool reachesCornersNow(const Node &n) { return reachesCorners(n); }
 
 void keepPicture(const QString &name, const QImage &image) {
   looks++;
-  images.insert(name, new QImage(image), std::max<qsizetype>(1, image.sizeInBytes() / 1024));
+  auto *made = new Picture(image);
+  images.insert(name, made, made->kb());
 }
 
 void dropPicture(const QString &name) { images.remove(name); }

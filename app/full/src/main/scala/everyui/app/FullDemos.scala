@@ -131,6 +131,11 @@ object FullDemos {
       NoticesDemo.run()
       true
     }
+    else if (demo == "moving") {
+      // GIFs that play, stop and start (ImageView.playing, moves), made by SampleGif
+      MovingDemo.run()
+      true
+    }
     else if (demo == "selfupdate" || everyui.render.Platform.path().startsWith("/selfupdate")) {
       // the example updating itself (SelfUpdate); its "Update ready" notice opens the app at /selfupdate/install
       SelfUpdateDemo.run()

@@ -2,6 +2,7 @@ package everyui.richpage
 
 import everyui.chat.Composer
 import everyui.component.{Column, Container, ScrollContainer, TextView}
+import everyui.keymap.{Chord, Keymap, OptionTyping}
 import everyui.render.Platform
 import everyui.rich.{BlockKind, RichTextEditor}
 import everyui.theme.Theme
@@ -15,7 +16,9 @@ import scala.scalajs.js as sjs
   *
   *  - `focus()`: the editor focused, its caret where it was;
   *  - `markdown()`: its document as Markdown;
-  *  - `heading()`: the block the caret is in made a heading, as a toolbar's button does.
+  *  - `heading()`: the block the caret is in made a heading, as a toolbar's button does;
+  *  - `ran()`: how often the app's commands on Alt+K and Alt+A have run, which win inside the editor;
+  *  - `letters()`: those give way on a Mac only to a letter (`Keymap.optionTyping`).
   *
   * In the room below, a composer's line: a rich-text editor 400 wide and 40 high, growing to 360 (the page's last
   * `.everyui-rich`). Through `window.everyuiLine`:
@@ -58,7 +61,11 @@ object RichPage {
     }
     thread.content.children += body
     ui.children += thread
+    var ran = 0
+    List("K", "A").foreach(k => Keymap.global.add("rich.alt" + k, "Alt " + k, Chord(k, alt = true))(ran += 1).inEmbeds @= true)
     val api = sjs.Dynamic.literal(
+      ran = (() => ran): sjs.Function0[Int],
+      letters = (() => Keymap.optionTyping @= OptionTyping.Letters): sjs.Function0[Unit],
       focus = (() => editor.focus()): sjs.Function0[Unit],
       markdown = (() => editor.markdown): sjs.Function0[String],
       heading = (() => editor.setKind(BlockKind.Heading(1))): sjs.Function0[Unit])

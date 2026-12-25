@@ -25,6 +25,11 @@ import scala.concurrent.duration.*
   * field's last line is within a pixel of Send's, empty, with one, two and three lines (Shift+Enter) and emptied again,
   * the card back to its height.
   *
+  * Last, the app's chords of Alt and a letter while a field has the focus, the rich editor and a composer's box of lines:
+  * Alt+K runs its command and is kept from the browser (Firefox opens a menu by it), Alt+J, which runs nothing, and AltGr's
+  * character are left to it. And the page loaded again as a Mac's, where Option and a letter types a character: Option+K
+  * ("˚") is the field's until the app lets a command win over all but letters, and Option+A ("å") still is then.
+  *
   * Exits 1 where a check fails.
   *
   *   RichEditCheck <page dir> [--chrome <binary>]
@@ -154,6 +159,26 @@ object RichEditCheck extends RapidApp {
             emptied.ok && math.abs(emptied.card - empty.card) < 0.5)
         } yield ()
       }
+      // a key's press as the page left it: how many commands the page has run, and whether it was kept from the browser
+      def watchKeys: Task[Unit] = js("window.everyuiKept = null; " +
+        "window.addEventListener('keydown', function(e) { window.everyuiKept = e.defaultPrevented; })")
+      def pressed(name: String, code: Int, at: String, modifiers: Int): Task[(Int, Boolean)] = for {
+        before <- browser.value("return everyuiRich.ran()").map(_.asInt)
+        _ <- key(name, code, modifiers = modifiers, at = at)
+        now <- browser.value("return [everyuiRich.ran(), window.everyuiKept === true]").map(_.asVector)
+      } yield (now(0).asInt - before, now(1).asBoolean)
+      val commanded = (1, true)
+      val untouched = (0, false)
+      def ready(times: Int): Task[Unit] = DevTools.until(
+        Task(browser.lines.toArray.count(_.toString.contains("rich page ready")) >= times), 30.0)(identity).map(_ => ())
+      def altKeys(where: String): Task[Unit] = for {
+        bound <- pressed("k", 75, "KeyK", 1)
+        _ = check("Alt+K in " + where + " runs its command and is kept from the browser " + bound, bound == commanded)
+        unbound <- pressed("j", 74, "KeyJ", 1)
+        _ = check("Alt+J in " + where + ", which runs nothing, is left to the browser " + unbound, unbound == untouched)
+        graph <- pressed("&", 75, "KeyK", 3)
+        _ = check("AltGr's character in " + where + " is left to the browser " + graph, graph == untouched)
+      } yield ()
       for {
         _ <- browser.size(1000, 757)
         _ <- browser.navigate(page)
@@ -260,6 +285,26 @@ object RichEditCheck extends RapidApp {
         still <- where
         _ = check("a format where the caret shows scrolls nothing (" + held + "; " + still + ")",
           still.shows && still.own == held.own && still.thread == held.thread)
+        // the app's chords of Alt and a letter, in the rich editor and in a box of lines
+        _ <- watchKeys
+        _ <- js("everyuiRich.focus()")
+        _ <- altKeys("the rich editor")
+        _ <- js("everyuiComposers.focus(false)")
+        _ <- altKeys("a box of lines")
+        // the page as a Mac's, where Option types a character
+        _ <- browser.send("Emulation.setUserAgentOverride", obj("userAgent" -> str(
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36")))
+        _ <- browser.navigate(page)
+        _ <- ready(2)
+        _ <- watchKeys
+        _ <- js("everyuiRich.focus()")
+        typedK <- pressed("˚", 75, "KeyK", 1)
+        _ = check("on a Mac Option+K in the rich editor is its character " + typedK, typedK == untouched)
+        _ <- js("everyuiRich.letters()")
+        wonK <- pressed("˚", 75, "KeyK", 1)
+        _ = check("and its command where only a letter comes first " + wonK, wonK == commanded)
+        typedA <- pressed("å", 65, "KeyA", 1)
+        _ = check("where Option+A, a letter, is still typed " + typedA, typedA == untouched)
         errors = browser.lines.toArray.map(_.toString).filter(l => l.toLowerCase.contains("uncaught") || l.contains("ERROR"))
         _ = check("no error left uncaught" + errors.headOption.map(": " + _).getOrElse(""), errors.isEmpty)
       } yield ()

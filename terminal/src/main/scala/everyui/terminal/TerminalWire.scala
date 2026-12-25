@@ -2,6 +2,7 @@ package everyui.terminal
 
 import everyui.Color
 import everyui.component.EmbedGuest
+import everyui.keymap.OptionTyping
 
 /** The text the terminal bridge carries (terminal/assets/bridge/terminal_bridge.js): a message is its name, the
   * terminal's id and a payload, joined by the unit separator (U+001F), the payload last and taken whole. Options and
@@ -55,10 +56,19 @@ object TerminalWire {
     "under" -> num(under), "settle" -> num(math.round(settle * 1000.0).toDouble))
 
   /** Chords as the guest matches them: the key's name lowercased ("space" for the space bar), and the modifiers as
-    * this platform resolves them. */
-  def chords(chords: List[(String, Boolean, Boolean, Boolean, Boolean)]): String =
+    * this platform resolves them. One held with Alt alone says too where it wins over the character a Mac's Option types
+    * (`Keymap.optionTyping`): nothing where the character always does. */
+  def chords(chords: List[(String, Boolean, Boolean, Boolean, Boolean)],
+             option: OptionTyping = OptionTyping.Characters): String =
     chords.map { case (key, ctrl, meta, alt, shift) =>
-      obj("key" -> str(if (key == " ") "space" else key.toLowerCase), "ctrl" -> bool(ctrl), "meta" -> bool(meta),
-        "alt" -> bool(alt), "shift" -> bool(shift))
+      val wins =
+        if (!alt || ctrl || meta) Nil
+        else option match {
+          case OptionTyping.Characters => Nil
+          case OptionTyping.Letters => List("option" -> str("letters"))
+          case OptionTyping.Commands => List("option" -> str("commands"))
+        }
+      obj((List("key" -> str(if (key == " ") "space" else key.toLowerCase), "ctrl" -> bool(ctrl), "meta" -> bool(meta),
+        "alt" -> bool(alt), "shift" -> bool(shift)) ++ wins)*)
     }.mkString("[", ",", "]")
 }

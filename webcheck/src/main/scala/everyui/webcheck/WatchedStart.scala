@@ -30,9 +30,19 @@ object WatchedStart {
       "if [ -r /proc/$$/stat ]; then while here; do read -r -t 2 _ <&3; [ $? -gt 128 ] || break; done; " +
       "else read -r _ <&3; fi; " + after + ") >/dev/null 2>&1 </dev/null & exec \"$@\" </dev/null 3<&-"
 
-  /** Xvfb's command, `args` its own. */
+  /** Xvfb's command, `args` its own, its one monitor as large as its screen: from X.Org's 26.1 it is 1280 by 1024
+    * whatever the screen is, and Qt keeps a window on the monitor, unless `-crtcs` is given, after the screen's size;
+    * a server before that has no such option, and a monitor of the screen's size. */
   def xvfb(args: String*): List[String] =
-    List("bash", "-c", script("Xvfb", "named && kill $$"), "xvfb", "Xvfb") ++ args
+    List("bash", "-c", script("Xvfb", "named && kill $$"), "xvfb", "Xvfb") ++ args ++ wholeMonitor
+
+  private lazy val wholeMonitor: List[String] = {
+    val asked = new ProcessBuilder("Xvfb", "-help").redirectErrorStream(true).start()
+    asked.getOutputStream.close()
+    val said = scala.io.Source.fromInputStream(asked.getInputStream, "UTF-8").mkString
+    asked.waitFor()
+    if (said.contains("-crtcs")) List("-crtcs", "1") else Nil
+  }
 
   /** What goes before a browser's command: it is stopped (killed, where it has not gone three seconds on), and `profile`
     * removed once it has. */

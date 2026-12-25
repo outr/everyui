@@ -13,6 +13,7 @@
 #include <QQuickItem>
 #include <atomic>
 #include <functional>
+#include <memory>
 
 namespace eui {
 
@@ -40,16 +41,22 @@ public:
   static uint64_t nodeOf(const QQuickItem *effect);
   // the item as one of these, or null
   static EuiEffectItem *of(QQuickItem *item);
-  // drawn with no picture of its layer's yet, to be drawn again once the layer has one (set on the render thread)
-  std::atomic<bool> waiting{false};
-  // its layer's picture rendered anew from what the layer holds before it is next drawn, whether or not anything in it
-  // changed (`renew`, on the GUI thread; taken on the render thread as the effect is drawn)
-  std::atomic<bool> fresh{false};
+  // what the item and its node say to each other across the two threads. Held by both: an item is let go on the GUI
+  // thread while the render thread may still be drawing its node, which goes only at the next sync, so a node writing
+  // into its item wrote into whatever had the item's memory by then (a widget's pointer, and the app ended)
+  struct Asked {
+    // drawn with no picture of its layer's yet, to be drawn again once the layer has one (set on the render thread)
+    std::atomic<bool> waiting{false};
+    // its layer's picture rendered anew from what the layer holds before it is next drawn, whether or not anything in it
+    // changed (`renew`, on the GUI thread; taken on the render thread as the effect is drawn)
+    std::atomic<bool> fresh{false};
+  };
+  const std::shared_ptr<Asked> asked = std::make_shared<Asked>();
   // its layer drawn again from its item in the next frame, every pixel of its texture its own: asked as the item is
   // restacked, shown, or a web guest comes into the window, so a texture holds nothing of another's (DESIGN.md: "Groups,
   // clips and effects")
   void renew() {
-    fresh = true;
+    asked->fresh = true;
     update();
   }
 

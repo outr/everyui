@@ -563,6 +563,7 @@ class RenderNode(made: View) {
     params.width = math.max(0L, math.round(width * EmbedView.scaleOf(view))).toInt
     view.setLayoutParams(params)
     sharpen()
+    if (movingPlayer != null) movingPlayer.resized()
     NodeGroup.recheck(view)
   }
 
@@ -572,6 +573,7 @@ class RenderNode(made: View) {
     params.height = math.max(0L, math.round(height * EmbedView.scaleOf(view))).toInt
     view.setLayoutParams(params)
     sharpen()
+    if (movingPlayer != null) movingPlayer.resized()
     NodeGroup.recheck(view)
   }
 
@@ -1993,15 +1995,47 @@ class RenderNode(made: View) {
   def setImageSource(uri: String): Unit = if (Hop.needed(this)) Hop(() => setImageSource(uri)) else view match {
     case i: ImageView =>
       pictured.ask(uri)
-      val wide = if (explicitWidth > 0.0) math.ceil(explicitWidth * Host.scale).toInt else 0
-      val high = if (explicitHeight > 0.0) math.ceil(explicitHeight * Host.scale).toInt else 0
+      stopMoving()
+      val (wide, high) = pixelsDrawn
       if (uri.isEmpty) i.setImageDrawable(null)
       // (one that fails, asked for again after it was let go: what the view still draws stays, and it is told)
       else Host.bitmapFor(uri, wide, high)(b => if (drawn.came(uri, b != null)) {
+        stopMoving()
         i.setImageBitmap(b)
         sharpen()
+        Host.movingBytes(b).foreach { bytes =>
+          movingPlayer = new MovingPlayer(i, uri, bytes, () => pixelsDrawn, () => stopMoving())
+          movingPlayer.play(imagePlaying)
+          if (movesHeard != null) movesHeard(true)
+        }
       })
     case _ => ()
+  }
+  // the screen's pixels it is drawn at, 0 where not known yet
+  private def pixelsDrawn: (Int, Int) = (if (explicitWidth > 0.0) math.ceil(explicitWidth * Host.scale).toInt else 0,
+    if (explicitHeight > 0.0) math.ceil(explicitHeight * Host.scale).toInt else 0)
+
+  // what plays its picture, where that moves; whether it is to; and who hears whether it does
+  private var movingPlayer: MovingPlayer = null
+  private var imagePlaying = false
+  private var movesHeard: Boolean => Unit = null
+  // its picture no longer one that moves: another is asked for, or it cannot be played
+  private def stopMoving(): Unit = if (movingPlayer != null) {
+    movingPlayer.drop()
+    movingPlayer = null
+    if (movesHeard != null) movesHeard(false)
+  }
+  /** Whether its picture moves, where it is one that does (`MovingPlayer`): off until told, and at rest on the frame it
+    * was at, to go on from there. */
+  def setImagePlaying(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setImagePlaying(on)) else {
+    imagePlaying = on
+    if (movingPlayer != null) movingPlayer.play(on)
+  }
+  /** `f` told whether its picture is one that moves and Android plays (a GIF or a WebP, from Android 9): now, as one
+    * that does comes, and as another is asked for in its place. */
+  def hearImageMoves(f: Boolean => Unit): Unit = if (Hop.needed(this)) Hop(() => hearImageMoves(f)) else {
+    movesHeard = f
+    f(movingPlayer != null)
   }
   // the picture it was asked for last, and whether it is drawn: made with the first
   private var drawn: everyui.image.PictureDrawn = null
@@ -2874,6 +2908,8 @@ object Host {
   var key: (String, Boolean) => Boolean = null
   /** The modifiers held with the key the activity is reporting (`Platform.modifiers`). */
   var modifiers: everyui.event.Modifiers = everyui.event.Modifiers(false, false, false, false)
+  /** What Alt makes of the key the activity is reporting (`optionOf`). */
+  var option: everyui.event.OptionKey = everyui.event.OptionKey.none
   /** The button of the pointer event being reported (`Platform.pointerButton`). */
   var pointerButton: Int = 0
   /** Whether the pointer event being reported is a touch on the screen (`Platform.pointerFinger`). */
@@ -2921,6 +2957,25 @@ object Host {
     else KeyEvent.keyCodeToString(code)
   }
 
+  /** What Alt makes of a letter or a digit (`Platform.optionKey`), by the keyboard's own map: most keys type nothing with
+    * it (and go by no character then: "KEYCODE_T"), a few another character ("ç") or an accent waiting for its letter. */
+  def optionOf(e: KeyEvent): everyui.event.OptionKey =
+    if (!e.isAltPressed || e.isCtrlPressed || e.isMetaPressed) everyui.event.OptionKey.none
+    else {
+      val code = e.getKeyCode
+      val bare = e.getUnicodeChar(0)
+      val plain =
+        if (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) (code - KeyEvent.KEYCODE_0).toString
+        else if (bare > 0 && Character.isLetter(bare)) bare.toChar.toLower.toString
+        else ""
+      val typed = e.getUnicodeChar
+      if (plain.isEmpty) everyui.event.OptionKey.none
+      else if ((typed & android.view.KeyCharacterMap.COMBINING_ACCENT) != 0)
+        everyui.event.OptionKey(plain, everyui.event.OptionKey.Dead)
+      else if (typed == 0 || typed.toChar.toLower.toString == plain) everyui.event.OptionKey(plain, "")
+      else everyui.event.OptionKey(plain, typed.toChar.toString)
+    }
+
   private val typefaces = mutable.Map.empty[String, Typeface]
   /** The pictures decoded so far, the ones wanted longest ago first. */
   private val bitmaps = mutable.LinkedHashMap.empty[String, Bitmap]
@@ -2956,11 +3011,26 @@ object Host {
   /** The picture at `uri` no longer kept: its source is gone (`FileAccess.release`), so none will ask for it again. */
   def forgetBitmap(uri: String): Unit = {
     val at = address(uri)
-    bitmaps.remove(at).foreach(b => bitmapBytes -= b.getAllocationByteCount.toLong)
+    letBitmapGo(at)
     sampledAt.remove(at)
     svgs.remove(at)
     ()
   }
+
+  /** The bytes of each picture that moves and that Android can play, by its first frame, kept while anything holds that
+    * (the pictures kept here, a view drawing it): what a view plays it from (`MovingPlayer`). Written on the loading
+    * threads. */
+  private val movings = java.util.Collections.synchronizedMap(new java.util.WeakHashMap[Bitmap, Array[Byte]]())
+
+  /** The bytes to play the picture whose first frame is `b` from; None for a still one. */
+  def movingBytes(b: Bitmap): Option[Array[Byte]] = Option(movings.get(b))
+
+  // what keeping `b` takes: its pixels, and its file's bytes where it moves
+  private def costOf(b: Bitmap): Long =
+    b.getAllocationByteCount.toLong + movingBytes(b).map(_.length.toLong).getOrElse(0L)
+
+  // the picture kept under `at` (as `address` has it) no longer
+  private def letBitmapGo(at: String): Unit = bitmaps.remove(at).foreach(b => bitmapBytes -= costOf(b))
 
   /** What this backend keeps that can be had again let go, as memory is short (`MemoryTrim`): the pictures decoded
     * (each view drawing one keeps its own, and the next to ask decodes it again), the notices' pictures and the
@@ -2993,7 +3063,7 @@ object Host {
   /** Keep `b` under `uri`, letting the longest-unwanted go until the rest fit the budget. */
   private def keep(uri: String, b: Bitmap): Unit = if (b != null && !bitmaps.contains(uri)) {
     bitmaps.put(uri, b)
-    bitmapBytes += b.getAllocationByteCount.toLong
+    bitmapBytes += costOf(b)
     // less of it kept on a slower device (`everyui.perf.Quality`)
     val budget = (bitmapBudget.toDouble * everyui.perf.Quality.cache).toLong
     while (bitmapBytes > budget && bitmaps.size > 1) {
@@ -3002,7 +3072,7 @@ object Host {
       // each time Home was walked
       val oldest = bitmaps.find(b => RenderNode.fetched(b._1)).getOrElse(bitmaps.head)
       bitmaps.remove(oldest._1)
-      bitmapBytes -= oldest._2.getAllocationByteCount.toLong
+      bitmapBytes -= costOf(oldest._2)
     }
   }
 
@@ -3102,14 +3172,14 @@ object Host {
           val options = new BitmapFactory.Options()
           if (everyui.perf.Quality.compactPixels) options.inPreferredConfig = Bitmap.Config.RGB_565
           decode(uri, () => new java.io.ByteArrayInputStream(bytes), Option(connection.getContentType).getOrElse(""),
-            options, wide, high, pictureSide)
+            options, wide, high, pictureSide, bytes)
         }
       // a picture written into its address (`data:image/svg+xml;base64,…`, `data:image/png;…`)
       case None if uri.startsWith("data:") =>
         elsewhere(uri, done) {
           everyui.image.DataAddress(uri).map { case (kind, bytes) =>
             decode(uri, () => new java.io.ByteArrayInputStream(bytes), kind, new BitmapFactory.Options(), wide, high,
-              pictureSide)
+              pictureSide, bytes)
           }.orNull
         }
       // a picture held in memory (`Files.source`): nothing kept of one released as it was decoded
@@ -3120,7 +3190,7 @@ object Host {
         }) {
           everyui.file.HeldBytes(uri).map { case (kind, bytes) =>
             decode(uri, () => new java.io.ByteArrayInputStream(bytes), kind, new BitmapFactory.Options(), wide, high,
-              pictureSide)
+              pictureSide, bytes)
           }.orNull
         }
       // a document the person chose (FileAccess): a photo's full size is far more than a preview needs, so it is decoded
@@ -3151,25 +3221,74 @@ object Host {
     * VectorArt and drawn (`svgBitmap`), anything else by BitmapFactory with `options`, its size read first and the
     * picture decoded at a fraction of it (`PictureSample`: no smaller than a view `wide` by `high` pixels needs, no
     * longer than `side`); null where neither makes a picture of it, as BitmapFactory says nothing of why. `open` gives
-    * the bytes from their start each time it is called. On a loading thread. */
+    * the bytes from their start each time it is called, and `all` is every one of them where they are at hand. Those of
+    * a picture that moves are kept with it (`movings`). On a loading thread. */
   private def decode(uri: String, open: () => java.io.InputStream, kind: String, options: BitmapFactory.Options,
-                     wide: Int, high: Int, side: Int): Bitmap = {
+                     wide: Int, high: Int, side: Int, all: Array[Byte] = null): Bitmap = {
     val in = new java.io.BufferedInputStream(open(), 64 * 1024)
     try {
       in.mark(everyui.image.SvgImage.sniffedBytes * 2)
       val head = headOf(in)
       in.reset()
-      if (everyui.image.SvgImage.named(uri, kind) || everyui.image.SvgImage.sniffed(head)) svgBitmap(uri, bytesOf(in))
+      if (everyui.image.SvgImage.named(uri, kind) ||
+        everyui.image.SvgImage.sniffed(everyui.image.DataAddress.text(head)))
+        svgBitmap(uri, bytesOf(in))
       else {
         val bounds = new BitmapFactory.Options()
         bounds.inJustDecodeBounds = true
         BitmapFactory.decodeStream(in, null, bounds)
-        sampled(uri, open, options, bounds.outWidth, bounds.outHeight, PictureSample.of(bounds.outWidth,
+        val b = sampled(uri, open, options, bounds.outWidth, bounds.outHeight, PictureSample.of(bounds.outWidth,
           bounds.outHeight, wide, high, side))
+        if (b != null) moves(uri, head, bounds.outWidth, bounds.outHeight)(if (all != null) all else allOf(open()))
+          .foreach(bytes => movings.put(b, bytes))
+        b
       }
     }
     finally in.close()
   }
+
+  private def allOf(in: java.io.InputStream): Array[Byte] = try bytesOf(in) finally in.close()
+
+  /** The bytes to play the picture at `uri` from, `w` by `h` pixels, which starts with `head`, where it moves and this
+    * Android plays it (from 9; `MovingBytes`, `MovingSize`): `all` of them are read only where its first ones say it
+    * may. One whose bytes cannot be had, or held, is drawn still. */
+  private def moves(uri: String, head: Array[Byte], w: Int, h: Int)(all: => Array[Byte]): Option[Array[Byte]] =
+    if (android.os.Build.VERSION.SDK_INT < 28 || !MovingBytes.mayMove(head) ||
+      !MovingSize.plays(MovingBytes.isGif(head), w, h)) None
+    else
+      try {
+        val bytes = all
+        if (everyui.image.MovingPicture.moves(bytes)) Some(MovingBytes.paced(bytes)) else None
+      }
+      catch {
+        case e: java.io.IOException => still(uri, e)
+        case e: OutOfMemoryError => still(uri, e)
+      }
+
+  // a picture that moves, or may, drawn still, and why
+  private def still(uri: String, why: Throwable): Option[Array[Byte]] = {
+    Platform.log("images: " + everyui.log.LoggedAddress(uri) + " is drawn still (" + why.getClass.getSimpleName + ")")
+    None
+  }
+
+  /** The moving picture `bytes`, asked for as `asked`, made ready to play in one view that draws it `wide` by `high`
+    * screen pixels (0 where not known), on a loading thread; then `done` on the main one, with null where it cannot
+    * be. */
+  def moving(asked: String, bytes: Array[Byte], wide: Int, high: Int)(done: MovingDrawable => Unit): Unit =
+    if (android.os.Build.VERSION.SDK_INT >= 28) loaders.execute(() => {
+      val made =
+        try MovingDecoder(bytes, wide, high)
+        catch {
+          case e: Exception =>
+            still(asked, e)
+            null
+          case e: OutOfMemoryError =>
+            still(asked, e)
+            null
+        }
+      activity.runOnUiThread(() => done(made))
+    })
+    else done(null)
 
   /** The picture `open` reads, `w` by `h` pixels, decoded at 1/`sample` of its size, and its size remembered where
     * that is less than its own (`natural`). Memory running out as it is decoded is a critical pressure
@@ -3208,8 +3327,8 @@ object Host {
     ()
   }
 
-  // the first bytes of `in` as text, enough to tell an SVG by (`SvgImage.sniffed`)
-  private def headOf(in: java.io.InputStream): String = {
+  // the first bytes of `in`, enough to tell an SVG by (`SvgImage.sniffed`), or a picture that moves (`MovingBytes`)
+  private def headOf(in: java.io.InputStream): Array[Byte] = {
     val head = new Array[Byte](everyui.image.SvgImage.sniffedBytes)
     var n = 0
     var read = 0
@@ -3217,7 +3336,7 @@ object Host {
       read = in.read(head, n, head.length - n)
       if (read > 0) n += read
     }
-    everyui.image.DataAddress.text(head.take(n))
+    head.take(n)
   }
 
   // the rest of `in` (an InputStream's own readAllBytes is Android 13's)
@@ -3284,7 +3403,7 @@ object Host {
         case Some(b) if b.getWidth >= w && b.getHeight >= h => b
         case _ =>
           val b = svgBitmap(art, w, h)
-          bitmaps.remove(uri).foreach(old => bitmapBytes -= old.getAllocationByteCount.toLong)
+          letBitmapGo(uri)
           keep(uri, b)
           b
       }
@@ -3321,7 +3440,7 @@ object Host {
           if (outOfMemory != null) everyui.error.Errors.report("Loading " + everyui.log.LoggedAddress(uri), outOfMemory)
           if (b == null && !thrown) everyui.image.SvgImage.undecoded(uri)
           Option(svgs.get(uri)).foreach(art => everyui.image.SvgImage.drawn(uri, art))
-          if (b != null) bitmaps.remove(uri).foreach(old => bitmapBytes -= old.getAllocationByteCount.toLong)
+          if (b != null) letBitmapGo(uri)
           keep(uri, b)
           pending.remove(uri).getOrElse(Nil).reverse.foreach(_(b))
         })
@@ -3346,7 +3465,8 @@ object Host {
   /** The side a chosen document's picture is shown at, at most (a preview beside its name). */
   private val previewSide: Int = 256
 
-  /** Each asset's size in pixels, read once from its header: 0 for one BitmapFactory cannot read (an SVG). */
+  /** Each asset's size in pixels, read once from its header: 0 for one BitmapFactory cannot read (an SVG), and for one
+    * that moves, so that it too is read on a loading thread, which keeps its bytes. */
   private val assetPixels = mutable.Map.empty[String, Long]
 
   private def pixels(uri: String): Long = assetPixels.getOrElseUpdate(uri,
@@ -3356,9 +3476,16 @@ object Host {
         val bounds = new BitmapFactory.Options
         bounds.inJustDecodeBounds = true
         BitmapFactory.decodeStream(in, null, bounds)
-        math.max(0, bounds.outWidth).toLong * math.max(0, bounds.outHeight).toLong
+        if ((bounds.outMimeType == "image/gif" || bounds.outMimeType == "image/webp") && assetMoves(uri, bounds)) 0L
+        else math.max(0, bounds.outWidth).toLong * math.max(0, bounds.outHeight).toLong
       } finally in.close()
     } catch { case _: java.io.IOException => 0L })
+
+  private def assetMoves(uri: String, bounds: BitmapFactory.Options): Boolean = {
+    val in = activity.getAssets.open(uri)
+    val head = try headOf(in) finally in.close()
+    moves(uri, head, bounds.outWidth, bounds.outHeight)(allOf(activity.getAssets.open(uri))).nonEmpty
+  }
 
   /** Layout units to screen pixels: the display's density, so a TV or a phone is laid out in the same units its own
     * apps are (1 on a launch that pins a viewport, whose frame is compared pixel for pixel), times the size the app is
@@ -4663,6 +4790,8 @@ object Platform {
   }
   /** The modifiers held with the key being reported (a keyboard's; a remote holds none), as the activity reads them. */
   def modifiers(): everyui.event.Modifiers = Host.modifiers
+  /** What Alt makes of the key being reported, on a keyboard's letter or digit (`Host.optionOf`). */
+  def optionKey(): everyui.event.OptionKey = Host.option
   /** The button of the pointer event being reported: 0 the primary (a finger), 1 the middle, 2 the secondary. */
   /** Which of the platform's pointer events is being reported, the same for each component one climbs through: not
     * told here (-1), so a moment's time stands for it (`Pointer.blocks`). */

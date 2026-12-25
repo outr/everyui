@@ -8,6 +8,8 @@ import everyui.render.Platform
   *
   * The key is the web's name for it ("Escape", "Tab", "ArrowUp", "F5", "Space") or the character it types, matched
   * without regard to case, so Shift+N is `Chord("N", shift = true)` whether the platform reports "n" or "N".
+  * With Alt it is also the letter or digit of the key on the person's layout, where Option makes another character of it
+  * (Option+T types "†" on a Mac): `Keymap.optionTyping` says which wins in a field.
   * `primary` is the platform's own shortcut modifier: Command (Meta) where shortcuts are made with it (macOS, iOS),
   * Ctrl everywhere else. A chord matches only with exactly its modifiers held.
   *
@@ -21,8 +23,14 @@ case class Chord(key: String, primary: Boolean = false, ctrl: Boolean = false, m
     val command = Platform.commandKey()
     !doubleTap && (key == Chord.AnyKey ||
       e.ctrl == (ctrl || (primary && !command)) && e.meta == (meta || (primary && command)) && e.alt == alt &&
-        e.shift == shift && Chord.sameKey(e.name, key))
+        e.shift == shift && named(e))
   }
+
+  // the key itself: by its name, or, held with Option, by the letter or digit it is without it; by the character alone
+  // where the character it types comes first (`Keymap.optionTyping`)
+  private def named(e: KeyEvent): Boolean =
+    if (e.typed.nonEmpty) Chord.sameKey(e.typed, key)
+    else Chord.sameKey(e.name, key) || (alt && e.plain.nonEmpty && Chord.sameKey(e.plain, key))
 
   /** The modifier a double-tap is of, by the web's name ("Control", "Shift", "Alt", "Meta"), Primary being Meta where
     * shortcuts are made with Command and Control elsewhere; "" for a chord that is not a double-tap. */

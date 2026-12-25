@@ -1,6 +1,7 @@
 package everyui.terminal
 
 import everyui.Color
+import everyui.keymap.OptionTyping
 import everyui.theme.Palette
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
@@ -29,6 +30,15 @@ class TerminalWireSpec extends AnyWordSpec with Matchers {
       TerminalWire.chords(List(("=", true, false, false, false), (" ", false, true, false, true))) shouldBe
         "[{\"key\":\"=\",\"ctrl\":true,\"meta\":false,\"alt\":false,\"shift\":false}," +
           "{\"key\":\"space\",\"ctrl\":false,\"meta\":true,\"alt\":false,\"shift\":true}]"
+    }
+    "say of a chord held with Alt alone where it wins over the character Option types" in {
+      val chords = List(("T", false, false, true, false), ("C", false, true, true, false))
+      def said(option: OptionTyping): String = TerminalWire.chords(chords, option)
+      val t = "[{\"key\":\"t\",\"ctrl\":false,\"meta\":false,\"alt\":true,\"shift\":false"
+      val c = "},{\"key\":\"c\",\"ctrl\":false,\"meta\":true,\"alt\":true,\"shift\":false}]"
+      said(OptionTyping.Characters) shouldBe t + c
+      said(OptionTyping.Letters) shouldBe t + ",\"option\":\"letters\"" + c
+      said(OptionTyping.Commands) shouldBe t + ",\"option\":\"commands\"" + c
     }
     "write a painted ground's rule as the guest takes it" in {
       TerminalWire.ground(Color.fromHex("1e1e2e").withAlpha(0.4), 0.6, 0.4, 0.25) shouldBe

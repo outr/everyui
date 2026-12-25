@@ -435,6 +435,11 @@ class RenderNode(val sg: SGNode) {
   def unhearImage(): Unit = uiUnhearImage(sg)
   /** Whether the picture asked for last is still on its way: not said here, only that it came or failed. */
   def imageComing(): Boolean = false
+  /** Whether its picture moves, where it has more than one frame (a GIF, an animated PNG or WebP): stopped, it stays at
+    * the frame it has come to, and goes on from there. Nothing moves until told to. */
+  def setImagePlaying(on: Boolean): Unit = uiSetImagePlaying(sg, on)
+  /** `f` told as the picture given is known to move, and false as another takes its place; told at once what is known. */
+  def hearImageMoves(f: Boolean => Unit): Unit = uiHearImageMoves(sg, f)
   /** The picture in one colour (`"#rrggbb"`), its transparency kept, or as it is for `""`. */
   def setTint(hex: String): Unit = uiSetTint(sg, hex)
 
@@ -1463,6 +1468,12 @@ object Platform {
   /** The modifiers held for the key or the pointer event being reported: a remote holds none, a keyboard says its own. */
   def modifiers(): everyui.event.Modifiers =
     everyui.event.Modifiers(uiModifier(0), uiModifier(1), uiModifier(2), uiModifier(3))
+  /** What Option makes of the key being reported, on a keyboard's letter or digit; a remote has none. */
+  def optionKey(): everyui.event.OptionKey = {
+    val said = uiOptionKey()
+    val at = said.indexOf("\n")
+    if (at < 0) everyui.event.OptionKey.none else everyui.event.OptionKey(said.substring(0, at), said.substring(at + 1))
+  }
   /** Whether the key being reported is one held down repeating: a remote never says so. */
   def keyRepeat(): Boolean = false
   /** A remote composes no words. */

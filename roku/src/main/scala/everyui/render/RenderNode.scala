@@ -545,6 +545,10 @@ class RenderNode(val sg: SGNode) {
   def unhearImage(): Unit = uiUnhearImage(sg)
   /** Whether the picture asked for last is still on its way: not said here, only that it came or failed. */
   def imageComing(): Boolean = false
+  /** Whether its picture moves: a Roku's Poster draws an animated picture's first frame, or none of it. */
+  def setImagePlaying(on: Boolean): Unit = ()
+  /** `f` told whether its picture is one that moves: never here. */
+  def hearImageMoves(f: Boolean => Unit): Unit = f(false)
   /** The picture in one colour, its transparency kept (a Poster's blend colour on a white picture), or as it is. */
   def setTint(hex: String): Unit = uiSetTint(sg, hex)
 
@@ -1630,6 +1634,8 @@ object Platform {
   })
   /** A remote holds no modifiers. */
   def modifiers(): everyui.event.Modifiers = everyui.event.Modifiers(false, false, false, false)
+  /** Nor makes any other character of a key. */
+  def optionKey(): everyui.event.OptionKey = everyui.event.OptionKey.none
   /** Whether the key being reported is one held down repeating: a remote never says so. */
   def keyRepeat(): Boolean = false
   /** A remote composes no words. */

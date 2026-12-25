@@ -1,6 +1,6 @@
 package everyui.keymap
 
-import everyui.event.KeyEvent
+import everyui.event.{KeyEvent, Keys, Modifiers, OptionKey}
 import reactify.*
 
 /** Commands and the chords that run them — the keyboard shortcuts of an app, a screen or a part of one.
@@ -113,6 +113,52 @@ object Keymap {
     found
   }
 
+  /** Which wins on a Mac (or an iPad's keyboard) while something that takes typing has the focus: a command on a chord of
+    * Option and a letter or a digit (`Chord("T", alt = true)`), with or without Shift, or the character that key types.
+    *
+    *  - `Characters`, the default: the character, always. No such command runs in a field, and nothing a person types is
+    *    lost to one.
+    *  - `Letters`: the character where it is a letter (a Polish keyboard's ą, ź and ż, a Swedish one's, and by the same rule
+    *    a US one's å, ø, ß, π and Ω) or an accent waiting for its letter (a US keyboard's Option+N and Option+E); else the
+    *    command: Option+T runs Alt+T in place of typing "†".
+    *  - `Commands`: the command, always. Its key types nothing there.
+    *
+    * What takes typing is a field, a box of lines, the rich editor, a terminal, a Monaco editor or any other embed; in an
+    * embed only the commands it leaves to the app run at all (`embed`, `Command.inEmbeds`). Anywhere else the command runs
+    * whatever this says. Only a key with a command in force on it is taken, whichever it says: any other types its character
+    * as ever, and the app hears it by that (`KeyEvent.name`). The key is the person's own layout's: Alt+A is the key that
+    * types "a" for them. A chord with Command or Ctrl as well is not touched by this, nor is Alt on Windows and Linux, which
+    * types nothing (AltGr there is Ctrl and Alt, or no Alt at all, and is no such chord). On Android it is heeded where the
+    * keyboard types a character with Alt.
+    * {{{
+    *   Keymap.optionTyping @= OptionTyping.Letters
+    * }}} */
+  val optionTyping: Var[OptionTyping] = Var(OptionTyping.Characters)
+
+  // whether the character `types` comes before a command in what takes typing
+  private def characterWins(types: String): Boolean = {
+    val rule = optionTyping()
+    if (rule == OptionTyping.Commands) false
+    else if (rule == OptionTyping.Characters) true
+    else types == OptionKey.Dead || types.charAt(0).isLetter
+  }
+
+  /** Whether what has the keys takes typing: embed `embed`, or the focused component. */
+  private[everyui] def typing(embed: String): Boolean =
+    embed.nonEmpty || everyui.focus.Focus.focused().exists(_.takesTyping)
+
+  /** The key `name`, held with `held`, as the chords are asked of it: with the key `option` says it is without Option, or
+    * the character it types where that comes first (`optionTyping`) in embed `embed` or the focused component. */
+  private[everyui] def event(name: String, held: Modifiers, option: OptionKey, embed: String): KeyEvent = {
+    val types = option.types.nonEmpty && typing(embed) && characterWins(option.types)
+    KeyEvent(Keys.of(name), name, held.ctrl, held.meta, held.alt, held.shift, if (types) "" else option.plain,
+      if (types) option.types else "")
+  }
+
+  /** Whether the key being handled, or the last one, ran a command: a shortcut's or one of a component's own keys. A key can
+    * be taken without (kept by what has the focus). */
+  private[everyui] var ran: Boolean = false
+
   /** How long a double-tap (`Chord.doubleTap`) may take, from the first press to the second release, in milliseconds. */
   val doubleTapWindow: Var[Double] = Var(400.0)
   /** The keys so far, as a double-tap goes. */
@@ -152,6 +198,7 @@ object Keymap {
   def run(e: KeyEvent, embed: String = ""): Boolean = find(e, embed) match {
     case Some(command) =>
       command.run()
+      ran = true
       true
     case None => false
   }

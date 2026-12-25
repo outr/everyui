@@ -40,8 +40,7 @@ public:
   // same address, is another, and is quieted again)
   QPointer<QSGTexture> quieted;
   QSGTexture *blank = nullptr;
-  std::atomic<bool> *waiting = nullptr;   // its item's: drawn with no picture of the layer's yet
-  std::atomic<bool> *fresh = nullptr;     // its item's: the layer's picture to be rendered anew (EuiEffectItem::renew)
+  std::shared_ptr<EuiEffectItem::Asked> asked;   // its item's too, which may be let go before this is
   // a blur's second pass: the first pass's layer, the item's own picture, which its own layer holds through the first
   // pass's effect
   QPointer<QSGTextureProvider> inner;
@@ -52,16 +51,19 @@ public:
   }
   void preprocess() override {
     QSGTexture *now = heard ? heard->texture() : nullptr;
-    if (!now && waiting) *waiting = true;
-    if (now && now != quieted && source) {
-      QObject::disconnect(now, SIGNAL(updateRequested()), source, SLOT(update()));
+    if (!now && asked) asked->waiting = true;
+    if (QQuickItem *from = source.data(); from && now && now != quieted) {
+      // (by its address alone, never read: the source may be let go on the GUI thread as this is drawn)
+      static const int update = QQuickItem::staticMetaObject.indexOfSlot("update()");
+      const int asks = now->metaObject()->indexOfSignal("updateRequested()");
+      if (asks >= 0 && update >= 0) QMetaObject::disconnect(now, asks, from, update);
       quieted = now;
     }
     // renewed: the layer marked to be drawn again from its item (QSGLayer's markDirtyTexture, a slot of its meta-object,
     // reached with no private header), which EuiPictureNode::preprocess's updateTexture below does in this frame, so its
     // texture holds its own item's pixels whatever its memory held before, not only once something in the layer changes.
     // (A blur's first pass is drawn inside its second's layer: renewing both, the second's grab runs this for the first)
-    if (now && fresh && fresh->exchange(false)) QMetaObject::invokeMethod(now, "markDirtyTexture", Qt::DirectConnection);
+    if (now && asked && asked->fresh.exchange(false)) QMetaObject::invokeMethod(now, "markDirtyTexture", Qt::DirectConnection);
     // a blur's second pass: the first pass's layer drawn again where what the item holds changed, and then this pass's
     // layer too, which holds that picture through the first pass's effect. A layer is drawn again only as something in
     // it changes, and nothing in the second's does as the first's picture is drawn anew (the first pass's effect draws
@@ -112,18 +114,17 @@ QSGNode *EuiEffectItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
   // again as it is drawn again draws it already: a frame more for each would double a motion's frames)
   if (drawn->heard != provider) {
     QObject::connect(provider, &QSGTextureProvider::textureChanged, this, [this] {
-      if (waiting.exchange(false)) update();
+      if (asked->waiting.exchange(false)) update();
     }, Qt::QueuedConnection);
     drawn->heard = provider;
   }
-  drawn->waiting = &waiting;
-  drawn->fresh = &fresh;
+  drawn->asked = asked;
   drawn->source = source;
   // (the second pass's source item is the first pass's effect, whose source is the item's own layer)
   QQuickItem *first = pass == 2 ? qvariant_cast<QQuickItem *>(source->property("sourceItem")) : nullptr;
   QQuickItem *firstSource = of(first) ? sourceOf(first) : nullptr;
   drawn->inner = firstSource ? firstSource->textureProvider() : nullptr;
-  if (!provider->texture()) waiting = true;
+  if (!provider->texture()) asked->waiting = true;
   if (!drawn->texture()) drawn->setTexture(provider->texture() ? provider->texture() : drawn->blank, false);
   const Treatment t = treatment(id);
   // where its picture stands in the item, its own box and what spills past it (the effect stands on the item's box)

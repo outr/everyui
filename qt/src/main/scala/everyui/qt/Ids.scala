@@ -113,6 +113,9 @@ object Ids {
   final val Elided = 121
   final val DrawnWidth = 122
   final val DrawnHeight = 123
+  // a picture of more than one frame: whether it plays them, and, read, whether it has them
+  final val ImagePlaying = 130
+  final val ImageMoves = 131
 
   final val Down = 1
   final val Up = 2
@@ -160,4 +163,5 @@ object Ids {
   final val WordsHeight = 58
   final val WebAddress = 59
   final val WebAsk = 60
+  final val PictureMoves = 61
 }

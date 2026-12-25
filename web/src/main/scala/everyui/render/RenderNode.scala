@@ -279,11 +279,15 @@ class RenderNode(val el: html.Element) {
   private[render] var tail: dom.Element = null
   def append(child: RenderNode): Unit = {
     place(child.el, tail)
+    if (child.moving != null) child.moving.place()
     if (child.rotation != 0.0) cutAround(el)
   }
   def insert(child: RenderNode, index: Int): Unit = {
     val before = Option(RenderNode.childAt(el, index)).getOrElse(tail)
-    if (before eq child.el) () else place(child.el, before)
+    if (before eq child.el) () else {
+      place(child.el, before)
+      if (child.moving != null) child.moving.place()
+    }
     if (child.rotation != 0.0) cutAround(el)
   }
   // A node already on the page is moved where the browser has a move that keeps it as it is (`moveBefore`): a field
@@ -307,6 +311,7 @@ class RenderNode(val el: html.Element) {
   def remove(): Unit = if (el.parentNode != null) {
     el.parentNode.removeChild(el)
     WebHover.changed(el)
+    if (moving != null) moving.place()
   }
 
   /** Done with for good (`Component.dispose`): nothing to let go here, an element no longer held being the collector's. */
@@ -1170,6 +1175,7 @@ class RenderNode(val el: html.Element) {
   def setImageSource(uri: String): Unit = {
     if (images != null) images.ask(uri)
     if (uri.isEmpty) el.removeAttribute("src") else el.setAttribute("src", uri)
+    if (moving != null) moving.asked()
     // a tint set before the picture came masks with it now: set first, it had masked with no picture, and drew nothing
     if (tint.nonEmpty) masked()
   }
@@ -1178,7 +1184,10 @@ class RenderNode(val el: html.Element) {
   def hearImage(f: (Boolean, Boolean) => Unit): Unit = el match {
     case img: html.Image =>
       unhearImage()
-      images = new ImageWatch(img, f, () => if (tint.nonEmpty) masked())
+      images = new ImageWatch(img, f, () => {
+        if (moving != null) moving.asked()
+        if (tint.nonEmpty) masked()
+      })
     case _ => ()
   }
   def unhearImage(): Unit = if (images != null) {
@@ -1189,6 +1198,25 @@ class RenderNode(val el: html.Element) {
   def imageComing(): Boolean = images != null && images.coming
   // what the page says of the pictures it is given, while something listens
   private var images: ImageWatch = null
+  /** Whether its picture moves, where it is one that does: the browser plays each it is given and rests those out of
+    * sight, so a node untold plays, and only stopping one makes anything (`MovingImage`). */
+  def setImagePlaying(on: Boolean): Unit = if (moving != null || !on) mover.foreach(_.play(on))
+  /** `f` told whether its picture is one that moves, now and as that changes: read from its bytes once it has come. */
+  def hearImageMoves(f: Boolean => Unit): Unit = mover.foreach(_.hear(f))
+  // what stops its picture, or finds out whether it moves, made as either is first asked
+  private var moving: MovingImage = null
+  private def mover: Option[MovingImage] = el match {
+    case img: html.Image =>
+      if (moving == null) {
+        moving = new MovingImage(img, () => covered())
+        if (tint.nonEmpty) moving.tinted(tint)
+      }
+      Some(moving)
+    case _ => None
+  }
+  // its picture drawn out of its box while a canvas draws it stopped, or in it again
+  private def covered(): Unit =
+    if (tint.nonEmpty) masked() else el.style.setProperty("object-position", if (moving.covers) RenderNode.outOfBox else "")
 
   // ---- a `video` or `audio` element (`Nodes.video`, `Nodes.audio`); on any other node these do nothing ----
   private def media: Option[js.Dynamic] =
@@ -1359,15 +1387,18 @@ class RenderNode(val el: html.Element) {
     * the picture itself drawn out of sight. */
   def setTint(hex: String): Unit = {
     tint = WebFeatures.colour(hex)
+    if (moving != null) moving.tinted(tint)
     masked()
   }
   // the tint, and the picture masked by it as it is now (none until it has a source, which masks it as it comes)
   private var tint = ""
   private def masked(): Unit = {
     val source = Option(el.getAttribute("src")).getOrElse("")
-    val tinted = tint.nonEmpty
+    // (stopped, the canvas over it draws it in the tint)
+    val covered = moving != null && moving.covers
+    val tinted = tint.nonEmpty && !covered
     styled("background-color", if (tinted && source.nonEmpty) tint else "transparent")
-    el.style.setProperty("object-position", if (tinted) "-100000px 0" else "")
+    el.style.setProperty("object-position", if (tinted || covered) RenderNode.outOfBox else "")
     List("mask", "-webkit-mask").foreach { p =>
       el.style.setProperty(p + "-image", if (tinted && source.nonEmpty) "url(\"" + source + "\")" else "none")
       el.style.setProperty(p + "-size", "100% 100%")
@@ -1898,6 +1929,9 @@ class RenderNode(val el: html.Element) {
 }
 
 object RenderNode {
+  // where an `img` draws its picture for none of it to be seen, what draws it instead being in or over its box
+  private val outOfBox: String = "-100000px 0"
+
   // whether any child of `box` is turned (its `transform` a rotation other than none), as a Ring's window holds its half ring
   private[render] def holdsTurned(box: dom.Element): Boolean = {
     val children = box.children
@@ -1907,17 +1941,18 @@ object RenderNode {
     })
   }
   /** `el`'s child at `index` among its children, or null past them: a box of a video's subtitles laid beside it
-    * ([[WebCues]]) is not one of them, so the app's children are placed where they would be without it. */
+    * ([[WebCues]]), or a stopped picture's canvas ([[MovingImage]]), is not one of them, so the app's children are placed
+    * where they would be without it. */
   private[render] def childAt(el: dom.Element, index: Int): dom.Element = {
     val all = el.children
-    if (WebCues.live == 0) { if (index >= 0 && index < all.length) all(index) else null }
+    if (WebCues.live == 0 && MovingImage.live == 0) { if (index >= 0 && index < all.length) all(index) else null }
     else {
       var found: dom.Element = null
       var seen = 0
       var i = 0
       while (found == null && i < all.length) {
         val child = all(i)
-        if (!child.classList.contains(WebCues.name)) {
+        if (!child.classList.contains(WebCues.name) && !child.classList.contains(MovingImage.name)) {
           if (seen == index) found = child
           seen += 1
         }
@@ -2341,17 +2376,19 @@ object RenderNode {
   }
 
   /** A key's name, the DOM's (`KeyboardEvent.key`); but a letter or a digit held with both Command and Option, which
-    * types nothing, by its key ("c") rather than the character Option makes of it on a Mac ("ç"), so that a chord of
-    * Cmd+Alt and a letter (`everyui.keymap.Chord`) matches there. */
-  def keyName(e: dom.KeyboardEvent): String =
-    if (e.metaKey && e.altKey && js.typeOf(e.asInstanceOf[js.Dynamic].code) == "string" &&
-      "Key[A-Z]|Digit[0-9]".r.matches(e.code)) e.code.last.toLower.toString
+    * types nothing, by its key ("c", on the person's layout: `WebKeys`) rather than the character Option makes of it on a
+    * Mac ("ç"), so that a chord of Cmd+Alt and a letter (`everyui.keymap.Chord`) matches there. */
+  def keyName(e: dom.KeyboardEvent): String = {
+    val plain = if (e.metaKey && e.altKey) WebKeys.plain(e) else ""
+    if (plain.nonEmpty) plain
     // a TV's remote by its key code (its Back is 461), where the engine's `key` is not to be relied on
     else AppHosts.current.flatMap(_.keyName(e.keyCode)).getOrElse(WebFeatures.key(e))
+  }
 
   /** Whether `e` is a key the page's focused field types or edits with (a character, Backspace, Delete, the caret's
     * keys along the line), which the browser must be left to act on whatever the app made of it: kept from the field,
     * nothing could be typed. Enter, Escape, Tab and the up and down arrows stay the app's to take. AltGr is Ctrl+Alt.
+    * One held with Alt alone that ran a command is the app's all the same (`Platform.onKey`).
     * Alt and Left or Right moves no caret off a Mac (it is Back and Forward there), so it is not the field's; on a Mac
     * Option and Command with them move a word and a line, and are. Shift+Delete is the app's where it takes it (a
   * field's list of completions removing its lit row), and the field's (a cut, on Windows) where it does not. */
@@ -3978,13 +4015,18 @@ object Platform {
   private def packaged: Boolean = AppHosts.current.nonEmpty && dom.window.location.protocol == "file:"
 
   /** Called whenever the window changes size. */
-  /** Every key on the page, by its DOM name, pressed or released; a key the hook takes is kept from the browser. */
+  /** Every key on the page, by its DOM name, pressed or released; a key the hook takes is kept from the browser. One a
+    * field types is left to it whatever the hook made of it (`RenderNode.fieldKey`), unless it is held with Alt (not Ctrl,
+    * nor AltGr) and ran a command: left to Firefox, Alt+T opened its Tools menu too, and on a Mac its character was typed. */
   def onKey(f: (String, Boolean) => Boolean): Unit = {
+    WebKeys.follow()
     def hear(e: dom.KeyboardEvent, pressed: Boolean): Unit = {
       // a field whose keyboard on the screen went down by itself, let go before a key of the remote's goes on from it
       if (pressed && keyboard.letsGo(RenderNode.keyName(e), appField())) letGo()
       held = everyui.event.Modifiers(e.ctrlKey, e.metaKey, e.altKey, e.shiftKey)
       embedded = RenderNode.embedOf(dom.document.activeElement)
+      option = WebKeys.option(e)
+      if (pressed) WebKeys.heard(e)
       repeating = e.repeat
       // an input method's words being composed: Chrome and Firefox say so, and Safari's Enter that ends them says 229
       composing = e.asInstanceOf[js.Dynamic].isComposing.asInstanceOf[js.UndefOr[Boolean]].getOrElse(false) || e.keyCode == 229
@@ -3996,9 +4038,12 @@ object Platform {
       val typed = RenderNode.fieldKey(e)
       val name = RenderNode.keyName(e)
       RenderNode.inKey = pressed
-      val taken = try f(name, pressed) finally RenderNode.inKey = false
+      val taken = try f(name, pressed) finally {
+        RenderNode.inKey = false
+        option = everyui.event.OptionKey.none
+      }
       if (pressed && name == "Enter") RenderNode.enterTaken = taken
-      if (taken && !typed) e.preventDefault()
+      if (taken && (!typed || (WebKeys.alt(e) && everyui.keymap.Keymap.ran))) e.preventDefault()
       else if (leaves(name, pressed, taken)) e.preventDefault()
     }
     // Back that nothing in the app answered, in an app's host (a TV): the app leaves, as the system's own back would
@@ -4093,6 +4138,9 @@ object Platform {
 
   /** The modifiers held with the key being reported. */
   def modifiers(): everyui.event.Modifiers = held
+  private var option = everyui.event.OptionKey.none
+  /** What Option makes of the key being reported, on a Mac (`WebKeys.option`). */
+  def optionKey(): everyui.event.OptionKey = option
   private var repeating = false
   /** Whether the key being reported is one held down repeating (`KeyboardEvent.repeat`). */
   def keyRepeat(): Boolean = repeating

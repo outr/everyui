@@ -223,7 +223,11 @@ abstract class EveryUIActivity extends Activity {
     else {
       val down = e.getAction == KeyEvent.ACTION_DOWN
       Host.repeat = down && e.getRepeatCount > 0
-      val taken = try hook(Host.keyName(e), down) finally Host.repeat = false
+      Host.option = Host.optionOf(e)
+      val taken = try hook(Host.keyName(e), down) finally {
+        Host.repeat = false
+        Host.option = everyui.event.OptionKey.none
+      }
       taken || super.dispatchKeyEvent(e)
     }
   }

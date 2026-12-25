@@ -26,6 +26,8 @@ object Host {
   var button: Int = 0
   var pointerSerial: Long = -1L
   var modifierBits: Int = 0
+  /** What Option makes of the key being reported, on a Mac (`Platform.optionKey`). */
+  var option: everyui.event.OptionKey = everyui.event.OptionKey.none
   /** The node of the embed the key being reported is in, 0 for none. */
   var keyNode: Long = 0L
   /** When the window acting first painted, -1 until it has. */
@@ -170,6 +172,16 @@ object Host {
   private def guard(what: String)(f: => Unit): Unit =
     try f catch { case t: Throwable => everyui.render.Platform.uncaughtHere(what, t) }
 
+  // what Option makes of a key, as the render library says it (`optionKey`): the letter or digit it is without it, over
+  // the character it types with it, 0 for an accent waiting for the next key; 0 for any other key
+  private def optionOf(said: Int): everyui.event.OptionKey =
+    if (said == 0) everyui.event.OptionKey.none
+    else {
+      val typed = said & 0xffff
+      everyui.event.OptionKey((said >>> 16).toChar.toString,
+        if (typed == 0) everyui.event.OptionKey.Dead else typed.toChar.toString)
+    }
+
   /** Every event the render library reports, on the thread that draws: `text` null where it says none. */
   def handle(node: Long, event: Int, a: Double, b: Double, text: String): Int = {
     var handled = 0
@@ -189,7 +201,9 @@ object Host {
         modifierBits = a.toInt
         val name = words
         val pressed = event == Ids.KeyDown
+        option = optionOf(b.toInt)
         keys.foreach(f => guard("key")(if (f(name, pressed)) handled = 1))
+        option = everyui.event.OptionKey.none
         // Ctrl+C that nothing took: the words selected with the pointer copied, as a browser copies a page's
         if (handled == 0 && pressed) guard("key")(if (everyui.render.TextSelection.copyKey(name)) handled = 1)
       case Ids.Paste => pastes.get(node).foreach(f => guard("paste")(if (f(words)) handled = 1))
@@ -197,7 +211,7 @@ object Host {
         val paths = words.split('\n').toList.filter(_.nonEmpty)
         pastedFiles.get(node).foreach(f => guard("paste")(if (f(paths)) handled = 1))
       case Ids.Pinch | Ids.Drop | Ids.Popup | Ids.WebMessage | Ids.WebFocus | Ids.WebDownload | Ids.WebAuth |
-           Ids.WebAddress | Ids.WordsHeight =>
+           Ids.WebAddress | Ids.WordsHeight | Ids.PictureMoves =>
         val said = words
         numbered.get(node).flatMap(_.get(event)).foreach(_.foreach(f => guard("event")(f(a, b, said))))
         handled = 1

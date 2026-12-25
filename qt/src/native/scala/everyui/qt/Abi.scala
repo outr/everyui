@@ -283,6 +283,8 @@ object Abi {
     Zone.acquire { implicit z => Lib.eui_image_decode(cstr(name), handed.at(0), bytes.length.toCSize).toLong }
   }
   def eui_image_report(): String = taken(Lib.eui_image_report())
+  /** The moving pictures (everyui.h): how many play and rest and the frames drawn in all, then a line each. */
+  def eui_image_moving(): String = taken(Lib.eui_image_moving())
   def eui_text_report(): String = taken(Lib.eui_text_report())
   /** How the layer came up (ms): `init <n> app <n> renderer <quick|raster> rhi <0|1>`, and where quick was asked
     * for, `check <n> <how> window <n>` (everyui.h). */

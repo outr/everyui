@@ -52,6 +52,7 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
         if (!outKept) draw("")
         if (!ended) watchBack()
       }
+      tellPlaying()
     }
     v
   }
@@ -92,6 +93,8 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
       olderDrawn = false
       coming = false
       drawnSource = source
+      // (before its picture is asked for, so one that is not to move never does first)
+      if (!watchesPlaying && !ended && ImageView.mayMove(source)) watchPlaying()
       // (it can come, or fail, before this returns)
       node.setImageSource(source)
       coming = listening && source.nonEmpty && node.imageComing()
@@ -141,6 +144,54 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
     drawingNow
   }
   private var drawingNow: Var[Boolean] = null
+
+  /** Whether its picture moves, where it is one that does (an animated GIF or WebP: `moves`): on as it is made, but off
+    * where people ask for less motion (`everyui.motion.ReduceMotion`, followed until this is set). Off, it shows the
+    * frame it stopped at, or the first where it never moved, and on goes on from there; a browser that cannot stop a
+    * picture itself shows the first (CONSUMING.md). Out of sight, or with the app away, it is at rest either way. A
+    * still picture is drawn alike whatever this says.
+    * {{{
+    *   gif.onClick(gif.playing @= !gif.playing())
+    * }}} */
+  lazy val playing: Var[Boolean] = {
+    val v = own(Var(!everyui.motion.ReduceMotion()))
+    v.attach(_ => tellPlaying())
+    v
+  }
+
+  /** Whether the picture drawn has more than one frame that this platform plays, for a "GIF" badge or a play button:
+    * false until that is known, and always where none is played (a Roku). Found out from the first time it is asked, as
+    * a browser may have to read the picture's file for it. */
+  def moves: reactify.Val[Boolean] = {
+    if (movesNow == null) {
+      movesNow = own(Var(false))
+      if (!ended) node.hearImageMoves(on => if (!ended) movesNow @= on)
+    }
+    movesNow
+  }
+  private var movesNow: Var[Boolean] = null
+
+  // whether what says if its picture plays is followed (from the first that may move: `ImageView.mayMove`), and what the
+  // node was told last. In a browser, which plays every picture it is given and rests those out of sight itself, only
+  // `playing` is followed, and the node told nothing while that is on
+  private var watchesPlaying = false
+  private var toldPlaying = everyui.PlatformKinds.browser(Platform.kind)
+  private def watchPlaying(): Unit = {
+    watchesPlaying = true
+    // (no value being worked out as the picture is set is to follow these)
+    reactify.Val.untracked {
+      if (!everyui.PlatformKinds.browser(Platform.kind)) isActive.attach(_ => tellPlaying())
+      tellPlaying()
+    }
+  }
+  private def tellPlaying(): Unit = if (watchesPlaying && !ended) {
+    val on = reactify.Val.untracked(playing.get &&
+      (everyui.PlatformKinds.browser(Platform.kind) || (holding.get && isActive.get)))
+    if (on != toldPlaying) {
+      toldPlaying = on
+      node.setImagePlaying(on)
+    }
+  }
 
   private def unkeep(): Unit = if (outKept) {
     outKept = false
@@ -233,6 +284,21 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
 }
 
 object ImageView {
+  /** Whether the picture at `source` may move here, going by its address: not on a Roku, which plays none, nor one named
+    * or typed as a kind that never does (.jpg, .jpeg, .bmp, .ico, .svg; a `data:` address by its type), so a rail of
+    * posters follows nothing for it. Any other may, whatever its name. */
+  private[everyui] def mayMove(source: String): Boolean =
+    if (source.isEmpty || Platform.kind == everyui.PlatformKind.Roku) false
+    else if (source.startsWith("data:")) {
+      val typed = source.takeWhile(c => c != ';' && c != ',').toLowerCase
+      typed != "data:image/jpeg" && typed != "data:image/svg+xml" && typed != "data:image/bmp"
+    }
+    else {
+      val named = source.takeWhile(c => c != '?' && c != '#').toLowerCase
+      !named.endsWith(".jpg") && !named.endsWith(".jpeg") && !named.endsWith(".svg") && !named.endsWith(".bmp") &&
+        !named.endsWith(".ico")
+    }
+
   /** Whether what is under `c` (and `c` itself) draws its pictures: off while it is out of sight, so a rail scrolled
     * away keeps no poster and a tab not shown no picture, and on again as it comes back, but for a card still out of
     * its rail's view, which its rail turns on as it comes into it (`ScrollContainer`). What drops a picture is the
@@ -270,6 +336,7 @@ object ImageView {
       val c = at.get
       away = c.parent() match {
         case Some(l: everyui.list.LazyColumn) => l.outOfView(c)
+        case Some(m: everyui.list.VirtualMasonry[?]) => m.outOfView(c)
         case Some(p) => p.parent() match {
           case Some(s: ScrollContainer) => s.outOfView(c)
           case _ => false

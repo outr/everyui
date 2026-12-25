@@ -661,7 +661,8 @@ class WebRichEditor(val outer: html.Element) {
   // the editor's own keys (`RichTextEditor.keys`: the marks', undo's and redo's, and Tab, which the editor answers or
   // hands back), and Escape putting a suggestion away, and nothing else: the dialog the editor is in stays open
   private def keys(e: dom.KeyboardEvent): Unit = {
-    val press = everyui.event.KeyEvent(everyui.event.Keys.of(e.key), e.key, e.ctrlKey, e.metaKey, e.altKey, e.shiftKey)
+    val press = everyui.keymap.Keymap.event(e.key, everyui.event.Modifiers(e.ctrlKey, e.metaKey, e.altKey, e.shiftKey),
+      WebKeys.option(e), "rich")
     val dismissed = e.key == "Escape" && ghost.nonEmpty
     if (dismissed || keying(press)) {
       e.preventDefault()

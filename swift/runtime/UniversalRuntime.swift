@@ -66,6 +66,8 @@ enum UI {
     static var reach: V = .vNull
     /// The event being reported: its modifiers (ctrl, meta, alt, shift), whether a finger made it, its button.
     static var modifiers: (Bool, Bool, Bool, Bool) = (false, false, false, false)
+    /// What Option makes of the key being reported (uiOptionOf), "" but for a letter or a digit held with it.
+    static var option = ""
     static var finger = true
     static var button = 0
     /// The app's reading direction (uiSetDirection), which a label's start follows.
@@ -720,9 +722,34 @@ final class PictureView: UIImageView {
     func tell(_ drawn: Bool) {
         if rtIsFn(told) { RtGuard("a picture drawn", told, [.vBool(drawn), .vBool(false)]) }
     }
+    /// Whether its picture is to move (uiSetImagePlaying), and what moves it, where it has more than one frame.
+    var playing = false
+    var motion: PictureMotion? = nil
+    /// Told whether the picture it has moves (uiHearImageMoves), and what it was told last.
+    var toldMoves: V = .vNull
+    var saidMoves = false
+    func tellMoves() {
+        let moves = motion != nil
+        if moves == saidMoves { return }
+        saidMoves = moves
+        if rtIsFn(toldMoves) { RtGuard("a picture that moves", toldMoves, [.vBool(moves)]) }
+    }
+    /// Whether its picture moves now: told to, in a window, and its loops not all played.
+    var moving: Bool {
+        guard let m = motion else { return false }
+        return playing && window != nil && !m.ended
+    }
+    /// On the clock while its picture moves, off it while it does not.
+    func settle() {
+        if moving { PictureClock.shared.add(self) } else if motion != nil { PictureClock.shared.remove(self) }
+    }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        settle()
+    }
 }
 
-func uiPictureRoots() -> [V] { PictureView.heard.allObjects.map { $0.told } }
+func uiPictureRoots() -> [V] { PictureView.heard.allObjects.flatMap { [$0.told, $0.toldMoves] } }
 
 /// `f(drawn, false)` as the picture the view was given last comes (true) or fails (false); and nobody told any more.
 func uiHearImage(_ node: V, _ f: V) -> V {
@@ -734,13 +761,33 @@ func uiHearImage(_ node: V, _ f: V) -> V {
 func uiUnhearImage(_ node: V) -> V {
     guard let iv = view(node) as? PictureView else { return .vNull }
     iv.told = .vNull
-    PictureView.heard.remove(iv)
+    if !rtIsFn(iv.toldMoves) { PictureView.heard.remove(iv) }
+    return .vNull
+}
+
+/// `f(moves)` as the picture the view has is known to have more than one frame to play, and false as another takes its
+/// place; told at once what is known.
+func uiHearImageMoves(_ node: V, _ f: V) -> V {
+    guard let iv = view(node) as? PictureView else { return .vNull }
+    iv.toldMoves = f
+    PictureView.heard.add(iv)
+    iv.saidMoves = iv.motion != nil
+    RtGuard("a picture that moves", f, [.vBool(iv.saidMoves)])
+    return .vNull
+}
+
+/// Whether the view's picture moves, where it has more than one frame: stopped, it stays at the frame it has come to,
+/// and goes on from there.
+func uiSetImagePlaying(_ node: V, _ on: V) -> V {
+    guard let iv = view(node) as? PictureView else { return .vNull }
+    iv.playing = rtB(on)
+    iv.settle()
     return .vNull
 }
 
 /// A picture decoded: its image (none where only its size was read), its natural size in pixels, the longer side in
-/// pixels it was decoded at, whether that is the most it is ever decoded at (its whole size, or Pictures.largest), and
-/// an SVG's text, to draw it again larger.
+/// pixels it was decoded at, whether that is the most it is ever decoded at (its whole size, or Pictures.largest),
+/// an SVG's text, to draw it again larger, and the frames of one that moves, whose image is its first.
 final class Picture {
     let image: UIImage?
     let width: Double
@@ -748,9 +795,237 @@ final class Picture {
     let side: Double
     let whole: Bool
     let svg: String?
-    init(_ image: UIImage?, _ width: Double, _ height: Double, _ side: Double, _ whole: Bool, _ svg: String?) {
+    let frames: PictureFrames?
+    init(_ image: UIImage?, _ width: Double, _ height: Double, _ side: Double, _ whole: Bool, _ svg: String?,
+         _ frames: PictureFrames? = nil) {
         self.image = image; self.width = width; self.height = height; self.side = side; self.whole = whole
-        self.svg = svg
+        self.svg = svg; self.frames = frames
+    }
+}
+
+/// A file of more than one frame to play (a GIF, an animated PNG or WebP): its bytes, how many frames it has, how many
+/// times it plays (0: without end), how long its first frame stays, and the most pixels a frame is decoded at on its
+/// longer side. None for the several images of an icon, a TIFF or an HEIF, which are not frames.
+final class PictureFrames {
+    let data: Data
+    let count: Int
+    let loops: Int
+    let first: Double
+    let most: Double
+    /// Where ImageIO keeps the format's delays and loop count: its dictionary, and their names in it.
+    private typealias Keys = (all: CFString, unclamped: CFString, delay: CFString, loops: CFString)
+    private let keys: Keys
+
+    init?(_ data: Data, _ source: CGImageSource, _ most: Double) {
+        let count = CGImageSourceGetCount(source)
+        guard count > 1, let type = CGImageSourceGetType(source) as String?,
+              let keys = PictureFrames.named(type) else { return nil }
+        self.data = data
+        self.count = count
+        self.most = most
+        self.keys = keys
+        // (a file that says no count plays once, as in a browser)
+        let props = CGImageSourceCopyProperties(source, nil) as? [CFString: Any]
+        let own = props?[keys.all] as? [CFString: Any]
+        loops = max(0, (own?[keys.loops] as? NSNumber)?.intValue ?? 1)
+        first = PictureFrames.delay(source, 0, keys)
+    }
+
+    private static func named(_ type: String) -> Keys? {
+        if type == "com.compuserve.gif" {
+            return (kCGImagePropertyGIFDictionary, kCGImagePropertyGIFUnclampedDelayTime,
+                    kCGImagePropertyGIFDelayTime, kCGImagePropertyGIFLoopCount)
+        }
+        if type == "public.png" {
+            return (kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGUnclampedDelayTime,
+                    kCGImagePropertyAPNGDelayTime, kCGImagePropertyAPNGLoopCount)
+        }
+        if #available(iOS 14.0, tvOS 14.0, *), type == "org.webmproject.webp" {
+            return (kCGImagePropertyWebPDictionary, kCGImagePropertyWebPUnclampedDelayTime,
+                    kCGImagePropertyWebPDelayTime, kCGImagePropertyWebPLoopCount)
+        }
+        return nil
+    }
+
+    /// How long frame `at` stays, in seconds: as the file says, or a tenth where that is under 20 ms, as in a browser.
+    private static func delay(_ source: CGImageSource, _ at: Int, _ keys: Keys) -> Double {
+        let props = CGImageSourceCopyPropertiesAtIndex(source, at, nil) as? [CFString: Any]
+        let own = props?[keys.all] as? [CFString: Any]
+        let said = (own?[keys.unclamped] as? NSNumber)?.doubleValue ?? (own?[keys.delay] as? NSNumber)?.doubleValue ?? 0
+        return said < 0.0195 ? 0.1 : said
+    }
+    func delay(_ source: CGImageSource, _ at: Int) -> Double { PictureFrames.delay(source, at, keys) }
+}
+
+/// One frame decoded, blurred where the view is: none where it could not be read (the one before it stays). With it
+/// what it was made for: the longer side asked for, in pixels, and the blur.
+struct PictureFrame {
+    let at: Int
+    let image: UIImage?
+    let delay: Double
+    let side: Double
+    let blur: Double
+}
+
+/// A view's picture as it moves: the frame shown and the one after it, decoded ahead off the main thread no larger than
+/// the view draws it, and never more. Used on the main thread, but for `source`, which is its queue's.
+final class PictureMotion {
+    let file: PictureFrames
+    /// The frame it has come to, and it decoded (none until the first is left: that is the still picture).
+    private var at = 0
+    private(set) var shown: PictureFrame? = nil
+    private var next: PictureFrame? = nil
+    private var decoding = false
+    /// The frame shown is being decoded again (`fit`), and is to be once more after that.
+    private var again = false
+    private var stale = false
+    private var delay: Double
+    /// When the next frame is due, by the display's clock; 0 counts from the next tick.
+    private var due = 0.0
+    private var played = 0
+    /// Its loops are all played: it rests at its last frame.
+    private(set) var ended = false
+    private var source: CGImageSource? = nil
+    private lazy var queue = DispatchQueue(label: "everyui-picture-frames", qos: .userInitiated,
+                                           autoreleaseFrequency: .workItem)
+
+    init(_ file: PictureFrames) {
+        self.file = file
+        delay = file.first
+    }
+
+    /// Set going (again): the frame shown has its whole time from now.
+    func start() { due = 0 }
+
+    /// The display's tick: the next frame shown once it is due and decoded, and the one after it asked for.
+    func tick(_ iv: PictureView, _ now: Double) {
+        if due <= 0 { due = now + delay }
+        if next == nil { ahead(iv) }
+        guard now >= due - 0.002, let frame = next else { return }
+        next = nil
+        at = frame.at
+        if at == 0 { played += 1 }
+        delay = frame.delay
+        // (one long late, as after the app was away, is not made up for)
+        due = now - due > 0.25 ? now + delay : due + delay
+        if frame.image != nil { show(iv, frame) }
+        if at == file.count - 1 && file.loops > 0 && played + 1 >= file.loops {
+            ended = true
+            iv.settle()
+        } else { ahead(iv) }
+        fit(iv)
+    }
+
+    private func show(_ iv: PictureView, _ frame: PictureFrame) {
+        guard let image = frame.image else { return }
+        shown = frame
+        // (the first frame's blur, if it is still under way, comes too late)
+        iv.blurredFor = ""
+        tinted(iv, image)
+    }
+
+    private func ahead(_ iv: PictureView) {
+        if decoding { return }
+        decoding = true
+        decode((at + 1) % file.count, iv) { [weak self] frame in
+            self?.decoding = false
+            self?.next = frame
+        }
+    }
+
+    /// The frame shown decoded again where the view's blur is another than it was made with, or, at rest, where the view
+    /// has grown past it: one that moves has the next at its size soon enough.
+    func fit(_ iv: PictureView) {
+        guard let frame = shown else { return }
+        if frame.blur == iv.blur && (iv.moving || frame.side >= wanted(iv) - 1.0) { return }
+        if again { stale = true; return }
+        again = true
+        decode(frame.at, iv) { [weak self, weak iv] made in
+            guard let self = self else { return }
+            self.again = false
+            guard let iv = iv, iv.motion === self else { return }
+            if self.shown?.at == made.at { self.show(iv, made) }
+            if self.stale {
+                self.stale = false
+                self.fit(iv)
+            }
+        }
+    }
+
+    /// The longer side a frame is wanted at, in pixels: as the view draws it, and no more than the file has.
+    private func wanted(_ iv: PictureView) -> Double {
+        let side = pictureSide(iv)
+        return side > 0 ? min(side, file.most) : file.most
+    }
+
+    /// Frame `at` as the view draws it, then `done` on the main queue; nobody told where the picture was let go first.
+    private func decode(_ at: Int, _ iv: PictureView, _ done: @escaping (PictureFrame) -> Void) {
+        let side = wanted(iv)
+        let blur = iv.blur
+        let width = geo(iv).w
+        let scale = Double(UIScreen.main.scale) * UI.scale
+        queue.async { [weak self] in
+            guard let frame = self?.read(at, side, blur, width, scale) else { return }
+            DispatchQueue.main.async { done(frame) }
+        }
+    }
+
+    private func read(_ at: Int, _ side: Double, _ blur: Double, _ width: Double, _ scale: Double) -> PictureFrame {
+        if source == nil { source = Pictures.reader(file.data) }
+        guard let reader = source, let cg = Pictures.thumbnail(reader, at, side) else {
+            return PictureFrame(at: at, image: nil, delay: 0.1, side: side, blur: blur)
+        }
+        var image = UIImage(cgImage: cg)
+        // (the blur in the picture's pixels, as showPicture has it)
+        if blur > 0, let made = blurred(image, blur * (width > 0 ? Double(cg.width) / width : scale)) { image = made }
+        return PictureFrame(at: at, image: image, delay: file.delay(reader, at), side: side, blur: blur)
+    }
+}
+
+/// The one display link every moving picture is shown by, there only while one moves, and paused while the app is in the
+/// background. On the main thread.
+final class PictureClock {
+    static let shared = PictureClock()
+    private let views = NSHashTable<PictureView>.weakObjects()
+    private var link: CADisplayLink? = nil
+    private var observers: [NSObjectProtocol] = []
+
+    func add(_ iv: PictureView) {
+        if views.contains(iv) { return }
+        iv.motion?.start()
+        views.add(iv)
+        if link != nil { return }
+        if observers.isEmpty { observe() }
+        let made = CADisplayLink(target: self, selector: #selector(PictureClock.tick(_:)))
+        made.preferredFramesPerSecond = 60
+        made.isPaused = UIApplication.shared.applicationState == .background
+        made.add(to: .main, forMode: .common)
+        link = made
+    }
+
+    func remove(_ iv: PictureView) {
+        views.remove(iv)
+        if views.allObjects.isEmpty { stop() }
+    }
+
+    private func stop() {
+        link?.invalidate()
+        link = nil
+    }
+
+    private func observe() {
+        let centre = NotificationCenter.default
+        observers.append(centre.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil,
+                                            queue: .main) { [weak self] _ in self?.link?.isPaused = true })
+        observers.append(centre.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil,
+                                            queue: .main) { [weak self] _ in self?.link?.isPaused = false })
+    }
+
+    @objc func tick(_ link: CADisplayLink) {
+        // (a view that went without a word has left the table)
+        let on = views.allObjects
+        if on.isEmpty { stop(); return }
+        for iv in on { iv.motion?.tick(iv, link.timestamp) }
     }
 }
 
@@ -870,7 +1145,7 @@ enum Pictures {
         if uri.hasPrefix(heldScheme) && held[uri] == nil { return }
         if let held = decoded.object(forKey: uri as NSString), held.image != nil, held.side > p.side { return }
         let px = image.size.width * image.scale * image.size.height * image.scale
-        decoded.setObject(p, forKey: uri as NSString, cost: Int(px) * 4)
+        decoded.setObject(p, forKey: uri as NSString, cost: Int(px) * 4 + (p.frames?.data.count ?? 0))
     }
 
     /// `data` held in memory, a picture of type `type`: its address.
@@ -1004,8 +1279,7 @@ enum Pictures {
     /// `side` asks for pixels, a picture no larger than that on its longer side (0: its whole size), decoded here and
     /// now rather than as it is first drawn. Nil where ImageIO reads no picture in it. On any thread.
     static func raster(_ data: Data, _ side: Double) -> Picture? {
-        let reading = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithData(data as CFData, reading),
+        guard let source = Pictures.reader(data),
               CGImageSourceGetCount(source) > 0,
               let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               var w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
@@ -1014,14 +1288,25 @@ enum Pictures {
         if side < 0 { return Picture(nil, w, h, 0, false, nil) }
         let most = min(max(w, h), largest)
         let wanted = side > 0 ? min(side, most) : most
+        guard let cg = thumbnail(source, 0, wanted) else { return nil }
+        let made = Double(max(cg.width, cg.height))
+        return Picture(UIImage(cgImage: cg), w, h, made, made >= most - 1.0, nil, PictureFrames(data, source, most))
+    }
+
+    /// `data` as ImageIO reads it, nothing it decodes kept by it. On any thread.
+    static func reader(_ data: Data) -> CGImageSource? {
+        CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+    }
+
+    /// The source's image `at` (a frame, whole, of one that moves), no larger than `side` pixels on its longer side,
+    /// decoded here and now. On any thread, but one source on one at a time.
+    static func thumbnail(_ source: CGImageSource, _ at: Int, _ side: Double) -> CGImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: Int(wanted.rounded(.up)),
+            kCGImageSourceThumbnailMaxPixelSize: Int(side.rounded(.up)),
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true]
-        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        let made = Double(max(cg.width, cg.height))
-        return Picture(UIImage(cgImage: cg), w, h, made, made >= most - 1.0, nil)
+        return CGImageSourceCreateThumbnailAtIndex(source, at, options as CFDictionary)
     }
 
     /// An SVG drawn by the program (AppleArtPen) at `side` pixels on its longer side, and at least its own size times
@@ -1043,8 +1328,9 @@ enum Pictures {
         if let p = p { keep(uri, p) }
         if logged, let p = p {
             let shown = uri.hasPrefix("data:") ? "data:" : String(uri.prefix { $0 != "?" && $0 != "#" })
+            let frames: String = p.frames.map { " frames=" + String($0.count) } ?? ""
             print("[ui] picture " + shown + " natural=" + String(Int(p.width)) + "x" + String(Int(p.height)) +
-                  " decoded=" + String(Int(p.side)) + (p.svg != nil ? " svg" : ""))
+                  " decoded=" + String(Int(p.side)) + (p.svg != nil ? " svg" : "") + frames)
         }
         for w in load.waiters { w.done(p) }
     }
@@ -1087,13 +1373,18 @@ func uiSetImageSource(_ node: V, _ uri: V) -> V {
     iv.decoded = nil
     iv.blurredFor = ""
     iv.image = nil
-    if s.isEmpty { return .vNull }
+    if iv.motion != nil {
+        PictureClock.shared.remove(iv)
+        iv.motion = nil
+    }
+    if s.isEmpty { iv.tellMoves(); return .vNull }
     // (the same address decoded smaller stands in until it comes larger)
     if let p = Pictures.decoded.object(forKey: s as NSString) {
         showPicture(iv, p)
         if p.image != nil { iv.tell(true) }
+        iv.tellMoves()
         if Pictures.enough(p, pictureSide(iv)) { return .vNull }
-    }
+    } else { iv.tellMoves() }
     let ticket = iv.ticket
     DispatchQueue.main.async { [weak iv] in
         if let iv = iv, iv.ticket == ticket { askPicture(iv) }
@@ -1125,6 +1416,7 @@ func askPicture(_ iv: PictureView) {
         }
         showPicture(iv, p)
         iv.tell(true)
+        iv.tellMoves()
         // decoded for a waiter that wanted less, or before the view grew: once more, at its size
         if !Pictures.enough(p, pictureSide(iv)) && !iv.askedAgain {
             iv.askedAgain = true
@@ -1135,6 +1427,7 @@ func askPicture(_ iv: PictureView) {
 
 /// Resized (place): a picture decoded smaller than it is drawn now is asked for again, once the turn is over.
 func pictureResized(_ iv: PictureView) {
+    iv.motion?.fit(iv)
     guard !iv.uri.isEmpty, !iv.looking, let p = iv.decoded, !Pictures.enough(p, pictureSide(iv)) else { return }
     iv.looking = true
     let ticket = iv.ticket
@@ -1145,10 +1438,19 @@ func pictureResized(_ iv: PictureView) {
     }
 }
 
-/// The decoded picture drawn with the view's tint and blur.
+/// The decoded picture drawn with the view's tint and blur: one that moves, at the frame it has come to.
 func showPicture(_ iv: PictureView, _ p: Picture) {
     iv.decoded = p
     guard let image = p.image else { iv.image = nil; return }
+    if let frames = p.frames, iv.motion == nil {
+        iv.motion = PictureMotion(frames)
+        iv.settle()
+    }
+    if let m = iv.motion, let frame = m.shown?.image {
+        tinted(iv, frame)
+        m.fit(iv)
+        return
+    }
     if iv.blur <= 0 {
         iv.blurredFor = ""
         tinted(iv, image)
@@ -1661,7 +1963,9 @@ func uiKeyEvent(_ press: UIPress, _ pressed: Bool) -> Bool {
         let flags = key.modifierFlags
         UI.modifiers = (flags.contains(.control), flags.contains(.command), flags.contains(.alternate),
                         flags.contains(.shift))
+        UI.option = uiOptionOf(key)
     }
+    defer { UI.option = "" }
     #if os(tvOS)
     name = uiRemoteName(press)
     if name.isEmpty, let key = press.key { name = uiKeyName(key) }
@@ -1716,6 +2020,30 @@ func uiKeyName(_ key: UIKey) -> String {
         let control = typed.unicodeScalars.first.map { CharacterSet.controlCharacters.contains($0) } ?? true
         return typed.count == 1 && !control ? typed : ""
     }
+}
+
+/// What Option, without Control or Command, makes of a letter or a digit: the key without it on the person's layout (a
+/// letter outside the Latin ones by its place on a US keyboard, a digit's key its digit), a line's end, and the character
+/// it types, "Dead" for an accent waiting for the next key. "" for any other key.
+func uiOptionOf(_ key: UIKey) -> String {
+    let flags = key.modifierFlags
+    if !flags.contains(.alternate) || flags.contains(.control) || flags.contains(.command) { return "" }
+    let place = key.keyCode.rawValue   // the keyboard's own number for it (USB HID): A to Z from 4, 1 to 9 and 0 from 30
+    var plain = ""
+    if place >= 30 && place <= 39 {
+        plain = String((place - 29) % 10)
+    } else {
+        let typed = key.charactersIgnoringModifiers.lowercased()
+        if typed.count == 1, let c = typed.unicodeScalars.first, c.properties.isAlphabetic {
+            if c.value > 0x24f && place >= 4 && place <= 29 {
+                plain = String(UnicodeScalar(UInt8(93 + place)))
+            } else {
+                plain = typed
+            }
+        }
+    }
+    if plain.isEmpty { return "" }
+    return plain + "\n" + (key.characters.isEmpty ? "Dead" : key.characters)
 }
 
 /// A key pressed or released, by the web's name, told to the program: whether it took it.
@@ -3490,6 +3818,8 @@ func uiModifier(_ which: V) -> V {
     let m = UI.modifiers
     return .vBool([m.0, m.1, m.2, m.3][max(0, min(3, Int(dbl(which))))])
 }
+/// What Option makes of the key being reported (uiOptionOf).
+func uiOptionKey() -> V { .vStr(UI.option) }
 func uiPointerFinger() -> V { .vBool(UI.finger) }
 func uiPointerButton() -> V { .vInt(UI.button) }
 

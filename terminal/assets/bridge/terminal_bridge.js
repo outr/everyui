@@ -69,14 +69,45 @@
     else entry.waiting.push(f);
   }
 
+  var letter = null;
+  try { letter = new RegExp('^\\p{L}', 'u'); } catch (e) { /* an engine that knows no classes of characters */ }
+  function isLetter(c) { return letter ? letter.test(c) : c.toLowerCase() !== c.toUpperCase(); }
+
+  // What the person's presses have told of their layout, each key's character by its place, for a page that is the
+  // terminal's own; in the app's page the app knows it (everyuiPlainKey).
+  var learnt = Object.create(null);
+  function learn(e) {
+    if (e.altKey || e.ctrlKey || e.metaKey || !e.code || String(e.key).length !== 1) return;
+    if (!e.shiftKey || isLetter(e.key)) learnt[e.code] = e.key.toLowerCase();
+  }
+
+  // The letter or digit of `e`'s key whatever is held with it, '' for any other key, as the app has it
+  // (everyui.keymap.KeyLayout).
+  function plainKey(e) {
+    var code = String(e.code || '');
+    if (window.everyuiPlainKey) return window.everyuiPlainKey(code);
+    var digit = /^Digit([0-9])$/.exec(code), place = /^Key([A-Z])$/.exec(code);
+    if (digit) return digit[1];
+    var us = place ? place[1].toLowerCase() : '', c = learnt[code] || us;
+    if (c.length !== 1 || !isLetter(c)) return '';
+    return us && c.charCodeAt(0) > 0x24f ? us : c;
+  }
+
   // Whether `e` is one of the chords the app keeps while the keys are the terminal's (`Keymap.embed`, a command made to
-  // win inside embeds): those are left to go on to the app, and never reach the shell.
+  // win inside embeds): those are left to go on to the app, and never reach the shell. On a Mac one on Option and a
+  // letter or a digit is kept only where it wins over the character that key types (`Keymap.optionTyping`: `option` on
+  // the chord, none where the character always does).
   function kept(entry, e) {
     var key = e.key === ' ' ? 'space' : String(e.key).toLowerCase();
+    var option = mac && e.altKey && !e.ctrlKey && !e.metaKey;
+    var plain = option || (e.altKey && e.metaKey) ? plainKey(e) : '';
+    if (plain && e.metaKey) key = plain;
     for (var i = 0; i < entry.keep.length; i++) {
       var c = entry.keep[i];
-      if (c.key === key && !!c.ctrl === e.ctrlKey && !!c.meta === e.metaKey && !!c.alt === e.altKey && !!c.shift === e.shiftKey)
-        return true;
+      if (!!c.ctrl !== e.ctrlKey || !!c.meta !== e.metaKey || !!c.alt !== e.altKey || !!c.shift !== e.shiftKey) continue;
+      if (c.key === key) return true;
+      if (option && plain && c.key === plain &&
+          (c.option === 'commands' || (c.option === 'letters' && e.key !== 'Dead' && !isLetter(String(e.key))))) return true;
     }
     return false;
   }
@@ -129,6 +160,7 @@
       term.onSelectionChange(function () { bridge.emit('selection', id, term.getSelection()); });
       term.attachCustomKeyEventHandler(function (e) {
         if (e.type !== 'keydown') return !kept(entry, e);
+        learn(e);
         if (kept(entry, e)) return false;
         var letter = String(e.key).toLowerCase();
         // copying: Ctrl+Shift+C (Cmd+C on a Mac), since Ctrl+C is the shell's; the text goes through the app, which

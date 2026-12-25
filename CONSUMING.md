@@ -566,6 +566,41 @@ Keymap.global("tab.close").foreach(_.enabled := tabs().nonEmpty)
 Keymap.listed   // every command in force, with its label and chords, for a shortcut list
 ```
 
+**Alt and a letter or a digit** (0.1.117). `Chord("T", alt = true)` runs on every platform. On a Mac, and on a keyboard
+of an iPad's, Option and a letter types a character ("†"), or is an accent waiting for its letter: the chord is matched
+there by the key's own letter, on the person's layout (the key that types "a" for them is Alt+A's, on a French keyboard
+too; a digit's key is its digit; a Russian keyboard's go by their places on a US one). Only a key with a command in
+force on it is taken. Any other types its character as before, and the app's own handlers hear every key by the name they
+did (`KeyEvent.name` is "†"; `plain` is "t" beside it).
+
+While something that takes typing has the focus (a field, a `TextArea`, the rich editor, a terminal, a Monaco editor or
+another embed), one press cannot be both, and the app says which wins:
+
+```scala
+Keymap.optionTyping @= OptionTyping.Letters
+```
+
+| `OptionTyping` | In what takes typing, on a Mac |
+|---|---|
+| `Characters` (the default) | the character, always: no command on Option and a letter runs there |
+| `Letters` | the character where it is a letter (ą ń ź ż on a Polish keyboard; å ø ß π Ω on a US one too) or an accent (Option+N and Option+E on a US one); else the command, so Option+T runs Alt+T in place of "†" |
+| `Commands` | the command, always |
+
+It says nothing of anywhere else, where the command always runs, nor of Windows and Linux, where Alt types nothing. An
+embed must leave the chord to the app as well (`inEmbeds`, `Keymap.embed`, `Terminal.keep`). AltGr is never Alt: its
+characters are typed.
+
+On a web page a key held with Alt (not Ctrl, nor AltGr) that ran a command is kept from the browser in a field too, the
+rich editor and the embeds included, so Firefox does not open its Tools menu on Alt+T and a Mac types no "†". One that
+ran nothing is left to the browser and the field.
+
+- **Web.** Chromium says the layout (`navigator.keyboard`, on a secure page). In Safari and Firefox it is learnt from the
+  person's own typing: a key they have not pressed yet without Option goes by its place on a US keyboard.
+- **Desktop, on a Mac.** JavaFX and Qt name the key by the layout. In a field an accent's key (Option+N) goes to the
+  system's input before the app, so it is always the field's there.
+- **Android.** A keyboard's Alt and a letter runs its command. The few keys that type a character with Alt there go by
+  `optionTyping`, as a Mac's do.
+
 ### A kind's keys (`everyui.seam.Keys`)
 
 Each component kind's own keys are commands too: the arrows and Enter of a list, a table's F2, a tab's Delete, a
@@ -957,6 +992,9 @@ below in the same column.
 clients.layout @= Some(MasonryLayout(minColumnWidth = 320.0, gap = 12.0))
 clients.children ++= machines.map(m => new MachineCard(m))
 ```
+
+It keeps every card. For hundreds, of heights known beforehand, `everyui.list.VirtualMasonry` (under Collections) makes
+only those near the view.
 
 ### Seeing overlaps while building (`everyui.layout.Overlaps`)
 
@@ -10806,15 +10844,19 @@ are said (`images: 942x260 drawn at 120x180, 11x the pixels: <address>`).
 relative path of the app's own files, or a `data:` address (base64 or percent-encoded).
 
 - **Web**: whatever the browser's `<img>` reads: PNG, JPEG, GIF, WebP, AVIF and SVG (as an `<img>` draws one: its own
-  shapes, text and effects, no scripts and nothing it would fetch).
-- **Desktop**: PNG, JPEG, GIF and BMP through JavaFX, and SVG through EveryUI's own reader (below).
-- **Android**: whatever `BitmapFactory` reads (PNG, JPEG, GIF, WebP, HEIF), and SVG through EveryUI's own reader.
-- **Qt (Linux desktop)**: whatever Qt's image readers decode (PNG, JPEG, GIF, BMP, and WebP where its plugin is), and
-  SVG through QtSvg, drawn from its vectors at the view's size. A length in percent is a share of the viewport it is
-  in, as in a browser (0.1.80: QtSvg alone reads it as pixels, so a `<rect width="100%">` filled 100 pixels of the box
+  shapes, text and effects, no scripts and nothing it would fetch). What of them is animated plays (0.1.117:
+  it can be stopped; below).
+- **Desktop**: PNG, JPEG, GIF and BMP through JavaFX (no WebP), a GIF that moves through EveryUI's own reader (0.1.117),
+  and SVG through another (below).
+- **Android**: whatever `BitmapFactory` reads (PNG, JPEG, GIF, WebP, HEIF), and SVG through EveryUI's own reader. An
+  animated GIF or WebP moves from Android 9 (API 28; 0.1.117), and shows its first frame before that.
+- **Qt (Linux desktop)**: whatever Qt's image readers decode (PNG, JPEG, GIF, BMP, and WebP where its plugin is), an
+  animated GIF or WebP moving (0.1.117), and SVG through QtSvg, drawn from its vectors at the view's size. A length in
+  percent is a share of the viewport it is in, as in a browser (0.1.80: QtSvg alone reads it as pixels, so a `<rect width="100%">` filled 100 pixels of the box
   and no more); an SVG whose width and height are in percent takes its natural size from its viewBox.
-- **Apple TV, iPhone, iPad**: whatever ImageIO reads (PNG, JPEG, GIF's first frame, WebP, HEIF), and SVG through
-  EveryUI's own reader, drawn with Core Graphics (below). A picture is fetched with URLSession (one download however
+- **Apple TV, iPhone, iPad**: whatever ImageIO reads (PNG, JPEG, GIF, WebP, HEIF; an animated one moves
+  since 0.1.117, and showed its first frame before), and SVG through EveryUI's own reader, drawn with Core Graphics
+  (below). A picture is fetched with URLSession (one download however
   many views ask; kept on disk by its URLCache, 256 MB, as the server's headers allow, and in memory, decoded, as long
   as memory allows), read off the main thread and decoded only as large as the view draws it on the screen
   (ImageIO's thumbnail, at most 4096 on its longer side), so a 4K backdrop in a 1080p box takes the memory of a 1080p
@@ -10822,13 +10864,65 @@ relative path of the app's own files, or a `data:` address (base64 or percent-en
   showed at once and never shows one that comes for an address asked for before; a download nobody waits on any
   longer is cancelled. `Platform.identify(app)` names the app in the User-Agent pictures are fetched with. A view's
   `blur` blurs its picture on the device (Core Image) and `tint` draws it in one colour.
-- **Roku**: PNG and JPEG (and what else the device's own image view reads), and no SVG. One named as an SVG (by its
-  .svg, or a `data:image/svg+xml` address) comes as 0 by 0, so an `Avatar` keeps its initial, and the console says
+- **Roku**: PNG and JPEG (and what else the device's own image view reads), nothing that moves, and no SVG. One
+  named as an SVG (by its .svg, or a `data:image/svg+xml` address) comes as 0 by 0, so an `Avatar` keeps its initial, and the console says
   `Image: <url> is an SVG, which a Roku cannot draw` once for it.
 
 A picture that cannot be had (no connection, no such host, a status other than 2xx, no such file) comes as 0 by 0 on
 Android and Apple, and the console says `Image: <url> could not be loaded (<why>)` once for it, the address as
 `LoggedAddress` shows it (no query).
+
+**Pictures that move (`playing`, `moves`; 0.1.117).** An animated GIF or WebP in an `ImageView` moves on every platform
+that plays one, with nothing to turn on, and `playing` stops it and starts it again, as a `VideoView`'s does:
+
+```scala
+val gif = new ImageView
+gif.load(message.picture)
+badge.visible := gif.moves() && !gif.playing()             // a "GIF" badge while it is stopped
+gif.event.click.attach(_ => gif.playing @= !gif.playing())
+```
+
+- **`playing`** is on as a view is made, and off where people ask for less motion (`ReduceMotion`), following that until
+  the app sets it. Off, the picture stays at the frame it stopped at, or shows its first where it never moved; on, it goes
+  on from there. A still picture is drawn alike whatever it says.
+- **Out of sight it rests** whatever `playing` says: scrolled out of a `ScrollContainer` or a list, on a tab not in front
+  or a screen left, hidden, or with the window or the app away (`isActive`). One let go past `ImageBudget` meanwhile
+  starts from its first frame as it comes back.
+- **`moves`** is whether the picture drawn has more than one frame that this platform plays: false until that is known,
+  and again as another picture is asked for. It is looked for from the first time it is asked, so ask it only where you
+  show it.
+- **How often and how fast** are the file's own: a GIF that does not say how often plays once and stays at its last
+  frame, and a frame said to last under 20 ms lasts 100, as in browsers.
+- **What it costs**: a frame or two decoded at a time, never the whole film, so `ImageBudget` counts it as a still picture
+  of its size (4 bytes a pixel). A file is still read whole: for a long clip ask your source for a smaller one, or a
+  silent film in a `VideoView`.
+- An address named .jpg, .jpeg, .svg, .bmp or .ico (or a `data:` address of such a type) is taken to be still, and
+  `playing` is not followed for it. Name a picture that moves for what it is, or not at all.
+
+| | moves | stopped, it shows |
+|---|---|---|
+| Web | what the browser plays: GIF, WebP, APNG | the first frame; the frame it stopped at in a browser with CSS's `image-animation` |
+| Android | GIF and WebP from Android 9 (API 28); the first frame before that | the frame it stopped at |
+| Qt | GIF, and WebP where Qt's plugin is | the frame it stopped at |
+| iPhone, iPad, Apple TV | GIF, WebP and APNG, through ImageIO | the frame it stopped at |
+| Desktop (JavaFX) | GIF; JavaFX reads no WebP, still or moving | the frame it stopped at |
+| Roku | none: the first frame, or nothing where its Poster does not read the file; `moves` is always false | |
+
+*On the web* the browser plays each picture and rests those out of view by itself, and an `<img>` has no way to be
+stopped. So a stopped one is drawn out of its own box and a canvas laid right over it draws its first frame, with the
+picture's corners, fit, blur and tint; the `<img>` keeps its size, its `alt` and its presses. This works for another
+site's picture too, and under a strict policy. Started again it is wherever the browser has it, not always at the start.
+Under reduced motion the first frame is all that is ever drawn. A motion of the picture's own (`motion`) is not
+followed by the canvas: put the motion on a box around it. `moves` there reads the picture's file through `fetch`, from
+the browser's cache where the server's headers let it keep it, once the picture has come. Where the page may not (another
+site without CORS, a `connect-src` that does not list it, `blob:` among them) one named .gif, or given to `Files.source`
+as `image/gif`, is taken to move and any other not to.
+
+*On the desktop* EveryUI reads a GIF itself, as JavaFX plays one with no way to stop it and every frame of it decoded. One
+from the network whose address does not end in .gif is known for one only once JavaFX has it, and is fetched again. A
+picture in styled words (a custom emoji) is still JavaFX's to play, and one on the web the browser's.
+
+`demo=moving` in the example is a grid of thirty with a button that stops and starts them; `gif=<address>` adds yours.
 
 **A picture let go that fails as it comes back (0.1.107).** One let go out of sight is asked for again as it comes back
 on the screen, and that can fail (no network by then, its address out of date). `ImageView.drawing` is then false, so
@@ -13454,7 +13548,8 @@ takes the focus out. The app's shortcuts still run inside it exactly where they 
 with `inEmbeds`, a chord left to terminals (`Terminal.keep`, which is `Keymap.embed("terminal", ...)`), a double-tap
 of a modifier, and a remote's Back (to `exit`); those keys never reach the program. Copy is Ctrl+Shift+C (Cmd+C on a
 Mac), through the platform's clipboard; paste is Ctrl+Shift+V (Cmd+V), the engine's own paste, bracketed where the
-program asked for it.
+program asked for it. On a Mac a kept chord of Option and a letter gives way to the character by default
+(`Keymap.optionTyping`, see Keys).
 
 **Its menu.** A right-click in it (a finger held, where the web engine takes that for one) opens EveryUI's own `Menu`
 at the pointer, the same on the web, the desktop, Android and Qt (the engine's own never shows): Copy (the selection,
@@ -13872,6 +13967,45 @@ grid.nearEnd.attach(_ => nextPage())
   what is far away is taken apart and made again as it comes back, a rail's scroll starting again at its start.
 - `demo=home` in the example is a phone's Home of 22 rails of 10 cards, lazily or with `lazy=0` all at once;
   `demo=railperf lazy=1` a TV's.
+
+### Masonry of any number of cards (`everyui.list.VirtualMasonry`, 0.1.117)
+
+A `VirtualMasonry` places cards as a `MasonryLayout` does (each in the column that is shortest when it comes) and makes
+only those near the view, for a picker of hundreds of pictures or a board of thousands of cards. The app says how tall
+each item's card is in a column of a width, so every card's place, and the length of the scroll, are known before a card
+is made.
+
+```scala
+import everyui.list.{GridColumns, VirtualMasonry}
+
+val grid = new VirtualMasonry(found, (g: Gif) => g.id, GridColumns.adaptive(160.0), 8.0)(
+  (g, w) => w * g.height / g.width)(g => new GifCard(g))   // how tall for the width, then the card
+grid.size.width := page.size.width()
+page.content.children += grid                              // page: a ScrollContainer
+grid.nearEnd.attach(_ => nextPage())                       // found @= found() ++ more
+```
+
+- **The card** is made without a size and given its column's width and the height you said, again whenever they change:
+  let what it holds follow its `size` (`picture.size.width := card.size.width()`), and set `sizedByPicture @= false` on
+  an `ImageView`, inside the card or as the card. A `VirtualGrid`'s cell is handed its width instead, and made again as
+  that changes; a masonry's card is kept, so its picture plays on and the focus stays on it.
+- **`height`** is asked for every item as `cells` or the width changes, so keep it to arithmetic. A height that is not a
+  number above 0 is taken as 0. Where it goes by something else that changes (the size of a caption's words), call
+  `refresh()`.
+- **Appending** to `cells` moves nothing placed before. Putting an item in or taking one out places those after it anew.
+  A card whose key stays is kept as it was made. Give each item a key of its own, as for a rail.
+- **A change of width** (a turned phone, a dragged window) places every card anew and keeps the first card that starts in
+  the view where it is on the screen; where none starts in it, the one reaching into it, as far into it as it was.
+- **The keys**: Left and Right go along the items' order in the reading direction, Up and Down to the card above or below
+  in the same column, making it first and scrolling to it. An arrow with no card that way leaves the grid, as the
+  focus layer says (`exitFocus`). `makeCell(i)` is card `i`, made now, for a `defaultFocus` or `makeCell(i).foreach(_.focus())`.
+- `ahead`, `releaseBeyond` (both in views) and `nearEnd` are a `LazyColumn`'s. By default a made card stays made, not
+  drawn and its picture let go while out of sight; `releaseBeyond @= 2.0` takes apart what is that far away, never the
+  card the focus is in, which is worth setting where hundreds are scrolled through.
+- `scrollTo(i)` shows card `i` at the top of the view and `top(i)` is where it starts, made or not; `cellAt(i)`,
+  `indexOf(key)`, `count`, `madeCount`, `columnCount` and `cellWidth` read it. `GridColumns.fixed(n)` keeps `n` columns.
+- For a few cards, or cards whose height only they know, use `MasonryLayout`: it keeps every card and measures each.
+- `demo=masonry` in the example is a picker of 600 cards, 200 more as its end comes near.
 
 ### Tree (`everyui.tree`)
 

@@ -10,7 +10,9 @@ servers=()
 # a display Xvfb picks itself: its number in `shown`
 display() {
   local said; said=$(mktemp -u); mkfifo "$said"
-  Xvfb -displayfd 5 "$@" -nolisten tcp 5> "$said" > /dev/null 2>&1 < /dev/null &
+  # (its monitor as large as its screen: WatchedStart.xvfb)
+  local whole=(); Xvfb -help 2>&1 | grep -q -- -crtcs && whole=(-crtcs 1)
+  Xvfb -displayfd 5 "$@" "${whole[@]}" -nolisten tcp 5> "$said" > /dev/null 2>&1 < /dev/null &
   servers+=($!)
   read -r -t 60 shown < "$said"; rm -f "$said"
   [ -n "${shown:-}" ] || { echo "[full] Xvfb started on no display"; exit 1; }
