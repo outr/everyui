@@ -234,6 +234,14 @@ class SGNode
 @native object uiClearClip {
   def apply(node: SGNode): Unit = native.value
 }
+/** Draw the node past the root's edges, to the window's, or keep it to them (an iPhone's or an iPad's safe area). */
+@native object uiSetPastScreen {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+/** The window round the root in `hex` while a dialog's sheet covers the screen, "" for its own. */
+@native object uiSetEdges {
+  def apply(hex: String): Unit = native.value
+}
 /** Whether the node and everything under it is drawn. */
 @native object uiSetVisible {
   def apply(node: SGNode, visible: Boolean): Unit = native.value
@@ -437,6 +445,14 @@ class SGNode
 /** A view that drags itself keeps a drag from the scroll it is in. */
 @native object uiSetTouchDrags {
   def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+/** A finger's tap a little outside a view is the view's; and the rule for how near is near enough (`TapSlop.distance`:
+  * the finger, then the view's left, top, width and height). */
+@native object uiSetTapReach {
+  def apply(node: SGNode, on: Boolean): Unit = native.value
+}
+@native object uiOnTapReach {
+  def apply(f: (Double, Double, Double, Double, Double, Double) => Double): Unit = native.value
 }
 /** `f(message, stack)` for each error nothing caught (the program's, Objective-C's, and the crash the last run ended
   * on); how many this run has seen. */

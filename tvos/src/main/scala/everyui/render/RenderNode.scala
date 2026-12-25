@@ -441,6 +441,9 @@ class RenderNode(val sg: SGNode) {
   /** What drags itself under a finger keeps the drag from a scroll it is in (uiTouch). */
   def setTouchDrags(on: Boolean): Unit = uiSetTouchDrags(sg, on)
   def setTouchScrolls(on: Boolean): Unit = ()
+  /** Drawn past the screen the app is laid out in, to the window's edge (`ScreenManager.backdrop`), or kept to it: on an
+    * iPhone or an iPad under the root rather than in it, the app's ground with it (uiSetPastScreen). */
+  def setPastScreen(on: Boolean): Unit = uiSetPastScreen(sg, on)
   /** Only a page is read for how far a list has scrolled: nothing to do here. */
   def setScrolled(at: Double, furthest: Double): Unit = ()
   /** Its words selectable: no text is selected with a pointer here (`Platform.selectsText`). */
@@ -1165,10 +1168,20 @@ object Platform {
     everyui.layout.Insets(uiSafeInset(0) / scale, uiSafeInset(1) / scale, uiSafeInset(2) / scale, uiSafeInset(3) / scale)
   }
 
+  /** The whole window in the app's units, from the root's top left, where it reaches past the safe area the app is laid
+    * out in: an iPhone's or an iPad's, the same while a keyboard is up. None on an Apple TV. */
+  def windowBox(): Option[everyui.spatial.Rect] = if (tv()) None else {
+    val safe = safeArea()
+    val scale = everyui.theme.UiScale()
+    Some(everyui.spatial.Rect(0.0 - safe.left, 0.0 - safe.top, uiScreenWidth() / scale + safe.left + safe.right,
+      uiScreenHeight() / scale + safe.top + safe.bottom))
+  }
+
   /** What the window shows outside the screen the app is laid out in (a phone's bars, round a cutout), as a dialog's
-    * sheet covers the screen: `hex`, or the theme's background for "". Not yet followed here: an Apple TV has nothing
-    * outside it, and an iPhone's bars keep their own ground. */
-  def setEdges(hex: String): Unit = ()
+    * sheet covers the screen: `hex`, or the theme's background for "". Followed on an iPhone or an iPad while a picture
+    * is drawn there (`RenderNode.setPastScreen`); otherwise its bars keep the root's own colour. An Apple TV has nothing
+    * outside it. */
+  def setEdges(hex: String): Unit = uiSetEdges(hex)
   /** Whether a page declares the theme's colour scheme: there is no page here, so nothing is declared. */
   def declareColorScheme(on: Boolean): Unit = ()
 

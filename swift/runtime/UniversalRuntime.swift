@@ -62,6 +62,8 @@ enum UI {
     static var editing: (UIAlertController, (Bool) -> Void)? = nil
     /// The drive's hook into the program (uiOnDrive), where the app was built and launched to be driven.
     static var drive: V = .vNull
+    /// How near a finger is to a control it can reach (uiOnTapReach): the program's rule, or null before one is told.
+    static var reach: V = .vNull
     /// The event being reported: its modifiers (ctrl, meta, alt, shift), whether a finger made it, its button.
     static var modifiers: (Bool, Bool, Bool, Bool) = (false, false, false, false)
     static var finger = true
@@ -72,7 +74,7 @@ enum UI {
 
 /// The program's closures the runtime holds itself, roots of the collector with what RtHeld holds.
 func uiHooks() -> [V] {
-    var all: [V] = [UI.tick, UI.key, UI.drive] + UI.resized + UI.schemes
+    var all: [V] = [UI.tick, UI.key, UI.drive, UI.reach] + UI.resized + UI.schemes
     all.append(contentsOf: [Pictures.svg, Pictures.failed])
     all.append(contentsOf: uiPictureRoots())
     all.append(contentsOf: uiPointerRoots())
@@ -384,8 +386,10 @@ func uiSetRootScale(_ factor: V) -> V {
     let f = CGFloat(dbl(factor))
     UI.scale = Double(f)
     let cx = root.bounds.width * root.layer.anchorPoint.x, cy = root.bounds.height * root.layer.anchorPoint.y
-    root.layer.sublayerTransform = CATransform3DConcat(CATransform3DMakeScale(f, f, 1),
+    let drawn = CATransform3DConcat(CATransform3DMakeScale(f, f, 1),
         CATransform3DMakeTranslation((f - 1) * cx, (f - 1) * cy, 0))
+    root.layer.sublayerTransform = drawn
+    EdgeGround.view?.layer.sublayerTransform = drawn
     return .vNull
 }
 
@@ -545,23 +549,94 @@ func uiSetHeight(_ node: V, _ height: V) -> V {
 func uiSetBackgroundColor(_ node: V, _ hex: V) -> V {
     let s = rtS(hex)
     let colour: UIColor = s.isEmpty ? .clear : uiColor(s)
-    view(node)?.backgroundColor = colour
-    if let v = view(node), v === UI.root, UI.viewport == nil, let around = v.superview {
-        around.backgroundColor = s.isEmpty ? .white : colour
-        #if os(iOS)
-        around.window?.rootViewController?.setNeedsStatusBarAppearanceUpdate()
-        #endif
+    if let v = view(node), v === UI.root, UI.viewport == nil, v.superview != nil {
+        (EdgeGround.view ?? v).backgroundColor = colour
+        EdgeGround.colour = s.isEmpty ? .white : colour
+        EdgeGround.paint()
+    } else {
+        view(node)?.backgroundColor = colour
     }
     return .vNull
 }
 
+/// What is behind the app's screens on an iPhone or an iPad and may be drawn past the safe area the root is placed in
+/// (ScreenManager's picture and washes, uiSetPastScreen). UIKit clips all a view holds or none of it, and the root clips
+/// the screens to itself, so these are in a view of their own under the root, placed and scaled as it is, with the
+/// root's ground moved to it and the root clear over it. It is clipped as the root is, and all looks as it would in the
+/// root, unless something in it is to be drawn past, with no dialog's sheet over the screen (`edges`).
+enum EdgeGround {
+    static var view: UIView? = nil
+    /// The nodes that belong in it, and those of them drawn past the root's edges now.
+    static let marked = NSHashTable<UIView>.weakObjects()
+    static let past = NSHashTable<UIView>.weakObjects()
+    /// The root's own colour, and what a dialog's sheet makes of the screen (uiSetEdges), "" with none up.
+    static var colour: UIColor = .white
+    static var edges = ""
+
+    /// Under the root, made the first time something belongs in it.
+    static func made(_ root: UIView, _ around: UIView) -> UIView {
+        if let v = view { return v }
+        let v = UIView(frame: root.frame)
+        v.clipsToBounds = true
+        v.backgroundColor = root.backgroundColor
+        v.layer.sublayerTransform = root.layer.sublayerTransform
+        root.backgroundColor = .clear
+        around.insertSubview(v, belowSubview: root)
+        view = v
+        return v
+    }
+
+    /// The window round the root painted, and what lies under the root let past it or not. The status bar's words follow
+    /// the colour (RootViewController.preferredStatusBarStyle).
+    static func paint() {
+        guard let around = UI.root?.superview else { return }
+        let showing = past.count > 0 && past.allObjects.contains { $0.superview != nil }
+        view?.clipsToBounds = !showing || !edges.isEmpty
+        around.backgroundColor = showing && !edges.isEmpty ? uiColor(edges) : colour
+        #if os(iOS)
+        around.window?.rootViewController?.setNeedsStatusBarAppearanceUpdate()
+        #endif
+    }
+}
+
+/// Whether a node behind the screens is drawn past the root's edges, to the window's. Said of it before it is put in the
+/// root, so it goes under it instead (uiAppend); nothing where the viewport is pinned, or on an Apple TV.
+func uiSetPastScreen(_ node: V, _ on: V) -> V {
+    #if os(iOS)
+    guard UI.viewport == nil, let v = view(node), let root = UI.root, let around = root.superview else { return .vNull }
+    let ground = EdgeGround.made(root, around)
+    EdgeGround.marked.add(v)
+    if v.superview === root { ground.addSubview(v) }
+    if rtB(on) { EdgeGround.past.add(v) } else { EdgeGround.past.remove(v) }
+    EdgeGround.paint()
+    #endif
+    return .vNull
+}
+
+/// The window round the root in `hex` while a dialog's sheet covers the screen, "" for its own (Platform.setEdges).
+func uiSetEdges(_ hex: V) -> V {
+    EdgeGround.edges = rtS(hex)
+    if EdgeGround.view != nil { EdgeGround.paint() }
+    return .vNull
+}
+
 func uiAppend(_ parent: V, _ child: V) -> V {
-    if let p = view(parent), let c = view(child) { p.addSubview(c) }
+    if let p = view(parent), let c = view(child) {
+        if p === UI.root, let ground = EdgeGround.view, EdgeGround.marked.contains(c) {
+            ground.addSubview(c)
+            EdgeGround.paint()
+        } else {
+            p.addSubview(c)
+        }
+    }
     return .vNull
 }
 
 func uiRemove(_ node: V) -> V {
-    view(node)?.removeFromSuperview()
+    guard let v = view(node) else { return .vNull }
+    let under = EdgeGround.view != nil && v.superview === EdgeGround.view
+    v.removeFromSuperview()
+    if under { EdgeGround.paint() }
     return .vNull
 }
 
@@ -3634,6 +3709,8 @@ final class PointerHandlers {
     var along = 0
     /// What drags itself keeps a drag from the scroll it is in (uiSetTouchDrags).
     var keepsDrag = false
+    /// A finger's tap a little outside it is its own (uiSetTapReach).
+    var reaches = false
 }
 var pointerKey: UInt8 = 0
 /// Every view that has handlers, for the collector's roots while it lives.
@@ -3668,6 +3745,17 @@ func uiSetTouchDrags(_ node: V, _ on: V) -> V {
     if let v = view(node) { pointerHandlers(v, true)?.keepsDrag = rtB(on) }
     return .vNull
 }
+/// A finger's tap a little outside the node is the node's, where it is smaller than a fingertip (everyui.event.TapSlop).
+func uiSetTapReach(_ node: V, _ on: V) -> V {
+    if let v = view(node) { pointerHandlers(v, true)?.reaches = rtB(on) }
+    return .vNull
+}
+/// `f(x, y, left, top, width, height)`: how far a finger at `x`, `y` is from the middle of a control there, or below 0
+/// where it does not reach it (TapSlop.distance).
+func uiOnTapReach(_ f: V) -> V {
+    UI.reach = f
+    return .vNull
+}
 
 /// The deepest view under `p` (in `v`'s coordinates) whose handlers `wanted` says yes to: drawn, and inside what clips
 /// it; the last drawn first. A view that hears nothing lets the pointer through to what is under it, as on Android.
@@ -3690,9 +3778,41 @@ func pointerFire(_ kind: String, _ v: UIView?, _ p: CGPoint) {
     RtGuard("pointer " + kind, f, [.vDbl(Double(p.x) / UI.scale), .vDbl(Double(p.y) / UI.scale)])
 }
 
+/// The control a finger going down at `p` (the root's points) reaches though it is not on it (uiSetTapReach): the one
+/// whose middle is nearest, of those shown and not covered or scrolled out of sight (their middle could be tapped). What
+/// is under the finger that answers a click itself keeps the tap, unless it holds that control, as a list holds its
+/// rows' buttons.
+func pointerReached(_ p: CGPoint) -> UIView? {
+    guard let root = UI.root, rtIsFn(UI.reach) else { return nil }
+    var holder = pointerHit(root, p) { !$0.kinds.isEmpty }
+    while let v = holder, pointerHandlers(v, false)?.kinds["click"] == nil {
+        holder = v === root ? nil : v.superview
+    }
+    // (on such a control already: its own tap)
+    if let v = holder, pointerHandlers(v, false)?.reaches == true { return nil }
+    var found: UIView? = nil
+    var nearest = 0.0
+    for v in pointerViews.allObjects {
+        guard let h = pointerHandlers(v, false), h.reaches, h.kinds["click"] != nil,
+              v.isDescendant(of: root) else { continue }
+        if let holding = holder, !v.isDescendant(of: holding) { continue }
+        let box = v.convert(v.bounds, to: root)
+        let numbers = [p.x, p.y, box.minX, box.minY, box.width, box.height].map { V.vDbl(Double($0) / UI.scale) }
+        let far = rtDouble(RtGuard("a tap's reach", UI.reach, numbers))
+        if far < 0 || (found != nil && far >= nearest) { continue }
+        let middle = CGPoint(x: box.midX, y: box.midY)
+        guard let top = pointerHit(root, middle, { !$0.kinds.isEmpty }), top.isDescendant(of: v) else { continue }
+        found = v
+        nearest = far
+    }
+    return found
+}
+
 /// One pointer at a time: the touch (or the trackpad's press) being followed, and what it went down on.
 enum Touch {
     static var target: UIView? = nil
+    /// The small control a finger went down near rather than on, whose click its tap is (pointerReached).
+    static var reached: UIView? = nil
     static var downAt = CGPoint.zero
     static var strayed = false
     static var pressedLong = false
@@ -3706,7 +3826,8 @@ enum Touch {
 /// As Android has it: what it went down on hears it to the end (and the root its press, its moves and its lift, as a
 /// page hears them on the web); a finger held still on what has a menu asks for it; a drag along a scroll further than a tap
 /// may is taken by the scroll (what it went down on told it was lifted); and a lift where it went down, no further than
-/// a tap may have strayed, is a click.
+/// a tap may have strayed, is a click. A finger's tap near a small control, rather than on it, clicks that instead
+/// (pointerReached); the rest of the touch is what it went down on's all the same.
 func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
     UI.finger = finger
     let root: UIView? = UI.root
@@ -3714,6 +3835,7 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
     case "down":
         Touch.target = root.flatMap { pointerHit($0, p) { !$0.kinds.isEmpty } }
         Touch.downAt = p
+        Touch.reached = finger ? pointerReached(p) : nil
         Touch.strayed = false
         Touch.pressedLong = false
         Touch.taken = false
@@ -3757,10 +3879,17 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
         let target = Touch.target
         pointerFire("up", target, p)
         if target !== root { pointerFire("up", root, p) }
-        if phase == "up", let t = target, !Touch.pressedLong, !(Touch.strayed && finger) {
+        if phase == "up", finger, !Touch.pressedLong, !Touch.strayed, let near = Touch.reached, let top = root,
+           near.isDescendant(of: top) {
+            // just inside its edge, as a click on it is
+            let box = near.convert(near.bounds, to: top)
+            pointerFire("click", near, CGPoint(x: max(box.minX + 1, min(box.maxX - 1, Touch.downAt.x)),
+                                               y: max(box.minY + 1, min(box.maxY - 1, Touch.downAt.y))))
+        } else if phase == "up", let t = target, !Touch.pressedLong, !(Touch.strayed && finger) {
             let at = root.map { $0.convert(p, to: t) } ?? p
             if !Touch.strayed || t.bounds.contains(at) { pointerFire("click", t, p) }
         }
+        Touch.reached = nil
         Touch.target = nil
     }
 }

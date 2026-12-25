@@ -13,7 +13,7 @@ import everyui.render.Platform
 import everyui.seo.SEO
 import everyui.task.TaskSupport
 import everyui.theme.Theme
-import everyui.{Window, scribe}
+import everyui.{Window, WindowRoot, scribe}
 import reactify.*
 
 import scala.concurrent.duration.*
@@ -42,11 +42,11 @@ trait ScreenManager extends TaskSupport {
   /** Where the screens go: its window's root (`ui` there), or a region of it under an app bar. */
   def host: Container = window.root
   /** Behind everything, the whole size of `ui`: the active screen's own `background`, else the theme's, so no screen
-    * shows an empty ground. */
+    * shows an empty ground. On a phone it is the size of the window, behind its bars and round a cutout
+    * too (`WindowRoot.whole`). */
   lazy val backdrop: Backdrop = {
     val b = new Backdrop
-    b.size.width := window.root.size.width
-    b.size.height := window.root.size.height
+    behind(b, () => b.source().nonEmpty)
     b.source := (active() match {
       case Some(screen: UIScreen) => screen.background().getOrElse(Theme.backgroundImage())
       case _ => Theme.backgroundImage()
@@ -82,8 +82,8 @@ trait ScreenManager extends TaskSupport {
     * the Flutter app's background does, instead of the washes jumping between two frames while the picture changes. */
   lazy val washes: Container = {
     val c = new Container
-    c.size.width := window.root.size.width
-    c.size.height := window.root.size.height
+    // (one blended out to nothing is still in the list, clear)
+    behind(c, () => shownTreatment().washes.exists(_.stops.exists(_.color.alphaInt > 0)))
     // drawn once into a layer of its own, and again only while a blend changes it: every wash is the whole screen, and
     // drawing all three again under every frame of anything else was a good part of a television's GPU time per frame
     c.cached @= true
@@ -99,6 +99,37 @@ trait ScreenManager extends TaskSupport {
     shownTreatment.attach(t => lay(c, t))
     lay(c, shownTreatment())
     c
+  }
+
+  /** `c`, behind every screen, the size of `ui`; or, where the window reaches past the screen the app is laid out in (a
+    * phone's bars, a cutout: `WindowRoot.whole`), the window's, and drawn past the screen's edges while it has something
+    * to show (`shows`) and the screen in front leaves it seen: the picture, its washes and the app's own ground are then
+    * one picture to the window's edge. With nothing to show, or a screen of its own opaque colour over it (a player's
+    * black), what is behind the bars is what it was without. */
+  private def behind(c: Container, shows: () => Boolean): Unit =
+    if (window.within(WindowRoot.box()).isEmpty) {
+      c.size.width := window.root.size.width
+      c.size.height := window.root.size.height
+    }
+    else {
+      val whole = window.root.whole
+      c.pastScreen = true
+      c.position.left := whole().x
+      c.position.top := whole().y
+      c.size.width := whole().width
+      c.size.height := whole().height
+      val past = Val(shows() && !covered)
+      drawnPast = drawnPast :+ past
+      past.attachAndFire(p => c.node.setPastScreen(p))
+    }
+
+  /** Whether the picture, then the washes, are drawn past the screen's edges now, where the window reaches past them. */
+  private[screen] var drawnPast: Vector[Val[Boolean]] = Vector.empty
+
+  /** Whether the showing screen is of an opaque colour of its own, so nothing behind it is seen. */
+  private def covered: Boolean = active() match {
+    case Some(screen: UIScreen) => screen.screenRoot.backgroundColor().alphaInt >= 255
+    case _ => false
   }
 
   /** One layer the size of the screen for each wash, each drawn in its gradient. */

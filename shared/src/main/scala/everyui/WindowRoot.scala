@@ -2,8 +2,10 @@ package everyui
 
 import everyui.component.Container
 import everyui.render.{Nodes, Platform}
+import everyui.spatial.Rect
 import everyui.task.TaskSupport
 import everyui.theme.{ScreenFit, UiScale}
+import reactify.*
 
 /** The top of a window's components: what `ui` is while the window acts (youi's `ui`), the size of the window's screen,
   * measured again whenever that changes. The screen is measured in the app's own units, over the size it is drawn at
@@ -24,4 +26,25 @@ final class WindowRoot private[everyui] (override val window: Window) extends Co
   // is back (`Activity`), each window on its own
   Platform.onAway(() => everyui.component.Activity.hide(this, everyui.component.RestCause.Window, true))
   Platform.onResume(() => everyui.component.Activity.hide(this, everyui.component.RestCause.Window, false))
+
+  /** The whole window in this root's units, where it reaches past the screen the app is laid out in (`WindowRoot.box`: a
+    * phone's, behind its bars and round a cutout, from its top left, above and left of this root's), measured again as
+    * the insets, a rotation, a fold or the size drawn at change it, and the same under a keyboard. Asked for only
+    * there. */
+  private[everyui] lazy val whole: Var[Rect] = {
+    val first = window.within(WindowRoot.box()).getOrElse(Rect(0.0, 0.0, size.width(), size.height()))
+    val box = Var(first)
+    val again = () => window.within(WindowRoot.box()).foreach(now => if (now != box()) box @= now)
+    Platform.onResize(again)
+    // (the size drawn at changes the units, and the size with them)
+    size.width.attach(_ => again())
+    size.height.attach(_ => again())
+    box
+  }
+}
+
+object WindowRoot {
+  /** The whole window where it reaches past the screen, None where it is the screen, as everywhere but on a phone or a
+    * tablet: the platform's say, or a spec's. */
+  private[everyui] var box: () => Option[Rect] = () => Platform.windowBox()
 }

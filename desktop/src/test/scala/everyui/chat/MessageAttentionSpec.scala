@@ -1,9 +1,10 @@
 package everyui.chat
 
 import everyui.component.{Button, Component, TextView}
-import everyui.event.Pointer
+import everyui.event.{Pointer, TapSlop}
 import everyui.focus.Focus
 import everyui.font.MaterialIcon
+import everyui.render.Host
 import everyui.theme.Theme
 import everyui.{FxSpec, ui}
 import javafx.scene.input.{KeyCode, KeyEvent}
@@ -163,6 +164,13 @@ class MessageAttentionSpec extends FxSpec {
     }
   }
 
+  // three with longish labels
+  private def three: List[MessageAction] = List("Cancel this message", "Try sending it again", "Delete it for everyone")
+    .map(l => MessageAction(MaterialIcon.Reply, l, () => ()))
+  // where `c` is in `v`, and its size (on the FX thread)
+  private def place(v: MessageView, c: Component): (Double, Double, Double, Double) =
+    (c.absoluteLeft - v.absoluteLeft, c.absoluteTop - v.absoluteTop, c.size.width(), c.size.height())
+
   "A message's own actions" should {
     "show under it only where the app sets them, and run" in {
       val (m1, m2, m3) = talk()
@@ -192,6 +200,64 @@ class MessageAttentionSpec extends FxSpec {
         fx(view(t, "m2").size.height()) shouldBe (height - line - 4.0 +- 0.5)
         fx(buttons.head.takenApart) shouldBe true
       }
+    }
+
+    "stand 4 apart on one line with a mouse" in {
+      val (_, m2, _) = talk()
+      fx(m2.actions @= three)
+      val v = fx(new MessageView(m2, true, 360.0, Var(0L), MessageText.plain(_, _)))
+      onScreen(v) {
+        val at = fx(v.actionButtons.map(place(v, _)))
+        // (by their middles: a long one is on two lines in its button)
+        at.map(b => b._2 + b._4 / 2.0).distinct.size shouldBe 1
+        at(1)._1 - (at(0)._1 + at(0)._3) shouldBe (4.0 +- 0.01)
+        at(2)._1 - (at(1)._1 + at(1)._3) shouldBe (4.0 +- 0.01)
+        fx(v.size.height()) shouldBe (at(0)._2 + at(0)._4 + 2.0 +- 0.5)
+      }
+    }
+
+    "have room for a finger on a phone: apart, 44 high to a tap, and on another line where they do not fit" in {
+      val was = fx(Host.args)
+      fx(Host.args = was + ("pointer" -> "false"))
+      try {
+        // short ones on one line, under answers of its own
+        val (_, m2, m3) = talk()
+        fx {
+          m2.replies @= List(QuickReply("Now", () => ()), QuickReply("Wait", () => ()))
+          m2.actions @= List("Cancel", "Again", "Delete").map(l => MessageAction(MaterialIcon.Reply, l, () => ()))
+        }
+        val v = fx(new MessageView(m2, true, 360.0, Var(0L), MessageText.plain(_, _)))
+        onScreen(v) {
+          val controls = fx(v.replyChips ++ v.actionButtons)
+          val boxes = fx(controls.map(place(v, _)))
+          val at = fx(v.actionButtons.map(place(v, _)))
+          at.map(_._2).distinct.size shouldBe 1
+          at.zip(at.tail).foreach { case (a, b) => b._1 - (a._1 + a._3) shouldBe (12.0 +- 0.01) }
+          at.zip(fx(v.actionButtons)).foreach { case ((left, top, width, height), button) =>
+            val x = left + width / 2.0
+            // 22 over its middle and 22 under it, past the answers over it and inside its own message
+            List(-21.9, 0.0, 21.9).foreach(d =>
+              TapSlop.pick(x, top + height / 2.0 + d, boxes).map(controls) shouldBe Some(button))
+            top + height / 2.0 + 21.9 should be <= fx(v.size.height())
+          }
+        }
+        // longer ones, at either edge: wrapped, inside the phone's width, a line clear of the next
+        List(m2, m3).foreach { m =>
+          fx(m.actions @= three)
+          val w = fx(new MessageView(m, true, 360.0, Var(0L), MessageText.plain(_, _)))
+          onScreen(w) {
+            val at = fx(w.actionButtons.map(place(w, _)))
+            at.size shouldBe 3
+            at.foreach { case (left, _, width, _) =>
+              left should be >= -1.0
+              left + width should be <= 361.0
+            }
+            val lines = at.map(_._2).distinct
+            lines.size should be > 1
+            lines.zip(lines.tail).foreach { case (a, b) => b - a shouldBe (at.head._4 + 16.0 +- 0.5) }
+          }
+        }
+      } finally fx(Host.args = was)
     }
 
     "be reached by the forward arrow, before the buttons beside the message, and left back to it" in {

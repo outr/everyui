@@ -3,7 +3,7 @@ package everyui.activity
 import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
-import android.view.{InputDevice, KeyEvent, MotionEvent, ViewGroup, WindowInsets, WindowInsetsController, WindowManager}
+import android.view.{InputDevice, KeyEvent, MotionEvent, View, ViewGroup, WindowInsets, WindowInsetsController, WindowManager}
 import everyui.render.{Host, NodeGroup}
 
 /** The Android entry point an app's activity extends: a full-screen window whose content view is the render root,
@@ -113,6 +113,7 @@ abstract class EveryUIActivity extends Activity {
     def extent(size: Double): Int = if (size > 0.0) size.toInt else ViewGroup.LayoutParams.MATCH_PARENT
     setContentView(root, new ViewGroup.LayoutParams(extent(Host.viewportWidth), extent(Host.viewportHeight)))
     Host.root = root
+    followWindow(root)
     // the window is drawn under the bars, so the keyboard resizes nothing (adjustResize included): its height comes
     // as an inset instead, and the app is laid out above it
     root.setOnApplyWindowInsetsListener((view, insets) => {
@@ -144,6 +145,20 @@ abstract class EveryUIActivity extends Activity {
       case _ => ()
     }
     setContentView(root, root.getLayoutParams)
+    // this activity's view about it lets its picture past the screen, as the last one's did
+    root.openHolder()
+    followWindow(root)
+  }
+
+  /** The app told as the window changes size: turned, folded, split or dragged larger. Heard from what holds the root,
+    * which is as large as the window: the root is laid out at the app's own size, which only this changes, and the bars'
+    * insets can be the same after a turn as before it. After that layout, not in it, where what the app asks to be laid
+    * out again could be passed over. */
+  private def followWindow(root: NodeGroup): Unit = root.getParent match {
+    case holder: View => holder.addOnLayoutChangeListener((_, l, t, r, b, oldL, oldT, oldR, oldB) =>
+      if (r - l != oldR - oldL || b - t != oldB - oldT) holder.post(() => Host.resized())
+    )
+    case _ => ()
   }
 
   /** Whether the app took the Back being held, so its release is the app's too. */

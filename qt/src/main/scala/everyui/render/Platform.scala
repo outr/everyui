@@ -310,6 +310,8 @@ object Platform {
     everyui.window.Windows.valid(path) && everyui.window.Windows.openAt(path, geometry, name)
   def richEditing(): Boolean = false
   def safeArea(): everyui.layout.Insets = everyui.layout.Insets.none
+  /** The whole window, where it reaches past the screen the app is laid out in, behind a phone's bars: nowhere here. */
+  def windowBox(): Option[everyui.spatial.Rect] = None
   def setEdges(hex: String): Unit = ()
   def declareColorScheme(on: Boolean): Unit = ()
 

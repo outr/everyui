@@ -151,7 +151,7 @@ object Access {
       math.max(-left, left + x.size.width() - root.size.width())
     }
     val by = over(c)
-    if ((c eq root) || by <= 0.5) None
+    if ((c eq root) || c.pastScreen || by <= 0.5) None
     else {
       var at = c.parent()
       var cut = false

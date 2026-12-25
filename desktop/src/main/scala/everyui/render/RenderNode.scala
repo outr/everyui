@@ -710,6 +710,8 @@ class RenderNode(val fx: Node) {
   }
   /** Only a web page scrolls under a finger that drags: nothing to do here. */
   def setTouchDrags(on: Boolean): Unit = ()
+  /** Drawn past the edges of the screen, to the window's: there is nothing past them here (`Platform.windowBox`). */
+  def setPastScreen(on: Boolean): Unit = ()
   def setTouchScrolls(on: Boolean): Unit = ()
   /** Only a page is read for how far a list has scrolled: nothing to do here. */
   def setScrolled(at: Double, furthest: Double): Unit = ()
@@ -2393,6 +2395,8 @@ object Platform {
 
   /** The screen's safe area: none here (a browser keeps a page inside its own; a window, a television, have none). */
   def safeArea(): everyui.layout.Insets = everyui.layout.Insets.none
+  /** The whole window, where it reaches past the screen the app is laid out in, behind a phone's bars: nowhere here. */
+  def windowBox(): Option[everyui.spatial.Rect] = None
 
   /** What the window shows outside the screen the app is laid out in (a phone's bars, round a cutout), as a dialog's
     * sheet covers the screen: `hex`, or the theme's background for "". Nothing lies outside it here. */

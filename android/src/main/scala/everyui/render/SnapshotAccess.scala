@@ -190,7 +190,10 @@ object SnapshotAccess {
     }
     var found: Option[Int] = None
     while (at != null && found.isEmpty) {
-      found = solid(at.getBackground)
+      found = solid(at match {
+        case g: NodeGroup => g.ground
+        case v => v.getBackground
+      })
       at = at.getParent match {
         case p: View => p
         case _ => null

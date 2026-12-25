@@ -1148,6 +1148,8 @@ class RenderNode(val el: html.Element) {
     el.style.setProperty("touch-action", if (on) "pan-x pinch-zoom" else "")
     if (on) TouchScrolls.keep(el)
   }
+  /** Drawn past the edges of the screen, to the window's: there is nothing past them here (`Platform.windowBox`). */
+  def setPastScreen(on: Boolean): Unit = ()
   /** How far a list that scrolls itself has scrolled, and how far it can, in pixels, for a test or a tool to read off
     * the page where it has no `scrollTop` of its own: `data-everyui-scroll` and `data-everyui-scroll-max`. */
   def setScrolled(at: Double, furthest: Double): Unit = {
@@ -2956,6 +2958,8 @@ object Platform {
 
   /** The screen's safe area: none here (a browser keeps a page inside its own; a window, a television, have none). */
   def safeArea(): everyui.layout.Insets = everyui.layout.Insets.none
+  /** The whole window, where it reaches past the screen the app is laid out in, behind a phone's bars: nowhere here. */
+  def windowBox(): Option[everyui.spatial.Rect] = None
 
   /** What the window shows outside the screen the app is laid out in (a phone's bars, round a cutout), as a dialog's
     * sheet covers the screen: `hex`, or the theme's background for "". Nothing lies outside it here. */

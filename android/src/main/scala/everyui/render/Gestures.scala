@@ -27,9 +27,9 @@ object Gestures {
     node.listen()
   }
 
-  /** A finger's reach past a small control (`everyui.event.TapSlop`): not here, where the view system finds the view a
-    * touch lands on. */
-  def slop(node: RenderNode, on: Boolean): Unit = ()
+  /** `node` tapped by a finger from a little outside it where it is smaller than a fingertip (`everyui.event.TapSlop`),
+    * or no longer (`TapReach`). Nothing on a television. */
+  def slop(node: RenderNode, on: Boolean): Unit = TapReach.mark(node, on)
 
   /** `node` never the pointer's: a view that hears no touches lets them through to the views under it already. */
   def passThrough(node: RenderNode): Unit = ()

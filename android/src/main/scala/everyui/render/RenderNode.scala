@@ -1073,7 +1073,8 @@ class RenderNode(made: View) {
 
   private val pointer = mutable.Map.empty[PointerKind, (Double, Double) => Unit]
   private var listening = false
-  private def fire(kind: PointerKind, e: MotionEvent): Unit = {
+  // what the event about to be heard says of the pointer
+  private def said(e: MotionEvent): Unit = {
     // what the pointer holds, for the event about to be heard: a finger is the primary button; a mouse says its own
     val buttons = e.getButtonState
     Host.pointerButton = if ((buttons & MotionEvent.BUTTON_SECONDARY) != 0) 2 else if ((buttons & MotionEvent.BUTTON_TERTIARY) != 0) 1 else 0
@@ -1083,10 +1084,21 @@ class RenderNode(made: View) {
     Host.modifiers = everyui.event.Modifiers((meta & android.view.KeyEvent.META_CTRL_ON) != 0,
       (meta & android.view.KeyEvent.META_META_ON) != 0, (meta & android.view.KeyEvent.META_ALT_ON) != 0,
       (meta & android.view.KeyEvent.META_SHIFT_ON) != 0)
+  }
+  private def fire(kind: PointerKind, e: MotionEvent): Unit = {
+    said(e)
     val at = Array(0, 0)
     Host.root.getLocationOnScreen(at)
     pointer.get(kind).foreach(f => f((e.getRawX - at(0)) / Host.touchScale, (e.getRawY - at(1)) / Host.touchScale))
   }
+  /** The click of a finger that lifted, `e`, near it rather than on it, heard at `x`, `y` in the root's units
+    * (`TapReach`). */
+  private[render] def reachedAt(e: MotionEvent, x: Double, y: Double): Unit = {
+    said(e)
+    pointer.get(PointerKind.Click).foreach(f => f(x, y))
+  }
+  /** Whether a finger's tap does something here: it answers a click, and is not out of use (`setDisabled`). */
+  private[render] def answersFinger: Boolean = !outOfUse && view.isEnabled && pointer.contains(PointerKind.Click)
   // A finger held still on a view that has a context menu (something listens for PointerKind.Menu) asks for it, as a
   // long press does anywhere on Android: where it went down, after the platform's long-press time, unless it moved
   // further than a tap may or was lifted first. What it asked for is not also a click as it lifts.
@@ -1122,7 +1134,10 @@ class RenderNode(made: View) {
       if (keepsDrag && view.getParent != null) view.getParent.requestDisallowInterceptTouchEvent(true)
       fire(PointerKind.Down, e)
       // (one it leaves is heard there from what holds it, which takes it)
-      if (!leaves) toRoot(PointerKind.Down, e)
+      if (!leaves) {
+        TapReach.took()
+        toRoot(PointerKind.Down, e)
+      }
       downAt = (e.getRawX, e.getRawY)
       strayed = false
       pressedLong = false
@@ -1172,8 +1187,11 @@ class RenderNode(made: View) {
       // button and click it, as a desktop's does)
       val swiped = strayed && e.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE
       // nor where something in it that only watches for a long press heard one (a tip shown for it: `watchHold`)
-      if (inside && !pressedLong && !RenderNode.heldLong && !swiped && !(moved && PressOwner.elsewhere(view, e.getRawX, e.getRawY)))
-        fire(PointerKind.Click, e)
+      if (inside && !pressedLong && !RenderNode.heldLong && !swiped &&
+        !(moved && PressOwner.elsewhere(view, e.getRawX, e.getRawY))) {
+        // (a small control's near where the finger went down, where it reaches one)
+        if (!TapReach.clicks(e)) fire(PointerKind.Click, e)
+      }
     }
     else if (action == MotionEvent.ACTION_CANCEL) {
       letGo()
@@ -1387,6 +1405,15 @@ class RenderNode(made: View) {
     * went down on as a scroll's is (`takesDrags`): a row's button, a code block's rail, a link held every touch that
     * began on it, and a swipe that started there scrolled nothing. */
   def setTouchScrolls(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setTouchScrolls(on)) else takesDrags(if (on) 1 else 0)
+  /** Drawn past the screen the app is laid out in, to the window's edge behind a phone's bars, or kept to it, where it is
+    * one of the render root's own (`ScreenManager.backdrop`): the root's ground goes with it (`NodeGroup.drawPast`). */
+  def setPastScreen(on: Boolean): Unit = if (Hop.needed(this)) Hop(() => setPastScreen(on)) else view match {
+    case g: NodeGroup => if (g.bleeds != on) {
+      g.bleeds = on
+      if (Host.root != null && (g.getParent eq Host.root)) Host.root.repast()
+    }
+    case _ => ()
+  }
   /** How far a scroll that moves its content itself (a list, a ScrollContainer) has scrolled from its top or its left,
     * and how far it can: kept by its group, so a drag along it that it cannot go is left to the scroll it is in
     * (`NodeGroup.scrollUnder`). */
@@ -2308,6 +2335,124 @@ final class NodeGroup(context: Context) extends ViewGroup(context) with DrawnGro
   // a child's box in this group's units, for `kind`
   private lazy val hit = new android.graphics.Rect
 
+  /** Whether it is drawn past the render root's edges, to the window's (`RenderNode.setPastScreen`). */
+  private[render] var bleeds = false
+  // Whether this, the render root, holds something that bleeds now: it is then cut by no outline, nor by the view it is
+  // in, and cuts what does not bleed itself as it draws (`drawPast`), its ground (`under`, no view's background then,
+  // which is only ever drawn in the view's own bounds) drawn to the window's edge too
+  private var past = false
+  private var under: android.graphics.drawable.Drawable = null
+  // whether it is to be cut to its outline, whatever it is while it is `past`
+  private var outlined = false
+
+  /** Its own ground, wherever it is kept. */
+  private[render] def ground: android.graphics.drawable.Drawable = if (past) under else getBackground
+
+  override def setBackground(drawable: android.graphics.drawable.Drawable): Unit =
+    if (past) {
+      under = drawable
+      invalidate()
+    }
+    else super.setBackground(drawable)
+
+  override def setClipToOutline(on: Boolean): Unit = {
+    outlined = on
+    super.setClipToOutline(on && !past)
+  }
+
+  /** The render root looked at again, as what it holds bleeds or stops, comes or goes. */
+  private[render] def repast(): Unit = {
+    var found = false
+    var i = 0
+    while (!found && i < getChildCount) {
+      found = bleeding(getChildAt(i))
+      i += 1
+    }
+    if (found != past) {
+      if (found) {
+        under = getBackground
+        super.setBackground(null)
+        past = true
+      }
+      else {
+        past = false
+        super.setBackground(under)
+        under = null
+      }
+      // (a view that draws, for a video's surface in the window: with no background it would be taken for a clear one)
+      setWillNotDraw(!past)
+      super.setClipToOutline(outlined && !past)
+      openHolder()
+      invalidate()
+    }
+    // (another of them bleeds now, or no longer: what is drawn past the screen is another set)
+    else if (past) invalidate()
+  }
+
+  /** The view this, the render root, is in cutting it to its own bounds (as Android's do), or not while something is drawn
+    * past them: said again of the new activity's as the root is moved into it. */
+  private[everyui] def openHolder(): Unit = getParent match {
+    case holder: ViewGroup => if (holder.getClipChildren == past) holder.setClipChildren(!past)
+    case _ => ()
+  }
+
+  /** Drawn again where the window about it changed, or what covers the screen did (`Host.edges`). */
+  private[render] def edgesMoved(): Unit = if (past) invalidate()
+
+  private def bleeding(child: View): Boolean = child match {
+    case g: NodeGroup => g.bleeds
+    case _ => false
+  }
+
+  override def onViewAdded(child: View): Unit = {
+    super.onViewAdded(child)
+    if (bleeding(child) && (this eq Host.root)) repast()
+  }
+
+  override def onViewRemoved(child: View): Unit = {
+    super.onViewRemoved(child)
+    if (bleeding(child) && (this eq Host.root)) repast()
+  }
+
+  // what bleeds is drawn by `drawPast`, before the rest and outside its cut
+  override protected def drawChild(canvas: android.graphics.Canvas, child: View, time: Long): Boolean =
+    if (past && bleeding(child)) false else super.drawChild(canvas, child, time)
+
+  /** The render root's drawing while something in it bleeds: its ground and what bleeds over the whole window, or cut to
+    * the screen while a dialog's sheet has the edges (`Host.edges`), which are the window's own ground then; and the rest
+    * over them, cut to the screen as the root's outline cuts it otherwise. The cut is round the whole of the rest rather
+    * than each child, as Android draws what is raised (a shadow) at the end of them all, outside a cut of its own. */
+  private def drawPast(canvas: android.graphics.Canvas): Unit = {
+    val behind = canvas.save()
+    if (Host.edges.nonEmpty) cutToScreen(canvas)
+    if (under != null) {
+      getParent match {
+        case holder: View =>
+          val box = WindowBox.of(getTranslationX.toDouble, getTranslationY.toDouble, holder.getWidth.toDouble,
+            holder.getHeight.toDouble, getScaleX.toDouble)
+          under.setBounds(math.floor(box.x).toInt, math.floor(box.y).toInt, math.ceil(box.right).toInt,
+            math.ceil(box.bottom).toInt)
+        case _ => under.setBounds(0, 0, getWidth, getHeight)
+      }
+      under.draw(canvas)
+    }
+    var i = 0
+    while (i < getChildCount) {
+      val child = getChildAt(i)
+      if (bleeding(child) && child.getVisibility == View.VISIBLE) super.drawChild(canvas, child, getDrawingTime)
+      i += 1
+    }
+    canvas.restoreToCount(behind)
+    val screen = canvas.save()
+    cutToScreen(canvas)
+    if (soft != null && soft.on) soft.draw(canvas) else super.dispatchDraw(canvas)
+    canvas.restoreToCount(screen)
+    if (Host.tint != null) canvas.drawPaint(Host.tint)
+  }
+
+  private def cutToScreen(canvas: android.graphics.Canvas): Unit =
+    if (cutAt != null) canvas.clipRect(cutAt) else canvas.clipRect(0f, 0f, getWidth.toFloat, getHeight.toFloat)
+
   /** Whether what it draws overlaps itself (`Overlap`), read by Android as its drawing is recorded and used only while
     * it is seen through. Where it does not, Android fades it a draw at a time, at the screen's own pixels; where it does,
     * into a layer of its own size that the scaled root stretches (`Host.scaleRoot`), which softens the words in it. A
@@ -2470,9 +2615,14 @@ final class NodeGroup(context: Context) extends ViewGroup(context) with DrawnGro
   override def dispatchTouchEvent(e: MotionEvent): Boolean = {
     // the root sees every touch whole, for the holds of what left it to others (`RenderNode.rootTouch`)
     val root = this eq Host.root
-    if (root) RenderNode.rootTouch(e, handed = false)
-    val handled = super.dispatchTouchEvent(e)
+    if (root) {
+      RenderNode.rootTouch(e, handed = false)
+      TapReach.before(e)
+    }
+    val taken = super.dispatchTouchEvent(e)
     if (root) RenderNode.rootTouch(e, handed = true)
+    // (kept for the small control the finger reaches, where nothing under it took the touch)
+    val handled = (root && TapReach.after(e)) || taken
     if (taking) {
       taking = false
       takeDrag(e, downX, downY)
@@ -2499,7 +2649,7 @@ final class NodeGroup(context: Context) extends ViewGroup(context) with DrawnGro
   }
 
   override def draw(canvas: android.graphics.Canvas): Unit =
-    if (cutAt == null) super.draw(canvas)
+    if (cutAt == null || past) super.draw(canvas)
     else {
       val saved = canvas.save()
       canvas.clipRect(cutAt)
@@ -2507,7 +2657,7 @@ final class NodeGroup(context: Context) extends ViewGroup(context) with DrawnGro
       canvas.restoreToCount(saved)
     }
 
-  override def dispatchDraw(canvas: android.graphics.Canvas): Unit = {
+  override def dispatchDraw(canvas: android.graphics.Canvas): Unit = if (past) drawPast(canvas) else {
     // a group drawing nothing of its own is not asked to `draw`, only this
     val saved = if (cutAt == null) -1 else canvas.save()
     if (cutAt != null) canvas.clipRect(cutAt)
@@ -2618,8 +2768,10 @@ object Host {
   /** How much of the window the on-screen keyboard covers, in pixels from the bottom: what the app is laid out above
     * (`Platform.screenHeight`), as the web lays a page out in what the keyboard leaves (`interactive-widget`). */
   var keyboard: Int = 0
-  /** Told as the keyboard comes, goes or changes height (`Platform.onResize`). */
+  /** Told as the keyboard comes, goes or changes height, and as the window changes size (`Platform.onResize`). */
   var keyboardMoved: List[() => Unit] = Nil
+  /** The window has changed size (EveryUIActivity). */
+  def resized(): Unit = keyboardMoved.foreach(f => f())
 
   /** What the window's status and navigation bars, a cutout and the screen's rounded corners leave of it, in pixels
     * from each edge (left, top, right, bottom): the safe area the app is laid out inside (`Platform.screenWidth`,
@@ -2665,6 +2817,7 @@ object Host {
       if (root != null) {
         root.setTranslationX(safe._1.toFloat)
         root.setTranslationY(safe._2.toFloat)
+        root.edgesMoved()
       }
       keyboardMoved.foreach(f => f())
     }
@@ -2682,7 +2835,8 @@ object Host {
     * painted in it rather than the theme's background, "" for none. */
   var edges: String = ""
   /** The window's ground behind the bars and round the safe area in the theme's background (or what covers the app's
-    * screen, `edges`), and the bars' icons dark on a light one, light on a dark one, followed as the palette changes. */
+    * screen, `edges`), and the bars' icons dark on a light one, light on a dark one, followed as the palette changes.
+    * A picture behind the screens is drawn over it, but for a dialog's (`NodeGroup.drawPast`). */
   def paintEdges(): Unit = if (activity != null) {
     if (!paintingEdges) {
       paintingEdges = true
@@ -3895,6 +4049,7 @@ object Platform {
   def setEdges(hex: String): Unit = if (Hop.offThread) Hop(() => setEdges(hex)) else if (Host.edges != hex) {
     Host.edges = hex
     Host.paintEdges()
+    if (Host.root != null) Host.root.edgesMoved()
   }
 
   /** Whether a page declares the theme's colour scheme: there is no page here, so nothing is declared. */
@@ -4372,6 +4527,15 @@ object Platform {
     * from each edge (`Host.safe`), which the app is already laid out inside. None on a television. */
   def safeArea(): everyui.layout.Insets = everyui.layout.Insets(Host.safe._2 / Host.scale, Host.safe._3 / Host.scale,
     Host.safe._4 / Host.scale, Host.safe._1 / Host.scale)
+  /** The whole window in the app's units, from the render root's top left, where it reaches past the safe area the app is
+    * laid out in: a phone's or a tablet's, the same while a keyboard is up. None on a television, whose screen is the
+    * window, or a pinned viewport. */
+  def windowBox(): Option[everyui.spatial.Rect] =
+    if (remoteNavigation() || Host.viewportWidth > 0.0) None
+    else {
+      val (wide, high) = windowPixels()
+      Some(WindowBox.of(Host.safe._1.toDouble, Host.safe._2.toDouble, wide.toDouble, high.toDouble, Host.scale))
+    }
   /** The app drawn `factor` times its size (everyui.theme.UiScale), over the density it is already scaled by. */
   def setUiScale(factor: Double): Unit = if (Hop.offThread) Hop(() => setUiScale(factor)) else Host.scaleRoot()
 

@@ -39,6 +39,15 @@ class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
     val lines = Abi.eui_audit_report().split('\n').toList.filter(_.nonEmpty)
     if (Host.timersWaiting < waiting) quiet(ms) else (lines.head, lines.tail)
   }
+  /** The report once it says `motions`, looked at for as long as a busy machine needs: a window shown or hidden is so
+    * only once the display server has done it, which is another process's work. And still so half a second after. */
+  private def moves(motions: String): Unit = {
+    Progress.patiently(30.0) {
+      Abi.eui_test_pump(50.0)
+      Abi.eui_audit_report().contains(motions)
+    }
+    quiet(500.0)._1 should include(motions)
+  }
   private def rate(line: String, what: String): Double =
     (what + " ([0-9.]+)/s").r.findFirstMatchIn(line).map(_.group(1).toDouble).getOrElse(-1.0)
 
@@ -112,11 +121,11 @@ class QtIdleSpec extends AnyWordSpec with Matchers with BeforeAndAfterAll with O
       QtLayerSpec.rootNode.append(spinner)
       Abi.eui_motion(spinner.sg, spin)
       try {
-        quiet(500.0)._1 should include("motions 1 running")
+        moves("motions 1 running")
         Abi.eui_window(0L, 0, 0, 0)
-        quiet(500.0)._1 should include("motions 0 running, 1 paused")
+        moves("motions 0 running, 1 paused")
         Abi.eui_window(0L, 0, 0, 1)
-        quiet(500.0)._1 should include("motions 1 running")
+        moves("motions 1 running")
       } finally Abi.eui_motion(spinner.sg, "")
     }
   }

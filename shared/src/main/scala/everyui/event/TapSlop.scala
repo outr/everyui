@@ -5,10 +5,21 @@ package everyui.event
   * button) answers a tap anywhere in the `reach` square around its centre, as Apple (44 pt) and Material (48 dp) ask
   * of a touch target, while it is drawn, and laid out beside its neighbours, at its own size. A control already
   * larger than `reach` reaches no further than its edges. Where two such squares overlap, the control whose centre
-  * is nearer the tap takes it. A mouse's clicks are never moved. */
+  * is nearer the tap takes it. A mouse's clicks are never moved. The web, Android, an iPhone and an
+  * iPad take a tap by these rules, judged where the finger went down. */
 object TapSlop {
   /** How far across a control a finger can tap: Material's 48, which holds Apple's 44. */
   val reach: Double = 48.0
+
+  /** How far a tap at `x`, `y` is from the centre of the control at `left`, `top`, `width` by `height`, where its reach
+    * holds the tap; -1 where it does not, or the control has no size (it is not drawn). */
+  def distance(x: Double, y: Double, left: Double, top: Double, width: Double, height: Double): Double = {
+    val dx = math.abs(x - left - width / 2.0)
+    val dy = math.abs(y - top - height / 2.0)
+    if (width > 0.0 && height > 0.0 && dx <= math.max(width, reach) / 2.0 && dy <= math.max(height, reach) / 2.0)
+      math.sqrt(dx * dx + dy * dy)
+    else -1.0
+  }
 
   /** Which of `boxes` (left, top, width and height each) a tap at `x`, `y` is for: of those whose reach holds it,
     * the one with its centre nearest. */
@@ -17,16 +28,10 @@ object TapSlop {
     var nearest = Double.MaxValue
     boxes.indices.foreach { i =>
       val (left, top, width, height) = boxes(i)
-      val cx = left + width / 2.0
-      val cy = top + height / 2.0
-      val across = math.max(width, reach) / 2.0
-      val down = math.max(height, reach) / 2.0
-      if (width > 0.0 && height > 0.0 && math.abs(x - cx) <= across && math.abs(y - cy) <= down) {
-        val d = math.hypot(x - cx, y - cy)
-        if (d < nearest) {
-          nearest = d
-          best = i
-        }
+      val d = distance(x, y, left, top, width, height)
+      if (d >= 0.0 && d < nearest) {
+        nearest = d
+        best = i
       }
     }
     if (best < 0) None else Some(best)

@@ -31,18 +31,22 @@ final class RootViewController: UIViewController {
 
     /// The root placed inside the safe area on an iPhone or an iPad (the status bar, the Dynamic Island or the camera's
     /// cutout, the home indicator, the rounded corners), at every rotation and split-view size, and told when that
-    /// changes its size. An Apple TV's whole screen is the app's, as a Roku's and an Android TV's are.
+    /// changes its size or where it lies in the window. An Apple TV's whole screen is the app's, as a Roku's and an
+    /// Android TV's are.
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard UI.viewport == nil, let root = UI.root else { return }
+        let before = UI.safe
         #if os(iOS)
         UI.safe = view.safeAreaInsets
         #endif
+        let moved = UI.safe != before
         let frame = view.bounds.inset(by: UI.safe)
-        if root.frame != frame {
+        if root.frame != frame || moved {
             let resized = root.frame.size != frame.size
             root.frame = frame
-            if resized { uiResized() }
+            EdgeGround.view?.frame = frame
+            if resized || moved { uiResized() }
         }
     }
 

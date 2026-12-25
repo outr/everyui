@@ -260,6 +260,9 @@ class Component(val node: RenderNode) {
   /** Whether it is the top of a window: the root (`everyui.ui`), a tray's popover. What is under one is in a window,
     * and what is under none is detached. */
   private[everyui] var windowRoot = false
+  /** Whether it is laid out to the window's edge, past the screen the app is laid out in (`ScreenManager.backdrop` on a
+    * phone, behind its bars), so that it runs past the screen is no fault (`Access`). */
+  private[everyui] var pastScreen = false
 
   /** Whether it is on the screen now: in a window, neither it nor anything it is in hidden (`visible`) or kept out of
     * sight (a tab not in front, a closed card's rows, a folded pane, a screen left for another: `Activity`), and the
@@ -605,8 +608,8 @@ class Component(val node: RenderNode) {
   lazy val touchDrags: Prop[Boolean] = own(new Prop[Boolean](false, d => node.setTouchDrags(d)))
   /** Whether a finger's tap a little outside it is still its own, where it is smaller than a fingertip
     * (`everyui.event.TapSlop`): a glyph button, a check box, a chip. It is drawn and laid out at its own size, a
-    * mouse's clicks land where they did, and where two such reaches overlap the nearer centre takes the tap. On the
-    * web; elsewhere the platform's own touch rules hold. */
+    * mouse's clicks land where they did, and where two such reaches overlap the nearer centre takes the tap. On
+    * the web, Android, an iPhone and an iPad; elsewhere there is no finger, or it is heard as a mouse. */
   lazy val tapSlop: Prop[Boolean] = own(new Prop[Boolean](false, s => everyui.render.Gestures.slop(node, s)))
   /** Whether its words, and those of everything in it, are there to be read and copied: a drag across them selects
     * them (across lines and on into the next such component, as a chat's messages), Ctrl or Command+C copies them, and

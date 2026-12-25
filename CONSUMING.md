@@ -1039,9 +1039,9 @@ ui.event.pointer.down.attach(_ => session.extend())
 For reflow, check a screen at 320 across (`ui.size.width @= 320.0` in a test, or a browser window that narrow): what
 the screen shows then must not run past its edges, and EveryUI's dialogs, menus, toasts and pickers fit. The device's
 text size never leaves the app under 320 across (`UiScale.narrowest`). For target size, `target` holds a clicked part
-to 24 by 24 or 24 apart (WCAG 2.5.8, AA); EveryUI's glyph buttons, check boxes and chips are larger, and on the web
-a finger's tap a little outside one still reaches it (`tapSlop`), so a phone's 44 is met where the layout has no
-room for it drawn.
+to 24 by 24 or 24 apart (WCAG 2.5.8, AA); EveryUI's glyph buttons, check boxes and chips are larger, and on the
+web, Android, an iPhone and an iPad a finger's tap a little outside one still reaches it (`tapSlop`), so a phone's 44 is
+met where the layout has no room for it drawn.
 
 Names and roles come by default. An app's own component that takes the focus and hears a click (a plain
 `Container`, or a kind of the app's) is a button to a screen reader, with no `semantics` of its own. It is named
@@ -3790,6 +3790,10 @@ are: an "Ignore" on a question, say. A press runs the action, and an action with
 forward arrow on the message goes onto them first, the arrows along them, and on past the last onto the buttons
 beside the message; back from the first, Up, Down, Escape or Back go back to the message. One that takes itself away
 (Ignore, which sets the question aside) leaves the focus on the message.
+
+On a device pressed by a finger alone (a phone, a tablet) they are drawn as small, but stand 12 apart rather than 4, with
+8 more over and under them, so each answers a tap 44 high (`tapSlop`), and those that do not fit the bubble's widest go on
+to another line. With a mouse they are as they always were.
 
 ```scala
 reply.attention @= Some(Attention.asking)
@@ -9516,6 +9520,18 @@ Android television keeps the whole screen with no bars, as before. A browser kee
 and a desktop window, a Roku and an Apple TV have none, so the safe area is nothing there.
 An iPhone or an iPad is laid out inside its safe area as an Android phone is (see The Apple TV).
 
+The picture behind a `ScreenManager`'s screens (`UIScreen.background`, `Theme.backgroundImage`), the washes of its
+`treatment` and the root's own ground (`ui`'s background colour or gradient) go on behind the bars and round a cutout, on
+an Android phone or tablet, an iPhone and an iPad: one picture over the whole window (0.1.115). They are laid out over
+the window, so a picture cropped to fill it is centred, or set by `alignX` and `alignY`, in the window rather than in
+the safe area, and stays where it is as a keyboard comes up. Everything else, the screens, dialogs, toasts and touches,
+is laid out inside the safe area and cut to it as before. Nothing of it changes where there is no picture and no wash,
+where a dialog's sheet is over the screen (its colour is behind the bars, as above), or on a screen whose `container` has
+an opaque `backgroundColor` (a player's black): what is behind the bars is then as it was before. A screen that covers the
+picture some other way, with a picture or an opaque layer of its own inside its container, gives that container the
+colour too, or `background @= Some("")` and no treatment. What an app puts in `ui` itself, over the screens (a loading
+cover, a dimming layer), covers the safe area alone. `demo=edges` shows each.
+
 | Platform | The app depends on | and adds itself |
 |---|---|---|
 | desktop | `"com.outr" %% "everyui-desktop" % everyuiVersion.value` | `EveryUILibraries.javafx()` |
@@ -11008,9 +11024,11 @@ the release's numbers (`2.0.0` of `2.0.0-SNAPSHOT`) and the build's number, whic
 On an iPhone or an iPad the app is laid out inside the safe area (see "A phone's screen" above): the root is placed
 inside what the status bar, the Dynamic Island or the camera, the home indicator and the rounded corners leave, at each
 rotation and each split-view or Slide Over size (`Platform.onResize` tells the app), `Platform.screenWidth()` and
-`screenHeight()` are its size and `safeArea()` says what was taken. Round it is the root's own ground, and the status
-bar's words are dark or light against it. The Info.plist template lets an iPhone turn to either landscape and an iPad
-to all four. An Apple TV keeps its whole screen, as a Roku does: its overscan margins are the app's to keep.
+`screenHeight()` are its size and `safeArea()` says what was taken. Round it is the root's own ground, with a
+`ScreenManager`'s picture and washes over it where there are any, and the status bar's words are dark or light against
+the ground (or against a dialog's sheet, over a picture). The Info.plist template lets
+an iPhone turn to either landscape and an iPad to all four. An Apple TV keeps its whole screen, as a Roku does: its
+overscan margins are the app's to keep.
 
 `Platform.onError(f)` (and `onUncaught`, which `everyui.error.Errors` listens through) hears every error nothing caught,
 as a Roku's does: one thrown out of a handler the platform calls (a key, a touch, a frame, a timer, a request, a socket,
@@ -14252,9 +14270,15 @@ two reaches overlap the nearer centre takes the tap, and a tap on something else
 button, a row) stays its own unless that holds the control, as a row holds its menu's glyph. A mouse's and a pen's
 clicks land exactly where they did. `IconButton`, `SendButton`, `Button`, `DialogButton`, `Link`, `Checkbox`, `Switch`,
 `Choice`, `SegmentChip`, `ColorSwatch`, a `TabItem`'s close, a `SearchField`'s clear, `ScaleControl`'s parts, a
-`MenuCell` and the composer's suggestion chip have it; an app's own small control sets it. It is the web's, where a
-click a finger made is taken to the control; Android finds the view a touch lands on itself, the desktop hears a touch
-screen's taps as the mouse, and a Roku and an Apple TV have no fingers on the app.
+`MenuCell` and the composer's suggestion chip have it; an app's own small control sets it. It is so on
+the web, Android, an iPhone and an iPad: the touch goes to what is under the finger as ever, so scrolls, swipes, drags
+and long presses are as they were, and only the click a tap ends in is taken to the control, judged where the finger
+went down. A control that is covered, scrolled out of sight or, on Android, `disabled` is not reached. The desktop hears
+a touch screen's taps as the mouse, and a television has no finger on the app.
+
+The reach needs room to be of use: leave 8 or more between small controls side by side, and 16 between lines of them,
+where the device has a finger and no mouse (`Platform.touchSupport() && !Platform.pointerSupport()`), as a message's own
+actions do.
 
 ```scala
 val star = new Container { size.width @= 24.0; size.height @= 24.0; tapSlop @= true }

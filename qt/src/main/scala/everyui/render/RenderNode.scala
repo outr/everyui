@@ -459,6 +459,8 @@ class RenderNode(val sg: Long, val kind: Int) {
   def setTint(hex: String): Unit = words(Ids.Tint, hex)
 
   def setTouchDrags(on: Boolean): Unit = ()
+  /** Drawn past the edges of the screen, to the window's: there is nothing past them here (`Platform.windowBox`). */
+  def setPastScreen(on: Boolean): Unit = ()
   def setTouchScrolls(on: Boolean): Unit = ()
   def setScrolled(at: Double, furthest: Double): Unit = ()
   /** Its words, and those under it, selected by a drag (a double click's word, a third click's words, Shift and a click

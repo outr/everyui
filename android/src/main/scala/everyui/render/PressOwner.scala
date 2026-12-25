@@ -9,7 +9,9 @@ import everyui.event.PointerKind
   * dialog, and came up on the dialog is not a click on the sheet, outside the dialog, and does not close it. (One that
   * went down in the dialog is the dialog's from the start, and never reaches the sheet.) */
 private[render] object PressOwner {
-  private val clickers = java.util.Collections.newSetFromMap(new java.util.WeakHashMap[View, java.lang.Boolean]())
+  // (marked off the main thread too, by what is built there)
+  private val clickers = java.util.Collections.synchronizedSet(
+    java.util.Collections.newSetFromMap(new java.util.WeakHashMap[View, java.lang.Boolean]()))
 
   /** Whether a node that hears the pointer kinds `heard` takes a touch that lands on it as its own: it answers a click
     * or a long press, follows the pointer as it moves or to its lift, or `drags` (a scroll, a slider, a pinch). One that
@@ -21,6 +23,8 @@ private[render] object PressOwner {
 
   /** `view` answers clicks. */
   def mark(view: View): Unit = clickers.add(view)
+  /** Whether `view` answers clicks (`mark`). */
+  def clicked(view: View): Boolean = clickers.contains(view)
 
   /** Whether the touch on `view` came up, at `rawX`, `rawY` on the screen, on something in it that answers a click. */
   def elsewhere(view: View, rawX: Float, rawY: Float): Boolean = view match {

@@ -587,7 +587,11 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     else if (item eq MessageView.repliesItem) (messageLook.repliesGap, messageLook.endGap)
     else if (item eq MessageView.reactionsItem) (messageLook.gap, 0.0)
     else if (item eq MessageView.metaItem) (messageLook.metaGap, messageLook.endGap)
-    else if (item eq MessageView.actionsItem) (messageLook.endGap, messageLook.endGap)
+    else if (item eq MessageView.actionsItem) {
+      // (under a finger, room for the reach of each above and below it: `actionRow`)
+      val room = messageLook.endGap + (if (acting.nonEmpty && fingers) MessageView.fingerRoom else 0.0)
+      (room, room)
+    }
     else (messageLook.gap, 0.0)
 
   // each place under the bubble under the one before it (where that shows), and the view as tall as the last: bound
@@ -774,6 +778,8 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
     watch()
   }
 
+  // whether the device is pressed by a finger alone, asked only by a message with actions
+  private lazy val fingers: Boolean = Platform.touchSupport() && !Platform.pointerSupport()
   // the app's actions under the rest, made while it has some, and made again as they change
   private var acting: Option[Container] = None
   private def acts(list: List[MessageAction]): Unit = if (ownsUnder(MessageView.actionsItem)) {
@@ -815,10 +821,19 @@ class MessageView(m: ChatEntry.Message, leads: Boolean, width: => Double, now: V
       if (i < buttons.length - 1) b.exitFocus(forward, buttons(i + 1))
       else b.exitAction(forward, () => onwardFrom("actions"))
     }
-    val row = Row(messageLook.gap, middle = true)()
+    val row = if (fingers) new Container else Row(messageLook.gap, middle = true)()
     row.children ++= buttons
     // the glyph of the first in line with the bubble's edge, the buttons' padding past it
     val pad = (if (spot.edge == Edge.End) 1.0 else -1.0) * (if (Direction.rtl()) -1.0 else 1.0) * messageLook.smallPoints * 1.1
+    // Under a finger they stand further apart, and go on to another line where they do not fit: small as they are
+    // drawn, a tap reaches each past its edges (`Component.tapSlop`), and has room to be one's and not its neighbour's.
+    if (fingers) {
+      val gap = math.max(messageLook.gap, MessageView.fingerGap)
+      row.layout @= Some(everyui.layout.FlowLayout(gap, MessageView.fingerRoom * 2.0))
+      // (a hair over their run, so what adding it up rounds off never wraps the last)
+      row.size.width := math.min(rowsLook.widest(width) + math.abs(pad),
+        buttons.foldLeft(0.01 - gap)((w, b) => w + b.size.width() + gap))
+    }
     row.position.left := underAt(row.size.width()) + pad
     row
   }
@@ -1021,6 +1036,10 @@ object MessageView {
     }
   }
 
+  /** Under a finger, the space between a message's actions along their line, and the room kept over and under each line
+    * of them for a tap a little off it: 28 tall as they are drawn, they are 44 to a finger with it. */
+  val fingerGap: Double = 12.0
+  val fingerRoom: Double = 8.0
   /** How tall a reaction's pill is. */
   val pillHeight: Double = 24.0
   /** Space between the bubble (or the words under it) and its answers' chips (`ChatEntry.Message.replies`). */

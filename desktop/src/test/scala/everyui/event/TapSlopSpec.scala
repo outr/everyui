@@ -55,6 +55,24 @@ class TapSlopSpec extends AnyWordSpec with Matchers {
       TapSlop.retarget(42.0, 40.0, two, Vector(true, true), Some(0)) shouldBe Some(1)
       TapSlop.retarget(42.0, 40.0, two, Vector(true, false), Some(1)) shouldBe Some(0)
     }
+    "be as far from a control as from its centre, and -1 out of its reach" in {
+      TapSlop.distance(112.0, 112.0, 100.0, 100.0, 24.0, 24.0) shouldBe 0.0
+      TapSlop.distance(115.0, 108.0, 100.0, 100.0, 24.0, 24.0) shouldBe 5.0
+      TapSlop.distance(112.0, 136.0, 100.0, 100.0, 24.0, 24.0) shouldBe 24.0
+      TapSlop.distance(112.0, 136.5, 100.0, 100.0, 24.0, 24.0) shouldBe -1.0
+      TapSlop.distance(0.0, 0.0, 0.0, 0.0, 0.0, 0.0) shouldBe -1.0
+    }
+    "be a small control's inside the row or the list that holds it, and not beside another that answers" in {
+      // a message's two actions, 28 tall and 12 apart, in a list that answers clicks itself: the list holds them, so
+      // both are open to a tap 8 over one, and one between them, out of either's width, is the list's
+      val actions = Vector((20.0, 100.0, 80.0, 28.0), (112.0, 100.0, 90.0, 28.0))
+      val open = Vector(true, true)
+      TapSlop.retarget(60.0, 92.0, actions, open, None) shouldBe Some(0)
+      TapSlop.retarget(150.0, 136.0, actions, open, None) shouldBe Some(1)
+      TapSlop.retarget(106.0, 114.0, actions, open, None) shouldBe None
+      // on a reaction over them, which holds neither, it is the reaction's
+      TapSlop.retarget(60.0, 92.0, actions, Vector(false, false), None) shouldBe None
+    }
     "never reach a control that is not drawn" in {
       TapSlop.pick(0.0, 0.0, Vector((0.0, 0.0, 0.0, 0.0))) shouldBe None
       TapSlop.pick(3.0, 3.0, Vector((0.0, 0.0, 0.0, 0.0), glyph)) shouldBe None
