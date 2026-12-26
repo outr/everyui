@@ -1,22 +1,45 @@
 package everyui.render
 
 import everyui.async.Task
-import everyui.file.{PickedFile, SaveResult}
-import everyui.tvos.{uiPictureHold, uiPictureRelease}
+import everyui.file.{FileTypes, PickedFile, SaveResult}
+import everyui.tvos.{uiFilePick, uiFileRead, uiPictureHold, uiPictureRelease}
 
-/** Files from the person (`everyui.file.Files`). A remote has no picker and nothing is dragged onto a television, so
-  * this platform offers neither: a pick answers at once with nothing, and no drop ever comes. Nor is there anywhere
-  * for the person to save a file to, so a save fails at once. */
+/** Files from the person (`everyui.file.Files`). An iPhone and an iPad open the system's pickers, which ask no leave as
+  * they hand over only what is chosen: the photo library (PHPickerViewController) for pictures and videos alone, Files
+  * (UIDocumentPickerViewController) for anything else. What is chosen is copied into the app's own temporary directory,
+  * a photo kept as HEIC given as JPEG, as a browser there gives it, and read from it when its bytes are asked for. An
+  * Apple TV's remote has no picker, so a pick there answers at once with nothing.
+  *
+  * Nothing is dragged onto the app here, and there is nowhere for the person to save a file to, so no drop ever comes
+  * and a save fails at once. */
 object FileAccess {
-  def pickable(): Boolean = false
+  def pickable(): Boolean = !Platform.tv()
 
   def droppable(): Boolean = false
 
-  def pick(types: List[String], multiple: Boolean, done: List[PickedFile] => Unit): Unit = done(Nil)
+  def pick(types: List[String], multiple: Boolean, done: List[PickedFile] => Unit): Unit =
+    if (!pickable()) done(Nil)
+    else {
+      var files: List[PickedFile] = Nil
+      uiFilePick(types.map(t => t.trim.toLowerCase).mkString("\n"), multiple,
+        (name: String, mime: String, size: Double, address: String) => {
+          files = files :+ picked(name, mime, size, address)
+        }, () => done(files))
+    }
+
+  /** A file chosen, as the shared layer takes one: read, whole or a piece, off the main queue from the app's copy. */
+  private def picked(name: String, mime: String, size: Double, address: String): PickedFile = {
+    val kind = if (mime.isEmpty) FileTypes.of(name) else mime
+    val bytes = Task.async[Array[Byte]](done => uiFileRead(address, 0.0, -1, done))
+    val pieces = (offset: Long, length: Int) =>
+      Task.async[Array[Byte]](done => uiFileRead(address, offset.toDouble, length, done))
+    PickedFile(name, size.toLong, kind, bytes, if (kind.startsWith("image/")) Some(address) else None, Some(pieces))
+  }
 
   def onDrop(node: RenderNode, over: Option[everyui.file.DropPoint] => Unit, dropped: everyui.file.FileDrop => Unit): Unit = ()
 
-  /** Done with a picture held in memory (`source`); nothing is held for a picked file's `preview` here. */
+  /** Done with a picture held in memory (`source`, a snapshot's `preview`). A picked file's `preview` is the app's copy
+    * of it, which its bytes are still read from: that goes as the app next starts. */
   def release(preview: String): Unit = uiPictureRelease(preview)
 
   /** A picture's bytes held in memory where that is asked, at an address an image view shows; nothing else is shown from

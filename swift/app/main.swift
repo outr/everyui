@@ -26,6 +26,13 @@ final class RootViewController: UIViewController {
         scroll.allowedScrollTypesMask = .all
         scroll.allowedTouchTypes = []
         view.addGestureRecognizer(scroll)
+        #elseif os(tvOS)
+        // a finger moved over the remote's touch surface (RemoteSwipe), which tvOS tells as touches and never as presses:
+        // its own focus engine alone makes moves of them, and the app has none of its views in that
+        let swipe = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
+        swipe.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+        swipe.cancelsTouchesInView = false
+        view.addGestureRecognizer(swipe)
         #endif
     }
 
@@ -124,10 +131,34 @@ final class RootViewController: UIViewController {
     }
     #endif
 
+    #if os(tvOS)
+    private var swipe = RemoteSwipe()
+
+    /// The remote's touch surface, a gesture spanning the view from one edge of it to the other whatever the remote.
+    @objc func swiped(_ pan: UIPanGestureRecognizer) {
+        let size = view.bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        let by = pan.translation(in: view)
+        switch pan.state {
+        case .began, .changed:
+            if pan.state == .began { swipe.begin() }
+            uiSwiped(swipe.moved(Double(by.x / size.width), Double(by.y / size.height)))
+        case .ended:
+            let speed = pan.velocity(in: view)
+            uiSwiped(swipe.ended(Double(speed.x / size.width), Double(speed.y / size.height)))
+        default: swipe.stop()
+        }
+    }
+    #endif
+
     /// Whether the app took the Menu press being held: its release is the app's too, or tvOS would leave the app on it.
     private var menuTaken = false
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        #if os(tvOS)
+        // (a thumb slides a little as it presses: the rest of its movement is not a swipe)
+        swipe.stop()
+        #endif
         if presses.contains(where: { uiKeyEvent($0, true) }) {
             if presses.contains(where: { $0.type == .menu }) { menuTaken = true }
         } else {

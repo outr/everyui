@@ -10,8 +10,8 @@ import everyui.date.LocalClock
   *
   * `read(offset, length)` reads a piece of it, for a file too big to hold whole (an upload of gigabytes sent in pieces):
   * the platform's own reader where it has one (`pieces`: the web's Blob slice, the desktop's and Qt's positioned read,
-  * Android's document descriptor), else `bytes` read whole and the piece taken from it (a paste's picture, already
-  * held).
+  * Android's document descriptor, an iPhone's copy of it), else `bytes` read whole and the piece taken from it (a
+  * paste's picture, already held).
   *
   * {{{
   *   Files.pick(List("image/\*", ".txt")).map(_.foreach(f => f.bytes.map(b => upload(f.name, b)).start())).start()

@@ -701,6 +701,14 @@ header.focusTravel @= FocusTravel((box, way, from) =>
 
 Tab and Shift+Tab move the focus through the screen in tree order.
 
+### An Apple TV remote's swipes (0.1.122)
+
+A finger swiped over the Siri Remote's clickpad moves the focus as the clickpad's edges pressed do: each step is an
+arrow (`ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`) handed to the app as a press's is, so a layout's exits
+and a screen's own `Key` handling need nothing more. The first step comes about a seventh of the way
+over, each further one the same way a fifth, and a quick flick goes on by one or two after the finger lifts. A press
+during a swipe ends it, so a click never moves the focus as well. Before 0.1.122 only presses were heard.
+
 ### Two focus models: a remote's and a pointer's
 
 Where a remote moves the focus (`Platform.remoteNavigation()`: Roku, Apple TV, Android TV, a TV browser, the desktop
@@ -4787,8 +4795,9 @@ Composer.draftActions.add(ActionProvider("held", q => q.held.toList.flatMap(h =>
 
 ### Files (`everyui.file`)
 
-Files from the person, on the web, the desktop and Android: the platform's own picker, and files dragged onto a
-component from outside the app. A Roku and an Apple TV have neither (`Files.pickable`, `Files.droppable` are false).
+Files from the person: the platform's own picker, on the web, the desktop, Android and, from 0.1.122, an iPhone and an
+iPad (`Files.pickable`), and files dragged onto a component from outside the app, on the web, the desktop and Android
+(`Files.droppable`). A Roku, an Apple TV and an Android TV have neither.
 
 ```scala
 import everyui.file.Files
@@ -4823,6 +4832,29 @@ def send(f: PickedFile, at: Long): Unit = f.read(at, 32 * 1024 * 1024).map { pie
 
 `FileTypes.accepts(types, name, mime)` says whether a
 file is among the web's `accept` words ("image/*", "text/plain", ".md").
+
+**What a pick opens**, `Files.pick(List("image/*"), multiple = false)` for a photo, say. It answers an empty list where
+nothing was chosen. Start it in the press's own handler, with nothing waited for first: a browser opens its picker only
+from a press.
+
+- **Web**: the browser's own picker, from a file input. On an iPhone or an iPad that is Safari's menu of the photo
+  library, the camera and Files, and a photo from the library comes as a JPEG though it is kept as HEIC, unless `types`
+  names HEIC; one chosen in Files, or on any other browser, may come as it is (`mime` is `image/heic`), which only
+  Safari shows. A pick closed with nothing chosen answers from Safari 16.4, Chrome 113 and Firefox 91 on. A browser
+  before them says nothing of it, so there the pick is answered, with nothing, once the next one opens: leave no spinner
+  waiting on it.
+- **Desktop**: the system's file chooser, filtered by the extensions `types` covers.
+- **Android**: the system's document picker (ACTION_OPEN_DOCUMENT), with no permission; a press on Back answers with
+  nothing. A HEIC photo comes as HEIC, which Android shows from version 9; `Snapshot.fitted` makes a PNG of it. Not on an
+  Android TV.
+- **iPhone, iPad** (0.1.122): the photo library (PHPickerViewController) where `types` are all pictures and videos, and
+  Files (UIDocumentPickerViewController) for anything else and for no types at all: neither asks leave or needs a purpose
+  string in the Info.plist, since the app gets only what is chosen. A HEIC picture comes as a JPEG named `.jpg`, from
+  either, unless `types` names HEIC. The app keeps a copy of each file in its temporary directory, which `bytes`
+  and `read` read, until it is next launched. The pick answers once every file is copied, a photo that is only in iCloud
+  fetched first, so it can take a while after the picker closes. Read a video by pieces (`read`): `bytes` holds sixteen
+  times a file's size and more in memory there. `Composer`'s attach button shows on them now, as it follows
+  `Files.pickable`.
 
 **Saving.** `Files.save(bytes, name, mime)` hands the person a file to keep, and `Files.saveUrl(url, name, mime)` what a
 URL answers with; `mime` is an `Option` (by the name's extension when None). Each answers a `Task[SaveResult]`:
@@ -4929,9 +4961,10 @@ address an `ImageView` shows it from (the web's object URL goes with `Files.rele
 
 ```scala
 import everyui.capture.Snapshot
+import everyui.render.Platform
 
 // a feedback form's screenshot, sent as a part
-if (Snapshot.supported) Snapshot.window().map(_.foreach { shot =>
+if (Platform.screenshots) Snapshot.window().map(_.foreach { shot =>
   Network.http(HttpCall.multipart("/feedback", List(FormPart.text("note", note()),
     FormPart.file("screenshot", "screenshot.png", shot.png, shot.mime)))).start()
 }).start()
@@ -4939,6 +4972,19 @@ if (Snapshot.supported) Snapshot.window().map(_.foreach { shot =>
 // a chart exported crisp at three times its size, straight from its figures
 Snapshot.drawing(chart, scale = 3.0, background = Some(Theme.surface())).map(_.foreach(_.save("chart.png").start())).start()
 ```
+
+**A screenshot of the app, on every platform (0.1.122).** `Platform.screenshots` (a Boolean, the same as
+`Snapshot.supported`) says whether this platform can take a picture of the app's own window: true everywhere but a Roku.
+`Snapshot.window()` takes it on all of them. Take it before the feedback form opens, or the form is what it shows.
+`Platform.screenshot()` answers at once instead, with the PNG in base64 at the screen's own pixels and no more than 1920
+across, on Android, the desktop, Qt, an iPhone, an iPad and an Apple TV; the frame waits while it is written, and it is
+`""` on the web (whose picture takes a moment, so `screenshots` is true there and this is empty) and a Roku.
+
+Nobody is asked for leave, and only what the app itself draws is in it: never the screen, another app, the on-screen
+keyboard or a picker of the system's. A secure field shows its dots (empty on an iPhone, whose own pictures leave it out); a password the person has chosen to show is shown, as
+is everything else on the screen, so show the person the picture before sending it. An Android window the app marked secure
+(`FLAG_SECURE`, which EveryUI never sets itself) answers None and `""`. EveryUI logs nothing of a picture.
+`demo=screenshot` in the example app takes one and shows it.
 
 A component is drawn as it is laid out, over the colour behind it (the nearest solid background round it, else the
 window's), whatever lies over it on the screen; a scroll inside it shows what it has scrolled to. `Snapshot.drawing(d)`
@@ -4962,16 +5008,29 @@ It answers None where nothing was drawn.
   second. What the browser will not let the page read is left out, drawn as nothing: a picture of another origin that
   does not allow the page to read it (CORS: `Access-Control-Allow-Origin`), a video whose frame cannot be read (another
   origin's without CORS, or protected), and an embed or web view (another page). Scroll bars of the page's own scrolls
-  are left out. Faces are carried from the page's `@font-face` rules and the faces the app registered (of a face in
-  slices by script, the Latin ones, and the rest where the words go beyond Latin); a style sheet of another origin is
-  read again where it allows that, and a face that cannot be read falls back to the system's.
+  are left out. A password is not copied: dots stand in for it. A picture whose server has not answered in ten seconds is
+  left out (0.1.122). Safari draws the copy before the pictures and faces in it are ready, so there it is drawn again, a
+  tenth of a second apart, until it stops changing (0.1.122). Faces are carried from the page's `@font-face` rules and the
+  faces the app registered (of a face in slices by script, the Latin ones, and the rest where the words go beyond Latin);
+  a style sheet of another origin is read again where it allows that, and a face that cannot be read falls back to the
+  system's.
 - **Desktop**: JavaFX draws the node, or the scene's root, into an image (`Node.snapshot`) at the scale, over the colour
   behind it; the PNG is written on a thread of its own. A JavaFX popup window (a system tooltip) is not in the window's.
+- **Qt**: under the quick renderer the window is taken as Qt Quick draws it, with web guests and players in it, where
+  `scale` is no more than the screen's own (0.1.122); at a larger one, for a component, and under raster, the layer's
+  widgets are drawn, sharp at any scale, which leaves web guests and players out. A popup in a window of its own is not in
+  the window's.
 - **Android**: the window is copied from what the display shows (PixelCopy), video and hardware layers with it; a
   component's views are drawn into a bitmap of their own, a TextureView's frame drawn in where it is. A SurfaceView's
   picture (a video on its own plane) never passes through the app's drawing, so it is not in a component's picture,
   only the window's.
-- **Roku, Apple TV**: nothing is taken (`supported` and `drawable` are false), and each answers None.
+- **iPhone, iPad, Apple TV** (0.1.122): UIKit draws the window, or the component's view, again (`drawHierarchy`), and the
+  PNG is written off the main queue. A video played by VLCKit may be left out, with the ground where it was. None while the
+  app is in the background. `drawable` is false: a drawing's figures and `fitted` answer None. There is nowhere to `save` a
+  picture; `preview` shows it, held in memory.
+- **Roku**: nothing is taken (`supported` and `drawable` are false), and each answers None. SceneGraph gives a channel none
+  of its pixels back; `GetPng` is an roBitmap's or an roScreen's, which hold only what a channel draws into them itself,
+  and the screenshot on the installer's page is a developer's.
 
 ### Clipboard (`everyui.clipboard`)
 
@@ -9140,6 +9199,31 @@ off, at half and at full; `clarity=` and `night=` start it there, `db=` sets a c
 walks clarity on and off, then night mode, both, and neither, every four seconds, and `muted=1` plays it muted (still
 measured where it is decoded here).
 
+## A view that outlives its row (`CarriedOver`, 0.1.122)
+
+A row made again is taken apart first, with all that is in it, and a video in it made anew: a second player, the film from
+its start, and nothing drawn until its first frame. A transcript does so with a message drawn from the phone's own copy and
+then from the server's. `CarriedOver` keeps the view for the same place instead, playing on:
+
+```scala
+def film(message: String, address: String, across: Val[Double]): Component =
+  CarriedOver("film " + message + " " + address, again = (v: VideoView) => v.size.width := across()) {
+    val v = new VideoView
+    v.muted @= true
+    v.loop @= true
+    v.source @= address
+    v.size.width := across()
+    v
+  }
+```
+
+- The first time for a key the view is made. While it lives, the same key gives the same view, with `again` run on it. Bind
+  what belongs to the row (its width, its message) in both, as above: the old row's goes with the old row.
+- When what holds it is taken apart, however deep it is, the view is taken out and kept for a second. Asked for in that
+  time it goes on; otherwise it is taken apart, its player let go. `dispose()` on the view itself is for good, at once.
+- A key is one place on the screen. The same film in two places wants two keys: asked for twice, a view moves to whoever
+  asked last. Any component can be carried over, its children with it.
+
 ## Trick-play thumbnails (`VideoView.thumbnails`, `TrickPlayThumb`)
 
 A scrubber of the app's own shows where it is with a thumbnail of the picture there, as the stores ask of anything
@@ -10407,6 +10491,10 @@ it) holds its guests back as long, though no longer any more than that.
   gradient shows as the average of its stops, so `MonacoEditor(transparent = true)` over a photo shows its box's colour
   on Qt's raster renderer. Under the quick renderer (0.1.80) the guest is an item in the scene graph and its page is
   clear: what lies under it shows, the photo included.
+- From 0.1.122 a `WebView`, an editor, a Terminal and a call's picture on the Qt desktop never show anything but their own
+  page: where Qt WebEngine has let the page's picture go (the window covered, minimised or on another workspace, on
+  Wayland), the box shows its ground (what is behind it where it is clear) and the page draws again by itself, usually
+  within a few frames. An app that made its embeds a pixel smaller and back to have them drawn again can stop.
 - An embed's picture does not take the effects of the boxes it is in (opacity, blur, turning) on Qt, as before.
 - The pointer and the wheel over an embed belong to its guest. The layer used to take them, so Monaco placed no caret
   on a click, never scrolled, and, never focused by a click, took no typing. The app still hears a press on the embed.

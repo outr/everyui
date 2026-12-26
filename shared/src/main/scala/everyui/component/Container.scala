@@ -11,6 +11,8 @@ class Container(node: RenderNode = Nodes.container()) extends Component(node) {
 
   override def dispose(): Unit = if (!takenApart) {
     watchedBy = Nil
+    // (before anything of it goes: a backend may let its node go with all that is in it)
+    CarriedOver.takeOut(this)
     val held = children()
     // itself first: its children then leave a container already taken apart and bound to nothing, which is not
     // measured, laid out or sized again for them (ContainerFeature). Taken apart after them, the going of each shrank

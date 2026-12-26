@@ -1345,8 +1345,14 @@ object Platform {
   /** Turns cut off by the platform (a Roku's): none here. */
   def turnsCutOff(): Int = 0
 
-  /** What the app is showing, as a PNG in base64: nothing here can take one. */
-  def screenshot(): String = ""
+  /** Whether this platform can take a picture of the app's own window (`everyui.capture.Snapshot`): UIKit draws it, with
+    * no leave to ask. */
+  def screenshots: Boolean = SnapshotAccess.supported()
+
+  /** What the app is showing, as a PNG in base64, no more than 1920 across; "" where it cannot be had (the app in the
+    * background). Its own window, never the screen, the keyboard or another app. Taken and written at once, so a frame
+    * waits for it: `Snapshot.window()` writes it off the thread that draws. */
+  def screenshot(): String = uiScreenshot()
 
   // VLCKit plays every codec, in software where the device has no decoder for it, in every container it opens
   def decodes(codec: String): Boolean = true

@@ -74,6 +74,18 @@
 #endif
 #include <functional>
 
+#include <QMutex>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#include <QSGImageNode>
+#include <QSGNode>
+#include <QSGRendererInterface>
+#include <QSGTexture>
+#include <atomic>
+#include <cstdio>
+#include <iterator>
+#include <utility>
+
 #include "everyui_qt_view.h"
 
 namespace eui {
@@ -239,6 +251,7 @@ protected:
 };
 
 struct Follow;
+struct Kept;
 
 // a guest: its view and page once its node has been shown (none until then), what it loads, and what waits for it
 struct Guest {
@@ -267,6 +280,12 @@ struct Guest {
   // loaded, then black), and whether the load asked for last has begun (its end alone is told: `loaded`)
   QColor ground = QColor(Qt::black);
   bool started = false;
+  // under the quick renderer: what is known of its page's picture (`Kept`), its ground before its page had loaded (the
+  // theme's), whether a frame is being asked of its page (`mend`), whether its picture's loss was said, and a spec's
+  // hold on the asking (eui_web_lose)
+  std::shared_ptr<Kept> kept;
+  QColor first = QColor(Qt::transparent);
+  bool mending = false, saidLost = false, unmended = false;
   // a box a call draws a picture in (`eui_web_tile`): its page one the call's page opened, given to it as it opens
   bool isTile = false;
   bool shown = false;   // (a tile: its node said shown, EUI_WEB_CALL 5, once)
@@ -1541,6 +1560,285 @@ void begun(uint64_t id) {
   if (Guest *g = guests.value(id)) g->started = true;
 }
 
+// ---- a page's picture its own (DESIGN.md: "Embeds on Quick") -------------------------------------------------------
+// Qt WebEngine draws a page through an item of its own (its delegate) whose paint node holds a texture of a name OpenGL
+// gave it, let go of by its name while the node still draws with it: as the window stops being seen (hidden, minimised,
+// and on Wayland merely covered or on another workspace, where no frame is asked of it for a tenth of a second) the
+// delegate lets its picture go, the scene graph and its nodes staying; and as a new frame comes whose picture cannot be
+// taken. Seen again with no new frame, the node draws with a name that is nobody's (black) or was given since to the next
+// texture made, a text's words as a rule: Voidcraft's email page showed a date from the header above it, blown up to
+// fill its box, until the pointer moved over it (2026-12-26; GNOME on Wayland, Qt 6.12.1). Put in the window from out
+// of it with no new frame it has no node at all, and draws nothing.
+//
+// So each delegate is given an item of the layer's (KeptItem), which draws nothing and whose paint node stands beside
+// the delegate's own in the scene graph, where public API reaches it. As the window has synced, before anything is drawn,
+// each is looked at (`checked`): a texture whose name is gone, or is another guest's by now, is taken from the node and
+// a pixel of the guest's ground drawn in its place, in that very frame; and the page is then asked for a frame (`mend`).
+// Under OpenGL alone, whose names are used again; nothing is asked or drawn for a guest whose picture is there.
+
+// what a delegate's node and its guest say to each other across the two threads, held by both: the item goes on the
+// GUI thread while the render thread may still have its node (as EuiEffectItem::Asked)
+struct Kept {
+  enum Has { Unseen, Nothing, Ground, Own };   // (Unseen: never looked at, as under another graphics API)
+  std::atomic<int> has{Unseen};
+  std::atomic<QRgb> ground{0};       // what stands in for its picture
+  std::atomic<bool> told{false};     // told of having none, until it has one
+  std::atomic<bool> lose{false};     // its texture let go of and its name given to another (eui_web_lose)
+};
+
+void missing(uint64_t id, const std::shared_ptr<Kept> &kept);
+
+class KeptNode;
+// every delegate's node in every window's scene graph, and which of them was last given each name (by the contexts that
+// share it): each window has its own render thread. Never let go, as a node may go after C's statics
+struct KeptNodes {
+  QMutex lock;
+  QList<KeptNode *> all;
+  QHash<std::pair<QOpenGLContextGroup *, GLuint>, KeptNode *> newest;
+};
+KeptNodes &keptNodes() {
+  static auto *nodes = new KeptNodes;
+  return *nodes;
+}
+
+class KeptNode : public QSGNode {
+public:
+  KeptNode(uint64_t id, QQuickWindow *window, std::shared_ptr<Kept> kept) : window(window), id(id), kept(std::move(kept)) {
+    QMutexLocker held(&keptNodes().lock);
+    keptNodes().all.append(this);
+  }
+  ~KeptNode() override {
+    QMutexLocker held(&keptNodes().lock);
+    keptNodes().all.removeAll(this);
+    auto &newest = keptNodes().newest;
+    for (auto it = newest.begin(); it != newest.end();) it = it.value() == this ? newest.erase(it) : std::next(it);
+  }
+  QQuickWindow *const window;   // (which it is in, never read through: it may be let go before its nodes)
+
+  // the window seen no more: the delegate has let go of the texture it made (`releaseResources`), so where it is still
+  // here as the window is seen again its name is not its own, though another window's texture may have been given it since
+  bool stopped = false;
+
+  // the delegate's texture as it is now, and its name noted as this one's where it is a new one
+  void note(QOpenGLContextGroup *group) {
+    image = picture();
+    QSGTexture *t = image ? image->texture() : nullptr;
+    auto *gl = t ? t->nativeInterface<QNativeInterface::QSGOpenGLTexture>() : nullptr;
+    const GLuint now = gl ? gl->nativeTexture() : 0;   // (0 for one Qt Quick has yet to upload)
+    if (t == texture && now == name) return;
+    if (t != texture) {
+      stopped = false;
+      wrapped = now != 0;
+    }
+    texture = t;
+    name = now;
+    if (name) keptNodes().newest.insert({group, name}, this);
+  }
+
+  // the texture kept where it is its own, else the ground in its place
+  void judge(QQuickWindow *w, QOpenGLContext *gl) {
+    if (!image || !texture) return say(Kept::Nothing);
+    if (texture == ground) return say(Kept::Ground);
+    if (!name) return say(Kept::Own);
+    QOpenGLFunctions *f = gl->functions();
+    const bool losing = kept->lose.exchange(false);
+    const GLuint lost = name;
+    if (losing) f->glDeleteTextures(1, &lost);
+    const bool gone = stopped && wrapped;
+    stopped = false;
+    if (!gone && f->glIsTexture(name) && keptNodes().newest.value({gl->shareGroup(), name}, this) == this) return say(Kept::Own);
+    QImage one(1, 1, QImage::Format_ARGB32_Premultiplied);
+    one.fill(QColor::fromRgba(kept->ground));
+    QSGTexture *in = w->createTextureFromImage(one);
+    if (!in) return;
+    // (the delegate's next picture takes its place, and lets it go, as it does its own last)
+    image->setTexture(in);
+    image->setOwnsTexture(true);
+    ground = texture = in;
+    name = 0;
+    if (losing) reuse(f, lost);
+    say(Kept::Ground);
+  }
+
+private:
+  const uint64_t id;
+  const std::shared_ptr<Kept> kept;
+  QSGImageNode *image = nullptr;
+  QPointer<QSGTexture> texture, ground;   // (guarded: a texture made where one was let go is another)
+  GLuint name = 0;
+  // whether the texture came with its name, made by the delegate and only wrapped for Qt Quick, rather than uploaded by
+  // Qt Quick from a picture (Chromium drawing in software), which has none until the frame is drawn and keeps it
+  bool wrapped = false;
+
+  // the delegate's paint node: beside this one's item's node in the delegate's own, the one node there that is
+  // geometry (the rest are items'), and always an image node
+  QSGImageNode *picture() {
+    QSGNode *own = parent();
+    QSGNode *group = own ? own->parent() : nullptr;
+    for (QSGNode *k = group ? group->firstChild() : nullptr; k; k = k->nextSibling())
+      if (k->type() == QSGNode::GeometryNodeType) return static_cast<QSGImageNode *>(k);
+    return nullptr;
+  }
+
+  void say(int has) {
+    kept->has = has;
+    if (has == Kept::Own) kept->told = false;
+    else if (!kept->told.exchange(true))
+      QMetaObject::invokeMethod(qApp, [id = id, k = kept] { missing(id, k); }, Qt::QueuedConnection);
+  }
+
+  // a spec's: a magenta texture given the name just let go of, `lost`. The very name, not whichever OpenGL gives next:
+  // where Qt Quick uploaded the picture itself (Chromium drawing in software) it still holds that name, and lets it go
+  // again after this frame, which would take the ground's texture had that been given it
+  static void reuse(QOpenGLFunctions *f, GLuint lost) {
+    GLuint next = 0;
+    QVarLengthArray<GLuint, 32> others;
+    f->glGenTextures(1, &next);
+    while (next != lost && others.size() < 256) {
+      others.append(next);
+      f->glGenTextures(1, &next);
+    }
+    if (!others.isEmpty()) f->glDeleteTextures(GLsizei(others.size()), others.constData());
+    const uint8_t magenta[] = {255, 0, 255, 255};
+    f->glBindTexture(GL_TEXTURE_2D, next);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    f->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, magenta);
+    f->glBindTexture(GL_TEXTURE_2D, 0);
+  }
+};
+
+// window `w`'s guests looked at, on its render thread as it has synced (its context current, the GUI thread waiting):
+// every new name noted first, so a name let go of by one guest and given to another in the same sync is the other's
+void checked(QQuickWindow *w) {
+  QSGRendererInterface *r = w->rendererInterface();
+  QOpenGLContext *gl = QOpenGLContext::currentContext();
+  if (!gl || !r || r->graphicsApi() != QSGRendererInterface::OpenGL) return;
+  QMutexLocker held(&keptNodes().lock);
+  for (KeptNode *k : std::as_const(keptNodes().all))
+    if (k->window == w) k->note(gl->shareGroup());
+  for (KeptNode *k : std::as_const(keptNodes().all))
+    if (k->window == w) k->judge(w, gl);
+}
+
+// window `w` stops being seen, on its render thread: what its guests' delegates let go of noted
+void unseen(QQuickWindow *w) {
+  QMutexLocker held(&keptNodes().lock);
+  for (KeptNode *k : std::as_const(keptNodes().all))
+    if (k->window == w) k->stopped = true;
+}
+
+// the item in a delegate: nothing to see and nothing to press, there for its node
+class KeptItem : public QQuickItem {
+public:
+  KeptItem(uint64_t id, std::shared_ptr<Kept> kept) : id(id), kept(std::move(kept)) {
+    setFlag(ItemHasContents);
+    setEnabled(false);
+  }
+
+protected:
+  QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override {
+    return old ? old : new KeptNode(id, window(), kept);
+  }
+  void itemChange(ItemChange change, const ItemChangeData &value) override {
+    QQuickItem::itemChange(change, value);
+    static QSet<QQuickWindow *> watched;
+    QQuickWindow *w = change == ItemSceneChange ? value.window : nullptr;
+    if (!w || watched.contains(w)) return;
+    watched.insert(w);
+    connect(w, &QQuickWindow::afterSynchronizing, w, [w] { checked(w); }, Qt::DirectConnection);
+    connect(w, &QQuickWindow::sceneGraphAboutToStop, w, [w] { unseen(w); }, Qt::DirectConnection);
+    connect(w, &QObject::destroyed, [w] { watched.remove(w); });
+  }
+
+private:
+  const uint64_t id;
+  const std::shared_ptr<Kept> kept;
+};
+
+// what stands in for guest `g`'s picture: nothing where it is seen through (what is behind it shows, as it did before its
+// first frame), else the theme's ground, not the black its page is on once it has loaded
+QRgb standIn(const Guest *g) { return g->isPage && !g->clear ? g->first.rgba() : qRgba(0, 0, 0, 0); }
+
+// guest `g`'s delegate given its item, as Qt WebEngine puts one in the view (another with each process its page is in).
+// Its popups' (a `<select>`'s list) go without: made for each opening, and never given the tab's focus
+void keep(Guest *g) {
+  const QList<QQuickItem *> items = g->item->childItems();
+  for (QQuickItem *k : items) {
+    if (!k->inherits("QtWebEngineCore::RenderWidgetHostViewQtDelegateItem") || !k->activeFocusOnTab()) continue;
+    if (k->property("euiKept").toBool()) continue;
+    k->setProperty("euiKept", true);
+    g->kept = std::make_shared<Kept>();
+    g->kept->ground = standIn(g);
+    auto *item = new KeptItem(g->id, g->kept);
+    item->setParent(k);
+    item->setParentItem(k);
+  }
+}
+
+// Guest `g`'s page asked for a frame. Nothing public asks Chromium for one, and it draws only what has changed, so
+// something is: the root element seen through by a thousandth for some frames, an animation of the app's own world,
+// which changes no element, style or size the page can observe but through `getAnimations()`, and no pixel by more than a
+// level. Where three such brought none (a document that runs no script), its view a pixel narrower for a moment, which
+// the page hears as a resize, and which has Chromium make its pictures anew
+void askFrame(Guest *g, int tries) {
+  if (tries < 3) {
+    runApp(g, QStringLiteral("(function () { var e = document.documentElement; "
+                             "if (e && e.animate) e.animate([{opacity: 0.999}, {opacity: 1}], {duration: 80}); })()"));
+    return;
+  }
+  g->item->setWidth(std::max(1.0, g->item->width() - 1));
+  QTimer::singleShot(50, g->item, [id = g->id] {
+    if (Guest *k = guests.value(id); k && k->item && k->host) k->item->setWidth(k->host->width());
+  });
+}
+
+// whether guest `g` is without its page's picture, once its page has loaded or where it had one
+bool lacks(const Guest *g) {
+  return g->kept && (g->kept->has == Kept::Ground || (g->kept->has == Kept::Nothing && g->loaded));
+}
+
+// guest `id` without its picture: a frame asked for, and again after longer each time, five times at most
+void mend(uint64_t id, int tries) {
+  Guest *g = guests.value(id);
+  if (!g) return;
+  g->mending = false;
+  if (!g->item || !lacks(g) || g->unmended) return;
+  // (out of sight, or of no size, Chromium draws nothing: asked once it is seen again, `keepSeen` and the next sync)
+  QQuickWindow *w = g->item->window();
+  if (!w || !w->isExposed()) {
+    g->kept->told = false;
+    return;
+  }
+  if (!g->item->isVisible() || g->item->width() < 1 || g->item->height() < 1) return;
+  if (tries >= 5) {
+    fprintf(stderr, "[everyui] a web guest (%s) has no picture of its page: none came of five asked for\n",
+            qPrintable(g->name));
+    return;
+  }
+  if (g->kept->has == Kept::Ground && !g->saidLost) {   // (once a guest: covering the window may do it each time)
+    g->saidLost = true;
+    fprintf(stderr, "[everyui] a web guest's picture (%s) was let go while it was shown: its ground stands in until "
+            "its page draws again\n", qPrintable(g->name));
+  }
+  g->mending = true;
+  askFrame(g, tries);
+  QTimer::singleShot(100 << tries, [id, tries] { mend(id, tries + 1); });
+}
+
+// guest `id` said to be without its picture (`checked`), shown, sized or loaded: seen to at once where it had one, and
+// where it has had none, once Chromium has had a moment to draw it by itself, as it does
+void missing(uint64_t id, const std::shared_ptr<Kept> &kept) {
+  Guest *g = guests.value(id);
+  if (!g || g->kept != kept || g->mending || !lacks(g)) return;
+  if (kept->has == Kept::Ground) return mend(id, 0);
+  g->mending = true;
+  QTimer::singleShot(250, [id] { mend(id, 0); });
+}
+void keepSeen(uint64_t id) {
+  if (Guest *g = guests.value(id); g && g->kept) missing(id, g->kept);
+}
+
 // a guest's page loaded (or not): the host's channel connected, and what waited for it run; a WebView's told
 // (EUI_WEB_MESSAGE 4), of the load asked for last alone, once it has begun (`started`), so the end of one it replaced,
 // which may come after it was asked for, is not taken for its own
@@ -1571,6 +1869,7 @@ void loaded(uint64_t id, bool ok) {
     if (asked) emitEvent(id, EUI_WEB_MESSAGE, 4, 0, &said);
   } else run(QString::fromUtf8(connect));
   k->loaded = true;
+  keepSeen(id);
   for (const QString &js : k->waiting) run(js);
   k->waiting.clear();
 }
@@ -1715,6 +2014,13 @@ bool makeQuick(uint64_t id, Guest *g, View *v) {
   g->item->setProperty("euiEmbedNode", QVariant::fromValue<qulonglong>(id));
   QObject::connect(g->host, &QQuickItem::widthChanged, g->item, [g] { g->item->setWidth(g->host->width()); });
   QObject::connect(g->host, &QQuickItem::heightChanged, g->item, [g] { g->item->setHeight(g->host->height()); });
+  // its page's picture kept its own (`checked`), its delegate being put in it as its page is first shown
+  QObject::connect(g->item, &QQuickItem::childrenChanged, g->item, [id] {
+    if (Guest *k = guests.value(id); k && k->item) keep(k);
+  });
+  keep(g);
+  QObject::connect(g->item, &QQuickItem::visibleChanged, g->item, [id] { keepSeen(id); });
+  QObject::connect(g->item, &QQuickItem::heightChanged, g->item, [id] { keepSeen(id); });
   // the focus coming into the guest (a click in it) or leaving it said, and the keys then its embed's node's (the
   // layer hands them on to the guest)
   QObject::connect(g->item, &QQuickItem::activeFocusChanged, g->item, [id](bool on) {
@@ -2279,6 +2585,7 @@ void eui_web_clear(uint64_t id, int32_t on) {
   Guest *g = guests.value(id);
   if (!g || !g->isPage) return;
   g->clear = on != 0;
+  if (g->kept) g->kept->ground = standIn(g);
   settle(g);
 }
 
@@ -2288,6 +2595,8 @@ void eui_web_ground(uint64_t id, int32_t rgb) {
   Guest *g = guests.value(id);
   if (!g || !g->isPage) return;
   g->ground = QColor((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff);
+  if (!g->first.alpha() || (rgb & 0xffffff)) g->first = g->ground;   // (black after the first is its loaded page's, a browser's)
+  if (g->kept) g->kept->ground = standIn(g);
   if (!g->clear) grounded(g);
 }
 
@@ -2459,5 +2768,19 @@ int32_t eui_web_plays_known(void) { return playsAnswered ? 1 : 0; }
 // which makes the engine's context: Chromium, its GPU, 0.3 s and more here), then on a turn of its own what it plays
 // asked (`probeStart`). Called on a turn of its own after the first window's first paint (`WebGuest.warm`)
 void eui_web_warm(void) { start(view != nullptr); }
+
+// A spec's: guest `id`'s picture lost as Qt WebEngine loses one, its texture let go of and its name given to a magenta
+// one, and no frame asked of its page (`on` 1), until told to be (0). 1 where the guest has a picture to lose
+int32_t eui_web_lose(uint64_t id, int32_t on) {
+  Guest *g = guests.value(id);
+  if (!g || !g->item || !g->kept || (on && g->kept->has != Kept::Own)) return 0;
+  g->unmended = on != 0;
+  if (on) {
+    g->kept->lose = true;
+    g->item->window()->update();   // (a frame of the window's, no change of any item's)
+    if (QQuickItem *k = g->item->childItems().value(0)) for (QQuickItem *each : k->childItems()) each->update();
+  } else keepSeen(id);
+  return 1;
+}
 
 }  // extern "C"

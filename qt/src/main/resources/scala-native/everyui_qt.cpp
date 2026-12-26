@@ -6625,7 +6625,9 @@ uint8_t *pngOf(const QImage &img, size_t *length) {
 extern "C" {
 
 // a picture of `node` (0: the whole window), `scale` times its size, over the first solid background round it (white
-// where none is), as a PNG the caller gives back with eui_free_bytes; null where it has no size
+// where none is), as a PNG the caller gives back with eui_free_bytes; null where it has no size. A window of the
+// quick renderer's is taken as Qt Quick draws it, with the items raster's widgets do not hold (a web guest's, a
+// player's), where no more is asked than the screen's own pixels; larger, as any other node, the widgets draw it sharp
 uint8_t *eui_snapshot(uint64_t id, double scale, int32_t *width, int32_t *height, size_t *length) {
   Node *n = node(id == 0 ? root : id);
   if (!n) return nullptr;
@@ -6641,12 +6643,24 @@ uint8_t *eui_snapshot(uint64_t id, double scale, int32_t *width, int32_t *height
   QSize size(std::max(1, int(std::round(box.width() * scale))), std::max(1, int(std::round(box.height() * scale))));
   QImage img(size, QImage::Format_ARGB32);
   img.fill(behind);
+  *width = size.width();
+  *height = size.height();
+  Win *in = winOf(id);
+  if (in && in->surface && in->root == (id == 0 ? root : id) && scale <= in->surface->ratio() + 0.001) {
+    QImage shown = in->surface->grab();
+    if (!shown.isNull()) {
+      shown.setDevicePixelRatio(1);
+      if (shown.size() != size) shown = shown.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+      QPainter over(&img);
+      over.drawImage(QPoint(0, 0), shown);
+      over.end();
+      return pngOf(img, length);
+    }
+  }
   QPainter p(&img);
   p.scale(scale, scale);
   n->widget->render(&p, QPoint(), QRegion(box), QWidget::DrawChildren);
   p.end();
-  *width = size.width();
-  *height = size.height();
   return pngOf(img, length);
 }
 

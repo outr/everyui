@@ -19,6 +19,12 @@ import Security
 // @needs uiLocation uiVisits
 import CoreLocation
 // @end needs
+// @needs uiFilePick uiFileRead
+#if os(iOS)
+import PhotosUI
+import UniformTypeIdentifiers
+#endif
+// @end needs
 #if os(iOS)
 import WebKit   // WebView: there is no WebKit on tvOS, so a tvOS build neither references nor links it
 #endif
@@ -2054,6 +2060,78 @@ func uiKey(_ name: String, _ pressed: Bool) -> Bool {
     return false
 }
 
+#if os(tvOS)
+/// A finger's way over the remote's touch surface as the arrows it stands for (RootViewController.swiped): one as it has
+/// gone far enough to be meant, another each time it goes that far again and a half, and one or two more where it left
+/// the surface quickly, as tvOS's own focus goes on after a flick. All in shares of the surface, 1 being the whole of it.
+struct RemoteSwipe {
+    static let first = 0.14
+    static let next = 0.21
+    /// The speeds, in surfaces a second, above which lifting the finger goes on by one, and by two.
+    static let flick = 4.0
+    static let throwing = 8.0
+
+    private var fromX = 0.0
+    private var fromY = 0.0
+    private var last = ""
+    private var going = false
+
+    mutating func begin() {
+        fromX = 0
+        fromY = 0
+        last = ""
+        going = true
+    }
+
+    /// Nothing more of this gesture is a swipe: the remote was pressed, or tvOS took it.
+    mutating func stop() { going = false }
+
+    private static func toward(_ x: Double, _ y: Double) -> String {
+        abs(x) >= abs(y) ? (x < 0 ? "ArrowLeft" : "ArrowRight") : (y < 0 ? "ArrowUp" : "ArrowDown")
+    }
+
+    /// The finger now `x` across and `y` down of where it began: the arrows to press.
+    mutating func moved(_ x: Double, _ y: Double) -> [String] {
+        guard going else { return [] }
+        var said: [String] = []
+        while true {
+            let dx = x - fromX
+            let dy = y - fromY
+            let way = RemoteSwipe.toward(dx, dy)
+            let far = max(abs(dx), abs(dy))
+            let step = way == last ? RemoteSwipe.next : RemoteSwipe.first
+            if far < step { return said }
+            said.append(way)
+            last = way
+            // (measured on along its way; across it, from here, so a slanting swipe does not turn as it goes on)
+            if abs(dx) >= abs(dy) {
+                fromX += dx < 0 ? -step : step
+                fromY = y
+            } else {
+                fromY += dy < 0 ? -step : step
+                fromX = x
+            }
+        }
+    }
+
+    /// The finger lifted at a speed of `x` across and `y` down a second: the arrows it goes on by.
+    mutating func ended(_ x: Double, _ y: Double) -> [String] {
+        defer { going = false }
+        guard going, !last.isEmpty, RemoteSwipe.toward(x, y) == last else { return [] }
+        let speed = max(abs(x), abs(y))
+        return Array(repeating: last, count: speed >= RemoteSwipe.throwing ? 2 : speed >= RemoteSwipe.flick ? 1 : 0)
+    }
+}
+
+/// Each of `keys` pressed and let go, as the remote's own arrows are.
+func uiSwiped(_ keys: [String]) {
+    for name in keys {
+        _ = uiKey(name, true)
+        _ = uiKey(name, false)
+    }
+}
+#endif
+
 /// Clip a view to width by height (a scroll viewport).
 func uiSetClip(_ node: V, _ width: V, _ height: V) -> V {
     view(node)?.clipsToBounds = true
@@ -4008,6 +4086,7 @@ func uiCrashGuard() {
         let said = note.trimmingCharacters(in: .whitespacesAndNewlines)
         if !said.isEmpty { Crash.last = "the app ended on " + said }
     }
+    PickedFiles.clear()
     Crash.fd = open(file.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
     Crash.prefix = strdup("signal ")
     NSSetUncaughtExceptionHandler { e in
@@ -4404,7 +4483,19 @@ func uiDriveRun(_ line: String, _ answer: @escaping (String) -> Void) {
     case "hold" where numbers.count >= 3:
         uiDrivePress(point(0), point(0), numbers[2] / 1000.0) { answer(reply) }
     case "swipe" where numbers.count >= 5:
+        #if os(tvOS)
+        // over the remote's touch surface, the whole of it as large as the screen
+        let size = UI.root.bounds.size
+        let across = Double((point(2).x - point(0).x) / size.width), down = Double((point(2).y - point(0).y) / size.height)
+        let seconds = max(numbers[4], 1) / 1000.0
+        var swipe = RemoteSwipe()
+        swipe.begin()
+        for i in 1...10 { uiSwiped(swipe.moved(across * Double(i) / 10, down * Double(i) / 10)) }
+        uiSwiped(swipe.ended(across / seconds, down / seconds))
+        answer(reply)
+        #else
         uiDrivePress(point(0), point(2), numbers[4] / 1000.0) { answer(reply) }
+        #endif
     case "key" where words.count > 1:
         if case let (alert, close)? = UI.editing, ["Enter", "Escape", "Back"].contains(words[1]) {
             alert.dismiss(animated: false)
@@ -4667,6 +4758,326 @@ func uiVisitsStop() -> V {
         Loc.visits = nil
     }
     #endif
+    return .vNull
+}
+// @end needs
+
+// MARK: - pictures of the app (everyui.capture.Snapshot, Platform.screenshot)
+
+/// `data` as a Scala `Array[Byte]`: numbers from -128 to 127.
+func uiBytes(_ data: Data) -> V { rtArr(data.map { V.vInt(Int(Int8(bitPattern: $0))) }) }
+
+/// What shows behind `v`: the first solid ground of its own or of a view round it, else white.
+func groundBehind(_ v: UIView) -> UIColor {
+    var at: UIView? = v
+    while let u = at {
+        if let c = u.backgroundColor, c.cgColor.alpha >= 1 { return c }
+        at = u.superview
+    }
+    return .white
+}
+
+/// `v` and all in it drawn again by UIKit, `scale` pixels to each of its points, over what is behind it; nil where it
+/// has no size, or in the background, where nothing is drawn. Only the app's own views are in it: not the keyboard, a
+/// picker or a share sheet of the system's, nor another app. Where UIKit says it lacks something of what it drew (a
+/// player's picture, a view in no window), the layers are drawn themselves, with nothing where that would be.
+func pictureOf(_ v: UIView, _ scale: Double) -> UIImage? {
+    let box = CGRect(origin: .zero, size: v.bounds.size)
+    guard scale > 0, Double(box.width) * scale >= 0.5, Double(box.height) * scale >= 0.5,
+          UIApplication.shared.applicationState != .background else { return nil }
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = CGFloat(scale)
+    format.opaque = true
+    format.preferredRange = .standard
+    let ground = groundBehind(v)
+    return UIGraphicsImageRenderer(size: box.size, format: format).image { cx in
+        ground.setFill()
+        cx.fill(box)
+        if !v.drawHierarchy(in: box, afterScreenUpdates: true) {
+            ground.setFill()
+            cx.fill(box)
+            v.layer.render(in: cx.cgContext)
+        }
+    }
+}
+
+/// `image` as a PNG, written off the main queue, to `done(bytes, width, height)`: no bytes for none.
+func uiSnapshotTo(_ image: UIImage?, _ done: V) -> V {
+    let held = RtHeld.hold(done)
+    DispatchQueue.global(qos: .userInitiated).async {
+        let png = image?.pngData() ?? Data()
+        let width = image?.cgImage?.width ?? 0
+        let height = image?.cgImage?.height ?? 0
+        DispatchQueue.main.async {
+            RtHeld.release(held)
+            RtGuard("a snapshot", done, [uiBytes(png), .vInt(width), .vInt(height)])
+        }
+    }
+    return .vNull
+}
+
+/// A node, whose points are the app's units, `scale` times its size.
+func uiSnapshot(_ node: V, _ scale: V, _ done: V) -> V {
+    uiSnapshotTo(view(node).flatMap { pictureOf($0, dbl(scale)) }, done)
+}
+
+/// The app's window, `scale` times its size in the app's units (UI.scale of its points to each).
+func uiSnapshotWindow(_ scale: V, _ done: V) -> V {
+    let shown: UIView? = UI.root?.window
+    return uiSnapshotTo(shown.flatMap { pictureOf($0, dbl(scale) / max(0.01, UI.scale)) }, done)
+}
+
+/// The app's window as a PNG in base64, in the screen's own pixels but no more than 1920 across; "" where there is none.
+func uiScreenshot() -> V {
+    guard let w = UI.root?.window, w.bounds.width > 0 else { return .vStr("") }
+    let scale = min(Double(UIScreen.main.scale), 1920.0 / Double(w.bounds.width))
+    return .vStr(pictureOf(w, scale)?.pngData()?.base64EncodedString() ?? "")
+}
+
+/// Where a run of the app keeps its copies of the files the person picked, until it next starts.
+enum PickedFiles {
+    static let all = FileManager.default.temporaryDirectory.appendingPathComponent("everyui-picked")
+    static let run = all.appendingPathComponent(UUID().uuidString)
+
+    /// What earlier runs kept deleted, off the main queue: once, as the app starts (uiCrashGuard).
+    static func clear() {
+        let keep = run.lastPathComponent
+        DispatchQueue.global(qos: .utility).async {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: all.path)) ?? []
+            for name in names where name != keep { try? FileManager.default.removeItem(at: all.appendingPathComponent(name)) }
+        }
+    }
+}
+
+// @needs uiFilePick uiFileRead
+// MARK: - files the person picks (everyui.file.Files): the photo library and Files on an iPhone or an iPad
+
+#if os(iOS)
+/// A file picked, as the app keeps it: its name, its type, its size and the app's own copy.
+struct PickedCopy {
+    let name: String
+    let mime: String
+    let size: Int
+    let url: URL
+}
+
+/// One pick, from its picker opening to its files told: the delegate of whichever picker is up, answered once. Both
+/// pickers run outside the app and hand over only what is chosen, so neither needs leave nor a purpose string.
+final class FilePick: NSObject, PHPickerViewControllerDelegate, UIDocumentPickerDelegate,
+                      UIAdaptivePresentationControllerDelegate {
+    /// The pick whose picker is up, which UIKit holds only weakly.
+    static var up: FilePick? = nil
+
+    let file: V
+    let done: V
+    let heldFile: Int
+    let heldDone: Int
+    /// Whether the app asked for HEIC by name, and so takes a photo as it is.
+    let keepsHeic: Bool
+    var answered = false
+
+    init(_ file: V, _ done: V, _ keepsHeic: Bool) {
+        self.file = file
+        self.done = done
+        self.keepsHeic = keepsHeic
+        heldFile = RtHeld.hold(file)
+        heldDone = RtHeld.hold(done)
+        super.init()
+    }
+
+    /// The system's types for the web's `accept` words; one it does not know is passed over.
+    static func types(_ words: [String]) -> [UTType] {
+        words.compactMap { w in
+            switch w {
+            case "image/*": return .image
+            case "video/*": return .movie
+            case "audio/*": return .audio
+            case "text/*": return .text
+            case "*/*": return .item
+            default: return w.hasPrefix(".") ? UTType(filenameExtension: String(w.dropFirst())) : UTType(mimeType: w)
+            }
+        }
+    }
+
+    // the photo library: what was chosen, none where it was closed
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        let providers = results.map { $0.itemProvider }
+        gather(providers.count) { i, got in self.load(providers[i], got) }
+    }
+
+    // Files: its copies are in the app's own inbox, moved from there
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        gather(urls.count) { i, got in
+            DispatchQueue.global(qos: .userInitiated).async {
+                got(self.keep(urls[i], urls[i].lastPathComponent))
+                try? FileManager.default.removeItem(at: urls[i])
+            }
+        }
+    }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { gather(0) { _, _ in } }
+
+    // either swept down, which neither picker says of itself
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { gather(0) { _, _ in } }
+
+    /// Each of `count` files loaded at once, wherever each comes from, then all told in the order they were chosen.
+    private func gather(_ count: Int, _ load: @escaping (Int, @escaping (PickedCopy?) -> Void) -> Void) {
+        if answered { return }
+        answered = true
+        if FilePick.up === self { FilePick.up = nil }
+        var copies = [PickedCopy?](repeating: nil, count: count)
+        let group = DispatchGroup()
+        for i in 0..<count {
+            group.enter()
+            load(i) { copy in
+                DispatchQueue.main.async {
+                    copies[i] = copy
+                    group.leave()
+                }
+            }
+        }
+        group.notify(queue: .main) {
+            RtHeld.release(self.heldFile)
+            RtHeld.release(self.heldDone)
+            for c in copies.compactMap({ $0 }) {
+                RtGuard("a picked file", self.file, [.vStr(c.name), .vStr(c.mime), .vDbl(Double(c.size)),
+                                                     .vStr(c.url.absoluteString)])
+            }
+            RtGuard("a pick", self.done, [])
+        }
+    }
+
+    /// What the library has of one picked, copied while it lends it: a picture's own form (JPEG before HEIC, unless HEIC
+    /// was asked for), else a video's. A photo that is only in iCloud is fetched first.
+    private func load(_ provider: NSItemProvider, _ got: @escaping (PickedCopy?) -> Void) {
+        let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+        let pictures = types.filter { $0.conforms(to: .image) }
+        let plain = keepsHeic ? nil : pictures.first { !FilePick.isHeic($0) }
+        guard let type = plain ?? pictures.first ?? types.first(where: { $0.conforms(to: .movie) }) else {
+            print("[ui] pick: a photo in no form the app can read")
+            got(nil)
+            return
+        }
+        let named = provider.suggestedName
+        provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
+            guard let url = url else {
+                print("[ui] pick: a file could not be read: " + (error?.localizedDescription ?? "no file"))
+                got(nil)
+                return
+            }
+            // the library's name for it often comes without its extension
+            var name = named ?? url.lastPathComponent
+            let end = "." + url.pathExtension
+            if !url.pathExtension.isEmpty, !name.lowercased().hasSuffix(end.lowercased()) { name += end }
+            got(self.keep(url, name))
+        }
+    }
+
+    static func isHeic(_ t: UTType) -> Bool { t.conforms(to: .heic) || t.conforms(to: .heif) }
+
+    /// `from` copied into a directory of its own, named `name`, a HEIC picture written as a JPEG.
+    private func keep(_ from: URL, _ name: String) -> PickedCopy? {
+        let files = FileManager.default
+        let dir = PickedFiles.run.appendingPathComponent(UUID().uuidString)
+        var to = dir.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
+        do {
+            try files.createDirectory(at: dir, withIntermediateDirectories: true)
+            if !keepsHeic, let t = UTType(filenameExtension: from.pathExtension), FilePick.isHeic(t) {
+                to = to.deletingPathExtension().appendingPathExtension("jpg")
+                guard FilePick.jpeg(from, to) else {
+                    print("[ui] pick: a HEIC picture could not be written as a JPEG")
+                    return nil
+                }
+            } else {
+                try files.copyItem(at: from, to: to)
+            }
+            let size = (try files.attributesOfItem(atPath: to.path)[.size] as? NSNumber)?.intValue ?? 0
+            let mime = UTType(filenameExtension: to.pathExtension)?.preferredMIMEType ?? ""
+            return PickedCopy(name: to.lastPathComponent, mime: mime, size: size, url: to)
+        } catch {
+            print("[ui] pick: a file could not be kept: " + error.localizedDescription)
+            return nil
+        }
+    }
+
+    /// The picture at `from` as a JPEG at `to`, at its size, with what it says of itself (which way up it is).
+    static func jpeg(_ from: URL, _ to: URL) -> Bool {
+        guard let source = CGImageSourceCreateWithURL(from as CFURL, nil),
+              let out = CGImageDestinationCreateWithURL(to as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+        else { return false }
+        CGImageDestinationAddImageFromSource(out, source, CGImageSourceGetPrimaryImageIndex(source),
+                                             [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        return CGImageDestinationFinalize(out)
+    }
+}
+#endif
+
+/// The system's picker over the app (`types`, the web's `accept` words a line each): the photo library where they are
+/// all pictures and videos, Files otherwise. Each file chosen to `file`, then `done`. A pick asked for while a picker is
+/// up is answered at once, with nothing, as is any on an Apple TV.
+func uiFilePick(_ types: V, _ multiple: V, _ file: V, _ done: V) -> V {
+    #if os(iOS)
+    let words = rtS(types).split(separator: "\n").map(String.init)
+    var top = UI.root?.window?.rootViewController
+    while let shown = top?.presentedViewController { top = shown }
+    guard FilePick.up == nil, let over = top else {
+        RtGuard("a pick", done, [])
+        return .vNull
+    }
+    let kinds = FilePick.types(words)
+    let several = rtB(multiple)
+    let pick = FilePick(file, done, words.contains { $0.contains("heic") || $0.contains("heif") })
+    let picker: UIViewController
+    // (the library has no SVG to offer)
+    if !kinds.isEmpty, kinds.allSatisfy({ ($0.conforms(to: .image) || $0.conforms(to: .movie)) && !$0.conforms(to: .svg) }) {
+        // with no photo library named it asks no leave
+        var config = PHPickerConfiguration()
+        config.selectionLimit = several ? 0 : 1
+        config.preferredAssetRepresentationMode = pick.keepsHeic ? .current : .compatible
+        var offered: [PHPickerFilter] = []
+        if kinds.contains(where: { $0.conforms(to: .image) }) { offered.append(.images) }
+        if kinds.contains(where: { $0.conforms(to: .movie) }) { offered.append(.videos) }
+        config.filter = .any(of: offered)
+        let photos = PHPickerViewController(configuration: config)
+        photos.delegate = pick
+        picker = photos
+    } else {
+        let documents = UIDocumentPickerViewController(forOpeningContentTypes: kinds.isEmpty ? [.item] : kinds, asCopy: true)
+        documents.allowsMultipleSelection = several
+        documents.delegate = pick
+        picker = documents
+    }
+    FilePick.up = pick
+    picker.presentationController?.delegate = pick
+    over.present(picker, animated: true)
+    #else
+    RtGuard("a pick", done, [])
+    #endif
+    return .vNull
+}
+
+/// A piece of a picked file (uiFilePick's address), or all from `offset` on for a `length` below 0, read off the main
+/// queue: none where it is past the end or cannot be read.
+func uiFileRead(_ address: V, _ offset: V, _ length: V, _ done: V) -> V {
+    let path = URL(string: rtS(address))?.path ?? ""
+    let from = UInt64(max(0.0, dbl(offset)))
+    let count = Int(dbl(length))
+    let held = RtHeld.hold(done)
+    DispatchQueue.global(qos: .userInitiated).async {
+        var data = Data()
+        do {
+            let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+            defer { try? handle.close() }
+            try handle.seek(toOffset: from)
+            data = try (count < 0 ? handle.readToEnd() : handle.read(upToCount: count)) ?? Data()
+        } catch {
+            print("[ui] a picked file could not be read: " + error.localizedDescription)
+        }
+        DispatchQueue.main.async {
+            RtHeld.release(held)
+            RtGuard("a file read", done, [uiBytes(data)])
+        }
+    }
     return .vNull
 }
 // @end needs

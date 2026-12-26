@@ -99,13 +99,15 @@ private[render] final class SnapshotCopy {
     clone
   }
 
-  /** A field's value, which its element's attributes do not hold. */
+  /** A field's value, which its element's attributes do not hold. A secret's is not copied: as many dots stand in for it,
+    * which draw as it does, so its words never leave the field. */
   private def fields(el: html.Element, clone: html.Element, tag: String): Unit = tag match {
     case "INPUT" =>
       val input = el.asInstanceOf[html.Input]
-      clone.setAttribute("value", input.value)
+      val hidden = input.`type` == "password"
+      clone.setAttribute("value", if (hidden) "\u2022" * input.value.length else input.value)
       if (input.checked) clone.setAttribute("checked", "") else clone.removeAttribute("checked")
-      if (input.value.nonEmpty && SnapshotAccess.beyondLatin(input.value)) wide = true
+      if (!hidden && input.value.nonEmpty && SnapshotAccess.beyondLatin(input.value)) wide = true
       family(dom.window.getComputedStyle(el))
       placeholder(el, clone)
     case "TEXTAREA" =>

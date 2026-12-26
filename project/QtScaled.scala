@@ -11,7 +11,8 @@ import scala.sys.process.*
 object QtScaled {
   val scales: Seq[String] = Seq("1.25", "1.75", "2")
   val specs: Seq[String] = Seq("QtLayerSpec", "QtRingSpec", "QtSpinSpec", "QtTextCentreSpec", "QtFontSizeSpec",
-    "QtFontWeightSpec", "QtSelectionSpec", "QtBlockActionsSpec", "QtPaintSpec", "QtWheelSpec", "QtAreaBarSpec", "QtSvgPictureSpec").map("everyui.qt." + _)
+    "QtFontWeightSpec", "QtSelectionSpec", "QtBlockActionsSpec", "QtPaintSpec", "QtWheelSpec", "QtAreaBarSpec", "QtSvgPictureSpec",
+    "QtScreenshotSpec").map("everyui.qt." + _)
 
   /** The quick renderer's runs at another scale (`quickTest`, DESIGN.md: "The Qt layer's two renderers"): the same
     * specs and QtQuickParitySpec, which draws each tree both ways, at 1.75, on an X display of its own (QtXvfb). Every

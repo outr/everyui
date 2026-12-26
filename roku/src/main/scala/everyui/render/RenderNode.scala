@@ -1477,6 +1477,12 @@ object Platform {
     })
   }
 
+  /** Whether this platform can take a picture of the app's own window: a channel cannot. SceneGraph draws its nodes out
+    * of a channel's reach and gives none of them back as pixels; `GetPng` is an roBitmap's or an roScreen's, which hold
+    * only what a channel without SceneGraph draws into them itself; and the box's own screenshot is a developer's, from
+    * the installer's page with its password. */
+  def screenshots: Boolean = false
+
   /** What the app is showing, as a PNG in base64: nothing here can take one. */
   def screenshot(): String = ""
 

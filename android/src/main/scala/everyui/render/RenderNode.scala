@@ -4487,13 +4487,18 @@ object Platform {
     })
   }
 
-  /** What the app is showing, as a PNG in base64, no more than 1920 across; "" where it cannot be had. The app's own
-    * drawing: a video on the display's own plane never passes through it, and a TextureView's draws nothing into a
-    * canvas of the app's, so the picture is not in it (as a Flutter app's platform views are not in its shot). */
+  /** Whether this platform can take a picture of the app's own window (`everyui.capture.Snapshot`): its views are drawn
+    * again, or its window copied, with no leave to ask. */
+  def screenshots: Boolean = SnapshotAccess.supported()
+
+  /** What the app is showing, as a PNG in base64, no more than 1920 across; "" where it cannot be had, and where the app
+    * marked its window secure (FLAG_SECURE). The app's own drawing: a video on the display's own plane never passes
+    * through it, and a TextureView's draws nothing into a canvas of the app's, so the picture is not in it (as a Flutter
+    * app's platform views are not in its shot). */
   def screenshot(): String =
     try {
       val root = Host.root
-      if (root.getWidth <= 0 || root.getHeight <= 0) ""
+      if (SnapshotAccess.secure() || root.getWidth <= 0 || root.getHeight <= 0) ""
       else {
         val scale = math.min(1.0, 1920.0 / root.getWidth)
         val bitmap = Bitmap.createBitmap(math.max(1, (root.getWidth * scale).toInt),

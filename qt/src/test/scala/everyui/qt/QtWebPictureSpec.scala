@@ -1,0 +1,72 @@
+package everyui.qt
+
+import org.scalatest.matchers.should.Matchers
+import org.scalatest.wordspec.AnyWordSpec
+
+import java.io.File
+
+/** A web guest under the quick renderer draws its own page's picture or its ground, never a texture of anything else's.
+  * Qt WebEngine lets a page's texture go while its node still draws with its name (as the window is covered on Wayland,
+  * hidden or minimised), and the next texture made is given that name: Voidcraft's email page showed a date of the
+  * header above it, blown up to fill its box (2026-12-26). In the example's `--demo=webgrow` (WebGrowDemo), a blue page
+  * 400 px tall in a view at 20, 120: F6 lets the page's texture go and gives its name to a magenta one, the page asked
+  * for nothing; the box shows its ground (what is behind it where it is clear, else the theme's background), and goes on
+  * showing it. F7 lets the page be asked for a frame, and the page is back with no input to
+  * it. A guest that has lost nothing says nothing of its picture. */
+class QtWebPictureSpec extends AnyWordSpec with Matchers {
+  QtLayerSpec.started
+
+  private val root = SpecTarget("everyui-qt-web-picture-spec").getAbsoluteFile
+  private val blue = "3070e0"
+
+  private lazy val page: File = {
+    root.mkdirs()
+    val f = new File(root, "blue.html")
+    java.nio.file.Files.write(f.toPath,
+      s"""<!doctype html><html><head><meta charset="utf-8"><style>html{overflow:hidden}
+         |html,body{margin:0;height:400px;background:#$blue}</style></head><body><script>
+         |parent.postMessage('height 400', '*');
+         |addEventListener('load', function () { parent.postMessage('ready', '*'); });
+         |</script></body></html>""".stripMargin.getBytes("UTF-8"))
+    f
+  }
+
+  private val up = List("until:webgrow heard ready:60", "until:webgrow height 400:10", s"shows:450:300:$blue:24:30")
+  private val said = "a web guest"
+
+  private def run(name: String, args: Seq[String], steps: List[String]): List[String] = {
+    val dir = new File(root, name)
+    val ran = QtOnDisplay.run(SpecApps.example, Seq("--demo=webgrow", "--size=900x640", "--src=" + page.toURI.toString) ++ args,
+      (up ++ steps ++ List("screen:" + new File(dir, "after.png"), "quit")).mkString(";"), "1", dir, renderer = "quick",
+      env = _ => QtWebFileSpec.silent)
+    withClue(ran.lines.takeRight(40).mkString("\n")) {
+      ran.code shouldBe 0
+      ran.lines.filter(_.contains("ran out")) shouldBe Nil
+    }
+    ran.lines
+  }
+
+  // the picture lost, its ground in its place while the page is asked for nothing, and the page back. (No restack
+  // meanwhile: where Chromium draws in software, as on a private display, each update takes the page's picture anew)
+  private def lost(name: String, args: Seq[String], ground: String): Unit = {
+    val lines = run(name, args ++ Seq("--glow=1", "--ground=808080"), List("key:F6", "until:webgrow lost 1:5",
+      s"shows:200:300:$ground:8:20", "wait:1", s"shows:200:300:$ground:8:5",
+      "key:F7", "until:webgrow mending:5", s"shows:200:300:$blue:24:20"))
+    withClue(lines.takeRight(40).mkString("\n")) {
+      lines.count(l => l.contains(said) && l.contains("was let go while it was shown")) shouldBe 1
+      lines.exists(_.contains("none came of five")) shouldBe false
+    }
+  }
+
+  "A web guest whose picture was let go, under the quick renderer" should {
+    "show what is behind it where it is clear, then its page again" in lost("clear", Seq("--clear=1"), "808080")
+    "show the theme's background where it is not clear, then its page again" in lost("ground", Seq("--theme=dark"), "121212")
+  }
+  "A web guest that has lost nothing" should {
+    "be asked for no frame, through a restack and being put away and shown" in {
+      val lines = run("fine", Seq("--glow=1"), List("key:F9", "until:webgrow restacked:5", s"shows:200:300:$blue:24:5",
+        "key:F10", "until:webgrow hidden:5", "key:F11", "until:webgrow shown again:5", s"shows:200:300:$blue:24:5", "wait:1"))
+      lines.filter(_.contains(said)) shouldBe Nil
+    }
+  }
+}

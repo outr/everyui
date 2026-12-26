@@ -22,6 +22,8 @@
 #   - the lifecycle (uiOnLifecycle; LifecycleDemo logs each away and resumed): the app hands an address to another
 #     app (`--open=App-prefs:`, Platform.openUrl: Settings comes in front) and is brought back (simctl launch), then
 #     the UI test presses the TV button (Home) and comes back, and opens the app switcher and comes back;
+#   - the remote (demo=input): its arrows and its middle pressed by the UI test, and again once the platform's keyboard
+#     has been up and gone; and swipes over its touch surface, told by the drive as XCTest has none (RemoteSwipe);
 #   - VoiceOver (uiAccess, uiReaderFocus): demo=speech, its elements read through the accessibility tree by the UI
 #     test (labels, traits, values), with VoiceOver off and then as it would be told (`--voiceover=heard`, which a
 #     driven build takes for VoiceOver on, saying on its console what VoiceOver is given: no VoiceOver speaks on the
@@ -312,6 +314,40 @@ crash=$(crashes "$LOGS/mark" | head -n 1)
 [ -n "$crash" ] && bad lifecycle "crashed ($crash)"
 [ -n "$trouble" ] && bad lifecycle "$trouble"
 grep -aq ' failed (' "$LOGS/uitest-lifecycle.log" && bad lifecycle "a UI test step failed ($LOGS/uitest-lifecycle.log)"
+xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+
+# --- the remote: its arrows and its middle pressed (XCUIRemote), before and after the platform's keyboard has been up ---
+log="$LOGS/remote.log"
+touch "$LOGS/mark"
+launch "$log" --demo=input --edit=1 --drive=47990
+heard "$log" "[ui] focus=a" 15
+xctestrun 0
+$LOW xcodebuild test-without-building -xctestrun uitest-build/EveryUIUITests.xctestrun -destination "id=$UDID" \
+  -only-testing:EveryUIUITests/EveryUIUITests/testRemote > "$LOGS/uitest-remote.log" 2>&1
+tested=$?
+missing=$(in_order "$log" "[ui] focus=a" "[ui] focus=b" "[ui] click=b" "[ui] focus=c" "[ui] click=c")
+if [ -n "$missing" ]; then bad "remote: arrows and select" "never logged \"$missing\""
+elif [ $tested != 0 ]; then bad "remote: arrows and select" "the UI test failed ($LOGS/uitest-remote.log)"
+else ok "remote: arrows and select"; fi
+missing=$(in_order "$log" "[ui] click=c" "[ui] focus=b" "[ui] focus=a" "[ui] click=a")
+if [ -n "$missing" ]; then bad "remote: after the platform's keyboard" "never logged \"$missing\""
+else ok "remote: after the platform's keyboard"; fi
+
+# --- the remote's touch surface (RemoteSwipe): XCUIRemote has no swipe, so a gesture's way over it is told by the drive:
+# half the surface to the right (two arrows), a short quick flick back (one, and one more it goes on by), a short slow
+# one down (one arrow, no box there) and a slide too short to be meant (none)
+at=$(wc -l < "$log")
+for line in "swipe 480 540 1440 540 300" "swipe 1400 540 920 540 40" "swipe 960 200 960 380 300" "swipe 960 540 1160 540 100"; do
+  printf '%s\n' "$line" | nc -w 2 127.0.0.1 47990 >> "$LOGS/remote-swipes.log" 2>&1
+  sleep 1
+done
+went=$(tail -n +$((at + 1)) "$log" | grep -aoE 'focus=[abc]' | tr '\n' ' ')
+if [ "$went" = "focus=b focus=c focus=b focus=a " ]; then ok "remote: swipes"
+else bad "remote: swipes" "the focus went \"$went\" ($(tail -n 1 "$LOGS/remote-swipes.log"))"; fi
+trouble=$(console_trouble "$log")
+crash=$(crashes "$LOGS/mark" | head -n 1)
+[ -n "$crash" ] && bad remote "crashed ($crash)"
+[ -n "$trouble" ] && bad remote "$trouble"
 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
 
 # --- VoiceOver: what the accessibility tree reads of demo=speech, and what VoiceOver is given as the focus moves ------

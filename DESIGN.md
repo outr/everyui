@@ -2799,6 +2799,29 @@ renderers"; raster keeps everything below as it was).
   (`Platform.keyEmbed`), and what the program leaves is handed to the guest the same way. A key the page leaves
   unhandled comes back from Qt WebEngine to the item it hangs in, which the layer's input hears and tells with the
   window's root: Monaco's unused Alt+Left steps back, as on raster. Its context menu is none, as raster's.
+- **A page's picture is its own, or its ground (0.1.122).** Voidcraft's desktop (Qt 6.12.1, GNOME on Wayland, 2026-12-26)
+  showed in an email page's box the words of a date from the header above it, blown up to fill it, or black, until the
+  pointer moved over it. Qt WebEngine's delegate draws with a texture it made of the page's frame, known to Qt Quick by its
+  OpenGL name alone. As the window stops being exposed the render loop tells it so (`QSGRenderThread`'s WM_Obscure:
+  `sceneGraphAboutToStop`) and it deletes the texture (`releaseResources`); the scene graph is kept, the delegate's node
+  with it, and exposed again with no new frame `updatePaintNode` finds no texture and leaves the node as it was, drawing
+  with a name deleted (black) or given since to the next texture made (a text's words). On X11 that is a window hidden;
+  Qt's Wayland plugin does it wherever the compositor asks no frame for a tenth of a second: covered, minimised, on
+  another workspace, the screen locked. The same comes of a frame whose picture cannot be taken (the old texture goes
+  first). And a guest taken out of the window and put back has no node until Chromium's next frame, so its box is empty.
+  Each delegate is therefore given an item that draws nothing (`KeptItem`): its paint node stands beside the delegate's
+  own, the one geometry node there, which public API reaches so (`parent()`, `firstChild()`, `type()`). As the window has
+  synced (`afterSynchronizing`, the context current, nothing drawn yet) each guest's texture name is looked at: gone
+  (`glIsTexture`), or given to another guest's texture since, and a pixel of the guest's ground takes its place in that
+  frame (clear for an embed and a clear page, else the theme's background). A texture of the delegate's own making still
+  there after the window was unseen (`sceneGraphAboutToStop`) is gone whatever its name says, as another window may have been
+  given the name meanwhile; within a window a name can go to anything else only as the frame is drawn, after the look. The page is then asked for a frame (`mend`): its root element seen through by a
+  thousandth for 80 ms, an animation from the app's own world that changes nothing the page can lay out or hear, up to
+  three times; then its view a pixel narrower for 50 ms, twice; then it says so on stderr and stops. A guest shown and
+  loaded with no node is asked the same after 250 ms. Asked of nothing else and costing no frame: one `glIsTexture` a guest in each
+  frame the window draws. OpenGL alone, whose names are used again; under another API nothing is looked at. A video's
+  frames are not in it: each is a picture of the layer's own (below), in a texture its node owns. `eui_web_lose` puts a
+  guest in the fault for QtWebPictureSpec.
 - **A player's frame is a texture.** A video's frame (Qt Multimedia's video sink, made a picture as raster paints it)
   touches its node as it comes, and the view draws it as the node's picture, fitted in its box or covering it and cut
   to it (`Media::frame`): one texture a frame, with no widget painted.
@@ -4980,6 +5003,28 @@ it goes), TerminalSeenThroughSpec (the API on the JavaFX desktop).
 `WebView.seenThrough`, `Embed.seenThrough` and `Terminal.seenThrough` (with `whyNotSeenThrough`) say per platform
 whether a translucent ground shows what is behind, through each backend's `Platform.webNotSeenThrough()` and
 `embedNotSeenThrough()`.
+
+## The app's own window as a picture (2026-12-26, NaboTV's request)
+
+`Snapshot.window()` (`everyui.capture`) is the one way to take the app's window on every platform, and answers in its own
+time since a browser can do no other. `Platform.screenshot()`, Android's alone before, stays for an app that wants it at
+once, and now answers on every backend but the web and a Roku. `Platform.screenshots` says whether there is a picture to
+be had at all, so it is true on the web, where only the first of the two gives it.
+
+- **Never the screen.** Each backend draws the app's own content again (JavaFX's `snapshot`, Android's PixelCopy of its own
+  window, UIKit's `drawHierarchy`, Qt's own window), so nothing asks the person or a compositor's portal, and no other app
+  can be in it. That is also why the web does not use `getDisplayMedia`: it asks each time, offers the whole screen, and is
+  missing on phones.
+- **Qt takes what its renderer draws.** `eui_snapshot` drew raster's widgets under either renderer, which hold no web guest
+  and no player under quick. The window at no more than the screen's scale is now `Surface::grab`; anything else is still the
+  widgets, which draw sharp at any scale. The ABI is as it was.
+- **WebKit draws an SVG before it is ready.** It says the copy has loaded while the pictures and faces written in it are
+  still being decoded. Nothing tells when they are, so it is drawn until two draws agree.
+- **UIKit says when it lacks something** (`drawHierarchy` false: a player's picture, a view in no window), but not what, and
+  what it drew may be blank. The layers are drawn themselves then, which leaves out only what UIKit lacked.
+- **A picked file on iOS is a copy.** The library lends its file only while it is handed over, so it is copied into the
+  app's temporary directory, and `bytes` and `read` read the copy. `Files.release(preview)` does not delete it, as a file's
+  bytes are read after its preview goes everywhere else (a composer's attachment once sent); the next launch does.
 
 ## IMMEDIATE NEXT STEP
 

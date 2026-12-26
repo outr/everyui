@@ -10,17 +10,28 @@ import everyui.draw.Figure
   * so a video on its own plane and the hardware layers are in it. A component's views are drawn into a bitmap of their
   * own, over the colour behind them, with the frame each video's TextureView holds drawn in where it is: a
   * SurfaceView's picture never passes through the app's drawing, so it is not in a component's picture. The bitmap is
-  * compressed to a PNG on the work thread and answered on the main one. */
+  * compressed to a PNG on the work thread and answered on the main one. A window the app marked secure is in none. */
 object SnapshotAccess {
   def supported(): Boolean = true
 
   def draws(): Boolean = true
 
+  /** Whether the app marked its window secure (FLAG_SECURE), which keeps it out of the system's screenshots and out of
+    * another app's sight: no picture is taken of it here either. EveryUI marks none itself. */
+  private[render] def secure(): Boolean = {
+    val activity = Host.activity
+    activity != null && marked(activity.getWindow.getAttributes.flags)
+  }
+
+  /** Whether a window's `flags` mark it secure. */
+  private[render] def marked(flags: Int): Boolean =
+    (flags & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0
+
   def node(node: RenderNode, scale: Double, done: Option[SnapshotImage] => Unit): Unit = {
     val view = node.view
     val width = math.round(node.getWidth() * scale).toInt
     val height = math.round(node.getHeight() * scale).toInt
-    if (width <= 0 || height <= 0 || view.getWidth <= 0 || view.getHeight <= 0) done(None)
+    if (secure() || width <= 0 || height <= 0 || view.getWidth <= 0 || view.getHeight <= 0) done(None)
     else
       try {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -42,7 +53,7 @@ object SnapshotAccess {
   def window(scale: Double, done: Option[SnapshotImage] => Unit): Unit = {
     val activity = Host.activity
     val decor = if (activity == null) null else activity.getWindow.getDecorView
-    if (decor == null || decor.getWidth <= 0 || decor.getHeight <= 0) done(None)
+    if (decor == null || secure() || decor.getWidth <= 0 || decor.getHeight <= 0) done(None)
     else if (android.os.Build.VERSION.SDK_INT < 26)
       // PixelCopy is Android 8's: before it the window as its views draw it, as a component's picture is drawn
       try {
@@ -61,7 +72,8 @@ object SnapshotAccess {
       }
     else {
       val shown = Bitmap.createBitmap(decor.getWidth, decor.getHeight, Bitmap.Config.ARGB_8888)
-      PixelCopy.request(activity.getWindow, shown, (result: Int) => {
+      // (it refuses at once a window with no surface yet, or none any more: the app on its way out of sight)
+      try PixelCopy.request(activity.getWindow, shown, (result: Int) => {
         if (result != PixelCopy.SUCCESS) {
           Platform.log("Snapshot: the window could not be copied (" + result.toString + ")")
           shown.recycle()
@@ -80,6 +92,12 @@ object SnapshotAccess {
           compressed(sized, done)
         }
       }, new android.os.Handler(android.os.Looper.getMainLooper))
+      catch {
+        case t: IllegalArgumentException =>
+          Platform.logError("Snapshot: the window has nothing to copy", t)
+          shown.recycle()
+          done(None)
+      }
     }
   }
 

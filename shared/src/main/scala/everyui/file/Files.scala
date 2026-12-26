@@ -6,9 +6,10 @@ import everyui.render.FileAccess
 
 /** Files from the person, and files for them: chosen in the platform's own picker, dragged onto a component from
   * outside the app, or saved where they choose. The web takes them with a file input and the page's drag and drop, the
-  * desktop with its file dialog and the window's, Android with the system's document picker and its drag and drop. A
-  * Roku and an Apple TV have none of it, and say so (`pickable`, `droppable`, `savable` false), so an app hides what
-  * would offer them.
+  * desktop with its file dialog and the window's, Android with the system's document picker and its drag and drop, and an
+  * iPhone or an iPad with the photo library or Files, with nothing dropped and nowhere to save. A Roku and an Apple TV
+  * have none of it. Each says what it lacks (`pickable`, `droppable`, `savable` false), so an app hides what would offer
+  * it.
   *
   * {{{
   *   if (Files.pickable) attach.event.click.attach(_ => Files.pick(List("image/\*")).map(add).start())
@@ -24,7 +25,8 @@ object Files {
 
   /** The files chosen in the platform's picker, which offers those of `types` (the web's `accept` words: "image/\*",
     * "text/plain", ".md"; empty for any), several at once with `multiple`. Nothing chosen, or no picker, is an empty
-    * list. */
+    * list. Start it from the press itself (`start()` in the click's handler, nothing waited for first): a browser opens
+    * its picker only then. */
   def pick(types: List[String] = Nil, multiple: Boolean = true): Task[List[PickedFile]] =
     Task.async[List[PickedFile]](done => FileAccess.pick(types, multiple, done))
 

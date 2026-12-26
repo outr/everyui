@@ -42,6 +42,7 @@ void (*tile)(uint64_t) = nullptr;
 void (*preparePlays)() = nullptr;
 int32_t (*playsKnown)() = nullptr;
 void (*warm)() = nullptr;
+int32_t (*lose)(uint64_t, int32_t) = nullptr;
 
 template <typename F> bool find(F &f, const char *name) {
   f = reinterpret_cast<F>(dlsym(library, name));
@@ -86,7 +87,7 @@ int32_t eui_web_load(const uint8_t *bytes, size_t length) {
         find(call, "eui_web_call") && find(callRun, "eui_web_call_run") && find(callAnswer, "eui_web_call_answer") &&
         find(callScreen, "eui_web_call_screen") && find(tile, "eui_web_tile") &&
         find(preparePlays, "eui_web_prepare_plays") && find(playsKnown, "eui_web_plays_known") &&
-        find(warm, "eui_web_warm"))) {
+        find(warm, "eui_web_warm") && find(lose, "eui_web_lose"))) {
     fprintf(stderr, "[everyui] the web guests' library lacks a call: %s\n", dlerror());
     dlclose(library);
     library = nullptr;
@@ -121,5 +122,6 @@ void eui_web_tile(uint64_t node) { if (tile) tile(node); }
 void eui_web_prepare_plays(void) { if (preparePlays) preparePlays(); }
 int32_t eui_web_plays_known(void) { return playsKnown ? playsKnown() : 0; }
 void eui_web_warm(void) { if (warm) warm(); }
+int32_t eui_web_lose(uint64_t node, int32_t on) { return lose ? lose(node, on) : 0; }
 
 }  // extern "C"

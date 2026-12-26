@@ -20,7 +20,9 @@ import everyui.ui
   * by 6, so it is drawn through a layer and an effect, the view standing over part of it; F9 restacks the window's boxes
   * (a plain box put before the glow, or taken away again: the glow and the scroll the view is in each moved), logging
   * `webgrow restacked`, F10 hides the view's box as a tab is put away and F11 shows it again, logging `webgrow hidden`
-  * and `webgrow shown again`. */
+  * and `webgrow shown again`. F6 has the view lose its page's picture as Qt WebEngine loses one under the quick renderer,
+  * and no frame asked of the page until F7 (`eui_web_lose`), logging `webgrow lost <1 where it had one>` and
+  * `webgrow mending`. */
 object WebGrowDemo {
   val top: Double = 120.0
   val margin: Double = 20.0
@@ -95,6 +97,13 @@ object WebGrowDemo {
         held.visible @= true
         Platform.log("webgrow shown again")
       }
+    }
+    everyui.keymap.Keymap.global.add("webgrow.lose", "Lose", everyui.keymap.Chord.parse("F6")) {
+      Platform.log("webgrow lost " + everyui.render.WebAbi.eui_web_lose(view.node.sg, 1))
+    }
+    everyui.keymap.Keymap.global.add("webgrow.mend", "Mend", everyui.keymap.Chord.parse("F7")) {
+      everyui.render.WebAbi.eui_web_lose(view.node.sg, 0)
+      Platform.log("webgrow mending")
     }
     ui.children += scroll
     view.clear @= arg("clear") == "1"

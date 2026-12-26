@@ -229,6 +229,8 @@ import everyui.render.Platform
   *   capture    pictures the app takes of itself (Snapshot): a panel of words, a picture, a chart and a list as a PNG,
   *              the window, and the chart at three times its size from its figures, shown and saved (`probe=1`,
   *              `scale=2`, `photo=<url>`, `theme=light`); not on a Roku or an Apple TV (app/full: FullDemos)
+  *   screenshot the app's own window taken as a picture and shown (Snapshot.window, Platform.screenshot), a password in it,
+  *              and a picture chosen by the person (Files.pick), where the platform has a picker
   *   datatable  a DataTable of an app's rows: `n=` personas (500) sorted, filtered, chosen, copied and downloaded, and a
   *              small one (`theme=light`, `rtl=1`, `max=<pixels>`); not on a Roku or an Apple TV (app/full: FullDemos)
   *   rail       a rail of tiles 44 wide, no scrollbar and its ends faded, beside a list that fades too, over stripes
@@ -332,6 +334,7 @@ import everyui.render.Platform
   else if (demo == "rtlwrap") RtlWrapDemo.run()
   else if (demo == "captions") CaptionsDemo.run()
   else if (demo == "share") ShareDemo.run()
+  else if (demo == "screenshot") ScreenshotDemo.run()
   else if (demo == "trickplay") TrickPlayDemo.run()
   else if (demo == "dispose") DisposeDemo.run()
   else if (demo == "browse") BrowseDemo.run()

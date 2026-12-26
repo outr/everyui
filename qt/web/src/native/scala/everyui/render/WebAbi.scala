@@ -49,6 +49,8 @@ object WebAbi {
   /** The engine asked what it plays now, its answers kept (`eui_web_plays`). */
   def eui_web_prepare_plays(): Unit = if (WebLibrary.loaded) WebLib.eui_web_prepare_plays()
   def eui_web_warm(): Unit = if (WebLibrary.loaded) WebLib.eui_web_warm()
+  /** A spec's: the guest's picture lost, and no frame asked of its page (1) until told to be (0). */
+  def eui_web_lose(node: Long, on: Int): Int = if (!WebLibrary.loaded) 0 else WebLib.eui_web_lose(node, on)
   /** Whether the engine's own answers are in: 1, or 0 while what every Chromium plays answers. */
   def eui_web_plays_known(): Int = if (!WebLibrary.loaded) 0 else WebLib.eui_web_plays_known()
   /** A file asked for by the job `job`: the first `length` of `bytes`, of the type `mime`. */

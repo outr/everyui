@@ -130,11 +130,7 @@ object SnapshotAccess {
             num(height * scale) + "\" viewBox=\"0 0 " + num(width) + " " + num(height) + "\"><foreignObject x=\"0\" y=\"0\" " +
             box + ">" + markup + "</foreignObject></svg>"
           val image = dom.document.createElement("img").asInstanceOf[html.Image]
-          image.onload = (_: dom.Event) => {
-            val canvas = made(width * scale, height * scale)
-            canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height)
-            encoded(canvas, done)
-          }
+          image.onload = (_: dom.Event) => settled(image, width * scale, height * scale, done)
           image.asInstanceOf[js.Dynamic].onerror = (_: dom.Event) => {
             Platform.log("Snapshot: the browser could not draw the copy")
             done(None)
@@ -147,6 +143,32 @@ object SnapshotAccess {
           Platform.log("Snapshot: " + t.toString)
           done(None)
       }
+
+  /** The copy drawn into a canvas and written. WebKit (Safari, and every browser on an iPhone) says an SVG has loaded
+    * before the pictures and the faces written in it are decoded, and draws it without them, or as nothing, until they
+    * are: there it is drawn again, a tenth of a second apart, until it comes out the same twice running, three times at
+    * least and twelve at most. */
+  private def settled(image: html.Image, width: Double, height: Double, done: Option[SnapshotImage] => Unit): Unit = {
+    def drawn(): js.Dynamic = {
+      val canvas = made(width, height)
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height)
+      canvas
+    }
+    def again(times: Int, before: String): Unit = {
+      val canvas = drawn()
+      val now = try canvas.toDataURL("image/png").asInstanceOf[String] catch { case _: Throwable => "" }
+      if (now.isEmpty || times >= 12 || (times >= 3 && now == before)) encoded(canvas, done)
+      else dom.window.setTimeout(() => again(times + 1, now), 100)
+      ()
+    }
+    if (webKit) again(1, "") else encoded(drawn(), done)
+  }
+
+  /** Whether the browser is WebKit itself, by its name: Chromium's says AppleWebKit too, with Chrome after it. */
+  private lazy val webKit: Boolean = {
+    val agent = dom.window.navigator.userAgent
+    agent.contains("AppleWebKit") && !agent.contains("Chrome") && !agent.contains("Chromium")
+  }
 
   /** A canvas of the page's, not on it, `width` by `height` pixels (whole ones, one at least). */
   private def made(width: Double, height: Double): js.Dynamic = {
@@ -252,8 +274,19 @@ object SnapshotAccess {
 
   private val fetched = js.Dictionary[js.Promise[String]]()
 
-  /** `url` as a data URL, "" where it cannot be read (another origin that does not allow it). Each once. */
-  private def inlined(url: String): js.Promise[String] =
+  /** `url` as a data URL, "" where it cannot be read (another origin that does not allow it), or has not come in ten
+    * seconds: a server that never answers leaves its picture out, and not the whole picture waiting. */
+  private def inlined(url: String): js.Promise[String] = new js.Promise[String]((resolve, _) => {
+    dom.window.setTimeout(() => resolve(""), 10000)
+    read(url).`then`[Unit]((data: String) => {
+      resolve(data)
+      ()
+    })
+    ()
+  })
+
+  /** `url` read as a data URL, "" where it cannot be. Each once. */
+  private def read(url: String): js.Promise[String] =
     if (url.startsWith("data:")) js.Promise.resolve[String](url)
     else fetched.getOrElseUpdate(url, {
       val init = js.Dynamic.literal(mode = "cors", credentials = "same-origin").asInstanceOf[dom.RequestInit]

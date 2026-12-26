@@ -42,6 +42,31 @@ final class EveryUIUITests: XCTestCase {
         app.activate()
     }
 
+    /// demo=input with `edit=1`: the remote's arrows and its middle pressed as a person presses them, along the three
+    /// boxes and back; then the platform's keyboard opened from the last and closed with Menu, and the arrows pressed
+    /// again. What the app heard is read off its console.
+    func testRemote() {
+        app.activate()
+        sleep(1)
+        let remote = XCUIRemote.shared
+        for (name, button) in [("right", XCUIRemote.Button.right), ("select", .select), ("right", .right)] {
+            said(name)
+            remote.press(button)
+            sleep(1)
+        }
+        said("the keyboard")
+        remote.press(.select)
+        sleep(3)
+        remote.press(.menu)
+        sleep(3)
+        for (name, button) in [("left", XCUIRemote.Button.left), ("left", .left), ("select", .select)] {
+            said(name)
+            remote.press(button)
+            sleep(1)
+        }
+        said("done")
+    }
+
     /// One element as the accessibility tree has it: its type, label, value and traits (XCTest's snapshot
     /// carries no hint: the hints are read off the console).
     private func described(_ s: XCUIElementSnapshot) -> String {

@@ -1,6 +1,6 @@
 package everyui.render
 
-import everyui.capture.SnapshotImage
+import everyui.capture.{Snapshot, SnapshotImage}
 import everyui.draw.Figure
 import javafx.geometry.Rectangle2D
 import javafx.scene.{Node, SnapshotParameters}
@@ -35,6 +35,24 @@ object SnapshotAccess {
     if (scene == null || scene.getWidth * scale < 0.5 || scene.getHeight * scale < 0.5) done(None)
     else taken(scene.getRoot, new Rectangle2D(0.0, 0.0, scene.getWidth * scale, scene.getHeight * scale), scale,
       Option(scene.getFill).getOrElse(Color.WHITE), done)
+  }
+
+  /** The window as `Platform.screenshot` answers it: a PNG in base64 at the screen's own pixels, no more than 1920 of them
+    * across, taken and written here and now; "" off the FX thread, before there is a window, or where it is not drawn. */
+  def screenshot(): String = {
+    val scene = Host.scene
+    if (!javafx.application.Platform.isFxApplicationThread || scene == null || scene.getWidth < 0.5 || scene.getHeight < 0.5) ""
+    else
+      try {
+        val scale = Snapshot.shotScale(scene.getWidth, Host.outputScale())
+        val (width, height, argb) = pixels(scene.getRoot, new Rectangle2D(0.0, 0.0, scene.getWidth * scale,
+          scene.getHeight * scale), scale, Option(scene.getFill).getOrElse(Color.WHITE))
+        java.util.Base64.getEncoder.encodeToString(encoded(width, height, argb))
+      } catch {
+        case e: Exception =>
+          Platform.logError("screenshot: could not draw the window", e)
+          ""
+      }
   }
 
   /** The figures as a drawing draws them (an SVGPath each, rounded ends and joins), in a pane of their size that is in
@@ -81,6 +99,15 @@ object SnapshotAccess {
   }
 
   private def taken(fx: Node, viewport: Rectangle2D, scale: Double, fill: Paint, done: Option[SnapshotImage] => Unit): Unit = {
+    val (width, height, argb) = pixels(fx, viewport, scale, fill)
+    Platform.offThread(() => {
+      val png = encoded(width, height, argb)
+      Platform.later(() => done(Some(SnapshotImage(png, width, height))))
+    })
+  }
+
+  /** `viewport` of `fx` as JavaFX draws it at `scale` over `fill`: how wide and tall, and its pixels as ARGB. */
+  private def pixels(fx: Node, viewport: Rectangle2D, scale: Double, fill: Paint): (Int, Int, Array[Int]) = {
     val params = new SnapshotParameters()
     params.setFill(fill)
     params.setTransform(new Scale(scale, scale))
@@ -90,10 +117,7 @@ object SnapshotAccess {
     val image = fx.snapshot(params, new WritableImage(width, height))
     val argb = new Array[Int](width * height)
     image.getPixelReader.getPixels(0, 0, width, height, PixelFormat.getIntArgbInstance, argb, 0, width)
-    Platform.offThread(() => {
-      val png = encoded(width, height, argb)
-      Platform.later(() => done(Some(SnapshotImage(png, width, height))))
-    })
+    (width, height, argb)
   }
 
   /** ARGB pixels as a PNG: each row unfiltered, RGBA. */

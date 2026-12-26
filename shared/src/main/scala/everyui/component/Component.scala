@@ -57,6 +57,10 @@ class Component(val node: RenderNode) {
   private[everyui] var countedAs: String = ""
   /** Whether it is kept out of every container on purpose for a while (`Component.heldAside`): not warned of. */
   private[everyui] var keptAside: Boolean = false
+  /** Whether it goes on where what it is in is taken apart and made again (`CarriedOver`), and how often it was parted
+    * from a container or asked for since. */
+  private[everyui] var carried: Boolean = false
+  private[everyui] var carriedParks: Int = 0
 
   /** What to undo when this is disposed of: a reaction it put on something that lives on, above all. */
   private var cleanups: List[() => Unit] = Nil
@@ -1096,7 +1100,7 @@ object Component {
     // under it (an array grown as it fills: a list built a component at a time is a copy per component on a Roku)
     var order = new Array[Component](64)
     var count = 0
-    var pending: List[Component] = roots
+    var pending: List[Component] = roots.filterNot(c => CarriedOver.parks(c))
     while (pending.nonEmpty) {
       val c = pending.head
       pending = pending.tail
@@ -1113,7 +1117,8 @@ object Component {
         }
         order(count) = c
         count += 1
-        c.childComponents.foreach(child => pending = child :: pending)
+        // (one carried over is kept for a moment as its container goes, with all it holds: `CarriedOver`)
+        c.childComponents.foreach(child => if (!child.carried) pending = child :: pending)
       }
     }
     // (the marks are this pass's alone: a container reads them as it places its children)

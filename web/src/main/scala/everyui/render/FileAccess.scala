@@ -16,8 +16,16 @@ object FileAccess {
 
   def droppable(): Boolean = true
 
-  /** A hidden `<input type=file>` clicked: its `change` answers with what was chosen, its `cancel` with nothing. */
+  /** Answers, with nothing, a pick no answer has come to. */
+  private var unanswered: Option[() => Unit] = None
+
+  /** A hidden `<input type=file>` clicked, here and now, since a browser opens its picker only from a press it is still
+    * handling: its `change` answers with what was chosen, its `cancel` with nothing. A browser from before that event
+    * (Safari 16.3, Chrome 112, Firefox 90 and earlier) says nothing of a pick put away, and nothing tells it from one
+    * still being fetched (a photo from iCloud), so there it is answered, with nothing, as the next pick opens. Safari on
+    * an iPhone hands a photo from the library over as JPEG where `types` does not name HEIC. */
   def pick(types: List[String], multiple: Boolean, done: List[PickedFile] => Unit): Unit = {
+    unanswered.foreach(put => put())
     val input = dom.document.createElement("input").asInstanceOf[html.Input]
     input.`type` = "file"
     if (types.nonEmpty) input.accept = types.mkString(",")
@@ -26,12 +34,14 @@ object FileAccess {
     var answered = false
     def answer(files: List[PickedFile]): Unit = if (!answered) {
       answered = true
+      unanswered = None
       if (input.parentNode != null) input.parentNode.removeChild(input)
       done(files)
     }
     input.addEventListener("change", (_: dom.Event) => answer(list(input.files)))
     input.addEventListener("cancel", (_: dom.Event) => answer(Nil))
     dom.document.body.appendChild(input)
+    unanswered = Some(() => answer(Nil))
     input.click()
   }
 

@@ -490,7 +490,11 @@ object Platform {
     })
   }
 
-  def screenshot(): String = ""
+  /** Whether this platform can take a picture of the app's own window (`everyui.capture.Snapshot`): the layer draws it. */
+  def screenshots: Boolean = SnapshotAccess.supported()
+  /** What the window acting shows, as a PNG in base64, no more than 1920 across; "" where it cannot be had, and off the
+    * thread that draws. Its own window, never the screen, so the compositor is asked nothing. */
+  def screenshot(): String = SnapshotAccess.screenshot()
   def decodes(codec: String): Boolean = true
   def decodes(codec: String, container: String, profile: String = "", level: String = "", bitDepth: Int = 0): Boolean =
     decodes(codec)

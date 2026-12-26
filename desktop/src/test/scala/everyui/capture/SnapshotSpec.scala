@@ -1,8 +1,8 @@
 package everyui.capture
 
-import everyui.component.{Container, TextView}
+import everyui.component.{Container, TextInput, TextView}
 import everyui.draw.{Drawing, Figure, Path}
-import everyui.render.Host
+import everyui.render.{Host, Platform}
 import everyui.{Color, FxSpec, ui}
 import javafx.scene.image.WritableImage
 
@@ -112,6 +112,42 @@ class SnapshotSpec extends FxSpec {
       val image = taken(done => Snapshot.window(0.5).map(done).start()).get
       (image.width, image.height) shouldBe ((Host.scene.getWidth / 2).toInt, (Host.scene.getHeight / 2).toInt)
       pixels(image).length shouldBe image.width * image.height
+    }
+
+    "answer Platform.screenshot at once with the window, in base64, no more than 1920 across" in {
+      Platform.screenshots shouldBe true
+      val (shot, width, height) = fx((Platform.screenshot(), Host.scene.getWidth, Host.scene.getHeight))
+      val read = javax.imageio.ImageIO.read(new ByteArrayInputStream(java.util.Base64.getDecoder.decode(shot)))
+      read.getWidth should be <= 1920
+      read.getWidth.toDouble / read.getHeight shouldBe (width / height) +- 0.01
+      // asked for off the thread that draws, none
+      Platform.screenshot() shouldBe ""
+    }
+
+    "draw a window for it at the screen's own pixels, held to 1920 across" in {
+      Snapshot.shotScale(1280.0, 1.0) shouldBe 1.0
+      Snapshot.shotScale(400.0, 3.0) shouldBe 3.0
+      Snapshot.shotScale(1280.0, 2.0) shouldBe 1.5
+      Snapshot.shotScale(3840.0, 1.0) shouldBe 0.5
+      Snapshot.shotScale(0.0, 2.0) shouldBe 1.0
+    }
+
+    "show a secure field's dots, whatever it holds" in {
+      def shot(secure: Boolean, words: String): Array[Int] = {
+        val field = fx {
+          // (what shows past the field's round corners, the same in each)
+          ui.backgroundColor @= Color.White
+          val field = new TextInput("Password", secure = secure)
+          field.value @= words
+          ui.children += field
+          field
+        }
+        try pixels(taken(done => Snapshot.component(field).map(done).start()).get)
+        finally fx(ui.children.clear())
+      }
+      // two secrets as long as each other are one picture; the same words shown are two
+      shot(secure = true, "aaaaaaaa").sameElements(shot(secure = true, "WWWWWWWW")) shouldBe true
+      shot(secure = false, "aaaaaaaa").sameElements(shot(secure = false, "WWWWWWWW")) shouldBe false
     }
 
     "answer None for a component of no size" in {

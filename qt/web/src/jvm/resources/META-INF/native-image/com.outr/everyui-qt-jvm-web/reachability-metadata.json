@@ -12,7 +12,8 @@
       { "returnType": "void", "parameterTypes": ["jint", "jint"] },
       { "returnType": "void", "parameterTypes": ["jint", "jint", "jint"] },
       { "returnType": "void", "parameterTypes": [] },
-      { "returnType": "jint", "parameterTypes": [] }
+      { "returnType": "jint", "parameterTypes": [] },
+      { "returnType": "jint", "parameterTypes": ["jlong", "jint"] }
     ],
     "directUpcalls": [
 

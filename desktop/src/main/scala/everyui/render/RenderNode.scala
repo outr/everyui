@@ -2755,8 +2755,13 @@ object Platform {
     })
   }
 
-  /** What the app is showing, as a PNG in base64: nothing here can take one. */
-  def screenshot(): String = ""
+  /** Whether this platform can take a picture of the app's own window (`everyui.capture.Snapshot`): JavaFX draws it. */
+  def screenshots: Boolean = SnapshotAccess.supported()
+
+  /** What the app is showing, as a PNG in base64, no more than 1920 across; "" where it cannot be had, and off the FX
+    * thread. Its own window as JavaFX draws it, never the screen. Taken and written at once, so a frame waits for it:
+    * `Snapshot.window()` writes it off the thread that draws. */
+  def screenshot(): String = SnapshotAccess.screenshot()
 
   // nothing here says which codecs it has, so none is ruled out: a wrong no costs a transcode nobody needed
   def decodes(codec: String): Boolean = true

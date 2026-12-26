@@ -380,6 +380,9 @@ void eui_web_prepare_plays(void);
 int32_t eui_web_plays_known(void);
 // the web engine started ahead of the first guest: its guests' profile, then what it plays asked, on a turn of its own
 void eui_web_warm(void);
+// a spec's: the guest's picture lost as Qt WebEngine loses one, and its page asked for no frame (1) until told to be (0);
+// 1 where it has a picture to lose
+int32_t eui_web_lose(uint64_t node, int32_t on);
 
 // test and measure hooks: input to this window's own nodes, never to the system
 // the window the hooks below address, by its root (0, as they start: the first still open)

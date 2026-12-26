@@ -794,3 +794,35 @@ class SGNode
 @native object uiKeyboardHeight {
   def apply(): Double = native.value
 }
+
+// ---- pictures of the app (everyui.capture.Snapshot, Platform.screenshot): UIKit draws the app's own window or a node
+// again (drawHierarchy), with no leave to ask; never the screen, the keyboard or another app ----
+/** A node and all in it, over the colour behind it, `scale` times its size: a PNG's bytes and its size in pixels, no
+  * bytes where it has no size or cannot be drawn (the app in the background). Written off the main queue. */
+@native object uiSnapshot {
+  def apply(node: SGNode, scale: Double, done: (Array[Byte], Int, Int) => Unit): Unit = native.value
+}
+/** The app's window, the same: `scale` times its size in the app's units. */
+@native object uiSnapshotWindow {
+  def apply(scale: Double, done: (Array[Byte], Int, Int) => Unit): Unit = native.value
+}
+/** The app's window as a PNG in base64, in the screen's own pixels but no more than 1920 across, here and now; "" where
+  * it cannot be drawn. */
+@native object uiScreenshot {
+  def apply(): String = native.value
+}
+
+// ---- files the person picks (everyui.file.Files) on an iPhone or an iPad; an Apple TV has no picker ----
+/** The system's picker for `types` (the web's `accept` words, a line each; "" for any): the photo library for pictures
+  * and videos alone, Files for the rest. Each file chosen to `file`, in order, as its name, its type ("" where the
+  * system names none), its size and the address of the app's own copy of it; then `done`, with none before it where
+  * nothing was chosen. */
+@native object uiFilePick {
+  def apply(types: String, multiple: Boolean, file: (String, String, Double, String) => Unit, done: () => Unit): Unit =
+    native.value
+}
+/** `length` bytes of the file at an address uiFilePick gave, from `offset` (all the rest for a `length` below 0): fewer
+  * where it ends first, none where it cannot be read. */
+@native object uiFileRead {
+  def apply(address: String, offset: Double, length: Int, done: Array[Byte] => Unit): Unit = native.value
+}

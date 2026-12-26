@@ -3727,7 +3727,12 @@ object Platform {
   private var hearing: Boolean = false
   private var uncaught: Int = 0
 
-  /** What the app is showing, as a PNG in base64: nothing here can take one. */
+  /** Whether this platform can take a picture of the app's own window: the page draws its elements again, which takes a
+    * moment, so only `everyui.capture.Snapshot.window()` answers with it, never `screenshot()`. */
+  def screenshots: Boolean = SnapshotAccess.supported()
+
+  /** What the app is showing, as a PNG in base64, at once: "" always, since a browser draws the page again only in its
+    * own time (`Snapshot.window()`). */
   def screenshot(): String = ""
 
   /** Something large was let go: nothing to do where the runtime collects on its own. */

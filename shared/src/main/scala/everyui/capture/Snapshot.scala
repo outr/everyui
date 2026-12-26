@@ -10,8 +10,11 @@ import everyui.render.SnapshotAccess
   * it, `scale` times its size in pixels (2 for a sharper copy). A component is drawn as it is laid out, over the colour
   * behind it (the nearest solid background round it, else the window's), whatever is over it or scrolled out
   * of sight. The desktop takes it from JavaFX (`Node.snapshot`), Android from its views (the window through PixelCopy,
-  * with video and hardware layers), and the web draws the page's own elements again, into a canvas. A Roku and an
-  * Apple TV take none (`supported` false), and answer None.
+  * with video and hardware layers), an iPhone, an iPad and an Apple TV from UIKit (`drawHierarchy`), and the web draws the
+  * page's own elements again, into a canvas. A Roku takes none (`supported` false), and answers None.
+  *
+  * Only what the app itself draws is ever in it, never the screen or another app, and nobody is asked for leave. A secure
+  * field shows its dots. An Android window the app marked secure (FLAG_SECURE) answers None.
   *
   * A `Drawing`'s figures are drawn straight into a PNG (`drawing`, `figures`), crisp at any scale: a graph exported as
   * a picture. The web, the desktop and Android draw them (`drawable`).
@@ -40,9 +43,16 @@ object Snapshot {
   def component(c: Component, scale: Double = 1.0): Task[Option[SnapshotImage]] =
     Task.async[Option[SnapshotImage]](done => SnapshotAccess.node(c.node, scale, done))
 
-  /** The whole window as the person sees it, dialogs and menus with it, `scale` times its size. */
+  /** The whole window as the person sees it, dialogs and menus with it, `scale` times its size: a feedback
+    * form's screenshot, taken before the form is opened over what it is about. The one to call on every platform
+    * (`Platform.screenshot` answers at once, which the web cannot). */
   def window(scale: Double = 1.0): Task[Option[SnapshotImage]] =
     Task.async[Option[SnapshotImage]](done => SnapshotAccess.window(scale, done))
+
+  /** How many times its size a window `across` is drawn for `Platform.screenshot`: in the screen's own pixels (`ratio` of
+    * them to each of the window's), but no more than 1920 of them across. */
+  private[everyui] def shotScale(across: Double, ratio: Double): Double =
+    if (across <= 0.0) 1.0 else math.min(math.max(1.0, ratio), 1920.0 / across)
 
   /** `d`'s figures at its size, over `background` (clear where None). */
   def drawing(d: Drawing, scale: Double = 1.0, background: Option[Color] = None): Task[Option[SnapshotImage]] =
