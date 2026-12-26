@@ -83,6 +83,8 @@ object AppInstaller {
 
   // the APK at `url` in `file`, or what went wrong
   private def fetched(url: String, file: File, progress: Double => Unit): Option[String] = {
+    // (one on a pinned origin cannot be held to its key here: Network.origins)
+    everyui.network.PinnedFetch.refuse(url)
     val connection = new URL(url).openConnection().asInstanceOf[HttpURLConnection]
     connection.setConnectTimeout(15000)
     connection.setReadTimeout(30000)

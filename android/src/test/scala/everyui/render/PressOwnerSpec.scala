@@ -37,5 +37,16 @@ class PressOwnerSpec extends AnyWordSpec with Matchers {
       PressOwner.owns(Set(Down, Click, Menu), drags = false, holdWatched = true) shouldBe true
       PressOwner.owns(Set(Down, Menu), drags = true, holdWatched = true) shouldBe true
     }
+    "pass a finger's hold to what is around it only where it answers a click or scrolls, with no menu of its own" in {
+      PressOwner.passesHold(Set(Click), scrolls = false, drags = false) shouldBe true
+      PressOwner.passesHold(Set(Enter, Leave, Down, Up, Click), scrolls = false, drags = false) shouldBe true
+      // a code block across a message
+      PressOwner.passesHold(Set(Down, Wheel), scrolls = true, drags = false) shouldBe true
+      // a menu of its own, or a tip a hold shows
+      PressOwner.passesHold(Set(Click, Menu), scrolls = false, drags = false) shouldBe false
+      // held to talk, a slider, a pinch
+      PressOwner.passesHold(Set(Down, Up), scrolls = false, drags = false) shouldBe false
+      PressOwner.passesHold(Set(Down, Move, Click), scrolls = false, drags = true) shouldBe false
+    }
   }
 }

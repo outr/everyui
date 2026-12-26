@@ -14,5 +14,7 @@ object NetworkBackend {
   def webSocket(url: String): WebSocket = SpiceHttp.webSocket(client, url, SpiceHttp.agentHeaders)
   /** A binary frame's bytes, for a diagnostic (`SocketTrace`). */
   def sizeOf(data: spice.http.BinaryData): Long = SpiceHttp.sizeOf(data)
+  /** Whether a server can be held to a key here (`Network.origins`): not yet. */
+  def pins: Boolean = false
   def http(call: HttpCall): Task[HttpResult] = SpiceHttp.call(client, SpiceHttp.withAgent(call))
 }

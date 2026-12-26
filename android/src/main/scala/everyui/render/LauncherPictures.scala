@@ -90,7 +90,7 @@ private[everyui] object LauncherPictures {
   }
 
   // the bytes at `url` where they are a picture's: a page saying the network wants a sign-in is not kept in its place
-  private def fetch(url: String): Option[Array[Byte]] = try new URL(url).openConnection() match {
+  private def fetch(url: String): Option[Array[Byte]] = try unpinned(url).openConnection() match {
     case connection: HttpURLConnection =>
       connection.setConnectTimeout(timeout)
       connection.setReadTimeout(timeout)
@@ -113,6 +113,12 @@ private[everyui] object LauncherPictures {
     case e: Exception =>
       Platform.log("launcher: picture not fetched (" + e.getClass.getSimpleName + "): " + url)
       None
+  }
+
+  // (one on a pinned origin cannot be held to its key here: Network.origins)
+  private def unpinned(url: String): URL = {
+    everyui.network.PinnedFetch.refuse(url)
+    new URL(url)
   }
 
   private def bounds(bytes: Array[Byte]): Option[(Int, Int)] = {

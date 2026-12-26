@@ -2,6 +2,7 @@ package everyui.trickplay
 
 import everyui.component.{ThumbFrame, ThumbnailSource}
 import everyui.component.ThumbnailSource.{BifFile, NoThumbnails, TileSheets}
+import everyui.network.PinnedOrigins
 import everyui.render.{ByteRanges, Platform}
 
 /** A video's trick-play thumbnails, fetched as they are asked for and the last few kept (`VideoView.thumbnails`): a
@@ -12,8 +13,10 @@ import everyui.render.{ByteRanges, Platform}
   * Only the latest ask is answered: a scrubber moved quickly asks for frame after frame, and what it wants is the one
   * it has stopped at, not each it passed, so a frame that arrives after the scrubber has moved on is kept and not
   * shown, and the frame now wanted is fetched next. Once it has what was asked, it fetches the frames either side, so
-  * a scrubber stepped along finds the next one already there. `headers` are sent with each request (the video's). */
-class TrickPlay(headers: () => Map[String, String]) {
+  * a scrubber stepped along finds the next one already there. `headers` are sent with each request (the video's), but not
+  * to another origin than that of `film`, its source, where that is held to a key (`Network.origins`): thumbnails
+  * elsewhere are not fetched. */
+class TrickPlay(headers: () => Map[String, String], film: () => String = () => "") {
   private var source: ThumbnailSource = NoThumbnails
   // each source in turn, so what arrives for one no longer used is let go
   private var generation: Int = 0
@@ -40,7 +43,13 @@ class TrickPlay(headers: () => Map[String, String]) {
     wantedSeconds = -1.0
     source = next
     next match {
-      case BifFile(url) => readIndex(url, generation)
+      case BifFile(url) =>
+        // a turn later where any origin is held to a key: the film they go with may be said just after them
+        if (PinnedOrigins.app.isEmpty) readIndex(url, generation)
+        else {
+          val asked = generation
+          Platform.later(() => if (asked == generation) readIndex(url, asked))
+        }
       case _ => ()
     }
   }
@@ -60,17 +69,22 @@ class TrickPlay(headers: () => Map[String, String]) {
 
   // the header and as much of the index as a long film has, and the rest after it where the index is longer still
   private def readIndex(url: String, asked: Int): Unit =
-    ByteRanges.read(url, headers(), 0, BifIndex.FirstRead, got => if (asked == generation) got match {
+    if (!mayFetch(url)) Platform.log("TrickPlay: the thumbnails are not on their film's pinned origin, or it cannot be " +
+      "pinned here: not asked for")
+    else ByteRanges.read(url, headers(), 0, BifIndex.FirstRead, got => if (asked == generation) got match {
       case Some(bytes) =>
         val end = BifIndex.indexEnd(bytes)
         if (end < 0) Platform.log("TrickPlay: not a BIF file: " + url)
         else if (end <= bytes.length) indexed(url, bytes)
-        else ByteRanges.read(url, headers(), 0, end, again => if (asked == generation) again match {
+        else if (mayFetch(url)) ByteRanges.read(url, headers(), 0, end, again => if (asked == generation) again match {
           case Some(all) => indexed(url, all)
           case None => Platform.log("TrickPlay: the BIF index could not be read: " + url)
         })
       case None => Platform.log("TrickPlay: the BIF header could not be read: " + url)
     })
+
+  private def mayFetch(url: String): Boolean =
+    PinnedOrigins.app.mayCarry(film(), url) && !PinnedOrigins.app.refuses(url)
 
   private def indexed(url: String, bytes: Array[Byte]): Unit = BifIndex.parse(bytes) match {
     case Some(ix) =>
@@ -103,7 +117,7 @@ class TrickPlay(headers: () => Map[String, String]) {
       else if (fetchable(ix, wanted - 1)) wanted - 1
       else if (fetchable(ix, wanted + 2)) wanted + 2
       else -1
-    if (next >= 0) fetch(url, ix, next)
+    if (next >= 0 && mayFetch(url)) fetch(url, ix, next)
   }
 
   private def fetch(url: String, ix: BifIndex, frame: Int): Unit = {

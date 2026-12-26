@@ -19,7 +19,9 @@ object PdfAccess {
         case PdfSource.File(path) => Host.fileBytes(new java.io.File(path.stripPrefix("file://")))
         case PdfSource.Url(url) =>
           val at = Host.address(url)
-          if (at.startsWith("http://") || at.startsWith("https://")) {
+          if (at.startsWith("http://") || at.startsWith("https://")) everyui.network.PinnedFetch.good(at).map { answer =>
+            try Host.bytesOf(answer.body().byteStream()) finally answer.close()
+          }.getOrElse {
             val c = new java.net.URL(at).openConnection().asInstanceOf[java.net.HttpURLConnection]
             try {
               if (c.getResponseCode / 100 != 2) throw new java.io.IOException("status " + c.getResponseCode.toString)

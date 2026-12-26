@@ -1,0 +1,54 @@
+package everyui.network
+
+/** The origins the app holds to a key (`Network.origins`), as every transport asks after them. It is in the shared layer
+  * because pictures and videos, which do not know the network module, keep to it too; the network module compiles it
+  * without the rest of that layer. */
+class PinnedOrigins {
+  // each by its address, one way (`OriginAddress`). Read on the transports' threads
+  @volatile private var list: List[(String, PinnedOrigin)] = Nil
+
+  /** Whether this platform can hold a server to a key: said by the network module (`Network.origins`). Where it is not,
+    * what is asked of a pinned origin is refused. */
+  @volatile var held: Boolean = false
+
+  /** `origins` in place of those there were, from the next request on. One that is not `https://host[:port]`, or is there
+    * twice, is an IllegalArgumentException, and those there were stay. */
+  def @=(origins: List[PinnedOrigin]): Unit = {
+    var next: List[(String, PinnedOrigin)] = Nil
+    origins.foreach { o =>
+      OriginAddress.problem(o.origin).foreach(why => throw new IllegalArgumentException("A pinned origin's address: " + why))
+      val address = OriginAddress.of(o.origin).getOrElse("")
+      if (next.exists(n => n._1 == address))
+        throw new IllegalArgumentException("A pinned origin is there twice: " + address)
+      next = next :+ ((address, o))
+    }
+    list = next
+  }
+
+  /** The origins now. */
+  def apply(): List[PinnedOrigin] = list.map(e => e._2)
+
+  /** The same with the address of each, the very same list until they are set again. */
+  def entries: List[(String, PinnedOrigin)] = list
+
+  def isEmpty: Boolean = list.isEmpty
+
+  /** The address of the pinned origin `url` is on, None where it is on none. */
+  def address(url: String): Option[String] =
+    if (list.isEmpty) None else OriginAddress.of(url).filter(a => list.exists(e => e._1 == a))
+
+  /** Whether `url` is on a pinned origin that this platform cannot hold to its key, and so is not to be asked for. */
+  def refuses(url: String): Boolean = !held && address(url).nonEmpty
+
+  /** Whether a request for `url` may carry what goes with the video at `film`: not to another origin than a pinned
+    * film's, nor to one not pinned while no film says whose the headers are. Always where nothing is pinned. */
+  def mayCarry(film: String, url: String): Boolean =
+    if (list.isEmpty) true
+    else if (film.isEmpty) address(url).nonEmpty
+    else address(film).forall(home => OriginAddress.of(url).exists(a => a == home))
+}
+
+object PinnedOrigins {
+  /** The app's own. */
+  val app: PinnedOrigins = new PinnedOrigins
+}

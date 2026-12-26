@@ -1601,6 +1601,9 @@ Layout (`build.sbt`, `backendSources`):
 - `network/src` — the portable API: `Network.webSocket(url)`,
   `Network.durable[Event, Info](url, channel, info, config)`, `Network.http(HttpCall)`.
   Nothing in `shared/` depends on it.
+  The servers held to a key (`Network.origins`) are the one thing both know: their registry is
+  `shared/src/main/scala/everyui/network`, since pictures and videos must refuse what the network module would, and the
+  builds of this module without the shared layer compile it by itself (`pinnedSources`).
 - `network/spice` + `network/jvm` (desktop), `network/js` (web), `network/android`
   (OkHttp) — Spice's own client as published, named explicitly (`SpiceHttp.use`)
   because an APK or a native image has no `moduload.list` for the classpath scan.

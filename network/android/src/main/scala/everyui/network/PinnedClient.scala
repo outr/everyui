@@ -1,0 +1,41 @@
+package everyui.network
+
+import java.util.concurrent.TimeUnit
+import okhttp3.{ConnectionPool, Dispatcher, OkHttpClient}
+
+/** One of `Network.origins` as Android asks it, at `address` (`OriginAddress`): the clients of a call, a picture and a
+  * video, each through the gate (`PinnedGate`) and all with the trust of one line. Calls and pictures share its
+  * connections; a player has its own, as it closes them outright. */
+class PinnedClient private[network] (val origin: PinnedOrigin, val address: String, private[network] val line: PinnedLine,
+                                     patience: Long) {
+  private val refresh = new OriginRefresh(origin.refreshed, patience)
+
+  private def gated(media: Boolean): OkHttpClient.Builder = line.client.newBuilder()
+    .addInterceptor(new PinnedGate(origin, address, if (media) None else Some(refresh), media))
+
+  /** For calls and sockets. */
+  lazy val calls: OkHttpClient = gated(media = false).build()
+
+  /** For a call that may take `seconds` (0 for as long as any), kept as Spice's client keeps it. */
+  def calling(seconds: Double): OkHttpClient = if (seconds <= 0.0) calls else {
+    val ms = math.max(1L, (seconds * 1000.0).toLong)
+    calls.newBuilder().connectTimeout(ms, TimeUnit.MILLISECONDS).readTimeout(ms, TimeUnit.MILLISECONDS)
+      .writeTimeout(ms, TimeUnit.MILLISECONDS).build()
+  }
+
+  /** For pictures and other files, waited for as long as those from anywhere else are. */
+  lazy val files: OkHttpClient = waiting(calls.newBuilder())
+
+  /** For parts of a video's own file (its thumbnails): a video's rules on the shared connections. */
+  lazy val ranges: OkHttpClient = waiting(gated(media = true))
+
+  private def waiting(from: OkHttpClient.Builder): OkHttpClient =
+    from.connectTimeout(10L, TimeUnit.SECONDS).readTimeout(20L, TimeUnit.SECONDS).build()
+
+  /** One player's, with connections of its own, set up by `tune` (its timeouts, its sockets). */
+  def media(tune: OkHttpClient.Builder => Unit): OkHttpClient = {
+    val from = gated(media = true).connectionPool(new ConnectionPool()).dispatcher(new Dispatcher())
+    tune(from)
+    from.build()
+  }
+}

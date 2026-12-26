@@ -2,6 +2,7 @@ package everyui.component
 
 import everyui.component.types.Prop
 import everyui.focus.Focus
+import everyui.network.{OriginRefusal, PinnedOrigins}
 import everyui.render.Platform
 import reactify.Var
 
@@ -14,19 +15,35 @@ trait MediaSupport { self: Component =>
     * other way to know who is asking.
     *
     * Set these BEFORE [[source]]: they are read when the request is made, and a source already playing does not go
-    * back and ask again. A platform that cannot send headers with its media says so by ignoring them. */
+    * back and ask again. A platform that cannot send headers with its media says so by ignoring them.
+    *
+    * Of a source on one of `Network.origins` they go to that origin alone, over the origin's own of the same name:
+    * whatever of the source is on another is refused, not fetched. */
   lazy val headers: Prop[Map[String, String]] =
     own(new Prop[Map[String, String]](Map.empty, h => node.setMediaHeaders(h)))
   /** Subtitle files to offer beside the file's own tracks, set before `source`: they go in with the source. Where the
     * platform cannot take them, nothing. */
   lazy val sidecars: Prop[List[MediaSidecar]] =
-    own(new Prop[List[MediaSidecar]](Nil, s => node.setMediaSidecars(s)))
+    own(new Prop[List[MediaSidecar]](Nil,
+      s => node.setMediaSidecars(s.filter(f => !PinnedOrigins.app.refuses(f.url)))))
 
   /** A URL: a file, or an HLS stream (`.m3u8`). Empty stops it. */
   lazy val source: Prop[String] = own(new Prop[String]("", s => {
-    node.setMediaSource(s)
+    give(s)
     holding(s.nonEmpty)
   }))
+
+  // `url` to the player, but for one on an origin held to a key where the platform cannot hold it to one: that is an
+  // error, told once whoever set it is done, and is never asked for
+  private def give(url: String): Unit = {
+    unpinnable = PinnedOrigins.app.refuses(url)
+    node.setMediaSource(if (unpinnable) "" else url)
+    if (unpinnable) Platform.later(() => if (unpinnable && source() == url) {
+      Platform.log("media: " + PinnedOrigins.app.address(url).getOrElse("") + " cannot be pinned here: not asked for")
+      listeners.foreach(_("error"))
+    })
+  }
+  private var unpinnable = false
 
   /** `url` opened afresh, `from` seconds in: where it starts is said with it, so the player's first request is for
     * that part of the file, rather than the start of it followed by a seek that races the opening. The same address
@@ -184,7 +201,10 @@ trait MediaSupport { self: Component =>
 
   /** What the player decoded, and the last error it met ([[MediaDiagnostics]]): once it is ready, for a report of
     * what played; after an `error`, for what went wrong. Empty on a platform that does not say. */
-  def diagnostics: MediaDiagnostics = node.mediaDiagnostics()
+  def diagnostics: MediaDiagnostics =
+    if (unpinnable) MediaDiagnostics(failure = OriginRefusal.words(OriginRefusal.RefusedUnpinned),
+      refusal = Some(OriginRefusal.RefusedUnpinned))
+    else node.mediaDiagnostics()
 
   /** What is being said on screen at this moment, as the chosen text track has it, and "" while nothing is.
     *
@@ -278,7 +298,10 @@ trait MediaSupport { self: Component =>
     * player's own, or an end from a source that never played: no `ready` since it was opened, which on a Roku is also
     * a Video that went no further than its start; [[diagnostics]]' `failure` says which, and what the device said)
     * — and, with [[nowPlaying]] set, `paused` and `resumed` where the platform stopped or restarted it itself (another
-    * app took the sound, then gave it back), so what the screen shows can follow. */
+    * app took the sound, then gave it back), so what the screen shows can follow.
+    *
+    * An `error` from one of `Network.origins` says why in `diagnostics.refusal`; where only its captions were refused,
+    * `captionerror` says so (`diagnostics.captionRefusal`) and the film plays on without them. */
   def events(f: String => Unit): Unit = listeners = listeners :+ f
 
   /** Seconds in. */
@@ -360,7 +383,8 @@ trait MediaSupport { self: Component =>
     * had nothing to say the second, so the second visit was a black rectangle. Sleeping is the same saving with the
     * page none the wiser. */
   private def sleep(): Unit = {
-    asleep = Some((source(), playhead()))
+    // (one refused by an origin held to a key is not asked for again as it comes back: the app opens a new source)
+    asleep = Some((if (diagnostics.refusal.nonEmpty) "" else source(), playhead()))
     node.releaseMedia()
     holding(false)
   }
@@ -376,7 +400,7 @@ trait MediaSupport { self: Component =>
       node.setNowPlaying(nowPlaying())
       // from where it was, said with the source rather than sought to after it
       node.setMediaStart(at)
-      node.setMediaSource(url)
+      give(url)
       holding(true)
       node.setMediaLoop(loop())
       node.setMediaMuted(muted())

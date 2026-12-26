@@ -31,7 +31,7 @@ class VideoView(node: RenderNode = Nodes.video()) extends Component(node) with M
     * shown. */
   lazy val thumbnails: Prop[ThumbnailSource] =
     own(new Prop[ThumbnailSource](ThumbnailSource.NoThumbnails, s => trickPlay.use(s)))
-  private lazy val trickPlay: everyui.trickplay.TrickPlay = new everyui.trickplay.TrickPlay(() => headers())
+  private lazy val trickPlay: everyui.trickplay.TrickPlay = new everyui.trickplay.TrickPlay(() => headers(), () => source())
 
   /** The trick-play thumbnail for `seconds` in, to `show` once it is here ([[ThumbFrame]]: a picture, and which cell
     * of it): at once for a tile sheet's or a frame already fetched, when it arrives for a BIF's, and never where there

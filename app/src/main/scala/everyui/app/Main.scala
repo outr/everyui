@@ -305,6 +305,7 @@ import everyui.render.Platform
   else if (demo == "memory") MemoryDemo.run()
   else if (demo == "scale") ScaleDemo.run()
   else if (demo == "menus") MenusDemo.run()
+  else if (demo == "holdmenu") HoldMenuDemo.run()
   else if (demo == "svg") SvgDemo.run()
   else if (demo == "pictures") PicturesDemo.run()
   else if (demo == "wrap") TextWrapDemo.run()

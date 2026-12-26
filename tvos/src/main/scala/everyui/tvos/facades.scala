@@ -226,6 +226,10 @@ class SGNode
 @native object uiTimeZone {
   def apply(): String = native.value
 }
+/** Whether the menu just asked for was put up (`Pointer.menuAnswered`), for a hold passed up to what has one. */
+@native object uiMenuAnswered {
+  def apply(on: Boolean): Unit = native.value
+}
 /** A pointer event of `kind` on the node, if the platform has a pointer. */
 @native object uiOnPointer {
   def apply(node: SGNode, kind: String, f: (Double, Double) => Unit): Unit = native.value

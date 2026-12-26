@@ -18,6 +18,8 @@ object NetworkBackend {
     case spice.http.client.BlobData(blob) => blob.size.toLong
     case _ => SpiceHttp.sizeOf(data)
   }
+  /** Whether a server can be held to a key here (`Network.origins`): not yet. */
+  def pins: Boolean = false
   /** A multipart form goes as the browser's own FormData (`WebForm`); anything else through Spice's client. */
   def http(call: HttpCall): Task[HttpResult] = if (call.parts.nonEmpty) WebForm.send(call) else SpiceHttp.call(client, call)
 }

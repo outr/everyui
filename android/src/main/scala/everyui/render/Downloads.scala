@@ -35,10 +35,12 @@ object Downloads {
     val result =
       try {
         target.getParentFile.mkdirs()
-        val connection = new java.net.URL(url).openConnection()
-        connection.setConnectTimeout(10000)
-        connection.setReadTimeout(30000)
-        val in = connection.getInputStream
+        val in = everyui.network.PinnedFetch.good(url).map(_.body().byteStream()).getOrElse {
+          val connection = new java.net.URL(url).openConnection()
+          connection.setConnectTimeout(10000)
+          connection.setReadTimeout(30000)
+          connection.getInputStream
+        }
         val out = new java.io.FileOutputStream(part)
         try {
           val buffer = new Array[Byte](64 * 1024)

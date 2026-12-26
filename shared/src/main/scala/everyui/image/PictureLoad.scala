@@ -1,6 +1,7 @@
 package everyui.image
 
 import everyui.component.Component
+import everyui.network.{OriginRefusal, PinnedOrigins}
 import everyui.render.Platform
 import reactify.{Val, Var}
 import reactify.reaction.Reaction
@@ -218,8 +219,25 @@ object PictureLoad {
 
   /** What loads a picture, `(address, (width, height))`, 0 by 0 for none: the platform's own loader. A spec stands one
     * in. */
-  private[everyui] var loader: (String, (Double, Double) => Unit) => Unit =
-    (uri, done) => Platform.loadImage(uri, done)
+  private[everyui] var loader: (String, (Double, Double) => Unit) => Unit = (uri, done) => ask(uri, done)
+
+  /** The picture at `uri` asked of the platform, but for one on an origin held to a key (`Network.origins`) where the
+    * platform cannot hold it to one: that fails, and is not asked for. */
+  private[everyui] def ask(uri: String, done: (Double, Double) => Unit): Unit =
+    if (PinnedOrigins.app.refuses(uri)) {
+      refusedAs(uri, OriginRefusal.RefusedUnpinned)
+      Platform.log("images: " + PinnedOrigins.app.address(uri).getOrElse("") + " cannot be pinned here: not asked for")
+      done(0.0, 0.0)
+    }
+    else Platform.loadImage(uri, done)
+
+  /** Said by a backend, before it answers a load of `uri` with no picture: why one on an origin held to a key was
+    * refused. On the thread that draws. */
+  def refusedAs(uri: String, why: OriginRefusal): Unit = if (uri.nonEmpty) reasons = reasons + (uri -> why)
+
+  /** Why the latest load of `uri`, on one of `Network.origins`, was refused: a wrong key, a redirect, the server's
+    * status. None where it was not, or the server could not be reached. */
+  def whyOf(uri: String): Option[OriginRefusal] = reasons.get(uri)
   /** What waits before a try, `(seconds, f)`: the platform's timer. A spec stands one in. */
   private[everyui] var after: (Double, () => Unit) => Unit = (seconds, f) => Platform.after(seconds, f)
 
@@ -227,6 +245,8 @@ object PictureLoad {
   private var gone: Map[String, Boolean] = Map.empty
   // and the statuses others were refused with, each until it is asked for again
   private var refusals: Map[String, Int] = Map.empty
+  // and why those on an origin held to a key were
+  private var reasons: Map[String, OriginRefusal] = Map.empty
   // what else asks again for what failed as pictures do (a map's tiles), told as they are (`follow`)
   private var followers: List[Boolean => Unit] = Nil
   // the loads on the screen whose latest try failed, and whether the network and the app's return are followed yet
@@ -241,6 +261,7 @@ object PictureLoad {
   private[everyui] def forget(uri: String): Unit = {
     if (gone.contains(uri)) gone = gone - uri
     if (refusals.contains(uri)) refusals = refusals - uri
+    if (reasons.contains(uri)) reasons = reasons - uri
   }
 
   /** `f` told each time failed pictures are to be asked for again now, until what this returns is called: with false as

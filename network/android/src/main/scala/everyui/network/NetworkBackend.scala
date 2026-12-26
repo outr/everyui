@@ -2,7 +2,8 @@ package everyui.network
 
 import rapid.Task
 import spice.http.WebSocket
-import spice.http.client.{HttpClient, OkHttpClientImplementation}
+import spice.http.client.{HttpClient, OkHttpClientImplementation, OkHttpWebSocket}
+import spice.net.URL
 
 /** Android: Spice's client over OkHttp (the platform has no `java.net.http`). */
 object NetworkBackend {
@@ -27,8 +28,18 @@ object NetworkBackend {
 
   private lazy val client: HttpClient = SpiceHttp.client(OkHttpClientImplementation)
   // (with EveryUI's User-Agent, `UserAgent`, in place of the client's own)
-  def webSocket(url: String): WebSocket = SpiceHttp.webSocket(client, url, SpiceHttp.agentHeaders)
+  // (one to a pinned origin on that origin's own client, whose gate gives it the agent and the origin's headers)
+  def webSocket(url: String): WebSocket = PinnedClients.app.at(url) match {
+    case Some(pinned) => new OkHttpWebSocket(URL.parse(url), pinned.calls)
+    case None => SpiceHttp.webSocket(client, url, SpiceHttp.agentHeaders)
+  }
   /** A binary frame's bytes, for a diagnostic (`SocketTrace`). */
   def sizeOf(data: spice.http.BinaryData): Long = SpiceHttp.sizeOf(data)
-  def http(call: HttpCall): Task[HttpResult] = SpiceHttp.call(client, SpiceHttp.withAgent(call))
+  /** Whether a server can be held to a key here (`Network.origins`): it can. */
+  def pins: Boolean = true
+  /** A call to a pinned origin goes on that origin's own client (`PinnedCall`), any other on Spice's. */
+  def http(call: HttpCall): Task[HttpResult] = Task.defer(PinnedClients.app.at(call.url) match {
+    case Some(pinned) => PinnedCall.send(pinned, call)
+    case None => SpiceHttp.call(client, SpiceHttp.withAgent(call))
+  })
 }

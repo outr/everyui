@@ -136,6 +136,11 @@ object FullDemos {
       BounceDemo.run()
       true
     }
+    else if (demo == "pinned") {
+      // a server held to a key it was given (Network.origins): a call, a picture and a video from it
+      PinnedDemo.run()
+      true
+    }
     else if (demo == "moving") {
       // GIFs that play, stop and start (ImageView.playing, moves), made by SampleGif
       MovingDemo.run()

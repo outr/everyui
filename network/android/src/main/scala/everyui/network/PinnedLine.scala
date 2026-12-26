@@ -1,0 +1,39 @@
+package everyui.network
+
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.{SSLContext, TrustManager}
+import okhttp3.{ConnectionPool, ConnectionSpec, Dispatcher, OkHttpClient}
+
+/** The connections to one pinned origin under one list of keys: an OkHttp client that trusts those keys alone
+  * (`PinnedTrust`), speaks nothing but TLS and follows no redirect. Another list of keys is another line, with its own
+  * TLS sessions and its own connections, so none made under an old key is used again. */
+private[network] class PinnedLine(val keys: List[String], dispatcher: Dispatcher) {
+  private val pool = new ConnectionPool()
+
+  lazy val client: OkHttpClient = {
+    val trust = new PinnedTrust(keys)
+    val context = SSLContext.getInstance("TLS")
+    context.init(null, Array[TrustManager](trust), null)
+    new OkHttpClient.Builder()
+      .sslSocketFactory(context.getSocketFactory, trust)
+      .hostnameVerifier(trust)
+      .connectionSpecs(java.util.Collections.singletonList(ConnectionSpec.MODERN_TLS))
+      .followRedirects(false)
+      .followSslRedirects(false)
+      .connectionPool(pool)
+      .dispatcher(dispatcher)
+      .connectTimeout(PinnedLine.seconds, TimeUnit.SECONDS)
+      .readTimeout(PinnedLine.seconds, TimeUnit.SECONDS)
+      .writeTimeout(PinnedLine.seconds, TimeUnit.SECONDS)
+      .pingInterval(SpiceHttp.ping.toMillis, TimeUnit.MILLISECONDS)
+      .build()
+  }
+
+  /** Its idle connections closed; one still answering a request is, once it has, not used again. */
+  def close(): Unit = pool.evictAll()
+}
+
+private[network] object PinnedLine {
+  /** How long a call waits to connect, and for each read and write, where it says no `timeout`: as Spice's client. */
+  val seconds: Long = 60L
+}

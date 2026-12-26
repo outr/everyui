@@ -40,10 +40,29 @@ object Network {
     else base + "/" + url
   }
 
+  /** The servers the app holds to a key ([[PinnedOrigin]]): what is asked of one, by `http`, `webSocket`, a picture or a
+    * video, goes only to a server holding one of its keys, with its headers, and follows no redirect; no other server's
+    * trust is changed. `@=` sets them, for the next request on, and refuses an address that is not https.
+    *
+    * {{{
+    *   Network.origins @= List(PinnedOrigin("https://192.168.1.20:8443", keys = List(key),
+    *     headers = () => List("Authorization" -> auth)))
+    * }}} */
+  def origins: PinnedOrigins = {
+    PinnedOrigins.app.held = NetworkBackend.pins
+    PinnedOrigins.app
+  }
+
+  /** Whether this platform can hold a server to a key: on Android alone for now. Elsewhere what is asked of one of
+    * `origins` fails, rather than going out unpinned. */
+  def pins: Boolean = NetworkBackend.pins
+
   /** A WebSocket to `url` — `ws://` or `wss://` where the platform has TLS; the Roku's `roStreamSocket` has none. A
     * relative `url` is on the origin (`resolve`), `http` made `ws` and `https` `wss`. */
   def webSocket(url: String): WebSocket = {
-    val ws = NetworkBackend.webSocket(socket(url))
+    val at = socket(url)
+    if (origins.refuses(at)) throw unpinned(at)
+    val ws = NetworkBackend.webSocket(at)
     // watched for a diagnostic, only while one listens (EveryUI's Debug network category)
     if (everyui.log.NetworkTrace.on) new SocketTrace(url, ws)
     ws
@@ -95,7 +114,7 @@ object Network {
     * (roUrlTransfer, URLSession) elsewhere. Each request is timed and its outcome handed to [[observe]]. */
   def http(call: HttpCall): Task[HttpResult] = {
     val started = System.currentTimeMillis()
-    NetworkBackend.http(call.copy(url = resolve(call.url))).attempt.map { result =>
+    sent(call.copy(url = resolve(call.url))).attempt.map { result =>
       val outcome: Either[Throwable, HttpResult] = result.fold(t => Left(t), value => Right(value))
       val ms = System.currentTimeMillis() - started
       if (observed(call.url)) try observe(call, outcome, ms) catch { case _: Throwable => () }
@@ -103,6 +122,17 @@ object Network {
       result.fold(t => throw t, value => value)
     }
   }
+
+  // to the platform's client, but for a pinned origin's where the platform cannot pin, which fails unsent
+  private def sent(call: HttpCall): Task[HttpResult] =
+    if (origins.refuses(call.url)) {
+      val done = Task.completable[HttpResult]
+      done.failure(unpinned(call.url))
+      done
+    }
+    else NetworkBackend.http(call)
+
+  private def unpinned(url: String): PinUnsupported = PinUnsupported(OriginAddress.of(url).getOrElse(""))
 
   // a request settled, told to a diagnostic (NetworkTrace): its sizes and time, and a body that is large by itself; a
   // log's own endpoint (`unobserved`) is not, whose send would be told and sent again

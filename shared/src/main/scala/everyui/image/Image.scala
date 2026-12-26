@@ -20,7 +20,7 @@ object Image {
     * platform draws. */
   def apply(source: String): Task[Image] = {
     val uri = address(source)
-    Task.async[Image](done => Platform.loadImage(uri, (w, h) => done(new Image(uri, w, h))))
+    Task.async[Image](done => PictureLoad.ask(uri, (w, h) => done(new Image(uri, w, h))))
   }
 
   /** Where a picture at `source` is read from: an address with a scheme (`scheme`) as it is, anything else found as

@@ -21,6 +21,13 @@ private[render] object PressOwner {
     heard.exists(k => k == PointerKind.Click || (k == PointerKind.Menu && !holdWatched) || k == PointerKind.Up ||
       k == PointerKind.Move)
 
+  /** Whether a finger held on a node that hears the pointer kinds `heard` asks what is around it for its menu
+    * (`RenderNode.holdAbove`): one that answers a click or `scrolls`, and has neither a menu nor a hold's tip of its
+    * own. One that `drags` itself (a slider, a pinch), or follows a press to its lift with no click (held to talk),
+    * keeps the hold. */
+  def passesHold(heard: collection.Set[PointerKind], scrolls: Boolean, drags: Boolean): Boolean =
+    !drags && !heard.contains(PointerKind.Menu) && (heard.contains(PointerKind.Click) || scrolls)
+
   /** `view` answers clicks. */
   def mark(view: View): Unit = clickers.add(view)
   /** Whether `view` answers clicks (`mark`). */

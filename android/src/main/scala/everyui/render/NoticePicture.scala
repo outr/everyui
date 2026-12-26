@@ -91,6 +91,8 @@ private[render] object NoticePicture {
   }
 
   private def fetch(url: String, width: Int, height: Int): Option[Bitmap] = {
+    // (one on a pinned origin cannot be held to its key here: Network.origins)
+    everyui.network.PinnedFetch.refuse(url)
     val connection = new URL(url).openConnection().asInstanceOf[HttpURLConnection]
     connection.setConnectTimeout(budget.toInt)
     connection.setReadTimeout(budget.toInt)

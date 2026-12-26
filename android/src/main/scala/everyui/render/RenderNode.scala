@@ -1166,6 +1166,20 @@ class RenderNode(made: View) {
           }
         }
       }
+      // with no menu of its own, the hold is for what holds this that has one, as the web's climbs to it: a finger held
+      // on a picture that opens, or a link's card, in a chat's message opened no menu of the message's
+      else if (!leaves && PressOwner.passesHold(pointer.keySet, scrolls, keepsDrag || touchHook.nonEmpty)) {
+        pressFrom = (e.getRawX, e.getRawY)
+        if ((e.getButtonState & MotionEvent.BUTTON_SECONDARY) != 0) pressedLong = holdAbove(pressFrom)
+        else {
+          val held: Runnable = () => {
+            pressHeld = None
+            pressedLong = holdAbove(pressFrom)
+          }
+          pressHeld = Some(held)
+          view.postDelayed(held, android.view.ViewConfiguration.getLongPressTimeout.toLong)
+        }
+      }
     }
     else if (action == MotionEvent.ACTION_MOVE) {
       val slop = android.view.ViewConfiguration.get(view.getContext).getScaledTouchSlop
@@ -1214,11 +1228,34 @@ class RenderNode(made: View) {
     pointer.get(PointerKind.Menu).foreach(f => f((from._1 - at(0)) / Host.scale, (from._2 - at(1)) / Host.scale))
   }
 
-  /** Whether a touch that lands on it is its own (`PressOwner.owns`). */
-  private[render] def ownsPress: Boolean = PressOwner.owns(pointer.keySet, keepsDrag || touchHook.nonEmpty || (view match {
+  // the long press at `from` heard by the nearest thing around this that has a menu, and whether it answered with one:
+  // where it did not (or nothing has one) the press is this one's still, and clicks as it lifts
+  private def holdAbove(from: (Float, Float)): Boolean = {
+    var at = view.getParent
+    var found: RenderNode = null
+    while (found == null && at != null) {
+      at match {
+        case g: NodeGroup => if (g.hearer != null && g.hearer.claimsHold) found = g.hearer
+        case _ => ()
+      }
+      at = at.getParent
+    }
+    if (found == null) false
+    else {
+      found.heldAt(from)
+      everyui.event.Pointer.menuAnswered
+    }
+  }
+  private def claimsHold: Boolean = pointer.contains(PointerKind.Menu) && !holdWatched
+
+  private def scrolls: Boolean = view match {
     case g: NodeGroup => g.scrollsAlong != 0
     case _ => false
-  }), holdWatched)
+  }
+
+  /** Whether a touch that lands on it is its own (`PressOwner.owns`). */
+  private[render] def ownsPress: Boolean = PressOwner.owns(pointer.keySet, keepsDrag || touchHook.nonEmpty || scrolls,
+    holdWatched)
 
   // whether a view around it, short of the root (which hears every touch's moves and lift as it is: `toRoot`), hears the
   // pointer and takes presses
@@ -3130,6 +3167,35 @@ object Host {
   /** The HTTP status the latest download of the picture asked for as `asked` was refused with, where it was. */
   def refusal(asked: String): Option[Int] = Option(refusedAt.get(address(asked))).map(_.intValue)
 
+  /** Why each address on a pinned origin (`Network.origins`) was last refused, until it is asked for again. Written on
+    * the loading threads. */
+  private val reasonAt = new java.util.concurrent.ConcurrentHashMap[String, everyui.network.OriginRefusal]()
+
+  /** Why the latest download of the picture asked for as `asked`, on a pinned origin, was refused. */
+  def reason(asked: String): Option[everyui.network.OriginRefusal] = Option(reasonAt.get(address(asked)))
+
+  // the picture at `uri` and its type where it is on a pinned origin, from that origin's own client; None where it is not
+  private def pinnedPicture(uri: String): Option[(Array[Byte], String)] = {
+    missingAt.remove(uri)
+    refusedAt.remove(uri)
+    reasonAt.remove(uri)
+    try everyui.network.PinnedFetch.good(uri, if (agent.nonEmpty) List("User-Agent" -> agent) else Nil).map { answer =>
+      try (bytesOf(answer.body().byteStream()), Option(answer.header("Content-Type")).getOrElse(""))
+      finally answer.close()
+    }
+    catch {
+      case e: everyui.network.PinnedFailure =>
+        reasonAt.put(uri, e.refusal)
+        e.refusal match {
+          case everyui.network.OriginRefusal.RefusedStatus(status) =>
+            if (status >= 400) refusedAt.put(uri, status)
+            if (status == 404 || status == 410) missingAt.add(uri)
+          case _ => ()
+        }
+        throw e
+    }
+  }
+
   /** A bitmap by URI, then `done` on the main thread: at once from the cache or, for a small one, the APK; after a
     * download, or the decoding of a large one of the APK's own, on one of the loading threads (`null` if it cannot be
     * had). A site-absolute path is the APK's asset, or the app's server's where the APK holds none (`address`). */
@@ -3161,41 +3227,46 @@ object Host {
     catch { case _: java.io.IOException => false })
   private val packaged = mutable.Map.empty[String, Boolean]
 
+  // the file at `uri` and its type, from the network or the device. On a loading thread
+  private def downloaded(uri: String): (Array[Byte], String) = {
+    val connection = new java.net.URL(uri).openConnection()
+    if (agent.nonEmpty) connection.setRequestProperty("User-Agent", agent)
+    // a network gone away leaves a read waiting for ever otherwise, and the loading threads with it: no
+    // picture loads again until the app is restarted
+    connection.setConnectTimeout(10000)
+    connection.setReadTimeout(20000)
+    missingAt.remove(uri)
+    refusedAt.remove(uri)
+    val in = try connection.getInputStream catch {
+      case e: java.io.IOException =>
+        // one the server says is not there (404, 410), or no such file, is said to be (`notThere`): Android's
+        // connection throws a FileNotFoundException for every status from 400, so the status itself is read
+        val gone = connection match {
+          case http: java.net.HttpURLConnection =>
+            val status = try http.getResponseCode catch { case _: java.io.IOException => -1 }
+            if (status >= 400) refusedAt.put(uri, status)
+            status == 404 || status == 410
+          case _ => e.isInstanceOf[java.io.FileNotFoundException]
+        }
+        if (gone) missingAt.add(uri)
+        throw e
+    }
+    // its bytes as they came, read again for the picture's size and then for the picture (`decode`)
+    val bytes = try bytesOf(in) finally in.close()
+    (bytes, Option(connection.getContentType).getOrElse(""))
+  }
+
   private def loaded(uri: String, wide: Int, high: Int, done: Bitmap => Unit): Unit =
     held(uri).filter(b => fits(uri, b, wide, high)) match {
       case Some(b) => done(b)
       case None if uri.startsWith("http") || uri.startsWith("file:") =>
         elsewhere(uri, done) {
-          val connection = new java.net.URL(uri).openConnection()
-          if (agent.nonEmpty) connection.setRequestProperty("User-Agent", agent)
-          // a network gone away leaves a read waiting for ever otherwise, and the loading threads with it: no
-          // picture loads again until the app is restarted
-          connection.setConnectTimeout(10000)
-          connection.setReadTimeout(20000)
-          missingAt.remove(uri)
-          refusedAt.remove(uri)
-          val in = try connection.getInputStream catch {
-            case e: java.io.IOException =>
-              // one the server says is not there (404, 410), or no such file, is said to be (`notThere`): Android's
-              // connection throws a FileNotFoundException for every status from 400, so the status itself is read
-              val gone = connection match {
-                case http: java.net.HttpURLConnection =>
-                  val status = try http.getResponseCode catch { case _: java.io.IOException => -1 }
-                  if (status >= 400) refusedAt.put(uri, status)
-                  status == 404 || status == 410
-                case _ => e.isInstanceOf[java.io.FileNotFoundException]
-              }
-              if (gone) missingAt.add(uri)
-              throw e
-          }
-          // its bytes as they came, read again for the picture's size and then for the picture (`decode`)
-          val bytes = try bytesOf(in) finally in.close()
+          val (bytes, kind) = pinnedPicture(uri).getOrElse(downloaded(uri))
           // below Full (`everyui.perf.Quality`) a picture with no transparency (a poster, a photo) is decoded in 16 bits
           // a pixel, half the memory and half the texture to upload; one with transparency is decoded as it is all the same
           val options = new BitmapFactory.Options()
           if (everyui.perf.Quality.compactPixels) options.inPreferredConfig = Bitmap.Config.RGB_565
-          decode(uri, () => new java.io.ByteArrayInputStream(bytes), Option(connection.getContentType).getOrElse(""),
-            options, wide, high, pictureSide, bytes)
+          decode(uri, () => new java.io.ByteArrayInputStream(bytes), kind, options, wide, high, pictureSide, bytes)
         }
       // a picture written into its address (`data:image/svg+xml;base64,…`, `data:image/png;…`)
       case None if uri.startsWith("data:") =>
@@ -4279,7 +4350,7 @@ object Platform {
   def readText(path: String, done: String => Unit): Unit =
     if (path.startsWith("http://") || path.startsWith("https://")) offThread(() => {
       val text =
-        try {
+        try everyui.network.PinnedFetch.good(path).map(answer => textOf(answer.body().byteStream())).getOrElse {
           val connection = new java.net.URL(path).openConnection()
           connection.setConnectTimeout(10000)
           connection.setReadTimeout(30000)
@@ -4892,6 +4963,7 @@ object Platform {
       // one the server says is not there is asked again only a few times (`everyui.image.PictureLoad`)
       if (Host.notThere(uri)) everyui.image.PictureLoad.missing(uri)
       Host.refusal(uri).foreach(s => everyui.image.PictureLoad.refused(uri, s))
+      Host.reason(uri).foreach(why => everyui.image.PictureLoad.refusedAs(uri, why))
       loaded(0.0, 0.0)
     }
     else {

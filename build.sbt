@@ -207,6 +207,9 @@ lazy val networkSources = (file("network") / "src" / "main" / "scala").getAbsolu
   * in the shared layer; the network module's codecs for it (LogWire) and a server's log (LogBacklog) are compiled with it
   * where the shared layer is not. */
 lazy val logModelSources = (file("shared") / "src" / "main" / "scala" / "everyui" / "log" / "model").getAbsoluteFile
+/** The origins an app holds to a key (`everyui.network.PinnedOrigins`): in the shared layer, whose pictures and videos
+  * keep to them, and compiled with the network module where the shared layer is not. */
+lazy val pinnedSources = (file("shared") / "src" / "main" / "scala" / "everyui" / "network").getAbsoluteFile
 /** The example app's demos of what only the web, the desktop and Android run (lists, pickers): the Roku and tvOS
   * compile `app/native` in their place, which runs none of them. */
 def demoSources(backend: String): File =
@@ -357,7 +360,7 @@ lazy val networkJvm = (project in file("network/jvm"))
     description := "EveryUI's HTTP and DurableSocket, with Spice as the core",
     // the published reactify, not the source tree: nothing here needs excluding
     excludeDependencies := Nil,
-    Compile / unmanagedSourceDirectories ++= Seq(networkSources, networkBackend("spice"), logModelSources),
+    Compile / unmanagedSourceDirectories ++= Seq(networkSources, networkBackend("spice"), logModelSources, pinnedSources),
     libraryDependencies ++= Seq(
       "com.outr" %% "spice-core" % spiceVersion,
       "com.outr" %% "spice-client-jvm" % spiceVersion,
@@ -1485,7 +1488,7 @@ lazy val network = (project in file("network"))
     publish / skip := true,
     libraryDependencies += "com.outr" %% "spice-core" % spiceVersion,
     // the probe runs on the JVM with the desktop's backend; emitted, only what the probe reaches is kept
-    Compile / unmanagedSourceDirectories ++= Seq(baseDirectory.value / "probe" / "src" / "main" / "scala", networkBackend("jvm"), networkBackend("spice"), logModelSources),
+    Compile / unmanagedSourceDirectories ++= Seq(baseDirectory.value / "probe" / "src" / "main" / "scala", networkBackend("jvm"), networkBackend("spice"), logModelSources, pinnedSources),
     libraryDependencies += "com.outr" %% "spice-client-jvm" % spiceVersion,
     Compile / scalacOptions ++= Seq("-Yretain-trees"),
     Compile / run / fork := true,

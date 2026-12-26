@@ -53,6 +53,8 @@ private[render] class UpdateFetch(part: File, size: Long, going: () => Boolean, 
       if (!going()) ended = Some(UpdateFetched.Stopped)
       else {
         val have = part.length
+        // (one on a pinned origin cannot be held to its key here: Network.origins)
+        everyui.network.PinnedFetch.refuse(at)
         val connection = new URL(at).openConnection().asInstanceOf[HttpURLConnection]
         try {
           connection.setConnectTimeout(timeout)

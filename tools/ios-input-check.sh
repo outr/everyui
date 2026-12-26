@@ -32,6 +32,7 @@
 #   - the notes, a box of lines at the foot of the screen: tapped, the page laid out above the keyboard and scrolled to
 #     it (its frame above the keyboard's), five lines typed with Return as line breaks (the keyboard stays), the box
 #     grown and still above the keyboard.
+# Then demo=holdmenu (HoldMenuDemo), its drive pressing: a finger held on something with no menu of its own.
 # Each step prints "ok <what>" or "FAILED <what>: <why>"; the last line is "iosInputCheck: <n> failed".
 set -uo pipefail
 
@@ -320,6 +321,37 @@ sleep 1
 crash=$(crashes "$LOGS/mark" | head -n 1)
 if [ -n "$crash" ]; then bad "demo=fields" "crashed ($crash)"; cp "$crash" "$LOGS/" 2> /dev/null; fi
 if grep -aq '^\[error\]' "$log"; then bad "demo=fields" "$(grep -a '^\[error\]' "$log" | head -n 1)"; fi
+# a finger held on something pressable (demo=holdmenu), by the drive's own presses: it opens the menu of the message it is
+# in where it has none of its own, and is no click; its own menu where it has one; and a click as it lifts where the
+# message puts no menu up
+log="$LOGS/holdmenu.log"
+launch "$log" --demo=holdmenu --drive=$PORT
+heard "$log" "[ui] drive: listening" "$SECONDS_EACH" || bad "a finger held" "the app never listened on 127.0.0.1:$PORT"
+sleep 2
+held() {
+  local what=$1 press=$2 on=$3 want=$4 menu=$5 ms=$6 said shows at
+  # just inside the words, wherever they are on this phone's screen
+  at=$(drive "find $on" | grep -oE '[0-9.]+,[0-9.]+' | head -n 1 |
+    awk -F, '{ print $1 + 10 " " $2 + 10 }')
+  FROM=$(wc -l < "$log" | tr -d ' ')
+  drive "$press $at $ms" > /dev/null
+  sleep 1
+  said=$(tail -n +$((FROM + 1)) "$log" | grep -ao 'hold: .*' | tr -d '\r' | tr '\n' '|')
+  shows=$([ -z "$menu" ] || drive "find $menu")
+  xcrun simctl io "$UDID" screenshot "$LOGS/holdmenu-$press-${on// /-}.png" > /dev/null 2>&1
+  if [ "$said" != "$want" ]; then bad "$what" "the app logged \"$said\" (\"$want\" wanted), pressed at ${at:-nowhere}"
+  elif [ -n "$menu" ] && [[ "$shows" != ok* ]]; then bad "$what" "no \"$menu\" showing: $shows"
+  else ok "$what"; fi
+  drive "key escape" > /dev/null
+  sleep 1
+}
+held "a link tapped clicks" tap "message link" "hold: message link clicked|" "" ""
+held "a finger held on a link opens its message's menu, and is no click" hold "message link" \
+  "hold: message asked|" "Of the message" 900
+held "a finger held on what has a menu of its own opens that" hold "message chip" "" "Of the chip" 900
+held "a finger held where no menu is put up clicks as it lifts" hold "bare link" \
+  "hold: bare asked|hold: bare link clicked|" "" 900
+xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
 xcrun simctl shutdown "$UDID" > /dev/null 2>&1
 
 finish

@@ -353,7 +353,13 @@ class RenderNode(val sg: SGNode) {
     * has all of it; no touch comes here. */
   def watchesOnly(kind: PointerKind, only: Boolean): Unit = ()
   /** A pointer event of `kind` ("down", "up", "move", "enter", "leave", "click"). */
-  def onPointer(kind: PointerKind, f: (Double, Double) => Unit): Unit = uiOnPointer(sg, kind.toString, f)
+  def onPointer(kind: PointerKind, f: (Double, Double) => Unit): Unit =
+    if (kind == PointerKind.Menu) uiOnPointer(sg, kind.toString, (x: Double, y: Double) => {
+      f(x, y)
+      // whether it put one up, for a hold that came from something in it (pointerHolder)
+      uiMenuAnswered(everyui.event.Pointer.menuAnswered)
+    })
+    else uiOnPointer(sg, kind.toString, f)
 
   /** The shared ScrollContainer shifts the content; the node only clips, and takes a finger's drag along it from what
     * the finger went down on (uiTouch), as Android's does. */

@@ -7,8 +7,8 @@ import androidx.media3.common.{AudioAttributes, C, MediaItem, PlaybackException,
 import androidx.media3.exoplayer.{DefaultLoadControl, DefaultRenderersFactory, ExoPlayer}
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import everyui.component.{MediaCue, MediaRetry, MediaSidecar, MediaTrack}
+import everyui.network.{OriginRefusal, PinnedClients, PinnedFailure, PinnedHeaders, PinnedMediaCalls}
 
 /** What a video or an audio node plays, Android edition: an ExoPlayer, drawing (for a video) into a view in the node's
   * [[VideoFrame]], which lays that view out at the picture's shape.
@@ -68,17 +68,21 @@ class ExoMedia(frame: Option[VideoFrame]) {
     * That waits a turn: a new source said straight after its sidecars replaces the player anyway. */
   def setSidecars(files: List[MediaSidecar]): Unit = if (files != sidecars) {
     sidecars = files
+    captionRefusal = None
     val now = source
     val was = player
     // only the player that was playing when they changed: one made since took them in with its source
-    new android.os.Handler(android.os.Looper.getMainLooper).post(() => if (source == now && now.nonEmpty && player == was) {
+    // (nor one refused, which is not asked again: `refused`)
+    new android.os.Handler(android.os.Looper.getMainLooper).post(() => if (source == now && now.nonEmpty &&
+      player == was && refusal.isEmpty) {
       player.foreach { p =>
         p.setMediaItem(item(now), p.getCurrentPosition)
         p.prepare()
       }
     })
   }
-  private var sidecars: List[MediaSidecar] = Nil
+  // (read on the player's own thread too, of a film on a pinned origin: HeldDataSource)
+  @volatile private var sidecars: List[MediaSidecar] = Nil
 
   /** What to play, with the subtitle files beside it, each with its URL as its id — as the Flutter player builds it
     * — and read as what its name says: WebVTT, SubStation, else SubRip. */
@@ -118,10 +122,14 @@ class ExoMedia(frame: Option[VideoFrame]) {
     rolled = false
     close()
     failure = ""
+    refusal = None
+    captionRefusal = None
     if (url.nonEmpty) {
       val from = math.round(starting * 1000.0)
       starting = 0.0
       try {
+        // its connections, kept to be closed outright when the file is reopened (TrackReopen)
+        val held = new MediaSockets
         // OkHttp fetches the media, not Media3's own data source, and the difference is not academic: the default
         // one is HttpURLConnection, which opens a fresh connection for every ranged request and has no pool to
         // reuse. A home server that pauses for a few seconds then gets a torn-down connection and an immediate
@@ -130,19 +138,28 @@ class ExoMedia(frame: Option[VideoFrame]) {
         // seconds" report, measured on 2026-09-20 against a Jellyfin library where the SAME file played cleanly in
         // another client on the same device, network and server. What that client did differently was OkHttp with
         // its pool, its keep-alive and no short read timeout.
-        val builder = new okhttp3.OkHttpClient.Builder()
-          .connectTimeout(holding.connectMs.toLong, java.util.concurrent.TimeUnit.MILLISECONDS)
-          .readTimeout(holding.readMs.toLong, java.util.concurrent.TimeUnit.MILLISECONDS)
+        val waits = holding
+        def tuned(b: okhttp3.OkHttpClient.Builder): okhttp3.OkHttpClient.Builder = b
+          .connectTimeout(waits.connectMs.toLong, java.util.concurrent.TimeUnit.MILLISECONDS)
+          .readTimeout(waits.readMs.toLong, java.util.concurrent.TimeUnit.MILLISECONDS)
           .retryOnConnectionFailure(true)
+          .socketFactory(held)
+        val builder = tuned(new okhttp3.OkHttpClient.Builder())
         // a media server behind Let's Encrypt, on Android too old to trust it (LegacyTrust)
         LegacyTrust.joined.foreach { case (factory, manager) => builder.sslSocketFactory(factory, manager) }
-        // its connections, kept to be closed outright when the file is reopened (TrackReopen)
-        val held = new MediaSockets
-        builder.socketFactory(held)
         val client = builder.build()
         sockets = Some(held)
         media = Some(client)
-        val http = new androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(client)
+        // what is on a pinned origin (Network.origins) goes on that origin's own client, tuned as this one and over the
+        // same sockets, so they are closed with the rest; a film on one asks no other origin for anything
+        val calls = new PinnedMediaCalls(url, client, PinnedClients.app, b => {
+          tuned(b)
+          ()
+        })
+        pinned = Some(calls)
+        // (before OkHttp meets them, whose exception for one it cannot send would say its value)
+        calls.address.foreach(a => PinnedHeaders.check(sending.toList, a))
+        val http = new androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(calls)
         if (sending.nonEmpty) {
           val map = new java.util.HashMap[String, String]()
           sending.foreach(h => map.put(h._1, h._2))
@@ -164,12 +181,15 @@ class ExoMedia(frame: Option[VideoFrame]) {
           // through the default source, which reads a file, an asset or a content address itself and hands only the
           // network ones to OkHttp: OkHttp alone calls a file: address a malformed URL, and a clip kept on the device
           // (a game's music) never played
-          .setMediaSourceFactory(new DefaultMediaSourceFactory(new androidx.media3.datasource.DefaultDataSource.Factory(
-            Host.activity, if (keeping) ClipCache.around(http) else http))
-            .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy {
-              override def getMinimumLoadableRetryCount(dataType: Int): Int =
-                math.max(6, holding.patienceMs / math.max(1000, holding.readMs))
-            }))
+          // a film on a pinned origin is read from that origin alone (HeldDataSource), and never kept: what the store
+          // holds was not held to a key as it is read. Its refusals are not asked again (MediaPatience)
+          .setMediaSourceFactory(new DefaultMediaSourceFactory(
+            if (calls.pinned) new HeldDataSource.Factory(http,
+              new androidx.media3.datasource.DefaultDataSource.Factory(Host.activity, http), () => sidecars.map(_.url))
+            else new androidx.media3.datasource.DefaultDataSource.Factory(
+              Host.activity, if (keeping) ClipCache.around(http) else http))
+            .setLoadErrorHandlingPolicy(new MediaPatience(() =>
+              math.max(6, holding.patienceMs / math.max(1000, holding.readMs)))))
           .setLoadControl(load)
           // how long letting it go may hold the main thread: see ExoMedia.releaseMs
           .setReleaseTimeoutMs(ExoMedia.releaseMs)
@@ -279,10 +299,15 @@ class ExoMedia(frame: Option[VideoFrame]) {
             // one let go says only what happened to it: its release timing out, said as it is let go with the next
             // source already set, is no failure of what plays now (Leftovers)
             Leftovers.blame(player.exists(_ eq made), error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) match {
-              case Leftovers.Report =>
-                Platform.log("media: " + url + " failed" + said)
-                failure = error.getErrorCodeName + (if (causes.isEmpty) "" else ": " + causes)
-                listener("error")
+              case Leftovers.Report => PinnedFailure.in(error) match {
+                case Some(why) => refused(made, why)
+                // told already, as it was refused
+                case None if refusal.nonEmpty => Platform.log("media: " + url + ", refused, failed" + said)
+                case None =>
+                  Platform.log("media: " + url + " failed" + said)
+                  failure = error.getErrorCodeName + (if (causes.isEmpty) "" else ": " + causes)
+                  listener("error")
+              }
               case Leftovers.Keep => ExoMedia.leftover(made, quiet, url)
               case _ => Platform.log("media: " + url + ", let go, failed" + said)
             }
@@ -295,13 +320,18 @@ class ExoMedia(frame: Option[VideoFrame]) {
                                    load: androidx.media3.exoplayer.source.LoadEventInfo,
                                    data: androidx.media3.exoplayer.source.MediaLoadData,
                                    error: java.io.IOException, cancelled: Boolean): Unit =
-            if (player.exists(_ eq made)) {
-              failures += 1
-              val host = Option(load.uri).flatMap(u => Option(u.getHost)).getOrElse("?")
-              val cause = error.getClass.getSimpleName + ": " + Option(error.getMessage).getOrElse("")
-              Platform.log("media: load error #" + failures.toString + " from " + host + ": " + cause)
-              retried = Some(MediaRetry(failures, host, cause))
-              listener("retry")
+            if (player.exists(_ eq made)) PinnedFailure.in(error) match {
+              // a pinned origin's refusal is no retry: of captions, which the film plays on without, or of the film
+              case Some(why) if data.trackType == C.TRACK_TYPE_TEXT ||
+                sidecars.exists(_.url == String.valueOf(load.dataSpec.uri)) => captionsRefused(why)
+              case Some(why) => refused(made, why)
+              case None =>
+                failures += 1
+                val host = Option(load.uri).flatMap(u => Option(u.getHost)).getOrElse("?")
+                val cause = error.getClass.getSimpleName + ": " + Option(error.getMessage).getOrElse("")
+                Platform.log("media: load error #" + failures.toString + " from " + host + ": " + cause)
+                retried = Some(MediaRetry(failures, host, cause))
+                listener("retry")
             }
           // what the sound goes out as, once its track is made ([[track]]), and what it came in as before any decoder
           override def onAudioTrackInitialized(time: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
@@ -323,10 +353,35 @@ class ExoMedia(frame: Option[VideoFrame]) {
       } catch {
         case t: Throwable =>
           Platform.logError("media: " + url, t)
+          PinnedFailure.in(t).foreach { why =>
+            refusal = Some(why.refusal)
+            failure = why.getMessage
+          }
           listener("error")
       }
     }
   }
+
+  /** The film refused by the pinned origin it is on (or for leading off it): over at once, where it had reached, and told
+    * once. The player is stopped rather than left to play what it holds, as a seek or another part would have it ask
+    * again with what was refused; the app opens a new source. */
+  private def refused(made: ExoPlayer, why: PinnedFailure): Unit = if (refusal.isEmpty) {
+    refusal = Some(why.refusal)
+    failure = why.getMessage
+    Platform.log("media: refused: " + failure)
+    made.stop()
+    listener("error")
+  }
+  private var refusal: Option[OriginRefusal] = None
+
+  /** Its captions refused: Media3 lets their track go and plays on, which the app would not hear of otherwise. */
+  private def captionsRefused(why: PinnedFailure): Unit = {
+    captionRefusal = Some(why.refusal)
+    Platform.log("media: captions refused: " + why.getMessage)
+    listener("captionerror")
+  }
+  private var captionRefusal: Option[OriginRefusal] = None
+  private var pinned: Option[PinnedMediaCalls] = None
 
   def setPlaying(on: Boolean): Unit = {
     playing = on
@@ -611,8 +666,9 @@ class ExoMedia(frame: Option[VideoFrame]) {
         }
       }
       val next = from.build()
-      if (reopens && reopening.isEmpty && next != p.getTrackSelectionParameters && !p.getCurrentTracks.isEmpty &&
-        TrackReopen.needed(source, p.getCurrentManifest != null, enabling)) reopen(p, next, kind)
+      if (reopens && refusal.isEmpty && reopening.isEmpty && next != p.getTrackSelectionParameters &&
+        !p.getCurrentTracks.isEmpty && TrackReopen.needed(source, p.getCurrentManifest != null, enabling))
+        reopen(p, next, kind)
       else put(p, next)
     }
     catch { case t: Throwable => Platform.logError("media: track " + kind + " " + id, t) }
@@ -642,10 +698,11 @@ class ExoMedia(frame: Option[VideoFrame]) {
     p.stop()
     val closed = sockets.map(_.closeAll()).getOrElse(0)
     media.foreach(_.connectionPool.evictAll())
+    pinned.foreach(_.evict())
     Platform.log("media: " + source + " reopened at " + at.toString + "ms for the " + kind + " track chosen (" +
       closed.toString + " connection" + (if (closed == 1) "" else "s") + " closed first)")
     val now = source
-    Platform.after(TrackReopen.settleSeconds, () => if (player.exists(_ eq p) && source == now) {
+    Platform.after(TrackReopen.settleSeconds, () => if (player.exists(_ eq p) && source == now && refusal.isEmpty) {
       reopening.foreach(p.setTrackSelectionParameters)
       reopening = None
       // what was held before is gone: the stall watch measures the reopened file from here
@@ -739,11 +796,13 @@ class ExoMedia(frame: Option[VideoFrame]) {
               Option(format.label).filter(_.nonEmpty).map("(" + _ + ")").getOrElse("") +
               (if (group.isTrackSupported(t)) "" else "!unsupported")
           })
-        everyui.component.MediaDiagnostics(audio, video, tracks.mkString(","), failure)
+        everyui.component.MediaDiagnostics(audio, video, tracks.mkString(","), failure, refusal, captionRefusal)
       }
-      catch { case _: Throwable => everyui.component.MediaDiagnostics(failure = failure) }
-    case None => everyui.component.MediaDiagnostics(failure = failure)
+      catch { case _: Throwable => failed }
+    case None => failed
   }
+  private def failed: everyui.component.MediaDiagnostics =
+    everyui.component.MediaDiagnostics(failure = failure, refusal = refusal, captionRefusal = captionRefusal)
   private var failure = ""
   /** Whether the picture has drawn a frame on this source, and whether it has been started again for want of one. */
   private var framed = false
@@ -759,7 +818,7 @@ class ExoMedia(frame: Option[VideoFrame]) {
       made.getPlaybackState == Player.STATE_READY) relight(made, "after 2.5s", "dark open"))
 
   /** `made`, playing with no picture, prepared again from where it is: once for a source. */
-  private def relight(made: ExoPlayer, when: String, what: String): Unit = {
+  private def relight(made: ExoPlayer, when: String, what: String): Unit = if (refusal.isEmpty) {
     relit = true
     val at = made.getCurrentPosition
     Platform.log("media: " + source + " is playing with no picture " + when + " (load errors " + failures.toString +
@@ -909,6 +968,7 @@ class ExoMedia(frame: Option[VideoFrame]) {
     sockets.foreach(_.closeAll())
     sockets = None
     media = None
+    pinned = None
     reopening = None
     known = Tracks.EMPTY
     heard = Nil

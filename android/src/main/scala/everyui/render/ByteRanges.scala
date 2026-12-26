@@ -51,10 +51,22 @@ object ByteRanges {
     out.toByteArray
   }
 
+  // the same from a file on a pinned origin (Network.origins), asked for once by a video's rules; None for any other
+  private def pinned(url: String, headers: Map[String, String], from: Int,
+                     length: Int): Option[Option[(Int, Array[Byte])]] =
+    everyui.network.PinnedFetch.open(url, headers.toList ++ List("Accept-Encoding" -> "identity",
+      "Range" -> ("bytes=" + from.toString + "-" + (from + length - 1).toString)), media = true).map { answer =>
+      try {
+        if (answer.code() != 200 && answer.code() != 206) None
+        else Some((answer.code(), readUpTo(answer.body().byteStream(), length)))
+      }
+      finally answer.close()
+    }
+
   // the status and no more than `length` bytes of the answer; None where none came
   private def fetch(url: String, headers: Map[String, String], from: Int,
                     length: Int): Option[(Int, Array[Byte])] =
-    try {
+    try pinned(url, headers, from, length).getOrElse {
       val connection = new java.net.URI(url).toURL.openConnection().asInstanceOf[java.net.HttpURLConnection]
       connection.setConnectTimeout(10000)
       connection.setReadTimeout(20000)
@@ -72,6 +84,9 @@ object ByteRanges {
         try Some((status, readUpTo(in, length))) finally in.close()
       }
     } catch {
+      case e: everyui.network.PinnedFailure =>
+        Platform.log("media: a part refused: " + e.getMessage)
+        None
       case _: java.io.IOException | _: IllegalArgumentException | _: java.net.URISyntaxException => None
     }
 }

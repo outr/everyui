@@ -1693,6 +1693,12 @@ MenuItem.sub("Send to workspace", List(
   MenuItem.separator) ++ workspaces.map(w => MenuItem(w.name, () => send(w, archive()))))
 ```
 
+A finger held on something pressable, or on something that scrolls, asks the nearest thing around it that has a menu
+where it has none of its own (0.1.121; Android and iPhone, as a browser does already): a picture, a link's card or a
+file's chip in a transcript's message opens the message's menu, with nothing passed on by the app. Where that puts no
+menu up, the press is still the thing's own, and clicks as it lifts. What drags (a slider), what shows a tip as it is
+held, and what follows a press down and up with no click (held to talk) keep the hold.
+
 On a touch screen a tall menu is a sheet. A menu a finger opens (`Menu.touch`: the press that opened it was a finger's,
 a tap on a touch laptop as on a phone; or, with no pointer used just then, the screen is touched and has no fine
 pointer) that would not fit its place with `Menu.tapRoom` (48) to spare goes up as a sheet from the foot of the
@@ -6078,6 +6084,101 @@ and downloads the file otherwise. A status that is not a success saves nothing a
   whole, as hex, so `bytes` are exact, but an `Array[Byte]` on a Roku is an array of numbers: keep it to small files.
   There is nowhere to save, so `HttpFiles.save` answers `SaveFailed` without a request.
 - **Apple TV**: `URLSession`'s data, whole; nowhere to save either.
+
+## Servers held to a key (`Network.origins`, 0.1.121)
+
+A server in somebody's home has a certificate it signed itself, for an address on their network. No authority vouches
+for it, so an ordinary client refuses it. `Network.origins` names such servers with the key each must have, and the app's
+calls, sockets, pictures and videos then go to them, held to that key and with the headers they want. Nothing about any
+other server's trust changes.
+
+```scala
+import everyui.network.{Network, PinnedOrigin}
+
+if (Network.pins) Network.origins @= List(PinnedOrigin("https://192.168.1.20:8443",
+  keys = List(serverKey),                                    // from the app's own account, never from the server
+  headers = () => List("Authorization" -> session.token),    // read afresh for each request
+  refreshed = answer => account.renew { renewed =>           // a 401: Some(headers) to ask once more, None to let it stand
+    answer(renewed.map(token => List("Authorization" -> token)))
+  }))
+
+Network.get("https://192.168.1.20:8443/library")             // and Image(...), and video.source, as ever
+```
+
+**The key** is the SHA-256 of the SubjectPublicKeyInfo of the certificate the server shows first, in base64url or base64,
+padded or not. It must come from somewhere the app already trusts, as the account the server signed in to. One asked of
+the server itself, over a connection not yet held to it, proves nothing: whoever answers there says its own.
+
+- **It stands in place of the rest**: the authority, the name in the certificate and its dates are not looked at. The
+  certificate to give such a server is an EC leaf it signed itself, with an IP `subjectAltName`, `extendedKeyUsage`
+  serverAuth and no BasicConstraints.
+- **A certificate made again with the same key pair has the same key.** A server whose address changed needs only its new
+  `origin` here.
+- **For a new key pair** put the new key in `keys` beside the old one first, then change the server, then drop the old.
+- **No keys, or one in the list that cannot be read, refuses the server.** One mistake refuses it whole, rather than
+  leaving it held to the others.
+- From a shell: `openssl x509 -in cert.pem -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | base64`.
+
+**The origin** is `https://host` or `https://host:port` alone. A request is on it where the scheme, the host and the port
+are the same: 443 where none is said, the host in either case, an IPv6 host however it is written. It is never a matter of
+how the address begins. `@=` throws an `IllegalArgumentException` for an `http:` address, one with a path or a user in
+it, or an origin given twice, and those there were stay. Setting the list applies from the next request, and no
+connection made under other keys is used again.
+
+**What every request to it keeps to**
+
+- **The headers** go with each request to that origin and to no other. One that the call names itself, or `video.headers`,
+  goes in place of the origin's, whatever its case.
+- **A redirect is not followed.** It is a call's result, its status and `Location` there to read; for a picture or a
+  video it is a failure.
+- **A 401 to a call or a picture** asks `refreshed` once, however many requests meet it together, and each is sent once
+  more with what it answers. None, a failure, or no answer in 20 seconds lets the 401 stand: it is the call's result,
+  and the picture fails with it. The hook runs on a thread of its own. It must not wait on a request to the same origin.
+- **A wrong key** fails a call with `PinMismatch(origin)`, nothing having been sent. A server that is off or out of reach
+  is the client's ordinary failure, so the two can be told apart.
+- **Nothing goes out unpinned instead.** Neither a header's value nor a key is in any log or exception.
+
+**A picture** that was refused says why in `PictureLoad.whyOf(address)`: an `OriginRefusal` (`RefusedStatus(401)`,
+`RefusedKey`, `RefusedRedirect`, …). One already loaded is kept in memory as any other, and drawn from there. It is not
+kept on disk.
+
+**A video** on a pinned origin has everything from there: its playlists, segments, keys and captions. What a playlist
+names on another origin is refused and never fetched, since `video.headers` go with every request. A `data:` key, and
+caption files on the device that the app gave itself in `sidecars`, are read as ever. A film on a pinned origin whose
+segments are on a CDN does not play.
+
+- **A 401 or a 403 is the end of its session**, as are a wrong key, a redirect and another origin. The request is made
+  once, the player stops, `events` hears one `error`, and `diagnostics.refusal` says which. Nothing in the player asks
+  again and `refreshed` is not asked: the app gets a new session and sets the new `headers`, then the new `source`.
+- **Captions refused** do not stop the film. `events` hears `captionerror`, with why in `diagnostics.captionRefusal`.
+- **`video.headers` changed by itself**, under the same `source`, applies from the next source, as for any video.
+- A BIF of thumbnails must be on the film's origin too. The pictures of a tile sheet are pictures like any other.
+
+```scala
+video.events {
+  case "error" => video.diagnostics.refusal match {
+    case Some(OriginRefusal.RefusedStatus(_)) => planAgain()      // the session is over: a new source, new headers
+    case Some(OriginRefusal.RefusedKey) => sayWrongServer()
+    case Some(_) => sayRefused()
+    case None => sayUnreachable()                                 // any other failure, as ever
+  }
+  case _ => ()
+}
+```
+
+A video that is not on a pinned origin plays as it always has, its `headers` going wherever its playlist leads.
+
+- **Android**: all of the above (`Network.pins` is true), on OkHttp clients of each origin's own. What the system or
+  another process would fetch, and what has no way to be held to a key, refuses a pinned origin and logs it: a
+  notification's picture, a widget's, a launcher shortcut's, `AppInstaller` and `SelfUpdate`. A `WebView` is the system's
+  browser, which does not know of the key and refuses the certificate as any browser does.
+- **Everywhere else** `Network.pins` is false, and what is asked of a pinned origin is refused rather than sent. A call
+  fails with `PinUnsupported(origin)` ("… cannot be pinned here"), `Network.webSocket` throws it, a picture fails
+  (`RefusedUnpinned`), a video is an `error` with that `refusal`, and its captions and thumbnails are left out. Files the
+  platform fetches some other way (a PDF, a file kept by `Downloads`) go by the platform's own trust, which refuses a certificate
+  a server signed itself.
+
+`demo=pinned` in the example tries it (PinnedDemo: `origin=`, `key=`, `auth=`, `picture=`, `video=`).
 
 ## An installable web app
 

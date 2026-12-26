@@ -4108,6 +4108,26 @@ func pointerFire(_ kind: String, _ v: UIView?, _ p: CGPoint) {
     RtGuard("pointer " + kind, f, [.vDbl(Double(p.x) / UI.scale), .vDbl(Double(p.y) / UI.scale)])
 }
 
+/// Whether the menu asked for was the app's to show, said after each asking (Pointer.menuAnswered).
+func uiMenuAnswered(_ on: V) -> V {
+    Touch.answered = rtB(on)
+    return .vNull
+}
+
+/// What a finger held on `v` asks for its menu: `v` where it has one, else, where it answers a click or scrolls and
+/// drags nothing itself, the nearest thing around it that has one, as the web's hold climbs.
+func pointerHolder(_ v: UIView) -> UIView? {
+    guard let own = pointerHandlers(v, false) else { return nil }
+    if own.kinds["menu"] != nil { return v }
+    if own.keepsDrag || (own.kinds["click"] == nil && own.along == 0) { return nil }
+    var at = v === UI.root ? nil : v.superview
+    while let a = at {
+        if pointerHandlers(a, false)?.kinds["menu"] != nil { return a }
+        at = a === UI.root ? nil : a.superview
+    }
+    return nil
+}
+
 /// The control a finger going down at `p` (the root's points) reaches though it is not on it (uiSetTapReach): the one
 /// whose middle is nearest, of those shown and not covered or scrolled out of sight (their middle could be tapped). What
 /// is under the finger that answers a click itself keeps the tap, unless it holds that control, as a list holds its
@@ -4146,6 +4166,8 @@ enum Touch {
     static var downAt = CGPoint.zero
     static var strayed = false
     static var pressedLong = false
+    /// Whether the last menu asked for was put up (uiMenuAnswered).
+    static var answered = false
     static var taken = false
     static var held: DispatchWorkItem? = nil
     /// How far a finger may move and still tap, in points.
@@ -4174,15 +4196,20 @@ func uiTouch(_ phase: String, _ p: CGPoint, _ finger: Bool) {
         // and the root after it: what listens there for any press (a message's buttons, kept for a press on them as
         // the click lets the focus go) heard none that landed on a button
         if Touch.target !== root { pointerFire("down", root, p) }
-        if let t = Touch.target, pointerHandlers(t, false)?.kinds["menu"] != nil {
-            if UI.button == 2 {
+        if let t = Touch.target, let holder = pointerHolder(t) {
+            // (one that asked what is around it, which put no menu up, is still a press of its own: its lift clicks)
+            let ask = { (at: CGPoint) in
+                Touch.answered = false
                 Touch.pressedLong = true
-                pointerFire("menu", t, p)
+                pointerFire("menu", holder, at)
+                if holder !== t { Touch.pressedLong = Touch.answered }
+            }
+            if UI.button == 2 {
+                ask(p)
             } else {
                 let held = DispatchWorkItem {
                     Touch.held = nil
-                    Touch.pressedLong = true
-                    pointerFire("menu", t, Touch.downAt)
+                    ask(Touch.downAt)
                 }
                 Touch.held = held
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: held)
