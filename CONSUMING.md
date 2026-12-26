@@ -25,6 +25,7 @@ Between releases, `sbt publishLocal` in this repository publishes the working tr
 | `"com.outr" %% "everyui-tvos" % "0.1.0"` | the UI layer over UIKit, with the network module, for the compiler | JVM (TASTy) |
 | `"com.outr" %% "everyui-network" % "0.1.0"` | HTTP and DurableSocket, with Spice as the core: the web's, and a server's | JVM and Scala.js |
 | `"com.outr" %% "everyui-seo" % "0.1.0"` | what an app's server writes for search and answer engines | JVM and Scala.js |
+| `"com.outr" %% "everyui-photoplace" % "0.1.0"` | a photo's or a video's place blanked in its bytes, for a server (0.1.124) | JVM |
 | `"com.outr" %% "everyui-monaco" % "0.1.0"` | Monaco as EveryUI components | Scala.js |
 | `"com.outr" %% "everyui-monaco-desktop" % "0.1.0"` | the same, over everyui-desktop's web view | JVM (desktop) |
 | `"com.outr" %% "everyui-monaco-android" % "0.1.0"` | the same, over everyui-android's web view | JVM (Android) |
@@ -4852,6 +4853,10 @@ Files.pick(List("image/*", "video/*"), multiple = false).map(_.foreach { f =>
   work is done on the thread that draws.
 - For bytes from elsewhere, `PhotoPlace.blank(bytes)` answers a `PlaceResult`: `NoPlace`, `PlaceRemoved(bytes)` (a
   copy; yours are not written to) or `PlaceUnread(why)`.
+- **A server** that must not pass a place on looks for itself, whatever the app did, since an older app or another
+  client may not have. `everyui-photoplace` (0.1.124) is `PhotoPlace` alone, plain Scala with nothing of the UI and no
+  dependency: `PhotoPlace.blank(received)`, then store what `PlaceRemoved` holds and refuse `PlaceUnread`. It answers
+  for any bytes and never throws. An app has `PhotoPlace` already and does not add it.
 - Read: JPEG (with the pictures and the video a phone puts after it), PNG, WebP, HEIC/HEIF/AVIF, GIF, BMP, TIFF/DNG, and
   MP4/MOV. Not read: raw files that are no TIFF (CR3, RAF, RW2), BigTIFF, JPEG XL, SVG, WebM, compressed metadata in a
   PNG, and a video with a track of data that may be a camera's GPS (a GoPro's).

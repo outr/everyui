@@ -243,6 +243,7 @@ def backendSources(backend: String, spice: Boolean): Seq[File] =
 //   everyui-compiler-api  (JVM)        `@native`, which the Roku and tvOS facades are written with
 //   everyui-network       (JVM and JS) HTTP and DurableSocket with Spice as the core: the web's, and a server's
 //   everyui-seo           (JVM and JS) what an app's server writes for search and answer engines
+//   everyui-photoplace    (JVM)        a photo's or a video's place blanked in its bytes, for a server
 //   everyui-monaco        (Scala.js)   Monaco as EveryUI components
 //   sbt-everyui           (sbt 2)      an app's build: web targets, and packaging for the other platforms
 //
@@ -480,6 +481,19 @@ lazy val seoJs = (project in file("seo/js"))
     description := "What an EveryUI app's server writes for search and answer engines",
     Compile / unmanagedSourceDirectories += (ThisBuild / baseDirectory).value / "seo" / "src" / "main" / "scala",
     Compile / unmanagedSources / excludeFilter := HiddenFileFilter || "WellKnown.scala" || "WellKnownAnswer.scala" || "PasskeyPage.scala"
+  )
+
+// --- photoplace: a photo's place, blanked in its bytes, for a server -------------------------------------------
+// PhotoPlace and what it reads files with, plain Scala and nothing else: every backend has them in its own artifact, so
+// this one is for a server, which cannot take the word of whatever sent it a file.
+lazy val photoPlace = (project in file("photoplace"))
+  .settings(published)
+  .settings(
+    name := "everyui-photoplace",
+    description := "Where a photo or a video was taken, blanked in the file's bytes, for a server",
+    Compile / unmanagedSourceDirectories += sharedSources / "everyui" / "file" / "place",
+    Compile / unmanagedSources ++= Seq("PhotoPlace.scala", "PlaceResult.scala")
+      .map(n => sharedSources / "everyui" / "file" / n)
   )
 
 /** brotli4j, which the plugin compresses with (as this build's meta-build does, project/plugins.sbt). */
@@ -1411,7 +1425,7 @@ lazy val checks = (project in file("checks"))
 @transient val qtBundleChecks = taskKey[Unit]("The Qt bundles qtBundleCheck made, checked in a container with no Qt, and the licence gate (project/QtBundleCheck.scala)")
 
 lazy val root = (project in file("."))
-  .aggregate(compiler, compilerApi, reactive, reactiveTest, roku, tvos, desktop, android, webcheck, checks, server, seo,
+  .aggregate(compiler, compilerApi, reactive, reactiveTest, roku, tvos, desktop, android, webcheck, checks, server, seo, photoPlace,
     web, networkJvm, networkJs, monaco, terminal, sbtEveryui, seoJs, memory,
     desktopPublished, androidPublished, rokuPublished, tvosPublished, monacoDesktopPublished, monacoAndroidPublished,
     terminalDesktopPublished, terminalAndroidPublished, healthAndroidPublished, qt, qtPublished, qtWebPublished, qtMediaPublished,
