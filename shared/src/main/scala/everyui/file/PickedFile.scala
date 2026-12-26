@@ -30,9 +30,40 @@ case class PickedFile(name: String, size: Long, mime: String, bytes: Task[Array[
       case Some(reader) => reader(offset, length)
       case None => bytes.map(all => PickedFile.piece(all, offset, length))
     }
+
+  /** The file without where it was taken (`PhotoPlace.blank`), to send in its place: its `bytes`, `read` and `size` are
+    * those of the blanked copy, or, where it says no place, of the bytes that were looked through. None where that
+    * cannot be told (not a picture or a video of a type read there, or a damaged one): such a file may say where it was
+    * taken, so ask, or do not send it. The whole file is read, and held in memory as long as this one is, so it is for a
+    * photo or a short video rather than gigabytes.
+    *
+    * `preview` is still the address of the file as it was picked. It is good for showing the person their own picture;
+    * what is read from it, copied from it or sent by it still says the place. Released once, it is gone for both.
+    * (0.1.123)
+    *
+    * {{{
+    *   photo.withoutPlace.map {
+    *     case Some(clean) => clean.bytes.map(b => upload(clean.name, clean.mime, b)).start()
+    *     case None => Toast.show("This photo may say where it was taken")
+    *   }.start()
+    * }}} */
+  def withoutPlace: Task[Option[PickedFile]] =
+    if (size > PickedFile.Holdable) Task.pure[Option[PickedFile]](None)
+    else bytes.flatMap(all => Task.off[Option[PickedFile]](PhotoPlace.blank(all) match {
+      case PlaceResult.NoPlace => Some(holding(all))
+      case PlaceResult.PlaceRemoved(clean) => Some(holding(clean))
+      case PlaceResult.PlaceUnread(_) => None
+    }))
+
+  // this file, its bytes these
+  private def holding(all: Array[Byte]): PickedFile =
+    PickedFile(name, all.length.toLong, mime, Task.pure(all), preview)
 }
 
 object PickedFile {
+  // the longest file one array of bytes is sure to hold
+  private val Holdable: Long = 2000000000L
+
   /** The `length` bytes of `all` from `offset` on, fewer where `all` ends first, none past its end. */
   def piece(all: Array[Byte], offset: Long, length: Int): Array[Byte] =
     if (offset >= all.length.toLong || length <= 0) new Array[Byte](0)

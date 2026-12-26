@@ -1,0 +1,111 @@
+package everyui.network
+
+import java.io.ByteArrayInputStream
+import java.security.cert.{CertificateFactory, X509Certificate}
+
+/** Certificates of a home server as they may be shown to an app that holds it to one `key`, and which of them a strict
+  * origin at which address takes. Made by openssl, dated from 2020 to 2060 where not said, their keys thrown away. */
+object StrictCases {
+  /** A certificate by its name, the IP address of the origin, and whether it is taken there. */
+  case class Row(leaf: String, host: String, taken: Boolean) {
+    def origin: String = "https://" + (if (host.indexOf(':') >= 0) "[" + host + "]" else host) + ":8443"
+  }
+
+  val key: String = "DoNR9Se0jGi8d83ZbBV6gK7NJ5ra6N1IItwUmxgw4Kk"
+
+  val rows: List[Row] = List(
+    Row("original", "192.168.1.21", taken = true),
+    Row("renewed", "192.168.1.21", taken = true),
+    Row("dual", "192.168.1.21", taken = true),
+    Row("dual", "10.23.0.1", taken = true),
+    Row("dual", "192.168.1.22", taken = false),
+    Row("ipv6", "fd52:ab::10", taken = true),
+    Row("ipv6", "FD52:AB:0:0:0:0:0:10", taken = true),
+    Row("ipv6", "fd52:ab::11", taken = false),
+    Row("rotated", "192.168.1.21", taken = false),
+    Row("expired", "192.168.1.21", taken = false),
+    Row("future", "192.168.1.21", taken = false),
+    Row("wrong-ip", "192.168.1.21", taken = false),
+    Row("no-san", "192.168.1.21", taken = false),
+    Row("dns-only", "192.168.1.21", taken = false),
+    Row("ca", "192.168.1.21", taken = false),
+    Row("client-only", "192.168.1.21", taken = false))
+
+  def certificate(leaf: String): X509Certificate = CertificateFactory.getInstance("X.509")
+    .generateCertificate(new ByteArrayInputStream(java.util.Base64.getDecoder.decode(leaves(leaf).mkString)))
+    .asInstanceOf[X509Certificate]
+
+  private lazy val leaves: Map[String, List[String]] = Map(
+    "original" -> List(
+      "MIIBdDCCARqgAwIBAgIBATAKBggqhkjOPQQDAjAXMRUwEwYDVQQDDAwxOTIuMTY4LjEuMjEwIBcNMjAwMTAxMDAwMDAwWhgPMjA2MDAxMDEw",
+      "MDAwMDBaMBcxFTATBgNVBAMMDDE5Mi4xNjguMS4yMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGiH8iK7GEsQT6haPFNGMIwvgrpivvYM",
+      "roKmkYbdjmRHrin1qEQMox1cLiBTgAzlmT9665W1/kOVuv2OZCOZ0W+jVTBTMB0GA1UdDgQWBBTj/C/V2B0/KBlOogY2YZJIh5DbaDAMBgNV",
+      "HRMBAf8EAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMA8GA1UdEQQIMAaHBMCoARUwCgYIKoZIzj0EAwIDSAAwRQIgAanJiHGzwbjq0fVuSdvY",
+      "BVql7Z+GMRQQ8HDS95WqtvsCIQDUd6sVBUqqg+9bMh5MtMoK3qNFA0BOX5V/75Ymt0EZIg=="),
+    "renewed" -> List(
+      "MIIBdDCCARqgAwIBAgIBAjAKBggqhkjOPQQDAjAXMRUwEwYDVQQDDAwxOTIuMTY4LjEuMjEwIBcNMjUwMTAxMDAwMDAwWhgPMjA2MTAxMDEw",
+      "MDAwMDBaMBcxFTATBgNVBAMMDDE5Mi4xNjguMS4yMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGiH8iK7GEsQT6haPFNGMIwvgrpivvYM",
+      "roKmkYbdjmRHrin1qEQMox1cLiBTgAzlmT9665W1/kOVuv2OZCOZ0W+jVTBTMB0GA1UdDgQWBBTj/C/V2B0/KBlOogY2YZJIh5DbaDAMBgNV",
+      "HRMBAf8EAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMA8GA1UdEQQIMAaHBMCoARUwCgYIKoZIzj0EAwIDSAAwRQIgc0pqyryn0mh93rAe+pFq",
+      "BDQDwjhj/sfN9RMfEFV2JakCIQDH94M13x8R4qDrDGI1+F4RqrSSxe6kiId5QNk8v+lckQ=="),
+    "dual" -> List(
+      "MIIBejCCASCgAwIBAgIBAzAKBggqhkjOPQQDAjAXMRUwEwYDVQQDDAwxOTIuMTY4LjEuMjEwIBcNMjAwMTAxMDAwMDAwWhgPMjA2MDAxMDEw",
+      "MDAwMDBaMBcxFTATBgNVBAMMDDE5Mi4xNjguMS4yMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGiH8iK7GEsQT6haPFNGMIwvgrpivvYM",
+      "roKmkYbdjmRHrin1qEQMox1cLiBTgAzlmT9665W1/kOVuv2OZCOZ0W+jWzBZMB0GA1UdDgQWBBTj/C/V2B0/KBlOogY2YZJIh5DbaDAMBgNV",
+      "HRMBAf8EAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMBUGA1UdEQQOMAyHBMCoARWHBAoXAAEwCgYIKoZIzj0EAwIDSAAwRQIgKThvRmvq3+7Y",
+      "zQzV59+C5TVFzSkCCNiBLgSFqmyQPXsCIQD5Y5Gs56d6ehbzHAKKp+rz5D/r7JCNwZMMoca9xmiP2g=="),
+    "ipv6" -> List(
+      "MIIBgDCCASagAwIBAgIBBDAKBggqhkjOPQQDAjAXMRUwEwYDVQQDDAwxOTIuMTY4LjEuMjEwIBcNMjAwMTAxMDAwMDAwWhgPMjA2MDAxMDEw",
+      "MDAwMDBaMBcxFTATBgNVBAMMDDE5Mi4xNjguMS4yMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGiH8iK7GEsQT6haPFNGMIwvgrpivvYM",
+      "roKmkYbdjmRHrin1qEQMox1cLiBTgAzlmT9665W1/kOVuv2OZCOZ0W+jYTBfMB0GA1UdDgQWBBTj/C/V2B0/KBlOogY2YZJIh5DbaDAMBgNV",
+      "HRMBAf8EAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMBsGA1UdEQQUMBKHEP1SAKsAAAAAAAAAAAAAABAwCgYIKoZIzj0EAwIDSAAwRQIgb+jh",
+      "Vl9qz/Me5WIeZOUwxj5WuXU7sVzHebpL+3WuuOoCIQCjAkxPOXjIOnrZGCmU1lTx6E7kSUbZDVGuc4gX8bXFAw=="),
+    "rotated" -> List(
+      "MIIBdDCCARqgAwIBAgIBBTAKBggqhkjOPQQDAjAXMRUwEwYDVQQDDAwxOTIuMTY4LjEuMjEwIBcNMjAwMTAxMDAwMDAwWhgPMjA2MDAxMDEw",
+      "MDAwMDBaMBcxFTATBgNVBAMMDDE5Mi4xNjguMS4yMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFjl1ZD78LtbosH47Hdh5GimIat7ZKOj",
+      "++1xL2PV/Ht/6qXHOO26VxlBmKFLBuCmx9vj1gWUr8PQAhmhHsznOhejVTBTMB0GA1UdDgQWBBS1h4q9aYYECapVXIYkLcNUWs6KzzAMBgNV",
+      "HRMBAf8EAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMA8GA1UdEQQIMAaHBMCoARUwCgYIKoZIzj0EAwIDSAAwRQIgW2CqdPHJ24tZZUAeYFWD",
+      "BudJBwxR7Vk6bkkHF/wFbWMCIQD7BAFd8bHJt28n+x6PAabTml3Wh6uB5WVbOAMCNxk+Gg=="),
+    "expired" -> List(
+      "MIIBczCCARigAwIBAgIBBjAKBggqhkjOPQQDAjAXMRUwEwYDVQQDDAwxOTIuMTY4LjEuMjEwHhcNMjAwMTAxMDAwMDAwWhcNMjEwMTAxMDAw",
+      "MDAwWjAXMRUwEwYDVQQDDAwxOTIuMTY4LjEuMjEwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARoh/IiuxhLEE+oWjxTRjCML4K6Yr72DK6C",
+      "ppGG3Y5kR64p9ahEDKMdXC4gU4AM5Zk/euuVtf5Dlbr9jmQjmdFvo1UwUzAdBgNVHQ4EFgQU4/wv1dgdPygZTqIGNmGSSIeQ22gwDAYDVR0T",
+      "AQH/BAIwADATBgNVHSUEDDAKBggrBgEFBQcDATAPBgNVHREECDAGhwTAqAEVMAoGCCqGSM49BAMCA0kAMEYCIQC5LyKP+fW6jSZ8MtFNAZd8",
+      "saN+bgn2IAOff/gYk0CSVgIhAONsihp1Evov9BxWDsfkQJ9q3VQ9BAlOkiqEBmv4L6Bs"),
+    "future" -> List(
+      "MIIBdjCCARygAwIBAgIBBzAKBggqhkjOPQQDAjAXMRUwEwYDVQQDDAwxOTIuMTY4LjEuMjEwIhgPMjA2MDAxMDEwMDAwMDBaGA8yMDYxMDEw",
+      "MTAwMDAwMFowFzEVMBMGA1UEAwwMMTkyLjE2OC4xLjIxMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaIfyIrsYSxBPqFo8U0YwjC+CumK+",
+      "9gyugqaRht2OZEeuKfWoRAyjHVwuIFOADOWZP3rrlbX+Q5W6/Y5kI5nRb6NVMFMwHQYDVR0OBBYEFOP8L9XYHT8oGU6iBjZhkkiHkNtoMAwG",
+      "A1UdEwEB/wQCMAAwEwYDVR0lBAwwCgYIKwYBBQUHAwEwDwYDVR0RBAgwBocEwKgBFTAKBggqhkjOPQQDAgNIADBFAiAVk7cPNIthRJCEdKdC",
+      "dYPq12X/+BwCjURc8sUvzpcR1gIhAIYolHy9nLA3wRNfOEJE84iO5H4ja0gJT0bYrKMeZ6KI"),
+    "wrong-ip" -> List(
+      "MIIBdDCCARqgAwIBAgIBCDAKBggqhkjOPQQDAjAXMRUwEwYDVQQDDAwxOTIuMTY4LjEuMjEwIBcNMjAwMTAxMDAwMDAwWhgPMjA2MDAxMDEw",
+      "MDAwMDBaMBcxFTATBgNVBAMMDDE5Mi4xNjguMS4yMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGiH8iK7GEsQT6haPFNGMIwvgrpivvYM",
+      "roKmkYbdjmRHrin1qEQMox1cLiBTgAzlmT9665W1/kOVuv2OZCOZ0W+jVTBTMB0GA1UdDgQWBBTj/C/V2B0/KBlOogY2YZJIh5DbaDAMBgNV",
+      "HRMBAf8EAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMA8GA1UdEQQIMAaHBMCoARYwCgYIKoZIzj0EAwIDSAAwRQIgRMUUaWyz7MmQjA5YbcK7",
+      "RLZZR+vdGQxHuupwkhcsZl4CIQCjL6LikUNheKF+VotJBQiXt4y8RsnbuPXCsS8U89lTyg=="),
+    "no-san" -> List(
+      "MIIBYzCCAQmgAwIBAgIBCTAKBggqhkjOPQQDAjAXMRUwEwYDVQQDDAwxOTIuMTY4LjEuMjEwIBcNMjAwMTAxMDAwMDAwWhgPMjA2MDAxMDEw",
+      "MDAwMDBaMBcxFTATBgNVBAMMDDE5Mi4xNjguMS4yMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGiH8iK7GEsQT6haPFNGMIwvgrpivvYM",
+      "roKmkYbdjmRHrin1qEQMox1cLiBTgAzlmT9665W1/kOVuv2OZCOZ0W+jRDBCMB0GA1UdDgQWBBTj/C/V2B0/KBlOogY2YZJIh5DbaDAMBgNV",
+      "HRMBAf8EAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMAoGCCqGSM49BAMCA0gAMEUCIQDT9tlCjjQMGQNA5wC0pqJo+MtCrTBm/FayMbdR4P2S",
+      "dAIgWzub3ZM5pCMLqwtIcHuECZlc+LigFRp5P0KO6ZP/Dfg="),
+    "dns-only" -> List(
+      "MIIBezCCASKgAwIBAgIBCjAKBggqhkjOPQQDAjAXMRUwEwYDVQQDDAwxOTIuMTY4LjEuMjEwIBcNMjAwMTAxMDAwMDAwWhgPMjA2MDAxMDEw",
+      "MDAwMDBaMBcxFTATBgNVBAMMDDE5Mi4xNjguMS4yMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGiH8iK7GEsQT6haPFNGMIwvgrpivvYM",
+      "roKmkYbdjmRHrin1qEQMox1cLiBTgAzlmT9665W1/kOVuv2OZCOZ0W+jXTBbMB0GA1UdDgQWBBTj/C/V2B0/KBlOogY2YZJIh5DbaDAMBgNV",
+      "HRMBAf8EAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMBcGA1UdEQQQMA6CDDE5Mi4xNjguMS4yMTAKBggqhkjOPQQDAgNHADBEAiBj4T4gOjyX",
+      "fzXpASnU8l/err9VIdbV+TzLnEpqU5wZJQIgM3UOYI1WvT6lQJgiP6A4mi1vwKc4QQ6mP6rPtlAaMpU="),
+    "ca" -> List(
+      "MIIBdzCCAR2gAwIBAgIBCzAKBggqhkjOPQQDAjAXMRUwEwYDVQQDDAwxOTIuMTY4LjEuMjEwIBcNMjAwMTAxMDAwMDAwWhgPMjA2MDAxMDEw",
+      "MDAwMDBaMBcxFTATBgNVBAMMDDE5Mi4xNjguMS4yMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGiH8iK7GEsQT6haPFNGMIwvgrpivvYM",
+      "roKmkYbdjmRHrin1qEQMox1cLiBTgAzlmT9665W1/kOVuv2OZCOZ0W+jWDBWMB0GA1UdDgQWBBTj/C/V2B0/KBlOogY2YZJIh5DbaDAPBgNV",
+      "HRMBAf8EBTADAQH/MBMGA1UdJQQMMAoGCCsGAQUFBwMBMA8GA1UdEQQIMAaHBMCoARUwCgYIKoZIzj0EAwIDSAAwRQIgBYKrmu+qtAFRZpd9",
+      "vGlBmttTsOeEOG4hgp2taUILY8UCIQDca/ghsdhtxOzU8Tjcgx+6+NbRInlS7fDcCPCu1y4rzw=="),
+    "client-only" -> List(
+      "MIIBdDCCARqgAwIBAgIBDDAKBggqhkjOPQQDAjAXMRUwEwYDVQQDDAwxOTIuMTY4LjEuMjEwIBcNMjAwMTAxMDAwMDAwWhgPMjA2MDAxMDEw",
+      "MDAwMDBaMBcxFTATBgNVBAMMDDE5Mi4xNjguMS4yMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGiH8iK7GEsQT6haPFNGMIwvgrpivvYM",
+      "roKmkYbdjmRHrin1qEQMox1cLiBTgAzlmT9665W1/kOVuv2OZCOZ0W+jVTBTMB0GA1UdDgQWBBTj/C/V2B0/KBlOogY2YZJIh5DbaDAMBgNV",
+      "HRMBAf8EAjAAMBMGA1UdJQQMMAoGCCsGAQUFBwMCMA8GA1UdEQQIMAaHBMCoARUwCgYIKoZIzj0EAwIDSAAwRQIhAMasodfCDpdpI6Jw3p22",
+      "may6WSbCXoR8myR8x2Mfa/AHAiBDSSkJNMQuE9BpXYtUFM7WCDEkUGwzAGiaR87GIg1bBg=="))
+}

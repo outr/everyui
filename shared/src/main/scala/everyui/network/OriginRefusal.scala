@@ -8,8 +8,12 @@ sealed trait OriginRefusal
 object OriginRefusal {
   /** The server answered with this status: for a video a 401 or a 403, its session over. */
   case class RefusedStatus(status: Int) extends OriginRefusal
-  /** What answered does not hold a pinned key: another server, or the same one with a new key. Nothing was sent to it. */
+  /** What answered does not hold a pinned key: another server, or the same one with a new key. Nothing was
+    * sent to it. */
   case object RefusedKey extends OriginRefusal
+  /** What answered holds a pinned key, but the origin is strict (`PinnedOrigin.strict`) and `why` is wrong with its
+    * certificate. Nothing was sent to it. */
+  case class RefusedCertificate(why: LeafProblem) extends OriginRefusal
   /** The server sent the request elsewhere, which is not followed. */
   case object RefusedRedirect extends OriginRefusal
   /** A pinned video's playlist, or its captions, named another origin, which was not asked. */
@@ -23,6 +27,7 @@ object OriginRefusal {
   def words(why: OriginRefusal): String = why match {
     case RefusedStatus(status) => "answered with status " + status.toString
     case RefusedKey => "wrong key: what answered does not hold a pinned key"
+    case RefusedCertificate(problem) => LeafProblem.words(problem)
     case RefusedRedirect => "a redirect, which is not followed"
     case RefusedOrigin => "another origin than the pinned one it belongs to, not asked"
     case RefusedUnpinned => "it cannot be pinned here"

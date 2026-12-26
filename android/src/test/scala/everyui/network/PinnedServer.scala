@@ -6,12 +6,12 @@ import java.util.concurrent.{ConcurrentLinkedQueue, ExecutorService, Executors, 
 import scala.jdk.CollectionConverters.*
 
 /** A home server on this machine, over TLS with `held`'s certificate, answering each request with `answer` and keeping
-  * what it was asked. */
-final class PinnedServer(held: SelfSigned, answer: PinnedServer.Asked => PinnedServer.Answer) {
+  * what it was asked; at `port`, or any that is free. */
+final class PinnedServer(held: SelfSigned, answer: PinnedServer.Asked => PinnedServer.Answer, port: Int = 0) {
   private val threads: ExecutorService = Executors.newCachedThreadPool()
   private val heard = new ConcurrentLinkedQueue[PinnedServer.Asked]()
   private var closed = false
-  private val server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
+  private val server = HttpsServer.create(new InetSocketAddress("127.0.0.1", port), 0)
   server.setHttpsConfigurator(new HttpsConfigurator(held.context))
   server.setExecutor(threads)
   server.createContext("/", (x: HttpExchange) => handle(x))

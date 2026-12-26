@@ -1,6 +1,6 @@
 package everyui.network
 
-import everyui.network.OriginRefusal.{RefusedHeaders, RefusedKey, RefusedOrigin}
+import everyui.network.OriginRefusal.{RefusedHeaders, RefusedOrigin}
 import java.io.IOException
 import okhttp3.{Interceptor, Request, Response}
 import scala.util.control.NonFatal
@@ -61,6 +61,6 @@ private[network] class PinnedGate(origin: PinnedOrigin, address: String, refresh
   }
 
   private def proceed(chain: Interceptor.Chain, request: Request): Response = try chain.proceed(request) catch {
-    case e: IOException if PinnedTrust.refused(e) => throw new PinnedFailure(RefusedKey, address)
+    case e: IOException => throw PinnedTrust.refused(e, origin.strict).map(why => new PinnedFailure(why, address)).getOrElse(e)
   }
 }

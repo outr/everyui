@@ -4830,6 +4830,35 @@ def send(f: PickedFile, at: Long): Unit = f.read(at, 32 * 1024 * 1024).map { pie
 }.start()
 ```
 
+**Without where it was taken** (0.1.123). A photo and a video say where they were taken: the GPS in the EXIF, a city in
+the XMP or the IPTC, a location among a video's keys. `withoutPlace` gives the file with that blanked where it stands:
+as long as it was, nothing encoded again, the picture, its date and which way up it is untouched.
+
+```scala
+Files.pick(List("image/*", "video/*"), multiple = false).map(_.foreach { f =>
+  f.withoutPlace.map {
+    case Some(clean) => clean.bytes.map(b => upload(clean.name, clean.mime, b)).start()
+    case None => Toast.show("This file may say where it was taken, so it was not sent")
+  }.start()
+}).start()
+```
+
+- `Some` has `bytes`, `read` and `size` of the blanked bytes (of the same bytes where there was no place). **`None` is
+  not a yes**: the file is of a type that is not read, is damaged, or keeps something that may be a place in a way that
+  is not known. Refuse it, or ask. Ask it only of pictures and videos: a PDF is always `None`.
+- `preview` is still the address of the file as picked. Show it to the person whose photo it is; never send it, or what
+  is read from it. `Files.release(preview)` lets it go for both.
+- The whole file is read and held in memory, so it is for photos and short videos. On the web, an iPhone and an iPad the
+  work is done on the thread that draws.
+- For bytes from elsewhere, `PhotoPlace.blank(bytes)` answers a `PlaceResult`: `NoPlace`, `PlaceRemoved(bytes)` (a
+  copy; yours are not written to) or `PlaceUnread(why)`.
+- Read: JPEG (with the pictures and the video a phone puts after it), PNG, WebP, HEIC/HEIF/AVIF, GIF, BMP, TIFF/DNG, and
+  MP4/MOV. Not read: raw files that are no TIFF (CR3, RAF, RW2), BigTIFF, JPEG XL, SVG, WebM, compressed metadata in a
+  PNG, and a video with a track of data that may be a camera's GPS (a GoPro's).
+- Left as they are: words somebody wrote (a caption, keywords, a comment), the camera maker's own notes in the EXIF, in
+  which a few cameras name a town (Casio's and Pentax's "hometown" setting), and what the picture shows. A content credential (C2PA) no longer
+  matches a file that was blanked.
+
 `FileTypes.accepts(types, name, mime)` says whether a
 file is among the web's `accept` words ("image/*", "text/plain", ".md").
 
@@ -6168,7 +6197,8 @@ Network.get("https://192.168.1.20:8443/library")             // and Image(...), 
 padded or not. It must come from somewhere the app already trusts, as the account the server signed in to. One asked of
 the server itself, over a connection not yet held to it, proves nothing: whoever answers there says its own.
 
-- **It stands in place of the rest**: the authority, the name in the certificate and its dates are not looked at. The
+- **It stands in place of the rest**: the authority, the name in the certificate and its dates are not looked at, unless
+  the origin is `strict` (below). The
   certificate to give such a server is an EC leaf it signed itself, with an IP `subjectAltName`, `extendedKeyUsage`
   serverAuth and no BasicConstraints.
 - **A certificate made again with the same key pair has the same key.** A server whose address changed needs only its new
@@ -6177,6 +6207,25 @@ the server itself, over a connection not yet held to it, proves nothing: whoever
 - **No keys, or one in the list that cannot be read, refuses the server.** One mistake refuses it whole, rather than
   leaving it held to the others.
 - From a shell: `openssl x509 -in cert.pem -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | base64`.
+
+**`strict = true`** (0.1.123) holds an origin's certificate to more than its key. An origin without it is held to its key
+alone, as before.
+
+- Its `notBefore` and `notAfter` must hold now, **by the device's clock**. A TV that has not yet set its clock refuses
+  every such server.
+- One of its IP `subjectAltName`s must be the very address in `origin`. The common name and DNS names are not looked at,
+  so the origin must be at an IP address: `@=` throws an `IllegalArgumentException` for a strict one at a name.
+- It must be no authority's (`cA` true in its BasicConstraints), and an `extendedKeyUsage`, where it has one, must
+  include serverAuth.
+- **All of it is checked at every handshake and again before every request.** No TLS session is taken up again, so each
+  new connection is a full handshake. A connection still open from before the certificate ran out fails the next request
+  on it and is closed. A socket, or an answer still being read, that was open already goes on.
+- A certificate renewed with the same key pair is taken, whatever its serial.
+- One that fails any of these is refused as a wrong key is, with nothing sent and not asked again, but told apart from
+  it, since the server is the right one: a call fails with `CertificateRefused(origin, why)`, and a picture and a video
+  say `OriginRefusal.RefusedCertificate(why)`. `why` is a `LeafProblem`: `LeafNotYetValid` and `LeafExpired` (look at the
+  clock here and at the server's clock and certificate), `LeafWrongAddress`, or `LeafNotServer`. The key is looked at
+  first, so `PinMismatch` and `RefusedKey` still mean another key and nothing else.
 
 **The origin** is `https://host` or `https://host:port` alone. A request is on it where the scheme, the host and the port
 are the same: 443 where none is said, the host in either case, an IPv6 host however it is written. It is never a matter of
@@ -6237,7 +6286,7 @@ A video that is not on a pinned origin plays as it always has, its `headers` goi
   platform fetches some other way (a PDF, a file kept by `Downloads`) go by the platform's own trust, which refuses a certificate
   a server signed itself.
 
-`demo=pinned` in the example tries it (PinnedDemo: `origin=`, `key=`, `auth=`, `picture=`, `video=`).
+`demo=pinned` in the example tries it (PinnedDemo: `origin=`, `key=`, `strict=true`, `auth=`, `picture=`, `video=`).
 
 ## An installable web app
 

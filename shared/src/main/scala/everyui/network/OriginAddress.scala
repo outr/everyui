@@ -33,6 +33,33 @@ object OriginAddress {
     }
   }
 
+  /** The IP address `origin` is at, written one way (`ip`); None where it is at a name, or is no origin. */
+  def literal(origin: String): Option[String] = of(origin).flatMap { address =>
+    val host = address.substring(8, address.lastIndexOf(":"))
+    ip(if (host.startsWith("[")) host.substring(1, host.length - 1) else host)
+  }
+
+  /** The IP address `text` is, written one way: an IPv4 one as its four numbers, none with a leading zero, an IPv6 one as
+    * its eight groups. None for anything else. */
+  def ip(text: String): Option[String] =
+    if (text.indexOf(":") >= 0) six(text.toLowerCase) else if (four(text)) Some(text) else None
+
+  private def four(text: String): Boolean = {
+    var parts = 0
+    var ok = true
+    var from = 0
+    while (ok && from <= text.length) {
+      val dot = text.indexOf(".", from)
+      val stop = if (dot < 0) text.length else dot
+      val part = text.substring(from, stop)
+      ok = part.nonEmpty && part.length <= 3 && only(part, "0123456789") && bare(part) == part &&
+        part.toIntOption.getOrElse(256) <= 255
+      parts += 1
+      from = stop + 1
+    }
+    ok && parts == 4
+  }
+
   // where what follows the host and port begins; a browser and OkHttp read a backslash as a slash
   private def end(text: String, from: Int): Int = {
     var i = from

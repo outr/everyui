@@ -11,8 +11,8 @@ class PinnedOrigins {
     * what is asked of a pinned origin is refused. */
   @volatile var held: Boolean = false
 
-  /** `origins` in place of those there were, from the next request on. One that is not `https://host[:port]`, or is there
-    * twice, is an IllegalArgumentException, and those there were stay. */
+  /** `origins` in place of those there were, from the next request on. One that is not `https://host[:port]`, is there
+    * twice, or is strict and at no IP address, is an IllegalArgumentException, and those there were stay. */
   def @=(origins: List[PinnedOrigin]): Unit = {
     var next: List[(String, PinnedOrigin)] = Nil
     origins.foreach { o =>
@@ -20,6 +20,8 @@ class PinnedOrigins {
       val address = OriginAddress.of(o.origin).getOrElse("")
       if (next.exists(n => n._1 == address))
         throw new IllegalArgumentException("A pinned origin is there twice: " + address)
+      if (o.strict && OriginAddress.literal(address).isEmpty)
+        throw new IllegalArgumentException("A strict pinned origin must be at an IP address: " + address)
       next = next :+ ((address, o))
     }
     list = next

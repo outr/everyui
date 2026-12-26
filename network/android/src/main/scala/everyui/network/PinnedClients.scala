@@ -3,9 +3,10 @@ package everyui.network
 import okhttp3.{Dispatcher, HttpUrl}
 
 /** The clients of the origins in `origins`, made as they are first asked for and again as the origins are set: one whose
-  * keys are the same goes on with its connections, and one whose keys changed, or that is gone, has them closed. Plain
-  * JVM, for the specs. */
-class PinnedClients(origins: PinnedOrigins, patience: Long = (PinnedOrigin.patience * 1000.0).toLong) {
+  * keys and strictness are the same goes on with its connections, and one whose keys changed, or that is gone, has them closed. Plain
+  * JVM, for the specs; `clock` is the time a strict origin's certificate is held to, in milliseconds. */
+class PinnedClients(origins: PinnedOrigins, patience: Long = (PinnedOrigin.patience * 1000.0).toLong,
+                    clock: () => Long = () => System.currentTimeMillis()) {
   private val dispatcher = new Dispatcher()
   private var seen: List[(String, PinnedOrigin)] = Nil
   private var made: List[PinnedClient] = Nil
@@ -22,8 +23,9 @@ class PinnedClients(origins: PinnedOrigins, patience: Long = (PinnedOrigin.patie
     val now = origins.entries
     if (now ne seen) {
       val next = now.map { (address, origin) =>
-        val line = made.find(c => c.address == address && c.line.keys == origin.keys).map(_.line)
-          .getOrElse(new PinnedLine(origin.keys, dispatcher))
+        val line = made.find(c => c.address == address && c.line.keys == origin.keys && c.line.isStrict == origin.strict)
+          .map(_.line).getOrElse(new PinnedLine(origin.keys, dispatcher,
+            if (origin.strict) Some(new StrictLeaf(address, clock)) else None))
         new PinnedClient(origin, address, line, patience)
       }
       val gone = made.map(_.line).filterNot(l => next.exists(_.line eq l))

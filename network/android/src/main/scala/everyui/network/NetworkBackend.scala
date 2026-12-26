@@ -30,7 +30,7 @@ object NetworkBackend {
   // (with EveryUI's User-Agent, `UserAgent`, in place of the client's own)
   // (one to a pinned origin on that origin's own client, whose gate gives it the agent and the origin's headers)
   def webSocket(url: String): WebSocket = PinnedClients.app.at(url) match {
-    case Some(pinned) => new OkHttpWebSocket(URL.parse(url), pinned.calls)
+    case Some(pinned) => new OkHttpWebSocket(URL.parse(url), pinned.sockets)
     case None => SpiceHttp.webSocket(client, url, SpiceHttp.agentHeaders)
   }
   /** A binary frame's bytes, for a diagnostic (`SocketTrace`). */

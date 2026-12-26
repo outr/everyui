@@ -1,6 +1,6 @@
 package everyui.network
 
-import everyui.network.OriginRefusal.RefusedKey
+import everyui.network.OriginRefusal.{RefusedCertificate, RefusedKey}
 import java.io.IOException
 import okhttp3.{Callback, MediaType, Request, RequestBody, Response}
 import rapid.Task
@@ -9,7 +9,7 @@ import scala.util.control.NonFatal
 
 /** An `HttpCall` to a pinned origin, on its own client rather than Spice's, with all a call says: its bodies, its parts,
   * its bytes, its timeout. Any answer is its result, a redirect's too; one that did not hold a pinned key fails it with
-  * `PinMismatch`. */
+  * `PinMismatch`, and a strict origin's with a certificate that is not good with `CertificateRefused`. */
 object PinnedCall {
   def send(client: PinnedClient, call: HttpCall): Task[HttpResult] = Task.defer {
     val request = made(client, call)
@@ -23,8 +23,11 @@ object PinnedCall {
 
       override def onFailure(c: okhttp3.Call, e: IOException): Unit = {
         val why = PinnedFailure.in(e) match {
-          case Some(f) if f.refusal == RefusedKey => PinMismatch(f.address)
-          case Some(f) => f
+          case Some(f) => f.refusal match {
+            case RefusedKey => PinMismatch(f.address)
+            case RefusedCertificate(problem) => CertificateRefused(f.address, problem)
+            case _ => f
+          }
           case None => e
         }
         Try(done.failure(why))

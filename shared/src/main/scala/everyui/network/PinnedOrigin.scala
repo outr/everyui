@@ -11,13 +11,19 @@ package everyui.network
   *   - `refreshed`: asked once after a 401 to a call or a picture (never a video), on a thread of its own, with what to
   *     answer: the headers to ask again with, once, or None for no new ones, where the 401 stands. No answer within
   *     `PinnedOrigin.patience` seconds is None. It must not itself wait on a request to this origin.
+  *   - `strict`: its certificate is held to more than its key, at every handshake and before every request: its dates must
+  *     hold by the device's clock, one of its IP names must be the very address `origin` is at (never its common name
+  *     nor a DNS name), it must be no authority's, and where it says what it is for, that must include a server's use.
+  *     One that fails any is refused with nothing sent, and why is told (`LeafProblem`). The origin must then be at an
+  *     IP address.
   *
   * {{{
   *   PinnedOrigin("https://192.168.1.20:8443", keys = List(key), headers = () => List("Authorization" -> auth),
   *     refreshed = answer => account.renew(fresh => answer(Some(List("Authorization" -> fresh)))))
   * }}} */
 case class PinnedOrigin(origin: String, keys: List[String], headers: () => List[(String, String)] = () => Nil,
-                        refreshed: (Option[List[(String, String)]] => Unit) => Unit = answer => answer(None)) {
+                        refreshed: (Option[List[(String, String)]] => Unit) => Unit = answer => answer(None),
+                        strict: Boolean = false) {
   /** The origin alone: neither the headers nor what makes them is ever said. */
   override def toString: String = "PinnedOrigin(" + OriginAddress.of(origin).getOrElse("?") + ")"
 }

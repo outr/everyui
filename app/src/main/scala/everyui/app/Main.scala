@@ -335,6 +335,7 @@ import everyui.render.Platform
   else if (demo == "captions") CaptionsDemo.run()
   else if (demo == "share") ShareDemo.run()
   else if (demo == "screenshot") ScreenshotDemo.run()
+  else if (demo == "photoplace") PhotoPlaceDemo.run()
   else if (demo == "trickplay") TrickPlayDemo.run()
   else if (demo == "dispose") DisposeDemo.run()
   else if (demo == "browse") BrowseDemo.run()

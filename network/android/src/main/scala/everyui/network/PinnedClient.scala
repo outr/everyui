@@ -13,8 +13,13 @@ class PinnedClient private[network] (val origin: PinnedOrigin, val address: Stri
   private def gated(media: Boolean): OkHttpClient.Builder = line.client.newBuilder()
     .addInterceptor(new PinnedGate(origin, address, if (media) None else Some(refresh), media))
 
-  /** For calls and sockets. */
+  /** For calls. */
   lazy val calls: OkHttpClient = gated(media = false).build()
+
+  /** For sockets. A strict origin's are each opened on a connection of their own, as OkHttp looks at no certificate
+    * again (`StrictConnection`) for one opened on a connection it has. */
+  lazy val sockets: OkHttpClient =
+    if (line.isStrict) calls.newBuilder().connectionPool(new ConnectionPool(0, 1L, TimeUnit.SECONDS)).build() else calls
 
   /** For a call that may take `seconds` (0 for as long as any), kept as Spice's client keeps it. */
   def calling(seconds: Double): OkHttpClient = if (seconds <= 0.0) calls else {

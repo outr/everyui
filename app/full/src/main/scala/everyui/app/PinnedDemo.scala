@@ -8,10 +8,12 @@ import everyui.ui
 import reactify.*
 
 /** A server held to a key (`Network.origins`): `origin=` (`https://192.168.1.20:8443`), its `key=` and the `auth=` sent
-  * to it as its Authorization, with a call made to it (`call=<path>`, `/`), a picture (`picture=`) and a video (`video=`)
+  * to it as its Authorization, with a call made to it (`call=<path>`, `/`, again each
+  * `every=` seconds), a picture (`picture=`) and a video (`video=`)
   * shown from it, each an address or a path on the origin. `fresh=` is what its hook answers a 401 with (none: the 401
-  * stands), and `session=` the video's own Authorization. Logs `pinned: call <status>`, `pinned: picture ok` or
-  * `failed <why>`, and `pinned: video <event>`. */
+  * stands), and `session=` the video's own Authorization. `strict=true` holds its certificate to
+  * more than its key. Logs `pinned: call <status>`, `pinned: picture ok` or `failed <why>`, and
+  * `pinned: video <event>`. */
 object PinnedDemo {
   def run(): Unit = {
     val origin = Platform.launchArg("origin")
@@ -25,14 +27,18 @@ object PinnedDemo {
       headers = () => authorization(auth), refreshed = answer => {
         Platform.log("pinned: asked for new headers")
         answer(if (fresh.isEmpty) None else Some(authorization(fresh)))
-      }))
+      }, strict = Platform.launchArg("strict") == "true"))
     val path = Platform.launchArg("call")
-    Network.http(HttpCall("GET", on(if (path.isEmpty) "/" else path), timeout = 15.0)).map { r =>
-      Platform.log("pinned: call " + r.status.toString)
-    }.handleError { t =>
-      Platform.log("pinned: call failed " + t.getMessage)
-      rapid.Task.unit
-    }.start()
+    def call(): Unit = {
+      Network.http(HttpCall("GET", on(if (path.isEmpty) "/" else path), timeout = 15.0)).map { r =>
+        Platform.log("pinned: call " + r.status.toString)
+      }.handleError { t =>
+        Platform.log("pinned: call failed " + t.getMessage)
+        rapid.Task.unit
+      }.start()
+      Platform.launchArg("every").toDoubleOption.foreach(seconds => Platform.after(seconds, () => call()))
+    }
+    call()
     if (Platform.launchArg("picture").nonEmpty) picture(on(Platform.launchArg("picture")))
     if (Platform.launchArg("video").nonEmpty) video(on(Platform.launchArg("video")), Platform.launchArg("session"))
   }
