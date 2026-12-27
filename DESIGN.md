@@ -5026,6 +5026,62 @@ be had at all, so it is true on the web, where only the first of the two gives i
   app's temporary directory, and `bytes` and `read` read the copy. `Files.release(preview)` does not delete it, as a file's
   bytes are read after its preview goes everywhere else (a composer's attachment once sent); the next launch does.
 
+## A 3D view: a plan, not begun (2026-12-27)
+
+Asked for by Matt, to be taken up at some point: a view of lit 3D models among an app's ordinary components, so that a
+game such as Mysthaven Academy (a portrait puzzle game in Unity: glass flasks, brass pipes, animated creatures on 2D
+screens) could be written with EveryUI. Nothing of it is written. It is for 3D in a screen, not for a game engine: no
+physics, no editor, no open worlds.
+
+**Where (ruling, 2026-12-27).** Only where the device is up to it. A Roku and an LG TV (webOS) have no 3D view, being
+of too little power or ability; a Samsung TV (Tizen) is taken to be the same. An LG TV runs the web build, so this is
+asked as the app runs, not as it is built: `SceneView.supported`, as `Microphone.supported` and the rest. Where it is
+false nothing of the engine is loaded, and the app shows what it gave in its place (a picture, a film, a 2D drawing).
+
+| Platform | 3D view |
+|---|---|
+| Android phones and tablets, iPhone, iPad, the web in a computer's or phone's browser | yes |
+| The desktop on Qt (Linux) | yes |
+| Android TV | where `Quality` does not find the device slow; to be measured on real boxes |
+| The desktop on JavaFX | open: no way yet to show the engine's picture in it without a copy each frame |
+| Apple TV | open: not among the platforms the engine names |
+| Roku, LG (webOS), Samsung (Tizen) | no |
+
+**On what: Filament** (github.com/google/filament, looked at in its 1.82.0 of 2026-12-14). Lighting, glass, bloom,
+shadows, glTF models with skinned animation, and custom materials; over Vulkan and OpenGL on Android and Linux, Metal
+on iOS, WebGL 2 in a browser. On Android its library is 5.3 MB and its glTF loader 6.7 MB, as published for every
+processor type together.
+
+- *Not libGDX*: it is Java, and an EveryUI app is Swift on an iPhone and JavaScript on the web, so it could be used on
+  Android and the JVM desktops alone.
+- *Not Vulkan ourselves*: a browser has none and Apple's platforms want a translation, and the renderer over it
+  (light, shadow, materials, models, animation) is the work, not the calls to it.
+
+**What an app would write** (names to be settled): a `SceneView`, a component as any other, with models, lights and a
+camera whose places, turns and colours are `Var`s moved by EveryUI's own animations; a press says which model was hit;
+components lie over it as over a video. It draws only while something in it changes and it is on the screen.
+
+**In this order**
+
+1. A trial on Android: one glass flask, lit, turning and answering a touch, in an EveryUI screen. To learn: how it
+   looks beside Unity's, frames per second on a phone and on a TV box, what it adds to the APK, memory, and whether
+   text over it and a scroll with it in stay smooth. Go on only if these are good.
+2. The shared component, its model of a scene, and `supported`, with the trial's code behind them.
+3. The web, with the engine's WebAssembly fetched only by a page that shows a 3D view.
+4. iPhone and iPad.
+5. Qt. Then what is open above.
+
+**To settle on the way**
+
+- Materials are compiled as the app is built, by a tool of the very release the engine is of: a step in sbt-everyui.
+- Models and their pictures as assets, small enough for a phone's download.
+- Particles (steam, sparks), which the engine's list of features does not have.
+- Android's older versions and OpenGL ES 3.0 as the least a device may have; EveryUI itself goes back further.
+- Its licence (Apache 2.0) and those of what it holds, in THIRD-PARTY.md.
+
+What else such a game wants, none of it here yet either: a 2D layer drawn each frame (sprites, particles, glow),
+purchases, ads, and achievements and leaderboards. The 2D layer would serve more games than this does.
+
 ## IMMEDIATE NEXT STEP
 
 **-2. NaboTV, a screen at a time** (app in the NaboTV repo, `app/everyui`). The sign-in screens run on the desktop
