@@ -15,8 +15,9 @@ import everyui.render.{ByteRanges, Platform}
   * shown, and the frame now wanted is fetched next. Once it has what was asked, it fetches the frames either side, so
   * a scrubber stepped along finds the next one already there. `headers` are sent with each request (the video's), but not
   * to another origin than that of `film`, its source, where that is held to a key (`Network.origins`): thumbnails
-  * elsewhere are not fetched. */
-class TrickPlay(headers: () => Map[String, String], film: () => String = () => "") {
+  * elsewhere are not fetched. Nor, while the video is `scoped` to paths of its own (`MediaSupport.reaches`), are any on a
+  * pinned origin, a tile sheet's among them: asked for apart from the video, they would go with the origin's headers. */
+class TrickPlay(headers: () => Map[String, String], film: () => String = () => "", scoped: () => Boolean = () => false) {
   private var source: ThumbnailSource = NoThumbnails
   // each source in turn, so what arrives for one no longer used is let go
   private var generation: Int = 0
@@ -57,7 +58,7 @@ class TrickPlay(headers: () => Map[String, String], film: () => String = () => "
   /** The thumbnail for `seconds` in, to `show` as soon as it is here: at once where it is (a tile sheet's, a frame
     * kept), later where it has to be fetched, and never where there is none. */
   def frame(seconds: Double, show: ThumbFrame => Unit): Unit = source match {
-    case tiles: TileSheets => TileGrid.at(tiles, seconds).foreach(show)
+    case tiles: TileSheets => TileGrid.at(tiles, seconds).foreach(f => if (!leftOut(f.address)) show(f))
     case BifFile(url) =>
       answer = show
       index match {
@@ -70,7 +71,7 @@ class TrickPlay(headers: () => Map[String, String], film: () => String = () => "
   // the header and as much of the index as a long film has, and the rest after it where the index is longer still
   private def readIndex(url: String, asked: Int): Unit =
     if (!mayFetch(url)) Platform.log("TrickPlay: the thumbnails are not on their film's pinned origin, or it cannot be " +
-      "pinned here: not asked for")
+      "pinned here, or the film keeps to paths of its own: not asked for")
     else ByteRanges.read(url, headers(), 0, BifIndex.FirstRead, got => if (asked == generation) got match {
       case Some(bytes) =>
         val end = BifIndex.indexEnd(bytes)
@@ -84,7 +85,9 @@ class TrickPlay(headers: () => Map[String, String], film: () => String = () => "
     })
 
   private def mayFetch(url: String): Boolean =
-    PinnedOrigins.app.mayCarry(film(), url) && !PinnedOrigins.app.refuses(url)
+    PinnedOrigins.app.mayCarry(film(), url) && !PinnedOrigins.app.refuses(url) && !leftOut(url)
+
+  private def leftOut(url: String): Boolean = scoped() && PinnedOrigins.app.address(url).nonEmpty
 
   private def indexed(url: String, bytes: Array[Byte]): Unit = BifIndex.parse(bytes) match {
     case Some(ix) =>

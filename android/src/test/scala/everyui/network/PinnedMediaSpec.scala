@@ -2,9 +2,10 @@ package everyui.network
 
 import androidx.media3.common.C
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
-import everyui.network.OriginRefusal.{RefusedKey, RefusedOrigin, RefusedRedirect, RefusedStatus, RefusedUnpinned}
+import everyui.network.OriginRefusal.{RefusedKey, RefusedOrigin, RefusedPath, RefusedRedirect, RefusedStatus,
+  RefusedUnpinned}
 import everyui.network.PinnedServer.{Answer, Asked, text}
-import everyui.render.{HeldDataSource, MediaPatience, MediaSockets}
+import everyui.render.{HeldDataSource, MediaPatience, MediaSockets, SingleAsk}
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.{OkHttpClient, Request}
 import org.scalatest.matchers.should.Matchers
@@ -31,11 +32,12 @@ class PinnedMediaSpec extends AnyWordSpec with Matchers {
         answer(Some(List("Authorization" -> "fresh")))
       }))
 
-    def player(film: String): PinnedMediaCalls = {
+    def player(film: String, reaches: Option[String => Boolean] = None, retries: Boolean = true): PinnedMediaCalls = {
       val made = new PinnedMediaCalls(film, ordinary, clients, b => {
         b.socketFactory(sockets)
+        if (!retries) SingleAsk.on(b)
         ()
-      })
+      }, reaches)
       players = made :: players
       made
     }
@@ -133,6 +135,106 @@ class PinnedMediaSpec extends AnyWordSpec with Matchers {
     }
   }
 
+  "A video kept to paths of its own" should {
+    val session: String => Boolean = p => p == "/v1/s/1/index.m3u8" || p.startsWith("/v1/s/1/part")
+
+    "ask for those, and for no other, which never reaches the server" in rig(ok) { r =>
+      r.pin()
+      val calls = r.player(r.server.origin + "/v1/s/1/index.m3u8", Some(session))
+      ask(calls, r.server.origin + "/v1/s/1/index.m3u8").isSuccess shouldBe true
+      List("/v1/s/2/index.m3u8", "/v1/s/1/key", "/v1/s/1/captions.vtt", "/v1/s/1/index.m3u8?x=1",
+        "/v1/s/1/part/../../2/part1.ts", "/v1/s/1/part/%2e%2e/key", "/").foreach { path =>
+        withClue(path)(why(ask(calls, r.server.origin + path, "Authorization" -> "video")) shouldBe Some(RefusedPath))
+      }
+      ask(calls, r.server.origin + "/v1/s/1/part1.ts").isSuccess shouldBe true
+      r.server.paths shouldBe List("/v1/s/1/index.m3u8", "/v1/s/1/part1.ts")
+    }
+    "be judged by the path and query sent, and by neither a user nor a fragment, which are not" in rig(ok) { r =>
+      r.pin()
+      var judged: List[String] = Nil
+      val calls = r.player(r.server.origin + "/a.m3u8", Some(path => {
+        judged = judged :+ path
+        true
+      }))
+      ask(calls, r.server.origin.replace("https://", "https://user:word@") + "/x/../a%20b.ts?t=1#here").isSuccess shouldBe true
+      judged shouldBe List("/a%20b.ts?t=1")
+      r.server.paths shouldBe judged
+      r.server.asked.flatMap(_.header("Authorization")) shouldBe Nil
+    }
+    "send the video's own headers alone, never the origin's" in rig(ok) { r =>
+      r.pin()
+      val calls = r.player(r.server.origin + "/v1/s/1/index.m3u8", Some(session))
+      ask(calls, r.server.origin + "/v1/s/1/index.m3u8").isSuccess shouldBe true
+      ask(calls, r.server.origin + "/v1/s/1/part1.ts", "Authorization" -> "video").isSuccess shouldBe true
+      r.server.asked.map(_.headers.get("authorization")) shouldBe List(None, Some(List("video")))
+    }
+    "have a redirect to one of them left where it is" in rig { _ =>
+      Answer(302, headers = List("Location" -> "/v1/s/1/part2.ts"))
+    } { r =>
+      r.pin()
+      val calls = r.player(r.server.origin + "/v1/s/1/index.m3u8", Some(session))
+      why(ask(calls, r.server.origin + "/v1/s/1/part1.ts")) shouldBe Some(RefusedRedirect)
+      r.server.paths shouldBe List("/v1/s/1/part1.ts")
+    }
+    "have nothing where the app fails to judge, and its words not said" in rig(ok) { r =>
+      r.pin()
+      val asked = ask(r.player(r.server.origin + "/a.m3u8", Some(_ => throw new IllegalStateException("secret"))),
+        r.server.origin + "/a.m3u8")
+      why(asked) shouldBe Some(RefusedPath)
+      asked.failed.map(_.getMessage).getOrElse("") should not include "secret"
+      r.server.asked shouldBe Nil
+    }
+    "hold captions on a pinned origin to them too, beside a film from elsewhere" in rig(ok) { r =>
+      r.pin()
+      val calls = r.player("https://example.invalid/film.m3u8", Some(session))
+      why(ask(calls, r.server.origin + "/film.vtt")) shouldBe Some(RefusedPath)
+      ask(calls, r.server.origin + "/v1/s/1/part.vtt").isSuccess shouldBe true
+      r.server.asked.map(_.headers.get("authorization")) shouldBe List(None)
+    }
+  }
+
+  "A video kept to paths, on a server that is not pinned" should {
+    "ask nothing of it" in rig(ok) { r =>
+      val calls = r.player(r.server.origin + "/v1/s/1/index.m3u8", Some(_ => true))
+      why(ask(calls, r.server.origin + "/v1/s/1/index.m3u8")) shouldBe Some(RefusedUnpinned)
+      r.server.paths shouldBe Nil
+    }
+  }
+
+  "A video that asks once" should {
+    // a kept connection that ends with no answer, the first time it is asked for /b
+    def dropping(): Asked => Answer = {
+      val asked = new AtomicInteger()
+      a => if (a.path == "/b" && asked.incrementAndGet() == 1) throw new IllegalStateException("dropped") else ok(a)
+    }
+    "not ask again over another connection, as one is otherwise" in {
+      rig(dropping()) { r =>
+        r.pin()
+        val calls = r.player(r.server.origin + "/a")
+        ask(calls, r.server.origin + "/a").isSuccess shouldBe true
+        ask(calls, r.server.origin + "/b").isSuccess shouldBe true
+        r.server.paths shouldBe List("/a", "/b", "/b")
+      }
+      rig(dropping()) { r =>
+        r.pin()
+        val calls = r.player(r.server.origin + "/a", retries = false)
+        ask(calls, r.server.origin + "/a").isSuccess shouldBe true
+        ask(calls, r.server.origin + "/b").isFailure shouldBe true
+        r.server.paths shouldBe List("/a", "/b")
+      }
+    }
+    "not ask again at once because the server says to" in {
+      val busy: Asked => Answer = _ => text(503, "busy", List("Retry-After" -> "0"))
+      List(true -> 2, false -> 1).foreach { (retries, times) =>
+        rig(busy) { r =>
+          r.pin()
+          ask(r.player(r.server.origin + "/a", retries = retries), r.server.origin + "/a") shouldBe Success("busy")
+          r.server.paths shouldBe List.fill(times)("/a")
+        }
+      }
+    }
+  }
+
   "A video from anywhere else" should {
     "go on the player's own client, but for captions on a pinned origin" in rig(ok) { r =>
       r.pin()
@@ -166,6 +268,13 @@ class PinnedMediaSpec extends AnyWordSpec with Matchers {
         patience.getFallbackSelectionFor(several, met(wrapped)) shouldBe null
       }
       new PinnedFailure(RefusedStatus(403), "https://192.168.1.20:8443").getMessage should include("403")
+    }
+    "be nothing more for any failure, of a source that asks once" in {
+      val once = new MediaPatience(() => 6, again = false)
+      val reset = met(new java.io.IOException("reset"))
+      once.getRetryDelayMsFor(reset) shouldBe C.TIME_UNSET
+      once.getFallbackSelectionFor(several, reset) shouldBe null
+      once.getMinimumLoadableRetryCount(C.DATA_TYPE_MEDIA) shouldBe 0
     }
     "be to ask again, for any other" in {
       patience.getRetryDelayMsFor(met(new java.io.IOException("reset"))) shouldBe 0L

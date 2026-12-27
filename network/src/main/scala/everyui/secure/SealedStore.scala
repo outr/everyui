@@ -11,7 +11,13 @@ import rapid.Task
   * Where it lives: on Android, the JVM desktop and Qt a file a record under `<the app's data>/sealed/<name>/`
   * (`SealedStore.directory`), written to a temporary file beside it, synced, and renamed over the old one; in a browser
   * IndexedDB, one database ("everyui-sealed") with one put a transaction (localStorage is no place for it: synchronous,
-  * a few megabytes, strings, and plain). A Roku and an Apple television keep none: every call fails there.
+  * a few megabytes, strings, and plain); on an iPhone and an iPad a file a record in the app's Application Support, kept
+  * out of its backups. A Roku keeps none: every call fails there.
+  *
+  * An Apple TV promises an app no place on its disk: only Caches, which the system may empty while the app is not
+  * running. A record of 8 KB or less, sealed, is kept in the app's defaults there, which it leaves alone, while those of
+  * every store come to 128 KB at most; anything more is a file in Caches, whole while it is there, but a `get` may find
+  * None where a `put` had completed. Keep there what the server can give again.
   *
   * Atomic a record: a write cut short (the app killed, the power gone) leaves the record as it was or as it was being
   * made, never part of each. Ordered: every call on a store takes its turn as it is called, before its task is run, and
@@ -78,8 +84,9 @@ final class SealedStore(val name: String, val key: String,
 object SealedStore {
   /** Where the stores are kept on a platform of files, a directory each: `<the app's data>/sealed`. The desktop's
     * backends set it as they start (JavaFX's `~/.<app>/sealed`, Qt's `$XDG_DATA_HOME/<app>/sealed`) where the app has
-    * not; Android's is the app's own files kept out of its backups (`noBackupFilesDir/sealed`) while it is "". An app
-    * may set it before its first store is used; a spec sets it to a directory of its own. */
+    * not; Android's is the app's own files kept out of its backups (`noBackupFilesDir/sealed`) while it is "", and an
+    * Apple device's as said above, one named here being taken as it is, for files alone. An app may set it before its
+    * first store is used; a spec sets it to a directory of its own. */
   var directory: String = ""
 
   /** The store `name`, its records sealed under the key `key` names. */

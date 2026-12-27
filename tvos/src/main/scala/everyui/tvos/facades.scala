@@ -826,3 +826,63 @@ class SGNode
 @native object uiFileRead {
   def apply(address: String, offset: Double, length: Int, done: Array[Byte] => Unit): Unit = native.value
 }
+
+// ---- servers held to a key (everyui.network.AppleOrigins; UniversalRuntime.swift's Pins, PinRuntime.swift) ----
+/** What the runtime asks the program of its pinned origins: `find(url)`, the address of the one it is on or "";
+  * `headers(address)`, its headers now, name and value in turn, or None; and `renew(address, ticket)`, its `refreshed`,
+  * answered with uiPinRenewed within `patience` seconds. */
+@native object uiPinHooks {
+  def apply(patience: Double, find: String => String, headers: String => Option[List[String]],
+            renew: (String, Int) => Unit): Unit = native.value
+}
+/** The pinned origins told again: uiPinBegin, each by uiPinOrigin (`literal` the IP address it is at, or ""), then
+  * uiPinEnd. */
+@native object uiPinBegin {
+  def apply(): Unit = native.value
+}
+@native object uiPinOrigin {
+  def apply(address: String, literal: String, keys: List[String], strict: Boolean): Unit = native.value
+}
+@native object uiPinEnd {
+  def apply(): Unit = native.value
+}
+/** `refreshed`'s answer: the headers, name and value in turn, or none where `some` is false. */
+@native object uiPinRenewed {
+  def apply(ticket: Int, some: Boolean, headers: List[String]): Unit = native.value
+}
+
+// ---- what is kept sealed (everyui.secure; UniversalRuntime.swift, SealRuntime.swift): off the main thread, each
+// answered on it ----
+/** Bytes sealed under the key `name`, made the first time: `done(status, box)`, 0 or why not (SecureKeysBackend). */
+@native object uiSeal {
+  def apply(name: String, plain: Array[Byte], done: (Int, Array[Byte]) => Unit): Unit = native.value
+}
+/** What `box` holds under the key `name`: `done(status, plain)`. */
+@native object uiUnseal {
+  def apply(name: String, box: Array[Byte], done: (Int, Array[Byte]) => Unit): Unit = native.value
+}
+/** The key `name` deleted: `done(status, nothing)`. */
+@native object uiSealForget {
+  def apply(name: String, done: (Int, Array[Byte]) => Unit): Unit = native.value
+}
+/** 0 where the Keychain keeps keys for this app, or the status it refuses with. */
+@native object uiSealUsable {
+  def apply(): Int = native.value
+}
+/** A sealed record put, read, deleted, listed and all of a store's cleared, in the directory `place` or the app's own
+  * for "": each answered with why it failed, or "". */
+@native object uiSealedPut {
+  def apply(place: String, store: String, id: String, box: Array[Byte], done: String => Unit): Unit = native.value
+}
+@native object uiSealedGet {
+  def apply(place: String, store: String, id: String, done: (String, Boolean, Array[Byte]) => Unit): Unit = native.value
+}
+@native object uiSealedDelete {
+  def apply(place: String, store: String, id: String, done: String => Unit): Unit = native.value
+}
+@native object uiSealedIds {
+  def apply(place: String, store: String, done: (String, List[String]) => Unit): Unit = native.value
+}
+@native object uiSealedClear {
+  def apply(place: String, store: String, done: String => Unit): Unit = native.value
+}

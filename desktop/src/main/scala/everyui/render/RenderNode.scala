@@ -1240,6 +1240,9 @@ class RenderNode(val fx: Node) {
 
   // JavaFX Media takes no request headers: what it is given is an address and nothing else
   def setMediaHeaders(headers: Map[String, String]): Unit = ()
+  // of a server held to a key, which a video is refused from here, and of a player that cannot be told
+  def setMediaReaches(reaches: Option[String => Boolean]): Unit = ()
+  def setMediaRetries(on: Boolean): Unit = ()
   /** A site-absolute path is the app's own file, or its server's where it has none (`Host.address`). */
   def setMediaSource(url: String): Unit = if (Hop.offThread) Hop(() => setMediaSource(url)) else media.foreach(_.setSource(Host.address(url)))
   def setMediaStart(seconds: Double): Unit = if (Hop.offThread) Hop(() => setMediaStart(seconds)) else media.foreach(_.setStart(seconds))

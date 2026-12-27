@@ -11,7 +11,8 @@ import reactify.*
   * to it as its Authorization, with a call made to it (`call=<path>`, `/`, again each
   * `every=` seconds), a picture (`picture=`) and a video (`video=`)
   * shown from it, each an address or a path on the origin. `fresh=` is what its hook answers a 401 with (none: the 401
-  * stands), and `session=` the video's own Authorization. `strict=true` holds its certificate to
+  * stands), and `session=` the video's own Authorization; `reach=` is what the
+  * paths the video may ask for begin with, and `retries=false` has it ask once. `strict=true` holds its certificate to
   * more than its key. Logs `pinned: call <status>`, `pinned: picture ok` or `failed <why>`, and
   * `pinned: video <event>`. */
 object PinnedDemo {
@@ -75,6 +76,9 @@ object PinnedDemo {
       Platform.log("pinned: video " + said + why)
     }
     if (session.nonEmpty) view.headers @= Map("Authorization" -> session)
+    val reach = Platform.launchArg("reach")
+    if (reach.nonEmpty) view.reaches @= Some(path => path.startsWith(reach))
+    if (Platform.launchArg("retries") == "false") view.retries @= false
     ui.children += view
     view.source @= address
   }

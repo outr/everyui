@@ -84,6 +84,7 @@ enum UI {
 func uiHooks() -> [V] {
     var all: [V] = [UI.tick, UI.key, UI.drive, UI.reach] + UI.resized + UI.schemes
     all.append(contentsOf: [Pictures.svg, Pictures.failed])
+    all.append(contentsOf: [Pins.find, Pins.headers, Pins.renew])
     all.append(contentsOf: uiPictureRoots())
     all.append(contentsOf: uiPointerRoots())
     all.append(contentsOf: uiWebRoots())
@@ -681,6 +682,17 @@ func uiReadTextThen(_ path: V, _ done: V) -> V {
     if p.hasPrefix("http://") || p.hasPrefix("https://"), let u = URL(string: p) {
         var request = URLRequest(url: u)
         request.timeoutInterval = 30
+        // (without its address, whose query is the app's)
+        let pinned = Pins.file(p, request, "") { outcome in
+            switch outcome {
+            case .answered(let r, let data):
+                if r.statusCode >= 200 && r.statusCode < 300 { answer(String(decoding: data, as: UTF8.self), "") }
+                else { answer(nil, "a file on a pinned origin: HTTP " + String(r.statusCode)) }
+            case .refused(let why): answer(nil, "a file on a pinned origin: " + why.words)
+            case .failed(let why): answer(nil, "a file on a pinned origin: " + why)
+            }
+        }
+        if pinned != nil { return .vNull }
         URLSession.shared.dataTask(with: request) { data, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if let error = error { answer(nil, p + ": " + error.localizedDescription) }
@@ -1047,6 +1059,8 @@ final class Fetched {
 final class PictureLoad {
     var waiters: [(id: Int, side: Double, done: (Picture?) -> Void)] = []
     var task: URLSessionDataTask? = nil
+    /// The same from an origin held to a key (Pins).
+    var pinned: PinnedAsk? = nil
 }
 
 /// Pictures by address: an app's own file (a path in the bundle), a `file:` URL, a `data:` address, or an http(s) one,
@@ -1141,6 +1155,7 @@ enum Pictures {
         load.waiters.removeAll { $0.id == id }
         if load.waiters.isEmpty {
             load.task?.cancel()
+            load.pinned?.cancel()
             loads.removeValue(forKey: uri)
         }
     }
@@ -1177,6 +1192,23 @@ enum Pictures {
         if uri.hasPrefix("http://") || uri.hasPrefix("https://") {
             guard let u = URL(string: uri) else { failed(uri, load, "not an address"); return }
             var request = URLRequest(url: u)
+            // one on an origin held to a key goes by that origin's own session, and is kept in memory alone
+            request.timeoutInterval = session.configuration.timeoutIntervalForRequest
+            load.pinned = Pins.file(uri, request, agent) { outcome in
+                switch outcome {
+                case .answered(let response, let data):
+                    if response.statusCode < 200 || response.statusCode >= 300 {
+                        failed(uri, load, "HTTP " + String(response.statusCode))
+                        return
+                    }
+                    let f = Fetched(data, response.mimeType ?? "")
+                    fetched.setObject(f, forKey: uri as NSString, cost: f.data.count)
+                    got(uri, load, f)
+                case .refused(let why): failed(uri, load, "pinned " + String(why.rawValue))
+                case .failed(let why): failed(uri, load, why)
+                }
+            }
+            if load.pinned != nil { return }
             if !agent.isEmpty { request.setValue(agent, forHTTPHeaderField: "User-Agent") }
             let task = session.dataTask(with: request) { data, response, error in
                 // given up on (`forget`): nobody waits for it
@@ -1743,7 +1775,7 @@ func uiCos(_ x: V) -> V { rtCos(x) }
 // MARK: - the network module (network/native): WebSocket and HTTP over URLSession, callbacks on the main queue
 
 final class SocketBox {
-    let task: URLSessionWebSocketTask
+    var task: URLSessionWebSocketTask? = nil
     let onOpen: V
     let onText: V
     let onClose: V
@@ -1751,8 +1783,12 @@ final class SocketBox {
     var finished = false
     /// Closed from this side (uiSocketClose): its end is a normal closure, whatever URLSession says of the cancel.
     var closing = false
-    init(_ task: URLSessionWebSocketTask, _ onOpen: V, _ onText: V, _ onClose: V) {
-        self.task = task; self.onOpen = onOpen; self.onText = onText; self.onClose = onClose
+    /// One to an origin held to a key: why it was refused, once it has failed, and how it is asked for again after a 401
+    /// (once; whether it will be).
+    var refusal: () -> PinRefusal? = { nil }
+    var again: (() -> Void)? = nil
+    init(_ onOpen: V, _ onText: V, _ onClose: V) {
+        self.onOpen = onOpen; self.onText = onText; self.onClose = onClose
     }
 }
 
@@ -1762,6 +1798,44 @@ final class SocketDelegate: NSObject, URLSessionWebSocketDelegate {
     static let session = URLSession(configuration: .default, delegate: SocketDelegate.shared, delegateQueue: OperationQueue.main)
 
     func box(_ task: URLSessionTask) -> SocketBox? { boxes[ObjectIdentifier(task)] }
+
+    /// `b` on `task`, started: a message as large as a server sends, where URLSession would refuse one past a megabyte
+    /// and drop the line.
+    func start(_ b: SocketBox, _ task: URLSessionWebSocketTask) {
+        task.maximumMessageSize = 64 * 1024 * 1024
+        if let before = b.task { boxes.removeValue(forKey: ObjectIdentifier(before)) }
+        b.task = task
+        boxes[ObjectIdentifier(task)] = b
+        task.resume()
+    }
+
+    /// `b` opened to an origin held to a key, on that origin's own session, with `fresh` headers after a 401.
+    func open(_ b: SocketBox, _ server: PinnedServer, _ request: URLRequest, _ fresh: PinHeaders?) {
+        PinnedSession.sockets = self
+        let mark = server.refresh.mark
+        switch server.socket(request, fresh) {
+        case .failure(let why):
+            let held = [RtHeld.hold(b.onOpen), RtHeld.hold(b.onText), RtHeld.hold(b.onClose)]
+            DispatchQueue.main.async {
+                for h in held { RtHeld.release(h) }
+                Pins.said(server.line.address, why)
+                self.finish(b, 1006, why.words)
+            }
+        case .success(let (task, refusal)):
+            b.refusal = {
+                let why = refusal()
+                if let why = why { Pins.said(server.line.address, why) }
+                return why
+            }
+            b.again = fresh != nil ? nil : {
+                server.refresh.after(mark) { headers in
+                    guard let headers = headers, !b.closing else { self.finish(b, 1006, "HTTP 401"); return }
+                    self.open(b, server, request, headers)
+                }
+            }
+            start(b, task)
+        }
+    }
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
         guard let b = box(webSocketTask) else { return }
@@ -1778,11 +1852,16 @@ final class SocketDelegate: NSObject, URLSessionWebSocketDelegate {
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let b = box(task) else { return }
-        finish(b, 1006, error?.localizedDescription ?? "closed")
+        if !b.opened, !b.closing, (task.response as? HTTPURLResponse)?.statusCode == 401, let again = b.again {
+            b.again = nil
+            again()
+            return
+        }
+        finish(b, 1006, b.refusal()?.words ?? error?.localizedDescription ?? "closed")
     }
 
     func receive(_ b: SocketBox) {
-        b.task.receive { result in
+        b.task?.receive { result in
             DispatchQueue.main.async {
                 if b.finished { return }
                 switch result {
@@ -1802,7 +1881,8 @@ final class SocketDelegate: NSObject, URLSessionWebSocketDelegate {
     func finish(_ b: SocketBox, _ code: Int, _ reason: String) {
         if b.finished { return }
         b.finished = true
-        boxes.removeValue(forKey: ObjectIdentifier(b.task))
+        if let task = b.task { boxes.removeValue(forKey: ObjectIdentifier(task)) }
+        b.again = nil
         if b.closing { RtGuard("a socket", b.onClose, [.vInt(1000), .vStr("closed")]) }
         else { RtGuard("a socket", b.onClose, [.vInt(code), .vStr(reason)]) }
     }
@@ -1813,19 +1893,21 @@ func uiSocketOpen(_ url: V, _ onOpen: V, _ onText: V, _ onClose: V) -> V {
         RtGuard("a socket", onClose, [.vInt(1006), .vStr("bad url: " + rtS(url))])
         return .vNull
     }
-    let task = SocketDelegate.session.webSocketTask(with: u)
-    // a message as large as a server sends, where URLSession would refuse one past a megabyte and drop the line
-    task.maximumMessageSize = 64 * 1024 * 1024
-    let box = SocketBox(task, onOpen, onText, onClose)
-    SocketDelegate.shared.boxes[ObjectIdentifier(task)] = box
-    task.resume()
+    let box = SocketBox(onOpen, onText, onClose)
+    switch Pins.at(rtS(url), u) {
+    case .free: SocketDelegate.shared.start(box, SocketDelegate.session.webSocketTask(with: u))
+    case .server(let server): SocketDelegate.shared.open(box, server, URLRequest(url: u), nil)
+    case .astray:
+        RtGuard("a socket", onClose, [.vInt(1006), .vStr(PinRefusal.origin.words)])
+        return .vNull
+    }
     return .vRef(box)
 }
 
 func uiSocketSend(_ h: V, _ text: V) -> V {
     // a send that fails has lost the line: closed, as a read that fails closes it, so the durable client reconnects
     if case .vRef(let o) = h, let b = o as? SocketBox, !b.finished {
-        b.task.send(.string(rtS(text))) { error in
+        b.task?.send(.string(rtS(text))) { error in
             guard let error = error else { return }
             DispatchQueue.main.async { SocketDelegate.shared.finish(b, 1006, error.localizedDescription) }
         }
@@ -1836,7 +1918,7 @@ func uiSocketSend(_ h: V, _ text: V) -> V {
 func uiSocketClose(_ h: V) -> V {
     if case .vRef(let o) = h, let b = o as? SocketBox, !b.finished {
         b.closing = true
-        b.task.cancel(with: .normalClosure, reason: nil)
+        b.task?.cancel(with: .normalClosure, reason: nil)
     }
     return .vNull
 }
@@ -1845,7 +1927,8 @@ func uiSocketClose(_ h: V) -> V {
 /// queue: the status the server gave with its headers (a JSON object of names to values) and its body, or -1 and why
 /// where no answer came (no connection, no such host, a refused certificate, App Transport Security, the time up),
 /// which the network module fails the task with. URLSession follows redirects and gives up after a minute without a
-/// byte (`timeoutInterval`), as Spice's client keeps its minute elsewhere.
+/// byte (`timeoutInterval`), as Spice's client keeps its minute elsewhere. One to an origin held to a key goes by that
+/// origin's own session (Pins), which follows no redirect; refused, its status is the refusal's number (PinRefusal).
 func uiRequest(_ method: V, _ url: V, _ headersJson: V, _ body: Data?,
                _ answer: @escaping (Int, String, Data?, String) -> Void) {
     guard let u = URL(string: rtS(url)), u.scheme != nil else {
@@ -1855,23 +1938,43 @@ func uiRequest(_ method: V, _ url: V, _ headersJson: V, _ body: Data?,
     var request = URLRequest(url: u)
     request.httpMethod = rtS(method)
     request.timeoutInterval = 60
+    var own: PinHeaders = []
     if let data = rtS(headersJson).data(using: .utf8),
        let headers = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-        for (k, v) in headers { request.setValue("\(v)", forHTTPHeaderField: k) }
+        for (k, v) in headers { own.append((name: k, value: "\(v)")) }
     }
     request.httpBody = body
+    func told(_ http: HTTPURLResponse, _ data: Data?) {
+        var headers: [String: String] = [:]
+        http.allHeaderFields.forEach { headers["\($0.key)"] = "\($0.value)" }
+        let json = (try? JSONSerialization.data(withJSONObject: headers)).map {
+            String(decoding: $0, as: UTF8.self)
+        }
+        answer(http.statusCode, json ?? "{}", data, "")
+    }
+    switch Pins.at(rtS(url), u) {
+    case .free: break
+    case .astray:
+        answer(PinRefusal.origin.rawValue, "{}", nil, "")
+        return
+    case .server(let server):
+        server.ask(request, own) { outcome in
+            switch outcome {
+            case .answered(let http, let data): told(http, data)
+            case .refused(let why): answer(why.rawValue, "{}", nil, "")
+            case .failed(let why): answer(-1, "{}", nil, why)
+            }
+        }
+        return
+    }
+    for h in own { request.setValue(h.value, forHTTPHeaderField: h.name) }
     URLSession.shared.dataTask(with: request) { data, response, error in
         DispatchQueue.main.async {
             guard error == nil, let http = response as? HTTPURLResponse else {
                 answer(-1, "{}", nil, error?.localizedDescription ?? "no answer")
                 return
             }
-            var headers: [String: String] = [:]
-            http.allHeaderFields.forEach { headers["\($0.key)"] = "\($0.value)" }
-            let json = (try? JSONSerialization.data(withJSONObject: headers)).map {
-                String(decoding: $0, as: UTF8.self)
-            }
-            answer(http.statusCode, json ?? "{}", data, "")
+            told(http, data)
         }
     }.resume()
 }
@@ -1901,6 +2004,223 @@ func uiHttpBytes(_ method: V, _ url: V, _ headersJson: V, _ body: V, _ hasBody: 
         RtGuard("a request", done, [.vInt(status), .vStr(headers), .vStr(text), rtArr(bytes)])
     }
     return .vNull
+}
+
+// MARK: - servers held to a key (Network.origins): PinRuntime.swift's sessions, for the program's origins
+
+/// The program's origins as they were last told (`uiPinOrigin`), and its word on an address: every request, picture and
+/// socket is looked up here before it is made. Lent its hooks with the first `Network.origins`; without them there are
+/// none.
+enum Pins {
+    /// `address => its pinned origin's own address, or ""` (telling the origins again where they have changed), `an
+    /// origin's address => its headers now, name and value in turn, or null`, and `(address, ticket)`, which asks its
+    /// `refreshed` and answers with uiPinRenewed.
+    static var find: V = .vNull
+    static var headers: V = .vNull
+    static var renew: V = .vNull
+    static var servers: [String: PinnedServer] = [:]
+    /// Those being told, until uiPinEnd.
+    static var next: [String: PinnedServer] = [:]
+    static var patience = 20.0
+    /// What waits for the program's `refreshed`, by ticket.
+    static var tickets: [Int: (PinHeaders?) -> Void] = [:]
+    static var ticket = 0
+
+    enum Place {
+        /// On no pinned origin: asked for as ever.
+        case free
+        case server(PinnedServer)
+        /// Read as a pinned origin's by the program or by URLSession alone, and so asked of nobody.
+        case astray
+    }
+
+    /// Where `text`, which URLSession reads as `url`, is.
+    static func at(_ text: String, _ url: URL) -> Place {
+        guard rtIsFn(find) else { return .free }
+        // (no answer is a failure of the program's, not a word that it is free)
+        guard case .vStr(let said) = RtGuard("a pinned origin", find, [.vStr(text)]) else { return .astray }
+        var connects = ""
+        if let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "wss", let host = url.host {
+            let bare = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+            let whole = bare.contains(":") ? "[" + bare + "]" : bare
+            let asked = "https://" + whole + ":" + String(url.port ?? 443)
+            guard case .vStr(let on) = RtGuard("a pinned origin", find, [.vStr(asked)]) else { return .astray }
+            connects = on
+        }
+        if said.isEmpty && connects.isEmpty { return .free }
+        guard said == connects, let server = servers[said] else { return .astray }
+        return .server(server)
+    }
+
+    /// The file `request` asks for, where it is on a pinned origin, with `agent` as its User-Agent (the origin's own for
+    /// ""): `done` once, and what to give up on; nil where it is on none, and the caller's to fetch.
+    static func file(_ text: String, _ request: URLRequest, _ agent: String,
+                     _ done: @escaping (PinOutcome) -> Void) -> PinnedAsk? {
+        guard let url = request.url else { return nil }
+        switch at(text, url) {
+        case .free: return nil
+        case .server(let server): return server.ask(request, agent.isEmpty ? [] : [(name: "User-Agent", value: agent)], done)
+        case .astray:
+            let asked = PinnedAsk()
+            DispatchQueue.main.async { if !asked.stopped { done(.refused(.origin)) } }
+            return asked
+        }
+    }
+
+    /// Name and value in turn, as pairs; nil for null.
+    static func pairs(_ v: V) -> PinHeaders? {
+        guard case .vArr = v else { return nil }
+        let all = rtItems(v).map(rtS)
+        return stride(from: 0, to: all.count - 1, by: 2).map { (name: all[$0], value: all[$0 + 1]) }
+    }
+
+    /// A socket refused, said in the log: what opened it hears only that it closed.
+    static func said(_ address: String, _ why: PinRefusal) { print("[ui] socket: " + address + ": " + why.words) }
+}
+
+func uiPinHooks(_ patience: V, _ find: V, _ headers: V, _ renew: V) -> V {
+    Pins.patience = dbl(patience)
+    Pins.find = find
+    Pins.headers = headers
+    Pins.renew = renew
+    return .vNull
+}
+
+/// The origins told again, each by uiPinOrigin, then uiPinEnd: one whose keys and strictness are the same goes on with
+/// its connections, and one whose keys changed, or that is gone, has them closed.
+func uiPinBegin() -> V {
+    Pins.next = [:]
+    return .vNull
+}
+
+func uiPinOrigin(_ address: V, _ literal: V, _ keys: V, _ strict: V) -> V {
+    let at = rtS(address), held = rtItems(keys).map(rtS), isStrict = strict.rtTrue
+    var line = PinnedLine(at, held, isStrict, rtS(literal))
+    if let before = Pins.servers[at]?.line, before.keys == held, before.strict == isStrict { line = before }
+    let refresh = PinRefresh(Pins.patience) { answer in
+        Pins.ticket += 1
+        Pins.tickets[Pins.ticket] = answer
+        RtGuard("a pinned origin's refresh", Pins.renew, [.vStr(at), .vInt(Pins.ticket)])
+    }
+    Pins.next[at] = PinnedServer(line, refresh) {
+        Pins.pairs(RtGuard("a pinned origin's headers", Pins.headers, [.vStr(at)]))
+    }
+    return .vNull
+}
+
+func uiPinEnd() -> V {
+    let before = Pins.servers
+    Pins.servers = Pins.next
+    Pins.next = [:]
+    for (at, server) in before where Pins.servers[at]?.line !== server.line { server.line.close() }
+    return .vNull
+}
+
+/// `refreshed` answered: the headers, name and value in turn, or none where `some` is false. The first answer counts.
+func uiPinRenewed(_ ticket: V, _ some: V, _ headers: V) -> V {
+    guard let answer = Pins.tickets.removeValue(forKey: Int(dbl(ticket))) else { return .vNull }
+    answer(some.rtTrue ? Pins.pairs(headers) : nil)
+    return .vNull
+}
+
+// MARK: - what is kept sealed (SecureKeys, SealedStore): SealRuntime.swift's, off the main queue
+
+private func uiData(_ bytes: V) -> Data { Data(rtItems(bytes).map { UInt8(truncatingIfNeeded: Int(rtDouble($0))) }) }
+
+/// `work` done on the sealing's queue, in the order it is asked, then `done` told what `said` makes of it on the main
+/// queue, where alone the program's values are made.
+private func uiSealWork<T>(_ done: V, _ work: @escaping () -> T, _ said: @escaping (T) -> [V]) -> V {
+    let held = RtHeld.hold(done)
+    SealWork.queue.async {
+        let came = work()
+        DispatchQueue.main.async {
+            RtHeld.release(held)
+            RtGuard("something sealed", done, said(came))
+        }
+    }
+    return .vNull
+}
+
+/// `done(status, bytes)`: 0, the Keychain's status, or 1 where the bytes do not open, 2 where there is no such key and 3
+/// where the sealing itself failed.
+private func uiSealBytes(_ done: V, _ work: @escaping () throws -> (Int, Data)) -> V {
+    uiSealWork(done, { () -> (Int, Data) in
+        do { return try work() }
+        catch let e as KeychainProblem { return (Int(e.status), Data()) }
+        catch { return (3, Data()) }
+    }, { came in [.vInt(came.0), rtArr(came.1.map { V.vInt(Int(Int8(bitPattern: $0))) })] })
+}
+
+func uiSeal(_ name: V, _ plain: V, _ done: V) -> V {
+    let n = rtS(name), bytes = uiData(plain)
+    return uiSealBytes(done) { (0, try Sealing.seal(try SealKeys.make(n), bytes)) }
+}
+
+func uiUnseal(_ name: V, _ box: V, _ done: V) -> V {
+    let n = rtS(name), bytes = uiData(box)
+    return uiSealBytes(done) {
+        guard let key = try SealKeys.find(n) else { return (2, Data()) }
+        guard let plain = Sealing.open(key, bytes) else { return (1, Data()) }
+        return (0, plain)
+    }
+}
+
+func uiSealForget(_ name: V, _ done: V) -> V {
+    let n = rtS(name)
+    return uiSealBytes(done) {
+        try SealKeys.forget(n)
+        return (0, Data())
+    }
+}
+
+/// 0 where the Keychain keeps keys for this app, or the status it refuses with.
+func uiSealUsable() -> V { .vInt(Int(SealKeys.usable())) }
+
+/// What a record's call came to: why it failed, or "".
+private func uiSealedWhy(_ work: () throws -> Void) -> String {
+    do {
+        try work()
+        return ""
+    } catch let e as SealProblem { return e.words }
+    catch { return error.localizedDescription }
+}
+
+/// `done(why)`, "" once the record is on the disk.
+func uiSealedPut(_ place: V, _ store: V, _ id: V, _ box: V, _ done: V) -> V {
+    let p = rtS(place), s = rtS(store), i = rtS(id), bytes = uiData(box)
+    return uiSealWork(done, { uiSealedWhy { try SealFiles.at(p).put(s, i, bytes) } }, { [.vStr($0)] })
+}
+
+/// `done(why, found, bytes)`.
+func uiSealedGet(_ place: V, _ store: V, _ id: V, _ done: V) -> V {
+    let p = rtS(place), s = rtS(store), i = rtS(id)
+    return uiSealWork(done, { () -> (String, Data?) in
+        var box: Data? = nil
+        let why = uiSealedWhy { box = try SealFiles.at(p).get(s, i) }
+        return (why, box)
+    }, { came in
+        [.vStr(came.0), .vBool(came.1 != nil), rtArr((came.1 ?? Data()).map { V.vInt(Int(Int8(bitPattern: $0))) })]
+    })
+}
+
+func uiSealedDelete(_ place: V, _ store: V, _ id: V, _ done: V) -> V {
+    let p = rtS(place), s = rtS(store), i = rtS(id)
+    return uiSealWork(done, { uiSealedWhy { try SealFiles.at(p).delete(s, i) } }, { [.vStr($0)] })
+}
+
+/// `done(why, ids)`.
+func uiSealedIds(_ place: V, _ store: V, _ done: V) -> V {
+    let p = rtS(place), s = rtS(store)
+    return uiSealWork(done, { () -> (String, [String]) in
+        var ids: [String] = []
+        let why = uiSealedWhy { ids = try SealFiles.at(p).ids(s) }
+        return (why, ids)
+    }, { came in [.vStr(came.0), rtArr(came.1.map { V.vStr($0) })] })
+}
+
+func uiSealedClear(_ place: V, _ store: V, _ done: V) -> V {
+    let p = rtS(place), s = rtS(store)
+    return uiSealWork(done, { uiSealedWhy { try SealFiles.at(p).clear(s) } }, { [.vStr($0)] })
 }
 
 /// `--<name>=value` on the launch, or "".

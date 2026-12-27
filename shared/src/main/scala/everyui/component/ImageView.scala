@@ -98,7 +98,7 @@ class ImageView(node: RenderNode = Nodes.image("", 0.0, 0.0)) extends Component(
       if (!watchesPlaying && !ended && ImageView.mayMove(source)) watchPlaying()
       // (it can come, or fail, before this returns)
       // (one on an origin held to a key is drawn only where the platform can hold it to one)
-      node.setImageSource(if (PinnedOrigins.app.refuses(source)) "" else source)
+      node.setImageSource(if (PinnedOrigins.app.unpinnable(source)) "" else source)
       coming = listening && source.nonEmpty && node.imageComing()
     }
     val bytes = if (source.isEmpty) 0.0 else ImageBudget.bytesOf(image())

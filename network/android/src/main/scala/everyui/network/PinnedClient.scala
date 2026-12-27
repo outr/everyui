@@ -10,8 +10,9 @@ class PinnedClient private[network] (val origin: PinnedOrigin, val address: Stri
                                      patience: Long) {
   private val refresh = new OriginRefresh(origin.refreshed, patience)
 
-  private def gated(media: Boolean): OkHttpClient.Builder = line.client.newBuilder()
-    .addInterceptor(new PinnedGate(origin, address, if (media) None else Some(refresh), media))
+  private def gated(media: Boolean, reaches: Option[String => Boolean] = None): OkHttpClient.Builder =
+    line.client.newBuilder()
+      .addInterceptor(new PinnedGate(origin, address, if (media) None else Some(refresh), media, reaches))
 
   /** For calls. */
   lazy val calls: OkHttpClient = gated(media = false).build()
@@ -37,9 +38,13 @@ class PinnedClient private[network] (val origin: PinnedOrigin, val address: Stri
   private def waiting(from: OkHttpClient.Builder): OkHttpClient =
     from.connectTimeout(10L, TimeUnit.SECONDS).readTimeout(20L, TimeUnit.SECONDS).build()
 
-  /** One player's, with connections of its own, set up by `tune` (its timeouts, its sockets). */
-  def media(tune: OkHttpClient.Builder => Unit): OkHttpClient = {
-    val from = gated(media = true).connectionPool(new ConnectionPool()).dispatcher(new Dispatcher())
+  /** One player's, with connections of its own, set up by `tune` (its timeouts, its sockets), asking only for what
+    * `reaches` takes (`PinnedGate`) and for one `version` of its file. */
+  private[network] def media(tune: OkHttpClient.Builder => Unit, reaches: Option[String => Boolean],
+                             version: Option[PinnedVersion]): OkHttpClient = {
+    val from = gated(media = true, reaches).connectionPool(new ConnectionPool()).dispatcher(new Dispatcher())
+    // (inside the gate, which has refused what may not be asked and tells a session's end from a changed file)
+    version.foreach(v => from.addInterceptor(v))
     tune(from)
     from.build()
   }

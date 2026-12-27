@@ -5576,7 +5576,8 @@ there).
 | Linux desktop (JavaFX, Qt) | the Secret Service on the session bus (GNOME Keyring, KWallet, KeePassXC): a random key an item, sealed in the process | Os where it can keep a key, else Unavailable (below) |
 | macOS desktop (JavaFX, Qt) | the Keychain: a random key a generic password item (**unverified**) | Os |
 | Windows desktop (JavaFX, Qt) | a random key protected by DPAPI in the person's scope, kept in the app's files (**unverified**) | Os |
-| Roku, Apple TV, iOS | none: every call fails | Unavailable |
+| iPhone, iPad, Apple TV (0.1.128) | the app's Keychain: a random key a generic password item, readable once the device has been unlocked after a restart, never synced, never moved to another device; sealed in the process | Os; Unavailable for an app the Keychain refuses (signed with no entitlements) |
+| Roku | none: every call fails | Unavailable |
 
 - **Never plain by default.** Where no store is reachable (a Linux session with no Secret Service, as a bare i3 one,
   or `everyui-network` on a JVM with no UI layer), every call fails and `kind` is Unavailable. Only where the app sets
@@ -5619,7 +5620,8 @@ there).
   most two seconds, then answers Os for that call with `kindProblem` "not known yet" (just after the device wakes).
 - `kindProblem` is None where nothing stopped `kind` being better; elsewhere it says why: the Linux keyring above, no
   store reachable on a desktop, the Android keystore's level unreadable or no key made, a page with no `crypto.subtle`
-  or IndexedDB, and "this platform keeps none" on a Roku and an Apple TV.
+  or IndexedDB, "this platform keeps none" on a Roku, and the
+  Keychain's own status on an Apple device it refuses.
 - Inside Flatpak the Secret Service is reached only with `--talk-name=org.freedesktop.secrets`.
 
 ### Sealed store (`everyui.secure.SealedStore`, 0.1.92)
@@ -5642,7 +5644,14 @@ store.clear()                          // Task[Unit]: the key is SecureKeys.forg
 - **Where:** a file a record under `<the app's data>/sealed/<store>/` on Android (the files kept out of backups), the
   JavaFX desktop (`~/.<app>/sealed`) and Qt (`$XDG_DATA_HOME/<app>/sealed`); IndexedDB in a browser (one database,
   "everyui-sealed", binary values, never localStorage). `SealedStore.directory` names another directory for the files.
-  A Roku and an Apple television keep none: every call fails there.
+  On an iPhone and an iPad (0.1.128) a file a record in the app's Application Support (`everyui-sealed`), kept out of its
+  backups, since only this device's key opens them. A Roku keeps none: every call fails there.
+- **An Apple TV (0.1.128) can lose the large ones.** It gives an app no lasting place on its disk, only Caches, which the
+  system may empty while the app is not running. So a record of 8 KB or less, sealed, is kept in the app's UserDefaults,
+  which the system leaves alone, while those of all stores come to 128 KB at most (tvOS ends an app whose defaults pass
+  1 MB). Anything more is a file in Caches: never half there, but `get` may answer None for one whose `put` completed.
+  Keep small what only this device has, such as a device's own keys and its state, and there only what a server can give
+  again. `SealedStore.directory`, where the app sets it, is used as it is, for files alone.
 - **Atomic:** a record is written to a temporary file beside it, synced, and renamed over the old one (the directory
   synced after); in a browser one transaction a call. A write cut short leaves the old record or the new one.
 - **Ordered:** every call on a store takes its turn as it is called (not as its task is run) and runs after the one
@@ -6229,7 +6238,7 @@ and downloads the file otherwise. A status that is not a success saves nothing a
   There is nowhere to save, so `HttpFiles.save` answers `SaveFailed` without a request.
 - **Apple TV**: `URLSession`'s data, whole; nowhere to save either.
 
-## Servers held to a key (`Network.origins`, 0.1.121)
+## Servers held to a key (`Network.origins`, 0.1.121; on Apple devices, 0.1.128)
 
 A server in somebody's home has a certificate it signed itself, for an address on their network. No authority vouches
 for it, so an ordinary client refuses it. `Network.origins` names such servers with the key each must have, and the app's
@@ -6298,6 +6307,7 @@ connection made under other keys is used again.
 - **A 401 to a call or a picture** asks `refreshed` once, however many requests meet it together, and each is sent once
   more with what it answers. None, a failure, or no answer in 20 seconds lets the 401 stand: it is the call's result,
   and the picture fails with it. The hook runs on a thread of its own. It must not wait on a request to the same origin.
+- **It goes straight there** (0.1.128), through no proxy, whatever the device is set to.
 - **A wrong key** fails a call with `PinMismatch(origin)`, nothing having been sent. A server that is off or out of reach
   is the client's ordinary failure, so the two can be told apart.
 - **Nothing goes out unpinned instead.** Neither a header's value nor a key is in any log or exception.
@@ -6315,7 +6325,8 @@ segments are on a CDN does not play.
   once, the player stops, `events` hears one `error`, and `diagnostics.refusal` says which. Nothing in the player asks
   again and `refreshed` is not asked: the app gets a new session and sets the new `headers`, then the new `source`.
 - **Captions refused** do not stop the film. `events` hears `captionerror`, with why in `diagnostics.captionRefusal`.
-- **`video.headers` changed by itself**, under the same `source`, applies from the next source, as for any video.
+- **`video.headers` changed by itself**, under the same `source`, applies from the next source, as for any video. So do
+  `reaches` and `retries`, below.
 - A BIF of thumbnails must be on the film's origin too. The pictures of a tile sheet are pictures like any other.
 
 ```scala
@@ -6332,17 +6343,111 @@ video.events {
 
 A video that is not on a pinned origin plays as it always has, its `headers` going wherever its playlist leads.
 
+**A video kept to its own session** (0.1.128). A server that opens a session for each film gives it a folder and a token of
+its own, and nothing the player does should reach past them. `reaches` says which paths the source may ask for, and
+`retries = false` that it asks for each once. Set both before `source`, as `headers`:
+
+```scala
+val folder = "/v1/sessions/" + session.id + "/"
+
+video.headers @= Map("Authorization" -> ("Bearer " + session.token))   // all that goes: not the origin's own
+video.reaches @= Some(path => path == folder + "index.m3u8" || path == folder + "captions.vtt" ||
+  (path.startsWith(folder + "part") && path.endsWith(".ts")))
+video.retries @= false                                                 // the first failure is told, not tried again
+video.source @= "https://192.168.1.20:8443" + folder + "index.m3u8"
+```
+
+- **What it is given** is the path with its query, as the request would send them: `/v1/film/index.m3u8?t=1`, any `..`
+  worked out, percent escapes left as they are written. To take no query, compare the whole of it. A user or a fragment
+  in the address is never sent, and is not in it. It is called on the player's threads, for every request.
+- **Anything it does not take is refused unsent**: the source itself, a playlist, a segment, a key, captions. It is told
+  as `OriginRefusal.RefusedPath`, as every refusal is (captions as `captionerror`), and so is one it throws for. A
+  redirect is followed nowhere, whatever it takes.
+- **The origin's own `headers` do not go** with any request of that source, nor are they read. Only `video.headers` do:
+  with no Authorization among them, none is sent.
+- **Trick-play thumbnails on a pinned origin are left out**, a BIF's and a tile sheet's: they are not asked for by the
+  player, and would go with the origin's headers.
+- **A video that is on no pinned origin does not play** with `reaches` set (`RefusedUnpinned`): nothing is asked, so an
+  origin left out of `Network.origins` by mistake lets nothing go to a server nobody vouched for.
+- **`retries = false`** ends the source at its first failed load, whatever failed: `events` hears one `error`, and
+  neither the player, nor OkHttp, nor a page come back to asks again. That includes a kept connection the server closed
+  meanwhile, which is otherwise tried again unnoticed, so give the server a keep-alive longer than the gaps between
+  requests. A picture that never shows is not opened again for either. Captions that fail are gone without. It holds for
+  a video from anywhere, on Android. A viewer choosing another track may still reopen a file that has not failed.
+
+**A file is one version of itself** (0.1.128). A video that is no playlist (an `.mp4`, an `.mkv`) is asked for in parts, at
+each seek and after a dropped connection. On a pinned origin those parts are never of two versions of it, where the server
+gives a **strong ETag**:
+
+- The first answer's ETag and length are the source's. Each request after goes with `If-Match`, and a part is taken only
+  from a 206 of that ETag and length, beginning where it was asked to. From a server that gives no parts, a 200 with the
+  same ETag does: it is the same file whole, and the player skips through it.
+- Anything else (a 412, another ETag or length, a 200 that does not say the same ETag) is `OriginRefusal.RefusedChanged`. The
+  source is over, with nothing of that answer played. A new `source` plays the file as it now is.
+- **With a weak ETag, or none**, nothing can be promised: the parts are joined as they come, as from any server. A video
+  with `reaches` set does not take that chance. It plays what its first answer brings, and is `RefusedChanged` at the first
+  need of another.
+- A playlist's segments, keys and captions are files of their own, and are not looked at.
+
 - **Android**: all of the above (`Network.pins` is true), on OkHttp clients of each origin's own. What the system or
   another process would fetch, and what has no way to be held to a key, refuses a pinned origin and logs it: a
   notification's picture, a widget's, a launcher shortcut's, `AppInstaller` and `SelfUpdate`. A `WebView` is the system's
   browser, which does not know of the key and refuses the certificate as any browser does.
-- **Everywhere else** `Network.pins` is false, and what is asked of a pinned origin is refused rather than sent. A call
+- **An iPhone, an iPad and an Apple TV** (0.1.128): calls, sockets and pictures as above (`Network.pins` is true), and
+  **no video** (`Network.pinsVideo` is false; it is true on Android alone). The player there is VLC's, which sends no
+  Authorization and asks nobody about a certificate, so a video on a pinned origin, its captions and its BIF of thumbnails
+  are refused unasked: an `error`, with `diagnostics.refusal` `RefusedUnpinned`. Ask `pinsVideo` before offering one. The
+  rest of this is under [Apple devices](#pinned-origins-on-apple-devices), below.
+- **Everywhere else** (the web, the desktop and a Roku) `Network.pins` is false, and what is asked of a pinned origin is refused rather than sent. A call
   fails with `PinUnsupported(origin)` ("… cannot be pinned here"), `Network.webSocket` throws it, a picture fails
   (`RefusedUnpinned`), a video is an `error` with that `refusal`, and its captions and thumbnails are left out. Files the
   platform fetches some other way (a PDF, a file kept by `Downloads`) go by the platform's own trust, which refuses a certificate
   a server signed itself.
 
-`demo=pinned` in the example tries it (PinnedDemo: `origin=`, `key=`, `strict=true`, `auth=`, `picture=`, `video=`).
+`demo=pinned` in the example tries it (PinnedDemo: `origin=`, `key=`, `strict=true`, `auth=`, `picture=`, `video=`,
+`session=`, `reach=`, `retries=false`).
+
+### Pinned origins on Apple devices
+
+Each origin has a URLSession of its own, with no cookies, cache, saved passwords or proxy. Its delegate alone decides on the
+certificate, and never leaves it to the system. App Transport Security still applies on top of that, so the app's
+Info.plist must let the connection through. EveryUI's template does already (`NSAllowsArbitraryLoads`). An app with a plist
+of its own needs one of these, and each is **unverified on a device**:
+
+- For origins at an IP address, which strict ones all are, and at `.local` names: `NSAllowsLocalNetworking`. It is the
+  narrowest, and Apple documents it as covering both.
+
+  ```xml
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+  ```
+- For an origin at a name on the internet: an `NSExceptionDomains` entry with `NSExceptionAllowsInsecureHTTPLoads`. For all
+  of the above and more, `NSAllowsArbitraryLoads`, for which the App Store wants a reason.
+
+Where it is not let through, a call fails as an ordinary one, with App Transport Security's reason, and not as a wrong key.
+
+**An iPhone and an iPad ask the person** before an app first reaches anything on their network. Say why in the Info.plist,
+or the prompt has only the system's words:
+
+```xml
+<key>NSLocalNetworkUsageDescription</key><string>To reach the media server in your home.</string>
+```
+
+The first request may fail while they are being asked, as the server being out of reach, so ask again. One refused fails
+that way for good, until it is changed in Settings. An Apple TV has no such prompt.
+
+What differs from Android:
+
+- **A TLS session taken up again cannot be forbidden**: URLSession has no setting for it. An answer that comes where no
+  certificate was shown is judged by the one last taken at that address, and refused where that does not hold. The request
+  had then already gone out, headers and all, to a server that proved it held that TLS session.
+- **`headers` and `refreshed` run on the main thread**, as all of the app does there. `refreshed` has the same 20 seconds.
+- **A strict origin is checked before each request too**, by the certificate its connections were made with. One that has
+  run out fails that request unsent, and the next one makes a new connection.
+- **A strict certificate that cannot be read whole** is `LeafNotServer`.
+- An address that URLSession would read as another host than EveryUI does is refused (`RefusedOrigin`), not asked.
+- A refused socket closes with 1006 and says why in the log, by the origin alone. A 401 as it opens asks `refreshed` once,
+  as a call's does.
+- `getMessage` of `PinMismatch` and `CertificateRefused` is the case class written out. Match on the type.
 
 ## An installable web app
 
@@ -11911,13 +12016,14 @@ strip it with `xcrun bitcode_strip -r` should a later release have some.
       VLCKit.stage(streams.value.log.info(_), out)   // out/Frameworks/TVVLCKit.xcframework, MobileVLCKit.xcframework
 ```
 
-On the Mac, compile `MediaRuntime.swift` with the other runtime files, and for the slice being built
+On the Mac, compile `MediaRuntime.swift` with the other runtime files (every `*Runtime.swift`: 0.1.128 has two more,
+`PinRuntime.swift` and `SealRuntime.swift`, without which the app does not link), and for the slice being built
 (`tvos-arm64`, `tvos-arm64_x86_64-simulator`, `ios-arm64_armv7_armv7s`, `ios-arm64_x86_64-simulator`):
 
 ```sh
 swiftc ... -F Frameworks/TVVLCKit.xcframework/tvos-arm64 -framework TVVLCKit \
   -Xlinker -rpath -Xlinker @executable_path/Frameworks \
-  ScalaRuntime.swift UniversalRuntime.swift MediaRuntime.swift App.swift main.swift -o App.app/App
+  *Runtime.swift App*.swift main.swift -o App.app/App
 mkdir -p App.app/Frameworks && cp -R Frameworks/TVVLCKit.xcframework/tvos-arm64/TVVLCKit.framework App.app/Frameworks/
 rm -rf App.app/Frameworks/TVVLCKit.framework/{Headers,PrivateHeaders,Modules}
 lipo App.app/Frameworks/TVVLCKit.framework/TVVLCKit -thin arm64 -output ...   # MobileVLCKit's device slice has armv7

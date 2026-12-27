@@ -7,8 +7,8 @@ import java.util.concurrent.TimeUnit
 /** The tvOS app built and run on a Mac (tvos/macCheck): the example app as `tvos/emitSwift` emits it shipped to the
   * Mac by rsync, built there with Xcode's swiftc for the Apple TV simulator, and run headless in a simulator of its own
   * by tools/tvos-mac-check.sh: roku/demoCheck's demos (RokuDemos.demos), the lifecycle (an address handed to another
-  * app, Home, the app switcher) and what VoiceOver reads (demo=speech, through XCTest's accessibility tree). Linux has
-  * no swiftc, so nothing else compiles the Swift runtime.
+  * app, Home, the app switcher), servers held to a key and what is kept sealed (swift/pincheck, demo=pinned and
+  * demo=sealed) and what VoiceOver reads (demo=speech, through XCTest's accessibility tree). Linux has no swiftc, so nothing else compiles the Swift runtime.
   *
   * The Mac is `EVERYUI_MAC` (default `mbp`, Matt's: the command line only, low priority, everything under
   * ~/everyui-builds). Where it does not answer, the check is not run and says so ("NOT RUN") rather than passing;
@@ -57,6 +57,7 @@ object TvosMacCheck {
     val shipped = run(ssh ++ Seq(host, "mkdir -p " + dir), log.info(_)) == 0 &&
       run(rsync ++ Seq(swift.getAbsolutePath + "/", host + ":" + dir + "/src/"), log.info(_)) == 0 &&
       run(rsync ++ Seq((root / "swift" / "uitest").getAbsolutePath + "/", host + ":" + dir + "/uitest/"), log.info(_)) == 0 &&
+      run(rsync ++ Seq((root / "swift" / "pincheck").getAbsolutePath + "/", host + ":" + dir + "/pincheck/"), log.info(_)) == 0 &&
       run(Seq("rsync", "-a", "-e", ssh.mkString(" "), (root / "tools" / "tvos-mac-check.sh").getAbsolutePath,
         (root / "tools" / "vlckit.sh").getAbsolutePath, host + ":" + dir + "/"), log.info(_)) == 0
     if (!shipped) sys.error("tvos/macCheck: could not ship the app to " + host + ":" + dir)

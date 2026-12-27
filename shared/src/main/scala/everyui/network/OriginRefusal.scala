@@ -22,6 +22,11 @@ object OriginRefusal {
   case object RefusedUnpinned extends OriginRefusal
   /** A header to send is not one that can be sent, or the origin's headers could not be read. */
   case object RefusedHeaders extends OriginRefusal
+  /** A video asked for a path of its origin that it may not have (`MediaSupport.reaches`), which was not asked for. */
+  case object RefusedPath extends OriginRefusal
+  /** A video's file is not the one it began as, or can no longer be told to be, and none of what came was played: another
+    * ETag or length, or the whole file where a part of it was asked for. */
+  case object RefusedChanged extends OriginRefusal
 
   /** `why` in words, for a log. */
   def words(why: OriginRefusal): String = why match {
@@ -32,5 +37,7 @@ object OriginRefusal {
     case RefusedOrigin => "another origin than the pinned one it belongs to, not asked"
     case RefusedUnpinned => "it cannot be pinned here"
     case RefusedHeaders => "a header that cannot be sent"
+    case RefusedPath => "a path the video may not ask for, not asked"
+    case RefusedChanged => "not the version of the file it began with, or not known to be"
   }
 }

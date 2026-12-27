@@ -148,6 +148,9 @@ class RenderNode(val sg: SGNode) {
     * it cannot. */
   def setMediaHeaders(headers: Map[String, String]): Unit =
     uiMediaHeaders(sg, headers.toList.map(h => h._1 + ": " + h._2).mkString("\n"))
+  // of a server held to a key, which a video is refused from here, and of a player that cannot be told
+  def setMediaReaches(reaches: Option[String => Boolean]): Unit = ()
+  def setMediaRetries(on: Boolean): Unit = ()
   def setMediaSource(url: String): Unit = uiMediaSource(sg, url)
   def setMediaStart(seconds: Double): Unit = uiMediaStart(sg, seconds)
   /** Offered beside the file's own tracks, as VLC's subtitle slaves, with the label and language each was given. */
@@ -978,6 +981,8 @@ object Platform {
     uiLoadImage(at, (w: Double, h: Double) => {
       // the status it was refused with, where the server said one
       if (w <= 0.0 || h <= 0.0) ApplePictures.refusal(at).foreach(s => everyui.image.PictureLoad.refused(uri, s))
+      // and why, on an origin held to a key
+      if (w <= 0.0 || h <= 0.0) ApplePictures.reason(at).foreach(r => everyui.image.PictureLoad.refusedAs(uri, r))
       // one the server says is not there (404, 410) is asked again only a few times (`everyui.image.PictureLoad`)
       if ((w <= 0.0 || h <= 0.0) && ApplePictures.notThere(at)) everyui.image.PictureLoad.missing(uri)
       loaded(w, h)

@@ -11,7 +11,8 @@ import everyui.network.OriginRefusal
   * not say.
   *
   * `refusal` is why a video on one of `Network.origins`, or one whose playlist led to one, was refused, where that is
-  * its error: the server's status (a 401 or a 403, its session over), a wrong key, a redirect or another origin. It was
+  * its error: the server's status (a 401 or a 403, its session over), a wrong key, a redirect, another origin, a path it
+  * may not ask for (`MediaSupport.reaches`) or a file changed since it was opened. It was
   * asked for once and is not asked for again: the app opens a new source. `captionRefusal` is the same of its captions
   * alone, told as `captionerror`, the film playing on. None on a failure of any other kind. */
 case class MediaDiagnostics(audio: String = "", video: String = "", audioTracks: String = "", failure: String = "",

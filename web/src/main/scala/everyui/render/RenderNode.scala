@@ -1230,6 +1230,9 @@ class RenderNode(val el: html.Element) {
     * file's token must ride in its address. */
   def setMediaHeaders(headers: Map[String, String]): Unit = if (media.nonEmpty) webMedia.headers = headers
 
+  // of a server held to a key, which a video is refused from here, and of a player that cannot be told
+  def setMediaReaches(reaches: Option[String => Boolean]): Unit = ()
+  def setMediaRetries(on: Boolean): Unit = ()
   def setMediaSource(url: String): Unit = if (media.nonEmpty) webMedia.source(url)
   /** Where the next source starts, in seconds. */
   def setMediaStart(seconds: Double): Unit = if (media.nonEmpty) webMedia.start = seconds

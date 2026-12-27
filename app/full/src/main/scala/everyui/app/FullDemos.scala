@@ -1,7 +1,7 @@
 package everyui.app
 
 /** The demos of what only the web, the desktop and Android run (lists, pickers, voice, the platform's services), which the Roku and tvOS are not
-  * compiled with (`app/native` has their `FullDemos`, which runs none). */
+  * compiled with (`app/native` has the Roku's `FullDemos`, which runs none, and `app/apple` tvOS's, which runs its few). */
 object FullDemos {
   /** Run the demo named `demo`, if it is one of these. Whether it was. */
   def run(demo: String): Boolean =

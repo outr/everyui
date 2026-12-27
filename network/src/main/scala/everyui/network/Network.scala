@@ -53,15 +53,20 @@ object Network {
     PinnedOrigins.app
   }
 
-  /** Whether this platform can hold a server to a key: on Android alone for now. Elsewhere what is asked of one of
-    * `origins` fails, rather than going out unpinned. */
+  /** Whether this platform can hold a server to a key, for calls, sockets and pictures: on Android, an iPhone, an iPad and
+    * an Apple TV. Elsewhere what is asked of one of `origins` fails, rather than going out unpinned. */
   def pins: Boolean = NetworkBackend.pins
+
+  /** Whether its videos can be held to one too: on Android alone. Where `pins` is true and this is not (an Apple device,
+    * whose player cannot be told of a key), a video of one of `origins`, its captions and its thumbnails are refused
+    * unasked (`OriginRefusal.RefusedUnpinned`), as calls, sockets and pictures go on. */
+  def pinsVideo: Boolean = NetworkBackend.pins && origins.heldMedia
 
   /** A WebSocket to `url` — `ws://` or `wss://` where the platform has TLS; the Roku's `roStreamSocket` has none. A
     * relative `url` is on the origin (`resolve`), `http` made `ws` and `https` `wss`. */
   def webSocket(url: String): WebSocket = {
     val at = socket(url)
-    if (origins.refuses(at)) throw unpinned(at)
+    if (origins.unpinnable(at)) throw unpinned(at)
     val ws = NetworkBackend.webSocket(at)
     // watched for a diagnostic, only while one listens (EveryUI's Debug network category)
     if (everyui.log.NetworkTrace.on) new SocketTrace(url, ws)
@@ -125,7 +130,7 @@ object Network {
 
   // to the platform's client, but for a pinned origin's where the platform cannot pin, which fails unsent
   private def sent(call: HttpCall): Task[HttpResult] =
-    if (origins.refuses(call.url)) {
+    if (origins.unpinnable(call.url)) {
       val done = Task.completable[HttpResult]
       done.failure(unpinned(call.url))
       done

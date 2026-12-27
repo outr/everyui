@@ -3,6 +3,7 @@
 #
 #   src/                    the emitted app (tvos/emitSwift's out-swift: the Swift, the runtime, Info.plist, assets)
 #   uitest/                 swift/uitest's XCTest UI tests
+#   pincheck/               swift/pincheck: the checks of what is pinned and what is kept sealed, and their server
 #   tvos-mac-check.sh       this
 #   vlckit.sh               tools/vlckit.sh
 #
@@ -22,6 +23,10 @@
 #   - the lifecycle (uiOnLifecycle; LifecycleDemo logs each away and resumed): the app hands an address to another
 #     app (`--open=App-prefs:`, Platform.openUrl: Settings comes in front) and is brought back (simctl launch), then
 #     the UI test presses the TV button (Home) and comes back, and opens the app switcher and comes back;
+#   - servers held to a key (Network.origins) and what is kept sealed (SealedStore): swift/pincheck, a program of
+#     PinRuntime.swift and SealRuntime.swift alone, over its certificates and against two servers of its own on this
+#     Mac's 127.0.0.1 (server.pl, macOS's perl); then in the app, demo=pinned (a call and a picture had, a video refused)
+#     and demo=sealed twice, the second finding what the first kept;
 #   - the remote (demo=input): its arrows and its middle pressed by the UI test, and again once the platform's keyboard
 #     has been up and gone; and swipes over its touch surface, told by the drive as XCTest has none (RemoteSwipe);
 #   - VoiceOver (uiAccess, uiReaderFocus): demo=speech, its elements read through the accessibility tree by the UI
@@ -54,6 +59,33 @@ SDK=appletvsimulator
 SDK_VERSION=$(xcrun --sdk $SDK --show-sdk-version)
 PLATFORM_DEV=$(xcrun --sdk $SDK --show-sdk-platform-path)/Developer
 TARGET=arm64-apple-tvos$SDK_VERSION-simulator
+
+# --- what is pinned and what is sealed: a program of their two runtime files alone, first, as it builds in seconds -----
+PINS="$LOGS/pins"
+mkdir -p "$PINS"
+# <name> <the entries of its NSAppTransportSecurity>
+pincheck_build() {
+  cat > "$PINS/$1.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.outr.everyui.$1</string>
+  <key>CFBundleExecutable</key><string>$1</string>
+  <key>NSAppTransportSecurity</key><dict>$2</dict>
+</dict></plist>
+EOF
+  $LOW xcrun -sdk $SDK swiftc -suppress-warnings -target "$TARGET" -Xlinker -sectcreate -Xlinker __TEXT \
+    -Xlinker __info_plist -Xlinker "$PINS/$1.plist" src/PinRuntime.swift src/SealRuntime.swift pincheck/main.swift \
+    -o "$PINS/$1" > "$LOGS/build-$1.log" 2>&1
+  [ -x "$PINS/$1" ]
+}
+PINCHECK=0
+if pincheck_build pincheck '<key>NSAllowsLocalNetworking</key><true/>' && pincheck_build pinplain ''; then
+  PINCHECK=1
+  ok "build: swift/pincheck"
+else
+  bad "build: swift/pincheck" "$(cat "$LOGS"/build-pin*.log | grep -E 'error:' | sort -u | head -n 5 | tr '\n' '|')"
+fi
 
 # --- the app ------------------------------------------------------------------------------------------------------
 LINK=()
@@ -315,6 +347,94 @@ crash=$(crashes "$LOGS/mark" | head -n 1)
 [ -n "$trouble" ] && bad lifecycle "$trouble"
 grep -aq ' failed (' "$LOGS/uitest-lifecycle.log" && bad lifecycle "a UI test step failed ($LOGS/uitest-lifecycle.log)"
 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+
+# --- servers held to a key, and what is kept sealed ---------------------------------------------------------------------
+# swift/pincheck run as $1 of its programs with the rest: its lines "ok" and "FAILED" are this check's own, "note" passed on
+pincheck() {
+  local what=$1 program=$2 log="$LOGS/pincheck-$1.log" ended
+  shift 2
+  bounded 180 xcrun simctl spawn "$UDID" "$PINS/$program" "$@" > "$log" 2>&1
+  ended=$?
+  grep -aE '^(ok|FAILED|note) ' "$log"
+  FAILED=$((FAILED + $(grep -ac '^FAILED ' "$log")))
+  grep -aq '^pincheck: ' "$log" || bad "pincheck $what" "it ended early (exit $ended): $(tail -n 3 "$log" | tr '\n' '|')"
+}
+# The servers are stopped as the check ends, however it does
+PIN_SERVERS=()
+trap '[ ${#PIN_SERVERS[@]} = 0 ] || kill "${PIN_SERVERS[@]}" 2> /dev/null' EXIT
+# A server of pincheck's named $1, with a certificate made for it: its port in $PORT, "" where it never listened
+pin_server() {
+  local at="$PINS/$1" said="$LOGS/pinserver-$1.log"
+  PORT=""
+  mkdir -p "$at"
+  printf '[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=pincheck %s\n[ext]\n%s\n%s\n' "$1" \
+    'subjectAltName=IP:127.0.0.1' 'extendedKeyUsage=serverAuth' > "$at/cert.cnf"
+  openssl ecparam -name prime256v1 -genkey -noout -out "$at/key.pem" 2> "$said" && \
+    openssl req -new -x509 -key "$at/key.pem" -config "$at/cert.cnf" -extensions ext -sha256 -days 30 \
+      -out "$at/cert.pem" 2>> "$said" && \
+    openssl x509 -in "$at/cert.pem" -outform DER -out "$at/cert.der" 2>> "$said" || return 1
+  touch "$at/heard" "$at/port"
+  perl pincheck/server.pl "$at/cert.pem" "$at/key.pem" "$at/heard" > "$at/port" 2>> "$said" &
+  PIN_SERVERS+=($!)
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    PORT=$(sed -n 's/^port //p' "$at/port")
+    [ -n "$PORT" ] && return 0
+    sleep 0.5
+  done
+  return 1
+}
+OURS=""
+OTHER=""
+pin_server ours && OURS=$PORT
+[ -n "$OURS" ] && pin_server other && OTHER=$PORT
+[ -n "$OTHER" ] || bad "pincheck's servers" "$(cat "$LOGS"/pinserver-*.log | tail -n 3 | tr '\n' '|')"
+if [ $PINCHECK = 1 ]; then
+  pincheck still pincheck "$HERE/pincheck/certs.txt"
+  if [ -n "$OTHER" ]; then
+    pincheck live pincheck live "$PINS/ours/cert.der" "$PINS/other/cert.der" "$OURS" "$OTHER" "$PINS/ours/heard" \
+      "$PINS/other/heard"
+    pincheck plain pinplain ats "$PINS/ours/cert.der" "$OURS"
+  fi
+fi
+# <what> <log> <a line it must have>...: in order, with no trouble on the console
+demo_said() {
+  local what=$1 log=$2 missing trouble
+  shift 2
+  missing=$(in_order "$log" "$@")
+  trouble=$(console_trouble "$log")
+  if [ -n "$trouble" ]; then bad "$what" "$trouble"
+  elif [ -n "$missing" ]; then
+    bad "$what" "never logged \"$missing\": $(grep -aE 'pinned:|sealed:' "$log" | tail -n 6 | tr '\n' '|')"
+  else ok "$what"; fi
+}
+if [ -n "$OURS" ]; then
+  log="$LOGS/pinned.log"
+  PIN=$(openssl x509 -in "$PINS/ours/cert.pem" -noout -pubkey | openssl pkey -pubin -outform DER | \
+    openssl dgst -sha256 -binary | openssl base64 -A)
+  launch "$log" --demo=pinned "--origin=https://127.0.0.1:$OURS" "--key=$PIN" --auth=old --fresh=new --strict=true \
+    --call=/locked --picture=/picture.png --video=/film.mp4
+  heard "$log" "[ui] pinned: call " 15
+  heard "$log" "[ui] pinned: picture " 15
+  heard "$log" "[ui] pinned: video error" 5
+  demo_said "demo pinned: a call, once more after its 401" "$log" "[ui] pinned: pins true" \
+    "[ui] pinned: asked for new headers" "[ui] pinned: call 200"
+  demo_said "demo pinned: a picture" "$log" "[ui] pinned: picture ok"
+  demo_said "demo pinned: a video refused" "$log" "[ui] pinned: video error (it cannot be pinned here)"
+  grep -q '^/film' "$PINS/ours/heard" && bad "demo pinned: a video refused" "the server was asked for it"
+  bounded 30 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+  sleep 1
+fi
+for run in first second; do
+  log="$LOGS/sealed-$run.log"
+  launch "$log" --demo=sealed
+  heard "$log" "[ui] sealed: written" 20
+  steps=("[ui] sealed: small ok" "[ui] sealed: large ok" "[ui] sealed: ids ok" "[ui] sealed: none ok" \
+    "[ui] sealed: deleted ok" "[ui] sealed: other key ok" "[ui] sealed: written ok")
+  [ $run = second ] && steps=("[ui] sealed: kept ok" "${steps[@]}")
+  demo_said "demo sealed, its $run launch" "$log" "[ui] sealed: kind Os" "${steps[@]}"
+  bounded 30 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+  sleep 1
+done
 
 # --- the remote: its arrows and its middle pressed (XCUIRemote), before and after the platform's keyboard has been up ---
 log="$LOGS/remote.log"

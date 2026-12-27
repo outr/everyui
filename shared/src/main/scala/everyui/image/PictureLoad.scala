@@ -224,7 +224,7 @@ object PictureLoad {
   /** The picture at `uri` asked of the platform, but for one on an origin held to a key (`Network.origins`) where the
     * platform cannot hold it to one: that fails, and is not asked for. */
   private[everyui] def ask(uri: String, done: (Double, Double) => Unit): Unit =
-    if (PinnedOrigins.app.refuses(uri)) {
+    if (PinnedOrigins.app.unpinnable(uri)) {
       refusedAs(uri, OriginRefusal.RefusedUnpinned)
       Platform.log("images: " + PinnedOrigins.app.address(uri).getOrElse("") + " cannot be pinned here: not asked for")
       done(0.0, 0.0)

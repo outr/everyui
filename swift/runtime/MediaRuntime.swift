@@ -510,6 +510,11 @@ final class MediaView: UIView, VLCMediaPlayerDelegate {
             self.speak()
         }
         if let u = URL(string: shown), u.scheme?.hasPrefix("http") == true {
+            // (one on an origin held to a key by that origin's own session, or not at all)
+            let pinned = Pins.file(shown, URLRequest(url: u), Pictures.agent) { outcome in
+                if case .answered(let r, let d) = outcome, r.statusCode == 200, let image = UIImage(data: d) { loaded(image) }
+            }
+            if pinned != nil { return }
             URLSession.shared.dataTask(with: u) { data, _, _ in
                 guard let d = data, let image = UIImage(data: d) else { return }
                 DispatchQueue.main.async { loaded(image) }

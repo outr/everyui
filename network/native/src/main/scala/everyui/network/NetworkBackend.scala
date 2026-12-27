@@ -45,16 +45,17 @@ object NetworkBackend {
   /** A binary frame's bytes, for a diagnostic (`SocketTrace`): not told here, where frames are text. */
   def sizeOf(data: spice.http.BinaryData): Long = -1L
 
-  /** Whether a server can be held to a key here (`Network.origins`): not yet. */
-  def pins: Boolean = false
+  /** Whether a server can be held to a key here (`Network.origins`): on Apple devices, not on a Roku (`OriginPins`). */
+  def pins: Boolean = OriginPins.pins
   def http(call: HttpCall): Task[HttpResult] = {
     val done = Task.completable[HttpResult]
     // a request that got no answer (no connection, no such host, a refused certificate, the platform's own time up:
     // status -1, or a Roku's negative curl code, the reason as the body) fails the task, as Spice's client fails it on
     // Android, the desktop and the web: an answer is only ever a status the server gave
     def settle(status: Int, result: HttpResult, why: String): Unit =
-      if (status < 0) done.failure(new RuntimeException(call.method + " " + call.url + ": " +
-        (if (why.isEmpty) "no answer" else why)))
+      // (a pinned origin's refusal is said as such)
+      if (status < 0) done.failure(OriginPins.failure(status, call.url).getOrElse(new RuntimeException(call.method + " " +
+        call.url + ": " + (if (why.isEmpty) "no answer" else why))))
       else done.success(result)
     if (call.parts.nonEmpty || call.bodyBytes.isDefined || call.binary) {
       val boundary = Multipart.boundary()

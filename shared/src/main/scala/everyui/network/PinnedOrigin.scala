@@ -7,7 +7,8 @@ package everyui.network
   *   - `keys`: the keys it may have, each the SHA-256 of its certificate's SubjectPublicKeyInfo in base64url or base64,
   *     padded or not. More than one while a new key is brought in. None, or one that cannot be read, refuses the server.
   *   - `headers`: what goes with each request to it and to no other server, read afresh for each, on the request's own
-  *     thread. A header the request names itself goes in place of the one here.
+  *     thread. A header the request names itself goes in place of the one here. They do not go with a video
+  *     that keeps to paths of its own (`MediaSupport.reaches`).
   *   - `refreshed`: asked once after a 401 to a call or a picture (never a video), on a thread of its own, with what to
   *     answer: the headers to ask again with, once, or None for no new ones, where the 401 stands. No answer within
   *     `PinnedOrigin.patience` seconds is None. It must not itself wait on a request to this origin.

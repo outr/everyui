@@ -265,6 +265,8 @@ class RenderNode(made: View) {
 
   /** Detach from the parent, if attached. */
   def setMediaHeaders(headers: Map[String, String]): Unit = if (Hop.offThread) Hop(() => setMediaHeaders(headers)) else media.foreach(_.setHeaders(headers))
+  def setMediaReaches(reaches: Option[String => Boolean]): Unit = if (Hop.offThread) Hop(() => setMediaReaches(reaches)) else media.foreach(_.setReaches(reaches))
+  def setMediaRetries(on: Boolean): Unit = if (Hop.offThread) Hop(() => setMediaRetries(on)) else media.foreach(_.setRetries(on))
   /** A site-absolute path is the APK's asset (Media3's `asset:///`), or the app's server's where it holds none
     * (`Host.address`). */
   def setMediaSource(url: String): Unit = if (Hop.offThread) Hop(() => setMediaSource(url)) else media.foreach { m =>

@@ -211,7 +211,7 @@ lazy val logModelSources = (file("shared") / "src" / "main" / "scala" / "everyui
   * keep to them, and compiled with the network module where the shared layer is not. */
 lazy val pinnedSources = (file("shared") / "src" / "main" / "scala" / "everyui" / "network").getAbsoluteFile
 /** The example app's demos of what only the web, the desktop and Android run (lists, pickers): the Roku and tvOS
-  * compile `app/native` in their place, which runs none of them. */
+  * compile `app/native` in their place, which runs none of them (tvOS then `app/apple` for that, with a few). */
 def demoSources(backend: String): File =
   (file("app") / (if (backend == "native") "native" else "full") / "src" / "main" / "scala").getAbsoluteFile
 def networkBackend(name: String): File = (file("network") / name / "src" / "main" / "scala").getAbsoluteFile
@@ -574,7 +574,10 @@ lazy val tvos = (project in file("tvos"))
     publish / skip := true,
     everyuiAppleInfoPlist := (ThisBuild / baseDirectory).value / "swift" / "app" / "Info.plist",
     Compile / scalacOptions ++= Seq("-Yretain-trees"),
-    Compile / unmanagedSourceDirectories ++= backendSources("native", spice = false),
+    // (an Apple TV runs a few of app/full's demos, which app/apple picks: a pinned origin's, what is kept sealed)
+    Compile / unmanagedSourceDirectories ++= backendSources("native", spice = false).filterNot(_ == demoSources("native")),
+    Compile / unmanagedSourceDirectories += (file("app") / "apple" / "src" / "main" / "scala").getAbsoluteFile,
+    Compile / unmanagedSources += (file("app") / "full" / "src" / "main" / "scala" / "everyui" / "app" / "PinnedDemo.scala").getAbsoluteFile,
     libraryDependencies += "com.outr" %% "spice-core" % spiceVersion,
     emitSwift := {
       val outDir = emitSwiftTask("out-swift", networkLibraries).value
@@ -582,7 +585,8 @@ lazy val tvos = (project in file("tvos"))
       val swift = root / "swift"
       // the example's app icons (tools/make-icons.py)
       AppleApp.assemble(outDir, Seq(swift / "runtime" / "ScalaRuntime.swift", swift / "runtime" / "UniversalRuntime.swift",
-        swift / "runtime" / "MediaRuntime.swift", swift / "runtime" / "PdfRuntime.swift", swift / "app" / "main.swift"),
+        swift / "runtime" / "MediaRuntime.swift", swift / "runtime" / "PdfRuntime.swift",
+        swift / "runtime" / "PinRuntime.swift", swift / "runtime" / "SealRuntime.swift", swift / "app" / "main.swift"),
         everyuiAppleInfoPlist.value,
         Some(swift / "app" / "Assets.xcassets"), Seq(root / "assets" / "images"), Seq(root / "assets" / "fonts"),
         exampleTranslations(root))
@@ -1266,7 +1270,8 @@ lazy val tvosPublished = (project in file("published/tvos"))
     // the runtime, the launcher and the Info.plist template (everyuiSwiftRuntime, everyuiAppleInfoPlist)
     Compile / resourceGenerators += bundled("everyui/swift", root => Seq(root / "swift" / "runtime" / "ScalaRuntime.swift",
       root / "swift" / "runtime" / "UniversalRuntime.swift", root / "swift" / "runtime" / "MediaRuntime.swift",
-      root / "swift" / "runtime" / "PdfRuntime.swift", root / "swift" / "app" / "main.swift", root / "swift" / "app" / "Info.plist")).taskValue
+      root / "swift" / "runtime" / "PdfRuntime.swift", root / "swift" / "runtime" / "PinRuntime.swift",
+      root / "swift" / "runtime" / "SealRuntime.swift", root / "swift" / "app" / "main.swift", root / "swift" / "app" / "Info.plist")).taskValue
   )
 
 // --- webcheck: the web build in a real browser ---------------------------------

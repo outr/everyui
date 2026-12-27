@@ -21,6 +21,33 @@ trait MediaSupport { self: Component =>
     * whatever of the source is on another is refused, not fetched. */
   lazy val headers: Prop[Map[String, String]] =
     own(new Prop[Map[String, String]](Map.empty, h => node.setMediaHeaders(h)))
+  /** Which paths of a pinned origin (`Network.origins`) this source may ask for, set before [[source]] as [[headers]]
+    * are: a session that is one film's, from a server that has others. None, as it starts, is all of them. Changed by
+    * itself, under the same source, it applies from the next.
+    *
+    * It is given each request's path with its query (`/v1/film/index.m3u8?t=1`) just as it would be sent: any `..`
+    * worked out, its escapes as they are written. A user or a fragment in the address is not sent and not among it. What
+    * it does not take is refused unsent, whatever named it: the source itself, a playlist, captions
+    * (`OriginRefusal.RefusedPath`). It is asked on the threads that load, so it should look at nothing but the path.
+    *
+    * With it set, only [[headers]] go with the source's requests, and never the origin's own (`PinnedOrigin.headers`):
+    * where `headers` say no Authorization, none is sent. Trick-play thumbnails on a pinned origin
+    * (`VideoView.thumbnails`) are left out, as they would be asked for apart from the source.
+    *
+    * A source that is on no pinned origin does not play with it set (`OriginRefusal.RefusedUnpinned`). Only Android can pin one: every other platform refuses a pinned
+    * video whole, and ignores this.
+    *
+    * {{{
+    *   video.reaches @= Some(path => path == folder + "index.m3u8" || path.startsWith(folder + "part"))
+    * }}} */
+  lazy val reaches: Prop[Option[String => Boolean]] =
+    own(new Prop[Option[String => Boolean]](None, r => node.setMediaReaches(r)))
+  /** Whether what fails to load is asked for again, as it is unless this is false: then the source's first failed load is
+    * its last. It stops there, `events` hears `error`, and nothing opens it again but the app (captions that fail are gone
+    * without, as ever). That is any failure, a kept connection the server has since closed among them. Set it before
+    * [[source]]: changed under the same one it applies from the next. Only Android's player can be told: the others ignore
+    * it, and retry as they do. */
+  lazy val retries: Prop[Boolean] = own(new Prop[Boolean](true, r => node.setMediaRetries(r)))
   /** Subtitle files to offer beside the file's own tracks, set before `source`: they go in with the source. Where the
     * platform cannot take them, nothing. */
   lazy val sidecars: Prop[List[MediaSidecar]] =
@@ -36,6 +63,8 @@ trait MediaSupport { self: Component =>
   // `url` to the player, but for one on an origin held to a key where the platform cannot hold it to one: that is an
   // error, told once whoever set it is done, and is never asked for
   private def give(url: String): Unit = {
+    scoped = reaches().nonEmpty
+    once = !retries()
     unpinnable = PinnedOrigins.app.refuses(url)
     node.setMediaSource(if (unpinnable) "" else url)
     if (unpinnable) Platform.later(() => if (unpinnable && source() == url) {
@@ -44,6 +73,11 @@ trait MediaSupport { self: Component =>
     })
   }
   private var unpinnable = false
+  // `reaches` and `retries` as the source playing was given with them
+  private var scoped = false
+  private var once = false
+  /** Whether what plays, or what is about to, keeps to paths of its own ([[reaches]]). */
+  private[everyui] def isScoped: Boolean = scoped || reaches().nonEmpty
 
   /** `url` opened afresh, `from` seconds in: where it starts is said with it, so the player's first request is for
     * that part of the file, rather than the start of it followed by a seek that races the opening. The same address
@@ -383,8 +417,10 @@ trait MediaSupport { self: Component =>
     * had nothing to say the second, so the second visit was a black rectangle. Sleeping is the same saving with the
     * page none the wiser. */
   private def sleep(): Unit = {
-    // (one refused by an origin held to a key is not asked for again as it comes back: the app opens a new source)
-    asleep = Some((if (diagnostics.refusal.nonEmpty) "" else source(), playhead()))
+    // (one refused by an origin held to a key, or failed where it asks once, is not asked for again as it comes back: the
+    // app opens a new source)
+    val told = diagnostics
+    asleep = Some((if (told.refusal.nonEmpty || (once && told.failure.nonEmpty)) "" else source(), playhead()))
     node.releaseMedia()
     holding(false)
   }
@@ -394,6 +430,8 @@ trait MediaSupport { self: Component =>
     asleep = None
     if (url.nonEmpty) {
       node.setMediaHeaders(headers())
+      node.setMediaReaches(reaches())
+      node.setMediaRetries(retries())
       node.setMediaBuffering(buffering())
       node.setMediaCached(keepClip())
       node.setMediaSpectrum(spectrum())

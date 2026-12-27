@@ -197,6 +197,9 @@ class RenderNode(val sg: SGNode) {
   // the headers go on the content node the source is given, and with every request the player makes for it
   def setMediaHeaders(headers: Map[String, String]): Unit =
     uiSetMediaHeaders(sg, headers.toList.map(h => h._1 + ":" + h._2))
+  // of a server held to a key, which a video is refused from here, and of a player that cannot be told
+  def setMediaReaches(reaches: Option[String => Boolean]): Unit = ()
+  def setMediaRetries(on: Boolean): Unit = ()
   def setMediaSource(url: String): Unit =
     if (turns.nonEmpty) turns.get.setSource(url)
     else {

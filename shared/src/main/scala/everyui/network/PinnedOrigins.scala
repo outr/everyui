@@ -11,6 +11,11 @@ class PinnedOrigins {
     * what is asked of a pinned origin is refused. */
   @volatile var held: Boolean = false
 
+  /** Whether its player can too, where the platform can at all (`held`): said by the backend whose player cannot, as an
+    * Apple device's. There a call, a socket and a picture of a pinned origin are had, and a video, its captions and its
+    * thumbnails refused (`Network.pinsVideo`). */
+  @volatile var heldMedia: Boolean = true
+
   /** `origins` in place of those there were, from the next request on. One that is not `https://host[:port]`, is there
     * twice, or is strict and at no IP address, is an IllegalArgumentException, and those there were stay. */
   def @=(origins: List[PinnedOrigin]): Unit = {
@@ -39,8 +44,13 @@ class PinnedOrigins {
   def address(url: String): Option[String] =
     if (list.isEmpty) None else OriginAddress.of(url).filter(a => list.exists(e => e._1 == a))
 
-  /** Whether `url` is on a pinned origin that this platform cannot hold to its key, and so is not to be asked for. */
-  def refuses(url: String): Boolean = !held && address(url).nonEmpty
+  /** Whether `url`, of a call, a socket or a picture, is on a pinned origin that this platform cannot hold to its key, and
+    * so is not to be asked for. */
+  def unpinnable(url: String): Boolean = !held && address(url).nonEmpty
+
+  /** The same of a video, its captions and its thumbnails, which the platform's player must be able to hold to a key as
+    * well (`heldMedia`). */
+  def refuses(url: String): Boolean = !(held && heldMedia) && address(url).nonEmpty
 
   /** Whether a request for `url` may carry what goes with the video at `film`: not to another origin than a pinned
     * film's, nor to one not pinned while no film says whose the headers are. Always where nothing is pinned. */

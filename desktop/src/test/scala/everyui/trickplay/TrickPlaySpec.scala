@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpServer
 import everyui.FxSpec
 import everyui.component.{ThumbFrame, ThumbnailSource, TrickPlayThumb, VideoView}
 import everyui.image.DataAddress
+import everyui.network.{PinnedOrigin, PinnedOrigins}
 import reactify.*
 
 import java.net.InetSocketAddress
@@ -110,6 +111,28 @@ class TrickPlaySpec extends FxSpec {
   }
 
   "Tile sheets' thumbnails" should {
+    "be left out on a pinned origin, for a video kept to paths of its own" in {
+      val video = fx(new VideoView)
+      var shown: List[String] = Nil
+      def ask(origin: String): Unit = fx {
+        video.thumbnails @= ThumbnailSource.TileSheets(origin + "/{index}.jpg", 10000.0, 320.0, 180.0, 5, 4, 45)
+        video.thumbnail(0.0, f => shown = shown :+ f.address)
+      }
+      val pinned = "https://192.168.1.20:8443"
+      val before = PinnedOrigins.app.apply()
+      try {
+        PinnedOrigins.app @= List(PinnedOrigin(pinned, Nil))
+        ask(pinned)
+        fx(video.reaches @= Some(_ => true))
+        ask(pinned)
+        ask("https://example.invalid")
+        fx(shown) shouldBe List(pinned + "/0.jpg", "https://example.invalid/0.jpg")
+      }
+      finally {
+        PinnedOrigins.app @= before
+        fx(video.dispose())
+      }
+    }
     "come at once, as a sheet and a cell, in a TrickPlayThumb that follows the place" in {
       val video = fx(new VideoView)
       val place = Var(0.0)

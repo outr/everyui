@@ -1612,7 +1612,10 @@ Layout (`build.sbt`, `backendSources`):
   side is `roku/runtime/SocketTask.brs`, an `roStreamSocket` speaking RFC 6455 in
   a Task node (the render thread cannot own a socket; `ws://` only — no TLS),
   and `HttpTask.brs` (`roUrlTransfer`). tvOS: `URLSessionWebSocketTask` and
-  `URLSession` in `swift/runtime/UniversalRuntime.swift`.
+  `URLSession` in `swift/runtime/UniversalRuntime.swift`. A server held to a key is `swift/runtime/PinRuntime.swift`'s and
+  what is kept sealed `SealRuntime.swift`'s, each knowing nothing of the program, so `swift/pincheck` compiles the two
+  alone and checks them; what a Roku and an Apple device do differently there is in `roku/` and `tvos/`
+  (`OriginPins`, `SealedBackend`, `SecureKeysBackend`).
 - `app/` — the example app, moved out of `shared/` (`shared/` is the framework);
   `app/protocol` — the demo's wire types, fabric case classes with `RW.gen`,
   compiled by the app and by `server/`.
@@ -5208,7 +5211,9 @@ focus handling. Run `tools/check.sh --android --device` before each commit.
   (`demo=speech`, labels, traits and values read through XCTest's accessibility tree, then with `--voiceover=heard`,
   which a driven build takes for VoiceOver on and says on its console what VoiceOver is given, so no VoiceOver speaks
   on the Mac; and with `dialog=1`, a dialog up over the demo's parts, which the tree then holds none of, as
-  `uiReaderHidden` hides them, and holds again once its button is pressed). Where the Mac does not answer it says "NOT RUN" and passes (EVERYUI_MAC_REQUIRED=1 fails it). A
+  `uiReaderHidden` hides them, and holds again once its button is pressed). Between them, servers held to a key and what
+  is kept sealed: `swift/pincheck` over fixed certificates (`tools/pin-fixtures.sh` makes them again) and against two TLS
+  servers of its own (`server.pl`), then `demo=pinned` and `demo=sealed`. Where the Mac does not answer it says "NOT RUN" and passes (EVERYUI_MAC_REQUIRED=1 fails it). A
   release runs it; landing does not.
 - **iOS's sandboxed WebView on the Mac, as a check:** `sbt tvos/iosWebCheck` (project/IosWebCheck.scala,
   tools/ios-web-check.sh). There is no iOS app of its own: the emitted Swift has iOS branches (`#if os(iOS)`: the

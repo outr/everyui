@@ -11,10 +11,12 @@ import rapid.Task
   * Where the key is (`kind`): on the web a non-extractable CryptoKey in an IndexedDB database of EveryUI's own (Browser);
   * on Android a key in the Android keystore, in StrongBox where the device has one (Hardware where the key is in secure
   * hardware, else Os); on a desktop a random key per name in the system's store (the Secret Service on Linux, the
-  * Keychain on macOS, DPAPI on Windows: Os), the sealing done in the process with it. Where no store is reachable (a
-  * Linux session with no Secret Service, a Roku, an Apple TV) every call fails and `kind` is Unavailable, unless the app
-  * sets `allowPlain`, and then a desktop keeps the key in a file of the app's own with only its permissions round it
-  * (Plain). Never plain without the app asking.
+  * Keychain on macOS, DPAPI on Windows: Os), the sealing done in the process with it; on an iPhone, an iPad and an Apple
+  * TV the same in the app's own Keychain (Os), readable once the device has been unlocked after a restart, never synced
+  * and never moved to another device. Where no store is reachable (a Linux session with no Secret Service, a Roku, an Apple
+  * app signed with no entitlements) every call fails and `kind` is Unavailable, unless the app sets `allowPlain`, and then
+  * a desktop keeps the key in a file of the app's own with only its permissions round it (Plain). Never plain without the
+  * app asking.
   *
   * A Secret Service that answers but has nowhere to keep a key counts as no store: its default keyring is locked or
   * missing and no prompt to unlock or make it can be shown (GNOME Keyring with no prompter on the bus), or a prompt it

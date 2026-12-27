@@ -170,6 +170,9 @@ class RenderNode(val sg: Long, val kind: Int) {
   // else a box whose source fails at once ----
   /** Headers the player sends: Qt Multimedia's player takes none of its own, so the address carries what it needs. */
   def setMediaHeaders(headers: Map[String, String]): Unit = ()
+  // of a server held to a key, which a video is refused from here, and of a player that cannot be told
+  def setMediaReaches(reaches: Option[String => Boolean]): Unit = ()
+  def setMediaRetries(on: Boolean): Unit = ()
   def setMediaSource(url: String): Unit = {
     words(Ids.MediaSource, if (url.isEmpty) "" else Platform.address(url))
   }

@@ -2,8 +2,8 @@ package everyui.secure
 
 import rapid.Task
 
-/** Roku and the Apple TV keep no keys: Roku's registry is plain, and no cipher of either is reached through the
-  * compiler, so every call fails, `allowPlain` or not, and the kind is Unavailable. (iOS and tvOS are to come.) */
+/** A Roku keeps no keys: its registry is plain, and no cipher is reached through the compiler, so
+  * every call fails, `allowPlain` or not, and the kind is Unavailable. */
 object SecureKeysBackend {
   def kind: SecureKeyKind = SecureKeyKind.Unavailable
   def kindNow: Task[SecureKeyKind] = Task.pure(kind)
