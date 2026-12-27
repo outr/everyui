@@ -16,4 +16,6 @@ object AppsAccess {
     case Some(host) => host.appInstalled(id, done)
     case None => done(None)
   }
+
+  def component(name: String, on: Boolean): Boolean = false
 }

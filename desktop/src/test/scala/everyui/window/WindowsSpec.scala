@@ -36,7 +36,7 @@ class WindowsSpec extends AnyWordSpec with Matchers {
     val runs: Double => ((String, Boolean) => Unit) => Unit =
       if (headless) h.headless else if (closing) h.closing else if (kept) h.kept else if (maximized) h.maximized
       else if (handOver == "fail") (s => h.failing(s, false)) else if (handOver == "close") (s => h.failing(s, true))
-      else if (handOver == "slow") h.slow else if (handOver == "hung") h.hung
+      else if (handOver == "tell") h.telling else if (handOver == "slow") h.slow else if (handOver == "hung") h.hung
       else h.scenario
     try runs(60.0) { (what, held) => if (!held) failed = failed :+ what }
     finally {
@@ -64,6 +64,52 @@ class WindowsSpec extends AnyWordSpec with Matchers {
     }
   }
 
+  "What a launch hands over" should {
+    "come whole through the socket's line" in {
+      val all = Handed("open", "/w/3?a=1 2", "kwin-1_TIME2", Map("data" -> "mailto:a@b?subject=x&y=1\nz", "é" -> "=&%"))
+      all.line.count(_ == '\n') shouldBe 0
+      Handed.read(all.line) shouldBe Some(all)
+      Handed.read(Handed("raise").line) shouldBe Some(Handed("raise"))
+      Handed.of("open", "/a", "t", all.encoded).params shouldBe all.params
+    }
+    "be refused or left out where it is not sound" in {
+      Handed.read("open /w/3") shouldBe None
+      Handed.read("hand a b") shouldBe None
+      Handed.read("hand %zz a b c") shouldBe None
+      Handed.of("raise", "", "a b", "").token shouldBe ""
+      Handed.of("raise", "", "a" * 600, "%zz=1").more shouldBe false
+      Windows.takes(Handed("open", "//evil.example/x", "t")) shouldBe false
+    }
+    "give its token before a window is raised or opened or the app told, and none where nothing is shown" in {
+      val was = (Windows.raise, Windows.openAt, Windows.tell, Windows.shown, everyui.Window.activation)
+      var did: List[String] = Nil
+      var showing, hears = true
+      try {
+        everyui.Window.activation = t => did = did :+ "token " + t
+        Windows.raise = () => did = did :+ "raise"
+        Windows.openAt = (path, _, _) => { did = did :+ "open " + path; true }
+        Windows.tell = params => hears && { did = did :+ "tell " + params("data"); true }
+        Windows.shown = () => showing
+        def after(h: Handed): List[String] = { did = Nil; Windows.asked(h); did }
+        after(Handed("raise", token = "t")) shouldBe List("token t", "raise")
+        after(Handed("open", "/a", "t")) shouldBe List("token t", "open /a")
+        after(Handed("raise")) shouldBe List("raise")
+        after(Handed("raise", "", "t", Map("data" -> "x"))) shouldBe List("token t", "tell x")
+        hears = false
+        after(Handed("open", "/a", "", Map("data" -> "x"))) shouldBe List("open /a")
+        showing = false
+        after(Handed("raise", token = "t")) shouldBe Nil
+      }
+      finally {
+        Windows.raise = was._1
+        Windows.openAt = was._2
+        Windows.tell = was._3
+        Windows.shown = was._4
+        everyui.Window.activation = was._5
+      }
+    }
+  }
+
   "The example's windows" should {
     "elect a primary on the session bus, which alone shows the tray, and open every window in it" in run(bus = true)
     "elect one by the lock file and the socket where there is no bus, every window in it" in run(bus = false)
@@ -74,6 +120,8 @@ class WindowsSpec extends AnyWordSpec with Matchers {
     "show its first window maximised with --maximized" in run(bus = false, maximized = true)
     "keep a window whose run throws, the launch handed over ending" in run(bus = false, handOver = "fail")
     "close it where the app's onRunFailed does" in run(bus = false, handOver = "close")
+    "hear what a launch tells, with no window for it, on the bus" in run(bus = true, handOver = "tell")
+    "and by the lock file, what a launch tells" in run(bus = false, handOver = "tell")
     "end a launch as soon as the primary hears it, however long its window takes, on the bus" in
       run(bus = true, handOver = "slow")
     "and by the lock file, however long the window takes" in run(bus = false, handOver = "slow")

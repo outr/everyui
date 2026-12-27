@@ -42,6 +42,9 @@ class WindowsHarness(launch: List[String], root: File, bus: Boolean) {
   }
   private lazy val panel: DBusConnection = privateBus.get.connect()
 
+  /** The token the launches after have in their environment, as a launcher gives one ("" none). */
+  var token: String = ""
+
   /** A launch of the app, with `args` after the check's own. */
   def start(args: String*): Process = {
     val command = launch ++ List("--demo=windows", "--assets=" + new File(root, "assets").getAbsolutePath,
@@ -53,6 +56,8 @@ class WindowsHarness(launch: List[String], root: File, bus: Boolean) {
     env.put("XDG_CONFIG_HOME", new File(dir, "config").getPath)
     env.put("QT_QPA_PLATFORM", "offscreen")
     env.remove("WAYLAND_DISPLAY")
+    env.remove("XDG_ACTIVATION_TOKEN")
+    if (token.nonEmpty) env.put("XDG_ACTIVATION_TOKEN", token)
     pb.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log)).start()
   }
 
@@ -292,6 +297,25 @@ class WindowsHarness(launch: List[String], root: File, bus: Boolean) {
     Thread.sleep(3000L)
     check("the primary, going on again, does not open that window too",
       !said.exists(s => s.pid == a.pid && s.path == "/y/1") && processes.size == 2)
+  }
+
+  /** A launch that names what to tell (`--tell=`) heard by the running app, with no window opened for it; one whose
+    * parameters have no value a plain launch again, a window opened; and one with a token alone as well. */
+  def telling(seconds: Double)(check: (String, Boolean) => Unit): Unit = {
+    val a = start("--data=first")
+    await(seconds)(s => s.pid == a.pid && s.window == 1)
+    def told(value: String): Boolean = lines.exists(_.endsWith("[windows] pid " + a.pid + " told data=" + value +
+      " launchArg " + value))
+    token = "kwin-42_TIME7"
+    val b = start("--tell=data", "--data=mailto:a@b.example?subject=Hé & co")
+    check("a launch that tells ends", ended(b, seconds))
+    check("the running app hears it, and launchArg reads it", until(seconds)(told("mailto:a@b.example?subject=Hé & co")))
+    val c = start("--tell=data", "--data=")
+    check("one with nothing to tell ends", ended(c, seconds))
+    check("and opens a window, the only one opened", until(seconds)(said.exists(_.window == 2)) &&
+      said.map(_.window).distinct.sorted == List(1, 2))
+    token = ""
+    check("every window is in the one process", until(seconds)(processes == List(a.pid)))
   }
 
   /** What the app logged, for a failure's report. */

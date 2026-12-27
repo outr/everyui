@@ -27,4 +27,13 @@ object Apps {
   /** Whether the app `id` is installed, None where the platform cannot tell (the web, the desktop, an Apple TV, webOS
     * before 4). */
   def installed(id: String): Task[Option[Boolean]] = Task.async[Option[Boolean]](done => AppsAccess.installed(id, done))
+
+  /** One of this app's own components, as its Android manifest declares it (an activity, an `activity-alias`, a service, a
+    * receiver), turned on or off while the app runs, which goes on running: an alias that offers the app for email links,
+    * say, declared with `android:enabled="false"` and turned on once the person has set email up. Android keeps it so
+    * until it is turned again, over restarts and updates. `name` is the component's class name, whole
+    * ("com.example.app.MailLinks"), or from a dot (".MailLinks") after the app's package (its application id). True where
+    * Android did it; false where the manifest has no such component, and on every other platform. Works with no window open
+    * (a `BackgroundApp`'s handler) and from any thread. */
+  def component(name: String, on: Boolean): Boolean = AppsAccess.component(name, on)
 }

@@ -8145,7 +8145,7 @@ answers), nine and a half minutes for work, which is then tried again.
 - **Places to come** (`onGeofence(GeofenceEvent.PlaceEntered | PlaceLeft)`): the places the app has named to
   `everyui.location.Geofences` ([Places to come](#places-to-come-geofences-01119)).
 - **Settings pages** (`everyui.SystemSettings.open(SettingsPage.App | AppNotifications | AppLocation |
-  UnusedAppRestrictions | DeviceLocation)`), answered as the person comes back, and
+  UnusedAppRestrictions | DeviceLocation | DefaultApps)`), answered as the person comes back, and
   `SystemSettings.unusedAppRestrictions`: whether Android may take the app's permissions away and stop its work after
   months unused, which an app that depends on the background asks the person to turn off.
 
@@ -10381,7 +10381,8 @@ against the system's Qt with embeds checks it has them (`everyuiQtCheck`, and `e
 - **A page's picture lost (0.1.124).** On Wayland a compositor a tenth of a second late with one frame has Qt take the
   window for hidden and let go of every web page's picture in it. Since 0.1.124 each is copied first and the copy drawn, so
   nothing is seen; 0.1.122 and 0.1.123 drew the page's ground until it drew again, a flicker. Losses are counted for each
-  page and said on stderr at 1, 2, 4, 8 and so on ("a web guest's picture (page, 412) ..."), with why.
+  page and said on stderr at 1, 2, 4, 8 and so on ("a web guest's picture (page, 412) ..."), with why. From 0.1.125
+  each line has the time of day, and once a page has lost none for a minute a last one says how many there were in all.
   `EVERYUI_WEB_PICTURES=unchecked` in the app's environment turns the looking and the copying off, and nothing else. On
   any version `QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=0`, Qt's own setting, has it wait for the frame rather than take the
   window for hidden: the pictures stay, and a window covered is not known to be.
@@ -10941,6 +10942,10 @@ tray.menu := List(MenuItem("New window", () => Platform.openWindow("/")), …)
   makes its content. `Component.window` is the window a component is in (one in none yet is the window acting's).
   `Window.all` lists the windows open. Each has its `root` (what `ui` is while it acts), `focused` and `away` (Vals),
   `pixelRatio`, `onClose`, `close()` (asking its leave guards first, as its close button does) and `raise()`.
+- **Coming to the front on Wayland** (0.1.125). A compositor lets a window come forward only with a token of the press or
+  the launch behind it, and may otherwise only mark it in the task bar. A launch handed to the running app hands over the
+  one its launcher gave it (`XDG_ACTIVATION_TOKEN`), so the window raised or opened for it comes forward. An app told of
+  something through a channel of its own hands it on: `window.raise(token)`.
 - **What each window has of its own**: its root and what is in it; the focus (`Focus.focused`, `scope`, `home`, `page`,
   `visible`, the regions it is confined to, Back's and the keys' handlers: `Focus.onBack`, `onKey`); its screen manager
   (`ScreenManager.running`, and a manager's `host` is its `window`'s root); the shortcuts of its screen and dialogs
@@ -12419,7 +12424,14 @@ Platform.onLaunch(params => params.get("open").foreach(path => App.openLink(path
 - **webOS**: the TV launching the running app again (`webOSRelaunch`), with parameters (`ares-launch --params`, a
   deep link from the TV's home); the app chosen again in the launcher, with none, is not a launch. One with a
   `contentId` also goes to `Platform.onDeepLink`, as on a Roku (LG webOS TVs, above).
-- **Web, desktop, Apple TV**: nothing launches a running app again, so it is never called.
+- **Desktop** (0.1.125): a launch handed to the running app that names what to tell it. `--tell=data,subject` names
+  the parameters, each given as any other (`--data=mailto:…`); the running app hears those with a value, no window is
+  opened or raised for the launch, and what to show is the app's (`Window.raise()`, `Platform.openWindow`), the launch's
+  own leave to come to the front with it on Wayland. Where none has a value (`--tell=data --data=%u` in a desktop file,
+  launched from the menu), or nothing listens to `onLaunch`, the launch does what it would without (`Relaunch`). Where the
+  app is not running it starts as ever, and `launchArg` reads them. Not with `Relaunch.Separate` or `Independent`, whose
+  launches are handed to nobody.
+- **Web, Apple TV**: nothing launches a running app again, so it is never called.
 
 `demo=launch` logs the launch it started with and each later one (`[ui] launch: later open=/settings | launchArg
 open=/settings`).
@@ -12430,6 +12442,17 @@ open=/settings`).
 answers whether the platform took the launch; `Apps.installed(id)` answers whether an app is there, None where the
 platform cannot tell. Both are Tasks, heard on the thread that draws; `Apps.launches` says whether the platform opens
 other apps at all. The app opened comes in front, and this one goes on behind it (`Platform.onAway`).
+
+**The app's own components (0.1.125, Android).** `Apps.component(name, on)` turns one the manifest declares on or off as
+the app runs, which goes on running: an `activity-alias` with `android:enabled="false"` that offers the app for a kind of
+link, turned on once the app can take it. Android keeps it so over restarts and updates. The name is the class's, whole or
+from a dot after the application id; true where it was done, false where the manifest has none of that name and on every
+other platform. It works with no window open. `SystemSettings.open(SettingsPage.DefaultApps)` opens Android's page of
+default apps, where a person chooses among them.
+
+```scala
+Apps.component(".MailLinks", on = account.email().nonEmpty)
+```
 
 An `AppLink` carries each platform's way at once, and each platform reads the fields it has:
 

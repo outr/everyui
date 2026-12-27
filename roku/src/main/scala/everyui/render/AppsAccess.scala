@@ -14,4 +14,6 @@ object AppsAccess {
 
   def installed(id: String, done: Option[Boolean] => Unit): Unit =
     done(if (id.isEmpty) None else Some(uiAppsInstalled(id) == id))
+
+  def component(name: String, on: Boolean): Boolean = false
 }

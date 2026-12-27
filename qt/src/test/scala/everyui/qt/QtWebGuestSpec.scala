@@ -117,9 +117,11 @@ class QtWebGuestSpec extends AnyWordSpec with Matchers {
         // through the window as a person's press comes, so the application's filters hear it: its focus and a key; then
         // on the band above it, which takes no focus: a key typed after that is not the page's. The page's own `blur`
         // is no sign here: on this display Chromium blurs the page just after the press that focuses it, though the
-        // keys stay its, so `document.hasFocus()` is never true for long)
+        // keys stay its, so `document.hasFocus()` is never true for long. So the key is pressed once the page has said no
+        // more of its focus for half a second: one sent as it first heard of it, sooner than a person's could be, was
+        // lost now and then under raster)
         val ran = run(renderer, "focus", focusPage, Nil,
-          "until:webgrow heard ready:60;activate;wait:1;wclick:450:300;until:webgrow heard focus:10;keyin:a:0;" +
+          "until:webgrow heard ready:60;activate;wait:1;wclick:450:300;settle:webgrow heard :0.5;keyin:a:0;" +
             "until:webgrow heard key a:10;log:pressing;wclick:450:60;wait:1;keyin:c:0;wait:1;log:pressed;quit")
         clean(ran)
         withClue(heard(ran).mkString("\n")) {

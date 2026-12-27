@@ -49,6 +49,9 @@ object WindowsDemo {
       Platform.log("[windows] pid " + pid + " window " + w.number + " run failed: " + t.getMessage)
       if (Platform.launchArg("onfail") == "close") w.close() else Window.showRunFailed(w, t)
     }
+    // what a launch handed over told the app (`--tell=`), and what `launchArg` reads of it from then
+    Platform.onLaunch(params => params.toList.sorted.foreach((k, v) => Platform.log("[windows] pid " + pid + " told " + k +
+      "=" + v + " launchArg " + Platform.launchArg(k))))
     val steps = Platform.launchArg("auto").split(',').toList.filter(_.nonEmpty)
     def step(left: List[String]): Unit = left match {
       case s :: rest =>

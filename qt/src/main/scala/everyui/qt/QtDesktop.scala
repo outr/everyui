@@ -125,6 +125,8 @@ object QtDesktop {
       val w = QtWindow.current
       if (w.root != 0L) Abi.eui_window(w.root, 0, 0, 2)
     }
+    Windows.tell = params => Platform.toldLaunch(params)
+    Window.activation = token => Abi.eui_activation_token(token)
     Windows.shown = () => QtWindow.all.exists(_.facts5(4) != 0.0)
     Windows.keeping = on => Abi.eui_keep_running(if (on) 1 else 0)
     Windows.ready(Platform.later)

@@ -102,8 +102,15 @@ final class Window private[everyui] (val number: Int) {
   /** Closed, as its own close button closes it (what guards it is asked first: `Platform.leaveGuard`). The last
     * window closed ends the app unless something keeps it (a tray icon). */
   def close(): Unit = if (isOpen) closer()
-  /** Brought to the front, shown where it was hidden. */
-  def raise(): Unit = if (isOpen) raiser()
+  /** Brought to the front, shown where it was hidden. On Wayland a compositor lets an app raise its window only with a
+    * token of the press or the launch that asked for it: `token` is one the app was given through a channel of its own
+    * (`XDG_ACTIVATION_TOKEN` in the environment of a launch that told it something). A launch handed to the running app,
+    * and a notification's click, bring theirs by themselves, and the next `raise()` uses it. Without one KWin and Mutter
+    * may only mark the window in the task bar. Elsewhere it means nothing. */
+  def raise(token: String = ""): Unit = if (isOpen) {
+    if (token.nonEmpty) Window.activation(token)
+    raiser()
+  }
 
   private[everyui] var closer: () => Unit = () => Platform.quit()
   private[everyui] var raiser: () => Unit = () => ()
@@ -125,6 +132,9 @@ final class Window private[everyui] (val number: Int) {
 }
 
 object Window {
+  /** How a backend gives the compositor a token for the next window it asks to bring forward (Qt on Wayland). */
+  @volatile private[everyui] var activation: String => Unit = _ => ()
+
   private var opened: List[Window] = Nil
   private var acting: Window = null
   private var numbered = 0

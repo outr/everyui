@@ -761,7 +761,7 @@ def qtNative(web: Boolean, media: Boolean, own: Boolean): Seq[Setting[?]] = {
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "tray" / (n + ".scala")).getAbsoluteFile),
     // and its windows (everyui.window): the primary chosen over the same bus, or by a lock file and a socket (qt's own
     // LocalLock, over POSIX calls)
-    Compile / unmanagedSources ++= Seq("Windows", "WindowBus", "WindowLock", "Relaunch", "WindowFacts")
+    Compile / unmanagedSources ++= Seq("Windows", "WindowBus", "WindowLock", "Handed", "Relaunch", "WindowFacts")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "window" / (n + ".scala")).getAbsoluteFile),
     // and its passkeys, handed to the browser on the app's origin and answered on the loopback
     Compile / unmanagedSources ++= Seq("BrowserPasskeys", "BrowserPasskeyRequest")
@@ -2030,7 +2030,7 @@ def qtJvmSources(web: Boolean, media: Boolean): Seq[Setting[?]] = {
     Compile / unmanagedSources ++= Seq("DBusConnection", "DBusMessage", "DBusPath", "DBusReader", "DBusSignature",
       "DBusSocket", "DBusStruct", "DBusVariant", "DBusWire", "DBusWriter", "SniTray", "TrayMenu", "TrayHost", "TrayScreen",
       "WaitingTray", "DesktopNotices", "NoticeShown", "NoticePicture").map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "tray" / (n + ".scala")).getAbsoluteFile),
-    Compile / unmanagedSources ++= Seq("Windows", "WindowBus", "WindowLock", "Relaunch", "LocalLock", "WindowFacts")
+    Compile / unmanagedSources ++= Seq("Windows", "WindowBus", "WindowLock", "Handed", "Relaunch", "LocalLock", "WindowFacts")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "window" / (n + ".scala")).getAbsoluteFile),
     Compile / unmanagedSources ++= Seq("BrowserPasskeys", "BrowserPasskeyRequest")
       .map(n => (file("desktop") / "src" / "main" / "scala" / "everyui" / "passkey" / (n + ".scala")).getAbsoluteFile),

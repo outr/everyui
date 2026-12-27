@@ -67,7 +67,7 @@ protected:
 // the component a layer makes its effect from: an EuiEffectItem of a pass, made in C++
 class EuiEffectComponent : public QQmlComponent {
 public:
-  explicit EuiEffectComponent(int pass = 1) : QQmlComponent(static_cast<QQmlEngine *>(nullptr)), pass(pass) {}
+  explicit EuiEffectComponent(int pass = 1) : pass(pass) {}   // (no engine: with a null one Qt 6.12 warns)
   QObject *beginCreate(QQmlContext *) override { return new EuiEffectItem(pass); }
   void completeCreate() override {}
 

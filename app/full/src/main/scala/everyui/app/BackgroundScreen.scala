@@ -94,7 +94,8 @@ class BackgroundScreen extends UIScreen {
         page("Notifications", SettingsPage.AppNotifications),
         page("Location", SettingsPage.AppLocation),
         page("Unused app restrictions", SettingsPage.UnusedAppRestrictions),
-        page("Device location", SettingsPage.DeviceLocation)),
+        page("Device location", SettingsPage.DeviceLocation),
+        page("Default apps", SettingsPage.DefaultApps)),
       section("Push notifications with buttons, in 3 s", pushed)(
         new Button("A reminder", () => push(reminder)),
         new Button("An approval", () => push(approval)),

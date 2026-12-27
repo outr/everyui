@@ -1,8 +1,9 @@
 package everyui.render
 
-import android.content.Intent
+import android.content.{ComponentName, Intent}
 import android.content.pm.PackageManager
 import android.net.Uri
+import everyui.activity.ServiceRuntime
 import everyui.apps.AppLink
 
 /** The other apps on the device (`everyui.apps.Apps`): an activity started for the link (`IntentPlan`), and the
@@ -35,6 +36,25 @@ object AppsAccess {
       true
     }
     catch { case _: PackageManager.NameNotFoundException => false }))
+
+  def component(name: String, on: Boolean): Boolean = {
+    val context = ServiceRuntime.context
+    if (name.isEmpty || context == null) false
+    else {
+      val whole = if (name.startsWith(".")) context.getPackageName + name else name
+      val wanted = if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+      try {
+        context.getPackageManager.setComponentEnabledSetting(new ComponentName(context.getPackageName, whole), wanted,
+          PackageManager.DONT_KILL_APP)
+        true
+      }
+      catch {   // (IllegalArgumentException: the manifest has none of that name)
+        case t: Exception =>
+          Platform.log("component: " + whole + " not turned " + (if (on) "on" else "off") + " (" + t.toString + ")")
+          false
+      }
+    }
+  }
 
   // the intent the plan describes, None where there is none to start (no launcher in the package, an intent URI
   // that does not parse)

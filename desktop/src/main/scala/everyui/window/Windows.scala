@@ -39,6 +39,8 @@ object Windows {
   private[everyui] def open(path: String): Boolean = openAt(path, None, "")
   @volatile private[everyui] var raise: () => Unit = () => ()
   @volatile private[everyui] var shown: () => Boolean = () => false
+  /** How a backend tells the app what a launch handed over (`Platform.onLaunch`), and whether anything in it hears. */
+  @volatile private[everyui] var tell: Map[String, String] => Boolean = _ => false
 
   /** Whether the app goes on with every window closed: a tray icon keeps it so (`everyui.tray.Tray`), and an app with work
     * of its own to go on with may say so too. Otherwise the last window closed ends it. */
@@ -119,16 +121,29 @@ object Windows {
   /** The primary chosen, as the launch begins (before its window): false where this launch has handed itself to the
     * running app, and so is to end. A launch for a new window (`--new-window`, the desktop file's New Window) or at a
     * path (`--path=`) asks for a window there, whatever `relaunch` says, but where the app keeps its launches apart
-    * (`Relaunch.Separate`); a plain one asks as `relaunch` says. */
+    * (`Relaunch.Separate`); a plain one asks as `relaunch` says.
+    *
+    * With it goes the token the launcher gave this launch to bring a window forward with (`XDG_ACTIVATION_TOKEN`), and
+    * the parameters `--tell=` names (`--tell=data,subject --data=…`), those with a value: the running app hears them
+    * (`Platform.onLaunch`), and then opens and raises nothing for the launch by itself. */
   private[everyui] def elect(relaunch: Relaunch): Boolean =
     if (relaunch == Relaunch.Independent || checking) true
     else {
       val path = arg("path").getOrElse("")
       val newWindow = args.contains("--new-window") || path.nonEmpty
       val ask = if (relaunch == Relaunch.Separate) None
-        else Some(if (relaunch == Relaunch.Raise && !newWindow) ("raise", "") else ("open", path))
+        else {
+          val token = Option(System.getenv("XDG_ACTIVATION_TOKEN")).filter(Handed.sound).getOrElse("")
+          Some(if (relaunch == Relaunch.Raise && !newWindow) Handed("raise", "", token, told)
+            else Handed("open", path, token, told))
+        }
       DBusConnection.session(deliver).map(b => WindowBus.elect(b, busName, ask)).getOrElse(WindowLock.elect(directory, ask))
     }
+
+  /** The parameters this launch names to be told to the running app (`--tell=data,subject`): each one's value, those with
+    * none left out (a desktop file's `--data=%u`, launched from the menu). */
+  private[window] def told: Map[String, String] = arg("tell").toList.flatMap(_.split(',')).map(_.trim).filter(_.nonEmpty)
+    .flatMap(name => arg(name).filter(_.nonEmpty).map(name -> _)).toMap
 
   /** How long a launch waits for the running app (its primary) to hear what it hands over, in milliseconds: the primary
     * answers on a thread of its own as soon as it hears it, whatever its own thread is doing, so this is short; where
@@ -139,43 +154,56 @@ object Windows {
     * thread does anything with it: whether it is taken (a raise always; a window at a path where the path is one a
     * window opens at, or "" the app's own start), and if so, done later on the app's thread (`asked`), however long
     * that window's content takes to make. The launch that asked ends on a yes. */
-  private[window] def heard(what: String, path: String): Boolean = takes(what, path) && {
-    carry(what, path)
+  private[window] def heard(h: Handed): Boolean = takes(h) && {
+    carry(h)
     true
   }
 
   /** Whether what another launch asks is taken: a raise always, a window at a path where the path is one a window opens
     * at ("" the app's own start). */
-  private[window] def takes(what: String, path: String): Boolean = what match {
+  private[window] def takes(h: Handed): Boolean = h.what match {
     case "raise" => true
-    case "open" => path.isEmpty || valid(path)
+    case "open" => h.path.isEmpty || valid(h.path)
     case _ => false
   }
 
   /** What another launch asked, taken, done on the app's thread (`asked`). */
-  private[window] def carry(what: String, path: String): Unit = deliver(() => asked(what, path))
+  private[window] def carry(h: Handed): Unit = deliver(() => asked(h))
 
   /** As `heard`, for a launch that waits until `until` (this machine's clock, in milliseconds) and goes its own way after:
     * heard too near that, or after it, it is answered no and left undone. */
-  private[window] def heardBy(what: String, path: String, until: Long): Boolean =
-    System.currentTimeMillis() < until - HandOverMargin && heard(what, path)
+  private[window] def heardBy(h: Handed, until: Long): Boolean =
+    System.currentTimeMillis() < until - HandOverMargin && heard(h)
 
   // what an answer is given to reach the launch that asked before it stops waiting
   private val HandOverMargin: Long = 250L
 
   /** What another launch asks of the primary, on the app's thread: a new window (at `path`, "" the app's own start),
     * or the window acting brought forward, where one is shown: a tray's window, never shown, stays hidden, and nothing
-    * is raised (a new window opens beside it, and shows nothing of the hidden one). Whether it was done. */
-  private[window] def asked(what: String, path: String): Boolean = {
+    * is raised (a new window opens beside it, and shows nothing of the hidden one). Parameters it was told go to the app
+    * instead, where something in it hears them (`tell`): what to show for them, and in which window, is the app's. The
+    * launch's token is given to the compositor's next request, before any of it. Whether it was done. */
+  private[window] def asked(h: Handed): Boolean = {
     val showing = shown()
-    val done = what match {
-      case "raise" =>
-        if (showing) raise()
-        true
-      case "open" => (path.isEmpty || valid(path)) && open(path)
-      case _ => false
+    def token(): Unit = if (h.token.nonEmpty) everyui.Window.activation(h.token)
+    val telling = h.params.nonEmpty && takes(h) && {
+      token()
+      tell(h.params)
     }
-    everyui.scribe.info("[windows] asked to " + what + ", shown " + showing + " before and " + shown() + " after")
+    val done = telling || (h.what match {
+      case "raise" =>
+        if (showing) {
+          token()
+          raise()
+        }
+        true
+      case "open" => (h.path.isEmpty || valid(h.path)) && {
+        token()
+        open(h.path)
+      }
+      case _ => false
+    })
+    everyui.scribe.info("[windows] asked to " + (if (telling) "tell the app of " + h.params.keys.toList.sorted.mkString(", ") else h.what) + ", shown " + showing + " before and " + shown() + " after")
     done
   }
 

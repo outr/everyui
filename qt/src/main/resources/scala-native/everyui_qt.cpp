@@ -3162,7 +3162,12 @@ QPointF placed(QWidget *w, QPointF p) {
   Win *in = winAt(top);
   if (!in) return w->mapTo(top, p);
   Node *r = node(in->root);
-  return r ? w->mapTo(r->widget, p) : p;
+  if (!r) return p;
+  if (w == r->widget || r->widget->isAncestorOf(w)) return w->mapTo(r->widget, p);
+  // (the window itself, or what is in it beside its root, a root on its way in or out: through the window they share.
+  // Straight to the root Qt says "parent must be in parent hierarchy" and takes the window's own place in as well)
+  const QPointF at = w == top ? p : w->mapTo(top, p);
+  return top->isAncestorOf(r->widget) ? r->widget->mapFrom(top, at) : at;
 }
 
 std::vector<uint64_t> chainOf(QWidget *w) {

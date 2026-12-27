@@ -52,6 +52,7 @@
 #include <cmath>
 #include <memory>
 #include <QThread>
+#include <QTime>
 #include <QTimer>
 #include <QSet>
 #include <QUuid>
@@ -1592,6 +1593,10 @@ struct Kept {
   // name no texture's; its name another guest's
   enum Why { Copied, Unseeing, NoTexture, Another, Whys };
   std::atomic<int> lost[Whys] = {};
+  // (the GUI thread's: when the last was, by `clock`, whether a look for their end is set, and how many ends were said)
+  qint64 last = 0;
+  bool watched = false;
+  int ends = 0;
 };
 void saidLost(uint64_t id, const std::shared_ptr<Kept> &kept, int why, int times);
 
@@ -1754,11 +1759,10 @@ private:
     copy = 0;
   }
 
-  // one more of `why`, said the first time and then each time the count has doubled
+  // one more of `why`
   void count(int why) {
     const int times = ++kept->lost[why];
-    if ((times & (times - 1)) == 0)
-      QMetaObject::invokeMethod(qApp, [id = id, k = kept, why, times] { saidLost(id, k, why, times); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(qApp, [id = id, k = kept, why, times] { saidLost(id, k, why, times); }, Qt::QueuedConnection);
   }
 
   // the delegate's paint node: beside this one's item's node in the delegate's own, the one node there that is
@@ -1899,17 +1903,53 @@ bool lacks(const Guest *g) {
   return g->kept && (g->kept->has == Kept::Ground || (g->kept->has == Kept::Nothing && g->loaded));
 }
 
-// guest `id`'s picture lost, as `why` says, `times` times by now
+// how long a guest has to keep its picture for its losses to be said over
+constexpr int lossesOver = 60000;
+
+QElapsedTimer &lossClock() {
+  static QElapsedTimer clock = [] { QElapsedTimer t; t.start(); return t; }();
+  return clock;
+}
+
+// the time of day, for a line of the log kept with no time of its own
+QByteArray timeOfDay() { return QTime::currentTime().toString("HH:mm:ss.zzz").toLatin1(); }
+
+// guest `id`'s losses over, once none has come for a minute: said with how many there were in all, at most twenty times a
+// guest. One look at a time, set again for what is left of the minute where another came meanwhile
+void endLost(uint64_t id, const std::shared_ptr<Kept> &kept, int after) {
+  QTimer::singleShot(after, qApp, [id, kept] {
+    const qint64 since = lossClock().elapsed() - kept->last;
+    if (since < lossesOver) return endLost(id, kept, int(lossesOver - since));
+    kept->watched = false;
+    Guest *g = guests.value(id);
+    if (!g || g->kept != kept || ++kept->ends > 20) return;
+    const int copied = kept->lost[Kept::Copied], unseeing = kept->lost[Kept::Unseeing], none = kept->lost[Kept::NoTexture],
+              another = kept->lost[Kept::Another];
+    fprintf(stderr, "[everyui] %s a web guest's picture (%s, %llu) has been let go no more for a minute: %d in all (%d with "
+            "a copy drawn, %d not copied, %d no texture's, %d another guest's)\n", timeOfDay().constData(),
+            qPrintable(g->name), (unsigned long long)id, copied + unseeing + none + another, copied, unseeing, none, another);
+  });
+}
+
+// guest `id`'s picture lost, as `why` says, `times` times by now: said the first time and then each time the count has
+// doubled, and once more when they are over
 void saidLost(uint64_t id, const std::shared_ptr<Kept> &kept, int why, int times) {
   Guest *g = guests.value(id);
   if (!g || g->kept != kept) return;
+  kept->last = lossClock().elapsed();
+  if (!kept->watched) {
+    kept->watched = true;
+    endLost(id, kept, lossesOver);
+  }
+  if ((times & (times - 1)) != 0) return;
   if (why == Kept::Copied) {
-    fprintf(stderr, "[everyui] a web guest's picture (%s, %llu) was let go by Qt WebEngine as its window was given no "
-            "frame: a copy of it is drawn (%d so far)\n", qPrintable(g->name), (unsigned long long)id, times);
+    fprintf(stderr, "[everyui] %s a web guest's picture (%s, %llu) was let go by Qt WebEngine as its window was given no "
+            "frame: a copy of it is drawn (%d so far)\n", timeOfDay().constData(), qPrintable(g->name),
+            (unsigned long long)id, times);
     return;
   }
-  fprintf(stderr, "[everyui] a web guest's picture (%s, %llu) was let go while it was shown: its ground stands in until "
-          "its page draws again (%s; %d so far)\n", qPrintable(g->name), (unsigned long long)id,
+  fprintf(stderr, "[everyui] %s a web guest's picture (%s, %llu) was let go while it was shown: its ground stands in until "
+          "its page draws again (%s; %d so far)\n", timeOfDay().constData(), qPrintable(g->name), (unsigned long long)id,
           why == Kept::Unseeing ? "its window was given no frame, and it was not copied"
           : why == Kept::NoTexture ? "its name is no texture's" : "its name is another guest's", times);
 }

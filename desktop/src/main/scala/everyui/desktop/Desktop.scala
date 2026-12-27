@@ -101,6 +101,7 @@ object Desktop {
         s.setIconified(false)
         s.toFront()
       }
+      Windows.tell = params => everyui.render.Platform.toldLaunch(params)
       Windows.shown = () => Window.all.exists(w => Option(FxWindow.of(w).stage).exists(_.isShowing))
       Windows.keeping = on => everyui.tray.Tray.keeping = on
       Windows.ready(f => javafx.application.Platform.runLater(() => f()))

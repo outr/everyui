@@ -577,7 +577,16 @@ object Platform {
   def findMediaServers(seconds: Double, found: List[everyui.MediaServer] => Unit): Unit = later(() => found(Nil))
 
   /** `--name=value` on the launch, or "". */
-  def launchArg(name: String): String = Host.args.getOrElse(name, "")
+  def launchArg(name: String): String = relaunched.getOrElse(name, Host.args.getOrElse(name, ""))
+  // what later launches told the app (`--tell=`), each value in the place of the one before it
+  private var relaunched: Map[String, String] = Map.empty
+  /** A launch of the app again told its parameters (`--tell=`, `everyui.window.Windows`): whether anything here hears. */
+  private[everyui] def toldLaunch(params: Map[String, String]): Boolean = launchers.nonEmpty && {
+    relaunched = relaunched ++ params
+    launched(params)
+    true
+  }
+  /** Each launch of the running app that names what to tell it (`--tell=data --data=…`), with those parameters. */
   def onLaunch(f: Map[String, String] => Unit): () => Unit = {
     launchers = launchers :+ f
     () => launchers = launchers.filterNot(_ eq f)

@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** The system's settings pages (`everyui.SystemSettings`) on Android, opened from the activity: the app's details
   * (`App`, and `AppLocation`, as Android has no page for one app's location alone), its notifications, its "Pause app
-  * activity if unused" switch (ACTION_AUTO_REVOKE_PERMISSIONS, Android 11 and later), the device's location switch,
+  * activity if unused" switch (ACTION_AUTO_REVOKE_PERMISSIONS, Android 11 and later), the device's location switch, its default apps,
   * and one notification channel's page (`Push.openChannelSettings`). A page the device lacks (a television's settings)
   * opens the app's details instead. The answer comes as the person returns to the app. */
 object SettingsPages {
@@ -21,6 +21,7 @@ object SettingsPages {
       case SettingsPage.AppNotifications => List(notifications(activity))
       case SettingsPage.UnusedAppRestrictions => List(new Intent(Intent.ACTION_AUTO_REVOKE_PERMISSIONS, app))
       case SettingsPage.DeviceLocation => List(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+      case SettingsPage.DefaultApps => List(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
     }
   }
 
