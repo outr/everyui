@@ -24,7 +24,8 @@ import everyui.ui
   * and no frame asked of the page until F7 (`eui_web_lose`), logging `webgrow lost <1 where it had one>` and
   * `webgrow mending`; F5 has it lose the picture as F6 does but as its window is given no frame, when it is copied first,
   * logging `webgrow dropped <1 where it had one>`. `--second=<address>` puts another page, 200 by 80, in a view of its
-  * own at 300, 20 over the band. */
+  * own at 300, 20 over the band, logging `webgrow second heard <words>` for what it says. Logs `webgrow keyboard
+  * <first|second|none>` as the page that has the keyboard changes (`WebView.focusedPage`). */
 object WebGrowDemo {
   val top: Double = 120.0
   val margin: Double = 20.0
@@ -117,9 +118,12 @@ object WebGrowDemo {
       second.position.top @= 20.0
       second.size.width @= 200.0
       second.size.height @= 80.0
+      second.hear(words => Platform.log("webgrow second heard " + words))
       second.source @= arg("second")
       ui.children += second
     }
+    WebView.focusedPage.attach(page => Platform.log("webgrow keyboard " +
+      page.map(p => if (p eq view) "first" else "second").getOrElse("none")))
     view.clear @= arg("clear") == "1"
     val heard: String => Unit = words => {
       Platform.log("webgrow heard " + words)

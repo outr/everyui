@@ -1299,6 +1299,10 @@ class RenderNode(val fx: Node) {
   def setWebGround(ground: everyui.Color): Unit = ()
   // where the page has gone, what it may go to, a profile of its own (WebView.address, stopAt, fresh): no engine here
   def onWebAddress(f: String => Unit): Unit = ()
+  // whether its page has the keyboard (WebView.focusedPage): no page here to have it (an embed's guest says its own,
+  // onEmbedFocus)
+  def onWebFocus(f: () => Unit): Unit = ()
+  def webHasFocus(): Boolean = false
   def setWebStopAt(f: Option[String => Boolean]): Unit = ()
   def setWebFresh(on: Boolean, refused: String => Unit): Unit = ()
   // ---- a rich document's editing surface: none here yet (Platform.richEditing); the editor edits its Markdown ----
@@ -2834,7 +2838,7 @@ object Platform {
 
   /** `--freeze=<seconds>`: step the animation that far on a virtual clock and stop (tools/check.sh). Negative when
     * absent. */
-  def freezeSeconds(): Double = Host.freeze
+  def freezeSeconds(): Double = if (launchWords("freeze")) Host.freeze else -1.0
 
   /** No other apps to know of here. */
   def installedApps(ids: List[String]): List[String] = Nil
@@ -2843,7 +2847,17 @@ object Platform {
   def findMediaServers(seconds: Double, found: List[everyui.MediaServer] => Unit): Unit = later(() => found(Nil))
 
   /** `--name=value` on the launch, or "". */
-  def launchArg(name: String): String = relaunched.getOrElse(name, Host.args.getOrElse(name, ""))
+  def launchArg(name: String): String =
+    if (!launchWords(name)) "" else relaunched.getOrElse(name, Host.args.getOrElse(name, ""))
+
+  /** Which of the words a launch says count, by name (`path`, `debug`, the app's own), for `launchArg`, `onLaunch` and what
+    * EveryUI itself reads (`freeze`, `debug` and the rest): every one until the app says otherwise, once, as the first
+    * thing it does. The desktop's own options (`Desktop.launch`'s) are not
+    * among them: they are read as it starts, from the command line alone. (0.1.126)
+    *
+    * {{{ Platform.launchWords = name => name == "path" || name == "data" }}} */
+  var launchWords: String => Boolean = _ => true
+
   // what later launches told the app (`--tell=`), each value in the place of the one before it
   private var relaunched: Map[String, String] = Map.empty
   /** A launch of the app again told its parameters (`--tell=`, `everyui.window.Windows`): whether anything here hears. */
@@ -2860,7 +2874,11 @@ object Platform {
     () => launchers = launchers.filterNot(_ eq f)
   }
 
-  def launched(params: Map[String, String]): Unit = launchers.foreach(f => f(params))
+  /** The launch told, with those of its parameters that count (`launchWords`); not one that says nothing else. */
+  def launched(params: Map[String, String]): Unit = {
+    val counted = params.filter(p => launchWords(p._1))
+    if (counted.nonEmpty || params.isEmpty) launchers.foreach(f => f(counted))
+  }
 
   private var launchers: List[Map[String, String] => Unit] = Nil
 

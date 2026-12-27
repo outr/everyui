@@ -352,6 +352,23 @@ class RenderNode(made: View) {
 
   /** Told the page's address as each navigation of its top document commits (WebView.address). */
   def onWebAddress(f: String => Unit): Unit = if (webSandbox != null) webSandbox.addressed = f
+  /** Told as the page takes the keyboard or loses it (WebView.focusedPage). */
+  def onWebFocus(f: () => Unit): Unit = webKeyed = f
+  /** Whether its page has the keyboard: its view has the window's focus (which `Nodes.dress` keeps from it, the keys
+    * being the app's), and the window the system's. */
+  def webHasFocus(): Boolean = view match {
+    case w: android.webkit.WebView => !webReleased && w.hasFocus && Platform.windowFocused()
+    case _ => false
+  }
+  /** Said by the page's view as it takes the focus (`has`) or loses it; the window's own coming and going, which leave a
+    * view's focus as it is, are heard while it has it. */
+  private[render] def webFocus(has: Boolean): Unit = {
+    webWindow.foreach(stop => stop())
+    webWindow = if (has && !webReleased) List(Platform.onFocus(() => webKeyed()), Platform.onBlur(() => webKeyed())) else Nil
+    webKeyed()
+  }
+  private var webKeyed: () => Unit = () => ()
+  private var webWindow: List[() => Unit] = Nil
   /** Asked of each address the page's top document is about to go to, on the main thread (WebView.stopAt; PageClient). */
   def setWebStopAt(f: Option[String => Boolean]): Unit = if (Hop.offThread) Hop(() => setWebStopAt(f))
     else if (webSandbox != null) webSandbox.stopAt = f
@@ -463,6 +480,8 @@ class RenderNode(made: View) {
     webListener = _ => ()
     webReplier = (_, _) => ()
     webDownload = _ => ()
+    webKeyed = () => ()
+    webFocus(false)
     if (webSandbox != null) {
       webSandbox.painted = () => ()
       webSandbox.loaded = () => ()
@@ -3753,6 +3772,8 @@ object Nodes {
     // the keys are the app's: a page that took them would swallow the remote
     view.setFocusable(false)
     view.setFocusableInTouchMode(false)
+    // and where an app gives them to it all the same, said (WebView.focusedPage)
+    view.setOnFocusChangeListener((_, has) => node.webFocus(has))
     // laid out at its own CSS pixels and shrunk back, so a CSS pixel of the page is a unit of the app's (EmbedView.scaleOf)
     Host.shrinkPage(view)
     // in the window while the screen is tinted (Host.tintPages)
@@ -4822,8 +4843,22 @@ object Platform {
   def freezeSeconds(): Double = Host.freeze
 
   /** `--es name value` on the launch intent (or `--ei`, `--ez`: any extra that is text, a number or a Boolean, as
-    * text), its data as "data" (`LaunchParams`), or "". */
-  def launchArg(name: String): String = launchParams(Host.activity.getIntent).getOrElse(name, "")
+    * text), its data as "data" (`LaunchParams`), or "", as for a word `launchWords` says does not count. */
+  def launchArg(name: String): String =
+    LaunchParams.counted(launchParams(Host.activity.getIntent), launchWords).getOrElse(name, "")
+
+  /** Which of the words a launch says count, by name (`path`, `data`, `debug`, the app's own), for `launchArg`, `onLaunch`
+    * and what EveryUI itself reads (`freeze`, `viewport`, `debug` and the rest): every one until the app says otherwise.
+    * Any app can launch this one with words of its own, and so can a page's `intent:` link, so a release says which it
+    * answers. The activity reads some before the app runs: there it is `EveryUIActivity.launchWords`, overridden, that
+    * says so, and sets this. (0.1.126)
+    *
+    * {{{
+    *   class MainActivity extends EveryUIActivity {
+    *     override def launchWords: String => Boolean = name => name == "path" || name == "data"
+    *   }
+    * }}} */
+  @volatile var launchWords: String => Boolean = _ => true
 
   /** What `intent` says to the app (`LaunchParams.of`): its extras that are text, numbers or Booleans, and its data.
     * An extra that cannot be read (a Parcelable of a class this process does not have) is left out. */
@@ -4848,8 +4883,11 @@ object Platform {
     () => launchers = launchers.filterNot(_ eq f)
   }
 
-  /** Said by the activity for a new intent's string extras. */
-  def launched(params: Map[String, String]): Unit = if (params.nonEmpty) launchers.foreach(f => f(params))
+  /** Said by the activity for a new intent's string extras: those that count (`launchWords`), where any do. */
+  def launched(params: Map[String, String]): Unit = {
+    val counted = LaunchParams.counted(params, launchWords)
+    if (counted.nonEmpty) launchers.foreach(f => f(counted))
+  }
 
   private var launchers: List[Map[String, String] => Unit] = Nil
 

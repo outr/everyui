@@ -34,8 +34,74 @@ class WebAppActionsSpec extends AnyWordSpec with Matchers {
       worker should include("tell(open, { everyui: 'act', id: chosen.id, message, text });")
       // (words typed in the notification bring no window forward, as a background button does not)
       worker should include("return chosen.background || text !== null ? undefined : open.focus();")
-      worker should include("at.searchParams.set('everyui-action', chosen.id);")
-      worker should include("at.searchParams.set('everyui-push', JSON.stringify(message));")
+      worker should include("return openPressed(at, 'everyui-press', { everyui: 'act', id: chosen.id, message, text });")
+    }
+    "keep a choice for the page it opens, its address naming it and saying nothing of it" in {
+      val out = Files.createTempDirectory("webapp-press").toFile
+      Files.write(new File(out, "sw.js").toPath, worker.getBytes(UTF_8))
+      Files.write(new File(out, "harness.js").toPath,
+        """const handlers = {};
+          |const log = [];
+          |const store = new Map([['onlyFor', 's-1'], ['everyui-press:old', { pressedAt: 1 }]]);
+          |let broken = false;
+          |const later = (r, result) => { setTimeout(() => { r.result = result; if (r.onsuccess) r.onsuccess({ target: r }); }, 0); return r; };
+          |const cursor = () => {
+          |  const keys = [...store.keys()];
+          |  const r = {};
+          |  const next = i => later(r, i < keys.length ? { value: store.get(keys[i]), delete: () => store.delete(keys[i]),
+          |    continue: () => next(i + 1) } : null);
+          |  return next(0);
+          |};
+          |global.self = {
+          |  addEventListener: (kind, f) => { handlers[kind] = f; },
+          |  crypto: require('crypto').webcrypto,
+          |  indexedDB: { open: () => {
+          |    if (broken) throw new Error('refused');
+          |    return later({}, { close: () => {}, transaction: () => {
+          |      const change = { objectStore: () => ({ openCursor: cursor, put: (v, k) => store.set(k, v) }) };
+          |      setTimeout(() => change.oncomplete(), 20);
+          |      return change;
+          |    } });
+          |  } },
+          |  location: { origin: 'https://app.test' },
+          |  registration: { scope: 'https://app.test/', showNotification: () => Promise.resolve() },
+          |  clients: { matchAll: () => Promise.resolve([]), claim: () => Promise.resolve(),
+          |    openWindow: u => { log.push('open ' + u); return Promise.resolve({ postMessage: d => log.push('told ' + d.id + ' ' + d.text) }); } }
+          |};
+          |console.warn = () => {};
+          |global.caches = { open: () => Promise.resolve({ add: () => Promise.resolve() }), keys: () => Promise.resolve([]) };
+          |require('./sw.js');
+          |const click = (action, reply) => new Promise(done => {
+          |  const waits = [];
+          |  handlers.notificationclick({ action, reply, notification: { close: () => {}, data: { title: 'Rent', path: '/chats/42',
+          |    actions: [{ id: 'approve', label: 'Approve' }, { id: 'reply', label: 'Reply', input: true }] } },
+          |    waitUntil: p => waits.push(p) });
+          |  Promise.all(waits).then(done);
+          |});
+          |(async () => {
+          |  await click('approve');
+          |  await click('reply', 'Yes, at noon');
+          |  for (const [k, v] of store) if (v.id) log.push(k + ' ' + v.id + ' ' + v.message.title + ' ' + v.text);
+          |  log.push(store.get('onlyFor') + ' ' + store.has('everyui-press:old'));
+          |  broken = true;
+          |  await click('approve');
+          |  console.log(log.join('\n'));
+          |})();
+          |""".stripMargin.getBytes(UTF_8))
+      val node = new ProcessBuilder("node", "harness.js").directory(out).redirectErrorStream(true).start()
+      val printed = new String(node.getInputStream.readAllBytes(), UTF_8).trim
+      node.waitFor() shouldBe 0
+      val lines = printed.split("\n").toList
+      val opened = lines.take(2).map(_.stripPrefix("open https://app.test/chats/42?everyui-press="))
+      opened.foreach(_ should fullyMatch regex "[0-9a-f]{32}")
+      opened.distinct.size shouldBe 2
+      lines.drop(2) shouldBe List(
+        "everyui-press:" + opened(0) + " approve Rent null",
+        "everyui-press:" + opened(1) + " reply Rent Yes, at noon",
+        // who is signed in left alone, and a press nobody came for let go
+        "s-1 false",
+        // nowhere to keep it: the window opened is told, its address saying nothing
+        "open https://app.test/chats/42", "told approve null")
     }
     "hand a data push to a window of the app, in sight or not, and show nothing" in {
       worker should include("'channelImportance', 'format',\n  'noticeIcon', 'noticeColor', 'noticePicture', 'noticeConversation',")

@@ -124,6 +124,7 @@ object Notices {
       .getOrElse(new Intent(Intent.ACTION_MAIN).setPackage(context.getPackageName))
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
       .putExtra("everyui.notice", key)
+    LaunchSeal.seal(context, launch)
     // whom its actions are for: heard after another has signed in here, they run nothing (BackgroundAccess)
     val mark = PushAccess.kept
     val pressed = notice.tap match {

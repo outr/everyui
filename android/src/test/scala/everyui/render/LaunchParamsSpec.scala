@@ -8,6 +8,26 @@ import org.scalatest.wordspec.AnyWordSpec
   * activities made anew in a running process are told of their intent, Voidcraft's warm launch with an extra having
   * reached the app's activity and nothing reading it. */
 class LaunchParamsSpec extends AnyWordSpec with Matchers {
+  "What EveryUI says to itself in an intent" should {
+    "be read only where this installation sealed it" in {
+      val names = Set("path", "open", "everyui.seal", "everyui.push", "everyui.push.action")
+      LaunchParams.dropped(names, trusted = true) shouldBe Set("everyui.seal")
+      LaunchParams.dropped(names, trusted = false) shouldBe Set("everyui.seal", "everyui.push", "everyui.push.action")
+      LaunchParams.dropped(Set("path", "open"), trusted = false) shouldBe Set.empty
+    }
+  }
+
+  "The words that count" should {
+    "be the app's to say, but for EveryUI's own and the path of its own tap" in {
+      val said = Map("path" -> "/a", "debug" -> "all", "open" -> "x")
+      LaunchParams.counted(said, _ => true) shouldBe said
+      LaunchParams.counted(said, n => n == "path" || n == "data") shouldBe Map("path" -> "/a")
+      LaunchParams.counted(said, _ => false) shouldBe Map.empty
+      LaunchParams.counted(said + ("everyui.widget" -> "true"), _ => false) shouldBe
+        Map("path" -> "/a", "everyui.widget" -> "true")
+    }
+  }
+
   "An intent's parameters" should {
     "be its text, numbers and Booleans as text" in {
       LaunchParams.of(Map("open" -> "/settings", "count" -> 3, "big" -> 5000000000L, "on" -> true, "ratio" -> 0.5,

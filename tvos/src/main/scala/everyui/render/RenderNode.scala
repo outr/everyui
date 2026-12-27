@@ -214,6 +214,9 @@ class RenderNode(val sg: SGNode) {
   def onWebLoaded(f: () => Unit): Unit = uiWebOnLoaded(sg, f)
   /** Told the page's address as each navigation commits (WebView.address). */
   def onWebAddress(f: String => Unit): Unit = uiWebOnAddress(sg, f)
+  // whether its page has the keyboard (WebView.focusedPage): not said by iOS's WebKit view, and no page on an Apple TV
+  def onWebFocus(f: () => Unit): Unit = ()
+  def webHasFocus(): Boolean = false
   /** Asked of each address the page is about to go to: true, and it does not (WebView.stopAt). */
   def setWebStopAt(f: Option[String => Boolean]): Unit = uiWebStopAt(sg, f.nonEmpty, f.getOrElse((_: String) => false))
   /** The page in a data store of its own, never written to the disk (WebView.fresh); WebKit always has one to give. */
@@ -1449,7 +1452,14 @@ object Platform {
   def findMediaServers(seconds: Double, found: List[everyui.MediaServer] => Unit): Unit = later(() => found(Nil))
 
   /** `--name=value` on the launch, or "". */
-  def launchArg(name: String): String = uiLaunchArg(name)
+  def launchArg(name: String): String = if (launchWords(name)) uiLaunchArg(name) else ""
+
+  /** Which of the words a launch says count, by name (`path`, `debug`, the app's own), for `launchArg`, `onLaunch` and what
+    * EveryUI itself reads (`freeze`, `debug` and the rest): every one until the app says otherwise, once, as the first
+    * thing it does. Its own options are not among them: they are read as it starts. (0.1.126)
+    *
+    * {{{ Platform.launchWords = name => name == "path" || name == "data" }}} */
+  var launchWords: String => Boolean = _ => true
 
   /** Each launch that reaches the app once it is running, with what it was launched with (a Roku's resume or deep
     * link, an Android intent). Nothing launches a running app again here, so it is never called. */
@@ -1458,7 +1468,11 @@ object Platform {
     () => launchers = launchers.filterNot(_ eq f)
   }
 
-  def launched(params: Map[String, String]): Unit = launchers.foreach(f => f(params))
+  /** The launch told, with those of its parameters that count (`launchWords`); not one that says nothing else. */
+  def launched(params: Map[String, String]): Unit = {
+    val counted = params.filter(p => launchWords(p._1))
+    if (counted.nonEmpty || params.isEmpty) launchers.foreach(f => f(counted))
+  }
 
   private var launchers: List[Map[String, String] => Unit] = Nil
 

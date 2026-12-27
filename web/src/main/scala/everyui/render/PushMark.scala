@@ -10,7 +10,7 @@ import scala.scalajs.js
   * it for each push that names who it is for. None where nothing is kept or it cannot be read, so such a push is then
   * dropped. (0.1.107) */
 private[render] object PushMark {
-  private val store = "kept"
+  val store = "kept"
 
   /** `mark` kept, "" forgetting it, and `done` once the browser has it on disk (`durability: "strict"`, where it knows
     * that), with whether it was written. */
@@ -60,7 +60,8 @@ private[render] object PushMark {
       catch { case _: Throwable => answer("") }
   }
 
-  private def open(got: Option[js.Dynamic] => Unit): Unit = try {
+  /** The store opened, made where it is not there yet; None where the browser has none. */
+  def open(got: Option[js.Dynamic] => Unit): Unit = try {
     val asked = dom.window.asInstanceOf[js.Dynamic].indexedDB.open("everyui-push", 1)
     asked.onupgradeneeded = (_: js.Any) => asked.result.createObjectStore(store)
     asked.onsuccess = (_: js.Any) => got(Some(asked.result))

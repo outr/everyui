@@ -23,6 +23,10 @@ trait WebPage {
   def onLoaded(f: () => Unit): Unit
   /** Told the page's address as each navigation of its top document commits (WebView.address). */
   def onAddress(f: String => Unit): Unit
+  /** Told as the page takes the keyboard or loses it, the window's own focus going among it (WebView.focusedPage). */
+  def onFocus(f: () => Unit): Unit
+  /** Whether it has it now. */
+  def focused: Boolean
   /** Asked of each navigation of its top document before it is made, true for one the app takes (WebView.stopAt). */
   def stopAt(f: Option[String => Boolean]): Unit
   /** The page in a profile of its own, in memory and gone after it (WebView.fresh), or in the shared one. */

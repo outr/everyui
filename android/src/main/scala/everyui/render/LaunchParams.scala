@@ -14,6 +14,24 @@ private[everyui] object LaunchParams {
     * recent apps with the intent it was first launched with. */
   val fromHistory: Int = 0x00100000
 
+  /** The extra that seals an intent as EveryUI's own (`LaunchSeal`), which nothing past the activity sees. */
+  val sealKey: String = "everyui.seal"
+
+  /** Whether an extra is EveryUI's own word: a notification's, a widget's, a tile's. */
+  def ours(name: String): Boolean = name.startsWith("everyui.")
+
+  /** The extras of an intent that the activity never reads: its seal, and where it was not `trusted` (sealed by this
+    * installation) every one of EveryUI's own words. The rest are the launch's, whoever made it. */
+  def dropped(names: Set[String], trusted: Boolean): Set[String] =
+    names.filter(n => n == sealKey || (!trusted && ours(n)))
+
+  /** The parameters that count: those `counts` (`Platform.launchWords`) says do, and EveryUI's own words, sealed as they
+    * are, with the path one of its own taps goes to. */
+  def counted(params: Map[String, String], counts: String => Boolean): Map[String, String] = {
+    val own = params.keys.exists(ours)
+    params.filter(p => ours(p._1) || (own && p._1 == "path") || counts(p._1))
+  }
+
   /** An intent's parameters: each extra that is text (a String or any CharSequence), a number, a Boolean or a Char,
     * as text (`am start --es`, `--ei`, `--ez`), and its data under `dataKey` where it has any and no extra is named
     * so. Anything else an extra holds (a Bundle, an array, a Parcelable) is EveryUI's or the system's, and left out. */

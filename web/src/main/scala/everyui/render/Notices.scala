@@ -22,8 +22,8 @@ import scala.scalajs.js
   * `{everyui: "notice-act", notice, path, run, name, args}`: one that opens the app goes to its path in the window told
   * (`ScreenManager.go`), which the worker brings forward, and one that runs an action runs the app's
   * `BackgroundApp.onNoticeAction` with the notice's tag, the window left where it is. With no window of the app open,
-  * the worker opens the app at the path, or with `everyui-notice-action` in its address, which the page runs as it
-  * registers its BackgroundApp (`BackgroundAccess.registered`). */
+  * the worker opens the app at the path, or, for an action, keeps it for the page it opens (`KeptPress`), which runs it
+  * as it registers its BackgroundApp (`BackgroundAccess.registered`). */
 object Notices {
   private def window: js.Dynamic = dom.window.asInstanceOf[js.Dynamic]
   private def workers: js.Dynamic = dom.window.navigator.asInstanceOf[js.Dynamic].serviceWorker

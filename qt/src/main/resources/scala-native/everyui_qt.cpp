@@ -1827,10 +1827,22 @@ void restyle(uint64_t id) {
   }
 }
 
+bool inEmbed(QWidget *w);
+
+// a page or an embed's guest about to be hidden with the keys: they go to its window's root, as a browser's go to the
+// page where a focused frame is hidden. Left to it, Qt hands them to the next widget that takes any: another page
+void takeKeysFrom(QWidget *hiding, uint64_t id) {
+  QWidget *had = hiding->window()->focusWidget();
+  if (!had || !inEmbed(had) || (had != hiding && !hiding->isAncestorOf(had))) return;
+  if (Win *w = winOf(id); w && node(w->root) && node(w->root)->widget != hiding)
+    node(w->root)->widget->setFocus(Qt::OtherFocusReason);
+}
+
 void applyVisible(uint64_t id) {
   Node *n = node(id);
   if (!n || (!n->parent && !n->top)) return;
   if (n->widget->isHidden() == shown(*n)) motionsLater();   // (what moves in it runs or rests)
+  if (!n->widget->isHidden() && !shown(*n)) takeKeysFrom(n->widget, id);
   n->widget->setVisible(shown(*n));
   if (Node *p = node(n->parent); p && !p->top && p->kind == EUI_BOX && !p->clip) place(n->parent);
   if (n->shadow.on || n->ring.isValid()) if (Node *p = node(n->parent)) p->widget->update();

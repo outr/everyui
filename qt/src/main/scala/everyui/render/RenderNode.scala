@@ -226,6 +226,9 @@ class RenderNode(val sg: Long, val kind: Int) {
   def onWebFrameMessage(f: Option[(String, String) => Unit]): Unit = webPage.foreach(_.onFrames(f))
   def onWebDownload(f: everyui.component.WebDownload => Unit): Unit = webPage.foreach(_.onDownload(f))
   def onWebAddress(f: String => Unit): Unit = webPage.foreach(_.onAddress(f))
+  // whether its page has the keyboard (WebView.focusedPage), told as the engine's view takes the focus or loses it
+  def onWebFocus(f: () => Unit): Unit = webPage.foreach(_.onFocus(f))
+  def webHasFocus(): Boolean = webPage.exists(_.focused)
   def setWebStopAt(f: Option[String => Boolean]): Unit = webPage.foreach(_.stopAt(f))
   // (Qt WebEngine always has a profile to give: `refused` is never told)
   def setWebFresh(on: Boolean, refused: String => Unit): Unit = webPage.foreach(_.fresh(on))

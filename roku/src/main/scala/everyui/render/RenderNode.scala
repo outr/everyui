@@ -283,6 +283,9 @@ class RenderNode(val sg: SGNode) {
   def setWebGround(ground: everyui.Color): Unit = ()
   // where the page has gone, what it may go to, a profile of its own (WebView.address, stopAt, fresh): no engine here
   def onWebAddress(f: String => Unit): Unit = ()
+  // whether its page has the keyboard (WebView.focusedPage): no page here to have it
+  def onWebFocus(f: () => Unit): Unit = ()
+  def webHasFocus(): Boolean = false
   def setWebStopAt(f: Option[String => Boolean]): Unit = ()
   def setWebFresh(on: Boolean, refused: String => Unit): Unit = ()
   // ---- a rich document's editing surface: none here yet (Platform.richEditing); the editor edits its Markdown ----
@@ -1045,7 +1048,11 @@ object Platform {
     () => launchers = launchers.filterNot(_ eq f)
   }
 
-  def launched(params: Map[String, String]): Unit = launchers.foreach(f => f(params))
+  /** The launch told, with those of its parameters that count (`launchWords`); not one that says nothing else. */
+  def launched(params: Map[String, String]): Unit = {
+    val counted = params.filter(p => launchWords(p._1))
+    if (counted.nonEmpty || params.isEmpty) launchers.foreach(f => f(counted))
+  }
 
   private var launchers: List[Map[String, String] => Unit] = Nil
 
@@ -1610,7 +1617,15 @@ object Platform {
 
   /** What the channel was launched with (`/launch/dev?name=value` over ECP), else `pkg:/<name>.txt` in the channel (a test
     * sideload adds it, `roku-install --add name=value`), or "". */
-  def launchArg(name: String): String = uiLaunchArg(name)
+  def launchArg(name: String): String = if (launchWords(name)) uiLaunchArg(name) else ""
+
+  /** Which of the words a launch says count, by name (`path`, `debug`, the app's own), for `launchArg`, `onLaunch` and what
+    * EveryUI itself reads (`freeze`, `debug` and the rest): every one until the app says otherwise, once, as the first
+    * thing it does. What the runtime itself reads as the channel starts (`viewport`,
+    * `freeze`) is not among them. (0.1.126)
+    *
+    * {{{ Platform.launchWords = name => name == "path" || name == "data" }}} */
+  var launchWords: String => Boolean = _ => true
 
   /** Which of `ids`, Roku channel ids, are installed on this Roku. */
   def installedApps(ids: List[String]): List[String] =

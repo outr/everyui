@@ -565,7 +565,7 @@ object Platform {
   private var scaled = false
 
   /** `--freeze=<seconds>`: step the animation that far on a virtual clock and stop. Negative when absent. */
-  def freezeSeconds(): Double = Host.freeze
+  def freezeSeconds(): Double = if (launchWords("freeze")) Host.freeze else -1.0
   /** The frozen frame is complete: with `--screenshot=`, saved as a PNG, and the app ends. */
   def frozen(): Unit = if (Host.screenshot.nonEmpty) later(() => {
     val saved = Abi.eui_screenshot(Host.screenshot)
@@ -577,7 +577,17 @@ object Platform {
   def findMediaServers(seconds: Double, found: List[everyui.MediaServer] => Unit): Unit = later(() => found(Nil))
 
   /** `--name=value` on the launch, or "". */
-  def launchArg(name: String): String = relaunched.getOrElse(name, Host.args.getOrElse(name, ""))
+  def launchArg(name: String): String =
+    if (!launchWords(name)) "" else relaunched.getOrElse(name, Host.args.getOrElse(name, ""))
+
+  /** Which of the words a launch says count, by name (`path`, `debug`, the app's own), for `launchArg`, `onLaunch` and what
+    * EveryUI itself reads (`freeze`, `debug` and the rest): every one until the app says otherwise, once, as the first
+    * thing it does. The desktop's own options (`QtDesktop.launch`'s) are not
+    * among them: they are read as it starts, from the command line alone. (0.1.126)
+    *
+    * {{{ Platform.launchWords = name => name == "path" || name == "data" }}} */
+  var launchWords: String => Boolean = _ => true
+
   // what later launches told the app (`--tell=`), each value in the place of the one before it
   private var relaunched: Map[String, String] = Map.empty
   /** A launch of the app again told its parameters (`--tell=`, `everyui.window.Windows`): whether anything here hears. */
@@ -591,7 +601,11 @@ object Platform {
     launchers = launchers :+ f
     () => launchers = launchers.filterNot(_ eq f)
   }
-  def launched(params: Map[String, String]): Unit = launchers.foreach(f => f(params))
+  /** The launch told, with those of its parameters that count (`launchWords`); not one that says nothing else. */
+  def launched(params: Map[String, String]): Unit = {
+    val counted = params.filter(p => launchWords(p._1))
+    if (counted.nonEmpty || params.isEmpty) launchers.foreach(f => f(counted))
+  }
   private var launchers: List[Map[String, String] => Unit] = Nil
 
   /** The window closed and the loop ended: the process ends once `main` returns. Its windows closing so keep what the

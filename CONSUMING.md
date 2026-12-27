@@ -6687,10 +6687,12 @@ path, or as the app starts at it), and by `BackgroundApp.onPushAction` for a bac
   `Push.received` with its buttons, to show its own way.
 - **Web**: the service worker shows them as the notification's actions (a browser may show fewer than three: Chrome
   shows two). A choice is told to an open window of the app, brought forward unless the button runs in the
-  background; with none open the app opens at the button's path with the choice in its address (`everyui-action`,
-  `everyui-push`), which `Push` reads as it starts and takes out of the address. A page runs nothing with no window
-  open, so a background button opens the app there.
+  background; with none open the app opens at the button's path, and `Push` hears the choice as it starts, from where
+  the worker kept it: the address holds only a random name for it, good once (0.1.126). A page runs nothing with no
+  window open, so a background button opens the app there.
 - **Desktop, Roku, Apple TV**: no push, so no buttons.
+
+`PushAction.launched` says that the button started the app, which was closed (0.1.126).
 
 `demo=platform` allows notifications, subscribes (`vapid=<public key>`), and shows what arrives or is tapped.
 `demo=background` delivers a reminder and an approval with buttons on Android, as the push service would.
@@ -7474,9 +7476,8 @@ Platform.showNotice(Notice(sender, preview, tag = "conversation:" + id), () => o
     handed back by the worker to the window that showed the notice (else the app's window most recently in front):
     `OpenApp(path)` brings it forward and goes to `path` in its screens (`ScreenManager.go`), `RunAction(name, args)`
     runs the app's `BackgroundApp.onNoticeAction(tag, name, args)` without bringing it forward. With no window of the
-    app open, `OpenApp` opens the app at its path, and `RunAction` opens it with `everyui-notice-action` in its address,
-    which the page runs, and takes out of its address, as the app registers its BackgroundApp (`Background.register`,
-    as it starts). Rebuild with this `WebApp.write` for the buttons: an older `sw.js` shows them and answers a tap as a
+    app open, `OpenApp` opens the app at its path, and `RunAction` opens it and is run as the app registers its
+    BackgroundApp (`Background.register`, as it starts), from where the worker kept it (0.1.126). Rebuild with this `WebApp.write` for the buttons: an older `sw.js` shows them and answers a tap as a
     click.
   - **Android.** Each importance is a channel the person can quieten or turn off apart: `Default` on the notifications'
     own ("everyui.push", "Notifications"), `Low` on "everyui.push.low" ("Quiet notifications"), `Min` on
@@ -12433,6 +12434,40 @@ Platform.onLaunch(params => params.get("open").foreach(path => App.openLink(path
   launches are handed to nobody.
 - **Web, Apple TV**: nothing launches a running app again, so it is never called.
 
+### What a launch may say (0.1.126)
+
+Anyone can write a link to a web app, and any app on an Android phone can start another, as a page's `intent:` link
+can, with words of its own. So what a launch says is a stranger's until the app has checked it, and a release says which
+words it answers, once, before anything reads one:
+
+```scala
+Platform.launchWords = name => name == "path" || name == "data"   // the first line of main
+```
+
+That goes for `launchArg`, `onLaunch` and the words EveryUI reads itself (`debug` and its kin, `freeze`, `viewport`, `perf`,
+`perfCounters`, `fps`, `marks`, `hops`, `motionLog`, `idleAudit`, `focusAudit`, `mediaReleaseMs`, `mediaReleaseStall`): one that does
+not count reads as "". All of them count by default. On Android some are read before `main` runs, so the rule is the
+activity's, and covers the rest from there:
+
+```scala
+class MainActivity extends EveryUIActivity {
+  override def launchWords: String => Boolean = name => name == "path" || name == "data"
+}
+```
+
+The desktop's own options (`--remote`, `--maximized` and the others of `Desktop.launch`) are not among them, nor are a
+Roku's `viewport` and `freeze`, which its runtime reads as the channel starts. The categories a web page keeps in its own
+storage (`localStorage["everyui.debug"]`) still turn debugging on: no link can write there.
+
+A notification's tap, its buttons, a reply typed into one, a widget's, a tile's and a conversation's shortcut need no
+rule: EveryUI's own intents on Android carry a secret of this installation, and the extras named `everyui.` of any
+other are not read, which leaves a plain launch to its `path`. So do those made before an update to 0.1.126: a button on
+a notification still showing from then opens the app and is not heard. On the web a press is heard only from the app's
+service worker, never from an address; rebuild `sw.js` with this `WebApp.write` (one pressed through the old worker, as
+the new page is first opened, is not heard either). One thing cannot be told from a forgery: the tap of a notification
+Android itself showed for a Firebase *notification* message, which Google's code makes. It reaches `Push.opened` alone,
+never a button, and a server that sends data messages has none.
+
 `demo=launch` logs the launch it started with and each later one (`[ui] launch: later open=/settings | launchArg
 open=/settings`).
 
@@ -13439,6 +13474,28 @@ A YouTube embed (`https://www.youtube.com/embed/<id>`) loaded as the view's own 
 ("Error 153") on iOS, as it is wherever the request carries no referrer: show it from a page of the app's own server
 that holds the embed (`/yt-embed?v=...`, as above), and add `playsinline=1` to the embed's address, which an iPhone
 needs to play it in its box rather than full screen.
+
+**Whether a page has the keyboard (0.1.126).** Someone typing in a WebView's page is heard by nothing of the app's: its
+keys are its own, so `Focus.activity` does not change, and `Platform.onBlur` says nothing, as the window is still theirs.
+`WebView.focusedPage` (a `Val[Option[WebView]]`) is the view whose page has the keyboard, and a view's `pageFocused` (a
+`Val[Boolean]`) whether that is it; `focused` is EveryUI's own focus, as on any component. Ask before putting something
+in front of a person:
+
+```scala
+if (WebView.focusedPage().isEmpty) bringToFront(tab) else waiting @= Some(tab)
+```
+
+It is None while the app's window has not the system's focus, the view again as it is back, and None as the view is
+hidden, leaves the window or is taken apart. Going from one page to another it may be None for a moment.
+
+- **Web**: the view's frame is the document's `activeElement`. A page of another origin, or a sandboxed one, keeps two
+  changes from the app, which hears of them as the pointer next goes over the app's own page: the focus going straight
+  from its frame to another's (the first is said meanwhile), and the browser's window left for another while the page is
+  focused. For the second ask `Platform.windowFocused()` as well, which is true to the moment.
+- **Qt** (with everyui-qt-web): Qt WebEngine's view has the focus.
+- **Android**: always None as EveryUI makes the view, since the keys are the app's and a page is not given them; an app
+  that makes the platform's view focusable itself has it said.
+- **iOS**: always None, as WebKit's view does not say. The JavaFX desktop, a Roku and an Apple TV show no page: None.
 
 `sandbox` (`Prop[Option[Set[String]]]`, `None` by default: no sandbox, as before) keeps a page apart from the app, as
 an iframe's `sandbox` attribute does: `Some(flags)` allows only the iframe flags it names, `Some(Set())` nothing. Set

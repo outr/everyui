@@ -85,6 +85,41 @@ class WebView(bridge: String, supplied: RenderNode = null)
     at @= url
   })
 
+  // whether `WebView.focusedPage` is this, and whether `isActive` is followed for it: from the first focus on
+  private val keyed: Var[Boolean] = own(Var(false))
+  private var followed: Boolean = false
+  /** Whether its page has the keyboard: whether it is the one `WebView.focusedPage` says, which says what that means and
+    * where. Not `focused`, which is EveryUI's own focus being on the view: a page's keys are its own, and move that
+    * nowhere. (0.1.126) */
+  val pageFocused: Val[Boolean] = own(Val(keyed()))
+  this.node.onWebFocus(() => keysLooked())
+  onDispose(() => keysLooked())
+
+  // the platform asked whether the page has the keyboard, as it says that may have changed, and as the view comes on
+  // the screen, leaves it or is taken apart: one out of sight has none, whatever the platform's focus is left on
+  private def keysLooked(): Unit = {
+    val told = !takenApart && this.node.webHasFocus()
+    if (told && !followed) {
+      followed = true
+      follow(isActive, (_: Boolean) => keysLooked())
+    }
+    val has = told && isActive.get
+    if (has != keyed.get) {
+      if (has) {
+        WebView.withKeyboard.get.foreach(v => v.keysGone())
+        keyed @= true
+        // (what heard that may have hidden the view, or taken it apart)
+        if (keyed.get) WebView.withKeyboard @= Some(this)
+      } else {
+        keyed @= false
+        if (WebView.withKeyboard.get.exists(_ eq this)) WebView.withKeyboard @= None
+      }
+    }
+  }
+
+  // the keyboard is another view's page's now
+  private def keysGone(): Unit = keyed @= false
+
   // What the view shows behind its page where it is not `clear`: the theme's background until the page has painted, so
   // a view waiting on a page that is slow to come is the app's own ground and not a black hole, following the theme as
   // it changes; black once it has, as a page drawing no ground of its own (a video's letterbox) always had. A page that
@@ -258,6 +293,25 @@ object WebView {
     * the HTML of a framed page read as text (the web's frame host). 256 MiB by default; set it once, before any view
     * shows. Addresses the engine fetches itself (`https:`, a file) are not weighed. CONSUMING.md, WebView. (0.1.94) */
   @volatile var largestSource: Long = 256L * 1024L * 1024L
+
+  private val withKeyboard: Var[Option[WebView]] = Var(None)
+  /** The view whose page has the keyboard, None where none has: the person pressed in the page, or is typing in it, and
+    * the app hears neither (`Focus.activity` does not change, and `Platform.onBlur` says nothing, the window being still
+    * theirs). What an app asks before it puts something in front of them. None as well while the app's window has not the
+    * system's focus, and the view again as it has it back with the page still focused; and as the view is hidden, leaves
+    * the window or is taken apart, so none of those is held here. Going from one page to another it may be None for a
+    * moment between.
+    *
+    * On the web it is the view's frame being the document's `activeElement` while the document has the focus, and a page
+    * of another origin (or a sandboxed one) keeps two changes from the app, which then hears of them only as the pointer
+    * comes back over it: the focus going straight from its frame to another's (the first is said meanwhile), and the
+    * browser's window left for another while the page is focused (it is said still: ask `Platform.windowFocused()` too,
+    * which is true to the moment). On Qt it is Qt WebEngine's view having the focus. On Android a WebView's page is never
+    * given the keys, which are the app's, so it is None unless an app makes the platform's view focusable itself. Always
+    * None on iOS, whose WebKit view does not say, and where no engine shows a page: the JavaFX desktop, a Roku, an Apple
+    * TV, a Qt app built without everyui-qt-web. An `Embed`'s guest is not a WebView: its focus is EveryUI's (`Focus`).
+    * (0.1.126) */
+  val focusedPage: Val[Option[WebView]] = withKeyboard
 
   /** Whether what is behind a view shows through it where its page is translucent (`clear`, and the page's own ground
     * clear or with alpha), on this platform: the web, Android, iOS and Qt under either renderer. Where it does not (no

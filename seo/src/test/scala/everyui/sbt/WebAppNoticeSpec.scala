@@ -1,7 +1,6 @@
 package everyui.sbt
 
 import java.io.File
-import java.net.URLEncoder
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Files
 import org.scalatest.matchers.should.Matchers
@@ -11,7 +10,7 @@ import org.scalatest.wordspec.AnyWordSpec
   * `actions`, which the page hands the worker in the notification's data): run in Node with a page or none, each
   * click's work logged. A button that opens the app tells the window that showed the notice (else the app's window
   * most recently in front) and focuses it, or opens the app at its path; one that runs an action tells a window without
-  * bringing it forward, or opens the app with `everyui-notice-action`; a plain click is as it was. */
+  * bringing it forward, or opens the app with what was pressed kept for it; a plain click is as it was. */
 class WebAppNoticeSpec extends AnyWordSpec with Matchers {
   private val worker = WebApp.worker("abc123")
 
@@ -29,6 +28,19 @@ class WebAppNoticeSpec extends AnyWordSpec with Matchers {
           |  focus: () => { log.push('focus ' + name); return Promise.resolve(); } });
           |global.self = {
           |  addEventListener: (kind, f) => { handlers[kind] = f; },
+          |  crypto: { getRandomValues: a => a.fill(7) },
+          |  indexedDB: { open: () => {
+          |    const asked = { result: { close: () => {}, transaction: () => {
+          |      const change = { objectStore: () => ({ openCursor: () => ({}), put: (v, k) => {
+          |        delete v.pressedAt;
+          |        log.push('kept ' + k + ' ' + JSON.stringify(v));
+          |      } }) };
+          |      setTimeout(() => change.oncomplete(), 0);
+          |      return change;
+          |    } } };
+          |    setTimeout(() => asked.onsuccess(), 0);
+          |    return asked;
+          |  } },
           |  location: { origin: 'https://app.test' },
           |  registration: { scope: 'https://app.test/', getNotifications: () => Promise.resolve([]),
           |    showNotification: () => Promise.resolve() },
@@ -76,7 +88,7 @@ class WebAppNoticeSpec extends AnyWordSpec with Matchers {
       node.waitFor() shouldBe 0
       val open = """{"everyui":"notice-act","notice":"t1","path":"/x/1","run":false,"name":"","args":{}}"""
       val run = """{"everyui":"notice-act","notice":"t1","path":"","run":true,"name":"pause","args":{"n":"2"}}"""
-      val asked = URLEncoder.encode("""{"notice":"t1","name":"pause","args":{"n":"2"}}""", UTF_8)
+      val token = "07" * 16
       printed.split("\n").toList shouldBe List(
         "-- the page that showed it",
         "closed", "shower " + open, "focus shower",
@@ -87,7 +99,7 @@ class WebAppNoticeSpec extends AnyWordSpec with Matchers {
         "closed", "other " + run,
         "-- none is open",
         "closed", "open https://app.test/x/1",
-        "closed", "open https://app.test/?everyui-notice-action=" + asked,
+        "closed", "kept everyui-notice-press:" + token + " " + run, "open https://app.test/?everyui-notice-press=" + token,
         "closed", "open https://app.test/",
         "-- a path elsewhere",
         "closed", "open https://app.test/")

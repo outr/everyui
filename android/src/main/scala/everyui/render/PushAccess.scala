@@ -288,7 +288,7 @@ object PushAccess {
     // (NoticeImages): a conversation's message posted again with a reply (not `own`) adds no message to carry it
     val image = message.fetchedImage.filter(_ => conversation.isEmpty || own)
       .map(i => NoticeImages.begin(context, i, System.currentTimeMillis() + NoticePicture.budget))
-    val launch = put(launcher(context), message, None)
+    val launch = put(context, launcher(context), message, None)
     message.path.foreach(p => launch.putExtra("path", p))
     val info = context.getApplicationInfo
     // a Markdown body styled (the collapsed view its first line), its title and lines plain words: PushSpans
@@ -388,10 +388,10 @@ object PushAccess {
       val takes = b.input && !copies && !unlocking && NoticeReply.supported
       val chosen =
         if (takes || ((b.background || copies) && !unlocking && Background.supported))
-          PendingIntent.getBroadcast(context, code, chose(put(new Intent(context, classOf[BackgroundReceiver])
+          PendingIntent.getBroadcast(context, code, chose(put(context, new Intent(context, classOf[BackgroundReceiver])
             .setAction(actionIntent), message, Some(b.id)), shownAs), if (takes) NoticeReply.flags else flags)
         else {
-          val opening = chose(put(launcher(context), message, Some(b.id)), shownAs)
+          val opening = chose(put(context, launcher(context), message, Some(b.id)), shownAs)
           if (unlocking) opening.putExtra(unlockExtra, true)
           // a copy alone opens the app where it was, copying as it opens
           if (!copies || b.background) b.path.orElse(message.path).foreach(p => opening.putExtra("path", p))
@@ -532,10 +532,10 @@ object PushAccess {
 
   /** `intent` carrying `message` whole, as the keys it was sent with (and the button chosen, where one was), for
     * `actionOf` to read back. */
-  private def put(intent: Intent, message: PushMessage, button: Option[String]): Intent = {
+  private def put(context: Context, intent: Intent, message: PushMessage, button: Option[String]): Intent = {
     val fields = new Bundle
     message.fields.foreach((k, v) => fields.putString(k, v))
-    intent.putExtra("everyui.push", true).putExtra(messageExtra, fields)
+    LaunchSeal.seal(context, intent).putExtra("everyui.push", true).putExtra(messageExtra, fields)
     button.foreach(b => intent.putExtra(actionExtra, b))
     intent
   }
@@ -596,7 +596,7 @@ object PushAccess {
     * already at the path). */
   def launched(intent: Intent): Unit = if (intent != null && intent.hasExtra(actionExtra)) {
     val action = actionOf(intent)
-    if (opening(Host.activity, intent, action)) main.post(() => Push.chose(action, go = false))
+    if (opening(Host.activity, intent, action)) main.post(() => Push.chose(action.copy(launched = true), go = false))
   }
 
   /** A message as `PushService` hears it, with what a notification message says where the data does not, and nothing at

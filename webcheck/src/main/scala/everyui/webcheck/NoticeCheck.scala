@@ -20,7 +20,9 @@ import scala.concurrent.duration.DurationInt
   * silent, the default one neither; then the worker's hand-back of each button as the page hears it (a message from the
   * worker): Pause runs the app's `BackgroundApp.onNoticeAction` (ExampleBackground: "notice n-high action pause"), Open
   * takes the app to /notices/opened; and the page opened by the worker for a Pause with no window open
-  * (`everyui-notice-action` in its address) runs it as it registers its BackgroundApp, and takes it out of its address.
+  * (what was pressed kept in the store they share, and named in the address) runs it once as it registers its
+  * BackgroundApp, and takes the name out of its address, while an address that says itself what was pressed, or names
+  * what the worker did not keep, runs nothing.
   * The worker's own routing is WebAppNoticeSpec's (seo), in Node. Exits 1 where a check fails.
   *
   *   NoticeCheck <page dir> [--chrome <binary>]
@@ -141,13 +143,34 @@ object NoticeCheck extends RapidApp {
         opened <- said(b, "notices: opened at /notices/opened")
         _ = check("Open handed back takes the app to /notices/opened", opened)
         // a page the worker opened for a Pause with no window open
-        asked = URLEncoder.encode("{\"notice\":\"n-high\",\"name\":\"resume\",\"args\":{}}", UTF_8)
+        _ <- b.eval("window.__kept = false; const asked = indexedDB.open('everyui-push', 1);" +
+          "asked.onupgradeneeded = () => asked.result.createObjectStore('kept');" +
+          "asked.onsuccess = () => { const db = asked.result; const change = db.transaction('kept', 'readwrite');" +
+          "change.oncomplete = () => { db.close(); window.__kept = true; };" +
+          "change.objectStore('kept').put({ pressedAt: Date.now(), everyui: 'notice-act', notice: 'n-high', path: ''," +
+          "run: true, name: 'resume', args: {} }, 'everyui-notice-press:t1'); }; return true;")
+        kept <- DevTools.until(b.value("return window.__kept"), 10.0)(_.asBoolean)
+        _ = check("a press kept as the worker keeps it", kept.asBoolean)
+        // a link anyone could write: what it says was pressed, and a press nobody kept
+        asked = URLEncoder.encode("{\"notice\":\"n-high\",\"name\":\"forged\",\"args\":{}}", UTF_8)
         _ <- b.navigate(origin + "/?demo=notices&everyui-notice-action=" + asked)
+        unheard <- said(b, "a button told in the address not heard")
+        _ <- b.navigate(origin + "/?demo=notices&everyui-notice-press=guessed")
+        unkept <- said(b, "no such press kept, none heard")
+        _ = check("neither an address's own words nor a guessed name run anything", unheard && unkept &&
+          !b.lines.toArray.exists(_.toString.contains("action forged")))
+        _ <- b.navigate(origin + "/?demo=notices&everyui-notice-press=t1")
         resumed <- said(b, "example background: notice n-high action resume")
         address <- b.value("return location.href")
         _ = {
           check("a page opened for an action runs it as it registers its BackgroundApp", resumed)
-          check("and takes it out of its address (" + address.asString + ")", !address.asString.contains("everyui-notice-action"))
+          check("and takes it out of its address (" + address.asString + ")", !address.asString.contains("everyui-notice"))
+        }
+        _ <- b.navigate(origin + "/?demo=notices&everyui-notice-press=t1")
+        again <- DevTools.until(Task(b.lines.toArray.count(_.toString.contains("no such press kept"))), 30.0)(_ >= 2)
+        _ = {
+          check("the same name a second time runs nothing", again >= 2 &&
+            b.lines.toArray.count(_.toString.contains("notice n-high action resume")) == 1)
           check("no error in the page", !b.lines.toArray.exists(_.toString.contains("[uncaught]")))
         }
       } yield ()

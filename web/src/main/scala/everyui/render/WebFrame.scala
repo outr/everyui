@@ -40,6 +40,7 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
   private var hearsSandboxed: Boolean = false
   private var session: String = ""
   private var told: () => Unit = () => ()
+  private var keyed: () => Unit = () => ()
   private var clear: Boolean = false
   private var ground: String = "#000"
   private var flags: Option[Set[String]] = None
@@ -160,6 +161,19 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
     * and once let go, is not told. */
   def onLoaded(f: () => Unit): Unit = told = f
 
+  /** Told when its page may have taken the keyboard or lost it (`focused`), as `FrameFocus` looks. */
+  def onFocus(f: () => Unit): Unit = {
+    keyed = f
+    if (!released) FrameFocus.watch(this)
+  }
+
+  /** Whether its page has the keyboard: the frame is the app's page's focused element, and the browser's window has the
+    * system's focus (left for another, the frame stays the focused element for when it is back). */
+  def focused: Boolean = !released && (dom.document.activeElement eq frame) && dom.document.hasFocus()
+
+  /** Said by `FrameFocus`: look again. */
+  private[render] def focusLooked(): Unit = keyed()
+
   /** The frame drawn clear (`on`), so a transparent page shows what is behind it, or on its ground (`drawOn`). */
   def drawClear(on: Boolean): Unit = {
     clear = on
@@ -226,10 +240,17 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
 
   /** Done with: the page is let go (what it plays stops with it) and the app's window stops listening for it. */
   def release(): Unit = {
+    // the keys back to the app's page: kept in the frame, or with it in nothing once it goes, none would reach it
+    if (focused) {
+      frame.blur()
+      dom.window.focus()
+    }
     released = true
     dom.window.removeEventListener("message", heard)
+    FrameFocus.unwatch(this)
     hearing = _ => ()
     told = () => ()
+    keyed = () => ()
     replying = (_, _) => ()
     nestedHearing = None
     waiting = Nil
@@ -270,6 +291,8 @@ class WebFrame(val frame: html.IFrame, bridge: String) {
     w.asInstanceOf[js.Dynamic].updateDynamic(bridge)(js.Dynamic.literal(postMessage = say))
     // the mouse's back and forward buttons over it are the app's, as over the page
     NavButtons.listen(w)
+    // and its focus coming and going, which the app's own page is not always told of
+    FrameFocus.listen(w)
   }
 
   // a reply to `ask` (an object, or its JSON) goes to whatever asked, where it is this page's; anything else is heard

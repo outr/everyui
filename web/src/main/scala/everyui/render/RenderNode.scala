@@ -1297,6 +1297,9 @@ class RenderNode(val el: html.Element) {
   // where the page has gone, what it may go to, a profile of its own (WebView.address, stopAt, fresh): a frame of another
   // origin tells its page none of it, and has the browser's own cookies
   def onWebAddress(f: String => Unit): Unit = ()
+  // whether its page has the keyboard (WebView.focusedPage): its frame the page's focused element (FrameFocus)
+  def onWebFocus(f: () => Unit): Unit = if (webFrame != null) webFrame.onFocus(f)
+  def webHasFocus(): Boolean = webFrame != null && webFrame.focused
   def setWebStopAt(f: Option[String => Boolean]): Unit = ()
   def setWebFresh(on: Boolean, refused: String => Unit): Unit = ()
   def runWebScript(script: String): Unit = if (webFrame != null) webFrame.run(script)
@@ -3932,7 +3935,7 @@ object Platform {
   /** `?freeze=<seconds>` in the page URL: step the animation that far on a virtual clock and stop (tools/check.sh).
     * Negative when absent. */
   def freezeSeconds(): Double = {
-    WebFeatures.query("freeze").flatMap(_.toDoubleOption).getOrElse(-1.0)
+    launchArg("freeze").toDoubleOption.getOrElse(-1.0)
   }
 
   /** The frozen frame is complete. (tools/check.sh screenshots the page itself.) */
@@ -3947,7 +3950,16 @@ object Platform {
   /** What the app was launched with: on a TV, the parameters the system launched it with (webOS's `launchParams`, and
     * from a launch while it runs on, those of that launch, as on a Roku), else `?name=value` in the page URL; "" for a
     * name not given. How a launch chooses a demo (`demo`) and hands it a URL (`socket`). */
-  def launchArg(name: String): String = tvLaunch.flatMap(_.get(name)).orElse(WebFeatures.query(name)).getOrElse("")
+  def launchArg(name: String): String =
+    if (!launchWords(name)) "" else tvLaunch.flatMap(_.get(name)).orElse(WebFeatures.query(name)).getOrElse("")
+
+  /** Which of the words a launch says count, by name (`path`, `debug`, the app's own), for `launchArg`, `onLaunch` and what
+    * EveryUI itself reads (`freeze`, `debug` and the rest): every one until the app says otherwise, once, as the first
+    * thing it does. Anyone can write a link to a page, with words of their own in its
+    * address, so a release says which it answers. (0.1.126)
+    *
+    * {{{ Platform.launchWords = name => name == "path" || name == "data" }}} */
+  var launchWords: String => Boolean = _ => true
 
   // a TV's launch parameters, the latest launch's, or None off a TV
   private var tvLaunch: Option[Map[String, String]] = AppHosts.current.map(_.launchParams())
@@ -3970,7 +3982,11 @@ object Platform {
       later(() => f(id, p.getOrElse("mediaType", "")))))
   }
 
-  def launched(params: Map[String, String]): Unit = launchers.foreach(f => f(params))
+  /** The launch told, with those of its parameters that count (`launchWords`); not one that says nothing else. */
+  def launched(params: Map[String, String]): Unit = {
+    val counted = params.filter(p => launchWords(p._1))
+    if (counted.nonEmpty || params.isEmpty) launchers.foreach(f => f(counted))
+  }
 
   private var launchers: List[Map[String, String] => Unit] = Nil
   private var linkers: List[(String, String) => Unit] = Nil

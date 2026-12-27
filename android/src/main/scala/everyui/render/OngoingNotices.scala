@@ -112,6 +112,7 @@ object OngoingNotices {
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
       .putExtra("path", path)
       .putExtra(BackgroundAccess.openedExtra, true)
+    LaunchSeal.seal(context, launch)
     cancel.foreach(c => launch.putExtra(BackgroundAccess.cancelExtra, c))
     if (identifier.nonEmpty && Build.VERSION.SDK_INT >= 29) launch.setIdentifier(identifier)
     launch

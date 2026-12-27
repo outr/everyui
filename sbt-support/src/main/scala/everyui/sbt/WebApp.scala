@@ -118,8 +118,9 @@ object WebApp {
     * app at the path when none is open. Its buttons ("actions", an array or JSON text of one, `everyui.push.PushButton`)
     * are the notification's actions; one chosen tells an open window of the app (`{everyui: "act", id, message}`,
     * `everyui.push.Push.acted`), brought forward unless the button runs in the background, or opens the app at the
-    * button's path (else the push's) with `everyui-action` and `everyui-push` in its address (a button's
-    * `requiresUnlock` carried with it, and nothing more: a browser's notification is on no lock screen). A copy
+    * button's path (else the push's), the button and the push kept for the page under a random name, which alone goes in
+    * its address (`openPressed`, 0.1.126: an address can be written by anyone; a button's `requiresUnlock` is carried
+    * with it, and nothing more: a browser's notification is on no lock screen). A copy
     * button (`copy`) is not shown, a browser writing the clipboard only from a page as the person acts in it; a window
     * in sight is handed it with the rest. What else
     * the push says is its `data`. A data push (neither title nor body but more than a close, or `"dataOnly": "true"`,
@@ -376,6 +377,40 @@ object WebApp {
        |    };
        |  } catch (x) { done(''); }
        |});
+       |// a button pressed with no window of the app open (KeptPress): what was pressed kept for the page about to open under a
+       |// random name, which alone goes in its address `at` as `name`, as an address can be written by anyone; those no page
+       |// came for in an hour let go. Where it cannot be kept, the window opened is told instead
+       |const openPressed = (at, name, press) => {
+       |  const token = Array.from(self.crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+       |  return new Promise((done, failed) => {
+       |    const asked = self.indexedDB.open('everyui-push', 1);
+       |    asked.onupgradeneeded = () => asked.result.createObjectStore('kept');
+       |    asked.onerror = () => failed(asked.error);
+       |    asked.onsuccess = () => {
+       |      const db = asked.result;
+       |      try {
+       |        const change = db.transaction('kept', 'readwrite');
+       |        const kept = change.objectStore('kept');
+       |        const now = Date.now();
+       |        kept.openCursor().onsuccess = e => {
+       |          const c = e.target.result;
+       |          if (!c) return;
+       |          if (c.value && c.value.pressedAt && Math.abs(now - c.value.pressedAt) > 3600000) c.delete();
+       |          c.continue();
+       |        };
+       |        kept.put(Object.assign({ pressedAt: now }, press), name + ':' + token);
+       |        change.oncomplete = () => { db.close(); done(); };
+       |        change.onabort = () => { db.close(); failed(change.error); };
+       |      } catch (x) { db.close(); failed(x); }
+       |    };
+       |  }).then(() => {
+       |    at.searchParams.set(name, token);
+       |    return self.clients.openWindow(at.href);
+       |  }, x => {
+       |    console.warn('[everyui] a press not kept, its window told: ' + String((x && x.message) || x));
+       |    return self.clients.openWindow(at.href).then(c => { if (c) tell(c, press); });
+       |  });
+       |};
        |// `then` where the push `m` is for who is signed in here now, else `otherwise`; at once where it names no one
        |const offer = (m, then, otherwise) => named(m) === '' ? then() : keptMark().then(kept => {
        |  if (isFor(named(m), kept)) return then();
@@ -592,7 +627,7 @@ object WebApp {
        |// buttons (data.actions): one that opens the app at a path tells the window that showed it (else the app's window
        |// most recently in front) and focuses it, or opens the app at the path; one that runs the app's action
        |// (BackgroundApp.onNoticeAction) tells a window without bringing it forward, or opens the app with
-       |// everyui-notice-action, which the page runs as it registers its BackgroundApp
+       |// what was pressed kept for it (openPressed), which the page runs as it registers its BackgroundApp
        |const notice = (e, data) => {
        |  const chosen = e.action && Array.isArray(data.actions) ? data.actions.find(a => a.id === e.action) : null;
        |  return e.waitUntil(
@@ -605,9 +640,7 @@ object WebApp {
        |      if (to) { tell(to, act); return chosen.run ? undefined : to.focus(); }
        |      let at = new URL(chosen.run ? './' : chosen.path || './', self.registration.scope);
        |      if (at.origin !== self.location.origin) at = new URL('./', self.registration.scope);
-       |      if (chosen.run) at.searchParams.set('everyui-notice-action',
-       |        JSON.stringify({ notice: act.notice, name: act.name, args: act.args }));
-       |      return self.clients.openWindow(at.href);
+       |      return chosen.run ? openPressed(at, 'everyui-notice-press', act) : self.clients.openWindow(at.href);
        |    }
        |    if (shower) { tell(shower, { everyui: 'notice', key: data.key }); return shower.focus(); }
        |    if (!ours.length) return self.clients.openWindow(self.registration.scope);
@@ -621,7 +654,7 @@ object WebApp {
        |  if (data && data.everyui === 'notice') return notice(e, data);
        |  const message = e.notification.data || { title: e.notification.title, body: e.notification.body, path: null };
        |  // a button chosen: the open window told (and brought forward unless the button runs in the background), or the
-       |  // app opened at its path with the button and the push in its address, for the page to read as it starts
+       |  // app opened at its path, the button and the push kept for the page to read as it starts (openPressed)
        |  const chosen = e.action && Array.isArray(message.actions) ? message.actions.find(a => a.id === e.action) : null;
        |  if (chosen) {
        |    const text = chosen.input && typeof e.reply === 'string' ? e.reply : null;
@@ -646,10 +679,7 @@ object WebApp {
        |        tell(open, { everyui: 'act', id: chosen.id, message, text });
        |        return chosen.background || text !== null ? undefined : open.focus();
        |      }
-       |      at.searchParams.set('everyui-action', chosen.id);
-       |      at.searchParams.set('everyui-push', JSON.stringify(message));
-       |      if (text !== null) at.searchParams.set('everyui-text', text);
-       |      return self.clients.openWindow(at.href);
+       |      return openPressed(at, 'everyui-press', { everyui: 'act', id: chosen.id, message, text });
        |    }));
        |  }
        |  let url = new URL(message.path || './', self.registration.scope);

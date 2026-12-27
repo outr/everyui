@@ -21,6 +21,9 @@ abstract class EveryUIActivity extends Activity {
     ServiceRuntime.init(this)
     Host.activity = this
     EveryUIActivity.presence.created(this)
+    everyui.render.Platform.launchWords = launchWords
+    // what another app says as if it were EveryUI's own is not read (LaunchSeal)
+    setIntent(everyui.render.LaunchSeal.opened(this, getIntent))
     // a notice's button that opened the app: the notice taken away (everyui.push.Notice's actions)
     everyui.render.BackgroundAccess.cancelled(this, getIntent)
     everyui.network.NetworkBackend.init()   // rapid on a thread pool, before anything starts a Task
@@ -328,8 +331,9 @@ abstract class EveryUIActivity extends Activity {
 
   // the app, already running, launched again: by a tap on one of its push notifications (everyui.push.Push) or its
   // notices (Platform.showNotice), or with extras of its own (Platform.onLaunch), which launchArg reads from now on
-  override def onNewIntent(intent: android.content.Intent): Unit = {
-    super.onNewIntent(intent)
+  override def onNewIntent(sent: android.content.Intent): Unit = {
+    super.onNewIntent(sent)
+    val intent = everyui.render.LaunchSeal.opened(this, sent)
     if (intent != null) held match {
       // run now rather than as it resumes: an app's own onNewIntent finds its app running once this returns
       case Some(before) =>
@@ -355,7 +359,7 @@ abstract class EveryUIActivity extends Activity {
     // an ongoing notice's tap that opens the app at a path (everyui.push.NoticeTap.OpenApp)
     everyui.render.BackgroundAccess.tapped(intent)
     val params = everyui.render.Platform.launchParams(getIntent)
-    everyui.render.LaunchParams.path(params).foreach { p =>
+    everyui.render.LaunchParams.path(params).filter(_ => everyui.render.Platform.launchWords("path")).foreach { p =>
       if (everyui.app.screen.ScreenManager.running.nonEmpty) everyui.app.screen.ScreenManager.navigate(p)
       else Host.path = p
     }
@@ -435,7 +439,13 @@ abstract class EveryUIActivity extends Activity {
     if (isFinishing && !ServiceRuntime.active) android.os.Process.killProcess(android.os.Process.myPid())
   }
 
-  private def extra(name: String): Option[String] = Option(getIntent.getStringExtra(name))
+  /** Which of a launch's words count (`Platform.launchWords`), as it is set here before anything reads one: all of them
+    * unless the app overrides this. */
+  def launchWords: String => Boolean = everyui.render.Platform.launchWords
+
+  // a word of the launch, where it counts
+  private def extra(name: String): Option[String] =
+    Some(everyui.render.Platform.launchArg(name)).filter(_.nonEmpty)
 }
 
 object EveryUIActivity {

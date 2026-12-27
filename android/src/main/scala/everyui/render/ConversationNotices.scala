@@ -208,6 +208,7 @@ private[render] object ConversationNotices {
         .getOrElse(new Intent(Intent.ACTION_MAIN).setPackage(context.getPackageName))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
         .putExtra("everyui.push", true).putExtra("everyui.push.tag", tag)
+      LaunchSeal.seal(context, launch)
       path.foreach(p => launch.putExtra("path", p))
       val face = c.shownPicture.orElse(if (c.isGroup) None else c.shownSender)
       val info = new ShortcutInfo.Builder(context, id)

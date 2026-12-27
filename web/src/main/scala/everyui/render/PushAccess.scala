@@ -14,8 +14,8 @@ import scala.scalajs.js.typedarray.Uint8Array
   * it hands over comes to the page as a message: `{everyui: "push", message}` (arrived while open), `{everyui: "open",
   * message}` (tapped), `{everyui: "act", id, message}` (a button chosen), `{everyui: "data", data}` (a data push, to
   * `Push.data`, in sight or not), `{everyui: "subscription", subscription}` (renewed by the browser). A button chosen
-  * with no window of the app open opens it with `everyui-action` and `everyui-push` in its address, which `listen`
-  * reads, hands to `Push.acted` and takes out of the address. `{everyui: "handled", id, message, text}` is a reply or a
+  * with no window of the app open is kept by the worker, which opens the app with a random name for it in its address,
+  * by which `listen` reads it and hands it to `Push.acted` (`KeptPress`). `{everyui: "handled", id, message, text}` is a reply or a
   * background button the worker's push module handled (`WebPushModule`, 0.1.98), to `Push.handled`. A push that names
   * who it is for is compared by the worker, and again here as it comes to the app, with the mark `PushMark` keeps. */
 object PushAccess {
@@ -26,7 +26,7 @@ object PushAccess {
     js.typeOf(window.PushManager) == "function" && js.typeOf(window.Notification) == "function"
 
   /** What the service worker hands the page, heard from the first use of `Push`, and a button the page was opened
-    * for, heard on the next turn, once the app's `main` listens. */
+    * for, heard on a later turn, once the app's `main` listens. */
   def listen(): Unit = if (supported()) {
     started()
     workers.addEventListener("message", (e: js.Dynamic) => {
@@ -52,24 +52,10 @@ object PushAccess {
     })
   }
 
-  /** A button the page was opened for (the service worker's `everyui-action` and `everyui-push`), taken out of the
-    * address and heard by `Push.acted` on the next turn; the page is already at its path. */
-  private def started(): Unit = {
-    val params = new dom.URLSearchParams(dom.window.location.search)
-    val id = Option(params.get("everyui-action")).getOrElse("")
-    if (id.nonEmpty) {
-      val pushed = try message(js.JSON.parse(Option(params.get("everyui-push")).getOrElse("{}")))
-        catch { case _: Throwable => PushMessage("", "", None) }
-      params.delete("everyui-action")
-      val text = Option(params.get("everyui-text"))
-      params.delete("everyui-push")
-      params.delete("everyui-text")
-      val rest = params.toString
-      dom.window.history.replaceState(dom.window.history.state, "",
-        dom.window.location.pathname + (if (rest.isEmpty) "" else "?" + rest) + dom.window.location.hash)
-      dom.window.setTimeout(() => Push.chose(PushAction(id, pushed, text), go = false), 0)
-    }
-  }
+  /** A button the page was opened for, as the service worker kept it (`KeptPress`), heard by `Push.acted`, the page
+    * already at its path. */
+  private def started(): Unit = KeptPress.take(KeptPress.push)(kept =>
+    Push.chose(PushAction(String.valueOf(kept.id), message(kept.message), reply(kept.text), launched = true), go = false))
 
   def permission(done: Permission => Unit): Unit = done(
     if (!supported()) Permission.Refused

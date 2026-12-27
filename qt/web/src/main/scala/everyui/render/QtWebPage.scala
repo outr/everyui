@@ -34,6 +34,8 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
   private var frames: Option[(String, String) => Unit] = None
   private var downloader: WebDownload => Unit = _.save()
   private var told: () => Unit = () => ()
+  private var focusTold: () => Unit = () => ()
+  private var keyed = false
   private var released = false
   // each download as it comes: its file once all in (or None where it failed), and where it is to be saved
   private val files = scala.collection.mutable.Map.empty[Int, Either[Boolean, String]]
@@ -59,6 +61,10 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
     case _ => ()
   })
   Host.onNodeEvent(node.sg, Ids.WebAddress, (own, _, text) => if (!released) addressed(if (own == 1.0) named else text))
+  Host.onNodeEvent(node.sg, Ids.WebFocus, (on, _, _) => if (!released) {
+    keyed = on != 0.0
+    focusTold()
+  })
   Host.onNodeEvent(node.sg, Ids.WebDownload, (number, state, text) => if (!released) downloaded(number.toInt, state.toInt, text))
   /** A security key's request on the page, put to the person in an EveryUI dialog in its window (`QtWebAuth`). */
   private[everyui] val auth: QtWebAuth = new QtWebAuth(everyui.Window.current, (action, value) =>
@@ -117,6 +123,10 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
 
   def onAddress(f: String => Unit): Unit = addressed = f
 
+  def onFocus(f: () => Unit): Unit = focusTold = f
+
+  def focused: Boolean = keyed
+
   def stopAt(f: Option[String => Boolean]): Unit = if (!released) {
     Host.onNodeAsked(node.sg, Ids.WebAsk, url => !released && f.exists(stop => stop(url)))
     WebAbi.eui_web_asks(node.sg, if (f.isEmpty) 0 else 1)
@@ -132,6 +142,8 @@ class QtWebPage(node: RenderNode, bridge: String) extends WebPage {
     auth.close()
     listener = _ => ()
     told = () => ()
+    focusTold = () => ()
+    keyed = false
     addressed = _ => ()
     WebAbi.eui_web_release(node.sg)
   }

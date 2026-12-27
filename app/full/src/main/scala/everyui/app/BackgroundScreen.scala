@@ -388,6 +388,9 @@ class BackgroundScreen extends UIScreen {
     "body" -> "New message", "tag" -> "example:sealed", "path" -> "/background", "noticeStandIn" -> "true",
     "sealed" -> id, "decrypt" -> decrypt).filter((_, v) => v.nonEmpty)
 
+  /** The approval, pushed in three seconds (`ask=1`). */
+  private[app] def ask(): Unit = push(approval)
+
   /** A push delivered in three seconds as the push service would (Push.deliver), time to leave the app first. */
   private def push(data: Map[String, String]): Unit = {
     Platform.log("example background: a push in 3 s: " + data.getOrElse("title", ""))

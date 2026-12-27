@@ -544,11 +544,11 @@ object WidgetViews {
 
   /** The app's launch at `path`, as a widget's open tap has it (`WidgetAccess.tapped`, `Host.path`). */
   def launching(context: Context, path: String): Intent =
-    Option(context.getPackageManager.getLaunchIntentForPackage(context.getPackageName))
+    LaunchSeal.seal(context, Option(context.getPackageManager.getLaunchIntentForPackage(context.getPackageName))
       .getOrElse(new Intent(Intent.ACTION_MAIN).setPackage(context.getPackageName))
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
       .putExtra(WidgetAccess.openedExtra, true)
-      .putExtra(WidgetTap.pathKey, path)
+      .putExtra(WidgetTap.pathKey, path))
 
   /** A list's one template, for widget `id` drawn by `receiver`: EveryUI's tap activity, each row's part filling in
     * its tap. An activity, as the launcher starts it in the foreground and it may open the app from there; a

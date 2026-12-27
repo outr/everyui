@@ -9,7 +9,8 @@ import everyui.ui
 /** What runs with the app closed (ExampleBackground), at `/background` (BackgroundScreen): scheduled work, the status
   * notice and the settings pages; and `/background/opened` (BackgroundOpenedScreen), where the notice's Open lands,
   * with the app open or closed. `demo=background` opens it, and so does a launch at either path. `theme=light` shows
-  * the light palette; `where=1` reads where the device is from work in five seconds. */
+  * the light palette; `where=1` reads where the device is from work in five seconds; `ask=1` has the approval pushed in
+  * three. */
 object BackgroundDemo extends everyui.app.screen.ScreenManager {
   lazy val main: BackgroundScreen = new BackgroundScreen
   lazy val opened: BackgroundOpenedScreen = new BackgroundOpenedScreen
@@ -28,8 +29,9 @@ object BackgroundDemo extends everyui.app.screen.ScreenManager {
         (if (a.message.data.isEmpty) "" else ", " +
           a.message.data.toList.sorted.map((k, v) => k + "=" + v).mkString(" ")))
       Platform.log("example background: push action " + a.id + " heard by the app (Push.acted), path " +
-        a.path.getOrElse("none") + ", at " + Platform.path())
+        a.path.getOrElse("none") + ", at " + Platform.path() + (if (a.launched) ", which it started" else ", running"))
     }
     run(main, opened)
+    if (Platform.launchArg("ask") == "1") main.ask()
   }
 }
