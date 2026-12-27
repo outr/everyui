@@ -4198,6 +4198,23 @@ chat.workingInline @= true
 chat.transcript.workingLines @= 4      // optional: more lines before Show more
 ```
 
+**The room a row leaves** (0.1.124). As a row at work goes, everything above it comes down by its height, just as
+somebody presses a button in a card that is the last entry. `transcript.keepsWorkingRoom` (every transcript's:
+`Transcript.defaults.keepsWorkingRoom`), a `Policy[ChatEntry => Boolean]` handed the last entry, says whether the room
+the row took is kept under that entry instead, so that nothing moves; it says no by default, and the transcript is as it
+was. What comes or grows there next takes from the room first, as tall as it draws, and moves the rest only by what does
+not fit: a row at work again (what a shorter one leaves stays), a new entry, the last entry growing. The room is never
+let go on a timer. It goes as the entry over it goes or the policy says no of it (asked again as `entries` change, and
+as a `Var` it reads does), as another row at work goes under an entry it says no to, with another conversation's
+entries, and as the transcript's width or look changes; a scroll up lets go of the part out of sight, without a jump.
+It is not a row: the cursor, a screen reader, a copy and the count of new entries pass it by, and the bottom of the
+transcript, where "Jump to latest" goes, is the end of it. A list of the app's own has the same: `list.keepRoom(key)`
+just before the rows after `key` change, `list.roomBelow` and `list.letRoomGo()`.
+
+```scala
+transcript.keepsWorkingRoom @= (e => cards.waiting().contains(e.id))   // under a card still to be answered
+```
+
 A field in an entry (a sign-in card's, made with `ChatEntry.custom`) stays where it is while it is typed into: entries
 that arrive under it leave it in place and are counted by "Jump to latest", and as the view grows shorter (the keyboard
 coming up, a rotation, a fold) it is scrolled back into sight with a little room about it. Once the field is left, the
@@ -10361,6 +10378,13 @@ against the system's Qt with embeds checks it has them (`everyuiQtCheck`, and `e
   `Exec=env EVERYUI_QT_RENDERER=raster myapp`, a launcher script's `export`, or the person's shell. A bundle's launcher
   passes the environment through. An app that wants raster always can set it in its own launcher; the layer reads it
   once, in `eui_init`, so it cannot be changed while the app runs.
+- **A page's picture lost (0.1.124).** On Wayland a compositor a tenth of a second late with one frame has Qt take the
+  window for hidden and let go of every web page's picture in it. Since 0.1.124 each is copied first and the copy drawn, so
+  nothing is seen; 0.1.122 and 0.1.123 drew the page's ground until it drew again, a flicker. Losses are counted for each
+  page and said on stderr at 1, 2, 4, 8 and so on ("a web guest's picture (page, 412) ..."), with why.
+  `EVERYUI_WEB_PICTURES=unchecked` in the app's environment turns the looking and the copying off, and nothing else. On
+  any version `QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=0`, Qt's own setting, has it wait for the frame rather than take the
+  window for hidden: the pictures stay, and a window covered is not known to be.
 - **Headless and CI.** Qt's `offscreen` platform has no GL of its own: an app run with `QT_QPA_PLATFORM=offscreen`
   falls back to raster (said once), or set `EVERYUI_QT_RENDERER=raster` to say nothing. To check what quick draws,
   run on a display of the check's own (Xvfb through Qt's xcb, GL by Mesa's llvmpipe), as EveryUI's own specs do.

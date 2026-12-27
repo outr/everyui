@@ -164,6 +164,9 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
       heights = heights.filter { case (k, _) => showing.contains(k) }
       guesses = new Array[Double](0)
       stale(0)
+      // (room kept for a row as it was drawn is not the room it would take now)
+      keptRoom = 0.0
+      roomWaits = false
     }
     // (the rows placed read again once they are drawn, whatever they came out at)
     later()
@@ -250,8 +253,114 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   def heightAt(index: Int): Double =
     if (sizedSource) source.get.top(index + 1) - source.get.top(index)
     else if (!ownHeights) rowHeight else heights.getOrElse(keyOf(shown(index)), guessAt(index))
-  /** How tall all the rows are together, with the gaps between them and the padding round them. */
-  def total: Double = if (count == 0) 0.0 else top(count) - gap() + padding()
+  /** How tall all the rows are together, with the gaps between them, the padding round them and the room kept under the
+    * last (`roomBelow`). */
+  def total: Double = if (count == 0) 0.0 else if (keptRoom <= 0.0) rowsEnd else roomEnd
+  // how far down the last row ends, with the padding after it
+  private def rowsEnd: Double = top(count) - gap() + padding()
+
+  // ---- room kept under the last row ----
+
+  // room kept under the row `roomKey`, which the rows after it take up before any of it is empty (0: none), and how
+  // tall that row was as the room was last reckoned (-1: not drawn yet), so that what it grows by comes out of the room
+  private var keptRoom = 0.0
+  private var roomKey = ""
+  private var roomOver = -1.0
+  // whether rows new there are still to draw themselves: until they have, the end stays where it is (moved by a guess,
+  // it moved back once they had), and how much the rows after `roomKey` that have drawn themselves take up
+  private var roomWaits = false
+  private var roomTaken = 0.0
+
+  // how far down the content ends with the room kept
+  private def roomEnd: Double = {
+    val i = indexOf(roomKey)
+    if (i < 0) rowsEnd
+    else {
+      val from = top(i) + heights.getOrElse(roomKey, if (roomOver >= 0.0) roomOver else heightAt(i))
+      if (roomWaits) from + math.max(keptRoom, roomTaken) + padding()
+      else math.max(rowsEnd, from + keptRoom + padding())
+    }
+  }
+
+  /** How much empty room is kept under the last row, in pixels: none, unless `keepRoom` kept some. It is part of
+    * `total`, so the rows scroll to its end, but it is no row: it has no place, and nothing for the cursor, a click or
+    * a screen reader. */
+  def roomBelow: Double = if (count == 0 || keptRoom <= 0.0) 0.0 else math.max(0.0, roomEnd - rowsEnd)
+
+  /** The room the rows after row `key` take up kept under it, as some of them are about to go, so that nothing before
+    * them moves as they do: called just before the change. What then comes after it, and what it grows by itself, takes
+    * from the room first, and only what does not fit moves the rows. What of it is scrolled out of sight is let go, now
+    * and at each scroll; the rest stays until it is taken, `letRoomGo`, the row goes, or the list's width changes.
+    * Whether any was kept. */
+  def keepRoom(key: String): Boolean = {
+    val i = indexOf(key)
+    if (i < 0) false
+    else {
+      val all = total
+      val under = all - padding() - top(i) - heightAt(i)
+      // (what is out of sight below the view holds nothing still)
+      keptRoom = math.max(0.0, under - math.max(0.0, all - offset() - size.height()))
+      roomKey = key
+      roomOver = heights.getOrElse(key, -1.0)
+      roomWaits = false
+      keptRoom > 0.0
+    }
+  }
+
+  /** The room kept under the last row let go: the rows end where the last does again. */
+  def letRoomGo(): Unit = if (keptRoom > 0.0) {
+    val was = total
+    keptRoom = 0.0
+    roomWaits = false
+    if (total != was) {
+      offset @= (if (followsEnd()) furthest else math.max(0.0, math.min(furthest, offset())))
+      refresh()
+    }
+  }
+
+  /** The room kept under row `key` from now on, the row it was under about to go: `key` put in its place (`instead`),
+    * what it is taller by coming out of the room, or a row there was already. */
+  private[everyui] def moveRoom(key: String, instead: Boolean): Unit = if (keptRoom > 0.0) {
+    if (!instead) roomOver = heights.getOrElse(key, -1.0)
+    roomKey = key
+  }
+
+  /** What of the room is scrolled out of sight below the view let go, which moves nothing. */
+  private[everyui] def trimRoom(): Unit = if (keptRoom > 0.0) {
+    val out = math.min(roomBelow, total - offset() - size.height())
+    if (out > 0.0) keptRoom = math.max(0.0, keptRoom - out)
+  }
+
+  // the room as the items changed: gone with the row it was under, and the end held where it is while rows new there
+  // are still to draw themselves
+  private def roomed(): Unit = if (keptRoom > 0.0) {
+    val at = indexes.getOrElse(roomKey, -1)
+    roomWaits = false
+    if (at < 0) keptRoom = 0.0
+    else if (ownHeights) {
+      var fresh = false
+      roomTaken = 0.0
+      var i = at + 1
+      while (i < shown.length) {
+        val h = heights.getOrElse(keyOf(shown(i)), -1.0)
+        if (h < 0.0) fresh = true else roomTaken += h + gap()
+        i += 1
+      }
+      roomWaits = (fresh && roomTaken < keptRoom) || (roomOver >= 0.0 && !heights.contains(roomKey))
+      if (roomWaits) later()
+    }
+  }
+
+  // the room once the rows' heights are in: the end no longer held, and what the row over the room grew by
+  // taken from it
+  private def reckonRoom(): Unit = if (keptRoom > 0.0) {
+    roomWaits = false
+    val h = heights.getOrElse(roomKey, -1.0)
+    if (h >= 0.0) {
+      if (roomOver >= 0.0 && h > roomOver) keptRoom = math.max(0.0, keptRoom - (h - roomOver))
+      roomOver = h
+    }
+  }
 
   /** The row at `y` down the list's content (0 at its top, above its padding), kept within the list. */
   def indexAt(y: Double): Int = if (count == 0) -1 else {
@@ -361,7 +470,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     stopFling()
     // (the padding shown with the first and the last)
     val start = if (index == 0) 0.0 else top(index)
-    val end = if (index == count - 1) total else top(index) + heightAt(index)
+    val end = if (index == count - 1) rowsEnd else top(index) + heightAt(index)
     if (start < offset()) scrollTop(start)
     else if (end > offset() + size.height()) scrollTop(end - size.height())
   }
@@ -778,7 +887,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
   private def dragsRow(e: PointerEvent): Boolean = {
     val down = e.y - absoluteTop + offset()
     e.button == PointerEvent.PrimaryButton && draggable() && !Platform.remoteNavigation() && editing().isEmpty &&
-      !Pointer.onText && down >= 0.0 && down < total
+      !Pointer.onText && down >= 0.0 && down < total - roomBelow
   }
 
   event.pointer.down.attach { e =>
@@ -1275,7 +1384,9 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     } finally laying = false
     // where rows are sliced (`VirtualList.slice`, sizes read as they are asked for), the place is kept for the heights
     // found at once, before the frame is drawn, rather than on a turn of its own after it
-    if (sliced && waiting && !settling && everyui.component.feature.MeasuredFeature.settled) {
+    // (and where rows new over room kept have now drawn themselves, `roomWaits`: they take from it as tall as they are)
+    if ((sliced || (roomWaits && !everyui.layout.LayoutPass.holding)) && waiting && !settling &&
+      everyui.component.feature.MeasuredFeature.settled) {
       settling = true
       try settle() finally settling = false
     }
@@ -1394,7 +1505,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     placeDropLine(width)
     // near the end of the items, the app told, once for each count, to bring more
     if (source.isEmpty && height > 0.0 && count > 0 && count != toldNear &&
-      offset() + height * (1.0 + nearEndScreens()) >= total) {
+      offset() + height * (1.0 + nearEndScreens()) >= total - roomBelow) {
       toldNear = count
       nearEnd @= count
     }
@@ -1465,9 +1576,11 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     } else {
       unsettled = 0
       if (ownHeights) placed.values.foreach(r => if (!r.standsIn) record(r))
+      val waited = roomWaits
+      reckonRoom()
       // (nothing to place again where no row came out at another height: a row's height heard on its way to the
       // same again, a reply streaming in, placed every row again for nothing)
-      if (!ownHeights || topsStale || held.nonEmpty) {
+      if (!ownHeights || topsStale || held.nonEmpty || waited) {
         keepingPlace(())
         refresh()
       }
@@ -1663,6 +1776,7 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
         if (ownHeights) stale(0)
         guesses = new Array[Double](0)
       }
+      roomed()
       // with rows kept by key, a key held twice (one place in `indexes` for two items) told once, and the rows handed
       // out by place this time (where none is, the places kept in place from items that had one made again)
       twice = false
@@ -1791,12 +1905,15 @@ class VirtualList[T](val items: Var[Vector[T]], val keyOf: T => String, val labe
     refresh()
   }
   offset.attach { _ =>
+    trimRoom()
     if (hoverShades()) hoverY.foreach(y => hoverKey = keyAtPoint(y))
     refresh()
     tips.scrolled()
   }
   onDispose(() => tips.hide())
   size.width.attach { _ =>
+    // (room kept for a row as tall as it was at the width before)
+    letRoomGo()
     // (an estimate is for a width: the rows above are guessed again with the first that shows kept where it is, or the
     // end, at once, before the rows are placed for the width)
     if (ownHeights && guesses.length > 0) keepingPlace {

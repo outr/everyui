@@ -12,7 +12,9 @@ import java.io.File
   * 400 px tall in a view at 20, 120: F6 lets the page's texture go and gives its name to a magenta one, the page asked
   * for nothing; the box shows its ground (what is behind it where it is clear, else the theme's background), and goes on
   * showing it. F7 lets the page be asked for a frame, and the page is back with no input to
-  * it. A guest that has lost nothing says nothing of its picture. */
+  * it. F5 loses it the same way but as Qt does when the window is given no frame for a tenth of a second, the page's
+  * picture copied first: the page never stops being drawn, though it is asked for nothing (Voidcraft's pages flickered to
+  * their ground each time the compositor was late, 2026-12-27). A guest that has lost nothing says nothing of its picture. */
 class QtWebPictureSpec extends AnyWordSpec with Matchers {
   QtLayerSpec.started
 
@@ -61,6 +63,16 @@ class QtWebPictureSpec extends AnyWordSpec with Matchers {
   "A web guest whose picture was let go, under the quick renderer" should {
     "show what is behind it where it is clear, then its page again" in lost("clear", Seq("--clear=1"), "808080")
     "show the theme's background where it is not clear, then its page again" in lost("ground", Seq("--theme=dark"), "121212")
+  }
+  "A web guest whose window was given no frame" should {
+    "go on showing its page, a copy of its picture, each time" in {
+      val drop = List("key:F5", "until:webgrow dropped 1:5", "wait:0.3", s"shows:200:300:$blue:8:1")
+      val lines = run("copied", Seq("--glow=1", "--theme=dark"), drop ++ drop ++ drop ++ List("wait:0.5"))
+      withClue(lines.takeRight(40).mkString("\n")) {
+        lines.count(l => l.contains(said) && l.contains("a copy of it is drawn (1 so far)")) shouldBe 1
+        lines.exists(l => l.contains(said) && l.contains("its ground stands in")) shouldBe false
+      }
+    }
   }
   "A web guest that has lost nothing" should {
     "be asked for no frame, through a restack and being put away and shown" in {

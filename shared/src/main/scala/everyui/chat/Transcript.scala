@@ -229,6 +229,24 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   val workingLines: Var[Int] = own(Var(3))
   /** How many lines of the detail on what somebody at work is doing (`Working.detail`) show before its own Show more. */
   val workingDetailLines: Var[Int] = own(Var(WorkingView.detailLines))
+  /** Whether, as a row of `working` goes, the room it took is kept under the last entry, handed that entry, rather than
+    * everything above coming down by the row's height: for an entry with something to press (a card's buttons), which
+    * would move just as somebody presses. `Transcript.defaults.keepsWorkingRoom` (never) until it is given its own.
+    *
+    * What comes or grows there next takes from the room first, as tall as it draws, and only what does not fit moves
+    * the rest: a row at work again (what a shorter one leaves stays), a new entry, the last entry growing.
+    * It is never let go for time passing: only as the entry over it goes, or is changed or replaced by one this says no
+    * to (it is asked again as `entries` change, and as what it reads in a `Var` does), as another row at work goes
+    * under an entry it says no to, as the transcript's width or look changes, or, the part scrolled out of sight below,
+    * by a scroll up. It is not an entry or a row: not counted as new (`BottomPin.unseen`), said, copied or reached
+    * by the cursor; the bottom of the transcript is the end of it.
+    * {{{
+    *   transcript.keepsWorkingRoom @= (e => cards.waiting(e.id))   // under a card still to be answered
+    * }}} */
+  val keepsWorkingRoom: Policy[ChatEntry => Boolean] = own(Policy.follow(Transcript.defaults.keepsWorkingRoom))
+  // the entry the room of a row at work that went is kept under, and whether it is still to be, as the policy says now
+  private val roomFor: Var[Option[ChatEntry]] = own(Var(None))
+  private val roomStays: Val[Boolean] = own(Val(roomFor().exists(e => keepsWorkingRoom()(e))))
   /** Which entries start a turn, and what the turn header says of each (`TurnHeader`): Some for an entry that starts
     * one (the person's message), None for the rest. With it, a compact header over the transcript's top edge
     * (`TurnHeaderView`) names the turn the topmost entry in view belongs to, the last entry at or above it that starts
@@ -735,6 +753,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     // transcript costs that entry, not every entry again
     if (added.nonEmpty && Transcript.fresh(added, idsHere)) {
       lastHanded = handed
+      // (room under an entry others came after, and took all of, is done with)
+      if (roomFor().nonEmpty && lastAll.lastOption.map(_.id) != roomFor().map(_.id) && list.roomBelow <= 0.0) letRoom()
       val from = dated.length
       lastAll = lastAll ++ added
       dated = if (datedWith) dated ++ Grouping.withDays(added, dayOf, separator, lastDay(lastAll.length - added.length))
@@ -770,6 +790,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
     }
     // entries replaced by others (another conversation), not added to: their history may go back further again
     if (lastIds.nonEmpty && !all.exists(_.id == lastIds.head)) exhausted @= loadOlder.isEmpty
+    roomAgain(all)
     datedWith = dayMarkers()
     dated = if (datedWith) Grouping.withDays(all, dayOf, separator) else all
     showAll()
@@ -838,7 +859,40 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
         case None => new WorkingSlot(w)
       }
     }
-    if (slots.map(_.entry.id) != was.map(_.entry.id)) showAll()
+    if (slots.map(_.entry.id) != was.map(_.entry.id)) {
+      if (was.exists(s => !slots.exists(_ eq s))) leaveRoom()
+      showAll()
+      // (scrolled up by less than the row that went, it is at the bottom now, though nothing moved to say so)
+      if (roomFor().nonEmpty && !pin.pinned() && !typing()) pin.scrolled(list.offset(), furthest)
+    }
+  }
+
+  // ---- the room of a row at work that went (`keepsWorkingRoom`) ----
+
+  // a row at work about to go: the room it takes kept under the last entry, where the policy says so of it
+  private def leaveRoom(): Unit = lastAll.lastOption match {
+    case Some(last) if keepsWorkingRoom()(last) =>
+      if (list.keepRoom(last.id)) roomFor @= Some(last) else letRoom()
+    case _ => letRoom()
+  }
+
+  private def letRoom(): Unit = if (roomFor().nonEmpty) {
+    roomFor @= None
+    list.letRoomGo()
+  }
+
+  // the entries about to be `all`: the policy asked again of the entry the room is under, as it is now, or of the one
+  // that is last in its place; none where the entries are all gone, or another conversation's
+  private def roomAgain(all: Vector[ChatEntry]): Unit = roomFor().foreach { was =>
+    val here = all.find(_.id == was.id)
+    val same = lastIds.nonEmpty && all.exists(_.id == lastIds.head)
+    val holder = if (here.nonEmpty) here else if (same) all.lastOption else None
+    holder match {
+      case Some(e) if keepsWorkingRoom()(e) =>
+        if (here.isEmpty) list.moveRoom(e.id, instead = !idsHere.contains(e.id))
+        roomFor @= Some(e)
+      case _ => letRoom()
+    }
   }
 
   // a day's separator between two entries of one thread carries its rail on, so that the line runs through it unbroken
@@ -1006,7 +1060,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   private def hoverAt(): Unit = {
     val next = pointerAt.flatMap { y =>
       val down = y - list.absoluteTop + list.offset()
-      if (list.count == 0 || down < 0.0 || down >= list.total) None
+      if (list.count == 0 || down < 0.0 || down >= list.total - list.roomBelow) None
       else Transcript.message(list.itemAt(list.indexAt(down))).map(_.id)
     }
     if (next != hovered()) hovered @= next
@@ -1183,6 +1237,8 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
   private def nearTop(): Unit = if (list.offset() < math.max(Transcript.loadAhead, list.size.height())) older()
 
   private def moved(): Unit = {
+    // (first, so that a scroll up through room kept under the last entry is still at the bottom)
+    list.trimRoom()
     pin.scrolled(list.offset(), furthest)
     nearTop()
     if (pointerAt.nonEmpty) hoverAt()
@@ -1511,6 +1567,7 @@ class Transcript(val entries: Var[Vector[ChatEntry]],
 
   follow(entries, (_: Vector[ChatEntry]) => reshow())
   follow(working, (_: Vector[Working]) => atWork())
+  roomStays.attach(on => if (!on) list.letRoomGo())
   // the turns' starts found again as the rows change (heard after the list has its rows), and as the app says otherwise
   shown.attach(_ => restart(), Priority.Low)
   turnHeader.attach { _ =>
@@ -1833,6 +1890,9 @@ object Transcript {
     /** Whether a note with a time shows it after its words in every transcript (a transcript's own `markerTimes`
       * follows it): on. */
     val markerTimes: Policy[Boolean] = new Policy[Boolean](true)
+    /** Whether the room of a row at work that goes is kept under the last entry, handed that entry, in every transcript
+      * (a transcript's own `keepsWorkingRoom` follows it): never. */
+    val keepsWorkingRoom: Policy[ChatEntry => Boolean] = new Policy[ChatEntry => Boolean]((_: ChatEntry) => false)
   }
 
   /** A press on a reaction's control refused while reactions cannot be added (`Transcript.reactionsUnavailable`): the

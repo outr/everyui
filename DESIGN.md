@@ -2822,6 +2822,16 @@ renderers"; raster keeps everything below as it was).
   frame the window draws. OpenGL alone, whose names are used again; under another API nothing is looked at. A video's
   frames are not in it: each is a picture of the layer's own (below), in a texture its node owns. `eui_web_lose` puts a
   guest in the fault for QtWebPictureSpec.
+  **Copied before it is let go (0.1.124).** Voidcraft's pages, in plain sight, flickered to their ground every few seconds
+  (0.1.122, KWin on Wayland, NVIDIA, several guests in a window). A tenth of a second without a frame is not only a window
+  covered: the compositor late once does it, and the window is seen again at once, every guest in it without its picture,
+  the still ones until asked for a frame. Reproduced with KWin held for 0.3 s. So as the window is about to stop
+  (`sceneGraphAboutToStop`) each picture is copied on the graphics card before its delegate hears of it (`watch`: the
+  layer's slot is connected first, which is the order they run in), and seen again with no new frame the copy is drawn, the
+  same picture, until the page's next lets it go. The ground is left for what had no copy. Each loss is counted a guest by
+  which condition decided (the window given no frame, with a copy or without; its name no texture's; its name another
+  guest's) and said on stderr at 1, 2, 4, 8 and so on. `EVERYUI_WEB_PICTURES=unchecked` leaves the looking and the
+  copying out.
 - **A player's frame is a texture.** A video's frame (Qt Multimedia's video sink, made a picture as raster paints it)
   touches its node as it comes, and the view draws it as the node's picture, fitted in its box or covering it and cut
   to it (`Media::frame`): one texture a frame, with no widget painted.
